@@ -1,19 +1,18 @@
 # shellcheck shell=bash
 # lib/record.sh: the gate record and its signed result. One record per commit, GATE_RECORDS/<commit>.txt, the release
 # kit's format (its verify step reads the G8 checks of it, lib/verify-items.sh verify_plan), written whole:
-#   commit, optional release-version, the toolchain and environment lines (lib/toolchain-fingerprint.sh), recorded <UTC>, work <dir>,
+#   commit, the toolchain and environment lines (lib/toolchain-fingerprint.sh), recorded <UTC>, work <dir>,
 #   release yes|no (the release-only groups ran),
 #   group <G> <fingerprint> <run | the record it was reused from>, one per group,
 #   item <G.name> <rc> <log> <run | the record it was reused from>, one per item.
 
-# gate_record_write RECORD FINGERPRINT CODES GROUPS WORK RELEASE(0|1) [RELEASE_VERSION]
+# gate_record_write RECORD FINGERPRINT CODES GROUPS WORK RELEASE(0|1)
 gate_record_write() {
   local rec=$1 tmp
   mkdir -p "$(dirname -- "$rec")" || return 1
   tmp=$(dirname -- "$rec")/.$(basename -- "$rec").tmp
   { cat "$2"
     printf 'recorded\t%s\nwork\t%s\nrelease\t%s\n' "$(utc)" "$5" "$( (( $6 )) && echo yes || echo no)"
-    [[ -z ${7:-} ]] || printf 'release-version\t%s\n' "$7"
     awk -F '\t' '{ printf "group\t%s\t%s\t%s\n", $1, $2, $3 }' "$4"
     awk -F '\t' '{ printf "item\t%s\t%s\t%s\t%s\n", $1, $2, $3, ($4 == "" ? "run" : $4) }' "$3"; } > "$tmp" && mv -f "$tmp" "$rec"
 }

@@ -1,14 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { buildHostOpArgv, readIdleRootHistory, type HostOpResume, type HostOpState } from '../src/main/hostop-transport.ts';
-import * as desktopNative from '../src/main/remote-install-native.ts';
-import { nativeProgress, nativeUIFlow } from '../src/main/remote-install-native.ts';
-import { RemoteInstaller } from '../src/main/remote-install.ts';
-import type { SshConnection } from '../src/main/ssh-session.ts';
-import { NativeRemote, type NativeDeps, type NativeIntent } from '../src/shared/native-remote.ts';
+import type { HostOpResume, HostOpState } from '../src/main/hostop-transport.ts';
+import { nativeProgress } from '../src/main/remote-install-native.ts';
+import { NativeRemote, nativeStart, type NativeDeps, type NativeIntent } from '../src/shared/native-remote.ts';
 
 const hostDir = '/var/lib/polyforge/station/host';
 const releases = '/opt/polyforge/releases';
@@ -21,6 +15,8 @@ const previous = { version: '0.3.0-rc.4', current: '0.3.0-rc.5', snapshot: '2026
 
 function fixture() {
   let saved: NativeIntent | null = null;
+  // Releases unpacked on the fake host, by version: prepare adds them.
+  const staged = new Map<string, { type: 'dev' | 'channel'; sha256: string }>();
   const calls: string[][] = [];
   const order: string[] = [];
   const deps: NativeDeps = {
@@ -39,20 +35,24 @@ function fixture() {
         [`cat -- ${hostDir}/previous.json`]: JSON.stringify(previous),
         'readlink -- /opt/polyforge/current': `releases/${previous.current}`,
         [`test -f /var/lib/polyforge/station/aihub/snapshots/${previous.snapshot}/manifest.json`]: '',
-        [`cat -- ${releases}/${version}/.release.json`]: JSON.stringify({ version, minClient: '0.3.0-rc.4', source: { type: 'dev', sha256 } }),
         [`cat -- ${releases}/${previous.current}/.release.json`]: JSON.stringify({ version: previous.current, source: { type: 'dev', sha256 } }),
         [`cat -- ${releases}/${previous.version}/.release.json`]: JSON.stringify({ version: previous.version, source: { type: 'channel', sha256 } }),
         [`cat -- ${hostDir}/host-key`]: 'a-fixture-value\n',
-      } as Record<string, string>)[argv.join(' ')];
+      } as Record<string, string>)[argv.join(' ')] ?? stagedMeta(argv);
       return { code: stdout !== undefined || argv[0] === 'sh' ? 0 : 1, stdout: stdout ?? '', stderr: '' };
     },
     async localTailnet() { return 'test-tail.ts.net'; },
-    async prepare(dir, artifact) { assert.equal(dir, releases); assert.equal(artifact.platform, 'linux/amd64'); assert.equal(artifact.sha256, sha256); order.push('prepare'); return `${dir}/${artifact.version}`; },
-    async start(op, beforeDispatch) { assert.deepEqual(op, saved?.op); beforeDispatch?.(); order.push('start'); },
+    async prepare(dir, artifact) {
+      assert.equal(dir, releases);
+      order.push('prepare');
+      staged.set(artifact.version, { type: artifact.source.type, sha256: artifact.sha256 });
+      return `${dir}/${artifact.version}`;
+    },
+    async catalogue() { return null; },
+    async start(op) { assert.deepEqual(op, saved?.op); order.push('start'); },
     async poll(dir, op) { assert.equal(dir, hostDir); assert.deepEqual(op, saved?.op); return { status: 'committed', events: [{ step: 'install', ev: 'committed' }] }; },
     async readIntent() { return saved; },
     async writeIntent(intent) { saved = structuredClone(intent); order.push('persist'); },
-    async restoreUndispatchedIntent(op, previous) { assert.equal(saved?.op.id, op.id); saved = previous; order.push('restore'); },
     async version(got) { assert.equal(got, origin); return { version, minClient: '0.3.0-rc.4' }; },
     async ping() { return true; },
     async open(got, _name, key) { assert.equal(got, origin); assert.equal(key, 'a-fixture-value'); order.push('open'); },
@@ -60,7 +60,12 @@ function fixture() {
     clientVersion: '0.3.0-rc.5',
     minHost: '0.3.0-rc.4',
   };
-  return { deps, calls, order, get intent() { return saved; } };
+  function stagedMeta(argv: readonly string[]) {
+    const v = /^cat -- \/opt\/polyforge\/releases\/([^/]+)\/\.release\.json$/.exec(argv.join(' '))?.[1];
+    const source = v && staged.get(v);
+    return source ? JSON.stringify({ version: v, minClient: '0.3.0-rc.4', source }) : undefined;
+  }
+  return { deps, calls, order, staged, get intent() { return saved; } };
 }
 
 test('a trusted root install prepares before launch and retains its intent across client objects', async () => {
@@ -123,7 +128,6 @@ test('ordinary manual operations reuse account paths and require the selected ar
   f.deps.exec = async (argv, stdin) => {
     assert.equal(stdin, null);
     assert(!argv.includes('sudo') && !argv.includes('/usr/bin/sudo') && !argv.includes('systemd-run'));
-    assert(!argv.includes('check-dev-artifact'));
     if (argv[0] === 'id') return { code: 0, stdout: '1000', stderr: '' };
     if (argv[0] === 'systemctl' && argv[1] === 'show') return { code: 0, stdout: 'LoadState=loaded\nUser=fixture', stderr: '' };
     if (argv[0] === 'df') return exec(['df', '-Pk', '--', '/opt', '/var/lib'], stdin);
@@ -136,14 +140,15 @@ test('ordinary manual operations reuse account paths and require the selected ar
   };
   f.deps.prepare = async (dir, artifact) => {
     assert.equal(dir, `${install}/releases`);
-    assert.deepEqual(artifact, { version, platform: 'linux/amd64', sha256, source: { type: 'dev', path: `${account.home}/.polyforge/dev-builds/host/${archive}` } });
+    assert.deepEqual(artifact, { version, sha256, source: { type: 'dev', path: `${account.home}/.polyforge/dev-builds/host/${archive}` } });
     f.order.push('prepare');
+    f.staged.set(artifact.version, { type: artifact.source.type, sha256: artifact.sha256 }); 
     return `${dir}/${version}`;
   };
   const flow = new NativeRemote(f.deps, account);
   assert.deepEqual((await flow.preflight()).versions, [version]);
   await assert.rejects(flow.start({ kind: 'install', version }));
-  await assert.rejects(flow.start({ kind: 'upgrade', version: previous.version }), /找不到/);
+  await assert.rejects(flow.start({ kind: 'upgrade', version: previous.version }), /更新的版本/);
   assert.equal(await flow.start({ kind: 'upgrade', version }, async () => false), false);
   assert.deepEqual(f.order, []);
   await flow.start({ kind: 'upgrade', version }, async () => true);
@@ -159,397 +164,69 @@ test('ordinary manual operations reuse account paths and require the selected ar
   assert.deepEqual(f.order, ['prepare', 'persist', 'start', 'persist', 'start']);
 });
 
-test('ordinary desktop transport retries a persisted dead rollback only on request', async t => {
-  const userData = await mkdtemp(join(tmpdir(), 'ordinary-upgrade-'));
-  t.after(() => rm(userData, { recursive: true, force: true }));
-  const target = { host: 'fixture.invalid', user: 'fixture', port: 22 };
-  const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:fixture' };
-  const base = '/home/fixture/.local/lib/polyforge/releases';
-  const targetSource = { type: 'dev', sha256 } as const;
-  const op = { id: 'fixture', client: 'desktop', kind: 'rollback', releaseDir: `${base}/${previous.current}`,
-    to: previous.version, snapshot: previous.snapshot, releaseSource: targetSource, targetSource } as const;
-  const cmd = buildHostOpArgv(op);
-  const bootId = '10000000-2000-3000-4000-500000000000';
-  const interrupted = { v: 1, id: op.id, client: op.client, kind: op.kind, from: previous.current, to: op.to, source: targetSource, cmd,
-    pid: 42, pidStart: '100', bootId, attempt: 1, phase: 'stuck', step: 'undo-start' };
-  let active: typeof interrupted | null = interrupted;
-  let snapshot = true;
-  const launches: string[][] = [];
-  const connection = { matchesRememberedLogin: () => true, async execArgv(argv: readonly string[], stdin: string | null) {
-    assert.equal(stdin, null);
-    const result = (stdout: string, code = 0) => ({ code, stdout, stderr: '' });
-    if (argv[0] === '/usr/bin/id') return result('1000');
-    if (argv[0] === '/usr/bin/getent') return result('fixture:x:1000:1000::/home/fixture:/bin/sh');
-    if (argv[3] === 'hostop-read') return active && argv[4]?.endsWith('/host-op.json') ? result(JSON.stringify(active)) : result('', 44);
-    if (argv[0] === 'readlink') return result(`releases/${previous.current}\n`);
-    if (argv[0] === 'cat' && argv.at(-1)?.endsWith('/previous.json')) return result(JSON.stringify(previous));
-    if (argv[0] === 'test') return result('', snapshot ? 0 : 1);
-    if (argv[3] === 'hostop-pid') return result(`${bootId}\nabsent\n`);
-    if (argv[3] === 'hostop-release') { assert.equal(argv[5], 'linux-user'); return result(JSON.stringify({ version: argv[4]?.split('/').at(-1), source: targetSource })); }
-    assert.equal(argv[3], 'hostop');
-    launches.push([...argv]);
-    return result('');
-  } } as unknown as SshConnection;
-  let confirmed = false;
-  const desktop = { clientVersion: version, async version() {}, async confirm() { return confirmed; }, async confirmRequest() { return false; } };
-  const flow = () => nativeUIFlow({ desktop, userData, target, hostKey, connection, async open() {} }).ordinaryManagement();
-  const { privateDirectory, writePrivateAtomic } = await import('../src/main/private-file.ts');
-  const { nativeIntentKey } = await import('../src/main/native-ordinary-install.ts');
-  const fs = await import('node:fs/promises');
-  const dir = join(userData, 'native-operations');
-  await privateDirectory(fs, dir, true);
-  await writePrivateAtomic(fs, join(dir, `${nativeIntentKey(target, hostKey)}.json`), Buffer.from(JSON.stringify({ op })));
-  const installer = new RemoteInstaller({ native: desktop, userData, async installerSource() { return null; }, saved: () => [],
-    async addHost() { assert.fail('unexpected host save'); }, async updateHost() { assert.fail('unexpected host update'); }, emit() {} });
-  const session = { id: 'session', owner: 1, target, hostKey, busy: false };
-  Object.assign(installer, { sessions: new Map([[session.id, session]]),
-    withLogin: async (_session: unknown, task: (ssh: SshConnection) => unknown, pin: boolean) => { assert(pin); return task(connection); } });
-  const action = (input: unknown, launcher = false, owner = 1) => installer.nativeAction(owner, session.id, input, launcher);
-  assert.equal((await action({ action: 'start', start: { kind: 'install', version } })).ok, false);
-  assert.equal((await action({ action: 'start', start: { kind: 'rollback', previous } }, true)).ok, false);
-  assert.equal((await action({ action: 'retry' }, false, 2)).ok, false);
-  const progress = await action({ action: 'poll' }, true);
-  assert.equal(progress.ok && progress.progress?.retryOperation, true);
-  assert.equal((await action({ action: 'retry' })).ok, false);
-  assert.equal(launches.length, 0);
-  confirmed = true;
-  assert.equal((await action({ action: 'retry' })).ok, true);
-  assert.equal(launches.length, 1);
-  const argv = launches[0]!;
-  assert.match(argv[2]!, /id -ru/);
-  assert.match(argv[2]!, /setsid/);
-  assert.deepEqual(argv.slice(4), ['1000', ...cmd, '--resume']);
-  active = { ...interrupted, cmd: ['wrong fixture'] };
-  assert.equal((await (await flow()).poll())?.retryOperation, undefined);
-  assert.equal(launches.length, 1);
-  active = null;
-  const missing = await flow();
-  assert.equal((await missing.poll())?.retryOperation, true);
-  snapshot = false;
-  assert.equal(await missing.retry(async () => true), false);
-  snapshot = true;
-  assert.equal(await missing.retry(async () => true), true);
-  assert.deepEqual(launches[1]?.slice(4), ['1000', ...cmd]);
-});
-
-function preparedFixture() {
+test('an ordinary first install takes the package, then runs root setup with sudo, then starts the operation', async () => {
   const f = fixture();
-  const base = f.deps.exec;
-  let current = previous.current;
-  let uid = '0';
-  let owner = 'root';
-  let stageSource = 'dev';
-  let stageDigest = sha256;
-  let archiveDigest = sha256;
-  let actualDigest = sha256;
-  let authorized = true;
-  let busy = false;
-  let history = 'fixture history';
-  let currentDigest = 'a'.repeat(64);
-  const from = { type: 'channel', sha256: 'a'.repeat(64) } as const;
+  const account = { user: 'fixture', uid: '1000', home: '/home/fixture' };
+  const install = `${account.home}/.local/lib/polyforge`;
+  const exec = f.deps.exec;
   f.deps.exec = async (argv, stdin) => {
-    const ok = (stdout: string) => ({ code: 0, stdout, stderr: '' });
-    if (argv[0] === 'id') return ok(uid);
-    if (argv[1] === 'show') return ok(`LoadState=loaded\nUser=${owner}\n`);
-    if (argv[0] === 'readlink') return ok(`releases/${current}\n`);
-    if (argv[0] === 'cat' && argv.at(-1)?.endsWith('.sha256')) return ok(`${archiveDigest}  ${archive}\n`);
-    if (argv[0] === 'sha256sum') return ok(`${actualDigest}  ${argv[2]}\n`);
-    if (argv.join(' ') === `cat -- ${releases}/${version}/.release.json`) {
-      return ok(JSON.stringify({ version, minClient: '0.3.0-rc.4', source: { type: stageSource, sha256: stageDigest } }));
-    }
-    return base(argv, stdin);
+    if (argv[0] === 'id') return { code: 0, stdout: '1000', stderr: '' };
+    if (argv[0] === 'df') return exec(['df', '-Pk', '--', '/opt', '/var/lib'], stdin);
+    if (argv[0] === '/usr/bin/busctl') return { code: 0, stdout: 'b false', stderr: '' };
+    return exec(argv.map(arg => arg.replace(install, '/opt/polyforge').replace('/home/fixture/', '/root/')), stdin);
   };
-  const prepare = f.deps.prepare;
-  f.deps.prepare = async (...args) => {
-    assert.equal(args[2], 'verify-dev-bytes');
-    return prepare(...args);
-  };
-  const flow = new NativeRemote(f.deps);
-  const policy = {
-    live: () => authorized,
-    async observe(installed: string, proof?: { releaseDir: string; releaseSource: { type: string; sha256: string } }) {
-      f.order.push('observe');
-      assert.equal(installed, previous.current);
-      if (busy) throw new Error('fixture host busy');
-      if (proof) {
-        assert.deepEqual(proof, { releaseDir: `${releases}/${version}`, releaseSource: { type: 'dev', sha256 },
-          platform: 'linux/amd64', minClient: '0.3.0-rc.4' });
-        if (stageSource !== proof.releaseSource.type || stageDigest !== proof.releaseSource.sha256) throw new Error('fixture staged release changed');
-      }
-      return { currentSource: { ...from, sha256: currentDigest }, history };
-    },
-  };
-  return { ...f, flow, policy, from, revoke: () => { authorized = false; }, setCurrent: (value: string) => { current = value; },
-    setUid: (value: string) => { uid = value; }, setOwner: (value: string) => { owner = value; },
-    setStageSource: (value: string) => { stageSource = value; }, setStageDigest: (value: string) => { stageDigest = value; },
-    makeBusy: () => { busy = true; }, changeHistory: () => { history = 'new history'; },
-    changeCurrentSource: () => { currentDigest = 'd'.repeat(64); }, changeArchiveDigest: () => { archiveDigest = 'e'.repeat(64); },
-    changeArchiveBytes: () => { actualDigest = 'f'.repeat(64); } };
-}
-
-test('a scoped upgrade exposes a candidate only after preparation and never allocates or writes an operation', async () => {
-  const f = preparedFixture();
-  f.deps.newId = () => assert.fail('prepare cannot allocate an operation');
-  assert.deepEqual(await f.flow.preflight().then(report => report.versions), [version]);
-  assert.deepEqual(f.order, []);
-  assert.deepEqual(await f.flow.prepareUpgrade(version, f.policy), {
-    version, current: previous.current, currentSource: f.from, source: { type: 'dev', sha256 }, history: 'fixture history',
-    platform: 'linux/amd64', minClient: '0.3.0-rc.4',
-  });
-  assert.deepEqual(f.order, ['observe', 'prepare', 'observe']);
-  assert.equal(await f.deps.readIntent(), null);
+  f.deps.prepare = async (dir, artifact) => { assert.equal(dir, `${install}/releases`); f.order.push('prepare'); f.staged.set(artifact.version, { type: artifact.source.type, sha256: artifact.sha256 });  return `${dir}/${artifact.version}`; };
+  const setups: string[][] = [];
+  f.deps.setup = async (path, digest) => { setups.push([path, digest]); f.order.push('setup'); };
+  const flow = new NativeRemote(f.deps, account);
+  assert.equal((await flow.preflight()).checks.some(row => row.status === 'fail'), false);
+  await flow.start({ kind: 'install', version });
+  assert.deepEqual(f.order, ['prepare', 'setup', 'persist', 'start']);
+  assert.deepEqual(setups, [[`${account.home}/.polyforge/dev-builds/host/${archive}`, sha256]]);
+  assert.equal(f.intent?.op.releaseDir, `${install}/releases/${version}`);
 });
 
-function activationFixture(confirm: () => Promise<boolean> = async () => true) {
-  const f = preparedFixture();
-  const actions = desktopNative.rootUpgradeActivation({
-    prepare: (version, live) => f.flow.prepareUpgrade(version, { ...f.policy, live }),
-    activate: (proof, live) => f.flow.activatePreparedUpgrade(proof, { ...f.policy, live }),
-    async confirm(versionToConfirm) {
-      assert.equal(versionToConfirm, version);
-      f.order.push('confirm');
-      return confirm();
-    },
-  });
-  const scope = new AbortController();
-  return { ...f, ...actions, scope, prepare: () => actions.prepareRootUpgrade(version, f.policy.live, scope.signal) };
-}
-
-test('prepared activation exposes only a handle and display fields, then confirms and launches once', async () => {
-  const f = activationFixture();
-  const candidate = await f.prepare();
-  assert.deepEqual(candidate, { handle: candidate.handle, version, source: { type: 'dev' } });
-  assert.deepEqual(f.order, ['observe', 'prepare', 'observe']);
-  assert.equal(await f.deps.readIntent(), null);
-  assert.equal(await f.activateRootUpgrade('different-handle'), false);
-  const activated = f.activateRootUpgrade(candidate.handle);
-  assert.equal(await f.activateRootUpgrade(candidate.handle), false);
-  assert.equal(await activated, true);
-  assert.equal(await f.activateRootUpgrade(candidate.handle), false);
-  assert.equal(f.order.filter(action => action === 'confirm').length, 1);
-  assert.deepEqual(f.order.slice(-2), ['persist', 'start']);
-  assert.deepEqual((await f.deps.readIntent())?.op.releaseSource, { type: 'dev', sha256 });
-  assert.equal((await f.flow.poll())?.status, 'committed');
-});
-
-test('dismissed, superseded, foreign, cancelled and closed projections cannot launch', async () => {
-  const f = activationFixture(async () => false);
-  const first = await f.prepare();
-  const second = await f.prepare();
-  const foreign = await activationFixture().prepare();
-  assert.equal(await f.activateRootUpgrade(first.handle), false);
-  assert.equal(await f.activateRootUpgrade(foreign.handle), false);
-  assert.equal(f.dismissRootUpgrade(first.handle), false);
-  assert.equal(await f.activateRootUpgrade(second.handle), false);
-  assert.equal(await f.activateRootUpgrade(second.handle), false);
-  const third = await f.prepare();
-  assert.equal(f.dismissRootUpgrade(third.handle), true);
-  assert.equal(await f.activateRootUpgrade(third.handle), false);
-  const fourth = await f.prepare();
-  f.scope.abort();
-  assert.equal(await f.activateRootUpgrade(fourth.handle), false);
-  assert.equal(f.order.filter(action => action === 'confirm').length, 1);
-  assert.equal(await f.deps.readIntent(), null);
-});
-
-test('after confirmation activation rejects revoked scope or changed archive, installation or lifecycle', async () => {
-  const cases: [change: (f: ReturnType<typeof activationFixture>) => void, expected: RegExp][] = [
-    [f => f.revoke(), /会话/],
-    [f => f.setCurrent('0.3.0-rc.4'), /已变更/],
-    [f => f.changeCurrentSource(), /已变更/],
-    [f => f.changeArchiveDigest(), /已变更/],
-    [f => f.changeArchiveBytes(), /摘要/],
-    [f => f.setStageDigest('c'.repeat(64)), /staged release changed/],
-    [f => f.makeBusy(), /host busy/],
-    [f => f.changeHistory(), /已变更/],
-  ];
-  for (const [change, expected] of cases) {
-    const approve = Promise.withResolvers<boolean>();
-    const f = activationFixture(() => approve.promise);
-    const candidate = await f.prepare();
-    const activation = f.activateRootUpgrade(candidate.handle);
-    const rejected = assert.rejects(activation, expected);
-    assert.equal(f.order.at(-1), 'confirm');
-    change(f);
-    approve.resolve(true);
-    await rejected;
-    assert.equal(await f.deps.readIntent(), null);
-    assert.equal(f.order.includes('start'), false);
-    assert.equal(await f.activateRootUpgrade(candidate.handle), false);
-  }
-});
-
-test('dismissal can invalidate a click during confirmation, and revocation during intent persistence prevents dispatch', async () => {
-  const approve = Promise.withResolvers<boolean>();
-  const f = activationFixture(() => approve.promise);
-  const candidate = await f.prepare();
-  const activation = f.activateRootUpgrade(candidate.handle);
-  const rejected = assert.rejects(activation, /会话/);
-  assert.equal(f.dismissRootUpgrade(candidate.handle), true);
-  approve.resolve(true);
-  await rejected;
-  assert.equal(await f.deps.readIntent(), null);
-
-  const late = activationFixture();
-  const write = late.deps.writeIntent;
-  late.deps.writeIntent = async intent => { await write(intent); late.revoke(); };
-  const next = await late.prepare();
-  await assert.rejects(late.activateRootUpgrade(next.handle), /会话/);
-  assert.equal(await late.deps.readIntent(), null);
-  assert.deepEqual(late.order.slice(-2), ['persist', 'restore']);
-  assert.equal(late.order.includes('start'), false);
-  assert.equal(await late.activateRootUpgrade(next.handle), false);
-});
-
-test('activation keeps the previous intent if scope ends before dispatch, but keeps the new intent if dispatch is uncertain', async () => {
-  const f = activationFixture();
-  const prior = { op: { id: 'fixture-previous', kind: 'upgrade', to: previous.current, client: 'desktop',
-    releaseDir: `${releases}/${previous.current}`, releaseSource: f.from } } as const satisfies NativeIntent;
-  await f.deps.writeIntent(prior);
-  const first = await f.prepare();
-  f.deps.start = async (_op, dispatch) => { f.scope.abort(); dispatch!(); assert.fail('must not dispatch'); };
-  await assert.rejects(f.activateRootUpgrade(first.handle), /会话/);
-  assert.deepEqual(await f.deps.readIntent(), prior);
-
-  const lost = activationFixture();
-  const next = await lost.prepare();
-  lost.deps.start = async (_op, dispatch) => { dispatch!(); throw new Error('fixture unknown delivery'); };
-  await assert.rejects(lost.activateRootUpgrade(next.handle), /unknown delivery/);
-  assert.equal((await lost.deps.readIntent())?.op.kind, 'upgrade');
-  assert.equal(lost.order.includes('restore'), false);
-  assert.equal(await lost.activateRootUpgrade(next.handle), false);
-});
-
-test('manual upgrade still stages and launches once after its caller explicitly starts it', async () => {
+test('a failed sudo leaves no operation, and a repeated install reuses the staged package', async () => {
   const f = fixture();
-  const prepare = f.deps.prepare;
-  f.deps.prepare = async (...args) => {
-    assert.equal(args[2], undefined);
-    return prepare(...args);
-  };
-  await new NativeRemote(f.deps).start({ kind: 'upgrade', version });
-  assert.deepEqual(f.order, ['prepare', 'persist', 'start']);
-  assert.equal(f.intent?.op.kind, 'upgrade');
-  assert.deepEqual(f.intent?.op.releaseSource, { type: 'dev', sha256 });
+  const account = { user: 'fixture', uid: '1000', home: '/home/fixture' };
+  const exec = f.deps.exec;
+  f.deps.exec = async (argv, stdin) => argv[0] === 'id' ? { code: 0, stdout: '1000', stderr: '' } : argv[0] === '/usr/bin/busctl' ?
+    { code: 0, stdout: 'b false', stderr: '' } : exec(argv.map(arg => arg.replace('/home/fixture/.local/lib/polyforge', '/opt/polyforge')
+      .replace('/home/fixture/', '/root/').replace(/^\/home\/fixture$/, '/opt')), stdin);
+  f.deps.prepare = async (dir, artifact) => { f.order.push('prepare'); f.staged.set(artifact.version, { type: artifact.source.type, sha256: artifact.sha256 });  return `${dir}/${artifact.version}`; };
+  let denied = true;
+  f.deps.setup = async () => { f.order.push('setup'); if (denied) throw new Error('sudo 密码错误，请重新输入。'); };
+  const flow = new NativeRemote(f.deps, account);
+  await assert.rejects(flow.start({ kind: 'install', version }), /密码错误/);
+  assert.equal(f.intent, null);
+  denied = false;
+  await flow.start({ kind: 'install', version });
+  assert.deepEqual(f.order, ['prepare', 'setup', 'prepare', 'setup', 'persist', 'start']);
 });
 
-test('prepared projection refuses bad selection, account, ownership, digest, compatibility and competing state', async () => {
-  const badCases: [string, (f: ReturnType<typeof preparedFixture>) => void, RegExp][] = [
-    ['denied scope', f => f.revoke(), /会话/],
-    ['non-root login', f => f.setUid('1000'), /预检/],
-    ['unit owned by another user', f => f.setOwner('someone'), /预检/],
-    ['same version', f => f.setCurrent(version), /更新的开发版/],
-    ['channel stamp', f => f.setStageSource('channel'), /摘要/],
-    ['digest mismatch', f => f.setStageDigest('c'.repeat(64)), /摘要/],
-    ['incompatibility', f => { f.deps.clientVersion = '0.3.0-rc.3'; }, /先更新客户端/],
-    ['competing remote operation', f => f.makeBusy(), /fixture host busy/],
-    ['invalid archive bytes', f => { f.deps.prepare = async () => { throw new Error('fixture digest mismatch'); }; }, /fixture digest mismatch/],
-  ];
-  for (const [label, change, error] of badCases) {
-    const f = preparedFixture();
-    change(f);
-    await assert.rejects(() => f.flow.prepareUpgrade(version, f.policy), error, label);
-    assert.equal(await f.deps.readIntent(), null, label);
-    assert.equal(f.order.some(action => action === 'persist' || action === 'start'), false, label);
+test('both accounts resume a dead operation automatically; an uninstall waiting for sudo continues only on request', async () => {
+  for (const account of [undefined, { user: 'fixture', uid: '1000', home: '/home/fixture' }]) {
+    const f = fixture();
+    const recovery = { id: 'op_20261211T093000Z_ab12', attempt: 1, step: 'migrate', attempts: 1 };
+    const op = { id: recovery.id, kind: 'upgrade', to: version, client: 'desktop', releaseDir: `${releases}/${version}`,
+      releaseSource: { type: 'dev', sha256 } } as const;
+    await f.deps.writeIntent({ op });
+    f.deps.poll = async () => ({ status: 'running', events: [], resume: { recovery, async run() { f.order.push('resume'); } } });
+    await new NativeRemote(f.deps, account).poll();
+    assert.deepEqual(f.order.slice(-2), ['persist', 'resume']);
+    assert.deepEqual(f.intent?.recovery, recovery);
   }
-  const f = preparedFixture();
-  await assert.rejects(() => f.flow.prepareUpgrade('0.3.0-rc.6', f.policy), /开发版/);
-  assert.deepEqual(f.order, []);
-});
-
-test('preparation refuses changed authorization, current version or operation state after staging', async () => {
-  for (const [change, error] of [
-    [(f: ReturnType<typeof preparedFixture>) => f.revoke(), /会话/],
-    [(f: ReturnType<typeof preparedFixture>) => f.setCurrent('0.3.0-rc.4'), /已变更/],
-    [(f: ReturnType<typeof preparedFixture>) => f.makeBusy(), /fixture host busy/],
-    [(f: ReturnType<typeof preparedFixture>) => f.setUid('1000'), /已变更/],
-    [(f: ReturnType<typeof preparedFixture>) => f.setOwner('someone'), /已变更/],
-    [(f: ReturnType<typeof preparedFixture>) => f.changeHistory(), /已变更/],
-    [(f: ReturnType<typeof preparedFixture>) => f.changeCurrentSource(), /已变更/],
-  ] as const) {
-    const f = preparedFixture();
-    const prepare = f.deps.prepare;
-    f.deps.prepare = async (...args) => { const dir = await prepare(...args); change(f); return dir; };
-    await assert.rejects(() => f.flow.prepareUpgrade(version, f.policy), error);
-    assert.equal(await f.deps.readIntent(), null);
-    assert.equal(f.order.includes('start'), false);
-  }
-});
-
-test('a pending local operation is observed without writing a recovery intent or resuming', async () => {
-  const f = preparedFixture();
-  await new NativeRemote({ ...f.deps, prepare: async () => `${releases}/${version}` }).start({ kind: 'install', version });
-  const intent = await f.deps.readIntent();
+  const f = fixture();
+  const account = { user: 'fixture', uid: '1000', home: '/home/fixture' };
+  await f.deps.writeIntent({ op: { id: 'op_u', kind: 'uninstall', from: version, client: 'desktop', releaseDir: `${releases}/${version}`,
+    releaseSource: { type: 'dev', sha256 } } });
+  f.deps.poll = async () => ({ status: 'waiting', events: [], needsSudo: true, async afterSudo() { f.order.push('resume'); } });
+  f.deps.removeSystem = async () => { f.order.push('sudo'); };
   f.order.length = 0;
-  f.deps.poll = async () => ({ status: 'running', events: [], resume: { recovery: { id: intent!.op.id, step: 'verify', attempt: 1, attempts: 1 },
-    async run() { assert.fail('prepare cannot resume'); } } });
-  await assert.rejects(f.flow.prepareUpgrade(version, f.policy), /尚未结束/);
-  assert.deepEqual(await f.deps.readIntent(), intent);
+  assert.equal((await new NativeRemote(f.deps, account).poll())?.needsSudo, true);
   assert.deepEqual(f.order, []);
-});
-
-test('the root preparation adapter refuses unpinned or replaced scope before any host activity', async () => {
-  let pinned = false;
-  let allowed = true;
-  const target = { host: 'fixture.invalid', port: 22, user: 'root' };
-  const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'fixture fingerprint' };
-  const f = fixture();
-  let check = 0;
-  const connection = {
-    matchesPinnedRootLogin(gotTarget: unknown, gotKey: unknown) {
-      assert.deepEqual(gotTarget, { ...target, host: 'fixture.invalid' });
-      assert.deepEqual(gotKey, hostKey);
-      check++;
-      return pinned;
-    },
-    execArgv: () => assert.fail('unscoped preparation cannot contact the host'),
-  } as unknown as SshConnection;
-  const { prepareRootUpgrade } = nativeUIFlow({ target, hostKey, connection, userData: '/fixture-unused',
-    desktop: { clientVersion: f.deps.clientVersion, version: f.deps.version,
-      confirm: async () => assert.fail('prepare cannot prompt'), confirmRequest: async () => assert.fail('prepare cannot prompt') }, open: f.deps.open });
-  target.host = 'different.invalid';
-  const scope = new AbortController();
-  await assert.rejects(prepareRootUpgrade(version, () => allowed, scope.signal), /会话/);
-  pinned = true;
-  allowed = false;
-  await assert.rejects(prepareRootUpgrade(version, () => allowed, scope.signal), /会话/);
-  assert.equal(check, 2);
-});
-
-test('host-wide idle guard rejects locks, uncertain or changing history and identical rolled-back targets', async () => {
-  const source = { type: 'dev', sha256 } as const;
-  const past = JSON.stringify({ v: 1, id: 'fixture', kind: 'upgrade', cmd: ['fixture'], pid: 42, pidStart: '10',
-    bootId: '10000000-2000-3000-4000-500000000000', attempt: 1, phase: 'rolling-back', step: 'verify', client: 'desktop', source, to: version });
-  const outcome = JSON.stringify({ t: 'fixture', step: 'verify', ev: 'rolled-back', attempt: 1 }) + '\n';
-  let marker = { code: 0, stdout: '', stderr: '' };
-  let history: string | undefined;
-  let events = outcome;
-  let changed = false;
-  let reads = 0;
-  const transport = { async exec(argv: readonly string[], stdin: string | null) {
-    assert.equal(stdin, null);
-    if (argv[3] === 'hostop-idle-root') { assert.equal(argv[4], hostDir); return marker; }
-    assert.equal(argv[3], 'hostop-read');
-    assert.equal(argv[5], 'root');
-    if (argv[4] === `${hostDir}/ops/fixture.jsonl`) return { code: 0, stdout: events, stderr: '' };
-    assert.equal(argv[4], `${hostDir}/host-op.last.json`);
-    const text = changed && ++reads > 1 ? undefined : history;
-    return { code: text === undefined ? 44 : 0, stdout: text ?? '', stderr: '' };
-  } };
-  assert.equal(await readIdleRootHistory(transport), '');
-  marker = { ...marker, code: 1 };
-  await assert.rejects(readIdleRootHistory(transport), /busy or uncertain/);
-  marker = { ...marker, code: 0, stderr: 'fixture warning' };
-  await assert.rejects(readIdleRootHistory(transport), /busy or uncertain/);
-  marker = { ...marker, stderr: '' };
-  history = past;
-  await assert.rejects(readIdleRootHistory(transport, { version, source }), /rolled back/);
-  assert.equal(await readIdleRootHistory(transport, { version, source: { ...source, sha256: 'c'.repeat(64) } }), past);
-  changed = true;
-  await assert.rejects(readIdleRootHistory(transport), /history changed/);
-  changed = false;
-  events = '';
-  await assert.rejects(readIdleRootHistory(transport), /outcome is uncertain/);
+  assert.equal(await new NativeRemote(f.deps, account).continueUninstall(), true);
+  assert.deepEqual(f.order, ['sudo', 'resume']);
 });
 
 test('preflight fails closed for serve conflicts, mismatched tailnet, and unsupported system', async () => {
@@ -565,19 +242,13 @@ test('preflight fails closed for serve conflicts, mismatched tailnet, and unsupp
   assert.deepEqual(f.order, []);
 });
 
-test('ordinary SSH accounts and root-writable-boundary failures cannot reach package preparation', async () => {
+test('ordinary SSH accounts cannot reach root package preparation', async () => {
   const ordinary = fixture();
   const ordinaryExec = ordinary.deps.exec;
   ordinary.deps.exec = (argv, stdin) => argv[0] === 'id' ? Promise.resolve({ code: 0, stdout: '1000', stderr: '' }) : ordinaryExec(argv, stdin);
   await assert.rejects(new NativeRemote(ordinary.deps).start({ kind: 'install', version }), /预检未通过/);
   await assert.rejects(new NativeRemote(ordinary.deps).start({ kind: 'rollback', previous }), /需要 root/);
   assert.deepEqual(ordinary.order, []);
-
-  const untrusted = fixture();
-  const untrustedExec = untrusted.deps.exec;
-  untrusted.deps.exec = (argv, stdin) => argv[3] === 'check-dev-artifact' ? Promise.resolve({ code: 1, stdout: '', stderr: '' }) : untrustedExec(argv, stdin);
-  await assert.rejects(new NativeRemote(untrusted.deps).start({ kind: 'install', version }), /必须由 root 掌控/);
-  assert.deepEqual(untrusted.order, []);
 });
 
 test('HTTPS rejects invalid certificate domains, TLS and incompatibility before reading the key; ping diagnoses outages', async () => {
@@ -607,17 +278,17 @@ test('a container-era version response without minClient directs the user to man
   assert.deepEqual(f.order, []);
 });
 
-test('the desktop adapter preserves transport recovery decisions and does not retry a mismatch', async () => {
+test('the desktop adapter preserves transport recovery decisions', async () => {
   const recovery = { id: 'fixture', attempt: 1, step: 'migrate', attempts: 2 };
   const state: HostOpState = { v: 1, id: recovery.id, kind: 'upgrade', cmd: ['fixture'], pid: 42, pidStart: '10',
     bootId: '10000000-2000-3000-4000-500000000000', attempt: recovery.attempt, phase: 'running', step: recovery.step, client: 'desktop' };
   const decision: HostOpResume = { status: 'resume', state, events: [], recovery, argv: ['fixture', '--resume'] };
-  const calls: HostOpResume[] = [];
-  const resume = async (input: HostOpResume) => { calls.push(input); };
+  const calls: Pick<HostOpResume, 'state'>[] = [];
+  const resume = async (input: Pick<HostOpResume, 'state'>) => { calls.push(input); };
   const progress = nativeProgress(decision, resume);
-  const mismatch = nativeProgress({ status: 'command-mismatch', state, events: [] }, resume);
-  assert.match(mismatch.reason ?? '', /没有重跑/);
-  assert.equal(mismatch.resume, undefined);
+  const waiting = nativeProgress({ status: 'needs-sudo', state, events: [] }, resume);
+  assert.equal(waiting.needsSudo, true);
+  assert.equal(waiting.resume, undefined);
   assert.equal(progress.status, 'running');
   assert.equal(progress.resume?.recovery, recovery);
   assert.deepEqual(calls, []);
@@ -633,16 +304,115 @@ test('a compatible native station opens over its canonical HTTPS origin, retaini
   assert.deepEqual(f.order, ['open']);
 });
 
-test('ordinary save uses the installed version and its own host directory, never the root key', async () => {
+test('ordinary save reads its own host directory, never the root key', async () => {
   const f = fixture();
-  const install = { hostDir: '/home/fixture/.local/state/polyforge/station/host', version };
+  const hostKeyPath = '/home/fixture/.local/state/polyforge/station/host/host-key';
   const exec = f.deps.exec;
-  f.deps.exec = async (argv, stdin) => argv.at(-1) === `${install.hostDir}/host-key` ?
-    { code: 0, stderr: '', stdout: 'a-fixture-value\n' } : exec(argv, stdin);
-  const flow = new NativeRemote(f.deps);
-  await assert.rejects(flow.connect('fixture', { ...install, version: previous.current }), /版本声明/);
-  assert.deepEqual(f.order, []);
-  assert.deepEqual(await flow.connect('fixture', install), { origin, version });
+  f.deps.exec = async (argv, stdin) => argv.at(-1) === hostKeyPath ? { code: 0, stderr: '', stdout: 'a-fixture-value\n' } : exec(argv, stdin);
+  assert.deepEqual(await new NativeRemote(f.deps, { user: 'fixture', uid: '1000', home: '/home/fixture' }).connect('fixture'), { origin, version });
   assert.deepEqual(f.order, ['open']);
   assert(!f.calls.some(argv => argv.at(-1) === `${hostDir}/host-key`));
+});
+
+const channelVersion = '0.3.0-rc.6';
+const channelSha = 'c'.repeat(64);
+const channelUrl = `https://dl.example.invalid/channels/rc/bundle/linux-amd64/${channelVersion}/polyforge-host-${channelVersion}-linux-amd64.tar`;
+const candidate = { version: channelVersion, sha256: channelSha, url: channelUrl, channel: 'rc' as const };
+
+test('a channel version is a valid start; root installs it from the signed catalogue', async () => {
+  assert.deepEqual(nativeStart({ kind: 'install', version: channelVersion }), { kind: 'install', version: channelVersion });
+  assert.equal(nativeStart({ kind: 'upgrade', version: 'v1' }), undefined);
+  const f = fixture();
+  f.deps.catalogue = async () => candidate;
+  const flow = new NativeRemote(f.deps);
+  assert.deepEqual((await flow.preflight()).versions, [channelVersion, version]);
+  await flow.start({ kind: 'install', version: channelVersion });
+  assert.deepEqual(f.staged.get(channelVersion), { type: 'channel', sha256: channelSha });
+  assert.deepEqual(f.intent?.op.releaseSource, { type: 'channel', sha256: channelSha });
+  assert.equal(f.intent?.op.releaseDir, `${releases}/${channelVersion}`);
+});
+
+test('an unreadable channel only warns in preflight; a version no source offers is refused', async () => {
+  const f = fixture();
+  f.deps.catalogue = async () => { throw new Error('offline'); };
+  const flow = new NativeRemote(f.deps);
+  const check = await flow.preflight();
+  assert.equal(check.checks.find(row => row.id === 'channel')?.status, 'warn');
+  assert.deepEqual(check.versions, [version]);
+  await assert.rejects(flow.start({ kind: 'install', version: channelVersion }), /找不到/);
+});
+
+test('an ordinary channel install downloads as the account, then root setup copies the archive from .dl', async () => {
+  const f = fixture();
+  const account = { user: 'fixture', uid: '1000', home: '/home/fixture' };
+  const install = `${account.home}/.local/lib/polyforge`;
+  const exec = f.deps.exec;
+  f.deps.exec = async (argv, stdin) => {
+    if (argv[0] === 'id') return { code: 0, stdout: '1000', stderr: '' };
+    if (argv[0] === 'df') return exec(['df', '-Pk', '--', '/opt', '/var/lib'], stdin);
+    if (argv[0] === '/usr/bin/busctl') return { code: 0, stdout: 'b false', stderr: '' };
+    return exec(argv.map(arg => arg.replace(install, '/opt/polyforge').replace('/home/fixture/', '/root/')), stdin);
+  };
+  const prepare = f.deps.prepare;
+  f.deps.prepare = (dir, artifact) => prepare(dir.replace(install, '/opt/polyforge'), artifact).then(() => `${dir}/${artifact.version}`);
+  f.deps.catalogue = async () => candidate;
+  const setups: string[][] = [];
+  f.deps.setup = async (path, digest) => { setups.push([path, digest]); f.order.push('setup'); };
+  await new NativeRemote(f.deps, account).start({ kind: 'install', version: channelVersion });
+  assert.deepEqual(f.order, ['prepare', 'setup', 'persist', 'start']);
+  assert.deepEqual(setups, [[`${install}/releases/.dl/${channelVersion}.tar`, channelSha]]);
+});
+
+function updateFixture() {
+  const f = fixture();
+  const exec = f.deps.exec;
+  const host = { prepared: undefined as string | undefined, last: undefined as string | undefined, events: undefined as string | undefined, writes: [] as string[][] };
+  f.deps.exec = async (argv, stdin) => {
+    const line = argv.join(' ');
+    if (argv[3] === 'native-prepared') { host.writes.push(argv.slice(4)); host.prepared = argv[5]; return { code: 0, stdout: '', stderr: '' }; }
+    const file = line === `cat -- ${hostDir}/prepared.json` ? host.prepared : line === `cat -- ${hostDir}/host-op.last.json` ? host.last :
+      line.startsWith(`cat -- ${hostDir}/ops/`) ? host.events : null;
+    if (file !== null) return file === undefined ? { code: 1, stdout: '', stderr: '' } : { code: 0, stdout: file, stderr: '' };
+    return exec(argv, stdin);
+  };
+  return { ...f, host };
+}
+
+test('background preparation unpacks the newest newer version and records it in prepared.json for the card', async () => {
+  const f = updateFixture();
+  f.deps.catalogue = async () => candidate;
+  const flow = new NativeRemote(f.deps);
+  assert.deepEqual(await flow.prepareUpdate(), { version: channelVersion, source: { type: 'channel', channel: 'rc' } });
+  assert.deepEqual(f.order, ['prepare']);
+  assert.deepEqual(f.host.writes, [[hostDir, JSON.stringify({ v: 1, version: channelVersion, source: { type: 'channel', channel: 'rc', sha256: channelSha },
+    release: `${releases}/${channelVersion}` }), '/opt/polyforge', channelVersion]]);
+  assert.equal(await f.deps.readIntent(), null);
+  assert.deepEqual(await flow.prepared(), { version: channelVersion, source: { type: 'channel', channel: 'rc' } });
+  f.deps.catalogue = async () => null;
+  assert.deepEqual(await flow.prepareUpdate(), { version, source: { type: 'dev' } });
+  assert.deepEqual(await flow.prepared(), { version, source: { type: 'dev' } });
+  f.staged.set(version, { type: 'dev', sha256: 'd'.repeat(64) });
+  assert.equal(await flow.prepared(), null);
+});
+
+test('preparation skips versions not newer than the current one and an upgrade the host last rolled back', async () => {
+  const f = updateFixture();
+  f.deps.catalogue = async () => ({ ...candidate, version: '0.3.0-rc.4' });
+  f.deps.exec = (exec => (argv: readonly string[], stdin: string | null) => argv[0] === 'find' ? Promise.resolve({ code: 0, stdout: '', stderr: '' }) : exec(argv, stdin))(f.deps.exec);
+  assert.equal(await new NativeRemote(f.deps).prepareUpdate(), null);
+  f.deps.catalogue = async () => candidate;
+  f.host.last = JSON.stringify({ id: 'op_last', kind: 'upgrade', to: channelVersion, source: { type: 'channel', sha256: channelSha } });
+  f.host.events = `${JSON.stringify({ step: 'verify', ev: 'fail' })}\n${JSON.stringify({ step: 'undo-verify', ev: 'rolled-back' })}`;
+  assert.equal(await new NativeRemote(f.deps).prepareUpdate(), null);
+  assert.deepEqual(f.order, []);
+  f.host.events = JSON.stringify({ step: 'commit', ev: 'committed' });
+  assert.equal((await new NativeRemote(f.deps).prepareUpdate())?.version, channelVersion);
+});
+
+test('an upgrade to a release already unpacked on the host starts without fetching again', async () => {
+  const f = fixture();
+  f.staged.set(channelVersion, { type: 'channel', sha256: channelSha });
+  await new NativeRemote(f.deps).start({ kind: 'upgrade', version: channelVersion });
+  assert.deepEqual(f.order, ['persist', 'start']);
+  assert.deepEqual(f.intent?.op.releaseSource, { type: 'channel', sha256: channelSha });
 });

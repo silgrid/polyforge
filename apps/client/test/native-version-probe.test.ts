@@ -61,7 +61,7 @@ function fixture(reply: Reply, customCa = false) {
   const unexpected = (): never => assert.fail('version refusal must not access keys, state or the install flow');
   const deps: NativeDeps = {
     version,
-    prepare: unexpected, start: unexpected, poll: unexpected, readIntent: unexpected, writeIntent: unexpected,
+    prepare: unexpected, catalogue: unexpected, start: unexpected, poll: unexpected, readIntent: unexpected, writeIntent: unexpected,
     open: unexpected, newId: unexpected, clientVersion: '0.3.0-rc.5', minHost: '0.3.0-rc.5',
     async localTailnet() { return 'fixture.ts.net'; },
     async ping() { operations.push('ping'); return true; },

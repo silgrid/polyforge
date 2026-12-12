@@ -34,7 +34,6 @@ function fixture(kind = 'upgrade', from = A, to = B) {
     pause: async () => { disk.paused = true; calls.push('pause'); return true; },
     resume: async () => { assert(disk.active); disk.paused = false; calls.push('resume'); },
     hasData: () => disk.schema !== 'absent',
-    hasInitKey: () => disk.schema !== 'absent',
     init: async () => { disk.schema = 'old'; calls.push('init'); },
     snapshotReady: async name => snapshots.has(name),
     snapshot: async (v, name) => { assert.equal(v, from); assert.equal(disk.active, false); snapshots.set(name, disk.schema); calls.push('snapshot'); },
@@ -78,13 +77,14 @@ test('a failed auth probe rolls back the candidate and restores data before resu
   assert(f.calls.indexOf('restore:automatic') < f.calls.indexOf('resume'));
 });
 
-test('a first install that fails verification stops both services and retries from start', async () => {
+test('a first install that fails verification stays stuck at that step with the services left running', async () => {
   const f = fixture('install', '', B);
   f.platform.authReady = async () => false;
   assert.equal(await f.exec(), 'failed');
-  assert.equal(f.disk.hold, true);
-  assert.equal(f.disk.active, false);
-  assert.equal(f.state.step, 'start');
+  assert.equal(f.disk.hold, false);
+  assert.equal(f.disk.active, true);
+  assert.equal(f.state.phase, 'stuck');
+  assert.equal(f.state.step, 'verify');
   f.platform.authReady = async () => true;
   assert.equal(await f.exec(), 'committed');
   assert.equal(f.calls.filter(x => x === 'init').length, 1);

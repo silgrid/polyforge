@@ -52,8 +52,8 @@ test('empty launcher opens native setup, confirms the SSH fingerprint and offers
     await expect(trust).toBeDisabled();
     await dialog.getByRole('checkbox', { name: '我已在服务器上核对指纹' }).check();
     await trust.click();
-    await dialog.getByRole('button', { name: '预检并列出开发版' }).click();
-    await expect(dialog.getByLabel('开发版')).toHaveValue('0.3.0-rc.5-local.20261211T1200');
+    await dialog.getByRole('button', { name: '预检并列出版本' }).click();
+    await expect(dialog.getByLabel('版本')).toHaveValue('0.3.0-rc.5-local.20261211T1200');
     await expect(dialog.getByRole('button', { name: '升级', exact: true })).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: /卸载/ })).toHaveCount(0);
     await dialog.getByRole('button', { name: '安装或修复' }).click();
@@ -110,4 +110,49 @@ test('the signed-in host menu still opens the native management dialog on its ow
   expect(calls).toEqual([expect.objectContaining({ host: 'fixture.example.invalid', port: 22, user: 'root', auth: { method: 'key' } })]);
   await dialog.getByRole('button', { name: '关闭' }).click();
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContain('host-session');
+});
+
+test('an ordinary account sends its sudo password once with the install and the dialog forgets it', async ({ page }) => {
+  const cache = await mkdtemp(join(tmpdir(), 'native-first-use-'));
+  const launcher = await viteHarness('src/launcher/index.html', cache);
+  try {
+    await page.addInitScript(() => {
+      const noop = () => {};
+      const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
+      const calls: unknown[] = [];
+      const version = '0.3.0-rc.5-local.20261211T1200';
+      Object.assign(window, { setupCalls: calls, polyforgeLauncher: {
+        dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop,
+        workstations: async () => [], localAvailability: async () => null,
+        nativeSetup: {
+          identity: async () => ({ publicKey: 'ssh-ed25519 synthetic-public-key' }),
+          connect: async (input: unknown) => { calls.push(input); return { ok: true, session: 'fixture-session', hostKey, keyAdded: false }; },
+          close: async () => {},
+          action: async (id: string, input: { action: string }) => {
+            calls.push([id, input]);
+            if (input.action === 'check') return { ok: true, check: { checks: [], versions: [version] } };
+            if (input.action === 'poll') return { ok: true, progress: null };
+            return { ok: true };
+          },
+        },
+      } });
+    });
+    await page.goto(`${launcher.origin}/src/launcher/index.html`);
+    await page.getByRole('button', { name: '安装远程 Linux 原生主机' }).click({ timeout: 3000 });
+    const dialog = page.getByRole('dialog', { name: '远程 Linux 原生主机' });
+    await dialog.getByLabel('SSH 账户').fill('installer');
+    await dialog.getByLabel('SSH 地址').fill('fixture.example.invalid');
+    await dialog.getByRole('button', { name: '通过 SSH 连接' }).click();
+    await dialog.getByRole('button', { name: '预检并列出版本' }).click();
+    const password = dialog.getByLabel(/sudo 密码/);
+    await password.fill('fixture-sudo-secret');
+    await dialog.getByRole('button', { name: '安装或修复' }).click();
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual([
+      'fixture-session', { action: 'start', start: { kind: 'install', version: '0.3.0-rc.5-local.20261211T1200' }, password: 'fixture-sudo-secret' },
+    ]);
+    await expect(password).toHaveValue('');
+  } finally {
+    await launcher.close();
+    await rm(cache, { recursive: true, force: true });
+  }
 });

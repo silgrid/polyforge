@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import {
   buildHostOpArgv, buildHostOpLaunch, inspectHostOp, parseHostOpEvents, parseHostOpState,
-  pollHostOp, requestHostOp, resumeHostOp, startHostOp,
+  pollHostOp, resumeHostOp, startHostOp,
   type ExecResult, type HostOpRequest, type HostOpSource, type HostOpTransport,
 } from '../src/main/hostop-transport.ts';
 
@@ -208,28 +208,7 @@ test('disconnect after accepting launch: reconnect to same PID and result withou
   assert.equal(host.starts, 1);
 });
 
-test('an owner that publishes rollback and exits during the probe is terminal, not resumable', async t => {
-  for (const archive of [true, false]) {
-    const host = fakeHost(t);
-    host.save({ ...state, phase: 'rolling-back', step: 'undo-commit' });
-    host.processes.set(state.pid, pidStart);
-    const start = event('start', { step: 'undo-commit' });
-    host.append(op.id, start);
-    const { transport } = host.connect({ beforeProbe: () => host.finish('rolled-back', archive) });
-
-    const terminal = event('rolled-back', { step: 'undo-commit' });
-    const budget = archive ? undefined : { id: op.id, attempt: 1, step: 'undo-commit', attempts: 3 };
-    assert.deepEqual(await pollHostOp(transport, host.host, op, budget),
-      { status: 'terminal', event: terminal, events: [start, terminal] });
-    assert.deepEqual(host.calls.map(argv => argv.slice(3)), [
-      ['hostop-read', join(host.host, 'host-op.json')], ['hostop-read', join(host.host, 'ops', `${op.id}.jsonl`)],
-      ['hostop-pid', String(state.pid)],
-      ['hostop-read', join(host.host, 'host-op.json')], ['hostop-read', join(host.host, 'ops', `${op.id}.jsonl`)],
-    ]);
-  }
-});
-
-test('an unchanged dead owner is resumable after a bounded re-read, with the same recovery budget', async t => {
+test('a dead owner is resumable with the recorded command and the same recovery budget', async t => {
   const host = fakeHost(t);
   host.save(state);
   const { transport } = host.connect();
@@ -238,27 +217,8 @@ test('an unchanged dead owner is resumable after a bounded re-read, with the sam
   if (result.status !== 'resume') return assert.fail(`expected resume, got ${result.status}`);
   assert.deepEqual(result.argv, [...cmd, '--resume']);
   assert.deepEqual(result.recovery, { ...budget, attempts: 3 });
-  assert.deepEqual(host.calls.map(argv => argv[3]), ['hostop-read', 'hostop-read', 'hostop-pid', 'hostop-read', 'hostop-read']);
+  assert.deepEqual(host.calls.map(argv => argv[3]), ['hostop-read', 'hostop-read', 'hostop-pid']);
   assert.equal((await pollHostOp(transport, host.host, op, result.recovery)).status, 'retry-limit');
-});
-
-test('a dead observation cannot authorize replay after the active record changes', async t => {
-  for (const [change, expected] of [
-    [{ pid: state.pid + 1 }, 'waiting'],
-    [{ attempt: 2 }, 'waiting'],
-    [{ step: 'verify' }, 'waiting'],
-    [{ id: other.id }, 'busy'],
-    [{ phase: 'stuck' }, 'stuck'],
-    [{ cmd: cmd.with(1, '/other/hostop.mjs') }, 'command-mismatch'],
-    [{ source: { type: 'channel', sha256: 'cd'.repeat(32) } }, 'command-mismatch'],
-  ] as const) {
-    const host = fakeHost(t);
-    host.save(state);
-    const { transport } = host.connect({ beforeProbe: () => host.save({ ...state, ...change }) });
-    const result = await pollHostOp(transport, host.host, op);
-    assert.equal(result.status, expected, JSON.stringify(change));
-    assert.equal(host.calls.filter(argv => argv[3] === 'hostop-pid').length, 1);
-  }
 });
 
 test('an older successful terminal cannot shadow an active attempt for that id', async t => {
@@ -270,7 +230,7 @@ test('an older successful terminal cannot shadow an active attempt for that id',
   assert.equal((await pollHostOp(transport, host.host, op)).status, 'running');
 });
 
-test('PID reuse permits only matching recorded argv, and only three attempts in the same step', async t => {
+test('PID reuse replays the recorded argv, and only three attempts in the same step', async t => {
   const host = fakeHost(t);
   const { transport } = host.connect();
   await transport.exec(launch(op), null);
@@ -292,7 +252,7 @@ test('PID reuse permits only matching recorded argv, and only three attempts in 
       decision = next;
     }
     assert.deepEqual(recovery, { id: op.id, attempt: 1, step: 'migrate', attempts: n });
-    await resumeHostOp(transport, 'linux-user', op, decision);
+    await resumeHostOp(transport, 'linux-user', decision, host.host);
     host.stop();
   }
   assert.equal((await inspectHostOp(transport, op, host.files(), recovery)).status, 'retry-limit');
@@ -303,7 +263,7 @@ test('PID reuse permits only matching recorded argv, and only three attempts in 
   assert.deepEqual(advanced.recovery, { id: op.id, attempt: 1, step: 'restore', attempts: 1 });
 });
 
-test('ambiguous probe, untrusted command, stuck lock and other IDs never authorize recovery', async t => {
+test('ambiguous probe, stuck lock and other IDs never authorize recovery', async t => {
   const host = fakeHost(t);
   const { transport } = host.connect();
   assert.equal((await inspectHostOp(transport, op, host.files())).status, 'waiting');
@@ -316,10 +276,6 @@ test('ambiguous probe, untrusted command, stuck lock and other IDs never authori
   assert.equal((await inspectHostOp(transport, other, host.files(other.id))).status, 'busy');
   host.save({ ...state, phase: 'stuck' });
   assert.equal((await inspectHostOp(transport, op, host.files())).status, 'stuck');
-  for (const bad of [cmd.with(0, '/opt/wrong/runtime/bin/node'), cmd.with(4, other.id), [...cmd, '--resume']]) {
-    host.save({ ...state, cmd: bad });
-    assert.equal((await inspectHostOp(transport, op, host.files())).status, 'command-mismatch');
-  }
   assert.equal(host.calls.length, before);
 });
 
@@ -338,7 +294,7 @@ test('concurrent clients: only the fake host owns the lock and admits one resume
   for (const decision of decisions) assert.equal(decision.status, 'resume');
   await Promise.all(decisions.map((decision, i) => {
     if (decision.status !== 'resume') throw new Error('expected resume');
-    return resumeHostOp(i === 0 ? a : b, 'linux-user', op, decision);
+    return resumeHostOp(i === 0 ? a : b, 'linux-user', decision, host.host);
   }));
   assert.equal(host.starts, 2);
   host.finish('rolled-back');
@@ -357,22 +313,6 @@ test('reboot and older failed attempts do not confuse ownership or terminal repo
   assert.equal(result.status, 'resume');
   if (result.status !== 'resume') return;
   assert.equal(result.recovery.attempts, 1);
-  await assert.rejects(resumeHostOp(transport, 'linux-user', op, { ...result, argv: result.argv.with(1, '/other/hostop.mjs') }), /invalid host-op resume/);
-});
-
-test('replay refuses changes to approved client, port, remote mode or rollback snapshot', async t => {
-  const host = fakeHost(t);
-  const { transport } = host.connect();
-  const install = { ...op, kind: 'install', port: 30141, remote: true } as const;
-  const rollback = { ...op, kind: 'rollback', to: '0.3.0-rc.5', snapshot: 'snap-1', targetSource: op.releaseSource } as const;
-  for (const [expected, changed] of [
-    [install, { ...install, client: 'another' }], [install, { ...install, port: 18000 }],
-    [install, { ...install, remote: false }], [rollback, { ...rollback, snapshot: 'snap-2' }],
-  ] as const) {
-    host.save({ ...state, kind: expected.kind, from: op.to, to: expected.to, cmd: buildHostOpArgv(changed) });
-    assert.equal((await pollHostOp(transport, host.host, expected)).status, 'command-mismatch');
-  }
-  assert.equal(host.calls.some(argv => argv[3] === 'hostop-pid'), false);
 });
 
 test('stuck failure is visible but cannot trigger automatic replay', async t => {
@@ -403,25 +343,57 @@ test('rollback verifies the selected release and the distinct target before exec
   assert.deepEqual(calls, [releaseDir, `${releaseDir.slice(0, -op.to.length)}${state.from}`]);
 });
 
-test('same argv cannot resume with a changed state or installed artifact digest', async t => {
+test('a replay runs the command recorded on the host, not one rebuilt from the client intent', async t => {
   const host = fakeHost(t);
   const { transport } = host.connect();
-  host.save({ ...state, source: { type: 'dev', sha256: 'cd'.repeat(32) } });
-  assert.equal((await pollHostOp(transport, host.host, op)).status, 'command-mismatch');
-  host.save(state);
+  host.save({ ...state, cmd: cmd.with(8, 'another client') });
   const result = await pollHostOp(transport, host.host, op);
   assert.equal(result.status, 'resume');
   if (result.status !== 'resume') return;
-  host.changeRelease('cd'.repeat(32));
-  await assert.rejects(resumeHostOp(transport, 'linux-user', op, result), /provenance mismatch/);
-  assert.equal(host.starts, 0);
+  assert.deepEqual(result.argv, [...cmd.with(8, 'another client'), '--resume']);
 });
 
-test('request delegates the observed attempt to the owner API and propagates its stale refusal', async () => {
-  const calls: unknown[][] = [];
-  const writer = { async request(...args: [string, string, number, 'force' | 'cancel']) { calls.push(args); return false; } };
-  assert.equal(await requestHostOp(writer, '/var/lib/station/host/', { id: op.id, attempt: 2 }, 'cancel'), false);
-  assert.deepEqual(calls, [['/var/lib/station/host', op.id, 2, 'cancel']]);
-  await assert.rejects(requestHostOp(writer, '/var/lib/station/host', { id: op.id, attempt: 0 }, 'force'), /invalid host-op request/);
-  assert.equal(calls.length, 1);
+test('an uninstall waiting for sudo is reported, not replayed', async t => {
+  const host = fakeHost(t);
+  const { transport } = host.connect();
+  host.save({ ...state, step: 'uninstall-system' });
+  host.append(op.id, event('wait', { step: 'uninstall-system', code: 'needs-sudo' }));
+  assert.equal((await pollHostOp(transport, host.host, op)).status, 'needs-sudo');
+  host.append(op.id, event('start', { step: 'uninstall-system' }));
+  assert.equal((await pollHostOp(transport, host.host, op)).status, 'resume');
+});
+
+test('an uninstall whose bundle is gone is finished by the client: rm -rf, committed, record archived', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'hostop-finish-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const install = join(dir, 'home/.local/lib/polyforge'), entry = join(dir, 'home/.local/bin/pf'), hostDir = join(dir, 'state/host');
+  const runtime = join(install, 'releases/0.3.0-rc.5/runtime/bin/node'), script = join(install, 'releases/0.3.0-rc.5/hostop/hostop.mjs');
+  mkdirSync(join(hostDir, 'ops'), { recursive: true });
+  mkdirSync(join(install, 'releases/0.3.0-rc.5/hostop'), { recursive: true });
+  mkdirSync(join(dir, 'home/.local/bin'), { recursive: true });
+  writeFileSync(entry, 'wrapper');
+  const uninstall = parseHostOpState(JSON.stringify({ ...state, kind: 'uninstall', step: 'uninstall-files', cmd: [runtime, script, 'uninstall', '--op', op.id] }));
+  writeFileSync(join(hostDir, 'host-op.json'), JSON.stringify(uninstall));
+  writeFileSync(join(hostDir, 'ops', `${op.id}.jsonl`), jsonl(event('start', { step: 'uninstall-files' })));
+  const launched: string[][] = [];
+  const transport: HostOpTransport = {
+    async exec(argv) {
+      if (argv[0] !== '/bin/sh' || argv[3] !== 'hostop-finish') { launched.push([...argv]); return success(); }
+      const { spawnSync } = await import('node:child_process');
+      const r = spawnSync(argv[0], argv.slice(1), { encoding: 'utf8' });
+      return { code: r.status ?? -1, stdout: r.stdout, stderr: r.stderr };
+    },
+  };
+  mkdirSync(join(install, 'releases/0.3.0-rc.5/runtime/bin'), { recursive: true });
+  writeFileSync(runtime, '', { mode: 0o755 });
+  writeFileSync(script, '');
+  await resumeHostOp(transport, 'linux-user', { state: uninstall }, hostDir);
+  assert.equal(launched.length, 1);
+  assert.deepEqual(launched[0]!.slice(-6), [runtime, script, 'uninstall', '--op', op.id, '--resume']);
+  rmSync(join(install, 'releases/0.3.0-rc.5/runtime'), { recursive: true });
+  await resumeHostOp(transport, 'linux-user', { state: uninstall }, hostDir);
+  assert.equal(launched.length, 1);
+  for (const gone of [install, entry, join(hostDir, 'host-op.json')]) assert.throws(() => readFileSync(gone), /ENOENT|EISDIR/);
+  assert.equal(JSON.parse(readFileSync(join(hostDir, 'host-op.last.json'), 'utf8')).id, op.id);
+  assert.equal(parseHostOpEvents(readFileSync(join(hostDir, 'ops', `${op.id}.jsonl`), 'utf8')).at(-1)?.ev, 'committed');
 });

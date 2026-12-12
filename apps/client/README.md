@@ -23,7 +23,7 @@ npm run build:web
 
 ### Linux amd64 桌面客户端
 
-在 Linux x86_64 上从 `apps/client` 运行 `npm run package:linux`。它复用 Vite、electron-builder 和已安装的 Electron（版本须与锁定的依赖一致），无需在打包时下载运行时。离线环境可在根目录用缓存执行 `ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --offline`，再将核对过上游 SHA-256 的对应 `electron-v<版本>-linux-x64.zip` 解到根 `node_modules/electron/dist/`。打包结果是 `release/polyforge-client_<版本>_amd64.tar.gz`，版本取 `package.json`；归档只含一个 `<版本>/`，内有可执行文件 `polyforge-client`、Electron 运行时、`resources/app.asar`、`.desktop` 文件和图标。
+在 Linux x86_64 上从 `apps/client` 运行 `npm run package:linux`。它复用 Vite、electron-builder 和已安装的 Electron（版本须与锁定的依赖一致），无需在打包时下载运行时。离线环境可在根目录用缓存执行 `ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --offline`，再将核对过上游 SHA-256 的对应 `electron-v<版本>-linux-x64.zip` 解到根 `node_modules/electron/dist/`。打包结果是 `release/polyforge-client_<版本>_amd64.tar.gz`，版本取 `package.json`；归档只含一个 `<版本>/`，内有可执行文件 `polyforge-client`、启动脚本 `launch.sh`、AppArmor 配置模板 `polyforge-client.apparmor`、Electron 运行时、`resources/app.asar`、`.desktop` 文件和图标。
 
 以普通桌面账户安装已信任的归档（从本地构建目录执行；下载的包可改用实际路径与版本）：
 
@@ -38,49 +38,47 @@ install -m 644 "$app_root/$version/polyforge-client.png" "$data_home/icons/hicol
 install -m 644 "$app_root/$version/polyforge-client.desktop" "$data_home/applications/"
 ```
 
-从应用菜单打开 Polyforge，或直接运行 `"$app_root/$version/polyforge-client"`。需要系统已有的 GTK 和 Electron 运行库，以及支持 Chromium 沙盒的普通用户桌面环境。换版时退出客户端、解开新版并复制新版的菜单入口和图标；旧版目录可以保留用于手动切回。本包不安装系统组件，也没有自动更新。移除时删除复制的菜单入口、图标及不再需要的版本目录；客户端配置独立保留。
+从应用菜单打开 Polyforge，或直接运行 `"$app_root/$version/launch.sh"`。需要系统已有的 GTK 和 Electron 运行库，以及支持 Chromium 沙盒的普通用户桌面环境。
+
+Ubuntu 24.04 等默认开着 `kernel.apparmor_restrict_unprivileged_userns=1` 的系统不让普通程序建用户命名空间，Chromium 沙盒起不来。`launch.sh` 在这个开关为 1 且没有 `/etc/apparmor.d/polyforge-client` 时不启动客户端，而是弹窗（有 zenity 或 notify-send 时）并在终端打印一条命令；执行一次后重新打开即可：
+
+```sh
+sudo install -m 644 "$app_root/$version/polyforge-client.apparmor" /etc/apparmor.d/polyforge-client && sudo apparmor_parser -r /etc/apparmor.d/polyforge-client
+```
+
+这份配置只允许 `~/.local/lib/polyforge-client/*/polyforge-client` 建用户命名空间，不限制它做别的，换版不用重装。设置 › 主机 › 健康检查的「此电脑的应用沙盒」一行（只在 Linux 客户端里出现）缺这份配置时给出同一条命令。客户端不用 `--no-sandbox`，也不设 SUID 的 `chrome-sandbox`。
+
+换版时退出客户端、解开新版并复制新版的菜单入口和图标；旧版目录可以保留用于手动切回。除上面的 AppArmor 配置外本包不安装系统组件，也没有自动更新。移除时删除复制的菜单入口、图标及不再需要的版本目录（不再用时 `sudo apparmor_parser -R /etc/apparmor.d/polyforge-client && sudo rm /etc/apparmor.d/polyforge-client`）；客户端配置独立保留。
 
 打包冒烟在支持 Chromium 沙盒的非 root 隔离桌面运行：用全新 `HOME`、XDG 路径和 `CLIENT_SESSION_SCRATCH`，在仅允许回环的环境执行 `xvfb-run -a npm run test:desktop`。需要 Xvfb、OpenSSL、`certutil`、GTK 及 Electron 运行库。测试从上述归档解出客户端，使用临时配置和本地 HTTPS 夹具，不连接真实主机。
 
 ### 远程 Linux 原生首装
 
-首次打开桌面应用时，启动器的「安装远程 Linux 原生主机」不需要已有连接。填写 SSH 地址、端口和账户；先在服务器上为该账户授权界面显示的客户端公钥。首次连接须与服务器上独立取得的指纹核对；指纹变化时启动器拒绝替换。root 登录时，预检后仍从服务器的开发版列表选择可信的原生包，点「安装或修复」并确认。关闭对话框不会停止已启动的主机操作，重新连接同一主机可以查看进度。操作完成后输入主机名称，点「通过 HTTPS 保存并打开」；地址、TLS 或版本校验失败时不保存新连接。「连接已有主机」的地址和密钥表单、已签入主机页的原生管理入口、本机 Kiri 启动均保留。
+首次打开桌面应用时，启动器的「安装远程 Linux 原生主机」不需要已有连接。填写 SSH 地址、端口和账户；先在服务器上为该账户授权界面显示的客户端公钥。首次连接须与服务器上独立取得的指纹核对；指纹变化时启动器拒绝替换。预检后选择版本：频道版本（客户端所选更新频道加更稳定的频道里、满足 `minClient` 的最新一个，已验签）或该账户 `~/.polyforge/dev-builds/host/` 里的开发版（同名 `.sha256` 给出摘要，不签名），点「安装或修复」并确认。读不到频道时预检只给一条警告，仍可装开发版。关闭对话框不会停止已启动的主机操作，重新连接同一主机可以查看进度。操作完成后输入主机名称，点「通过 HTTPS 保存并打开」；地址、TLS 或版本校验失败时不保存新连接。「连接已有主机」的地址和密钥表单、已签入主机页的原生管理入口、本机 Kiri 启动均保留。
 
-两个入口共用原生对话框和主进程安装流程。首装桥只接受当前显示的本地启动器的顶层 frame；主机页不能借用这个桥，仍走其现有的来源及可见性门禁。浏览器和步骤 agent 无此入口。启动器限于公钥登录、预检、安装、进度、HTTPS 打开及普通账户原升级或回滚的续跑，不发起新升级、回滚、卸载或强制操作。SSH 私钥和读取的主机密钥都留在主进程；进度使用同一脱敏投影，不返回远端原始输出。
+两个入口共用原生对话框和主进程安装流程。首装桥只接受当前显示的本地启动器的顶层 frame；主机页不能借用这个桥，仍走其现有的来源及可见性门禁。浏览器和步骤 agent 无此入口。启动器限于公钥登录、预检、安装、进度和 HTTPS 打开，不发起升级、回滚、卸载或强制操作。SSH 私钥和读取的主机密钥都留在主进程；进度使用同一脱敏投影，不返回远端原始输出。
 
-普通账户首装只在桌面启动器提供本地开发包来源。先把你信任的原始构建 tar 原名复制到安装账户的 `~/.polyforge/dev-builds/host/`，再在启动器选本机的同一归档。主进程复用打包器的校验器检查本机归档，整包摘要来自验证过的本机字节，不读远端 `.sha256`。普通 SSH 接口不传 sudo 输入；专用通道只递交一次，固定引导程序随后换成 `/dev/null`，仅在 root 私有副本校验通过后执行固定 `root-setup`。只有收到完成回执和零退出，才以普通账户准备、启动并核对进度。
+普通账户（非 root）安装和卸载各要一次 sudo：对话框里有「sudo 密码」输入框（免密 sudo 可留空），密码随这一次操作经现有 IPC 交给主进程，只写进 `sudo -S` 的标准输入，不保存、不进日志和参数。主进程先用 `sudo -n true` 探测免密；结果分三种：成功、密码错误（提示重输）、其他失败（显示原因，可重试）。首装先以普通账户取包：频道版本由主机自己下载到 `~/.local/lib/polyforge/releases/.dl/<版本>.tar` 并 `sha256sum -c`，开发版就地 `sha256sum -c`，再解包到 `releases/<版本>/`（root 账户同样，路径在 `/opt/polyforge`）；再用这一次 sudo 让 root 把归档复制到 root 私有目录、核对 SHA-256、运行其中的 `hostop root-setup`（写两个 unit、sudoers、固定卸载程序，设 Tailscale operator），最后以普通账户脱离会话启动 `hostop install`。sudo 失败时不启动操作；再点「安装或修复」会复用已准备的包。
 
-密码输入错误、取消或批准中断时，可主动选择**同一开发包**重试同一次系统设置，不会自动重发或换来源。系统设置已完成、但随后准备或启动失败时，本入口不重发批准或派发；可重新连接查看进度。既有 root 管理入口不变。频道签名来源仍未接入产品。
+普通账户升级、回滚和 root 一样：预检列出比当前版本新的开发包和频道版本，有上一版快照时可选择回滚，确认后以本账户启动，不需要 sudo。中途断线后，重新连接时客户端发现主机操作进程已不在，就原样重跑记录的命令（加 `--resume`），由主机端决定是否继续；同一步连续中断 3 次后停下。
 
-普通账户手动升级或回滚：在已登录主机的桌面菜单打开「远程 Linux 原生主机…」，以原安装账户公钥登录。把可信开发包及其校验文件放在该账户的 `~/.polyforge/dev-builds/host/`；预检列出比当前版本新的开发包，有上一版快照时可选择回滚。确认后沿用原安装账户启动，不再输入 sudo 密码、不改变系统授权。如果中途断线，重新连接同一账户查询进度；界面提供「重试原操作」时，需再次确认，查询不会自动派发。
+保留数据卸载（两种账户）：在管理对话框检查是否可卸载，确认后启动 `hostop uninstall`。普通账户的操作停服务后进入等待，界面提示输入 sudo 密码，点「用 sudo 密码继续卸载」运行固定卸载程序 `/var/lib/polyforge/host-admin/uninstall`，再续跑原操作删入口和安装目录。安装目录已删、脚本跑不起来时，客户端直接 `rm -rf` 补完。状态、AIHub 数据、工作空间和主机列表条目保留；Serve 映射关闭失败只提示一条警告。
 
-普通账户保留数据卸载需要配套的桌面和主机包。在原管理对话框检查是否可卸载，再确认目标。普通 hostop 排空并建立 `hold` 后，桌面以现有隔离提示批准一次固定系统卸载；普通进程只收退出结果。系统卸载成功后，以原普通 UID 删除安装文件和 `pf` 入口；状态、`hold`、AIHub 和工作空间保留。断线后点「重试原操作」：若只剩文件清理，即使原包已删也不用再输密码。
-
-隔离提示使用独立的本地窗口、仅该窗口的沙盒 preload 和 WebContents 私有 IPC。只有本次提示的精确本地顶层 frame 能读取核对信息并提交一次；普通启动器页面、主机页面和步骤 agent 没有认证输入接口。窗口显示 SSH 指纹、账户及 UID、制品版本、平台、最低客户端版本和摘要。关闭、取消、重新导航或替换原启动器都会使该次批准失效；提交的输入不写入 URL、配置、日志或安装意图。
-
-**阶段 C 原生主机目录集成契约（尚未接入产品入口）：** `src/main/native-host-catalogue.ts` 只供桌面主进程调用，不暴露给 renderer、IPC 或步骤 agent。在既有钉定的 HTTPS 频道根下读 `channels/{release,rc}/bundle/<平台>/manifest.json`；`<平台>` 目前为 `linux-amd64` 或 `linux-arm64`，信封中的 `platform` 分别为 `linux/amd64` 或 `linux/arm64`。`release` 只查自身，`rc` 也查 `release`；404 跳过，其他获取或验签错误、重定向、签名内容和请求不符或同版本摘要/最低客户端版本冲突时，整次检查失败。按共享发布顺序返回满足 `minClient` 的最新制品，无兼容项返回 `null`；相同版本且制品一致时保留所选频道。
-
-阶段 C 应将原始 tar 放在同源路径 `channels/<频道>/bundle/<平台>/<签名版本>/polyforge-host-<签名版本>-<平台>.tar`，版本不加 `v` 也不改写。读取器只从已验签的 schema 1 `native-host` 信封确定版本、平台和归档摘要，不读附加索引、重定向、sidecar、旧 `bundle` 信封或额外信任根。它返回版本/平台/最低客户端版本、命中频道的钉定配置、归档 URI、SHA-256 和原始信封字节，不下载归档。后续调用方须拒绝归档重定向，核对完整 tar 的签名摘要和 `.release.json`，并向普通账户编排传入对应频道、选择、原始信封和未经重打包的归档。
+频道目录（`src/main/native-host-catalogue.ts`，只在主进程）读 `channels/<频道>/bundle/<平台>/manifest.json`（`release` 只查自身，`rc` 也查 `release`；404 跳过），验 Ed25519 签名，取满足 `minClient` 的最新版本；归档在同目录的 `<版本>/polyforge-host-<版本>-<平台>.tar`。版本兼容见主机的 `.release.json` / `/api/version` 里的 `minClient` 与客户端的 `NATIVE_MIN_HOST`：客户端太旧提示「请先更新客户端」，主机太旧提示「请先升级主机」。
 
 首装的浏览器夹具为 `test/native-first-use.spec.ts`。在 Linux 上构建桌面客户端后，可用本地 Electron 和 Xvfb 运行 `CLIENT_FIXTURE_ELECTRON=/path/to/electron ../../tools/netns-run.sh xvfb-run -a node test/native-first-use-electron.mjs`（在 `apps/client`，使用隔离 HOME）。该夹具使用全新应用配置和回环服务，不执行远端命令。
 
-### 原生主机升级准备（仅桌面主进程）
+### 原生主机更新卡片
 
-`nativeUIFlow.prepareRootUpgrade(version, authorized, scope)`、`dismissRootUpgrade(handle)` 和 `activateRootUpgrade(handle)` 只供受信的桌面主进程调用，主机页面、preload、renderer、IPC 和步骤 agent 都不能调用。本入口不选版本：调用方须在已授权的主机操作范围内串行调用，带同一条固定主机、端口、root 账户、记忆指纹的公钥 SSH 连接和针对该范围的授权有效性检查；不代替应用的可见性或操作门禁。只接受比当前安装新的本地开发包，不走签名频道入口。
+主机页面（桌面客户端里）打开时和之后每 5 分钟，经该主机保存的 SSH 目标在后台准备更新：取主机开发版目录和频道里比当前版本新的最新一个（上一次以 rolled-back 结束的同版本同摘要不再提示），在主机上取包解包，写 `<状态>/host/prepared.json`：
 
-准备复用手动入口的预检、开发包路径/所有权、归档摘要和兼容声明校验，以及 release 的路径/所有权/来源核对。即使可复用暂存 release，亦会核对所选归档的字节；不会用列表、包内的未核验声明或已落包记录单独证明准备完成。检查前后当前安装来源和版本、会话、客户端既有意图、主机活动记录/hold 与最近归档结果；同版本同摘要的最近升级已回滚时不提示，手动入口不变。完整准备凭据只存在同一个主进程控制器内，绑定原登录、当前安装/来源、主机操作记录与目标摘要；展示只含随机句柄、版本和 dev 来源。句柄不是锁或启动许可。准备不弹确认、不写操作意图、不发请求、不暂停、不启动或恢复操作；只可能留下经现有机制原子落地的 release，不写 `prepared.json`、不清理旧候选。
+```json
+{"v":1,"version":"0.3.0-rc.6","source":{"type":"channel","channel":"rc","sha256":"…"},"release":"/opt/polyforge/releases/0.3.0-rc.6"}
+```
 
-显式激活有效句柄才调用现有桌面确认；该次句柄随后作废，不论接受、拒绝或结果不明。稍后只撤销句柄，新一次准备会取代旧句柄。切换/关闭视图须由调用方立即撤销 `scope`（切回不能恢复旧授权）。确认后复核相同登录、已安装版本/来源及操作状态、选定归档与已暂存 release 的准确版本和摘要，不重新落包；再写原操作意图、沿用原派发。如果确定尚未派发就失去授权，恢复原意图；派发结果不明时保留新意图，交给原进度查询，不自动重发。
+开发版的 `source` 是 `{"type":"dev","sha256":"…"}`。它不是锁：任何操作都能直接开始，下一次准备直接覆盖它，并删掉上一份没点的版本（当前、上一版本和操作记录里提到的除外）；版本不比当前新、或 release 的来源对不上时视为没有。左下角 `NativeHostUpdateCard` 显示「主机有新版本 X（频道/开发版），点击更新」；点击后经应用确认启动 `hostop upgrade`，卡片每 2 s 查询一次，进度条按步骤前进，验证一段显示倒计时；页面重载后会接着显示进行中的升级。「稍后」只隐藏到下一个版本。
 
-尚无产品调用方。现有 host-page 守卫证明发送者是当前主机页面，但原生管理对话框可选另一台 SSH 目标，入站的 `shown` 检查不涵盖确认期间，且手动请求返回即断开 SSH。后续接线仍须证明同目标且限定在管理视图，排除首装、无关页面、普通账户与本机 Kiri，持续核对可见性并接入既有每主机忙槽。主机事务锁仍是最终门禁；不得把普通 `start(version)` 当作对特定已准备摘要的确认。频道升级、调度、卡片接线及真机验证不在此切片。
-
-### 原生主机升级提示（仅隔离 renderer）
-
-`NativeHostUpdateCard` 是左下角非模态提示，不遮罩、不抢焦点。只有调用方传入 `PreparedNativeUpgrade` 才呈现；版本号原样显示，来源区分频道（可选频道名）和本地构建。只有已知有说明的频道版本显示「查看更新日志」，使用版本弹层已有的固定发布页 `releasesUrl`；不探测或接收外部地址，本地构建没有说明链接。「稍后」只关闭提示；「更新并重启」只在用户激活时调用传入的异步回调，等待期间不重复调用。操作接管进度后由调用方撤下提示；回调拒绝时卡片不自动重试，也不推断主机没有变更。
-
-本切片不接入产品。预检/版本列表、版本消息、首装签名目录和操作进度都不是原生升级准备信号。上面的 root 开发包切片提供主进程内的准备结果；实际接线仍需可信桌面上下文投影绑定当前已授权原生主机及制品的候选。调用方负责在切换主机或候选失效时撤卡（按主机和候选标识重新挂载），按候选记录「稍后」的界面状态，提供运行中步骤上下文，并在用户确认时由既有可信升级流程重新核对目标与门禁；卡片的类型不是授权凭证。
-
-用已安装的 Chromium 从仓库根运行 `env -u NODE_ENV npm run test:browser -w polyforge-client -- --config=test/native-host-update-card.config.ts`。该配置只在环回地址服务单页 fixture，不启动主机和桌面桥，截图保存在测试输出目录。`0.121.0` 只是浅色截图样本。446×306 的裁剪检查卡片和主按钮的边界、字号、内边距及动作排列；260px 深色裁剪检查紧凑排版下长版本可完整换行、操作按钮仍能同排。用例也覆盖键盘、稍后和等待中的防重复调用。这不是桌面安装包或真机验收。
+隔离夹具：`env -u NODE_ENV npm run test:browser -w polyforge-client -- --config=test/native-host-update-card.config.ts`（只在环回地址服务单页，不启动主机和桌面桥）。
 
 ### Playwright 并行
 
@@ -147,11 +145,17 @@ install -m 644 "$app_root/$version/polyforge-client.desktop" "$data_home/applica
 - 分块和主脚本一样放在 `assets/` 下、按内容哈希命名，主机的静态服务同样压缩并长期缓存；service worker 安装时只预缓存首屏文件，分块在第一次使用时缓存。
 - 测试：`test/lazy-views.spec.ts`（桌面：每个入口、占位、404、文件栏焦点、Mac 应用的添加远程主机）和 `test/mobile-lazy-views.spec.ts`（手机三档）。
 
-### Darwin 原生主机监督（仅主进程，未接入）
+### Mac 原生本机主机（仅主进程）
 
-`src/main/darwin-supervisor.ts` 由 Electron 主进程创建；不提供 preload、IPC、renderer 或步骤 agent 入口。接线方提供 `<状态>/host/hold` 路径，以及每次启动时从 `current` 取得的 AIHub、station 命令参数和环境。内核先拉起 AIHub，等回环 `/api/v1/me` 就绪再拉起 station。脚本只需创建或删除原有的 `hold`；创建后等待 station 退出再停 AIHub，删除后按原顺序启动。非预期退出按组件从 1 秒起倍增、最多 30 秒；5 分钟内累计第 3 次非预期退出调用 `onCrashLoop`，通知与菜单表现由接线方处理。
+打包的 Apple Silicon 应用里，没有内置 Kiri 的包、或本机已装原生主机（`~/.local/lib/polyforge/current` 存在）时，本机主机走原生，Kiri 入口隐藏；否则仍按 Kiri 方式启动。入口都在 Electron 主进程（`darwin-host*.ts`），没有 preload、IPC、renderer 或步骤 agent 入口。
 
-接线方从既有主机操作流程提供同步 `hostOpActive`；`quit()` 在操作进行中返回 `false`，否则永久停止本实例，并在子进程按序退出后返回 `true`。它不读取或续跑操作记录，也不负责窗口、登录项或防睡眠。Linux 夹具见 `test/darwin-supervisor.test.ts`；当前应用仍按原方式启动本机主机，未进行 Mac 真机验证。
+- **拉起**：应用启动时先结束上次留下、监听 8420 和主机端口（`host.json`，默认 30143）且程序在安装目录下的子进程；`host-op.json` 显示进行中而进程已不在（且不是 stuck）时，原样重跑记录的命令加 `--resume`；然后由 `darwin-supervisor.ts` 先起 `current/bin/pf aihub`，就绪后起 `current/runtime/bin/node --env-file=<状态>/host/station.env current/station/station.mjs`。`hold` 存在时两者都停、不再拉起；崩溃退避 1–30 秒，5 分钟内崩 3 次发通知、菜单显示「反复崩溃」。
+- **窗口与菜单栏**：关窗只隐藏，主机继续跑；菜单栏有「打开 Polyforge」（打开本机主机页面，用 `host-key` 登录）、「暂停接活 / 恢复接活」（`pf pause|resume --host`）、「安装本机主机 / 更新本机主机到 X」、「回到上一版本」、「卸载本机主机…」、「开机自启」（`app.setLoginItemSettings`；由登录项打开时不弹窗口）、「退出（停止本机主机）」——有步骤在跑时先确认；主机操作进行中不退出。`pf --json ops status` 显示有工单步骤或任务轮次在跑时开 `powerSaveBlocker('prevent-app-suspension')`，合盖睡眠挡不住。
+- **首装、升级、回滚**：候选取频道签名信封里的 `bundle/darwin-arm64`（验签与 sha256）和 `~/.polyforge/dev-builds/host/` 里带 `.sha256` 的最新开发版，取较新者。客户端把包下载或复制到 `releases/.dl/`，用打包工具的验包核对 sha256 与布局，解到 `releases/<版本>.partial`、写入来源后改名发布；然后脱离应用启动该版本自带的 `runtime/bin/node hostop/hostop.mjs install|upgrade|rollback`。hostop 在 Mac 上停/起服务就是建/删 `hold` 并等端口上的监听者消失或稳定，`current` 用 rename(2) 切换，快照、迁移、验证（四项就绪后稳定 5 秒）、回滚与 Linux 共用同一流程和 `host-op.json` / `ops/<op>.jsonl` 格式；结果按最后一个事件发通知。另一组件已准备好的版本（`<状态>/host/prepared.json`，且 `releases/<版本>` 已在）也作为候选，没有就跳过。
+- **卸载**：同一个 hostop 的 `uninstall`：暂停、建 `hold` 等子进程停下，删 `~/.local/bin/pf` 和安装目录；提交后应用关掉登录项，勾选「同时删除主机数据」时最后删 `<状态>`；工作空间目录永不删。
+- **应用自更新**：开始替换前，主机操作进行中就不更新；否则先 `pf pause --host`，主机不空闲时可「强制继续」、继续等或取消（取消即 `pf resume --host`）。新应用起来时主机重新启动，暂停随之清除。
+
+Linux 夹具：`test/darwin-host.test.ts`、`test/darwin-supervisor.test.ts`、`../workstation/hostop/test/darwin-host.test.mjs`；未在 Mac 真机验证。
 
 ### macOS Apple Silicon（macOS 13+）
 
@@ -272,7 +276,7 @@ SHA 和签名通过后，用 Finder 解压同一份已校验的下载件，再�
 - 设置 → 界面（`settings/SettingsInterface.tsx`，值都存在主机的界面状态里，页标题旁标「此主机」）：外观分「主题」「字号」（界面字号、对话字号）「布局」（会话宽度、窗格最小宽度 600–1980px，dev.31 起，以前存的 280–590 读作默认 640、紧凑列表）；使用偏好分「对话」（发送快捷键）「侧栏」和「入门」；终端只有「终端面板」一节，最后一行「主题」是终端配色的预览（见下文「终端」）。不超过 4 个短选项的用分段按钮，字号和宽度都是滑块（带 ↺，停 300ms 才写），长列表（终端字体）用下拉。「入门」把开第一个会话的三步各画成一行（已完成的标「已完成」）：「添加或切换主机」「管理连接」在设置里跳到 主机 → 此主机 和 Harness，「新建会话」关闭设置并新开会话（连接主机前不可用并写明原因）；没有单独的引导对话框。
 - 设置 → 界面 → 使用偏好 → 侧栏：「隐藏规则」每行一个关键词（Shift+Enter 换行，Enter 保存），会话名称或首条消息包含它（不区分大小写）即不列出；「显示已过滤的会话」仍列出它们；「只显示最近 N 天」按会话最近活动时间（主机报告的 `modified`；未报告的会话不隐藏；默认 15，0 为全部，范围 0–365，超出范围不保存并在原地提示）。打开、运行中或等待答复的会话始终列出，侧栏底部显示被隐藏的数量。
 - 设置 › 主机 › Git 与 GitHub（polyforge#314 起 Git 身份与 GitHub 合成一页：先「提交身份」一节，再「GitHub 账号」「gh 命令行」；`openSettings('github', { section: 'identity' })` 到提交身份；手机上只显示默认身份和 GitHub 账号，按远程地址、手工配置和 gh 命令行请在电脑上看、改）。提交身份（`src/renderer/settings/SettingsGitIdentity.tsx`、读取在 `settings/git-identity-client.ts`，主机侧 `workstation/service/git-identity.ts`）：这台主机上的提交署谁的名字（工单里的提交、封存推送、终端里的 git）。「默认身份」改名字和邮箱（`~/.gitconfig` 的 `user.name`/`user.email`），Enter 保存；「按远程地址」每条规则一张卡片：远程地址写「主机」或「主机/组织」（如 `github.com/GMISWE`，粘贴 https、ssh 或 `git@主机:组织` 地址也行），名字可空（用默认名字），邮箱必填，原地编辑、Enter 保存，「删除规则」先确认；「手工配置」只读列出 `~/.gitconfig` 里手写的 include 条目：每条一张卡，条件用等宽字体逐行列出，超长可横向滚动，旁边显示配置文件和身份（窄窗排在条件下方）。此页不改它们，与它们重复的规则会被拒绝。没有默认身份时节顶提示提交会失败；git 低于 2.36 且有按远程地址的条目时提示规则不生效。`pf doctor` 的 `git identity` 行查同样的事。
-- 设置 › 主机 › 健康检查（`src/renderer/settings/SettingsHealth.tsx`、行表 `settings/health-rows.ts`、读取 `settings/health-client.ts`，主机侧 `workstation/service/host-health.ts`，dev.31 HEALTH；rc.1 #310 改成可读）：左栏「此主机」之后一页。以下是阶段 A 保留的 Kiri/容器主机行为：「开始检查」让主机跑一次 Bundle 自带的 `pf --json doctor`（与终端里的 `pf doctor` 是同一份判定）并各探一次下载源（Ubuntu 软件源或中科大镜像、Harness 的 npm 源、GitHub、更新频道），读状态卷所在磁盘的用量（复用 `workstation/service/host-resources.ts`），容器引擎在运行时还真试一次容器网络（空镜像、临时 bridge 网络、映射 127.0.0.1 的一个端口，用完即删，`workstation/service/container-network.ts`）；同时读其他设置页各自的路由：系统软件包（含清单外的包）、主机镜像（`/api/host/image/check`）、内置 AIHub、容器引擎、对外访问（后三者只在开着却没在运行时出一行）。结果分两块，按检查读的对象归属：「主机」（Polyforge 版本、执行引擎、配置热加载、主机配置文件、Python 3、/dev/null、依赖审计工具、步骤的 PATH、Git 身份、连得上 AIHub、AIHub 密钥、两个 Harness 和它们用的 Node.js、系统软件包、清单外的包、gh、主机镜像、内置 AIHub、容器引擎、对外访问、状态卷磁盘、新建文件的权限、新版本下载（状态卷放不下新版本时）、各下载源、容器网络、临时目录、磁盘用量；doctor 以后新加、表里还没有的检查也落在这里）和「工作空间」（工作空间映射、映射的项目、工作空间目录、工作空间配置、工作流、可用的工作流、工作空间布局、记忆策略、仓库克隆、轻量验证回退、项目要求的主机工具、环境声明、仓库声明的系统软件包、胶囊保留、可重建产物）。每行恰在一块，归属清单由 `test/health-rows.test.ts` 钉住，它还把 doctor 行表和 `packages/pf-cli/src/verbs/doctor/report.ts` 的检查名逐个对照，有出入就失败。有「需要处理」或「提醒」的块展开，块里的「正常」「未检查」各收成一行「N 项正常」「N 项未检查」，没有问题的块整块收起。每行有状态、中文标题、命名连接的「连接 xxx」、一句中文和修法：跳到能修它的页面（Git 与 GitHub 的提交身份、开发环境、Harness 的安装节、连接、工作空间、此主机的镜像）、「全部重装」、「加入清单」（清单外的包）、「加入主机清单」（仓库声明的缺包）、「复制命令」，或「清理」（临时目录、胶囊保留、可重建产物三行：先弹确认框写明删什么、附 doctor 原文里的大小、「删除后不能恢复」，并写明对此主机所有连接生效、逐个列出各连接这一项的原文，确认后主机跑 `pf --json doctor --prune-<x>` 作为一次新检查，页面写「这次检查清理了「…」，删掉的路径见它的原文。」）。「项目要求的主机工具」与「步骤的 PATH」逐个工具列出（doctor 的 `items`）：提示里有反引号命令 →「复制命令」；语言工具链的命令（go、rust 系、node、python、java）→「打开开发工具」（开发环境的「开发工具」一节）；Ubuntu 软件包带的常见命令（gcc、make、protoc 等）在能装系统软件包的主机上 →「去装系统软件包」；其余没有按钮，那句话里带上仓库写的安装提示。状态卷用量超过 70% 是「提醒」，到 95% 是「需要处理」。「Harness 用的 Node.js」一行（主机块，主机侧 `harnesses.ts` 的 `nodeView`）写 PATH 上的 node 与 npm，已装的 Harness 要的版本（它自己 package.json 的 `engines.node`）不满足或没有 node 时是「需要处理」，还没装 Harness 也没有 node 时是「提醒」，都给「去 Harness」。「系统软件包」一行（主机块）分「默认列表」「主机清单」两部分，各写缺哪些包，缺时给「全部重装」（装回三个来源里缺的全部）；默认列表没装齐时这一行写「组件未装好：缺 …」（需要处理；正在装时是提醒），主机这时不领工单；读不出 dpkg 时只写原因、不列缺失。「仓库声明的系统软件包」一行（工作空间块）每个声明了 `systemPackages` 的仓库（`<工作空间>/<仓库>`）一部分，写缺哪些：还不在主机列表里的给「加入主机清单」（`POST /api/host/system-packages {action:'install', names}`，apt 装好后名字写进主机清单），已在列表里的写明由主机块的系统软件包装回；声明读不出来的写原因（提醒）。默认列表里的 gh 没装好单独一行提醒，给「去装 gh」。「新建文件的权限」一行（主机块）报主机的 umask（终端、会话和工单步骤继承它）：新建文件和文件夹的权限与 umask，组或其他人读不到（如 0077）时是「提醒」，0022 是「正常」。doctor 的原文收在「原文」里（`Cell` 显示为「连接」），带「复制」。手机上只列「需要处理」和「提醒」，每项一句中文和跳转按钮（通往手机不显示的页，如开发环境、工作空间，的不给，见「手机范围」），没有分块、正常项、原文、复制命令、清理和「加入主机清单」。页面不自动检查；上次结果由主机保存到它重启，检查中每秒读一次 `GET /api/host/health`，可「取消」。检查失败（没有报告、超时）写原因，输出末尾在「详情」里。主机没有这个接口（404，早于 dev.31）时写「此主机的版本还没有健康检查，请先更新主机。」。测试：`test/health-rows.test.ts`、`test/settings-health.spec.ts`、`test/mobile-settings-health.spec.ts`。
+- 设置 › 主机 › 健康检查（`src/renderer/settings/SettingsHealth.tsx`、行表 `settings/health-rows.ts`、读取 `settings/health-client.ts`，主机侧 `workstation/service/host-health.ts`，dev.31 HEALTH；rc.1 #310 改成可读）：左栏「此主机」之后一页。以下是阶段 A 保留的 Kiri/容器主机行为：「开始检查」让主机跑一次 Bundle 自带的 `pf --json doctor`（与终端里的 `pf doctor` 是同一份判定）并各探一次下载源（Ubuntu 软件源或中科大镜像、Harness 的 npm 源、GitHub、更新频道），读状态卷所在磁盘的用量（复用 `workstation/service/host-resources.ts`），容器引擎在运行时还真试一次容器网络（空镜像、临时 bridge 网络、映射 127.0.0.1 的一个端口，用完即删，`workstation/service/container-network.ts`）；同时读其他设置页各自的路由：系统软件包（含清单外的包）、主机镜像（`/api/host/image/check`）、内置 AIHub、容器引擎、对外访问（后三者只在开着却没在运行时出一行）。结果分两块，按检查读的对象归属：「主机」（Polyforge 版本、执行引擎、配置热加载、主机配置文件、Python 3、/dev/null、依赖审计工具、步骤的 PATH、Git 身份、连得上 AIHub、AIHub 密钥、两个 Harness 和它们用的 Node.js、系统软件包、清单外的包、gh、主机镜像、内置 AIHub、容器引擎、对外访问、状态卷磁盘、新建文件的权限、此电脑的应用沙盒（只在 Linux 客户端里，见「Linux amd64 桌面客户端」）、新版本下载（状态卷放不下新版本时）、各下载源、容器网络、临时目录、磁盘用量；doctor 以后新加、表里还没有的检查也落在这里）和「工作空间」（工作空间映射、映射的项目、工作空间目录、工作空间配置、工作流、可用的工作流、工作空间布局、记忆策略、仓库克隆、轻量验证回退、项目要求的主机工具、环境声明、仓库声明的系统软件包、胶囊保留、可重建产物）。每行恰在一块，归属清单由 `test/health-rows.test.ts` 钉住，它还把 doctor 行表和 `packages/pf-cli/src/verbs/doctor/report.ts` 的检查名逐个对照，有出入就失败。有「需要处理」或「提醒」的块展开，块里的「正常」「未检查」各收成一行「N 项正常」「N 项未检查」，没有问题的块整块收起。每行有状态、中文标题、命名连接的「连接 xxx」、一句中文和修法：跳到能修它的页面（Git 与 GitHub 的提交身份、开发环境、Harness 的安装节、连接、工作空间、此主机的镜像）、「全部重装」、「加入清单」（清单外的包）、「加入主机清单」（仓库声明的缺包）、「复制命令」，或「清理」（临时目录、胶囊保留、可重建产物三行：先弹确认框写明删什么、附 doctor 原文里的大小、「删除后不能恢复」，并写明对此主机所有连接生效、逐个列出各连接这一项的原文，确认后主机跑 `pf --json doctor --prune-<x>` 作为一次新检查，页面写「这次检查清理了「…」，删掉的路径见它的原文。」）。「项目要求的主机工具」与「步骤的 PATH」逐个工具列出（doctor 的 `items`）：提示里有反引号命令 →「复制命令」；语言工具链的命令（go、rust 系、node、python、java）→「打开开发工具」（开发环境的「开发工具」一节）；Ubuntu 软件包带的常见命令（gcc、make、protoc 等）在能装系统软件包的主机上 →「去装系统软件包」；其余没有按钮，那句话里带上仓库写的安装提示。状态卷用量超过 70% 是「提醒」，到 95% 是「需要处理」。「Harness 用的 Node.js」一行（主机块，主机侧 `harnesses.ts` 的 `nodeView`）写 PATH 上的 node 与 npm，已装的 Harness 要的版本（它自己 package.json 的 `engines.node`）不满足或没有 node 时是「需要处理」，还没装 Harness 也没有 node 时是「提醒」，都给「去 Harness」。「系统软件包」一行（主机块）分「默认列表」「主机清单」两部分，各写缺哪些包，缺时给「全部重装」（装回三个来源里缺的全部）；默认列表没装齐时这一行写「组件未装好：缺 …」（需要处理；正在装时是提醒），主机这时不领工单；读不出 dpkg 时只写原因、不列缺失。「仓库声明的系统软件包」一行（工作空间块）每个声明了 `systemPackages` 的仓库（`<工作空间>/<仓库>`）一部分，写缺哪些：还不在主机列表里的给「加入主机清单」（`POST /api/host/system-packages {action:'install', names}`，apt 装好后名字写进主机清单），已在列表里的写明由主机块的系统软件包装回；声明读不出来的写原因（提醒）。默认列表里的 gh 没装好单独一行提醒，给「去装 gh」。「新建文件的权限」一行（主机块）报主机的 umask（终端、会话和工单步骤继承它）：新建文件和文件夹的权限与 umask，组或其他人读不到（如 0077）时是「提醒」，0022 是「正常」。doctor 的原文收在「原文」里（`Cell` 显示为「连接」），带「复制」。手机上只列「需要处理」和「提醒」，每项一句中文和跳转按钮（通往手机不显示的页，如开发环境、工作空间，的不给，见「手机范围」），没有分块、正常项、原文、复制命令、清理和「加入主机清单」。页面不自动检查；上次结果由主机保存到它重启，检查中每秒读一次 `GET /api/host/health`，可「取消」。检查失败（没有报告、超时）写原因，输出末尾在「详情」里。主机没有这个接口（404，早于 dev.31）时写「此主机的版本还没有健康检查，请先更新主机。」。测试：`test/health-rows.test.ts`、`test/settings-health.spec.ts`、`test/mobile-settings-health.spec.ts`。
   - Linux 原生主机的「健康检查」是只读的：仍显示 `pf doctor`、Harness、Node、npm/GitHub 下载源和新建文件权限，另外显示 AIHub 与 Station 的 systemd 状态和启用情况、是否有 hold 或未完成的主机操作、系统 Tailscale 的登录/证书域名/Serve 状态，以及状态目录和安装目录磁盘的容量占用（不显示挂载路径）。Tailscale 只检查两条 HTTPS 转发是否已配置，不显示地址或登录名，也不判断 operator、直连/中继或延迟。原生页不读取旧容器管理路由，不显示镜像、容器引擎/网络、系统软件包及 gh 安装器、新版本下载、Ubuntu/更新频道等行；没有清理或系统软件包操作，Node 缺失时只提示手动处理。
 - 反馈（`src/renderer/feedback/`：`FeedbackDialog.tsx`、`feedback-client.ts`、入口用的 `context.ts`；设置页 `settings/SettingsFeedback.tsx`；主机侧 `workstation/service/feedback.ts`，即主机进程里的 `pf feedback`）：反馈直接提成 polyforge 仓库的公开 GitHub issue，由用户在 GitHub 上用自己的账号提交。入口有会话页底部一行的「反馈」、工单详情「执行步骤」标题栏的「反馈」、失败步骤（门禁失败或最后一个事件是步骤失败）记录栏的「反馈这个问题」、任何报错卡片展开「详情」后「复制」旁的「反馈这个问题」，以及 设置 › 帮助与反馈（「反馈问题」和「我的反馈」）；手机上同样有。对话框「反馈问题」先写明「将公开发布到 GitHub」，再请主机收集草稿（`POST /api/feedback/preview`，带上入口知道的工单、AIHub、步骤、工作空间、报错原文与错误码），逐项列出将写进 issue 的内容（版本、系统与容器引擎、工单与步骤、最近事件、报错信息等），每项可展开「查看」、取消勾选或「删除」；「附上聊天内容」（会话页是这个会话最近 20 条消息，工单是步骤 agent 的对话）和「附上代码改动」（工作空间里的 `git diff HEAD`）默认不勾，勾上后重新收集。「发生了什么」必填（第一行是 issue 标题）、「期望是什么」可选；截图在 GitHub 页面上直接粘贴。「到 GitHub 提交」（`POST /api/feedback/issue`）拿到预填链接后在新窗口打开 GitHub 的新建 issue 页面（桌面 App 交给系统浏览器，只放行这个地址和「我的 issue」列表：`main/workstation-url.ts` 的 `isFeedbackIssuePage`），完成页留一个「没有打开？点这里到 GitHub 提交」的链接；正文太长时链接里只放前一部分，其余内容复制到剪贴板并提示粘贴到正文末尾，复制不了就在完成页列出来手动复制。内容像密钥时不生成链接，写明是哪一项。「我的反馈」是一个链接，打开用户自己在 GitHub 上开的 issue 列表；主机不记录反馈。没有连接主机时不显示任何入口。测试：`test/feedback.spec.ts`、`work-items.spec.ts` 的反馈一例、`test/workstation-url.test.ts` 的放行地址。
 - 设置 › 主机 › 开发环境（`src/renderer/settings/SettingsEnvironment.tsx`）：主机不装语言工具链。页首「开发工具」卡片（`openSettings('environment', { section: 'dev-tools' })`）原样显示一段给 AI 的「装开发工具」提示和「复制提示」：装到 `~/.local`（`~/.local/bin` 在终端、会话和工单步骤的 PATH 最前，HOME 在状态卷上，容器重建后还在）、不要用 apt 装语言工具链、不要在 `~/.npmrc` 里写 `prefix`（nvm 会拒绝工作）。之后是系统软件包和容器引擎两节。测试：`test/settings-environment.spec.ts`。

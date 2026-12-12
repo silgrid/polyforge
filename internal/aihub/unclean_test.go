@@ -3,6 +3,7 @@ package aihub
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -155,43 +156,6 @@ func TestNativeHubDoesNotCheckLockedStore(t *testing.T) {
 	}
 }
 
-func TestNativeHubRequiresInitializedStore(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "data")
-	cmd, log := launchHub(t, dir, "1")
-	out, err := io.ReadAll(log)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Wait(); err == nil || !strings.Contains(string(out), "requires a store initialized by pf aihub init") {
-		t.Fatalf("uninitialized store: %v\n%s", err, out)
-	}
-	for _, name := range []string{dbFile, "running.json", bootstrapKeyFile} {
-		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
-			t.Fatalf("uninitialized store created %s: %v", name, err)
-		}
-	}
-}
-
-func TestNativeHubRejectsDatabaseAlias(t *testing.T) {
-	dir := initStore(t)
-	db := filepath.Join(dir, dbFile)
-	other := filepath.Join(t.TempDir(), dbFile)
-	if err := os.Rename(db, other); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(other, db); err != nil {
-		t.Fatal(err)
-	}
-	cmd, log := launchHub(t, dir, "1")
-	out, err := io.ReadAll(log)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Wait(); err == nil || !strings.Contains(string(out), "not a regular file") {
-		t.Fatalf("aliased database: %v\n%s", err, out)
-	}
-}
-
 func TestHubWithoutNativeUnitLeavesMarkerAlone(t *testing.T) {
 	dir := initStore(t)
 	if err := os.Remove(filepath.Join(dir, schemaFile)); err != nil {
@@ -248,5 +212,28 @@ func TestNativeHubCheckDeadlineAllowsStartup(t *testing.T) {
 	}
 	if _, err := os.Stat(marker); err != nil {
 		t.Fatalf("deadline cleared the marker: %v", err)
+	}
+}
+
+func TestNativeHubFailedStopKeepsMarker(t *testing.T) {
+	dir := initStore(t)
+	marker := writeRunningMarker(t, dir)
+	if err := endBuiltInRun(dir, nil, errors.New("close core: disk I/O error")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("a failed close cleared the marker: %v", err)
+	}
+	if err := endBuiltInRun(dir, context.DeadlineExceeded, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("a failed drain cleared the marker: %v", err)
+	}
+	if err := endBuiltInRun(dir, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("a clean stop left the marker: %v", err)
 	}
 }

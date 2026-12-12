@@ -1,5 +1,4 @@
 import { posix } from 'node:path';
-import { parseHostVersion, parseReleasePayloadVersion } from '@polyforge/shared';
 import { checkHostOpId, hostOpPath, isHostOpId, isHostOpSource, isHostVersion, type HostOpSource } from './hostop-paths.ts';
 
 export type { HostOpSource } from './hostop-paths.ts';
@@ -7,12 +6,10 @@ export type { HostOpSource } from './hostop-paths.ts';
 // Only main-process administrators with an already trusted SSH login can reach this transport.
 export type ExecResult = { code: number; stdout: string; stderr: string };
 export interface HostOpTransport {
-  exec(argv: readonly string[], stdin: string | null): Promise<ExecResult>;
+  exec(argv: readonly string[], stdin: string | null, deadline?: number): Promise<ExecResult>;
 }
 
 export const rootInstall = '/opt/polyforge';
-export const retiredInstall = '/opt/polyforge.uninstalled';
-export const rootHostDir = '/var/lib/polyforge/station/host';
 type HostOpKind = 'install' | 'upgrade' | 'rollback' | 'uninstall';
 export type HostOpRequest = Readonly<{
   id: string; releaseDir: string; releaseSource: HostOpSource; client: string;
@@ -25,12 +22,12 @@ const stateKind = (kind: unknown): kind is StateKind => launchKind(kind) ||
   kind === 'aihub-restore' || kind === 'aihub-delete' || kind === 'aihub-clear';
 const snapshotName = /^[A-Za-z0-9][A-Za-z0-9.+-]{0,199}$/;
 
-export function buildHostOpArgv(op: HostOpRequest, ordinaryUninstall = false): string[] {
+export function buildHostOpArgv(op: HostOpRequest): string[] {
   checkHostOpId(op.id);
   const dir = hostOpPath(op.releaseDir, 'release directory');
   if (!launchKind(op.kind)) throw new Error('invalid host-op kind');
   if (posix.basename(posix.dirname(dir)) !== 'releases' || !isHostVersion(posix.basename(dir))) throw new Error('invalid release directory');
-  if (op.kind === 'uninstall' ? !isHostVersion(op.from) || (ordinaryUninstall ? posix.basename(dir) !== op.from : op.releaseDir !== `${rootInstall}/releases/${op.from}`) :
+  if (op.kind === 'uninstall' ? !isHostVersion(op.from) || posix.basename(dir) !== op.from :
     !isHostVersion(op.to) || (op.kind !== 'rollback' && posix.basename(dir) !== op.to)) throw new Error('invalid target version');
   if (typeof op.client !== 'string' || !op.client || op.client.length > 100 || op.client.startsWith('--') || /[\x00-\x1f\x7f]/.test(op.client)) {
     throw new Error('invalid client label');
@@ -66,13 +63,10 @@ export function buildHostOpLaunch(mode: 'local', argv: readonly string[]): Local
 export function buildHostOpLaunch(mode: RemoteMode | 'local', argv: readonly string[]): ExecLaunch | LocalLaunch {
   const id = argv[4];
   checkHostOpId(id);
-  if (argv[2] === 'uninstall' && mode !== 'linux-root') throw new Error('uninstall requires direct root SSH');
   if (mode === 'local') return { method: 'spawn', argv: [...argv], options: { detached: true, stdio: 'ignore' } };
   if (mode === 'linux-root') {
     // The root layout uses literal paths; do not let systemd interpret substitutions in argv.
-    const retired = argv[2] === 'uninstall' && argv.at(-1) === '--resume' && argv[5] === '--from' && isHostVersion(argv[6]) &&
-      argv[0] === `${retiredInstall}/releases/${argv[6]}/runtime/bin/node` && argv[1] === `${retiredInstall}/releases/${argv[6]}/hostop/hostop.mjs`;
-    if ((!argv[0]?.startsWith(`${rootInstall}/releases/`) && !retired) || argv.some(arg => /[$%]/.test(arg))) {
+    if (!argv[0]?.startsWith(`${rootInstall}/releases/`) || argv.some(arg => /[$%]/.test(arg))) {
       throw new Error('invalid systemd host-op argument');
     }
     return { method: 'exec', argv: ['/usr/bin/systemd-run', `--unit=polyforge-op-${id}`, '--collect', '--', ...argv] };
@@ -82,78 +76,26 @@ export function buildHostOpLaunch(mode: RemoteMode | 'local', argv: readonly str
     'hostop', ...argv] };
 }
 
-type ExpectedReleaseFields = Readonly<{ platform: string; minClient: string }>;
-
-export async function startHostOp(transport: HostOpTransport, mode: RemoteMode, op: HostOpRequest, uid?: string): Promise<void> {
-  if (op.kind === 'uninstall' && (mode !== 'linux-root' || !await isRootHostOpAccount(transport))) {
-    throw new Error('uninstall requires direct root SSH');
-  }
-  await launch(transport, mode, op, buildHostOpArgv(op), undefined, uid);
-}
-
-export async function startOrdinaryInstall(transport: HostOpTransport, op: Extract<HostOpRequest, { kind: 'install' }>,
-  uid: string, expected: ExpectedReleaseFields, live: () => boolean): Promise<void> {
-  const kind = parseReleasePayloadVersion(op.to)?.kind;
-  if (!/^[1-9][0-9]{0,9}(?![\s\S])/.test(uid) || Number(uid) >= 0xffffffff ||
-      (op.releaseSource.type === 'dev' ? !parseHostVersion(op.to)?.local : kind !== 'stable' && kind !== 'rc')) {
-    throw new Error('invalid ordinary install identity or source');
-  }
-  const { argv } = buildHostOpLaunch('linux-user', buildHostOpArgv(op));
-  await verifyRelease(transport, 'linux-user', op.releaseDir, op.to, op.releaseSource, expected);
-  if (!live()) throw new Error('ordinary install session closed');
-  const result = await transport.exec(withLoginUid(argv, uid), null);
-  if (result.code !== 0) throw new Error('ordinary host-op launch not confirmed');
-}
-
-const checkRelease = `set -eu
-for file in "$1" "$1/runtime" "$1/runtime/bin" "$1/runtime/bin/node" "$1/hostop" "$1/hostop/hostop.mjs" "$1/.release.json"; do
-  [ -e "$file" ] && [ ! -L "$file" ] || exit 1
-done
-[ -f "$1/runtime/bin/node" ] && [ -x "$1/runtime/bin/node" ] && [ -f "$1/hostop/hostop.mjs" ] && [ -f "$1/.release.json" ] || exit 1
-[ "$(realpath -e -- "$1")" = "$1" ] || exit 1
-if [ "$2" = linux-root ]; then
-  # Node starts before the host-op CLI can enforce root-controlled ancestry.
-  for path in / /opt "\${1%/releases/*}" "\${1%/*}" "$1" "$1/runtime" "$1/runtime/bin" "$1/runtime/bin/node" "$1/hostop" "$1/hostop/hostop.mjs" "$1/.release.json"; do
-    [ "$(stat -c %u -- "$path")" = 0 ] || exit 1
-    mode=$(stat -c %a -- "$path") || exit 1
-    [ "$((0$mode & 022))" -eq 0 ] || exit 1
-  done
-fi
-exec cat -- "$1/.release.json"`;
-
-function sameSource(actual: unknown, expected: HostOpSource): boolean {
-  return isHostOpSource(actual) && actual.type === expected.type && actual.sha256 === expected.sha256;
-}
-
-export async function readHostOpReleaseSource(transport: HostOpTransport, mode: RemoteMode, dir: string, version: string,
-  expected?: ExpectedReleaseFields): Promise<HostOpSource> {
-  const r = await transport.exec(['/bin/sh', '-c', checkRelease, 'hostop-release', dir, mode], null);
-  if (r.code !== 0 || r.stderr) throw new Error('could not verify host-op release');
-  const meta = record(r.stdout, 'release metadata');
-  if (meta.version !== version || !isHostOpSource(meta.source) ||
-      (expected && (meta.platform !== expected.platform || meta.minClient !== expected.minClient))) throw new Error('host-op release provenance mismatch');
-  return { type: meta.source.type, sha256: meta.source.sha256 };
-}
-
-export async function verifyRelease(transport: HostOpTransport, mode: RemoteMode, dir: string, version: string, source: HostOpSource,
-  expected?: ExpectedReleaseFields): Promise<void> {
-  if (!sameSource(await readHostOpReleaseSource(transport, mode, dir, version, expected), source)) throw new Error('host-op release provenance mismatch');
-}
-
-// Bind the login UID in the same command that launches ordinary-account bytes.
-function withLoginUid(argv: string[], uid: string): string[] {
-  if (!/^[1-9][0-9]{0,9}(?![\s\S])/.test(uid) || Number(uid) >= 0xffffffff) throw new Error('invalid ordinary host-op UID');
-  return [argv[0]!, argv[1]!, '[ "$(/usr/bin/id -u)" = "$1" ] && [ "$(/usr/bin/id -ru)" = "$1" ] || exit 1\nshift\n' + argv[2],
-    argv[3]!, uid, ...argv.slice(4)];
-}
-
-async function launch(transport: HostOpTransport, mode: RemoteMode, op: HostOpRequest, argv: string[],
-  dir = hostOpPath(op.releaseDir, 'release directory'), uid?: string): Promise<void> {
-  const invocation = buildHostOpLaunch(mode, argv);
-  await verifyRelease(transport, mode, dir, posix.basename(dir), op.releaseSource);
-  if (op.kind === 'rollback') await verifyRelease(transport, mode, posix.join(posix.dirname(dir), op.to), op.to, op.targetSource);
-  const result = await transport.exec(mode === 'linux-user' && uid ? withLoginUid(invocation.argv, uid) : invocation.argv, null);
+export async function startHostOp(transport: HostOpTransport, mode: RemoteMode, op: HostOpRequest): Promise<void> {
+  const dir = hostOpPath(op.releaseDir, 'release directory');
+  const invocation = buildHostOpLaunch(mode, buildHostOpArgv(op));
+  await verifyRelease(transport, dir, posix.basename(dir), op.releaseSource);
+  if (op.kind === 'rollback') await verifyRelease(transport, posix.join(posix.dirname(dir), op.to), op.to, op.targetSource);
+  const result = await transport.exec(invocation.argv, null);
   if (result.code !== 0) throw new Error(`Detached host-op launch exited with ${result.code}; check the operation log.`);
+}
+
+const checkRelease = `[ -x "$1/runtime/bin/node" ] && [ -f "$1/hostop/hostop.mjs" ] && exec cat -- "$1/.release.json"
+exit 1`;
+
+/** The release must be unpacked and record the source the operation was started for. */
+export async function verifyRelease(transport: HostOpTransport, dir: string, version: string, source: HostOpSource): Promise<void> {
+  const r = await transport.exec(['/bin/sh', '-c', checkRelease, 'hostop-release', dir], null);
+  if (r.code !== 0) throw new Error('could not verify host-op release');
+  const meta = record(r.stdout, 'release metadata');
+  if (meta.version !== version || !isHostOpSource(meta.source) || meta.source.type !== source.type || meta.source.sha256 !== source.sha256) {
+    throw new Error('host-op release provenance mismatch');
+  }
 }
 
 export interface HostOpState {
@@ -215,64 +157,17 @@ export type HostOpResume = { status: 'resume'; argv: string[]; recovery: HostOpR
 export type HostOpInspection =
   | { status: 'terminal'; event: TerminalEvent; events: HostOpEvent[] }
   | { status: 'waiting'; events: HostOpEvent[] }
-  | { status: 'busy' | 'stuck' | 'running' | 'pid-unknown' | 'command-mismatch' | 'retry-limit'; state: HostOpState; events: HostOpEvent[] }
+  | { status: 'busy' | 'stuck' | 'running' | 'pid-unknown' | 'needs-sudo' | 'retry-limit'; state: HostOpState; events: HostOpEvent[] }
   | HostOpResume;
 
-const readOptional = `if [ ! -e "$1" ] && [ ! -L "$1" ]; then exit 44; fi
-[ ! -L "$1" ] && [ -f "$1" ] || exit 1
-if [ "\${2-}" = root ]; then
-  [ "$(stat -c %u -- "$1")" = 0 ] || exit 1
-  mode=$(stat -c %a -- "$1") || exit 1
-  [ "$((0$mode & 022))" -eq 0 ] || exit 1
-fi
+const readOptional = `[ -e "$1" ] || exit 44
 exec cat -- "$1"`;
 
-async function readHostOpFile(transport: HostOpTransport, path: string, owner?: 'root'): Promise<string | null> {
-  const r = await transport.exec(['sh', '-c', readOptional, 'hostop-read', path, ...(owner ? [owner] : [])], null);
-  if (r.code === 44 && r.stdout === '' && r.stderr === '') return null;
-  if (r.code !== 0 || r.stderr !== '') throw new Error('could not read host-op files');
+async function readHostOpFile(transport: HostOpTransport, path: string): Promise<string | null> {
+  const r = await transport.exec(['sh', '-c', readOptional, 'hostop-read', path], null);
+  if (r.code === 44) return null;
+  if (r.code !== 0) throw new Error('could not read host-op files');
   return r.stdout;
-}
-
-const idleRootState = `set -eu
-path=$1
-while :; do
-  [ ! -L "$path" ] && [ -d "$path" ] && [ "$(stat -c %u -- "$path")" = 0 ] || exit 1
-  mode=$(stat -c %a -- "$path") || exit 1
-  [ "$((0$mode & 022))" -eq 0 ] || exit 1
-  [ "$path" != / ] || break
-  path=\${path%/*}; path=\${path:-/}
-done
-for marker in hold host-op.json; do
-  [ ! -e "$1/$marker" ] && [ ! -L "$1/$marker" ] || exit 1
-done
-if [ -e "$1/ops" ] || [ -L "$1/ops" ]; then
-  [ ! -L "$1/ops" ] && [ -d "$1/ops" ] && [ "$(stat -c %u -- "$1/ops")" = 0 ] || exit 1
-  mode=$(stat -c %a -- "$1/ops") || exit 1
-  [ "$((0$mode & 022))" -eq 0 ] || exit 1
-fi`;
-
-/** Read-only snapshot, not a reservation. A terminal event does not make an active record idle. */
-export async function readIdleRootHistory(transport: HostOpTransport, candidate?: { version: string; source: HostOpSource }): Promise<string> {
-  const requireIdle = async () => {
-    const r = await transport.exec(['/bin/sh', '-c', idleRootState, 'hostop-idle-root', rootHostDir], null);
-    if (r.code !== 0 || r.stdout || r.stderr) throw new Error('native host operation state is busy or uncertain');
-  };
-  await requireIdle();
-  const path = posix.join(rootHostDir, 'host-op.last.json');
-  const history = await readHostOpFile(transport, path, 'root');
-  if (history !== null) {
-    const last = parseHostOpState(history);
-    const events = await readHostOpFile(transport, posix.join(rootHostDir, 'ops', `${last.id}.jsonl`), 'root');
-    const outcome = events?.endsWith('\n') ? parseHostOpEvents(events).at(-1) : undefined;
-    if (!outcome || !terminal(outcome) || outcome.attempt !== last.attempt) throw new Error('native host operation outcome is uncertain');
-    if (candidate && last.kind === 'upgrade' && outcome.ev === 'rolled-back' && last.to === candidate.version && sameSource(last.source, candidate.source)) {
-      throw new Error('this native release was rolled back; use the manual upgrade flow');
-    }
-  }
-  if (await readHostOpFile(transport, path, 'root') !== history) throw new Error('native host operation history changed');
-  await requireIdle();
-  return history ?? '';
 }
 
 export async function readHostOpFiles(transport: HostOpTransport, hostDir: string, id: string): Promise<HostOpFiles> {
@@ -283,38 +178,8 @@ export async function readHostOpFiles(transport: HostOpTransport, hostDir: strin
   return { stateJson, eventJsonl };
 }
 
-/** A first install can be observed after a lost delivery, but its event file alone cannot attest to provenance. */
-export async function inspectOrdinaryInstall(transport: HostOpTransport, hostDir: string, op: Extract<HostOpRequest, { kind: 'install' }>): Promise<HostOpInspection> {
-  const dir = hostOpPath(hostDir, 'host state directory');
-  const files = await readHostOpFiles(transport, dir, op.id);
-  const active = files.stateJson === null ? null : parseHostOpState(files.stateJson);
-  const argv = buildHostOpArgv(op);
-  if (active?.id === op.id) {
-    if (!matchesIntent(active, op, argv) || active.from !== undefined) return { status: 'command-mismatch', state: active, events: [] };
-    const inspection = await inspectHostOp(transport, op, files);
-    return { ...inspection, events: inspection.events.filter(event => event.attempt === active.attempt) };
-  }
-  const archived = await readHostOpFile(transport, posix.join(dir, 'host-op.last.json'));
-  const state = archived === null ? null : parseHostOpState(archived);
-  if (state?.id !== op.id) return active ? { status: 'busy', state: active, events: [] } : { status: 'waiting', events: [] };
-  if (!matchesIntent(state, op, argv) || state.from !== undefined) return { status: 'command-mismatch', state, events: [] };
-  const snapshot = inspectSnapshot(op, argv, { ...files, stateJson: archived });
-  return snapshot.status === 'terminal' ? { ...snapshot, events: snapshot.events.filter(event => event.attempt === state.attempt) } :
-    { status: 'waiting', events: [] };
-}
-
 const procIdentity = `cat /proc/sys/kernel/random/boot_id || exit 1
-if stat=$(cat -- "/proc/$1/stat" 2>/dev/null); then
-  printf '%s\\n' "$stat"
-else
-  # A hidden proc entry can still belong to a live owner.
-  error=$(LC_ALL=C /usr/bin/kill -0 "$1" 2>&1) && exit 1
-  case "$error" in
-    *": ($1): No such process") ;;
-    *) exit 1 ;;
-  esac
-  printf 'absent\\n'
-fi`;
+cat -- "/proc/$1/stat" 2>/dev/null || printf 'absent\\n'`;
 
 async function probe(transport: HostOpTransport, state: HostOpState): Promise<'alive' | 'dead' | 'unknown'> {
   const r = await transport.exec(['sh', '-c', procIdentity, 'hostop-pid', String(state.pid)], null);
@@ -330,30 +195,18 @@ async function probe(transport: HostOpTransport, state: HostOpState): Promise<'a
   return fields[19] === state.pidStart && !/^[ZXx]$/.test(fields[0]) ? 'alive' : 'dead';
 }
 
-function sameCommand(recorded: readonly string[], canonical: readonly string[]): boolean {
-  return recorded.length === canonical.length && canonical.every((arg, i) => recorded[i] === arg);
-}
-
-function matchesIntent(state: HostOpState, op: HostOpRequest, argv: readonly string[]): boolean {
-  return state.id === op.id && state.kind === op.kind && state.client === op.client &&
-    (op.kind === 'uninstall' ? state.from === op.from && state.to === undefined : state.to === op.to) &&
-    sameSource(state.source, op.kind === 'rollback' ? op.targetSource : op.releaseSource) &&
-    (op.kind !== 'rollback' || state.from === posix.basename(hostOpPath(op.releaseDir, 'release directory'))) &&
-    sameCommand(state.cmd, argv);
-}
-
-function inspectSnapshot(op: HostOpRequest, argv: string[], files: HostOpFiles, observedAttempt = 0):
+function inspectSnapshot(op: HostOpRequest, files: HostOpFiles):
   HostOpInspection | { status: 'active'; state: HostOpState; events: HostOpEvent[] } {
   const events = parseHostOpEvents(files.eventJsonl);
   const last = events.at(-1);
-  const outcome = last && terminal(last) && last.attempt >= observedAttempt ? last : undefined;
+  const outcome = last && terminal(last) ? last : undefined;
   const completed = outcome && outcome.ev !== 'failed';
   let state: HostOpState | null;
   try {
     state = files.stateJson === null ? null : parseHostOpState(files.stateJson);
   } catch (error) {
     // Commit and rollback can be visible before the active record is archived.
-    if (op.kind !== 'uninstall' && completed) return { status: 'terminal', event: outcome, events };
+    if (completed) return { status: 'terminal', event: outcome, events };
     throw error;
   }
   if (state?.id !== op.id) {
@@ -361,118 +214,53 @@ function inspectSnapshot(op: HostOpRequest, argv: string[], files: HostOpFiles, 
     return state ? { status: 'busy', state, events } : { status: 'waiting', events };
   }
   if (last && last.attempt > state.attempt) return { status: 'waiting', events };
-  const matches = matchesIntent(state, op, argv);
-  if (op.kind === 'uninstall' && !matches) return { status: 'command-mismatch', state, events };
-  if (outcome?.attempt === state.attempt && (state.phase !== 'stuck' || (op.kind !== 'uninstall' && completed))) {
-    return matches ? { status: 'terminal', event: outcome, events } : { status: 'command-mismatch', state, events };
-  }
+  if (outcome?.attempt === state.attempt && (state.phase !== 'stuck' || completed)) return { status: 'terminal', event: outcome, events };
   if (state.phase === 'stuck') return { status: 'stuck', state, events };
-  if (!matches) return { status: 'command-mismatch', state, events };
   return { status: 'active', state, events };
 }
 
+/** Advisory only: claimHostOp on the host decides whether a replay runs. */
 export async function inspectHostOp(transport: HostOpTransport, op: HostOpRequest, files: HostOpFiles,
-  recovery?: HostOpRecovery, reread?: () => Promise<HostOpFiles>, retryStuck = false): Promise<HostOpInspection> {
-  const argv = buildHostOpArgv(op, retryStuck && op.kind === 'uninstall');
-  const inspect = (snapshot: HostOpFiles, attempt = 0) => {
-    const view = inspectSnapshot(op, argv, snapshot, attempt);
-    if (retryStuck && op.kind === 'uninstall' && view.status === 'terminal' && view.event.ev === 'committed' && snapshot.stateJson) {
-      const state = parseHostOpState(snapshot.stateJson);
-      if (state.step === 'ordinary-cleanup' && matchesIntent(state, op, argv)) return { status: 'active' as const, state, events: view.events };
-    }
-    return retryStuck && view.status === 'stuck' && matchesIntent(view.state, op, argv) ? { ...view, status: 'active' as const } : view;
-  };
-  const initial = inspect(files);
-  if (initial.status !== 'active') return initial;
-  let { events } = initial;
-  const { state } = initial;
+  recovery?: HostOpRecovery): Promise<HostOpInspection> {
+  const view = inspectSnapshot(op, files);
+  if (view.status !== 'active') return view;
+  const { state, events } = view;
   const owner = await probe(transport, state);
   if (owner === 'alive') return { status: 'running', state, events };
   if (owner === 'unknown') return { status: 'pid-unknown', state, events };
-  if (reread) {
-    // The old owner can append its terminal just before exiting, or a new owner may have claimed the lock.
-    const fresh = await reread();
-    const latest = inspect(fresh, state.attempt);
-    if (latest.status !== 'active') return latest;
-    events = latest.events;
-    if (fresh.stateJson !== files.stateJson || fresh.eventJsonl !== files.eventJsonl) return { status: 'waiting', events };
-  }
+  const last = events.at(-1);
+  if (last?.ev === 'wait' && last.code === 'needs-sudo' && last.attempt === state.attempt) return { status: 'needs-sudo', state, events };
   const count = recovery?.id === op.id && recovery.step === state.step && recovery.attempt === state.attempt ? recovery.attempts : 0;
   if (count >= 3) return { status: 'retry-limit', state, events };
-  return { status: 'resume', state, events, argv: [...argv, '--resume'],
+  return { status: 'resume', state, events, argv: [...state.cmd, '--resume'],
     recovery: { id: op.id, attempt: state.attempt, step: state.step, attempts: count + 1 } };
 }
 
 export async function pollHostOp(transport: HostOpTransport, hostDir: string, op: HostOpRequest,
-  recovery?: HostOpRecovery, retryStuck = false): Promise<HostOpInspection> {
-  const read = async () => {
-    const files = await readHostOpFiles(transport, hostDir, op.id);
-    if (retryStuck && op.kind === 'uninstall' && (!files.stateJson || parseHostOpState(files.stateJson).id !== op.id)) {
-      const event = parseHostOpEvents(files.eventJsonl).at(-1);
-      if (event?.ev === 'committed') {
-        const last = await readHostOpFile(transport, posix.join(hostDir, 'host-op.last.json'));
-        const state = last && parseHostOpState(last);
-        if (!state || !matchesIntent(state, op, buildHostOpArgv(op, true)) || state.step !== 'ordinary-cleanup' ||
-            event.attempt !== state.attempt) throw new Error('unconfirmed ordinary uninstall');
-      }
-    }
-    return files;
-  };
-  return inspectHostOp(transport, op, await read(), recovery, read, retryStuck);
+  recovery?: HostOpRecovery): Promise<HostOpInspection> {
+  return inspectHostOp(transport, op, await readHostOpFiles(transport, hostDir, op.id), recovery);
 }
 
-export async function resumeHostOp(transport: HostOpTransport, mode: RemoteMode, op: HostOpRequest, decision: HostOpResume, uid?: string): Promise<void> {
-  const canonical = buildHostOpArgv(op);
-  const argv = [...canonical, '--resume'];
-  if (decision.status !== 'resume' || (decision.state.phase === 'stuck' && !(mode === 'linux-user' && uid &&
-      (op.kind === 'upgrade' || op.kind === 'rollback'))) || !matchesIntent(decision.state, op, canonical) ||
-      !sameCommand(decision.argv, argv)) {
-    throw new Error('invalid host-op resume decision');
+// An uninstall whose bundle is already gone cannot replay itself; only the directory removal and the terminal remain.
+const finishUninstall = `set -eu
+if [ -x "$1" ] && [ -f "$2" ]; then exit 10; fi
+rm -rf -- "$3" "$4"
+printf '%s\n' "$5" >> "$6/ops/$7.jsonl"
+mv -f -- "$6/host-op.json" "$6/host-op.last.json"`;
+
+/** Runs the recorded command again with --resume, in the same detached way it was first started. */
+export async function resumeHostOp(transport: HostOpTransport, mode: RemoteMode, decision: Pick<HostOpResume, 'state'>, hostDir: string): Promise<void> {
+  const { state } = decision;
+  const argv = [...state.cmd, '--resume'];
+  if (state.kind === 'uninstall') {
+    const install = state.cmd[0]!.split('/releases/')[0]!;
+    const entry = mode === 'linux-root' ? '/usr/local/bin/pf' : `${install.replace(/\/\.local\/lib\/polyforge$/, '')}/.local/bin/pf`;
+    const line = JSON.stringify({ t: new Date().toISOString(), attempt: state.attempt, step: state.step, ev: 'committed' });
+    const r = await transport.exec(['/bin/sh', '-c', finishUninstall, 'hostop-finish', state.cmd[0]!, state.cmd[1]!, install, entry, line,
+      hostOpPath(hostDir, 'host state directory'), state.id], null);
+    if (r.code === 0) return;
+    if (r.code !== 10) throw new Error('could not finish the uninstall');
   }
-  if (op.kind === 'uninstall') {
-    if (mode !== 'linux-root' || !await isRootHostOpAccount(transport)) throw new Error('uninstall requires direct root SSH');
-    const fresh = await pollHostOp(transport, rootHostDir, op);
-    if (fresh.status !== 'resume' || fresh.state.attempt !== decision.state.attempt || fresh.state.step !== decision.state.step ||
-        fresh.state.pid !== decision.state.pid || fresh.state.pidStart !== decision.state.pidStart || fresh.state.bootId !== decision.state.bootId) {
-      throw new Error('uninstall no longer matches the recovery decision');
-    }
-    const { original, retired } = await rootInstallSlots(transport);
-    if (original && !retired) return launch(transport, mode, op, argv);
-    if (!original && retired && fresh.state.step === 'retire-installation') {
-      const dir = `${retiredInstall}/releases/${op.from}`;
-      return launch(transport, mode, op, [`${dir}/runtime/bin/node`, `${dir}/hostop/hostop.mjs`, ...argv.slice(2)], dir);
-    }
-    throw new Error('uninstall recovery cannot establish the installation location');
-  }
-  // The snapshot is advisory: only claimHostOp on the host can authorize execution.
-  await launch(transport, mode, op, argv, undefined, uid);
-}
-
-export async function isRootHostOpAccount(transport: HostOpTransport): Promise<boolean> {
-  const r = await transport.exec(['id', '-u'], null);
-  return r.code === 0 && !r.stderr && r.stdout.trim() === '0';
-}
-
-export async function rootInstallSlots(transport: HostOpTransport): Promise<{ original: boolean; retired: boolean }> {
-  const r = await transport.exec(['find', '/opt', '-maxdepth', '1', '(', '-name', posix.basename(rootInstall), '-o',
-    '-name', posix.basename(retiredInstall), ')', '-printf', '%f\\n'], null);
-  const names = r.stdout.trim().split('\n').filter(Boolean);
-  if (r.code !== 0 || r.stderr || names.some(name => name !== posix.basename(rootInstall) && name !== posix.basename(retiredInstall))) {
-    throw new Error('could not establish root installation location');
-  }
-  return { original: names.includes(posix.basename(rootInstall)), retired: names.includes(posix.basename(retiredInstall)) };
-}
-
-type Request = 'force' | 'cancel';
-export interface HostOpRequestWriter {
-  request(hostDir: string, id: string, attempt: number, request: Request): Promise<boolean>;
-}
-
-export async function requestHostOp(writer: HostOpRequestWriter, hostDir: string,
-  owner: Pick<HostOpState, 'id' | 'attempt'>, request: Request): Promise<boolean> {
-  const dir = hostOpPath(hostDir, 'host state directory');
-  checkHostOpId(owner.id);
-  if (!integer(owner.attempt, 1) || (request !== 'force' && request !== 'cancel')) throw new Error('invalid host-op request');
-  // This must be the host's atomic request API, not a read/modify/rename of the owner file.
-  return writer.request(dir, owner.id, owner.attempt, request);
+  const result = await transport.exec(buildHostOpLaunch(mode, argv).argv, null);
+  if (result.code !== 0) throw new Error(`Detached host-op launch exited with ${result.code}; check the operation log.`);
 }

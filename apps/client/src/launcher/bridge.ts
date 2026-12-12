@@ -3,7 +3,7 @@ import type { NativeRemoteBridge, NativeSetupSsh } from '../shared/native-remote
 
 export const NATIVE_SETUP = {
   identity: 'launcher:native-identity', connect: 'launcher:native-connect',
-  action: 'launcher:native-action', close: 'launcher:native-close', installOrdinary: 'launcher:native-install-ordinary',
+  action: 'launcher:native-action', close: 'launcher:native-close',
 } as const;
 
 export const START_LOCAL = 'launcher:start-local';

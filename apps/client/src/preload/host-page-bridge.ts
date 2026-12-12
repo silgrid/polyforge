@@ -8,6 +8,7 @@ import type {
   ClientAppBridge, ClientAppUpdate, ClientUpdateChannel, ClientWorkstation, ClientWorkstations, ImageUpgradeJob, RemoteInstall, RemoteInstallEvent, WorkstationId,
 } from '../shared/client-app-bridge.ts';
 import { exposedWindowChrome, themeSourceSetter } from '../main/window-chrome.ts';
+import { LINUX_SANDBOX_IPC } from '../shared/linux-sandbox.ts';
 import { NATIVE_REMOTE_IPC } from '../shared/native-remote-bridge.ts';
 
 export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBridge {
@@ -120,12 +121,14 @@ export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBri
   };
   return {
     ...(chrome && { windowChrome: chrome }),
+    ...(platform === 'linux' && { linuxSandbox: () => ipc.invoke(LINUX_SANDBOX_IPC) }),
     setThemeSource: themeSourceSetter(ipc),
     workstations,
     remoteInstall,
     nativeRemote: {
       available: () => ipc.invoke(NATIVE_REMOTE_IPC.available),
       action: (session, action) => ipc.invoke(NATIVE_REMOTE_IPC.action, session, action),
+      update: action => ipc.invoke(NATIVE_REMOTE_IPC.update, action),
     },
     onHostUpdateRequest,
     onSettingsRequest,

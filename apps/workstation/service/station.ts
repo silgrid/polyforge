@@ -80,7 +80,7 @@ import { createWorkflows } from './workflows.ts';
 import { butlerPf, createButler, installedButlerFiles } from './butler.ts';
 import { createLaneAnalysis } from './lane-analysis.ts';
 import type { RouteHandler } from './workspace-index.ts';
-import { createWorkspaces, nativeWorkspaceWrite } from './workspaces.ts';
+import { createWorkspaces } from './workspaces.ts';
 import { offlinePf, pfEnv } from './station-pf.ts';
 import { createSystemPackages } from './system-packages.ts';
 
@@ -255,8 +255,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   routes.push(preview.route);
   // 静态文件 (www.ts): /files/<workspace>/<path> from the workspace's www/, on the preview origins only; step agents hold
   // no host login, so none of them reaches it.
-  const www = createWww({ workspaces: () => config.native ? workspaces.registered()?.filter(({ path }) =>
-    !workspaces.protectedPath(path) && authorizedCwd(path, path) === path) : workspaces.registered() });
+  const www = createWww({ workspaces: () => workspaces.registered() });
   const modelConnections = createModelConnections({ state, cwd: workspace, ready: harnesses.ready,
     modelReferences: (provider, modelIds) => settings.modelReferences(provider, modelIds) });
   const clientState = createClientState(state);
@@ -374,9 +373,6 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     if (isPreviewTarget(req.url) || matched?.previewOf) return;
     const id = req.headers['idempotency-key'];
     if (req.method === 'GET' || req.method === 'HEAD' || id === undefined) return;
-    // A replay must pass the same listener and Origin guard as the original workspace write.
-    if (config.native && nativeWorkspaceWrite(URL.parse(req.url!, origins.primary.origin)?.pathname ?? '') &&
-        (!matched || req.socket.localPort === config.port + 1 || !req.headersDistinct.origin || !sameOrigin(req, matched.origin))) return;
     if (!validId(id)) throw new HttpError(400, 'Invalid Idempotency-Key.', { accepted: false, ok: false, outcome: 'refused' });
     const token = auth.authenticated(req);
     return token && `${token}\0${req.method} ${req.url}\0${id}`;
@@ -623,9 +619,6 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         throw refused(503, remoteReconnecting, { code: 'remote-reconnecting' });
       }
       throw refused(403, '请求的 Host 地址不属于此主机。');
-    }
-    if (config.native && (req.socket.localPort === config.port + 1) !== Boolean(matched.previewOf)) {
-      throw refused(403, '请求的 Host 与监听端口不匹配。');
     }
     const outsider = remoteRefusal(req, matched);
     if (outsider) throw refused(403, outsider);

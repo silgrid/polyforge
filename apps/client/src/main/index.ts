@@ -1,5 +1,5 @@
 import {
-  app, BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, powerMonitor, session, shell, Tray,
+  app, BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, session, shell, Tray,
   WebContentsView,
 } from 'electron';
 import type { IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron';
@@ -31,6 +31,10 @@ import { createAppUpdate, watchAppUpdate } from './app-update.ts';
 import { appRelease, channelChoices, channelOf, channelsFrom, effectiveChannel, readAppEdition, readChannelChoice, saveChannelChoice, webFetch } from './channel.ts';
 import { allowsHostDownload, createHostDownloads } from './host-downloads.ts';
 import { HostBase } from './host-base.ts';
+import { darwinHostPaths } from './darwin-host.ts';
+import { darwinLocalHost } from './darwin-host-app.ts';
+import { readNativeHostCatalogue } from './native-host-catalogue.ts';
+import { localSessionToken } from './local-auth.ts';
 import { createStage } from './host-stage.ts';
 import { hostCa, HostPartitions } from './host-trust.ts';
 import type { HostNetwork, ProxyMode } from './host-trust.ts';
@@ -44,8 +48,7 @@ import { confirmLocalUpdate, TERMINALS_PATH } from './local-terminals.ts';
 import { LocalWorkstation } from './local-workstation.ts';
 import { registerLocalIpc, reloadSignedIn, signInLocal } from './local-ipc.ts';
 import { REFUSED, registerRemoteInstall } from './remote-install.ts';
-import { nativeSudoPrompt } from './native-sudo-prompt.ts';
-import { readLocalDevBuild } from './native-local-build.ts';
+import { registerLinuxSandbox } from './linux-sandbox.ts';
 import { authFailure, failureStatus, netCall, netRequest, probe, signIn, tlsMessage } from './remote-auth.ts';
 import { NativeClientError } from '../shared/native-remote.ts';
 import { isRemoteId, LOCAL_ID, RemoteWorkstations } from './remote-workstations.ts';
@@ -131,16 +134,20 @@ function openPreview(origin: string, profile: Electron.Session, url: string, sho
   void window.loadURL(url);
 }
 const supportsLocal = app.isPackaged && process.platform === 'darwin' && process.arch === 'arm64';
-const bundledLocal = supportsLocal && existsSync(join(process.resourcesPath, 'kiri'));
+const kiriBundled = supportsLocal && existsSync(join(process.resourcesPath, 'kiri'));
+const darwinPaths = darwinHostPaths(app.getPath('home'));
+// The native local host replaces Kiri once installed; a package without Kiri always runs it.
+const darwinNative = supportsLocal && (!kiriBundled || existsSync(darwinPaths.current));
+const bundledLocal = kiriBundled && !darwinNative;
 const localLauncherUrl = `${launcherUrl}${LOCAL_LAUNCHER_SEARCH}`;
 const quitLauncherUrl = `${launcherUrl}${QUIT_LAUNCHER_SEARCH}`;
 const startupLauncherUrl = bundledLocal ? localLauncherUrl : launcherUrl;
 const userData = app.getPath('userData');
 /** This package's release (Resources/kiri/release.json): the version 「检查更新…」 compares and the installer it offers. */
-const release = bundledLocal ? appRelease(process.resourcesPath) : undefined;
+const release = kiriBundled ? appRelease(process.resourcesPath) : undefined;
 const channelFetch = webFetch((url, init) => net.fetch(url, init));
 /** Whether this is a 开发版 app (channel.ts readAppEdition): it may pick 开发版, and the hosts it creates are 开发版 hosts. */
-const appDev = bundledLocal && readAppEdition(userData, process.resourcesPath);
+const appDev = kiriBundled && readAppEdition(userData, process.resourcesPath);
 /** The user's 「更新频道」: every channel read below takes it at the moment it reads (effectiveChannel). */
 let updateChannel = readChannelChoice(userData);
 const currentChannel = () => channelOf(effectiveChannel(updateChannel, appDev));
@@ -232,14 +239,12 @@ let switching = false;
 let localSwitch: ((result: WorkstationResult) => void) | undefined;
 let installer: { channel: string; source: Promise<InstallerSource | null> } | undefined;
 let launcherPage: { url: string; ready: Promise<void> } | undefined;
-let launcherReplaced = new AbortController();
-function replaceLauncherScope() {
-  launcherReplaced.abort();
-  launcherReplaced = new AbortController();
-}
 // The outcome of the update that reloaded the local page; its next page load takes it (LOCAL_UPDATE_PENDING).
 let pendingUpdate: { contents: WebContents; result: LocalUpdateResult } | undefined;
 let quitting = false;
+
+/** The app-supervised native local host (darwin-host-app.ts), on a Mac whose local host is native. */
+let darwinLocal: ReturnType<typeof darwinLocalHost> | undefined;
 
 /** The background mode's close left the app in the menu bar: the window's end does not stop this Mac's host. */
 let keptInMenuBar = false;
@@ -336,6 +341,8 @@ const appUpdate = createAppUpdate(release, dirname(dirname(dirname(dirname(app.g
   copy(text) { clipboard.writeText(text); },
   openExternal(url) { void shell.openExternal(url); },
   async runInstall(script) {
+    // The new app restarts the local host; it first stops taking work so no step is cut off mid-turn.
+    if (darwinLocal && !await darwinLocal.pauseForUpdate()) return;
     // Terminal opens a .command file and runs it; the installer quits this app itself once the download is verified.
     const folder = join(app.getPath('temp'), 'polyforge-install');
     await mkdir(folder, { recursive: true, mode: 0o700 });
@@ -360,9 +367,9 @@ async function checkApp() {
 
 /** Every host as `viewer`'s page sees it: this Mac's (if bundled) first, then the remote ones in the order added. */
 function workstationRows(viewer?: WorkstationId): ClientWorkstation[] {
-  const rows: ClientWorkstation[] = bundledLocal ? [{
+  const rows: ClientWorkstation[] = bundledLocal || darwinLocal?.running ? [{
     id: LOCAL_ID, local: true, name: TERM.local, origin: LOCAL_ORIGIN, current: viewer === LOCAL_ID,
-    status: local.running ? 'online' : 'unchecked',
+    status: local.running || darwinLocal?.running ? 'online' : 'unchecked',
   }] : [];
   for (const row of remotes.list()) {
     rows.push({
@@ -585,7 +592,6 @@ function mainStage(): Stage {
   // window closes (app-quit.ts).
   window.on('close', event => appQuit.closeWindow(event));
   window.on('closed', () => {
-    if (stage === current) replaceLauncherScope();
     settleLocalSwitch(switchFailure());
     closeHosts();
     current.close(view);
@@ -616,7 +622,6 @@ function showLauncherPage() {
  * (and then closing) an older page of the same host.
  */
 function present(host: HostView) {
-  replaceLauncherScope();
   const replaced = hosts.get(host.id);
   if (opening.get(host.id) === host) {
     opening.delete(host.id);
@@ -883,6 +888,7 @@ async function startLocal(): Promise<ConnectResult> {
  * detached and the launcher shows the start's progress (showLocalStart); from the launcher the start runs in place.
  */
 async function openLocal(from: 'page' | 'launcher'): Promise<WorkstationResult> {
+  if (darwinLocal?.running) return openNativeLocal();
   if (!bundledLocal) return notFound();
   if (switching || quitting) return busyFailure(failText.switching);
   const cached = hosts.get(LOCAL_ID);
@@ -905,13 +911,35 @@ async function openLocal(from: 'page' | 'launcher'): Promise<WorkstationResult> 
   return result.error ? { ok: false, code: 'load-failed', message: result.error } : { ok: true };
 }
 
+/** The native local host's page: signed in with its host key, the same login a remote host's page takes. */
+async function openNativeLocal(): Promise<WorkstationResult> {
+  if (switching || quitting || !darwinLocal) return busyFailure(failText.switching);
+  const cached = hosts.get(LOCAL_ID);
+  if (cached && !cached.contents.isDestroyed()) {
+    present(cached);
+    return { ok: true };
+  }
+  const host = createHostView(LOCAL_ID, LOCAL_ORIGIN);
+  const profile = host.contents.session;
+  try {
+    await profile.setProxy({ mode: 'direct' });
+    const value = await localSessionToken(await darwinLocal.hostKey());
+    await profile.cookies.set({ url: LOCAL_ORIGIN, name: 'pi_web_session', value, path: '/', httpOnly: true, sameSite: 'strict' });
+  } catch {
+    dropHost(host);
+    return switchFailure('本机主机还没有就绪，请稍后再试。');
+  }
+  const loaded = await loadHost(host);
+  if (loaded.ok) present(host);
+  return loaded;
+}
+
 // ---- The launcher ----
 
 /** The launcher's page at `url` (made with the window): loaded unless it is the page there already. */
 function loadLauncherPage(url: string) {
   mainStage();
   if (launcherPage?.url === url) return launcherPage;
-  replaceLauncherScope();
   return launcherPage = { url, ready: launcher!.webContents.loadURL(url) };
 }
 
@@ -1084,6 +1112,7 @@ function showQuit(view: QuitView) {
  * having started in the background mode; anything else quits as in the foreground.
  */
 function quitMode(): HostMode {
+  if (darwinLocal?.running) return 'background';
   return local.idle && local.mode === 'background' ? 'background' : 'foreground';
 }
 
@@ -1130,12 +1159,13 @@ const appQuit = quitFlow({
   held: () => remoteInstall.quitHeld(),
   begin(keep) {
     quitting = true;
-    replaceLauncherScope();
     appNews?.stop();
     settleLocalSwitch(switchFailure());
     syncMenuBar();
     const remote = allHosts().some(host => host.id !== LOCAL_ID);
-    return { stop: keep ? undefined : local.close(), remote };
+    // The native host stops with the app (the window's close only hides it); it refuses while a host operation runs.
+    const native = darwinLocal?.quit().then(stopped => { if (!stopped) throw new Error('主机操作进行中，请等它完成后再退出。'); });
+    return { stop: native ?? (keep ? undefined : local.close()), remote };
   },
   hide() { keptInMenuBar = true; },
   show: showQuit,
@@ -1451,40 +1481,16 @@ async function removeShown(host: HostView, id: unknown): Promise<WorkstationResu
 // The SSH install (remote-install.ts) adds and re-keys hosts through addHost and updateHost, and moves a saved HTTP host
 // to the HTTPS address the installer gave it (updateHost with its new origin and CA).
 const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready: remotesLoaded, quitting: () => quitting, confirmQuit: confirmQuitDuringImageUpgrade,
-  sender: event => { const host = senderHost(event); return host && { shown: currentHost() === host }; },
+  sender: event => { const host = senderHost(event); return host && { shown: currentHost() === host, id: host.id }; },
   launcherSender: event => {
     if (!fromLauncher(event) || (launcherPage?.url !== launcherUrl && launcherPage?.url !== localLauncherUrl)) return;
     const window = stage?.window;
     return { shown: !!window && window.isVisible() && currentId === undefined && window.contentView.children.at(-1) === launcher };
   },
-  ordinaryUninstallScope(event) {
-    const parent = stage?.window, frame = event.senderFrame;
-    const host = senderHost(event);
-    if (!parent || !frame) return;
-    return { parent, live: () => !quitting && !parent.isDestroyed() && parent.isVisible() && event.senderFrame === frame &&
-      (host ? currentHost() === host && senderHost(event) === host : fromLauncher(event) && currentId === undefined) };
-  },
-  ordinarySetup: {
-    async pickBuild(parent) {
-      const chosen = await dialog.showOpenDialog(parent, { title: '选择受信任的本机开发包', properties: ['openFile'],
-        filters: [{ name: 'Linux TAR', extensions: ['tar'] }],
-        message: '仅选你信任的本机原始构建。请先把同一归档复制到安装账户的 ~/.polyforge/dev-builds/host/，不要改名。' });
-      if (!chosen.canceled && chosen.filePaths[0]) return readLocalDevBuild(chosen.filePaths[0]);
-    },
-    origin(event) {
-      const parent = stage?.window;
-      const view = launcher;
-      const page = launcherPage;
-      const frame = event.senderFrame;
-      if (!parent || !view || !frame || !page || !fromLauncher(event)) return;
-      return { parent, contents: view.webContents, frame, localUrl: page.url, replaced: launcherReplaced.signal,
-        shown: () => !quitting && stage?.window === parent && launcher === view && launcherPage === page &&
-          currentId === undefined && !parent.isDestroyed() && parent.isVisible() && parent.contentView.children.at(-1) === view };
-    },
-    prompt: nativeSudoPrompt(options => new BrowserWindow(options), join(__dirname, '../renderer/sudo-prompt.html'),
-      join(__dirname, '../preload/native-sudo-prompt.js')),
-  }, installerSource: installerSourceOnce, latestInstallerSource: () => latestInstallerSource(channelFetch, currentChannel()), aihubSource: arch => aihubSource(channelFetch, arch, currentChannel()), saved: () => remotes.list(), addHost, updateHost: (id, change, options) => updateHost(id, { key: change.key, origin: change.origin }, options, { ca: change.ca }), trustCa, native: {
+  installerSource: installerSourceOnce, latestInstallerSource: () => latestInstallerSource(channelFetch, currentChannel()), aihubSource: arch => aihubSource(channelFetch, arch, currentChannel()), saved: () => remotes.list(), addHost, updateHost: (id, change, options) => updateHost(id, { key: change.key, origin: change.origin }, options, { ca: change.ca }), trustCa, native: {
   clientVersion: (release ?? app.getVersion()).replace(/^v/, ''),
+  catalogue: platform => readNativeHostCatalogue((url, init) => net.fetch(url, init), {
+    channel: effectiveChannel(updateChannel, appDev) === 'release' ? 'release' : 'rc', platform, clientVersion: (release ?? app.getVersion()).replace(/^v/, '') }),
   async version(origin) {
     if (hostNetwork(origin).ca) throw new NativeClientError('该地址保存了自定义 CA；原生主机只使用系统信任，请先移除旧记录。');
     const answer = await netCall(net, session.fromPartition('native-version-probe'), origin, '/api/version', {
@@ -1499,16 +1505,16 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
   async confirm(target, input) {
     if (input.kind === 'uninstall') {
       const { response } = await appUpdateDialog({ type: 'warning', message: `卸载 ${target.user}@${target.host}:${target.port} 上的原生主机 ${input.version}？`,
-        detail: target.user === 'root' ? '将停用并卸载主机服务。数据、工作空间、主机列表条目都保留；安装文件将留在 /opt/polyforge.uninstalled。只会关闭已核对属于该主机的 Serve 映射。' :
-          '将停用主机服务并删除安装文件，保留状态、AIHub 数据、工作空间和主机列表条目。',
+        detail: '将停用并删除主机服务和安装文件；状态、AIHub 数据、工作空间和主机列表条目都保留。只会关闭指向该主机端口的 Serve 映射。' +
+          (target.user === 'root' ? '' : '服务停止后需要输入一次 sudo 密码。'),
         buttons: ['返回', '卸载并保留数据'], defaultId: 0, cancelId: 0 });
       return response === 1;
     }
     const rollback = input.kind === 'rollback';
     const action = rollback ? '回滚' : input.kind === 'install' ? '安装' : '升级';
     const detail = rollback ? `若旧版不能读取现有数据，将恢复快照 ${input.previous.snapshot}，之后写入的数据会移入隔离区。`
-      : target.user === 'root' ? '仅在你信任这台主机上的开发版文件时继续。初次安装以 root 运行主机。'
-        : '仅在你信任此安装账户中的开发包时继续。升级会重启主机服务。';
+      : `${input.version.includes('-local.') ? '这是主机上的开发版，不签名；仅在你信任它时继续。' : '这是已验证签名的频道版本。'}${
+        input.kind === 'install' ? (target.user === 'root' ? '初次安装以 root 运行主机。' : '') : '升级会暂停并重启主机服务。'}`;
     const { response } = await appUpdateDialog({ type: 'warning', message: `在 ${target.user}@${target.host}:${target.port} ${action}到 ${rollback ? input.previous.version : input.version}？`,
       detail, buttons: ['取消', action], defaultId: 0, cancelId: 0 });
     return response === 1;
@@ -1651,6 +1657,7 @@ ipcMain.handle(CLIENT_UPDATE_CHANNEL.set, async (event, value: unknown) => {
   lookAgain();
   return { ok: true };
 });
+registerLinuxSandbox(ipcMain);
 // Synchronous, from the local page's preload on each load: the update outcome waiting for that page, once.
 ipcMain.on(LOCAL_UPDATE_PENDING, event => {
   const pending = pendingUpdate;
@@ -1792,11 +1799,41 @@ void app.whenReady().then(() => {
       refreshUpdateMenu();
     },
   })));
+  if (darwinNative) {
+    let tray: Tray | undefined;
+    try { tray = new Tray(menuBarImage()); } catch (error) { console.error('Cannot show the menu bar item:', error); }
+    darwinLocal = darwinLocalHost({
+      paths: darwinPaths,
+      tray: { setMenu: items => tray?.setContextMenu(Menu.buildFromTemplate(items)), setToolTip: text => tray?.setToolTip(text) },
+      notify: body => new Notification({ title: APP_NAME, body }).show(),
+      confirm: async (message, confirm) => (await dialog.showMessageBox({ type: 'warning', message, buttons: ['取消', confirm], defaultId: 0, cancelId: 0 })).response === 1,
+      async confirmUninstall() {
+        const { response, checkboxChecked } = await dialog.showMessageBox({
+          type: 'warning', message: '卸载本机主机？', detail: '会停止主机并删除程序；工作空间目录永远保留。', checkboxLabel: '同时删除主机数据（AIHub、设置）',
+          buttons: ['取消', '卸载'], defaultId: 0, cancelId: 0,
+        });
+        return response === 1 ? { deleteData: checkboxChecked } : undefined;
+      },
+      open: () => { if (darwinLocal?.running) void openLocal('launcher'); else openWindow(); },
+      quitApp: () => app.quit(),
+      login: app,
+      blocker: powerSaveBlocker,
+      fetch: url => net.fetch(url),
+      async channel() {
+        const found = await readNativeHostCatalogue((url, init) => net.fetch(url, init), {
+          channel: effectiveChannel(updateChannel, appDev) === 'rc' ? 'rc' : 'release', platform: 'darwin/arm64', clientVersion: app.getVersion(),
+        });
+        return found ? { version: found.selection.version, sha256: found.sha256, source: { type: 'channel', url: found.url } } : undefined;
+      },
+    });
+    void darwinLocal.boot().then(announce, error => console.error('Cannot start the local host:', error));
+  }
   void (async () => {
     // Opened at login (macOS login item, offered only with the background mode): into the menu bar, no window. Without
     // that signal the start is the usual one.
     if (bundledLocal && readLoginItem(app)?.wasOpenedAtLogin && await readHostMode(userData) === 'background') await startQuietly();
-    else await startUp();
+    // Opened at login with the native host: it runs from the menu bar, no window.
+    else if (!(darwinNative && readLoginItem(app)?.wasOpenedAtLogin)) await startUp();
   })();
   // The Dock with the window closed: a start again. A start's own window may still be hidden (quietOpen): left alone.
   app.on('activate', () => { if (!stage) void startUp(); });
