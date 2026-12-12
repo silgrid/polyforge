@@ -11,7 +11,7 @@
 //        --public-key dev.pem --out DIR [--primary rc] [--dl-origin https://dl.polyforge.silgrid.ai]
 //        [--site-origin https://polyforge.silgrid.ai]
 // Every envelope ({key, payload, signature}) is verified with the public key under the one key name (dev; a test-channel
-// page: test) (tools/release/lib/envelope.mjs, at the same place in every tree that builds the page) before
+// page: test) (tools/release/lib/envelope.mjs with packages/shared/src, in every tree that builds the page) before
 // anything is read from it; the version, size, sha256 and file names on the pages and the values pinned in the install
 // scripts all come from the payloads. Download buttons use the fixed URL <dl>/channels/<channel>/<series>/latest
 // (series mac, android, linux-client/linux-amd64), and the Mac DMG's <dl>/channels/<channel>/mac/latest.dmg when the
@@ -24,7 +24,8 @@ import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from '
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { EnvelopeError, verifyEnvelope } from '../../tools/release/lib/envelope.mjs';
+import { parseReleasePayloadVersion } from '../../packages/shared/src/release-order.mjs';
+import { EnvelopeError, keyIdFor, verifyEnvelope } from '../../tools/release/lib/envelope.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const GiB = 1024 ** 3;
@@ -45,8 +46,7 @@ export const PRIMARY = 'rc';
 const LABELS = { release: '正式版', rc: '预览版', test: '演练' };
 // Every public channel is signed by one key under the name dev; the kit's rehearsal channel test by a throwaway key named test.
 export const keyNameFor = primary => primary === 'test' ? 'test' : 'dev';
-// Release versions (packages/shared/src/release-order.mjs spells them; not importable from every tree that builds the page).
-const VERSION = /^\d+\.\d+\.\d+(-[a-z]+\.\d+(\.\d+)?)?(\.dev\.[1-9]\d*)?$/;
+const release = version => parseReleasePayloadVersion(version) !== undefined;
 
 /** Key id as used in envelopes: `<name>-` + first 16 hex of sha256(DER SPKI). */
 export function keyInfo(pem, name) {
@@ -55,7 +55,7 @@ export function keyInfo(pem, name) {
   if (key.asymmetricKeyType !== 'ed25519') fail('public key: not Ed25519');
   const der = key.export({ type: 'spki', format: 'der' });
   const fingerprint = createHash('sha256').update(der).digest('hex');
-  return { key, fingerprint, keyId: `${name}-${fingerprint.slice(0, 16)}`, pem: key.export({ type: 'spki', format: 'pem' }).toString() };
+  return { key, fingerprint, keyId: keyIdFor(key, name), pem: key.export({ type: 'spki', format: 'pem' }).toString() };
 }
 
 /** Verify a signed envelope ({key, payload, signature}) and return its parsed payload. LABEL prefixes errors. */
@@ -76,7 +76,7 @@ export function readMacEnvelope(text, keys, channel) {
   want(p.schema === 2, 'schema');
   want(p.kind === 'mac-app', 'kind');
   want(servedBy(channel).includes(p.channel), 'channel');
-  want(typeof p.version === 'string' && VERSION.test(p.version), 'version');
+  want(release(p.version), 'version');
   want(typeof p.published === 'string' && !Number.isNaN(Date.parse(p.published)), 'published');
   want(p.arch === 'arm64', 'arch');
   want(typeof p.file === 'string' && /^[A-Za-z0-9][A-Za-z0-9._+-]*\.zip$/.test(p.file), 'file');
@@ -102,7 +102,7 @@ export function readAndroidEnvelope(text, keys, channel) {
   want(p.schema === 2, 'schema');
   want(p.kind === 'android-apk', 'kind');
   want(servedBy(channel).includes(p.channel), 'channel');
-  want(typeof p.version === 'string' && (VERSION.test(p.version) || /^\d+\.\d+\.\d+-[a-z]+\.\d+\.[a-z0-9]+$/.test(p.version)), 'version');
+  want(typeof p.version === 'string' && (release(p.version) || /^\d+\.\d+\.\d+-[a-z]+\.\d+\.[a-z0-9]+$/.test(p.version)), 'version');
   want(typeof p.published === 'string' && !Number.isNaN(Date.parse(p.published)), 'published');
   want(typeof p.file === 'string' && /^[A-Za-z0-9][A-Za-z0-9._+-]*\.apk$/.test(p.file), 'file');
   want(Number.isSafeInteger(p.size) && p.size > 0 && p.size <= GiB, 'size');
@@ -112,7 +112,7 @@ export function readAndroidEnvelope(text, keys, channel) {
   want(Number.isSafeInteger(p.minSdk) && p.minSdk >= 21 && p.minSdk <= 99, 'minSdk');
   want(p.certSha256 === undefined || (typeof p.certSha256 === 'string' && /^[0-9a-f]{64}$/.test(p.certSha256)), 'certSha256');
   // Optional: the oldest host Bundle the APK pairs with (V/android/app/build.gradle.kts `minHost`, R/lib/android-pin.sh).
-  want(p.minHost === undefined || (typeof p.minHost === 'string' && VERSION.test(p.minHost)), 'minHost');
+  want(p.minHost === undefined || release(p.minHost), 'minHost');
   return p;
 }
 
@@ -123,7 +123,7 @@ export function readLinuxClientEnvelope(text, keys, channel) {
   want(p.schema === 2, 'schema');
   want(p.kind === 'linux-client', 'kind');
   want(servedBy(channel).includes(p.channel), 'channel');
-  want(typeof p.version === 'string' && VERSION.test(p.version), 'version');
+  want(release(p.version), 'version');
   want(typeof p.published === 'string' && !Number.isNaN(Date.parse(p.published)), 'published');
   want(p.platform === 'linux/amd64', 'platform');
   want(typeof p.file === 'string' && /^[A-Za-z0-9][A-Za-z0-9._+-]*\.tar\.gz$/.test(p.file), 'file');
