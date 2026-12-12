@@ -31,18 +31,20 @@ function setup(t: TestContext) {
   const reads: string[][] = [];
   const bus = {
     subscribe: t.mock.fn<ButlerOptions['bus']['subscribe']>(() => () => {}),
-    publish: t.mock.fn((_topic: string, _kind: string, _data: unknown) => {}),
+    snapshotOf: t.mock.fn<ButlerOptions['bus']['snapshotOf']>(() => {}),
+    publish: t.mock.fn((_topic: string, _kind: string, _data: unknown) => ({ epoch: 'test', seq: 1 })),
   };
   function notify(topic: string, kind: string, data: unknown = {}) {
     const call = bus.subscribe.mock.calls.findLast(c => c.arguments[0].includes(topic));
     assert.ok(call, `not subscribed to ${topic}`);
-    call.arguments[2]({ topic, kind, data });
+    call.arguments[2]({ topic, kind, data, epoch: 'test', seq: 2 });
   }
   const guard = new Guard({ root, hub: scope.hub, bus, slots: new Slots({ job: 2, task: 2, heavy: 1 }),
     stepTimeoutMs: 3600_000, async stop() {}, async message() { return undefined; }, pendingwrites: { async enqueue() {} } });
   async function open(wi: string) {
     await guard.open(wi, lane, {});
-    writeFileSync(join(root, wi, 'LANE.md'), `## 硬底线\n${wi} needs xyz`);
+    mkdirSync(join(root, wi, 'lane'));
+    writeFileSync(join(root, wi, 'lane', 'LANE.md'), `## 硬底线\n${wi} needs xyz`);
   }
   const options: ButlerOptions = {
     ...scope, root, workspace: root, factory, machine: 'a', bus, guard,
@@ -127,6 +129,8 @@ test('ownership changes, rediscovery, submission, landing and terminal runs refr
   await tick(t);
   assert.equal(x.reads.length, 3);
   assert.equal(x.turns[0].autoStart, false);
+  const sub = x.bus.subscribe.mock.calls.find(c => c.arguments[0].includes('run/local/a'))!;
+  assert.deepEqual(sub.arguments[1], { epoch: 'test', seq: 1 });
   assert.deepEqual(x.turns[0].events.map(e => e.wi), ['a']);
   await b.refresh();
   await tick(t);
@@ -144,8 +148,92 @@ test('ownership changes, rediscovery, submission, landing and terminal runs refr
   await tick(t);
   assert.deepEqual(x.turns[2].events.map(e => e.wi), ['d']);
   assert.equal(x.bus.publish.mock.calls.filter(c => c.arguments[1] === 'wi.ready').length, 3);
+  assert.equal(x.bus.publish.mock.calls.filter(c => c.arguments[0] === 'butler/local/toy').length, 3);
+  assert.match(x.turns[0].prompt, /a\/lane\/LANE.md/);
   b.stop();
   const end = x.reads.length;
   await tick(t, 120_000);
   assert.equal(x.reads.length, end);
+});
+
+test('restart combines only idle runs, unclaimed work and unread mail, using the local handbook', async t => {
+  const x = setup(t);
+  const local = join(x.root, '.polyforge/workflows/_butler');
+  mkdirSync(local, { recursive: true });
+  writeFileSync(join(local, 'handbook.md'), 'local handbook');
+  for (const wi of ['idle', 'running', 'parked']) await x.open(wi);
+  await x.guard.apply('running', { kind: 'step.started', step: 'probe', session: 'live' });
+  await x.guard.apply('parked', { kind: 'decision', action: 'park', why: 'wait' }, x.guard.get('parked'));
+  x.set(row('idle'), row('parked'), row('running'), row('new'));
+  x.options.settings = { auto_start: true };
+  x.options.mailbox.box.inbox = async () => [{ id: 'owner', text: 'go' }];
+  const b = await x.start();
+  await tick(t);
+  assert.equal(x.turns[0].autoStart, true);
+  assert.deepEqual(b.snapshot(), { awaiting: ['idle'], ready: ['new'] });
+  assert.deepEqual(x.turns[0].events.map(e => e.kind).sort(), ['msg.to.butler', 'run.recovered', 'wi.ready']);
+  assert.match(x.turns[0].prompt, /local handbook/);
+  assert.doesNotMatch(x.turns[0].prompt, /running|parked|factory handbook/);
+  b.stop();
+  await b.start();
+  await tick(t);
+  assert.deepEqual(x.turns[1].events, x.turns[0].events);
+});
+
+test('blocked work is reminded once per uninterrupted wait, preserving the wait across disconnection', async t => {
+  const x = setup(t);
+  x.set(row('blocked', 'other primary'));
+  const b = await x.start();
+  const read = x.options.queue.ready;
+  x.options.queue.ready = async () => { throw new Error('offline'); };
+  await tick(t, 60_000);
+  assert.equal(x.errors.length, 1);
+  x.options.queue.ready = read;
+  await tick(t, 28 * 60_000);
+  assert.equal(x.turns.length, 0);
+  await tick(t, 60_000);
+  await tick(t);
+  assert.equal(x.turns[0].events[0].kind, 'wi.held');
+  await b.refresh();
+  await tick(t);
+  assert.equal(x.turns.length, 1);
+});
+
+test('only the primary files ready at threshold, respecting lane periods and stable count or UTC keys', async t => {
+  const x = setup(t);
+  let primary = 'other', count = 2;
+  const created: string[] = [], counted: string[] = [];
+  const rule = { lane: 'suite', count: ['pf', 'run', 'landings'], min: 3, goal: 'test', every_minutes: 2 };
+  x.options.settings = { file: [rule, { ...rule, lane: 'daily', count: ['daily'] }] };
+  x.options.filing = {
+    primary: async () => primary,
+    count: async argv => {
+      counted.push(argv[0]);
+      return argv[0] === 'daily' ? String(count) : JSON.stringify({ key: 'head', count });
+    },
+    createReady: async ({ idem }) => { created.push(idem); },
+  };
+  await x.start();
+  assert.deepEqual(counted, []);
+  primary = 'a';
+  await tick(t, 60_000);
+  assert.deepEqual(counted, ['pf', 'daily']);
+  count = 3;
+  await tick(t, 60_000);
+  assert.deepEqual(created, []);
+  await tick(t, 60_000);
+  assert.deepEqual(created, ['butler:suite:head', 'butler:daily:2026-01-01']);
+  assert.equal(x.turns.length, 0);
+});
+
+test('a session turn end alone is not a failed step when a handoff arrives', async t => {
+  const x = setup(t);
+  await x.open('a');
+  await x.guard.apply('a', { kind: 'step.started', step: 'probe', session: 'live' });
+  await x.start();
+  x.notify('session/live', 'step.ended');
+  await x.guard.apply('a', { kind: 'step.handed_off', session: 'live' });
+  x.notify('run/local/a', 'step.handed_off', { wi: 'a' });
+  await tick(t);
+  assert.deepEqual(x.turns[0].events.map(e => e.kind), ['step.handed_off']);
 });

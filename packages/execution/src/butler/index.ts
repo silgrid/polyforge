@@ -5,9 +5,12 @@ import { claimJudgement, type CapabilityFacts, type ReadyItem } from '@polyforge
 import type { ProjectSettings } from '@polyforge/settings';
 import type { Guard, GuardBus } from '../guard/index.ts';
 
-interface Event { topic: string; kind: string; data: unknown }
+interface Cursor { epoch: string; seq: number }
+interface Event extends Cursor { topic: string; kind: string; data: unknown }
 interface Bus extends GuardBus {
-  subscribe(topics: readonly string[], since: null,
+  snapshotOf(topic: string, read: (topic: string) => Promise<unknown>): void;
+  publish(topic: string, kind: string, data: unknown): Cursor;
+  subscribe(topics: readonly string[], since: Cursor | null,
     receive: (event: Event | { reset: true; snapshot: Record<string, unknown> }) => void,
     onError: (error: unknown) => void): () => void;
 }
@@ -32,6 +35,12 @@ export interface ButlerOptions {
   };
   queue: { ready(project: string, machine: string): Promise<Row[]> };
   capabilities(): CapabilityFacts;
+  filing?: {
+    primary(): Promise<string | undefined>;
+    count(argv: string[]): Promise<string>;
+    /** Use file create --ready so the project's ready_lanes and primary checks also apply at write time. */
+    createReady(input: { project: string; lane: string; goal: string; idem: string }): Promise<void>;
+  };
   projectHandbook?(): Promise<string | undefined>;
   /** Resolve only when the project session has finished this entire turn. */
   turn(input: ButlerTurn): Promise<void>;
@@ -50,6 +59,7 @@ export function projectButler(options: ButlerOptions) {
   const autoStart = options.settings?.auto_start === true;
   const wiTopic = `wi/${hub}/${project}`;
   const mailTopic = `mailbox/${address}`;
+  const butlerTopic = `butler/${hub}/${project}`;
   const runs = () => guard.list().filter(run => run.lane.project === project);
   const listeners = new Map<string, () => void>();
   const pending = new Map<string, Wake>();
@@ -79,13 +89,15 @@ export function projectButler(options: ButlerOptions) {
     try {
       const events = [...batch.values()];
       const tickets = new Set(events.map(e => e.wi));
-      const lanes = runs().filter(run => tickets.has(run.wi)).map(({ wi }) => {
-        const path = join(options.root, wi, 'LANE.md');
-        return `# ${wi} — ${path}\n${readFileSync(path, 'utf8')}`;
+      const opened = new Set(runs().map(run => run.wi));
+      const lanes = [...tickets].filter((wi): wi is string => !!wi).map(wi => {
+        const path = join(options.root, wi, 'lane', 'LANE.md');
+        return opened.has(wi) ? `# ${wi} — ${path}\n${readFileSync(path, 'utf8')}` : `# ${wi} — 开跑后读 ${path}`;
       });
       const prompt = [handbook(options), await options.projectHandbook?.(),
         JSON.stringify({ hub, project, auto_start: autoStart, events }), ...lanes].filter(Boolean).join('\n\n');
       if (stopped) return;
+      bus.publish(butlerTopic, 'butler.wake', snapshot());
       await options.turn({ hub, project, autoStart, events, prompt });
       for (const [key, event] of batch) {
         if (event.kind === 'msg.to.butler') await box.ack(address, (event.data as Mail).id);
@@ -104,7 +116,7 @@ export function projectButler(options: ButlerOptions) {
     wake(`mail:${message.id}`, { kind: 'msg.to.butler', wi: message.ref?.wi, data: message });
   }
 
-  function listen(topic: string, receive: (event: Event) => void) {
+  function listen(topic: string, receive: (event: Event) => void, since: Cursor | null = null) {
     if (listeners.has(topic) || stopped) return;
     const retry = (error: unknown) => {
       onError(error);
@@ -115,7 +127,7 @@ export function projectButler(options: ButlerOptions) {
       }, 5000);
       listeners.set(topic, () => clearTimeout(timeout));
     };
-    const unsubscribe = bus.subscribe([topic], null, event => {
+    const unsubscribe = bus.subscribe([topic], since, event => {
       if ('reset' in event) {
         if (topic === mailTopic) for (const m of (event.snapshot[topic] as Mail[] | null) ?? []) mail(m);
       } else receive(event);
@@ -123,26 +135,44 @@ export function projectButler(options: ButlerOptions) {
     listeners.set(topic, unsubscribe);
   }
 
-  function watch(wi: string) {
+  function unlisten(topic: string) {
+    listeners.get(topic)?.();
+    listeners.delete(topic);
+  }
+
+  const sessions = new Map<string, string>();
+  function watch(wi: string, since: Cursor | null = null) {
     const run = () => runs().find(r => r.wi === wi);
-    function session() {
+    function session(after: Cursor | null = null) {
       const id = run()?.session;
-      if (id) listen(`session/${id}`, ({ kind, data }) => {
-        if (run()?.session === id && ['step.stalled', 'step.model_wait', 'step.overtime', 'step.ended'].includes(kind)) {
+      const prev = sessions.get(wi);
+      if (prev && prev !== id) {
+        unlisten(`session/${prev}`);
+        sessions.delete(wi);
+      }
+      if (!id) return;
+      sessions.set(wi, id);
+      listen(`session/${id}`, ({ kind, data }) => {
+        // A session turn end isn't a failed step. Only the guard knows whether it handed off.
+        if (['step.stalled', 'step.model_wait', 'step.overtime'].includes(kind) && run()?.session === id) {
           wake(`${kind}:${wi}`, { kind, wi, data });
         }
-      });
+      }, after);
     }
-    listen(`run/${hub}/${wi}`, ({ kind, data }) => {
+    listen(`run/${hub}/${wi}`, event => {
+      const { kind, data } = event;
       const change = data as { status?: string; cause?: string };
-      if (kind === 'step.started') session();
-      if (kind === 'run.decided' && (change.status === 'done' || change.status === 'fail')) void refresh();
+      if (['step.started', 'step.handed_off', 'step.ended', 'step.overtime'].includes(kind)) session(event);
+      if (kind === 'run.decided' && (change.status === 'done' || change.status === 'fail')) {
+        unlisten(`run/${hub}/${wi}`);
+        void refresh();
+      }
       if (['step.handed_off', 'step.ended', 'step.overtime', 'step.stalled', 'step.model_wait',
         'landing.lost', 'run.recovered', 'run.resumed'].includes(kind) ||
         (kind === 'tool.done' && change.cause === 'station_restart')) {
         wake(`${kind}:${wi}`, { kind, wi, data });
       }
-    });
+    }, since);
     session();
   }
 
@@ -164,9 +194,9 @@ export function projectButler(options: ButlerOptions) {
       const judgement = claimJudgement({ ...caps, heldBy: claim.heldBy, required: claim.capabilities });
       if (judgement.claim) {
         next.add(wi);
-        watch(wi);
         const data = { wi, lane: item.bundle_name };
-        if (!ready.has(wi)) bus.publish(wiTopic, 'wi.ready', data);
+        // No run exists to snapshot yet. Start at the ready event so even an immediate open is observed.
+        if (!ready.has(wi)) watch(wi, bus.publish(wiTopic, 'wi.ready', data));
         if (submitted.delete(wi)) wake(`ready:${wi}`, { kind: 'wi.submitted', wi, data });
         else if (!ready.has(wi)) wake(`ready:${wi}`, { kind: 'wi.ready', wi, data });
       }
@@ -181,6 +211,7 @@ export function projectButler(options: ButlerOptions) {
       waiting.delete(wi);
       pending.delete(`held:${wi}`);
       submitted.delete(wi);
+      if (!open.has(wi)) unlisten(`run/${hub}/${wi}`);
     }
     for (const wi of ready) if (!next.has(wi)) pending.delete(`ready:${wi}`);
     ready = next;
@@ -202,9 +233,49 @@ export function projectButler(options: ButlerOptions) {
     await Promise.all([refresh(), box.inbox(address, { unread: true }).then(list => list.forEach(mail)).catch(onError)]);
   }
 
+  const last = new Map<string, number>();
+  let filing = false;
+  async function fileDue() {
+    const port = options.filing;
+    if (!port || filing) return;
+    const now = Date.now();
+    const due = options.settings?.file?.filter(rule =>
+      now - (last.get(rule.lane) ?? -Infinity) >= rule.every_minutes * 60_000);
+    if (!due?.length) return;
+    filing = true;
+    try {
+      if (!machine || await port.primary() !== machine) return;
+      for (const rule of due) {
+        if (stopped) return;
+        last.set(rule.lane, now);
+        try {
+          const result = JSON.parse(await port.count(rule.count));
+          const count = typeof result === 'number' ? result : Number(result.count);
+          if (stopped || !Number.isFinite(count) || count < rule.min) continue;
+          const key = result.key || new Date(now).toISOString().slice(0, 10);
+          const { lane, goal } = rule;
+          await port.createReady({ project, lane, goal, idem: `butler:${lane}:${key}` });
+          void refresh();
+        } catch (error) { onError(error); }
+      }
+    } catch (error) { onError(error); }
+    finally { filing = false; }
+  }
+
+  function snapshot() {
+    const list = runs();
+    const opened = new Set(list.map(run => run.wi));
+    return {
+      awaiting: list.filter(run => run.awaiting === 'butler').map(run => run.wi),
+      ready: [...ready].filter(wi => !opened.has(wi)),
+    };
+  }
+
   async function start() {
     if (!stopped) return;
     stopped = false;
+    bus.snapshotOf(wiTopic, async () => snapshot().ready);
+    bus.snapshotOf(butlerTopic, async () => snapshot());
     listen(wiTopic, ({ kind, data }) => {
       if (kind === 'wi.submitted') {
         submitted.add((data as { wi: string }).wi);
@@ -212,8 +283,8 @@ export function projectButler(options: ButlerOptions) {
       } else if (kind === 'landings.changed') void refresh();
     });
     listen(mailTopic, ({ kind, data }) => { if (kind === 'msg.to.butler') mail(data as Mail); });
-    timer = setInterval(() => void refresh(), 60_000);
-    await restore();
+    timer = setInterval(() => { void refresh(); void fileDue(); }, 60_000);
+    await Promise.all([restore(), fileDue()]);
   }
 
   function stop() {
@@ -224,10 +295,11 @@ export function projectButler(options: ButlerOptions) {
     due = false;
     for (const unsubscribe of listeners.values()) unsubscribe();
     listeners.clear();
+    sessions.clear();
     pending.clear();
     waiting.clear();
     ready.clear();
     submitted.clear();
   }
-  return { start, stop, refresh, watch };
+  return { start, stop, refresh, watch, snapshot };
 }
