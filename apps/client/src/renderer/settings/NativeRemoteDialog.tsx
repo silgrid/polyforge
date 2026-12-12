@@ -146,16 +146,16 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
       <Button disabled={pending} onClick={() => void run(async () => { if (ssh) setPublicKey((await ssh.identity()).publicKey); })}>显示客户端公钥</Button>
       {publicKey && <p><code>{publicKey}</code></p>}
     </> : <>
-      <Button disabled={pending || auto} onClick={() => action({ action: 'check' })}>预检并列出开发版</Button>{' '}
+      <Button disabled={pending || auto} onClick={() => action({ action: 'check' })}>预检并列出版本</Button>{' '}
       <Button disabled={pending} onClick={() => action({ action: 'poll' })}>查询操作进度</Button>
       {ordinary && <Field label="sudo 密码（安装和卸载时用一次；免密 sudo 可留空）">
         <input type="password" autoComplete="off" value={password} disabled={pending} onChange={event => setPassword(event.target.value)} />
       </Field>}
       {check && <>
         <ul>{check.checks.map(row => <li key={row.id}>{row.status === 'pass' ? '通过' : row.status === 'warn' ? '警告' : '失败'}：{row.message}</li>)}</ul>
-        {check.versions.length ? <Field label="开发版"><select value={candidate} onChange={event => setCandidate(event.target.value)}>
+        {check.versions.length ? <Field label="版本"><select value={candidate} onChange={event => setCandidate(event.target.value)}>
           {check.versions.map(version => <option key={version}>{version}</option>)}
-        </select></Field> : <p>未发现适用于此机器的原生开发包。</p>}
+        </select></Field> : <p>未发现适用于此机器的原生版本（频道或开发版）。</p>}
         <Button disabled={!allowed || !candidate} onClick={() => start({ action: 'start', start: { kind: 'install', version: candidate } })}>安装或修复</Button>{' '}
         {!installOnly && <>
           <Button disabled={!allowed || !candidate} onClick={() => start({ action: 'start', start: { kind: 'upgrade', version: candidate } })}>升级</Button>{' '}

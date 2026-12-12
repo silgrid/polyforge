@@ -28,8 +28,16 @@
   color: var(--muted);
 }
 .native-host-update-status:empty { margin: 0; }
-.native-host-update-notes { display: table; margin-top: 10px; color: var(--blue); }
-.native-host-update-notes:is(:hover, :focus-visible) { text-decoration: underline; }
+.native-host-update-progress { display: block; height: 4px; margin-top: 14px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.native-host-update-progress::after {
+  display: block;
+  width: calc(var(--progress, 0) * 100%);
+  height: 100%;
+  background: var(--blue);
+  content: '';
+  transition: width .3s ease;
+}
+@media (prefers-reduced-motion: reduce) { .native-host-update-progress::after { transition: none; } }
 .native-host-update-actions {
   display: flex;
   flex-wrap: wrap;
