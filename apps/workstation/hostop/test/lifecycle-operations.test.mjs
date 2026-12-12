@@ -34,7 +34,6 @@ function fixture(kind = 'upgrade', from = A, to = B) {
     pause: async () => { disk.paused = true; calls.push('pause'); return true; },
     resume: async () => { assert(disk.active); disk.paused = false; calls.push('resume'); },
     hasData: () => disk.schema !== 'absent',
-    hasInitKey: () => disk.schema !== 'absent',
     init: async () => { disk.schema = 'old'; calls.push('init'); },
     snapshotReady: async name => snapshots.has(name),
     snapshot: async (v, name) => { assert.equal(v, from); assert.equal(disk.active, false); snapshots.set(name, disk.schema); calls.push('snapshot'); },

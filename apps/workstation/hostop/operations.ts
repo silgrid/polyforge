@@ -19,7 +19,6 @@ export interface HostPlatform {
   pause(): Promise<boolean>;
   resume(): Promise<void>;
   hasData(): boolean;
-  hasInitKey(): boolean;
   init(version: string): Promise<void>;
   snapshotReady(name: string): Promise<boolean>;
   snapshot(version: string, name: string): Promise<void>;
@@ -185,8 +184,10 @@ export async function runLifecycle(run: HostOpRun, p: HostPlatform, opts: { roll
     ['select', async () => { if (p.current() !== to) await p.select(to); }],
     ['migrate', async () => {
       if (kind === 'install' && !run.read().snapshot) {
-        if (!p.hasInitKey()) { run.update({ touched: true }); await hub(() => p.init(to)); }
-        if (!p.hasData() || !p.hasInitKey()) throw new OpError('aihub-init-incomplete');
+        // Init is idempotent: a replay finds the same user and issues a fresh key for the default Cell.
+        run.update({ touched: true });
+        await hub(() => p.init(to));
+        if (!p.hasData()) throw new OpError('aihub-init-incomplete');
         return;
       }
       // Replay a half-finished manual restore before inspecting the store it was swapping.

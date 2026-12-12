@@ -4,7 +4,6 @@ import { chmodSync, closeSync, createReadStream, fsyncSync, linkSync, lstatSync,
 import { request } from 'node:http';
 import { dirname, join, posix } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { promisify } from 'node:util';
 import { OpError, type HostPlatform, type RestorePurpose } from './operations.ts';
 import { adminDir, adminHelper, adminUninstallScript } from './admin-uninstall.ts';
 
@@ -13,7 +12,6 @@ export const systemctl = '/usr/bin/systemctl';
 export const sudo = '/usr/bin/sudo';
 export const tailscale = '/usr/bin/tailscale';
 export const units = ['polyforge-aihub.service', 'polyforge-station.service'] as const;
-const exec = promisify(execFile);
 export const versionName = (s: string) => s.length <= 64 && /^\d+\.\d+\.\d+(?:-[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)?$/.test(s);
 export const snapshotName = (s: string) => /^[A-Za-z0-9][A-Za-z0-9.+-]{0,199}$/.test(s) && !s.endsWith('.partial');
 const denied = (message: string): never => { throw new OpError(message); };
@@ -25,18 +23,17 @@ const regular = (path: string) => node(path)?.isFile() === true;
 const json = (path: string) => parse(readFileSync(path, 'utf8'));
 
 interface Result { code: number; stdout: string; stderr: string }
-export type Command = (file: string, args: string[], home: string, timeout?: number) => Promise<Result>;
-export const command: Command = async (file, args, home, timeout = 20_000) => {
-  try {
-    const { stdout, stderr } = await exec(file, args, {
-      env: { HOME: home, PATH: systemPath, LANG: 'C.UTF-8' }, cwd: '/', timeout, killSignal: 'SIGKILL', maxBuffer: 512 * 1024,
-    });
-    return { code: 0, stdout, stderr };
-  } catch (e) {
-    const err = e as { code?: number; stdout?: string; stderr?: string };
-    return { code: typeof err.code === 'number' ? err.code : -1, stdout: err.stdout ?? '', stderr: err.stderr ?? '' };
-  }
-};
+export type Command = (file: string, args: string[], home: string, timeout?: number, input?: string) => Promise<Result>;
+export const command: Command = (file, args, home, timeout = 20_000, input = '') => new Promise(resolve => {
+  const child = execFile(file, args, {
+    env: { HOME: home, PATH: systemPath, LANG: 'C.UTF-8' }, cwd: '/', timeout, killSignal: 'SIGKILL', maxBuffer: 512 * 1024,
+  }, (error, stdout, stderr) => {
+    const code = (error as { code?: unknown } | null)?.code;
+    resolve({ code: !error ? 0 : typeof code === 'number' ? code : -1, stdout, stderr });
+  });
+  child.stdin?.on('error', () => {});
+  child.stdin?.end(input);
+});
 
 export interface Account { name: string; home: string; uid: number }
 export function accountPaths(account: Account) {
@@ -151,6 +148,7 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
   const { install, state, entry } = accountPaths(account);
   const host = join(state, 'host'), selected = join(install, 'current');
   const aihub = join(state, 'aihub'), data = join(aihub, 'data'), initKey = join(aihub, 'hostop-init.key');
+  const builtinServer = 'http://127.0.0.1:8420';
   const configPath = join(host, 'host.json'), previous = join(host, 'previous.json');
   const { id } = options;
   if (!/^[A-Za-z0-9_-]{1,96}$/.test(id)) denied('hostop-id-invalid');
@@ -160,7 +158,7 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
   };
   const call = (file: string, args: string[], timeout?: number) => cmd(file, args, account.home, timeout);
   const release = (v: string) => versionName(v) ? join(install, 'releases', v) : denied('hostop-version-invalid');
-  const pf = (v: string, args: string[], timeout?: number) => call(join(release(v), 'bin/pf'), args, timeout);
+  const pf = (v: string, args: string[], timeout?: number, input?: string) => cmd(join(release(v), 'bin/pf'), args, account.home, timeout, input);
   const hub = (v: string, action: string, args: string[]) => pf(v, ['aihub', action, '--data-dir', data, ...args], 15 * 60_000);
   const check = (r: Result, error: string) => {
     if (r.code && /CORE-508|\bLOCK_HELD\b/.test(r.stderr)) denied('aihub-lock-held');
@@ -291,10 +289,18 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       if (r.code || obj(parse(r.stdout)).paused !== false) denied('hostop-resume-failed');
     },
     hasData: () => regular(join(data, 'aihub.db')),
-    hasInitKey: () => regular(initKey),
     async init(v) {
       mkdirSync(aihub, { recursive: true, mode: 0o700 });
-      check(await hub(v, 'init', ['--key-out', initKey]), 'aihub-init-failed');
+      const r = await hub(v, 'init', ['--key-out', initKey]);
+      check(r, 'aihub-init-failed');
+      const user = /\busr_[A-Za-z0-9]{1,64}\b/.exec(r.stdout)?.[0];
+      const key = regular(initKey) ? readFileSync(initKey, 'utf8').trim() : '';
+      if (!user || !key) denied('aihub-init-failed');
+      // The default Cell signs in to the new built-in AIHub; pf config is the one cli.toml writer and takes the key on stdin only.
+      for (const [name, value, input] of [['server', [builtinServer]], ['api_key', [], `${key}\n`], ['user_id', [user]]] as const) {
+        if ((await pf(v, ['config', 'set', name, ...value], 20_000, input)).code) denied('hostop-identity-failed');
+      }
+      rmSync(initKey, { force: true });
     },
     async snapshotReady(name) {
       const dir = snapshotPath(name), dbPath = join(dir, 'aihub.db');

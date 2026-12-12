@@ -90,10 +90,10 @@ follow the [manual cutover](#moving-from-a-linux-container-host).
    an SSH tunnel or a container's private CA. Resolve a version or
    certificate error before signing in.
 
-On a fresh install with no existing identity, the station connects the
-unconfigured default Cell to the new built-in AIHub. There is no key to
-copy by hand. This does not rebind existing configuration or import an
-old AIHub store.
+On a fresh install with no built-in AIHub store, the install operation
+creates it and signs the default Cell in to it (`server`, `api_key` and
+`user_id` in `cli.toml`). There is no key to copy by hand. This does not
+import an old AIHub store.
 
 **Account boundary.** Install as root or as an ordinary account with sudo
 rights. For an ordinary account the dialog shows a **sudo 密码** (sudo
