@@ -58,8 +58,15 @@ export function workspaces(files) {
   const names = new Map();
   for (const path of files) {
     if (!/^(packages\/[^/]+|apps\/(?:workstation\/service|[^/]+))\/package\.json$/.test(path) || !existsSync(path)) continue;
-    const { name } = JSON.parse(read(path));
-    if (name) names.set(name, dirname(path));
+    const { name, exports } = JSON.parse(read(path));
+    if (!name) continue;
+    names.set(name, dirname(path));
+    if (!exports || typeof exports !== 'object') continue;
+    for (const [key, entry] of Object.entries(exports)) {
+      if (!key.startsWith('./') || key.includes('*')) continue;
+      const target = typeof entry === 'string' ? entry : entry?.source ?? entry?.default;
+      if (typeof target === 'string' && target.startsWith('./')) names.set(name + key.slice(1), target);
+    }
   }
   return names;
 }
@@ -72,7 +79,10 @@ export function resolveImport(file, spec, names, known) {
     if (!match) return;
     const [, name, pkg, sub] = match;
     const root = names.get(name) ?? `packages/${pkg}`;
-    if (spec === '@polyforge/contract/host' || spec === '@polyforge/hub/host') return join(root, 'index.ts');
+    if (sub && names.has(spec)) {
+      const target = join(root, names.get(spec));
+      if (known.has(target)) return target;
+    }
     path = join(root, 'src', sub || 'index');
     if (sub && known.has(`${path}/index.ts`)) return `${path}/index.ts`;
   }
