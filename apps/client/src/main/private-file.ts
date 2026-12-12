@@ -1,7 +1,7 @@
 // Private files in userData: one owner (this process's uid), mode 0600 in a 0700 directory, never a link. Written
 // through a temporary file and a rename, then the directory is synced; read without following a link and refused
 // unless it is a single-link regular file of this owner and mode. The remote host keys, the host list, the last host,
-// the SSH key and known_hosts, the Kiri limits and the local password all go through here.
+// the SSH key and known_hosts, the update channel and a native host operation's intent all go through here.
 import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
 import type * as fsPromises from 'node:fs/promises';

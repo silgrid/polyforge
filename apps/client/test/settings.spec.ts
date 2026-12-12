@@ -1731,22 +1731,6 @@ test('设置里配好项目后记忆页与工单页可用', async ({ page }) => 
   expect(loads).toBe(0);
 });
 
-test('shows the workstation\'s failed start precondition in the sidebar and atop the settings', async ({ page }) => {
-  const issue = '需要更新 Mac 应用/主机镜像：主机的 pf 低于 Bundle 要求的版本。';
-  expect((await page.request.post(`${origin}/__fixture/reset`, { data: { stationIssue: issue } })).ok()).toBe(true);
-  await page.route(`${origin}/api/settings`, async route => {
-    const response = await route.fetch();
-    const snapshot = await response.json();
-    await route.fulfill({ response, json: { ...snapshot, issues: { ...snapshot.issues, station: issue } } });
-  });
-  await signIn(page);
-  await expect(page.getByRole('complementary', { name: '会话导航' }).getByRole('note')).toHaveText(issue);
-  await openSettings(page);
-  await expect(settings(page).getByRole('note').filter({ hasText: issue })).toBeVisible();
-  await goToSettings(page, '连接');
-  await expect(settings(page).getByRole('note').filter({ hasText: issue })).toBeVisible();
-});
-
 test('rotates a valid Cell\'s token in place, keeps a refused token for a retry, and shows pf\'s outcome', async ({ page }, info) => {
   await page.route(`${origin}/api/settings`, async route => {
     const response = await route.fetch();

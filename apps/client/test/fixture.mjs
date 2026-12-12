@@ -329,7 +329,7 @@ export function createFixture({ tls, assets } = {}) {
   let projectsHub; // 设置 → 项目 (createProjectsHub)
   let aihub, settingsRead; // the built-in AIHub (createAihub, when a test gives it) and GET /api/settings
   let rows, streams, calls, next, reject, eventFailures, offline, losePrompt, loseAnswer, startFails, lagEcho;
-  let butler, job, jobMode, harnesses, harnessRegistry, clientState, spaces, stationIssue, deleteRefusals, background, detachable;
+  let butler, job, jobMode, harnesses, harnessRegistry, clientState, spaces, deleteRefusals, background, detachable;
   let workItemPage; // rows a page of the work-item list (`workItemPage`, default 50)
   // 调试 (GET /api/workstation/debug): `reset({ debug })` takes `{ absent: true }` (404, a host before it),
   // `{ dropSelf: true }` (the page's own stream missing from the answer) or `{ holds }` (host holds over the quiet ones;
@@ -390,7 +390,6 @@ export function createFixture({ tls, assets } = {}) {
       if (Array.isArray(spaces.candidates[profile])) spaces.candidates[profile].push({ name });
     });
     // The workstation's failed start precondition, as GET /api/sessions reports it.
-    stationIssue = options.stationIssue;
     loginStreams = options.loginStreams;
     historyImages = new Map();
     for (const image of options.historyImages ?? []) keepImage(image.session, image);
@@ -1166,7 +1165,6 @@ export function createFixture({ tls, assets } = {}) {
                 workspace: matchSpace(cwd) ?? null, general: cwd === workspaceRoot, ...(modified ? { modified } : {}),
                 ...(deletedAt(cwd) ? { deletedWorkspace: deletedAt(cwd) } : {}) })),
             defaultCwd: workspaceRoot,
-            ...(stationIssue ? { stationIssue } : {}),
             runningSessionIds: [...rows.values()].filter(row => !row.kind && row.running).map(row => row.id),
             awaitingSessionIds: [...rows.values()].filter(row => !row.kind && row.awaiting).map(row => row.id),
           });

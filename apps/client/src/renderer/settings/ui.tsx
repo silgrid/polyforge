@@ -127,8 +127,7 @@ export const DetailFrameProvider = ({ value, children }: { value: DetailFrame; c
 
 /**
  * The level a page that lists objects shows, `title` the name of the object it shows (the head's title a level deeper;
- * undefined while it shows none: a phone then stays on the list). A part of the page that is neither list nor object
- * reads the level with useSettingsLevel.
+ * undefined while it shows none: a phone then stays on the list).
  */
 export function useDetailLevel(title: string | undefined): DetailLevel {
   const level = useContext(detailFrame);
@@ -139,9 +138,6 @@ export function useDetailLevel(title: string | undefined): DetailLevel {
   }, [name, title]);
   return level;
 }
-
-/** The level of the page around, for a part that names no object (useDetailLevel names it). */
-export const useSettingsLevel = (): DetailLevel => useContext(detailFrame);
 
 /**
  * A page's (or an object's) title: its name, its state badge, one line under it at most, and its page-wide actions. On

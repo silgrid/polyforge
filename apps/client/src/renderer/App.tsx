@@ -1560,8 +1560,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
         </div>
         <span className="shell-visually-hidden" role="status">{pulledRefresh ? '正在刷新会话列表' : ''}</span>
         {listError && <p className="shell-list-note" role="alert">{listError}</p>}
-        {/* Compat for an older Mac app or image (stationIssue): delete at the v0.3.0 release (owner 2026-12-02, Q1). */}
-        {connection?.list.stationIssue && <p className="shell-list-note shell-station-issue" role="note">{connection.list.stationIssue}</p>}
         {workspaceModeError && <div className="shell-list-note" role="alert">无法确认工作空间操作方式：{workspaceModeError}
           <button type="button" className="shell-button shell-inline-action" onClick={() => connection && void loadWorkspaces(connection.key)}>重试</button></div>}
         {workspaceState?.error && <div className="shell-list-note" role="alert">无法读取工作空间：{workspaceState.error}

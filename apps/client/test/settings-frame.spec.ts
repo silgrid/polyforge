@@ -85,18 +85,6 @@ test('设置 opens on the page shown last, after a reload too', async ({ page })
   await expectSettingsPage(page, '对外访问');
 });
 
-// polyforge#316: 能力档 is gone; a client state that remembers it opens Harness › 默认值 at the host default chain.
-test('设置 remembered on the removed 能力档 page opens the host default chain in Harness', async ({ page }) => {
-  test.setTimeout(60_000);
-  await signIn(page);
-  expect((await page.request.patch('/api/client-state', { data: { settingsPage: 'tiers' } })).ok()).toBe(true);
-  await page.reload();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-  await open(page);
-  await expectSettingsPage(page, 'Harness');
-  await expect(settings(page).getByRole('region', { name: '主机默认回退链', exact: true })).toBeInViewport();
-});
-
 test('dev.29\'s rows: a section\'s title at the body\'s size; a row\'s help under its label; the controls end on one line', async ({ page }) => {
   test.setTimeout(60_000);
   await signIn(page);

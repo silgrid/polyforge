@@ -163,7 +163,6 @@ export const groupings = [
 /** The groupings only running rows have (their live face's): the other statuses group by project, workflow or machine. */
 export const liveGroupings: readonly Grouping[] = ['step', 'harness', 'model'];
 export type Grouping = typeof groupings[number]['id'];
-export const isGrouping = (value: unknown): value is Grouping => groupings.some(group => group.id === value);
 
 /** What a row is grouped and filtered by, for one grouping: undefined when it has none (no live face, no lane, …). */
 export function groupValue(row: Row, by: Exclude<Grouping, 'none'>, label: (step: string) => string = step => step): string | undefined {

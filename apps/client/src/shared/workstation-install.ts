@@ -187,9 +187,6 @@ export function remoteIssueFailure({ field, message }: FieldIssue<RemoteInstallF
 
 // ---- SSH login (phase one: root only) ----
 
-export const DEFAULT_SSH_PORT = 22;
-/** Phase one installs as root; the dialog fills this in and precheck blocks any other uid. */
-export const DEFAULT_SSH_USER = 'root';
 export const ROOT_AUTHORIZED_KEYS = '/root/.ssh/authorized_keys';
 export type SshField = 'sshHost' | 'sshPort' | 'sshUser' | 'password';
 export type SshIssue = FieldIssue<SshField>;
@@ -217,11 +214,6 @@ export function parseSshTarget(input: { host: unknown; port: unknown; user: unkn
   const user = typeof input.user === 'string' ? input.user.trim() : '';
   if (!sshUser.test(user)) return issue('sshUser', WORKSTATION_COPY.ssh.err.user);
   return { ok: true, host, port: input.port, user };
-}
-
-export function sshTargetIssue(input: { host: unknown; port: unknown; user: unknown }): SshIssue | undefined {
-  const parsed = parseSshTarget(input);
-  return parsed.ok ? undefined : parsed;
 }
 
 /** An SshAuth from the page: the app key, or a nonblank password of at most 4096 characters (never trimmed). */

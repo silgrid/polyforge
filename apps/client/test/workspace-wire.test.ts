@@ -108,15 +108,13 @@ test('the transport validates workspace inputs and maps refusals to results', as
   const workstation = new Workstation(origin => new PiWeb(origin, true, fetch as typeof globalThis.fetch), () => {});
   replies.push([200, { enabled: false, authenticated: true }], [200, { sessions: [{ id: 's1', cwd: '/workspace/polyforge/sub', workspace: '/workspace/polyforge',
     general: false, createdAt: 3, modified: 5 }, { id: 's2', cwd: '/workspace', general: true },
-    { id: 's3', cwd: '/workspace/gone', workspace: null, general: false, deletedWorkspace: 'gone' }], defaultCwd: '/workspace',
-    stationIssue: '需要更新 Mac 应用/主机镜像：pf 版本过旧。' }], [200, { available: true }]);
+    { id: 's3', cwd: '/workspace/gone', workspace: null, general: false, deletedWorkspace: 'gone' }], defaultCwd: '/workspace' }], [200, { available: true }]);
   const connected = await workstation.call('connect', { address: 'https://station.test', auth: 'none', password: '' });
   assert.ok(connected.ok);
   const { key, list } = connected.value as Connection;
   assert.deepEqual(list.sessions.map(row => [row.workspace, row.general, row.modified, row.deletedWorkspace]),
     [['/workspace/polyforge', false, 5, undefined], [null, true, undefined, undefined], [null, false, undefined, 'gone']],
     'the filter age is the last activity, not the creation time; a deleted workspace names its sessions');
-  assert.equal(list.stationIssue, '需要更新 Mac 应用/主机镜像：pf 版本过旧。');
 
   assert.deepEqual(await workstation.call('bindWorkspace', { key, path: 'relative', profile: 'default', projects: [], expectHash: null }),
     { ok: false, error: '工作空间路径无效。' });

@@ -29,14 +29,14 @@ function file(path: string, body: string | Buffer, mode = 0o644) {
 function fakeApp(root: string) {
   const app = join(root, 'Polyforge.app');
   const fw = join(app, 'Contents', 'Frameworks', 'Electron Framework.framework');
-  for (const dir of ['Contents/MacOS', 'Contents/Resources/kiri/base', 'Contents/_CodeSignature']) mkdirSync(join(app, dir), { recursive: true });
+  for (const dir of ['Contents/MacOS', 'Contents/Resources/app', 'Contents/_CodeSignature']) mkdirSync(join(app, dir), { recursive: true });
   mkdirSync(join(fw, 'Versions', 'A'), { recursive: true });
   file(join(app, 'Contents', 'Info.plist'), '<plist version="1.0"><dict/></plist>\n');
   file(join(app, 'Contents', 'MacOS', 'Polyforge'), '#!/bin/sh\necho polyforge\n', 0o755);
   file(join(app, 'Contents', '_CodeSignature', 'CodeResources'), 'sealed\n');
   file(join(app, 'Contents', 'Resources', 'with space.txt'), 'space\n');
   file(join(app, 'Contents', 'Resources', 'empty'), '');
-  file(join(app, 'Contents', 'Resources', 'kiri', 'base', 'base.tar.zst'), randomBytes(3 * 1024 * 1024 + 17));
+  file(join(app, 'Contents', 'Resources', 'app', 'large.bin'), randomBytes(3 * 1024 * 1024 + 17));
   file(join(fw, 'Versions', 'A', 'Electron Framework'), randomBytes(4096), 0o755);
   symlinkSync('A', join(fw, 'Versions', 'Current'));
   symlinkSync('Versions/Current/Electron Framework', join(fw, 'Electron Framework'));

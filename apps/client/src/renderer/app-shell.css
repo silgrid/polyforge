@@ -213,7 +213,7 @@
 .shell-session-rename .pf-inline-error { font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .shell-session-restore { flex: none; min-height: 24px; padding: 2px 7px; color: var(--blue); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .shell-list-note { padding: 8px 6px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
-.shell-list-note[role='alert'], .shell-station-issue { color: var(--red); }
+.shell-list-note[role='alert'] { color: var(--red); }
 .shell-group-empty { padding-block: 4px; font-size: calc(11px * var(--pf-ui-scale, 1)); }
 /* Workspace groups: name over its Cell·project labels, a menu, and the uninitialized directories below the general group. */
 .shell-workspace .shell-directory-toggle { padding-block: 3px; }

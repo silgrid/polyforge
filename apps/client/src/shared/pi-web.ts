@@ -351,10 +351,9 @@ export class PiWeb {
       ...(epochMs(row.seenAt) ? { seenAt: row.seenAt } : {}),
     }));
     const defaultCwd = string(data.defaultCwd);
-    const stationIssue = string(data.stationIssue).slice(0, 2000);
     return {
       sessions, running: ids(data.runningSessionIds), awaiting: ids(data.awaitingSessionIds), background: ids(data.backgroundSessionIds),
-      ...(defaultCwd ? { defaultCwd } : {}), ...(stationIssue ? { stationIssue } : {}),
+      ...(defaultCwd ? { defaultCwd } : {}),
     };
   }
 
