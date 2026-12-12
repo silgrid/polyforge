@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { brotliCompress, constants, gzip } from 'node:zlib';
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
 import { appWorker } from './app-worker.ts';
-import { contains } from './config.ts';
+import { contains } from '../../../packages/settings/index.ts';
 import { accepts, HttpError } from './http.ts';
 
 const types: Record<string, string> = {

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { MemoryPolicyLabel, Plan } from '@polyforge/pf-core/config';
+import { MemoryPolicyLabel, Plan } from '../../../settings/src/index.ts';
 import { pendingChange, readEffective, reloadConfig } from '../../src/cells/index.ts';
 import { configOf, tempDir } from './harness.ts';
 import { fileHub, connectedHub, setBusy, statusOf } from './helpers-a.ts';

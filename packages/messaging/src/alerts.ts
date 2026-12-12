@@ -3,7 +3,7 @@ import { hubRows, readRegistry } from '@polyforge/hub/host';
 import { HttpError, json } from '../../../apps/workstation/service/http.ts';
 import { PfRefusal, settled } from '../../../apps/workstation/service/station-pf.ts';
 import type { Pf } from '../../../apps/workstation/service/station-pf.ts';
-import type { RouteHandler } from '../../../apps/workstation/service/workspace-index.ts';
+import type { RouteHandler } from '../../workspace/src/workspace-index.ts';
 
 // GET /api/alerts: the open alert records of every serving Cell's AIHub, read through the station's pf in process in
 // the workstation root — what a paired phone polls to raise its notifications. Read only. Reach: the host login (a

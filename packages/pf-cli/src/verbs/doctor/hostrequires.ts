@@ -14,7 +14,7 @@
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { environ, errorText } from '@polyforge/kernel';
-import { GeneratedDir, isRepoClone, repoCloneDir, ReposDir } from '@polyforge/pf-core/layout';
+import { GeneratedDir, isRepoClone, repoCloneDir, ReposDir } from '../../../../workspace/src/index.ts';
 import { formatDuration } from '@polyforge/pf-core/gostd';
 import { readDir } from './gofs.ts';
 import type { DoctorRun } from './ladder.ts';

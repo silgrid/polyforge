@@ -10,7 +10,7 @@ import { mkdir, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DirRuntimeState, ExecutionJSON, type Execution } from '@polyforge/pf-core/capsule';
-import { Plan } from '@polyforge/pf-core/config';
+import { Plan } from '../../../workspace/src/index.ts';
 import type { api, protocol } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import type { CommitPushResult, Opts as GitOpts } from '@polyforge/pf-engine/gitops';

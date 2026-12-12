@@ -8,7 +8,7 @@ import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { sse } from '../../../../packages/contract/src/wire/client/wire.ts';
 import type { Adapter } from '../adapters/types.ts';
-import { readConfig } from '../config.ts';
+import { readConfig } from '../../../../packages/settings/index.ts';
 import { heartbeatMs, maxStreamWatches } from '../event-stream.ts';
 import { journalBytes, journalEvents } from '../host.ts';
 import { createStation } from '../station.ts';

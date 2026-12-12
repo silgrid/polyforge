@@ -18,7 +18,7 @@ import { realpath } from 'node:fs/promises';
 import type { protocol } from '../../../contract/index.ts';
 import { PfError, lookPath, startErrorText } from '@polyforge/kernel';
 import { candidateString, effortArgs, of as harnessOf, type Candidate } from '@polyforge/pf-core/harness';
-import { EnvScratchDir, EnvScratchRawDir } from '@polyforge/pf-core/layout';
+import { EnvScratchDir, EnvScratchRawDir } from '../../../workspace/src/index.ts';
 import { attachOnce, type Stdio } from '@polyforge/harness/frame';
 import { contextFoldHarness, newClaude, newContextTracker, newPi, newStreamParser, supportsUsage } from '@polyforge/harness/parse';
 import { ownerEnv, stepEnv } from '../runtime/proc/index.ts';

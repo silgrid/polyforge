@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { normalizeServer } from '@polyforge/hub';
-import { HostSet, indexOf, withEnv } from '@polyforge/pf-core/config';
+import { HostSet, indexOf, withEnv } from '../../../../packages/settings/src/index.ts';
 import { answerError, answerJSON, Router } from '@polyforge/pf-station/routes';
 import type { RouteRequest, Scope } from '@polyforge/pf-station/routes';
 import { createStationPf } from '../station-pf.ts';

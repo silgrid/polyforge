@@ -39,7 +39,7 @@ import { createSecureServer } from 'node:http2';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build } from 'vite';
-import { readConfig } from '../../workstation/service/config.ts';
+import { readConfig } from '../../../packages/settings/index.ts';
 import { createStation } from '../../workstation/service/station.ts';
 
 const port = Number(process.env.CONN_PORT);

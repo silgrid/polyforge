@@ -6,7 +6,8 @@
 // server-class failure (a 5xx answer), an unknown verb, and a parse error
 // of the global or the verb's own flag set.
 
-import { defaultDaemonSocket, defaultServer, loadConfig, Plan, withEnv, zeroDaemonSettings, type Config } from '@polyforge/pf-core/config';
+import { defaultDaemonSocket, defaultServer, loadConfig, withEnv, zeroDaemonSettings, type Config } from '../../../settings/src/index.ts';
+import { Plan } from '../../../workspace/src/index.ts';
 import { envelopeLine } from '../../../contract/index.ts';
 import { asPfError, errorText } from '@polyforge/kernel';
 import { CliContext, type Reader } from './context.ts';
@@ -35,7 +36,7 @@ export interface RunOptions {
  * cli.go Run: argv without the program name → the exit code. Every path the
  * invocation derives (cli.toml, the data dir, the default daemon socket, a
  * workspace key's ~) comes from io.env, never from the hosting process's
- * environment (pf-core withEnv; an in-process run reads only what it is given).
+ * environment (settings withEnv; an in-process run reads only what it is given).
  */
 export function run(argv: readonly string[], io: RunIO, opts: RunOptions = {}): Promise<number> {
   return withEnv(io.env, () => runIn(argv, io, opts));

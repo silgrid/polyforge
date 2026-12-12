@@ -10,17 +10,14 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { LiveState } from '@polyforge/hub';
-import { Plan, loadWorkspaceYAML, type WorkspaceConfig } from '@polyforge/pf-core/config';
+import { Plan, loadWorkspaceYAML, type WorkspaceConfig } from '../../../workspace/src/index.ts';
 import { LaneSet, type Lane } from '@polyforge/pf-core/workflow';
 import { defaultMemoryPolicy } from '../../../memory/src/index.ts';
 import { recallQuery, recallTopK as recallTopKOf, writeMemoryPolicy, writeRecalledMemories } from '../../../memory/index.ts';
 import { asPfError } from '@polyforge/kernel';
 import type { api } from '../../../contract/index.ts';
-import {
-  StateRunning, fixTargetBranch, jobFromRecord, newRuntimeCore,
-  writeSkippedSteps, writeStepModes,
-  type JobCore, type LaneReads, type RecalledMemory, type RuntimeCore,
-} from '../../src/runtime/state/index.ts';
+import { fixTargetBranch, writeSkippedSteps, writeStepModes, type LaneReads } from '../../../workspace/index.ts';
+import { StateRunning, jobFromRecord, newRuntimeCore, type JobCore, type RecalledMemory, type RuntimeCore } from '../../src/runtime/state/index.ts';
 import { fakeHub } from './hub.ts';
 import { tmp } from './tmp.ts';
 import { writeLane, writeLaneUnchecked } from './lane.ts';

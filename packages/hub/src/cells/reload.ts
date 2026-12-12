@@ -1,12 +1,12 @@
 // reload.ts — a Cell's config reload (polyforge#286 dev.29 E5). Go: internal/polyforge/daemon/reload.go and
 // routes.go configReloadRoute/configCheckRoute. A reload re-reads the Cell's file, runs the shared validator and
-// applies each key by its class (pf-core config keys): live keys at once, the mapping and memory policy at the next
+// applies each key by its class (settings config keys): live keys at once, the mapping and memory policy at the next
 // claim, restart-only keys recorded pending, server/api_key by the connection rules (drain.ts). A failure applies
 // nothing and answers a typed PfError. M5 (cut-list): single process — the writer (CLI, workstation service) asks for
 // the reload right after its write; the classes and the outcome shape (`outcomes[].status`, which the workstation
 // service reads) are unchanged.
 
-import { ConfigCLIOnly, ConfigLive, ConfigRestartOnly, ConfigSectionClass, defaultMaxConcurrentJobs, MemoryPolicyClass, MemoryPolicyLabel, Plan, StepTiersLabel, configClassOf, configKeys, validateConfigForDaemon, type Config } from '@polyforge/pf-core/config';
+import { ConfigCLIOnly, ConfigLive, ConfigRestartOnly, ConfigSectionClass, defaultMaxConcurrentJobs, MemoryPolicyClass, MemoryPolicyLabel, Plan, StepTiersLabel, configClassOf, configKeys, validateConfigForDaemon, type Config } from '../../../settings/src/index.ts';
 import { DefaultProfile, ClassConnection, hostOnly } from '../config/cellcfg.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, type cli } from '../../../contract/index.ts';

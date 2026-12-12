@@ -15,12 +15,12 @@ import { asPfError } from '@polyforge/kernel';
 import type { api } from '../../../contract/index.ts';
 import type { CommitPushResult } from '@polyforge/pf-engine/gitops';
 import {
-  OverridePostureParked, OverridePosturePaused, OverridePostureRunning, StatePaused, StateRunning, StepParamsKey,
-  applyAspect, applyAspectAt, applyStepOverrideTurn, clearPendingOverrides, jobFromRecord, mergePendingAspects, mergedStepOverrides,
-  newRuntimeCore, overrideSeams, pendingOverridesPath, pendingStepOverrides, readPendingOverrides,
-  writeClaimedStepParams, writePendingOverrides, writePendingStepOverrides,
-  type CommitPushFn, type JobCore, type OverrideChange, type RuntimeCore,
-} from '../../src/runtime/state/index.ts';
+  OverridePostureParked, OverridePosturePaused, OverridePostureRunning, StepParamsKey, applyAspect, applyAspectAt,
+  applyStepOverrideTurn, clearPendingOverrides, mergePendingAspects, mergedStepOverrides, overrideSeams,
+  pendingOverridesPath, pendingStepOverrides, readPendingOverrides, writeClaimedStepParams, writePendingOverrides,
+  writePendingStepOverrides, type CommitPushFn, type OverrideChange,
+} from '../../../workspace/index.ts';
+import { StatePaused, StateRunning, jobFromRecord, newRuntimeCore, type JobCore, type RuntimeCore } from '../../src/runtime/state/index.ts';
 import { fakeHub } from './hub.ts';
 import { tmp } from './tmp.ts';
 import { w079Lane, w79ParamsLane, writeLane } from './lane.ts';

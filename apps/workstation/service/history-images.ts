@@ -5,7 +5,7 @@ import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import type { ImageAttachment } from './adapters/types.ts';
 import { HttpError, record } from './http.ts';
-import type { RouteHandler } from './workspace-index.ts';
+import type { RouteHandler } from '../../../packages/workspace/src/index.ts';
 
 export type ImageMime = ImageAttachment['mimeType'];
 /** A kept image: its file is `images/<sha256>.<ext>` in the session's directory; the pixel size when its header gives it. */

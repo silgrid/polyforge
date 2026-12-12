@@ -5,7 +5,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isRepoClone, repoCloneDir, ReposDir } from '@polyforge/pf-core/layout';
+import { isRepoClone, repoCloneDir, ReposDir } from '../../../../workspace/src/index.ts';
 import { checkEnvDecl, EnvDeclDir, EnvDeclMaxBytes, envNameOf } from '@polyforge/pf-core/workflow';
 import { isNotExist } from '@polyforge/pf-core/gostd';
 import { errorText } from '@polyforge/kernel';

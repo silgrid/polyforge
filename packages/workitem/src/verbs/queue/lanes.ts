@@ -3,7 +3,7 @@
 // themselves (readDaemonFacts, laneResolver, missingLanes …) are shared:
 // src/shared/lanes.ts.
 
-import type { Plan } from '@polyforge/pf-core/config';
+import type { Plan } from '../../../../workspace/src/index.ts';
 import { missingLanes, projectLaneSets, type FactsReader, type LaneMissing } from '../../../../pf-cli/src/shared/lanes.ts';
 import type { WIView } from '../../../../pf-cli/src/verbs/queue/render.ts';
 

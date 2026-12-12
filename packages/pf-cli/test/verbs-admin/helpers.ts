@@ -98,7 +98,7 @@ export interface RunOpts {
   cwd?: string;
 }
 
-/** One in-process pf run with env as the whole environment (process.env is swapped for the run — pf-core's config reads it). */
+/** One in-process pf run with env as the whole environment (process.env is swapped for the run — settings config reads it). */
 export async function runPf(argv: string[], env: Record<string, string>, opts: RunOpts = {}): Promise<{ code: number; stdout: string; stderr: string }> {
   const home = mkdtempSync(join(tmpdir(), 'c3-home-'));
   const xdg = mkdtempSync(join(tmpdir(), 'c3-xdg-'));

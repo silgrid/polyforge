@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { count, whoamiOf, whoamiUnsupported } from '@polyforge/hub/host';
-import { cellOutOfScope, isProfile, scopePairs, scopeUnavailable, workspaceParam } from '../../../apps/workstation/service/data-scope.ts';
+import { cellOutOfScope, isProfile, scopePairs, scopeUnavailable, workspaceParam } from '../../workspace/src/data-scope.ts';
 import { HttpError, json, readJson, record, requestAborted } from '../../../apps/workstation/service/http.ts';
 import type { Data } from '../../../apps/workstation/service/http.ts';
 import type { CliContext, OpContext } from '@polyforge/pf-cli/kernel';
@@ -10,7 +10,7 @@ import { msgAck, msgContacts, msgConversations, msgGroupCreate, msgGroupDelete, 
 import { api } from '../../contract/index.ts';
 import { jsonOf, pfHttpError, PfRefusal, settled, wire } from '../../../apps/workstation/service/station-pf.ts';
 import type { Pf } from '../../../apps/workstation/service/station-pf.ts';
-import type { RouteHandler, WorkspaceScope } from '../../../apps/workstation/service/workspace-index.ts';
+import type { RouteHandler, WorkspaceScope } from '../../workspace/src/workspace-index.ts';
 
 const textMaxBytes = 4096; // internal/common/api/messaging.go
 const sendRequestBytes = 32 * 1024;

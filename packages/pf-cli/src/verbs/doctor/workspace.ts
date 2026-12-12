@@ -1,7 +1,4 @@
-// workspace.ts — the workspace layout rows of `pf doctor` (polyforge#286
-// dev.29 C8; Go: internal/polyforge/cli/doctor_workspace.go; the
-// convention itself is @polyforge/pf-core/layout, B2's port of
-// workspace/layout.go). They run per mapped workspace that exists, never
+// Layout checks use @polyforge/workspace for each existing mapped workspace, never
 // fail and never write — except --prune-scratch:
 //
 //   - "workspace layout": root and .polyforge/ entries outside the
@@ -15,9 +12,10 @@
 //     declares no [memory_policy."<path>".<entry>] block.
 
 import { join } from 'node:path';
-import type { Config } from '@polyforge/pf-core/config';
-import { ClaudeNotes, layoutBlock, layoutSection, layoutSectionText, notes, scratch, ScratchDir, strayEntries } from '@polyforge/pf-core/layout';
-import { FileName } from '@polyforge/pf-core/config';
+import type { Config } from '../../../../settings/src/index.ts';
+import {
+  ClaudeNotes, layoutBlock, layoutSection, layoutSectionText, notes, scratch, ScratchDir, strayEntries, FileName,
+} from '../../../../workspace/src/index.ts';
 import { goQuote } from '@polyforge/pf-core/gostd';
 import { capRows, docChLayout, docChMemPolicy, docChScratch, type DoctorCheck } from './report.ts';
 import { errorText } from '@polyforge/kernel';

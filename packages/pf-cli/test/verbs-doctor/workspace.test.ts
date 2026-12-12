@@ -10,7 +10,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { lstatSync, mkdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { init, scratchSeams, ZeroTimeNs } from '@polyforge/pf-core/layout';
+import { init, scratchSeams, ZeroTimeNs } from '../../../workspace/src/index.ts';
 import { deadSocket, doctorJSON, fakeStation, find, machine, readyQueueHub, runPf, Temps } from './helpers.ts';
 
 const t = new Temps();

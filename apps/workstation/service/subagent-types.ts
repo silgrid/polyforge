@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { claudeAgentsFile } from './adapters/claude-subagents.ts';
-import type { ClaudeEffective } from './claude-subagent-settings.ts';
+import type { ClaudeEffective } from '../../../packages/settings/src/claude-subagent-settings.ts';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
 import { AGENTS_DIR, PI_AGENT_TOOLS, PI_THINKING_LEVELS, RESERVED_TYPE_NAMES, listAgentFiles, parseAgentFile, serializeAgent, validateAgent }
@@ -9,7 +9,7 @@ import { AGENTS_DIR, PI_AGENT_TOOLS, PI_THINKING_LEVELS, RESERVED_TYPE_NAMES, li
 import type { AgentFile, AgentInput, AgentType } from './pi-extensions/subagents/agent-files.ts';
 import { BUILTIN_PROFILES } from './pi-extensions/subagents/profiles.ts';
 import type { SubagentModel } from './pi-extensions/subagents/settings.ts';
-import { writeFileAtomic } from './state-file.ts';
+import { writeFileAtomic } from '../../../packages/settings/src/index.ts';
 
 /**
  * 设置 → Harness → 子代理 → 自定义类型: the custom subagent types both harnesses share, one Markdown file each in

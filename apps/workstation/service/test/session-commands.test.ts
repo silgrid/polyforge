@@ -16,7 +16,7 @@ import type { SessionCommand } from '../../../../packages/contract/src/index.ts'
 import { pi } from '../adapters/pi.ts';
 import { claude } from '../adapters/fixtures/claude-adapter.ts';
 import type { Adapter, RuntimeInput } from '../adapters/types.ts';
-import { readConfig } from '../config.ts';
+import { readConfig } from '../../../../packages/settings/src/config.ts';
 import { HttpError } from '../http.ts';
 import { SessionHost } from '../host.ts';
 import { createStation } from '../station.ts';

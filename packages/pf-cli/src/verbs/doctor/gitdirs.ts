@@ -25,7 +25,7 @@ import { basename, dirname, join } from 'node:path';
 import type { AihubClient } from '@polyforge/hub';
 import { CapsuleJSON, DirArtifacts, DirRepos, Identity } from '@polyforge/pf-core/capsule';
 import { decode, wistatus } from '../../../../contract/index.ts';
-import { isRepoClone, repoCloneDir } from '@polyforge/pf-core/layout';
+import { isRepoClone, repoCloneDir } from '../../../../workspace/src/index.ts';
 import { projectOfRef } from '../../kernel/context.ts';
 import { readDir, walkDir } from './gofs.ts';
 import { isNotExist, pathError } from '@polyforge/pf-core/gostd';

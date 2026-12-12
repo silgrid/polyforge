@@ -12,7 +12,7 @@ import { buildOfficialSet, OfficialFile, syncInstalled } from '@polyforge/pf-cor
 import type { ButlerDeps } from '../butler.ts';
 import type { SessionHost } from '../host.ts';
 import type { ButlerSessionKey, Harness, Session } from '../store.ts';
-import type { Pair } from '../workspace-index.ts';
+import type { Pair } from '../../../../packages/workspace/src/index.ts';
 
 type Listener = (event: Record<string, unknown>) => void;
 

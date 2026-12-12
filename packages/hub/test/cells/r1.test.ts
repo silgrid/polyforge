@@ -9,7 +9,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeLockDir, LockOwnerFile } from '@polyforge/kernel';
-import { editConfigFile } from '@polyforge/pf-core/config';
+import { editConfigFile } from '../../../settings/src/index.ts';
 import { tempDir } from './harness.ts';
 
 const T = { timeout: 60_000 };

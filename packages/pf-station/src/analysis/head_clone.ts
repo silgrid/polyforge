@@ -7,7 +7,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { errorText } from '@polyforge/kernel';
-import { ScratchDir, ScratchTasksDir, isRepoClone, repoCloneDir } from '@polyforge/pf-core/layout';
+import { ScratchDir, ScratchTasksDir, isRepoClone, repoCloneDir } from '../../../workspace/src/index.ts';
 import { command } from '@polyforge/pf-engine/taskrepo';
 import type { Task } from '@polyforge/pf-engine/task';
 import type { AnalysisFace } from './face.ts';
