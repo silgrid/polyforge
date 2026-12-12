@@ -207,14 +207,60 @@ export type HostOpInspection =
   | HostOpResume;
 
 const readOptional = `if [ ! -e "$1" ] && [ ! -L "$1" ]; then exit 44; fi
-[ ! -L "$1" ] && [ -f "$1" ] && exec cat -- "$1"
-exit 1`;
+[ ! -L "$1" ] && [ -f "$1" ] || exit 1
+if [ "\${2-}" = root ]; then
+  [ "$(stat -c %u -- "$1")" = 0 ] || exit 1
+  mode=$(stat -c %a -- "$1") || exit 1
+  [ "$((0$mode & 022))" -eq 0 ] || exit 1
+fi
+exec cat -- "$1"`;
 
-async function readHostOpFile(transport: HostOpTransport, path: string): Promise<string | null> {
-  const r = await transport.exec(['sh', '-c', readOptional, 'hostop-read', path], null);
+async function readHostOpFile(transport: HostOpTransport, path: string, owner?: 'root'): Promise<string | null> {
+  const r = await transport.exec(['sh', '-c', readOptional, 'hostop-read', path, ...(owner ? [owner] : [])], null);
   if (r.code === 44 && r.stdout === '' && r.stderr === '') return null;
   if (r.code !== 0 || r.stderr !== '') throw new Error('could not read host-op files');
   return r.stdout;
+}
+
+const idleRootState = `set -eu
+path=$1
+while :; do
+  [ ! -L "$path" ] && [ -d "$path" ] && [ "$(stat -c %u -- "$path")" = 0 ] || exit 1
+  mode=$(stat -c %a -- "$path") || exit 1
+  [ "$((0$mode & 022))" -eq 0 ] || exit 1
+  [ "$path" != / ] || break
+  path=\${path%/*}; path=\${path:-/}
+done
+for marker in hold host-op.json; do
+  [ ! -e "$1/$marker" ] && [ ! -L "$1/$marker" ] || exit 1
+done
+if [ -e "$1/ops" ] || [ -L "$1/ops" ]; then
+  [ ! -L "$1/ops" ] && [ -d "$1/ops" ] && [ "$(stat -c %u -- "$1/ops")" = 0 ] || exit 1
+  mode=$(stat -c %a -- "$1/ops") || exit 1
+  [ "$((0$mode & 022))" -eq 0 ] || exit 1
+fi`;
+
+/** Read-only snapshot, not a reservation. A terminal event does not make an active record idle. */
+export async function readIdleRootHistory(transport: HostOpTransport, candidate?: { version: string; source: HostOpSource }): Promise<string> {
+  const requireIdle = async () => {
+    const r = await transport.exec(['/bin/sh', '-c', idleRootState, 'hostop-idle-root', rootHostDir], null);
+    if (r.code !== 0 || r.stdout || r.stderr) throw new Error('native host operation state is busy or uncertain');
+  };
+  await requireIdle();
+  const path = posix.join(rootHostDir, 'host-op.last.json');
+  const history = await readHostOpFile(transport, path, 'root');
+  if (history !== null) {
+    const last = parseHostOpState(history);
+    const events = await readHostOpFile(transport, posix.join(rootHostDir, 'ops', `${last.id}.jsonl`), 'root');
+    const outcome = events?.endsWith('\n') ? parseHostOpEvents(events).at(-1) : undefined;
+    if (!outcome || !terminal(outcome) || outcome.attempt !== last.attempt) throw new Error('native host operation outcome is uncertain');
+    if (candidate && last.kind === 'upgrade' && outcome.ev === 'rolled-back' && last.to === candidate.version && sameSource(last.source, candidate.source)) {
+      throw new Error('this native release was rolled back; use the manual upgrade flow');
+    }
+  }
+  if (await readHostOpFile(transport, path, 'root') !== history) throw new Error('native host operation history changed');
+  await requireIdle();
+  return history ?? '';
 }
 
 export async function readHostOpFiles(transport: HostOpTransport, hostDir: string, id: string): Promise<HostOpFiles> {

@@ -15,6 +15,13 @@ export type NativePreflight = { checks: NativeCheck[]; versions: string[]; previ
 export type NativePrevious = { version: string; current: string; snapshot: string };
 export type NativeStart = { kind: 'install' | 'upgrade'; version: string } | { kind: 'rollback'; previous: NativePrevious };
 type ReleaseSource = { type: 'dev' | 'channel'; sha256: string };
+type DevSource = { type: 'dev'; sha256: string };
+type PreparedRelease = { releaseDir: string; releaseSource: DevSource; platform: NativePlatform; minClient: string };
+type NativeUpgradeObservation = { currentSource: ReleaseSource; history: string };
+type UpgradePreparation = {
+  live(): boolean;
+  observe(current: string, candidate?: PreparedRelease): Promise<NativeUpgradeObservation>;
+};
 export type NativeOp = { id: string; releaseDir: string; releaseSource: ReleaseSource; client: string } & (
   { to: string } & ({ kind: 'install'; remote: true } | { kind: 'upgrade' } | { kind: 'rollback'; snapshot: string; targetSource: ReleaseSource }) |
   { kind: 'uninstall'; from: string }
@@ -32,7 +39,8 @@ export type NativeRecovery = { id: string; step: string; attempt: number; attemp
 export type NativeIntent = { op: NativeOp; recovery?: NativeRecovery };
 export type NativeDeps = {
   exec(argv: readonly string[], stdin: string | null): Promise<{ code: number; stdout: string; stderr: string }>;
-  prepare(dir: string, artifact: { version: string; platform: NativePlatform; sha256: string; source: { type: 'dev'; path: string } }): Promise<string>;
+  prepare(dir: string, artifact: { version: string; platform: NativePlatform; sha256: string; source: { type: 'dev'; path: string } },
+    verifyBytes?: 'verify-dev-bytes'): Promise<string>;
   start(op: NativeOp): Promise<void>;
   poll(dir: string, op: NativeOp, recovery?: NativeRecovery): Promise<NativeProgress & { resume?: { run(): Promise<void>; recovery: NativeRecovery } }>;
   readIntent(): Promise<NativeIntent | null>;
@@ -122,6 +130,14 @@ function releaseSource(meta: unknown): ReleaseSource | undefined {
 }
 
 const stationService = ['systemctl', 'show', '--property=LoadState,User', '--', 'polyforge-station.service'];
+type Probe = Awaited<ReturnType<NativeDeps['exec']>>;
+const isRoot = (reply: Probe) => reply.code === 0 && !reply.stderr && reply.stdout.trim() === '0';
+function stationOwner(unit: Probe) {
+  const owner = /^User=(.*)$/m.exec(unit.stdout)?.[1];
+  const loaded = /^LoadState=(.*)$/m.exec(unit.stdout)?.[1];
+  const own = unit.code === 0 && !unit.stderr && loaded === 'loaded' && (owner === '' || owner === 'root' || owner === '0');
+  return { loaded, own };
+}
 const failed = (checks: NativeCheck[]) => checks.some(row => row.status === 'fail');
 
 /** Accepts a transport already authenticated with the desktop's known_hosts. No lifecycle steps run here. */
@@ -165,8 +181,8 @@ export class NativeRemote {
   }
 
   private async gather() {
-    const [machine, uid, kernel, glibc, systemd, pid1, unit] = await Promise.all([
-      this.output('uname', '-sm'), this.output('id', '-u'), this.output('uname', '-r'), this.output('getconf', 'GNU_LIBC_VERSION'),
+    const [machine, account, kernel, glibc, systemd, pid1, unit] = await Promise.all([
+      this.output('uname', '-sm'), this.deps.exec(['id', '-u'], null), this.output('uname', '-r'), this.output('getconf', 'GNU_LIBC_VERSION'),
       this.output('systemctl', '--version'), this.output('ps', '-p', '1', '-o', 'comm='), this.deps.exec(stationService, null),
     ]);
     const [origin, serve, ports, disk, tools, git] = await Promise.all([
@@ -180,12 +196,11 @@ export class NativeRemote {
     const check = (id: string, ok: unknown, yes: string, no: string, severity: 'warn' | 'fail' = 'fail') =>
       checks.push({ id, status: ok ? 'pass' : severity, message: ok ? yes : no });
     const libc = /^glibc (\d+)\.(\d+)$/.exec(glibc ?? '');
-    const owner = /^User=(.*)$/m.exec(unit.stdout)?.[1];
-    const loaded = /^LoadState=(.*)$/m.exec(unit.stdout)?.[1];
-    const own = unit.code === 0 && loaded === 'loaded' && (owner === '' || owner === 'root' || owner === '0');
+    const { loaded, own } = stationOwner(unit);
+    const root = isRoot(account);
     const diskRows = disk?.split('\n').slice(1);
     check('linux', platform, platform ?? '', '仅支持 Linux amd64 或 arm64。');
-    check('root', uid === '0', 'SSH 已以 root 登录。', '此入口暂只支持 root；不会从普通账户提权。');
+    check('root', root, 'SSH 已以 root 登录。', '此入口暂只支持 root；不会从普通账户提权。');
     check('systemd', systemd?.startsWith('systemd ') && pid1 === 'systemd', 'systemd 已运行。', '需要以 systemd 启动；WSL2 请开启 [boot] systemd=true。');
     if (/microsoft/i.test(kernel ?? '')) {
       const wsl = await this.output('cat', '--', '/etc/wsl.conf');
@@ -200,8 +215,8 @@ export class NativeRemote {
     check('owner', loaded === 'not-found' || own, '没有其他账户的主机单元。', '无法核实主机单元归属，或主机由其他账户安装。');
     check('ports', ports !== undefined && (ports === '' || own), '已检查 30141、30142、8420。', '请确认 30141、30142 和 8420 未被占用，并安装 iproute2。');
     check('disk', diskRows?.length === 2 && diskRows.every(line => Number(line.trim().split(/\s+/)[3]) >= 1024 * 1024), '安装与状态磁盘各有至少 1 GiB 空间。', '请在 /opt 和 /var/lib 所在磁盘各预留至少 1 GiB。');
-    const artifacts = platform && uid === '0' ? await this.catalog(platform) : [];
-    return { checks, artifacts, previous: uid === '0' ? await this.previous() : undefined };
+    const artifacts = platform && root ? await this.catalog(platform) : [];
+    return { checks, artifacts, previous: root ? await this.previous() : undefined, own };
   }
 
   async preflight(): Promise<NativePreflight> {
@@ -243,6 +258,74 @@ export class NativeRemote {
     return this.deps.request(hostDir, intent.op, target, action);
   }
 
+  private async currentVersion() {
+    const r = await this.deps.exec(['readlink', '--', `${installDir}/current`], null);
+    const current = r.code === 0 && !r.stderr ? /^releases\/([^\r\n]+)\n?(?![\s\S])/.exec(r.stdout)?.[1] : undefined;
+    return current && parseHostVersion(current) ? current : undefined;
+  }
+
+  private async prepareDev(input: { kind: 'install' | 'upgrade'; version: string }, policy?: UpgradePreparation) {
+    const live = () => {
+      if (policy && !policy.live()) throw new NativeClientError('原生主机会话已失效。');
+    };
+    const { checks, artifacts, own } = await this.gather();
+    live();
+    if (failed(checks) || (policy && !own)) throw new NativeClientError('主机预检未通过，请重新检查。');
+    const to = input.version;
+    const artifact = artifacts.find(item => item.version === to);
+    if (!artifact) throw new NativeClientError('找不到选定的开发版，请重新检查。');
+    const from = input.kind === 'upgrade' ? await this.currentVersion() : undefined;
+    if (input.kind === 'upgrade' && (!from || compareHostVersions(to, from) <= 0)) {
+      throw new NativeClientError('升级需要一个比当前版本更新的开发版。');
+    }
+    const before = policy && from ? await policy.observe(from) : undefined;
+    live();
+    const sidecar = `${artifact.path}.sha256`;
+    if (await this.output('sh', '-c', rootArtifactCheck, 'check-dev-artifact', artifact.path, sidecar, installDir) === undefined) {
+      throw new NativeClientError('开发包与校验文件必须由 root 掌控，且路径不得含符号链接或其他用户可写目录。');
+    }
+    const digest = await this.output('cat', '--', sidecar);
+    const match = /^([a-fA-F0-9]{64})(?:[ \t]+\*?([^\r\n]+))?$/.exec(digest ?? '');
+    if (!match || match[2] && match[2] !== artifact.file) throw new NativeClientError('开发版的 SHA-256 文件不存在或格式无效。');
+    live();
+    const sha256 = match[1].toLowerCase();
+    const releaseDir = await this.deps.prepare(releases, { version: to, platform: artifact.platform, sha256, source: { type: 'dev', path: artifact.path } },
+      policy ? 'verify-dev-bytes' : undefined);
+    live();
+    if (releaseDir !== `${releases}/${to}`) throw new NativeClientError('包准备结果与选定版本不符。');
+    const meta = json(await this.output('cat', '--', `${releaseDir}/.release.json`) ?? '');
+    this.checkCompatibility(meta, to);
+    const source = releaseSource(meta);
+    if (source?.type !== 'dev' || source.sha256 !== sha256) throw new NativeClientError('安装记录与开发包摘要不符。');
+    const prepared = { releaseDir, releaseSource: { type: source.type, sha256 } };
+    if (policy && from && before) {
+      await this.requireIdle();
+      const [uid, unit] = await Promise.all([this.deps.exec(['id', '-u'], null), this.deps.exec(stationService, null)]);
+      live();
+      if (!isRoot(uid) || !stationOwner(unit).own) {
+        throw new NativeClientError('当前安装或账户已变更。');
+      }
+      if (!isRecord(meta) || typeof meta.minClient !== 'string') throw new NativeClientError('无法确认原生主机的版本声明。');
+      const after = await policy.observe(from, { ...prepared, platform: artifact.platform, minClient: meta.minClient });
+      const current = await this.currentVersion();
+      live();
+      if (current !== from || before.history !== after.history || before.currentSource.type !== after.currentSource.type ||
+          before.currentSource.sha256 !== after.currentSource.sha256) throw new NativeClientError('当前安装或操作记录已变更。');
+    }
+    return { to, ...prepared, from, currentSource: before?.currentSource };
+  }
+
+  /** Main-only seam; the policy must retain the original authorized login for this entire request. */
+  async prepareUpgrade(version: string, policy: UpgradePreparation) {
+    if (!policy.live()) throw new NativeClientError('原生主机会话已失效。');
+    if (!parseHostVersion(version)?.local) throw new NativeClientError('只可准备选定的开发版。');
+    await this.requireIdle();
+    if (!policy.live()) throw new NativeClientError('原生主机会话已失效。');
+    const { from, currentSource, releaseSource: source } = await this.prepareDev({ kind: 'upgrade', version }, policy);
+    if (!from || !currentSource) throw new NativeClientError('无法确认当前原生安装。');
+    return { version, current: from, currentSource, source };
+  }
+
   async start(input: NativeStart): Promise<void> {
     await this.requireIdle();
     let op: NativeOp;
@@ -264,29 +347,8 @@ export class NativeRemote {
       op = { ...identity, kind: 'rollback', to: previous.version, releaseDir, snapshot: previous.snapshot,
         releaseSource: currentSource, targetSource };
     } else {
-      const { checks, artifacts } = await this.gather();
-      if (failed(checks)) throw new NativeClientError('主机预检未通过，请重新检查。');
-      const to = input.version;
-      const artifact = artifacts.find(item => item.version === to);
-      if (!artifact) throw new NativeClientError('找不到选定的开发版，请重新检查。');
-      if (input.kind === 'upgrade') {
-        const current = /^releases\/(.+)$/.exec(await this.output('readlink', '--', `${installDir}/current`) ?? '')?.[1];
-        if (!current || !parseHostVersion(current) || compareHostVersions(to, current) <= 0) throw new NativeClientError('升级需要一个比当前版本更新的开发版。');
-      }
-      const sidecar = `${artifact.path}.sha256`;
-      if (await this.output('sh', '-c', rootArtifactCheck, 'check-dev-artifact', artifact.path, sidecar, installDir) === undefined) {
-        throw new NativeClientError('开发包与校验文件必须由 root 掌控，且路径不得含符号链接或其他用户可写目录。');
-      }
-      const digest = await this.output('cat', '--', sidecar);
-      const match = /^([a-fA-F0-9]{64})(?:[ \t]+\*?([^\r\n]+))?$/.exec(digest ?? '');
-      if (!match || match[2] && match[2] !== artifact.file) throw new NativeClientError('开发版的 SHA-256 文件不存在或格式无效。');
-      const releaseDir = await this.deps.prepare(releases, { version: to, platform: artifact.platform, sha256: match[1].toLowerCase(), source: { type: 'dev', path: artifact.path } });
-      if (releaseDir !== `${releases}/${to}`) throw new NativeClientError('包准备结果与选定版本不符。');
-      const meta = json(await this.output('cat', '--', `${releaseDir}/.release.json`) ?? '');
-      this.checkCompatibility(meta, to);
-      const source = releaseSource(meta);
-      if (source?.type !== 'dev' || source.sha256 !== match[1].toLowerCase()) throw new NativeClientError('安装记录与开发包摘要不符。');
-      const candidate = { ...identity, to, releaseDir, releaseSource: source };
+      const { to, releaseDir, releaseSource } = await this.prepareDev(input);
+      const candidate = { ...identity, to, releaseDir, releaseSource };
       op = input.kind === 'install' ? { ...candidate, kind: 'install', remote: true } : { ...candidate, kind: 'upgrade' };
     }
     await this.launch(op);

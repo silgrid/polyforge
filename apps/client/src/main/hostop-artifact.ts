@@ -42,9 +42,12 @@ fs.renameSync('.release-install.json', '.release.json');`;
 
 const prepare = `set -eu
 umask 077
-root=$1 version=$2 platform=$3 digest=$4 source=$5 location=$6 proxy=$7 stamp=$8 version_pattern=$9 min_client=\${10}
+root=$1 version=$2 platform=$3 digest=$4 source=$5 location=$6 proxy=$7 stamp=$8 version_pattern=$9 min_client=\${10} verify_dev_bytes=\${11-}
 if [ -n "$min_client" ]; then
   [ "$(/usr/bin/id -u)" -gt 0 ] && [ "$(/usr/bin/id -ru)" = "$(/usr/bin/id -u)" ] || exit 45
+fi
+if [ -n "$verify_dev_bytes" ] && [ "$root" = /opt/polyforge/releases ]; then
+  [ "$(/usr/bin/id -u)" = 0 ] && [ "$(/usr/bin/id -ru)" = 0 ] || exit 45
 fi
 final="$root/$version"
 usable() {
@@ -70,8 +73,8 @@ if [ "$(id -u)" -eq 0 ] && [ "$root" = /opt/polyforge/releases ]; then
 fi
 if [ -e "$final" ] || [ -L "$final" ]; then
   [ -z "$min_client" ] || exit 45
-  installedMetadata
-  exit 0
+  # A new notification cannot use cached metadata as proof of the current developer archive bytes.
+  if [ -z "$verify_dev_bytes" ]; then installedMetadata; exit 0; fi
 fi
 mkdir -p -- "$root/.dl"
 [ "$(realpath -e -- "$root/.dl")" = "$root/.dl" ] || exit 45
@@ -87,6 +90,7 @@ else
 fi
 [ "$(stat -c %s -- "$stage/archive.partial")" -le 536870912 ] || exit 46
 (cd -- "$stage" && printf '%s  archive.partial\\n' "$digest" | sha256sum --check --status) || exit 47
+if [ -n "$verify_dev_bytes" ] && { [ -e "$final" ] || [ -L "$final" ]; }; then installedMetadata; exit 0; fi
 mkdir -- "$stage/release"
 env -u TAR_OPTIONS tar -xf "$stage/archive.partial" --keep-old-files --no-same-owner --no-same-permissions -C "$stage/release" || exit 48
 usable "$stage/release" || exit 48
@@ -101,7 +105,7 @@ installedMetadata`;
 
 /** Stages bytes on the trusted Linux host. Nothing is executed from an archive before its expected digest matches. */
 export async function prepareHostOpRelease(transport: HostOpTransport, releasesDir: string, artifact: HostOpArtifact,
-  ordinaryFirstInstall?: Readonly<{ minClient: string }>): Promise<string> {
+  ordinaryFirstInstall?: Readonly<{ minClient: string }>, verifyDevBytes?: 'verify-dev-bytes'): Promise<string> {
   const root = hostOpPath(releasesDir, 'releases directory');
   if (posix.basename(root) !== 'releases') throw new Error('invalid releases directory');
   if (!isHostVersion(artifact.version)) throw new Error('invalid artifact version');
@@ -109,6 +113,7 @@ export async function prepareHostOpRelease(transport: HostOpTransport, releasesD
   const source = artifact.source;
   const minClient = ordinaryFirstInstall?.minClient;
   if (ordinaryFirstInstall && (source.type !== 'channel' || !parseReleasePayloadVersion(minClient))) throw new Error('invalid ordinary install artifact');
+  if (verifyDevBytes && source.type !== 'dev') throw new Error('byte recheck requires a developer archive');
   if (!isHostOpSource({ type: source?.type, sha256: artifact.sha256 })) throw new Error('invalid artifact digest or source');
   const filename = `polyforge-host-${artifact.version}-${artifact.platform.replace('/', '-')}.tar`;
   const location = source.type === 'dev' ? hostOpPath(source.path, 'developer archive path') : urlArg(source.url, false);
@@ -116,14 +121,14 @@ export async function prepareHostOpRelease(transport: HostOpTransport, releasesD
   if (source.type === 'channel' && !new URL(location).pathname.endsWith(`/${filename}`)) throw new Error('invalid artifact URL');
   const proxy = source.type === 'channel' && source.proxy !== undefined ? urlArg(source.proxy, true) : '';
   const r = await transport.exec(['sh', '-c', prepare, 'hostop-prepare', root, artifact.version, artifact.platform, artifact.sha256,
-    source.type, location, proxy, stamp, releaseVersion.source, minClient ?? ''], null);
+    source.type, location, proxy, stamp, releaseVersion.source, minClient ?? '', ...(verifyDevBytes ? [verifyDevBytes] : [])], null);
   if (r.code === 45) throw new Error('native release already exists with different or unrecognized provenance, or cannot be published');
   if (r.code === 46) throw new Error('could not fetch native host archive');
   if (r.code === 47) throw new Error('native host archive digest mismatch');
   if (r.code === 48) throw new Error('invalid native host archive layout or metadata');
   if (r.code !== 0) throw new Error(`native host release preparation exited with ${r.code}`);
   let meta;
-  try { if (!minClient || r.stderr === '') meta = JSON.parse(r.stdout); } catch { /* rejected below */ }
+  try { if (!(minClient || verifyDevBytes) || r.stderr === '') meta = JSON.parse(r.stdout); } catch { /* rejected below */ }
   if (meta?.version !== artifact.version || meta.platform !== artifact.platform ||
       (minClient === undefined ? !isHostVersion(meta.minClient) : meta.minClient !== minClient) ||
       typeof meta.commit !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(meta.commit) ||
