@@ -10,28 +10,30 @@ export function keepLoadedHistory(previous: History, tail: History): History {
   const firstId = tail.entryIds[0];
   const overlap = firstId === undefined ? -1 : previous.entryIds.indexOf(firstId);
   if (tail.before !== previous.before && overlap < 0) return tail;
-  const prefix = previous.entryIds.slice(0, Math.max(0, overlap));
-  const keep = new Set(prefix);
+  const kept = keepRows(previous, Math.max(0, overlap));
   return {
     ...previous,
-    entryIds: [...prefix, ...tail.entryIds],
-    messages: [...previous.messages.filter(item => item.entryId && keep.has(item.entryId)), ...tail.messages],
-    tools: [...previous.tools.filter(item => keep.has(item.entryId)), ...tail.tools],
-    notices: [...(previous.notices ?? []).filter(item => keep.has(item.entryId)), ...tail.notices ?? []],
+    entryIds: [...kept.entryIds, ...tail.entryIds],
+    messages: [...kept.messages, ...tail.messages],
+    tools: [...kept.tools, ...tail.tools],
+    notices: [...kept.notices ?? [], ...tail.notices ?? []],
   };
 }
 
 /** The history before row `entryId` (「从此处编辑」 shows the session as it continues). */
 export function historyBefore(history: History, entryId: string): History {
   const at = history.entryIds.indexOf(entryId);
-  if (at < 0) return history;
-  const kept = new Set(history.entryIds.slice(0, at));
+  return at < 0 ? history : { ...history, ...keepRows(history, at) };
+}
+
+/** The first `count` rows of `history`, each message, call and notice as its own object; a message without a row goes. */
+function keepRows(history: History, count: number): Pick<History, 'entryIds' | 'messages' | 'tools' | 'notices'> {
+  const entryIds = history.entryIds.slice(0, count);
+  const kept = new Set(entryIds);
   return {
-    ...history,
-    entryIds: history.entryIds.slice(0, at),
+    entryIds,
     messages: history.messages.filter(item => item.entryId !== undefined && kept.has(item.entryId)),
     tools: history.tools.filter(item => kept.has(item.entryId)),
     notices: history.notices?.filter(item => kept.has(item.entryId)),
   };
 }
-
