@@ -195,6 +195,8 @@ reverts), 75 locked. Every writing verb holds the flock.
   snapshot did not have is removed), plus the site files pf-channel itself wrote. A pointer is restored only while its
   `manifest-<v>.json` and referenced files are still published.
 
+The offline native host fixture adds `bundle/linux-amd64` and `bundle/linux-arm64` on `release` and `rc` only. For a `schema: 1`, `kind: native-host` manifest the helper derives `<version>/polyforge-host-<version>-<platform-slug>.tar` under that series. Promote and revert check the digest; prune retains the tar with its manifest. Stage and `verify-tree` still do the signature and archive layout checks, not this helper. No `latest` alias is added. This is not wired into production publishing or rehearsal; Darwin depends on its packer and layout verifier.
+
 ### Stable "latest" URLs (owner 2026-12-03, lane LATEST)
 
 `https://dl.polyforge.silgrid.ai/channels/<release|rc|dev>/<mac|android|installer|base/amd64>/latest` answers **302**

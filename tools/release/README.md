@@ -30,7 +30,7 @@ $R/dev-release.sh full   --rehearsal --version 0.3.0-rc.5 --commit <sha>        
 
 ## 离线原生主机制品信封
 
-`native-envelope.mjs` 是维护者本地使用的独立工具（Node 24），不读取发布配置、不访问频道、不解包或执行归档里的程序，也不接入 `dev-release.sh` / `vm/lib/stage.mjs`。现有分组件 Bundle 的发布与信封不变。
+`native-envelope.mjs` 是维护者本地使用的独立工具（Node 24），不读取发布配置、不访问频道、不解包或执行归档里的程序，也不由 `dev-release.sh` 调用。现有分组件 Bundle 的发布与信封不变。
 
 将 `apps/workstation/bundle/native-package.mjs --unsigned` 的原生 `.tar` 放在受控的私有暂存目录，操作期间不修改。签名前从**可信的本地打包输出**取得该 tar 的 SHA-256（例如同一次受控打包写出的 `.sha256` 第一列；不信任随未知 tar 一起送来的 sidecar，也不从待签 tar 自行计算预期值）。两个命令都要明确传入选定的版本、平台、最低客户端版本、频道和事先钉定的 Ed25519 SPKI 公钥 PEM。`sign` 只从标准输入读私钥，并用钉定的公钥核对签名；不会覆盖既有输出。
 
@@ -47,6 +47,12 @@ node tools/release/native-envelope.mjs verify --tar "$tar" --envelope "$manifest
 - 输出文件是现有 `{key,payload,signature}` Ed25519 信封：`key` 仍为 `dev-<公钥 SPKI SHA-256 的前 16 位十六进制>`。签名覆盖原始 payload 字节。payload 恰有八个字段：`schema: 1`、`kind: "native-host"`、`channel`（`release` 或 `rc`）、`version`（正式版或 RC）、`published`（`YYYY-MM-DDTHH:MM:SSZ`）、`platform`（`linux/amd64` 或 `linux/arm64`）、`minClient`（Polyforge release payload 版本）、`sha256`（整个原始 tar 的 64 位小写十六进制摘要）。它不是旧 `bundle` 信封，不含组件、路径或信任配置。当前原生布局验证器不支持 Darwin。
 - 两个命令均用现有 `verifyNativeTar` 检查摘要、布局、树清单和归档元数据，再比对 `.release.json` 的版本、平台与 `minClient`。`verify` 先验签并核对所选频道和制品，再检查 tar，全部通过才向 stdout 输出原始 payload JSON（无换行）。没有无签名或旧格式回退；失败退出 1。
 - 客户端用既有 `openEnvelope` 和调用方钉定的频道公钥，期望 `kind: 'native-host'` 与所选版本，再检查 `schema`、平台、`minClient` 和摘要；归档仍须逐字节匹配摘要。此工具不决定频道路径、不接通安装入口。离线自测：`node --test tools/release/test/native-envelope.test.mjs`（测试依赖按仓库锁文件安装，钥匙只在内存或管道中）。
+
+### 离线暂存已签名的原生主机包
+
+在私有本地镜像副本上，`vm/lib/stage.mjs build` 的 `items.json` 可传入 `{"channel":"rc","version":"0.3.0-rc.5","items":[{"kind":"native-host","platform":"linux/amd64","minClient":"0.3.0-rc.4","file":"/path/host.tar","envelope":"/path/manifest.json"}]}`。传入匹配的 `--published` 和 `--key-name dev`、钉定的 `--public-key`；stdin 的现有签名接口仍用于频道索引，不重签原生信封。验过原始信封、摘要、布局及元数据后，原样写入 `manifest.json` 和 `manifest-<version>.json`，tar 位于 `dl/channels/<channel>/bundle/<platform-slug>/<version>/polyforge-host-<version>-<platform-slug>.tar`。文件大小只记在上传清单，不改签名 payload；`verify-tree` 复核原生 tar 和信封。
+
+此增量只支持 `release|rc` 的 Linux amd64/arm64。本地夹具覆盖 promote、验签验包、保留和回退；未接正式发布或 `test` 演练。Darwin 等其原生打包与验包支持合入再接。
 
 ## 发布 worktree（从提交发布，RELFLOW2，plan-repo §3 第 10 条、§4）
 
