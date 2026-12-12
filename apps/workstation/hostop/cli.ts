@@ -1,7 +1,7 @@
 import { OpError } from './operations.ts';
-import { snapshotName, versionName } from './linux.ts';
+import { snapshotName, versionName, type Account } from './linux.ts';
 
-export type CliArgs = { kind: 'root-setup'; account: string; remote: boolean } |
+export type CliArgs = { kind: 'root-setup'; expected: Account; remote: boolean } |
   { kind: 'request'; id: string; attempt: number; action: 'force' | 'cancel' } |
   { kind: 'uninstall'; id: string; from: string; client: string; resume: boolean } | {
   kind: 'install' | 'upgrade' | 'rollback'; id: string; to: string; client: string;
@@ -11,7 +11,7 @@ export type CliArgs = { kind: 'root-setup'; account: string; remote: boolean } |
 export function parseCli(argv: string[]): CliArgs {
   const invalid = (): never => { throw new OpError('hostop-invalid-arguments'); };
   const [kind, ...rest] = argv;
-  const allow = kind === 'root-setup' ? ['--account', '--remote'] : kind === 'install' ? ['--op', '--to', '--client', '--resume', '--port', '--remote'] :
+  const allow = kind === 'root-setup' ? ['--account', '--expected-uid', '--expected-home', '--remote'] : kind === 'install' ? ['--op', '--to', '--client', '--resume', '--port', '--remote'] :
     kind === 'upgrade' ? ['--op', '--to', '--client', '--resume'] : kind === 'rollback' ? ['--op', '--to', '--client', '--resume', '--snapshot'] :
     kind === 'request' ? ['--op', '--attempt', '--action'] :
     kind === 'uninstall' ? ['--op', '--from', '--client', '--resume'] : invalid();
@@ -26,9 +26,11 @@ export function parseCli(argv: string[]): CliArgs {
   }
   const remote = flags.has('--remote');
   if (kind === 'root-setup') {
-    const account = flags.get('--account');
-    if (!account || !/^[a-z_][a-z0-9_-]{0,31}$/.test(account)) return invalid();
-    return { kind, account, remote };
+    const name = flags.get('--account'), uid = flags.get('--expected-uid'), home = flags.get('--expected-home');
+    if (!name || name === 'root' || !/^[a-z_][a-z0-9_-]{0,31}$/.test(name) ||
+        !uid || !/^[1-9][0-9]{0,9}$/.test(uid) || Number(uid) >= 0xffffffff ||
+        !home || !/^\/(?:[A-Za-z0-9_][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(home)) return invalid();
+    return { kind, expected: { name, uid: Number(uid), home }, remote };
   }
   const id = flags.get('--op');
   if (!id || !/^[A-Za-z0-9_-]{1,96}$/.test(id)) return invalid();

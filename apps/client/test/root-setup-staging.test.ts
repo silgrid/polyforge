@@ -154,8 +154,14 @@ def lstat(path, *args, **kwargs):
 os.lstat = lstat
 os.getuid = os.geteuid = lambda: real_uid if scenario == "no-root" else 0
 os.uname = lambda: types.SimpleNamespace(sysname="Linux", machine="aarch64" if scenario == "wrong-platform" else "x86_64")
-pwd.getpwnam = lambda name: types.SimpleNamespace(pw_name="other" if scenario == "wrong-name" else name,
-    pw_uid=1001 if scenario == "wrong-uid" else 1000, pw_dir="/home/other" if scenario == "wrong-home" else "/home/installer")
+lookups = 0
+def fake_login(name, home):
+    global lookups
+    lookups += 1
+    return types.SimpleNamespace(pw_name="other" if scenario == "wrong-name" else name,
+        pw_uid=1001 if scenario == "wrong-uid" else 1000, pw_gid=0 if scenario == "wrong-gid" else 1000,
+        pw_dir="/home/other" if scenario == "wrong-home" or (scenario == "late-home" and lookups == 2) else home)
+pwd.getpwnam = lambda name: fake_login(name, "/home/installer")
 if scenario in ("digest", "redirect", "http-error", "timeout", "too-large", "curl-error"):
     def premature_tar(*args, **kwargs):
         print("premature archive open", file=sys.stderr)
@@ -165,14 +171,15 @@ if scenario in ("digest", "redirect", "http-error", "timeout", "too-large", "cur
 def fake_run(argv, **kwargs):
     assert sys.stdin.buffer.read() == b""
     if argv[0] != "/usr/bin/curl":
+        assert scenario != "late-home", "stale binding reached bundled setup"
         stage = pathlib.Path(argv[0]).parents[2]
         assert stage.parent == pathlib.Path(base) / "parent"
         assert stat_mode(stage) == 0o700 and stat_mode(stage / "archive.tar") == 0o600
         assert pathlib.Path(argv[0]).read_text() == "inert runtime fixture"
         assert pathlib.Path(argv[1]).read_text() == "inert hostop fixture"
         assert stat_mode(argv[0]) == 0o700 and stat_mode(argv[1]) == 0o600
-        assert argv[2:] == ["root-setup", "--account", "installer", "--remote"]
-        assert kwargs == dict(cwd="/", env=dict(PATH="/usr/sbin:/usr/bin:/sbin:/bin", HOME="/", LANG="C.UTF-8", SUDO_UID="1000"),
+        assert argv[2:] == ["root-setup", "--account", "installer", "--expected-uid", "1000", "--expected-home", sys.argv[-2], "--remote"]
+        assert kwargs == dict(cwd="/", env=dict(PATH="/usr/sbin:/usr/bin:/sbin:/bin", HOME="/", LANG="C.UTF-8", SUDO_UID="1000", SUDO_USER="installer"),
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return types.SimpleNamespace(returncode=2 if scenario == "call-fails" else 0)
     assert argv == ["/usr/bin/curl", "-q", "--silent", "--fail", "--proto", "=https", "--max-redirs", "0",
@@ -222,7 +229,7 @@ test('private HTTPS copy is verified before extracting and using only fixed stag
     writeFileSync(fixture, bytes, { mode: 0o644 });
     const result = spawnSync('/usr/bin/python3', ['-I', '-S', '-c', fetchHarness + program,
       dir, scenario, fixture, ...inputs], { ...(root && { uid: 65534, gid: 65534 }), cwd: '/',
-      env: { SUDO_UID: scenario === 'wrong-sudo' ? '1001' : '1000', https_proxy: 'https://fixture.invalid' },
+      env: { SUDO_UID: scenario === 'wrong-sudo' ? '1001' : '1000', SUDO_USER: scenario === 'wrong-sudo-user' ? 'other' : 'installer', https_proxy: 'https://fixture.invalid' },
       input: 'inert input fixture\n', encoding: 'utf8', timeout: 10_000 });
     assert.ifError(result.error);
     assert.deepEqual(readdirSync(anchor), ['unrelated']);
@@ -231,7 +238,7 @@ test('private HTTPS copy is verified before extracting and using only fixed stag
   const ok = await run(good, 'ok');
   assert.equal(ok.status, 0, ok.stderr);
   assert.equal(ok.stdout, 'fake download\n' + ok.receipt);
-  for (const scenario of ['no-root', 'wrong-name', 'wrong-uid', 'wrong-home', 'wrong-sudo', 'wrong-platform']) {
+  for (const scenario of ['no-root', 'wrong-name', 'wrong-uid', 'wrong-home', 'wrong-sudo', 'wrong-sudo-user', 'wrong-platform']) {
     const result = await run(good, scenario);
     assert.equal(result.status, 1, result.stderr);
     assert.equal(result.stdout, '');
@@ -244,6 +251,7 @@ test('private HTTPS copy is verified before extracting and using only fixed stag
   for (const [bytes, scenario, reason, sha256] of [
     [good, 'redirect', 'download failed'], [good, 'http-error', 'download failed'], [good, 'curl-error', 'download failed'],
     [good, 'timeout', 'download timed out'], [good, 'too-large', 'archive too large'], [good, 'call-fails', 'bundled root-setup failed'],
+    [good, 'late-home', 'staging account changed'],
     [good, 'digest', 'digest mismatch', digest(Buffer.from('other archive'))],
     [archive(dir, { link: true }), 'invalid', 'invalid native archive layout'],
     [archive(dir, { duplicate: true }), 'invalid', 'invalid native archive layout'],
@@ -272,8 +280,7 @@ if scenario == "copy-timeout":
     ticks = iter([0, 121])
     time.monotonic = lambda: next(ticks)
 fixture_home = sys.argv[-2]
-pwd.getpwnam = lambda name: types.SimpleNamespace(pw_name=name, pw_uid=1000 if scenario != "wrong-uid" else 1001,
-    pw_gid=1000 if scenario != "wrong-gid" else 0, pw_dir=fixture_home if scenario != "wrong-home" else "/other")
+pwd.getpwnam = lambda name: fake_login(name, fixture_home)
 real_popen = subprocess.Popen
 
 def simulated_drop(argv, **kwargs):
@@ -311,7 +318,7 @@ test('dev staging reads the one ordinary-owned archive, then verifies the privat
     const program = passwordArgv[10]!.replace('"/var/lib"', JSON.stringify(anchor));
     const result = spawnSync('/usr/bin/python3', ['-I', '-S', '-c', fetchHarness + devHarness + program,
       dir, scenario, 'unused-fixture', ...passwordArgv.slice(11)], {
-      ...(process.getuid!() === 0 && { uid, gid: uid }), cwd: '/', env: { SUDO_UID: scenario === 'wrong-sudo' ? '1001' : '1000' },
+      ...(process.getuid!() === 0 && { uid, gid: uid }), cwd: '/', env: { SUDO_UID: scenario === 'wrong-sudo' ? '1001' : '1000', SUDO_USER: scenario === 'wrong-sudo-user' ? 'other' : 'installer' },
       input: 'inert input fixture\n', encoding: 'utf8', timeout: 10_000,
     });
     assert.ifError(result.error);
@@ -323,7 +330,7 @@ test('dev staging reads the one ordinary-owned archive, then verifies the privat
   assert.equal(ok.status, 0, ok.stderr);
   assert.equal(ok.stdout, 'fake identity drop\n' + ok.receipt);
 
-  for (const scenario of ['no-root', 'wrong-uid', 'wrong-home', 'wrong-sudo', 'wrong-gid', 'wrong-platform']) {
+  for (const scenario of ['no-root', 'wrong-uid', 'wrong-home', 'wrong-sudo', 'wrong-sudo-user', 'wrong-gid', 'wrong-platform']) {
     const result = run(good, scenario);
     assert.equal(result.status, 1, result.stderr);
     assert.equal(result.stdout, '');
@@ -334,6 +341,7 @@ test('dev staging reads the one ordinary-owned archive, then verifies the privat
     assert.equal(result.stdout, 'fake identity drop\n');
     assert.equal(result.stderr, `root-setup: ${reason}\n`);
   };
+  failure(good, 'staging account changed', 'late-home');
   failure(good, 'development archive copy timed out', 'copy-timeout');
   const alias = join(source, 'same-file.tar');
   linkSync(path, alias);

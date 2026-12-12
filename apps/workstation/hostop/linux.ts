@@ -155,11 +155,16 @@ function requireSetupExecutable(file: string) {
   } catch { denied('hostop-admin-prerequisite-unavailable'); }
 }
 
-async function verifySetupAccount(account: Account, lookup: typeof nssAccount) {
-  for (const key of [account.name, String(account.uid)]) {
-    const actual = await lookup(key);
-    if (actual.name !== account.name || actual.uid !== account.uid || actual.home !== account.home) denied('hostop-root-account-mismatch');
-  }
+async function verifySetupAccount(expected: Account, lookup: typeof nssAccount) {
+  const matches = (actual: Account) => actual.name === expected.name && actual.uid === expected.uid && actual.home === expected.home;
+  const byName = await lookup(expected.name);
+  if (!matches(byName) || !matches(await lookup(String(expected.uid)))) denied('hostop-root-account-mismatch');
+  return byName;
+}
+
+export async function resolveApprovedSetupAccount(expected: Account, caller: { uid?: string; name?: string }, lookup = nssAccount) {
+  if (expected.uid === 0 || caller.uid !== String(expected.uid) || caller.name !== expected.name) denied('hostop-root-account-mismatch');
+  return verifySetupAccount(expected, lookup);
 }
 
 async function verifySetupHome(account: Account, run: Command) {

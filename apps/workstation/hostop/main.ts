@@ -1,7 +1,7 @@
 import { lstatSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { parseCli } from './cli.ts';
-import { accountPaths, linuxPlatform, lookupAccount, nssAccount, requireRootControlled, rootSetup, versionName } from './linux.ts';
+import { accountPaths, linuxPlatform, lookupAccount, requireRootControlled, resolveApprovedSetupAccount, rootSetup, versionName } from './linux.ts';
 import { OpError, runLifecycle } from './operations.ts';
 import { claimHostOp, readHostOp, requestHostOp } from './state.ts';
 import { retireStep, runUninstall } from './uninstall.ts';
@@ -12,11 +12,10 @@ async function main(argv: string[]) {
   if (process.platform !== 'linux' || uid === undefined) throw new OpError('hostop-platform-unsupported');
   const args = parseCli(argv);
   if (args.kind === 'root-setup') {
-    if (uid !== 0) throw new OpError('hostop-root-required');
+    if (uid !== 0 || process.geteuid?.() !== 0) throw new OpError('hostop-root-required');
     requireRootControlled(process.execPath);
     requireRootControlled(process.argv[1]);
-    const account = await nssAccount(args.account);
-    if (account.uid === 0 || (process.env.SUDO_UID !== undefined && process.env.SUDO_UID !== String(account.uid))) throw new OpError('hostop-root-account-mismatch');
+    const account = await resolveApprovedSetupAccount(args.expected, { uid: process.env.SUDO_UID, name: process.env.SUDO_USER });
     await rootSetup(account, args.remote);
     return 0;
   }
