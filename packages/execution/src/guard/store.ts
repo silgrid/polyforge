@@ -16,7 +16,8 @@ export class Store {
   }
 
   tickets(): string[] {
-    return readdirSync(this.#root, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name);
+    return readdirSync(this.#root, { withFileTypes: true })
+      .filter(e => e.isDirectory() && !e.name.includes('.quarantined.')).map(e => e.name);
   }
 
   ledger(wi: string): LedgerEntry[] {
