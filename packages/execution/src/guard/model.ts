@@ -25,7 +25,7 @@ export type StepEnded = {
 export type Tool = 'sync' | 'publish' | 'merge';
 export type ToolStarted = { kind: 'tool.started'; tool: Tool; step?: string };
 export type ToolDone = { kind: 'tool.done'; tool: Tool; cause?: string; result?: unknown };
-export type Change = Decision | StepStarted | StepEnded | ToolStarted | ToolDone | { kind: 'run.resumed' } | { kind: 'run.settings'; settings: FrozenSettings };
+export type Change = Decision | StepStarted | StepEnded | ToolStarted | ToolDone | { kind: 'run.resumed'; settings?: FrozenSettings } | { kind: 'run.settings'; settings: FrozenSettings };
 export type FrozenSettings = Record<string, unknown>;
 type Opened = { kind: 'run.opened'; lane: LaneSnapshot; settings: FrozenSettings };
 export type LedgerEntry = { seq: number; at: string; change: Opened | Change };
@@ -41,6 +41,10 @@ export interface Run extends Expect {
   awaiting: 'butler' | 'session' | 'tool' | 'owner' | null;
   session?: string;
   tool?: Tool;
+}
+
+export function returnedToDraft(run: Run): boolean {
+  return run.status === 'needs_owner' && run.awaiting === null;
 }
 
 export function project(wi: string, previous: Run | undefined, entry: LedgerEntry): Run {
@@ -60,7 +64,8 @@ export function project(wi: string, previous: Run | undefined, entry: LedgerEntr
   }
   if (change.kind === 'run.resumed') {
     if (run.status !== 'needs_owner') throw new Error('Run is not parked');
-    return { ...run, status: 'active', awaiting: 'butler', round: run.round + 1 };
+    if (returnedToDraft(run) && !change.settings) throw new Error('A fresh claim is required');
+    return { ...run, settings: change.settings ?? run.settings, status: 'active', awaiting: 'butler', round: run.round + 1 };
   }
   if (run.status === 'needs_owner' && change.kind === 'decision' && change.action === 'fail') run.awaiting = 'butler';
   else if (run.status !== 'active') throw new Error(`Run is ${run.status}`);
@@ -115,7 +120,11 @@ export function project(wi: string, previous: Run | undefined, entry: LedgerEntr
           break;
         case 'park':
           run.status = 'needs_owner';
-          run.awaiting = 'owner';
+          run.awaiting = change.target ? null : 'owner';
+          if (change.target) {
+            run.step = change.target;
+            run.rework = 0;
+          }
           break;
         case 'done': case 'fail':
           run.status = change.action;

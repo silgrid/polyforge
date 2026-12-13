@@ -5,7 +5,7 @@ import { claimJudgement, type CapabilityFacts, type ReadyItem } from '@polyforge
 import type { ProjectSettings } from '@polyforge/settings';
 import { topics, type Bus, type Cursor, type Event } from '@polyforge/events';
 import type { Mailbox, Message as Mail } from '@polyforge/messaging';
-import type { Guard } from '../guard/index.ts';
+import { returnedToDraft, type Guard } from '../guard/index.ts';
 
 type Row = { item: Pick<ReadyItem['item'], 'id' | 'project' | 'bundle_name' | 'priority' | 'created_at'>; claim: ReadyItem['claim'] };
 type Wake = { kind: string; wi?: string; data: unknown };
@@ -40,7 +40,7 @@ export function projectButler(options: ButlerOptions) {
   const wiTopic = topics.wi(hub, project);
   const mailTopic = topics.mailbox(address);
   const butlerTopic = topics.butler(hub, project);
-  const runs = () => guard.list().filter(run => run.lane.project === project);
+  const runs = () => guard.list().filter(run => run.lane.project === project && !returnedToDraft(run));
   const listeners = new Map<string, () => void>();
   const pending = new Map<string, Wake>();
   const submitted = new Set<string>();
@@ -143,6 +143,7 @@ export function projectButler(options: ButlerOptions) {
       const { kind, data } = event;
       const change = data as { status?: string; cause?: string };
       if (['step.started', 'step.handed_off', 'step.ended', 'step.overtime'].includes(kind)) session(event);
+      if (kind === 'run.opened' || kind === 'run.resumed') ready.delete(wi);
       if (kind === 'run.decided' && (change.status === 'done' || change.status === 'fail')) {
         unlisten(topics.run(hub, wi));
         void refresh();

@@ -5,7 +5,8 @@ import { cleanupDispatch, conciseRule, type Dispatch, type Start, type StepAcces
 import { modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
 import type { ProjectSettings as Project } from '@polyforge/settings';
 import type { workflow } from '@polyforge/workflow';
-import type { Guard, Run } from '../guard/index.ts';
+import { write } from '@polyforge/kernel';
+import { returnedToDraft, type Guard, type Run } from '../guard/index.ts';
 import { CapsuleJSON } from '../gitops/layout.ts';
 import { EventTaskWIPNotApplied } from '../gitops/index.ts';
 import { frozenLane, type Repo, type Snapshot } from './snapshot.ts';
@@ -13,7 +14,7 @@ import type { ToolInputs, ToolOptions, ToolPrincipal } from './index.ts';
 
 export type ProjectSettings = Pick<Project, 'models' | 'step'>;
 export type Claim = {
-  project: string; lane: string; slug?: string; pin?: LanePin; settings: ProjectSettings; seq?: number; content?: string;
+  project: string; lane: string; slug?: string; pin?: LanePin; settings: ProjectSettings; seq?: number; content?: string; goal?: string;
   repos: { name: string; source: string; target: string; branch?: string; adopt?: string; wip?: string }[];
 };
 type Issued = Pick<Dispatch, 'env' | 'stepAgent' | 'commandPath' | 'stationPath'> & {
@@ -99,11 +100,38 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
   const jobs = new Map<string, Promise<Run & { lane: Snapshot }>>();
   const key = (wi: string) => `${hub}/${wi}`;
   const release = (wi: string) => guard.slots.release('job', key(wi));
+  function freezeText(dir: string, claim: Claim) {
+    write(join(dir, 'work-item.md'), Buffer.from(claim.content ?? ''), 0o644);
+    write(join(dir, 'work-item.goal'), Buffer.from(claim.goal ?? ''), 0o644);
+  }
+  // Keep the intent outside the published capsule. A new holder must never replay the prior session's close.
+  const intent = (wi: string) => join(root, '.reclaim', wi);
+  const pending = (run: Run) => existsSync(intent(run.wi)) && readFileSync(intent(run.wi), 'utf8') === String(run.round);
+  async function reacquire(run: Run, signal?: AbortSignal) {
+    const { wi } = run;
+    if (!options.claim || !options.pin) throw new Error('Claim service unavailable');
+    const claim = await options.claim(wi, signal);
+    await options.pin(wi, frozenLane(run.lane).lane_pin);
+    freezeText(join(root, wi), claim);
+    return claim.settings;
+  }
+  guard.onReclaim(async run => pending(run) ? reacquire(run) : undefined);
   async function claimRun(wi: string, signal?: AbortSignal) {
     if (!wi || wi === '.' || wi === '..' || wi.includes('/')) throw new Error('Invalid work item');
     const open = guard.list().find(r => r.wi === wi);
-    if (open && open.status !== 'active') return open as Run & { lane: Snapshot };
+    if (open && open.status !== 'active' && !returnedToDraft(open)) return open as Run & { lane: Snapshot };
     await guard.slots.acquire('job', key(wi), signal);
+    if (open && returnedToDraft(open)) {
+      try {
+        return await guard.reclaim(wi, async run => {
+          if (!pending(run)) {
+            if (!await options.canReclaim?.(wi)) throw new Error('Replan requires a ready ticket');
+            write(intent(wi), Buffer.from(String(run.round)), 0o600);
+          }
+          return reacquire(run, signal);
+        }) as Run & { lane: Snapshot };
+      } catch (error) { release(wi); throw error; }
+    }
     if (open) return open as Run & { lane: Snapshot };
     try {
       if (!options.claim || !options.snapshot || !options.pin) throw new Error('Claim service unavailable');
@@ -117,7 +145,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
       } else {
         const claim = await options.claim(wi, signal);
         const { header, pin } = await options.snapshot(claim.lane, join(dir, 'lane'), claim.pin);
-        if (claim.content !== undefined) writeFileSync(join(dir, 'work-item.md'), claim.content);
+        freezeText(dir, claim);
         const checkout = await guard.checkout(wi, signal);
         try {
           const previous = checkout?.run && frozenLane(checkout.run.lane);
@@ -172,7 +200,8 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     const { header } = frozenLane(run.lane);
     const spec = header.steps.find(s => s.id === step);
     if (!spec?.brief || !['session', 'tool:sync'].includes(spec.run)) throw new Error(`Unknown session step: ${step}`);
-    const last = guard.ledger(wi).map(e => e.change).findLast(c => c.kind === 'step.started' && c.step === step);
+    const last = guard.ledger(wi).map(e => e.change).findLast(c =>
+      (c.kind === 'step.started' && c.step === step) || (c.kind === 'run.resumed' && c.settings));
     const previous = last?.kind === 'step.started' ? last.session : undefined;
     if (resume && !previous) throw new Error('No previous session');
     const cwd = join(root, wi);
