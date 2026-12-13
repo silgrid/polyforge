@@ -20,8 +20,6 @@ export interface HubEnvSource {
   commandPath(): string;
   /** the directory of the station's own pf ("" = unknown) */
   pfDir: string;
-  /** the Python interpreter resolved at the station's start (PF_PYTHON) */
-  python: string;
   /** this Cell's name (Go d.profile(); "" = the default Cell) */
   profile: string;
   /** this Cell's AIHub server as configured (PF_CELL_SERVER) */
@@ -43,7 +41,7 @@ export function hubStepEnv(src: HubEnvSource): StepEnv {
   return {
     commandPath: src.commandPath(),
     pfDir: src.pfDir,
-    python: src.python,
+    python: '',
     hub: src.profile === '' ? DefaultProfile : src.profile,
     hubServer: src.server,
     deployEnv: deployEnvPath(src),
