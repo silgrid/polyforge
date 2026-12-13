@@ -188,6 +188,27 @@ for (const harness of ['pi', 'claude'] as const) {
   });
 }
 
+test('the step deadline counts time before delivery for silence but not for a live tool', async t => {
+  const { options, cwd, events } = fixture(t);
+  let feed!: (line: string) => void;
+  options.adapters.pi = { available: async () => true, async start(input) {
+    feed = input.onRecord!;
+    return { async prompt() {}, async abort() {}, close() {} };
+  } };
+  options.limits = { silenceWindowMs: 2000, toolWindowMs: 2000, stepTimeoutMs: 0 };
+  const service = sessions(options);
+  const { id } = await service.start(principal, { harness: 'pi', cwd, profile });
+  t.after(() => service.stop(principal, { id }));
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  await service.deliver(principal, { id, text: 'hold' });
+  t.mock.timers.tick(1750);
+  assert.equal(service.deadlineCause(id, 1999), undefined);
+  assert.equal(service.deadlineCause(id, 2000), 'harness_silent');
+  feed('{"type":"tool_execution_start","toolCallId":"t","toolName":"bash"}');
+  assert.equal(service.deadlineCause(id, 2000), undefined);
+  assert.ok(!events.includes(`session/${id}:step.ended`));
+});
+
 test('a supervised live step projects only work and ends once with the provider cause', { timeout }, async t => {
   const { options, cwd } = fixture(t);
   const causes: unknown[] = [];
@@ -220,10 +241,12 @@ test('a supervised live step projects only work and ends once with the provider 
     feed('{"type":"agent_end","messages":[{"role":"assistant","stopReason":"error","errorMessage":"429 Too Many Requests"}]}');
     t.mock.timers.tick(1000);
     assert.deepEqual(causes, ['rate_limited']);
+    assert.equal(service.deadlineCause(id, 3400), 'rate_limited');
     assert.equal(service.progress(id), undefined);
     assert.equal(service.hosts.has(id), false);
     await service.stop(principal, { id });
     assert.equal(closed, true);
+    assert.equal(service.deadlineCause(id, 3400), undefined);
     assert.equal(causes.length, 1);
     assert.ok(service.history(principal, { id }).rows.some(row => row.kind === 'message' && row.message.text === '429 Too Many Requests'));
   } finally { await service.stop(principal, { id }); }

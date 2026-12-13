@@ -221,6 +221,25 @@ test('project exclusivity arbitrates concurrent opens and resumes, not other pro
   await g.apply('a', { kind: 'run.resumed' });
 });
 
+test('a supervision verdict at the lane deadline ends the step once, before overtime', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const calls: unknown[] = [];
+  const { g, events } = await fixture(t, {
+    deadlineCause(session, ms) { calls.push([session, ms]); return 'tool_hung'; },
+    async stop(_, session) { calls.push(session); },
+  });
+  const steps = [{ id: 'build', run: 'session', budget: '2s' }];
+  await g.open('w', { ...lane, header: { ...lane.header, steps } }, {});
+  await g.apply('w', { kind: 'step.started', session: 's', step: 'build' });
+  t.mock.timers.tick(2000);
+  await tick();
+  t.mock.timers.tick(60000);
+  await tick();
+  assert.deepEqual(calls, [['s', 2000], 's']);
+  assert.deepEqual(events.slice(2), ['step.ended']);
+  assert.deepEqual(g.ledger('w').at(-1)?.change, { kind: 'step.ended', session: 's', cause: 'tool_hung' });
+});
+
 test('step budget overrides host timeout; an ended session cannot time out its successor', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const stopped: string[] = [];
