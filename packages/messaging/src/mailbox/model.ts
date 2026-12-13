@@ -10,6 +10,7 @@ export type Content = {
 export type Message = Project & Content & {
   id: string;
   from: Address;
+  by?: string;
   to: LocalAddress;
   at: string;
   read: boolean;

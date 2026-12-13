@@ -3,9 +3,12 @@
 `@polyforge/messaging` exports `createMailbox({state, bus, projectOf, deliver})`.
 Construct once per station, with the station events bus. `projectOf(sessionId)` looks up
 its `{hub, project}` including stopped sessions. Bind `deliver` to the session service:
-`input => sessions.deliver(principal, input)`. After `sessions.resume`, await
-`service.resume(id)` **before** the first new prompt. Accepted messages are marked read;
-failed delivery leaves them queued and sends a separate notice to the project butler.
+sample `sessions.hosts.get(input.id)?.status().running` before awaiting
+`sessions.deliver(principal, input)` and return `'queued'` if busy, otherwise void.
+Forward `session.row` events to `service.sessionRow(sessionId, event)`: only a user
+`message_end` with the original `requestId` confirms delivery. After `sessions.resume`,
+await `service.resume(id)` **before** the first new prompt to replay unconfirmed mail
+using the same ids. Failed delivery sends a separate notice to the project butler.
 
 Bind trusted identity and project at assembly: `service.for({kind:'butler'}, scope)`
 returns a `Mailbox`. `butlerAddress(scope)` is `butler:<hub>/<project>`. Only the user
@@ -23,6 +26,20 @@ Do not expose the service's resume or bus snapshot hooks as step operations.
   Butler arrivals publish `msg.to.butler` with the message, other arrivals
   `msg.received`; `msg.ack` carries `{id}`. Acknowledge handled messages so a reset
   can pick up outstanding work. The durable source is `mailbox/<escaped-address>.jsonl`.
+
+## Station lookups
+
+`service.questions(scope, wi)` selects unread owner cards for one ticket. The user
+can reply to a specific card via `ack`. `service.answer(scope, run, text, by)` records
+the writer supplied by the station and sends verbatim to the current session,
+or answers the latest open card for the ticket
+when there is no session. With neither, it addresses the project butler.
+Only the caller can resume a parked run; a message does not change execution state.
+
+`service.message(scope, id)` also finds acknowledged messages after restart.
+`service.ownerMessage(hub, id, project?)` returns the guard's `{from:'owner', wi}`
+only for an owner's words with a ticket reference, including remote replies.
+These are internal station methods, not step operations.
 
 ## Project conversations
 
