@@ -33,7 +33,8 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
       clean = req.clean_pause === true;
       return json({});
     }
-    if (uri.endsWith('/session-verify')) return json({ matches: true, status: paused ? 'paused' : 'running', clean_pause: clean });
+    if (uri.endsWith('/session-verify')) return json({ matches: true, status: paused ? 'paused' : 'running', clean_pause: clean,
+      current_fingerprint: '0123456789abcdef' });
     if (uri.endsWith('/session-attach')) {
       paused = false;
       return json({ claim: {}, work_item: item });
@@ -113,6 +114,9 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
 
   await call('/jobs/wi_local/pause', {});
   assert.equal(clean, true);
+  const retained = (await call('/status')).jobs.find((job: { work_item_id: string }) => job.work_item_id === item.id);
+  assert.equal(retained.status, 'paused');
+  assert.equal(retained.session_fingerprint, '0123456789abcdef');
   const input = { answer_text: 'continue', answered_by: 'usr_root' };
   const door = await call('/jobs/wi_local/answer', input);
   assert.equal(door.status, 'parked');
