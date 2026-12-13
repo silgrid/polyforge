@@ -152,15 +152,31 @@ for (const scenario of select('all').filter(s => s.name !== 'linear')) {
         break;
       }
       case 'develop': {
-        decide('next', 'review', step('build', 'fast'));
+        const build = step('build', 'fast');
+        const d = decide('next', 'review', build);
+        const stamp = { ...s.evidence[0], unit: 'u', repo: 'project', argv: ['sh', 'unit'] };
+        const head = execFileSync('git', ['rev-parse', 'W1^'], { cwd: fixture.repo, env: fixture.env, encoding: 'utf8' }).trim();
+        const red = { ...stamp, id: 'r', label: 'unit-red', expect: 'fail', exit: 1, heads: { project: { head } } };
+        s.evidence.push(red, { ...stamp, id: 'g', label: 'unit-green', expect: 'pass' });
+        d.evidence.push('r', 'g');
+        run.lane.header.lane = 'develop';
+        run.lane.header.steps[0].owes.push({ evidence: 'unit-red' });
+        s.save().checks[0].rows.push({ owe: 'evidence:unit-red', status: 'stale' });
         advance('review', 'sync'); tool('sync');
         decide('next', 'publish', step('verify', 'plan-light'));
         tool('publish'); tool('merge'); s.merge(); decide('done', undefined, step('wrap'));
-        corrupt = () => { s.evidence[2].heads.project.head = 'stale'; };
+        corrupt = () => { red.exit = 0; };
       }
     }
     const verify = () => check(inspectRun(fixture.repo, { W1: s.save(), ...(second && { W2: second.save() }) }, events));
     verify();
+    if (scenario.name === 'develop') {
+      const proof = s.evidence.find(e => e.step === 'verify');
+      const previous = proof.heads;
+      proof.heads = { project: { head: 'stale' } };
+      assert.throws(verify, assert.AssertionError);
+      proof.heads = previous;
+    }
     corrupt();
     assert.throws(verify, assert.AssertionError);
   });

@@ -4,6 +4,7 @@ import { cpSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRepo } from './repo.mjs';
 import { startHub } from './hub.mjs';
+import { ticketClient } from './tickets.mjs';
 import { localForge } from './forge.mjs';
 import { inspectRun, rows } from './inspect.mjs';
 
@@ -27,9 +28,9 @@ export function prepare(world, fixture) {
   return { root, tickets, dispatch, lane: world.lane, workspace: fixture.env.HOME, forge: localForge(fixture) };
 }
 
-export function observe(tools, guard, tickets, events) {
+function observe(mounted, guard, tickets, events) {
   return async (principal, path, input, signal) => {
-    const result = await tools.call(principal, path, input, signal);
+    const result = await mounted.call(principal, `socket POST ${path}`, { body: input, signal });
     if (path === '/run/check') {
       const { wi, step } = input;
       const seq = guard.get(wi).seq;
@@ -40,10 +41,12 @@ export function observe(tools, guard, tickets, events) {
   };
 }
 
-export function assemble(setup, services, tickets, events) {
+export async function assemble(setup, services, tickets, events) {
+  const { scenario } = await import('../../../apps/station/src/faces/scenario.ts');
+  const { toolOps } = await import('../../../packages/contract/src/ops/tools.ts');
   const { root, workspace, forge, dispatch } = setup;
   const { scenarioTools, options, workflow, factory, version } = services;
-  const { lanes } = workflow({ workspace, factory, version });
+  const { lanes, handbook } = workflow({ workspace, factory, version });
   const tools = scenarioTools({
     ...options, root, forge, snapshot: lanes.snapshot,
     dispatch(wi, step, round, hub) {
@@ -51,8 +54,9 @@ export function assemble(setup, services, tickets, events) {
       return { ...issued, env: { ...issued.env, ...dispatch(wi, step) } };
     },
   });
-  const call = observe(tools, options.guard, tickets, events);
-  return { tools, call };
+  const mounted = scenario({ bus: services.bus, mailbox: services.mailbox, tools, toolOps });
+  const call = observe(mounted, options.guard, tickets, events);
+  return { tools, call, handbook };
 }
 
 export async function interrupt(worker, { env, root, point, header }, events) {
@@ -82,7 +86,13 @@ export async function replay({ world, check }, n, path, runtime) {
       const tickets = Object.fromEntries(setup.tickets.map(wi => [wi, {
         dir: join(setup.root, wi), checks: [], messages: [], comments: [],
       }]));
-      await runtime.run({ setup, hub, repo: fixture.repo, env: fixture.env, events, tickets, world, path });
+      const client = ticketClient(hub, runtime.runner, tickets);
+      for (const wi of setup.tickets) client.create(wi);
+      await runtime.run({ setup, hub, client, repo: fixture.repo, env: fixture.env, events, tickets, world, path });
+      for (const wi of setup.tickets) {
+        const item = JSON.parse(await client.getWorkItemRaw(wi));
+        tickets[wi].comments = item.comments;
+      }
       const artifacts = inspectRun(fixture.repo, tickets, events);
       writeFileSync(join(path, 'items.json'), JSON.stringify(artifacts.items, null, 2));
       await (await import(check)).default(artifacts);

@@ -84,7 +84,18 @@ export function session(ctx, start, { label = start.step, exit = 0, missing = fa
   assert.ok(check, `no check after ${step} handoff`);
   assert.deepEqual(check.rows.map(r => r.owe), owes.map(item =>
     typeof item === 'string' ? item : Object.entries(item)[0].join(':')));
-  assert.deepEqual(check.rows.map(r => r.status), owes.map(() => missing ? 'missing' : 'ok'));
+  for (const row of check.rows) {
+    if (step === 'build' && row.owe === 'evidence:unit-red' && row.status === 'stale') {
+      const stamp = { session: start.session, step, round: handoff.round, repo, unit: 'u' };
+      const red = ctx.evidence(wi, { ...stamp, label: 'unit-red', expect: 'fail' }).one();
+      const green = ctx.evidence(wi, { ...stamp, label: 'unit-green', expect: 'pass', exit: 0, head: handoff.heads[repo].head }).one();
+      assert.ok(red.exit > 0 && red.head !== green.head);
+      assert.deepEqual(red.argv, green.argv);
+      const clone = run.lane.repos[0].dir;
+      assert.equal(git(clone, 'rev-parse', `${green.head}^`), red.head);
+      ctx.ledger(wi).decision({ seq: decisions[0].seq }).cites([red.id, green.id]);
+    } else assert.equal(row.status, missing ? 'missing' : 'ok');
+  }
   const decision = decisions[0];
   assert.ok(decision, `no decision after ${step}`);
   const head = handoff.heads[repo].head;

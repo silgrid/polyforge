@@ -3,7 +3,7 @@
 只给测试装配使用。框架自测在仓库根目录运行，使用本地 Go 工具链、Node 内置模块、Git 和 Linux 的 loopback netns。先备好仓库的 Go 构建输入（包括 `make webui-build` 生成的嵌入文件）与模块缓存，再运行：
 
 ```sh
-GOWORK=off GOPROXY=off bash tools/netns-run.sh node --test tools/scenario/test/*.test.mjs
+GOWORK=off GOPROXY=off bash tools/netns-run.sh node --conditions=source --test tools/scenario/test/*.test.mjs tools/scenario/test/tools.test.ts
 ```
 
 不启 station，不调用模型。测试把 `./cmd/aihub`、`./test/fakepi` 构建到临时目录，剧本测试中 `pf` 只是记参数的临时程序。没有宿主配置或账号前置条件。
@@ -17,7 +17,9 @@ node tools/scenario/run.mjs --scenario line --times 1
 
 `cases/` 子目录名即场景名。`linear` 顺序、`missing` 缺项补交、`back` 返工、`limit` 超限、`ask` 问人、`line` 红灯放行、`stuck` 无交接、`restart` 重启、`parallel` 同仓并发、`develop` 工厂正常路径。三轮中 limit、ask、line、restart 必须全过，其余至少两次；任何一组不足，进程退出 1。每次调用新建临时结果目录，逐轮打印路径，`result.json` 留退出码和错误，不用重试覆盖失败。
 
-正式回放只走隔离 station 的真实管家会话。以 `bash tools/netns-run.sh` 包裹上面的命令，先确保 Go 构建输入已备好。`stationRuntime(startStation)` 为整批构建测试 AIHub 和 fakepi；每次 `replay` 单独起停 AIHub、创建和清理夹具，调用 `startStation` 时交入本轮工作空间、胶囊根、仓库、测试 Hub、步骤派发和观察容器。`station.run` 只接收环境扰动（答复、中断），结束或失败均先 `station.stop`，再清轮次资源。`check.mjs` 在执行结束后单独检查产物。
+正式回放只走隔离 station 的真实管家会话。以 `bash tools/netns-run.sh` 包裹上面的命令，先确保 Go 构建输入已备好。`stationRuntime(startStation)` 为整批构建测试 AIHub 和 fakepi；每次 `replay` 单独起停 AIHub、创建和清理夹具，调用 `startStation` 时交入本轮工作空间、胶囊根、仓库、测试 Hub、步骤派发和观察容器。`station.run` 只接收环境扰动（答复、中断），返回实际完成的管家响应次数；没有响应或没有可检查产物则失败。结束或失败均先 `station.stop`，再清轮次资源。`check.mjs` 在执行结束后单独检查产物。
+
+`lib/tickets.mjs` 经仓库已有的 live-test 客户端在临时项目 `scenario` 创建真实工单；`W1`、`W2` 是本轮别名，`tickets[别名].id` 记录实际票号。`pendingwrites.decisionWrites` 使用本轮 `client`，检查时从 AIHub 重读评论，不信任内存副本。只有测试客户端接收临时文件路径；模型、步骤不接触它。`assemble` 挂场景授权表，返回工具、调用入口和与快照同源的 `handbook`，不注册生产路径。
 
 当前分支尚无可接的隔离 station/session 启动器，命令逐轮报未执行、退出 1。自测和任何直接注入的 turn 都不算正式回放，不能用合成产物或外部代答放行。
 
