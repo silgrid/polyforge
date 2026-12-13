@@ -229,6 +229,7 @@ type w348Host struct {
 	logf    *os.File
 	logPath string
 	wait    chan error
+	mapped  []w348WS
 	// stationEnv is added to the environment of the station w348LaunchWithPlans starts (a crash point)
 	stationEnv []string
 }
@@ -260,12 +261,14 @@ func (h *w348Host) cellConfigPath(profile string) string {
 
 func (h *w348Host) writeHost(server, apiKey string, maxJobs int, ws []w348WS) string {
 	h.t.Helper()
+	h.mapped = append(h.mapped, ws...)
 	return w348WriteFile(h.t, h.hostConfigPath(),
 		w348ConfigText(server, apiKey, h.sock, "usr_root", maxJobs, 0, ws, ""))
 }
 
 func (h *w348Host) writeCell(profile, server, apiKey string, cellMax int, ws []w348WS) string {
 	h.t.Helper()
+	h.mapped = append(h.mapped, ws...)
 	return w348WriteFile(h.t, h.cellConfigPath(profile),
 		w348ConfigText(server, apiKey, "", "usr_root", 0, cellMax, ws, ""))
 }
@@ -1522,8 +1525,26 @@ func w348StartWithPlans(t *testing.T, h *w348Host, plans, workflowsDir string) {
 		"--pi-bin", filepath.Join(binDir, "fakepi"),
 		"--claude-bin", "/nonexistent/claude-test-guard",
 	}
-	// Both hubs' project directories are siblings under this test's temporary root.
 	workspace := filepath.Dir(h.dataDir)
+	state := filepath.Join(h.dataDir, "station")
+	// The station authorizes session directories by registration, not by hub mapping.
+	// Shared directories have one entry, and a restart must use the original state.
+	if h.wait == nil {
+		seen := map[string]bool{}
+		rows := []map[string]string{}
+		for _, ws := range h.mapped {
+			path := w348Physical(t, ws.path)
+			if !seen[path] {
+				seen[path] = true
+				rows = append(rows, map[string]string{"path": path, "name": filepath.Base(path), "addedAt": time.Now().UTC().Format(time.RFC3339)})
+			}
+		}
+		registry, err := json.Marshal(map[string]any{"version": 1, "workspaces": rows})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w348WriteFile(t, filepath.Join(state, "workspaces.json"), string(registry))
+	}
 	t.Cleanup(func() {
 		if !t.Failed() {
 			return
@@ -1552,7 +1573,7 @@ func w348StartWithPlans(t *testing.T, h *w348Host, plans, workflowsDir string) {
 		"XDG_CONFIG_HOME=" + h.xdg,
 		fakepiTestPIDEnv + "=" + os.Getenv(fakepiTestPIDEnv),
 		"PF_STATION_PI=" + filepath.Join(binDir, "fakepi"),
-		"PF_STATION_STATE=" + filepath.Join(h.dataDir, "station"),
+		"PF_STATION_STATE=" + state,
 		"PF_STATION_WORKSPACE=" + workspace,
 		"FAKEPI_PLANS=" + plans,
 		"GIT_AUTHOR_NAME=pf-e2e",
@@ -1798,6 +1819,7 @@ func TestKill9DuringDrainRestoresEffectiveAndPending(t *testing.T) {
 // every scenario using it also runs a Cell through the retired table.
 func w348WriteCellWithModel(t *testing.T, h *w348Host, profile, server, apiKey string, cellMax int, ws []w348WS) string {
 	t.Helper()
+	h.mapped = append(h.mapped, ws...)
 	return w348WriteFile(t, h.cellConfigPath(profile),
 		w348ConfigText(server, apiKey, "", "usr_root", 0, cellMax, ws, "[model]\nsource = \"shared-default\""))
 }
