@@ -46,13 +46,16 @@ function load(path: string, scope?: Section) {
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
   }
+  let doc: ReturnType<typeof parse> | undefined;
   try {
-    const doc = parse(text);
+    doc = parse(text);
     if (scope) selectPolicies(doc.config, scope);
     checkConfig(doc.config);
     return doc;
   } catch (error) {
-    throw new Error(`${(error as Error).message} in ${path}`);
+    if (!(error instanceof Error)) throw error;
+    const line = 'key' in error && typeof error.key === 'string' && doc?.lineOf(error.key);
+    throw new Error(`${error.message}${line ? ` at line ${line}` : ''} in ${path}`);
   }
 }
 

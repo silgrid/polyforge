@@ -80,8 +80,12 @@ export type Snapshot<T> = Version & { value: T };
 type Check = (value: unknown, key: string) => void;
 type Schema<T> = { [K in keyof T]-?: Check };
 
+function invalid(key: string, reason = 'Invalid config.toml', hint = ''): never {
+  throw Object.assign(new Error(`${reason}: ${key}${hint}`), { key });
+}
+
 function requireValue(ok: boolean, key: string) {
-  if (!ok) throw new Error(`Invalid config.toml: ${key}`);
+  if (!ok) invalid(key);
 }
 
 function table(value: unknown, key: string): asserts value is Record<string, unknown> {
@@ -93,7 +97,9 @@ function fields<T>(schema: Schema<T>, ...required: (keyof T & string)[]): Check 
     table(value, path);
     for (const key of required) requireValue(Object.hasOwn(value, key), `${path}.${key}`);
     for (const [key, v] of Object.entries(value)) {
-      requireValue(Object.hasOwn(schema, key), `${path}.${key}`);
+      if (!Object.hasOwn(schema, key)) {
+        invalid(`${path}.${key}`, 'Invalid config.toml', ` (allowed: ${Object.keys(schema).join(', ')})`);
+      }
       schema[key as keyof T](v, `${path}.${key}`);
     }
   };
@@ -111,7 +117,7 @@ function named(valid: (key: string) => boolean, check: Check): Check {
 
 function list(check: Check, nonempty = false): Check {
   return (value, key) => {
-    if (!Array.isArray(value) || (nonempty && !value.length)) throw new Error(`Expected list: ${key}`);
+    if (!Array.isArray(value) || (nonempty && !value.length)) invalid(key, 'Expected list');
     value.forEach((v, i) => check(v, `${key}[${i}]`));
   };
 }
