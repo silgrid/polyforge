@@ -17,7 +17,7 @@ import {
   renderSection, resolveRefs, stepHandoffs, type Header, type Labels, type Op,
 } from '@polyforge/pf-engine/stepcall';
 import { headingNames } from '../../src/stepcall/handoff.ts';
-import { repoRoot } from './xvalkit.ts';
+import { repoRoot } from '../../../../conformance/xvalkit.mts';
 
 const T = { timeout: 60_000 };
 

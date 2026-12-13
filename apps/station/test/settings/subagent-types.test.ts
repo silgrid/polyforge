@@ -10,7 +10,7 @@ import { after, test } from 'node:test';
 import type { Catalog } from '@polyforge/contract';
 import { readConfig, createSubagentSettings } from '@polyforge/settings/service';
 import { idleAdapter as claude } from './settings-requests.ts';
-import { HttpError } from '../../src/http.ts';
+import { PfError } from '@polyforge/kernel';
 import { createStation } from '../../src/station.ts';
 import { settingsStation } from './settings-station.ts';
 
@@ -43,12 +43,12 @@ const reviewer = {
   piTools: ['read', 'grep'], claudeTools: ['Read', 'Grep', 'Glob'],
 };
 
-async function refusal(promise: Promise<unknown>): Promise<HttpError> {
+async function refusal(promise: Promise<unknown>) {
   try {
     await promise;
   } catch (error) {
-    assert.ok(error instanceof HttpError, String(error));
-    return error;
+    assert.ok(error instanceof PfError, String(error));
+    return { status: error.httpStatus, message: error.detail, extra: JSON.parse(error.extra?.text ?? '{}') };
   }
   assert.fail('expected a refusal');
 }

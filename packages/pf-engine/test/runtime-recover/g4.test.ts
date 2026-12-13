@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import { loadState, type jobRecord } from '@polyforge/pf-engine/runtime/state';
 import { readHub, writeHub } from './testdata/filehub.ts';
 import { alive, assertExactlyOnce, journalOf, records, setup, station, teardown, type Scene } from './stationrig.ts';
-import { frozenGo } from '../frozengo.ts';
+import { frozenGo } from '../../../../conformance/frozengo.mts';
 
 const statePath = (sc: Scene): string => join(sc.dir, 'data', 'runtime-state.json');
 

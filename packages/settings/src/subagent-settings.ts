@@ -12,7 +12,7 @@ import type { SubagentModel } from '../../session/src/pi-extensions/subagents/se
 import { moveAside, readSmallFile, writeFileAtomic } from './state-file.ts';
 import { compileClaudeAgents, publishClaudeAgents, readTypes, typesNameDefault, typesSnapshot, writeType } from '../../session/src/subagent-types.ts';
 import type { TypesListing } from '../../session/src/subagent-types.ts';
-import { errorText } from '@polyforge/kernel';
+import { errorText, PfError } from '@polyforge/kernel';
 
 /**
  * 设置 → Harness → 子代理: the owner's subagent settings, one section per harness (`/api/settings/subagents`).
@@ -309,14 +309,14 @@ export function createSubagentSettings({ state, dataRoot, pf, cwd, catalog, clau
     /** SA3: saves or deletes a custom type (subagent-types.ts `writeType`), then republishes; the snapshot. */
     async writeType(input: Record<string, unknown>, verify: () => void) {
       verify();
-      if (!dataRoot) throw new HttpError(409, unsupported);
+      if (!dataRoot) throw new PfError('HTTP-409', unsupported);
       const result = writing.then(async () => {
         verify();
         let done: ReturnType<typeof writeType>;
         try {
           done = writeType(dataRoot, input);
         } catch (error) {
-          if (error instanceof HttpError) throw error;
+          if (error instanceof PfError) throw error;
           throw new HttpError(503, '无法保存自定义类型。');
         }
         const { rows } = load(path);

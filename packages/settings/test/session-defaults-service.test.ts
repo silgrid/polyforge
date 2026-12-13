@@ -148,7 +148,7 @@ test('standalone Effort follows the catalog default in settings and is checked a
   const requested = service.initialOptions('pi')?.requested;
   assert.deepEqual(requested, { effort: 'high' });
   const resume = () => service.adapters.pi.start({ id: 'existing', cwd: state, stateDir: state, requested, access: undefined, onExit: noop, onEvent: noop });
-  await assert.rejects(resume(), { status: 409 });
+  await assert.rejects(resume(), { httpStatus: 409, code: 'HTTP-409' });
   assert.deepEqual(configured.splice(0), [{}]);
   assert.equal(closed, 1);
   activeModel = standard;
@@ -163,7 +163,7 @@ test('standalone Effort follows the catalog default in settings and is checked a
   assert.deepEqual(stale.effortOptions.map(option => option.value), ['', 'off', 'high']);
   assert.match(stale.effortOptions.at(-1)!.label, /已保存，当前不可用/);
   assert.match(stale.effortDescription, /更改或清除/);
-  await assert.rejects(saveEffort('high'), { status: 409 });
+  await assert.rejects(saveEffort('high'), { httpStatus: 409, code: 'HTTP-409' });
   await saveEffort('');
   assert.equal(service.initialOptions('pi')?.requested, undefined);
 });
@@ -188,9 +188,9 @@ test('Claude rechecks saved Effort against the catalog in the session directory 
   const requested = service.initialOptions('claude')?.requested;
   assert.deepEqual(requested, { effort: 'high' });
   const resume = () => service.adapters.claude.start({ id: 'existing', cwd: sessionCwd, stateDir: state, requested, access: undefined, onExit: noop, onEvent: noop });
-  await assert.rejects(resume(), { status: 409 });
+  await assert.rejects(resume(), { httpStatus: 409, code: 'HTTP-409' });
   sessionCatalog = null;
-  await assert.rejects(resume(), { status: 409 });
+  await assert.rejects(resume(), { httpStatus: 409, code: 'HTTP-409' });
   assert.deepEqual(launched, []);
   sessionCatalog = { defaultModel: { id: model.id }, models: [model] };
   await resume();

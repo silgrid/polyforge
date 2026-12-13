@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { engineDownText, engineRetryMs } from '@polyforge/execution';
-import { later, stop } from './fixtures/teardown.ts';
+import { later, stop } from '../../../test/fixtures/teardown.ts';
 
 const T = { timeout: 120_000 };
 const service = fileURLToPath(new URL('..', import.meta.url));

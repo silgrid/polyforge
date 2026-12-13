@@ -3,8 +3,9 @@ import type { ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { stripVTControlCharacters } from 'node:util';
-import { HttpError, record } from '../../../apps/station/src/http.ts';
-import type { Data } from '../../../apps/station/src/http.ts';
+import { object as record } from '@polyforge/contract';
+import { failure } from './errors.ts';
+import type { Data } from './errors.ts';
 
 export const maxClaudeLoginRequestBytes = 4 * 1024;
 const maxInputBytes = 2048;
@@ -130,7 +131,7 @@ export class ClaudeAccount {
   get(owner: string, id: unknown) {
     this.revokeInactive();
     const login = this.login;
-    if (!login || login.id !== id || login.owner !== owner) throw new HttpError(404, '未找到此次 Claude 登录。');
+    if (!login || login.id !== id || login.owner !== owner) throw failure(404, '未找到此次 Claude 登录。');
     return snapshot(login);
   }
 
@@ -138,21 +139,21 @@ export class ClaudeAccount {
     this.revokeInactive();
     const { action, id, input } = body;
     const fields = action === 'start' ? ['action'] : action === 'cancel' ? ['action', 'id'] : ['action', 'id', 'input'];
-    if (Object.keys(body).some(key => !fields.includes(key))) throw new HttpError(400, 'Claude 登录请求包含不支持的字段。');
+    if (Object.keys(body).some(key => !fields.includes(key))) throw failure(400, 'Claude 登录请求包含不支持的字段。');
     if (action === 'start') return this.start(owner);
-    if (action !== 'input' && action !== 'cancel') throw new HttpError(400, '不支持此 Claude 登录操作。');
+    if (action !== 'input' && action !== 'cancel') throw failure(400, '不支持此 Claude 登录操作。');
     const login = this.login;
-    if (!login || login.id !== id || login.owner !== owner) throw new HttpError(404, '未找到此次 Claude 登录。');
+    if (!login || login.id !== id || login.owner !== owner) throw failure(404, '未找到此次 Claude 登录。');
     if (action === 'cancel') {
       this.stop(login, 'cancelled', '已取消 Claude Code 登录。');
       await login.closed;
       return snapshot(login);
     }
     if (typeof input !== 'string' || /[^ -~]/.test(input) || input.length > maxInputBytes) {
-      throw new HttpError(400, '授权码须为一行可打印字符，最多 2048 字节。');
+      throw failure(400, '授权码须为一行可打印字符，最多 2048 字节。');
     }
     if (login.state !== 'running' || !login.link || login.inputCount >= 4 || login.submitted || !login.child.stdin?.writable) {
-      throw new HttpError(409, 'Claude Code 当前不接受登录输入。');
+      throw failure(409, 'Claude Code 当前不接受登录输入。');
     }
     login.inputCount++;
     if (input.length) {
@@ -167,11 +168,11 @@ export class ClaudeAccount {
     const current = this.login;
     if (current && !current.exited) {
       if (current.state === 'running' && current.owner === owner) return snapshot(current);
-      throw new HttpError(409, '另一次 Claude Code 登录仍在进行。');
+      throw failure(409, '另一次 Claude Code 登录仍在进行。');
     }
     if (current) this.forget(current);
     const binary = this.select();
-    if (!binary) throw new HttpError(503, unavailable);
+    if (!binary) throw failure(503, unavailable);
     const env = cli();
     // The owner completes browser authorization for this attempt.
     delete env.CLAUDE_CODE_OAUTH_REFRESH_TOKEN;

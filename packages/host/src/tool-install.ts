@@ -1,10 +1,10 @@
 import { object as record } from '@polyforge/contract';
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
-import { errorText, parseProcStat, redactedTail, urlCredentials, type Mask } from '@polyforge/kernel';
+import { StepFailure, readCapped, messageOf, parseProcStat, redactedTail, urlCredentials, type Mask } from '@polyforge/kernel';
 export { redactedTail, urlCredentials, type Mask };
 
 // What the host's on-demand tool installs and long checks share (gh in github.ts, Pi and Claude Code in harnesses.ts,
@@ -13,22 +13,10 @@ export { redactedTail, urlCredentials, type Mask };
 // short and long child processes (a long one in its own process group, its pid recorded so the next station can kill
 // a leftover), and the redacted tail of a tool's output.
 
-/** A step's failure: `message` is the page's one line, `detail` what 「复制详情」 copies, `reason` a route's fixed code. */
-export class StepFailure extends Error {
-  // Plain fields: the station runs with Node's type stripping, which has no parameter properties.
-  readonly reason: string;
-  readonly detail?: string;
-  constructor(reason: string, message: string, detail?: string) {
-    super(message);
-    this.reason = reason;
-    this.detail = detail;
-  }
-}
 export function fail(reason: string, message: string, detail?: string): never {
   throw new StepFailure(reason, message, detail);
 }
 
-export const messageOf = (error: unknown) => errorText(error).split('\n')[0].slice(0, 300);
 export const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 export const seconds = (ms: number) => ms >= 60_000 && ms % 60_000 === 0 ? `${ms / 60_000} 分钟` : `${Math.round(ms / 1000)} 秒`;
 
@@ -71,22 +59,6 @@ export const proxyKeys = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_prox
 export function passEnv(env: NodeJS.ProcessEnv, base: NodeJS.ProcessEnv, keys: readonly string[]): NodeJS.ProcessEnv {
   for (const key of keys) if (base[key]) env[key] = base[key];
   return env;
-}
-
-/** A response body whole, or undefined (the body cancelled) once it exceeds `limit` bytes; rejects as the stream does. */
-export async function readCapped(body: ReadableStream<Uint8Array> | null, limit: number): Promise<Buffer | undefined> {
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  const reader = body?.getReader();
-  for (let chunk = await reader?.read(); chunk && !chunk.done; chunk = await reader!.read()) {
-    size += chunk.value.byteLength;
-    if (size > limit) {
-      await reader!.cancel();
-      return;
-    }
-    chunks.push(chunk.value);
-  }
-  return Buffer.concat(chunks, size);
 }
 
 const notHttps = (response: Response, url: string) => !response.ok || !response.body || new URL(response.url || url).protocol !== 'https:';
@@ -175,22 +147,6 @@ export async function download(request: typeof fetch, url: string, file: string,
     if (total.aborted) fail('download-failed', `下载 ${name} 超过 ${seconds(downloadMs)}没有完成，已中止（${said()}）。`, detail);
     fail('download-failed', networkReason(`下载 ${name}`, error, downloadMs, origin.host), detail);
   } finally { clearTimeout(timer); }
-}
-
-/** A short command's end: its exit (null when it did not exit), its output, and whether its time limit killed it. */
-export type Ran = { code: number | null; stdout: string; stderr: string; timedOut: boolean; error?: string };
-
-/** Runs `file` (no shell, cwd `/`), killed with SIGKILL after `timeoutMs`; never rejects. */
-export function runFile(file: string, args: string[], { timeoutMs, signal, env, maxBuffer = 64 * 1024 }:
-  { timeoutMs: number; signal?: AbortSignal; env: NodeJS.ProcessEnv; maxBuffer?: number }): Promise<Ran> {
-  return new Promise(resolve => {
-    execFile(file, args, { env, cwd: '/', timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer, signal }, (error, stdout, stderr) => {
-      const failed = error as (NodeJS.ErrnoException & { code?: number | string | null; killed?: boolean }) | null;
-      resolve({ code: failed ? (typeof failed.code === 'number' ? failed.code : null) : 0, stdout: String(stdout ?? ''),
-        stderr: String(stderr ?? ''), timedOut: Boolean(failed?.killed && failed.name !== 'AbortError'),
-        ...(failed ? { error: messageOf(failed) } : {}) });
-    });
-  });
 }
 
 /**
