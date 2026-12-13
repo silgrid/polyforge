@@ -1,4 +1,4 @@
-import { api, decode, type GoType } from '@polyforge/contract/host';
+import { api, decode } from '@polyforge/contract/host';
 import { WrappedError } from '@polyforge/kernel';
 import type { Op } from '../context.ts';
 
@@ -10,11 +10,10 @@ export interface FileNoteListInput {
   state?: string;
 }
 
-const Page: GoType<api.RunNotesList> = api.RunNotesList;
 
 function pageOf(b: Buffer | null, what: string): api.RunNotesList {
   try {
-    return decode(Page, (b ?? Buffer.alloc(0)).toString('utf8')) ?? { notes: [], tickets: [] };
+    return decode(api.RunNotesList, (b ?? Buffer.alloc(0)).toString('utf8')) ?? { notes: [], tickets: [] };
   } catch (e) {
     throw new WrappedError(what + ': ', e);
   }
