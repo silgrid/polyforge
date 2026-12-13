@@ -1,13 +1,13 @@
 import { accessSync, constants, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { dataDir, defaultConfigPath, moveAside, readSmallFile, writeFileAtomic } from '@polyforge/settings';
-import { matchWorkspace } from '@polyforge/contract';
+import { matchWorkspace, object as record } from '@polyforge/contract';
 import type { Binding, BindingConflict, BuiltinState, CellRef, HubState, InitResult, Principal, Workspace, WorkspaceIndex } from '@polyforge/contract';
 import { GoRawJSON, PfError } from '@polyforge/kernel';
 import type { DefaultHubIdentity } from '@polyforge/contract';
 import { contains } from '@polyforge/settings/service';
 import { mapLimited, profileName as profilePattern, projectName as projectPattern } from './data-scope.ts';
-import { pfHttpError, PfRefusal, settled } from '@polyforge/contract/host';
+import { pfStatus, PfRefusal, settled } from '@polyforge/contract/host';
 import type { Pair, WorkspaceActivity, WorkspaceScope } from './workspace-index.ts';
 
 type Data = Record<string, unknown>;
@@ -21,10 +21,6 @@ export interface WorkspaceSource {
   init(path: string, profile: string | null): Promise<unknown>;
   project(profile: string, project: string): Promise<unknown>;
   projects(profile: string): Promise<unknown>;
-}
-
-function record(value: unknown): Data | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Data : undefined;
 }
 
 function problem(status: number, detail: string, extra?: Data) {
@@ -478,7 +474,7 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
     if (!(error instanceof PfRefusal)) return error;
     const taken = takenBy(error.detail, profile);
     if (taken) return problem(409, conflictText(taken), { conflicts: [taken] });
-    return pfHttpError(error, error.detail, { extra: { source: 'pf' } });
+    return problem(pfStatus(error), error.detail, { source: 'pf', ...(error.code && { code: error.code }) });
   }
 
   /**

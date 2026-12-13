@@ -2,7 +2,8 @@ import { apiKeysCreate, usersCreate, usersList } from './verbs/admin/ops.ts';
 import { hubRows } from './cells.ts';
 import { failure as problem, isProfile, record, profileOf, type Accounts, type Data, type ReadInput, type WriteInput as Change } from './service/accounts.ts';
 import type { Principal } from '@polyforge/contract';
-import { jsonOf, pfHttpError, PfRefusal, settled } from '@polyforge/contract/host';
+import { jsonOf, PfRefusal, settled } from '@polyforge/contract/host';
+import { rejected } from './service/accounts.ts';
 import { readWhoami, userIdPattern, whoamiOf, whoamiUnsupported } from './projects.ts';
 import { apiKeysList, apiKeysRevoke, machinesList, machinesPrimary } from './verbs/admin/ops.ts';
 
@@ -51,9 +52,9 @@ function failure(result: PfRefusal, write: boolean) {
   if (result.declined) {
     const text = result.code === 'AUTH-403' ? usersText.notAdmin : result.code === 'CORE-404' ? usersText.missing
       : result.code === 'CORE-400' ? usersText.invalid : `pf 拒绝了请求${result.code ? `（${result.code}）` : ''}。`;
-    return pfHttpError(result, text, { write, extra });
+    return rejected(result, text, { write, extra });
   }
-  return pfHttpError(result, write ? usersText.writeUnknown : '无法读取用户。', { write, extra });
+  return rejected(result, write ? usersText.writeUnknown : '无法读取用户。', { write, extra });
 }
 
 const refusedInput = (message: string) => problem(400, message, { ok: false, outcome: 'refused' });
@@ -98,7 +99,7 @@ export function createUsers({ pf, cwd, registry: registryRead, builtin }: Accoun
       const who = whoamiOf(result);
       if ('me' in who) return { ...base, me: { id: who.me.id, displayName: who.me.displayName, kind: who.me.kind, admin: who.me.admin } };
       if ('missing' in who) return { ...base, issue: { error: whoamiUnsupported } };
-      return { ...base, issue: result instanceof PfRefusal ? { error: failure(result, false).message, ...(result.code ? { code: result.code } : {}),
+      return { ...base, issue: result instanceof PfRefusal ? { error: failure(result, false).detail, ...(result.code ? { code: result.code } : {}),
         detail: result.reason() } : { error: '无法识别此 AIHub 返回的账号信息。' } };
     }));
     verify();

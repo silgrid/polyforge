@@ -57,7 +57,7 @@ test('the seven rows are registered and nothing else', T, (t) => {
   assert.throws(() => registerHubs(router, { registry: h.reg, stampSessionWriter: null }), /already has a handler/);
 });
 
-test('G2: X-PF-Profile reaches the second Cell; a token routes by claims.cell; unknown and runtime-less Cells are DAEMON-404', T, async (t) => {
+test('X-PF-Profile reaches the second Cell; a token routes by claims.cell; unknown and runtime-less Cells are DAEMON-404', T, async (t) => {
   const h = await host(t);
   assert.equal((await h.call('GET', '/jobs/wi_1/overrides', user('second'))).text, '"second"\n');
   assert.equal((await h.call('GET', '/jobs/wi_1/overrides', user(''))).text, '"default"\n');
@@ -91,7 +91,7 @@ test('G2: X-PF-Profile reaches the second Cell; a token routes by claims.cell; u
   assert.equal(JSON.parse(broken.text).detail, 'Cell "broken" has no live runtime: load failure: bad file — nothing was sent to any other Cell');
 });
 
-test('G6: a step or task token on a Host write row, the /aihub proxy or a Cell config write is DAEMON-403 before the handler', T, async (t) => {
+test('a step or task token on a Host write row, the /aihub proxy or a Cell config write is DAEMON-403 before the handler', T, async (t) => {
   const h = await host(t);
   const rows: [string, string, unknown][] = [
     ['GET', '/profiles', undefined],
@@ -185,7 +185,7 @@ test('O-a: the cell op\'s Host sequence runs in-process — verify-key, then POS
   assert.equal(coreOf(def.hubRef).pendingKey, 'k-new');
 });
 
-test('the proxy stamps a session memory create with the routed Cell\'s writer by default (E1\'s writerstamp)', T, async (t) => {
+test('the proxy stamps a session memory create with the routed Cell\'s writer by default', T, async (t) => {
   const h = testHost(t);
   const router = new Router({ hubs: h.reg });
   registerHubs(router, { registry: h.reg }); // the production wiring: no stamp handed in
@@ -198,7 +198,7 @@ test('the proxy stamps a session memory create with the routed Cell\'s writer by
   assert.equal(h.def.hub.forwards.length, 1);
 });
 
-test('E5-1/E5-2: the texts that named deleted verbs name what replaces them', T, async (t) => {
+test('the texts that named deleted verbs name what replaces them', T, async (t) => {
   const h = await host(t);
   const res = await h.call('POST', '/profiles', user(''), { profile: 'nofile' });
   assert.equal(res.status, 404);

@@ -36,6 +36,26 @@ async function fixture(t: TestContext, world: Record<string, any>) {
   return { ...served, hubs, post, get: (path: string) => served.raw(path) };
 }
 
+test('management views keep metadata, enforce origin and pass through AIHub refusals', async t => {
+  const f = await fixture(t, { cells: registryRows(['team', 'serving'], ['public', 'serving']), hubs: {
+    team: hub('usr_admin', { primary: 'desktop' }), public: hub('usr_zhang'),
+  } });
+  const view = (name: string, profile = 'team') => f.get(`${api}/list?profile=${profile}&view=${name}`);
+  assert.deepEqual((await view('keys')).body.keys, [{ id: 'tok_a', user_id: 'usr_admin', project_id: null, revoked_at: null }]);
+  assert.deepEqual((await view('machines')).body, { primary_machine_id: 'desktop', machines: [{ id: 'laptop', operator_id: 'usr_admin', stale: false }] });
+  for (const [name, change] of [['keys', { action: 'revoke', id: 'tok_a' }], ['machines', { action: 'primary', machine: 'laptop' }]] as const) {
+    assert.equal((await view(name, 'public')).status, 403);
+    const before = f.hubs.calls().length;
+    assert.equal((await f.post({ profile: 'team', ...change }, {})).status, 403);
+    assert.equal(f.hubs.calls().length, before);
+    const denied = await f.post({ profile: 'public', ...change });
+    assert.deepEqual([denied.status, denied.body.outcome, denied.body.code], [403, 'refused', 'AUTH-403']);
+    assert.deepEqual((await f.post({ profile: 'team', ...change })).body, { ok: true });
+  }
+  assert.equal((await view('machines')).body.primary_machine_id, 'laptop');
+  assert.equal((await view('keys')).body.keys[0].revoked_at, '2026-01-02');
+});
+
 test('who the key is on each serving Cell: an admin, a writer, an old AIHub without whoami; a Cell not running is not asked', { timeout: 30_000 }, async t => {
   const f = await fixture(t, {
     cells: registryRows(['team', 'serving'], ['public', 'degraded'], ['broken', 'invalid'], ['legacy', 'serving']),

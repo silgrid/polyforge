@@ -7,9 +7,9 @@ import type {
 import { hubRows, serverUrl } from './cells.ts';
 import { failure as problem, isProfile, record, profileOf, type Accounts, type Data, type ReadInput, type WriteInput as Change } from './service/accounts.ts';
 import type { Principal } from '@polyforge/contract';
-import { jsonOf, pfHttpError, PfRefusal, settled } from '@polyforge/contract/host';
+import { jsonOf, PfRefusal, settled } from '@polyforge/contract/host';
 import type { OpContext } from './verbs/admin/ops.ts';
-import { isProject } from './service/accounts.ts';
+import { isProject, rejected } from './service/accounts.ts';
 import { PfError, GoRawJSON } from '@polyforge/kernel';
 
 const listTimeoutMs = 30_000;
@@ -239,17 +239,16 @@ function failure(action: Action, result: PfRefusal) {
   const text = refusalText(action, result);
   if (text === projectsText.unsupported) extra.unsupported = true;
   if (result.declined) {
-    return pfHttpError(result, text ?? `pf 拒绝了请求${result.code ? `（${result.code}）` : ''}。`,
+    return rejected(result, text ?? `pf 拒绝了请求${result.code ? `（${result.code}）` : ''}。`,
       { write, extra, ...(text === projectsText.unsupported ? { status: 501 } : {}) });
   }
-  return pfHttpError(result, write ? projectsText.writeUnknown : text ?? '无法读取项目信息。', { write, extra });
+  return rejected(result, write ? projectsText.writeUnknown : text ?? '无法读取项目信息。', { write, extra });
 }
 
 function issueOf(action: Action, result: PfRefusal): ProjectsIssue {
   const error = failure(action, result);
-  return { reason: error.extra.unsupported ? 'unsupported' : 'unavailable', error: error.message,
-    ...(typeof error.extra.code === 'string' ? { code: error.extra.code } : {}),
-    ...(typeof error.extra.detail === 'string' ? { detail: error.extra.detail } : {}) };
+  return { reason: error.detail === projectsText.unsupported ? 'unsupported' : 'unavailable', error: error.detail,
+    ...(result.code && { code: result.code }), detail: result.reason() };
 }
 
 function byStatusThenName(a: ProjectRow, b: ProjectRow): number {

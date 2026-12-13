@@ -136,7 +136,6 @@ deep	apps/station/src/station.ts	packages/session/src/pi-steer.ts
 deep	apps/station/src/station.ts	packages/session/src/pi-worktree.ts
 deep	apps/station/src/station.ts	packages/session/src/session-skills.ts
 deep	apps/station/src/station.ts	packages/session/src/store.ts
-deep	apps/station/src/station.ts	packages/workspace/src/workspaces.ts
 deep	apps/station/src/workflows.ts	packages/pf-core/src/workflow/index.ts
 deep	apps/station/src/workflows.ts	packages/session/src/adapters/types.ts
 deep	apps/station/test/engine/live.test.ts	packages/pf-station/src/watch/index.ts
@@ -375,7 +374,6 @@ deep	packages/hub/src/cells/proxy.ts	packages/execution/src/step/index.ts
 deep	packages/hub/src/cells/proxy.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/hub/src/cells/proxy.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/hub/src/cells/registry.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/hub/src/cells/registry.ts	packages/workspace/src/layout/index.ts
 deep	packages/hub/src/cells/reload.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/hub/src/cells/routes.ts	packages/pf-station/src/jobs/body.ts
 deep	packages/hub/src/config/cellcfg.ts	packages/pf-core/src/gostd/filepath.ts
@@ -416,21 +414,12 @@ deep	packages/hub/src/verbs/admin/ops.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/hub/src/verbs/admin/projects.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/hub/src/verbs/admin/repos.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/hub/src/verbs/fleet/ops.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/hub/test/aihub-client.test.ts	packages/contract/scripts/gen-contract.ts
-deep	packages/hub/test/aihub-live.test.ts	packages/contract/scripts/gen-contract.ts
 deep	packages/hub/test/cells/harness.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/hub/test/cells/heartbeat.test.ts	packages/pf-engine/src/runtime/state/index.ts
-deep	packages/hub/test/cells/helpers-b.ts	packages/execution/src/step/writerstamp.ts
-deep	packages/hub/test/cells/lanebind.test.ts	packages/execution/src/step/index.ts
-deep	packages/hub/test/cells/lanebind.test.ts	packages/execution/test/step/fixtures.ts
-deep	packages/hub/test/cells/lanebind.test.ts	packages/pf-engine/src/stepcall/index.ts
 deep	packages/hub/test/cells/lanebind.test.ts	packages/pf-station/src/jobs/index.ts
-deep	packages/hub/test/cells/machine.test.ts	packages/workspace/src/layout/index.ts
 deep	packages/hub/test/cells/proxy.test.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/hub/test/config-cellcfg.test.ts	packages/settings/test/config-helpers.ts
 deep	packages/hub/test/config-liveconfig.test.ts	packages/settings/test/config-helpers.ts
-deep	packages/hub/test/machinesign.test.ts	packages/contract/scripts/gen-contract.ts
-deep	packages/hub/test/machinesign.test.ts	packages/pf-core/scripts/gen-b3-vectors.ts
 deep	packages/hub/test/pendingwrites/crash.test.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/hub/test/pendingwrites/crash.test.ts	packages/pf-engine/src/stepcall/index.ts
 deep	packages/hub/test/pendingwrites/crash.test.ts	packages/pf-engine/test/stepcall/xvalkit.ts
@@ -1373,18 +1362,14 @@ edge	hub	packages/hub/src/cells.ts	execution	packages/execution/src/engine-state
 edge	hub	packages/hub/src/cells/core.ts	workflow	packages/pf-core/src/workflow/index.ts
 edge	hub	packages/hub/src/cells/drain.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	hub	packages/hub/src/cells/files.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	hub	packages/hub/src/cells/heartbeat.ts	apps	apps/pf/src/kernel/index.ts
 edge	hub	packages/hub/src/cells/heartbeat.ts	execution	packages/pf-engine/src/runtime/state/index.ts
 edge	hub	packages/hub/src/cells/heartbeat.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	hub	packages/hub/src/cells/lifecycle.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	hub	packages/hub/src/cells/proxy.ts	apps	apps/pf/src/kernel/index.ts
 edge	hub	packages/hub/src/cells/proxy.ts	execution	packages/execution/src/step/index.ts
 edge	hub	packages/hub/src/cells/proxy.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	hub	packages/hub/src/cells/proxy.ts	workflow	packages/pf-core/src/workflow/index.ts
 edge	hub	packages/hub/src/cells/registry.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	hub	packages/hub/src/cells/registry.ts	workspace	packages/workspace/src/layout/index.ts
 edge	hub	packages/hub/src/cells/reload.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	hub	packages/hub/src/cells/routes.ts	apps	apps/pf/src/kernel/index.ts
 edge	hub	packages/hub/src/cells/routes.ts	execution	packages/pf-station/src/jobs/body.ts
 edge	hub	packages/hub/src/config/cellcfg.ts	gostd	packages/pf-core/src/gostd/filepath.ts
 edge	hub	packages/hub/src/config/cellcfg.ts	gostd	packages/pf-core/src/gostd/oserr.ts
@@ -1433,17 +1418,9 @@ edge	hub	packages/hub/src/verbs/admin/repos.ts	gostd	packages/pf-core/src/gostd/
 edge	hub	packages/hub/src/verbs/fleet/ops.ts	apps	apps/pf/src/kernel/op.ts
 edge	hub	packages/hub/src/verbs/fleet/ops.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	hub	packages/hub/test/cells/harness.ts	workflow	packages/pf-core/src/workflow/index.ts
-edge	hub	packages/hub/test/cells/heartbeat.test.ts	apps	apps/pf/src/kernel/index.ts
 edge	hub	packages/hub/test/cells/heartbeat.test.ts	execution	packages/pf-engine/src/runtime/state/index.ts
-edge	hub	packages/hub/test/cells/helpers-b.ts	execution	packages/execution/src/step/writerstamp.ts
-edge	hub	packages/hub/test/cells/lanebind.test.ts	execution	packages/execution/src/step/index.ts
-edge	hub	packages/hub/test/cells/lanebind.test.ts	execution	packages/execution/test/step/fixtures.ts
-edge	hub	packages/hub/test/cells/lanebind.test.ts	execution	packages/pf-engine/src/stepcall/index.ts
 edge	hub	packages/hub/test/cells/lanebind.test.ts	execution	packages/pf-station/src/jobs/index.ts
-edge	hub	packages/hub/test/cells/machine.test.ts	workspace	packages/workspace/src/layout/index.ts
-edge	hub	packages/hub/test/cells/proxy.test.ts	apps	apps/pf/src/transport/index.ts
 edge	hub	packages/hub/test/cells/proxy.test.ts	workflow	packages/pf-core/src/workflow/index.ts
-edge	hub	packages/hub/test/machinesign.test.ts	gostd	packages/pf-core/scripts/gen-b3-vectors.ts
 edge	hub	packages/hub/test/pendingwrites/crash.test.ts	execution	packages/pf-engine/src/stepcall/index.ts
 edge	hub	packages/hub/test/pendingwrites/crash.test.ts	execution	packages/pf-engine/test/stepcall/xvalkit.ts
 edge	hub	packages/hub/test/pendingwrites/crash.test.ts	gostd	packages/pf-core/src/gostd/index.ts
@@ -1956,10 +1933,6 @@ http	packages/host/test/host-health.test.ts	node:http
 http	packages/host/test/verbs-doctor/helpers.ts	node:http
 http	packages/hub/src/aihub/client.ts	node:http
 http	packages/hub/src/aihub/client.ts	node:https
-http	packages/hub/test/cells/harness.ts	node:http
-http	packages/hub/test/cells/helpers-b.ts	node:http
-http	packages/hub/test/cells/rotdrain.test.ts	node:http
-http	packages/hub/test/cells/serverchange.test.ts	node:http
 http	packages/memory/test/host-memory.test.ts	node:http
 http	packages/pf-station/test/engine/w72.test.ts	node:http
 http	packages/session/src/adapters/claude.native.test.ts	node:http
@@ -2336,18 +2309,8 @@ name	packages/execution/test/step/gates.test.ts	"'G6: a step token through the r
 name	packages/execution/test/step/gates.test.ts	"'G6: a token naming no live dispatch, a task token and the user face are refused DAEMON-403, nothing recorded'"
 name	packages/execution/test/step/gates.test.ts	"\"G6: hub.attrs outside the step's lane whitelist is refused DAEMON-403, nothing recorded\""
 name	packages/execution/test/step/handoff.test.ts	"'TestFastCheckProofSyncStrayBrace: #147 end to end — red refused, the stale result refused, the re-run accepted'"
-name	packages/hub/test/cells/machine.test.ts	"'the heartbeat card advertises only the methods the station answers: no message.deliver (dev.30 D7)'"
-name	packages/hub/test/cells/proxy.test.ts	"'Go TestW107SessionWriterStamp: a session memory create is stamped with the ROUTED Cell\\'s writer (E1\\'s stamp wired), the rest relays; a non-object body is DAEMON-400 and never forwarded'"
-name	packages/hub/test/cells/r1.test.ts	"'R1: a lock left by a dead holder is taken over; the write lands and no lock stays behind'"
-name	packages/hub/test/cells/r1.test.ts	"'R1: a station writer and a CLI process writing one Cell file at once lose no update'"
-name	packages/hub/test/cells/routes.test.ts	"'E5-1/E5-2: the texts that named deleted verbs name what replaces them'"
-name	packages/hub/test/cells/routes.test.ts	"'G2: X-PF-Profile reaches the second Cell; a token routes by claims.cell; unknown and runtime-less Cells are DAEMON-404'"
-name	packages/hub/test/cells/routes.test.ts	"'G6: a step or task token on a Host write row, the /aihub proxy or a Cell config write is DAEMON-403 before the handler'"
-name	packages/hub/test/cells/routes.test.ts	"'the proxy stamps a session memory create with the routed Cell\\'s writer by default (E1\\'s writerstamp)'"
-name	packages/hub/test/cells/xval.test.ts	"'G4: the Cell state-dir files, refusal texts and the exclusive body are Go\\'s byte for byte, both ways'"
 name	packages/hub/test/pendingwrites/crash.test.ts	"'crash after the accepted result line: the hand-off stands (K2)'"
 name	packages/hub/test/pendingwrites/crash.test.ts	"'crash after the call line: no hand-off, the re-dispatch takes the next seq (K4)'"
-name	packages/identity/test/token.test.ts	"'no bearer is no face: an absent or empty header resolves to null (E0 decides the user face)'"
 name	packages/memory/test/memory.test.ts	"'a memory read that ends while its pf reads wait for a slot runs none of them later (B9)'"
 name	packages/messaging/test/jobs/answer.test.ts	"'TestAnswerFromStepProcessIsRefused (G6): a step token is refused with #122\\'s wording, never delivered'"
 name	packages/messaging/test/jobs/answer.test.ts	"'the answerer is the body\\'s answered_by alone: an answer without X-PF-User applies, the header never names it (dev.30 D11)'"

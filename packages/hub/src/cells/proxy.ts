@@ -9,7 +9,7 @@
 // Reach: the user face only — the guard (E0) refuses a step or task token DAEMON-403 before the handler ("agents hold
 // no AIHub access").
 
-import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
+import type { EngineResponse } from '@polyforge/contract/host';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { ERROR_CODES, api, decode, go, marshal, wistatus, type GoType } from '../../../contract/index.ts';

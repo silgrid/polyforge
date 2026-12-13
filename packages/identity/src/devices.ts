@@ -180,7 +180,6 @@ export function createDevices({ state, password, auth, revoked }: {
 
   function pair(principal: Principal, input: { body: Body; token: string; origin: URL }, signal: AbortSignal) {
     fields(input.body, []);
-    if (auth.device(input.token) !== undefined) throw refuse(403, '只有用主机密钥登录的页面能添加手机。', 'pairing-needs-host-key');
     const now = Date.now();
     sweep(now);
     cancel(principal, input, signal);

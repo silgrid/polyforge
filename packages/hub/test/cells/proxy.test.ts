@@ -11,11 +11,12 @@ import { fileURLToPath } from 'node:url';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { decode, go } from '../../../contract/index.ts';
 import { laneDirs, userLanesRoot } from '@polyforge/pf-core/workflow';
-import { newProxyClient } from '../../../../apps/pf/src/transport/index.ts';
+import { proxySlug } from '../../../../test/ts/hub.mts';
+import { sessionWriterStamp as sessionStamp } from '../../src/cells/index.ts';
 import { Router } from '@polyforge/identity';
 import { exclusiveCreate, laneExclusive, registerHubs } from '../../src/cells/index.ts';
 import { Plan, configOf, realHub, tempDir, testHubContext, testHost, writeLane } from './harness.ts';
-import { cellsHost, deadHubURL, recordingHub, sessionStamp, stationSocket, udsCall } from './helpers-b.ts';
+import { cellsHost, deadHubURL, recordingHub, stationSocket, udsCall } from './helpers-b.ts';
 
 const T = { timeout: 30_000 };
 const rawFields = go.map(go.raw);
@@ -63,7 +64,7 @@ test('Go TestProxyForwardsThroughTheRoutedCell: the named Cell\'s Hub and creden
   assert.equal(alphaHub.seen.length, 1, 'nothing else reached alpha\'s Hub');
 });
 
-test('Go TestW107SessionWriterStamp: a session memory create is stamped with the ROUTED Cell\'s writer (E1\'s stamp wired), the rest relays; a non-object body is DAEMON-400 and never forwarded', T, async (t) => {
+test('a session memory create is stamped with the ROUTED Cell\'s writer, the rest relays; a non-object body is DAEMON-400 and never forwarded', T, async (t) => {
   const h = cellsHost(
     t,
     [
@@ -229,15 +230,11 @@ test('Go TestW359ProxySlugKeepsTheHash: a "<project>#<seq>" slug reaches the sam
   const h = cellsHost(t, [{ profile: 'default', machineID: 'm-w359' }]);
   h.hub('default').core.ports.hub = realHub(hub.url, 'k-default');
   const sock = await stationSocket(t, h.router);
-  // the CLI's business client (Go newProxyClient): an AihubClient at the /aihub proxy over the station socket
-  const cli = newProxyClient(sock, '');
-  const pct = wi.slug.replace('#', '%23');
-
-  assert.equal((await cli.getWorkItem(wi.id)).goal, goal, 'control: the id spelling');
-  assert.equal((await cli.getWorkItem(pct)).goal, goal, 'control: the pre-encoded spelling');
-  assert.equal((await cli.getWorkItem(wi.slug)).goal, goal, 'the slug spelling (read)');
   const body = 'w359 repro: comment written through the slug';
-  const answer = await cli.addComment(wi.slug, { body });
+  const { goals, answer } = await proxySlug(sock, wi.id, wi.slug, body);
+  assert.equal(goals[0], goal, 'control: the id spelling');
+  assert.equal(goals[1], goal, 'control: the pre-encoded spelling');
+  assert.equal(goals[2], goal, 'the slug spelling (read)');
   assert.ok(answer !== null && answer.toString('utf8').includes(body));
   assert.deepEqual(comments, [{ on: wi.id, body }], 'the slug-addressed comment is on the work item');
   const lines = hub.seen.map((s) => `${s.method} ${s.uri}`);

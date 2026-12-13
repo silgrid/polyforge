@@ -1,4 +1,6 @@
 import { hubNamePattern, projectNamePattern } from '@polyforge/contract';
+export { object as record } from '@polyforge/contract';
+import { pfStatus, type PfRefusal } from '@polyforge/contract/host';
 import { GoRawJSON, PfError } from '@polyforge/kernel';
 import type { DefaultHub } from '../host-aihub.ts';
 import type { OpContext } from '../verbs/admin/ops.ts';
@@ -15,8 +17,11 @@ export type Accounts = {
   builtin?: () => Promise<DefaultHub>;
 };
 
-export function record(value: unknown): Data | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Data : undefined;
+export function rejected(result: PfRefusal, detail: string, options: { write: boolean; extra: Data; status?: number }) {
+  return failure(options.status ?? pfStatus(result), detail, {
+    ...options.extra, ...(result.code && { code: result.code }),
+    ...(options.write && { ok: false, outcome: result.declined ? 'refused' : 'unknown' }),
+  });
 }
 
 export function failure(status: number, detail: string, extra?: Data) {

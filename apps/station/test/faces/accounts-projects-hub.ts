@@ -56,9 +56,25 @@ export function projectsHub(dir: string, world: World): FakeStation & { world: W
     const manages = (project: any) => admin || memberOf(project)?.role === 'maintainer';
     const key = decodeURIComponent(/^\/api\/v1\/projects\/([^/]+)$/.exec(req.path)?.[1] ?? '');
 
+    if (req.method === 'GET' && req.path === '/api/v1/api-keys') {
+      return admin ? ok({ items: [{ id: 'tok_a', user_id: me.id, revoked_at: hub.revoked }] }) : refuse('AUTH-403', 'admin role required');
+    }
+    if (req.method === 'DELETE' && req.path === '/api/v1/api-keys/tok_a') {
+      if (!admin) return refuse('AUTH-403', 'admin role required');
+      hub.revoked = '2026-01-02';
+      return ok({});
+    }
+    if (req.method === 'GET' && req.path === '/api/v1/machines') {
+      return admin ? ok({ machines: [{ id: 'laptop', operator_id: 'usr_admin', stale: false }] }) : refuse('AUTH-403', 'admin role required');
+    }
+    if (req.method === 'PUT' && req.path === '/api/v1/machines/laptop/primary') {
+      if (me.id !== 'usr_admin') return refuse('AUTH-403', 'operator required');
+      hub.primary = 'laptop';
+      return ok({ primary_machine_id: hub.primary });
+    }
     if (req.method === 'GET' && req.path === '/api/v1/me') {
       return faulted(req.profile, 'whoami', () => hub.old ? { status: 404, text: '404 page not found' }
-        : ok({ id: me.id, display_name: me.display_name, user_type: me.user_type, role: me.role, ...(hub.scope ? { project_scope: hub.scope } : {}) }));
+        : ok({ id: me.id, primary_machine_id: hub.primary, display_name: me.display_name, user_type: me.user_type, role: me.role, ...(hub.scope ? { project_scope: hub.scope } : {}) }));
     }
     if (req.path === '/api/v1/users' || req.path === '/api/v1/api-keys') {
       const op = req.path === '/api/v1/api-keys' ? 'api-keys-create' : req.method === 'GET' ? 'users-list' : 'users-create';
@@ -156,6 +172,6 @@ export function projectsHub(dir: string, world: World): FakeStation & { world: W
     }
     return refuse('CORE-404', `fake AIHub: no ${req.method} ${req.path}`);
   };
-  for (const method of ['GET', 'POST', 'PATCH']) s.hub(method, '/api/v1/{rest...}', handle);
+  for (const method of ['GET', 'POST', 'PATCH', 'DELETE', 'PUT']) s.hub(method, '/api/v1/{rest...}', handle);
   return Object.assign(s, { world, calls: () => calls });
 }

@@ -48,7 +48,7 @@ function cliWriter(t: TestContext, dir: string, file: string, tag: string, count
   return { ready, done };
 }
 
-test('R1: a station writer and a CLI process writing one Cell file at once lose no update', T, async (t) => {
+test('a station writer and a CLI process writing one Cell file at once lose no update', T, async (t) => {
   const dir = tempDir(t);
   const file = join(dir, 'cli-second.toml');
   writeFileSync(file, 'server = "http://second.test:8420"\napi_key = "k-second"\n');
@@ -64,7 +64,7 @@ test('R1: a station writer and a CLI process writing one Cell file at once lose 
   }
 });
 
-test('R1: a lock left by a dead holder is taken over; the write lands and no lock stays behind', T, async (t) => {
+test('a lock left by a dead holder is taken over; the write lands and no lock stays behind', T, async (t) => {
   const dir = tempDir(t);
   const file = join(dir, 'cli.toml');
   writeFileSync(file, 'server = "http://hub.test:8420"\napi_key = "k"\n');

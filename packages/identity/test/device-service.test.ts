@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { OPS } from '@polyforge/contract';
+import { authorize } from '../src/authorize.ts';
 import { Auth } from '../src/auth.ts';
 import { createDevices } from '../src/devices.ts';
 
@@ -26,7 +28,9 @@ test('a web claim consumes one ticket and removing the device ends its login', t
   assert.equal(auth.device(session.token), answer.deviceId);
   assert.throws(claim, { code: 'HTTP-401' });
   const device = { kind: 'device' } as const;
-  assert.throws(() => devices.pair(device, { token: session.token, origin, body: {} }, signal), { code: 'HTTP-403' });
+  const pair = OPS.find(op => op.path === '/api/devices/pairing' && op.method === 'POST')!;
+  assert.equal(authorize(device, pair), false);
+  assert.equal(authorize(host, pair), true);
   assert.equal(devices.list(device, { token: session.token }, signal).devices[0].current, true);
   devices.remove(device, { id: answer.deviceId }, signal);
   assert.equal(revoked, 1);
