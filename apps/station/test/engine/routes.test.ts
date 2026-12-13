@@ -13,6 +13,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createEngine, type EngineHost } from '../../src/engine/host.ts';
 import { parseEngineArgs } from '../../src/engine/launch.ts';
+import { recordingHub } from '../../../../test/ts/hub.mts';
+import { releaseEvents } from '../../src/engine/watch.ts';
 import { STATION_ROUTES } from '../../src/engine/station.ts';
 import type { Identity } from '@polyforge/contract/host';
 
@@ -107,8 +109,7 @@ interface World {
   call(method: string, path: string, id: Identity, body?: string): Promise<{ status: number; headers: Record<string, string>; text: string; json(): any }>;
 }
 
-/** A station with the default Cell and a second Cell "alpha", both started (unless start is false); nothing listens at their AIHub. */
-async function world(start = true): Promise<World> {
+async function world(start = true, server = 'http://127.0.0.1:9'): Promise<World> {
   const dir = await mkdtemp(join(tmpdir(), 'pf-routes-'));
   const home = join(dir, 'home');
   const conf = join(dir, 'conf');
@@ -120,7 +121,7 @@ async function world(start = true): Promise<World> {
   await writeFile(join(conf, 'cli-alpha.toml'), `server = "http://127.0.0.1:9"\napi_key = "k-alpha"\n`, { mode: 0o600 });
   const env = { HOME: home, XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, '.local/share'), PATH: process.env.PATH ?? '/usr/bin:/bin' };
   const launch = parseEngineArgs([
-    '--socket', join(dir, 'd.sock'), '--data-dir', join(dir, 'data'), '--config', join(conf, 'cli.toml'), '--server', 'http://127.0.0.1:9',
+    '--socket', join(dir, 'd.sock'), '--data-dir', join(dir, 'data'), '--config', join(conf, 'cli.toml'), '--server', server,
     '--api-key', 'k-routes', '--machine-id', 'm-routes', '--workflows-dir', WORKFLOWS, '--pi-bin', '/nonexistent/pi',
     '--claude-bin', '/nonexistent/claude', '--heartbeat-every', '0',
   ]);
@@ -136,6 +137,50 @@ async function world(start = true): Promise<World> {
     },
   };
 }
+
+test('watch checks remote access before reusing progress and keeps local release events', T, async t => {
+  const item = { id: 'wi_remote', project: 'p', slug: 'p#2', status: 'running', updated_at: 'first' };
+  const events = [1, 2].map(seq => ({ seq, kind: 'decision', body: { action: 'continue' } }));
+  const snapshot = { work_item: item.id, known: true, events, last_seq: 2 };
+  const hub = await recordingHub(t, ({ uri }) => {
+    const json = (data: unknown, status = 200) => ({ status, body: JSON.stringify(data) });
+    if (uri.endsWith('/progress-query')) {
+      if (item.updated_at === 'stale') return json({ code: 'CORE-504', detail: 'stale' }, 504);
+      if (item.updated_at === 'local') return json({ holder_machine: 'm-routes', local: true });
+      if (item.updated_at === 'missing') return json({ code: 'CORE-404', detail: 'not open' }, 404);
+      return json({ holder_machine: 'remote', snapshot });
+    }
+    if (uri.includes('/work-items/')) return json(item);
+    return json({});
+  });
+  const w = await world(true, hub.url);
+  t.after(() => dispose(w));
+  const watch = (id = user(), ref = item.id) => w.call('GET', `/jobs/${ref}/watch?after=1`, id);
+  const queries = () => hub.seen.filter(r => r.uri.endsWith('/progress-query')).length;
+  const expected = { ...snapshot, events: events.slice(1), holder_machine: 'remote' };
+  assert.deepEqual((await watch(user(), 'p%232')).json(), expected);
+  assert.deepEqual((await watch()).json(), expected);
+  assert.equal((await watch(agent('step', 'default'))).status, 403);
+  const task = agent('task', 'default');
+  assert.ok(task.kind === 'task');
+  assert.equal((await watch({ ...task, claims: { ...task.claims, project: 'other' } })).status, 403);
+  assert.deepEqual((await w.call('GET', '/jobs/wi_remote/watch', task)).json(), { ...expected, events });
+  assert.equal(queries(), 1);
+  item.updated_at = 'stale';
+  assert.equal((await watch()).status, 504);
+  for (const state of ['local', 'missing']) {
+    item.updated_at = state;
+    assert.deepEqual((await watch()).json(), { work_item: item.id, known: false, events: [], last_seq: 0 });
+  }
+  assert.equal(queries(), 4);
+  item.status = 'paused';
+  assert.equal((await watch()).json().known, false);
+  assert.equal(queries(), 4);
+  releaseEvents(join(w.engine.dataDir, 'cells/default')).record(item.id, 1, false);
+  const count = hub.seen.length;
+  assert.equal((await watch()).json().events[0].kind, 'session_released');
+  assert.equal(hub.seen.length, count);
+});
 
 async function dispose(w: World): Promise<void> {
   await w.engine.shutdown('test');
