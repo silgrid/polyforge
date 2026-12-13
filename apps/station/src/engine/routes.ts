@@ -213,13 +213,25 @@ export const executionRoutes = [
           if (!pick || !modelRef(pick.requested.model)) throw bad(`Invalid model candidate: ${candidate}`);
           if (pick.harness === 'pi' && !available?.has(pick.model)) throw bad(`Pi model ${pick.model} is not in step-agent/models.json.`);
         }
+        if (run.awaiting === 'owner' && !c.claims.sessionID(wi)) {
+          change.result.step.pending = true;
+          change.result.note = 'recorded locally for the next claim';
+          return { ...change, defer: request.step };
+        }
         seq = run.seq + 1;
         return change;
       });
       return { ...result, published };
     } finally { stop(); }
   }),
-  ticket(socket.getJobsOverrides, ({ c }, wi) => overrideView(c.guard.get(wi))),
+  ticket(socket.getJobsOverrides, ({ c }, wi) => {
+    const run = c.guard.get(wi);
+    const pending = c.guard.pendingSettings(run);
+    if (!pending) return overrideView(run);
+    const view = overrideView({ ...run, settings: pending.settings });
+    for (const step of view.steps ?? []) if (pending.steps.includes(step.id)) step.pending = true;
+    return view;
+  }),
   ticket(socket.getJobsParams, ({ c }, wi) => paramsView(c.guard.get(wi))),
   route(socket.getJobsWatch, async ({ c, req, query }) => {
     const ref = req.params.wi;

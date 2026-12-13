@@ -131,10 +131,22 @@ export class Guard {
     if (settings) return this.#commit(run.wi, { kind: 'run.resumed', settings });
   }
 
-  settings<T>(wi: string, update: (run: Run) => { settings: FrozenSettings; result: T }): Promise<T> {
+  pendingSettings(run: Run) {
+    if (run.awaiting !== 'owner') return;
+    const pending = this.#store.pending(run.wi);
+    if (pending?.seq === run.seq) return pending;
+  }
+
+  settings<T>(wi: string, update: (run: Run) => { settings: FrozenSettings; result: T; defer?: string }): Promise<T> {
     return this.#turn(wi, async () => {
-      const { settings, result } = update(this.get(wi));
-      await this.#commit(wi, { kind: 'run.settings', settings: structuredClone(settings) });
+      const run = this.get(wi);
+      const pending = this.pendingSettings(run);
+      if (pending) run.settings = pending.settings;
+      const { settings, result, defer } = update(run);
+      if (defer) {
+        const steps = new Set(pending?.steps).add(defer);
+        this.#store.defer({ ...run, settings }, [...steps]);
+      } else await this.#commit(wi, { kind: 'run.settings', settings: structuredClone(settings) });
       return result;
     });
   }
@@ -324,6 +336,9 @@ export class Guard {
     if (!takeover) await this.#capsule(wi)?.clearLocks();
     this.#store.snapshot(run);
     this.#runs.set(wi, run);
+    // A crash after appending the resume can leave the local record behind.
+    const pending = this.#store.pending(wi);
+    if (pending && pending.seq !== run.seq) this.#store.clearPending(wi);
     const claimed = takeover && returnedToDraft(run)
       ? await this.#commit(wi, { kind: 'run.resumed', settings: takeover })
       : await this.#recoverClaim(run);
@@ -335,7 +350,9 @@ export class Guard {
     } else if (run.tool) {
       run = await this.#commit(wi, { kind: 'tool.done', tool: run.tool, cause: 'station_restart' });
     } else if (takeover && run.status === 'needs_owner') {
-      run = await this.#commit(wi, { kind: 'run.resumed' });
+      const settings = pending?.seq === run.seq ? pending.settings : undefined;
+      run = await this.#commit(wi, { kind: 'run.resumed', ...(settings && { settings }) });
+      if (settings) this.#store.clearPending(wi);
     } else await this.#publish(run);
     if (run.status === 'active') this.#emit(wi, 'run.recovered', { wi, seq: run.seq });
   }
