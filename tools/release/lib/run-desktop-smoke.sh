@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
 # The Electron smoke (npm run test:desktop) on Linux (xvfb) with the GTK and runtime libraries and the certutil the
 # earlier runs used.
-# Usage: run-desktop-smoke.sh source CLIENT OUT    CLIENT is <root>/apps/desktop of an installed checkout (snapshot_deps);
-#                                                  copy it (without node_modules/out/release/.cache/test-results) to
-#                                                  OUT/source/apps/desktop in the same layout: <root>/tsconfig.base.json
-#                                                  (the client's extends), OUT/source/node_modules → <root>/node_modules
-#                                                  (the workspaces install), the client's node_modules linked; npm run
-#                                                  build, then the smoke
+# Usage: run-desktop-smoke.sh source CLIENT OUT    build a private copy of <root>/apps/desktop from the installed
+#                                                  snapshot (snapshot_deps), then smoke its out/
 #        run-desktop-smoke.sh packaged CLIENT OUT  the smoke in CLIENT itself, on the out/ package:mac built
 # OUT/desktop-smoke is the smoke's scratch (CLIENT_SESSION_SCRATCH). CLIENT itself is never written in source mode.
 set -euo pipefail
@@ -29,7 +25,11 @@ case $mode in
     for name in "${PRUNE_NAMES[@]}" release; do excludes+=(--exclude "$name"); done
     rsync -a "${excludes[@]}" "$client" "$out/source/apps/"
     cp -p "$root/tsconfig.base.json" "$out/source/"
-    ln -s "$root/node_modules" "$out/source/node_modules"
+    # Keep relative imports and workspace imports on the same snapshot files.
+    for path in node_modules packages apps/hostop/state apps/station/bundle/native-layout.mjs; do
+      mkdir -p "$out/source/$(dirname -- "$path")"
+      ln -s "$root/$path" "$out/source/$path"
+    done
     ln -s "$client/node_modules" "$out/source/apps/desktop/node_modules"
     cd "$out/source/apps/desktop"
     npm run build

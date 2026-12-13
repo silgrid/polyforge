@@ -733,9 +733,24 @@ printf '#!/bin/sh\nexit 0\n' > "$RD/src/node_modules/electron/dist/electron"
 ln -s ../../../node_modules/electron "$RD/src/apps/desktop/node_modules/electron"
 echo '{}' > "$RD/src/apps/desktop/package.json"
 echo '{}' > "$RD/src/tsconfig.base.json"
-# The build needs the root node_modules (npm's PATH and node's resolution walk up to it) and tsconfig.base.json; it
-# succeeds then; every call is logged.
-printf '#!/bin/sh\necho "npm $* @ $(pwd)" >> "%s/npm-calls"\ncase "$2" in build) test -f ../../tsconfig.base.json && test -x ../../node_modules/electron/dist/electron ;; esac\n' "$RD" > "$RD/bin/npm"
+# Relative imports from the main process and the two native helpers must resolve in the build tree.
+desktop_sources=(packages/contract/src/index.ts packages/kernel/index.ts apps/hostop/state/platform.ts apps/station/bundle/native-layout.mjs)
+for file in "${desktop_sources[@]}"; do
+  mkdir -p "$RD/src/${file%/*}"
+  echo "$file" > "$RD/src/$file"
+done
+cat > "$RD/bin/npm" <<'SH'
+#!/bin/sh
+set -e
+rd=$(dirname "$0")/..
+echo "npm $* @ $(pwd)" >> "$rd/npm-calls"
+if [ "$2" = build ]; then
+  test -f ../../tsconfig.base.json
+  test -x ../../node_modules/electron/dist/electron
+  while IFS= read -r file; do cmp "$rd/src/$file" "../../$file"; done < "$rd/sources"
+fi
+SH
+printf '%s\n' "${desktop_sources[@]}" > "$RD/sources"
 printf '#!/bin/sh\n[ "$1" = -a ] && shift\nexec "$@"\n' > "$RD/bin/xvfb-run"
 chmod +x "$RD/bin/npm" "$RD/bin/xvfb-run" "$RD/src/node_modules/electron/dist/electron"
 ok 'run-desktop-smoke：源码副本保持仓库布局（根 node_modules 与 tsconfig.base.json）' \
@@ -2142,6 +2157,9 @@ eq 'verify_hits：安卓外壳的 ShellPolicy.kt 是 test-browser 的输入（an
 eq 'verify_hits：iOS 的 Bridge.swift 是 test-browser 的输入（ios-shim.ts、两个 spec 读它）' yes has \
   "$(vh apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift)" test-browser
 eq 'verify_hits：apps/hostop/ 是 test-unit 的输入（客户端的原生主机测试读它）' yes has "$(vh apps/hostop/linux.ts)" test-unit
+for file in "${desktop_sources[@]}"; do
+  eq "verify_hits：桌面源码构建读取 $file" yes has "$(vh "$file")" test-desktop
+done
 eq 'verify_hits：apps/brand/ 的图标是 test-unit、test-browser、site-test 的输入' 'yes yes yes' bash -c 'echo $(for n in test-unit test-browser site-test; do [[ " $1 " == *" $n "* ]] && echo yes; done)' \
   _ "$(vh apps/brand/icon-master.svg)"
 eq 'verify_hits：仓库 test/fixtures/transcripts 是 service-test 的输入（adapter 测试回放它）' service-test vh test/fixtures/transcripts/claude-2.1.319/x.jsonl
