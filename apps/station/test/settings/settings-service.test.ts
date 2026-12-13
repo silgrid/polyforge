@@ -46,7 +46,7 @@ async function setup(context: TestContext) {
 const reloads = (seen: readonly string[]) => seen.filter(line => line.includes('POST /config/reload'));
 
 test('the settings page shares section CAS with the host, connection and project editors', async t => {
-  const { service, configDir, cwd } = await setup(t);
+  const { service, configDir, cwd, trace, hostFile } = await setup(t);
   await writeFile(join(configDir, 'config.toml'), `[host]
 max_jobs = 5
 [hub.default]
@@ -63,6 +63,20 @@ hub = "default"
   const host = { kind: 'host', patch: { agent_language: 'en' }, cas: before.config.host.cas };
   const hub = { kind: 'hub', id: 'default', patch: { heartbeat_every: '1m' }, cas: before.config.hub.default.cas };
   const project = { kind: 'project', path: cwd, name: 'docs', patch: { step: { verify: { skip: true } } }, cas: before.config.workspace[cwd].cas };
+  const original = await hostFile();
+  const requests = reloads(trace());
+  for (const [review, field] of [
+    [{ skip: true, by: 'human' }, 'review'], [{ by: 'private-value' }, 'review.by'], [{ skip: 'private-value' }, 'review.skip'],
+  ] as const) {
+    await assert.rejects(service.write({ ...project, patch: { step: { review } } }, verify), (error: Error & { status: number }) => {
+      assert.equal(error.status, 400);
+      assert.ok(error.message.includes(`project.docs.step.${field}`), error.message);
+      assert.doesNotMatch(error.message, /private-value|fixture-private/);
+      return true;
+    });
+    assert.equal(await hostFile(), original);
+    assert.deepEqual(reloads(trace()), requests);
+  }
   for (const input of [host, hub, project]) {
     assert.deepEqual(await service.write(input, verify), { kind: input.kind });
     await assert.rejects(service.write(input, verify), { status: 409 });

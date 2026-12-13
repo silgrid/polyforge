@@ -72,7 +72,25 @@ func TestStateNamesTheLaunchedSession(t *testing.T) {
 		t.Fatalf("state: %+v", got)
 	}
 }
+func TestButlerModelSelectionKeepsTheWorkspaceClean(t *testing.T) {
+	t.Chdir(t.TempDir())
+	plans := t.TempDir()
+	t.Setenv("PF_ACTOR", "butler")
+	t.Setenv("FAKEPI_PLANS", plans)
+	d := driveEnv{}
+	d.journal("set_model", map[string]any{"modelId": "chosen"})
+	d.journal("set_thinking_level", map[string]any{"level": "high"})
+	if _, err := os.Stat("logs"); !os.IsNotExist(err) {
+		t.Fatalf("unexpected workspace logs: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(plans, journalPath))
+	if err != nil || !strings.Contains(string(raw), `"modelId":"chosen"`) || !strings.Contains(string(raw), `"level":"high"`) {
+		t.Fatalf("missing project model selection: %s (%v)", raw, err)
+	}
+}
+
 func TestPiConfigureReturnsLevelsAndRecordsTheSelection(t *testing.T) {
+	t.Chdir(t.TempDir())
 	out := capture(t)
 	oldIn, oldDrive := os.Stdin, drv
 	t.Cleanup(func() { os.Stdin, drv = oldIn, oldDrive })

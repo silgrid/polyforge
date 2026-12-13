@@ -111,7 +111,10 @@ func TestRetiredModelSourceStartsRunsAndDoctorNamesIt(t *testing.T) {
 	}
 	// The same table inside the active file must be diagnosed, not silently honored.
 	fixtureRawConfig(t, path, string(w22Read(t, path))+"\n"+retired)
-	out, code := h.pf("", "--json", "doctor")
+	out, verdict, code := w350RunSplit(t, h.env(), "", "--json", "doctor")
+	if !strings.Contains(verdict, "doctor:") || !strings.Contains(verdict, "check(s) failed") {
+		t.Fatalf("missing doctor failure verdict on stderr: %q", verdict)
+	}
 	var doc struct {
 		Checks []struct{ Name, Status, Detail string } `json:"checks"`
 	}
@@ -119,7 +122,7 @@ func TestRetiredModelSourceStartsRunsAndDoctorNamesIt(t *testing.T) {
 		t.Fatalf("pf --json doctor: exit %d: %v", code, err)
 	}
 	for _, c := range doc.Checks {
-		if c.Name == "config" && c.Status == "fail" && strings.Contains(c.Detail, "model") {
+		if c.Name == "config" && c.Status == "fail" && strings.Contains(c.Detail, "[model]") && strings.Contains(c.Detail, path) {
 			return
 		}
 	}

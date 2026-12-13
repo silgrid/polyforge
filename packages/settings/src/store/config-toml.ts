@@ -148,7 +148,8 @@ export function parse(text: string) {
     if (take(/\[/y)) {
       const path = names();
       const size = path[0] === 'host' ? 1 : 2;
-      if (path.length < size || !take(/\]/y)) invalid();
+      if (!take(/\]/y)) invalid();
+      if (path.length < size) throw new Error(`Invalid config.toml table [${header(path)}] at line ${line(start)}`);
       if (path[0] === 'workspace') path[1] = workspaceKey(path[1]);
       prefix = `config.${path.join('.')}`;
       offsets.set(prefix, start);
