@@ -37,7 +37,10 @@ function ticket(op: Operation, handle: (call: Call, wi: string) => Promise<unkno
     const item = local || manual ? undefined : await c.client.getWorkItem(ref);
     const project = local?.lane.project ?? manual?.project ?? item!.project;
     if (req.identity.kind === 'butler' && project !== req.identity.claims.project) throw new PfError('AUTH-403', 'Wrong project');
-    if (op === socket.postJobsAnswer || op === socket.postJobsResumePaused) c.admission(project, local?.status === 'active');
+    if (op === socket.postJobsAnswer || op === socket.postJobsResumePaused) {
+      c.admission(project, local?.status === 'active');
+      if (local?.status === 'needs_owner' && local.awaiting === null) throw new PfError('DAEMON-409', 'A fresh claim is required after replanning');
+    }
     const wi = local?.wi ?? manual?.work_item_id ?? item!.id;
     if (!local && !c.guard.list().some(run => run.wi === wi)) {
       if (op === socket.postJobsAnswer) {
@@ -94,7 +97,7 @@ export async function reply(services: StationServices, scope: { hub: string; pro
   if (wi && text) {
     const { guard, tools } = services.hub(scope.hub);
     const run = guard.list().find(run => run.wi === wi && run.lane.project === scope.project);
-    if (run?.status === 'needs_owner' && !ownerPaused(guard, run)) await tools.resume(wi);
+    if (run?.awaiting === 'owner' && !ownerPaused(guard, run)) await tools.resume(wi);
   }
 }
 export const executionRoutes = [

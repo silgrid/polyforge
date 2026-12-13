@@ -130,7 +130,7 @@ export function laneClaims(options: LaneClaimOptions) {
     const repos = options.repos ? await options.repos(item, held, signal)
       : (held.repos ?? []).map(({ name, url }) => ({ name, source: url, target: 'main' }));
     await staged.restore(wi, repos, signal);
-    return { project: item.project, lane: pending.pin.name, pin: pending.pin, seq: item.seq, content: item.content ?? '', settings: pending.settings, repos };
+    return { project: item.project, lane: pending.pin.name, pin: pending.pin, seq: item.seq, goal: item.goal, content: item.content ?? '', settings: pending.settings, repos };
   }
 
   async function snapshot(name: string, destination: string, pin?: LanePin, project?: string) {

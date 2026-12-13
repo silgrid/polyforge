@@ -186,6 +186,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     station.sources.progress(hub, run.wi, { step: run.step, round: run.round, status: run.status });
   }
   const tools = runTools({ root, hub, guard, sessions, mailbox, snapshot: claims.snapshot, pin: claims.pin,
+    canReclaim: async wi => !claims.sessionID(wi) && (await client.getWorkItem(wi)).status === 'ready',
     async claim(wi, signal) {
       const submission = awaitingButler.get(wi);
       awaitingButler.delete(wi);
@@ -348,7 +349,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     await Promise.all([analysis.close(), guard.close(), queries]);
   }
   function activityRows() {
-    return guard.list().filter(run => active(run) || run.status === 'needs_owner').map(run => {
+    return guard.list().filter(run => active(run) || run.awaiting === 'owner').map(run => {
       const session = run.session ? sessions.store.sessions.get(run.session) : undefined;
       const model = session?.requested?.model;
       const started = run.session && guard.ledger(run.wi).findLast(({ change }) =>

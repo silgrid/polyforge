@@ -145,7 +145,6 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
       } else {
         const claim = await options.claim(wi, signal);
         const { header, pin } = await options.snapshot(claim.lane, join(dir, 'lane'), claim.pin);
-        freezeText(dir, claim);
         const checkout = await guard.checkout(wi, signal);
         try {
           const previous = checkout?.run && frozenLane(checkout.run.lane);
@@ -157,8 +156,12 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
           }
           const scene = await materialize(dir, wi, claim, header, checkout, signal);
           const context = previous ?? await options.stepServices?.prepare?.(wi, scene.childrenBranch);
-          frozen = { lane: { project: claim.project, header, lane_pin: pin, ...context, ...scene }, settings: checkout?.run?.settings ?? claim.settings };
+          const replan = checkout?.run && returnedToDraft(checkout.run);
+          const settings = replan ? claim.settings : checkout?.run?.settings ?? claim.settings;
+          frozen = { lane: { project: claim.project, header, lane_pin: pin, ...context, ...scene }, settings };
+          if (replan) write(intent(wi), Buffer.from(String(checkout!.run!.round)), 0o600);
           await checkout?.install();
+          if (!previous || replan) freezeText(dir, claim);
           if (!previous) writeFileSync(join(dir, CapsuleJSON), JSON.stringify({ work_item_id: wi, project: claim.project,
             bundle_name: claim.lane, created_at: new Date().toISOString(), repos: Object.fromEntries(scene.repos.map(r => [r.name, r.base])) }));
           writeFileSync(file + '.tmp', JSON.stringify(frozen), { flush: true });

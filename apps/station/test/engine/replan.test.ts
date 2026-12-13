@@ -57,6 +57,9 @@ test('a replan releases only its claim and a fresh claim keeps the original deci
   const capsules = join(root, 'data/cells/default/capsules');
   const intent = join(capsules, '.claims', wi);
   const pending = await readFile(intent);
+  const frozenGoal = () => readFile(join(capsules, wi, 'work-item.goal'), 'utf8');
+  assert.equal(await frozenGoal(), item.goal);
+  item.goal = 'revised goal';
   await call('/run/decide', { action: 'park', why, expect: { step, round } });
   assert.deepEqual(closes, [{ status: 'draft', note: why }]);
   assert.ok(!existsSync(intent));
@@ -77,6 +80,7 @@ test('a replan releases only its claim and a fresh claim keeps the original deci
   const next = await call('/run/start');
   assert.equal(next.status, 'active');
   assert.equal(next.step, 'work');
+  assert.equal(await frozenGoal(), item.goal);
   assert.equal(claims.size, 2);
   assert.ok((await ledger()).startsWith(evidence));
   assert.equal(closes.length, 1);
