@@ -1,19 +1,55 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import fs, { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { PfError } from '@polyforge/kernel';
-import { files, readImages, createPreview, createWww, frame, shellSize, WorkspaceShell } from '../src/index.ts';
+import { files, readImages, readSessionFiles, createPreview, createWww, frame, shellSize, WorkspaceShell } from '../src/index.ts';
 
 const principal = { kind: 'user' } as const;
 const { signal } = new AbortController();
 async function fixture(t: TestContext) {
-  const cwd = await mkdtemp(join(tmpdir(), 'session-file-'));
+  const cwd = await mkdtemp(join(await realpath(tmpdir()), 'session-file-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));
   await writeFile(join(cwd, 'doc'), 'hello');
   return { workspace: cwd, cwd, query: '?path=doc', verify() {} };
 }
+
+test('the panel lists, previews and saves a nested file without procfs', async t => {
+  const input = await fixture(t);
+  const { workspace, cwd } = input;
+  await mkdir(join(cwd, 'folder'));
+  await writeFile(join(cwd, 'folder', 'note'), 'before');
+  const open = fs.open;
+  const mock = t.mock.method(fs, 'open', (...args: Parameters<typeof open>) => {
+    assert.ok(!String(args[0]).startsWith('/proc/'), String(args[0]));
+    return open(...args);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
+  const folder = await readSessionFiles(workspace, cwd, '?path=folder', 'files');
+  assert.ok('entries' in folder);
+  assert.deepEqual(folder.entries, [{ name: 'note', path: 'folder/note', kind: 'file' }]);
+  const query = '?path=folder/note';
+  const preview = await readSessionFiles(workspace, cwd, query, 'file-preview');
+  assert.ok('version' in preview && preview.version && preview.writable);
+  await files.save(principal, { ...input, query, match: preview.version, text: Buffer.from('after') }, signal);
+  assert.equal(await readFile(join(cwd, 'folder', 'note'), 'utf8'), 'after');
+});
+
+test('on darwin a saved preview version cannot overwrite a subsequent edit', async t => {
+  const input = await fixture(t);
+  const platform = process.platform;
+  Object.defineProperty(process, 'platform', { value: 'darwin' });
+  t.after(() => { Object.defineProperty(process, 'platform', { value: platform }); });
+  const preview = await readSessionFiles(input.workspace, input.cwd, input.query, 'file-preview');
+  assert.ok('version' in preview && preview.version);
+  await writeFile(join(input.cwd, 'doc'), 'newer');
+  await assert.rejects(files.save(principal, { ...input, text: Buffer.from('mine'), match: preview.version }, signal),
+    { httpStatus: 412 });
+  assert.equal(await readFile(join(input.cwd, 'doc'), 'utf8'), 'newer');
+});
 
 test('a resumed transfer streams only its requested span, and checks the login again before delivery', async t => {
   const input = await fixture(t);

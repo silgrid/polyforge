@@ -91,7 +91,7 @@ async function listProject(face: AnalysisFace, project: string): Promise<api.Wor
   for (;;) {
     const v = new URLSearchParams({ project, limit: String(listPage) });
     if (after !== '') v.set('after', after);
-    const raw = await face.ports.hub.doRaw('GET', '/api/v1/work-items?' + v.toString());
+    const raw = await face.ports.hub.listWorkItemsFilteredRaw(v);
     const page = JSON.parse((raw ?? Buffer.from('{}')).toString('utf8')) as { items?: api.WorkItem[] | null; next_cursor?: string };
     out.push(...(page.items ?? []));
     if (!page.next_cursor) return out;

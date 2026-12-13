@@ -1,6 +1,6 @@
 import { diagnosticString as quoted } from '@polyforge/kernel';
 import { stepInput } from '../request.ts';
-import { pathSegment, hubFields, queryText } from './hub-data.ts';
+import { hubFields } from './hub-data.ts';
 import { type AihubClient } from '@polyforge/hub';
 import { GoRawJSON } from '@polyforge/kernel';
 import { ERROR_CODES, encodeDocument, go, type api, wistatus } from '@polyforge/contract/host';
@@ -79,7 +79,7 @@ async function hubGet(sc: StepCall, raw: GoRawJSON | undefined): Promise<EngineR
   if (wi === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'get: the work item is required');
   let item: Buffer | null;
   try {
-    item = await hubOf(sc.cell).doRaw('GET', '/api/v1/work-items/' + pathSegment(wi));
+    item = await hubOf(sc.cell).getWorkItemRaw(wi);
   } catch (e) {
     return answerHubErr(e);
   }
@@ -108,19 +108,16 @@ async function hubList(sc: StepCall, raw: GoRawJSON | undefined): Promise<Engine
       `list: a step of ${sc.j.wi} lists project ${quoted(sc.j.project)} only (asked for ${quoted(project)})`,
     );
   }
-  const q = new URLSearchParams({ project: sc.j.project });
-  if (a.status) q.set('status', a.status);
-  if (a.bundle) q.set('bundle', a.bundle);
+  const attrs: string[] = [];
   for (const f of a.attrs ?? []) {
     const i = f.indexOf('=');
     const path = i < 0 ? '' : f.slice(0, i);
     if (i < 0 || path === '') return answerError(ERROR_CODES.ErrDaemonBadInput, `list: --attr ${quoted(f)} is not <path>=<value>`);
-    q.append('attr', path + ':' + f.slice(i + 1));
+    attrs.push(path + ':' + f.slice(i + 1));
   }
-  if (BigInt(a.limit ?? 0) > 0n) q.set('limit', String(a.limit));
   let page: Buffer | null;
   try {
-    page = await hubOf(sc.cell).doRaw('GET', '/api/v1/work-items?' + queryText(q));
+    page = await hubOf(sc.cell).listWorkItemsFilteredRaw({ project: sc.j.project, status: a.status, bundle: a.bundle, attrs, limit: a.limit });
   } catch (e) {
     return answerHubErr(e);
   }

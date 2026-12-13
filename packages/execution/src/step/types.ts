@@ -13,7 +13,8 @@ export interface StepJob {
 
 export type StepHub = Pick<
   AihubClient,
-  'doRaw' | 'do' | 'getMemoryContent' | 'writeAttrs' | 'getWorkItem' | 'listWorkItems' | 'createWorkItem' | 'addNote' | 'markNote' | 'workItemNotes' | 'stepAddFollowup' | 'followups' | 'createWorkItemStamped'
+  'doRaw' | 'getMemoryContent' | 'writeAttrs' | 'getWorkItem' | 'getWorkItemRaw' | 'listWorkItems' | 'listWorkItemsFilteredRaw' |
+  'createWorkItem' | 'addNote' | 'markNote' | 'workItemNotes' | 'stepAddFollowup' | 'followups' | 'createWorkItemStamped'
 >;
 
 export interface StepHubContext {

@@ -91,7 +91,7 @@ export async function writeAnalysisSection(face: AnalysisFace, taskID: string, w
     // the ticket's state moves once, when the round's task ends and the station decides it (prep.ts)
     const body: Record<string, unknown> = { content: doc, expected_updated_at: item.updated_at };
     try {
-      await face.ports.hub.do('PATCH', '/api/v1/work-items/' + item.id, { ...body, lease_fence: fence });
+      await face.ports.hub.patchWorkItem(item.id, { ...body, lease_fence: fence }, { discard: true });
       return;
     } catch (err) {
       lastErr = err;
@@ -118,7 +118,7 @@ export async function writePlanReviewSection(face: AnalysisFace, taskID: string,
     const item: api.WorkItem = await face.ports.hub.getWorkItem(wi);
     const doc = replacePlanReviewSection(contentOf(item), planReviewMarker(taskID, round) + '\n\n' + draft);
     try {
-      await face.ports.hub.do('PATCH', '/api/v1/work-items/' + item.id, { content: doc, expected_updated_at: item.updated_at, lease_fence: fence });
+      await face.ports.hub.patchWorkItem(item.id, { content: doc, expected_updated_at: item.updated_at, lease_fence: fence }, { discard: true });
       return;
     } catch (err) {
       lastErr = err;

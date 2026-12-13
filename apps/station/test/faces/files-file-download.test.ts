@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rename, rm, symlink, truncate, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rename, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { Agent, request } from 'node:http';
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -21,7 +21,7 @@ import { createStation } from '../../src/station.ts';
 
 const password = 'fixture only';
 const origin = 'https://station.test';
-const linux = { timeout: 30_000, skip: process.platform !== 'linux' };
+const fileTest = { timeout: 30_000 };
 const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
 /** No session in these tests runs: the adapter only has to exist. */
@@ -32,7 +32,7 @@ type Reply = { status: number; headers: IncomingHttpHeaders; body: Buffer };
 const headerSets = (...sets: Record<string, string>[]) => sets;
 
 async function setup(t: TestContext) {
-  const root = await mkdtemp(join(tmpdir(), 'pf-file-download-'));
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'pf-file-download-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const workspace = join(root, 'work');
   const state = join(root, 'state');
@@ -72,7 +72,7 @@ async function setup(t: TestContext) {
   return { root, workspace, cwd, cookie, id, url, send, fetchAll, download };
 }
 
-test('a download streams the file with its UTF-8 name, length and validators; HEAD sends the same head without the body', linux, async t => {
+test('a download streams the file with its UTF-8 name, length and validators; HEAD sends the same head without the body', fileTest, async t => {
   const { cwd, download } = await setup(t);
   const folder = '迁移 包';
   const name = '数据包 v0.2 (1) #1 %2e.tar.gz';
@@ -108,7 +108,7 @@ test('a download streams the file with its UTF-8 name, length and validators; HE
   assert.equal(empty.body.length, 0);
 });
 
-test('a download answers one byte range with 206, resumes to the same bytes, and ignores ranges it does not serve', linux, async t => {
+test('a download answers one byte range with 206, resumes to the same bytes, and ignores ranges it does not serve', fileTest, async t => {
   const { cwd, download } = await setup(t);
   const bytes = randomBytes(1_000_000);
   const size = bytes.length;
@@ -154,7 +154,7 @@ test('a download answers one byte range with 206, resumes to the same bytes, and
   assert.equal(empty.body.length, 0);
 });
 
-test('a download refuses traversal, directories, symlinks and special files, and a moved working directory', linux, async t => {
+test('a download refuses traversal, directories, symlinks and special files, and a moved working directory', fileTest, async t => {
   const { root, workspace, cwd, id, url, cookie, fetchAll, download } = await setup(t);
   const outside = join(root, 'outside');
   await mkdir(outside);
@@ -193,7 +193,7 @@ test('a download refuses traversal, directories, symlinks and special files, and
   assert.equal(moved.body.toString().includes(root), false);
 });
 
-test('a download needs the host login and a same-origin request, and takes only GET and HEAD', linux, async t => {
+test('a download needs the host login and a same-origin request, and takes only GET and HEAD', fileTest, async t => {
   const { cwd, url, cookie, fetchAll } = await setup(t);
   await writeFile(join(cwd, 'file.txt'), 'fixture');
   for (const method of ['GET', 'HEAD']) {
@@ -221,7 +221,7 @@ test('a download needs the host login and a same-origin request, and takes only 
   assert.equal(during.body.toString(), 'fixture');
 });
 
-test('a download stops when its login ends or the file shrinks mid-way, never ending as a short complete file', linux, async t => {
+test('a download stops when its login ends or the file shrinks mid-way, never ending as a short complete file', fileTest, async t => {
   const { cwd, url, cookie, send, fetchAll } = await setup(t);
   const size = 48 * 1024 * 1024;
   await writeFile(join(cwd, 'a.bin'), Buffer.alloc(size, 1));

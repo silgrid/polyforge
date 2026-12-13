@@ -61,7 +61,7 @@ export interface PrepTicket {
 
 /** Reads wi as the decision needs it (a raw read: the typed work item drops waiting_for and source). */
 export async function readPrepTicket(face: AnalysisFace, wi: string): Promise<PrepTicket> {
-  const raw = await face.ports.hub.doRaw('GET', '/api/v1/work-items/' + encodeURIComponent(wi));
+  const raw = await face.ports.hub.getWorkItemRaw(wi);
   const v = JSON.parse(raw === null ? '{}' : raw.toString('utf8')) as Record<string, unknown>;
   const s = (k: string): string => (typeof v[k] === 'string' ? (v[k] as string) : '');
   return {
@@ -81,7 +81,7 @@ export async function readPrepTicket(face: AnalysisFace, wi: string): Promise<Pr
 
 /** Whether a maintainer approved this AI-started ticket: a transition out of needs_owner the AIHub recorded as approved. */
 export async function approvedByPerson(face: AnalysisFace, wi: string): Promise<boolean> {
-  const raw = await face.ports.hub.doRaw('GET', '/api/v1/work-items/' + encodeURIComponent(wi) + '?include=events');
+  const raw = await face.ports.hub.getWorkItemRaw(wi, true);
   const v = JSON.parse(raw === null ? '{}' : raw.toString('utf8')) as { attrs?: { events?: { type?: string; payload?: unknown }[] } };
   for (const e of v.attrs?.events ?? []) {
     if (e.type !== 'status_changed') continue;
@@ -219,7 +219,7 @@ export async function applyDecision(face: AnalysisFace, wi: string, decide: (t: 
     const body: Record<string, unknown> = { content, expected_updated_at: t.updated_at, transition: { from: StatusDraft, to } };
     if (fence !== null) body['lease_fence'] = fence;
     try {
-      await face.ports.hub.do('PATCH', '/api/v1/work-items/' + t.id, body);
+      await face.ports.hub.patchWorkItem(t.id, body, { discard: true });
     } catch (err) {
       if (roundLost(err)) {
         if (fence !== null) face.rounds.forget(wi, fence.request_id);
@@ -232,7 +232,7 @@ export async function applyDecision(face: AnalysisFace, wi: string, decide: (t: 
     }
     if (out.kind === 'needs_owner') {
       try {
-        await face.ports.hub.do('POST', '/api/v1/work-items/' + t.id + '/comments', { body: needsOwnerComment(t, out.asks) });
+        await face.ports.hub.addComment(t.id, { body: needsOwnerComment(t, out.asks) }, { discard: true });
       } catch (err) {
         log(`daemon: prep decision of ${wi}: the question comment failed: ${errorText(err)}`);
       }
@@ -250,7 +250,7 @@ export async function applyDecision(face: AnalysisFace, wi: string, decide: (t: 
 export async function writeAfterEdges(face: AnalysisFace, t: Pick<PrepTicket, 'id' | 'slug' | 'project' | 'content'>): Promise<void> {
   for (const blocking of afterDependenciesOf(t.content, t.project)) {
     try {
-      await face.ports.hub.do('POST', '/api/v1/work-items/' + encodeURIComponent(t.id) + '/dependencies', { blocking_wi_id: blocking, kind: 'blocks' });
+      await face.ports.hub.addDependency(blocking, t.id, 'blocks', { discard: true });
     } catch (err) {
       face.ports.log(`daemon: prep decision of ${t.slug}: the edge ${blocking} blocks ${t.slug} was refused: ${errorText(err)}`);
     }
