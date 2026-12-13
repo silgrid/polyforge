@@ -83,10 +83,23 @@ if (PF === '') {
         what: 'a lane file dropped from the recorded tree',
         fn: (ev) => {
           const tree = ev.tree as Record<string, unknown> | undefined;
-          if (ev.kind === 'run' && ev.run === 1 && tree) delete tree['<tmp>/001/ws/.polyforge/workflows/notes/scripts/lint.py'];
+          if (ev.kind === 'run' && ev.run === 1 && tree) delete tree['<tmp>/001/ws/.polyforge/workflows/notes/steps/check.md'];
           return ev;
         },
         want: /stdout/,
+      },
+      {
+        name: 'TestVerbCancelRequestShape',
+        what: 'the station cancellation request deleted',
+        fn: (ev) => ev.path === '/jobs/wi_abc/cancel' ? null : ev,
+        want: /unrecorded request: POST \/jobs\/wi_abc\/cancel/,
+      },
+      {
+        name: 'TestStepHandoffPostsTheCall',
+        what: 'the recorded handoff status changed',
+        fn: (ev) => ev.path === '/step/handoff' && ev.run === 1
+          ? { ...ev, body: JSON.stringify({ ...JSON.parse(String(ev.body)), status: 'fail' }) } : ev,
+        want: /unrecorded request: POST \/step\/handoff/,
       },
       {
         name: 'TestFileCreateInferenceSingleProject',

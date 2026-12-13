@@ -1,7 +1,7 @@
 {
-  "commit": "11cf3d3252921e7204b967bb52fa0844169e894a",
-  "describe": "v0.3.0-rc.2-368-g11cf3d325",
-  "pf_under_test": "this tree's pf",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestDaemonFaceVerbExitCodeGoldens,TestW286WorkflowsShowShippedLanes",
-  "recorded_at": "2026-12-08T14:08:49.325Z"
+  "commit": "5a0a629c983ac32aa6bde3afdfe7988e3f245ecf",
+  "describe": "5a0a629",
+  "pf_under_test": "station pf, selected runs with recorded tree deltas applied",
+  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestAihubFaceVerbExitCodeGoldens,TestAihubNoEnvelopeDegradesToHTTPCode,TestDaemonClientPauseWrapResumeEndToEnd,TestDaemonFaceVerbExitCodeGoldens,TestHelpExtensionsIndexesTheExtendingSubsections,TestHelpRegistryListsTheExtensionsTopic,TestOverrideTierCLI,TestPF27SubmitAnalysisCheck,TestPauseNeedsNoHub,TestRetiredWatchFacesAreGone,TestStepHandoffPostsTheCall,TestSubmitAdoptSkipsThePrechecksAndAnExistingBinding,TestUsageErrors,TestW18ValidateJudgesTheRoutedCellsLaneSet,TestW18WorkflowsListsTheRoutedCellsMapping,TestW286ListingRefusalNamesTheSubcommands,TestW286ShowAnUnreadableLaneFile,TestW286ShowFileKindsAreOneLevel,TestW286ValidateJudgesADraftMirrorAsAUserLane,TestW286WorkflowsEffectiveChainsReadTheHostCatalog,TestW286WorkflowsShowBuiltinMirrorAndRefusals,TestW286WorkflowsShowShippedLanes,TestW286WorkflowsShowUserLane,TestW291CwdReadsAnswerTheUnion,TestW291SharedCwdRoutesByProject,TestW36ConfigWritesTheByLeaf,TestW433ValidateJudgesTheWorkspaceLaneSet,TestW433ValidateRefusesANonLaneUnderTheUserLaneRoot,TestW460SubmitAcceptanceCheck,TestW47SubmitAnalysisCheckSparesProgressTicket,TestW516ShippedLanesAcceptance,TestW516SubmitFollowsTheLaneAcceptance,TestW521ConfigSetSkip,TestW521WorkflowsReportSkippableAndSkip,TestW78ConfigWorkflowsParams,TestWorkflowValidateJudgesLanes,TestWorkflowsReadDaemonUnreachable,TestWorkflowsReadDegradesOneBrokenBundle,TestWorkflowsReadListsBundlesAndSteps,TestWorkflowsReadListsLaneFacts,TestWorkflowsReadReportsWriteGate,TestWorkflowsUsageGlobalJSONBeforeVerb",
+  "recorded_at": "2026-12-13T09:12:28.469Z"
 }

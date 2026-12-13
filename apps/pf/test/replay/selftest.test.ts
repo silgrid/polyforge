@@ -254,13 +254,15 @@ describe('a whole replay against fake-pf', () => {
  * A two-run recording in the extended format (record_test.go: environ, cwd, tree as a delta, socket) that
  * `fake-pf tree` can satisfy: run 2 changes the lane file and drops the symlink; neither run had out.txt.
  */
+const laneText = (id: string) => `---\nformat: 1\nlane: a\nsummary: test\nsteps: [{id: ${id}, run: tool:sync}]\n---\n# Sync\n`;
+
 function treeGolden(mut: (lines: Record<string, unknown>[]) => void = () => {}): string {
   const sock = '/tmp/pfp-<n>/h.sock';
   const environ = { HOME: '<tmp>/002', XDG_CONFIG_HOME: '', PF_DAEMON_SOCKET: sock, PF_PROFILE: 'alpha', PATH: '<PATH>', TMPDIR: '<tmp>' };
   const profiles = (run: number, seq: number) => ({
     kind: 'daemon', test: 'TestTree', run, seq, socket: sock, method: 'GET', path: '/profiles', headers: {}, body: '', status: 200, response_headers: {}, response: '{"index":[]}',
   });
-  const out = (yaml: string, link: string) => `cwd <tmp>/001/ws\nyaml ${yaml}\nlink ${link}\nout absent\nprofile alpha\nprofiles 200 {"index":[]}\n`;
+  const out = (id: string, link: string) => `cwd <tmp>/001/ws\nlane ${JSON.stringify(laneText(id))}\nlink ${link}\nout absent\nprofile alpha\nprofiles 200 {"index":[]}\n`;
   const lines: Record<string, unknown>[] = [
     profiles(1, 1),
     {
@@ -268,21 +270,21 @@ function treeGolden(mut: (lines: Record<string, unknown>[]) => void = () => {}):
       tree: {
         '<tmp>/001': { t: 'd', m: 493 },
         '<tmp>/001/ws': { t: 'd', m: 493 },
-        '<tmp>/001/ws/lanes/a/workflow.yaml': { t: 'f', m: 420, c: 'steps: []\n' },
+        '<tmp>/001/ws/lanes/a/LANE.md': { t: 'f', m: 420, c: laneText('first') },
         '<tmp>/001/ws/cur': { t: 'l', to: 'lanes/a' },
         '<tmp>/002': { t: 'd', m: 448 },
         '/tmp/pfp-<n>': { t: 'd', m: 448 },
         '/tmp/pfp-<n>/h.sock': { t: 's' },
       },
       tree_after: { '<tmp>/001/ws/out.txt': { t: 'f', m: 420, c: 'x' } },
-      exit: 0, stdout: out('steps: []', 'lanes/a'), stderr: '',
+      exit: 0, stdout: out('first', 'lanes/a'), stderr: '',
     },
     profiles(2, 3),
     {
       kind: 'run', test: 'TestTree', run: 2, seq: 4, argv: ['tree'], stdin: '', env: {}, files: {}, environ, cwd: '<tmp>/001/ws',
-      tree: { '<tmp>/001/ws/lanes/a/workflow.yaml': { t: 'f', m: 420, c: 'steps: [x]\n' } }, tree_gone: ['<tmp>/001/ws/cur', '<tmp>/001/ws/out.txt'],
+      tree: { '<tmp>/001/ws/lanes/a/LANE.md': { t: 'f', m: 420, c: laneText('x') } }, tree_gone: ['<tmp>/001/ws/cur', '<tmp>/001/ws/out.txt'],
       tree_after: { '<tmp>/001/ws/out.txt': { t: 'f', m: 420, c: 'x' } },
-      exit: 0, stdout: out('steps: [x]', '-'), stderr: '',
+      exit: 0, stdout: out('x', '-'), stderr: '',
     },
   ];
   mut(lines);
@@ -302,7 +304,7 @@ describe('a replay of the extended recording (tree, cwd, environ, socket)', () =
   });
 
   test('a broken tree entry turns the run red', T, async () => {
-    const r = await replay(treeGolden((l) => ((l[1]?.tree as Record<string, object>)['<tmp>/001/ws/lanes/a/workflow.yaml'] = { t: 'f', m: 420, c: 'steps: [y]\n' })));
+    const r = await replay(treeGolden((l) => ((l[1]?.tree as Record<string, object>)['<tmp>/001/ws/lanes/a/LANE.md'] = { t: 'f', m: 420, c: laneText('y') })));
     assert.equal(r.status, 'fail');
     assert.match(problems(r), /stdout line 2/);
   });
@@ -411,7 +413,7 @@ describe('record (record.ts): the recording re-recorded from the pf under test',
     const evs = events(o.text as string);
     assert.deepEqual(evs.map((e) => [e.kind, e.run]), [['daemon', 2], ['run', 2]]);
     const tree = evs[1]?.tree as Record<string, unknown>;
-    assert.deepEqual(tree['<tmp>/001/ws/lanes/a/workflow.yaml'], { t: 'f', m: 420, c: 'steps: [x]\n' });
+    assert.deepEqual(tree['<tmp>/001/ws/lanes/a/LANE.md'], { t: 'f', m: 420, c: laneText('x') });
     assert.ok(!('<tmp>/001/ws/cur' in tree) && !('<tmp>/001/ws/out.txt' in tree));
     assert.deepEqual(evs[1]?.tree_gone, ['<tmp>/001/ws/cur', '<tmp>/001/ws/out.txt']);
     assert.equal((await replay(o.text as string)).status, 'pass');
