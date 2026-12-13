@@ -1,17 +1,10 @@
-// carries: docs/reference/workflow-contract.md, docs/reference/config.md, docs/reference/commands.md, docs/bundles.md, skills/polyforge/SKILL.md, skills/polyforge/verbs/doctor.md, workflows/develop/README.md
+// carries: docs/reference/workflow-contract.md, docs/reference/config.md, docs/reference/commands.md, docs/bundles.md, skills/polyforge/SKILL.md, skills/polyforge/verbs/doctor.md, workflows/develop/LANE.md
 
 package test
 
-// w521_docs_test.go (u14): the documents teach a project's
-// skip of a step its lane declares skippable — the lane key, the
-// workspace yaml switch and its write, the claim fixing the skipped set,
-// the skipped execution status and its event, the wrap attrs a skipped
-// tail hands to the last running step and published.py.
-//
-// Run (targeted): GOWORK=off go test ./test/ -run '^TestDocsTeachTheProjectSkip$' -count=1 -v
+// A project skip belongs to the frozen settings, not the lane header.
 
 import (
-	"regexp"
 	"strings"
 	"testing"
 )
@@ -51,21 +44,15 @@ func TestDocsTeachTheProjectSkip(t *testing.T) {
 		}
 	}
 
-	// The workflow contract: the key, the status, the event, the claim's
-	// fixed set kept across a re-claim and a resume, the skipped tail's
-	// wrap attrs, the shared script.
-	contract := w254Read(t, "docs/reference/workflow-contract.md")
+	contract := w521Section(w254Read(t, "docs/reference/workflow-contract.md"), "Butler decisions")
 	need("docs/reference/workflow-contract.md", contract,
-		"| `skippable` |",
-		"`skipped`",
-		"`step_skipped`",
-		"`runtime-state/skipped-steps.json`",
-		"pass to the last step that runs",
-		"`published.py`",
+		"`pf run start <wi>` claims and snapshots", "`pf run show <wi>`",
+		"`step.merge.skip = true`", "`pf run decide", "Decisions go in the ledger and on the work item",
+		"`pf run publish` pushes forward and opens or updates the PR",
+		"go from publish to wrap without calling merge. Record `published`, not `landed`", "`pf run wrap` records close-out attributes",
+		"`step.merge.skip = true` is frozen on first claim. Neither a re-claim nor `pf answer` changes that set",
+		"Record the route and its evidence with `pf run decide` on the work item",
 	)
-	if s := w254Norm(contract); !regexp.MustCompile(`skipped-steps\.json[^|]*re-claim[^|]*pf answer`).MatchString(s) {
-		t.Errorf("docs/reference/workflow-contract.md does not say the skipped set fixed at the first claim is kept by a re-claim and `pf answer`")
-	}
 
 	// The config reference: the key, its class, the refusal, the ignored
 	// hand-written skip, the per-lane reach — and never the retired phrase.
@@ -86,19 +73,18 @@ func TestDocsTeachTheProjectSkip(t *testing.T) {
 	}
 	need("docs/reference/config.md (skip section)", skipSec, "next-claim", "pf config set", "refuse", "micro")
 
-	// The command reference: pf workflows' fields, the config write, the
-	// step script.
 	commands := w254Read(t, "docs/reference/commands.md")
 	wf := w521Section(commands, "`pf workflows`")
-	need("docs/reference/commands.md (pf workflows)", wf, "`skippable`", "`skip`")
-	need("docs/reference/commands.md", commands, "steps.<project>.<step-id>.skip", "`published.py")
-	need("docs/reference/commands.md (step scripts)", w521Section(commands, "Step scripts"), "`published.py --publish")
+	need("docs/reference/commands.md (pf workflows)", wf, "`header`", "`files` maps `LANE.md` and each referenced brief")
+	need("docs/reference/commands.md", commands, "steps.<project>.<step-id>.skip")
+	need("docs/reference/commands.md (pf run)", w521Section(commands, "`pf run`"),
+		"pf run show <wi>", "freeze its lane and project settings", "pf run publish <wi>", "pf run wrap <wi>", "Write the wrap report and follow-ups")
 
 	// The lane's narrative and the bundles chapter.
-	need("workflows/develop/README.md", w254Read(t, "workflows/develop/README.md"),
-		"## Skipping merge", "`published`")
+	need("workflows/develop/LANE.md", w521Section(w254Read(t, "workflows/develop/LANE.md"), "merge（工具）"),
+		"项目设了跳过 merge：publish 之后直接 wrap，票的结果是 `published`")
 	need("docs/bundles.md", w254Read(t, "docs/bundles.md"),
-		"`skippable: true`", "steps.<project>.merge.skip", "`published`")
+		"For a publish-only result set `step.merge.skip = true`", "from publish to wrap and record `published`, not a landing", "frozen at first claim, not written into the lane file")
 
 	// The routing skill and the doctor verb no longer say a step entry has
 	// one key.

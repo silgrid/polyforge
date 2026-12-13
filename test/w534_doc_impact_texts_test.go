@@ -7,7 +7,7 @@ package test
 //  1. TestReviewChecksTheDocImpact — the shared review's one
 //     **Stale docs** item carries the doc-impact check: its condition, the
 //     documents, the blocking rule and its classes, and the record in
-//     artifacts/review.md; the review skill lists that record; the
+//     artifacts/review.md; the review brief lists that record; the
 //     concepts page no longer calls such a document non-blocking.
 //  2. TestReleaseChecksTheDocsSinceTheLastTag — the release step reads
 //     the README, install and upgrade docs against the range since the
@@ -22,11 +22,12 @@ import (
 func TestReviewChecksTheDocImpact(t *testing.T) {
 	step := w68Flat(t, "workflows/_shared/steps/review.md")
 	for _, want := range []string{
-		"The doc-impact check: when the change alters user-visible behaviour, a configuration key, a command or a step definition, the documents that describe it change in the same diff",
-		"the README, the reference, the upgrade notes (appended or written as the repository's convention says, never rewritten), the skill documents",
-		"blocks, naming the document and what it misses",
-		"(`project_rule` for a coupled document `AGENTS.md` names, `bug` for any other document the change makes wrong)",
-		"List every document you compared in the record's `documents` (rendered into `artifacts/review.md`).",
+		"用户可见行为、配置键、命令或步骤定义变化时，相关文档须在同一差异中更新",
+		"逐一比对命令、配置、步骤、README、参考、升级说明和技能是否同步",
+		"升级说明只追加或按仓规写入，不重写",
+		"文档不同步须阻断，指明文档和遗漏",
+		"`AGENTS.md` 指定的耦合文档记 `project_rule`，其他记 `bug`",
+		"写 `artifacts/review.md`：核验的提交、各 AC、证据号、文档清单",
 	} {
 		if !strings.Contains(step, want) {
 			t.Errorf("the review checklist must state %q", want)
@@ -39,9 +40,12 @@ func TestReviewChecksTheDocImpact(t *testing.T) {
 		t.Errorf("the old Stale docs wording must be gone (one fact, one place): %q", old)
 	}
 
-	skill := w68Flat(t, "workflows/_shared/skills/review.md")
-	if want := "each document the doc-impact check compared"; !strings.Contains(skill, want) {
-		t.Errorf("the review skill's review.md contents must list %q", want)
+	lane := w68Flat(t, "workflows/develop/LANE.md")
+	if !strings.Contains(lane, "brief: _shared/steps/review.md") || !strings.Contains(lane, "file: artifacts/review.md") {
+		t.Error("develop must use the shared review brief and require its review record")
+	}
+	if want := "文档清单列出每份核对过的文档"; !strings.Contains(step, want) {
+		t.Errorf("the review brief's review.md contents must list %q", want)
 	}
 
 	concepts := w68Flat(t, "docs/concepts.md")
@@ -55,26 +59,26 @@ func TestReviewChecksTheDocImpact(t *testing.T) {
 
 func TestReleaseChecksTheDocsSinceTheLastTag(t *testing.T) {
 	rel := w68Flat(t, "workflows/release/steps/release.md")
-	const item = "**The docs against the changes since the last release** (a normal first run only: a resumed `V` was cut already, so skip this item)"
+	const item = "首发对照上次发布到该提交的变化检查 README、安装和升级说明"
 	for _, want := range []string{
-		item,
+		item, "续发跳过此项",
 		"`git describe --tags --abbrev=0 --match 'v*' <pin>`",
-		"`git log --first-parent --oneline <prev>..<pin>`",
-		"with no earlier release tag, read the documents against the tree as it stands",
-		"the repository's README, its install instructions and its upgrade notes agree with those changes and name no command or configuration key the range removed",
-		"Edit no document.",
-		"A mismatch the work item's `## 已定` section already rules on — an entry marked 【照发】 that names the document and the line — is released as is",
-		"Any other mismatch stops the release before the claim: hand off `blocked`",
-		"the docs check's `<prev>`, its range and the documents you read",
+		"`git log --first-parent --oneline <prev>..<pin>` 和该范围的差异",
+		"无上次发布标签时按当前树核对",
+		"文档须与变化一致，不得引用已删除的命令或配置键",
+		"不在这里改文档",
+		"只有已定中指明文件和行的【照发】可例外，记录原话",
+		"其他不符项在认领前停止，交接 `ask`",
+		"记录 `<prev>`、范围和读过的文档",
 	} {
 		if !strings.Contains(rel, want) {
 			t.Errorf("release.md must state %q", want)
 		}
 	}
-	guard := strings.Index(rel, "**Already released? Resume, never re-cut.**")
+	guard := strings.Index(rel, "已完整发布的版本直接采用，未完成只允许由原规程续同一版本，不能另发")
 	docs := strings.Index(rel, item)
-	run := strings.Index(rel, "## 4. Run the procedure")
-	if guard < 0 || docs < 0 || run < 0 || guard > docs || docs > run {
+	run := strings.Index(rel, "## 执行与交接")
+	if guard < 0 || docs < 0 || run < 0 || guard > docs || docs > run || run > strings.Index(rel, ".polyforge/release.sh [增量] --pins") {
 		t.Errorf("the docs check must come after the already-released check and before the procedure (guard=%d docs=%d run=%d)", guard, docs, run)
 	}
 

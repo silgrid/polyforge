@@ -1,4 +1,4 @@
-// carries: workflows/develop/README.md, docs/reference/config.md, docs/concepts.md, docs/reference/commands.md, docs/bundles.md, skills/polyforge/SKILL.md, skills/polyforge/verbs/ship.md
+// carries: workflows/develop/LANE.md, docs/reference/workflow-contract.md, docs/reference/config.md, docs/concepts.md, docs/reference/commands.md, docs/bundles.md, skills/polyforge/SKILL.md, skills/polyforge/verbs/ship.md
 
 package test
 
@@ -25,29 +25,25 @@ func TestDocsTeachTheThreeMergeRoutes(t *testing.T) {
 		}
 	}
 
-	// the lane's narrative: the three routes and which enters integrate
-	need("workflows/develop/README.md", w254Read(t, "workflows/develop/README.md"),
-		"Merging by a person",
-		"steps.<project>.merge.by: human",
-		"landed", "published",
-		"Rebase and merge", "Squash and merge", "Create a merge commit",
-		"human_mergeable",
-		// every landing is a merge commit: a rebase or squash is refused
-		"only a merge commit lands a change",
-	)
-	// AC8: each route says whether it enters the integration lane
-	readme := w254Read(t, "workflows/develop/README.md")
-	for _, route := range []struct{ heading, enters string }{
-		{"Merging by a person", "lands on the merge rules and enters the next integration batch"},
-		{"Skipping merge", "never enters an integration batch"},
+	const lane = "workflows/develop/LANE.md"
+	develop := w254Read(t, lane)
+	need(lane, develop, "run: tool:merge", "`landed`（合入了）", "`published`（项目跳过合并")
+	merge := w521Section(develop, "merge（工具）")
+	need(lane, merge, "`pf run merge <票>`", "按「验证过的 head」合入",
+		"只有合并提交才能落地：选择 Create a merge commit，拒绝 Rebase and merge 和 Squash and merge",
+		"合并提交须在目标分支历史中，第二父提交须为验证过的 head")
+	// Both routes live under merge; keep each integration rule on its own bullet.
+	for _, route := range []struct{ mode, action, reach string }{
+		{"项目设了 `merge.by = \"human\"`", "工具不合并，只等人合入后核对内容并登记", "确认落地后与自动合入一样进入下一集成批次"},
+		{"项目设了跳过 merge", "publish 之后直接 wrap，票的结果是 `published`", "未落地的 PR 不进入集成批次"},
 	} {
-		sec := w521Section(readme, route.heading)
-		if sec == "" {
-			t.Fatalf("workflows/develop/README.md has no \"%s\" section", route.heading)
+		_, body, ok := strings.Cut(merge, "- "+route.mode)
+		if !ok {
+			t.Errorf("%s lacks merge route %q", lane, route.mode)
+			continue
 		}
-		if !strings.Contains(w254Norm(sec), route.enters) {
-			t.Errorf("workflows/develop/README.md's %s section does not say the route's integrate reach: %q", route.heading, route.enters)
-		}
+		bullet, _, _ := strings.Cut(body, "\n- ")
+		need(lane+" ("+route.mode+")", bullet, route.action, route.reach)
 	}
 
 	// the config reference: the by key, its class, the claim's freeze, the
@@ -77,30 +73,33 @@ func TestDocsTeachTheThreeMergeRoutes(t *testing.T) {
 		"only a merge commit lands a change",
 	)
 	need("docs/concepts.md", w254Read(t, "docs/concepts.md"),
-		"enter the batch like the lane's own merges do",
+		"Automatic merge lands the verified head and enters the next integration batch",
+		"Confirmed human merges enter the batch like the lane's own merges do",
+		"With `step.merge.skip = true`, the butler goes from publish to wrap and reports `published`. The open PR does not enter the integration batch.",
 		"only a merge commit lands a change",
 	)
 
 	// the concepts page: the person's merge among the lane's ends
 	need("docs/concepts.md", w254Read(t, "docs/concepts.md"),
-		"steps.<project>.merge.by: human",
+		`step.merge.by = "human"`,
 		"Rebase and merge",
 		"Squash and merge",
 	)
 
-	// the command reference: merge.py's human mode, its exit 3 and the
-	// landing record's merge flags
 	commands := w254Read(t, "docs/reference/commands.md")
-	need("docs/reference/commands.md (Step scripts)", w521Section(commands, "Step scripts"),
-		"step-modes.json",
-		"exit 3",
-		"merged_by_human",
+	need("docs/reference/commands.md (pf run)", w521Section(commands, "`pf run`"),
+		"freeze its lane and project settings", "pf run merge <wi> [--heads JSON]", "The station returns JSON for these tools")
+	policy := w521Section(w254Read(t, "docs/reference/workflow-contract.md"), "Merge policy")
+	need("docs/reference/workflow-contract.md (Merge policy)", policy,
+		"`pf run merge <wi> --heads @file` with the verified head for each repo",
+		"**Human** (`step.merge.by = \"human\"`): the same tool returns `waiting`",
+		"check `merged` and the returned `commit` for each changed repository before reporting a landing",
 	)
 
 	// the bundles chapter and the routing skill: the person's merge is a
 	// route of the develop lane
 	need("docs/bundles.md", w254Read(t, "docs/bundles.md"),
-		"steps.<project>.merge.by: human",
+		`step.merge.by = "human"`,
 	)
 	need("skills/polyforge/SKILL.md", w254Read(t, "skills/polyforge/SKILL.md"),
 		"steps.<project>.merge.by: human",
