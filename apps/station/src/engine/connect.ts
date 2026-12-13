@@ -16,7 +16,7 @@ import { laneRegistry, workflow } from '@polyforge/workflow';
 import { SessionClaims, laneClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, loadWorkspaceYAML, projectSettings, repoCloneDir } from '@polyforge/workspace';
 import { projectDrivers } from './projects.ts';
-import { completeRun } from './completion.ts';
+import { completeRun, wrapsUp } from './completion.ts';
 import { queryLoop } from './watch.ts';
 import { revalidation } from './revalidate.ts';
 import type { EngineOptions } from './host.ts';
@@ -162,8 +162,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
         const holder = await verifyHolder(run.wi, id);
         if (holder.status === 'paused') await client.sessionAttach(run.wi, { work_item_id: run.wi, session_id: id, machine_id: machine });
       }
-      const last = run.lane.header.steps.at(-1);
-      if (last?.run === 'session' && run.step === last.id) {
+      if (wrapsUp(run.step, (run.lane as Snapshot).header.steps)) {
         await client.sessionEnd(run.wi, { session_id: id, status: 'wrapping' });
       }
       if (run.step) await client.writeAttrs(run.wi, { key: 'current_step', value: { step: run.step, machine, since: new Date().toISOString() } })
