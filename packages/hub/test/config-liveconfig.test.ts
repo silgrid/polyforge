@@ -1,4 +1,4 @@
-import { tempDir } from '../../settings/test/config-helpers.ts';
+import { tempDir } from './cells/harness.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Plan } from '../../settings/src/index.ts';
@@ -6,12 +6,12 @@ import { LiveState } from '../src/config/liveconfig.ts';
 
 const MIN = 60_000_000_000n;
 
-test('TestStateDefaultsAndSwaps', () => {
-  const p1 = Plan.build([{ workspace: tempDir(), projects: ['a'] }]);
+test('TestStateDefaultsAndSwaps', t => {
+  const p1 = Plan.build([{ workspace: tempDir(t), projects: ['a'] }]);
   const s = new LiveState(p1, 'claude-1', 30n * MIN, 5n * MIN);
   assert.ok(s.getMapping() === p1);
   assert.deepEqual([s.getClaudeBin(), s.getStepTimeout(), s.getStallWindow()], ['claude-1', 30n * MIN, 5n * MIN]);
-  const p2 = Plan.build([{ workspace: tempDir(), projects: ['b'] }]);
+  const p2 = Plan.build([{ workspace: tempDir(t), projects: ['b'] }]);
   s.setMapping(p2);
   s.setClaudeBin('claude-2');
   s.setStepTimeout(45n * MIN);

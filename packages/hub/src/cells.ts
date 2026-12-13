@@ -1,11 +1,8 @@
 import { isIP } from 'node:net';
-import { hubList, configList, configScope, configWrite, configWriteDoc } from '../../../apps/pf/src/verbs/config/index.ts';
-import type { ConfigWriteInput } from '../../../apps/pf/src/verbs/config/index.ts';
 import { hubNamePattern as profileName, type HubState } from '@polyforge/contract';
-import { localRegistry } from '../../execution/src/engine-state.ts';
 import { record, type Data } from './service/accounts.ts';
 import { jsonOf, wireDoc } from '@polyforge/contract/host';
-import type { Pf, PfCallOptions } from '@polyforge/contract/host';
+import type { CallContexts, Pf, PfCallOptions } from '@polyforge/contract/host';
 
 export { projectsGet, projectsList } from './verbs/admin/ops.ts';
 export { resolvePath } from './config/cellcfg.ts';
@@ -20,11 +17,51 @@ export { resolvePath } from './config/cellcfg.ts';
 const hubStates: ReadonlySet<string> = new Set<HubState>(['serving', 'degraded', 'invalid', 'removed', 'pending']);
 /** The time limit of a shared read: pf answers both from its own files and the engine in this process. */
 export const registryTimeoutMs = 10_000;
-const reads = new WeakMap<Pf, Map<string, Promise<Data>>>();
+type ConfigWriteInput = { set: boolean; key: string; value?: string; workspace?: string; expectHash?: string };
+type HubConfigCalls = {
+  reads: Map<string, Promise<Data>>;
+  registry(cli: CallContexts['local']): Promise<unknown>;
+  list(cli: CallContexts['local'], host: boolean): Promise<unknown>;
+  write(cli: CallContexts['local'], host: boolean, input: ConfigWriteInput): Promise<unknown>;
+};
+
+declare module '@polyforge/contract/host' {
+  interface Pf { hubConfigCalls?: HubConfigCalls }
+}
+
+/** The station supplies its own file access and offline registry, scoped to its Pf environment. */
+export function bindHubConfig<Scope, Result>(pf: Pf, ops: {
+  hubList(ctx: CallContexts['hub'], input: Record<string, never>): Promise<Uint8Array | null>;
+  localRegistry(reason: string): string;
+  configScope(cli: CallContexts['local'], selected: { host?: boolean }): Promise<Scope>;
+  configList(cli: CallContexts['local'], scope: Scope): unknown;
+  configWrite(cli: CallContexts['local'], scope: Scope, input: ConfigWriteInput): Promise<Result | null>;
+  configWriteDoc(result: Result): unknown;
+}): Pf {
+  pf.hubConfigCalls = {
+    reads: new Map(),
+    async registry(cli) {
+      const down = pf.engineDown();
+      return down === undefined ? jsonOf(await ops.hubList(cli.hostContext(), {})) : JSON.parse(ops.localRegistry(down));
+    },
+    async list(cli, host) {
+      return wireDoc(ops.configList(cli, await ops.configScope(cli, host ? { host } : {})));
+    },
+    async write(cli, host, input) {
+      const result = await ops.configWrite(cli, await ops.configScope(cli, { host }), input);
+      return result ? wireDoc(ops.configWriteDoc(result)) : {};
+    },
+  };
+  return pf;
+}
+
+function calls(pf: Pf): HubConfigCalls {
+  if (!pf.hubConfigCalls) throw new Error('hub configuration is not assembled');
+  return pf.hubConfigCalls;
+}
 
 function shared(pf: Pf, key: unknown[], fresh: boolean, read: () => Promise<unknown>): Promise<Data> {
-  const mine = reads.get(pf) ?? new Map<string, Promise<Data>>();
-  reads.set(pf, mine);
+  const mine = calls(pf).reads;
   const id = JSON.stringify(key);
   const running = fresh ? undefined : mine.get(id);
   if (running) return running;
@@ -39,22 +76,19 @@ function shared(pf: Pf, key: unknown[], fresh: boolean, read: () => Promise<unkn
  * (engine-state.ts localRegistry), so Settings can read and fix them.
  */
 export function readRegistry(pf: Pf, cwd: string, fresh = false): Promise<Data> {
-  return shared(pf, [cwd, 'cell list'], fresh, () => pf.local('cell list', { cwd }, async cli => {
-    const down = pf.engineDown();
-    return down === undefined ? jsonOf(await hubList(cli.hostContext(), {})) : JSON.parse(localRegistry(down));
-  }, { timeoutMs: registryTimeoutMs }));
+  return shared(pf, [cwd, 'cell list'], fresh, () => pf.local('cell list', { cwd }, calls(pf).registry, { timeoutMs: registryTimeoutMs }));
 }
 
 /** One Cell's configuration (`config list` of its file) in `cwd`. */
 export function readHubConfig(pf: Pf, cwd: string, profile: string, fresh = false): Promise<Data> {
   return shared(pf, [cwd, 'config list', profile], fresh, () => pf.local('config list', { profile, cwd },
-    async cli => wireDoc(configList(cli, await configScope(cli, {}))), { timeoutMs: registryTimeoutMs }));
+    cli => calls(pf).list(cli, false), { timeoutMs: registryTimeoutMs }));
 }
 
 /** The Host scope's configuration (`config list --host`: cli.toml's Host-only keys) in `cwd`. */
 export function readHostConfig(pf: Pf, cwd: string, fresh = false): Promise<Data> {
   return shared(pf, [cwd, 'config list --host'], fresh, () => pf.local('config list', { cwd },
-    async cli => wireDoc(configList(cli, await configScope(cli, { host: true }))), { timeoutMs: registryTimeoutMs }));
+    cli => calls(pf).list(cli, true), { timeoutMs: registryTimeoutMs }));
 }
 
 /**
@@ -66,8 +100,8 @@ export async function writeConfig(pf: Pf, at: { host: true; cwd: string } | { pr
   options: PfCallOptions = {}): Promise<Data> {
   const host = 'host' in at;
   const written = await pf.local(input.set ? 'config set' : 'config unset', { ...(host ? {} : { profile: at.profile }), cwd: at.cwd },
-    async cli => configWrite(cli, await configScope(cli, { host }), input), options);
-  return written ? record(wireDoc(configWriteDoc(written))) ?? {} : {};
+    cli => calls(pf).write(cli, host, input), options);
+  return record(written) ?? {};
 }
 
 /** A count pf reports: a non-negative safe integer. */

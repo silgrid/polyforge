@@ -5,6 +5,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { decisionWrites } from '../../src/pendingwrites/index.ts';
 
+test('a first decision posts on an empty thread and does not suppress the same id on a second hub', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'decisions-'));
+  t.after(() => rmSync(root, { recursive: true }));
+  const op = { wi: 'a', step: 'fix', round: 1, ledgerSeq: 1, decision: { action: 'done', why: 'passed' } };
+  const seen: string[] = [];
+  for (const hub of ['one', 'two']) {
+    const queue = decisionWrites(join(root, hub), {
+      async getWorkItemRaw() { return Buffer.from('{"comments":null}'); },
+      async addComment(_, { body }) { seen.push(`${hub}:${body}`); return null; },
+    });
+    await queue.enqueue(op);
+    await queue.enqueue(op);
+  }
+  assert.deepEqual(seen, ['one', 'two'].map(h => `${h}:[ledgerSeq=1] fix@1 → done\n\npassed`));
+});
+
 test('decision comments replay per ticket, including a lost reply and a fresh executor', async t => {
   const root = mkdtempSync(join(tmpdir(), 'decisions-'));
   t.after(() => rmSync(root, { recursive: true }));

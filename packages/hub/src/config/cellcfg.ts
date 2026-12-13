@@ -13,10 +13,12 @@
 // src/engine/datalock.ts).
 
 import { readdirSync, realpathSync, statSync } from 'node:fs';
-import { compareGo, decodeGoString, fsPath, goLen, goQuote, goToLower, trimSpace } from '../../../pf-core/src/gostd/text.ts';
-import { abs, clean, isAbs, join, rel } from '../../../pf-core/src/gostd/filepath.ts';
-import { parseURL } from '../../../pf-core/src/gostd/url.ts';
-import { isNotExist, pathError } from '../../../pf-core/src/gostd/oserr.ts';
+import { join, resolve } from 'node:path';
+import { getSystemErrorMessage } from 'node:util';
+import { trimSpace } from '@polyforge/contract/host';
+import { byteText, diagnosticString as goQuote } from '@polyforge/kernel';
+
+const compareGo = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b));
 
 // ---------------------------------------------------------------------------
 // profile.go
@@ -168,7 +170,7 @@ export function discover(dir: string): HubFile[] {
   const inst = join(dir, InstancesDirName);
   let instIsDir = false;
   try {
-    instIsDir = statSync(fsPath(inst)).isDirectory();
+    instIsDir = statSync(inst).isDirectory();
   } catch {
     // absent or unreadable: not the retired form
   }
@@ -177,12 +179,14 @@ export function discover(dir: string): HubFile[] {
   }
   let ents;
   try {
-    ents = readdirSync(fsPath(dir), { withFileTypes: true, encoding: 'buffer' });
+    ents = readdirSync(dir, { withFileTypes: true, encoding: 'buffer' });
   } catch (err) {
-    if (isNotExist(err)) return [];
-    throw pathError('open', dir, err);
+    const { code, errno } = err as NodeJS.ErrnoException;
+    if (code === 'ENOENT') return [];
+    if (!errno) throw err;
+    throw new Error(`open ${dir}: ${getSystemErrorMessage(errno)}`, { cause: err });
   }
-  const named = ents.map((e) => ({ name: decodeGoString(e.name), isDir: e.isDirectory() }));
+  const named = ents.map((e) => ({ name: byteText(e.name), isDir: e.isDirectory() }));
   const out: HubFile[] = [];
   for (const e of named.sort((a, b) => compareGo(a.name, b.name))) {
     if (e.isDir || e.name === HostFileName) continue;
@@ -247,9 +251,9 @@ export function candidates(index: readonly IndexEntry[], cwd: string): CwdCandid
       depth.set(e.profile, -1);
       order.push(e.profile);
     }
-    if (goLen(w) > depth.get(e.profile)!) {
+    if (w.length > depth.get(e.profile)!) {
       cand.workspace = e.workspace;
-      depth.set(e.profile, goLen(w));
+      depth.set(e.profile, w.length);
     }
     for (const p of e.projects) if (!cand.projects.includes(p)) cand.projects.push(p);
   }
@@ -285,9 +289,7 @@ export function matchCwd(index: readonly IndexEntry[], cwd: string, project: str
 }
 
 function isUnder(p: string, root: string): boolean {
-  const r = rel(root, p);
-  if (r === null) return false;
-  return r !== '.' && r !== '..' && !isAbs(r) && !(r.length >= 3 && r.slice(0, 3) === '../');
+  return p !== root && p.startsWith(root === '/' ? '/' : root + '/');
 }
 
 // ---------------------------------------------------------------------------
@@ -297,16 +299,18 @@ function isUnder(p: string, root: string): boolean {
 export function normalizeServer(raw: string): string {
   const s = trimSpace(raw);
   if (s === '') throw new Error('server is empty');
-  const u = parseURL(s);
-  if (u === null || u.scheme === '' || u.host === '') {
-    throw new Error(`server ${goQuote(raw)} is not an absolute http(s) URL`);
-  }
-  const scheme = goToLower(u.scheme);
+  // Identity records preserve Unicode, explicit ports and IPv6 zones; WHATWG URL rewrites or rejects them.
+  const match = /^([a-z][a-z\d+.-]*):\/\/(?:[^/?#\s]*@)?(\[[^\]\s]+\]|[^:/?#@\s\\]*)(?::(\d*))?(?=[/?#]|$)/i.exec(s);
+  const invalid = () => new Error(`server ${goQuote(raw)} is not an absolute http(s) URL`);
+  if (!match || (!match[2] && !match[3]) || /%(?![a-f\d]{2})/i.test(s.split('?')[0]!)) throw invalid();
+  const scheme = match[1]!.toLowerCase();
   if (scheme !== 'http' && scheme !== 'https') throw new Error(`server ${goQuote(raw)} is not an http(s) URL`);
-  const host = goToLower(u.hostname);
-  let port = u.port;
-  if (port === '') port = scheme === 'https' ? '443' : '80';
-  return `${scheme}://${host}:${port}`;
+  const name = match[2]!;
+  if (/%(?!25)[0-7]/.test(name)) throw invalid();
+  let host: string;
+  try { host = decodeURIComponent(name.startsWith('[') ? name.slice(1, -1) : name); }
+  catch { throw invalid(); }
+  return `${scheme}://${host.replaceAll('İ', 'i').toLowerCase()}:${match[3] || (scheme === 'https' ? '443' : '80')}`;
 }
 
 /** One mapped workspace path and the projects the Cell maps there. */
@@ -324,14 +328,9 @@ export interface Party {
 
 /** A workspace path's physical absolute spelling (symlinks resolved when it exists, cleaned otherwise). */
 export function resolvePath(p: string): string {
-  let a: string;
+  const a = resolve(p);
   try {
-    a = abs(p);
-  } catch {
-    a = clean(p);
-  }
-  try {
-    return clean(decodeGoString(realpathSync.native(fsPath(a), { encoding: 'buffer' })));
+    return byteText(realpathSync.native(a, { encoding: 'buffer' }));
   } catch {
     return a;
   }

@@ -1,7 +1,7 @@
 // Go internal/polyforge/cellcfg tests (profile_test, load_test, conflict_test,
 // w51/w74/w85b/w159/w239 schema tests) replayed on the TS port.
 
-import { tempDir } from '../../settings/test/config-helpers.ts';
+import { tempDir } from './cells/harness.ts';
 import { expand, norm, q, sub, table, tsAnswer } from '../../../conformance/config-fixture.mts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -89,8 +89,8 @@ test('hostOnlyKeyNames: the sorted refusal list (read-only layout_version exclud
   ]);
 });
 
-test('TestDiscover', () => {
-  const dir = tempDir();
+test('TestDiscover', t => {
+  const dir = tempDir(t);
   for (const f of ['cli.toml', 'cli-alpha.toml', 'cli-default.toml', 'cli-Bad.toml', 'notes.txt']) writeFileSync(join(dir, f), '', { mode: 0o600 });
   const got = discover(dir);
   assert.equal(got.length, 3);
@@ -104,25 +104,25 @@ test('TestDiscover', () => {
   assert.deepEqual(discover(join(dir, 'absent')), []);
 });
 
-test('TestMatchCwd', () => {
-  const a = tempDir();
-  const b = tempDir();
+test('TestMatchCwd', t => {
+  const a = tempDir(t);
+  const b = tempDir(t);
   const sub = join(a, 'deep', 'er');
   mkdirSync(sub, { recursive: true });
   const idx: IndexEntry[] = [{ profile: 'default', workspace: b, projects: ['d'] }, { profile: 'alpha', workspace: a, projects: ['x'] }];
   assert.equal(matchCwd(idx, sub, ''), 'alpha');
   assert.equal(matchCwd(idx, b, 'unrelated'), 'default');
-  assert.equal(matchCwd(idx, tempDir(), ''), null);
+  assert.equal(matchCwd(idx, tempDir(t), ''), null);
 });
 
-test('TestMatchCwdSharedDirectory', () => {
-  const shared = tempDir();
-  const elsewhere = tempDir();
+test('TestMatchCwdSharedDirectory', t => {
+  const shared = tempDir(t);
+  const elsewhere = tempDir(t);
   const idx: IndexEntry[] = [
     { profile: 'beta', workspace: shared, projects: ['b1'] },
     { profile: 'alpha', workspace: shared, projects: ['a1', 'a2'] },
     { profile: 'alpha', workspace: elsewhere, projects: ['a3'] },
-    { profile: 'default', workspace: tempDir(), projects: ['b1x'] },
+    { profile: 'default', workspace: tempDir(t), projects: ['b1x'] },
   ];
   for (const [hint, want] of [['a2', 'alpha'], ['b1', 'beta'], ['a3', 'alpha']]) assert.equal(matchCwd(idx, shared, hint!), want, hint);
   for (const hint of ['', 'ghost', 'b1x']) {
@@ -175,8 +175,8 @@ test('TestConflictsAreLoadOrderIndependent', () => {
 
 const ws = (path: string, ...projects: string[]): WorkspaceProjects[] => [{ path, projects }];
 
-test('TestWorkspaceOverlapResolvesSymlinks', () => {
-  const root = tempDir();
+test('TestWorkspaceOverlapResolvesSymlinks', t => {
+  const root = tempDir(t);
   const dir = join(root, 'ws');
   mkdirSync(join(dir, 'sub'), { recursive: true });
   const link = join(root, 'link');
@@ -185,7 +185,7 @@ test('TestWorkspaceOverlapResolvesSymlinks', () => {
   let got = conflicts(def, [
     { profile: 'alias', server: 'http://b:1', workspaces: ws(link, 'e2e') },
     { profile: 'shared', server: 'http://e:1', workspaces: ws(link, 'other') },
-    { profile: 'free', server: 'http://d:1', workspaces: ws(tempDir(), 'e2e') },
+    { profile: 'free', server: 'http://d:1', workspaces: ws(tempDir(t), 'e2e') },
   ]);
   assert.equal(got.get('alias'), `conflicts with the default Cell: workspace ${dir} maps project(s) e2e in both Cells (a directory's project names one Cell)`);
   assert.ok(!got.has('shared') && !got.has('free'));
@@ -193,8 +193,8 @@ test('TestWorkspaceOverlapResolvesSymlinks', () => {
   assert.equal(got.get('child'), `conflicts with the default Cell: workspace ${join(dir, 'sub')} overlaps ${dir}`);
 });
 
-test('TestSharedDirectorySameProjectIsOrderIndependent', () => {
-  const dir = tempDir();
+test('TestSharedDirectorySameProjectIsOrderIndependent', t => {
+  const dir = tempDir(t);
   const alpha: Party = { profile: 'alpha', server: 'http://a:1', workspaces: ws(dir, 'p', 'q') };
   const beta: Party = { profile: 'beta', server: 'http://b:1', workspaces: ws(dir, 'q') };
   const gamma: Party = { profile: 'gamma', server: 'http://c:1', workspaces: ws(dir, 'r') };
@@ -209,8 +209,8 @@ test('TestSharedDirectorySameProjectIsOrderIndependent', () => {
   assert.equal(nested(dir, dir), false);
 });
 
-test('conflicts: several reasons join with "; ", a repeated reason is not repeated', () => {
-  const dir = tempDir();
+test('conflicts: several reasons join with "; ", a repeated reason is not repeated', t => {
+  const dir = tempDir(t);
   const a: Party = { profile: 'a', server: 'http://s:1', workspaces: ws(dir, 'p') };
   const b: Party = { profile: 'b', server: 'http://s:1', workspaces: ws(dir, 'p') };
   const c: Party = { profile: 'c', server: 'http://t:1', workspaces: ws(dir, 'p') };
