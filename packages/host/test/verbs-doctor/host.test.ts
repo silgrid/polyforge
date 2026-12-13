@@ -28,7 +28,7 @@ const T = { timeout: 60_000 };
 const repoRoot = join(import.meta.dirname, '..', '..', '..', '..');
 const GiB = 1n << 30n;
 const run = (over: Partial<DoctorRun>): DoctorRun => ({ present: [], sockOK: true, status: zeroStatus(), dirs: null, firstCell: null, cell: 'default',
-  env: {}, cfg: { daemon: { commandPath: '' } }, ...over }) as DoctorRun;
+  env: {}, ...over }) as DoctorRun;
 
 test('TestDoctorNullDeviceRow', T, () => {
   const broken = join(t.dir(), 'null');
@@ -360,7 +360,7 @@ test('the command path row lists each tool it resolves as one item of --json, a 
     { name: 'go', status: 'warn', detail: `does not resolve (needed by the engine's \`go list\` for ${goRepo})` },
   ]);
   assert.deepEqual(c.items?.slice(0, 2).map(item => item.hint), [undefined, undefined]);
-  assert.match(c.items?.[2]?.hint ?? '', /^set `\[daemon\] command_path`/);
+  assert.match(c.items?.[2]?.hint ?? '', /^set `\[host\] command_path`/);
   assert.equal(daemonCommandPathCheck(false, dir, [], []).items, undefined);
 });
 

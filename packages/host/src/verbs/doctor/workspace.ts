@@ -8,13 +8,12 @@
 //   - "workspace scratch": every scratch/ entry outside the categories and
 //     every batch past its retention, by full path, no cap;
 //     --prune-scratch removes only the stale batches.
-//   - "workspace memory policy": a mapped workspace path whose cli.toml
-//     declares no [memory_policy."<path>".<entry>] block.
+//   - "workspace memory policy": projects using the built-in policy.
 
 import { join } from 'node:path';
-import type { Config } from '../../../../settings/src/index.ts';
+import type { DoctorRun } from './ladder.ts';
 import {
-  ClaudeNotes, layoutBlock, layoutSection, layoutSectionText, notes, scratch, ScratchDir, strayEntries, FileName,
+  ClaudeNotes, layoutBlock, layoutSection, layoutSectionText, notes, scratch, ScratchDir, strayEntries,
 } from '../../../../workspace/src/index.ts';
 import { diagnosticString } from '@polyforge/kernel';
 import { capRows, type DoctorCheck } from './report.ts';
@@ -48,14 +47,11 @@ export function workspaceLayoutCheck(wss: readonly string[]): DoctorCheck {
         errs.push(`${path}: ${errorText(e)}`);
       }
       if (sec !== null && sec.exists && !sec.has) {
-        notesOut.push(`${path} has no <!-- polyforge:layout --> section in its polyforge-managed block — run \`pf init ${ws}\` to add it`);
+        notesOut.push(`${path} has no <!-- polyforge:layout --> section in its polyforge-managed block — initialize ${ws} in Settings › Workspaces to add it`);
       } else if (sec !== null && sec.has) {
-        // a section that is not the current one is an outdated convention
-        // (pre-#121) — `pf init` replaces it in place; the trailing newline
-        // is trimmed on both sides
         try {
           const { text } = layoutSectionText(path);
-          if (trimNL(text) !== trimNL(layoutBlock())) notesOut.push(`${path} carries an outdated layout section — run \`pf init ${ws}\` to refresh it`);
+          if (trimNL(text) !== trimNL(layoutBlock())) notesOut.push(`${path} carries an outdated layout section — initialize ${ws} in Settings › Workspaces to refresh it`);
         } catch (e) {
           errs.push(`${path}: ${errorText(e)}`);
         }
@@ -85,22 +81,30 @@ export function workspaceLayoutCheck(wss: readonly string[]): DoctorCheck {
     c.detail = parts.join('; ');
   } else {
     c.status = 'pass';
-    c.detail = `every mapped workspace keeps the layout (root: .repo/, capsules/, scratch/, www/, .polyforge/, CLAUDE.md, CLAUDE.local.md, AGENTS.md, go.work, go.work.sum, ${FileName} and dot-entries other than ${FileName} backups; .polyforge/: the legacy v1 repo-map/, watchers/)`;
+    c.detail = `every mapped workspace keeps the layout (root: .repo/, capsules/, scratch/, www/, .polyforge/, CLAUDE.md, CLAUDE.local.md, AGENTS.md, go.work, go.work.sum and dot-entries; .polyforge/: the legacy v1 repo-map/, watchers/)`;
   }
   return c;
 }
 
-/** Go memoryPolicyCheck: warns about a mapped workspace path whose cli.toml declares no memory_policy block. */
-export function memoryPolicyCheck(cfg: Config, wss: readonly string[]): DoctorCheck {
+export function memoryPolicyCheck(cfg: DoctorRun['cfg'], wss: readonly string[]): DoctorCheck {
   const c: DoctorCheck = { name: 'workspace memory policy', status: 'pass', detail: '' };
-  const missing = wss.filter((ws) => (cfg.memoryPolicy?.get(ws)?.size ?? 0) === 0);
-  if (missing.length === 0) {
-    c.detail = `every mapped workspace path declares a [memory_policy."<path>".<entry>] block in cli.toml (${wss.length})`;
+  const missing: string[] = [];
+  let count = 0;
+  for (const ws of wss) {
+    for (const project of cfg.mapping.projectsOf(ws) ?? []) {
+      count++;
+      if (!cfg.document.workspace[ws]?.project?.[project]?.memory_policy) {
+        missing.push(`workspace.${diagnosticString(ws)}.project.${project}.memory_policy`);
+      }
+    }
+  }
+  if (!missing.length) {
+    c.detail = `every mapped project declares a memory_policy in config.toml (${count})`;
     return c;
   }
   c.status = 'warn';
   c.detail = capRows(missing)
-    .map((ws) => `cli.toml declares no [memory_policy.${diagnosticString(ws)}.default] block — the step prompts carry the built-in default policy; run \`pf init ${ws}\` to write an editable copy, then edit it`)
+    .map(key => `config.toml declares no ${key} — the step prompts carry the built-in default policy; edit the project in Settings › Workspaces`)
     .join('; ');
   return c;
 }

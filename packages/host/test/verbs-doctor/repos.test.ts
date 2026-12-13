@@ -171,7 +171,7 @@ function reposHub(opts: { known?: Record<string, string[]>; items?: Record<strin
 async function reposDoctor(hub: HubHandler, ws: string, live = false): Promise<{ code: number; doc: DoctorDoc }> {
   const st = await fakeStation(t, { hub, status: live ? () => statusDoc('m-w') : undefined });
   const m = machine(t, st.socket, []);
-  writeFileSync(m.cfgPath, `server = "http://hub.invalid"\napi_key = "k"\ndaemon_socket = "${st.socket}"\n\n[workspace."${ws}"]\nprojects = ["e2e"]\n`, { mode: 0o600 });
+  writeFileSync(m.cfgPath, `[host]\nsocket = "${st.socket}"\n[hub.default]\nserver = "http://hub.invalid"\napi_key = "k"\n[workspace."${ws}"]\nname = "e2e"\nproject.e2e = { hub = "default" }\n`, { mode: 0o600 });
   const r = await doctorJSON(m.env);
   return { code: r.code, doc: r.doc };
 }

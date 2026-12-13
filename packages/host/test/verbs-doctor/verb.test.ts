@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { healthChecks } from '@polyforge/contract';
 import { reloadCheck, zeroStatus, type DoctorRun } from '../../src/verbs/doctor/ladder.ts';
 import { seams } from '../../src/verbs/doctor/seams.ts';
-import { deadSocket, doctorJSON, fakeStation, find, machine, readyQueueHub, runPf, statusDoc, Temps, writeLane } from './helpers.ts';
+import { deadSocket, doctorJSON, fakeStation, find, machine, readyQueueHub, runPf, setProject, statusDoc, Temps, writeLane } from './helpers.ts';
 
 const t = new Temps();
 const saved = { ...seams };
@@ -45,10 +45,8 @@ function hostFacts() {
 test('TestDoctorHealthyMachineAllPassExit0', T, async () => {
   hostFacts();
   const st = await live(['polyforge'], { workflowsDir: join(repoRoot, 'workflows'), stepPath: stepPathWithPf() });
-  const m = machine(t, st.socket, ['polyforge']);
-  const ws = m.ws.polyforge!;
-  writeFileSync(m.cfgPath, `\n[memory_policy."${ws}".default]\nrecord = ["r"]\n\n[step_tiers]\ndefault = ["pi:prov/model-a"]\n`, { flag: 'a' });
-  writeFileSync(join(ws, '.polyforge.yaml'), 'steps:\n  polyforge:\n    default: { models: [pi:prov/model-a] }\n');
+  const m = machine(t, st.socket, ['polyforge'], 'default_models = ["pi:prov/model-a"]');
+  await setProject(m, { models: ['pi:prov/model-a'], memory_policy: { record: ['r'] } });
   writeFileSync(join(m.home, '.gitconfig'), '[user]\n\tname = Station\n\temail = station@example.com\n');
   const r = await doctorJSON(m.env);
   assert.deepEqual(r.doc.checks.map(c => c.name), healthChecks.doctor.map(c => c.name));
@@ -86,7 +84,7 @@ test('TestDoctorMappingChecksFailDistinctly', T, async (tt) => {
     const st = await live(['polyforge']);
     const m = machine(t, st.socket, []);
     const missing = join(m.root, 'gone-ws');
-    writeFileSync(m.cfgPath, `server = "http://hub.invalid"\napi_key = "k"\ndaemon_socket = "${st.socket}"\n\n[workspace."${missing}"]\nprojects = ["polyforge"]\n`);
+    writeFileSync(m.cfgPath, `\n[workspace."${missing}"]\nname = "missing"\nproject.polyforge = { hub = "default" }\n`, { flag: 'a' });
     const r = await doctorJSON(m.env);
     assert.equal(r.code, 1);
     assert.equal(r.doc.ok, false);
@@ -150,13 +148,14 @@ test('TestDoctorConnectivityFailsDistinctly', T, async (tt) => {
 test('TestDoctorUnloadableConfigDoesNotFakeGreen', T, async () => {
   const root = t.dir();
   mkdirSync(join(root, 'xdg', 'polyforge'), { recursive: true });
-  writeFileSync(join(root, 'xdg', 'polyforge', 'cli.toml'), 'server = "http://x:1"\napi_key = "k"\n[other]\nx = "1"\n');
+  writeFileSync(join(root, 'xdg', 'polyforge', 'config.toml'), '[hub.default]\nserver = "http://x:1"\napi_key = "sk-SENTINEL"\nother = "1"\n');
   const r = await doctorJSON({ XDG_CONFIG_HOME: join(root, 'xdg'), HOME: root });
   assert.equal(r.code, 1);
   assert.equal(r.doc.ok, false);
   const c = find(r.doc, 'config');
   assert.equal(c.status, 'fail');
-  assert.ok(c.detail.includes('other') && c.detail.endsWith(' — see the install docs for the migration steps'), c.detail);
+  assert.ok(c.detail.includes('other') && c.detail.includes('docs/extending.md (pf help extensions)'), c.detail);
+  assert.doesNotMatch(r.stdout + r.stderr, /sk-SENTINEL/);
   let skips = 0;
   for (const x of r.doc.checks.slice(1)) {
     assert.notEqual(x.status, 'pass', `check ${x.name} faked pass on an unloadable config`);
@@ -183,41 +182,41 @@ test('TestDoctorWorkspaceYamlReportsUnknownStepKeys', T, async () => {
   writeLane(wf, 'autopilot', 'steps:\n  - { id: fix }\n');
   const st = await fakeStation(t, { status: () => JSON.stringify({ machine_id: 'm-y', workflows_dir: wf, jobs: [], queue: {} }), hub: readyQueueHub(new Set(['polyforge'])) });
   const m = machine(t, st.socket, ['polyforge']);
-  const yaml = join(m.ws.polyforge!, '.polyforge.yaml');
+  const fix = { models: ['pi:b'] };
   const yamlRow = async () => find((await doctorJSON(m.env)).doc, 'workspace yaml');
 
-  writeFileSync(yaml, 'steps:\n  polyforge:\n    default: { models: [pi:a] }\n    fix: { models: [pi:b] }\n    gate: { models: [pi:c] }\n    verify-judge: { models: [pi:d] }\n');
+  await setProject(m, { models: ['pi:a'], step: { fix, gate: { models: ['pi:c'] }, 'verify-judge': { models: ['pi:d'] } } });
   let y = await yamlRow();
   assert.equal(y.status, 'warn');
-  assert.ok(y.detail.includes('steps.polyforge.gate, ') && y.detail.includes('steps.polyforge.verify-judge'), y.detail);
-  assert.ok(!y.detail.includes('steps.polyforge.fix') && !y.detail.includes('steps.polyforge.default'), y.detail);
-  assert.ok(y.detail.includes('docs/upgrade.md') && y.detail.includes('v0.2.0, the first public release: workflow contract 1'), y.detail);
+  assert.ok(y.detail.includes('project.polyforge.step.gate, ') && y.detail.includes('project.polyforge.step.verify-judge'), y.detail);
+  assert.ok(!y.detail.includes('project.polyforge.step.fix') && !y.detail.includes('project.polyforge.step.default'), y.detail);
+  assert.ok(y.detail.includes('docs/upgrade.md') && y.detail.includes('LANE.md'), y.detail);
 
-  writeFileSync(yaml, 'steps:\n  polyforge:\n    fix: { models: [pi:b] }\n');
+  await setProject(m, { step: { fix } });
   assert.equal((await yamlRow()).status, 'pass');
 
-  writeFileSync(yaml, 'models:\n  polyforge:\n    fix: [b]\n');
-  y = await yamlRow();
+  const bad = machine(t, st.socket, ['polyforge'], 'models = ["pi:b"]');
+  y = find((await doctorJSON(bad.env)).doc, 'config');
   assert.equal(y.status, 'fail');
-  assert.ok(y.detail.includes('unknown top-level key "models"'), y.detail);
+  assert.ok(y.detail.includes('host.models'), y.detail);
 
-  writeFileSync(yaml, 'steps:\n  ghost:\n    fix: { models: [pi:b] }\n');
-  y = await yamlRow();
-  assert.equal(y.status, 'warn');
-  assert.ok(y.detail.includes('.polyforge.yaml: ghost') && y.detail.includes('no Cell of this machine maps in that directory'), y.detail);
+  writeFileSync(m.cfgPath, `\n[workspace."${m.ws.polyforge}".project.ghost]\nhub = "absent"\nstep.fix = { models = ["pi:b"] }\n`, { flag: 'a' });
+  y = find((await doctorJSON(m.env)).doc, 'config');
+  assert.equal(y.status, 'fail');
+  assert.ok(y.detail.includes('unknown hub for ghost'), y.detail);
 
   // a station reporting no workflows dir
   const old = await fakeStation(t, { status: () => statusDoc('m-old'), hub: readyQueueHub(new Set(['polyforge'])) });
   const m2 = machine(t, old.socket, ['polyforge']);
-  writeFileSync(join(m2.ws.polyforge!, '.polyforge.yaml'), 'steps:\n  polyforge:\n    fix: { models: [pi:b] }\n');
+  await setProject(m2, { step: { fix } });
   y = find((await doctorJSON(m2.env)).doc, 'workspace yaml');
-  assert.deepEqual(y, { status: 'warn', detail: '1 .polyforge.yaml file(s) parse, but the per-step keys are unchecked: the daemon reported no workflows dir (an older daemon?)' });
+  assert.deepEqual(y, { status: 'warn', detail: '1 project(s) have unchecked per-step keys: the daemon reported no workflows dir' });
 
   // the station down
   const m3 = machine(t, deadSocket(t), ['polyforge']);
-  writeFileSync(join(m3.ws.polyforge!, '.polyforge.yaml'), 'steps:\n  polyforge:\n    fix: { models: [pi:b] }\n');
+  await setProject(m3, { step: { fix } });
   y = find((await doctorJSON(m3.env)).doc, 'workspace yaml');
-  assert.deepEqual(y, { status: 'warn', detail: '1 .polyforge.yaml file(s) parse, but the per-step keys are unchecked: the daemon is unreachable, so its workflows dir is unknown' });
+  assert.deepEqual(y, { status: 'warn', detail: '1 project(s) have unchecked per-step keys: the daemon is unreachable, so its workflows dir is unknown' });
 });
 
 test('TestDoctorReloadRow', T, () => {
