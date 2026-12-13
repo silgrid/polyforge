@@ -1,4 +1,5 @@
-import { api, decode, go, type GoType } from '@polyforge/contract/host';
+import { type api, parseOrdered } from '@polyforge/contract/host';
+import { answerStrings, pageItems } from '../answers.ts';
 import { errorText } from '@polyforge/kernel';
 import type { AihubClient } from '@polyforge/hub';
 
@@ -43,13 +44,6 @@ interface LedgerMemory {
   title: string;
   updated_at: string;
 }
-const BrowsePage: GoType<{ items?: { id?: string; title?: string | null; updated_at?: string }[] | null; next_cursor?: string }> = go.struct(
-  'cli.followupBrowse',
-  () => [
-    go.field('items', go.slice(go.struct('cli.followupBrowseItem', () => [go.field('id', go.string), go.field('title', go.ptr(go.string)), go.field('updated_at', go.string)]))),
-    go.field('next_cursor', go.string, 'omitempty'),
-  ],
-);
 
 /** The newest record of every ledger title of the project (memory id → title). */
 async function ledgerMemories(hub: AihubClient, project: string): Promise<LedgerMemory[]> {
@@ -57,14 +51,16 @@ async function ledgerMemories(hub: AihubClient, project: string): Promise<Ledger
   let after = '';
   for (;;) {
     const raw = await hub.searchMemories({ project, type: 'doc.track', tags: ['followup'], sort: 'updated', limit: 200, after });
-    const page = decode(BrowsePage, (raw ?? Buffer.alloc(0)).toString('utf8')) ?? {};
-    for (const it of page.items ?? []) {
+    const page = parseOrdered((raw ?? Buffer.alloc(0)).toString('utf8'));
+    const items = pageItems(page, 'followupBrowse', row =>
+      answerStrings(row, ['id', 'title', 'updated_at'], 'followupBrowseItem', 'title'));
+    for (const it of items) {
       const title = it.title ?? '';
       if (!title.startsWith(LedgerTitlePrefix) || !it.id) continue;
       const cur = newest.get(title);
       if (cur === undefined || (it.updated_at ?? '') > cur.updated_at) newest.set(title, { id: it.id, title, updated_at: it.updated_at ?? '' });
     }
-    after = page.next_cursor ?? '';
+    after = answerStrings(page, ['next_cursor'], 'followupBrowse').next_cursor ?? '';
     if (after === '') break;
   }
   return [...newest.values()].sort((a, b) => (a.title < b.title ? -1 : a.title > b.title ? 1 : 0));

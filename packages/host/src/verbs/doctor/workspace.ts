@@ -16,7 +16,7 @@ import type { Config } from '../../../../settings/src/index.ts';
 import {
   ClaudeNotes, layoutBlock, layoutSection, layoutSectionText, notes, scratch, ScratchDir, strayEntries, FileName,
 } from '../../../../workspace/src/index.ts';
-import { goQuote } from '@polyforge/pf-core/gostd';
+import { diagnosticString } from '@polyforge/kernel';
 import { capRows, type DoctorCheck } from './report.ts';
 import { errorText } from '@polyforge/kernel';
 
@@ -100,7 +100,7 @@ export function memoryPolicyCheck(cfg: Config, wss: readonly string[]): DoctorCh
   }
   c.status = 'warn';
   c.detail = capRows(missing)
-    .map((ws) => `cli.toml declares no [memory_policy.${goQuote(ws)}.default] block — the step prompts carry the built-in default policy; run \`pf init ${ws}\` to write an editable copy, then edit it`)
+    .map((ws) => `cli.toml declares no [memory_policy.${diagnosticString(ws)}.default] block — the step prompts carry the built-in default policy; run \`pf init ${ws}\` to write an editable copy, then edit it`)
     .join('; ');
   return c;
 }

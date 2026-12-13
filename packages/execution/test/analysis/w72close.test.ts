@@ -45,7 +45,7 @@ function snapshot(dir: string, rel = ''): string {
 const ROUNDS = 100;
 const TICKETS = 6;
 
-test(`W72: ${ROUNDS} rounds of enqueue / tick / freed slots raced against the shutdown — no task after the latch, no write after close, nothing lost`, { timeout: 300_000 }, async () => {
+test(`${ROUNDS} rounds of enqueue / tick / freed slots raced against the shutdown — no task after the latch, no write after close, nothing lost`, { timeout: 300_000 }, async () => {
   const seed = Number(process.env.W72_SEED ?? Date.now() % 1_000_000);
   console.log(`# W72 seed ${seed}`);
   const rand = prng(seed);

@@ -1,4 +1,6 @@
-export * from './workflow/candidate.ts';
+export {
+  Claude, Pi, Efforts, PrefixHint, CandidateError, validHarness, validEffort, candidateString, normalizeCandidate, parseCandidate, type Candidate,
+} from '@polyforge/contract/host';
 export * from './workflow/analysisfacts.ts';
 export type { WorkContext } from './verbs/context.ts';
 export { parseLedger, importMemories } from './verbs/file/followup.ts';

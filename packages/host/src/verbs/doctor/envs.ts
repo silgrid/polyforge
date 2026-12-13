@@ -7,9 +7,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isRepoClone, repoCloneDir, ReposDir } from '../../../../workspace/src/index.ts';
 import { checkEnvDecl, EnvDeclDir, EnvDeclMaxBytes, envNameOf } from '../../../../contract/index.ts';
-import { isNotExist } from '@polyforge/pf-core/gostd';
 import { errorText } from '@polyforge/kernel';
-import { readDir } from './gofs.ts';
+import { missing, readDir } from './gofs.ts';
 import type { DoctorRun } from './ladder.ts';
 import { capRows, row, type DoctorCheck, type DoctorCheckItem, type Row } from './report.ts';
 
@@ -38,7 +37,7 @@ export function envDeclsRow(workspaces: readonly string[]): DoctorCheck {
       try {
         files = readDir(dir);
       } catch (e) {
-        if (!isNotExist(e)) refused.push(`\`${c.name}\` (${ws}): ${EnvDeclDir}/ cannot be read: ${errorText(e)}`);
+        if (!missing(e)) refused.push(`\`${c.name}\` (${ws}): ${EnvDeclDir}/ cannot be read: ${errorText(e)}`);
         continue;
       }
       for (const f of files) {

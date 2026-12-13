@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { recordingHub } from '../../../../test/ts/hub.mts';
 import { join } from 'node:path';
-import { AihubClient } from '../../src/aihub/index.ts';
+import { httpHub } from '../../../../test/ts/http-hub.mts';
 import {
   EffectiveFile,
   checkConnectionChange,
@@ -58,7 +58,7 @@ async function meHub(t: TestContext, modes: Record<string, MeMode>): Promise<MeH
   return hub;
 }
 
-const realNewHub = (server: string, key: string, timeoutMs?: number): HubClient => new AihubClient(server, key, { timeoutMs: timeoutMs ?? 5_000 });
+const realNewHub = (server: string, key: string, timeoutMs?: number): HubClient => httpHub(server, key, { timeoutMs: timeoutMs ?? 5_000 });
 
 /** A Cell on k-old with a persisted pending rotation to k-new, holding jobs, over the key hub. */
 async function rotatingHub(t: TestContext, hub: MeHub, jobs: HubJob[]): Promise<TestHubContext> {

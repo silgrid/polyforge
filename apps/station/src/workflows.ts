@@ -15,7 +15,8 @@ import {
 import { writeFileAtomic } from '../../../packages/settings/src/index.ts';
 import { PfRefusal, settled, wire, wireDoc } from '@polyforge/contract/host';
 import type { Pf } from '@polyforge/contract/host';
-import type { RouteHandler, WorkspaceScope } from '../../../packages/workspace/src/index.ts';
+import type { WorkspaceScope } from '@polyforge/workspace';
+import type { RouteHandler } from './faces/page.ts';
 
 // 主机页「工作流」(lanes/D26-dist/WF/design.md; contract: lanes/D26-dist/WFS/interface.md). The host's installed lanes
 // (<data-dir>/workflows/, the tree the engine runs) and a workspace's local lanes are read through pf; a workflow is

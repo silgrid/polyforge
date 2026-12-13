@@ -5,7 +5,7 @@
 
 import type { AihubClient } from '@polyforge/hub';
 import type * as capsule from '../capsule/index.ts';
-import type { token } from '@polyforge/pf-engine/seams';
+import type { TokenIssuer } from '@polyforge/identity';
 import type { Workflow } from '@polyforge/pf-engine/driver/state';
 import type { Hub } from '@polyforge/contract/host';
 import type { HeavyLeases } from '../resources/index.ts';
@@ -82,7 +82,7 @@ export interface StepDeps {
   /** the step face's services of a routed Cell (the Cell the caller's token names) */
   cell(c: Hub): StepHubContext;
   /** the station's token registry: an accepted hand-off ends its dispatch's tokens */
-  tokens: Pick<token.TokenIssuer, 'revokeDispatch'>;
+  tokens: Pick<TokenIssuer, 'revokeDispatch'>;
   /** the driver's readings; absent ones are the production ones (D2a, D2d: driver.ts) */
   driver?: Partial<DriverReadings>;
   /** the clock (stamps, durations); default new Date() */

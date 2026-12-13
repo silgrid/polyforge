@@ -9,7 +9,7 @@ import { setImmediate } from 'node:timers/promises';
 import { compilePiSession, normalize, presets } from '../access/index.ts';
 import { projectNotice } from '../store.ts';
 import type { PiExtensions } from '../pi-extensions.ts';
-import { later } from '../../../../apps/station/test/fixtures/teardown.ts';
+import { later } from '../../../../test/fixtures/teardown.ts';
 import { createPiAdapter, pi } from './pi.ts';
 import { SESSION_RULES } from './session-rules.ts';
 import { DeliveryRefused } from './types.ts';

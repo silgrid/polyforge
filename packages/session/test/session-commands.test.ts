@@ -10,7 +10,7 @@ import { setImmediate } from 'node:timers/promises';
 import { presets } from '../src/access/index.ts';
 import type { SessionCommand } from '../../contract/src/index.ts';
 import type { Adapter, RuntimeInput } from '../src/adapters/types.ts';
-import { HttpError } from '../../../apps/station/src/http.ts';
+import { PfError } from '@polyforge/kernel';
 import { SessionHost } from '../src/host.ts';
 import { SessionStore } from '../src/store.ts';
 
@@ -69,7 +69,7 @@ async function heldStart(t: TestContext) {
     }
     return events.find(event => event.type === type)!;
   };
-  const busy = (error: unknown) => error instanceof HttpError && error.status === 409;
+  const busy = (error: unknown) => error instanceof PfError && error.httpStatus === 409;
   return { host, starts, started, prompts, configured, listed, events, until, busy };
 }
 
@@ -101,7 +101,7 @@ test('a palette start that fails ends the message waiting for it with prompt_err
   const start = await h.started(1);
   h.host.prompt('hello');
   start.reject(new Error('fixture start failed'));
-  await assert.rejects(answer, (error: unknown) => error instanceof HttpError && error.status === 502);
+  await assert.rejects(answer, (error: unknown) => error instanceof PfError && error.httpStatus === 502);
   assert.equal((await h.until('prompt_error')).errorMessage, 'Could not start the session runtime.');
   assert.deepEqual(await h.until('prompt_done'), { type: 'prompt_done', aborted: true, interrupted: false });
   assert.deepEqual(h.prompts, []);

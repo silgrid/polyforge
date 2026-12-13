@@ -7,7 +7,7 @@ import { recordingHub } from '../../../../test/ts/hub.mts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
-import { AihubClient } from '../../src/aihub/index.ts';
+import { httpHub } from '../../../../test/ts/http-hub.mts';
 import { LiveState } from '../../src/config/liveconfig.ts';
 import { Plan, parseConfigText, type HubConfig, type Config } from '../../../settings/src/index.ts';
 import type { api } from '../../../contract/index.ts';
@@ -341,7 +341,7 @@ export async function keyUserHub(t: TestContext, users: Record<string, string>, 
 }
 
 /** newHub over the AIHub client (Go aihubclient.New): the verify-key texts are the client's own. */
-export const realHub = (server: string, key: string): HubClient => new AihubClient(server, key, { timeoutMs: 5_000 });
+export const realHub = (server: string, key: string): HubClient => httpHub(server, key, { timeoutMs: 5_000 });
 
 export { Plan };
 

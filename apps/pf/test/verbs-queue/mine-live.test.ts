@@ -17,7 +17,7 @@ import { createServer } from 'node:net';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AihubClient } from '@polyforge/hub';
+import { httpHub } from '../../../../test/ts/http-hub.mts';
 import type { OpContext } from '../../src/kernel/op.ts';
 import { queue } from '@polyforge/workitem';
 
@@ -46,7 +46,7 @@ async function startHub(bin: string, dir: string): Promise<Hub> {
     const key = existsSync(keyPath) ? readFileSync(keyPath, 'utf8').trim() : '';
     if (key) {
       try {
-        await new AihubClient(url, key, { timeoutMs: 1000 }).me();
+        await httpHub(url, key, { timeoutMs: 1000 }).me();
         return { url, key, proc };
       } catch {
         // not serving yet
@@ -74,7 +74,7 @@ const json = (raw: Uint8Array | null): Record<string, unknown> => JSON.parse(Buf
 /** The queue op's context over one AIHub key (the station's engine is never asked by queue). */
 function ctxOf(url: string, key: string): OpContext {
   return {
-    hub: new AihubClient(url, key),
+    hub: httpHub(url, key),
     engine: { async request() { throw new Error('queue asked the engine'); } },
     ...workCalls, profile: '', identity: { user: '', step: '', task: '' }, env: {}, cwd: '/', now: () => new Date(),
   };
@@ -82,14 +82,14 @@ function ctxOf(url: string, key: string): OpContext {
 
 /** A project p1 with two work items filed by the bootstrap admin and one by a second admin; answers that one's key. */
 async function seed(h: Hub): Promise<{ other: string }> {
-  const root = new AihubClient(h.url, h.key);
+  const root = httpHub(h.url, h.key);
   await root.createProject({ name: 'p1' });
   for (const goal of ['root one', 'root two']) await root.createWorkItem({ project: 'p1', goal, bundle_name: 'develop' });
   const user = json(await root.createUser({ display_name: 'Wang', email: 'wang@example.invalid', role: 'admin' }));
   const minted = json(await root.createApiKey({ user_id: String(user.id), name: 'live' }));
   const other = String(minted.key ?? minted.plain ?? '');
   assert.ok(other, `no key in ${JSON.stringify(minted)}`);
-  await new AihubClient(h.url, other).createWorkItem({ project: 'p1', goal: 'wang one', bundle_name: 'develop' });
+  await httpHub(h.url, other).createWorkItem({ project: 'p1', goal: 'wang one', bundle_name: 'develop' });
   return { other };
 }
 

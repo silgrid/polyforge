@@ -19,7 +19,7 @@ import { AihubError, AihubTransportError } from '@polyforge/hub';
 import { type GoRawJSON } from '../../../kernel/src/index.ts';
 import { ERROR_CODES, type api, compact, runnotes } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
-import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
+import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, answerJSON } from '@polyforge/contract/host';
 import { stepRound, type StepCall } from './stepcall.ts';
 import type { StepHub } from './types.ts';
