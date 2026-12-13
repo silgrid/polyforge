@@ -1,7 +1,7 @@
 // fake-pf.ts — a stand-in pf for the replay's own tests (selftest.test.ts): it exercises what a real pf
 // leans on — the env, a config file, the engine socket, stdout/stderr and the exit code — with no Go and no
 // TS pf. `fake-pf echo <word>`: GET /profiles, POST /echo {"word":<word>} on PF_DAEMON_SOCKET, print the
-// answer, the config file's first line and HOME; `fake-pf fail`: an envelope on stderr, exit 1;
+// answer, the config file and HOME; `fake-pf fail`: an envelope on stderr, exit 1;
 // `fake-pf tree`: print the working directory, lanes/a/LANE.md and the symlink cur under it, whether
 // out.txt is there (then write it), PF_PROFILE, and GET /profiles on PF_DAEMON_SOCKET.
 
@@ -45,7 +45,7 @@ async function main(argv: string[]): Promise<number> {
   }
   await call(sock, 'GET', '/profiles');
   const echo = await call(sock, 'POST', '/echo', JSON.stringify({ word }));
-  const cfg = readFileSync(join(process.env.XDG_CONFIG_HOME ?? '', 'polyforge', 'cli.toml'), 'utf8').split('\n')[0];
+  const cfg = readFileSync(join(process.env.XDG_CONFIG_HOME ?? '', 'polyforge', 'config.toml'), 'utf8').trimEnd();
   process.stdout.write(`${echo.status} ${echo.body}\n${cfg}\nhome ${process.env.HOME}\n`);
   return 0;
 }
