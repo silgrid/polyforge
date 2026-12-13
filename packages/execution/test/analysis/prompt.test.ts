@@ -66,7 +66,7 @@ function sharedScripts(w: World): void {
   cpSync(join(repoRoot, 'workflows', '_shared', 'scripts'), join(w.wf, '_shared', 'scripts'), { recursive: true });
 }
 
-test('PF89AnalysisPromptCarriesTheComponentSection: template, division, ticket — in that order', T, async () => {
+test('the prompt presents the template, component division and ticket in order', T, async () => {
   const w = await new World().start();
   try {
     w.hub.ticket('wi_pf89_a', '', { repoInventory: ['repoA', 'repoB'] });
@@ -86,7 +86,7 @@ test('PF89AnalysisPromptCarriesTheComponentSection: template, division, ticket �
   }
 });
 
-test('PF89MissingCloneWritesTheFallbackLine', T, async () => {
+test('a missing clone adds the component fallback line', T, async () => {
   const w = await new World().start();
   try {
     w.hub.ticket('wi_pf89_b', '', { repoInventory: ['repoA'] });
@@ -98,7 +98,7 @@ test('PF89MissingCloneWritesTheFallbackLine', T, async () => {
   }
 });
 
-test('PF89UnusableToolWritesTheFallbackLine', T, async () => {
+test('an unusable component tool adds the fallback line', T, async () => {
   const w = await new World().start();
   try {
     w.hub.ticket('wi_pf89_c', '', { repoInventory: ['repoA'] });
@@ -109,7 +109,7 @@ test('PF89UnusableToolWritesTheFallbackLine', T, async () => {
   }
 });
 
-test('PF89FailingToolWritesTheFallbackLine', T, async () => {
+test('a failed component tool adds the fallback line', T, async () => {
   const w = await new World().start();
   try {
     w.hub.ticket('wi_pf89_d', '', { repoInventory: ['repoA'] });
@@ -122,7 +122,7 @@ test('PF89FailingToolWritesTheFallbackLine', T, async () => {
   }
 });
 
-test('PF89StuckToolTimesOutAndWritesTheFallbackLine: killed at the bound, the dispatch proceeds', T, async () => {
+test('a stuck component tool is killed at the deadline and dispatch proceeds with the fallback line', T, async () => {
   const w = await new World({ componentsTimeoutMs: 300 }).start();
   try {
     w.hub.ticket('wi_pf89_e', '', { repoInventory: ['repoA'] });
@@ -140,7 +140,7 @@ test('PF89StuckToolTimesOutAndWritesTheFallbackLine: killed at the bound, the di
   }
 });
 
-test('PF89ProjectReposCarryTheDivisionToo: no inventory falls back to the project\'s repositories', T, async () => {
+test('without an inventory the prompt uses the project repositories for component division', T, async () => {
   const w = await new World().start();
   try {
     w.hub.projectRepos.set('proj', ['repoA']);
@@ -153,7 +153,7 @@ test('PF89ProjectReposCarryTheDivisionToo: no inventory falls back to the projec
   }
 });
 
-test('PF89NoRepositoryNamesNoSection', T, async () => {
+test('no repository names means no component section', T, async () => {
   const w = await new World().start();
   try {
     const p = await promptOf(w, 'wi_pf89_f');
@@ -178,7 +178,7 @@ steps:
   - id: merge
 `;
 
-test('W316AnalysisPromptNamesNoTier: a lane still declaring the retired tier keys adds no tier section to the prompt', T, async () => {
+test('a lane still declaring the retired tier keys adds no tier section to the prompt', T, async () => {
   const w = await new World().start();
   try {
     writeLane(w.wf, 'develop', tierLane);
@@ -191,7 +191,7 @@ test('W316AnalysisPromptNamesNoTier: a lane still declaring the retired tier key
   }
 });
 
-test('PF101AnalysisPromptCarriesConciseRuleOnce: after the prohibited actions, before the template', T, async () => {
+test('the concise rule appears once between the prohibited actions and the template', T, async () => {
   const w = await new World().start();
   try {
     const p = await analysisPrompt(w.face, await w.hub.client.getWorkItem(w.hub.ticket('wi_pf101', '## 背景\n\nthe ticket body\n').id));

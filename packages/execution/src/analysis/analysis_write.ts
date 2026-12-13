@@ -24,7 +24,7 @@ import { planReviewMarker, replaceAnalysisSection, replacePlanReviewSection, sec
 import { analysisUnconfirmed, autoAnalysisMarker, hasAnalysis } from '../../../contract/index.ts';
 import { ModePlanReview } from './prep.ts';
 import { StateRunning, type Task } from '../../../session/src/task/index.ts';
-import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
+import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, type RouteRequest } from '@polyforge/contract/host';
 import { answerState, contentOf } from './analysis_queue.ts';
 import type { AnalysisFace } from './face.ts';

@@ -15,7 +15,7 @@ import { ERROR_CODES } from '../../../contract/index.ts';
 import { conciseRule, taskProhibitedActions } from '../../../session/src/harness/index.ts';
 import { checkSuggestions, laneFindings, laneStats, laneVerdict, sampleCases, versionRows, type Finding, type LaneStats, type LaneStatsBlock, type RunSummary, type SampledCase, type Suggestion } from '../index.ts';
 import { ErrNotFound, StateCapped, StateCompleted, StateRunning, type Task } from '../../../session/src/task/index.ts';
-import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
+import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, answerJSON, type RouteRequest } from '@polyforge/contract/host';
 import type { AnalysisFace } from './face.ts';
 import { LaneAnalysisPrompt } from './lane_analysis_prompt.ts';

@@ -15,7 +15,7 @@
 
 import { socket } from '@polyforge/contract';
 import { bindSocket } from '@polyforge/contract/host';
-import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
+import type { EngineResponse } from '@polyforge/contract/host';
 import type { Route, RouteRequest, SocketRegistrar } from '@polyforge/contract/host';
 import { analysisEnqueueRoute } from './analysis_queue.ts';
 import { analysisRedoRoute } from './analysis_redo.ts';

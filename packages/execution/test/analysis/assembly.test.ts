@@ -38,7 +38,7 @@ test('red-green: one enqueue spawns exactly one analysis task, and its completio
   }
 });
 
-test('W72TaskSupervisionLimitsAndShowAttempts: every dispatch carries the Cell\'s windows; show carries the stuck attempt', T, async () => {
+test('each task inherits its supervision windows and reports a stuck attempt', T, async () => {
   const w = await new World({ manager: 'production', candidates: ['pi:w72/first', 'pi:w72/second'], limits: { silenceMs: 7 * 60_000, toolMs: 11 * 60_000 } }).start();
   try {
     let proceed!: () => void;

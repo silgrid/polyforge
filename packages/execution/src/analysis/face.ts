@@ -13,7 +13,7 @@
 // lands after it, and a request arriving after it is refused DAEMON-410.
 
 import { join } from 'node:path';
-import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
+import type { EngineResponse } from '@polyforge/contract/host';
 import { AnalysisQueue, ErrStopping, analysisPromptFor, analysisQueueFile, closedAnswer, continueRound, onAnalysisTaskTerminal, walkAnalysis } from './analysis_queue.ts';
 import { analysisRedoBlocks, runningAnalysisTask, startRedo } from './analysis_redo.ts';
 import { ModeReplan } from './prep.ts';

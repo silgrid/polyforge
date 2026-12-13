@@ -26,7 +26,7 @@ import {
   promptSummary,
   reportTail,
 } from '../../../session/src/task/index.ts';
-import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
+import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, answerErrorOf, answerJSON, type RouteRequest } from '@polyforge/contract/host';
 import { forwardMemoryRead, forwardMemorySearchQuery, type StepHubContext } from '../step/index.ts';
 import type { TaskManagerBase } from './deps.ts';

@@ -14,7 +14,7 @@ import { GateRunner, Hub, T, World, readQueue, sleep, waitFor, writeLane } from 
 import { ErrorTransientCapped, StateCapped, type Task } from '../../../session/src/task/index.ts';
 import { onAnalysisTaskTerminal } from '../../src/analysis/analysis_queue.ts';
 
-test('W72AnalysisEnqueueSpawnsImmediately: a free slot schedules one analysis task bound to the ticket', T, async () => {
+test('a free slot schedules one analysis task bound to the ticket', T, async () => {
   const w = await new World().start();
   try {
     w.hub.ticket('wi_w72_a', '## 背景\n\nthe ticket body\n\n## Acceptance\n\n- AC1 x — carried by build\n',
@@ -37,7 +37,7 @@ test('W72AnalysisEnqueueSpawnsImmediately: a free slot schedules one analysis ta
   }
 });
 
-test('W72AnalysisQueuedWhenSlotsFull: a full lane queues in order; a freed slot dispatches both in order', T, async () => {
+test('analysis requests wait for a slot and dispatch in arrival order', T, async () => {
   const w = await new World().start();
   try {
     await w.fill(2);
@@ -56,7 +56,7 @@ test('W72AnalysisQueuedWhenSlotsFull: a full lane queues in order; a freed slot 
   }
 });
 
-test('W72AnalysisQueueSurvivesRestart: a queued request replays on the restarted face', T, async () => {
+test('a queued request replays on the restarted face', T, async () => {
   const root = mkdtempSync(join(tmpdir(), 'pf-e7-restart-'));
   const dirs = { dataDir: join(root, 'data'), ws: join(root, 'ws'), wf: join(root, 'wf') };
   mkdirSync(dirs.ws, { recursive: true });
@@ -82,7 +82,7 @@ test('W72AnalysisQueueSurvivesRestart: a queued request replays on the restarted
   }
 });
 
-test('W72AnalysisQueueDropsTerminalAndAnalyzed: analyzed and terminal tickets are never scheduled', T, async () => {
+test('analyzed and terminal tickets are never scheduled', T, async () => {
   const w = await new World().start();
   try {
     w.hub.ticket('wi_w72_done', '## 分析\n\n免分析（2026-11-16，owner）\n');
@@ -103,7 +103,7 @@ test('W72AnalysisQueueDropsTerminalAndAnalyzed: analyzed and terminal tickets ar
   }
 });
 
-test('W72AnalysisQueuedWhileExecDisabled: a closed plane queues without dispatching; reopened, the tick dispatches', T, async () => {
+test('analysis waits while execution is disabled and dispatches when reopened', T, async () => {
   const w = await new World({ execDisabled: 'the test disabled it' }).start();
   try {
     w.hub.ticket('wi_w72_off', '## 背景\n\nx\n');
@@ -128,7 +128,7 @@ for (const tc of [
   { name: 'slots full', fill: true, execDisabled: '' },
   { name: 'execution disabled', fill: false, execDisabled: 'the test disabled it' },
 ]) {
-  test(`W72BlockedQueueDoesNotReadHubEveryTick (${tc.name}): at most one cleanup read per DrainInterval`, T, async () => {
+  test(`a blocked queue (${tc.name}) reads the hub for cleanup at most once per drain interval`, T, async () => {
     const w = await new World({ drainIntervalMs: 3_600_000, execDisabled: tc.execDisabled }).start();
     try {
       if (tc.fill) await w.fill(2);
@@ -146,7 +146,7 @@ for (const tc of [
   });
 }
 
-test("W72CancelledAnalysisIsNotRequeued: an owner's cancel comments, never re-queues", T, async () => {
+test("owner cancellation leaves a comment without requeuing the analysis", T, async () => {
   const w = await new World().start();
   try {
     const id = await w.analysisTask('wi_w72_cancel');
@@ -162,7 +162,7 @@ test("W72CancelledAnalysisIsNotRequeued: an owner's cancel comments, never re-qu
   }
 });
 
-test('W72UnreadableQueueHeadIsDropped: a CORE-404 head is dropped, the entry behind it dispatches', T, async () => {
+test('a CORE-404 head is dropped, the entry behind it dispatches', T, async () => {
   const w = await new World().start();
   try {
     await w.fill(2);
@@ -184,7 +184,7 @@ test('W72UnreadableQueueHeadIsDropped: a CORE-404 head is dropped, the entry beh
   }
 });
 
-test('W72EnqueueKeepsQueueOrder: a new request never overtakes a waiting entry', T, async () => {
+test('a new request never overtakes a waiting entry', T, async () => {
   const w = await new World().start();
   try {
     await w.fill(2);
@@ -208,7 +208,7 @@ test('W72EnqueueKeepsQueueOrder: a new request never overtakes a waiting entry',
   }
 });
 
-test('W72FailedAnalysisLeavesComment: one comment naming the task, 失败 and the draft count; the draft stays', T, async () => {
+test('failed analysis keeps the draft and comments once with the task and draft count', T, async () => {
   const w = await new World().start();
   try {
     const id = await w.analysisTask('wi_w72_fail');
@@ -225,7 +225,7 @@ test('W72FailedAnalysisLeavesComment: one comment naming the task, 失败 and th
   }
 });
 
-test('W72CappedAnalysisLeavesComment', T, async () => {
+test('a capped analysis leaves a comment', T, async () => {
   const w = await new World().start();
   try {
     const id = await w.analysisTask('wi_w72_cap');
@@ -239,7 +239,7 @@ test('W72CappedAnalysisLeavesComment', T, async () => {
   }
 });
 
-test('W72CompletedAnalysisCommentsNothing', T, async () => {
+test('a completed analysis leaves no comment', T, async () => {
   const w = await new World().start();
   try {
     const id = await w.analysisTask('wi_w72_ok');
@@ -261,7 +261,7 @@ function restartDirs(): { root: string; dataDir: string; ws: string; wf: string 
   return d;
 }
 
-test('W72InterruptedAnalysisRequeuedOnRestart: twice re-queued with its retry count, the third interrupt names the cap', T, async () => {
+test('interrupted analysis retries twice after restart and reports the cap on the third interruption', T, async () => {
   const d = restartDirs();
   const hub = new Hub();
   hub.ticket('wi_w72_r', '## 背景\n\nx\n\n## Acceptance\n\n- AC1 — carried by build\n');
@@ -297,7 +297,7 @@ test('W72InterruptedAnalysisRequeuedOnRestart: twice re-queued with its retry co
   }
 });
 
-test('W115InterruptedDraftAnalysisResumesOnRestart: the re-queued entry dispatches past its own unconfirmed draft', T, async () => {
+test('the re-queued entry dispatches past its own unconfirmed draft', T, async () => {
   const d = restartDirs();
   const hub = new Hub();
   hub.ticket('wi_w115_r', '## 背景\n\nx\n\n## Acceptance\n\n- AC1 — carried by build\n');
@@ -332,7 +332,7 @@ test('W115InterruptedDraftAnalysisResumesOnRestart: the re-queued entry dispatch
   }
 });
 
-test('W115RequeueDropsMarkerlessAnalysis: a confirmed or hand-written section drops the re-queued entry', T, async () => {
+test('a confirmed or hand-written section drops the re-queued entry', T, async () => {
   const d = restartDirs();
   const hub = new Hub();
   hub.ticket('wi_w115_conf', '## 背景\n\nx\n\n## Acceptance\n\n- AC1 — carried by build\n');
@@ -372,7 +372,7 @@ test('W115RequeueDropsMarkerlessAnalysis: a confirmed or hand-written section dr
   }
 });
 
-test('W72AnalysisPromptReReadsTicket: the next candidate is prompted with its predecessor\'s draft', T, async () => {
+test('the next candidate is prompted with its predecessor\'s draft', T, async () => {
   const w = await new World({ candidates: ['pi:w72/first', 'pi:w72/second'] }).start();
   try {
     const { StuckError } = await import('../../../session/src/task/index.ts');
@@ -484,7 +484,7 @@ test('a request for a ticket the walk is spawning right now never makes a second
 // G9FIX (polyforge#286 dev.30, owner ruling 2026-12-05): an analysis the wall budget ended while every attempt failed
 // transiently (an upstream outage: ErrorTransientCapped) is re-queued once; a re-queued one capped the same way stops
 // for a person; a plain cap still re-queues nothing.
-test('G9FIX: an outage-capped analysis is re-queued once, then stops; a plain cap is not re-queued', T, async () => {
+test('an outage-capped analysis is re-queued once, then stops; a plain cap is not re-queued', T, async () => {
   const w = await new World().start();
   try {
     w.hub.ticket('wi_g9_out', '## 背景\n\nx\n\n## Acceptance\n\n- AC1 — carried by build\n');

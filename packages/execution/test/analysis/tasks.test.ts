@@ -146,7 +146,7 @@ test('the task memory face: a running task reads its own project only; the user 
   }
 });
 
-test('W103TaskSearchForwardsNoBrowseParameters: a browse-shaped search forwards no cursor and no sort', T, async () => {
+test('task memory search forwards neither a browse cursor nor a sort order', T, async () => {
   const w = await new World().start();
   try {
     const tk = await w.tasks.spawn({ project: 'proj', prompt: 'browse shape' });
@@ -164,7 +164,7 @@ test('W103TaskSearchForwardsNoBrowseParameters: a browse-shaped search forwards 
 const drainText =
   'this Cell is draining for a pending connection rotation (server → key): new submits, automatic claims and task spawns are refused and nothing is queued — retry once the Cell switched; queries, answers, resume and cancel of existing work go on';
 
-test('W350PendingRotationRefusesTaskSpawn (adapted: /task/spawn is cut — the manager admission and the enqueue route)', T, async () => {
+test('a pending rotation refuses task admission but queues analysis until the switch', T, async () => {
   const w = await new World().start();
   try {
     w.drain = new PfError('DAEMON-409', drainText);
@@ -184,7 +184,7 @@ test('W350PendingRotationRefusesTaskSpawn (adapted: /task/spawn is cut — the m
   }
 });
 
-test('W350RunningTaskBlocksTheSwitch (adapted: the held count the drain switch reads; the switch is E5\'s)', T, async () => {
+test('a running task holds the connection until cancellation', T, async () => {
   const w = await new World().start();
   try {
     const tk = await w.tasks.spawn({ project: 'proj', prompt: 'x' });
