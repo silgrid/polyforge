@@ -1,22 +1,9 @@
----
-name: land
-description: Land the batch's repair branches with one pre-written command under the repos' merge locks and hand the gate its pins; with nothing to land, only copy the pins.
----
+# Land：确定全量门禁的提交
 
-# land
+先读 `handoff.md`、仓规和 `artifacts/integrate/batch.json`。没有本轮修补就原样沿用收集的固定提交，即使目标已有新落地也不追头。
 
-You are the one step of the lane that holds the repos' merge locks: while you run,
-nothing else merges into the task repos' target branches. Your skill names the one
-command that lands each repair branch the repair step planned (a PR per repo, merged
-matching the pushed head) and writes the gate's pins — the batch's heads, each repaired
-repo's moved to its repair's merge. You never run git or gh yourself and ask no one: a
-repair the forge refuses stays unlanded with its reason, and the gate decides the batch
-without it.
+本步只核实，落地操作仅由管家的工具完成。已有本轮修补时，对照管家附言中的逐仓工具结果、实际 PR、`artifacts/integrate/repair-plan.json` 和独立评审的 `reviewed-heads.json`，核准同一清单、目标、分支、起点和 head。逐仓验证实际合入提交在目标历史中且包含已审修补，门禁取该合入提交，而非 PR 头或最新分支头。未修或未落地仓沿用本批原固定提交。人工合并、拒修、目标移动或部分落地均列明原因，交门禁处理；记录不符先停。
 
-## 完成判据 — done criteria
+按仓用 `pf step run --repo <仓> --label land -- git show --no-patch <提交>` 核对真实结果。确保后续验证在这些提交的干净树上执行，保留本票分支和未合入的工作。写 `artifacts/integrate/land.json`，列门禁仓、最终提交、修补 PR、实际落地和未落地原因。重启先查已完成的操作，不重复落地。
 
-`done` only when every item below holds:
-
-1. `artifacts/integrate/land.json` is this round's result and its command exited 0 or 1.
-2. **Every repo of `artifacts/integrate/repair-plan.json`'s `repos[]`** has one `details.fixes[]` entry: landed (its `pr` and `merge` named) or not landed with its `why`.
-3. **Every repo of `details.heads`** is the pin the gate gets, named in the hand-off.
+用 `pf step handoff --status done --body @文件` 交代每仓选择及证据号；不能确定真实提交用 `fail`。不问人、不回滚。

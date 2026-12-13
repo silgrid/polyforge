@@ -2,15 +2,11 @@
 # audit-deps — release-shipped inbound dependency-vulnerability audit gate.
 #
 # Usage:
-#   workflows/_shared/scripts/audit-deps [--go] [--npm <dir>]... [--ledger <path>]
-#                                          [--npm-prod-level <moderate|low>]
+#   tools/audit-deps [--go] [--npm <dir>]... [--ledger <path>]
+#                    [--npm-prod-level <moderate|low>]
 #
-# verify-scope (beside it) appends this gate, as the full-phase command named
-# `audit`, to every full-tier report of a repository that carries an
-# auditable dependency tree (docs/contributing.md "Verification tiers"). The
-# current directory is the engine root — the repository root, or a nested
-# engine root, for which verify-scope passes the repository's ledger at the
-# top of the git work tree as --ledger; each flag names one surface:
+# `pf step plan` includes this command in full-tier plans with auditable
+# dependencies. Paths are relative to the working directory.
 #
 #   --go          GOWORK=off govulncheck -json ./...  (symbol mode: only a
 #                 vulnerability reached through a called symbol is a finding;
@@ -21,9 +17,7 @@
 #                 critical advisory is a finding, moderate and low are not
 #   --npm-prod-level <moderate|low>
 #                 tightens the npm production threshold below the default
-#                 high (a repository declares it; verify-scope passes it as
-#                 the audit command's --npm-prod-level when the conf's
-#                 audit_prod_level key is declared): every npm surface runs
+#                 high: every npm surface runs
 #                 a second, production-only audit — npm audit --json
 #                 --audit-level=<level> --package-lock-only --omit=dev — and
 #                 its findings at <level> or above are findings; dev
@@ -66,7 +60,7 @@ set -u
 export LC_ALL=C
 
 usage() {
-	echo "usage: workflows/_shared/scripts/audit-deps [--go] [--npm <dir>]... [--ledger <path>] [--npm-prod-level <moderate|low>]" >&2
+	echo "usage: tools/audit-deps [--go] [--npm <dir>]... [--ledger <path>] [--npm-prod-level <moderate|low>]" >&2
 }
 
 tmp="$(mktemp -d)" || exit 1
