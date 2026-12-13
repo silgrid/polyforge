@@ -1,0 +1,93 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, appendFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { world, save, commit, git } from './world.ts';
+import { runTools } from '@polyforge/execution';
+
+const header = { lane: 'custom', steps: [{ id: 'work', run: 'session', brief: 'step.md', hub: { verbs: ['get', 'attrs', 'batch'], attrs: ['result'] } }] };
+
+test('claim retry after a lost pin acknowledgement uses the first frozen scene and settings', async t => {
+  const w = world(t, header);
+  let attempt = 0;
+  w.options.pin = async () => { if (!attempt++) throw new Error('offline'); };
+  await assert.rejects(w.start(), /offline/);
+  w.settings.step.work.params.x = 'changed';
+  const run = await w.start();
+  assert.deepEqual(run.settings, { step: { work: { params: { x: 'project' } } } });
+  assert.equal(w.calls.filter(c => c.startsWith('claim')).length, 1);
+});
+
+test('show bounds the whole response and preserves the decision cursor', async t => {
+  const w = world(t, header, { questions: async () => ['x'.repeat(10000)] });
+  await w.start();
+  const show = await w.tools.call(w.owner, '/run/show', { wi: w.wi });
+  assert.ok(JSON.stringify(show).length <= 4000);
+  assert.equal(show.round, 0);
+  await assert.rejects(w.tools.call(w.owner, '/run/evidence', { wi: '../no' }));
+});
+
+test('step services inherit the project and dispatch; batch and attribute grants cannot widen', async t => {
+  const w = world(t, header, { stepServices: { async memory(scope) { return scope.project; }, async hub(scope) { return scope.step; } } });
+  await w.start();
+  await w.tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work' });
+  const call = (verb: string, args = {}) => w.tools.stepCall(w.worker, { verb, args });
+  assert.equal(await call('recall'), 'p');
+  assert.equal(await call('hub.attrs', { name: 'result' }), 'work');
+  await assert.rejects(call('hub.batch', { ops: [{ verb: 'attrs', name: 'current_step' }] }), /Forbidden/);
+  await assert.rejects(call('hub.batch', { ops: [{ verb: 'file' }] }), /Forbidden/);
+  await assert.rejects(call('hub.get', { project: 'other' }), /Forbidden/);
+  await w.tools.call(w.owner, '/run/stop', { wi: w.wi });
+  await assert.rejects(call('recall'), /Forbidden/);
+});
+
+test('a torn suffix cannot corrupt a later evidence record and stopped sessions release heavy slots', async t => {
+  const w = world(t, header);
+  const { owner, tools, wi, worker, guard, dir } = w;
+  await w.start();
+  await tools.call(owner, '/run/step', { wi, step: 'work' });
+  const log = join(dir, 'evidence.jsonl');
+  appendFileSync(log, '{"id":"incomplete');
+  const lease = await tools.call(worker, '/step/run', { phase: 'begin', argv: ['true'], heavy: true });
+  await tools.call(worker, '/step/run', { phase: 'end', id: lease.id, exit: 0 });
+  assert.equal((await tools.call(owner, '/run/evidence', { wi })).length, 1);
+  assert.equal(readFileSync(log, 'utf8').includes('incomplete'), false);
+  await tools.call(worker, '/step/run', { phase: 'begin', argv: ['true'], heavy: true });
+  await tools.call(owner, '/run/stop', { wi });
+  await guard.slots.acquire('heavy', 'test', AbortSignal.timeout(1000));
+  guard.slots.release('heavy', 'test');
+});
+
+test('a dispatch failure revokes the issued step and permits another attempt', async t => {
+  const w = world(t, header);
+  await w.start();
+  w.options.sessions!.deliver = async () => { throw new Error('delivery'); };
+  await assert.rejects(w.tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work' }), /delivery/);
+  assert.ok(w.calls.includes('revoke'));
+  assert.equal(w.guard.get(w.wi).awaiting, 'butler');
+});
+
+test('adoption restores committed work and an uncommitted work tree without advancing HEAD', async t => {
+  const w = world(t, header);
+  save(w.remote, 'extra', 'saved'); const head = commit(w.remote);
+  save(w.remote, 'extra', 'wip'); const wip = commit(w.remote);
+  const original = w.options.claim!;
+  w.options.claim = async wi => {
+    const claim = await original(wi);
+    return { ...claim, repos: claim.repos.map(r => ({ ...r, adopt: head, wip })) };
+  };
+  await w.start();
+  assert.equal(git(w.repo, 'rev-parse', 'HEAD'), head);
+  assert.equal(readFileSync(join(w.repo, 'extra'), 'utf8'), 'wip');
+  assert.equal(git(w.repo, 'diff', '--cached'), '');
+});
+
+test('recovery can consume the same session service without closing a newer dispatch', async t => {
+  const w = world(t, header);
+  await w.start();
+  const tools = runTools(w.options);
+  await tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work' });
+  await tools.ended('other');
+  assert.equal(w.guard.get(w.wi).session, 's');
+  await tools.ended('s');
+});

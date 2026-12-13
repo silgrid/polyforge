@@ -159,9 +159,10 @@ async function land(options: ToolOptions, run: Run, repo: Repo, human: boolean, 
     commit = await forge.merge(input) ?? undefined;
     if (!commit) return { name, head, base, status: 'base-moved' };
   }
-  if (human && commit !== head) {
-    if (!await ancestor(repo, head, commit)) await fetchBase(repo, signal);
-    if (!await ancestor(repo, head, commit) && await ref(repo, `${head}^{tree}`) !== await ref(repo, `${commit}^{tree}`)) throw new Error('Merged contents differ');
+  if (human) {
+    const target = await fetchBase(repo, signal);
+    const side = await ref(repo, `${commit}^2`).catch(() => '');
+    if (side !== head || !await ancestor(repo, commit, target)) throw new Error('Merged contents differ: expected verified head as second parent on target');
   }
   await forge.record(input, commit);
   await forge.clean(input);

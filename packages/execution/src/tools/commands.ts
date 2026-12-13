@@ -1,7 +1,7 @@
-import { appendFileSync, closeSync, createReadStream, mkdirSync, openSync, readdirSync } from 'node:fs';
+import { closeSync, createReadStream, mkdirSync, openSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { stamp, type Evidence } from './records.ts';
+import { append, stamp, type Evidence } from './records.ts';
 import { heads, type ToolPrincipal, type ToolOptions, type Snapshot } from './index.ts';
 
 export type CommandInput = {
@@ -54,7 +54,7 @@ export function commands({ guard, root, hub }: ToolOptions) {
     const hash = createHash('sha256');
     for await (const chunk of createReadStream(join(dir, row.log))) hash.update(chunk);
     const result: Evidence = { ...row, ended, exit: input.exit, sha256: hash.digest('hex') };
-    appendFileSync(join(dir, 'evidence.jsonl'), JSON.stringify(result) + '\n', { flush: true });
+    append(join(dir, 'evidence.jsonl'), result);
     return result;
   }
   return { command, cleanup };

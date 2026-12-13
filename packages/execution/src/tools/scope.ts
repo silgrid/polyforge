@@ -154,12 +154,41 @@ export function sourceTests(s: Scope) {
         for (const source of modules) if (source === suffix || source.endsWith('/' + suffix)) edge(edges, source, file);
       }
     }
-    const tests = closure(paths, edges).filter(f => modules.includes(f) && /(^|\/)(test_.*|.*_test)\.py$/.test(f) && !/(^|\/)e2e\//.test(f));
+    const isTest = (f: string) => modules.includes(f) && /(^|\/)(test_.*|.*_test)\.py$/.test(f);
+    for (const path of paths.filter(f => f.endsWith('.py'))) {
+      if (!closure([path], edges).some(isTest)) {
+        s.full = true;
+        s.diagnostics.push(`No Python test reaches ${path}`);
+      }
+    }
+    const tests = closure(paths, edges).filter(f => isTest(f) && !/(^|\/)e2e\//.test(f));
     if (tests.length) result.push(`pytest ${tests.join(' ')}`);
   }
   if (stack === 'rust') {
-    const modules = paths.filter(f => f.startsWith('src/') && f.endsWith('.rs'));
-    if (modules.length) result.push('cargo test --lib');
+    const modules = files.filter(f => f.endsWith('.rs'));
+    const source = new Map(modules.map(f => [f, text(root, f)]));
+    const tree = new Map<string, Set<string>>();
+    const uses = new Map<string, Set<string>>();
+    const modPath = (f: string) => f.replace(/^src\//, '').replace(/(?:\/mod)?\.rs$/, '').replaceAll('/', '::');
+    for (const [file, body] of source) {
+      const base = /\/(lib|main|mod)\.rs$/.test(file) ? dirname(file) : file.slice(0, -3);
+      for (const [, name] of body.matchAll(/\bmod\s+(\w+)\s*;/g)) {
+        const child = [join(base, name + '.rs'), join(base, name, 'mod.rs')].find(f => source.has(f));
+        if (child) edge(tree, file, child);
+        else { s.full = true; s.diagnostics.push(`Missing module ${name}`); }
+      }
+      for (const mod of modules) if (body.includes(`crate::${modPath(mod)}`)) edge(uses, mod, file);
+    }
+    const lib = closure(['src/lib.rs'], tree), bin = closure(['src/main.rs'], tree);
+    const filters = { lib: new Set<string>(), bins: new Set<string>() };
+    for (const file of paths.filter(f => f.endsWith('.rs') && !f.startsWith('tests/'))) {
+      const tests = closure([file], uses).filter(f => /#\[(test|cfg\(test\))\]/.test(source.get(f) ?? ''));
+      if (file === 'src/lib.rs' || file === 'src/main.rs' || (!lib.includes(file) && !bin.includes(file)) || !tests.length) {
+        s.full = true;
+        s.diagnostics.push(`Cannot narrow Rust tests for ${file}`);
+      } else for (const test of tests) filters[lib.includes(file) ? 'lib' : 'bins'].add(modPath(test) + '::');
+    }
+    for (const [kind, names] of Object.entries(filters)) if (names.size) result.push(`cargo test --${kind} -- ${[...names].sort().join(' ')}`);
   }
   return result;
 }

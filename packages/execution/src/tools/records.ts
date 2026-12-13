@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, truncateSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Run } from '../guard/index.ts';
 
@@ -10,6 +10,15 @@ export type Evidence = Stamp & {
 };
 export type HandoffInput = { status: 'done' | 'ask' | 'fail'; body: string };
 export type Handoff = Stamp & HandoffInput & { header: Record<string, string>; at: string };
+
+export function append(file: string, value: unknown) {
+  if (existsSync(file)) {
+    const data = readFileSync(file);
+    const size = data.lastIndexOf(10) + 1;
+    if (size < data.length) truncateSync(file, size);
+  }
+  appendFileSync(file, JSON.stringify(value) + '\n', { flush: true });
+}
 
 export function rows<T>(file: string): T[] {
   if (!existsSync(file)) return [];
@@ -43,7 +52,7 @@ export function handoff(dir: string, run: Run, heads: Heads, { status, body }: H
     if (header.verdict && !['merge', 'fixup', 'redo'].includes(header.verdict)) throw new Error('Invalid verdict');
   }
   const row: Handoff = { ...stamp(run, heads), at: new Date().toISOString(), status, header, body };
-  appendFileSync(join(dir, 'handoffs.jsonl'), JSON.stringify(row) + '\n', { flush: true });
+  append(join(dir, 'handoffs.jsonl'), row);
   appendFileSync(join(dir, 'handoff.md'), `## ${run.step}@${run.round} ${status} · ${row.session} · ${row.at}\n\n${body}\n\n`, { flush: true });
   return row;
 }

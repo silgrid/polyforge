@@ -88,6 +88,11 @@ test('human mode waits and checks merged contents instead of calling merge', asy
   f.service.inspect = async () => ({ merged: w.base, head });
   await assert.rejects(merge(), /contents/);
   f.service.inspect = async () => ({ merged: head, head });
+  await assert.rejects(merge(), /contents/);
+  git(w.remote, 'fetch', repo, 'task');
+  git(w.remote, 'merge', '--no-ff', '-m', 'human landing', 'FETCH_HEAD');
+  const landed = git(w.remote, 'rev-parse', 'HEAD');
+  f.service.inspect = async () => ({ merged: landed, head });
   assert.equal((await merge()).status, 'merged');
   assert.equal(f.merges(), 0);
 });

@@ -16,7 +16,7 @@ export type ProjectSettings = {
 };
 export type Claim = {
   project: string; lane: string; pin?: Pin; settings: ProjectSettings; seq?: number; content?: string;
-  repos: { name: string; source: string; target: string; branch?: string; adopt?: string }[];
+  repos: { name: string; source: string; target: string; branch?: string; adopt?: string; wip?: string }[];
 };
 type Issued = { env: Record<string, string>; revoke(): void; bind?(session: string): void };
 export type StartOptions = {
@@ -40,7 +40,7 @@ async function materialize(root: string, wi: string, claim: Claim, header: ToolH
     if (result.err) throw new Error(result.stderr || result.err.message);
     return result.stdout.trim();
   };
-  for (const { source, name, branch = `pf/${wi}`, target, adopt } of claim.repos) {
+  for (const { source, name, branch = `pf/${wi}`, target, adopt, wip } of claim.repos) {
     if (!name || name.includes('/') || name === '..' || name === '.') throw new Error('Invalid repository name');
     const dir = join(root, 'repos', name);
     if (!existsSync(join(dir, '.git'))) await git(root, 'clone', '--no-hardlinks', '--', source, dir);
@@ -50,6 +50,11 @@ async function materialize(root: string, wi: string, claim: Claim, header: ToolH
       const revision = adopt || (await git(dir, 'branch', '-r', '--list', `origin/${branch}`) ? remote : base);
       await git(dir, 'switch', '--no-track', '-c', branch, revision);
     } else await git(dir, 'switch', branch);
+    if (wip) {
+      const parent = await git(dir, 'rev-parse', `${wip}^`);
+      if (parent !== await git(dir, 'rev-parse', 'HEAD')) throw new Error(`WIP parent differs in ${name}`);
+      await git(dir, 'restore', '--source', wip, '--worktree', '--', '.');
+    }
     repos.push({ name, dir, branch, target, base });
   }
   const childrenBranch = header.branch?.replaceAll('{seq}', String(claim.seq ?? wi.split('#').at(-1)));

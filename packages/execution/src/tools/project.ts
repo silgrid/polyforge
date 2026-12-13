@@ -86,9 +86,7 @@ export function projectTools(options: ToolOptions) {
   async function releaseObject({ project }: ToolInputs['/run/release-object']) {
     const { items, branch } = await read(project);
     const batch = latestBatch(items, branch);
-    const latest = items.map(it => it.attrs?.[BatchAttr] as Record<string, unknown> | undefined)
-      .filter(b => b?.branch === branch && b.result !== 'empty' && b.closed_at)
-      .sort((a, b) => Date.parse(String(b!.closed_at)) - Date.parse(String(a!.closed_at)))[0];
+    const latest = items.find(it => it.id === batch.batch)?.attrs?.[BatchAttr] as Record<string, unknown> | undefined;
     const reds = knownRedVerdict(items, branch, Date.now());
     return { ...batch, branch, new_red: latest?.new_red, reds, ok: batch.ok && reds.ok };
   }

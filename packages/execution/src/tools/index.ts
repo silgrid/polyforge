@@ -1,5 +1,7 @@
+import { stepServices, activeStep, type StepServices } from './step.ts';
 import { projectTools, type ProjectServices } from './project.ts';
 import { gitTool, type ToolForge } from './git.ts';
+export { pullRequests } from './forge.ts';
 export type { ToolForge, ForgeInput } from './git.ts';
 import { commands, type CommandInput } from './commands.ts';
 import { lifecycle, type StartOptions } from './start.ts';
@@ -21,6 +23,7 @@ export type Snapshot = LaneSnapshot & { repos: Repo[]; lane_pin: Pin };
 export type ToolOptions = StartOptions & ProjectServices & {
   root: string; hub: string; guard: Guard; forge?: ToolForge; mergeRules?: string;
   questions?(wi: string): Promise<unknown[]>;
+  stepServices?: StepServices;
 };
 type Ticket = { wi: string };
 export type ToolInputs = {
@@ -78,12 +81,22 @@ export function runTools(options: ToolOptions) {
     '/run/show': async ({ wi }: Ticket) => {
       const { lane, ...run } = guard.get(wi);
       const last = handoffs(dir(wi)).at(-1);
-      return { ...run, lane: lane.header.lane, heads: await heads(guard.get(wi)),
+      const show = { ...run, lane: lane.header.lane, heads: await heads(guard.get(wi)),
         handoff: last && { ...last, body: last.body.slice(0, 2000) },
         evidence: evidence(dir(wi)).slice(-10).map(({ id, label, exit }) => ({ id, label, exit })),
-        questions: await options.questions?.(wi) ?? [] };
+        questions: [...await options.questions?.(wi) ?? []] };
+      const length = () => JSON.stringify(show).length;
+      while (show.questions.length && length() > 4000) show.questions.pop();
+      while (show.evidence.length && length() > 4000) show.evidence.shift();
+      if (show.handoff && length() > 4000) show.handoff = undefined;
+      for (const key of Object.keys(show.settings)) if (length() > 4000) delete show.settings[key];
+      for (const key of Object.keys(show.heads)) if (length() > 4000) delete show.heads[key];
+      return show;
     },
-    '/run/evidence': ({ wi, ...filter }: ToolInputs['/run/evidence']) => evidence(dir(wi), filter),
+    '/run/evidence': ({ wi, ...filter }: ToolInputs['/run/evidence']) => {
+      guard.get(wi);
+      return evidence(dir(wi), filter);
+    },
     '/run/decide': async ({ wi, expect, ...decision }: ToolInputs['/run/decide']) => {
       const run = await guard.apply(wi, { ...decision, kind: 'decision' }, expect);
       if (run.status !== 'active') life.release(wi);
@@ -103,10 +116,10 @@ export function runTools(options: ToolOptions) {
   async function call<K extends Path>(principal: ToolPrincipal, path: K, input: ToolInputs[K], signal?: AbortSignal) {
     signal?.throwIfAborted();
     if (path.startsWith('/step/')) {
-      if (principal.kind !== 'step' || !principal.session || !principal.wi || guard.get(principal.wi).session !== principal.session) throw new Error('Forbidden');
+      activeStep(options, principal);
     } else if (!['user', 'butler'].includes(principal.kind)) throw new Error('Forbidden');
     const handler = handlers[path] as unknown as (body: ToolInputs[K], p: ToolPrincipal, signal?: AbortSignal) => ReturnType<typeof handlers[K]>;
     return await handler(input, principal, signal);
   }
-  return { call, ended: life.ended, close: life.close, paths: Object.keys(handlers) as Path[] };
+  return { call, stepCall: stepServices(options), ended: life.ended, close: life.close, paths: Object.keys(handlers) as Path[] };
 }

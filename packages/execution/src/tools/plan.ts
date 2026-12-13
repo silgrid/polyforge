@@ -20,14 +20,14 @@ function forced(stack: string, file: string) {
     python: /^(pyproject\.toml|requirements.*\.txt|setup\.py|setup\.cfg|pytest\.ini|tox\.ini|conftest\.py)$/, rust: /^(Cargo\.(lock|toml)|build\.rs|rust-toolchain.*)$/ };
   return triggers[stack]?.test(file) ?? false;
 }
-function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boolean) {
+function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boolean, allFiles: string[]) {
   const { root, files, stack, conf, diagnostics, paths } = s;
   const commands: PlanCommand[] = [];
   const counts = { fast: 0, full: 0, scoped: 0, supplement: 0 };
   function add(phase: PlanCommand['phase'], script: string, id?: string) {
     const name = id || `${phase}-${++counts[phase]}`;
     if (commands.some(c => c.name === name)) throw new Error(`Duplicate check: ${name}`);
-    const fields = (key: string) => conf.all(key).filter(v => v.startsWith(name + '|')).map(v => v.slice(name.length + 1));
+    const fields = (key: string) => conf.all(key).filter(v => v.startsWith(name + '|')).flatMap(v => v.slice(name.length + 1).split(','));
     const group = conf.all('group').find(v => v.split('|')[1] === name)?.split('|')[0];
     commands.push({ name, repo: repo.name, cwd: root, phase, argv: ['sh', '-c', script], heavy: conf.all('heavy').includes(name),
       timeout: fields('check_timeout')[0], requiresEnv: fields('check_requires_env'), requiresCmd: fields('check_requires_cmd'), group });
@@ -50,6 +50,7 @@ function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boolean) {
     }
     if (bad) { diagnostics.push(`invalid declaration: ${key}`); s.full = true; }
   }
+  if (tier === 'full' && paths.some(p => p === declaration || conf.all('forced_full').some(g => matches(g, p)))) s.full = true;
   if (paths.some(p => forced(stack, p))) { diagnostics.push(`${stack} configuration changed`); s.full = true; }
   if (stack === 'none' || !['python', 'npm', 'go', 'rust'].includes(stack)) { diagnostics.push('no analyzer'); s.full = true; }
   const scripts: Record<string, string> = {};
@@ -75,7 +76,7 @@ function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boolean) {
       if (extra) for (const c of extra.commands(extra.selected, true)) add('scoped', c);
       for (const [cmd, id] of scoped) add('scoped', cmd, id);
     } else {
-      if (!s.full && extra?.smoke.length && paths.length && !extra.uncovered.length) {
+      if (!s.full && extra?.smoke.length && paths.length) {
         for (const c of extra.commands([...new Set([...extra.smoke, ...extra.selected])].sort(), false)) add('full', c);
       } else if (configured.full.length) for (const [cmd, id] of configured.full) add('full', cmd, id);
       else if (stack === 'go') add('full', 'GOWORK=off go test -count=1 ./...');
@@ -91,8 +92,8 @@ function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boolean) {
         }
         for (const c of extra.commands(extra.all.filter(f => !refs.has(f)), false)) add('full', c);
       }
-      const surfaces = files.includes('go.mod') ? ['--go'] : [];
-      for (const dir of new Set(files.filter(f => /(^|\/)(package-lock|npm-shrinkwrap)\.json$/.test(f)).map(dirname))) surfaces.push(`--npm '${dir}'`);
+      const surfaces = allFiles.includes('go.mod') ? ['--go'] : [];
+      for (const dir of new Set(allFiles.filter(f => /(^|\/)(package-lock|npm-shrinkwrap)\.json$/.test(f)).map(dirname))) surfaces.push(`--npm '${dir}'`);
       if (audit && stack !== 'none' && surfaces.length) {
         if (conf.one('audit_prod_level')) surfaces.push('--npm-prod-level ' + conf.one('audit_prod_level'));
         if (root !== repo.dir) surfaces.push(`--ledger '${relative(root, repo.dir)}/.polyforge/audit-exemptions.conf'`);
@@ -100,8 +101,7 @@ function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boolean) {
       }
     }
   }
-  const image = conf.one('runner');
-  if (image === 'container' || image?.startsWith('container:')) {
+  if (commands.length && allFiles.includes('.polyforge/Dockerfile.verify')) {
     const tag = `pf-verify-${repo.name.toLowerCase()}`;
     for (const cmd of commands) cmd.argv = ['docker', 'run', '--rm', '-v', `${root}:/repo`, '-w', '/repo', tag, ...cmd.argv];
     commands.unshift({ name: 'build', repo: repo.name, cwd: root, heavy: true, phase: 'fast', argv: ['docker', 'build', '-f', '.polyforge/Dockerfile.verify', '-t', tag, '.'] });
@@ -155,7 +155,8 @@ export async function plan(repos: Repo[], dir: string, options: Options, audit =
         .filter(f => !conf.all('exclude').some(g => matches(g, f)) && !/(^|\/)(node_modules|vendor|testdata)\//.test(f));
       const scope = { root, conf, stack, paths: local(paths), files: local(files), full, diagnostics };
       if (prefix && !scope.paths.length && !checkCarries) continue;
-      const report = analyze(scope, repo, tier, audit);
+      const allFiles = files.filter(f => f.startsWith(prefix)).map(f => f.slice(prefix.length)).filter(f => !/(^|\/)node_modules\//.test(f));
+      const report = analyze(scope, repo, tier, audit, allFiles);
       commands.push(...report.commands);
       uncovered[repo.name + (prefix ? '/' + prefix : '')] = report.uncovered;
     }
