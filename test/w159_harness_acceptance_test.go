@@ -18,8 +18,9 @@ const w159Token = "w159-SENTINEL-token"
 func w159HarnessRoot(t *testing.T, inst *v1Install, ws, claudeBin string, daemonArgs ...string) (*w113Daemon, string, string) {
 	t.Helper()
 	sock := filepath.Join(shortTmp(t, "w159sock"), "d.sock")
-	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"), inst.url, inst.adminKey, sock,
+	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"), inst.url, inst.adminKey, sock,
 		[]w113WS{{key: ws, projects: []string{"e2e"}}})
+	w079Project(t, cfg, ws, "e2e", w159Project)
 	root := t.TempDir() // an explicit --harness-root: it holds no claude dir any more
 	home := t.TempDir()
 	ccDir := claudeFixture(t, home)
@@ -102,12 +103,12 @@ func w159Argv(e map[string]any) string {
 	return strings.Join(parts, " ")
 }
 
-const w159Yaml = "steps:\n  e2e:\n    fix: { models: [claude:claude-opus-5-5, claude:claude-sonnet-5] }\n"
+var w159Project = w079Steps(map[string]any{"fix": w079Models("claude:claude-opus-5-5", "claude:claude-sonnet-5")})
 
 func TestMixedHarnessWorkItem(t *testing.T) {
 	inst := newV1Install(t)
 	// A dropped tool window would leave the default in the child environment.
-	d, ccDir := boundaryStation(t, inst, w159Yaml, "--tool-window", "20m")
+	d, ccDir := boundaryStation(t, inst, w159Project, "--tool-window", "20m")
 	wi := inst.newWI(t, "mixed harness", envelopeMicro(), nil)
 	capDir := boundarySubmit(t, d, wi)
 	boundaryDone(t, d, wi, capDir)
@@ -267,7 +268,7 @@ func w159NoToken(t *testing.T, root string) {
 // ended_without_result after an ok result with no envelope.
 func TestClaudeFailureAdvancesToTheNextCandidate(t *testing.T) {
 	inst := newV1Install(t)
-	d, _ := boundaryStation(t, inst, w159Yaml)
+	d, _ := boundaryStation(t, inst, w159Project)
 	wi := inst.newWI(t, "Claude failure classes", []map[string]any{
 		{"do": "envelope", "id": "fix", "claude_error": "rate_limit", "claude_status": 429, "claude_retries": 2},
 		{"do": "envelope", "id": "fix", "claude_error": "authentication_failed", "claude_status": 401},
@@ -303,7 +304,7 @@ func TestClaudeFailureAdvancesToTheNextCandidate(t *testing.T) {
 // a claude-only chain puts the step into its model wait.
 func TestClaudeCandidatesExhaustedWaits(t *testing.T) {
 	inst := newV1Install(t)
-	d, _ := boundaryStation(t, inst, w159Yaml)
+	d, _ := boundaryStation(t, inst, w159Project)
 	wi := inst.newWI(t, "exhausted models", nil, nil)
 	writePlanExtra(t, inst, wi, nil, nil, map[string]any{
 		"bad_models": []string{"claude-opus-5-5", "claude-sonnet-5"},
@@ -351,38 +352,39 @@ func TestClaudeCandidatesExhaustedWaits(t *testing.T) {
 func TestRetiredHarnessKeyRefusedAndDoctor(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
-	w079Yaml(t, ws, w159Yaml)
 	// The persona's built-in version is below the station's verification minimum.
 	claudeBin, claudeVersion := w159VersionShim(t, "2.1.326"), "2.1.326"
 	d, cfg, _ := w159HarnessRoot(t, inst, ws, claudeBin)
 	// Boot with a valid mapping; a boot refusal would never exercise claim admission.
-	w079Yaml(t, ws, "steps:\n  e2e:\n    fix: { models: [claude-opus-5-5], harness: claude }\n")
+	valid := string(w22Read(t, cfg))
+	w079Edit(t, cfg, valid+"\nstep.review = {harness = \"claude\", models = [\"claude-opus-5-5\"]}\n")
 	wi := w113NewWI(t, inst, "e2e", "w159 mismatch", envelopeMicro())
 	out, code := w113Pf(t, inst, w113Env{socket: d.sock}, "submit", wi)
 	t.Run("refusal", func(t *testing.T) {
-		w079RefusalOutput(t, wi, out, code, "steps.e2e.fix.harness: the `harness` key was removed")
+		w079RefusalOutput(t, wi, out, code, "config.toml", "project.e2e.step.review.harness")
 	})
 	t.Run("unclaimed", func(t *testing.T) {
-		w079StayQueued(t, d, inst, []w079RefusedWI{{wi: wi, capDir: filepath.Join(d.dataDir, "cells", "default", "capsules", wi)}})
-		d.pfWant(inst, -1, "ops", "status")
+		w079StayQueued(t, d, inst, []w079RefusedWI{{wi: wi, capDir: w113RunDir(d, wi)}})
+		d.pfWant(inst, -1, "watch", "--host")
 	})
 	t.Run("doctor", func(t *testing.T) {
 
-		doc := w079PfWant(t, inst, 1, w079Env{config: cfg}, "--json", "doctor")
-		if !strings.Contains(doc, "the `harness` key was removed") {
+		env := w079Env{home: d.home, config: cfg, socket: d.sock}
+		doc := w079PfWant(t, inst, 1, env, "--json", "doctor")
+		if !strings.Contains(doc, "config.toml") || !strings.Contains(doc, "project.e2e.step.review.harness") {
 			t.Fatalf("doctor does not report the retired key: %s", doc)
 		}
 		// the key gone, the unprefixed id refuses on its own
-		w079Yaml(t, ws, "steps:\n  e2e:\n    fix: { models: [claude-opus-5-5] }\n")
-		doc = w079PfWant(t, inst, 1, w079Env{config: cfg}, "--json", "doctor")
-		if !strings.Contains(doc, `steps.e2e.fix.models[0]: \"claude-opus-5-5\" needs a harness prefix (pi:… or claude:…)`) {
+		w079Edit(t, cfg, valid+"\nstep.review.models = [\"claude-opus-5-5\"]\n")
+		doc = w079PfWant(t, inst, 1, env, "--json", "doctor")
+		if !strings.Contains(doc, "config.toml") || !strings.Contains(doc, "project.e2e.step.review.models[0]") {
 			t.Fatalf("doctor does not report the unprefixed candidate: %s", doc)
 		}
 
 		// fixed: doctor's claude check passes on the fake (verified version,
 		// token set) and never prints the token
-		w079Yaml(t, ws, w159Yaml)
-		doc = w079PfWant(t, inst, -1, w079Env{config: cfg}, "--json", "doctor")
+		w079Edit(t, cfg, valid)
+		doc = w079PfWant(t, inst, -1, env, "--json", "doctor")
 		if strings.Contains(doc, w159Token) {
 			t.Fatal("doctor output carries the token value")
 		}
@@ -390,7 +392,7 @@ func TestRetiredHarnessKeyRefusedAndDoctor(t *testing.T) {
 	d.stop()
 	// Only the station with pages mounts the harness facts provider.
 	for _, bin := range []string{claudeBin, "/nonexistent/claude-w159"} {
-		station, _ := boundaryStation(t, inst, w159Yaml, "--claude-bin", bin)
+		station, _ := boundaryStation(t, inst, w159Project, "--claude-bin", bin)
 		root := v1Root(t)
 		station.entry = tsStationHost{argv: []string{"node", "--import", filepath.Join(root, "tools/gate/lib/station-env.mjs"), "--conditions=source", filepath.Join(root, "apps/station/src/src.ts")}}
 		station.start()
