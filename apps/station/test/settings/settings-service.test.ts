@@ -1,4 +1,4 @@
-// carries: packages/settings/src/settings-service.ts, packages/hub/src/cells.ts, apps/station/src/assemble.ts, apps/station/test/settings/settings-station.ts
+// carries: apps/station/src/settings/settings-service.ts, packages/hub/src/cells.ts, apps/station/src/assemble.ts, apps/station/test/settings/settings-station.ts
 import assert from 'node:assert/strict';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { TestContext } from 'node:test';
 import { versionJSON } from '../../../pf/src/kernel/index.ts';
 import { defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, hostResources } from '@polyforge/settings';
-import { createSettingsService } from '@polyforge/settings/service';
+import { createSettingsService } from '../../src/settings/settings-service.ts';
 import { offlinePf as disconnected, pfConcurrency } from '@polyforge/contract/host';
 import { withHubConfig } from '../../src/assemble.ts';
 const offlinePf = () => withHubConfig(disconnected());

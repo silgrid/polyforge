@@ -1,12 +1,10 @@
 import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
-import { DefaultProfile, deployEnvFileName } from '@polyforge/hub';
 import {
-  HostSet, loadHubFile, loadFileConfig, resolveContainerEngine, validateMappingForDaemon,
+  DefaultProfile, deployEnvFileName, type Plan, HostSet, loadHubFile, loadFileConfig, resolveContainerEngine, validateMappingForDaemon,
   type HubConfig as FileHubConfig, type Config as FileConfig,
 } from '@polyforge/settings';
-import { type Plan } from '@polyforge/workspace';
 import { AcceptedWorkMarker, MigrationDirName, hubDir, checkLayout, initLayout } from '@polyforge/workspace';
 import { HUBS_ROUTES, HubRegistry, hubStarted, machineIDConflict, registerHubs, reinstallHub } from '@polyforge/hub/host';
 import { ANALYSIS_ROUTES, registerAnalysis, ENVS_ROUTES, deployForStep, recoverDeploys, registerEnvs, type EnvsContext } from '@polyforge/execution';

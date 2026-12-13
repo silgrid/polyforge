@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { EngineResponse } from '../../pf/src/kernel/index.ts';
-import { normalizeServer } from '@polyforge/hub';
+import { normalizeServer } from '@polyforge/settings';
 import { HostSet, indexOf, withEnv } from '../../../packages/settings/src/index.ts';
 import { answerError, answerJSON } from '@polyforge/contract/host';
 import { Router } from '@polyforge/identity';

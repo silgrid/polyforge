@@ -13,8 +13,9 @@ import { authorize } from '@polyforge/identity';
 import { ClaudeAccount, maxClaudeLoginRequestBytes } from '@polyforge/session/service';
 import {
   createClientState, maxClientStateRequestBytes, authorizedCwd, type Config, createHarnessEnv, maxHarnessEnvRequestBytes,
-  createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes, createSettingsService,
-} from '../../../packages/settings/index.ts';
+  createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes,
+} from '@polyforge/settings/service';
+import { createSettingsService } from './settings/settings-service.ts';
 import { createSessionDefaults } from './settings/session-defaults.ts';
 import { createSubagentSettings } from './settings/subagent-settings.ts';
 import { createPiAdapter, createClaudeAdapter, minimumHarnessVersions } from '@polyforge/session/service';

@@ -1,8 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { AihubClient, decodeAnswer } from '@polyforge/hub';
-import { defaultDaemonSocket, defaultServer, loadConfig, withEnv, zeroDaemonSettings } from '../../../packages/settings/src/index.ts';
-import { Plan } from '../../../packages/workspace/src/index.ts';
-import type { Config } from '../../../packages/settings/src/index.ts';
+import { defaultDaemonSocket, defaultServer, loadConfig, Plan, withEnv, zeroDaemonSettings, type Config } from '@polyforge/settings';
 import { asPfError } from '@polyforge/kernel';
 import { CliContext, exitCode } from '../../pf/src/kernel/index.ts';
 import type { EngineRequest, EngineResponse, EngineTransport, StationLink } from '../../pf/src/kernel/index.ts';
