@@ -75,22 +75,8 @@ Other third-party material
     TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
     SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-- packages/kernel/src/yaml/ holds TypeScript translations of parts of
-  gopkg.in/yaml.v3 v3.0.1 (https://github.com/go-yaml/yaml, branch v3),
-  changed from Go to TypeScript; each file names the Go file it
-  translates. The file translated from yamlh.go is libyaml-derived and
-  remains under the MIT License, Copyright (c) 2006-2010 Kirill Simonov,
-  Copyright (c) 2006-2011 Kirill Simonov, with the same permission notice
-  as reproduced above (substituting those copyright lines). The files
-  translated from the rest of yaml.v3 (decode.go, resolve.go, yaml.go) are
-  used under
-  the Apache License, Version 2.0
-  (http://www.apache.org/licenses/LICENSE-2.0), Copyright (c) 2011-2019
-  Canonical Ltd; yaml.v3's NOTICE reads: "Copyright 2011-2016 Canonical
-  Ltd. Licensed under the Apache License, Version 2.0".
-
-- The npm package yaml 2.9.1 (https://github.com/eemeli/yaml) is a
-  dependency of packages/kernel and is bundled into the built pf
+- The npm package yaml 2.9.1 (https://github.com/eemeli/yaml) is used by
+  packages/workflow and the kernel tests and is bundled into the built pf
   (apps/pf/scripts/build.mjs) and the station's station.mjs
   (apps/station/bundle/build-station.mjs); each of those files opens
   with its license notice (apps/pf/scripts/
