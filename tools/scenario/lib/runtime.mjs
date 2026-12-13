@@ -20,7 +20,7 @@ export function stationRuntime(startStation) {
     if (!startStation) throw Error('Isolated station/session assembly unavailable; replay not executed');
     const station = await startStation({
       workspace: setup.workspace, root: setup.root, repo, env, hub, fakepi, dispatch: setup.dispatch,
-      forge: setup.forge, lane: setup.lane, tickets, client, events, path,
+      forge: setup.forge, lane: setup.lane, tickets, client, events, path, user: setup.user, redOn: setup.redOn,
     });
     try {
       const responses = await station.run({ answer: world.answer, interrupt: world.interrupt });

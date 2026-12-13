@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { replay } from './lib/replay.mjs';
-import { stationRuntime } from './lib/runtime.mjs';
+import { isolated } from './lib/relay.mjs';
 
 const root = join(import.meta.dirname, 'cases');
 const strict = new Set(['limit', 'ask', 'line', 'restart']);
@@ -52,8 +52,5 @@ export async function runScenarios(args, runtime, dir = mkdtempSync(join(tmpdir(
 }
 
 if (import.meta.main) {
-  const runtime = stationRuntime();
-  try {
-    process.exitCode = await runScenarios(process.argv.slice(2), runtime);
-  } finally { runtime.close(); }
+  process.exitCode = await isolated(process.argv.slice(2));
 }

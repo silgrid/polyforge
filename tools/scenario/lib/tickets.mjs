@@ -1,6 +1,5 @@
 import { execFileSync } from 'node:child_process';
-
-// Only the live-test client receives the private Hub's temporary key-file path.
+import { pathToFileURL } from 'node:url';
 export function ticketClient({ url, keyFile }, runner, tickets) {
   const seed = Buffer.alloc(32);
   function invoke(call, ...args) {
@@ -11,10 +10,16 @@ export function ticketClient({ url, keyFile }, runner, tickets) {
     return result.ok.json === undefined ? Buffer.from(result.ok.b64, 'base64') : JSON.parse(result.ok.json);
   }
   return {
-    create(wi) {
-      const item = JSON.parse(invoke('CreateWorkItem', { project: 'scenario', goal: `Fixture ${wi}` }));
+    project(repo) {
+      invoke('PatchProject', 'scenario', { repos: [{ name: 'project', url: pathToFileURL(repo).href }] });
+      return JSON.parse(invoke('Me')).id;
+    },
+    create(wi, lane) {
+      const item = JSON.parse(invoke('CreateWorkItem', { project: 'scenario', goal: `Fixture ${wi}`,
+        bundle_name: lane, ...(lane && { repo_inventory: [{ name: 'project' }] }), content: '## 验收\n- AC1 按车道完成本票。\n\n## 分析\n仅涉及本项目仓库。\n' }));
       if (!item.id) throw Error('Expected a new work item');
       tickets[wi].id = item.id;
+      if (lane) invoke('TransitionWorkItem', item.id, { from: 'draft', to: 'ready' });
     },
     async getWorkItemRaw(wi) { return invoke('GetWorkItemRaw', tickets[wi].id); },
     async addComment(wi, comment) { return invoke('AddComment', tickets[wi].id, comment); },

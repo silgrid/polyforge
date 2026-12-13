@@ -19,13 +19,17 @@ export function prepare(world, fixture) {
   }
   const tickets = Array.from({ length: world.tickets ?? 1 }, (_, i) => `W${i + 1}`);
   for (const wi of tickets) writeFileSync(join(plans, `${wi}.json`), JSON.stringify(world.plan));
-  function dispatch(wi, step) {
+  return { root, tickets, dispatch: dispatcher(root, plans, fixture.setRed, world.redOn),
+    plans, redOn: world.redOn, lane: world.lane, workspace: fixture.env.HOME, forge: localForge(fixture) };
+}
+
+export function dispatcher(root, plans, setRed, redOn) {
+  return function dispatch(wi, step) {
     const file = join(root, wi, 'logs/fakepi.jsonl');
     const n = 1 + rows(file).filter(e => e.type === 'by_step' && e.step === step).length;
-    fixture.setRed(world.redOn?.[step]?.includes(n) ?? false);
+    setRed(redOn?.[step]?.includes(n) ?? false);
     return { FAKEPI_PLANS: plans, PF_WI_ID: wi, FAKEPI_STEP: step, FAKEPI_STEP_N: String(n) };
-  }
-  return { root, tickets, dispatch, lane: world.lane, workspace: fixture.env.HOME, forge: localForge(fixture) };
+  };
 }
 
 function observe(mounted, guard, tickets, events) {
@@ -87,7 +91,8 @@ export async function replay({ world, check }, n, path, runtime) {
         dir: join(setup.root, wi), checks: [], messages: [], comments: [],
       }]));
       const client = ticketClient(hub, runtime.runner, tickets);
-      for (const wi of setup.tickets) client.create(wi);
+      setup.user = client.project(fixture.repo);
+      for (const wi of setup.tickets) client.create(wi, setup.lane);
       await runtime.run({ setup, hub, client, repo: fixture.repo, env: fixture.env, events, tickets, world, path });
       for (const wi of setup.tickets) {
         const item = JSON.parse(await client.getWorkItemRaw(wi));
