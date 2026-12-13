@@ -6,13 +6,13 @@ import (
 )
 
 func TestAuditParamDocs(t *testing.T) {
-	t.Run("config.md documents the audit parameter beside image", func(t *testing.T) {
+	t.Run("the lane must declare audit and only the owner may disable it", func(t *testing.T) {
 		flat := w68Flat(t, "docs/reference/config.md")
 		for _, marker := range []string{
-			"steps.<project>.verification.params.audit",
-			"steps.<project>.full-gate.params.audit",
+			"`step.<id>.params` | String parameters keyed by names declared in the lane.",
+			"Only set a parameter the lane declares. For example, `audit` controls the planner's dependency audit where declared.",
 			"`pf override <id> --step <step-id> --param audit=off`",
-			"pf-audit-param-invalid",
+			"changes one ticket; it does not waive release checks.",
 			"the project owner's decision, not the repository's",
 		} {
 			if !strings.Contains(flat, marker) {

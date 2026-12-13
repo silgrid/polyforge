@@ -100,10 +100,12 @@ func TestGateGroupsDocsContract(t *testing.T) {
 	}{
 		{"docs/reference/config.md", []string{
 			"| `group` |", "| `full_parallel` |",
-			"default 2", "serial",
-			"the gate's plan records the group and the parallelism only when a group is declared",
+			"Bind a full-phase command to a named group.",
+			"Requested parallelism for declared groups; use 1 for serial execution.",
+			"Scheduling metadata does not change the evidence owed.",
 		}},
 		{"docs/contributing.md", []string{"group=", "full_parallel="}},
+		{".polyforge/verify-scope.conf", []string{"full_parallel= is left undeclared", "the default 2 applies"}},
 	} {
 		text := flat(c.rel)
 		for _, want := range c.wants {
