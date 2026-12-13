@@ -39,12 +39,11 @@ func rotdrainKey(t *testing.T, inst *v1Install, name string) (string, string) {
 
 // rotdrainRig is one Host whose Cell alpha holds one running job, on a minted key of alpha's AIHub.
 type rotdrainRig struct {
-	h       *w348Host
-	alpha   *v1Install
-	plans   string
-	wsAlpha string
-	wi      string
-	k1ID    string
+	h     *w348Host
+	alpha *v1Install
+	plans string
+	wi    string
+	k1ID  string
 	// earlierLogs holds the station logs of this test's earlier starts: every start truncates the log file
 	earlierLogs string
 }
@@ -77,7 +76,7 @@ func startHeldJob(t *testing.T, alpha *v1Install, key string, limit int, before,
 	wsAlpha := t.TempDir()
 	h := w348NewHost(t)
 	h.writeHost(def.url, def.adminKey, 3, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	w348WriteCellWithModel(t, h, "alpha", alpha.url, key, limit, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
+	h.writeCell("alpha", alpha.url, key, limit, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
 	w348LaunchWithPlans(t, h, plans, alpha.workflowsPath(), 30*time.Second)
 	if out, code := h.pf("", "--profile", "alpha", "submit", wi); code != 0 {
 		t.Fatalf("submit alpha job: exit %d (%q)", code, out)
@@ -86,13 +85,13 @@ func startHeldJob(t *testing.T, alpha *v1Install, key string, limit int, before,
 	deadline := time.Now().Add(30 * time.Second)
 	w348WaitJobStatus(t, h, "alpha", wi, "running", time.Until(deadline))
 	waitHeld(t, before, time.Until(deadline))
-	return &rotdrainRig{h: h, alpha: alpha, plans: plans, wsAlpha: wsAlpha, wi: wi}
+	return &rotdrainRig{h: h, alpha: alpha, plans: plans, wi: wi}
 }
 
 // The held step keeps a same-identity rotation pending while both keys work.
 func (r *rotdrainRig) bind(t *testing.T, key string) {
 	t.Helper()
-	w348WriteCellWithModel(t, r.h, "alpha", r.alpha.url, key, 0, []w348WS{{path: r.wsAlpha, projects: []string{"e2e"}}})
+	r.h.patch(map[string]string{"hub": "alpha"}, map[string]any{"api_key": key})
 	if code, out := engineReload(r.h.sock, "alpha"); code != http.StatusOK {
 		t.Fatalf("the rotation was refused: HTTP %d (%q)", code, out)
 	}
@@ -190,7 +189,7 @@ func (r *rotdrainRig) waitReleased(t *testing.T, bound time.Duration) {
 	if !strings.Contains(r.stationLog(), "has no work item "+r.wi) {
 		t.Fatalf("the station log does not say why %s was released (log tail: %s)", r.wi, r.h.logTail())
 	}
-	if out, code := r.h.pf("", "--profile", "alpha", "--json", "projects", "list"); code != 0 {
+	if out, code := r.h.pf("", "--profile", "alpha", "--json", "queue", "--readable"); code != 0 {
 		t.Fatalf("alpha does not serve on the new key: exit %d (%q)", code, out)
 	}
 }

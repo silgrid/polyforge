@@ -58,10 +58,9 @@ func pf415Forward(t *testing.T, target string) string {
 }
 
 type pf415Rig struct {
-	h       *w348Host
-	alpha   *v1Install
-	plans   string
-	wsAlpha string
+	h     *w348Host
+	alpha *v1Install
+	plans string
 	// newURL is the forwarder in front of alpha's AIHub
 	newURL string
 }
@@ -75,8 +74,8 @@ func newPF415Rig(t *testing.T) *pf415Rig {
 	h := w348NewHost(t)
 	wsAlpha := hostProjectDir(t, h.dataDir)
 	h.writeHost(def.url, def.adminKey, 3, []w348WS{{path: hostProjectDir(t, h.dataDir), projects: []string{"e2e"}}})
-	w348WriteCellWithModel(t, h, "alpha", alpha.url, alpha.adminKey, 2, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
-	r := &pf415Rig{h: h, alpha: alpha, plans: plans, wsAlpha: wsAlpha, newURL: pf415Forward(t, strings.TrimPrefix(alpha.url, "http://"))}
+	h.writeCell("alpha", alpha.url, alpha.adminKey, 2, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
+	r := &pf415Rig{h: h, alpha: alpha, plans: plans, newURL: pf415Forward(t, strings.TrimPrefix(alpha.url, "http://"))}
 	return r
 }
 
@@ -105,10 +104,10 @@ func (r *pf415Rig) prepare(t *testing.T, server string) (int, string) {
 	return w348UDS(t, r.h.sock, "POST", "/profiles/alpha/prepare-server", nil, string(body))
 }
 
-// writeServer rewrites alpha's file onto server, its key, ceiling and mapping kept.
+// Only the address changes; the key, ceiling and project mappings must survive.
 func (r *pf415Rig) writeServer(t *testing.T, server string) {
 	t.Helper()
-	w348WriteCellWithModel(t, r.h, "alpha", server, r.alpha.adminKey, 2, []w348WS{{path: r.wsAlpha, projects: []string{"e2e"}}})
+	r.h.patch(map[string]string{"hub": "alpha"}, map[string]any{"server": server})
 }
 
 // move runs the whole op and answers the apply's body.
@@ -180,7 +179,7 @@ func TestOtherAihubOrUnreachableIsRefused(t *testing.T) {
 	r := newPF415Rig(t)
 	other := newV1Install(t)
 	r.launch(t)
-	before, _ := os.ReadFile(r.h.cellConfigPath("alpha"))
+	_, before := fixtureSection(t, r.h.hostConfigPath(), map[string]string{"hub": "alpha"})
 	closed := pf415Forward(t, "127.0.0.1:1")
 	ln, _ := net.Listen("tcp", "127.0.0.1:0")
 	down := "http://" + ln.Addr().String()
@@ -195,14 +194,15 @@ func TestOtherAihubOrUnreachableIsRefused(t *testing.T) {
 			t.Fatalf("prepare-server %s: HTTP %d (%q), want 409 naming %q", c.server, code, out, c.want)
 		}
 	}
-	// a file written by hand onto the other AIHub is refused by the apply too
+	if _, after := fixtureSection(t, r.h.hostConfigPath(), map[string]string{"hub": "alpha"}); before != after {
+		t.Fatal("a refused address change modified the connection")
+	}
+	// An operator can edit the address without going through prepare.
 	r.writeServer(t, other.url)
 	if code, out := engineReload(r.h.sock, "alpha"); code == http.StatusOK || !strings.Contains(out, "did not verify") {
 		t.Fatalf("the apply of another AIHub's address: HTTP %d (%q)", code, out)
 	}
-	if err := os.WriteFile(r.h.cellConfigPath("alpha"), before, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	r.writeServer(t, r.alpha.url)
 	raw, _ := os.ReadFile(filepath.Join(r.h.dataDir, "cells", "alpha", "effective-connection.json"))
 	if strings.Contains(string(raw), "pending_server") {
 		t.Fatalf("a refused change was registered (fields: %s)", rotdrainFields(string(raw)))
