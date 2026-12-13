@@ -1,16 +1,9 @@
-// carries: packages/hub/src/engine/cell.ts, packages/hub/src/aihub/client.ts, internal/aihub/core/queue.go, internal/aihub/server/server.go
+// carries: packages/hub/src/engine/cell.ts, apps/station/src/engine/projects.ts, packages/execution/src/butler/*, packages/hub/src/aihub/client.ts, internal/aihub/core/queue.go, internal/aihub/server/server.go
 
 package test
 
-// pf295_auto_pull_items_view_test.go (polyforge#295 QUEUE-LOAD): a station
-// with auto on polls the ready queue in its slim view — every ready-queue
-// read it makes asks for ?view=items — and still claims and runs the
-// executable ticket to wrapped. A recording front between the station's
-// API face and AIHub sees the requests (git pushes are pinned direct by
-// optServerURL). Against an AIHub that does not know the view (dev.31,
-// AIHUB_UNDER_TEST) the same run passes: the answer then carries no view
-// echo and the station reads the rows' content; the test logs which kind
-// of answer it saw.
+// Record the station's API requests without proxying its Git traffic.
+// A Hub may answer with full rows instead of echoing the requested view.
 
 import (
 	"bytes"
@@ -69,8 +62,9 @@ func TestAutoPullAsksForTheItemsView(t *testing.T) {
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(func() { _ = srv.Close() })
 
-	wi := inst.newWI(t, "pf295: auto-pull through the items view", envelopeMicro(), nil)
-	d := newV1Daemon(t, inst, optAuto(), optServerURL("http://"+ln.Addr().String()))
+	wi := hostSessionWI(t, inst, "auto-pull through the items view", envelopeMicro())
+	d := newSessionDaemon(t, inst)
+	optServerURL("http://" + ln.Addr().String())(d)
 	d.start()
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 

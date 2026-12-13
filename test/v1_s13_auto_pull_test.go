@@ -1,84 +1,130 @@
+// carries: packages/execution/src/butler/*, apps/station/src/engine/projects.ts, apps/station/src/engine/routes.ts
+
 package test
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
 
-// v1_s13_auto_pull_test.go: the pull, driver/envelope edition. The station
-// pulls nothing by itself: ready tickets wait until someone asks
-// (`pf ops pull`, which the butler runs every few seconds); each pull
-// enqueues what is claimable, and every ticket runs to completion — each
-// member a driver-pinned vehicle-lane (micro) workflow, completed and
-// sealed by the terminal wiring. An explicit `pf submit` stays legal, the
-// status says auto while pulls keep arriving, and `pf ops auto` is gone.
 func TestAutoPull(t *testing.T) {
 	inst := newV1Install(t)
-	wiA := inst.newWI(t, "s13: pulled member A", envelopeMicro(), nil)
-	wiB := inst.newWI(t, "s13: pulled member B", envelopeMicro(), nil)
-	wiC := inst.newWI(t, "s13: pulled member C", envelopeMicro(), nil)
-
-	d := newV1Daemon(t, inst)
+	d := newSessionDaemon(t, inst)
 	d.start()
+	members := []string{
+		hostSessionWI(t, inst, "pulled member A", envelopeMicro()),
+		hostSessionWI(t, inst, "pulled member B", envelopeMicro()),
+		hostSessionWI(t, inst, "pulled member C", envelopeMicro()),
+	}
 
-	// no pull, no claim: the station keeps no timer of its own
+	// No claim between the empty startup scan and the next discovery.
 	time.Sleep(8 * time.Second)
 	if st := d.status(t); st.Auto || len(st.Jobs) != 0 || st.Queue.Pending != 0 {
 		t.Fatalf("the station claimed or says auto without a pull: %+v", st)
 	}
-	for _, wi := range []string{wiA, wiB, wiC} {
+	for _, wi := range members {
 		inst.waitWIStatus(t, wi, "ready", 5*time.Second)
 	}
 
-	// pulls claim the ready queue and run every member to done
-	var enqueued []string
-	waitUntil(t, 60*time.Second, "the pulls never enqueued all three members", func() bool {
-		var a struct {
-			Enqueued []string `json:"enqueued"`
+	// Restart forces discovery with no submit, independently of the periodic scan.
+	d.stop()
+	d.start()
+	waitUntil(t, 60*time.Second, "project discovery never started all three members", func() bool {
+		started := make(map[string]bool)
+		for _, j := range d.status(t).Jobs {
+			started[j.WorkItemID] = j.Status == "running"
 		}
-		if err := json.Unmarshal([]byte(d.pf(t, "--json", "ops", "pull")), &a); err != nil {
-			t.Fatalf("ops pull answer: %v", err)
-		}
-		enqueued = append(enqueued, a.Enqueued...)
-		return len(enqueued) >= 3
-	})
-	if st := d.status(t); !st.Auto {
-		t.Fatalf("the status does not say auto right after a pull: %+v", st)
-	}
-	inst.waitWIStatus(t, wiA, "done", 120*time.Second)
-	inst.waitWIStatus(t, wiB, "done", 120*time.Second)
-	inst.waitWIStatus(t, wiC, "done", 120*time.Second)
-
-	// Each member ran on this daemon as a driver workflow: the
-	// execution.json face shows the completed chain, and the
-	// auto-seal pushed the chain server-side.
-	for _, wi := range []string{wiA, wiB, wiC} {
-		waitWorkflowStatus(t, d, wi, "completed", 30*time.Second)
-		x := readExecution(t, d.capsuleDir(wi))
-		for _, step := range []string{"fix", "review"} {
-			if st := x.Steps[step]; st == nil || st.Status != "done" {
-				t.Fatalf("%s: step %s not done: %+v", wi, step, st)
+		for _, wi := range members {
+			if !started[wi] {
+				return false
 			}
 		}
+		return true
+	})
+	checkReadyWake(t, d, members)
+	for _, wi := range members {
+		if claim := inst.sessionOf(t, wi); claim.Machine != d.machineID || claim.Fingerprint == "" {
+			t.Fatalf("%s: missing automatic claim on %s: %+v", wi, d.machineID, claim)
+		}
+	}
+	for _, wi := range members {
+		inst.waitWIStatus(t, wi, "done", 120*time.Second)
+	}
+	for _, wi := range members {
+		checkSessionRun(t, d, wi)
 		if inst.bareCommitCount(t, wi) == 0 {
-			t.Fatalf("%s never pushed its chain", wi)
+			t.Errorf("%s never pushed its chain", wi)
 		}
 	}
 
-	// A manual submit is legal as ever (no DAEMON-409).
-	wiD := inst.newWIContent(t, "s13: manual submit",
-		"## Acceptance\n\n- AC1 the manual submit runs it — carried by build\n", envelopeMicro(), nil)
+	wiD := hostSessionWI(t, inst, "manual submit", envelopeMicro())
 	if out := d.pf(t, "submit", wiD); strings.Contains(out, "DAEMON-409") {
 		t.Fatalf("manual submit refused: %q", out)
 	}
 	inst.waitWIStatus(t, wiD, "done", 120*time.Second)
-
 	st := d.status(t)
 	if st.Queue.Pending != 0 || len(st.Jobs) != 0 {
 		t.Fatalf("queue not drained: %+v", st)
 	}
-	// the switch is gone: the verb is refused
 	inst.pfExit(t, 1, d.sock, "ops", "auto", "off")
+}
+
+// An automatic claim must originate in wi.ready, never an explicit submission.
+func checkReadyWake(t *testing.T, d *v1Daemon, members []string) {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join(d.dataDir, "station", "sessions", "*", "history.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready := make(map[string]int)
+	for _, path := range paths {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+			var entry struct {
+				Message struct {
+					Role    string
+					Content []struct{ Text string }
+				}
+			}
+			if json.Unmarshal([]byte(row), &entry) != nil || entry.Message.Role != "user" {
+				continue
+			}
+			for _, block := range entry.Message.Content {
+				countReadyEvents(t, block.Text, ready)
+			}
+		}
+	}
+	for _, wi := range members {
+		if ready[wi] != 1 {
+			t.Errorf("%s: expected one automatic discovery, got %v", wi, ready)
+		}
+	}
+}
+
+func countReadyEvents(t *testing.T, prompt string, ready map[string]int) {
+	t.Helper()
+	for _, line := range strings.Split(prompt, "\n") {
+		var batch struct {
+			Hub, Project string
+			Events       []struct{ Kind, WI string }
+		}
+		if json.Unmarshal([]byte(line), &batch) != nil || batch.Project != v1Project || batch.Hub != "default" {
+			continue
+		}
+		for _, event := range batch.Events {
+			switch event.Kind {
+			case "wi.ready":
+				ready[event.WI]++
+			case "wi.submitted":
+				t.Fatalf("unexpected submit during automatic discovery: %s", event.WI)
+			}
+		}
+	}
 }

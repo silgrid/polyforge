@@ -15,8 +15,6 @@ package test
 //   - TestKill9AfterIdentityWrittenConverges / TestKill9BeforeApplyResumes (kill -9): the station killed
 //     right after the switch rewrote identity.json, or after the file took the address but before the apply; the
 //     restart serves on the new address.
-//
-// Run (targeted): GOWORK=off go test ./test/ -run '^TestPF415' -count=1 -v -timeout 20m
 
 import (
 	"encoding/json"
@@ -74,9 +72,9 @@ func newPF415Rig(t *testing.T) *pf415Rig {
 	alpha := newV1Install(t)
 	plans := t.TempDir()
 	def.planDir, alpha.planDir = plans, plans
-	wsAlpha := t.TempDir()
 	h := w348NewHost(t)
-	h.writeHost(def.url, def.adminKey, 3, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
+	wsAlpha := hostProjectDir(t, h.dataDir)
+	h.writeHost(def.url, def.adminKey, 3, []w348WS{{path: hostProjectDir(t, h.dataDir), projects: []string{"e2e"}}})
 	w348WriteCellWithModel(t, h, "alpha", alpha.url, alpha.adminKey, 2, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
 	r := &pf415Rig{h: h, alpha: alpha, plans: plans, wsAlpha: wsAlpha, newURL: pf415Forward(t, strings.TrimPrefix(alpha.url, "http://"))}
 	return r
@@ -157,7 +155,7 @@ func (r *pf415Rig) waitServing(t *testing.T, server string, bound time.Duration)
 // runOne submits a short work item on alpha and waits for it to finish done.
 func (r *pf415Rig) runOne(t *testing.T, title string) {
 	t.Helper()
-	wi := r.alpha.newWI(t, title, w348LongPlan(10), nil)
+	wi := hostSessionWI(t, r.alpha, title, w348LongPlan(10))
 	if out, code := r.h.pf("", "--profile", "alpha", "submit", wi); code != 0 {
 		t.Fatalf("submit on alpha after the move: exit %d (%q)", code, out)
 	}
@@ -216,12 +214,15 @@ func TestOtherAihubOrUnreachableIsRefused(t *testing.T) {
 func TestBusyCellDrainsThenSwitches(t *testing.T) {
 	r := newPF415Rig(t)
 	hold := t.TempDir()
-	wi := r.alpha.newWI(t, "pf415 held job", w348HeldPlan(hold), nil)
+	wi := hostSessionWI(t, r.alpha, "pf415 held job", w348HeldPlan(hold))
+	t.Cleanup(func() { _ = os.WriteFile(filepath.Join(hold, "release"), nil, 0o644) })
 	r.launch(t)
 	if out, code := r.h.pf("", "--profile", "alpha", "submit", wi); code != 0 {
 		t.Fatalf("submit the held job: exit %d (%q)", code, out)
 	}
+	deadline := time.Now().Add(30 * time.Second)
 	w348WaitJobStatus(t, r.h, "alpha", wi, "running", 30*time.Second)
+	waitHeld(t, hold, time.Until(deadline))
 	r.move(t, r.newURL)
 	w348WaitProfiles(t, r.h, "alpha drains on its old address", func(rows map[string]map[string]any) bool {
 		row := rows["alpha"]
@@ -229,7 +230,7 @@ func TestBusyCellDrainsThenSwitches(t *testing.T) {
 		change, _ := row["pending_change"].(string)
 		return row != nil && draining && row["server"] == r.alpha.url && strings.Contains(change, "AIHub address change to "+r.newURL)
 	}, 10*time.Second)
-	second := r.alpha.newWI(t, "pf415 refused while draining", w348LongPlan(10), nil)
+	second := hostSessionWI(t, r.alpha, "pf415 refused while draining", w348LongPlan(10))
 	if out, code := r.h.pf("", "--profile", "alpha", "submit", second); code == 0 || !strings.Contains(out, "DAEMON-409") {
 		t.Fatalf("a submit while the address change drains: exit %d (%q), want DAEMON-409", code, out)
 	}

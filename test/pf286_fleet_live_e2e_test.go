@@ -1,14 +1,8 @@
-// carries: packages/hub/src/cells/heartbeat.ts, apps/station/src/engine/live.ts, packages/pf-station/src/watch/watchsnap.ts, internal/aihub/server/fleet.go
+// carries: packages/hub/src/cells/heartbeat.ts, apps/station/src/engine/connect.ts, apps/station/src/engine/watch.ts, internal/aihub/server/fleet.go
 package test
 
-// pf286_fleet_live_e2e_test.go (ARCH-TELEMETRY §6 acceptance 2): a job's
-// start, its step change and its end each
-// reach AIHub's live view (GET
-// /api/v1/fleet/live) within 10 s of the REAL station showing them — the
-// station's heartbeat carries the live summary once the real aihub's receipt
-// negotiated telemetry_version, and a change sends the next beat early
-// (debounced 5 s). The aihub is the real `aihub` process, the station the
-// real TS pf daemon, the step agent fakepi.
+// Measure from the local transition, not from submission or the project wake:
+// each change must reach the Hub in a debounced heartbeat.
 
 import (
 	"encoding/json"
@@ -87,7 +81,7 @@ func fleetFollows(t *testing.T, inst *v1Install, what string, localBound time.Du
 		time.Sleep(200 * time.Millisecond)
 	}
 	b, _ := json.Marshal(last)
-	t.Fatalf("%s: not in the live view 10 s after the station showed it; last view: %s", what, b)
+	t.Errorf("%s: not in the live view 10 s after the station showed it; last view: %s", what, b)
 }
 
 func TestFleetLiveFollowsAJobWithinTenSeconds(t *testing.T) {
@@ -97,9 +91,10 @@ func TestFleetLiveFollowsAJobWithinTenSeconds(t *testing.T) {
 		holdAction("fix", hold),
 		{"do": "envelope", "id": "review", "run": []string{"sleep 12"}, "outcome": "completed"},
 	}
-	wi := inst.newWI(t, "pf286 fleet live e2e", plan, nil)
+	wi := hostSessionWI(t, inst, "fleet live e2e", plan)
 	t.Cleanup(func() { killOrphans(wi) })
-	d := newV1Daemon(t, inst)
+	d := newSessionDaemon(t, inst)
+	t.Cleanup(func() { releaseHold(t, hold) })
 	d.start()
 	// the first beat carries no summary; its receipt's telemetry_version brings
 	// the next beat forward with one (an idle machine: no job)
@@ -152,9 +147,5 @@ func TestFleetLiveFollowsAJobWithinTenSeconds(t *testing.T) {
 			return m != nil && fleetJobOf(l, d.machineID, wi) == nil
 		})
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
-	// every dispatch end left one dispatch_ended event in the station's events log
-	kinds := d.eventKinds(t, wi)
-	if n, s := countOf(kinds, "dispatch_ended"), countOf(kinds, "step_started"); n != s || n == 0 {
-		t.Fatalf("dispatch_ended %d for %d dispatches: %v", n, s, kinds)
-	}
+	checkSessionRun(t, d, wi)
 }
