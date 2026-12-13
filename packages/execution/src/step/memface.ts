@@ -8,7 +8,7 @@
 import { byteText } from '@polyforge/kernel';
 import { OrderedObject, parseOrdered } from '@polyforge/contract/host';
 import { hubStrings, queryText } from './hub-data.ts';
-import type { RecalledMemory } from '@polyforge/pf-engine/runtime/state';
+import type { RecalledMemory } from '@polyforge/memory';
 import type { StepHub } from './types.ts';
 
 /** Go snapshotExcerptRunes: each hit's excerpt bound — the static snapshot carries short prefixes. */

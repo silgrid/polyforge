@@ -32,7 +32,7 @@ import { attackerServer, startGitHTTP } from '../../../../conformance/test/git-h
 import * as net from 'node:net';
 import * as path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { DirRepos } from '../../src/capsule/index.ts';
+import { DirRepos } from '../../src/gitops/layout.ts';
 import {
   CarrierAlerts,
   cEnv,

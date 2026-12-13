@@ -4,8 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
-import * as capsule from '../../src/capsule/index.ts';
-import * as stepcall from '@polyforge/pf-engine/stepcall';
+import * as stepcall from '../../src/step/ops.ts';
 import { stampCreateSource } from '@polyforge/hub/host';
 import { stepFileSource, stepHubSink } from '../../src/step/index.ts';
 import { FakeHub, Fixture, T } from './fixtures.ts';
@@ -53,10 +52,8 @@ test("a step's filing: ai, a step declaring claim_for on the butler's work item 
 test('the reserved attrs keys: never from a step; claim_for only from a step whose hub.attrs lists it', T, async (t) => {
   const f = new Fixture('wi_w346');
   t.after(() => f.cleanup());
-  f.writeExec({ collect: { status: capsule.StepInProgress, round: 1 } });
   f.as('collect', 1);
-  f.cell.stepHubAllow = async () => stepcall.HubVerbs;
-  f.cell.stepHubAttrs = async () => ['current_step', 'parked_seal', 'claim_for', 'integration'];
+  f.attrs = ['current_step', 'parked_seal', 'claim_for', 'integration'];
   const write = (name: string, value: unknown) => f.call('hub.attrs', { target: 'wi_fix', name, value });
   for (const key of ['current_step', 'parked_seal']) {
     const a = await write(key, { x: 1 });
@@ -65,7 +62,9 @@ test('the reserved attrs keys: never from a step; claim_for only from a step who
   }
   const a = await write('claim_for', { user: 'usr_1', reason: 'fixes:p#3' });
   assert.equal(a.code, 200, a.body);
-  f.cell.stepHubAttrs = async () => ['integration'];
-  const b = await write('claim_for', { user: 'usr_1', reason: 'fixes:p#3' });
+  const other = new Fixture('other');
+  t.after(() => other.cleanup());
+  other.attrs = ['integration'];
+  const b = await other.call('hub.attrs', {target:'wi_fix', name:'claim_for', value: { user: 'usr_1', reason: 'fixes:p#3' } });
   assert.equal(b.code, 403, 'the lane must list it too: ' + b.body);
 });

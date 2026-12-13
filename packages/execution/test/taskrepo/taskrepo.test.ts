@@ -105,22 +105,17 @@ test('TestGitIsHardened', { timeout: 60_000, skip: gitMissing && 'git not instal
   );
 });
 
-// TestEveryGitCallGoesThroughCommand: no git is started outside
-// taskrepo.command (the hardening pins the programs a repo's config can
-// name). The allowed process starts are Cmd.run in taskrepo.ts, which
-// spawns the git that lookPath resolved, and Go's second row: the runtime's
-// task-repo clone (runtime/scene/repos.ts gitClone, before the repo exists).
+// Only taskrepo.command pins the programs a repository's configuration can name.
 const gitStartsAllowed = new Set([
   'packages/execution/src/taskrepo/taskrepo.ts run',
-  'packages/execution/src/runtime/scene/repos.ts gitClone',
 ]);
 
 test('TestEveryGitCallGoesThroughCommand', { timeout: 60_000 }, () => {
   const repoRoot = path.resolve(import.meta.dirname, '../../../..');
   const roots = [
-    'packages/execution/src', 'packages/pf-engine/src', 'packages/pf-station/src', 'apps/pf/src', 'packages/session/src',
-    'packages/host/src/verbs', 'packages/workspace/src/jobs', 'packages/workspace/src/runtime',
-    'packages/identity/src/token', 'packages/memory/src/runtime', 'packages/messaging/src/jobs', 'packages/messaging/src/verbs',
+    'packages/execution/src', 'apps/pf/src', 'packages/session/src',
+    'packages/host/src/verbs', 'packages/workspace/src/service',
+    'packages/identity/src/token', 'packages/memory/src/service', 'packages/messaging/src/mailbox', 'packages/messaging/src/verbs',
     'packages/workitem/src/jobs', 'packages/workitem/src/verbs',
     'packages/hub/src/cells', 'packages/hub/src/engine', 'packages/hub/src/pendingwrites', 'packages/hub/src/verbs',
   ];

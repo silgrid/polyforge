@@ -97,9 +97,8 @@ test('a work item this Cell runs carries its capsule step and the files its repo
     w.hub.ticket('wi_run', 'running', { slug: 'proj#7', status: 'running' });
     w.hub.ticket('wi_elsewhere', 'running on another machine', { slug: 'proj#8', status: 'running' });
     w.jobs.add('wi_run');
-    const cap = join(w.ws, 'capsules', 'proj-7');
+    const cap = join(w.dataDir, 'runs', 'wi_run');
     const repo = join(cap, 'repos', 'app');
-    mkdirSync(join(cap, 'runtime-state'), { recursive: true });
     mkdirSync(repo, { recursive: true });
     git(repo, 'init', '-q');
     writeFileSync(join(repo, 'a.txt'), 'a\n');
@@ -110,8 +109,7 @@ test('a work item this Cell runs carries its capsule step and the files its repo
     writeFileSync(join(repo, 'a.txt'), 'a2\n');
     git(repo, 'commit', '-qam', 'step work');
     writeFileSync(join(repo, 'b.txt'), 'b2\n');
-    writeFileSync(join(cap, 'capsule.json'), JSON.stringify({ work_item_id: 'wi_run', repos: { app: base } }));
-    writeFileSync(join(cap, 'runtime-state', 'execution.json'), JSON.stringify({ work_item_id: 'wi_run', current_step: 'build' }));
+    writeFileSync(join(cap, 'run.json'), JSON.stringify({ wi: 'wi_run', step: 'build', lane: { repos: [{ name: 'app', dir: repo, base }] } }));
     const id = await runningTask(w);
     const r = await w.req('GET', '/task/work-items', '', w.taskIdentity(id, 'wi_self'));
     const run = r.json.items.find((i: { slug: string }) => i.slug === 'proj#7');

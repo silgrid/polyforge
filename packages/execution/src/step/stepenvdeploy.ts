@@ -10,7 +10,7 @@
 
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type GoRawJSON } from '../../../kernel/src/index.ts';
+import { type GoRawJSON } from '@polyforge/kernel';
 import { ERROR_CODES, compact } from '@polyforge/contract/host';
 import { command, env as gitEnv } from '../taskrepo/index.ts';
 import type { EngineResponse } from '@polyforge/contract/host';
