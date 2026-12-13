@@ -17,8 +17,9 @@ import type { DefaultHub } from '@polyforge/hub/host';
 import { HttpError, json, record } from '../../../apps/station/src/http.ts';
 import type { Data } from '../../../apps/station/src/http.ts';
 import { projectOf, readWhoami, whoamiOf } from '@polyforge/hub/host';
-import { failureReport, jsonOf, pfHttpError, PfRefusal, readFailure, settled, wire } from '../../../apps/station/src/station-pf.ts';
-import type { Pf, ReadFailure } from '../../../apps/station/src/station-pf.ts';
+import { failureReport, jsonOf, PfRefusal, readFailure, settled, wire } from '@polyforge/contract/host';
+import { pfHttpError } from '../../../apps/station/src/http.ts';
+import type { Pf, ReadFailure } from '@polyforge/contract/host';
 import { cappedText, line, moment, slugProject, watchElsewhere, watchNote, watchStatus, workRow } from './work-items.ts';
 import type { Pair, RouteHandler, WorkspaceScope } from '../../workspace/src/index.ts';
 

@@ -7,7 +7,7 @@ import type {
 import { hubRows, serverUrl } from './cells.ts';
 import { failure as problem, isProfile, record, profileOf, type Accounts, type Data, type ReadInput, type WriteInput as Change } from './service/accounts.ts';
 import type { Principal } from '@polyforge/contract';
-import { jsonOf, pfHttpError, PfRefusal, settled } from '../../../apps/station/src/station-pf.ts';
+import { jsonOf, pfHttpError, PfRefusal, settled } from '@polyforge/contract/host';
 import type { OpContext } from './verbs/admin/ops.ts';
 import { isProject } from './service/accounts.ts';
 import { PfError, GoRawJSON } from '@polyforge/kernel';

@@ -28,7 +28,7 @@ import { WrappedError, asPfError } from '@polyforge/kernel';
 import type { Sink } from '@polyforge/hub';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
 import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
-import { answerError, answerErrorOf, answerJSON } from '../../../../apps/station/src/routes/index.ts';
+import { answerError, answerErrorOf, answerJSON } from '@polyforge/contract/host';
 import { decodeArgs } from './args.ts';
 import { fileKeyed } from './keyedfile.ts';
 import { hubOf } from './stepmem.ts';

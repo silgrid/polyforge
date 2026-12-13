@@ -12,8 +12,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TokenRegistry, type Claims } from '../../../../packages/identity/src/index.ts';
 import { STATION_ROUTES } from '../../src/engine/station.ts';
-import { DEFAULT_PROFILE, Router, answerJSON, type Identity, type RouteRequest } from '../../src/routes/index.ts';
-import { listenStation, type StationServer } from '../../src/server/index.ts';
+import { DEFAULT_PROFILE, answerJSON, type Identity, type RouteRequest } from '@polyforge/contract/host';
+import { Router } from '@polyforge/identity';
+import { listenStation, type StationServer } from '../../src/faces/socket.ts';
 
 const T = { timeout: 20_000 };
 const step: Claims = { cell: DEFAULT_PROFILE, wi: 'wi_a', step: 's1', round: 1, spawnN: 1, kind: 'step' };

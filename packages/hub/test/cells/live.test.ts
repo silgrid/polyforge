@@ -1,6 +1,6 @@
 // live.test.ts — the heartbeat's live summary (polyforge#286 dev.31 FLEET; ARCH-TELEMETRY §2.2, §6 dev.31 acceptance
 // 4 and 5): negotiated by the receipt's telemetry_version (an AIHub without it never gets `live`), carried by every
-// beat once negotiated, brought forward by a change of a job's (state, step, question id) — debounced and never sooner
+// beat once negotiated, brought forward by a change of a job's state, step or harness — debounced and never sooner
 // than the debounce after the previous beat — and never holding the liveness beat back. The Cell runs on fake ports
 // (harness.ts) with a short cadence; the projection of the /status rows is pinned in ../engine/live.test.ts.
 import { test } from 'node:test';
@@ -95,7 +95,7 @@ test('a job\'s state or step change sends one early beat carrying it; a field ou
     await sleep(120);
     assert.equal(c.hub.beats.length, before + 1, `one change, one early beat ("${what}")`);
   }
-  // a field outside (state, step, question id) — the throttle mark, the model — moves no beat; the next one carries it
+  // Throttling and model changes wait for the next beat.
   const before = c.hub.beats.length;
   c.rt.liveJobs = [{ ...job('wi_b', 'running', 'review'), harness: 'claude' }];
   await waitFor('the new job\'s beat', 3_000, () => c.hub.beats.length > before);
@@ -104,6 +104,20 @@ test('a job\'s state or step change sends one early beat carrying it; a field ou
   c.rt.liveJobs = [{ ...job('wi_b', 'running', 'review'), harness: 'claude', throttled: true, model: 'm2' }];
   await sleep(200);
   assert.equal(c.hub.beats.length, n, 'a change outside the key sends no early beat');
+});
+
+test('a harness reported after the running step brings the next heartbeat forward', T, async (t) => {
+  const c = liveHub(t, 60_000, 30, 5);
+  const running = job('wi_a', 'running', 'fix');
+  c.rt.liveJobs = [running];
+  c.start();
+  await waitFor('running step sent before dispatch', 3_000, () => c.hub.beats.length >= 2);
+  assert.deepEqual(c.hub.beats.at(-1)!.live!.jobs, [running]);
+
+  const dispatched = { ...running, harness: 'pi' };
+  c.rt.liveJobs = [dispatched];
+  await waitFor('early beat with the harness', 3_000, () => c.hub.beats.length >= 3);
+  assert.deepEqual(c.hub.beats.at(-1)!.live!.jobs, [dispatched]);
 });
 
 test('10 jobs switching all the time: beats stay at least the debounce apart — at most window/debounce + window/cadence + 1', T, async (t) => {
@@ -175,7 +189,7 @@ test('no early beat cuts a failure backoff short', T, async (t) => {
   for (let i = 1; i < fails.length; i++) assert.ok(fails[i]! - fails[i - 1]! >= 70, `gap ${fails[i]! - fails[i - 1]!} ms`);
 });
 
-test('liveKey keys each job by (wi, state, step) in a stable order; liveDrain names the Cell\'s drain', T, () => {
+test('liveKey keys each job by (wi, state, step, harness) in a stable order; liveDrain names the Cell\'s drain', T, () => {
   const a = [job('wi_b', 'running', 'x'), job('wi_a', 'paused', 'y')];
   const b = [{ ...job('wi_a', 'paused', 'y'), model: 'm', throttled: true }, job('wi_b', 'running', 'x')];
   assert.equal(liveKey(a), liveKey(b), 'order and fields outside the key do not move it');

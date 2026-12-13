@@ -6,21 +6,18 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { backgroundId, matchWorkspace, nameProviders } from '../../../packages/contract/src/index.ts';
 import type { DebugHolds, MaintenanceHold } from '../../../packages/contract/src/index.ts';
-import { createFeedbackRoute, createGitHub, createGitIdentity, createHostHealth, debugPath, handleDebug,
-  handleResources, resourcesPath, startResourceSampler, type DebugSources } from '../../../packages/host/index.ts';
+import { createGitHub, createHostHealth, startResourceSampler, type DebugSources } from '../../../packages/host/index.ts';
 import { claudeTranscript } from '../../../packages/session/src/adapters/claude-fork.ts';
 import type { Adapter } from '../../../packages/session/src/adapters/types.ts';
-import { Auth, createDevices, createOrigins, sameOrigin } from '../../../packages/identity/index.ts';
+import { authorize, Auth, createDevices, createOrigins, sameOrigin } from '../../../packages/identity/index.ts';
 import { ClaudeAccount, maxClaudeLoginRequestBytes } from '../../../packages/session/src/claude-account.ts';
 import {
   createClientState, maxClientStateRequestBytes, authorizedCwd, type Config, createHarnessEnv, maxHarnessEnvRequestBytes,
   createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes, createSettingsService,
   createSessionDefaults, createSubagentSettings,
 } from '../../../packages/settings/index.ts';
-import { createDashboardRoute, createWorkItemsRoute } from '../../../packages/workitem/index.ts';
 import {
-  readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, sessionFileDownload,
-  sessionFileEntry, sessionFileText, workspacePlaceId, type WorkspacePlace, maxSessionCommandBytes, readImages,
+  readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, workspacePlaceId, type WorkspacePlace, maxSessionCommandBytes, readImages,
   createPreview, hostPorts, isPreviewTarget, rawReply, serveFrame, createWww, isFilesPath, WorkspaceShell,
   maxUploadBytes, storeUpload,
 } from '../../../packages/files/src/index.ts';
@@ -31,35 +28,38 @@ import { SessionHost } from '../../../packages/session/src/host.ts';
 import { createHostAihub } from '@polyforge/hub/host';
 import { compressedJson, HttpError, json, readJson, refused, requestAborted } from './http.ts';
 import type { Data } from './http.ts';
-import { createMemoryRoute, watchHostMemory } from '../../../packages/memory/index.ts';
+import { watchHostMemory } from '../../../packages/memory/index.ts';
 import { createHarnessInstructions, maxInstructionsRequestBytes } from '../../../packages/session/src/harness-instructions.ts';
 import { postedAccess } from '../../../packages/session/src/permissions.ts';
 import { claudeBackgroundTranscript } from '../../../packages/session/src/claude-background.ts';
 import { piBackgroundOutput, piBackgroundTranscript, piOutputLimit, piTranscriptRows, removePiBackground, stopPiBackground } from '../../../packages/session/src/pi-background.ts';
 import { steerMessage, steerPiSubagent } from '../../../packages/session/src/pi-steer.ts';
 import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from '../../../packages/session/src/pi-worktree.ts';
-import { createProjectsRoute } from '@polyforge/hub/host';
-import { createUsersRoute } from '@polyforge/hub/host';
 import { createRequestIds } from './request-ids.ts';
 import { linkSessionSkills, skillIssue } from '../../../packages/session/src/session-skills.ts';
 import { polyforgeDataRoot } from '../../../packages/session/src/pi-extensions/common.ts';
-import { createEventStreams, streamRoute } from './event-stream.ts';
+import type { Bus } from '@polyforge/events';
+import { createEventStreams } from './event-stream.ts';
 import { serveApp } from './static.ts';
 import { isHarness, maxSessionTitle, SessionStore, validId, validTitle } from '../../../packages/session/src/store.ts';
 import type { Harness, Session } from '../../../packages/session/src/store.ts';
-import { createTeamMessagesRoute, createAlertsRoute } from '../../../packages/messaging/index.ts';
 import { createWorkflows } from './workflows.ts';
 import { butlerPf, createButler, installedButlerFiles } from '../../../packages/execution/src/butler.ts';
 import { createLaneAnalysis } from '../../../packages/execution/src/lane-analysis.ts';
-import type { RouteHandler } from '../../../packages/workspace/src/index.ts';
 import { createWorkspaces } from '../../../packages/workspace/src/workspaces.ts';
-import { offlinePf, pfEnv } from './station-pf.ts';
+import { offlinePf, pfEnv } from '@polyforge/contract/host';
+
+import { accounts } from './faces/accounts.ts';
+import { host as hostPages } from './faces/host.ts';
+import { files } from './faces/files.ts';
+import { items } from './faces/items.ts';
+import { mountedPages, pageFailure, pageKey, selectPage } from './faces/http.ts';
+import { respond, type PageCall, type PageBindings } from './faces/page.ts';
 
 const maintenanceLeaseMs = 60_000;
 // Refusals a client shows as is (a work item answer, the dispatch settings).
 const loginRequired = '主机登录已失效，请重新登录。';
 const shuttingDown = '主机正在关闭，请稍后再试。';
-const agentRoute = /^\/api\/agent\/([A-Za-z0-9_-]{1,128})(\/lease)?$/;
 /** Fetch Metadata destinations that embed the answer in another page. */
 const embedded = new Set(['iframe', 'frame', 'object', 'embed', 'fencedframe']);
 
@@ -73,7 +73,8 @@ function writeRoute(path: string): string {
   return ['/api', ...rest.slice(0, 2).map(part => /^[a-z][a-z0-9-]{0,31}$/.test(part) ? part : ':id')].join('/');
 }
 
-export function createStation(config: Config, nativeAdapters: Record<Harness, Adapter>, harnesses = createHarnesses(config)) {
+export function createStation(config: Config, nativeAdapters: Record<Harness, Adapter>, harnesses = createHarnesses(config),
+  bus?: Bus, resourceRoots?: { cgroup: string; proc: string }) {
   const startedAt = Date.now();
   const { state, workspace, web } = config;
   const { executable } = harnesses;
@@ -82,7 +83,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const auth = new Auth(config.password, state);
   // A workspace's deregistration is held by a running session or an open terminal in its folder, and keeps its sessions.
   const inside = (cwd: string, path: string) => matchWorkspace([{ path }], cwd) !== undefined;
-  // The station's pf (station-pf.ts): every pf call below runs in this process.
+  // The station's pf (assemble.ts): every pf call below runs in this process.
   const pf = config.pfCalls ?? offlinePf();
   // The default Cell's identity the project and workspace routes share (host-aihub.ts).
   const aihub = createHostAihub({ state, pf, cwd: workspace });
@@ -116,17 +117,6 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     writeRoot(cwd);
     if (workspaces.disabledAt(cwd)) throw new HttpError(409, '工作空间已停用，请先在「设置 → 工作空间」启用。');
   }
-  // The data routes read pf for the (workspace, Cell, project) pairs the workspace registry allows.
-  const routes: RouteHandler[] = [workspaces.handle, createMemoryRoute(pf, workspaces.scope),
-    createTeamMessagesRoute(pf, workspaces.scope), createWorkItemsRoute(pf, workspaces.scope),
-    // 设置 → 项目 reads and changes each Cell's AIHub projects, not a workspace's pairs; 设置 → 用户 an admin's users.
-    createProjectsRoute({ pf, cwd: workspace, builtin: aihub.defaultHub }), createUsersRoute({ pf, cwd: workspace, builtin: aihub.defaultHub }),
-    // The AIHub 大盘 reads one Cell's AIHub as its key may read it, not a workspace's pairs (dashboard.ts).
-    createDashboardRoute({ pf, cwd: workspace, scope: workspaces.scope, builtin: aihub.defaultHub }),
-    // A paired phone's poll for its alert notifications: every serving Cell's open alert records (alerts.ts).
-    createAlertsRoute({ pf, cwd: workspace }),
-    // 反馈: pf feedback's preview and issue link for the page's dialog (feedback.ts).
-    createFeedbackRoute({ pf, cwd: workspace, scope: workspaces.scope })];
   const claudeAccount = new ClaudeAccount(token => auth.active(token), undefined, () => executable('claude'));
   // Paired phones (devices.ts): claim and device login run before the session check; the rest are session routes. A
   // removed device's streams, terminals and Claude logins end at once.
@@ -135,12 +125,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     workspaceShell.revokeInactive();
     events.revokeInactive();
   } });
-  routes.push(devices.handle);
   // 设置 → 主机 → Git 与 GitHub, GitHub 账号 and gh (github.ts): this host's gh and its github.com login, shared with the terminal and the steps.
   const github = createGitHub({ state, workspace });
-  routes.push(github.handle);
-  // 设置 → 主机 → Git 与 GitHub, 提交身份 (git-identity.ts): the default identity and per-remote rules in this host's ~/.gitconfig.
-  routes.push(createGitIdentity().handle);
   const workspaceShell = new WorkspaceShell(workspace, token => auth.active(token), {
     ...config.native ? { darwinPty: join(dirname(config.pf), 'pf-pty') } : {},
     sessionRoot: cwd => {
@@ -152,12 +138,10 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // Only a signed-in page can read host health; step agents have no host login cookie.
   const health = createHostHealth({ state, pf: config.pf, env: pfEnv(), harnessNode: () => harnesses.nodeView(),
     ...(config.native && process.platform === 'linux' ? { nativeLinux: { port: config.port } } : {}) });
-  routes.push(health.handle);
   // 预览 (preview.ts): /preview/<port>/ to a dev server inside the host behind the host login, never to the host's own
   // services; GET /api/preview/ports is the page's list and names the preview origin the 网页 tab loads a port from
   // (origins.ts). Step agents hold no host login: none of them answers them, the preview origins included.
   const preview = createPreview({ denied: [...hostPorts, config.port, ...(config.native ? [config.port + 1] : [])], workspace, previewOf: home => origins.previewOf(home) });
-  routes.push(preview.route);
   // 静态文件 (www.ts): /files/<workspace>/<path> from the workspace's www/, on the preview origins only; step agents hold
   // no host login, so none of them reaches it.
   const www = createWww({ workspaces: () => workspaces.registered() });
@@ -200,7 +184,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   };
   // An install or update ends after its request: the catalogs change with the harness binary.
   harnesses.onSettled(() => catalogsChanged(undefined));
-  const events = createEventStreams({ active: token => auth.active(token), session: id => store.sessions.get(id),
+  const events = createEventStreams({ bus, active: token => auth.active(token), session: id => store.sessions.get(id),
     host: session => hostFor(session), shells: workspaceShell,
     backgrounds: () => [...hosts].flatMap(([session, host]) => host.backgroundTasks().map(task => ({ session, task }))) });
   // 主机页「工作流」(workflows.ts): lanes, drafts, saving to the installed lanes; a draft's workflow-author session is a Pi session with only
@@ -214,9 +198,6 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       busy: id => sessionBusy(id),
       drop: id => dropSession(id),
     } });
-  routes.push(workflows.handle);
-  // 车道分析 (lane-analysis.ts): the station of the workspace's AIHub counts a lane's runs and asks a model.
-  routes.push(createLaneAnalysis({ pf, scope: workspaces.scope }).handle);
   const authorAdapter = workflows.adapter(adapters.pi);
   // 管家 (butler.ts): one session per project this host maps. Its routes sit behind the host login, so a step agent
   // reaches none of them.
@@ -232,7 +213,6 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       host: session => hostFor(session),
       stop: id => { hosts.get(id)?.close(); hosts.delete(id); },
     } });
-  routes.push(butler.handle);
   // Mapping, model and Harness changes all arrive as writes: each one lets the butlers line up with them again.
   let butlerAlign: ReturnType<typeof setTimeout> | undefined;
   const alignButlers = () => {
@@ -252,15 +232,10 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     const place = workspacePlaces().find(item => item.id === id);
     return place && { cwd: place.path };
   };
-  routes.push(sessionFileDownload(readRoot, filePlace)); // 文件栏「下载」(files.ts)
-  routes.push(sessionFileText(writeRoot, filePlace, fileReadOnly));
-  // 文件树的新建、重命名、删除 (files.ts): the host login only, so a step agent (no login) gets 401.
-  routes.push(sessionFileEntry(writeRoot, filePlace, fileReadOnly));
-  routes.push(sessionImageRoute((id, name) => store.imagePath(id, name))); // 历史里的图片 (history-images.ts)
   // An OOM kill in the host's cgroup tells every open page (host-memory.ts).
-  const hostMemory = watchHostMemory(frame => events.broadcast(frame));
+  const hostMemory = watchHostMemory(frame => events.broadcast(frame), resourceRoots);
   // The 主机资源 curves' history, from this start on (host-resource-history.ts).
-  const resourceSampler = startResourceSampler();
+  const resourceSampler = startResourceSampler(resourceRoots);
   const forks = new Set<Promise<Session>>();
   // A write sent again with its request ID after its answer was lost runs once (request-ids.ts).
   const requestIds = createRequestIds();
@@ -511,7 +486,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
    */
   function previewRefusal(req: IncomingMessage, origin: URL): 401 | 403 | undefined {
     if (!sameOrigin(req, origin) || embedded.has(String(req.headers['sec-fetch-dest']))) return 403;
-    if (!auth.authenticated(req)) return 401;
+
   }
 
   /**
@@ -526,19 +501,711 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       req.headers['sec-fetch-site'] === 'same-site' && req.headers['sec-fetch-mode'] === 'navigate' &&
       (dest === 'document' || (frame && dest === 'iframe'));
     if (!sameOrigin(req, origin) && !sameSite) return 403;
-    if (!auth.authenticated(req, home)) return 401;
+
   }
 
-  /** A preview origin answers dev pages and the 网页 tab's frame page alone (origins.ts): no API, no page, no login. */
-  function previewOrigin(req: IncomingMessage, res: ServerResponse, url: URL, origin: URL, home: URL): Promise<void> | void {
-    const path = url.pathname;
-    const frame = path.startsWith('/frame/');
-    const files = isFilesPath(path);
-    if (!frame && !files && path !== '/preview' && !path.startsWith('/preview/')) throw new HttpError(404, 'Not found.');
-    const refusal = previewOriginRefusal(req, origin, home, frame);
-    if (refusal) return files ? www.refusePage(res, refusal, home) : preview.refusePage(res, refusal);
-    if (files) return www.serve(req, res, url, home);
-    return frame ? serveFrame(req, res, url, home) : preview.serve(req, res, url, origin, home);
+  const workflow = respond(workflows.handle);
+  const analysis = respond(createLaneAnalysis({ pf, scope: workspaces.scope }).handle);
+  const manage = respond(butler.handle);
+  const image = respond(sessionImageRoute((id, name) => store.imagePath(id, name)));
+  const previewPages: PageBindings = {
+    'GET /frame/': previewOrigin,
+    'HEAD /frame/': previewOrigin,
+    'GET /frame/frame.js': previewOrigin,
+    'HEAD /frame/frame.js': previewOrigin,
+    'GET /files': previewOrigin,
+    'HEAD /files': previewOrigin,
+    'GET /files/{path...}': previewOrigin,
+    'HEAD /files/{path...}': previewOrigin,
+    '* /preview/{path...}': previewOrigin,
+  };
+  const pages: PageBindings = {
+    'GET /': redirect,
+    'HEAD /': redirect,
+    'GET /app': app,
+    'HEAD /app': app,
+    'GET /app/{path...}': app,
+    'HEAD /app/{path...}': app,
+    'GET /files': redirectFiles,
+    'HEAD /files': redirectFiles,
+    'GET /files/{path...}': redirectFiles,
+    'HEAD /files/{path...}': redirectFiles,
+    '* /preview/{path...}': proxy,
+    'GET /api/version': ({ res }) => json(res, 200, config.native!.release),
+    ...accounts(pf, workspace, aihub.defaultHub, workspaces, devices),
+    ...items(pf, workspace, workspaces.scope, aihub.defaultHub),
+    ...files(preview, readRoot, writeRoot, filePlace, fileReadOnly),
+    ...hostPages(pf, workspace, workspaces.scope, github, health, debugSources, resourceSampler, authorizeRequest),
+    'GET /api/workflows': workflow,
+    'GET /api/workflows/{lane}': workflow,
+    'DELETE /api/workflows/{lane}': workflow,
+    'GET /api/workflows/{lane}/factory': workflow,
+    'POST /api/workflows/{lane}/factory': workflow,
+    'POST /api/workflows/{lane}/keep': workflow,
+    'POST /api/workflow-drafts': workflow,
+    'GET /api/workflow-drafts/{id}': workflow,
+    'DELETE /api/workflow-drafts/{id}': workflow,
+    'POST /api/workflow-drafts/{id}/patch': workflow,
+    'POST /api/workflow-drafts/{id}/validate': workflow,
+    'POST /api/workflow-drafts/{id}/simulate': workflow,
+    'GET /api/workflow-drafts/{id}/diff': workflow,
+    'GET /api/workflow-drafts/{id}/save': workflow,
+    'POST /api/workflow-drafts/{id}/save': workflow,
+    'GET /api/workflow-analyses': analysis,
+    'POST /api/workflow-analyses': analysis,
+    'GET /api/workflow-analyses/{id}': analysis,
+    'GET /api/butler': manage,
+    'PUT /api/butler/settings': manage,
+    'GET /api/butler/handbook': manage,
+    'PUT /api/butler/handbook': manage,
+    'POST /api/butler/handbook/restore': manage,
+    'POST /api/butler/{profile}/{project}/restart': manage,
+    'POST /api/butler/{profile}/{project}/answer': manage,
+    'GET /api/sessions/{id}/images/{name}': image,
+    'HEAD /api/sessions/{id}/images/{name}': image,
+    'GET /api/stream': streamOpen,
+    'POST /api/workstation/maintenance': maintenancePage,
+    'GET /api/sessions': listSessions,
+    'POST /api/sessions': authorSession,
+    'GET /api/sessions/{id}': history,
+    'GET /api/sessions/{id}/context': history,
+    'DELETE /api/sessions/{id}': ({ res, url, params }) => removeSession(res, url, params.id),
+    'PATCH /api/sessions/{id}': ({ req, res, url, token, params }) => changeSession(req, res, url, token, params.id),
+    'POST /api/sessions/{id}/delete': ({ res, url, params }) => deleteWithHistory(res, url, params.id),
+    'POST /api/agent/new': newAgent,
+    'POST /api/agent/{id}': agent,
+    'POST /api/agent/{id}/lease': agent,
+    'POST /api/stream/{id}/watch': streamAction,
+    'POST /api/stream/{id}/shell': streamAction,
+    'POST /api/stream/{id}/close': streamAction,
+    'GET /api/sessions/{id}/permissions': permissions,
+    'POST /api/sessions/{id}/permissions': permissions,
+    'GET /api/sessions/{id}/background/{task}/output': background,
+    'GET /api/sessions/{id}/background/{task}/transcript': background,
+    'POST /api/sessions/{id}/background/{task}/stop': background,
+    'POST /api/sessions/{id}/background/{task}/detach': background,
+    'POST /api/sessions/{id}/background/{task}/steer': background,
+    'GET /api/sessions/{id}/background/{task}/worktree': background,
+    'POST /api/sessions/{id}/background/{task}/worktree': background,
+    'GET /api/sessions/{id}/files': browse,
+    'GET /api/sessions/{id}/file-preview': browse,
+    'GET /api/sessions/{id}/file-image': browse,
+    'GET /api/sessions/{id}/file-search': browse,
+    'GET /api/sessions/{id}/file-index': browse,
+    'GET /api/sessions/{id}/workspace-search': browse,
+    'POST /api/sessions/{id}/uploads': upload,
+    'GET /api/sessions/{id}/worktrees': worktrees,
+    'GET /api/harnesses': harnessList,
+    'POST /api/harnesses': harnessList,
+    'GET /api/settings/connections': connections,
+    'POST /api/settings/connections': connections,
+    'POST /api/settings/connections/models': models,
+    'POST /api/settings/harness-env': environment,
+    'GET /api/settings/harness-env': environment,
+    'GET /api/settings/harness-instructions': instructions,
+    'POST /api/settings/harness-instructions': instructions,
+    'GET /api/settings/subagents': subagents,
+    'POST /api/settings/subagents': subagents,
+    'POST /api/settings/subagents/types': types,
+    'GET /api/settings/session-defaults': defaults,
+    'POST /api/settings/session-defaults': defaults,
+    'GET /api/settings': settingsPage,
+    'POST /api/settings/config': settingsPage,
+    'GET /api/client-state': statePage,
+    'PATCH /api/client-state': statePage,
+    'GET /api/workstation/terminals': terminals,
+    'DELETE /api/workstation/terminals': terminals,
+    'GET /api/settings/claude-account': account,
+    'GET /api/settings/claude-login': login,
+    'POST /api/settings/claude-login': login,
+    'GET /api/web-auth': webAuth,
+    'POST /api/web-auth': webAuth,
+    'DELETE /api/web-auth': webAuth,
+  };
+
+  async function maintenancePage({ req, res, url, token, origin }: PageCall) {
+    return changeMaintenance(req, res, url, token, origin);
+  }
+
+  async function streamAction({ req, res, url, token, params, operation }: PageCall) {
+    return events.handle(req, res, url, token, params.id, operation.path.split('/').at(-1)!);
+  }
+
+  async function harnessList(call: PageCall) {
+    const { req, res, token } = call;
+    const method = call.operation.method;
+    if (method !== 'GET' && method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+    let requested: Harness | undefined;
+    const input = method === 'POST' ? await readJson(req, 1024) : undefined;
+    if (input && Object.hasOwn(input, 'registry')) {
+      // `{registry}` alone chooses the npm registry later installs and updates use (harnesses.ts registryUrl).
+      if (Object.keys(input).length !== 1) throw new HttpError(400, 'Expected only the registry.');
+      const refused = await harnesses.setRegistry(input.registry, () => authorizeRequest(token));
+      if (refused) throw new HttpError(400, refused);
+    } else if (input) {
+      const { harness, action } = input;
+      const count = Object.keys(input).length;
+      const updating = count === 2 && action === 'update';
+      if (!isHarness(harness) || (count !== 1 && !updating)) {
+        throw new HttpError(400, 'Expected a supported harness and optional update action.');
+      }
+      requested = harness;
+      const verify = () => authorizeRequest(token);
+      if (updating) await harnesses.update(harness, verify);
+      else await harnesses.initialize(harness, verify);
+    }
+    const snapshot = await harnesses.snapshot();
+    authorizeRequest(token);
+    const installing = requested && snapshot.harnesses.some(row => row.id === requested && row.state === 'installing');
+    // The Pi extensions' state rides along: the Harness page reads this again on entering it and on focus, so its line
+    // follows the first native Pi session without a page reload.
+    const piExtensions = await nativeAdapters.pi.extensionStatus?.();
+    return json(res, installing ? 202 : 200, { ...snapshot, ...(piExtensions && { piExtensions }) });
+  }
+
+  async function connections(call: PageCall) {
+    const { req, res, url, token } = call;
+    const method = call.operation.method;
+    if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
+    const verify = () => authorizeRequest(token);
+    if (method === 'GET') return json(res, 200, modelConnections.read(verify));
+    if (method === 'POST') {
+      const body = await readJson(req, maxModelConnectionsRequestBytes);
+      verify();
+      return json(res, 200, catalogsChanged(await modelConnections.write(body, verify)));
+    }
+    throw new HttpError(405, 'Method not allowed.');
+  }
+
+  async function models(call: PageCall) {
+    const { req, res, url, token } = call;
+    const method = call.operation.method;
+    if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
+    if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+    const verify = () => authorizeRequest(token);
+    const body = await readJson(req, maxModelProbeRequestBytes);
+    verify();
+    return json(res, 200, await modelConnections.probe(body, verify));
+  }
+
+  async function environment(call: PageCall) {
+    const { req, res, url, token, operation } = call;
+    const method = call.operation.method;
+    if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
+    const verify = () => authorizeRequest(token);
+    if (method === 'GET') return json(res, 200, harnessEnv.read(verify));
+    if (method === 'POST') {
+      const body = await readJson(req, maxHarnessEnvRequestBytes);
+      verify();
+      // A paired phone (its app or its browser) never gets a value: its page only says to edit them on a computer.
+      if (body.action === 'reveal' && !authorize(call.principal, selectPage('http', 'POST', url.pathname, !!config.native, true)!.operation)) throw new HttpError(403, '环境变量的值请在电脑上查看。');
+      return json(res, 200, harnessEnv.write(body, verify));
+    }
+    throw new HttpError(405, 'Method not allowed.');
+  }
+
+  async function instructions(call: PageCall) {
+    const { req, res, url, token, operation } = call;
+    const method = call.operation.method;
+    if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
+    const verify = () => authorizeRequest(token);
+    if (method !== 'GET' && method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+    const body = method === 'POST' ? await readJson(req, maxInstructionsRequestBytes) : undefined;
+    verify();
+    // A paired phone (its app or its browser) neither reads nor writes them: its page says to edit them on a computer.
+    return json(res, 200, body ? harnessInstructions.write(body, verify) : harnessInstructions.read(verify));
+  }
+
+  async function subagents(call: PageCall) {
+    const { req, res, url, token } = call;
+    const method = call.operation.method;
+    if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
+    const verify = () => authorizeRequest(token);
+    if (method === 'GET') return json(res, 200, await subagentSettings.read(verify));
+    if (method === 'POST') {
+      const body = await readJson(req, 4096);
+      verify();
+      return json(res, 200, await subagentSettings.write(body, verify));
+    }
+    throw new HttpError(405, 'Method not allowed.');
+  }
+
+  async function types(call: PageCall) {
+    const { req, res, url, token } = call;
+    const method = call.operation.method;
+    if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
+    if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+    const verify = () => authorizeRequest(token);
+    const body = await readJson(req, 64 * 1024);
+    verify();
+    return json(res, 200, await subagentSettings.writeType(body, verify));
+  }
+
+  async function defaults(call: PageCall) {
+    const { req, res, url, token } = call;
+    const method = call.operation.method;
+    if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
+    const verify = () => authorizeRequest(token);
+    if (method === 'GET') return json(res, 200, await sessionDefaults.read(verify));
+    if (method === 'POST') {
+      const body = await readJson(req, 4096);
+      verify();
+      return json(res, 200, catalogsChanged(await sessionDefaults.write(body, verify)));
+    }
+    throw new HttpError(405, 'Method not allowed.');
+  }
+
+  async function settingsPage(call: PageCall) {
+    const { req, res, url, origin, token } = call;
+    const method = call.operation.method;
+    const verify = () => authorizeRequest(token);
+    if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
+    if (url.pathname === '/api/settings' && method === 'GET') return json(res, 200, await settings.read(verify));
+    if (url.pathname === '/api/settings/config' && method === 'POST') {
+      const input = await readJson(req, 24 * 1024);
+      if ((input.kind === 'cell-add' || input.kind === 'cell-rotate-key' || input.kind === 'cell-server' || input.kind === 'cell-remove') && req.headers.origin !== origin.origin) {
+        throw new HttpError(403, 'Workstation Origin required.');
+      }
+      verify();
+      const written = await settings.write(input, verify, requestAborted(res));
+      // A subagent model on the host default chain (`[step_tiers]` `default`) follows its new candidates.
+      if (input.kind === 'tier') void subagentSettings.refresh();
+      return json(res, 200, written);
+    }
+    throw new HttpError(405, 'Method not allowed.');
+  }
+
+  async function statePage(call: PageCall) {
+    const { req, res, url, token } = call;
+    const method = call.operation.method;
+    if (url.search) throw new HttpError(400, 'Client state does not accept query parameters.');
+    if (method === 'GET') return json(res, 200, clientState.read());
+    if (method === 'PATCH') {
+      const patch = await readJson(req, maxClientStateRequestBytes);
+      authorizeRequest(token);
+      return json(res, 200, clientState.write(patch));
+    }
+    throw new HttpError(405, 'Method not allowed.');
+  }
+
+  async function terminals(call: PageCall) {
+    const { res, url } = call;
+    const method = call.operation.method;
+    if (url.search) throw new HttpError(400, 'Terminals do not accept query parameters.');
+    if (method === 'GET') return json(res, 200, { running: workspaceShell.running });
+    if (method === 'DELETE') return json(res, 200, { ok: true, closed: await workspaceShell.closeAll() });
+    throw new HttpError(405, 'Method not allowed.');
+  }
+
+  async function account(call: PageCall) {
+    const { res, token } = call;
+    const method = call.operation.method;
+    if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
+    const status = await claudeAccount.status();
+    authorizeRequest(token);
+    return json(res, 200, status);
+  }
+
+  async function login(call: PageCall) {
+    const { req, res, url, token } = call;
+    const method = call.operation.method;
+    if (method === 'GET') {
+      const login = claudeAccount.get(token, url.searchParams.get('id'));
+      return json(res, 200, login.state === 'done' ? catalogsChanged(login) : login);
+    }
+    if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+    const body = await readJson(req, maxClaudeLoginRequestBytes);
+    authorizeRequest(token);
+    return json(res, 200, catalogsChanged(await claudeAccount.action(token, body)));
+  }
+
+  async function webAuth(call: PageCall) {
+    const { req, res, origin, token } = call;
+    const method = call.operation.method;
+    if (method === 'GET') {
+      const token = auth.authenticated(req);
+      const device = devices.sessionDevice(token);
+      // A phone browser's 30-day session slides each time its page opens (devices.ts refresh); a browser's login
+      // still under pi_web_session alone gets its port's name too (auth.ts adopt).
+      devices.refresh(req, token, res, origin);
+      auth.adopt(req, res, origin);
+      return json(res, 200, { enabled: true, authenticated: !!token, ...(device && { device }) });
+    }
+    if (method === 'DELETE') {
+      auth.logout(req, res, origin);
+      claudeAccount.revokeInactive();
+      workspaceShell.revokeInactive();
+      events.revokeInactive();
+      return json(res, 200, { ok: true });
+    }
+    if (method === 'POST') {
+      const checkLimit = () => {
+        const retry = auth.retryAfter(origin);
+        if (!retry) return;
+        res.setHeader('retry-after', retry);
+        throw new HttpError(429, 'Too many login attempts.');
+      };
+      checkLimit();
+      const { password } = await readJson(req);
+      checkLimit();
+      if (!auth.login(req, res, password, origin)) throw new HttpError(401, 'Incorrect workstation password.');
+      claudeAccount.revokeInactive();
+      workspaceShell.revokeInactive();
+      return json(res, 200, { ok: true });
+    }
+    throw new HttpError(405, 'Method not allowed.');
+  }
+
+  async function streamOpen(call: PageCall) {
+    const { res, url, token } = call;
+    const method = call.operation.method;
+    if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
+    if (url.search) throw new HttpError(400, 'The event stream does not accept query parameters.');
+    authorizeRequest(token);
+    return events.open(res, token);
+  }
+
+  async function listSessions(call: PageCall) {
+    const { res } = call;
+    const runningSessionIds: string[] = [];
+    const awaitingSessionIds: string[] = [];
+    const backgroundSessionIds: string[] = [];
+    const sessions = [...store.sessions.values()].filter(session => !session.kind).sort((a, b) => b.createdAt - a.createdAt).map(session => {
+      const status = hosts.get(session.id)?.status();
+      if (status?.running) runningSessionIds.push(session.id);
+      if (status?.awaitingInput) awaitingSessionIds.push(session.id);
+      if (status?.background) backgroundSessionIds.push(session.id);
+      const deleted = workspaces.deletedAt(session.cwd);
+      const lastMessageAt = store.lastMessageAt(session);
+      if (session.seenAt === undefined && !seenSince.has(session.id)) seenSince.set(session.id, lastMessageAt);
+      return {
+        id: session.id, cwd: session.cwd, harness: session.harness, createdAt: session.createdAt, modified: store.modified(session),
+        name: session.title ?? session.firstMessage ?? '新会话', archived: session.archived === true,
+        lastMessageAt, seenAt: session.seenAt ?? seenSince.get(session.id), interrupted: status?.interrupted ?? session.inFlight,
+        // Grouping follows the registry only: a registered workspace, the root itself (general), or neither; outside
+        // them, a deleted workspace's name marks read-only history.
+        workspace: workspaces.workspaceOf(session.cwd) ?? null, general: session.cwd === workspace,
+        ...(deleted && { deletedWorkspace: deleted }),
+      };
+    });
+    return json(res, 200, { sessions, runningSessionIds, awaitingSessionIds, backgroundSessionIds, defaultCwd: workspace });
+  }
+
+  async function authorSession(call: PageCall) {
+    const { req, res, token } = call;
+    const input = await readJson(req, 1024);
+    const { draftId } = input;
+    if (Object.keys(input).length !== 2 || input.kind !== 'workflow-author' || typeof draftId !== 'string') {
+      throw new HttpError(400, 'Expected {kind: "workflow-author", draftId}.', { ok: false, outcome: 'refused' });
+    }
+    const draft = workflows.draft(draftId);
+    if (!draft) throw new HttpError(404, '草稿不存在。', { ok: false, outcome: 'refused', code: 'not-found' });
+    const answer = (session: Session, created: boolean) => json(res, 200, { success: true, sessionId: session.id, harness: session.harness,
+      cwd: session.cwd, kind: 'workflow-author', draftId, created });
+    const existing = authorSessions(draftId)[0];
+    if (existing) return answer(existing, false);
+    const cwd = sessionDirectory(draft.workspace);
+    if (!cwd || workspaces.protectedPath(cwd) || !workspaces.workspaceOf(cwd)) throw new HttpError(409, '草稿所属的工作空间已不在主机上。', { ok: false, outcome: 'refused' });
+    if (workspaces.disabledAt(cwd)) throw new HttpError(409, '工作空间已停用，请先在「设置 → 工作空间」启用。', { ok: false, outcome: 'refused' });
+    if (!await available('pi')) throw new HttpError(503, 'Session harness is unavailable.', { ok: false, outcome: 'refused' });
+    authorizeRequest(token);
+    const again = authorSessions(draftId)[0];
+    if (again) return answer(again, false);
+    checkSessionPlace(cwd);
+    const { requested } = sessionDefaults.initialOptions('pi') ?? {};
+    return answer(store.create('pi', cwd, requested ? { requested } : undefined, { kind: 'workflow-author', draftId }), true);
+  }
+
+  async function newAgent(call: PageCall) {
+    const { req, res, token } = call;
+    const input = await readJson(req);
+    if (input.type !== 'ensure_session' || !isHarness(input.harness)) throw new HttpError(400, 'Expected ensure_session and a supported harness.');
+    const cwd = sessionDirectory(input.cwd);
+    if (!cwd) throw new HttpError(403, 'Working directory must resolve inside the workstation workspace.');
+    if (cwd !== workspace && (!workspaces.workspaceOf(cwd) || workspaces.protectedPath(cwd))) {
+      throw new HttpError(403, '会话只能建在工作空间或主机根目录。');
+    }
+    if (workspaces.disabledAt(cwd)) throw new HttpError(409, '工作空间已停用，请先在「设置 → 工作空间」启用。');
+    if (!await available(input.harness)) throw new HttpError(503, 'Session harness is unavailable.');
+    authorizeRequest(token);
+    checkSessionPlace(cwd);
+    const session = store.create(input.harness, cwd, sessionDefaults.initialOptions(input.harness));
+    return json(res, 200, { success: true, sessionId: session.id, harness: session.harness, cwd });
+  }
+
+  async function permissions(call: PageCall) {
+    const { req, res, token, params } = call;
+    const method = call.operation.method;
+    if (method !== 'GET' && method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+    const session = store.sessions.get(params.id);
+    if (!session) throw new HttpError(404, 'Session not found.');
+    const host = hostFor(session);
+    if (method === 'GET') {
+      authorizeRequest(token);
+      return json(res, 200, await host.permissions(() => authorizeRequest(token)));
+    }
+    // {access: <point> | null}: the host login cookie only (authorizeRequest), which a step agent does not hold.
+    const access = postedAccess(await readJson(req, 4096), ['access']);
+    return json(res, 200, await host.configurePermissions(access, () => authorizeRequest(token)));
+  }
+
+  async function background(call: PageCall) {
+    const { req, res, url, token, params, operation } = call;
+    const method = call.operation.method;
+    const { id, task: taskId } = params;
+    const part = operation.path.split('/').at(-1);
+    const session = store.sessions.get(id);
+    if (session?.harness === 'claude' && (part === 'output' || part === 'transcript' || part === 'stop' || part === 'detach')) {
+      if (part === 'detach') {
+        if (url.search) throw new HttpError(400, 'Moving a sub-agent to the background does not accept query parameters.');
+        if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+        authorizeRequest(token);
+        if (!backgroundId(taskId)) throw new HttpError(404, '找不到这个子 Agent。');
+        await hostFor(session).detachAgent(taskId);
+        return json(res, 200, { ok: true });
+      }
+      if (part === 'stop') {
+        if (url.search) throw new HttpError(400, 'Stopping a background task does not accept query parameters.');
+        if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+        authorizeRequest(token);
+        if (!backgroundId(taskId)) throw new HttpError(404, '找不到这个后台任务。');
+        await hostFor(session).stopBackground(taskId);
+        return json(res, 200, { ok: true });
+      }
+      if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
+      const tail = url.searchParams.get('tail');
+      if (tail !== null && (!/^\d{1,4}$/.test(tail) || Number(tail) > piTranscriptRows)) throw new HttpError(400, 'Invalid tail.');
+      authorizeRequest(token);
+      // A task id goes to Claude only as one of its own ids are written.
+      if (part === 'output' && !backgroundId(taskId)) throw new HttpError(404, '找不到这个后台任务。');
+      // Claude serves only the tail of a command's output: `before` and `maxBytes` are taken and answered with it.
+      return json(res, 200, part === 'output' ? await hostFor(session).backgroundOutput(taskId)
+        : await claudeBackgroundTranscript(id, taskId, Number(tail) || undefined));
+    }
+    if (!session || session.harness !== 'pi' || part === 'detach') throw new HttpError(404, 'Session not found.');
+    if (part === 'worktree') {
+      if (method !== 'GET' && method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+      if (url.search) throw new HttpError(400, 'The worktree route does not accept query parameters.');
+      if (method === 'GET') {
+        const view = await piSubagentWorktree(id, taskId, workspace);
+        authorizeRequest(token);
+        return json(res, 200, view);
+      }
+      authorizeRequest(token);
+      const input = await readJson(req, 256);
+      if (input.action !== 'remove' || Object.keys(input).length !== 1) {
+        throw new HttpError(400, 'Expected {"action": "remove"}.', { ok: false, outcome: 'refused' });
+      }
+      return json(res, 200, { ok: true, ...await removePiSubagentWorktree(id, taskId, workspace) });
+    }
+    if (part === 'steer') {
+      if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+      if (url.search) throw new HttpError(400, 'Steering a sub-agent does not accept query parameters.');
+      authorizeRequest(token);
+      const message = steerMessage(await readJson(req, 64 * 1024));
+      const task = hosts.get(id)?.runningBackground(taskId);
+      if (task?.kind !== 'agent' || task.steerable !== true) {
+        throw new HttpError(409, '子 Agent 已经结束或不接受插话。', { ok: false, outcome: 'refused' });
+      }
+      return json(res, 200, { ok: true, ...await steerPiSubagent(id, taskId, message) });
+    }
+    if (part === 'stop') {
+      if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+      if (url.search) throw new HttpError(400, 'Stopping a background task does not accept query parameters.');
+      authorizeRequest(token);
+      const task = hosts.get(id)?.runningBackground(taskId);
+      if (task?.kind !== 'bash' && task?.kind !== 'agent') {
+        throw new HttpError(409, '任务已经结束，无需停止。', { ok: false, outcome: 'refused' });
+      }
+      await stopPiBackground(id, taskId, task.kind);
+      return json(res, 200, { ok: true });
+    }
+    if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
+    const count = (name: string, max: number) => {
+      const value = url.searchParams.get(name);
+      const number = value === null ? undefined : Number(value);
+      if (number !== undefined && (!/^\d{1,12}$/.test(value!) || number > max)) throw new HttpError(400, `Invalid ${name}.`);
+      return number;
+    };
+    const result = part === 'output'
+      ? await piBackgroundOutput(id, taskId, count('maxBytes', piOutputLimit) || piOutputLimit, count('before', Number.MAX_SAFE_INTEGER))
+      : await piBackgroundTranscript(id, taskId, count('tail', piTranscriptRows) || piTranscriptRows);
+    authorizeRequest(token);
+    return json(res, 200, result);
+  }
+
+  async function browse(call: PageCall) {
+    const { res, url, token, params, operation } = call;
+    const method = call.operation.method;
+    if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
+    const route = operation.path.split('/').at(-1) as 'files' | 'file-preview' | 'file-image' | 'file-search' | 'file-index' | 'workspace-search';
+    // workspace-search asks for a session: its link, its directory searched already, its own workspace first.
+    const session = route === 'workspace-search' ? store.sessions.get(params.id) : filePlace(params.id);
+    if (!session) throw new HttpError(404, 'Session not found.');
+    const own = (place: WorkspacePlace) => Number(place.path === workspaces.workspaceOf(session.cwd));
+    // file-search: a reply's file link not found where it says (files.ts searchSessionFiles); workspace-search: nor
+    // anywhere in the session's directory (searchWorkspaces); file-index: the files the composer's 「@」 menu filters.
+    const root = readRoot(session.cwd);
+    const result = route === 'file-search' ? await searchSessionFiles(root, session.cwd, url.search)
+      : route === 'file-index' ? await indexSessionFiles(root, session.cwd, url.search)
+      : route === 'workspace-search' ? await searchWorkspaces(writeRoot,
+        workspacePlaces().sort((a, b) => own(b) - own(a)), url.search, session.cwd)
+      : await readSessionFiles(root, session.cwd, url.search, route, Boolean(workspaces.deletedAt(session.cwd)));
+    authorizeRequest(token);
+    return json(res, 200, result);
+  }
+
+  async function upload(call: PageCall) {
+    const { req, res, url, token, params } = call;
+    const method = call.operation.method;
+    try {
+      if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+      const session = store.sessions.get(params.id);
+      if (!session) throw new HttpError(404, 'Session not found.');
+      if (workspaces.deletedAt(session.cwd)) throw new HttpError(409, removedSession);
+      hostFor(session).authorizeCommand();
+      const type = req.headers['content-type']?.split(';', 1)[0].trim().toLowerCase();
+      if (type !== 'application/octet-stream') throw new HttpError(415, 'Expected application/octet-stream.');
+      const names = url.searchParams.getAll('name');
+      if (names.length !== 1) throw new HttpError(400, 'Expected one attachment filename.');
+      if (Number(req.headers['content-length']) > maxUploadBytes) throw new HttpError(413, 'Attachment exceeds 10 MiB.');
+      const verify = () => authorizeRequest(token);
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+        verify();
+        size += chunk.length;
+        if (size > maxUploadBytes) throw new HttpError(413, 'Attachment exceeds 10 MiB.');
+        chunks.push(chunk);
+      }
+      verify();
+      const savedPath = await storeUpload(writeRoot(session.cwd), session.cwd, names[0], Buffer.concat(chunks, size), () => {
+        verify();
+        if (workspaces.deletedAt(session.cwd)) throw new HttpError(409, removedSession);
+      });
+      return json(res, 200, { path: savedPath });
+    } catch (error) {
+      if (!req.complete && !res.destroyed) res.setHeader('connection', 'close');
+      throw error;
+    }
+  }
+
+  async function worktrees(call: PageCall) {
+    const { res, url, token, params } = call;
+    const method = call.operation.method;
+    if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
+    if (url.search) throw new HttpError(400, 'The worktrees route does not accept query parameters.');
+    const session = store.sessions.get(params.id);
+    if (!session) throw new HttpError(404, 'Session not found.');
+    const worktrees = session.harness === 'pi' ? await piSessionWorktrees(session.id, workspace) : [];
+    authorizeRequest(token);
+    return json(res, 200, { worktrees });
+  }
+
+  async function history(call: PageCall) {
+    const { req, res, url, params, operation } = call;
+    const id = params.id;
+    const contextRoute = operation.path.endsWith('/context');
+    if (!store.sessions.has(id)) throw new HttpError(404, 'Session not found.');
+    const before = contextRoute ? url.searchParams.get('before') : undefined;
+    const tail = Number(url.searchParams.get('tail') ?? '50');
+    if ((contextRoute && !validId(before)) || !Number.isInteger(tail) || tail < 1 || tail > 200) throw new HttpError(400, 'Invalid history page.');
+    return compressedJson(req, res, 200, { sessionId: id, before, context: store.history(id, tail, before ?? undefined) });
+  }
+
+  async function agent(call: PageCall) {
+    const { req, res, token, params, operation } = call;
+    const method = call.operation.method;
+    const id = params.id;
+    const action = operation.path.endsWith('/lease') ? '/lease' : '';
+    const session = store.sessions.get(id);
+    if (!session) throw new HttpError(404, 'Session not found.', { accepted: false });
+    if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+    const host = hostFor(session);
+    if (action === '/lease') return json(res, 200, { success: true, ...host.status() });
+    const input = await readJson(req, maxSessionCommandBytes).catch((error: unknown) => {
+      if (error instanceof HttpError) throw new HttpError(error.status, error.message, { accepted: false });
+      throw error;
+    });
+    authorizeRequest(token);
+    if (input.type === 'get_harness_options') {
+      return json(res, 200, await host.harnessOptions(input.catalog === true, () => authorizeRequest(token)));
+    }
+    if (workspaces.deletedAt(session.cwd)) throw new HttpError(409, removedSession, { accepted: false });
+    call.admitWrite();
+    switch (input.type) {
+      // The composer's 「/」 palette; a Pi session's own Pi answers, so it may start here as 恢复 starts it.
+      case 'get_commands':
+        if (Object.keys(input).length !== 1) throw new HttpError(400, 'get_commands takes no other field.', { accepted: false });
+        return json(res, 200, { ...await host.commands(() => authorizeRequest(token)) });
+      case 'set_harness_options':
+        return json(res, 200, await host.configureHarness(input.change, () => authorizeRequest(token)));
+      case 'fork': {
+        const { entryId } = input;
+        if (!validId(entryId)) throw new HttpError(400, 'Invalid fork point.', { accepted: false });
+        const pending = host.fork(verify => forkSession(store, session, entryId, () => {
+          authorizeRequest(token);
+          verify();
+        }));
+        forks.add(pending);
+        try {
+          const child = await pending;
+          return json(res, 200, { success: true, sessionId: child.id, harness: child.harness, cwd: child.cwd });
+        } finally { forks.delete(pending); }
+      }
+      case 'prompt': {
+        const images = readImages(input.images);
+        // The page's request ID names the message it echoes (host.ts stamp); requestKey has checked it.
+        const header = req.headers['idempotency-key'];
+        const sendId = typeof header === 'string' && validId(header) ? header : undefined;
+        if (typeof input.message !== 'string' || input.message.length > 100_000 || input.message.includes('\0') ||
+            (!input.message.trim() && !images.length)) {
+          throw new HttpError(400, 'Prompt is empty or invalid.', { accepted: false });
+        }
+        if (input.editOf !== undefined) {
+          if (!validId(input.editOf) || input.streamingBehavior !== undefined) throw new HttpError(400, 'Invalid message to edit from.', { accepted: false });
+          const rowId = input.editOf;
+          await host.edit(input.message, images, rowId, () => rewindSession(store, session, rowId), () => authorizeRequest(token), sendId);
+        } else if (input.streamingBehavior === undefined) host.prompt(input.message, images, undefined, sendId);
+        else if (input.streamingBehavior === 'steer' || input.streamingBehavior === 'followUp') {
+          await host.deliver(input.message, input.streamingBehavior, images, sendId);
+        } else throw new HttpError(400, 'Invalid prompt delivery mode.', { accepted: false });
+        break;
+      }
+      case 'resume': await host.resume(); break;
+      case 'abort': await host.abort(); break;
+      case 'extension_ui_response':
+        if (!validId(input.id)) throw new HttpError(400, 'Invalid input request ID.');
+        await host.answer(input.id, input);
+        break;
+      default: throw new HttpError(400, 'Unsupported session command.', { accepted: false });
+    }
+    return json(res, 200, { success: true });
+  }
+
+  function redirect({ res, url }: PageCall) {
+    if (!web) throw new HttpError(404, 'Not found.');
+    res.writeHead(302, { location: `/app/${url.search}` }).end();
+  }
+
+  function app({ req, res, url, origin }: PageCall) {
+    if (!web) throw new HttpError(404, 'Not found.');
+    res.setHeader('content-security-policy', `frame-src ${origins.previewOf(origin)?.origin ?? "'none'"}`);
+    return serveApp(req, res, web, url);
+  }
+
+  function redirectFiles({ req, res, url, origin }: PageCall) {
+    return www.redirect(req, res, url, origins.previewOf(origin));
+  }
+
+  function proxy({ req, res, url, origin }: PageCall) {
+    return preview.serve(req, res, url, origin);
+  }
+
+  function previewOrigin({ req, res, url, origin, home }: PageCall) {
+    if (!home) throw new HttpError(404, 'Not found.');
+    if (isFilesPath(url.pathname)) return www.serve(req, res, url, home);
+    return url.pathname.startsWith('/frame/') ? serveFrame(req, res, url, home) : preview.serve(req, res, url, origin, home);
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -549,85 +1216,33 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     const refused = (status: number, message: string, extra: Data = {}) =>
       new HttpError(status, message, write ? { ...extra, ok: false, outcome: 'refused' } : extra);
     const { origin, url, previewOf } = admit(req, refused);
-    if (previewOf) return previewOrigin(req, res, url, origin, previewOf);
     const path = url.pathname;
-    // A preview (preview.ts) writes nothing of the host's: no request IDs, no write admission, no maintenance refusal.
-    if (path === '/preview' || path.startsWith('/preview/')) {
-      if (config.native) throw refused(404, 'Not found.');
-      const refusal = previewRefusal(req, origin);
-      return refusal ? preview.refusePage(res, refusal) : preview.serve(req, res, url, origin);
-    }
-    // A static file opens on the preview origin, never as the host page's own origin (www.ts).
-    if (isFilesPath(path)) return www.redirect(req, res, url, origins.previewOf(origin));
-    if (web && (path === '/app' || path.startsWith('/app/'))) {
-      // The page frames its 网页 tabs from its preview origin and nothing else (renderer index.html leaves frame-src to this).
-      res.setHeader('content-security-policy', `frame-src ${origins.previewOf(origin)?.origin ?? "'none'"}`);
-      return serveApp(req, res, web, url);
-    }
-    // The bare host address (typed on a phone, say) opens the page rather than the API's 404.
-    if (web && path === '/' && (method === 'GET' || method === 'HEAD')) {
-      res.writeHead(302, { location: `/app/${url.search}` }).end();
-      return;
-    }
-    if (!path.startsWith('/api/')) throw new HttpError(404, 'Not found.');
-    if (!sameOrigin(req, origin)) throw refused(403, '请求来源不被允许。');
-
-    // Public on the page origin, including to a step agent; disclosure is limited to release compatibility.
-    if (path === '/api/version' && config.native) {
-      if (method !== 'GET') throw refused(405, 'Method not allowed.');
-      return json(res, 200, config.native.release);
-    }
-    if (path === '/api/web-auth') {
-      if (method === 'GET') {
-        const token = auth.authenticated(req);
-        const device = devices.sessionDevice(token);
-        // A phone browser's 30-day session slides each time its page opens (devices.ts refresh); a browser's login
-        // still under pi_web_session alone gets its port's name too (auth.ts adopt).
-        devices.refresh(req, token, res, origin);
-        auth.adopt(req, res, origin);
-        return json(res, 200, { enabled: true, authenticated: !!token, ...(device && { device }) });
-      }
-      if (method === 'DELETE') {
-        auth.logout(req, res, origin);
-        claudeAccount.revokeInactive();
-        workspaceShell.revokeInactive();
-        events.revokeInactive();
-        return json(res, 200, { ok: true });
-      }
-      if (method === 'POST') {
-        const checkLimit = () => {
-          const retry = auth.retryAfter(origin);
-          if (!retry) return;
-          res.setHeader('retry-after', retry);
-          throw new HttpError(429, 'Too many login attempts.');
-        };
-        checkLimit();
-        const { password } = await readJson(req);
-        checkLimit();
-        if (!auth.login(req, res, password, origin)) throw new HttpError(401, 'Incorrect workstation password.');
-        claudeAccount.revokeInactive();
-        workspaceShell.revokeInactive();
-        return json(res, 200, { ok: true });
-      }
-      throw new HttpError(405, 'Method not allowed.');
-    }
-
-    if (await devices.handleOpen(req, res, path, origin)) return;
-
-    const token = auth.authenticated(req);
-    if (!token) throw refused(401, loginRequired, { accepted: false });
-    if (config.native && path === '/api/workstation/maintenance') {
+    const face = previewOf ? 'preview' : 'http';
+    const api = !previewOf && path.startsWith('/api/');
+    if (api && !sameOrigin(req, origin)) throw refused(403, '请求来源不被允许。');
+    const token = auth.authenticated(req, previewOf) ?? '';
+    const principal = { kind: !token ? 'none' as const : devices.sessionDevice(token) ? 'device' as const : 'user' as const };
+    const match = selectPage(face, method!, path, !!config.native);
+    if (!match) {
+      if (api && !token) throw refused(401, loginRequired, { accepted: false });
       throw refused(404, 'Not found.');
     }
-    if (path === '/api/workstation/maintenance') return changeMaintenance(req, res, url, token, origin);
-    // A read for the 调试 panel: before write admission, so another method is 405 and a maintenance lease never holds it.
-    if (path === debugPath) return handleDebug(req, res, url, token, debugSources, authorizeRequest);
-    // The 主机资源 card's read (host-resources.ts): the host login only, so a step agent (no login) gets the 401 above.
-    if (path === resourcesPath) return handleResources(req, res, url, token, authorizeRequest, resourceSampler.history);
-
-    const agent = method === 'POST' && path === '/api/agent/new' ? null : agentRoute.exec(path);
+    const { operation, params } = match;
+    const handler = (previewOf ? previewPages : pages)[pageKey(operation)];
+    if (!handler) throw new HttpError(404, 'Not found.');
+    const allowed = authorize(principal, operation);
+    if (previewOf || handler === proxy) {
+      const reason = previewOf ? previewOriginRefusal(req, origin, previewOf, path.startsWith('/frame/')) : previewRefusal(req, origin);
+      const denial = reason ?? (allowed ? undefined : 401);
+      if (denial) return previewOf && isFilesPath(path) ? www.refusePage(res, denial, previewOf) : preview.refusePage(res, denial);
+    } else if (!allowed) {
+      if (!token) throw refused(401, loginRequired, { accepted: false });
+      if (path === '/api/devices/pairing') throw refused(403, '只有用主机密钥登录的页面能添加手机。', { code: 'pairing-needs-host-key' });
+      throw new HttpError(403, 'AGENTS.md 请在电脑上编辑。');
+    }
+    const run = () => handler({ operation, principal, params, req, res, url, origin, home: previewOf, token, verify: () => authorizeRequest(token), admitWrite });
     let writing: { route: string; since: number } | undefined;
-    const admitWrite = () => {
+    function admitWrite() {
       try { authorizeRequest(token); } catch (error) {
         throw error instanceof HttpError ? refused(error.status, error.message, error.extra) : error;
       }
@@ -638,15 +1253,11 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       writing ??= { route: writeRoute(path), since: Date.now() };
       writes.add(writing);
     };
+    if (!api || operation.allow.includes('none') || handler === maintenancePage) return run();
     try {
-      // Agent POSTs also carry read-only lease/options queries. Admit their
-      // writes after decoding the command, before any runtime or store effects.
-      // Watching a session and closing a channel of the page's event stream write nothing; a terminal does.
-      if (method !== 'GET' && method !== 'HEAD' &&
-          !(method === 'POST' && (agent || /\/(?:watch|close)$/.test(streamRoute.exec(path)?.[0] ?? '')))) {
-        admitWrite();
-      }
-      return await handleApi(req, res, url, origin, token, agent, admitWrite);
+      if (method !== 'GET' && method !== 'HEAD' && handler !== agent &&
+          !(handler === streamAction && !path.endsWith('/shell'))) admitWrite();
+      await run();
     } finally {
       if (writing) {
         writes.delete(writing);
@@ -655,493 +1266,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     }
   }
 
-  async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL, origin: URL, token: string,
-    agent: RegExpExecArray | null, admitWrite: () => void): Promise<void> {
-    const { pathname: path } = url;
-    const { method } = req;
-    if (path === '/api/harnesses') {
-      if (method !== 'GET' && method !== 'POST') throw new HttpError(405, 'Method not allowed.');
-      let requested: Harness | undefined;
-      const input = method === 'POST' ? await readJson(req, 1024) : undefined;
-      if (input && Object.hasOwn(input, 'registry')) {
-        // `{registry}` alone chooses the npm registry later installs and updates use (harnesses.ts registryUrl).
-        if (Object.keys(input).length !== 1) throw new HttpError(400, 'Expected only the registry.');
-        const refused = await harnesses.setRegistry(input.registry, () => authorizeRequest(token));
-        if (refused) throw new HttpError(400, refused);
-      } else if (input) {
-        const { harness, action } = input;
-        const count = Object.keys(input).length;
-        const updating = count === 2 && action === 'update';
-        if (!isHarness(harness) || (count !== 1 && !updating)) {
-          throw new HttpError(400, 'Expected a supported harness and optional update action.');
-        }
-        requested = harness;
-        const verify = () => authorizeRequest(token);
-        if (updating) await harnesses.update(harness, verify);
-        else await harnesses.initialize(harness, verify);
-      }
-      const snapshot = await harnesses.snapshot();
-      authorizeRequest(token);
-      const installing = requested && snapshot.harnesses.some(row => row.id === requested && row.state === 'installing');
-      // The Pi extensions' state rides along: the Harness page reads this again on entering it and on focus, so its line
-      // follows the first native Pi session without a page reload.
-      const piExtensions = await nativeAdapters.pi.extensionStatus?.();
-      return json(res, installing ? 202 : 200, { ...snapshot, ...(piExtensions && { piExtensions }) });
-    }
-    const ctx = { token, verify: () => authorizeRequest(token), origin };
-    for (const route of routes) if (await route(req, res, url, ctx)) return;
-    if (path === '/api/settings/connections') {
-      if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
-      const verify = () => authorizeRequest(token);
-      if (method === 'GET') return json(res, 200, modelConnections.read(verify));
-      if (method === 'POST') {
-        const body = await readJson(req, maxModelConnectionsRequestBytes);
-        verify();
-        return json(res, 200, catalogsChanged(await modelConnections.write(body, verify)));
-      }
-      throw new HttpError(405, 'Method not allowed.');
-    }
-    // The host reads a gateway's model list for 设置 (it writes nothing native). Like every settings route it needs the
-    // host login cookie, which step agents never hold, so a step agent cannot reach it.
-    if (path === '/api/settings/connections/models') {
-      if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
-      if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
-      const verify = () => authorizeRequest(token);
-      const body = await readJson(req, maxModelProbeRequestBytes);
-      verify();
-      return json(res, 200, await modelConnections.probe(body, verify));
-    }
-    // 设置 › Harness › 环境变量 (harness-env.ts): names only, one value per explicit reveal. Like every settings route it
-    // needs the host login cookie, which step agents never hold, so a step agent can neither read nor change them.
-    if (path === '/api/settings/harness-env') {
-      if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
-      const verify = () => authorizeRequest(token);
-      if (method === 'GET') return json(res, 200, harnessEnv.read(verify));
-      if (method === 'POST') {
-        const body = await readJson(req, maxHarnessEnvRequestBytes);
-        verify();
-        // A paired phone (its app or its browser) never gets a value: its page only says to edit them on a computer.
-        if (body.action === 'reveal' && devices.sessionDevice(token)) throw new HttpError(403, '环境变量的值请在电脑上查看。');
-        return json(res, 200, harnessEnv.write(body, verify));
-      }
-      throw new HttpError(405, 'Method not allowed.');
-    }
-    // 设置 › Harness › AGENTS.md (harness-instructions.ts). Like every settings route it needs the host login cookie, which
-    // step agents never hold, so a step agent can neither read nor change the files.
-    if (path === '/api/settings/harness-instructions') {
-      if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
-      const verify = () => authorizeRequest(token);
-      if (method !== 'GET' && method !== 'POST') throw new HttpError(405, 'Method not allowed.');
-      const body = method === 'POST' ? await readJson(req, maxInstructionsRequestBytes) : undefined;
-      verify();
-      // A paired phone (its app or its browser) neither reads nor writes them: its page says to edit them on a computer.
-      if (devices.sessionDevice(token)) throw new HttpError(403, 'AGENTS.md 请在电脑上编辑。');
-      return json(res, 200, body ? harnessInstructions.write(body, verify) : harnessInstructions.read(verify));
-    }
-    if (path === '/api/settings/subagents') {
-      if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
-      const verify = () => authorizeRequest(token);
-      if (method === 'GET') return json(res, 200, await subagentSettings.read(verify));
-      if (method === 'POST') {
-        const body = await readJson(req, 4096);
-        verify();
-        return json(res, 200, await subagentSettings.write(body, verify));
-      }
-      throw new HttpError(405, 'Method not allowed.');
-    }
-    // SA3: custom subagent types (subagent-types.ts); the list is part of the GET above.
-    if (path === '/api/settings/subagents/types') {
-      if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
-      if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
-      const verify = () => authorizeRequest(token);
-      const body = await readJson(req, 64 * 1024);
-      verify();
-      return json(res, 200, await subagentSettings.writeType(body, verify));
-    }
-    if (path === '/api/settings/session-defaults') {
-      if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
-      const verify = () => authorizeRequest(token);
-      if (method === 'GET') return json(res, 200, await sessionDefaults.read(verify));
-      if (method === 'POST') {
-        const body = await readJson(req, 4096);
-        verify();
-        return json(res, 200, catalogsChanged(await sessionDefaults.write(body, verify)));
-      }
-      throw new HttpError(405, 'Method not allowed.');
-    }
-    if (path === '/api/settings' || path === '/api/settings/config') {
-      const verify = () => authorizeRequest(token);
-      if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
-      if (path === '/api/settings' && method === 'GET') return json(res, 200, await settings.read(verify));
-      if (path === '/api/settings/config' && method === 'POST') {
-        const input = await readJson(req, 24 * 1024);
-        if ((input.kind === 'cell-add' || input.kind === 'cell-rotate-key' || input.kind === 'cell-server' || input.kind === 'cell-remove') && req.headers.origin !== origin.origin) {
-          throw new HttpError(403, 'Workstation Origin required.');
-        }
-        verify();
-        const written = await settings.write(input, verify, requestAborted(res));
-        // A subagent model on the host default chain (`[step_tiers]` `default`) follows its new candidates.
-        if (input.kind === 'tier') void subagentSettings.refresh();
-        return json(res, 200, written);
-      }
-      throw new HttpError(405, 'Method not allowed.');
-    }
-    if (path === '/api/client-state') {
-      if (url.search) throw new HttpError(400, 'Client state does not accept query parameters.');
-      if (method === 'GET') return json(res, 200, clientState.read());
-      if (method === 'PATCH') {
-        const patch = await readJson(req, maxClientStateRequestBytes);
-        authorizeRequest(token);
-        return json(res, 200, clientState.write(patch));
-      }
-      throw new HttpError(405, 'Method not allowed.');
-    }
-    if (path === '/api/stream') {
-      if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
-      if (url.search) throw new HttpError(400, 'The event stream does not accept query parameters.');
-      authorizeRequest(token);
-      return events.open(res, token);
-    }
-    const stream = streamRoute.exec(path);
-    if (stream) return events.handle(req, res, url, token, stream[1], stream[2]);
-    // Every login's terminals: how many run, and, admitted as a write, closing them all once the page confirmed an
-    // update (a running terminal keeps the update's maintenance lease busy).
-    if (path === '/api/workstation/terminals') {
-      if (url.search) throw new HttpError(400, 'Terminals do not accept query parameters.');
-      if (method === 'GET') return json(res, 200, { running: workspaceShell.running });
-      if (method === 'DELETE') return json(res, 200, { ok: true, closed: await workspaceShell.closeAll() });
-      throw new HttpError(405, 'Method not allowed.');
-    }
-    if (path === '/api/settings/claude-account') {
-      if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
-      const status = await claudeAccount.status();
-      authorizeRequest(token);
-      return json(res, 200, status);
-    }
-    if (path === '/api/settings/claude-login') {
-      if (method === 'GET') {
-        const login = claudeAccount.get(token, url.searchParams.get('id'));
-        return json(res, 200, login.state === 'done' ? catalogsChanged(login) : login);
-      }
-      if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
-      const body = await readJson(req, maxClaudeLoginRequestBytes);
-      authorizeRequest(token);
-      return json(res, 200, catalogsChanged(await claudeAccount.action(token, body)));
-    }
-    if (path === '/api/sessions' && method === 'GET') {
-      const runningSessionIds: string[] = [];
-      const awaitingSessionIds: string[] = [];
-      const backgroundSessionIds: string[] = [];
-      const sessions = [...store.sessions.values()].filter(session => !session.kind).sort((a, b) => b.createdAt - a.createdAt).map(session => {
-        const status = hosts.get(session.id)?.status();
-        if (status?.running) runningSessionIds.push(session.id);
-        if (status?.awaitingInput) awaitingSessionIds.push(session.id);
-        if (status?.background) backgroundSessionIds.push(session.id);
-        const deleted = workspaces.deletedAt(session.cwd);
-        const lastMessageAt = store.lastMessageAt(session);
-        if (session.seenAt === undefined && !seenSince.has(session.id)) seenSince.set(session.id, lastMessageAt);
-        return {
-          id: session.id, cwd: session.cwd, harness: session.harness, createdAt: session.createdAt, modified: store.modified(session),
-          name: session.title ?? session.firstMessage ?? '新会话', archived: session.archived === true,
-          lastMessageAt, seenAt: session.seenAt ?? seenSince.get(session.id), interrupted: status?.interrupted ?? session.inFlight,
-          // Grouping follows the registry only: a registered workspace, the root itself (general), or neither; outside
-          // them, a deleted workspace's name marks read-only history.
-          workspace: workspaces.workspaceOf(session.cwd) ?? null, general: session.cwd === workspace,
-          ...(deleted && { deletedWorkspace: deleted }),
-        };
-      });
-      return json(res, 200, { sessions, runningSessionIds, awaitingSessionIds, backgroundSessionIds, defaultCwd: workspace });
-    }
-    // POST /api/sessions {kind:'workflow-author', draftId}: the draft's one workflow-author session, made on the first
-    // call (workflows.ts; lanes/D26-dist/WFS/interface.md §5). Its cwd is the draft's workspace; Pi runs in the draft.
-    if (path === '/api/sessions' && method === 'POST') {
-      const input = await readJson(req, 1024);
-      const { draftId } = input;
-      if (Object.keys(input).length !== 2 || input.kind !== 'workflow-author' || typeof draftId !== 'string') {
-        throw new HttpError(400, 'Expected {kind: "workflow-author", draftId}.', { ok: false, outcome: 'refused' });
-      }
-      const draft = workflows.draft(draftId);
-      if (!draft) throw new HttpError(404, '草稿不存在。', { ok: false, outcome: 'refused', code: 'not-found' });
-      const answer = (session: Session, created: boolean) => json(res, 200, { success: true, sessionId: session.id, harness: session.harness,
-        cwd: session.cwd, kind: 'workflow-author', draftId, created });
-      const existing = authorSessions(draftId)[0];
-      if (existing) return answer(existing, false);
-      const cwd = sessionDirectory(draft.workspace);
-      if (!cwd || workspaces.protectedPath(cwd) || !workspaces.workspaceOf(cwd)) throw new HttpError(409, '草稿所属的工作空间已不在主机上。', { ok: false, outcome: 'refused' });
-      if (workspaces.disabledAt(cwd)) throw new HttpError(409, '工作空间已停用，请先在「设置 → 工作空间」启用。', { ok: false, outcome: 'refused' });
-      if (!await available('pi')) throw new HttpError(503, 'Session harness is unavailable.', { ok: false, outcome: 'refused' });
-      authorizeRequest(token);
-      const again = authorSessions(draftId)[0];
-      if (again) return answer(again, false);
-      checkSessionPlace(cwd);
-      const { requested } = sessionDefaults.initialOptions('pi') ?? {};
-      return answer(store.create('pi', cwd, requested ? { requested } : undefined, { kind: 'workflow-author', draftId }), true);
-    }
-    if (path === '/api/agent/new' && method === 'POST') {
-      const input = await readJson(req);
-      if (input.type !== 'ensure_session' || !isHarness(input.harness)) throw new HttpError(400, 'Expected ensure_session and a supported harness.');
-      const cwd = sessionDirectory(input.cwd);
-      if (!cwd) throw new HttpError(403, 'Working directory must resolve inside the workstation workspace.');
-      if (cwd !== workspace && (!workspaces.workspaceOf(cwd) || workspaces.protectedPath(cwd))) {
-        throw new HttpError(403, '会话只能建在工作空间或主机根目录。');
-      }
-      if (workspaces.disabledAt(cwd)) throw new HttpError(409, '工作空间已停用，请先在「设置 → 工作空间」启用。');
-      if (!await available(input.harness)) throw new HttpError(503, 'Session harness is unavailable.');
-      authorizeRequest(token);
-      checkSessionPlace(cwd);
-      const session = store.create(input.harness, cwd, sessionDefaults.initialOptions(input.harness));
-      return json(res, 200, { success: true, sessionId: session.id, harness: session.harness, cwd });
-    }
-    const permissionsRoute = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/permissions$/.exec(path);
-    if (permissionsRoute) {
-      if (method !== 'GET' && method !== 'POST') throw new HttpError(405, 'Method not allowed.');
-      const session = store.sessions.get(permissionsRoute[1]);
-      if (!session) throw new HttpError(404, 'Session not found.');
-      const host = hostFor(session);
-      if (method === 'GET') {
-        authorizeRequest(token);
-        return json(res, 200, await host.permissions(() => authorizeRequest(token)));
-      }
-      // {access: <point> | null}: the host login cookie only (authorizeRequest), which a step agent does not hold.
-      const access = postedAccess(await readJson(req, 4096), ['access']);
-      return json(res, 200, await host.configurePermissions(access, () => authorizeRequest(token)));
-    }
-    // A session's background work. Pi (pi-background.ts): a command's log, a sub-agent's own session, a stop, and a
-    // steer for a running sub-agent (pi-steer.ts), and an isolated sub-agent's worktree (pi-worktree.ts). Claude: a
-    // sub-agent's own session from its sidecar (claude-background.ts), a command's output tail and its stop, and a
-    // foreground sub-agent's move to the background (detach), through the live runtime's task requests (host.ts). Every
-    // part needs the host login (authorizeRequest), which a step agent does not hold: a step agent cannot reach these routes.
-    const backgroundRoute = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/background\/([^/]{1,128})\/(output|transcript|stop|detach|steer|worktree)$/.exec(path);
-    if (backgroundRoute) {
-      const [, id, taskId, part] = backgroundRoute;
-      const session = store.sessions.get(id);
-      if (session?.harness === 'claude' && (part === 'output' || part === 'transcript' || part === 'stop' || part === 'detach')) {
-        if (part === 'detach') {
-          if (url.search) throw new HttpError(400, 'Moving a sub-agent to the background does not accept query parameters.');
-          if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
-          authorizeRequest(token);
-          if (!backgroundId(taskId)) throw new HttpError(404, '找不到这个子 Agent。');
-          await hostFor(session).detachAgent(taskId);
-          return json(res, 200, { ok: true });
-        }
-        if (part === 'stop') {
-          if (url.search) throw new HttpError(400, 'Stopping a background task does not accept query parameters.');
-          if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
-          authorizeRequest(token);
-          if (!backgroundId(taskId)) throw new HttpError(404, '找不到这个后台任务。');
-          await hostFor(session).stopBackground(taskId);
-          return json(res, 200, { ok: true });
-        }
-        if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
-        const tail = url.searchParams.get('tail');
-        if (tail !== null && (!/^\d{1,4}$/.test(tail) || Number(tail) > piTranscriptRows)) throw new HttpError(400, 'Invalid tail.');
-        authorizeRequest(token);
-        // A task id goes to Claude only as one of its own ids are written.
-        if (part === 'output' && !backgroundId(taskId)) throw new HttpError(404, '找不到这个后台任务。');
-        // Claude serves only the tail of a command's output: `before` and `maxBytes` are taken and answered with it.
-        return json(res, 200, part === 'output' ? await hostFor(session).backgroundOutput(taskId)
-          : await claudeBackgroundTranscript(id, taskId, Number(tail) || undefined));
-      }
-      if (!session || session.harness !== 'pi' || part === 'detach') throw new HttpError(404, 'Session not found.');
-      if (part === 'worktree') {
-        if (method !== 'GET' && method !== 'POST') throw new HttpError(405, 'Method not allowed.');
-        if (url.search) throw new HttpError(400, 'The worktree route does not accept query parameters.');
-        if (method === 'GET') {
-          const view = await piSubagentWorktree(id, taskId, workspace);
-          authorizeRequest(token);
-          return json(res, 200, view);
-        }
-        authorizeRequest(token);
-        const input = await readJson(req, 256);
-        if (input.action !== 'remove' || Object.keys(input).length !== 1) {
-          throw new HttpError(400, 'Expected {"action": "remove"}.', { ok: false, outcome: 'refused' });
-        }
-        return json(res, 200, { ok: true, ...await removePiSubagentWorktree(id, taskId, workspace) });
-      }
-      if (part === 'steer') {
-        if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
-        if (url.search) throw new HttpError(400, 'Steering a sub-agent does not accept query parameters.');
-        authorizeRequest(token);
-        const message = steerMessage(await readJson(req, 64 * 1024));
-        const task = hosts.get(id)?.runningBackground(taskId);
-        if (task?.kind !== 'agent' || task.steerable !== true) {
-          throw new HttpError(409, '子 Agent 已经结束或不接受插话。', { ok: false, outcome: 'refused' });
-        }
-        return json(res, 200, { ok: true, ...await steerPiSubagent(id, taskId, message) });
-      }
-      if (part === 'stop') {
-        if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
-        if (url.search) throw new HttpError(400, 'Stopping a background task does not accept query parameters.');
-        authorizeRequest(token);
-        const task = hosts.get(id)?.runningBackground(taskId);
-        if (task?.kind !== 'bash' && task?.kind !== 'agent') {
-          throw new HttpError(409, '任务已经结束，无需停止。', { ok: false, outcome: 'refused' });
-        }
-        await stopPiBackground(id, taskId, task.kind);
-        return json(res, 200, { ok: true });
-      }
-      if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
-      const count = (name: string, max: number) => {
-        const value = url.searchParams.get(name);
-        const number = value === null ? undefined : Number(value);
-        if (number !== undefined && (!/^\d{1,12}$/.test(value!) || number > max)) throw new HttpError(400, `Invalid ${name}.`);
-        return number;
-      };
-      const result = part === 'output'
-        ? await piBackgroundOutput(id, taskId, count('maxBytes', piOutputLimit) || piOutputLimit, count('before', Number.MAX_SAFE_INTEGER))
-        : await piBackgroundTranscript(id, taskId, count('tail', piTranscriptRows) || piTranscriptRows);
-      authorizeRequest(token);
-      return json(res, 200, result);
-    }
-    const filesRoute = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/(files|file-preview|file-image|file-search|file-index|workspace-search)$/.exec(path);
-    if (filesRoute) {
-      if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
-      const route = filesRoute[2] as 'files' | 'file-preview' | 'file-image' | 'file-search' | 'file-index' | 'workspace-search';
-      // workspace-search asks for a session: its link, its directory searched already, its own workspace first.
-      const session = route === 'workspace-search' ? store.sessions.get(filesRoute[1]) : filePlace(filesRoute[1]);
-      if (!session) throw new HttpError(404, 'Session not found.');
-      const own = (place: WorkspacePlace) => Number(place.path === workspaces.workspaceOf(session.cwd));
-      // file-search: a reply's file link not found where it says (files.ts searchSessionFiles); workspace-search: nor
-      // anywhere in the session's directory (searchWorkspaces); file-index: the files the composer's 「@」 menu filters.
-      const root = readRoot(session.cwd);
-      const result = route === 'file-search' ? await searchSessionFiles(root, session.cwd, url.search)
-        : route === 'file-index' ? await indexSessionFiles(root, session.cwd, url.search)
-        : route === 'workspace-search' ? await searchWorkspaces(writeRoot,
-          workspacePlaces().sort((a, b) => own(b) - own(a)), url.search, session.cwd)
-        : await readSessionFiles(root, session.cwd, url.search, route, Boolean(workspaces.deletedAt(session.cwd)));
-      authorizeRequest(token);
-      return json(res, 200, result);
-    }
-    const uploadRoute = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/uploads$/.exec(path);
-    if (uploadRoute) {
-      try {
-        if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
-        const session = store.sessions.get(uploadRoute[1]);
-        if (!session) throw new HttpError(404, 'Session not found.');
-        if (workspaces.deletedAt(session.cwd)) throw new HttpError(409, removedSession);
-        hostFor(session).authorizeCommand();
-        const type = req.headers['content-type']?.split(';', 1)[0].trim().toLowerCase();
-        if (type !== 'application/octet-stream') throw new HttpError(415, 'Expected application/octet-stream.');
-        const names = url.searchParams.getAll('name');
-        if (names.length !== 1) throw new HttpError(400, 'Expected one attachment filename.');
-        if (Number(req.headers['content-length']) > maxUploadBytes) throw new HttpError(413, 'Attachment exceeds 10 MiB.');
-        const verify = () => authorizeRequest(token);
-        const chunks: Buffer[] = [];
-        let size = 0;
-        for await (const chunk of req.iterator({ destroyOnReturn: false })) {
-          verify();
-          size += chunk.length;
-          if (size > maxUploadBytes) throw new HttpError(413, 'Attachment exceeds 10 MiB.');
-          chunks.push(chunk);
-        }
-        verify();
-        const savedPath = await storeUpload(writeRoot(session.cwd), session.cwd, names[0], Buffer.concat(chunks, size), () => {
-          verify();
-          if (workspaces.deletedAt(session.cwd)) throw new HttpError(409, removedSession);
-        });
-        return json(res, 200, { path: savedPath });
-      } catch (error) {
-        if (!req.complete && !res.destroyed) res.setHeader('connection', 'close');
-        throw error;
-      }
-    }
-    const worktreesRoute = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/worktrees$/.exec(path);
-    if (worktreesRoute) {
-      if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
-      if (url.search) throw new HttpError(400, 'The worktrees route does not accept query parameters.');
-      const session = store.sessions.get(worktreesRoute[1]);
-      if (!session) throw new HttpError(404, 'Session not found.');
-      const worktrees = session.harness === 'pi' ? await piSessionWorktrees(session.id, workspace) : [];
-      authorizeRequest(token);
-      return json(res, 200, { worktrees });
-    }
-    const deleteRoute = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/delete$/.exec(path);
-    if (deleteRoute) {
-      if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
-      return deleteWithHistory(res, url, deleteRoute[1]);
-    }
-    const historyRoute = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})(\/context)?$/.exec(path);
-    if (historyRoute && !historyRoute[2] && method === 'DELETE') return removeSession(res, url, historyRoute[1]);
-    if (historyRoute && !historyRoute[2] && method === 'PATCH') return changeSession(req, res, url, token, historyRoute[1]);
-    if (historyRoute && method === 'GET') {
-      const [, id, contextRoute] = historyRoute;
-      if (!store.sessions.has(id)) throw new HttpError(404, 'Session not found.');
-      const before = contextRoute ? url.searchParams.get('before') : undefined;
-      const tail = Number(url.searchParams.get('tail') ?? '50');
-      if ((contextRoute && !validId(before)) || !Number.isInteger(tail) || tail < 1 || tail > 200) throw new HttpError(400, 'Invalid history page.');
-      return compressedJson(req, res, 200, { sessionId: id, before, context: store.history(id, tail, before ?? undefined) });
-    }
-    if (agent) {
-      const [, id, action] = agent;
-      const session = store.sessions.get(id);
-      if (!session) throw new HttpError(404, 'Session not found.', { accepted: false });
-      if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
-      const host = hostFor(session);
-      if (action === '/lease') return json(res, 200, { success: true, ...host.status() });
-      const input = await readJson(req, maxSessionCommandBytes).catch((error: unknown) => {
-        if (error instanceof HttpError) throw new HttpError(error.status, error.message, { accepted: false });
-        throw error;
-      });
-      authorizeRequest(token);
-      if (input.type === 'get_harness_options') {
-        return json(res, 200, await host.harnessOptions(input.catalog === true, () => authorizeRequest(token)));
-      }
-      if (workspaces.deletedAt(session.cwd)) throw new HttpError(409, removedSession, { accepted: false });
-      admitWrite();
-      switch (input.type) {
-        // The composer's 「/」 palette; a Pi session's own Pi answers, so it may start here as 恢复 starts it.
-        case 'get_commands':
-          if (Object.keys(input).length !== 1) throw new HttpError(400, 'get_commands takes no other field.', { accepted: false });
-          return json(res, 200, { ...await host.commands(() => authorizeRequest(token)) });
-        case 'set_harness_options':
-          return json(res, 200, await host.configureHarness(input.change, () => authorizeRequest(token)));
-        case 'fork': {
-          const { entryId } = input;
-          if (!validId(entryId)) throw new HttpError(400, 'Invalid fork point.', { accepted: false });
-          const pending = host.fork(verify => forkSession(store, session, entryId, () => {
-            authorizeRequest(token);
-            verify();
-          }));
-          forks.add(pending);
-          try {
-            const child = await pending;
-            return json(res, 200, { success: true, sessionId: child.id, harness: child.harness, cwd: child.cwd });
-          } finally { forks.delete(pending); }
-        }
-        case 'prompt': {
-          const images = readImages(input.images);
-          // The page's request ID names the message it echoes (host.ts stamp); requestKey has checked it.
-          const header = req.headers['idempotency-key'];
-          const sendId = typeof header === 'string' && validId(header) ? header : undefined;
-          if (typeof input.message !== 'string' || input.message.length > 100_000 || input.message.includes('\0') ||
-              (!input.message.trim() && !images.length)) {
-            throw new HttpError(400, 'Prompt is empty or invalid.', { accepted: false });
-          }
-          if (input.editOf !== undefined) {
-            if (!validId(input.editOf) || input.streamingBehavior !== undefined) throw new HttpError(400, 'Invalid message to edit from.', { accepted: false });
-            const rowId = input.editOf;
-            await host.edit(input.message, images, rowId, () => rewindSession(store, session, rowId), () => authorizeRequest(token), sendId);
-          } else if (input.streamingBehavior === undefined) host.prompt(input.message, images, undefined, sendId);
-          else if (input.streamingBehavior === 'steer' || input.streamingBehavior === 'followUp') {
-            await host.deliver(input.message, input.streamingBehavior, images, sendId);
-          } else throw new HttpError(400, 'Invalid prompt delivery mode.', { accepted: false });
-          break;
-        }
-        case 'resume': await host.resume(); break;
-        case 'abort': await host.abort(); break;
-        case 'extension_ui_response':
-          if (!validId(input.id)) throw new HttpError(400, 'Invalid input request ID.');
-          await host.answer(input.id, input);
-          break;
-        default: throw new HttpError(400, 'Unsupported session command.', { accepted: false });
-      }
-      return json(res, 200, { success: true });
-    }
-    throw new HttpError(404, 'Not found.');
-  }
-
-  const failure = (error: unknown) => error instanceof HttpError ? { status: error.status, value: { error: error.message, ...error.extra } }
-    : { status: 500, value: { error: 'Workstation could not complete the request.' } };
+  const failure = pageFailure;
   // Only a preview's upgrade (a dev server's WebSocket) is one; any other request that asks for one is served as plain.
   // Node 24's shouldUpgradeCallback, which the @types/node 22 the check borrows does not declare: passed as a variable.
   const serverOptions = { requestTimeout: 30_000, headersTimeout: 15_000, shouldUpgradeCallback: (req: IncomingMessage) => isPreviewTarget(req.url) };
@@ -1158,8 +1283,11 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     socket.on('error', () => socket.destroy());
     try {
       const { origin, url, previewOf } = admit(req, (status, message) => new HttpError(status, message));
-      if (config.native && !previewOf) return rawReply(socket, 404, 'Not found.');
-      const refusal = previewOf ? previewOriginRefusal(req, origin, previewOf, false) : previewRefusal(req, origin);
+      const match = selectPage(previewOf ? 'preview' : 'http', 'UPGRADE', url.pathname, !!config.native);
+      if (!match) return rawReply(socket, 404, 'Not found.');
+      const token = auth.authenticated(req, previewOf);
+      const allowed = authorize({ kind: !token ? 'none' : devices.sessionDevice(token) ? 'device' : 'user' }, match.operation);
+      const refusal = (previewOf ? previewOriginRefusal(req, origin, previewOf, false) : previewRefusal(req, origin)) ?? (allowed ? undefined : 401);
       if (refusal) return rawReply(socket, refusal, refusal === 401 ? loginRequired : '请求来源不被允许。');
       void preview.upgrade(req, socket, head, url, origin).catch(() => socket.destroy());
     } catch (error) {
@@ -1195,5 +1323,6 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   }
 
   void butler.reconcile();
-  return { server, previewServer, close, origins };
+  const operations = mountedPages(pages, previewPages, onUpgrade);
+  return { server, previewServer, close, origins, operations };
 }

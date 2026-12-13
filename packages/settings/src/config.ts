@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { readSmallFile } from './state-file.ts';
-import type { Pf } from '../../../apps/station/src/station-pf.ts';
+import type { Pf } from '@polyforge/contract/host';
 
 export type Config = {
   password: string;
@@ -27,7 +27,7 @@ export type Config = {
   /** The Bundle's pf (`<release>/bin/pf`, PF_STATION_PF): which installed Bundle this station is (settings-service.ts). */
   pf: string;
   /**
-   * The station's pf: every pf call of the service, in this process against its engine (station-pf.ts; src.ts sets it).
+   * The station's pf: every pf call of the service, in this process against its engine (assemble.ts; src.ts sets it).
    * Without one (an embedding that runs no engine) every call answers that the engine is not running.
    */
   pfCalls?: Pf;

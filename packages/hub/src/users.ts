@@ -2,7 +2,7 @@ import { apiKeysCreate, usersCreate, usersList } from './verbs/admin/ops.ts';
 import { hubRows } from './cells.ts';
 import { failure as problem, isProfile, record, profileOf, type Accounts, type Data, type ReadInput, type WriteInput as Change } from './service/accounts.ts';
 import type { Principal } from '@polyforge/contract';
-import { jsonOf, pfHttpError, PfRefusal, settled } from '../../../apps/station/src/station-pf.ts';
+import { jsonOf, pfHttpError, PfRefusal, settled } from '@polyforge/contract/host';
 import { readWhoami, userIdPattern, whoamiOf, whoamiUnsupported } from './projects.ts';
 import { apiKeysList, apiKeysRevoke, machinesList, machinesPrimary } from './verbs/admin/ops.ts';
 

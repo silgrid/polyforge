@@ -7,7 +7,7 @@ import { GoRawJSON, PfError } from '@polyforge/kernel';
 import type { DefaultHubIdentity } from '@polyforge/contract';
 import { contains } from '@polyforge/settings/service';
 import { mapLimited, profileName as profilePattern, projectName as projectPattern } from './data-scope.ts';
-import { pfHttpError, PfRefusal, settled } from '../../../apps/station/src/station-pf.ts';
+import { pfHttpError, PfRefusal, settled } from '@polyforge/contract/host';
 import type { Pair, WorkspaceActivity, WorkspaceScope } from './workspace-index.ts';
 
 type Data = Record<string, unknown>;

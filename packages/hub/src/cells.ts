@@ -4,8 +4,8 @@ import type { ConfigWriteInput } from '../../../apps/pf/src/verbs/config/index.t
 import { hubNamePattern as profileName, type HubState } from '@polyforge/contract';
 import { localRegistry } from '../../execution/src/engine-state.ts';
 import { record, type Data } from './service/accounts.ts';
-import { jsonOf, wireDoc } from '../../../apps/station/src/station-pf.ts';
-import type { Pf, PfCallOptions } from '../../../apps/station/src/station-pf.ts';
+import { jsonOf, wireDoc } from '@polyforge/contract/host';
+import type { Pf, PfCallOptions } from '@polyforge/contract/host';
 
 export { projectsGet, projectsList } from './verbs/admin/ops.ts';
 export { resolvePath } from './config/cellcfg.ts';

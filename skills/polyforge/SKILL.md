@@ -50,7 +50,7 @@ When filing a second ticket in the same area, 同一区域（同一组文件或�
 ## Install surface
 
 This skill ships in the host Bundle (`station/skills/polyforge`, beside the
-output-format skill), and the station links it into the host's harnesses —
+output-format and lane-authoring skills), and the station links it into the host's harnesses —
 Claude Code's `~/.claude/skills/polyforge` and pi's
 `~/.pi/agent/skills/polyforge` — zero copying. A Bundle switch swaps it;
 the next harness session loads it. The station registers no hook and
@@ -120,10 +120,10 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | any alerts / is a machine down / which model keeps rate-limiting / where alerts go / change an alert threshold / 有没有告警 / 哪台主机失联 / 哪个模型一直限流 / 告警发到哪个群 / 改告警阈值 | `verbs/fleet.md` (`pf fleet alerts`; `pf fleet alerts config` writes the settings, an AIHub admin only) | AIHub |
 | report this to the maintainers / send feedback / file a bug with the harness / where are my reports / 反馈一下 / 报给维护者 / 提个 bug / 我的反馈在哪 | `verbs/feedback.md` (preview → the user reviews and agrees → `pf feedback issue` prints the GitHub link the user opens and submits) | GitHub (the user's browser) |
 | is this machine healthy / diagnose / check the mapping / why won't the daemon start / 连不上 / 诊断 / 体检 / 检查映射 | `verbs/doctor.md` | CLI (config + aihub + daemon reads) |
-| validate a workflow lane / is this bundle valid / check the lanes / 校验车道 / 检查 bundle / 车道能不能加载 | `verbs/doctor.md` (`pf workflows validate`) | CLI (the daemon's own loader) |
-| write a workflow / edit a custom lane / design a new bundle / 写工作流 / 改工作流 / 新建自定义工作流 | the host page's workflow editor (its Workflows view: an AI session drafts the lane, the checks gate every patch, a person reviews and saves it to the installed lanes); a CLI user reads [docs/bundles.md](../../docs/bundles.md) and judges the draft with `pf workflows check` / `simulate` (`verbs/doctor.md`) | host page; CLI |
-| restore the factory lane / keep my version / delete my workflow / publish or install a workflow / 换成出厂版本 / 保留我的 / 删掉我的工作流 / 发布工作流 / 安装工作流 | `verbs/workflow.md` (the host page's 工作流 view does it, the owner's act; no `pf` verb writes a lane, there is no market or publish) | host page |
-| what workflows are there / what's installed / which lanes did I change / is there a new factory version / 有哪些工作流 / 装了哪些工作流 / 出厂版本有没有更新 | `verbs/workflow.md` (`pf workflows`: each installed lane's state) | CLI (the station's installed lanes) |
+| validate a workflow lane / is this bundle valid / check the lanes / 校验车道 / 检查 bundle / 车道能不能加载 | `verbs/workflow.md` (`pf workflows validate`) | CLI |
+| write a workflow / edit a custom lane / design a new bundle / 写工作流 / 改工作流 / 新建自定义工作流 | [lane-authoring](../lane-authoring/SKILL.md) for `LANE.md` and briefs; `pf workflows validate` | workspace files; CLI |
+| restore the factory lane / keep my version / delete my workflow / publish or install a workflow / 换成出厂版本 / 保留我的 / 删掉我的工作流 / 发布工作流 / 安装工作流 | `verbs/workflow.md` (工作流 view; confirm before replacing a workspace copy) | host page |
+| what workflows are there / what's installed / which lanes did I change / is there a new factory version / 有哪些工作流 / 装了哪些工作流 / 出厂版本有没有更新 | `verbs/workflow.md` (`pf workflows`) | CLI |
 | init / install / upgrade / machine setup / 装机 / 升级 | `verbs/init.md` (machine pointer) | CLI |
 | init this workspace / initialize the workspace / write the workspace yaml / 初始化工作区 / 生成工作区配置 | `verbs/init.md` (workspace init) | CLI |
 | help / what skills / usage / 速查 / 怎么用 | `verbs/help.md` | CLI |

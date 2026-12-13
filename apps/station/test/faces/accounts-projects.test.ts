@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { hubPages } from '../../src/faces/accounts.ts';
-import { offlinePf } from '../../src/station-pf.ts';
+import { offlinePf } from '@polyforge/contract/host';
 import { serveRoute } from '../data-routes.ts';
 import { signedIn } from './accounts-page.ts';
 import { projectsHub } from './accounts-projects-hub.ts';

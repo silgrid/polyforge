@@ -32,7 +32,7 @@ import { analysisUnconfirmed, hasAnalysis } from '../../../contract/index.ts';
 import { ErrClosed, ErrLimit, ErrorCancelled, ErrorTransientCapped, StateCapped, StateCompleted, StateFailed, StateInterrupted, type Task } from '../../../session/src/task/index.ts';
 import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
 import { shuttingDownText } from '../resources/index.ts';
-import { answerError, answerJSON, type RouteRequest } from '../../../../apps/station/src/routes/index.ts';
+import { answerError, answerJSON, type RouteRequest } from '@polyforge/contract/host';
 import { analysisComponentsSection } from './analysis_components.ts';
 import { headClonesSection, prepareHeadClones } from './head_clone.ts';
 import { AnalysisPrompt, PlanReviewPrompt } from './analysis_prompt.ts';

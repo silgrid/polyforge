@@ -1,7 +1,7 @@
 {
-  "commit": "6d884ca8640eb4c5a30ac77d29a2878728387d70",
-  "describe": "v0.3.0-rc.4.dev.3-2-g6d884ca86",
+  "commit": "a3c932bcd4170f249731529a5fa5a33f7bf65d95",
+  "describe": "v0.3.0-rc.4.dev.5-383-ga3c932bcd",
   "pf_under_test": "this tree's pf",
   "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestW286WorkflowsShowShippedLanes",
-  "recorded_at": "2026-12-10T14:41:04.396Z"
+  "recorded_at": "2026-12-13T00:41:17.488Z"
 }

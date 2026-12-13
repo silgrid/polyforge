@@ -1101,7 +1101,9 @@ users (a one-line name of at most 128 bytes, at least one member besides
 the creator, at most 64 members in all; a blank or multi-line name or no
 other member is `CORE-400`, an over-bound name or group `CORE-413`, a
 secret-shaped name `CORE-422`, a member that is no human user
-`CORE-404`); `pf msg group add <conversation> --member <user> ...` adds
+`CORE-404`). The station's `agents:<project>` mailbox is the only exception
+on AIHub: the project's sole human can start it without another member.
+`pf msg group add <conversation> --member <user> ...` adds
 members — the creator alone, while still a member (another member or a
 non-member, an admin included, `AUTH-403`; a direct conversation
 `CORE-400`; an existing member is skipped; past 64 members `CORE-413`)
