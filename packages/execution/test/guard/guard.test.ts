@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
+import { renameSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { setImmediate as tick } from 'node:timers/promises';
 import { join } from 'node:path';
@@ -26,6 +27,48 @@ async function fixture(t: TestContext, overrides: Partial<GuardOptions> = {}) {
 }
 
 const next = { kind: 'decision', action: 'next', target: 'review', why: 'ready' } as const;
+
+test('discard stops the current session before quarantine and never replays it on restart', async t => {
+  const stopped: string[] = [];
+  const { g, root, options, events } = await fixture(t, { stop: async (_, id) => { stopped.push(id); } });
+  const dir = join(root, 'w');
+  const archived = dir + '.quarantined.1';
+  await g.open('w', lane, {});
+  await g.slots.acquire('job', 'local/w');
+  await g.apply('w', { kind: 'step.started', step: 'build', session: 's' });
+  const ledger = await readFile(join(dir, 'ledger.jsonl'));
+  let progress = 0;
+  g.onProgress(() => { progress++; });
+  const discard = g.discard('w', () => {
+    assert.deepEqual(stopped, ['s']);
+    renameSync(dir, archived);
+  });
+  const stale = assert.rejects(g.apply('w', { kind: 'step.ended', session: 's' }), /Run not open/);
+  await Promise.all([discard, stale]);
+  assert.equal(g.slots.snapshot().job, 0);
+  assert.deepEqual(g.list(), []);
+  await g.close();
+  const fresh = new Guard(options);
+  await fresh.recover();
+  assert.deepEqual(fresh.list(), []);
+  assert.deepEqual(events, ['run.opened', 'step.started']);
+  assert.equal(progress, 0);
+  assert.deepEqual(await readFile(join(archived, 'ledger.jsonl')), ledger);
+  await fresh.close();
+});
+
+test('discard can retry a failed move and quarantine a ticket before startup recovery', async t => {
+  const { g, root, options } = await fixture(t);
+  await g.open('w', lane, {});
+  await assert.rejects(g.discard('w', () => { throw new Error('move failed'); }), /move failed/);
+  assert.equal(g.get('w').wi, 'w');
+  await g.close();
+  const fresh = new Guard(options);
+  await fresh.discard('w', () => renameSync(join(root, 'w'), join(root, 'w.quarantined.1')));
+  await fresh.recover();
+  assert.deepEqual(fresh.list(), []);
+  await fresh.close();
+});
 
 test('shutdown stops the live dispatch, releases its job and leaves recovery to the next guard', async t => {
   const stopped: string[] = [];

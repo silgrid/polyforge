@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { type api, type cli } from '@polyforge/contract/host';
 import type { LaneHeader } from '@polyforge/contract';
-import { AnalysisFace, Guard, candidatePicks, contentFactsOf, newTaskManager, productionSteps, pullRequests,
+import { AnalysisFace, Guard, candidatePicks, contentFactsOf, gitops, newTaskManager, productionSteps, pullRequests,
   runTools, type Run, type Snapshot } from '@polyforge/execution';
 import { pendingwrites } from '@polyforge/hub';
 import { drainRefusal, type HubEngine, type HostServices } from '@polyforge/hub/host';
@@ -16,6 +16,7 @@ import { laneRegistry, workflow } from '@polyforge/workflow';
 import { SessionClaims, laneClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, loadWorkspaceYAML, projectSettings, repoCloneDir } from '@polyforge/workspace';
 import { projectDrivers } from './projects.ts';
+import { completeRun } from './completion.ts';
 import { queryLoop } from './watch.ts';
 import { revalidation } from './revalidate.ts';
 import type { EngineOptions } from './host.ts';
@@ -23,6 +24,14 @@ import type { StationServices } from '../services.ts';
 
 const exec = promisify(execFile);
 const active = (run: Run) => run.status === 'active';
+const unmapped = (project: string) => `Project ${project} is not mapped on this machine`;
+
+// runTools.pause records a park; later settings edits must not hide the operator's decision.
+export function ownerPaused(guard: Guard, run: Run) {
+  if (run.status !== 'needs_owner') return false;
+  const change = guard.ledger(run.wi).findLast(entry => entry.change.kind === 'decision')?.change;
+  return change?.kind === 'decision' && change.action === 'park' && change.why === 'owner 暂停';
+}
 export type Connection = ReturnType<typeof connect>;
 export function connect(c: HubEngine, station: StationServices, tokens: TokenRegistry, taskSlots: TaskSlots,
   opts: EngineOptions, envDeploy: Parameters<typeof productionSteps>[0]['envDeploy']) {
@@ -61,7 +70,15 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     message: id => mailbox.ownerMessage(hub, id), stop: (_, id) => tools.close(id),
   });
   const held = () => guard.list().filter(active);
-  const checks = revalidation({ root, guard, claims, log, verify: (wi, id) => client.sessionVerify(wi, id) });
+  const pausedFingerprints = new Map<string, string>();
+  async function verifyHolder(wi: string, id: string, pausing = false) {
+    const holder = await client.sessionVerify(wi, id);
+    if (holder.matches && holder.current_fingerprint && (pausing || holder.clean_pause)) {
+      pausedFingerprints.set(wi, holder.current_fingerprint);
+    } else pausedFingerprints.delete(wi);
+    return holder;
+  }
+  const checks = revalidation({ root, guard, claims, log, verify: verifyHolder });
   const analysis = new AnalysisFace({ root, hub: client, dataDir: cfg.dataDir, slots: taskSlots, drainIntervalMs: 60_000,
     shuttingDown: () => controller.signal.aborted, execDisabledRefusal: () => c.execDisabledRefusal(),
     drainRefusal: () => paused() ?? drainRefusal(c.core), workspaceFor: workspace,
@@ -127,21 +144,41 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     if (refusal) throw refusal;
     if (project && station.disabled(workspace(project))) throw new PfError('DAEMON-409', 'Workspace is disabled');
   }
+  async function mayAttach(wi: string) {
+    const id = claims.sessionID(wi);
+    if (!id) return false;
+    const holder = await client.sessionVerify(wi, id);
+    return holder.matches && holder.status === 'paused' && !holder.clean_pause;
+  }
   async function progress(run: Run) {
     const id = claims.sessionID(run.wi);
     if (!id) return;
     if (run.status === 'active') {
       if (guard.ledger(run.wi).at(-1)?.change.kind === 'run.resumed') {
-        const holder = await client.sessionVerify(run.wi, id);
+        const holder = await verifyHolder(run.wi, id);
         if (holder.status === 'paused') await client.sessionAttach(run.wi, { work_item_id: run.wi, session_id: id, machine_id: machine });
+      }
+      const last = run.lane.header.steps.at(-1);
+      if (last?.run === 'session' && run.step === last.id) {
+        await client.sessionEnd(run.wi, { session_id: id, status: 'wrapping' });
       }
       if (run.step) await client.writeAttrs(run.wi, { key: 'current_step', value: { step: run.step, machine, since: new Date().toISOString() } })
         .catch(error => log(`Current step of ${run.wi}: ${errorText(error)}`));
+    } else if (run.status === 'needs_owner') {
+      const clean = ownerPaused(guard, run);
+      if (!clean && !c.plan().projects().includes(run.lane.project)) {
+        await client.sessionEnd(run.wi, { session_id: id, status: 'parked', note: unmapped(run.lane.project) });
+      } else if (!clean || (await verifyHolder(run.wi, id, true)).status !== 'paused') {
+        await client.sessionEnd(run.wi, { session_id: id, status: 'paused', clean_pause: clean });
+      }
     } else {
-      const status = run.status === 'needs_owner' ? 'paused' : run.status === 'done' ? 'done' : 'failed';
-      if (status === 'done') await client.sessionEnd(run.wi, { session_id: id, status: 'wrapping' });
+      const status = run.status === 'done' ? 'done' : 'failed';
+      if (status === 'done') {
+        await client.sessionEnd(run.wi, { session_id: id, status: 'wrapping' });
+        await completeRun(client, machine, root, run, guard.ledger(run.wi));
+      }
       await client.sessionEnd(run.wi, { session_id: id, status, clean_pause: false });
-      if (status !== 'paused') await claims.forget(run.wi);
+      await claims.forget(run.wi);
     }
     station.sources.progress(hub, run.wi, { step: run.step, round: run.round, status: run.status });
   }
@@ -215,13 +252,69 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     }
     // Recovery can publish and resume sessions. Check ownership before replaying the ledger.
     await checks.verify(tickets, true);
-    await guard.recover();
-    for (const wi of claims.pending()) {
+    const pending = new Set(claims.pending());
+    for (const wi of new Set([...tickets, ...pending])) {
+      const session = claims.sessionID(wi);
+      if (!session) continue;
+      const capsuleDir = join(root, wi);
       // A crash after the rename can leave the claim journal one write behind.
-      if (!existsSync(join(root, wi)) && checks.released(wi).known) {
+      if (!existsSync(capsuleDir) && checks.released(wi).known) {
+        pending.delete(wi);
         claims.forget(wi);
         continue;
       }
+      const opened = guard.ledger(wi)[0]?.change;
+      const steps = opened?.kind === 'run.opened' ? opened.lane.header.steps : [];
+      const files = ['LANE.md', ...steps.flatMap(step => step.brief ? [step.brief] : [])];
+      const missing = files.map(file => join(capsuleDir, 'lane', file)).find(path => !existsSync(path));
+      if (!missing) continue;
+      pending.delete(wi);
+      if (!opened) await reapOrphans({ wi, daemonID: machine, capsuleDir, clearIndexLocks: null });
+      const quarantine = `${capsuleDir}.quarantined.${Date.now()}`;
+      const note = existsSync(capsuleDir) ? `lane snapshot missing: ${missing}` : `capsule missing: ${capsuleDir}`;
+      // Replay publishes the worktree. Keep a damaged copy out of both replay and the next checkout.
+      await guard.discard(wi, () => {
+        if (existsSync(capsuleDir)) renameSync(capsuleDir, quarantine);
+      });
+      // The local ledger and artifacts can be ahead of the last push at the time of the crash.
+      if (opened?.kind === 'run.opened') {
+        try {
+          const { project, lane_pin } = opened.lane as Snapshot;
+          await lanes(project).lanes.snapshot(lane_pin.name, join(quarantine, 'lane'), lane_pin);
+          const gitDir = join(cfg.dataDir, 'git', `${wi}.git`);
+          const remoteURL = `${cfg.gitRemoteBase.replace(/\/$/, '')}/${wi}.git`;
+          const opts = { workItemID: wi, username: wi, secret: session, gitDir, capsuleDir: quarantine, remoteURL };
+          await gitops.clearIndexLocks(wi, gitDir, quarantine);
+          const { err, pushed } = await gitops.commitPush(controller.signal, opts, `Checkpoint ${wi} before parking`);
+          if (err) throw err;
+          await gitops.pushTaskWIP(opts, true, pushed);
+        } catch (error) { log(`daemon: checkpoint ${wi} in ${quarantine}: ${errorText(error)}`); }
+      }
+      try {
+        await client.sessionEnd(wi, { session_id: session, status: 'parked', note });
+        claims.forget(wi);
+        bus.publish(`run/${hub}/${wi}`, 'capsule_missing', { wi, note });
+      } catch (error) {
+        const refusal = asPfError(error);
+        const stale = refusal?.code === 'CORE-403' && refusal.extra && JSON.parse(refusal.extra.text)?.reason === 'STALE_SESSION';
+        if (refusal?.code === 'CORE-404' || stale) claims.forget(wi);
+        log(`daemon: park ${wi}: ${errorText(error)}`);
+      }
+    }
+    await guard.recover();
+    for (const run of guard.list()) {
+      const { wi, lane: { project } } = run;
+      if (!c.plan().projects().includes(project)) {
+        if (active(run)) {
+          await guard.apply(wi, { kind: 'decision', action: 'park', why: unmapped(project) }, run);
+          await checks.verify([wi], true);
+        }
+      } else if (ownerPaused(guard, run) && !c.executionDisabled() && !station.disabled(workspace(project))) {
+        // Only the caller can clear the operator pause while the holder is down.
+        if (await mayAttach(wi).catch(error => { log(errorText(error)); return false; })) await tools.resume(wi);
+      }
+    }
+    for (const wi of pending) {
       if (guard.list().some(run => run.wi === wi)) continue;
       void tools.call({ kind: 'user' }, '/run/start', { wi }, controller.signal).then(() => {
         projects.rows.get(guard.get(wi).lane.project)?.driver.watch(wi);
@@ -266,6 +359,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
       const id = guard.get(job.wi).session;
       const progress = id && sessions.progress(id);
       return { work_item_id: job.wi, status: job.state, candidate: job.model,
+        session_fingerprint: job.state === 'paused' ? pausedFingerprints.get(job.wi) : undefined,
         ...(progress && { step_age_sec: progress.ageSec, last_work_ago_sec: progress.lastWorkAgoSec }) };
     }),
       ...manual.list().map(row => ({ work_item_id: row.work_item_id, slug: row.slug, status: row.state === 'held' ? 'running' : row.state }))];
@@ -280,7 +374,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
   }
   return { root, client, hub, guard, tools, manual, projects, claims, tasks, analysis, held, activityRows, statusJobs, verify,
     lanes, recover, reconcile, stop, catalogue, workspace, machine, settings,
-    admission, submit, released: checks.released,
+    admission, mayAttach, submit, released: checks.released,
     turnLimits() {
       const { silenceWindowMs, toolWindowMs, modelErrorGraceMs } = cfg.supervision;
       // The guard owns the lane budget, which can exceed the host timeout.
