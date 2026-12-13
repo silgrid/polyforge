@@ -235,6 +235,7 @@ type w113Daemon struct {
 	sock      string
 	dataDir   string
 	cwd       string
+	workspace string
 	machineID string
 	apiKey    string
 	config    string // --config value; "" = the standard XDG location
@@ -365,6 +366,14 @@ func (d *w113Daemon) boot(bound time.Duration) (served bool, output string, code
 	cmd := underTest.command(d.pfPath, args)
 	cmd.Env = d.processEnv()
 	cmd.Dir = d.cwd
+	// The release entry's /usr/bin/env assignment takes precedence over cmd.Env.
+	if d.workspace != "" {
+		for i, arg := range cmd.Args {
+			if strings.HasPrefix(arg, "PF_STATION_WORKSPACE=") {
+				cmd.Args[i] = "PF_STATION_WORKSPACE=" + d.workspace
+			}
+		}
+	}
 	cmd.Stdout, cmd.Stderr = logf, logf
 	ownGroup(cmd)
 	underTest.prepare(cmd)
@@ -1242,6 +1251,7 @@ func TestInflightCapsulesKeepHomesAcrossRestart(t *testing.T) {
 
 	d := w113SessionDaemon(t, inst,
 		w113DOptConfig(cfg), w113DOptSock(sock), w113DOptDataDir(dataDir))
+	d.workspace = wsA
 	wi, pid := w113CrashFix(t, inst, d, "e2e", "w113 in-flight capsule keeps its home")
 	capDir := w113RunDir(d, wi)
 
@@ -1249,6 +1259,7 @@ func TestInflightCapsulesKeepHomesAcrossRestart(t *testing.T) {
 	// find the capsule in place and finish the workflow.
 	d2 := w113SessionDaemon(t, inst,
 		w113DOptConfig(cfg), w113DOptSock(sock), w113DOptDataDir(dataDir))
+	d2.workspace = wsA
 	d2.start()
 	defer d2.stop()
 	w113WaitRunDone(t, capDir, 180*time.Second)
