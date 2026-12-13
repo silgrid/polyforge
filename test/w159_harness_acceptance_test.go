@@ -1,3 +1,4 @@
+// carries: internal/common/capsule/spawnjournal*.go
 // carries: packages/session/src/driver.ts, packages/session/src/runtime/spawn/claudespawn.ts, apps/station/src/engine/connect.ts, packages/session/src/adapters/claude.ts
 package test
 
