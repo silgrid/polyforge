@@ -1,0 +1,78 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { freezeSettings, loadWorkspaceYAMLBytes, override, overrideView, paramsView, projectSettings, staleKeys } from '@polyforge/workspace';
+
+const header = { lane: 'small', format: 1 as const, summary: 'test', params: { count: '1', audit: 'on' },
+  steps: ['build', 'review'].map(id => ({ id, run: 'session' as const })) };
+function fixture() {
+  const project = { models: ['pi:p/default'], step: { build: { models: ['pi:p/fast'], params: { count: '2' } }, review: { skip: true } } };
+  const settings = freezeSettings(project, ['pi:p/host']);
+  project.step.build.models.length = 0;
+  project.step.build.params.count = 'changed';
+  return { wi: 'one', status: 'active', step: '', lane: { header }, settings };
+}
+
+test('freeze selects only the named project, copies step controls and defaults to host models', () => {
+  const cfg = loadWorkspaceYAMLBytes(`steps:
+  p:
+    default: { models: [pi:p/main] }
+    task: { models: [pi:p/task] }
+    build: { params: { count: '4' }, models: [pi:p/small] }
+    review: { skip: true }
+    merge: { by: human }
+  q:
+    build: { skip: true }
+`, 'settings');
+  assert.deepEqual(projectSettings(cfg, 'p'), { models: ['pi:p/main'], step: {
+    build: { models: ['pi:p/small'], params: { count: '4' } }, review: { skip: true }, merge: { by: 'human' },
+  } });
+  assert.deepEqual(freezeSettings(projectSettings(cfg, 'q'), ['pi:p/host']), { models: ['pi:p/host'], step: { build: { skip: true } } });
+  assert.deepEqual(staleKeys(cfg, [header]), ['steps.p.merge']);
+});
+
+test('ticket overrides beat frozen step, project and lane defaults; clears reveal the original, not live config', () => {
+  const run = fixture();
+  const rows = overrideView(run).steps!;
+  assert.deepEqual(rows.map(r => [r.id, r.effective]), [['build', ['pi:p/fast']], ['review', ['pi:p/default']]]);
+  const request = { step: 'build', operator: 'me', models: ['pi:provider/model', 'claude:opus'] };
+  const first = override(run, request);
+  assert.equal(first.result.changed, true);
+  assert.equal(first.result.step.models_by, 'me');
+  assert.deepEqual(first.result.step.effective, request.models);
+  const next = { ...run, settings: first.settings };
+  assert.equal(override(next, request).result.changed, false);
+  const param = override(next, { step: 'build', param: { name: 'count', value: '3' }, operator: 'me' });
+  assert.deepEqual(param.result.step.params, [{ name: 'count', value: '3', by: 'me' }]);
+  const changed = { ...next, settings: JSON.parse(JSON.stringify(param.settings)) };
+  assert.deepEqual(paramsView(changed).steps![0]!.params, [
+    { name: 'audit', value: 'on', source: 'lane' }, { name: 'count', value: '3', source: 'step override' },
+  ]);
+  const cleared = override(changed, { step: 'build', clear_param: 'count' });
+  assert.equal(paramsView({ ...run, settings: cleared.settings }).steps![0]!.params![1]!.value, '2');
+  assert.deepEqual(override({ ...run, settings: cleared.settings }, { step: 'build', clear_models: true }).result.step.effective, ['pi:p/fast']);
+  assert.deepEqual(overrideView(run).steps, rows);
+  assert.equal(override(run, { step: 'build', clear_models: true }).result.changed, false);
+});
+
+test('live model changes apply on next dispatch only; terminal runs and invalid actions refuse without mutation', () => {
+  const run = { ...fixture(), step: 'build', session: 'live' };
+  const before = structuredClone(run);
+  const models = { step: 'build', models: ['pi:p/new'] };
+  assert.equal(override(run, models).result.step.model_effect_scope, 'next_dispatch');
+  for (const status of ['done', 'fail']) assert.throws(() => override({ ...run, status }, models));
+  for (const request of [{}, { skip: true }, { models: [] }, { models: ['bad'] }, { models: ['pi:x', 'pi:x'] },
+    { models: ['pi:a'], skip: true }, { tier: 'cheap' }, { clear_tier: true }, { clear_param: 'missing' },
+    { param: { name: 'count', value: '2' } }]) assert.throws(() => override(run, { step: 'build', ...request }));
+  for (const value of ['a\nb', 'x'.repeat(257)]) assert.throws(() => override(run, { step: 'review', param: { name: 'count', value } }));
+  assert.throws(() => override(run, { step: 'missing', skip: true }));
+  assert.throws(() => override(run, { step: 'review', skip: false }));
+  assert.deepEqual(run, before);
+});
+
+test('a paused ticket retains its overlays without affecting another ticket', () => {
+  const run = { ...fixture(), status: 'needs_owner' };
+  const { settings } = override(run, { step: 'build', skip: true });
+  assert.equal(settings.step?.build?.skip, true);
+  assert.equal(override({ ...run, settings }, { step: 'build', skip: false }).settings.step?.build?.skip, undefined);
+  assert.equal(fixture().settings.step?.build?.skip, undefined);
+});

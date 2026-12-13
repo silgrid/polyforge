@@ -35,6 +35,60 @@ function fixture(t: TestContext) {
   return { state, service, start, events, deliveries, sources, offline, owner: service.for(user, scope), agent: service.for(butler, scope) };
 }
 
+const run = { wi: 'one', lane: { project: 'demo' }, step: 'build', round: 2, status: 'needs_owner' };
+
+test('only open questions for this ticket appear; an acknowledged reply remains readable by id after restart', async t => {
+  const { agent, service, start } = fixture(t);
+  const ref = { wi: run.wi, step: 'build' };
+  const question = await agent.send(me, 'owner', { text: 'Confirm?', ref });
+  await agent.send(me, 'owner', { text: 'Different ticket', ref: { wi: 'two' } });
+  await service.for(butler, other).send(peer, 'owner', { text: 'Different hub', ref });
+  assert.deepEqual((await service.questions(scope, run.wi)).map(m => m.id), [question.id]);
+  assert.equal(await service.ownerMessage(scope.hub, question.id), undefined);
+  const { id } = await service.answer(scope, run, '  literal answer\n');
+  assert.deepEqual(await service.questions(scope, run.wi), []);
+  assert.equal((await service.questions(other, run.wi)).length, 1);
+  await agent.ack(me, id);
+  const restarted = start();
+  const reply = await restarted.message(scope, id);
+  assert.equal(reply?.text, '  literal answer\n');
+  assert.deepEqual(reply?.ref, ref);
+  assert.equal(reply?.read, true);
+  assert.deepEqual(await restarted.ownerMessage(scope.hub, id), { from: 'owner', wi: 'one' });
+  assert.equal(await restarted.message(other, id), undefined);
+  assert.equal(await restarted.message({ ...scope, project: 'different' }, id), undefined);
+  assert.equal(await restarted.ownerMessage(other.hub, id), undefined);
+  assert.equal(await restarted.ownerMessage(scope.hub, id, 'wrong'), undefined);
+  assert.equal(await restarted.message(scope, 'missing'), undefined);
+  assert.equal((await restarted.message(scope, question.id))?.read, true);
+});
+
+test('owner answers reach the current session verbatim, or stay pending for resume with a butler wake', async t => {
+  const { service, start, offline, deliveries, events } = fixture(t);
+  const live = { ...run, status: 'active', session: 'task' };
+  await assert.rejects(service.answer(scope, live, ' '));
+  await assert.rejects(service.answer(other, { ...live, lane: { project: 'different' } }, 'wrong'));
+  await assert.rejects(service.answer(scope, { ...run, status: 'done' }, 'late'));
+  const ack = await service.answer(scope, live, 'literal\n ');
+  assert.equal(ack.delivered, true);
+  assert.equal(ack.spawn_n, 2);
+  assert.deepEqual(deliveries, ['task:literal\n ']);
+  assert.deepEqual(await start().ownerMessage(scope.hub, ack.id), { from: 'owner', wi: 'one' });
+  offline.add('task');
+  const pending = await service.answer(scope, live, 'retry');
+  assert.equal(pending.delivered, false);
+  assert.equal(pending.disposition, 'resume');
+  assert.equal(events.at(-1)?.topic, `mailbox/${me}`);
+  const notice = events.at(-1)!.data as Message;
+  assert.equal(await service.ownerMessage(scope.hub, notice.id), undefined);
+  assert.equal((await start().message(scope, pending.id))?.text, 'retry');
+  offline.clear();
+  await start().resume('task');
+  assert.deepEqual(deliveries, ['task:literal\n ', 'task:retry']);
+  const free = await service.answer(scope, run, 'unprompted');
+  assert.equal((await start().message(scope, free.id))?.to, me);
+});
+
 test('a partial last append cannot swallow the next owner card', async t => {
   const { state, agent, start } = fixture(t);
   await agent.send(me, 'owner', { text: 'before' });

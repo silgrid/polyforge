@@ -1,4 +1,5 @@
 import { PfError } from '@polyforge/kernel';
+import type { protocol } from '@polyforge/contract/host';
 import { butlerAddress, localAddress, sameProject } from './model.ts';
 import type { Address, Content, LocalAddress, Mailbox, MailPrincipal, Message, Project } from './model.ts';
 import { mailboxStore } from './store.ts';
@@ -6,6 +7,10 @@ import { split, transport, type MailNetwork } from './network.ts';
 
 export type { MailNetwork } from './network.ts';
 export * from './model.ts';
+
+type AnswerTarget = {
+  wi: string; lane: { project: string }; status: string; step: string; round: number; session?: string;
+};
 
 export interface MailboxPorts {
   state: string;
@@ -65,7 +70,8 @@ export function createMailbox({ state, bus, projectOf, deliver, network }: Mailb
     if (!save(msg)) return;
     try { await resume(session); }
     catch {
-      save({ ...msg, id: crypto.randomUUID(), to: butlerAddress(msg), text: `${to} offline: ${text}` });
+      // The offline notice is not the owner's original statement.
+      save({ ...msg, id: crypto.randomUUID(), from: to, to: butlerAddress(msg), text: `${to} offline (${msg.id}): ${text}` });
     }
   }
 
@@ -85,6 +91,16 @@ export function createMailbox({ state, bus, projectOf, deliver, network }: Mailb
       ...(ref && { ref }), ...(options && { options }) };
     if (!machine || !await remote.post({ hub, project }, from, to, machine, msg)) await receive(msg);
     return { id };
+  }
+
+  async function acknowledge(msg: Message, reply?: string) {
+    // Retries after a disconnect must address the very same reply.
+    const id = `reply:${msg.id}`;
+    if (!msg.read) {
+      if (reply !== undefined) await send(msg, msg.to, msg.from, { text: reply, ref: msg.ref }, id);
+      mark(msg.to, msg.id);
+    }
+    return id;
   }
 
   function bind(principal: MailPrincipal, scope: Project): Mailbox {
@@ -116,12 +132,45 @@ export function createMailbox({ state, bus, projectOf, deliver, network }: Mailb
         readable(address);
         const msg = store.get(address, id);
         if (!msg) throw new PfError('CORE-404', 'Message not found.');
-        if (msg.read) return;
-        // Retries after a disconnect must address the very same reply.
-        if (reply !== undefined) await send(msg, address, msg.from, { text: reply, ref: msg.ref }, `reply:${id}`);
-        mark(address, id);
+        await acknowledge(msg, reply);
       },
     };
   }
-  return { for: bind, resume, poll: (scope: Project) => remote.poll(scope, receive) };
+  async function message(scope: Project, id: string) {
+    return store.find(id, scope.hub, scope.project);
+  }
+
+  async function ownerMessage(hub: string, id: string, project?: string) {
+    const msg = store.find(id, hub, project);
+    if (msg?.ref?.wi && split(msg.from).dest === 'owner') return { from: 'owner', wi: msg.ref.wi };
+  }
+
+  async function questions(scope: Project, wi: string) {
+    return store.inbox('owner', { unread: true }).filter(m => sameProject(scope, m) && m.ref?.wi === wi);
+  }
+
+  async function answer(scope: Project, run: AnswerTarget, text: string): Promise<protocol.OwnerMessageAck & { id: string }> {
+    if (run.lane.project !== scope.project) deny();
+    if (run.status === 'done' || run.status === 'fail') throw new PfError('CORE-409', 'Run has ended.');
+    const owner = bind({ kind: 'user' }, scope);
+    const at = new Date().toISOString();
+    const ref = { wi: run.wi, step: run.step };
+    let id: string;
+    let delivered = false;
+    if (run.session) {
+      const target = projectOf(run.session);
+      if (target && !sameProject(scope, target)) deny();
+      const address = `session:${run.session}` as const;
+      ({ id } = await owner.send('owner', address, { text, ref }));
+      delivered = store.get(address, id)?.read === true;
+    } else {
+      const question = (await questions(scope, run.wi)).at(-1);
+      if (question) id = await acknowledge(question, text);
+      else ({ id } = await owner.send('owner', butlerAddress(scope), { text, ref }));
+    }
+    return { id, status: 'recorded', at, kind: 'message', step: run.step, spawn_n: run.round,
+      delivered, disposition: run.session ? (delivered ? 'delivered' : 'resume') : 'wake' };
+  }
+
+  return { for: bind, resume, message, ownerMessage, questions, answer, poll: (scope: Project) => remote.poll(scope, receive) };
 }

@@ -24,6 +24,19 @@ Do not expose the service's resume or bus snapshot hooks as step operations.
   `msg.received`; `msg.ack` carries `{id}`. Acknowledge handled messages so a reset
   can pick up outstanding work. The durable source is `mailbox/<escaped-address>.jsonl`.
 
+## Station lookups
+
+`service.questions(scope, wi)` selects unread owner cards for one ticket. The user
+can reply to a specific card via `ack`. `service.answer(scope, run, text)` sends
+verbatim to the current session, or answers the latest open card for the ticket
+when there is no session. With neither, it addresses the project butler.
+Only the caller can resume a parked run; a message does not change execution state.
+
+`service.message(scope, id)` also finds acknowledged messages after restart.
+`service.ownerMessage(hub, id, project?)` returns the guard's `{from:'owner', wi}`
+only for an owner's words with a ticket reference, including remote replies.
+These are internal station methods, not step operations.
+
 ## Project conversations
 
 For cross-machine delivery supply `network({hub, project})` returning the local

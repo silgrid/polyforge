@@ -25,7 +25,7 @@
 // The emitter port follows emitterc.go: Copyright (c) 2011-2019 Canonical
 // Ltd, Copyright (c) 2006-2010 Kirill Simonov, MIT license.
 
-import { paramValueProblem } from '../../../pf-core/src/workflow/load.ts';
+import { paramValueProblem } from '../service/param.ts';
 import {
   AliasNode, DocumentNode, DoubleQuotedStyle, FlowStyle, FoldedStyle, LiteralStyle, MappingNode, ScalarNode,
   SequenceNode, SingleQuotedStyle, TaggedStyle, YAMLError, isZeroNode, unmarshal, unmarshalNode, y, type Node,
@@ -37,7 +37,8 @@ import {
   yaml_SEQUENCE_START_EVENT, yaml_SINGLE_QUOTED_SCALAR_STYLE, yaml_STREAM_END_EVENT, yaml_STREAM_START_EVENT,
   yaml_ANY_SCALAR_STYLE, eventString,
 } from '@polyforge/kernel';
-import { decodeGoString, encodeGoString, goQuote, trimSpace } from '../../../pf-core/src/gostd/text.ts';
+import { byteText as decodeGoString, diagnosticString as goQuote } from '@polyforge/kernel';
+import { trimSpace } from '@polyforge/contract/host';
 import { ByHuman } from './wsyaml.ts';
 
 // ---------------------------------------------------------------------------
@@ -134,8 +135,10 @@ export function quotedList(items: readonly string[]): string {
 export function parseModelList(input: string): string[] {
   const raw = trimSpace(input);
   if (raw.startsWith('[')) {
+    // Buffer.from would silently replace an invalid input byte with a valid character.
+    if (/[\udc80-\udcff]/u.test(raw)) throw new Error('models list: yaml: invalid leading UTF-8 octet');
     try {
-      return unmarshal<string[]>(encodeGoString(raw), y.slice(y.string));
+      return unmarshal<string[]>(Buffer.from(raw), y.slice(y.string));
     } catch (e) {
       if (e instanceof YAMLError) throw new Error(`models list: ${e.message}`);
       throw e;
@@ -235,7 +238,7 @@ function expandFlow(lines: string[], i: number): string[] {
   if (!value.startsWith('{')) return lines;
   let n: Node;
   try {
-    n = unmarshalNode(encodeGoString(value));
+    n = unmarshalNode(Buffer.from(value));
   } catch (e) {
     if (e instanceof YAMLError) return lines;
     throw e;
@@ -402,7 +405,7 @@ function ev(typ: number, f: Partial<Ev> = {}): Ev {
 }
 
 function bytesOf(s: string): Bytes {
-  return encodeGoString(s);
+  return Buffer.from(s);
 }
 
 // yaml_emitter_state_t

@@ -493,7 +493,7 @@ test('TestIsRepoCloneAndRepoCloneDir: a .git directory or pointer file is a clon
 
 // --- TaskScratch (Go: internal/polyforge/task/w121_task_scratch_test.go, the TaskScratch parts) ---
 
-test('TestW121TaskScratchDirs (TaskScratch part): scratch/tasks/<id>/ and scratch/raw/<yyyy-mm-dd-hhmmss>-<id>-<hex>/ created', async (t) => {
+test('task scratch creates scratch/tasks/<id>/ and scratch/raw/<yyyy-mm-dd-hhmmss>-<id>-<hex>/', async (t) => {
   const ws = tempDir(t);
   const now = nowSec();
   const { taskDir, rawDir } = await taskScratch(ws, 'tk_1', now);
@@ -508,7 +508,7 @@ test('TestW121TaskScratchDirs (TaskScratch part): scratch/tasks/<id>/ and scratc
   assert.equal(fs.readdirSync(path.join(ws, ScratchDir, ScratchRawDir)).length, 2);
 });
 
-test('TestW121TaskScratchRefusal (TaskScratch part): a broken scratch and unsafe ids are refused', async (t) => {
+test('task scratch refuses a broken scratch and unsafe ids', async (t) => {
   const ws = tempDir(t);
   fs.writeFileSync(path.join(ws, ScratchDir), 'a file');
   await assert.rejects(taskScratch(ws, 'tk_1', nowSec()), (err: Error) => err.message.includes('scratch'));

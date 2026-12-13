@@ -92,6 +92,28 @@ test('one project group carries owner choices and replies only to the named mach
   assert.equal(groups.length, 1);
 });
 
+test('a lost cross-machine reply receipt leaves the question open and retry reaches the origin only once', async t => {
+  const { host, client } = world(t);
+  const east = host('east');
+  const west = host('west');
+  const { id } = await east.for(agent, project).send(me, 'owner@west', { text: 'Confirm?', ref: { wi: 'one' } });
+  await west.poll(project);
+  const send = client.sendMessage;
+  client.sendMessage = async input => { await send(input); throw new Error('lost receipt'); };
+  await assert.rejects(west.for(human, project).ack('owner', id, 'go'), /lost receipt/);
+  client.sendMessage = send;
+  assert.equal((await west.questions(project, 'one')).length, 1);
+  await west.for(human, project).ack('owner', id, 'go');
+  await east.poll(project);
+  const box = east.for(agent, project);
+  const replies = await box.inbox(me);
+  assert.equal(replies.length, 1);
+  const reply = replies[0]!;
+  await box.ack(me, reply.id);
+  assert.deepEqual(await host('east').ownerMessage('red', reply.id), { from: 'owner', wi: 'one' });
+  assert.equal((await east.message(project, reply.id))?.from, 'owner@west');
+});
+
 test('group history pages skip unrelated bodies and other scopes; reconnect never repeats delivery', async t => {
   const { host, push, history, delivered, afters } = world(t);
   const east = host('east');

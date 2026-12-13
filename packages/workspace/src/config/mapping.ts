@@ -7,9 +7,10 @@
 // Go's nil *Plan reads as an empty plan everywhere; the TS port always holds
 // a Plan (Plan.empty() where Go has nil): no method distinguishes the two.
 
-import { goQuote, trimSpace } from '../../../pf-core/src/gostd/text.ts';
-import { clean, isAbs, join } from '../../../pf-core/src/gostd/filepath.ts';
-import { configEnv, type Env } from '../../../settings/src/config/env.ts';
+import { diagnosticString as goQuote } from '@polyforge/kernel';
+import { trimSpace } from '@polyforge/contract/host';
+import { normalize as clean, isAbsolute as isAbs, join } from 'node:path';
+import { configEnv, type Env } from '@polyforge/settings';
 
 /** One `[workspace."<key>"]` section as written: the key as spelled and its projects. */
 export interface Entry {
