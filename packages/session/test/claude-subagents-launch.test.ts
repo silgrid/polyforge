@@ -12,7 +12,7 @@ import { claudeSubagentArgs, claudeSubagentsFile, readClaudeSubagents } from '..
 const noop = () => {};
 
 test('the published values map onto the Claude options measured in CSA §1', async t => {
-  // Owner 12-02: a Claude subagent never starts subagents (Claude's default allows 3 levels, CSA K14/K15b).
+  // A Claude subagent must not start another subagent.
   assert.deepEqual(claudeSubagentArgs({ enabled: true, limit: null, model: null }), ['--settings', '{"env":{"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":"1"}}']);
   assert.deepEqual(claudeSubagentArgs({ enabled: false, limit: 4, model: 'inherit' }), ['--disallowedTools=Agent,Workflow']);
   assert.deepEqual(claudeSubagentArgs({ enabled: true, limit: 4, model: null }),
@@ -29,7 +29,6 @@ test('the published values map onto the Claude options measured in CSA §1', asy
   assert.deepEqual(readClaudeSubagents(root), { enabled: true, limit: null, model: null });
   await writeFile(claudeSubagentsFile(root), JSON.stringify({ enabled: 'no', limit: 99, model: { model: '--evil' } }));
   assert.deepEqual(readClaudeSubagents(root), { enabled: true, limit: null, model: null });
-  // An older release's `tier` field is not read (polyforge#316).
   await writeFile(claudeSubagentsFile(root), JSON.stringify({ enabled: true, limit: 3, model: { model: 'opus', effort: 'minimal', tier: 'x' } }));
   assert.deepEqual(readClaudeSubagents(root), { enabled: true, limit: 3, model: { model: 'opus' } });
 });
