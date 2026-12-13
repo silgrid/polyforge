@@ -42,48 +42,6 @@ func ticketOverride(t *testing.T, d *v1Daemon, wantExit int, args ...string) str
 	return w113PfWant(t, d.inst, wantExit, w113Env{socket: d.sock}, append([]string{"override"}, args...)...)
 }
 
-// pf25Setup answers the install, a workspace with the given yaml, and a
-// started daemon whose micro copy declares merge skippable and whose
-// step-agent models.json is the test's own.
-func pf25Setup(t *testing.T, yaml, workflowsDir string) (*v1Install, *w113Daemon, string) {
-	t.Helper()
-	inst := newV1Install(t)
-	ws := t.TempDir()
-	if yaml != "" {
-		w079Yaml(t, ws, yaml)
-	}
-	// the operator agent source: auth.json (the explicit-source door) and
-	// the models.json the overlay validation reads
-	src := t.TempDir()
-	if err := os.WriteFile(filepath.Join(src, "auth.json"), []byte("{}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(src, "models.json"), []byte(pf25ModelsJSON), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"), inst.url, inst.adminKey, "",
-		[]w113WS{{key: ws, projects: []string{"e2e"}}})
-	d := w113NewDaemon(t, inst,
-		w113DOptConfig(cfg),
-		w113DOptArgs("--operator-agent-dir", src),
-		w113DOptArgs("--workflows-dir", workflowsDir))
-	d.start()
-	t.Cleanup(d.stop)
-	return inst, d, ws
-}
-
-// pf25PlainDir is the harness's standard stripped micro copy (the
-// two-step fix → review vehicle the scripted scenarios run on).
-func pf25PlainDir(t *testing.T) string {
-	t.Helper()
-	return strippedWorkflowsDir(t, filepath.Join(v1Root(t), "workflows"))
-}
-
-func pf25Override(t *testing.T, d *w113Daemon, inst *v1Install, wantExit int, args ...string) string {
-	t.Helper()
-	return d.pfWant(inst, wantExit, append([]string{"override"}, args...)...)
-}
-
 func assertDoneOverrideRefused(t *testing.T, d *v1Daemon, wi, step, flag string) {
 	t.Helper()
 	out := ticketOverride(t, d, 1, wi, "--step", step, flag)
@@ -205,52 +163,47 @@ func TestSkipToggleSkipsStepAndRefusesNonSkippable(t *testing.T) {
 	assertDoneOverrideRefused(t, d, wi, "merge", "--unskip")
 }
 
-// TestOverrideWhileBlockedAppliesAfterResumeClaim: a write while the
-// work item is PARKED BLOCKED (the owner's change-before-wake window)
-// rides the daemon-local pending record into the next claim's fresh
-// capsule, so the woken step's first dispatch runs it (the owner ruling
-// of 2026-11-14; the sealed scene of the blocked close is not written).
 func TestOverrideWhileBlockedAppliesAfterResumeClaim(t *testing.T) {
-	inst, d, ws := pf25Setup(t, "", pf25PlainDir(t))
-	wi := w113NewWI(t, inst, "e2e", "pf25 blocked-window overlay",
-		[]map[string]any{
-			{"do": "envelope", "id": "fix", "outcome": "completed"},
-			{"do": "envelope", "id": "review", "outcome": "incomplete", "blocker": map[string]any{"reason": "pf25: blocked for the overlay window"}},
-			{"do": "envelope", "id": "review", "outcome": "completed"},
-		})
-	t.Cleanup(func() { killOrphans(wi) })
-	d.pfWant(inst, 0, "submit", wi)
-	capDir := w079Capsule(t, inst, ws, wi)
-	w113WaitCapsule(t, capDir, 90*time.Second)
-	w113StepStatus(t, capDir, "review", "in_progress", 120*time.Second)
-	inst.waitWIStatus(t, wi, "parked", 120*time.Second)
-
-	// the write while blocked: the frozen current step (review) accepts a
-	// model chain, into the pending record (the sealed scene stays
-	// untouched)
-	out := pf25Override(t, d, inst, 0, wi, "--step", "review", "--models", "pi:pf25/b1")
+	d := overrideStation(t, false)
+	wi := d.inst.newWI(t, "blocked-window overlay", []map[string]any{
+		{"do": "envelope", "id": "fix", "outcome": "completed"},
+		{"do": "envelope", "id": "review", "outcome": "ask", "blocker": map[string]any{"reason": "env: blocked for the overlay window"}},
+		{"do": "envelope", "id": "review", "outcome": "completed"},
+	}, nil)
+	d.start()
+	dir := submitModelPlan(t, d, wi)
+	waitModelRun(t, dir, "active", "review", 120*time.Second)
+	d.inst.waitWIStatus(t, wi, "parked", 120*time.Second)
+	hs := gateRows[gateHandoff](t, gateRead(t, dir, "handoffs.jsonl"))
+	if len(hs) != 2 || hs[1].Step != "review" || hs[1].Status != "ask" {
+		t.Fatalf("expected review question: %+v", hs)
+	}
+	out := ticketOverride(t, d, 0, wi, "--step", "review", "--models", "pi:pf25/b1")
 	if !strings.Contains(out, "recorded locally") {
-		t.Fatalf("the blocked write's rendering must name the pending record:\n%s", out)
+		t.Errorf("blocked write must name the pending record: %s", out)
 	}
-	if raw, err := os.ReadFile(filepath.Join(capDir, "runtime-state", "step-overrides.json")); err == nil {
-		t.Fatalf("the sealed scene must not carry the overlay: %s", raw)
+	if strings.Contains(d.inst.bareFileAtMain(t, wi, "run.json"), "pi:pf25/b1") || strings.Contains(string(w22Read(t, filepath.Join(dir, "run.json"))), "pi:pf25/b1") {
+		t.Fatal("blocked write modified the sealed scene")
 	}
-	pend := filepath.Join(d.dataDir, "cells", "default", "pending-step-overrides.json")
-	raw, err := os.ReadFile(pend)
-	if err != nil || !strings.Contains(string(raw), "pi:pf25/b1") {
-		t.Fatalf("the daemon-local pending record is missing: %v %s", err, raw)
+	pending := filepath.Join(filepath.Dir(dir), ".overrides", wi)
+	if !strings.Contains(string(w22Read(t, pending)), "pi:pf25/b1") {
+		t.Fatal("missing local pending model")
 	}
-
-	// the resume's fresh claim carries it: review's first dispatch runs it
-	d.pfWant(inst, 0, "answer", wi, "--text", "continue")
-	inst.waitWIStatus(t, wi, "done", 300*time.Second)
-	x := readExecution(t, capDir)
-	if st := x.Steps["review"]; st == nil || st.Status != "done" || w079Model(t, capDir, "review") != "pf25/b1" {
-		t.Fatalf("the re-claimed review must run the recorded overlay: %+v", st)
+	view := ticketOverride(t, d, 0, wi)
+	if !strings.Contains(view, "pending") || !strings.Contains(view, "overlay-models=pi:pf25/b1") {
+		t.Fatalf("no pending record: %s", view)
 	}
-	// the claim consumed the record
-	if raw, err := os.ReadFile(pend); err == nil && strings.Contains(string(raw), wi) {
-		t.Fatalf("the claim must consume the pending record: %s", raw)
+	d.pf(t, "answer", wi, "--text", "continue")
+	d.inst.waitWIStatus(t, wi, "done", 300*time.Second)
+	wantDispatchModels(t, d, wi, dir, "fix=", "review=", "review=pi:pf25/b1")
+	if step := d.watch(t, wi).Execution.Steps["review"]; step.Status != "done" {
+		t.Fatalf("review not done after reclaim: %+v", step)
+	}
+	if _, err := os.Stat(pending); !os.IsNotExist(err) || !strings.Contains(d.inst.bareFileAtMain(t, wi, "run.json"), "pi:pf25/b1") {
+		t.Fatalf("claim did not persist and consume pending model: %v", err)
+	}
+	if view := ticketOverride(t, d, 0, wi); strings.Contains(view, "pending") {
+		t.Fatalf("claim must consume pending record: %s", view)
 	}
 }
 
