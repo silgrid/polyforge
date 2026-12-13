@@ -88,9 +88,10 @@ const hubProjects = {
 };
 const displayNames = { [peer]: '测试同事' };
 const memoryItem = { id: 'mem_fixture1', project_id: 'prj_fixture1', title: '部署检查表', type: 'doc.design', updated_at: '2026-11-29T12:00:00Z' };
-// Running at AIHub and held by no Cell of this station: the engine judges it held by another machine.
+// Running at AIHub but without a holder reporting progress to this fixture.
 const workRow = { id: 'wi_fixture1', slug: 'polyforge#286', project: 'polyforge', goal: '验证工单与运行侧栏', status: 'running',
   bundle_name: 'quick-fix', created_at: '2026-11-29T16:00:00Z', content: '# 工单正文\n验证工单详情来自主机。' };
+const progressPath = `/api/v1/work-items/${workRow.id}/progress-query`;
 const initialMessage = { id: 'msg_fixture1', seq: 1, sender_id: peer, conversation_id: conversation, created_at: createdAt, text: '请确认主机升级安排。' };
 
 // The AIHub 大盘's work items (polyforge, the default Cell), filed when its part of the run starts: one for this station's
@@ -275,6 +276,9 @@ function hubAnswer(hubs, cell, method, path, query, body) {
     }
   }
   if (method === 'GET' && path === '/api/v1/conversations') return [200, { conversations: [] }];
+  // The read-only relay uses POST. No remote holder is connected; do not return a made-up snapshot.
+  if (cell === 'default' && method === 'POST' && path === progressPath && !query.size &&
+      body === JSON.stringify({ work_item: workRow.id })) return missing(`progress for ${workRow.id}`);
   // A work item's detail reads its own run notes: none on any of default's work items.
   if (method === 'GET' && cell === 'default' && (match = /^\/api\/v1\/work-items\/([^/]+)\/notes$/.exec(path)) &&
     hubs.items.some(item => item.id === match[1])) return [200, { notes: [], tickets: [] }];
@@ -997,11 +1001,11 @@ async function run() {
     await workList.getByRole('button', { name: /验证工单与运行侧栏/ }).click();
     const workDetail = page.getByRole('region', { name: '工单详情', exact: true });
     await check(workDetail).toContainText('验证工单详情来自主机。');
-    // The engine holds no job of it and has no cross-machine face (the fake AIHub's heartbeat names no
-    // machine_face_version): its watch of a work item running at AIHub answers known=false, which the page tells as held
-    // by another machine, with no running pane to open.
+    // The remote ticket has no relay snapshot: watch must ask the Hub and report unknown, not invent local steps.
     await check(workDetail.getByRole('region', { name: '执行步骤', exact: true })
       .getByText('此工单由其他机器执行，本机看不到它的执行步骤。', { exact: true })).toBeVisible();
+    assert.ok(hubs.requests.includes(`default POST ${progressPath} ${JSON.stringify({ work_item: workRow.id })}`));
+    assert.deepEqual(hubs.unexpected, []);
     await check(page.getByRole('button', { name: '打开运行工单', exact: true })).toHaveCount(0);
     await page.getByRole('navigation', { name: '工作分类', exact: true }).getByRole('button', { name: '任务', exact: true }).click();
     // The engine's task list: no task ran on this station.
