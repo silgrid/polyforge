@@ -79,7 +79,7 @@ export function daemonCommandPathCheck(daemonUp: boolean, path: string, goRepos:
     missing.push(`\`${tool}\` ${unresolved}`);
     items.push({ name: tool, status: 'warn', detail: unresolved, unresolved: true });
   }
-  let head = `the PATH a step runs under (its scripts, the verification's scope engine and its \`pf step …\`; the harness binary's directory goes in front) is ${diagnosticString(path)}`;
+  let head = `the PATH a step runs under (its verification commands and its \`pf step …\`; the harness binary's directory goes in front) is ${diagnosticString(path)}`;
   if (boxedGoRepos.length > 0) {
     head += `; \`go\` for ${capRows(boxedGoRepos).join(', ')} is not needed on it: those repos run their engine and bar in their verification container (${dockerfileVerify}), whose image provides it`;
   }

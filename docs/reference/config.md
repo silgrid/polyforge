@@ -115,7 +115,7 @@ writes these files through the same writer as `pf config`.
   never selects a Cell.
 
 A key's scope is fixed by this table, never by the file it sits in (the
-one partition; `packages/hub/src/config/cellcfg.ts` owns it):
+one partition; `packages/settings/src/config/cellcfg.ts` owns it):
 
 | key | section | scope | class | note |
 |---|---|---|---|---|
@@ -481,7 +481,7 @@ its start (`[daemon] container_engine`, `docker` or `podman`; unset
 outside a Host — the scripts' own docker default), `PF_CAPSULE`,
 `PF_LANE_DIR` and `PF_SHARED_DIR` are the capsule root, the lane snapshot
 the step runs (`<capsule>/workflows/<lane>`) and the shared tree beside it
-(`<capsule>/workflows/_shared`) — where a step's scripts run from (docs/reference/workflow-contract.md, "Scripts"). `TMPDIR` is also set by the daemon: a short link under `/tmp/pf-<uid>/` to `<capsule>/artifacts/downloads/tmp/` (a unix socket under it must fit 107 bytes); it is created before pi or Claude starts and is unique per capsule. Explicit overrides by a tool or configuration are outside this guarantee. See [workflow contract Scripts environment](workflow-contract.md#scripts) for the complete variable table and [workflow contract Environment](workflow-contract.md#environment) for inheritance and `PATH`. `PF_ROUND` is the step's round — `1` on the step's first entry, advanced by a rewind's re-entry (and, for the gate whose
+(`<capsule>/workflows/_shared`) — where a step's scripts run from (docs/reference/workflow-contract.md, "Scripts"). `TMPDIR` is also set by the daemon: a short link under `/tmp/pf-<uid>/` to `<capsule>/artifacts/downloads/tmp/` (a unix socket under it must fit 107 bytes); it is created before pi or Claude starts and is unique per capsule. Explicit overrides by a tool or configuration are outside this guarantee. See [workflow contract dispatch environment](workflow-contract.md#environment) for the complete variable table and [workflow contract Environment](workflow-contract.md#environment) for inheritance and `PATH`. `PF_ROUND` is the step's round — `1` on the step's first entry, advanced by a rewind's re-entry (and, for the gate whose
 verdict routed the rewind, by that verdict); a resume, a crash
 re-dispatch and an owner's answer stay in the round. `PF_STEP` and
 `PF_SPAWN` name the dispatch itself — the step id and the spawn ordinal
@@ -1161,8 +1161,7 @@ commit** (only a merge commit lands a change: a **Rebase and merge** or
 refused by name, and the step puts it to the owner).
 The skipped merge (`steps.<project>.merge.skip: true`) ends the work item
 `published` with the PRs open: nothing landed until a person merges
-([workflows/develop/README.md](../../workflows/develop/README.md),
-"Merging by a person" and "Skipping merge").
+([develop lane](../../workflows/develop/LANE.md), merge step).
 
 `pf workflows --cwd` reports each step's `human_mergeable` and the mapped
 projects' declared modes ([commands](commands.md)).

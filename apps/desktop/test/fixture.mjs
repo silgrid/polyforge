@@ -521,7 +521,7 @@ export function createFixture({ tls, assets } = {}) {
     const mine = [...streams].filter(([id]) => !(debugOptions.dropSelf && id === self)).map(([id, page]) => {
       const channels = [...page.channels.values()];
       const watches = channels.filter(channel => channel.session).length;
-      return { self: id === self, openedAt: page.openedAt, lastWriteAt: now, watches, terminals: channels.length - watches, queuedBytes: 0 };
+      return { self: id === self, openedAt: page.openedAt, lastWriteAt: now, watches, terminals: channels.filter(channel => channel.terminal).length, queuedBytes: 0 };
     });
     const running = [...streams.values()].flatMap(page => [...page.channels.values()].filter(channel => channel.terminal)).length;
     const idle = { dispatching: false, delivering: false, controlling: false, forking: false };
@@ -574,6 +574,10 @@ export function createFixture({ tls, assets } = {}) {
       return json(response, { ok: true }) ?? true;
     }
     if (action === 'watch') {
+      if (Array.isArray(input.topics)) {
+        page.channels.set(name, { topics: input.topics });
+        return json(response, { ok: true }) ?? true;
+      }
       if (eventFailures > 0) {
         eventFailures--;
         return refuse(503, 'Fixture stream unavailable');
@@ -913,7 +917,7 @@ export function createFixture({ tls, assets } = {}) {
         // The call trace records the workstation commands; saving UI state is not one of them.
         if (pathname !== '/api/client-state') calls.push({ method, pathname, type: input?.type, harness: input?.harness, action: input?.action,
           ...(input?.editOf !== undefined ? { editOf: input.editOf } : {}),
-          ...(pathname.startsWith('/api/stream/') ? { session: input?.session, channel: input?.channel } : {}),
+          ...(pathname.startsWith('/api/stream/') ? { session: input?.session, topics: input?.topics, channel: input?.channel } : {}),
           ...(input?.type === 'extension_ui_response' ? { answer: input } : {}) });
         if (offline) return json(response, { error: 'Fixture workstation unavailable' }, 503);
         // The workstation's browser login (service/station.ts, auth.ts): only the session cookie authenticates.
@@ -998,6 +1002,7 @@ export function createFixture({ tls, assets } = {}) {
           }
         }
         if (butler?.route(response, method, pathname, searchParams, input)) return;
+        if (pathname === '/api/inbox' && method === 'GET') return json(response, []);
         if (pathname === '/api/butler' && method === 'GET') return json(response, { rows: [], handoverThreshold: 600_000 });
         if (pathname === '/api/polyforge/cards' && method === 'GET') {
           return json(response, { pfPresent: true, cards: job ? [{ job, goal: '验证桌面工单栏', currentStep: 'build' }] : [] });
@@ -1049,21 +1054,6 @@ export function createFixture({ tls, assets } = {}) {
           const from = Number(searchParams.get('cursor')?.slice(1) ?? 0);
           return json(response, { pairs, items: listed.slice(from, from + size),
             ...(from + size < listed.length ? { nextCursor: `p${from + size}` } : {}) });
-        }
-        // A draft's workflow-author session (station.ts POST /api/sessions): one per draft, made on the first call, its cwd
-        // the workspace; like the host's, it is a session of every session route but never a row of the list.
-        if (pathname === '/api/sessions' && method === 'POST') {
-          if (input?.kind !== 'workflow-author' || !/^[0-9a-f]{16}$/.test(input?.draftId ?? '')) {
-            return json(response, { error: 'Expected {kind: "workflow-author", draftId}.', ok: false, outcome: 'refused' }, 400);
-          }
-          const id = `author-${input.draftId}`;
-          const created = !rows.has(id);
-          if (created) {
-            const now = Date.now();
-            rows.set(id, { id, kind: 'workflow-author', harness: 'pi', cwd: '/fixture/work', context: [], running: false, lastMessageAt: now,
-              counted: 0, seenAt: now, archived: false });
-          }
-          return json(response, { success: true, sessionId: id, harness: 'pi', cwd: '/fixture/work', kind: 'workflow-author', draftId: input.draftId, created });
         }
         if (pathname === '/api/sessions') {
           for (const row of rows.values()) {

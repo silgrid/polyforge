@@ -17,9 +17,10 @@ import {
   projectTakenError, quoteList, readConfigText, RetiredModelSourceReason, StepTiersClass, StepTiersLabel,
   validateConfigForDaemon, type Config, type ConfigClass, type ConfigKey,
 } from '../../../../../packages/settings/src/index.ts';
-import { isWorkspaceKey, type Plan } from '../../../../../packages/workspace/src/index.ts';
-import { DefaultProfile } from '@polyforge/hub';
-import * as gostd from '@polyforge/pf-core/gostd';
+import { isWorkspaceKey } from '../../../../../packages/workspace/src/index.ts';
+import { DefaultProfile, type Plan } from '@polyforge/settings';
+import { diagnosticString } from '@polyforge/kernel';
+import { sortStrings } from '../../shared/response.ts';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import type { EngineTransport } from '../../kernel/op.ts';
@@ -56,7 +57,7 @@ export const configVerb: Verb = {
       case 'validate':
         return runConfigValidate(cli, scope);
     }
-    throw new Error(`config: unknown subcommand ${gostd.goQuote(rest[0]!)} (${SUBCOMMANDS})`);
+    throw new Error(`config: unknown subcommand ${diagnosticString(rest[0]!)} (${SUBCOMMANDS})`);
   },
 };
 
@@ -184,7 +185,7 @@ function listParts(cli: CliContext, sc: ConfigScope) {
     items.push({ key, value, source: src, class: mustClass(key), schema });
   }
   // the [step_tiers] catalog: one item per tier (polyforge#143)
-  for (const tier of [...(v.file.stepTiers?.keys() ?? [])].sort(gostd.compareGo)) {
+  for (const tier of sortStrings([...(v.file.stepTiers?.keys() ?? [])])) {
     if (!listedInScope(sc, StepTiersSection, tier)) continue;
     const name = StepTiersSection + '.' + tier;
     items.push({ key: name, value: v.file.stepTiers!.get(tier), source: 'file', class: StepTiersClass, schema: configSchema(name) });
@@ -235,7 +236,7 @@ async function runConfigList(cli: CliContext, sc: ConfigScope): Promise<void> {
     for (const name of [DefaultKey, ...(v.eff.mapping.projectsOf(ws) ?? [])]) {
       const e = entries?.get(name);
       const src = e?.declared ? 'file' : 'default';
-      w(`[memory_policy.${gostd.goQuote(ws)}.${name}] record = [${quoteList(e?.record ?? [])}] skip = [${quoteList(e?.skip ?? [])}] (source: ${src}, class: ${MemoryPolicyClass})`);
+      w(`[memory_policy.${diagnosticString(ws)}.${name}] record = [${quoteList(e?.record ?? [])}] skip = [${quoteList(e?.skip ?? [])}] (source: ${src}, class: ${MemoryPolicyClass})`);
     }
   }
 }
@@ -279,7 +280,7 @@ async function runConfigValidateSet(cli: CliContext): Promise<void> {
   }
   let hostReason = '';
   try {
-    statSync(gostd.fsPath(set.hostPath));
+    statSync(set.hostPath);
     try {
       validateConfigForDaemon(set.host);
     } catch (err) {

@@ -29,6 +29,68 @@ export function declarations(text: string) {
   return { lines, all, one };
 }
 export type Declarations = ReturnType<typeof declarations>;
+
+export function planDeclarations(body: string, diagnostics: string[]) {
+  const conf = declarations(body);
+  const seen = new Set<string>();
+  let full = false;
+  const reject = (key: string) => {
+    diagnostics.push(`invalid declaration: ${key}`);
+    full = true;
+  };
+  const single = (key: string, value: string, valid: boolean) => {
+    if (seen.has(key)) diagnostics.push(`conf ignores a second ${key}`);
+    else if (!value) diagnostics.push(`conf rejects an empty ${key}`);
+    else if (!valid) diagnostics.push(`conf rejects ${key} '${value}'`);
+    else { seen.add(key); return true; }
+    return false;
+  };
+  const relativePath = (v: string) => !!v && !/\s|^\/|(?:^|\/)\.\.(?:\/|$)/.test(v);
+  const substitution = /^(?:\$\(|`)/;
+  const accepted = conf.lines.filter(([key, value]) => {
+    let keep = true;
+    switch (key) {
+      case 'stack': keep = single(key, value, ['npm', 'python', 'go', 'rust', 'none'].includes(value)); break;
+      case 'audit_prod_level': keep = single(key, value, ['low', 'moderate'].includes(value)); break;
+      case 'e2e_start_threshold': keep = single(key, value, /^\d+$/.test(value) && Number(value) > 0 && Number.isSafeInteger(Number(value))); break;
+      case 'e2e_start_prefix': keep = single(key, value, !substitution.test(value)); break;
+      case 'e2e_runner':
+        keep = single(key, value, !substitution.test(value));
+        if (!keep) reject(key);
+        break;
+      case 'smoke_suite': case 'suite_glob':
+        keep = relativePath(value);
+        if (!keep) reject(key);
+        break;
+      case 'e2e_map': {
+        const parts = value.split('=');
+        keep = parts.length === 2 && parts.every(relativePath);
+        if (!keep) reject(key);
+        break;
+      }
+      case 'check': case 'release_check': case 'check_timeout': case 'check_requires_cmd': case 'check_requires_env': case 'report': case 'heavy': {
+        const name = value.split('|')[0];
+        if (/^audit(?:-|$)/.test(name)) {
+          diagnostics.push(key === 'check' || key === 'release_check'
+            ? `conf rejects check name '${name}' (reserved for the engine's dependency-audit gate)`
+            : `conf ignores ${key} for '${name}'`);
+          keep = false;
+        }
+        break;
+      }
+      case 'fast_gate': case 'full_command': case 'scoped_command': case 'go_harness': case 'forced_full':
+      case 'exclude': case 'module_root': case 'group': break;
+      default:
+        if (!/^(?:component|epic_(?:files|units|components)|env_(?:tool|umask)|host_requires|micro_(?:check|path)|handoff_(?:rule|rule_off|check|exempt)|golden_path|relax_path|test_glob|not_runnable_rule|base_setup|runner|rerun|full_parallel)$/.test(key)) {
+          diagnostics.push(`conf ignores unknown key ${key}`);
+        }
+        return true;
+    }
+    return keep;
+  });
+  conf.lines.splice(0, conf.lines.length, ...accepted);
+  return { conf, full };
+}
 export type Scope = {
   root: string; files: string[]; paths: string[]; conf: Declarations; stack: string;
   diagnostics: string[]; full: boolean;
@@ -58,9 +120,10 @@ function globs(file: string, s: Scope, required = true) {
 export function goScope(s: Scope) {
   const { files, conf, root, paths } = s;
   const harness = conf.one('go_harness');
-  const module = /^module\s+([^\s]+)/m.exec(text(root, 'go.mod'))?.[1];
+  const module = /^module\s+["`]?([^\s"`]+)/m.exec(text(root, 'go.mod'))?.[1];
   if (!module) { s.full = true; s.diagnostics.push('cannot read go.mod'); }
   const packages = new Set<string>();
+  const available = new Set(files.filter(f => f.endsWith('.go')).map(dirname));
   const reverse = new Map<string, Set<string>>();
   const tests = new Map<string, Set<string>>();
   const acceptance = new Set<string>();
@@ -71,9 +134,16 @@ export function goScope(s: Scope) {
     const e2e = harness && (dir === dirname(harness) || dir.startsWith(dirname(harness) + '/'));
     if (!e2e) {
       packages.add(dir);
-      for (const [, imp] of body.matchAll(/^\s*(?:import\s+)?(?:[\w.]+\s+)?"([^"]+)"/gm)) {
-        if (imp.startsWith(module + '/')) edge(reverse, imp.slice(module!.length + 1), dir);
-        if (imp === module) edge(reverse, '.', dir);
+      if (module) for (const [, block] of body.matchAll(/^\s*import\s+(\([^)]*\)|[^\n]+)/gm)) {
+        for (const [, imp] of block.matchAll(/(?:^|[\s(])["`]([^"`\n]+)["`]/g)) {
+          if (imp !== module && !imp.startsWith(module + '/')) continue;
+          const dep = imp === module ? '.' : imp.slice(module.length + 1);
+          if (!available.has(dep)) {
+            s.full = true;
+            s.diagnostics.push(`go list failed: no required module provides package ${imp}; falling back to the full tier`);
+          }
+          edge(reverse, dep, dir);
+        }
       }
     }
     if (!test) continue;
@@ -84,7 +154,14 @@ export function goScope(s: Scope) {
       else edge(tests, dir, name);
     }
   }
-  const dirs = closure(paths.filter(p => !doc(p)).map(dirname), reverse).filter(d => packages.has(d));
+  const owners = new Set<string>();
+  for (const path of paths) {
+    if (doc(path)) continue;
+    let dir = dirname(path);
+    while (!available.has(dir) && dir !== '.') dir = dirname(dir);
+    if (packages.has(dir)) owners.add(dir);
+  }
+  const dirs = closure([...owners], reverse).filter(d => packages.has(d));
   const pkg = (dir: string) => dir === '.' ? '.' : `./${dir}`;
   const cmd = 'GOWORK=off go test -count=1';
   const commands = dirs.length ? [`${cmd} ${dirs.map(pkg).join(' ')}`] : [];
@@ -93,11 +170,15 @@ export function goScope(s: Scope) {
   return commands;
 }
 
-export function suites(s: Scope) {
+export function suites(s: Scope, scripts: Record<string, string>) {
   const { stack, conf, files, root, paths } = s;
   const defaults = stack === 'npm' ? /^e2e\/[^/]*\.mjs$/ : stack === 'python' ? /^(tests\/)?e2e\/(.*\/)?(test_.*|.*_test)\.py$/ : /^tests\/[^/]+\.rs$/;
   const patterns = conf.all('suite_glob');
-  const candidates = files.filter(f => patterns.length ? patterns.some(g => matches(g, f)) : defaults.test(f));
+  const runner = conf.one('e2e_runner');
+  const words = runner?.split(/\s+/) ?? [];
+  if (words[0] === 'npm' && words[1] === 'run') words.push(...(scripts[words[2]] ?? '').split(/\s+/));
+  const targets = new Set(words.map(word => word.replace(/^\.\//, '')));
+  const candidates = files.filter(f => !targets.has(f) && (patterns.length ? patterns.some(g => matches(g, f)) : defaults.test(f)));
   const edges = new Map<string, Set<string>>();
   const visited = new Set<string>();
   function scan(f: string) {
@@ -114,24 +195,32 @@ export function suites(s: Scope) {
     }
   }
   for (const file of candidates) scan(file);
-  const runner = conf.one('e2e_runner');
-  const all = candidates.filter(f => !edges.has(f) && !runner?.split(/\s+/).includes(f));
-  const coverage = new Map(all.map(f => [f, globs(f, s)]));
+  const coverage = new Map<string, string[]>();
   for (const line of conf.all('e2e_map')) {
-    const [pattern, file, extra] = line.split('=');
-    if (!coverage.has(file) || !pattern || extra !== undefined) { s.full = true; s.diagnostics.push(`carries: invalid e2e_map ${line}`); }
-    else coverage.get(file)!.push(pattern);
+    const [pattern, file] = line.split('=');
+    if (!candidates.includes(file)) { s.full = true; s.diagnostics.push(`carries: invalid e2e_map ${line}`); }
+    else coverage.set(file, [...coverage.get(file) ?? [], pattern]);
   }
+  for (const file of candidates) {
+    if (coverage.has(file)) continue;
+    const patterns = globs(file, s, !edges.has(file));
+    if (patterns.length || !edges.has(file)) coverage.set(file, patterns);
+  }
+  const all = [...coverage.keys()].sort();
   const selected = new Set<string>();
   const uncovered: string[] = [];
   for (const path of paths) {
     const imported = closure([path], edges);
     const hit = all.filter(f => imported.includes(f) || coverage.get(f)!.some(g => matches(g, path)));
     for (const item of hit) selected.add(item);
-    if (!hit.length && !doc(path)) uncovered.push(path);
+    if (all.length && !hit.length && !doc(path)) uncovered.push(path);
   }
   const smoke = conf.all('smoke_suite');
   if (smoke.some(f => !all.includes(f))) { s.full = true; s.diagnostics.push('carries: invalid smoke_suite'); }
+  for (const path of uncovered) {
+    s.diagnostics.push(`carries: changed path ${path} is covered by no carries: declaration`);
+    if (!smoke.length) s.full = true;
+  }
   function commands(names: string[], light: boolean) {
     if (!names.length) return [];
     const threshold = Number(conf.one('e2e_start_threshold'));
@@ -180,10 +269,15 @@ export function sourceTests(s: Scope) {
       for (const mod of modules) if (body.includes(`crate::${modPath(mod)}`)) edge(uses, mod, file);
     }
     const lib = closure(['src/lib.rs'], tree), bin = closure(['src/main.rs'], tree);
+    const manifest = text(root, 'Cargo.toml').split(/^\s*\[package\]\s*$/m)[1]?.split(/^\s*\[/m)[0];
+    const crate = /^\s*name\s*=\s*['"]([\w-]+)['"]/m.exec(manifest ?? '')?.[1].replaceAll('-', '_');
     const filters = { lib: new Set<string>(), bins: new Set<string>() };
     for (const file of paths.filter(f => f.endsWith('.rs') && !f.startsWith('tests/'))) {
-      const tests = closure([file], uses).filter(f => /#\[(test|cfg\(test\))\]/.test(source.get(f) ?? ''));
-      if (file === 'src/lib.rs' || file === 'src/main.rs' || (!lib.includes(file) && !bin.includes(file)) || !tests.length) {
+      const affected = closure([file], uses);
+      const tests = affected.filter(f => /#\[(test|cfg\(test\))\]/.test(source.get(f) ?? ''));
+      const external = crate && modules.some(f => f.startsWith('tests/') && affected.some(mod =>
+        new RegExp(`\\b${crate}::${modPath(mod)}\\b`).test(source.get(f)!)));
+      if (file === 'src/lib.rs' || file === 'src/main.rs' || (!lib.includes(file) && !bin.includes(file)) || (!tests.length && !external)) {
         s.full = true;
         s.diagnostics.push(`Cannot narrow Rust tests for ${file}`);
       } else for (const test of tests) filters[lib.includes(file) ? 'lib' : 'bins'].add(modPath(test) + '::');

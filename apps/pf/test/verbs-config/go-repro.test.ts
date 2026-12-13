@@ -127,7 +127,7 @@ test('TestConfigSetNotifiesDaemonAfterReleasingTheWriterFlock (the F16 lock dir 
   assert.equal(r.stdout, 'claude_bin: applied (live)\n');
 });
 
-test('TestConfigSetWritesPolicyTables (summarize.* are unknown keys, dev.30 D4)', T, async () => {
+test('config set writes policy tables and rejects removed summarize keys', T, async () => {
   const { env, ws, cfg } = await w22();
   const set = (...a: string[]) => runPf(['--config', cfg, 'config', 'set', ...a], env);
   const before = readFileSync(cfg, 'utf8');

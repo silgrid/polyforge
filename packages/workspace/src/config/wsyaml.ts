@@ -35,18 +35,21 @@
 // without its `pf config migrate` pointer: that verb is deleted with it
 // (dev.29 C8-3).
 
+import { TaskKey } from '@polyforge/settings';
 import { readFileSync } from 'node:fs';
 import { DefaultKey, Decoder, YAMLError, decodeBool, decodeString, MappingNode, SequenceNode, ScalarNode, AliasNode, type Node } from '@polyforge/kernel';
-import { ParamName, ParamNameSrc, RetiredHarnessHint, paramValueProblem, type Lane, type LaneSet } from '../../../pf-core/src/workflow/index.ts';
-import { normalizeCandidate } from '../../../workitem/src/config/candidate.ts';
-import { compareGo, encodeGoString, fsPath, goQuote } from '../../../pf-core/src/gostd/text.ts';
-import { join } from '../../../pf-core/src/gostd/filepath.ts';
-import { isNotExist, readFileError } from '../../../pf-core/src/gostd/oserr.ts';
+import { join } from 'node:path';
+import { diagnosticString as goQuote, errorText } from '@polyforge/kernel';
+import type { LaneHeader } from '@polyforge/contract';
+import { normalizeCandidate } from '@polyforge/contract/host';
+import { paramValueProblem } from '../service/param.ts';
+
+const ParamName = /^[a-z][a-z0-9_]{0,63}$/;
+const RetiredHarnessHint = 'the `harness` key was removed — move it into each model candidate\'s prefix, e.g. [claude:claude-opus-5-5, pi:example-gateway/model-a]';
 
 /** The workspace-level defaults file every consumer reads. */
 export const FileName = '.polyforge.yaml';
-/** The bundle-less step id of the one-shot task agent. */
-export const TaskKey = 'task';
+
 /** The retired section of per-project tier lists (parsed, never read; doctor warns). */
 export const TiersKey = 'tiers';
 /** The removed section of the daemon's automatic batch trigger. */
@@ -112,17 +115,18 @@ export function loadWorkspaceYAML(workspaceRoot: string): WorkspaceConfig | null
   const path = pathFor(workspaceRoot);
   let raw: Buffer;
   try {
-    raw = readFileSync(fsPath(path));
+    raw = readFileSync(path);
   } catch (err) {
-    if (isNotExist(err)) return null;
-    throw new WorkspaceError(path, `unreadable: ${readFileError(path, err).message}`);
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') return null;
+    throw new WorkspaceError(path, `unreadable: ${code === 'EISDIR' ? `read ${path}: is a directory` : errorText(err)}`);
   }
   return loadWorkspaceYAMLBytes(raw, path);
 }
 
 /** LoadBytes: Load over proposed bytes (a string is taken as a Go string). */
 export function loadWorkspaceYAMLBytes(raw: Uint8Array | string, path: string): WorkspaceConfig | null {
-  const bytes = typeof raw === 'string' ? encodeGoString(raw) : raw;
+  const bytes = typeof raw === 'string' ? Buffer.from(raw) : raw;
   const r = parse(bytes);
   if (r.reason !== '') throw new WorkspaceError(path, r.reason);
   return r.cfg;
@@ -251,7 +255,7 @@ function parse(raw: Uint8Array): { cfg: WorkspaceConfig | null; reason: string }
 export function projectKeys(c: WorkspaceConfig | null): string[] | null {
   if (c === null) return null;
   const seen = new Set<string>([...(c.models?.keys() ?? []), ...(c.tiers?.keys() ?? [])]);
-  return [...seen].sort(compareGo);
+  return [...seen].sort();
 }
 
 function tiersSection(n: Node): Parsed<Map<string, Map<string, string[]>>> {
@@ -357,7 +361,7 @@ function paramValues(n: Node, where: string): Parsed<Map<string, string>> {
   const out = new Map<string, string>();
   for (const kv of keys.value!) {
     const p = where + '.' + kv.key;
-    if (!ParamName.test(kv.key)) return fail(`${p}: ${goQuote(kv.key)} is not a param name (${ParamNameSrc})`);
+    if (!ParamName.test(kv.key)) return fail(`${p}: ${goQuote(kv.key)} is not a param name (${ParamName.source})`);
     if (kv.val.kind !== ScalarNode || kv.val.tag !== '!!str') return fail(p + ': must be a string (quote it)');
     const why = paramValueProblem(kv.val.value);
     if (why !== '') return fail(p + ': ' + why);
@@ -431,26 +435,19 @@ function legacyReason(root: Node): string {
   return parts.join(', ') + ' moved to cli.toml and is no longer read from the workspace yaml';
 }
 
-/**
- * StaleKeys: the per-step keys of cfg no lane of the set carries (nor
- * default/task), sorted, as `steps.<project>.<key>`; a param a lane of the
- * set does not declare on a step it carries as
- * `steps.<project>.<key>.params.<name>`. An unreadable lane root is the
- * set's error (thrown).
- */
-export function staleKeys(cfg: WorkspaceConfig | null, set: LaneSet): string[] | null {
+export function staleKeys(cfg: WorkspaceConfig | null, headers: readonly LaneHeader[]): string[] | null {
   if (cfg === null) return null;
-  const s = set.stepIDs();
-  if (s.error !== null) throw s.error;
-  const steps = s.ids ?? new Set<string>();
-  const d = set.declaredParams();
-  if (d.error !== null) throw d.error;
-  const declared = d.params ?? new Map<string, Set<string>>();
+  const declared = new Map<string, Set<string>>();
+  for (const lane of headers) for (const { id } of lane.steps) {
+    const params = declared.get(id) ?? new Set<string>();
+    for (const name of Object.keys(lane.params ?? {})) params.add(name);
+    declared.set(id, params);
+  }
   const seen = new Set<string>();
   const stale: string[] = [];
   const note = (project: string, key: string) => {
     const name = `steps.${project}.${key}`;
-    if (!bundlelessKey(key) && !steps.has(key) && !seen.has(name)) {
+    if (!bundlelessKey(key) && !declared.has(key) && !seen.has(name)) {
       seen.add(name);
       stale.push(name);
     }
@@ -460,7 +457,7 @@ export function staleKeys(cfg: WorkspaceConfig | null, set: LaneSet): string[] |
   for (const [project, keys] of cfg.by ?? []) for (const key of keys.keys()) note(project, key);
   for (const [project, keys] of cfg.params ?? []) {
     for (const [key, values] of keys) {
-      if (!steps.has(key)) {
+      if (!declared.has(key)) {
         note(project, key);
         continue;
       }
@@ -469,33 +466,28 @@ export function staleKeys(cfg: WorkspaceConfig | null, set: LaneSet): string[] |
       }
     }
   }
-  return stale.sort(compareGo);
+  return stale.sort();
 }
 
 /** SkippedSteps: the lane's steps the project switches off (only steps the lane declares skippable), in lane order. */
-export function skippedSteps(cfg: WorkspaceConfig | null, lane: Lane | null, project: string): string[] | null {
+export function skippedSteps(cfg: WorkspaceConfig | null, lane: LaneHeader | null, project: string): string[] | null {
   if (cfg === null || lane === null) return null;
   const out: string[] = [];
-  for (const st of lane.steps) if (st.skippable && cfg.skip?.get(project)?.get(st.id) === true) out.push(st.id);
+  for (const st of lane.steps) if (cfg.skip?.get(project)?.get(st.id) === true) out.push(st.id);
   return out.length === 0 ? null : out;
 }
 
-/**
- * HumanMergeSteps: per step of lane the project's `by` declares, the mode —
- * only where the lane declares the step human_mergeable; a `by` on a step
- * the lane carries without it is the refusal reason.
- */
-export function humanMergeSteps(cfg: WorkspaceConfig | null, lane: Lane | null, project: string): { modes: Map<string, string> | null; reason: string } {
+export function humanMergeSteps(cfg: WorkspaceConfig | null, lane: LaneHeader | null, project: string): { modes: Map<string, string> | null; reason: string } {
   const by = cfg?.by?.get(project);
   if (cfg === null || lane === null || by === undefined) return { modes: null, reason: '' };
   let modes: Map<string, string> | null = null;
   for (const st of lane.steps) {
     const mode = by.get(st.id);
     if (mode === undefined) continue;
-    if (!st.humanMergeable) {
+    if (st.run !== 'tool:merge') {
       return {
         modes: null,
-        reason: `steps.${project}.${st.id}.by: the ${lane.name} lane declares no \`human_mergeable: true\` on step \`${st.id}\`, so it cannot take the human mode — remove the by key or run the work item on a lane that declares it`,
+        reason: `steps.${project}.${st.id}.by: the ${lane.lane} lane declares no \`tool:merge\` on step \`${st.id}\`, so it cannot take the human mode — remove the by key or run the work item on a lane that declares it`,
       };
     }
     modes ??= new Map();

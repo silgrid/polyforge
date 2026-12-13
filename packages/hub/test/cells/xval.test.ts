@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { asPfError } from '@polyforge/kernel';
 import {
@@ -17,7 +17,7 @@ import {
   EffectiveFile,
   IdentityFile,
   MachineKeyFile,
-  exclusiveCreate,
+  laneBind,
   identityMismatch,
   loadOrCreateMachineKey,
   readChosenRole,
@@ -29,7 +29,7 @@ import {
   writeEffective,
   writeIdentity,
 } from '../../src/cells/index.ts';
-import { keyUserHub, realHub, tempDir, testHubContext } from './harness.ts';
+import { keyUserHub, realHub, tempDir, testHubContext, writeLane } from './harness.ts';
 
 const T = { timeout: 120_000 };
 const TABLE = fileURLToPath(new URL('../../../../conformance/tables/e5-cell-xval-vectors.json', import.meta.url));
@@ -143,15 +143,12 @@ test('the Cell state-dir files, refusal texts and the exclusive body are Go\'s b
   // the exclusive create's forwarded body, over the lanes Go read
   const workflows = join(dir, 'workflows');
   for (const [name, files] of Object.entries(V.lanes)) {
-    for (const [rel, text] of Object.entries(files)) {
-      mkdirSync(dirname(join(workflows, name, rel)), { recursive: true });
-      writeFileSync(join(workflows, name, rel), text);
-    }
+    writeLane(workflows, name, Object.values(files).some(text => /^exclusive: true$/m.test(text)));
   }
   const { core } = testHubContext({ dataDir: join(dir, 'cell'), workflowsDir: workflows });
   assert.equal(out.exclusive.length, V.request.exclusive_cases.length);
   for (const [i, c] of V.request.exclusive_cases.entries()) {
-    assert.equal(Buffer.from(exclusiveCreate(core, c.method, c.path, Buffer.from(c.body))).toString('utf8'), out.exclusive[i], `exclusive ${i}: ${c.body}`);
+    assert.equal(Buffer.from(await laneBind(core, c.method, c.path, Buffer.from(c.body))).toString('utf8'), out.exclusive[i], `exclusive ${i}: ${c.body}`);
   }
 
   // verify-key (the brief's red-green slice): the code and the detail Go answered, against a hub with the same users

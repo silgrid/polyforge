@@ -11,15 +11,13 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { repoRoot } from '../../contract/scripts/gen-contract.ts';
 import {
   StepLeafModels, StepLeafParams, editStepsYAML, isWorkspaceKey, leafName, parseModelList, parseStepKey, quotedList,
   stepLeafValue, stepValue, type StepKey,
 } from '../src/config/yamledit.ts';
 
 type Json = any;
-const V: Json = JSON.parse(readFileSync(join(repoRoot, 'conformance', 'tables', 'b2-yamledit-vectors.json'), 'utf8'));
+const V: Json = JSON.parse(readFileSync(new URL('../../../conformance/tables/b2-yamledit-vectors.json', import.meta.url), 'utf8'));
 
 const q = (s: unknown): string => JSON.stringify(s);
 /** A refusal with a YAML syntax error's text cut (npm yaml words them; a typed decode's "unmarshal errors" stays). */

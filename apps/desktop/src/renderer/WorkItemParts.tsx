@@ -5,7 +5,7 @@ import { prepFailure, prepRequest, ReadyButton } from './PrepReady.tsx';
 import type { TranscriptSource } from './StepTranscript.tsx';
 import { Button, ErrorDetail, toast } from '@polyforge/ui/kit/components';
 import type { DispatchClient } from './WorkStepPreview.tsx';
-import { listWorkflows } from './workflow-client.ts';
+import { availableLanes } from './lanes.ts';
 
 // The work item parts the 运行态 panel shows as well as the work page. They live apart from WorkItemsView.tsx so that
 // the first screen, which carries the panel, does not pull the work page's own chunk in with them.
@@ -57,8 +57,8 @@ export function transcriptSource(wi: string, profile: string, workspace: string 
  * (`suggested`: the lane its analysis named, '' none) is confirmed with a lane, the suggested one unless the person picks
  * another; the lane is bound in the same write.
  */
-export function PrepDecision({ wi, profile, workspace, aiStarted, onDecided, suggested, asks }: {
-  wi: string; profile: string; workspace?: string; aiStarted: boolean; onDecided: () => void; suggested?: string;
+export function PrepDecision({ wi, profile, project, workspace, aiStarted, onDecided, suggested, asks }: {
+  wi: string; profile: string; project: string; workspace?: string; aiStarted: boolean; onDecided: () => void; suggested?: string;
   asks?: readonly { trigger: string; text: string }[];
 }) {
   const [text, setText] = useState('');
@@ -73,12 +73,12 @@ export function PrepDecision({ wi, profile, workspace, aiStarted, onDecided, sug
     if (!choosing || !workspace) return;
     const controller = new AbortController();
     // the lanes a person may pick instead: this host's installed lanes, then the workspace's own
-    listWorkflows(workspace, controller.signal).then(list => {
+    availableLanes(workspace, project, controller.signal).then(list => {
       if (controller.signal.aborted) return;
-      setNames([...new Set([...list.builtin.map(row => row.name), ...list.local.map(row => row.name)])]);
+      setNames(list.map(row => row.name));
     }, () => undefined);
     return () => controller.abort();
-  }, [choosing, workspace, profile]);
+  }, [choosing, workspace, profile, project]);
   const blocked = (aiStarted && !approve) || (choosing && !lane);
   async function answer() {
     setState({ sending: 'answer' });

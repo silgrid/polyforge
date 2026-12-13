@@ -18,7 +18,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/silgrid/polyforge/internal/common/api"
-	"github.com/silgrid/polyforge/internal/common/workflow"
 )
 
 // WIManager is the work-item state machine.
@@ -71,13 +70,8 @@ type CreateRequest struct {
 	// single writer connection, so two racing creators never both commit:
 	// a lane's `exclusive: true`, stated by the caller because only the
 	// work machine's daemon knows the lane set (its proxy sets it).
-	Exclusive bool `json:"exclusive"`
-	// LanePin (polyforge#286 dev.31, the workflow registry) pins the
-	// work item's lane at create: it names bundle_name and has the shape
-	// checkLanePinTx accepts. Ignored on a
-	// store without the registry's schema (RegistryPresent), as an older
-	// AIHub ignores the unknown key.
-	LanePin *api.LanePin `json:"lane_pin"`
+	Exclusive bool         `json:"exclusive"`
+	LanePin   *api.LanePin `json:"lane_pin"`
 	// Status is the status a create files: "" or draft, or ready — only
 	// for the butler's create (Source butler) with a bundle_name.
 	Status string `json:"status"`
@@ -496,9 +490,6 @@ func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 	}
 
 	pin := req.LanePin
-	if !m.db.RegistryPresent() {
-		pin = nil
-	}
 	if pin != nil {
 		if err := checkLanePinTx(tx, bundleName, pin); err != nil {
 			return nil, false, err
@@ -678,16 +669,7 @@ func (m *WIManager) Get(idOrSlug string, opts GetOptions) (*WIView, error) {
 const wiSelectCols = `SELECT w.id, w.seq, w.project_id, p.name, w.goal, w.content, w.parent_id,
 	w.status, w.priority, w.milestone, w.labels, w.attrs, w.reporter, w.assignee, w.waiting_on,
 	w.bundle_name, w.created_at, w.updated_at, w.closed_at,
-	w.session_fingerprint, w.session_machine, w.session_started_at, w.clean_pause, w.source, w.repo_inventory`
-
-// wiSelect is wiSelectCols with the lane pin: NULL on a store without the
-// registry's schema (transition code, deleted with RegistryPresent).
-func (db *DB) wiSelect() string {
-	if !db.RegistryPresent() {
-		return wiSelectCols + `, NULL`
-	}
-	return wiSelectCols + `, w.lane_pin`
-}
+	w.session_fingerprint, w.session_machine, w.session_started_at, w.clean_pause, w.source, w.repo_inventory, w.lane_pin`
 
 const wiFrom = ` FROM work_items w JOIN projects p ON p.id=w.project_id`
 
@@ -737,7 +719,7 @@ func nullStringPtr(v sql.NullString) *string {
 // load reads one work item view: the row (work item, session block and
 // inventory in one read) plus its waiting_for list.
 func (m *WIManager) load(id string) (*WIView, error) {
-	v, err := scanWorkItem(m.db.QueryRow(m.db.wiSelect()+wiFrom+` WHERE w.id=?1`, id).Scan)
+	v, err := scanWorkItem(m.db.QueryRow(wiSelectCols+wiFrom+` WHERE w.id=?1`, id).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, Fail(api.ErrCoreNotFound, "", "work item %s", id)
 	}
@@ -1056,7 +1038,7 @@ func (m *WIManager) PatchJudged(idOrSlug string, fields map[string]json.RawMessa
 			"repo_inventory is frozen at create (no UPDATE path); cancel and re-create the work item to change it")
 	}
 	for k := range fields {
-		if !patchableFields[k] || (k == "lane_pin" && !m.db.RegistryPresent()) {
+		if !patchableFields[k] {
 			return nil, Fail(api.ErrCoreBadInput, "IMMUTABLE", "field %q is not patchable", k)
 		}
 	}
@@ -1228,7 +1210,7 @@ func (m *WIManager) PatchJudged(idOrSlug string, fields map[string]json.RawMessa
 		args = append(args, name)
 		// a renamed or unbound lane drops the old lane's pin unless the
 		// same PATCH pins the new one
-		if m.db.RegistryPresent() && !pinPatched && name != bundle {
+		if !pinPatched && name != bundle {
 			sets = append(sets, "lane_pin=NULL")
 		}
 		bundle = name
@@ -1779,7 +1761,7 @@ func (m *WIManager) List(f ListFilters) ([]WIView, string, error) {
 		// Nothing readable anywhere: the empty page, no query.
 		return []WIView{}, "", nil
 	}
-	q := m.db.wiSelect() + wiFrom + ` WHERE 1=1`
+	q := wiSelectCols + wiFrom + ` WHERE 1=1`
 	var args []any
 	if f.Project != "" {
 		q += ` AND (p.name=? OR p.id=?)`
@@ -2025,7 +2007,7 @@ func SummaryOf(v WIView, children int) api.WorkItemSummary {
 		CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, ClosedAt: v.ClosedAt,
 		SessionFingerprint: v.SessionFingerprint, SessionMachine: v.SessionMachine,
 		SessionStartedAt: v.SessionStartedAt, LeaseProjection: v.LeaseProjection,
-		WaitingFor: v.WaitingFor, ContentFacts: workflow.ContentFactsOf(content), ChildCount: children,
+		WaitingFor: v.WaitingFor, ContentFacts: api.ContentFactsOf(content), ChildCount: children,
 	}
 }
 

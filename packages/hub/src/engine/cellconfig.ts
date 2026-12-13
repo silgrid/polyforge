@@ -6,8 +6,7 @@
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { defaultMaxConcurrentJobs, type Config, type Plan } from '../../../settings/src/index.ts';
-import { DefaultProfile } from '../config/cellcfg.ts';
-import { hubDir, HubsDirName } from '../../../workspace/src/layout/index.ts';
+import { DefaultProfile } from '@polyforge/settings';
 import { assembleHubIdentity } from '../cells/index.ts';
 
 /** The execution-disabled reason a Cell reports when it maps no workspace. */
@@ -119,7 +118,7 @@ export async function hubConfig(base: HubBase, inp: HubBuildInput): Promise<HubC
   let server = c.server;
   let apiKey = c.apiKey;
   let claudeBin = c.claudeBin;
-  const dataDir = hubDir(inp.hostRoot, inp.profile);
+  const dataDir = join(inp.hostRoot, 'cells', inp.profile);
   if (named) {
     // a named Cell's knobs come from its own file only
     supervision.stepTimeoutMs = Number(c.daemon.stepTimeout / 1_000_000n);
@@ -167,7 +166,7 @@ export async function hubConfig(base: HubBase, inp: HubBuildInput): Promise<HubC
     fileAPIKey: id.fileAPIKey,
     claudeBin,
     dataDir,
-    harnessRoot: inp.harnessRoot !== '' ? join(inp.harnessRoot, HubsDirName, inp.profile) : '',
+    harnessRoot: inp.harnessRoot !== '' ? join(inp.harnessRoot, 'cells', inp.profile) : '',
     supervision,
     operatorAgentDir,
     operatorAgentDirExplicit,

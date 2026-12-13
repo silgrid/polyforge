@@ -88,11 +88,11 @@ func w174SortedIDs(ids ...string) []string {
 	return ids
 }
 
-// TestW174SplitAttrsRoundTrip: file create's --attr pair and queue's
+// TestSplitAttrsRoundTrip: file create's --attr pair and queue's
 // --attr filter share one shape — the ticket the pair filed is the one
 // (and only the ones) the same pair filters back, and the stored attrs
 // carry no flat dotted key.
-func TestW174SplitAttrsRoundTrip(t *testing.T) {
+func TestSplitAttrsRoundTrip(t *testing.T) {
 	inst := w140Setup(t, w174Project)
 	if _, err := inst.client.CreateProject(aihubclient.ProjectCreateRequest{
 		Name: w174Other, Description: "w174 elsewhere",

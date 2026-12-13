@@ -497,23 +497,6 @@ export class PiWeb {
     return { id: response.sessionId, harness, cwd, title: '新会话', archived: false, workspace: null, general: false };
   }
 
-  /**
-   * The draft's workflow-author session (station.ts POST /api/sessions): the same one on every call, made on the first. A
-   * refusal (`outcome: 'refused'`: the draft or its workspace is gone, Pi is unavailable) made nothing.
-   */
-  async authorSession(draftId: string): Promise<Session> {
-    let response: Record<string, unknown>;
-    try {
-      response = await this.json('/api/sessions', 'POST', { kind: 'workflow-author', draftId });
-    } catch (error) {
-      throw writeFailure(error);
-    }
-    if (response.success !== true || !validId(response.sessionId) || response.harness !== 'pi' || response.draftId !== draftId ||
-        typeof response.cwd !== 'string' || !response.cwd.trim()) {
-      throw new Error('主机未确认草稿的 AI 对话。');
-    }
-    return { id: response.sessionId, harness: 'pi', cwd: response.cwd, title: '工作流编辑对话', archived: false, workspace: null, general: false };
-  }
 
   async butlerSession(cell: string, project: string): Promise<Session> {
     const rows = await this.json('/api/butler');

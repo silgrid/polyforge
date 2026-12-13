@@ -16,12 +16,12 @@ import { createHash } from 'node:crypto';
 import { diagnosticString as quoted } from '@polyforge/kernel';
 import { stepInput, trimSpace } from '../request.ts';
 import { AihubError, AihubTransportError } from '@polyforge/hub';
-import { type GoRawJSON } from '../../../kernel/src/index.ts';
+import { type GoRawJSON } from '@polyforge/kernel';
 import { ERROR_CODES, type api, compact, runnotes } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, answerJSON } from '@polyforge/contract/host';
-import { stepRound, type StepCall } from './stepcall.ts';
+import { type StepCall } from './stepcall.ts';
 import type { StepHub } from './types.ts';
 
 interface AddArgs {
@@ -101,7 +101,7 @@ export async function noteVerb(sc: StepCall, verb: string, raw: GoRawJSON | unde
       const title = trimSpace(a.title ?? '');
       if (title === '' || /[\r\n]/.test(title)) return answerError(ERROR_CODES.ErrDaemonBadInput, 'note: --title is one non-empty line');
       const text: Required<AddArgs> = { kind, title, body: a.body ?? '', evidence: a.evidence ?? '' };
-      const round = stepRound(sc.ex, sc.j.step);
+      const round = sc.j.attempt;
       const req: api.RunNoteAdd = {
         ...text,
         step: sc.j.step,

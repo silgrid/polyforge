@@ -43,7 +43,7 @@ test('empty launcher opens native setup, confirms the SSH fingerprint and offers
     await entry.click({ timeout: 3000 });
     const dialog = page.getByRole('dialog', { name: '远程 Linux 原生主机' });
     await expect(dialog).toBeVisible();
-    await dialog.getByRole('button', { name: '显示客户端公钥' }).click();
+    await dialog.getByRole('button', { name: '显示应用公钥' }).click();
     await expect(dialog.getByText('ssh-ed25519 synthetic-public-key')).toBeVisible();
     await dialog.getByLabel('SSH 地址').fill('fixture.example.invalid');
     await dialog.getByRole('button', { name: '通过 SSH 连接' }).click();

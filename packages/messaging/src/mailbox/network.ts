@@ -11,7 +11,7 @@ export type MailNetwork = {
 
 type Group = { id: string; kind: string; name: string; last_seq: number };
 type Page = { messages: { seq: number; text: string }[] };
-type Envelope = Project & Content & { from: Address; to: Address; id: string; at: string };
+type Envelope = Project & Content & { from: Address; by?: string; to: Address; id: string; at: string };
 
 export function split(address: Address) {
   const [dest, machine, ...extra] = address.split('@');
@@ -60,8 +60,8 @@ export function transport(resolve: (scope: Project) => MailNetwork | undefined) 
     }
     const { machine, client } = network;
     if (target === machine) return false;
-    const { id, at, text, ref, options } = message;
-    const envelope: Envelope = { hub: scope.hub, project: scope.project, id, at, text, ref, options,
+    const { id, at, text, ref, options, by } = message;
+    const envelope: Envelope = { hub: scope.hub, project: scope.project, id, at, text, ref, options, by,
       from: `${from}@${machine}`, to: `${dest}@${target}` };
     const wire = JSON.stringify(envelope);
     if (Buffer.byteLength(wire) > 4096) throw new PfError('CORE-413', 'Message exceeds AIHub text limit.');

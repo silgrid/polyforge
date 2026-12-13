@@ -2,7 +2,7 @@
 // leans on — the env, a config file, the engine socket, stdout/stderr and the exit code — with no Go and no
 // TS pf. `fake-pf echo <word>`: GET /profiles, POST /echo {"word":<word>} on PF_DAEMON_SOCKET, print the
 // answer, the config file's first line and HOME; `fake-pf fail`: an envelope on stderr, exit 1;
-// `fake-pf tree`: print the working directory, lanes/a/workflow.yaml and the symlink cur under it, whether
+// `fake-pf tree`: print the working directory, lanes/a/LANE.md and the symlink cur under it, whether
 // out.txt is there (then write it), PF_PROFILE, and GET /profiles on PF_DAEMON_SOCKET.
 
 import { request } from 'node:http';
@@ -29,7 +29,7 @@ async function main(argv: string[]): Promise<number> {
   }
   const sock = process.env.PF_DAEMON_SOCKET ?? '';
   if (verb === 'tree') {
-    const out = [`cwd ${process.cwd()}`, `yaml ${readFileSync('lanes/a/workflow.yaml', 'utf8').trim()}`];
+    const out = [`cwd ${process.cwd()}`, `lane ${JSON.stringify(readFileSync('lanes/a/LANE.md', 'utf8'))}`];
     let link = '-';
     try {
       link = readlinkSync('cur');

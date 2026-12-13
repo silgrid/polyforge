@@ -1,4 +1,5 @@
 // carries: workflows/_shared/scripts/*, .polyforge/verify-scope.conf, test/testdata/light-replay/*
+// carries: packages/execution/src/tools/plan.ts, packages/execution/src/tools/scope.ts
 
 package test
 
@@ -172,7 +173,27 @@ func w111lrReplayMods(t *testing.T, wt, base, root string, paths []string, mods 
 	if root != "" {
 		dir = filepath.Join(wt, filepath.FromSlash(root))
 	}
-	return w111scRun(t, dir, "--light", "--base", base)
+	plan := projectPlan(t, dir, base, "light")
+	_, _, scoped, release := w111Conf(t, dir)
+	r := w111scReport{Mode: "scoped", Diagnostics: plan.Diagnostics}
+	if plan.full() {
+		r.Mode = "full"
+	}
+	for _, c := range plan.Commands {
+		source := "default"
+		for _, decl := range scoped {
+			if c.script() == strings.ReplaceAll(decl.cmd, "$PF_CHANGE_BASE", base) {
+				source = "conf"
+			}
+		}
+		for _, decl := range release {
+			if c.script() == decl.cmd {
+				source = "conf"
+			}
+		}
+		r.Commands = append(r.Commands, w111scCommand{Name: c.Name, Phase: c.Phase, Cmd: c.script(), Source: source})
+	}
+	return r
 }
 
 // TestLightHistoricalReplay is the corpus's entry: every case selects its
@@ -204,17 +225,50 @@ func TestLightHistoricalReplay(t *testing.T) {
 		return ok
 	}
 
+	// The every-path command now pins the exact commit used for the replay.
+	for _, c := range doc.Cases {
+		for i, allowed := range c.AllowedNew["conf_cmds"] {
+			if allowed.Name == "GOWORK=off go run ./tools/affected-specs -run" {
+				c.AllowedNew["conf_cmds"][i].Name += ` -base "` + base + `"`
+			}
+		}
+	}
+	// Keep the original full-gate target on the tree that declares it. HEAD must
+	// select the live workflow boundary for the very same change.
+	historical := w25ioWorktree(t, root, doc.Baseline)
+	var corpus w111lrDoc
+	data, err := os.ReadFile(filepath.Join(historical, "test/testdata/light-replay/cases.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &corpus); err != nil {
+		t.Fatal(err)
+	}
 	caseCounts := map[string]map[string]int{}
 	for _, c := range doc.Cases {
 		c := c
 		t.Run(c.Id, func(t *testing.T) {
+			then := w111lrCaseById(corpus, c.Id)
+			original := w111lrReplay(t, historical, doc.Baseline, then.Root, then.Paths)
+			if original.Mode != "scoped" || !w111lrMeasure(t, original).has(c.Target.Kind, c.Target.Value) {
+				t.Fatalf("%s: original full-gate target not selected: %+v", c.Id, original)
+			}
+			violations, _, originalCounts := w111lrJudge(then, original, doc.Baseline, atBaseline)
+			for _, v := range violations {
+				t.Errorf("historical: %s", v)
+			}
+			for kind, cap := range then.Cap {
+				if originalCounts[kind] > cap {
+					t.Errorf("historical %s: %d > %d", kind, originalCounts[kind], cap)
+				}
+			}
 			r := w111lrReplay(t, wt, base, c.Root, c.Paths)
 			if r.Mode != "scoped" {
 				t.Fatalf("%s: the %s report must stay scoped, got %q (diagnostics %v)", c.Id, c.RootLabel(), r.Mode, r.Diagnostics)
 			}
 			k := w111lrMeasure(t, r)
-			if !k.has(c.Target.Kind, c.Target.Value) {
-				t.Fatalf("%s (%s): the full-gate-red target is not selected:\n%s", c.Id, c.Status, strings.Join(k.cmds, "\n"))
+			if !k.has("harness_name", "TestConformanceWorkflowShow") || !k.has("harness_name", "TestConformanceWorkflowValidateDefects") {
+				t.Fatalf("%s (%s): workflow CLI checks are not selected:\n%s", c.Id, c.Status, strings.Join(k.cmds, "\n"))
 			}
 			// The selection stays inside old ∪ allowed_new, item by item,
 			// through the baseline filter (polyforge#126): a Test function
@@ -259,7 +313,7 @@ func TestLightHistoricalReplay(t *testing.T) {
 		var everyPath []string
 		for _, sc := range scoped {
 			if sc.glob == "*" {
-				everyPath = append(everyPath, sc.cmd)
+				everyPath = append(everyPath, strings.ReplaceAll(sc.cmd, "$PF_CHANGE_BASE", base))
 			}
 		}
 		if k := w111lrMeasure(t, r); strings.Join(k.cmds, "\n") != strings.Join(everyPath, "\n") {
@@ -283,7 +337,7 @@ func TestLightHistoricalReplay(t *testing.T) {
 	// log names it, and the caps do not count it (polyforge#126 AC2).
 	t.Run("baseline-passes-a-test-added-after-it", func(t *testing.T) {
 		c := w111lrCaseById(doc, "polyforge-36")
-		harness := "test/w404_integrate_e2e_test.go" // literally references every case-36 path
+		harness := "test/conformance_workflows_test.go"
 		body, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(harness)))
 		if err != nil {
 			t.Fatalf("read %s: %v", harness, err)

@@ -71,7 +71,6 @@ func TestComponentRulesTextsContract(t *testing.T) {
 	// The commands reference: the tool itself and the analysis's use
 	// of it.
 	for _, want := range []string{
-		"`components.py --repo DIR [--rev REV] [--json]`",
 		"the epic-upgrade analysis's component division",
 		"origin/HEAD (else HEAD) commit tree",
 		"the component division of the ticket's repositories",

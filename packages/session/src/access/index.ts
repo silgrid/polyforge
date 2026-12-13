@@ -70,7 +70,7 @@ export { capabilities, enforcement } from './capabilities.ts';
 
 export { actionsVersion, actionGlobs, expandAction, expandActions, commandSegments, matchCommand } from './actions.ts';
 
-export { globMatches } from './match.ts';
+export { globMatches } from '../pi-extensions/policy/match.ts';
 
 export { compileClaudeSession, claudeEchoMismatches, compileClaudeStep, applyClaudeStep } from './claude.ts';
 

@@ -126,7 +126,7 @@ export function WorkspaceAdd({ folders, transport, connectionKey, initialPath, o
     </Field>
     {folders && !browsing && <Button size="small" disabled={busy} onClick={() => setBrowsing(true)}>浏览主机文件夹…</Button>}
     {folders && browsing && <HostFolderBrowser list={folders} onPick={picked => { setPath(picked); setError(''); setBrowsing(false); }} />}
-    <p className="workspace-add-note">请{folders ? '选择或' : ''}填写此 Linux 主机上已存在且主机服务有权限访问和写入的目录，不是客户端电脑上的路径。</p>
+    <p className="workspace-add-note">请{folders ? '选择或' : ''}填写此 Linux 主机上已存在且主机服务有权限访问和写入的目录。连接远程主机时，请勿填写本机路径。</p>
     <p className="workspace-add-note">不能选 /、服务账户的家目录本身，或与安装、状态、pf 配置和数据、/proc、/sys、/dev、~/Library 等受保护目录重叠的路径。不能重复登记，也不能与现有工作空间或 pf 映射目录互相嵌套。主机核验并登记真实路径。</p>
     <p className="workspace-add-note">仅登记目录，不创建文件夹、不运行初始化，也不更改项目绑定。</p>
     {error && <p className="desktop-form-error" role="alert">{error}</p>}

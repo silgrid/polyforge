@@ -6,34 +6,44 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readyLanesOf } from '../../src/verbs/file/butler.ts';
+import { checkButlerReady, readyLanesOf } from '../../src/verbs/file/butler.ts';
 import { runPf, scratch, startStation } from './helpers.ts';
+import { PfError } from '@polyforge/kernel';
 
 const T = { timeout: 20_000 };
 const noIndex = { status: 200, body: '{"profiles":[],"index":[]}' };
 const created = { status: 201, body: JSON.stringify({ id: 'wi_b', slug: 'pf-9', project: 'polyforge', status: 'ready', goal: 'g', updated_at: 't1' }) };
 
-function station(dir: string, primary: string) {
-  return startStation(dir, {
+async function station(dir: string, primary: string) {
+  const filed: string[] = [];
+  const me = async () => Buffer.from(JSON.stringify({ id: 'usr_1', display_name: 'owner', primary_machine_id: primary }));
+  const st = await startStation(dir, {
     'GET /profiles': noIndex,
-    'GET /status': { status: 200, body: '{"machine_id":"m-here","workflows_dir":""}' },
-    'GET /aihub/api/v1/me': { status: 200, body: JSON.stringify({ id: 'usr_1', display_name: 'owner', primary_machine_id: primary }) },
-    'POST /aihub/api/v1/work-items': created,
+    'POST /aihub/api/v1/work-items': async ({ body }) => {
+      const req = JSON.parse(body);
+      if (req.status === 'ready') {
+        try { await checkButlerReady({ me }, 'm-here', join(dir, 'ws'), req.project, req.bundle_name ?? '', req.idempotency_key ?? ''); }
+        catch (error) {
+          if (!(error instanceof PfError)) throw error;
+          return { status: error.httpStatus, body: JSON.stringify(error.toAPIError()) };
+        }
+      }
+      filed.push(body);
+      return req.status === 'ready' ? created : { ...created, body: JSON.stringify({ ...JSON.parse(created.body), status: 'draft' }) };
+    },
     'POST /analysis/enqueue': { status: 200, body: '{"state":"not_needed"}' },
   });
+  return { ...st, filed };
 }
 
-const createBody = (st: Awaited<ReturnType<typeof station>>) => {
-  const c = st.seen.filter((s) => s.method === 'POST' && s.path === '/aihub/api/v1/work-items');
-  return c.length === 0 ? null : JSON.parse(c.at(-1)!.body);
-};
+const createBody = (st: Awaited<ReturnType<typeof station>>) => JSON.parse(st.filed.at(-1) ?? 'null');
 
 test('the butler files with source butler; anyone else files no source (the station stamps ai), and --ready/--idem are the butler\'s', T, async () => {
   const sc = scratch();
   const st = await station(sc.dir, 'm-here');
   try {
     const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
-    let r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g'], { ...env, PF_ACTOR: 'butler' });
+    let r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g'], { ...env, PF_ACTOR: 'butler', PF_BUTLER_TOKEN: 'test' });
     assert.equal(r.code, 0, r.stderr);
     assert.equal(createBody(st).source, 'butler');
     r = await runPf(['file', 'create', '--project', 'polyforge', '--stdin'], env, { stdin: '{"goal":"g","source":"butler"}' });
@@ -54,7 +64,7 @@ test('the butler\'s ready create: a listed lane, a key, the primary host — els
   const sc = scratch();
   mkdirSync(join(sc.ws, '.repo', 'app', '.polyforge'), { recursive: true });
   writeFileSync(join(sc.ws, '.repo', 'app', '.polyforge', 'butler.conf'), 'ready_lanes=integrate,rehearse\n');
-  const butler = { ...sc.env, PF_ACTOR: 'butler' };
+  const butler = { ...sc.env, PF_ACTOR: 'butler', PF_BUTLER_TOKEN: 'test' };
   for (const [args, primary, want] of [
     [['--bundle', 'integrate', '--ready', '--idem', 'butler:integrate:b1'], 'm-here', null],
     [['--bundle', 'develop', '--ready', '--idem', 'k'], 'm-here', /files ready only on integrate, rehearse/],
@@ -63,7 +73,8 @@ test('the butler\'s ready create: a listed lane, a key, the primary host — els
   ] as const) {
     const st = await station(sc.dir, primary);
     try {
-      const r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', ...args], { ...butler, PF_DAEMON_SOCKET: st.socket });
+      const r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', ...args], { ...butler, PF_PROFILE: 'default', PF_BUTLER_PROJECT: 'polyforge', PF_DAEMON_SOCKET: st.socket });
+      assert.deepEqual(st.seen.map(s => s.path), ['/aihub/api/v1/work-items']);
       if (want === null) {
         assert.equal(r.code, 0, r.stderr);
         const body = createBody(st);
@@ -86,7 +97,7 @@ test('a repository\'s .polyforge/butler.conf names the lanes the butler files re
   const sc = scratch();
   const bare = await station(sc.dir, 'm-here');
   try {
-    const r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', '--bundle', 'integrate', '--ready', '--idem', 'k'], { ...sc.env, PF_ACTOR: 'butler', PF_DAEMON_SOCKET: bare.socket });
+    const r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', '--bundle', 'integrate', '--ready', '--idem', 'k'], { ...sc.env, PF_ACTOR: 'butler', PF_BUTLER_TOKEN: 'test', PF_DAEMON_SOCKET: bare.socket });
     assert.equal(r.code, 1);
     assert.match(r.stderr, /files ready no lane: no repository of polyforge declares ready_lanes=/);
     assert.equal(createBody(bare), null);
@@ -97,7 +108,7 @@ test('a repository\'s .polyforge/butler.conf names the lanes the butler files re
   writeFileSync(join(sc.ws, '.repo', 'app', '.polyforge', 'butler.conf'), 'ready_lanes=nightly\n');
   const st = await station(sc.dir, 'm-here');
   try {
-    const env = { ...sc.env, PF_ACTOR: 'butler', PF_DAEMON_SOCKET: st.socket };
+    const env = { ...sc.env, PF_ACTOR: 'butler', PF_BUTLER_TOKEN: 'test', PF_DAEMON_SOCKET: st.socket };
     let r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', '--bundle', 'integrate', '--ready', '--idem', 'k'], env);
     assert.equal(r.code, 1);
     assert.match(r.stderr, /files ready only on nightly/);
@@ -109,10 +120,25 @@ test('a repository\'s .polyforge/butler.conf names the lanes the butler files re
   }
 });
 
+test('the butler asks the project station to analyze drafts without reading host facts', T, async () => {
+  const sc = scratch();
+  const st = await station(sc.dir, 'm-here');
+  try {
+    const r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', '--bundle', 'develop'],
+      { ...sc.env, PF_ACTOR: 'butler', PF_PROFILE: 'default', PF_BUTLER_PROJECT: 'polyforge', PF_BUTLER_TOKEN: 'test', PF_DAEMON_SOCKET: st.socket });
+    assert.equal(r.code, 0, r.stderr);
+    assert.deepEqual(st.seen.map(s => s.path), ['/aihub/api/v1/work-items', '/analysis/enqueue']);
+    assert.equal(createBody(st).source, 'butler');
+  } finally {
+    await st.close();
+    sc.cleanup();
+  }
+});
+
 test('the butler is refused what a person runs: the hub\'s administration, config writes, the release, keys and users', T, async () => {
   const sc = scratch();
   try {
-    const env = { ...sc.env, PF_ACTOR: 'butler', PF_DAEMON_SOCKET: join(sc.dir, 'none.sock') };
+    const env = { ...sc.env, PF_ACTOR: 'butler', PF_BUTLER_TOKEN: 'test', PF_DAEMON_SOCKET: join(sc.dir, 'none.sock') };
     for (const argv of [['aihub', 'migrate'], ['config', 'set', 'x', 'y'], ['config', 'unset', 'x'], ['file', 'release', 'check'], ['api-keys', 'list'], ['users', 'list']]) {
       const r = await runPf(argv, env);
       assert.notEqual(r.code, 0, argv.join(' '));

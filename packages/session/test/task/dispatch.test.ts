@@ -1,3 +1,4 @@
+import { claudeIsolationEnv } from '@polyforge/contract/host';
 // dispatch.ts (polyforge#286 dev.29 E8): Go internal/polyforge/task dispatch_test.go, w72_stuck_test.go (the runner
 // half), w121_task_scratch_test.go TestW121TaskScratchEnv, w438_claude_task_tools_test.go and
 // agent_ctty_linux_test.go reproduced against fake harness scripts (never a real model), plus gate G6 (the task
@@ -18,12 +19,12 @@ import type { protocol } from '../../../contract/index.ts';
 import { procEnviron } from '../../src/runtime/proc/procinfo_linux.ts';
 import { daemonEnvAllowed } from '../../src/runtime/proc/env.ts';
 import { isStepEnvPfName } from '../../src/runtime/proc/stepenv.ts';
-import { claudeIsolationArgs, claudeIsolationEnv, claudeToolArgs } from '../../src/runtime/spawn/index.ts';
+import { claudeIsolationArgs, claudeToolArgs } from '../../src/runtime/spawn/index.ts';
 import { TokenRegistry } from '../../../identity/src/index.ts';
 import {
   ExecRunner, RunFailure, StuckError, TaskClaudeTools, TaskPiTools, resolveBin, type ExecRunnerOptions, type RunExitFacts, type RunSpec,
 } from '../../src/task/index.ts';
-import { classifyExitFacts } from '../../../pf-engine/src/driver/loop/index.ts';
+import { classifyExitFacts } from '../../src/task/classify.ts';
 import { sleep, tempDir, type TestContext } from './helpers.ts';
 
 const opts = { timeout: 60_000 };
@@ -427,7 +428,7 @@ test('TestTaskAgentHasNoControllingTerminal (the station on a pty: `script` give
   // the probe's environment is minimal and its HOME a temp dir: nothing of this machine's own config is reachable
   const home = await tempDir(t);
   const r = spawnSync('script', ['-qec', `${process.execPath} --conditions=source ${probe}`, '/dev/null'], {
-    cwd: join(repoRoot, 'packages/pf-engine'), encoding: 'utf8', timeout: 30_000,
+    cwd: join(repoRoot, 'packages/session'), encoding: 'utf8', timeout: 30_000,
     env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: home, TMPDIR: home },
   });
   assert.equal(r.status, 0, r.stdout + r.stderr);

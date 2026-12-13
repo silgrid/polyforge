@@ -1,38 +1,9 @@
 package test
 
-// carries: packages/execution/src/butler.ts, apps/station/src/station.ts, packages/session/src/adapters/pi.ts, workflows/_butler/*, apps/pf/src/verbs/file/butler.ts, apps/pf/src/verbs/file/create.ts, packages/workitem/src/verbs/file/ops.ts, packages/pf-station/src/engine/pull.ts, test/fixtures/butler/*
+// carries: packages/execution/src/butler.ts, packages/execution/src/butler/*, apps/station/src/station.ts, apps/station/src/engine/projects.ts, apps/station/src/faces/butler.ts, packages/messaging/src/mailbox/*, packages/session/src/adapters/pi.ts, packages/session/src/adapters/claude.ts, workflows/_butler/*, apps/pf/src/verbs/file/butler.ts, apps/pf/src/verbs/file/create.ts, packages/workitem/src/verbs/file/ops.ts, test/fixtures/butler/*, test/pf479_butler_e2e.mjs
 
-// pf479_butler_e2e_test.go — the butler end to end: a real AIHub, the station
-// started from the release entry (the workstation service: its pages, its
-// sessions and the engine in one process, as the launcher starts it), the
-// butler's session run on a scripted harness (fixtures/butler: the Pi RPC or
-// the Claude stream-json the host's adapters read, around one fixed rule set
-// for a model, brain.mjs), the step agents played by fakepi. Nothing calls a
-// model.
-//
-//   - TestPF479ButlerMainLine (Pi) and TestPF479ButlerMainLineClaude: the
-//     host starts one butler session for its
-//     mapped project; its watcher (workflows/_butler/watch.mjs) pulls the
-//     ready ticket with `pf ops pull` — nobody submits it — and the model
-//     sleeps meanwhile; the step parks on a question; the watcher wakes the
-//     session, which puts a 「待你确认」 on its list (the count the page's
-//     badges show); the answer through the host's route reaches the session,
-//     which sends it to the step with `pf answer`, and the ticket runs to
-//     done; past the handover threshold the session writes its handover and
-//     the next generation opens from it; a killed session process comes back
-//     after the backoff, the same generation. Under Claude the watcher also
-//     runs with its run limit (shortened for the test): each exit 75 is a turn
-//     that only starts it again — no item, no pf command.
-//   - TestPF479ButlerNoModelStartsNoSession: a project whose chain names no
-//     model this host runs gets no session, and its row says why.
-//   - TestPF479ButlerSourceSparesOnlyBatchRehearsalAndFixes: what the butler
-//     files is stamped butler; only the declared batch and rehearsal lanes
-//     are filed ready (once per key), and a fix a step files for a culprit
-//     runs without approval; any other ticket of the butler's waits for a
-//     person's approval like an agent's.
-//
-// The butler runs only in the release entry: whatever ENGINE_UNDER_TEST says,
-// these scenarios start src.ts (optEntry).
+// The page, bus, mailbox and session must share the release entry. Only model
+// turns are scripted: both wire fixtures run real pf commands as station children.
 
 import (
 	"encoding/json"
@@ -80,10 +51,7 @@ func freeLoopbackPort(t *testing.T) int {
 	return l.Addr().(*net.TCPAddr).Port
 }
 
-// newButlerHost starts the station; files are written under its state directory (PF_STATION_STATE) before it starts.
-// claude names whether the host has the scripted Claude (else no claude at all); env goes to the station's
-// environment.
-func newButlerHost(t *testing.T, inst *v1Install, yaml string, files map[string]string, claude bool, env []string, opts ...daemonOpt) *butlerHost {
+func newButlerHost(t *testing.T, inst *v1Install, yaml string, claude bool) *butlerHost {
 	t.Helper()
 	root := v1Root(t)
 	node, err := exec.LookPath("node")
@@ -92,7 +60,11 @@ func newButlerHost(t *testing.T, inst *v1Install, yaml string, files map[string]
 	}
 	fakes := t.TempDir()
 	for _, name := range []string{"brain.mjs", "fake-pi.mjs", "fake-claude.mjs"} {
-		raw, err := os.ReadFile(filepath.Join(root, "test", "fixtures", "butler", name))
+		file := filepath.Join(root, "test", "fixtures", "butler", name)
+		if name == "brain.mjs" {
+			file = filepath.Join(root, "test", "pf479_butler_e2e.mjs")
+		}
+		raw, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -105,16 +77,22 @@ func newButlerHost(t *testing.T, inst *v1Install, yaml string, files map[string]
 		claudeBin = filepath.Join(fakes, "fake-claude.mjs")
 	}
 	h := &butlerHost{state: t.TempDir(), control: t.TempDir()}
+	pi := filepath.Join(fakes, "step-pi")
+	script := fmt.Sprintf("#!/bin/sh\nexec %q %q %q \"$@\"\n", node, filepath.Join(fakes, "brain.mjs"), inst.fakepiPath)
+	if err := os.WriteFile(pi, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	port := freeLoopbackPort(t)
 	h.origin = fmt.Sprintf("http://127.0.0.1:%d", port)
 	entry := tsStationHost{argv: []string{node, "--conditions=source", filepath.Join(root, "apps", "station", "src", "src.ts")}}
-	h.d = newV1Daemon(t, inst, append([]daemonOpt{optEntry(entry)}, opts...)...)
+	h.d = newV1Daemon(t, inst, optEntry(entry))
+	h.d.extraArgs = append(h.d.extraArgs, "--pi-bin", pi)
 	if yaml != "" {
 		w079Yaml(t, h.d.workspace, yaml)
 	}
 	registry, _ := json.Marshal(map[string]any{"version": 1, "workspaces": []map[string]any{
 		{"path": h.d.workspace, "name": "e2e", "addedAt": time.Now().UTC().Format(time.RFC3339)}}})
-	files = mergeFiles(files, map[string]string{"workspaces.json": string(registry)})
+	files := map[string]string{"workspaces.json": string(registry), filepath.Join("butler", "settings.json"): `{"handoverThreshold":50000}`}
 	for rel, body := range files {
 		path := filepath.Join(h.state, rel)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -144,11 +122,9 @@ func newButlerHost(t *testing.T, inst *v1Install, yaml string, files map[string]
 		"PF_STATION_PI="+filepath.Join(fakes, "fake-pi.mjs"),
 		// never the machine's own claude
 		"PF_STATION_CLAUDE="+claudeBin,
-		// the butler's pf (its watcher, its answers) reaches this station
 		"PF_DAEMON_SOCKET="+h.d.sock,
 		"FAKE_BUTLER_CONTROL="+h.control,
 	)
-	h.d.extraEnv = append(h.d.extraEnv, env...)
 	h.d.start()
 	jar, _ := cookiejar.New(nil)
 	h.http = &http.Client{Jar: jar, Timeout: 30 * time.Second}
@@ -158,10 +134,10 @@ func newButlerHost(t *testing.T, inst *v1Install, yaml string, files map[string]
 	})
 	t.Cleanup(func() {
 		if t.Failed() {
-			raw, _ := os.ReadFile(filepath.Join(h.control, "turns.jsonl"))
-			t.Logf("butler turns:\n%s", raw)
-			log, _ := os.ReadFile(filepath.Join(h.dir(), "watch.log"))
-			t.Logf("watch.log:\n%s", log)
+			for _, turn := range h.turns(t) {
+				t.Logf("%s %s session=%s pid=%d events=%+v", turn.At, turn.Kind, turn.Session, turn.PID, turn.Events)
+			}
+			t.Logf("butler rows: %+v", h.rows(t))
 			faults, _ := os.ReadFile(filepath.Join(h.control, "errors.log"))
 			t.Logf("scripted butler faults:\n%s", faults)
 			launches, _ := os.ReadFile(filepath.Join(h.control, "launches.jsonl"))
@@ -170,20 +146,6 @@ func newButlerHost(t *testing.T, inst *v1Install, yaml string, files map[string]
 	})
 	return h
 }
-
-func mergeFiles(a, b map[string]string) map[string]string {
-	out := map[string]string{}
-	for k, v := range a {
-		out[k] = v
-	}
-	for k, v := range b {
-		out[k] = v
-	}
-	return out
-}
-
-// dir is the project's butler state directory.
-func (h *butlerHost) dir() string { return filepath.Join(h.state, "butler", butlerCell, v1Project) }
 
 func (h *butlerHost) call(t *testing.T, method, path string, body any) (int, map[string]any) {
 	t.Helper()
@@ -234,12 +196,9 @@ type butlerRow struct {
 		Title   string `json:"title"`
 		Slug    string `json:"slug"`
 		Options []struct {
-			ID string `json:"id"`
+			ID, Label string
 		} `json:"options"`
-		Answered *struct {
-			Reply string `json:"reply"`
-			At    string `json:"at"`
-		} `json:"answered"`
+		From string `json:"from"`
 	} `json:"pending"`
 }
 
@@ -268,25 +227,18 @@ func (h *butlerHost) row(t *testing.T) butlerRow {
 
 // butlerTurn is one line the scripted butler writes per turn of its own.
 type butlerTurn struct {
-	Session    string   `json:"session"`
-	Kind       string   `json:"kind"`
-	PID        int      `json:"pid"`
-	Generation int      `json:"generation"`
-	Inherited  string   `json:"inherited"`
-	Actor      string   `json:"actor"`
-	Events     []string `json:"events"`
-	Added      []string `json:"added"`
-	Handbook   bool     `json:"handbook"`
-	ID         string   `json:"id"`
-	Slug       string   `json:"slug"`
-	Code       int      `json:"code"`
-	Harness    string   `json:"harness"`
-	Watch      string   `json:"watch"`
-	Background string   `json:"background"`
-	Timeout    string   `json:"timeout"`
-	Out        string   `json:"out"`
-	Err        string   `json:"err"`
-	At         string   `json:"at"`
+	Session                       string `json:"session"`
+	Kind                          string `json:"kind"`
+	PID                           int    `json:"pid"`
+	Text, Actor, Hub, Project, WI string
+	Events                        []struct {
+		Kind, WI string
+		Data     struct{ ID, Step, From, Text, Lane string }
+	}
+	ID      string `json:"id"`
+	Slug    string `json:"slug"`
+	Harness string `json:"harness"`
+	At      string `json:"at"`
 }
 
 func (h *butlerHost) turns(t *testing.T) []butlerTurn {
@@ -325,12 +277,9 @@ func (h *butlerHost) waitTurn(t *testing.T, kind string, n int, bound time.Durat
 	return got
 }
 
-// butlerWatch is the watcher's settings for a test: the same checks, seconds apart instead of minutes.
-const butlerWatch = `{"pullSeconds":1,"statusSeconds":1,"settleSeconds":1,"heartbeatSeconds":2}`
+func TestButlerMainLine(t *testing.T) { butlerMainLine(t, "pi") }
 
-func TestPF479ButlerMainLine(t *testing.T) { butlerMainLine(t, "pi") }
-
-func TestPF479ButlerMainLineClaude(t *testing.T) { butlerMainLine(t, "claude") }
+func TestButlerMainLineClaude(t *testing.T) { butlerMainLine(t, "claude") }
 
 // butlerLaunch is one start of the scripted Claude: --session-id for a new session, --resume for one it goes on with.
 type butlerLaunch struct {
@@ -356,81 +305,70 @@ func butlerMainLine(t *testing.T, harness string) {
 	inst := newV1Install(t)
 	claude := harness == "claude"
 	question := "fix needs the owner: keep the old wording or take the new one?"
-	wi := inst.newWI(t, "pf479: a ticket the butler pulls, whose step asks", []map[string]any{
-		{"do": "envelope", "id": "fix", "outcome": "incomplete", "blocker": map[string]any{"reason": question, "park": "question"}},
-		{"do": "envelope", "id": "fix", "outcome": "completed"},
-		{"do": "envelope", "id": "review", "outcome": "completed"},
-	}, nil)
-	t.Cleanup(func() { killOrphans(wi) })
-	var env []string
-	if claude {
-		// the watcher's 25-minute run limit, as 3 s
-		env = append(env, "FAKE_BUTLER_MINUTES=0.05")
+	wi := inst.newWI(t, "a ready ticket whose step asks", nil, nil)
+	step := func(id, status, body string) map[string]any {
+		command := fmt.Sprintf("printf '%%s' %q > result.md && pf step handoff --status %s --body @result.md", body, status)
+		return map[string]any{"do": "envelope", "id": id, "end_turn": true, "run": []string{command}}
 	}
-	h := newButlerHost(t, inst, butlerChains[harness], map[string]string{
-		filepath.Join("butler", butlerCell, v1Project, "watch.json"): butlerWatch,
-		filepath.Join("butler", "settings.json"):                     `{"handoverThreshold":50000}`,
-	}, claude, env)
-	// Past the threshold, and below the overrun at which the host would compose the handover itself, the session is
-	// asked at the end of a turn after the context was reported. Pi reports it after a turn: past from the start, the
-	// ask follows the wake, and generation 2 inherits the open item it answers. Claude reports it within a turn: past
-	// once the answer is in, the ask follows the next turn (a run-limit restart), and generation 2 inherits the
-	// decision.
-	overThreshold := func() {
-		if err := os.WriteFile(filepath.Join(h.control, "tokens"), []byte("52000\n"), 0o600); err != nil {
+	writePlanExtra(t, inst, wi, nil, nil, map[string]any{"by_step": map[string][]map[string]any{
+		"fix":    {step("fix", "ask", question), step("fix", "done", "fixed")},
+		"review": {step("review", "done", "reviewed")},
+	}})
+	t.Cleanup(func() { killOrphans(wi) })
+	h := newButlerHost(t, inst, butlerChains[harness], claude)
+	dir := filepath.Join(h.d.dataDir, "cells", butlerCell, "capsules", wi)
+	t.Cleanup(func() {
+		if t.Failed() {
+			for _, r := range fakeJournal(t, dir) {
+				t.Logf("step: %v round %v code %v: %v", r["type"], r["spawn_n"], r["exit_code"], r["output"])
+			}
+		}
+	})
+	hold := filepath.Join(h.control, "hold")
+	if claude {
+		if err := os.WriteFile(hold, nil, 0600); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if !claude {
-		overThreshold()
+		defer os.Remove(hold)
 	}
 
-	// 1. one session for the one mapped project, its opening from the handbook, its watcher running
-	opening := h.waitTurn(t, "opening", 1, 60*time.Second)[0]
-	if opening.Generation != 1 || opening.Inherited != "" || opening.Actor != "butler" || opening.Harness != harness {
-		t.Fatalf("the first opening: %+v, want generation 1 on %s, nothing inherited, PF_ACTOR=butler", opening, harness)
+	opening := h.waitTurn(t, "prompt", 1, 60*time.Second)[0]
+	book, err := os.ReadFile(filepath.Join(v1Root(t), "workflows", "_butler", "handbook.md"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	// how the opening has the watcher run: Claude's background command, under its run limit, with the timeout the
-	// limit fits in; Pi's bg_run, unlimited
-	if claude && (opening.Background != "run_in_background" || opening.Timeout != "1800000" || !strings.Contains(opening.Watch, "--max-minutes 25")) ||
-		!claude && (opening.Background != "bg_run" || strings.Contains(opening.Watch, "--max-minutes")) {
-		t.Fatalf("the opening's watcher command on %s: %+v", harness, opening)
+	handbook := strings.TrimSpace(string(book))
+	if opening.Actor != "butler" || opening.Harness != harness || opening.Project != v1Project || opening.Hub != butlerCell ||
+		handbook == "" || !strings.HasPrefix(opening.Text, handbook) || h.turns(t)[0].Kind != "prompt" ||
+		len(opening.Events) != 1 || opening.Events[0].Kind != "wi.ready" || opening.Events[0].WI != wi || opening.Events[0].Data.Lane != vehicleLane {
+		t.Fatalf("unexpected opening: %+v", opening)
 	}
 	model := map[string]string{"pi": "fixture/butler-model", "claude": "opus"}[harness]
 	first := h.row(t)
 	if first.Cell != butlerCell || first.Project != v1Project || first.SessionID != opening.Session || first.Harness != harness ||
 		first.Model != model || first.Generation != 1 {
-		t.Fatalf("the butler row: %+v", first)
+		t.Errorf("the butler row: %+v", first)
 	}
-	waitUntil(t, 30*time.Second, "the watcher's heartbeat", func() bool {
-		_, err := os.Stat(filepath.Join(h.dir(), "heartbeat.json"))
-		return err == nil
-	})
-	fmt.Println("PASS B1 one butler session for the mapped project, its watcher started from the opening")
-
-	// 2. the watcher pulls the ready ticket — nobody submits it — and the step parks on its question
-	inst.waitWIStatus(t, wi, "parked", 180*time.Second)
+	if start := h.waitTurn(t, "started", 1, 30*time.Second)[0]; start.WI != wi || start.Session != opening.Session {
+		t.Fatalf("wrong start: %+v", start)
+	}
+	inst.waitWIStatus(t, wi, "paused", 180*time.Second)
 	slug := wiSlug(t, inst, wi)
-	if raw, _ := os.ReadFile(filepath.Join(h.dir(), "watch.log")); !strings.Contains(string(raw), "pulled "+slug) {
-		t.Fatalf("the watcher's log names no pull of %s:\n%s", slug, raw)
+	var parked struct {
+		Step, Status, Awaiting string
+		Handoff                struct{ Status, Body string }
 	}
-	if x := readExecution(t, h.d.capsuleDir(wi)); x.CurrentStep != "fix" || !strings.Contains(x.BlockedReason, question) {
-		t.Fatalf("the park is fix's, on its question: %+v", x)
+	code, out, stderr := pfAs(t, h.d, "--json", "run", "show", wi)
+	if code != 0 || json.Unmarshal([]byte(out), &parked) != nil || parked.Step != "fix" || parked.Status != "needs_owner" ||
+		parked.Awaiting != "owner" || parked.Handoff.Status != "ask" || !strings.Contains(parked.Handoff.Body, question) {
+		t.Fatalf("parked fix: %d %s %s", code, out, stderr)
 	}
-	fmt.Println("PASS B2 the watcher's pf ops pull claimed the ready ticket; its step parked on a question")
-
-	// 3. the watcher wakes the session; the question becomes a 「待你确认」, which the host reports
 	wake := h.waitTurn(t, "wake", 1, 60*time.Second)[0]
-	if len(wake.Added) != 1 || !wake.Handbook || !strings.Contains(strings.Join(wake.Events, "\n"), "处于 parked") {
-		t.Fatalf("the wake: %+v, want the parked ticket among its events, the handbook printed, one item added", wake)
-	}
-	for _, turn := range h.turns(t) {
-		if turn.Kind == "wake" {
-			break
-		}
-		if turn.Kind != "opening" && turn.Kind != "renew" {
-			t.Fatalf("the model was woken before the park: %+v", turn)
-		}
+	prompts := turnsOf(h.turns(t), "prompt")
+	if len(prompts) != 2 || prompts[1].Session != opening.Session || len(prompts[1].Events) != 1 ||
+		prompts[1].Events[0].Kind != "step.handed_off" || prompts[1].Events[0].WI != wi || prompts[1].Events[0].Data.Step != "fix" ||
+		!strings.Contains(prompts[1].Text, handbook) || wake.WI != wi || wake.Slug != slug || wake.Text != question || wake.ID == "" {
+		t.Fatalf("unexpected wake: %+v, prompts %v", wake, len(prompts))
 	}
 	var row butlerRow
 	waitUntil(t, 10*time.Second, "the 「待你确认」 on the host's row", func() bool {
@@ -438,83 +376,100 @@ func butlerMainLine(t *testing.T, harness string) {
 		return len(row.Pending) == 1
 	})
 	q := row.Pending[0]
-	if q.ID != wake.Added[0] || q.Slug != slug || len(q.Options) != 2 || !strings.Contains(q.Title, slug) {
-		t.Fatalf("the pending item: %+v, want %s on %s with two options", q, wake.Added[0], slug)
+	if q.ID != wake.ID || q.Slug != wi || q.From != "butler:"+butlerCell+"/"+v1Project || len(q.Options) != 2 ||
+		q.Options[0].Label != "照步骤的建议继续" || q.Options[1].Label != "停止" || !strings.Contains(q.Title, slug) || !strings.Contains(q.Title, question) {
+		t.Fatalf("the pending item: %+v, want %s on %s with two options", q, wake.ID, slug)
 	}
-	fmt.Println("PASS B3 the park woke the butler; its 「待你确认」 is on the host's row (the badges' count)")
+	t.Log("The step handoff woke the butler; the owner question is on the host's row")
 
 	// past the threshold: the session writes its handover, and generation 2 opens from it with what it carries
 	handedOver := func(carries ...string) butlerTurn {
 		t.Helper()
-		h.waitTurn(t, "handover", 1, 60*time.Second)
-		second := h.waitTurn(t, "opening", 2, 60*time.Second)[1]
-		if second.Generation != 2 || second.Session == opening.Session {
+		note := h.waitTurn(t, "handover", 1, 60*time.Second)[0]
+		second := h.waitTurn(t, "inherit", 1, 60*time.Second)[0]
+		if note.Session != opening.Session || second.Session == opening.Session || second.Actor != "butler" || second.Harness != harness {
 			t.Fatalf("generation 2's opening: %+v", second)
 		}
 		for _, c := range carries {
-			if !strings.Contains(second.Inherited, c) {
+			if !strings.Contains(note.Text, c) || !strings.Contains(second.Text, c) {
 				t.Fatalf("generation 2's opening inherits no %q: %+v", c, second)
 			}
 		}
-		if _, err := os.Stat(filepath.Join(h.dir(), "handover", "1.md")); err != nil {
-			t.Fatalf("generation 1's handover: %v", err)
+		history, err := os.ReadFile(filepath.Join(h.state, "sessions", opening.Session, "history.jsonl"))
+		if err != nil || !strings.Contains(string(history), note.Text) {
+			t.Fatalf("generation 1 handover not persisted: %v", err)
 		}
 		if r := h.row(t); r.Generation != 2 || r.SessionID != second.Session || r.LastHandoverAt == "" {
-			t.Fatalf("the row after the handover: %+v", r)
+			t.Errorf("the row after the handover: %+v", r)
 		}
 		return second
 	}
 	var second butlerTurn
 	if !claude {
 		second = handedOver(q.ID, slug)
-		fmt.Println("PASS B5 past the threshold the butler handed over; generation 2 opened with the open item")
+		t.Log("generation 2 inherited the open item")
 	}
 
-	// 4. the answer through the host reaches the session, which sends it to the step with pf answer; the ticket runs on.
-	// Under Claude it is given while a turn of the butler's own runs: it waits on its item, marked answered, and goes
-	// as the next prompt once that turn ends.
-	hold := filepath.Join(h.control, "hold")
 	if claude {
-		if err := os.WriteFile(hold, nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
 		h.waitTurn(t, "holding", 1, 30*time.Second)
 	}
-	if code, body := h.call(t, "POST", "/api/butler/"+butlerCell+"/"+v1Project+"/answer", map[string]any{"id": q.ID, "option": "go"}); code != 200 {
+	reply := q.Options[0].Label
+	if code, body := h.call(t, "POST", "/api/inbox/ack", map[string]any{"id": q.ID, "reply": reply}); code != 200 {
 		t.Fatalf("POST answer: %d %v", code, body)
 	}
 	if claude {
-		held := h.row(t).Pending
-		if len(held) != 1 || held[0].ID != q.ID || held[0].Answered == nil || held[0].Answered.Reply != "选项 go「照步骤的建议继续」" {
-			t.Fatalf("the answer given mid-turn: %+v, want it on its item, marked answered", held)
+		if len(h.row(t).Pending) != 0 {
+			t.Fatal("answered item still unread")
+		}
+		incoming, err := os.ReadFile(filepath.Join(h.state, "mailbox", "butler%3Adefault%2Fe2e.jsonl"))
+		if err != nil || !strings.Contains(string(incoming), `"id":"reply:`+q.ID+`"`) || !strings.Contains(string(incoming), reply) || strings.Contains(string(incoming), `"ack":"reply:`+q.ID+`"`) {
+			t.Fatalf("missing queued reply: %v %s", err, incoming)
 		}
 		time.Sleep(2 * time.Second)
-		if got := turnsOf(h.turns(t), "answer"); len(got) != 0 || inst.wiStatus(t, wi) != "parked" {
+		_, dispatched := os.Stat(filepath.Join(dir, "logs", "fakepi-prompt-4.txt"))
+		if got := turnsOf(h.turns(t), "answer"); len(got) != 0 || len(turnsOf(h.turns(t), "prompt")) != 2 || !os.IsNotExist(dispatched) {
 			t.Fatalf("the answer reached the butler before its turn ended: %+v", got)
 		}
 		if err := os.Remove(hold); err != nil {
 			t.Fatal(err)
 		}
-		fmt.Println("PASS B4a Claude: an answer given mid-turn waits on its item, marked answered")
+		t.Log("Claude: answer queued during a busy turn")
 	}
 	answer := h.waitTurn(t, "answer", 1, 30*time.Second)[0]
-	if answer.Code != 0 || answer.Slug != slug || answer.ID != q.ID || !claude && answer.Session != second.Session {
-		t.Fatalf("the butler's pf answer: %+v", answer)
-	}
-	if claude {
-		overThreshold()
+	if answer.Text != reply || answer.WI != wi || answer.Slug != slug || answer.ID != q.ID || !claude && answer.Session != second.Session {
+		t.Fatalf("the butler's answer: %+v", answer)
 	}
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)
-	if kinds := h.d.eventKinds(t, wi); !contains(kinds, "owner_message") {
-		t.Fatalf("the relayed answer is on the event record: %v", kinds)
+	prompt, err := os.ReadFile(filepath.Join(dir, "logs", "fakepi-prompt-4.txt"))
+	if err != nil || !strings.HasSuffix(string(prompt), reply) {
+		t.Fatalf("owner answer absent from fix prompt: %v", err)
 	}
 	if got := len(h.rows(t)[0].Pending); got != 0 {
 		t.Fatalf("the answered item is still listed (%d)", got)
 	}
-	fmt.Println("PASS B4 the answer went through the butler's pf answer; the ticket ran to done")
+	mail, err := os.ReadFile(filepath.Join(h.state, "mailbox", "butler%3Adefault%2Fe2e.jsonl"))
+	if err != nil || strings.Count(string(mail), `"ack":"reply:`+q.ID+`"`) != 1 {
+		t.Fatalf("missing answer ack: %v %s", err, mail)
+	}
+	prompts = turnsOf(h.turns(t), "prompt")
+	if len(prompts) != 5 || len(prompts[2].Events) != 2 || len(prompts[3].Events) != 1 || len(prompts[4].Events) != 1 {
+		t.Fatalf("unexpected wake batches: %d", len(prompts))
+	}
+	msg := prompts[2].Events[0]
+	if msg.Kind != "msg.to.butler" || msg.WI != wi || msg.Data.ID != "reply:"+q.ID || msg.Data.From != "owner" || msg.Data.Text != reply ||
+		prompts[2].Events[1].Kind != "run.resumed" || prompts[2].Events[1].WI != wi {
+		t.Fatalf("owner wake: %+v", prompts[2].Events)
+	}
+	for i, step := range []string{"fix", "review"} {
+		event := prompts[3+i].Events[0]
+		if event.Kind != "step.handed_off" || event.WI != wi || event.Data.Step != step {
+			t.Fatalf("%s wake: %+v", step, event)
+		}
+	}
+	t.Log("the answer reached the step; the ticket ran to done")
 	if claude {
-		second = handedOver(q.ID+"：用户选「照步骤的建议继续」", slug)
-		fmt.Println("PASS B5 past the threshold the butler handed over; generation 2 opened with its decision")
+		second = handedOver(q.ID, reply, slug)
+		t.Log("generation 2 inherited the decision")
 	}
 
 	// 6. the session's process killed: the host starts it again after its backoff, the same generation
@@ -551,44 +506,38 @@ func butlerMainLine(t *testing.T, harness string) {
 		r := h.row(t)
 		return r.State == "running" && r.Generation == 2 && r.SessionID == second.Session
 	})
-	waitUntil(t, 30*time.Second, "the watcher restarted by the new process", func() bool {
-		raw, _ := os.ReadFile(filepath.Join(h.dir(), "watch.pid"))
-		p, _ := strconv.Atoi(strings.TrimSpace(string(raw)))
-		return p > 0 && syscall.Kill(p, 0) == nil
-	})
-	fmt.Println("PASS B6 a killed session process came back after the backoff, the same generation, its watcher started again")
-
-	if !claude {
-		return
+	if syscall.Kill(restart.PID, 0) != nil {
+		t.Fatal("restarted process is not live")
 	}
-	// 7. the run limit: each exit 75 was a turn that only started the watcher again
-	// past the restart too: the restarted process's watcher keeps its limit
-	h.waitTurn(t, "renew", 1+len(turnsOf(h.turns(t), "renew")), 30*time.Second)
-	renews := turnsOf(h.turns(t), "renew")
-	if len(renews) < 2 || renews[len(renews)-1].PID != restart.PID {
-		t.Fatalf("run-limit turns %+v, want several, the last in the restarted process %d", renews, restart.PID)
+	if got := len(turnsOf(h.turns(t), "prompt")); got != 5 {
+		t.Fatalf("got %d wakes, want only ready, ask, reply, fix and review", got)
 	}
-	for _, r := range renews {
-		if r.Code != 75 || !strings.Contains(r.Out, "到时续起") || len(r.Added) != 0 {
-			t.Fatalf("a run-limit turn: %+v, want exit 75 with the restart line and nothing judged", r)
-		}
+	// A live PID alone does not establish that the subscription survived the restart.
+	const ping = "confirm the project session resumed"
+	code, out, stderr = pfAs(t, h.d, "--json", "msg", "send", "--project", v1Project, "--to", "butler", "--text", ping)
+	var sent struct{ ID string }
+	if code != 0 || json.Unmarshal([]byte(out), &sent) != nil || sent.ID == "" {
+		t.Fatalf("post-restart message: %d %s %s", code, out, stderr)
 	}
-	if n := strings.Count(func() string { raw, _ := os.ReadFile(filepath.Join(h.dir(), "watch.log")); return string(raw) }(), "run limit: exit 75"); n < len(renews) {
-		t.Fatalf("watch.log names %d run-limit exits, the butler turned on %d", n, len(renews))
+	resumed := h.waitTurn(t, "prompt", 6, 30*time.Second)[5]
+	if resumed.PID != restart.PID || resumed.Session != second.Session || len(resumed.Events) != 1 ||
+		resumed.Events[0].Kind != "msg.to.butler" || resumed.Events[0].Data.ID != sent.ID || resumed.Events[0].Data.Text != ping {
+		t.Fatalf("post-restart wake: %+v", resumed.Events)
 	}
-	if got := len(h.rows(t)[0].Pending); got != 0 {
-		t.Fatalf("a run-limit turn left %d items on the list", got)
+	if got := len(h.row(t).Pending); got != 0 {
+		t.Fatalf("restart left %d items on the list", got)
 	}
 	answers := turnsOf(h.turns(t), "answer")
 	if len(answers) != 1 {
-		t.Fatalf("pf answer ran %d times, want only the relayed answer's", len(answers))
+		t.Fatalf("relayed %d answers, want one", len(answers))
 	}
-	fmt.Println("PASS B7 Claude: each run-limit exit (75) was a turn that only started the watcher again")
+	fmt.Println("PASS B6/B7 same generation resumed without extra work")
 }
 
-func TestPF479ButlerNoModelStartsNoSession(t *testing.T) {
+func TestButlerNoModelStartsNoSession(t *testing.T) {
 	inst := newV1Install(t)
-	h := newButlerHost(t, inst, "steps:\n  e2e:\n    default: { models: [pi:fixture/not-listed, claude:claude-opus-5-5] }\n", nil, false, nil)
+	inst.newWI(t, "model availability wake", nil, nil)
+	h := newButlerHost(t, inst, "steps:\n  e2e:\n    default: { models: [pi:fixture/not-listed, claude:claude-opus-5-5] }\n", false)
 	var row butlerRow
 	waitUntil(t, 60*time.Second, "the butler row to say no model", func() bool {
 		rows := h.rows(t)
@@ -610,14 +559,10 @@ func TestPF479ButlerNoModelStartsNoSession(t *testing.T) {
 	fmt.Println("PASS N1 no runnable model: no session, and the row says why")
 }
 
-// pfAs runs the pf under test at d, with d's workspace mapping and extra environment entries; it answers the exit code
-// and both outputs.
-func pfAs(t *testing.T, d *v1Daemon, env []string, args ...string) (int, string, string) {
+func pfAs(t *testing.T, d *v1Daemon, args ...string) (int, string, string) {
 	t.Helper()
 	cmd := exec.Command(d.inst.pfPath, append([]string{"--config", mappingConfigPath(t, d.workspace, []string{v1Project})}, args...)...)
-	// through the station, which stamps the source of a create, as the butler's pf runs
 	cmd.Env = append(append(os.Environ(), "PF_USER_ID=usr_root"), underTest.cliEnv(d.sock)...)
-	cmd.Env = append(cmd.Env, env...)
 	cmd.Dir = d.workspace
 	v1BusinessCmd(t, cmd)
 	var stdout, stderr strings.Builder
@@ -633,9 +578,11 @@ func pfAs(t *testing.T, d *v1Daemon, env []string, args ...string) (int, string,
 	return code, stdout.String(), stderr.String()
 }
 
-func TestPF479ButlerSourceSparesOnlyBatchRehearsalAndFixes(t *testing.T) {
+func TestButlerSourceSparesOnlyBatchRehearsalAndFixes(t *testing.T) {
 	inst := newV1Install(t)
-	d := newV1Daemon(t, inst)
+	inst.newWI(t, "wake for filing", nil, nil)
+	h := newButlerHost(t, inst, butlerChains["pi"], false)
+	d := h.d
 	conf := filepath.Join(d.workspace, ".repo", "app", ".polyforge")
 	if err := os.MkdirAll(conf, 0o755); err != nil {
 		t.Fatal(err)
@@ -643,11 +590,39 @@ func TestPF479ButlerSourceSparesOnlyBatchRehearsalAndFixes(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(conf, "butler.conf"), []byte("ready_lanes=integrate,rehearse\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	d.start()
-	butler := []string{"PF_ACTOR=butler"}
-	created := func(args ...string) map[string]any {
+	if err := os.WriteFile(filepath.Join(h.control, "filing"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	defer os.WriteFile(filepath.Join(h.control, "stop"), nil, 0600)
+	h.waitTurn(t, "prompt", 1, 60*time.Second)
+	n := 0
+	butler := func(t *testing.T, args ...string) (int, string, string) {
 		t.Helper()
-		code, out, errText := pfAs(t, d, butler, append([]string{"--json", "file", "create", "--project", v1Project}, args...)...)
+		data, err := json.Marshal(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := func(name string) string { return filepath.Join(h.control, name+strconv.Itoa(n)) }
+		if err := os.WriteFile(path("tmp"), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(path("tmp"), path("request")); err != nil {
+			t.Fatal(err)
+		}
+		var result struct {
+			Code     int
+			Out, Err string
+		}
+		waitUntil(t, 30*time.Second, "butler CLI", func() bool {
+			raw, err := os.ReadFile(path("result"))
+			return err == nil && json.Unmarshal(raw, &result) == nil
+		})
+		n++
+		return result.Code, result.Out, result.Err
+	}
+	created := func(t *testing.T, args ...string) map[string]any {
+		t.Helper()
+		code, out, errText := butler(t, append([]string{"--json", "file", "create", "--project", v1Project}, args...)...)
 		if code != 0 {
 			t.Fatalf("pf file create %v as the butler: exit %d: %s %s", args, code, out, errText)
 		}
@@ -658,7 +633,7 @@ func TestPF479ButlerSourceSparesOnlyBatchRehearsalAndFixes(t *testing.T) {
 		inst.trackWI(fmt.Sprint(item["id"]))
 		return item
 	}
-	read := func(wi string) map[string]any {
+	read := func(t *testing.T, wi string) map[string]any {
 		t.Helper()
 		var item map[string]any
 		if err := inst.client.Do("GET", "/api/v1/work-items/"+wi, nil, &item); err != nil {
@@ -667,51 +642,51 @@ func TestPF479ButlerSourceSparesOnlyBatchRehearsalAndFixes(t *testing.T) {
 		return item
 	}
 
-	// the batch and the rehearsal: filed ready, stamped butler, once per key
-	batch := created("--bundle", "integrate", "--goal", "pf479: a batch", "--ready", "--idem", "butler:integrate:b1")
-	again := created("--bundle", "integrate", "--goal", "pf479: a batch", "--ready", "--idem", "butler:integrate:b1")
-	rehearsal := created("--bundle", "rehearse", "--goal", "pf479: a rehearsal", "--ready", "--idem", "butler:rehearse:r1")
-	if again["id"] != batch["id"] {
-		t.Fatalf("the same key filed a second batch: %v, %v", batch["id"], again["id"])
-	}
-	for _, item := range []map[string]any{batch, rehearsal} {
-		got := read(fmt.Sprint(item["id"]))
-		if got["status"] != "ready" || got["source"] != "butler" {
-			t.Fatalf("the butler's %v: status %v source %v, want ready, butler", got["bundle_name"], got["status"], got["source"])
+	t.Run("ready lanes", func(t *testing.T) {
+		batch := created(t, "--bundle", "integrate", "--goal", "pf479: a batch", "--ready", "--idem", "butler:integrate:b1")
+		again := created(t, "--bundle", "integrate", "--goal", "pf479: a batch", "--ready", "--idem", "butler:integrate:b1")
+		rehearsal := created(t, "--bundle", "rehearse", "--goal", "pf479: a rehearsal", "--ready", "--idem", "butler:rehearse:r1")
+		if again["id"] != batch["id"] {
+			t.Fatalf("the same key filed a second batch: %v, %v", batch["id"], again["id"])
 		}
-	}
-	fmt.Println("PASS S1 the batch and the rehearsal are filed ready, stamped butler, once per key")
+		for _, item := range []map[string]any{batch, rehearsal} {
+			got := read(t, fmt.Sprint(item["id"]))
+			if got["status"] != "ready" || got["source"] != "butler" {
+				t.Fatalf("the butler's %v: status %v source %v, want ready, butler", got["bundle_name"], got["status"], got["source"])
+			}
+		}
+	})
 
 	// any other lane: not ready, and its draft waits for a person's approval as an agent's does
-	code, _, errText := pfAs(t, d, butler, "file", "create", "--project", v1Project, "--bundle", "develop", "--goal", "pf479: a change", "--ready", "--idem", "butler:develop:x")
+	code, _, errText := butler(t, "file", "create", "--project", v1Project, "--bundle", "develop", "--goal", "pf479: a change", "--ready", "--idem", "butler:develop:x")
 	if code == 0 || !strings.Contains(errText, "files ready only on integrate, rehearse") {
-		t.Fatalf("a ready develop ticket from the butler: exit %d %s", code, errText)
+		t.Errorf("a ready develop ticket from the butler: exit %d %s", code, errText)
 	}
-	change := created("--bundle", "develop", "--goal", "pf479: a change the butler proposes", "--content", v1AcceptanceContent)
+	change := created(t, "--bundle", "develop", "--goal", "pf479: a change the butler proposes", "--content", v1AcceptanceContent)
 	changeID := fmt.Sprint(change["id"])
 	// its analysis hands it to a person
 	waitOwner := func(wi string) {
 		t.Helper()
-		waitUntil(t, 60*time.Second, wi+" to wait on a person", func() bool { return read(wi)["status"] == "needs_owner" })
-		if got := read(wi); got["source"] != "butler" {
+		waitUntil(t, 60*time.Second, wi+" to wait on a person", func() bool { return read(t, wi)["status"] == "needs_owner" })
+		if got := read(t, wi); got["source"] != "butler" {
 			t.Fatalf("%s: source %v, want butler", wi, got["source"])
 		}
 	}
 	waitOwner(changeID)
-	code, _, errText = pfAs(t, d, nil, "file", "analysis", "confirm", changeID)
+	code, _, errText = pfAs(t, d, "file", "analysis", "confirm", changeID)
 	if code == 0 || !strings.Contains(errText, "needs a maintainer's approval") || !strings.Contains(errText, "source butler") {
 		t.Fatalf("confirming the butler's develop ticket without approval: exit %d %s", code, errText)
 	}
-	if code, out, errText := pfAs(t, d, nil, "file", "analysis", "confirm", changeID, "--approve"); code != 0 {
+	if code, out, errText := pfAs(t, d, "file", "analysis", "confirm", changeID, "--approve"); code != 0 {
 		t.Fatalf("confirming it with the approval: exit %d %s %s", code, out, errText)
 	}
-	if got := read(changeID); got["status"] != "ready" {
+	if got := read(t, changeID); got["status"] != "ready" {
 		t.Fatalf("the approved ticket: %v, want ready", got["status"])
 	}
 	fmt.Println("PASS S2 any other lane: refused ready; its draft needs a person's approval, as an agent's")
 
 	// a fix filed for what a step found (it names whose host claims it): the butler's, and no approval asked
-	fix := created("--bundle", "develop", "--goal", "pf479: fix the red the batch found", "--content", v1AcceptanceContent)
+	fix := created(t, "--bundle", "develop", "--goal", "pf479: fix the red the batch found", "--content", v1AcceptanceContent)
 	fixID := fmt.Sprint(fix["id"])
 	waitOwner(fixID)
 	// claim_for is the holding daemon's write for the fix a step files (a butler-filed work item's fixes are stamped
@@ -722,10 +697,10 @@ func TestPF479ButlerSourceSparesOnlyBatchRehearsalAndFixes(t *testing.T) {
 		t.Fatal(err)
 	}
 	db.Close()
-	if code, out, errText := pfAs(t, d, nil, "file", "analysis", "confirm", fixID); code != 0 {
+	if code, out, errText := pfAs(t, d, "file", "analysis", "confirm", fixID); code != 0 {
 		t.Fatalf("confirming the butler's fix without approval: exit %d %s %s", code, out, errText)
 	}
-	if got := read(fixID); got["status"] != "ready" || got["source"] != "butler" {
+	if got := read(t, fixID); got["status"] != "ready" || got["source"] != "butler" {
 		t.Fatalf("the butler's fix: %v / %v, want ready, butler", got["status"], got["source"])
 	}
 	fmt.Println("PASS S3 the butler's fix for a culprit needs no approval")

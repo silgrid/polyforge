@@ -1,30 +1,5 @@
 import { socket as routes } from '@polyforge/contract';
-// verbs_step.ts — `pf step`: a workflow step's one entry point into the
-// station (polyforge#286 dev.29 C6; Go: internal/polyforge/cli/
-// verbs_step.go; recallTypeFilter and memoryShowWith are src/shared/
-// memory.ts). Every subcommand is one POST /step/call:
-//
-//	pf step handoff --status <done|fixup|fail|blocked|cancel|waive|rewind> --body @file
-//	                [--evidence <path>]… [--to <step>] [--per-owner <at>] [--reason "<one line>"] [--park <kind>]
-//	                [--accepts <result file>]…
-//	pf step recall [--type T] [--tags a,b] [--limit N] [--any] <query>
-//	pf step memory show <id>
-//	pf step remember --type experience.wrap --title S [--tags a,b] <content | - | @file>
-//	pf step lock-check --repo <claim repo name>
-//	pf step heavy [--] <command> [args]…
-//	pf step env deploy <env>
-//	pf step hub get|list|file|attrs|wrap-attrs|batch …
-//	pf step note --kind K --title T [--evidence E]... [<reason> | - | @file]
-//	pf step note list | pf step note mark <id> --as <mark> [--reason R]
-//	pf step followup --title T [--area A] [--severity S] [--note N] [--recurs F] [<text> | - | @file]
-//	pf step followup list [--mine] [--state S] [--area A]
-//
-// Outside a step (no PF_WI_ID + PF_DAEMON_ID) it refuses before any
-// request; inside one the station is the judge (the step token it gave the
-// process, PF_STEP_TOKEN, rides as the Bearer). A step holds no aihub
-// credential: the hub verbs reach aihub through the station, its writes are
-// recorded pending. `pf step` sits on every step's hot path: this module
-// imports only what the kernel already loaded, plus pf-core's stepmem.
+import { dispatchTool } from '../run/index.ts';
 
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -57,7 +32,9 @@ async function call(cli: CliContext, verb: string, args: unknown): Promise<RawJS
 
 export const step: Verb = {
   usage:
-    'pf step handoff --status <done|fixup|fail|blocked|cancel|waive|rewind> --body @file [--evidence <path>]... [--to <step>] [--per-owner <at>] [--reason "<one line>"] [--park question|human-gate|approval|env] [--accepts <result file>]...\n' +
+    'pf step handoff --status <done|fail|ask> --body @file\n' +
+    '       pf step run [--label L] [--unit ID] [--repo R] [--expect pass|fail] [--heavy] -- <command>\n' +
+    '       pf step plan [--tier fast|light|full] [--repo R] [--check-carries]\n' +
     '       pf step recall [--type T] [--tags a,b] [--limit N] [--any] <query>\n' +
     '       pf step memory show <id> [--max-bytes N]\n' +
     '       pf step remember --type experience.wrap --title S [--tags a,b] <content | - (stdin) | @file>\n' +
@@ -79,14 +56,17 @@ export const step: Verb = {
   setup() {},
   async run(cli, _fs, args) {
     if (cli.step === '' && args[0] === 'note') return sessionNote(cli, args.slice(1));
-    if (cli.step === '') {
+    const handoffHelp = args.length === 2 && args[0] === 'handoff' && (args[1] === '-h' || args[1] === '--help');
+    if (cli.step === '' && !handoffHelp) {
       throw new Error(`step: runs inside a workflow step only (${stepMarkerEnv} and ${stepDaemonIDEnv} are not set): it is a step's entry point into the daemon that started it`);
     }
-    if (args.length === 0) throw new Error('step: expected handoff, recall, memory, remember, lock-check, heavy, env, hub, note or followup (see `pf help step`)');
+    if (args.length === 0) throw new Error('step: expected handoff, run, plan, recall, memory, remember, lock-check, heavy, env, hub, note or followup (see `pf help step`)');
     const [sub, ...rest] = args as [string, ...string[]];
     switch (sub) {
+      case 'run':
+      case 'plan':
       case 'handoff':
-        return stepHandoff(cli, rest);
+        return dispatchTool(cli, ['step', ...args], value => readAtArg(cli, 'step handoff --body', value, false));
       case 'recall':
         return stepRecall(cli, rest);
       case 'memory':
@@ -110,41 +90,6 @@ export const step: Verb = {
     throw new Error(`step: unknown subcommand ${diagnosticString(sub)} (see \`pf help step\`)`);
   },
 };
-
-// ---- handoff ---------------------------------------------------------------
-
-function handoffAnswer(source: string) {
-  const { step, status, path, round, spawn } = replyFields(source);
-  return { step: replyString(step), status: replyString(status), path: replyString(path), round: replyCount(round), spawn: replyCount(spawn) };
-}
-
-async function stepHandoff(cli: CliContext, args: string[]): Promise<void> {
-  const f = subFlags(cli, 'step handoff');
-  const status = f.string('status', '', 'done | fixup | fail | blocked | cancel | waive | rewind');
-  const body = f.string('body', '', "the body: @file (or - for stdin), carrying the template's seven sections");
-  const evidence = new StringList();
-  f.var(evidence, 'evidence', 'an evidence file inside the capsule (repeatable)');
-  const to = f.string('to', '', 'rewind: the step to run again');
-  const perOwner = f.string('per-owner', '', 'the stamp (at) of the owner message the status carries out');
-  const reason = f.string('reason', '', 'one line: why');
-  const park = f.string('park', '', 'blocked: why the work item parks — question | human-gate | approval | env (default env)');
-  const accepts = new StringList();
-  f.var(accepts, 'accepts', "with --per-owner on done or waive: a result file whose reds the owner's message releases for the whole work item (repeatable)");
-  const rest = parseCommandArgs(f, args);
-  if (rest.length > 0) throw new Error(`step handoff: unexpected argument ${diagnosticString(rest[0]!)} (the body is --body @file)`);
-  const text = readAtArg(cli, 'step handoff --body', body.value, false);
-  let paths: string[] | null = null;
-  for (let p of evidence.items) {
-    if (p !== '' && !isAbsolute(p)) p = join(cli.cwd, p);
-    (paths ??= []).push(p);
-  }
-  const accepted = accepts.items.map(p => (p !== '' && !isAbsolute(p) ? join(cli.cwd, p) : p));
-  const raw = await call(cli, 'handoff', { status: status.value, body: text, evidence: paths, to: to.value, per_owner: perOwner.value, reason: reason.value,
-    ...(park.value !== '' ? { park: park.value } : {}), ...(accepted.length > 0 ? { accepts: accepted } : {}) });
-  finishRead(cli, raw, handoffAnswer, (r) => {
-    cli.stdout.write(`handed off ${r.status ?? ''} (step ${r.step ?? ''}, round ${r.round ?? 0}, spawn ${r.spawn ?? 0}): the section is appended to ${r.path ?? ''} — now end your turn\n`);
-  });
-}
 
 // ---- heavy -----------------------------------------------------------------
 

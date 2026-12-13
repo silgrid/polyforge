@@ -198,7 +198,7 @@ func w286Home(t *testing.T) string {
 // ---------------------------------------------------------------------------
 // S1 — the [summarize] table loads and is read as nothing (dev.30 D4).
 // ---------------------------------------------------------------------------
-func TestW286SummarizeTableIsOnlySource(t *testing.T) {
+func TestSummarizeTableIsOnlySource(t *testing.T) {
 	dir, home := t.TempDir(), w286Home(t)
 	ws := filepath.Join(dir, "ws-alpha")
 	if err := os.MkdirAll(ws, 0o755); err != nil {
@@ -217,7 +217,7 @@ interval_sec = 120
 // ---------------------------------------------------------------------------
 // S2 — a [summarize] table dev.29 would refuse still loads: its rows are never read (dev.30 D4).
 // ---------------------------------------------------------------------------
-func TestW286SummarizeOptionalDefaults(t *testing.T) {
+func TestSummarizeOptionalDefaults(t *testing.T) {
 	dir, home := t.TempDir(), w286Home(t)
 	ws := filepath.Join(dir, "ws-alpha")
 	if err := os.MkdirAll(ws, 0o755); err != nil {
@@ -250,7 +250,7 @@ func w286NoSummarizeItem(t *testing.T, e w113Env) {
 // ---------------------------------------------------------------------------
 // S3 — memory_policy is a path-keyed family read only through config list.
 // ---------------------------------------------------------------------------
-func TestW286MemoryPolicyPathFamily(t *testing.T) {
+func TestMemoryPolicyPathFamily(t *testing.T) {
 	dir, home := t.TempDir(), w286Home(t)
 	wsA, wsB := filepath.Join(dir, "ws-alpha"), filepath.Join(dir, "ws-beta")
 	for _, ws := range []string{wsA, wsB} {
@@ -298,7 +298,7 @@ skip = ["beta secret"]
 // ---------------------------------------------------------------------------
 // S4 — multi-line arrays with quoted commas parse whole; unknown keys refuse.
 // ---------------------------------------------------------------------------
-func TestW286ParserMultilineAndStrict(t *testing.T) {
+func TestParserMultilineAndStrict(t *testing.T) {
 	dir, home := t.TempDir(), w286Home(t)
 	ws := filepath.Join(dir, "ws-alpha")
 	if err := os.MkdirAll(ws, 0o755); err != nil {
@@ -346,7 +346,7 @@ unexpected = "x"
 // ---------------------------------------------------------------------------
 // S5 — legacy yaml sections are refused whole; doctor reads cli.toml.
 // ---------------------------------------------------------------------------
-func TestW286LegacyYamlRefused(t *testing.T) {
+func TestLegacyYamlRefused(t *testing.T) {
 	dir, home := t.TempDir(), w286Home(t)
 	ws := filepath.Join(dir, "ws-alpha")
 	if err := os.MkdirAll(ws, 0o755); err != nil {
@@ -427,7 +427,7 @@ func mustRunDoctor(t *testing.T, e w113Env) string {
 // ---------------------------------------------------------------------------
 // S6 — config set/unset write both families with the documented flags.
 // ---------------------------------------------------------------------------
-func TestW286ConfigSetWritesFamilies(t *testing.T) {
+func TestConfigSetWritesFamilies(t *testing.T) {
 	dir, home := t.TempDir(), w286Home(t)
 	ws := filepath.Join(dir, "ws-alpha")
 	if err := os.MkdirAll(ws, 0o755); err != nil {
@@ -466,7 +466,7 @@ models = ["pi:model-a"]
 // ---------------------------------------------------------------------------
 // S10 — pf init writes the default policy into cli.toml, never the yaml.
 // ---------------------------------------------------------------------------
-func TestW286InitWritesCliPolicy(t *testing.T) {
+func TestInitWritesCliPolicy(t *testing.T) {
 	dir, home := t.TempDir(), w286Home(t)
 	ws := filepath.Join(dir, "ws-alpha")
 	if err := os.MkdirAll(ws, 0o755); err != nil {

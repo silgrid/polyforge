@@ -11,7 +11,20 @@
 
 import { posix } from 'node:path';
 import { encodeDocument, indent } from '@polyforge/contract/host';
-import { idPatternSrc, object, pattern, type JSONSchema, type KeySpec } from '../../../pf-core/src/workflow/registry.ts';
+const idPatternSrc = '^[a-z][a-z0-9-]{0,39}$';
+type JSONSchema = Record<string, unknown>;
+type KeySpec = {type: string; required: boolean; schema: JSONSchema | null};
+const pattern = (pattern: string) => ({type: 'string', pattern});
+function object(keys: ReadonlyMap<string, KeySpec>) {
+  const properties: JSONSchema = {};
+  const required: string[] = [];
+  for (const key of [...keys.keys()].sort()) {
+    const entry = keys.get(key)!;
+    properties[key] = { description: entry.type, ...entry.schema };
+    if (entry.required) required.push(key);
+  }
+  return { type: 'object', properties, additionalProperties: false, ...(required.length && { required }) } as JSONSchema;
+}
 
 /** The one rehearsal contract version this build implements. */
 export const RehearsalContract = 1;
@@ -169,7 +182,7 @@ export function loadRehearsal(text: string): RehearsalLoad {
   return { rehearsal: errors.length === 0 ? out : null, errors };
 }
 
-/** The schema file name of the rehearsal contract, beside the lane schema in workflows/_schema/. */
+/** The schema file name of the repository rehearsal contract. */
 export const RehearsalSchemaFile = `rehearsal-${RehearsalContract}.schema.json`;
 
 /** rehearsalSchema: the JSON Schema of a rehearsal.json, rendered from the key sets (an editor's aid; the loader judges). */

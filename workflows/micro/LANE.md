@@ -46,7 +46,7 @@ fix → review → sync → evidence → publish → merge → wrap。
 
 ## 步骤
 fix 写证据计划并自查边界，review 独立复核验收、范围和计划。sync 同步目标分支，冲突时开同名会话解决并继续同步。
-evidence 在同步后的 head 上按计划用 `pf step run` 逐条重跑并标 micro，核对记录；publish 更新 PR，merge 只合验证过的提交并登记落地。wrap 写结论和跟进，交 `pf run wrap` 收尾。
+evidence 在同步后的 head 上按计划用 `pf step run` 逐条重跑并标 micro，核对记录；用 `pf run publish <票>` 更新 PR，`pf run merge <票>` 只合验证过的提交并登记落地。若声明 `owner-review:` 先停票等用户过目通过。人工合并只等候并核对内容。wrap 写结论和跟进，交 `pf run wrap` 收尾。
 
 ## 何时问人
 无法缩小到允许的路径又满足验收，停票请 owner 改用 develop。红灯需放行、要求降低检查或人工合并内容不符时问 owner。

@@ -11,9 +11,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Plan } from '../../../workspace/src/index.ts';
-import { ContractVersion } from '@polyforge/pf-core/workflow';
-import { workspaceYamlCheck } from '../../src/verbs/doctor/yaml.ts';
+import { LANE_FORMAT } from '@polyforge/contract';
 import { seams } from '../../src/verbs/doctor/seams.ts';
 import { doctorJSON, fakeStation, find, machine, readyQueueHub, Temps, writeLane } from './helpers.ts';
 
@@ -35,24 +33,24 @@ async function catalogEnv(catalog: string, yaml: string, lanes: string) {
   return { ...m, wf };
 }
 
-test('TestW316DoctorWarnsTheRetiredTierKeys: the yaml tiers section, the lane keys and the unread catalog rows, in the workspace yaml row', T, async () => {
+test('doctor warns about the retired yaml tiers section and unread catalog rows', T, async () => {
   const catalog = '\n[step_tiers]\ndefault = ["pi:in-catalog"]\ncheap = ["pi:effort-model:high"]\nextra = ["pi:extra-only"]\n';
   const yaml = 'steps:\n  polyforge:\n    fix: { models: [pi:in-catalog] }\ntiers:\n  polyforge:\n    cheap: { models: [pi:tier-cand] }\n';
-  const lanes = 'defaults:\n  model_candidates: [pi:lane-default]\n  tiers:\n    cheap: [pi:lane-cheap]\nsteps:\n  - { id: fix }\n  - { id: probe, model_tier: cheap }\n  - { id: bare }\n';
+  const lanes = 'steps:\n  - { id: fix }\n  - { id: probe }\n  - { id: bare }\n';
   const m = await catalogEnv(catalog, yaml, lanes);
   const doc = (await doctorJSON(m.env)).doc;
   assert.ok(!doc.checks.some((c) => c.name === 'step tiers catalog'), 'the step tiers catalog row is gone');
   const { status, detail } = find(doc, 'workspace yaml');
   assert.equal(status, 'warn', detail);
-  assert.ok(detail.includes('3 place(s) still carry the retired capability tier, accepted and never read: '), detail);
-  for (const w of [`bundle autopilot (${join(m.wf, 'autopilot')}): defaults.tiers, steps[1](probe).model_tier`, 'cli.toml [step_tiers] cheap, extra', `${join(m.ws.polyforge!, '.polyforge.yaml')}: tiers`]) {
+  assert.ok(detail.includes('2 place(s) still carry the retired capability tier, accepted and never read: '), detail);
+  for (const w of ['cli.toml [step_tiers] cheap, extra', `${join(m.ws.polyforge!, '.polyforge.yaml')}: tiers`]) {
     assert.ok(detail.includes(w), w);
   }
-  assert.ok(detail.endsWith("— delete each (a step runs on its own model_candidates, else the workspace yaml's lists, else the host default chain step_tiers.default)"), detail);
+  assert.ok(detail.endsWith("— delete each (a step runs on the workspace yaml's lists, else the host default chain step_tiers.default)"), detail);
 });
 
-test('TestW316DoctorQuietWithoutRetiredKeys: a default-only catalog and tier-free lanes add no retired note', T, async () => {
-  const m = await catalogEnv('\n[step_tiers]\ndefault = ["pi:covered"]\n', 'steps:\n  polyforge:\n    fix: { models: [pi:covered] }\n', 'defaults:\n  model_candidates: [pi:lane-default]\nsteps:\n  - { id: fix }\n');
+test('a default-only catalog and tier-free lanes add no retired note', T, async () => {
+  const m = await catalogEnv('\n[step_tiers]\ndefault = ["pi:covered"]\n', 'steps:\n  polyforge:\n    fix: { models: [pi:covered] }\n', 'steps:\n  - { id: fix }\n');
   const { status, detail } = find((await doctorJSON(m.env)).doc, 'workspace yaml');
   assert.equal(status, 'pass', detail);
   assert.ok(!detail.includes('retired'), detail);
@@ -66,18 +64,15 @@ test('TestW78DoctorNamesAnUndeclaredParam', T, async () => {
   assert.ok(detail.includes('1 stale key(s) name no step of an installed lane') && detail.includes('steps.polyforge.gate'), detail);
 });
 
-test('TestDoctorWarnsOnAPlaceholderFirstCandidate', T, () => {
-  const wf = t.dir();
-  writeLane(wf, 'autopilot', 'defaults:\n  model_candidates: [pi:example-claude/claude-opus-5]\nsteps:\n  - id: sync\n    model_candidates: [pi:example-gateway/model-a]\n  - id: work\n');
-  const ws = t.dir();
-  const plan = Plan.build([{ workspace: ws, projects: ['p'] }]);
-  let [st, detail] = workspaceYamlCheck(plan, null, null, wf, true, 'see extensions');
-  assert.equal(st, 'warn');
-  assert.ok(detail.includes('placeholder model') && detail.includes('p/autopilot/sync') && detail.includes('p/autopilot/work'), detail);
-  writeFileSync(join(ws, '.polyforge.yaml'), 'steps:\n  p:\n    default: { models: [pi:prov/model-a] }\n');
-  [st, detail] = workspaceYamlCheck(plan, null, null, wf, true, 'see extensions');
-  assert.equal(st, 'pass', detail);
-  assert.ok(!detail.includes('placeholder'));
+test('doctor warns on placeholder first candidates unless workspace models override them', T, async () => {
+  const m = await catalogEnv('\n[step_tiers]\ndefault = ["pi:example-gateway/model-a"]\n', '', 'steps:\n  - { id: sync }\n  - { id: work }\n');
+  let row = find((await doctorJSON(m.env)).doc, 'workspace yaml');
+  assert.equal(row.status, 'warn', row.detail);
+  assert.ok(row.detail.includes('placeholder model') && row.detail.includes('polyforge/autopilot/sync') && row.detail.includes('polyforge/autopilot/work'), row.detail);
+  writeFileSync(join(m.ws.polyforge!, '.polyforge.yaml'), 'steps:\n  polyforge:\n    default: { models: [pi:prov/model-a] }\n');
+  row = find((await doctorJSON(m.env)).doc, 'workspace yaml');
+  assert.equal(row.status, 'pass', row.detail);
+  assert.ok(!row.detail.includes('placeholder'));
 });
 
 test('TestDoctorCandidatePrefixAndClaudeTrigger', T, async () => {
@@ -100,7 +95,7 @@ test('TestW433DoctorWorkspaceYamlJudgesTheWorkspaceLaneSet', T, async () => {
   const ws = m.ws.polyforge!;
   const notes = join(ws, '.polyforge', 'workflows', 'notes');
   mkdirSync(join(notes, 'steps'), { recursive: true });
-  writeFileSync(join(notes, 'workflow.yaml'), 'contract: 1\nname: notes\ndescription: test lane notes\nsteps:\n  - id: draft\n');
+  writeFileSync(join(notes, 'LANE.md'), '---\nformat: 1\nlane: notes\nsummary: test lane notes\nsteps:\n  - {id: draft, run: session, brief: steps/draft.md}\n---\n');
   writeFileSync(join(notes, 'steps', 'draft.md'), '---\nname: draft\ndescription: test definition draft\n---\n\nRun draft.\n');
   writeFileSync(join(ws, '.polyforge.yaml'), 'steps:\n  polyforge:\n    fix: { models: [pi:b] }\n    draft: { models: [pi:d] }\n    gate: { models: [pi:c] }\n');
   let row = find((await doctorJSON(m.env)).doc, 'workspace yaml');
@@ -133,19 +128,18 @@ test('TestW433DoctorWorkflowLanesRowUserLanes', T, async () => {
   const user = join(ws, '.polyforge', 'workflows');
   const ff = join(user, 'feature-full');
   mkdirSync(join(ff, 'steps'), { recursive: true });
-  writeFileSync(join(ff, 'workflow.yaml'), 'contract: 1\nname: feature-full\ndescription: test lane feature-full\nsteps:\n  - { id: draft }\n');
+  writeFileSync(join(ff, 'LANE.md'), '---\nformat: 1\nlane: feature-full\nsummary: test lane feature-full\nsteps:\n  - {id: draft, run: session, brief: steps/draft.md}\n---\n');
   writeFileSync(join(ff, 'steps', 'draft.md'), '---\nname: draft\ndescription: test definition draft\n---\n\nRun draft.\n{{principles}}\n');
-  writeLane(user, 'broken', 'steps:\n  - { id: fix, context_policy: fresh }\n');
+  writeLane(user, 'broken', 'steps:\n  - { id: fix, run: invalid }\n');
   const { status, detail } = find((await doctorJSON(m.env)).doc, 'workflow lanes');
   assert.equal(status, 'warn');
   assert.ok(detail.includes('and 1 user lane(s) of the mapped workspaces'), detail);
-  assert.ok(detail.includes('WFC-111 ' + join(user, 'broken', 'workflow.yaml')), detail);
+  assert.ok(detail.includes(join(user, 'broken', 'LANE.md')) && detail.includes('fix.run'), detail);
   assert.ok(!detail.includes('WFC-123'), detail);
 });
 
 test('TestW286DoctorEveryCellUnbound', T, async () => {
   seams.lookPath = () => (name) => '/usr/bin/' + name;
-  seams.probePython = () => async () => '3.12.3';
   const st = await fakeStation(t, { status: (p) => (p === '' || p === 'alpha' ? JSON.stringify({ machine_id: 'm', jobs: [], queue: {}, reload: {} }) : undefined), hub: () => ({ body: '{"items":[]}' }) });
   const m = machine(t, st.socket, []);
   writeFileSync(join(m.env.XDG_CONFIG_HOME!, 'polyforge', 'cli-alpha.toml'), 'server = "http://a.invalid"\napi_key = "ka"\n');
@@ -190,16 +184,16 @@ test('TestDoctorWorkflowLanesRow', T, async () => {
     });
   let root = t.dir('c8-lanes-');
   writeLane(root, 'good', 'steps:\n  - { id: fix }\n');
-  writeLane(root, 'broken', 'steps:\n  - { id: fix, context_policy: fresh }\n');
+  writeLane(root, 'broken', 'steps:\n  - { id: fix, run: invalid }\n');
   let row = find((await doctorJSON(machine(t, (await lanesStation(root)).socket, ['polyforge']).env)).doc, 'workflow lanes');
   assert.equal(row.status, 'fail');
-  assert.ok(row.detail.includes('WFC-111 ' + join(root, 'broken', 'workflow.yaml') + ':5'), row.detail);
+  assert.ok(row.detail.includes(join(root, 'broken', 'LANE.md')) && row.detail.includes('fix.run'), row.detail);
   root = t.dir('c8-lanes-');
   writeLane(root, 'good', 'steps:\n  - { id: fix }\n');
   const env = machine(t, (await lanesStation(root)).socket, ['polyforge']).env;
   row = find((await doctorJSON(env)).doc, 'workflow lanes');
   assert.equal(row.status, 'warn', row.detail);
-  assert.ok(row.detail.includes(`1 lane(s) in ${root} load under workflow contract ${ContractVersion}`) && row.detail.includes('WFC-123') && row.detail.includes('polyforge#7 (lane feature-full)'), row.detail);
+  assert.ok(row.detail.includes(`1 lane(s) in ${root} load under workflow contract ${LANE_FORMAT}`) && row.detail.includes('WFC-123') && row.detail.includes('polyforge#7 (lane feature-full)'), row.detail);
   writeLane(root, 'feature-full', 'steps:\n  - { id: fix }\n');
   row = find((await doctorJSON(env)).doc, 'workflow lanes');
   assert.equal(row.status, 'pass', row.detail);

@@ -1,23 +1,9 @@
-// carries: packages/pf-engine/src/runtime/recover/restart.ts, packages/pf-station/src/watch/watchsnap.ts
-// carries: packages/hub/src/engine/cell.ts
+// carries: apps/station/src/engine/connect.ts, apps/station/src/engine/status.ts, packages/execution/src/guard/*
+// carries: packages/hub/src/engine/cell.ts, apps/station/src/engine/watch.ts
 
 package test
 
-// pf305_workitem_gone_test.go (polyforge#305 B2/B9): a job parked on the owner, on a Cell whose AIHub no longer has
-// its work item while the Cell's key stays good — the AIHub restored to a snapshot taken before the work item was
-// filed (no key rotation is involved). Before, the start parked the record end_pending for good: it held the Cell's
-// one slot, `pf cancel` answered 409 and every start parked it again. Now the record is released (the job leaves the
-// Cell's list, its capsule is quarantined, nothing is sent to the AIHub), the slot frees, and `pf watch <wi> --once`
-// shows the release's work_item_gone event. The real station (the entry under test), the real aihub binary and
-// fakepi run in temp dirs; nothing touches this machine's station.
-//
-//   - TestPF305ParkedJobGoneWithoutRotationIsReleasedAtStart: restored under a parked job, the Host restarted.
-//   - TestPF305PausedJobGoneIsReleasedByTheRevalidation: restored under a paused job, the Host left running: the
-//     periodic session revalidation (30 s) releases it.
-//   - TestPF305Kill9WhileReleasingConverges: restored, the Host killed (SIGKILL), started and killed again during its
-//     reconciliation, started: the job ends released either way.
-//
-// Run (targeted): GOWORK=off go test ./test/ -run '^TestPF305' -count=1 -v -timeout 20m
+// The snapshot keeps the station's key valid so recovery cannot depend on rotation.
 
 import (
 	"encoding/json"
@@ -27,21 +13,20 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/silgrid/polyforge/internal/common/api"
 )
 
 // goneRig is one Host whose Cell alpha (one slot) holds one job parked on the owner, and a copy of alpha's AIHub
 // store from before that job's work item was filed (the key the Cell uses is already in it).
 type goneRig struct {
-	rotdrainRig
+	*rotdrainRig
 	snapshot string
 }
 
 func newGoneRig(t *testing.T) *goneRig {
 	t.Helper()
-	def := newV1Install(t)
 	alpha := newV1Install(t)
-	plans := t.TempDir()
-	def.planDir, alpha.planDir = plans, plans
 	_, k1 := rotdrainKey(t, alpha, "pf305-k1")
 	// the snapshot: alpha's whole data dir with the key minted and no work item yet
 	alpha.stopAihub()
@@ -51,17 +36,8 @@ func newGoneRig(t *testing.T) *goneRig {
 	}
 	alpha.restartAihub()
 	dropIdleHubConns()
-	wi := alpha.newWI(t, "pf305 held job", w348HeldPlan(t.TempDir()), nil)
-	wsAlpha := t.TempDir()
-	h := w348NewHost(t)
-	h.writeHost(def.url, def.adminKey, 3, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	w348WriteCellWithModel(t, h, "alpha", alpha.url, k1, 1, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
-	w348LaunchWithPlans(t, h, plans, alpha.workflowsPath(), 30*time.Second)
-	if out, code := h.pf("", "--profile", "alpha", "submit", wi); code != 0 {
-		t.Fatalf("submit alpha job: exit %d (%q)", code, out)
-	}
-	w348WaitJobStatus(t, h, "alpha", wi, "running", 30*time.Second)
-	return &goneRig{rotdrainRig: rotdrainRig{h: h, alpha: alpha, plans: plans, wsAlpha: wsAlpha, wi: wi}, snapshot: snapshot}
+	r := startHeldJob(t, alpha, k1, 1, t.TempDir(), "")
+	return &goneRig{rotdrainRig: r, snapshot: snapshot}
 }
 
 // dropIdleHubConns closes the oracle client's idle keep-alive connections (it shares http.DefaultTransport): one
@@ -79,8 +55,9 @@ func (r *goneRig) restore(t *testing.T) {
 	r.alpha.dataDir = r.snapshot
 	r.alpha.restartAihub()
 	dropIdleHubConns()
-	if _, err := r.alpha.client.GetWorkItem(r.wi); err == nil {
-		t.Fatalf("the restored AIHub still has %s", r.wi)
+	_, err := r.alpha.client.GetWorkItem(r.wi)
+	if refusal, ok := err.(*api.Error); !ok || refusal.Code != api.ErrCoreNotFound {
+		t.Fatalf("restored AIHub must report %s missing, got %v", r.wi, err)
 	}
 }
 
@@ -118,19 +95,16 @@ func (r *goneRig) watchShowsGone(t *testing.T) {
 // slotFrees files a second work item on the restored store and checks the Cell's one slot takes it to its end.
 func (r *goneRig) slotFrees(t *testing.T) {
 	t.Helper()
-	wi2 := r.alpha.newWI(t, "pf305 next job", []map[string]any{
-		{"do": "envelope", "id": "fix", "outcome": "completed"},
-		{"do": "envelope", "id": "review", "outcome": "completed"},
-	}, nil)
+	wi2 := w348SessionWI(t, r.alpha, "next job", envelopeMicro())
 	if out, code := r.h.pf("", "--profile", "alpha", "submit", wi2); code != 0 {
 		t.Fatalf("submit the next job: exit %d (%q)", code, out)
 	}
-	w348WaitTerminal(t, r.h, r.alpha, wi2, 90*time.Second)
+	r.waitDone(t, wi2, 90*time.Second)
 }
 
 // relaunch starts the Host again, keeping the log of the start before it: a start truncates the log file, and the
 // release may land in any of the starts (a kill -9 can come after it finished).
-func (r *goneRig) relaunch(t *testing.T) {
+func (r *rotdrainRig) relaunch(t *testing.T) {
 	t.Helper()
 	r.earlierLogs = r.stationLog()
 	w348LaunchWithPlans(t, r.h, r.plans, r.alpha.workflowsPath(), 30*time.Second)
@@ -145,7 +119,7 @@ func (r *goneRig) noPark(t *testing.T) {
 	}
 }
 
-func TestPF305ParkedJobGoneWithoutRotationIsReleasedAtStart(t *testing.T) {
+func TestParkedJobGoneWithoutRotationIsReleasedAtStart(t *testing.T) {
 	r := newGoneRig(t)
 	r.restore(t)
 	r.h.stop()
@@ -156,7 +130,7 @@ func TestPF305ParkedJobGoneWithoutRotationIsReleasedAtStart(t *testing.T) {
 	r.slotFrees(t)
 }
 
-func TestPF305PausedJobGoneIsReleasedByTheRevalidation(t *testing.T) {
+func TestPausedJobGoneIsReleasedByTheRevalidation(t *testing.T) {
 	r := newGoneRig(t)
 	if out, code := r.h.pf("", "--profile", "alpha", "pause", r.wi); code != 0 {
 		t.Fatalf("pause the parked job: exit %d (%q)", code, out)
@@ -168,7 +142,7 @@ func TestPF305PausedJobGoneIsReleasedByTheRevalidation(t *testing.T) {
 	r.slotFrees(t)
 }
 
-func TestPF305Kill9WhileReleasingConverges(t *testing.T) {
+func TestKill9WhileReleasingConverges(t *testing.T) {
 	r := newGoneRig(t)
 	r.restore(t)
 	w348Kill9(t, r.h)

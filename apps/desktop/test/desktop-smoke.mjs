@@ -279,6 +279,7 @@ try {
 
   app = await electron.launch(launchOptions);
   let launcher = await app.firstWindow();
+  assert.equal(await launcher.evaluate(() => typeof window.polyforgeLauncher), 'object', 'launcher preload did not expose its bridge');
   await expect(launcher.getByRole('heading', { name: '连接主机' })).toBeVisible();
   assert.match(launcher.url(), appDir ? /^file:.*\/out\/renderer\/index\.html$/ : /^file:.*\/app\.asar\/out\/renderer\/index\.html$/);
   // One window, a BaseWindow: the launcher is a page in it, as every host page will be; no BrowserWindow at all.

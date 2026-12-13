@@ -1,8 +1,7 @@
 ## Prior experience (`pf step recall`)
 
 Project memories are non-binding history: use what is relevant, ignore the rest, and let
-this definition win on any conflict. `runtime-state/recalled-memories.json` holds what the
-daemon recalled at claim. Before your own work, run `pf step recall` yourself from three
+this definition win on any conflict. Before your own work, run `pf step recall` yourself from three
 angles, each with its own keyword set (rephrase; at least one English and one 中文
 phrasing):
 

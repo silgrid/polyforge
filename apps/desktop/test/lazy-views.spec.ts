@@ -52,7 +52,9 @@ async function signedIn(page: Page, { app = false } = {}) {
     await page.getByRole('button', { name: '连接', exact: true }).click();
   }
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-  await page.waitForLoadState('networkidle');
+  // The host stream stays open; only the first screen's scripts and stylesheet must have settled.
+  await page.waitForLoadState('load');
+  await expect(page.locator('html')).not.toHaveAttribute('data-pf-fatal');
   return { first: new Set(loaded), loaded };
 }
 

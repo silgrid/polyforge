@@ -5,7 +5,7 @@
 // PATCH/DELETE /profiles (TS-SPLIT §9.1 R-1/R-3) and cleanup (Y4); a removal stays reachable as a reload of a profile
 // whose file is gone.
 
-import { DefaultProfile, normalizeServer, validName } from '../config/cellcfg.ts';
+import { DefaultProfile, normalizeServer, validName } from '@polyforge/settings';
 import { HostSet } from '../../../settings/src/index.ts';
 import { diagnosticString } from '@polyforge/kernel';
 import { ERROR_CODES, type cli } from '../../../contract/index.ts';

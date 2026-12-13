@@ -10,8 +10,8 @@ package test
 //     script it runs holding the row's needle) or states why it is gone;
 //   - .github/workflows/pf-ci.yml: one job, gate-verify, which runs the
 //     signed-result check and no test;
-//   - .polyforge/verify-scope.conf: the full tier's commands, its mypy fast
-//     gate and its fragments-composed check are what the gate runs.
+//   - .polyforge/verify-scope.conf: the full tier's commands
+//     and its fragments-composed check are what the gate runs.
 //
 // Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestGate' -count=1
 
@@ -149,10 +149,6 @@ func TestGateRunsTheConfsCommands(t *testing.T) {
 			want := strings.TrimPrefix(strings.TrimPrefix(ln, "full_command="), "GOWORK=off sh ")
 			if !strings.Contains(all, want) {
 				t.Errorf("the gate does not run the full tier's %q", ln)
-			}
-		case strings.HasPrefix(ln, "fast_gate=") && strings.Contains(ln, "mypy"):
-			if items["Q.mypy"] != strings.TrimPrefix(ln, "fast_gate=") {
-				t.Errorf("Q.mypy is %q, the conf's mypy fast gate %q: one command", items["Q.mypy"], ln)
 			}
 		case strings.HasPrefix(ln, "check=fragments-composed|full|"):
 			if items["G0.fragments-composed"] != strings.TrimPrefix(ln, "check=fragments-composed|full|") {

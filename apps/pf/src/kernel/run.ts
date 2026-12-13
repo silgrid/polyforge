@@ -7,7 +7,7 @@
 // of the global or the verb's own flag set.
 
 import { defaultDaemonSocket, defaultServer, loadConfig, withEnv, zeroDaemonSettings, type Config } from '../../../../packages/settings/src/index.ts';
-import { Plan } from '../../../../packages/workspace/src/index.ts';
+import { Plan } from '@polyforge/settings';
 import { envelopeLine } from '../../../../packages/contract/index.ts';
 import { asPfError, errorText } from '@polyforge/kernel';
 import { CliContext, type Reader } from './context.ts';
@@ -123,7 +123,7 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
   });
   const wi = stepWorkItem(env);
   if (wi !== '') {
-    const err = stepRefusal(cmd, env);
+    const err = stepRefusal(cmd, env, args[1]);
     if (err) {
       renderError(cli, err);
       return exitCode(err);
@@ -166,7 +166,13 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
   verb.setup(fs);
   let pos: string[];
   try {
-    pos = parseCommandArgs(fs, args.slice(1));
+    const tail = args.slice(1);
+    // A bare --events follows the bus; --events N still limits a snapshot.
+    if (cmd.name === 'watch') {
+      const at = tail.indexOf('--events');
+      if (at >= 0 && !/^-?\d+$/.test(tail[at + 1] ?? '')) tail[at] = '--events=stream';
+    }
+    pos = parseCommandArgs(fs, tail);
   } catch {
     return 2;
   }

@@ -13,7 +13,6 @@ import (
 	"sort"
 
 	"github.com/silgrid/polyforge/internal/common/api"
-	"github.com/silgrid/polyforge/internal/common/workflow"
 )
 
 // ReadyQueue is the response shape of GET /api/v1/projects/{p}/ready-queue.
@@ -47,7 +46,7 @@ type ReadyItems struct {
 // ReadyRow is an executable segment row of the items view: the WIView
 // with its content and attrs dropped (null on the wire; the ticket body
 // was nearly all of the answer's bytes) and content_facts — the same
-// facts a summary row carries (workflow.ContentFactsOf), which is all the
+// facts a summary row carries (api.ContentFactsOf), which is all the
 // auto-pull's acceptance and analysis checks read from the content.
 type ReadyRow struct {
 	WIView
@@ -113,7 +112,7 @@ func SlimReadyItems(q *ReadyQueue) *ReadyItems {
 		if v.Content != nil {
 			content = *v.Content
 		}
-		row := ReadyRow{WIView: v, ContentFacts: workflow.ContentFactsOf(content), WaitedBy: q.waited[v.ID],
+		row := ReadyRow{WIView: v, ContentFacts: api.ContentFactsOf(content), WaitedBy: q.waited[v.ID],
 			RequiredCapabilities: capabilitiesOf(v.Attrs), ClaimFor: claimForOf(v.Attrs)}
 		row.Components, row.Foundational = analysisFactsOf(v.Attrs)
 		row.HeldBy = q.held[v.ID]
@@ -212,7 +211,7 @@ func (m *WIManager) readyQueue(project string, itemsOnly bool, forMachine *strin
 	if itemsOnly {
 		statuses = `('ready')`
 	}
-	rows, err := m.db.Query(m.db.wiSelect()+`, EXISTS(SELECT 1 FROM (`+waitEdgesSQL+`) e
+	rows, err := m.db.Query(wiSelectCols+`, EXISTS(SELECT 1 FROM (`+waitEdgesSQL+`) e
 		JOIN work_items b ON b.id=e.blocker_id
 		WHERE e.blocked_id=w.id AND b.status <> 'done')`+wiFrom+`
 		WHERE w.project_id=? AND w.status IN `+statuses+` ORDER BY w.rowid`, projectID)

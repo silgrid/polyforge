@@ -47,7 +47,7 @@ import (
 // SIGTERM or "signal 15" (the signal number per the fix ask).
 var wi110SignalCauseRe = regexp.MustCompile(`(?i)shutdown[^\n]*(sigterm|signal[^\n]*15)`)
 
-func TestV1WI110ShutdownAttributionRepro(t *testing.T) {
+func TestShutdownAttributionRepro(t *testing.T) {
 	inst := newV1Install(t)
 
 	// bootWithLiveWI mirrors the production incident shape: a daemon
@@ -65,10 +65,9 @@ func TestV1WI110ShutdownAttributionRepro(t *testing.T) {
 			{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 60000},
 			{"do": "envelope", "id": "review", "outcome": "completed"},
 		}, nil)
-		d := newV1Daemon(t, inst)
-		d.start()
-		d.pf(t, "submit", wi)
-		waitSpawnCount(t, d, wi, 1, 30*time.Second)
+		d := newSessionDaemon(t, inst)
+		dir := submitSessionPlan(t, d, wi)
+		recoverySpawns(t, dir, 1, 30*time.Second)
 		return d, wi
 	}
 
@@ -77,7 +76,7 @@ func TestV1WI110ShutdownAttributionRepro(t *testing.T) {
 	// the driver's alive lines — a false-positive vector for every match
 	// below, so both the assertions and the evidence dump run on scrubbed
 	// text.
-	wi110Scrub := strings.ToLower("TestV1WI110ShutdownAttributionRepro")
+	wi110Scrub := strings.ToLower("TestShutdownAttributionRepro")
 	wi110Clean := func(log string) string {
 		return strings.ReplaceAll(strings.ToLower(log), wi110Scrub, "")
 	}

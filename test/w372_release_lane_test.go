@@ -1,4 +1,4 @@
-// carries: .polyforge/release.sh, .polyforge/deploy.sh, workflows/release/steps/*.md, workflows/release/README.md, test/w372_release_lane_test.go
+// carries: .polyforge/release.sh, .polyforge/deploy.sh, workflows/release/steps/*.md, workflows/release/LANE.md, test/w372_release_lane_test.go
 
 package test
 
@@ -534,20 +534,20 @@ func TestPublishDeployPreflightCatchesSSHBatchModeBeforeARelease(t *testing.T) {
 // PF-RELEASE-PREFLIGHT with nothing published.
 func TestPublishReleaseStepRunsTheDeployPreflightFirst(t *testing.T) {
 	rel := w68Flat(t, "workflows/release/steps/release.md")
-	pre := strings.Index(rel, "run `.polyforge/deploy.sh --preflight` in that repo now, before anything below")
-	guard := strings.Index(rel, "**Already released? Resume, never re-cut.**")
-	run := strings.Index(rel, "## 4. Run the procedure")
+	pre := strings.Index(rel, "支持时必须先运行 `.polyforge/deploy.sh --preflight`，只读预检")
+	guard := strings.Index(rel, "先查固定提交已认领的版本和远端产物")
+	run := strings.Index(rel, "## 执行与交接")
 	if pre < 0 || guard < 0 || run < 0 || pre > guard || pre > run {
 		t.Fatalf("the deploy preflight must come before the already-released check and the procedure (pre=%d guard=%d run=%d)", pre, guard, run)
 	}
-	for _, want := range []string{"`PF-RELEASE-PREFLIGHT`", "nothing was published and no version was claimed", "grep -q -- '--preflight' .polyforge/deploy.sh"} {
-		if !strings.Contains(rel, want) {
+	for _, want := range []string{"预检非零立即停止，以 `PF-RELEASE-PREFLIGHT` 交接 `ask`", "未发布、未认领版本", "grep -q -- '--preflight' .polyforge/deploy.sh"} {
+		if !strings.Contains(rel[:guard], want) {
 			t.Errorf("release.md must state %q", want)
 		}
 	}
-	wf := w68Flat(t, "workflows/release/README.md")
-	if !strings.Contains(wf, "`.polyforge/deploy.sh --preflight` (optional)") {
-		t.Error("the release lane README.md's procedure contract must name the optional deploy preflight")
+	wf := w68Flat(t, "workflows/release/LANE.md")
+	if !strings.Contains(wf, "`.polyforge/deploy.sh --preflight`（可选）。提供时必须在核对已有版本和发布前通过预检") {
+		t.Error("the release LANE.md procedure contract must name the optional deploy preflight")
 	}
 }
 

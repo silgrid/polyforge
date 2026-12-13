@@ -1,6 +1,7 @@
 package test
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -9,8 +10,6 @@ import (
 	"time"
 )
 
-// wiRawWithEvents reads one work item with its event timeline as raw JSON
-// text (the blocked reason rides the session_ended event's note).
 func wiRawWithEvents(t *testing.T, inst *v1Install, wi string) string {
 	t.Helper()
 	var out json.RawMessage
@@ -20,192 +19,114 @@ func wiRawWithEvents(t *testing.T, inst *v1Install, wi string) string {
 	return string(out)
 }
 
-// TestV2RestartCapsuleMissingBlocksThenResumeFromCheckpoint: a running WI
-// with a committed step loses its capsule directory while the daemon is
-// down. The restarted daemon must start, recover every OTHER work item
-// normally, and set ONLY this one to the ordinary aihub `blocked` status
-// with a reason naming the missing capsule path (nothing stays parked
-// locally). The human's `pf resume` re-claims it, restores the work from
-// the capsule chain + the refs/pf-task carrier, and continues from the
-// checkpoint: completed steps are not re-run.
-func TestV2RestartCapsuleMissingBlocksThenResumeFromCheckpoint(t *testing.T) {
+// A missing capsule must not strand the other ticket on this station.
+func TestRestartCapsuleMissingBlocksThenResumeFromCheckpoint(t *testing.T) {
 	inst, remote := newV1InstallTaskRepo(t)
-	wi := inst.newWI(t, "restart: capsule missing -> blocked -> resume",
-		[]map[string]any{
-			{"do": "envelope", "id": "fix", "outcome": "completed",
-				"name": "demo-src", "origin": remote.url},
-			// the crash window: review is in flight when the daemon dies
-			{"do": "envelope", "id": "review", "outcome": "completed", "ms": 120000},
-			// the post-resume dispatch of review
-			{"do": "envelope", "id": "review", "outcome": "completed"},
-		}, nil)
-	other := inst.newWI(t, "restart: bystander recovers normally",
-		[]map[string]any{
-			{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 120000},
-			{"do": "envelope", "id": "fix", "outcome": "completed"},
-			{"do": "envelope", "id": "review", "outcome": "completed"},
-		}, nil)
+	wi := inst.newWI(t, "restart: capsule missing -> blocked -> resume", []map[string]any{
+		recoveryFix(""), {"id": "review", "ms": 120000}, {"id": "review"},
+	}, nil)
+	other := inst.newWI(t, "restart: bystander recovers normally", nil, nil)
+	writePlanExtra(t, inst, other, nil, nil, map[string]any{"session_turn": true, "by_step": map[string][]map[string]any{
+		"fix": {{"id": "fix", "ms": 120000}, {"id": "fix"}}, "review": {{"id": "review"}},
+	}})
 	t.Cleanup(func() { killOrphans(wi); killOrphans(other) })
-
-	d := newV1Daemon(t, inst)
-	d.start()
-	d.pf(t, "submit", wi)
+	d := newSessionDaemon(t, inst)
+	capA := submitSessionPlan(t, d, wi)
 	d.pf(t, "submit", other)
-	waitStepStatus(t, d, wi, "review", "in_progress", 90*time.Second)
-	waitStepStatus(t, d, other, "fix", "in_progress", 90*time.Second)
-
-	capA := d.capsuleDir(wi)
-	repoA := filepath.Join(capA, "repos", "demo-src")
-	codeHead := strings.TrimSpace(gitRun(t, repoA, "rev-parse", "HEAD"))
+	waitRecoveryStep(t, capA, "review", 90*time.Second)
+	waitRecoveryStep(t, filepath.Join(filepath.Dir(capA), other), "fix", 90*time.Second)
+	repo := filepath.Join(capA, "repos", "demo-src")
+	codeHead := strings.TrimSpace(gitRun(t, repo, "rev-parse", "HEAD"))
 	if codeHead == remote.head {
 		t.Fatalf("the fix step left no commit in the task repo (head %s)", codeHead)
 	}
-	// the checkpoint must be durable at the hub before the loss: the
-	// capsule chain (execution.json) and the task-repo carrier ref
 	waitUntil(t, 60*time.Second, "the carrier ref refs/pf-task/demo-src never reached the hub", func() bool {
-		out, err := os.ReadFile(filepath.Join(inst.bareRepo(wi), "refs", "pf-task", "demo-src"))
-		if err == nil {
-			return strings.TrimSpace(string(out)) == codeHead
-		}
-		packed, perr := os.ReadFile(filepath.Join(inst.bareRepo(wi), "packed-refs"))
-		return perr == nil && strings.Contains(string(packed), "refs/pf-task/demo-src")
+		return strings.TrimSpace(gitRun(t, inst.bareRepo(wi), "for-each-ref", "--format=%(objectname)", "refs/pf-task/demo-src")) == codeHead
 	})
-	// ...and the hub chain's execution.json must already record the fix
-	// step done and review's step_start (work published after the
-	// last push is the only thing a capsule loss may cost; the step_start
-	// reaches the hub by its own async push, so crashing on "fix done"
-	// alone sometimes re-derives the dead ordinal and replays its 120s
-	// action into the 60s model-error grace)
-	waitUntil(t, 60*time.Second, "the hub chain never recorded the fix step done and review running", func() bool {
-		if !inst.bareHasPath(t, wi, "runtime-state/execution.json") {
-			return false
-		}
-		var x executionView
-		if json.Unmarshal([]byte(inst.bareFileAtMain(t, wi, "runtime-state/execution.json")), &x) != nil {
-			return false
-		}
-		fix, ver := x.Steps["fix"], x.Steps["review"]
-		return fix != nil && fix.Status == "done" && ver != nil && ver.Status == "in_progress"
-	})
-	preMax := 0.0 // the highest ordinal dispatched before the loss
-	for _, s := range spawnJournal(t, capA) {
-		if n, _ := s["spawn_n"].(float64); n > preMax {
-			preMax = n
-		}
+	waitUntil(t, 60*time.Second, "hub never recorded fix done and review running", func() bool { return reviewCheckpoint(t, inst, wi) })
+	preMax := recoveryRunAt(capA).Round
+	if preMax != 3 || len(recoveryBirths(t, capA)) != 2 {
+		t.Fatalf("want fix and review before loss at round 3; got round %d", preMax)
 	}
-
-	// the daemon dies; the operator's capsule loss happens while it is down
 	d.crash()
 	if err := os.RemoveAll(capA); err != nil {
 		t.Fatal(err)
 	}
-
-	d2 := restartSameDaemon(t, d, "daemon2.log")
-
-	// only the broken work item is blocked, with a reason naming the cause
+	d2 := restartRecovery(t, d)
 	inst.waitWIStatus(t, wi, "parked", 60*time.Second)
 	raw := wiRawWithEvents(t, inst, wi)
 	if !strings.Contains(raw, "capsule missing") || !strings.Contains(raw, capA) {
-		t.Fatalf("the blocked reason does not name the missing capsule path %s: %s", capA, raw)
+		t.Fatalf("blocked reason does not name missing capsule %s: %s", capA, raw)
 	}
-	// nothing is left parked locally: no job record, no step process
 	if st := watchSoft(d2, wi); st != nil && st.Job != nil {
-		t.Fatalf("the blocked work item is still held locally: %+v", st.Job)
+		t.Fatalf("blocked work item still held locally: %+v", st.Job)
 	}
-	waitUntil(t, 20*time.Second, "the crashed daemon's step process of the blocked WI survived", func() bool {
-		return len(orphanPIDs(wi)) == 0
-	})
-	if !contains(d2.eventKinds(t, wi), "capsule_missing") {
-		t.Fatalf("pf watch events miss capsule_missing: %v", d2.eventKinds(t, wi))
+	waitUntil(t, 20*time.Second, "crashed daemon's step survived", func() bool { return len(orphanPIDs(wi)) == 0 })
+	if recoveryEventCount(t, d2, wi, "capsule_missing") == 0 {
+		t.Fatal("missing capsule_missing event")
 	}
-
-	// the bystander recovered normally and finishes
 	inst.waitWIStatus(t, other, "done", 180*time.Second)
-
-	// the human resumes: re-claim (a fresh capsule from the chain), the
-	// task repo restored from the carrier, the workflow continues
-	out := d2.pf(t, "answer", wi, "--text", "continue")
-	if !strings.Contains(out, "message") {
+	if out := d2.pf(t, "answer", wi, "--text", "continue"); !strings.Contains(out, "message") {
 		t.Fatalf("answer: %q", out)
 	}
-	waitUntil(t, 90*time.Second, "the re-claimed capsule never restored the task repo", func() bool {
-		st, err := os.Stat(filepath.Join(d2.capsuleDir(wi), "repos", "demo-src", ".git"))
-		return err == nil && st.IsDir()
-	})
+	waitUntil(t, 90*time.Second, "task repo never restored", func() bool { st, err := os.Stat(filepath.Join(repo, ".git")); return err == nil && st.IsDir() })
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)
-
-	repoB := filepath.Join(d2.capsuleDir(wi), "repos", "demo-src")
-	if head := strings.TrimSpace(gitRun(t, repoB, "rev-parse", "HEAD")); head != codeHead {
+	if head := strings.TrimSpace(gitRun(t, repo, "rev-parse", "HEAD")); head != codeHead {
 		t.Fatalf("task repo not restored from refs/pf-task: HEAD %s, want %s", head, codeHead)
 	}
-	if b, err := os.ReadFile(filepath.Join(repoB, "work.txt")); err != nil || !strings.Contains(string(b), wi) {
-		t.Fatalf("the fix step's work.txt is missing after the resume: %q, %v", b, err)
+	if b, err := os.ReadFile(filepath.Join(repo, "work.txt")); err != nil || !strings.Contains(string(b), wi) {
+		t.Fatalf("work.txt missing after resume: %q, %v", b, err)
 	}
-	// completed steps were NOT re-run: every dispatch after the loss —
-	// an ordinal past the dead session's (the chain may lack the dead
-	// dispatch's journal line, not its step_start: waited for above) — is
-	// review
-	spawns := spawnJournal(t, d2.capsuleDir(wi))
 	resumed := 0
-	for _, s := range spawns {
-		if n, _ := s["spawn_n"].(float64); n <= preMax {
+	for _, e := range fakeJournal(t, capA) {
+		if e["type"] != "by_step" || e["spawn_n"].(float64) <= float64(preMax) {
 			continue
 		}
 		resumed++
-		if id, _ := s["step_id"].(string); id != "review" {
-			t.Fatalf("a completed step was re-run after the resume: %v (spawns %v)", s["step_id"], spawns)
+		if e["step"] != "review" {
+			t.Fatalf("completed step re-run after resume: %v", e["step"])
 		}
 	}
 	if resumed == 0 {
-		t.Fatalf("the resume dispatched nothing past ordinal %v (spawns %v)", preMax, spawns)
+		t.Fatalf("nothing dispatched after round %d", preMax)
 	}
-	x := readExecution(t, d2.capsuleDir(wi))
-	for _, step := range []string{"fix", "review"} {
-		if st := x.Steps[step]; st == nil || st.Status != "done" {
-			t.Fatalf("step %s: %+v, want done", step, st)
-		}
+	snap := d2.watch(t, wi)
+	if snap.Execution.Steps["fix"].Status != "next" || snap.Execution.Steps["review"].Status != "done" {
+		t.Fatalf("incomplete steps: %+v", snap.Execution.Steps)
 	}
 }
 
-// TestV2RestartSnapshotMissingBlocksThenResumeRematerializes: a capsule whose
-// claim-time bundle snapshot marker is gone at recovery is blocked (the
-// recovery never re-pins or re-materializes silently); the human's
-// `pf resume` re-claims, which materializes the bundle fresh at claim time
-// (pinned digest verified), so the work item continues and wraps — it does
-// not loop back into blocked.
-func TestV2RestartSnapshotMissingBlocksThenResumeRematerializes(t *testing.T) {
+// Recovery may not silently repin a missing lane. The owner must be able
+// to rematerialize the exact original snapshot, not a newer factory lane.
+func TestRestartSnapshotMissingBlocksThenResumeRematerializes(t *testing.T) {
 	inst := newV1Install(t)
-	wi := inst.newWI(t, "restart: snapshot missing -> blocked -> resume",
-		[]map[string]any{
-			{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 120000},
-			{"do": "envelope", "id": "fix", "outcome": "completed"},
-			{"do": "envelope", "id": "review", "outcome": "completed"},
-		}, nil)
+	wi := inst.newWI(t, "restart: snapshot missing -> blocked -> resume", []map[string]any{
+		{"id": "fix", "ms": 120000}, {"id": "fix"}, {"id": "review"},
+	}, nil)
 	t.Cleanup(func() { killOrphans(wi) })
-	d := newV1Daemon(t, inst)
-	d.start()
-	d.pf(t, "submit", wi)
-	waitStepStatus(t, d, wi, "fix", "in_progress", 90*time.Second)
-	marker := filepath.Join(d.capsuleDir(wi), "sync", "materialized.json")
-	if _, err := os.Stat(marker); err != nil {
-		t.Fatalf("the claim-time snapshot marker is missing before the loss: %v", err)
+	d := newSessionDaemon(t, inst)
+	dir := submitSessionPlan(t, d, wi)
+	waitRecoveryStep(t, dir, "fix", 90*time.Second)
+	marker := filepath.Join(dir, "lane", "LANE.md")
+	before, err := os.ReadFile(marker)
+	pin := recoveryRunAt(dir).Lane.Pin
+	if err != nil || len(before) == 0 || len(pin) == 0 {
+		t.Fatalf("missing claim-time lane or pin: %v", err)
 	}
 	d.crash()
 	if err := os.Remove(marker); err != nil {
 		t.Fatal(err)
 	}
-
-	d2 := restartSameDaemon(t, d, "daemon2.log")
+	d2 := restartRecovery(t, d)
 	inst.waitWIStatus(t, wi, "parked", 60*time.Second)
-	if raw := wiRawWithEvents(t, inst, wi); !strings.Contains(raw, "materialized snapshot of bundle") {
-		t.Fatalf("the blocked reason does not name the missing snapshot: %s", raw)
+	if raw := wiRawWithEvents(t, inst, wi); !strings.Contains(raw, "LANE.md") {
+		t.Fatalf("blocked reason does not name missing snapshot: %s", raw)
 	}
-
 	if out := d2.pf(t, "answer", wi, "--text", "continue"); !strings.Contains(out, "message") {
 		t.Fatalf("answer: %q", out)
 	}
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)
-	if _, err := os.Stat(marker); err != nil {
-		t.Fatalf("the re-claim did not re-materialize the bundle snapshot: %v", err)
+	if b, err := os.ReadFile(marker); err != nil || !bytes.Equal(b, before) || !bytes.Equal(recoveryRunAt(dir).Lane.Pin, pin) {
+		t.Fatalf("reclaim did not rematerialize the pinned lane: %v", err)
 	}
 }

@@ -1,5 +1,7 @@
 import { op } from '../op.ts';
 
+import { toolOps } from './tools.ts';
+const owner = ['user', 'butler'] as const;
 const user = ['user'] as const;
 const dispatch = ['user', 'step', 'task'] as const;
 
@@ -10,7 +12,12 @@ export const socket = {
   postProfilesPrepareServer: op('socket', 'POST /profiles/{profile}/prepare-server', user),
   postConfigReload: op('socket', 'POST /config/reload', user),
   postConfigCheck: op('socket', 'POST /config/check', user),
-  proxy: op('socket', '* /aihub/{path...}', user),
+  proxy: op('socket', '* /aihub/{path...}', owner),
+  events: op('socket', 'GET /events', user),
+  msgSend: op('socket', 'POST /msg/send', ['user', 'step', 'butler']),
+  msgInbox: op('socket', 'GET /msg/inbox', owner),
+  msgAck: op('socket', 'POST /msg/ack', owner),
+  postJobsCancel: op('socket', 'POST /jobs/{wi}/cancel', owner),
   postOpsConfig: op('socket', 'POST /ops/config', user),
   postOpsPause: op('socket', 'POST /ops/pause', user),
   postOpsResume: op('socket', 'POST /ops/resume', user),
@@ -20,7 +27,7 @@ export const socket = {
   postOpsEnvsSet: op('socket', 'POST /ops/envs/set', user),
   postOpsEnvsCredential: op('socket', 'POST /ops/envs/credential', user),
   postOpsEnvsDeploy: op('socket', 'POST /ops/envs/deploy', user),
-  postJobsAnswer: op('socket', 'POST /jobs/{wi}/answer', user),
+  postJobsAnswer: op('socket', 'POST /jobs/{wi}/answer', owner),
   postJobsClaim: op('socket', 'POST /jobs/{wi}/claim', user),
   postJobsAdopt: op('socket', 'POST /jobs/{wi}/adopt', user),
   postJobsResumePaused: op('socket', 'POST /jobs/{wi}/resume-paused', user),
@@ -30,7 +37,7 @@ export const socket = {
   postJobsSessionNote: op('socket', 'POST /jobs/{wi}/session-note', user),
   postJobsOverrides: op('socket', 'POST /jobs/{wi}/overrides', user),
   postTaskCancel: op('socket', 'POST /task/cancel/{id}', user),
-  postAnalysisEnqueue: op('socket', 'POST /analysis/enqueue', user),
+  postAnalysisEnqueue: op('socket', 'POST /analysis/enqueue', owner),
   postAnalysisRedo: op('socket', 'POST /analysis/redo', user),
   getLaneAnalysis: op('socket', 'GET /lane-analysis', user),
   postLaneAnalysis: op('socket', 'POST /lane-analysis', user),
@@ -50,4 +57,4 @@ export const socket = {
   getTaskWorkItems: op('socket', 'GET /task/work-items', ['task']),
   postTaskAnalysisWrite: op('socket', 'POST /task/analysis-write', ['task']),
 } as const;
-export const socketOps = Object.values(socket);
+export const socketOps = [...Object.values(socket), ...toolOps];

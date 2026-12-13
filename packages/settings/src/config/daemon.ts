@@ -1,13 +1,13 @@
+import { diagnosticString } from '@polyforge/kernel';
+import { trimSpace } from '@polyforge/contract/host';
+import { durationNanos } from '@polyforge/kernel';
+import { isAbsolute as isAbs } from 'node:path';
 // daemon.ts — the cli.toml [daemon] table (Go: internal/polyforge/cli/config.go
 // DaemonSettings and parseDaemonTable). A zero field is unset (the documented
 // default applies); every value is validated on load with Go's refusal texts.
 // Durations are nanoseconds as bigint (Go's time.Duration, exact).
 
 import { availableParallelism, totalmem } from 'node:os';
-import { goQuote, trimSpace } from '../../../pf-core/src/gostd/text.ts';
-import { isAbs, splitList } from '../../../pf-core/src/gostd/filepath.ts';
-import { parseDuration } from '../../../pf-core/src/gostd/duration.ts';
-import { atoi, parseFloat64, parseBool } from '../../../pf-core/src/gostd/strconv.ts';
 import { coreFlatKeys, parseQuotedArray, parseQuotedValue, type KV } from '@polyforge/kernel';
 
 export const LangEN = 'en';
@@ -94,6 +94,17 @@ function quoted(val: string, ln: number): string | null {
   }
 }
 
+// CLI load thresholds admit digit separators and hexadecimal floats with a binary exponent.
+function loadThreshold(raw: string): number {
+  const hex = /^\+?0x_?([\da-f](?:_?[\da-f])*)(?:\.([\da-f](?:_?[\da-f])*)?)?p([+-]?\d(?:_?\d)*)$/i.exec(raw);
+  if (hex) {
+    const fraction = (hex[2] ?? '').replaceAll('_', '');
+    const mantissa = parseInt(hex[1].replaceAll('_', '') + fraction, 16);
+    return mantissa * 2 ** (Number(hex[3].replaceAll('_', '')) - fraction.length * 4);
+  }
+  return /(?<!\d)_|_(?!\d)/.test(raw) ? NaN : Number(raw.replaceAll('_', ''));
+}
+
 /** parseDaemonTable: validates the [daemon] rows (throws DaemonKeyError). */
 export function parseDaemonTable(file: string, kvs: readonly KV[]): DaemonSettings {
   const s = zeroDaemonSettings();
@@ -106,8 +117,8 @@ export function parseDaemonTable(file: string, kvs: readonly KV[]): DaemonSettin
       case 'heartbeat_every': {
         const v = quoted(kv.val, kv.line);
         if (v === null) throw refuse('must be a quoted Go duration, e.g. "60s"');
-        const d = parseDuration(v);
-        if (d === null || d <= 0n) throw refuse(`${goQuote(v)} is not a positive Go duration (e.g. "60s")`);
+        const d = durationNanos(v);
+        if (d === null || d <= 0n) throw refuse(`${diagnosticString(v)} is not a positive Go duration (e.g. "60s")`);
         s.heartbeatEvery = d;
         break;
       }
@@ -121,8 +132,8 @@ export function parseDaemonTable(file: string, kvs: readonly KV[]): DaemonSettin
       case 'stall_window': {
         const v = quoted(kv.val, kv.line);
         if (v === null) throw refuse('must be a quoted Go duration, e.g. "45m"');
-        const d = parseDuration(v);
-        if (d === null) throw refuse(`${goQuote(v)} is not a Go duration (e.g. "45m", "1h30m")`);
+        const d = durationNanos(v);
+        if (d === null) throw refuse(`${diagnosticString(v)} is not a Go duration (e.g. "45m", "1h30m")`);
         if (kv.key === 'step_timeout') {
           if (d <= 0n) throw refuse('must be > 0');
           s.stepTimeout = d;
@@ -136,7 +147,7 @@ export function parseDaemonTable(file: string, kvs: readonly KV[]): DaemonSettin
       case 'operator_agent_dir': {
         const v = quoted(kv.val, kv.line);
         if (v === null) throw refuse('must be a quoted absolute path');
-        if (!isAbs(v)) throw refuse(`${goQuote(v)} is not an absolute path (no ~ or $HOME expansion)`);
+        if (!isAbs(v)) throw refuse(`${diagnosticString(v)} is not an absolute path (no ~ or $HOME expansion)`);
         if (kv.key === 'harness_root') s.harnessRoot = v;
         else s.operatorAgentDir = v;
         break;
@@ -151,7 +162,7 @@ export function parseDaemonTable(file: string, kvs: readonly KV[]): DaemonSettin
       case 'python': {
         const v = quoted(kv.val, kv.line);
         if (v === null) throw refuse('must be a quoted absolute path to a Python >= ' + minPythonString() + ' interpreter');
-        if (!isAbs(v)) throw refuse(`${goQuote(v)} is not an absolute path (no ~ or $HOME expansion; remove the key for python3 on the daemon's PATH)`);
+        if (!isAbs(v)) throw refuse(`${diagnosticString(v)} is not an absolute path (no ~ or $HOME expansion; remove the key for python3 on the daemon's PATH)`);
         s.python = v;
         break;
       }
@@ -159,7 +170,7 @@ export function parseDaemonTable(file: string, kvs: readonly KV[]): DaemonSettin
       case 'max_concurrent_tasks':
       case 'max_concurrent_bars':
       case 'cell_max_concurrent_jobs': {
-        const n = atoi(kv.val);
+        const n = (/^[+-]?\d+$/.test(kv.val) && Number.isSafeInteger(Number(kv.val))) ? Number(kv.val) : null;
         if (n === null) throw refuse(`must be an unquoted integer >= 1, got ${kv.val}`);
         if (n < 1) throw refuse('must be >= 1');
         if (kv.key === 'max_concurrent_jobs') s.maxConcurrentJobs = n;
@@ -169,8 +180,8 @@ export function parseDaemonTable(file: string, kvs: readonly KV[]): DaemonSettin
         break;
       }
       case 'bar_load_threshold': {
-        const f = parseFloat64(kv.val);
-        if (f === null || f <= 0 || !Number.isFinite(f)) {
+        const f = loadThreshold(kv.val);
+        if (f <= 0 || !Number.isFinite(f)) {
           throw refuse(`must be an unquoted number > 0 (a 1-minute load average, e.g. 12 or 7.5), got ${kv.val}`);
         }
         s.barLoadThreshold = f;
@@ -180,9 +191,9 @@ export function parseDaemonTable(file: string, kvs: readonly KV[]): DaemonSettin
         const v = quoted(kv.val, kv.line);
         if (v === null) throw refuse('must be a quoted PATH value, e.g. "/usr/local/go/bin:/usr/bin:/bin"');
         if (v === '') throw refuse('must be non-empty (remove the key for the default: the PATH the station hands its engine)');
-        for (const dir of splitList(v)) {
+        for (const dir of v.split(':')) {
           if (!isAbs(dir)) {
-            throw refuse(`entry ${goQuote(dir)} is not an absolute directory (every entry is absolute; no empty entry, no ~ or $HOME expansion)`);
+            throw refuse(`entry ${diagnosticString(dir)} is not an absolute directory (every entry is absolute; no empty entry, no ~ or $HOME expansion)`);
           }
         }
         s.commandPath = v;
@@ -212,8 +223,8 @@ export function parseDaemonTable(file: string, kvs: readonly KV[]): DaemonSettin
       case 'slow_model_p90_latency': {
         const v = quoted(kv.val, kv.line);
         if (v === null) throw refuse('must be a quoted Go duration, e.g. "60s"');
-        const d = parseDuration(v);
-        if (d === null || d <= 0n) throw refuse(`${goQuote(v)} is not a positive Go duration (e.g. "60s", "3m")`);
+        const d = durationNanos(v);
+        if (d === null || d <= 0n) throw refuse(`${diagnosticString(v)} is not a positive Go duration (e.g. "60s", "3m")`);
         if (kv.key === 'slow_model_median_latency') s.slowModelMedianLatency = d;
         else s.slowModelP90Latency = d;
         break;

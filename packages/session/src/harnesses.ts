@@ -11,7 +11,7 @@ import { compareVersions, satisfiesRange } from '../../contract/src/index.ts';
 import { contains } from '@polyforge/settings/service';
 import { object as record } from '@polyforge/contract';
 import type { Harness } from './store.ts';
-import { claudeStepEnv } from './adapters/claude-auth-env.ts';
+import { claudeStepEnv } from '@polyforge/contract/host';
 import { redactedDetail as redactedTail } from '@polyforge/kernel';
 export { redactedTail };
 import { messageOf, readCapped, runFile, StepFailure } from '@polyforge/kernel';

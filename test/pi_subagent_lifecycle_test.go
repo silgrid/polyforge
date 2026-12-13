@@ -1,16 +1,9 @@
-// carries: internal/polyforge/runtime/cleanup.go, internal/polyforge/runtime/recover.go, internal/polyforge/runtime/stepagentassets/extensions/subagent/*, internal/polyforge/driver/driver.go, internal/polyforge/driver/handoff.go
+// carries: packages/session/src/runtime/proc/*, packages/session/src/pi-extensions/subagents/*, packages/session/src/adapters/pi.ts, packages/execution/src/tools/*
 
 package test
 
-// pi_subagent_lifecycle_test.go: AC3's production-path proof
-// (polyforge#200, owner ruling Q7 A): a REAL pf daemon and driver, the
-// REAL pi as the step harness (--pi-bin), the daemon-owned embedded
-// subagent extension really loaded, a test-owned local DETERMINISTIC
-// model service (anthropic-messages over loopback — the same wire a
-// provider gateway speaks) and a test-owned operator agent dir, on a
-// ONE-STEP terminal lane (Q7's sanctioned way to close the
-// successor-spawn window: after the step hands off there is no
-// successor agent to spawn). The step calls the subagent tool; the
+// Real Pi and its bundled Agent extension use a loopback model service.
+// The successor keeps the ticket open across the first step's cleanup. The
 // worker pi runs a bash that leaves a setsid'd, marked sleep behind
 // (the ticket's escapee shape); after the lane wraps, nothing carrying
 // the work item's PF_WI_ID (+ this daemon's PF_DAEMON_ID) may be alive,
@@ -37,9 +30,6 @@ import (
 	"testing"
 	"time"
 )
-
-// lifecycleLane is the one-step terminal lane the scenario runs on.
-const lifecycleLane = "pflifecycle"
 
 // lifecycleHandoffBody carries BOTH heading sets (the daemon checks the
 // step's told language; a bilingual body satisfies either).
@@ -86,41 +76,27 @@ none
 none
 `
 
-// writeLifecycleLane adds the one-step terminal lane to a copied
-// workflows tree.
 func writeLifecycleLane(t *testing.T, wfDir string) {
 	t.Helper()
-	dir := filepath.Join(wfDir, lifecycleLane)
-	for _, sub := range []string{"steps", "skills"} {
-		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
-			t.Fatal(err)
-		}
+	dir := filepath.Join(wfDir, vehicleLane)
+	if err := os.MkdirAll(filepath.Join(dir, "steps"), 0755); err != nil {
+		t.Fatal(err)
 	}
-	yaml := `# yaml-language-server: $schema=../_schema/workflow-2.schema.json
-contract: 2
-name: pflifecycle
-description: "Two agent steps - the production subagent lifecycle proof (polyforge#200): the first step calls the daemon-owned worker and hands off done, the second step runs long enough that the step-end sweep of the FIRST step is judged while the lane is still mid-flight (a residue that only the WI-end cleanup would collect is caught here)."
+	lane := `---
+format: 1
+lane: ` + vehicleLane + `
+summary: Check worker lifetime across two sessions
 steps:
-  - id: solo
-    skill: solo-bounds
-    model_candidates: [pi:acme/m]
-  - id: second
-    skill: solo-bounds
-    model_candidates: [pi:acme/m]
+  - {id: solo, run: session, brief: steps/solo.md}
+  - {id: second, run: session, brief: steps/second.md}
+---
+Run solo, then second.
 `
-	if err := os.WriteFile(filepath.Join(dir, "workflow.yaml"), []byte(yaml), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	w25e2eWrite(t, dir, "LANE.md", lane)
 	for _, name := range []string{"solo", "second"} {
-		step := "---\nname: " + name + "\ndescription: Run the production subagent lifecycle proof and hand off done.\n---\n\n# " + name + "\n\nFollow the skill; the deterministic model service scripts the turn.\n"
-		if err := os.WriteFile(filepath.Join(dir, "steps", name+".md"), []byte(step), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		w25e2eWrite(t, dir, "steps/"+name+".md", "Run the scripted proof and hand off done.\n")
 	}
-	skill := "---\nname: solo-bounds\ndescription: The bounds of the lifecycle proof step.\ncommands: []\n---\n\n# solo-bounds\n\nThe step runs the scripted proof and hands off done.\n"
-	if err := os.WriteFile(filepath.Join(dir, "skills", "solo-bounds.md"), []byte(skill), 0o644); err != nil {
-		t.Fatal(err)
-	}
+
 }
 
 // lifecycleModelService is the local deterministic model service: an
@@ -207,26 +183,20 @@ func (m *lifecycleModelService) serve(w http.ResponseWriter, r *http.Request) {
 	var blk block
 	switch {
 	case worker && workerTurns == 1:
-		// the escapee rides a `bash -c '…'` carrier: #214's step guard
-		// (owner ruling Q3) judges only direct commands, and the pid must
-		// be written inside the carrier — the parent's $! never sees the
-		// subshell's background job.
+		// Only the shell that started the background process knows its pid.
 		blk = block{kind: "tool_use", id: "toolu_w1", name: "bash",
 			text: `{"command":"bash -c 'setsid sleep 600 >/dev/null 2>&1 & echo $! > pf200-grandchild.pid'; echo spawned"}`}
 	case worker:
 		blk = block{kind: "text", text: "worker finished"}
 	case stepTurns == 1:
-		blk = block{kind: "tool_use", id: "toolu_s1", name: "subagent",
-			text: `{"agent":"worker","task":"leave a detached marked sleep behind, then finish"}`}
-	case stepTurns == 2, stepTurns == 5:
-		blk = block{kind: "tool_use", id: "toolu_s" + fmt.Sprint(stepTurns), name: "bash",
-			text: `{"command":"cat > handoff-body.md <<'PFEORF'\n` + lifecycleHandoffBody + `PFEORF\npf step handoff --status done --body @handoff-body.md"}`}
-	case stepTurns == 4:
-		// the successor's slow turn: the window the first step's step-end
-		// sweep is judged inside. #214's step guard caps a single sleep at
-		// 3 s, so the 8 s mid-flight window is a bounded loop of short
-		// sleeps (the guard's sanctioned waiting shape).
-		blk = block{kind: "tool_use", id: "toolu_s4", name: "bash",
+		blk = block{kind: "tool_use", id: "toolu_s1", name: "Agent",
+			text: `{"description":"Test detached process cleanup","prompt":"Task: leave a detached marked sleep behind, then finish"}`}
+	case stepTurns == 2, stepTurns == 4:
+		input, _ := json.Marshal(map[string]string{"command": "pf step handoff --status done --body - <<'PFEORF'\n" + lifecycleHandoffBody + "PFEORF\n"})
+		blk = block{kind: "tool_use", id: "toolu_s" + fmt.Sprint(stepTurns), name: "bash", text: string(input)}
+	case stepTurns == 3:
+		// Hold the successor open to distinguish step cleanup from ticket cleanup.
+		blk = block{kind: "tool_use", id: "toolu_s3", name: "bash",
 			text: `{"command":"echo running > pf200-step2.running; for i in $(seq 1 4); do sleep 2; done; echo done > pf200-step2.finished"}`}
 	default:
 		blk = block{kind: "text", text: "handed off"}
@@ -344,10 +314,7 @@ func TestPiSubagentProductionHandoffCleanup(t *testing.T) {
 	inst := newV1Install(t)
 	srv := newLifecycleModelService(t)
 
-	// the test-owned operator agent dir: the local deterministic model
-	// service is the only provider; the daemon copies this into its
-	// dedicated step agent dir (the embedded worker and subagent
-	// extension win over anything here).
+	// Both the operator and the isolated step profile can only select the loopback service.
 	opDir := t.TempDir()
 	models := map[string]any{"providers": map[string]any{
 		"acme": map[string]any{
@@ -362,14 +329,21 @@ func TestPiSubagentProductionHandoffCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// the one-step terminal lane in the daemon's workflows copy
+	// Keep the accepted ticket's lane name while pinning the two proof steps.
 	wf := strippedWorkflowsDir(t, filepath.Join(v1Root(t), "workflows"))
 	writeLifecycleLane(t, wf)
 	inst.strippedWF = wf
 
-	d := newV1Daemon(t, inst,
+	home := t.TempDir()
+	// The project session uses fakepi; both step sessions must execute real Pi.
+	mux := filepath.Join(t.TempDir(), "pi")
+	script := fmt.Sprintf("#!/bin/sh\nif [ -n \"$PF_STEP\" ]; then exec %q \"$@\"; fi\nexec %q \"$@\"\n", piBin, inst.fakepiPath)
+	if err := os.WriteFile(mux, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	d := newSessionDaemon(t, inst, optHostChain("pi:acme/m"), optEnv("HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config")),
 		func(x *v1Daemon) {
-			x.extraArgs = []string{"--pi-bin", piBin, "--operator-agent-dir", opDir}
+			x.extraArgs = []string{"--pi-bin", mux, "--operator-agent-dir", opDir, "--harness-root", filepath.Join(x.dataDir, "station")}
 		},
 		// the step's bash runs the real `pf` CLI: the built binary's dir
 		// leads the daemon's PATH (optEnv takes whole NAME=value entries —
@@ -378,9 +352,19 @@ func TestPiSubagentProductionHandoffCleanup(t *testing.T) {
 		// the host's ambient /usr/bin/pf masked it).
 		optEnv("PATH="+filepath.Dir(inst.pfPath)+":"+os.Getenv("PATH")),
 	)
+	d.extraEnv = append(d.extraEnv, "PF_STATION_PI="+mux)
+	// Local model fixture for the isolated headless session directory.
+	dir := filepath.Join(d.dataDir, "station", "step-agent")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "models.json"), blob, 0600); err != nil {
+		t.Fatal(err)
+	}
+	wi := inst.newWI(t, "production subagent lifecycle proof", []map[string]any{w222Env("solo"), w222Env("second")}, nil)
+	prepareSessionPlan(t, inst, wi)
 	d.start()
-
-	wi := newWIWithBundle(t, inst, "pf200: production subagent lifecycle proof", lifecycleLane, nil)
+	t.Cleanup(func() { killOrphans(wi) })
 
 	// the foreign controls (spawned once the capsule exists, so the third
 	// one can sit with its cwd inside it):
@@ -412,7 +396,13 @@ func TestPiSubagentProductionHandoffCleanup(t *testing.T) {
 		}
 		return false
 	})
-	capDir := d.capsuleDir(wi)
+	capDir := filepath.Join(d.dataDir, "cells", "default", "capsules", wi)
+	t.Cleanup(func() {
+		if t.Failed() {
+			s, w := srv.calls()
+			t.Logf("step calls %d worker calls %d guard %+v", s, w, supervisedLedger(t, capDir))
+		}
+	})
 	ctl3 := exec.Command("sleep", "300")
 	ctl3.Dir = capDir
 	if err := ctl3.Start(); err != nil {
@@ -426,6 +416,9 @@ func TestPiSubagentProductionHandoffCleanup(t *testing.T) {
 	// run — the first step's escapee must already be gone. A residue that
 	// only the wrap's cleanup would collect fails HERE.
 	waitUntil(t, 3*time.Minute, "the successor step never started its slow turn", func() bool {
+		for _, row := range supervisedEvents(t, d.workspace, "project_error") {
+			t.Fatalf("project session: %v", row["detail"])
+		}
 		_, err := os.Stat(filepath.Join(capDir, "pf200-step2.running"))
 		return err == nil
 	})
@@ -438,7 +431,7 @@ func TestPiSubagentProductionHandoffCleanup(t *testing.T) {
 		t.Fatalf("bad grandchild pid %q", rawPid)
 	}
 	if lifecycleProcLive(grandchild) {
-		t.Fatalf("the first step's setsid'd marked sleep (pid %d) outlived the step's own end: the step-end sweep did not collect it (daemon log tail below)\n%s", grandchild, d.logTail())
+		t.Errorf("the first step's marked sleep (pid %d) outlived the step's own end", grandchild)
 	}
 
 	// the lane then wraps; after it, nothing carrying the work item's
@@ -463,19 +456,23 @@ func TestPiSubagentProductionHandoffCleanup(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	if len(left) != 0 {
-		t.Fatalf("after a normal hand-off, processes carrying the work item's markers remain: %v", left)
+		t.Errorf("after a normal hand-off, processes carrying the work item's markers remain: %v", left)
 	}
 
 	// the foreign controls all survive
 	for name, ctl := range map[string]*exec.Cmd{"same WI other daemon": ctl1, "other WI same daemon": ctl2, "unmarked in-capsule cwd": ctl3} {
 		if !lifecycleProcLive(ctl.Process.Pid) {
-			t.Fatalf("the %s control must survive the sweep (pid %d)", name, ctl.Process.Pid)
+			t.Errorf("the %s control must survive the sweep (pid %d)", name, ctl.Process.Pid)
 		}
 	}
 
-	// the subagent conversation was really recorded on the capsule
-	metas, _ := filepath.Glob(filepath.Join(capDir, "session", "*", "subagents", "*.meta.json"))
+	// The sidecar belongs to the first session, not the successor.
+	ledger := supervisedLedger(t, capDir)
+	if len(ledger) != 7 || ledger[1].Change.Step != "solo" || ledger[4].Change.Step != "second" || ledger[2].Change.Kind != "step.handed_off" || ledger[5].Change.Kind != "step.handed_off" {
+		t.Fatalf("unexpected step lifecycle: %+v", ledger)
+	}
+	metas, _ := filepath.Glob(filepath.Join(home, ".pi", "agent", "polyforge", "subagents", ledger[1].Change.Session, "*", "agent.json"))
 	if len(metas) == 0 {
-		t.Fatalf("no subagent sidecar recorded on the capsule (daemon log tail below)\n%s", d.logTail())
+		t.Fatalf("no subagent sidecar recorded for solo (daemon log tail below)\n%s", d.logTail())
 	}
 }

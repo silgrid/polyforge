@@ -4,7 +4,6 @@
 // with a short cadence, and an AbortSignal stands in for Shutdown.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { StateDone, StatePaused, StateRecovering, StateRunning, StateSealing } from '@polyforge/pf-engine/runtime/state';
 import { cappedBackoff, heartbeatLoop, heartbeatSnapshot, liveWIIDs, nextHeartbeatDelay, noteHeartbeat } from '../../src/cells/index.ts';
 import { tempDir, testHubContext } from './harness.ts';
 import { setHeartbeatEvery, waitFor } from './helpers-b.ts';
@@ -26,14 +25,15 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 test('Go TestLiveWIIDs: claiming/running/recovering/sealing are live, sorted; paused and done are not; never null', T, () => {
   const jobs = [
-    { workItem: 'wi-sealing', project: 'p', state: StateSealing },
-    { workItem: 'wi-paused', project: 'p', state: StatePaused },
-    { workItem: 'wi-running', project: 'p', state: StateRunning },
-    { workItem: 'wi-done', project: 'p', state: StateDone },
-    { workItem: 'wi-recovering', project: 'p', state: StateRecovering },
+    { workItem: 'wi-sealing', project: 'p', state: 'sealing' },
+    { workItem: 'wi-paused', project: 'p', state: 'paused' },
+    { workItem: 'wi-running', project: 'p', state: 'running' },
+    { workItem: 'wi-done', project: 'p', state: 'done' },
+    { workItem: 'wi-recovering', project: 'p', state: 'recovering' },
+    { workItem: 'wi-claiming', project: 'p', state: 'claiming' },
   ];
-  assert.deepEqual(liveWIIDs(jobs), ['wi-recovering', 'wi-running', 'wi-sealing']);
-  assert.deepEqual(liveWIIDs([{ workItem: 'wi-p', project: 'p', state: StatePaused }]), [], 'paused is not live');
+  assert.deepEqual(liveWIIDs(jobs), ['wi-claiming', 'wi-recovering', 'wi-running', 'wi-sealing']);
+  assert.deepEqual(liveWIIDs([{ workItem: 'wi-p', project: 'p', state: 'paused' }]), [], 'paused is not live');
   assert.deepEqual(liveWIIDs([]), [], 'an empty runtime');
 });
 

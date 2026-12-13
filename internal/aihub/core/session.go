@@ -267,10 +267,8 @@ func (m *SessionManager) Claim(wiID string, req api.SessionClaimRequest, callerI
 	if err := dropAttrTx(tx, wiID, api.ClaimForKey); err != nil {
 		return nil, err
 	}
-	// polyforge#286 dev.31: the first claim backfills the lane pin of a
-	// work item filed without one, inside this same transaction (before
-	// its session_claimed event marks the claim as not the first).
-	if req.LanePin != nil && m.db.RegistryPresent() {
+	// The first-claim check must precede the session_claimed event.
+	if req.LanePin != nil {
 		if err := backfillLanePinTx(tx, wiID, req.LanePin, now); err != nil {
 			return nil, err
 		}

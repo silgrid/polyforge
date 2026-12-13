@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
+import { renameSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { setImmediate as tick } from 'node:timers/promises';
 import { join } from 'node:path';
@@ -26,6 +27,66 @@ async function fixture(t: TestContext, overrides: Partial<GuardOptions> = {}) {
 }
 
 const next = { kind: 'decision', action: 'next', target: 'review', why: 'ready' } as const;
+
+test('discard stops the current session before quarantine and never replays it on restart', async t => {
+  const stopped: string[] = [];
+  const { g, root, options, events } = await fixture(t, { stop: async (_, id) => { stopped.push(id); } });
+  const dir = join(root, 'w');
+  const archived = dir + '.quarantined.1';
+  await g.open('w', lane, {});
+  await g.slots.acquire('job', 'local/w');
+  await g.apply('w', { kind: 'step.started', step: 'build', session: 's' });
+  const ledger = await readFile(join(dir, 'ledger.jsonl'));
+  let progress = 0;
+  g.onProgress(() => { progress++; });
+  const discard = g.discard('w', () => {
+    assert.deepEqual(stopped, ['s']);
+    renameSync(dir, archived);
+  });
+  const stale = assert.rejects(g.apply('w', { kind: 'step.ended', session: 's' }), /Run not open/);
+  await Promise.all([discard, stale]);
+  assert.equal(g.slots.snapshot().job, 0);
+  assert.deepEqual(g.list(), []);
+  await g.close();
+  const fresh = new Guard(options);
+  await fresh.recover();
+  assert.deepEqual(fresh.list(), []);
+  assert.deepEqual(events, ['run.opened', 'step.started']);
+  assert.equal(progress, 0);
+  assert.deepEqual(await readFile(join(archived, 'ledger.jsonl')), ledger);
+  await fresh.close();
+});
+
+test('discard can retry a failed move and quarantine a ticket before startup recovery', async t => {
+  const { g, root, options } = await fixture(t);
+  await g.open('w', lane, {});
+  await assert.rejects(g.discard('w', () => { throw new Error('move failed'); }), /move failed/);
+  assert.equal(g.get('w').wi, 'w');
+  await g.close();
+  const fresh = new Guard(options);
+  await fresh.discard('w', () => renameSync(join(root, 'w'), join(root, 'w.quarantined.1')));
+  await fresh.recover();
+  assert.deepEqual(fresh.list(), []);
+  await fresh.close();
+});
+
+test('shutdown stops the live dispatch, releases its job and leaves recovery to the next guard', async t => {
+  const stopped: string[] = [];
+  const { g, options } = await fixture(t, { stop: async (_, session) => { stopped.push(session); } });
+  const { slots } = g;
+  slots.setMax('job', 1);
+  assert.equal(slots.max('job'), 1);
+  assert.ok(slots.tryAcquire('job', 'local/w'));
+  assert.ok(!slots.tryAcquire('job', 'elsewhere'));
+  await g.open('w', lane, {});
+  await g.apply('w', { kind: 'step.started', step: 'build', session: 's' });
+  await g.close();
+  assert.deepEqual(stopped, ['s']);
+  assert.equal(slots.snapshot().job, 0);
+  const fresh = new Guard(options);
+  await fresh.recover();
+  assert.equal(fresh.get('w').awaiting, 'butler');
+});
 
 test('only one concurrent decision consumes step@round; the snapshot and ledger agree', async t => {
   const { g, events, root } = await fixture(t);
@@ -158,6 +219,25 @@ test('project exclusivity arbitrates concurrent opens and resumes, not other pro
   await assert.rejects(g.apply('a', { kind: 'run.resumed' }), /Exclusive/);
   await g.apply('b', { kind: 'decision', action: 'done', why: 'ok' }, g.get('b'));
   await g.apply('a', { kind: 'run.resumed' });
+});
+
+test('a supervision verdict at the lane deadline ends the step once, before overtime', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const calls: unknown[] = [];
+  const { g, events } = await fixture(t, {
+    deadlineCause(session, ms) { calls.push([session, ms]); return 'tool_hung'; },
+    async stop(_, session) { calls.push(session); },
+  });
+  const steps = [{ id: 'build', run: 'session', budget: '2s' }];
+  await g.open('w', { ...lane, header: { ...lane.header, steps } }, {});
+  await g.apply('w', { kind: 'step.started', session: 's', step: 'build' });
+  t.mock.timers.tick(2000);
+  await tick();
+  t.mock.timers.tick(60000);
+  await tick();
+  assert.deepEqual(calls, [['s', 2000], 's']);
+  assert.deepEqual(events.slice(2), ['step.ended']);
+  assert.deepEqual(g.ledger('w').at(-1)?.change, { kind: 'step.ended', session: 's', cause: 'tool_hung' });
 });
 
 test('step budget overrides host timeout; an ended session cannot time out its successor', async t => {

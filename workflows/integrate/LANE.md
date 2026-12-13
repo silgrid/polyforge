@@ -19,6 +19,12 @@ steps:
     brief: steps/review.md
     budget: 30m
     back: [repair]
+  - id: sync
+    run: tool:sync
+  - id: publish
+    run: tool:publish
+  - id: merge
+    run: tool:merge
   - id: land
     run: session
     brief: steps/land.md
@@ -47,18 +53,27 @@ steps:
 验证已落地的批次，不阻塞继续落地。每个分支同时只做一个批次。
 
 ## 正常路径
-collect → land → full-gate → close → wrap；返工才插入 repair → review。
+collect → land → full-gate → close → wrap。首次和没有修补时从 collect 直接选 land，跳过修补、评审和全部落地工具。仅 full-gate 认定本批可修时走 repair → review → sync → publish → merge → land → full-gate。
 
 ## 步骤
-collect 固定各仓目标 head，按第一父链列上批以来落地，读取活跃已知红和偶发史。repair 只在固定提交上另开分支改测试或文档，review 独立审修改。land 在锁内落地修补并记录门禁用的提交。
+用 `pf run landings --project <项目>`、`pf run known-red list --project <项目>` 给 collect 提供依据。collect 固定各仓目标 head，按第一父链列上批以来落地，读取活跃已知红和偶发史。repair 只在固定提交上用本票分支改测试或文档。每轮新开 review 独立审修改，核对逐项复验、`artifacts/review.md` 和 `artifacts/integrate/repair-plan.json`。
+
+### 仅本轮已审修补：管家落地
+
+1. 先查 `pf run show <票>`。工具遍历全部任务仓。对照 `claim.json` 的 `lane.repos`，逐仓核实目标、票分支和干净 head。修补仓从本批固定提交起步，只含本轮获准且已审的修补；其余仓必须仍在各自固定提交。至少一仓有修补。先复核各仓远端目标仍在固定提交。人工合并（`merge.by = human`）、跳过合并、拒修、清单过期或核对不符时跳过三个工具，交回门禁建票。
+2. 逐步用 `pf run decide` 记录决定、证据号和当前轮次。`pf run sync <票>` 取得落地锁。逐仓比对返回的 `base` 与本批固定提交、`head` 与独立评审通过的提交。任一基线移动、冲突或 head 改变即停止，不能把同步产生的新内容当作已审修补。
+3. 全部相符才 `pf run publish <票>`。逐仓核对修补 PR 和已审 head，未修仓应为 `unchanged`。核实映射与评审交接完全一致，再从胶囊根用 `pf run merge <票> --heads @artifacts/integrate/reviewed-heads.json` 指明评审给出的完整映射。由工具在锁内检查目标并合入，返回后释放锁。只认逐仓 `merged` 的实际合入提交；`waiting`、`base-moved` 或部分成功都不算全部落地。
+4. 将逐仓结果和 PR 通过 `--note` 交 land。land 只核实并记录门禁用的提交，不执行落地。
 full-gate 在固定提交上用 `pf step run --heavy` 留 full-gate 证据。全绿标记 `green/<日期>-<序号>`；失败按下节归因。close 登记结果、提交和后续票，wrap 汇总结论并收尾。
 
 ## 何时问人
 正常判断不问人；不可修的失败走建票，不等人工放行。
 
 ## 硬底线
-先排除 AIHub 本分支仍有效且匹配的已知红；剩余失败只有同提交同命令单独重跑三次均通过且此前未判偶发才可记偶发，保留全部证据。`new_red` 是排除已知红和偶发后仍失败的检查。
-按落地二分定位首次失败，不拆落地。每个责任落地建一张紧急修复票指派报告人，无法归因的单列；在 AIHub 登记已知红，已恢复的销账。不得把未判定或未放行的红写成绿。
+先排除 AIHub 本分支仍有效且匹配的已知红；剩余失败只有同提交同命令单独重跑三次均通过、按原并行度整条命令对照也通过且此前未判偶发才可记偶发，保留全部证据。`new_red` 是排除已知红和偶发后仍失败的检查。
+按落地二分定位首次失败，不拆落地。每个责任落地建一张紧急修复票指派报告人，无法归因的单列；用 `pf run known-red open --project <项目> --data @文件` 在 AIHub 登记已知红，已恢复的用 `close` 销账。仅已知红仍为 red，`new_red` 为 false；空批次记 empty，不伪造门禁记录。不得把未判定或未放行的红写成绿。
 
 ## 返工与停票
-仅当全部新增红均定位且只改测试或文档即可解决时回 repair；审查不通过也回 repair。超限停票并记录未解决项，不能重跑到绿。
+重启先核对台账、实际 PR 和目标历史，已落地的不重复发布或合并。整组均未落地且仍满足本轮前提才从 sync 重新拿锁、逐仓复核。锁丢失、状态不明或持锁期间无法继续时用 `pf run decide <票> --park` 带理由和当前轮次停票释锁，保留现场。已确认部分落地或拒修时经 land 记实，未解决项交门禁建票。
+
+仅当全部新增红均定位且只改测试或文档即可解决时回 repair；人工合并、修补拒绝或未能落地时改走建票；审查不通过也回 repair。超限停票并记录未解决项，不能重跑到绿。

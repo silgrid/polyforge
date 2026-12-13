@@ -1,95 +1,74 @@
+// carries: packages/workflow/src/*, docs/reference/workflow-contract.md
+// carries: test/session_dispatch_test.go, test/fakepi/project.go, test/pf465_installed_lanes_test.go
 package test
 
-// w433_user_lane_e2e_test.go (AC5, workflow contract "User
-// lanes"): a user lane written from the reference document alone runs a
-// work item to the end. The lane is the reference's own worked example —
-// the fenced files of docs/reference/workflow-contract.md's "A user lane,
-// end to end" section, copied out the way a reader would, with no Go code
-// read — planted in the e2e daemon's workspace under
-// .polyforge/workflows/<lane>/. A real aihub, a real `pf daemon` and
-// `pf submit`, the fakepi agent: the work item is claimed on the
-// workspace's lane set, its capsule snapshots the user lane (source
-// workspace) beside the built-in shared tree, and it reaches wrapped.
-//
-// carries: internal/common/workflow/laneset.go, docs/reference/workflow-contract.md
-
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/common/workflow"
+	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// referenceUserLane answers the reference document's worked user lane:
-// its name and its files (workflow.yaml, steps/<id>.md), from the fenced
-// blocks of the "A user lane, end to end" section: the one block with no
-// frontmatter declaring contract: and steps: is the workflow.yaml.
 func referenceUserLane(t *testing.T) (string, map[string]string) {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(v1Root(t), "docs", "reference", "workflow-contract.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc := string(raw)
-	i := strings.Index(doc, "### A user lane, end to end")
-	if i < 0 {
+	_, section, ok := strings.Cut(string(raw), "### A user lane, end to end\n")
+	if !ok {
 		t.Fatal("docs/reference/workflow-contract.md has no \"A user lane, end to end\" section")
 	}
-	section := doc[i:]
-	if j := strings.Index(section[1:], "\n## "); j >= 0 {
-		section = section[:j+1]
-	}
-	var fences []string
-	var cur []string
-	in := false
-	for _, l := range strings.Split(section, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(l), "```") {
-			if in {
-				fences = append(fences, strings.Join(cur, "\n")+"\n")
-				cur = nil
-			}
-			in = !in
-			continue
-		}
-		if in {
-			cur = append(cur, l)
-		}
-	}
 	files := map[string]string{}
-	name := ""
-	steps, contract := regexp.MustCompile(`(?m)^steps:`), regexp.MustCompile(`(?m)^contract:`)
-	nameRe := regexp.MustCompile(`(?m)^name:\s*([a-z][a-z0-9-]*)\s*$`)
-	for _, f := range fences {
-		front, _, ok := workflow.SplitFrontmatter([]byte(f))
-		if !ok {
-			if m := nameRe.FindStringSubmatch(f); m != nil && steps.MatchString(f) && contract.MatchString(f) {
-				name = m[1]
-				files[workflow.WorkflowFile] = f
+	var path string
+	var body strings.Builder
+	for _, line := range strings.Split(section, "\n") {
+		if path != "" {
+			if line == "```" {
+				files[path] = body.String()
+				body.Reset()
+				path = ""
+			} else {
+				body.WriteString(line + "\n")
 			}
-			continue
+		} else if strings.HasPrefix(line, "## ") || strings.HasPrefix(line, "### ") {
+			break
+		} else if strings.HasPrefix(line, "```") {
+			path, ok = strings.CutPrefix(line, "```markdown ")
+			if _, duplicate := files[path]; !ok || path == "" || duplicate {
+				t.Fatalf("unexpected or duplicate example fence %q", line)
+			}
 		}
-		m := nameRe.FindSubmatch(front)
-		if m == nil {
-			t.Fatalf("a frontmatter block of the section declares no name:\n%s", f)
+	}
+	if path != "" || len(files) != 3 || files["LANE.md"] == "" || files["steps/draft.md"] == "" || files["steps/check.md"] == "" {
+		t.Fatalf("want a complete LANE.md and two briefs, got %v, open fence %q", files, path)
+	}
+	var headings []string
+	for _, line := range strings.Split(files["LANE.md"], "\n") {
+		if title, ok := strings.CutPrefix(line, "## "); ok {
+			headings = append(headings, title)
 		}
-		files["steps/"+string(m[1])+".md"] = f
 	}
-	if name == "" || len(files) < 2 {
-		t.Fatalf("the section's worked lane is incomplete: %v", files)
+	if !slices.Equal(headings, []string{"目标", "正常路径", "步骤", "何时问人", "硬底线", "返工与停票"}) {
+		t.Fatalf("reference lane sections: %v", headings)
 	}
-	return name, files
+	m := regexp.MustCompile(`(?m)^lane:\s*([a-z][a-z0-9-]*)\s*$`).FindStringSubmatch(files["LANE.md"])
+	if m == nil {
+		t.Fatal("missing lane in the reference header")
+	}
+	return m[1], files
 }
 
-func TestW433UserLaneFromTheReferenceRunsToTheEnd(t *testing.T) {
+func TestUserLaneFromTheReferenceRunsToTheEnd(t *testing.T) {
 	lane, files := referenceUserLane(t)
 	inst, _ := newV1InstallTaskRepo(t)
-	d := newV1Daemon(t, inst)
-	laneDir := filepath.Join(workflow.UserLanesRoot(d.workspace), lane)
+	d := newSessionDaemon(t, inst)
+	laneDir := filepath.Join(d.workspace, ".polyforge", "workflows", lane)
 	for rel, body := range files {
 		p := filepath.Join(laneDir, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -99,51 +78,16 @@ func TestW433UserLaneFromTheReferenceRunsToTheEnd(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// the agent's envelopes, one per step of the documented lane
-	wi := newWIWithBundle(t, inst, "w433: a note on a user lane", lane, []map[string]any{
+	validateLane(t, laneDir, "")
+	pin := api.LanePin{Name: lane, Source: "workspace", Hash: dirLaneHash(t, laneDir)}
+	d.start()
+	wi := fileLaneWork(t, d, "a note on a user lane", lane, []map[string]any{
 		{"do": "envelope", "id": "draft", "outcome": "completed", "output": map[string]any{"summary": "a short note"}},
 		{"do": "envelope", "id": "check", "outcome": "completed", "output": map[string]any{"notes": "the note matches"}},
 	})
-	d.start()
 	if out := d.pf(t, "submit", wi); !strings.Contains(out, "accepted") {
 		t.Fatalf("submit answer: %q", out)
 	}
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
-
-	capDir := d.capsuleDir(wi)
-	if x := readExecution(t, capDir); x.WorkflowStatus != "completed" {
-		t.Fatalf("the user lane's workflow did not complete: %q (%s)", x.WorkflowStatus, x.BlockedReason)
-	}
-	for _, step := range []string{"draft", "check"} {
-		if len(w222Steps(t, capDir, step)) == 0 {
-			t.Fatalf("step %s of the user lane was never dispatched", step)
-		}
-	}
-	raw, err := os.ReadFile(filepath.Join(capDir, "sync", "materialized.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var m struct {
-		BundleName  string   `json:"bundle_name"`
-		Source      string   `json:"source"`
-		ContentHash string   `json:"content_hash"`
-		Targets     []string `json:"targets"`
-	}
-	if err := json.Unmarshal(raw, &m); err != nil {
-		t.Fatal(err)
-	}
-	if m.BundleName != lane || m.Source != workflow.SourceWorkspace || !strings.HasPrefix(m.ContentHash, "sha256:") {
-		t.Fatalf("the snapshot marker = %+v, want lane %s, source workspace and a content hash", m, lane)
-	}
-	want := map[string]bool{"workflows/" + lane + "/" + workflow.WorkflowFile: false, "workflows/_shared/principles.md": false}
-	for _, rel := range m.Targets {
-		if _, ok := want[rel]; ok {
-			want[rel] = true
-		}
-	}
-	for rel, seen := range want {
-		if !seen {
-			t.Fatalf("the snapshot lacks %s (targets %v)", rel, m.Targets)
-		}
-	}
+	checkLaneRun(t, d, wi, pin, "draft", "check")
 }

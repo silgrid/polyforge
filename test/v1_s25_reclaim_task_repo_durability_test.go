@@ -1,6 +1,7 @@
 package test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,131 +9,121 @@ import (
 	"time"
 )
 
-// v1_s25: bounded-fail → unblock → re-claim loses the task-repo work
-// (polyforge#108, observed on #107). The capsule git chain deliberately
-// carries EXECUTION state only — repos/ is gitignored and the task
-// repo's own origin is the task repo remote — so the code step's commits
-// exist nowhere durable. A fresh re-claim (the unblock path: the old
-// capsule is quarantined, the capsule chain is re-cloned, the task repo
-// is re-cloned from its origin) resumes the workflow with a tree that
-// contains NONE of the code step's implementation while execution.json
-// (restored from the chain) still records the code step done.
-//
-// The scenario is the acceptance shape of the work item, inverted into
-// the failing oracle: drive a real code commit, drive a real
-// bounded-fail verdict (the storm guard: the review step dies
-// without an envelope, three rapid recoveries), unblock through the
-// real CLI, re-submit through the real CLI — then the re-claimed
-// capsule's repos/demo-src must stand at the SAME commit the dead
-// session left. Today it does not: the worktree is a bare re-clone of
-// the origin (no work.txt, HEAD == origin main), and the work survives
-// only inside the quarantined capsule.
-func TestV1S25ReclaimTaskRepoNotDurable(t *testing.T) {
-	inst, remote := newV1InstallTaskRepo(t)
-	wi := inst.newWI(t, "s25: bounded-fail -> unblock -> re-claim loses the task-repo work",
-		[]map[string]any{
-			// The code step: a real commit on top of the claim-time clone
-			// of demo-src (makeRepo commits work.txt locally; nothing is
-			// pushed to the task repo's origin — the deliver step is the
-			// only push lane, and this run never delivers).
-			{"do": "envelope", "id": "fix", "outcome": "completed",
-				"name": "demo-src", "origin": remote.url},
-			// The review step dies BEFORE its envelope write, three
-			// dispatches running: three rapid recovery re-entries inside
-			// the stability window trip the storm guard — the bounded-fail
-			// verdict (SessionEnd(blocked), WI blocked, the owner holds
-			// the next move).
-			{"do": "envelope", "id": "review", "outcome": "completed", "crash": "before"},
-			{"do": "envelope", "id": "review", "outcome": "completed", "crash": "before"},
-			{"do": "envelope", "id": "review", "outcome": "completed", "crash": "before"},
-		}, nil)
-	t.Cleanup(func() { killOrphans(wi) })
-
-	d := newV1Daemon(t, inst)
-	d.start()
-	d.pf(t, "submit", wi)
-
-	// The dead session's scene: the crash loop burned the recovery
-	// budget and the WI landed in the blocked (bounded-fail) state.
-	inst.waitWIStatus(t, wi, "parked", 180*time.Second)
-
-	// The code work exists in the dead session's capsule: a real commit
-	// on top of the claim-time clone, recorded in execution.json.
-	capA := d.capsuleDir(wi)
-	repoA := filepath.Join(capA, "repos", "demo-src")
-	codeHead := strings.TrimSpace(gitRun(t, repoA, "rev-parse", "HEAD"))
-	if codeHead == "" || codeHead == remote.head {
-		t.Fatalf("the code step left no commit: codeHead %q, origin main %q", codeHead, remote.head)
+// A successful answer alone does not prove durability: the original
+// checkout must be out of the way before inspecting the replacement.
+func reclaimReview(t *testing.T, d *v1Daemon, wi, dir string) {
+	t.Helper()
+	inst := d.inst
+	before := recoveryRunAt(dir)
+	if before.Step != "review" || before.Status != "needs_owner" || before.Awaiting != "owner" || before.Session != "" {
+		t.Fatalf("expected interrupted review parked for owner: %+v", before)
 	}
-	if b, err := os.ReadFile(filepath.Join(repoA, "work.txt")); err != nil || !strings.Contains(string(b), wi) {
-		t.Fatalf("the code step's work.txt is missing from the dead session's capsule: %q, %v", b, err)
+	var fix struct {
+		Step, Status string
+		Round        int
 	}
-	x := readExecution(t, capA)
-	if st := x.Steps["fix"]; st == nil || st.Status != "done" {
-		t.Fatalf("dead-session execution.json: fix step %+v, want done", st)
+	var sealed recoveryRun
+	if json.Unmarshal([]byte(inst.bareFileAtMain(t, wi, "run.json")), &sealed) != nil || sealed.WI != wi || sealed.Seq != before.Seq || sealed.Status != before.Status || sealed.Step != "review" {
+		t.Fatal("hub lacks the parked review checkpoint")
 	}
-	if st := x.Steps["review"]; st == nil || st.Status != "in_progress" {
-		t.Fatalf("dead-session execution.json: review step %+v, want in_progress (the bounded-fail mid-flight shape)", st)
+	if json.Unmarshal([]byte(inst.bareFileAtMain(t, wi, "handoffs.jsonl")), &fix) != nil || fix.Step != "fix" || fix.Status != "done" || fix.Round != 1 {
+		t.Fatal("expected exactly one completed fix on hub")
 	}
-	preSpawns := len(spawnJournal(t, capA))
-	t.Logf("dead session: code head %s (origin main %s), fix done, review in_progress, %d dispatches",
-		codeHead, remote.head, preSpawns)
-
-	// The capsule chain (the recovery commit-dirty pushes) carries the
-	// execution state the re-claim will restore.
-	if !inst.bareHasPath(t, wi, "runtime-state/execution.json") {
-		t.Fatal("the capsule chain does not carry execution.json — the re-claim could not even restore the execution state")
+	births := recoveryBirths(t, dir)
+	if len(births) != 4 {
+		t.Fatalf("got %d step processes before reclaim, want fix and three review crashes", len(births))
 	}
-
-	// The human's half of the contract: continue the bounded-fail verdict
-	// (`pf resume` = the blocked door plus the synchronous re-claim;
-	// v2-converge §7).
-	out := d.pf(t, "answer", wi, "--text", "continue")
-	if !strings.Contains(out, "message") {
+	events := d.watch(t, wi).Events
+	if len(events) != 11 || events[3].Kind != "decision" || events[10].Kind != "decision" {
+		t.Fatalf("expected fix, three consecutive review attempts and park, got %d events", len(events))
+	}
+	seen := make(map[float64]bool)
+	for i, b := range births[1:] {
+		start, end := events[4+2*i], events[5+2*i]
+		var opened, closed struct{ Step, Session, Cause string }
+		eventBody(t, start, &opened)
+		eventBody(t, end, &closed)
+		pid, _ := b["pid"].(float64)
+		if b["wi"] != wi || b["type"] != "spawn" || pid <= 1 || seen[pid] || b["spawn_n"] != float64(3+i) || b["resume"] != (i > 0) {
+			t.Fatalf("review attempt %d: pid=%v round=%v resume=%v", i+1, pid, b["spawn_n"], b["resume"])
+		}
+		seen[pid] = true
+		if start.Kind != "step.started" || opened.Step != "review" || opened.Session == "" || opened.Session != b["handle"] || opened.Session != births[1]["handle"] ||
+			end.Kind != "step.ended" || closed.Session != opened.Session || closed.Cause != "exit_other" {
+			t.Fatalf("review attempt %d: %+v -> %+v", i+1, opened, closed)
+		}
+	}
+	if out := d.pf(t, "answer", wi, "--text", "continue"); !strings.Contains(out, "message") {
 		t.Fatalf("answer: %q", out)
 	}
-
-	// The re-claim quarantined the dead session's capsule and
-	// re-materialized a fresh one at the same path, with a FRESH clone
-	// of the task repo from its origin.
-	waitUntil(t, 30*time.Second, "the dead session's capsule was never quarantined", func() bool {
-		ents, err := os.ReadDir(filepath.Dir(capA))
+	waitUntil(t, 30*time.Second, "dead capsule never quarantined", func() bool {
+		entries, err := os.ReadDir(filepath.Dir(dir))
 		if err != nil {
 			return false
 		}
-		for _, e := range ents {
-			if strings.HasPrefix(e.Name(), wiPathName(t, inst, wi)+".quarantined.") {
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), wi+".quarantined.") {
 				return true
 			}
 		}
 		return false
 	})
-	waitUntil(t, 90*time.Second, "the re-claimed capsule never re-materialized the task repo", func() bool {
-		st, err := os.Stat(filepath.Join(d.capsuleDir(wi), "repos", "demo-src", ".git"))
-		return err == nil && st.IsDir()
+}
+
+func waitReclaimedReview(t *testing.T, dir string, round int, bound time.Duration) {
+	t.Helper()
+	waitUntil(t, bound, "review not redispatched", func() bool {
+		r := recoveryRunAt(dir)
+		births := recoveryBirths(t, dir)
+		if r.Round <= round || r.Step != "review" || r.Session == "" || len(births) != 5 {
+			return false
+		}
+		b := births[4]
+		return b["type"] == "spawn" && b["spawn_n"] == float64(r.Round) && b["handle"] == r.Session
 	})
-	// The resumed workflow re-dispatched the review step on the
-	// re-claimed tree (the journal rides the chain; the new dispatch
-	// grows past the restored ordinals).
-	waitSpawnCount(t, d, wi, preSpawns+1, 120*time.Second)
+}
 
-	// The oracle: the re-claimed task repo must stand at the commit the
-	// dead session left (the acceptance criterion of polyforge#108).
-	repoB := filepath.Join(d.capsuleDir(wi), "repos", "demo-src")
-	reclaimedHead := strings.TrimSpace(gitRun(t, repoB, "rev-parse", "HEAD"))
-	workB, workErr := os.ReadFile(filepath.Join(repoB, "work.txt"))
-	x2 := readExecution(t, d.capsuleDir(wi))
-	fixAfter := x2.Steps["fix"]
+// The tool runs as a direct child of the review harness. Kill that
+// process before handoff, leaving the station alive to count the exit.
+func crashReviewWI(t *testing.T, inst *v1Install, title, authored string) string {
+	t.Helper()
+	wi := inst.newWI(t, title, nil, nil)
+	crash := map[string]any{"id": "review", "run": []string{`kill -KILL "$PPID"`}}
+	actions := []map[string]any{recoveryFix(authored), crash, crash, crash, {"id": "review", "ms": 120000}}
+	writePlanExtra(t, inst, wi, actions, nil, map[string]any{"project_exit_limit": 3})
+	return wi
+}
 
-	// Observed state, for the record (the repro document quotes these).
-	t.Logf("re-claimed session: repos/demo-src HEAD %s (origin main %s, dead session left %s); work.txt: %q (%v); execution.json fix step: %s",
-		reclaimedHead, remote.head, codeHead, workB, workErr, fixAfter.Status)
-
-	if reclaimedHead != codeHead {
-		t.Fatalf("task-repo state is not durable across the bounded-fail re-claim: the re-claimed repos/demo-src is at %s, want the dead session's code head %s (origin main is %s; work.txt present: %v) — while execution.json (restored from the capsule chain) still records the code step %s",
-			reclaimedHead, codeHead, remote.head, workErr == nil, fixAfter.Status)
+func TestReclaimTaskRepoNotDurable(t *testing.T) {
+	inst, remote := newV1InstallTaskRepo(t)
+	wi := crashReviewWI(t, inst, "bounded failure then reclaim keeps the task commit", "")
+	t.Cleanup(func() { killOrphans(wi) })
+	d := newSessionDaemon(t, inst)
+	dir := submitSessionPlan(t, d, wi)
+	inst.waitWIStatus(t, wi, "parked", 180*time.Second)
+	repo := filepath.Join(dir, "repos", "demo-src")
+	head := strings.TrimSpace(gitRun(t, repo, "rev-parse", "HEAD"))
+	if head == "" || head == remote.head {
+		t.Fatalf("fix left no commit: %q, origin %q", head, remote.head)
 	}
-	if workErr != nil {
-		t.Fatalf("the re-claimed task repo lost the code step's work.txt: %v", workErr)
+	work, err := os.ReadFile(filepath.Join(repo, "work.txt"))
+	if err != nil || !strings.Contains(string(work), wi) {
+		t.Fatalf("missing work.txt before reclaim: %q, %v", work, err)
+	}
+	if carrier := strings.TrimSpace(gitRun(t, inst.bareRepo(wi), "rev-parse", "refs/pf-task/demo-src")); carrier != head {
+		t.Fatalf("carrier %s, want %s", carrier, head)
+	}
+	round := recoveryRunAt(dir).Round
+	reclaimReview(t, d, wi, dir)
+	waitUntil(t, 90*time.Second, "reclaimed task repo missing", func() bool { st, err := os.Stat(filepath.Join(repo, ".git")); return err == nil && st.IsDir() })
+	waitReclaimedReview(t, dir, round, 120*time.Second)
+	if got := strings.TrimSpace(gitRun(t, repo, "rev-parse", "HEAD")); got != head {
+		t.Fatalf("reclaimed HEAD %s, want %s (origin %s)", got, head, remote.head)
+	}
+	if b, err := os.ReadFile(filepath.Join(repo, "work.txt")); err != nil || string(b) != string(work) {
+		t.Fatalf("lost committed work: %q, %v", b, err)
+	}
+	if got := d.watch(t, wi).Execution.Steps["fix"].Status; got != "next" {
+		t.Fatalf("fix decision after reclaim: %s", got)
 	}
 }

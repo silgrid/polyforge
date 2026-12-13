@@ -39,11 +39,9 @@ import (
 	"time"
 
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
-	"github.com/silgrid/polyforge/conformance/go/oracle/harness"
 	"github.com/silgrid/polyforge/conformance/go/oracle/naming"
 	"github.com/silgrid/polyforge/conformance/go/oracle/pfstatus"
 	"github.com/silgrid/polyforge/conformance/go/oracle/protocol"
-	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 	"github.com/silgrid/polyforge/internal/common/api"
 	"github.com/silgrid/polyforge/internal/testenv"
 )
@@ -888,12 +886,13 @@ type v1Daemon struct {
 	hostChain  []string // the config's [step_tiers] default row, the host default chain (optHostChain)
 	// up: the engine answered a status read since this launch (waitUp);
 	// every state read goes through the pf CLI (engine_host_test.go).
-	up         bool
-	waitedExit chan error
-	serverURL  string // --server override (optServerURL)
-	pulls      bool   // `pf ops pull` every second while it runs (optAuto)
-	pullStop   chan struct{}
-	entry      engineHost // the station this daemon runs instead of the run's underTest (optEntry)
+	up             bool
+	waitedExit     chan error
+	serverURL      string // --server override (optServerURL)
+	pulls          bool   // `pf ops pull` every second while it runs (optAuto)
+	pullStop       chan struct{}
+	entry          engineHost // the station this daemon runs instead of the run's underTest (optEntry)
+	sessionFixture bool
 }
 
 type daemonOpt func(*v1Daemon)
@@ -1913,141 +1912,6 @@ func httpStatusOf(method, url, user, secret string) (int, http.Header, string) {
 	return resp.StatusCode, resp.Header, string(body)
 }
 
-// ---------------------------------------------------------------------------
-// Driver/envelope test faces (polyforge#105). The migrated v1_s*/v1_t7
-// scenarios assert on the DRIVER's observable faces: execution.json
-// (steps / budget_consumed / version progression), the archived
-// artifacts/steps/<step>/s<n>/result.json envelopes, the ops status
-// QUESTION column, `pf answer` round-trips, the spawn journal and the
-// fakepi journal. The helpers below are those faces, once.
-
-// execStepView is the loose read shape of one execution.json step record
-// (a subset that keeps every unmarshal honest — the same discipline as
-// fakepi's own execStep).
-type execStepView struct {
-	Status string `json:"status"`
-	// Candidate is the `<harness>:<model>[:effort]` the step last ran
-	// (or will next run) on — the one model fact of a step record.
-	Candidate      string           `json:"candidate"`
-	StepStartedAt  string           `json:"step_started_at"`
-	Attempts       []map[string]any `json:"attempts"`
-	Answers        []map[string]any `json:"answers"`
-	BudgetConsumed map[string]any   `json:"budget_consumed"`
-	// Supervision is the driver-owned failure ledger and relaxed bounds
-	// (v2-converge 2.3/2.4).
-	Supervision map[string]any `json:"supervision"`
-	// Dispatch is the ordinal of the dispatch the step awaits (set by
-	// its step_start, cleared once settled).
-	Dispatch int64 `json:"dispatch"`
-}
-
-// model and effort answer the step's candidate parts ("" when none).
-func (st *execStepView) model() string {
-	c, _ := harness.ParseCandidate(st.Candidate)
-	return c.Model
-}
-
-func (st *execStepView) effort() string {
-	c, _ := harness.ParseCandidate(st.Candidate)
-	return c.Effort
-}
-
-// executionView is the loose read shape of runtime-state/execution.json.
-type executionView struct {
-	WorkflowStatus string                   `json:"workflow_status"`
-	BlockedReason  string                   `json:"blocked_reason"`
-	CurrentStep    string                   `json:"current_step"`
-	Version        int64                    `json:"version"`
-	BudgetConsumed map[string]any           `json:"budget_consumed"`
-	RewindStats    map[string]any           `json:"rewind_stats"`
-	Steps          map[string]*execStepView `json:"steps"`
-}
-
-// readExecutionFile reads and parses one capsule's execution.json; the
-// error is "the file is not there (yet)" or "torn" — callers decide.
-func readExecutionFile(capDir string) (*executionView, error) {
-	raw, err := os.ReadFile(filepath.Join(capDir, "runtime-state", "execution.json"))
-	if err != nil {
-		return nil, err
-	}
-	var x executionView
-	if err := json.Unmarshal(raw, &x); err != nil {
-		return nil, err
-	}
-	return &x, nil
-}
-
-// readExecution reads one capsule's execution.json, failing the test on
-// absence or a torn write past the bound (callers inside waitExecution
-// poll through both).
-func readExecution(t *testing.T, capDir string) *executionView {
-	t.Helper()
-	x, err := readExecutionFile(capDir)
-	if err != nil {
-		t.Fatalf("execution.json of %s: %v", capDir, err)
-	}
-	return x
-}
-
-// waitExecution polls the capsule's execution.json until cond holds (or
-// the bound expires with desc naming what never happened). Absent and
-// torn reads are retried, never fatal — the driver's writes are atomic
-// but the file may not exist yet.
-func waitExecution(t *testing.T, capDir string, bound time.Duration, desc string, cond func(*executionView) bool) {
-	t.Helper()
-	deadline := time.Now().Add(bound)
-	for {
-		if x, err := readExecutionFile(capDir); err == nil && cond(x) {
-			return
-		}
-		if time.Now().After(deadline) {
-			x, _ := readExecutionFile(capDir)
-			t.Fatalf("timeout (%v): %s (execution.json: %s)", bound, desc, execDigest(x))
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-}
-
-// execDigest is a one-line summary of an execution view for failure
-// messages.
-func execDigest(x *executionView) string {
-	if x == nil {
-		return "<absent>"
-	}
-	desc := fmt.Sprintf("status=%s version=%d", x.WorkflowStatus, x.Version)
-	for id, st := range x.Steps {
-		desc += fmt.Sprintf(" %s=%s", id, st.Status)
-	}
-	return desc
-}
-
-// waitWorkflowStatus polls the capsule's execution.json until the
-// workflow_status reaches want (the driver-era completion face).
-func waitWorkflowStatus(t *testing.T, d *v1Daemon, wi, want string, bound time.Duration) {
-	t.Helper()
-	waitExecution(t, d.capsuleDir(wi), bound,
-		fmt.Sprintf("workflow_status never reached %q", want),
-		func(x *executionView) bool { return x.WorkflowStatus == want })
-	if want == "completed" {
-		// completed is the driver's last write; the daemon's terminal
-		// close (final push, wrap, job release) still follows — drain it
-		// before the scenario can end and tear the data dir down
-		d.settleClose(wi)
-	}
-}
-
-// waitStepStatus polls the capsule's execution.json until one step's
-// status reaches want.
-func waitStepStatus(t *testing.T, d *v1Daemon, wi, step, want string, bound time.Duration) {
-	t.Helper()
-	waitExecution(t, d.capsuleDir(wi), bound,
-		fmt.Sprintf("step %s never reached %q", step, want),
-		func(x *executionView) bool {
-			st := x.Steps[step]
-			return st != nil && st.Status == want
-		})
-}
-
 // statusQuiet polls the daemon status face without failing (nil on any
 // transport hiccup — the caller's waitUntil retries).
 func statusQuiet(d *v1Daemon) *pfstatus.StatusResponse {
@@ -2086,171 +1950,6 @@ func releaseHold(t *testing.T, dir string) {
 	if err := os.WriteFile(filepath.Join(dir, "release"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// premisesRun is the envelope commands a step's round runs when charged
-// rewinds have sent the work back to it twice: one premise checked by
-// premises.py, then the round's record its done is held to.
-func premisesRun() []string {
-	return []string{
-		`"$PF_PYTHON" "$PF_SHARED_DIR/scripts/premises.py" run --id P1 --premise 'the scripted rounds rest on the same fixture' -- true`,
-		`"$PF_PYTHON" "$PF_SHARED_DIR/scripts/premises.py" record --json --out artifacts/rework/premises.json`,
-	}
-}
-
-// exhaustThenPark waits for a spent rewind budget to end in a park: the
-// gate's fail is accepted, the same write parks the work item with a
-// `rework exhausted:` reason naming the gate, and the owner cancels it
-// through the real CLI; it waits for the canceled close.
-func exhaustThenPark(t *testing.T, d *v1Daemon, wi, gate string, bound time.Duration) {
-	t.Helper()
-	waitWorkflowStatus(t, d, wi, "blocked", bound)
-	x := readExecution(t, d.capsuleDir(wi))
-	if !strings.HasPrefix(x.BlockedReason, "rework exhausted: ") || !strings.Contains(x.BlockedReason, gate) {
-		t.Fatalf("a spent rewind budget must park the work item on %s's accepted fail, got the reason %q", gate, x.BlockedReason)
-	}
-	for _, l := range ledgerLines(t, d.capsuleDir(wi)) {
-		if l.Kind == stepcall.KindResult && l.Verb == stepcall.VerbHandoff && l.Step == gate && l.Outcome == stepcall.OutcomeRefused {
-			t.Fatalf("%s's hand-off was refused (%s): a fail on a spent budget is accepted", gate, l.Error)
-		}
-	}
-	inst := d.inst
-	inst.waitWIStatus(t, wi, "parked", 60*time.Second)
-	out := d.pf(t, "cancel", wi)
-	if !strings.Contains(out, "cancel") {
-		t.Fatalf("pf cancel: %q", out)
-	}
-	inst.waitWIStatus(t, wi, "canceled", 60*time.Second)
-}
-
-// wakeParked waits for wi's park to settle — parked at the hub and its
-// claim gone from the engine (an answer before that finds no live driver)
-// — then wakes it with the owner's text through the real CLI.
-func wakeParked(t *testing.T, d *v1Daemon, wi, text string) {
-	t.Helper()
-	d.inst.waitWIStatus(t, wi, "parked", 60*time.Second)
-	waitUntil(t, 30*time.Second, "the parked claim of "+wi+" to leave the engine", func() bool {
-		st, _, err := engineStatus(d.sock)
-		if err != nil {
-			return false
-		}
-		for _, j := range st.Jobs {
-			if j.WorkItemID == wi {
-				return false
-			}
-		}
-		return true
-	})
-	if out := d.pf(t, "answer", wi, "--text", text, "--by", "usr_root"); !strings.Contains(out, "woken") {
-		t.Fatalf("pf answer: %s", out)
-	}
-}
-
-// ledgerLines reads the capsule's call ledger
-// (runtime-state/step-calls.jsonl, workflow contract 4).
-func ledgerLines(t *testing.T, capDir string) []stepcall.Line {
-	t.Helper()
-	lines, err := stepcall.Read(capDir)
-	if err != nil {
-		t.Fatalf("the call ledger of %s: %v", capDir, err)
-	}
-	return lines
-}
-
-// acceptedHandoff answers the dispatch (step, spawn)'s accepted hand-off
-// on the capsule's call ledger — the record the driver reacts to (workflow
-// contract 4; contract 3's archived envelope,
-// artifacts/steps/<step>/s<spawn>/result.json, is gone).
-func acceptedHandoff(t *testing.T, capDir, step string, spawn int) stepcall.Line {
-	t.Helper()
-	l := stepcall.HandoffOf(ledgerLines(t, capDir), step, int64(spawn))
-	if l == nil || l.Handoff == nil {
-		t.Fatalf("no accepted hand-off of %s dispatch %d on the call ledger", step, spawn)
-	}
-	return *l
-}
-
-// handedOffOnce asserts the G5 criterion for one step across an engine
-// crash (polyforge#286 PFTS plan-test §3 G5, judged by the Go engine's
-// reap-and-redispatch semantics, internal/polyforge/runtime/reap.go:1-16):
-// the step's call ledger carries exactly ONE accepted hand-off, and it is
-// the re-dispatch's (spawn). The pre-crash dispatch never hands off: on
-// the Go engine the restart reaps it before re-dispatching and the spawn
-// fence ignores any line it left; on the TS station its per-dispatch token
-// died with the station (tokens are never persisted), so any call it still
-// makes is refused DAEMON-403 — either way exactly one hand-off counts.
-// spawn <= 0 accepts the one hand-off from any dispatch.
-func handedOffOnce(t *testing.T, capDir, step string, spawn int) {
-	t.Helper()
-	var accepted []stepcall.Line
-	for _, l := range ledgerLines(t, capDir) {
-		if l.Kind == stepcall.KindResult && l.Verb == stepcall.VerbHandoff && l.Step == step && l.Outcome == stepcall.OutcomeOK {
-			accepted = append(accepted, l)
-		}
-	}
-	if len(accepted) != 1 {
-		t.Fatalf("step %s carries %d accepted hand-offs across the crash, want exactly one (%+v)", step, len(accepted), accepted)
-	}
-	if spawn > 0 && accepted[0].Spawn != int64(spawn) {
-		t.Fatalf("step %s's one accepted hand-off is dispatch %d's, want the re-dispatch %d's", step, accepted[0].Spawn, spawn)
-	}
-}
-
-// waitSpawnCount polls the capsule's spawn journal until it carries n
-// entries (the derivation-count face), returning the entries.
-func waitSpawnCount(t *testing.T, d *v1Daemon, wi string, n int, bound time.Duration) []map[string]any {
-	t.Helper()
-	waitUntil(t, bound, fmt.Sprintf("spawn journal never reached %d entries", n), func() bool {
-		return len(spawnJournal(t, d.capsuleDir(wi))) >= n
-	})
-	return spawnJournal(t, d.capsuleDir(wi))
-}
-
-// waitSpawnTranscript waits until the n-th spawn's agent child has
-// written its harness transcript (the file the spawn journal names, or
-// the fakepi journal's n-th "spawn" record when no path is recorded).
-// The spawn-journal line is written by the PARENT before the child
-// starts, but the driver only resumes from a transcript that exists and
-// is non-empty — a kill landing in that gap silently downgrades the
-// retry to a fresh dispatch. Tests that kill/crash right after
-// waitSpawnCount and assert on resume must wait here first.
-func waitSpawnTranscript(t *testing.T, d *v1Daemon, wi string, n int, bound time.Duration) {
-	t.Helper()
-	capDir := d.capsuleDir(wi)
-	waitUntil(t, bound, fmt.Sprintf("spawn %d never wrote its transcript", n), func() bool {
-		entries := spawnJournal(t, capDir)
-		if len(entries) < n {
-			return false
-		}
-		path, _ := entries[n-1]["transcript"].(string)
-		if path == "" {
-			spawns := 0
-			for _, r := range fakeJournal(t, capDir) {
-				if r["type"] == "spawn" {
-					spawns++
-				}
-			}
-			return spawns >= n
-		}
-		if !filepath.IsAbs(path) {
-			path = filepath.Join(capDir, path)
-		}
-		st, err := os.Stat(path)
-		return err == nil && st.Mode().IsRegular() && st.Size() > 0
-	})
-}
-
-// latestSpawnPID reads the newest spawn-journal entry's pid — the live
-// step process a scenario SIGKILLs (driver WIs carry no agent pid on the
-// status face; the step process IS the supervised unit).
-func latestSpawnPID(t *testing.T, d *v1Daemon, wi string) int {
-	t.Helper()
-	entries := spawnJournal(t, d.capsuleDir(wi))
-	if len(entries) == 0 {
-		t.Fatalf("no spawn-journal entries for %s", wi)
-	}
-	pid, _ := entries[len(entries)-1]["pid"].(float64)
-	return int(pid)
 }
 
 // envelopeMicro is the canonical plan of the vehicle lane (micro, its
@@ -2335,6 +2034,12 @@ func restartSameDaemon(t *testing.T, d *v1Daemon, logName string) *v1Daemon {
 		t: t, inst: d.inst, sock: d.sock, dataDir: d.dataDir, workspace: d.workspace,
 		machineID: d.machineID, extraArgs: d.extraArgs, pulls: d.pulls,
 		logPath: filepath.Join(t.TempDir(), logName),
+	}
+	if d.sessionFixture {
+		d2.sessionFixture = true
+		d2.entry = d.entry
+		d2.extraEnv = sessionEnvironment(d2)
+		d2.daemonKeys, d2.hostChain = d.daemonKeys, d.hostChain
 	}
 	t.Cleanup(func() { d2.stop() })
 	d2.start()

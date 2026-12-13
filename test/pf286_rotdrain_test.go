@@ -1,30 +1,10 @@
 // carries: packages/hub/src/cells/drain.ts, packages/hub/src/cells/files.ts, packages/hub/src/engine/cell.ts
-// carries: packages/pf-engine/src/runtime/recover/restart.ts
+// carries: apps/station/src/engine/connect.ts, packages/execution/src/guard/*
 
 package test
 
-// pf286_rotdrain_test.go (polyforge#286 dev.31 ROTDRAIN): a Cell's same-identity key rotation no longer waits
-// forever on a job that is parked on the owner when the AIHub already refuses the Cell's old key. The Cell switches
-// at once (GET /api/v1/me: the old key AUTH-401, the new one 200), at its start before the runtime reconciles and on
-// the dispatch tick; then every held record is checked against the AIHub it now uses, and a work item that AIHub
-// does not have (its store was replaced — the built-in AIHub's `aihub delete`) is released: the job leaves the
-// Cell's list, its capsule is quarantined, nothing is sent to the AIHub. The Cell's key is a minted key of the
-// test's AIHub (usr_root, as the built-in AIHub's administrator); the store replacement restarts that AIHub on its
-// port with an empty data dir (a fresh store bootstraps the same usr_root, as `pf aihub init --user-id` does).
-//
-//   - TestPF286RotDrainParkedJobSwitchesOnRejectedKey: the old key revoked, the new one bound by a reload while a
-//     job waits on the owner: the Cell stops draining within seconds, the job is still parked, the answer completes
-//     it on the new key.
-//   - TestPF286RotDrainKill9RejectedKeyKeepsTheParkedJob: the rotation pending (both keys good), the Host killed
-//     (SIGKILL), the old key revoked while it is down, restarted: the start switches before the reconciliation, so
-//     the parked job is restored parked (never blocked by the refused key), and the answer completes it.
-//   - TestPF286RotDrainReplacedStoreReleasesTheParkedJob: the AIHub's store replaced under a parked job, the Cell
-//     bound to the new store's key: it switches, the job is released (gone from the Cell's list, its capsule
-//     quarantined), the Cell serves.
-//   - TestPF286RotDrainKill9ReplacedStoreConverges: the same, the Host killed right after the reload accepted the
-//     rotation and restarted: whatever point the kill hit, the job ends released and the Cell's record unmarked.
-//
-// Run (targeted): GOWORK=off go test ./test/ -run '^TestPF286RotDrain' -count=1 -v -timeout 20m
+// A refused key cannot drain a held step. After switching, the station must distinguish
+// a surviving claim from a missing work item without writing to the replacement store.
 
 import (
 	"encoding/json"
@@ -52,7 +32,7 @@ func rotdrainKey(t *testing.T, inst *v1Install, name string) (string, string) {
 		Plain string `json:"plain"`
 	}
 	if err := json.Unmarshal(raw, &issued); err != nil || issued.Plain == "" || issued.Token.ID == "" {
-		t.Fatalf("mint key %s answer: %s (%v)", name, raw, err)
+		t.Fatalf("invalid mint key response for %s: %v", name, err)
 	}
 	return issued.Token.ID, issued.Plain
 }
@@ -75,28 +55,41 @@ func (r *rotdrainRig) stationLog() string {
 	return r.earlierLogs + string(raw)
 }
 
-func newRotdrainRig(t *testing.T, plan []map[string]any) *rotdrainRig {
+func newRotdrainRig(t *testing.T, before, after string) *rotdrainRig {
+	t.Helper()
+	alpha := newV1Install(t)
+	k1ID, k1 := rotdrainKey(t, alpha, "rotdrain-k1")
+	r := startHeldJob(t, alpha, k1, 0, before, after)
+	r.k1ID = k1ID
+	return r
+}
+
+func startHeldJob(t *testing.T, alpha *v1Install, key string, limit int, before, after string) *rotdrainRig {
 	t.Helper()
 	def := newV1Install(t)
-	alpha := newV1Install(t)
 	plans := t.TempDir()
 	def.planDir, alpha.planDir = plans, plans
-	wi := alpha.newWI(t, "rotdrain held job", plan, nil)
-	k1ID, k1 := rotdrainKey(t, alpha, "rotdrain-k1")
+	plan := w348HeldPlan(before)
+	if after != "" {
+		plan = w348HoldPlan(before, after)
+	}
+	wi := w348SessionWI(t, alpha, "held job", plan)
 	wsAlpha := t.TempDir()
 	h := w348NewHost(t)
 	h.writeHost(def.url, def.adminKey, 3, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	w348WriteCellWithModel(t, h, "alpha", alpha.url, k1, 0, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
+	w348WriteCellWithModel(t, h, "alpha", alpha.url, key, limit, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
 	w348LaunchWithPlans(t, h, plans, alpha.workflowsPath(), 30*time.Second)
 	if out, code := h.pf("", "--profile", "alpha", "submit", wi); code != 0 {
 		t.Fatalf("submit alpha job: exit %d (%q)", code, out)
 	}
-	w348WaitJobStatus(t, h, "alpha", wi, "running", 30*time.Second)
-	return &rotdrainRig{h: h, alpha: alpha, plans: plans, wsAlpha: wsAlpha, wi: wi, k1ID: k1ID}
+	// A run is visible before the first step has actually taken its dispatch.
+	deadline := time.Now().Add(30 * time.Second)
+	w348WaitJobStatus(t, h, "alpha", wi, "running", time.Until(deadline))
+	waitHeld(t, before, time.Until(deadline))
+	return &rotdrainRig{h: h, alpha: alpha, plans: plans, wsAlpha: wsAlpha, wi: wi}
 }
 
-// bind writes key into alpha's file and has the Host apply it (the launcher's bindHubKey does the same through
-// `cell rotate-key`); the held job makes it a pending rotation.
+// The held step keeps a same-identity rotation pending while both keys work.
 func (r *rotdrainRig) bind(t *testing.T, key string) {
 	t.Helper()
 	w348WriteCellWithModel(t, r.h, "alpha", r.alpha.url, key, 0, []w348WS{{path: r.wsAlpha, projects: []string{"e2e"}}})
@@ -111,6 +104,7 @@ func (r *rotdrainRig) replaceStore(t *testing.T) {
 	r.alpha.stopAihub()
 	r.alpha.dataDir = t.TempDir()
 	r.alpha.restartAihub()
+	dropIdleHubConns()
 	r.alpha.adminKey = v1HarvestBootstrapKey(t, r.alpha.dataDir, r.alpha.aihubLog)
 	r.alpha.client = aihubclient.New(r.alpha.url, r.alpha.adminKey)
 }
@@ -176,16 +170,22 @@ func (r *rotdrainRig) waitReleased(t *testing.T, bound time.Duration) {
 	if held != "" {
 		t.Fatalf("alpha still holds %s (%s) after the store was replaced (log tail: %s)", r.wi, held, r.h.logTail())
 	}
+	root := filepath.Join(r.h.dataDir, "cells", "alpha", "capsules")
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
 	quarantined := false
-	_ = filepath.Walk(r.wsAlpha, func(p string, info os.FileInfo, err error) error {
-		if err == nil && info.IsDir() && strings.Contains(filepath.Base(p), ".quarantined.") {
-			quarantined = true
-			return filepath.SkipDir
+	for _, entry := range entries {
+		if entry.Name() == r.wi {
+			t.Fatalf("released job %s still has a live capsule", r.wi)
 		}
-		return nil
-	})
+		if entry.IsDir() && strings.HasPrefix(entry.Name(), r.wi+".quarantined.") {
+			quarantined = true
+		}
+	}
 	if !quarantined {
-		t.Fatalf("the released job's capsule was not quarantined under %s", r.wsAlpha)
+		t.Fatalf("the released job's capsule %s was not quarantined under %s", r.wi, root)
 	}
 	if !strings.Contains(r.stationLog(), "has no work item "+r.wi) {
 		t.Fatalf("the station log does not say why %s was released (log tail: %s)", r.wi, r.h.logTail())
@@ -195,9 +195,17 @@ func (r *rotdrainRig) waitReleased(t *testing.T, bound time.Duration) {
 	}
 }
 
-func TestPF286RotDrainParkedJobSwitchesOnRejectedKey(t *testing.T) {
+func (r *rotdrainRig) waitDone(t *testing.T, wi string, bound time.Duration) {
+	t.Helper()
+	w348WaitTerminal(t, r.h, r.alpha, wi, bound)
+	if status := r.alpha.wiStatus(t, wi); status != "done" {
+		t.Fatalf("work item %s ended %q, want done", wi, status)
+	}
+}
+
+func TestRotDrainParkedJobSwitchesOnRejectedKey(t *testing.T) {
 	hold := t.TempDir()
-	r := newRotdrainRig(t, w348HeldPlan(hold))
+	r := newRotdrainRig(t, hold, "")
 	_, k2 := rotdrainKey(t, r.alpha, "rotdrain-k2")
 	// a 401 reissue: the old key dies first, then the new one is bound
 	if _, err := r.alpha.client.RevokeApiKey(r.k1ID); err != nil {
@@ -210,19 +218,16 @@ func TestPF286RotDrainParkedJobSwitchesOnRejectedKey(t *testing.T) {
 		t.Fatalf("the held job takes no message after the switch: exit %d (%q)", code, out)
 	}
 	releaseHold(t, hold)
-	w348WaitTerminal(t, r.h, r.alpha, r.wi, 60*time.Second)
+	r.waitDone(t, r.wi, 60*time.Second)
 	if raw, _ := os.ReadFile(r.h.logPath); !strings.Contains(string(raw), "switched to its rotated api_key at once") {
 		t.Fatalf("the station log does not name the forced switch (log tail: %s)", r.h.logTail())
 	}
 }
 
-func TestPF286RotDrainKill9RejectedKeyKeepsTheParkedJob(t *testing.T) {
+func TestRotDrainKill9RejectedKeyKeepsTheParkedJob(t *testing.T) {
 	// the crash ends the holding process: fix's second dispatch holds again
 	before, after := t.TempDir(), t.TempDir()
-	r := newRotdrainRig(t, w348HoldPlan(before, after))
-	// the job is running before fix's first dispatch: a crash ahead of that dispatch makes the restored one the
-	// first, which runs the first hold again and never reaches the second
-	waitHeld(t, before, 30*time.Second)
+	r := newRotdrainRig(t, before, after)
 	_, k2 := rotdrainKey(t, r.alpha, "rotdrain-k2")
 	r.bind(t, k2) // both keys good: the rotation drains
 	w348WaitProfiles(t, r.h, "alpha draining", func(rows map[string]map[string]any) bool {
@@ -233,7 +238,7 @@ func TestPF286RotDrainKill9RejectedKeyKeepsTheParkedJob(t *testing.T) {
 	if _, err := r.alpha.client.RevokeApiKey(r.k1ID); err != nil {
 		t.Fatalf("revoke the old key: %v", err)
 	}
-	w348LaunchWithPlans(t, r.h, r.plans, r.alpha.workflowsPath(), 30*time.Second)
+	r.relaunch(t)
 	r.waitSwitched(t, k2, 30*time.Second)
 	w348WaitJobStatus(t, r.h, "alpha", r.wi, "running", 30*time.Second)
 	waitHeld(t, after, 30*time.Second)
@@ -241,11 +246,11 @@ func TestPF286RotDrainKill9RejectedKeyKeepsTheParkedJob(t *testing.T) {
 		t.Fatalf("the restored job takes no message: exit %d (%q)", code, out)
 	}
 	releaseHold(t, after)
-	w348WaitTerminal(t, r.h, r.alpha, r.wi, 60*time.Second)
+	r.waitDone(t, r.wi, 60*time.Second)
 }
 
-func TestPF286RotDrainReplacedStoreReleasesTheParkedJob(t *testing.T) {
-	r := newRotdrainRig(t, w348HeldPlan(t.TempDir()))
+func TestRotDrainReplacedStoreReleasesTheParkedJob(t *testing.T) {
+	r := newRotdrainRig(t, t.TempDir(), "")
 	r.replaceStore(t)
 	_, k2 := rotdrainKey(t, r.alpha, "rotdrain-k2")
 	r.bind(t, k2)
@@ -253,13 +258,13 @@ func TestPF286RotDrainReplacedStoreReleasesTheParkedJob(t *testing.T) {
 	r.waitReleased(t, 30*time.Second)
 }
 
-func TestPF286RotDrainKill9ReplacedStoreConverges(t *testing.T) {
-	r := newRotdrainRig(t, w348HoldPlan(t.TempDir(), t.TempDir()))
+func TestRotDrainKill9ReplacedStoreConverges(t *testing.T) {
+	r := newRotdrainRig(t, t.TempDir(), t.TempDir())
 	r.replaceStore(t)
 	_, k2 := rotdrainKey(t, r.alpha, "rotdrain-k2")
 	r.bind(t, k2)
 	w348Kill9(t, r.h) // wherever the rotation was: pending, switched, checking, or done
-	w348LaunchWithPlans(t, r.h, r.plans, r.alpha.workflowsPath(), 30*time.Second)
+	r.relaunch(t)
 	r.waitSwitched(t, k2, 30*time.Second)
 	r.waitReleased(t, 30*time.Second)
 }

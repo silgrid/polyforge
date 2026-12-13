@@ -1251,7 +1251,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         setError('压缩上下文不能带附件或记忆引用：请先移除它们，或改成普通消息发送。');
         return;
       }
-      // A session whose runtime refuses /compact (a workflow-author or butler session) would stop on it.
+      // A session whose runtime refuses /compact (a butler session) would stop on it.
       const refused = await menus.compactRefusal();
       if (refused) {
         setError(`此会话不能压缩上下文：${refused}`);

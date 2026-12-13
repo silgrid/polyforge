@@ -14,7 +14,6 @@ import type { CallOptions, Forwarded } from '../aihub/index.ts';
 import type { Config, Plan } from '../../../settings/src/index.ts';
 import type { LiveState } from '../config/liveconfig.ts';
 import type { api, cli } from '../../../contract/index.ts';
-import type * as workflow from '@polyforge/pf-core/workflow';
 import type { MachineKey } from './files.ts';
 import type { MachineFaceState } from './machineface.ts';
 import { AsyncLock } from './lock.ts';
@@ -92,8 +91,7 @@ export interface HubPorts {
   loadFile(): Config;
   /** Go cfg.CrossCellConflict: why proposed conflicts with another serving Cell's live mapping ("" = none) */
   crossHubConflict(proposed: Plan): string;
-  /** Go d.reportUserLanes */
-  reportUserLanes(): void;
+  reconcileMapping(): Promise<void>;
   /**
    * Whether the lane project's work item is bound to declares `exclusive: true` in this host's lane set (false when
    * it does not resolve). A bind writes no pin: the first claim pins the lane on the host that runs it.
@@ -110,8 +108,7 @@ export interface HubPorts {
   /** the daemon log (Go fmt.Fprintf(os.Stderr, …)); one line, no newline */
   log(line: string): void;
   /**
-   * the runtime's check of every held record after a rotation the AIHub forced (dev.31 ROTDRAIN,
-   * RuntimeFacade.reverifyHeld): the number released as gone (CORE-404); rejects when the runtime stopped first
+   * After a forced rotation the host must recheck held work before the persisted mark clears.
    */
   reverifyHeld(): Promise<number>;
   /** the profile of another serving Cell of this Host whose AIHub address normalizes to server ("" = none) */

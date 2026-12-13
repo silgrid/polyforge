@@ -44,12 +44,12 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/pfstatus"
 )
 
-// TestW217DirectCancelStaleDaemonHold is the mechanical repro: the exact
+// TestDirectCancelStaleDaemonHold is the mechanical repro: the exact
 // operator sequence of the report, asserted against the goal's
 // contract. It fails today for the reported reason (the stale hold is
 // never released without a daemon restart) and passes once the fix
 // releases it — automatically or through the exercised doors.
-func TestW217DirectCancelStaleDaemonHold(t *testing.T) {
+func TestDirectCancelStaleDaemonHold(t *testing.T) {
 	inst := newV1Install(t)
 	// The fix step holds (one long tool call): the shape the operator
 	// pause lands on (the retention retains the record, the session row
@@ -61,17 +61,20 @@ func TestW217DirectCancelStaleDaemonHold(t *testing.T) {
 			{"do": "envelope", "id": "fix", "outcome": "completed"},
 			{"do": "envelope", "id": "review", "outcome": "completed"},
 		}, nil)
-	d := newV1Daemon(t, inst)
-	d.start()
-	d.pf(t, "submit", wi)
+	d := newSessionDaemon(t, inst)
+	t.Cleanup(func() { killOrphans(wi) })
+	dir := submitSessionPlan(t, d, wi)
 	waitHeld(t, hold, 30*time.Second)
 
 	// The operator pause: the daemon RETAINS the record paused — the
 	// reported held shape. The hub keeps the session row (clean_pause).
 	d.pf(t, "pause", wi)
 	inst.waitWIStatus(t, wi, "paused", 30*time.Second)
+	if run := lifecycleState(t, dir); run.Status != "needs_owner" || run.Awaiting != "owner" || inst.sessionOf(t, wi).Fingerprint == "" {
+		t.Fatalf("paused hold never engaged: %+v", run)
+	}
 	if h := w217Hold(t, d, wi); h == nil || h.Status != "paused" {
-		t.Fatalf("w217: the paused hold never engaged (status %+v)", h)
+		t.Errorf("missing paused hold on status face: %+v", h)
 	}
 
 	// The operator's cancel — `pf cancel`'s own wire, DIRECT to aihub
@@ -79,6 +82,9 @@ func TestW217DirectCancelStaleDaemonHold(t *testing.T) {
 	// takes it from paused and clears the session row atomically.
 	d.pf(t, "cancel", wi)
 	inst.waitWIStatus(t, wi, "canceled", 30*time.Second)
+	if inst.sessionOf(t, wi).Fingerprint != "" {
+		t.Error("hub retained the canceled session")
+	}
 
 	// The contract: the holder daemon must not keep the record held
 	// against the terminal hub record — released WITHOUT a daemon
@@ -109,6 +115,9 @@ func TestW217DirectCancelStaleDaemonHold(t *testing.T) {
 			t.Fatalf("w217: pf cancel (direct to aihub) canceled %s, but the daemon job table still holds it %q — ops shows paused while the hub says canceled; no operator path released the stale hold without a daemon restart"+w217Door("pf answer", resumeExit, resumeOut, resumeErr)+w217Door("pf ops end-session", endExit, endOut, endErr),
 				wiSlug(t, inst, wi), h.Status)
 		}
+	}
+	if run := lifecycleState(t, dir); run.Status != "fail" || run.Awaiting != "" || run.Session != "" {
+		t.Fatalf("cancel has not closed the guard run: %+v", run)
 	}
 }
 

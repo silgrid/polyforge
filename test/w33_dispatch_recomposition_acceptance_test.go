@@ -1,51 +1,5 @@
+// carries: packages/workspace/src/service/ticket-settings.ts, packages/workitem/src/jobs/laneclaim.ts, packages/execution/src/tools/start.ts, test/gate_turns.mjs
 package test
-
-// w33_dispatch_recomposition_acceptance_test.go: —
-// dispatch-time candidate recomposition (the ended_without_result (EWR)
-// rotation it also shipped left with workflow contract 4), authored against the SPEC (the capsule's artifacts/spec.md,
-// "## Acceptance criteria" and "#### Scenario" blocks) BEFORE the
-// implementation lands. Every bar below is RED on the pre-implementation
-// tree — an assertion-level red (a wrong dispatch model, a missing
-// candidate_switched event, a missing DAEMON-414 block reason), never a
-// build red: this file compiles, vets and gofmts against the tree as it
-// stands today, and every surface it drives is the project's real e2e
-// one — the real pf/aihub/fakepi binaries, real daemon processes, the
-// workspace .polyforge.yaml, the capsule's execution.json / spawn
-// journal / fakepi journal, the daemon's events file and its persisted
-// runtime-state.json. No implementation internal is read.
-//
-// Scenario map (artifacts/e2e-scenarios.md carries the GIVEN/WHEN/THEN
-// forms, the criteria each scenario pins, and the baseline evidence):
-//
-//   - TestW33ConfigEditGovernsNextDispatch: AC1 (edit governs the next
-//     dispatch), AC4 (removed → new list head; the in-flight dispatch is
-//     never killed), AC12 (candidate_switched cause config_changed),
-//     AC3 (no claim-time snapshot is persisted).
-//   - AC6/AC7/AC8's first half/AC9 (the EWR streak: derived from the
-//     persisted attempts, so it survives a restart; neutral attempts
-//     neither count toward nor break it; an accepted result resets it)
-//     left with workflow contract 4's one-test-per-rule supervision
-//     (design #483 §7): the driver's TestClassStreak pins
-//     the ledger, TestEndedWithoutHandoffResumesThenBlocksAtThree the
-//     rule, and v2_supervision_test.go's
-//     TestV2OkEndedTurnWithoutResultRetriesSameModel is its e2e smoke.
-//   - TestW33InvalidYamlBlocksAndResumeContinues: AC5 (the DAEMON-414
-//     dispatch block; fix + `pf resume` continues from the checkpoint).
-//   - AC10 and AC8's second half (the chain end blocked; resume kept the
-//     end model) left when the chain end became a model wait: see
-//     pf471_model_wait_test.go.
-//   - TestW33ManualModelsFrozenWithModelRotation: AC11 (manual --models
-//     lists are not recomposed; the model-class switch moves within them).
-//   - TestW33SummarizeLaneReadsLive: AC2's summarize half (the lane
-//     reads its models live, not from a claim-time snapshot).
-//   - TestW33NoDocKeepsClaimTimeFreeze: AC13 (no named doc surface
-//     keeps the claim-time freeze claim).
-//
-// AC2's chain half (both yaml and bundle frontmatter read at dispatch
-// through the claim-time precedence) is pinned by
-// TestW33ConfigEditGovernsNextDispatch (the yaml leg, live at dispatch)
-// plus the existing w079/s12 precedence suites; AC9's kill -9 chaos
-// regression half is the existing v5 chaos matrix, not re-tested here.
 
 import (
 	"encoding/json"
@@ -208,23 +162,6 @@ func w33WaitModels(t *testing.T, capDir string, n int, bound time.Duration) []st
 	return w33Models(t, capDir)
 }
 
-// w33Causes answers one step's archived attempt failure causes, in
-// order (the execution.json attempt ledger).
-func w33Causes(t *testing.T, capDir, step string) []string {
-	t.Helper()
-	st := readExecution(t, capDir).Steps[step]
-	if st == nil {
-		t.Fatalf("no step %q in execution.json", step)
-	}
-	var out []string
-	for _, a := range st.Attempts {
-		if c, _ := a["failure_cause"].(string); c != "" {
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
 // w33WantModels pins the full per-dispatch model sequence.
 func w33WantModels(t *testing.T, capDir string, want []string) {
 	t.Helper()
@@ -234,239 +171,214 @@ func w33WantModels(t *testing.T, capDir string, want []string) {
 	}
 }
 
-// w33AssertNoSnapshotKeys pins AC3's observable face: the daemon's
-// persisted bookkeeping (data-dir runtime-state.json) carries no
-// claim-time candidate or summarize snapshot — with composition live at
-// every dispatch there is nothing to snapshot.
-func w33AssertNoSnapshotKeys(t *testing.T, dataDir string) {
+func waitGateStart(t *testing.T, dir string) {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(dataDir, "cells", "default", "runtime-state.json"))
-	if err != nil {
-		t.Fatalf("read runtime-state.json: %v", err)
-	}
-	for _, key := range []string{"step_candidates", "summarize_models", "summarize_language", "summarize_interval_sec"} {
-		if strings.Contains(string(raw), key) {
-			t.Fatalf("the claim-time snapshot key %q is still persisted in runtime-state.json — dispatches must derive from the live composition, never from a snapshot", key)
-		}
+	waitUntil(t, 90*time.Second, "no run opened", func() bool { _, err := os.Stat(filepath.Join(dir, "run.json")); return err == nil })
+}
+
+func waitDispatchRun(t *testing.T, dir string, bound time.Duration) {
+	t.Helper()
+	waitUntil(t, bound, "run did not settle", func() bool { return gateRun(t, dir).Status != "active" })
+	if r := gateRun(t, dir); r.Status != "done" {
+		t.Fatalf("run did not complete: %+v", r)
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Scenario 1 — a config edit governs the NEXT dispatch of a running
-// work item (AC1, AC4, AC12, AC3).
-// ---------------------------------------------------------------------------
+func firstDispatch(t *testing.T, dir, want string) {
+	t.Helper()
+	waitGateStart(t, dir)
+	waitUntil(t, 60*time.Second, "no first model RPC", func() bool {
+		for _, e := range fakeJournal(t, dir) {
+			if e["type"] == "set_model" {
+				if got := "pi:" + e["provider"].(string) + "/" + e["modelId"].(string); got != want {
+					t.Fatalf("first dispatch %q, want %q", got, want)
+				}
+				return gateRun(t, dir).Session != ""
+			}
+		}
+		return false
+	})
+}
 
-// TestW33ConfigEditGovernsNextDispatch: GIVEN a work item mid-flight
-// whose candidate list was composed as [w33-a, w33-b] at claim time,
-// WHEN the owner edits `.polyforge.yaml` mid-dispatch to remove w33-a
-// (the emergency removal; the list becomes [w33-c, w33-b]), THEN the
-// in-flight dispatch is never killed (it survives the edit and dies by
-// its own scripted crash), the next dispatch recomposes from the current
-// yaml and takes the new list head w33-c, the switch is observable as
-// the existing candidate_switched event with cause config_changed, and
-// the daemon's persisted bookkeeping carries no claim-time snapshot.
-func TestW33ConfigEditGovernsNextDispatch(t *testing.T) {
+// A ledger entry is not proof that the harness got the requested model.
+func dispatchSequence(t *testing.T, dir string, models, causes []string) []gateChange {
+	t.Helper()
+	var starts []gateChange
+	var ends []string
+	for _, row := range gateLedger(t, dir) {
+		c := row.Change
+		switch c.Kind {
+		case "step.started":
+			starts = append(starts, c)
+		case "step.ended":
+			if len(starts) == 0 || starts[len(starts)-1].Session != c.Session {
+				t.Fatalf("unmatched end: %+v", c)
+			}
+			ends = append(ends, c.Cause)
+		}
+	}
+	var rpc []string
+	for _, e := range fakeJournal(t, dir) {
+		if e["type"] == "set_model" {
+			rpc = append(rpc, "pi:"+e["provider"].(string)+"/"+e["modelId"].(string))
+		}
+	}
+	if len(starts) != len(models) || strings.Join(rpc, ",") != strings.Join(models, ",") ||
+		len(w159Spawns(t, dir, "fakepi.jsonl")) != len(models) || strings.Join(ends, ",") != strings.Join(causes, ",") {
+		t.Fatalf("starts %+v RPC %v causes %v, want %v and %v", starts, rpc, ends, models, causes)
+	}
+	for i, s := range starts {
+		step := "fix"
+		if i == len(models)-1 {
+			step = "review"
+		}
+		if s.Step != step || s.Model != models[i] || s.Session == "" {
+			t.Fatalf("dispatch %d %+v, want %s on %s", i, s, step, models[i])
+		}
+	}
+	return starts
+}
+
+func TestConfigEditGovernsNextDispatch(t *testing.T) {
 	inst := newV1Install(t)
-	ws := t.TempDir()
-	const w33AB = "pi:w33-a, pi:w33-b"
-	w33Yaml(t, ws, w33StepYaml(w33AB))
-	rig := w33RigAt(t, inst, ws)
-	// the summarize lane is configured (its cli.toml table) so the
-	// no-snapshot assertion below covers it
-	if err := os.WriteFile(rig.cfg, append(w22Read(t, rig.cfg), "\n[summarize]\nmodels = [\"pi:w33-s1\"]\n"...), 0o600); err != nil {
+	d := gateProject(t, inst)
+	a, b, c := fixtureHostChain[0], fixtureHostChain[1], fixtureHostChain[2]
+	// Ticket overrides require a registered Pi model, not just a workspace candidate.
+	var models []map[string]string
+	for _, candidate := range []string{a, b, c} {
+		id, ok := strings.CutPrefix(candidate, "pi:fixture-gateway/")
+		if !ok {
+			t.Fatalf("unexpected fixture candidate %q", candidate)
+		}
+		models = append(models, map[string]string{"id": id})
+	}
+	catalog, err := json.Marshal(models)
+	if err != nil {
 		t.Fatal(err)
 	}
-	d := rig.daemon(t)
-	wi := w113NewWI(t, inst, "e2e", "w33: config edit governs the next dispatch", []map[string]any{
-		// fix's first dispatch: 12 s in flight on w33-a, then a bare
-		// crash (an unclassified exit — a counted same-model retry).
-		{"do": "envelope", "id": "fix", "ms": 12000, "crash": "before"},
-		{"do": "envelope", "id": "fix", "outcome": "completed"},
-		{"do": "envelope", "id": "review", "outcome": "completed"},
-	})
-	t.Cleanup(func() { killOrphans(wi) })
-	d.pfWant(inst, -1, "submit", wi)
-	capDir := w079Capsule(t, inst, ws, wi)
-	w113WaitCapsule(t, capDir, 90*time.Second)
-
-	// The emergency edit lands while fix's first dispatch is mid-flight
-	// on w33-a.
-	models := w33WaitModels(t, capDir, 1, 60*time.Second)
-	if models[0] != "w33-a" {
-		t.Fatalf("fix's first dispatch ran on %q, want w33-a (the pre-edit list head)", models[0])
+	src := t.TempDir()
+	w348WriteFile(t, filepath.Join(src, "auth.json"), "{}\n")
+	w348WriteFile(t, filepath.Join(src, "models.json"), fmt.Sprintf(`{"providers":{"fixture-gateway":{
+		"baseUrl":"http://127.0.0.1:1", "api":"openai-completions", "models":%s
+	}}}`, catalog))
+	d.extraArgs = append(d.extraArgs, "--operator-agent-dir", src)
+	w33Yaml(t, d.workspace, w33StepYaml(a+", "+b))
+	wi := inst.newWI(t, "Change the ticket candidates in flight", []map[string]any{
+		{"do": "envelope", "id": "fix", "ms": 12000, "crash": "before"}, w222Env("fix"), gatePass(),
+	}, nil)
+	dir := submitGatePlan(t, d, wi)
+	firstDispatch(t, dir, a)
+	before := gateRun(t, dir)
+	w33Yaml(t, d.workspace, w33StepYaml(c+", "+b))
+	for _, step := range []string{"fix", "review"} {
+		if got := gateRun(t, dir).Settings.Step[step].Models; strings.Join(got, ",") != a+","+b {
+			t.Fatalf("%s did not freeze the project chain: %v", step, got)
+		}
+		d.pf(t, "override", wi, "--step", step, "--models", c+","+b)
 	}
-	w33Yaml(t, ws, w33StepYaml("pi:w33-c, pi:w33-b"))
-
-	// No claim-time snapshot is persisted (AC3): the daemon's bookkeeping
-	// must carry no step-candidate or summarize snapshot keys.
-	w33AssertNoSnapshotKeys(t, d.dataDir)
-
-	w113WaitCompleted(t, capDir, 180*time.Second)
+	if r := gateRun(t, dir); before.Session == "" || r.Session != before.Session {
+		t.Fatalf("override interrupted %s: %+v", before.Session, r)
+	}
+	waitDispatchRun(t, dir, 180*time.Second)
 	inst.waitWIStatus(t, wi, "done", 90*time.Second)
-
-	// The in-flight dispatch was never killed by the edit: it ran its
-	// full scripted delay and was archived by its own crash.
-	if causes := w33Causes(t, capDir, "fix"); causes[0] != "exit_other" {
-		t.Fatalf("the in-flight dispatch's archive is %v, want one exit_other attempt (it must survive the config edit)", causes)
+	starts := dispatchSequence(t, dir, []string{a, c, c}, []string{"exit_other"})
+	if starts[1].Session == before.Session {
+		t.Error("candidate change resumed old session")
 	}
-	// The post-edit retry and the review dispatch recompose from the
-	// current yaml: the new list head w33-c.
-	w33WantModels(t, capDir, []string{"w33-a", "w33-c", "w33-c"})
-
-	// The config-driven switch is observable (AC12): the existing
-	// candidate_switched event, cause config_changed, no new event kind.
-	var configDriven []w33Event
-	for _, e := range w33EventsOf(t, d.dataDir, wi, "candidate_switched") {
-		if e.body["cause"] == "config_changed" {
-			configDriven = append(configDriven, e)
+	var crashed bool
+	for _, e := range fakeJournal(t, dir) {
+		if e["type"] == "crash_before" && e["spawn_n"] == float64(1) {
+			crashed = true
 		}
 	}
-	if len(configDriven) != 1 {
-		t.Fatalf("candidate_switched(config_changed) fired %d times, want exactly 1 (the emergency removal)", len(configDriven))
+	if !crashed {
+		t.Error("the first dispatch did not reach its scripted exit after the edit")
 	}
-	if configDriven[0].body["to"] != "pi:w33-c" {
-		t.Fatalf("the config-driven switch event names to=%v, want pi:w33-c (the new list head)", configDriven[0].body["to"])
+	var edits int
+	for _, row := range gateLedger(t, dir) {
+		if row.Change.Kind == "run.settings" {
+			edits++
+		}
+	}
+	if edits != 2 {
+		t.Errorf("got %d settings changes, want both ticket edits", edits)
 	}
 }
 
-// (Scenarios 2 and 3 — the EWR streak across a restart and across neutral
-// attempts — removed: see the scenario map above.)
-
-// (Scenario 4 — a needs_input round the owner answered, accepted mid-step,
-// reset the EWR streak — left with the v1 question, workflow contract v2
-// change 19: an ask's reply is no step result.)
-
-// ---------------------------------------------------------------------------
-// Scenario 5 — invalid yaml at dispatch time blocks; fix + resume
-// continues from the checkpoint (AC5).
-// ---------------------------------------------------------------------------
-
-// TestW33InvalidYamlBlocksAndResumeContinues: GIVEN a work item mid-run
-// whose `.polyforge.yaml` is syntactically broken by a half-finished
-// edit, WHEN the daemon attempts the next dispatch, THEN the work item
-// blocks with the same DAEMON-414-class error an invalid yaml raises at
-// claim time, and WHEN the owner fixes the yaml and runs `pf resume`,
-// the dispatch continues from the preserved checkpoint — every step ran
-// exactly once, no progress lost.
-func TestW33InvalidYamlBlocksAndResumeContinues(t *testing.T) {
+func TestInvalidYamlBlocksAndResumeContinues(t *testing.T) {
 	inst := newV1Install(t)
-	ws := t.TempDir()
-	w33Yaml(t, ws, w33StepYaml("pi:w33-a"))
-	rig := w33RigAt(t, inst, ws)
-	d := rig.daemon(t)
-	wi := w113NewWI(t, inst, "e2e", "w33: invalid yaml blocks the dispatch", []map[string]any{
-		{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 12000},
-		{"do": "envelope", "id": "review", "outcome": "completed"},
-	})
-	t.Cleanup(func() { killOrphans(wi) })
-	d.pfWant(inst, -1, "submit", wi)
-	capDir := w079Capsule(t, inst, ws, wi)
-	w113WaitCapsule(t, capDir, 90*time.Second)
-
-	// The half-finished edit lands while fix's dispatch is in flight;
-	// the NEXT dispatch (review) must meet it.
-	w33WaitModels(t, capDir, 1, 60*time.Second)
-	w33Yaml(t, ws, "steps: [broken — a half-finished edit\n")
-	waitUntil(t, 120*time.Second, "the half-edited yaml neither blocked nor completed the work item", func() bool {
-		x, err := readExecutionFile(capDir)
-		return err == nil && (x.WorkflowStatus == "blocked" || x.WorkflowStatus == "completed")
-	})
-	x := readExecution(t, capDir)
-	if x.WorkflowStatus != "blocked" {
-		t.Fatalf("the half-edited .polyforge.yaml never blocked the dispatch (workflow %q): the claim-time list carried the work item past the invalid config", x.WorkflowStatus)
+	d := newSessionDaemon(t, inst)
+	a := fixtureHostChain[0]
+	w33Yaml(t, d.workspace, w33StepYaml(a))
+	wi := inst.newWI(t, "Keep the accepted fix across a configuration repair", []map[string]any{
+		{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 12000}, w222Env("review"),
+	}, nil)
+	dir := submitGatePlan(t, d, wi)
+	firstDispatch(t, dir, a)
+	w33Yaml(t, d.workspace, "steps: [broken — a half-finished edit\n")
+	// Frozen settings keep the existing run independent of the next claim.
+	// Invalid input must still be refused where the project file is read.
+	other := inst.newWI(t, "Refuse a fresh claim with malformed settings", []map[string]any{w222Env("fix")}, nil)
+	code, msg := v26cPfStderr(t, inst, d.sock, "submit", other)
+	if code == 0 || !strings.Contains(msg, "DAEMON-414") || !strings.Contains(msg, ".polyforge.yaml") {
+		t.Fatalf("invalid project accepted or missing config diagnostic: exit=%d %s", code, msg)
 	}
-	if !strings.Contains(x.BlockedReason, "DAEMON-414") {
-		t.Fatalf("the dispatch block reason does not name the DAEMON-414-class config error: %q", x.BlockedReason)
+	if _, err := os.Stat(filepath.Join(filepath.Dir(dir), other, "run.json")); !os.IsNotExist(err) {
+		t.Errorf("invalid settings must not open the next run: %v", err)
 	}
-
-	// The owner fixes the yaml and resumes: the dispatch continues from
-	// the preserved checkpoint — two dispatches total, one per step.
-	w33Yaml(t, ws, w33StepYaml("pi:w33-a"))
-	// the hub's blocked close lands shortly after execution.json shows
-	// blocked; `pf resume` reads the hub status first
-	inst.waitWIStatus(t, wi, "parked", 60*time.Second)
-	d.pfWant(inst, -1, "answer", wi, "--text", "continue")
-	w113WaitCompleted(t, capDir, 180*time.Second)
+	waitUntil(t, 120*time.Second, "no review checkpoint", func() bool {
+		r := gateRun(t, dir)
+		return r.Step == "fix" && r.Awaiting == "butler" && r.Session == ""
+	})
+	d.pf(t, "run", "decide", wi, "--next", "review", "--why", "fix handed off", "--expect", "fix@1")
+	d.pf(t, "run", "decide", wi, "--park", "--why", "Workspace repair: "+msg, "--expect", "review@2")
+	inst.waitWIStatus(t, wi, "paused", 60*time.Second)
+	if r := gateRun(t, dir); r.Status != "needs_owner" || r.Step != "review" {
+		t.Fatalf("lost review checkpoint: %+v", r)
+	}
+	entries := gateLedger(t, dir)
+	if decision := entries[len(entries)-1].Change; decision.Action != "park" || !strings.Contains(decision.Why, "DAEMON-414") {
+		t.Errorf("missing configuration error in park decision: %+v", decision)
+	}
+	if status := inst.wiStatus(t, other); status != "ready" {
+		t.Errorf("malformed settings allowed claim: %s", status)
+	}
+	w33Yaml(t, d.workspace, w33StepYaml(a))
+	d.pf(t, "answer", wi, "--text", "continue")
+	waitDispatchRun(t, dir, 180*time.Second)
 	inst.waitWIStatus(t, wi, "done", 90*time.Second)
-	w33WantModels(t, capDir, []string{"w33-a", "w33-a"})
+	dispatchSequence(t, dir, []string{a, a}, nil)
+	checkGateRun(t, dir, "done", 0, "fix:done", "review:done")
 }
 
-// (Scenario 6 — the chain end blocked and resume kept the end model — left:
-// the chain end waits and retries the list head, pf471_model_wait_test.go.)
-
-// ---------------------------------------------------------------------------
-// Scenario 7 — manual --models lists stay frozen; the model-class switch
-// moves within them (AC11).
-// ---------------------------------------------------------------------------
-
-// TestW33ManualModelsFrozenWithModelRotation: GIVEN a work item submitted
-// with `pf submit --models pi:w33-m1,pi:w33-m2` whose yaml is edited
-// mid-run, WHEN a model-class death lands on w33-m1, THEN the dispatches
-// keep using the frozen manual list (the yaml edit never reaches them) and
-// the switch moves within it — the next manual candidate w33-m2.
-func TestW33ManualModelsFrozenWithModelRotation(t *testing.T) {
+func TestManualModelsFrozenWithModelRotation(t *testing.T) {
 	inst := newV1Install(t)
-	ws := t.TempDir()
-	w33Yaml(t, ws, w33StepYaml("pi:w33-y1"))
-	rig := w33RigAt(t, inst, ws)
-	d := rig.daemon(t, "--model-error-grace", "2s")
-	wi := w113NewWI(t, inst, "e2e", "w33: manual models frozen, the switch moves within", []map[string]any{
-		{"do": "envelope", "id": "fix", "end_turn": true},                                   // an EWR: resumed on w33-m1
-		{"do": "envelope", "id": "fix", "crash": "before", "crash_stderr": w079ProviderErr}, // model class: → w33-m2
-		{"do": "envelope", "id": "fix", "outcome": "completed"},
-		{"do": "envelope", "id": "review", "outcome": "completed"},
-	})
-	t.Cleanup(func() { killOrphans(wi) })
-	d.pfWant(inst, -1, "submit", wi, "--models", "pi:w33-m1,pi:w33-m2")
-	capDir := w079Capsule(t, inst, ws, wi)
-	w113WaitCapsule(t, capDir, 90*time.Second)
-
-	// The yaml is edited after the submit (the claim composed the manual
-	// list): the manual list is the submitter's explicit choice and must
-	// never be recomposed.
-	w33Yaml(t, ws, w33StepYaml("pi:w33-z9"))
-	waitUntil(t, 150*time.Second, "the work item neither completed nor blocked", func() bool {
-		x, err := readExecutionFile(capDir)
-		return err == nil && (x.WorkflowStatus == "completed" || x.WorkflowStatus == "blocked")
-	})
-	if x := readExecution(t, capDir); x.WorkflowStatus != "completed" {
-		t.Fatalf("the work item blocked instead of completing: %q", x.BlockedReason)
-	}
-	for _, m := range w33Models(t, capDir) {
-		if m != "w33-m1" && m != "w33-m2" {
-			t.Fatalf("a dispatch ran on %q — the manual list must stay frozen (never the yaml's w33-y1/w33-z9)", m)
-		}
-	}
-	// The switch moves within the frozen manual list. (review is its own
-	// step: its manual-list pointer starts at the head w33-m1.)
-	w33WantModels(t, capDir, []string{"w33-m1", "w33-m1", "w33-m2", "w33-m1"})
-	var switches []w33Event
-	for _, e := range w33EventsOf(t, d.dataDir, wi, "candidate_switched") {
-		if e.body["cause"] == "exit_model_class" {
-			switches = append(switches, e)
-		}
-	}
-	if len(switches) != 1 || switches[0].body["to"] != "pi:w33-m2" {
-		t.Fatalf("the model-class switch events: %+v, want exactly one to pi:w33-m2", switches)
+	d := newSessionDaemon(t, inst, optSupervision(supBounds{modelErrorGrace: 2 * time.Second}))
+	w33Yaml(t, d.workspace, w33StepYaml("pi:fixture-gateway/project-first"))
+	a, b := fixtureHostChain[0], fixtureHostChain[1]
+	wi := inst.newWI(t, "Rotate within manual candidates only", []map[string]any{
+		{"do": "envelope", "id": "fix", "end_turn": true},
+		{"do": "envelope", "id": "fix", "crash": "before", "crash_stderr": w079ProviderErr},
+		w222Env("fix"), w222Env("review"),
+	}, nil)
+	dir := submitGatePlan(t, d, wi, "--models", a+","+b)
+	waitGateStart(t, dir)
+	w33Yaml(t, d.workspace, w33StepYaml("pi:fixture-gateway/project-last"))
+	waitDispatchRun(t, dir, 150*time.Second)
+	starts := dispatchSequence(t, dir, []string{a, a, b, a}, []string{"ended_without_result", "exit_model_class"})
+	if starts[0].Session != starts[1].Session || starts[1].Session == starts[2].Session {
+		t.Fatalf("want resume then new candidate: %+v", starts)
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Scenario 8 — the summarize lane reads its config live (AC2).
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Scenario 9 — no doc keeps the claim-time freeze (AC13).
-// ---------------------------------------------------------------------------
-
-// TestW33NoDocKeepsClaimTimeFreeze: GIVEN the doc surfaces that assert
+// TestNoDocKeepsClaimTimeFreeze: GIVEN the doc surfaces that assert
 // the claim-time candidate freeze, WHEN this change ships, THEN none of
 // them keeps the "an edit governs the next claim only" claim and the
 // .polyforge.yaml semantics are documented at dispatch time. (The
 // recover.go / compose.go comment updates ride the code units that
 // delete the paths they describe — a doc test does not read source
 // comments.)
-func TestW33NoDocKeepsClaimTimeFreeze(t *testing.T) {
+func TestNoDocKeepsClaimTimeFreeze(t *testing.T) {
 	root := v1Root(t)
 	for _, tc := range []struct {
 		path    string

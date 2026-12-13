@@ -7,9 +7,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { EnvCellTargets, EnvPython } from '../../../session/src/spawn/index.ts';
-import { stepEnvVars, stepPath, type HubTarget } from '../../../session/src/runtime/proc/index.ts';
-import { hubStepEnv, commandEnv, commandPathNow, stepPathNow, type HubEnvSource } from '../../src/step/index.ts';
+import { EnvCellTargets } from '@polyforge/session/service';
+import { stepEnvVars, stepPath, type HubTarget } from '@polyforge/session/service';
+import { hubStepEnv, commandEnv, commandPathNow, stepPathNow, type HubEnvSource } from '../../src/step/stepenv.ts';
 
 const T = { timeout: 30_000 };
 
@@ -20,7 +20,6 @@ function source(over: Partial<HubEnvSource> = {}): HubEnvSource & { path: string
       return s.path;
     },
     pfDir: '/station/bin',
-    python: '',
     profile: '',
     server: '',
     configPath: '',
@@ -51,14 +50,15 @@ test('TestStepEnvIsTheCommandPathSource: the step env and the command env read t
   const xdg = mkdtempSync(join(tmpdir(), 'pf-e1-'));
   t.after(() => rmSync(xdg, { recursive: true, force: true }));
   await withEnv({ XDG_CONFIG_HOME: xdg }, async () => {
-    const s = source({ python: '/usr/bin/python3.12' });
+    const s = source();
     s.path = '/opt/pf/bin:/usr/bin';
     const env = hubStepEnv(s);
     assert.equal(env.commandPath, '/opt/pf/bin:/usr/bin');
     assert.equal(env.pfDir, '/station/bin');
-    assert.equal(env.python, '/usr/bin/python3.12');
+    assert.equal(env.python, '');
+    assert.equal(commandEnv({ ...s, env: { PF_PYTHON: 'not-inherited' } }).PF_PYTHON, undefined);
     assert.deepEqual(Object.entries(stepEnvVars(env)).map(([k, v]) => `${k}=${v}`), [
-      EnvPython + '=/usr/bin/python3.12', 'PF_CELL=default', 'PF_CELL_SERVER=', 'PF_DEPLOY_ENV=' + join(xdg, 'polyforge', 'deploy.env'), 'PF_CELL_TARGETS=',
+      'PF_PYTHON=', 'PF_CELL=default', 'PF_CELL_SERVER=', 'PF_DEPLOY_ENV=' + join(xdg, 'polyforge', 'deploy.env'), 'PF_CELL_TARGETS=',
     ]);
     assert.equal(await stepPathNow(s), '/station/bin:/opt/pf/bin:/usr/bin');
     assert.equal(commandEnv(s).PATH, '/opt/pf/bin:/usr/bin');

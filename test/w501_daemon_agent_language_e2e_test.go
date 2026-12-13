@@ -1,14 +1,6 @@
-package test
+// carries: apps/station/src/engine/connect.ts, packages/execution/src/tools/start.ts, packages/settings/src/config/daemon.ts
 
-// w501_daemon_agent_language_e2e_test.go: the real `pf
-// daemon` process hands the configured agent language to its new
-// dispatches. The daemon boots on a cli.toml carrying `[daemon]
-// agent_language = "zh-CN"`; its first work item's dispatches record
-// "zh-CN" in the spawn journal and carry the zh-CN sentence in the
-// prompt. After the file says "en" and `pf config reload` runs, the next
-// work item's dispatches record "en" and carry the English sentence.
-// This pins the daemon's own wiring: the startup seed of the live value
-// and the dispatch-time read the driver is handed.
+package test
 
 import (
 	"os"
@@ -16,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -23,60 +16,64 @@ const (
 	w501SentenceEN   = "Language: English."
 )
 
-// w501Config writes the daemon's cli.toml (the harness mapping plus the
-// [daemon] agent_language key), pins it as the daemon's --config before
-// start, and runs `pf config reload` on a running daemon.
 func w501Config(t *testing.T, d *v1Daemon, lang string) {
 	t.Helper()
-	path := filepath.Join(filepath.Dir(d.logPath), "w501-cli.toml")
+	path := filepath.Join(filepath.Dir(d.logPath), "language.toml")
 	body := "[workspace.\"" + d.workspace + "\"]\nprojects = [\"" + v1Project + "\"]\n\n[daemon]\nagent_language = \"" + lang + "\"\n"
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if d.cmd == nil {
 		d.extraArgs = append(d.extraArgs, "--config", path)
 		return
 	}
-	engineReloadOK(t, d.sock, "") // the reload route (`pf config reload` is gone, cut-list M5)
+	engineReloadOK(t, d.sock, "")
 }
 
-// w501RunOne submits one vehicle-lane work item, waits for it to settle
-// and asserts every dispatch recorded lang and its prompt carries sentence.
 func w501RunOne(t *testing.T, inst *v1Install, d *v1Daemon, goal, lang, sentence string) {
 	t.Helper()
-	wi := newWIWithBundle(t, inst, goal, vehicleLane, []map[string]any{w222Env("fix"), w222Env("review")})
+	wi := inst.newWI(t, goal, []map[string]any{w222Env("fix"), w222Env("review")}, nil)
+	prepareSessionPlan(t, inst, wi)
 	if out := d.pf(t, "submit", wi); !strings.Contains(out, "accepted") {
 		t.Fatalf("submit answer: %q", out)
 	}
-	capDir := d.capsuleDir(wi)
-	w222WaitSettled(t, capDir)
-	entries := w159SpawnJournal(t, capDir)
-	if len(entries) == 0 {
-		t.Fatalf("%s: no dispatch in the spawn journal", goal)
+	inst.waitWIStatus(t, wi, "done", 180*time.Second)
+	dir := filepath.Join(d.dataDir, "cells", "default", "capsules", wi)
+	spawns := supervisedEvents(t, dir, "spawn")
+	if len(spawns) != 2 {
+		t.Fatalf("expected two dispatches: %v", spawns)
 	}
-	for _, e := range entries {
-		if e["language"] != lang {
-			t.Errorf("%s: dispatch %v of step %v recorded language %v, want %q", goal, e["spawn_n"], e["step_id"], e["language"], lang)
-		}
-		n, _ := e["spawn_n"].(float64)
-		prompt, err := os.ReadFile(filepath.Join(capDir, "logs", "fakepi-prompt-"+strconv.Itoa(int(n))+".txt"))
-		if err != nil {
-			t.Errorf("%s: dispatch %v prompt: %v", goal, e["spawn_n"], err)
+	n := 0
+	for _, e := range supervisedLedger(t, dir) {
+		if e.Change.Kind != "step.started" {
 			continue
 		}
-		if !strings.Contains(string(prompt), sentence) {
-			t.Errorf("%s: dispatch %v prompt lacks %q", goal, e["spawn_n"], sentence)
+		if n >= len(spawns) || !strings.Contains(w159Argv(spawns[n]), "--session-id "+e.Change.Session) {
+			t.Fatalf("Guard dispatch has no matching step process: %+v", e.Change)
 		}
+		ordinal := strconv.Itoa(int(spawns[n]["spawn_n"].(float64)))
+		n++
+		for _, path := range []string{supervisedHistory(d, e.Change.Session), filepath.Join(dir, "logs", "fakepi-prompt-"+ordinal+".txt")} {
+			text, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(text), sentence) {
+				t.Errorf("%s: %s dispatch %s lacks %s in %s", goal, e.Change.Step, ordinal, lang, filepath.Base(path))
+			}
+		}
+	}
+	if n != len(spawns) {
+		t.Fatalf("Guard recorded %d dispatches for %d spawns", n, len(spawns))
 	}
 }
 
-func TestW501DaemonHandsConfiguredLanguageToDispatches(t *testing.T) {
+func TestDaemonHandsConfiguredLanguageToDispatches(t *testing.T) {
 	inst, _ := newV1InstallTaskRepo(t)
-	d := newV1Daemon(t, inst)
+	d := newSessionDaemon(t, inst)
 	w501Config(t, d, "zh-CN")
 	d.start()
-	w501RunOne(t, inst, d, "w501 zh-CN at startup", "zh-CN", w501SentenceZhCN)
-
+	w501RunOne(t, inst, d, "zh-CN at startup", "zh-CN", w501SentenceZhCN)
 	w501Config(t, d, "en")
-	w501RunOne(t, inst, d, "w501 en after reload", "en", w501SentenceEN)
+	w501RunOne(t, inst, d, "en after reload", "en", w501SentenceEN)
 }

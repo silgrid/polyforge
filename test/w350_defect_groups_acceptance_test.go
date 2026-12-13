@@ -1,4 +1,4 @@
-// carries: internal/polyforge/cellcfg/*, internal/polyforge/cli/*, internal/polyforge/daemon/*
+// carries: packages/hub/src/cells/*, packages/hub/src/engine/*, apps/pf/src/verbs/config/*, apps/pf/src/verbs/exec/*, apps/station/src/engine/*, packages/execution/src/guard/*
 package test
 
 // w350_defect_groups_acceptance_test.go: red-first end-to-end acceptance for,
@@ -111,7 +111,7 @@ func w350QueuePending(t *testing.T, h *w348Host, profile string) int {
 // fails closed when that index is unreadable.
 // ---------------------------------------------------------------------------
 
-func TestW350D2EffectiveIndexSurvivesRemovedFile(t *testing.T) {
+func TestEffectiveIndexSurvivesRemovedFile(t *testing.T) {
 	def := newV1Install(t)
 	alpha := newV1Install(t)
 	if _, err := alpha.client.CreateProject(aihubclient.ProjectCreateRequest{Name: "alpha-only"}); err != nil {
@@ -139,7 +139,7 @@ func TestW350D2EffectiveIndexSurvivesRemovedFile(t *testing.T) {
 	fmt.Println("PASS S04")
 }
 
-func TestW350D2UnreadableIndexFailsClosed(t *testing.T) {
+func TestUnreadableIndexFailsClosed(t *testing.T) {
 	dir := shortTmp(t, "w350uds")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -190,7 +190,7 @@ func TestW350D2UnreadableIndexFailsClosed(t *testing.T) {
 // D3 — a reloaded Cell ceiling governs real admission.
 // ---------------------------------------------------------------------------
 
-func TestW350D3ReloadedCellLimitGovernsAdmission(t *testing.T) {
+func TestReloadedCellLimitGovernsAdmission(t *testing.T) {
 	def := newV1Install(t)
 	alpha := newV1Install(t)
 	beta := newV1Install(t)
@@ -203,13 +203,17 @@ func TestW350D3ReloadedCellLimitGovernsAdmission(t *testing.T) {
 	w348WriteCellWithModel(t, h, "beta", beta.url, beta.adminKey, 2, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
 	w348LaunchWithPlans(t, h, plans, alpha.workflowsPath(), 30*time.Second)
 	for i := 0; i < 7; i++ {
-		wi := alpha.newWI(t, fmt.Sprintf("w350 cell limit %d", i), w348LongPlan(30000), nil)
+		wi := w348SessionWI(t, alpha, fmt.Sprintf("w350 cell limit %d", i), w348LongPlan(30000))
 		if out, code := h.pf("", "--profile", "alpha", "submit", wi); code != 0 {
 			t.Fatalf("submit job %d: exit %d (%q)", i, code, out)
 		}
 	}
 	waitUntil(t, 30*time.Second, "alpha never reached its configured limit 4", func() bool {
-		return w350QueueRunning(t, h, "alpha") == 4
+		running := w350QueueRunning(t, h, "alpha")
+		if running > 4 {
+			t.Fatalf("alpha admitted %d jobs before the reload, limit 4", running)
+		}
+		return running == 4
 	})
 	if out, code := h.pf("", "--profile", "alpha", "config", "set", "cell_max_concurrent_jobs", "7"); code != 0 {
 		t.Fatalf("formal config writer: exit %d (%q)", code, out)
@@ -231,7 +235,7 @@ func TestW350D3ReloadedCellLimitGovernsAdmission(t *testing.T) {
 	// Two more jobs queue above the limit; lowering it stops new starts but
 	// kills none of the seven already running.
 	for i := 7; i < 9; i++ {
-		wi := alpha.newWI(t, fmt.Sprintf("w350 cell limit %d", i), w348LongPlan(30000), nil)
+		wi := w348SessionWI(t, alpha, fmt.Sprintf("w350 cell limit %d", i), w348LongPlan(30000))
 		if out, code := h.pf("", "--profile", "alpha", "submit", wi); code != 0 {
 			t.Fatalf("submit queued job %d: exit %d (%q)", i, code, out)
 		}
@@ -284,12 +288,12 @@ func TestW350D3ReloadedCellLimitGovernsAdmission(t *testing.T) {
 // D5 — an execution-disabled Cell starts nothing, from a spawn or a resume.
 // ---------------------------------------------------------------------------
 
-func TestW350D5DisabledCellRefusesResume(t *testing.T) {
+func TestDisabledCellRefusesResume(t *testing.T) {
 	def := newV1Install(t)
 	alpha := newV1Install(t)
 	plans := t.TempDir()
 	def.planDir, alpha.planDir = plans, plans
-	wi := alpha.newWI(t, "w350 disabled resume", w348LongPlan(30000), nil)
+	wi := w348SessionWI(t, alpha, "w350 disabled resume", w348LongPlan(30000))
 	wsAlpha := t.TempDir()
 	w348WorkspaceYAML(t, wsAlpha, "e2e")
 	h := w348NewHost(t)
@@ -369,12 +373,12 @@ func w350AssertStillPaused(t *testing.T, h *w348Host, inst *v1Install, wi, when 
 	}
 }
 
-func TestW350D5DisabledCellRefusesAnswer(t *testing.T) {
+func TestDisabledCellRefusesAnswer(t *testing.T) {
 	def := newV1Install(t)
 	alpha := newV1Install(t)
 	plans := t.TempDir()
 	def.planDir, alpha.planDir = plans, plans
-	wi := alpha.newWI(t, "w350 disabled answer", w348HeldPlan(t.TempDir()), nil)
+	wi := w348SessionWI(t, alpha, "w350 disabled answer", w348HeldPlan(t.TempDir()))
 	wsAlpha := t.TempDir()
 	w348WorkspaceYAML(t, wsAlpha, "e2e")
 	h := w348NewHost(t)
@@ -426,7 +430,7 @@ func TestW350D5DisabledCellRefusesAnswer(t *testing.T) {
 // D6 — local repair verbs under an inherited connection environment.
 // ---------------------------------------------------------------------------
 
-func TestW350D6ConfigListSurvivesInheritedEnv(t *testing.T) {
+func TestConfigListSurvivesInheritedEnv(t *testing.T) {
 	home, xdg := t.TempDir(), t.TempDir()
 	w348WriteFile(t, filepath.Join(xdg, "polyforge", "cli.toml"),
 		"server = \"http://cell-hub.invalid\"\napi_key = \"cell-file-key\"\nuser_id = \"usr_root\"\n[workspace.\"/tmp/w350\"]\nprojects = [\"e2e\"]\n")
@@ -452,7 +456,7 @@ func TestW350D6ConfigListSurvivesInheritedEnv(t *testing.T) {
 	fmt.Println("PASS S11")
 }
 
-func TestW350D6WhitelistAndExplicitFlagBoundary(t *testing.T) {
+func TestWhitelistAndExplicitFlagBoundary(t *testing.T) {
 	home := t.TempDir()
 	xdg := filepath.Join(home, ".config")
 	dataDir := t.TempDir()
@@ -502,7 +506,7 @@ func TestW350D6WhitelistAndExplicitFlagBoundary(t *testing.T) {
 	fmt.Println("PASS S12")
 }
 
-func TestW350D6DoctorNeverDialsInheritedEnv(t *testing.T) {
+func TestDoctorNeverDialsInheritedEnv(t *testing.T) {
 	startSentinel := func() (string, *atomic.Int32, func()) {
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {

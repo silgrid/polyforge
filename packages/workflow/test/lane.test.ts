@@ -26,6 +26,8 @@ steps:
 test('header checks format and references, not the path chosen by the author', () => {
   const validate = (md: string) => validateHeader(md, ['steps/a.md'], 'sample');
   assert.equal(validate(text).steps[1].brief, 'steps/a.md');
+  assert.throws(() => validate(text.replace('align', 'session')), /reserved/);
+  assert.doesNotThrow(() => validate(text.replace('align', 'sessions')));
   assert.doesNotThrow(() => validate(text.replace('[prepare]', '[align]')));
   assert.doesNotThrow(() => validate(text.replace('sync\n    brief: steps/a.md', 'sync')));
   for (const [key, bad] of [
@@ -58,8 +60,16 @@ test('claim freezes the exact lane and optional conflict brief; pinned reclaims 
   assert.deepEqual((await lanes.snapshot('sample', join(root, 'resume'), pin)).pin, pin);
   const own = await lanes.snapshot('sample', join(root, 'own'));
   assert.equal(own.pin.source, 'workspace');
+  const newer = workflow({ factory, workspace: root, version: 13, factoryAt: v => v === 12 ? factory : undefined });
+  assert.deepEqual((await newer.lanes.read('sample', pin)).pin, pin);
+  await assert.rejects(newer.lanes.read('sample', { ...pin, version: 11 }), /version/);
+  await assert.rejects(lanes.read('sample', { ...own.pin, version: 1 }), /version/);
+  await assert.rejects(lanes.read('sample', { ...pin, source: 'installed' as 'factory' }), /source/);
   await writeFile(join(local, 'steps/a.md'), 'later');
   await assert.rejects(lanes.snapshot('sample', join(root, 'moved'), own.pin), /hash/);
+  assert.deepEqual((await lanes.frozen(join(root, 'own'), own.pin)).pin, own.pin);
+  await writeFile(join(root, 'own/steps/a.md'), 'broken');
+  await assert.rejects(lanes.frozen(join(root, 'own'), own.pin), /hash/);
   assert.equal(await readFile(join(dest, 'LANE.md'), 'utf8'), text);
   assert.equal(await readFile(join(dest, header.steps[1].brief!), 'utf8'), 'run');
 });

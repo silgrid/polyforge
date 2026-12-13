@@ -5,14 +5,44 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
-import * as capsule from '../../src/capsule/index.ts';
-import { GoRawJSON } from '../../../kernel/src/index.ts';
-import { pendingwrites } from '@polyforge/hub';
-import * as stepcall from '@polyforge/pf-engine/stepcall';
+import { GoRawJSON } from '@polyforge/kernel';
+import * as stepcall from '../../src/step/ops.ts';
 import { stepHubSink, ticketKeyLine } from '../../src/step/index.ts';
-import { FakeHub, Fixture, T, c4Body } from './fixtures.ts';
+import { FakeHub, Fixture, T } from './fixtures.ts';
 
-test('TestW404AFiledTicketIsFoundUnderItsKey: a replayed file answers the ticket filed under its key, never a second', T, async () => {
+test('keyed filing on done signs the named bundle without a lane pin, even after a lost response', T, async t => {
+  const f = new Fixture('wi_parent');
+  t.after(() => f.cleanup());
+  f.hub.client.setMachineIdentity('m_test', generateKeyPairSync('ed25519').privateKey);
+  let posted: Record<string, unknown> | undefined;
+  f.hub.handler = ({method, path, body}) => {
+    if (method === 'GET') {
+      const params = new URL(path, 'http://fixture.invalid').searchParams;
+      assert.equal(params.get('bundle'), 'builder');
+      assert.equal(params.get('project'), 'proj');
+      return JSON.stringify({items: posted ? [{ ...posted, id: 'wi_child', slug: 'proj#2' }] : []});
+    }
+    assert.equal(method, 'POST');
+    posted = JSON.parse(body);
+    throw new Error('lost acknowledgement');
+  };
+  const file = { lane: 'builder', key: 'parent/child', goal: 'fix', content: 'details' };
+  const issued = await Promise.all([f.call('hub.file', file), f.call('hub.file', file)]);
+  assert.deepEqual(issued.map(x => x.code), [200, 200]);
+  assert.equal(f.pending().length, 1);
+  assert.equal(f.hub.calls.length, 0);
+  const finish = () => f.call('handoff', {status:'done', body:'complete'});
+  assert.equal((await finish()).code, 500);
+  assert.equal(posted?.bundle_name, 'builder');
+  assert.equal(Object.hasOwn(posted!, 'lane_pin'), false);
+  assert.equal(posted?.source, 'ai');
+  assert.ok(f.hub.calls.find(c => c.method === 'POST')?.signed);
+  assert.match(String(posted?.content), /integration-ticket-key: parent\/child/);
+  assert.equal((await finish()).code, 200);
+  assert.equal(f.hub.calls.filter(c => c.method === 'POST').length, 1);
+});
+
+test('a replayed file answers the ticket filed under its key, never a second', T, async () => {
   const hub = new FakeHub();
   const posted: string[] = [];
   hub.handler = (c) => {
@@ -35,7 +65,7 @@ test('TestW404AFiledTicketIsFoundUnderItsKey: a replayed file answers the ticket
   assert.ok(posted[0]!.includes(ticketKeyLine('wi_batch/full-gate/s1/fix_tickets/1')));
 });
 
-test('TestW404ARepeatedAttrsWriteIsNoFailure: a fence refusal whose key holds the value written is no failure', T, async () => {
+test('a fence refusal whose key holds the value written is no failure', T, async () => {
   const hub = new FakeHub();
   let rec: Record<string, unknown> = { state: 'landed', repos: ['app'] };
   let writes = 0;
@@ -64,7 +94,7 @@ test('TestW404ARepeatedAttrsWriteIsNoFailure: a fence refusal whose key holds th
   await assert.rejects(sink.attrs(null, { ...op(merged), name: 'other' }), /CORE-400/);
 });
 
-test('TestW432HubListsAndFilesOnTheNamedLanes: the ticket is looked up and filed on its own lane', T, async () => {
+test('the ticket is looked up and filed on its own lane', T, async () => {
   const hub = new FakeHub();
   const listed: string[] = [];
   const created: string[] = [];
@@ -82,7 +112,7 @@ test('TestW432HubListsAndFilesOnTheNamedLanes: the ticket is looked up and filed
   assert.match(stepcall.checkOp({ verb: stepcall.HubFile, key: 'k2', goal: 'fix it', content: 'c' })?.message ?? '', /--lane is required/);
 });
 
-test('TestW404AFileCarriesItsRelations: a filed ticket\'s relations ride its create; a ticket filed before is answered as it is', T, async () => {
+test('a filed ticket\'s relations ride its create; a ticket filed before is answered as it is', T, async () => {
   const hub = new FakeHub();
   const bodies: Record<string, unknown>[] = [];
   hub.handler = (c) => {
@@ -97,11 +127,10 @@ test('TestW404AFileCarriesItsRelations: a filed ticket\'s relations ride its cre
   assert.deepEqual(bodies.map((b) => b.relations), [rels, undefined], 'no relations: none sent');
 });
 
-test('TestW404AFileRelationsAreRecorded: a batch file\'s relations are recorded; one naming a key no file before it filed is refused', T, async (t) => {
+test('a batch file\'s relations are recorded; one naming a key no file before it filed is refused', T, async (t) => {
   const f = new Fixture('wi_rel');
   t.after(() => f.cleanup());
   f.as('full-gate', 1);
-  f.cell.stepHubAllow = async () => stepcall.HubVerbs;
   const file = (key: string, relations: stepcall.Op['relations']) => ({ verb: 'file', key, lane: 'develop', goal: 'fix ' + key, content: 'c', relations });
   let a = await f.call('hub.batch', { ops: [file('A', [{ kind: 'fixes', from: 'wi_culprit' }]), file('B', [{ kind: 'follows_up', from: 'key:A' }])] });
   assert.equal(a.code, 200, a.body);
@@ -114,44 +143,38 @@ test('TestW404AFileRelationsAreRecorded: a batch file\'s relations are recorded;
   assert.equal(a.code, 400, a.body);
 });
 
-test('TestC4EmptyBatchIsARecordedNoOp: an empty batch is an ok result recording nothing; after the hand-off it is refused', T, async (t) => {
+test('an empty batch is an ok result recording nothing; after the hand-off it is refused', T, async (t) => {
   const f = new Fixture('wi_c4r4');
   t.after(() => f.cleanup());
   f.as('build', 1);
-  f.cell.stepHubAllow = async () => stepcall.HubVerbs;
   let a = await f.call('hub.batch', { ops: [] });
   assert.equal(a.code, 200, a.body);
   assert.ok(a.body.includes('"pending":[]') && a.body.includes('no-op'), a.body);
   const lines = await f.ledger();
   assert.deepEqual(lines.map((l) => `${l.kind}:${l.verb}:${l.outcome ?? ''}:${l.pending?.length ?? 0}`), ['call:hub.batch::0', 'result:hub.batch:ok:0']);
   assert.equal(f.hub.calls.length, 0);
-  a = await f.call('handoff', { status: 'done', body: c4Body() });
+  a = await f.call('handoff', { status: 'done', body: 'complete' });
   assert.equal(a.code, 200, a.body);
-  assert.equal((await f.call('hub.batch', { ops: [] })).code, 409);
+  assert.equal((await f.call('hub.batch', { ops: [] })).code, 403);
 });
 
-test("TestC4AttrsPerOwnerCarriesTheOwnersMessage: an attrs write on the owner's word carries that message to AIHub", T, async (t) => {
+test("an attrs write on the owner's word carries that message to AIHub", T, async (t) => {
   const f = new Fixture('wi_c4r5');
   t.after(() => f.cleanup());
-  f.writeExec({
-    collect: { status: capsule.StepInProgress, round: 2, attempts: [{ cause: 'gate_fail_rewind', archived_at: '2026-11-11T09:00:00Z' }] },
-    close: { status: capsule.StepInProgress, round: 1 },
-  });
   await f.ownerSays('collect', '2026-11-11T08:00:00Z', '上一轮的话');
-  await f.ownerSays('close', '2026-11-11T09:10:00Z', '给 close 的话');
-  await capsule.appendAsk(f.capDir, { at: '2026-11-11T09:30:00Z', step: 'collect', spawn: 1, kind: capsule.AskKindMessage, text: '清掉 wi_s。\n  原样照抄。', by: 'u_alice' });
-  await f.ownerSays('collect', '2026-11-11T09:40:00Z', 'wi_t 也清掉');
+  await f.ownerSays('close', '2099-11-11T09:10:00Z', '给 close 的话');
+  f.ownerSays('collect', '2099-11-11T09:30:00Z', '清掉 wi_s。\n  原样照抄。', 'u_alice');
+  await f.ownerSays('collect', '2099-11-11T09:40:00Z', 'wi_t 也清掉');
   f.as('collect', 3);
-  f.cell.stepHubAllow = async () => stepcall.HubVerbs;
-  f.cell.stepHubAttrs = async () => ['integration'];
+  f.attrs = ['integration'];
   const write = (key: string, perOwner: string): Record<string, unknown> => ({
     target: 'wi_s', name: key, value: { state: 'merged' }, if: { 'integration.state': 'landed' }, per_owner: perOwner,
     owner_message: { words: 'forged', by: 'forged', at: 'forged' },
   });
   const cases: Array<[string, string, number, string]> = [
     ['integration', '2026-11-11T08:00:00Z', 400, 'names no owner message'],
-    ['integration', '2026-11-11T09:10:00Z', 400, 'names no owner message'],
-    ['integration', '2026-11-11T09:20:00Z', 400, 'names no owner message'],
+    ['integration', '2099-11-11T09:10:00Z', 400, 'names no owner message'],
+    ['integration', '2099-11-11T09:20:00Z', 400, 'names no owner message'],
     ['integration_batch', '', 403, `may not write attrs key \\"integration_batch\\" (the step's hub.attrs: [integration])`],
     ['Bad', '', 400, 'not of the shape'],
   ];
@@ -160,24 +183,24 @@ test("TestC4AttrsPerOwnerCarriesTheOwnersMessage: an attrs write on the owner's 
     assert.equal(a.code, code, `${key} ${perOwner}: ${a.body}`);
     assert.ok(a.body.includes(want), `${key} ${perOwner}: ${a.body}`);
   }
-  assert.equal(stepcall.pendingOps(await f.ledger(), 'collect', 2).length, 0);
-  let a = await f.call('hub.attrs', write('integration', '2026-11-11T09:30:00Z'));
+  assert.equal(f.pending().length, 0);
+  let a = await f.call('hub.attrs', write('integration', '2099-11-11T09:30:00Z'));
   assert.equal(a.code, 200, a.body);
   const plain = write('integration', '');
   delete plain.per_owner;
   a = await f.call('hub.batch', { ops: [
-    { verb: 'attrs', target: 'wi_t', name: 'integration', value: { state: 'merged' }, per_owner: '2026-11-11T09:40:00Z' },
+    { verb: 'attrs', target: 'wi_t', name: 'integration', value: { state: 'merged' }, per_owner: '2099-11-11T09:40:00Z' },
     { verb: 'attrs', ...plain, target: 'wi_u' },
   ] });
   assert.equal(a.code, 200, a.body);
-  const ops = stepcall.pendingOps(await f.ledger(), 'collect', 2);
+  const ops = f.pending();
   assert.equal(ops.length, 3);
-  assert.deepEqual(ops[0]!.owner_message, { words: '清掉 wi_s。\n  原样照抄。', by: 'u_alice', at: '2026-11-11T09:30:00Z' });
-  assert.equal(ops[0]!.per_owner, '2026-11-11T09:30:00Z');
-  assert.deepEqual(ops[1]!.owner_message, { words: 'wi_t 也清掉', by: 'owner', at: '2026-11-11T09:40:00Z' });
+  assert.deepEqual(ops[0]!.owner_message, { words: '清掉 wi_s。\n  原样照抄。', by: 'u_alice', at: '2099-11-11T09:30:00Z' });
+  assert.equal(ops[0]!.per_owner, '2099-11-11T09:30:00Z');
+  assert.deepEqual(ops[1]!.owner_message, { words: 'wi_t 也清掉', by: 'owner', at: '2099-11-11T09:40:00Z' });
   assert.equal(ops[2]!.owner_message ?? null, null, 'a write naming no message carries none, whatever the caller sent');
   // the executor sends the message with the write to AIHub's attrs route
-  const hub = new FakeHub();
+  const hub = f.hub;
   const got: Array<Record<string, unknown>> = [];
   const paths: string[] = [];
   hub.handler = (c) => {
@@ -186,12 +209,13 @@ test("TestC4AttrsPerOwnerCarriesTheOwnersMessage: an attrs write on the owner's 
     return '{"id":"x"}';
   };
   hub.client.setMachineIdentity('m_test', generateKeyPairSync('ed25519').privateKey);
-  await pendingwrites.execute(null, f.capDir, 'collect', 2, stepHubSink(hub.client));
+  const result = await f.call('handoff', {status:'done', body:'write'});
+  assert.equal(result.code, 200, result.body);
   assert.equal(got.length, 3);
   assert.equal(paths[0], 'PATCH /api/v1/work-items/wi_s/attrs');
   assert.equal(got[0]!.key, 'integration');
   assert.deepEqual(got[0]!.value, { state: 'merged' });
   assert.deepEqual(got[0]!.if, { 'integration.state': 'landed' });
-  assert.deepEqual(got[0]!.owner_message, { words: '清掉 wi_s。\n  原样照抄。', by: 'u_alice', at: '2026-11-11T09:30:00Z' });
+  assert.deepEqual(got[0]!.owner_message, { words: '清掉 wi_s。\n  原样照抄。', by: 'u_alice', at: '2099-11-11T09:30:00Z' });
   assert.equal(got[2]!.owner_message, undefined);
 });

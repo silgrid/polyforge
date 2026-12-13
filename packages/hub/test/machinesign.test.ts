@@ -50,7 +50,7 @@ test('machinesign: Go-signed vectors — same key, canonical string and signatur
 });
 
 test('machinesign: the TS-signed vector file is current (Go verifies it: conformance/go/machinesignvec)', () => {
-  execFileSync(process.execPath, ['packages/pf-core/scripts/gen-b3-vectors.ts', '--check'], { cwd: repoRoot });
+  execFileSync(process.execPath, ['packages/hub/scripts/gen-b3-vectors.ts', '--check'], { cwd: repoRoot });
 });
 
 test('machinesign: a seed of the wrong size and a timestamp outside int64 are refused', () => {

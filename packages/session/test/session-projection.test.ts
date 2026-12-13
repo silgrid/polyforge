@@ -1,5 +1,6 @@
 // carries: packages/session/src/host.ts packages/session/src/store.ts packages/session/src/tool-projection.ts packages/contract/src/wire/client/wire.ts
 import assert from 'node:assert/strict';
+import { rmSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -298,8 +299,9 @@ test('a start that fails while its own record cannot be written either ends the 
   const adapter: Adapter = {
     available: async () => true,
     async start() {
-      // The session's directory is gone (a full disk would do the same): recording the failed start fails too.
-      await rm(join(root, 'state', 'sessions', id), { recursive: true });
+      // Fail asynchronously, but keep worker-pool latency out of the window for observing the failed write.
+      await setImmediate();
+      rmSync(join(root, 'state', 'sessions', id), { recursive: true });
       throw new Error('fixture refuses startup');
     },
   };

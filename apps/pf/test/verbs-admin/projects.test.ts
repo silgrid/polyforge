@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { tty } from '@polyforge/hub/host';
+import { tty } from '../../src/verbs/admin/projects.ts';
 import { fakeStation, runAt, type HubReq } from './helpers.ts';
 
 const T = { timeout: 20_000 };

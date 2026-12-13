@@ -15,7 +15,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { LeaseJournal, type AihubClient } from '@polyforge/hub';
-import { type GoRawJSON } from '../../../kernel/src/index.ts';
+import { type GoRawJSON } from '@polyforge/kernel';
 import { ERROR_CODES } from '../../../contract/index.ts';
 import { PfError, asPfError, errorText } from '@polyforge/kernel';
 

@@ -122,12 +122,10 @@ function workspaceTags(workspace: Workspace | undefined, index: WorkspaceIndex |
   return tags.length ? tags.join(' ') : '未配置项目';
 }
 
-/** The drafts whose opening text was put in their conversation's composer: once each, so text the owner cleared stays cleared. */
-const openingShown = new Set<string>();
 
-export { workspaceKey, directoryKey, deletedKey, deskTools, phoneTools, panelLabels, panelIcons, directoryLabel, workspaceTags, openingShown };
+export { workspaceKey, directoryKey, deletedKey, deskTools, phoneTools, panelLabels, panelIcons, directoryLabel, workspaceTags };
 
-export function useDesktop({ transport, live }: { transport: BrowserTransport; live: boolean }) {
+export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const { origin } = transport;
   // The Mac app's hosts; a browser and an older app have none and sign in with the host password.
   const hosts = useClientWorkstations();
@@ -436,8 +434,7 @@ export function useDesktop({ transport, live }: { transport: BrowserTransport; l
     const count = await call(transport, 'runningJobs', { key }).catch(() => undefined);
     if (!signal.aborted) setRunningJobs(count ?? undefined);
   };
-  useRunningJobs(live && !!connection, readRunning, jobsRevision);
-  usePoll(signal => !live && readRunning(signal), !live && connection?.key ? 60_000 : undefined, [live, connection?.key, transport, jobsRevision]);
+  useRunningJobs(!!connection, readRunning, jobsRevision);
 
   useEffect(() => {
     if (viewport > 760) setMobileNav(false);
@@ -462,9 +459,8 @@ export function useDesktop({ transport, live }: { transport: BrowserTransport; l
   const panel = phoneShell() ? phonePanel : phone && savedPanel === 'debug' ? 'closed' : savedPanel;
   const panelOpen = panel !== 'closed';
   // The butlers' questions and stopped butlers count on the 运行态 button; the panel's tabs show the same read.
-  const butlers = useButlers(!live && Boolean(connection), panelOpen && panel === 'jobs');
-  const [pendingCount, setPendingCount] = useState(0);
-  const attention = connection ? live ? pendingCount : butlerCount(butlers) : 0;
+  const butlers = useButlers(Boolean(connection));
+  const attention = connection ? butlerCount(butlers) : 0;
   const { leftSidebarWidth, rightSidebarWidth } = clientState;
   const leftWidth = leftSidebarWidth === undefined ? clamp(184, viewport * .16, 224) : clamp(176, leftSidebarWidth, 340);
   // Folding is a desktop's, where the rail sits beside the page; a phone's drawer and a narrow window's are never folded.
@@ -1311,7 +1307,7 @@ export function useDesktop({ transport, live }: { transport: BrowserTransport; l
     setTerminalRequest, setFileWorkspace, toolButtons, focusPanel, forkAttempts, busy, modalError, setMobileNav,
     mobileNavButton, viewport, workItemFocus, setWorkItemFocus, runningJobFocus, setRunningJobFocus, navFromBack,
     setCenterPage, conversations, request, stationMenu, harnessOptions, reportTeamUnread, panel, panelOpen, butlers,
-    attention, setPendingCount, leftWidth, rightMax, rightWidth, shellStyle, removedWorkspaceLabel, registered, runWorkspaces, placed, panes,
+    attention, leftWidth, rightMax, rightWidth, shellStyle, removedWorkspaceLabel, registered, runWorkspaces, placed, panes,
     groupLabel, narrow, erasingRunning, keptWorktrees, currentDirectory, sessionWorkspace, dataScope, dataConnectionAction,
     addWorkspaceAction, dataBlocked, teamUnreadLabel, runningJobsLabel, filesVisible, filesWorkspace, filesPlace, filesKey,
     openInFiles, quoteTarget, referenceTarget, openWorkItem, sessionRefs, openTask, pickable, quoteTeamMessage,

@@ -1,4 +1,4 @@
-// carries: internal/aihub/core/claimhold.go, internal/aihub/core/admin.go, packages/hub/src/engine/cell.ts, packages/hub/src/verbs/admin/admin.ts, apps/pf/src/verbs/file/cli.ts
+// carries: internal/aihub/core/claimhold.go, internal/aihub/core/admin.go, packages/hub/src/engine/cell.ts, apps/pf/src/verbs/admin/admin.ts, apps/pf/src/verbs/file/cli.ts
 
 package test
 
@@ -53,7 +53,7 @@ func pf468Registered(t *testing.T, inst *v1Install, machine string) {
 	})
 }
 
-func TestPF468WorkItemsRunOnTheirExecutorsPrimaryHost(t *testing.T) {
+func TestWorkItemsRunOnTheirExecutorsPrimaryHost(t *testing.T) {
 	inst := newV1Install(t)
 	writerID, writerKey := w11MintKey(t, inst, "pf468-writer")
 	db := w11DB(t, inst)
@@ -63,18 +63,19 @@ func TestPF468WorkItemsRunOnTheirExecutorsPrimaryHost(t *testing.T) {
 	}
 	db.Close()
 
-	dA := newV1Daemon(t, inst, optMachineID("m-a"), optAuto())
+	dA := newSessionDaemon(t, inst, optMachineID("m-a"), optAuto())
 	dA.start()
 	pf468Registered(t, inst, "m-a")
-	dB := newV1Daemon(t, inst, optMachineID("m-b"), optAuto(), optAPIKey(writerKey))
+	dB := newSessionDaemon(t, inst, optMachineID("m-b"), optAuto(), optAPIKey(writerKey))
 	dB.start()
-	dC := newV1Daemon(t, inst, optMachineID("m-c"), optAuto())
+	dC := newSessionDaemon(t, inst, optMachineID("m-c"), optAuto())
 	dC.start()
 	pf468Registered(t, inst, "m-b")
 	pf468Registered(t, inst, "m-c")
 
 	// each user's own: the admin's on m-a, never m-c; the writer's on m-b
 	mine := inst.newWI(t, "pf468: the admin's", pf468Plan, nil)
+	prepareSessionPlan(t, inst, mine)
 	writer := aihubclient.New(inst.url, writerKey)
 	raw, err := writer.CreateWorkItem(aihubclient.CreateWorkItemRequest{Project: v1Project, Goal: "pf468: the writer's",
 		Content: strPtr(v1AcceptanceContent), BundleName: strPtr(vehicleLane)})
@@ -90,12 +91,14 @@ func TestPF468WorkItemsRunOnTheirExecutorsPrimaryHost(t *testing.T) {
 	theirs := created.ID
 	inst.setPlanFull(t, theirs, pf468Plan, nil)
 	inst.trackWI(theirs)
+	prepareSessionPlan(t, inst, theirs)
 	t.Cleanup(func() { killOrphans(mine); killOrphans(theirs) })
 	pf468WaitDoneOn(t, inst, mine, "m-a")
 	pf468WaitDoneOn(t, inst, theirs, "m-b")
 
 	// a new executor: the admin's work item moves to the writer's host
 	moved := inst.newWI(t, "pf468: assigned to the writer", pf468Plan, nil)
+	prepareSessionPlan(t, inst, moved)
 	t.Cleanup(func() { killOrphans(moved) })
 	dA.pf(t, "file", "edit", moved, "--assignee", writerID)
 	pf468WaitDoneOn(t, inst, moved, "m-b")
@@ -109,6 +112,7 @@ func TestPF468WorkItemsRunOnTheirExecutorsPrimaryHost(t *testing.T) {
 		t.Fatalf("pf machines primary m-c: %s", out)
 	}
 	next := inst.newWI(t, "pf468: after the primary moved", pf468Plan, nil)
+	prepareSessionPlan(t, inst, next)
 	t.Cleanup(func() { killOrphans(next) })
 	pf468WaitDoneOn(t, inst, next, "m-c")
 }

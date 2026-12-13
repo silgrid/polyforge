@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,6 +26,8 @@ test('Linux packaging builds a versioned user-local archive with the app, runtim
   const icon = readFileSync(new URL('assets/linux/256x256.png', client));
   writeFileSync(join(cwd, 'assets/linux/256x256.png'), icon);
   for (const file of ['polyforge-client.apparmor', 'launch.sh']) copyFileSync(new URL(`assets/linux/${file}`, client), join(cwd, 'assets/linux', file));
+  // A git archive can supply group-writable assets even when the checkout does not.
+  chmodSync(join(cwd, 'assets/linux/polyforge-client.apparmor'), 0o664);
   writeFileSync(join(cwd, 'node_modules/electron/package.json'), JSON.stringify({ name: 'electron', version: electron }));
   writeFileSync(join(cwd, dist, 'version'), `${electron}\n`);
   for (const file of ['electron', 'chrome-sandbox', 'chrome_crashpad_handler']) {
@@ -53,7 +55,8 @@ test('Linux packaging builds a versioned user-local archive with the app, runtim
   assert.deepEqual(readdirSync(join(cwd, 'release')), [artifact]);
   const local = join(cwd, 'local app');
   mkdirSync(local);
-  execFileSync('tar', ['-xzf', join(cwd, 'release', artifact), '-C', local]);
+  // The extracting user's umask must not hide incorrect archive permissions.
+  execFileSync('tar', ['-xzpf', join(cwd, 'release', artifact), '-C', local]);
   assert.deepEqual(readdirSync(local), [version]);
   const app = join(local, version);
   const asar = join(app, 'resources/app.asar');

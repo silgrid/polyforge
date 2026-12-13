@@ -1,4 +1,4 @@
-import { useState, type ComponentProps, type ReactNode } from 'react';
+import { useState, type ComponentProps, type DependencyList, type ReactNode } from 'react';
 import { client, errorText, ownerInbox, type CallRequest, type LaneHeader, type Session } from '@polyforge/contract';
 import { sceneRequest } from '../kit/host-login.ts';
 import { LaneGraph } from '../workflow/index.ts';
@@ -9,10 +9,12 @@ import { ButlerPanel, RunPane, type Question } from './RunPane.tsx';
 type RunProps = ComponentProps<typeof RunPane>;
 type Snapshot = Pick<RunProps, 'run' | 'ledger'> & { header: LaneHeader };
 
-export function ProjectFeed({ hub, project, read }: {
+export function ProjectFeed({ hub, project, read, refreshButler }: {
+  refreshButler?: () => void;
   hub: string; project: string; read: (signal: AbortSignal) => Promise<void>;
 }) {
   useTopic(topics.wi(hub, project), read);
+  useTopic(refreshButler ? topics.butler(hub, project) : undefined, () => refreshButler?.());
   return null;
 }
 
@@ -53,6 +55,10 @@ export function ButlerConversation({ scope, read, render }: {
   });
   if (failure) return <p role="alert">{failure}</p>;
   return session ? render(session) : <p>管家会话尚未启动。</p>;
+}
+
+export function useInboxRefresh(enabled: boolean, read: (signal: AbortSignal) => Promise<void>, deps: DependencyList) {
+  useTopic(enabled ? topics.mailbox('owner') : undefined, read, deps);
 }
 
 export function useRunningJobs(enabled: boolean, read: (signal: AbortSignal) => Promise<void>, revision: number) {

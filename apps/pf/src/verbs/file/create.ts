@@ -1,8 +1,8 @@
-import type { Plan } from '@polyforge/workspace';
+import type { Plan } from '@polyforge/settings';
 import { laneOfCreate } from '../../shared/lanes.ts';
 import type { CreateWorkItemRequest } from '@polyforge/hub';
 import { CreateWorkItemRequest as CreateWorkItemRequestType } from '@polyforge/hub';
-import { candidates, HostFileName, type CwdCandidate } from '@polyforge/hub';
+import { candidates, HostFileName, type CwdCandidate } from '@polyforge/settings';
 import { GoRawJSON } from '@polyforge/kernel';
 import { cli as clic, decode, encodeDocument, OrderedObject, wistatus } from '@polyforge/contract/host';
 import { WrappedError } from '@polyforge/kernel';
@@ -17,7 +17,6 @@ import { readStdin, readValueOrStdin } from '../../shared/input.ts';
 import { checkPlacementProject, unboundProjectRequired } from '../../shared/placement.ts';
 import { analysisEnqueue, cutoffMilestone, fileCreate, fileToReady } from '@polyforge/workitem';
 import { isButler } from '../../kernel/stepctx.ts';
-import { checkButlerReady } from './butler.ts';
 import { renderWIDetail } from './render.ts';
 
 export const requiredProjectFlagError =
@@ -155,7 +154,7 @@ export function attrsFromFlags(attrs: readonly { key: string; value: string }[])
 }
 /** The acceptance-carrier advisory's line (Go warnAcceptanceCarrier): "" when the lane has no steps or requires no acceptance. */
 export function carrierAdvisory(bundle: string, lane: Awaited<ReturnType<typeof laneOfCreate>>): string {
-  if (lane === null || lane.steps.length === 0 || !lane.requiresAcceptance()) return '';
+  if (lane === null || lane.steps.length === 0 || lane.acceptance === 'none') return '';
   return `file create: bundle steps: ${bundle} = ${lane.steps.map((s) => s.id).join(' -> ')}; every acceptance criterion must name the step that carries it, written as <criterion> — carried by <step id>\n`;
 }
 
@@ -167,7 +166,9 @@ export function carrierAdvisory(bundle: string, lane: Awaited<ReturnType<typeof 
 export async function scheduleAnalysisNotice(cli: CliContext, ctx: OpContext, req: CreateWorkItemRequest, wiID: string, status: string, verb = 'file create'): Promise<void> {
   const suggest = (req.attrs as Record<string, unknown> | undefined)?.[SuggestLaneAttr] === SuggestLaneValue;
   if (wiID === '' || (!req.bundle_name && !suggest)) return;
-  if (req.bundle_name && !await cli.needsAnalysis(req.project ?? '', req.bundle_name)) {
+  // A butler cannot read host status. Its project station owns the lane facts and analysis gate.
+  if (isButler(cli.env) && status === wistatus.StatusReady) return;
+  if (!isButler(cli.env) && req.bundle_name && !await cli.needsAnalysis(req.project ?? '', req.bundle_name)) {
     try {
       await fileToReady(ctx, { ref: wiID, status });
     } catch (err) {
@@ -314,12 +315,11 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
     req.attrs = { ...(req.attrs ?? {}), [SuggestLaneAttr]: SuggestLaneValue };
   }
 
-  if (req.bundle_name) {
+  if (req.bundle_name && !butler) {
     const advisory = carrierAdvisory(req.bundle_name, await laneOfCreate(cli, req.project, req.bundle_name));
     if (advisory !== '') cli.stderr.write(advisory);
   }
   const ctx = await cli.opContext();
-  if (butler && req.status === wistatus.StatusReady) await checkButlerReady(cli, ctx, req.project, req.bundle_name ?? '', req.idempotency_key ?? '');
   if (req.milestone && !afterCutoff.value) {
     const d = await cutoffMilestone(ctx, req.project, req.milestone, req.attrs, false);
     if (d.redirected) {

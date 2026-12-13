@@ -1,4 +1,3 @@
-import type { Plan } from '@polyforge/workspace';
 import { type AihubClient, type WorkItemFilter } from '@polyforge/hub';
 import { cli, decode, encodeDocument, ERROR_CODES, parseOrdered, trimSpace } from '@polyforge/contract/host';
 import { asPfError, diagnosticString, PfError, WrappedError } from '@polyforge/kernel';
@@ -166,7 +165,7 @@ export const queue: Op<QueueInput, RawJSON | null> = async (ctx, input) => {
 };
 
 /** Preserve mapping order, omitting a project only on a positive deactivation read. */
-export async function mappedItems(ctx: WorkContext, m: Plan, input: QueueInput): Promise<cli.WIView[]> {
+export async function mappedItems(ctx: WorkContext, m: { projects(): string[] }, input: QueueInput): Promise<cli.WIView[]> {
   const filter = queueFilter(input);
   const items: cli.WIView[] = [];
   for (const p of m.projects()) {

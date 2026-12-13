@@ -8,8 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after } from 'node:test';
-import * as gostd from '@polyforge/pf-core/gostd';
-import { ContractVersion, load } from '@polyforge/pf-core/workflow';
+import { byteText } from '@polyforge/kernel';
 import { run } from '../../src/kernel/index.ts';
 import { assertIsolated } from '../isolation.ts';
 
@@ -37,7 +36,7 @@ export class Sink {
   }
   /** what was written, as a Go string */
   text(): string {
-    return gostd.decodeGoString(Buffer.concat(this.chunks));
+    return byteText(Buffer.concat(this.chunks));
   }
 }
 
@@ -114,14 +113,12 @@ export function json(res: ServerResponse, status: number, body: unknown): void {
   res.end(typeof body === 'string' ? body : JSON.stringify(body));
 }
 
-/** Go's workflowtest.WriteLaneUnchecked plus FillMissing: the lane's yaml with the contract header and a minimal definition per step. */
-export function writeLane(root: string, name: string, front: string): string {
+export function writeLane(root: string, name: string, steps: string[]): string {
   const dir = join(root, name);
   mkdirSync(join(dir, 'steps'), { recursive: true });
-  writeFileSync(join(dir, 'workflow.yaml'), `contract: ${ContractVersion}\nname: ${name}\ndescription: test lane ${name}\n` + front);
-  for (const s of load(dir).lane?.steps ?? []) {
-    writeFileSync(join(dir, 'steps', s.id + '.md'), `---\nname: ${s.id}\ndescription: test definition ${s.id}\n---\n\nRun ${s.id}.\n`);
-  }
+  const header = { format: 1, lane: name, summary: name, steps: steps.map(id => ({ id, run: 'session', brief: `steps/${id}.md` })) };
+  writeFileSync(join(dir, 'LANE.md'), `---\n${JSON.stringify(header)}\n---\n`);
+  for (const id of steps) writeFileSync(join(dir, 'steps', id + '.md'), `Run ${id}.\n`);
   return dir;
 }
 
@@ -134,8 +131,8 @@ export async function wfFixture(yaml: string): Promise<{ env: Record<string, str
   for (const d of [ws, join(xdg, 'polyforge'), join(wf, '_shared')]) mkdirSync(d, { recursive: true });
   const cfgPath = join(xdg, 'polyforge', 'cli.toml');
   writeFileSync(cfgPath, `server = "http://wf.invalid:1"\n\n[workspace."${ws}"]\nprojects = ["alpha", "beta"]\n`, { mode: 0o600 });
-  writeLane(wf, 'feature-full', 'defaults:\n  model_candidates: [pi:ff-default]\nsteps:\n  - id: grill\n    model_candidates: [pi:ff-grill]\n  - id: spec\n  - id: plan\n    model_candidates: [pi:ff-plan]\n  - id: code\n    model_candidates: [pi:ff-code]\n');
-  writeLane(wf, 'autopilot', 'steps:\n  - id: grill\n    model_candidates: [pi:ap-grill]\n  - id: code\n    model_candidates: [pi:ap-code]\n');
+  writeLane(wf, 'feature-full', ['grill', 'spec', 'plan', 'code']);
+  writeLane(wf, 'autopilot', ['grill', 'code']);
   if (yaml !== '') writeFileSync(join(ws, '.polyforge.yaml'), yaml, { mode: 0o600 });
   const st = await fakeStation((_req, res) => json(res, 200, { machine_id: 'm', workflows_dir: wf, jobs: [] }));
   return { env: hermeticEnv({ XDG_CONFIG_HOME: xdg, PF_DAEMON_SOCKET: st.sock }), ws, workflowsDir: wf, cfgPath, seen: st.seen };

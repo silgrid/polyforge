@@ -1,17 +1,4 @@
-// host.ts — the doctor's Host-level probe rows (polyforge#286 dev.29 C8;
-// Go: internal/polyforge/cli/doctor_build.go, doctor_python.go,
-// python.go, doctor_devnull.go, doctor_audit_tools.go).
-//
-//   - "pf build": the version the binary carries and, for a
-//     development-channel build, the commit it was cut from; always pass.
-//   - "python3": the interpreter the step scripts run under (`[daemon]
-//     python`, else python3 on this shell's PATH) resolves and is at least
-//     3.12 — the rule the station applies at its start.
-//   - "null device": /dev/null is still the platform's character device.
-//   - "audit tools": the dependency-audit gate's tools on PATH, warn at most.
-
 import { lstatSync } from 'node:fs';
-import { minPythonString, resolvePython, type PythonProbe } from '../../../../settings/src/index.ts';
 import { commit, version } from '../../version.ts';
 import { type DoctorCheck } from './report.ts';
 import { goModeString, pathError } from './gofs.ts';
@@ -23,21 +10,7 @@ export function buildCheck(v = version, c = commit): DoctorCheck {
   return { name: 'pf build', status: 'pass', detail: c !== '' ? `${v} from ${c} (development build)` : v };
 }
 
-// ---- python3 -------------------------------------------------------------------
-
-/** A PATH lookup (Go exec.LookPath): the path, or null. */
 export type LookPath = (name: string) => string | null;
-
-/** Go pythonCheck: pass naming the interpreter's path, version and source; fail naming why and the remedy. */
-export async function pythonCheck(configured: string, lookPath: LookPath, probe: PythonProbe): Promise<DoctorCheck> {
-  let r;
-  try {
-    r = await resolvePython(configured, lookPath, probe);
-  } catch (err) {
-    return { name: 'python3', status: 'fail', detail: `${(err as Error).message} — the daemon refuses to start without it (PF_PYTHON, the workflow step scripts' interpreter)` };
-  }
-  return { name: 'python3', status: 'pass', detail: `Python ${r.version} at ${r.path} (${r.source}; the step scripts need >= ${minPythonString()})` };
-}
 
 // ---- null device -------------------------------------------------------------------
 

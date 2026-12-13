@@ -7,24 +7,20 @@
 // difference C8-3).
 
 import { DefaultKey } from '@polyforge/kernel';
-import { tempDir } from '../../settings/test/config-helpers.ts';
+import { tempDir } from './temporary.ts';
+import { TaskKey } from '@polyforge/settings';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { repoRoot } from '../../contract/scripts/gen-contract.ts';
+import type { LaneHeader } from '@polyforge/contract';
 import {
-  AttrsRemovedHint, FileName, IntegrateRemovedHint, TaskKey, WorkspaceError, loadWorkspaceYAML, projectKeys, staleKeys,
+  AttrsRemovedHint, FileName, IntegrateRemovedHint, WorkspaceError, loadWorkspaceYAML, projectKeys, staleKeys,
   type WorkspaceConfig,
 } from '../src/config/wsyaml.ts';
-import { LaneSet, UserLanesError, WorkflowFile, userLanesRoot } from '../../pf-core/src/workflow/index.ts';
 
-function stepsDir(): string {
-  const dir = tempDir();
-  mkdirSync(join(dir, 'b'));
-  writeFileSync(join(dir, 'b', WorkflowFile), 'steps:\n  - { id: code }\n  - { id: fix }\n  - { id: review }\n  - { id: spec }\n');
-  return dir;
-}
+const lane: LaneHeader = { lane: 'sample', format: 1, summary: 'sample',
+  steps: ['code', 'fix', 'review', 'spec'].map(id => ({ id, run: 'session', brief: `${id}.md` })) };
 
 function writeYaml(content: string): string {
   const ws = tempDir();
@@ -123,7 +119,7 @@ test('TestLoadRefusals', () => {
   assert.equal(refusal('steps:\n  e2e:\n    code: [\n').reason, 'yaml: line 4: Flow sequence in block collection must be sufficiently indented and end with a ]');
 });
 
-test('a retired root section is refused by key and line, Go\'s LegacyReason without the deleted `pf config migrate` pointer (C8-3)', () => {
+test('a retired root section is refused by key and line without suggesting a deleted command', () => {
   assert.equal(
     refusal('# notes\nsummarize:\n  models: [pi:a]\n\nsteps:\n  e2e:\n    fix: { models: [pi:a] }\nmemory_policy:\n  e2e: { record: [a] }\n').reason,
     'line 2: `summarize:`, line 8: `memory_policy:` moved to cli.toml and is no longer read from the workspace yaml',
@@ -147,13 +143,12 @@ test('TestUnreadableYamlIsTyped', () => {
 test('TestLoadStepKeysNeedTheInstalledSet', () => {
   const cfg = load('steps:\n  e2e:\n    code: { models: &c [pi:a, pi:b] }\n    fix: { models: *c }\n    bogus: { models: *c }\n')!;
   assert.equal(cfg.models!.get('e2e')!.get('fix')!.length, 2);
-  assert.deepEqual(staleKeys(cfg, new LaneSet(stepsDir(), '')), ['steps.e2e.bogus']);
-  assert.throws(() => staleKeys(cfg, new LaneSet(join(tempDir(), 'missing'), '')));
+  assert.deepEqual(staleKeys(cfg, [lane]), ['steps.e2e.bogus']);
 });
 
 test('TestStaleKeysOverAnEmptyWorkflowsDir', () => {
   const cfg = load('steps:\n  e2e:\n    default: { models: [pi:a] }\n    task: { models: [pi:a] }\n    fix: { models: [pi:a] }\n    code: { models: [pi:b] }\n')!;
-  assert.deepEqual(staleKeys(cfg, new LaneSet(tempDir(), '')), ['steps.e2e.code', 'steps.e2e.fix']);
+  assert.deepEqual(staleKeys(cfg, []), ['steps.e2e.code', 'steps.e2e.fix']);
 });
 
 test('TestLoadDoesNotJudgeProjectKeys', () => {
@@ -176,12 +171,9 @@ test('TestLoadMixedHarnessChain', () => {
   assert.deepEqual(cfg.models!.get('e2e')!.get('review'), ['claude:claude-opus-5-5', 'pi:example-gateway/model-a', 'pi:ollama/llama3:8b']);
 });
 
-test('TestLoadStepIDsOfARefusedBundleStillCount', () => {
-  const dir = stepsDir();
-  mkdirSync(join(dir, 'smoke'));
-  writeFileSync(join(dir, 'smoke', WorkflowFile), 'steps:\n  - { id: smoke, harness: claude, model_candidates: [claude-opus-5-5] }\n');
+test('a step in a second lane also counts for workspace defaults', () => {
   const cfg = load('steps:\n  e2e:\n    smoke: { models: [claude:claude-opus-5-5] }\n')!;
-  assert.deepEqual(staleKeys(cfg, new LaneSet(dir, '')), []);
+  assert.deepEqual(staleKeys(cfg, [lane, { ...lane, lane: 'other', steps: [{ id: 'smoke', run: 'session', brief: 'smoke.md' }] }]), []);
 });
 
 test('TestWorkspaceLoadRefusesStepAttrs', () => {
@@ -197,7 +189,7 @@ test('TestWorkspaceLoadRefusesStepAttrs', () => {
   }
 });
 
-test('TestW36StepByHumanKey', () => {
+test('human execution mode belongs to a step and excludes a skip', () => {
   for (const [name, body] of [
     ['alone', 'steps:\n  p:\n    merge: { by: human }\n'],
     ['beside models', 'steps:\n  p:\n    merge: { models: [pi:m], by: human }\n'],
@@ -225,30 +217,10 @@ test('TestW36StepByHumanKey', () => {
     assert.ok(m.includes(`steps.p.${key}.by`) && m.includes('is no step'), m);
   }
   const cfg = load('steps:\n  p:\n    merge: { by: human }\n    fix: { models: [pi:f] }\n')!;
-  assert.deepEqual(staleKeys(cfg, LaneSet.forWorkspace(stepsDir(), writeYaml(''))), ['steps.p.merge']);
+  assert.deepEqual(staleKeys(cfg, [lane]), ['steps.p.merge']);
 });
 
-test('TestW433UnreadableUserLaneRootKeepsTheBuiltinLanes', () => {
-  const builtin = stepsDir();
-  const ws = writeYaml('steps:\n  p:\n    fix: { models: [pi:f] }\n    draft: { models: [pi:d] }\n');
-  const root = userLanesRoot(ws);
-  mkdirSync(join(root, 'notes'), { recursive: true });
-  writeFileSync(join(root, 'notes', WorkflowFile), 'contract: 2\nname: notes\ndescription: a user lane\nsteps:\n  - id: draft\n');
-  rmSync(root, { recursive: true });
-  writeFileSync(root, 'not a directory\n');
-  const cfg = loadWorkspaceYAML(ws);
-  let err: unknown;
-  let stale: string[] | null = null;
-  try {
-    stale = staleKeys(cfg, LaneSet.forWorkspace(builtin, ws));
-  } catch (e) {
-    err = e;
-  }
-  assert.ok(err instanceof UserLanesError && err.root === root, `${err}`);
-  assert.equal(stale, null);
-});
-
-test('TestW479IntegrateSectionRefused', () => {
+test('integration defaults are rejected with the documented instructions', () => {
   const steps = 'steps:\n  p:\n    default: { models: ["pi:m"] }\n';
   for (const body of [
     'integrate:\n  p:\n    auto: false\n', 'integrate:\n  p:\n    auto: true\n', 'integrate:\n  p:\n    quiet: 30m\n',
@@ -260,7 +232,7 @@ test('TestW479IntegrateSectionRefused', () => {
     assert.ok(m.includes(FileName) && m.includes('`integrate:` ' + IntegrateRemovedHint), m);
   }
   for (const want of ['pf file create --bundle integrate', 'pf submit', 'delete the whole `integrate:` section']) assert.ok(IntegrateRemovedHint.includes(want));
-  const doc = readFileSync(join(repoRoot, 'docs', 'reference', 'config.md'), 'utf8');
+  const doc = readFileSync(new URL('../../../docs/reference/config.md', import.meta.url), 'utf8');
   assert.ok(doc.split(/\s+/).join(' ').includes(IntegrateRemovedHint), 'docs/reference/config.md quotes the hint');
   assert.equal(load(steps)!.models!.get('p')!.get('default')!.length, 1);
   assert.ok(refusal('workflow_defaults: {}\n').message.includes('only `steps` and `tiers`'));

@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/RunPane.tsx, apps/desktop/src/renderer/RunFlyout.tsx, apps/desktop/src/renderer/RunDag.tsx, apps/desktop/src/renderer/lane-graph.ts, apps/desktop/src/renderer/StepSettings.tsx, apps/desktop/src/renderer/ButlerHandbook.tsx, apps/desktop/src/renderer/butler-client.ts, apps/desktop/src/renderer/run-pane.css, packages/ui/src/session/SessionModelControls.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/test/butler-fixture.mjs, apps/desktop/src/renderer/WorkItemParts.tsx
+// carries: apps/desktop/src/renderer/RunPane.tsx, apps/desktop/src/renderer/RunFlyout.tsx, apps/desktop/src/renderer/run-client.ts, packages/ui/src/execution/**, apps/desktop/src/renderer/StepSettings.tsx, apps/desktop/src/renderer/ButlerHandbook.tsx, apps/desktop/src/renderer/butler-client.ts, apps/desktop/src/renderer/run-pane.css, packages/ui/src/session/SessionModelControls.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/test/butler-fixture.mjs, apps/desktop/src/renderer/WorkItemParts.tsx
 // 运行态 on a desktop: the top bar's count of what waits for the owner, the running cards, the run detail beside the
 // panel (lane graph, step settings, rounds, the step agent, the log) and one tab per project's butler with its
 // questions and its session. The fake host answers the butler and run routes (test/butler-fixture.mjs).
@@ -77,7 +77,7 @@ test('the running cards, a tab per project with its questions and session; an an
   await expect(ask).toContainText('→ 你：pf ops pull');
   await expect(tabs.getByRole('tab', { name: /^polyforge/ })).toHaveText('polyforge1');
   await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText('2');
-  expect(await writes(page)).toContainEqual({ action: 'answer', cell: 'default', project: 'polyforge', id: 'q1', option: 'pull' });
+  expect(await writes(page)).toContainEqual({ action: 'ack', id: 'q1', reply: 'pull' });
 
   // 我来说 leaves the answer to the composer of the butler's session.
   await butler.getByRole('article', { name: /额度不足/ }).getByRole('button', { name: '我来说' }).click();
@@ -113,22 +113,13 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
   const [box, side] = await Promise.all([detail.boundingBox(), pane(page).boundingBox()]);
   expect.soft(box!.width).toBe(812);
   expect(box!.x + box!.width).toBeLessThanOrEqual(side!.x);
+  await expect(detail.getByRole('list', { name: '决定台账' })).toContainText('3 个阻断问题');
+  await expect(detail.getByRole('list', { name: '决定台账' })).toContainText('review.md');
+  await expect(detail).toContainText('第 2 轮');
   await expect(detail).toContainText('执行人 你 · 本机');
-  await expect(detail).toContainText('（第 2 次，上一轮被打回）');
-  await expect(detail).toContainText('输入 182K · 缓存 9.8M · 输出 21K');
-
-  const graph = detail.getByRole('img', { name: /^车道步骤图/ });
-  await expect(graph.locator('[data-step="review"]')).toHaveAttribute('data-state', 'current');
-  await expect(graph.locator('[data-step="review"]')).toContainText('×2 ●');
-  await expect(graph.locator('[data-step="build"]')).toContainText('×2');
-  await expect(graph.locator('[data-step="publish"]')).toHaveAttribute('data-state', 'skipped');
-  await expect(graph.locator('[data-step="publish"]')).toContainText('已跳过');
-  await expect(graph.locator('.run-dag-rewind[data-taken]')).toHaveCount(1);
-  await expect(graph.locator('.run-dag-rewind[data-taken]')).toContainText('打回 1');
-  // Possible rewinds: every gate of the lane, fixup's included.
-  await expect(graph.locator('.run-dag-rewind:not([data-taken])')).toHaveCount(3);
-  await expect(graph.locator('.run-dag-reentry')).toContainText('重回 sync');
-  await expect(detail.locator('.run-counts')).toHaveText('打回 1/2 · 基线移动重合 0/2 · fixup 0 次');
+  const graph = detail.getByRole('img', { name: '主路径与返工' });
+  await expect(graph).toContainText('review → build');
+  await expect(graph).toContainText('session');
 
   const table = detail.getByRole('region', { name: '步骤设置' }).getByRole('table');
   await expect(table.getByRole('row')).toHaveCount(7);
@@ -169,12 +160,11 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
     { step: 'verification', action: 'skip', models: undefined },
   ]);
 
-  const rounds = detail.getByRole('region', { name: '每一轮' });
-  await expect(rounds).toContainText('第 1 轮');
-  await expect(rounds).toContainText('3 个阻断问题');
-  await expect(rounds).toContainText('后续：');
-  await expect(detail.getByRole('region', { name: '当前 agent 实时' })).toContainText('正在写 syncFactory 的测试。');
-  await expect(detail.getByRole('region', { name: '日志尾部' })).toContainText('edit installed.ts');
+  await detail.getByRole('button', { name: '查看 review 会话' }).click();
+  const record = detail.getByRole('region', { name: '步骤记录' });
+  await expect(record.locator('.session-message')).toContainText('正在写 syncFactory 的测试。');
+  await record.getByRole('button', {name:'加载更早记录'}).click();
+  await expect(record.locator('.session-message')).toHaveText([/上一页的检查记录/, /正在写 syncFactory 的测试/]);
   await shot(page, info, 'desktop-detail');
 
 
@@ -198,18 +188,27 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
   expect(narrow.x + narrow.width).toBeLessThanOrEqual(650 - 12);
 });
 
-test('an answer while the butler\'s turn runs waits on its card until that turn ends, and the count drops', async ({ page }) => {
+test('a question without choices accepts a written owner reply in the panel', async ({ page }) => {
+  await openPane(page);
+  const ask = pane(page).getByRole('article', { name: /额度不足/ });
+  await ask.getByRole('textbox', { name: '答复' }).fill('再试一次');
+  await ask.getByRole('button', { name: '答复', exact: true }).click();
+  await expect(ask).toContainText('→ 你：再试一次');
+  expect(await writes(page)).toContainEqual({ action: 'ack', id: 'q2', reply: '再试一次' });
+});
+
+test('an acknowledged question keeps its answer and no longer counts', async ({ page }) => {
   await openPane(page, { turnRunning: ['polyforge'] });
   const tabs = pane(page).getByRole('tablist', { name: '项目管家' });
   const butler = pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' });
   const ask = butler.getByRole('article', { name: /pf ops pull 还是/ });
   await ask.getByRole('button', { name: '按建议：pf ops pull' }).click();
-  await expect(ask).toContainText('已答复，等管家这一轮结束后送达');
+  await expect(ask).toContainText('已回答');
   await expect(ask).toContainText('→ 你：pf ops pull');
   await expect(ask).toHaveAttribute('data-done', 'true');
   await expect(ask.getByRole('button')).toHaveCount(0);
   await expect(tabs.getByRole('tab', { name: /^polyforge/ })).toHaveText('polyforge1');
-  expect(await writes(page)).toContainEqual({ action: 'answer', cell: 'default', project: 'polyforge', id: 'q1', option: 'pull' });
+  expect(await writes(page)).toContainEqual({ action: 'ack', id: 'q1', reply: 'pull' });
 });
 
 test('an analysis waiting for the owner is a 分析 card; its detail shows the conclusion and releases or answers it', async ({ page }, info) => {

@@ -3,7 +3,7 @@
 // namespace: tools/netns-run.sh). Go: daemon/helpers_test.go newTestDaemon, drain_test.go keyUserHub.
 
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { recordingHub } from '../../../../test/ts/hub.mts';
+import { laneReader, recordingHub } from '../../../../test/ts/hub.mts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
@@ -11,7 +11,6 @@ import { httpHub } from '../../../../test/ts/http-hub.mts';
 import { LiveState } from '../../src/config/liveconfig.ts';
 import { Plan, parseConfigText, type HubConfig, type Config } from '../../../settings/src/index.ts';
 import type { api } from '../../../contract/index.ts';
-import { ContractVersion, load as loadLane } from '@polyforge/pf-core/workflow';
 import type { Hub } from '@polyforge/contract/host';
 import {
   HubCore,
@@ -93,7 +92,7 @@ export interface FakeRuntime {
   conflict: (p: Plan) => string;
   logs: string[];
   queriesStarted: number;
-  userLanesReported: number;
+  mappingReconciliations: number;
   /** the `<project> <lane>` keys laneExclusive answers true for */
   exclusive?: Set<string>;
   /** the live summary's jobs and slots the ports answer (FLEET); liveFail makes liveJobs reject */
@@ -147,8 +146,8 @@ export function fakePorts(hub: HubClient, live: LiveState, rt: FakeRuntime, newH
     hostPauseRefusal: () => rt.hostPauseRefusal,
     loadFile: () => rt.file(),
     crossHubConflict: (p) => rt.conflict(p),
-    reportUserLanes: () => {
-      rt.userLanesReported++;
+    reconcileMapping: async () => {
+      rt.mappingReconciliations++;
     },
     laneExclusive: async (project, lane) => rt.exclusive?.has(project + ' ' + lane) ?? false,
     startQueries: () => {
@@ -238,7 +237,7 @@ export function testHubContext(o: TestHubOptions): TestHubContext {
     conflict: () => '',
     logs: [],
     queriesStarted: 0,
-    userLanesReported: 0,
+    mappingReconciliations: 0,
     liveJobs: [],
     liveSlots: { max: 4, busy: 0, pending: 0, tasks_max: 2, tasks_busy: 0 },
     liveFail: null,
@@ -267,6 +266,10 @@ export function testHubContext(o: TestHubOptions): TestHubContext {
     commandPath: file.daemon.commandPath,
     face: initialFace(o.chosenRole ?? '', o.launcher ?? ''),
     ports: fakePorts(hub, live, rt, o.newHub),
+  });
+  if (o.workflowsDir) core.ports.laneExclusive = laneReader(o.workflowsDir, project => {
+    try { return live.getMapping().workspaceFor(project) || o.dataDir; }
+    catch { return o.dataDir; }
   });
   const hubRef: Hub = { profile };
   cores.set(hubRef, core);
@@ -345,15 +348,8 @@ export const realHub = (server: string, key: string): HubClient => httpHub(serve
 
 export { Plan };
 
-/** Go workflowtest.WriteLane: lane name under root (front = the yaml after the header), a definition per step. */
-export function writeLane(root: string, name: string, front: string): string {
+export function writeLane(root: string, name: string, exclusive: boolean) {
   const dir = join(root, name);
-  mkdirSync(join(dir, 'steps'), { recursive: true });
-  writeFileSync(join(dir, 'workflow.yaml'), `contract: ${ContractVersion}\nname: ${name}\ndescription: test lane ${name}\n` + front);
-  for (const s of loadLane(dir).lane?.steps ?? []) {
-    writeFileSync(join(dir, 'steps', s.id + '.md'), `---\nname: ${s.id}\ndescription: test definition ${s.id}\n---\n\nRun ${s.id}.\n`);
-  }
-  const { errors } = loadLane(dir);
-  if (errors.length > 0) throw new Error(`lane fixture ${name}: ${JSON.stringify(errors)}`);
-  return dir;
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'LANE.md'), `---\nformat: 1\nlane: ${name}\nsummary: test\nexclusive: ${exclusive}\nsteps:\n  - { id: check, run: tool:sync }\n---\n`);
 }

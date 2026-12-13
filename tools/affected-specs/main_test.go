@@ -117,6 +117,14 @@ func TestBaseDiffAndRunWithNothingSelected(t *testing.T) {
 	dir := world(t)
 	write(t, dir, "packages/contract/src/index.ts", "export const x = 2;\n")
 	git(t, dir, "commit", "-q", "-am", "two")
+	if rc, _ := cli(t, "-C", dir); rc != 1 {
+		t.Fatal("a missing default base must fail")
+	}
+	git(t, dir, "update-ref", "refs/remotes/origin/trunk", "HEAD~1")
+	git(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+	if rc, out := cli(t, "-C", dir); rc != 0 || specs(out) != "apps/desktop/test/b.spec.ts" {
+		t.Fatalf("default base: rc %d %q", rc, out)
+	}
 	if rc, out := cli(t, "-C", dir, "-base", "HEAD~1"); rc != 0 || specs(out) != "apps/desktop/test/b.spec.ts" {
 		t.Fatalf("-base: rc %d %q", rc, out)
 	}

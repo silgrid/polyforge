@@ -15,30 +15,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// v1_t7: pre-claim crash — the B1 journal replay (reference.md §3.5),
-// e2e, driver/envelope edition. The crash window is the v0 known gap
-// "#Start-crash" (D5): the daemon dies between the aihub session claim
-// and the local job registration, orphaning a RUNNING session nobody can
-// name. B1 closes it from both sides with claiming.json, written durably
-// BEFORE the claim call, and the startup replay:
-//
-//   - journal entry exists + hub session matches → adopt and finish the
-//     start (the SAME session secret replays the SAME claim answer, D4);
-//   - anything else → drop.
-//
-// The window is deterministic here through a claim-hold proxy (the s17
-// seal-crash mechanism, re-aimed): the proxy fronts the daemon's aihub
-// API face, FORWARDS the claim (so it lands server-side) and then holds
-// the RESPONSE until the test releases it. The daemon is SIGKILLed
-// while the claim is landed-but-unseen — the exact ambiguous-claim
-// shape ZooKeeper's GUID lesson names — and the restarted daemon must
-// adopt the journaled session and finish the start with no second
-// claim and no blocked compensation: the adopted start dispatches the
-// driver's ordinal-1 step process, the workflow completes and the
-// terminal wiring wraps it. The in-process halves (journal write,
-// replay refusal paths) are pinned by runtime/v15_session_test.go; this
-// scenario pins the real daemon's restart wiring end to end.
-
 // claimHoldProxy fronts aihub: every request is forwarded untouched,
 // but the work item's session CLAIM response is captured and held — the
 // test releases it only after the doomed daemon is dead. Unlike s17's
@@ -143,26 +119,23 @@ func (p *claimHoldProxy) drop() {
 	p.relOnce.Do(func() { close(p.release) })
 }
 
-// claimingEntries reads <dataDir>/claiming.json — the B1 journal.
-func claimingEntries(t *testing.T, dataDir string) map[string]map[string]any {
+func claimIntent(t *testing.T, d *v1Daemon, wi string) string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(dataDir, "cells", "default", "claiming.json"))
+	raw, err := os.ReadFile(filepath.Join(v1CellStateDir(d.dataDir), "capsules", ".claims", wi))
+	if os.IsNotExist(err) {
+		return ""
+	}
 	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		t.Fatalf("claiming.json: %v", err)
+		t.Fatal(err)
 	}
-	var cf struct {
-		Items map[string]map[string]any `json:"items"`
+	var intent struct{ Session string }
+	if json.Unmarshal(raw, &intent) != nil || intent.Session == "" {
+		t.Fatal("incomplete claim intent")
 	}
-	if json.Unmarshal(raw, &cf) != nil || cf.Items == nil {
-		return nil
-	}
-	return cf.Items
+	return intent.Session
 }
 
-func TestV1T7PreClaimCrashJournalReplay(t *testing.T) {
+func TestPreClaimCrashJournalReplay(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "t7: pre-claim crash, journal replay adopts",
 		[]map[string]any{
@@ -174,32 +147,19 @@ func TestV1T7PreClaimCrashJournalReplay(t *testing.T) {
 	// The proxy fronts the daemon's aihub API face; git pushes are pinned
 	// direct by optServerURL.
 	proxy := newClaimHoldProxy(t, inst.url)
-	d := newV1Daemon(t, inst, optServerURL(proxy.url()))
-	d.start()
-	d.pf(t, "submit", wi)
+	d := newSessionDaemon(t, inst, optServerURL(proxy.url()))
+	dir := submitSessionPlan(t, d, wi)
 
 	// The ambiguous claim: the claim LANDED server-side, the daemon never
 	// saw the answer, and the process is killed in that exact window.
 	proxy.waitForLanded(t, 60*time.Second)
 
-	// B1: the journal entry was written BEFORE the call and survived the
-	// crash — it names the minted SECRET (the replay anchor, D4).
-	entries := claimingEntries(t, d.dataDir)
-	if len(entries) == 0 {
-		t.Fatalf("no claiming.json entry survived the pre-claim crash")
-	}
-	rec, ok := entries[wi]
-	if !ok {
-		t.Fatalf("claiming.json has no entry for %s: %+v", wi, entries)
-	}
-	secret, _ := rec["session_id"].(string)
-	if secret == "" {
-		t.Fatalf("claiming entry incomplete: %+v", rec)
+	secret := claimIntent(t, d, wi)
+	if secret == "" || boundaryStatus(t, dir) != "" {
+		t.Fatal("expected durable claim intent before the run opens")
 	}
 
-	// The hub already holds the claimed session: the PUBLIC fingerprint
-	// of the journaled secret is the WI's holder on the audit block —
-	// exactly what the replay's SessionVerify will learn.
+	// The hub must have installed this exact session before the crash.
 	waitUntil(t, 15*time.Second, "the claim never landed at aihub", func() bool {
 		return inst.sessionOf(t, wi).Fingerprint == api.SessionFingerprint(secret)
 	})
@@ -209,24 +169,22 @@ func TestV1T7PreClaimCrashJournalReplay(t *testing.T) {
 	d.crash()
 	proxy.drop()
 
-	// Restart the SAME daemon (same socket/dataDir/workspace/--server):
-	// the released proxy now forwards untouched, and the Cell's recorded
-	// AIHub identity is the --server it first started on, so a restart
-	// against another URL would be refused as a different identity
-	// domain (Cell identity rule). The startup replay must verify the journaled session
-	// (matches), re-claim with the SAME secret (D4: the same answer comes
-	// back — no second session, no ALREADY_HELD refusal) and finish the
-	// start: the adopted driver dispatches its first step process, then
-	// the workflow runs to its terminal wrap.
+	if claimIntent(t, d, wi) != secret {
+		t.Fatal("claim intent did not survive the crash")
+	}
+	// The server URL is part of the hub identity, so replay through the same proxy.
 	d2 := &v1Daemon{
 		t: t, inst: inst, sock: d.sock, dataDir: d.dataDir, workspace: d.workspace,
 		machineID: d.machineID, extraArgs: d.extraArgs, serverURL: d.serverURL,
+		entry: d.entry, sessionFixture: true, extraEnv: sessionEnvironment(d),
 		logPath: filepath.Join(t.TempDir(), "daemon2.log"),
 	}
 	t.Cleanup(func() { d2.stop() })
 	d2.start()
-	waitUntil(t, 60*time.Second, "the restarted daemon never adopted the journaled start", func() bool {
-		return len(spawnJournal(t, d2.capsuleDir(wi))) > 0
+	waitDeadline(t, 60*time.Second, func() string {
+		return "restart did not dispatch the journaled start; guard status=" + boundaryStatus(t, dir)
+	}, func() bool {
+		return len(w159Spawns(t, dir, "fakepi.jsonl")) > 0
 	})
 
 	// The adopted session is the JOURNALED one — not a fresh claim: the
@@ -236,26 +194,29 @@ func TestV1T7PreClaimCrashJournalReplay(t *testing.T) {
 			sess.Fingerprint, api.SessionFingerprint(secret))
 	}
 
-	// The journal entry settled: cleared once the start finished.
+	// A claim is pending until run.json exists; the held intent lasts until close.
 	waitUntil(t, 30*time.Second, "the claiming entry never settled", func() bool {
-		return len(claimingEntries(t, d2.dataDir)) == 0
+		return boundaryStatus(t, dir) == "active" && claimIntent(t, d2, wi) == secret
 	})
 
 	// The adopted derivation finished the work item — no blocked
 	// compensation, no second session.
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 
-	// One derivation per workflow step — the adopted start's own
-	// dispatches, no re-derivations — and the wrap cleared the session
-	// row.
-	spawns := spawnJournal(t, d2.capsuleDir(wi))
-	if len(spawns) != 2 {
-		t.Fatalf("spawn journal has %d entries, want 2 (the adopted start's single pass): %+v", len(spawns), spawns)
+	spawns := w159Spawns(t, dir, "fakepi.jsonl")
+	ledger := boundaryLedger(t, dir)
+	if len(spawns) != 2 || len(ledger) != 7 || ledger[0].Kind != "run.opened" || spawns[0]["handle"] == spawns[1]["handle"] {
+		t.Fatalf("expected a single pass, got %d dispatches and %+v", len(spawns), ledger)
 	}
-	for _, s := range spawns {
-		if s["resume"] != false {
-			t.Fatalf("no dispatch of the adopted start may be a resume: %+v", spawns)
+	for i, step := range []string{"fix", "review"} {
+		start, end := ledger[1+3*i], ledger[2+3*i]
+		if start.Kind != "step.started" || start.Step != step || start.Session == "" || end.Kind != "step.handed_off" || end.Session != start.Session ||
+			spawns[i]["handle"] != start.Session || spawns[i]["resume"] != false || spawns[i]["spawn_n"] != float64(2*i+1) {
+			t.Fatalf("expected a fresh %s at round %d: %+v", step, 2*i+1, ledger)
 		}
+	}
+	if claimIntent(t, d2, wi) != "" {
+		t.Fatal("claim intent remained after terminal close")
 	}
 	if sess := inst.sessionOf(t, wi); sess.Fingerprint != "" {
 		t.Fatalf("wrapped work item still names session %q", sess.Fingerprint)

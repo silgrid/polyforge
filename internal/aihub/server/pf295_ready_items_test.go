@@ -15,7 +15,6 @@ import (
 	"testing"
 
 	"github.com/silgrid/polyforge/internal/common/api"
-	"github.com/silgrid/polyforge/internal/common/workflow"
 )
 
 // pf295Keys answers an object's keys, sorted.
@@ -103,8 +102,8 @@ func TestReadyQueueItemsView(t *testing.T) {
 		if err := json.Unmarshal(row["content_facts"], &facts); err != nil {
 			t.Fatalf("row %s content_facts %s: %v", id, row["content_facts"], err)
 		}
-		if facts != workflow.ContentFactsOf(contents[id]) {
-			t.Fatalf("row %s content_facts = %+v, want %+v", id, facts, workflow.ContentFactsOf(contents[id]))
+		if facts != api.ContentFactsOf(contents[id]) {
+			t.Fatalf("row %s content_facts = %+v, want %+v", id, facts, api.ContentFactsOf(contents[id]))
 		}
 		// every other field is the default row's, byte for byte (the landing-lock
 		// projection is stamped at read time: its state is compared)

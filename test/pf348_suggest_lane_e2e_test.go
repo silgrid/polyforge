@@ -26,7 +26,7 @@ const pf348SuggestReport = "### 1. 改动范围\n\n- src/a.ts\n\n估算：app �
 	"### 3. 断言旧行为的已有测试与文档\n\n无\n\n### 4. 与其他未完成票的依赖或冲突\n\n无\n\n### 5. 相关记忆\n\n无\n\n### 6. 风险\n\n无\n\n" +
 	"### 7. 已定（原型验证）\n\n无\n\n### 8. 问人清单\n\n无\n\n### 9. 建议车道\n\n建议车道：develop\n\n改的是代码\n\n### 何时必须交回\n\n无\n"
 
-func TestPF348SuggestLaneConfirmBindsTheSuggestion(t *testing.T) {
+func TestSuggestLaneConfirmBindsTheSuggestion(t *testing.T) {
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	if err := os.WriteFile(filepath.Join(d.workspace, ".polyforge.yaml"),

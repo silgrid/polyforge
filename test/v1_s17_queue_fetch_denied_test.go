@@ -1,58 +1,35 @@
 package test
 
-// v1_s17: the queue-fetch denial signal, driver/envelope edition. A
-// auto-on daemon runs on a DEDICATED machine key (a machine user's api
-// key, not the bootstrap admin key), claims a wave member whose step holds
-// its dispatch open (one long tool call), and
-// then mid-run the admin revokes that key (`pf api-keys revoke`). The
-// next wave fetch is authorization-denied (aihub 401), and the daemon
-// must NOT silently idle and must NOT crash: a typed queue_fetch_denied event
-// lands in the durable events log (daemon scope, exactly once per
-// healthy→denied episode) and is readable from the held member's
-// observe view; the process stays alive, the UDS face keeps answering,
-// auto stays on, and the held member is undisturbed.
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/silgrid/polyforge/conformance/go/oracle/observe"
-	"github.com/silgrid/polyforge/conformance/go/oracle/protocol"
 )
 
-// daemonEvents reads the daemon's durable events log (every scope).
-func daemonEvents(t *testing.T, d *v1Daemon) []protocol.EventEntry {
-	t.Helper()
-	raw := eventsRaw(t, d.dataDir)
-	var out []protocol.EventEntry
-	for _, line := range strings.Split(string(raw), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		var e protocol.EventEntry
-		if json.Unmarshal([]byte(line), &e) == nil {
-			out = append(out, e)
-		}
-	}
-	return out
-}
-
-// daemonEventCount counts the durable events of one kind (the daemon-scope
-// denial signal is wi="", which per-WI event reads never see).
-func daemonEventCount(t *testing.T, d *v1Daemon, kind string) int {
+// Individual AUTH-401 responses are not a queue health transition. The
+// station log must keep one durable signal and the hub event must identify
+// the project without attributing the denial to a ticket.
+func queueDenials(t *testing.T, d *v1Daemon) int {
 	t.Helper()
 	n := 0
-	for _, e := range daemonEvents(t, d) {
-		if e.Kind == kind {
-			n++
+	for _, e := range recoveryEvents(t, d, "hub/default") {
+		if e.Kind != observe.EvQueueFetchDenied {
+			continue
 		}
+		if e.Data.WI != "" || e.Data.Project != v1Project || e.Data.Class != "authorization" {
+			t.Fatalf("queue_fetch_denied payload wrong: %+v", e.Data)
+		}
+		n++
 	}
 	return n
 }
 
-func TestV1S17AutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
+func TestAutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
 	inst := newV1Install(t)
 
 	// The daemon's machine identity: a dedicated machine user + key, so
@@ -75,64 +52,49 @@ func TestV1S17AutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
 		Plain string `json:"plain"`
 	}
 	if err := json.NewDecoder(strings.NewReader(raw)).Decode(&issued); err != nil {
-		t.Fatalf("api-keys create output undecodable: %q (%v)", raw, err)
+		t.Fatalf("api-keys create output undecodable: %v", err)
 	}
 	if issued.Token.ID == "" || issued.Plain == "" {
-		t.Fatalf("api-keys create incomplete: %q", raw)
+		t.Fatal("api-keys create incomplete")
 	}
 
 	// The wave member: claimed by the drain wave; its step holds for the
 	// rest of the test.
 	hold := t.TempDir()
-	wiA := inst.newWI(t, "s17: drain wave member holds", []map[string]any{holdAction("fix", hold)}, nil)
+	wiA := inst.newWI(t, "drain wave member holds", nil, nil)
 
-	d := newV1Daemon(t, inst, optAuto(), optAPIKey(issued.Plain))
+	writePlanExtra(t, inst, wiA, nil, nil, map[string]any{"session_turn": true, "by_step": map[string][]map[string]any{"fix": {holdAction("fix", hold)}}})
+	d := newSessionDaemon(t, inst)
+	optAuto()(d)
+	optAPIKey(issued.Plain)(d)
 	d.start()
+	t.Cleanup(func() { releaseHold(t, hold); killOrphans(wiA) })
 
-	// The wave claims A on its own (5s wave period) and A holds.
+	// No explicit submit: the queue must pick up the ticket.
 	waitHeld(t, hold, 60*time.Second)
 
 	// Determinism guard: the key is still valid, so no denial signal
 	// exists yet.
-	if n := daemonEventCount(t, d, observe.EvQueueFetchDenied); n != 0 {
+	if n := queueDenials(t, d); n != 0 {
 		t.Fatalf("pre-revoke denial events: %d", n)
 	}
 
 	// Mid-run: the admin revokes the daemon's current api key.
 	inst.pf(t, "api-keys", "revoke", issued.Token.ID)
 
-	// The next wave fetch is authorization-denied: the typed denial
-	// event lands in the durable events log...
 	waitUntil(t, 30*time.Second, "queue_fetch_denied event never landed after revocation", func() bool {
-		return daemonEventCount(t, d, observe.EvQueueFetchDenied) == 1
+		return queueDenials(t, d) == 1
 	})
 	// ...exactly once per episode: two more denied waves (5s period)
 	// must not re-emit.
 	time.Sleep(12 * time.Second)
-	if n := daemonEventCount(t, d, observe.EvQueueFetchDenied); n != 1 {
+	if n := queueDenials(t, d); n != 1 {
 		t.Fatalf("denial event count %d after multiple denied waves, want 1 (edge-triggered per episode)", n)
 	}
 
-	// The event is a daemon-scope entry (wi="") of the durable events
-	// log and carries the pinned payload.
-	var gotBody map[string]any
-	for _, e := range daemonEvents(t, d) {
-		if e.Kind != observe.EvQueueFetchDenied {
-			continue
-		}
-		if e.WI != "" {
-			t.Fatalf("queue_fetch_denied must be daemon-scope (wi=\"\"), got wi=%q", e.WI)
-		}
-		if err := json.Unmarshal(e.Body, &gotBody); err != nil {
-			t.Fatalf("queue_fetch_denied payload undecodable: %v", err)
-		}
-		break
-	}
-	if gotBody == nil {
-		t.Fatalf("queue_fetch_denied not in the durable events log")
-	}
-	if gotBody["project"] != v1Project || gotBody["class"] != "authorization" {
-		t.Fatalf("queue_fetch_denied payload wrong: %v", gotBody)
+	log, err := os.ReadFile(d.logPath)
+	if err != nil || strings.Count(string(log), observe.EvQueueFetchDenied) != 1 {
+		t.Fatalf("want exactly one durable denial signal: %v", err)
 	}
 
 	// 不崩: the process is alive, the UDS face still answers, auto
@@ -146,11 +108,12 @@ func TestV1S17AutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
 	}
 
 	// The held member is undisturbed: its first dispatch still runs fix.
-	x := readExecution(t, d.capsuleDir(wiA))
-	if x.WorkflowStatus != "running" || x.Steps["fix"] == nil || x.Steps["fix"].Status != "in_progress" {
+	dir := filepath.Join(v1CellStateDir(d.dataDir), "capsules", wiA)
+	x := recoveryRunAt(dir)
+	if x.Status != "active" || x.Step != "fix" || x.Round != 1 || x.Session == "" {
 		t.Fatalf("held member disturbed by the revocation: %+v", x)
 	}
-	if n := len(spawnJournal(t, d.capsuleDir(wiA))); n != 1 {
+	if n := len(recoveryBirths(t, dir)); n != 1 {
 		t.Fatalf("held member re-dispatched after the revocation: %d dispatches", n)
 	}
 }

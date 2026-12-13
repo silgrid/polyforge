@@ -17,7 +17,6 @@ import (
 	"path/filepath"
 	"time"
 
-	deploysql "github.com/silgrid/polyforge/deploy/sql"
 	_ "modernc.org/sqlite"
 )
 
@@ -25,18 +24,7 @@ import (
 // (single writer); reads are concurrent under WAL.
 type DB struct {
 	*sql.DB
-	// registryAbsent: the store lacks deploy/sql/v0.3.1 (the workflow
-	// registry, polyforge#286 dev.31) — see RegistryPresent.
-	registryAbsent bool
 }
-
-// RegistryPresent answers whether the store carries deploy/sql/v0.3.1
-// (its probe answered 0 at Open), the version that added
-// work_items.lane_pin. Transition code for a safe rollout: on a store
-// deploy.sh has not migrated yet the work-item paths neither read nor
-// write lane_pin. Delete it — this field, the probe in Open and every
-// RegistryPresent branch — once both shared AIHubs carry v0.3.1.
-func (db *DB) RegistryPresent() bool { return !db.registryAbsent }
 
 // DDL is the Core schema. First boot installs it as-is; Open runs no
 // column migrations (existing databases already carry every column) —
@@ -598,24 +586,7 @@ func Open(dataDir string) (*DB, error) {
 		sqlDB.Close()
 		return nil, fmt.Errorf("core: schema: %w", err)
 	}
-	present, err := registrySchemaPresent(sqlDB)
-	if err != nil {
-		sqlDB.Close()
-		return nil, fmt.Errorf("core: schema: %w", err)
-	}
-	return &DB{DB: sqlDB, registryAbsent: !present}, nil
-}
-
-// registrySchemaPresent answers whether deploy/sql/v0.3.1's probe (the
-// embedded copy) answers 0 on the store: the transition check behind
-// RegistryPresent (delete it with that method).
-func registrySchemaPresent(q *sql.DB) (bool, error) {
-	v, err := LoadSQLVersion(deploysql.FS, "v0.3.1")
-	if err != nil {
-		return false, err
-	}
-	n, err := ProbeSQLVersion(q, v)
-	return n == 0, err
+	return &DB{DB: sqlDB}, nil
 }
 
 // Now returns the canonical RFC3339 UTC timestamp for all Core columns.

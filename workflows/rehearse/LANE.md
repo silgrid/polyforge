@@ -30,7 +30,7 @@ steps:
 rehearse → settle → close。
 
 ## 步骤
-rehearse 固定提交，按 `.polyforge/rehearsal.json` 在测试目标用 `pf step run --heavy` 留 rehearsal 证据，记每项检查。settle 对照演练来源已知红，新增红单独复跑一次，有偶发史不再判偶发；按上次绿以来的落地二分，用声明的命令重跑。close 登记结论和提交，交 `pf run wrap` 收尾。
+管家用 `pf run landings --project <项目>` 和 `pf run known-red list --project <项目>` 提供落地与已知红事实。rehearse 固定提交，按 `.polyforge/rehearsal.json` 在测试目标用 `pf step run --heavy` 留 rehearsal 证据，记每项检查。settle 对照演练来源已知红，新增红单独复跑一次，有偶发史不再判偶发；按上次绿以来的落地二分，用声明的命令重跑。管家对照修复票用 `pf run known-red open --project <项目> --data @文件` 登记，结清用 `close`。close 登记结论和提交，写 `artifacts/wrap.md`，交 `pf run wrap` 收尾。无声明则记 none，不伪造执行证据。
 
 ## 何时问人
 不问人。按证据结算，无法判定也建票。

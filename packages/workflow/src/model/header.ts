@@ -60,6 +60,7 @@ export function parseHeader(md: string, name?: string): LaneHeader {
   const ids = new Set<string>();
   for (const s of h.steps) {
     check(text(s?.id) && /^[a-z][a-z0-9-]*$/.test(s.id) && !ids.has(s.id), `steps.id ${s?.id}`);
+    check(s.id !== 'session', 'steps.id session is reserved for manual claims');
     ids.add(s.id);
     check(['session', 'tool:sync', 'tool:publish', 'tool:merge'].includes(s.run), `${s.id}.run`);
     if (s.run === 'session' || 'brief' in s) {

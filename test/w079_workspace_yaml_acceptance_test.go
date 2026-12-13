@@ -1,25 +1,5 @@
+// carries: apps/station/src/engine/connect.ts, packages/workitem/src/jobs/laneclaim.ts, packages/workspace/src/config/wsyaml.ts, packages/execution/src/tools/start.ts, test/fakepi/project.go, test/fixtures/butler/fake-pi.mjs
 package test
-
-// w079_workspace_yaml_acceptance_test.go: the acceptance suite for the
-// workspace `.polyforge.yaml` — per-project model candidates. It pins the
-// contract through the project's real e2e surfaces only: the
-// pf/aihub/fakepi binaries, the `pf` CLI, the daemon's UDS face, cli.toml,
-// real git and the real filesystem.
-//
-// The file's closed grammar (everything else is a load error):
-//
-//	steps:
-//	  <project>:
-//	    default: { models: [<harness>:<model>, ...] }   # optional: every step of the project
-//	    <step-id>: { models: [<harness>:<model>, ...] } # optional: a step id of the installed workflows
-//
-// Per step: project step-id list > bundle step list > project default >
-// bundle defaults (polyforge#164: a step's own list outranks the project
-// default). The daemon reads and validates the file BEFORE the
-// aihub claim: an invalid file refuses with DAEMON-414 (surfaced to
-// `pf submit`), the WI stays queued (never claimed, not even
-// transiently), no capsule exists. Repo lists come from the aihub
-// registry; `pf file create` infers --project from the cli.toml mapping.
 
 import (
 	"encoding/json"
@@ -27,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -34,24 +15,6 @@ import (
 
 	"github.com/silgrid/polyforge/internal/common/api"
 )
-
-// The vehicle lane's pinned heads: the micro bundle's defaults head and the
-// review step's step-level head in the w079 daemons' copy
-// (reviewStepListWorkflowsDir; fix has no list of its own). Kept-face
-// guards assert these stay in effect wherever the yaml layer is silent.
-// The step-level list names no placeholder (`example-…`): a placeholder
-// step list is undeclared and would fall through to
-// the project default.
-const (
-	w079DefaultsHead   = "example-gateway/model-a"
-	w079DefaultsSecond = "example-claude/claude-opus-5"
-	w079ReviewStepHead = "lane-step/model-a"
-)
-
-// ---------------------------------------------------------------------------
-// Fixtures: yaml files, local checkouts, registry remotes, the pf CLI
-// with a working directory, capsule/execution readers.
-// ---------------------------------------------------------------------------
 
 // w079Yaml writes one .polyforge.yaml at the workspace root.
 func w079Yaml(t *testing.T, ws, content string) string {
@@ -164,11 +127,6 @@ func w079PfWant(t *testing.T, inst *v1Install, wantExit int, e w079Env, args ...
 	return out
 }
 
-// w079Capsule is the capsule dir of wi under workspace ws.
-func w079Capsule(t *testing.T, inst *v1Install, ws, wi string) string {
-	return filepath.Join(ws, "capsules", wiPathName(t, inst, wi))
-}
-
 // w079CapsuleRaw answers the raw capsule.json bytes of one capsule.
 func w079CapsuleRaw(t *testing.T, capDir string) string {
 	t.Helper()
@@ -199,40 +157,24 @@ func w079IdentityOf(t *testing.T, capDir string) *w079Identity {
 	return &id
 }
 
-// w079Model answers the recorded effective model of one step out of
-// execution.json (the driver writes the pinned candidate on every
-// step-starting write; "" = no switchable chain).
-func w079Model(t *testing.T, capDir, step string) string {
+// Both the durable claim and the active run must carry the whole chain, not just the first model.
+func w079Frozen(t *testing.T, dir string, defaults, fix, review []string) {
 	t.Helper()
-	x := readExecution(t, capDir)
-	st := x.Steps[step]
-	if st == nil {
-		t.Fatalf("no step %q in execution.json of %s (steps %v)", step, capDir, x.Steps)
-	}
-	return st.model()
-}
-
-// w079AttemptStats counts one step's archived attempts by cause: the
-// provider-class infra failures (the only class that advances the
-// candidate pointer) and the gate-fail rewind archives.
-func w079AttemptStats(t *testing.T, capDir, step string) (providerInfra, gateRewind int) {
-	t.Helper()
-	x := readExecution(t, capDir)
-	st := x.Steps[step]
-	if st == nil {
-		t.Fatalf("no step %q in execution.json of %s", step, capDir)
-	}
-	for _, a := range st.Attempts {
-		cause, _ := a["cause"].(string)
-		fc, _ := a["failure_cause"].(string)
-		switch {
-		case cause == "gate_fail_rewind":
-			gateRewind++
-		case cause == "infra_failure" && isModelClassCause(fc):
-			providerInfra++
+	for _, file := range []string{"claim.json", "run.json"} {
+		var r struct {
+			Settings struct {
+				Models []string
+				Step   map[string]struct{ Models []string }
+			}
+		}
+		if err := json.Unmarshal(w22Read(t, filepath.Join(dir, file)), &r); err != nil {
+			t.Fatal(err)
+		}
+		s := r.Settings
+		if !slices.Equal(s.Models, defaults) || !slices.Equal(s.Step["fix"].Models, fix) || !slices.Equal(s.Step["review"].Models, review) {
+			t.Fatalf("%s settings %+v, want default %v fix %v review %v", file, s, defaults, fix, review)
 		}
 	}
-	return
 }
 
 // w079Refused asserts one pre-claim refusal of wi: the `pf submit`
@@ -241,10 +183,10 @@ func w079AttemptStats(t *testing.T, capDir, step string) (providerInfra, gateRew
 // outcome is STABLE — polled for a few seconds, the WI never leaves
 // queued at aihub (it is never claimed, not even transiently), no
 // capsule exists for it, and the daemon keeps serving.
-func w079Refused(t *testing.T, d *w113Daemon, inst *v1Install, ws, wi, submitOut string, submitCode int, needles ...string) {
+func w079Refused(t *testing.T, d *w113Daemon, inst *v1Install, wi, submitOut string, submitCode int, needles ...string) {
 	t.Helper()
 	w079RefusalOutput(t, wi, submitOut, submitCode, needles...)
-	w079StayQueued(t, d, inst, []w079RefusedWI{{wi: wi, capDir: w079Capsule(t, inst, ws, wi)}})
+	w079StayQueued(t, d, inst, []w079RefusedWI{{wi: wi, capDir: w113RunDir(d, wi)}})
 	d.pfWant(inst, -1, "ops", "status")
 }
 
@@ -294,8 +236,8 @@ func w079StayQueued(t *testing.T, d *w113Daemon, inst *v1Install, refused []w079
 			if status := inst.wiStatus(t, r.wi); status != "ready" {
 				t.Fatalf("refused work item %s left the ready state: status %q — a pre-claim refusal must never claim it (log tail %s)", label, status, d.logTail())
 			}
-			if _, err := os.Stat(r.capDir); err == nil {
-				t.Fatalf("refused claim of %s materialized a capsule at %s", label, r.capDir)
+			if _, err := os.Stat(r.capDir); !os.IsNotExist(err) {
+				t.Fatalf("refused claim of %s: expected no capsule at %s, stat: %v", label, r.capDir, err)
 			}
 			if closed && strings.Contains(wiRawWithEvents(t, inst, r.wi), `"session_claimed"`) {
 				t.Fatalf("refused work item %s was claimed at some point: aihub recorded session_claimed", label)
@@ -308,238 +250,173 @@ func w079StayQueued(t *testing.T, d *w113Daemon, inst *v1Install, refused []w079
 	}
 }
 
-// w079Run submits wi and waits for the completed, wrapped run; answers
-// the capsule dir.
-func w079Run(t *testing.T, d *w113Daemon, inst *v1Install, ws, wi string) string {
-	t.Helper()
-	d.pfWant(inst, -1, "submit", wi)
-	capDir := w079Capsule(t, inst, ws, wi)
-	w113WaitCapsule(t, capDir, 90*time.Second)
-	w113WaitCompleted(t, capDir, 240*time.Second)
-	inst.waitWIStatus(t, wi, "done", 90*time.Second)
-	return capDir
-}
-
-// w079Setup starts one daemon over the given workspace→projects mapping.
-func w079Setup(t *testing.T, inst *v1Install, wss ...w113WS) *w113Daemon {
+func w079Config(t *testing.T, inst *v1Install, chain []string, wss ...w113WS) string {
 	t.Helper()
 	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"), inst.url, inst.adminKey, "", wss)
-	// micro's review keeps a bundle step list of its own in this copy
-	// (reviewStepListWorkflowsDir): the precedence chain needs one
-	d := w113NewDaemon(t, inst, w113DOptConfig(cfg), w113DOptArgs("--workflows-dir", reviewStepListWorkflowsDir(t)))
+	tiers := "\n[step_tiers]\ndefault = " + w113ProjectList(chain) + "\n"
+	if err := os.WriteFile(cfg, append(w22Read(t, cfg), tiers...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return cfg
+}
+
+func w079Setup(t *testing.T, inst *v1Install, wss ...w113WS) *w113Daemon {
+	t.Helper()
+	d := w113SessionDaemon(t, inst, w113DOptConfig(w079Config(t, inst, fixtureHostChain, wss...)))
 	d.start()
-	t.Cleanup(d.stop)
 	return d
 }
 
-// ---------------------------------------------------------------------------
-// Read/failure semantics.
-// ---------------------------------------------------------------------------
+func w079Submit(t *testing.T, d *w113Daemon, inst *v1Install, wi string) string {
+	t.Helper()
+	d.pfWant(inst, -1, "submit", wi)
+	dir := w113RunDir(d, wi)
+	waitGateStart(t, dir)
+	return dir
+}
 
-// TestW079AbsentAndEmptyYamlRunExactlyAsHead pins the kept faces: a
-// workspace with NO .polyforge.yaml, one whose file is comments-only,
-// and one whose models section does not list the claimed project all
-// behave as bundle-only — the repo inventory comes from the aihub
-// registry, models from bundle frontmatter alone, the legacy capsule.json
-// fields are unchanged and no yaml audit content is fabricated.
-func TestW079AbsentAndEmptyYamlRunExactlyAsHead(t *testing.T) {
-	remoteURL, remoteHead := w079Remote(t, "w079reg.txt", "registry marker\n")
-	inst := newV1InstallRepos(t, []api.ProjectRepo{{Name: "w079reg", URL: remoteURL}})
-	w113EnsureProject(t, inst, "w079other")
-	ws := t.TempDir()
-	d := w079Setup(t, inst, w113WS{key: ws, projects: []string{"e2e", "w079other"}})
-
-	wiA := w113NewWI(t, inst, "e2e", "w079 absent-yaml run exactly as head", envelopeMicro())
-	capA := w079Run(t, d, inst, ws, wiA)
-
-	w079Yaml(t, ws, "# w079: comments only — no sections at all.\n# a second comment line.\n")
-	wiB := w113NewWI(t, inst, "e2e", "w079 comments-only yaml is a no-op", envelopeMicro())
-	capB := w079Run(t, d, inst, ws, wiB)
-
-	w079Yaml(t, ws, "steps:\n  w079other:\n    default: { models: [pi:w079-other-model] }\n")
-	wiC := w113NewWI(t, inst, "e2e", "w079 unlisted project keeps bundle models", envelopeMicro())
-	capC := w079Run(t, d, inst, ws, wiC)
-
-	for name, capDir := range map[string]string{"absent yaml": capA, "comments-only yaml": capB, "project not listed": capC} {
-		raw := w079CapsuleRaw(t, capDir)
-		if strings.Contains(raw, "yaml") || strings.Contains(raw, "effective_candidates") || strings.Contains(raw, "w079-other-model") {
-			t.Fatalf("%s: capsule.json fabricated yaml audit content (raw %q)", name, raw)
+func w079Run(t *testing.T, d *w113Daemon, inst *v1Install, project, wi string, defaults, fix, review []string) string {
+	t.Helper()
+	dir := w079Submit(t, d, inst, wi)
+	w113WaitRunDone(t, dir, 240*time.Second)
+	inst.waitWIStatus(t, wi, "done", 90*time.Second)
+	id := w079IdentityOf(t, dir)
+	if id.WorkItemID != wi || id.Project != project || id.BundleName != vehicleLane {
+		t.Fatalf("wrong capsule identity for %s/%s: %+v", project, wi, id)
+	}
+	w079Frozen(t, dir, defaults, fix, review)
+	head := func(step []string) string {
+		if len(step) == 0 {
+			return defaults[0]
 		}
-		id := w079IdentityOf(t, capDir)
-		if len(id.Repos) != 1 || id.Repos["w079reg"] != remoteHead {
-			t.Fatalf("%s: Repos baselines changed: %v (want w079reg=%s)", name, id.Repos, remoteHead)
-		}
-		marker, err := os.ReadFile(filepath.Join(capDir, "repos", "w079reg", "w079reg.txt"))
-		if err != nil || string(marker) != "registry marker\n" {
-			t.Fatalf("%s: the registry clone did not land: %q, %v", name, marker, err)
-		}
-		if got := w079Model(t, capDir, "review"); got != w079ReviewStepHead {
-			t.Fatalf("%s: review model %q, want the bundle step-level head %q", name, got, w079ReviewStepHead)
-		}
-		if got := w079Model(t, capDir, "fix"); got != w079DefaultsHead {
-			t.Fatalf("%s: fix model %q, want the bundle defaults head %q", name, got, w079DefaultsHead)
+		return step[0]
+	}
+	dispatchSequence(t, dir, []string{head(fix), head(review)}, nil)
+	checkGateRun(t, dir, "done", 0, "fix:done", "review:done")
+	return dir
+}
+
+func w079NoLeak(t *testing.T, dir string, other ...string) {
+	t.Helper()
+	for _, file := range []string{"capsule.json", "claim.json", "run.json"} {
+		raw := gateRead(t, dir, file)
+		for _, token := range append(other, "effective_candidates") {
+			if strings.Contains(raw, token) {
+				t.Fatalf("%s in %s leaked %q", file, dir, token)
+			}
 		}
 	}
 }
 
-// TestW079PerProjectModelPrecedence pins the chain inside ONE workspace
-// serving three projects: project step-id list > bundle step list > project
-// default > bundle defaults. e2e declares default + fix (the fix step
-// gets the fix list, review keeps its own step list), acme-ops declares
-// only a default (it governs every step without a list of its own — fix —,
-// never a step's own list — polyforge#164),
-// and a third project the yaml does not list stays bundle-only — no
-// cross-project leak.
-func TestW079PerProjectModelPrecedence(t *testing.T) {
+func TestAbsentAndEmptyYamlRunExactlyAsHead(t *testing.T) {
+	remoteURL, remoteHead := w079Remote(t, "w079reg.txt", "registry marker\n")
+	inst := newV1InstallRepos(t, []api.ProjectRepo{{Name: "w079reg", URL: remoteURL}})
+	w113EnsureProject(t, inst, "w079other")
+	ws := t.TempDir()
+	// Task git strips GIT_*; use the harness's isolated HOME with the local forge rewrite.
+	cfg := w079Config(t, inst, fixtureHostChain, w113WS{key: ws, projects: []string{"e2e", "w079other"}})
+	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg), w113DOptHome(filepath.Dir(os.Getenv("GIT_CONFIG_GLOBAL"))))
+	d.start()
+	for _, c := range []struct{ name, yaml string }{
+		{"absent", ""}, {"comments-only", "# comments only\n# a second comment line.\n"},
+		{"project not listed", "steps:\n  w079other:\n    default: { models: [pi:fixture/w079-other-model] }\n"},
+	} {
+		if c.yaml != "" {
+			w079Yaml(t, ws, c.yaml)
+		}
+		wi := w113SessionWI(t, inst, "e2e", c.name, envelopeMicro())
+		dir := w079Run(t, d, inst, "e2e", wi, fixtureHostChain, nil, nil)
+		w079NoLeak(t, dir, "w079-other-model")
+		if strings.Contains(w079CapsuleRaw(t, dir), "yaml") {
+			t.Fatalf("%s: fabricated yaml audit in capsule.json", c.name)
+		}
+		id := w079IdentityOf(t, dir)
+		if len(id.Repos) != 1 || id.Repos["w079reg"] != remoteHead {
+			t.Fatalf("%s: Repos baselines changed: %v (want w079reg=%s)", c.name, id.Repos, remoteHead)
+		}
+		marker, err := os.ReadFile(filepath.Join(dir, "repos", "w079reg", "w079reg.txt"))
+		if err != nil || string(marker) != "registry marker\n" {
+			t.Fatalf("%s: the registry clone did not land: %q, %v", c.name, marker, err)
+		}
+	}
+}
+
+// The lane supplies the step ids, not models. Step > project > host at claim time.
+func TestPerProjectModelPrecedence(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "acme-ops")
 	w113EnsureProject(t, inst, "w079third")
 	ws := t.TempDir()
 	w079Yaml(t, ws, `steps:
   e2e:
-    default: { models: [pi:w079-e2e-def] }
-    fix: { models: [pi:w079-e2e-code-a, pi:w079-e2e-code-b] }
+    default: { models: [pi:fixture/w079-e2e-def] }
+    fix: { models: [pi:fixture/w079-e2e-code-a, pi:fixture/w079-e2e-code-b] }
   acme-ops:
-    default: { models: [pi:w079-acme-ops-def] }
+    default: { models: [pi:fixture/w079-acme-ops-def] }
 `)
 	d := w079Setup(t, inst, w113WS{key: ws, projects: []string{"e2e", "acme-ops", "w079third"}})
-
-	wiE := w113NewWI(t, inst, "e2e", "w079 e2e models", envelopeMicro())
-	wiI := w113NewWI(t, inst, "acme-ops", "w079 acme-ops models", envelopeMicro())
-	wiT := w113NewWI(t, inst, "w079third", "w079 unlisted project models", envelopeMicro())
-	capE := w079Run(t, d, inst, ws, wiE)
-	capI := w079Run(t, d, inst, ws, wiI)
-	capT := w079Run(t, d, inst, ws, wiT)
-
-	for step, want := range map[string]string{
-		"review": w079ReviewStepHead,
-		"fix":    "w079-e2e-code-a",
-	} {
-		if got := w079Model(t, capE, step); got != want {
-			t.Fatalf("e2e %s model %q, want %q (project step id > bundle step > project default)", step, got, want)
-		}
-	}
-	if got := w079Model(t, capI, "fix"); got != "w079-acme-ops-def" {
-		t.Fatalf("acme-ops fix model %q, want its project default w079-acme-ops-def", got)
-	}
-	if got := w079Model(t, capI, "review"); got != w079ReviewStepHead {
-		t.Fatalf("acme-ops review model %q, want its own step-level head %q (a step list outranks the project default)", got, w079ReviewStepHead)
-	}
-	if got := w079Model(t, capT, "review"); got != w079ReviewStepHead {
-		t.Fatalf("unlisted project review model %q, want the bundle step-level head %q", got, w079ReviewStepHead)
-	}
-	if got := w079Model(t, capT, "fix"); got != w079DefaultsHead {
-		t.Fatalf("unlisted project fix model %q, want the bundle defaults head %q", got, w079DefaultsHead)
-	}
-	if raw := w079CapsuleRaw(t, capT); strings.Contains(raw, "w079-e2e") || strings.Contains(raw, "w079-acme-ops") {
-		t.Fatalf("the unlisted project's capsule leaks another project's models: %s", raw)
-	}
-	// e2e's capsule records no effective-candidates audit (the field was
-	// deleted with the audit's dead-code sweep — the yaml governs
-	// dispatches directly; the model pins above are the behavior) and
-	// leaks nothing of the other project's.
-	if raw := w079CapsuleRaw(t, capE); strings.Contains(raw, "effective_candidates") || strings.Contains(raw, "w079-acme-ops") {
-		t.Fatalf("e2e's capsule must carry no effective-candidates audit and leak nothing: %s", raw)
-	}
+	wiE := w113SessionWI(t, inst, "e2e", "e2e models", envelopeMicro())
+	e := w079Run(t, d, inst, "e2e", wiE, []string{"pi:fixture/w079-e2e-def"}, []string{"pi:fixture/w079-e2e-code-a", "pi:fixture/w079-e2e-code-b"}, nil)
+	wiI := w113SessionWI(t, inst, "acme-ops", "acme-ops models", envelopeMicro())
+	i := w079Run(t, d, inst, "acme-ops", wiI, []string{"pi:fixture/w079-acme-ops-def"}, nil, nil)
+	wiT := w113SessionWI(t, inst, "w079third", "unlisted project models", envelopeMicro())
+	third := w079Run(t, d, inst, "w079third", wiT, fixtureHostChain, nil, nil)
+	w079NoLeak(t, e, "w079-acme-ops")
+	w079NoLeak(t, i, "w079-e2e")
+	w079NoLeak(t, third, "w079-e2e", "w079-acme-ops")
 }
 
-// TestW079ProjectStepOnlyFallsThroughToBundle pins the scoping of a
-// step-id-only entry: a `review` list hits the review step only (it
-// outranks review's own bundle step list), while fix — unlisted, with no
-// bundle list of its own — keeps the bundle defaults head.
-func TestW079ProjectStepOnlyFallsThroughToBundle(t *testing.T) {
+func TestProjectStepOnlyFallsThroughToBundle(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
-	w079Yaml(t, ws, "steps:\n  e2e:\n    review: { models: [pi:w079-spec-x] }\n")
+	w079Yaml(t, ws, "steps:\n  e2e:\n    review: { models: [pi:fixture/w079-spec-x] }\n")
 	d := w079Setup(t, inst, w113WS{key: ws, projects: []string{"e2e"}})
-	capDir := w079Run(t, d, inst, ws, w113NewWI(t, inst, "e2e", "w079 step-only list", envelopeMicro()))
-	if got := w079Model(t, capDir, "review"); got != "w079-spec-x" {
-		t.Fatalf("review model %q, want w079-spec-x (the project step-id list outranks the bundle step list)", got)
-	}
-	if got := w079Model(t, capDir, "fix"); got != w079DefaultsHead {
-		t.Fatalf("fix model %q, want the bundle defaults head %q", got, w079DefaultsHead)
-	}
+	wi := w113SessionWI(t, inst, "e2e", "step-only list", envelopeMicro())
+	w079Run(t, d, inst, "e2e", wi, fixtureHostChain, nil, []string{"pi:fixture/w079-spec-x"})
 }
 
-// TestW079OneDaemonTwoWorkspacesTwoYamls: one daemon, two workspaces,
-// two different yamls, the SAME bundle — each claim applies only its own
-// workspace's yaml.
-func TestW079OneDaemonTwoWorkspacesTwoYamls(t *testing.T) {
+func TestOneDaemonTwoWorkspacesTwoYamls(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "acme-ops")
-	wsA := filepath.Join(t.TempDir(), "wsA")
-	wsB := filepath.Join(t.TempDir(), "wsB")
-	for _, p := range []string{wsA, wsB} {
-		if err := os.MkdirAll(p, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	w079Yaml(t, wsA, "steps:\n  e2e:\n    default: { models: [pi:w079a-flow] }\n")
-	w079Yaml(t, wsB, "steps:\n  acme-ops:\n    fix: { models: [pi:w079b-code] }\n")
+	wsA, wsB := t.TempDir(), t.TempDir()
+	w079Yaml(t, wsA, "steps:\n  e2e:\n    default: { models: [pi:fixture/w079a-flow] }\n")
+	w079Yaml(t, wsB, "steps:\n  acme-ops:\n    fix: { models: [pi:fixture/w079b-code] }\n")
 	d := w079Setup(t, inst, w113WS{key: wsA, projects: []string{"e2e"}}, w113WS{key: wsB, projects: []string{"acme-ops"}})
-
-	wiA := w113NewWI(t, inst, "e2e", "w079 two-workspace claim A", envelopeMicro())
-	wiB := w113NewWI(t, inst, "acme-ops", "w079 two-workspace claim B", envelopeMicro())
-	capA := w079Run(t, d, inst, wsA, wiA)
-	capB := w079Run(t, d, inst, wsB, wiB)
-
-	if got := w079Model(t, capA, "fix"); got != "w079a-flow" {
-		t.Fatalf("A fix model %q, want w079a-flow", got)
-	}
-	if got := w079Model(t, capB, "fix"); got != "w079b-code" {
-		t.Fatalf("B fix model %q, want w079b-code", got)
-	}
-	if got := w079Model(t, capB, "review"); got != w079ReviewStepHead {
-		t.Fatalf("B review model %q, want the bundle step-level head %q", got, w079ReviewStepHead)
-	}
-	// Neither capsule carries a candidate audit (the effective-candidates
-	// field was deleted with the audit's dead-code sweep — the yaml
-	// governs dispatches directly; the model pins above are the
-	// behavior), and neither leaks the other project's models.
-	rawA, rawB := w079CapsuleRaw(t, capA), w079CapsuleRaw(t, capB)
-	if strings.Contains(rawA, "effective_candidates") || strings.Contains(rawA, "w079b-code") {
-		t.Fatalf("A's capsule must carry no candidate audit and leak nothing (raw %s)", rawA)
-	}
-	if strings.Contains(rawB, "effective_candidates") || strings.Contains(rawB, "w079a-flow") {
-		t.Fatalf("B's capsule must carry no candidate audit and leak nothing (raw %s)", rawB)
-	}
+	wiA := w113SessionWI(t, inst, "e2e", "two-workspace claim A", envelopeMicro())
+	a := w079Run(t, d, inst, "e2e", wiA, []string{"pi:fixture/w079a-flow"}, nil, nil)
+	wiB := w113SessionWI(t, inst, "acme-ops", "two-workspace claim B", envelopeMicro())
+	b := w079Run(t, d, inst, "acme-ops", wiB, fixtureHostChain, []string{"pi:fixture/w079b-code"}, nil)
+	w079NoLeak(t, a, "w079b-code")
+	w079NoLeak(t, b, "w079a-flow")
 }
 
-// TestW079YamlEditGovernsNextClaimNoRestart: an edit takes effect on the
-// NEXT claim with no daemon restart (same pid throughout).
-func TestW079YamlEditGovernsNextClaimNoRestart(t *testing.T) {
+func TestYamlEditGovernsNextClaimNoRestart(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
-	w079Yaml(t, ws, "steps:\n  e2e:\n    default: { models: [pi:w079-edit-v1] }\n")
+	w079Yaml(t, ws, "steps:\n  e2e:\n    default: { models: [pi:fixture/w079-edit-v1] }\n")
 	d := w079Setup(t, inst, w113WS{key: ws, projects: []string{"e2e"}})
 	pid := d.cmd.Process.Pid
-
-	capA := w079Run(t, d, inst, ws, w113NewWI(t, inst, "e2e", "w079 edit first claim", envelopeMicro()))
-	if got := w079Model(t, capA, "fix"); got != "w079-edit-v1" {
-		t.Fatalf("claim 1 fix model %q, want w079-edit-v1", got)
-	}
-	w079Yaml(t, ws, "steps:\n  e2e:\n    default: { models: [pi:w079-edit-v2] }\n")
-	capB := w079Run(t, d, inst, ws, w113NewWI(t, inst, "e2e", "w079 edit second claim", envelopeMicro()))
-	if got := w079Model(t, capB, "fix"); got != "w079-edit-v2" {
-		t.Fatalf("claim 2 fix model %q, want w079-edit-v2 — the edit must govern the next claim", got)
-	}
-	if raw := w079CapsuleRaw(t, capB); strings.Contains(raw, "w079-edit-v1") {
-		t.Fatalf("claim 2's audit carries the pre-edit token (raw %s)", raw)
-	}
+	wiA := w113SessionWI(t, inst, "e2e", "first claim", envelopeMicro())
+	a := w079Run(t, d, inst, "e2e", wiA, []string{"pi:fixture/w079-edit-v1"}, nil, nil)
+	w079Yaml(t, ws, "steps:\n  e2e:\n    default: { models: [pi:fixture/w079-edit-v2] }\n")
+	wiB := w113SessionWI(t, inst, "e2e", "second claim", envelopeMicro())
+	b := w079Run(t, d, inst, "e2e", wiB, []string{"pi:fixture/w079-edit-v2"}, nil, nil)
+	w079NoLeak(t, a, "w079-edit-v2")
+	w079NoLeak(t, b, "w079-edit-v1")
 	if err := syscall.Kill(pid, 0); err != nil {
 		t.Fatalf("the daemon process %d did not survive the yaml edit: %v", pid, err)
 	}
 }
 
-// TestW079InvalidYamlRefusesWithoutClaim pins the strict schema: every
+// TestInvalidYamlRefusesWithoutClaim pins the strict schema: every
 // invalid shape (the retired `projects:` / `workflow_defaults:` shapes
 // included) refuses the work item BEFORE the aihub claim — `pf submit`
 // surfaces the typed DAEMON-414 naming .polyforge.yaml, the WI stays
 // queued (never even transiently running), no capsule exists, and the
 // daemon keeps serving. (A per-step key naming no installed step is
 // stale, not invalid: it refuses nothing and
-// `pf doctor` warns — TestW224SummarizeKeyValidates.)
-func TestW079InvalidYamlRefusesWithoutClaim(t *testing.T) {
+// `pf doctor` warns — TestSummarizeKeyValidates.)
+func TestInvalidYamlRefusesWithoutClaim(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	d := w079Setup(t, inst, w113WS{key: ws, projects: []string{"e2e"}})
@@ -565,20 +442,15 @@ func TestW079InvalidYamlRefusesWithoutClaim(t *testing.T) {
 		{"duplicate project key", "steps:\n  e2e:\n    default: { models: [pi:a] }\n  w079dup:\n    default: { models: [pi:a] }\n  w079dup:\n    default: { models: [pi:b] }\n", []string{"w079dup"}},
 		{"duplicate list key", "steps:\n  e2e:\n    default: { models: [pi:a] }\n    default: { models: [pi:b] }\n", []string{"default"}},
 	}
-	// Each case's submit is refused synchronously (checked per case);
-	// the stability half — every refused WI stays queued with no capsule
-	// — then runs over ONE shared window that opens after the last
-	// refusal, so every case is watched at least w079RefusalWindow. The
-	// daemon runs without --auto and a refused submit is never enqueued,
-	// so nothing but a new submit could claim a refused WI later.
+	// One window after the last refusal covers every case for at least the full bound.
 	var refused []w079RefusedWI
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			w079Yaml(t, ws, c.yaml)
-			wi := w113NewWI(t, inst, "e2e", "w079 invalid yaml: "+c.name, envelopeMicro())
+			wi := w113SessionWI(t, inst, "e2e", "w079 invalid yaml: "+c.name, envelopeMicro())
 			out, code := d.pf(inst, "submit", wi)
+			refused = append(refused, w079RefusedWI{name: c.name, wi: wi, capDir: w113RunDir(d, wi)})
 			w079RefusalOutput(t, wi, out, code, append([]string{".polyforge.yaml"}, c.needles...)...)
-			refused = append(refused, w079RefusedWI{name: c.name, wi: wi, capDir: w079Capsule(t, inst, ws, wi)})
 			d.pfWant(inst, -1, "ops", "status")
 		})
 	}
@@ -586,51 +458,50 @@ func TestW079InvalidYamlRefusesWithoutClaim(t *testing.T) {
 	d.pfWant(inst, -1, "ops", "status")
 }
 
-// TestW079FixYamlAndResubmitIsClean: a refusal leaves the WI queued with
+// TestFixYamlAndResubmitIsClean: a refusal leaves the WI queued with
 // no capsule; after the operator fixes the file, resubmitting runs it
 // cleanly under the fixed yaml — exactly one capsule.
-func TestW079FixYamlAndResubmitIsClean(t *testing.T) {
+func TestFixYamlAndResubmitIsClean(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w079Yaml(t, ws, "steps:\n  e2e:\n    default: { models: [pi:w079-ok] }\n   BAD KEY\n")
 	d := w079Setup(t, inst, w113WS{key: ws, projects: []string{"e2e"}})
 
-	wi := w113NewWI(t, inst, "e2e", "w079 fix-and-resubmit cycle", envelopeMicro())
+	wi := w113SessionWI(t, inst, "e2e", "w079 fix-and-resubmit cycle", envelopeMicro())
 	out, code := d.pf(inst, "submit", wi)
-	w079Refused(t, d, inst, ws, wi, out, code, ".polyforge.yaml")
-	if ents, err := os.ReadDir(filepath.Join(ws, "capsules")); err == nil && len(ents) != 0 {
-		t.Fatalf("the refused submit left capsule husks: %v", ents)
+	w079Refused(t, d, inst, wi, out, code, ".polyforge.yaml")
+	if ents, err := os.ReadDir(filepath.Dir(w113RunDir(d, wi))); !os.IsNotExist(err) && (err != nil || len(ents) != 0) {
+		t.Fatalf("the refused submit left capsule husks: %v (%v)", ents, err)
 	}
 
-	w079Yaml(t, ws, "steps:\n  e2e:\n    default: { models: [pi:w079-reclaimed] }\n")
-	capDir := w079Run(t, d, inst, ws, wi)
-	if got := w113TopLevel(t, filepath.Join(ws, "capsules")); len(got) != 1 || got[0] != wiPathName(t, inst, wi) {
+	w079Yaml(t, ws, "steps:\n  e2e:\n    default: { models: [pi:fixture/w079-reclaimed] }\n")
+	dir := w079Run(t, d, inst, "e2e", wi, []string{"pi:fixture/w079-reclaimed"}, nil, nil)
+	// The station keeps its claim journal beside, not inside, the ticket directories.
+	got := w113TopLevel(t, filepath.Dir(dir))
+	got = slices.DeleteFunc(got, func(name string) bool { return name == ".claims" })
+	if len(got) != 1 || got[0] != wi {
 		t.Fatalf("capsules dir holds %v, want exactly [%s]", got, wi)
-	}
-	if got := w079Model(t, capDir, "fix"); got != "w079-reclaimed" {
-		t.Fatalf("post-fix fix model %q, want w079-reclaimed", got)
 	}
 }
 
-// TestW079OtherProjectKeysDoNotRefuse (polyforge#291 D2): a project key
+// TestOtherProjectKeysDoNotRefuse: a project key
 // this Cell does not map in the workspace — another Cell's project in a
 // shared directory, or no Cell's — refuses nothing: the claim runs on its
 // own project's keys (pf doctor warns about a key no Cell maps there).
-func TestW079OtherProjectKeysDoNotRefuse(t *testing.T) {
+func TestOtherProjectKeysDoNotRefuse(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
-	w079Yaml(t, ws, "steps:\n  e2e:\n    default: { models: [pi:w079-own] }\n  w079ghost:\n    default: { models: [pi:w079-other] }\n")
+	w079Yaml(t, ws, "steps:\n  e2e:\n    default: { models: [pi:fixture/w079-own] }\n  w079ghost:\n    default: { models: [pi:fixture/w079-other] }\n")
 	d := w079Setup(t, inst, w113WS{key: ws, projects: []string{"e2e"}})
-	capDir := w079Run(t, d, inst, ws, w113NewWI(t, inst, "e2e", "w079 another project's keys", envelopeMicro()))
-	if got := w079Model(t, capDir, "fix"); got != "w079-own" {
-		t.Fatalf("fix model %q, want the claim's own project key (w079-own)", got)
-	}
+	wi := w113SessionWI(t, inst, "e2e", "another project's keys", envelopeMicro())
+	dir := w079Run(t, d, inst, "e2e", wi, []string{"pi:fixture/w079-own"}, nil, nil)
+	w079NoLeak(t, dir, "w079-other")
 }
 
-// TestW079InvalidYamlOfOneWorkspaceDoesNotBlockAnother: a bad file in one
+// TestInvalidYamlOfOneWorkspaceDoesNotBlockAnother: a bad file in one
 // workspace refuses only that workspace's projects; the daemon keeps
 // serving the other.
-func TestW079InvalidYamlOfOneWorkspaceDoesNotBlockAnother(t *testing.T) {
+func TestInvalidYamlOfOneWorkspaceDoesNotBlockAnother(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "acme-ops")
 	wsA, wsB := filepath.Join(t.TempDir(), "wsA"), filepath.Join(t.TempDir(), "wsB")
@@ -641,264 +512,247 @@ func TestW079InvalidYamlOfOneWorkspaceDoesNotBlockAnother(t *testing.T) {
 	}
 	w079Yaml(t, wsA, "projects: {}\n")
 	d := w079Setup(t, inst, w113WS{key: wsA, projects: []string{"e2e"}}, w113WS{key: wsB, projects: []string{"acme-ops"}})
-	wiA := w113NewWI(t, inst, "e2e", "w079 bad workspace", envelopeMicro())
+	wiA := w113SessionWI(t, inst, "e2e", "w079 bad workspace", envelopeMicro())
 	out, code := d.pf(inst, "submit", wiA)
-	w079Refused(t, d, inst, wsA, wiA, out, code, ".polyforge.yaml")
-	w079Run(t, d, inst, wsB, w113NewWI(t, inst, "acme-ops", "w079 good workspace", envelopeMicro()))
+	w079Refused(t, d, inst, wiA, out, code, ".polyforge.yaml")
+	wiB := w113SessionWI(t, inst, "acme-ops", "good workspace", envelopeMicro())
+	w079Run(t, d, inst, "acme-ops", wiB, fixtureHostChain, nil, nil)
 }
 
-// w079ProviderErr is the stderr text a crashing fake harness leaves behind:
-// a MODEL-class reason, so the driver's exit classification advances the
-// candidate chain (v2-converge 2.3 — a bare crash is an unclassified exit
-// and retries the same model). Since polyforge#147 D7 the throttle texts
-// (429 / overloaded / quota / ...) are their own, NON-model class that
-// backs off on the same model, so this fixture names an unresolvable
-// model instead.
+// A quota or transport error must not consume the next candidate.
 const w079ProviderErr = `upstream provider error: model "fake/w079-missing" not found (fake harness injected)`
 
-// TestW079RotationAdvancesAndCapsOnEffectiveList pins the rotation
-// composition on the post-precedence list: two provider-class infra
-// failures advance the pointer along the yaml per-project step-id list,
-// and the pin is capped at the list end — never beyond, never wrapping.
-// Under workflow contract 4 (design #483 §7) a model-class death switches
-// to the next candidate at once and, with no candidate left, the step
-// waits to retry the list head (no same-model retry, never beyond the
-// list): on a two-entry list the second failure lands on the last entry
-// and the step begins its model wait; the scenario cancels it there. RED
-// pre-implementation (the effective list is the bundle's).
-func TestW079RotationAdvancesAndCapsOnEffectiveList(t *testing.T) {
-	cases := []struct {
-		name      string
-		yamlEntry string
-		want      string
-		// capped: the second failure spends the list on its last entry, so
-		// the step waits and the scenario cancels it
+func w079FixModels(t *testing.T, ws string, models []string) {
+	t.Helper()
+	w079Yaml(t, ws, "steps:\n  e2e:\n    fix: { models: ["+strings.Join(models, ", ")+"] }\n")
+}
+
+func TestRotationAdvancesAndCapsOnEffectiveList(t *testing.T) {
+	const a, b, c = "pi:fixture/w079r-a", "pi:fixture/w079r-b", "pi:fixture/w079r-c"
+	for _, tc := range []struct {
+		name   string
+		models []string
 		capped bool
 	}{
-		{"two failures pin the third entry", "fix: { models: [pi:w079r-a, pi:w079r-b, pi:w079r-c] }", "w079r-c", false},
-		{"two failures on a two-entry list end at its last entry and wait", "fix: { models: [pi:w079r-a, pi:w079r-b] }", "w079r-b", true},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
+		{"two failures pin the third entry", []string{a, b, c}, false},
+		{"two failures on a two-entry list end at its last entry and wait", []string{a, b}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			inst := newV1Install(t)
 			ws := t.TempDir()
-			w079Yaml(t, ws, "steps:\n  e2e:\n    "+c.yamlEntry+"\n")
-			cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
-				inst.url, inst.adminKey, "",
-				[]w113WS{{key: ws, projects: []string{"e2e"}}})
-			d := w113NewDaemon(t, inst, w113DOptConfig(cfg))
-			d.start()
-			defer d.stop()
-
-			wi := w113NewWI(t, inst, "e2e", "w079 rotation on the effective list: "+c.name,
-				[]map[string]any{
-					{"do": "envelope", "id": "fix", "outcome": "completed", "crash": "before", "crash_stderr": w079ProviderErr},
-					{"do": "envelope", "id": "fix", "outcome": "completed", "crash": "before", "crash_stderr": w079ProviderErr},
-					{"do": "envelope", "id": "fix", "outcome": "completed"},
-					{"do": "envelope", "id": "review", "outcome": "completed"},
+			w079FixModels(t, ws, tc.models)
+			d := w079Setup(t, inst, w113WS{key: ws, projects: []string{"e2e"}})
+			wi := w113SessionWI(t, inst, "e2e", "rotate on the effective list: "+tc.name, []map[string]any{
+				{"do": "envelope", "id": "fix", "crash": "before", "crash_stderr": w079ProviderErr},
+				{"do": "envelope", "id": "fix", "crash": "before", "crash_stderr": w079ProviderErr},
+				w222Env("fix"), w222Env("review"),
+			})
+			dir := w079Submit(t, d, inst, wi)
+			w079Frozen(t, dir, fixtureHostChain, tc.models, nil)
+			if tc.capped {
+				waitUntil(t, 180*time.Second, "no owner wait on model exhaustion", func() bool {
+					return boundaryStatus(t, dir) == "needs_owner" && inst.wiStatus(t, wi) == "paused"
 				})
-			d.pfWant(inst, -1, "submit", wi)
-			capDir := w079Capsule(t, inst, ws, wi)
-			w113WaitCapsule(t, capDir, 90*time.Second)
-			if c.capped {
-				w079RequireCappedWait(t, capDir, c.want)
+				r := gateRun(t, dir)
+				holder := inst.sessionOf(t, wi)
+				if r.Step != "fix" || r.Awaiting != "owner" || r.Session != "" || holder.Fingerprint == "" || holder.CleanPause {
+					t.Fatalf("expected model wait at fix, got %+v", r)
+				}
+				entries := gateLedger(t, dir)
+				last := entries[len(entries)-1].Change
+				if len(entries) != 6 || last.Kind != "decision" || last.Action != "park" || last.Why != "model_wait: exit_model_class" {
+					t.Fatalf("want exactly two attempts then one model wait: %+v", entries)
+				}
+				starts := boundaryStarts(t, dir, "fix")
+				if len(starts) != 2 || starts[0].Model != a || starts[1].Model != b ||
+					starts[0].Session == "" || starts[1].Session == "" || starts[0].Session == starts[1].Session {
+					t.Fatalf("expected two distinct sessions on %v, got %+v", tc.models, starts)
+				}
 				pf471PauseAndCancel(t, d, inst, wi)
-				return
+				if got := modelRPCs(t, dir); !slices.Equal(got, []string{"fixture/w079r-a", "fixture/w079r-b"}) || len(w159Spawns(t, dir, "fakepi.jsonl")) != 2 {
+					t.Fatalf("expected exactly two dispatches without wraparound, RPC %v", got)
+				}
+			} else {
+				w113WaitRunDone(t, dir, 300*time.Second)
+				inst.waitWIStatus(t, wi, "done", 90*time.Second)
+				dispatchSequence(t, dir, []string{a, b, c, fixtureHostChain[0]}, []string{"exit_model_class", "exit_model_class"})
 			}
-			w113WaitCompleted(t, capDir, 300*time.Second)
-			inst.waitWIStatus(t, wi, "done", 90*time.Second)
-
-			providerInfra, _ := w079AttemptStats(t, capDir, "fix")
-			if providerInfra != 2 {
-				t.Fatalf("fix archived %d provider-class infra failures, want 2 (the two crash-before dispatches)", providerInfra)
-			}
-			if got := w079Model(t, capDir, "fix"); got != c.want {
-				t.Fatalf("fix model %q, want %q — rotation must advance along the yaml-derived effective list and cap at its end", got, c.want)
+			if causes := boundaryFailures(t, dir); !slices.Equal(causes, []string{"exit_model_class", "exit_model_class"}) {
+				t.Fatalf("expected two provider failures, got %v", causes)
 			}
 		})
 	}
 }
 
-// w079RequireCappedWait asserts the end of contract 4's rotation on the
-// effective list: the second model-class death landed on its last entry
-// (never beyond the list, never wrapped), fix was dispatched only twice
-// (no same-model retry of the model error) and the step, still running,
-// waits to retry the list head.
-func w079RequireCappedWait(t *testing.T, capDir, last string) {
+// A rework can start fresh or resume. This project asks to resume the judged fix;
+// only the station knows which session and candidate that means.
+const w079ReworkBrain = `
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+export function guard() {
+  process.on('uncaughtException', e => { appendFileSync('rework-errors.log', e.stack + '\n'); process.exit(1); });
+}
+export function createBrain() {
+  return { stop() {}, tokens: () => 100, prompt(text) {
+    const lines = text.split('\n');
+    const batch = JSON.parse(lines.find(line => line.startsWith('{"hub":')));
+    for (const {kind, wi} of batch.events) {
+      const run = (verb, ...args) => JSON.parse(execFileSync('pf', ['run', verb, wi, ...args], {encoding: 'utf8'}));
+      if (kind === 'wi.ready' || kind === 'wi.submitted') run('start');
+      else if (kind !== 'step.ended' && kind !== 'step.handed_off') continue;
+      const r = run('show');
+      if (r.status !== 'active' || r.awaiting !== 'butler') continue;
+      if (!r.step) run('step', 'fix');
+      else if (kind === 'step.ended') {
+        const prefix = '# ' + wi + ' — ';
+        const lane = lines.find(line => line.startsWith(prefix)).slice(prefix.length);
+        const ledger = readFileSync(join(dirname(dirname(lane)), 'ledger.jsonl'), 'utf8');
+        const changes = ledger.trim().split('\n').map(line => JSON.parse(line).change);
+        const last = changes.at(-1);
+        const start = changes.at(-2);
+        if (last.cause !== 'exit_model_class' || last.session !== start.session) throw Error('Unexpected exit');
+        const models = r.settings.step?.[r.step]?.models ?? r.settings.models;
+        run('step', r.step, '--model', models[models.indexOf(start.model) + 1]);
+      } else {
+        const h = r.handoff;
+        const decide = (...args) => run('decide', ...args, '--why', r.step + ': ' + h.body, '--expect', r.step + '@' + r.round);
+        if (r.step === 'fix' && h.status === 'done') {
+          decide('--next', 'review');
+          run('step', 'review');
+        } else if (h.status === 'fail' && h.header.verdict === 'redo') {
+          decide('--rework', 'fix');
+          run('step', 'fix', '--resume');
+        } else if (h.status === 'done' && h.header.verdict === 'merge') decide('--done');
+        else throw Error('Unexpected handoff');
+      }
+    }
+    return 'Read review wake.';
+  } };
+}`
+
+func w079Rework(t *testing.T, fix []string) {
 	t.Helper()
-	waitExecution(t, capDir, 180*time.Second, "the model-class death on the list's last entry never began a model wait", func(x *executionView) bool {
-		st := x.Steps["fix"]
-		return st != nil && st.Supervision["model_waits"] == float64(1)
+	inst := newV1Install(t)
+	ws := t.TempDir()
+	if fix != nil {
+		w079FixModels(t, ws, fix)
+	}
+	brain := t.TempDir()
+	w25e2eWrite(t, brain, "fake-pi.mjs", gateRead(t, v1Root(t), "test/fixtures/butler/fake-pi.mjs"))
+	w25e2eWrite(t, brain, "brain.mjs", w079ReworkBrain)
+	pi := filepath.Join(brain, "pi")
+	script := fmt.Sprintf("#!/bin/sh\nif [ \"$PF_ACTOR\" = butler ]; then exec node %q \"$@\"; fi\nexec %q \"$@\"\n", filepath.Join(brain, "fake-pi.mjs"), inst.fakepiPath)
+	if err := os.WriteFile(pi, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	// The project uses the same host default as review; its Pi fixture advertises this model.
+	defaults := []string{"pi:fixture/butler-model", "pi:fixture/second"}
+	cfg := w079Config(t, inst, defaults, w113WS{key: ws, projects: []string{"e2e"}})
+	inst.fakepiPath = pi
+	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg), func(d *w113Daemon) { d.fakepi = pi })
+	d.start()
+	t.Cleanup(func() {
+		if b, err := os.ReadFile(filepath.Join(ws, "rework-errors.log")); err == nil {
+			t.Errorf("project: %s", b)
+		}
 	})
-	x := readExecution(t, capDir)
-	if x.WorkflowStatus != "running" {
-		t.Fatalf("workflow %q during the model wait, want running", x.WorkflowStatus)
-	}
-	att := x.Steps["fix"].Attempts
-	if len(att) == 0 || att[len(att)-1]["candidate"] != "pi:"+last {
-		t.Fatalf("fix's last death %v, want it on the list's last entry %q — never beyond, never wrapped", att, last)
-	}
-	if n := len(w222Steps(t, capDir, "fix")); n != 2 {
-		t.Fatalf("fix was dispatched %d times before the wait, want 2 (no same-model retry of a model-class death)", n)
-	}
-}
-
-// TestW079GateFailRewindKeepsTheEffectiveCandidate pins the rewind's
-// composition with the yaml-derived list: one provider failure advances
-// the pin along the EFFECTIVE (yaml) list to its second entry, then a gate
-// FAIL on review rewinds to fix. The rewound
-// target resumes its round and keeps its candidate (the pointer is no
-// longer reset to the head, which would move the re-entry off the session
-// it resumes), so the guarantee is: the re-entry stays on the effective
-// list's entry the round ran on — never the bundle's list, never past the
-// list — and it resumes that round's session.
-func TestW079GateFailRewindKeepsTheEffectiveCandidate(t *testing.T) {
-	inst := newV1Install(t)
-	ws := t.TempDir()
-	w079Yaml(t, ws, "steps:\n  e2e:\n    fix: { models: [pi:w079g-a, pi:w079g-b] }\n")
-	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
-		inst.url, inst.adminKey, "",
-		[]w113WS{{key: ws, projects: []string{"e2e"}}})
-	d := w113NewDaemon(t, inst, w113DOptConfig(cfg))
-	d.start()
-	defer d.stop()
-
-	verdict := map[string]any{
-		"fail_reason": "w079 injected gate verdict (fake harness)",
-		"verdict":     "fail",
-	}
-	wi := w113NewWI(t, inst, "e2e", "w079 gate-fail rewind keeps the effective candidate",
-		[]map[string]any{
-			{"do": "envelope", "id": "fix", "outcome": "completed", "crash": "before", "crash_stderr": w079ProviderErr},
-			{"do": "envelope", "id": "fix", "outcome": "completed"},
-			{"do": "envelope", "id": "review", "outcome": "gate_failed", "output": verdict},
-			{"do": "envelope", "id": "fix", "outcome": "completed"},
-			{"do": "envelope", "id": "review", "outcome": "completed"},
-		})
-	d.pfWant(inst, -1, "submit", wi)
-	capDir := w079Capsule(t, inst, ws, wi)
-	w113WaitCapsule(t, capDir, 90*time.Second)
-	w113WaitCompleted(t, capDir, 300*time.Second)
+	const why = "missing coverage of the edited branch"
+	wi := w113SessionWI(t, inst, "e2e", "resume the judged fix on its effective candidate", []map[string]any{
+		{"do": "envelope", "id": "fix", "crash": "before", "crash_stderr": w079ProviderErr},
+		w222Env("fix"),
+		{"do": "envelope", "id": "review", "outcome": "gate_failed", "output": map[string]string{"fail_reason": "---\nverdict: redo\n---\n" + why}},
+		w222Env("fix"), gatePass(),
+	})
+	dir := w079Submit(t, d, inst, wi)
+	w113WaitRunDone(t, dir, 300*time.Second)
 	inst.waitWIStatus(t, wi, "done", 90*time.Second)
-
-	providerInfra, gateRewind := w079AttemptStats(t, capDir, "fix")
-	if providerInfra != 1 || gateRewind != 1 {
-		t.Fatalf("fix attempts: %d provider infra, %d gate-fail rewinds; want 1/1 — the archived history the recomputation indexes", providerInfra, gateRewind)
+	w079Frozen(t, dir, defaults, fix, nil)
+	chain := fix
+	if chain == nil {
+		chain = defaults
 	}
-	if got := w079Model(t, capDir, "fix"); got != "w079g-b" {
-		t.Fatalf("fix model after the rewind %q, want w079g-b — the effective list's entry the rewound round ran on (a resuming target keeps its candidate)", got)
+	if got := boundaryFailures(t, dir); !slices.Equal(got, []string{"exit_model_class"}) {
+		t.Fatalf("expected exactly one provider failure: %v", got)
 	}
-	w079RequireResumedRound(t, capDir)
+	f := boundaryStarts(t, dir, "fix")
+	if len(f) != 3 || f[0].Model != chain[0] || f[1].Model != chain[1] || f[2].Model != chain[1] ||
+		f[0].Session == f[1].Session || f[1].Session == "" || f[1].Session != f[2].Session {
+		t.Fatalf("fix must advance and resume the judged session on %v: %+v", chain, f)
+	}
+	p := w159Spawns(t, dir, "fakepi.jsonl")
+	if len(p) != 5 || p[3]["resume"] != true || p[1]["session"] == nil || p[1]["session"] == "" || p[1]["session"] != p[3]["session"] {
+		t.Fatalf("expected five spawns with a resume of the judged transcript, got %d", len(p))
+	}
+	head := strings.TrimPrefix(defaults[0], "pi:")
+	second := strings.TrimPrefix(chain[1], "pi:")
+	if rpc := modelRPCs(t, dir); !slices.Equal(rpc, []string{strings.TrimPrefix(chain[0], "pi:"), second, head, second, head}) {
+		t.Fatalf("wrong rotation or re-entry, RPC %v", rpc)
+	}
+	hs := gateRows[gateHandoff](t, gateRead(t, dir, "handoffs.jsonl"))
+	if len(hs) != 4 || gateRun(t, dir).Rework != 1 ||
+		hs[0].Session != f[1].Session || hs[0].Status != "done" ||
+		hs[1].Step != "review" || hs[1].Status != "fail" || hs[1].Header["verdict"] != "redo" || !strings.Contains(hs[1].Body, why) ||
+		hs[2].Session != f[2].Session || hs[2].Status != "done" ||
+		hs[3].Step != "review" || hs[3].Status != "done" || hs[3].Header["verdict"] != "merge" {
+		t.Fatalf("expected one failed review followed by a successful rework: %+v", hs)
+	}
+	checkReviewRework(t, gateLedger(t, dir), hs[1], hs[2], why)
 }
 
-// w079RequireResumedRound asserts the rewind re-entry of fix (its last
-// journaled dispatch) resumed the session of the round the gate judged
-// (the dispatch before it) — the reason the candidate is kept.
-func w079RequireResumedRound(t *testing.T, capDir string) {
-	t.Helper()
-	fix := w222Steps(t, capDir, "fix")
-	if len(fix) < 2 {
-		t.Fatalf("fix dispatches %d, want the judged round and its re-entry: %v", len(fix), fix)
-	}
-	re, judged := fix[len(fix)-1], fix[len(fix)-2]
-	if re["resume"] != true || re["transcript"] != judged["transcript"] {
-		t.Fatalf("the rewind re-entry must resume the judged round's session: re-entry %v, judged round %v", re, judged)
-	}
+func TestGateFailRewindKeepsTheEffectiveCandidate(t *testing.T) {
+	w079Rework(t, []string{"pi:fixture/w079g-a", "pi:fixture/w079g-b"})
 }
 
-// TestW079RotationUntouchedWithoutYaml pins the kept face of the
-// rotation criterion: with NO yaml, the exact same crash + gate-fail
-// rewind ladder runs on the bundle's list — the pointer advances on the
-// provider failure to the bundle list's second entry, and the rewind
-// re-entry resumes that round on the same candidate
-// instead of resetting to the head. The yaml layer changes nothing here.
-func TestW079RotationUntouchedWithoutYaml(t *testing.T) {
+func TestRotationUntouchedWithoutYaml(t *testing.T) {
+	w079Rework(t, nil)
+}
+
+func TestRestartReadsLiveYaml(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
-	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
-		inst.url, inst.adminKey, "",
-		[]w113WS{{key: ws, projects: []string{"e2e"}}})
-	// the lane copy carries micro's defaults list (the shipped lanes name no models, polyforge#316)
-	d := w113NewDaemon(t, inst, w113DOptConfig(cfg), w113DOptArgs("--workflows-dir", reviewStepListWorkflowsDir(t)))
+	old := []string{"pi:fixture/w079-m1", "pi:fixture/w079-m2"}
+	next := []string{"pi:fixture/w079-n1", "pi:fixture/w079-n2"}
+	w079FixModels(t, ws, old)
+	cfg := w079Config(t, inst, fixtureHostChain, w113WS{key: ws, projects: []string{"e2e"}})
+	wi := w113SessionWI(t, inst, "e2e", "restart keeps the snapshot", []map[string]any{
+		{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 8000},
+		w222Env("fix"), w222Env("review"),
+	})
+	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg))
 	d.start()
-	defer d.stop()
-
-	verdict := map[string]any{
-		"fail_reason": "w079 injected gate verdict (fake harness)",
-		"verdict":     "fail",
+	dir := w079Submit(t, d, inst, wi)
+	waitModelRun(t, dir, "active", "fix", 90*time.Second)
+	waitUntil(t, 2*time.Second, "first fix did not reach Pi", func() bool { return len(modelRPCs(t, dir)) == 1 })
+	w079Frozen(t, dir, fixtureHostChain, old, nil)
+	holder := inst.sessionOf(t, wi)
+	if holder.Fingerprint == "" || gateRun(t, dir).Session == "" {
+		t.Fatal("expected an in-flight claim")
 	}
-	wi := w113NewWI(t, inst, "e2e", "w079 rotation untouched without a yaml",
-		[]map[string]any{
-			{"do": "envelope", "id": "fix", "outcome": "completed", "crash": "before", "crash_stderr": w079ProviderErr},
-			{"do": "envelope", "id": "fix", "outcome": "completed"},
-			{"do": "envelope", "id": "review", "outcome": "gate_failed", "output": verdict},
-			{"do": "envelope", "id": "fix", "outcome": "completed"},
-			{"do": "envelope", "id": "review", "outcome": "completed"},
-		})
-	d.pfWant(inst, -1, "submit", wi)
-	capDir := w079Capsule(t, inst, ws, wi)
-	w113WaitCapsule(t, capDir, 90*time.Second)
-	w113WaitCompleted(t, capDir, 300*time.Second)
-	inst.waitWIStatus(t, wi, "done", 90*time.Second)
-
-	providerInfra, gateRewind := w079AttemptStats(t, capDir, "fix")
-	if providerInfra != 1 || gateRewind != 1 {
-		t.Fatalf("fix attempts: %d provider infra, %d gate-fail rewinds; want 1/1", providerInfra, gateRewind)
-	}
-	if got := w079Model(t, capDir, "fix"); got != w079DefaultsSecond {
-		t.Fatalf("fix model after the rewind %q, want the bundle list's second entry %q — the advanced pointer on the bundle's own list, kept by the resuming rewind", got, w079DefaultsSecond)
-	}
-	w079RequireResumedRound(t, capDir)
-}
-
-// TestW079RestartReadsLiveYaml: since polyforge#33 there is no claim-time
-// snapshot — the yaml is read at every dispatch, so
-// a mid-flight edit plus a daemon restart governs the post-restart dispatch.
-func TestW079RestartReadsLiveYaml(t *testing.T) {
-	inst := newV1Install(t)
-	ws := t.TempDir()
-	w079Yaml(t, ws, "steps:\n  e2e:\n    fix: { models: [pi:w079-m1, pi:w079-m2] }\n")
-	sock := filepath.Join(shortTmp(t, "w079sock"), "d.sock")
-	dataDir := t.TempDir()
-	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
-		inst.url, inst.adminKey, "",
-		[]w113WS{{key: ws, projects: []string{"e2e"}}})
-
-	wi := w113NewWI(t, inst, "e2e", "w079 restart keeps the snapshot",
-		[]map[string]any{
-			{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 8000},
-			{"do": "envelope", "id": "fix", "outcome": "completed"},
-			{"do": "envelope", "id": "review", "outcome": "completed"},
-		})
-	d := w113NewDaemon(t, inst, w113DOptConfig(cfg), w113DOptSock(sock), w113DOptDataDir(dataDir))
-	d.start()
-	d.pfWant(inst, -1, "submit", wi)
-	capDir := w079Capsule(t, inst, ws, wi)
-	w113WaitCapsule(t, capDir, 90*time.Second)
-	w113StepStatus(t, capDir, "fix", "in_progress", 90*time.Second)
-	time.Sleep(2 * time.Second)
-
 	d.crash()
-	w079Yaml(t, ws, "steps:\n  e2e:\n    fix: { models: [pi:w079-n1, pi:w079-n2] }\n")
-	d2 := w113NewDaemon(t, inst, w113DOptConfig(cfg), w113DOptSock(sock), w113DOptDataDir(dataDir))
+	killOrphans(wi)
+	w079FixModels(t, ws, next)
+	d2 := w113SessionDaemon(t, inst, w113DOptConfig(cfg), w113DOptSock(d.sock), w113DOptDataDir(d.dataDir))
 	d2.start()
-	defer d2.stop()
-	w113WaitCompleted(t, capDir, 300*time.Second)
+	w113WaitRunDone(t, dir, 300*time.Second)
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
-
-	if got := w079Model(t, capDir, "fix"); got != "w079-n1" {
-		t.Fatalf("fix model after the restart %q, want the live-yaml head w079-n1 (polyforge#33: the yaml is read at every dispatch)", got)
+	w079Frozen(t, dir, fixtureHostChain, old, nil)
+	starts := dispatchSequence(t, dir, []string{old[0], old[0], fixtureHostChain[0]}, []string{"station_restart"})
+	if starts[0].Session != starts[1].Session {
+		t.Fatalf("lost interrupted fix: %+v", starts)
 	}
+	fresh := w113SessionWI(t, inst, "e2e", "next claim reads edited settings", envelopeMicro())
+	w079Run(t, d2, inst, "e2e", fresh, fixtureHostChain, next, nil)
 }
 
 // ---------------------------------------------------------------------------
 // pf file create — project inference from the cli.toml mapping.
 // ---------------------------------------------------------------------------
 
-// TestW079SingleProjectWorkspaceInfersDefault: a cwd inside a mapped
+// TestSingleProjectWorkspaceInfersDefault: a cwd inside a mapped
 // workspace that lists exactly ONE project gets that project as the
 // create's default.
-func TestW079SingleProjectWorkspaceInfersDefault(t *testing.T) {
+func TestSingleProjectWorkspaceInfersDefault(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
@@ -922,9 +776,9 @@ func TestW079SingleProjectWorkspaceInfersDefault(t *testing.T) {
 	t.Fatalf("the inferred create produced no work item in e2e (items %+v)", items)
 }
 
-// TestW079MultiProjectWorkspaceAsksForProject: a workspace mapping two
+// TestMultiProjectWorkspaceAsksForProject: a workspace mapping two
 // projects never silently picks one.
-func TestW079MultiProjectWorkspaceAsksForProject(t *testing.T) {
+func TestMultiProjectWorkspaceAsksForProject(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "w079second")
 	ws := t.TempDir()
@@ -946,9 +800,9 @@ func TestW079MultiProjectWorkspaceAsksForProject(t *testing.T) {
 	}
 }
 
-// TestW079UnmatchedCwdRequiredProjectErrorStands: a cwd matching no
+// TestUnmatchedCwdRequiredProjectErrorStands: a cwd matching no
 // mapped workspace keeps the #113 required-project error.
-func TestW079UnmatchedCwdRequiredProjectErrorStands(t *testing.T) {
+func TestUnmatchedCwdRequiredProjectErrorStands(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
@@ -965,9 +819,9 @@ func TestW079UnmatchedCwdRequiredProjectErrorStands(t *testing.T) {
 	}
 }
 
-// TestW079ExplicitProjectBypassesInference: an explicit --project wins,
+// TestExplicitProjectBypassesInference: an explicit --project wins,
 // and a broken .polyforge.yaml never affects file creation.
-func TestW079ExplicitProjectBypassesInference(t *testing.T) {
+func TestExplicitProjectBypassesInference(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "w079second")
 	ws := t.TempDir()
@@ -1002,12 +856,12 @@ func w079Doc(t *testing.T, parts ...string) string {
 	return string(raw)
 }
 
-// TestW079InitFragmentPointerAndWorkspaceInit: verbs/init.md carries the
+// TestInitFragmentPointerAndWorkspaceInit: verbs/init.md carries the
 // machine-level POINTER and the workspace-level init content (scan,
 // selective sync, the [workspace] mapping, the models yaml). polyforge#286
 // dev.29 drops the bare-metal installer: the pointer names the Mac app's
 // mainline page (docs/getting-started.md) and the host's Bundle.
-func TestW079InitFragmentPointerAndWorkspaceInit(t *testing.T) {
+func TestInitFragmentPointerAndWorkspaceInit(t *testing.T) {
 	text := w079Doc(t, "skills", "polyforge", "verbs", "init.md")
 	for _, tok := range []string{"docs/getting-started.md", "Bundle", ".polyforge.yaml", "[workspace", "scan", "sync", "models:"} {
 		if !strings.Contains(strings.ToLower(text), strings.ToLower(tok)) {
@@ -1016,10 +870,10 @@ func TestW079InitFragmentPointerAndWorkspaceInit(t *testing.T) {
 	}
 }
 
-// TestW079SkillTeachesModelsYaml: SKILL.md's session rule teaches the
+// TestSkillTeachesModelsYaml: SKILL.md's session rule teaches the
 // per-project models file and the pre-claim refusal, and none of the
 // retired sections.
-func TestW079SkillTeachesModelsYaml(t *testing.T) {
+func TestSkillTeachesModelsYaml(t *testing.T) {
 	text := w079Doc(t, "skills", "polyforge", "SKILL.md")
 	for _, tok := range []string{".polyforge.yaml", "`models`", "DAEMON-414"} {
 		if !strings.Contains(text, tok) {
@@ -1033,7 +887,7 @@ func TestW079SkillTeachesModelsYaml(t *testing.T) {
 	}
 }
 
-// TestW079RepoInventoryComesFromTheRegistry: SKILL.md teaches that the
+// TestRepoInventoryComesFromTheRegistry: SKILL.md teaches that the
 // repo inventory (and clone URLs) come from the aihub project registry and
 // that the [workspace] mapping of the Cell the invocation routes to
 // (cli.toml for the default Cell, cli-<profile>.toml for a named one;
@@ -1041,7 +895,7 @@ func TestW079SkillTeachesModelsYaml(t *testing.T) {
 // fragment that names repos/<name> worktrees must
 // say the same. (The ship fragment used to be the one that did; pf ship is
 // gone — polyforge#166 — so the SKILL.md sentence is the pinned subject.)
-func TestW079RepoInventoryComesFromTheRegistry(t *testing.T) {
+func TestRepoInventoryComesFromTheRegistry(t *testing.T) {
 	skill := strings.Join(strings.Fields(w079Doc(t, "skills", "polyforge", "SKILL.md")), " ")
 	const rule = "The repo inventory and clone URLs always come from the aihub project registry; the `[workspace]` mapping of the Cell the invocation routes to (cli.toml for the default Cell, `cli-<profile>.toml` for a named one; polyforge#17) is the only placement source."
 	if !strings.Contains(skill, rule) {
@@ -1072,12 +926,12 @@ func TestW079RepoInventoryComesFromTheRegistry(t *testing.T) {
 	}
 }
 
-// TestW079NoRestartTeachingNearYamlMentions pins the deletion half of
+// TestNoRestartTeachingNearYamlMentions pins the deletion half of
 // the fresh-read criterion: no doc that mentions the yaml teaches that
 // a daemon restart is needed for an edit to take effect (a line naming
 // both the yaml and a restart must carry a negation). Green before AND
 // after (nothing mentions the yaml at HEAD).
-func TestW079NoRestartTeachingNearYamlMentions(t *testing.T) {
+func TestNoRestartTeachingNearYamlMentions(t *testing.T) {
 	root := v1Root(t)
 	roots := []string{
 		filepath.Join(root, "skills"),
@@ -1158,45 +1012,32 @@ func w079ScanRestartLines(path, text string, restarts, negations []string, hits 
 // Placement invariants.
 // ---------------------------------------------------------------------------
 
-// TestW079PlacementFollowsCliTomlOnly pins the placement
-// invariant: a workspace whose yaml names a project the
-// cli.toml mapping routes ELSEWHERE has no effect — the claim lands in
-// the mapped workspace, the yaml is not a placement source. Kept face:
-// green before AND after (placement reads cli.toml only).
-func TestW079PlacementFollowsCliTomlOnly(t *testing.T) {
+func TestPlacementFollowsCliTomlOnly(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "acme-ops")
-	wsX := filepath.Join(t.TempDir(), "wsX") // its yaml claims e2e
-	wsY := t.TempDir()                       // the mapping routes e2e here
-	if err := os.MkdirAll(wsX, 0o755); err != nil {
-		t.Fatal(err)
+	wsX, wsY := t.TempDir(), t.TempDir()
+	w079Yaml(t, wsX, "steps:\n  e2e:\n    default: { models: [pi:fixture/w079-drift-model] }\n")
+	// The capsule lives under station state. Its frozen lane identifies the source workspace.
+	for ws, marker := range map[string]string{wsX: "wrong workspace", wsY: "mapped workspace"} {
+		lane := filepath.Join(ws, ".polyforge", "workflows", vehicleLane)
+		w25e2eWrite(t, lane, "LANE.md", `---
+format: 1
+lane: micro
+summary: `+marker+`
+steps:
+  - {id: fix, run: session, brief: fix.md}
+  - {id: review, run: session, brief: review.md, back: [fix]}
+---
+Fix and review.
+`)
+		w25e2eWrite(t, lane, "fix.md", marker)
+		w25e2eWrite(t, lane, "review.md", "Review the fix.")
 	}
-	w079Yaml(t, wsX, "steps:\n  e2e:\n    default: { models: [pi:w079-drift-model] }\n")
-	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
-		inst.url, inst.adminKey, "",
-		[]w113WS{
-			{key: wsX, projects: []string{"acme-ops"}},
-			{key: wsY, projects: []string{"e2e"}},
-		})
-	// the lane copy carries micro's defaults list (the shipped lanes name no models, polyforge#316)
-	d := w113NewDaemon(t, inst, w113DOptConfig(cfg), w113DOptArgs("--workflows-dir", reviewStepListWorkflowsDir(t)))
-	d.start()
-	defer d.stop()
-
-	wi := w113NewWI(t, inst, "e2e", "w079 placement follows cli.toml only", envelopeMicro())
-	d.pfWant(inst, -1, "submit", wi)
-	capDir := w079Capsule(t, inst, wsY, wi)
-	w113WaitCapsule(t, capDir, 90*time.Second)
-	w113WaitCompleted(t, capDir, 240*time.Second)
-	inst.waitWIStatus(t, wi, "done", 90*time.Second)
-
-	// Placement went through the mapping; wsX's yaml never moved it.
-	if _, err := os.Stat(w079Capsule(t, inst, wsX, wi)); err == nil {
-		t.Fatalf("the claim landed in %s — the yaml moved capsule placement", w079Capsule(t, inst, wsX, wi))
+	d := w079Setup(t, inst, w113WS{key: wsX, projects: []string{"acme-ops"}}, w113WS{key: wsY, projects: []string{"e2e"}})
+	wi := w113SessionWI(t, inst, "e2e", "placement follows cli.toml only", envelopeMicro())
+	dir := w079Run(t, d, inst, "e2e", wi, fixtureHostChain, nil, nil)
+	if got := gateRead(t, dir, "lane/fix.md"); got != "mapped workspace" {
+		t.Fatalf("wrong workspace selected: frozen fix brief %q", got)
 	}
-	// The read yaml is the MAPPED workspace's (wsY's, absent): the
-	// models stay bundle-only, wsX's flow default governs nothing.
-	if got := w079Model(t, capDir, "fix"); got != w079DefaultsHead {
-		t.Fatalf("fix model %q, want the bundle defaults head %q (wsX's yaml must not govern wsY's claim)", got, w079DefaultsHead)
-	}
+	w079NoLeak(t, dir, "w079-drift-model", "wrong workspace")
 }

@@ -18,14 +18,14 @@ export type Decision = {
   evidence?: string[];
   perOwner?: string;
 };
-export type StepStarted = { kind: 'step.started'; step: string; session: string };
+export type StepStarted = { kind: 'step.started'; step: string; session: string; model?: string };
 export type StepEnded = {
   kind: 'step.ended' | 'step.handed_off' | 'step.overtime'; session: string; cause?: string;
 };
 export type Tool = 'sync' | 'publish' | 'merge';
 export type ToolStarted = { kind: 'tool.started'; tool: Tool; step?: string };
 export type ToolDone = { kind: 'tool.done'; tool: Tool; cause?: string; result?: unknown };
-export type Change = Decision | StepStarted | StepEnded | ToolStarted | ToolDone | { kind: 'run.resumed' };
+export type Change = Decision | StepStarted | StepEnded | ToolStarted | ToolDone | { kind: 'run.resumed'; settings?: FrozenSettings } | { kind: 'run.settings'; settings: FrozenSettings };
 export type FrozenSettings = Record<string, unknown>;
 type Opened = { kind: 'run.opened'; lane: LaneSnapshot; settings: FrozenSettings };
 export type LedgerEntry = { seq: number; at: string; change: Opened | Change };
@@ -43,6 +43,10 @@ export interface Run extends Expect {
   tool?: Tool;
 }
 
+export function returnedToDraft(run: Run): boolean {
+  return run.status === 'needs_owner' && run.awaiting === null;
+}
+
 export function project(wi: string, previous: Run | undefined, entry: LedgerEntry): Run {
   const { seq, change } = entry;
   if (change.kind === 'run.opened') {
@@ -54,11 +58,17 @@ export function project(wi: string, previous: Run | undefined, entry: LedgerEntr
   }
   if (!previous || previous.seq + 1 !== seq) throw new Error(`Missing ledger entry before ${seq}`);
   const run = { ...previous, seq };
+  if (change.kind === 'run.settings') {
+    if (run.status === 'done' || run.status === 'fail') throw new Error(`Run is ${run.status}`);
+    return { ...run, settings: change.settings };
+  }
   if (change.kind === 'run.resumed') {
     if (run.status !== 'needs_owner') throw new Error('Run is not parked');
-    return { ...run, status: 'active', awaiting: 'butler', round: run.round + 1 };
+    if (returnedToDraft(run) && !change.settings) throw new Error('A fresh claim is required');
+    return { ...run, settings: change.settings ?? run.settings, status: 'active', awaiting: 'butler', round: run.round + 1 };
   }
-  if (run.status !== 'active') throw new Error(`Run is ${run.status}`);
+  if (run.status === 'needs_owner' && change.kind === 'decision' && change.action === 'fail') run.awaiting = 'butler';
+  else if (run.status !== 'active') throw new Error(`Run is ${run.status}`);
   switch (change.kind) {
     case 'step.ended': case 'step.handed_off': case 'step.overtime':
       if (run.session !== change.session) throw new Error('Not the current session');
@@ -110,7 +120,11 @@ export function project(wi: string, previous: Run | undefined, entry: LedgerEntr
           break;
         case 'park':
           run.status = 'needs_owner';
-          run.awaiting = 'owner';
+          run.awaiting = change.target ? null : 'owner';
+          if (change.target) {
+            run.step = change.target;
+            run.rework = 0;
+          }
           break;
         case 'done': case 'fail':
           run.status = change.action;

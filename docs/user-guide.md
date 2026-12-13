@@ -19,8 +19,8 @@ Claude Code. That is the whole starting position, and it is enough: this guide a
 its links take you from there to a first filed and submitted work item.
 
 You are a team member, not the admin. Users and api-keys are managed by the
-admin; any team member can create a project of their own (`pf projects create`,
-which makes its creator the project's maintainer). Registering the machine,
+admin; any team member can create a project in Settings and becomes its
+maintainer. Registering the machine,
 deploying, and cutting releases are admin and operator work; this guide points
 at the surfaces that own them and never teaches them.
 Standing up your own aihub is the
@@ -43,47 +43,26 @@ that did not stop cleanly the launcher checks its database before it
 serves it again; a damaged one stays stopped and the page offers the
 restore. A key the hub refuses (401) is reissued automatically, at most
 three times a day.
-The station is the host's one resident process: the workstation service
-plus the execution engine, which this guide calls **the daemon** (the
-name survives in `daemon.sock`, the `PF_DAEMON_*` variables and the
-`DAEMON-*` codes; there is no daemon to start). Every `pf` command runs
-in the host's terminal.
+The station is the host's resident process. This guide also calls it the
+daemon; there is no separate daemon to start. Use the host's terminal
+for `pf` commands.
 
 A host joining an existing team connects to the team's AIHub from the
 host's settings (Settings › AIHub › Add AIHub, with your
 personal key; an AIHub admin adds users and issues their keys on Settings ›
-AIHub › Users, or with `pf users create` and `pf api-keys create --user`).
+AIHub › Users).
 A new machine registers itself: when the key's user is a
 member of any project (or a global admin), the daemon's first signed
 heartbeat registers it; a refused heartbeat is AUTH-403 (no project
 membership, or the machine id is another operator's) or AUTH-401
 (signature or clock).
 
-Then map a workspace to the projects you work in: Settings › Workspaces,
-or the one supported command-line writer,
-`pf config set '[workspace."<path>"]' projects=a,b,c`. Until a Cell
-(cli.toml or a `cli-*.toml` beside it) has a real mapping every Cell is
-unbound: the station still serves the reads (`pf recall --project P`,
-`pf queue --project P`, `pf msg`) and executes no work item
-(polyforge#286); a mapping added later applies without a restart. One
-host serves several AIHubs, one Cell per AIHub: Cells and their keys
-live in the host page's Settings › AIHub, and `pf --profile <name> …`
-addresses one. When an AIHub moves to another address (an IP to an https
-domain), 修改 beside a Cell's AIHub 地址 there moves the Cell in place: the
-new address must answer the Cell's key for the same AIHub user, the
-workspace mapping and settings stay, and a Cell with work switches once it
-is idle (a phone shows the address only). Two Cells may
-map the same workspace directory when their projects there are disjoint;
-a command run there names its project (`--project`, a `<project>#<seq>`
-reference) or its Cell (`--profile`), else it is refused `DAEMON-400`
-with nothing sent. Every AIHub business command — `pf file`,
-`pf queue`, `pf recall`, `pf projects`, … — goes through the station
-to the Cell's configured connection, so the station must be up for them;
-`pf config`, `pf init` and `pf doctor` work without it. If
-the station is not up, start the station (the workstation launcher runs
-it), then `pf doctor`. Later edits go through `pf config set|unset` or
-the host page's settings too; either asks the station to apply the
-write right after it.
+In Settings › Workspaces register the directory and map the AIHub and
+projects you work in. Without a mapping the station still serves the reads but
+cannot run a ticket there. A mapping added later applies without a restart.
+One host can serve several AIHubs. Use `pf --profile <name> …` to address
+one explicitly. Business calls such as `pf queue --project <project>` go
+through the station. Check the connection with `pf doctor`.
 
 Upgrading a host is a Bundle update — the launcher's transaction; a
 host's updates show on Settings › Host › This host. The dev.28 → dev.29
@@ -101,16 +80,11 @@ to the right `pf` verb: file a ticket for X, how is polyforge#140 going, pause
 that one. Ask for what you want in plain words; the skill routes, runs the verb,
 relays the result, and asks rather than guesses when the intent is ambiguous.
 
-Human decisions: a step that needs yours parks its work item with the
-question, its recommendation and evidence in the park; the host page's Work
-items panel (the top bar's work items button) and its Work items view show
-each one's status and steps. In a terminal, `pf ops status`
-lists every work item the host runs with its status, and `pf watch <id>
---once` shows one work item with its park's reason; `pf answer` wakes it. The daemon's decision feed that once listed them was removed in
-dev.29. No harness session is woken
-and nothing needs wiring. A
-decision is for the human, not the agent: the agent relays the question and
-answers only with the human's own words.
+The Work items panel shows status, steps and questions. `pf watch --host`
+summarizes this host. `pf watch <id> --once` shows the selected item. A
+step can ask for help; the project butler sends you the question with its
+recommendation and evidence. Answer with your own words. When you delegate
+the reply to an agent, have it relay those words, not invent permission.
 
 The terminal verbs are the reference form of the same surface. Every chat
 intent has an exact verb underneath (`pf queue`, `pf submit`, `pf watch`,
@@ -120,54 +94,14 @@ is fine; the chat path is the main road.
 
 ## Core concepts
 
-Seven terms carry daily use. Each gets one definition here and a link to the
-surface that owns the mechanism; this guide never restates the mechanism. The
-full newcomer glossary — every term, defined once — is the
-[concepts page](concepts.md); the definitions below are its daily-use short
-forms.
-
-- **Work item** -- a unit of tracked work: a goal, a content body, a project, a
-  status, and a human slug like `polyforge#140`. Filed and edited with
-  [pf file](../skills/polyforge/verbs/file.md).
-- **Bundle** -- the workflow a work item runs, chosen at filing
-  (`--bundle develop`); the shipped bundles live under `workflows/`, and the
-  shape is the [bundle-authoring chapter](bundles.md).
-- **Lane** -- informal for one bundle's flow: the [develop
-  lane](../workflows/develop/README.md) (the default: build → review → sync →
-  verification → publish → merge), the [micro
-  lane](../workflows/micro/README.md) (pure text: fix → review → sync →
-  evidence → publish → merge, no verification step, open only to the paths a repository declares with
-  `micro_path=` in its `.polyforge/verify-scope.conf`). The shipped bundles are
-  listed in the design docs' [system
-  reference](design/polyforge-vnext/reference.md#71-bundles-and-materialization-);
-  a lane's own narrative is its `workflows/<bundle>/README.md` (its steps:
-  `workflows/<bundle>/workflow.yaml`).
-- **Gate** -- a step that can FAIL the run and rewind it to an earlier step;
-  which steps are gates is the lane's own: the develop lane gates review,
-  verification, publish and merge, the micro lane review, evidence, publish
-  and merge (neither lane's sync is a gate: its
-  agent resolves a real conflict in place; review before verification: the judgment runs first, then the machine bar
-  verifies the tree review passed merged with the latest origin default
-  branch). What each gate's FAIL means is the
-  design docs'
-  [execution section](design/polyforge-vnext/reference.md#7-execution-).
-- **Rewind** -- a gate FAIL sending the run back to an earlier step to redo;
-  bounded per bundle by one total budget (`max_rewinds`), and past it the
-  next gate FAIL parks the work item for you — save for one class the bundle
-  may declare uncounted (`uncounted_rewinds`): merge's
-  default-branch-moved FAIL on develop, another lane's landing rather
-  than the change's defect, rewinds on its own count (its own cap, past
-  which the same FAIL parks it) without spending `max_rewinds`. The rules are the [workflow
-  contract](reference/workflow-contract.md#the-daemons-reactions)'s.
-- **Capsule** -- the work item's private workspace directory (`artifacts/`,
-  `repos/`, `runtime-state/`) that the daemon creates, drives, and commits to
-  aihub. The contract is the design docs' [capsule
-  section](design/polyforge-vnext/reference.md#8-capsule-and-git-chain-).
-- **Decision feed** -- removed in dev.29: the daemon's machine-wide list of
-  human decisions is gone. What needs you is `pf ops status` plus
-  `pf watch <id> --once` (its pending question), and the host page's
-  Work items view and panel. The rules for the agent are
-  [SKILL.md](../skills/polyforge/SKILL.md)'s human-decisions section.
+A **work item** tracks a goal. An execution ticket names a workflow bundle
+or **lane**, such as [develop](../workflows/develop/LANE.md) or
+[micro](../workflows/micro/LANE.md). One **project butler** reads `LANE.md`
+and decides which step to open. A step is an agent session or a tool call.
+The **capsule** holds the work, the lane snapshot and the evidence. A
+**gate** is a condition for proceeding; a **rewind** sends work back for a
+correction. The ticket's comments are your **decision feed**: each records
+a choice and its basis. See [concepts](concepts.md) for details.
 
 ## The flow of a work item
 
@@ -178,67 +112,17 @@ The order the system actually runs:
    without `--bundle` it is a plain tracking ticket that never runs. Check the
    queue first (`pf queue --project <project>`) and file `--after <existing>`
    when the new one clearly waits on a running ticket.
-2. **Submit.** `pf submit <id>` claims it on this host's daemon, which
-   drives it from there (the mechanism is the design docs' [execution
-   section](design/polyforge-vnext/reference.md#7-execution-)'s subject).
-3. **Parks and run notes.** A running step asks you nothing: its choices
-   and doubts are run notes (the work item's 运行记录), and
-   it parks the work item only on a decision that is yours — the question,
-   its recommendation and evidence in the park. `pf watch <id> --once` shows
-   the park's reason, and `pf ops status` lists the work item with it.
-   Answer with `pf answer <id> --text "<your words>"` — it wakes the parked
-   step with your words — and the same command interjects into a running
-   step at any time; the words reach the step's own agent verbatim, and it reads
-   them. Answers are the human's; a step agent never answers them. To
-   abandon the work item, say so (the agent hands off the cancel, citing
-   your words) or run `pf cancel <id>`.
-4. **Watch.** `pf watch <id> --once` for a snapshot (status, current step,
-   latest events, its pending question); `pf ops status` for every work item
-   the host runs, each with its status and the question it waits on.
-   There is nothing to subscribe.
-5. **The lane's work steps.** The bundle's own steps do the work: fix or code
-   implements, review judges the change (before the machine bar — it never
-   reads a verification report), the default branch is synced in (on both
-   lanes the `sync` step's agent runs `sync.py` and resolves a real conflict
-   in place), and the lane's verifying step proves the synced tree:
-   develop's verification runs the project's light tier — the full bar on an
-   integration batch's fix ticket — (`verify.py`),
-   micro's evidence step re-runs the repository's fast evidence
-   (`run.py --plan-from`, on the host). You watch and answer; you do not drive the steps.
-6. **Deliver.** The workflow's own last steps finish the run: `publish`
-   pushes the feature branch at the verified head and opens or reuses the
-   PR, and the `merge` step merges it under the server landing lease the
-   lane holds from the final sync to the merge, and lands
-   the work item (its agent runs `merge.py`) — unless the project declared
-   its develop merges done by a person (`steps.<project>.merge.by:
-   human`): the merge step then parks the work item over the open PRs until
-   the person's GitHub merge, which it takes as the landing on the resume; the
-   integration lane later
-   runs the full gate over what landed. The PR merges at the head the
-   verifying step ran over; a PR that moved or closed, a default branch that
-   advanced after the verified version (with or without a conflict), or a
-   merge the forge refused sends the run back to `sync`, which merges the
-   default branch again before the lane verifies and publishes anew. When the work item declared an `owner-review:` artifact
-   (a screenshot matrix, a proof set), publish first parks the work item to show it
-   to you and the merge waits until you resume it with 「过目通过」; a work item
-   that declares none parks on nothing extra. Completion rides the merge; it
-   is never a verb you run.
-7. **Run notes.** What a step chose, doubted or noticed on its own it
-   records as a run note of the work item (`pf step note`) and goes on. When
-   the run wraps, its choices are marked handled and everything else becomes
-   a follow-up; what still needs your decision the wrap writes as a
-   follow-up saying what is to be decided. Nobody concludes a note: read
-   them in the work item's 「运行记录」, or with `pf file note list <id>`.
-   What a running work item needs from you the butler brings to you: the
-   host page's 运行态 panel (top-right) shows the running tickets as cards
-   on top and, below, each project's butler tab, where its 「待你确认」
-   items wait (the count is the badge on the 运行态 button and the tab).
-
-`pf wrap` is not the workflow's completion. It is the human close verb:
-closing a bundle-less ticket (a design, decision or tracking ticket that never
-ran) with `pf wrap <id> --note "<why>"`, or closing a live run as done with
-`pf wrap <id>`; there is no failed verdict for a person to give. The shapes and failure
-branches are [pf wrap](../skills/polyforge/verbs/wrap.md)'s.
+2. **Submit.** `pf submit <id>` asks this host's project butler to start.
+   On claim the lane and project settings are frozen for the run.
+3. **Answer.** `pf answer <id> --text "<your words>"` delivers your reply to
+   the active step or the butler. A request for owner-review is a decision
+   for you, not permission to waive every subsequent failure.
+4. **Watch.** Use `pf watch <id> --once` for a snapshot. Read the decisions
+   on the ticket; evidence IDs link a decision to the commands and logs.
+5. **Delivery.** The butler checks handoffs and records the result. Delivery
+   lanes can open and merge a PR. `pf wrap` is a separate human close
+   action, not a way to approve a red check. To close a bundle-less
+   tracking ticket, use `pf wrap <id> --note "<why>"`.
 
 ## A worked example on the develop lane
 
@@ -280,65 +164,34 @@ decided again when it finishes. When the create says 未安排分析 (no daemon
 reachable), the session runs it instead with its own sub-agents: a
 read-only pass over the ticket and the code it touches, its report written in with
 `pf file edit demo#7 --content @login-timeout.md` — or the owner explicitly
-waives it with one dated line 「免分析」 in that section. On a lane that
-requires acceptance, `pf submit` refuses a ticket without it
-(`--allow-no-analysis` bypasses, on the owner's say-so). Then submit and
-watch:
+waives it with one dated line 「免分析」 in that section. On the owner's
+instruction, `--allow-no-analysis` skips the CLI's analysis precheck, not
+the acceptance check. The station still checks the ticket before claim.
+Then submit and watch:
 
 ```
 pf submit demo#7
 pf watch demo#7 --once
 ```
 
-The lane runs build, then review, sync, verification, publish and merge:
+The butler follows the frozen develop lane:
 
-- **build** plans against the acceptance criteria. It does not grill the
-  ticket (that happened in the session that filed it) and asks you nothing
-  while it runs: its choices and doubts are run notes you review afterwards
-  (the work item's 运行记录), and it parks the work item only on a decision that is
-  yours, right after the plan — a dead end or contradiction no ruling
-  settles, a plan that changes behaviour the ticket does not ask for, a
-  ticket carrying `confirm_plan: true` with no approved plan, or a ticket
-  without an acceptance list (its proposed list in the park). The park
-  carries a recommended answer; read it and answer in your own words, which
-  resumes the work item:
-  ```
-  pf watch demo#7 --once
-  pf answer demo#7 --text "Reproduce with 50 concurrent logins, the fix is in the session store"
-  ```
-  Then it writes each unit's test red before its implementation turns it
-  green, in the task repo, its own commits, inside the capsule, records
-  each unit's run in `artifacts/build/units.json`, and reviews itself; its
-  summary states what you decided and how it read your words.
-- **review** judges the change in a fresh context against the five blocking
-  classes, on the facts the workflow's `facts.py` computes — each unit's run replayed red
-  at its test commit (or at the change's base for a unit declared `pre_existing_red`)
-  among them; a FAIL rewinds the run to build.
-- **sync** merges the latest default branch into the branch (`sync.py`); its
-  agent resolves a real conflict in place, or parks the work item for you when
-  it is not its to resolve.
-- **verification** runs the light tier (`verify.py`: the fast gates, the
-  affected unit tests, the e2e suites the change added, changed or carries,
-  and the change analysis's listed tests, add-only) — or, on an integration
-  batch's fix ticket, the full bar; a red it can place on the change rewinds the run to build, one it
-  cannot parks the work item for you — you may waive it. The full bar runs once per batch, in
-  the integration lane, over what landed.
-- **publish** pushes the branch and opens the PR; **merge** merges it into
-  the default branch (`merge.py`). sync, verification, publish and merge are
-  mechanical agent steps on the cheap tier, each running one pre-written
-  command its skill names.
+- **Build** plans against the acceptance criteria, then records red and
+  green evidence for each fix. **Review** reads the change independently.
+  A small correction can go to fixup; a larger one returns to build.
+- **Sync** takes the server landing lease and updates the branch. **Verify**
+  runs the light verification plan on that head. The step agent runs the commands; the
+  butler checks what ran and how it ended.
+- **Publish** opens or updates a PR. **Merge** lands only the verified head.
+  If the base moved, sync and verify again. In human mode choose **Create
+  a merge commit**; the tool waits and checks the result. If merge is
+  skipped the result is `published`, not a landing. Answering a question
+  does not change the merge policy frozen when the item was claimed.
+  **Wrap** records the outcome and follow-ups.
 
-A later snapshot shows the run completed and the PR merged, and the queue lists
-the work item landed -- merge closed it. No human wrap verb ran.
-
-**What micro trims.** A pure text change -- docs or locale message text inside
-the paths a repository declares with `micro_path=` -- may go on the micro lane
-instead: fix, then review, sync, the repository's fast evidence (fix's plan
-re-run by `run.py` on the host), publish and
-`merge.py`, with no verification step; a change outside the declared paths is
-not micro's — fix narrows it when the acceptance still holds, else parks the
-work item for you to re-plan it on develop. The [bundle's own
-README.md](../workflows/micro/README.md) owns the detail.
+For a small documentation change on a declared path, [micro](../workflows/micro/LANE.md)
+uses a focused evidence step instead of develop's verification step.
+For a custom flow see [authoring a bundle](bundles.md).
 
 ## Memory
 
@@ -367,23 +220,13 @@ are [recall](../skills/polyforge/verbs/recall.md) and
 
 The human moves, when a run is not simply going:
 
-- **Pause**: `pf pause <id>`, the daemon seals the capsule and stops the agent
-  run. The work item stays paused across restarts; nothing auto-resumes it.
-- **Continue**: `pf answer <id> --text "<words>"`, continue a paused (or
-  parked) one with your words — the one way to talk to a running work item
-  (the butler's). The holder daemon re-attaches and the run picks up where
-  it paused.
-- **Cancel**: `pf cancel <id>`, abandon one in preparation, paused or parked
-  for good.
-- **Parked**: a work item is parked in more than one way: most often its
-  step hands off `blocked` (the owner holds the next move), a step times out
-  or exits twice without a hand-off, a pause can land during the claim, or
-  its capsule or workspace mapping can go missing across a restart (the
-  reason note names the cause). Tell it what to do -- `pf answer <id> --text
-  "<words>"` wakes the step concerned with your words (after fixing the
-  cause, where there is one to fix) -- or abandon it with `pf cancel <id>`.
-  To change direction, tell the step to go back, or cancel and file it
-  again.
+- **Pause and resume**: `pf pause <id>` stops the active session and parks
+  the item. `pf resume <id>` wakes the butler again.
+- **Parked**: inspect what blocked the item and the evidence. Correct any environmental
+  problem and use `pf answer <id> --text "<words>"` to reply. Repeated
+  session failures or exhausted rework can require your intervention.
+- **Cancel**: `pf cancel <id>` abandons the work. Agents need the owner's
+  consent; cancellation is not a substitute for answering a question.
 - **A dead machine**: a work item whose holder daemon is dead or stuck is
   recovered by an admin or a project maintainer: end the stuck session, then
   submit it again on a healthy machine ([pf ops](../skills/polyforge/verbs/ops.md)
@@ -405,30 +248,10 @@ The human moves, when a run is not simply going:
 [doctor](../skills/polyforge/verbs/doctor.md) own the shapes and their failure
 branches.
 
-### A data dir still on the pre-Cell layout
+### A connection whose execution is disabled
 
-dev.29 carries no layout migration: it requires the Cell layout
-(`layout-version=cells-v1`). A data dir still on the pre-Cell layout is
-migrated on dev.28 first, before the host's Bundle moves to dev.29
-([upgrade.md](upgrade.md) carries the dev.28 → dev.29 steps).
-
-### A Cell whose execution is disabled
-
-`pf ops status` shows `execution_disabled` with the
-reason when a Cell maps no workspace; it opens once a `[workspace]`
-mapping is added, with no restart. Model credentials never close a Cell:
-every Cell runs on the models and credentials set in Settings › Harness
-(pi's credential files are copied into each Cell's harness root; claude
-steps run on the operator's `~/.claude`). A `[model] source` row an older
-release wrote is never read; `pf doctor` names it and
-`pf config unset model.source` removes it. Business commands
-on that Cell keep working meanwhile. While it is disabled the Cell starts
-nothing: a submit and every `pf answer` are
-refused naming the reason (a refused `pf answer`
-leaves the work item paused, its `clean_pause` still set, and a paused work
-item whose `clean_pause` was cleared elsewhere stays paused across a restart
-of the disabled Cell — run `pf answer` again once it admits it); reads, `pf cancel`,
-`pf pause` and a job already running are unaffected.
+Check `pf watch --host` and `pf doctor`. Fix the reported connection,
+workspace or model problem in Settings before asking the butler to resume.
 
 ## Deactivating a project
 
@@ -436,9 +259,8 @@ A project no one works on any more can be **deactivated** — hidden from
 the default lists and made read-only on the server — without losing
 anything. Deactivation and the hard delete are different moves:
 
-- `pf projects deactivate <id-or-name>` (a project maintainer or an
-  admin; no confirmation — it is reversible) flips the project to the
-  `deactivated` state. While it still has a work item that is not
+- A project maintainer or admin can deactivate the project in Settings.
+  This is reversible. While it still has a work item that is not
   terminal the deactivation is refused (`CORE-409`, every
   blocker listed): settle the work first — the refusal cancels nothing.
 - Deactivated, the project is read-only on the server: creating or
@@ -451,11 +273,9 @@ anything. Deactivation and the hard delete are different moves:
   repos, description) stays with its maintainers — deactivation stops
   the work, not the administration.
 - Nothing is deleted: work items, memories and history stay exactly
-  where they were. Only the hard delete (`pf projects delete`, admin,
-  irreversible) removes data — see its warning in the table below.
-- The default lists hide deactivated projects: `pf projects list`
-  (`--show-deactivated` lists them, marked), `pf queue`'s merged view
-  skips them. Restore with `pf projects restore <id-or-name>` (the same roles).
+  where they were. Deactivation is not a request to delete data.
+- The default lists hide deactivated projects. `pf queue`'s merged view
+  skips them. Restore in project settings (the same roles).
 - Restore brings the project back to active at once and every refused
   operation works again immediately. The deactivation state is
   operational, never data: the v0.2.1 section of
@@ -469,7 +289,7 @@ anything. Deactivation and the hard delete are different moves:
 | One verb's exact shapes, success and failure branches | `pf help <verb>`, then the [skill fragment](../skills/polyforge/verbs/help.md) that owns the verb |
 | Why it works that way (designs and decisions) | the [design docs](design/polyforge-vnext/reference.md) |
 | Upgrading (the dev.28 → dev.29 steps, the server-side schema story) | [upgrade.md](upgrade.md), plus the host's Bundle update |
-| A project of your own (create it, manage its members) | `pf projects create` and `pf projects members` — `pf help projects` |
-| Admin and operator work (users, api-keys, deleting projects, machines, deploy) | the [quickstarts](quickstart-developers.md) and the management verbs (`pf users`, `pf api-keys`, `pf projects`, `pf machines`) — `pf projects delete` is the irreversible one: run `pf backup` first (and copy the server's `git/` directory; the backup does not include it) |
+| A project of your own (create it, manage its members) | Project settings |
+| Admin and operator work | [Quickstart](quickstart-developers.md) and Settings › AIHub |
 | Releases | the [release reference](reference/release.md): maintainer-only, cut on explicit owner request |
 | Extending polyforge (config keys, custom bundles) | `pf help extensions` and [extending](extending.md), the extension-point index |

@@ -68,13 +68,13 @@ const (
 // repository files, starting no process and needing no built artifact.
 // It shrinks only: an entry leaves with its test.
 var contractScanExcluded = map[string]string{
-	"TestW320AuditEngineConfCannotReach":          "spawns the shipped audit engine as a subprocess: the whole-repo check starts no process",
-	"TestW320AuditEngineDeclaredLevel":            "spawns the shipped audit engine as a subprocess: the whole-repo check starts no process",
-	"TestW320AuditEngineGoWithNpmTree":            "spawns the shipped audit engine as a subprocess: the whole-repo check starts no process",
-	"TestW320AuditEngineNestedRootReadsTopLedger": "spawns the shipped audit engine as a subprocess: the whole-repo check starts no process",
-	"TestW320AuditEngineNoAnalyzer":               "spawns the shipped audit engine as a subprocess: the whole-repo check starts no process",
-	"TestW320AuditEngineNpmTrees":                 "spawns the shipped audit engine as a subprocess: the whole-repo check starts no process",
-	"TestW320AuditEngineSelection":                "spawns the shipped audit engine as a subprocess: the whole-repo check starts no process",
+	"TestAuditEngineConfCannotReach":          "spawns the shipped audit engine as a subprocess: the whole-repo check starts no process",
+	"TestAuditEngineDeclaredLevel":            "spawns the shipped audit engine as a subprocess: the whole-repo check starts no process",
+	"TestAuditEngineGoWithNpmTree":            "spawns the shipped audit engine as a subprocess: the whole-repo check starts no process",
+	"TestAuditEngineNestedRootReadsTopLedger": "spawns the shipped audit engine as a subprocess: the whole-repo check starts no process",
+	"TestAuditEngineNoAnalyzer":               "spawns the shipped audit engine as a subprocess: the whole-repo check starts no process",
+	"TestAuditEngineNpmTrees":                 "spawns the shipped audit engine as a subprocess: the whole-repo check starts no process",
+	"TestAuditEngineSelection":                "spawns the shipped audit engine as a subprocess: the whole-repo check starts no process",
 }
 
 // contractScanFuncRe matches a top-level Test function declaration.

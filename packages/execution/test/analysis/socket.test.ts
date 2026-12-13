@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { TokenRegistry } from '../../../identity/src/index.ts';
+import { TokenRegistry } from '@polyforge/identity';
 import { DEFAULT_PROFILE } from '@polyforge/contract/host';
 import { fixtureSocket } from '../../../../test/ts/station.mts';
 import { T, World } from './fixtures.ts';

@@ -1,156 +1,77 @@
 package test
 
-// v1_s22: the V8 gate repair, end to end with the REAL daemon,
-// driver/envelope edition. (The S22a V4 wrap-evidence-gate scenario
-// pinned the retired flush(wrap) seal path and was deleted with it; the
-// driver track re-adds the evidence gate.)
-//
-//   - S22b (V8): an embedded git repository laid in the capsule (the
-//     #48 poison shape, the fix envelope action) is refused by the
-//     LOCAL precheck — classified push_poisoned_local, never
-//     push_failed — and its retries back off exponentially (no #48
-//     storm); the documented cleanup (the unpoison envelope action) plus
-//     a fresh commit boundary recovers the chain, which seals with NO
-//     gitlink anywhere in the published history.
 import (
-	"encoding/json"
-	"fmt"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 )
 
-func TestV1S22LocalGitlinkPrecheckAndRetryBackoff(t *testing.T) {
+// Put the nested repo outside repos/ so the real capsule index sees it.
+// Hold review still: only retries of the same sequence measure backoff.
+func TestLocalGitlinkPrecheckAndRetryBackoff(t *testing.T) {
 	inst := newV1Install(t)
 	hold := t.TempDir()
-	// review holds (one long tool call): no further Version until it is
-	// released, so the refusals back off. The documented cleanup follows
-	// the release: the unpoison action deletes the nested .git, and review
-	// burns 15s before its envelope — the pushes of the clean tree land
-	// while the workflow is still live; the wrap must never outrun the
-	// recovery push.
 	review := holdAction("review", hold)
-	review["unpoison_gitlink"] = true
+	review["run"] = append(review["run"].([]string), `rm -rf poison/.git`)
 	review["ms"] = 15000
-	wi := inst.newWI(t, "s22: local gitlink precheck, poisoned-local classification, retry backoff",
-		[]map[string]any{
-			// The #48 poison shape: an embedded repository OUTSIDE
-			// repos/ (which is gitignored), laid by the fix envelope
-			// action; fix's acceptance bumps the Version, so the push
-			// round runs against the poisoned worktree while the WI stays
-			// live.
-			{"do": "envelope", "id": "fix", "outcome": "completed", "poison_gitlink": true},
-			review,
-		}, nil)
-	d := newV1Daemon(t, inst)
-	d.start()
+	poison := `git init -q poison && cd poison && echo inner >inner.txt && git add inner.txt && git -c user.name=fixture -c user.email=fixture@invalid commit -qm inner`
+	wi := inst.newWI(t, "embedded repo refused locally; retries back off", []map[string]any{{"id": "fix", "run": []string{poison}}, review}, nil)
+	d := newSessionDaemon(t, inst)
 	t.Cleanup(func() { killOrphans(wi) })
-	d.pf(t, "submit", wi)
-	waitHeld(t, hold, 30*time.Second)
-
-	// The first local refusal lands within one poll+push round.
-	waitForEvent(t, d, wi, "push_poisoned_local", 30*time.Second)
-
-	// The retries back off. A refused push sets the next retry of the same
-	// Version 10s after the first refusal, doubling per refusal (refusal i,
-	// counted from 0, waits 10s·2^i; packages/session/src/observe/
-	// monitor.ts onPushResult), while a NEWER Version is pushed at once by
-	// design (schedulePush) — the execution moves through several Versions
-	// between fix's acceptance and review's start (v2, v3, v4 within half a
-	// second in the runs this assertion used to red), so the first refusals
-	// can come milliseconds apart, one per Version a push round caught.
-	// Only a same-Version pair measures the delay: wait for a retry that
-	// follows at least two refusals, whose delay must be the doubled one
-	// (≥ 20s) — neither a storm nor a fixed cadence gives it. The held
-	// review keeps the Version stable while it waits.
-	type refusal struct {
-		at      time.Time
-		version int64
+	dir := submitSessionPlan(t, d, wi)
+	// Two project wake windows would exceed the hold deadline. Use the
+	// public decision and step tools once the real fix handoff lands.
+	deadline := time.Now().Add(30 * time.Second)
+	waitUntil(t, time.Until(deadline), "fix handoff", func() bool {
+		r := recoveryRunAt(dir)
+		return r.Step == "fix" && r.Awaiting == "butler" && r.Seq == 3
+	})
+	d.pf(t, "run", "decide", wi, "--next", "review", "--expect", "fix@1", "--why", "fix handed off")
+	d.pf(t, "run", "step", wi, "review")
+	waitHeld(t, hold, time.Until(deadline))
+	if got := strings.TrimSpace(gitRun(t, dir, "-C", "poison", "rev-parse", "--show-prefix")); got != "" {
+		t.Fatalf("not a nested repo: %s", got)
 	}
-	shown := func(rs []refusal) string {
-		var b strings.Builder
-		for _, r := range rs {
-			fmt.Fprintf(&b, " v%d@%s", r.version, r.at.Format("15:04:05.000"))
-		}
-		return b.String()
-	}
-	var refusals []refusal
-	retry := -1 // the refusal a same-Version retry followed
-	waitUntil(t, 150*time.Second, "a retry of one Version after two poisoned-local refusals", func() bool {
-		refusals = refusals[:0]
-		for _, e := range d.eventsOf(t, wi) {
+	events := func() []recoveryEvent { return recoveryEvents(t, d, "run/default/"+wi) }
+	waitUntil(t, 30*time.Second, "no push_poisoned_local", func() bool { return recoveryEventCount(t, d, wi, "push_poisoned_local") > 0 })
+	waitUntil(t, 150*time.Second, "a same-sequence retry after two refusals", func() bool {
+		var prev recoveryEvent
+		n := 0
+		for _, e := range events() {
+			if e.Kind == "push_failed" {
+				t.Fatal("local gitlink refusal misclassified as push_failed")
+			}
 			if e.Kind != "push_poisoned_local" {
 				continue
 			}
-			ts, err := time.Parse(time.RFC3339Nano, e.At)
-			if err != nil {
-				t.Fatalf("event timestamp %q: %v", e.At, err)
+			if e.Data.Seq == 0 || e.At.IsZero() {
+				t.Fatal("refusal missing sequence or timestamp")
 			}
-			var body struct {
-				Version int64 `json:"version"`
-			}
-			if err := json.Unmarshal(e.Body, &body); err != nil {
-				t.Fatalf("push_poisoned_local body %s: %v", e.Body, err)
-			}
-			refusals = append(refusals, refusal{ts, body.Version})
-		}
-		for i := 1; i+1 < len(refusals); i++ {
-			if refusals[i].version == refusals[i+1].version {
-				retry = i
+			if n >= 2 && prev.Data.Seq == e.Data.Seq {
+				if gap, want := e.At.Sub(prev.At), (10*time.Second)<<(n-1); gap < want-time.Second {
+					t.Fatalf("refusal %d of seq %d retried after %v, want %v", n, e.Data.Seq, gap, want)
+				}
 				return true
 			}
+			prev = e
+			n++
 		}
 		return false
 	})
-	t.Logf("poisoned-local refusals:%s", shown(refusals))
-	// refusal i's own timestamp comes a moment after its retry time is set
-	if gap, want := refusals[retry+1].at.Sub(refusals[retry].at), (10*time.Second)<<retry; gap < want-time.Second {
-		t.Fatalf("refusal %d of v%d was retried after %v, want the doubled delay %v (exponential backoff); refusals:%s",
-			retry, refusals[retry].version, gap, want, shown(refusals))
-	}
-	for _, e := range d.eventsOf(t, wi) {
-		if e.Kind == "push_failed" {
-			t.Fatalf("a local precheck refusal must never classify as push_failed: %+v", e.Body)
-		}
-	}
-
-	// The cleanup recovers the chain: the released review unpoisons and
-	// then lands its envelope — the clean tree's pushes succeed, and the
-	// workflow runs to its terminal wrap.
+	published := recoveryEventCount(t, d, wi, "published")
 	releaseHold(t, hold)
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)
-
-	// The recovery push: the clean tree is pushed while review holds its
-	// 15s window, BEFORE the wrap stops the monitor.
-	waitUntil(t, 60*time.Second, "the cleanup never recovered the chain", func() bool {
-		return countOf(d.eventKinds(t, wi), "published") >= 1
-	})
+	waitUntil(t, 60*time.Second, "cleanup did not recover the chain", func() bool { return recoveryEventCount(t, d, wi, "published") > published })
 	inst.waitBareCommits(t, wi, 1, 60*time.Second)
-
-	// THE load-bearing assertion of the precheck: the published history
-	// contains NO gitlink anywhere — the poison never entered it.
-	out := gitRun(t, inst.bareRepo(wi), "ls-tree", "-r", "main")
-	for _, line := range strings.Split(out, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "160000") {
-			t.Fatalf("the sealed chain must not contain a gitlink:\n%s", out)
+	for _, rev := range strings.Fields(gitRun(t, inst.bareRepo(wi), "rev-list", "main")) {
+		for _, line := range strings.Split(gitRun(t, inst.bareRepo(wi), "ls-tree", "-r", rev), "\n") {
+			if strings.HasPrefix(line, "160000") {
+				t.Fatalf("gitlink in published history at %s: %s", rev, line)
+			}
 		}
 	}
-	// And the formerly embedded files landed as plain capsule files (the
-	// cleanup's promise: nothing of the work is lost).
 	if !inst.bareHasPath(t, wi, "poison/inner.txt") {
-		t.Fatalf("the cleaned-up embedded file must ride the chain as a plain file")
+		t.Fatal("formerly embedded file lost")
 	}
-	// The driver faces: the whole chain done, the cleanup's envelope
-	// (review's, its dispatch after fix's) archived.
-	x := readExecution(t, d.capsuleDir(wi))
-	for _, step := range []string{"fix", "review"} {
-		if st := x.Steps[step]; st == nil || st.Status != "done" {
-			t.Fatalf("step %s: %+v, want done", step, st)
-		}
-	}
-	if h := acceptedHandoff(t, d.capsuleDir(wi), "review", 2); h.Handoff.Status != stepcall.StatusDone {
-		t.Fatalf("the cleanup continuation handed off %s, want done", h.Handoff.Status)
-	}
+	checkRecoveryHandoffs(t, d, wi, dir)
 }

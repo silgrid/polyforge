@@ -13,7 +13,8 @@ import { opsStatus, override, taskList, taskShow } from '../../../pf/src/verbs/e
 import { checkPlacementProject } from '../../../pf/src/verbs/file/index.ts';
 import { memoryJSONWithContent, readMemory, recall } from '../../../pf/src/verbs/queue/index.ts';
 import { watchOnce, watchTranscript } from '../../../pf/src/verbs/watch/index.ts';
-import { ShowDocT, workflowsShowFor } from '../../../pf/src/verbs/workflows/index.ts';
+import { lanesAt } from '../../../pf/src/shared/lanes.ts';
+import { cwdWorkspace } from '../../../pf/src/verbs/workflows/common.ts';
 import { HttpError, readJson, writeError } from '../http.ts';
 import { page, type PageBindings, type PageHandler } from './page.ts';
 
@@ -61,7 +62,13 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
     tasks: at => call('task list', at, async ctx => jsonOf(await taskList(ctx))),
     task: (at, id) => call('task show', at, async ctx => jsonOf(await taskShow(ctx, { id }))),
     notes: (at, ref) => call('file note list', at, async ctx => wire(api.RunNotesList, await fileNoteList(ctx, { ref }))),
-    lane: (at, lane) => call('workflows show', at, async (_, cli) => wire(ShowDocT, await workflowsShowFor(cli, lane, at.cwd))),
+    lane: (at, lane) => call('workflows show', at, async (_, cli) => {
+      const factory = await cli.workflowsDir();
+      if (!factory) return;
+      const { workspace } = await cwdWorkspace(cli, at.cwd);
+      const { header } = await lanesAt(factory, workspace ?? '').read(lane);
+      return { name: header.lane, max_rewinds: header.max_rework, steps: header.steps };
+    }),
     transcript: (at, input) => call('watch transcript', at, async ctx => jsonOf(await watchTranscript(ctx, input))),
     override: (at, input) => call(input.step ? 'override write' : 'override', at, async ctx => jsonOf((await override(ctx, input)).raw)),
     create: (at, input) => call('file create', at, async (ctx, cli) => {

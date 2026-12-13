@@ -70,7 +70,7 @@ test('run: a task agent runs its reads, `task queue` and `task analysis-write` o
 test('run: the version face (--version, version, --json, arity)', { timeout: 10_000 }, async () => {
   assert.deepEqual(await runPf(['--version'], {}), { code: 0, stdout: 'dev\n', stderr: '' });
   assert.deepEqual(await runPf(['--json', '--version'], {}), { code: 0, stdout: versionJSON() + '\n', stderr: '' });
-  assert.deepEqual(await runPf(['--json', 'version'], {}), { code: 0, stdout: '{"version":"dev","capabilities":["cells-v1","config-host-cell-v1"],"contract":{"min":1,"max":2}}\n', stderr: '' });
+  assert.deepEqual(await runPf(['--json', 'version'], {}), { code: 0, stdout: '{"version":"dev","capabilities":["cells-v1","config-host-cell-v1"],"contract":{"min":1,"max":1}}\n', stderr: '' });
   assert.deepEqual(await runPf(['version', 'x', 'y'], {}), { code: 1, stdout: '', stderr: 'pf: version: unexpected arguments [x y]\n' });
 });
 
@@ -93,6 +93,14 @@ test('run: a verb whose lane has not landed answers exit 2, naming the verb', { 
   }
   const r = await runPf([missing], { PF_DAEMON_SOCKET: '/nonexistent/polyforge.sock' });
   assert.deepEqual(r, { code: 2, stdout: '', stderr: `pf: ${missing}: not in this build of the TS pf yet\n` });
+});
+
+test('resume requires a single ticket or --host alone', async () => {
+  for (const args of [[], ['--host', 'wi_abc'], ['wi_abc', 'wi_def']]) {
+    assert.deepEqual(await runPf(['resume', ...args], {}), {
+      code: 1, stdout: '', stderr: 'pf: resume: expected --host without a work item\n',
+    });
+  }
 });
 
 test('run: `pf` alone prints the usage the recording holds (exit 2); `pf help` the same on stdout', { timeout: 10_000 }, async () => {

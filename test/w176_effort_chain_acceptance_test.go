@@ -1,77 +1,42 @@
-package test
+// carries: packages/session/src/adapters/claude-options.ts, packages/session/src/adapters/pi.ts, packages/execution/src/butler.ts, test/fakepi/main.go
 
-// w176_effort_chain_acceptance_test.go: polyforge#176 — a candidate is
-// `<harness>:<model>[:<effort>]`. Through the real pf / aihub binaries
-// and the fake harness (test/fakepi is both `pi` and `claude`; no real
-// model is called, HOME is a scratch dir): one step's chain
-// [claude:claude-opus-5-5:high, pi:example-gateway/model-a:low] — the claude
-// candidate fails model-class and the step moves to the pi candidate —
-// hands claude `--model claude-opus-5-5 --effort high` and pi
-// `--model example-gateway/model-a --thinking low`; steps without an effort
-// get no effort flag at all (the pre-#176 argv).
+package test
 
 import (
 	"strings"
 	"testing"
 )
 
-func TestW176MixedEffortChain(t *testing.T) {
-	inst := newV1Install(t)
-	ws := t.TempDir()
-	w079Yaml(t, ws, "steps:\n  e2e:\n    fix: { models: [claude:claude-opus-5-5:high, pi:example-gateway/model-a:low] }\n")
-	d, _, _ := w159HarnessRoot(t, inst, ws, "")
-	wi := w113NewWI(t, inst, "e2e", "w176 mixed effort chain", nil)
-	w159Plan(t, inst, wi, map[string]any{
-		"bad_models": []string{"claude-opus-5-5"},
-		"actions": []map[string]any{
-			{"do": "envelope", "id": "fix", "outcome": "completed"}, // the claude dispatch: 404 first
-			{"do": "envelope", "id": "fix", "outcome": "completed"},
-			{"do": "envelope", "id": "review", "outcome": "completed"},
-		}})
-	capDir := w079Run(t, d, inst, ws, wi)
-
-	cl := w159Spawns(t, capDir, "fakeclaude.jsonl")
+func TestMixedEffortChain(t *testing.T) {
+	d, dir := failedClaudeHead(t, "steps:\n  e2e:\n    fix: { models: [claude:claude-opus-5-5:high, pi:example-gateway/model-a:low] }\n")
+	pi := checkHarnessSwitch(t, d, dir, "claude:claude-opus-5-5:high", "pi:example-gateway/model-a:low")
+	cl := w159Spawns(t, dir, "fakeclaude.jsonl")
 	if len(cl) != 1 || cl[0]["model"] != "claude-opus-5-5" {
 		t.Fatalf("claude spawns %v, want exactly the fix step's head candidate", cl)
 	}
 	if argv := w159Argv(cl[0]); !strings.Contains(argv, "--model claude-opus-5-5 --effort high") || strings.Contains(argv, "--thinking") || strings.Contains(argv, "claude-opus-5-5:high") {
 		t.Fatalf("claude argv %q, want --model claude-opus-5-5 --effort high", argv)
 	}
-	stepOf := map[float64]string{}
-	for _, e := range w159SpawnJournal(t, capDir) {
-		n, _ := e["spawn_n"].(float64)
-		stepOf[n], _ = e["step_id"].(string)
+	if pi.Requested.Model.Provider != "example-gateway" || pi.Requested.Model.ID != "model-a" || pi.Requested.Effort != "low" {
+		t.Fatalf("fix model and effort: %+v", pi.Requested)
 	}
-	var piFix map[string]any
-	for _, e := range w159Spawns(t, capDir, "fakepi.jsonl") {
-		argv := w159Argv(e)
-		n, _ := e["spawn_n"].(float64)
-		if stepOf[n] == "fix" {
-			piFix = e
-			if e["model"] != "example-gateway/model-a" || !strings.Contains(argv, "--model example-gateway/model-a --thinking low") || strings.Contains(argv, "--effort") {
-				t.Fatalf("pi fix argv %q, want --model example-gateway/model-a --thinking low", argv)
-			}
-			continue
+	review := boundaryStarts(t, dir, "review")
+	if len(review) != 1 {
+		t.Fatalf("review starts: %+v", review)
+	}
+	r, _ := readBoundarySession(t, d, dir, review[0])
+	if r.Harness != "pi" || r.Requested.Effort != "" {
+		t.Fatalf("review should have no effort: %+v", r)
+	}
+	spawns := w159Spawns(t, dir, "fakepi.jsonl")
+	if len(spawns) != 2 || spawns[0]["handle"] != pi.ID || spawns[1]["handle"] != r.ID {
+		t.Fatalf("expected fix and review on Pi, got %v", spawns)
+	}
+	for _, e := range spawns {
+		if argv := w159Argv(e); strings.Contains(argv, "--thinking") || strings.Contains(argv, "--effort") {
+			t.Fatalf("unexpected effort flag on Pi: %q", argv)
 		}
-		// the other steps' candidates carry no effort: no flag
-		if strings.Contains(argv, "--thinking") || strings.Contains(argv, "--effort") {
-			t.Fatalf("step %s: an effort-less candidate passed an effort flag: %q", stepOf[n], argv)
-		}
 	}
-	if piFix == nil {
-		t.Fatalf("the pi candidate never ran: %v", w159Spawns(t, capDir, "fakepi.jsonl"))
-	}
-	hs, _ := w175StepDispatches(t, capDir, "fix")
-	if strings.Join(hs, ",") != "claude,pi" {
-		t.Fatalf("fix dispatches %v, want claude then pi", hs)
-	}
-	// the step record names the candidate the step last ran on, effort
-	// apart from the model id
-	x := readExecution(t, capDir)
-	if st := x.Steps["fix"]; st == nil || st.model() != "example-gateway/model-a" || st.effort() != "low" {
-		t.Fatalf("fix step record %+v, want model example-gateway/model-a effort low", st)
-	}
-	if st := x.Steps["review"]; st == nil || st.effort() != "" {
-		t.Fatalf("review step record %+v, want no effort", st)
-	}
+	checkPiPick(t, dir, 2, "example-gateway/model-a", "low")
+	checkPiPick(t, dir, 4, "", "")
 }

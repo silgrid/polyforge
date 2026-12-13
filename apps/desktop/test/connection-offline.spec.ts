@@ -31,7 +31,7 @@ async function control(page: Page, path: string, data: Record<string, unknown> =
   return response.json() as Promise<Record<string, unknown>>;
 }
 const sent = async (page: Page, id: string) => (await (await page.request.get(`${base}/__conn/sent?id=${id}`)).json()) as string[];
-const hostLog = async (page: Page) => (await (await page.request.get(`${base}/__conn/log`)).json()) as { method: string; url: string; replayed: boolean }[];
+const hostLog = async (page: Page) => (await (await page.request.get(`${base}/__conn/log`)).json()) as { method: string; url: string; replayed: boolean; session?: string }[];
 
 async function signIn(page: Page) {
   await page.goto(`${base}/app/`);
@@ -131,7 +131,7 @@ test('a stream cut mid-reply catches up with what it missed, without reading the
   await control(page, 'cut');
   // The reply goes on while the page is away.
   await control(page, 'emit', { id, text: '乙' });
-  await expect.poll(async () => (await hostLog(page)).slice(before).filter(row => row.url.endsWith('/watch')).length, { timeout: 10_000 }).toBe(1);
+  await expect.poll(async () => (await hostLog(page)).slice(before).filter(row => row.url.endsWith('/watch') && row.session).map(row => row.session), { timeout: 10_000 }).toEqual([id]);
   await control(page, 'emit', { id, text: '丙' });
   await expect(pane.locator('[data-streaming]')).toContainText('甲乙丙');
   const history = (await hostLog(page)).slice(before).filter(row => row.method === 'GET' && row.url.startsWith(`/api/sessions/${id}`));
@@ -289,7 +289,7 @@ test('a refusal the host answered is still shown in place, and the connection ba
 // carries on, and the bar stays away while only short requests were down for less than 5 s.
 test('a 10 s stall that only short requests meet shows no connection bar, and the pane opened meanwhile loads once it passes', async ({ page }) => {
   test.setTimeout(90_000);
-  await page.clock.install();
+  // The host's page heartbeat and the short requests must use the same clock.
   await control(page, 'session', { name: '短暂停顿甲' });
   await control(page, 'session', { name: '短暂停顿乙' });
   await page.addInitScript(() => {
@@ -303,12 +303,12 @@ test('a 10 s stall that only short requests meet shows no connection bar, and th
   await control(page, 'stall', { on: true });
   const pane = await open(page, '短暂停顿乙');
   // The permissions read gives up after 8 s, the first short request down; the stall ends at 10 s.
-  await page.clock.runFor(10_000);
+  await page.waitForTimeout(10_000);
   await control(page, 'stall', { on: false });
   await pane.getByRole('textbox', { name: '消息', exact: true }).fill('停顿之后');
   await pane.getByRole('button', { name: '发送', exact: true }).click();
   await expect(pane.getByText('回复：停顿之后', { exact: true })).toBeVisible({ timeout: 20_000 });
-  await page.clock.runFor(8_000);
+  await page.waitForTimeout(8_000);
   expect(await page.evaluate(() => (window as Window & { __pfBarSeen?: number }).__pfBarSeen ?? null), 'the bar never showed').toBeNull();
   await expect(networkNotices(page)).toHaveCount(0);
 });

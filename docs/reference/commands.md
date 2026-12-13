@@ -218,7 +218,7 @@ when it is stale):
 | `pf help` group | Verbs |
 | --- | --- |
 | Data-plane verbs (via the daemon to the Cell's aihub) | `file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `fleet`, `feedback`, `msg` |
-| Execution-plane verbs (local daemon UDS face) | `submit`, `answer`, `pause`, `resume`, `wrap`, `override`, `params`, `ops`, `watch`, `task`, `step` |
+| Execution-plane verbs (local daemon UDS face) | `submit`, `answer`, `pause`, `resume`, `run`, `wrap`, `override`, `params`, `ops`, `watch`, `task`, `step` |
 | Management face (M1–M5) | `whoami`, `users`, `api-keys`, `machines`, `projects`, `backup`, `cell`, `config`, `workflows` |
 | Diagnostics | `doctor`, `version`, `init` |
 | Process | `aihub` |
@@ -240,6 +240,39 @@ are separate page results, not `pf doctor` checks or exit-code inputs.
 The page uses the same check names as the CLI. The per-Cell reload check
 warns about pending or overridden settings; it never changes the exit code.
 Host operation readiness probes are separate from the doctor verdict.
+
+## `pf run` — inspect and direct a work item
+
+`run` is an execution-plane verb for a project butler or a local user.
+A step or task agent cannot direct a run. `pf submit` requests work from
+this host's butler; submission alone does not mean a step has started.
+Use `pf run show <wi>` to see the current step, round and outstanding work.
+The station returns JSON for these tools.
+
+| Invocation | Action |
+| --- | --- |
+| `pf run start <wi>` | Claim the item and freeze its lane and project settings. |
+| `pf run step <wi> <step> [--resume] [--model MODEL] [--note TEXT]` | Start or resume a step session. Its result arrives separately. |
+| `pf run evidence <wi> [--step ID] [--label LABEL] [--head HEAD]` | Read recorded evidence, optionally filtered. |
+| `pf run check <wi> <step>` | Check what the step owes against current repository heads. |
+| `pf run decide <wi> --expect STEP@ROUND --why TEXT ACTION` | Record one decision for that step and round. |
+| `pf run sync <wi> [--continue]` | Synchronize the working branches, or continue after resolving conflicts. |
+| `pf run publish <wi>` / `pf run merge <wi> [--heads JSON]` | Publish or merge the specified work. |
+| `pf run wrap <wi>` | Write the wrap report and follow-ups. |
+| `pf run stop <wi>` | Stop the current step session. |
+| `pf run landings`, `pf run known-red [list\|open\|close]`, `pf run release-object` | Read project landings, manage known failures or select the release object. Supply `--project NAME` outside the project butler. |
+
+A decision takes exactly one action: `--next STEP`, `--rework STEP`,
+`--park`, `--done` or `--fail`. Cite evidence with repeated `--evidence ID`.
+Use `--per-owner MESSAGE_ID` only for an explicit owner instruction on the
+item. If the expected step or round has changed, read the run again before
+deciding. For example:
+
+```sh
+pf run show demo#7
+pf run check demo#7 build
+pf run decide demo#7 --expect build@1 --next review --why 'Build verified' --evidence e1
+```
 
 ## `pf submit` — the prechecks; `pf queue` — the interaction marks
 
@@ -1511,7 +1544,10 @@ outside a running task the station refuses it `DAEMON-403`.
 - `pf ops status` carries one line: `tasks: <running>/2 running (completed N,
   capped N, failed N, interrupted N)`.
 
-## The verification bar — `verify.py`'s mechanical run
+## Retired verification script — `verify.py`
+
+For current verification commands, see [step tools](#pf-step--a-steps-one-entry-to-the-daemon).
+The script descriptions here and in the next section apply only to old results.
 
 `verify.py` — the workflow script `workflows/_shared/scripts/verify.py`
 (the step command `pf-verify` before it), which the develop
@@ -1726,7 +1762,7 @@ of the capsule chain. A red bar is data; when the tree could not be judged
 (a merge in progress, an unresolvable default branch) the result records
 `incomplete: <reason>`, never a verdict.
 
-## The full test gate — `gate.py`
+## Retired full test gate script — `gate.py`
 
 `gate.py` — the workflow script `workflows/_shared/scripts/gate.py`
 (the step command `pf-gate` before it) — is the full test
@@ -1812,9 +1848,9 @@ tag's `runner` is `gate.py`, its `runner_version` `2`.
 ## `pf step` — a step's one entry to the daemon
 
 ```
-pf step handoff --status <done|fixup|fail|blocked|cancel|waive|rewind> --body @file
-                [--evidence <path>]... [--to <step>] [--per-owner <at>] [--reason "<one line>"]
-                [--park question|human-gate|approval|env] [--accepts <result file>]...
+pf step plan [--tier fast|light|full] [--repo R] [--check-carries]
+pf step run [--label L] [--unit ID] [--repo R] [--expect pass|fail] [--heavy] -- <command> [args]...
+pf step handoff --status <done|fail|ask> --body @file
 pf step recall [--type T] [--tags a,b] [--limit N] [--any] <query>
 pf step memory show <id>
 pf step remember --type experience.wrap --title S [--tags a,b] <content | - | @file>
@@ -1838,13 +1874,22 @@ pf step note --wi <id> --kind <…> --title "<one line>" [...]   # outside a ste
 pf step note list --wi <id>
 ```
 
-`pf step handoff --accepts <result file>` (repeatable) goes with
-`--per-owner` on `done` or `waive`: the owner's message releases the reds
-the result files name for the whole work item, so a later step cites the
-same message over exactly the same reds instead of asking again (any other
-set is refused `DAEMON-400`, naming the reds added or gone). The workflow
-contract's checks at the call say which result files are read and where
-the release is recorded.
+`pf step plan` lists verification commands without running them. Pass one
+executable and its arguments after `--` to `pf step run`. The step runs it
+locally, in the named repository if `--repo` is set. Use `--heavy` to wait
+for a host slot. Output goes to `artifacts/runs/<id>.log`; the evidence
+row records the arguments, working directory, repository heads, exit code,
+timestamps and log digest. `--expect fail` records the expectation without
+changing the command's exit code.
+
+`pf step handoff` submits the report once. Use `done` for completed work,
+`fail` for an unsuccessful step or `ask` for a decision. Pass a nonempty
+body as `@file` or `-` for stdin. Follow the [handoff template](../../workflows/_shared/handoff.md)
+and cite evidence IDs and artifact paths. The station stamps the step,
+round, session and repository heads, appends the report to `handoff.md`
+and records it in `handoffs.jsonl`. The butler checks the lane's `owes`
+with `pf run check` before deciding what happens next. Cite an explicit
+owner instruction on `pf run decide` with `--per-owner MESSAGE_ID`.
 
 `pf step followup` is the lane's wrap step's report of one item its work
 item leaves for later to the project's follow-up ledger (`pf file
@@ -1868,7 +1913,8 @@ daemon renews the calling ticket's landing lease of that claim repository
 and answers 0 only while it still holds it. Every refusal — no lease, a
 lost lease, a token the server rejects, a missing command or a network
 error — means no merge may run; the answer carries no token.
-`merge.py` and `land.py` run it before every real `gh pr merge`.
+For tool steps, the butler uses `pf run sync` and `pf run merge`; the
+station manages the landing lease.
 
 `pf step heavy [--] <command> [args]...` runs one heavy command — a test
 run, a replay, a build — under a slot of the Host's heavy-run queue, the
@@ -1910,63 +1956,13 @@ step's shell-call bound, then exit **75**, and the same line run again asks
 anew. Reach: step agents only — a step deploys only for its own work item
 and never reads or sets a value (`pf ops envs` is the operator's face).
 
-Inside a workflow step only: the step's one way to
-reach the daemon, and through it aihub. Outside a step (no `PF_WI_ID` +
-`PF_DAEMON_ID`) it refuses with exit 1 before any request. Every
-subcommand that sends is one `POST /step/call` to the daemon
-([uds-routes.md](uds-routes.md)) carrying the dispatch's token
-(`PF_STEP_TOKEN` as `Authorization: Bearer`); the station resolves the
-calling step from that token, refuses any other caller `DAEMON-403`, and
-appends the call
-to the capsule's call ledger `runtime-state/step-calls.jsonl` **before** it
-runs it, then what it came to (ok, refused or failed). The statuses, the
-reactions, the hub verbs and the ledger are the [workflow
-contract](workflow-contract.md#the-step-interface)'s; this section is the
-command's face.
+Except for a session claim's `note --wi`, these commands require a step
+context (`PF_WI_ID` and `PF_DAEMON_ID`). The station identifies the
+session by its local dispatch token. `plan`, `run` and `handoff` use
+`POST /step/plan`, `POST /step/run` and `POST /step/handoff` respectively;
+other step operations use `POST /step/call` ([socket reference](uds-routes.md)).
+The step never needs an AIHub key.
 
-- `handoff` ends the dispatch, once. The daemon checks on the spot and
-  refuses non-zero with nothing written: a second hand-off of the
-  dispatch; `fail` from a step that is no gate (hand off `blocked`), or
-  without `--per-owner` once the budget the FAIL's reason spends is
-  spent — the lane-declared uncounted class's own cap
-  (`uncounted_rewinds`) when the reason falls in that class, else the
-  lane's `max_rewinds` (ask the
-  owner first); `waive` from a gate the lane does not declare waivable;
-  `rewind` without `--to` (a step at or before this one; this step's own
-  id re-runs it); `cancel`, `waive` and `rewind` without `--per-owner` —
-  the stamp (`at`) of an owner message to this step in its current round
-  in `runtime-state/asks.jsonl` (the daemon checks it exists and copies
-  it, never reads it); a body lacking a heading for any of the seven
-  template sections in the language the dispatch was told (English:
-  Conclusion, The question this step answers, What was done, Decisions and
-  why, Verification, Problems and risks found, For downstream, and what is
-  open; Simplified Chinese: 结论, 这一步要回答什么, 做了什么, 关键决定和理由,
-  验证, 发现的问题和风险, 给下游与未决), or on a re-run of the step Reply to
-  the previous round / 回应上一轮; a
-  body over 6,000 characters (Unicode code points, counted over the
-  entire body); an `--evidence` path that is not an existing
-  file inside the capsule; `done` while a `wrap_attrs` name the lane
-  declares for this step has no `pf step hub wrap-attrs <name>` of this
-  round; `done` while the lane declares `fast_check_proof` and a task repo
-  this round changed — its HEAD moved past the round's start, or the round
-  recorded no start, and HEAD carries a commit no remote-tracking ref does
-  — lacks a `pf-step-result/1` result at the declared path whose `verdict`
-  is `pass` and whose `heads` carries the repo at its HEAD (the refusal
-  names each such repo, the failing check and the declared command to
-  re-run); a `done` that cites an owner message of the round with
-  `--per-owner` is the owner's release of such a red and is accepted, the
-  section's header recording the cited message; `done` while the lane
-  declares `facts_proof` and a task repo this round changed lacks a
-  `pf-step-result/1` result at the declared path whose `verdict` is `pass`
-  and whose `heads` carries the repo at its HEAD (the refusal returns each
-  hit the result lists, one line each, the tail named by count). Accepted, the daemon appends one section to
-  `artifacts/handoff.md`: a header it stamps from its own records (step,
-  round, dispatch, start, end and duration, model, status, the round's
-  events, the owner's messages to the step this round and the cited one
-  verbatim, each task repo's start and end commits with the diff stat, the
-  evidence) over the body verbatim, then reacts to the status. The ledger
-  records the accepted hand-off; editing `handoff.md` changes nothing
-  recorded.
 - `recall`, `memory show` and `remember` are the calling step's own
   project's memories through the daemon (the step holds no aihub key);
   `remember` is the wrap-summary write — stamped with the dispatch's
@@ -2014,12 +2010,10 @@ command's face.
   `follow_up`; a mark it cannot make only logs. People read the notes with
   `pf file note` (below); nobody concludes one.
 
-A step that needs a person's decision hands off `blocked` with the park
-that names it (`--park question`, `approval`, `human-gate` or `env`): the
-work item parks and its slot and resources are free; the owner's `pf
-answer` wakes it (below). A process that exits without a hand-off is
-resumed in the same session and reminded to end with `pf step handoff`;
-the third time in a row parks the work item (hub status `parked`).
+A step can message its own butler with `pf msg send --to butler --text TEXT`.
+A question does not itself park the ticket. The butler can ask the owner
+and use `pf run decide` to park it. A session ending without a handoff
+also wakes the butler; it is not evidence of success.
 
 ## `pf watch <wi> --transcript` — a step agent's conversation
 
@@ -2225,43 +2219,18 @@ of them (P0): no option, no reserved word (`cancel` here is just a word;
 - **Reach.** The daemon's `POST /jobs/{wi}/answer`
   (docs/reference/uds-routes.md): the owner's `pf`; a step or task token is refused `DAEMON-403`.
 
-## The commands a step runs — the workflow's scripts
+## The commands a step runs
 
-Every command a workflow step's skill runs verbatim and routes on by exit
-code is a script of the workflow itself, never `pf`: verify ("The
-verification bar" above), sync, merge, land, run and published
-([Step scripts](#step-scripts--syncpy-mergepy-landpy-runpy)), facts and
-integrate ([Workflow scripts](#workflow-scripts--factspy-integratepy)),
-gate ("The full test gate" above) and fast_checks
-([Build's checks](#builds-checks--fast_checkspy) below), run from the lane snapshot as
-`"$PF_PYTHON" "$PF_SHARED_DIR/scripts/<name>.py" …`. Their conventions —
-the step environment they read, the result file, the shared library
-`pfstep`, the container labels — are the
-[workflow contract's Scripts section](workflow-contract.md#scripts), and
-each script's `--help` is its full reference. pf has no step command of its
-own and answers to no `pf-<name>`.
+Use [step tools](#pf-step--a-steps-one-entry-to-the-daemon) to plan, run
+and record commands. For synchronization, publishing and merging, use
+[run tools](#pf-run--inspect-and-direct-a-work-item). The script interfaces
+below describe old results only; format 1 lanes do not ship these programs.
 
-Every script takes `--json --out <path>`: the result file (schema
-`pf-step-result/1`) is written atomically and the same JSON printed on
-stdout — `command` (the script's file name), `version`, `argv`, `round`
-(`PF_ROUND`), `started_at`, `ended_at`, `exit_code`, `verdict`, `heads`
-(each repo's HEAD), `summary`, `details` and `logs`. The verdict follows
-the exit code alone: 0 `pass`, 1 `fail`, 2 `error`, 3 `partial`. Their
-commands run under the step's own `PATH` (with `[daemon] command_path`
-set, the daemon's `pf` directory, the harness binary's and the key's
-value; else the PATH the station hands its engine, `$HOME/.local/bin` first),
-their deadline is derived two
-minutes under the step's tool window (`--deadline` overrides), and their
-containers carry the script's owner label and a fresh boot, a
-`pf.verify.expires` deadline and a bounded keep-alive, so a container a
-killed step left ends by itself and is removed by the next script's start.
-
-## Step scripts — `sync.py`, `merge.py`, `land.py`, `run.py`
+## Retired step scripts — `sync.py`, `merge.py`, `land.py`, `run.py`
 
 The workflow's own scripts sync, merge, land and run, and
 `published.py` and `branch_push.py`
-(`workflows/_shared/scripts/<name>.py`; the conventions are
-the [workflow contract's Scripts section](workflow-contract.md#scripts)): a
+(`workflows/_shared/scripts/<name>.py`): a
 skill runs each as `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/<name>.py" --flag
 value …`, written out in full, and names it in `commands:` by its file
 name; `--help` is each one's full reference. They change with the lane
@@ -2433,7 +2402,7 @@ the lane's own identity.
   unreadable batch, plan or repair plan, a missing clone, git or gh
   unreachable).
 
-## Workflow scripts — `facts.py`, `integrate.py`
+## Retired workflow scripts — `facts.py`, `integrate.py`
 
 Two of the commands a step's skill runs are the workflow's own scripts,
 not `pf`'s: `workflows/_shared/scripts/facts.py` and `integrate.py`
@@ -2646,7 +2615,7 @@ The verification-scope engine is the workflow's too:
 `verify.py`'s only engine when `--engine` names none; a hand run uses the
 release checkout's copy.
 
-## Build's checks — `fast_checks.py`
+## Retired build checks — `fast_checks.py`
 
 Build's per-unit bar and its on-the-spot unit check are one written
 command, `workflows/_shared/scripts/fast_checks.py`, run from the lane
@@ -2960,232 +2929,54 @@ action is refused before anything is read or sent:
 `pf: cell: unknown action "add" (only list: Cells are added, changed and removed in the host page's 设置 › AIHub)`
 (exit 1). The v0.2 → v0.3 migration scripts read the registry with it.
 
-## `pf workflows` — the installed lanes, read-only; `validate`
+## `pf workflows` — list, inspect and validate lanes
 
-`pf workflows [--cwd <dir>]` prints one JSON document (with or without
-`--json`) read fresh from the installed bundle files on every call: the
-station-reported `workflows_dir`, `daemon_reachable`, `reason`, and per
-bundle (sorted; `_shared` is no bundle) its `source` (`installed`, the host's installed lanes; with
-`--cwd`, the workspace's own user lanes are listed too, `workspace`), an
-installed lane's `state` on a host whose release installs its lanes
-(`factory` as shipped, `modified` edited, `update` edited with a newer
-factory version waiting, `user` the owner's own, `retired` no longer
-shipped; absent for a development checkout's lanes and a user lane), its
-`description`, `max_rewinds` (the lane's rewind budget) and `resume_reset`
-(an epic lane's reset step; each absent when the lane declares none), its
-`defaults.model_candidates`
-and its steps in declared order, each with its `model_candidates` (absent
-when it declares none), `skippable` (`true` when the lane declares the
-step `skippable: true`, else absent), and `gate`, `on_fail` (the
-`on_fail.target` step a FAIL rewinds to) and `rewind_only` as the lane
-declares them, each absent when undeclared. A bundle the one lane loader refuses is listed only in
-`bundle_errors` (`bundle`, `reason`: every `WFC-*` defect); the rest still render. With `--cwd`
-inside a mapped workspace it adds `workspace`, `projects` (the mapping's
-projects, in order — the `[workspace]` mapping of the Cell the invocation
-routes to: cli.toml for the default Cell, `cli-<profile>.toml` for a named
-one) and, per step, `effective.<project>` — the effective
-chain (`models`) and the level it came from (`from`), resolved by the same
-precedence chain a dispatch uses — the host default chain (the Host
-`cli.toml`'s `[step_tiers]` `default` row) included, read from the file on
-each call (`from` names `step_tiers.default` when that row governs; a Host
-file that does not load is the `reason` and no chain), absent when no level
-governs (the harness default runs), and `skip` — `{<project>: true}` for each project that
-switches the step off (`steps.<project>.<step-id>.skip: true` on a step the
-lane declares skippable — the judgment a claim fixes; a skip on any other
-step never shows; absent when no project skips it), and
-`params.<project>.<name>` — `{value, from}` for each param the lane
-declares on the step: its final value over the lane default and the
-project's value, and the level it came from (`from` names `steps.<project>.<step-id>.params.<name>` for the project's
-yaml value, else `bundle <lane> step <step-id> params.<name>` for the lane
-default; a project value of a param the lane does not declare never shows,
-and a work item's `pf override --param` is no part of it — its view lists
-those); `defaults.effective.<project>` is the bundle's
-project-level fallback and `task.<project>` the task lane's list (both
-end on the catalog's `default` row when the yaml names no list).
-`write_capable` / `write_reason` state whether a step-key write can land
-now (the running station answers and names its workflows dir, which the
-written step id is checked against). Every degradation is a
-field and the verb exits 0: an unreachable station answers
-`daemon_reachable: false`, a reason and no bundles; an invalid
-`.polyforge.yaml` keeps the bundles and puts the loader's refusal in
-`reason`. Without `--profile` over a directory several Cells map,
-`projects` is the union of every such Cell's projects there and
-`project_cells` maps each project to its Cell. The listing never reads
-AIHub, which keeps no lane: a host's installed lanes are saved, restored
-and removed on the host page (工作流), never by a `pf` verb
-([Installed lanes](workflow-contract.md#installed-lanes)). The step-key grammar is the [config page](config.md)'s. It is a
-management verb: a step agent is refused, and it adds no station route.
+`pf workflows [list] [--cwd <dir>]` prints JSON with `format`, `workspace`,
+`projects`, `cells` and `lanes`. The station supplies the factory root.
+A [workspace copy](workflow-contract.md#user-lanes) takes precedence over
+a factory lane of the same name. Each entry includes `name`, `source`,
+`dir`, `header` and `errors`. A broken lane has a null header; other lanes
+still appear. The header's `params` are lane defaults, not a table of
+`params.<project>.<name>` values. Use `pf params <wi>` for the values and
+sources on one ticket.
 
 ### `pf workflows validate` — judge lanes against the workflow contract
 
-`pf [--json] workflows validate [--workspace <dir>] [<lane-dir>…]` reads
-each lane — its `workflow.yaml` — through the daemon's own loader and
-prints every defect with its `WFC-*` code, file:line and YAML path
-([workflow contract reference](workflow-contract.md)); any defect exits 1.
-A lane that is still a `workflow.md` (the lane file of the earlier releases) is `WFC-101` with its
-rewrite. A lane of the previous contract loads through its adapter; an
-older one is `WFC-102`, a newer one `WFC-101`. With no lane
-directory it judges the lane set of the workspace — `--workspace`, else the
-mapped workspace holding the working directory, through the `[workspace]`
-mapping of the Cell the invocation routes to (cli.toml for the default
-Cell, `cli-<profile>.toml` for a named one; none: the built-in lanes
-alone): the built-in lanes the station runs work items on (the workflows
-dir it names; a station that does not answer or names none is refused `no
-lane set — the station does not answer or names no workflows dir; start the
-station (the host's service manager runs it)`, TS-SPLIT §9.1 C-4) and the
-workspace's user lanes (`.polyforge/workflows/<lane>/`, [User
-lanes](workflow-contract.md#user-lanes); a user lane named like a built-in
-one is `WFC-122`). A lane directory inside a workspace's
-`.polyforge/workflows/` is judged as that workspace's user lane; one there
-that is no lane of the set — a typo, a `_`-prefixed directory such as a
-`_shared` (a workspace has no shared tree) — is `WFC-110` and exits 1. The global
-`--json`, placed before the verb (`pf --json workflows validate …`), emits
-`{ok, contract, workspace?, lane_set?, user_lanes?, lanes: [{name,
-dir, source?, ok, errors: [{code, file, line, path, message}]}]}`. In a
-directory several Cells map, the working directory's ambiguity is no
-refusal here: the directory's one lane set is judged and the report adds
-`cells` (every Cell mapping it). It
-reads files and the daemon's `GET /status` only; it adds no daemon route. `pf
-doctor`'s `workflow lanes` row runs the same judgement over every mapped
-workspace and lists the work items in preparation bound to a lane their
-workspace's lane set does not carry (`WFC-123`). A lane directory's
-judgement reads its path's shape alone: the host page's Workflows view keeps
-each revision of a custom lane's draft in a mirror of a workspace
-(`<drafts>/<id>/rev/<n>/ws/.polyforge/workflows/<lane>/`, a workspace no
-Cell maps), and validate judges it as the user lane it will become
-(polyforge#286).
+`pf [--json] workflows validate [--workspace <dir>] [<lane-dir>…]` checks
+the format 1 header in `LANE.md` and reads the referenced briefs. Pass
+explicit directories to check them without a station. With no directories,
+it checks the effective lane set for `--workspace` or the mapped workspace
+containing the working directory. This needs the station's factory root.
+
+`pf --json workflows validate ./demo` prints `format`, `lanes`, `rehearsals`
+and `ok`. Each lane has `name`, `dir`, `errors` (strings) and `ok`.
+Any defect exits 1. The check does not judge the instructions or execute
+steps. `pf doctor` also reports queued tickets whose lane is missing
+from their workspace (`WFC-123`).
 
 A path ending in `rehearsal.json` — a repository's
 `.polyforge/rehearsal.json` — is judged as a release rehearsal declaration
 by the rehearsal loader, its defects with `RHS-*` codes and JSON paths
 ([Release rehearsal](workflow-contract.md#release-rehearsal)). It reports
 under `rehearsals` in `--json` (the lane report's fields, the file as
-`dir`; absent when none was judged), prints `rehearsal` and the file, and a
+`dir`; an empty array when none was judged), prints `rehearsal` and the file, and a
 defect exits 1 (`workflows validate: rehearsal declarations with contract
 errors` when every lane is clean).
 
 ### `pf workflows show` — one lane as the loader read it
 
-`pf workflows show <lane> [--cwd <dir>]` prints one JSON document (with or
-without `--json`): the lane as the one lane loader read it, so a reader
-never parses a `workflow.yaml` itself. `<lane>` is a lane name — resolved
-in the lane set of the `--cwd` workspace (the built-in lanes first, then
-that workspace's user lanes; the built-in lanes alone without `--cwd`) —
-or a lane directory (an argument holding a `/` or opening with a `.`),
-judged like `pf workflows validate` judges one (a draft mirror included).
-The document carries the lane's identity (`name`, `dir`, `source`,
-`shared` — the shared tree its definitions fall back on —, `workflows_dir`),
-`ok` and the loader's `errors` (a lane with contract errors still prints),
-every lane key (`description`, `acceptance` — `required` when undeclared —,
-`exclusive`, `max_rewinds`, `uncounted_rewinds`, `landing_lock`, `epic`,
-`children_branch`, `resume_reset`, `defaults`), its steps in declared order
-with every step key (`gate`, `on_fail`, `waivable`, `skippable`,
-`rewind_only`, `human_mergeable`,
-`model_candidates`, `budget`, `resources`,
-`hub` with the daemon's `allowed` whitelist, `wrap_attrs`,
-`fast_check_proof`, `facts_proof`, `params`, `vars`), where each step's
-definition and skill resolved (`from`: `lane`, `shared` or `missing`; the
-skill's `description` and `commands`), and every file of the lane directory
-(`files`: `path`, `kind`, `size`, `sha256`; a symlink is listed, never
-followed). `host_effective` is each step's chain on this machine without a
-workspace (the lane step's own non-placeholder list, then the host
-default chain, then the lane's `defaults.model_candidates`; not narrowed to the Cell's `step-agent/models.json`, which only a
-dispatch does); with `--cwd` inside a mapped workspace it adds
-`workspace`, `projects` and per step `effective`, `skip`, `by` and
-`param_values` — the listing's own resolution. Every field is present (an
-empty list, map or string when undeclared; `null` for an undeclared
-object) but `access`: each step's composed `access` (its own keys, else
-`defaults.access`'s) and `defaults.access` print only where a layer
-declares a key, each of `files`, `network` and `deny` only when declared,
-so a lane without the key prints as before. A lane directory whose `workflow.yaml` is missing, empty or no
-YAML still prints: `ok: false` with its `WFC-110`, no steps and its files.
-A lane name the set does not carry, a directory that does not exist and a
-`--cwd` that is no directory exit 1 with no document. A file's `kind` is
-`step`, `skill`, `fragment` or `test` one level under `steps/`, `skills/`,
-`fragments/` or `tests/` (deeper is `other`) and `script` anywhere under
-`scripts/`. It reads files and the daemon's `GET /status` only; it adds
-no daemon route.
+`pf workflows show <lane|lane-dir> [--cwd <dir>]` prints `header`, `files`
+and `pin` as JSON. Use a name to inspect the lane selected for the
+workspace, or a path like `./demo` to inspect a directory offline. `files`
+maps `LANE.md` and each referenced brief to its text. The pin identifies
+the source, name, version and content hash. An unreadable or invalid lane
+exits 1; use `validate` for a report covering several directories.
 
-### `pf workflows check` — the authoring lint of a custom lane
+### `pf workflows check` — validate one lane
 
-`pf [--json] workflows check <lane-dir> [--scenarios <dir>] [--cwd <dir>]`
-lints one lane directory with the authoring rules (`profile: authoring`):
-rules stricter than the workflow contract for a lane written for a
-workspace, which only lint — no lane's load or claim changes. Its codes
-(`WFL-*`) are outside the contract. A lane the loader refuses is one
-`WFL-100` and no other rule runs; a lane of the previous contract, which
-loads through its adapter, is one `WFL-101` warning per adapter note. The
-rules: the rewind bound
-`max_rewinds` puts on the longest rewind range (`WFL-140`), overlapping
-rewind ranges (`WFL-141`), a gate without `on_fail` (`WFL-142`), `on_fail`
-under `max_rewinds: 0` (`WFL-143`); a lane whose every step may be skipped
-(`WFL-150`); the test scenarios (`--scenarios`, else the lane's `tests/`)
-— each a valid scenario of the lane (`WFL-163`) and, on a lane that
-requires acceptance, each criterion of its work item naming a first-round
-step of the lane as its carrier (`WFL-160`, `WFL-161`, `WFL-162`; no
-scenario at all is `WFL-164`); a step that resolves on this machine to
-placeholder models only or to no model at all — through the host
-default chain (the Host `[step_tiers]` `default` row), the `--cwd`
-workspace's yaml for each of its projects, or a lane list of real models
-(`WFL-170`; a configuration that does not load, `WFL-171`); a lane or
-step that still declares the retired `defaults.tiers` or `model_tier`
-(`WFL-172`, a warning: accepted and never read, polyforge#316); `exclusive`
-(`WFL-180`);
-the epic keys a custom lane may not declare (`WFL-190`), a step without
-`budget.wall_minutes` (`WFL-191`), a file outside the authoring layout —
-`workflow.yaml`, `README.md`, `steps/*.md`, `skills/*.md`,
-`fragments/*.md`, `tests/*.yaml`, `scripts/*.py` (`WFL-192`) —, a symlink
-(`WFL-193`), a script no step references (`WFL-194`) and a lane's own
-definition overriding the shared one (`WFL-195`). `--json` emits
-validate's document plus `profile` and, per lane, `scenarios` and
-`review`, each finding carrying `severity` (`error`, `warning`, `info`)
-and `rule`: `{ok, contract, profile, workspace?, lanes: [{name, dir,
-source?, ok, errors: [{code, file, line?, path?, message, severity,
-rule}], review, scenarios}]}`. `review` is the list a person reads before
-the lane is published: every script under `scripts/` (`kind: script`,
-`path`, `sha256`, `size`, `referenced_by`: each step naming it in its
-skill's `commands`, a `*_proof.command`, its definition or its skill text)
-and every high-risk key (`kind: key`: `hub.verbs`, `hub.attrs`,
-`resources.locks`, `exclusive`, `landing_lock`, `human_mergeable`,
-`waivable`, `fast_check_proof.command`, `facts_proof.command`, and an
-`access` value looser than the built-in default — `access.network: open`,
-one per step it applies to, at the layer declaring it (the step's own
-`access`, else `defaults.access`) —, with its file:line, YAML path and
-value). An error-level finding exits 1; a
-directory that is no lane exits 1 with no document. It reads files only
-and runs no lane script.
-
-### `pf workflows simulate` — run a lane's test scenarios
-
-`pf workflows simulate <lane-dir> [--scenario <file|dir>] [--auto]` runs
-test scenarios on one lane directory (judged like validate judges it; a
-lane that does not load exits 1 with no document) and prints one JSON
-document (with or without `--json`). `--scenario` names a scenario file
-or a directory of them (`*.yaml`, by name); `--auto` adds the generated
-scenarios — all green, each gate failing once, each gate with `on_fail`
-failing until the rewind budget is spent (the fail parks the work item), each skippable step skipped, each human-mergeable step done by a
-person (`by: human`); at least one of the two is required. Each scenario
-runs through the real execution driver over in-process stub steps in a
-temporary capsule removed afterwards: no daemon starts, no aihub is
-reached, no repository is touched, and no lane script, proof or command
-runs — a step's result is the scenario's word, done when it says nothing.
-The `pf step handoff` rules the daemon applies are kept: a fail is a
-gate's, a fail on a spent rewind budget parks the run (`blocked`), a waive is a
-waivable gate's. The document is `{ok, contract, lane, dir, source,
-scenarios: [{name, file, auto, ok, error, final, steps, rewinds,
-timeline, expect, mismatches}]}`: `final` is `completed`, `failed_gate`,
-`cancelled`, `blocked` or `limit` (200 dispatches or 30 s without a
-stop); `timeline` is the run's record — `step_start`, `handoff` (a
-`blocked` one names its `park`: `human-gate` for a step a person does,
-`by: human`), `rewind`, `landing_lock`, `skipped`, `wrap`, `stop`. A fail on a spent
-rewind budget rewinds once more and stops the run `blocked`. A scenario is
-invalid when it names a step the lane lacks, a fail on a non-gate, a skip,
-`by` or param the step does not declare, or an unknown key. A scenario that is invalid, hits a bound
-or whose `expect` does not hold fails, and the verb exits 1 with the
-document printed. The scenario format is the [bundle-authoring
-chapter](../bundles.md#checking-and-simulating-a-custom-lane)'s. It adds
-no daemon or aihub route; a step agent is refused it like every management
-verb.
+`pf [--json] workflows check <lane-dir> [--cwd <dir>]` uses the same
+format checks as `validate` and takes exactly one directory. It does not
+execute the lane or predict its decisions. See [Checking a custom lane](../bundles.md#checking-a-custom-lane).
 
 ## `pf aihub init` — the local initialization entry
 

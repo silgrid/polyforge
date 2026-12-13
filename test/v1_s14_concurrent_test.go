@@ -1,48 +1,29 @@
+// carries: apps/station/src/engine/watch.ts, apps/station/src/engine/connect.ts, packages/execution/src/guard/*, packages/session/index.ts
+
 package test
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 )
 
-// v1_s14: two work items run concurrently on one driver-pinned daemon.
-// Each keeps its own capsule, its own execution state and its own
-// server-side session and chain; neither driver sees the other's
-// identity, and both complete and close cleanly. The isolation pins:
-// execution.json names its own work item and its own step table, the
-// archived envelopes carry their own wi_id, the sealed chains never
-// cross, the spawn journals carry distinct session handles (T8), and the
-// hub's public session audit blocks name two DIFFERENT fingerprints
-// while both run (T8 — session isolation is per-WI, m4).
-func TestV1S14ConcurrentTwoWI(t *testing.T) {
+func TestConcurrentTwoWI(t *testing.T) {
 	inst := newV1Install(t)
-	wiA := inst.newWI(t, "s14: concurrent member A", envelopeMicro(), nil)
-	wiB := inst.newWI(t, "s14: concurrent member B", envelopeMicro(), nil)
+	wiA := inst.newWI(t, "concurrent member A", nil, nil)
+	wiB := inst.newWI(t, "concurrent member B", nil, nil)
+	d := newSessionDaemon(t, inst)
 
-	d := newV1Daemon(t, inst)
-
-	// The concurrency proof is a hold, not a race: each member's first
-	// step (fix) parks inside a scripted command until the test releases
-	// it, so neither driver can finish — and leave the window — before
-	// the other has gone live. A free run overlaps for only ~0.2 s under
-	// load (each claim snapshots the lane's _shared tree into its
-	// capsule, so B's job starts ~0.8 s after A's ~0.95 s run began),
-	// which a 100 ms status poll missed about a third of the time.
-	// Serialized drivers fail it outright: while the first member is
-	// held, the second never reaches its first step.
+	// A serialized runner can never reach both markers before release.
 	hold := t.TempDir()
 	release := filepath.Join(hold, "release")
-	// Registered after newV1Daemon, so it runs before the daemon stops:
-	// a red run frees its holders instead of leaving them to the bound.
 	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o644) })
-	inst.setPlan(t, wiA, s14HeldMicro(hold, wiA))
-	inst.setPlan(t, wiB, s14HeldMicro(hold, wiB))
+	hostSessionPlan(t, inst, wiA, s14HeldMicro(hold, wiA))
+	hostSessionPlan(t, inst, wiB, s14HeldMicro(hold, wiB))
 	heldA, heldB := filepath.Join(hold, wiA+".held"), filepath.Join(hold, wiB+".held")
 	exists := func(p string) bool { _, err := os.Stat(p); return err == nil }
 
@@ -50,10 +31,6 @@ func TestV1S14ConcurrentTwoWI(t *testing.T) {
 	d.pf(t, "submit", wiA)
 	d.pf(t, "submit", wiB)
 
-	// Both drivers are live at the same time (the concurrency cap is 4):
-	// both step processes sit inside their first step at once. Neither
-	// can leave it before the release below, so this observation cannot
-	// be missed by the poll interval.
 	jobState := func() string {
 		var parts []string
 		for _, j := range d.status(t).Jobs {
@@ -62,12 +39,9 @@ func TestV1S14ConcurrentTwoWI(t *testing.T) {
 		return strings.Join(parts, " ")
 	}
 	waitDeadline(t, 30*time.Second, func() string {
-		return fmt.Sprintf("the two drivers never ran concurrently: both first steps are held until release, yet A held=%v B held=%v (jobs: %s)",
+		return fmt.Sprintf("the two steps never ran concurrently: A held=%v B held=%v (jobs: %s)",
 			exists(heldA), exists(heldB), jobState())
 	}, func() bool { return exists(heldA) && exists(heldB) })
-	// While both are held, the status face shows two running jobs, each
-	// with a spawned step process (the spawn journal is the step-process
-	// ledger — the driver lane carries no agent pid on the status face).
 	waitDeadline(t, 10*time.Second, func() string {
 		return "both members are held mid-step, yet the status face does not show both jobs running (jobs: " + jobState() + ")"
 	}, func() bool {
@@ -78,11 +52,18 @@ func TestV1S14ConcurrentTwoWI(t *testing.T) {
 		}
 		return a && b
 	})
-	waitSpawnCount(t, d, wiA, 1, 30*time.Second)
-	waitSpawnCount(t, d, wiB, 1, 30*time.Second)
+	for _, wi := range []string{wiA, wiB} {
+		waitUntil(t, 30*time.Second, wi+": missing first spawn", func() bool {
+			for _, row := range fakeJournal(t, hostCapsule(d, wi)) {
+				if row["type"] == "spawn" && row["wi"] == wi {
+					return true
+				}
+			}
+			return false
+		})
+	}
 
-	// T8: while both run, the hub names two DISTINCT session
-	// fingerprints — per-WI session isolation on the public audit block.
+	// The public Hub audit block and the local step sessions are distinct identities.
 	sessA := inst.sessionOf(t, wiA)
 	sessB := inst.sessionOf(t, wiB)
 	if sessA.Fingerprint == "" || sessB.Fingerprint == "" {
@@ -95,75 +76,57 @@ func TestV1S14ConcurrentTwoWI(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Each watch snapshot shows its own step table, never the peer's.
-	hasSteps := func(wi string) bool {
-		x := d.watch(t, wi).Execution
-		_, fix := x.Steps["fix"]
-		_, review := x.Steps["review"]
-		return fix && review
+	for _, wi := range []string{wiA, wiB} {
+		waitUntil(t, 30*time.Second, wi+": steps never showed", func() bool {
+			s := d.watch(t, wi)
+			_, fix := s.Execution.Steps["fix"]
+			_, review := s.Execution.Steps["review"]
+			return s.WorkItem == wi && len(s.Execution.Steps) == 2 && fix && review
+		})
 	}
-	waitUntil(t, 30*time.Second, "A's steps never showed", func() bool { return hasSteps(wiA) })
-	waitUntil(t, 30*time.Second, "B's steps never showed", func() bool { return hasSteps(wiB) })
-	if s := d.watch(t, wiA); s.WorkItem != wiA {
-		t.Fatalf("watch snapshot of A names %q", s.WorkItem)
-	}
-	if s := d.watch(t, wiB); len(s.Execution.Steps) != 2 {
-		t.Fatalf("watch snapshot of B crossed streams: %+v", s.Execution.Steps)
-	}
-
-	// Both complete and close cleanly (the driver's completed exit is the
-	// wrap signal).
 	inst.waitWIStatus(t, wiA, "done", 90*time.Second)
 	inst.waitWIStatus(t, wiB, "done", 90*time.Second)
 
-	// The execution faces are independent: each workflow completed with
-	// its own step table and its own archived envelopes, never the
-	// peer's identity anywhere.
-	for _, wi := range []string{wiA, wiB} {
-		waitWorkflowStatus(t, d, wi, "completed", 30*time.Second)
-		x := readExecution(t, d.capsuleDir(wi))
-		if len(x.Steps) != 2 {
-			t.Fatalf("%s: step table crossed streams: %v", wi, x.Steps)
+	owners := make(map[string]string)
+	for wi, peer := range map[string]string{wiA: wiB, wiB: wiA} {
+		sessions := checkSessionRun(t, d, wi)
+		spawns := 0
+		for _, row := range fakeJournal(t, hostCapsule(d, wi)) {
+			if row["type"] != "spawn" {
+				continue
+			}
+			spawns++
+			handle, _ := row["handle"].(string)
+			if row["wi"] != wi || handle == "" || sessions[handle] == "" || owners[handle] != "" {
+				t.Fatalf("%s: crossed or missing session handle %q, previous owner %s", wi, handle, owners[handle])
+			}
+			if _, exists := row["session_id"]; exists {
+				t.Fatal("the capsule must not carry a session_id in the spawn journal")
+			}
+			// The session in the handoff must have received this ticket's step brief.
+			prompt, err := os.ReadFile(filepath.Join(hostCapsule(d, wi), "logs", fmt.Sprintf("fakepi-prompt-%.0f.txt", row["spawn_n"])))
+			prefix := fmt.Sprintf("Language: English.\n\n%s · %s@%.0f\n\n", wi, sessions[handle], row["spawn_n"])
+			if err != nil || !strings.HasPrefix(string(prompt), prefix) || strings.Contains(string(prompt), peer) {
+				t.Fatalf("%s: wrong brief for %s session %s (%v)", wi, sessions[handle], handle, err)
+			}
+			owners[handle] = wi
 		}
-		if h := acceptedHandoff(t, d.capsuleDir(wi), "fix", 1); h.Handoff.Status != stepcall.StatusDone {
-			t.Fatalf("%s: fix handed off %s, want done", wi, h.Handoff.Status)
-		}
-		doc, err := os.ReadFile(filepath.Join(d.capsuleDir(wi), "artifacts", "handoff.md"))
-		if err != nil || !strings.Contains(string(doc), "`"+wi+"`") {
-			t.Fatalf("%s: its handoff.md does not name it (%v)", wi, err)
-		}
-		exec := inst.bareFileAtMain(t, wi, "runtime-state/execution.json")
-		if !strings.Contains(exec, wi) {
-			t.Fatalf("chain of %s carries foreign state:\n%s", wi, exec)
-		}
-		if strings.Contains(exec, wiA) && wi != wiA {
-			t.Fatalf("chain of %s carries A's state:\n%s", wi, exec)
+		if spawns != 2 {
+			t.Fatalf("%s: got %d spawns, want fix and review", wi, spawns)
 		}
 		if inst.bareCommitCount(t, wi) == 0 {
-			t.Fatalf("%s sealed an empty chain", wi)
+			t.Errorf("%s sealed an empty chain", wi)
+			continue
 		}
-	}
-
-	// The two capsules' spawn journals carry distinct PUBLIC session
-	// handles (v1.5: the v1 synthetic "session_id" value is deleted from
-	// the journal — B3, the secret-class name must never land in the
-	// capsule; the handle is the fingerprint).
-	sa := spawnJournal(t, d.capsuleDir(wiA))
-	sb := spawnJournal(t, d.capsuleDir(wiB))
-	if len(sa) == 0 || len(sb) == 0 {
-		t.Fatal("spawn journals missing")
-	}
-	if sa[0]["session_handle"] == sb[0]["session_handle"] {
-		t.Fatalf("the two capsules share a session handle: %v", sa[0]["session_handle"])
-	}
-	if sa[0]["session_id"] != nil || sb[0]["session_id"] != nil {
-		t.Fatal("the spawn journal still carries a session_id value (B3: the secret-class name must never ride the capsule)")
+		chain := inst.bareFileAtMain(t, wi, "run.json")
+		var run struct{ WI, Status string }
+		if json.Unmarshal([]byte(chain), &run) != nil || run.WI != wi || run.Status != "done" || strings.Contains(chain, peer) {
+			t.Errorf("chain of %s carries foreign or unfinished state", wi)
+		}
 	}
 }
 
-// s14HeldMicro is envelopeMicro with the first step (fix) held: its
-// scripted command marks <hold>/<wi>.held, then waits for <hold>/release.
-// The wait is bounded (60 s) so a red run never leaves a waiter behind.
+// The bounded wait frees even a waiter whose test process died.
 func s14HeldMicro(hold, wi string) []map[string]any {
 	held := shellQuote(filepath.Join(hold, wi+".held"))
 	release := shellQuote(filepath.Join(hold, "release"))

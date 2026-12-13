@@ -216,7 +216,7 @@ func w11Sign(method, path string, body []byte, ts int64, machine string, key ed2
 // ---------------------------------------------------------------------------
 // W11-S1: identity binding, launcher/operator and supersession.
 
-func TestW11MachineRegistrationBindsIdentityAndSupersedes(t *testing.T) {
+func TestMachineRegistrationBindsIdentityAndSupersedes(t *testing.T) {
 	inst := newV1Install(t)
 	pkA, privA := w11Key(t, 0x11)
 	pkB, privB := w11Key(t, 0x22)
@@ -279,7 +279,7 @@ func TestW11MachineRegistrationBindsIdentityAndSupersedes(t *testing.T) {
 // ---------------------------------------------------------------------------
 // W11-S2: admin-only rekey.
 
-func TestW11MachineRekeyIsAdminOnly(t *testing.T) {
+func TestMachineRekeyIsAdminOnly(t *testing.T) {
 	inst := newV1Install(t)
 	pkOld, privOld := w11Key(t, 0x33)
 	pkNew, _ := w11Key(t, 0x44)
@@ -318,7 +318,7 @@ func TestW11MachineRekeyIsAdminOnly(t *testing.T) {
 // ---------------------------------------------------------------------------
 // W11-S3: signed machine face — accept, replay, stale, unsigned, mismatch.
 
-func TestW11SignedMachineFaceRejectsReplayAndStale(t *testing.T) {
+func TestSignedMachineFaceRejectsReplayAndStale(t *testing.T) {
 	inst := newV1Install(t)
 	pk, priv := w11Key(t, 0x55)
 	w11Heartbeat(t, inst.client, map[string]any{
@@ -376,13 +376,15 @@ func TestW11SignedMachineFaceRejectsReplayAndStale(t *testing.T) {
 // ---------------------------------------------------------------------------
 // W11-S4: remote progress query through the real relay.
 
-func TestW11RemoteProgressQueryRelaysSnapshot(t *testing.T) {
+func TestRemoteProgressQueryRelaysSnapshot(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "w11 remote progress", []map[string]any{
 		{"do": "envelope", "id": "fix", "park": true},
 	}, nil)
 
-	holder := newV1Daemon(t, inst, optAuto(), optMachineID("w11-holder"))
+	prepareSessionPlan(t, inst, wi)
+	t.Cleanup(func() { killOrphans(wi) })
+	holder := newSessionDaemon(t, inst, optAuto(), optMachineID("w11-holder"))
 	holder.start()
 	waitUntil(t, 120*time.Second, "WI held running/blocked by the holder", func() bool {
 		st := inst.wiStatus(t, wi)
@@ -397,9 +399,13 @@ func TestW11RemoteProgressQueryRelaysSnapshot(t *testing.T) {
 	// no step now vs running / fix a few ms later). Park is a silent live
 	// wedge: wait for the fake agent's park record and for the event
 	// sequence to stop moving, then both samples see the same stable step.
-	waitStepStatus(t, holder, wi, "fix", "in_progress", 90*time.Second)
+	dir := lifecycleDir(holder, wi)
+	waitUntil(t, 90*time.Second, "holder running fix", func() bool {
+		run := lifecycleState(t, dir)
+		return run.Status == "active" && run.Step == "fix" && run.Awaiting == "session" && run.Session != ""
+	})
 	waitUntil(t, 30*time.Second, "the fake agent never parked at fix", func() bool {
-		for _, rec := range fakeJournal(t, holder.capsuleDir(wi)) {
+		for _, rec := range fakeJournal(t, dir) {
 			if rec["type"] == "park" && rec["step"] == "fix" {
 				return true
 			}
@@ -419,7 +425,7 @@ func TestW11RemoteProgressQueryRelaysSnapshot(t *testing.T) {
 		return time.Since(quietSince) >= 1500*time.Millisecond
 	})
 
-	caller := newV1Daemon(t, inst, optMachineID("w11-caller"))
+	caller := newSessionDaemon(t, inst, optMachineID("w11-caller"))
 	caller.start()
 
 	out := caller.pf(t, "watch", wi, "--once", "--json")
@@ -448,10 +454,10 @@ func TestW11RemoteProgressQueryRelaysSnapshot(t *testing.T) {
 			t.Fatalf("remote %s = %v, local %v", field, remote[field], local[field])
 		}
 	}
-	if got, want := w11Nested(remote, "execution", "current_step"), w11Nested(local, "execution", "current_step"); got != want {
+	if got, want := w11Nested(remote, "execution", "current_step"), w11Nested(local, "execution", "current_step"); got != want || got != "fix" {
 		t.Fatalf("remote step = %v, local %v", got, want)
 	}
-	if got, want := w11Nested(remote, "job", "status"), w11Nested(local, "job", "status"); got != want {
+	if got, want := w11Nested(remote, "job", "status"), w11Nested(local, "job", "status"); got != want || got != "active" {
 		t.Fatalf("remote job status = %v, local %v", got, want)
 	}
 	if job, ok := w11Nested(remote, "job").(map[string]any); ok {
@@ -537,7 +543,7 @@ func w11ShapeMatches(path string, remote, local any) error {
 // ---------------------------------------------------------------------------
 // W11-S5: 1:1 conversation, permanent bounded paginated history.
 
-func TestW11MessagingConversationAndHistory(t *testing.T) {
+func TestMessagingConversationAndHistory(t *testing.T) {
 	inst := newV1Install(t)
 	uid1, key1 := w11MintKey(t, inst, "w11-u1")
 	uid2, key2 := w11MintKey(t, inst, "w11-u2")
@@ -612,7 +618,7 @@ func TestW11MessagingConversationAndHistory(t *testing.T) {
 // ---------------------------------------------------------------------------
 // W11-S6: guards (secret, visibility, addressing, bulk, flood) + CLI verbs.
 
-func TestW11MessagingGuardsAndCLI(t *testing.T) {
+func TestMessagingGuardsAndCLI(t *testing.T) {
 	inst := newV1Install(t)
 	_, key1 := w11MintKey(t, inst, "w11-g1")
 	uid2, _ := w11MintKey(t, inst, "w11-g2")

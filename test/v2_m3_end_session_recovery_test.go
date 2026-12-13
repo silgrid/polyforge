@@ -22,8 +22,8 @@ import (
 //     old holder is fenced because its secret no longer matches), and
 //  2. any daemon claims it normally; the claim restores progress from the
 //     aihub capsule revision chain (prepareCapsule clone + the
-//     refs/pf-task carrier lane for task repos) and the driver continues
-//     from execution.json's current step.
+//     refs/pf-task carrier lane for task repos) and the project resumes
+//     from the guard's interrupted round.
 //
 // This scenario is the acceptance oracle of that claim: daemon A runs the
 // WI through its first step (fix, which commits to a task repo) and is
@@ -42,68 +42,64 @@ import (
 //   - A restarting later neither resurrects nor double-runs the WI: its
 //     restart session verify sees the session is no longer its own and
 //     releases (kill tree, quarantine, session_released, no hub change).
-func TestV2M3EndSessionRecovery(t *testing.T) {
+func TestEndSessionRecovery(t *testing.T) {
 	inst, remote := newV1InstallTaskRepo(t)
 	wi := inst.newWI(t, "m3: end-session + normal claim resumes from the chain",
 		[]map[string]any{
 			{"do": "envelope", "id": "fix", "outcome": "completed",
-				"name": "demo-src", "origin": remote.url},
+				"run": []string{`cd repos/demo-src && echo "$PF_WI_ID" >work.txt && git add work.txt && git -c user.name=fixture -c user.email=fixture@example.invalid commit -m work`}},
 			// Daemon A parks alive on the second step (the stuck holder).
 			{"do": "envelope", "id": "review", "park": true},
 		}, nil)
 	t.Cleanup(func() { killOrphans(wi) })
 
-	daemonA := newV1Daemon(t, inst, optMachineID("m-e2e-a"))
-	daemonA.start()
-	daemonA.pf(t, "submit", wi)
+	daemonA := newSessionDaemon(t, inst, optMachineID("m-e2e-a"))
+	capA := submitSessionPlan(t, daemonA, wi)
 
 	// A: the first step done, the second dispatched and parked.
-	waitStepStatus(t, daemonA, wi, "fix", "done", 90*time.Second)
-	waitStepStatus(t, daemonA, wi, "review", "in_progress", 60*time.Second)
+	waitUntil(t, 90*time.Second, "fix never handed off", func() bool {
+		return fixCompleted(t, capA)
+	})
+	waitReviewRound(t, capA, 3)
 	waitUntil(t, 30*time.Second, "A's step never parked", func() bool {
-		for _, rec := range fakeJournal(t, daemonA.capsuleDir(wi)) {
-			if rec["type"] == "park" && rec["step"] == "review" {
+		for _, rec := range fakeJournal(t, capA) {
+			if rec["type"] == "park" && rec["step"] == "review" && rec["spawn_n"] == float64(3) {
 				return true
 			}
 		}
 		return false
 	})
-	repoA := filepath.Join(daemonA.capsuleDir(wi), "repos", "demo-src")
+	repoA := filepath.Join(capA, "repos", "demo-src")
 	codeHead := strings.TrimSpace(gitRun(t, repoA, "rev-parse", "HEAD"))
 	if codeHead == remote.head {
 		t.Fatalf("the fix step left no task-repo commit (HEAD %s == origin %s)", codeHead, remote.head)
 	}
-	preSpawns := len(spawnJournal(t, daemonA.capsuleDir(wi)))
+	preSpawns := claimDispatchCount(t, capA)
 	if preSpawns != 2 {
 		t.Fatalf("daemon A dispatched %d step processes, want 2", preSpawns)
 	}
 
-	// Everything A did must have REACHED aihub before the crash: the
-	// carrier ref (task-repo commit), the execution state (fix done, second
-	// step in flight) and the spawn journal. This is the premise of the
-	// whole recovery path — recovery restores only what aihub holds.
+	// The takeover can recover only what the hub holds: both the task
+	// carrier and A's complete run, dispatch and handoff records.
 	waitUntil(t, 60*time.Second, "A's work never fully reached aihub", func() bool {
 		ref := exec.Command("git", "--git-dir", inst.bareRepo(wi), "rev-parse", "--verify", "-q", "refs/pf-task/demo-src")
 		out, err := ref.Output()
 		if err != nil || strings.TrimSpace(string(out)) != codeHead {
 			return false
 		}
-		if inst.bareCommitCount(t, wi) == 0 || !inst.bareHasPath(t, wi, "runtime-state/execution.json") {
+		if inst.bareCommitCount(t, wi) == 0 {
 			return false
 		}
-		var x executionView
-		if json.Unmarshal([]byte(inst.bareFileAtMain(t, wi, "runtime-state/execution.json")), &x) != nil {
-			return false
+		for _, file := range []string{"run.json", "ledger.jsonl", "handoffs.jsonl"} {
+			local, err := os.ReadFile(filepath.Join(capA, file))
+			if err != nil || !inst.bareHasPath(t, wi, file) || inst.bareFileAtMain(t, wi, file) != string(local) {
+				return false
+			}
 		}
-		fix, ver := x.Steps["fix"], x.Steps["review"]
-		if fix == nil || fix.Status != "done" || ver == nil || ver.Status != "in_progress" {
-			return false
-		}
-		return strings.Count(inst.bareFileAtMain(t, wi, "runtime-state/spawn-journal.jsonl"), "\n") >= 2
+		return true
 	})
 
-	// A's secret (state.json is the one place it lives) and the fencing
-	// baseline: the credential works while A holds the session.
+	// Establish the fencing baseline while A still holds the session.
 	sessA := inst.sessionOf(t, wi)
 	oldSecret := persistedSecret(t, daemonA, wi)
 	if fp := api.SessionFingerprint(oldSecret); fp != sessA.Fingerprint {
@@ -130,11 +126,8 @@ func TestV2M3EndSessionRecovery(t *testing.T) {
 	// holder at all).
 	assertStaleWritesRejected(t, inst, wi, oldSecret, "")
 
-	// The plan B follows. Spawn ordinals are chain-wide (B re-seeds its
-	// derivation counter from the cloned spawn journal: its first
-	// dispatch is #3): #3 re-runs the interrupted review step and
-	// parks on it (the last step) so the WI stays held by B while A
-	// restarts below.
+	// Keep review parked on B while A restarts. The decision after fix
+	// consumed a round, so the third dispatch must be review@4.
 	inst.setPlan(t, wi, []map[string]any{
 		{"do": "envelope", "id": "fix", "outcome": "completed"},
 		{"do": "envelope", "id": "review", "park": true},
@@ -142,7 +135,8 @@ func TestV2M3EndSessionRecovery(t *testing.T) {
 	})
 
 	// Daemon B: another machine, another data dir, a PLAIN claim.
-	daemonB := newV1Daemon(t, inst, optMachineID("m-e2e-b"))
+	prepareSessionPlan(t, inst, wi)
+	daemonB := newSessionDaemon(t, inst, optMachineID("m-e2e-b"))
 	daemonB.start()
 	pf468Primary(t, inst, "m-e2e-b")
 	daemonB.pf(t, "submit", wi)
@@ -156,44 +150,21 @@ func TestV2M3EndSessionRecovery(t *testing.T) {
 	}
 
 	// B resumed at the interrupted step (the last one) and parks on it.
-	waitStepStatus(t, daemonB, wi, "review", "in_progress", 60*time.Second)
-	capB := daemonB.capsuleDir(wi)
+	capB := hostCapsule(daemonB, wi)
+	waitReviewRound(t, capB, 4)
 	waitUntil(t, 30*time.Second, "B's review never parked", func() bool {
 		for _, rec := range fakeJournal(t, capB) {
-			if n, _ := rec["spawn_n"].(float64); rec["type"] == "park" && int(n) > preSpawns {
+			if rec["type"] == "park" && rec["step"] == "review" && rec["spawn_n"] == float64(4) {
 				return true
 			}
 		}
 		return false
 	})
-	// fakepi's journal rides the chain, so B's capsule carries whatever
-	// prefix of A's records had been pushed when A was killed (the
-	// journal under logs/ is not part of the synced premise above, so
-	// its length is NOT A's local length). B's OWN envelope writes are
-	// told apart by the capsule path they record: A's name A's capsule.
-	var stepsRun []string
-	for _, rec := range fakeJournal(t, capB) {
-		if p, _ := rec["path"].(string); rec["type"] == "envelope" && strings.HasPrefix(p, capB+string(filepath.Separator)) {
-			stepsRun = append(stepsRun, rec["step"].(string))
-		}
-		// B's parked step writes no envelope: its park record (spawn
-		// ordinal past A's) marks the step B ran.
-		if n, _ := rec["spawn_n"].(float64); rec["type"] == "park" && int(n) > preSpawns {
-			stepsRun = append(stepsRun, rec["step"].(string))
-		}
+	if !fixCompleted(t, capB) || len(boundaryStarts(t, capB, "fix")) != 1 || len(boundaryStarts(t, capB, "review")) != 2 {
+		t.Fatalf("B did not resume at review: %+v", boundaryLedger(t, capB))
 	}
-	if len(stepsRun) == 0 || contains(stepsRun, "fix") {
-		t.Fatalf("B re-ran a completed step or ran nothing: B's envelope writes %v", stepsRun)
-	}
-	if stepsRun[0] != "review" {
-		t.Fatalf("B did not resume at the interrupted step: %v", stepsRun)
-	}
-	x := readExecution(t, capB)
-	if x.CurrentStep != "review" || x.Steps["fix"].Status != "done" {
-		t.Fatalf("B's execution state wrong: %s (current %s)", execDigest(x), x.CurrentStep)
-	}
-	if n := len(spawnJournal(t, capB)); n != preSpawns+1 {
-		t.Fatalf("B's spawn journal holds %d dispatches, want %d (A's 2 + the re-run review)", n, preSpawns+1)
+	if n := claimDispatchCount(t, capB); n != preSpawns+1 {
+		t.Fatalf("B's ledger holds %d dispatches, want %d (A's 2 + the re-run review)", n, preSpawns+1)
 	}
 
 	// A's task-repo commit, carried through aihub, is in B's clone.
@@ -217,19 +188,23 @@ func TestV2M3EndSessionRecovery(t *testing.T) {
 	if len(stepPIDsBefore) == 0 {
 		t.Fatal("B's parked review step has no live process to protect")
 	}
-	spawnsAtRelease := len(spawnJournal(t, capB))
+	spawnsAtRelease := claimDispatchCount(t, capB)
 
 	// A restarts later: its restart session verify sees the WI is held by
 	// another session and releases — no resurrection, no double-run, no
 	// hub transition, the capsule quarantined.
-	daemonA2 := &v1Daemon{
-		t: t, inst: inst, sock: daemonA.sock, dataDir: daemonA.dataDir, workspace: daemonA.workspace,
-		machineID: daemonA.machineID, extraArgs: daemonA.extraArgs,
-		logPath: filepath.Join(t.TempDir(), "daemonA2.log"),
-	}
-	t.Cleanup(func() { daemonA2.stop() })
-	daemonA2.start()
-	waitForEvent(t, daemonA2, wi, "session_released", 30*time.Second)
+	daemonA2 := restartSameDaemon(t, daemonA, "daemonA2.log")
+	waitUntil(t, 30*time.Second, "A never released its stale session", func() bool {
+		snap, err := daemonA2.watchOf(wi)
+		if err == nil && snap.WorkItem == wi {
+			for _, event := range snap.Events {
+				if event.Kind == "session_released" {
+					return true
+				}
+			}
+		}
+		return false
+	})
 	for _, j := range daemonA2.status(t).Jobs {
 		if j.WorkItemID == wi {
 			t.Fatalf("restarted daemon A still holds a job for %s", wi)
@@ -247,46 +222,71 @@ func TestV2M3EndSessionRecovery(t *testing.T) {
 		t.Fatalf("A's restart touched B's session: %+v", s)
 	}
 	quarantined := false
-	ents, _ := os.ReadDir(filepath.Join(daemonA.workspace, "capsules"))
+	ents, _ := os.ReadDir(filepath.Dir(capA))
 	for _, e := range ents {
-		if strings.HasPrefix(e.Name(), wiPathName(t, inst, wi)+".quarantined.") {
+		if strings.HasPrefix(e.Name(), wi+".quarantined.") {
 			quarantined = true
 		}
 	}
-	if !quarantined {
+	if _, err := os.Stat(capA); !quarantined || !os.IsNotExist(err) {
 		t.Fatal("A's stale capsule was not quarantined")
 	}
 	// No double-run: B's chain-wide dispatch count did not move.
 	time.Sleep(2 * time.Second)
-	if n := len(spawnJournal(t, capB)); n != spawnsAtRelease {
+	if pids := daemonStepPIDs(wi, "m-e2e-a"); len(pids) != 0 {
+		t.Fatalf("released daemon A still has step processes: %v", pids)
+	}
+	if n := claimDispatchCount(t, capB); n != spawnsAtRelease {
 		t.Fatalf("a dispatch appeared after A's restart: %d, want %d", n, spawnsAtRelease)
 	}
 }
 
-// persistedSecret reads daemon d's session secret for wi out of its
-// runtime-state.json.
+func claimDispatchCount(t *testing.T, dir string) int {
+	t.Helper()
+	n := 0
+	for _, change := range boundaryLedger(t, dir) {
+		if change.Kind == "step.started" {
+			n++
+		}
+	}
+	return n
+}
+
+func fixCompleted(t *testing.T, dir string) bool {
+	t.Helper()
+	type handoff struct {
+		Step, Status, Session string
+		Round                 int
+	}
+	rows := committedRows[handoff](t, filepath.Join(dir, "handoffs.jsonl"))
+	if len(rows) != 1 || rows[0].Step != "fix" || rows[0].Status != "done" || rows[0].Round != 1 {
+		return false
+	}
+	ledger := boundaryLedger(t, dir)
+	return len(ledger) >= 3 && ledger[1].Kind == "step.started" && ledger[1].Step == "fix" && ledger[1].Session == rows[0].Session &&
+		ledger[2].Kind == "step.handed_off" && ledger[2].Session == rows[0].Session
+}
+
+func waitReviewRound(t *testing.T, dir string, round int) {
+	t.Helper()
+	waitDeadline(t, 60*time.Second, func() string {
+		return "review not in progress at round " + strconv.Itoa(round) + "; guard status=" + boundaryStatus(t, dir)
+	}, func() bool {
+		var run struct {
+			Status, Step, Awaiting, Session string
+			Round                           int
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "run.json"))
+		return err == nil && json.Unmarshal(data, &run) == nil && run.Status == "active" && run.Awaiting == "session" &&
+			run.Session != "" && run.Step == "review" && run.Round == round
+	})
+}
+
 func persistedSecret(t *testing.T, d *v1Daemon, wi string) string {
 	t.Helper()
 	var secret string
 	waitUntil(t, 15*time.Second, "daemon never persisted its session secret", func() bool {
-		raw, err := os.ReadFile(filepath.Join(d.dataDir, "cells", "default", "runtime-state.json"))
-		if err != nil {
-			return false
-		}
-		var st struct {
-			Jobs []struct {
-				WorkItemID string `json:"work_item_id"`
-				SessionID  string `json:"session_id"`
-			} `json:"jobs"`
-		}
-		if json.Unmarshal(raw, &st) != nil {
-			return false
-		}
-		for _, j := range st.Jobs {
-			if j.WorkItemID == wi {
-				secret = j.SessionID
-			}
-		}
+		secret = claimIntent(t, d, wi)
 		return secret != ""
 	})
 	return secret

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Plan } from '../../../settings/src/index.ts';
-import { unknownProfileDetail } from '../../src/config/cellcfg.ts';
+import { unknownProfileDetail } from '@polyforge/settings';
 import type { Claims } from '../../../identity/src/index.ts';
 import { Router } from '@polyforge/identity';
 import { PfError } from '@polyforge/kernel';
@@ -98,6 +98,7 @@ test('a step or task token on a Host write row, the /aihub proxy or a Cell confi
     ['GET', '/profiles', undefined],
     ['POST', '/profiles', { profile: 'second' }],
     ['POST', '/profiles/second/verify-key', { api_key: 'k-x' }],
+    ['POST', '/profiles/second/prepare-server', { server: 'http://other.test' }],
     ['POST', '/config/reload', undefined],
     ['GET', '/aihub/api/v1/work-items', undefined],
     ['POST', '/aihub/api/v1/memories', { type: 'session' }],
@@ -114,6 +115,15 @@ test('a step or task token on a Host write row, the /aihub proxy or a Cell confi
     }
   }
   assert.deepEqual(h.def.hub.forwards, [], 'no proxied request reached a hub');
+  assert.deepEqual(h.second.hub.forwards, []);
+});
+
+test('a project butler cannot reconfigure a hub or rotate its key', T, async t => {
+  const h = await host(t);
+  const butler: Identity = { kind: 'butler', claims: { kind: 'butler', cell: 'second', project: 'p', wi: '', step: '', round: 0, spawnN: 0 } };
+  for (const path of ['/profiles', '/profiles/second/verify-key', '/profiles/second/prepare-server', '/config/reload', '/config/check']) {
+    assert.equal((await h.call('POST', path, butler, {})).status, 403, path);
+  }
   assert.deepEqual(h.second.hub.forwards, []);
 });
 

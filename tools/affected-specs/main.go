@@ -6,9 +6,8 @@
 //	go run ./tools/affected-specs [-C dir] [-why] [-run] -base <rev>
 //
 // The changed paths are the arguments, else git diff <rev> HEAD with -base,
-// else the paths of the scope engine's own report
-// (workflows/_shared/scripts/verify-scope --json), so a scoped_command= line
-// sees the very diff the scoped tier saw. A spec is selected when a changed
+// else the diff from the merge base with origin's default branch.
+// A spec is selected when a changed
 // path
 //
 //   - is the spec itself, or a runner file every spec runs under
@@ -36,7 +35,6 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -126,28 +124,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return runSpecs(root, specs, stdout, stderr)
 }
 
-// scopePaths reads the changed paths from the scope engine's JSON report.
 func scopePaths(root string) ([]string, error) {
-	cmd := exec.Command("python3", "-B", filepath.Join(root, "workflows/_shared/scripts/verify-scope"), "--json")
-	cmd.Dir = root
-	var out, errb bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errb
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("verify-scope --json: %v: %s", err, strings.TrimSpace(errb.String()))
+	branch, err := gitOut(root, "symbolic-ref", "-q", "refs/remotes/origin/HEAD")
+	if err != nil {
+		branch = "refs/remotes/origin/main"
 	}
-	var rep struct {
-		Base  string   `json:"base"`
-		Paths []string `json:"paths"`
+	out, err := gitOut(root, "diff", "--name-only", "--no-renames", "-z", strings.TrimSpace(branch)+"...HEAD")
+	if err != nil || out == "" {
+		return nil, err
 	}
-	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
-		return nil, fmt.Errorf("verify-scope --json: %v", err)
-	}
-	// Without a base the report lists no diff: answering "nothing affected"
-	// would pass a change unseen.
-	if rep.Base == "" {
-		return nil, errors.New("verify-scope resolved no diff base; name the paths or -base")
-	}
-	return rep.Paths, nil
+	return strings.Split(strings.TrimSuffix(out, "\x00"), "\x00"), nil
 }
 
 func runSpecs(root string, specs []string, stdout, stderr io.Writer) int {

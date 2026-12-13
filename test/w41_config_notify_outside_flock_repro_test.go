@@ -105,7 +105,7 @@ func w41FakeDaemon(t *testing.T, sock, cfg string) *w41FlockProbe {
 // writer flock before it asks the daemon to reload. Observed fact:
 // the /config/reload handler cannot take the flock (it is still held by
 // the CLI waiting on the answer).
-func TestW41ConfigNotifyOutsideWriterFlock(t *testing.T) {
+func TestConfigNotifyOutsideWriterFlock(t *testing.T) {
 	dir := t.TempDir()
 	cfg := filepath.Join(dir, "cli.toml")
 	// A mapping-less file keeps the write on the flat-key path: no

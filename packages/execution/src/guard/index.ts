@@ -1,11 +1,12 @@
 import { join } from 'node:path';
 import { Landing, type LandingOptions } from './landing.ts';
 import {
-  project, type Run, type LedgerEntry, type DecisionComment, type Expect, type Change,
+  project, returnedToDraft, type Run, type LedgerEntry, type DecisionComment, type Expect, type Change,
   type FrozenSettings, type LaneSnapshot,
 } from './model.ts';
 import { type GuardBus, Slots } from './slots.ts';
 import { Store } from './store.ts';
+import { Capsule, type CapsuleOptions } from './capsule.ts';
 
 export * from './model.ts';
 export * from './slots.ts';
@@ -18,11 +19,13 @@ export interface GuardOptions {
   bus: GuardBus;
   slots: Slots;
   stepTimeoutMs: number;
+  deadlineCause?(session: string, budgetMs: number): string | undefined;
   stop(wi: string, session: string): Promise<void>;
   message(id: string): Promise<{ from: string; wi: string } | undefined>;
   /** The hub queue deduplicates by ticket and ledgerSeq, including completed writes. */
   pendingwrites: { enqueue(comment: DecisionComment): Promise<void> };
   landing?: LandingOptions;
+  capsule?: CapsuleOptions;
   crashpoint?(point: Crashpoint, wi: string, kind: LedgerEntry['change']['kind']): void;
 }
 
@@ -48,6 +51,8 @@ export class Guard {
   readonly #runs = new Map<string, Run>();
   readonly #tails = new Map<string, Promise<unknown>>();
   readonly #timers = new Map<string, NodeJS.Timeout>();
+  readonly #sync = new Map<string, NodeJS.Timeout>();
+  readonly #capsules = new Map<string, Capsule>();
 
   constructor(options: GuardOptions) {
     this.#options = options;
@@ -56,6 +61,11 @@ export class Guard {
     this.landing = new Landing(join(options.root, 'landing-leases.json'), options.landing,
       wi => this.#emit(wi, 'landing.lost', { wi }));
   }
+
+  #closed = false;
+  readonly #retries = new Set<NodeJS.Timeout>();
+  #progress?: (run: Run) => Promise<void> | void;
+  onProgress(write: (run: Run) => Promise<void> | void) { this.#progress = write; }
 
   get(wi: string): Run {
     const run = this.#runs.get(wi);
@@ -80,9 +90,82 @@ export class Guard {
     return { wi, lane: run.lane.header.lane, status, rework, exhausted: requested > rework, decisions, step, round };
   }
 
+  #capsule(wi: string) {
+    const { root, capsule } = this.#options;
+    if (!capsule) return;
+    if (!this.#capsules.has(wi)) this.#capsules.set(wi, new Capsule(root, wi, capsule,
+      (kind, body) => this.#emit(wi, kind, body)));
+    return this.#capsules.get(wi);
+  }
+
+  checkout(wi: string, signal?: AbortSignal) {
+    return this.#capsule(wi)?.checkout(signal);
+  }
+
   open(wi: string, lane: LaneSnapshot, settings: FrozenSettings): Promise<Run> {
     const change = structuredClone({ kind: 'run.opened' as const, lane, settings });
-    return this.#turn(wi, () => this.#runs.has(wi) ? this.get(wi) : this.#commit(wi, change));
+    return this.#turn(wi, async () => {
+      if (this.#runs.has(wi)) return this.get(wi);
+      if (this.ledger(wi).length) {
+        await this.#replay(wi, change.settings);
+        return this.get(wi);
+      }
+      return this.#commit(wi, change);
+    });
+  }
+
+  #retryClaim?: (run: Run) => Promise<FrozenSettings | undefined>;
+  onReclaim(retry: (run: Run) => Promise<FrozenSettings | undefined>) { this.#retryClaim = retry; }
+
+  reclaim(wi: string, claim: (run: Run) => Promise<FrozenSettings>) {
+    return this.#turn(wi, async () => {
+      const run = this.get(wi);
+      if (!returnedToDraft(run)) throw new Error('Not awaiting a fresh claim');
+      const settings = await claim(run);
+      return this.#commit(wi, { kind: 'run.resumed', settings });
+    });
+  }
+
+  async #recoverClaim(run: Run) {
+    if (!returnedToDraft(run)) return;
+    const settings = await this.#retryClaim?.(this.get(run.wi));
+    if (settings) return this.#commit(run.wi, { kind: 'run.resumed', settings });
+  }
+
+  pendingSettings(run: Run) {
+    if (run.awaiting !== 'owner') return;
+    const pending = this.#store.pending(run.wi);
+    if (pending?.seq === run.seq) return pending;
+  }
+
+  settings<T>(wi: string, update: (run: Run) => { settings: FrozenSettings; result: T; defer?: string }): Promise<T> {
+    return this.#turn(wi, async () => {
+      const run = this.get(wi);
+      const pending = this.pendingSettings(run);
+      if (pending) run.settings = pending.settings;
+      const { settings, result, defer } = update(run);
+      if (defer) {
+        const steps = new Set(pending?.steps).add(defer);
+        this.#store.defer({ ...run, settings }, [...steps]);
+      } else await this.#commit(wi, { kind: 'run.settings', settings: structuredClone(settings) });
+      return result;
+    });
+  }
+
+  withStep<T>(wi: string, session: string, fn: (run: Run) => T | Promise<T>) {
+    return this.#turn(wi, () => {
+      const run = this.get(wi);
+      if (!session || run.session !== session) throw new Error('Not the current session');
+      return fn(run);
+    });
+  }
+
+  handoff<T>(wi: string, session: string, write: (run: Run) => Promise<T>) {
+    return this.withStep(wi, session, async run => {
+      const result = await write(run);
+      await this.#commit(wi, { kind: 'step.handed_off', session });
+      return result;
+    });
   }
 
   apply(wi: string, change: Change, expect?: Expect): Promise<Run> {
@@ -103,6 +186,7 @@ export class Guard {
   }
 
   async #turn<T>(wi: string, fn: () => Promise<T> | T): Promise<T> {
+    if (this.#closed) throw new Error('Guard closed');
     const tail = this.#tails.get(wi) ?? Promise.resolve();
     const next = tail.then(fn, fn);
     this.#tails.set(wi, next);
@@ -132,9 +216,11 @@ export class Guard {
     this.#runs.set(wi, run);
     this.#store.snapshot(run);
     point('afterSnapshot');
-    clearTimeout(this.#timers.get(wi));
-    this.#timers.delete(wi);
-    if (run.session) this.#watch(run, timeout);
+    if (change.kind !== 'run.settings') {
+      clearTimeout(this.#timers.get(wi));
+      this.#timers.delete(wi);
+      if (run.session && !this.#closed) this.#watch(run, timeout);
+    }
     const kind = change.kind === 'decision' ? 'run.decided' : change.kind;
     this.#emit(wi, kind, { wi, seq: run.seq, status: run.status, step: run.step, round: run.round,
       ...('cause' in change && { cause: change.cause }) });
@@ -143,57 +229,141 @@ export class Guard {
     if (run.status !== 'active' || (change.kind === 'tool.done' && change.tool === 'merge')) {
       await this.landing.leave(wi);
     }
+    await this.#publish(run, run.session ?? prev?.session);
     return this.get(wi);
+  }
+
+  async #publish(run: Run, session?: string, tick = false) {
+    const { wi, status } = run;
+    clearTimeout(this.#sync.get(wi));
+    this.#sync.delete(wi);
+    const active = status === 'active';
+    // The hub refuses Git while paused. Resume attaches the session before the first push.
+    if (active && !tick) await this.#progress?.(this.get(wi));
+    const result = await this.#capsule(wi)?.publish(run, session);
+    if (!this.#closed && result && (active || !result.pushed)) {
+      const timer = setTimeout(() => {
+        void this.#turn(wi, async () => {
+          if (this.#sync.get(wi) === timer) await this.#publish(run, session, true);
+        }).catch(err => this.#options.capsule?.log(String(err)));
+      }, result.retryMs).unref();
+      this.#sync.set(wi, timer);
+    }
+    // Ending the claim revokes the only credential that can seal the chain.
+    if (!active && result?.pushed !== false) await this.#progress?.(this.get(wi));
   }
 
   #watch(run: Run, ms: number) {
     const { wi, session } = run;
-    const timer = setTimeout(() => {
-      void this.#turn(wi, async () => {
-        if (this.#timers.get(wi) !== timer) return;
-        await this.#options.stop(wi, session!);
-        this.#options.crashpoint?.('afterStop', wi, 'step.overtime');
-        await this.#commit(wi, { kind: 'step.overtime', session: session! });
-      }).catch(() => {
-        if (this.#timers.get(wi) === timer) this.#watch(run, 1000);
-      });
-    }, ms).unref();
-    this.#timers.set(wi, timer);
+    let verdict: LedgerEntry['change'] | undefined;
+    const arm = (delay: number) => {
+      const timer = setTimeout(() => {
+        void this.#turn(wi, async () => {
+          if (this.#timers.get(wi) !== timer) return;
+          // Stopping clears the live supervision snapshot, including on a retry.
+          if (!verdict) {
+            const cause = this.#options.deadlineCause?.(session!, ms);
+            verdict = cause ? { kind: 'step.ended', session: session!, cause } : { kind: 'step.overtime', session: session! };
+          }
+          await this.#options.stop(wi, session!);
+          this.#options.crashpoint?.('afterStop', wi, verdict.kind);
+          await this.#commit(wi, verdict);
+        }).catch(() => {
+          if (!this.#closed && this.#timers.get(wi) === timer) arm(1000);
+        });
+      }, delay).unref();
+      this.#timers.set(wi, timer);
+    };
+    arm(ms);
   }
 
   #comment(prev: Run, { seq, change }: LedgerEntry) {
     if (change.kind !== 'decision') return;
     const { wi, step, round } = prev;
     const comment = { wi, step, round, ledgerSeq: seq, decision: structuredClone(change) };
-    const submit = () => {
-      void this.#options.pendingwrites.enqueue(comment).catch(() => setTimeout(submit, 5000).unref());
+    const submit = (retry = false) => {
+      if (retry && !this.#runs.has(wi)) return;
+      void this.#options.pendingwrites.enqueue(comment).catch(() => {
+        if (this.#closed) return;
+        const timer = setTimeout(() => { this.#retries.delete(timer); submit(true); }, 5000).unref();
+        this.#retries.add(timer);
+      });
     };
     submit();
+  }
+
+  /** A confirmed missing ticket has no hub session to end or publish to. */
+  discard(wi: string, quarantine: () => void): Promise<void> {
+    return this.#turn(wi, async () => {
+      clearTimeout(this.#timers.get(wi));
+      this.#timers.delete(wi);
+      clearTimeout(this.#sync.get(wi));
+      this.#sync.delete(wi);
+      const session = this.#runs.get(wi)?.session;
+      if (session) await this.#options.stop(wi, session);
+      await this.landing.leave(wi);
+      quarantine();
+      this.#capsules.delete(wi);
+      this.#runs.delete(wi);
+      this.slots.release('job', `${this.#options.hub}/${wi}`);
+    });
+  }
+
+  async close() {
+    this.#closed = true;
+    await Promise.allSettled(this.#tails.values());
+    for (const timer of this.#timers.values()) clearTimeout(timer);
+    for (const timer of this.#retries) clearTimeout(timer);
+    for (const timer of this.#sync.values()) clearTimeout(timer);
+    this.#sync.clear();
+    this.#timers.clear();
+    this.#retries.clear();
+    await Promise.all(this.list().map(async ({ wi, session }) => {
+      this.slots.release('job', `${this.#options.hub}/${wi}`);
+      if (session) {
+        await this.#options.stop(wi, session);
+        await this.#capsule(wi)?.publish(this.get(wi), session, true);
+      }
+      await this.landing.leave(wi);
+    }));
   }
 
   async recover(): Promise<void> {
     await this.landing.recover();
     for (const wi of this.#store.tickets()) {
-      await this.#turn(wi, async () => {
-        let run: Run | undefined;
-        for (const entry of this.ledger(wi)) {
-          const prev = run;
-          run = project(wi, prev, entry);
-          if (prev) this.#comment(prev, entry);
-        }
-        if (!run) return;
-        this.#store.snapshot(run);
-        this.#runs.set(wi, run);
-        if (run.status !== 'active') return;
-        if (run.session) {
-          await this.#options.stop(wi, run.session);
-          this.#options.crashpoint?.('afterStop', wi, 'step.ended');
-          run = await this.#commit(wi, { kind: 'step.ended', session: run.session, cause: 'station_restart' });
-        } else if (run.tool) {
-          run = await this.#commit(wi, { kind: 'tool.done', tool: run.tool, cause: 'station_restart' });
-        }
-        this.#emit(wi, 'run.recovered', { wi, seq: run.seq });
-      });
+      await this.#turn(wi, () => this.#replay(wi));
     }
+  }
+
+  async #replay(wi: string, takeover?: FrozenSettings) {
+    let run: Run | undefined;
+    for (const entry of this.ledger(wi)) {
+      const prev = run;
+      run = project(wi, prev, entry);
+      if (prev) this.#comment(prev, entry);
+    }
+    if (!run) return;
+    if (!takeover) await this.#capsule(wi)?.clearLocks();
+    this.#store.snapshot(run);
+    this.#runs.set(wi, run);
+    // A crash after appending the resume can leave the local record behind.
+    const pending = this.#store.pending(wi);
+    if (pending && pending.seq !== run.seq) this.#store.clearPending(wi);
+    const claimed = takeover && returnedToDraft(run)
+      ? await this.#commit(wi, { kind: 'run.resumed', settings: takeover })
+      : await this.#recoverClaim(run);
+    if (claimed) run = claimed;
+    else if (run.session) {
+      if (!takeover) await this.#options.stop(wi, run.session);
+      this.#options.crashpoint?.('afterStop', wi, 'step.ended');
+      run = await this.#commit(wi, { kind: 'step.ended', session: run.session, cause: 'station_restart' });
+    } else if (run.tool) {
+      run = await this.#commit(wi, { kind: 'tool.done', tool: run.tool, cause: 'station_restart' });
+    } else if (takeover && run.status === 'needs_owner') {
+      const settings = pending?.seq === run.seq ? pending.settings : undefined;
+      run = await this.#commit(wi, { kind: 'run.resumed', ...(settings && { settings }) });
+      if (settings) this.#store.clearPending(wi);
+    } else await this.#publish(run);
+    if (run.status === 'active') this.#emit(wi, 'run.recovered', { wi, seq: run.seq });
   }
 }

@@ -1,6 +1,6 @@
 package test
 
-// carries: internal/polyforge/daemon/proxy.go, internal/polyforge/daemon/stepmem.go, internal/polyforge/cli/verbs_aihub.go, internal/polyforge/cli/render.go, internal/polyforge/cli/stepctx.go, internal/polyforge/aihubclient/client.go
+// carries: packages/hub/src/cells/proxy.ts, packages/execution/src/step/stepmem.ts, packages/execution/src/step/writerstamp.ts, apps/pf/src/verbs/step/verbs_step.ts
 
 // w119_writer_e2e_test.go — polyforge#119 AC4, the end-to-end proof the
 // unit faces cannot give: a real aihub and a real `pf daemon`, one
@@ -26,16 +26,17 @@ import (
 	"time"
 
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
-	"github.com/silgrid/polyforge/conformance/go/oracle/capsule"
 )
 
-// TestW107DaemonCLIWriterStampE2E is the AC4 scenario.
-func TestW107DaemonCLIWriterStampE2E(t *testing.T) {
+// TestDaemonCLIWriterStampE2E is the AC4 scenario.
+func TestDaemonCLIWriterStampE2E(t *testing.T) {
 	inst := newV1Install(t)
 	// the step's scripted `pf step remember` needs the real pf binary on
 	// the step's command PATH
 	commandPath := inst.binDir + string(os.PathListSeparator) + os.Getenv("PATH")
-	d := newV1Daemon(t, inst, optDaemonKeys("command_path = "+strconv.Quote(commandPath)), optHostChain())
+	d := newSessionDaemon(t, inst)
+	optDaemonKeys("command_path = " + strconv.Quote(commandPath))(d)
+	optHostChain()(d)
 	d.start()
 
 	// The human CLI's config: the daemon's workspace mapped to the
@@ -93,20 +94,21 @@ func TestW107DaemonCLIWriterStampE2E(t *testing.T) {
 	}
 	wi := item.ID
 	stepCmd := "pf step remember --type experience.wrap --title 'w119: the step write' 'the " + kw + " step row'"
-	inst.setPlanFull(t, wi, []map[string]any{
-		// the run commands fire before the envelope write (fakepi drive.go:
-		// Run first, then the envelope) — the step stores its summary and
-		// hands off in the same dispatch
-		{"do": "envelope", "id": "fix", "run": []string{stepCmd}},
-		{"do": "envelope", "id": "review", "outcome": "completed"},
-	}, nil)
+	writePlanExtra(t, inst, wi, nil, nil, map[string]any{
+		"session_turn": true,
+		"by_step": map[string][]map[string]any{
+			"fix":    {{"id": "fix", "run": []string{stepCmd}}},
+			"review": {{"id": "review"}},
+		},
+	})
 	inst.trackWI(wi)
+	capsuleDir := filepath.Join(d.dataDir, "cells", "default", "capsules", wi)
 	// on failure: the daemon log and the capsule's own records say why
 	t.Cleanup(func() {
 		if t.Failed() {
 			t.Logf("daemon log tail:\n%s", d.logTail())
-			for _, rel := range []string{"runtime-state/spawn-journal.jsonl", "runtime-state/step-calls.jsonl"} {
-				if raw, err := os.ReadFile(filepath.Join(d.capsuleDir(wi), rel)); err == nil {
+			for _, rel := range []string{"ledger.jsonl", "handoffs.jsonl"} {
+				if raw, err := os.ReadFile(filepath.Join(capsuleDir, rel)); err == nil {
 					t.Logf("%s:\n%s", rel, raw)
 				}
 			}
@@ -163,9 +165,8 @@ func TestW107DaemonCLIWriterStampE2E(t *testing.T) {
 	}
 
 	// The step row: kind step, the calling dispatch's identity. The model
-	// is checked against the capsule's own execution record and the
-	// attempt against its spawn journal — both read independently of the
-	// daemon's stamp.
+	// and attempt are checked against the start event and the completed
+	// session's handoff, both independent of the memory write.
 	if stepRow.WriterKind == nil || *stepRow.WriterKind != "step" {
 		t.Fatalf("step row writer_kind = %v, want step", stepRow.WriterKind)
 	}
@@ -176,42 +177,45 @@ func TestW107DaemonCLIWriterStampE2E(t *testing.T) {
 	if stepDetails["work_item"] != wi || stepDetails["step"] != "fix" {
 		t.Fatalf("step writer_details = %v, want work item %s step fix", stepDetails, wi)
 	}
-	ex, err := os.ReadFile(filepath.Join(d.capsuleDir(wi), "runtime-state", "execution.json"))
-	if err != nil {
-		t.Fatalf("execution record: %v", err)
+	rows := func(name string) []string {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join(capsuleDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Split(strings.TrimSpace(string(raw)), "\n")
 	}
-	var record capsule.Execution
-	if err := json.Unmarshal(ex, &record); err != nil {
-		t.Fatalf("execution record: %v", err)
-	}
-	fixStep := record.Steps["fix"]
-	if fixStep == nil {
-		t.Fatalf("the execution record carries no fix step: %s", ex)
-	}
-	// r1#5: without this the model comparison below could hold vacuously
-	// (an empty candidate would stamp a null model either way)
-	if fixStep.Candidate == "" {
-		t.Fatalf("the fix dispatch's candidate is empty, so the model check would be vacuous: %+v", fixStep)
-	}
-	if stepDetails["model"] != fixStep.Candidate {
-		t.Fatalf("step writer_details model = %v, want the dispatch's candidate %q", stepDetails["model"], fixStep.Candidate)
-	}
-	attempt, ok := stepDetails["attempt"].(float64)
-	if !ok || attempt < 1 {
-		t.Fatalf("step writer_details attempt = %v, want the dispatch's spawn number", stepDetails["attempt"])
-	}
-	entries, err := capsule.ReadSpawnJournal(d.capsuleDir(wi))
-	if err != nil {
-		t.Fatalf("spawn journal: %v", err)
-	}
-	spawned := false
-	for _, e := range entries {
-		if e.StepID == "fix" && int64(attempt) == int64(e.SpawnN) {
-			spawned = true
+	var session string
+	for _, line := range rows("ledger.jsonl") {
+		var entry struct {
+			Change struct{ Kind, Step, Session, Model string }
+		}
+		if err := json.Unmarshal([]byte(line), &entry); err != nil {
+			t.Fatal(err)
+		}
+		c := entry.Change
+		if c.Kind == "step.started" && c.Step == "fix" {
+			if session != "" || c.Session == "" || c.Model == "" || c.Model != stepDetails["model"] {
+				t.Fatalf("expected one fix session matching writer model %v, got %+v", stepDetails["model"], c)
+			}
+			session = c.Session
 		}
 	}
-	if !spawned {
-		t.Fatalf("no journaled fix dispatch carries spawn %v: %+v", attempt, entries)
+	matched := false
+	for _, line := range rows("handoffs.jsonl") {
+		var h struct {
+			Step, Session, Status string
+			Round                 int
+		}
+		if err := json.Unmarshal([]byte(line), &h); err != nil {
+			t.Fatal(err)
+		}
+		if h.Step == "fix" && h.Session == session && session != "" && h.Status == "done" && h.Round > 0 && float64(h.Round) == stepDetails["attempt"] {
+			matched = true
+		}
+	}
+	if !matched {
+		t.Fatalf("no completed fix handoff for session %q and attempt %v", session, stepDetails["attempt"])
 	}
 
 	// The human CLI's filter, through the real daemon proxy: --writer-kind

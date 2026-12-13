@@ -48,8 +48,8 @@ test('every defect is reported at once with its code and path', { timeout: 10_00
   assert.deepEqual(codes({ ...good, environment: { probe: 'x', other: 1 } }).sort(), ['RHS-111 environment.other', 'RHS-112 environment.probe']);
 });
 
-test('rehearsalSchema is workflows/_schema/rehearsal-1.schema.json byte for byte', { timeout: 10_000 }, () => {
-  assert.equal(rehearsalSchema(), readFileSync(join(repo, 'workflows', '_schema', RehearsalSchemaFile), 'utf8'));
+test('rehearsalSchema is conformance/schema/rehearsal-1.schema.json byte for byte', { timeout: 10_000 }, () => {
+  assert.equal(rehearsalSchema(), readFileSync(join(repo, 'conformance', 'schema', RehearsalSchemaFile), 'utf8'));
 });
 
 test('this repository\'s own declaration loads', { timeout: 10_000 }, () => {

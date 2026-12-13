@@ -3,12 +3,13 @@ import { PfError, asPfError, errorText } from '@polyforge/kernel';
 import { ERROR_CODES } from './gen/errors.ts';
 import { envelopeLine } from './envelope.ts';
 
-/** Who holds the token: a workflow step process (pfst_) or a one-shot task agent (pftk_). */
-export type TokenKind = 'step' | 'task';
+export type TokenKind = 'step' | 'task' | 'butler';
 
 /** What a token stands for: one dispatch of one work item on one Cell. */
 export interface Claims {
   cell: string;
+  project?: string;
+  session?: string;
   wi: string;
   step: string;
   round: number;
@@ -46,10 +47,10 @@ export interface UserIdentity {
   readonly profile: string;
 }
 
-/** A step process (pfst_ token) or a one-shot task agent (pftk_ token): its Cell is claims.cell, whatever the request names. */
+/** Agent routing follows claims.cell, never the request profile. */
 export interface AgentIdentity {
   /** = claims.kind */
-  readonly kind: 'step' | 'task';
+  readonly kind: TokenKind;
   readonly claims: Readonly<Claims>;
 }
 

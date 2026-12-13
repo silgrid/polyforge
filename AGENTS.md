@@ -12,8 +12,8 @@ below as a blocking finding.
   internal layer (config defaults, guards) and the absorption of public changes.
   Keep the mental model simple.
 - **Resumable capsules.** Every work item has a complete capsule and can resume
-  from any stage. Shutdown is designed as crash-equals-shutdown; the kill -9
-  chaos tests must keep passing.
+  from any stage. Shutdown is designed as crash-equals-shutdown; keep the
+  guard crash matrix, eight real kill -9 restarts and boundary tests green.
 - **Runtime locking.** One serial queue per work item owns its state: every
   operation that changes it is one turn of that queue, and the turns run one
   at a time. Shared tables are read and written with no `await` in between,
@@ -23,7 +23,8 @@ below as a blocking finding.
 - **No aihub credentials in step agents.** A step agent holds only the local
   token the station mints for its one dispatch; memory reads and writes go
   through the station. A new station or aihub entry point states whether a step agent
-  can reach it; an unstated one is a finding.
+  can reach it; an unstated one is a finding. Test the station reachability
+  table by identity against the mounted entry points.
 - **Supervision.** The host's service manager keeps the station alive — the
   systemd units on Linux, the Mac app on macOS: it starts the station,
   restarts it when it exits and stops it — no `pf` verb and no session
@@ -33,8 +34,8 @@ below as a blocking finding.
   legacy fallbacks: when behavior changes, the old shape is deleted. The one
   exception is transition code a safe rollback needs, and it must state the
   condition under which it is deleted.
-- **doctor and workspace layout.** `pf doctor`'s checks and the `pf init` /
-  workspace conventions stay; a simplification changes only their
+- **doctor and workspace layout.** `pf doctor`'s checks and the workspace
+  layout conventions applied at registration stay; simplification changes only their
   implementation. A check whose object is deleted goes with it: its row,
   and its line in the doctor verb's enumeration, are deleted in the same
   change.
@@ -69,8 +70,7 @@ below as a blocking finding.
 - **Module boundaries.** Follow `.polyforge/arch.tsv`. Use another package's
   index, not its internals. Keep models independent of Node, stores and
   services; no service imports in stores, no apps or HTTP in packages.
-  Do not duplicate source files. Remove resolved architecture debt; never
-  add a pending row.
+  Do not duplicate source files or add exceptions for boundary violations.
 - **Test names.** Describe behavior, not work item or lane numbers.
 - **Comments.** A comment says why (a reason the code does not show) and
   the constraints (compatibility, what must agree across files, a security
@@ -142,12 +142,12 @@ below as a blocking finding.
   Review treats a coupled obligation named here that the plan omits, or that
   the delivered diff leaves unchanged, as a blocking finding.
 
-An e2e suite in a repository the verification-scope engine reports on
+An e2e suite in a repository the `pf step plan` planner reports on
 declares the paths it covers in its opening comment block, for example
 `// carries: components/Panel*, lib/panel*`; the syntax and its fail-closed
 rules are in docs/contributing.md, "Carries". In a Go repository whose conf
 declares `go_harness=`, the harness directory's `*_test.go` files declare
-the same way, and the engine consumes them the same (polyforge#111); a
+the same way, and the planner consumes them the same; a
 Go test file outside the harness directory is not a suite — its carries
 comments stay comments.
 
@@ -161,19 +161,19 @@ keeps one row per rule and every path and test a row names real.
 | Rule | Kept by | Where |
 |---|---|---|
 | Scope | review | — |
-| Resumable capsules | test | the kill -9 suite `test/suites/kill9.d/`, run by the merge gate; `TestSuiteListsNameExistingTests` keeps its names real |
+| Resumable capsules | test | `packages/execution/test/guard/matrix.ts`, `packages/execution/test/guard/restart.ts` and the kill -9 suite `test/suites/kill9.d/` in G3; `TestSuiteListsNameExistingTests` keeps its names real |
 | Runtime locking | review | no check yet |
-| No aihub credentials in step agents | test, review | the step environment's allowlist, `packages/session/test/runtime-proc/env.test.ts`; station reach by assembly and principal: `packages/contract/test/reach.test.ts`; aihub entry points: review |
-| Supervision | test | the Linux units' restart policy, `apps/hostop/test/approved-setup-binding.test.mjs`; the spawned environment's allowlist, `packages/session/test/runtime-proc/env.test.ts` |
+| No aihub credentials in step agents | test, review | the step environment's allowlist, `packages/session/test/env-policy.test.ts`; station reach by assembly and principal: `packages/contract/test/reach.test.ts`; aihub entry points: review |
+| Supervision | test | the Linux units' restart policy, `apps/hostop/test/approved-setup-binding.test.mjs`; the spawned environment's allowlist, `packages/session/test/env-policy.test.ts` |
 | No backward-compatibility code | review | — |
 | doctor and workspace layout | test, review | `packages/host/test/health-registry.test.ts` pins check order and the `skills/polyforge/verbs/doctor.md` enumeration; `packages/host/test/verbs-doctor/host.test.ts` checks the probes |
 | Release and deploy | test, release kit, branch rules | `test/deploy_sql_test.go`; the kit's preflight refuses an edited shipped `deploy/sql` directory (`tools/release/lib/common.sh`, sql_frozen), as `.polyforge/deploy.sh` does; the default branch's rules require `.github/workflows/pf-ticket-ref.yml`'s check (`TestTicketRefCIJob` pins its name); a maintainer's direct push: review |
 | Module boundaries | lint, test | `tools/archlint/archlint.mjs` checks `.polyforge/arch.tsv` and the file map `tools/archmove/files.tsv` in `Q.arch-lint`; `tools/archlint/arch.test.mjs` exercises the checks and the move tool |
 | Test names | lint, review | `tools/archlint/archlint.mjs` checks IDs; behavior: review |
 | Comments | lint, review | `tools/commentlint` with `.polyforge/comment-lint.conf`, the local gate's `Q.comment-lint` item (`tools/gate/groups.tsv`): a work item number or ruling date fails, a version warns |
-| Hand-kept lists | test | `packages/contract/test/reach.test.ts` (station operation rows against mounted engine and page bindings and the separate scenario assembly; `packages/contract/test/ops.test.ts` checks the generated socket reference); `TestSuiteListsNameExistingTests` (`test/suites/`); `tools/release/test/inputs-reach.mjs` (the per-check inputs); `tools/release/test/run-tests.sh` (the `release_check=` lines of `.polyforge/verify-scope.conf` against the release verify's checks and their inputs); `internal/contracttest/gate_ci_coverage_contract_test.go` (`tools/gate/ci-coverage.tsv` against the gate's items and the CI); `tools/gate/test/selection.test.mjs` (package unit workspaces); `apps/desktop/test/phone-widths.test.ts` (Playwright shards and phone widths); `tools/gate/release-suites.py` (`tools/gate/release-suites.tsv` against the release kit's suites); `apps/desktop/test/health-rows.test.ts` (every row's block against `packages/contract/src/health.ts`; `packages/host/test/health-registry.test.ts` checks probe bindings and readiness order); `apps/desktop/test/host-page-bridge.test.ts` (the functions a supported host page calls against the Mac app's page bridge); `packages/contract/test/bridge.test.ts` (local page vectors against the typed bridge) |
-| Second occurrence | the wrap step, review | an item the follow-up ledger already holds, reported again by a lane's wrap step, files a work item to encode it as a check (`packages/execution/src/step/stepfollowup.ts`, its test `packages/execution/test/step/followup.test.ts`); turning a review finding into a check: review |
+| Hand-kept lists | test | `packages/workflow/test/reference.test.ts` (lane header and step keys against the workflow reference); `packages/contract/test/reach.test.ts` (station operation rows against mounted socket and page bindings and the separate scenario assembly; `packages/contract/test/ops.test.ts` checks the generated socket reference); `TestSuiteListsNameExistingTests` (`test/suites/`); `tools/release/test/inputs-reach.mjs` (the per-check inputs); `tools/release/test/run-tests.sh` (the `release_check=` lines of `.polyforge/verify-scope.conf` against the release verify's checks and their inputs); `internal/contracttest/gate_ci_coverage_contract_test.go` (`tools/gate/ci-coverage.tsv` against the gate's items and the CI); `tools/gate/test/selection.test.mjs` (package unit workspaces); `apps/desktop/test/phone-widths.test.ts` (Playwright shards and phone widths); `tools/gate/release-suites.py` (`tools/gate/release-suites.tsv` against the release kit's suites); `apps/desktop/test/health-rows.test.ts` (every row's block against `packages/contract/src/health.ts`; `packages/host/test/health-registry.test.ts` checks probe bindings and readiness order); `apps/desktop/test/host-page-bridge.test.ts` (the functions a supported host page calls against the Mac app's page bridge); `packages/contract/test/bridge.test.ts` (local page vectors against the typed bridge) |
+| Second occurrence | the wrap step, review | an item the follow-up ledger already holds, reported again by a lane's wrap step, files a work item to encode it as a check (the wrap tool in `packages/execution/src/tools/project.ts`, its test `packages/execution/test/tools/project.test.ts`); turning a review finding into a check: review |
 | Coupled obligations | review; the upgrade notes by test | `TestDocSetUpgradeAppendOnly`, `TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion`, `TestUpgradeFragmentsWaitBesideTheReleasedFile`; the release kit's freeze (`tools/release/lib/steps/freeze.sh`) |
-| Carries | the scope engine | a malformed declaration fails closed (docs/contributing.md, "Carries") |
+| Carries | planner, test | `packages/execution/src/tools/scope.ts`, `packages/execution/test/tools/plan.test.ts`: malformed declarations fail closed (docs/contributing.md, "Carries") |
 
 Contributor guide (filing work items, change coverage): docs/contributing.md.

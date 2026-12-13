@@ -1,63 +1,71 @@
-// carries: internal/polyforge/workspace/compose.go
-package test
+// carries: apps/station/src/engine/connect.ts, packages/workspace/src/service/ticket-settings.ts, packages/execution/src/tools/start.ts
 
-// w286_host_catalog_dispatch_test.go (polyforge#286, option A; since
-// polyforge#316 the host default chain): a real daemon dispatches a lane
-// step with no list of its own — the vehicle lane's (micro) fix and
-// review — on the host default chain ([step_tiers] default) when the
-// workspace configures none, and a hand edit of that row applied by the
-// engine's reload governs the next dispatch of the same work item: no
-// restart, no re-claim. A row other than default is never read. The real
-// pf/aihub/fakepi binaries and the fakepi journal are the only surfaces
-// read; the models are this fixture's markers.
+package test
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
 
-func TestW286HostCatalogGovernsDispatchAndReloadsLive(t *testing.T) {
+func TestHostCatalogGovernsDispatchAndReloadsLive(t *testing.T) {
 	inst := newV1Install(t)
-	ws := t.TempDir()
-	rig := w33RigAt(t, inst, ws)
-	// no .polyforge.yaml: only the host default chain and the lane remain;
-	// an older release's other row is never read
-	if err := os.WriteFile(rig.cfg, append(w22Read(t, rig.cfg), "\n[step_tiers]\ndefault = [\"pi:w286-default-a\"]\nmid = [\"pi:w286-mid-a\"]\n"...), 0o600); err != nil {
+	const a, b = "pi:fixture/w286-default-a", "pi:fixture/w286-default-b"
+	d := newSessionDaemon(t, inst, optHostChain(a))
+	// No workspace chain. A non-default catalog row must not enter the rotation.
+	cfg := d.configPath()
+	if err := os.WriteFile(cfg, append(w22Read(t, cfg), "\nmid = [\"pi:fixture/w286-mid-a\"]\n"...), 0600); err != nil {
 		t.Fatal(err)
 	}
-	d := rig.daemon(t)
-	wi := w113NewWI(t, inst, "e2e", "w286: the Host catalog governs the next dispatch", []map[string]any{
-		// fix's first dispatch: 12 s in flight, then a bare crash (a
-		// counted same-model retry, recomposed at its dispatch)
+	d.extraArgs = append(d.extraArgs, "--config", cfg)
+	wi := w113NewWI(t, inst, "e2e", "host chain reload during fix", []map[string]any{
 		{"do": "envelope", "id": "fix", "ms": 12000, "crash": "before"},
 		{"do": "envelope", "id": "fix", "outcome": "completed"},
 		{"do": "envelope", "id": "review", "outcome": "completed"},
 	})
-	t.Cleanup(func() { killOrphans(wi) })
-	d.pfWant(inst, -1, "submit", wi)
-	capDir := w079Capsule(t, inst, ws, wi)
-	w113WaitCapsule(t, capDir, 90*time.Second)
-
-	models := w33WaitModels(t, capDir, 1, 60*time.Second)
-	if models[0] != "w286-default-a" {
-		t.Fatalf("fix's first dispatch ran on %q, want w286-default-a (the host default chain; the mid row is never read)", models[0])
+	d.start()
+	dir := submitModelPlan(t, d, wi)
+	waitUntil(t, 60*time.Second, "first dispatch never set its model", func() bool { return len(modelRPCs(t, dir)) > 0 })
+	if got := modelRPCs(t, dir); !slices.Equal(got, []string{"fixture/w286-default-a"}) {
+		t.Fatalf("first dispatch %v, want host default only", got)
 	}
-	// the Host hand edit lands while fix's first dispatch is in flight
-	raw := w22Read(t, rig.cfg)
-	edited := bytes.Replace(raw, []byte(`default = ["pi:w286-default-a"]`), []byte(`default = ["pi:w286-default-b"]`), 1)
+	holder := inst.sessionOf(t, wi)
+	events := d.watch(t, wi).Events
+	if holder.Fingerprint == "" || len(events) != 2 || events[1].Kind != "step.started" {
+		t.Fatal("expected a claimed ticket with its first fix still in flight")
+	}
+	raw := w22Read(t, cfg)
+	edited := bytes.Replace(raw, []byte(a), []byte(b), 1)
 	if bytes.Equal(raw, edited) {
-		t.Fatal("the catalog row to edit is missing from the fixture's cli.toml")
+		t.Fatal("missing default row")
 	}
-	if err := os.WriteFile(rig.cfg, edited, 0o600); err != nil {
+	if err := os.WriteFile(cfg, edited, 0600); err != nil {
 		t.Fatal(err)
 	}
-	// the engine's reload route (dev.29 drops `pf config reload`, cut-list M5)
 	engineReloadOK(t, d.sock, "")
+	if inst.sessionOf(t, wi).Fingerprint != holder.Fingerprint || len(d.watch(t, wi).Events) != len(events) {
+		t.Fatal("reload did not finish during the original dispatch")
+	}
 
-	w113WaitCompleted(t, capDir, 180*time.Second)
-	inst.waitWIStatus(t, wi, "done", 90*time.Second)
-	// the retry and review recompose from the reloaded chain
-	w33WantModels(t, capDir, []string{"w286-default-a", "w286-default-b", "w286-default-b"})
+	// A reload changes the next claim, not a retry or a later step on this one.
+	finish := func(wi, dir, model string, dispatches ...string) {
+		t.Helper()
+		waitModelRun(t, dir, "done", "", 180*time.Second)
+		inst.waitWIStatus(t, wi, "done", 90*time.Second)
+		var run struct{ Settings struct{ Models []string } }
+		if err := json.Unmarshal(w22Read(t, filepath.Join(dir, "run.json")), &run); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(run.Settings.Models, []string{model}) {
+			t.Fatalf("frozen host chain %v, want only %s", run.Settings.Models, model)
+		}
+		wantDispatchModels(t, d, wi, dir, dispatches...)
+	}
+	finish(wi, dir, a, "fix="+a, "fix="+a, "review="+a)
+	fresh := w113NewWI(t, inst, "e2e", "host chain after reload", envelopeMicro())
+	finish(fresh, submitModelPlan(t, d, fresh), b, "fix="+b, "review="+b)
 }

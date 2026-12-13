@@ -32,15 +32,29 @@ import (
 // completed the workflow. Every wait below is expressed in windows of it.
 const s21Window = 5 * time.Second
 
-func TestV1S21F15ProgressSemantics(t *testing.T) {
-	inst := newV1Install(t)
-	d := newV1Daemon(t, inst, optSupervision(supBounds{
+func TestProgressSemantics(t *testing.T) {
+	t.Run("ui-noise", progressSilence)
+	t.Run("streaming", progressStreaming)
+}
+
+func startProgressStep(t *testing.T, inst *v1Install, wi string) (*v1Daemon, time.Duration) {
+	t.Helper()
+	d := newSessionDaemon(t, inst, optSupervision(supBounds{
 		silence: s21Window, stall: s21Window, tool: 30 * time.Second,
 	}))
+	t.Cleanup(func() { killOrphans(wi) })
+	prepareSessionPlan(t, inst, wi)
 	d.start()
+	d.pf(t, "submit", wi)
+	// Charge operator dispatch to the same observation window as the live session.
+	deadline := time.Now().Add(15 * time.Second)
+	d.pf(t, "run", "start", wi)
+	d.pf(t, "run", "step", wi, "fix")
+	return d, time.Until(deadline)
+}
 
-	// ------------------------------------------------------------------
-	// shape A: UI noise is not work — silence, judged harness_silent.
+func progressSilence(t *testing.T) {
+	inst := newV1Install(t)
 
 	wiA := inst.newWI(t, "s21-A: UI noise never proves progress (rule 0)",
 		[]map[string]any{
@@ -50,45 +64,54 @@ func TestV1S21F15ProgressSemantics(t *testing.T) {
 			{"do": "envelope", "id": "fix", "outcome": "completed"},
 			{"do": "envelope", "id": "review", "outcome": "completed"},
 		}, nil)
-	d.pf(t, "submit", wiA)
+	d, remaining := startProgressStep(t, inst, wiA)
+	capA := lifecycleDir(d, wiA)
 	// While the chattering dispatch is alive its step age grows and its
 	// last-work age stays absent: the owner face tells "records flowing"
 	// from "work happening".
-	waitUntil(t, 15*time.Second, "shape A: STEP-AGE never showed without LAST-WORK through the UI noise", func() bool {
+	waitUntil(t, remaining, "shape A: STEP-AGE never showed without LAST-WORK through the UI noise", func() bool {
 		for _, j := range d.status(t).Jobs {
 			if j.WorkItemID == wiA && j.StepAgeSec != nil && *j.StepAgeSec >= 1 && j.LastWorkAgoSec == nil {
+				for _, rec := range fakeJournal(t, capA) {
+					if rec["type"] == "ui_noise" && rec["kind"] == "ui" {
+						return true
+					}
+				}
+			}
+		}
+		return false
+	})
+	waitUntil(t, 30*time.Second, "UI noise never led to harness_silent", func() bool {
+		for _, row := range lifecycleLedger(t, capA) {
+			if row.Change.Kind == "step.ended" {
+				if row.Change.Cause != "harness_silent" {
+					t.Fatalf("UI noise verdict: %+v", row.Change)
+				}
 				return true
 			}
 		}
 		return false
 	})
-	rec := waitForEvent(t, d, wiA, "step_dead", 30*time.Second)
-	var v struct {
-		Cause    string `json:"cause"`
-		Evidence string `json:"evidence"`
+	waitUntil(t, 120*time.Second, "retry did not complete", func() bool { return lifecycleState(t, capA).Status == "done" })
+	spawns := lifecycleSpawns(t, capA)
+	if len(spawns) != 3 || spawns[0]["model"] != spawns[1]["model"] {
+		t.Fatal("expected one same-model retry")
 	}
-	eventBody(t, rec, &v)
-	if v.Cause != "harness_silent" {
-		t.Fatalf("shape A: verdict %+v, want step_dead harness_silent (UI noise is silence)", v)
-	}
-	waitWorkflowStatus(t, d, wiA, "completed", 120*time.Second)
 	inst.waitWIStatus(t, wiA, "done", 60*time.Second)
-	killOrphans(wiA)
+}
 
-	// ------------------------------------------------------------------
-	// shape B: legal slow work — a streaming model is alive.
-
+func progressStreaming(t *testing.T) {
+	inst := newV1Install(t)
 	wiB := inst.newWI(t, "s21-B: model deltas prove progress (alive stays alive)",
 		[]map[string]any{
 			{"do": "envelope", "id": "fix", "outcome": "completed",
 				"open_turn": true, "noise": "progress", "noise_ms": 50, "ms": int((3*s21Window + time.Second) / time.Millisecond)},
 			{"do": "envelope", "id": "review", "outcome": "completed"},
 		}, nil)
-	capB := d.capsuleDir(wiB)
-	d.pf(t, "submit", wiB)
-	t.Cleanup(func() { killOrphans(wiB) })
+	d, remaining := startProgressStep(t, inst, wiB)
+	capB := lifecycleDir(d, wiB)
 
-	waitUntil(t, 15*time.Second, "shape B: the progress stream never started", func() bool {
+	waitUntil(t, remaining, "shape B: the progress stream never started", func() bool {
 		for _, rec := range fakeJournal(t, capB) {
 			if rec["type"] == "ui_noise" && rec["kind"] == "progress" {
 				return true
@@ -98,17 +121,26 @@ func TestV1S21F15ProgressSemantics(t *testing.T) {
 	})
 	// Three silence windows of streaming: LAST-WORK stays fresh, nothing
 	// fires.
+	observed := false
 	deadline := time.Now().Add(3 * s21Window)
 	for time.Now().Before(deadline) {
 		for _, j := range d.status(t).Jobs {
-			if j.WorkItemID == wiB && j.LastWorkAgoSec != nil && float64(*j.LastWorkAgoSec) >= s21Window.Seconds() {
-				t.Fatalf("shape B: LAST-WORK stale (%vs) while the model streams deltas", *j.LastWorkAgoSec)
+			if j.WorkItemID == wiB && j.LastWorkAgoSec != nil {
+				observed = true
+				if float64(*j.LastWorkAgoSec) >= s21Window.Seconds() {
+					t.Fatalf("shape B: LAST-WORK stale (%vs) while the model streams deltas", *j.LastWorkAgoSec)
+				}
 			}
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	if n := countOf(d.eventKinds(t, wiB), "step_dead"); n != 0 {
-		t.Fatalf("shape B: the supervisor judged a streaming model dead: %v", d.eventKinds(t, wiB))
+	if !observed {
+		t.Error("streaming model had no last-work observation")
 	}
-	waitWorkflowStatus(t, d, wiB, "completed", 120*time.Second)
+	for _, row := range lifecycleLedger(t, capB) {
+		if row.Change.Kind == "step.ended" || row.Change.Kind == "step.overtime" {
+			t.Fatalf("streaming model judged dead: %+v", row.Change)
+		}
+	}
+	waitUntil(t, 120*time.Second, "streaming run did not finish", func() bool { return lifecycleState(t, capB).Status == "done" })
 }

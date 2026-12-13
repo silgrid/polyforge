@@ -1,6 +1,6 @@
-import { appendFileSync, mkdirSync, readFileSync, truncateSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, truncateSync } from 'node:fs';
 import { join } from 'node:path';
-import type { LocalAddress, Message, Query } from './model.ts';
+import { localAddress, type LocalAddress, type Message, type Query } from './model.ts';
 
 export function mailboxStore(state: string) {
   const dir = join(state, 'mailbox');
@@ -46,6 +46,15 @@ export function mailboxStore(state: string) {
       return true;
     },
     get(address: LocalAddress, id: string) { return box(address).get(id); },
+    find(id: string, hub: string, project?: string) {
+      for (const file of readdirSync(dir)) {
+        if (!file.endsWith('.jsonl')) continue;
+        const address = decodeURIComponent(file.slice(0, -6));
+        if (!localAddress(address)) continue;
+        const msg = box(address).get(id);
+        if (msg?.hub === hub && (project === undefined || msg.project === project)) return structuredClone(msg);
+      }
+    },
     ack(address: LocalAddress, id: string) {
       const msg = box(address).get(id);
       if (!msg || msg.read) return false;

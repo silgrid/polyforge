@@ -7,32 +7,8 @@ import (
 	"time"
 )
 
-// v1_s03: operator pause → unpause under the v1.5 session model,
-// driver/envelope edition — a step holding its dispatch open (one long
-// tool call) is the live proof, and the pause/resume machinery around it
-// is the thing under test.
-//
-//   - pf pause = the daemon close path carrying session-end(paused,
-//     clean_pause=true): the hub keeps the session row (M3 — paused is
-//     not terminal) and marks the operator-pause flag. Locally the close
-//     terminates the driver (and its live step process with it), commits
-//     and pushes the dirty capsule state, then RETAINS the job record in
-//     the runtime's paused state. There is NO read-only seal and NO fresh
-//     claim: the SAME session keeps owning the paused work item.
-//   - pf resume = the whitelisted WI PATCH clean_pause=false, then the
-//     CLI tells the holder daemon (the resume-paused route,
-//     wi_seWTgHeKtaa8 / v2-converge §7): a LIVE holder re-attaches the
-//     kept session and continues IN PLACE (the scenario asserts exactly
-//     that below); a holder that was down attaches on its next start.
-//   - the scenario drives both faces: after the resume flag lands on a
-//     live holder, the work item continues in place (no restart needed);
-//     then a second pause + holder-down resume exercises the restart
-//     reconciliation fallback — the holder daemon restarts (graceful
-//     stop + fresh start on the same data dir/workspace), the attach
-//     fires, the resumed driver dispatches the step again (a resume of the
-//     same session), and once it finishes the workflow completes — the
-//     terminal wiring wraps it.
-func TestV1S03PauseResume(t *testing.T) {
+// The same claim must survive both a live resume and a flag clear while the holder is down.
+func TestPauseResume(t *testing.T) {
 	inst := newV1Install(t)
 	// each dispatch of fix holds until released: the pause close interrupts
 	// the first two, the third finishes
@@ -44,9 +20,9 @@ func TestV1S03PauseResume(t *testing.T) {
 			holdAction("fix", third),
 			{"do": "envelope", "id": "review", "outcome": "completed"},
 		}, nil)
-	d := newV1Daemon(t, inst)
-	d.start()
-	d.pf(t, "submit", wi)
+	d := newSessionDaemon(t, inst)
+	t.Cleanup(func() { killOrphans(wi) })
+	dir := submitSessionPlan(t, d, wi)
 	waitHeld(t, first, 30*time.Second)
 	sessBefore := inst.sessionOf(t, wi)
 	if sessBefore.Fingerprint == "" {
@@ -63,27 +39,27 @@ func TestV1S03PauseResume(t *testing.T) {
 		t.Fatalf("pause changed the session: %q -> %q", sessBefore.Fingerprint, sess.Fingerprint)
 	}
 	if !sess.CleanPause {
-		t.Fatalf("operator pause did not set clean_pause: %+v", sess)
+		t.Errorf("operator pause did not set clean_pause: %+v", sess)
 	}
 
-	// Finding 2: the record is RETAINED locally. The daemon's status
-	// face shows the paused job, still carrying the SAME public
-	// session fingerprint (the secret never left state.json). A driver
-	// job carries no live agent pid by construction (the handle is the
-	// daemon-side driver goroutine) — the retained record is agentless.
+	// Paused is a retained claim, not an active agent or a released slot's lost job.
 	st := d.status(t)
 	if len(st.Jobs) != 1 || st.Jobs[0].WorkItemID != wi || st.Jobs[0].Status != "paused" {
-		t.Fatalf("the paused job must be retained in the paused state: %+v", st.Jobs)
+		t.Errorf("the paused job must be retained in the paused state: %+v", st.Jobs)
+	} else {
+		if st.Jobs[0].SessionFingerprint != sessBefore.Fingerprint {
+			t.Errorf("the retained record lost the session fingerprint: %+v", st.Jobs)
+		}
+		if pid := st.Jobs[0].AgentPID; pid != 0 {
+			t.Errorf("the pause close must record no live agent, got pid %d", pid)
+		}
 	}
-	if st.Jobs[0].SessionFingerprint != sessBefore.Fingerprint {
-		t.Fatalf("the retained record lost the session fingerprint: %+v", st.Jobs)
-	}
-	if pid := st.Jobs[0].AgentPID; pid != 0 {
-		t.Fatalf("the pause close must record no live agent, got pid %d", pid)
+	if run := lifecycleState(t, dir); run.Status != "needs_owner" || run.Session != "" || run.Awaiting != "owner" {
+		t.Fatalf("expected paused sessionless guard: %+v", run)
 	}
 	// The retained scene is NOT sealed read-only (no read-only seal on a
 	// pause — the later attach must be able to keep working in it).
-	cst, err := statPerm(filepath.Join(d.capsuleDir(wi), "capsule.json"))
+	cst, err := statPerm(filepath.Join(dir, "capsule.json"))
 	if err != nil {
 		t.Fatalf("retained capsule.json: %v", err)
 	}
@@ -121,7 +97,7 @@ func TestV1S03PauseResume(t *testing.T) {
 		t.Fatalf("the in-place attach changed the session: %q, want %q", sess.Fingerprint, sessBefore.Fingerprint)
 	}
 	waitHeld(t, second, 30*time.Second)
-	if n := len(spawnJournal(t, d.capsuleDir(wi))); n != 2 {
+	if n := len(lifecycleSpawns(t, dir)); n != 2 {
 		t.Fatalf("the in-place resume must dispatch fix once more; spawn journal = %d entries", n)
 	}
 
@@ -140,13 +116,7 @@ func TestV1S03PauseResume(t *testing.T) {
 	if sess = inst.sessionOf(t, wi); sess.CleanPause {
 		t.Fatalf("holder-down resume did not clear clean_pause: %+v", sess)
 	}
-	d2 := &v1Daemon{
-		t: t, inst: inst, sock: d.sock, dataDir: d.dataDir, workspace: d.workspace,
-		machineID: d.machineID, extraArgs: d.extraArgs,
-		logPath: filepath.Join(t.TempDir(), "daemon2.log"),
-	}
-	t.Cleanup(func() { d2.stop() })
-	d2.start()
+	d2 := restartSameDaemon(t, d, "daemon2.log")
 
 	inst.waitWIStatus(t, wi, "running", 30*time.Second)
 	// The attach kept the session: same public fingerprint as before the
@@ -174,17 +144,16 @@ func TestV1S03PauseResume(t *testing.T) {
 	// The continuation's faces: the whole chain done, the spawn journal
 	// carrying the two pause interruptions (fix's three dispatches, then
 	// the fresh dispatch of review).
-	x := readExecution(t, d2.capsuleDir(wi))
-	for _, step := range []string{"fix", "review"} {
-		if st := x.Steps[step]; st == nil || st.Status != "done" {
-			t.Fatalf("step %s: %+v, want done", step, st)
-		}
+	lifecycleHandoffs(t, lifecycleDir(d2, wi))
+	spawns := lifecycleSpawns(t, dir)
+	// Pi resumes by opening the same session id, not by passing a resume flag.
+	if len(spawns) != 4 {
+		t.Fatalf("got %d dispatches, want 4", len(spawns))
 	}
-	spawns := spawnJournal(t, d2.capsuleDir(wi))
-	// The whole post-resume workflow rode the SAME session: fix's two
-	// resumed dispatches, then the fresh dispatch of review.
-	if len(spawns) != 4 || spawns[1]["resume"] != true || spawns[2]["resume"] != true || spawns[3]["resume"] != false {
-		t.Fatalf("spawn journal after the cycle: %d entries (want 4: fix, two resumes of fix, then a fresh review): %v", len(spawns), spawns)
+	fix, _ := spawns[0]["handle"].(string)
+	review, _ := spawns[3]["handle"].(string)
+	if fix == "" || spawns[1]["handle"] != fix || spawns[2]["handle"] != fix || review == "" || review == fix {
+		t.Fatal("expected fix, two resumes of fix, then a fresh review")
 	}
 
 	// And no orphan of the paused close survived the whole cycle.

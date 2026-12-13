@@ -3,7 +3,7 @@
 // Node stand-ins for the shapes the Go double never produces. Every process a test starts leads its own process
 // group and is killed with it when the test ends; nothing else is ever signalled.
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -43,7 +43,7 @@ export async function capsule(t: TestContext, plan: object = { actions: [] }): P
   const home = join(dir, '.home');
   await mkdir(plans, { recursive: true });
   await mkdir(home, { recursive: true });
-  await mkdir(join(dir, 'runtime-state'), { recursive: true });
+
   await writeFile(join(plans, `${wi}.json`), JSON.stringify(plan));
   const env: NodeJS.ProcessEnv = { ...process.env, PF_WI_ID: wi, FAKEPI_PLANS: plans, FAKEPI_TEST_PID: String(process.pid), HOME: home };
   delete env.CLAUDE_CONFIG_DIR;
@@ -67,18 +67,12 @@ export function killGroup(pid: number | undefined): void {
   }
 }
 
-/** Starts the fake in c: the pi persona (`--mode rpc`) or the claude persona (`-p … --session-id`), and journals it. */
-export async function startFake(t: TestContext, c: Capsule, persona: 'pi' | 'claude', spawnN = 1): Promise<ChildProcessWithoutNullStreams> {
+export async function startFake(t: TestContext, c: Capsule, persona: 'pi' | 'claude', round = 1): Promise<ChildProcessWithoutNullStreams> {
   const args = persona === 'pi'
-    ? ['--mode', 'rpc']
-    : ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--input-format', 'stream-json',
-      '--session-id', '0b6e3f5c-6c1f-4f7e-9a2e-3d1c2b4a5e6f'];
-  const child = start(t, fakepiBin(), args, c.dir, c.env);
-  // the spawn journal entry the station writes right after the birth (the fake reads its identity from it)
-  await appendFile(join(c.dir, 'runtime-state', 'spawn-journal.jsonl'), JSON.stringify({
-    pid: child.pid, step_id: 'build', work_item: c.wi, session_handle: 'ab12cd34', spawn_n: spawnN,
-  }) + '\n');
-  return child;
+    ? ['--mode', 'rpc', '--session-dir', c.dir]
+    : ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--input-format', 'stream-json'];
+  args.push('--session-id', '0b6e3f5c-6c1f-4f7e-9a2e-3d1c2b4a5e6f');
+  return start(t, fakepiBin(), args, c.dir, { ...c.env, PF_STEP: 'build', PF_ROUND: String(round), PF_CAPSULE: c.dir });
 }
 
 /** The fake's own journal lines (logs/fakepi.jsonl or logs/fakeclaude.jsonl). */

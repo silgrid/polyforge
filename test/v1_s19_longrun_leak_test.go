@@ -1,40 +1,12 @@
 package test
 
-// v1_s19: the long-run leak probe — scenario A of the dual-scenario
-// split the owner confirmed (grill q_f17c2e), driver/envelope edition.
-// Every existing scenario runs one or a handful of jobs and never checks
-// the daemon's steady-state hygiene after MANY consecutive work items; a
-// per-job fd leak (sockets or spawn handles never closed) or duplicate
-// writes to the durable events log would pass today's suite unnoticed.
-// This scenario closes that gap at PROCESS level, against the REAL
-// `pf daemon` binary running a long driver workload: 20 consecutive
-// driver-pinned vehicle-lane (micro) work items, each completing and sealing through
-// the terminal wiring.
-//
-//   - fd count does not grow: the number of entries in
-//     /proc/<daemon-pid>/fd, measured after all 20 jobs are wrapped
-//     plus a bounded settle window for async teardown, must not exceed
-//     the baseline captured after daemon start-up idle-settle and
-//     BEFORE job 1.
-//   - the events are clean: every line of <dataDir>/events/* is one
-//     valid protocol.EventEntry, and no event occurrence is written
-//     twice — a re-written/duplicated event line is the failure signal.
-//     The per-work-item accounting is the healthy driver-run shape:
-//     exactly one job_started and one job_stopped per work item (the
-//     per-job completion runs through the recovery door without a
-//     needs_recovery event; the accounting tolerates either).
-//
-// Division of labor (the dual-scenario split): fd leaks and event
-// duplication are process-level realities, so the real binary is the
-// most convincing carrier and this file carries them with ZERO
-// production changes — /proc is read from outside. The GOROUTINE half of
-// the probe lives in the companion scenario
-// v1_s20_longrun_goroutines_test.go (the in-process rig).
+// A fresh station per ticket would hide both descriptor growth and duplicate event writes.
 import (
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -170,23 +142,7 @@ func s19MinFDCount(t *testing.T, pid, hubPort int, n int, gap time.Duration) (hu
 	return hub, other
 }
 
-// s19AssertEventsLogClean reads the daemon's whole durable events log
-// and asserts the run's event hygiene:
-//
-//   - every non-empty line is one valid protocol.EventEntry (decodable
-//     JSON object with a non-empty kind and an RFC3339Nano timestamp);
-//   - no event occurrence is written twice. EventLog.Append is the only
-//     writer and marshals the entry deterministically, so a re-written
-//     event reproduces its line byte-for-byte: byte-identical duplicate
-//     lines are exactly the failure signal, and two DISTINCT appends
-//     can never collide because each carries its own nanosecond-precision
-//     `at`. With every line valid and every line distinct, the total
-//     line count equals the number of events this run actually produced;
-//   - the per-work-item accounting is the healthy driver-run shape: every
-//     one of the run's work items is present with exactly one
-//     job_started and one job_stopped (a re-derivation or a double stop
-//     would be per-job debris the probe must surface), and no line names
-//     a work item outside the run.
+// Station events and guard ledgers have different schemas; neither may contain duplicates.
 func s19AssertEventsLogClean(t *testing.T, dataDir string, wis []string) {
 	t.Helper()
 	raw := eventsRaw(t, dataDir)
@@ -225,12 +181,53 @@ func s19AssertEventsLogClean(t *testing.T, dataDir string, wis []string) {
 			t.Fatalf("the events name a work item outside this run: %q", e.WI)
 		}
 		perWI[e.WI]++
-		switch e.Kind {
-		case "job_started":
-			started[e.WI]++
-		case "job_stopped":
-			stopped[e.WI]++
+	}
+	// Guard sequences are local to a run, so include the capsule in the duplicate key.
+	root := filepath.Join(dataDir, "cells", "default", "capsules")
+	dirs, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range dirs {
+		wi := dir.Name()
+		if !dir.IsDir() || wi == ".claims" {
+			continue
 		}
+		if !run[wi] {
+			t.Fatalf("unexpected run %q", wi)
+		}
+		path := filepath.Join(root, wi)
+		raw, err := os.ReadFile(filepath.Join(path, "ledger.jsonl"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		seq := 0
+		for _, line := range strings.Split(string(raw), "\n") {
+			if line == "" {
+				continue
+			}
+			var event lifecycleEntry
+			seq++
+			if err := json.Unmarshal([]byte(line), &event); err != nil || event.Change.Kind == "" || event.Seq != seq {
+				t.Fatalf("%s invalid ledger entry %d: %v (kind %q, seq %d)", wi, seq, err, event.Change.Kind, event.Seq)
+			}
+			if _, err := time.Parse(time.RFC3339Nano, event.At); err != nil {
+				t.Fatal(err)
+			}
+			lines++
+			perWI[wi]++
+			seenLine[wi+":"+line]++
+			if event.Change.Kind == "run.opened" {
+				started[wi]++
+			}
+			if event.Change.Kind == "decision" && event.Change.Action == "done" {
+				stopped[wi]++
+			}
+		}
+		if final := lifecycleState(t, path); final.WI != wi || final.Seq != seq || final.Status != "done" {
+			t.Fatalf("%s: terminal run disagrees with %d events: %+v", wi, seq, final)
+		}
+		lifecycleHandoffs(t, path)
 	}
 	for line, n := range seenLine {
 		if n > 1 {
@@ -242,10 +239,10 @@ func s19AssertEventsLogClean(t *testing.T, dataDir string, wis []string) {
 			t.Fatalf("work item %s produced no events", wi)
 		}
 		if started[wi] != 1 {
-			t.Fatalf("work item %s saw %d job_started events, want exactly 1 (one attempt per job)", wi, started[wi])
+			t.Fatalf("work item %s saw %d run.opened events, want exactly 1 (one attempt per job)", wi, started[wi])
 		}
 		if stopped[wi] != 1 {
-			t.Fatalf("work item %s saw %d job_stopped events, want exactly 1 (one monitor lifecycle per job)", wi, stopped[wi])
+			t.Fatalf("work item %s saw %d done decisions, want exactly 1 (one monitor lifecycle per job)", wi, stopped[wi])
 		}
 	}
 	// Line count equals event count: every line above was a valid, unique
@@ -253,7 +250,43 @@ func s19AssertEventsLogClean(t *testing.T, dataDir string, wis []string) {
 	t.Logf("s19: events clean: %d lines, %d per-WI + %d daemon-scope, no duplicates", lines, lines-daemonScope, daemonScope)
 }
 
-func TestV1S19LongRunLeakProbe(t *testing.T) {
+// Drive the two real sessions through the operator tools: waiting for three
+// batched butler wakes per job would exceed the process probe's time budget.
+func s19RunJob(t *testing.T, d *v1Daemon, wi string) {
+	t.Helper()
+	prepareSessionPlan(t, d.inst, wi)
+	d.pf(t, "submit", wi)
+	until := time.Now().Add(120 * time.Second)
+	d.pf(t, "run", "start", wi)
+	for _, step := range []string{"fix", "review"} {
+		d.pf(t, "run", "step", wi, step)
+		waitUntil(t, time.Until(until), step+" did not hand off", func() bool {
+			rows := lifecycleLedger(t, lifecycleDir(d, wi))
+			return len(rows) > 0 && rows[len(rows)-1].Change.Kind == "step.handed_off" && lifecycleState(t, lifecycleDir(d, wi)).Awaiting == "butler"
+		})
+		var show struct {
+			Round   int
+			Handoff struct {
+				Step, Status string
+				Round        int
+			}
+		}
+		if err := json.Unmarshal([]byte(d.pf(t, "run", "show", wi)), &show); err != nil {
+			t.Fatal(err)
+		}
+		if h := show.Handoff; h.Step != step || h.Round != show.Round || h.Status != "done" {
+			t.Fatalf("invalid handoff: %+v", show)
+		}
+		action := []string{"--done"}
+		if step == "fix" {
+			action = []string{"--next", "review"}
+		}
+		d.pf(t, append([]string{"run", "decide", wi, "--expect", fmt.Sprintf("%s@%d", step, show.Round), "--why", step + " handed off"}, action...)...)
+	}
+	d.inst.waitWIStatus(t, wi, "done", time.Until(until))
+}
+
+func TestLongRunLeakProbe(t *testing.T) {
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	d.start()
@@ -277,8 +310,7 @@ func TestV1S19LongRunLeakProbe(t *testing.T) {
 	//     baseline. One status call now pins that accepted fd in the
 	//     baseline instead.
 	warm := inst.newWI(t, "s19: hub-client warm-up job", envelopeMicro(), nil)
-	d.pf(t, "submit", warm)
-	inst.waitWIStatus(t, warm, "done", 120*time.Second)
+	s19RunJob(t, d, warm)
 	d.status(t)
 
 	// Baseline: after start-up idle-settle, before job 1.
@@ -287,16 +319,13 @@ func TestV1S19LongRunLeakProbe(t *testing.T) {
 	baselineList := s19FDList(pid) // captured at baseline time for failure diagnosis
 	t.Logf("s19: daemon fd baseline after start-up settle: %d (+%d hub connections)", baseline, baseHub)
 
-	// 20 strictly consecutive driver work items: each is a micro
-	// workflow that completes and seals itself, and the next one starts
-	// only after this one reached its terminal state.
+	// Consecutive jobs keep concurrent resource usage out of the measurement.
 	wis := make([]string, 0, s19Jobs)
 	for i := 0; i < s19Jobs; i++ {
 		wi := inst.newWI(t, fmt.Sprintf("s19: long-run leak probe job %02d", i+1),
 			envelopeMicro(), nil)
 		wis = append(wis, wi)
-		d.pf(t, "submit", wi)
-		inst.waitWIStatus(t, wi, "done", 120*time.Second)
+		s19RunJob(t, d, wi)
 	}
 
 	// The daemon holds no job any more.
@@ -306,12 +335,10 @@ func TestV1S19LongRunLeakProbe(t *testing.T) {
 		return len(d.status(t).Jobs) == 0
 	})
 
-	// Every job's monitor reached its job_stopped event: the wrap
-	// status is set by session-end, which precedes RTFinished, so
-	// this waits out the last async event writes before measuring.
-	waitUntil(t, 30*time.Second, "not every job reached its job_stopped event", func() bool {
+	waitUntil(t, 30*time.Second, "not every job reached its terminal decision", func() bool {
 		for _, wi := range wis {
-			if !contains(d.eventKinds(t, wi), "job_stopped") {
+			rows := lifecycleLedger(t, lifecycleDir(d, wi))
+			if len(rows) == 0 || rows[len(rows)-1].Change.Action != "done" {
 				return false
 			}
 		}

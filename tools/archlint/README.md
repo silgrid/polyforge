@@ -22,10 +22,8 @@ classified by the map and server entry points treated as apps.
 
 `--list` prints all violations with canonical destination paths, not line
 numbers. `--report` prints module sizes, physical roots and import counts.
-The ledger `.polyforge/arch-pending.tsv` is the exact outstanding set. Fix
-new violations, then run `--prune` to remove resolved rows. An added row is
-an error even when the count falls. Q compares against its base as well as
-HEAD. Remove the ledger when empty; without a ledger nothing is allowed.
+Q rejects every violation. The migration ledger has been retired; adding
+`.polyforge/arch-pending.tsv` back also fails the check.
 
 ## Applying a move
 
@@ -42,7 +40,6 @@ node tools/archmove/archmove.mjs M01 --plan
 node tools/archmove/archmove.mjs M01
 env -u NODE_ENV npm install --package-lock-only --ignore-scripts --offline --no-audit --no-fund
 env -u NODE_ENV npm ci --prefer-offline --no-audit --no-fund
-node tools/archlint/archlint.mjs --prune
 node tools/archlint/archlint.mjs
 git diff HEAD --stat
 ```

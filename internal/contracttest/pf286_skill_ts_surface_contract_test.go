@@ -107,7 +107,7 @@ func pf286SkillFiles(t *testing.T) []string {
 	return out
 }
 
-func TestPF286SkillTeachesNoRetiredVerb(t *testing.T) {
+func TestSkillTeachesNoRetiredVerb(t *testing.T) {
 	for _, rel := range pf286SkillFiles(t) {
 		flat := w68Flat(t, rel)
 		lower := strings.ToLower(flat)
@@ -132,7 +132,7 @@ var pf286CodeSpan = regexp.MustCompile("(?s)```.*?```|`[^`\n]+`")
 // word after it.
 var pf286Invocation = regexp.MustCompile(`(?:^|[\s;&|(` + "`" + `])pf((?:\s+--(?:json|version)|\s+--(?:config|socket|user|profile)(?:=|\s+)\S+)*)\s+([a-z][a-z-]*)(?:\s+([a-z][a-z-]*))?`)
 
-func TestPF286SkillCommandsAreTSVerbs(t *testing.T) {
+func TestSkillCommandsAreTSVerbs(t *testing.T) {
 	for _, rel := range pf286SkillFiles(t) {
 		if !strings.HasSuffix(rel, ".md") {
 			continue
@@ -163,7 +163,7 @@ func TestPF286SkillCommandsAreTSVerbs(t *testing.T) {
 	}
 }
 
-func TestPF286SkillRoutesTheReplacementPaths(t *testing.T) {
+func TestSkillRoutesTheReplacementPaths(t *testing.T) {
 	skill := w68Flat(t, "skills/polyforge/SKILL.md")
 	for _, want := range []string{
 		// the pending view (D1): no feed, a status read then a snapshot per work item

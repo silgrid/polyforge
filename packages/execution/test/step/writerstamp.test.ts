@@ -12,7 +12,7 @@ const T = { timeout: 10_000 };
 const txt = (b: Uint8Array | null) => (b === null ? null : Buffer.from(b).toString('utf8'));
 const stamp = (method: string, path: string, profile: string, body: string) => txt(stampSessionWriter(profile === 'alpha' ? 'm-alpha' : 'm-def', method, path, profile, Buffer.from(body)));
 
-test('TestW107SessionWriterStamp: the stamp overrides a forged writer and relays every other field byte for byte', T, () => {
+test('the stamp overrides a forged writer and relays every other field byte for byte', T, () => {
   const forged =
     '{"project":"proj","type":"experience.debug","content":"c","tags":["x"],' +
     '"n":12345678901234567890,"writer_kind":"step",' +

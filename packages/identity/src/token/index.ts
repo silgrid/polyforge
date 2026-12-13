@@ -19,10 +19,11 @@ export interface TokenResolver {
 export const EnvStepToken = 'PF_STEP_TOKEN';
 /** The task agent's token variable. */
 export const EnvTaskToken = 'PF_TASK_TOKEN';
+export const EnvButlerToken = 'PF_BUTLER_TOKEN';
 
-const PREFIX: Readonly<Record<TokenKind, string>> = { step: 'pfst_', task: 'pftk_' };
+const PREFIX: Readonly<Record<TokenKind, string>> = { step: 'pfst_', task: 'pftk_', butler: 'pfbt_' };
 /** `Bearer ` + prefix + 43 base64url characters (32 bytes): exactly what mint answers, nothing looser. */
-const BEARER = /^Bearer ((?:pfst|pftk)_[A-Za-z0-9_-]{43})$/;
+const BEARER = /^Bearer ((?:pfst|pftk|pfbt)_[A-Za-z0-9_-]{43})$/;
 
 function digest(dispatchSecret: string): string {
   return createHash('sha256').update(dispatchSecret).digest('hex');
@@ -34,9 +35,19 @@ export class TokenRegistry implements TokenIssuer, TokenResolver {
 
   mint(claims: Claims): string {
     const dispatchSecret = PREFIX[claims.kind] + randomBytes(32).toString('base64url');
-    const { cell, wi, step, round, spawnN, kind } = claims;
-    this.#byDigest.set(digest(dispatchSecret), Object.freeze({ cell, wi, step, round, spawnN, kind }));
+    this.#byDigest.set(digest(dispatchSecret), Object.freeze({ ...claims }));
     return dispatchSecret;
+  }
+
+  bindSession(token: string, session: string): void {
+    const key = digest(token);
+    const claims = this.#byDigest.get(key);
+    if (!claims) throw new Error('no live dispatch');
+    this.#byDigest.set(key, Object.freeze({ ...claims, session }));
+  }
+
+  revoke(token: string): boolean {
+    return this.#byDigest.delete(digest(token));
   }
 
   resolve(bearer: string | null | undefined): Claims | null {

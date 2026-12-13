@@ -83,7 +83,7 @@ build → review → sync → verify → publish → merge → wrap。review 判
 - 文档票（每条验收都是 doc、改动全在 `docs/` 或 `*.md`）：`units.json` 为 `[]`，不要求 unit-red/unit-green。
 
 ### review（会话，每轮新开）
-- 开：build 或 fixup 交接且核对通过后。每轮都开新会话（不续上一轮的上下文）。
+- 开：build 交接且核对通过后。每轮都开新会话（不续上一轮的上下文）。
 - 交接后读交接头的 `verdict`：
   - `merge` → sync；
   - `fixup` → fixup（同一 review 轮只一次 fixup；fixup 之后不再回 review）；
@@ -108,13 +108,13 @@ build → review → sync → verify → publish → merge → wrap。review 判
   - 同一 head、同一 units.json、同一 change-analysis 的上一轮已经红过：不要再跑一遍，直接问 owner（重跑 / 接受红 / 取消）。
 
 ### publish（工具）
-- `pf run publish <票>`：推分支（只快进），开或更新 PR。工具扫推送内容里的密钥形状，有就拒绝 → 退回 build。
+- `pf run publish <票>`：推分支（只快进），开或更新 PR。工具扫推送内容里的密钥形状，有就拒绝 → 退回 build。计划或交接声明 `owner-review:` 时列出产物与 PR，停票等 owner 原话确认过目后再合并。
 
 ### merge（工具）
 - 合并前再 `pf run check <票> verify`，并确认 sync 之后票的 head 没变。
 - `pf run merge <票>`：在落地锁内把 PR 按「验证过的 head」合入；结果是 `base-moved`（锁外有人推了目标分支）→ 回 sync（不算返工）。
-- 项目设了 `merge.by = "human"`：工具不合并，只等人合入后核对内容并登记；PR 被关或内容不符 → 问 owner。
-- 项目设了跳过 merge：publish 之后直接 wrap，票的结果是 `published`。
+- 项目设了 `merge.by = "human"`：工具不合并，只等人合入后核对内容并登记；只有合并提交才能落地：选择 Create a merge commit，拒绝 Rebase and merge 和 Squash and merge。合并提交须在目标分支历史中，第二父提交须为验证过的 head。确认落地后与自动合入一样进入下一集成批次。PR 被关或内容不符 → 问 owner。
+- 项目设了跳过 merge：publish 之后直接 wrap，票的结果是 `published`。未落地的 PR 不进入集成批次。
 
 ### wrap（会话）
 - 最后一步。会话写 `artifacts/wrap.md`（结论、跟进事项）；交接后 `pf run wrap <票>` 写收尾属性、跟进台账（同类事项第二次出现自动建「编码成检查」票）。

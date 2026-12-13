@@ -1,60 +1,29 @@
-// yaml.ts — `pf doctor`'s "workspace yaml" row (polyforge#286 dev.29 C8;
-// Go: internal/polyforge/cli/verbs_doctor.go workspaceYamlCheck,
-// config_yaml_edit.go unmappedProjectKeys). Every mapped workspace's
-// .polyforge.yaml and the station's installed lanes load the way a claim
-// loads them (the refusal it would meet, DAEMON-414, surfaced first); each
-// workspace's steps resolve over its own lane set. A per-step key naming no
-// step of the set, a param value no lane declares, a project key no Cell
-// maps in that directory and a step that would run on a placeholder model
-// are warns; without the station's workflows dir the per-step keys are
-// unjudged (a warn, never a pass). The capability tier's retired keys
-// (polyforge#316) are warns too: a yaml's `tiers:` section, a lane's
-// model_tier / defaults.tiers and a [step_tiers] row other than `default`
-// are accepted and never read. A key the built-in and user lanes leave
-// stale is judged again over the public workflows its project installs
-// (dev.31 REG-HOST review R4: the lane set's third source; read only then).
-//
-// dev.29: the row no longer collects the claude steps — their consumer, the
-// `harness claude` row, is gone (owner 12-04, merged into M4); a candidate
-// whose harness does not parse is still this row's fail.
-
 import { statSync } from 'node:fs';
-import { bundles, DefaultTierName, isPlaceholder, PlaceholderPrefix, resolveSteps, stepResolutionHarnesses, type Catalog } from '../../../../settings/src/index.ts';
+import { DefaultTierName, isPlaceholder, PlaceholderPrefix, type Catalog } from '@polyforge/settings';
+import { parseCandidate } from '@polyforge/contract/host';
 import {
-  FileName, loadWorkspaceYAML, pathFor, projectKeys, staleKeys, StaleKeyHint, type Plan, type WorkspaceConfig,
-} from '../../../../workspace/src/index.ts';
-import { resolvePath } from '@polyforge/hub';
-import { LaneSet, UserLanesError } from '@polyforge/pf-core/workflow';
+  FileName, loadWorkspaceYAML, pathFor, projectKeys, staleKeys, StaleKeyHint, type WorkspaceConfig,
+} from '@polyforge/workspace';
+import { resolvePath, type Plan } from '@polyforge/settings';
 import { compareNames } from './gofs.ts';
 import { capRows, type Row } from './report.ts';
+import type { DoctorPorts } from './ladder.ts';
 import { errorText } from '@polyforge/kernel';
 
-/** Go unmappedProjectKeys: cfg's project keys not among mapped. */
 export function unmappedProjectKeys(cfg: WorkspaceConfig | null, mapped: readonly string[]): string[] {
   return (projectKeys(cfg) ?? []).filter((p) => !mapped.includes(p));
 }
 
-/** workspace.Bundles with its error ignored, as the doctor reads it. */
-function bundlesOf(set: LaneSet): ReturnType<typeof bundles> {
-  try {
-    return bundles(set, '');
-  } catch {
-    return { lanes: new Map(), bad: new Map() };
-  }
-}
-
-/** Go workspaceYamlCheck (dirs: dirProjects limited to this Cell's first-judged directories; null = not judged). */
-export function workspaceYamlCheck(
+export async function workspaceYamlCheck(
   m: Plan,
   dirs: Map<string, string[]> | null,
   catalog: Catalog,
   workflowsDir: string,
   daemonUp: boolean,
   extensionsPointer: string,
-): Row {
+  laneHeaders: DoctorPorts['laneHeaders'],
+): Promise<Row> {
   const fails: string[] = [];
-  const { bad } = bundlesOf(new LaneSet(workflowsDir, ''));
-  const badBundles = [...bad].map(([name, err]) => `bundle ${name}: ${errorText(err)}`).sort(compareNames);
   let present = 0;
   let withSteps = 0;
   const stale: string[] = [];
@@ -62,7 +31,6 @@ export function workspaceYamlCheck(
   const unjudged: string[] = [];
   const placeholders: string[] = [];
   const unmappedKeys: string[] = [];
-  // polyforge#316: the retired capability-tier keys, each once (a lane every workspace's set shares is named once)
   const retired = new Set<string>();
   const unreadRows = [...(catalog?.keys() ?? [])].filter((t) => t !== DefaultTierName).sort(compareNames);
   if (unreadRows.length > 0) retired.add(`cli.toml [step_tiers] ${unreadRows.join(', ')}`);
@@ -87,45 +55,35 @@ export function workspaceYamlCheck(
     if (cfg !== null && (cfg.models?.size ?? 0) > 0) withSteps++;
     if (cfg?.tiers) retired.add(`${pathFor(ws)}: tiers`);
     if (workflowsDir === '') continue;
-    const set = LaneSet.forWorkspace(workflowsDir, ws);
-    let keys: string[] = [];
+    let lanes;
     try {
-      keys = staleKeys(cfg, set) ?? [];
+      lanes = await laneHeaders(workflowsDir, ws);
     } catch (err) {
-      if (err instanceof UserLanesError) {
-        // only the workspace's user lanes are unknown: the built-in lanes still answer
-        unjudged.push(`${pathFor(ws)}: its step keys are not judged — ${err.message} (the \`workflow lanes\` row)`);
-      } else {
-        fails.push(`${pathFor(ws)}: the installed workflows are unreadable, so the step keys cannot be checked: ${errorText(err)}`);
+      if ((err as NodeJS.ErrnoException).path === workflowsDir) {
+        fails.push(`${workflowsDir}: the installed workflows are unreadable: ${errorText(err)}`);
         continue;
       }
+      unjudged.push(`${pathFor(ws)}: its step keys are not judged — ${errorText(err)} (the \`workflow lanes\` row)`);
+      continue;
     }
-    for (const k of keys) {
-      // a steps.<project>.<step>.params.<name> key names a step that exists; what no lane declares is the param
-      const parts = k.split('.');
-      if (parts.length >= 5 && parts[3] === 'params') {
-        staleParams.push(pathFor(ws) + ': ' + k);
-        continue;
-      }
-      stale.push(pathFor(ws) + ': ' + k);
-    }
-    const { lanes } = bundlesOf(set);
-    const names = [...lanes.keys()].sort(compareNames);
-    for (const name of names) {
-      const keys = lanes.get(name)!.retiredKeys();
-      if (keys.length > 0) retired.add(`bundle ${name} (${lanes.get(name)!.dir}): ${keys.join(', ')}`);
+    for (const key of staleKeys(cfg, lanes) ?? []) {
+      const target = key.split('.')[3] === 'params' ? staleParams : stale;
+      target.push(`${pathFor(ws)}: ${key}`);
     }
     for (const project of m.projectsOf(ws) ?? []) {
-      for (const name of names) {
-        for (const r of resolveSteps(name, lanes.get(name)!, cfg, project, null, catalog) ?? []) {
+      const models = cfg?.models?.get(project);
+      for (const lane of lanes) {
+        for (const step of lane.steps) {
+          if (step.run !== 'session') continue;
+          const candidates = models?.get(step.id) ?? models?.get('default') ?? catalog?.get(DefaultTierName) ?? [];
           try {
-            stepResolutionHarnesses(r);
+            for (const candidate of candidates) parseCandidate(candidate);
           } catch (err) {
             fails.push(errorText(err));
             continue;
           }
-          if ((r.models ?? []).length > 0 && isPlaceholder(r.models![0]!)) {
-            placeholders.push(`${r.project}/${r.bundle}/${r.step} → ${r.models![0]} (${r.modelsFrom})`);
+          if (candidates[0] && isPlaceholder(candidates[0])) {
+            placeholders.push(`${project}/${lane.lane}/${step.id} → ${candidates[0]}`);
           }
         }
       }
@@ -133,7 +91,6 @@ export function workspaceYamlCheck(
   }
   const parts: string[] = [];
   if (fails.length > 0) parts.push(fails.join('; ') + ' — a claim of these projects is refused (DAEMON-414) until fixed');
-  if (badBundles.length > 0) parts.push(badBundles.join('; ') + ' — a claim of a work item on such a bundle is refused until it is fixed');
   let staleNote = '';
   const add = (s: string) => {
     if (staleNote !== '') staleNote += '; ';
@@ -141,7 +98,7 @@ export function workspaceYamlCheck(
   };
   if (stale.length > 0) add(`${stale.length} stale key(s) name no step of an installed lane and govern nothing: ${stale.join(', ')} — rename or delete each (${StaleKeyHint})`);
   if (staleParams.length > 0) {
-    add(`${staleParams.length} param value(s) set a param no lane of the set declares for its step and govern nothing: ${staleParams.join(', ')} — declare the param in the lane's step entry (params) or delete each`);
+    add(`${staleParams.length} param value(s) set a param no lane of the set declares for its step and govern nothing: ${staleParams.join(', ')} — declare the param in the lane header (params) or delete each`);
   }
   if (unmappedKeys.length > 0) {
     add(`${unmappedKeys.length} project key(s) name a project no Cell of this machine maps in that directory and govern nothing: ${unmappedKeys.join(', ')} — map the project there in a Cell's [workspace] section or delete its keys`);
@@ -149,7 +106,7 @@ export function workspaceYamlCheck(
   if (unjudged.length > 0) add(unjudged.join('; '));
   if (retired.size > 0) {
     add(
-      `${retired.size} place(s) still carry the retired capability tier, accepted and never read: ${capRows([...retired].sort(compareNames)).join('; ')} — delete each (a step runs on its own model_candidates, else the workspace yaml's lists, else the host default chain step_tiers.default)`,
+      `${retired.size} place(s) still carry the retired capability tier, accepted and never read: ${capRows([...retired].sort(compareNames)).join('; ')} — delete each (a step runs on the workspace yaml's lists, else the host default chain step_tiers.default)`,
     );
   }
   if (placeholders.length > 0) {

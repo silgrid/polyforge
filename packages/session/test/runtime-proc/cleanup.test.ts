@@ -70,6 +70,19 @@ test('TestCleanupLayer4EnvMarkerSweep', { timeout: 30_000 }, () => owning(async 
   assert.ok(await until(async () => !await alive(pid)), `pid ${pid} survived`);
 }));
 
+test('closing a dispatch leaves another dispatch of the same ticket running', () => owning(async o => {
+  const wiID = runMarker('ticket');
+  const daemonID = runMarker('station');
+  const start = (token: string) => o.start('sleep', ['300'], { env: marked(wiID, daemonID, { PF_STEP_TOKEN: token }) }).pid!;
+  const current = start('current');
+  const next = start('next');
+  assert.ok(await until(async () => (await scanEnvMarker(wiID, daemonID)).length === 2));
+  const { err } = await cleanup({ wiID, daemonID, stepToken: 'current' }, 2_000);
+  assert.equal(err, null);
+  assert.equal(await alive(current), false);
+  assert.equal(await alive(next), true);
+}));
+
 test('TestCleanupLayer5CwdScanWarnsOnly', { timeout: 30_000 }, () => owning(async (o) => {
   const capDir = await o.tempDir('cap');
   const pid = o.start('sleep', ['300'], { cwd: capDir }).pid!; // cwd inside the capsule; no marker, own group

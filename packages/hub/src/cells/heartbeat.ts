@@ -16,7 +16,6 @@ import { waitDuration } from '../aihub/target.ts';
 import { compareNames } from './registry.ts';
 import type { api } from '../../../contract/index.ts';
 import { asPfError, errorText } from '@polyforge/kernel';
-import { StateClaiming, StateRecovering, StateRunning, StateSealing } from '@polyforge/pf-engine/runtime/state';
 import type { HubCore, HubJob } from './core.ts';
 import { missingCredential, pendingChange } from './drain.ts';
 import { recordIdentity } from './identity.ts';
@@ -49,6 +48,7 @@ export async function heartbeatLoop(core: HubCore, signal: AbortSignal): Promise
       failStreak = 0;
       delay = base;
     } catch (err) {
+      if (signal.aborted) return;
       noteHeartbeat(core, '', err);
       failStreak++;
       delay = nextHeartbeatDelay(base, failStreak);
@@ -213,7 +213,7 @@ export function cappedBackoff(baseMs: number, failStreak: number, capMult: numbe
 export function liveWIIDs(jobs: readonly HubJob[]): string[] {
   const out: string[] = [];
   for (const j of jobs) {
-    if (j.state === StateClaiming || j.state === StateRunning || j.state === StateRecovering || j.state === StateSealing) out.push(j.workItem);
+    if (['claiming', 'running', 'recovering', 'sealing'].includes(j.state)) out.push(j.workItem);
   }
   return out.sort(compareNames);
 }

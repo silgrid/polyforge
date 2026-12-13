@@ -10,20 +10,16 @@
 // Reach: the user face only (the job routes); a step or task token is refused before any handler (DAEMON-403).
 
 import { randomBytes, createHash } from 'node:crypto';
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { readFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AihubClient } from '@polyforge/hub';
-import { GoRawJSON } from '../../../kernel/src/index.ts';
-import { ERROR_CODES, encodeDocument, runnotes, wistatus, type api } from '../../../contract/index.ts';
-import { at as crashAt, asPfError, errorText, PfError } from '@polyforge/kernel';
-import { diagnosticString } from '@polyforge/kernel';
-import { SessionStepID } from '@polyforge/pf-core/workflow';
-import { markOpenNotes } from '@polyforge/pf-engine/runtime/core';
+import { ERROR_CODES, encodeDocument, runnotes, wistatus, type api } from '@polyforge/contract/host';
+import { at as crashAt, asPfError, diagnosticString, errorText, GoRawJSON, PfError, writeAsync } from '@polyforge/kernel';
 
 export const SessionClaimsFile = 'session-claims.json';
 
 /** The current step a session claim shows at the hub (no lane may name a step so). */
-export const SessionStep = SessionStepID;
+export const SessionStep = 'session';
 
 export const ClaimClaiming = 'claiming';
 export const ClaimHeld = 'held';
@@ -68,6 +64,7 @@ export class SessionClaims {
   readonly #path: string;
   readonly #recs = new Map<string, SessionClaim>();
   readonly #turns = new Map<string, Promise<unknown>>();
+  #saving = Promise.resolve();
   /** work items a claim is being made for: the auto-pull leaves them alone */
   readonly #taking = new Set<string>();
 
@@ -91,11 +88,10 @@ export class SessionClaims {
     return next;
   }
 
-  async #save(): Promise<void> {
+  #save(): Promise<void> {
+    // Different tickets share one journal; an older write must never land last.
     const body = JSON.stringify({ version: 1, claims: [...this.#recs.values()] }, null, 2) + '\n';
-    const tmp = this.#path + '.tmp';
-    await writeFile(tmp, body, { mode: 0o600 });
-    await rename(tmp, this.#path);
+    return this.#saving = this.#saving.catch(() => {}).then(() => writeAsync(this.#path, Buffer.from(body), 0o600));
   }
 
   /** load: the claims the last run left (none without the file; an unreadable one is set aside and said). */
@@ -120,7 +116,7 @@ export class SessionClaims {
   }
 
   /** reconcile: what a crash left half done — a claim whose answer was lost, a wrap past wrapping, a claim ended elsewhere. */
-  async reconcile(): Promise<void> {
+  async reconcile(onGone?: (wi: string) => void): Promise<void> {
     for (const wi of [...this.#recs.keys()]) {
       await this.#turn(wi, async () => {
         const c = this.#recs.get(wi);
@@ -129,8 +125,12 @@ export class SessionClaims {
         try {
           matches = (await this.#o.hub.sessionVerify(wi, c.session_id)).matches;
         } catch (err) {
-          this.#o.log(`daemon: session claim ${c.slug || wi}: not checked at AIHub (kept; checked again at the next start): ${errorText(err)}`);
-          return;
+          if (asPfError(err)?.code !== 'CORE-404') {
+            this.#o.log(`daemon: session claim ${c.slug || wi}: not checked at AIHub (kept for retry): ${errorText(err)}`);
+            return;
+          }
+          onGone?.(wi);
+          matches = false;
         }
         if (!matches) {
           this.#recs.delete(wi);
@@ -178,8 +178,17 @@ export class SessionClaims {
     const id = wi.id;
     return this.#turn(id, async () => {
       const held = this.#recs.get(id);
-      if (held !== undefined && held.state === ClaimHeld) return held;
-      if (held !== undefined) {
+      if (held?.state === ClaimHeld) return held;
+      if (held?.state === ClaimClaiming) {
+        if ((await this.#o.hub.sessionVerify(id, held.session_id)).matches) {
+          held.state = ClaimHeld;
+          await this.#save();
+          this.#mark(held);
+          return held;
+        }
+        this.#recs.delete(id);
+        await this.#save();
+      } else if (held !== undefined) {
         throw new PfError(ERROR_CODES.ErrDaemonConflict, `${held.slug || id} is already a session claim of this host (${held.state})`);
       }
       this.#taking.add(id);
@@ -255,7 +264,17 @@ export class SessionClaims {
     }
     crashAt('session.wrapping');
     // the wrap's marks need the session: made in wrapping, before done ends it
-    await markOpenNotes(this.#o.hub, c.work_item_id);
+    try {
+      const list = await this.#o.hub.workItemNotes(c.work_item_id);
+      for (const note of list.notes ?? []) {
+        const kind = runnotes.kindOf(note.kind);
+        if (kind && note.state === 'open') {
+          await this.#o.hub.markNote(c.work_item_id, note.id, { state: runnotes.DEFAULT_MARK[kind], only_open: true });
+        }
+      }
+    } catch (err) {
+      this.#o.log(`daemon: ${c.slug}: open notes left unmarked: ${errorText(err)}`);
+    }
     try {
       await this.#o.hub.sessionEnd(c.work_item_id, { session_id: c.session_id, status: wistatus.StatusDone } as api.SessionEndRequest);
     } catch (err) {

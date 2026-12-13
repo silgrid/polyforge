@@ -1,156 +1,77 @@
-// carries: internal/common/harness/concise.go, packages/session/src/harness/concise.ts, packages/pf-engine/src/driver/prompt/spawn.ts, packages/session/src/task/manager.ts, packages/execution/src/analysis/analysis_queue.ts
+// carries: packages/session/src/harness/concise.ts, packages/session/src/task/manager.ts, packages/execution/src/analysis/*
 
 package test
 
-// pf101_concise_rule_contract_test.go (polyforge#101, AC1): the concise
-// output-discipline rule has exactly one source. The doctor block
-// (harness.ConciseGuidanceBlock — what `pf doctor --fix-harness-prompts`
-// appends to a harness context file) wraps the rule bytes exactly; the
-// rule is one short English section (its heading, five to eight bullet
-// lines), carries no project or component name (it ships with the
-// binary and serves any project), and its heading line appears in
-// exactly one Go source — a second copy anywhere under internal/ or
-// cmd/ is the drift this test exists to catch. The step prompt and the
-// three task prompts embed harness.ConciseRule's exact bytes; their
-// per-surface occurrences are pinned by the driver, task and daemon
-// package tests, and the source-level reference pins live here
-// (TestConciseRuleReferencedByEveryPromptSite).
-
 import (
 	"io/fs"
-	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"unicode"
-
-	"github.com/silgrid/polyforge/internal/common/harness"
 )
 
-// pf101OneLineHead answers s's first line ("" when none).
-func pf101FirstLine(s string) string {
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		return s[:i]
-	}
-	return s
-}
-
-// TestConciseRuleSourceContract pins the one-source rule itself.
 func TestConciseRuleSourceContract(t *testing.T) {
-	rule := harness.ConciseRule()
-	if strings.TrimSpace(rule) == "" {
-		t.Fatalf("ConciseRule is empty — the one source is not implemented")
+	const source = "packages/session/src/harness/concise.ts"
+	var rule string
+	for _, match := range regexp.MustCompile(`(?m)^  ['"](.+?)['"](?: \+|;)$`).FindAllStringSubmatch(w68Raw(t, source), -1) {
+		rule += strings.ReplaceAll(match[1], `\n`, "\n")
 	}
-	block := harness.ConciseGuidanceBlock()
-
-	// The doctor block is the markers wrapped exactly around the rule:
-	// begin + "\n" + rule + end + "\n", byte for byte (the same shape as
-	// the diagram guidance block).
-	const begin = "<!-- polyforge:concise-guidance:begin -->"
-	const end = "<!-- polyforge:concise-guidance:end -->"
-	if !strings.HasPrefix(block, begin+"\n") || !strings.HasSuffix(block, end+"\n") {
-		t.Fatalf("the guidance block is not the markers wrapped around the rule:\n%q", block)
-	}
-	if middle := strings.TrimSuffix(strings.TrimPrefix(block, begin+"\n"), end+"\n"); middle != rule {
-		t.Fatalf("the guidance block's rule bytes differ from ConciseRule:\nblock middle: %q\nrule:        %q", middle, rule)
-	}
-	if !harness.HasConciseGuidance(block) || harness.HasConciseGuidance("") {
-		t.Fatalf("HasConciseGuidance must recognize the block and an empty body's lack of it (block=%v empty=%v)",
-			harness.HasConciseGuidance(block), harness.HasConciseGuidance(""))
-	}
-
-	// One short English section: its `## ` heading, five to eight
-	// bullet lines, a blank line after the heading, no CJK ideograph.
 	lines := strings.Split(strings.TrimSuffix(rule, "\n"), "\n")
-	if len(lines) < 3 || lines[0] == "" || !strings.HasPrefix(lines[0], "## ") || lines[1] != "" {
-		t.Fatalf("the rule must open with a `## ` heading and a blank line:\n%q", rule)
+	if len(lines) < 7 || len(lines) > 10 || !strings.HasPrefix(lines[0], "## ") || lines[1] != "" {
+		t.Fatalf("want a heading, blank line and five to eight bullets: %q", rule)
 	}
-	bullets := 0
-	for _, l := range lines[2:] {
-		switch {
-		case strings.HasPrefix(l, "- "):
-			bullets++
-		case strings.TrimSpace(l) != "":
-			t.Fatalf("a rule line is neither a bullet nor blank: %q", l)
+	for _, line := range lines[2:] {
+		if !strings.HasPrefix(line, "- ") {
+			t.Errorf("not a bullet: %q", line)
 		}
-	}
-	if bullets < 5 || bullets > 8 {
-		t.Errorf("the rule carries %d bullet lines, want 5–8 (a short rule)\n%s", bullets, rule)
 	}
 	for _, r := range rule {
 		if unicode.Is(unicode.Han, r) {
-			t.Fatalf("the rule is the one English source; a CJK ideograph appears in it:\n%q", rule)
+			t.Fatal("the shared rule must be English")
 		}
 	}
-
-	// Project-neutral: no project or component name (the w72 list) in
-	// the rule text. The block's markers carry the `polyforge:` prefix by
-	// the diagram-block precedent (the rollback namespace), so the ban
-	// reads the rule, not the block.
-	for _, banned := range []string{"polyforge", "aihub", "pi-web", "webui"} {
-		if strings.Contains(strings.ToLower(rule), banned) {
-			t.Errorf("the rule names the project/component %q — it ships with the binary and serves any project", banned)
+	for _, name := range []string{"polyforge", "aihub", "pi-web", "webui"} {
+		if strings.Contains(strings.ToLower(rule), name) {
+			t.Errorf("the shared rule names %s", name)
 		}
 	}
-
-	// One source: the rule's heading line occurs in exactly one Go file
-	// under internal/ and cmd/ — and that file is the source itself.
-	heading := pf101FirstLine(rule)
-	var where []string
-	err := filepath.WalkDir(filepath.Join(v1Root(t), "internal"), func(p string, d fs.DirEntry, err error) error {
-		return pf101WalkGo(t, p, d, err, heading, &where)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = filepath.WalkDir(filepath.Join(v1Root(t), "cmd"), func(p string, d fs.DirEntry, err error) error {
-		return pf101WalkGo(t, p, d, err, heading, &where)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(where) != 1 || filepath.ToSlash(where[0]) != "internal/common/harness/concise.go" {
-		t.Errorf("the rule's heading must occur in exactly one Go source, internal/common/harness/concise.go; found %v", where)
-	}
-}
-
-// pf101WalkGo records rel when the .go file at p contains the heading.
-func pf101WalkGo(t *testing.T, p string, d fs.DirEntry, err error, heading string, where *[]string) error {
-	t.Helper()
-	if err != nil || d.IsDir() || filepath.Ext(p) != ".go" {
-		return err
-	}
-	raw, rerr := os.ReadFile(p)
-	if rerr != nil {
-		return rerr
-	}
-	if strings.Contains(string(raw), heading) {
-		rel, _ := filepath.Rel(v1Root(t), p)
-		*where = append(*where, filepath.ToSlash(rel))
-	}
-	return nil
-}
-
-// TestConciseRuleReferencedByEveryPromptSite: every rendering site
-// composes the prompt from the one source — since polyforge#286 dev.29
-// the TS engine's step-prompt assembly, its task manager's dispatched
-// prompt and the station's ticket-analysis prompt reference pf-core's
-// conciseRule (the TS twin of harness.ConciseRule; the doctor's concise
-// row went with `--fix-harness-prompts`, cut-list Y3) — no site keeps a
-// copy of its own.
-func TestConciseRuleReferencedByEveryPromptSite(t *testing.T) {
-	root := v1Root(t)
-	for rel, want := range map[string]string{
-		filepath.Join("packages", "pf-engine", "src", "driver", "prompt", "spawn.ts"):  "harness.conciseRule()",
-		filepath.Join("packages", "session", "src", "task", "manager.ts"):              "conciseRule()",
-		filepath.Join("packages", "execution", "src", "analysis", "analysis_queue.ts"): "conciseRule()",
-	} {
-		raw, err := os.ReadFile(filepath.Join(root, rel))
+	for _, root := range []string{"internal", "cmd", "packages", "apps"} {
+		err := filepath.WalkDir(filepath.Join(v1Root(t), root), func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				switch d.Name() {
+				case "node_modules", "test", "dist":
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if filepath.Ext(path) != ".go" && filepath.Ext(path) != ".ts" {
+				return nil
+			}
+			rel, err := filepath.Rel(v1Root(t), path)
+			if err == nil && filepath.ToSlash(rel) != source && strings.Contains(w68Raw(t, rel), lines[0]) {
+				t.Errorf("second copy of the concise rule in %s", rel)
+			}
+			return err
+		})
 		if err != nil {
-			t.Fatalf("%s: %v", rel, err)
+			t.Fatal(err)
 		}
-		if !strings.Contains(string(raw), want) {
-			t.Errorf("%s must render from the one source (%s), not keep a copy of its own", rel, want)
+	}
+}
+
+func TestConciseRuleReferencedByEveryPromptSite(t *testing.T) {
+	for _, path := range []string{
+		"packages/session/src/task/manager.ts",
+		"packages/execution/src/analysis/analysis_queue.ts",
+		"packages/execution/src/analysis/lane_analysis.ts",
+		"packages/execution/src/tools/start.ts",
+	} {
+		if !strings.Contains(w68Raw(t, path), "conciseRule()") {
+			t.Errorf("%s must use the shared concise rule", path)
 		}
 	}
 }
