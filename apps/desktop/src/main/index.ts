@@ -455,7 +455,7 @@ function mainStage(): Stage {
   // A new window starts with the launcher's page, which has no canvas of its own.
   windowCanvas = undefined;
   const current = createStage(window, windowBackground(nativeTheme.shouldUseDarkColors));
-  const view = new WebContentsView({ webPreferences: { ...isolatedPreferences, preload: join(__dirname, '../preload/index.ts') } });
+  const view = new WebContentsView({ webPreferences: { ...isolatedPreferences, preload: join(__dirname, '../preload/index.js') } });
   const contents = view.webContents;
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
   contents.on('will-frame-navigate', event => event.preventDefault());
@@ -530,7 +530,7 @@ function createHostView(id: WorkstationId, origin: string): HostView {
   const view = new WebContentsView({
     // Every host page gets the Client App bridge.
     webPreferences: {
-      ...isolatedPreferences, session: workstationSession(origin, id === LOCAL_ID), preload: join(__dirname, '../preload/local-workstation.ts'),
+      ...isolatedPreferences, session: workstationSession(origin, id === LOCAL_ID), preload: join(__dirname, '../preload/local-workstation.js'),
     },
   });
   const contents = view.webContents;
