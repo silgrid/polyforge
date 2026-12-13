@@ -105,7 +105,8 @@ func TestConcurrentTwoWI(t *testing.T) {
 			}
 			// The session in the handoff must have received this ticket's step brief.
 			prompt, err := os.ReadFile(filepath.Join(hostCapsule(d, wi), "logs", fmt.Sprintf("fakepi-prompt-%.0f.txt", row["spawn_n"])))
-			if err != nil || !strings.HasPrefix(string(prompt), wi+" · "+sessions[handle]+"@") || strings.Contains(string(prompt), peer) {
+			prefix := fmt.Sprintf("Language: English.\n\n%s · %s@%.0f\n\n", wi, sessions[handle], row["spawn_n"])
+			if err != nil || !strings.HasPrefix(string(prompt), prefix) || strings.Contains(string(prompt), peer) {
 				t.Fatalf("%s: wrong brief for %s session %s (%v)", wi, sessions[handle], handle, err)
 			}
 			owners[handle] = wi
