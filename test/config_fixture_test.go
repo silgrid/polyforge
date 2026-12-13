@@ -151,6 +151,19 @@ func fixtureProject(t *testing.T, path, ws, project string, value map[string]any
 	return fixtureUpdate(t, path, section, map[string]any{"project": entries}, cas)
 }
 
+func setFixtureProject(t *testing.T, d *v1Daemon, project map[string]any) {
+	t.Helper()
+	w079Project(t, d.configPath(), d.workspace, v1Project, project)
+}
+
+func stepModels(step string, models ...string) map[string]any {
+	return w079Steps(map[string]any{step: w079Models(models...)})
+}
+
+func taskModels(models ...string) map[string]any {
+	return map[string]any{"task": w079Models(models...)}
+}
+
 // Malformed input must reach the reader under test, not fail in the writer first.
 func fixtureRawConfig(t *testing.T, path, body string) string {
 	t.Helper()

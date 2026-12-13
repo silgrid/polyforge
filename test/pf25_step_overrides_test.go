@@ -28,7 +28,7 @@ func overrideStation(t *testing.T, reviewChain bool) *v1Daemon {
 	inst := newV1Install(t)
 	d := newSessionDaemon(t, inst)
 	if reviewChain {
-		w079Yaml(t, d.workspace, "steps:\n  e2e:\n    review: { models: [pi:pf25/yaml-r] }\n")
+		setFixtureProject(t, d, stepModels("review", "pi:pf25/yaml-r"))
 	}
 	src := t.TempDir()
 	w348WriteFile(t, filepath.Join(src, "auth.json"), "{}\n")

@@ -55,7 +55,7 @@ func candidateSwitch(t *testing.T, n int) {
 	inst, _ := newV1InstallTaskRepo(t)
 	d := newSessionDaemon(t, inst)
 	chain := fixtureHostChain[:n+1]
-	w33Yaml(t, d.workspace, w33StepYaml(strings.Join(chain, ", ")))
+	w33StepModels(t, d, chain...)
 	var actions []map[string]any
 	for range n {
 		actions = append(actions, treeAttempt(map[string]any{"crash": "before", "crash_stderr": w079ProviderErr}))
@@ -95,7 +95,7 @@ func TestDaemonRestartRecoveryArchivesTreeHash(t *testing.T) {
 	inst, _ := newV1InstallTaskRepo(t)
 	d := newSessionDaemon(t, inst)
 	const model = "pi:fixture-gateway/model-a"
-	w33Yaml(t, d.workspace, w33StepYaml(model))
+	w33StepModels(t, d, model)
 	wi := inst.newWI(t, "Resume the interrupted task tree", []map[string]any{treeAttempt(map[string]any{"park": true}), treeAttempt(nil), w222Env("review")}, nil)
 	dir := submitGatePlan(t, d, wi)
 	waitGateStart(t, dir)

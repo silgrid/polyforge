@@ -35,10 +35,12 @@ type butlerHost struct {
 const butlerCell = "default"
 
 // butlerChains give the project a chain whose one candidate the scripted harness runs.
-var butlerChains = map[string]string{
-	"pi": "steps:\n  e2e:\n    default: { models: [pi:fixture/butler-model] }\n",
-	// the butler follows the default row; the lane's steps keep fakepi
-	"claude": "steps:\n  e2e:\n    default: { models: [claude:opus] }\n    fix: { models: [pi:fixture/butler-model] }\n    review: { models: [pi:fixture/butler-model] }\n",
+var butlerChains = map[string]map[string]any{
+	"pi": w079Models("pi:fixture/butler-model"),
+	// The butler follows the project default; steps keep fakepi.
+	"claude": {"models": []string{"claude:opus"}, "step": map[string]any{
+		"fix": w079Models("pi:fixture/butler-model"), "review": w079Models("pi:fixture/butler-model"),
+	}},
 }
 
 func freeLoopbackPort(t *testing.T) int {
@@ -51,7 +53,7 @@ func freeLoopbackPort(t *testing.T) int {
 	return l.Addr().(*net.TCPAddr).Port
 }
 
-func newButlerHost(t *testing.T, inst *v1Install, yaml string, claude bool) *butlerHost {
+func newButlerHost(t *testing.T, inst *v1Install, project map[string]any, claude bool) *butlerHost {
 	t.Helper()
 	root := v1Root(t)
 	node, err := exec.LookPath("node")
@@ -87,31 +89,15 @@ func newButlerHost(t *testing.T, inst *v1Install, yaml string, claude bool) *but
 	entry := tsStationHost{argv: []string{node, "--conditions=source", filepath.Join(root, "apps", "station", "src", "src.ts")}}
 	h.d = newV1Daemon(t, inst, optEntry(entry))
 	h.d.extraArgs = append(h.d.extraArgs, "--pi-bin", pi)
-	if yaml != "" {
-		w079Yaml(t, h.d.workspace, yaml)
-	}
-	registry, _ := json.Marshal(map[string]any{"version": 1, "workspaces": []map[string]any{
-		{"path": h.d.workspace, "name": "e2e", "addedAt": time.Now().UTC().Format(time.RFC3339)}}})
-	files := map[string]string{"workspaces.json": string(registry), filepath.Join("butler", "settings.json"): `{"handoverThreshold":50000}`}
-	for rel, body := range files {
-		path := filepath.Join(h.state, rel)
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// The pages read the default Cell and its mapping from the Host file, as the launcher's station does; the engine
-	// reads its own --config.
+	w348WriteFile(t, filepath.Join(h.state, "butler", "settings.json"), `{"handoverThreshold":50000}`)
+	// The page and engine must observe the same workspace registration.
 	xdg := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(xdg, "polyforge"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	hostFile := fmt.Sprintf("server = %q\napi_key = %q\nuser_id = \"usr_root\"\n\n[workspace.%q]\nprojects = [%q]\n", inst.url, inst.adminKey, h.d.workspace, v1Project)
-	if err := os.WriteFile(filepath.Join(xdg, "polyforge", "cli.toml"), []byte(hostFile), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	ws := fixtureWorkspace("default", v1Project)
+	ws["name"] = v1Project
+	h.d.config = fixtureConfig(t, filepath.Join(xdg, "polyforge", "config.toml"),
+		map[string]any{"socket": h.d.sock}, map[string]map[string]any{"default": fixtureHub(inst.url, inst.adminKey)},
+		map[string]map[string]any{h.d.workspace: ws})
+	setFixtureProject(t, h.d, project)
 	h.d.extraEnv = append(h.d.extraEnv,
 		"XDG_CONFIG_HOME="+xdg,
 		"PF_STATION_PASSWORD=butler-e2e",
@@ -537,7 +523,7 @@ func butlerMainLine(t *testing.T, harness string) {
 func TestButlerNoModelStartsNoSession(t *testing.T) {
 	inst := newV1Install(t)
 	inst.newWI(t, "model availability wake", nil, nil)
-	h := newButlerHost(t, inst, "steps:\n  e2e:\n    default: { models: [pi:fixture/not-listed, claude:claude-opus-5-5] }\n", false)
+	h := newButlerHost(t, inst, w079Models("pi:fixture/not-listed", "claude:claude-opus-5-5"), false)
 	var row butlerRow
 	waitUntil(t, 60*time.Second, "the butler row to say no model", func() bool {
 		rows := h.rows(t)
@@ -561,7 +547,7 @@ func TestButlerNoModelStartsNoSession(t *testing.T) {
 
 func pfAs(t *testing.T, d *v1Daemon, args ...string) (int, string, string) {
 	t.Helper()
-	cmd := exec.Command(d.inst.pfPath, append([]string{"--config", mappingConfigPath(t, d.workspace, []string{v1Project})}, args...)...)
+	cmd := exec.Command(d.inst.pfPath, append([]string{"--config", d.configPath()}, args...)...)
 	cmd.Env = append(append(os.Environ(), "PF_USER_ID=usr_root"), underTest.cliEnv(d.sock)...)
 	cmd.Dir = d.workspace
 	v1BusinessCmd(t, cmd)

@@ -1,12 +1,7 @@
 // carries: apps/station/src/engine/projects.ts, packages/hub/src/config/*, packages/settings/src/config/*, packages/workspace/src/config/*, packages/host/src/verbs/doctor/ladder.ts
 package test
 
-// pf425_model_source_retired_test.go: every Cell runs on the default Cell's
-// (Settings › Harness) model credentials. A Cell added at runtime with no
-// [model] table claims and finishes work with no Host restart; a Cell file
-// that still carries an older release's [model] source starts and runs alike,
-// and pf doctor names the table as retired. Real pf, real aihub processes,
-// the fake pi harness.
+// Named hubs use the host harness both at startup and when added live.
 
 import (
 	"encoding/json"
@@ -31,7 +26,9 @@ func modelSourceHost(t *testing.T) (*w348Host, *v1Install, string, string) {
 	if err := os.Mkdir(wsDefault, 0700); err != nil {
 		t.Fatal(err)
 	}
-	w348WorkspaceYAML(t, wsAlpha, "e2e")
+	if err := os.Mkdir(wsAlpha, 0700); err != nil {
+		t.Fatal(err)
+	}
 	h.writeHost(def.url, def.adminKey, 4, []w348WS{{path: wsDefault, projects: []string{"e2e"}}})
 	t.Cleanup(func() {
 		if t.Failed() {
@@ -58,13 +55,19 @@ func finishModelProbe(t *testing.T, h *w348Host, alpha *v1Install, wi string) {
 	w348WaitTerminal(t, h, alpha, wi, time.Until(deadline))
 }
 
+func addModelProbe(t *testing.T, h *w348Host, alpha *v1Install, ws string) string {
+	t.Helper()
+	path := h.writeCell("alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: ws, projects: []string{"e2e"}}})
+	w079Project(t, path, ws, "e2e", taskModels("pi:e2e"))
+	return path
+}
+
 func TestCellAddedWithoutModelTableRunsWork(t *testing.T) {
 	h, alpha, wi, wsAlpha := modelSourceHost(t)
 	w348LaunchWithPlans(t, h, alpha.planDir, alpha.workflowsPath(), 30*time.Second)
-	// the Cell file pf cell add writes: server, key and workspace, no [model]
-	path := h.writeCell("alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
+	path := addModelProbe(t, h, alpha, wsAlpha)
 	if raw, err := os.ReadFile(path); err != nil || strings.Contains(string(raw), "[model]") {
-		t.Fatalf("the added Cell's file: %v %q", err, raw)
+		t.Fatalf("missing config or unexpected model table: %v", err)
 	}
 	engineReloadOK(t, h.sock, "alpha")
 	status, body := w348UDS(t, h.sock, "GET", "/profiles", nil, "")
@@ -88,9 +91,9 @@ func TestCellAddedWithoutModelTableRunsWork(t *testing.T) {
 
 func TestRetiredModelSourceStartsRunsAndDoctorNamesIt(t *testing.T) {
 	h, alpha, wi, wsAlpha := modelSourceHost(t)
-	// an upgraded file: an older release's own-directory source, which no reader takes any more
-	w348WriteFile(t, h.cellConfigPath("alpha"), w348ConfigText(alpha.url, alpha.adminKey, "", "usr_root", 0, 0,
-		[]w348WS{{path: wsAlpha, projects: []string{"e2e"}}}, "[model]\nsource = \"/nonexistent/pf425-own-agent\""))
+	path := addModelProbe(t, h, alpha, wsAlpha)
+	const retired = "[model]\nsource = \"/nonexistent/pf425-own-agent\"\n"
+	fixtureRawConfig(t, filepath.Join(filepath.Dir(path), "cli-alpha.toml"), retired)
 	w348LaunchWithPlans(t, h, alpha.planDir, alpha.workflowsPath(), 30*time.Second)
 	status, body := w348UDS(t, h.sock, "GET", "/profiles", nil, "")
 	if status != 200 {
@@ -106,24 +109,19 @@ func TestRetiredModelSourceStartsRunsAndDoctorNamesIt(t *testing.T) {
 	if st := alpha.wiStatus(t, wi); st != "done" {
 		t.Fatalf("the work item closed %q, want done (log tail: %s)", st, h.logTail())
 	}
-	out, _ := h.pf("", "--json", "doctor")
+	// The same table inside the active file must be diagnosed, not silently honored.
+	fixtureRawConfig(t, path, string(w22Read(t, path))+"\n"+retired)
+	out, code := h.pf("", "--json", "doctor")
 	var doc struct {
-		Checks []struct{ Name, Cell, Status, Detail string } `json:"checks"`
+		Checks []struct{ Name, Status, Detail string } `json:"checks"`
 	}
-	if err := json.Unmarshal([]byte(out), &doc); err != nil {
-		t.Fatalf("pf --json doctor: %v (%q)", err, out)
+	if err := json.Unmarshal([]byte(out), &doc); err != nil || code != 1 {
+		t.Fatalf("pf --json doctor: exit %d: %v", code, err)
 	}
-	found := false
 	for _, c := range doc.Checks {
-		if c.Name != "config" || c.Cell != "alpha" {
-			continue
-		}
-		found = true
-		if c.Status != "warn" || !strings.Contains(c.Detail, "[model] source is retired and never read") {
-			t.Fatalf("alpha's config row does not name the retired table: %+v", c)
+		if c.Name == "config" && c.Status == "fail" && strings.Contains(c.Detail, "model") {
+			return
 		}
 	}
-	if !found {
-		t.Fatalf("pf doctor has no config row for alpha: %q", out)
-	}
+	t.Fatal("doctor did not reject the retired model table")
 }

@@ -101,7 +101,7 @@ func TestSplitAttrsRoundTrip(t *testing.T) {
 	}
 	home := t.TempDir()
 	ws := filepath.Join(home, "ws")
-	cfg := w113ConfigFile(t, filepath.Join(home, "cli.toml"), inst.url, inst.adminKey, "",
+	cfg := w113ConfigFile(t, filepath.Join(home, "config.toml"), inst.url, inst.adminKey, "",
 		[]w113WS{{key: ws, projects: []string{w174Project, w174Other}}})
 	jsonEnv := w113Env{config: cfg, json: true}
 

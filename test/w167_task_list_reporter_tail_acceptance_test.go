@@ -15,7 +15,7 @@ package test
 // scenario drives it only through `pf task spawn`.
 //
 // Scenario map (artifacts/e2e-scenarios.md carries GIVEN/WHEN/THEN):
-//   S1  Caller id source: PF_USER_ID wins over cli.toml user_id; config is the fallback
+//   S1  Caller id source: PF_USER_ID wins over the hub's user_id; config is the fallback
 //   S2  A human member of the task's project yields that member's display name
 //   S3  No id / unresolved / another project's member / machine member / legacy row => machine
 //   S4  reporter is a spawn-time snapshot: rename and aihub outage leave it unchanged
@@ -33,13 +33,10 @@ package test
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
-
-const w167Yaml = "steps:\n  e2e:\n    task: { models: [pi:w167/m] }\n"
 
 type w167Rig struct {
 	inst *v1Install
@@ -55,7 +52,7 @@ func w167Daemon(t *testing.T, inst *v1Install, apiKey string) *w167Rig {
 		opts = append(opts, optAPIKey(apiKey))
 	}
 	d := newV1Daemon(t, inst, opts...)
-	w33Yaml(t, d.workspace, w167Yaml)
+	setFixtureProject(t, d, taskModels("pi:w167/m"))
 	d.start()
 	return &w167Rig{inst: inst, d: d}
 }
@@ -63,20 +60,6 @@ func w167Daemon(t *testing.T, inst *v1Install, apiKey string) *w167Rig {
 func w167Start(t *testing.T) *w167Rig {
 	t.Helper()
 	return w167Daemon(t, newV1Install(t), "")
-}
-
-// w167Config writes the isolated CLI config, optionally with user_id.
-func w167Config(t *testing.T, userID string) string {
-	t.Helper()
-	body := "# w167 isolated config\n"
-	if userID != "" {
-		body += "user_id = " + fmt.Sprintf("%q", userID) + "\n"
-	}
-	path := filepath.Join(t.TempDir(), "w167-cli.toml")
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
 }
 
 func w167RowsRaw(t *testing.T, r *w167Rig) string {
@@ -121,21 +104,36 @@ func TestTaskListAnswersWithAihubDown(t *testing.T) {
 	}
 }
 
-// S1 (source half, polyforge#286 dev.29 T0: the caller-id precedence
-// TestW167CallerIDSource pinned through `pf task spawn`, cut-list D10): an
-// exported PF_USER_ID wins over cli.toml's user_id, as every caller-id read.
+// Check the persisted author, not just the CLI's display of its own inputs.
 func TestCallerIDEnvWinsOverTheFile(t *testing.T) {
-	cfg := w167Config(t, "usr_w167_file")
-	out, code := w113Pf(t, nil, w113Env{home: t.TempDir(), config: cfg, noConn: true, json: true,
-		extra: []string{"PF_USER_ID=usr_w167_env"}}, "config", "get", "user_id")
-	if code != 0 {
-		t.Fatalf("pf --json config get user_id: exit %d (%q)", code, out)
-	}
-	var doc struct {
-		Value, Source string
-	}
-	if err := json.Unmarshal([]byte(out), &doc); err != nil || doc.Value != "usr_w167_env" || doc.Source != "env" {
-		t.Fatalf("config get user_id = %+v (%v), want the env's usr_w167_env (source env): %q", doc, err, out)
+	inst := newV1Install(t)
+	d := newSessionDaemon(t, inst)
+	hold := t.TempDir()
+	wi := inst.newWI(t, "caller identity", []map[string]any{holdAction("fix", hold)}, nil)
+	t.Cleanup(func() { releaseHold(t, hold); killOrphans(wi) })
+	dir := submitSessionPlan(t, d, wi)
+	waitHeld(t, hold, 60*time.Second)
+	path := relayMailbox(d, relaySession(t, dir, wi))
+	for _, tc := range []struct {
+		text, want string
+		env        []string
+	}{
+		{"from file", "usr_root", nil},
+		{"from environment", "usr_w167_env", []string{"PF_USER_ID=usr_w167_env"}},
+	} {
+		w113PfWant(t, nil, 0, w113Env{config: d.configPath(), socket: d.sock, noConn: true, extra: tc.env}, "answer", wi, "--text", tc.text)
+		n := 0
+		for _, mail := range committedRows[relayMail](t, path) {
+			if mail.Text == tc.text {
+				n++
+				if mail.By != tc.want || mail.Ref.WI != wi {
+					t.Fatalf("%s: author=%q work item=%q", tc.text, mail.By, mail.Ref.WI)
+				}
+			}
+		}
+		if n != 1 {
+			t.Fatalf("%s: got %d messages, want one", tc.text, n)
+		}
 	}
 }
 

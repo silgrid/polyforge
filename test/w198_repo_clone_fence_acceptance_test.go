@@ -4,7 +4,7 @@ package test
 // suite — authored against the SPEC (the capsule's
 // artifacts/e2e-scenarios.md mirrors spec.md's Acceptance criteria),
 // BEFORE the implementation lands. It drives only real surfaces: the
-// pf/aihub binaries, `pf --json doctor`, cli.toml, real git clones under
+// pf/aihub binaries, `pf --json doctor`, config.toml, real git clones under
 // <workspace>/.repo/, and the shipped skill markdown.
 //
 // The doctor row's NAME is a plan-level choice the spec does not pin, so
@@ -82,7 +82,7 @@ func w198Doctor(t *testing.T, inst *v1Install, ws, server, sock string, extra ..
 	// No daemon_socket: the Hub-dependent faces reach the Hub through the
 	// harness's data-plane stand-in (business goes through a daemon Cell,
 	// never a direct dial); the daemon's own checks find no daemon.
-	env.config = w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"), server, inst.adminKey, sock,
+	env.config = w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"), server, inst.adminKey, sock,
 		[]w113WS{{key: ws, projects: []string{v1Project}}})
 	out, code := w113Pf(t, inst, env, append([]string{"doctor"}, extra...)...)
 	return w113DoctorJSON(t, out), out, code
@@ -234,7 +234,7 @@ func TestDoctorCloneWarnOnlyAndNotInHarness(t *testing.T) {
 	inst := w198Install(t)
 	ws := t.TempDir()
 	w198Dirty(t, w198Clone(t, ws, "cl-exit", "release/v0.0.27"))
-	cfgPath := filepath.Join(t.TempDir(), "cli.toml")
+	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	d := w113NewDaemon(t, inst, w113DOptConfig(cfgPath))
 	w113ConfigFile(t, cfgPath, inst.url, inst.adminKey, d.sock,
 		[]w113WS{{key: ws, projects: []string{v1Project}}})

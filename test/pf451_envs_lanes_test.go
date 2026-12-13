@@ -21,7 +21,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -34,7 +33,7 @@ func TestStepEnvDeployKeepsTheCredentialOutOfTheStep(t *testing.T) {
 	remote := pf450Remote(t)
 	inst := newV1InstallRepos(t, []api.ProjectRepo{{Name: "app", URL: remote.url}})
 	commandPath := inst.binDir + string(os.PathListSeparator) + os.Getenv("PATH")
-	d := newSessionDaemon(t, inst, optDaemonKeys("command_path = "+strconv.Quote(commandPath)), optHostChain())
+	d := newSessionDaemon(t, inst, optHostConfig(map[string]any{"command_path": filepath.SplitList(commandPath)}), optHostChain())
 	d.start()
 	outDir := t.TempDir()
 	pf450MustPf(t, inst, d, "", "set", "dev", "OUT_DIR="+outDir)

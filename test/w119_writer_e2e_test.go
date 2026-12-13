@@ -20,7 +20,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -35,16 +34,13 @@ func TestDaemonCLIWriterStampE2E(t *testing.T) {
 	// the step's command PATH
 	commandPath := inst.binDir + string(os.PathListSeparator) + os.Getenv("PATH")
 	d := newSessionDaemon(t, inst)
-	optDaemonKeys("command_path = " + strconv.Quote(commandPath))(d)
+	optHostConfig(map[string]any{"command_path": filepath.SplitList(commandPath)})(d)
 	optHostChain()(d)
 	d.start()
 
 	// The human CLI's config: the daemon's workspace mapped to the
 	// project (the placement verbs' mapping check, #113).
-	cliCfg := filepath.Join(t.TempDir(), "cli.toml")
-	if err := os.WriteFile(cliCfg, []byte("[workspace.\""+d.workspace+"\"]\nprojects = [\""+v1Project+"\"]\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	cliCfg := d.configPath()
 	pfHuman := func(args ...string) string {
 		t.Helper()
 		cmd := exec.Command(inst.pfPath, append([]string{"--config", cliCfg}, args...)...)
