@@ -91,6 +91,8 @@ export const executionRoutes = [
   }),
   route(socket.msgInbox, call => {
     const { address, box } = mail(call);
+    const target = call.query.get('for');
+    if (target && target !== address) throw new PfError('AUTH-403', 'Mailbox out of scope');
     return box.inbox(address, { unread: call.query.get('unread') === 'true', since: call.query.get('since') ?? undefined });
   }),
   route(socket.msgAck, call => {
@@ -156,7 +158,7 @@ export const executionRoutes = [
   ticket(socket.postJobsOverrides, ({ c, body }, wi) => c.guard.settings(wi, run => override(run, body as unknown as protocol.OverrideWriteRequest))),
   ticket(socket.getJobsOverrides, ({ c }, wi) => overrideView(c.guard.get(wi))),
   ticket(socket.getJobsParams, ({ c }, wi) => paramsView(c.guard.get(wi))),
-  ticket(socket.getJobsWatch, ({ c, query }, wi) => snapshot(c.guard, wi, Number(query.get('since')))),
+  ticket(socket.getJobsWatch, ({ c, query }, wi) => snapshot(c.guard, wi, Number(query.get('after')))),
   ticket(socket.getJobsArtifact, async ({ c, query }, wi) => {
     const a = await readArtifact(c.root, c.guard, wi, query.get('path') ?? '');
     return { ...a, content: Buffer.from(a.content ?? []).toString('base64') };
