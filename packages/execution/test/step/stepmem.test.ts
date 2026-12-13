@@ -5,24 +5,16 @@
 // recall snapshot scoped to the work item's project. Every call's identity is its step token's claims.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { unlinkSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import * as capsule from '../../src/capsule/index.ts';
 import { DEFAULT_PROFILE } from '@polyforge/contract/host';
 import { Router } from '@polyforge/identity';
-import { recallSnapshot, registerStep } from '../../src/step/index.ts';
+import { recallSnapshot } from '../../src/step/index.ts';
 import { FakeHub, Fixture, T, answerOf, type HubCall } from './fixtures.ts';
 
-/** Go w119WriteExecution: step "fix" with the status, dispatch ordinal and candidate. */
-function writeFix(f: Fixture, status: string, dispatch: number, candidate: string): void {
-  f.writeExec({ fix: { status, dispatch, candidate } }, { current_step: 'fix', updated_at: new Date().toISOString(), version: 1 });
-}
-
-/** Go stepDaemon: a live work item whose calls are dispatch 2 of step "fix", its record trusted (candidate pi:glm-5.3). */
 function stepFixture(wi: string): Fixture {
-  const f = new Fixture(wi, { bare: true });
-  f.claims = { cell: DEFAULT_PROFILE, wi, step: 'fix', round: 1, spawnN: 2, kind: 'step' };
-  writeFix(f, capsule.StepInProgress, 2, 'pi:glm-5.3');
+  const f = new Fixture(wi);
+  f.as('fix', 2);
   return f;
 }
 
@@ -189,15 +181,15 @@ test('TestDaemonRouteSetHasNoWebRoute: a step token reaches no web face through 
   const f = stepFixture('wi_sm4');
   t.after(() => f.cleanup());
   const router = new Router({ hubs: { resolve: (profile: string) => ({ profile }) } });
-  registerStep(router, f.deps);
+  router.registerRoute('POST', '/step/call', 'cell', async () => (await f.call('recall', {q:'q'})).res);
   for (const path of ['/view/', '/view/proj', '/view/proj/mem_1', '/web/', '/web/api/context', '/web/proj/work-items', '/web/machines']) {
-    const a = answerOf(await router.dispatch({ method: 'GET', path }, { kind: 'step', claims: f.claims! }));
+    const a = answerOf(await router.dispatch({ method: 'GET', path }, { kind: 'step', claims: {kind:'step', cell: DEFAULT_PROFILE, wi:f.wi, step:'fix', spawnN:2, round:2} }));
     assert.equal(a.code, 404, `GET ${path}: ${a.body}`);
     assert.equal(a.body, '404 page not found\n');
   }
 });
 
-test("TestW107StepWriterStamp: remember carries the calling dispatch's writer; a record that cannot prove it is refused", T, async (t) => {
+test("remember carries the calling dispatch's writer; a record that cannot prove it is refused", T, async (t) => {
   const f = stepFixture('wi_ws1');
   t.after(() => f.cleanup());
   const mh = new MemHub();
@@ -209,24 +201,26 @@ test("TestW107StepWriterStamp: remember carries the calling dispatch's writer; a
   assert.equal(p.writer_kind, 'step');
   assert.deepEqual(p.writer_details, { attempt: 2, model: 'pi:glm-5.3', step: 'fix', work_item: 'wi_ws1' });
   assert.equal(p.idempotency_key, 'pf-step-memory:wi_ws1:fix:0');
-  const bad: Array<[string, () => void]> = [
-    ['no execution record', () => unlinkSync(join(f.capDir, capsule.ExecutionJSON))],
-    ['no step in the record', () => f.writeExec({})],
-    ['settled dispatch', () => f.writeExec({ fix: { status: capsule.StepDone, candidate: 'pi:glm-5.3' } })],
-    ['dispatch mismatch', () => f.writeExec({ fix: { status: capsule.StepInProgress, dispatch: 1, candidate: 'pi:glm-4.7' } })],
-  ];
-  for (const [name, setup] of bad) {
-    setup();
+  const path = join(f.capDir, 'ledger.jsonl');
+  const saved = readFileSync(path, 'utf8');
+  const entries = saved.trim().split('\n');
+  for (const [name, text] of [
+    ['no run ledger', ''], ['no step in the record', entries[0] + '\n'],
+    ['wrong step', saved.replace('"step":"fix"','"step":"other"')],
+    ['dispatch mismatch', saved.replace('"session":"s"','"session":"other"')],
+  ]) {
+    writeFileSync(path, text);
     const before = mh.posts.length;
     a = await f.call('remember', wrapBody());
     assert.equal(a.code, 400, `${name}: ${a.body}`);
     assert.match(a.body, /does not name the calling dispatch/);
     assert.equal(mh.posts.length, before, `${name}: forwarded`);
   }
+  writeFileSync(path, saved);
   // a trusted dispatch whose candidate is empty stores a null model
   const f2 = stepFixture('wi_ws2');
   t.after(() => f2.cleanup());
-  writeFix(f2, capsule.StepInProgress, 2, '');
+  f2.model = '';
   const mh2 = new MemHub();
   f2.hub.handler = mh2.handler;
   a = await f2.call('remember', wrapBody());

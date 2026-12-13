@@ -24,6 +24,22 @@ export class Slots {
     this.#bus = bus;
   }
 
+  max(kind: SlotKind) { return this.#limits[kind]; }
+
+  setMax(kind: SlotKind, limit: number) {
+    this.#limits[kind] = limit;
+    this.#drain(kind);
+  }
+
+  tryAcquire(kind: SlotKind, key: string): boolean {
+    const { busy, queue } = this.#pools[kind];
+    if (busy.has(key)) return true;
+    if (this.#paused || queue.size || busy.size >= this.max(kind)) return false;
+    busy.add(key);
+    this.#bus?.publish('host', 'slots.changed', { paused: false, kind, running: busy.size });
+    return true;
+  }
+
   acquire(kind: SlotKind, key: string, signal?: AbortSignal): Promise<void> {
     const pool = this.#pools[kind];
     return new Promise((resolve, reject) => {

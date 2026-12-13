@@ -6,7 +6,7 @@
 // Cell registry) and with one clear sentence where they cannot. The page wording names no 「Cell」: an AIHub is what a
 // page calls one.
 
-import { HostSet, indexOf } from '../../settings/src/index.ts';
+import { HostSet, indexOf } from '@polyforge/settings';
 import { cli as wire, marshal } from '../../contract/index.ts';
 
 /** The first retry after a refused start, its doubling cap, and the retry right after a configuration write. */

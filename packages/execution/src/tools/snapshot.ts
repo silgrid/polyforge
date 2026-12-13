@@ -5,7 +5,7 @@ import type { ProjectSettings } from './start.ts';
 import type { Heads } from './records.ts';
 
 export type Repo = { name: string; dir: string; branch: string; target: string; base: string };
-export type Snapshot = { project: string; header: LaneHeader; repos: Repo[]; lane_pin: LanePin; childrenBranch?: string };
+export type Snapshot = { project: string; slug?: string; memory?: string; header: LaneHeader; repos: Repo[]; lane_pin: LanePin; childrenBranch?: string };
 
 // The guard only needs the scheduling fields of a snapshot frozen at claim time.
 export function frozenLane(lane: LaneSnapshot): Snapshot {

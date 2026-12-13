@@ -10,14 +10,12 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ERROR_CODES, decode, wistatus, type api } from '../../../contract/index.ts';
-import { CapsuleJSON, ExecutionJSON, Execution, Identity } from '../capsule/index.ts';
+import { ERROR_CODES, wistatus, type api } from '../../../contract/index.ts';
 import { errorText } from '@polyforge/kernel';
 import { parsePrepReport, releasePlanOf } from '../../../contract/index.ts';
-import { StateRunning } from '../../../session/src/task/index.ts';
-import { pathName } from '@polyforge/pf-engine/runtime/core';
+import { StateRunning } from '@polyforge/session/service';
 import { command } from '../taskrepo/index.ts';
-import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
+import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, answerJSON, type RouteRequest } from '@polyforge/contract/host';
 import type { AnalysisFace } from './face.ts';
 
@@ -153,26 +151,20 @@ async function rowOf(face: AnalysisFace, w: api.WorkItem): Promise<WorkItemRow> 
  * them out (uncommitted included). null when the capsule cannot be read.
  */
 async function localRun(face: AnalysisFace, w: api.WorkItem): Promise<{ current_step: string; changed: string[] } | null> {
-  let dir: string;
+  let step: string;
+  let repos: {name: string; dir: string; base: string}[];
   try {
-    dir = join(face.ports.workspaceFor(w.project), 'capsules', pathName(w.slug, w.id));
-  } catch {
-    return null;
-  }
-  let step = '';
-  let repos: Record<string, string> = {};
-  try {
-    step = decode(Execution, (await readFile(join(dir, ExecutionJSON))).toString('utf8'))?.current_step ?? '';
-    repos = decode(Identity, (await readFile(join(dir, CapsuleJSON))).toString('utf8'))?.repos ?? {};
+    const run = JSON.parse(await readFile(join(face.ports.root, w.id, 'run.json'), 'utf8'));
+    step = run.step;
+    repos = run.lane.repos;
   } catch (err) {
     face.ports.log(`daemon: GET /task/work-items: the capsule of ${w.slug} unreadable: ${errorText(err)}`);
     return null;
   }
   const changed: string[] = [];
-  for (const name of Object.keys(repos).sort()) {
-    const sha = repos[name] ?? '';
+  for (const {name, dir, base: sha} of repos.sort((a,b) => a.name.localeCompare(b.name))) {
     if (sha === '') continue;
-    const r = await command(AbortSignal.timeout(gitTimeoutMs), null, join(dir, 'repos', name), 'diff', '--name-only', sha).run();
+    const r = await command(AbortSignal.timeout(gitTimeoutMs), null, dir, 'diff', '--name-only', sha).run();
     if (r.err !== null) continue;
     for (const f of r.stdout.split('\n')) if (f.trim() !== '') changed.push(name + ':' + f.trim());
   }

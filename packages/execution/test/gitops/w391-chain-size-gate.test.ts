@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
-import { GitignoreContent, MaxBlobBytes } from '../../src/capsule/index.ts';
+import { GitignoreContent, MaxBlobBytes } from '../../src/gitops/layout.ts';
 import { commitPush, isPermanentPushRejection, optsEnv, OversizeRefusal, pushFailureFacts, type Opts } from '../../src/gitops/index.ts';
 import { infoExcludePath } from '../../src/gitops/oversize.ts';
 import { seams } from '../../src/gitops/seams.ts';

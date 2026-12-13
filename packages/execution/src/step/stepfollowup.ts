@@ -17,12 +17,11 @@
 import { diagnosticString as quoted } from '@polyforge/kernel';
 import { stepInput, trimSpace } from '../request.ts';
 import { AihubError, AihubTransportError } from '@polyforge/hub';
-import { type GoRawJSON } from '../../../kernel/src/index.ts';
+import { type GoRawJSON } from '@polyforge/kernel';
 import { ERROR_CODES, type api, compact, wistatus } from '@polyforge/contract/host';
 import { asPfError, PfError } from '@polyforge/kernel';
 import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, answerJSON } from '@polyforge/contract/host';
-import { capsuleLaneGraph } from './lanegraph.ts';
 import type { StepCall } from './stepcall.ts';
 import type { StepHub } from './types.ts';
 
@@ -130,10 +129,6 @@ export async function followupVerb(sc: StepCall, verb: string, raw: GoRawJSON | 
   const hub = sc.cell.hub;
   switch (verb) {
     case 'followup.add': {
-      const wf = await capsuleLaneGraph(sc.j.capsuleDir);
-      if (!(wf?.isWrap(sc.j.step) ?? false)) {
-        return answerError(ERROR_CODES.ErrDaemonForbidden, `followup: step ${quoted(sc.j.step)} is not its lane's wrap step — only the wrap step reports the follow-ups; record yours as a run note (\`pf step note --kind out-of-scope\`)`);
-      }
       const a: AddArgs = stepInput(raw, ['title', 'body', 'area', 'severity', 'note', 'recurs']);
       const title = trimSpace(a.title ?? '');
       if (title === '' || /[\r\n]/.test(title)) return answerError(ERROR_CODES.ErrDaemonBadInput, 'followup: --title is one non-empty line');
