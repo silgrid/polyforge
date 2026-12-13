@@ -21,11 +21,9 @@ lands under `/tmp/pf-quickstart` (substitute your own paths).
 
 **1. Build aihub** — the Go build in this repository, the one binary of
 the AIHub server (`cmd/aihub`; a host's own `pf` is the CLI its Bundle
-ships, and its `pf aihub` hands its arguments to the same binary). The
-console is embedded, so its frontend is built first:
+ships, and its `pf aihub` hands its arguments to the same binary):
 
 ```
-make webui-build
 go build -o bin/aihub ./cmd/aihub
 ```
 

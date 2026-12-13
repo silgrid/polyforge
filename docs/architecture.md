@@ -16,42 +16,6 @@ split](concepts.md#data-plane-vs-execution-plane-aihub-vs-daemon) —
 the one concept this page assumes; every term a newcomer meets is
 defined on the [concepts page](concepts.md).
 
-The aihub server's only HTML face is the **web console** on
-`/web/…` — read-only except for its one write route (below) — a React single-page app embedded in the server (`aihub`):
-work items, memories, machines and project-scoped
-search, all behind HTTP Basic authentication (an api key as the
-password). Everything else the server answers is the JSON API or the
-git proxy. The console's data comes from its private, non-contractual
-JSON face on `/web/api/…` — never from `/api/v1` — applying the same
-read gates the CLI applies (a key sees exactly its readable projects
-and objects; unknown and unreadable answer the same 404). Every `/web/`
-response carries
-`Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
-`X-Content-Type-Options: nosniff`, `Cache-Control: no-store`,
-`Referrer-Policy: no-referrer` and `X-Robots-Tag: noindex`: hashed
-same-origin script/style assets only, no inline script or style. The
-console answers GET and HEAD only, issues no cookie or session, and a
-workflow step or task agent cannot reach it — neither holds an aihub
-key, and the daemon proxies no web route. Its look is one token layer
-in `webui/src/styles.css` serving both the light and the dark theme from
-the operating system's `prefers-color-scheme` (no theme switch, nothing
-stored), the system font stack only (no font asset — the policy grants
-no font source) and hand-drawn inline SVG icons from one module, so the
-console still loads no inline script or style and no external resource.
-
-The console's **one write route** is
-`POST /web/api/projects/{name}/restore` (polyforge#30: restore a
-deactivated project in place); every other `/web/` request outside GET and
-HEAD answers 405. Its gates, in order: the same Basic authentication as
-every `/web/` route; the `X-PF-Console-Write: 1` request header (a
-cross-site form cannot set a custom header and this face answers no CORS
-preflight, so the browser's ambient Basic credential cannot carry the
-write from another origin — without it, 403); the project read gate (a
-caller who cannot read the project gets the same 404 as an unknown name);
-then the restore right — a global admin or one of the project's
-maintainers, everyone else 403. Only a human at a browser holding an api
-key reaches it.
-
 ## Modules
 
 One row per package — the live code is the authority; design-doc
@@ -86,7 +50,7 @@ the AIHub stays Go:
 | `internal/aihub/core` | aihub persistent layer: SQLite store (single writer, WAL), the work-item state machine, claim/session arbitration (one live session per work item, its hashed push secret and public fingerprint), the ready queue and the admin face. |
 | `internal/aihub/git` | aihub git surface: per-work-item bare-repo lifecycle, the git-http-backend smart-protocol proxy, session-secret auth (only the work item's live session secret pushes) and the pre-receive hook enforcing the capsule-chain invariants. |
 | `internal/aihub/memory` | Core-side memory store: memories kept in the database (`memories.content`), FTS5-trigram full-text search, and the one-time content migration from the former `memory.md` files. |
-| `internal/aihub/server` | The AIHub HTTP face: business endpoints, the admin face, the signed cross-machine machine face (inbox, query answer, progress/artifact relay) and the messaging API (`/messages/ack` moves the caller's read cursor, `/messages/delivered` the caller's delivery cursor), the read-only project member face (`GET /projects/{id}/members`: the caller's human co-members as id + display name only, gated by the project read — member or global admin, api-key scope applied; a step agent holds no aihub key and the daemon forwards no such route), the `/git/{wi}.git/...` proxy mount, and the web console on `/web/…` — the server's only HTML face, read-only except for its one write route `POST /web/api/projects/{name}/restore` (Basic auth, the `X-PF-Console-Write: 1` header, the project read gate, then a global admin or a project maintainer): an embedded React SPA behind HTTP Basic auth with its private JSON face on `/web/api/…` (a step or task agent holds no aihub key and the daemon proxies no `/web/` route, so neither can reach it); Bearer API key auth on everything else, typed `api.Error` envelope. |
+| `internal/aihub/server` | The AIHub HTTP face: business endpoints, the admin face, the signed cross-machine machine face (inbox, query answer, progress/artifact relay) and the messaging API (`/messages/ack` moves the caller's read cursor, `/messages/delivered` the caller's delivery cursor), the read-only project member face (`GET /projects/{id}/members`: the caller's human co-members as id + display name only, gated by the project read — member or global admin, api-key scope applied; a step agent holds no aihub key and the daemon forwards no such route), the `/git/{wi}.git/...` proxy mount; Bearer API key auth on everything else, typed `api.Error` envelope. |
 | `cmd/aihub` | The AIHub binary's entry: it hands its whole argv to `aihub.Main`. The shared server's image runs it as `/aihub`; a host's Bundle carries it as `station/aihub/aihub`. |
 | `internal/common/crashpoint` | The deterministic kill -9 of the crash tests (`PF_CRASH_AT`), at the AIHub store entries' named points. |
 

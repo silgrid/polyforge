@@ -198,10 +198,6 @@ func TestW457MicroRunFailsOnABrokenPinnedDoc(t *testing.T) {
 	w25e2eGit(t, root, "clone", "-q", "--shared", root, dir)
 	w25e2eGit(t, dir, "config", "user.email", "w457@e")
 	w25e2eGit(t, dir, "config", "user.name", "w457")
-	// The gitignored go:embed tree the Go packages need to compile.
-	if err := os.CopyFS(filepath.Join(dir, "webui", "dist"), os.DirFS(filepath.Join(root, "webui", "dist"))); err != nil {
-		t.Fatalf("copy webui/dist (build it first: cd webui && npm ci && npm run build): %v", err)
-	}
 
 	// The fast gates read no doc and every other bar proves them; dropping
 	// them keeps the fixture off the network and the npm cache. The named

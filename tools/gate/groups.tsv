@@ -11,7 +11,6 @@
 #     COMMAND    sh -c in the repository root; GATE_NODE, GATE_BIN, GATE_OUT, GATE_BASE, GATE_REPO are set (README.md)
 group	prep	never	always
 item	prep	npm	cmd	host	npm ci --prefer-offline --no-audit --no-fund
-item	prep	webui	cmd	host	cd webui && npm ci --prefer-offline --no-audit --no-fund && npm run build
 item	prep	bins	cmd	host	bash tools/gate/lib/bins.sh
 group	Q	never	always
 item	Q	arch-lint	cmd	host	node tools/archlint/archlint.mjs
@@ -29,11 +28,11 @@ item	Q	gate-selftest	cmd	host	node --test 'tools/gate/test/*.test.mjs'
 group	G0	tree	always
 item	G0	make-fast	cmd	host	make build vet fmt xrefs
 item	G0	go-units	cmd	host	GOWORK=off go test $(GOWORK=off go list ./... | grep -v '/test$') -count=1
-item	G0	fragments-composed	cmd	host	GOWORK=off go run ./tools/fragments composed -with webui/dist "GOWORK=off go test -count=1 ./internal/... && GOWORK=off go test -count=1 ./test -run '^(TestUpgradeFragments.*|TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion|TestUpgradeAnalysisSection|TestDocSetUpgrade.*|TestDocsTeachTheThreeMergeRoutes)$'"
+item	G0	fragments-composed	cmd	host	GOWORK=off go run ./tools/fragments composed "GOWORK=off go test -count=1 ./internal/... && GOWORK=off go test -count=1 ./test -run '^(TestUpgradeFragments.*|TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion|TestUpgradeAnalysisSection|TestDocSetUpgrade.*|TestDocsTeachTheThreeMergeRoutes)$'"
 item	G0	py-unit	cmd	host	python3 -B -m unittest discover -s workflows/_shared/scripts -t workflows/_shared/scripts
 group	AU	never	always
 item	AU	govulncheck-pin	cmd	host	bash tools/gate/lib/pin.sh govulncheck
-item	AU	audit	cmd	host	sh workflows/_shared/scripts/audit-deps --go --npm '.' --npm 'webui' --npm-prod-level moderate
+item	AU	audit	cmd	host	sh workflows/_shared/scripts/audit-deps --go --npm '.' --npm-prod-level moderate
 group	G1	never	always
 item	G1	cr-replay	cmd	host	"$GATE_NODE" apps/pf/test/replay/run.ts --pf "$GATE_NODE $GATE_BIN/pf" --report "$GATE_OUT/G1.cr-replay.json"
 item	G1	go-conformance	cmd	host	bash tools/gate/lib/go-conformance.sh

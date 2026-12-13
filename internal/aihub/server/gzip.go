@@ -13,8 +13,7 @@ package server
 // Never compressed: the inbox long-poll (gzipExempt) and any answer whose
 // handler flushes (a stream) or that is not JSON or text, or already
 // carries a Content-Encoding. The git mount (/git/, its own streaming
-// protocol) and the web console (/web/, its own fixed header set) never
-// reach this wrapper (ServeHTTP).
+// protocol) never reaches this wrapper.
 
 import (
 	"compress/gzip"

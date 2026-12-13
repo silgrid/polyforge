@@ -50,7 +50,6 @@ pin=$arch
 [[ $os == linux ]] || pin=$os-$arch
 node_sha=$(node -p 'require("./apps/station/bundle/runtime.json").sha256[process.argv[1]]' "$pin")
 [[ $node_sha =~ ^[0-9a-f]{64}$ ]] || { printf 'Missing pinned Node archive SHA-256 (%s)\n' "$pin" >&2; exit 1; }
-[[ -s webui/dist/index.html ]] || { echo 'Build the embedded AIHub console first: make webui-build' >&2; exit 1; }
 commit=$(git rev-parse HEAD)
 if [[ -z $base ]]; then
   tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$commit")

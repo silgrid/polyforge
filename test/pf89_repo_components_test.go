@@ -58,7 +58,6 @@ var pf89Declared = map[string][]string{
 	"go":              {"cmd", "internal"},
 	"release":         {"tools/release"},
 	"workflows":       {"workflows", "skills"},
-	"webui":           {"webui"},
 }
 
 func TestRepoDeclaresItsComponents(t *testing.T) {

@@ -65,7 +65,7 @@ GATE_NETNS=(tools/netns-run.sh)
 # site-test, test/fixtures/transcripts/ for service-test, a few apps/android, apps/ios, apps/brand files for the client):
 # an input wins. A change elsewhere here leaves every result standing. A changed path that is neither a check's input
 # nor here cannot be judged: every check runs.
-VERIFY_NOT_INPUTS=('docs/*' 'test/*' 'internal/*' 'cmd/*' 'webui/*' go.mod go.sum Makefile 'conformance/*' 'deploy/*'
+VERIFY_NOT_INPUTS=('docs/*' 'test/*' 'internal/*' 'cmd/*' go.mod go.sum Makefile 'conformance/*' 'deploy/*'
   '.github/*' '.polyforge/*' 'tools/*' 'apps/android/*' 'apps/ios/*' 'apps/brand/*' apps/TESTING-real-devices.md
   apps/.gitignore AGENTS.md CLAUDE.md README.md LICENSE NOTICE .gitignore .nvmrc)
 

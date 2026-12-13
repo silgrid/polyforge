@@ -181,8 +181,7 @@ never conflict on the notes.
 - `go run ./tools/fragments composed [-with <path>]... '<command>'` runs a
   bash command on the tree a release will tag: a throwaway clone of HEAD
   (tags included, uncommitted changes not) with the assembly committed,
-  each `-with` path (an untracked build output, `webui/dist` for the
-  go:embed tree) copied from the checkout. The checkout is not touched and
+  each `-with` path (an untracked build output) copied from the checkout. The checkout is not touched and
   the clone is removed; a killed run leaves only its
   `$TMPDIR/fragments-composed-*` directory. The full tier's
   `check=fragments-composed` runs the notes' pins and every internal
@@ -412,9 +411,7 @@ landed.
   command value that *begins* with `$(` or a backtick is skipped with a lint
   diagnostic — that is a lint convenience, not a security guarantee, and it
   does not inspect the rest of the value. There is no line cap. This
-  repository uses the fast gates `cd webui && npm ci
-  && npm run build` (the console SPA build — the go:embed `dist` tree must
-  exist before any `go build`, and a `webui/` change forces the full tier),
+  repository uses the fast gates
   `go build ./...`, `go vet ./...`, a
   clean `gofmt -l` over the tracked Go files
   (`test -z "$(gofmt -l $(git ls-files '*.go'))"`: an untracked tree, such
@@ -441,8 +438,8 @@ landed.
   `npm ci`) —
   its forced-full
   paths include `go.mod`,
-  `go.sum`, `Makefile`, `.polyforge/`, the `test/` infrastructure and
-  `webui/`; its Go spanning roots are `cmd`, `internal/aihub` and
+  `go.sum`, `Makefile`, `.polyforge/` and the `test/` infrastructure;
+  its Go spanning roots are `cmd`, `internal/aihub` and
   `internal/common`, and it declares
   `go_harness=test/e2e-parallel.sh`.
 - **Always-run contract checks.** Contract tests that scan the whole
@@ -593,7 +590,7 @@ landed.
   directly or through that import's own dependencies — is selected as well. An
   unexpected `go list -test` output shape fails closed to `full`. The graph is
   listed with `go list -e`: an embed pattern that matches no file (such as
-  `//go:embed all:dist` before the console build) is tolerated, because it
+  `//go:embed all:dist` before a frontend build) is tolerated, because it
   changes no package's dependencies, and any other package error still fails
   closed to `full`. The engine
   also adds one `go test -run` per package whose `*_test.go` text names a

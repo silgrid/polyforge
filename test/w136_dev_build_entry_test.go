@@ -7,8 +7,7 @@ package test
 // commands: it takes everything explicit (VERSION, COMMIT, OUT), refuses an
 // empty or non-release VERSION (the version is compared as SemVer, so it
 // must be release-shaped and never carry +build metadata), injects both
-// internal/version stamps at link time, builds cmd/aihub and builds the
-// webui frontend first like every binary-producing target. That the built
+// internal/version stamps at link time and builds cmd/aihub. That the built
 // binary answers `--version` is pinned by internal/aihub's
 // TestAihubVersionFlag and the kit's own pf step.
 //
@@ -40,9 +39,8 @@ func TestDevBuildEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 	mf := string(b)
-	// the target exists and builds the locked frontend first (go:embed)
-	if !regexp.MustCompile(`(?m)^dev-build: webui-build$`).MatchString(mf) {
-		t.Fatal("the Makefile has no `dev-build: webui-build` target: the release kit's pf step must not rewrite build commands, and every binary-producing target builds the webui first")
+	if !regexp.MustCompile(`(?m)^dev-build:$`).MatchString(mf) {
+		t.Fatal("dev-build must build the Bundle AIHub without frontend prerequisites")
 	}
 	// everything explicit: an empty VERSION/COMMIT/OUT refuses
 	if !strings.Contains(mf, "-z \"$(VERSION)\"") || !strings.Contains(mf, "-z \"$(COMMIT)\"") || !strings.Contains(mf, "-z \"$(OUT)\"") {
