@@ -22,7 +22,7 @@ export function prepare(world, fixture) {
   function dispatch(wi, step) {
     const file = join(root, wi, 'logs/fakepi.jsonl');
     const n = 1 + rows(file).filter(e => e.type === 'by_step' && e.step === step).length;
-    if (world.redOn?.[step]) fixture.setRed(world.redOn[step].includes(n));
+    fixture.setRed(world.redOn?.[step]?.includes(n) ?? false);
     return { FAKEPI_PLANS: plans, PF_WI_ID: wi, FAKEPI_STEP: step, FAKEPI_STEP_N: String(n) };
   }
   return { root, tickets, dispatch, lane: world.lane, workspace: fixture.env.HOME, forge: localForge(fixture) };
