@@ -16,8 +16,8 @@ type projectRun struct {
 	Step, Status, Awaiting string
 	Round                  int
 	Handoff                struct {
-		Step, Status, Body string
-		Round              int
+		Step, Status, Body, Session string
+		Round                       int
 	}
 	Settings struct {
 		Models []string
@@ -96,7 +96,10 @@ func (e projectWake) play(dir string) error {
 	if len(steps) == 0 {
 		steps = []string{"fix", "review"}
 	}
+	var newClaim bool
 	if e.Kind == "wi.submitted" || e.Kind == "wi.ready" {
+		_, err := os.Stat(filepath.Join(dir, "ledger.jsonl"))
+		newClaim = os.IsNotExist(err)
 		if _, err := e.call("start"); err != nil {
 			return err
 		}
@@ -153,6 +156,16 @@ func (e projectWake) play(dir string) error {
 	if history.cause == "" {
 		return step(r.Step)
 	}
+	// A claim can bring another station's ledger, not its live session store.
+	// Use the accepted handoff and interrupted dispatch as references only.
+	if newClaim && history.cause == "station_restart" {
+		h := r.Handoff
+		if h.Session == "" || h.Session != history.handedOff || h.Status != "done" || h.Round >= r.Round || h.Body == "" || history.session == "" {
+			return fmt.Errorf("missing confirmed handoff or interrupted session for %s", e.WI)
+		}
+		note := fmt.Sprintf("Previous attempt (read-only reference): %s\nHandoff %s@%d (%s): %s", history.session, h.Step, h.Round, h.Session, h.Body)
+		return step(r.Step, "--note", note)
+	}
 	flags, park := history.retry(r)
 	if park != "" {
 		return decide(park, "--park")
@@ -161,8 +174,8 @@ func (e projectWake) play(dir string) error {
 }
 
 type dispatchHistory struct {
-	cause, model, session string
-	failures              int
+	cause, model, session, handedOff string
+	failures                         int
 }
 
 func readDispatches(dir, step string) (dispatchHistory, error) {
@@ -180,8 +193,10 @@ func readDispatches(dir, step string) (dispatchHistory, error) {
 		}
 		c := row.Change
 		switch c.Kind {
-		case "decision", "step.handed_off", "run.resumed":
-			h = dispatchHistory{}
+		case "decision", "run.resumed":
+			h = dispatchHistory{handedOff: h.handedOff}
+		case "step.handed_off":
+			h = dispatchHistory{handedOff: c.Session}
 		case "step.started":
 			if c.Step == step {
 				h.model = c.Model
