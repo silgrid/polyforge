@@ -227,7 +227,7 @@ class PiRuntime implements Runtime {
     this.closing = true;
     this.clear(error ?? new Error('Pi RPC exited'));
     this.closed.resolve();
-    if (this.ready) this.input.onExit(error);
+    if (this.ready) this.input.onExit(error, this.input.dispatch ? diagnostic : undefined);
   }
 
   async initialize(stateDir: string) {
@@ -247,7 +247,7 @@ class PiRuntime implements Runtime {
       if (this.closing) throw new Error('Pi RPC closed during startup');
       this.ready = true;
     } catch (error) {
-      this.close();
+      await this.close();
       throw error;
     } finally {
       clearTimeout(deadline);
@@ -407,8 +407,9 @@ class PiRuntime implements Runtime {
     await sent;
   }
 
-  close(): void {
+  close(): Promise<void> {
     this.shutdown();
+    return this.closed.promise;
   }
 
   private shutdown(error?: Error) {
@@ -423,7 +424,6 @@ class PiRuntime implements Runtime {
         try { process.kill(-this.child.pid, 'SIGKILL'); } catch { /* already gone */ }
       } else this.child.kill('SIGKILL');
     }, 3_000);
-    this.killTimer.unref();
   }
 
   /** Ends every command still waiting with `error`, and every open dialog. */

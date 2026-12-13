@@ -4,9 +4,11 @@ import { ownerEnv, stepEnv } from './runtime/proc/stepenv.ts';
 import type { Harness } from './store.ts';
 import { spawn } from 'node:child_process';
 
-export function openClaude(binary: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, probe = false) {
-  return spawn(binary, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...args],
-    { cwd, env, stdio: ['pipe', 'pipe', 'ignore'], detached: !probe });
+export function openClaude(binary: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, probe = false, step = false) {
+  const argv = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...args];
+  const options = { cwd, env, detached: !probe };
+  return step ? spawn(binary, argv, { ...options, stdio: 'pipe' })
+    : spawn(binary, argv, { ...options, stdio: ['pipe', 'pipe', 'ignore'] });
 }
 
 export type Dispatch = {

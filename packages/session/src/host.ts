@@ -657,7 +657,7 @@ export class SessionHost {
       throw refusal;
     }
     if (this.slot !== slot || slot.retiring) {
-      this.closeRuntime(runtime);
+      await this.closeRuntime(runtime);
       throw startFailure();
     }
     slot.runtime = runtime;
@@ -730,7 +730,7 @@ export class SessionHost {
     finally { this.controlling = false; }
   }
 
-  close(): void {
+  async close(): Promise<void> {
     this.closed = true;
     clearTimeout(this.holding);
     this.holding = undefined;
@@ -742,7 +742,8 @@ export class SessionHost {
     this.background.clear();
     this.agentCalls.clear();
     this.listeners.clear();
-    if (slot?.runtime) this.closeRuntime(slot.runtime);
+    if (slot?.runtime) await this.closeRuntime(slot.runtime);
+    else await slot?.starting?.catch(() => undefined);
   }
 
   private onEvent(slot: RuntimeSlot, event: Data): void {
@@ -1067,8 +1068,8 @@ export class SessionHost {
     }
   }
 
-  private closeRuntime(runtime: Runtime): void {
-    try { runtime.close(); } catch { /* Runtime errors are not exposed to clients. */ }
+  private async closeRuntime(runtime: Runtime): Promise<void> {
+    try { await runtime.close(); } catch { /* Runtime errors are not exposed to clients. */ }
   }
 
   private publish(event: Data): void {

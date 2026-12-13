@@ -153,6 +153,53 @@ for (const harness of ['pi', 'claude'] as const) {
   });
 }
 
+for (const harness of ['pi', 'claude'] as const) {
+  test(`${harness} stop waits for the real child and does not publish a step result`, { timeout }, async t => {
+    const { options, cwd, events } = fixture(t);
+    const adapter = options.adapters[harness];
+    let exited = false;
+    options.adapters[harness] = { ...adapter, start: input => adapter.start({ ...input,
+      onExit(error) { exited = true; input.onExit(error); },
+    }) };
+    const service = sessions(options);
+    const { id } = await service.start(principal, { harness, cwd, profile });
+    await service.deliver(principal, { id, text: 'hold' });
+    const first = service.stop(principal, { id });
+    await service.stop(principal, { id });
+    assert.equal(exited, true);
+    await first;
+    assert.equal(events.includes(`session/${id}:step.ended`), false);
+  });
+
+  test(`${harness} reports settlement, signal and provider failure as distinct causes`, { timeout }, async t => {
+    const { options, cwd } = fixture(t);
+    const causes: unknown[] = [];
+    options.publish = (_, kind, data) => { if (kind === 'step.ended') causes.push(data.cause); };
+    const service = sessions(options);
+    for (const text of ['hello', 'interrupt', '429 Too Many Requests', '401 unauthorized', '503 Service Temporarily Unavailable']) {
+      const { id } = await service.start(principal, { harness, cwd, profile });
+      try {
+        const result = service.turn(principal, { id, text });
+        if (text === 'hello') await result;
+        else await assert.rejects(result, PfError);
+      } finally { await service.stop(principal, { id }); }
+    }
+    assert.deepEqual(causes, ['ended_without_result', 'exit_other', 'rate_limited', 'exit_model_class', 'upstream_transient']);
+  });
+}
+
+test('a failed Claude result uses the structured provider status before the prompt text', { timeout }, async t => {
+  const { options, cwd } = fixture(t);
+  const causes: unknown[] = [];
+  options.publish = (_, kind, data) => { if (kind === 'step.ended') causes.push(data.cause); };
+  const service = sessions(options);
+  const { id } = await service.start(principal, { harness: 'claude', cwd, profile });
+  try {
+    await assert.rejects(service.turn(principal, { id, text: 'provider failed' }), PfError);
+    assert.deepEqual(causes, ['upstream_transient']);
+  } finally { await service.stop(principal, { id }); }
+});
+
 test('an ordinary session retains exit diagnostics and holds across runtime restart', { timeout }, async t => {
   const { service, cwd } = fixture(t);
   const { id } = await service.start(principal, { harness: 'pi', cwd });

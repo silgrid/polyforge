@@ -47,7 +47,7 @@ const textClasses: readonly { re: RegExp; cause: string; }[] = [
   },
 ];
 
-export function classifyExitFacts(f: RunExitFacts, rules: { transient: readonly RegExp[] | null; model: readonly RegExp[] | null } | null = null) {
+export function classifyExitFacts(f: Pick<RunExitFacts, 'stderrTail' | 'lastErrors' | 'turnError'>, rules: { transient: readonly RegExp[] | null; model: readonly RegExp[] | null } | null = null) {
   const text = [f.stderrTail.trim().split('\n').at(-1), ...f.lastErrors].filter(Boolean).join(' | ');
   if (hostPatterns.test(text)) return 'exit_host';
   if (allowanceText.test(text)) return FailExitModel;

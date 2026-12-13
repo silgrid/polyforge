@@ -9,6 +9,7 @@ import { SessionStore, type Harness, type Session, type SessionInitialOptions } 
 import type { Adapter, ImageAttachment } from './src/adapters/types.ts';
 import type { Dispatch, EnvPolicy } from './src/driver.ts';
 import { watchTurn, type TurnLimits, type WatchEvent } from './src/service/watch.ts';
+import { classifyExitFacts } from './src/task/classify.ts';
 import { runTask, taskArgs, taskEnvironment } from './src/task/dispatch.ts';
 import { recordPage } from './src/model/index.ts';
 
@@ -46,7 +47,7 @@ export { type Defaults as TaskDefaults } from './src/supervise/index.ts';
 export { EnvCellTargets } from './src/spawn/index.ts';
 export { stepEnvVars, reapOrphans } from './src/runtime/proc/index.ts';
 export { claudeConfigDir, stepAgentDir, syncStepAgentDir } from './src/runtime/spawn/stepagentdir.ts';
-export { classifyExitFacts } from './src/task/classify.ts';
+export { classifyExitFacts };
 export { parseCandidate, conciseRule, taskProhibitedActions } from './src/harness/index.ts';
 export { stepEnv, stepPath, type HubTarget, type StepEnv } from './src/runtime/proc/stepenv.ts';
 export { journalBytes, journalEvents } from './src/host.ts';
@@ -99,6 +100,7 @@ function settled(event: Record<string, unknown>) {
 export function sessions(options: SessionOptions) {
   const store = new SessionStore(options.state);
   const live = new Map<string, SessionHost>();
+  const stopping = new Map<string, Promise<void>>();
   const watches = new Map<string, ReturnType<typeof watchTurn>>();
   const turns = new Map<string, (error?: string) => void>();
   function clearWatch(id: string) {
@@ -115,12 +117,15 @@ export function sessions(options: SessionOptions) {
     if (!host) throw new PfError('', 'Session is not running.');
     return host;
   }
-  function stop(_principal: Principal, { id }: Ref) {
+  function stop(_principal: Principal, { id }: Ref): Promise<void> {
     const host = live.get(id);
+    if (!host) return stopping.get(id) ?? Promise.resolve();
     live.delete(id);
     clearWatch(id);
     turns.get(id)?.('Session stopped.');
-    host?.close();
+    const closed = host.close().finally(() => stopping.delete(id));
+    stopping.set(id, closed);
+    return closed;
   }
   function hostFor(item: Session, profile: EnvPolicy = { kind: 'interactive' }): SessionHost {
     const { id, butler } = item;
@@ -128,6 +133,7 @@ export function sessions(options: SessionOptions) {
     const current = live.get(id);
     if (current) return current;
     const adapter = (item.dispatch && options.stepAdapters?.[item.harness]) ?? options.adapters[item.harness];
+    let exitCause: string | undefined;
     const driver: Adapter = { ...adapter, async start(input) {
       if (profile.kind === 'interactive') return adapter.start({ ...input, env: butler ? {
         ...profile.env, PF_ACTOR: 'butler', PF_PROFILE: butler.cell, PF_PROJECT: butler.project, PF_SESSION_ID: id,
@@ -144,7 +150,12 @@ export function sessions(options: SessionOptions) {
         if (options.stepAgent) await refreshStepAgentDir(options.stepAgent);
         else await mkdir(env.PI_CODING_AGENT_DIR, { recursive: true, mode: 0o700 });
       } else Object.assign(env, claudeStepEnv(), claudeBashTimeoutEnv(await readClaudeSettingsEnv(claudeConfigDir()), Number(env.PF_TOOL_WINDOW_MS) || 0, !!env.PF_TOOL_WINDOW_MS));
-      return adapter.start({ ...input, dispatch: { ...profile, env }, onRecord: line => watches.get(id)?.feed(line) });
+      return adapter.start({ ...input, dispatch: { ...profile, env }, onRecord: line => watches.get(id)?.feed(line),
+        onExit(error, diagnostic) {
+          exitCause = classifyExitFacts({ stderrTail: diagnostic ?? '', lastErrors: [], turnError: false });
+          input.onExit(error);
+        },
+      });
     } };
     const root = item.dispatch ? item.cwd : options.workspaceFor ? () => options.workspaceFor!(item) : options.workspace;
     const topic = `session/${id}` as const;
@@ -154,34 +165,36 @@ export function sessions(options: SessionOptions) {
       error = undefined;
       if (watches.has(id)) {
         clearWatch(id);
-        options.publish?.(topic, 'step.ended', { ...event, id, cause });
+        options.publish?.(topic, 'step.ended', { ...event, id, cause: cause ?? 'ended_without_result' });
       }
     }
     const host = new SessionHost(store, item, driver, root, options.onKilled, task => options.onBackground?.(item, task), undefined, event => {
       if (live.get(id) !== host) return;
       options.publish?.(topic, 'session.row', event);
       if (event.type === 'prompt_error') error = String(event.errorMessage ?? 'Prompt failed.');
-      if (settled(event)) finish(event, event.interrupted ? 'exit' : event.aborted ? 'aborted' : error ? 'error' : undefined);
+      if (settled(event)) finish(event, event.interrupted ? exitCause ?? 'exit_other' : event.aborted ? 'aborted'
+        : error ? classifyExitFacts({ stderrTail: '', lastErrors: [watches.get(id)?.failure() || error], turnError: true }) : undefined);
     });
     live.set(id, host);
     host.watchExit(() => {
       if (live.get(id) !== host) return;
       // Page watchers and exit diagnostics belong to the host, not one runtime.
       if (item.dispatch || butler) live.delete(id);
-      finish({}, 'exit');
+      finish({}, exitCause ?? 'exit_other');
     });
     return host;
   }
   async function resume(principal: Principal, { id, profile }: Ref & { profile?: EnvPolicy }, signal?: AbortSignal) {
     signal?.throwIfAborted();
     const item = session(id);
+    if (stopping.has(id)) await stopping.get(id);
     const host = hostFor(item, profile);
     try {
       await host.resume();
       signal?.throwIfAborted();
       return { ...item };
     } catch (error) {
-      if (live.get(id) === host) stop(principal, { id });
+      if (live.get(id) === host) await stop(principal, { id });
       return refusal(error);
     }
   }

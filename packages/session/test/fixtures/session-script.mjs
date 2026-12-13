@@ -26,6 +26,11 @@ if (args.includes('-p') && (args.includes('--no-session') || args.includes('--no
 }
 for await (const line of createInterface({ input: process.stdin })) {
   const cmd = JSON.parse(line);
+  const fault = /429 Too Many Requests|401 unauthorized|503 Service Temporarily Unavailable/.exec(line);
+  if (fault) {
+    console.error(fault[0]);
+    process.exit(1);
+  }
   appendFileSync(log, line + '\n');
   if (pi) {
     const data = cmd.type === 'get_state' ? { sessionId: id, sessionFile: join(arg('--session-dir'), 'script.jsonl') }
@@ -53,6 +58,10 @@ for await (const line of createInterface({ input: process.stdin })) {
   } else if (cmd.type === 'user') {
     say({ type: 'system', subtype: 'init', session_id: id });
     if (JSON.stringify(cmd.message).includes('interrupt')) process.kill(process.pid, 'SIGKILL');
+    if (JSON.stringify(cmd.message).includes('provider failed')) {
+      say({ type: 'result', subtype: 'error_during_execution', is_error: true, api_error_status: 500, result: 'provider failed' });
+      continue;
+    }
     say({ type: 'command_lifecycle', command_uuid: cmd.uuid, state: 'queued' });
     say({ type: 'command_lifecycle', command_uuid: cmd.uuid, state: 'started' });
     if (JSON.stringify(cmd.message).includes('hold')) {

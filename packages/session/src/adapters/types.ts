@@ -30,7 +30,7 @@ export interface RuntimeInput {
    */
   saveImage?(image: RawImage): HistoryImage;
   onEvent(event: Record<string, unknown>): void;
-  onExit(error?: Error): void;
+  onExit(error?: Error, diagnostic?: string): void;
 }
 
 export interface ImageAttachment {
@@ -79,7 +79,7 @@ export interface Runtime {
    * at once and the turn goes on. Answers whether Claude moved it.
    */
   backgroundAgent?(toolCallId: string): Promise<boolean>;
-  close(): void;
+  close(): void | Promise<void>;
 }
 
 /**
