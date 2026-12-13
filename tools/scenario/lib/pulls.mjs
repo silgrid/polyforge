@@ -4,11 +4,12 @@ import { join } from 'node:path';
 import { connect } from 'node:net';
 import { once } from 'node:events';
 import { localForge } from './forge.mjs';
+import { repoCloneDir } from '@polyforge/workspace';
 
 // Only the remote PR service is local. Production still publishes and cleans branches via Git.
 const [, , home, command, action, ...args] = process.argv;
 const arg = name => args[args.indexOf(name) + 1];
-const source = join(home, 'project');
+const source = repoCloneDir(home, 'project');
 const forge = localForge({ repo: source, env: process.env });
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 if (command !== 'pr') throw Error('Expected a pull request');
