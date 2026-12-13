@@ -11,10 +11,11 @@
 // shape is refused before anything is forwarded.
 
 import * as capsule from '../capsule/index.ts';
-import * as gostd from '@polyforge/pf-core/gostd';
+import { quoted, trimSpace } from '../request.ts';
+import { hubFields, pathSegment, queryText } from './hub-data.ts';
 import * as stepmem from '../../../memory/src/index.ts';
-import { GoRawJSON } from '../../../kernel/src/index.ts';
-import { ERROR_CODES, decode, go, marshal, type GoType } from '../../../contract/index.ts';
+import { byteText, GoRawJSON } from '@polyforge/kernel';
+import { ERROR_CODES, encodeDocument } from '@polyforge/contract/host';
 import { PfError, asPfError } from '@polyforge/kernel';
 import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
 import { answerError, answerErrorOf, answerJSON, type RouteRequest } from '@polyforge/contract/host';
@@ -62,12 +63,12 @@ export async function forwardMemorySearchQuery(cell: StepHubContext, q: QueryGet
   const get = (k: string) => q.get(k) ?? '';
   const p = get('project');
   if (p !== '' && p !== project) {
-    return answerError(ERROR_CODES.ErrDaemonForbidden, `${who} reads project ${gostd.goQuote(project)} only (asked for ${gostd.goQuote(p)})`);
+    return answerError(ERROR_CODES.ErrDaemonForbidden, `${who} reads project ${quoted(project)} only (asked for ${quoted(p)})`);
   }
-  if (gostd.trimSpace(get('q')) === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'a query (q) is required');
-  const v = new gostd.GoValues().set('project', project).set('q', get('q')).set('excerpt', '120');
+  if (trimSpace(get('q')) === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'a query (q) is required');
+  const v = new URLSearchParams({ project, q: get('q'), excerpt: '120' });
   for (const k of ['type', 'tags', 'limit', 'match']) if (get(k) !== '') v.set(k, get(k));
-  const raw: Uint8Array | null = await hubOf(cell).doRaw('GET', '/api/v1/memories/search?' + v.encode());
+  const raw: Uint8Array | null = await hubOf(cell).doRaw('GET', '/api/v1/memories/search?' + queryText(v));
   return answerRawJSON(raw);
 }
 
@@ -76,7 +77,6 @@ function answerRawJSON(raw: Uint8Array | null): EngineResponse {
   return { status: 200, headers: { 'content-type': 'application/json' }, body: raw ?? new Uint8Array(0) };
 }
 
-const IDs: GoType<{ id?: string; project_id?: string }> = go.struct('', () => [go.field('id', go.string), go.field('project_id', go.string)]);
 
 /** Go forwardMemoryRead: one memory of project (MEM-404 for any other). */
 export async function forwardMemoryRead(cell: StepHubContext, id: string, project: string): Promise<EngineResponse> {
@@ -88,12 +88,12 @@ export async function forwardMemoryRead(cell: StepHubContext, id: string, projec
   const hub: StepHub = hubOf(cell);
   let meta: Buffer | null;
   try {
-    meta = await hub.doRaw('GET', '/api/v1/memories/' + gostd.pathEscape(id));
+    meta = await hub.doRaw('GET', '/api/v1/memories/' + pathSegment(id));
   } catch (e) {
     return fail(e);
   }
   const entry = parseIDs(meta);
-  const proj = parseIDs(await hub.doRaw('GET', '/api/v1/projects/' + gostd.pathEscape(project)), true);
+  const proj = parseIDs(await hub.doRaw('GET', '/api/v1/projects/' + pathSegment(project)), true);
   if (!entry.project_id || entry.project_id !== (proj.id ?? '')) return fail(new PfError(ERROR_CODES.ErrMemNotFound, ''));
   let body: Buffer;
   try {
@@ -101,15 +101,15 @@ export async function forwardMemoryRead(cell: StepHubContext, id: string, projec
   } catch (e) {
     return fail(e);
   }
-  const out = { meta: meta === null ? null : new GoRawJSON(gostd.decodeGoString(meta)), content: gostd.decodeGoString(body) };
-  return answerJSON(200, marshal(go.any, out));
+  const out = { meta: meta === null ? null : new GoRawJSON(byteText(meta)), content: byteText(body) };
+  return answerJSON(200, encodeDocument(out));
 }
 
 /** The {id, project_id} of a JSON answer ({} when it is none); strict: an unreadable answer throws (Go's Do decode). */
 function parseIDs(raw: Uint8Array | null, strict = false): { id?: string; project_id?: string } {
   if (raw === null) return {};
   try {
-    return decode(IDs, gostd.decodeGoString(raw)) ?? {};
+    return hubFields(raw, ['id', 'project_id']);
   } catch (e) {
     if (strict) throw e;
     return {};
@@ -125,16 +125,7 @@ export interface StepRememberRequest {
   Tags?: string[] | null;
   work_item?: string;
 }
-export const StepRememberRequest: GoType<StepRememberRequest> = go.struct('daemon.stepRememberRequest', () => [
-  go.field('Type', go.string),
-  go.field('Title', go.string),
-  go.field('Content', go.string),
-  go.field('Project', go.string),
-  go.field('Tags', go.slice(go.string)),
-  go.field('work_item', go.string),
-]);
 
-const StoredID: GoType<{ ID?: string }> = go.struct('', () => [go.field('ID', go.string)]);
 
 /**
  * Go stepRememberAs: stores req as the step j's summary, stamped with the calling dispatch's writer identity: kind
@@ -145,10 +136,10 @@ export async function stepRememberAs(cell: StepHubContext, j: StepJob, req: Step
   const project = req.Project ?? '';
   const workItem = req.work_item ?? '';
   if (project !== '' && project !== j.project) {
-    return answerError(ERROR_CODES.ErrDaemonForbidden, `a step of ${j.wi} writes to project ${gostd.goQuote(j.project)} only (got ${gostd.goQuote(project)})`);
+    return answerError(ERROR_CODES.ErrDaemonForbidden, `a step of ${j.wi} writes to project ${quoted(j.project)} only (got ${quoted(project)})`);
   }
   if (workItem !== '' && workItem !== j.wi && workItem !== j.slug) {
-    return answerError(ERROR_CODES.ErrDaemonForbidden, `a step memory is attributed to its own work item ${j.wi} (got ${gostd.goQuote(workItem)})`);
+    return answerError(ERROR_CODES.ErrDaemonForbidden, `a step memory is attributed to its own work item ${j.wi} (got ${quoted(workItem)})`);
   }
   const title = req.Title ?? '';
   const content = req.Content ?? '';
@@ -160,7 +151,7 @@ export async function stepRememberAs(cell: StepHubContext, j: StepJob, req: Step
   if (!trusted) {
     return answerError(
       ERROR_CODES.ErrDaemonBadInput,
-      `a step memory is stamped with its own dispatch's model, and work item ${j.wi}'s execution record does not name the calling dispatch (step ${gostd.goQuote(j.step)}, attempt ${j.attempt}) as its current one; nothing was stored`,
+      `a step memory is stamped with its own dispatch's model, and work item ${j.wi}'s execution record does not name the calling dispatch (step ${quoted(j.step)}, attempt ${j.attempt}) as its current one; nothing was stored`,
     );
   }
   // Q4's 可空约定: a trusted dispatch whose candidate is empty stores a null model, never an invented one.
@@ -169,7 +160,7 @@ export async function stepRememberAs(cell: StepHubContext, j: StepJob, req: Step
     work_item_id: j.wi,
     type: req.Type ?? '',
     visibility: 'project',
-    title: gostd.trimSpace(title),
+    title: trimSpace(title),
     content,
     tags: req.Tags ?? null,
     // keyed by work item and step, not dispatch: a wrap step dispatched again — retried, restarted, re-claimed on
@@ -192,7 +183,7 @@ export async function stepRememberAs(cell: StepHubContext, j: StepJob, req: Step
   // rather than dropped
   let id = '';
   try {
-    id = stored === null ? '' : (decode(StoredID, gostd.decodeGoString(stored))?.ID ?? '');
+    id = stored === null ? '' : (hubFields(stored, ['id']).id ?? '');
   } catch {
     id = '';
   }
@@ -203,7 +194,7 @@ export async function stepRememberAs(cell: StepHubContext, j: StepJob, req: Step
     } catch {
       prev = null;
     }
-    if (prev !== null && gostd.trimSpace(gostd.decodeGoString(prev)) !== gostd.trimSpace(content)) {
+    if (prev !== null && trimSpace(byteText(prev)) !== trimSpace(content)) {
       return answerError(ERROR_CODES.ErrDaemonConflict, `this work item's ${j.step} step already stored its summary ${id}; summaries are not edited — put corrections into the one call`);
     }
   }

@@ -20,7 +20,7 @@ import { nodeCompileCacheEnv } from '../../../../apps/station/src/compile-cache.
 import { argumentDiff, boundToolResult, subagentArgsBudget, toolArgs } from '../tool-projection.ts';
 import { keepImage, maxToolImages, toolImages } from '../history-images.ts';
 import type { RawImage } from '../history-images.ts';
-import { sessionMarker } from '../../../files/src/preview.ts';
+import { sessionMarker } from '@polyforge/contract/host';
 
 type Frame = Record<string, unknown>;
 const object = (value: unknown): value is Frame => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -259,7 +259,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   const executable = await select();
   if (!executable) throw new Error('Claude executable not found.');
   const cwd = input.cwd;
-  // The session's marker (preview.ts sessionMarker): 端口 names this session for a server its tools start.
+  // The session's marker: 端口 names this session for a server its tools start.
   const env = input.dispatch ? launchEnvironment('claude', input.dispatch, process.env)
     : { ...childEnv(), ...input.env, [sessionMarker]: input.id };
   // Claude owns the transcript under its native config. A launch with no transcript (a session closed before its first

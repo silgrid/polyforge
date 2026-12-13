@@ -21,6 +21,7 @@ import { JOBS_ROUTES, registerJobs } from '../../../../packages/pf-station/src/j
 import { ENVS_ROUTES, deployForStep, recoverDeploys, registerEnvs, type EnvsContext } from '../../../../packages/execution/src/envs/index.ts';
 import { HostSlots, VerifyQueue } from '../../../../packages/execution/src/resources/index.ts';
 import { Router } from '@polyforge/identity';
+import { stampSessionWriter } from '@polyforge/execution';
 import { type Hub, type RoutePattern } from '@polyforge/contract/host';
 import { listenStation, type StationServer } from '../faces/socket.ts';
 import { STEP_ROUTES, registerStep } from '../../../../packages/execution/src/step/index.ts';
@@ -178,7 +179,7 @@ class Station implements EngineHost {
   /** Every module's rows on the one Router (STATION_ROUTES, in its order). */
   #register(): void {
     const r = this.router;
-    registerHubs(r, { registry: this.#registry });
+    registerHubs(r, { registry: this.#registry, stampSessionWriter });
     registerJobs(r, { cell: (c) => engineOf(c).jobsHub, now: () => this.#now() });
     registerWatch(r, { cell: (c) => engineOf(c).jobsHub, now: () => this.#now() });
     registerStep(r, {

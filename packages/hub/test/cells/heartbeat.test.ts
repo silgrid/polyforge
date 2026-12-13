@@ -4,7 +4,6 @@
 // with a short cadence, and an AbortSignal stands in for Shutdown.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { version } from '../../../../apps/pf/src/kernel/index.ts';
 import { StateDone, StatePaused, StateRecovering, StateRunning, StateSealing } from '@polyforge/pf-engine/runtime/state';
 import { cappedBackoff, heartbeatLoop, heartbeatSnapshot, liveWIIDs, nextHeartbeatDelay, noteHeartbeat } from '../../src/cells/index.ts';
 import { tempDir, testHubContext } from './harness.ts';
@@ -86,7 +85,7 @@ test('Go TestHeartbeatLoopTicksPayloadAndStops: the loop beats at once and per c
   await waitFor('first heartbeat ticks', 3_000, () => c.successes() >= 3);
   const p = c.hub.beats[0]!;
   assert.equal(p.machine_id, 'm-test');
-  assert.equal(p.runtime_version, version);
+  assert.equal(p.runtime_version, 'dev');
   assert.equal(p.mode, 'interactive', 'the mode is the runtime\'s (CellPorts.heartbeatMode; Go d.modes answered "manual")');
   assert.deepEqual(p.live_wi_ids, [], 'an idle Cell carries an empty live list, not null');
   assert.equal(heartbeatSnapshot(c.core).last, 'ok');

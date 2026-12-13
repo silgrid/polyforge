@@ -9,7 +9,6 @@ import { mappedWorkspaces, type HubConfig, type Plan } from '../../../settings/s
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, type cli } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
-import { hubDir } from '../../../workspace/src/layout/index.ts';
 import type { Hub, HubResolver } from '@polyforge/contract/host';
 import type { HubCore } from './core.ts';
 import { AsyncLock } from './lock.ts';
@@ -124,7 +123,7 @@ export class HubRegistry implements HubResolver {
 
   /** Go cellDataDir: a Cell's state directory. */
   hubDataDir(profile: string): string {
-    return hubDir(this.dataDir, profile);
+    return join(this.dataDir, 'cells', profile);
   }
 
   /**

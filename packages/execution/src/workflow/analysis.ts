@@ -1,6 +1,6 @@
 import { analysisText, analysisUnconfirmed, autoAnalysisMarker, endsSection, hasAnalysis, isAnalysisHeading, type ContentFacts } from '../../../contract/index.ts';
 import { hasAcceptance } from '@polyforge/contract/host';
-import { trimSpace } from '../../../pf-core/src/gostd/text.ts';
+import { trimSpace } from '../request.ts';
 
 /** SectionEndingLine: the first line of draft that would end the analysis section once written into it. */
 export function sectionEndingLine(draft: string): { line: string; found: boolean } {

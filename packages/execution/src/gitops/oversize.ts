@@ -23,10 +23,10 @@ import * as fsp from 'node:fs/promises';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
-import { go, decode, marshalIndent, type GoType } from '../../../contract/index.ts';
+import { compact, go, indent, type GoType } from '@polyforge/contract/host';
 import { writeAsync, errorText } from '@polyforge/kernel';
 import { DirDownloads, MaxBlobBytes, OversizeManifest } from '../capsule/index.ts';
-import { fields, compareGo, formatRFC3339NanoUTC, isNotExist } from '@polyforge/pf-core/gostd';
+import { compareNames, manifestTime, missing } from '../repo-files.ts';
 import { seams } from './seams.ts';
 import { optsEnv, pushedRef, type Opts } from './gitops.ts';
 
@@ -42,22 +42,12 @@ export interface OversizeFile {
   /** mtime, RFC 3339 nanoseconds, UTC */
   modified: string;
 }
-export const OversizeFile: GoType<OversizeFile> = go.struct('gitops.OversizeFile', () => [
-  go.field('path', go.string),
-  go.field('size', go.int),
-  go.field('sha256', go.string, 'omitempty'),
-  go.field('modified', go.string),
-]);
 
 /** oversizeManifest is capsule.OversizeManifest: the files the chain currently leaves out for their size. */
 interface OversizeManifestDoc {
   limit: number;
   files: OversizeFile[] | null;
 }
-const OversizeManifestDoc: GoType<OversizeManifestDoc> = go.struct('gitops.oversizeManifest', () => [
-  go.field('limit', go.int),
-  go.field('files', go.slice(OversizeFile)),
-]);
 
 /** One blob a chain push was refused for, resolved against the unpushed range. */
 export interface RefusedBlob {
@@ -96,7 +86,7 @@ export async function readOversizeBlock(p: string): Promise<{ outside: string[];
   try {
     raw = await fsp.readFile(p, 'utf8');
   } catch (err) {
-    if (!isNotExist(err)) throw err;
+    if (!missing(err)) throw err;
   }
   const outside: string[] = [];
   const held: string[] = [];
@@ -160,7 +150,7 @@ export async function writeOversizeBlock(p: string, outside: readonly string[], 
   try {
     raw = await fsp.readFile(p, 'utf8');
   } catch (err) {
-    if (!isNotExist(err)) throw err;
+    if (!missing(err)) throw err;
     raw = '';
   }
   if (raw === want) return;
@@ -174,11 +164,16 @@ async function readOversizeManifest(capsuleDir: string): Promise<{ prior: Map<st
   try {
     raw = await fsp.readFile(path.join(capsuleDir, OversizeManifest), 'utf8');
   } catch (err) {
-    return { prior: new Map(), exists: !isNotExist(err) };
+    return { prior: new Map(), exists: !missing(err) };
   }
   let m: OversizeManifestDoc;
   try {
-    m = decode(OversizeManifestDoc, raw);
+    m = JSON.parse(raw);
+    if ((m.limit != null && !Number.isInteger(m.limit)) || (m.files != null && (!Array.isArray(m.files) || m.files.some(f =>
+      !f || typeof f !== 'object' || Array.isArray(f) || (f.size != null && !Number.isInteger(f.size)) ||
+      [f.path, f.sha256, f.modified].some(v => v != null && typeof v !== 'string'))))) {
+      return { prior: new Map(), exists: true };
+    }
   } catch {
     return { prior: new Map(), exists: true };
   }
@@ -247,7 +242,7 @@ export async function leaveOutOversize(o: Opts, env: readonly string[] | null, f
     force.add(p);
   }
   candidates.delete('');
-  const paths = [...candidates].sort(compareGo);
+  const paths = [...candidates].sort(compareNames);
 
   const { prior, exists: manifestExists } = await readOversizeManifest(dir);
   const files: OversizeFile[] = [];
@@ -262,7 +257,7 @@ export async function leaveOutOversize(o: Opts, env: readonly string[] | null, f
     }
     const size = Number(st.size);
     if (!st.isFile() || (size <= MaxBlobBytes && !force.has(p))) continue;
-    const modified = formatRFC3339NanoUTC(st.mtimeNs);
+    const modified = manifestTime(st.mtimeNs);
     const was = prior.get(p);
     const sha =
       was && was.size === size && was.modified === modified && (was.sha256 ?? '') !== '' ? was.sha256! : await fileSHA256(abs);
@@ -278,7 +273,7 @@ export async function leaveOutOversize(o: Opts, env: readonly string[] | null, f
     if (r.err) throw r.err;
   }
   if (files.length > 0 || manifestExists) {
-    const blob = Buffer.from(marshalIndent(OversizeManifestDoc, { limit: MaxBlobBytes, files }, '', '  ') + '\n', 'utf8');
+    const blob = Buffer.from(indent(compact(JSON.stringify({ limit: MaxBlobBytes, files })), '', '  ') + '\n', 'utf8');
     const mpath = path.join(dir, OversizeManifest);
     let same = false;
     try {
@@ -309,7 +304,7 @@ async function stagedOversize(env: readonly string[] | null, dir: string): Promi
   for (const rec of r.out.split('\x00')) {
     const i = rec.indexOf('\t');
     if (i < 0) continue;
-    const f = fields(rec.slice(0, i)); // mode type sha size
+    const f = rec.slice(0, i).match(/\P{White_Space}+/gu) ?? []; // mode type sha size
     if (f.length !== 4 || f[1] !== 'blob') continue;
     if (/^[0-9]+$/.test(f[3]!) && Number(f[3]) > MaxBlobBytes) over.push(rec.slice(i + 1));
   }
@@ -446,7 +441,7 @@ export async function diagnoseOversize(o: Opts, perr: Error): Promise<Error> {
       }
       const i = line.indexOf('\t');
       if (i < 0) continue;
-      const f = fields(line.slice(0, i)); // :oldmode newmode oldsha newsha status
+      const f = line.slice(0, i).match(/\P{White_Space}+/gu) ?? []; // :oldmode newmode oldsha newsha status
       if (f.length !== 5) continue;
       if (sizes.has(f[3]!)) {
         const p = line.slice(i + 1);
@@ -461,7 +456,7 @@ export async function diagnoseOversize(o: Opts, perr: Error): Promise<Error> {
       if (c.blob === blob) found.push({ path: c.path, blob, size: sizes.get(blob)!, commit: c.commit });
     }
     if (found.length === 0) found = [{ path: '', blob, size: sizes.get(blob)! }];
-    found.sort((a, b) => compareGo(a.path, b.path));
+    found.sort((a, b) => compareNames(a.path, b.path));
     blobs.push(...found);
   }
   return new OversizeRefusal(limit, rng, blobs, perr);
