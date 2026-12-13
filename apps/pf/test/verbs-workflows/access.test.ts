@@ -17,7 +17,7 @@ test('workspace headers shadow factory steps; show preserves access and its abse
     writeFileSync(join(dir, 'brief.md'), 'ok');
   }
   const cfg = join(b.dir, 'host.toml');
-  writeFileSync(cfg, `[hub.default]\nserver = "http://hub.invalid:1"\n[workspace."${ws}".project.demo]\nhub = "default"\n`);
+  writeFileSync(cfg, `[hub.default]\nserver = "http://hub.invalid:1"\n[workspace."${ws}"]\nname = "Demo"\n[workspace."${ws}".project.demo]\nhub = "default"\n`, { mode: 0o600 });
   const show = await pf(b, ['--config', cfg, 'workflows', 'show', 'demo', '--cwd', ws]);
   assert.equal(show.code, 0, show.stderr);
   const { header, pin } = JSON.parse(show.stdout);
