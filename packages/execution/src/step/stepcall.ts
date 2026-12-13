@@ -9,6 +9,7 @@ import type { Guard, Run } from '../guard/index.ts';
 import { stepInput, trimSpace } from '../request.ts';
 import { append, rows } from '../tools/records.ts';
 import { frozenLane } from '../tools/snapshot.ts';
+import type { ProjectSettings } from '../tools/index.ts';
 import type { StepServices } from '../tools/step.ts';
 import { envVerb } from './stepenvdeploy.ts';
 import { hubVerb, stepFileSource, stepHubSink } from './stephub.ts';
@@ -114,7 +115,7 @@ export function productionSteps(cell: ProductionSteps): StepServices {
       else await sink.attrs(null, resolved);
     }
   }
-  async function prepare(wi: string, branch?: string) {
+  async function prepare(wi: string, branch?: string, policy?: ProjectSettings['memory_policy']) {
     const dir = join(cell.root, wi);
     const item = await cell.hub.getWorkItem(wi);
     if (branch) {
@@ -123,7 +124,7 @@ export function productionSteps(cell: ProductionSteps): StepServices {
         ({ id, slug, status, landing: attrs?.[LandingRecordAttr] }));
       await writeAsync(join(dir, 'runtime-state/children.json'), Buffer.from(JSON.stringify({ version: 1, children })), 0o644);
     }
-    const memory = await stepInjection({ dir, item, recall: recallSnapshot(cell.hub) });
+    const memory = await stepInjection({ dir, item, policy, recall: recallSnapshot(cell.hub) });
     return { slug: item.slug, memory };
   }
   return { unknown: invoke, memory: invoke, hub: invoke, note: invoke, followup: invoke, env: invoke, flush, prepare };

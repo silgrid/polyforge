@@ -12,7 +12,7 @@ import { EventTaskWIPNotApplied } from '../gitops/index.ts';
 import { frozenLane, type Repo, type Snapshot } from './snapshot.ts';
 import type { ToolInputs, ToolOptions, ToolPrincipal } from './index.ts';
 
-export type ProjectSettings = Pick<Project, 'models' | 'step'>;
+export type ProjectSettings = Pick<Project, 'models' | 'step' | 'memory_policy'>;
 export type Claim = {
   project: string; lane: string; slug?: string; pin?: LanePin; settings: ProjectSettings; seq?: number; content?: string; goal?: string;
   repos: { name: string; source: string; target: string; branch?: string; adopt?: string; wip?: string }[];
@@ -155,7 +155,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
             }
           }
           const scene = await materialize(dir, wi, claim, header, checkout, signal);
-          const context = previous ?? await options.stepServices?.prepare?.(wi, scene.childrenBranch);
+          const context = previous ?? await options.stepServices?.prepare?.(wi, scene.childrenBranch, claim.settings.memory_policy);
           const replan = checkout?.run && returnedToDraft(checkout.run);
           const settings = replan ? claim.settings : checkout?.run?.settings ?? claim.settings;
           frozen = { lane: { project: claim.project, header, lane_pin: pin, ...context, ...scene }, settings };
@@ -244,7 +244,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
       if (startupExit) throw failure;
       if (resume) await options.mailbox?.resume(id);
       // A resumed conversation already has its original language instruction.
-      const instruction = language === 'zh-CN' ? 'Language: Simplified Chinese (zh-CN).' : 'Language: English.';
+      const instruction = language === 'zh' ? 'Language: Simplified Chinese (zh-CN).' : 'Language: English.';
       await sessions.deliver(p, { id, text: resume || !language ? text : `${instruction}\n\n${text}` }, signal);
       return { session: id, step, round: active.round };
     } catch (error) {

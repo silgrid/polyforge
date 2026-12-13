@@ -131,7 +131,7 @@ test('TestStepRememberRefusalsAndOutage: shape, credential and scope refusals fo
     assert.ok(a.code >= 400 && a.code < 500 && a.body.includes(want), `${JSON.stringify(body).slice(0, 80)}: ${a.code} ${a.body}`);
   }
   assert.equal(mh.posts.length, 0);
-  let a = await f.call('remember', { type: 'experience.wrap', title: 't', content: 'the key lives in ~/.config/polyforge/cli.toml (api_key=${PF_API_KEY})' });
+  let a = await f.call('remember', { type: 'experience.wrap', title: 't', content: 'the key lives in ~/.config/polyforge/config.toml (api_key=${PF_API_KEY})' });
   assert.equal(a.code, 200, a.body);
   mh.fail = true;
   a = await f.call('remember', wrapBody());

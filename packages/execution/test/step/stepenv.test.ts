@@ -100,12 +100,12 @@ test('TestStepEnvAsksTheLiveCellTargetsSource: the all-Cells targets come from t
   assert.equal(stepEnvVars(bare)[EnvCellTargets], '');
 });
 
-test('TestStepEnvCarriesCellFacts: PF_CELL, PF_CELL_SERVER and PF_DEPLOY_ENV beside the Cell file', T, async (t) => {
+test('TestStepEnvCarriesCellFacts: PF_CELL, PF_CELL_SERVER and PF_DEPLOY_ENV beside config.toml', T, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'pf-e1-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const cases: Array<[string, string, string, string, string]> = [
-    ['named cell', 'public', join(dir, 'cli-public.toml'), 'public', join(dir, 'deploy-public.env')],
-    ['default cell', '', join(dir, 'cli.toml'), 'default', join(dir, 'deploy.env')],
+    ['named cell', 'public', join(dir, 'config.toml'), 'public', join(dir, 'deploy-public.env')],
+    ['default cell', '', join(dir, 'config.toml'), 'default', join(dir, 'deploy.env')],
     ['no config path: the documented default', '', '', 'default', join(dir, 'polyforge', 'deploy.env')],
   ];
   await withEnv({ XDG_CONFIG_HOME: dir }, () => {

@@ -1,22 +1,10 @@
-// stepenv.ts — the step environment a Cell owns and the command PATH it shares with the station's own in-process
-// commands (polyforge#286 dev.29 E1; Go: internal/polyforge/daemon/stepenv.go). With [daemon] command_path set,
-// every step process starts with that PATH behind the directories of the station's own pf and of the step's
-// harness binary (D1b stepPath), and the git and gh the station runs in-process run under the key's value; unset,
-// both run under the PATH of the environment the station hands its engine (`env`: the workstation service puts
-// ~/.local/bin first on it), never this process's own. All facts are read live at every derivation, so a reload
-// moves them.
-//
-// Reachability: station code only — no route serves it and no step agent reaches it (GET /status reports the step
-// PATH, step_path, through stepPathNow).
-
-import { dirname, join, resolve } from 'node:path';
-import { DefaultProfile, deployEnvFileName } from '@polyforge/settings';
-import * as config from '@polyforge/settings';
+// Station only. In-process commands and steps share the live host PATH, never the caller's shell.
+import { dirname, resolve } from 'node:path';
+import { defaultConfigPath, DefaultProfile, deployEnvFileName } from '@polyforge/settings';
 import { stepEnv, stepPath, type HubTarget, type StepEnv } from '@polyforge/session/service';
 
-/** What a Cell's step environment is derived from (Go: the *Daemon fields stepEnv reads). */
 export interface HubEnvSource {
-  /** the live [daemon] command_path ("" = unset; a reload moves it) */
+  /** Live host.command_path; empty inherits the engine's PATH. */
   commandPath(): string;
   /** the directory of the station's own pf ("" = unknown) */
   pfDir: string;
@@ -24,7 +12,7 @@ export interface HubEnvSource {
   profile: string;
   /** this Cell's AIHub server as configured (PF_CELL_SERVER) */
   server: string;
-  /** the Cell file named by --config ("" = the documented default) */
+  /** Shared by all hubs. */
   configPath: string;
   /** the all-Cells target facts, read live (null = no source: none) */
   hubTargets: (() => readonly HubTarget[] | null) | null;
@@ -50,17 +38,8 @@ export function hubStepEnv(src: HubEnvSource): StepEnv {
   };
 }
 
-/** Go Daemon.configFile: the Cell file the station loaded — --config when stated, else the documented default. */
-export function configFile(src: Pick<HubEnvSource, 'configPath'>): string {
-  return src.configPath !== '' ? src.configPath : config.defaultConfigPath();
-}
-
-/**
- * Go Daemon.deployEnvPath: the deploy configuration file this Cell's deploys read — deploy.env (default Cell) or
- * deploy-<profile>.env beside the Cell file the station loaded, made absolute.
- */
 export function deployEnvPath(src: Pick<HubEnvSource, 'configPath' | 'profile'>): string {
-  return resolve(join(dirname(configFile(src)), deployEnvFileName(src.profile)));
+  return resolve(dirname(src.configPath || defaultConfigPath()), deployEnvFileName(src.profile));
 }
 
 /** Go Daemon.stepPathNow: the PATH a step process starts with, before its harness binary's directory. */
