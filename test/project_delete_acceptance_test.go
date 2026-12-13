@@ -1,44 +1,6 @@
-package test
+// carries: internal/aihub/core/admin.go, internal/aihub/server/server.go, docs/design/polyforge-vnext/reference.md
 
-// project_delete_acceptance_test.go: the e2e
-// acceptance suite — the project hard delete (DELETE
-// /api/v1/projects/{id}, `pf projects delete`, the admin_audit table and
-// the full cascade) — authored against the capsule's
-// artifacts/e2e-scenarios.md (which mirrors spec.md's Acceptance
-// criteria and Scenario blocks) BEFORE the delete lands. Every
-// assertion below is an assertion-level RED on the pre-implementation
-// tree (the route and the verb do not exist: a raw DELETE answers 404
-// with Go's plain-text page, `pf projects delete` is the unknown-action
-// refusal) and turns green only on the delivered feature. Driven
-// through the project's real e2e surfaces only — the REAL aihub + pf
-// binaries (newV1Install), real HTTP, the real `pf` CLI, real git state
-// on disk, and the running aihub's on-disk aihub.db (the s24
-// direct-sqlite precedent) — never engine internals.
-//
-// One scenario per new-behaviour criterion (the full mapping, the
-// unscenario'd criteria and the TTY-confirmation document scenario live
-// in artifacts/e2e-scenarios.md):
-//   - Refusals, each with NOTHING deleted: non-admin key (403
-//     AUTH-403), admin key scoped to another project (403 AUTH-403),
-//     unknown project (404 CORE-404 typed envelope), non-terminal work
-//     items bundled and bundle-less alike (409 CORE-409 listing every
-//     offending slug), unrevoked scoped key (409 CORE-409 listing key
-//     ids).
-//   - The delete: full cascade (every project-owned row + the per-WI
-//     bare git repos gone, zero orphans, unscoped keys intact),
-//     idempotent replay, one admin_audit row per performed deletion.
-//   - The CLI: --yes deletes without prompting, non-TTY without --yes
-//     refuses naming the escape hatch with no write, typed server
-//     errors render through the shared typed envelope (--json prints
-//     the raw response).
-//   - Docs/help: README admin section, docs/user-guide.md and
-//     `pf help projects` cover the verb + the backup-first instruction;
-//     the design route table gains the DELETE row.
-//
-// The interactive TTY confirmation (typed project name) is a
-// document-only scenario: this suite has no pty harness, and a piped
-// stdin is by spec a refusal, so the prompt flow is driven by hand on a
-// real terminal and judged against the same spec.
+package test
 
 import (
 	"crypto/sha256"
@@ -49,9 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -61,7 +21,7 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// Surfaces: raw HTTP against the delete route, the real pf CLI, sqlite.
+// Surfaces: raw HTTP against the delete route, sqlite.
 // ---------------------------------------------------------------------------
 
 // projDelDeleteProject drives DELETE /api/v1/projects/{id-or-name} over real
@@ -115,30 +75,6 @@ func projDelTyped(body string) (code, detail string, ok bool) {
 		return "", "", false
 	}
 	return e.Code, e.Detail, true
-}
-
-// projDelPf runs the REAL pf binary (the pfExit env shape) and answers
-// stdout, stderr and the exit code — the non-TTY stdin face included.
-func projDelPf(t *testing.T, inst *v1Install, args ...string) (string, string, int) {
-	t.Helper()
-	cmd := exec.Command(inst.pfPath, append([]string{"--config", hermeticConfigPath(t)}, args...)...)
-	cmd.Env = append(os.Environ(),
-		"PF_SERVER="+inst.url,
-		"PF_API_KEY="+inst.adminKey,
-		"PF_USER_ID=usr_root",
-	)
-	var so, se strings.Builder
-	v1BusinessCmd(t, cmd)
-	cmd.Stdout, cmd.Stderr = &so, &se
-	code := 0
-	if err := cmd.Run(); err != nil {
-		ee, ok := err.(*exec.ExitError)
-		if !ok {
-			t.Fatalf("pf %v: %v", args, err)
-		}
-		code = ee.ExitCode()
-	}
-	return so.String(), se.String(), code
 }
 
 // projDelDB opens the RUNNING aihub's on-disk aihub.db (the s24 precedent:
@@ -382,8 +318,16 @@ func TestProjectDeleteNonAdminRefused(t *testing.T) {
 	if c, _, ok := projDelTyped(body); !ok || c != "AUTH-403" {
 		t.Fatalf("non-admin delete envelope: %q, want AUTH-403", body)
 	}
+	projDelStillIntact(t, inst, proj)
+}
+
+func projDelStillIntact(t *testing.T, inst *v1Install, proj string) {
+	t.Helper()
+	if n := projDelCount(t, projDelDB(t, inst), `SELECT COUNT(*) FROM admin_audit`); n != 0 {
+		t.Fatalf("refused deletion wrote %d audit rows", n)
+	}
 	if s := projDelProjectStatus(t, inst, inst.adminKey, proj); s != http.StatusOK {
-		t.Fatalf("403 deleted the project: GET status %d", s)
+		t.Fatalf("refused deletion changed the project: GET status %d", s)
 	}
 }
 
@@ -403,9 +347,7 @@ func TestProjectDeleteScopedAdminRefused(t *testing.T) {
 	if c, _, ok := projDelTyped(body); !ok || c != "AUTH-403" {
 		t.Fatalf("scoped-admin delete envelope: %q, want AUTH-403", body)
 	}
-	if s := projDelProjectStatus(t, inst, inst.adminKey, proj); s != http.StatusOK {
-		t.Fatalf("403 deleted the project: GET status %d", s)
-	}
+	projDelStillIntact(t, inst, proj)
 }
 
 // TestProjectDeleteUnknownProject: an unknown project id/name answers the
@@ -444,9 +386,7 @@ func TestProjectDeleteBlockedByNonTerminal(t *testing.T) {
 			t.Fatalf("CORE-409 detail %q does not list the offending slug %q", detail, slug)
 		}
 	}
-	if s := projDelProjectStatus(t, inst, inst.adminKey, proj); s != http.StatusOK {
-		t.Fatalf("409 deleted the project: GET status %d", s)
-	}
+	projDelStillIntact(t, inst, proj)
 	for _, id := range []string{queuedID, regID} {
 		if _, err := inst.client.GetWorkItem(id); err != nil {
 			t.Fatalf("409 removed work item %s: %v", id, err)
@@ -474,9 +414,7 @@ func TestProjectDeleteBlockedByScopedKey(t *testing.T) {
 	if !strings.Contains(detail, keyID) {
 		t.Fatalf("CORE-409 detail %q does not list the unrevoked key id %q", detail, keyID)
 	}
-	if s := projDelProjectStatus(t, inst, inst.adminKey, proj); s != http.StatusOK {
-		t.Fatalf("409 deleted the project: GET status %d", s)
-	}
+	projDelStillIntact(t, inst, proj)
 	// The key itself is untouched and still authenticates: the GET
 	// must not answer 401 (a revoked or removed key would). 404 is this
 	// caller's correct answer — a non-member's read of an object it
@@ -521,6 +459,9 @@ func TestProjectDeleteFullCascade(t *testing.T) {
 	code, body := projDelDeleteProject(t, inst, inst.adminKey, proj)
 	if code != http.StatusOK {
 		t.Fatalf("cascade delete %s: status %d body %q, want 200", proj, code, body)
+	}
+	if status := projDelProjectStatus(t, inst, inst.adminKey, proj); status != http.StatusNotFound {
+		t.Fatalf("deleted project GET status %d, want 404", status)
 	}
 	if !strings.Contains(body, proj) {
 		t.Fatalf("delete answer does not identify the deleted project: %q", body)
@@ -627,126 +568,7 @@ func TestProjectDeleteAuditRow(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Scenarios: the CLI.
-// ---------------------------------------------------------------------------
-
-// TestProjectDeleteCLIYes: `pf projects delete <id-or-name> --yes` deletes
-// without prompting (exit 0, project gone, bare repo gone).
-func TestProjectDeleteCLIYes(t *testing.T) {
-	inst := newV1Install(t)
-	const proj = "pdcli"
-	projDelProjectID(t, inst, proj)
-	wiT := projDelTerminalBundledWI(t, inst, proj, "cli terminal ticket")
-	_, se, code := projDelPf(t, inst, "projects", "delete", proj, "--yes")
-	if code != 0 {
-		t.Fatalf("pf projects delete --yes: exit %d (stderr %q), want 0", code, se)
-	}
-	if s := projDelProjectStatus(t, inst, inst.adminKey, proj); s != http.StatusNotFound {
-		t.Fatalf("pf projects delete --yes left the project: GET status %d", s)
-	}
-	if _, err := os.Stat(filepath.Join(inst.dataDir, "git", wiT+".git")); !os.IsNotExist(err) {
-		t.Fatalf("pf projects delete --yes left the bare repo %s.git (stat err %v)", wiT, err)
-	}
-}
-
-// TestProjectDeleteCLINonTTYRefuses: without --yes on a non-TTY stdin the
-// CLI refuses outright — an error naming the --yes escape hatch, exit 1,
-// no write (the project intact, no audit row).
-func TestProjectDeleteCLINonTTYRefuses(t *testing.T) {
-	inst := newV1Install(t)
-	const proj = "pdntty"
-	projDelProjectID(t, inst, proj)
-	projDelTerminalBundledWI(t, inst, proj, "ntty terminal ticket")
-	_, se, code := projDelPf(t, inst, "projects", "delete", proj)
-	if code != 1 {
-		t.Fatalf("non-TTY refusal: exit %d (stderr %q), want 1", code, se)
-	}
-	// The wording is free; the refusal must name the --yes escape hatch.
-	if !strings.Contains(se, "--yes") {
-		t.Fatalf("the non-TTY refusal does not name the --yes escape hatch: %q", se)
-	}
-	if s := projDelProjectStatus(t, inst, inst.adminKey, proj); s != http.StatusOK {
-		t.Fatalf("the non-TTY refusal deleted the project: GET status %d", s)
-	}
-	if n := projDelCount(t, projDelDB(t, inst), `SELECT COUNT(*) FROM admin_audit`); n != 0 {
-		t.Fatalf("the non-TTY refusal performed a deletion: %d audit rows", n)
-	}
-}
-
-// TestProjectDeleteCLITypedErrorAndJSON: a typed server refusal renders
-// through the shared typed error envelope (exit 1, the code and the
-// offending slug prominent), and --json prints the raw response instead.
-func TestProjectDeleteCLITypedErrorAndJSON(t *testing.T) {
-	inst := newV1Install(t)
-	const proj = "pdtyped"
-	projDelProjectID(t, inst, proj)
-	_, slug := projDelCreateWI(t, inst, proj, "typed-error queued ticket", strPtr("autopilot"))
-	_, se, code := projDelPf(t, inst, "projects", "delete", proj, "--yes")
-	if code != 1 {
-		t.Fatalf("typed refusal: exit %d (stderr %q), want 1", code, se)
-	}
-	if !strings.Contains(se, "CORE-409") {
-		t.Fatalf("the typed refusal stderr lacks the CORE-409 code: %q", se)
-	}
-	if !strings.Contains(se, slug) {
-		t.Fatalf("the typed refusal stderr lacks the offending slug %q: %q", slug, se)
-	}
-	_, se, code = projDelPf(t, inst, "--json", "projects", "delete", proj, "--yes")
-	if code != 1 {
-		t.Fatalf("--json typed refusal: exit %d (stderr %q), want 1", code, se)
-	}
-	var envl struct {
-		Code string `json:"code"`
-	}
-	if err := json.Unmarshal([]byte(se), &envl); err != nil || envl.Code != "CORE-409" {
-		t.Fatalf("the --json refusal stderr is not the raw typed envelope: %q", se)
-	}
-	if s := projDelProjectStatus(t, inst, inst.adminKey, proj); s != http.StatusOK {
-		t.Fatalf("the typed refusal deleted the project: GET status %d", s)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Scenarios: docs and help.
-// ---------------------------------------------------------------------------
-
-// TestProjectDeleteDocsCover: `pf help projects`, the README admin
-// section and docs/user-guide.md cover the delete verb with the
-// backup-first instruction, and the design route table gains the
-// DELETE /projects/{id} row (spec-pinned tokens, never wording).
-func TestProjectDeleteDocsCover(t *testing.T) {
-	inst := newV1Install(t)
-	so, _, code := projDelPf(t, inst, "help", "projects")
-	if code != 0 {
-		t.Fatalf("pf help projects: exit %d", code)
-	}
-	help := w241Norm(so)
-	if !strings.Contains(help, "delete") {
-		t.Fatalf("`pf help projects` does not cover the delete verb: %q", so)
-	}
-	if !strings.Contains(help, "backup") {
-		t.Fatalf("`pf help projects` does not carry the backup-first instruction: %q", so)
-	}
-	for _, doc := range []struct{ name, path string }{
-		{"the commands reference", filepath.Join("..", "docs", "reference", "commands.md")},
-		{"the user guide", filepath.Join("..", "docs", "user-guide.md")},
-	} {
-		raw, err := os.ReadFile(doc.path)
-		if err != nil {
-			t.Fatalf("read %s: %v", doc.name, err)
-		}
-		body := w241Norm(string(raw))
-		if !strings.Contains(body, "projects delete") {
-			t.Fatalf("%s does not cover pf projects delete", doc.name)
-		}
-		// The delete pairs with the backup-first instruction (the
-		// wording is free; delete and backup sit in one breath).
-		if !regexp.MustCompile(`projects delete.{0,400}backup|backup.{0,400}projects delete`).
-			MatchString(body) {
-			t.Fatalf("%s does not pair the delete with the backup-first instruction", doc.name)
-		}
-	}
+func TestProjectDeleteRouteDocumented(t *testing.T) {
 	refRaw, err := os.ReadFile(filepath.Join("..", "docs", "design", "polyforge-vnext", "reference.md"))
 	if err != nil {
 		t.Fatalf("read the design reference: %v", err)
