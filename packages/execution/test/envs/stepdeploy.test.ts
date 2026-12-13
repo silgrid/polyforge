@@ -150,7 +150,7 @@ test('step deploy: production is refused; a host without the values skips, namin
   }
 });
 
-test('step deploy: a shared environment runs deploy, health and e2e under its lease and is torn down even when e2e fails', T, async () => {
+test('step deploy: a shared environment runs deploy, health and end-to-end checks under lease and tears down on failure', T, async () => {
   const w = world(decl('shared', { health: step('health'), e2e: step('e2e', '; exit 3'), teardown: { run: 'cat marker.txt >> "$OUT_DIR/teardown.txt"' } }));
   try {
     await configured(w);

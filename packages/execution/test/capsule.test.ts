@@ -11,9 +11,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { decode, marshal, marshalIndent, go, type GoType } from '../../contract/index.ts';
 import * as capsule from '../src/capsule/index.ts';
-import { repoRoot } from '../../contract/scripts/gen-contract.ts';
 
-const file = JSON.parse(readFileSync(join(repoRoot, 'conformance', 'tables', 'capsule-vectors.json'), 'utf8'));
+const file = JSON.parse(readFileSync(new URL('../../../conformance/tables/capsule-vectors.json', import.meta.url), 'utf8'));
 const b64 = (s: string) => Buffer.from(s, 'base64');
 
 const tmpRoots: string[] = [];

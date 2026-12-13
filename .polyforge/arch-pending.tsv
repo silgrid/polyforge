@@ -196,8 +196,6 @@ deep	packages/execution/test/analysis/tasks.test.ts	packages/session/src/task/in
 deep	packages/execution/test/butler.test.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/execution/test/butler.test.ts	packages/session/src/host.ts
 deep	packages/execution/test/butler.test.ts	packages/session/src/store.ts
-deep	packages/execution/test/capsule.test.ts	packages/contract/scripts/gen-contract.ts
-deep	packages/execution/test/gitops/helpers.ts	packages/pf-engine/test/frozengo.ts
 deep	packages/execution/test/resources/driver.test.ts	packages/pf-engine/src/driver/interact/index.ts
 deep	packages/execution/test/resources/driver.test.ts	packages/pf-engine/src/driver/loop/index.ts
 deep	packages/execution/test/resources/driver.test.ts	packages/pf-engine/src/driver/state/index.ts
@@ -230,8 +228,6 @@ deep	packages/execution/test/step/stepcall.test.ts	packages/pf-engine/src/stepca
 deep	packages/execution/test/step/stepenv.test.ts	packages/session/src/runtime/proc/index.ts
 deep	packages/execution/test/step/stepenv.test.ts	packages/session/src/spawn/index.ts
 deep	packages/execution/test/step/w346-stamps.test.ts	packages/pf-engine/src/stepcall/index.ts
-deep	packages/execution/test/workflow-envdecl.test.ts	packages/contract/scripts/gen-contract.ts
-deep	packages/execution/test/workflow-releasegate.test.ts	packages/contract/scripts/gen-contract.ts
 deep	packages/host/src/verbs/doctor/capsulegc.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/host/src/verbs/doctor/commandpath.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/host/src/verbs/doctor/disk.ts	packages/pf-core/src/gostd/index.ts
@@ -1327,8 +1323,6 @@ edge	workspace	packages/workspace/test/jobs/overrides.test.ts	execution	packages
 edge	workspace	packages/workspace/test/jobs/overrides.test.ts	execution	packages/pf-engine/src/runtime/state/index.ts
 edge	workspace	packages/workspace/test/jobs/overrides.test.ts	execution	packages/pf-engine/src/seams/index.ts
 edge	workspace	packages/workspace/test/jobs/overrides.test.ts	execution	packages/pf-station/test/jobs/fakes.ts
-http	packages/execution/test/gitops/gitops.test.ts	node:http
-http	packages/execution/test/gitops/taskref.test.ts	node:http
 http	packages/hub/src/aihub/client.ts	node:http
 http	packages/hub/src/aihub/client.ts	node:https
 http	packages/pf-station/test/engine/w72.test.ts	node:http
@@ -1429,7 +1423,6 @@ name	internal/aihub/server/w346_state_routes_test.go	"TestW346TransitionAndResum
 name	internal/aihub/server/w495_send_back_gone_test.go	"TestW495NoSendBackImplementationInTheRepo"
 name	internal/aihub/server/w495_send_back_gone_test.go	"TestW495SendBackRoutesAnswer404"
 name	internal/aihub/server/w72_patch_content_cas_test.go	"TestW72PatchContentExpectedUpdatedAt"
-name	internal/common/capsule/w78_params_test.go	"TestW78OverrideParamsRecord"
 name	internal/common/workflow/c3_required_subkey_compat_test.go	"TestC3RequiredSubkeyCompat"
 name	internal/common/workflow/c5_exclusive_test.go	"TestC5ExclusiveLaneKey"
 name	internal/common/workflow/c5_exclusive_test.go	"TestC5IntegrationMarkerIsAnUnknownKey"
@@ -1629,10 +1622,6 @@ name	packages/execution/test/analysis/write.test.ts	"'W72AnalysisWriteRefusesSec
 name	packages/execution/test/analysis/write.test.ts	"'W72AnalysisWriteReplacesOnlySection: the draft lands in `## 分析` with the marker; every other section is untouched'"
 name	packages/execution/test/analysis/write.test.ts	"'W72NonAnalysisTaskCannotWrite: an ordinary task is refused DAEMON-403, nothing written'"
 name	packages/execution/test/analysis/write.test.ts	"\"G6: a task token never writes another ticket — the ticket is its task's, a foreign claims.wi or a finished task is refused\""
-name	packages/execution/test/envs/stepdeploy.test.ts	"'step deploy: a shared environment runs deploy, health and e2e under its lease and is torn down even when e2e fails'"
-name	packages/execution/test/gitops/indexlock.test.ts	"'G3: a stale index.lock left by kill -9 is aged out and the chain publishes again'"
-name	packages/execution/test/gitops/indexlock.test.ts	"'G3: after the reap clearIndexLocks removes a fresh index.lock and the chain continues'"
-name	packages/execution/test/gitops/xval.test.ts	"'xval: the TS capsule chain is the Go chain on the same input (G4)'"
 name	packages/execution/test/resources/crash.test.ts	"'G3 queue.replay with drops: a crash after a drop loses no kept entry and the dropped one stays dropped'"
 name	packages/execution/test/resources/crash.test.ts	"`G3 queue.replay:${i}: killed mid-replay, the next start replays every accepted submit exactly once`"
 name	packages/execution/test/resources/landing.test.ts	"'G2 precondition: the same station\\'s release lands before the next hold of that work item asks'"

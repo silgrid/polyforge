@@ -28,7 +28,7 @@ import {
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
-import * as http from 'node:http';
+import { attackerServer, startGitHTTP } from '../../../../conformance/test/git-http.ts';
 import * as net from 'node:net';
 import * as path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -99,90 +99,9 @@ async function listen(t: TestContext, srv: net.Server, sockets?: Set<net.Socket>
   });
   t.after(() => {
     srv.close();
-    if (srv instanceof http.Server) srv.closeAllConnections();
     for (const s of sockets ?? []) s.destroy();
   });
   return (srv.address() as net.AddressInfo).port;
-}
-
-/** startGitHTTP serves git http-backend over plain http:// with basic auth (Go: gitops_test.go startGitHTTP). */
-async function startGitHTTP(t: TestContext, root: string): Promise<string> {
-  const user = 'wi_http';
-  const pass = 'http-push-secret';
-  const srv = http.createServer((req, res) => {
-    let ok = false;
-    const auth = req.headers.authorization ?? '';
-    if (auth.startsWith('Basic ')) {
-      const dec = Buffer.from(auth.slice('Basic '.length), 'base64').toString('utf8');
-      const i = dec.indexOf(':');
-      ok = i >= 0 && dec.slice(0, i) === user && dec.slice(i + 1) === pass;
-    }
-    if (!ok) {
-      res.setHeader('WWW-Authenticate', 'Basic realm="pf-test"');
-      res.writeHead(401, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('authentication required\n');
-      return;
-    }
-    const u = new URL(req.url ?? '/', 'http://127.0.0.1');
-    const env: NodeJS.ProcessEnv = {
-      ...process.env,
-      GIT_PROJECT_ROOT: root,
-      GIT_HTTP_EXPORT_ALL: '1',
-      PATH_INFO: decodeURIComponent(u.pathname),
-      REQUEST_METHOD: req.method ?? 'GET',
-      QUERY_STRING: u.search.replace(/^\?/, ''),
-      REMOTE_ADDR: '127.0.0.1',
-      REMOTE_USER: user,
-      CONTENT_TYPE: req.headers['content-type'] ?? '',
-    };
-    if (req.headers['content-length'] !== undefined) env.CONTENT_LENGTH = req.headers['content-length'];
-    const cp = spawn('git', ['http-backend'], { env, stdio: ['pipe', 'pipe', 'ignore'] });
-    cp.stdin.on('error', () => {});
-    req.pipe(cp.stdin);
-    const chunks: Buffer[] = [];
-    cp.stdout.on('data', (c: Buffer) => chunks.push(c));
-    let done = false;
-    const fail = (): void => {
-      if (done) return;
-      done = true;
-      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('http-backend failed\n');
-    };
-    cp.on('error', fail);
-    cp.on('close', (code) => {
-      if (code !== 0) return fail();
-      if (done) return;
-      done = true;
-      const out = Buffer.concat(chunks);
-      let head = out;
-      let body = Buffer.alloc(0);
-      let i = out.indexOf('\r\n\r\n');
-      if (i >= 0) {
-        head = out.subarray(0, i);
-        body = out.subarray(i + 4);
-      } else if ((i = out.indexOf('\n\n')) >= 0) {
-        head = out.subarray(0, i);
-        body = out.subarray(i + 2);
-      }
-      let status = 200;
-      for (let line of head.toString('utf8').split('\n')) {
-        line = line.trim();
-        if (line === '') continue;
-        if (line.startsWith('Status:')) {
-          // Go: strconv.Atoi of the whole value
-          const v = line.slice('Status:'.length).trim();
-          if (/^[+-]?\d+$/.test(v)) status = Number(v);
-          continue;
-        }
-        const c = line.indexOf(':');
-        if (c >= 0) res.appendHeader(line.slice(0, c).trim(), line.slice(c + 1).trim());
-      }
-      res.writeHead(status);
-      res.end(body);
-    });
-  });
-  const port = await listen(t, srv);
-  return `http://127.0.0.1:${port}`;
 }
 
 /** taskRepoDir is <capsule>/repos/<name>. */
@@ -227,19 +146,6 @@ async function hostileCarrierEnv(t: TestContext): Promise<{ o: Opts; repoDir: st
   await mkTaskCapsule(o);
   const head = mkTaskRepoWithWork(o.capsuleDir, 'demo-src', path.join(base, 'origin'));
   return { o, repoDir: taskRepoDir(o, 'demo-src'), hub: repo, head };
-}
-
-/** attackerServer records every request it receives (asking for Basic auth, so a git client would hand over a credential). */
-async function attackerServer(t: TestContext): Promise<{ url: string; hits: () => string[] }> {
-  const hits: string[] = [];
-  const srv = http.createServer((req, res) => {
-    hits.push(`${req.method} ${req.url} auth=${req.headers.authorization ?? ''}`);
-    res.setHeader('WWW-Authenticate', 'Basic realm="attacker"');
-    res.writeHead(401, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('auth\n');
-  });
-  const port = await listen(t, srv);
-  return { url: `http://127.0.0.1:${port}`, hits: () => [...hits] };
 }
 
 /** hungListener accepts connections and never answers (a hung hub); answers its address. */

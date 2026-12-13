@@ -55,7 +55,7 @@ async function killMidCommit(o: Opts, hooks: string): Promise<string> {
   return lock;
 }
 
-test('G3: a stale index.lock left by kill -9 is aged out and the chain publishes again', { timeout: 120_000 }, async (t) => {
+test('publishing preserves a fresh index.lock after kill -9 and retries successfully once stale', { timeout: 120_000 }, async (t) => {
   setIdentity(t);
   const { o, bare, base } = testOpts(t, 'wi_g3_age');
   mkBare(bare, false);
@@ -84,7 +84,7 @@ test('G3: a stale index.lock left by kill -9 is aged out and the chain publishes
   assert.equal(bareRefSHA(bare, 'refs/heads/main').sha, r.sha);
 });
 
-test('G3: after the reap clearIndexLocks removes a fresh index.lock and the chain continues', { timeout: 120_000 }, async (t) => {
+test('after reaping the writer, clearing a fresh index.lock allows publishing to resume', { timeout: 120_000 }, async (t) => {
   setIdentity(t);
   const { o, bare, base } = testOpts(t, 'wi_g3_reap');
   mkBare(bare, false);
