@@ -134,6 +134,20 @@ func specLines(text string, acceptance bool) []string {
 	return lines
 }
 
+func (r projectRun) parkReason() string {
+	body := r.Handoff.Body
+	if strings.HasPrefix(strings.TrimSpace(body), "replan: ") {
+		return r.Step + " handoff: " + body
+	}
+	return body
+}
+
+func hubUnavailable(err error) bool {
+	exit, ok := err.(*exec.ExitError)
+	var refusal struct{ Code string }
+	return ok && json.Unmarshal(exit.Stderr, &refusal) == nil && refusal.Code == "DAEMON-503"
+}
+
 func (e projectWake) replanReason(dir string, data []byte) (string, error) {
 	var item struct {
 		ID, Project, Status string
@@ -219,15 +233,17 @@ func (e projectWake) play(dir string) error {
 			return fmt.Errorf("unexpected handoff step %q", r.Step)
 		}
 		live, err := exec.Command(harnessPf(), "--json", "file", "show", e.WI).Output()
-		if err != nil {
+		// An unreachable hub defers the comparison to the next handoff, not local work.
+		if err == nil {
+			why, err := e.replanReason(dir, live)
+			if err != nil {
+				return err
+			}
+			if why != "" {
+				return decide(why, "--park")
+			}
+		} else if !hubUnavailable(err) {
 			return fmt.Errorf("file show %s: %w", e.WI, err)
-		}
-		why, err := e.replanReason(dir, live)
-		if err != nil {
-			return err
-		}
-		if why != "" {
-			return decide(why, "--park")
 		}
 		if r.Handoff.Status == "fail" {
 			target := r.reworkTarget(steps, i)
@@ -254,7 +270,7 @@ func (e projectWake) play(dir string) error {
 			}
 		}
 		if r.Handoff.Status != "done" {
-			return decide(r.Step+" handoff: "+r.Handoff.Body, "--park")
+			return decide(r.parkReason(), "--park")
 		}
 		if next := r.nextStep(steps, i+1); next != "" {
 			if err := decide(r.Step+" handed off", "--next", next); err != nil {

@@ -3,11 +3,35 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 )
+
+func TestHandoffParkPreservesReasonButCannotRequestReplan(t *testing.T) {
+	r := projectRun{Step: "build"}
+	for _, body := range []string{"env: disk full", "question: which format?", "waiting"} {
+		r.Handoff.Body = body
+		if got := r.parkReason(); got != body {
+			t.Errorf("parked on %q instead of %q", got, body)
+		}
+	}
+	r.Handoff.Body = "replan: change requested"
+	if got := r.parkReason(); strings.HasPrefix(got, "replan: ") || !strings.Contains(got, r.Handoff.Body) {
+		t.Fatalf("unverified replan: %q", got)
+	}
+}
+
+func TestOnlyHubOutageDefersSpecCheck(t *testing.T) {
+	for _, stderr := range []string{`{"code":"DAEMON-503","detail":"offline"}`, `{"code":"DAEMON-403"}`, "missing detail"} {
+		err := &exec.ExitError{Stderr: []byte(stderr)}
+		if got := hubUnavailable(err); got != strings.Contains(stderr, "DAEMON-503") {
+			t.Errorf("deferred=%t for %s", got, stderr)
+		}
+	}
+}
 
 func TestReplanNeedsChangedGoalOrAcceptanceAtHandoff(t *testing.T) {
 	t.Setenv("PF_PROJECT", "demo")
