@@ -26,7 +26,7 @@ import {
   ExecDone, HubAttrs, HubFile, KindCall, KindExec, KindResult, Line, OutcomeOK, append, endedWith, executions, handoffOf, read, writesUnfinished,
 } from '@polyforge/pf-engine/stepcall';
 import { execute } from '../../src/pendingwrites/index.ts';
-import { goTable, unb64 } from '../../../pf-engine/test/stepcall/xvalkit.ts';
+import { goTable, unb64 } from '../../../../conformance/xvalkit.mts';
 
 /** Go's answers, frozen (frozengo.ts). */
 const runGo = goTable('d3a-crash-vectors.json');

@@ -10,7 +10,7 @@ import type { TestContext } from 'node:test';
 import { sse } from '@polyforge/contract';
 import { createPiAdapter } from '@polyforge/session/service';
 import { createStation } from '../../src/station.ts';
-import { later } from '../fixtures/teardown.ts';
+import { later } from '../../../../test/fixtures/teardown.ts';
 const pi = createPiAdapter();
 
 async function fixture(t: TestContext) {

@@ -25,7 +25,7 @@ import { go, marshal, protocol } from '../../../contract/index.ts';
 import { diagnosticString } from '@polyforge/kernel';
 import { instantNanos } from '../../src/record-time.ts';
 import { contextUsage, copyReadonly, newContextReader, tail, timeline, type Context } from '../../src/sessionjsonl/index.ts';
-import { Gen, INVALID, b64, bytes, goTable, js, unb64 } from '../../../pf-engine/test/stepcall/xvalkit.ts';
+import { Gen, INVALID, b64, bytes, goTable, js, unb64 } from '../../../../conformance/xvalkit.mts';
 
 /** Go's answers, frozen (frozengo.ts). */
 const runGo = goTable('d3a-sessionjsonl-vectors.json');

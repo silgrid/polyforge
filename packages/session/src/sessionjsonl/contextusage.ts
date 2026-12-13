@@ -7,11 +7,12 @@
 import { open } from 'node:fs/promises';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { compact, quote, type protocol } from '@polyforge/contract/host';
-import { type GoInt } from '../../../execution/src/capsule/index.ts';
 import { byteText } from '@polyforge/kernel';
 import { goTrimSpace, rawElements, rawMember } from '../parse/gojson.ts';
 import { instantNanos } from '../record-time.ts';
 import { fixDecoded, goInt, int64, int64OfFloat, rawOf } from './goio.ts';
+
+type GoInt = number | bigint;
 
 /**
  * The context-window usage a transcript shows: the tokens the conversation

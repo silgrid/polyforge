@@ -24,7 +24,7 @@ import { diagnosticString } from '@polyforge/kernel';
 import { Line, path, read } from '@polyforge/pf-engine/stepcall';
 import { ExecuteError, drop, execute, type Outcome } from '../../src/pendingwrites/index.ts';
 import { FakeSink } from './fakesink.ts';
-import { Gen, goTable, js, unb64 } from '../../../pf-engine/test/stepcall/xvalkit.ts';
+import { Gen, goTable, js, unb64 } from '../../../../conformance/xvalkit.mts';
 
 /** Go's answers, frozen (frozengo.ts). */
 const runGo = goTable('d3a-pendingwrites-vectors.json');

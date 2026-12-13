@@ -234,7 +234,7 @@ Kiri 兼容 Docker 的命令，但下面几处行为不同。照 Docker 的习�
 
 ### 开发工具
 
-主机不安装语言工具链。Go、Node.js 的其他版本、Rust、Java 等由用户自己或让 AI 装到 `~/.local`：HOME 在状态卷上，容器重建后还在；`~/.local/bin` 排在终端、会话和工单步骤的 PATH 最前面（`packages/host/src/user-bin.ts`），同名工具以这里的为准。设置 › 主机 › 开发环境的「开发工具」卡片给出一段可复制给 AI 的提示（装到 `~/.local`、不用 apt 装语言工具链、不在 `~/.npmrc` 写 `prefix`）。仓库构建和测试要的主机工具写在仓库的 `.polyforge/verify-scope.conf`（`host_requires=<名字>|<探测命令>|<安装提示>`），健康检查逐项核对。
+主机不安装语言工具链。Go、Node.js 的其他版本、Rust、Java 等由用户自己或让 AI 装到 `~/.local`：HOME 在状态卷上，容器重建后还在；`~/.local/bin` 排在终端、会话和工单步骤的 PATH 最前面（`packages/kernel/src/user-bin.ts`），同名工具以这里的为准。设置 › 主机 › 开发环境的「开发工具」卡片给出一段可复制给 AI 的提示（装到 `~/.local`、不用 apt 装语言工具链、不在 `~/.npmrc` 写 `prefix`）。仓库构建和测试要的主机工具写在仓库的 `.polyforge/verify-scope.conf`（`host_requires=<名字>|<探测命令>|<安装提示>`），健康检查逐项核对。
 
 ### 系统软件包
 

@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { diagnosticString as q } from '@polyforge/kernel';
 import type { OutputKind } from '../../src/index.ts';
 import { Link, type Snapshot, type StepDead, clockStart, judge, judgeTask, stalestTool } from '../../src/supervise/index.ts';
-import { frozenGo } from '../../../pf-engine/test/frozengo.ts';
+import { frozenGo } from '../../../../conformance/frozengo.mts';
 
 interface Op {
   op: string;

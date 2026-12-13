@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
-import { HttpError } from '../../../apps/station/src/http.ts';
-import type { Data } from '../../../apps/station/src/http.ts';
+import { failure } from './errors.ts';
+import type { Data } from './errors.ts';
 import { readSmallFile, writeFileAtomic } from '../../settings/src/index.ts';
 
 // 设置 › Harness › AGENTS.md: the global instructions file of each harness, the one its native sessions read at start
@@ -27,7 +27,7 @@ const piCandidates = ['AGENTS.override.md', 'AGENTS.md', 'AGENTS.MD', 'CLAUDE.md
 const missingVersion = 'missing';
 
 const isHarness = (value: unknown): value is InstructionsHarness => value === 'pi' || value === 'claude';
-const changed = () => new HttpError(409, 'AGENTS.md 已在别处修改，请重新读取后再保存。');
+const changed = () => failure(409, 'AGENTS.md 已在别处修改，请重新读取后再保存。');
 
 function isFile(path: string): boolean {
   try { return statSync(path).isFile(); } catch { return false; }
@@ -82,13 +82,13 @@ export function createHarnessInstructions() {
     const { harness, content, version } = input;
     if (!isHarness(harness) || typeof content !== 'string' || typeof version !== 'string' ||
         Object.keys(input).some(key => !['harness', 'content', 'version'].includes(key))) {
-      throw new HttpError(400, '不支持此 AGENTS.md 操作。');
+      throw failure(400, '不支持此 AGENTS.md 操作。');
     }
     if (content.includes('\0') || Buffer.byteLength(content) > maxInstructionsBytes) {
-      throw new HttpError(400, `内容不能包含空字符，最长 ${maxInstructionsBytes / 1024} KiB。`);
+      throw failure(400, `内容不能包含空字符，最长 ${maxInstructionsBytes / 1024} KiB。`);
     }
     const current = load(harness);
-    if (current.error !== undefined) throw new HttpError(409, current.error);
+    if (current.error !== undefined) throw failure(409, current.error);
     if (current.version !== version) throw changed();
     if (!current.exists) mkdirSync(join(current.path, '..'), { recursive: true, mode: 0o700 });
     writeFileAtomic(current.target, content, {

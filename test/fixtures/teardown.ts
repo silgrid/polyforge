@@ -1,4 +1,4 @@
-// One teardown per test (polyforge#286 dev.31 PREVFIX). node:test runs a test's t.after hooks in the order they were
+// One teardown per test. node:test runs a test's t.after hooks in the order they were
 // registered and stops at the first one that throws: a temp dir's removal, registered first, ran while the processes
 // and servers registered after it still wrote into it, and when it threw (ENOTEMPTY) they were never stopped and held
 // the test file open until the run's watchdog. later(t, step) collects one test's steps instead and runs them once the
