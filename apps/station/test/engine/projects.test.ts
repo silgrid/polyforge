@@ -46,7 +46,12 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
           if (prompts.length === 1) input.onEvent({ type: 'context_usage', usedTokens: 900, contextWindow: 1000 });
           input.onEvent({ type: 'agent_settled' });
         },
-        async abort() {}, close() { child.kill(); },
+        async abort() {}, async close() {
+          if (child.exitCode !== null || child.signalCode !== null) return;
+          const exited = once(child, 'exit');
+          child.kill();
+          await exited;
+        },
       };
     },
   };
@@ -61,8 +66,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   const projects = projectDrivers(c, station, guard, new TokenRegistry(), root,
     () => workflow({ factory: root, workspace: cwd, version: 1 }), () => ({ models, butler: { auto_start: true } }));
   t.after(async () => {
-    projects.stop();
-    guard.close();
+    await projects.stop();
+    await guard.close();
     for (const child of children) if (child.exitCode === null && child.signalCode === null) {
       child.kill();
       await once(child, 'exit');
@@ -80,6 +85,14 @@ test('project startup skips unavailable candidates and matches provider in the w
   assert.equal(row.view().state, 'running');
   assert.equal(readFileSync(join(cwd, 'probes'), 'utf8'), `${cwd}\n`);
   assert.equal(children.length, 1);
+});
+
+test('project shutdown waits for the butler process to exit', async t => {
+  const { projects, children } = await setup(t, ['pi:local/small']);
+  assert.equal(children.length, 1);
+  await projects.stop();
+  assert.ok(children[0].exitCode !== null || children[0].signalCode !== null);
+  assert.equal(projects.rows.size, 0);
 });
 
 test('a project without a runnable candidate reports why and starts no session', async t => {
