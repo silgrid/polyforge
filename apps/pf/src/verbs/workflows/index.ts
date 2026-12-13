@@ -1,91 +1,92 @@
-// verbs/workflows — `pf workflows` (polyforge#286 dev.29 C7; Go:
-// internal/polyforge/cli/config_workflows.go cmdWorkflows): the listing,
-// validate, show, check, simulate (D2e: the simulate engine is
-// @polyforge/pf-engine/simulate, its module loaded only when the
-// subcommand runs). Reach: the local operator and Pi Web through `pf`; a
-// step agent is refused like every management verb (stepctx: DAEMON-403
-// before any wire call), and no station or aihub route is added.
-//
-// The library entries the station calls in its process (F1): workflowsList,
-// workflowsValidateFor, workflowsShowFor, workflowsCheckFor and
-// workflowsSimulateDoc — each the subcommand without argv, answering its
-// document (its descriptor encodes it as the CLI does).
+import { basename, dirname, join, resolve } from 'node:path';
+import { readFileSync, statSync } from 'node:fs';
+import { LANE_FORMAT } from '@polyforge/contract';
+import { loadRehearsal } from '@polyforge/execution';
+import { errorText } from '@polyforge/kernel';
+import type { CliContext, Verb } from '../../kernel/index.ts';
+import { inspectLanes, lanesAt } from '../../shared/lanes.ts';
+import { cwdWorkspace, onlyFlags, stringFlag } from './common.ts';
 
-import { GoTyped } from '../../../../../packages/contract/index.ts';
-import type { CliContext, FlagSet, Verb } from '../../kernel/index.ts';
-import { onlyFlags, stringFlag } from './common.ts';
-import { runWorkflowsCheck } from './check.ts';
-import { runWorkflows } from './list.ts';
-import { runWorkflowsShow } from './show.ts';
-import { runWorkflowsValidate } from './validate.ts';
-
-export { workflowsValidate, workflowsValidateFor, ValidateReportT, type ValidateReport, type LaneReport, type WorkflowsValidateInput } from './validate.ts';
-export { workflowsShow, workflowsShowFor, ShowDocT, type ShowDoc, type WorkflowsShowInput, type ShowRoots } from './show.ts';
-export { workflowsCheck, workflowsCheckFor, checkReportJSON, lintCodes, type CheckReport, type WorkflowsCheckInput } from './check.ts';
-export { WorkflowsDocT, fillWorkflows, fillEffective, workflowsList, type WorkflowsDoc } from './list.ts';
 export { diffFiles, unifiedPatch, type FileDiff } from './diff.ts';
 
-/** workflowsSimulateFor's document with its encoding; the simulate engine loads only when it runs (D2e). */
-export async function workflowsSimulateDoc(cli: CliContext, laneDir: string, opts: { scenario?: string; auto: boolean }): Promise<GoTyped> {
-  const m = await import('./simulate.ts');
-  return new GoTyped(m.SimulateDocT, await m.workflowsSimulateFor(cli, laneDir, opts));
+async function rootOf(cli: CliContext, verb: string) {
+  const root = await cli.workflowsDir();
+  if (!root && verb === 'workflows list') throw new Error(`${verb}: no lane set reported by the station at ${cli.hostSocket()}`);
+  if (!root) throw new Error(`${verb}: no lane set — the station does not answer or names no workflows dir; start the station (the host's service manager runs it)`);
+  return root;
 }
 
-const usage =
-  'pf workflows [--cwd <dir>]\n' +
-  'pf [--json] workflows validate [--workspace <dir>] [<lane-dir>…]\n' +
-  'pf workflows show <lane|lane-dir> [--cwd <dir>]\n' +
-  'pf [--json] workflows check <lane-dir> [--scenarios <dir>] [--cwd <dir>]\n' +
-  'pf workflows simulate <lane-dir> [--scenario <file|dir>] [--auto]\n\n' +
-  'The listing: every installed lane\'s steps, candidates, state (on a host whose\n' +
-  'release installs its lanes: factory, modified, update — a newer factory version\n' +
-  'waits beside the owner\'s edit —, user or retired) and each mapped project\'s\n' +
-  'effective chain (with --cwd, the workspace\'s user lanes too).\n' +
-  'validate: the daemon\'s own lane loader judges each lane (its workflow.yaml; a lane\n' +
-  'still a workflow.md is refused with its rewrite) — with no lane directory,\n' +
-  'the lane set of the workspace (--workspace, else the mapped workspace holding the\n' +
-  'working directory): the installed lanes the daemon runs (its workflows dir) and the\n' +
-  'workspace\'s user lanes (.polyforge/workflows/<lane>/). Every defect prints with its\n' +
-  'WFC code, file:line and YAML path; any defect exits 1.\n' +
-  'show: one lane as the loader read it (every key, where each definition and skill\n' +
-  'resolved, every file with its sha256, the effective chains), as JSON.\n' +
-  'check: the authoring lint of a custom lane (WFL-* codes, outside the contract):\n' +
-  'rewind bounds, reachability, acceptance carriers of its test scenarios, models\n' +
-  'resolvable on this machine, merge-class stops, the forbidden epic keys, the file\n' +
-  'layout, and the review list (every script with its sha256, every high-risk key);\n' +
-  'an error-level finding exits 1.\n' +
-  'simulate: runs test scenarios (tests/<name>.yaml; --auto adds generated ones)\n' +
-  'through the real execution driver over in-process stub steps in a temporary\n' +
-  'capsule — no daemon, no aihub, no repository, no lane script run — and prints\n' +
-  'each run\'s timeline; a scenario whose expect: does not hold exits 1.\n' +
-  'A host\'s installed lanes are edited, saved, restored to the factory version and\n' +
-  'removed on the host page (工作流), never by a pf verb.';
+function readDir(dir: string) {
+  const root = dirname(dir);
+  const workspace = basename(root) === 'workflows' && basename(dirname(root)) === '.polyforge' ? dirname(dirname(root)) : '';
+  return lanesAt(root, workspace).read(basename(dir));
+}
+
+function rehearsalReport(dir: string) {
+  try {
+    const errors = loadRehearsal(readFileSync(dir, 'utf8')).errors.map(e => ({ code: e.code, file: dir, line: 0, path: e.path, message: e.message }));
+    return { name: 'rehearsal', dir, ok: !errors.length, errors };
+  } catch (e) {
+    return { name: 'rehearsal', dir, ok: false, errors: [{ code: 'RHS-110', file: dir, line: 0, path: '', message: errorText(e) }] };
+  }
+}
+
+async function validate(cli: CliContext, paths: string[], workspace: string) {
+  const lanes: { name: string; dir: string; errors: string[]; ok: boolean }[] = [];
+  const rehearsals: ReturnType<typeof rehearsalReport>[] = [];
+  if (!paths.length) {
+    if (workspace && !statSync(resolve(cli.cwd, workspace), { throwIfNoEntry: false })?.isDirectory()) {
+      throw new Error(`workflows validate: --workspace ${workspace} is not a directory`);
+    }
+    const root = await rootOf(cli, 'workflows validate');
+    const ws = workspace ? resolve(cli.cwd, workspace) : (await cwdWorkspace(cli, cli.cwd)).workspace;
+    for (const { name, dir, errors } of await inspectLanes(root, ws ?? '')) lanes.push({ name, dir, errors, ok: !errors.length });
+    if (!lanes.length) throw new Error(`workflows validate: no lanes in ${root}`);
+  }
+  for (const path of paths) {
+    const dir = resolve(cli.cwd, path);
+    if (basename(dir) === 'rehearsal.json') {
+      rehearsals.push(rehearsalReport(dir));
+      continue;
+    }
+    const errors: string[] = [];
+    try { await readDir(dir); } catch (e) { errors.push(`${join(dir, 'LANE.md')}: ${errorText(e)}`); }
+    lanes.push({ name: basename(dir), dir, errors, ok: !errors.length });
+  }
+  const rows = [...lanes, ...rehearsals];
+  const ok = rows.every(l => l.ok);
+  if (cli.json) cli.stdout.write(JSON.stringify({ format: LANE_FORMAT, lanes, rehearsals, ok }) + '\n');
+  else for (const r of rows) {
+    cli.stdout.write(`${r.ok ? 'ok  ' : 'fail'}  ${r.name}  ${r.dir}${r.ok ? '' : ` (${r.errors.length} contract error(s))`}\n`);
+    for (const e of r.errors) cli.stdout.write(`      ${typeof e === 'string' ? e : `${e.code} ${e.file} ${e.path}: ${e.message}`}\n`);
+  }
+  if (!ok) throw new Error(`workflows validate: ${lanes.some(l => !l.ok) ? 'lanes' : 'rehearsal declarations'} with contract errors — see the report above`);
+}
 
 export const workflowsVerb: Verb = {
-  usage,
-  setup(fs: FlagSet): void {
-    fs.string('cwd', '', 'a directory inside a mapped workspace: adds its projects\' effective chains');
-    fs.string('workspace', '', 'validate: the workspace whose lane set (built-in + its user lanes) is judged (a directory)');
-    fs.string('scenarios', '', 'check: the directory of test scenarios the acceptance carriers are judged over (default <lane-dir>/tests)');
-    fs.string('scenario', '', 'simulate: a test scenario file, or a directory of them (*.yaml)');
-    fs.bool('auto', false, 'simulate: add the generated scenarios (all green, each gate failing once, rewinds exhausted, each skippable step skipped, each human-mergeable step by a person)');
+  usage: 'pf workflows [list] [--cwd <dir>]\npf [--json] workflows validate [--workspace <dir>] [<lane-dir>…]\npf workflows show <lane|lane-dir> [--cwd <dir>]\npf workflows check <lane-dir> [--cwd <dir>]',
+  setup(fs) {
+    fs.string('cwd', '', 'a directory inside a mapped workspace');
+    fs.string('workspace', '', 'validate factory and workspace lanes');
   },
-  async run(cli: CliContext, fs: FlagSet, args: string[]): Promise<void> {
-    if (args.length > 0) {
-      switch (args[0]) {
-        case 'validate':
-          return runWorkflowsValidate(cli, fs, args.slice(1));
-        case 'show':
-          return runWorkflowsShow(cli, fs, args.slice(1));
-        case 'check':
-          return runWorkflowsCheck(cli, fs, args.slice(1));
-        case 'simulate':
-          return (await import('./simulate.ts')).runWorkflowsSimulate(cli, fs, args.slice(1));
-      }
+  async run(cli, fs, args) {
+    const [sub = 'list', ...paths] = args;
+    if (sub === 'validate' || sub === 'check') {
+      onlyFlags(fs, `workflows ${sub}`, sub === 'check' ? 'cwd' : 'workspace');
+      if (sub === 'check' && paths.length !== 1) throw new Error('workflows check: expected one lane directory');
+      return validate(cli, paths, stringFlag(fs, 'workspace'));
     }
-    if (stringFlag(fs, 'workspace') !== '') throw new Error('workflows: --workspace belongs to `pf workflows validate`');
     onlyFlags(fs, 'workflows', 'cwd');
-    return runWorkflows(cli, { cwd: stringFlag(fs, 'cwd') }, args);
+    if (sub !== 'show' && (sub !== 'list' || paths.length)) throw new Error(`workflows: unexpected arguments ${args.join(' ')}; the subcommands are \`list\`, \`validate\`, \`show\` or \`check\``);
+    const emit = (value: unknown) => { cli.stdout.write(JSON.stringify(value) + '\n'); };
+    if (sub === 'show') {
+      if (paths.length !== 1) throw new Error('workflows show: expected one lane or directory');
+      if (paths[0]!.includes('/') || paths[0] === '.') return emit(await readDir(resolve(cli.cwd, paths[0]!)));
+    }
+    const factory = await rootOf(cli, `workflows ${sub}`);
+    const { workspace, projects, projectCells } = await cwdWorkspace(cli, stringFlag(fs, 'cwd') || cli.cwd);
+    if (sub === 'show') return emit(await lanesAt(factory, workspace ?? '').read(paths[0]!));
+    emit({ format: LANE_FORMAT, workspace, projects, cells: projectCells && Object.fromEntries(projectCells), lanes: await inspectLanes(factory, workspace ?? '') });
   },
 };
 

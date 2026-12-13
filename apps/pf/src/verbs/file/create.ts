@@ -155,7 +155,7 @@ export function attrsFromFlags(attrs: readonly { key: string; value: string }[])
 }
 /** The acceptance-carrier advisory's line (Go warnAcceptanceCarrier): "" when the lane has no steps or requires no acceptance. */
 export function carrierAdvisory(bundle: string, lane: Awaited<ReturnType<typeof laneOfCreate>>): string {
-  if (lane === null || lane.steps.length === 0 || !lane.requiresAcceptance()) return '';
+  if (lane === null || lane.steps.length === 0 || lane.acceptance === 'none') return '';
   return `file create: bundle steps: ${bundle} = ${lane.steps.map((s) => s.id).join(' -> ')}; every acceptance criterion must name the step that carries it, written as <criterion> — carried by <step id>\n`;
 }
 

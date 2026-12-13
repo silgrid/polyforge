@@ -61,9 +61,12 @@ export function resumeParked(engine: EngineTransport, wi: string, user: string):
   return stationClient(engine)(routes.postJobsClaim, { params: { wi }, body: withOrigin({ resume: true }, user) });
 }
 
-/** Go ResumePaused: the live holder continues the paused work item in place; the answer decoded. */
+export function resumeWorkItem(engine: EngineTransport, wi: string, user: string): Promise<RawJSON> {
+  return stationClient(engine)(routes.postJobsResumePaused, { params: { wi }, body: withOrigin({}, user) });
+}
+
 export async function resumePaused(engine: EngineTransport, wi: string, user: string): Promise<cli.ResumePausedResponse> {
-  const raw = await stationClient(engine)(routes.postJobsResumePaused, { params: { wi }, body: withOrigin({}, user) });
+  const raw = await resumeWorkItem(engine, wi, user);
   try {
     return decode(cli.ResumePausedResponse, raw.toString('utf8')) ?? ({} as cli.ResumePausedResponse);
   } catch (e) {

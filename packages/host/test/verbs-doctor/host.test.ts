@@ -10,8 +10,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { probePython } from '../../../settings/src/index.ts';
-import { auditToolsCheck, devNullCheck, pythonCheck, type LookPath } from '../../src/verbs/doctor/host.ts';
+import { auditToolsCheck, devNullCheck, type LookPath } from '../../src/verbs/doctor/host.ts';
 import { capsuleBytes, diskCheck, diskSeams, statfsDisk, usedPct, type DiskFS } from '../../src/verbs/doctor/disk.ts';
 import { lightFallbackKind, lightFallbacksCheck } from '../../src/verbs/doctor/lightfallbacks.ts';
 import { hostRequiresRow } from '../../src/verbs/doctor/hostrequires.ts';
@@ -119,9 +118,9 @@ test('TestDoctorAuditToolsRow', T, async () => {
     const m = machine(t, deadSocket(t), []);
     return { ...m.env, PATH: dir };
   };
-  const all = await doctorJSON(withPath('python3', 'git', 'npm', 'govulncheck'));
+  const all = await doctorJSON(withPath('git', 'npm', 'govulncheck'));
   assert.equal(find(all.doc, 'audit tools').status, 'pass');
-  const none = await doctorJSON(withPath('python3', 'git'));
+  const none = await doctorJSON(withPath('git'));
   const row = find(none.doc, 'audit tools');
   assert.equal(row.status, 'warn');
   assert.ok(row.detail.includes('npm —') && row.detail.includes('govulncheck —'));
@@ -188,7 +187,17 @@ test('TestLightFallbackKinds', T, () => {
   for (const [reason, kind] of cases) assert.equal(lightFallbackKind(reason), kind, reason);
 });
 
-const engine = join(repoRoot, 'workflows', '_shared', 'scripts', 'verify-scope');
+test('host prerequisites use declarations in order, keeping the first valid probe and the entire hint', async () => {
+  const ws = t.dir();
+  hostReqClone(ws, 'demo', [
+    'host_requires=.invalid|exit 1|bad', 'host_requires=none| |bad', 'host_requires=nohint|exit 1|',
+    'host_requires=invalid|$(echo bad)|hint', 'host_requires=first|echo ok|a|b',
+    'host_requires=first|exit 1|bad', 'host_requires=last|echo ready|hint',
+  ].join('\n'));
+  const c = await hostRequiresRow([ws], process.env.PATH ?? '', 10000, process.env);
+  assert.equal(c.status, 'pass');
+  assert.deepEqual(c.items?.map(i => [i.name, i.detail, i.hint]), [['first', 'ok', 'a|b'], ['last', 'ready', 'hint']]);
+});
 
 /** Go hostReqClone: ws/.repo/<name>, a committed repo carrying conf as its .polyforge/verify-scope.conf ("" = none). */
 function hostReqClone(ws: string, name: string, conf: string) {
@@ -206,14 +215,14 @@ test('TestDoctorHostRequiresRow', T, async (tt) => {
   await tt.test('pass', async () => {
     const ws = join(t.dir(), 'ws');
     hostReqClone(ws, 'demo', "host_requires=fake-tool|printf 'fake-tool 9.9.9\\n'|get-fake-tool --now\n");
-    const c = await hostRequiresRow([ws], engine, stepPath, 10_000, process.env);
+    const c = await hostRequiresRow([ws], stepPath, 10_000, process.env);
     assert.deepEqual(c, { name: 'host prerequisites', status: 'pass', detail: `probed under the step PATH from each clone's root: \`demo\` (${ws}): fake-tool — fake-tool 9.9.9`,
       items: [{ subject: `demo (${ws})`, name: 'fake-tool', status: 'pass', detail: 'fake-tool 9.9.9', hint: 'get-fake-tool --now' }] });
   });
   await tt.test('fail', async () => {
     const ws = join(t.dir(), 'ws');
     hostReqClone(ws, 'demo', 'host_requires=fake-tool|echo nope; exit 3|get-fake-tool --now\n');
-    const c = await hostRequiresRow([ws], engine, stepPath, 10_000, process.env);
+    const c = await hostRequiresRow([ws], stepPath, 10_000, process.env);
     assert.equal(c.status, 'fail');
     assert.equal(
       c.detail,
@@ -224,7 +233,7 @@ test('TestDoctorHostRequiresRow', T, async (tt) => {
     const ws = join(t.dir(), 'ws');
     hostReqClone(ws, 'demo', 'host_requires=fake-tool|sleep 5|get-fake-tool --now\n');
     const start = Date.now();
-    const c = await hostRequiresRow([ws], engine, stepPath, 300, process.env);
+    const c = await hostRequiresRow([ws], stepPath, 300, process.env);
     assert.equal(c.status, 'fail');
     for (const w of ['`demo`', 'fake-tool', 'timed out after 300ms', 'get-fake-tool --now']) assert.ok(c.detail.includes(w), c.detail);
     assert.ok(Date.now() - start < 2000, 'a timed-out probe must not hold the row');
@@ -233,7 +242,7 @@ test('TestDoctorHostRequiresRow', T, async (tt) => {
     const ws = join(t.dir(), 'ws');
     hostReqClone(ws, 'demo', '# declares no host prerequisite\n');
     hostReqClone(ws, 'plain', '');
-    assert.deepEqual(await hostRequiresRow([ws], engine, stepPath, 10_000, process.env), {
+    assert.deepEqual(await hostRequiresRow([ws], stepPath, 10_000, process.env), {
       name: 'host prerequisites',
       status: 'pass',
       detail: 'no mapped repo declares a host prerequisite (`host_requires=` in its .polyforge/verify-scope.conf)',
@@ -252,7 +261,7 @@ test('the host prerequisites row lists each declared tool as one item of --json 
   const ws = join(t.dir(), 'ws');
   hostReqClone(ws, 'demo', "host_requires=fake-tool|printf 'fake-tool 9.9.9\\n'|get-fake-tool --now\n" +
     'host_requires=other-tool|echo nope; exit 3|install it: `apt-get install other-tool`\n');
-  const c = await hostRequiresRow([ws], engine, process.env.PATH ?? '', 10_000, process.env);
+  const c = await hostRequiresRow([ws], process.env.PATH ?? '', 10_000, process.env);
   assert.equal(c.status, 'fail');
   assert.deepEqual(c.items, [
     { subject: `demo (${ws})`, name: 'fake-tool', status: 'pass', detail: 'fake-tool 9.9.9', hint: 'get-fake-tool --now' },
@@ -264,7 +273,7 @@ test('the host prerequisites row lists each declared tool as one item of --json 
 });
 
 test('TestDoctorHostRequiresOwnConf', T, async () => {
-  const probe = 'python3 -m mypy --version';
+  const probe = 'go version';
   const conf = readFileSync(join(repoRoot, '.polyforge', 'verify-scope.conf'), 'utf8');
   const ws = join(t.dir(), 'ws');
   hostReqClone(ws, 'self', conf);
@@ -274,9 +283,10 @@ test('TestDoctorHostRequiresOwnConf', T, async () => {
     mkdirSync(join(clone, rel, '..'), { recursive: true });
     writeFileSync(join(clone, rel), readFileSync(join(repoRoot, rel)));
   }
-  const out = execFileSync(engine, ['--json', '--base', 'HEAD'], { cwd: clone, encoding: 'utf8' });
-  const rep = JSON.parse(out) as { host_requires?: { name: string; probe: string; hint: string }[] };
-  const decls = rep.host_requires ?? [];
+  const decls = conf.split('\n').filter(l => l.startsWith('host_requires=')).map(line => {
+    const [name, probe, ...hint] = line.slice('host_requires='.length).split('|');
+    return { name: name!, probe: probe!, hint: hint.join('|') };
+  });
   const decl = decls.find((h) => h.probe === probe);
   assert.ok(decl, `this repo's conf declares no host_requires= whose probe is ${probe}`);
   const unmet = decls.filter((h) => {
@@ -287,7 +297,7 @@ test('TestDoctorHostRequiresOwnConf', T, async () => {
       return true;
     }
   });
-  const c = await hostRequiresRow([ws], engine, process.env.PATH ?? '', 30_000, process.env);
+  const c = await hostRequiresRow([ws], process.env.PATH ?? '', 30_000, process.env);
   assert.equal(c.status, unmet.length === 0 ? 'pass' : 'fail', c.detail);
   for (const w of ['`self`', ...decls.map((h) => h.name), ...unmet.map((h) => h.hint)]) assert.ok(c.detail.includes(w), w);
 });
@@ -363,48 +373,4 @@ test('the ladder preserves check items and attaches workspace notes only once', 
   const once = onceRow(() => ['fail', 'd', items]);
   assert.deepEqual(await once(run({ present: [ws, '/elsewhere'], firstCell: new Map([[ws, 'default'], ['/elsewhere', 'other']]) })),
     ['fail', "d; a workspace several Cells map is judged once, in the first Cell's rows: /elsewhere (Cell other)", items]);
-});
-
-/** Go fakePython / lookIn. */
-function fakePython(dir: string, name: string, v: string): string {
-  const p = join(dir, name);
-  writeFileSync(p, `#!/bin/sh\necho ${v}\n`, { mode: 0o755 });
-  return p;
-}
-const lookIn = (dir: string): LookPath => (name) => {
-  try {
-    readFileSync(join(dir, name));
-    return join(dir, name);
-  } catch {
-    return null;
-  }
-};
-const probe = probePython(process.env);
-
-// Python resolution belongs to settings (config/python.ts), tested in kernel/test/exec.test.ts.
-
-test('TestDoctorPythonRow', T, async () => {
-  const dir = t.dir();
-  fakePython(dir, 'python3', '3.12.3');
-  let c = await pythonCheck('', lookIn(dir), probe);
-  assert.deepEqual([c.name, c.status], ['python3', 'pass']);
-  assert.equal(c.detail, `Python 3.12.3 at ${join(dir, 'python3')} (python3 on PATH; the step scripts need >= 3.12)`);
-  c = await pythonCheck('', lookIn(t.dir()), probe);
-  assert.equal(c.status, 'fail');
-  assert.ok(c.detail.includes('not on PATH') && c.detail.includes('refuses to start'));
-  c = await pythonCheck(fakePython(t.dir(), 'py', '3.8.10'), lookIn(dir), probe);
-  assert.equal(c.status, 'fail');
-  assert.ok(c.detail.includes('older than 3.12'));
-  const hostLook: LookPath = (name) => {
-    for (const d of (process.env.PATH ?? '').split(':')) {
-      try {
-        readFileSync(join(d, name));
-        return join(d, name);
-      } catch {
-        // next
-      }
-    }
-    return null;
-  };
-  assert.equal((await pythonCheck('', hostLook, probe)).status, 'pass', "this host's python3");
 });

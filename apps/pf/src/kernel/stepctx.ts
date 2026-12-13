@@ -40,10 +40,11 @@ export function stepModeNote(env: Env): string {
 }
 
 /** Go stepRefused: the verbs outside the data/management groups a step may not run. */
-const stepRefused = new Set(['doctor', 'profile']);
+const stepRefused = new Set(['doctor', 'profile', 'run']);
 
 /** Go stepRefusal: DAEMON-403 for a data/management verb, doctor or profile inside a step; null = allowed. */
-export function stepRefusal(cmd: Command, env: Env): PfError | null {
+export function stepRefusal(cmd: Command, env: Env, action?: string): PfError | null {
+  if (cmd.name === 'msg' && action === 'send') return null;
   if (cmd.group !== GroupData && cmd.group !== GroupMgmt && !stepRefused.has(cmd.name)) return null;
   return new PfError(ERROR_CODES.ErrDaemonForbidden, `pf ${cmd.name} refused inside a workflow step: step agents hold no aihub access — a step's one entry is \`pf step\` (\`pf step recall\`, \`pf step memory show\`, \`pf step remember\`, \`pf step hub\`), which the daemon mediates (${stepModeNote(env)})`);
 }
@@ -75,6 +76,7 @@ const butlerRefusedActions: Readonly<Record<string, readonly string[]>> = { conf
 /** DAEMON-403 for what the butler leaves to a person; null = allowed. args = the verb's tail. */
 export function butlerRefusal(cmd: Command, args: readonly string[], env: Env): PfError | null {
   if (!isButler(env)) return null;
+  if (!trim(env.PF_BUTLER_TOKEN)) return new PfError(ERROR_CODES.ErrDaemonForbidden, 'missing station token for the butler');
   const action = args.find((a) => !a.startsWith('-')) ?? '';
   if (!butlerRefusedVerbs.has(cmd.name) && !(butlerRefusedActions[cmd.name] ?? []).includes(action)) return null;
   const what = butlerRefusedVerbs.has(cmd.name) ? cmd.name : `${cmd.name} ${action}`;
@@ -86,7 +88,9 @@ export function profileFlagRefusal(profile: string): PfError {
   return new PfError(ERROR_CODES.ErrDaemonForbidden, `--profile ${profile} refused inside a workflow step or task: an agent acts only within its owning Cell, which the daemon resolves from its own records`);
 }
 
-/** The station token the process carries: PF_STEP_TOKEN, else PF_TASK_TOKEN ("" = none, the user face). */
+/** A dispatched process never chooses a different actor's identity. */
 export function stationToken(env: Env): string {
-  return trim(env.PF_STEP_TOKEN) || trim(env.PF_TASK_TOKEN);
+  if (stepWorkItem(env)) return trim(env.PF_STEP_TOKEN);
+  if (taskProcessID(env)) return trim(env.PF_TASK_TOKEN);
+  return isButler(env) ? trim(env.PF_BUTLER_TOKEN) : '';
 }

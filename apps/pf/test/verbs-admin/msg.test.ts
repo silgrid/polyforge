@@ -100,7 +100,9 @@ test('msg: the usage drops analyze/prompt; they answer the unknown-action refusa
     assert.equal(h.code, 0);
     assert.equal(
       h.stdout,
-      'usage: pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]\n' +
+      'usage: pf msg send --to <address> --title <text> [--option <label>]... [--about-wi <wi>]\n' +
+        '       pf msg inbox [--since <id>] [--unread] | pf msg ack --id <id> [--reply <text>]\n' +
+        '       pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]\n' +
         '       pf msg list [--conversation <id>] [--after <seq>] [--before <seq>] [--limit N]\n' +
         '       pf msg members <conversation>\n' +
         '       pf msg group create --name <name> --member <user> [--member <user> ...]\n' +

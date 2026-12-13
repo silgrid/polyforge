@@ -263,8 +263,7 @@ test('TestRepoClonesWarnOnlyNotInHarness', T, async () => {
   reposDirty(reposClone(t, ws, 'cl-exit', 'release/v0.0.27'));
   const { code, doc } = await reposDoctor(reposHub(), ws, true);
   const fails = doc.checks.filter((c) => c.status === 'fail');
-  // the hermetic machine has no python3 floor / null device guarantees; only rows that may fail on a bare host are tolerated
-  for (const f of fails) assert.ok(['python3', 'null device'].includes(f.name), `unexpected fail ${f.name}: ${f.detail}`);
+  for (const f of fails) assert.equal(f.name, 'null device', `unexpected fail ${f.name}: ${f.detail}`);
   if (fails.length === 0) {
     assert.equal(code, 0);
     assert.equal(doc.ok, true);

@@ -6,7 +6,7 @@
 // One implementation: the host service's own copy (apps/station/src/workflows.ts diffFiles) goes when the
 // workflow page moves its publish onto this library (REG-UI).
 
-import { compareGo } from '@polyforge/pf-core/gostd';
+const byName = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b));
 
 /** One file's change: added, removed or modified, its unified hunks and line counts. */
 export interface FileDiff {
@@ -148,7 +148,7 @@ export function unifiedPatch(before: string | null, after: string | null): { pat
 
 /** diffFiles: every path that differs between before and after (path → text), in Go string order. */
 export function diffFiles(before: ReadonlyMap<string, string>, after: ReadonlyMap<string, string>): FileDiff[] {
-  const paths = [...new Set([...before.keys(), ...after.keys()])].sort(compareGo);
+  const paths = [...new Set([...before.keys(), ...after.keys()])].sort(byName);
   const out: FileDiff[] = [];
   for (const path of paths) {
     const a = before.get(path) ?? null;

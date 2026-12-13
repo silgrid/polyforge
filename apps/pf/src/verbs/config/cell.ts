@@ -18,7 +18,10 @@ import { cli, decode, ERROR_CODES } from '../../../../../packages/contract/index
 import { asPfError, PfError, WrappedError } from '@polyforge/kernel';
 import { hubFileName, DefaultProfile, normalizeServer, unknownProfileDetail, validName, validNamedProfile } from '@polyforge/hub';
 import { ConfigLines, defaultConfigPath, editConfigFile, mappingWriteConflict, parseConfigText, renderHubFile, withConfigWriter, writeConfigAtomic } from '../../../../../packages/settings/src/index.ts';
-import * as gostd from '@polyforge/pf-core/gostd';
+import { diagnosticString } from '@polyforge/kernel';
+import { trimSpace } from '@polyforge/contract/host';
+import { padRunes } from '../../render/index.ts';
+import { readError } from '../../shared/input.ts';
 import type { Verb } from '../../kernel/command.ts';
 import type { Op, OpContext, RawJSON } from '../../kernel/op.ts';
 import { finishAs } from '../../render/index.ts';
@@ -57,12 +60,12 @@ export const hubVerb: Verb = {
   async run(inv, _fs, args) {
     if (args.length === 0) throw new Error('cell: expected list (see `pf help cell`)');
     if (args[0] !== 'list') {
-      throw new Error(`cell: unknown action ${gostd.goQuote(args[0]!)} (only list: Cells are added, changed and removed in the host page's 设置 › AIHub)`);
+      throw new Error(`cell: unknown action ${diagnosticString(args[0]!)} (only list: Cells are added, changed and removed in the host page's 设置 › AIHub)`);
     }
     // the Host face, as the station's own `cell list` gets it: no Cell stamp, no Cell resolution
     finishAs(inv, await hubList(inv.hostContext(), {}), cli.ProfilesResponse, (p) => {
       for (const c of p.profiles ?? []) {
-        let line = `${gostd.padRunes(c.profile, 16)} ${gostd.padRunes(c.state, 9)} ${c.server ?? ''}`;
+        let line = `${padRunes(c.profile, 16)} ${padRunes(c.state, 9)} ${c.server ?? ''}`;
         if (c.reason) line += `  (${c.reason})`;
         if (c.execution_disabled) line += `  [execution disabled: ${c.execution_disabled}]`;
         inv.stdout.write(line.replace(/ +$/, '') + '\n');
@@ -105,10 +108,10 @@ export const hubAdd: Op<HubAddInput, HubAddResult> = async (ctx, input) => {
     throw new Error(`cell add: ${(err as Error).message}`, { cause: err });
   }
   if ((ws === '') !== (projects === '')) throw new Error('cell add: --workspace and --projects go together');
-  if (gostd.trimSpace(input.apiKey) === '') throw new Error('cell add: an api key is required on stdin — nothing was written');
+  if (trimSpace(input.apiKey) === '') throw new Error('cell add: an api key is required on stdin — nothing was written');
   const path = join(hubDir(ctx), hubFileName(profile));
   const exists = () => {
-    if (existsSync(gostd.fsPath(path))) {
+    if (existsSync(path)) {
       throw new Error(`cell add: ${path} already exists — use \`pf --profile ${profile} config set …\` then \`pf cell update ${profile}\``);
     }
   };
@@ -166,12 +169,12 @@ export const hubRotateKey: Op<HubRotateKeyInput, RotateKeyResult> = async (ctx, 
   const path = join(dir, hubFileName(profile));
   let cur: string;
   try {
-    cur = gostd.readGoText(path);
+    cur = readFileSync(path, 'utf8');
   } catch (err) {
     if ((err as { code?: string }).code === 'ENOENT') throw new PfError(ERROR_CODES.ErrDaemonNotFound, unknownProfileDetail(profile, dir));
-    throw new Error(`cell rotate-key: ${gostd.readFileError(path, err).message}`, { cause: err });
+    throw new Error(`cell rotate-key: ${readError(path, err).message}`, { cause: err });
   }
-  const key = gostd.trimSpace(input.apiKey);
+  const key = trimSpace(input.apiKey);
   if (key === '') throw new Error('cell rotate-key: an api key is required on stdin — nothing was written');
   const setKey = (text: string): string => {
     const c = new ConfigLines(text);
@@ -266,12 +269,12 @@ export const hubSetServer: Op<HubSetServerInput, SetServerResult> = async (ctx, 
   const path = join(dir, hubFileName(profile));
   let cur: string;
   try {
-    cur = gostd.readGoText(path);
+    cur = readFileSync(path, 'utf8');
   } catch (err) {
     if ((err as { code?: string }).code === 'ENOENT') throw new PfError(ERROR_CODES.ErrDaemonNotFound, unknownProfileDetail(profile, dir));
-    throw new Error(`cell set-server: ${gostd.readFileError(path, err).message}`, { cause: err });
+    throw new Error(`cell set-server: ${readError(path, err).message}`, { cause: err });
   }
-  const server = gostd.trimSpace(input.server);
+  const server = trimSpace(input.server);
   try {
     normalizeServer(server);
   } catch (err) {
@@ -373,7 +376,7 @@ export const hubRemove: Op<HubRemoveInput, HubRemoveResult> = async (ctx, input)
   const { profile } = input;
   if (profile === DefaultProfile) throw new Error('cell remove: the default Cell cannot be removed');
   const path = join(hubDir(ctx), hubFileName(profile));
-  const file = gostd.fsPath(path);
+  const file = path;
   let saved: { bytes: Buffer; mode: number } | null = null;
   await withConfigWriter(path, () => {
     try {

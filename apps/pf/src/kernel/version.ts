@@ -5,7 +5,7 @@
 // source they are "dev" and "".
 
 import { encodeDocument, OrderedObject, type cli as cliTypes } from '../../../../packages/contract/index.ts';
-import { ContractVersion, MinContractVersion } from '@polyforge/pf-core/workflow';
+import { LANE_FORMAT } from '@polyforge/contract';
 import type { Verb } from './command.ts';
 
 import { version, commit } from '@polyforge/host';
@@ -14,7 +14,7 @@ export { version, commit };
 export const capabilities: readonly string[] = ['cells-v1', 'config-host-cell-v1'];
 
 /** The workflow contracts this build loads (`pf --json version`, GET /status). */
-export const contractRange: cliTypes.ContractRange = { min: MinContractVersion, max: ContractVersion };
+export const contractRange: cliTypes.ContractRange = { min: LANE_FORMAT, max: LANE_FORMAT };
 
 
 /** `pf --json version`: {"version","commit"?,"capabilities","contract":{"min","max"}} (no newline). */

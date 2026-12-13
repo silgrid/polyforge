@@ -101,7 +101,7 @@ export function writeDevelopLane(root: string): string {
   const steps = ['build', 'review', 'sync', 'verification', 'publish', 'merge'];
   const lane = join(root, 'develop');
   mkdirSync(join(lane, 'steps'), { recursive: true });
-  writeFileSync(join(lane, 'workflow.yaml'), `contract: 1\nname: develop\ndescription: test lane develop\nsteps:\n${steps.map((s) => `  - { id: ${s} }\n`).join('')}`);
+  writeFileSync(join(lane, 'LANE.md'), `---\nformat: 1\nlane: develop\nsummary: test lane develop\nsteps:\n${steps.map((s) => `  - { id: ${s}, run: session, brief: steps/${s}.md }\n`).join('')}---\n`);
   for (const s of steps) writeFileSync(join(lane, 'steps', `${s}.md`), `---\nname: ${s}\ndescription: test definition ${s}\n---\n\nRun ${s}.\n`);
   return root;
 }

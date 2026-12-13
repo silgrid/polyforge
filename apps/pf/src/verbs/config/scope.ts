@@ -8,7 +8,7 @@ import { DefaultKey, StepTiersSection } from '@polyforge/kernel';
 import { hubFileName, DefaultProfile, HostFileName, hostOnly, hostOnlyKeyNames } from '@polyforge/hub';
 import { defaultConfigPath, parseConfigKey, type ConfigKey } from '../../../../../packages/settings/src/index.ts';
 import { parseStepKey } from '../../../../../packages/workspace/src/index.ts';
-import { goQuote } from '@polyforge/pf-core/gostd';
+import { diagnosticString } from '@polyforge/kernel';
 import type { CliContext } from '../../kernel/context.ts';
 import type { EngineTransport } from '../../kernel/op.ts';
 import { parseConfigWriteArgs } from './cas.ts';
@@ -149,7 +149,7 @@ export function checkKeyScope(cli: CliContext, sc: ConfigScope, verb: string, k:
     throw new Error(`config ${verb} ${k.raw}: a Cell key, not a Host key — drop --host to write the default Cell (cli.toml) or select a Cell with --profile (the Host-only keys are ${hostOnlyKeyNames().join(', ')})`);
   }
   if (isHostOnly && sc.profile !== '' && sc.profile !== DefaultProfile) {
-    throw new Error(`config ${verb} ${k.raw}: ${name} is a Host-only key and Cell ${goQuote(sc.profile)} is selected (file ${scopePath(cli, sc)}) — Host keys live in ${HostFileName} only: use \`pf config ${verb} ${k.raw} --host\``);
+    throw new Error(`config ${verb} ${k.raw}: ${name} is a Host-only key and Cell ${diagnosticString(sc.profile)} is selected (file ${scopePath(cli, sc)}) — Host keys live in ${HostFileName} only: use \`pf config ${verb} ${k.raw} --host\``);
   }
 }
 

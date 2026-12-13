@@ -33,7 +33,7 @@ test('the butler files with source butler; anyone else files no source (the stat
   const st = await station(sc.dir, 'm-here');
   try {
     const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
-    let r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g'], { ...env, PF_ACTOR: 'butler' });
+    let r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g'], { ...env, PF_ACTOR: 'butler', PF_BUTLER_TOKEN: 'test' });
     assert.equal(r.code, 0, r.stderr);
     assert.equal(createBody(st).source, 'butler');
     r = await runPf(['file', 'create', '--project', 'polyforge', '--stdin'], env, { stdin: '{"goal":"g","source":"butler"}' });
@@ -54,7 +54,7 @@ test('the butler\'s ready create: a listed lane, a key, the primary host — els
   const sc = scratch();
   mkdirSync(join(sc.ws, '.repo', 'app', '.polyforge'), { recursive: true });
   writeFileSync(join(sc.ws, '.repo', 'app', '.polyforge', 'butler.conf'), 'ready_lanes=integrate,rehearse\n');
-  const butler = { ...sc.env, PF_ACTOR: 'butler' };
+  const butler = { ...sc.env, PF_ACTOR: 'butler', PF_BUTLER_TOKEN: 'test' };
   for (const [args, primary, want] of [
     [['--bundle', 'integrate', '--ready', '--idem', 'butler:integrate:b1'], 'm-here', null],
     [['--bundle', 'develop', '--ready', '--idem', 'k'], 'm-here', /files ready only on integrate, rehearse/],
@@ -86,7 +86,7 @@ test('a repository\'s .polyforge/butler.conf names the lanes the butler files re
   const sc = scratch();
   const bare = await station(sc.dir, 'm-here');
   try {
-    const r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', '--bundle', 'integrate', '--ready', '--idem', 'k'], { ...sc.env, PF_ACTOR: 'butler', PF_DAEMON_SOCKET: bare.socket });
+    const r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', '--bundle', 'integrate', '--ready', '--idem', 'k'], { ...sc.env, PF_ACTOR: 'butler', PF_BUTLER_TOKEN: 'test', PF_DAEMON_SOCKET: bare.socket });
     assert.equal(r.code, 1);
     assert.match(r.stderr, /files ready no lane: no repository of polyforge declares ready_lanes=/);
     assert.equal(createBody(bare), null);
@@ -97,7 +97,7 @@ test('a repository\'s .polyforge/butler.conf names the lanes the butler files re
   writeFileSync(join(sc.ws, '.repo', 'app', '.polyforge', 'butler.conf'), 'ready_lanes=nightly\n');
   const st = await station(sc.dir, 'm-here');
   try {
-    const env = { ...sc.env, PF_ACTOR: 'butler', PF_DAEMON_SOCKET: st.socket };
+    const env = { ...sc.env, PF_ACTOR: 'butler', PF_BUTLER_TOKEN: 'test', PF_DAEMON_SOCKET: st.socket };
     let r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', '--bundle', 'integrate', '--ready', '--idem', 'k'], env);
     assert.equal(r.code, 1);
     assert.match(r.stderr, /files ready only on nightly/);
@@ -112,7 +112,7 @@ test('a repository\'s .polyforge/butler.conf names the lanes the butler files re
 test('the butler is refused what a person runs: the hub\'s administration, config writes, the release, keys and users', T, async () => {
   const sc = scratch();
   try {
-    const env = { ...sc.env, PF_ACTOR: 'butler', PF_DAEMON_SOCKET: join(sc.dir, 'none.sock') };
+    const env = { ...sc.env, PF_ACTOR: 'butler', PF_BUTLER_TOKEN: 'test', PF_DAEMON_SOCKET: join(sc.dir, 'none.sock') };
     for (const argv of [['aihub', 'migrate'], ['config', 'set', 'x', 'y'], ['config', 'unset', 'x'], ['file', 'release', 'check'], ['api-keys', 'list'], ['users', 'list']]) {
       const r = await runPf(argv, env);
       assert.notEqual(r.code, 0, argv.join(' '));

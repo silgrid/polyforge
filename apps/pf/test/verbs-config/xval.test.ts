@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import * as gostd from '@polyforge/pf-core/gostd';
+import { byteText, pathBytes } from '@polyforge/kernel';
 import { repoRoot, runPf } from './helpers.ts';
 
 interface Step {
@@ -125,7 +125,7 @@ function tsPf(args: string[], stdin: string, cwd: string): Promise<Ran> {
 /** A file's bytes as a Go string (null: absent). */
 const read = (p: string): string | null => {
   try {
-    return gostd.decodeGoString(readFileSync(p));
+    return byteText(readFileSync(p));
   } catch {
     return null;
   }
@@ -138,7 +138,7 @@ const sha = (p: string): string | null => {
   }
 };
 
-test('G4: `pf config set|unset` writes the recorded bytes and says the recorded text, step by step', { timeout: 600_000 }, async () => {
+test('`pf config set|unset` writes the recorded bytes and says the recorded text, step by step', { timeout: 600_000 }, async () => {
   const wsA = sub('c4-wsa-x');
   sub('c4-wsb-x');
   symlinkSync(wsA, join(sub('c4-wsl-x'), 'link'));
@@ -154,7 +154,7 @@ test('G4: `pf config set|unset` writes the recorded bytes and says the recorded 
     const goPath = join(dir, 'go', 'cli.toml');
     const tsPath = join(dir, 'ts', 'cli.toml');
     mkdirSync(join(dir, 'ts'));
-    if (name !== 'empty') writeFileSync(tsPath, gostd.encodeGoString(expand(text)), { mode: 0o600 });
+    if (name !== 'empty') writeFileSync(tsPath, pathBytes(expand(text)), { mode: 0o600 });
     let r = 0;
     for (const [i, st] of steps.entries()) {
       for (const json of st.args[0] === 'get' || st.args[0] === 'list' || st.expect === 'stale' ? [false, true] : [false]) {
@@ -216,7 +216,7 @@ function tree(dir: string): Record<string, string> {
   return out;
 }
 
-test('G4: `pf init` leaves the recorded workspace tree and Cell file, and says the recorded text', { timeout: 300_000 }, async () => {
+test('`pf init` leaves the recorded workspace tree and Cell file, and says the recorded text', { timeout: 300_000 }, async () => {
   let compared = 0;
   // the tree's modes were frozen under this umask
   const saved = process.umask(parseInt(table.umask, 8));

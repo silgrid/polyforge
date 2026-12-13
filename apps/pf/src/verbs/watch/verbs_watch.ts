@@ -22,6 +22,8 @@ import { PfError, WrappedError } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import type { FlagSet } from '../../kernel/flag.ts';
+import { callEngine } from '../../transport/index.ts';
+import { status } from '../../transport/daemon.ts';
 import { out } from '../../render/index.ts';
 import { fileNoteList } from '@polyforge/workitem';
 import { formatNotes, formatOnce } from './render.ts';
@@ -41,6 +43,7 @@ const intFlag = (fs: FlagSet, name: string): bigint => BigInt(fs.lookup(name)?.v
 
 export const watch: Verb = {
   usage:
+    'pf watch --host | pf watch --events [--topics <list>] [--since epoch:seq] [--once]\n' +
     'pf watch <wi> --once [--json] [--after N] [--events N] [--artifact <relpath>]\n' +
     '       pf watch <wi> --transcript [--step <id>] [--round N] [--spawn N] [--after N] [--limit N] [--max-chars N] [--json]\n' +
     "                                                      (a step agent's conversation, from the capsule on this machine)",
@@ -48,7 +51,10 @@ export const watch: Verb = {
     fs.bool('once', false, 'print one snapshot of <wi> and exit (status, step, ages, latest events, run notes)');
     fs.bool('json', false, 'machine-readable output for --once / --transcript');
     fs.int64('after', 0, '--once: only events with seq above this cursor; --transcript: only entries with seq above this cursor');
-    fs.int('events', 8, '--once: how many latest events to show');
+    fs.bool('host', false, 'host admission and job status');
+    fs.string('events', '8', 'follow the event bus, or limit snapshot events with a number');
+    fs.string('topics', '', 'comma-separated topics');
+    fs.string('since', '', 'cursor epoch:seq');
     fs.string('artifact', '', '--once: read a capsule artifacts/<relpath> file (local holder or signed remote relay)');
     fs.bool('transcript', false, "read a step agent's conversation (messages, tool calls and results) from the work item's capsule on this machine");
     fs.string('step', '', "--transcript: the step (default: the latest dispatch's)");
@@ -63,6 +69,27 @@ export const watch: Verb = {
     // typed envelope too (Go: ctx.JSON = true)
     if (boolFlag(fs, 'json')) (cli as { json: boolean }).json = true;
     transcriptFlagsValid(fs);
+    const follow = stringFlag(fs, 'events') === 'stream';
+    if (!follow && (fs.changed('topics') || fs.changed('since'))) throw new Error('watch: --topics and --since require --events');
+    if (boolFlag(fs, 'host') || follow) {
+      if (cli.task || cli.step) throw new PfError('DAEMON-403', 'host and event watch are not available to dispatched agents');
+      if (args.length || boolFlag(fs, 'transcript') || stringFlag(fs, 'artifact')) throw new Error('watch: host and event watch take no work item');
+      const engine = cli.engineFor('', cli.hostSocket());
+      if (!follow) return out(cli, await status(engine));
+      const query = new URLSearchParams({ topics: stringFlag(fs, 'topics') || 'host' });
+      const since = stringFlag(fs, 'since');
+      if (since) query.set('since', since);
+      query.set('wait', '25s');
+      do {
+        const raw = await callEngine(engine, 'GET', '/events', { query: query.toString() });
+        const events = JSON.parse(raw.toString());
+        for (const e of events) {
+          cli.stdout.write(JSON.stringify(e) + '\n');
+          query.set('since', `${e.epoch}:${e.seq}`);
+        }
+      } while (!boolFlag(fs, 'once'));
+      return;
+    }
     if (args.length === 1 && args[0] !== '') {
       cli.bindRef(args[0]!); // a <project>#<seq> names its Cell in a shared directory (polyforge#291)
       return watchOnceVerb(cli, fs, args[0]!);

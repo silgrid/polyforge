@@ -218,7 +218,7 @@ when it is stale):
 | `pf help` group | Verbs |
 | --- | --- |
 | Data-plane verbs (via the daemon to the Cell's aihub) | `file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `fleet`, `feedback`, `msg` |
-| Execution-plane verbs (local daemon UDS face) | `submit`, `answer`, `pause`, `resume`, `wrap`, `override`, `params`, `ops`, `watch`, `task`, `step` |
+| Execution-plane verbs (local daemon UDS face) | `submit`, `answer`, `pause`, `resume`, `run`, `wrap`, `override`, `params`, `ops`, `watch`, `task`, `step` |
 | Management face (M1–M5) | `whoami`, `users`, `api-keys`, `machines`, `projects`, `backup`, `cell`, `config`, `workflows` |
 | Diagnostics | `doctor`, `version`, `init` |
 | Process | `aihub` |
@@ -240,6 +240,39 @@ are separate page results, not `pf doctor` checks or exit-code inputs.
 The page uses the same check names as the CLI. The per-Cell reload check
 warns about pending or overridden settings; it never changes the exit code.
 Host operation readiness probes are separate from the doctor verdict.
+
+## `pf run` — inspect and direct a work item
+
+`run` is an execution-plane verb for a project butler or a local user.
+A step or task agent cannot direct a run. `pf submit` requests work from
+this host's butler; submission alone does not mean a step has started.
+Use `pf run show <wi>` to see the current step, round and outstanding work.
+The station returns JSON for these tools.
+
+| Invocation | Action |
+| --- | --- |
+| `pf run start <wi>` | Claim the item and freeze its lane and project settings. |
+| `pf run step <wi> <step> [--resume] [--model MODEL] [--note TEXT]` | Start or resume a step session. Its result arrives separately. |
+| `pf run evidence <wi> [--step ID] [--label LABEL] [--head HEAD]` | Read recorded evidence, optionally filtered. |
+| `pf run check <wi> <step>` | Check what the step owes against current repository heads. |
+| `pf run decide <wi> --expect STEP@ROUND --why TEXT ACTION` | Record one decision for that step and round. |
+| `pf run sync <wi> [--continue]` | Synchronize the working branches, or continue after resolving conflicts. |
+| `pf run publish <wi>` / `pf run merge <wi> [--heads JSON]` | Publish or merge the specified work. |
+| `pf run wrap <wi>` | Write the wrap report and follow-ups. |
+| `pf run stop <wi>` | Stop the current step session. |
+| `pf run landings`, `pf run known-red [list\|open\|close]`, `pf run release-object` | Read project landings, manage known failures or select the release object. Supply `--project NAME` outside the project butler. |
+
+A decision takes exactly one action: `--next STEP`, `--rework STEP`,
+`--park`, `--done` or `--fail`. Cite evidence with repeated `--evidence ID`.
+Use `--per-owner MESSAGE_ID` only for an explicit owner instruction on the
+item. If the expected step or round has changed, read the run again before
+deciding. For example:
+
+```sh
+pf run show demo#7
+pf run check demo#7 build
+pf run decide demo#7 --expect build@1 --next review --why 'Build verified' --evidence e1
+```
 
 ## `pf submit` — the prechecks; `pf queue` — the interaction marks
 
