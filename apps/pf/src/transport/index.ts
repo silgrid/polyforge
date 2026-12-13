@@ -8,12 +8,10 @@
 // interface.md §2.
 
 import { AihubClient, decodeAnswer, type HubTransport } from '@polyforge/hub';
-import { GoRawJSON } from '../../../../packages/kernel/src/index.ts';
+import { diagnosticString, GoRawJSON, PfError } from '@polyforge/kernel';
 import { api, decode, encodeDocument, trimSpace } from '@polyforge/contract/host';
-import { asPfError, PfError } from '@polyforge/kernel';
 import type { EngineTransport, RawJSON } from '../kernel/op.ts';
 import { client } from '@polyforge/contract';
-import { diagnosticString } from '@polyforge/kernel';
 import { escapeWorkItemRef } from '@polyforge/hub';
 
 import { DialError, udsExchange } from './uds.ts';
@@ -46,12 +44,6 @@ export class StationDownError extends PfError {
     super('DAEMON-410', detail, undefined, options);
     this.name = 'StationDownError';
   }
-}
-
-/** Whether a station request went unanswered: its exchange did not complete, or no station runs (StationDownError). */
-export function noStationAnswer(err: unknown): boolean {
-  const ae = asPfError(err);
-  return ae === null || ae instanceof StationDownError;
 }
 
 /** The station transport's options. */
@@ -114,13 +106,11 @@ export function stationClient(engine: EngineTransport) {
   return client(({ method, path, body, signal }) => callEngine(engine, method, path, { body, signal }), escapeWorkItemRef);
 }
 
-/** callEngine's options (Go: do's query, body, header). */
-export interface CallOptions {
+interface CallOptions {
   /** the encoded query, without "?" ("" = none) */
   query?: string;
   /** Ordered documents retain field order; plain object keys are sorted. Null or undefined means no body. */
   body?: unknown;
-  header?: Readonly<Record<string, string>>;
   signal?: AbortSignal;
 }
 
@@ -138,7 +128,6 @@ export async function callEngine(engine: EngineTransport, method: string, path: 
     payload = Buffer.from(encodeDocument(opts.body), 'utf8');
     headers['Content-Type'] = 'application/json';
   }
-  Object.assign(headers, opts.header ?? {});
   let res;
   try {
     res = await engine.request({ method, path: target, headers, body: payload, signal: opts.signal });
@@ -164,13 +153,8 @@ export function parseWireError(status: number, body: Uint8Array): PfError {
   return new PfError(`HTTP-${status}`, trimSpace(text));
 }
 
-/**
- * The detail of the /aihub proxy's dial failure (Go cli.go:121-123, the
- * remedy reworded for dev.29: `pf daemon ensure` and `pf profile` are gone,
- * the host's service manager runs the station).
- */
-export function stationDownDetail(socket: string, reason: string): string {
-  return `the daemon does not answer (dial unix ${socket}: ${reason}): AIHub business goes through the daemon's Cell connection and never dials a Hub directly — start the station (the host's service manager runs it); local commands (pf config, pf doctor, pf init) work without it`;
+function stationDownDetail(socket: string, reason: string): string {
+  return `the daemon does not answer (dial unix ${socket}: ${reason}): AIHub business goes through the daemon's Cell connection and never dials a Hub directly — start the station (the host's service manager runs it); pf doctor works without it`;
 }
 
 /** The AIHub client's HubTransport over the station socket (the /aihub proxy route); a dial failure is DAEMON-410. */

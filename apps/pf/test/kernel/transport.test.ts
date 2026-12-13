@@ -18,7 +18,6 @@ import { AihubClient } from '@polyforge/hub';
 import { asPfError, PfError } from '@polyforge/kernel';
 import { privateKeyFromSeed } from '@polyforge/hub';
 import { callEngine, DialError, newProxyClient, parseWireError, RequestError, udsHubTransport, udsTransport } from '../../src/transport/index.ts';
-import { repoRoot } from './helpers.ts';
 // read-only: B3's language-neutral call runner, so the vectors are replayed exactly as pf-core's own test replays them
 import { invoke, notCarried, type Call } from '../../../../conformance/aihub-invoke.mts';
 
@@ -106,9 +105,12 @@ test('transport: headers — Host, Content-Length, X-Pf-Profile, Bearer, Connect
   });
   try {
     await callEngine(udsTransport({ socket: srv.sock, profile: 'alpha' }), 'POST', '/jobs/wi_a/pause');
-    await callEngine(udsTransport({ socket: srv.sock, token: 'pfst_abc' }), 'GET', '/status', { query: 'harnesses=1', header: { 'X-PF-User': 'u1' } });
+    const step = udsTransport({ socket: srv.sock, token: 'pfst_abc' });
+    await step.request({ method: 'GET', path: '/status?harnesses=1', headers: { 'X-PF-User': 'u1' } });
+    await callEngine(step, 'GET', '/status', { query: 'harnesses=1' });
     assert.deepEqual(heads[0]!.split('\r\n'), ['POST /jobs/wi_a/pause HTTP/1.1', 'Host: daemon', 'Content-Length: 0', 'X-Pf-Profile: alpha', 'Connection: close']);
     assert.deepEqual(heads[1]!.split('\r\n'), ['GET /status?harnesses=1 HTTP/1.1', 'Host: daemon', 'X-Pf-User: u1', 'Authorization: Bearer pfst_abc', 'Connection: close']);
+    assert.deepEqual(heads[2]!.split('\r\n'), ['GET /status?harnesses=1 HTTP/1.1', 'Host: daemon', 'Authorization: Bearer pfst_abc', 'Connection: close']);
   } finally {
     await srv.close();
   }
@@ -146,7 +148,7 @@ test('transport: a refusal is answered before any dial; the /aihub face maps a d
   const missing = join(dir, 'gone.sock');
   await assert.rejects(newProxyClient(missing, 'default').cancelWorkItem('wi_x'), (e: unknown) => {
     const pe = asPfError(e);
-    return pe !== null && pe.code === 'DAEMON-410' && pe.detail === `the daemon does not answer (dial unix ${missing}: connect: no such file or directory): AIHub business goes through the daemon's Cell connection and never dials a Hub directly — start the station (the host's service manager runs it); local commands (pf config, pf doctor, pf init) work without it`;
+    return pe !== null && pe.code === 'DAEMON-410' && pe.detail === `the daemon does not answer (dial unix ${missing}: connect: no such file or directory): AIHub business goes through the daemon's Cell connection and never dials a Hub directly — start the station (the host's service manager runs it); pf doctor works without it`;
   });
   await assert.rejects(newProxyClient(missing, '', { refusal }).me(), (e: unknown) => asPfError(e) === refusal);
 });
@@ -166,7 +168,7 @@ const bodyOf = (b: Buffer): Body => {
 const STATUS_TEXT: Record<number, string> = { 200: 'OK', 201: 'Created', 204: 'No Content', 301: 'Moved Permanently', 302: 'Found', 303: 'See Other', 304: 'Not Modified', 307: 'Temporary Redirect', 308: 'Permanent Redirect' };
 
 test('transport: every AIHub client vector, through the station socket, puts the same requests and makes the same results', { timeout: 60_000 }, async () => {
-  const vectorText = readFileSync(join(repoRoot, 'conformance', 'tables', 'aihubclient-vectors.json'), 'utf8');
+  const vectorText = readFileSync(new URL('../../../../conformance/tables/aihubclient-vectors.json', import.meta.url), 'utf8');
   const file = JSON.parse(vectorText);
   const rawCalls = decode(
     go.struct<{ vectors?: { calls?: { call?: string; args?: GoRawJSON[] | null }[] | null }[] | null }>('vecFile', () => [
