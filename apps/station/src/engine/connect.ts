@@ -150,10 +150,13 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     const holder = await client.sessionVerify(wi, id);
     return holder.matches && holder.status === 'paused' && !holder.clean_pause;
   }
-  async function progress(run: Run) {
+  async function progress(run: Run, draftReason?: string) {
     const id = claims.sessionID(run.wi);
     if (!id) return;
-    if (run.status === 'active') {
+    if (draftReason) {
+      await client.sessionEnd(run.wi, { session_id: id, status: 'draft', note: draftReason });
+      claims.forget(run.wi);
+    } else if (run.status === 'active') {
       if (guard.ledger(run.wi).at(-1)?.change.kind === 'run.resumed') {
         const holder = await verifyHolder(run.wi, id);
         if (holder.status === 'paused') await client.sessionAttach(run.wi, { work_item_id: run.wi, session_id: id, machine_id: machine });
