@@ -150,7 +150,9 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     questions: wi => mailbox.questions({ hub, project: guard.get(wi).lane.project }, wi),
     dispatch(wi, step, round) {
       const token = tokens.mint({ cell: hub, kind: 'step', wi, step, round, spawnN: guard.get(wi).seq, project: guard.get(wi).lane.project });
-      return { env: { PF_DAEMON_ID: machine, PF_DAEMON_SOCKET: cfg.socketPath, PF_STEP_TOKEN: token },
+      const window = cfg.supervision.toolWindowMs;
+      return { env: { PF_DAEMON_ID: machine, PF_DAEMON_SOCKET: cfg.socketPath, PF_STEP_TOKEN: token,
+        ...(window > 0 && { PF_TOOL_WINDOW_MS: String(window) }) },
         bind: id => tokens.bindSession(token, id), revoke: () => tokens.revoke(token) };
     },
     candidate(name) {
@@ -237,8 +239,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     controller.abort();
     clearInterval(poll);
     clearInterval(validation);
-    projects.stop();
-    await verifying?.catch(error => log(errorText(error)));
+    await Promise.all([projects.stop(), verifying?.catch(error => log(errorText(error)))]);
     await Promise.all([analysis.close(), guard.close(), queries]);
   }
   function activityRows() {

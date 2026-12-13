@@ -37,9 +37,10 @@ export function projectDrivers(c: HubEngine, station: StationServices, guard: Gu
     function detach() {
       unwatch?.();
       unwatch = undefined;
-      if (id) sessions.stop(owner, { id });
+      const stopped = id ? sessions.stop(owner, { id }) : undefined;
       if (token) tokens.revoke(token);
       token = undefined;
+      return stopped;
     }
     async function select() {
       if (!config.models?.length) return await station.available('pi') ? { harness: 'pi' as const, requested: undefined } : undefined;
@@ -79,7 +80,7 @@ export function projectDrivers(c: HubEngine, station: StationServices, guard: Gu
       return opening;
     }
     async function open() {
-      detach();
+      await detach();
       abort.signal.throwIfAborted();
       const pick = await select();
       abort.signal.throwIfAborted();
@@ -125,7 +126,7 @@ export function projectDrivers(c: HubEngine, station: StationServices, guard: Gu
           if (usage?.usedTokens && usage.usedTokens >= Math.min(station.threshold(), (usage.contextWindow || Infinity) * 0.8)) {
             await sessions.turn(owner, { id: current, text: '请简要记录本轮交接、未决事项和下一步。' }, abort.signal);
             const handover = sessions.history(owner, { id: current, tail: 8 });
-            detach(); id = undefined;
+            await detach(); id = undefined;
             current = await attach();
             runtime = sessions.hosts.get(current);
             await sessions.turn(owner, { id: current, text: `上一代管家交接：${JSON.stringify(handover)}` }, abort.signal);
@@ -145,10 +146,10 @@ export function projectDrivers(c: HubEngine, station: StationServices, guard: Gu
       },
       async restart() {
         clearTimeout(retry); retry = undefined; failures = 0; state = 'starting';
-        detach();
+        await detach();
         await attach(); await driver.refresh();
       },
-      stop() { clearTimeout(retry); abort.abort(); driver.stop(); detach(); },
+      stop() { clearTimeout(retry); abort.abort(); driver.stop(); return detach(); },
       view() {
         const session = id && state !== 'no-model' ? sessions.store.sessions.get(id) : undefined;
         const model = session?.requested?.model;
@@ -166,12 +167,19 @@ export function projectDrivers(c: HubEngine, station: StationServices, guard: Gu
       const config = enabled ? settings(project) : {};
       const old = rows.get(project);
       if (enabled && old?.key === JSON.stringify([cwd, config])) { await old.refresh(); continue; }
-      old?.stop(); rows.delete(project);
+      await old?.stop(); rows.delete(project);
+      if (closed) break;
       if (!enabled) continue;
       const row = create(project, cwd, config);
       rows.set(project, row);
       await row.start();
     }
   }
-  return { rows, reconcile, stop() { closed = true; for (const row of rows.values()) row.stop(); rows.clear(); } };
+  async function stop() {
+    closed = true;
+    const stopping = Array.from(rows.values(), row => row.stop());
+    rows.clear();
+    await Promise.all(stopping);
+  }
+  return { rows, reconcile, stop };
 }

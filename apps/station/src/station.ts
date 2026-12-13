@@ -1245,14 +1245,14 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     resourceSampler.stop();
     events.close();
     clearTimeout(butlerAlign);
-    for (const host of hosts.values()) host.close();
+    const closingHosts = Array.from(hosts.values(), host => host.close());
     preview.close(); // open WebSocket tunnels; server.closeAllConnections() does not see them
     await Promise.all([server, previewServer].map(listener => new Promise<void>(resolve => {
       if (!listener) return resolve();
       listener.close(() => resolve());
       listener.closeAllConnections();
     })));
-    await Promise.allSettled([harnessesClosed, accountClosed, githubClosed, healthClosed, shellClosed, ...forks]);
+    await Promise.allSettled([harnessesClosed, accountClosed, githubClosed, healthClosed, shellClosed, ...closingHosts, ...forks]);
   }
 
   void services.reconcile();
