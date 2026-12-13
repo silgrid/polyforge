@@ -35,8 +35,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   }
   const service = sessions({ ...options, publish(topic, kind, data) {
     bus.publish(topic, kind, data);
-    if (kind === 'session.row') return;
     const id = topic.slice('session/'.length);
+    if (kind === 'session.row') return mailbox.sessionRow(id, data);
     for (const [profile, { guard, tools }] of hubs) {
       const run = guard.list().find(run => run.session === id);
       if (!run) continue;
@@ -46,7 +46,12 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     }
   } });
   const mailbox = createMailbox({ state: options.state, bus, projectOf,
-    network: scope => hubs.get(scope.hub)?.network(scope.project), deliver: input => service.deliver(owner, input) });
+    network: scope => hubs.get(scope.hub)?.network(scope.project),
+    async deliver(input) {
+      const busy = service.hosts.get(input.id)?.status().running;
+      await service.deliver(owner, input);
+      return busy ? 'queued' as const : undefined;
+    } });
   const sources = bindEventSources(bus, { guard: profile => hub(profile).guard, slots, sessions: service, principal: owner });
   async function reconcile() {
     await Promise.all([...hubs.values()].map(connection => connection.reconcile().catch(error => log(errorText(error)))));

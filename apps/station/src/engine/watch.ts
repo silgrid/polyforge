@@ -26,28 +26,64 @@ export function snapshot(guard: Guard, wi: string, since = 0): protocol.WatchSna
 }
 
 export function transcript(guard: Guard, sessions: Sessions, wi: string, query: URLSearchParams): protocol.TranscriptAnswer {
-  const run = guard.get(wi);
+  const run = guard.list().find(r => r.wi === wi);
+  if (!run) throw new PfError('CORE-404', `No local run for ${wi}`);
   const dispatches: protocol.TranscriptDispatch[] = [];
+  const ids: string[] = [];
   const entries: protocol.TranscriptEntry[] = [];
-  const spawns: number[] = [];
-  const step = query.get('step') || undefined, round = Number(query.get('round')) || undefined, wanted = Number(query.get('spawn')) || undefined;
+  function number(key: string, fallback: number, max = Number.MAX_SAFE_INTEGER) {
+    const value = query.get(key);
+    if (value === null) return fallback;
+    if (!/^\d+$/.test(value) || Number(value) > max || (!Number(value) && key !== 'after')) throw new PfError('DAEMON-400', `Invalid ${key}`);
+    return Number(value);
+  }
+  const after = number('after', 0), limit = number('limit', 200, 1000), maxChars = number('max_chars', 4000, 65536);
+  const wanted = number('spawn', 0) || undefined;
+  let step = query.get('step') || undefined, round = number('round', 0) || undefined;
+  if ((wanted && (step || round)) || (round && !step)) throw new PfError('DAEMON-400', 'Conflicting transcript selectors');
+  let turn = 0;
   for (const { at, change } of guard.ledger(wi)) {
+    if (['decision', 'run.resumed', 'step.started', 'tool.started'].includes(change.kind)) turn++;
     if (change.kind !== 'step.started') continue;
     const session = sessions.store.sessions.get(change.session);
-    const spawn = dispatches.length + 1;
-    const n = dispatches.filter(d => d.step === change.step).length + 1;
-    dispatches.push({ spawn, step: change.step, round: n, harness: session?.harness ?? '', started_at: at,
-      running: change.session === run.session, missing: !session });
-    if (!session || (step && step !== change.step) || (round && round !== n) || (wanted && spawn !== wanted)) continue;
-    spawns.push(spawn);
-    for (const row of sessions.history(owner, { id: session.id, tail: 10000 }).rows) {
-      entries.push({ seq: entries.length + 1, spawn, kind: row.kind, role: row.kind === 'message' ? row.message.role : row.kind,
-        text: row.kind === 'message' ? row.message.text : JSON.stringify(row) });
+    const resume = ids.includes(change.session);
+    ids.push(change.session);
+    dispatches.push({ spawn: ids.length, step: change.step, round: turn, harness: session?.harness ?? 'unknown', started_at: at,
+      resume, running: change.session === run.session, missing: !session });
+  }
+  if (!wanted) {
+    step ??= dispatches.at(-1)?.step;
+    round ??= dispatches.findLast(row => row.step === step)?.round;
+  }
+  const selected = dispatches.filter(row => wanted ? row.spawn === wanted : row.step === step && row.round === round);
+  for (const { spawn, missing } of selected) {
+    if (missing) continue;
+    const id = ids[spawn - 1];
+    const append = (row: Omit<protocol.TranscriptEntry, 'seq' | 'spawn'>) => {
+      const field = row.input === undefined ? 'text' : 'input';
+      const chars = Array.from(row[field] ?? '');
+      if (chars.length > maxChars) {
+        row[field] = chars.slice(0, maxChars).join('');
+        row.full_chars = chars.length;
+        row.truncated = true;
+      }
+      entries.push({ ...row, seq: entries.length + 1, spawn });
+    };
+    for (const row of sessions.history(owner, { id, tail: Number.MAX_SAFE_INTEGER }).rows) {
+      if (row.kind === 'tool') {
+        const { key: tool_call_id, name: tool, args, result, status } = row.tool;
+        append({ kind: 'tool_call', role: 'assistant', tool, tool_call_id, input: JSON.stringify(args ?? {}) });
+        if (result !== undefined) append({ kind: 'tool_result', role: 'tool', tool, tool_call_id, text: result, is_error: status === 'error' });
+      } else {
+        const { text, timestamp } = row.kind === 'message' ? row.message : row.notice;
+        append({ kind: 'text', role: row.kind === 'message' ? row.message.role : 'system', text,
+          at: timestamp ? new Date(timestamp).toISOString() : undefined });
+      }
     }
   }
-  const after = Number(query.get('after')) || 0;
-  const page = entries.slice(after, after + (Number(query.get('limit')) || 100));
-  return { work_item: wi, dispatches, selection: { step, round, spawn: wanted, spawns }, entries: page, after,
+  const page = entries.slice(after, after + limit);
+  const selection = { step, round, spawn: wanted, spawns: selected.map(row => row.spawn) };
+  return { work_item: wi, dispatches, selection, entries: page, after,
     next_after: after + page.length, total: entries.length, more: after + page.length < entries.length };
 }
 

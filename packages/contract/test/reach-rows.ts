@@ -212,8 +212,9 @@ export const expected: Record<'production' | 'scenario', readonly Row[]> = {
       'POST /run/release-object',
     ]),
     ...rows('socket', ['step'], ['POST /step/plan', 'POST /step/run', 'POST /step/handoff']),
+    ...rows('http', login, ['GET /api/lanes', 'GET /api/lanes/read']),
     ...rows('http', host, [
-      'GET /api/lanes', 'GET /api/lanes/read', 'POST /api/lanes/write', 'POST /api/lanes/copy',
+      'POST /api/lanes/write', 'POST /api/lanes/copy',
       'POST /api/lanes/reset', 'POST /api/lanes/publish', 'POST /api/lanes/install',
     ]),
   ],
@@ -227,9 +228,9 @@ export const expected: Record<'production' | 'scenario', readonly Row[]> = {
       'POST /run/release-object',
     ]),
     ...rows('socket', ['step'], ['POST /step/plan', 'POST /step/run', 'POST /step/handoff']),
-    ...rows('http', login, ['GET /api/inbox', 'POST /api/inbox/ack']),
+    ...rows('http', login, ['GET /api/inbox', 'POST /api/inbox/ack', 'GET /api/lanes', 'GET /api/lanes/read']),
     ...rows('http', host, [
-      'GET /api/lanes', 'GET /api/lanes/read', 'POST /api/lanes/write', 'POST /api/lanes/copy',
+      'POST /api/lanes/write', 'POST /api/lanes/copy',
       'POST /api/lanes/reset', 'POST /api/lanes/publish', 'POST /api/lanes/install',
     ]),
   ],

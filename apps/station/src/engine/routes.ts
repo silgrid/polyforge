@@ -124,7 +124,8 @@ export const executionRoutes = [
     const run = c.guard.get(wi);
     if (typeof body.answer_text !== 'string' || Object.keys(body).some(k => !['answer_text', 'answered_by', 'wake', 'origin'].includes(k))) throw bad('Expected answer_text');
     if (services.disabled(c.workspace(run.lane.project))) throw bad('Workspace is disabled');
-    const ack = await services.mailbox.answer({ hub: c.hub, project: run.lane.project }, run, body.answer_text);
+    if (typeof body.answered_by !== 'string' || !body.answered_by.trim()) throw bad('Expected answered_by');
+    const ack = await services.mailbox.answer({ hub: c.hub, project: run.lane.project }, run, body.answer_text, body.answered_by);
     if (run.status === 'needs_owner') await c.tools.resume(wi);
     return ack;
   }),
