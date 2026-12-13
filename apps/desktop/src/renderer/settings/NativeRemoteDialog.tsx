@@ -139,7 +139,7 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
   const hostKey = fingerprint?.hostKey;
   return <Dialog title="远程 Linux 原生主机" onClose={onClose} size="large">
     {!session ? <>
-      <p>使用客户端 SSH 公钥登录。请先将下方显示的公钥授权给服务器上的{chooseAccount ? '安装' : ' root '}账户。关闭窗口不会停止已启动的主机操作；重新连接可查询进度。</p>
+      <p>使用应用公钥通过 SSH 登录。请先将下方显示的公钥授权给服务器上的{chooseAccount ? '安装' : ' root '}账户。关闭窗口不会停止已启动的主机操作；重新连接可查询进度。</p>
       {chooseAccount && <Field label="SSH 账户"><input value={user} disabled={pending}
         onChange={event => { setUser(event.target.value); setFingerprint(undefined); setVerified(false); }} /></Field>}
       <Field label="SSH 地址"><input value={host} disabled={pending} onChange={event => { setHost(event.target.value); setFingerprint(undefined); setVerified(false); }} /></Field>
@@ -151,7 +151,7 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
         </label>
       </>}
       <Button disabled={pending || Boolean(fingerprint && !verified)} onClick={() => void login(verified ? hostKey?.fingerprint : undefined)}>{fingerprint ? '信任指纹并连接' : '通过 SSH 连接'}</Button>{' '}
-      <Button disabled={pending} onClick={() => void run(async () => { if (ssh) setPublicKey((await ssh.identity()).publicKey); })}>显示客户端公钥</Button>
+      <Button disabled={pending} onClick={() => void run(async () => { if (ssh) setPublicKey((await ssh.identity()).publicKey); })}>显示应用公钥</Button>
       {publicKey && <p><code>{publicKey}</code></p>}
     </> : <>
       <Button disabled={pending || auto} onClick={() => action({ action: 'check' })}>预检并列出版本</Button>{' '}

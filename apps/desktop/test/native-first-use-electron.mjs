@@ -60,7 +60,7 @@ try {
   await launcher.getByRole('button', { name: '安装远程 Linux 原生主机' }).click();
   const dialog = launcher.getByRole('dialog', { name: '远程 Linux 原生主机' });
   await expect(dialog.getByLabel('SSH 地址')).toBeFocused();
-  await dialog.getByRole('button', { name: '显示客户端公钥' }).click();
+  await dialog.getByRole('button', { name: '显示应用公钥' }).click();
   const publicKey = dialog.getByText(/^ssh-ed25519 /);
   await expect(publicKey).toBeVisible();
   authorized = await publicKey.textContent();
