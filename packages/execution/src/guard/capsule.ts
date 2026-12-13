@@ -14,9 +14,12 @@ export interface CapsuleOptions {
   log(line: string): void;
 }
 
+const syncMs = 5000;
+
 export class Capsule {
   readonly #options: CapsuleOptions;
   readonly #git: gitops.Opts;
+  #retryMs = syncMs;
   constructor(root: string, wi: string, options: CapsuleOptions, eventSink: gitops.EventSink) {
     this.#options = options;
     this.#git = { workItemID: wi, username: wi, secret: '', capsuleDir: join(root, wi),
@@ -86,13 +89,17 @@ export class Capsule {
       const { sha, pushed, err } = await gitops.commitPush(null, opts, `Run ${wi} at ${seq}`);
       if (closing || !run.session) await gitops.pushTaskWIP(opts, run.status !== 'done', pushed);
       if (err) throw err;
+      this.#retryMs = syncMs;
       opts.eventSink?.('published', { wi, seq, sha });
       this.#options.log(`${wi} published ${sha}`);
-      return true;
+      return { pushed, retryMs: syncMs };
     } catch (err) {
-      opts.eventSink?.('push_failed', { wi, seq });
-      this.#options.log(`${wi} push_failed: ${errorText(err)}`);
-      return false;
+      const local = gitops.isLocalGitlink(err);
+      const kind = local ? 'push_poisoned_local' : 'push_failed';
+      this.#retryMs = local ? Math.min(300_000, 2 * this.#retryMs) : syncMs;
+      opts.eventSink?.(kind, { wi, seq });
+      this.#options.log(`${wi} ${kind}: ${errorText(err)}`);
+      return { pushed: false, retryMs: this.#retryMs };
     }
   }
 }

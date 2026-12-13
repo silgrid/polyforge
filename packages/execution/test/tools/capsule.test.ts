@@ -116,6 +116,49 @@ test('a second station replays the ledger with frozen settings, task HEAD, dirty
   assert.deepEqual(restarted.guard.get(wi), run);
 });
 
+test('local gitlink refusals back off across run changes and cleanup restores normal retries', async t => {
+  const { remote, station } = fixture(t);
+  const a = station('a');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await a.start();
+  const head = git(remote, 'rev-parse', 'main');
+  const nested = join(a.dir, 'nested');
+  git(a.dir, 'init', '-q', nested);
+  commit(nested, 'inner');
+  const update = () => a.guard.settings(wi, run => ({ settings: run.settings, result: undefined }));
+  await update();
+  const refused = 'push_poisoned_local';
+  assert.equal(a.events.at(-1), refused);
+  assert.match(a.log.at(-1)!, /push_poisoned_local: .*LOCAL_GITLINK_DETECTED.*nested/);
+
+  async function advance(ms: number) {
+    t.mock.timers.tick(ms);
+    const { lane, settings } = a.guard.get(wi);
+    await a.guard.open(wi, lane, settings); // Drain the ticket queue after the timer fires.
+  }
+  async function retry(ms: number, expected: string) {
+    const before = a.events.length;
+    await advance(ms - 1);
+    assert.equal(a.events.length, before);
+    await advance(1);
+    assert.deepEqual(a.events.slice(before), [expected]);
+  }
+  await retry(10_000, refused);
+  await update();
+  assert.equal(a.events.at(-1), refused);
+  for (const ms of [40_000, 80_000, 160_000, 300_000]) await retry(ms, refused);
+  assert.equal(git(a.dir, 'rev-parse', 'HEAD'), head);
+  assert.equal(git(remote, 'rev-parse', 'main'), head);
+  rmSync(join(nested, '.git'), { recursive: true });
+  await retry(300_000, 'published');
+  assert.equal(git(remote, 'show', 'main:nested/inner'), 'inner');
+  assert.equal(git(remote, 'show', 'main:run.json'), JSON.stringify(a.guard.get(wi)));
+  renameSync(remote, remote + '.away');
+  await retry(5000, 'push_failed');
+  renameSync(remote + '.away', remote);
+  await retry(5000, 'published');
+});
+
 test('a broken transport keeps one local run and catches up before terminal progress', async t => {
   const { remote, station } = fixture(t);
   const a = station('a');

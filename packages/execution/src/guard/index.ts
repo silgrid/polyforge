@@ -209,17 +209,17 @@ export class Guard {
     const active = status === 'active';
     // The hub refuses Git while paused. Resume attaches the session before the first push.
     if (active && !tick) await this.#progress?.(this.get(wi));
-    const pushed = await this.#capsule(wi)?.publish(run, session);
-    if (!this.#closed && pushed !== undefined && (active || !pushed)) {
+    const result = await this.#capsule(wi)?.publish(run, session);
+    if (!this.#closed && result && (active || !result.pushed)) {
       const timer = setTimeout(() => {
         void this.#turn(wi, async () => {
           if (this.#sync.get(wi) === timer) await this.#publish(run, session, true);
         }).catch(err => this.#options.capsule?.log(String(err)));
-      }, 5000).unref();
+      }, result.retryMs).unref();
       this.#sync.set(wi, timer);
     }
     // Ending the claim revokes the only credential that can seal the chain.
-    if (!active && pushed !== false) await this.#progress?.(this.get(wi));
+    if (!active && result?.pushed !== false) await this.#progress?.(this.get(wi));
   }
 
   #watch(run: Run, ms: number) {
