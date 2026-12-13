@@ -149,7 +149,8 @@ export function sessions(options: SessionOptions) {
         env.PI_CODING_AGENT_DIR = stepAgentDir(options.stepAgent ?? { harnessRoot: options.state });
         if (options.stepAgent) await refreshStepAgentDir(options.stepAgent);
         else await mkdir(env.PI_CODING_AGENT_DIR, { recursive: true, mode: 0o700 });
-      } else Object.assign(env, claudeStepEnv(), claudeBashTimeoutEnv(await readClaudeSettingsEnv(claudeConfigDir()), Number(env.PF_TOOL_WINDOW_MS) || 0, !!env.PF_TOOL_WINDOW_MS));
+      } else Object.assign(env, claudeStepEnv(), claudeBashTimeoutEnv(await readClaudeSettingsEnv(claudeConfigDir()),
+        Number(env.PF_TOOL_WINDOW_MS) || 0, false)); // A host limit is not a lane override of the default.
       return adapter.start({ ...input, dispatch: { ...profile, env }, onRecord: line => watches.get(id)?.feed(line),
         onExit(error, diagnostic) {
           exitCause = classifyExitFacts({ stderrTail: diagnostic ?? '', lastErrors: [], turnError: false });
