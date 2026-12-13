@@ -301,6 +301,10 @@ func runClaude() {
 		plan:       pl,
 		msgs:       msgs,
 	}
+	if pl.byStep() {
+		act := pl.stepAction(entry.Step, stepDispatchN(wi, entry))
+		d.stepAct = &act
+	}
 	d.appendTranscript(map[string]any{"type": "user", "sessionId": session, "spawn_n": d.spawnN, "at": nowStamp(), "message": map[string]any{"role": "user", "content": "(step prompt)"}})
 
 	emitClaude(map[string]any{"type": "system", "subtype": "init", "session_id": session,
@@ -487,7 +491,16 @@ func (d *driveEnv) runClaudeAction(act planAction) {
 	claudeToolUse("toolu_handoff", "Bash", map[string]any{"command": "pf step handoff --body -"})
 	// journaled before the hand-off: the daemon may end this process as soon as it records it
 	claudeJournal("envelope", map[string]any{"step": act.ID, "outcome": act.Outcome, "spawn_n": d.spawnN})
-	d.writeEnvelope(act)
+	if d.plan.SessionTurn {
+		if d.sessionHandoff(act) != 0 {
+			claudeToolResult("toolu_handoff")
+			claudeAssistantText("Handoff refused.")
+			claudeResultOK(d)
+			return
+		}
+	} else {
+		d.writeEnvelope(act)
+	}
 	claudeToolResult("toolu_handoff")
 	if act.Crash == "after" {
 		os.Exit(101)
