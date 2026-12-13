@@ -1,3 +1,5 @@
+import type { projectDrivers } from './engine/projects.ts';
+import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
 import { Slots, type Guard, type runTools } from '@polyforge/execution';
 import { createMailbox, type MailNetwork, type Project } from '@polyforge/messaging';
@@ -9,6 +11,7 @@ import { bindEventSources } from './events.ts';
 export const owner = { kind: 'user' } as const;
 export interface Connected {
   guard: Guard;
+  projects: ReturnType<typeof projectDrivers>;
   tools: ReturnType<typeof runTools>;
   network(project: string): MailNetwork | undefined;
   projectOf(session: string, machine?: string): string | undefined;
@@ -16,7 +19,7 @@ export interface Connected {
   stop(): Promise<void>;
 }
 
-export function stationServices(options: SessionOptions, bus = createBus(), log = console.error, jobs = defaultMaxConcurrentJobs()) {
+export function stationServices(options: SessionOptions, bus = createBus(), log: (line: string) => void = console.error, jobs = defaultMaxConcurrentJobs()) {
   const hubs = new Map<string, Connected>();
   const slots = new Slots({ job: jobs, task: jobs, heavy: 1 }, bus);
   function hub(profile: string) {
@@ -48,6 +51,9 @@ export function stationServices(options: SessionOptions, bus = createBus(), log 
   async function reconcile() {
     await Promise.all([...hubs.values()].map(connection => connection.reconcile().catch(error => log(errorText(error)))));
   }
-  return { bus, sessions: service, slots, mailbox, hub, hubs, sources, reconcile, log };
+  return { bus, sessions: service, slots, mailbox, hub, hubs, sources, reconcile, log,
+    disabled: (_cwd: string) => false, threshold: () => 600_000,
+    available: (harness: 'pi' | 'claude') => options.adapters[harness].available(),
+    handbook: undefined as ReturnType<typeof butlerPf>['handbook'] | undefined };
 }
 export type StationServices = ReturnType<typeof stationServices>;

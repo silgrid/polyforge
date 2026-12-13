@@ -4,11 +4,11 @@ import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Readable } from 'node:stream';
 import type { BackgroundTask, DebugStreams } from '../../../packages/contract/src/index.ts';
-import type { SessionHost } from '../../../packages/session/src/host.ts';
+import type { SessionHost } from '@polyforge/session/service';
 import { HttpError, json, readJson } from './http.ts';
 import type { Data } from './http.ts';
-import { validId } from '../../../packages/session/src/store.ts';
-import type { Session } from '../../../packages/session/src/store.ts';
+import { validId } from '@polyforge/session/service';
+import type { Session } from '@polyforge/session/service';
 import { maxShellRequestBytes, shellSize } from '../../../packages/files/src/index.ts';
 import type { ShellSink, WorkspaceShell } from '../../../packages/files/src/index.ts';
 

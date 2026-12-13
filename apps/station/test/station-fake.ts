@@ -23,7 +23,7 @@ import type { Pf } from '@polyforge/contract/host';
  */
 export const builtinLanes = (() => {
   for (let dir = process.cwd(); ; dir = dirname(dir)) {
-    if (existsSync(join(dir, 'workflows', 'develop', 'workflow.yaml'))) return join(dir, 'workflows');
+    if (existsSync(join(dir, 'workflows', 'develop', 'LANE.md'))) return join(dir, 'workflows');
     if (dirname(dir) === dir) return '';
   }
 })();

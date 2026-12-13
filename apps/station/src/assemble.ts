@@ -9,7 +9,9 @@ import type { EngineRequest, EngineResponse, EngineTransport, StationLink } from
 import { ENGINE_TIMEOUT_MS, proxyBase, StationDownError } from '../../pf/src/transport/index.ts';
 import { ParkError } from '../../pf/src/verbs/exec/index.ts';
 import type { Identity } from '@polyforge/contract/host';
-import { engineDownText } from '@polyforge/execution';
+import { engineDownText, localRegistry } from '@polyforge/execution';
+import { bindHubConfig } from '@polyforge/hub/host';
+import { hubList, configScope, configList, configWrite, configWriteDoc } from '../../pf/src/verbs/config/index.ts';
 import { pfConcurrency, pfQueueLimit, pfBusy, pfTimedOut, PfRefusal, type Pf, type PfCallOptions } from '@polyforge/contract/host';
 import { record, type Data } from './http.ts';
 
@@ -162,12 +164,12 @@ export function assembleCalls(opts: CallsOptions): Pf {
     });
   }
 
-  return {
+  return bindHubConfig({
     hub: (op, at, body, options = {}) => slot(op, options, deadline => withEnv(env, async () => {
       const cli = context(loadConfig(''), at.profile, at.cwd, deadline);
       return body({ ...await cli.opContext(), signal: deadline }, cli);
     })),
     local: (op, at, body, options = {}) => slot(op, options, deadline => withEnv(env, () => body(context(localConfig(), at.profile ?? '', at.cwd, deadline)))),
     engineDown,
-  };
+  }, { hubList, configScope, configList, configWrite, configWriteDoc, localRegistry });
 }

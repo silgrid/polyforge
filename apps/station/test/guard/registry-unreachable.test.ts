@@ -4,7 +4,7 @@
 // by content hash is the daemon's own (the Cell's credential), never a step's.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as stepcall from '@polyforge/pf-engine/stepcall';
+import * as stepcall from '@polyforge/execution';
 import { TokenRegistry, type Claims } from '../../../../packages/identity/src/index.ts';
 import { asPfError } from '@polyforge/kernel';
 import { guardRefusal, identify } from '@polyforge/identity';

@@ -7,25 +7,25 @@ import type { Duplex } from 'node:stream';
 import { backgroundId, matchWorkspace, nameProviders } from '../../../packages/contract/src/index.ts';
 import type { DebugHolds, MaintenanceHold } from '../../../packages/contract/src/index.ts';
 import { createGitHub, createHostHealth, startResourceSampler, type DebugSources } from '../../../packages/host/index.ts';
-import { claudeTranscript } from '../../../packages/session/src/adapters/claude-fork.ts';
-import type { Adapter } from '../../../packages/session/src/adapters/types.ts';
+import { claudeTranscript } from '@polyforge/session/service';
+import type { Adapter } from '@polyforge/session/service';
 import { authorize } from '@polyforge/identity';
-import { ClaudeAccount, maxClaudeLoginRequestBytes } from '../../../packages/session/src/claude-account.ts';
+import { ClaudeAccount, maxClaudeLoginRequestBytes } from '@polyforge/session/service';
 import {
   createClientState, maxClientStateRequestBytes, authorizedCwd, type Config, createHarnessEnv, maxHarnessEnvRequestBytes,
   createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes, createSettingsService,
 } from '../../../packages/settings/index.ts';
 import { createSessionDefaults } from './settings/session-defaults.ts';
 import { createSubagentSettings } from './settings/subagent-settings.ts';
-import { minimumHarnessVersions } from '@polyforge/session/service';
+import { createPiAdapter, createClaudeAdapter, minimumHarnessVersions } from '@polyforge/session/service';
 import {
   readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, workspacePlaceId, type WorkspacePlace, maxSessionCommandBytes, readImages,
   hostPorts, isPreviewTarget, isFilesPath,
   maxUploadBytes, storeUpload,
 } from '../../../packages/files/src/index.ts';
 import { sessionImageRoute } from './faces/history-images.ts';
-import { forkSession, rewindSession } from '../../../packages/session/src/fork.ts';
-import { createHarnesses } from '../../../packages/session/src/harnesses.ts';
+import { forkSession, rewindSession } from '@polyforge/session/service';
+import { createHarnesses } from '@polyforge/session/service';
 import { stationServices } from './services.ts';
 import type { EngineLaunch, EngineOptions } from './engine/index.ts';
 import { createHostAihub } from '@polyforge/hub/host';
@@ -33,22 +33,22 @@ import { PfError } from '@polyforge/kernel';
 import { compressedJson, HttpError, json, readJson, refused, requestAborted } from './http.ts';
 import type { Data } from './http.ts';
 import { watchHostMemory } from '../../../packages/memory/index.ts';
-import { createHarnessInstructions, maxInstructionsRequestBytes } from '../../../packages/session/src/harness-instructions.ts';
-import { postedAccess } from '../../../packages/session/src/permissions.ts';
-import { claudeBackgroundTranscript } from '../../../packages/session/src/claude-background.ts';
-import { piBackgroundOutput, piBackgroundTranscript, piOutputLimit, piTranscriptRows, removePiBackground, stopPiBackground } from '../../../packages/session/src/pi-background.ts';
-import { steerMessage, steerPiSubagent } from '../../../packages/session/src/pi-steer.ts';
-import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from '../../../packages/session/src/pi-worktree.ts';
+import { createHarnessInstructions, maxInstructionsRequestBytes } from '@polyforge/session/service';
+import { postedAccess } from '@polyforge/session/service';
+import { claudeBackgroundTranscript } from '@polyforge/session/service';
+import { piBackgroundOutput, piBackgroundTranscript, piOutputLimit, piTranscriptRows, removePiBackground, stopPiBackground } from '@polyforge/session/service';
+import { steerMessage, steerPiSubagent } from '@polyforge/session/service';
+import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from '@polyforge/session/service';
 import { createRequestIds } from './request-ids.ts';
-import { linkSessionSkills, skillIssue } from '../../../packages/session/src/session-skills.ts';
-import { polyforgeDataRoot } from '../../../packages/session/src/pi-extensions/common.ts';
+import { linkSessionSkills, skillIssue } from '@polyforge/session/service';
+import { polyforgeDataRoot } from '@polyforge/session/service';
 import type { Bus } from '@polyforge/events';
 import { createEventStreams } from './event-stream.ts';
 import { serveApp } from './static.ts';
-import { isHarness, maxSessionTitle, validId, validTitle } from '../../../packages/session/src/store.ts';
-import type { Harness, Session } from '../../../packages/session/src/store.ts';
-import { createWorkflows } from './workflows.ts';
-import { butlerPf, createButler, installedButlerFiles } from '@polyforge/execution';
+import { isHarness, maxSessionTitle, validId, validTitle } from '@polyforge/session/service';
+import type { Harness, Session } from '@polyforge/session/service';
+import { executionPages } from './faces/execution.ts';
+import { butlerPf } from '@polyforge/execution';
 import { butlerPages } from './faces/butler.ts';
 import { createLaneAnalysis } from './faces/lane-analysis.ts';
 import { offlinePf, pfEnv } from '@polyforge/contract/host';
@@ -81,7 +81,7 @@ function writeRoute(path: string): string {
 export function createStation(config: Config, nativeAdapters: Record<Harness, Adapter>, harnesses = createHarnesses(config),
   bus?: Bus, resourceRoots?: { cgroup: string; proc: string }, extra?: ReturnType<typeof scenario>,
   runtime?: { launch?: EngineLaunch; log: EngineOptions['log'] }) {
-  const rows = extra ? [...pageRows, ...extra.operations.filter(row => row.face === 'http')] : pageRows;
+  const rows = pageRows;
   const startedAt = Date.now();
   const { state, workspace, web } = config;
   const { executable } = harnesses;
@@ -189,6 +189,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     engineIssue: config.engineDown, skillIssue: async () => skillIssue(await sessionSkills, home), onCellsChanged: () => workspaces.invalidate() });
   const launch = runtime?.launch;
   const services = stationServices({ state, workspace, adapters,
+    stepAdapters: { ...(launch?.piBin && { pi: createPiAdapter(() => launch.piBin) }),
+      ...(launch?.claudeBin && { claude: createClaudeAdapter(() => launch.claudeBin) }) },
     limits: { stallWindowMs: launch?.stallWindowMs || undefined, stepTimeoutMs: launch?.stepTimeoutMs || undefined },
     workspaceFor(session) {
       const refusal = fileReadOnly(session.cwd);
@@ -209,37 +211,14 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const events = createEventStreams({ bus: services.bus, active: token => auth.active(token), session: id => store.sessions.get(id),
     host: session => hostFor(session), shells: workspaceShell,
     backgrounds: () => [...hosts].flatMap(([session, host]) => host.backgroundTasks().map(task => ({ session, task }))) });
-  // 主机页「工作流」(workflows.ts): lanes, drafts, saving to the installed lanes; a draft's workflow-author session is a Pi session with only
-  // the wf_* tools, created by POST /api/sessions and left out of the session list.
-  const authorSessions = (draftId: string) => [...store.sessions.values()].filter(session => session.kind === 'workflow-author' && session.draftId === draftId);
-  const workflows = createWorkflows({ state, pf, extension: config.workflowAuthorExtension, factory: config.factoryWorkflows,
-    registered: () => workspaces.registered(), scope: workspaces.scope,
-    broadcast: frame => events.broadcast(frame), sessions: {
-      of: draftId => authorSessions(draftId).map(session => session.id),
-      draftOf: id => store.sessions.get(id)?.draftId,
-      busy: id => sessionBusy(id),
-      drop: id => dropSession(id),
-    } });
-  const authorAdapter = workflows.adapter(adapters.pi);
-  // 管家 (butler.ts): one session per project this host maps. Its routes sit behind the host login, so a step agent
-  // reaches none of them.
-  const butlerReads = butlerPf(pf);
-  const butler = createButler({ state, pairs: () => workspaces.scope.pairs(), disabled: path => workspaces.disabledAt(path),
-    chain: butlerReads.chain, available, catalog: (harness, cwd) => adapters[harness].catalog?.(cwd) ?? Promise.resolve(null),
-    handbook: butlerReads.handbook,
-    files: installedButlerFiles(config.factoryWorkflows, butlerReads.dir),
-    sessions: {
-      all: () => store.sessions.values(),
-      get: id => store.sessions.get(id),
-      create: (harness, cwd, requested, key) => store.create(harness, cwd, { requested }, { kind: 'butler', butler: key }),
-      host: session => hostFor(session),
-      stop: id => { hosts.get(id)?.close(); hosts.delete(id); },
-    } });
+  services.disabled = path => workspaces.disabledAt(path);
+  services.available = available;
+  services.handbook = butlerPf(pf).handbook;
   // Mapping, model and Harness changes all arrive as writes: each one lets the butlers line up with them again.
   let butlerAlign: ReturnType<typeof setTimeout> | undefined;
   const alignButlers = () => {
     if (closing || butlerAlign) return;
-    butlerAlign = setTimeout(() => { butlerAlign = undefined; void butler.reconcile(); }, 2_000);
+    butlerAlign = setTimeout(() => { butlerAlign = undefined; void services.reconcile(); }, 2_000);
     butlerAlign.unref?.();
   };
   harnesses.onSettled(alignButlers);
@@ -376,8 +355,6 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
 
   /** Drops a session the checks let go: its host (closing a runtime it still has), its streams and its directory. */
   function dropSession(id: string): void {
-    // A workflow-author session's system prompt file goes with it, however it is deleted (b11).
-    if (store.sessions.get(id)?.draftId) workflows.sessionGone(id);
     hosts.get(id)?.close();
     hosts.delete(id);
     events.endSession(id);
@@ -509,7 +486,6 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
 
   }
 
-  const workflow = respond(workflows.handle);
   const image = sessionImageRoute((id, name) => store.imagePath(id, name));
   const previewPages: PageBindings = {
     'GET /frame/': previewOrigin,
@@ -523,7 +499,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     '* /preview/{path...}': previewOrigin,
   };
   const pages: PageBindings = {
-    ...extra?.pages,
+    ...executionPages(services, config.factoryWorkflows ?? 'workflows', path => !!workspaces.registered()?.some(w => w.path === path && !workspaces.disabledAt(path))), ...extra?.pages,
     'GET /': redirect,
     'HEAD /': redirect,
     'GET /app': app,
@@ -540,29 +516,13 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     ...items(pf, workspace, workspaces.scope, aihub.defaultHub),
     ...files(preview, readRoot, writeRoot, filePlace, fileReadOnly),
     ...hostPages(pf, workspace, workspaces.scope, github, health, debugSources, resourceSampler, resourceRoots),
-    'GET /api/workflows': workflow,
-    'GET /api/workflows/{lane}': workflow,
-    'DELETE /api/workflows/{lane}': workflow,
-    'GET /api/workflows/{lane}/factory': workflow,
-    'POST /api/workflows/{lane}/factory': workflow,
-    'POST /api/workflows/{lane}/keep': workflow,
-    'POST /api/workflow-drafts': workflow,
-    'GET /api/workflow-drafts/{id}': workflow,
-    'DELETE /api/workflow-drafts/{id}': workflow,
-    'POST /api/workflow-drafts/{id}/patch': workflow,
-    'POST /api/workflow-drafts/{id}/validate': workflow,
-    'POST /api/workflow-drafts/{id}/simulate': workflow,
-    'GET /api/workflow-drafts/{id}/diff': workflow,
-    'GET /api/workflow-drafts/{id}/save': workflow,
-    'POST /api/workflow-drafts/{id}/save': workflow,
     ...createLaneAnalysis({ pf, scope: workspaces.scope }),
-    ...butlerPages(butler),
+    ...butlerPages(services, state),
     'GET /api/sessions/{id}/images/{name}': image,
     'HEAD /api/sessions/{id}/images/{name}': image,
     'GET /api/stream': streamOpen,
     'POST /api/workstation/maintenance': maintenancePage,
     'GET /api/sessions': listSessions,
-    'POST /api/sessions': authorSession,
     'GET /api/sessions/{id}': history,
     'GET /api/sessions/{id}/context': history,
     'DELETE /api/sessions/{id}': ({ res, url, params }) => removeSession(res, url, params.id),
@@ -885,31 +845,6 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       };
     });
     return json(res, 200, { sessions, runningSessionIds, awaitingSessionIds, backgroundSessionIds, defaultCwd: workspace });
-  }
-
-  async function authorSession(call: PageCall) {
-    const { req, res, token } = call;
-    const input = await readJson(req, 1024);
-    const { draftId } = input;
-    if (Object.keys(input).length !== 2 || input.kind !== 'workflow-author' || typeof draftId !== 'string') {
-      throw new HttpError(400, 'Expected {kind: "workflow-author", draftId}.', { ok: false, outcome: 'refused' });
-    }
-    const draft = workflows.draft(draftId);
-    if (!draft) throw new HttpError(404, '草稿不存在。', { ok: false, outcome: 'refused', code: 'not-found' });
-    const answer = (session: Session, created: boolean) => json(res, 200, { success: true, sessionId: session.id, harness: session.harness,
-      cwd: session.cwd, kind: 'workflow-author', draftId, created });
-    const existing = authorSessions(draftId)[0];
-    if (existing) return answer(existing, false);
-    const cwd = sessionDirectory(draft.workspace);
-    if (!cwd || workspaces.protectedPath(cwd) || !workspaces.workspaceOf(cwd)) throw new HttpError(409, '草稿所属的工作空间已不在主机上。', { ok: false, outcome: 'refused' });
-    if (workspaces.disabledAt(cwd)) throw new HttpError(409, '工作空间已停用，请先在「设置 → 工作空间」启用。', { ok: false, outcome: 'refused' });
-    if (!await available('pi')) throw new HttpError(503, 'Session harness is unavailable.', { ok: false, outcome: 'refused' });
-    authorizeRequest(token);
-    const again = authorSessions(draftId)[0];
-    if (again) return answer(again, false);
-    checkSessionPlace(cwd);
-    const { requested } = sessionDefaults.initialOptions('pi') ?? {};
-    return answer(store.create('pi', cwd, requested ? { requested } : undefined, { kind: 'workflow-author', draftId }), true);
   }
 
   async function newAgent(call: PageCall) {
@@ -1307,7 +1242,6 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     hostMemory.stop();
     resourceSampler.stop();
     events.close();
-    butler.close();
     clearTimeout(butlerAlign);
     for (const host of hosts.values()) host.close();
     preview.close(); // open WebSocket tunnels; server.closeAllConnections() does not see them
@@ -1319,7 +1253,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     await Promise.allSettled([harnessesClosed, accountClosed, githubClosed, healthClosed, shellClosed, ...forks]);
   }
 
-  void butler.reconcile();
+  void services.reconcile();
   const operations = mountedPages(pages, previewPages, onUpgrade, rows);
   return { server, previewServer, close, origins, operations, services };
 }

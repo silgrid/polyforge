@@ -8,9 +8,9 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { decode } from '../../../contract/index.ts';
-import { go } from '../../../contract/index.ts';
-import { Pi, parseCandidate } from '../../../workitem/src/config/candidate.ts';
+import { decode } from '@polyforge/contract/host';
+import { go } from '@polyforge/contract/host';
+import { Pi, parseCandidate } from '@polyforge/contract/host';
 import { DefaultTierName, type Catalog } from './compose.ts';
 
 interface ModelsDocT {

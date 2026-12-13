@@ -8,7 +8,7 @@ import { PfError } from '@polyforge/kernel';
 import { addProfileRoute } from '@polyforge/hub/host';
 import type { HubsDeps } from '@polyforge/hub/host';
 import type { HubEngine } from '@polyforge/hub/host';
-import { opsConfigRoute, type HostView } from '../../../../packages/pf-station/src/engine/status.ts';
+import { opsConfigRoute, type HostView } from '../../src/engine/status.ts';
 import type { RouteRequest } from '@polyforge/contract/host';
 import { T, World } from '../../../../packages/execution/test/analysis/fixtures.ts';
 
@@ -26,7 +26,7 @@ function answer(r: { status: number; body?: Uint8Array | string }): { status: nu
 
 /** A Cell whose switch and slots only answer (the max-only body touches nothing else). */
 const fakeCell = { modes: { pulling: () => false }, q: { setMaxConcurrent: () => {}, maxConcurrent: () => 2 } } as unknown as HubEngine;
-const view = { registry: { resolve: () => 'alpha' }, hubOf: () => fakeCell } as unknown as HostView;
+const view = { registry: { resolve: () => 'alpha' }, hubOf: () => fakeCell, connection: () => ({ setMax: () => {}, max: () => 2 }) } as unknown as HostView;
 
 test('POST /ops/config: one Cell\'s request (a named profile) reads the same 8 MiB as the Host\'s', T, async () => {
   const big = JSON.stringify({ max: 2, pad: 'x'.repeat(3 << 19) }); // 1.5 MiB

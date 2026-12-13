@@ -18,12 +18,6 @@ const repoWorkflows = fileURLToPath(new URL('../../../workflows', import.meta.ur
 const version = '0.3.0-rc.5-local.20261211T0930';
 const commit = 'a'.repeat(40);
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
-/** A lane's content hash over [path, text] pairs sorted by path (pf-core snapshot.ts contentHash, the archive's sha256). */
-const officialHash = files => `sha256:${digest(Buffer.concat(files.flatMap(([path, text]) => {
-  const bytes = Buffer.from(text);
-  return [Buffer.from(`${Buffer.byteLength(path)}:${path}\0${bytes.length}:`), bytes];
-})))}`;
-
 /** Every file of the service's pi-extensions tree outside its test/ directories, named as the package should. */
 async function piExtensionSources(dir = extensions, parent = 'station/pi-extensions') {
   const found = [];
@@ -45,6 +39,8 @@ async function fixture(t) {
   const web = join(root, 'web');
   const runtime = join(root, 'runtime');
   const output = join(root, 'out');
+  await mkdir(join(workflows, '_butler'), { recursive: true });
+  await writeFile(join(workflows, '_butler', 'handbook.md'), 'book');
   await mkdir(join(workflows, 'micro'), { recursive: true });
   await mkdir(join(skill, 'hooks'), { recursive: true });
   await mkdir(formatSkill, { recursive: true });
@@ -62,7 +58,7 @@ async function fixture(t) {
   await writeFile(join(runtime, 'LICENSE'), 'Node.js license\n');
   const aihub = Buffer.from('aihub\n');
   await writeFile(join(artifact, 'aihub'), aihub, { mode: 0o600 });
-  await writeFile(join(workflows, 'micro', 'workflow.yaml'), 'name: micro\n');
+  await writeFile(join(workflows, 'micro', 'LANE.md'), 'name: micro\n');
   await writeFile(join(workflows, 'micro', 'run.sh'), '#!/bin/sh\n', { mode: 0o755 });
   await mkdir(join(workflows, '_shared', 'scripts'), { recursive: true });
   await writeFile(join(workflows, '_shared', 'scripts', 'step.py'), 'print()\n', { mode: 0o755 });
@@ -136,14 +132,8 @@ test('the package carries pf, its Node, the station, the skills, the page and th
   // The service's TypeScript is inside station.mjs (build-station.mjs): only the Pi extensions are .ts.
   assert.deepEqual(stationNames.filter(name => name.endsWith('.ts') && !name.startsWith('station/pi-extensions/')), []);
   assert.deepEqual(stationNames.filter(name => name.startsWith('station/adapters/')), []);
-  // The factory lanes ride in the package beside the shared tree and their official set (a host installs them at its start).
-  assert.deepEqual(names.filter(name => name.startsWith('workflows/')).sort(), ['workflows/_official.json', 'workflows/_shared/scripts/step.py',
-    'workflows/micro/run.sh', 'workflows/micro/workflow.yaml']);
-  // The official set names the shipped lanes by the content hash of their directory.
-  const official = JSON.parse(await readFile(join(extracted, 'workflows', '_official.json'), 'utf8'));
-  const microHash = officialHash([['run.sh', '#!/bin/sh\n'], ['workflow.yaml', 'name: micro\n']]);
-  assert.deepEqual(official, { version: 1, release: version, lanes: [{ name: 'micro', kind: 'lane', hash: microHash, contract: 0 }],
-    history: [{ name: 'micro', hash: microHash, release: version }] });
+  assert.deepEqual(names.filter(name => name.startsWith('workflows/')).sort(), ['workflows/_butler/handbook.md', 'workflows/_shared/scripts/step.py',
+    'workflows/micro/LANE.md', 'workflows/micro/run.sh']);
   assert.deepEqual(names.filter(name => name.startsWith('web/')).sort(), ['web/assets/index-test.js', 'web/index.html']);
   assert.deepEqual(names.filter(name => name.startsWith('bin/')).sort(), ['bin/pf', 'bin/pf.mjs']);
   assert.deepEqual(names.filter(name => name.startsWith('runtime/')).sort(), ['runtime/LICENSE', 'runtime/bin/node']);
@@ -205,27 +195,6 @@ test('the package carries pf, its Node, the station, the skills, the page and th
     process.stdout.write(tools.join(","));`], { cwd: extracted, encoding: 'utf8' }), 'bg_run,bg_status,bg_output,bg_stop,Agent,steer_subagent,get_subagent_result');
 });
 
-test('--official-history carries the previous release\'s official hashes; the pf artifact cannot bring its own set', async t => {
-  const { root, workflows, run } = await fixture(t);
-  const previous = join(root, 'previous.json');
-  const old = `sha256:${'a'.repeat(64)}`;
-  await writeFile(previous, JSON.stringify({ version: 1, release: '0.3.0-rc.2', lanes: [{ name: 'micro', kind: 'lane', hash: old, contract: 1 }], history: [] }));
-  const built = run({ 'official-history': previous });
-  assert.equal(built.status, 0, built.stderr);
-  const set = JSON.parse(execFileSync('tar', ['-xOf', built.archive, 'workflows/_official.json'], { encoding: 'utf8' }));
-  assert.deepEqual(set.history.map(h => [h.hash === old ? 'old' : 'now', h.release]), [['old', '0.3.0-rc.2'], ['now', version]]);
-  await writeFile(previous, '{"version":1}');
-  const bad = run({ 'official-history': previous });
-  assert.equal(bad.status, 1);
-  assert.match(bad.stderr, /not an official lane set/);
-  await writeFile(join(workflows, '_official.json'), '{}');
-  const own = run();
-  assert.equal(own.status, 1);
-  assert.match(own.stderr, /written by the packer/);
-});
-
-// The station is stamped with what the TS pf itself reports (`--json version`), never with the package's version
-// or a build flag of its own.
 test('the stamp the station is built with is bin/pf\'s own --json version', async t => {
   const { artifact } = await fixture(t);
   assert.deepEqual(checkPf(join(artifact, 'pf')), { version, commit });

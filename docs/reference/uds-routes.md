@@ -124,7 +124,12 @@ dispatch. Scenario bindings are separate and do not open this listener.
 | `POST /profiles/{profile}/prepare-server` | user |
 | `POST /config/reload` | user |
 | `POST /config/check` | user |
-| `* /aihub/{path...}` | user |
+| `* /aihub/{path...}` | user, butler |
+| `GET /events` | user |
+| `POST /msg/send` | user, step, butler |
+| `GET /msg/inbox` | user, butler |
+| `POST /msg/ack` | user, butler |
+| `POST /jobs/{wi}/cancel` | user, butler |
 | `POST /ops/config` | user |
 | `POST /ops/pause` | user |
 | `POST /ops/resume` | user |
@@ -134,7 +139,7 @@ dispatch. Scenario bindings are separate and do not open this listener.
 | `POST /ops/envs/set` | user |
 | `POST /ops/envs/credential` | user |
 | `POST /ops/envs/deploy` | user |
-| `POST /jobs/{wi}/answer` | user |
+| `POST /jobs/{wi}/answer` | user, butler |
 | `POST /jobs/{wi}/claim` | user |
 | `POST /jobs/{wi}/adopt` | user |
 | `POST /jobs/{wi}/resume-paused` | user |
@@ -144,7 +149,7 @@ dispatch. Scenario bindings are separate and do not open this listener.
 | `POST /jobs/{wi}/session-note` | user |
 | `POST /jobs/{wi}/overrides` | user |
 | `POST /task/cancel/{id}` | user |
-| `POST /analysis/enqueue` | user |
+| `POST /analysis/enqueue` | user, butler |
 | `POST /analysis/redo` | user |
 | `GET /lane-analysis` | user |
 | `POST /lane-analysis` | user |
@@ -163,5 +168,22 @@ dispatch. Scenario bindings are separate and do not open this listener.
 | `GET /task/memories/{id}` | task |
 | `GET /task/work-items` | task |
 | `POST /task/analysis-write` | task |
+| `POST /run/start` | user, butler |
+| `POST /run/step` | user, butler |
+| `POST /run/show` | user, butler |
+| `POST /run/evidence` | user, butler |
+| `POST /run/check` | user, butler |
+| `POST /run/decide` | user, butler |
+| `POST /run/sync` | user, butler |
+| `POST /run/publish` | user, butler |
+| `POST /run/merge` | user, butler |
+| `POST /run/stop` | user, butler |
+| `POST /run/wrap` | user, butler |
+| `POST /run/landings` | user, butler |
+| `POST /run/known-red` | user, butler |
+| `POST /run/release-object` | user, butler |
+| `POST /step/plan` | step |
+| `POST /step/run` | step |
+| `POST /step/handoff` | step |
 
 <!-- /socket-operations -->

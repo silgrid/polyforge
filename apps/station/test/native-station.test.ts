@@ -1,4 +1,4 @@
-// carries: apps/station/src/src.ts packages/settings/src/config.ts apps/station/src/station.ts packages/workspace/src/workspaces.ts packages/files/src/files.ts apps/station/src/engine/*, packages/pf-station/src/engine/** apps/pf/src/verbs/exec/**
+// carries: apps/station/src/src.ts packages/settings/src/config.ts apps/station/src/station.ts packages/workspace/src/workspaces.ts packages/files/src/files.ts apps/station/src/engine/*, apps/station/src/production.ts apps/pf/src/verbs/exec/**
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';

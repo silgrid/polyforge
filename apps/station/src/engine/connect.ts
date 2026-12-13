@@ -1,0 +1,225 @@
+import { execFile } from 'node:child_process';
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { type api, type cli } from '@polyforge/contract/host';
+import type { LaneHeader } from '@polyforge/contract';
+import { AnalysisFace, Guard, candidatePicks, contentFactsOf, newTaskManager, productionSteps, pullRequests,
+  runTools, type Run, type Snapshot } from '@polyforge/execution';
+import { pendingwrites } from '@polyforge/hub';
+import { drainRefusal, type HubEngine, type HostServices } from '@polyforge/hub/host';
+import { type TokenRegistry } from '@polyforge/identity';
+import { errorText, PfError } from '@polyforge/kernel';
+import { taskModels, missingTaskModelsError } from '@polyforge/settings';
+import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type TaskSlots } from '@polyforge/session/service';
+import { laneRegistry, workflow } from '@polyforge/workflow';
+import { SessionClaims, laneClaims } from '@polyforge/workitem';
+import { freezeSettings, loadWorkspaceYAML, projectSettings } from '@polyforge/workspace';
+import { projectDrivers } from './projects.ts';
+import { queryLoop } from './watch.ts';
+import type { EngineOptions } from './host.ts';
+import type { StationServices } from '../services.ts';
+
+const exec = promisify(execFile);
+const active = (run: Run) => run.status === 'active';
+export type Connection = ReturnType<typeof connect>;
+export function connect(c: HubEngine, station: StationServices, tokens: TokenRegistry, taskSlots: TaskSlots,
+  opts: EngineOptions, envDeploy: Parameters<typeof productionSteps>[0]['envDeploy']) {
+  const { cfg, hub: client, profile: hub } = c;
+  const { bus, sessions, slots, mailbox, log } = station;
+  const root = join(cfg.dataDir, 'capsules');
+  const machine = cfg.machineID;
+  const workspace = (project: string) => c.plan().workspaceFor(project);
+  const settings = (project: string) => {
+    const section = projectSettings(loadWorkspaceYAML(workspace(project)), project);
+    return { ...section, models: section.models ?? c.live.getStepTiers()?.get('default') };
+  };
+  const lanes = (project: string, online = true) => workflow({ factory: cfg.workflowsDir, workspace: workspace(project), version: 1,
+    registry: online ? laneRegistry(client, project) : undefined });
+  const manual = new SessionClaims({ dataDir: cfg.dataDir, hub: client, machineID: () => machine, log });
+  const controller = new AbortController();
+  const paused = () => slots.snapshot().paused ? new PfError('DAEMON-409', 'Host is paused') : null;
+  const headers = new Map<string, LaneHeader[]>();
+  let machines: api.MachineStatus[] = [];
+  let maximum = cfg.hubMaxConcurrentJobs || cfg.maxConcurrent;
+  const claims = laneClaims({ root, hub: client, machineID: machine, contentFactsOf,
+    lanes: project => lanes(project).lanes, settings: item => freezeSettings(settings(item.project)) });
+  const guard: Guard = new Guard({ root, hub, slots, bus,
+    stepTimeoutMs: Number(c.live.getStepTimeout()) / 1e6 || 90 * 60_000,
+    landing: { client, branch: wi => (guard.get(wi).lane as Snapshot).repos[0]?.target ?? 'main' },
+    pendingwrites: pendingwrites.decisionWrites(root, client),
+    message: id => mailbox.ownerMessage(hub, id), stop: (_, id) => tools.close(id),
+  });
+  const held = () => guard.list().filter(active);
+  const analysis = new AnalysisFace({ root, hub: client, dataDir: cfg.dataDir, slots: taskSlots, drainIntervalMs: 60_000,
+    shuttingDown: () => controller.signal.aborted, execDisabledRefusal: () => c.execDisabledRefusal(),
+    drainRefusal: () => paused() ?? drainRefusal(c.core), workspaceFor: workspace,
+    laneOf: (p, name) => headers.get(p)?.find(row => row.lane === name) ?? null,
+    lanesOf: p => headers.get(p) ?? [], claimRepoNames: async (_, project) => (await projectRepos(project)).map(repo => repo.name),
+    jobHeld: wi => held().some(run => run.wi === wi), log, roundHub: client });
+  const harnessRoot = cfg.harnessRoot || cfg.dataDir;
+  const tasks = newTaskManager(analysis, { store: new TaskStore(cfg.dataDir),
+    runner: new ExecRunner({ piBin: cfg.piBin, claudeBin: () => c.live.getClaudeBin(), claudeConfigDir: claudeConfigDir(),
+      piAgentDir: stepAgentDir({ harnessRoot }), daemonID: machine, socketPath: cfg.socketPath, hub, tokens,
+      envSecrets: () => [c.core.effectiveKey], baseEnv: () => opts.env, piEnv: () => opts.piEnv?.() ?? {} }),
+    resolve: async project => {
+      const { list } = taskModels(loadWorkspaceYAML(workspace(project)), project, c.live.getStepTiers());
+      if (!list?.length) throw missingTaskModelsError(project);
+      return list;
+    }, now: opts.now });
+  async function projectRepos(project: string): Promise<api.ProjectRepo[]> {
+    const doc = JSON.parse(String(await client.getProject(project)));
+    return doc.repos ?? [];
+  }
+  async function progress(run: Run) {
+    const id = claims.sessionID(run.wi);
+    if (!id) return;
+    if (run.status === 'active') {
+      await client.writeAttrs(run.wi, { key: 'current_step', value: { step: run.step, round: run.round, machine, since: new Date().toISOString() } });
+    } else {
+      const status = run.status === 'needs_owner' ? 'paused' : run.status === 'done' ? 'done' : 'failed';
+      if (status === 'done') await client.sessionEnd(run.wi, { session_id: id, status: 'wrapping' });
+      await client.sessionEnd(run.wi, { session_id: id, status, clean_pause: status === 'paused' });
+      if (status !== 'paused') await claims.forget(run.wi);
+    }
+    station.sources.progress(hub, run.wi, { step: run.step, round: run.round, status: run.status });
+  }
+  const tools = runTools({ root, hub, guard, sessions, mailbox, claim: claims.claim, snapshot: claims.snapshot, pin: claims.pin,
+    progress, cancel: async wi => { await client.cancelWorkItem(wi); },
+    stepServices: productionSteps({ root, guard, hub: client, apiKey: () => c.core.effectiveKey, message: (id, project) => mailbox.message({ hub, project }, id), envDeploy }),
+    questions: wi => mailbox.questions({ hub, project: guard.get(wi).lane.project }, wi),
+    dispatch(wi, step, round) {
+      const token = tokens.mint({ cell: hub, kind: 'step', wi, step, round, spawnN: guard.get(wi).seq, project: guard.get(wi).lane.project });
+      return { env: { PF_DAEMON_ID: machine, PF_DAEMON_SOCKET: cfg.socketPath, PF_STEP_TOKEN: token },
+        bind: id => tokens.bindSession(token, id), revoke: () => tokens.revoke(token) };
+    },
+    candidate(name) {
+      if (!name) return { harness: 'pi' };
+      const pick = candidatePicks(name);
+      if (!pick) throw new PfError('CORE-400', `Invalid candidate: ${name}`);
+      return pick;
+    },
+    attrs: async (wi, patch, previous) => {
+      for (const [key, value] of Object.entries(patch)) await client.writeAttrs(wi, { key, value, if: previous });
+    }, followups: client,
+    async project(project) {
+      const repos = (await projectRepos(project)).map(({ name }) => ({ name, dir: join(workspace(project), '.repo', name), branch: 'main', target: 'main', base: '' }));
+      return { repos, items: (await client.listWorkItems({ project }) ?? []).map(item => ({ ...item, content: item.content ?? undefined, attrs: item.attrs ?? undefined })), branch: repos[0]?.target ?? 'main' };
+    },
+    forge: pullRequests({ run: async (repo, cmd, args) => (await exec(cmd, args, { cwd: repo.dir })).stdout.trim(),
+      record: async input => { bus.publish(`wi/${hub}/${guard.get(input.wi).lane.project}`, 'landings.changed', { wi: input.wi }); } }),
+  });
+  const projects = projectDrivers(c, station, guard, tokens, root, lanes, settings);
+  async function catalogue() {
+    for (const project of c.plan().projects()) {
+      const source = lanes(project, false).lanes;
+      const valid: LaneHeader[] = [];
+      for (const { name } of await source.list()) {
+        try { valid.push((await source.read(name)).header); } catch (err) { log(errorText(err)); }
+      }
+      headers.set(project, valid);
+    }
+  }
+  let poll: NodeJS.Timeout | undefined;
+  let queries: Promise<void> | undefined;
+  async function mail() {
+    machines = (await client.listMachines()).machines ?? [];
+    for (const project of c.plan().projects()) await mailbox.poll({ hub, project });
+  }
+  async function recover() {
+    if (existsSync(root)) for (const wi of readdirSync(root)) {
+      const capsuleDir = join(root, wi);
+      if (existsSync(join(capsuleDir, 'run.json'))) await reapOrphans({ wi, daemonID: machine, capsuleDir, clearIndexLocks: null });
+    }
+    await guard.recover();
+    for (const wi of claims.pending()) {
+      if (guard.list().some(run => run.wi === wi)) continue;
+      void tools.call({ kind: 'user' }, '/run/start', { wi }, controller.signal).then(run => {
+        projects.rows.get(run.lane.project)?.driver.watch(wi);
+      }).catch(error => log(errorText(error)));
+    }
+    await manual.load();
+    await catalogue();
+    await syncStepAgentDir({ harnessRoot, operatorAgentDir: cfg.operatorAgentDir, operatorAgentDirExplicit: cfg.operatorAgentDirExplicit });
+    await analysis.load();
+    await tasks.recover();
+    void manual.reconcile().catch(error => log(errorText(error)));
+  }
+  async function reconcile() {
+    await catalogue();
+    await projects.reconcile();
+    if (!poll) {
+      const run = () => void mail().catch(error => log(errorText(error)));
+      run();
+      poll = setInterval(run, 60_000);
+    }
+  }
+  async function stop() {
+    controller.abort();
+    clearInterval(poll);
+    projects.stop();
+    await Promise.all([analysis.close(), guard.close(), queries]);
+  }
+  function activityRows() {
+    return held().map(run => {
+      const session = run.session ? sessions.store.sessions.get(run.session) : undefined;
+      const model = session?.requested?.model;
+      return { wi: run.wi, state: 'running', step: run.step, round: run.round, harness: session?.harness,
+        model: model?.provider ? `${model.provider}/${model.id}` : model?.id, throttled: false };
+    });
+  }
+  function statusJobs(): cli.StatusJob[] {
+    return [...activityRows().map(job => ({ work_item_id: job.wi, status: job.state, candidate: job.model })),
+      ...manual.list().map(row => ({ work_item_id: row.work_item_id, slug: row.slug, status: row.state }))];
+  }
+  async function verify() {
+    let count = 0;
+    for (const run of held()) {
+      const id = claims.sessionID(run.wi);
+      if (id && !(await client.sessionVerify(run.wi, id)).matches) { await tools.pause(run.wi); count++; }
+    }
+    return count;
+  }
+  return { root, client, hub, guard, tools, manual, projects, claims, tasks, analysis, held, activityRows, statusJobs, verify,
+    lanes, recover, reconcile, stop, catalogue, workspace, machine, settings,
+    admission(project?: string) {
+      const refusal = paused() ?? c.execDisabledRefusal() ?? drainRefusal(c.core);
+      if (refusal) throw refusal;
+      if (project && station.disabled(workspace(project))) throw new PfError('DAEMON-409', 'Workspace is disabled');
+    },
+    network() {
+      const ids = machines.map(m => m.id);
+      return { machine, machines: ids, client };
+    },
+    projectOf(id: string, remote?: string) {
+      if (remote) return machines.some(m => m.id === remote) && c.plan().projects().length === 1 ? c.plan().projects()[0] : undefined;
+      const session = sessions.store.sessions.get(id);
+      if (session?.butler?.cell === hub) return session.butler.project;
+      for (const run of guard.list()) if (run.session === id || guard.ledger(run.wi).some(({ change }) => change.kind === 'step.started' && change.session === id)) return run.lane.project;
+      if (session) return c.plan().projectsOf(c.plan().matchWorkspace(session.cwd))?.[0];
+    },
+    max: () => maximum, setMax(n: number) { maximum = n; },
+    startQueries() { queries ??= queryLoop(client, machine, root, guard, controller.signal, log); },
+  };
+}
+
+export function activity(station: StationServices, tasks: TaskSlots, get: () => Connection | undefined): ReturnType<HostServices['ports']> {
+  const { slots } = station;
+  const running = () => get()?.held().length ?? 0;
+  const max = () => get()?.max() ?? slots.max('job');
+  const runningTasks = () => get()?.analysis.tasksHeld() ?? 0;
+  return {
+    jobs: () => get()?.held().map(run => ({ workItem: run.wi, project: run.lane.project, state: 'running' })) ?? [],
+    queue: { idle: () => !running(), lenPending: () => 0, lenQueued: () => 0, maxConcurrent: max, setMaxConcurrent: n => get()?.setMax(n) },
+    runningSlots: running, runningTasks, tasksHeld: runningTasks, heartbeatMode: () => slots.snapshot().paused ? 'paused' : 'running',
+    hostSlots: { max: () => slots.max('job'), setMax: n => slots.setMax('job', n), setTaskMax: n => tasks.setMax(n) },
+    setVerifyLimits: n => slots.setMax('heavy', n),
+    hostPauseRefusal: () => slots.snapshot().paused ? new PfError('DAEMON-410', 'Host paused') : null,
+    reportUserLanes: () => { void get()?.catalogue().catch(error => station.log(errorText(error))); },
+    laneExclusive: async (p, name) => !!(await get()?.lanes(p).lanes.read(name))?.header.exclusive,
+    liveJobs: async () => get()?.activityRows() ?? [],
+    liveSlots: async () => ({ max: max(), busy: running(), pending: 0, tasks_max: tasks.max(), tasks_busy: runningTasks() }),
+    startQueries: () => get()?.startQueries(), reverifyHeld: async () => get()?.verify() ?? 0,
+    publish: (topic, kind, data) => station.bus.publish(topic, kind, data),
+  };
+}

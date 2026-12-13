@@ -1,19 +1,14 @@
-// live.ts — the heartbeat's live summary of one Cell's jobs (polyforge#286 dev.31 FLEET; ARCH-TELEMETRY §2.2): the
-// rows GET /status reads (statusJobs: the runtime's job, its execution.json reading, its in-flight dispatch) projected
-// onto api.MachineLiveJob. No state of its own: the summary is what /status shows, read at the beat (cells/heartbeat.ts
-// sends it once the AIHub's receipt carried telemetry_version ≥ 1).
-
 import type { api, cli } from '../../../../packages/contract/index.ts';
-import * as harness from '../../../../packages/session/src/harness/index.ts';
-import type { Activity } from '../../../../packages/session/src/observe/index.ts';
-import { CauseRateLimited } from '../../../../packages/session/src/supervise/index.ts';
-import type { ExecFace } from '../../../../packages/pf-station/src/watch/index.ts';
+import * as harness from '@polyforge/contract/host';
+export type Activity = { step: string; spawnN: number; stepStartedAt: Date | null; inDispatch: boolean; candidate: string; harness: string; waitCalls: number; waitSeconds: number; context: cli.StatusJob['context'] };
+const CauseRateLimited = 'rate_limited';
+export type ExecFace = { step: string; round: number; stepStartedAt?: string; candidate?: string; retryCause: string; retryInMs: number };
 
 /** One job as GET /status reads it: its /status row and the two readings the row came from. */
 export interface LiveRow {
   /** the job's GET /status row */
   status: cli.StatusJob;
-  /** its execution.json reading (execFaces); null = not read (not running, no live driver, no capsule) */
+  /** its run.json reading (execFaces); null = not read (not running, no live driver, no capsule) */
   face: ExecFace | null;
   /** its in-flight dispatch (observe); null or inDispatch false = none */
   act: Activity | null;
