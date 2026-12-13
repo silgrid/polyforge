@@ -1,17 +1,23 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { repoCloneDir } from '@polyforge/workspace';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 export function createRepo() {
   const home = mkdtempSync(join(tmpdir(), 'scenario-repo-'));
-  const remove = () => rmSync(home, { recursive: true, force: true });
-  const repo = join(home, 'project');
+  function remove() {
+    const trace = join(home, 'frozen-reads.jsonl');
+    try {
+      if (existsSync(trace)) process.stdout.write(readFileSync(trace));
+    } finally { rmSync(home, { recursive: true, force: true }); }
+  }
+  const repo = repoCloneDir(home, 'project');
   const red = join(home, 'red');
   const env = { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: '1' };
   const git = (...args) => execFileSync('git', args, { cwd: repo, env });
   try {
-    mkdirSync(repo);
+    mkdirSync(repo, { recursive: true });
     git('init', '-q', '-b', 'main');
     git('config', '--global', 'user.name', 'Scenario');
     git('config', '--global', 'user.email', 'fixture@example.invalid');

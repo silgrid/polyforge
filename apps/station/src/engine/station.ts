@@ -2,7 +2,7 @@ import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import {
-  configFile, dataDir as defaultDataDir, defaultConfigPath, defaultMaxConcurrentJobs, DefaultProfile,
+  configFile, dataDir as defaultDataDir, defaultConfigPath, defaultDaemonSocket, defaultMaxConcurrentJobs, DefaultProfile,
   deployEnvFileName, durationMs, resolveHost,
   type HostConfig, type Plan, type RuntimeConfig,
 } from '@polyforge/settings';
@@ -383,16 +383,18 @@ class Station implements EngineHost {
 export async function assembleStation(launch: EngineLaunch, opts: EngineOptions, services: StationServices): Promise<EngineHost> {
   const env = { ...opts.env, HOME: opts.home };
   const cfgPath = launch.config ? resolve(opts.cwd, launch.config) : defaultConfigPath(env);
+  const dataDir = resolve(opts.cwd, launch.dataDir || defaultDataDir(opts.home, env));
   let doc: RuntimeConfig;
   let host: Required<HostConfig>;
   try {
     doc = configFile(cfgPath).runtime();
-    host = resolveHost(doc.host, env);
+    // Clients discover the socket from their environment, not the daemon's --data-dir.
+    const socket = doc.host.socket ?? defaultDaemonSocket(env);
+    host = resolveHost({ ...doc.host, socket }, { ...env, POLYFORGE_DATA_DIR: dataDir });
   } catch (err) {
     throw new EngineRefusal((err as Error).message, ENGINE_EXIT.NEEDS_OPERATOR, { cause: err });
   }
   const socket = resolve(opts.cwd, launch.socket || opts.env.PF_DAEMON_SOCKET || host.socket);
-  const dataDir = resolve(opts.cwd, launch.dataDir || defaultDataDir(opts.home, env));
   try {
     const { fresh } = checkLayout(dataDir);
     if (fresh) initLayout(dataDir);
