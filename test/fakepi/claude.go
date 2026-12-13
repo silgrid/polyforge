@@ -311,6 +311,11 @@ func runClaude() {
 		"tools": []string{"Bash", "Read", "Edit", "Write", "Glob", "Grep", "TodoWrite", "Agent"},
 		"model": claudeArg("--model"), "permissionMode": "dontAsk", "mcp_servers": []any{}})
 
+	// A native session can accept a steer only after its first command starts.
+	if pl.SessionTurn && streamJSON && initUUID != "" {
+		claudeLifecycle(initUUID, "queued")
+		claudeLifecycle(initUUID, "started")
+	}
 	switch act := d.currentAction(); {
 	case d.badModel() != "":
 		// an unknown pinned model: the first request 404s (the error turn;

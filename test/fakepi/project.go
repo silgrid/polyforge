@@ -246,6 +246,15 @@ func (e projectWake) play(dir string) error {
 			return fmt.Errorf("file show %s: %w", e.WI, err)
 		}
 		if r.Handoff.Status == "fail" {
+			if i == len(steps)-1 && r.Handoff.Header["back"] == "" {
+				terminal, err := terminalFailure(dir, r.Step)
+				if err != nil {
+					return err
+				}
+				if terminal {
+					return decide(r.Step+": "+r.Handoff.Body, "--fail")
+				}
+			}
 			target := r.reworkTarget(steps, i)
 			if target != "" {
 				if err := decide(r.Step+": "+r.Handoff.Body, "--rework", target); err != nil {
@@ -290,6 +299,9 @@ func (e projectWake) play(dir string) error {
 	if err != nil {
 		return err
 	}
+	if history.ownerResume && !newClaim {
+		return step(r.Step, "--resume")
+	}
 	if history.cause == "" {
 		return step(r.Step)
 	}
@@ -303,6 +315,7 @@ func (e projectWake) play(dir string) error {
 		note := fmt.Sprintf("Previous attempt (read-only reference): %s\nHandoff %s@%d (%s): %s", history.session, h.Step, h.Round, h.Session, h.Body)
 		return step(r.Step, "--note", note)
 	}
+	history.exitLimit = script.ProjectExitLimit
 	flags, park := history.retry(r)
 	if park != "" {
 		return decide(park, "--park")
@@ -310,32 +323,77 @@ func (e projectWake) play(dir string) error {
 	return step(r.Step, flags...)
 }
 
+// A final failure without a return path must not implicitly repeat a side effect.
+func terminalFailure(dir, step string) (bool, error) {
+	var run struct {
+		Lane struct {
+			Header struct {
+				Steps []struct {
+					ID   string
+					Back []string
+				}
+			}
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "run.json"))
+	if err != nil {
+		return false, err
+	}
+	if err := json.Unmarshal(data, &run); err != nil {
+		return false, err
+	}
+	for _, spec := range run.Lane.Header.Steps {
+		if spec.ID == step {
+			return len(spec.Back) == 0, nil
+		}
+	}
+	return false, fmt.Errorf("missing frozen step %q", step)
+}
+
 type dispatchHistory struct {
+	ownerResume                      bool
 	cause, model, session, handedOff string
 	failures, exits, overtime        int
+	exitLimit, resumes               int
 }
 
 func readDispatches(dir, step string) (dispatchHistory, error) {
 	var h dispatchHistory
+	var pausedSession string
 	raw, err := os.ReadFile(filepath.Join(dir, "ledger.jsonl"))
 	if err != nil {
 		return h, err
 	}
 	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
 		var row struct {
-			Change struct{ Kind, Step, Session, Cause, Model string }
+			Change struct {
+				Kind, Step, Session, Cause, Model, Action, Why string
+				Settings                                       json.RawMessage
+			}
 		}
 		if err := json.Unmarshal([]byte(line), &row); err != nil {
 			return h, err
 		}
 		c := row.Change
 		switch c.Kind {
-		case "decision", "run.resumed":
+		case "decision":
+			pausedSession = ""
+			if c.Action == "park" && c.Why == "owner 暂停" && h.cause == "stopped" {
+				pausedSession = h.session
+			}
 			h = dispatchHistory{handedOff: h.handedOff}
+		case "run.resumed":
+			// A fresh claim carries settings and cannot resume the previous holder's session.
+			h = dispatchHistory{handedOff: h.handedOff, ownerResume: pausedSession != "" && c.Settings == nil}
+			pausedSession = ""
 		case "step.handed_off":
 			h = dispatchHistory{handedOff: c.Session}
 		case "step.started":
+			h.ownerResume = false
 			if c.Step == step {
+				if h.cause == "exit_other" && c.Session != "" && c.Session == h.session {
+					h.resumes++
+				}
 				h.model = c.Model
 				h.session = c.Session
 			}
@@ -345,7 +403,7 @@ func readDispatches(dir, step string) (dispatchHistory, error) {
 					c.Cause = c.Kind
 				}
 				if h.cause != c.Cause {
-					h.failures, h.exits, h.overtime = 0, 0, 0
+					h.failures, h.exits, h.overtime, h.resumes = 0, 0, 0, 0
 				}
 				h.cause = c.Cause
 				switch h.cause {
@@ -379,8 +437,23 @@ func (h dispatchHistory) retry(r projectRun) ([]string, string) {
 			return nil, "step " + r.Step + " ended without handoff 3 times: " + h.cause
 		}
 		return []string{"--resume", "--note", "The turn ended without `pf step handoff`. Please hand off."}, ""
-	case "step.overtime", "exit_other":
-		if h.overtime >= 2 || h.exits >= 2 {
+	case "exit_other":
+		limit := 2
+		if h.exitLimit == 3 {
+			limit = 3
+		}
+		if h.exits >= limit {
+			why := fmt.Sprintf("%s: %d exit_other", r.Step, h.exits)
+			switch h.resumes {
+			case 1:
+				why += " after one resume"
+			case 2:
+				why += " after two resumes"
+			}
+			return nil, why
+		}
+	case "step.overtime":
+		if h.overtime >= 2 {
 			return nil, r.Step + " twice: " + h.cause
 		}
 	}

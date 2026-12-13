@@ -189,6 +189,8 @@ type planAction struct {
 
 // plan is the whole scripted behavior of one derivation.
 type plan struct {
+	ProjectExitLimit int `json:"project_exit_limit,omitempty"`
+
 	SessionTurn  bool         `json:"session_turn,omitempty"`
 	ProjectSteps []string     `json:"project_steps,omitempty"`
 	Actions      []planAction `json:"actions"`
