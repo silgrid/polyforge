@@ -1,6 +1,6 @@
 package test
 
-// carries: skills/polyforge/SKILL.md, skills/polyforge/verbs/doctor.md, skills/polyforge/verbs/init.md, skills/polyforge/verbs/task.md, skills/polyforge/verbs/file.md, skills/polyforge/verbs/remember.md, skills/polyforge/verbs/followup.md, docs/concepts.md, docs/reference/commands.md, docs/upgrade.md, packages/workspace/src/layout/workspace.ts, packages/workspace/src/layout/scratch.ts
+// carries: skills/polyforge/SKILL.md, skills/polyforge/verbs/doctor.md, skills/polyforge/verbs/task.md, skills/polyforge/verbs/file.md, skills/polyforge/verbs/remember.md, skills/polyforge/verbs/followup.md, docs/concepts.md, docs/reference/commands.md, docs/upgrade.md, packages/workspace/src/layout/workspace.ts, packages/workspace/src/layout/scratch.ts
 
 // w121_scratch_layout_texts_contract_test.go (polyforge#121, AC3/AC4):
 // the shipped texts teach the scratch layout — the fixed categories
@@ -72,24 +72,14 @@ func TestScratchLayoutTextsContract(t *testing.T) {
 				"`--prune-scratch` never removes them",
 				"outdated layout section",
 				"one directory per run",
+				"workspace registration creates `scratch/` with its fixed categories",
+				"Stale scratch is reported, not removed, by default",
+				"strictly past their category's retention",
 			},
 			[]string{
 				// the retired scratch row's pass cell and age rule
 				"no `scratch/` entry older than 14 days",
 				"is older than 14 days, listed; run `pf doctor --prune-scratch` to remove them",
-			},
-		},
-		{
-			// the init skill: the categories come with scratch/
-			"skills/polyforge/verbs/init.md",
-			[]string{
-				"creates `scratch/` with its fixed categories",
-				"`raw/` (raw data, kept 3 days)",
-				"`tasks/` (background tasks, kept 14 days)",
-				"`sessions/` (sessions, kept 14 days)",
-			},
-			[]string{
-				// the retired flat retention wording
 				"reported by `pf doctor` after 14 days",
 			},
 		},
@@ -137,9 +127,7 @@ func TestScratchLayoutTextsContract(t *testing.T) {
 			// with the delivered directories and variables (review r1 #3)
 			"docs/reference/commands.md",
 			[]string{
-				"removes the stale scratch batches inside the fixed categories",
-				"past 3 days",
-				"only ever reported",
+				"[the doctor checks](../../skills/polyforge/verbs/doctor.md#the-checks) for the individual probes and explicit prune options",
 				"a closing `# Scratch` section naming the task's own scratch directories",
 				"`PF_SCRATCH_DIR` and `PF_SCRATCH_RAW_DIR`",
 				"creates `scratch/tasks/<task id>/` and the task's own raw batch `scratch/raw/<yyyy-mm-dd-hhmmss>-<task id>-<unique suffix>/` (UTC) before the dispatch",

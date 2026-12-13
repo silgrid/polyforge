@@ -62,17 +62,19 @@ func TestOverrideSkillContract(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%s must exist — the fragment that owns the override routing discipline; the intent table has no row to point at without it: %v", pf25FragRel, err)
 	}
-	frag := string(fragRaw)
+	frag := strings.Join(strings.Fields(string(fragRaw)), " ")
 	for _, tok := range []string{
 		"pf override <id>",
 		"--step <step-id> --models",
 		"--clear-models",
-		"step_tiers",
+		"Clearing restores frozen settings",
+		"A paused item keeps its overlays.",
 		"local pending record",
 		"--skip",
 		"--unskip",
 		"--by <user>",
-		"step-overrides.json",
+		"An unskip cannot undo a project-level skip.",
+		"Do not send duplicates or an empty list.",
 		"the overlay > `pf submit --models`",
 		"waive",
 		"skippable",
@@ -80,7 +82,9 @@ func TestOverrideSkillContract(t *testing.T) {
 		"DAEMON-409",
 		"DAEMON-400",
 		"models.json",
-		"override_set",
+		"model_effect_scope=next_dispatch",
+		"Read back `pf override <id>`",
+		"CORE-404",
 		"pf watch",
 		"next dispatch",
 	} {

@@ -1,6 +1,6 @@
 package test
 
-// carries: skills/polyforge/verbs/doctor.md, docs/reference/commands.md, docs/install.md, docs/user-guide.md, docs/concepts.md, docs/reference/config.md, skills/polyforge/verbs/init.md, apps/pf/src/verbs/config/config.ts, packages/host/src/verbs/doctor/ladder.ts
+// carries: skills/polyforge/verbs/doctor.md, docs/reference/commands.md, docs/install.md, docs/user-guide.md, docs/concepts.md, docs/reference/config.md, packages/host/src/verbs/doctor/ladder.ts
 
 // w20_doctor_cells_texts_contract_test.go (polyforge#20, AC7): the
 // shipped texts state the per-Cell doctor and the machine-wide ensure
@@ -37,6 +37,9 @@ func TestDoctorCellsTextsContract(t *testing.T) {
 			[]string{
 				// the intro: every Cell, once each, profile-routed reads
 				"examines every Cell",
+				"default connection and each named connection in `config.toml`",
+				"An unbound hub still serves reads.",
+				"Register and bind the workspace in Settings.",
 				"one section per named Cell",
 				"== Cell <profile>: <file> ==",
 				// the JSON shape gains the cell field
@@ -63,6 +66,7 @@ func TestDoctorCellsTextsContract(t *testing.T) {
 				// the retired all-unbound failure (polyforge#286)
 				"starts the daemon only once at least one Cell",
 				"no Cell has a mapping",
+				"the daemon refuses to start until a real one exists",
 			},
 		},
 		{
@@ -94,31 +98,21 @@ func TestDoctorCellsTextsContract(t *testing.T) {
 			"docs/reference/config.md",
 			[]string{
 				"a machine whose every Cell is unbound is legal too, and its station runs all the same",
-				// the memory-policy family is served from the routed Cell's
-				// own config, not "the loaded cli.toml snapshot"
-				"the serving Cell's loaded config",
+				"Register an existing writable directory in Settings › Workspaces",
+				"A hub with no enabled mappings is unbound: it serves reads but executes no tickets",
+				"the serving Cell's loaded config, not another hub's mapping",
+				"`memory_policy.record`, `memory_policy.skip`",
 			},
 			[]string{"the daemon refuses to start until a mapping exists", "starts the daemon only once at least one Cell"},
 		},
 		{
-			"skills/polyforge/verbs/init.md",
-			[]string{"the station starts its daemon all the same"},
-			[]string{"the daemon refuses to start until a real one exists", "starts the daemon only once at least one Cell"},
-		},
-		{
-			// pf config's empty-mapping note (the TS pf's since
-			// polyforge#286 dev.29; the Go daemon's ensure refusal, `pf help
-			// daemon` and the Go config writer's doc comment went with it)
-			"apps/pf/src/verbs/config/config.ts",
-			[]string{"this Cell is unbound — its reads are served, it executes no work item — bind one with"},
-			[]string{"the daemon refuses to start until one exists", "starts the daemon only once at least one Cell has one"},
-		},
-		{
-			// the doctor's auth wording points at the Cell's file, not
-			// the retired PF_API_KEY hint (workbench#350's ledger item)
 			"packages/host/src/verbs/doctor/ladder.ts",
-			[]string{"fix the api key (config api_key in "},
-			[]string{"config api_key / PF_API_KEY"},
+			[]string{
+				"its reads are served, it executes no work item (its execution plane is closed)",
+				"bind a project in Settings › Workspaces to open it",
+				"fix the api key (config api_key in ",
+			},
+			[]string{"config api_key / PF_API_KEY", "the daemon refuses to start until one exists", "starts the daemon only once at least one Cell has one"},
 		},
 	} {
 		text := w68Flat(t, c.rel)

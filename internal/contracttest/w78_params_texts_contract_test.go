@@ -1,32 +1,7 @@
 // carries: docs/reference/config.md, docs/bundles.md, docs/reference/uds-routes.md, docs/reference/commands.md, docs/reference/workflow-contract.md, skills/polyforge/verbs/override.md, skills/polyforge/SKILL.md, docs/design/polyforge-vnext/01-workflow-skills.md, internal/contracttest/w78_params_texts_contract_test.go
 package test
 
-// w78_params_texts_contract_test.go (polyforge#78): a text contract. A
-// lane step may declare `params` — a name to a lane-default string — and
-// the value a dispatch takes is composed at every dispatch over three
-// layers: the lane default, the project's
-// `steps.<project>.<step-id>.params.<name>` in the workspace yaml (only on
-// a lane that declares the param on the step), and the work item's
-// `pf override <id> --step <step-id> --param <name>=<value>`. The final
-// value fills the definition's placeholder and reaches the step's scripts
-// as `PF_PARAM_<NAME>`. Unlike `vars` — fixed text of the lane — a param
-// is the one per-project, per-ticket value of a step.
-//
-// The acceptance (AC5) is the documentation and the routing skill
-// themselves, so the shipped text is the behaviour pinned here: the
-// config reference (the yaml key, the `pf config set` form, the workspace
-// read's entry shape, the precedence and the params section), the
-// bundle-authoring chapter (vars against params, the rendering rule), the
-// UDS route table (the override action set), the command reference (the
-// override summary and the workflows read face), the override skill
-// fragment, the routing skill's rule 5 and the design doc's retirement of
-// step attrs as a current mechanism. Every marker is lane-neutral: no
-// lane, step or param name is required text.
-//
-// Red on the base tree: none of these texts names params yet — the first
-// must-contain marker (the config reference's params section) fails.
-//
-// Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestParamsDocsContract$' -count=1
+// The project snapshot and the per-ticket overlay have different lifetimes.
 
 import (
 	"strings"
@@ -73,26 +48,17 @@ func TestParamsDocsContract(t *testing.T) {
 		const rel = "docs/reference/config.md"
 		text := w68Flat(t, rel)
 		w78Has(t, rel, text,
-			// the params section of the yaml reference
-			"### `steps.<project>.<step-id>.params` — a step's parameter values",
-			// the step entry's key set
+			"### Project settings", "`[workspace.\"<path>\".project.<project>]`",
+			"`step.<id>.params` | String parameters keyed by names declared in the lane.",
 			"A step entry's keys are `models`, `skip`, `by` and `params`",
-			// the three layers, highest first, as the yaml block states them
-			"# Precedence (params): pf override --param > steps.<project>.<step-id>.params.<name> > the lane's default",
-			// a project value governs only where the lane declares the param
-			"only on a lane that declares the param on the step",
-			// the write and its refusal
-			"pf config set steps.<project>.<step-id>.params.<name> <value>",
-			"pf config unset steps.<project>.<step-id>.params.<name>",
-			"refused when no lane of the workspace's lane set declares the param on the step",
-			// the key's class (dev.29 dropped the raw workspace read,
-			// TS-SPLIT §9.1 K-2: `pf workflows --cwd` reads the params)
-			"every `steps.<project>.<step-id>.params.<name>` key is `live`",
-			// the value rule and the script face
-			"one line of at most 256 bytes",
-			"`PF_PARAM_<NAME>`",
-			// the difference from vars
-			"unlike a lane's `vars`",
+			"Parameter precedence is lane default < project < work item.",
+			"Only set a parameter the lane declares.",
+			"`pf override <wi> --step <id> --param <name>=<value>` to change one",
+			"`--clear-param <name>` to reveal the underlying value. Neither changes other tickets.",
+			"The project step settings are frozen on first claim.",
+			"A re-claim or `pf answer` keeps the snapshot.",
+			"one line of at most 256 bytes in UTF-8", "Empty strings are allowed, empty parameter tables are not.",
+			"The session receives the effective `PF_PARAM_<NAME>`.",
 		)
 	})
 
@@ -124,6 +90,8 @@ func TestParamsDocsContract(t *testing.T) {
 			"`param` `{name, value}` set one step param",
 			"`clear_param` clear one",
 			"a param the lane snapshot does not declare on the step",
+			"invalid values and Pi models absent from `step-agent/models.json` are refused (`DAEMON-400`)",
+			"skipping a non-session or already started step, or undoing a project skip is refused (`DAEMON-409`)",
 			// the view
 			"`params`: the step's param overrides",
 		)
@@ -132,19 +100,19 @@ func TestParamsDocsContract(t *testing.T) {
 	t.Run("command reference", func(t *testing.T) {
 		const rel = "docs/reference/commands.md"
 		text := w68Flat(t, rel)
-		// polyforge#79 widened the verb's reach (a queued work item's params
-		// ride the reserved attrs key): the entry's opening names a work item.
-		override := w78Between(text, "`override` (a work item's per-step overlay", "), `")
+		override := w78Between(text, "## `pf override`", " ## ")
 		if override == "" {
 			t.Fatalf("%s: the execution-plane summary's `override` entry is missing", rel)
 		}
 		w78Has(t, rel+" (the override summary)", override,
 			"`--param <name>=<value>`",
-			"`--clear-param <name>`",
+			"`--clear-param <name>`: the lane must declare the name.",
+			"Clearing reveals the frozen project value or lane default.",
 		)
 		// the workflows read face: each step param's final value and level
 		w78Has(t, rel, text,
-			"`params.<project>.<name>`",
+			"The header's `params` are lane defaults, not a table of `params.<project>.<name>` values.",
+			"Use `pf override <wi>` for the values and sources on one ticket.",
 		)
 	})
 
@@ -155,10 +123,11 @@ func TestParamsDocsContract(t *testing.T) {
 			"pf override <id> --step <step-id> --param <name>=<value>",
 			"pf override <id> --step <step-id> --clear-param <name>",
 			"## Params",
-			"the overlay > `steps.<project>.<step-id>.params.<name>` > the lane default",
-			"the param overrides only, never the final value",
-			"`PF_PARAM_<NAME>`",
-			"one action per call",
+			"The parameter name must be declared in `LANE.md`.",
+			"Precedence is lane default < project < work item.",
+			"A parameter override affects the named step only. Clear it to reveal the project or lane value.",
+			"`PF_PARAM_<NAME>`", "Use one action per write.",
+			"unsupported step type or undeclared parameter", "running step's skip or parameter change",
 		)
 	})
 
@@ -170,15 +139,11 @@ func TestParamsDocsContract(t *testing.T) {
 			t.Fatalf("%s: session rule 5 is missing", rel)
 		}
 		w78Has(t, rel+" (rule 5)", rule,
-			// the declaration
-			"`params: { <name>: <default> }`",
-			// the three layers
-			"the lane's default < the project's `steps.<project>.<step-id>.params.<name>` < the work item's `pf override <id> --step <step-id> --param <name>=<value>`",
-			"only on a lane that declares",
-			// the dispatch-time value
-			"composed at every dispatch",
-			// the difference from vars
-			"unlike `vars`",
+			"Use Settings for project defaults in `config.toml`.",
+			"Step defaults, the memory policy and the task model list belong to the project.",
+			"A claim freezes its settings.",
+			"Use `pf override <wi>` to inspect the effective parameters and their sources for one run, not to change the workspace.",
+			"See `verbs/override.md` and docs/reference/config.md.",
 		)
 	})
 

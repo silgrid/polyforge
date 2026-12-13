@@ -2,18 +2,6 @@
 
 package test
 
-// pf89_component_rules_contract_test.go (polyforge#89, AC4): the
-// epic-upgrade rule's configuration and its tool documented once, in
-// English, in the pages the doc-set drift check reads — the config
-// reference's verify-scope key table carries the component= declaration
-// and the epic_* thresholds with the ticket's defaults (3 / 8 / 30) and
-// the component definition, the commands reference carries the
-// components.py tool and how the pre-filing analysis attaches its
-// output, and every place that names the defaults names the same set
-// (the template names them beside; the tool's behaviour values are
-// pinned by the workflow's own components tests against the same
-// ticket's numbers).
-
 import (
 	"os"
 	"path/filepath"
@@ -71,8 +59,11 @@ func TestComponentRulesTextsContract(t *testing.T) {
 	// The commands reference: the tool itself and the analysis's use
 	// of it.
 	for _, want := range []string{
-		"the epic-upgrade analysis's component division",
-		"origin/HEAD (else HEAD) commit tree",
+		"the ticket's reserved attrs `components` and `foundational`",
+		"a report without both lines writes neither",
+		"detached at the clone's `origin/<default branch>`, else its HEAD",
+		"a repository that cannot be cloned is logged and left out",
+		"a change of more than 20 files or 3+ components → an independent plan review task",
 		"the component division of the ticket's repositories",
 		"answers one fallback line and the dispatch proceeds",
 	} {
