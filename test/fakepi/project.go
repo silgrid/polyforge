@@ -229,6 +229,7 @@ func (e projectWake) play(dir string) error {
 		note := fmt.Sprintf("Previous attempt (read-only reference): %s\nHandoff %s@%d (%s): %s", history.session, h.Step, h.Round, h.Session, h.Body)
 		return step(r.Step, "--note", note)
 	}
+	history.exitLimit = script.ProjectExitLimit
 	flags, park := history.retry(r)
 	if park != "" {
 		return decide(park, "--park")
@@ -267,6 +268,7 @@ type dispatchHistory struct {
 	ownerResume                      bool
 	cause, model, session, handedOff string
 	failures, exits, overtime        int
+	exitLimit, resumes               int
 }
 
 func readDispatches(dir, step string) (dispatchHistory, error) {
@@ -303,6 +305,9 @@ func readDispatches(dir, step string) (dispatchHistory, error) {
 		case "step.started":
 			h.ownerResume = false
 			if c.Step == step {
+				if h.cause == "exit_other" && c.Session != "" && c.Session == h.session {
+					h.resumes++
+				}
 				h.model = c.Model
 				h.session = c.Session
 			}
@@ -312,7 +317,7 @@ func readDispatches(dir, step string) (dispatchHistory, error) {
 					c.Cause = c.Kind
 				}
 				if h.cause != c.Cause {
-					h.failures, h.exits, h.overtime = 0, 0, 0
+					h.failures, h.exits, h.overtime, h.resumes = 0, 0, 0, 0
 				}
 				h.cause = c.Cause
 				switch h.cause {
@@ -346,8 +351,23 @@ func (h dispatchHistory) retry(r projectRun) ([]string, string) {
 			return nil, "step " + r.Step + " ended without handoff 3 times: " + h.cause
 		}
 		return []string{"--resume", "--note", "The turn ended without `pf step handoff`. Please hand off."}, ""
-	case "step.overtime", "exit_other":
-		if h.overtime >= 2 || h.exits >= 2 {
+	case "exit_other":
+		limit := 2
+		if h.exitLimit == 3 {
+			limit = 3
+		}
+		if h.exits >= limit {
+			why := fmt.Sprintf("%s: %d exit_other", r.Step, h.exits)
+			switch h.resumes {
+			case 1:
+				why += " after one resume"
+			case 2:
+				why += " after two resumes"
+			}
+			return nil, why
+		}
+	case "step.overtime":
+		if h.overtime >= 2 {
 			return nil, r.Step + " twice: " + h.cause
 		}
 	}
