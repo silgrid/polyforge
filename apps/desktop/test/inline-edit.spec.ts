@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/settings/inline.tsx apps/desktop/src/renderer/settings/inline.css
+// carries: packages/ui/src/kit/settings/inline.tsx packages/ui/src/kit/settings/inline.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { join } from 'node:path';

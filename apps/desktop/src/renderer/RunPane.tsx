@@ -2,22 +2,24 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react';
 import { errorText } from '../../../../packages/contract/src/index.ts';
 import type { JobRow, ListFailure, Session, TaskRow, Transport } from '../../../../packages/contract/src/index.ts';
-import { useAfterOutage } from './after-outage.ts';
-import { connectionLost, hostJson } from './host-login.ts';
-import { ListNote } from './ReadFailure.tsx';
+import { useAfterOutage } from '@polyforge/ui/kit/browser';
+import { connectionLost, hostJson } from '@polyforge/ui/kit/browser';
+import { ListNote } from '@polyforge/ui/kit/components';
 import { runningTask, taskElapsed, workListing } from '../../../../packages/contract/src/index.ts';
 import type { WorkRow } from '../../../../packages/contract/src/index.ts';
 import { clockTime, stepLabel, WorkStatus } from './WorkStepPreview.tsx';
-import { formatDuration } from './format.ts';
+import { formatDuration } from '@polyforge/ui/kit/browser';
 import { answerButler, butlerAttention, readButlers, restartButler, rowAttention } from './butler-client.ts';
 import type { ButlerPending, ButlerRow, ButlerState, ButlerView } from './butler-client.ts';
 import { ButlerHandbook } from './ButlerHandbook.tsx';
 import { cardKey, cardRef, RunFlyout } from './RunFlyout.tsx';
 import type { RunCard } from './RunFlyout.tsx';
-import { SidePanelTabs, sidePanelTabId } from './SidePanelTabs.tsx';
-import { usePhone } from './mobile-shell.ts';
-import { usePoll } from './poll.ts';
-import { call } from './transport.ts';
+import { SidePanelTabs, sidePanelTabId } from '@polyforge/ui/kit/components';
+import { usePhone } from '@polyforge/ui/kit/browser';
+import { usePoll } from '@polyforge/ui/kit/browser';
+import { ProjectButlers, ProjectFeed, useRunningJobs } from '@polyforge/ui/execution';
+import type { RunClient } from './RunFlyout.tsx';
+import { call } from '@polyforge/ui/kit/browser';
 import './jobs-pane.css';
 import './run-pane.css';
 
@@ -58,7 +60,7 @@ const projectOf = (card: RunCard) => card.kind === 'job' ? card.row.project ?? c
 const cardLabel = (card: RunCard) => card.kind === 'task' ? `任务 ${card.row.id}` : card.kind === 'analysis' ? `分析 ${cardRef(card)}` : card.row.slug;
 
 /** The running work items and tasks this host reads while the panel shows. */
-function useCards(transport: Transport, connectionKey: string | undefined, open: boolean, revision: number) {
+function useCards(transport: Transport, connectionKey: string | undefined, open: boolean, revision: number, live: boolean) {
   const [jobs, setJobs] = useState<{ rows?: JobRow[]; error?: string; reason?: string; failure?: ListFailure; unconfigured?: boolean }>();
   const [tasks, setTasks] = useState<TaskRow[]>([]);
   const busy = Boolean(jobs?.rows?.length || tasks.length);
@@ -76,9 +78,9 @@ function useCards(transport: Transport, connectionKey: string | undefined, open:
     else setJobs({ error: errorText(jobRead.reason) });
     if (taskRead.status === 'fulfilled') setTasks((taskRead.value.tasks ?? []).filter(row => runningTask(row.status)));
   };
-  // Read at opening and on 刷新; on the timer only while something runs (a quiet host is read when asked).
-  usePoll(read, undefined, [transport, connectionKey, open, revision, outage.again]);
-  usePoll(read, open && connectionKey && busy ? openPollMs : undefined, [transport, connectionKey, open, revision], false);
+  useRunningJobs(live && !!connectionKey && open, read, revision + outage.again);
+  usePoll(signal => !live && read(signal), undefined, [live, transport, connectionKey, open, revision, outage.again]);
+  usePoll(read, !live && open && connectionKey && busy ? openPollMs : undefined, [transport, connectionKey, open, revision], false);
   const cards = useMemo<RunCard[]>(() => [...(jobs?.rows ?? []).map(row => ({ kind: 'job' as const, row })),
     ...tasks.map(row => ({ kind: 'task' as const, row }))], [jobs?.rows, tasks]);
   return { cards, loading: !jobs, error: jobs?.error, reason: jobs?.reason, failure: jobs?.failure, unconfigured: jobs?.unconfigured };
@@ -168,7 +170,13 @@ function ButlerChat({ transport, connectionKey, row, render }: {
   return render(read.session, row);
 }
 
+export type ExecutionClient = {
+  runs: RunClient;
+  butlers: React.ComponentProps<typeof ProjectButlers>;
+};
+
 type Props = {
+  execution?: ExecutionClient;
   connectionKey?: string;
   transport: Transport;
   open: boolean;
@@ -193,14 +201,14 @@ type Props = {
 /**
  * 「运行态」: the project tabs sit above the running cards and the selected butler's conversation.
  */
-export function RunPane({ connectionKey, transport, open, onClose, butlers, focusRequest, onFocusDone, onOpenWorkItem, onOpenTask, modelScope,
+export function RunPane({ connectionKey, transport, execution, open, onClose, butlers, focusRequest, onFocusDone, onOpenWorkItem, onOpenTask, modelScope,
   closeIcon, workspaceRevision = 0, onOpenAIHubSettings, workspaces = [], renderButler }: Props) {
   const phone = usePhone();
   const panelId = useId();
   const pane = useRef<HTMLElement>(null);
   const [revision, setRevision] = useState(0);
-  const { cards: running, loading, error, reason, failure, unconfigured } = useCards(transport, connectionKey, open, revision + workspaceRevision);
-  const analyses = useAnalyses(workspaces, open, revision + workspaceRevision);
+  const { cards: running, loading, error, reason, failure, unconfigured } = useCards(transport, connectionKey, open, revision + workspaceRevision, !!execution);
+  const analyses = useAnalyses(workspaces, open && !execution, revision + workspaceRevision);
   const cards = useMemo<RunCard[]>(() => [...running, ...analyses.map(({ row, workspace }) => ({ kind: 'analysis' as const, row, workspace }))],
     [running, analyses]);
   const [project, setProject] = useState('');
@@ -285,7 +293,11 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
               </button></li>;
             })}</ul>}</>}
         </section>
-        <section className="run-butlers" aria-label="管家">
+        {execution ? <>
+          {open && execution.butlers.projects.map(({ hub, project }) => <ProjectFeed key={`${hub}/${project}`} hub={hub} project={project}
+            read={async () => { setRevision(n => n + 1); }} />)}
+          <ProjectButlers {...execution.butlers} />
+        </> : <section className="run-butlers" aria-label="管家">
           {butlers.error && !butlers.view ? <p className="run-error" role="alert">无法读取管家：{butlers.error}</p>
             : !butlers.view ? <p className="run-muted run-butler-note" role="status">正在读取管家…</p>
             : !rows.length ? <p className="run-muted run-butler-note">没有映射的项目，管家未启动。</p>
@@ -317,10 +329,10 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
                 </div>
               </div>}
             </>}
-        </section>
+        </section>}
       </>}
     </div>
-    {open && card && <RunFlyout card={card} anchor={pane} phone={phone} modelScope={modelScope} onClose={() => setSelected(undefined)}
+    {open && card && <RunFlyout runs={execution?.runs} card={card} anchor={pane} phone={phone} modelScope={modelScope} onClose={() => setSelected(undefined)}
       onDecided={() => setRevision(value => value + 1)}
       onOpenWorkItem={onOpenWorkItem} onOpenTask={onOpenTask} />}
     {handbook && <ButlerHandbook cell={handbook.cell} project={handbook.project} onClose={() => setHandbook(undefined)} />}

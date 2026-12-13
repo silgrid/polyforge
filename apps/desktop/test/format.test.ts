@@ -1,7 +1,7 @@
-// carries: apps/desktop/src/renderer/format.ts
+// carries: packages/ui/src/kit/format.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { countdown, dateMinute, formatBytes, formatDuration } from '../src/renderer/format.ts';
+import { countdown, dateMinute, formatBytes, formatDuration } from '@polyforge/ui/kit/browser';
 
 test('sizes read in KB/MB/GB, 1024 to a unit: one decimal under 100, whole from 100', { timeout: 10_000 }, () => {
   assert.deepEqual([0, 1023, 1024, 3_481, 102_400, 400_000, 6 * 1024 * 1024].map(formatBytes),

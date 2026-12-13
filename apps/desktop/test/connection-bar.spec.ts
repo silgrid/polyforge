@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/ConnectionBar.tsx, apps/desktop/src/renderer/connection-bar.css, apps/desktop/src/renderer/connection-bar-state.ts, apps/desktop/src/shared/connection-status.ts, apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/main.tsx
+// carries: apps/desktop/src/renderer/ConnectionBar.tsx, apps/desktop/src/renderer/connection-bar.css, apps/desktop/src/renderer/connection-bar-state.ts, packages/ui/src/kit/connection-status.ts, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, apps/desktop/src/renderer/main.tsx
 // The page's one connection bar: a drop that recovers within 2 s shows nothing, a longer one shows 「网络断开，正在重连…」
 // with 「立即重试」 at the top of the page and nowhere else, and 「已重新连接」 for a moment once the host answers again.
 // The session area no longer speaks of the network.

@@ -1,0 +1,113 @@
+import { clientApp } from '../client-workstations.ts';
+import { call } from '@polyforge/ui/kit/browser';
+import { SettingsView } from '../SettingsView.tsx';
+import { mergePreferences } from '@polyforge/ui/kit/state';
+import type { useDesktop } from '../useDesktop.tsx';
+
+export function SettingsPageView({ state, debugPanel }: { state: ReturnType<typeof useDesktop>; debugPanel: (active: boolean) => React.ReactNode }) {
+  const { transport, origin, setWorkspaceRead, workspaceRequest, settings, setSettings, clientState,
+    clientStore, theme, preferences, setJobsRevision, currentConnectionKey, harnessSetup, connection, takeWorkspaces,
+    loadWorkspaces, workspaceState, workspaceIndex, all, station, localStation, settingsScope,
+    workstationSettings, sessionDefaults, managedConnections, usersAccess, connections,
+    canCreate, openWorkspaceAdd, setTheme, signOut, refresh, newSession } = state;
+  return <SettingsView {...workstationSettings} open={Boolean(settings)} harnessSetup={harnessSetup}
+      onAddCell={connection && workstationSettings.onAddCell && (async input => {
+        await workstationSettings.onAddCell?.(input);
+        void loadWorkspaces(connection.key, true);
+      })}
+      onRotateCellKey={connection && workstationSettings.onRotateCellKey && (async input => {
+        const result = await workstationSettings.onRotateCellKey!(input);
+        void loadWorkspaces(connection.key, true);
+        return result;
+      })}
+      onSetCellServer={connection && workstationSettings.onSetCellServer && (async input => {
+        const result = await workstationSettings.onSetCellServer!(input);
+        void loadWorkspaces(connection.key, true);
+        return result;
+      })}
+      onRemoveCell={connection && workstationSettings.onRemoveCell && (async input => {
+        await workstationSettings.onRemoveCell?.(input);
+        void loadWorkspaces(connection.key, true);
+      })}
+      harnessDefaults={sessionDefaults.harnessDefaults ?? workstationSettings.harnessDefaults}
+      sessionDefaultsRead={{ loading: sessionDefaults.sessionDefaultsLoading, error: sessionDefaults.sessionDefaultsError }}
+      onChangeHarnessDefault={sessionDefaults.onChangeHarnessDefault}
+      connections={connections}
+      modelConnectionsError={managedConnections.error}
+      onAddConnection={managedConnections.onAddConnection}
+      onEditConnection={managedConnections.onEditConnection}
+      onRemoveConnection={managedConnections.onRemoveConnection}
+      onTestConnection={managedConnections.onTestConnection}
+      onSetModels={managedConnections.onSetModels}
+      onProbeModels={managedConnections.onProbeModels}
+      onSetModelMetadata={managedConnections.onSetModelMetadata}
+      onSetModelEnabled={managedConnections.onSetModelEnabled}
+      onSetProviderKey={managedConnections.onSetProviderKey}
+      onboarding={{ workstation: Boolean(connection), session: all.length > 0,
+        // A model connection with a model to use (Pi's catalog lists every Pi provider's), or Claude Code signed in.
+        connection: Boolean(connections?.some(row => row.models?.length) || workstationSettings.harnessCatalogs?.pi?.length)
+          || connection?.claude === 'available' }}
+      onNewSession={canCreate ? () => { setSettings(undefined); newSession(); } : undefined}
+      settingsLoading={workstationSettings.settingsLoading || sessionDefaults.sessionDefaultsLoading}
+      settingsError={workstationSettings.settingsError ?? sessionDefaults.sessionDefaultsError ?? managedConnections.error}
+      onRefreshSettings={settingsScope ? () => {
+        workstationSettings.onRefreshSettings?.();
+        sessionDefaults.onRefreshSessionDefaults?.();
+        managedConnections.refresh();
+      } : undefined}
+      onClose={() => setSettings(undefined)} place={settings} onNavigate={page => clientStore.update({ settingsPage: page })}
+      debugPanel={debugPanel}
+      workstation={{ id: connection?.key ?? origin, name: station, address: origin, connected: Boolean(connection), local: localStation }}
+      claudeLoginEnabled={Boolean(connection)}
+      // Only a browser signs out: the Mac app signs each of its hosts in by itself.
+      onSignOut={connection && !clientApp() ? signOut : undefined}
+      // A preference's ✓ in 设置 waits for the host to store it; one it did not store says why (clientStore.save). Only
+      // the keys a change names are saved: two changes in one tick (two sliders coming to rest as 设置 closes) both stay.
+      preferences={{ theme, ...preferences }} onChangePreferences={patch => {
+        if (patch.theme) setTheme(patch.theme);
+        const next = mergePreferences(preferences, patch);
+        return clientStore.save(Object.fromEntries(Object.keys(patch).filter(key => key in next)
+          .map(key => [key, next[key as keyof typeof next]])) as Partial<typeof next>);
+      }}
+      sessionFilter={{ hideRules: clientState.sessionHideRules, showFiltered: clientState.showFilteredSessions, recentDays: clientState.sessionRecentDays }}
+      onChangeSessionFilter={patch => clientStore.save({
+        ...(patch.hideRules && { sessionHideRules: patch.hideRules }),
+        ...(patch.showFiltered !== undefined && { showFilteredSessions: patch.showFiltered }),
+        ...(patch.recentDays !== undefined && { sessionRecentDays: patch.recentDays }),
+      })}
+      workspaces={workspaceIndex} workspacesRead={workspaceState && { loading: workspaceState.loading, error: workspaceState.error }}
+      onRefreshWorkspaces={connection ? () => void loadWorkspaces(connection.key) : undefined}
+      onAddWorkspace={connection ? () => openWorkspaceAdd(undefined, true) : undefined}
+      onChooseWorkspacePath={connection ? path => openWorkspaceAdd(path, true) : undefined}
+      usersAccess={usersAccess}
+      onLoadProjects={connection ? profile => call(transport, 'workspaceProjects', { key: connection.key, profile }) : undefined}
+      onBindWorkspace={connection ? async input => {
+        const result = await call(transport, 'bindWorkspace', { key: connection.key, ...input });
+        if (result.kind === 'saved') {
+          void loadWorkspaces(connection.key, true);
+          setJobsRevision(value => value + 1);
+        }
+        return result;
+      } : undefined}
+      onInitWorkspace={connection ? async (path, profile) => {
+        const result = await call(transport, 'initWorkspace', { key: connection.key, path, profile });
+        if (result.ok) void loadWorkspaces(connection.key, true);
+        return result;
+      } : undefined}
+      onRenameWorkspace={connection ? async (path, name) => {
+        const index = await call(transport, 'renameWorkspace', { key: connection.key, path, name });
+        ++workspaceRequest.current;
+        setWorkspaceRead({ key: connection.key, index, loading: false });
+        takeWorkspaces(connection.key, index, true);
+      } : undefined}
+      onSetWorkspaceDisabled={connection ? async (path, disabled) => {
+        const index = await call(transport, 'setWorkspaceDisabled', { key: connection.key, path, disabled });
+        ++workspaceRequest.current;
+        setWorkspaceRead({ key: connection.key, index, loading: false });
+        takeWorkspaces(connection.key, index, true);
+      } : undefined}
+      onDeregisterWorkspace={connection ? async path => {
+        try { return await call(transport, 'deregisterWorkspace', { key: connection.key, path }); }
+        finally { if (currentConnectionKey.current === connection.key) void refresh(connection.key, true); }
+      } : undefined} />;
+}

@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/MemoryView.tsx, apps/desktop/src/renderer/memory-view.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/ScopePicker.tsx, apps/desktop/src/renderer/ui/EmptyState.tsx
+// carries: packages/ui/src/memory/MemoryView.tsx, packages/ui/src/memory/memory-view.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/ScopePicker.tsx, packages/ui/src/kit/ui/EmptyState.tsx
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, readFileSync } from 'node:fs';

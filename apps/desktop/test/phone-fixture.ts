@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/mobile-shell.ts, apps/desktop/test/mobile-first-screen.spec.ts, apps/desktop/test/mobile-scope.spec.ts
+// carries: packages/ui/src/kit/mobile-shell.ts, apps/desktop/test/mobile-first-screen.spec.ts, apps/desktop/test/mobile-scope.spec.ts
 // The host page as the Android app shows it, for the phone scope's specs (polyforge#318): the app's shim over a fake
 // native side with two saved hosts, a long Pi thread, the host's workflow routes read only and the AIHub dashboard's
 // fixture; signed in. Also where a page's first content starts and how many rows of controls stand above it.

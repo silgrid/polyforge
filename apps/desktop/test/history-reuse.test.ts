@@ -1,7 +1,7 @@
-// carries: apps/desktop/src/renderer/history-reuse.ts
+// carries: packages/ui/src/session/history-reuse.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { reuseHistory } from '../src/renderer/history-reuse.ts';
+import { reuseHistory } from '@polyforge/ui/session/model';
 import type { History } from '../../../packages/contract/src/index.ts';
 
 const read = (texts: string[], tools: History['tools'] = []): History => ({

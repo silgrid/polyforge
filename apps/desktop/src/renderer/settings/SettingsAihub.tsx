@@ -3,10 +3,10 @@
 // the default Cell's settings. Restoring, deleting and clearing its data are the host management dialog's.
 import type { ReactNode } from 'react';
 import type { BuiltinState } from '../../../../../packages/contract/src/index.ts';
-import { EmptyState } from '../ui/index.ts';
-import { Button, Help, Icon, PageHead, Row, Section, StatusBadge } from './ui.tsx';
-import type { BadgeTone } from './ui.tsx';
-import './settings-aihub.css';
+import { EmptyState } from '@polyforge/ui/kit/components';
+import { Button, Help, Icon, PageHead, Row, Section, StatusBadge } from '@polyforge/ui/kit/components';
+import type { BadgeTone } from '@polyforge/ui/kit/components';
+import '@polyforge/ui/settings/models';
 
 /** The list row's id: no Cell id can take it (Cell ids are [a-z0-9-]). */
 export const builtinRowId = ':builtin';

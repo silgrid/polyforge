@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { Adapter } from '../../../packages/session/src/adapters/types.ts';
+import type { Adapter } from '@polyforge/session/service';
 import { readConfig } from '../../../packages/settings/index.ts';
 import { createStation } from '../../station/src/station.ts';
 import type { EventPacket } from '../../../packages/contract/src/index.ts';

@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SessionTools.tsx, apps/desktop/src/renderer/notice-card.ts, apps/desktop/src/renderer/session-view.css, apps/desktop/src/renderer/SessionView.tsx
+// carries: packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/notice-card.ts, packages/ui/src/session/session-view.css, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';

@@ -1,7 +1,7 @@
-// carries: apps/desktop/src/renderer/settings/workstation-settings-client.ts
+// carries: packages/ui/src/kit/settings/workstation-settings-client.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readWorkstationSessionDefaults, saveWorkstationSessionDefault } from '../src/renderer/settings/workstation-settings-client.ts';
+import { readWorkstationSessionDefaults, saveWorkstationSessionDefault } from '@polyforge/ui/kit/state';
 import { defaultPermission, points } from './permission-views.ts';
 
 const piModel = JSON.stringify(['fixture', 'pi-standard']);

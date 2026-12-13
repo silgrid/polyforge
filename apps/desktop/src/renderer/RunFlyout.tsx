@@ -4,9 +4,9 @@ import { errorText } from '../../../../packages/contract/src/index.ts';
 import type { JobRow, TaskRow } from '../../../../packages/contract/src/index.ts';
 import type { WorkRow } from '../../../../packages/contract/src/index.ts';
 import { taskElapsed, workRow } from '../../../../packages/contract/src/index.ts';
-import { hostJson } from './host-login.ts';
-import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
-import { dateMinute, formatDuration } from './format.ts';
+import { hostJson } from '@polyforge/ui/kit/browser';
+import { SafeSessionMarkdown } from '@polyforge/ui/kit/components';
+import { dateMinute, formatDuration } from '@polyforge/ui/kit/browser';
 import { readRun } from './butler-client.ts';
 import type { RunView } from './butler-client.ts';
 import { RunDag, runCounts } from './RunDag.tsx';
@@ -14,7 +14,8 @@ import { StepSettings } from './StepSettings.tsx';
 import { StepTranscript } from './StepTranscript.tsx';
 import { candidateLabel, stepLabel, useDispatchModels, WorkStatus } from './WorkStepPreview.tsx';
 import { dispatchClient, PrepDecision, transcriptSource } from './WorkItemParts.tsx';
-import { usePoll } from './poll.ts';
+import { usePoll } from '@polyforge/ui/kit/browser';
+import { LiveRun } from '@polyforge/ui/execution';
 
 /** `analysis`: a work item whose analysis waits for the owner (needs_owner), read through one workspace that maps it. */
 export type RunCard = { kind: 'job'; row: JobRow } | { kind: 'task'; row: TaskRow } | { kind: 'analysis'; row: WorkRow; workspace: string };
@@ -162,7 +163,10 @@ function AnalysisDetail({ row, workspace, onDecided, onOpenWorkItem }: {
  * The detail of one running card, beside the 运行态 panel on its left (a desktop) or over the whole screen (a phone).
  * Not modal: the panel stays usable; Esc or 关闭 closes it.
  */
-export function RunFlyout({ card, anchor, phone, modelScope, onClose, onDecided, onOpenWorkItem, onOpenTask }: {
+export type RunClient = Pick<React.ComponentProps<typeof LiveRun>, 'read' | 'readHistory'>;
+
+export function RunFlyout({ card, anchor, phone, modelScope, onClose, onDecided, onOpenWorkItem, onOpenTask, runs }: {
+  runs?: RunClient;
   card: RunCard; anchor: React.RefObject<HTMLElement | null>; phone: boolean; modelScope?: string; onClose: () => void;
   /** An analysis card was decided: the cards are read again. */
   onDecided: () => void;
@@ -206,7 +210,9 @@ export function RunFlyout({ card, anchor, phone, modelScope, onClose, onDecided,
       <WorkStatus value={card.row.status} />
       <button type="button" className="shell-button run-flyout-close" onClick={onClose} aria-label="关闭运行详情">✕ 关闭</button>
     </header>
-    {card.kind === 'job' ? <JobDetail key={cardKey(card)} row={card.row} phone={phone} modelScope={modelScope} onOpenWorkItem={onOpenWorkItem} />
+    {card.kind === 'job' && runs ? <div className="run-detail"><LiveRun key={key} {...runs} hub={card.row.profile} wi={card.row.wi} />
+      {onOpenWorkItem && <button className="shell-button" onClick={() => onOpenWorkItem(card.row.wi)}>打开工单</button>}</div>
+      : card.kind === 'job' ? <JobDetail key={cardKey(card)} row={card.row} phone={phone} modelScope={modelScope} onOpenWorkItem={onOpenWorkItem} />
       : card.kind === 'analysis' ? <AnalysisDetail key={cardKey(card)} row={card.row} workspace={card.workspace} onOpenWorkItem={onOpenWorkItem}
         onDecided={() => { onDecided(); onClose(); }} />
       : <TaskDetail row={card.row} onOpenTask={onOpenTask} />}

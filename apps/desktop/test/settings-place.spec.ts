@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/nav.tsx, apps/desktop/src/renderer/settings/types.ts, apps/desktop/src/renderer/settings/SettingsPolyforge.tsx, apps/desktop/src/renderer/settings/SettingsProjects.tsx, apps/desktop/src/renderer/settings/SettingsModels.tsx, apps/desktop/src/renderer/settings/SettingsWorkspaces.tsx, apps/desktop/src/renderer/settings/SettingsWorkstations.tsx, apps/desktop/src/renderer/settings/ui.tsx
+// carries: apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/kit/settings/types.ts, apps/desktop/src/renderer/settings/SettingsPolyforge.tsx, packages/ui/src/settings/settings/SettingsProjects.tsx, packages/ui/src/settings/settings/SettingsModels.tsx, apps/desktop/src/renderer/settings/SettingsWorkspaces.tsx, apps/desktop/src/renderer/settings/SettingsWorkstations.tsx, packages/ui/src/kit/settings/ui.tsx
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -67,6 +67,14 @@ async function openAt(page: Page, place: Record<string, unknown>, hub = projects
 }
 
 test.use({ viewport: { width: 1280, height: 900 } });
+
+test('connection details save the selected AIHub revision through the section editor', async ({ page }) => {
+  await openAt(page, { page: 'cells', cell: 'team', section: 'config' });
+  const limit = settings(page).getByRole('region', { name: 'AIHub 配置' }).getByLabel('并发上限', { exact: true });
+  await limit.fill('6');
+  await limit.press('Enter');
+  await expect(page.locator('output')).toHaveText('["team",{"max_jobs":6},{"cas":"fixture-team"}]');
+});
 
 test('{ page: cells, cell, focus: key } selects that AIHub and puts the caret in its key', async ({ page }) => {
   test.setTimeout(90_000);

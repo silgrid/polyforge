@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { HostError, hostJsonFrom, hostText, loginFetch } from '../src/renderer/host-login.ts';
+import { HostError, hostJsonFrom, hostText, loginFetch } from '@polyforge/ui/kit/browser';
 
 // hostJson: the pages' one JSON request to their host. Every failure is a HostError in the page's words: no answer,
 // a proxy that could not reach the host (502/503/504 without the host's JSON), a lost login (with the renewal's reason),

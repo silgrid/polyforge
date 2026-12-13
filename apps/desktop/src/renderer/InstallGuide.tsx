@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { appleMobile, installPromptReady, onInstallPrompt, promptInstall, standalone } from './pwa.ts';
-import { Button } from './ui/index.ts';
+import { Button } from '@polyforge/ui/kit/components';
 import './install-guide.css';
 
 /*

@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/boot-guard.js, apps/desktop/src/renderer/boot-status.tsx, apps/desktop/src/renderer/main.tsx, apps/desktop/src/renderer/mobile-shell.ts, apps/desktop/test/boot-marker.mjs
+// carries: apps/desktop/src/renderer/boot-guard.js, apps/desktop/src/renderer/boot-status.tsx, apps/desktop/src/renderer/main.tsx, packages/ui/src/kit/mobile-shell.ts, apps/desktop/test/boot-marker.mjs
 // The host page in a phone app's shell (Android, iPhone) starts ready and never fatal at 390: the shells
 // poll the same marker (README「页面启动标记」).
 import { expect, test } from '@playwright/test';

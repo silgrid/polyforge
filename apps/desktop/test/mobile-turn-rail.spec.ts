@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/session-view.css
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-view.css
 // On a phone, once per phone width (playwright.config.ts phone-*), in the browser and the Android app's shell: the turn
 // rail as wide as the current turn's dot, 6 px beside its line, the dots one size smaller at 3 and 6 px (owner 2026-12-05);
 // a finger reaches a marker over the transcript's right gutter too, the messages, tool cards and code blocks clear of

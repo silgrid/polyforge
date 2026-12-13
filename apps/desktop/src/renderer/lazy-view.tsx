@@ -7,7 +7,7 @@
 // the page's life (Chromium does not fetch it again), so only a new page can load it.
 import { Component, lazy, Suspense, useEffect, useState } from 'react';
 import type { ComponentType, ReactNode } from 'react';
-import { Button, Dialog, EmptyState } from './ui/index.ts';
+import { Button, Dialog, EmptyState } from '@polyforge/ui/kit/components';
 
 /** The view's chunk could not be fetched or run: what the stand-in reports. Any other error passes on. */
 class ChunkFailure extends Error {}

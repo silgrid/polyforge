@@ -1,8 +1,8 @@
-// carries: apps/desktop/src/renderer/tool-runs.ts
+// carries: packages/ui/src/session/tool-runs.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { emptyToolRuns, reduceToolRuns } from '../src/renderer/tool-runs.ts';
-import type { ToolRuns } from '../src/renderer/tool-runs.ts';
+import { emptyToolRuns, reduceToolRuns } from '@polyforge/ui/session/model';
+import type { ToolRuns } from '@polyforge/ui/session/model';
 
 // A history read keeps the live calls it holds, and the ones still running; a call it no longer holds lies before its
 // tail (the page reads the last 50 rows), and a refreshed page would not show it (#328 「402 次工具调用」).

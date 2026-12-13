@@ -1,8 +1,8 @@
 import { createContext, useContext, useState } from 'react';
 import type { ReactNode } from 'react';
-import { candidateName, candidateText } from './model-label.ts';
-import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
-import type { SettingsHarnessCatalogs } from './settings/types.ts';
+import { candidateName, candidateText } from '@polyforge/ui/kit/state';
+import { SafeSessionMarkdown } from '@polyforge/ui/kit/components';
+import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import type { Chain, FileDiff, Finding, Lane, LaneStep } from './workflow-client.ts';
 import type { FileText, SimRun, Timeline } from './workflow-model.ts';
 import { accessSummary, accessText, timeline } from './workflow-model.ts';

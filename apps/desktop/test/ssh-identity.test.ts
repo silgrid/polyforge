@@ -131,7 +131,7 @@ test('targets.json keeps the SSH target of each host id; a damaged file reads as
   assert.equal(Object.keys(await store.targets()).length, 1);
 });
 
-test('aihub-targets.json keeps a shared AIHub\'s SSH target by its address, apart from the hosts\' targets.json (polyforge#302)', { timeout: 10_000 }, async () => {
+test('aihub-targets.json keeps a shared AIHub\'s SSH target by its address, apart from the hosts\' targets.json', { timeout: 10_000 }, async () => {
   const dir = await profile();
   const store = new SshStore(dir);
   assert.deepEqual(await store.aihubTargets(), {});

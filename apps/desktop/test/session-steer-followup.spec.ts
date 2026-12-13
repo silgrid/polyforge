@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/session-view.css, apps/desktop/src/renderer/pending-send.ts
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-view.css, packages/ui/src/session/pending-send.ts
 // 「引导」 and 「排队」 (owner 2026-12-03, pi-web ChatInput's steer / follow-up): in the composer box next to 停止, only
 // while a turn runs, for both Harnesses. The page holds an 排队 — Pi's as Claude's — and sends it as the next message once
 // the turn ends.

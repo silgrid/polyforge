@@ -1,10 +1,10 @@
-// carries: apps/desktop/src/renderer/pending-send.ts, apps/desktop/src/renderer/send-queue.ts
+// carries: packages/ui/src/session/pending-send.ts, packages/ui/src/session/send-queue.ts
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { deliveryFor, draftOf, fromQueued, kindLabel, nextToSend, pendingStatus, queueLine, restoreDraft, takeBack } from '../src/renderer/pending-send.ts';
-import type { QueueContext } from '../src/renderer/pending-send.ts';
-import type { QueuedMessage } from '../src/renderer/send-queue.ts';
-import type { PendingDraft, PendingSend } from '../src/renderer/pending-send.ts';
+import { deliveryFor, draftOf, fromQueued, kindLabel, nextToSend, pendingStatus, queueLine, restoreDraft, takeBack } from '@polyforge/ui/session/model';
+import type { QueueContext } from '@polyforge/ui/session/model';
+import type { QueuedMessage } from '@polyforge/ui/session/model';
+import type { PendingDraft, PendingSend } from '@polyforge/ui/session/model';
 
 const image = { type: 'image' as const, mimeType: 'image/png' as const, data: 'AAAA' };
 

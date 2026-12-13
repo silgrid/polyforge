@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/settings/SettingsUsers.tsx, apps/desktop/src/renderer/settings/users-client.ts, apps/desktop/src/renderer/settings/nav.tsx
+// carries: packages/ui/src/settings/settings/SettingsUsers.tsx, packages/ui/src/kit/settings/users-client.ts, apps/desktop/src/renderer/settings/nav.tsx
 // 设置 › AIHub › 用户 (owner W:859): listed only while the host's key is an AIHub admin's; the admin lists the AIHub's users,
 // adds one and issues a user an AIHub key, shown this once. The fixture answers /api/settings/users as the host does
 // (test/fixture.mjs usersRoute) from the same users and Cells as 项目.
@@ -35,6 +35,43 @@ async function writes(page: Page) {
 }
 
 test.use({ viewport: { width: 1280, height: 900 } });
+
+test('the selected hub lists key metadata, revokes by id and changes the primary machine', async ({ page }) => {
+  const changes: unknown[] = [];
+  await page.route('**/api/settings/users**', async route => {
+    const request = route.request();
+    const params = new URL(request.url()).searchParams;
+    if (request.method() === 'POST') {
+      changes.push(request.postDataJSON());
+      return route.fulfill({ json: { ok: true } });
+    }
+    if (params.get('profile') !== 'team') return route.continue();
+    if (params.get('view') === 'keys') return route.fulfill({ json: {
+      keys: [{ id: 'key-fixture', user_id: 'usr_root', project_id: 'demo', revoked_at: changes.length > 1 ? 'now' : null }],
+    } });
+    if (params.get('view') === 'machines') return route.fulfill({ json: {
+      machines: [{ id: 'station-a', stale: false }, { id: 'station-b', stale: false }],
+      primary_machine_id: changes.length ? 'station-b' : 'station-a',
+    } });
+    return route.continue();
+  });
+  await signIn(page, [writer, admin]);
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, '连接');
+  await aihubRow(page, 'team').click();
+  await settings(page).getByText('主主机', { exact: true }).click();
+  await settings(page).getByRole('button', { name: '将 station-b 设为主主机' }).click();
+  await expect(settings(page)).toContainText('当前主主机：station-b');
+  await aihubTab(page, '用户').click();
+  await settings(page).getByText('API 密钥', { exact: true }).click();
+  const revoke = settings(page).getByRole('button', { name: '吊销 key-fixture' });
+  await revoke.click();
+  expect(changes).toHaveLength(1);
+  await settings(page).getByRole('button', { name: '确认吊销' }).click();
+  await expect(settings(page)).toContainText('已吊销');
+  expect(changes).toEqual([{ profile: 'team', action: 'primary', machine: 'station-b' },
+    { profile: 'team', action: 'revoke', id: 'key-fixture' }]);
+});
 
 test('a host whose key is no AIHub\'s admin shows no 用户 tab (settings-place.spec.ts: an opening at it lands on 详情)', async ({ page }) => {
   await signIn(page, [writer]);

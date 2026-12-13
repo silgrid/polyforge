@@ -1,8 +1,8 @@
-// carries: apps/desktop/src/renderer/file-edit.ts
+// carries: packages/ui/src/files/file-edit.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createFileEdits, editBase, fileText, indentSelection, indentUnit, isDirty, lineEnding, saveFailure, saveFileText } from '../src/renderer/file-edit.ts';
-import type { EditBase, SaveOutcome } from '../src/renderer/file-edit.ts';
+import { createFileEdits, editBase, fileText, indentSelection, indentUnit, isDirty, lineEnding, saveFailure, saveFileText } from '@polyforge/ui/files/model';
+import type { EditBase, SaveOutcome } from '@polyforge/ui/files/model';
 
 const quick = { timeout: 5_000 };
 const v1 = '1'.repeat(64);

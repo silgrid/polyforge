@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/settings/SettingsSubagentTypes.tsx apps/desktop/src/renderer/settings/SettingsSubagents.tsx packages/session/src/subagent-types.ts
+// carries: packages/ui/src/settings/settings/SettingsSubagentTypes.tsx packages/ui/src/settings/settings/SettingsSubagents.tsx packages/session/src/subagent-types.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 

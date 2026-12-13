@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/dashboard/model.ts, apps/desktop/src/renderer/dashboard/reads.ts, apps/desktop/src/renderer/dashboard/*.tsx
+// carries: packages/ui/src/kit/dashboard/model.ts, apps/desktop/src/renderer/dashboard/reads.ts, apps/desktop/src/renderer/dashboard/*.tsx
 // The AIHub 大盘's pure parts (design v2, polyforge#286 dev.30): its numbers' words, a page's order and groups, and the
 // copy rules every one of its sentences keeps (B11).
 import assert from 'node:assert/strict';
@@ -9,14 +9,14 @@ import type { DashboardLiveJob, Row, RowLive } from '../../../packages/contract/
 import {
   byModel, countText, dashboardTabs, filtered, groupPage, groupValue, itemNumber, later, laterLine, laterText, modelText, rangeText, sinceText, sortPage, spanText,
   stepOverdue, stepOverdueMinutes, stepStartOf, stepText, tagged, unreportedText,
-} from '../src/renderer/dashboard/model.ts';
+} from '@polyforge/ui/kit/state';
 import { dashboardPaths } from '../src/renderer/dashboard/reads.ts';
 
 /** The words no page of this product shows (design v1 §10; tools/release/lib/common.sh PAGE_FORBIDDEN and more). */
 const forbiddenWords = ['工作站', '客户端', '宿主机', 'Cell'];
 const row = (id: string, extra: Partial<Row> = {}): Row => ({ id, slug: `polyforge#${id.slice(3)}`, project: 'polyforge', goal: id, status: 'running', ...extra });
 
-test('the sub-pages with data: dev.30\'s four and dev.31\'s 模型与 harness (v2 §18-Q1, B3)', { timeout: 10_000 }, () => {
+test('the sub-pages with data: dev.30\'s four and dev.31\'s 模型与 harness', { timeout: 10_000 }, () => {
   assert.deepEqual(dashboardTabs.map(tab => tab.label), ['运行态势', '执行', '执行池', '项目', '模型与 harness']);
 });
 
@@ -149,11 +149,14 @@ test('the host paths carry only the parameters given, the cursor as it came', { 
   assert.equal(dashboardPaths.machines('team'), '/api/dashboard/machines?profile=team');
 });
 
+const sources = (dir: URL) => [...readdirSync(dir).filter(name => /\.tsx?$/.test(name)),
+  '../../../../../packages/ui/src/kit/dashboard/model.ts'];
+
 /** Every string the dashboard's sources write (literals, template parts, JSX text), comments left out. */
 function sourceTexts() {
   const dir = new URL('../src/renderer/dashboard/', import.meta.url);
   const texts: { file: string; text: string }[] = [];
-  for (const file of readdirSync(dir).filter(name => /\.tsx?$/.test(name))) {
+  for (const file of sources(dir)) {
     const source = ts.createSourceFile(file, readFileSync(new URL(file, dir), 'utf8'), ts.ScriptTarget.Latest, true,
       file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
     const visit = (node: ts.Node) => {
@@ -166,7 +169,7 @@ function sourceTexts() {
   return texts;
 }
 
-test('no sentence of the dashboard says 工作站, 客户端, 宿主机 or Cell (v1 §10, B11)', { timeout: 10_000 }, () => {
+test('no sentence of the dashboard says 工作站, 客户端, 宿主机 or Cell', { timeout: 10_000 }, () => {
   const texts = sourceTexts();
   assert.ok(texts.some(({ text }) => text.includes('起提供')), 'the scan reads the sources');
   const found = texts.filter(({ text }) => forbiddenWords.some(word => text.includes(word)));
@@ -174,9 +177,9 @@ test('no sentence of the dashboard says 工作站, 客户端, 宿主机 or Cell 
   for (const entry of Object.values(later)) for (const word of forbiddenWords) assert.ok(!laterText(entry).includes(word), word);
 });
 
-test('the dashboard only reads: no request of its own names a method, none bypasses hostJson (B2)', { timeout: 10_000 }, () => {
+test('the dashboard only reads: no request of its own names a method, none bypasses hostJson', { timeout: 10_000 }, () => {
   const dir = new URL('../src/renderer/dashboard/', import.meta.url);
-  for (const file of readdirSync(dir).filter(name => /\.tsx?$/.test(name))) {
+  for (const file of sources(dir)) {
     const text = readFileSync(new URL(file, dir), 'utf8');
     assert.doesNotMatch(text, /\bmethod\s*:/, file);
     assert.doesNotMatch(text, /\bfetch\(/, file);

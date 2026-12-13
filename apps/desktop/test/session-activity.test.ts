@@ -1,13 +1,13 @@
-// carries: apps/desktop/src/renderer/session-activity.ts apps/desktop/src/shared/background-store.ts
+// carries: packages/ui/src/session/session-activity.ts packages/ui/src/kit/background-store.ts
 // A session's status mark (pi-web's order: waiting for an answer, running, messages not seen yet), one reading for the
 // sidebar's row and the session's tab: by session id from the host's list, so a tab's own older copy of the row never
 // decides; and the sessions in view, whose messages are seen as they arrive (no green dot).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Session } from '../../../packages/contract/src/index.ts';
-import type { Pane } from '../src/renderer/pane-layout.ts';
-import { backgroundSessions, sessionActivity, sessionsInView, unread } from '../src/renderer/session-activity.ts';
-import { hostBackground, hostBackgroundFrame, hostBackgroundLost } from '../src/shared/background-store.ts';
+import type { Pane } from '@polyforge/ui/session/model';
+import { backgroundSessions, sessionActivity, sessionsInView, unread } from '@polyforge/ui/session/model';
+import { hostBackground, hostBackgroundFrame, hostBackgroundLost } from '@polyforge/ui/kit/browser';
 
 const session = (id: string, lastMessageAt?: number, seenAt?: number): Session => ({
   id, title: id, cwd: '/workspace', harness: 'pi', archived: false, workspace: null, general: true,

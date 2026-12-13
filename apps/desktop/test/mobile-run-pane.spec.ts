@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/RunPane.tsx, apps/desktop/src/renderer/RunFlyout.tsx, apps/desktop/src/renderer/StepSettings.tsx, apps/desktop/src/renderer/run-pane.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/app-shell.css, apps/desktop/test/butler-fixture.mjs, apps/desktop/src/renderer/WorkItemParts.tsx
+// carries: apps/desktop/src/renderer/RunPane.tsx, apps/desktop/src/renderer/RunFlyout.tsx, apps/desktop/src/renderer/StepSettings.tsx, apps/desktop/src/renderer/run-pane.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, apps/desktop/test/butler-fixture.mjs, apps/desktop/src/renderer/WorkItemParts.tsx
 // 运行态 on a phone, once per phone width: the panel fills the screen, a tap on a card opens the run detail over the
 // whole screen with the step settings shown but not changed, and the butler's answers are touch targets.
 import { expect, test } from '@playwright/test';

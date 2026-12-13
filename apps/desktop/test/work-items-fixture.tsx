@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PiWeb } from '../src/shared/pi-web.ts';
 import { RunPane, useButlers } from '../src/renderer/RunPane.tsx';
-import { MemoryView } from '../src/renderer/MemoryView.tsx';
+import { MemoryView } from '@polyforge/ui/memory';
 import { WorkItemsView } from '../src/renderer/WorkItemsView.tsx';
 import type { WorkItemFocus } from '../src/renderer/WorkItemsView.tsx';
-import { ToastHost } from '../src/renderer/ui/index.ts';
-import { FeedbackContext } from '../src/renderer/feedback/context.ts';
-import { call, workstationTransport } from '../src/renderer/transport.ts';
+import { ToastHost } from '@polyforge/ui/kit/components';
+import { FeedbackContext } from '@polyforge/ui/kit/browser';
+import { call } from '@polyforge/ui/kit/browser';
+import { workstationTransport } from '../src/renderer/workstation-transport.ts';
 import '../src/renderer/style.css';
 import '../src/renderer/app-shell.css';
 

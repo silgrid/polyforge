@@ -7,8 +7,9 @@ import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { hostResourceWindowMs, hostResourceWindows } from '../../../../../packages/contract/src/index.ts';
 import type { HostDisk, HostResourceHistory, HostResources as Resources, HostResourceWindow } from '../../../../../packages/contract/src/index.ts';
-import { formatBytes } from '../format.ts';
-import { usePoll } from '../poll.ts';
+import { formatBytes } from '@polyforge/ui/kit/browser';
+import { pageFetch } from '@polyforge/ui/kit/requests';
+import { usePoll } from '@polyforge/ui/kit/browser';
 import {
   addHistory, addReading, defaultWindow, emptySeries, formatClock, formatCores, formatRate, isWindow, limitNote, linePath, parseHostResources, readFailed,
   resourcesCopy as copy, resourcesGapSeconds, resourcesPollMs, resourcesPollTimeoutMs, sinceNote,
@@ -44,7 +45,7 @@ export function HostResources({ active }: HostResourcesProps) {
     // The history again for another window, and after a gap (a hidden page): the host sampled meanwhile.
     const withHistory = series.window !== window || performance.now() - lastReadAt.current > resourcesGapSeconds * 1000;
     try {
-      const response = await fetch(`/api/workstation/resources${withHistory ? `?window=${window}` : ''}`, { credentials: 'same-origin',
+      const response = await pageFetch(`/api/workstation/resources${withHistory ? `?window=${window}` : ''}`, { credentials: 'same-origin',
         cache: 'no-store', redirect: 'error', signal: AbortSignal.any([signal, timeout]) });
       if (!response.ok) {
         await response.body?.cancel().catch(() => undefined);

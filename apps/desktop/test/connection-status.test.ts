@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ConnectionStatus } from '../src/shared/connection-status.ts';
+import { ConnectionStatus } from '@polyforge/ui/kit/browser';
 import { barCopy, hiddenBar, nextBar, poolHint, protocolOf, restoredMs, showAfterMs } from '../src/renderer/connection-bar-state.ts';
 import type { BarState } from '../src/renderer/connection-bar-state.ts';
 

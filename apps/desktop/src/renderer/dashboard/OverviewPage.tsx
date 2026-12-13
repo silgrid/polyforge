@@ -4,8 +4,8 @@
 import type { ReactNode } from 'react';
 import type { AttentionRow, DashboardOverview, DashboardStatus, Row } from '../../../../../packages/contract/src/index.ts';
 import { statusLabel, stepLabel } from '../WorkStepPreview.tsx';
-import { countText, later, laterLine, machineLabel, reasonLabels, sinceText, spanText, stepText } from './model.ts';
-import type { ActiveTag, Later } from './model.ts';
+import { countText, later, laterLine, machineLabel, reasonLabels, sinceText, spanText, stepText } from '@polyforge/ui/kit/state';
+import type { ActiveTag, Later } from '@polyforge/ui/kit/state';
 import { ItemName, SettingsJump, Tag } from './parts.tsx';
 import { NoProjects } from './ProjectsPage.tsx';
 

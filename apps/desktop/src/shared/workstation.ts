@@ -1,15 +1,12 @@
+import { hostBackgroundFrame, hostBackgroundLost, connectionLink, type ConnectionLink,
+  noteWorkstation, type WorkstationDebug, TimedOut, validId } from '@polyforge/ui/kit/requests';
 import type { Cursor as TopicCursor, Message } from '@polyforge/events';
-import { hostBackgroundLost } from './background-store.ts';
-import { connectionLink } from './connection-status.ts';
-import type { ConnectionLink } from './connection-status.ts';
 import { AnswerLost, CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, HostUnavailable, runtimeCapability, TurnRefused, WriteRefused } from '../../../../packages/contract/src/index.ts';
 import type { Answer, Config, Dialog, Event, EventPacket, Harness, HarnessInstallation, HarnessInstallations, ImageAttachment, JobDetail, Session, TerminalCommand } from '../../../../packages/contract/src/index.ts';
 import { jobDispatchChange, validProfile, validStep, validWorkItem } from '../../../../packages/contract/src/index.ts';
-import { noteWorkstation } from './page-debug.ts';
-import type { WorkstationDebug } from './page-debug.ts';
-import { PageStream, terminalEvent } from './page-stream.ts';
+import { onHostNotice, PageStream, terminalEvent } from './page-stream.ts';
 import type { ChannelListener } from './page-stream.ts';
-import { PiWeb, refusedAtLogin, TimedOut, validId } from './pi-web.ts';
+import { PiWeb, refusedAtLogin } from './pi-web.ts';
 import { agentEvent, epochMs, randomUuid, record, validRequestId } from '../../../../packages/contract/src/index.ts';
 import { validNativeWorkspacePath, validProjectName, validWorkspacePath } from '../../../../packages/contract/src/index.ts';
 
@@ -741,3 +738,5 @@ export class Workstation {
     if (this.active !== state) throw new Error('主机连接已切换。');
   }
 }
+
+onHostNotice(hostBackgroundFrame);

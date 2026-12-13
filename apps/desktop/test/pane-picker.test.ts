@@ -1,10 +1,10 @@
-// carries: apps/desktop/src/renderer/pane-picker.ts
+// carries: packages/ui/src/session/pane-picker.ts
 // 「在当前窗格打开会话」's rows: a title read from a session name or a first message (Markdown, links and paths reduced,
 // its first sentence), the search, the latest used first and a deleted workspace's history last.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Session } from '../../../packages/contract/src/index.ts';
-import { pickerRows, readableTitle } from '../src/renderer/pane-picker.ts';
+import { pickerRows, readableTitle } from '@polyforge/ui/session/model';
 
 test('a first message reads as its first sentence without Markdown, links or paths', { timeout: 5_000 }, () => {
   assert.equal(readableTitle('请帮我把 /home/me/project/src/renderer/App.tsx 里的**空状态**改一下。然后跑测试'),

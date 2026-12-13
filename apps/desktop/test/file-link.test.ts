@@ -1,13 +1,13 @@
-// carries: apps/desktop/src/renderer/file-link.ts
+// carries: packages/ui/src/kit/file-link.ts
 // A reply's file paths (file-link.ts): which Markdown links and inline code name a file, with their `:line[:col]` or
 // `#L` line, and how a click finds the file — the session directory, then the workspace root, then the host's search by
 // path suffix there and at last in the host's other registered workspaces (one match opens, several are offered, none
 // is said; an absolute path opens in the workspace holding it, FILELINK2) — before the files panel opens it (open-in-files.ts).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fileLinkFromCode, fileLinkFromHref, fileLinkFromWebUrl, fileLinkName, resolveFileLink, searchSuffix, wwwAddress } from '../src/renderer/file-link.ts';
-import type { FileLinkPlace, FileSearchResult, WorkspaceSearchResult } from '../src/renderer/file-link.ts';
-import type { OpenInFilesRequest, OpenInFilesResult } from '../src/renderer/open-in-files.ts';
+import { fileLinkFromCode, fileLinkFromHref, fileLinkFromWebUrl, fileLinkName, resolveFileLink, searchSuffix, wwwAddress } from '@polyforge/ui/kit/browser';
+import type { FileLinkPlace, FileSearchResult, WorkspaceSearchResult } from '@polyforge/ui/kit/browser';
+import type { OpenInFilesRequest, OpenInFilesResult } from '@polyforge/ui/kit/browser';
 
 test('a Markdown link to a file is a relative or absolute path or a file: URL, with an optional line', () => {
   const cases: [string, ReturnType<typeof fileLinkFromHref>][] = [

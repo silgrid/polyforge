@@ -4,7 +4,7 @@ import { effectiveClaude, runtimeCapability, TurnRefused, WriteRefused } from '.
 import { PiWeb } from '../src/shared/pi-web.ts';
 import { agentEvent, historyTool, message, randomUuid, sse } from '../../../packages/contract/src/index.ts';
 import { Workstation } from '../src/shared/workstation.ts';
-import { call } from '../src/renderer/transport.ts';
+import { call } from '@polyforge/ui/kit/browser';
 import type { Transport } from '../../../packages/contract/src/index.ts';
 
 test('capability defaults', () => {

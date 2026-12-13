@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/SessionPanes.tsx, apps/desktop/src/renderer/SessionRows.tsx, apps/desktop/src/renderer/session-activity.ts, apps/desktop/src/renderer/session-panes.css, apps/desktop/src/renderer/app-shell.css
+// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/SessionRows.tsx, packages/ui/src/session/session-activity.ts, packages/ui/src/session/session-panes.css, apps/desktop/src/renderer/app-shell.css
 // A session tab's status mark on a phone, once per phone width (playwright.config.ts phone-*): the sidebar row's mark
 // (session-activity.spec.ts checks both against a real host) before the title in the phone's tab bar — a spinner while
 // the session runs, amber while it waits for an answer, a green dot once it ended while another tab was shown, gone

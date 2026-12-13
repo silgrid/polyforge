@@ -2,22 +2,22 @@ import { useEffect, useState } from 'react';
 import type { ClientAppBridge } from '../../shared/client-app-bridge.ts';
 import { errorText } from '../../../../../packages/contract/src/index.ts';
 import type { LinuxSandbox } from '../../shared/linux-sandbox.ts';
-import { copyText } from '../clipboard.ts';
-import { formatDuration } from '../format.ts';
-import { connectionLost, HostError } from '../host-login.ts';
-import { usePhone } from '../mobile-shell.ts';
-import { usePoll } from '../poll.ts';
-import { ErrorDetail } from '../ui/ErrorDetail.tsx';
+import { copyText } from '@polyforge/ui/kit/browser';
+import { formatDuration } from '@polyforge/ui/kit/browser';
+import { connectionLost, HostError } from '@polyforge/ui/kit/browser';
+import { usePhone } from '@polyforge/ui/kit/browser';
+import { usePoll } from '@polyforge/ui/kit/browser';
+import { ErrorDetail } from '@polyforge/ui/kit/components';
 import { navPage } from './nav.tsx';
 import { healthCall } from './health-client.ts';
 import type { HealthRun } from './health-client.ts';
 import { healthCounts, healthRows, healthSections, healthStatusText, phoneRows } from './health-view.ts';
 import type { HealthAction, HealthPart, HealthRow, HealthStatus } from './health-view.ts';
-import type { SettingsCell, SettingsPage, SettingsTarget } from './types.ts';
-import { Button, Empty, failureDetail, Icon, PageHead, ReadState, Section, StatusBadge } from './ui.tsx';
-import type { BadgeTone } from './ui.tsx';
+import type { SettingsCell, SettingsPage, SettingsTarget } from '@polyforge/ui/kit/state';
+import { Button, Empty, failureDetail, Icon, PageHead, ReadState, Section, StatusBadge } from '@polyforge/ui/kit/components';
+import type { BadgeTone } from '@polyforge/ui/kit/components';
 import './settings-health.css';
-import { useReadAgain } from '../after-outage.ts';
+import { useReadAgain } from '@polyforge/ui/kit/browser';
 
 /*
  * 设置 › 主机 › 健康检查: 「开始检查」 has the shown host run `pf --json doctor`, read its services, Tailscale, download

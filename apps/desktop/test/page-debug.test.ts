@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readPageDebug, routeOf, trackedFetch } from '../src/shared/page-debug.ts';
+import { readPageDebug, routeOf, trackedFetch } from '@polyforge/ui/kit/browser';
 import { idleTimeoutMs, loginStreams, onLoginStreams, PageStream, stallGraceMs } from '../src/shared/page-stream.ts';
 import type { ChannelListener } from '../src/shared/page-stream.ts';
 import { PiWeb } from '../src/shared/pi-web.ts';

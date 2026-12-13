@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/settings/SettingsModels.tsx, apps/desktop/src/renderer/settings/ClaudeLogin.tsx, apps/desktop/src/renderer/settings/nav.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/SessionModelControls.tsx
+// carries: packages/ui/src/settings/settings/SettingsModels.tsx, apps/desktop/src/renderer/settings/ClaudeLogin.tsx, apps/desktop/src/renderer/settings/nav.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/SessionModelControls.tsx
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -28,7 +28,7 @@ async function signIn(page: Page) {
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 }
 
-test('「打开 Harness 设置」 under a Harness that cannot run opens Harness on that one, at its install (S7)', async ({ page }) => {
+test('「打开 Harness 设置」 under a Harness that cannot run opens Harness on that one, at its install', async ({ page }) => {
   expect((await page.request.post('/__fixture/reset', { data: { harnesses: { pi: { state: 'ready', version: '1.0.0' } } } })).ok()).toBe(true);
   await signIn(page);
   await page.locator('.conversation-pane[data-selected="true"]').getByRole('button', { name: '新建标签', exact: true }).click();

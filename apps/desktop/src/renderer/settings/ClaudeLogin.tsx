@@ -1,12 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { usePoll } from '../poll.ts';
+import { usePoll } from '@polyforge/ui/kit/browser';
 import { errorText } from '../../../../../packages/contract/src/index.ts';
 import { readClaudeAccount, readClaudeLogin, updateClaudeLogin } from '../claude-account-client.ts';
 import type { ClaudeAccountStatus, ClaudeLoginStatus } from '../claude-account-client.ts';
-import { Button, Empty, Icon, StatusBadge } from './ui.tsx';
-import { connectionLost } from '../host-login.ts';
-import { useReadAgain } from '../after-outage.ts';
+import { Button, Empty, Icon, StatusBadge } from '@polyforge/ui/kit/components';
+import { connectionLost } from '@polyforge/ui/kit/browser';
+import { useReadAgain } from '@polyforge/ui/kit/browser';
 
 const officialEndpoints = new Set([
   'https://claude.com/cai/oauth/authorize',

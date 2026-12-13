@@ -1,3 +1,4 @@
+import type { AppFileResult, AppFileSource, PageBridge, SshFailureCode, WorkstationStatus } from '@polyforge/ui/kit/browser';
 // The Electron client exposes this bridge to the workstation page it shows; a browser tab has none.
 // The app checks and installs its own updates from its menu, so the page never reads or drives them.
 import type { AihubCheck, AihubUpgradeInput, AihubUpgradeJob } from './aihub-upgrade.ts';
@@ -20,23 +21,8 @@ export const androidDownloadUrl = 'https://polyforge.silgrid.ai/#android';
  */
 export const tailscaleLoginHost = 'login.tailscale.com';
 
-/**
- * How the Mac app draws its window: an inset title bar keeps the traffic lights over the page's top left, `width` px
- * wide, and lets the page's toolbar move the window. Older apps and browsers have none.
- */
-export type WindowChrome = {
-  titleBar: 'inset';
-  trafficLights: { width: number };
-  /** Whether the window was full screen when the page loaded; macOS hides the traffic lights there. */
-  fullScreen: boolean;
-  /** Calls `listener` each time the window enters or leaves full screen; returns the unsubscribe function. */
-  onFullScreenChange(listener: (fullScreen: boolean) => void): () => void;
-};
-
 /** 'local' is this Mac's own host; a remote host is 'r-' and 16 lowercase hex digits, kept when its address changes. */
 export type WorkstationId = string;
-
-export type WorkstationStatus = 'online' | 'offline' | 'host-mismatch' | 'unchecked';
 
 /** One row of the host list. A row never carries the key. */
 export type ClientWorkstation = {
@@ -128,14 +114,6 @@ export type SshHostKey = { algorithm: string; fingerprint: string };
 /** The password is used for this one login, then dropped; it is never saved or logged. */
 export type SshAuth = { method: 'key' } | { method: 'password'; password: string };
 
-export type SshFailureCode =
-  | 'invalid' | 'busy' | 'not-found' | 'unreachable' | 'timeout'
-  | 'host-unknown' | 'host-changed'
-  | 'auth-rejected' | 'password-not-allowed' | 'key-not-accepted'
-  | 'not-root' | 'disconnected' | 'cancelled' | 'remote-failed' | 'install-failed'
-  /** A shared AIHub's upgrade did not become healthy; the AIHub runs its previous version again. */
-  | 'rolled-back';
-
 export type SshFailure = {
   ok: false;
   code: SshFailureCode;
@@ -215,19 +193,9 @@ export type RemoteInstall = {
  * window.polyforgeClient on each host page's main frame, as this app's preload provides it. A page reads it as
  * Partial<ClientAppBridge> and checks each member it uses: an older Mac app lacks some, a browser has none.
  */
-export type ClientAppBridge = {
-  /** Present in a Mac app with an inset title bar. */
-  windowChrome?: WindowChrome;
+export type ClientAppBridge = PageBridge & {
   /** Present in the Linux app: whether this computer restricts the Chromium sandbox and has the AppArmor profile. */
   linuxSandbox?(): Promise<import('./linux-sandbox.ts').LinuxSandbox>;
-  /**
-   * Sets the app's theme (Electron nativeTheme.themeSource) and the window background to match the page's theme.
-   * Throws a TypeError for any other value. `canvas` (`#rrggbb`) is the page's --canvas for a palette it picked (雾青
-   * goes as light with its own colour): the Mac app paints its window with it, the Android app its system bars, instead
-   * of the scheme's colour. Anything but `#rrggbb` is ignored; so is the argument in the iPhone app and in apps older
-   * than dev.30.
-   */
-  setThemeSource(theme: 'system' | 'light' | 'dark', canvas?: string): void;
   /** Switching between and adding hosts. */
   workstations: ClientWorkstations;
   /** Installing a remote host over SSH. */
@@ -250,22 +218,8 @@ export type ClientAppBridge = {
   // ---- Phone apps: Android (plan-android §2.3) and iPhone (plan-ios §3, V/ios/PolyforgeCore/Sources/PolyforgeCore/
   // Bridge.swift); a Mac app and a browser have none of these. Neither phone app offers workstations or remoteInstall:
   // each keeps its own host list (the page's host menu reads it, listHosts below). ----
-  /**
-   * 'android' in the Android app, 'ios' in the iPhone app: the page marks <html data-shell="android|ios"> and hides what
-   * phones do not offer (mobile-shell.ts). Without it the page reads the user agent's ` PolyforgeAndroid/<v>` or
-   * ` PolyforgeIOS/<v>`.
-   */
-  platform?: 'android' | 'ios';
   /** The phone app's version (Android versionName, iOS CFBundleShortVersionString and build). */
   version?: string;
-  /**
-   * The system back gesture or button (Android), the left-edge swipe (iPhone): the app calls `listener` first (and waits
-   * at most 300 ms). `true`: the page closed something (a dialog, a menu, a panel, the drawer, a detail) or went back in
-   * its own history; `false`: the page has nothing to close, so the app goes on (Android: back to its host list, else to
-   * the background; iPhone: back to its host list). Returns the unsubscribe function; one listener at a time, a later
-   * one replaces it. Before the page registers one, the app goes on as on `false`.
-   */
-  onBack?(listener: () => boolean): () => void;
   /**
    * A request of the page met a lost login (401): the phone app logs the device in again with its credential
    * (POST /api/devices/login, one at a time per device), puts the new cookie in the WebView's cookie store (the iPhone
@@ -284,29 +238,8 @@ export type ClientAppBridge = {
   onConnection?(listener: (down: boolean) => void): () => void;
   /** Android: the bar's 「立即重试」 — the app checks the way to the host now instead of waiting for its next try. */
   retryConnection?(): void;
-  /**
-   * Android: registering says the page pads its own bottom, so the app lays the WebView under the navigation bar and
-   * `listener` hears that bar's height in CSS pixels (0 while the keyboard covers it), at once and on each change. A
-   * page that never registers keeps a WebView that ends above the bar. Returns the unsubscribe function.
-   */
-  onBottomInset?(listener: (px: number) => void): () => void;
-  /**
-   * Phone apps of dev.30 and later (owner Q3): saves `source` as a file named `name` (`mime` its type; '' = the host's
-   * Content-Type, else by the name's extension). Android writes it into 「下载」 and shows 「已存到「下载」 · <name>」 with
-   * 「打开」 itself; the iPhone app opens the share sheet (存储到"文件", 拷贝, other apps). Resolves once saved, or once
-   * the share sheet closed. The page reaches it through save-file.ts only, which uses <a download> where it is absent
-   * (a browser, a Mac app, a phone app before dev.30).
-   */
-  saveFile?(source: AppFileSource, name: string, mime: string): Promise<AppFileResult>;
   /** Phone apps of dev.30 and later: the system share sheet with `text`, or with a file read as saveFile reads one. */
   share?(input: { text: string } | { source: AppFileSource; name: string; mime: string }): Promise<AppFileResult>;
-  /**
-   * Phone apps of dev.30 and later: the system clipboard's text, read natively because the page's own
-   * navigator.clipboard.readText is refused in the Android app (M-SPIKE §2). Called only from a tap (终端「粘贴」):
-   * Android refuses a read more than a moment after the last touch; the iPhone may ask 「允许粘贴」 first. Null when the
-   * clipboard holds no text or the app may not read it now; `truncated` when it held more than CLIPBOARD_MAX_CHARS.
-   */
-  readClipboard?(): Promise<{ text: string; truncated: boolean } | null>;
   /**
    * Phone apps of dev.30 and later (owner 12-05 「乙」, the toolbar's host switcher): the hosts the app has saved, in its
    * own list's order, `current` for this page's. Nothing new is stored: the app's host list and its last look at each
@@ -325,19 +258,6 @@ export type ClientAppBridge = {
 };
 
 // ---- Saving, sharing and the clipboard in the phone apps (dev.30, M-BRIDGE) ----
-
-/**
- * What a phone app saves or shares: a route of the page's own host (`url`: '/api/…', or the same URL absolute; the app
- * refuses any other origin or path) read with the page's own login and way to the host, or bytes the page holds.
- */
-export type AppFileSource = { url: string } | { bytes: Blob };
-
-/**
- * How a save or share ended. 'cancelled': the user closed the share sheet; 'refused': not a source the app takes (another
- * origin or path, too large, Android before 10 without the storage permission); 'failed': the host answered `status`, or
- * reading or writing failed. `message` is a sentence in the page's language.
- */
-export type AppFileResult = { ok: true } | { ok: false; code: 'cancelled' | 'refused' | 'failed'; message: string; status?: number };
 
 /**
  * A host in a phone app's saved list. `status` is the app's last look: 'online'; 'offline' or 'refused' (`detail` says

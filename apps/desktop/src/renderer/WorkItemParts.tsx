@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { jobDispatchResult, jobDispatchView, jobTranscript } from '../../../../packages/contract/src/index.ts';
-import { hostJson } from './host-login.ts';
+import { hostJson } from '@polyforge/ui/kit/browser';
 import { prepFailure, prepRequest, ReadyButton } from './PrepReady.tsx';
 import type { TranscriptSource } from './StepTranscript.tsx';
-import { Button, ErrorDetail, toast } from './ui/index.ts';
+import { Button, ErrorDetail, toast } from '@polyforge/ui/kit/components';
 import type { DispatchClient } from './WorkStepPreview.tsx';
 import { listWorkflows } from './workflow-client.ts';
 

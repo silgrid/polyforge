@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/lazy-view.tsx
+// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/lazy-view.tsx
 // A view App.tsx loads through lazyView() is its own chunk only while no module imports it by value: one static import
 // anywhere in the page's code puts it, and all it imports, in the first screen's bundle (lazy-views.spec.ts sees that
 // in a browser; this finds it in the source). The list is read from App.tsx's lazyView() calls, not
@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import ts from 'typescript';
 
@@ -23,7 +24,9 @@ function sources(dir: string): string[] {
 const parse = (file: string) => ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true,
   file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
 /** A relative specifier as a file path; a query (`?of=…`) is not part of the module's name. */
-const target = (from: string, specifier: string) => specifier.startsWith('.') ? resolve(dirname(from), specifier.replace(/\?.*$/, '')) : undefined;
+const target = (from: string, specifier: string) => specifier.startsWith('@polyforge/ui/')
+  ? fileURLToPath(import.meta.resolve(specifier))
+  : specifier.startsWith('.') ? resolve(dirname(from), specifier.replace(/\?.*$/, '')) : undefined;
 
 /** The modules a file loads through lazyView(() => import('./…')). */
 function lazyModules(file: string, source: ts.SourceFile): string[] {
@@ -59,10 +62,11 @@ function staticImports(file: string, source: ts.SourceFile): string[] {
 }
 
 test('a view the page loads lazily is imported by value nowhere in the page\'s code', () => {
-  const files = sources(src).map(file => ({ file, source: parse(file) }));
+  const files = [...sources(src), ...sources(resolve(root, '../../packages/ui/src'))].map(file => ({ file, source: parse(file) }));
   const app = files.find(({ file }) => file === join(src, 'renderer/App.tsx'))!;
   const lazy = new Set(lazyModules(app.file, app.source));
   assert.ok(lazy.size >= 5 && lazy.has(join(src, 'renderer/WorkItemsView.tsx')), 'App.tsx\'s lazyView() calls are read');
+  for (const view of ['files', 'memory']) assert.ok(lazy.has(fileURLToPath(import.meta.resolve(`@polyforge/ui/${view}`))));
   const offences = files.flatMap(({ file, source }) => staticImports(file, source).filter(path => lazy.has(path))
     .map(path => `${relative(root, file)} imports ${relative(root, path)}, which App.tsx loads lazily`));
   assert.deepEqual(offences, []);

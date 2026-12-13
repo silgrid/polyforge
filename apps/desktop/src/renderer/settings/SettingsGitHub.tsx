@@ -1,23 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
-import { usePhone } from '../mobile-shell.ts';
+import { usePhone } from '@polyforge/ui/kit/browser';
 import { githubDeviceUrl } from '../../shared/client-app-bridge.ts';
 import { errorText } from '../../../../../packages/contract/src/index.ts';
-import { copyText } from '../clipboard.ts';
-import { countdown, formatDuration } from '../format.ts';
-import { ConfirmDialog, toast } from '../ui/index.ts';
-import { ErrorDetail } from '../ui/ErrorDetail.tsx';
-import { connectionLost, HostError } from '../host-login.ts';
-import { usePoll } from '../poll.ts';
-import { useNow } from '../session-time.ts';
+import { copyText } from '@polyforge/ui/kit/browser';
+import { countdown, formatDuration } from '@polyforge/ui/kit/browser';
+import { ConfirmDialog, toast } from '@polyforge/ui/kit/components';
+import { ErrorDetail } from '@polyforge/ui/kit/components';
+import { connectionLost, HostError } from '@polyforge/ui/kit/browser';
+import { usePoll } from '@polyforge/ui/kit/browser';
+import { useNow } from '@polyforge/ui/kit/browser';
 import { changeGitHub, readGitHub } from './github-client.ts';
 import type { GitHubAction, GitHubJob, GitHubStatus } from './github-client.ts';
-import { InlineStatus } from './inline.tsx';
-import type { InlinePhase } from './inline.tsx';
+import { InlineStatus } from '@polyforge/ui/kit/components';
+import type { InlinePhase } from '@polyforge/ui/kit/components';
 import { GitIdentitySection } from './SettingsGitIdentity.tsx';
-import { Button, DownloadBar, Empty, Help, Icon, installStepText, PageHead, ReadState, Row, Section, StatusBadge } from './ui.tsx';
-import type { BadgeTone } from './ui.tsx';
+import { Button, DownloadBar, Empty, Help, Icon, installStepText, PageHead, ReadState, Row, Section, StatusBadge } from '@polyforge/ui/kit/components';
+import type { BadgeTone } from '@polyforge/ui/kit/components';
 import './settings-github.css';
-import { useReadAgain } from '../after-outage.ts';
+import { useReadAgain } from '@polyforge/ui/kit/browser';
 
 const installSteps = new Set(['resolve', 'download', 'verify', 'extract', 'check']);
 

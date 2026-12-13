@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/ImageZoom.tsx, apps/desktop/src/renderer/image-zoom.ts, apps/desktop/src/renderer/image-zoom.css, apps/desktop/src/renderer/SessionAttachments.tsx, apps/desktop/src/renderer/session-attachments.css, apps/desktop/src/renderer/SafeSessionMarkdown.tsx, apps/desktop/src/renderer/session-markdown.css, apps/desktop/src/renderer/SessionMessage.tsx
+// carries: packages/ui/src/kit/ImageZoom.tsx, packages/ui/src/kit/image-zoom.ts, packages/ui/src/kit/image-zoom.css, packages/ui/src/session/SessionAttachments.tsx, packages/ui/src/session/session-attachments.css, packages/ui/src/kit/SafeSessionMarkdown.tsx, packages/ui/src/kit/session-markdown.css, packages/ui/src/session/SessionMessage.tsx
 // A session image zooms (owner 2026-12-04), on a desktop at 1280 and 1440: a pasted image and a reply's pictures open
 // whole in the window; the wheel zooms around the pointer, a double click switches fit and the image's own pixels, a
 // drag pans without losing it; Esc, × and a click beside it close, focus back on the image; 「下载」 saves it under its

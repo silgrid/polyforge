@@ -16,8 +16,9 @@ import type {
   AihubArch, AihubCheck, AihubOutcome, AihubPlan, AihubRunKind, AihubSource, AihubUpgradeInput, AihubUpgradeJob,
 } from '../shared/aihub-upgrade.ts';
 import { AIHUB_UPGRADE_COPY } from '../shared/aihub-upgrade-copy.ts';
-import type { SshFailure, SshFailureCode, SshResult, SshTarget } from '../shared/client-app-bridge.ts';
-import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
+import type { SshFailureCode } from '@polyforge/ui/kit/browser';
+import type { SshFailure, SshResult, SshTarget } from '../shared/client-app-bridge.ts';
+import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import type { SshConnection } from './ssh-session.ts';
 
 const copy = AIHUB_UPGRADE_COPY.fail;

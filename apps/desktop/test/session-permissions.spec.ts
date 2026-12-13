@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/session-permissions.css
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-permissions.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { descriptions, permissionView, postedId } from './permission-views.ts';

@@ -1,7 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { SettingsView, useWorkstationSettings } from '../src/renderer/SettingsView.tsx';
-import { useWorkstationConnections } from '../src/renderer/settings/workstation-connections-client.ts';
-import { ToastHost } from '../src/renderer/ui/index.ts';
+import { useWorkstationConnections } from '@polyforge/ui/settings/read';
+import { ToastHost } from '@polyforge/ui/kit/components';
 // The client's color tokens, so the page looks as in the app (light, or dark under <html data-theme=dark>).
 import '../src/renderer/style.css';
 

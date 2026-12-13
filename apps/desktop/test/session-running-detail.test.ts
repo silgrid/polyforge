@@ -1,8 +1,8 @@
-// carries: apps/desktop/src/renderer/session-running.ts, packages/contract/src/wire/client/wire.ts, packages/session/src/pi-background.ts
+// carries: packages/ui/src/session/session-running.ts, packages/contract/src/wire/client/wire.ts, packages/session/src/pi-background.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BackgroundTask } from '../../../packages/contract/src/index.ts';
-import { mergeLog, runningWork } from '../src/renderer/session-running.ts';
+import { mergeLog, runningWork } from '@polyforge/ui/session/model';
 import { backgroundOutput, backgroundTask, backgroundTranscript } from '../../../packages/contract/src/index.ts';
 
 type Run = { key: string; name: string; args?: Record<string, unknown>; agent?: { status: string; startedAt?: number }; startedAt?: number };
@@ -96,7 +96,7 @@ test('the host\'s log pages, read back from the tail, stitch into the whole log,
   const previous = process.env.HOME;
   process.env.HOME = home;
   try {
-    const { piBackgroundOutput } = await import('../../../packages/session/src/pi-background.ts');
+    const { piBackgroundOutput } = await import('@polyforge/session/service');
     const dir = join(home, '.pi', 'agent', 'polyforge', 'bg-tasks', 'session-1', 'task-1');
     await mkdir(dir, { recursive: true });
     const full = Array.from({ length: 700 }, (_, at) => `第 ${at} 行 构建输出 ✓ ${'é'.repeat(at % 7)}\n`).join('');
@@ -134,7 +134,7 @@ test('the host\'s sub-agent session reads as the drawer\'s profile, tool calls a
   const previous = process.env.HOME;
   process.env.HOME = home;
   try {
-    const { piBackgroundTranscript } = await import('../../../packages/session/src/pi-background.ts');
+    const { piBackgroundTranscript } = await import('@polyforge/session/service');
     const agentId = '6f1d2c3b-0a9e-4c8d-b7a6-5e4f3d2c1b0a';
     const dir = join(home, '.pi', 'agent', 'polyforge', 'subagents', 'session-1', agentId);
     await mkdir(dir, { recursive: true });

@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SessionPanes.tsx, apps/desktop/src/renderer/session-panes.css
+// carries: packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/session-panes.css
 // Shared by session-panes.spec.ts (desktop), mobile-chrome-height.spec.ts and mobile-journey.spec.ts (phones): the
 // session tabs narrower (owner 2026-12-05: one was up to 374 px in a 1700 px window; the short 「你好，帮我查下天气」
 // was the right width). A tab is at most 180 px on a desktop and 140 px on a phone at interface scale 1, and grows with

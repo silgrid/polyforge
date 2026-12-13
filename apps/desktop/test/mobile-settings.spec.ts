@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/ui.tsx, apps/desktop/src/renderer/settings/nav.tsx, apps/desktop/src/renderer/settings/types.ts, apps/desktop/src/renderer/settings-view.css, apps/desktop/src/renderer/settings/inline.tsx, apps/desktop/src/renderer/settings/inline.css, apps/desktop/src/renderer/settings/SettingsInterface.tsx, apps/desktop/src/renderer/mobile-shell.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/test/settings-place-fixture.tsx, apps/desktop/src/renderer/settings/terms.ts, apps/desktop/src/renderer/settings/SettingsRemote.tsx, apps/desktop/src/renderer/settings/SettingsDevices.tsx, apps/desktop/src/renderer/settings/SettingsWorkstations.tsx, apps/desktop/src/renderer/settings/SettingsModels.tsx, apps/desktop/src/renderer/ui/Dialog.tsx
+// carries: apps/desktop/src/renderer/SettingsView.tsx, packages/ui/src/kit/settings/ui.tsx, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/kit/settings/types.ts, apps/desktop/src/renderer/settings-view.css, packages/ui/src/kit/settings/inline.tsx, packages/ui/src/kit/settings/inline.css, apps/desktop/src/renderer/settings/SettingsInterface.tsx, packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/test/settings-place-fixture.tsx, packages/ui/src/kit/settings/terms.ts, apps/desktop/src/renderer/settings/SettingsRemote.tsx, apps/desktop/src/renderer/settings/SettingsDevices.tsx, apps/desktop/src/renderer/settings/SettingsWorkstations.tsx, packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/kit/ui/Dialog.tsx
 // 设置 on a phone: geometry tests run at each width, state-only assertions at 390 (playwright.config.ts); two levels on the whole
 // screen, from the desktop's one navigation table (settings/nav.tsx) — its groups listed, then one page under ← with its
 // title and path. ←, Esc and the phone app's back go up one level and close 设置 from the list; opened at a page, it
@@ -247,7 +247,7 @@ test.describe('in the page, a phone browser', () => {
     await fitsWidth(page);
   });
 
-  test('Harness › Pi on a phone: 环境变量 only says to edit them on a computer, and reads nothing (polyforge#326)', async ({ page }) => {
+  test('Harness › Pi on a phone: 环境变量 only says to edit them on a computer, and reads nothing', async ({ page }) => {
     test.setTimeout(90_000);
     const reads: string[] = [];
     await page.route('**/api/settings/harness-env', route => {
@@ -268,7 +268,7 @@ test.describe('in the page, a phone browser', () => {
     await fitsWidth(page);
   });
 
-  test('Harness › Claude Code on a phone: AGENTS.md only says to edit it on a computer, and reads nothing (polyforge#334)', async ({ page }) => {
+  test('Harness › Claude Code on a phone: AGENTS.md only says to edit it on a computer, and reads nothing', async ({ page }) => {
     test.setTimeout(90_000);
     const reads: string[] = [];
     await page.route('**/api/settings/harness-instructions', route => {

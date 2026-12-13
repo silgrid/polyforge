@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/settings/HarnessInstructions.tsx apps/desktop/src/renderer/settings/SettingsModels.tsx packages/session/src/harness-instructions.ts
+// carries: packages/ui/src/settings/settings/HarnessInstructions.tsx packages/ui/src/settings/settings/SettingsModels.tsx packages/session/src/harness-instructions.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 

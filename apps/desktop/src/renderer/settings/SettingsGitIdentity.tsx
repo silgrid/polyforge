@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText } from '../../../../../packages/contract/src/index.ts';
-import { ConfirmDialog } from '../ui/index.ts';
-import { changeGitIdentity, conditionText, readGitIdentity } from './git-identity-client.ts';
-import type { GitIdentityAction, GitIdentityRule, GitIdentityStatus } from './git-identity-client.ts';
-import { GroupField, InlineAdd, InlineGroup } from './inline.tsx';
-import { usePhone } from '../mobile-shell.ts';
-import { Button, Empty, Help, Icon, LearnMore, PageNotices, ReadState, Section } from './ui.tsx';
+import { ConfirmDialog } from '@polyforge/ui/kit/components';
+import { changeGitIdentity, conditionText, readGitIdentity } from '@polyforge/ui/settings/read';
+import type { GitIdentityAction, GitIdentityRule, GitIdentityStatus } from '@polyforge/ui/settings/read';
+import { GroupField, InlineAdd, InlineGroup } from '@polyforge/ui/kit/components';
+import { usePhone } from '@polyforge/ui/kit/browser';
+import { Button, Empty, Help, Icon, LearnMore, PageNotices, ReadState, Section } from '@polyforge/ui/kit/components';
 import './settings-git-identity.css';
-import { connectionLost } from '../host-login.ts';
-import { useReadAgain } from '../after-outage.ts';
+import { connectionLost } from '@polyforge/ui/kit/browser';
+import { useReadAgain } from '@polyforge/ui/kit/browser';
 
 type Draft = { name: string; email: string };
 type RuleDraft = { remote: string; name: string; email: string };

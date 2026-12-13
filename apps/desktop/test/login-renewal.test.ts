@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PiWeb } from '../src/shared/pi-web.ts';
-import { loginRenewal, renewalText } from '../src/renderer/host-login.ts';
+import { loginRenewal, renewalText } from '@polyforge/ui/kit/browser';
 
 // A lost login (the session cookie expired, the host key rotated) on a request of the page: the station answers 401 from
 // its login check before any route runs (station.ts), a write's with `accepted: false`. The client renews the login once

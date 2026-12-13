@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { onHostNotice } from '../shared/page-stream.ts';
-import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
-import { toast } from './ui/index.ts';
+import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { toast } from '@polyforge/ui/kit/components';
 
 /**
  * Mount once per window. The host's `{type:'host-memory', oomKills}` frame (an OOM kill in its cgroup,

@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/session-view.css
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-view.css
 // On the desktop at 1280 and 1440 px: the turn rail 70% of the 13 px it had, its dots 4 and 7 px (owner 2026-12-04), a marker
 // taking clicks on itself only; the phone's narrower rail (owner 2026-12-05) leaves it as it was (turn-rail.ts).
 import { test } from '@playwright/test';

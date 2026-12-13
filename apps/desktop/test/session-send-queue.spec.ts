@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/SendQueueList.tsx, apps/desktop/src/renderer/send-queue.ts, apps/desktop/src/renderer/pending-send.ts, apps/desktop/src/renderer/session-view.css, apps/desktop/src/shared/pi-web.ts
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SendQueueList.tsx, packages/ui/src/session/send-queue.ts, packages/ui/src/session/pending-send.ts, packages/ui/src/session/session-view.css, apps/desktop/src/shared/pi-web.ts
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page, Request } from '@playwright/test';
 

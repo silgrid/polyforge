@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/session-view.css, apps/desktop/src/renderer/SessionMessage.tsx
+// carries: packages/ui/src/session/session-view.css, packages/ui/src/session/SessionMessage.tsx
 import { expect, test } from '@playwright/test';
 import { copyClearOfText } from './session-quiet.ts';
 

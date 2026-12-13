@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/nav.tsx, apps/desktop/src/renderer/settings/ui.tsx, apps/desktop/src/renderer/settings/SettingsInterface.tsx, apps/desktop/src/renderer/settings-view.css, apps/desktop/src/renderer/settings/inline.css, apps/desktop/src/renderer/client-state.ts
+// carries: apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/kit/settings/ui.tsx, apps/desktop/src/renderer/settings/SettingsInterface.tsx, apps/desktop/src/renderer/settings-view.css, packages/ui/src/kit/settings/inline.css, packages/ui/src/kit/client-state.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { fontSize, fontWeight, screens } from './screens.ts';

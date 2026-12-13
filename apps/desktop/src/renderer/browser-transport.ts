@@ -1,9 +1,10 @@
 import type { Connection, Transport } from '../../../../packages/contract/src/index.ts';
 import { PiWeb } from '../shared/pi-web.ts';
 import { clientApp } from './client-workstations.ts';
-import { loginRenewal, setPageRelogin } from './host-login.ts';
-import type { LoginRenewal } from './host-login.ts';
-import { call, workstationTransport } from './transport.ts';
+import { loginRenewal, setPageRelogin } from '@polyforge/ui/kit/browser';
+import type { LoginRenewal } from '@polyforge/ui/kit/browser';
+import { call } from '@polyforge/ui/kit/browser';
+import { workstationTransport } from './workstation-transport.ts';
 
 export interface BrowserTransport extends Transport {
   readonly origin: string;

@@ -1,7 +1,7 @@
-// carries: apps/desktop/src/renderer/history-cache.ts
+// carries: packages/ui/src/session/history-cache.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cachedHistory, keepHistory } from '../src/renderer/history-cache.ts';
+import { cachedHistory, keepHistory } from '@polyforge/ui/session/model';
 import type { History } from '../../../packages/contract/src/index.ts';
 
 const history = (id: string): History => ({ messages: [{ role: 'user', text: id, entryId: id }], tools: [], entryIds: [id], hasMore: false });

@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/settings/SettingsProjects.tsx, apps/desktop/src/renderer/settings/projects-client.ts, apps/desktop/src/renderer/settings/settings-projects.css, apps/desktop/src/renderer/settings/SettingsPolyforge.tsx, apps/desktop/src/renderer/workflow-install.tsx
+// carries: packages/ui/src/settings/settings/SettingsProjects.tsx, packages/ui/src/settings/settings/projects-client.ts, packages/ui/src/settings/settings/settings-projects.css, apps/desktop/src/renderer/settings/SettingsPolyforge.tsx, apps/desktop/src/renderer/workflow-install.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { aihubRows, aihubTab, goToSettings } from './settings-nav.ts';

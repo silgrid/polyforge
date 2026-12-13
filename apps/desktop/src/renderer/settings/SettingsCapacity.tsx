@@ -1,7 +1,8 @@
-import { memoryText } from '../../shared/workstation-copy.ts';
-import { InlineField } from './inline.tsx';
-import type { SettingsCapacityKey, SettingsViewProps } from './types.ts';
-import { Help, ReadState, Row, Section } from './ui.tsx';
+import { HostSection } from '../pages/ConfigSections.tsx';
+import { memoryText } from '@polyforge/ui/kit/state';
+import { InlineField } from '@polyforge/ui/kit/components';
+import type { SettingsCapacityKey, SettingsViewProps } from '@polyforge/ui/kit/state';
+import { Help, ReadState, Row, Section } from '@polyforge/ui/kit/components';
 
 const fields: Record<SettingsCapacityKey, { label: string; hint: string; integer: boolean }> = {
   max_concurrent_jobs: { label: '同时运行的工单', hint: '整台主机同时运行的工单数上限。', integer: true },
@@ -16,6 +17,7 @@ const fields: Record<SettingsCapacityKey, { label: string; hint: string; integer
 export function HostCapacity({ props }: { props: SettingsViewProps }) {
   const { capacity, onSetHostCapacity } = props;
   return <Section title="运行容量" scope="host" id="capacity">
+    <HostSection />
     {!capacity ? props.settingsLoading ? <ReadState loading what="运行容量" />
       : <Help>{props.issues?.capacity ?? '主机未报告运行容量。'}</Help> : <>
       <Row label="默认值依据">{`本机 ${capacity.cpus} 核、${memoryText(capacity.memoryMiB)}`}</Row>

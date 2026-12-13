@@ -1,4 +1,4 @@
-// carries: apps/station/src/faces/files.ts, apps/desktop/src/renderer/FileExplorer.tsx, apps/desktop/src/renderer/FileView.tsx, apps/desktop/src/renderer/file-explorer.css, apps/desktop/src/renderer/file-view.css, apps/desktop/src/renderer/file-ide-layout.ts, apps/desktop/src/renderer/open-in-files.ts, apps/desktop/src/renderer/sidebar-width.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/client-state.ts, packages/files/src/files.ts
+// carries: apps/station/src/faces/files.ts, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, packages/ui/src/files/file-explorer.css, packages/ui/src/files/file-view.css, packages/ui/src/files/file-ide-layout.ts, packages/ui/src/kit/open-in-files.ts, packages/ui/src/kit/sidebar-width.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/client-state.ts, packages/files/src/files.ts
 // The files panel as an IDE (owner 12-04): a wide panel shows the tree on the left and the open file on the right, a
 // draggable divider between and a tree that hides; a narrow panel and a phone keep one column (the tree a tab). The right
 // panel grows to 60% of the viewport while the conversations keep 340px. The page's 「在文件浏览器里打开」 entry
@@ -17,7 +17,7 @@ import { readSessionFiles } from '../../../packages/files/src/index.ts';
 import { download as transfer } from '../../station/src/faces/files.ts';
 import { pageFailure } from '../../station/src/faces/http.ts';
 import { HttpError } from '../../station/src/http.ts';
-import type { OpenInFilesRequest, OpenInFilesResult } from '../src/renderer/open-in-files.ts';
+import type { OpenInFilesRequest, OpenInFilesResult } from '@polyforge/ui/kit/browser';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
 
@@ -88,7 +88,7 @@ test.beforeAll(async ({}, info) => {
   const probe = resolve('test/open-in-files-probe.tsx');
   await build({ configFile: false, root: resolve('src/renderer'), base: './', logLevel: 'warn', build: { outDir: assets, emptyOutDir: true },
     plugins: [react(), { name: 'open-in-files-probe', enforce: 'pre',
-      resolveId: (id, importer) => id === './open-in-files.ts' && importer?.endsWith('/App.tsx') ? probe : undefined }] });
+      resolveId: (id, importer) => id === '@polyforge/ui/kit/browser' && importer?.endsWith('/App.tsx') ? probe : undefined }] });
   server = createFixture({ assets });
   const fallback = server.listeners('request')[0] as (request: IncomingMessage, response: ServerResponse) => void;
   server.removeListener('request', fallback);

@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/MarkdownDiagram.tsx, apps/desktop/src/renderer/svg-sanitize.ts, apps/desktop/src/renderer/mermaid-render.ts, apps/desktop/src/renderer/elk-unsupported.ts, apps/desktop/src/renderer/markdown-diagram.css, apps/desktop/src/renderer/SafeSessionMarkdown.tsx, apps/desktop/src/renderer/ThemeMenu.tsx
+// carries: packages/ui/src/kit/MarkdownDiagram.tsx, packages/ui/src/kit/svg-sanitize.ts, packages/ui/src/kit/mermaid-render.ts, apps/desktop/src/renderer/elk-unsupported.ts, packages/ui/src/kit/markdown-diagram.css, packages/ui/src/kit/SafeSessionMarkdown.tsx, packages/ui/src/kit/ThemeMenu.tsx
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';

@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Connection } from '../../../packages/contract/src/index.ts';
 import { browserTransport } from '../src/renderer/browser-transport.ts';
-import { call } from '../src/renderer/transport.ts';
-import { SessionPanel } from '../src/renderer/SessionView.tsx';
+import { call } from '@polyforge/ui/kit/browser';
+import { SessionPanel } from '@polyforge/ui/session/pane';
 import '../src/renderer/style.css';
 
 // SessionPanel embedded the way the workflow editor hosts its chat (lanes/D26-dist/SESS/interface.md): inside the

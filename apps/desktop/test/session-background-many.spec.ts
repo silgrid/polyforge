@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/shared/background-store.ts, apps/desktop/src/renderer/session-activity.ts, apps/desktop/src/renderer/SessionRows.tsx, apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/App.tsx, apps/station/src/event-stream.ts, packages/session/src/host.ts, apps/station/src/station.ts
+// carries: packages/ui/src/kit/background-store.ts, packages/ui/src/session/session-activity.ts, packages/ui/src/session/SessionRows.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/station/src/event-stream.ts, packages/session/src/host.ts, apps/station/src/station.ts
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { expect, test } from '@playwright/test';

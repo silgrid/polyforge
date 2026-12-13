@@ -9,16 +9,17 @@ import { Component, useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { hostHolds } from '../../../../../packages/contract/src/index.ts';
 import type { DebugSessionRow, DebugSnapshot } from '../../../../../packages/contract/src/index.ts';
-import { connectionSnapshot } from '../../shared/connection-status.ts';
+import { connectionSnapshot } from '@polyforge/ui/kit/browser';
 import { hostHoldLabels, sessionHoldLabels } from '../../shared/maintenance-holds.ts';
-import { readPageDebug, startVisibilityTracking } from '../../shared/page-debug.ts';
-import type { PageDebug, StreamEnd } from '../../shared/page-debug.ts';
-import { copyText } from '../clipboard.ts';
+import { readPageDebug, startVisibilityTracking } from '@polyforge/ui/kit/browser';
+import type { PageDebug, StreamEnd } from '@polyforge/ui/kit/browser';
+import { copyText } from '@polyforge/ui/kit/browser';
 import { http1Connections, protocolOf } from '../connection-bar-state.ts';
-import { formatBytes, formatDuration } from '../format.ts';
-import { phoneShell } from '../mobile-shell.ts';
-import { usePoll } from '../poll.ts';
-import { Button } from '../ui/index.ts';
+import { formatBytes, formatDuration } from '@polyforge/ui/kit/browser';
+import { phoneShell } from '@polyforge/ui/kit/browser';
+import { pageFetch } from '@polyforge/ui/kit/requests';
+import { usePoll } from '@polyforge/ui/kit/browser';
+import { Button } from '@polyforge/ui/kit/components';
 import { HostResources } from './HostResources.tsx';
 import {
   copyJson, debugIssues, debugPollMs, debugPollTimeoutMs, debugTickMs, debugVerdict, emptyServerReading, hostNow, loopbackHost,
@@ -119,7 +120,7 @@ function Panel({ variant, active, titleOf, versions, onClose, resources }: Debug
     setServer(current => pollStarted(current, started));
     const timeout = AbortSignal.timeout(debugPollTimeoutMs);
     try {
-      const response = await fetch(`/api/workstation/debug${stream ? `?stream=${encodeURIComponent(stream)}` : ''}`,
+      const response = await pageFetch(`/api/workstation/debug${stream ? `?stream=${encodeURIComponent(stream)}` : ''}`,
         { credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: AbortSignal.any([signal, timeout]) });
       const headersAt = Date.now();
       if (!response.ok) {

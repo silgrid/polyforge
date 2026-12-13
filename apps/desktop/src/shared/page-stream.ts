@@ -1,10 +1,7 @@
-import { connectionSnapshot, retryConnections, subscribeConnection } from './connection-status.ts';
-import { probeRequests } from './request-links.ts';
+import { connectionSnapshot, retryConnections, subscribeConnection, probeRequests, notePageStream, noteStreamEnd,
+  type PageStreamDebug, type StreamEnd, validId } from '@polyforge/ui/kit/requests';
 import { errorText } from '../../../../packages/contract/src/index.ts';
 import type { Event } from '../../../../packages/contract/src/index.ts';
-import { notePageStream, noteStreamEnd } from './page-debug.ts';
-import type { PageStreamDebug, StreamEnd } from './page-debug.ts';
-import { validId } from './pi-web.ts';
 import type { PiWeb } from './pi-web.ts';
 import { record, sse } from '../../../../packages/contract/src/index.ts';
 

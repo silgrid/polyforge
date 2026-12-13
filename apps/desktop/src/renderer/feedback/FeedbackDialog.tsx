@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button, Dialog, Field } from '../ui/index.ts';
-import { FeedbackContext } from './context.ts';
-import type { FeedbackSeed } from './context.ts';
-import { copyText } from '../clipboard.ts';
+import { Button, Dialog, Field } from '@polyforge/ui/kit/components';
+import { FeedbackContext } from '@polyforge/ui/kit/browser';
+import type { FeedbackSeed } from '@polyforge/ui/kit/browser';
+import { copyText } from '@polyforge/ui/kit/browser';
 import { FeedbackError, issueLink, readDraft } from './feedback-client.ts';
 import type { FeedbackDraft, FeedbackIssue, FeedbackItem } from './feedback-client.ts';
 import './feedback.css';

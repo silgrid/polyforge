@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { browserPairingAllowed, claimForBrowser, PairingError } from './browser-pairing.ts';
-import { copyText } from './clipboard.ts';
+import { copyText } from '@polyforge/ui/kit/browser';
 import { ShareGlyph } from './InstallGuide.tsx';
 import { appleMobile, browserDeviceName, requestInstallGuide, standalone } from './pwa.ts';
 import { androidApp } from './settings/android-app.ts';
-import { cleartextOrigin } from './settings/devices-client.ts';
-import { Button, useDocumentTheme } from './ui/index.ts';
+import { cleartextOrigin } from '@polyforge/ui/settings/read';
+import { Button, useDocumentTheme } from '@polyforge/ui/kit/components';
 import './pair-landing.css';
 
 /*

@@ -13,7 +13,7 @@ import { createGitHub } from '../../../packages/host/index.ts';
 import { githubPages } from '../../station/src/faces/host.ts';
 import { signedIn } from '../../station/test/faces/host-pages.ts';
 import { HttpError } from '../../station/src/http.ts';
-import { ghRelease } from '../../../packages/host/test/github-fixture.ts';
+import { ghRelease } from '../../../test/ts/github-fixture.mts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture, fixtureAssets } from './fixture.mjs';
 

@@ -7,10 +7,10 @@
 // The list is read again every 5 s while it is open; the button's count every 30 s while the page is shown.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { hostJson } from './host-login.ts';
-import { atPreviewOrigin, previewList } from './preview-link.ts';
-import type { PortOwner, PreviewPort } from './preview-link.ts';
-import { Button, Dialog, toast } from './ui/index.ts';
+import { hostJson } from '@polyforge/ui/kit/browser';
+import { atPreviewOrigin, previewList } from '@polyforge/ui/kit/browser';
+import type { PortOwner, PreviewPort } from '@polyforge/ui/kit/browser';
+import { Button, Dialog, toast } from '@polyforge/ui/kit/components';
 import './preview-dialog.css';
 
 type Read = { ports?: PreviewPort[]; origin?: string | null; error?: string; loading: boolean };

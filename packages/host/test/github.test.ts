@@ -11,7 +11,7 @@ import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createGitHub } from '../src/github.ts';
 import type { GitHubTimeouts } from '../src/github.ts';
-import { ghRelease } from './github-fixture.ts';
+import { ghRelease } from '../../../test/ts/github-fixture.mts';
 
 const fakeGh = fileURLToPath(new URL('../../../apps/station/test/fixtures/gh-fake.sh', import.meta.url));
 type Status = Awaited<ReturnType<ReturnType<typeof createGitHub>['read']>>;

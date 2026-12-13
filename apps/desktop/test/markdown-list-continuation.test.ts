@@ -1,8 +1,8 @@
-// carries: apps/desktop/src/renderer/markdown-list-continuation.ts
+// carries: packages/ui/src/kit/markdown-list-continuation.ts
 // Markdown list continuation in the message boxes, ported case for case from pi-web (lib/markdown-list-continuation.test.mjs).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { getMarkdownListContinuation } from '../src/renderer/markdown-list-continuation.ts';
+import { getMarkdownListContinuation } from '@polyforge/ui/kit/browser';
 
 const timeout = 10_000;
 

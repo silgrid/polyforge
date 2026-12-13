@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { qrPath } from './qr.ts';
+import { qrPath } from '@polyforge/ui/settings/read';
 
 /** A link as a QR code for a phone to scan: black on white in either theme, as cameras read it best. */
 export function QrCode({ value, label, className }: { value: string; label: string; className?: string }) {

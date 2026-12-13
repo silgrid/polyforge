@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/app-shell.css, apps/desktop/src/renderer/desktop-surfaces.css
+// carries: apps/desktop/src/renderer/app-shell.css, packages/ui/src/kit/desktop-surfaces.css
 // The Mac app's inset title bar (app-shell.css): a press in a drag region moves the window and never reaches the page,
 // and a browser has no drag regions, so a spec asks where a press would land instead of clicking.
 import type { Locator, Page } from '@playwright/test';

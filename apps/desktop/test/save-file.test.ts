@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { appSavesFiles, clipboardReadable, readClipboardText, saveFile } from '../src/renderer/save-file.ts';
-import type { AppFileResult, AppFileSource } from '../src/shared/client-app-bridge.ts';
+import { appSavesFiles, clipboardReadable, readClipboardText, saveFile } from '@polyforge/ui/kit/browser';
+import type { AppFileResult, AppFileSource } from '@polyforge/ui/kit/browser';
 
 /** A container with just what saveFile's <a download> uses: the link it appends, clicks and removes. */
 function fakeContainer() {

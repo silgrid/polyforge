@@ -1,11 +1,11 @@
-// carries: apps/desktop/src/renderer/pane-layout.ts, apps/desktop/src/renderer/shell-preferences.ts, apps/desktop/src/renderer/client-state.ts
+// carries: packages/ui/src/session/pane-layout.ts, packages/ui/src/kit/shell-preferences.ts, packages/ui/src/kit/client-state.ts
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { Session } from '../../../packages/contract/src/index.ts';
-import { initialPaneLayout, listPanes, reducePanes, restorePaneLayout, savePaneLayout } from '../src/renderer/pane-layout.ts';
-import { decodeClientState } from '../src/renderer/client-state.ts';
-import { defaultPreferences, fontStackProblem, mergePreferences, rangePreferences, scrollbackProblem, terminalFontFamily, uiScale } from '../src/renderer/shell-preferences.ts';
+import { initialPaneLayout, listPanes, reducePanes, restorePaneLayout, savePaneLayout } from '@polyforge/ui/session/model';
+import { decodeClientState } from '@polyforge/ui/kit/state';
+import { defaultPreferences, fontStackProblem, mergePreferences, rangePreferences, scrollbackProblem, terminalFontFamily, uiScale } from '@polyforge/ui/kit/state';
 
 const row = (id: string): Session => ({ id, title: id, cwd: '/work', harness: 'pi', archived: false, workspace: null, general: false });
 const rows = (...ids: string[]) => new Map(ids.map(id => [id, row(id)]));
@@ -168,7 +168,7 @@ test('界面字号 keeps whole px from 11 to 18 for each kind of screen, 13 on a
 test('every px font size in the renderer styles follows --pf-ui-scale, except the conversation text\'s', () => {
   const root = new URL('../src/renderer/', import.meta.url);
   const conversation = new Set(['session-markdown.css', 'markdown-diagram.css']);
-  const sheets = (readdirSync(root, { recursive: true }) as string[]).filter(name => name.endsWith('.css') && !conversation.has(name));
+  const sheets = styles(root).filter(name => !conversation.has(name.split('/').at(-1)!));
   assert.ok(sheets.length > 40);
   const fixed = sheets.flatMap(name => readFileSync(new URL(name, root), 'utf8').replaceAll('var(--pf-ui-min-font, 0px)', '').split('\n')
     .flatMap((line, index) => !line.includes('var(--pf-chat-font-size') && /(?<![\w-])font(-size)?:[^;]*?(?<![\w.])\d+(\.\d+)?px(?! \* var\(--pf-ui-scale, 1\)\))/.test(line) ? [`${name}:${index + 1}`] : []));
@@ -178,7 +178,7 @@ test('every px font size in the renderer styles follows --pf-ui-scale, except th
 // Fonts as pi-web's (owner 12-04): the system's UI font first, and code in one stack led by the bundled Noto Sans Mono.
 test('the styles take their fonts from style.css: the system font first, code from --pf-font-mono led by Noto Sans Mono', () => {
   const root = new URL('../src/', import.meta.url);
-  const sheets = (readdirSync(root, { recursive: true }) as string[]).filter(name => name.endsWith('.css'));
+  const sheets = styles(root);
   const text = (name: string) => readFileSync(new URL(name, root), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const ui = `-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif`;
   const mono = `'Noto Sans Mono', 'JetBrains Mono', 'Fira Code', 'Consolas', ui-monospace, 'PingFang SC', 'Microsoft YaHei', monospace`;
@@ -237,3 +237,9 @@ test('a terminal draws with the preset\'s font stack, or a valid custom one endi
   assert.equal(scrollbackProblem('100000'), undefined);
   for (const value of ['999', '100001', '1e4', '10,000', ' 5000', '']) assert.equal(scrollbackProblem(value), '请填写 1000–100000 的整数。', value);
 });
+
+function styles(root: URL) {
+  const ui = new URL('../../../packages/ui/src/', import.meta.url);
+  return [root, ui].flatMap(dir => (readdirSync(dir, { recursive: true }) as string[])
+    .filter(name => name.endsWith('.css')).map(name => dir === root ? name : new URL(name, dir).href));
+}

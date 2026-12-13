@@ -4,10 +4,10 @@ import type { CatalogModel, HarnessPicks } from '../../../../packages/contract/s
 import { errorText } from '../../../../packages/contract/src/index.ts';
 import type { JobCandidate, JobDispatchStep, JobDispatchView } from '../../../../packages/contract/src/index.ts';
 import { parseCandidate } from '../../../../packages/contract/src/index.ts';
-import { dateMinute } from './format.ts';
-import { writeRefused } from './host-login.ts';
-import { SessionModelControls } from './SessionModelControls.tsx';
-import type { ModelPickerSource } from './SessionModelControls.tsx';
+import { dateMinute } from '@polyforge/ui/kit/browser';
+import { writeRefused } from '@polyforge/ui/kit/browser';
+import { SessionModelControls } from '@polyforge/ui/session/pane';
+import type { ModelPickerSource } from '@polyforge/ui/session/pane';
 import type { DispatchClient, DispatchModels } from './WorkStepPreview.tsx';
 import { stepLabel } from './WorkStepPreview.tsx';
 import type { RunOverride } from './butler-client.ts';

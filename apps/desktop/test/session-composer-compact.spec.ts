@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/session-view.css, apps/desktop/src/renderer/session-place.ts
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/session-place.ts
 // The composer area made compact (owner 2026-12-03, COMPOSER) on the desktop, with the page at a tailnet name: the place
 // line shows the host's first label, no rule above it, one-line placeholders, 引导 / 排队 / 停止 / 发送 as tall as the
 // textarea's row, flush right and centred (owner 12-06, polyforge#330), and the box at its former height (composer-layout.ts).

@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SubagentWorktree.tsx, apps/desktop/src/renderer/subagent-worktree.css, apps/desktop/src/renderer/SessionRunningDetail.tsx, apps/desktop/src/renderer/SessionTools.tsx, apps/desktop/src/renderer/SessionView.tsx, packages/contract/src/wire/client/contract.ts, packages/contract/src/wire/client/wire.ts, apps/desktop/src/shared/pi-web.ts, apps/desktop/src/shared/workstation.ts
+// carries: packages/ui/src/session/SubagentWorktree.tsx, packages/ui/src/session/subagent-worktree.css, packages/ui/src/session/SessionRunningDetail.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/contract/src/wire/client/contract.ts, packages/contract/src/wire/client/wire.ts, apps/desktop/src/shared/pi-web.ts, apps/desktop/src/shared/workstation.ts
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { runningButton, runningCount, runningList } from './running-popover.ts';

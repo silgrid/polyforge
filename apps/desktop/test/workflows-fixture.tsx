@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { installMobileShell } from '../src/renderer/mobile-shell.ts';
+import { installMobileShell } from '@polyforge/ui/kit/browser';
 import { WorkflowsView } from '../src/renderer/WorkflowsView.tsx';
-import { ToastHost } from '../src/renderer/ui/index.ts';
+import { ToastHost } from '@polyforge/ui/kit/components';
 import '../src/renderer/style.css';
 import '../src/renderer/app-shell.css';
 

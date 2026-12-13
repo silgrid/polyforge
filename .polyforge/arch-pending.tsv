@@ -2,12 +2,6 @@ cycle	workflow	packages/pf-core/src/workflow/load.ts	workitem	packages/workitem/
 cycle	workflow	packages/pf-core/src/workflow/registry.ts	workitem	packages/workitem/src/workflow/candidate.ts
 cycle	workflow	packages/pf-core/test/workflow-funcs.test.ts	workitem	packages/workitem/src/workflow/candidate.ts
 cycle	workitem	packages/workitem/src/jobs/sessionclaim.ts	workflow	packages/pf-core/src/workflow/index.ts
-deep	apps/desktop/test/connection-resume.test.ts	packages/session/src/adapters/types.ts
-deep	apps/desktop/test/fixture.mjs	packages/session/src/live-reply.ts
-deep	apps/desktop/test/github-auth.spec.ts	packages/host/test/github-fixture.ts
-deep	apps/desktop/test/host-cookie-ports.spec.ts	packages/session/src/adapters/types.ts
-deep	apps/desktop/test/model-connections.spec.ts	packages/session/src/harnesses.ts
-deep	apps/desktop/test/session-running-detail.test.ts	packages/session/src/pi-background.ts
 deep	apps/pf/src/kernel/command.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/kernel/flag.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/kernel/run.ts	packages/pf-core/src/gostd/index.ts
@@ -1347,32 +1341,6 @@ http	packages/session/test/observe/terminal_auth_repro.test.ts	node:http
 http	packages/session/test/runtime-spawn/claude-access.native.test.ts	node:http
 http	packages/session/test/workflow-author.test.ts	node:http
 http	packages/workspace/src/workspace-index.ts	node:http
-name	apps/desktop/test/aihub-dashboard.spec.ts	"'a key scoped to one project reads that one, and says so (A3)'"
-name	apps/desktop/test/aihub-dashboard.spec.ts	"'a member of no project: the empty state and 「去设置 › 项目」 (A3, A4)'"
-name	apps/desktop/test/aihub-dashboard.spec.ts	"'a member\\'s first visit opens on 只看我的 and shows no stale machines (B12)'"
-name	apps/desktop/test/aihub-dashboard.spec.ts	"'reads pause while the page is hidden, read at once when it shows, then every 10 s (A7; dev.31: the live parts\\' cadence)'"
-name	apps/desktop/test/aihub-dashboard.spec.ts	"'the old /app/aihub address is the main page now, without a redirect (A1, A9)'"
-name	apps/desktop/test/aihub-dashboard.spec.ts	"'the projects the key reads: all for an admin, one for a scoped key, none for a member of none (A3)'"
-name	apps/desktop/test/aihub-dashboard.spec.ts	"'the rail opens AIHub after 工作流; 运行态势 counts what it can and marks the rest for later, read-only (A1, B2–B5, B8)'"
-name	apps/desktop/test/aihub-dashboard.spec.ts	"'whole-read states: a refused key, an old AIHub, a failed read with 复制详情, then a part that failed (A3, B1)'"
-name	apps/desktop/test/aihub-dashboard.spec.ts	"'「去设置 ›」 opens 设置 where it says: the AIHub, a project, 工作空间, 用户 (A4)'"
-name	apps/desktop/test/aihub-dashboard.spec.ts	"'只看我的: mine only, my queue counted and listed too; the choice is saved (B6 page, B12; v2 §18-Q2)'"
-name	apps/desktop/test/aihub-dashboard.spec.ts	"'执行: running read whole and shown 25 a page; the others 25 a page with the cursor passed back as is; filters and grouping (B1 A6 page, B4)'"
-name	apps/desktop/test/client-state.test.ts	"'the lens: an admin opens on 运维视角, anyone else on 只看我的, until a choice is saved (design v2 §18-Q3, B12)'"
-name	apps/desktop/test/dashboard.test.ts	"'no sentence of the dashboard says 工作站, 客户端, 宿主机 or Cell (v1 §10, B11)'"
-name	apps/desktop/test/dashboard.test.ts	"'the dashboard only reads: no request of its own names a method, none bypasses hostJson (B2)'"
-name	apps/desktop/test/dashboard.test.ts	"'the sub-pages with data: dev.30\\'s four and dev.31\\'s 模型与 harness (v2 §18-Q1, B3)'"
-name	apps/desktop/test/debug-state.test.ts	"'pool: HTTP/1.1 streams of this login plus requests waiting 1 s or more; quiet at 4 and on h2'"
-name	apps/desktop/test/mobile-settings.spec.ts	"'Harness › Claude Code on a phone: AGENTS.md only says to edit it on a computer, and reads nothing (polyforge#334)'"
-name	apps/desktop/test/mobile-settings.spec.ts	"'Harness › Pi on a phone: 环境变量 only says to edit them on a computer, and reads nothing (polyforge#326)'"
-name	apps/desktop/test/settings-devices.spec.ts	"'a phone\\'s own page cannot add another phone (A4) and marks itself; an older host says it cannot pair @host30'"
-name	apps/desktop/test/settings-harness.spec.ts	"'「打开 Harness 设置」 under a Harness that cannot run opens Harness on that one, at its install (S7)'"
-name	apps/desktop/test/ssh-identity.test.ts	"'aihub-targets.json keeps a shared AIHub\\'s SSH target by its address, apart from the hosts\\' targets.json (polyforge#302)'"
-name	apps/desktop/test/work-items.spec.ts	"'工单正文里的票号可点：#123 指本项目、项目#123 指那个项目，点了在工单页打开那张票'"
-name	apps/desktop/test/work-ref.test.ts	"'a bare #123 names the text\\'s project, project#123 its own; punctuation and CJK around them stay text'"
-name	apps/desktop/test/work-ref.test.ts	"'not a reference: a path, an address, an entity, a colour, #0, a number running on, a doubled hash'"
-name	apps/desktop/test/workstation-url.test.ts	"'a link out of a preview the Mac app hands to the system browser: http(s) of another origin, no credentials (PORTS B3)'"
-name	apps/desktop/test/workstation-url.test.ts	"'where a preview window\\'s page may go: another preview, the host\\'s window, the system browser only for a new window it asks for (PORTS B3)'"
 name	apps/pf/test/verbs-config/go-repro.test.ts	"'TestConfigSetWritesPolicyTables (summarize.* are unknown keys, dev.30 D4)'"
 name	apps/pf/test/verbs-config/xval.test.ts	"'G4: `pf config set|unset` writes the recorded bytes and says the recorded text, step by step'"
 name	apps/pf/test/verbs-config/xval.test.ts	"'G4: `pf init` leaves the recorded workspace tree and Cell file, and says the recorded text'"

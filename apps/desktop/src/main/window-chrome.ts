@@ -2,7 +2,8 @@
 // for window.polyforgeClient.windowChrome / setThemeSource, so both agree by construction. The sandboxed preload
 // bundles this module: keep it free of Electron runtime imports.
 import type { BaseWindowConstructorOptions, IpcRenderer } from 'electron';
-import type { ClientAppBridge, WindowChrome } from '../shared/client-app-bridge.ts';
+import type { WindowChrome } from '@polyforge/ui/kit/browser';
+import type { ClientAppBridge } from '../shared/client-app-bridge.ts';
 
 /** The client's window shows this title; neither a page's document.title nor the workstation URL replaces it. */
 export const WINDOW_TITLE = 'Polyforge';

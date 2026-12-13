@@ -2,10 +2,10 @@
 // (window.__openInFiles), so the spec can call the entry as a caller in the page (a session's file link) would.
 import { useEffect } from 'react';
 import type { ProviderProps } from 'react';
-import { OpenInFilesContext as RealContext } from '../src/renderer/open-in-files.ts';
-import type { OpenInFiles } from '../src/renderer/open-in-files.ts';
+import { OpenInFilesContext as RealContext } from '@polyforge/ui/kit/browser';
+import type { OpenInFiles } from '@polyforge/ui/kit/browser';
 
-export * from '../src/renderer/open-in-files.ts';
+export * from '@polyforge/ui/kit/browser';
 
 function Provider({ value, children }: ProviderProps<OpenInFiles | undefined>) {
   useEffect(() => {

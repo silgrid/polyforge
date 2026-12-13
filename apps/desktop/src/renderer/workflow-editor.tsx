@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText } from '../../../../packages/contract/src/index.ts';
-import { connectionLost, HostError, writeRefused } from './host-login.ts';
+import { connectionLost, HostError, writeRefused } from '@polyforge/ui/kit/browser';
 import { onHostNotice } from '../shared/page-stream.ts';
-import { dateMinute } from './format.ts';
-import { ToolCardContext } from './SessionTools.tsx';
-import { Button, ConfirmDialog, EmptyState, ErrorDetail, toast, useClosed } from './ui/index.ts';
+import { dateMinute } from '@polyforge/ui/kit/browser';
+import { ToolCardContext } from '@polyforge/ui/session/pane';
+import { Button, ConfirmDialog, EmptyState, ErrorDetail, toast, useClosed } from '@polyforge/ui/kit/components';
 import { deleteDraft, draftDiff, findings as readFindings, patchDraft, readDraft, simulateDraft, validateDraft } from './workflow-client.ts';
 import type { Draft, FileDiff, Finding } from './workflow-client.ts';
 import { WorkflowDag } from './workflow-dag.tsx';
@@ -13,7 +13,7 @@ import { simulationTrace } from './workflow-model.ts';
 import { DiffView, finalLabel, Findings, LaneDocs, scenarioLabel, StepInspector, TimelineView } from './workflow-parts.tsx';
 import { patchCards } from './workflow-patch.tsx';
 import { SaveReview } from './workflow-save.tsx';
-import { useAfterOutage, useReadAgain } from './after-outage.ts';
+import { useAfterOutage, useReadAgain } from '@polyforge/ui/kit/browser';
 
 /**
  * The editor's chat: App opens the draft's workflow-author session through the shell's session bridge (the host makes it

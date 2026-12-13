@@ -2,7 +2,7 @@
 // machine the AIHub knows, flat, with its slots and whether it takes work; anyone else the machines that run a work item
 // they may read. 「N 张 ›」 shows 执行 narrowed to that machine.
 import type { DashboardMachine, DashboardMachines } from '../../../../../packages/contract/src/index.ts';
-import { laterText, liveUnsupportedText, spanText } from './model.ts';
+import { laterText, liveUnsupportedText, spanText } from '@polyforge/ui/kit/state';
 import { GapNote, Loading, ReadError, SettingsJump } from './parts.tsx';
 import { DashboardReadError, dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
 

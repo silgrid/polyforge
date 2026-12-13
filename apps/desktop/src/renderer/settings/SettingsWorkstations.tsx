@@ -1,20 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Ref } from 'react';
-import type { ClientWorkstation, WorkstationChange, WorkstationStatus } from '../../shared/client-app-bridge.ts';
+import type { WorkstationStatus } from '@polyforge/ui/kit/browser';
+import type { ClientWorkstation, WorkstationChange } from '../../shared/client-app-bridge.ts';
 import { LOCAL_ORIGIN } from '../../shared/local-workstation-bridge.ts';
-import { WORKSTATION_COPY } from '../../shared/workstation-copy.ts';
+import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { keyIssue, nameIssue, parseOrigin } from '../../shared/workstation-install.ts';
 import { clientApp, settle, useClientWorkstations } from '../client-workstations.ts';
 import type { ClientHosts } from '../client-workstations.ts';
-import { phoneShell, usePhone } from '../mobile-shell.ts';
-import { ConfirmActionDialog, useConfirmAction } from '../ui/index.ts';
-import { ErrorDetail } from '../ui/ErrorDetail.tsx';
-import { GroupField, GroupSecret, InlineField, InlineGroup, InlineRefusal, InlineSwitch, useInlineGroup } from './inline.tsx';
+import { phoneShell, usePhone } from '@polyforge/ui/kit/browser';
+import { ConfirmActionDialog, useConfirmAction } from '@polyforge/ui/kit/components';
+import { ErrorDetail } from '@polyforge/ui/kit/components';
+import { GroupField, GroupSecret, InlineField, InlineGroup, InlineRefusal, InlineSwitch, useInlineGroup } from '@polyforge/ui/kit/components';
 import { HostCapacity } from './SettingsCapacity.tsx';
-import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
-import { Button, DangerZone, Empty, Icon, PageHead, PageTabs, Row, Section, StatusBadge, usePageTab, useSettingsAction } from './ui.tsx';
-import type { PageTab } from './ui.tsx';
+import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/kit/state';
+import { Button, DangerZone, Empty, Icon, PageHead, PageTabs, Row, Section, StatusBadge, usePageTab, useSettingsAction } from '@polyforge/ui/kit/components';
+import type { PageTab } from '@polyforge/ui/kit/components';
 
 const { settings: copy, dialog: dialogCopy, menu, err } = WORKSTATION_COPY;
 const statusTones = { online: 'green', offline: 'red', 'host-mismatch': 'amber', unchecked: undefined } as const satisfies

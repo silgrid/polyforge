@@ -1,9 +1,9 @@
-// carries: apps/desktop/src/renderer/file-fuzzy.ts
+// carries: packages/ui/src/session/file-fuzzy.ts
 // The composer's 「@」 file menu (polyforge#286 dev.30 SLASHCMD), ported from pi-web lib/file-fuzzy.ts: where an @ token
 // starts, how the index is ranked and what a chosen entry writes.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildAtInsertText, buildEntriesFromFiles, extractAtQuery, filterFileEntries } from '../src/renderer/file-fuzzy.ts';
+import { buildAtInsertText, buildEntriesFromFiles, extractAtQuery, filterFileEntries } from '@polyforge/ui/session/model';
 
 const timeout = 10_000;
 

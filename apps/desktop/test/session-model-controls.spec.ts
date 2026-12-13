@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SessionModelControls.tsx, apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/useSessionOptions.ts, apps/desktop/src/renderer/session-model-controls.css, packages/contract/src/harness-options.ts
+// carries: packages/ui/src/session/SessionModelControls.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/kit/useSessionOptions.ts, packages/ui/src/session/session-model-controls.css, packages/contract/src/harness-options.ts
 import { test, expect } from '@playwright/test';
 import type { HarnessOptions, HarnessPicks } from '../../../packages/contract/src/index.ts';
 

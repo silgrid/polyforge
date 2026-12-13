@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/mobile-shell.ts, apps/desktop/src/renderer/style.css, apps/desktop/src/renderer/app-shell.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/shared/client-app-bridge.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt, apps/desktop/test/phone-fixture.ts
+// carries: packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/style.css, apps/desktop/src/renderer/app-shell.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/shared/client-app-bridge.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt, apps/desktop/test/phone-fixture.ts
 // The page reaches the screen's bottom edge, once per phone width (playwright.config.ts phone-*): in the Android app the
 // page says it pads its own bottom (the shim's onBottomInset, ShellPolicy.kt), the app lays the WebView under the
 // navigation bar and tells the page its height; in the iPhone app and an installed PWA the home indicator's safe area

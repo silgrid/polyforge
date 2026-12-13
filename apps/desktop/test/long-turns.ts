@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/SessionTools.tsx, apps/desktop/src/renderer/session-turns.ts, apps/desktop/src/renderer/tool-runs.ts
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-turns.ts, packages/ui/src/session/tool-runs.ts
 // Shared by session-long-turn.spec.ts (desktop) and mobile-session-long-turn.spec.ts (phones): turn after turn longer
 // than the history read's tail (50 rows), each with a text reply near its start, a background command's card and a
 // background sub-agent that runs on. Each turn's end reads the history again; a reply of an earlier turn the tail left

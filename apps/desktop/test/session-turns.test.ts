@@ -1,9 +1,9 @@
-// carries: apps/desktop/src/renderer/session-turns.ts
+// carries: packages/ui/src/session/session-turns.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatDuration } from '../src/renderer/format.ts';
-import { layoutTurns, processLabel } from '../src/renderer/session-turns.ts';
-import type { TurnRow } from '../src/renderer/session-turns.ts';
+import { formatDuration } from '@polyforge/ui/kit/browser';
+import { layoutTurns, processLabel } from '@polyforge/ui/session/model';
+import type { TurnRow } from '@polyforge/ui/session/model';
 
 type Row = TurnRow & { id: string };
 const user = (id: string, timestamp?: number): Row => ({ id, role: 'user', timestamp });

@@ -1,8 +1,8 @@
-// carries: apps/desktop/src/renderer/terminal-themes.ts, apps/desktop/src/renderer/workspace-shell.css, apps/desktop/src/renderer/app-shell.css
+// carries: packages/ui/src/kit/terminal-themes.ts, apps/desktop/src/renderer/workspace-shell.css, apps/desktop/src/renderer/app-shell.css
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { ansiKeys, followPalette, terminalPanelStyle, terminalTheme, terminalThemeChoices, terminalThemes } from '../src/renderer/terminal-themes.ts';
+import { ansiKeys, followPalette, terminalPanelStyle, terminalTheme, terminalThemeChoices, terminalThemes } from '@polyforge/ui/kit/state';
 
 const hex = /^#[0-9a-f]{6}([0-9a-f]{2})?$/;
 

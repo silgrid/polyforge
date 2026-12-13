@@ -9,12 +9,12 @@ import { PairLanding, pairingPath, takePairingFragment } from './PairLanding.tsx
 import { browserTransport } from './browser-transport.ts';
 import { ConnectionBar } from './ConnectionBar.tsx';
 import { LoginRenewal } from './LoginRenewal.tsx';
-import { installMobileShell } from './mobile-shell.ts';
+import { installMobileShell } from '@polyforge/ui/kit/browser';
 import { captureInstallPrompt, followThemeColor, inAppShell, registerAppWorker, standalone, takeInstallGuide } from './pwa.ts';
 import { PwaSignIn } from './PwaSignIn.tsx';
-import { applyWindowChrome, ToastHost } from './ui/index.ts';
+import { applyWindowChrome, ToastHost } from '@polyforge/ui/kit/components';
 import './style.css';
-import './desktop-surfaces.css';
+import '@polyforge/ui/kit/components';
 
 applyWindowChrome();
 // A phone app's shell (Android, iPhone): <html data-shell>, its back gesture and the soft keyboard (mobile-shell.ts).

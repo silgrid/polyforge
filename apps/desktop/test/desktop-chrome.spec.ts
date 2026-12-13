@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/desktop-surfaces.css, apps/desktop/src/renderer/settings-view.css, apps/desktop/src/renderer/ui/window-chrome.ts, apps/desktop/src/renderer/ui/theme.ts, apps/desktop/src/renderer/main.tsx, apps/desktop/src/renderer/style.css, apps/desktop/src/renderer/app-shell.css, apps/desktop/src/renderer/client-state.ts, apps/desktop/src/shared/client-app-bridge.ts, apps/desktop/src/renderer/ThemeMenu.tsx, apps/desktop/src/renderer/SessionRows.tsx
+// carries: packages/ui/src/kit/desktop-surfaces.css, apps/desktop/src/renderer/settings-view.css, packages/ui/src/kit/ui/window-chrome.ts, packages/ui/src/kit/ui/theme.ts, apps/desktop/src/renderer/main.tsx, apps/desktop/src/renderer/style.css, apps/desktop/src/renderer/app-shell.css, packages/ui/src/kit/client-state.ts, apps/desktop/src/shared/client-app-bridge.ts, packages/ui/src/kit/ThemeMenu.tsx, packages/ui/src/session/SessionRows.tsx
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { themeButton } from './theme-mist-fixture.ts';

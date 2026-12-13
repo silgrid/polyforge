@@ -1,10 +1,11 @@
-// carries: packages/contract/src/wire/client/workspace-wire.ts, apps/desktop/src/shared/pi-web.ts, apps/desktop/src/shared/workstation.ts, apps/desktop/src/renderer/transport.ts
+// carries: packages/contract/src/wire/client/workspace-wire.ts, apps/desktop/src/shared/pi-web.ts, apps/desktop/src/shared/workstation.ts, packages/ui/src/kit/transport.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { HostUnavailable } from '../../../packages/contract/src/index.ts';
 import type { Connection } from '../../../packages/contract/src/index.ts';
 import { PiWeb } from '../src/shared/pi-web.ts';
-import { call, workstationTransport } from '../src/renderer/transport.ts';
+import { call } from '@polyforge/ui/kit/browser';
+import { workstationTransport } from '../src/renderer/workstation-transport.ts';
 import { bindingResult, initResult, projectCandidates, workspaceIndex } from '../../../packages/contract/src/index.ts';
 import { Workstation } from '../src/shared/workstation.ts';
 

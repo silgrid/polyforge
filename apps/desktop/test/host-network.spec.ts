@@ -1,8 +1,8 @@
-// carries: apps/desktop/src/renderer/settings/SettingsWorkstations.tsx, apps/desktop/src/renderer/client-workstations.ts, apps/desktop/src/shared/workstation-copy.ts
+// carries: apps/desktop/src/renderer/settings/SettingsWorkstations.tsx, apps/desktop/src/renderer/client-workstations.ts, packages/ui/src/kit/workstation-copy.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { goToSettings, hostTab } from './settings-nav.ts';
-import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
+import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 
 // Settings → 主机's 网络 block of a remote host, against a fake host list in the page (polyforgeClient.workstations).
 // Every call is recorded; a test queues the next results through window.__fakeResults (an array is used up one call

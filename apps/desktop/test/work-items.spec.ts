@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/WorkItemsView.tsx, apps/desktop/src/renderer/feedback/context.ts, apps/desktop/src/renderer/work-items-view.css, apps/desktop/src/renderer/WorkStepPreview.tsx, apps/desktop/src/renderer/work-step-preview.css, apps/desktop/src/renderer/RunPane.tsx, apps/desktop/src/renderer/RunFlyout.tsx, apps/desktop/src/renderer/StepSettings.tsx, apps/desktop/src/renderer/jobs-pane.css, apps/desktop/src/renderer/MemoryView.tsx, apps/desktop/src/renderer/memory-view.css, apps/desktop/src/renderer/ScopePicker.tsx, apps/desktop/src/renderer/scope-picker.css, apps/desktop/src/renderer/ReadFailure.tsx, apps/desktop/src/renderer/read-failure.css, apps/desktop/src/renderer/markdown-list-continuation.ts, apps/desktop/src/renderer/mobile-shell.ts, apps/desktop/src/renderer/WorkItemParts.tsx
+// carries: apps/desktop/src/renderer/WorkItemsView.tsx, packages/ui/src/workitem/WorkDetails.tsx, packages/ui/src/kit/feedback/context.ts, apps/desktop/src/renderer/work-items-view.css, apps/desktop/src/renderer/WorkStepPreview.tsx, apps/desktop/src/renderer/work-step-preview.css, apps/desktop/src/renderer/RunPane.tsx, apps/desktop/src/renderer/RunFlyout.tsx, apps/desktop/src/renderer/StepSettings.tsx, apps/desktop/src/renderer/jobs-pane.css, packages/ui/src/memory/MemoryView.tsx, packages/ui/src/memory/memory-view.css, packages/ui/src/kit/ScopePicker.tsx, packages/ui/src/kit/scope-picker.css, packages/ui/src/kit/ReadFailure.tsx, packages/ui/src/kit/read-failure.css, packages/ui/src/kit/markdown-list-continuation.ts, packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/WorkItemParts.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { expectSettingsPage, goToSettings } from './settings-nav.ts';
@@ -2580,7 +2580,7 @@ test('工单正文按 Markdown 显示：真实工单的标题、表格、SVG 图
   await expect(body.getByRole('button', { name: /展开全文|收起正文/ })).toHaveCount(0);
 });
 
-test('工单正文里的票号可点：#123 指本项目、项目#123 指那个项目，点了在工单页打开那张票', async ({ page }) => {
+test('工单正文里的票号可点：裸票号指本项目、带项目前缀的指那个项目，点了在工单页打开那张票', async ({ page }) => {
   const { requests } = await mock(page, { bodies: {
     wi_280: '依赖：先做 #286，再核对 sandbox#285；#343 已在别处。链接里的 [#284](https://example.com/284) 和 `#284` 不算。',
   } });

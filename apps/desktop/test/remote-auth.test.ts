@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AuthNetworkError, authFailure, failureStatus, networkErrorKind, probe, signIn } from '../src/main/remote-auth.ts';
 import type { AuthRequest } from '../src/main/remote-auth.ts';
-import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
+import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 
 const { fail } = WORKSTATION_COPY;
 type Call = Parameters<AuthRequest>[0];

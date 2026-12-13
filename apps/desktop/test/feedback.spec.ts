@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/feedback/*, apps/desktop/src/renderer/settings/SettingsFeedback.tsx, apps/desktop/src/renderer/settings/nav.tsx, apps/desktop/src/renderer/ui/ErrorDetail.tsx, apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/App.tsx, packages/host/src/feedback.ts
+// carries: apps/desktop/src/renderer/feedback/*, apps/desktop/src/renderer/settings/SettingsFeedback.tsx, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/kit/ui/ErrorDetail.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/host/src/feedback.ts
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, readFileSync } from 'node:fs';

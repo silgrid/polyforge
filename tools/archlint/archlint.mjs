@@ -21,7 +21,7 @@ function named(file, name) {
   if (id.test(name)) note('name', file, JSON.stringify(name));
 }
 
-function checkEdge(file, path, go = false) {
+function checkEdge(file, path, go = false, spec = '') {
   const from = canonical(file), to = canonical(path);
   const a = moduleOf(file), b = moduleOf(path);
   if (!rules.has(a)) return;
@@ -34,7 +34,10 @@ function checkEdge(file, path, go = false) {
   if (model && ['service', 'store'].includes(part(to))) note('model', from, to);
   if (part(from) === 'store' && part(to) === 'service') note('store', from, to);
   if (!b || b === 'repo') return;
-  if (!go && root(from) !== root(to) && to.startsWith('packages/') && !/^packages\/[^/]+\/(?:src\/)?index\.[cm]?[jt]sx?$/.test(to)) {
+  const sub = /^@polyforge\/ui\/([a-z-]+(?:\/[a-z-]+)*)$/.exec(spec)?.[1];
+  const uiEntry = sub && b === `ui-${sub.split('/')[0]}` && names.get(spec) === `./src/${sub}/index.ts`
+    && to === `packages/ui/src/${sub}/index.ts` && files.has(to);
+  if (!go && !uiEntry && root(from) !== root(to) && to.startsWith('packages/') && !/^packages\/[^/]+\/(?:src\/)?index\.[cm]?[jt]sx?$/.test(to)) {
     note('deep', from, to);
   }
   if (a === b) return;
@@ -78,7 +81,7 @@ function scanScript(file, text) {
       if (spec === '@polyforge/pf-core' && ts.isImportTypeNode(node) && node.qualifier) {
         spec += '/' + node.qualifier.getText(source).split('.')[0];
       }
-      checkEdge(file, resolveImport(file, spec, names, files) ?? spec);
+      checkEdge(file, resolveImport(file, spec, names, files) ?? spec, false, spec);
     }
     ts.forEachChild(node, visit);
   }

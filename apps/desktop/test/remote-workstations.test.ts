@@ -9,7 +9,7 @@ import {
   LAST_WORKSTATION_FILE, REMOTE_KEYS_DIR, REMOTE_LIST_FILE, RemoteWorkstations,
 } from '../src/main/remote-workstations.ts';
 import type { StoreFs } from '../src/main/remote-workstations.ts';
-import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
+import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 
 const { err } = WORKSTATION_COPY;
 const profile = () => mkdtemp(join(tmpdir(), 'remote-workstations-'));

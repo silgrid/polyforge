@@ -1,8 +1,8 @@
-// carries: apps/desktop/src/renderer/settings/SettingsDevices.tsx, apps/desktop/src/renderer/settings/devices-client.ts, apps/desktop/src/renderer/settings/android-app.ts, apps/desktop/src/renderer/settings/settings-devices.css, apps/desktop/src/renderer/PairLanding.tsx, apps/desktop/src/renderer/pair-landing.css, apps/desktop/src/renderer/main.tsx, apps/desktop/src/renderer/SettingsView.tsx
+// carries: apps/desktop/src/renderer/settings/SettingsDevices.tsx, packages/ui/src/settings/settings/devices-client.ts, apps/desktop/src/renderer/settings/android-app.ts, apps/desktop/src/renderer/settings/settings-devices.css, apps/desktop/src/renderer/PairLanding.tsx, apps/desktop/src/renderer/pair-landing.css, apps/desktop/src/renderer/main.tsx, apps/desktop/src/renderer/SettingsView.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route, TestInfo } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';
-import { qrPath } from '../src/renderer/settings/qr.ts';
+import { qrPath } from '@polyforge/ui/settings/read';
 
 // 设置 › 主机 › 对外访问 › 手机 against a stand-in for the station's device routes
 // (packages/identity/src/devices.ts, whose own tests cover the rules): the pairing QR code drawn with uqr, its countdown and expiry, 重新生成
@@ -279,7 +279,7 @@ test('over cleartext HTTP the code says a phone browser cannot use it (only the 
   await expect(panel(page).getByRole('note')).toContainText('手机浏览器不能用此码登录（只有安卓 App 可以）：要用 iPhone 或手机浏览器，请用主机的 ts.net 地址打开此页，再重新生成。');
 });
 
-test('a phone\'s own page cannot add another phone (A4) and marks itself; an older host says it cannot pair @host30', async ({ page }, testInfo) => {
+test('a phone\'s own page cannot add another phone and marks itself; an older host says it cannot pair @host30', async ({ page }, testInfo) => {
   await open(page, { canPair: false, devices: [row('0011223344556677', 'Galaxy S24', { current: true })] });
   await expect(block(page).getByRole('button', { name: '添加手机' })).toHaveCount(0);
   await expect(block(page).getByRole('note')).toHaveText('只有用主机密钥登录的页面能添加手机；手机上的页面不能再添加别的设备。');

@@ -2,11 +2,11 @@
 import { createContext, useContext } from 'react';
 import type { ReactNode } from 'react';
 import type { DashboardGap, Row } from '../../../../../packages/contract/src/index.ts';
-import { usePhone } from '../mobile-shell.ts';
-import { FailureReason } from '../ReadFailure.tsx';
-import type { SettingsPage, SettingsTarget } from '../settings/types.ts';
-import { Button, ErrorDetail } from '../ui/index.ts';
-import { itemNumber, itemTitle } from './model.ts';
+import { usePhone } from '@polyforge/ui/kit/browser';
+import { FailureReason } from '@polyforge/ui/kit/components';
+import type { SettingsPage, SettingsTarget } from '@polyforge/ui/kit/state';
+import { Button, ErrorDetail } from '@polyforge/ui/kit/components';
+import { itemNumber, itemTitle } from '@polyforge/ui/kit/state';
 import type { DashboardReadError } from './reads.ts';
 
 /** Where a 「去设置 ›」 goes (v1 §8, v2 §10): the selected AIHub's connection or key, a project, 工作空间, 用户. */

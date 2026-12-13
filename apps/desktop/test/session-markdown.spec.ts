@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SafeSessionMarkdown.tsx, apps/desktop/src/renderer/session-markdown.css, apps/desktop/src/renderer/code-highlight.ts, apps/desktop/src/renderer/code-highlight.css
+// carries: packages/ui/src/kit/SafeSessionMarkdown.tsx, packages/ui/src/kit/session-markdown.css, packages/ui/src/kit/code-highlight.ts, packages/ui/src/kit/code-highlight.css
 import { expect, test } from '@playwright/test';
 
 // A reply's fenced code is coloured by its language through the shared highlighter (refractor); unknown languages stay plain.

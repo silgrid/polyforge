@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/mobile-shell.ts, apps/desktop/src/renderer/host-login.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/app-shell.css, apps/desktop/src/renderer/memory-view.css, apps/desktop/src/shared/client-app-bridge.ts, apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift
+// carries: packages/ui/src/kit/mobile-shell.ts, packages/ui/src/kit/host-login.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, packages/ui/src/memory/memory-view.css, apps/desktop/src/shared/client-app-bridge.ts, apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift
 // The host page in the iPhone app (plan-ios §3; IOS1's shell, V/ios), at the iPhone widths 390 (iPhone 15/16) and 430
 // (Pro Max). The bridge is the app's own document-start shim, read from V/ios Bridge.swift, over a fake
 // `webkit.messageHandlers.polyforgeIOS` (the WKScriptMessageHandlerWithReply); `swipe` is the app's left-edge swipe

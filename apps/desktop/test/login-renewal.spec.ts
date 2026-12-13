@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/host-login.ts, apps/desktop/src/renderer/LoginRenewal.tsx, apps/desktop/src/renderer/browser-transport.ts, apps/desktop/src/shared/pi-web.ts, apps/desktop/src/shared/workstation.ts, apps/desktop/src/renderer/JobsPane.tsx
+// carries: packages/ui/src/kit/host-login.ts, apps/desktop/src/renderer/LoginRenewal.tsx, apps/desktop/src/renderer/browser-transport.ts, apps/desktop/src/shared/pi-web.ts, apps/desktop/src/shared/workstation.ts, apps/desktop/src/renderer/JobsPane.tsx
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 

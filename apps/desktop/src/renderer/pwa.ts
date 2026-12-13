@@ -4,8 +4,8 @@
 // display-mode detection, the service worker's registration (the host serves /app/sw.js, station/src/
 // app-worker.ts), Android Chrome's install prompt, the browser's name for the device list, and the status bar colour.
 import type { ClientAppBridge } from '../shared/client-app-bridge.ts';
-import { phoneShell } from './mobile-shell.ts';
-import type { Theme } from './ui/theme.ts';
+import { phoneShell } from '@polyforge/ui/kit/browser';
+import type { Theme } from '@polyforge/ui/kit/theme';
 
 const bridge = () => (window as Window & { polyforgeClient?: Partial<ClientAppBridge> }).polyforgeClient;
 

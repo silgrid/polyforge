@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/FileView.tsx, apps/desktop/src/renderer/ImageZoom.tsx, apps/desktop/src/renderer/file-view.css, apps/desktop/src/renderer/file-types.ts, apps/desktop/src/renderer/code-highlight.ts, apps/desktop/src/renderer/code-highlight.css, apps/desktop/src/renderer/MarkdownDiagram.tsx, apps/desktop/src/renderer/svg-sanitize.ts
+// carries: packages/ui/src/files/FileView.tsx, packages/ui/src/kit/ImageZoom.tsx, packages/ui/src/files/file-view.css, packages/ui/src/files/file-types.ts, packages/ui/src/kit/code-highlight.ts, packages/ui/src/kit/code-highlight.css, packages/ui/src/kit/MarkdownDiagram.tsx, packages/ui/src/kit/svg-sanitize.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { file, image, listing, preview, routeFiles } from './file-explorer-fixture.ts';

@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/ImageZoom.tsx, apps/desktop/src/renderer/image-zoom.ts, apps/desktop/src/renderer/image-zoom.css, apps/desktop/src/renderer/MarkdownDiagram.tsx, apps/desktop/src/renderer/markdown-diagram.css, apps/desktop/src/renderer/svg-sanitize.ts, apps/desktop/src/renderer/mermaid-render.ts
+// carries: packages/ui/src/kit/ImageZoom.tsx, packages/ui/src/kit/image-zoom.ts, packages/ui/src/kit/image-zoom.css, packages/ui/src/kit/MarkdownDiagram.tsx, packages/ui/src/kit/markdown-diagram.css, packages/ui/src/kit/svg-sanitize.ts, packages/ui/src/kit/mermaid-render.ts
 // A reply's ```svg and ```mermaid pictures zoom (owner 2026-12-05), on a desktop at 1280: a click (or Enter) on the
 // picture opens it in the image zoom, the whole window wide however small it is; it is the sanitised SVG itself, drawn
 // again at every zoom (a vector edge stays one or two pixels wide), never a bitmap; the wheel zooms around the

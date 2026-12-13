@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Connection } from '../../../packages/contract/src/index.ts';
 import { browserTransport } from '../src/renderer/browser-transport.ts';
-import { call } from '../src/renderer/transport.ts';
-import { emptyComposer, SessionView, toggleReference } from '../src/renderer/SessionView.tsx';
-import type { ComposerState } from '../src/renderer/SessionView.tsx';
+import { call } from '@polyforge/ui/kit/browser';
+import { emptyComposer, SessionView, toggleReference } from '@polyforge/ui/session/pane';
+import type { ComposerState } from '@polyforge/ui/session/pane';
 import '../src/renderer/style.css';
 
 // Mounts one SessionView with the props App.tsx passes, so they can be exercised without the shell.
