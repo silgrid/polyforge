@@ -539,7 +539,8 @@ func (d *driveEnv) stepPrompt(act planAction) {
 		os.Exit(101)
 	}
 	if d.sessionHandoff(act) != 0 {
-		emitAssistantTurn(d, "", "handoff failed")
+		// A tool refusal ends this turn without a handoff, not with a provider error.
+		emitAssistantTurn(d, "handoff failed", "")
 	}
 	if act.Crash == "after" {
 		os.Exit(101)
