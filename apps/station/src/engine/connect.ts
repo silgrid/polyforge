@@ -86,10 +86,11 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     laneOf: (p, name) => headers.get(p)?.find(row => row.lane === name) ?? null,
     lanesOf: p => headers.get(p) ?? [], claimRepoNames: async (_, project) => (await projectRepos(project)).map(repo => repo.name),
     jobHeld: wi => held().some(run => run.wi === wi), log, roundHub: client });
-  const harnessRoot = cfg.harnessRoot || cfg.dataDir;
+  const stepAgent = { harnessRoot: cfg.harnessRoot || cfg.dataDir,
+    operatorAgentDir: cfg.operatorAgentDir, operatorAgentDirExplicit: cfg.operatorAgentDirExplicit };
   const tasks = newTaskManager(analysis, { store: new TaskStore(cfg.dataDir),
     runner: new ExecRunner({ piBin: cfg.piBin, claudeBin: () => c.live.getClaudeBin(), claudeConfigDir: claudeConfigDir(),
-      piAgentDir: stepAgentDir({ harnessRoot }), daemonID: machine, socketPath: cfg.socketPath, hub, tokens,
+      piAgentDir: stepAgentDir(stepAgent), daemonID: machine, socketPath: cfg.socketPath, hub, tokens,
       envSecrets: () => [c.core.effectiveKey], baseEnv: () => opts.env, piEnv: () => opts.piEnv?.() ?? {} }),
     resolve: async project => {
       const { list } = taskModels(loadWorkspaceYAML(workspace(project)), project, c.live.getStepTiers());
@@ -150,10 +151,13 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     const holder = await client.sessionVerify(wi, id);
     return holder.matches && holder.status === 'paused' && !holder.clean_pause;
   }
-  async function progress(run: Run) {
+  async function progress(run: Run, draftReason?: string) {
     const id = claims.sessionID(run.wi);
     if (!id) return;
-    if (run.status === 'active') {
+    if (draftReason) {
+      await client.sessionEnd(run.wi, { session_id: id, status: 'draft', note: draftReason });
+      claims.forget(run.wi);
+    } else if (run.status === 'active') {
       if (guard.ledger(run.wi).at(-1)?.change.kind === 'run.resumed') {
         const holder = await verifyHolder(run.wi, id);
         if (holder.status === 'paused') await client.sessionAttach(run.wi, { work_item_id: run.wi, session_id: id, machine_id: machine });
@@ -183,6 +187,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     station.sources.progress(hub, run.wi, { step: run.step, round: run.round, status: run.status });
   }
   const tools = runTools({ root, hub, guard, sessions, mailbox, snapshot: claims.snapshot, pin: claims.pin,
+    canReclaim: async wi => !claims.sessionID(wi) && (await client.getWorkItem(wi)).status === 'ready',
     async claim(wi, signal) {
       const submission = awaitingButler.get(wi);
       awaitingButler.delete(wi);
@@ -201,7 +206,8 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     dispatch(wi, step, round) {
       const token = tokens.mint({ cell: hub, kind: 'step', wi, step, round, spawnN: guard.get(wi).seq, project: guard.get(wi).lane.project });
       const window = cfg.supervision.toolWindowMs;
-      return { env: { PF_DAEMON_ID: machine, PF_DAEMON_SOCKET: cfg.socketPath, PF_STEP_TOKEN: token,
+      return { language: c.live.getAgentLanguage(), stepAgent, stationPath: opts.env.PATH, commandPath: c.core.commandPath,
+        env: { PF_DAEMON_ID: machine, PF_DAEMON_SOCKET: cfg.socketPath, PF_STEP_TOKEN: token,
         ...(window > 0 && { PF_TOOL_WINDOW_MS: String(window) }) },
         bind: id => tokens.bindSession(token, id), revoke: () => tokens.revoke(token) };
     },
@@ -326,7 +332,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     }
     await manual.load();
     await catalogue();
-    await syncStepAgentDir({ harnessRoot, operatorAgentDir: cfg.operatorAgentDir, operatorAgentDirExplicit: cfg.operatorAgentDirExplicit });
+    await syncStepAgentDir(stepAgent);
     await analysis.load();
     await tasks.recover();
     await manual.reconcile(checks.manualGone);
@@ -349,7 +355,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     await Promise.all([analysis.close(), guard.close(), queries]);
   }
   function activityRows() {
-    return guard.list().filter(run => active(run) || run.status === 'needs_owner').map(run => {
+    return guard.list().filter(run => active(run) || run.awaiting === 'owner').map(run => {
       const session = run.session ? sessions.store.sessions.get(run.session) : undefined;
       const model = session?.requested?.model;
       const started = run.session && guard.ledger(run.wi).findLast(({ change }) =>

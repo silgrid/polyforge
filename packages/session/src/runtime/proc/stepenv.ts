@@ -181,7 +181,7 @@ export function stepEnvVars(e: StepEnv): Record<string, string> {
  * "" when commandPath is unset, else pfDir, the harness binary's directory (harnessDir) and
  * commandPath, each entry once. `path` is the PATH harnessBin resolves on (the station's own).
  */
-export async function stepPath(e: StepEnv, harnessBin: string, path?: string): Promise<string> {
+export async function stepPath(e: Pick<StepEnv, 'pfDir' | 'commandPath'>, harnessBin: string, path?: string): Promise<string> {
   if (e.commandPath === '') return '';
   return joinPath(e.pfDir, await harnessDir(harnessBin, path), e.commandPath);
 }

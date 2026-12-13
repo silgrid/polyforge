@@ -15,20 +15,20 @@ async function fixture(t: TestContext) {
     stop: async () => {}, message: async () => undefined, pendingwrites: { enqueue: async () => {} } });
   t.after(async () => { await guard.close(); rmSync(dir, { recursive: true, force: true }); });
   const claims = new Set<string>();
-  const answers = new Map<string, boolean | Error>();
+  const answers = new Map<string, boolean | Error | { matches: boolean; status: string }>();
   const check = revalidation({ root, guard, log() {},
     claims: { sessionID: wi => claims.has(wi) ? wi : undefined, forget: wi => { claims.delete(wi); } },
     async verify(wi) {
       const answer = answers.get(wi);
       if (answer instanceof Error) throw answer;
-      return { matches: answer ?? true };
+      return typeof answer === 'object' ? answer : { matches: answer ?? true, status: 'running' };
     },
   });
   async function open(wi: string) {
     claims.add(wi);
     mkdirSync(join(dir, 'git', `${wi}.git`), { recursive: true });
     slots.tryAcquire('job', `local/${wi}`);
-    await guard.open(wi, { project: 'project', header: { lane: 'lane', steps: [] } }, {});
+    await guard.open(wi, { project: 'project', header: { lane: 'lane', steps: [{ id: 'work', run: 'session' }] } }, {});
   }
   return { root, dir, slots, guard, claims, answers, check, open };
 }
@@ -59,6 +59,27 @@ test('only a typed missing ticket is gone; an outage does not mask another relea
   }
   answers.clear();
   assert.equal(await check.verify(['wi_keep']), 0);
+});
+
+test('only a confirmed return to draft or resubmission preserves a released replan locally', async t => {
+  const { check, open, guard, answers, claims } = await fixture(t);
+  for (const status of ['draft', 'ready', 'running']) {
+    const wi = `wi_${status}`;
+    await open(wi);
+    await guard.apply(wi, { kind: 'decision', action: 'park', target: 'work', why: 'replan: new goal' }, guard.get(wi));
+    await guard.settings(wi, () => ({ settings: {}, result: null }));
+    const before = guard.ledger(wi);
+    answers.set(wi, { matches: false, status });
+    const replaced = status === 'running';
+    assert.equal(await check.verify([wi], true), replaced ? 1 : 0);
+    assert.equal(claims.has(wi), false);
+    assert.equal(check.released(wi).known, replaced);
+    if (!replaced) assert.deepEqual(guard.ledger(wi), before);
+  }
+  await open('wi_paused');
+  await guard.apply('wi_paused', { kind: 'decision', action: 'park', why: 'owner choice' }, guard.get('wi_paused'));
+  answers.set('wi_paused', { matches: false, status: 'ready' });
+  assert.equal(await check.verify(['wi_paused'], true), 1);
 });
 
 test('loss of a session is not reported as a missing ticket', async t => {

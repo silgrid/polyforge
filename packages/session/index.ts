@@ -1,8 +1,8 @@
 import { mkdir } from 'node:fs/promises';
-import { commitTrailer, linkStepTMP, stepTMPDir, stepTMPLink } from './src/runtime/proc/index.ts';
+import { cleanup, cleanupBoundMs, commitTrailer, harnessDir, linkStepTMP, stepPath, stepTMPDir, stepTMPLink } from './src/runtime/proc/index.ts';
 import { claudeStepEnv } from '@polyforge/contract/host';
 import { claudeBashTimeoutEnv, readClaudeSettingsEnv, claudeConfigDir, nodeCompileCacheDir,
-  refreshStepAgentDir, stepAgentDir, type StepAgentConfig } from './src/runtime/spawn/index.ts';
+  refreshStepAgentDir, stepAgentDir } from './src/runtime/spawn/index.ts';
 import { PfError } from '@polyforge/kernel';
 import { object, type BackgroundTask } from '@polyforge/contract';
 import { SessionHost } from './src/host.ts';
@@ -74,7 +74,6 @@ export type SessionOptions = {
   workspace: string | (() => string);
   adapters: Record<Harness, Adapter>;
   stepAdapters?: Partial<Record<Harness, Adapter>>;
-  stepAgent?: StepAgentConfig;
   limits?: TurnLimits | ((id: string) => TurnLimits);
   workspaceFor?(session: Session): string;
   onKilled?(): void;
@@ -96,6 +95,13 @@ function refusal(error: unknown): never {
 
 function settled(event: Record<string, unknown>) {
   return event.type === 'prompt_done' || event.type === 'agent_settled';
+}
+
+export async function cleanupDispatch(wiID: string, env: Dispatch['env']) {
+  const { PF_DAEMON_ID: daemonID, PF_STEP_TOKEN: stepToken } = env;
+  if (!wiID || !daemonID || !stepToken) return;
+  const { err } = await cleanup({ wiID, daemonID, stepToken }, cleanupBoundMs);
+  if (err) throw err;
 }
 
 export function sessions(options: SessionOptions) {
@@ -153,9 +159,15 @@ export function sessions(options: SessionOptions) {
         await mkdir(tmp, { recursive: true });
         env.TMPDIR = await linkStepTMP(profile.capsuleDir) ? stepTMPLink(profile.capsuleDir) : tmp;
       }
+      const { commandPath, stationPath, stepAgent } = profile;
+      if (commandPath) {
+        const pfDir = await harnessDir('pf', stationPath);
+        const binary = (await adapter.taskLaunch?.())?.binary ?? item.harness;
+        env.PATH = await stepPath({ commandPath, pfDir }, binary, stationPath);
+      }
       if (item.harness === 'pi') {
-        env.PI_CODING_AGENT_DIR = stepAgentDir(options.stepAgent ?? { harnessRoot: options.state });
-        if (options.stepAgent) await refreshStepAgentDir(options.stepAgent);
+        env.PI_CODING_AGENT_DIR = stepAgentDir(stepAgent ?? { harnessRoot: options.state });
+        if (stepAgent) await refreshStepAgentDir(stepAgent);
         else await mkdir(env.PI_CODING_AGENT_DIR, { recursive: true, mode: 0o700 });
       } else Object.assign(env, claudeStepEnv(), claudeBashTimeoutEnv(await readClaudeSettingsEnv(claudeConfigDir()),
         Number(env.PF_TOOL_WINDOW_MS) || 0, false)); // A host limit is not a lane override of the default.

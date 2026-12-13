@@ -1,6 +1,7 @@
 import { applyClaudeStep, compileClaudeStep, compilePiStep, EnvStepAccess, type StepAccess } from './access/index.ts';
 import { claudeIsolationArgs, claudeIsolationSettings, ClaudeStepTools, claudeToolArgs } from './runtime/spawn/claudespawn.ts';
 import { ownerEnv, stepEnv } from './runtime/proc/stepenv.ts';
+import type { StepAgentConfig } from './runtime/spawn/stepagentdir.ts';
 import type { Harness } from './store.ts';
 import { spawn } from 'node:child_process';
 
@@ -16,6 +17,9 @@ export type Dispatch = {
   env: Readonly<Record<string, string>>;
   access?: StepAccess;
   capsuleDir?: string;
+  stepAgent?: StepAgentConfig;
+  stationPath?: string;
+  commandPath?: string;
   secrets?: readonly string[];
 };
 export type EnvPolicy = Dispatch | { kind: 'interactive'; env?: Readonly<Record<string, string>> };

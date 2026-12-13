@@ -51,7 +51,8 @@ function fixture(t: TestContext) {
       async claim() {
         mkdirSync(join(dir, 'lane'), { recursive: true });
         writeFileSync(join(dir, 'lane/work.md'), 'brief');
-        return { project: 'p', lane, pin, settings: { models: [name] }, repos: [{ source, name: 'demo', target: 'main' }] };
+        return { project: 'p', lane, pin, goal: `goal ${name}`, content: `content ${name}`,
+          settings: { models: [name] }, repos: [{ source, name: 'demo', target: 'main' }] };
       },
       async snapshot() { return { header, pin, files: {} }; }, async pin(_, value) { assert.deepEqual(value, pin); },
       progress(run) { progress.push(run.status); } });
@@ -196,6 +197,27 @@ test('a parked capsule is resumed by the next claim without rerunning the comple
   assert.deepEqual(b.guard.ledger(wi).map(e => e.change.kind),
     ['run.opened', 'step.started', 'step.handed_off', 'decision', 'run.resumed']);
   assert.equal(readFileSync(join(b.dir, 'handoffs.jsonl'), 'utf8'), '{"status":"done"}\n');
+});
+
+test('a new holder of a replanned ticket uses the fresh claim, not the archived settings', async t => {
+  const { station } = fixture(t);
+  const a = station('a');
+  const initial = await a.start();
+  const firstHead = commit(a.repo, 'keep.txt');
+  const parked = await a.tools.call({ kind: 'user' }, '/run/decide', {
+    wi, action: 'park', why: 'replan: new goal', expect: initial,
+  });
+  await a.guard.close();
+  const b = station('b');
+  const run = await b.start();
+  assert.equal(run.status, 'active');
+  assert.equal(run.step, 'code');
+  assert.equal(run.seq, parked.ledgerSeq + 1);
+  assert.deepEqual(run.settings.models, ['b']);
+  assert.equal(readFileSync(join(b.dir, 'work-item.goal'), 'utf8'), 'goal b');
+  assert.equal(readFileSync(join(b.dir, 'work-item.md'), 'utf8'), 'content b');
+  assert.equal(git(b.repo, 'rev-parse', 'HEAD'), firstHead);
+  assert.deepEqual(b.guard.ledger(wi).map(e => e.change.kind), ['run.opened', 'decision', 'run.resumed']);
 });
 
 test('claim retries a failed clone without opening a new ledger', async t => {

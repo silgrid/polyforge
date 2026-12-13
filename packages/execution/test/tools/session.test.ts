@@ -45,6 +45,23 @@ test('an invalid access value is refused before issuing a dispatch', async t => 
   assert.equal(w.guard.get(w.wi).awaiting, 'butler');
 });
 
+test('only a new conversation takes the current dispatch language', async t => {
+  let language = 'zh-CN';
+  const w = world(t, header, { dispatch: () => ({ env: {}, language, revoke() {} }) });
+  await w.start();
+  const step = (resume: boolean) => w.tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work', resume });
+  await step(false);
+  assert.match(w.calls.at(-1)!, /Language: Simplified Chinese \(zh-CN\)\./);
+  await w.tools.ended('s');
+  language = 'en';
+  await step(true);
+  assert.doesNotMatch(w.calls.at(-1)!, /Language: English/);
+  await w.tools.ended('s');
+  await step(false);
+  assert.match(w.calls.at(-1)!, /Language: English\./);
+  await w.tools.ended('s');
+});
+
 test('claim freezes the pin, repos and settings; resume delivers mail before new instructions', async t => {
   const w = world(t, header);
   const { calls, tools, wi, owner, dir, guard } = w;

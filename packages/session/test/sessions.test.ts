@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { sessions, type Adapter, type RuntimeInput } from '@polyforge/session/service';
 
@@ -13,6 +13,7 @@ test('a step delivers and resumes on one durable timeline without persisting its
   let started!: RuntimeInput;
   const adapter: Adapter = {
     available: async () => true,
+    taskLaunch: async () => ({ binary: process.execPath }),
     async start(input) {
       started = input;
       return {
@@ -25,16 +26,32 @@ test('a step delivers and resumes on one durable timeline without persisting its
     },
   };
   const options = { state, workspace: state, adapters: { pi: adapter, claude: adapter } };
-  const profile = { kind: 'step', env: { PF_STEP: 'build' } } as const;
+  const operatorAgentDir = join(state, 'operator');
+  mkdirSync(operatorAgentDir);
+  writeFileSync(join(operatorAgentDir, 'models.json'), '{}');
+  writeFileSync(join(operatorAgentDir, 'auth.json'), '{}');
+  const harnessRoot = join(state, 'cells', 'demo');
+  const bin = join(state, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'pf'), '', { mode: 0o755 });
+  const profile = { kind: 'step', env: { PF_STEP: 'build' }, stepAgent: { harnessRoot, operatorAgentDir },
+    commandPath: `/tools:${bin}`, stationPath: `${bin}:/other` } as const;
   const first = sessions(options);
   const { id } = await first.start(principal, { harness: 'pi', cwd: state, profile });
   assert.equal(started.dispatch?.env.PF_STEP, 'build');
+  assert.equal(started.dispatch?.env.PATH, `${bin}:${dirname(process.execPath)}:/tools`);
+  const agent = join(harnessRoot, 'step-agent');
+  assert.equal(started.dispatch?.env.PI_CODING_AGENT_DIR, agent);
+  assert.equal(readFileSync(join(agent, 'models.json'), 'utf8'), '{}');
   await first.deliver(principal, { id, text: 'first' });
   first.stop(principal, { id });
   const next = sessions(options);
   assert.doesNotMatch(JSON.stringify(next.list(principal)), /PF_STEP/);
   await assert.rejects(next.resume(principal, { id }));
-  await next.resume(principal, { id, profile });
+  writeFileSync(join(operatorAgentDir, 'models.json'), '{"providers":{}}');
+  await next.resume(principal, { id, profile: { ...profile, commandPath: '/changed' } });
+  assert.equal(readFileSync(join(agent, 'models.json'), 'utf8'), '{"providers":{}}');
+  assert.equal(started.dispatch?.env.PATH, `${bin}:${dirname(process.execPath)}:/changed`);
   await next.deliver(principal, { id, text: 'continued' });
   const page = next.history(principal, { id, tail: 1 });
   assert.equal(page.hasMore, true);

@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { Landing, type LandingOptions } from './landing.ts';
 import {
-  project, type Run, type LedgerEntry, type DecisionComment, type Expect, type Change,
+  project, returnedToDraft, type Run, type LedgerEntry, type DecisionComment, type Expect, type Change,
   type FrozenSettings, type LaneSnapshot,
 } from './model.ts';
 import { type GuardBus, Slots } from './slots.ts';
@@ -107,11 +107,29 @@ export class Guard {
     return this.#turn(wi, async () => {
       if (this.#runs.has(wi)) return this.get(wi);
       if (this.ledger(wi).length) {
-        await this.#replay(wi, true);
+        await this.#replay(wi, change.settings);
         return this.get(wi);
       }
       return this.#commit(wi, change);
     });
+  }
+
+  #retryClaim?: (run: Run) => Promise<FrozenSettings | undefined>;
+  onReclaim(retry: (run: Run) => Promise<FrozenSettings | undefined>) { this.#retryClaim = retry; }
+
+  reclaim(wi: string, claim: (run: Run) => Promise<FrozenSettings>) {
+    return this.#turn(wi, async () => {
+      const run = this.get(wi);
+      if (!returnedToDraft(run)) throw new Error('Not awaiting a fresh claim');
+      const settings = await claim(run);
+      return this.#commit(wi, { kind: 'run.resumed', settings });
+    });
+  }
+
+  async #recoverClaim(run: Run) {
+    if (!returnedToDraft(run)) return;
+    const settings = await this.#retryClaim?.(this.get(run.wi));
+    if (settings) return this.#commit(run.wi, { kind: 'run.resumed', settings });
   }
 
   settings<T>(wi: string, update: (run: Run) => { settings: FrozenSettings; result: T }): Promise<T> {
@@ -301,11 +319,11 @@ export class Guard {
   async recover(): Promise<void> {
     await this.landing.recover();
     for (const wi of this.#store.tickets()) {
-      await this.#turn(wi, () => this.#replay(wi, false));
+      await this.#turn(wi, () => this.#replay(wi));
     }
   }
 
-  async #replay(wi: string, takeover: boolean) {
+  async #replay(wi: string, takeover?: FrozenSettings) {
     let run: Run | undefined;
     for (const entry of this.ledger(wi)) {
       const prev = run;
@@ -316,7 +334,11 @@ export class Guard {
     if (!takeover) await this.#capsule(wi)?.clearLocks();
     this.#store.snapshot(run);
     this.#runs.set(wi, run);
-    if (run.session) {
+    const claimed = takeover && returnedToDraft(run)
+      ? await this.#commit(wi, { kind: 'run.resumed', settings: takeover })
+      : await this.#recoverClaim(run);
+    if (claimed) run = claimed;
+    else if (run.session) {
       if (!takeover) await this.#options.stop(wi, run.session);
       this.#options.crashpoint?.('afterStop', wi, 'step.ended');
       run = await this.#commit(wi, { kind: 'step.ended', session: run.session, cause: 'station_restart' });
