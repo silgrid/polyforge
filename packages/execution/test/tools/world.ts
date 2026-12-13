@@ -2,7 +2,6 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import type { TestContext } from 'node:test';
 import { Guard, Slots, runTools, type ToolOptions } from '@polyforge/execution';
 import { type LaneHeader, type LanePin } from '@polyforge/contract';
 import { contentHash, formatLane, workflow } from '@polyforge/workflow';
@@ -20,7 +19,7 @@ export function commit(dir: string, title = 'fixture') {
   git(dir, 'commit', '-qm', title);
   return git(dir, 'rev-parse', 'HEAD');
 }
-export function world(t: TestContext, header: LaneHeader, more: Partial<ToolOptions> = {}) {
+export function world(t: { after(cleanup: () => void): void }, header: LaneHeader, more: Partial<ToolOptions> = {}) {
   const root = mkdtempSync(join(tmpdir(), 'pf-tools-'));
   t.after(() => rmSync(root, { recursive: true }));
   const remote = join(root, 'remote');

@@ -22,3 +22,5 @@ export * from './wire/client/workspace-wire.ts';
 export * from './op.ts';
 export * from './ops/index.ts';
 export * from './client.ts';
+export { toolOps } from './ops/tools.ts';
+export { laneClient, laneOps, ownerInbox } from './ops/management.ts';
