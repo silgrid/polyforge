@@ -27,7 +27,6 @@
 import { createHash } from 'node:crypto';
 import { DefaultProfile, normalizeServer } from '../config/cellcfg.ts';
 import { at as crashAt, PfError, asPfError, errorText } from '@polyforge/kernel';
-import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES } from '../../../contract/index.ts';
 import type { HubCore } from './core.ts';
 import { readEffective, readIdentity, writeEffective, writeIdentity } from './files.ts';
@@ -301,7 +300,7 @@ export async function prepareServerChange(core: HubCore, server: string): Promis
  * belongs to ("" = not known yet): the recorded identity first, else the last heartbeat's.
  */
 async function keyUsers(core: HubCore, server: string, key: string): Promise<{ user: string; recorded: string; verr: unknown }> {
-  const digest = createHash('sha256').update(gostd.encodeGoString(server + '\n' + key)).digest('hex');
+  const digest = createHash('sha256').update(server + '\n' + key).digest('hex');
   const memo = core.keyCheck;
   let user = '';
   let verr: unknown = null;
@@ -323,7 +322,7 @@ async function keyUsers(core: HubCore, server: string, key: string): Promise<{ u
 
 /** Go verifyCandidateKey: the Hub user a candidate key answers for, or the refusal a reload of it would get; changes nothing. */
 export async function verifyCandidateKey(core: HubCore, key: string): Promise<string> {
-  if (gostd.trimSpace(key) === '') {
+  if (!/\P{White_Space}/u.test(key)) {
     throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'verify-key: an api_key is required; nothing was changed');
   }
   try {

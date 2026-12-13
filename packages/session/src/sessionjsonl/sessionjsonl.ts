@@ -29,16 +29,16 @@
 // Node errno in `code` (ENOENT = os.ErrNotExist).
 
 import { readFile } from 'node:fs/promises';
-import { writeAsync } from '@polyforge/kernel';
-import { unmarshalAny } from './goio.ts';
-import { pathError, decodeGoString, trimSpace } from '@polyforge/pf-core/gostd';
+import { byteText, writeAsync } from '@polyforge/kernel';
+import { recordError, unmarshalAny } from './goio.ts';
+import { goTrimSpace } from '../parse/gojson.ts';
 
 /** Reads a file whole as os.ReadFile does (a directory fails at its read). */
 async function readAll(path: string): Promise<Buffer> {
   try {
     return await readFile(path);
   } catch (e) {
-    throw pathError((e as NodeJS.ErrnoException).code === 'EISDIR' ? 'read' : 'open', path, e);
+    throw recordError((e as NodeJS.ErrnoException).code === 'EISDIR' ? 'read' : 'open', path, e);
   }
 }
 
@@ -83,7 +83,7 @@ export async function tail(path: string, n: number): Promise<Record[]> {
 
 /** The file's records: one per line, the torn flag on a final unterminated line, each line classified. */
 function split(data: Uint8Array): Record[] {
-  const text = decodeGoString(data);
+  const text = byteText(data);
   if (text === '') return [];
   const torn = !text.endsWith('\n');
   const lines = text.split('\n');
@@ -102,7 +102,7 @@ function isObject(v: unknown): v is { [k: string]: unknown } {
 
 /** Best-efforts one line; never fails. */
 function classify(raw: string): string {
-  if (trimSpace(raw) === '') return 'blank';
+  if (goTrimSpace(raw) === '') return 'blank';
   let v: unknown;
   try {
     v = unmarshalAny(raw);

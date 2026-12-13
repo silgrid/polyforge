@@ -15,9 +15,11 @@
 
 import { open } from 'node:fs/promises';
 import { type GoRawJSON } from '../../../kernel/src/index.ts';
-import { decode, go, GO_ZERO_TIME, type protocol } from '../../../contract/index.ts';
-import { decodeGoString, goLen, parseRFC3339Nano, trimSpace, pathError } from '@polyforge/pf-core/gostd';
-import { fixDecoded, rawOf } from './goio.ts';
+import { GO_ZERO_TIME, type protocol } from '@polyforge/contract/host';
+import { byteText } from '@polyforge/kernel';
+import { instantNanos } from '../record-time.ts';
+import { goTrimSpace } from '../parse/gojson.ts';
+import { fixDecoded, rawOf, recordError } from './goio.ts';
 import { blockList, bool, compactJSON, obj, recordOf, str, textBlock, type RawMap } from './contextusage.ts';
 
 type Entry = protocol.TranscriptEntry;
@@ -35,7 +37,7 @@ export const TranscriptKindError = 'error';
 export const TranscriptKindCompaction = 'compaction';
 
 /** time.Time{}: the zero instant, in nanoseconds since the Unix epoch. */
-const GO_ZERO_NS = parseRFC3339Nano(GO_ZERO_TIME)!;
+const GO_ZERO_NS = instantNanos(GO_ZERO_TIME)!;
 
 /** What timeline answers: the entries read, and the I/O error that ended the read (null at EOF). */
 export interface TimelineResult {
@@ -61,7 +63,7 @@ export async function timeline(path: string, h: string, from: bigint | null, unt
   try {
     fh = await open(path, 'r');
   } catch (e) {
-    return { entries: [], err: pathError('open', path, e) };
+    return { entries: [], err: recordError('open', path, e) };
   }
   const openFrom = from === null || from === GO_ZERO_NS;
   const openUntil = until === null || until === GO_ZERO_NS;
@@ -71,7 +73,7 @@ export async function timeline(path: string, h: string, from: bigint | null, unt
     const rec = record(line);
     if (!rec) return;
     const at = str(rec, 'timestamp');
-    const t = parseRFC3339Nano(at);
+    const t = instantNanos(at);
     if (t !== null) cur = t;
     const es = h === 'claude' ? claudeEntries(rec, names) : piEntries(rec);
     if (!((openFrom || cur >= from!) && (openUntil || cur < until!))) return;
@@ -99,7 +101,7 @@ export async function timeline(path: string, h: string, from: bigint | null, unt
         ({ bytesRead: n } = await fh.read(buf, 0, buf.length, null));
       } catch (e) {
         if (parts.length > 0) take(Buffer.concat(parts));
-        return { entries: out, err: pathError('read', path, e) };
+        return { entries: out, err: recordError('read', path, e) };
       }
       if (n === 0) break;
       let data = buf.subarray(0, n);
@@ -124,14 +126,14 @@ export async function timeline(path: string, h: string, from: bigint | null, unt
 
 /** One line as a JSON object; null for anything else (blank, torn, malformed, a scalar). */
 function record(line: Buffer): RawMap | null {
-  const s = trimSpace(decodeGoString(line));
+  const s = goTrimSpace(byteText(line));
   if (s === '' || s[0] !== '{') return null;
   return recordOf(s);
 }
 
 /** s cut to max code points: the cut text, whether it was cut and the whole length in code points (0 when not cut). */
 function cut(s: string, max: number): [string, boolean, number] {
-  if (max <= 0 || goLen(s) <= max) return [s, false, 0];
+  if (max <= 0 || Buffer.byteLength(s) <= max) return [s, false, 0];
   const runes = [...s];
   if (runes.length <= max) return [s, false, 0];
   return [runes.slice(0, max).join(''), true, runes.length];
@@ -144,15 +146,8 @@ function entry(role: string, kind: string, text: string): Entry {
 /** A content value's blocks: a plain string becomes one text block ("" none). */
 function blocks(raw: GoRawJSON | undefined): RawMap[] {
   if (raw === undefined) return [];
-  let s: string | undefined;
-  let isString = true;
-  try {
-    s = decode(go.string, raw.text);
-  } catch {
-    isString = false;
-  }
-  if (isString) {
-    const text = fixDecoded(s ?? '');
+  if (raw.text.startsWith('"')) {
+    const text = fixDecoded(JSON.parse(raw.text));
     return text === '' ? [] : [textBlock(text)];
   }
   return blockList(raw);
@@ -180,12 +175,7 @@ function textEntries(raw: GoRawJSON | undefined, role: string): Entry[] {
 /** A tool call's arguments as compact JSON text; a string argument (pre-encoded arguments) is kept as it is. */
 function inputText(raw: GoRawJSON | undefined): string {
   if (raw === undefined || raw.text.length === 0 || raw.text === 'null') return '';
-  try {
-    const s = decode(go.string, raw.text);
-    return fixDecoded(s ?? '');
-  } catch {
-    return compactJSON(raw);
-  }
+  return raw.text.startsWith('"') ? fixDecoded(JSON.parse(raw.text)) : compactJSON(raw);
 }
 
 /** Maps one pi session record. */

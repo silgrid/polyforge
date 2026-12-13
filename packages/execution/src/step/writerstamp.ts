@@ -8,7 +8,7 @@
 // Reach: the /aihub proxy's (E5; a human session only — agents are refused DAEMON-403 by the guard before it).
 
 import { rawFields } from './hub-data.ts';
-import { quoted } from '../request.ts';
+import { diagnosticString as quoted } from '@polyforge/kernel';
 import { ERROR_CODES, encodeDocument } from '@polyforge/contract/host';
 import { byteText, GoRawJSON, PfError } from '@polyforge/kernel';
 

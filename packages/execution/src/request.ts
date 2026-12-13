@@ -1,20 +1,8 @@
 import { ERROR_CODES, OrderedObject, parseOrdered } from '@polyforge/contract/host';
-import { PfError, type GoRawJSON } from '@polyforge/kernel';
+import { diagnosticString, PfError, type GoRawJSON } from '@polyforge/kernel';
 
 // Config and command input treat NEL as whitespace, but not the BOM.
 export const trimSpace = (s: string) => s.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
-
-export function quoted(text: string): string {
-  return JSON.stringify(text).replace(/\\\\|\\u00([01][\da-f])|\\udc([89a-f][\da-f])|[^ \p{L}\p{M}\p{N}\p{P}\p{S}]/gu, (s, hex, byte) => {
-    if (s === '\\\\') return s;
-    if (hex === '07') return '\\a';
-    if (hex === '0b') return '\\v';
-    if (hex || byte) return '\\x' + (hex ?? byte);
-    const cp = s.codePointAt(0)!;
-    if (cp === 127) return '\\x7f';
-    return cp <= 0xffff ? '\\u' + cp.toString(16).padStart(4, '0') : '\\U' + cp.toString(16).padStart(8, '0');
-  });
-}
 
 function kind(v: unknown): string {
   if (Array.isArray(v)) return 'array';
@@ -77,7 +65,7 @@ export function stepInput<K extends string, L extends string = never>(
   const keys = [...strings, options.list, options.limit, options.mine ? 'mine' : undefined];
   for (const [field, value] of members(raw?.text ?? '', prefix, options.name)) {
     const k = keys.find(key => key?.toLowerCase() === field.toLowerCase());
-    if (!k) throw new PfError(ERROR_CODES.ErrDaemonBadInput, `${prefix}json: unknown field ${quoted(field)}`);
+    if (!k) throw new PfError(ERROR_CODES.ErrDaemonBadInput, `${prefix}json: unknown field ${diagnosticString(field)}`);
     const bad = (v: unknown, type: string): never => {
       const word = type === 'int' && typeof v === 'number' ? `number ${v}` : kind(v);
       const name = options.name?.split('.').at(-1) ?? '';

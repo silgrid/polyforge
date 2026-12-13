@@ -26,14 +26,15 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as capsule from '../../../execution/src/capsule/index.ts';
-import * as gostd from '@polyforge/pf-core/gostd';
-import { decode, go, GoTyped, protocol } from '../../../contract/index.ts';
+import { diagnosticString } from '@polyforge/kernel';
+import { elapsed } from '../record-time.ts';
+import { decode, OrderedObject, protocol } from '../../../contract/index.ts';
 import * as harness from '../harness/index.ts';
 import {
   isCredentialRefused,
   isLocalGitlink,
   pushFailureFacts,
-  RefusedBlob,
+  type RefusedBlob,
   type commitPush,
   type Opts,
   type PushTimings,
@@ -198,7 +199,7 @@ function toError(err: unknown): Error {
 /** Go: Duration.Round(time.Second).String() of a span in ms (halfway rounds away from zero). */
 function roundSecondString(ms: number): string {
   const s = Math.floor((ms + 500) / 1000);
-  return gostd.formatDuration(BigInt(s) * 1_000_000_000n);
+  return elapsed(BigInt(s) * 1_000_000_000n);
 }
 
 /** Go: Monitor — supervises one work item. Built by the Observe hub (newMonitor) or a test. */
@@ -890,7 +891,7 @@ export class Monitor {
   async onPushResult(res: PushResult): Promise<void> {
     this.#pushInFlight = null; // release the single-in-flight slot
     // an honest result is either (pushed, null) or an error; (null, not pushed) is classified retry-worthy
-    if (res.err === null && !res.pushed) res.err = new Error(`push reported success without pushing (sha=${gostd.goQuote(res.sha)})`);
+    if (res.err === null && !res.pushed) res.err = new Error(`push reported success without pushing (sha=${diagnosticString(res.sha)})`);
     if (res.err === null) {
       if (res.version > this.pushedVersion) this.pushedVersion = res.version;
       this.failedPushes = 0;
@@ -924,8 +925,10 @@ export class Monitor {
       const body: Record<string, unknown> = { version: res.version, error: err.message };
       // a size refusal also names the unpushed range and the refused paths as fields
       for (const [k, v] of Object.entries(pushFailureFacts(err) ?? {})) {
-        // []gitops.RefusedBlob keeps its struct field order (Go encodes the typed slice, not a map)
-        body[k] = k === 'oversize' && Array.isArray(v) ? new GoTyped(go.slice(RefusedBlob), v) : v;
+        // Refusals use wire order, not sorted map order.
+        body[k] = k === 'oversize' && Array.isArray(v) ? v.map((b: RefusedBlob) => new OrderedObject([
+          ['path', b.path], ['blob', b.blob], ['size', b.size], ['commit', b.commit || undefined],
+        ])) : v;
       }
       await this.#event(EvPushFailed, body);
     }
