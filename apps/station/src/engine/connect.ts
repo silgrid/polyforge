@@ -69,7 +69,15 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     message: id => mailbox.ownerMessage(hub, id), stop: (_, id) => tools.close(id),
   });
   const held = () => guard.list().filter(active);
-  const checks = revalidation({ root, guard, claims, log, verify: (wi, id) => client.sessionVerify(wi, id) });
+  const pausedFingerprints = new Map<string, string>();
+  async function verifyHolder(wi: string, id: string, pausing = false) {
+    const holder = await client.sessionVerify(wi, id);
+    if (holder.matches && holder.current_fingerprint && (pausing || holder.clean_pause)) {
+      pausedFingerprints.set(wi, holder.current_fingerprint);
+    } else pausedFingerprints.delete(wi);
+    return holder;
+  }
+  const checks = revalidation({ root, guard, claims, log, verify: verifyHolder });
   const analysis = new AnalysisFace({ root, hub: client, dataDir: cfg.dataDir, slots: taskSlots, drainIntervalMs: 60_000,
     shuttingDown: () => controller.signal.aborted, execDisabledRefusal: () => c.execDisabledRefusal(),
     drainRefusal: () => paused() ?? drainRefusal(c.core), workspaceFor: workspace,
@@ -145,7 +153,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     if (!id) return;
     if (run.status === 'active') {
       if (guard.ledger(run.wi).at(-1)?.change.kind === 'run.resumed') {
-        const holder = await client.sessionVerify(run.wi, id);
+        const holder = await verifyHolder(run.wi, id);
         if (holder.status === 'paused') await client.sessionAttach(run.wi, { work_item_id: run.wi, session_id: id, machine_id: machine });
       }
       if (run.step) await client.writeAttrs(run.wi, { key: 'current_step', value: { step: run.step, machine, since: new Date().toISOString() } })
@@ -154,7 +162,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
       const clean = ownerPaused(guard, run);
       if (!clean && !c.plan().projects().includes(run.lane.project)) {
         await client.sessionEnd(run.wi, { session_id: id, status: 'parked', note: unmapped(run.lane.project) });
-      } else if (!clean || (await client.sessionVerify(run.wi, id)).status !== 'paused') {
+      } else if (!clean || (await verifyHolder(run.wi, id, true)).status !== 'paused') {
         await client.sessionEnd(run.wi, { session_id: id, status: 'paused', clean_pause: clean });
       }
     } else {
@@ -293,7 +301,8 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     });
   }
   function statusJobs(): cli.StatusJob[] {
-    return [...activityRows().map(job => ({ work_item_id: job.wi, status: job.state, candidate: job.model })),
+    return [...activityRows().map(job => ({ work_item_id: job.wi, status: job.state, candidate: job.model,
+      session_fingerprint: job.state === 'paused' ? pausedFingerprints.get(job.wi) : undefined })),
       ...manual.list().map(row => ({ work_item_id: row.work_item_id, slug: row.slug, status: row.state === 'held' ? 'running' : row.state }))];
   }
   async function recheck() {
