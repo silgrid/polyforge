@@ -19,6 +19,19 @@ test('a stamped handoff wakes the butler; a decision consumes its round once', a
   const p = { kind: 'step' as const, wi, session: 's' };
   await assert.rejects(tools.call(p, '/run/show', { wi }), /Forbidden/);
   await assert.rejects(tools.call(p, '/step/handoff', { status: 'done', body: '---\nverdict: bogus\n---\ntext' }), /verdict/);
+  for (const input of [
+    { status: 'refuse-me', body: 'text' },
+    { status: 'done', body: ' ' },
+    { status: 'done', body: 42 },
+    { status: 'ask', body: '---\nquestion: what?' },
+    { status: 'fail', body: '---\ninvalid\n---' },
+    { status: 'done', body: '---\nverdict: bogus\n---\ntext' },
+  ]) {
+    // A socket request can contain values outside the typed client contract.
+    // @ts-expect-error exercise invalid wire data
+    await assert.rejects(tools.call(p, '/step/handoff', input), { code: 'DAEMON-400', httpStatus: 400 });
+  }
+  assert.equal(guard.get(wi).seq, run.seq);
   const receipt = await tools.call(p, '/step/handoff', { status: 'done', body: '---\nverdict: merge\n---\nOK' });
   assert.equal(receipt.session, 's');
   assert.equal(events.at(-1), 'step.handed_off');

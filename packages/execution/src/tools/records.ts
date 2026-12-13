@@ -1,5 +1,7 @@
 import { appendFileSync, existsSync, readFileSync, truncateSync } from 'node:fs';
 import { join } from 'node:path';
+import { PfError } from '@polyforge/kernel';
+import { ERROR_CODES } from '@polyforge/contract/host';
 import type { Run } from '../guard/index.ts';
 
 export type Heads = Record<string, { head: string; clean: boolean }>;
@@ -38,18 +40,19 @@ export function stamp(run: Run, heads: Heads): Stamp {
 }
 
 export function validateHandoff({ status, body }: HandoffInput) {
-  if (!['done', 'fail', 'ask'].includes(status) || !body?.trim()) throw new Error('Invalid status or empty handoff');
+  const invalid = (message: string) => new PfError(ERROR_CODES.ErrDaemonBadInput, message);
+  if (!['done', 'fail', 'ask'].includes(status) || typeof body !== 'string' || !body.trim()) throw invalid('Invalid status or empty handoff');
   const header: Record<string, string> = {};
   const lines = body.split(/\r?\n/);
   if (lines[0] === '---') {
     const end = lines.indexOf('---', 1);
-    if (end < 0) throw new Error('Unterminated handoff header');
+    if (end < 0) throw invalid('Unterminated handoff header');
     for (const line of lines.slice(1, end)) {
       const m = /^([\w-]+):\s*(.+)$/.exec(line);
-      if (!m || !m[2].trim() || Object.hasOwn(header, m[1])) throw new Error('Invalid handoff header');
+      if (!m || !m[2].trim() || Object.hasOwn(header, m[1])) throw invalid('Invalid handoff header');
       header[m[1]] = m[2].trim();
     }
-    if (header.verdict && !['merge', 'fixup', 'redo'].includes(header.verdict)) throw new Error('Invalid verdict');
+    if (header.verdict && !['merge', 'fixup', 'redo'].includes(header.verdict)) throw invalid('Invalid verdict');
   }
   return header;
 }
