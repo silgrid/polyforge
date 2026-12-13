@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,6 +18,37 @@ const options = (root: string, hub: LaneClaimOptions['hub']): LaneClaimOptions =
     read: async () => ({ header, pin }), snapshot: async () => ({ header, pin }), frozen: async () => ({ header, pin }),
   }),
   contentFactsOf: text => ({ acceptance: hasAcceptance(text), analysis: hasAnalysis(text), analysis_unconfirmed: analysisUnconfirmed(text) }),
+});
+
+test('only an absent lane refuses submit and claim as missing, without taking the ticket', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'missing-lane-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const opts = options(root, {
+    async getWorkItem() { return item; },
+    async getWorkItemRaw() { return Buffer.from(JSON.stringify(item)); },
+    async sessionClaim() { assert.fail('unavailable lane reached claim'); },
+  });
+  const dir = join(root, 'demo');
+  const lanes = opts.lanes(item.project);
+  lanes.read = async (name, bound) => {
+    assert.equal(name, 'demo');
+    if (bound) throw new Error('lane_pin hash mismatch');
+    await readFile(join(dir, 'LANE.md'));
+    await readFile(join(dir, 'brief.md'));
+    return { header, pin };
+  };
+  const claims = laneClaims({ ...opts, lanes: () => lanes });
+  const missing = { code: 'DAEMON-414', message: /WFC-123 the work item's lane demo is not in this daemon's lane set.*nothing is claimed/ };
+  await assert.rejects(claims.submit(item.id), missing);
+  await assert.rejects(claims.claim(item.id), missing);
+  await assert.rejects(claims.prepare({ ...item, lane_pin: pin }), /lane_pin hash mismatch/);
+  await mkdir(dir);
+  await assert.rejects(claims.submit(item.id), { code: 'ENOENT', path: join(dir, 'LANE.md') });
+  await writeFile(join(dir, 'LANE.md'), 'header');
+  await assert.rejects(claims.submit(item.id), { code: 'ENOENT', path: join(dir, 'brief.md') });
+  await mkdir(join(dir, 'brief.md'));
+  await assert.rejects(claims.claim(item.id), { code: 'EISDIR' });
+  assert.deepEqual(claims.pending(), []);
 });
 
 test('the session and settings survive losing a claim response and restarting before guard.open', async t => {

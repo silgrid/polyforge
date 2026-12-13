@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { LaneHeader, LanePin } from '@polyforge/contract';
 import { ERROR_CODES, type api } from '@polyforge/contract/host';
@@ -67,7 +67,16 @@ export function laneClaims(options: LaneClaimOptions) {
     const adopted = staged.read(item.id);
     const bound = lanePin(item.lane_pin);
     if (bound && adopted) match(bound, adopted.pin);
-    const { header, pin } = await lanes(item.project).read(name, bound ?? adopted?.pin);
+    const requested = bound ?? adopted?.pin;
+    const { header, pin } = await lanes(item.project).read(name, requested).catch((err: NodeJS.ErrnoException) => {
+      if (requested?.source === 'registry' || err.code !== 'ENOENT' || !err.path || basename(err.path) !== 'LANE.md') throw err;
+      const dir = dirname(err.path);
+      // A present lane with a broken header or missing brief is not an uninstalled lane.
+      if (basename(dir) !== name || lstatSync(dir, { throwIfNoEntry: false })) throw err;
+      throw new PfError(ERROR_CODES.ErrDaemonWorkspaceYaml,
+        `WFC-123 the work item's lane ${name} is not in this daemon's lane set; nothing is claimed — ` +
+        (requested ? 'restore the pinned lane' : 're-bind the queued work item to an installed lane (pf file edit <wi> --bundle <lane>)'));
+    });
     if (!adopted && header.acceptance !== 'none') {
       const facts = options.contentFactsOf(item.content ?? '');
       const issue = !facts.acceptance ? 'missing acceptance' : !facts.analysis ? 'missing analysis' : facts.analysis_unconfirmed ? 'unconfirmed analysis' : '';
