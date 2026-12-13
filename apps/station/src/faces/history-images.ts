@@ -1,4 +1,4 @@
-import { readHistoryImage } from '@polyforge/session/service';
+import { readHistoryImage } from '@polyforge/session';
 import { HttpError } from '../http.ts';
 import type { PageHandler } from './page.ts';
 
