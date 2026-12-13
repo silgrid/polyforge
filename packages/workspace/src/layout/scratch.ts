@@ -21,10 +21,9 @@
 import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
-import { containsAny, decodeGoString, encodeGoString, goQuote, fsPath } from '../../../pf-core/src/gostd/text.ts';
-import { errnoCode, isNotExist, pathError, pathErrorText } from '../../../pf-core/src/gostd/oserr.ts';
-import { evalSymlinks, mkdirAllAsync, mkdirAsync, readDir } from '../../../pf-core/src/gostd/fs.ts';
-import { join } from '../../../pf-core/src/gostd/filepath.ts';
+import { byteText, diagnosticString } from '@polyforge/kernel';
+import { codeOf, diskBytes, layoutEntries, layoutError, missing } from './entries.ts';
+import { join, relative, isAbsolute } from 'node:path';
 import {
   RawMaxAge, ScratchDir, ScratchRawDir, ScratchSessionsDir, ScratchTasksDir, SessionsMaxAge, TasksMaxAge, ensureScratchAsync,
 } from './workspace.ts';
@@ -82,18 +81,19 @@ function scratchRoot(root: string): string {
   const p = join(root, ScratchDir);
   let st: fs.BigIntStats;
   try {
-    st = fs.lstatSync(fsPath(p), { bigint: true });
+    st = fs.lstatSync(diskBytes(p), { bigint: true });
   } catch (err) {
-    if (isNotExist(err)) return '';
-    throw pathError('lstat', p, err);
+    if (missing(err)) return '';
+    throw layoutError('lstat', p, err);
   }
   if (!st.isDirectory()) throw new Error(`${p} is not a plain directory (a symlink or a file) — not scanned or pruned`);
-  return evalSymlinks(p);
+  const real = byteText(fs.realpathSync.native(diskBytes(p), { encoding: 'buffer' }));
+  return isAbsolute(p) ? real : relative('.', real) || '.';
 }
 
 /** Go's ordering of a stale/stray list: sort.Strings, by bytes. */
 function sortBytes(list: string[]): string[] {
-  return list.sort((a, b) => Buffer.compare(encodeGoString(a), encodeGoString(b)));
+  return list.sort((a, b) => Buffer.compare(diskBytes(a), diskBytes(b)));
 }
 
 /**
@@ -113,7 +113,7 @@ export function scratch(root: string, nowNs: bigint, prune: boolean): ScratchRep
   const rep: ScratchReport = { stale: [], stray: [], skipped: [] };
   const dir = scratchRoot(root);
   if (dir === '') return rep;
-  const entries = readDir(dir);
+  const entries = layoutEntries(dir);
   const anchor = openAnchor(dir);
   for (const e of entries) {
     const name = e.name;
@@ -141,7 +141,7 @@ export function scratch(root: string, nowNs: bigint, prune: boolean): ScratchRep
       let failure: string | null = null;
       let newest = ZeroTimeNs;
       try {
-        newest = newestChange(join(dir, name, b.name), Buffer.concat([fsPath(dir), SLASH, e.raw, SLASH, b.raw]));
+        newest = newestChange(join(dir, name, b.name), Buffer.concat([diskBytes(dir), SLASH, e.raw, SLASH, b.raw]));
       } catch (err) {
         failure = (err as Error).message;
       }
@@ -171,10 +171,10 @@ function openAnchor(dir: string): Anchor {
   let absRaw: Buffer;
   let id: fs.BigIntStats;
   try {
-    absRaw = fs.realpathSync.native(fsPath(dir), { encoding: 'buffer' });
+    absRaw = fs.realpathSync.native(diskBytes(dir), { encoding: 'buffer' });
     id = fs.statSync(absRaw, { bigint: true });
   } catch (err) {
-    throw pathError('open', dir, err);
+    throw layoutError('open', dir, err);
   }
   // realpath(3) itself: the JS realpathSync decodes a Buffer path as UTF-8
   // and loses an invalid byte
@@ -194,10 +194,10 @@ function openAnchor(dir: string): Anchor {
         if (!sameAnchor() || !inside(p)) throw new Error(`openat ${name}: path escapes from parent`);
         return fs.readdirSync(p, { encoding: 'buffer', withFileTypes: true })
           .sort((a, b) => Buffer.compare(a.name, b.name))
-          .map((d) => ({ name: decodeGoString(d.name), raw: d.name, isDir: d.isDirectory() }));
+          .map((d) => ({ name: byteText(d.name), raw: d.name, isDir: d.isDirectory() }));
       } catch (err) {
-        if (errnoCode(err) === '') throw err;
-        throw new Error(pathErrorText('openat', name, err));
+        if (!codeOf(err)) throw err;
+        throw layoutError('openat', name, err);
       }
     },
     removeAll(rawCat, rawBatch, rel) {
@@ -212,8 +212,8 @@ function openAnchor(dir: string): Anchor {
         fs.rmSync(batch, { recursive: true, force: false });
         return null;
       } catch (err) {
-        if (isNotExist(err)) return null; // Root.RemoveAll of a vanished name succeeds
-        return pathErrorText('RemoveAll', rel, err);
+        if (missing(err)) return null; // Root.RemoveAll of a vanished name succeeds
+        return layoutError('RemoveAll', rel, err).message;
       }
     },
   };
@@ -226,12 +226,12 @@ function openAnchor(dir: string): Anchor {
  * "lstat <path>: …", a directory's "open <path>: …", an entry's
  * "lstat <path>: …".
  */
-export function newestChange(path: string, raw: Buffer = fsPath(path)): bigint {
+export function newestChange(path: string, raw: Buffer = diskBytes(path)): bigint {
   let st: fs.BigIntStats;
   try {
     st = fs.lstatSync(raw, { bigint: true });
   } catch (err) {
-    throw pathError('lstat', path, err);
+    throw layoutError('lstat', path, err);
   }
   let newest = ZeroTimeNs;
   const consider = (s: fs.BigIntStats): void => {
@@ -244,17 +244,17 @@ export function newestChange(path: string, raw: Buffer = fsPath(path)): bigint {
     try {
       ents = fs.readdirSync(pRaw, { encoding: 'buffer', withFileTypes: true });
     } catch (err) {
-      throw pathError('open', p, err);
+      throw layoutError('open', p, err);
     }
     ents.sort((a, b) => Buffer.compare(a.name, b.name));
     for (const d of ents) {
-      const child = p + '/' + decodeGoString(d.name);
+      const child = p + '/' + byteText(d.name);
       const childRaw = Buffer.concat([pRaw, SLASH, d.name]);
       let cs: fs.BigIntStats;
       try {
         cs = fs.lstatSync(childRaw, { bigint: true });
       } catch (err) {
-        throw pathError('lstat', child, err);
+        throw layoutError('lstat', child, err);
       }
       walk(child, childRaw, cs, d.isDirectory());
     }
@@ -293,20 +293,20 @@ function randSuffix(): string {
  * Async (fs/promises): the engine calls it, where sync fs is not allowed.
  */
 export async function taskScratch(ws: string, taskID: string, nowNs: bigint): Promise<{ taskDir: string; rawDir: string }> {
-  if (taskID === '' || taskID === '.' || taskID === '..' || containsAny(taskID, '/\\')) {
-    throw new Error(`task scratch: ${goQuote(taskID)} is not one safe path segment`);
+  if (taskID === '' || taskID === '.' || taskID === '..' || /[\\/]/.test(taskID)) {
+    throw new Error(`task scratch: ${diagnosticString(taskID)} is not one safe path segment`);
   }
   const { dir } = await ensureScratchAsync(ws);
   const taskDir = join(dir, ScratchTasksDir, taskID);
   let st: fs.BigIntStats | undefined;
   try {
-    st = await fsp.lstat(fsPath(taskDir), { bigint: true });
+    st = await fsp.lstat(diskBytes(taskDir), { bigint: true });
   } catch (err) {
-    if (!isNotExist(err)) throw pathError('lstat', taskDir, err);
+    if (!missing(err)) throw layoutError('lstat', taskDir, err);
   }
   if (st !== undefined && !st.isDirectory()) throw new Error(`${taskDir} exists and is not a plain directory (a symlink or a file)`);
-  await mkdirAllAsync(taskDir, 0o755);
+  await fsp.mkdir(diskBytes(taskDir), { recursive: true, mode: 0o755 }).catch(e => { throw layoutError('mkdir', taskDir, e); });
   const rawDir = join(dir, ScratchRawDir, rawBatchName(taskID, nowNs, randSuffix()));
-  await mkdirAsync(rawDir, 0o755);
+  await fsp.mkdir(diskBytes(rawDir), { mode: 0o755 }).catch(e => { throw layoutError('mkdir', rawDir, e); });
   return { taskDir, rawDir };
 }

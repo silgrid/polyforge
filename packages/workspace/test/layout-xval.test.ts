@@ -27,7 +27,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { decodeGoString, encodeGoString, goQuote } from '../../pf-core/src/gostd/text.ts';
+import { byteText as decodeGoString, diagnosticString as q } from '@polyforge/kernel';
+import { diskBytes as encodeGoString } from '../src/layout/entries.ts';
 import {
   LayoutClose, LayoutOpen, ManagedClose, ManagedOpen, hubDir, checkLayout, init, initLayout,
   isRepoClone, layoutBlock, layoutSection, layoutSectionText, notes, oldLayoutItems, readLayoutVersion, repoCloneDir,
@@ -54,7 +55,6 @@ interface Op {
 }
 type Result = Record<string, unknown>;
 
-const q = goQuote;
 
 async function runTS(o: Op): Promise<Result> {
   const p = o.path ?? '';

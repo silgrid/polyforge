@@ -22,7 +22,6 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { go, marshal } from '../../../contract/index.ts';
-import * as gostd from '@polyforge/pf-core/gostd';
 import {
   ExecDone, HubAttrs, HubFile, KindCall, KindExec, KindResult, Line, OutcomeOK, append, endedWith, executions, handoffOf, read, writesUnfinished,
 } from '@polyforge/pf-engine/stepcall';
@@ -60,7 +59,7 @@ async function goAgrees(dir: string, step: string, spawn: string, round: string)
     { op: 'ledger_read', dir },
     { op: 'ledger_query', dir, step, spawn, round },
   ]);
-  assert.ok(gostd.encodeGoString(lines.length ? marshal(go.slice(Line), lines) : 'null').equals(unb64(r!.lines)), 'Go reads another ledger');
+  assert.ok(Buffer.from(lines.length ? marshal(go.slice(Line), lines) : 'null').equals(unb64(r!.lines)), 'Go reads another ledger');
   assert.equal(endedWith(lines, step, BigInt(spawn)), q!.ended_with);
   assert.equal(writesUnfinished(lines, step, BigInt(round)), q!.writes_unfinished);
 }

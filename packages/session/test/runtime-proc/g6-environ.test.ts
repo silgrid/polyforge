@@ -8,7 +8,7 @@ import { daemonEnvAllowed } from '../../src/runtime/proc/env.ts';
 import { isStepEnvPfName, stepEnv } from '../../src/runtime/proc/stepenv.ts';
 import { owning, runMarker, until } from './helpers.ts';
 
-test('G6: the step process environ carries no station password and no key', { timeout: 30_000 }, () => owning(async (o) => {
+test('the step process environment carries no station password and no key', { timeout: 30_000 }, () => owning(async (o) => {
   const fake = (name: string) => `fake-${name.toLowerCase()}-${runMarker('v')}`;
   const aihubKey = fake('aihub'), pushCred = fake('push');
   const station: Record<string, string> = {

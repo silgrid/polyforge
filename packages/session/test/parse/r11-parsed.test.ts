@@ -60,14 +60,14 @@ function translatorFor(name: string, sink: Sink): Translator {
   throw new Error(`testdata/${name}: no translator is known for it (claude-* or pi-*)`);
 }
 
-test('R11: the testdata holds the five harness streams and the session replay', opts, () => {
+test('the testdata holds the five harness streams and the session replay', opts, () => {
   assert.deepEqual(streams, [
     'claude-real-agent-call.jsonl', 'claude-stream-replay.jsonl', 'claude-subagent-call.jsonl',
     'pi-rpc-waitcall.jsonl', 'pi-subagent-call.jsonl',
   ]);
 });
 
-test('R11 red-green slice: the first line of claude-stream-replay.jsonl is life and a model call', opts, () => {
+test('the first line of claude-stream-replay.jsonl is life and a model call', opts, () => {
   const rec = new RecSink();
   newClaude(rec).feed(readFixtureLines('claude-stream-replay.jsonl')[0]!);
   assert.deepEqual(rec.log, readParsed('claude-stream-replay.jsonl').lines[0]!.signals);
@@ -75,7 +75,7 @@ test('R11 red-green slice: the first line of claude-stream-replay.jsonl is life 
 });
 
 for (const name of streams) {
-  test(`R11 ${name}: every line's signals, the exit signals and the Tracker's facts equal Go's parsed.json`, opts, () => {
+  test(`${name}: every line's signals, the exit signals and the Tracker's facts equal Go's parsed.json`, opts, () => {
     const want = readParsed(name) as ReturnType<typeof readParsed> & { tracker: unknown };
     const rec = new RecSink();
     // Go newTrackerAt: a fixed clock at Unix 1000, token-granularity X, the default Y and T.
@@ -101,7 +101,7 @@ for (const name of streams) {
   });
 }
 
-test('R11 pi-session-replay.jsonl: the session-storage mapping equals Go replaySignal record for record', opts, () => {
+test('pi-session-replay.jsonl: the session-storage mapping equals Go replaySignal record for record', opts, () => {
   const name = 'pi-session-replay.jsonl';
   const want = readParsed(name);
   const rec = new RecSink();

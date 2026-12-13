@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseRFC3339Nano } from '@polyforge/pf-core/gostd';
+import { instantNanos } from '../../src/record-time.ts';
 import type { protocol } from '../../../contract/index.ts';
 import { ContextReader, newContextReader, tail, timeline, type Context, type Record as SessionRecord } from '../../src/sessionjsonl/index.ts';
 
@@ -292,7 +292,7 @@ test('TestTimelineWindow', T, async () => {
 {"type":"message","timestamp":"2026-11-30T10:00:03Z","message":{"role":"user","content":"three"}}
 `;
   const p = writeTranscript(body);
-  const at = (s: string) => parseRFC3339Nano(s)!;
+  const at = (s: string) => instantNanos(s)!;
   const texts = (es: protocol.TranscriptEntry[]) => es.map((e) => e.text ?? '').join('|');
   for (const tc of [
     { from: null, until: null, want: 'one|two|two-b (no stamp)|three' },

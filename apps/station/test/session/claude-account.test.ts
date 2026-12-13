@@ -9,11 +9,11 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { Adapter } from '../src/adapters/types.ts';
-import { ClaudeAccount } from '../src/claude-account.ts';
-import { readConfig } from '../../settings/src/config.ts';
-import { createStation } from '../../../apps/station/src/station.ts';
-import { later } from '../../../apps/station/test/fixtures/teardown.ts';
+import type { Adapter } from '@polyforge/session/service';
+import { ClaudeAccount } from '@polyforge/session/service';
+import { readConfig } from '@polyforge/settings/service';
+import { createStation } from '../../src/station.ts';
+import { later } from '../fixtures/teardown.ts';
 
 const origin = 'https://station.test';
 const password = 'fixture password';
@@ -27,7 +27,7 @@ async function fixture(t: TestContext) {
   later(t, () => rm(root, { recursive: true, force: true }));
   const binary = join(root, "claude fixture ' $binary.mjs");
   const pidFile = join(root, 'login.pid');
-  await copyFile(new URL('../../../apps/station/test/fixtures/claude-account.mjs', import.meta.url), binary);
+  await copyFile(new URL('../fixtures/claude-account.mjs', import.meta.url), binary);
   await chmod(binary, 0o700);
   const env = {
     PF_STATION_CLAUDE: binary, PF_CLAUDE_ACCOUNT_FIXTURE_PID: pidFile,

@@ -11,7 +11,8 @@
 // shape is refused before anything is forwarded.
 
 import * as capsule from '../capsule/index.ts';
-import { quoted, trimSpace } from '../request.ts';
+import { diagnosticString as quoted } from '@polyforge/kernel';
+import { trimSpace } from '../request.ts';
 import { hubFields, pathSegment, queryText } from './hub-data.ts';
 import * as stepmem from '../../../memory/src/index.ts';
 import { byteText, GoRawJSON } from '@polyforge/kernel';

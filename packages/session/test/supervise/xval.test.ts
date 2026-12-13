@@ -8,7 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as gostd from '@polyforge/pf-core/gostd';
+import { diagnosticString as q } from '@polyforge/kernel';
 import type { OutputKind } from '../../src/index.ts';
 import { Link, type Snapshot, type StepDead, clockStart, judge, judgeTask, stalestTool } from '../../src/supervise/index.ts';
 import { frozenGo } from '../../../pf-engine/test/frozengo.ts';
@@ -37,7 +37,6 @@ interface Scenario {
   ops: Op[];
 }
 
-const q = gostd.goQuote;
 /** Go's answer writes the zero time as JSON null; here it is undefined. */
 const inst = (d: Date | undefined): number | null => (d === undefined ? null : d.getTime());
 
@@ -237,7 +236,7 @@ function edgeScenarios(): Scenario[] {
   ];
 }
 
-test('d3cxval: the Go supervise and the TS port answer every script alike', { timeout: 300_000 }, () => {
+test('the supervisor matches the Go verdict for every script', { timeout: 300_000 }, () => {
   const scenarios = [...edgeScenarios(), ...Array.from({ length: 400 }, (_, i) => randomScenario(1000 + i))];
   const goAnswers = runGo(scenarios);
   assert.equal(goAnswers.length, scenarios.length);

@@ -65,7 +65,7 @@ test('TestManagerRotationFailedAndCapped', opts, async (t) => {
   assert.equal(done.report, 'partial');
 });
 
-test('a running task answers its wall time so far in show and list (G9: `task show` printed wall 0s while it ran)', opts, async (t) => {
+test('a running task answers its wall time so far in show and list', opts, async (t) => {
   let clock = Date.UTC(2026, 11, 5, 1, 0, 0);
   let release = () => {};
   const block = new Promise<void>((r) => (release = r));
@@ -487,7 +487,7 @@ test('TestW121TaskScratchRefusal', opts, async (t) => {
   assert.equal(slots.running(), 0, 'the slot is returned');
 });
 
-test('W72: close() refuses every later spawn, interrupts the running ones and waits for their terminal writes', opts, async (t) => {
+test('close() refuses every later spawn, interrupts the running ones and waits for their terminal writes', opts, async (t) => {
   let terminalWrites = 0;
   const { m } = await newTestManager(t, fakeRunner(async (signal) => {
     await aborted(signal);
@@ -510,7 +510,7 @@ test('W72: close() refuses every later spawn, interrupts the running ones and wa
   await m.close(); // idempotent
 });
 
-test('W72: close() racing spawn 100 times — no task after close, no write after it resolves', { timeout: 120_000 }, async (t) => {
+test('close() racing spawn 100 times — no task after close, no write after it resolves', { timeout: 120_000 }, async (t) => {
   let startedTotal = 0;
   let refusedEarly = 0;
   for (let i = 0; i < 100; i++) {
@@ -587,7 +587,7 @@ test('W72: close() racing spawn 100 times — no task after close, no write afte
 // failure (and every other one) moves on at once; the last candidate keeps backing off until the wall budget ends.
 const transient = (cause = 'upstream_transient') => new RunFailure('pi failed: exit status 1: 503 Service Temporarily Unavailable', cause);
 
-test('G9FIX: a transient failure retries the same candidate twice, the third in a row moves on', opts, async (t) => {
+test('a transient failure retries the same candidate twice, the third in a row moves on', opts, async (t) => {
   const ran: string[] = [];
   const waits: number[] = [];
   const { m } = await newTestManager(t, fakeRunner((_s, spec) => {
@@ -603,7 +603,7 @@ test('G9FIX: a transient failure retries the same candidate twice, the third in 
   ]);
 });
 
-test('G9FIX: a model-class or unclassified failure moves on at once, no wait', opts, async (t) => {
+test('a model-class or unclassified failure moves on at once, no wait', opts, async (t) => {
   const ran: string[] = [];
   const waits: number[] = [];
   const { m } = await newTestManager(t, fakeRunner((_s, spec) => {
@@ -617,7 +617,7 @@ test('G9FIX: a model-class or unclassified failure moves on at once, no wait', o
   assert.deepEqual(waits, []);
 });
 
-test('G9FIX: the last candidate keeps backing off on transient failures until the wall budget ends, capped as such', opts, async (t) => {
+test('the last candidate keeps backing off on transient failures until the wall budget ends, capped as such', opts, async (t) => {
   const waits: number[] = [];
   let runs = 0;
   const { m } = await newTestManager(t, fakeRunner(() => {
@@ -640,7 +640,7 @@ test('G9FIX: the last candidate keeps backing off on transient failures until th
   assert.ok((done.attempts ?? []).every((a) => a.cause === 'upstream_transient'));
 });
 
-test('G9FIX: a wall cap with any non-transient outcome, or one reached while a model answered, is a plain cap', opts, async (t) => {
+test('a wall cap with any non-transient outcome, or one reached while a model answered, is a plain cap', opts, async (t) => {
   // the switched candidate answers (tokens flow) when the budget ends: real work, not a transient outage
   const { m } = await newTestManager(t, fakeRunner(async (signal, spec, progress) => {
     if (spec.candidate.model === 'p/glm') return { err: transient() };

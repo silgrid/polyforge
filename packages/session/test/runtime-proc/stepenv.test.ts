@@ -24,7 +24,7 @@ async function derive(base: Record<string, string>, cfg: { stepEnv?: (() => Step
   return stepEnv({ base, additions, secrets: [] });
 }
 
-test('H3: the station password never reaches a step (base PF_STATION_PASSWORD=x)', { timeout: 10_000 }, () => {
+test('the station password never reaches a step (base PF_STATION_PASSWORD=x)', { timeout: 10_000 }, () => {
   const env = stepEnv({
     base: { PATH: '/usr/bin', HOME: '/h', PF_STATION_PASSWORD: 'x', PF_STATION_WORKSPACE: '/workspace' },
     additions: { PF_WI_ID: 'wi_1', PF_STEP_TOKEN: 'pfst_fake' },
@@ -35,7 +35,7 @@ test('H3: the station password never reaches a step (base PF_STATION_PASSWORD=x)
   assert.deepEqual(env, { PATH: '/usr/bin', HOME: '/h', PF_WI_ID: 'wi_1', PF_STEP_TOKEN: 'pfst_fake' });
 });
 
-test('H3: an addition outside the closed PF_* list is refused, never passed by glob', { timeout: 10_000 }, () => {
+test('an addition outside the closed PF_* list is refused, never passed by glob', { timeout: 10_000 }, () => {
   for (const name of ['PF_STATION_PASSWORD', 'PF_API_KEY', 'PF_SERVER', 'PF_LEAK', 'PF_PARAM_', 'PF_PARAM_lower',
     'POLYFORGE_API_KEY', 'POLYFORGE_DATA_DIR']) {
     assert.equal(isStepEnvPfName(name), false, name);
@@ -49,7 +49,7 @@ test('H3: an addition outside the closed PF_* list is refused, never passed by g
   assert.deepEqual(env, { PI_CODING_AGENT_DIR: '/a', CLAUDE_CODE_ENABLE_TASKS: 'false' });
 });
 
-test('a task agent carries its scratch pair (Go task/dispatch.go:247-252, polyforge#121); an inherited copy never passes', { timeout: 10_000 }, () => {
+test('a task agent carries its scratch pair; an inherited copy never passes', { timeout: 10_000 }, () => {
   for (const name of ['PF_SCRATCH_DIR', 'PF_SCRATCH_RAW_DIR']) assert.ok(isStepEnvPfName(name), name);
   const env = stepEnv({
     base: { PATH: '/usr/bin', PF_SCRATCH_DIR: '/stale', PF_SCRATCH_RAW_DIR: '/stale-raw' },

@@ -9,7 +9,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as pause, setImmediate } from 'node:timers/promises';
-import { agentEvent } from '../../contract/src/wire/client/wire.ts';
+import { agentEvent } from '@polyforge/contract';
 import { claude } from '../src/adapters/fixtures/claude-adapter.ts';
 import { createPiAdapter } from '../src/adapters/pi.ts';
 import type { Adapter, RuntimeInput } from '../src/adapters/types.ts';
