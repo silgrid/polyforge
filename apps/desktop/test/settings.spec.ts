@@ -1579,7 +1579,7 @@ test('a settings area pf could not read names pf\'s cause and copies the details
   await expect(failure.getByText('已复制', { exact: true })).toBeVisible();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   // D12: the details name the in-process call, not a pf command line.
-  expect(copied).toContain('调用：进程内调用 cell list');
+  expect(copied).toContain('调用：进程内调用 GET /profiles');
   expect(copied.split('\n')[0]).toBe(await failure.locator('.read-failure-reason').textContent());
 });
 
@@ -1610,7 +1610,7 @@ test('binds workspace projects per Cell in place, from candidates or by hand, ma
   await detail.getByRole('tab', { name: '项目绑定', exact: true }).click();
   await expect(detail.getByRole('region', { name: 'AIHub default' })).toBeVisible();
   await expect(detail.getByRole('region', { name: 'AIHub broken' })).toHaveCount(0);
-  // A Cell whose pf config the workstation cannot read says so and cannot be saved.
+  // An unreadable connection must not allow binding changes.
   const locked = detail.getByRole('region', { name: 'AIHub locked' });
   await expect(locked.getByRole('note')).toHaveText('无法读取此 AIHub 的配置，暂不能保存项目。');
   await expect(locked.getByRole('textbox', { name: '项目名（逗号或空格分隔）' })).toHaveAttribute('readonly', '');
