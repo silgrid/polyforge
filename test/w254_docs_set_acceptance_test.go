@@ -586,8 +586,7 @@ func TestDocSetSkillSedimentationPointer(t *testing.T) {
 
 // TestDocSetReferencePages: the reference set exists — commands (indexing
 // the authorities: `pf help` and the skill verbs, no second flag table),
-// config (covering the real config surface: cli.toml, .polyforge.yaml,
-// the workspace and daemon tables, models and memory_policy), UDS
+// config (host, connections, workspace projects and step settings), UDS
 // routes, failure codes, release/build-test.
 func TestDocSetReferencePages(t *testing.T) {
 	for _, p := range []string{
@@ -613,19 +612,28 @@ func TestDocSetReferencePages(t *testing.T) {
 	cfg := w254Norm(w254Page(t, "docs/reference/config.md"))
 	missing = nil
 	for _, what := range []struct{ token, want string }{
-		{"the cli.toml surface", "cli.toml"},
-		{"the .polyforge.yaml surface", ".polyforge.yaml"},
-		{"the models key", "models"},
-		{"the memory_policy key", "memory_policy"},
-		{"the workspace mapping table", "workspace"},
-		{"the daemon table", "daemon"},
+		{"the host file", "~/.config/polyforge/config.toml"},
+		{"the host table", "[host]"},
+		{"the station socket", "`socket`"},
+		{"named connections", `[hub."<name>"]`},
+		{"the workspace mapping table", `[workspace."<path>"]`},
+		{"project placement", `[workspace."<path>".project.<project>]`},
+		{"the project connection", "| `hub` |"},
+		{"the models key", "| `models` |"},
+		{"task candidates", "`task.models`"},
+		{"step candidates", "`step.<id>.models`"},
+		{"memory policy", "`memory_policy.record`, `memory_policy.skip`"},
+		{"section CAS", "compare the selected section's version (CAS)"},
+		{"private writes", "permissions `0600`"},
+		{"private credentials", "Public reads omit `api_key`"},
+		{"independent station settings", "reads `station.env` separately"},
 	} {
 		if !strings.Contains(cfg, what.want) {
 			missing = append(missing, what.token)
 		}
 	}
 	if len(missing) > 0 {
-		t.Fatalf("docs/reference/config.md covers the real config surface — every cli.toml / .polyforge.yaml key, each once, in one place — it never covers: %s", strings.Join(missing, ", "))
+		t.Fatalf("docs/reference/config.md is missing config.toml coverage: %s", strings.Join(missing, ", "))
 	}
 }
 

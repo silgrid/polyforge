@@ -54,31 +54,29 @@ func TestDocsTeachTheProjectSkip(t *testing.T) {
 		"Record the route and its evidence with `pf run decide` on the work item",
 	)
 
-	// The config reference: the key, its class, the refusal, the ignored
-	// hand-written skip, the per-lane reach — and never the retired phrase.
 	config := w254Read(t, "docs/reference/config.md")
-	need("docs/reference/config.md", config,
-		"steps.<project>.<step-id>.skip",
-		"next-claim",
-		"`skippable: true`",
-		"ignored",
-		"micro",
-	)
+	need("docs/reference/config.md (project settings)", w521Section(config, "Project settings"),
+		"| `step.<id>.skip` | Boolean project skip. Cannot be combined with `by`",
+		"A step entry's keys are `models`, `skip`, `by` and `params`")
 	if strings.Contains(config, "next claim") {
 		t.Errorf("docs/reference/config.md says \"next claim\"")
 	}
-	skipSec := w521Section(config, "`steps.<project>.<step-id>.skip`")
-	if skipSec == "" {
-		t.Fatalf("docs/reference/config.md has no `steps.<project>.<step-id>.skip` section")
-	}
-	need("docs/reference/config.md (skip section)", skipSec, "next-claim", "pf config set", "refuse", "micro")
+	need("docs/reference/config.md (Merge and skip)", w521Section(config, "Merge and skip"),
+		"frozen on first claim. A re-claim or `pf answer` keeps the snapshot",
+		"refuses a step setting with both `skip` and `by`, even when skip is false",
+		"A ticket cannot undo a project-level skip", "micro",
+		"`step.merge.skip = true` the butler goes from publish to wrap",
+		"The result is `published`; an open PR never enters an integration batch")
 
 	commands := w254Read(t, "docs/reference/commands.md")
 	wf := w521Section(commands, "`pf workflows`")
 	need("docs/reference/commands.md (pf workflows)", wf, "`header`", "`files` maps `LANE.md` and each referenced brief")
-	need("docs/reference/commands.md", commands, "steps.<project>.<step-id>.skip")
+	need("docs/reference/commands.md (pf override)", w521Section(commands, "`pf override`"),
+		"`--skip` or `--unskip`: a session step only", "A ticket cannot undo a project skip",
+		"This is not a way to change a merge tool's policy")
 	need("docs/reference/commands.md (pf run)", w521Section(commands, "`pf run`"),
-		"pf run show <wi>", "freeze its lane and project settings", "pf run publish <wi>", "pf run wrap <wi>", "Write the wrap report and follow-ups")
+		"pf run show <wi>", "freeze its lane and project settings", "pf run publish <wi>", "pf run wrap <wi>", "Write the wrap report and follow-ups",
+		"With `step.merge.skip = true`, go from publish to wrap and record `published` instead of landing")
 
 	// The lane's narrative and the bundles chapter.
 	need("workflows/develop/LANE.md", w521Section(w254Read(t, "workflows/develop/LANE.md"), "merge（工具）"),
@@ -93,9 +91,17 @@ func TestDocsTeachTheProjectSkip(t *testing.T) {
 		if strings.Contains(w254Norm(body), "`models` its one key") {
 			t.Errorf("%s still says `models` is a step entry's one key", p)
 		}
-		need(p, body, "skip: true")
 	}
-	if strings.Contains(w254Read(t, "skills/polyforge/SKILL.md"), "next claim") {
+	skill := w254Read(t, "skills/polyforge/SKILL.md")
+	need("skills/polyforge/SKILL.md", skill, "`verbs/override.md`", "A claim freezes its settings",
+		"With `step.merge.skip = true`, publish and wrap without landing")
+	need("skills/polyforge/verbs/doctor.md", w254Read(t, "skills/polyforge/verbs/doctor.md"),
+		"project step settings check in `config.toml`", "`project.<name>.step.<id>`",
+		"An unknown step, undeclared parameter or placeholder first candidate is a warning")
+	need("skills/polyforge/verbs/override.md", w254Read(t, "skills/polyforge/verbs/override.md"),
+		"--skip", "--unskip", "An unskip cannot undo a project-level skip",
+		"The tool step `merge` uses the frozen project policy, not the ticket skip action")
+	if strings.Contains(skill, "next claim") {
 		t.Errorf("skills/polyforge/SKILL.md says \"next claim\"")
 	}
 
