@@ -41,6 +41,7 @@ import { join } from 'node:path';
 import { build } from 'vite';
 import { readConfig } from '../../../packages/settings/index.ts';
 import { createStation } from '../../station/src/station.ts';
+import { createBus } from '@polyforge/events';
 
 const port = Number(process.env.CONN_PORT);
 const h2 = process.env.CONN_H2 === '1';
@@ -91,7 +92,7 @@ const hostName = process.env.CONN_HOST ?? '127.0.0.1';
 const origin = `${h2 ? 'https' : 'http'}://${hostName}:${port}`;
 const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_STATE: join(root, 'state'),
   PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf'), PF_STATION_WEB: web });
-const station = createStation(config, { pi: adapter, claude: adapter });
+const station = createStation(config, { pi: adapter, claude: adapter }, undefined, createBus());
 await new Promise(resolve => station.server.listen(0, '127.0.0.1', resolve));
 const upstream = station.server.address().port;
 
@@ -272,9 +273,12 @@ const proxy = (req, res) => {
   const dropAnswer = api && req.method === 'POST' && lose === url.pathname;
   if (dropAnswer) lose = undefined;
   let answered;
+  const watch = [];
+  if (url.pathname.endsWith('/watch')) req.on('data', chunk => watch.push(chunk));
   const forward = request({ host: '127.0.0.1', port: upstream, method: req.method, path: req.url, headers: upstreamHeaders(req.headers) }, reply => {
     answered = reply;
-    if (api) log.push({ method: req.method, url: req.url, replayed: reply.headers['idempotent-replayed'] === 'true' });
+    if (api) log.push({ method: req.method, url: req.url, replayed: reply.headers['idempotent-replayed'] === 'true',
+      ...(watch.length && { session: JSON.parse(Buffer.concat(watch).toString()).session }) });
     if (dropAnswer) {
       // The host answered in full; the page never hears it.
       reply.resume();

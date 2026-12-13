@@ -62,7 +62,7 @@ test('the panel and the run detail fill the screen; step settings read only; ans
   expect(full.width).toBeGreaterThanOrEqual(width - 1);
   expect(Math.abs(full.y - box.y)).toBeLessThanOrEqual(1);
   expect(full.y + full.height).toBeGreaterThanOrEqual(height - 1);
-  await expect(detail.getByRole('img', { name: /^车道步骤图/ })).toBeVisible();
+  await expect(detail.getByRole('img', { name: /主路径与返工/ })).toBeVisible();
   const table = detail.getByRole('region', { name: '步骤设置' });
   const review = table.locator('tr[data-step="review"]');
   await expect(review.getByRole('button', { name: '选择模型' })).toBeDisabled();

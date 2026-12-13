@@ -7,97 +7,43 @@ import { taskElapsed, workRow } from '../../../../packages/contract/src/index.ts
 import { hostJson } from '@polyforge/ui/kit/browser';
 import { SafeSessionMarkdown } from '@polyforge/ui/kit/components';
 import { dateMinute, formatDuration } from '@polyforge/ui/kit/browser';
-import { readRun } from './butler-client.ts';
-import type { RunView } from './butler-client.ts';
-import { RunDag, runCounts } from './RunDag.tsx';
 import { StepSettings } from './StepSettings.tsx';
-import { StepTranscript } from './StepTranscript.tsx';
 import { candidateLabel, stepLabel, useDispatchModels, WorkStatus } from './WorkStepPreview.tsx';
-import { dispatchClient, PrepDecision, transcriptSource } from './WorkItemParts.tsx';
-import { usePoll } from '@polyforge/ui/kit/browser';
+import { dispatchClient, PrepDecision } from './WorkItemParts.tsx';
+import { runClient } from './run-client.ts';
+import type { Transport } from '@polyforge/contract';
 import { LiveRun } from '@polyforge/ui/execution';
+import { readRunSummary, type RunSummary } from './butler-client.ts';
 
 /** `analysis`: a work item whose analysis waits for the owner (needs_owner), read through one workspace that maps it. */
 export type RunCard = { kind: 'job'; row: JobRow } | { kind: 'task'; row: TaskRow } | { kind: 'analysis'; row: WorkRow; workspace: string };
 export const cardKey = (card: RunCard) => card.kind === 'job' ? `job:${card.row.profile}:${card.row.wi}` : `${card.kind}:${card.row.profile}:${card.row.id}`;
 export const cardRef = (card: RunCard) => card.kind === 'job' ? card.row.slug : card.kind === 'analysis' ? card.row.slug ?? card.row.id : card.row.id;
 
-/** How often an open detail reads its run again. */
-const pollMs = 10_000;
-const tokens = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
-const tokenText = (value?: number) => value === undefined ? '?' : tokens.format(value);
-
-function useRun(wi: string, profile: string) {
-  const [read, setRead] = useState<{ value?: RunView; error?: string }>();
-  usePoll(async signal => {
-    try {
-      const value = await readRun(wi, profile, signal);
-      if (!signal.aborted) setRead({ value });
-    } catch (error) {
-      if (!signal.aborted) setRead(current => ({ value: current?.value, error: errorText(error) }));
-    }
-  }, pollMs, [wi, profile]);
-  return read;
-}
-
-function Rounds({ run }: { run: RunView }) {
-  const later = run.lane.steps.filter(step => !step.fixup_only && !step.rewind_only && !run.runs[step.id] && step.id !== run.currentStep);
-  return <section className="run-section" aria-label="每一轮">
-    <h4>每一轮</h4>
-    <ol className="run-rounds">
-      {run.rounds.map(round => <li key={round.round}>
-        <b>第 {round.round} 轮</b>：{round.steps.map((step, index) => <span key={`${step.step}:${index}`} className="run-round-step" data-status={step.status}>
-          {index > 0 && ' → '}{step.step}{step.durationMs !== undefined && ` ${formatDuration(step.durationMs)}`}
-          {' '}<WorkStatus value={step.status} />{step.reason && <span className="run-round-reason">：{step.reason}</span>}
-        </span>)}
-      </li>)}
-      {later.length > 0 && <li className="run-muted">后续：{later.map(step => step.id).join(' · ')}</li>}
-    </ol>
-  </section>;
-}
-
-function JobDetail({ row, phone, modelScope, onOpenWorkItem }: { row: JobRow; phone: boolean; modelScope?: string; onOpenWorkItem?: (wi: string) => void }) {
-  const read = useRun(row.wi, row.profile);
+function JobDetail({ row, phone, modelScope, onOpenWorkItem, transport, connectionKey }: {
+  row: JobRow; phone: boolean; modelScope?: string; onOpenWorkItem?: (wi: string) => void; transport: Transport; connectionKey: string;
+}) {
+  const [summary, setSummary] = useState<RunSummary>();
+  useEffect(() => {
+    const controller = new AbortController();
+    void readRunSummary(row.wi, row.profile, controller.signal).then(value => {
+      if (!controller.signal.aborted) setSummary(value);
+    }, () => { /* The ledger and step settings load independently of the watch summary. */ });
+    return () => controller.abort();
+  }, [row.wi, row.profile, row.currentStep]);
   const models = useDispatchModels(modelScope);
   const dispatch = useMemo(() => dispatchClient(row.wi, row.profile, undefined), [row.wi, row.profile]);
-  const transcript = useMemo(() => transcriptSource(row.wi, row.profile, undefined), [row.wi, row.profile]);
-  const run = read?.value;
-  const current = run?.currentStep ?? row.currentStep;
-  const elapsed = run?.startedAt ? Date.now() - Date.parse(run.startedAt) : undefined;
-  const meta = [run?.project ?? row.project, run?.executor && `执行人 ${run.executor}`, run?.local === undefined ? undefined : run.local ? '本机' : '其他机器',
-    elapsed !== undefined && elapsed > 0 && `运行中 ${formatDuration(elapsed)}`, run && `车道 ${run.lane.name}`].filter(Boolean).join(' · ');
-  const lastRound = run?.rounds.at(-1);
-  const rewound = run?.rounds.some(round => round.steps.some(step => step.step === current && step.status === 'failed_gate'));
+  const project = row.project ?? row.slug.replace(/#\d+$/, '');
+  const runs = useMemo(() => runClient(transport, connectionKey, project), [transport, connectionKey, project]);
   return <>
-    {meta && <p className="run-muted">{meta}</p>}
+    {summary && <p className="run-muted">{[summary.executor && `执行人 ${summary.executor}`,
+      summary.local === undefined ? undefined : summary.local ? '本机' : '其他机器'].filter(Boolean).join(' · ')}</p>}
     <dl className="run-kv">
-      <dt>当前步骤</dt><dd>{current ? stepLabel(current) : '—'}{current && run?.runs[current] ? `（第 ${run.runs[current]} 次${rewound ? '，上一轮被打回' : ''}）` : ''}</dd>
+      <dt>当前步骤</dt><dd>{row.currentStep ? stepLabel(row.currentStep) : '—'}</dd>
       {row.model && <><dt>模型</dt><dd title={row.model}>{candidateLabel(row.model, models?.catalogs)}</dd></>}
-      {run?.tokens && <><dt>token</dt><dd>输入 {tokenText(run.tokens.input)} · 缓存 {tokenText(run.tokens.cacheRead)} · 输出 {tokenText(run.tokens.output)}</dd></>}
-      {run?.branch && <><dt>分支</dt><dd><code>{run.branch.name}</code>{run.branch.commits !== undefined && ` · ${run.branch.commits} 个提交`}</dd></>}
-      {lastRound && <><dt>轮次</dt><dd>第 {lastRound.round} 轮</dd></>}
     </dl>
-    {!run ? read?.error ? <p className="run-error" role="alert">无法读取运行详情：{read.error}</p> : <p className="run-muted" role="status">正在读取运行详情…</p>
-      : <>
-        {read?.error && <p className="run-error" role="alert">刷新失败，显示的是上一次读到的：{read.error}</p>}
-        <section className="run-section" aria-label="车道步骤图">
-          <h4>车道 DAG（{run.lane.name}） <small className="run-counts">{runCounts(run)}</small></h4>
-          <div className="run-dag-scroll"><RunDag run={run} /></div>
-          <p className="run-muted run-legend">实线红箭头＝已发生的打回（带次数）；淡虚线＝可能的打回路径（最多 {run.lane.max_rewinds} 次，用完搁置等人）；
-            ×N＝这一步跑了几次，●＝正在跑；灰色虚线框＝已设为跳过。</p>
-        </section>
-      </>}
-    {/* pf override answers without the run view: the settings stay usable while it cannot be read. */}
-    <StepSettings client={dispatch} models={models} current={current} overrides={run?.overrides ?? {}} readOnly={phone} refresh={0} />
-    {run && <Rounds run={run} />}
-    {current && <section className="run-section" aria-label="当前 agent 实时">
-      <h4>当前 agent 实时</h4>
-      <StepTranscript key={`${row.wi}:${current}`} source={transcript} step={current} startable />
-    </section>}
-    {run && run.logTail.length > 0 && <section className="run-section" aria-label="日志尾部">
-      <h4>日志尾部</h4>
-      <pre className="run-log" tabIndex={0}>{run.logTail.join('\n')}</pre>
-    </section>}
+    <LiveRun {...runs} hub={row.profile} wi={row.wi} />
+    <StepSettings client={dispatch} models={models} current={row.currentStep} overrides={summary?.overrides ?? {}} readOnly={phone} refresh={0} />
     {onOpenWorkItem && <div className="run-actions"><button type="button" className="shell-button" onClick={() => onOpenWorkItem(row.wi)}>打开工单</button></div>}
   </>;
 }
@@ -152,7 +98,7 @@ function AnalysisDetail({ row, workspace, onDecided, onOpenWorkItem }: {
           <h4>分析结论</h4>
           {conclusion ? <div className="run-analysis"><SafeSessionMarkdown text={conclusion} /></div> : <p className="run-muted">正文里没有「分析」一节。</p>}
         </section>
-        <PrepDecision wi={item.id} profile={item.profile} workspace={workspace} aiStarted={item.approval === true} onDecided={onDecided}
+        <PrepDecision project={item.project} wi={item.id} profile={item.profile} workspace={workspace} aiStarted={item.approval === true} onDecided={onDecided}
           suggested={item.bundle ? undefined : item.suggestedLane ?? ''} asks={item.prepAsks} />
       </>}
     {onOpenWorkItem && <div className="run-actions"><button type="button" className="shell-button" onClick={() => onOpenWorkItem(row.id)}>打开工单</button></div>}
@@ -163,10 +109,8 @@ function AnalysisDetail({ row, workspace, onDecided, onOpenWorkItem }: {
  * The detail of one running card, beside the 运行态 panel on its left (a desktop) or over the whole screen (a phone).
  * Not modal: the panel stays usable; Esc or 关闭 closes it.
  */
-export type RunClient = Pick<React.ComponentProps<typeof LiveRun>, 'read' | 'readHistory'>;
-
-export function RunFlyout({ card, anchor, phone, modelScope, onClose, onDecided, onOpenWorkItem, onOpenTask, runs }: {
-  runs?: RunClient;
+export function RunFlyout({ card, anchor, phone, modelScope, onClose, onDecided, onOpenWorkItem, onOpenTask, transport, connectionKey }: {
+  transport: Transport; connectionKey: string;
   card: RunCard; anchor: React.RefObject<HTMLElement | null>; phone: boolean; modelScope?: string; onClose: () => void;
   /** An analysis card was decided: the cards are read again. */
   onDecided: () => void;
@@ -210,9 +154,7 @@ export function RunFlyout({ card, anchor, phone, modelScope, onClose, onDecided,
       <WorkStatus value={card.row.status} />
       <button type="button" className="shell-button run-flyout-close" onClick={onClose} aria-label="关闭运行详情">✕ 关闭</button>
     </header>
-    {card.kind === 'job' && runs ? <div className="run-detail"><LiveRun key={key} {...runs} hub={card.row.profile} wi={card.row.wi} />
-      {onOpenWorkItem && <button className="shell-button" onClick={() => onOpenWorkItem(card.row.wi)}>打开工单</button>}</div>
-      : card.kind === 'job' ? <JobDetail key={cardKey(card)} row={card.row} phone={phone} modelScope={modelScope} onOpenWorkItem={onOpenWorkItem} />
+    {card.kind === 'job' ? <JobDetail key={key} row={card.row} phone={phone} modelScope={modelScope} onOpenWorkItem={onOpenWorkItem} transport={transport} connectionKey={connectionKey} />
       : card.kind === 'analysis' ? <AnalysisDetail key={cardKey(card)} row={card.row} workspace={card.workspace} onOpenWorkItem={onOpenWorkItem}
         onDecided={() => { onDecided(); onClose(); }} />
       : <TaskDetail row={card.row} onOpenTask={onOpenTask} />}

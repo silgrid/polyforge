@@ -1,21 +1,16 @@
-import { useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
 import type { Workspace } from '../../../../packages/contract/src/index.ts';
-import { errorText, harnessLabel } from '../../../../packages/contract/src/index.ts';
-import type { Connection, Session, Transport } from '../../../../packages/contract/src/index.ts';
+import { harnessLabel } from '../../../../packages/contract/src/index.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import type { BrowserTransport } from './browser-transport.ts';
 import { WorkstationMenu } from './WorkstationMenu.tsx';
 import './lazy-styles.ts?of=./settings/WorkstationDialog.tsx';
-import { call } from '@polyforge/ui/kit/browser';
 import './lazy-styles.ts?of=@polyforge/ui/files';
-import { RunPane, type ExecutionClient } from './RunPane.tsx';
-import { ButlerConversation } from '@polyforge/ui/execution';
+import { RunPane } from './RunPane.tsx';
 import { HostMemoryNotice } from './HostMemoryNotice.tsx';
 import './lazy-styles.ts?of=./dashboard/DashboardView.tsx';
 import './lazy-styles.ts?of=@polyforge/ui/memory';
 import './lazy-styles.ts?of=./WorkItemsView.tsx';
-import './lazy-styles.ts?of=./WorkflowsView.tsx';
+import './lazy-styles.ts?of=./pages/WorkflowPage.tsx';
 import './lazy-styles.ts?of=./debug/DebugPanel.tsx';
 import { emptyComposer, SessionPanel, SessionView, toggleReference } from '@polyforge/ui/session/pane';
 import { SidebarResize } from '@polyforge/ui/kit/components';
@@ -39,7 +34,7 @@ import './app-shell.css';
 import { FeedbackProvider } from './feedback/FeedbackDialog.tsx';
 import { SessionNavigation } from './pages/SessionNavigation.tsx';
 import { SettingsPageView } from './pages/SettingsPageView.tsx';
-import { useDesktop, deskTools, phoneTools, panelLabels, panelIcons, workspaceTags, openingShown } from './useDesktop.tsx';
+import { useDesktop, deskTools, phoneTools, panelLabels, panelIcons, workspaceTags } from './useDesktop.tsx';
 import { Icon } from './pages/ShellIcon.tsx';
 // (lazy-view.tsx), its stand-in in its place meanwhile. The conversations, the composer and the session list stay in the
 // main script; so do the panels mounted with it (工单, 团队消息, the 终端's frame: its xterm is WorkspaceShell's own chunk).
@@ -48,7 +43,6 @@ const MemoryView = lazyView(() => import('@polyforge/ui/memory').then(module => 
   (_props, failed) => <div className="shell-center-page"><LoadState className="lazy-load-state" what="记忆" failed={failed} /></div>);
 const WorkItemsView = lazyView(() => import('./WorkItemsView.tsx').then(module => module.WorkItemsView), pageState('工单'));
 const WorkflowPage = lazyView(() => import('./pages/WorkflowPage.tsx').then(module => module.WorkflowPage), pageState('工作流'));
-const WorkflowsView = lazyView(() => import('./WorkflowsView.tsx').then(module => module.WorkflowsView), pageState('工作流'));
 const DashboardView = lazyView(() => import('./dashboard/DashboardView.tsx').then(module => module.DashboardView), pageState('AIHub 大盘'));
 const FileExplorer = lazyView(() => import('@polyforge/ui/files').then(module => module.FileExplorer),
   ({ hidden, onClose }, failed) => <aside className="shell-sidepanel lazy-panel" aria-label={loadCopy.name('文件', failed)} hidden={hidden}>
@@ -74,47 +68,8 @@ const NativeRemoteDialog = lazyView(() => import('./settings/NativeRemoteDialog.
   ({ onClose }, failed) => <LoadDialog view="远程 Linux 原生主机" failed={failed} onClose={onClose} />);
 
 /** The page's own host without the Mac app's list: 本机 for this Mac's own host only, else its host and port. */
-/**
- * The workflow editor's conversation: the draft's workflow-author session, opened through the connection's session
- * bridge (the host makes it on the first request and leaves it out of its session list, so only the host's answer makes
- * it a session the bridge knows), then shown by `children`. Each connection opens it anew.
- */
-function AuthorChat({ transport, connection, draftId, onOpened, children }: {
-  transport: Transport; connection: Connection; draftId: string; children: (session: Session) => ReactNode;
-  /** The session is open (each time the chat opens it). */
-  onOpened?: (session: Session) => void;
-}) {
-  const [opened, setOpened] = useState<{ session?: Session; error?: string }>({});
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    let live = true;
-    setOpened({});
-    call(transport, 'authorSession', { key: connection.key, draftId }).then(session => {
-      if (!live) return;
-      onOpened?.(session);
-      setOpened({ session });
-    }, failure => { if (live) setOpened({ error: errorText(failure) }); });
-    return () => { live = false; };
-  }, [transport, connection.key, draftId, attempt]);
-  if (opened.session) return children(opened.session);
-  return <div className="wf-chat-start">
-    {opened.error ? <>
-      <ErrorDetail>{`无法开始对话：${opened.error}`}</ErrorDetail>
-      <Button onClick={() => setAttempt(value => value + 1)}>重试</Button>
-    </> : <p className="wf-muted" role="status">正在准备对话…</p>}
-  </div>;
-}
-
-/** The page of the host that serves it, signed in with the browser's login cookie (browser-transport.ts). */
-export function App({ transport, lanes, execution }: {
-  transport: BrowserTransport; lanes?: import('./pages/WorkflowPage.tsx').LaneClients;
-  execution?: {
-    runs: ExecutionClient['runs'];
-    butlers: Omit<ExecutionClient['butlers'], 'conversation' | 'onCount'>;
-    readButler: React.ComponentProps<typeof ButlerConversation>['read'];
-  };
-}) {
-  const state = useDesktop({ transport, live: !!execution });
+export function App({ transport }: { transport: BrowserTransport }) {
+  const state = useDesktop({ transport });
   const { origin, hosts, appHosts, restoring, password, setPassword, layout, dispatchPanes, composers, teamUnread,
     creating, dialog, setDialog, nativeRemote, nativeSsh, nativeAvailable, workspaceRevision, erasure,
     erasingSession, erasing, removeWorktrees, setRemoveWorktrees, addPath, addedFromSettings, dialogPane, settings,
@@ -242,28 +197,9 @@ export function App({ transport, lanes, execution }: {
           }} />
         </div>}
         {workflowsOpen && <div className="shell-center-page">
-          {lanes && !dataBlocked ? <WorkflowPage key={connection?.key} lanes={lanes} initialWorkspace={sessionWorkspace}
-            revision={workspaceRevision} configure={dataConnectionAction} addWorkspace={addWorkspaceAction} /> :
-          <WorkflowsView key={connection?.key} blocked={dataBlocked} connectionAction={dataConnectionAction} onAddWorkspace={addWorkspaceAction}
-            workspaces={workspaceIndex ? registered.filter(item => !item.disabled) : undefined} initialWorkspace={sessionWorkspace}
-            // The draft's workflow-author session in the shell's own session component (owner 12-03: the editor's AI
-            // conversation reuses the regular session code); the host keeps it out of the session list (WFS §5), so
-            // AuthorChat opens it through the bridge first. Its composer is kept here per session like a conversation
-            // tab's, so unsent text outlives leaving the editor.
-            renderChat={connection ? ({ draftId, workspace, lane, onChange, opening }) => <AuthorChat key={`${connection.key}:${draftId}`}
-              transport={transport} connection={connection} draftId={draftId}
-              // The suggestions an analysis chose wait in the composer once per draft: the owner reads them and sends.
-              onOpened={opening ? session => {
-                if (openingShown.has(draftId)) return;
-                openingShown.add(draftId);
-                updateSessionComposer(connection.key, session.id, current => current.draft ? current : { ...current, draft: opening });
-              } : undefined}>{session => <SessionPanel
-              transport={transport} connection={connection} sessionId={session.id} label="工作流编辑对话" showLocation={false}
-              session={{ ...session, title: `编辑工作流 ${lane}`, workspace }}
-              composer={composers?.sessions.get(session.id) ?? emptyComposer}
-              updateComposer={update => updateSessionComposer(connection.key, session.id, update)}
-              sendKey={preferences.chatSendKey} showThinking={preferences.chatShowThinking} onManageConnections={() => openSettings('models', { section: 'auth' })}
-              onToolEnd={tool => { if (tool.toolName.startsWith('wf_')) onChange(); }} onSettled={onChange} />}</AuthorChat> : undefined} />}
+          <WorkflowPage key={connection?.key} initialWorkspace={sessionWorkspace} blocked={dataBlocked}
+            revision={workspaceRevision} configure={dataConnectionAction} addWorkspace={addWorkspaceAction}
+            onImprove={canCreate ? (cwd, draft) => newSession(layout.selected, cwd, draft) : undefined} />
         </div>}
         {aihubOpen && <div className="shell-center-page">
           <DashboardView key={connection?.key} blocked={dataBlocked} connectionAction={dataConnectionAction}
@@ -277,20 +213,9 @@ export function App({ transport, lanes, execution }: {
         <RunPane key={connection ? `jobs:${connection.key}` : 'jobs:disconnected'} transport={transport}
           connectionKey={connection?.key} open={panelOpen && panel === 'jobs'} focusRequest={runningJobFocus}
           onFocusDone={() => setRunningJobFocus(undefined)} onClose={closePanel} butlers={butlers}
-          execution={execution && connection ? { runs: execution.runs, butlers: {
-            ...execution.butlers, onCount: state.setPendingCount,
-            conversation: scope => <ButlerConversation scope={scope} read={execution.readButler} render={row =>
-              <SessionPanel key={row.id} transport={transport} connection={connection} sessionId={row.id} session={row}
-                label={`${scope.project} 的管家会话`} showLocation={false}
-                composer={composers?.sessions.get(row.id) ?? emptyComposer}
-                updateComposer={update => updateSessionComposer(connection.key, row.id, update)}
-                sendKey={preferences.chatSendKey} showThinking={preferences.chatShowThinking}
-                onManageConnections={() => openSettings('models', { section: 'auth' })} />} />,
-          } } : undefined}
           workspaceRevision={workspaceRevision}
           modelScope={settingsScope} onOpenAIHubSettings={() => openSettings('cells')}
           onOpenWorkItem={openWorkItem} onOpenTask={openTask} closeIcon={<Icon name="close" />} workspaces={runWorkspaces}
-          // The butler's session in the shell's own session component, as the workflow editor's.
           renderButler={(butler, row) => connection && <SessionPanel transport={transport} connection={connection} sessionId={butler.id}
             label={`${row.project} 的管家会话`} showLocation={false} session={butler}
             composer={composers?.sessions.get(butler.id) ?? emptyComposer}

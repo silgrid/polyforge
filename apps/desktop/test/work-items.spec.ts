@@ -106,7 +106,7 @@ async function mock(page: Page, options: {
   overrideRefusal?: string; create?: 'ok' | 'refused' | 'unknown' | 'garbled'; pane?: boolean;
   /** Each create waits for the next gate (in order) before the host answers. */
   createGates?: Promise<void>[];
-  /** GET /api/workflows (the create form's 工作流 choices) fails. */
+  /** GET /api/lanes (the create form's 工作流 choices) fails. */
   workflowsFail?: boolean;
   /** A host with no installed lane and a workspace with no local one: the form says where a lane comes from. */
   noLanes?: boolean;
@@ -217,17 +217,13 @@ async function mock(page: Page, options: {
     }
     if (request.method() !== 'GET') return route.fulfill({ status: 405 });
     if (pathname === '/api/settings') return send({ harnessCatalogs: catalogs });
-    // The workspace's lane set (station/src/workflows.ts, WFS interface §1.1): the host's installed lanes and the
-    // workspace's local lanes (one shadowed by an installed lane of its name never runs).
-    if (pathname === '/api/workflows') {
+    if (pathname === '/api/lanes') {
       if (options.workflowsFail) return send({ error: 'pf 不可用。' }, 503);
-      const row = (name: string, source: string, shadowed = false) => ({ name, source, description: '', steps: 3, ok: true, errors: 0, shadowed, drafts: [] });
-      if (options.noLanes) {
-        return send({ workspace: searchParams.get('workspace'), workflowsDir: '/data/workflows', builtin: [], local: [], drafts: [], places: [], writable: true });
-      }
-      return send({ workspace: searchParams.get('workspace'), workflowsDir: '/data/workflows',
-        builtin: ['develop', 'epic', 'integrate', 'micro', 'release'].map(name => row(name, 'builtin')),
-        local: [row('docs-review', 'workspace'), row('nope', 'workspace'), row('micro', 'workspace', true)], drafts: [], places: [], writable: true });
+      return send({ lanes: options.noLanes ? [] : [
+        ...['develop', 'epic', 'integrate', 'micro', 'release'].map(name => ({ name, source: 'factory', version: 1 })),
+        ...['docs-review', 'nope'].map(name => ({ name, source: 'workspace', version: 1 })),
+        { name: 'not-installed', source: 'registry', version: 1 },
+      ] });
     }
     if (options.team && pathname === '/api/team-messages') return send({ owner: 'me', contacts: [{ id: 'zhou', name: '周遥' }],
       projects: [{ name: 'polyforge', members: ['zhou'] }], conversations: [{ id: 'conv-zhou', kind: 'direct', peer: 'zhou', name: '周遥', unread: 0 }] });
@@ -266,6 +262,10 @@ async function mock(page: Page, options: {
       } });
     }
     if (pathname === '/api/web-auth') return send({ enabled: true, authenticated: true });
+    if (pathname === '/api/inbox') return send([]);
+    if (pathname === '/api/polyforge/runs/wi_286') return send({run:{wi:'wi_286',lane:{header:{steps:workflow}},step:'review',round:1,status:'active'},
+      ledger:[{seq:1,change:{kind:'step.started',session:'step-review',step:'review'}}]});
+    if (pathname === '/api/sessions/step-review') return send({sessionId:'step-review',context:{entryIds:['msg'],messages:[{role:'assistant',content:[{type:'text',text:'步骤正在审查'}]}]}});
     if (pathname === '/api/butler') return send({ rows: [], handoverThreshold: 600_000 });
     if (pathname === '/api/sessions') return send({ sessions: [] });
     if (pathname === '/api/harnesses') return send({ harnesses: [{ id: 'pi', state: 'ready' }, { id: 'claude', state: 'missing' }] });
@@ -985,7 +985,7 @@ test('建工单：标题与目标必填，工作流默认不执行即「登记�
   await lane.selectOption('docs-review');
   await expect(dialog.getByText('仅本主机可执行', { exact: false })).toBeVisible();
   await lane.selectOption('');
-  expect(requests).toContain(`GET /api/workflows?${new URLSearchParams({ workspace: home })}`);
+  expect(requests).toContain(`GET /api/lanes?${new URLSearchParams({ workspace: home, project: 'polyforge' })}`);
   await expect(dialog.getByText('仅本主机可执行', { exact: false })).toHaveCount(0);
   await expect(dialog.getByRole('checkbox')).toHaveCount(0);
   const register = dialog.getByRole('button', { name: '登记', exact: true });
@@ -1146,7 +1146,7 @@ test('建工单读不到工作流时只能登记，说明原因并可重试', as
   const lane = dialog.getByRole('combobox', { name: '工作流' });
   await expect(dialog.getByRole('alert')).toContainText('无法读取工作流');
   await expect(lane.locator('option')).toHaveText(['不执行，只登记', '由分析建议']);
-  const reads = () => requests.filter(request => request.startsWith('GET /api/workflows')).length;
+  const reads = () => requests.filter(request => request.startsWith('GET /api/lanes')).length;
   expect(reads()).toBe(1);
   await dialog.getByRole('button', { name: '重新读取工作流' }).click();
   await expect.poll(reads).toBe(2);
@@ -2092,10 +2092,13 @@ test('运行态是全局视图：读取不带工作空间，步骤对话也按 A
   const flyout = page.getByRole('dialog', { name: '运行详情 polyforge#286' });
   await expect(flyout.getByRole('region', { name: '步骤设置' })).toBeVisible();
   const pane = () => requests.filter(request => /\/api\/polyforge\/(cards|run|override|transcript)/.test(request));
-  await expect.poll(pane).toEqual(expect.arrayContaining(['GET /api/polyforge/cards', 'GET /api/polyforge/run?wi=wi_286&profile=public',
+  await expect.poll(pane).toEqual(expect.arrayContaining(['GET /api/polyforge/cards', 'GET /api/polyforge/runs/wi_286?hub=public&project=polyforge',
     'GET /api/polyforge/override?wi=wi_286&profile=public']));
   expect(pane().some(request => request.includes('workspace='))).toBe(false);
-  await expect.poll(() => transcripts.length).toBeGreaterThan(0);
+  await flyout.getByRole('button', {name:'查看 review 会话'}).click();
+  await expect(flyout.getByText('步骤正在审查')).toBeVisible();
+  expect(requests).toContain('GET /api/sessions/step-review?tail=50');
+  expect(transcripts).toHaveLength(0);
 });
 
 test('工单链接不在当前 AIHub·项目筛选内时，先恢复全部；已结束的工单不在列表里，按编号单独读取后打开', async ({ page }) => {

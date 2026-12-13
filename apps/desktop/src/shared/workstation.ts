@@ -312,14 +312,6 @@ export class Workstation {
       state.sessions.set(session.id, session);
       return session;
     }
-    if (action === 'authorSession') {
-      // The host leaves a draft's workflow-author session out of its list: its own answer makes it one of this connection's.
-      if (typeof input.draftId !== 'string' || !/^[0-9a-f]{16}$/.test(input.draftId)) throw new Error('草稿标识无效。');
-      const session = await state.api.authorSession(input.draftId);
-      if (this.active !== state) throw new Error('主机连接已切换。');
-      state.sessions.set(session.id, session);
-      return session;
-    }
     if (action === 'butlerSession') {
       if (typeof input.cell !== 'string' || typeof input.project !== 'string') throw new Error('管家标识无效。');
       const session = await state.api.butlerSession(input.cell, input.project);
@@ -329,13 +321,14 @@ export class Workstation {
     }
     const id = input.id;
     const session = validId(id) ? state.sessions.get(id) : undefined;
-    if (!session) throw new Error('会话不在当前主机的列表中。');
-    if (action === 'history') {
+    // Step sessions are not interactive list entries. Only history can address one directly.
+    if (action === 'history' && validId(id)) {
       if (input.before !== undefined && !validId(input.before)) throw new Error('历史分页标识无效。');
       const { tail } = input;
       if (tail !== undefined && !(typeof tail === 'number' && Number.isInteger(tail) && tail >= 1 && tail <= 200)) throw new Error('历史分页大小无效。');
-      return state.api.history(session.id, input.before, tail);
+      return state.api.history(id, input.before, tail);
     }
+    if (!session) throw new Error('会话不在当前主机的列表中。');
     if (action === 'sessionWorktrees') return session.harness === 'pi' ? state.api.sessionWorktrees(session.id) : [];
     if (action === 'deleteSession' || action === 'deleteSessionWithHistory') {
       await (action === 'deleteSession' ? state.api.deleteSession(session.id)

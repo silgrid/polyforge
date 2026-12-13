@@ -54,42 +54,21 @@ async function androidApp(page: Page) {
   await page.addInitScript(androidShim('0.3.0-rc.1'));
 }
 
-/** The host's workflow routes, read only: two built-in lanes and one of the workspace's own. */
-async function routeWorkflows(page: Page) {
-  const step = (id: string, index: number) => ({
-    id, index, gate: false, on_fail: '', waivable: false, skippable: false, rewind_only: false, human_mergeable: false,
-    model_tier: '', model_candidates: [], tier_candidates: [], budget: { wall_minutes: 30, tool_minutes: 0 }, resources: { admission: '', locks: [] },
-    hub: { verbs: [], attrs: [], allowed: [] }, wrap_attrs: [], fast_check_proof: null, facts_proof: null, params: {}, vars: {},
-    definition: { file: `/release/workflows/_shared/steps/${id}.md`, from: 'shared' }, skill: null,
-    host_effective: { models: [], from: '' }, effective: {}, skip: {}, by: {}, param_values: {},
+export async function routeWorkflows(page: Page) {
+  const writes: string[] = [];
+  await page.route(/\/api\/lanes(\/|\?|$)/, route => {
+    const req = route.request();
+    if (req.method() !== 'GET') writes.push(req.url());
+    const {pathname, searchParams} = new URL(req.url());
+    if (pathname === '/api/lanes') return route.fulfill({json:{lanes:[
+      {name:'develop',source:'factory',version:1},{name:'micro',source:'factory',version:1},{name:'notes',source:'workspace',version:1},
+    ]}});
+    const lane = searchParams.get('name');
+    return route.fulfill({json:{header:{format:1,lane,summary:'起草并核对一篇笔记',steps:[
+      {id:'draft',run:'session',brief:'draft.md'},{id:'check',run:'session',brief:'check.md',back:['draft']}]},
+      files:{'LANE.md':'---\nformat: 1\n---\n正文','draft.md':'起草','check.md':'核对'}}});
   });
-  const lanes: Record<string, { source: string; description: string; steps: string[] }> = {
-    develop: { source: 'builtin', description: '普通开发：构建、审查、合并', steps: ['analyze', 'build', 'review', 'merge'] },
-    micro: { source: 'builtin', description: '小文档改动', steps: ['build', 'merge'] },
-    notes: { source: 'workspace', description: '起草并核对一篇笔记', steps: ['draft', 'check'] },
-  };
-  const row = (name: string) => ({ name, source: lanes[name].source, description: lanes[name].description, steps: lanes[name].steps.length,
-    stepIds: lanes[name].steps, ok: true, errors: 0, shadowed: false, version: lanes[name].source === 'workspace' ? 1 : null, drafts: [] });
-  await page.route(/\/api\/(workflows|workflow-drafts)(\/|\?|$)/, route => {
-    const request = route.request();
-    const url = new URL(request.url());
-    const workspace = url.searchParams.get('workspace') ?? '';
-    if (request.method() !== 'GET') return route.fulfill({ status: 405, json: { error: 'read only' } });
-    if (url.pathname === '/api/workflows') {
-      return route.fulfill({ json: { workspace, workflowsDir: '/release/workflows', builtin: [row('develop'), row('micro')], local: [row('notes')],
-        drafts: [], places: [], writable: false } });
-    }
-    const [, name, history] = /^\/api\/workflows\/([a-z-]+)(\/history)?$/.exec(url.pathname) ?? [];
-    const lane = lanes[name];
-    if (!lane) return route.fulfill({ status: 404, json: { error: '工作流不存在。', code: 'not-found' } });
-    if (history) return route.fulfill({ json: { lane: name, workspace, versions: [] } });
-    return route.fulfill({ json: { workspace, version: lane.source === 'workspace' ? 1 : null, texts: {}, definitions: {}, skills: {}, show: {
-      contract: 1, workflows_dir: '/release/workflows', workspace, projects: ['polyforge'], reason: '', name, dir: `/x/${name}`, source: lane.source,
-      shared: '/release/workflows/_shared', ok: true, errors: [], description: lane.description, acceptance: 'required', exclusive: false, max_rewinds: 0,
-      uncounted_rewinds: null, landing_lock: null, epic: false, children_branch: '', resume_reset: '',
-      defaults: { model_candidates: [], tiers: {}, effective: {} }, steps: lane.steps.map(step), files: [],
-    } } });
-  });
+  return writes;
 }
 
 /** The Android app at the fixture host (reset to `reset`), signed in, its routes in place; `ready` shows (the session list). */

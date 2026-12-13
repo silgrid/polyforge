@@ -16,12 +16,6 @@ import { isAnchor, layoutTurns, processLabel } from './session-turns.ts';
 import type { ToolRun, ToolRuns } from './tool-runs.ts';
 import './session-tools.css';
 
-/**
- * A page's own card for some calls (the workflow editor's patch cards, workflow-patch.tsx): a node replaces the regular
- * card, undefined keeps it. Without a provider — every other page — each call keeps the regular card.
- */
-export type ToolCardRender = (run: ToolRun) => ReactNode | undefined;
-export const ToolCardContext = createContext<ToolCardRender | undefined>(undefined);
 /** Opens a sub-agent card's detail panel (SessionView): one whose runtime named it (`agent.agentId`) offers 「查看详情」. */
 export const AgentDetailContext = createContext<((run: ToolRun) => void) | undefined>(undefined);
 
@@ -225,8 +219,6 @@ function EditCard({ run }: { run: ToolRun }) {
 }
 
 export const ToolCard = memo(function ToolCard({ run, inline, settled, open }: { run: ToolRun; inline: boolean; settled: boolean; open: boolean }) {
-  const own = useContext(ToolCardContext)?.(run);
-  if (own) return own;
   const plan = planItems(run);
   if (plan) return <PlanCard run={run} items={plan} open={open} />;
   if (run.agent) return <AgentCard run={run} settled={settled} />;

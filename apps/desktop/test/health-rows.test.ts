@@ -84,7 +84,7 @@ test('doctor rows: a title and class of their own, the default connection unname
 /** Every row the page can show and its block: 主机 what the host itself has (scratch and the disk too), 工作空间 what each workspace or its repositories hold. */
 const blocks: [id: string, block: 'host' | 'workspace'][] = [
   ['doctor:pf build:', 'host'], ['doctor:daemon socket:', 'host'], ['doctor:config reload:', 'host'], ['doctor:config:', 'host'],
-  ['doctor:python3:', 'host'], ['doctor:null device:', 'host'], ['doctor:audit tools:', 'host'], ['doctor:daemon command path:', 'host'],
+  ['doctor:null device:', 'host'], ['doctor:audit tools:', 'host'], ['doctor:daemon command path:', 'host'],
   ['doctor:git identity:', 'host'], ['doctor:server reach:', 'host'], ['doctor:auth:', 'host'],
   ['doctor:workspace mapping:', 'workspace'], ['doctor:aihub projects:', 'workspace'], ['doctor:workspace dirs:', 'workspace'],
   ['doctor:workspace yaml:', 'workspace'], ['doctor:workflow lanes:', 'workspace'], ['doctor:lanes available:', 'workspace'],
@@ -120,7 +120,7 @@ test('every row is in exactly one of the 2 blocks, as the assignment list says',
 
 test('every registered check has exactly one pinned block and a page title', () => {
   const names = blocks.flatMap(([id]) => id.startsWith('doctor:') ? [id.slice('doctor:'.length, -1)] : []);
-  assert.ok(names.length >= 27);
+  assert.equal(names.length, 26);
   assert.deepEqual(healthChecks.doctor.map(c => c.name).sort(), names.sort());
   const checks = names.map(name => ({ name, status: 'pass' as const, detail: '' }));
   for (const row of healthRows({ doctor: { ok: true, checks } })) {

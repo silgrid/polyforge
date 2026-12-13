@@ -55,9 +55,9 @@ test('the signed-in scene saves and reopens a local lane and delivers the owner 
     } }));
     await page.goto(origin);
     await page.addScriptTag({ content: script(`
-      import { WorkflowPage, pageLanes } from './src/renderer/pages/WorkflowPage.tsx';
+      import { WorkflowPage } from './src/renderer/pages/WorkflowPage.tsx';
       import { ProjectButlers } from '@polyforge/ui/execution';
-      root.render(<><WorkflowPage lanes={pageLanes} />
+      root.render(<><WorkflowPage />
         <ProjectButlers projects={[{hub:'team',project:'lib'}]} conversation={() => null}/></>);
     `) });
     await page.getByRole('button', { name: '继续', exact: true }).click();
@@ -77,9 +77,32 @@ test('the signed-in scene saves and reopens a local lane and delivers the owner 
   }
 });
 
+test('the rail opens the production lane client for the current workspace without a draft session', async ({ page }) => {
+  await page.request.post('/__fixture/reset', { data: { workspaces: { list: [{ path: '/fixture/work', name: 'demo',
+    bindings: [{ profile: 'default', projects: ['lib'] }] }] } } });
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  const rail = page.getByRole('complementary', { name: '会话导航' });
+  const seen: string[] = [];
+  await page.route('**/api/lanes?*', route => {
+    seen.push(new URL(route.request().url()).search);
+    return route.fulfill({ json: { lanes: [{ source: 'registry', version: 2, name: 'shared' }] } });
+  });
+  await rail.getByRole('button', { name: '工作流', exact: true }).click();
+  await expect(page.getByRole('button', { name: '安装 shared v2' })).toBeVisible();
+  expect(seen).toContain('?workspace=%2Ffixture%2Fwork&project=lib');
+});
+
 test('workflow page selects the bound workspace and project and opens the lane editor', async ({ page }) => {
   await page.route('https://fixture.invalid/**', route => {
     const path = new URL(route.request().url()).pathname;
+    if (path === '/api/lanes') {
+      const query = new URL(route.request().url()).searchParams;
+      return route.fulfill({json:{lanes:[{name:query.get('workspace')+':team:'+query.get('project'),source:'workspace'}]}});
+    }
     if (path === '/') return route.fulfill({ contentType: 'text/html', body: '<main></main>' });
     return route.fulfill({ json: path === '/api/workspaces' ? {
       root: '/work', hostRoot: null, cells: [], unregistered: [], workspaces: [
@@ -90,8 +113,7 @@ test('workflow page selects the bound workspace and project and opens the lane e
   await page.goto('https://fixture.invalid/');
   await page.addScriptTag({ content: script(`
     import { WorkflowPage } from './src/renderer/pages/WorkflowPage.tsx';
-    const lanes = ({workspace, hub, project}) => ({list:async () => [{name:workspace+':'+hub+':'+project,source:'workspace'}]});
-    root.render(<WorkflowPage lanes={lanes}/>);
+    root.render(<WorkflowPage />);
   `) });
   await expect(page.getByRole('button', { name: '/work/demo:team:lib' })).toBeVisible();
   await page.getByLabel('新车道名').fill('check');

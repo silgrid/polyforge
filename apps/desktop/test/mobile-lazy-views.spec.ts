@@ -21,7 +21,7 @@ async function signedIn(page: Page) {
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await rail(page).getByRole('button', { name: /^Pi 历史/ }).click();
-  await page.waitForLoadState('networkidle');
+  await expect(page.getByText('Pi 历史回答')).toBeVisible();
   page.removeAllListeners('request');
   return first;
 }
