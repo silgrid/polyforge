@@ -9,7 +9,7 @@
 // task manager's in-flight work — OnTerminal writes and requeues included —, then the runtime actors, then exit).
 
 import type { cli } from '../../../../packages/contract/index.ts';
-import type { Router } from '../routes/index.ts';
+import type { Router } from '@polyforge/identity';
 import type { EngineLaunch } from './launch.ts';
 
 /** The exit codes of a station run (Go daemon/main.go; supervisor.NeedsOperatorExit). */

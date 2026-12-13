@@ -20,8 +20,9 @@ import { ANALYSIS_ROUTES, registerAnalysis } from '../../../../packages/executio
 import { JOBS_ROUTES, registerJobs } from '../../../../packages/pf-station/src/jobs/index.ts';
 import { ENVS_ROUTES, deployForStep, recoverDeploys, registerEnvs, type EnvsContext } from '../../../../packages/execution/src/envs/index.ts';
 import { HostSlots, VerifyQueue } from '../../../../packages/execution/src/resources/index.ts';
-import { Router, type Hub, type RoutePattern } from '../routes/index.ts';
-import { listenStation, type StationServer } from '../server/index.ts';
+import { Router } from '@polyforge/identity';
+import { type Hub, type RoutePattern } from '@polyforge/contract/host';
+import { listenStation, type StationServer } from '../faces/socket.ts';
 import { STEP_ROUTES, registerStep } from '../../../../packages/execution/src/step/index.ts';
 import { WATCH_ROUTES, registerWatch } from '../../../../packages/pf-station/src/watch/index.ts';
 import { Slots } from '../../../../packages/session/src/task/index.ts';

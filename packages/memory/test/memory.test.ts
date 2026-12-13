@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { TestContext } from 'node:test';
 import { createMemoryReader, createMemoryRoute } from '../src/memory.ts';
 import { serveRoute, stubScope, unregistered } from '../../../apps/station/test/data-routes.ts';
-import { offlinePf, pfConcurrency } from '../../../apps/station/src/station-pf.ts';
+import { offlinePf, pfConcurrency } from '@polyforge/contract/host';
 import { fakeStation, ok, refuse } from '../../../apps/station/test/station-fake.ts';
 import type { FakeReply, FakeRequest } from '../../../apps/station/test/station-fake.ts';
 

@@ -1,4 +1,4 @@
-// carries: packages/settings/src/settings-service.ts packages/hub/src/cells.ts apps/station/src/station-pf.ts packages/settings/test/settings-station.ts
+// carries: packages/settings/src/settings-service.ts packages/hub/src/cells.ts apps/station/src/assemble.ts packages/settings/test/settings-station.ts
 import assert from 'node:assert/strict';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,7 +9,7 @@ import type { TestContext } from 'node:test';
 import { versionJSON } from '../../../apps/pf/src/kernel/index.ts';
 import { defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, hostResources } from '../src/config/index.ts';
 import { createSettingsService } from '../src/settings-service.ts';
-import { offlinePf, pfConcurrency } from '../../../apps/station/src/station-pf.ts';
+import { offlinePf, pfConcurrency } from '@polyforge/contract/host';
 import { settingsStation } from './settings-station.ts';
 
 async function setup(context: TestContext) {

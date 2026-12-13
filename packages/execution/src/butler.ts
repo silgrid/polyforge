@@ -20,8 +20,8 @@ import type { SessionHost } from '../../session/src/host.ts';
 import type { ButlerSessionKey, Harness, Session } from '../../session/src/store.ts';
 import { EditableHostTrees, installedState, isFactorySource, restoreFactory } from '@polyforge/pf-core/workflow';
 import { readMemory, recall, remember, stationWorkflowsDir } from '@polyforge/workitem';
-import { jsonOf } from '../../../apps/station/src/station-pf.ts';
-import type { Pf } from '../../../apps/station/src/station-pf.ts';
+import { jsonOf } from '@polyforge/contract/host';
+import type { Pf } from '@polyforge/contract/host';
 
 export type ButlerState = 'running' | 'starting' | 'restarting' | 'stopped' | 'no-model';
 export type ButlerOption = { id: string; label: string; recommended?: boolean };

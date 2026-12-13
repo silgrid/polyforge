@@ -1,4 +1,4 @@
-// carries: skills/polyforge/SKILL.md, skills/polyforge/verbs/*.md, skills/output-format/SKILL.md
+// carries: skills/polyforge/SKILL.md, skills/polyforge/verbs/*.md, skills/output-format/SKILL.md, skills/lane-authoring/SKILL.md
 //
 // polyforge#286 dev.29 H2: the routing skill teaches only the TS pf's
 // surface. The TS rewrite deletes verbs and flags (cut-list D1–D10, O1–O6,
@@ -35,7 +35,7 @@ var pf286TSVerbs = map[string]bool{
 	"params": true, "ops": true, "watch": true, "task": true, "step": true, "msg": true,
 	"whoami": true, "users": true, "api-keys": true, "machines": true, "projects": true, "backup": true,
 	"doctor": true, "version": true, "init": true, "config": true, "workflows": true, "aihub": true,
-	"cell": true, "help": true,
+	"cell": true, "help": true, "run": true,
 	// dev.31 FLEET: the read-only fleet view
 	"fleet":    true,
 	"feedback": true,
@@ -46,6 +46,11 @@ var pf286TSVerbs = map[string]bool{
 // config (A-C4-5), cell (A-C4-6: the read-only list only); fleet (dev.31 FLEET:
 // live and alerts — usage, dispatches and the operations are v0.4's).
 var pf286TSActions = map[string]map[string]bool{
+	"run": {
+		"start": true, "step": true, "show": true, "evidence": true, "check": true, "decide": true,
+		"sync": true, "publish": true, "merge": true, "wrap": true, "stop": true,
+		"landings": true, "known-red": true, "release-object": true,
+	},
 	"ops":      {"status": true, "pull": true, "max": true, "drain": true, "end-session": true, "envs": true},
 	"task":     {"list": true, "show": true, "cancel": true, "analysis-write": true, "queue": true},
 	"msg":      {"send": true, "list": true, "members": true, "group": true, "ack": true, "show": true, "contacts": true},

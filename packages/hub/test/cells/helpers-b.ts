@@ -8,8 +8,9 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { TokenRegistry } from '../../../identity/src/index.ts';
-import { Router, type Identity } from '../../../../apps/station/src/routes/index.ts';
-import { listenStation } from '../../../../apps/station/src/server/index.ts';
+import { Router } from '@polyforge/identity';
+import { type Identity } from '@polyforge/contract/host';
+import { fixtureSocket } from '../../../../test/ts/station.mts';
 import { stampSessionWriter } from '../../../execution/src/step/writerstamp.ts';
 import { registerHubs, type HubCore, type SessionWriterStamp } from '../../src/cells/index.ts';
 import { configOf, tempDir, testHubContext, testHost, type TestHubContext } from './harness.ts';
@@ -117,8 +118,7 @@ export function cellsHost(t: TestContext, specs: HostHubSpec[], stamp: SessionWr
 /** The station's socket face over router (listenStation, a fresh temp dir); closed when t ends. */
 export async function stationSocket(t: TestContext, router: Router): Promise<string> {
   const sock = join(tempDir(t, 'e5b-'), 'pf.sock');
-  const srv = await listenStation({ socket: sock, router, tokens: new TokenRegistry() });
-  t.after(() => srv.close());
+  const srv = await fixtureSocket(t, { socket: sock, router, tokens: new TokenRegistry() });
   return sock;
 }
 

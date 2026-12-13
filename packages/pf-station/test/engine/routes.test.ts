@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { createEngine, type EngineHost } from '../../../../apps/station/src/engine/host.ts';
 import { parseEngineArgs } from '../../../../apps/station/src/engine/launch.ts';
 import { STATION_ROUTES } from '../../../../apps/station/src/engine/station.ts';
-import type { Identity } from '../../../../apps/station/src/routes/index.ts';
+import type { Identity } from '@polyforge/contract/host';
 
 const T = { timeout: 60_000 };
 const WORKFLOWS = fileURLToPath(new URL('../../../../workflows', import.meta.url));

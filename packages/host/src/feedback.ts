@@ -9,8 +9,9 @@ import {
 } from '../../workspace/src/index.ts';
 import { HttpError, json, readJson, record, refused, writeError } from '../../../apps/station/src/http.ts';
 import type { Data } from '../../../apps/station/src/http.ts';
-import { pfHttpError, PfRefusal, settled } from '../../../apps/station/src/station-pf.ts';
-import type { Pf } from '../../../apps/station/src/station-pf.ts';
+import { pfHttpError } from '../../../apps/station/src/http.ts';
+import { PfRefusal, settled } from '@polyforge/contract/host';
+import type { Pf } from '@polyforge/contract/host';
 
 // 反馈 (the page's FeedbackDialog): POST /api/feedback/preview builds the draft the user reviews, POST
 // /api/feedback/issue answers the reviewed one's prefilled GitHub issue link, which the page opens; the user submits

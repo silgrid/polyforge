@@ -9,7 +9,7 @@ those names, and in this page's tables, names the station's engine. The
 socket is created mode 0600, so only processes of the host account connect.
 
 **Face** marks who calls the route, decided by one guard before any route
-runs (`apps/station/src/guard`): `user` = a request carrying no
+runs (`packages/identity/src/authorize.ts`, `packages/identity/src/socket.ts`): `user` = a request carrying no
 token — the operator's CLI, a session, a terminal; `step` = a workflow step's
 process, identified by the per-dispatch token the engine handed it
 (`PF_STEP_TOKEN`, sent by `pf` as `Authorization: Bearer pfst_…`); `task` =
@@ -18,11 +18,10 @@ a one-shot task agent, identified the same way by its `PF_TASK_TOKEN`
 its dispatch ends; a station restart revokes every one of them. A request
 whose `Authorization` names no live dispatch (malformed, unknown, or its
 dispatch ended) is refused `DAEMON-403` and never falls back to the user
-face. A step token reads every GET route (a few refuse it themselves, as
-their rows say) and writes only `POST /step/call`;
-every other write refuses it `DAEMON-403` (polyforge#122 accident guard;
-`/jobs/{wi}/answer` with its own wording). A task token reads every GET
-route — the two `/task/memories` GETs and `/task/work-items` scoped to its own project — and writes
+face. A step token reads the shared rows below and writes only `POST /step/call`;
+every other write refuses it `DAEMON-403` (`/jobs/{wi}/answer` with its own wording).
+A task token also reads transcripts, artifacts and task-only rows — the two
+`/task/memories` GETs and `/task/work-items` scoped to its own project — and writes
 only `POST /task/analysis-write` (polyforge#72), every other write refused
 `DAEMON-403`. Every Host-level route but `GET /status` refuses both tokens.
 The refusals keep the wording of the process-tree guard they replace
@@ -30,6 +29,63 @@ The refusals keep the wording of the process-tree guard they replace
 (step and spawn) where the process id stood. The concepts (station, claim)
 are defined on the [concepts page](../concepts.md); the failure codes of
 the recovery paths are the [failure-codes page](failure-codes.md).
+
+The production socket inventory is generated from `packages/contract/src/ops/socket.ts`
+by `node packages/contract/scripts/uds-routes.ts`. GET includes HEAD. The proxy's
+`*` covers all methods. Neither a device login nor a butler identity is a socket
+dispatch. Scenario bindings are separate and do not open this listener.
+
+<!-- socket-operations -->
+
+| Method | Socket path | Allowed principals |
+|---|---|---|
+| GET | `/profiles` | user |
+| POST | `/profiles` | user |
+| POST | `/profiles/{profile}/verify-key` | user |
+| POST | `/profiles/{profile}/prepare-server` | user |
+| POST | `/config/reload` | user |
+| POST | `/config/check` | user |
+| * | `/aihub/{path...}` | user |
+| POST | `/ops/config` | user |
+| POST | `/ops/pause` | user |
+| POST | `/ops/resume` | user |
+| POST | `/ops/pull` | user |
+| GET | `/ops/envs` | user |
+| GET | `/ops/envs/show` | user |
+| POST | `/ops/envs/set` | user |
+| POST | `/ops/envs/credential` | user |
+| POST | `/ops/envs/deploy` | user |
+| POST | `/jobs/{wi}/answer` | user |
+| POST | `/jobs/{wi}/claim` | user |
+| POST | `/jobs/{wi}/adopt` | user |
+| POST | `/jobs/{wi}/resume-paused` | user |
+| POST | `/jobs/{wi}/pause` | user |
+| POST | `/jobs/{wi}/wrap` | user |
+| POST | `/jobs/{wi}/session-claim` | user |
+| POST | `/jobs/{wi}/session-note` | user |
+| POST | `/jobs/{wi}/overrides` | user |
+| POST | `/task/cancel/{id}` | user |
+| POST | `/analysis/enqueue` | user |
+| POST | `/analysis/redo` | user |
+| GET | `/lane-analysis` | user |
+| POST | `/lane-analysis` | user |
+| GET | `/lane-analysis/{id}` | user |
+| GET | `/status` | user, step, task |
+| GET | `/jobs/{wi}/session-notes` | user, step, task |
+| GET | `/jobs/{wi}/overrides` | user, step, task |
+| GET | `/jobs/{wi}/watch` | user, step, task |
+| GET | `/jobs/{wi}/params` | user, step, task |
+| GET | `/task/list` | user, step, task |
+| GET | `/task/show/{id}` | user, step, task |
+| GET | `/jobs/{wi}/artifact` | user, task |
+| GET | `/jobs/{wi}/transcript` | user, task |
+| POST | `/step/call` | step |
+| GET | `/task/memories/search` | task |
+| GET | `/task/memories/{id}` | task |
+| GET | `/task/work-items` | task |
+| POST | `/task/analysis-write` | task |
+
+<!-- /socket-operations -->
 
 **Host and Cells.** One station (the Host) serves one or more Cells behind
 this one socket. Every route below is Cell-scoped unless marked Host-level:

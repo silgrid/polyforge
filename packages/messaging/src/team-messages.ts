@@ -8,8 +8,9 @@ import type { CliContext, OpContext } from '../../../apps/pf/src/kernel/index.ts
 import { msgAck, msgContacts, msgConversations, msgGroupCreate, msgGroupDelete, msgMessages, msgSend, projectsGet,
   whoami } from '@polyforge/hub';
 import { api } from '../../contract/index.ts';
-import { jsonOf, pfHttpError, PfRefusal, settled, wire } from '../../../apps/station/src/station-pf.ts';
-import type { Pf } from '../../../apps/station/src/station-pf.ts';
+import { jsonOf, PfRefusal, settled, wire } from '@polyforge/contract/host';
+import { pfHttpError } from '../../../apps/station/src/http.ts';
+import type { Pf } from '@polyforge/contract/host';
 import type { RouteHandler, WorkspaceScope } from '../../workspace/src/workspace-index.ts';
 
 const textMaxBytes = 4096; // internal/common/api/messaging.go

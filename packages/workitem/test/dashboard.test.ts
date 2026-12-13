@@ -1,4 +1,4 @@
-// carries: packages/workitem/src/dashboard.ts packages/contract/src/dashboard.ts apps/station/src/station-pf.ts packages/hub/src/verbs/fleet/ops.ts
+// carries: packages/workitem/src/dashboard.ts packages/contract/src/dashboard.ts apps/station/src/assemble.ts packages/hub/src/verbs/fleet/ops.ts
 // The AIHub 大盘's host routes (design v2 §13/§15) on the in-process station (test/station-fake.ts) and a fake AIHub
 // that pages its work items the way AIHub does: created_at DESC, id DESC, past `after`, at most `limit`, summary rows
 // without the full row's body; `mine=` filters by the key's user and is echoed (dev.31), an `oldHub` ignores it.
