@@ -4,11 +4,6 @@ import { GoRawJSON, WrappedError } from '@polyforge/kernel';
 import type { EngineTransport, RawJSON } from '../kernel/op.ts';
 import { stationClient } from './index.ts';
 
-/** Go SubmitOrigin: who submitted (the caller's user id). */
-interface SubmitOrigin {
-  owner?: string;
-}
-
 /** Go withOrigin: the origin rides a submit-family body when the caller has a user id (Go: d.Origin, set from Cfg.UserID). */
 function withOrigin(body: Record<string, unknown>, user: string): Record<string, unknown> {
   if (user !== '') body.origin = { owner: user };
@@ -21,12 +16,6 @@ export interface AnswerPayload {
   answered_by: string;
   /** the park whose door the caller opened ("" = none) */
   wake?: string;
-  origin?: SubmitOrigin | null;
-}
-
-/** Go OpsConfigRequest: the POST /ops/config body. */
-export interface OpsConfigRequest {
-  max?: number | null;
 }
 
 /** Go ClaimWithModels: the interactive claim; priority "" = normal; models null/empty = the default chain. */
@@ -76,11 +65,10 @@ export async function resumePaused(engine: EngineTransport, wi: string, user: st
 
 /** Go Answer: the owner's words to the current step agent; the answerer rides the body; a wake carries the origin. */
 export function answerRoute(engine: EngineTransport, wi: string, payload: AnswerPayload, user: string): Promise<RawJSON> {
-  const p: AnswerPayload = { ...payload };
-  if ((p.wake ?? '') !== '' && !p.origin && user !== '') p.origin = { owner: user };
+  const { answer_text, answered_by, wake } = payload;
   return stationClient(engine)(routes.postJobsAnswer, { params: { wi }, body: new OrderedObject([
-    ['answer_text', p.answer_text], ['answered_by', p.answered_by], ['wake', p.wake || undefined],
-    ['origin', p.origin ? { owner: p.origin.owner || undefined } : undefined],
+    ['answer_text', answer_text], ['answered_by', answered_by], ['wake', wake || undefined],
+    ['origin', wake && user ? { owner: user } : undefined],
   ]) });
 }
 
@@ -112,16 +100,6 @@ export function wrap(engine: EngineTransport, wi: string, reason: string): Promi
 /** Go Status: GET /status. */
 export function status(engine: EngineTransport): Promise<RawJSON> {
   return stationClient(engine)(routes.getStatus);
-}
-
-/** Go OpsConfig: POST /ops/config. */
-export function opsConfig(engine: EngineTransport, req: OpsConfigRequest): Promise<RawJSON> {
-  return stationClient(engine)(routes.postOpsConfig, { body: { max: req.max ?? undefined } });
-}
-
-/** One pull of the ready queue onto this host now (POST /ops/pull); project '' = every project the Cell maps. */
-export function pull(engine: EngineTransport, project: string): Promise<RawJSON> {
-  return stationClient(engine)(routes.postOpsPull, { body: project === '' ? {} : { project } });
 }
 
 export function hostPause(engine: EngineTransport, paused: boolean): Promise<RawJSON> {
