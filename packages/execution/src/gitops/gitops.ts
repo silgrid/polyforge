@@ -39,7 +39,7 @@ import * as path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { PfError, errorText, writeAsync } from '@polyforge/kernel';
 import { ERROR_CODES, decode } from '../../../contract/index.ts';
-import { CapsuleJSON, DirRepos, GitignoreContent, Identity } from '../capsule/index.ts';
+import { CapsuleJSON, DirRepos, GitignoreContent, Identity } from './layout.ts';
 import { cEnv, ctxError, environ, exitCode, isDeadline, runGitCtx, wrapError, type GitResult } from './exec.ts';
 import { seams } from './seams.ts';
 import { diagnoseOversize, guardStagedTree, leaveOutOversize, announceOversize, infoExcludePath } from './oversize.ts';

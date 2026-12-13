@@ -37,7 +37,7 @@ export function stamp(run: Run, heads: Heads): Stamp {
   return { step: run.step, round: run.round, session: run.session!, heads };
 }
 
-export function handoff(dir: string, run: Run, heads: Heads, { status, body }: HandoffInput) {
+export function validateHandoff({ status, body }: HandoffInput) {
   if (!['done', 'fail', 'ask'].includes(status) || !body?.trim()) throw new Error('Invalid status or empty handoff');
   const header: Record<string, string> = {};
   const lines = body.split(/\r?\n/);
@@ -51,6 +51,10 @@ export function handoff(dir: string, run: Run, heads: Heads, { status, body }: H
     }
     if (header.verdict && !['merge', 'fixup', 'redo'].includes(header.verdict)) throw new Error('Invalid verdict');
   }
+  return header;
+}
+
+export function handoff(dir: string, run: Run, heads: Heads, { status, body }: HandoffInput, header: Record<string, string>) {
   const row: Handoff = { ...stamp(run, heads), at: new Date().toISOString(), status, header, body };
   append(join(dir, 'handoffs.jsonl'), row);
   appendFileSync(join(dir, 'handoff.md'), `## ${run.step}@${run.round} ${status} · ${row.session} · ${row.at}\n\n${body}\n\n`, { flush: true });

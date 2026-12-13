@@ -4,9 +4,9 @@
 // Cell (AnalysisPorts), where Go has one Daemon per Cell. The engine assembly (E6) builds one AnalysisFace per Cell and
 // its task manager through newTaskManager (tasks.ts), which binds the analysis hooks.
 
-import type * as workflow from '@polyforge/pf-core/workflow';
+import type { LaneHeader } from '@polyforge/contract';
 import type { api } from '../../../contract/index.ts';
-import type { Config, Manager, Slots } from '../../../session/src/task/index.ts';
+import type { TaskConfig as Config, Manager, TaskSlots as Slots } from '@polyforge/session/service';
 import type { Hub } from '@polyforge/contract/host';
 import type { StepHub } from '../step/index.ts';
 import type { AnalysisFace } from './face.ts';
@@ -28,8 +28,7 @@ export interface AnalysisPorts {
   hub: AnalysisHub;
   /** Go cfg.DataDir: the Cell's data dir, where analysis-queue.json lives */
   dataDir: string;
-  /** Go cfg.WorkflowsDir: the built-in lanes; its _shared/scripts/components.py divides the repos ("" = none) */
-  workflowsDir: string;
+  root: string;
   /** Go cfg.DrainInterval: a blocked queue's head is re-read (ruling 12's cleanup) at most once per this period */
   drainIntervalMs: number;
   /** Go d.taskSlots(): the Host's shared task bound — the same Slots newTaskManager hands the manager */
@@ -44,9 +43,9 @@ export interface AnalysisPorts {
   workspaceFor(project: string): string;
   /** Go d.laneOf: the lane bundle of project's lane set; null when there is no workflows dir or it does not load */
   /** the lane of project's work item on bundle — by its pin when it has one (dev.31 REG-HOST) */
-  laneOf(project: string, bundle: string, pin?: api.LanePin | null): workflow.Lane | null;
+  laneOf(project: string, bundle: string, pin?: api.LanePin | null): LaneHeader | null;
   /** the lanes a work item of project may be bound to (the analysis suggests one of them); absent = none listed */
-  lanesOf?(project: string): workflow.Lane[];
+  lanesOf?(project: string): LaneHeader[];
   /** Go d.claimRepoNames: the repo names a claim of wi clones (its repo_inventory, else the project's); null = unread */
   claimRepoNames(wi: string, project: string): Promise<string[] | null>;
   /** Go d.q.IsRunning(wi) || d.q.IsPending(wi): a local execution job holds wi */
@@ -59,8 +58,6 @@ export interface AnalysisPorts {
   roundHub: RoundHub | null;
   /** the analysis rounds' renewal period — a test seam (default analysisRoundRenewEveryMs) */
   roundRenewEveryMs?: number | null;
-  /** Go analysisComponentsTimeout (10 s): one components.py run's bound — a test seam */
-  componentsTimeoutMs?: number | null;
 }
 
 /**

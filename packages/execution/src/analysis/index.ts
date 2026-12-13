@@ -42,7 +42,7 @@ export { analysisRedoRefusal, redoEntryNeeds, newAnalysisRedoRequestID } from '.
 export { writeAnalysisSection, analysisWriteAttempts } from './analysis_write.ts';
 export { AnalysisRounds, RoundRefused, analysisLeaseKind, analysisRoundsJournalFile, analysisRoundRenewEveryMs, newAnalysisRoundID } from './rounds.ts';
 export type { RoundHub, RoundFence } from './rounds.ts';
-export { analysisComponentsSection, analysisComponentsTimeoutMs, runAnalysisTool } from './analysis_components.ts';
+export { analysisComponentsSection } from './analysis_components.ts';
 export { AnalysisPrompt, PlanReviewPrompt } from './analysis_prompt.ts';
 export { applyDecision, decideTicket, onAnalysisCompleted, readPrepTicket } from './prep.ts';
 export { LaneAnalysisPrompt } from './lane_analysis_prompt.ts';

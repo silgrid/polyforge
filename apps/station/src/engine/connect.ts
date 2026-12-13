@@ -48,7 +48,8 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
   const paused = () => slots.snapshot().paused ? new PfError('DAEMON-409', 'Host is paused') : null;
   const headers = new Map<string, LaneHeader[]>();
   let machines: api.MachineStatus[] = [];
-  let maximum = cfg.hubMaxConcurrentJobs || cfg.maxConcurrent;
+  slots.setHubMax(hub, cfg.hubMaxConcurrentJobs);
+  const awaitingButler = new Set<string>();
   const claims = laneClaims({ root, hub: client, machineID: machine, contentFactsOf,
     lanes: project => lanes(project).lanes, settings: item => freezeSettings(settings(item.project)) });
   const guard: Guard = new Guard({ root, hub, slots, bus,
@@ -108,6 +109,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     const repositories = item.repo_inventory?.length ? item.repo_inventory : await projectRepos(project).catch(() => []);
     const missing = missingClones(cwd, repositories);
     admission(submitted.project);
+    awaitingButler.add(id);
     station.sources.submitted(hub, submitted.project, id);
     return { accepted: true, work_item_id: id, state: 'queued', queued_reason: 'awaiting project butler',
       machine_id: machine, capsule_path: join(root, id), missing_repos: missing };
@@ -137,6 +139,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
   }
   const tools = runTools({ root, hub, guard, sessions, mailbox, snapshot: claims.snapshot, pin: claims.pin,
     async claim(wi, signal) {
+      awaitingButler.delete(wi);
       const claim = await claims.claim(wi, signal);
       const missing = missingClones(workspace(claim.project), claim.repos);
       if (missing.length) log(`daemon: claim ${wi}: no local clone under .repo/ for repo(s) ${missing.join(', ')} — the claim clones fresh`);
@@ -270,7 +273,15 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
       for (const run of guard.list()) if (run.session === id || guard.ledger(run.wi).some(({ change }) => change.kind === 'step.started' && change.session === id)) return run.lane.project;
       if (session) return c.plan().projectsOf(c.plan().matchWorkspace(session.cwd))?.[0];
     },
-    max: () => maximum, setMax(n: number) { maximum = n; },
+    max: () => slots.hubMax(hub), setMax(n: number) { slots.setHubMax(hub, n); },
+    pending() {
+      const ids = new Set([...slots.waitingJobs(hub), ...claims.pending()]);
+      // Only count submitted work still ready here, not tickets taken by another station.
+      if (awaitingButler.size) for (const { driver } of projects.rows.values()) {
+        for (const wi of driver.snapshot().ready) if (awaitingButler.has(wi)) ids.add(wi);
+      }
+      return ids.size;
+    },
     startQueries() { queries ??= queryLoop(client, machine, root, guard, controller.signal, log); },
   };
 }
@@ -279,7 +290,7 @@ export function activity(station: StationServices, tasks: TaskSlots, get: () => 
   const { slots } = station;
   const running = () => get()?.held().length ?? 0;
   const max = () => get()?.max() ?? slots.max('job');
-  const pending = () => get()?.claims.pending().length ?? 0;
+  const pending = () => get()?.pending() ?? 0;
   const runningTasks = () => get()?.analysis.tasksHeld() ?? 0;
   return {
     jobs: () => get()?.held().map(run => ({ workItem: run.wi, project: run.lane.project, state: 'running' })) ?? [],
