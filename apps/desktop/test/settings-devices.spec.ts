@@ -279,7 +279,7 @@ test('over cleartext HTTP the code says a phone browser cannot use it (only the 
   await expect(panel(page).getByRole('note')).toContainText('手机浏览器不能用此码登录（只有安卓 App 可以）：要用 iPhone 或手机浏览器，请用主机的 ts.net 地址打开此页，再重新生成。');
 });
 
-test('a phone\'s own page cannot add another phone (A4) and marks itself; an older host says it cannot pair @host30', async ({ page }, testInfo) => {
+test('a phone\'s own page cannot add another phone and marks itself; an older host says it cannot pair @host30', async ({ page }, testInfo) => {
   await open(page, { canPair: false, devices: [row('0011223344556677', 'Galaxy S24', { current: true })] });
   await expect(block(page).getByRole('button', { name: '添加手机' })).toHaveCount(0);
   await expect(block(page).getByRole('note')).toHaveText('只有用主机密钥登录的页面能添加手机；手机上的页面不能再添加别的设备。');

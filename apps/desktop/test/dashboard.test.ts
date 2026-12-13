@@ -16,7 +16,7 @@ import { dashboardPaths } from '../src/renderer/dashboard/reads.ts';
 const forbiddenWords = ['工作站', '客户端', '宿主机', 'Cell'];
 const row = (id: string, extra: Partial<Row> = {}): Row => ({ id, slug: `polyforge#${id.slice(3)}`, project: 'polyforge', goal: id, status: 'running', ...extra });
 
-test('the sub-pages with data: dev.30\'s four and dev.31\'s 模型与 harness (v2 §18-Q1, B3)', { timeout: 10_000 }, () => {
+test('the sub-pages with data: dev.30\'s four and dev.31\'s 模型与 harness', { timeout: 10_000 }, () => {
   assert.deepEqual(dashboardTabs.map(tab => tab.label), ['运行态势', '执行', '执行池', '项目', '模型与 harness']);
 });
 
@@ -169,7 +169,7 @@ function sourceTexts() {
   return texts;
 }
 
-test('no sentence of the dashboard says 工作站, 客户端, 宿主机 or Cell (v1 §10, B11)', { timeout: 10_000 }, () => {
+test('no sentence of the dashboard says 工作站, 客户端, 宿主机 or Cell', { timeout: 10_000 }, () => {
   const texts = sourceTexts();
   assert.ok(texts.some(({ text }) => text.includes('起提供')), 'the scan reads the sources');
   const found = texts.filter(({ text }) => forbiddenWords.some(word => text.includes(word)));
@@ -177,7 +177,7 @@ test('no sentence of the dashboard says 工作站, 客户端, 宿主机 or Cell 
   for (const entry of Object.values(later)) for (const word of forbiddenWords) assert.ok(!laterText(entry).includes(word), word);
 });
 
-test('the dashboard only reads: no request of its own names a method, none bypasses hostJson (B2)', { timeout: 10_000 }, () => {
+test('the dashboard only reads: no request of its own names a method, none bypasses hostJson', { timeout: 10_000 }, () => {
   const dir = new URL('../src/renderer/dashboard/', import.meta.url);
   for (const file of sources(dir)) {
     const text = readFileSync(new URL(file, dir), 'utf8');

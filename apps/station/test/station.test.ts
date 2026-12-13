@@ -27,7 +27,7 @@ import { createStation } from '../src/station.ts';
 import { SessionStore } from '../../../packages/session/src/store.ts';
 import { maxUploadBytes } from '../../../packages/files/src/index.ts';
 import { versionJSON } from '../../pf/src/kernel/index.ts';
-import { settingsStation } from '../../../packages/settings/test/settings-station.ts';
+import { settingsStation } from '../../../test/ts/settings-station.mts';
 import { fakeStation } from './station-fake.ts';
 
 const password = 'fixture only';

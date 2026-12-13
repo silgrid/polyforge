@@ -1,4 +1,6 @@
-import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
+import { useState, type ComponentProps, type ReactNode } from 'react';
+import { topics } from '@polyforge/events';
+import { useTopic } from '../kit/index.ts';
 import { errorText } from '@polyforge/contract';
 import type { LedgerEntry, Run } from '@polyforge/execution';
 import { RecordView } from '@polyforge/ui/session';
@@ -68,19 +70,22 @@ type ReadHistory = (session: string, signal: AbortSignal, before?: string) => Pr
 function StepRecord({ session, read }: { session: string; read: ReadHistory }) {
   const [page, setPage] = useState<Page>();
   const [failure, report] = useState('');
-  const [cursor, load] = useState<{ before?: string }>({});
-  useEffect(() => {
-    const call = new AbortController();
+  const [depth, load] = useState(1);
+  const [retry, again] = useState(0);
+  useTopic(topics.session(session), async signal => {
     report('');
-    read(session, call.signal, cursor.before).then(next => {
-      if (!call.signal.aborted) setPage(current => current && cursor.before
-        ? { ...next, rows: [...next.rows, ...current.rows] } : next);
-    }, reason => { if (!call.signal.aborted) report(errorText(reason)); });
-    return () => call.abort();
-  }, [read, session, cursor]);
+    try {
+      let next = await read(session, signal);
+      for (let i = 1; i < depth && next.hasMore && next.before && !signal.aborted; i++) {
+        const older = await read(session, signal, next.before);
+        next = { ...older, rows: [...older.rows, ...next.rows] };
+      }
+      if (!signal.aborted) setPage(next);
+    } catch (reason) { if (!signal.aborted) report(errorText(reason)); }
+  }, [depth, retry]);
   return <section aria-label="步骤记录" className="session-tools">
-    {failure ? <ErrorDetail>{failure}<Button onClick={() => load({ ...cursor })}>重试</Button></ErrorDetail>
-      : !page ? '正在读取…' : page.hasMore && page.before && <Button onClick={() => load({ before: page.before })}>加载更早记录</Button>}
+    {failure ? <ErrorDetail>{failure}<Button onClick={() => again(n => n + 1)}>重试</Button></ErrorDetail>
+      : !page ? '正在读取…' : page.hasMore && page.before && <Button onClick={() => load(n => n + 1)}>加载更早记录</Button>}
     {page && <RecordView page={page} render={sessionRenderers(session, report)} />}
   </section>;
 }

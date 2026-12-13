@@ -92,7 +92,7 @@ test('the AIHub page keeps its AIHub, sub-page and lens; unknown values are drop
   for (const key of ['dashboardAihub', 'dashboardTab', 'dashboardLens']) assert.equal(key in defaultClientState, false, key);
 });
 
-test('the lens: an admin opens on 运维视角, anyone else on 只看我的, until a choice is saved (design v2 §18-Q3, B12)', { timeout: 10_000 }, async () => {
+test('the lens: an admin opens on 运维视角, anyone else on 只看我的, until a choice is saved', { timeout: 10_000 }, async () => {
   assert.equal(shownLens(undefined, true), 'ops');
   assert.equal(shownLens(undefined, false), 'mine');
   // Not known yet whether the key is an admin's: no lens, the page waits.

@@ -2,7 +2,7 @@
 """The UI words the page smokes look for, checked against the client's source before the freeze (RELFLOW C; dev.27 lost
 two release cycles to ui-check names renamed in the product: 「主机版本 X」 → 「Bundle 版本 X」, 「当前版本」 → 「Bundle 版本」).
 
-  python3 -I ui-literals.py --root CLIENT_SRC SMOKE.mjs...   every fragment found in CLIENT_SRC: exit 0; else each missing
+  python3 -I ui-literals.py --root SRC [--root SRC] SMOKE.mjs...   every fragment found in the sources: exit 0; else each missing
                                                             one with its file:line, exit 1
   python3 -I ui-literals.py --list SMOKE.mjs...              the fragments, one per line
 
@@ -23,7 +23,7 @@ DATA = ['冒烟提问', '冒烟回答', 'smoke-file.md', '# 冒烟文件', '文�
 # Words the page builds from parts: the literal → the parts the source must hold (where it is built, so a renamed part
 # still fails here). No general splitting: it would accept a renamed 「主机版本」 as 「主机」 + 「版本」.
 COMPOSED = {
-    # renderer/settings/SettingsModels.tsx: `子代理、后台任务 · ${state}`, extensionStates.pending
+    # packages/ui/src/settings/settings/SettingsModels.tsx: `子代理、后台任务 · ${state}`, extensionStates.pending
     '子代理、后台任务 · 尚未检测（第一个 Pi 会话启动时检测）': ['子代理、后台任务 ·', '尚未检测（第一个 Pi 会话启动时检测）'],
 }
 VARIABLE = re.compile(r'\$\{[^}]*\}|\d+\.\d+\.\d+(?:-(?:dev|rc)\.\d+)?|\d+')
@@ -84,12 +84,16 @@ def main(argv):
                 for frag in fragments(text):
                     print(frag)
         return 0
-    if argv[:1] != ['--root'] or len(argv) < 3:
+    roots = []
+    while argv[:1] == ['--root'] and len(argv) >= 2:
+        roots.append(argv[1])
+        argv = argv[2:]
+    if not roots or not argv or not all(os.path.isdir(root) for root in roots):
         print(__doc__, file=sys.stderr)
         return 2
-    src = corpus(argv[1])
+    src = '\n'.join(map(corpus, roots))
     missing, total = [], 0
-    for path in argv[2:]:
+    for path in argv:
         for n, text, partial in literals(path):
             for frag in fragments(text):
                 total += 1
@@ -97,7 +101,7 @@ def main(argv):
                     missing.append(f'{os.path.basename(path)}:{n}: 「{frag}」（字面量 {text!r}）')
     for line in missing:
         print(f'FAIL 客户端源码里没有 {line}')
-    print(f'ui literals: {total - len(missing)}/{total} fragments found in {argv[1]}')
+    print(f'ui literals: {total - len(missing)}/{total} fragments found in {", ".join(roots)}')
     return 1 if missing else 0
 
 

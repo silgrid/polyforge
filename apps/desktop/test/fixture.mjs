@@ -4,7 +4,7 @@ import { createServer as httpsServer } from 'node:https';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '../../../packages/contract/src/index.ts';
-import { LiveReply } from '../../../packages/session/src/live-reply.ts';
+import { LiveReply } from '@polyforge/session';
 import { createButler } from './butler-fixture.mjs';
 
 const password = 'fixture-secret';

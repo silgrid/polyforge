@@ -28,7 +28,7 @@ async function signIn(page: Page) {
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 }
 
-test('「打开 Harness 设置」 under a Harness that cannot run opens Harness on that one, at its install (S7)', async ({ page }) => {
+test('「打开 Harness 设置」 under a Harness that cannot run opens Harness on that one, at its install', async ({ page }) => {
   expect((await page.request.post('/__fixture/reset', { data: { harnesses: { pi: { state: 'ready', version: '1.0.0' } } } })).ok()).toBe(true);
   await signIn(page);
   await page.locator('.conversation-pane[data-selected="true"]').getByRole('button', { name: '新建标签', exact: true }).click();

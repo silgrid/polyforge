@@ -163,7 +163,7 @@ kit 的代码里没有凭据和本机环境的具体值；它们在一个文件�
 `precheck.sh [--product-root V] [--client-out DIR] [--work DIR] [--ui-host ORIGIN --ui-session ID --ui-version V < 密码]`（V 默认本 checkout 的 `apps/`）：在冻结之前对 V 跑 kit 自己的检查，所有项都跑完再一起报，只读 V，只写 `--work`（默认 `SCRATCH/sessions/<UTC>-286-precheck-<hex>`），报告 `report.txt`：
 
 1. verify-mac 静态：`lib/smoke/verify-mac.py --static`（发布时 mac 步骤用的同一个 `client_build_checks`）对 V 的客户端构建；构建比 `desktop/src` 旧就判为过期（先 `npm run build`）。
-2. 界面字面量：`lib/smoke/ui-literals.py`，ui-check.mjs 要找的每个按钮名、标题、文字都得在 `desktop/src` 里作为完整字符串或文本节点出现（dev.27 的「主机版本」→「Bundle 版本」、「当前版本」→「Bundle 版本」这类改名会在这里一次列出）。
+2. 界面字面量：`lib/smoke/ui-literals.py`，ui-check.mjs 要找的每个按钮名、标题、文字都得在 `apps/desktop/src` 或 `packages/ui/src` 里作为完整字符串或文本节点出现（dev.27 的「主机版本」→「Bundle 版本」、「当前版本」→「Bundle 版本」这类改名会在这里一次列出）。
 3. 开关清单：`lib/knob-audit.py inventory`，新的测试开关没登记就失败。
 4. 冒烟与门禁脚本的语法、扫描器自测。
 5. 给了 `--ui-host` 时：ui-check.mjs 以 keep-going 对一台运行中的本地主机跑（需要冒烟的种子数据；在主机所在的网络命名空间里跑）。

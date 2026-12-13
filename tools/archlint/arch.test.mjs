@@ -100,13 +100,26 @@ test('exact workspace exports resolve to their tracked files without granting ac
 
 test('desktop consumes UI through explicit workspace indexes only', t => {
   const { run } = repo(t, {
-    'packages/ui/package.json': JSON.stringify({ name: '@polyforge/ui', exports: { './session': './src/session/index.ts' } }),
+    'packages/ui/package.json': JSON.stringify({ name: '@polyforge/ui', exports: {
+      './session': './src/session/index.ts', './session/pane': './src/session/pane/index.ts',
+      './kit': './src/kit/missing.ts', './hub': './src/session/index.ts', './files': './src/files/private.ts',
+      './memory': './src/memory/internal/index.ts',
+    } }),
+    'packages/ui/src/session/pane/index.ts': 'export const pane = true;',
+    'packages/ui/src/kit/index.ts': 'export const kit = true;',
+    'packages/ui/src/files/private.ts': 'export const hidden = true;',
+    'packages/ui/src/memory/internal/index.ts': 'export const internal = true;',
+    'apps/desktop/src/bad.ts': `import '@polyforge/ui/kit'; import '@polyforge/ui/hub'; import '@polyforge/ui/files'; import '@polyforge/ui/memory';`,
     'packages/ui/src/session/index.ts': 'export const session = true;',
     'packages/ui/src/settings/index.ts': 'export const settings = true;',
-    'apps/desktop/src/main.ts': `import '@polyforge/ui/session'; import '@polyforge/ui/settings';`,
+    'apps/desktop/src/main.ts': `import '@polyforge/ui/session'; import '@polyforge/ui/session/pane'; import '@polyforge/ui/settings';`,
     'apps/desktop/src/other.ts': `import '../../../packages/ui/src/session/index.ts';`,
   });
   assert.deepEqual(run(lint, '--list').trim().split('\n'), [
+    'deep\tapps/desktop/src/bad.ts\tpackages/ui/src/files/private.ts',
+    'deep\tapps/desktop/src/bad.ts\tpackages/ui/src/kit/index.ts',
+    'deep\tapps/desktop/src/bad.ts\tpackages/ui/src/memory/internal/index.ts',
+    'deep\tapps/desktop/src/bad.ts\tpackages/ui/src/session/index.ts',
     'deep\tapps/desktop/src/main.ts\tpackages/ui/src/settings/index.ts',
     'deep\tapps/desktop/src/other.ts\tpackages/ui/src/session/index.ts',
   ]);

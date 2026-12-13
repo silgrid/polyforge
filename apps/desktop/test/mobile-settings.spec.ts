@@ -247,7 +247,7 @@ test.describe('in the page, a phone browser', () => {
     await fitsWidth(page);
   });
 
-  test('Harness › Pi on a phone: 环境变量 only says to edit them on a computer, and reads nothing (polyforge#326)', async ({ page }) => {
+  test('Harness › Pi on a phone: 环境变量 only says to edit them on a computer, and reads nothing', async ({ page }) => {
     test.setTimeout(90_000);
     const reads: string[] = [];
     await page.route('**/api/settings/harness-env', route => {
@@ -268,7 +268,7 @@ test.describe('in the page, a phone browser', () => {
     await fitsWidth(page);
   });
 
-  test('Harness › Claude Code on a phone: AGENTS.md only says to edit it on a computer, and reads nothing (polyforge#334)', async ({ page }) => {
+  test('Harness › Claude Code on a phone: AGENTS.md only says to edit it on a computer, and reads nothing', async ({ page }) => {
     test.setTimeout(90_000);
     const reads: string[] = [];
     await page.route('**/api/settings/harness-instructions', route => {

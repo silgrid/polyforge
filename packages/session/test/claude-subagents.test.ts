@@ -15,7 +15,7 @@ import { claude } from '../src/adapters/fixtures/claude-adapter.ts';
 import { claudeSubagentArgs, claudeSubagentsFile, readClaudeSubagents } from '../src/adapters/claude-subagents.ts';
 import { claudeCandidate, resolveClaudeModel } from '../../settings/src/claude-subagent-settings.ts';
 import { createSubagentSettings } from '../../settings/src/subagent-settings.ts';
-import { settingsStation } from '../../settings/test/settings-station.ts';
+import { settingsStation } from '../../../test/ts/settings-station.mts';
 
 const noop = () => {};
 const configHome = await mkdtemp(join(tmpdir(), 'station-claude-subagents-config-'));

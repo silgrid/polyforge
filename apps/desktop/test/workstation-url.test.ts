@@ -173,7 +173,7 @@ test('a host page\'s subframe goes only to its preview origin\'s frame page and 
   }
 });
 
-test('a link out of a preview the Mac app hands to the system browser: http(s) of another origin, no credentials (PORTS B3)', { timeout: 10_000 }, () => {
+test('a link out of a preview the Mac app hands to the system browser: http(s) of another origin, no credentials', { timeout: 10_000 }, () => {
   const origin = 'https://office.example.com:8443';
   for (const address of ['https://vitejs.dev/guide/', 'http://example.com/', 'https://office.example.com/docs', 'http://office.example.com:8443/x']) {
     assert.equal(isExternalWebPage(origin, address), true, address);
@@ -184,7 +184,7 @@ test('a link out of a preview the Mac app hands to the system browser: http(s) o
   }
 });
 
-test('where a preview window\'s page may go: another preview, the host\'s window, the system browser only for a new window it asks for (PORTS B3)', { timeout: 10_000 }, () => {
+test('where a preview window\'s page may go: another preview, the host\'s window, the system browser only for a new window it asks for', { timeout: 10_000 }, () => {
   const origin = 'https://office.example.com:8443';
   const cases: [string, 'navigate' | 'window', ReturnType<typeof previewExit>][] = [
     [`${origin}/preview/5174/`, 'navigate', 'preview'],

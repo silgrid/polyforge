@@ -5,6 +5,7 @@ import type { ShellPreferences } from './shell-preferences.ts';
 import { defaultRecentDays, hideRules, recentDays } from './session-filter.ts';
 import { isThemeChoice } from './ui/theme.ts';
 import type { ThemeChoice } from './ui/theme.ts';
+import { pageFetch } from './requests/page-fetch.ts';
 import type { DashboardLens } from '@polyforge/contract';
 import { isDashboardLens, isDashboardTab } from './dashboard/model.ts';
 import type { DashboardTab } from './dashboard/model.ts';
@@ -168,7 +169,7 @@ export class ClientStateStore {
   #listeners = new Set<() => void>();
   readonly #request: Request;
 
-  constructor(request: Request = (input, init) => fetch(input, init)) {
+  constructor(request: Request = pageFetch) {
     this.#request = request;
   }
 

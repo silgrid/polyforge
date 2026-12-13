@@ -8,7 +8,7 @@ import { remarkWorkRefs, splitWorkRefs } from '@polyforge/ui/kit/browser';
 
 const T = { timeout: 10_000 };
 
-test('a bare #123 names the text\'s project, project#123 its own; punctuation and CJK around them stay text', T, () => {
+test('a bare reference names the text\'s project, a qualified reference its own; punctuation and CJK around them stay text', T, () => {
   assert.deepEqual(splitWorkRefs('见 #343 与 polyforge#346。', 'web'), [
     { text: '见 ' }, { text: '#343', ref: 'web#343' }, { text: ' 与 ' }, { text: 'polyforge#346', ref: 'polyforge#346' }, { text: '。' },
   ]);
@@ -23,7 +23,7 @@ test('a bare #123 names the text\'s project, project#123 its own; punctuation an
   assert.deepEqual(splitWorkRefs('sandbox_2.web-ui#12', 'p'), [{ text: 'sandbox_2.web-ui#12', ref: 'sandbox_2.web-ui#12' }]);
 });
 
-test('not a reference: a path, an address, an entity, a colour, #0, a number running on, a doubled hash', T, () => {
+test('not a reference: a path, an address, an entity, a colour, zero, a number running on, a doubled hash', T, () => {
   for (const text of ['a/b#12', 'https://x.example/page#12', 'x@y#3', '&#123;', 'mem:#4', '#fff', '#0', '#12abc', '##12', 'a#12#3', '#1234567890']) {
     assert.deepEqual(splitWorkRefs(text, 'p'), [{ text }], text);
   }

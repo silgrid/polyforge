@@ -29,6 +29,7 @@ import type { FileReveal, FilesWorkspace, OpenInFiles } from '@polyforge/ui/kit/
 import type { SidebarSide } from '@polyforge/ui/kit/components';
 import { initialPaneLayout, isSessionTab, listPanes, reducePanes, restorePaneLayout, savePaneLayout, webTab, webTabId } from '@polyforge/ui/session/model';
 import { usePoll } from '@polyforge/ui/kit/browser';
+import { useRunningJobs } from '@polyforge/ui/execution';
 import { applyDocumentPreferences, terminalPreferences } from '@polyforge/ui/kit/state';
 import { useHighDpi } from '@polyforge/ui/kit/browser';
 import { useClientState } from '@polyforge/ui/kit/state';
@@ -126,7 +127,7 @@ const openingShown = new Set<string>();
 
 export { workspaceKey, directoryKey, deletedKey, deskTools, phoneTools, panelLabels, panelIcons, directoryLabel, workspaceTags, openingShown };
 
-export function useDesktop({ transport }: { transport: BrowserTransport }) {
+export function useDesktop({ transport, live }: { transport: BrowserTransport; live: boolean }) {
   const { origin } = transport;
   // The Mac app's hosts; a browser and an older app have none and sign in with the host password.
   const hosts = useClientWorkstations();
@@ -429,14 +430,14 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     }
   }, [layout, connection?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The top bar counts what the jobs panel lists as running or waiting for an answer, from one light read: at once, then
-  // every minute while the page is visible.
-  usePoll(async signal => {
+  const readRunning = async (signal: AbortSignal) => {
     const key = connection?.key;
     if (!key) return;
     const count = await call(transport, 'runningJobs', { key }).catch(() => undefined);
     if (!signal.aborted) setRunningJobs(count ?? undefined);
-  }, connection?.key ? 60_000 : undefined, [connection?.key, transport, jobsRevision]);
+  };
+  useRunningJobs(live && !!connection, readRunning, jobsRevision);
+  usePoll(signal => !live && readRunning(signal), !live && connection?.key ? 60_000 : undefined, [live, connection?.key, transport, jobsRevision]);
 
   useEffect(() => {
     if (viewport > 760) setMobileNav(false);
@@ -461,8 +462,9 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const panel = phoneShell() ? phonePanel : phone && savedPanel === 'debug' ? 'closed' : savedPanel;
   const panelOpen = panel !== 'closed';
   // The butlers' questions and stopped butlers count on the 运行态 button; the panel's tabs show the same read.
-  const butlers = useButlers(Boolean(connection), panelOpen && panel === 'jobs');
-  const attention = connection ? butlerCount(butlers) : 0;
+  const butlers = useButlers(!live && Boolean(connection), panelOpen && panel === 'jobs');
+  const [pendingCount, setPendingCount] = useState(0);
+  const attention = connection ? live ? pendingCount : butlerCount(butlers) : 0;
   const { leftSidebarWidth, rightSidebarWidth } = clientState;
   const leftWidth = leftSidebarWidth === undefined ? clamp(184, viewport * .16, 224) : clamp(176, leftSidebarWidth, 340);
   // Folding is a desktop's, where the rail sits beside the page; a phone's drawer and a narrow window's are never folded.
@@ -1309,7 +1311,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     setTerminalRequest, setFileWorkspace, toolButtons, focusPanel, forkAttempts, busy, modalError, setMobileNav,
     mobileNavButton, viewport, workItemFocus, setWorkItemFocus, runningJobFocus, setRunningJobFocus, navFromBack,
     setCenterPage, conversations, request, stationMenu, harnessOptions, reportTeamUnread, panel, panelOpen, butlers,
-    attention, leftWidth, rightMax, rightWidth, shellStyle, removedWorkspaceLabel, registered, runWorkspaces, placed, panes,
+    attention, setPendingCount, leftWidth, rightMax, rightWidth, shellStyle, removedWorkspaceLabel, registered, runWorkspaces, placed, panes,
     groupLabel, narrow, erasingRunning, keptWorktrees, currentDirectory, sessionWorkspace, dataScope, dataConnectionAction,
     addWorkspaceAction, dataBlocked, teamUnreadLabel, runningJobsLabel, filesVisible, filesWorkspace, filesPlace, filesKey,
     openInFiles, quoteTarget, referenceTarget, openWorkItem, sessionRefs, openTask, pickable, quoteTeamMessage,

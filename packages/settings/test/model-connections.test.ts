@@ -19,7 +19,7 @@ import type { ModelConnection } from '../src/model-connections.ts';
 import { HttpError } from '../../../apps/station/src/http.ts';
 import { createSettingsService } from '../src/settings-service.ts';
 import { createStation } from '../../../apps/station/src/station.ts';
-import { settingsStation } from './settings-station.ts';
+import { settingsStation } from '../../../test/ts/settings-station.mts';
 
 const chatModel = 'fixture/team-chat';
 const authDraft = { action: 'add', harness: 'pi', protocol: 'openai-completions', name: '团队网关',

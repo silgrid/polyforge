@@ -13,7 +13,7 @@ import { HttpError, json, readJson } from '../../station/src/http.ts';
 import {
   createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes, createSettingsService,
 } from '../../../packages/settings/index.ts';
-import { createHarnesses } from '../../../packages/session/src/harnesses.ts';
+import { createHarnesses } from '@polyforge/session';
 import { offlinePf } from '@polyforge/contract/host';
 
 const route = '/api/settings/connections';

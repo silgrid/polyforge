@@ -13,7 +13,8 @@ imports. Above layer zero, the three foundations are implicit. Layer zero has
 only its explicit edges. Even permitted peers cannot depend on each other in
 both directions. A UI domain may use its domain model through the public
 index; use the contract client for data. Desktop imports UI through exact
-workspace exports targeting an `index.ts` within a UI domain. Relative paths,
+workspace exports where `./domain/path` targets the tracked
+`./src/domain/path/index.ts` in that UI domain. Relative paths,
 private modules and unlisted nested indexes are not public imports. Only apps assemble packages. Model,
 store and service placement is by directory or file stem. Go production
 imports under `internal` follow the same table, with existing common packages

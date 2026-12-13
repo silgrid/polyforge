@@ -2580,7 +2580,7 @@ test('工单正文按 Markdown 显示：真实工单的标题、表格、SVG 图
   await expect(body.getByRole('button', { name: /展开全文|收起正文/ })).toHaveCount(0);
 });
 
-test('工单正文里的票号可点：#123 指本项目、项目#123 指那个项目，点了在工单页打开那张票', async ({ page }) => {
+test('工单正文里的票号可点：裸票号指本项目、带项目前缀的指那个项目，点了在工单页打开那张票', async ({ page }) => {
   const { requests } = await mock(page, { bodies: {
     wi_280: '依赖：先做 #286，再核对 sandbox#285；#343 已在别处。链接里的 [#284](https://example.com/284) 和 `#284` 不算。',
   } });

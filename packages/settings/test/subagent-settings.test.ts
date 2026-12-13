@@ -18,7 +18,7 @@ import { createPiExtensions } from '../../session/src/pi-extensions.ts';
 import { createSubagentSettings, resolvePiModel } from '../src/subagent-settings.ts';
 import { createStation } from '../../../apps/station/src/station.ts';
 import { offlinePf } from '@polyforge/contract/host';
-import { settingsStation } from './settings-station.ts';
+import { settingsStation } from '../../../test/ts/settings-station.mts';
 import type { Pf } from '@polyforge/contract/host';
 
 const noop = () => {};

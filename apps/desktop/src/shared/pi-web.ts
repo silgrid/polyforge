@@ -1,4 +1,4 @@
-import { validId, hostUnavailableText, TimedOut, untouched, type Method,
+import { pageFetch, validId, hostUnavailableText, TimedOut, untouched, type Method,
   probeTimeoutMs, requestAnswered, requestReporter, type RequestReporter, trackedFetch } from '@polyforge/ui/kit/requests';
 import { contextUsage, harnessChange, parseHarnessOptions, sessionCommands } from '@polyforge/contract';
 import type { InitResult, SessionCommands, WorkspaceIndex } from '@polyforge/contract';
@@ -175,12 +175,12 @@ export class PiWeb {
     if (key !== undefined) headers.set('idempotency-key', key);
     let response: Response;
     try {
-      response = await this.fetchImpl(this.origin + path, {
+      response = await pageFetch(path, {
         method, headers, body: body === undefined ? undefined : JSON.stringify(body),
         cache: 'no-store', redirect: 'error', credentials: this.mode ? 'same-origin' : 'omit',
         ...(this.mode === 'browser' ? { mode: 'same-origin' } : {}),
         signal: AbortSignal.any([signal, this.lifetime.signal]),
-      });
+      }, (url, init) => this.fetchImpl(this.origin + url, init));
     } catch (error) {
       if (this.lifetime.signal.aborted) throw new Error('主机已断开。');
       // The caller's own abort is not the network; the request's own timeout may be.

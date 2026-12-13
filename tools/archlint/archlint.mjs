@@ -34,7 +34,9 @@ function checkEdge(file, path, go = false, spec = '') {
   if (model && ['service', 'store'].includes(part(to))) note('model', from, to);
   if (part(from) === 'store' && part(to) === 'service') note('store', from, to);
   if (!b || b === 'repo') return;
-  const uiEntry = spec.startsWith('@polyforge/ui/') && names.has(spec) && b?.startsWith('ui-') && to.endsWith('/index.ts');
+  const sub = /^@polyforge\/ui\/([a-z-]+(?:\/[a-z-]+)*)$/.exec(spec)?.[1];
+  const uiEntry = sub && b === `ui-${sub.split('/')[0]}` && names.get(spec) === `./src/${sub}/index.ts`
+    && to === `packages/ui/src/${sub}/index.ts` && files.has(to);
   if (!go && !uiEntry && root(from) !== root(to) && to.startsWith('packages/') && !/^packages\/[^/]+\/(?:src\/)?index\.[cm]?[jt]sx?$/.test(to)) {
     note('deep', from, to);
   }

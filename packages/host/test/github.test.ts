@@ -18,7 +18,7 @@ import type { GitHubTimeouts } from '../src/github.ts';
 import { HttpError } from '../../../apps/station/src/http.ts';
 import { createStation } from '../../../apps/station/src/station.ts';
 import { later } from '../../../apps/station/test/fixtures/teardown.ts';
-import { ghRelease } from './github-fixture.ts';
+import { ghRelease } from '../../../test/ts/github-fixture.mts';
 
 const fakeGh = fileURLToPath(new URL('../../../apps/station/test/fixtures/gh-fake.sh', import.meta.url));
 type Status = Awaited<ReturnType<ReturnType<typeof createGitHub>['status']>>;

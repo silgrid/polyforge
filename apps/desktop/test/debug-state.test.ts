@@ -108,7 +108,7 @@ test('the poll state: a failure stays until an answer, an abort of the panel cou
   assert.equal(reading.samples.length, 30);
 });
 
-test('pool: HTTP/1.1 streams of this login plus requests waiting 1 s or more; quiet at 4 and on h2', { timeout: 5_000 }, () => {
+test('pool: HTTP/1.1 streams of this login plus requests waiting 1 s or more; quiet at 4 and on HTTP/2', { timeout: 5_000 }, () => {
   const streams = (count: number) => snapshot(value => {
     value.streams.mine = Array.from({ length: count }, (_, i) => ({ self: i === 0, openedAt: now - 60_000 + i, lastWriteAt: now - 1_000,
       watches: 1, terminals: 0, queuedBytes: 0 }));

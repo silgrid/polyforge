@@ -57,7 +57,7 @@ async function expectLater(block: Locator, line: string, names: readonly string[
 
 test.use({ viewport: { width: 1440, height: 1000 } });
 
-test('the rail opens AIHub after 工作流; 运行态势 counts what it can and marks the rest for later, read-only (A1, B2–B5, B8)', async ({ page }, info) => {
+test('the rail opens AIHub after 工作流; 运行态势 counts what it can and marks the rest for later, read-only', async ({ page }, info) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   const requests = await openDashboard(page);
@@ -119,7 +119,7 @@ test('the rail opens AIHub after 工作流; 运行态势 counts what it can and 
   expect(errors).toEqual([]);
 });
 
-test('只看我的: mine only, my queue counted and listed too; the choice is saved (B6 page, B12; v2 §18-Q2)', async ({ page }) => {
+test('只看我的: mine only, my queue counted and listed too; the choice is saved', async ({ page }) => {
   const requests = await openDashboard(page);
   const lens = dash(page).getByRole('group', { name: '视角' });
   const saved = page.waitForRequest(request => new URL(request.url()).pathname === '/api/client-state' && request.method() === 'PATCH'
@@ -149,7 +149,7 @@ test('只看我的: mine only, my queue counted and listed too; the choice is sa
   await expect(listRows(page)).toHaveCount(25);
 });
 
-test('a member\'s first visit opens on 只看我的 and shows no stale machines (B12)', async ({ page }) => {
+test('a member\'s first visit opens on 只看我的 and shows no stale machines', async ({ page }) => {
   const member = await openDashboard(page, dashState({ admin: false }));
   const lens = dash(page).getByRole('group', { name: '视角' });
   await expect(lens.getByRole('button', { name: '只看我的' })).toHaveAttribute('aria-pressed', 'true');
@@ -162,7 +162,7 @@ test('a member\'s first visit opens on 只看我的 and shows no stale machines 
   await expect(metric(page, '机器失联').locator('.dash-metric-value')).toHaveText('—');
 });
 
-test('执行: running read whole and shown 25 a page; the others 25 a page with the cursor passed back as is; filters and grouping (B1 A6 page, B4)', async ({ page }, info) => {
+test('执行: running read whole and shown 25 a page; the others 25 a page with the cursor passed back as is; filters and grouping', async ({ page }, info) => {
   const requests = await openDashboard(page);
   await tab(page, '执行').click();
   const status = dash(page).getByRole('group', { name: '状态' });
@@ -392,13 +392,13 @@ test('a work item\'s detail is read-only: this host\'s steps, another machine\'s
   await expect(page.getByRole('main', { name: '工作', exact: true })).toBeVisible();
 });
 
-test('the projects the key reads: all for an admin, one for a scoped key, none for a member of none (A3)', async ({ page }) => {
+test('the projects the key reads: all for an admin, one for a scoped key, none for a member of none', async ({ page }) => {
   await openDashboard(page, dashState(), { clientState: { dashboardTab: 'projects' } });
   const projects = dash(page).getByRole('navigation', { name: '项目列表' }).getByRole('button');
   await expect(projects).toHaveText([/^polyforge维护者/, /^web可写/, /^sandbox非成员/, /^legacy非成员 · 已停用/]);
 });
 
-test('a key scoped to one project reads that one, and says so (A3)', async ({ page }) => {
+test('a key scoped to one project reads that one, and says so', async ({ page }) => {
   await openDashboard(page, dashState({ admin: false, projectScope: 'web' }), { clientState: { dashboardTab: 'projects', dashboardLens: 'ops' } });
   await expect(dash(page).getByText('此密钥仅限项目 web')).toBeVisible();
   await expect(dash(page).getByRole('navigation', { name: '项目列表' }).getByRole('button')).toHaveText([/^web/]);
@@ -408,7 +408,7 @@ test('a key scoped to one project reads that one, and says so (A3)', async ({ pa
   await expect(dash(page).getByRole('combobox', { name: '项目', exact: true }).locator('option')).toHaveText(['全部项目', 'web']);
 });
 
-test('a member of no project: the empty state and 「去设置 › 项目」 (A3, A4)', async ({ page }) => {
+test('a member of no project: the empty state and 「去设置 › 项目」', async ({ page }) => {
   await openDashboard(page, dashState({ admin: false, noProjects: true }), { clientState: { dashboardTab: 'projects' } });
   await expect(dash(page).getByText('你在 AIHub default 上还不是任何项目的成员。')).toBeVisible();
   await dash(page).getByRole('button', { name: '去设置 › 项目' }).click();
@@ -416,7 +416,7 @@ test('a member of no project: the empty state and 「去设置 › 项目」 (A3
   await expect(aihubTabShown(page)).toHaveText('项目');
 });
 
-test('「去设置 ›」 opens 设置 where it says: the AIHub, a project, 工作空间, 用户 (A4)', async ({ page }) => {
+test('「去设置 ›」 opens 设置 where it says: the AIHub, a project, 工作空间, 用户', async ({ page }) => {
   test.setTimeout(90_000);
   await openDashboard(page);
   const pressed = (name: string) => settings(page).getByRole('button', { name: new RegExp(`^${name}`) }).first();
@@ -450,7 +450,7 @@ test('「去设置 ›」 opens 设置 where it says: the AIHub, a project, 工�
   await expect(pressed('default')).toBeVisible();
 });
 
-test('whole-read states: a refused key, an old AIHub, a failed read with 复制详情, then a part that failed (A3, B1)', async ({ page }) => {
+test('whole-read states: a refused key, an old AIHub, a failed read with 复制详情, then a part that failed', async ({ page }) => {
   test.setTimeout(90_000);
   const state = dashState({ issue: { reason: 'keyRejected', error: 'AIHub 拒绝了密钥', code: 'AUTH-401' } });
   await openDashboard(page, state);
@@ -499,7 +499,7 @@ test('no AIHub at all: the placeholder default Cell does not count', async ({ pa
   await expect(dash(page).getByRole('button', { name: '去设置 › AIHub' })).toBeVisible();
 });
 
-test('reads pause while the page is hidden, read at once when it shows, then every 10 s (A7; dev.31: the live parts\' cadence)', async ({ page }) => {
+test('reads pause while the page is hidden, read at once when it shows, then every 10 s', async ({ page }) => {
   await page.clock.install();
   const requests = await openDashboard(page);
   await expect(metric(page, '运行中').locator('.dash-metric-value')).toHaveText('112');
@@ -527,7 +527,7 @@ test('reads pause while the page is hidden, read at once when it shows, then eve
   await expect.poll(() => overviewReads(requests).length).toBe(before + 3);
 });
 
-test('the old /app/aihub address is the main page now, without a redirect (A1, A9)', async ({ page, baseURL }) => {
+test('the old /app/aihub address is the main page now, without a redirect', async ({ page, baseURL }) => {
   expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
   expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
   // As the host does for any /app/* path without an extension (static.ts): the page itself.

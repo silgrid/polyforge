@@ -9,7 +9,8 @@ import { WorkstationMenu } from './WorkstationMenu.tsx';
 import './lazy-styles.ts?of=./settings/WorkstationDialog.tsx';
 import { call } from '@polyforge/ui/kit/browser';
 import './lazy-styles.ts?of=@polyforge/ui/files';
-import { RunPane } from './RunPane.tsx';
+import { RunPane, type ExecutionClient } from './RunPane.tsx';
+import { ButlerConversation } from '@polyforge/ui/execution';
 import { HostMemoryNotice } from './HostMemoryNotice.tsx';
 import './lazy-styles.ts?of=./dashboard/DashboardView.tsx';
 import './lazy-styles.ts?of=@polyforge/ui/memory';
@@ -46,6 +47,7 @@ const pageState = (what: string) => (_props: unknown, failed: boolean) => <LoadS
 const MemoryView = lazyView(() => import('@polyforge/ui/memory').then(module => module.MemoryView),
   (_props, failed) => <div className="shell-center-page"><LoadState className="lazy-load-state" what="记忆" failed={failed} /></div>);
 const WorkItemsView = lazyView(() => import('./WorkItemsView.tsx').then(module => module.WorkItemsView), pageState('工单'));
+const WorkflowPage = lazyView(() => import('./pages/WorkflowPage.tsx').then(module => module.WorkflowPage), pageState('工作流'));
 const WorkflowsView = lazyView(() => import('./WorkflowsView.tsx').then(module => module.WorkflowsView), pageState('工作流'));
 const DashboardView = lazyView(() => import('./dashboard/DashboardView.tsx').then(module => module.DashboardView), pageState('AIHub 大盘'));
 const FileExplorer = lazyView(() => import('@polyforge/ui/files').then(module => module.FileExplorer),
@@ -104,8 +106,15 @@ function AuthorChat({ transport, connection, draftId, onOpened, children }: {
 }
 
 /** The page of the host that serves it, signed in with the browser's login cookie (browser-transport.ts). */
-export function App({ transport }: { transport: BrowserTransport }) {
-  const state = useDesktop({ transport });
+export function App({ transport, lanes, execution }: {
+  transport: BrowserTransport; lanes?: import('./pages/WorkflowPage.tsx').LaneClients;
+  execution?: {
+    runs: ExecutionClient['runs'];
+    butlers: Omit<ExecutionClient['butlers'], 'conversation' | 'onCount'>;
+    readButler: React.ComponentProps<typeof ButlerConversation>['read'];
+  };
+}) {
+  const state = useDesktop({ transport, live: !!execution });
   const { origin, hosts, appHosts, restoring, password, setPassword, layout, dispatchPanes, composers, teamUnread,
     creating, dialog, setDialog, nativeRemote, nativeSsh, nativeAvailable, workspaceRevision, erasure,
     erasingSession, erasing, removeWorktrees, setRemoveWorktrees, addPath, addedFromSettings, dialogPane, settings,
@@ -233,6 +242,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
           }} />
         </div>}
         {workflowsOpen && <div className="shell-center-page">
+          {lanes && !dataBlocked ? <WorkflowPage key={connection?.key} lanes={lanes} initialWorkspace={sessionWorkspace}
+            revision={workspaceRevision} configure={dataConnectionAction} addWorkspace={addWorkspaceAction} /> :
           <WorkflowsView key={connection?.key} blocked={dataBlocked} connectionAction={dataConnectionAction} onAddWorkspace={addWorkspaceAction}
             workspaces={workspaceIndex ? registered.filter(item => !item.disabled) : undefined} initialWorkspace={sessionWorkspace}
             // The draft's workflow-author session in the shell's own session component (owner 12-03: the editor's AI
@@ -252,7 +263,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               composer={composers?.sessions.get(session.id) ?? emptyComposer}
               updateComposer={update => updateSessionComposer(connection.key, session.id, update)}
               sendKey={preferences.chatSendKey} showThinking={preferences.chatShowThinking} onManageConnections={() => openSettings('models', { section: 'auth' })}
-              onToolEnd={tool => { if (tool.toolName.startsWith('wf_')) onChange(); }} onSettled={onChange} />}</AuthorChat> : undefined} />
+              onToolEnd={tool => { if (tool.toolName.startsWith('wf_')) onChange(); }} onSettled={onChange} />}</AuthorChat> : undefined} />}
         </div>}
         {aihubOpen && <div className="shell-center-page">
           <DashboardView key={connection?.key} blocked={dataBlocked} connectionAction={dataConnectionAction}
@@ -266,6 +277,16 @@ export function App({ transport }: { transport: BrowserTransport }) {
         <RunPane key={connection ? `jobs:${connection.key}` : 'jobs:disconnected'} transport={transport}
           connectionKey={connection?.key} open={panelOpen && panel === 'jobs'} focusRequest={runningJobFocus}
           onFocusDone={() => setRunningJobFocus(undefined)} onClose={closePanel} butlers={butlers}
+          execution={execution && connection ? { runs: execution.runs, butlers: {
+            ...execution.butlers, onCount: state.setPendingCount,
+            conversation: scope => <ButlerConversation scope={scope} read={execution.readButler} render={row =>
+              <SessionPanel key={row.id} transport={transport} connection={connection} sessionId={row.id} session={row}
+                label={`${scope.project} 的管家会话`} showLocation={false}
+                composer={composers?.sessions.get(row.id) ?? emptyComposer}
+                updateComposer={update => updateSessionComposer(connection.key, row.id, update)}
+                sendKey={preferences.chatSendKey} showThinking={preferences.chatShowThinking}
+                onManageConnections={() => openSettings('models', { section: 'auth' })} />} />,
+          } } : undefined}
           workspaceRevision={workspaceRevision}
           modelScope={settingsScope} onOpenAIHubSettings={() => openSettings('cells')}
           onOpenWorkItem={openWorkItem} onOpenTask={openTask} closeIcon={<Icon name="close" />} workspaces={runWorkspaces}

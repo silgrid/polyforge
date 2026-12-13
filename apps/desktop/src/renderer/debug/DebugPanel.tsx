@@ -17,6 +17,7 @@ import { copyText } from '@polyforge/ui/kit/browser';
 import { http1Connections, protocolOf } from '../connection-bar-state.ts';
 import { formatBytes, formatDuration } from '@polyforge/ui/kit/browser';
 import { phoneShell } from '@polyforge/ui/kit/browser';
+import { pageFetch } from '@polyforge/ui/kit/requests';
 import { usePoll } from '@polyforge/ui/kit/browser';
 import { Button } from '@polyforge/ui/kit/components';
 import { HostResources } from './HostResources.tsx';
@@ -119,7 +120,7 @@ function Panel({ variant, active, titleOf, versions, onClose, resources }: Debug
     setServer(current => pollStarted(current, started));
     const timeout = AbortSignal.timeout(debugPollTimeoutMs);
     try {
-      const response = await fetch(`/api/workstation/debug${stream ? `?stream=${encodeURIComponent(stream)}` : ''}`,
+      const response = await pageFetch(`/api/workstation/debug${stream ? `?stream=${encodeURIComponent(stream)}` : ''}`,
         { credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: AbortSignal.any([signal, timeout]) });
       const headersAt = Date.now();
       if (!response.ok) {

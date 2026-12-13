@@ -1867,7 +1867,7 @@ no 'verify-mac.py --static：openPreview 之外还有 BrowserWindow → 失败' 
 no 'verify-mac.py --static：隔离选项不再 sandbox → 失败' vmp_variant sandbox 's|  sandbox: true,|  sandbox: false,|'
 # precheck.sh: R's release checks against V before the freeze (INTEG); here on a fake V
 PV=$T/pv
-mkdir -p "$PV/desktop/src/renderer" "$PV/desktop/out" "$PV/pf" "$PV/station" "$PV/hostop" "$PV/site" "$PV/android" "$PV/ios"
+mkdir -p "$T/packages/ui/src" "$PV/desktop/src/renderer" "$PV/desktop/out" "$PV/pf" "$PV/station" "$PV/hostop" "$PV/site" "$PV/android" "$PV/ios"
 cp -a "$VMS/out/." "$PV/desktop/out/" && cp "$VMS/package.json" "$PV/desktop/package.json"
 sed -i '/^autoUpdater$/d; $ a 检查更新…' "$PV/desktop/out/main/index.js"
 # A probe beside ui-check.mjs: a literal held in a constant and used as hasText (ui-literals.py's ASSIGNED case).
@@ -1881,7 +1881,7 @@ UL_RC=$?
 ok 'ui-literals.py：改名后的按钮与常量（dev.27 的「主机版本」→「Bundle 版本」那类）一次全列出来 → 1' bash -c '[[ $1 == 1 && $2 == *"Bundle 版本"* && $2 == *"旧版镜像（"* ]]' _ "$UL_RC" "$UL_OUT"
 printf 'await page.getByText(`Bundle 版本 0.3.0-rc.1`).waitFor();\n' > "$T/ui-rc.mjs"
 eq 'ui-literals.py：rc 版本号与 dev 版本号一样是数据，不是界面文字' 'Bundle 版本' python3 -I "$LIB/smoke/ui-literals.py" --list "$T/ui-rc.mjs"
-ok 'ui-literals.py：真 V 的客户端源码里能找到全部字面量（冻结前的状态）' python3 -I "$LIB/smoke/ui-literals.py" --root "$APPS/desktop/src" "$LIB/smoke/ui-check.mjs"
+ok 'ui-literals.py：真 V 的客户端源码里能找到全部字面量（冻结前的状态）' python3 -I "$LIB/smoke/ui-literals.py" --root "$APPS/desktop/src" --root "$(dirname -- "$APPS")/packages/ui/src" "$LIB/smoke/ui-check.mjs"
 PC_OUT=$(env PF_RELEASE_CONFIG="$T/release.env" bash "$KIT/precheck.sh" --product-root "$PV" --work "$T/pc" 2>&1)
 PC_RC=$?
 ok 'precheck.sh：冻结前对 V 跑 R 的检查（verify-mac 静态、界面字面量、开关清单、冒烟脚本语法），失败一次全列出，退出码 1' bash -c '

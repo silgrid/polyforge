@@ -11,6 +11,7 @@ import { CommandOutcomeUnknown, errorText, HostUnavailable, WriteRefused } from 
 import { hostUnavailableText, TimedOut, untouched } from './http-outcome.ts';
 import type { Method } from './http-outcome.ts';
 import { trackedFetch } from './page-debug.ts';
+import { pageFetch } from './requests/page-fetch.ts';
 import { isRecord, record } from '@polyforge/contract';
 
 export const renewalText = {
@@ -232,7 +233,8 @@ export function loginFetch(send: typeof fetch, relogin: () => Relogin | undefine
  * The page's fetch for its own requests to its host (loginFetch with the page's renewal); each attempt is in the 调试
  * panel's count of the page's requests (page-debug.ts), the wait for a sign-in not.
  */
-export const fetchWithLogin = loginFetch(trackedFetch((input, init) => fetch(input, init)), () => pageRelogin);
+const authenticated = loginFetch(trackedFetch((input, init) => fetch(input, init)), () => pageRelogin);
+export const fetchWithLogin = (path: string, init?: RequestInit & { timeoutMs?: number }) => pageFetch(path, init, authenticated);
 
 /** The page's words for a request to its host that got no answer it could use: one sentence each, on every page. */
 export const hostText = {

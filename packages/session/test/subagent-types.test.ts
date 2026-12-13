@@ -20,7 +20,7 @@ import { readConfig } from '../../settings/src/config.ts';
 import { HttpError } from '../../../apps/station/src/http.ts';
 import { createStation } from '../../../apps/station/src/station.ts';
 import { createSubagentSettings } from '../../settings/src/subagent-settings.ts';
-import { settingsStation } from '../../settings/test/settings-station.ts';
+import { settingsStation } from '../../../test/ts/settings-station.mts';
 
 const noop = () => {};
 const configHome = await mkdtemp(join(tmpdir(), 'station-subagent-types-config-'));
