@@ -1,3 +1,5 @@
+import { type Principal } from '@polyforge/contract';
+import { PfError } from '@polyforge/kernel';
 // The host's resources (README「主机资源」; shape in @polyforge/contract resources.ts): what this
 // host's container may use and uses now, for the 调试 panel's 主机资源 card. cgroup v2 (`cpu.max`, `cpu.stat`,
 // `cpuset.cpus.effective`, `memory.*`, `io.stat`) under Docker's private cgroup namespace, the container's own network
@@ -9,15 +11,13 @@
 // The module is the one place the host reads these (another reader reuses readHostResources). Reach: the route takes
 // the host login only, so a step or task agent's process, which has none, cannot reach it (401).
 import { readFile, statfs } from 'node:fs/promises';
-import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { hostDisksMax, hostResourceWindows, hostResourcesVersion } from '../../contract/src/index.ts';
 import type { HostCpu, HostDisk, HostIo, HostMemory, HostNetwork, HostResources, HostResourceWindow } from '../../contract/src/index.ts';
 import type { ResourceHistory } from './host-resource-history.ts';
-import { hostCgroup, oomKillCount } from '../../memory/src/host-memory.ts';
-import { HttpError, json } from '../../../apps/station/src/http.ts';
 
-export const resourcesPath = '/api/workstation/resources';
+
+const hostCgroup = '/sys/fs/cgroup';
 
 type StatFs = (path: string) => Promise<{ bsize: number; blocks: number; bfree: number; bavail: number }>;
 
@@ -115,7 +115,7 @@ async function memory(cgroup: string, proc: string): Promise<HostMemory> {
   return {
     limitBytes, limitSource, currentBytes: count(current?.trim()) ?? null,
     anonBytes: values.get('anon') ?? null, kernelBytes: kernel ?? null, fileBytes: values.get('file') ?? null,
-    oomKills: events === undefined ? null : oomKillCount(events) ?? null,
+    oomKills: keyed(events).get('oom_kill') ?? null,
   };
 }
 
@@ -235,20 +235,14 @@ export async function readHostCounters({ cgroup = hostCgroup, proc = '/proc' }: 
 
 const isWindow = (value: string | null): value is HostResourceWindow => hostResourceWindows.includes(value as HostResourceWindow);
 
-/**
- * GET resourcesPath for a signed-in `token` (station.ts checked the login and the origin): only GET; the one query is
- * `window`, which adds that window of `history`; `authorize` refuses a login that ended or a host that is closing. A
- * read: no write admission, so a maintenance lease does not hold it back.
- */
-export async function handleResources(req: IncomingMessage, res: ServerResponse, url: URL, token: string,
-  authorize: (token: string) => void, history: ResourceHistory, roots?: ResourceRoots): Promise<void> {
-  if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
-  const keys = [...url.searchParams.keys()];
-  const window = url.searchParams.get('window');
+export async function resources(_principal: Principal, { query, history, roots }: {
+  query: URLSearchParams; history: ResourceHistory; roots?: ResourceRoots;
+}, _signal: AbortSignal) {
+  const keys = [...query.keys()];
+  const window = query.get('window');
   if (keys.length && (keys.length > 1 || keys[0] !== 'window' || !isWindow(window))) {
-    throw new HttpError(400, `The resources read takes only window=${hostResourceWindows.join('|')}.`);
+    throw new PfError('HTTP-400', `The resources read takes only window=${hostResourceWindows.join('|')}.`);
   }
-  authorize(token);
   const answer = await readHostResources(roots);
-  json(res, 200, isWindow(window) ? { ...answer, history: history.window(window, answer.now) } : answer);
+  return isWindow(window) ? { ...answer, history: history.window(window, answer.now) } : answer;
 }

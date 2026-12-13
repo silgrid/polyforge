@@ -6,7 +6,7 @@
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { recordingHub, deadHubURL as closedPort } from '../../../../test/ts/hub.mts';
 import { join } from 'node:path';
 import { asPfError } from '@polyforge/kernel';
 import {
@@ -30,39 +30,18 @@ const T = { timeout: 20_000 };
 
 /** A key hub: GET /api/v1/me answers {id} and the heartbeat operator_id for a known key; anything else AUTH-401. */
 async function meHub(t: TestContext, users: Record<string, string>): Promise<string> {
-  const srv = createServer((req: IncomingMessage, res: ServerResponse) => {
-    req.resume();
-    req.on('end', () => {
-      const user = users[(req.headers.authorization ?? '').replace(/^Bearer /, '')];
-      if (user !== undefined && req.url === '/api/v1/me') {
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ id: user, display_name: user, type: 'human' }) + '\n');
-        return;
-      }
-      if (user !== undefined && req.url === '/api/v1/machines/heartbeat') {
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ registered: false, machine_id: 'm-test', operator_id: user }) + '\n');
-        return;
-      }
-      res.writeHead(401, { 'content-type': 'application/json' });
-      res.end('{"code":"AUTH-401","detail":"invalid api key"}');
-    });
+  const { url } = await recordingHub(t, req => {
+    const user = users[(req.headers.authorization ?? '').replace(/^Bearer /, '')];
+    const headers = { 'content-type': 'application/json' };
+    if (user !== undefined && req.uri === '/api/v1/me') {
+      return { status: 200, headers, body: JSON.stringify({ id: user, display_name: user, type: 'human' }) + '\n' };
+    }
+    if (user !== undefined && req.uri === '/api/v1/machines/heartbeat') {
+      return { status: 200, headers, body: JSON.stringify({ registered: false, machine_id: 'm-test', operator_id: user }) + '\n' };
+    }
+    return { status: 401, headers, body: '{"code":"AUTH-401","detail":"invalid api key"}' };
   });
-  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise<void>((resolve) => srv.close(() => resolve())));
-  const addr = srv.address();
-  if (addr === null || typeof addr === 'string') throw new Error('no address');
-  return `http://127.0.0.1:${addr.port}`;
-}
-
-/** A port nothing listens on. */
-async function closedPort(): Promise<string> {
-  const srv = createServer();
-  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
-  const addr = srv.address();
-  await new Promise<void>((resolve) => srv.close(() => resolve()));
-  if (addr === null || typeof addr === 'string') throw new Error('no address');
-  return `http://127.0.0.1:${addr.port}`;
+  return url;
 }
 
 interface AlphaHub extends TestHubContext {

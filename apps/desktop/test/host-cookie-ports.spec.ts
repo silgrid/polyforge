@@ -4,7 +4,7 @@
 // each login used to overwrite the other host's pi_web_session: signing in to one signed the other out, and a phone
 // browser's 30-day pairing (a cookie and nothing else) was lost. The host now also sets a browser's login as
 // pi_web_session_<port> (packages/identity/src/auth.ts); the identity tests pin the cookies themselves
-// (packages/identity/test/session-cookie-ports.test.ts).
+// (apps/station/test/faces/accounts-session-cookie-ports.test.ts).
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { request } from 'node:http';

@@ -1,0 +1,58 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createUsers } from '../src/users.ts';
+import { createProjects } from '../src/projects.ts';
+import type { AihubClient } from '../src/aihub/index.ts';
+import type { OpContext } from '../src/verbs/admin/ops.ts';
+
+const principal = { kind: 'user' } as const;
+const signal = new AbortController().signal;
+const verify = () => {};
+const profile = 'team';
+const raw = (value: unknown) => Buffer.from(JSON.stringify(value));
+function fixture() {
+  const calls: unknown[] = [];
+  const hub = {
+    listApiKeys: async () => raw({ items: [{ id: 'k', user_id: 'u', project_id: null, revoked_at: null, other: 'private' }] }),
+    revokeApiKey: async (id: string) => { calls.push(['revoke', id]); return null; },
+    listMachinesRaw: async () => raw({ machines: [{ id: 'm', operator_id: 'u', stale: false, launcher: 'hidden' }] }),
+    setPrimaryMachine: async (id: string) => { calls.push(['primary', id]); return raw({ primary_machine_id: id }); },
+    me: async () => raw({ id: 'u', primary_machine_id: 'm' }),
+    patchProject: async (id: string, patch: unknown) => { calls.push([id, patch]); return null; },
+  } as unknown as AihubClient;
+  const pf = {
+    async hub<T>(_op: string, at: { profile: string }, body: (ctx: OpContext) => Promise<T>) {
+      assert.equal(at.profile, profile);
+      return body({ hub });
+    },
+  };
+  const deps = { pf, cwd: '/fixture', registry: async () => ({ profiles: [] }) };
+  return { calls, users: createUsers(deps), projects: createProjects(deps) };
+}
+
+test('key list returns metadata only and revocation targets the selected key', async () => {
+  const { calls, users } = fixture();
+  assert.deepEqual(await users.list(principal, { verify, profile, view: 'keys' }, signal), {
+    keys: [{ id: 'k', user_id: 'u', project_id: null, revoked_at: null }],
+  });
+  assert.deepEqual(await users.write(principal, { verify, body: { profile, action: 'revoke', id: 'k' } }, signal), { ok: true });
+  assert.deepEqual(calls, [['revoke', 'k']]);
+});
+
+test('machine list shows the account primary and selection writes only that machine', async () => {
+  const { calls, users } = fixture();
+  assert.deepEqual(await users.list(principal, { verify, profile, view: 'machines' }, signal), {
+    primary_machine_id: 'm', machines: [{ id: 'm', operator_id: 'u', stale: false }],
+  });
+  assert.deepEqual(await users.write(principal, { verify, body: { profile, action: 'primary', machine: 'm' } }, signal), { ok: true });
+  await assert.rejects(async () => users.write(principal, { verify, body: { profile, action: 'primary', machine: '' } }, signal), { code: 'HTTP-400' });
+  assert.deepEqual(calls, [['primary', 'm']]);
+});
+
+test('membership changes keep the AIHub project patch schema', async () => {
+  const { calls, projects } = fixture();
+  const target = { profile, project: 'demo', user: 'u' };
+  await projects.write(principal, { verify, body: { ...target, action: 'member-add', role: 'writer' } }, signal);
+  await projects.write(principal, { verify, body: { ...target, action: 'member-remove' } }, signal);
+  assert.deepEqual(calls, [['demo', { members: [{ user_id: 'u', role: 'writer' }] }], ['demo', { remove_members: ['u'] }]]);
+});

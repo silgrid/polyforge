@@ -4,9 +4,9 @@ import { HttpError, record } from '../http.ts';
 
 import type { PageBindings } from './page.ts';
 
-const rows = OPS.filter(row => row.face !== 'socket').sort((a, b) => a.path.indexOf('{') - b.path.indexOf('{'));
+export const pageRows = OPS.filter(row => row.face !== 'socket').sort((a, b) => a.path.indexOf('{') - b.path.indexOf('{'));
 
-export function selectPage(face: 'http' | 'preview', method: string, path: string, native: boolean, reveal = false) {
+export function selectPage(face: 'http' | 'preview', method: string, path: string, native: boolean, reveal = false, rows = pageRows) {
   let known = false;
   for (const operation of rows) {
     if (operation.face !== face || (operation.variant === 'reveal') !== reveal) continue;
@@ -25,7 +25,7 @@ export function pageKey(operation: Operation): `${string} /${string}` {
   return `${operation.method} ${operation.path}` as `${string} /${string}`;
 }
 
-export function mountedPages(http: PageBindings, preview: PageBindings, upgrade: (...args: never[]) => void) {
+export function mountedPages(http: PageBindings, preview: PageBindings, upgrade: (...args: never[]) => void, rows = pageRows) {
   const operations = rows.filter(row => row.method === 'UPGRADE' && upgrade);
   for (const [face, bindings] of [['http', http], ['preview', preview]] as const) {
     for (const key of Object.keys(bindings)) {

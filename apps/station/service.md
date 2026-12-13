@@ -13,8 +13,28 @@ Its `bus` is the same bus passed to `createStation` for page watches. Only a loc
 user can poll `GET /events`. `mailbox: { service, scope }` binds a project-scoped
 mailbox: `POST /msg/send` derives the sender from the caller, including a step's
 session; `GET /msg/inbox` and `POST /msg/ack` are for users and butlers. Only
-signed-in pages (including devices) read `GET /api/inbox?for=owner&since=…`.
-User conversations keep their original team-message routes.
+signed-in pages (including devices) read `GET /api/inbox?for=owner&since=…`
+and answer with `POST /api/inbox/ack` (`{id, reply?}` → `{ok:true}`).
+Use `client(transport)(ownerInbox.list, {query:'for=owner&unread=true'})`
+and `client(transport)(ownerInbox.ack, {body:{id,reply}})` from `@polyforge/contract`.
+The page cannot choose another sender; the same mailbox acknowledges socket
+and HTTP calls. User conversations keep their original team-message routes.
+
+For a scenario, `src/assemble-scenario.ts` exports `assembleScenario(options,
+{bus, mailbox:{service,scope}, workflow:{workspace,project,hub,factory,version}})`.
+It returns `{tools,face}`. `options` supplies the execution services, `hub` is
+the selected project's registry client. The scenario uses `tools.paths` and
+`toolOps`, not the production socket inventory. Only users and butlers may
+call `/run/*`; `/step/plan`, `/step/run` and `/step/handoff` require the active
+step dispatch. The CLI executes commands between the two `/step/run` calls.
+
+Pass `face` as the sixth argument to `createStation` to mount the scenario page
+operations alongside the usual page service. With the selected workspace and
+project, `laneClient(transport, {workspace,project})` supplies the editor's
+`LaneClient`. Only the host login may manage lanes: GET `/api/lanes` and
+`/api/lanes/read`, POST `/api/lanes/{write,copy,reset,publish,install}`.
+The query selects the already bound workspace and project; it never supplies
+a filesystem root or registry client. Production does not pass a scenario face.
 
 ## Native Linux bundle
 
@@ -232,7 +252,10 @@ Settings → AIHub → 用户 (`packages/hub/src/users.ts`, owner W:859) lets an
 | --- | --- | --- |
 | `GET /api/settings/users` | – | `{cells:[{profile, builtin?, me?:{id, displayName, kind, admin}, issue?:{error, code?, detail?}}], unavailable?}`: every serving or degraded Cell (pf's unset default never), `whoami` on each at once |
 | `GET /api/settings/users/list?profile` | – | `{users:[{id, displayName, email?, kind: human\|machine, role: writer\|admin, keys}], total}`; `keys` counts the user's API keys (metadata only) |
+| `GET /api/settings/users/list?profile&view=keys` | – | `{keys:[{id,user_id,project_id,revoked_at}]}`; metadata only, no key material |
+| `GET /api/settings/users/list?profile&view=machines` | – | `{machines:[{id,operator_id?,stale}],primary_machine_id}`; the primary is the calling user's, `""` if unset |
 | `POST /api/settings/users` | `{action:'create', profile, displayName, email?, kind, role}` or `{action:'key', profile, user}` | `{ok:true, user}` (the list's row) or `{ok:true, key:{id, name, plain}}` |
+| `POST /api/settings/users` | `{action:'revoke',profile,id}` or `{action:'primary',profile,machine}` | `{ok:true}`; same page login and explicit Origin as other user writes, AIHub decides permission. No step or task access. |
 
 A write needs an explicit `Origin` equal to the origin the request matched, runs one at a time per Cell (409) and is checked first: a display name of 1–64 characters without control characters, `kind` `human` or `machine` (a human needs an email), `role` `writer` or `admin`, a user id of AIHub's form. Its errors carry `ok: false` and `outcome` (`refused`: AIHub or pf declined, nothing written; `unknown`: a server-class failure or a time limit), pf's `code` and its words as `detail`.
 

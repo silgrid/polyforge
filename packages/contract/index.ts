@@ -2,3 +2,4 @@ export * from './src/contract/index.ts';
 export type { ContentFacts, LanePin } from './src/contract/gen/api.ts';
 export * from './src/contract/socket.ts';
 export * from './src/contract/calls.ts';
+export * from './src/contract/session-files.ts';

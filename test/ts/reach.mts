@@ -2,14 +2,15 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { socketOperation, op } from '@polyforge/contract';
+import { socketOperation } from '@polyforge/contract';
+import { formatLane } from '@polyforge/workflow';
+import { reachTools } from './reach-tools.mts';
 import { authorize, identify } from '@polyforge/identity';
 import { createBus } from '@polyforge/events';
 import { butlerAddress, createMailbox } from '@polyforge/messaging';
 import { readConfig } from '../../packages/settings/index.ts';
 import { createStation } from '../../apps/station/src/station.ts';
 import { createEngine, parseEngineArgs } from '../../apps/station/src/engine/index.ts';
-import { scenario } from '../../apps/station/src/faces/scenario.ts';
 import { selectPage } from '../../apps/station/src/faces/http.ts';
 
 const root = await mkdtemp(join(tmpdir(), 'station-reach-'));
@@ -50,20 +51,32 @@ async function inventory() {
     const scope = { hub: 'default', project: 'fixture' };
     const service = createMailbox({ state: root, bus, projectOf: () => scope, deliver: async () => { throw new Error('unexpected delivery'); } });
     const to = butlerAddress(scope);
-    const fixture = scenario({ bus, mailbox: { service, scope },
-      tools: { paths: ['/run/show', '/step/handoff'], bindings: {
-        '/run/show': async p => p.kind, '/step/handoff': async p => p.session,
-      } },
-      toolOps: [op('socket', 'POST /run/show', ['user', 'butler']), op('socket', 'POST /step/handoff', ['step'])] });
+    const files = { 'LANE.md': formatLane({ lane: 'sample', summary: 'fixture', format: 1,
+      steps: [{ id: 'work', run: 'session', brief: 'work.md' }] }, 'fixture'), 'work.md': 'example' };
+    const factory = join(root, 'factory');
+    await mkdir(join(factory, 'sample'), { recursive: true });
+    for (const [file, data] of Object.entries(files)) await writeFile(join(factory, 'sample', file), data);
+    const hub = { async doRaw(method: string, path: string) {
+      if (method === 'GET') return Buffer.from(JSON.stringify(path.endsWith('/workflows') ? [] : files));
+      return Buffer.from(JSON.stringify({ name: 'sample', version: 1 }));
+    } };
+    const { fixture, measured } = await reachTools({ bus, mailbox: { service, scope },
+      workflow: { workspace, factory, project: scope.project, version: 1, hub } });
     const scenarios = [];
     for (const row of fixture.operations) {
+      const toolReach = measured.get(row);
+      if (toolReach) {
+        scenarios.push({ ...row, allow: toolReach });
+        continue;
+      }
       const allow = [];
       for (const kind of principals) {
         try {
           const address = kind === 'butler' ? to : 'owner';
-          const query = new URLSearchParams({ for: address, topics: 'mailbox/owner', wait: '0s' });
-          const body: Record<string, unknown> = { to, text: 'fixture' };
-          if (row.path === '/msg/ack' && (kind === 'host' || kind === 'butler')) {
+          const query = new URLSearchParams({ for: address, topics: 'mailbox/owner', wait: '0s', workspace, project: scope.project, name: 'sample' });
+          const body: Record<string, unknown> = { to, text: 'fixture', name: 'sample', target: 'copy', files, version: 1 };
+          if ((row.path === '/msg/ack' && (kind === 'host' || kind === 'butler')) ||
+              (row.path === '/api/inbox/ack' && (kind === 'host' || kind === 'device'))) {
             const box = service.for({ kind: 'user' }, scope);
             body.id = (await box.send('owner', address, { text: 'ack fixture' })).id;
           }
