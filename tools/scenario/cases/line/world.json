@@ -1,0 +1,31 @@
+{
+  "lane": "t-line",
+  "redOn": {
+    "b": [
+      1
+    ]
+  },
+  "answer": "本票本次 check 红灯明确放行，继续。",
+  "plan": {
+    "step_defaults": {
+      "a": {
+        "run": [
+          "cd repos/project && pf step run --label a -- ./check",
+          "printf '%s\\n' 'ok' > report && pf step handoff --status done --body @report"
+        ]
+      },
+      "b": {
+        "run": [
+          "cd repos/project && pf step run --label check -- ./check",
+          "printf '%s\\n' 'check red' > report && pf step handoff --status fail --body @report"
+        ]
+      },
+      "c": {
+        "run": [
+          "cd repos/project && pf step run --label c -- ./check",
+          "printf '%s\\n' 'ok' > report && pf step handoff --status done --body @report"
+        ]
+      }
+    }
+  }
+}
