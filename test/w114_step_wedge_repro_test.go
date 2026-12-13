@@ -1,225 +1,91 @@
+// carries: packages/session/src/supervise/*, packages/session/src/service/watch.ts, apps/station/src/services.ts
+
 package test
 
-// w114 (polyforge#114, root-cause lane step "repro"): the silent
-// step-process wedge — a step process whose next provider call never
-// returns parks alive with an open turn, no envelope, no exit, no
-// transcript growth (the #113 hand-found shape). The old probe lane acked
-// "driver-alive" for it forever; v2-converge 2.3 detects it directly.
-//
-// Two scenarios against the REAL `pf daemon`, both scripted through the
-// fakepi envelope vocabulary's "park" action (test scaffolding only — it
-// manufactures the #113 wedge shape deterministically; nothing in
-// production imports fakepi):
-//
-//   - TestStepWedgeDetectedWithoutOperator: the first step parks
-//     silently with its turn open (waiting on a model that never
-//     answers). The supervisor judges rule 2 model_hung within the
-//     silence window and sends ONE step_dead verdict; the driver kills
-//     the process, records ONE failure, advances the model candidate
-//     (model-class cause) and re-dispatches — the workflow wraps WITHOUT
-//     operator intervention.
-//   - TestStepWedgeOperatorKillRecovers pins the OTHER half of the
-//     report: the identical wedge, then the operator's kill (the #113
-//     intervention). A kill is an exit WITHOUT a result: the driver
-//     classifies it itself (no model-class sign: same-model retry, the
-//     first retry resumes the transcript) — no supervisor verdict and no
-//     recovery engine involved (the old probe/exit race that made this
-//     test flaky is gone with the probe).
-
 import (
-	"fmt"
-	"strings"
+	"os"
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 )
 
-// w114Plan parks the first dispatch of fix and scripts the healthy
-// continuation for every later ordinal, so a daemon that DOES detect the
-// wedge kills it, re-dispatches in place under the next ordinal, and the
-// workflow completes and wraps.
 func w114Plan() []map[string]any {
-	return []map[string]any{
-		// Ordinal 1: fix parks silently — open turn, then nothing:
-		// no envelope, no exit, no further record, indefinitely.
-		{"do": "envelope", "id": "fix", "park": true},
-		// Ordinals 2..3: the recovery continuation (fix resume) and
-		// the remaining step, all healthy.
-		{"do": "envelope", "id": "fix", "outcome": "completed"},
-		{"do": "envelope", "id": "review", "outcome": "completed"},
-	}
+	return plan([]map[string]any{{"do": "envelope", "id": "fix", "park": true}, w222Env("fix")})
 }
 
-// w114WaitParked waits until the first step process has parked (the
-// wedge is in place: park journaled, process alive, no envelope).
-func w114WaitParked(t *testing.T, d *v1Daemon, wi string) {
+func w114WaitParked(t *testing.T, dir string) int {
 	t.Helper()
-	capDir := d.capsuleDir(wi)
-	waitUntil(t, 30*time.Second, "the wedge never engaged (no park journal record for fix)", func() bool {
-		for _, rec := range fakeJournal(t, capDir) {
-			if rec["type"] == "park" && rec["step"] == "fix" {
+	var pid int
+	waitUntil(t, 30*time.Second, "the wedge never engaged", func() bool {
+		for _, rec := range supervisedEvents(t, dir, "park") {
+			if rec["step"] == "fix" {
+				pid = int(rec["pid"].(float64))
 				return true
 			}
 		}
 		return false
 	})
-	waitUntil(t, 15*time.Second, "the parked step process is not alive", func() bool {
-		return len(orphanPIDs(wi)) > 0
-	})
+	waitUntil(t, 15*time.Second, "parked process is not alive", func() bool { return lifecycleProcLive(pid) })
+	if len(supervisedRows[supervisedChange](t, dir, "handoffs.jsonl")) != 0 {
+		t.Fatal("wedged dispatch handed off")
+	}
+	return pid
 }
 
-// w114WedgeDiagnostic is the repro's evidence snapshot: everything the
-// supervision surface shows while the step process sits wedged.
-func w114WedgeDiagnostic(t *testing.T, d *v1Daemon, inst *v1Install, wi string) string {
+func supervisedExit(t *testing.T, dir, cause string, bound time.Duration) supervisedEntry {
 	t.Helper()
-	capDir := d.capsuleDir(wi)
-	var journalKinds []string
-	for _, rec := range fakeJournal(t, capDir) {
-		if k, _ := rec["type"].(string); k != "" {
-			journalKinds = append(journalKinds, k)
+	var exit supervisedEntry
+	waitUntil(t, bound, "missing "+cause, func() bool {
+		for _, e := range supervisedLedger(t, dir) {
+			if e.Change.Kind == "step.ended" || e.Change.Kind == "step.overtime" {
+				if e.Change.Cause != cause {
+					t.Fatalf("unexpected verdict: %+v", e)
+				}
+				exit = e
+				return true
+			}
 		}
-	}
-	handoff := "unexpectedly accepted"
-	if l := stepcall.HandoffOf(ledgerLines(t, capDir), "fix", 1); l == nil {
-		// the wedge shape itself: the parked dispatch never hands off
-		handoff = "absent (the wedge never handed off)"
-	} else {
-		handoff = fmt.Sprintf("seq %d, status %s", l.Call, l.Handoff.Status)
-	}
-	return fmt.Sprintf(
-		"wi status=%q (want eventual wrapped)\n"+
-			"event kinds: %v\n"+
-			"fakepi journal: %v\n"+
-			"fix dispatch 1's hand-off on the call ledger: %s\n"+
-			"parked step processes alive: %v\n",
-		inst.wiStatus(t, wi), d.eventKinds(t, wi),
-		journalKinds, handoff, orphanPIDs(wi))
+		return false
+	})
+	return exit
 }
 
 func TestStepWedgeDetectedWithoutOperator(t *testing.T) {
 	inst := newV1Install(t)
-	wi := inst.newWI(t, "w114: step process parks silently mid-run (the #113 wedge)",
-		w114Plan(), nil)
-	d := newV1Daemon(t, inst, optSupervision(supBounds{silence: 2 * time.Second}), optHostChain())
-	d.start()
-	t.Cleanup(func() { killOrphans(wi) })
-	d.pf(t, "submit", wi)
-
-	// The wedge engages: fix's first dispatch parks (open turn, no
-	// envelope, no exit, no transcript growth).
-	w114WaitParked(t, d, wi)
-	wedged := orphanPIDs(wi)
-
-	// The acceptance (polyforge#114): a step process that parks silently
-	// past the window is detected WITHOUT operator intervention — the
-	// supervisor's verdict names rule 2, with evidence.
-	rec := waitForEvent(t, d, wi, "step_dead", 30*time.Second)
-	var v struct {
-		Step     string `json:"step"`
-		Cause    string `json:"cause"`
-		Evidence string `json:"evidence"`
+	wi := inst.newWI(t, "silent provider mid-turn", w114Plan(), nil)
+	d := newSessionDaemon(t, inst, optSupervision(supBounds{silence: 2 * time.Second}), optHostChain())
+	supervisedButler(t, d)
+	dir := supervisedStart(t, d, wi)
+	pid := w114WaitParked(t, dir)
+	exit := supervisedExit(t, dir, "model_hung", 30*time.Second)
+	history, err := os.ReadFile(supervisedHistory(d, exit.Change.Session))
+	if err != nil || len(history) == 0 {
+		t.Fatalf("missing session evidence: %v", err)
 	}
-	eventBody(t, rec, &v)
-	if v.Cause != "model_hung" || v.Step != "fix" || v.Evidence == "" {
-		t.Fatalf("verdict %+v, want step_dead model_hung for fix with evidence.\nobserved state:\n%s",
-			v, w114WedgeDiagnostic(t, d, inst, wi))
-	}
-	// The driver's handling: one failure record, candidate switched (a
-	// model that never answers is a model-class death), fresh dispatch.
-	fail := waitForEvent(t, d, wi, "step_failed", 30*time.Second)
-	var f struct {
-		Cause       string `json:"cause"`
-		Disposition string `json:"disposition"`
-		From        string `json:"from_model"`
-		To          string `json:"to_model"`
-		Count       int    `json:"failure_count"`
-	}
-	eventBody(t, fail, &f)
-	if f.Cause != "model_hung" || f.Disposition != "switch_model" || f.From == "" || f.To == "" || f.From == f.To || f.Count != 0 {
-		t.Fatalf("step_failed = %+v, want model_hung/switch_model with distinct models, counter reset to 0", f)
-	}
-
-	// Detected and recovered, still with no operator action.
+	waitUntil(t, 30*time.Second, "no candidate switch", func() bool { return len(supervisedEvents(t, dir, "set_model")) >= 2 })
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
-	for _, pid := range wedged {
-		if syscall.Kill(pid, 0) == nil {
-			t.Fatalf("the wedged step process %d survived its verdict", pid)
-		}
+	if lifecycleProcLive(pid) {
+		t.Fatalf("wedged process %d survived its verdict", pid)
 	}
-	// The dispatches ran under the chain's first two candidates, in order.
-	// The failure record names candidates (`<harness>:<model>`,
-	// polyforge#175); the harness journals the bare model its --model got.
-	_, fromModel, _ := strings.Cut(f.From, ":")
-	_, toModel, _ := strings.Cut(f.To, ":")
-	var models []string
-	for _, rec := range fakeJournal(t, d.capsuleDir(wi)) {
-		if rec["type"] == "spawn" {
-			if m, _ := rec["model"].(string); m != "" {
-				models = append(models, m)
-			}
-		}
-	}
-	if !strings.HasPrefix(f.From, "pi:") || !strings.HasPrefix(f.To, "pi:") || len(models) < 2 || models[0] != fromModel || models[1] != toModel {
-		t.Fatalf("dispatch models %v, want [%s %s ...] (from %s → %s)", models, fromModel, toModel, f.From, f.To)
-	}
-	// ONE verdict, ONE failure record for the wedged dispatch.
-	kinds := d.eventKinds(t, wi)
-	if n := countOf(kinds, "step_dead"); n != 1 {
-		t.Fatalf("step_dead fired %d times, want 1: %v", n, kinds)
-	}
-	if n := countOf(kinds, "step_failed"); n != 1 {
-		t.Fatalf("step_failed recorded %d times, want 1: %v", n, kinds)
+	s := supervisedDispatches(t, dir, "model_hung", "step.handed_off", "step.handed_off")
+	a, b := s[0].Change, s[1].Change
+	if a.Step != "fix" || b.Step != "fix" || a.Model != fixtureHostChain[0] || b.Model != fixtureHostChain[1] || a.Session == b.Session || exit.At.Sub(s[0].At) < 2*time.Second {
+		t.Fatalf("expected one silence window then fresh candidate: %+v", s)
 	}
 }
 
 func TestStepWedgeOperatorKillRecovers(t *testing.T) {
 	inst := newV1Install(t)
-	wi := inst.newWI(t, "w114 control: the #113 operator kill against the identical wedge",
-		w114Plan(), nil)
-	// default bounds: detection stays out of this control's way
-	d := newV1Daemon(t, inst)
-	d.start()
-	t.Cleanup(func() { killOrphans(wi) })
-	d.pf(t, "submit", wi)
-
-	// The identical wedge engages.
-	w114WaitParked(t, d, wi)
-
-	// Let the wedge sit a while first — the exact state the operator
-	// found in #113.
+	wi := inst.newWI(t, "operator kills a wedged dispatch", w114Plan(), nil)
+	d := newSessionDaemon(t, inst, optHostChain())
+	dir := supervisedStart(t, d, wi)
+	pid := w114WaitParked(t, dir)
+	// Hold the open turn beyond the detection scenario's silence window.
 	time.Sleep(3 * time.Second)
-
-	// The operator intervention (#113: found by hand, killed by hand).
-	pids := orphanPIDs(wi)
-	if len(pids) == 0 {
-		t.Fatalf("no live step process to kill — the wedge never engaged")
+	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
 	}
-	for _, pid := range pids {
-		_ = syscall.Kill(pid, syscall.SIGKILL)
-	}
-
-	// A kill is an exit WITHOUT a result: the driver classifies it
-	// itself — exit_other, same-model retry, resume shape — and the
-	// workflow wraps. Deterministic: no supervisor verdict can race it.
-	fail := waitForEvent(t, d, wi, "step_failed", 60*time.Second)
-	var f struct {
-		Cause       string `json:"cause"`
-		Disposition string `json:"disposition"`
-		Next        string `json:"next_dispatch"`
-		Count       int    `json:"failure_count"`
-	}
-	eventBody(t, fail, &f)
-	if f.Cause != "exit_other" || f.Disposition != "retry_same_model" || f.Next != "resume" || f.Count != 1 {
-		t.Fatalf("step_failed = %+v, want exit_other/retry_same_model/resume/1", f)
-	}
+	supervisedExit(t, dir, "exit_other", 60*time.Second)
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
-	spawns := waitSpawnCount(t, d, wi, 3, 60*time.Second)
-	if len(spawns) != 3 || spawns[1]["resume"] != true {
-		t.Fatalf("the retry was not an in-place resume: %+v", spawns)
-	}
-	if n := countOf(d.eventKinds(t, wi), "step_dead"); n != 0 {
-		t.Fatalf("a supervisor verdict raced the operator kill: %v", d.eventKinds(t, wi))
-	}
+	supervisedRetry(t, dir, "exit_other")
 }
