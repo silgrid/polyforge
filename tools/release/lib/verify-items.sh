@@ -117,8 +117,8 @@ verify_item() {
     service-typecheck) inputs 'apps/station/*' 'packages/*' 'apps/pf/*' 'apps/desktop/src/*' test/fixtures/teardown.ts tsconfig.base.json &&
       sub service-typecheck "$apps/station" npm run typecheck ;;
     # the adapter tests replay the repo's recorded transcripts (test/fixtures/transcripts/)
-    service-test) inputs 'apps/station/*' 'packages/*' 'apps/pf/*' 'apps/desktop/src/*' 'workflows/*' 'skills/*' \
-        'test/fixtures/transcripts/*' test/fixtures/teardown.ts conformance/tables/candidate-vectors.json &&
+    service-test) inputs 'apps/station/*' 'packages/*' 'apps/pf/*' 'apps/desktop/src/*' 'workflows/*' 'skills/*' test/fixtures/teardown.ts \
+        'test/fixtures/transcripts/*' conformance/tables/candidate-vectors.json &&
       sub service-test "$apps/station" npm test ;;
     # Packaging (bundle/), install-mac.sh's downloader (site/segfetch.sh in dash and bash), the home page and
     # install-mac.sh (site/).

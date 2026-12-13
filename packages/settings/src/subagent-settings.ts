@@ -309,7 +309,7 @@ export function createSubagentSettings({ state, dataRoot, pf, cwd, catalog, clau
     /** SA3: saves or deletes a custom type (subagent-types.ts `writeType`), then republishes; the snapshot. */
     async writeType(input: Record<string, unknown>, verify: () => void) {
       verify();
-      if (!dataRoot) throw new HttpError(409, unsupported);
+      if (!dataRoot) throw new PfError('HTTP-409', unsupported);
       const result = writing.then(async () => {
         verify();
         let done: ReturnType<typeof writeType>;
