@@ -492,9 +492,6 @@ func (d *driveEnv) runEnvelopeAction(act planAction) {
 		d.makeRepo(act.Name, act.Origin)
 	}
 	if act.PoisonGitlink {
-		// No execution.json write here: on the driver lane the DRIVER is
-		// execution.json's single writer, and the envelope this action
-		// precedes IS the version bump (the push lane's commit boundary).
 		d.poisonGitlink()
 	}
 	if act.UnpoisonGitlink {
@@ -1090,45 +1087,6 @@ func (d *driveEnv) writeFastCheckProof(stepID string) {
 	_ = writeProofs(root, dir)
 	if stepID == "build" {
 		_ = writeProofs(root, filepath.Join("artifacts", "build", "handoff-facts"))
-	}
-}
-
-// writeRecordProof writes the record check a real review step runs before
-// its hand-off (a lane declaring `record_proof` refuses done, fixup and
-// fail without it): a pass at each task repo's HEAD naming the status the
-// scripted agent hands off. A lane that declares none ignores the file.
-func (d *driveEnv) writeRecordProof(stepID string, args []string) {
-	if stepID != "review" {
-		return
-	}
-	status := ""
-	for i := 0; i+1 < len(args); i++ {
-		if args[i] == "--status" {
-			status = args[i+1]
-		}
-	}
-	root := d.capsuleRoot()
-	ents, err := os.ReadDir(filepath.Join(root, "repos"))
-	if err != nil {
-		return
-	}
-	heads := map[string]string{}
-	for _, e := range ents {
-		if !e.IsDir() {
-			continue
-		}
-		out, err := exec.Command("git", "-C", filepath.Join(root, "repos", e.Name()), "rev-parse", "--verify", "HEAD^{commit}").Output()
-		if err == nil {
-			heads[e.Name()] = strings.TrimSpace(string(out))
-		}
-	}
-	raw, err := json.Marshal(map[string]any{"schema": "pf-step-result/1", "verdict": "pass", "heads": heads, "details": map[string]any{"status": status}})
-	if err != nil {
-		return
-	}
-	dir := filepath.Join(root, "artifacts", "review")
-	if os.MkdirAll(dir, 0o755) == nil {
-		_ = os.WriteFile(filepath.Join(dir, "record.json"), raw, 0o644)
 	}
 }
 

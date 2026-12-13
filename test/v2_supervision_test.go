@@ -10,27 +10,6 @@ import (
 	"time"
 )
 
-type failEvent struct {
-	Cause       string `json:"cause"`
-	Disposition string `json:"disposition"`
-	Count       int    `json:"failure_count"`
-	Next        string `json:"next_dispatch"`
-}
-
-func stepFailures(t *testing.T, d *v1Daemon, wi string) []failEvent {
-	t.Helper()
-	var out []failEvent
-	for _, e := range d.eventsOf(t, wi) {
-		if e.Kind != "step_failed" {
-			continue
-		}
-		var f failEvent
-		eventBody(t, e, &f)
-		out = append(out, f)
-	}
-	return out
-}
-
 func healthyTail() []map[string]any {
 	return []map[string]any{{"do": "envelope", "id": "review", "outcome": "completed"}}
 }
