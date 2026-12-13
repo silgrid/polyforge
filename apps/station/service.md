@@ -113,6 +113,10 @@ The images go with their session: deleting it removes its directory, `images/` i
 
 ## Event stream
 
+With the station bus installed, `POST /api/stream/<id>/watch` also accepts `{channel, topics: string[], since?: {epoch, seq}}`. This is a host-login channel, not available with a step token. Its `{channel, event}` carries one `Message` from `@polyforge/events` (including resets). A close removes the subscription; it uses neither a terminal nor a session slot.
+
+The scenario socket's `GET /events?topics=host,run/local/wi_a&since=<epoch>:<seq>&wait=25s` returns a JSON array of the same messages. Omit `since` to get a reset. Wait is 0–25 seconds (default 25); timeout returns `[]`. It is for host watch clients, not step agents. The socket and page use the same station bus and domain snapshot providers; see `packages/events/README.md`.
+
 A page (one window) holds one long-lived request: its event stream. Every session it watches and every terminal it runs is a channel on that stream, opened and closed with short requests, so a browser on plain HTTP/1.1 (six connections per host) never runs out of connections. A stream belongs to the login that opened it: another login's request to it answers 404, as for a closed stream. `event-stream.ts` implements it, `desktop/src/shared/page-stream.ts` uses it.
 
 | Route | Body | Answer |

@@ -38,6 +38,7 @@ import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from
 import { createRequestIds } from './request-ids.ts';
 import { linkSessionSkills, skillIssue } from '../../../packages/session/src/session-skills.ts';
 import { polyforgeDataRoot } from '../../../packages/session/src/pi-extensions/common.ts';
+import type { Bus } from '@polyforge/events';
 import { createEventStreams } from './event-stream.ts';
 import { serveApp } from './static.ts';
 import { isHarness, maxSessionTitle, SessionStore, validId, validTitle } from '../../../packages/session/src/store.ts';
@@ -73,7 +74,7 @@ function writeRoute(path: string): string {
 }
 
 export function createStation(config: Config, nativeAdapters: Record<Harness, Adapter>, harnesses = createHarnesses(config),
-  resourceRoots?: { cgroup: string; proc: string }) {
+  bus?: Bus, resourceRoots?: { cgroup: string; proc: string }) {
   const startedAt = Date.now();
   const { state, workspace, web } = config;
   const { executable } = harnesses;
@@ -183,7 +184,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   };
   // An install or update ends after its request: the catalogs change with the harness binary.
   harnesses.onSettled(() => catalogsChanged(undefined));
-  const events = createEventStreams({ active: token => auth.active(token), session: id => store.sessions.get(id),
+  const events = createEventStreams({ bus, active: token => auth.active(token), session: id => store.sessions.get(id),
     host: session => hostFor(session), shells: workspaceShell,
     backgrounds: () => [...hosts].flatMap(([session, host]) => host.backgroundTasks().map(task => ({ session, task }))) });
   // 主机页「工作流」(workflows.ts): lanes, drafts, saving to the installed lanes; a draft's workflow-author session is a Pi session with only

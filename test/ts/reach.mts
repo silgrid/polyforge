@@ -26,7 +26,7 @@ async function inventory() {
     '--pi-bin', join(root, 'pi'), '--claude-bin', join(root, 'claude')]), { home: root, cwd: root, env, log: () => {} });
   const station = createStation(readConfig({ PF_STATION_PASSWORD: 'fixture', PF_STATION_ORIGIN: 'https://fixture.test',
     PF_STATION_WORKSPACE: workspace, PF_STATION_STATE: join(root, 'state'), PF_STATION_PF: join(root, 'pf') }),
-    { pi: adapter, claude: adapter }, undefined, { cgroup: root, proc: root });
+    { pi: adapter, claude: adapter }, undefined, undefined, { cgroup: root, proc: root });
   try {
     const socket = engine.router.routes().map(row => socketOperation(row.method, row.path));
     const production = [...socket, ...station.operations].map(row => {
