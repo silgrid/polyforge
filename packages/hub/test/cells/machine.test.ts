@@ -8,7 +8,6 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { api } from '../../../contract/index.ts';
-import { hubDir } from '../../../workspace/src/layout/index.ts';
 import {
   DaemonIDFile,
   MachineKeyFile,
@@ -25,7 +24,7 @@ import {
   resolveDaemonID,
   setMachineKey,
 } from '../../src/cells/index.ts';
-import { tempDir, testHubContext } from './harness.ts';
+import { tempDir, testHost, testHubContext } from './harness.ts';
 import { cellsHost } from './helpers-b.ts';
 
 const T = { timeout: 20_000 };
@@ -39,7 +38,7 @@ function faceHub(t: Parameters<typeof tempDir>[0]) {
 
 const beat = (r: Partial<api.MachineHeartbeatResult>): api.MachineHeartbeatResult => ({ registered: false, machine_id: 'm-face', operator_id: '', ...r });
 
-test('the heartbeat card advertises only the methods the station answers: no message.deliver (dev.30 D7)', T, (t) => {
+test('the heartbeat card advertises only the methods the station answers: no message.deliver', T, (t) => {
   const { core } = faceHub(t);
   assert.deepEqual(faceHeartbeat(core).capability, { methods: ['progress.query', 'artifact.read'], version: MachineFaceVersion });
 });
@@ -156,19 +155,19 @@ test('Go TestResolveDaemonID: the first start records the id; the stored id wins
 });
 
 test('Go TestCellIdentityIsPerCell: a named Cell records its own daemon-id under cells/<profile>; a differing machine_id refuses; default untouched', T, async (t) => {
-  const root = tempDir(t);
+  const { reg, data: root } = testHost(t);
   // Go cellConfig's seed: [daemon] machine_id (explicit), else hostMachineID() (+ "-<profile>" for a named Cell)
   const assemble = (profile: string, machineID: string) =>
     assembleHubIdentity({
       profile,
-      dataDir: hubDir(root, profile),
+      dataDir: reg.hubDataDir(profile),
       server: `http://hub-${profile}:1`,
       apiKey: '',
       flagAPIKey: '',
       seed: machineID !== '' ? machineID : profile === 'default' ? 'm-host' : `m-host-${profile}`,
       explicit: machineID !== '',
     });
-  assert.equal(hubDir(root, 'alpha'), join(root, 'cells', 'alpha'));
+  assert.equal(reg.hubDataDir('alpha'), join(root, 'cells', 'alpha'));
   assert.equal((await assemble('alpha', 'm-alpha-1')).machineID, 'm-alpha-1');
   assert.equal(readFileSync(join(root, 'cells', 'alpha', 'daemon-id'), 'utf8').trim(), 'm-alpha-1');
   await assert.rejects(assemble('alpha', 'm-alpha-2'), /mismatch/, 'a differing machine_id refuses the Cell');

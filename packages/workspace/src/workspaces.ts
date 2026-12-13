@@ -1,22 +1,30 @@
 import { accessSync, constants, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
-import { initWorkspace } from '../../../apps/pf/src/verbs/config/index.ts';
-import { dataDir, defaultConfigPath } from '../../settings/src/index.ts';
-import { matchWorkspace } from '../../contract/src/index.ts';
-import type { Binding, BindingConflict, BuiltinState, CellRef, HubState, InitResult, Workspace, WorkspaceIndex } from '../../contract/src/index.ts';
-import { hubRows, fileHash, projectsGet, projectsList, resolvePath, readHubConfig, readRegistry, writeConfig } from '../../hub/src/cells.ts';
-import { contains } from '../../settings/src/config.ts';
+import { dataDir, defaultConfigPath, moveAside, readSmallFile, writeFileAtomic } from '@polyforge/settings';
+import { matchWorkspace, object as record } from '@polyforge/contract';
+import type { Binding, BindingConflict, BuiltinState, CellRef, HubState, InitResult, Principal, Workspace, WorkspaceIndex } from '@polyforge/contract';
+import { GoRawJSON, PfError } from '@polyforge/kernel';
+import type { DefaultHubIdentity } from '@polyforge/contract';
 import { mapLimited, profileName as profilePattern, projectName as projectPattern } from './data-scope.ts';
-import type { DefaultHub } from '../../hub/src/host-aihub.ts';
-import { HttpError, json, readJson, record } from '../../../apps/station/src/http.ts';
-import type { Data } from '../../../apps/station/src/http.ts';
-import { jsonOf, PfRefusal, settled, wireDoc } from '@polyforge/contract/host';
-import { pfHttpError } from '../../../apps/station/src/http.ts';
-import type { Pf } from '@polyforge/contract/host';
-import type { OpContext } from '../../../apps/pf/src/kernel/index.ts';
-import type { ConfigWriteInput } from '../../../apps/pf/src/verbs/config/index.ts';
-import { moveAside, readSmallFile, writeFileAtomic } from '../../settings/src/index.ts';
-import type { Pair, RouteHandler, WorkspaceActivity, WorkspaceScope } from './workspace-index.ts';
+import { pfStatus, PfRefusal, settled } from '@polyforge/contract/host';
+import type { Pair, WorkspaceActivity, WorkspaceScope } from './workspace-index.ts';
+
+type Data = Record<string, unknown>;
+type Change = { body: Data; verify(): void };
+type MappingEdit = { key: string; expectHash: string } & ({ set: true; value: string } | { set: false; workspace?: string });
+export interface WorkspaceSource {
+  registry(fresh: boolean): Promise<{ profile: string; state: HubState }[] | undefined>;
+  config(profile: string, fresh: boolean): Promise<{ doc: Data; hash?: string }>;
+  resolvePath(path: string): string;
+  write(profile: string, input: MappingEdit): Promise<unknown>;
+  init(path: string, profile: string | null): Promise<unknown>;
+  project(profile: string, project: string): Promise<unknown>;
+  projects(profile: string): Promise<unknown>;
+}
+
+function problem(status: number, detail: string, extra?: Data) {
+  return new PfError(`HTTP-${status}`, detail, extra && new GoRawJSON(JSON.stringify(extra)));
+}
 
 // This service owns the registry; Cell/project mappings remain in pf and use its config lock and CAS.
 const fileName = 'workspaces.json';
@@ -27,10 +35,7 @@ const maxFileBytes = 512 * 1024;
 const cacheMs = 10_000;
 /** The project checks of a binding that run at once: a share of the station pf's service-wide limit (pfConcurrency 8). */
 const projectChecks = 4;
-/** A config write or init waits for the running daemon's reload (pf's own client gives that 120 s), so allow more. */
-const editTimeoutMs = 150_000;
 const hashPattern = /^(?:[a-f0-9]{64}|absent)$/;
-const route = /^\/api\/workspaces(?:\/(init|projects|binding|register|deregister))?$/;
 const damagedRegistry = '工作空间登记表已损坏，下次修改时会重建。';
 const saveFailed = '无法保存工作空间登记表。';
 const configUnreadable = '当前无法读取该 AIHub 的配置。';
@@ -68,7 +73,7 @@ function builtinBlock(cell: CellRef | undefined): string | undefined {
   if (cell?.placeholder) return placeholderCell;
   if (cell?.builtin && builtinDown.has(cell.builtin)) return builtinNotRunning;
 }
-const nested = (a: string, b: string) => a !== b && (contains(a, b) || contains(b, a));
+const nested = (a: string, b: string) => a !== b && !!(matchWorkspace([{ path: a }], b) || matchWorkspace([{ path: b }], a));
 
 /** pf's words for a call it did not answer usably. */
 function failure(result: unknown): string {
@@ -88,9 +93,8 @@ function mappingsFrom(doc: Data | undefined, profile: string): Mapping[] | undef
 }
 
 /** One Cell's config list document, or undefined when it is unreadable (no items or no file hash). */
-function hubConfig(doc: Data | undefined, profile: string): HubConfig | undefined {
+function hubConfig({ doc, hash }: { doc: Data; hash?: string }, profile: string): HubConfig | undefined {
   const mappings = mappingsFrom(doc, profile);
-  const hash = fileHash(doc);
   if (!mappings || !hash) return;
   const policy = record(doc?.memory_policy);
   return {
@@ -150,10 +154,11 @@ const conflictText = ({ profile, project, path, name }: BindingConflict) => `项
  * default Cell's identity and the built-in AIHub's state (host-aihub.ts), marked on the index's default Cell.
  * `installRoot`: a native host's install root, protected like the state directory; a source run has none.
  */
-export function createWorkspaces({ pf, root, state, activity, builtin, installRoot, now = Date.now }: {
-  pf: Pf; root: string; state: string; activity?: WorkspaceActivity; installRoot?: string;
-  builtin?: () => Promise<DefaultHub>; now?: () => number;
+export function createWorkspaces({ source, root, state, activity, builtin, installRoot, now = Date.now }: {
+  source: WorkspaceSource; root: string; state: string; activity?: WorkspaceActivity; installRoot?: string;
+  builtin?: () => Promise<{ identity?: DefaultHubIdentity; state: BuiltinState | 'unsupported' }>; now?: () => number;
 }) {
+  const { resolvePath } = source;
   const file = join(state, fileName);
   const initial = load(file);
   let entries = initial.entries;
@@ -168,11 +173,8 @@ export function createWorkspaces({ pf, root, state, activity, builtin, installRo
     return overlaps(dir) || overlaps(resolvePath(dir));
   });
 
-  /** One Cell's business read through pf in the root (10 s): its value, or pf's refusal. */
-  const read = <R>(op: string, profile: string, body: (ctx: OpContext) => Promise<R>) => settled(pf.hub(op, { profile, cwd: root }, body, { timeoutMs: 10_000 }));
-  /** A configuration write of the Cell `profile`; a refusal throws as the route answers it (refusedWrite). */
-  const write = async (profile: string, input: ConfigWriteInput) => {
-    try { await writeConfig(pf, { profile, cwd: root }, input, { timeoutMs: editTimeoutMs }); }
+  const write = async (profile: string, input: MappingEdit) => {
+    try { await source.write(profile, input); }
     catch (error) { throw refusedWrite(error, profile); }
   };
 
@@ -181,11 +183,11 @@ export function createWorkspaces({ pf, root, state, activity, builtin, installRo
     if (damaged) {
       // Keep the damaged bytes for inspection; the registry restarts empty.
       try { moveAside(file, now()); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new HttpError(503, saveFailed); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw problem(503, saveFailed); }
       damaged = false;
     }
     try { writeFileAtomic(file, text); }
-    catch { throw new HttpError(503, saveFailed); }
+    catch { throw problem(503, saveFailed); }
     entries = next;
     deleted = gone;
   }
@@ -197,13 +199,13 @@ export function createWorkspaces({ pf, root, state, activity, builtin, installRo
 
   /** pf's Cells and their mappings; `fresh` (before a write) never shares a read that started earlier (cells.ts). */
   async function readPf(fresh: boolean): Promise<PfView> {
-    const [listed, defaultHub] = await Promise.all([settled(readRegistry(pf, root, fresh)), builtin?.()]);
+    const [listed, defaultHub] = await Promise.all([settled(source.registry(fresh)), builtin?.()]);
     // The default Cell as the built-in AIHub (with its state) or pf's unset placeholder; any other Cell has no mark.
     const mark = (profile: string) => profile !== 'default' ? {}
       : defaultHub?.identity === 'builtin' ? { builtin: defaultHub.state === 'unsupported' ? 'unknown' as const : defaultHub.state }
       : defaultHub?.identity === 'placeholder' ? { placeholder: true as const } : {};
     if (listed instanceof PfRefusal) return { unavailable: `无法读取 AIHub 列表（${failure(listed)}）` };
-    const registry = hubRows(listed);
+    const registry = listed;
     if (!registry) return { unavailable: '无法读取 AIHub 列表（返回结果无法识别）' };
     const rows = registry.map(({ profile, state }) => ({ profile, state }));
     const configs = await Promise.all(rows.map(row => writableState(row.state) ? readCell(row.profile, fresh) : undefined));
@@ -221,7 +223,7 @@ export function createWorkspaces({ pf, root, state, activity, builtin, installRo
 
   /** One Cell's config; `fresh` unless the page only reads (every check before a write reads anew). */
   async function readCell(profile: string, fresh = true): Promise<HubConfig | undefined> {
-    const result = await settled(readHubConfig(pf, root, profile, fresh));
+    const result = await settled(source.config(profile, fresh));
     return result instanceof PfRefusal ? undefined : hubConfig(result, profile);
   }
 
@@ -261,7 +263,7 @@ export function createWorkspaces({ pf, root, state, activity, builtin, installRo
   }
 
   function registry(): Entry[] {
-    if (damaged) throw new HttpError(503, damagedRegistry);
+    if (damaged) throw problem(503, damagedRegistry);
     return entries;
   }
 
@@ -283,15 +285,14 @@ export function createWorkspaces({ pf, root, state, activity, builtin, installRo
 
   function entryOf(path: unknown): Entry {
     const entry = typeof path === 'string' ? registry().find(row => row.path === path) : undefined;
-    if (!entry) throw new HttpError(404, '未登记的工作空间。');
+    if (!entry) throw problem(404, '未登记的工作空间。');
     return entry;
   }
 
   async function init(path: string, profile: string | null): Promise<InitResult> {
-    const result = await settled(pf.local('init', { ...(profile ? { profile } : {}), cwd: path }, cli => initWorkspace(cli, { dir: path }),
-      { timeoutMs: editTimeoutMs }));
+    const result = await settled(source.init(path, profile));
     if (result instanceof PfRefusal) return { ok: false, profile, error: failure(result) };
-    const doc = record(wireDoc(result.doc));
+    const doc = record(result);
     const memoryPolicy = doc?.memory_policy;
     const notesFile = doc?.notes_path;
     if ((memoryPolicy !== 'inserted' && memoryPolicy !== 'unchanged' && memoryPolicy !== 'unmapped') ||
@@ -302,7 +303,7 @@ export function createWorkspaces({ pf, root, state, activity, builtin, installRo
   }
 
   async function exclusive<T>(task: () => Promise<T>): Promise<T> {
-    if (writing) throw new HttpError(409, '已有一项工作空间操作正在进行。');
+    if (writing) throw problem(409, '已有一项工作空间操作正在进行。');
     writing = true;
     try { return await task(); }
     finally { writing = false; }
@@ -313,9 +314,9 @@ export function createWorkspaces({ pf, root, state, activity, builtin, installRo
    * AIHub answers, whichever the first such project met.
    */
   async function readableProjects(profile: string, names: readonly string[]): Promise<{ name: string; ok: boolean }[]> {
-    const results = await mapLimited(names, projectChecks, project => read('projects get', profile, ctx => projectsGet(ctx, { project })));
+    const results = await mapLimited(names, projectChecks, project => settled(source.project(profile, project)));
     for (const result of results) {
-      if (result instanceof PfRefusal && (result.code === 'DAEMON-410' || result.code === 'DAEMON-503')) throw new HttpError(503, result.detail);
+      if (result instanceof PfRefusal && (result.code === 'DAEMON-410' || result.code === 'DAEMON-503')) throw problem(503, result.detail);
     }
     return names.map((name, index) => ({ name, ok: !(results[index] instanceof PfRefusal) }));
   }
@@ -323,7 +324,7 @@ export function createWorkspaces({ pf, root, state, activity, builtin, installRo
   /** The directory's real path, refused when it or its real path is protected. */
   function canonicalDirectory(path: string): string {
     const checkProtected = (candidate: string) => {
-      if (protectedPath(candidate)) throw new HttpError(403, '不能登记或注销受保护的目录。');
+      if (protectedPath(candidate)) throw problem(403, '不能登记或注销受保护的目录。');
     };
     checkProtected(path);
     try {
@@ -331,37 +332,37 @@ export function createWorkspaces({ pf, root, state, activity, builtin, installRo
       checkProtected(canonical);
       if (statSync(canonical).isDirectory()) return canonical;
     } catch (error) {
-      if (error instanceof HttpError) throw error;
+      if (error instanceof PfError) throw error;
       if (['EACCES', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '')) {
-        throw new HttpError(403, '主机无法访问该目录。');
+        throw problem(403, '主机无法访问该目录。');
       }
     }
-    throw new HttpError(409, '目录不存在或无法确认。');
+    throw problem(409, '目录不存在或无法确认。');
   }
 
   async function registerPath(path: string, verify: () => void) {
     return exclusive(async () => {
       const canonical = canonicalDirectory(path);
       const name = basename(canonical);
-      if (!validPath(canonical) || !validName(name)) throw new HttpError(400, '真实路径或目录名不受支持。');
+      if (!validPath(canonical) || !validName(name)) throw problem(400, '真实路径或目录名不受支持。');
       const list = current();
       if (list.some(entry => {
         const existing = resolvePath(entry.path);
         return existing === canonical || nested(existing, canonical) || nested(entry.path, canonical);
       })) {
-        throw new HttpError(409, '目录已登记或与已登记的工作空间互相嵌套。');
+        throw problem(409, '目录已登记或与已登记的工作空间互相嵌套。');
       }
-      if (list.length >= maxWorkspaces) throw new HttpError(409, `最多登记 ${maxWorkspaces} 个工作空间。`);
+      if (list.length >= maxWorkspaces) throw problem(409, `最多登记 ${maxWorkspaces} 个工作空间。`);
       const pfView = await view(true);
-      if ('unavailable' in pfView || mappingBlockers(pfView).length) throw new HttpError(503, '无法确认 AIHub 已映射的目录。');
+      if ('unavailable' in pfView || mappingBlockers(pfView).length) throw problem(503, '无法确认 AIHub 已映射的目录。');
       for (const row of pfView.mappings) {
         const mapped = resolvePath(row.path);
-        if (nested(mapped, canonical)) throw new HttpError(409, '工作空间不能与 AIHub 已映射的目录互相嵌套。');
-        if (mapped === canonical && row.path !== canonical) throw new HttpError(409, '请先把 AIHub 映射改为真实路径。');
+        if (nested(mapped, canonical)) throw problem(409, '工作空间不能与 AIHub 已映射的目录互相嵌套。');
+        if (mapped === canonical && row.path !== canonical) throw problem(409, '请先把 AIHub 映射改为真实路径。');
       }
       verify();
       try { accessSync(canonical, constants.W_OK | constants.X_OK); }
-      catch { throw new HttpError(403, '主机对该文件夹没有写权限。'); }
+      catch { throw problem(403, '主机对该文件夹没有写权限。'); }
       const entry = { path: canonical, name, addedAt: new Date(now()).toISOString() };
       save([...list, entry], (damaged ? [] : deleted).filter(row => row.path !== canonical && !nested(row.path, canonical)));
       return { workspace: toWorkspace(pfView, entry) };
@@ -374,22 +375,22 @@ export function createWorkspaces({ pf, root, state, activity, builtin, installRo
       const list = registry();
       let next: Entry[];
       if (keys === 'name,path') {
-        if (!validName(body.name)) throw new HttpError(400, '名称须为 1–64 个字符且不含控制字符。');
+        if (!validName(body.name)) throw problem(400, '名称须为 1–64 个字符且不含控制字符。');
         const target = entryOf(body.path);
         next = list.map(entry => entry === target ? { ...entry, name: body.name as string } : entry);
       } else if (keys === 'disabled,path') {
         // 停用 and 启用 change the registry only: pf keeps mapping the folder and the folder stays.
-        if (typeof body.disabled !== 'boolean') throw new HttpError(400, 'disabled 须为 true 或 false。');
+        if (typeof body.disabled !== 'boolean') throw problem(400, 'disabled 须为 true 或 false。');
         const target = entryOf(body.path);
         next = list.map(entry => entry === target ? withDisabled(entry, body.disabled as boolean) : entry);
       } else if (keys === 'order') {
         const order = body.order;
         if (!Array.isArray(order) || order.length !== list.length || new Set(order).size !== order.length ||
             !order.every(path => list.some(entry => entry.path === path))) {
-          throw new HttpError(400, 'order 须恰好列出每个已登记的工作空间一次。');
+          throw problem(400, 'order 须恰好列出每个已登记的工作空间一次。');
         }
         next = order.map(path => list.find(entry => entry.path === path)!);
-      } else throw new HttpError(400, '需要 {path, name}、{path, disabled} 或 {order}。');
+      } else throw problem(400, '需要 {path, name}、{path, disabled} 或 {order}。');
       verify();
       save(next);
       return index();
@@ -412,11 +413,11 @@ export function createWorkspaces({ pf, root, state, activity, builtin, installRo
   /** Deregistering keeps the folder and its mappings; only a running session or terminal in it holds it. */
   async function deregisterPath(path: string, verify: () => void) {
     return exclusive(async () => {
-      if (protectedPath(path)) throw new HttpError(403, '不能登记或注销受保护的目录。');
+      if (protectedPath(path)) throw problem(403, '不能登记或注销受保护的目录。');
       const entry = entryOf(path);
       verify();
       const blockers = activity?.busy(path) ?? [];
-      if (blockers.length) throw new HttpError(409, blockers.join('\n'), { blockers });
+      if (blockers.length) throw problem(409, blockers.join('\n'), { blockers });
       const sessions = activity?.sessions(path) ?? 0;
       forget(entry);
       return { deregistered: true, sessions };
@@ -426,14 +427,14 @@ export function createWorkspaces({ pf, root, state, activity, builtin, installRo
   async function initRoute(body: Data, verify: () => void) {
     const { path, profile } = body;
     if (Object.keys(body).length !== 2 || (profile !== null && (typeof profile !== 'string' || !profilePattern.test(profile)))) {
-      throw new HttpError(400, '需要 path 与 profile（AIHub 名或 null）。');
+      throw problem(400, '需要 path 与 profile（AIHub 名或 null）。');
     }
     return exclusive(async () => {
       const entry = entryOf(path);
       if (profile !== null) {
         const pfView = await view(true);
         if ('unavailable' in pfView || !writableCell(pfView.cells.find(cell => cell.profile === profile))) {
-          throw new HttpError(409, '该 AIHub 当前不可写。');
+          throw problem(409, '该 AIHub 当前不可写。');
         }
       }
       verify();
@@ -443,17 +444,15 @@ export function createWorkspaces({ pf, root, state, activity, builtin, installRo
     });
   }
 
-  async function candidates(url: URL) {
-    const profile = url.searchParams.get('profile');
-    if (url.searchParams.getAll('profile').length !== 1 || [...url.searchParams.keys()].some(key => key !== 'profile') ||
-        !profile || !profilePattern.test(profile)) {
-      throw new HttpError(400, '需要一个有效的 AIHub 名。');
+  async function candidates(profile: string | null) {
+    if (!profile || !profilePattern.test(profile)) {
+      throw problem(400, '需要一个有效的 AIHub 名。');
     }
     // The built-in AIHub not running has no list to give: the page greys it with its reason.
     const cell = profile === 'default' ? await builtin?.() : undefined;
     if (cell?.identity === 'builtin' && cell.state !== 'unsupported' && builtinDown.has(cell.state)) return { candidates: null, reason: 'stopped' };
-    const result = await read('projects list', profile, ctx => projectsList(ctx, {}));
-    const listed = result instanceof PfRefusal ? undefined : record(jsonOf(result))?.items;
+    const result = await settled(source.projects(profile));
+    const listed = result instanceof PfRefusal ? undefined : record(result)?.items;
     if (Array.isArray(listed)) {
       const items = listed as unknown[];
       return { candidates: items.flatMap(raw => {
@@ -473,8 +472,8 @@ export function createWorkspaces({ pf, root, state, activity, builtin, installRo
   function refusedWrite(error: unknown, profile: string): unknown {
     if (!(error instanceof PfRefusal)) return error;
     const taken = takenBy(error.detail, profile);
-    if (taken) return new HttpError(409, conflictText(taken), { conflicts: [taken] });
-    return pfHttpError(error, error.detail, { extra: { source: 'pf' } });
+    if (taken) return problem(409, conflictText(taken), { conflicts: [taken] });
+    return problem(pfStatus(error), error.detail, { source: 'pf', ...(error.code && { code: error.code }) });
   }
 
   /**
@@ -486,11 +485,11 @@ export function createWorkspaces({ pf, root, state, activity, builtin, installRo
     for (const list of ['record', 'skip']) {
       await write(profile, { set: false, key: `memory_policy.${entry}.${list}`, workspace: path, expectHash: hash });
       const after = await readCell(profile);
-      if (!after) throw new HttpError(503, `已移除 ${entry} 记忆策略的一部分，但随后无法读取该 AIHub 的配置；请刷新后重试。`);
+      if (!after) throw problem(503, `已移除 ${entry} 记忆策略的一部分，但随后无法读取该 AIHub 的配置；请刷新后重试。`);
       hash = after.hash;
       if (!after.declared(path).includes(entry)) return hash;
     }
-    throw new HttpError(502, `未能移除 ${entry} 的记忆策略。`);
+    throw problem(502, `未能移除 ${entry} 的记忆策略。`);
   }
 
   /**
@@ -508,7 +507,7 @@ export function createWorkspaces({ pf, root, state, activity, builtin, installRo
         typeof expectHash !== 'string' || !hashPattern.test(expectHash) || !Array.isArray(projects) || projects.length > 64 ||
         new Set(projects).size !== projects.length || !projects.every(name => typeof name === 'string' && projectPattern.test(name)) ||
         (release !== undefined && (!Array.isArray(release) || !release.length || release.length > 64 || !release.every(validPath)))) {
-      throw new HttpError(400, '需要 path、profile、projects（不重复的项目名）与 expectHash，以及可选的 release（目录列表）。');
+      throw problem(400, '需要 path、profile、projects（不重复的项目名）与 expectHash，以及可选的 release（目录列表）。');
     }
     const names = projects as string[];
     const releasing = (release ?? []) as string[];
@@ -516,22 +515,22 @@ export function createWorkspaces({ pf, root, state, activity, builtin, installRo
       const entry = entryOf(path);
       const pfView = await view(true);
       const cell = 'unavailable' in pfView ? undefined : pfView.cells.find(row => row.profile === profile);
-      if (!writableCell(cell)) throw new HttpError(409, '该 AIHub 当前不可写。');
-      if (cell?.unreadable) throw new HttpError(409, configUnreadable);
+      if (!writableCell(cell)) throw problem(409, '该 AIHub 当前不可写。');
+      if (cell?.unreadable) throw problem(409, configUnreadable);
       // Unbinding needs no AIHub; binding reads each project through it.
       const block = names.length ? builtinBlock(cell) : undefined;
-      if (block) throw new HttpError(409, block);
+      if (block) throw problem(409, block);
       const conflicts = 'unavailable' in pfView ? [] : conflictsOf(pfView, entry.path, profile, names);
       const held = conflicts.filter(conflict => !releasing.includes(conflict.path));
-      if (held.length) throw new HttpError(409, held.map(conflictText).join('\n'), { conflicts: held });
+      if (held.length) throw problem(409, held.map(conflictText).join('\n'), { conflicts: held });
       // Every project must be readable through this Cell before anything is written.
       const checks = await readableProjects(profile, names);
       verify();
-      if (checks.some(check => !check.ok)) throw new HttpError(422, '有项目无法通过该 AIHub 读取，未写入配置。', { projects: checks });
+      if (checks.some(check => !check.ok)) throw problem(422, '有项目无法通过该 AIHub 读取，未写入配置。', { projects: checks });
       // pf refuses a whole file that keeps a memory_policy table for a path or project it no longer maps, so the
       // tables an edit orphans go first: all of them when a mapping goes, else those of the dropped projects.
       const config = await readCell(profile);
-      if (!config) throw new HttpError(503, configUnreadable);
+      if (!config) throw problem(503, configUnreadable);
       const orphans = (at: string, keep: readonly string[]) => config.mappings.some(row => row.path === at)
         ? config.declared(at).filter(name => !keep.length || (name !== 'default' && !keep.includes(name))) : [];
       const releases = [...new Set(conflicts.map(conflict => conflict.path))].map(at => {
@@ -541,7 +540,7 @@ export function createWorkspaces({ pf, root, state, activity, builtin, installRo
       const orphaned = orphans(entry.path, names);
       const unaddressable = [...orphaned, ...releases.flatMap(item => item.dropped)].filter(name => name.includes('.'));
       if (unaddressable.length) {
-        throw new HttpError(409, `项目名 ${[...new Set(unaddressable)].join('、')} 含「.」，无法自动移除其记忆策略，请先手动删除。`);
+        throw problem(409, `项目名 ${[...new Set(unaddressable)].join('、')} 含「.」，无法自动移除其记忆策略，请先手动删除。`);
       }
       verify();
       const section = (at: string) => `[workspace."${at}"]`;
@@ -554,7 +553,7 @@ export function createWorkspaces({ pf, root, state, activity, builtin, installRo
           for (const name of item.dropped) hash = await dropPolicy(profile, item.path, name, hash);
           await map(item.path, item.rest, hash);
           const after = await readCell(profile);
-          if (!after) throw new HttpError(503, `已从 ${nameOf(item.path) ?? item.path} 解绑，但随后无法读取该 AIHub 的配置；请刷新后重试。`);
+          if (!after) throw problem(503, `已从 ${nameOf(item.path) ?? item.path} 解绑，但随后无法读取该 AIHub 的配置；请刷新后重试。`);
           hash = after.hash;
         }
         try {
@@ -562,9 +561,9 @@ export function createWorkspaces({ pf, root, state, activity, builtin, installRo
           await map(entry.path, names, hash);
         } catch (error) {
           // The released directories gave their projects up already: saying so keeps the next step obvious.
-          if (!releases.length || !(error instanceof HttpError)) throw error;
+          if (!releases.length || !(error instanceof PfError)) throw error;
           const from = releases.map(item => nameOf(item.path) ?? item.path).join('、');
-          throw new HttpError(error.status, `已从工作空间 ${from} 解绑，但绑到这里失败：${error.message}\n可直接重试保存。`, error.extra);
+          throw new PfError(error.code, `已从工作空间 ${from} 解绑，但绑到这里失败：${error.detail}\n可直接重试保存。`, error.extra);
         }
       } finally { invalidate(); }
       // A mapped workspace gets its default memory_policy block in this Cell's file.
@@ -578,30 +577,10 @@ export function createWorkspaces({ pf, root, state, activity, builtin, installRo
     });
   }
 
-  const handle: RouteHandler = async (req, res, url, { verify }) => {
-    const matched = route.exec(url.pathname);
-    if (!matched) return false;
-    const sub = matched[1];
-    const method = req.method;
-    const noQuery = () => { if (url.search) throw new HttpError(400, '此接口不接受查询参数。'); };
-    let result: Data;
-    if ((sub === 'register' || sub === 'deregister') && method === 'POST') {
-      // A host login only: no step or task token is one.
-      noQuery();
-      const body = await readJson(req, 16 * 1024);
-      verify();
-      if (Object.keys(body).length !== 1 || !validPath(body.path)) throw new HttpError(400, '需要绝对目录 path。');
-      result = await (sub === 'register' ? registerPath : deregisterPath)(body.path, verify);
-    } else if (!sub && method === 'GET') { noQuery(); result = await index(); }
-    else if (!sub && method === 'PATCH') { noQuery(); const body = await readJson(req, 320 * 1024); verify(); result = await patch(body, verify); }
-    else if (sub === 'init' && method === 'POST') { noQuery(); const body = await readJson(req, 16 * 1024); verify(); result = await initRoute(body, verify); }
-    else if (sub === 'projects' && method === 'GET') result = await candidates(url);
-    else if (sub === 'binding' && method === 'PUT') { noQuery(); const body = await readJson(req, 320 * 1024); verify(); result = await bind(body, verify); }
-    else throw new HttpError(405, 'Method not allowed.');
-    verify();
-    json(res, 200, result);
-    return true;
-  };
+  function directory({ body }: Change) {
+    if (Object.keys(body).length !== 1 || !validPath(body.path)) throw problem(400, '需要绝对目录 path。');
+    return body.path;
+  }
 
   const scope: WorkspaceScope = {
     /** Throws 404 for an unregistered workspace and 503 for a damaged registry; undefined when pf cannot be read. */
@@ -623,7 +602,13 @@ export function createWorkspaces({ pf, root, state, activity, builtin, installRo
   }
 
   return {
-    handle,
+    list: (_p: Principal, _input: unknown, _signal: AbortSignal) => index(),
+    projects: (_p: Principal, input: { profile: string | null }, _signal: AbortSignal) => candidates(input.profile),
+    register: (_p: Principal, input: Change, _signal: AbortSignal) => registerPath(directory(input), input.verify),
+    deregister: (_p: Principal, input: Change, _signal: AbortSignal) => deregisterPath(directory(input), input.verify),
+    patch: (_p: Principal, input: Change, _signal: AbortSignal) => patch(input.body, input.verify),
+    init: (_p: Principal, input: Change, _signal: AbortSignal) => initRoute(input.body, input.verify),
+    bind: (_p: Principal, input: Change, _signal: AbortSignal) => bind(input.body, input.verify),
     scope,
     /** Drops the cached pf view: the next read lists the Cells and their mappings again (after a Cell add or token change). */
     invalidate,

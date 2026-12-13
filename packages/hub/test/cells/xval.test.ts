@@ -69,7 +69,7 @@ const bytes = (b64: string | null) => {
   return Buffer.from(b64!, 'base64');
 };
 
-test('G4: the Cell state-dir files, refusal texts and the exclusive body are Go\'s byte for byte, both ways', T, async (t) => {
+test('the Cell state-dir files, refusal texts and the exclusive body are Go\'s byte for byte, both ways', T, async (t) => {
   const dir = tempDir(t);
   const at = (side: string, kind: string, i: number) => join(dir, side, `${kind}-${i}`);
   /** A state dir holding one file of Go's bytes. */

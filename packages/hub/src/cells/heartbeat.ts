@@ -11,7 +11,7 @@
 // as before, and no early beat cuts a backoff short.
 
 import { setTimeout as sleep } from 'node:timers/promises';
-import { version } from '../../../../apps/pf/src/kernel/index.ts';
+declare const __PF_VERSION__: string | undefined;
 import * as gostd from '@polyforge/pf-core/gostd';
 import type { api } from '../../../contract/index.ts';
 import { asPfError, errorText } from '@polyforge/kernel';
@@ -152,7 +152,7 @@ export function noteTelemetry(core: HubCore, res: api.MachineHeartbeatResult, se
 export function heartbeatRequest(core: HubCore, withFace: boolean): api.MachineHeartbeat {
   const req: api.MachineHeartbeat = {
     machine_id: core.machineID,
-    runtime_version: version,
+    runtime_version: typeof __PF_VERSION__ === 'string' && __PF_VERSION__ ? __PF_VERSION__ : 'dev',
     mode: core.ports.heartbeatMode(),
     live_wi_ids: liveWIIDs(core.ports.jobs()),
     public_key: core.machineKey?.publicKeyB64 ?? '',

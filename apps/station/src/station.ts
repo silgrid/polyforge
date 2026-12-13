@@ -9,7 +9,7 @@ import type { DebugHolds, MaintenanceHold } from '../../../packages/contract/src
 import { createGitHub, createHostHealth, startResourceSampler, type DebugSources } from '../../../packages/host/index.ts';
 import { claudeTranscript } from '../../../packages/session/src/adapters/claude-fork.ts';
 import type { Adapter } from '../../../packages/session/src/adapters/types.ts';
-import { authorize, Auth, createDevices, createOrigins, sameOrigin } from '../../../packages/identity/index.ts';
+import { authorize } from '@polyforge/identity';
 import { ClaudeAccount, maxClaudeLoginRequestBytes } from '../../../packages/session/src/claude-account.ts';
 import {
   createClientState, maxClientStateRequestBytes, authorizedCwd, type Config, createHarnessEnv, maxHarnessEnvRequestBytes,
@@ -18,7 +18,7 @@ import {
 } from '../../../packages/settings/index.ts';
 import {
   readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, workspacePlaceId, type WorkspacePlace, maxSessionCommandBytes, readImages,
-  createPreview, hostPorts, isPreviewTarget, rawReply, serveFrame, createWww, isFilesPath, WorkspaceShell,
+  hostPorts, isPreviewTarget, isFilesPath,
   maxUploadBytes, storeUpload,
 } from '../../../packages/files/src/index.ts';
 import { sessionImageRoute } from '../../../packages/session/src/history-images.ts';
@@ -46,14 +46,14 @@ import type { Harness, Session } from '../../../packages/session/src/store.ts';
 import { createWorkflows } from './workflows.ts';
 import { butlerPf, createButler, installedButlerFiles } from '../../../packages/execution/src/butler.ts';
 import { createLaneAnalysis } from '../../../packages/execution/src/lane-analysis.ts';
-import { createWorkspaces } from '../../../packages/workspace/src/workspaces.ts';
 import { offlinePf, pfEnv } from '@polyforge/contract/host';
 
-import { accounts } from './faces/accounts.ts';
+import { accounts, Auth, createDevices, createOrigins, createWorkspaces, sameOrigin } from './faces/accounts.ts';
 import { host as hostPages } from './faces/host.ts';
-import { files } from './faces/files.ts';
+import { files, createPreview, rawReply, serveFrame, createWww, WorkspaceShell } from './faces/files.ts';
 import { items } from './faces/items.ts';
-import { mountedPages, pageFailure, pageKey, selectPage } from './faces/http.ts';
+import { mountedPages, pageFailure, pageKey, pageRows, selectPage } from './faces/http.ts';
+import type { scenario } from './faces/scenario.ts';
 import { respond, type PageCall, type PageBindings } from './faces/page.ts';
 
 const maintenanceLeaseMs = 60_000;
@@ -74,7 +74,8 @@ function writeRoute(path: string): string {
 }
 
 export function createStation(config: Config, nativeAdapters: Record<Harness, Adapter>, harnesses = createHarnesses(config),
-  bus?: Bus, resourceRoots?: { cgroup: string; proc: string }) {
+  bus?: Bus, resourceRoots?: { cgroup: string; proc: string }, extra?: ReturnType<typeof scenario>) {
+  const rows = extra ? [...pageRows, ...extra.operations.filter(row => row.face === 'http')] : pageRows;
   const startedAt = Date.now();
   const { state, workspace, web } = config;
   const { executable } = harnesses;
@@ -525,6 +526,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     '* /preview/{path...}': previewOrigin,
   };
   const pages: PageBindings = {
+    ...extra?.pages,
     'GET /': redirect,
     'HEAD /': redirect,
     'GET /app': app,
@@ -1227,7 +1229,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     if (api && !sameOrigin(req, origin)) throw refused(403, '请求来源不被允许。');
     const token = auth.authenticated(req, previewOf) ?? '';
     const principal = { kind: !token ? 'none' as const : devices.sessionDevice(token) ? 'device' as const : 'user' as const };
-    const match = selectPage(face, method!, path, !!config.native);
+    const match = selectPage(face, method!, path, !!config.native, false, rows);
     if (!match) {
       if (api && !token) throw refused(401, loginRequired, { accepted: false });
       throw refused(404, 'Not found.');
@@ -1243,7 +1245,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     } else if (!allowed) {
       if (!token) throw refused(401, loginRequired, { accepted: false });
       if (path === '/api/devices/pairing') throw refused(403, '只有用主机密钥登录的页面能添加手机。', { code: 'pairing-needs-host-key' });
-      throw new HttpError(403, 'AGENTS.md 请在电脑上编辑。');
+      if (path === '/api/settings/harness-instructions') throw new HttpError(403, 'AGENTS.md 请在电脑上编辑。');
+      throw refused(403, '请用主机密钥登录。');
     }
     const run = () => handler({ operation, principal, params, req, res, url, origin, home: previewOf, token, verify: () => authorizeRequest(token), admitWrite });
     let writing: { route: string; since: number } | undefined;
@@ -1328,6 +1331,6 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   }
 
   void butler.reconcile();
-  const operations = mountedPages(pages, previewPages, onUpgrade);
+  const operations = mountedPages(pages, previewPages, onUpgrade, rows);
   return { server, previewServer, close, origins, operations };
 }

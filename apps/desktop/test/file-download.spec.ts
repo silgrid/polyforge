@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/FileExplorer.tsx, apps/desktop/src/renderer/FileView.tsx, apps/desktop/src/renderer/file-download.ts, apps/desktop/src/renderer/save-file.ts, apps/desktop/src/renderer/file-explorer.css, apps/desktop/src/renderer/file-view.css, packages/files/src/files.ts
+// carries: apps/station/src/faces/files.ts, apps/desktop/src/renderer/FileExplorer.tsx, apps/desktop/src/renderer/FileView.tsx, apps/desktop/src/renderer/file-download.ts, apps/desktop/src/renderer/save-file.ts, apps/desktop/src/renderer/file-explorer.css, apps/desktop/src/renderer/file-view.css, packages/files/src/files.ts
 // The files panel's 「下载」 against the real file routes (packages/files/src/files.ts) over real files: a file row's
 // download button and the open file's 「下载」 hand the file to the browser's downloads (its bytes checked by sha256),
 // a refusal reads in words, and a phone (390) taps the same button without hovering. With a phone app that saves files
@@ -15,7 +15,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { readSessionFiles, sessionFileDownload } from '../../../packages/files/src/index.ts';
+import { readSessionFiles } from '../../../packages/files/src/index.ts';
+import { download as transfer } from '../../station/src/faces/files.ts';
+import { pageFailure } from '../../station/src/faces/http.ts';
 import { HttpError } from '../../station/src/http.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture, fixtureAssets } from './fixture.mjs';
@@ -84,7 +86,7 @@ test.beforeAll(async () => {
         verify();
         if (files[1] === 'file-download') {
           downloads.push(url.searchParams.get('path') ?? '');
-          await sessionFileDownload(root, () => ({ cwd: work }))(req, res, url, { token: 'fixture', verify, origin: new URL(origin) });
+          await transfer({ req, res, url, verify, principal: { kind: 'user' } }, root, work);
         } else {
           json(res, await readSessionFiles(root, work, url.search, files[1] as 'files' | 'file-preview' | 'file-image'));
         }
@@ -93,8 +95,8 @@ test.beforeAll(async () => {
       fallback.call(server, req, res);
     } catch (error) {
       if (res.headersSent) { res.destroy(); return; }
-      json(res, { error: error instanceof Error ? error.message : 'Fixture failed.', ...(error instanceof HttpError ? error.extra : {}) },
-        error instanceof HttpError ? error.status : 500);
+      const { status, value } = pageFailure(error);
+      json(res, value, status);
     }
   });
   server.listen(0, '127.0.0.1');
