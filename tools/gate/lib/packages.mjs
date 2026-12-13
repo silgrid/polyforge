@@ -9,7 +9,7 @@ const [shell, runner, ...workspaces] = process.argv.slice(2);
 const root = path => path.split('/').slice(0, 2).join('/');
 const item = path => `unit-${path.split('/')[1]}`;
 
-// Include all modules of a workspace (ui in particular) and any outstanding edges outside the allowed graph.
+// Include all modules of a workspace (ui in particular) and their allowed dependencies.
 const deps = new Map();
 for (const [name, { prefix, layer, allowed }] of rules) {
   const edges = new Set();
@@ -18,13 +18,6 @@ for (const [name, { prefix, layer, allowed }] of rules) {
         allowed.includes(`${other}/model`) || (allowed.includes('ui-*') && other.startsWith('ui-'))) edges.add(other);
   }
   deps.set(name, edges);
-}
-const pending = '.polyforge/arch-pending.tsv';
-if (existsSync(pending)) {
-  for (const row of lines(read(pending))) {
-    const [kind, from, , to] = row.split('\t');
-    if (kind === 'edge' && rules.has(to)) deps.get(from)?.add(to);
-  }
 }
 
 // Unknown workspaces can still read any package. Shared fixtures and runners outside packages affect every item.

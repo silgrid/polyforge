@@ -1,8 +1,8 @@
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { builtinModules } from 'node:module';
 import ts from 'typescript';
-import { git, read, lines, tracked, mapping, workspaces, resolveImport, code, rules, owner } from '../archmove/map.mjs';
+import { read, tracked, mapping, workspaces, resolveImport, code, rules, owner } from '../archmove/map.mjs';
 
 const files = tracked();
 const { canonical, moduleOf } = mapping(files);
@@ -11,8 +11,8 @@ const violations = new Set();
 const copies = new Map();
 const edges = new Map();
 const metrics = new Map();
-const pending = '.polyforge/arch-pending.tsv';
 const note = (...fields) => violations.add(fields.join('\t'));
+if (existsSync('.polyforge/arch-pending.tsv')) note('retired', '.polyforge/arch-pending.tsv');
 const part = path => path.match(/\/(model|service|store)(?:\/|\.)/)?.[1];
 const root = path => path.split('/').slice(0, 2).join('/');
 const id = /(?:^Test|\b)(?:PF|W|D|C|A|M|R|B|G|S|I|N|T|L|H|K|E)\d+(?=[A-Z]|\b|_|[a-d]\b)|(?:polyforge)?#\d+|\b(?:lane|车道)[ -]?[a-z]+\d+/i;
@@ -135,37 +135,17 @@ function print(rows) {
   return [...rows].sort().map(row => row + '\n').join('');
 }
 
-function check(prune) {
-  const ledger = new Set(existsSync(pending) ? lines(read(pending)) : []);
-  const errors = [];
-  // The first check-in seeds the ledger. Check local edits too, not only the committed diff.
-  if (git('ls-tree', 'HEAD', '--', pending)) {
-    const previous = new Set(lines(git('show', `HEAD:${pending}`)));
-    for (const line of ledger) if (!previous.has(line)) errors.push(`pending added: ${line}`);
-  }
-  const base = process.env.GATE_BASE || git('rev-list', '--parents', '-n1', 'HEAD').trim().split(' ')[1];
-  if (base && git('ls-tree', base, '--', pending)) {
-    const previous = new Set(lines(git('show', `${base}:${pending}`)));
-    for (const line of ledger) if (!previous.has(line)) errors.push(`pending added since ${base}: ${line}`);
-  }
-  for (const line of violations) if (!ledger.has(line)) errors.push(`new: ${line}`);
-  if (!prune) for (const line of ledger) if (!violations.has(line)) errors.push(`stale: ${line}`);
-  if (errors.length) {
-    console.error(errors.join('\n'));
-    process.exitCode = 1;
-  } else {
-    if (prune && existsSync(pending)) writeFileSync(pending, print(violations));
-    console.log(`archlint: ${files.size} tracked files, ${violations.size} pending`);
-  }
-}
-
 switch (process.argv[2]) {
   case '--list': process.stdout.write(print(violations)); break;
   case '--report':
     console.log('module\tlines\troots\tedges');
     for (const [name, { lines, roots }] of metrics) console.log([name, lines, roots.size, edges.get(name)?.length ?? 0].join('\t'));
     break;
-  case '--prune': check(true); break;
-  case undefined: check(false); break;
-  default: throw Error('usage: archlint.mjs [--list|--report|--prune]');
+  case undefined:
+    if (violations.size) {
+      process.stderr.write(print(violations));
+      process.exitCode = 1;
+    } else console.log(`archlint: ${files.size} tracked files, 0 pending`);
+    break;
+  default: throw Error('usage: archlint.mjs [--list|--report]');
 }
