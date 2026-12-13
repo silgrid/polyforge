@@ -41,8 +41,7 @@ package test
 //	                          fakepi; PF_UNDER_TEST and FAKEPI_BIN override
 //	                          one each.
 //
-// The engine flag vocabulary every launcher passes (and the station's
-// dev entry maps onto its own launch): --socket, --server, --api-key,
+// The station's launch flags include --socket,
 // --machine-id, --data-dir, --workflows-dir, --pi-bin, --claude-bin,
 // --config, --git-remote-base and the supervision bounds
 // (--silence-window, --tool-window, --step-timeout, --stall-window,
@@ -432,7 +431,7 @@ var hermeticCfg struct {
 	path string
 }
 
-// hermeticConfigFile answers an empty cli.toml in the run's bin dir (the
+// hermeticConfigFile answers an empty config.toml in the run's bin dir (the
 // engine reads' --config: no ambient config file is read; the bin dir is
 // removed at package exit, so the private TMPDIR still ends empty).
 func hermeticConfigFile() (string, error) {
@@ -446,7 +445,7 @@ func hermeticConfigFile() (string, error) {
 	if v1BinDir == "" {
 		return "", fmt.Errorf("engine read before the bin dir exists")
 	}
-	path := filepath.Join(v1BinDir, "engine-read-cli.toml")
+	path := filepath.Join(v1BinDir, "config.toml")
 	if err := os.WriteFile(path, []byte("# hermetic engine-read config: deliberately empty\n"), 0o600); err != nil {
 		return "", err
 	}
@@ -454,10 +453,9 @@ func hermeticConfigFile() (string, error) {
 	return path, nil
 }
 
-// engineStatusRaw answers the engine's status document (`pf --json ops
-// status`: the Host aggregate, no Cell selected).
+// Request the host aggregate, not the default hub's status.
 func engineStatusRaw(endpoint string, timeout time.Duration) (json.RawMessage, error) {
-	return engineCLI(endpoint, timeout, "ops", "status")
+	return engineCLI(endpoint, timeout, "watch", "--host")
 }
 
 // engineStatus is engineStatusRaw decoded with the oracle.
