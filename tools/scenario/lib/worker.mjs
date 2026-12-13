@@ -16,9 +16,8 @@ async function main() {
   phase = 'configuring isolated Hub';
   const config = readConfig({ PF_STATION_PASSWORD: crypto.randomUUID(), PF_STATION_ORIGIN: 'http://127.0.0.1',
     PF_STATION_STATE: join(home, 'station'), PF_STATION_WORKSPACE: home, PF_STATION_PF: binaries.pf });
-  const launch = parseEngineArgs(['--config', configFile, '--socket', process.env.PF_DAEMON_SOCKET,
-    '--data-dir', join(home, 'data'), '--workflows-dir', join(import.meta.dirname, '../../../workflows'),
-    '--pi-bin', binaries.step, '--max-concurrent-jobs', '2', '--machine-id', 'scenario']);
+  const launch = parseEngineArgs(['--config', configFile, '--data-dir', join(home, 'data'),
+    '--workflows-dir', join(import.meta.dirname, '../../../workflows'), '--pi-bin', binaries.step]);
   const end = Promise.withResolvers();
   let observer;
   phase = 'opening isolated station';
