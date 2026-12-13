@@ -6,7 +6,9 @@ import { join } from 'node:path';
 import { socket } from '@polyforge/contract';
 import type { RouteRequest } from '@polyforge/contract/host';
 import { createBus, topics } from '@polyforge/events';
+import { Guard, Slots } from '@polyforge/execution';
 import { executionRoutes } from '../../src/engine/routes.ts';
+import { snapshot } from '../../src/engine/watch.ts';
 
 const route = executionRoutes.find(r => r.method === 'POST' && r.path === socket.postJobsOverrides.path)!;
 const steps = [{ id: 'build', run: 'session' }, { id: 'sync', run: 'tool:sync', brief: 'sync.md' }];
@@ -34,6 +36,29 @@ function fixture(harnessRoot = '', status = 'active', pushed = true) {
     return JSON.parse(Buffer.from(res.body).toString());
   };
 }
+
+test('watch shows only skipped sessions left undispatched by a completed run', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'watch-'));
+  const guard = new Guard({ root, slots: new Slots({ job: 1, task: 1, heavy: 1 }), hub: 'local', bus: createBus(), stepTimeoutMs: 0,
+    stop: async () => {}, message: async () => undefined, pendingwrites: { enqueue: async () => {} } });
+  t.after(async () => { await guard.close(); await rm(root, { recursive: true, force: true }); });
+  const header = { lane: 'lane', steps: [...steps, { id: 'tail', run: 'session' }, { id: 'other', run: 'session' }] };
+  for (const action of ['done', 'fail'] as const) {
+    const wi = `ticket-${action}`;
+    const skip = { skip: true };
+    await guard.open(wi, { project: 'test', header }, { step: { build: skip, sync: skip, tail: skip } });
+    await guard.apply(wi, { kind: 'step.started', step: 'build', session: 'worker' });
+    assert.equal(snapshot(guard, wi).execution?.steps?.tail, undefined);
+    await guard.apply(wi, { kind: 'step.handed_off', session: 'worker' });
+    await guard.apply(wi, { kind: 'decision', action, why: 'finished' }, guard.get(wi));
+    const view = snapshot(guard, wi, guard.get(wi).seq).execution!;
+    assert.equal(view.steps?.build.status, action);
+    assert.equal(view.steps?.tail?.status, action === 'done' ? 'skipped' : undefined);
+    assert.equal(view.steps?.other, undefined);
+    assert.equal(view.steps?.sync, undefined);
+    assert.equal(view.declared_steps?.find(s => s.id === 'sync')?.skippable, false);
+  }
+});
 
 test('only publication of this ticket settings revision counts', async () => {
   const request = { step: 'build', models: ['claude:opus'] };

@@ -8,6 +8,7 @@ import { AihubTransportError, type AihubClient } from '@polyforge/hub';
 import { stepOriginRefusal } from '@polyforge/identity';
 import { asPfError, errorText, GoRawJSON, PfError, write } from '@polyforge/kernel';
 import type { Sessions } from '@polyforge/session/service';
+import type { ProjectSettings } from '@polyforge/settings';
 import { owner } from '../services.ts';
 
 // Keep the last event outside the capsule: watch must still answer after quarantine.
@@ -39,9 +40,16 @@ export function snapshot(guard: Guard, wi: string, since = 0): protocol.WatchSna
       if (step) step[1].status = change.action;
     }
   }
+  const declared = run.lane.header.steps.map(({ id, run }) => ({ id, on_fail: null, skippable: run === 'session' }));
+  // A skip setting is still reversible until the butler finishes without dispatching the step.
+  if (run.status === 'done') {
+    const settings: Pick<ProjectSettings, 'step'> = run.settings;
+    for (const { id, skippable } of declared) {
+      if (skippable && settings.step?.[id]?.skip && !steps[id]) steps[id] = { status: 'skipped' };
+    }
+  }
   return { work_item: wi, slug: typeof run.lane.slug === 'string' ? run.lane.slug : undefined, known: true, job: { status: run.status }, execution: { workflow_status: run.status,
-    current_step: run.step, updated_at: history.at(-1)?.at, steps,
-    declared_steps: run.lane.header.steps.map(step => ({ id: step.id, on_fail: null, skippable: true })) },
+    current_step: run.step, updated_at: history.at(-1)?.at, steps, declared_steps: declared },
     events: history.filter(entry => entry.seq > since).map(({ seq, at, change }) => ({ seq, at, kind: change.kind, body: change })), last_seq: run.seq };
 }
 
