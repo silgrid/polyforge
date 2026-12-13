@@ -16,11 +16,9 @@
 // them.
 
 import * as fs from 'node:fs';
-import { goQuote, trimSpace, decodeGoString, fsPath } from '../../../pf-core/src/gostd/text.ts';
-import { isNotExist } from '../../../pf-core/src/gostd/oserr.ts';
-import { join } from '../../../pf-core/src/gostd/filepath.ts';
-import { mkdirAll, readFile } from '../../../pf-core/src/gostd/fs.ts';
-import { write } from '@polyforge/kernel';
+import { dirname, join } from 'node:path';
+import { diskBytes, layoutContents, layoutError, missing } from './entries.ts';
+import { byteText, diagnosticString, write } from '@polyforge/kernel';
 
 export const LayoutVersionFile = 'layout-version';
 export const CurrentLayout = 'cells-v1';
@@ -48,19 +46,19 @@ export const CellMembers: readonly string[] = Object.freeze([
 
 /** cellDir answers a Cell's state directory. */
 export function hubDir(dataDir: string, profile: string): string {
-  return join(dataDir, HubsDirName, profile);
+  return join(dataDir, HubsDirName, profile).replace(/\/$/, '');
 }
 
 /** readLayoutVersion answers the data dir's layout version ("" = none); a read failure throws Go's PathError text. */
 export function readLayoutVersion(dataDir: string): string {
   let raw: Buffer;
   try {
-    raw = readFile(join(dataDir, LayoutVersionFile));
+    raw = layoutContents(join(dataDir, LayoutVersionFile));
   } catch (err) {
-    if (isNotExist(err)) return '';
+    if (missing(err)) return '';
     throw err;
   }
-  return trimSpace(decodeGoString(raw));
+  return byteText(raw).replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
 }
 
 /** oldLayoutItems lists the pre-Cell state items present in the data dir's root (empty = nothing to migrate). */
@@ -68,7 +66,7 @@ export function oldLayoutItems(dataDir: string): string[] {
   const out: string[] = [];
   for (const m of CellMembers) {
     try {
-      fs.lstatSync(fsPath(join(dataDir, m)));
+      fs.lstatSync(diskBytes(join(dataDir, m)));
       out.push(m);
     } catch {
       // absent or unreadable: not an item
@@ -99,12 +97,17 @@ export function checkLayout(dataDir: string): { fresh: boolean } {
       return { fresh: true };
     }
     default:
-      throw new Error(`data dir ${dataDir} has layout version ${goQuote(v)}, this runtime needs ${goQuote(CurrentLayout)}: upgrade or downgrade pf to match, or ${migrateHint}`);
+      throw new Error(`data dir ${dataDir} has layout version ${diagnosticString(v)}, this runtime needs ${diagnosticString(CurrentLayout)}: upgrade or downgrade pf to match, or ${migrateHint}`);
   }
 }
 
 /** initLayout writes the current layout version into a fresh data dir (creating it and cells/). */
 export function initLayout(dataDir: string): void {
-  mkdirAll(join(dataDir, HubsDirName), 0o755);
+  const dir = join(dataDir, HubsDirName);
+  try { fs.mkdirSync(diskBytes(dir), { recursive: true, mode: 0o755 }); }
+  catch (err) {
+    const at = (err as NodeJS.ErrnoException).code === 'ENOTDIR' ? dirname(dir) : dir;
+    throw layoutError('mkdir', at, err);
+  }
   write(join(dataDir, LayoutVersionFile), Buffer.from(CurrentLayout + '\n'), 0o644);
 }

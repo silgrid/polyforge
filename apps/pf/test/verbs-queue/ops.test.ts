@@ -1,3 +1,4 @@
+import { workCalls } from '../../src/shared/work.ts';
 // ops.test.ts — the ops of verbs/queue called directly, as the station does
 // (polyforge#286 dev.29 C2, F1): queue, queueItems, recall, memoryShow over
 // a fake Cell AIHub and a fake station face, no CLI and no socket. The CLI
@@ -9,8 +10,8 @@ import { AihubClient, type HubAnswer, type HubExchange } from '@polyforge/hub';
 import { Plan } from '../../../../packages/workspace/src/index.ts';
 import { asPfError } from '@polyforge/kernel';
 import type { EngineRequest, EngineResponse, OpContext } from '../../src/kernel/op.ts';
-import { decodeMemoryMeta, memoryJSONWithContent } from '../../src/verbs/queue/index.ts';
-import { queue, queueItems, readMemory, recall } from '@polyforge/workitem';
+import { decodeMemoryMeta, memoryJSONWithContent, queueItems } from '../../src/verbs/queue/index.ts';
+import { queue, readMemory, recall } from '@polyforge/workitem';
 
 /** memory show's read: the metadata (verbatim), the body and the header's decode (pf-direct and the verb compose it). */
 async function memoryShow(ctx: OpContext, input: { id: string }) {
@@ -44,7 +45,7 @@ function fakeCtx(hub: Record<string, Answer>, engine: Record<string, Answer> = {
         return { status: a.status ?? 200, headers: {}, body: Buffer.from(a.body) };
       },
     },
-    profile: '',
+    ...workCalls, profile: '',
     identity: { user: '', step: '', task },
     env: task ? { PF_TASK_ID: task } : {},
     cwd: '/',

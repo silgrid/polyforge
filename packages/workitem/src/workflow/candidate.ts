@@ -3,7 +3,7 @@
 
 import { candidateString, harnessEfforts, isCandidateHarness, isEffort, piEfforts, readCandidate } from '../../../contract/src/index.ts';
 import type { CandidateHarness, CandidateRead } from '../../../contract/src/index.ts';
-import { goQuote } from '../../../pf-core/src/gostd/text.ts';
+import { diagnosticString } from '@polyforge/kernel';
 
 export { candidateString };
 
@@ -40,14 +40,14 @@ export class CandidateError extends Error {
 }
 
 function refusalText(c: Extract<CandidateRead, { ok: false }>): string {
-  const raw = goQuote(c.raw);
+  const raw = diagnosticString(c.raw);
   switch (c.refusal) {
     case 'no-prefix': return `${raw} needs a harness prefix (${PrefixHint})`;
-    case 'unknown-harness': return `${raw} has an unknown harness prefix ${goQuote(c.harness)} (want ${PrefixHint})`;
+    case 'unknown-harness': return `${raw} has an unknown harness prefix ${diagnosticString(c.harness)} (want ${PrefixHint})`;
     case 'no-model': return `${raw} names no model after the harness prefix (want ${PrefixHint})`;
-    case 'two-efforts': return `${raw} names two efforts (${goQuote(c.other)} and ${goQuote(c.effort)}); give one: <harness>:<model>[:<effort>]`;
+    case 'two-efforts': return `${raw} names two efforts (${diagnosticString(c.other)} and ${diagnosticString(c.effort)}); give one: <harness>:<model>[:<effort>]`;
     case 'effort-not-accepted':
-      return `${raw}: effort ${goQuote(c.effort)} is not accepted by ${c.harness} (it accepts ${harnessEfforts[c.harness as CandidateHarness].join('|')})`;
+      return `${raw}: effort ${diagnosticString(c.effort)} is not accepted by ${c.harness} (it accepts ${harnessEfforts[c.harness as CandidateHarness].join('|')})`;
   }
 }
 

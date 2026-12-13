@@ -7,7 +7,7 @@
 
 import { DefaultProfile, normalizeServer, validName } from '../config/cellcfg.ts';
 import { HostSet } from '../../../settings/src/index.ts';
-import * as gostd from '@polyforge/pf-core/gostd';
+import { diagnosticString } from '@polyforge/kernel';
 import { ERROR_CODES, type cli } from '../../../contract/index.ts';
 import { PfError, errorText } from '@polyforge/kernel';
 import type { Hub } from '@polyforge/contract/host';
@@ -19,7 +19,7 @@ import { hubPlan, heldWork, reloadConfig } from './reload.ts';
 
 /** Go machineIDConflict: why a Cell sharing its machine id is invalid. */
 export function machineIDConflict(profile: string, id: string, holders: readonly string[]): string {
-  return `machine id ${gostd.goQuote(id)} is shared by the Cells ${holders.join(', ')} — every Cell needs its own (its step and task processes are told apart by it): set a distinct [daemon] machine_id in Cell ${gostd.goQuote(profile)}'s file and delete that Cell's daemon-id file (${['cells', profile, 'daemon-id'].join('/')}; it already holds the shared id), then repair the Cell`;
+  return `machine id ${diagnosticString(id)} is shared by the Cells ${holders.join(', ')} — every Cell needs its own (its step and task processes are told apart by it): set a distinct [daemon] machine_id in Cell ${diagnosticString(profile)}'s file and delete that Cell's daemon-id file (${['cells', profile, 'daemon-id'].join('/')}; it already holds the shared id), then repair the Cell`;
 }
 
 const conflict = (detail: string) => new PfError(ERROR_CODES.ErrDaemonConflict, detail);
@@ -36,7 +36,7 @@ export async function applyProfile(reg: HubRegistry, profile: string): Promise<c
 }
 
 async function applyLocked(reg: HubRegistry, profile: string): Promise<cli.ConfigReloadResponse> {
-  const q = gostd.goQuote(profile);
+  const q = diagnosticString(profile);
   if (profile === DefaultProfile) return reloadConfig(reg.coreOf(reg.resolve(DefaultProfile)));
   let set: HostSet;
   try {
@@ -135,11 +135,11 @@ export async function removeLocked(reg: HubRegistry, profile: string): Promise<v
     throw new PfError(ERROR_CODES.ErrDaemonBadInput, "the default Cell cannot be removed (it is the Host file's own Cell)");
   }
   const e = reg.entry(profile);
-  if (e === undefined) throw new PfError(ERROR_CODES.ErrDaemonNotFound, `unknown profile ${gostd.goQuote(profile)}: no such Cell`);
+  if (e === undefined) throw new PfError(ERROR_CODES.ErrDaemonNotFound, `unknown profile ${diagnosticString(profile)}: no such Cell`);
   if (e.hub !== null) {
     const held = heldWork(reg.coreOf(e.hub));
     if (held.length > 0) {
-      throw conflict(`Cell ${gostd.goQuote(profile)} still holds work (${held.join(', ')}) — finish, wrap or cancel it first; nothing was removed`);
+      throw conflict(`Cell ${diagnosticString(profile)} still holds work (${held.join(', ')}) — finish, wrap or cancel it first; nothing was removed`);
     }
     await reg.lifecycle.stop(e.hub, 'Cell removed');
   }

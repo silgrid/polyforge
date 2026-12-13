@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { afterDependenciesOf } from '../src/workflow/relations.ts';
+import { afterDependenciesOf } from '@polyforge/contract/host';
 
 const T = { timeout: 10_000 };
 

@@ -7,7 +7,8 @@
 
 import type { ExitInfo } from '../index.ts';
 import type { StepAccess } from '../access/index.ts';
-import * as gostd from '@polyforge/pf-core/gostd';
+import { diagnosticString } from '@polyforge/kernel';
+import { goTrimSpace } from '../parse/gojson.ts';
 
 /** Params describes one agent derivation. */
 export interface Params {
@@ -209,7 +210,7 @@ export interface Capability {
 export class InvalidPiSubagentsError extends Error {
   readonly value: string;
   constructor(value: string) {
-    super(`pi_subagents ${gostd.goQuote(value)} is invalid: want on or off`);
+    super(`pi_subagents ${diagnosticString(value)} is invalid: want on or off`);
     this.name = 'InvalidPiSubagentsError';
     this.value = value;
   }
@@ -222,7 +223,7 @@ export class InvalidPiSubagentsError extends Error {
  * an ASCII lower-casing compares the same.)
  */
 export function piSubagents(params: ReadonlyMap<string, string> | null | undefined): boolean {
-  const value = gostd.trimSpace(params?.get('pi_subagents') ?? '');
+  const value = goTrimSpace(params?.get('pi_subagents') ?? '');
   const folded = value.toLowerCase();
   if (value === '' || folded === 'off') return false;
   if (folded === 'on') return true;

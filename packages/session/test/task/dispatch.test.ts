@@ -172,7 +172,7 @@ test('TestTaskEnvStripsMarkersAndCredentials', opts, async (t) => {
   }
 });
 
-test('设置 › Harness › 环境变量: a pi task carries the owner\'s Pi variables under polyforge\'s own; a claude task none (polyforge#326)', opts, async (t) => {
+test('设置 › Harness › 环境变量: a pi task carries the owner\'s Pi variables under polyforge\'s own; a claude task none', opts, async (t) => {
   const r = runner({ piAgentDir: '/step-agent', socketPath: '/sock',
     piEnv: () => ({ OWN_FLAG: 'on', PI_CODING_AGENT_DIR: '/spoofed', PF_TASK_TOKEN: 'spoofed', 'BAD-NAME': 'x' }) });
   const piCmd = await r.command({ ...await piSpec(t, 1), taskID: 'task_1' }, 'pftk_fake');
@@ -376,7 +376,7 @@ test('TestClaudeTaskRunsTheStepProfile', opts, async (t) => {
 
 // ---- the task agent's process
 
-test('G6: the task agent environ carries PF_TASK_TOKEN and no station password or key; the token names the task', opts, async (t) => {
+test('the task agent environment carries PF_TASK_TOKEN and no station password or key; the token names the task', opts, async (t) => {
   const tokens = new TokenRegistry();
   const out = await tempDir(t);
   const pidFile = join(out, 'pid');

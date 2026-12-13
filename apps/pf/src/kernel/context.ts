@@ -1,3 +1,4 @@
+import { socket as routes } from '@polyforge/contract';
 // context.ts — one pf invocation's resolved configuration, I/O and Cell
 // routing (polyforge#286 dev.29 C0; Go: internal/polyforge/cli/cli.go
 // Context, aihub(), daemon(), cellProfile() and profile.go's resolver).
@@ -23,9 +24,12 @@ import { defaultConfigPath, HostSet, loadHubFile, loadFileConfig, type Config } 
 import { type Plan } from '../../../../packages/workspace/src/index.ts';
 import { projectOfRef, cli, decode, ERROR_CODES } from '../../../../packages/contract/index.ts';
 import { asPfError, PfError, WrappedError } from '@polyforge/kernel';
-import { callEngine, INDEX_TIMEOUT_MS, newProxyClient, udsTransport } from '../transport/index.ts';
+import { stationClient, INDEX_TIMEOUT_MS, newProxyClient, udsTransport } from '../transport/index.ts';
 import type { Writer } from './flag.ts';
 import type { EngineTransport, OpContext, OpIdentity } from './op.ts';
+import { version } from './version.ts';
+import { previewSource } from '../shared/watch.ts';
+import { workCalls } from '../shared/work.ts';
 import { stationToken } from './stepctx.ts';
 
 /** Profile sources, in resolution order. */
@@ -108,6 +112,8 @@ export function indexUnreadable(cause: Error): PfError {
 
 /** One invocation (Go: cli.Context). */
 export class CliContext {
+  readonly version = version;
+  readonly previewSource = previewSource;
   cfg: Config;
   /** --json: machine output, server JSON as-is */
   readonly json: boolean;
@@ -262,7 +268,7 @@ export class CliContext {
     if (this.#index === null) {
       const read: IndexRead = { rows: [], err: null };
       try {
-        const raw = await callEngine(this.link.engine('', { socket: this.hostSocket(), token: this.#token(), timeoutMs: INDEX_TIMEOUT_MS }), 'GET', '/profiles');
+        const raw = await stationClient(this.link.engine('', { socket: this.hostSocket(), token: this.#token(), timeoutMs: INDEX_TIMEOUT_MS }))(routes.getProfiles);
         let out: cli.ProfilesResponse;
         try {
           out = decode(cli.ProfilesResponse, raw.toString('utf8'));
@@ -282,7 +288,19 @@ export class CliContext {
   explicitProfile(): boolean {
     return this.flagProfile.trim() !== '' || (this.env.PF_PROFILE ?? '').trim() !== '';
   }
-  /** Go hostSocket: --socket > PF_DAEMON_SOCKET > the Host file's daemon_socket > the default. */
+
+  async workflowsDir(): Promise<string | null> {
+    const { readHostFacts } = await import('../shared/lanes.ts');
+    const facts = await readHostFacts(this);
+    return facts.reachable && facts.workflowsDir ? facts.workflowsDir : null;
+  }
+
+  async needsAnalysis(project: string, bundle: string): Promise<boolean> {
+    const { laneOfCreate } = await import('../shared/lanes.ts');
+    return (await laneOfCreate(this, project, bundle))?.requiresAcceptance() ?? true;
+  }
+
+  /** --socket > PF_DAEMON_SOCKET > the host file's daemon_socket > the default. */
   hostSocket(): string {
     if (this.flagSocket !== '') return this.flagSocket;
     const v = this.env.PF_DAEMON_SOCKET ?? '';
@@ -400,13 +418,13 @@ export class CliContext {
    */
   hostContext(): OpContext {
     const route = { socket: this.hostSocket(), token: this.#token() };
-    return { hub: this.link.hub('', route), engine: this.link.engine('', route), profile: '', identity: this.identity(), env: this.env, cwd: this.cwd, now: this.now };
+    return { ...workCalls, hub: this.link.hub('', route), engine: this.link.engine('', route), profile: '', identity: this.identity(), env: this.env, cwd: this.cwd, now: this.now };
   }
   /** The OpContext over aihub() and engine(): resolves the Cell (once) at this call, like Go's client constructors. */
   async opContext(): Promise<OpContext> {
     const hub = await this.aihub();
     const engine = await this.engine();
     const profile = this.step === '' && this.task === '' && this.#resolveErr === null ? (this.#resolved?.profile ?? '') : '';
-    return { hub, engine, profile, identity: this.identity(), env: this.env, cwd: this.cwd, now: this.now };
+    return { ...workCalls, hub, engine, profile, identity: this.identity(), env: this.env, cwd: this.cwd, now: this.now };
   }
 }

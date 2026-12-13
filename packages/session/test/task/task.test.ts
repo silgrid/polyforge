@@ -29,7 +29,7 @@ test('TestStates', opts, () => {
   assert.notEqual(StateCapped, StateFailed);
 });
 
-test('TestBudgets (the ParseDuration/ParseTokens halves are cut with their callers, D10)', opts, () => {
+test('task duration and token budgets enforce positive values and ceilings', opts, () => {
   assert.equal(DefaultMaxDurationMs, 40 * 60_000);
   assert.equal(DefaultMaxTokens, 1_000_000);
   assert.equal(MaxDurationMs, 60 * 60_000);

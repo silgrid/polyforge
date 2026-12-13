@@ -1,3 +1,4 @@
+import { workCalls } from '../../src/shared/work.ts';
 // msg.test.ts — the msg ops and the msg face's dev.29 shape (polyforge#286
 // dev.29 C3): what the replay cannot judge (a peak of concurrent reads,
 // the op called the station's way) and the cut-list D2 change (msg analyze
@@ -17,7 +18,7 @@ function opCtx(st: FakeStation): OpContext {
   return {
     hub: newProxyClient(st.socket, 'default'),
     engine: { request: () => Promise.reject(new Error('no engine')) },
-    profile: 'default',
+    ...workCalls, profile: 'default',
     identity: { user: '', step: '', task: '' },
     env: {},
     cwd: '/',
@@ -92,7 +93,7 @@ test('projectsMembersSetRole: a non-member is refused before any write (the op c
   }
 });
 
-test('msg (cut-list D2): the usage drops analyze/prompt; they answer the unknown-action refusal, no request', T, async () => {
+test('msg: the usage drops analyze/prompt; they answer the unknown-action refusal, no request', T, async () => {
   const st = await fakeStation(() => ({ body: '{}' }));
   try {
     const h = await runAt(st, ['help', 'msg']);

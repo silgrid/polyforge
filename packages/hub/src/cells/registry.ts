@@ -6,7 +6,9 @@
 import { join } from 'node:path';
 import { DefaultProfile, hubFileName, conflicts, unknownProfileDetail } from '../config/cellcfg.ts';
 import { mappedWorkspaces, type HubConfig, type Plan } from '../../../settings/src/index.ts';
-import * as gostd from '@polyforge/pf-core/gostd';
+import { diagnosticString } from '@polyforge/kernel';
+
+export const compareNames = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b));
 import { ERROR_CODES, type cli } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import type { Hub, HubResolver } from '@polyforge/contract/host';
@@ -78,7 +80,7 @@ export class HubRegistry implements HubResolver {
     if (e.hub === null) {
       throw new PfError(
         ERROR_CODES.ErrDaemonNotFound,
-        `Cell ${gostd.goQuote(profile)} has no live runtime: ${e.invalid} — nothing was sent to any other Cell`,
+        `Cell ${diagnosticString(profile)} has no live runtime: ${e.invalid} — nothing was sent to any other Cell`,
       );
     }
     return e.hub;
@@ -100,7 +102,7 @@ export class HubRegistry implements HubResolver {
       const da = a.profile === DefaultProfile;
       const db = b.profile === DefaultProfile;
       if (da !== db) return da ? -1 : 1;
-      return gostd.compareGo(a.profile, b.profile);
+      return compareNames(a.profile, b.profile);
     });
   }
 
@@ -132,7 +134,7 @@ export class HubRegistry implements HubResolver {
    */
   mappingConflict(profile: string, proposed: Plan): string {
     const others = this.sorted().filter((e) => e.profile !== profile && e.hub !== null);
-    others.sort((a, b) => gostd.compareGo(a.profile, b.profile));
+    others.sort((a, b) => compareNames(a.profile, b.profile));
     const self = { profile, server: '', workspaces: mappedWorkspaces(proposed) };
     const why: string[] = [];
     for (const e of others) {

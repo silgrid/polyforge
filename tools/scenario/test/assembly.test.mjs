@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { createBus } from '@polyforge/events';
+import { Guard, Slots } from '@polyforge/execution';
+import { workflow } from '@polyforge/workflow';
+import { scenarioTools } from '../lib/tools.ts';
+import { select } from '../run.mjs';
+import { assemble, prepare } from '../lib/replay.mjs';
+import { createRepo } from '../lib/repo.mjs';
+
+test('mounted operations freeze the local lane and keep every check result', async t => {
+  const fixture = createRepo();
+  t.after(fixture.remove);
+  const setup = prepare(select('linear')[0].world, fixture);
+  const { root, lane, workspace } = setup;
+  const bus = createBus();
+  const hub = 'local';
+  const guard = new Guard({ root, bus, hub, slots: new Slots({ job: 1, task: 1, heavy: 1 }) });
+  const options = { guard, hub, async claim() { return { project: 'scenario', lane, settings: {}, repos: [] }; }, async pin() {} };
+  const factory = join(import.meta.dirname, '../../../workflows');
+  const tickets = { W1: { checks: [] } };
+  const { call, handbook } = await assemble(setup, { scenarioTools, workflow, factory, version: 1, options, bus }, tickets, []);
+  assert.ok(await handbook.read());
+  const p = { kind: 'butler' };
+  const { lane: snapshot } = await call(p, '/run/start', { wi: 'W1' });
+  assert.equal(snapshot.lane_pin.source, 'workspace');
+  writeFileSync(join(workspace, '.polyforge/workflows', lane, 'LANE.md'), 'edited');
+  assert.match(readFileSync(join(root, 'W1/lane/LANE.md'), 'utf8'), /lane: t-linear/);
+  for (let i = 0; i < 2; i++) await call(p, '/run/check', { wi: 'W1', step: 'a' });
+  assert.equal(tickets.W1.checks.length, 2);
+  await assert.rejects(call({ kind: 'step' }, '/run/show', { wi: 'W1' }), { code: 'DAEMON-403' });
+});

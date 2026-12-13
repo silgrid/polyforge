@@ -11,7 +11,8 @@
 // SummaryTailChars (the decision feed, D1), Task.Age (the CLI's list renders its own, C5).
 
 import { randomBytes } from 'node:crypto';
-import { formatDurationMs, trimSpace } from '@polyforge/pf-core/gostd';
+import { elapsed } from '../record-time.ts';
+import { goTrimSpace as trimSpace } from '../parse/gojson.ts';
 import { go, protocol, type GoType } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 
@@ -48,8 +49,8 @@ export const RetentionAgeMs = 7 * 24 * 60 * 60_000;
 
 /** Go ValidateDuration: refuses a non-positive wall budget or one above the ceiling (PfError, no code; Go's text). */
 export function validateDuration(ms: number): void {
-  if (ms <= 0) throw new PfError('', `--max-duration must be positive (got ${formatDurationMs(ms)})`);
-  if (ms > MaxDurationMs) throw new PfError('', `--max-duration ${formatDurationMs(ms)} is above the 60m ceiling`);
+  if (ms <= 0) throw new PfError('', `--max-duration must be positive (got ${elapsed(BigInt(Math.round(ms * 1e6)))})`);
+  if (ms > MaxDurationMs) throw new PfError('', `--max-duration ${elapsed(BigInt(Math.round(ms * 1e6)))} is above the 60m ceiling`);
 }
 
 /** Go ValidateTokens: refuses a non-positive token budget or one above the ceiling (PfError, no code; Go's text). */

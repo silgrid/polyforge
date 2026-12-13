@@ -20,7 +20,7 @@ import { privateKeyFromSeed } from '@polyforge/hub';
 import { callEngine, DialError, newProxyClient, parseWireError, RequestError, udsHubTransport, udsTransport } from '../../src/transport/index.ts';
 import { repoRoot } from './helpers.ts';
 // read-only: B3's language-neutral call runner, so the vectors are replayed exactly as pf-core's own test replays them
-import { invoke, notCarried, type Call } from '../../../../packages/hub/test/aihub-invoke.ts';
+import { invoke, notCarried, type Call } from '../../../../conformance/aihub-invoke.mts';
 
 const dir = mkdtempSync(join(tmpdir(), 'c0-transport-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -84,7 +84,7 @@ test('transport: Content-Length, chunked and close-delimited answers', { timeout
   }
 });
 
-test('transport: the request is never half-closed — a late answer from node:http still arrives (A1 S1)', { timeout: 10_000 }, async () => {
+test('transport: the request is never half-closed — a late answer from node:http still arrives', { timeout: 10_000 }, async () => {
   const srv = await httpOn((req, res) => {
     let body = '';
     req.on('data', (c: Buffer) => (body += c));
@@ -165,7 +165,7 @@ const bodyOf = (b: Buffer): Body => {
 };
 const STATUS_TEXT: Record<number, string> = { 200: 'OK', 201: 'Created', 204: 'No Content', 301: 'Moved Permanently', 302: 'Found', 303: 'See Other', 304: 'Not Modified', 307: 'Temporary Redirect', 308: 'Permanent Redirect' };
 
-test('transport: every B3 AIHub client vector, through the station socket, puts the same requests and makes the same results', { timeout: 60_000 }, async () => {
+test('transport: every AIHub client vector, through the station socket, puts the same requests and makes the same results', { timeout: 60_000 }, async () => {
   const vectorText = readFileSync(join(repoRoot, 'conformance', 'tables', 'aihubclient-vectors.json'), 'utf8');
   const file = JSON.parse(vectorText);
   const rawCalls = decode(

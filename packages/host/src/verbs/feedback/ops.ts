@@ -7,13 +7,16 @@
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import * as os from 'node:os';
-import { decode, ERROR_CODES, protocol } from '../../../../contract/index.ts';
+import { ERROR_CODES, protocol } from '../../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import * as fb from '../../feedback/index.ts';
-import { version } from '../../../../../apps/pf/src/kernel/version.ts';
-import type { OpContext } from '../../../../../apps/pf/src/kernel/op.ts';
-import { callEngine } from '../../../../../apps/pf/src/transport/index.ts';
-import { renderTranscript, watchOnce, watchTranscript } from '../../../../../apps/pf/src/verbs/watch/index.ts';
+import { socket, type CallInput, type Operation } from '@polyforge/contract';
+
+type PreviewSource = {
+  station(operation: Operation, input?: CallInput): Promise<Buffer>;
+  snapshot(wi: string): Promise<protocol.WatchSnapshot>;
+  chat(wi: string, step: string): Promise<string>;
+};
 
 export const IncludeValues = ['chat', 'code'] as const;
 
@@ -65,7 +68,7 @@ function workItemText(s: protocol.WatchSnapshot): string {
 }
 
 /** The draft the user reviews: every item kept; chat and code only when asked for. */
-export async function preview(ctx: OpContext | null, cfgEngine: string, input: PreviewInput, env: Env, cwd: string, ctxErr: Error | null): Promise<fb.Draft> {
+export async function preview(ctx: PreviewSource | null, cfgEngine: string, input: PreviewInput, env: Env, cwd: string, ctxErr: Error | null, version: string): Promise<fb.Draft> {
   for (const v of input.include) {
     if (!(IncludeValues as readonly string[]).includes(v)) throw new Error(`feedback preview: --include ${JSON.stringify(v)}: chat or code`);
   }
@@ -77,7 +80,7 @@ export async function preview(ctx: OpContext | null, cfgEngine: string, input: P
 
   if (ctx) {
     try {
-      const st = JSON.parse((await callEngine(ctx.engine, 'GET', '/status', { signal: AbortSignal.timeout(5_000) })).toString('utf8')) as { version?: string };
+      const st = JSON.parse((await ctx.station(socket.getStatus, { signal: AbortSignal.timeout(5_000) })).toString('utf8')) as { version?: string };
       if (st.version) versions.station = st.version;
     } catch {
       // the station's version is optional context
@@ -99,7 +102,7 @@ export async function preview(ctx: OpContext | null, cfgEngine: string, input: P
       items.push(fb.item('work-item', `Work item ${input.wi}`, unreachable));
     } else {
       try {
-        const snap = await watchOnce(ctx, { wi: input.wi, after: 0 });
+        const snap = await ctx.snapshot(input.wi);
         items.push(fb.item('work-item', `Work item ${snap.slug || input.wi}`, workItemText(snap)));
         const events = (snap.events ?? []).slice(-60).map((e) => `${e.at} ${e.kind} ${oneLine(e.body ?? '')}`);
         if (events.length > 0) items.push(fb.item('events', 'Recent events', events.join('\n')));
@@ -123,9 +126,8 @@ export async function preview(ctx: OpContext | null, cfgEngine: string, input: P
     if (!ctx) items.push(fb.item('chat', 'Step agent conversation', unreachable));
     else {
       try {
-        const raw = await watchTranscript(ctx, { wi: input.wi, step: input.step, limit: 200 });
-        const ans = decode(protocol.TranscriptAnswer, raw.toString('utf8')) ?? ({} as protocol.TranscriptAnswer);
-        items.push(fb.item('chat', `Step agent conversation${input.step ? ` (${input.step})` : ''}`, renderTranscript(input.wi, ans)));
+        const text = await ctx.chat(input.wi, input.step);
+        items.push(fb.item('chat', `Step agent conversation${input.step ? ` (${input.step})` : ''}`, text));
       } catch (err) {
         items.push(fb.item('chat', 'Step agent conversation', `could not be read: ${(err as Error).message}`));
       }

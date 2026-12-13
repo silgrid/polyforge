@@ -17,9 +17,9 @@ import { type FlagSet } from '../../kernel/flag.ts';
 import { formatDuration, goQuote, trimSpace } from '@polyforge/pf-core/gostd';
 import type { Op, RawJSON } from '../../kernel/op.ts';
 import { finish, finishAs, printTable } from '../../render/index.ts';
-import { taskAnalysisWrite as analysisWriteRoute, taskCancel, taskListRoute, taskShowRoute, taskWorkItems } from './daemon.ts';
+import { taskAnalysisWrite as analysisWriteRoute, taskCancel, taskListRoute, taskShowRoute, taskWorkItems } from '../../transport/daemon.ts';
 import { readValueOrStdin } from '../../shared/input.ts';
-import { formatRFC3339, isZeroTime, text, timeMs } from './shared.ts';
+import { formatRFC3339, isZeroTime, text, timeMs } from '../../shared/response.ts';
 
 /** The GET /task/list answer. */
 interface TaskListDoc {

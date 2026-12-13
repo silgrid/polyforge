@@ -12,7 +12,8 @@ import { GoRawJSON } from '../../../../packages/kernel/src/index.ts';
 import { api, decode, go, marshal } from '../../../../packages/contract/index.ts';
 import { asPfError, PfError } from '@polyforge/kernel';
 import type { EngineTransport, RawJSON } from '../kernel/op.ts';
-import { goQuote, trimSpace } from '@polyforge/pf-core/gostd';
+import { client } from '@polyforge/contract';
+import { goQuote, GoValues, pathEscape, trimSpace } from '@polyforge/pf-core/gostd';
 
 import { DialError, udsExchange } from './uds.ts';
 
@@ -105,6 +106,11 @@ export function udsTransport(opts: UdsOptions): EngineTransport {
       return { status: ans.status, headers: h, body: ans.body };
     },
   };
+}
+
+/** The socket uses path-segment escaping, including literal plus signs and escaped parentheses. */
+export function stationClient(engine: EngineTransport) {
+  return client(({ method, path, body, signal }) => callEngine(engine, method, path, { body, signal }), pathEscape);
 }
 
 /** callEngine's options (Go: do's query, body, header). */
@@ -201,3 +207,9 @@ export function newProxyClient(socket: string, profile: string, opts: { token?: 
   });
 }
 
+
+export function watchQuery(fields: Record<string, string>): string {
+  const query = new GoValues();
+  for (const [key, value] of Object.entries(fields)) query.set(key, value);
+  return query.encode();
+}

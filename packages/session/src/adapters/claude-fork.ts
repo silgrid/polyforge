@@ -2,7 +2,7 @@ import { constants } from 'node:fs';
 import { link, lstat, mkdtemp, open, readdir, realpath, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
-import { record } from '../../../../apps/station/src/http.ts';
+import { object as record } from '@polyforge/contract';
 import type { RuntimeInput } from './types.ts';
 
 export type ClaudeForkSource = Pick<RuntimeInput, 'id' | 'cwd' | 'stateDir'>;

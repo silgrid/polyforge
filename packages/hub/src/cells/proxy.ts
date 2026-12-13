@@ -10,10 +10,9 @@
 // no AIHub access").
 
 import type { EngineResponse } from '@polyforge/contract/host';
-import * as gostd from '@polyforge/pf-core/gostd';
-import { GoRawJSON } from '../../../kernel/src/index.ts';
-import { ERROR_CODES, api, decode, go, marshal, wistatus, type GoType } from '../../../contract/index.ts';
-import { PfError } from '@polyforge/kernel';
+import { ERROR_CODES, encodeDocument, wistatus } from '@polyforge/contract/host';
+import { rawObject } from '../aihub/fields.ts';
+import { byteText, diagnosticString, GoRawJSON, PfError } from '@polyforge/kernel';
 import { LaneSet } from '@polyforge/pf-core/workflow';
 import type { HubCore } from './core.ts';
 import { missingCredential } from './drain.ts';
@@ -43,7 +42,7 @@ export interface ProxyRequest {
 
 /** Go serveProxy: forwards one business request through core's connection. */
 export async function serveProxy(core: HubCore, req: ProxyRequest, profile: string, stamp: SessionWriterStamp): Promise<EngineResponse> {
-  const q = gostd.goQuote(profile);
+  const q = diagnosticString(profile);
   // the ESCAPED path, byte for byte: the Hub is the one place that decodes a path segment
   let path = req.escapedPath;
   if (!path.startsWith(ProxyPrefix)) {
@@ -85,7 +84,10 @@ export async function serveProxy(core: HubCore, req: ProxyRequest, profile: stri
   return { status: fwd.status, headers, body: fwd.body };
 }
 
-const rawMap = go.map(go.raw);
+// Forward untouched values verbatim: re-serializing would round large numbers and reorder nested keys.
+function createFields(body: Uint8Array): Record<string, GoRawJSON> | null {
+  return rawObject(byteText(body));
+}
 
 /**
  * stampCreateSource: for a work-item create through the proxy — a pf CLI process, a session agent's or a script's —
@@ -99,21 +101,22 @@ export function stampCreateSource(method: string, pathQuery: string, body: Uint8
   if (method !== 'POST' || pathQuery !== WorkItemsCreatePath) return null;
   let fields: Record<string, unknown> | null;
   try {
-    fields = decode(rawMap, gostd.decodeGoString(body)) as Record<string, unknown> | null;
+    fields = createFields(body);
   } catch {
     return null;
   }
   if (fields === null || typeof fields !== 'object') return null;
   const source = rawString(fields['source']) === wistatus.SourceButler ? wistatus.SourceButler : wistatus.SourceAI;
   fields['source'] = new GoRawJSON(JSON.stringify(source));
-  return gostd.encodeGoString(marshal(rawMap, fields));
+  return Buffer.from(encodeDocument(fields));
 }
 
 /** Go json.Unmarshal(raw, &s) of one field: the string, or null when it does not decode (absent included). */
 function rawString(v: unknown): string | null {
   if (!(v instanceof GoRawJSON)) return null;
   try {
-    return decode(go.string, v.text) ?? '';
+    const value = JSON.parse(v.text) ?? '';
+    return typeof value === 'string' ? value : null;
   } catch {
     return null;
   }
@@ -124,18 +127,18 @@ export function exclusiveCreate(core: HubCore, method: string, pathQuery: string
   if (method !== 'POST' || pathQuery !== WorkItemsCreatePath) return body;
   let fields: Record<string, unknown> | null;
   try {
-    fields = decode(rawMap, gostd.decodeGoString(body)) as Record<string, unknown> | null;
+    fields = createFields(body);
   } catch {
     return body;
   }
-  if (fields === null || fields === undefined) return body;
+  if (fields === null) return body;
   const project = rawString(fields['project']);
   const bundle = rawString(fields['bundle_name']);
   if (project === null || bundle === null || project === '' || bundle === '') return body;
   if (!laneExclusive(core, project, bundle)) return body;
   fields['exclusive'] = new GoRawJSON('true');
   try {
-    return gostd.encodeGoString(marshal(rawMap, fields as Record<string, never>));
+    return Buffer.from(encodeDocument(fields));
   } catch {
     return body;
   }
@@ -161,14 +164,15 @@ export function laneExclusive(core: HubCore, project: string, bundle: string): b
 /** One work item's own path (PATCH /api/v1/work-items/{id}: a re-bind names bundle_name there). */
 const workItemPathRe = /^\/api\/v1\/work-items\/([^/?]+)$/;
 
-const ProjectOf: GoType<{ project?: string }> = go.struct('cells.projectOf', () => [go.field('project', go.string)]);
 
 /** projectOf: the project of the work item id as the Hub answers it ("" when it cannot be read). */
 async function projectOf(core: HubCore, id: string): Promise<string> {
   try {
     const fwd = await core.ports.hub.forward('GET', WorkItemsCreatePath + '/' + id, null, '');
     if (fwd.status !== 200) return '';
-    return decode(ProjectOf, Buffer.from(fwd.body).toString('utf8'))?.project ?? '';
+    const fields = createFields(fwd.body);
+    const key = Object.keys(fields ?? {}).findLast(k => k.toLowerCase() === 'project');
+    return key && fields ? rawString(fields[key]) ?? '' : '';
   } catch {
     return '';
   }
@@ -183,11 +187,11 @@ export async function laneBind(core: HubCore, method: string, pathQuery: string,
   if (method !== 'POST' || pathQuery !== WorkItemsCreatePath) return body;
   let fields: Record<string, unknown> | null;
   try {
-    fields = decode(rawMap, gostd.decodeGoString(body)) as Record<string, unknown> | null;
+    fields = createFields(body);
   } catch {
     return body;
   }
-  if (fields === null || fields === undefined) return body;
+  if (fields === null) return body;
   const bundle = rawString(fields['bundle_name']);
   if (bundle === null || bundle === '') return body;
   const project = rawString(fields['project']) ?? '';
@@ -201,7 +205,7 @@ export async function laneBind(core: HubCore, method: string, pathQuery: string,
   if (!exclusive) return body;
   fields['exclusive'] = new GoRawJSON('true');
   try {
-    return gostd.encodeGoString(marshal(rawMap, fields as Record<string, never>));
+    return Buffer.from(encodeDocument(fields));
   } catch {
     return body;
   }
@@ -211,7 +215,8 @@ export async function laneBind(core: HubCore, method: string, pathQuery: string,
 function rawBool(v: unknown): boolean | null {
   if (!(v instanceof GoRawJSON)) return null;
   try {
-    return decode(go.bool, v.text) ?? null;
+    const value = JSON.parse(v.text);
+    return typeof value === 'boolean' ? value : null;
   } catch {
     return null;
   }

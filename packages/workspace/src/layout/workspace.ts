@@ -32,12 +32,11 @@
 
 import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
-import { decodeGoString, encodeGoString, goToLower, fsPath } from '../../../pf-core/src/gostd/text.ts';
-import { GoOSError, errnoCode, isNotExist, pathError, pathErrorText } from '../../../pf-core/src/gostd/oserr.ts';
-import { go, type GoType } from '../../../contract/index.ts';
-import { ErrDirSync, write as atomicWrite } from '@polyforge/kernel';
-import { evalSymlinks, mkdir, mkdirAsync, readDir, readFile, sameFile, stat, type DirEntry } from '../../../pf-core/src/gostd/fs.ts';
-import { ext, join } from '../../../pf-core/src/gostd/filepath.ts';
+import { join } from 'node:path';
+import { byteText, ErrDirSync, write as atomicWrite } from '@polyforge/kernel';
+import { diskBytes, codeOf, missing, layoutError, layoutEntries, layoutContents, notesTarget } from './entries.ts';
+
+type DirEntry = ReturnType<typeof layoutEntries>[number];
 
 // The local layout's names.
 export const ScratchDir = 'scratch';
@@ -75,7 +74,7 @@ const WorkspaceFileName = '.polyforge.yaml';
  */
 export function isRepoClone(dir: string): boolean {
   try {
-    const fi = fs.lstatSync(fsPath(join(dir, '.git')));
+    const fi = fs.lstatSync(diskBytes(join(dir, '.git')));
     return fi.isDirectory() || fi.isFile();
   } catch {
     return false;
@@ -84,7 +83,7 @@ export function isRepoClone(dir: string): boolean {
 
 /** repoCloneDir answers the clone location of repo name under the workspace at ws: <ws>/.repo/<name>. */
 export function repoCloneDir(ws: string, name: string): string {
-  return join(ws, ReposDir, name);
+  return join(ws, ReposDir, name).replace(/\/$/, '');
 }
 
 /**
@@ -129,7 +128,7 @@ const docExt: ReadonlySet<string> = new Set(['.md', '.markdown', '.txt', '.pdf',
  */
 export function strayEntries(root: string): Stray[] {
   const out: Stray[] = [];
-  for (const e of readDir(root)) {
+  for (const e of layoutEntries(root)) {
     const name = e.name;
     if (rootAllowed.has(name)) continue;
     if (name.startsWith('.')) {
@@ -140,28 +139,28 @@ export function strayEntries(root: string): Stray[] {
   }
   let gen: DirEntry[] = [];
   try {
-    gen = readDir(join(root, GeneratedDir));
+    gen = layoutEntries(join(root, GeneratedDir));
   } catch (err) {
-    const code = errnoCode(err);
+    const code = codeOf(err);
     if (code !== 'ENOENT' && code !== 'ENOTDIR') throw err;
   }
   for (const e of gen) {
     if (generatedAllowed.has(e.name)) continue;
     out.push({ path: GeneratedDir + '/' + e.name, dest: destFor(join(root, GeneratedDir, e.name), e) });
   }
-  return out.sort((a, b) => Buffer.compare(encodeGoString(a.path), encodeGoString(b.path)));
+  return out.sort((a, b) => Buffer.compare(diskBytes(a.path), diskBytes(b.path)));
 }
 
 function destFor(path: string, e: DirEntry): string {
   if (e.dirent.isDirectory()) {
     try {
-      fs.statSync(fsPath(join(path, '.git')));
+      fs.statSync(diskBytes(join(path, '.git')));
       return DestRepo;
     } catch {
       return DestDir;
     }
   }
-  return docExt.has(goToLower(ext(e.name))) ? DestAihub : DestScratch;
+  return docExt.has(e.name.slice(e.name.lastIndexOf('.')).toLowerCase()) ? DestAihub : DestScratch;
 }
 
 // The notes file markers: the polyforge-managed block (shared with the
@@ -262,14 +261,14 @@ export async function ensureScratchAsync(root: string): Promise<{ dir: string; c
 async function ensurePlainDirAsync(p: string): Promise<boolean> {
   let st: fs.BigIntStats;
   try {
-    st = await fsp.lstat(fsPath(p), { bigint: true });
+    st = await fsp.lstat(diskBytes(p), { bigint: true });
   } catch (err) {
-    if (!isNotExist(err)) throw pathError('lstat', p, err);
+    if (!missing(err)) throw layoutError('lstat', p, err);
     try {
-      await mkdirAsync(p, 0o755);
+      await fsp.mkdir(diskBytes(p), { mode: 0o755 });
     } catch (e) {
-      if ((await fsp.lstat(fsPath(p)).catch(() => undefined))?.isDirectory()) return false;
-      throw e;
+      if ((await fsp.lstat(diskBytes(p)).catch(() => undefined))?.isDirectory()) return false;
+      throw layoutError('mkdir', p, e);
     }
     return true;
   }
@@ -281,10 +280,11 @@ async function ensurePlainDirAsync(p: string): Promise<boolean> {
 function ensurePlainDir(p: string): boolean {
   let st: fs.BigIntStats;
   try {
-    st = fs.lstatSync(fsPath(p), { bigint: true });
+    st = fs.lstatSync(diskBytes(p), { bigint: true });
   } catch (err) {
-    if (!isNotExist(err)) throw pathError('lstat', p, err);
-    mkdir(p, 0o755);
+    if (!missing(err)) throw layoutError('lstat', p, err);
+    try { fs.mkdirSync(diskBytes(p), { mode: 0o755 }); }
+    catch (e) { throw layoutError('mkdir', p, e); }
     return true;
   }
   if (!st.isDirectory()) throw new Error(`${p} exists and is not a plain directory (a symlink or a file)`);
@@ -303,13 +303,6 @@ export interface InitResult {
   /** the notes file chosen (notes): AGENTS.md | CLAUDE.md */
   notes_path: string;
 }
-export const InitResult: GoType<InitResult> = go.struct('workspace.InitResult', () => [
-  go.field('workspace', go.string),
-  go.field('scratch', go.string),
-  go.field('www', go.string),
-  go.field('notes_file', go.string),
-  go.field('notes_path', go.string),
-]);
 
 /**
  * init gives an existing workspace directory its local layout: scratch/,
@@ -320,7 +313,10 @@ export const InitResult: GoType<InitResult> = go.struct('workspace.InitResult', 
  */
 export function init(root: string): InitResult {
   const res: InitResult = { workspace: root, scratch: '', www: '', notes_file: '', notes_path: '' };
-  if (!stat(root).isDirectory()) throw new Error(`${root} is not a directory`);
+  let info: fs.Stats;
+  try { info = fs.statSync(diskBytes(root)); }
+  catch (e) { throw layoutError('stat', root, e); }
+  if (!info.isDirectory()) throw new Error(`${root} is not a directory`);
   const { name, dup } = notes(root);
   if (dup) {
     throw new Error(`${join(root, ClaudeNotes)} carries a polyforge-managed block, but ${AgentsNotes} is the workspace notes file — remove the block from ${ClaudeNotes} by hand, then re-run`);
@@ -332,41 +328,35 @@ export function init(root: string): InitResult {
   let notesPath = join(root, name);
   let isLink = false;
   try {
-    isLink = fs.lstatSync(fsPath(notesPath)).isSymbolicLink();
+    isLink = fs.lstatSync(diskBytes(notesPath)).isSymbolicLink();
   } catch {
     isLink = false;
   }
-  if (isLink) {
-    try {
-      notesPath = evalSymlinks(notesPath);
-    } catch (err) {
-      throw new GoOSError(`${notesPath} is a symlink that does not resolve: ${(err as Error).message}`, errnoCode(err));
-    }
-  }
+  if (isLink) notesPath = notesTarget(notesPath);
   let raw: Buffer | null;
   let mode = 0o644;
   try {
-    raw = readFile(notesPath);
+    raw = layoutContents(notesPath);
   } catch (err) {
-    if (!isNotExist(err)) throw err;
+    if (!missing(err)) throw err;
     raw = null;
   }
   if (raw !== null) {
     try {
-      mode = fs.statSync(fsPath(notesPath)).mode & 0o777;
+      mode = fs.statSync(diskBytes(notesPath)).mode & 0o777;
     } catch {
       // keep 0o644, as Go does when the Stat fails
     }
   }
   let up: { text: string; how: string };
   try {
-    up = upsertLayout(raw === null ? '' : decodeGoString(raw), raw === null);
+    up = upsertLayout(raw === null ? '' : byteText(raw), raw === null);
   } catch (err) {
     throw new Error(`${notesPath}: ${(err as Error).message}`);
   }
   res.notes_file = up.how;
   res.notes_path = name;
-  if (up.how !== 'unchanged') writeLayoutFile(notesPath, encodeGoString(up.text), mode);
+  if (up.how !== 'unchanged') writeLayoutFile(notesPath, diskBytes(up.text), mode);
   return res;
 }
 
@@ -399,11 +389,11 @@ export function notes(root: string): { name: string; dup: boolean } {
   const agents = join(root, AgentsNotes);
   const claude = join(root, ClaudeNotes);
   try {
-    fs.lstatSync(fsPath(agents));
+    fs.lstatSync(diskBytes(agents));
   } catch (err) {
-    if (!isNotExist(err)) throw pathError('lstat', agents, err);
+    if (!missing(err)) throw layoutError('lstat', agents, err);
     try {
-      fs.lstatSync(fsPath(claude));
+      fs.lstatSync(diskBytes(claude));
       return { name: ClaudeNotes, dup: false };
     } catch {
       return { name: AgentsNotes, dup: false };
@@ -411,19 +401,19 @@ export function notes(root: string): { name: string; dup: boolean } {
   }
   let cfi: fs.BigIntStats;
   try {
-    cfi = fs.statSync(fsPath(claude), { bigint: true });
+    cfi = fs.statSync(diskBytes(claude), { bigint: true });
   } catch (err) {
-    if (isNotExist(err)) return { name: AgentsNotes, dup: false };
-    throw pathError('stat', claude, err);
+    if (missing(err)) return { name: AgentsNotes, dup: false };
+    throw layoutError('stat', claude, err);
   }
   let afi: fs.BigIntStats;
   try {
-    afi = fs.statSync(fsPath(agents), { bigint: true });
+    afi = fs.statSync(diskBytes(agents), { bigint: true });
   } catch (err) {
-    throw new GoOSError(`${agents}: ${pathErrorText('stat', agents, err)}`, errnoCode(err));
+    throw layoutError(`${agents}: stat`, agents, err);
   }
-  if (sameFile(afi, cfi)) return { name: AgentsNotes, dup: false };
-  const { i } = managedBlock(decodeGoString(readFile(claude))); // an unclosed block is still a block
+  if (afi.dev === cfi.dev && afi.ino === cfi.ino) return { name: AgentsNotes, dup: false };
+  const { i } = managedBlock(byteText(layoutContents(claude))); // an unclosed block is still a block
   return { name: AgentsNotes, dup: i >= 0 };
 }
 
@@ -437,12 +427,12 @@ export function notes(root: string): { name: string; dup: boolean } {
 export function layoutSection(path: string): { exists: boolean; has: boolean } {
   let raw: Buffer;
   try {
-    raw = readFile(path);
+    raw = layoutContents(path);
   } catch (err) {
-    if (isNotExist(err)) return { exists: false, has: false };
+    if (missing(err)) return { exists: false, has: false };
     throw err;
   }
-  const text = decodeGoString(raw);
+  const text = byteText(raw);
   const { i, at, err } = managedBlock(text);
   if (err !== null) throw err;
   if (i < 0) return { exists: true, has: false };
@@ -461,12 +451,12 @@ export function layoutSection(path: string): { exists: boolean; has: boolean } {
 export function layoutSectionText(path: string): { text: string; exists: boolean } {
   let raw: Buffer;
   try {
-    raw = readFile(path);
+    raw = layoutContents(path);
   } catch (err) {
-    if (isNotExist(err)) return { text: '', exists: false };
+    if (missing(err)) return { text: '', exists: false };
     throw err;
   }
-  const text = decodeGoString(raw).replaceAll('\r\n', '\n');
+  const text = byteText(raw).replaceAll('\r\n', '\n');
   const { i, at, err } = managedBlock(text);
   if (err !== null) throw err;
   if (i < 0) return { text: '', exists: true };

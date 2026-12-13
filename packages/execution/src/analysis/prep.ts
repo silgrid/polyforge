@@ -7,7 +7,8 @@
 
 import { ERROR_CODES, wistatus, type api } from '../../../contract/index.ts';
 import { asPfError, errorText } from '@polyforge/kernel';
-import { type Lane, requiresAcceptance, afterDependenciesOf } from '@polyforge/pf-core/workflow';
+import { type Lane, requiresAcceptance } from '@polyforge/pf-core/workflow';
+import { afterDependenciesOf } from '@polyforge/contract/host';
 import { analysisFactsOf } from '@polyforge/workitem';
 import { TriggerApproval, TriggerConfirmPlan, TriggerPlanReview, TriggerPredecessor, TriggerReport, acceptanceProblems, confDeclared, laneFitProblems, TriggerConfirmLane, TriggerLaneConflict, analysisWaived, confirmPlanAsked, deadPredecessors, planRequired, planReviewOf } from '../index.ts';
 import { type PrepReport, analysisText, confirmAnalysisSection, parsePrepReport, SuggestLaneAttr, SuggestLaneValue, type WaitingEntry } from '../../../contract/index.ts';

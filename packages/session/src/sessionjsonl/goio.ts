@@ -8,8 +8,15 @@
 
 import type { FileHandle } from 'node:fs/promises';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
-import { decode, go, GoJSONError } from '../../../contract/index.ts';
-import { pathError } from '@polyforge/pf-core/gostd';
+import { GoJSONError } from '@polyforge/contract/host';
+import { getSystemErrorMessage } from 'node:util';
+
+export function recordError(action: string, path: string, cause: unknown): Error {
+  const { code, errno, message } = cause as NodeJS.ErrnoException;
+  const detail = code === 'EISDIR' ? 'is a directory' : code === 'EIO' ? 'input/output error'
+    : errno && errno < 0 ? getSystemErrorMessage(errno) : message;
+  return Object.assign(new Error(`${action} ${path}: ${detail}`, { cause }), { code });
+}
 
 // ---- Go strings -------------------------------------------------------------
 //
@@ -79,7 +86,7 @@ export async function scanLines(fh: FileHandle, path: string, maxToken: number, 
     try {
       ({ bytesRead: n } = await fh.read(chunk, 0, chunk.length, null));
     } catch (e) {
-      throw pathError('read', path, e);
+      throw recordError('read', path, e);
     }
     if (n === 0) break;
     let data = chunk.subarray(0, n);
@@ -146,7 +153,9 @@ function checkFinite(v: unknown): void {
 
 /** json.Unmarshal(text, &v) with v an interface{}: plain objects, float64 numbers; throws as Go errors. */
 export function unmarshalAny(text: string): unknown {
-  const v = decode(go.any, text);
+  let v: unknown;
+  try { v = JSON.parse(text); }
+  catch (err) { throw new GoJSONError(`json: ${(err as Error).message}`); }
   checkFinite(v);
   return normalizeDecoded(v);
 }
@@ -159,7 +168,7 @@ export function checkAny(v: unknown): void {
 /** json.Valid. */
 export function jsonValid(text: string): boolean {
   try {
-    decode(go.raw, text);
+    JSON.parse(text);
     return true;
   } catch {
     return false;

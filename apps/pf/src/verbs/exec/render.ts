@@ -12,7 +12,7 @@ import type { cli, protocol } from '../../../../../packages/contract/index.ts';
 import type { Writer } from '../../kernel/flag.ts';
 import { orDash, printTable } from '../../render/index.ts';
 import { displayName } from '../../shared/wi.ts';
-import { sortStrings } from './shared.ts';
+import { sortStrings } from '../../shared/response.ts';
 
 /** verbs_daemon.go onOff. */
 export function onOff(b: boolean | undefined): string {

@@ -1,23 +1,12 @@
-// ops.ts — the business of queue, cancel, recall, remember and memory
-// (polyforge#286 dev.29 C2; Go: internal/polyforge/cli/verbs_aihub.go
-// :1006-1924, stepctx.go searchMemories/readMemory). Each op runs against an
-// OpContext — the CLI's (through the station socket) or the station's own
-// (F1 calls queue, recall and memoryShow directly) — and answers the
-// server's body raw, so --json hands it through byte for byte. The pure
-// checks (queueFilter, recallCheck, rememberCheck) are what the verbs run
-// before any request; the ops run them again for a direct caller.
-
-import type { Plan } from '../../../../workspace/src/index.ts';
+import type { Plan } from '@polyforge/workspace';
 import { type AihubClient, type WorkItemFilter } from '@polyforge/hub';
 import { pathEscape, GoValues, goQuote, trimSpace } from '@polyforge/pf-core/gostd';
-import { cli, decode, ERROR_CODES, go, type GoType } from '../../../../contract/index.ts';
+import { cli, decode, ERROR_CODES, go, type GoType } from '@polyforge/contract/host';
 import { asPfError, PfError, WrappedError } from '@polyforge/kernel';
-import type { Op, OpContext, RawJSON } from '../../../../../apps/pf/src/kernel/op.ts';
-import { itemList } from '../../../../../apps/pf/src/render/index.ts';
-import { callEngine } from '../../../../../apps/pf/src/transport/index.ts';
-import { laneResolver, type FactsReader } from '../../../../../apps/pf/src/shared/lanes.ts';
-import { recallTypeFilter } from '../../../../../apps/pf/src/shared/memory.ts';
-import { markNeedsInteraction, type WIView } from '../../../../../apps/pf/src/verbs/queue/render.ts';
+import { socket } from '@polyforge/contract';
+import type { Op, WorkContext } from '../context.ts';
+
+type RawJSON = Buffer;
 
 const bytes = (raw: Uint8Array | null): string => (raw ? Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength).toString('utf8') : '');
 
@@ -180,19 +169,12 @@ export const queue: Op<QueueInput, RawJSON | null> = async (ctx, input) => {
 };
 
 const ProjectStatus: GoType<{ status?: string }> = go.struct('cli.projectStatus', () => [go.field('status', go.string)]);
-const WIList = itemList(cli.WIView);
+const WIList = go.struct<{ items?: cli.WIView[] | null }>('cli.itemList', () => [go.field('items', go.slice(cli.WIView))]);
 
-/**
- * queueItems: the merged list of every project of the mapping m through
- * ctx's Cell, in mapping order, each project's rows in the server's order;
- * a deactivated project is skipped (one project read decides; a failed
- * read falls through to the list query). The rows come back marked for
- * interaction through m (one facts read). A project's failure fails the
- * whole read naming it.
- */
-export async function queueItems(ctx: OpContext, m: Plan, input: QueueInput, facts: FactsReader): Promise<WIView[]> {
+/** Preserve mapping order, omitting a project only on a positive deactivation read. */
+export async function mappedItems(ctx: WorkContext, m: Plan, input: QueueInput): Promise<cli.WIView[]> {
   const filter = queueFilter(input);
-  const items: WIView[] = [];
+  const items: cli.WIView[] = [];
   for (const p of m.projects()) {
     let deactivated = false;
     try {
@@ -215,7 +197,6 @@ export async function queueItems(ctx: OpContext, m: Plan, input: QueueInput, fac
     }
     items.push(...(l?.items ?? []));
   }
-  markNeedsInteraction(items, laneResolver(await facts(), m));
   return items;
 }
 
@@ -229,6 +210,23 @@ export const cancel: Op<{ id: string }, RawJSON | null> = (ctx, input) => ctx.hu
 // ---------------------------------------------------------------------------
 // recall
 // ---------------------------------------------------------------------------
+/**
+ * recallTypeFilter: the --type value for the wire. A plain value (exact),
+ * a trailing ".*" (prefix) or a lone "*" (all types = no filter); any
+ * other "*" placement is a typo refused loudly.
+ */
+export function recallTypeFilter(memType: string): string {
+  const bad = (): Error => new Error(`recall: --type must be a plain value (e.g. experience.debug), a trailing .* prefix (e.g. experience.*), or * for all types; got ${goQuote(memType)}`);
+  if (memType === '' || memType === '*') return '';
+  if (memType.endsWith('.*')) {
+    const prefix = memType.slice(0, -2);
+    if (prefix !== '' && !prefix.includes('*')) return memType;
+    throw bad();
+  }
+  if (memType.includes('*')) throw bad();
+  return memType;
+}
+
 
 /** recall's input: its flags. */
 export interface RecallInput {
@@ -311,7 +309,6 @@ export function checkWriterKindConsistency(raw: Uint8Array | null, want: string)
 }
 
 /** The station's memory face of a task agent (search-only). */
-const taskMemories = '/task/memories';
 
 /**
  * recall: search a project's memories (a keyword search, or browse mode
@@ -332,7 +329,7 @@ export const recall: Op<RecallInput, RawJSON | null> = async (ctx, input) => {
     raw = await ctx.hub.searchMemories({ project: input.project, q, type: memType, tags, limit, match, sort: input.sort ?? '', after: input.after ?? '', writerKind });
   } else {
     const v = new GoValues().set('q', q).set('project', input.project).set('type', memType).set('tags', tags.join(',')).set('limit', String(limit)).set('match', match);
-    raw = await callEngine(ctx.engine, 'GET', taskMemories + '/search', { query: v.encode() });
+    raw = await ctx.station(socket.getTaskMemoriesSearch, { query: v.encode() });
   }
   if (writerKind !== '') checkWriterKindConsistency(raw, writerKind);
   return raw;
@@ -405,13 +402,13 @@ const TaskMemory: GoType<{ meta?: unknown; content?: string }> = go.struct('cli.
  * memory face, anyone else from the Cell's AIHub (metadata, then the body
  * from ?format=content: two requests).
  */
-export async function readMemory(ctx: OpContext, id: string): Promise<{ meta: RawJSON | null; body: Buffer }> {
+export async function readMemory(ctx: WorkContext, id: string): Promise<{ meta: RawJSON | null; body: Buffer }> {
   if (ctx.identity.task === '') {
     const meta = await ctx.hub.getMemory(id);
     const body = await ctx.hub.getMemoryContent(id);
     return { meta, body };
   }
-  const raw = await callEngine(ctx.engine, 'GET', taskMemories + '/' + pathEscape(id));
+  const raw = await ctx.station(socket.getTaskMemoryById, { params: { id } });
   let doc;
   try {
     doc = decode(TaskMemory, bytes(raw));

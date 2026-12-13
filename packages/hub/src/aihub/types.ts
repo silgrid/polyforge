@@ -78,13 +78,6 @@ export interface WorkItemEvent {
   type?: string;
   payload?: unknown;
 }
-export const WorkItemEvent: GoType<WorkItemEvent> = go.struct('aihubclient.WorkItemEvent', () => [
-  go.field('id', go.int),
-  go.field('created_at', go.string),
-  go.field('actor', go.string, 'omitempty'),
-  go.field('type', go.string),
-  go.field('payload', go.raw),
-]);
 
 /**
  * A work-item list query (Go's WorkItemFilter): empty fields are left off,
@@ -154,13 +147,6 @@ export interface LeaseJournalEntry {
   /** the caller's non-secret cycle identifier */
   cycle?: string;
 }
-export const LeaseJournalEntry: GoType<LeaseJournalEntry> = go.struct('aihubclient.LeaseJournalEntry', () => [
-  go.field('request_id', go.string),
-  go.field('kind', go.string),
-  go.field('key', go.string),
-  go.field('work_item', go.string),
-  go.field('cycle', go.string, 'omitempty'),
-]);
 
 /** A memory search (Go's SearchMemories parameters; empty ones are left off). */
 export interface MemorySearch {

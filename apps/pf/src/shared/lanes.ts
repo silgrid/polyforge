@@ -1,3 +1,5 @@
+import { bundles } from '@polyforge/settings';
+import { socket as routes } from '@polyforge/contract';
 // lanes.ts — the station's lane facts the verbs judge work items by
 // (polyforge#286 dev.29 C2, C4, C5, C7 and C8, one copy since CDEDUP; Go:
 // internal/polyforge/cli/config_workflows.go daemonFacts, readDaemonFacts,
@@ -14,7 +16,7 @@ import { decode, go, type api, cli as wire, type GoType, wistatus } from '../../
 import { ContractVersion, contractErrorText, CodeLaneMissing, LaneSet, pinnedLane, type Lane } from '@polyforge/pf-core/workflow';
 import type { CliContext } from '../kernel/context.ts';
 import type { EngineTransport } from '../kernel/op.ts';
-import { callEngine } from '../transport/index.ts';
+import { stationClient } from '../transport/index.ts';
 
 /** daemonFacts: the part of one GET /status read the workspace and lane faces use. */
 export interface DaemonFacts {
@@ -35,7 +37,7 @@ const StatusDir: GoType<{ workflows_dir?: string }> = go.struct('cli.statusDir',
 export async function readDaemonFacts(engine: EngineTransport): Promise<DaemonFacts> {
   let raw: Buffer;
   try {
-    raw = await callEngine(engine, 'GET', '/status');
+    raw = await stationClient(engine)(routes.getStatus);
   } catch {
     return { reachable: false, workflowsDir: '' };
   }
@@ -141,6 +143,39 @@ export function missingLanes(setOf: (project: string) => LaneSet, items: readonl
 export function missingLanesText(rows: readonly LaneMissing[]): string {
   const parts = rows.map((m) => `${m.slug || m.id} (lane ${m.bundle})`);
   return `${CodeLaneMissing}: ${rows.length} queued work item(s) bound to a lane outside their workspace's lane set — a claim refuses them and they stay queued: ${parts.join(', ')}; re-bind each to a lane of the set (pf file edit <wi> --bundle <lane>) or cancel it`;
+}
+
+/**
+ * The bundle's lane as file create reads it (Go laneOfCreate's lookup,
+ * given the workflows dir and the Cell's mapping): the lane set of the
+ * project's workspace over the installed lanes; null on every unreadable
+ * shape (unknown or torn bundle, unreadable root).
+ */
+export function laneFor(workflowsDir: string, plan: Plan, project: string, bundle: string): Lane | null {
+  let ws = '';
+  try {
+    ws = plan.workspaceFor(project);
+  } catch {
+    ws = '';
+  }
+  try {
+    return bundles(LaneSet.forWorkspace(workflowsDir, ws), bundle).lanes.get(bundle) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Go laneOfCreate: the bundle's lane for the advisory and the analysis decision (a fresh station read each time, as Go). */
+export async function laneOfCreate(cli: CliContext, project: string, bundle: string): Promise<Lane | null> {
+  const dir = await cli.workflowsDir();
+  if (dir === null) return null;
+  let routed: { plan: Plan; file: string };
+  try {
+    routed = await cli.routedCellMapping();
+  } catch {
+    return null;
+  }
+  return laneFor(dir, routed.plan, project, bundle);
 }
 
 const WIList: GoType<{ items: wire.WIView[] | null }> = go.struct('cli.itemList[WIView]', () => [go.field('items', go.slice(wire.WIView))]);
