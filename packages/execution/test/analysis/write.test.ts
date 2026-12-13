@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { autoAnalysisMarker } from '../../../contract/index.ts';
 import { T, World, waitFor } from './fixtures.ts';
 
-test('W72AnalysisWriteReplacesOnlySection: the draft lands in `## 分析` with the marker; every other section is untouched', T, async () => {
+test('the draft lands in `## 分析` with the marker; every other section is untouched', T, async () => {
   const w = await new World().start();
   try {
     const id = await w.analysisTask('wi_w72_write');
@@ -24,7 +24,7 @@ test('W72AnalysisWriteReplacesOnlySection: the draft lands in `## 分析` with t
   }
 });
 
-test('W72AnalysisWriteRefusedWhenSectionTaken: a hand-written section refuses the write, the ticket unchanged', T, async () => {
+test('a hand-written analysis section refuses replacement and leaves the ticket unchanged', T, async () => {
   const w = await new World().start();
   try {
     const id = await w.analysisTask('wi_w72_taken');
@@ -39,7 +39,7 @@ test('W72AnalysisWriteRefusedWhenSectionTaken: a hand-written section refuses th
   }
 });
 
-test('W72AnalysisWriteCASRetryKeepsOwnerEdits: a stale CAS re-reads and keeps the owner edit elsewhere', T, async () => {
+test('a stale analysis CAS re-reads the ticket and preserves owner edits elsewhere', T, async () => {
   const w = await new World().start();
   try {
     const id = await w.analysisTask('wi_w72_cas');
@@ -54,7 +54,7 @@ test('W72AnalysisWriteCASRetryKeepsOwnerEdits: a stale CAS re-reads and keeps th
   }
 });
 
-test('W72NonAnalysisTaskCannotWrite: an ordinary task is refused DAEMON-403, nothing written', T, async () => {
+test('an ordinary task cannot write analysis and receives DAEMON-403', T, async () => {
   const w = await new World().start();
   try {
     w.hub.ticket('wi_w72_other', '## 背景\n\nx\n');
@@ -69,7 +69,7 @@ test('W72NonAnalysisTaskCannotWrite: an ordinary task is refused DAEMON-403, not
   }
 });
 
-test('W72AnalysisWriteRefusesSectionEndingLine: a line opening "# " or "## " is DAEMON-400, the ticket unchanged', T, async () => {
+test('a draft that opens a top-level section is refused with DAEMON-400 and leaves the ticket unchanged', T, async () => {
   const w = await new World().start();
   try {
     const id = await w.analysisTask('wi_w72_shape');
@@ -87,7 +87,7 @@ test('W72AnalysisWriteRefusesSectionEndingLine: a line opening "# " or "## " is 
   }
 });
 
-test('G6: a step token writing an analysis is refused 403 by the guard (step wording), nothing written', T, async () => {
+test('a step token writing an analysis is refused 403 by the guard (step wording), nothing written', T, async () => {
   const w = await new World().start();
   try {
     const id = await w.analysisTask('wi_g6_step');
@@ -106,7 +106,7 @@ test('G6: a step token writing an analysis is refused 403 by the guard (step wor
   }
 });
 
-test("G6: a task token never writes another ticket — the ticket is its task's, a foreign claims.wi or a finished task is refused", T, async () => {
+test("a task token never writes another ticket — the ticket is its task's, a foreign claims.wi or a finished task is refused", T, async () => {
   const w = await new World().start();
   try {
     const a = await w.analysisTask('wi_g6_a');

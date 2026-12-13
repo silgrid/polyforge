@@ -1,7 +1,7 @@
 import { record } from '../../../../packages/contract/src/index.ts';
 import { hostJson } from '@polyforge/ui/kit/browser';
 
-// The host's /api/workflow-analyses (packages/execution/src/lane-analysis.ts): the station's analysis record of one lane, as the page
+// The host's /api/workflow-analyses (apps/station/src/faces/lane-analysis.ts): the station's analysis record of one lane, as the page
 // reads it. Every count is the station's; the page only shows them.
 
 export type Usage = { input: number; cache_read: number; cache_write: number; output: number };

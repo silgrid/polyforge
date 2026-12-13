@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as stepmem from '../../memory/src/index.ts';
 import { envParamName, messageText, piSubagents } from '../../session/src/spawn/index.ts';
-import { frozenGo } from './frozengo.ts';
+import { frozenGo } from '../../../conformance/frozengo.mts';
 
 type Call = Record<string, unknown> & { op: string };
 type Answer = { out: string; on: boolean; err: string };

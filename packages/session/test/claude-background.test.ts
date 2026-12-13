@@ -1,5 +1,6 @@
 // carries: packages/session/src/claude-background.ts packages/session/src/host.ts apps/station/src/station.ts packages/session/src/tool-projection.ts
 import assert from 'node:assert/strict';
+import { GoRawJSON } from '@polyforge/kernel';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -193,8 +194,8 @@ test('a Claude background command: its output tail and its stop go through the l
   const { adapter, emit } = stubAdapter(calls);
   const host = new SessionHost(store, store.sessions.get(id)!, adapter, workspace);
   t.after(() => host.close());
-  await assert.rejects(host.backgroundOutput('shell-1'), { status: 409, extra: { ok: false, outcome: 'refused' } });
-  await assert.rejects(host.stopBackground('shell-1'), { status: 409, extra: { ok: false, outcome: 'refused' } });
+  await assert.rejects(host.backgroundOutput('shell-1'), { httpStatus: 409, extra: new GoRawJSON('{"ok":false,"outcome":"refused"}') });
+  await assert.rejects(host.stopBackground('shell-1'), { httpStatus: 409, extra: new GoRawJSON('{"ok":false,"outcome":"refused"}') });
   const events: Event[] = [];
   host.subscribe(event => events.push(event));
   host.prompt('开服务');
@@ -203,12 +204,12 @@ test('a Claude background command: its output tail and its stop go through the l
   emit({ type: 'agent_settled', aborted: false });
   // The tail only: its bytes end at the total written.
   assert.deepEqual(await host.backgroundOutput('shell-1'), { text: '第二行\n', startByte: 9000 - 10, endByte: 9000, totalBytes: 9000 });
-  await assert.rejects(host.backgroundOutput('shell-2'), { status: 502, message: /No task shell-2/ });
+  await assert.rejects(host.backgroundOutput('shell-2'), { httpStatus: 502, detail: /No task shell-2/ });
   await host.stopBackground('shell-1');
   assert.deepEqual(calls, ['output shell-1', 'output shell-2', 'stop shell-1']);
   assert.equal(events.findLast(event => event.type === 'background_task')?.status, 'stopped');
   assert.equal(host.runningBackground('shell-1'), undefined);
-  await assert.rejects(host.stopBackground('shell-1'), { status: 409 });
+  await assert.rejects(host.stopBackground('shell-1'), { httpStatus: 409 });
 });
 
 /** Starts a foreground Agent call `toolCallId` whose agent is `id`. */
@@ -225,7 +226,7 @@ test('a Claude sub-agent running in the foreground moves to the background throu
   const { adapter, emit } = stubAdapter(calls);
   const host = new SessionHost(store, store.sessions.get(id)!, adapter, workspace);
   t.after(() => host.close());
-  await assert.rejects(host.detachAgent(agentId), { status: 409, extra: { ok: false, outcome: 'refused' } });
+  await assert.rejects(host.detachAgent(agentId), { httpStatus: 409, extra: new GoRawJSON('{"ok":false,"outcome":"refused"}') });
   const events: Event[] = [];
   host.subscribe(event => events.push(event));
   host.prompt('跑长任务');
@@ -233,9 +234,9 @@ test('a Claude sub-agent running in the foreground moves to the background throu
   foregroundAgent(emit, 'toolu_fg', agentId);
   foregroundAgent(emit, 'toolu_kept', 'b1c2d3e4f5a6b7c8d');
   foregroundAgent(emit, 'toolu_lost', 'c1d2e3f4a5b6c7d8e');
-  await assert.rejects(host.detachAgent('d1e2f3a4b5c6d7e8f'), { status: 409, message: /不在前台运行/ });
-  await assert.rejects(host.detachAgent('b1c2d3e4f5a6b7c8d'), { status: 409, message: /没有把它转到后台/ });
-  await assert.rejects(host.detachAgent('c1d2e3f4a5b6c7d8e'), { status: 502, message: /did not answer/ });
+  await assert.rejects(host.detachAgent('d1e2f3a4b5c6d7e8f'), { httpStatus: 409, detail: /不在前台运行/ });
+  await assert.rejects(host.detachAgent('b1c2d3e4f5a6b7c8d'), { httpStatus: 409, detail: /没有把它转到后台/ });
+  await assert.rejects(host.detachAgent('c1d2e3f4a5b6c7d8e'), { httpStatus: 502, detail: /did not answer/ });
   await host.detachAgent(agentId);
   await delay(coalesceMs * 2);
   assert.equal(events.findLast(event => event.type === 'subagent_update' && event.toolCallId === 'toolu_fg')?.agent.background, true);
@@ -271,12 +272,12 @@ test('a Claude sub-agent\'s own session from its sidecar: prompt, words and call
   assert.deepEqual((await claudeBackgroundTranscript(sessionId, agentId, undefined, config)).context.messages, []);
   // Ids that are no path segment, a session without a transcript, a linked subagents directory: not found.
   for (const bad of ['..', '../x', '.hidden', '']) {
-    await assert.rejects(claudeBackgroundTranscript(sessionId, bad, undefined, config), { status: 404 }, bad);
+    await assert.rejects(claudeBackgroundTranscript(sessionId, bad, undefined, config), { httpStatus: 404 }, bad);
   }
-  await assert.rejects(claudeBackgroundTranscript('00000000-0000-4000-8000-000000000000', agentId, undefined, config), { status: 404 });
+  await assert.rejects(claudeBackgroundTranscript('00000000-0000-4000-8000-000000000000', agentId, undefined, config), { httpStatus: 404 });
   const other = '11111111-1111-4111-8111-111111111111';
   const otherDir = await sidecar(config, other, sidecarRows(other));
   await rm(join(otherDir), { recursive: true });
   await symlink(subagents, otherDir);
-  await assert.rejects(claudeBackgroundTranscript(other, agentId, undefined, config), { status: 404 });
+  await assert.rejects(claudeBackgroundTranscript(other, agentId, undefined, config), { httpStatus: 404 });
 });

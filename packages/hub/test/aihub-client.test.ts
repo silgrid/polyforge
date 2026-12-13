@@ -18,6 +18,7 @@ import { gzipSync } from 'node:zlib';
 import { GoRawJSON } from '../../kernel/src/index.ts';
 import { compact } from '@polyforge/contract/host';
 import { listValues, objectFields } from '../src/aihub/fields.ts';
+import { httpHub } from '../../../test/ts/http-hub.mts';
 import { AihubClient, AihubTransportError, LeaseJournal } from '../src/aihub/index.ts';
 import { canonical, privateKeyFromSeed, publicKeyRaw } from '../src/machinesign/index.ts';
 import { createPublicKey, verify as edVerify } from 'node:crypto';
@@ -147,7 +148,7 @@ function client(cfg: ClientCfg, origin: string, recorded: Recorded[]): AihubClie
     /"nonce":"([0-9a-f]{32})"/.exec(r.body.text ?? '')?.[1],
     r.headers.find(([k]) => k === 'x-pf-nonce')?.[1],
   ]).filter((x): x is string => x !== undefined);
-  const c = new AihubClient(origin + (cfg.base_path ?? ''), cfg.api_key, {
+  const c = httpHub(origin + (cfg.base_path ?? ''), cfg.api_key, {
     header,
     now: ts ? () => Number(ts) * 1000 + 250 : undefined,
     nonce: nonces.length > 0 ? () => nonces.shift() ?? 'f'.repeat(32) : undefined,
@@ -275,7 +276,7 @@ test('aihub client: a body over 32 MiB is cut at 32 MiB, as Go’s LimitReader c
   const big = Buffer.alloc((32 << 20) + 10, 0x61);
   const srv = await rawServer((s) => s.write(Buffer.concat([Buffer.from(`HTTP/1.1 200 OK\r\nContent-Type: text/markdown\r\nContent-Length: ${big.length}\r\n\r\n`), big])));
   try {
-    const got = await new AihubClient(srv.origin, 'k').getMemoryContent('m');
+    const got = await httpHub(srv.origin, 'k').getMemoryContent('m');
     assert.equal(got.length, 32 << 20);
   } finally {
     await srv.close();
@@ -286,7 +287,7 @@ test('aihub client: a gzip body is cut at 32 MiB decompressed', async () => {
   const gz = gzipSync(Buffer.alloc((32 << 20) + 5, 0x62));
   const srv = await rawServer((s) => s.write(Buffer.concat([Buffer.from(`HTTP/1.1 200 OK\r\nContent-Type: text/markdown\r\nContent-Encoding: gzip\r\nContent-Length: ${gz.length}\r\n\r\n`), gz])));
   try {
-    const got = await new AihubClient(srv.origin, 'k').getMemoryContent('m');
+    const got = await httpHub(srv.origin, 'k').getMemoryContent('m');
     assert.equal(got.length, 32 << 20);
   } finally {
     await srv.close();
@@ -296,7 +297,7 @@ test('aihub client: a gzip body is cut at 32 MiB decompressed', async () => {
 test('aihub client: the client timeout bounds the whole call (Go: Client.Timeout)', async () => {
   const srv = await rawServer(() => {});
   try {
-    const c = new AihubClient(srv.origin, 'k', { timeoutMs: 200 });
+    const c = httpHub(srv.origin, 'k', { timeoutMs: 200 });
     const t0 = Date.now();
     await assert.rejects(c.me(), (e: unknown) => e instanceof AihubTransportError && /Client\.Timeout exceeded/.test(e.message) && e.message.startsWith(`Get "${srv.origin}/api/v1/me": `));
     assert.ok(Date.now() - t0 < 5000);
@@ -309,14 +310,14 @@ test('aihub client: a refused connection is a transport error naming the call', 
   const srv = await rawServer(() => {});
   const origin = srv.origin;
   await srv.close();
-  await assert.rejects(new AihubClient(origin, 'k').cancelWorkItem('p#1'), (e: unknown) => e instanceof AihubTransportError && e.message.startsWith(`Post "${origin}/api/v1/work-items/p%231/cancel": `));
+  await assert.rejects(httpHub(origin, 'k').cancelWorkItem('p#1'), (e: unknown) => e instanceof AihubTransportError && e.message.startsWith(`Post "${origin}/api/v1/work-items/p%231/cancel": `));
 });
 
 test('aihub client: a caller’s abort ends the call', async () => {
   const srv = await rawServer(() => {});
   try {
     const ac = new AbortController();
-    const p = new AihubClient(srv.origin, 'k').doRaw('GET', '/api/v1/x', null, { signal: ac.signal });
+    const p = httpHub(srv.origin, 'k').doRaw('GET', '/api/v1/x', null, { signal: ac.signal });
     setTimeout(() => ac.abort(), 50);
     await assert.rejects(p, AihubTransportError);
   } finally {

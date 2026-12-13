@@ -1,8 +1,9 @@
 import { constants } from 'node:fs';
 import { open, readdir, realpath, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { HttpError, record, refused } from '../../../apps/station/src/http.ts';
-import type { Data } from '../../../apps/station/src/http.ts';
+import { object as record } from '@polyforge/contract';
+import { failure, refused } from './errors.ts';
+import type { Data } from './errors.ts';
 import { isPathSegment, polyforgeDataRoot, procStartTime } from './pi-extensions/common.ts';
 import { projectMessage } from './store.ts';
 import { toolArgs } from './tool-projection.ts';
@@ -17,7 +18,7 @@ const recordLimit = 64 * 1024;
 const transcriptLimit = 16 * 1024 * 1024;
 export const piTranscriptRows = 200;
 
-const notFound = () => new HttpError(404, '找不到这个后台任务。');
+const notFound = () => failure(404, '找不到这个后台任务。');
 
 async function workDir(kind: 'bg-tasks' | 'subagents', sessionId: string, taskId: string): Promise<string> {
   if (!isPathSegment(sessionId) || !isPathSegment(taskId)) throw notFound();

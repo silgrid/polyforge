@@ -15,7 +15,7 @@ import type { Adapter } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../../src/station.ts';
 import { contentType } from '@polyforge/files';
-import { later } from '../fixtures/teardown.ts';
+import { later } from '../../../../test/fixtures/teardown.ts';
 
 const T = { timeout: 30_000 };
 const password = 'www-fixture';

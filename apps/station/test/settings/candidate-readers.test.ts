@@ -1,13 +1,14 @@
-// carries: packages/settings/src/subagent-settings.ts, packages/settings/src/claude-subagent-settings.ts
+// carries: packages/settings/src/subagent-model.ts, apps/station/src/settings/subagent-settings.ts, packages/settings/src/claude-subagent-settings.ts
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { claudeEfforts } from '@polyforge/contract';
-import { claudeCandidate } from '../src/claude-subagent-settings.ts';
-import { piCandidate } from '../src/subagent-settings.ts';
+import { piCandidate } from '@polyforge/settings/service';
+import { claudeSettings } from '../../src/settings/subagent-settings.ts';
+const { claudeCandidate } = claudeSettings;
 
 type Parts = { harness: string; model: string; effort: string } | null;
-const doc = JSON.parse(readFileSync(new URL('../../../conformance/tables/candidate-vectors.json', import.meta.url), 'utf8')) as {
+const doc = JSON.parse(readFileSync(new URL('../../../../conformance/tables/candidate-vectors.json', import.meta.url), 'utf8')) as {
   cases: { input: string; loose: Parts }[];
 };
 

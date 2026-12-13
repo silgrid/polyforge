@@ -10,10 +10,11 @@ import { stripVTControlCharacters } from 'node:util';
 import { compareVersions } from '../../contract/src/index.ts';
 import { contains } from '../../settings/index.ts';
 import {
-  download, fetchBytes, linuxArch, messageOf, networkReason, passEnv, proxyKeys, reapRecorded, redactedTail, runFile, runLong, seconds,
-  StepFailure, urlCredentials,
+  download, fetchBytes, linuxArch, networkReason, passEnv, proxyKeys, reapRecorded, redactedTail, runLong, seconds,
+  urlCredentials,
 } from './tool-install.ts';
-import type { Long, Origin, Ran } from './tool-install.ts';
+import { messageOf, runFile, StepFailure, type Ran } from '@polyforge/kernel';
+import type { Long, Origin } from './tool-install.ts';
 
 // Settings → 主机 → Git 与 GitHub (sections account and gh): the host's gh and its github.com login. gh is installed on demand as the one file
 // ~/.local/bin/gh (on the image's PATH, so the browser terminal, the pf daemon and the work-item steps find the same

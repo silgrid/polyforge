@@ -4,7 +4,7 @@ import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { later } from '../../../../../apps/station/test/fixtures/teardown.ts';
+import { later } from '../../../../../test/fixtures/teardown.ts';
 
 type Context = { after(fn: () => unknown): void };
 

@@ -12,7 +12,7 @@ export {
   CandidateError,
   parseCandidate,
   normalizeCandidate,
-} from '../../../workitem/src/workflow/candidate.ts';
+} from '@polyforge/contract/host';
 
 export {
   of,

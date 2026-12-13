@@ -81,7 +81,7 @@ test('a step token may read shared rows and POST /step/call, nothing else (Go wo
   }
 });
 
-test('a step token answering keeps the #122 answer wording', T, () => {
+test('an answer from a step token names the caller and requires a human session', T, () => {
   const reg = new TokenRegistry();
   assert.equal(
     decide(reg, 'POST', '/jobs/wi_a/answer', 'Bearer ' + reg.mint(disp)),

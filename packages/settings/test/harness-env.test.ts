@@ -5,13 +5,13 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { createHarnessEnv, piVariables } from '../src/harness-env.ts';
-import { HttpError } from '../../../apps/station/src/http.ts';
+import { PfError } from '@polyforge/kernel';
 
 // Values a read must never carry: a gateway token and two of the owner's own.
 const token = 'synthetic-gateway-token-326';
 const ownValue = 'synthetic-own-value-326';
 const secretValue = 'synthetic-secret-value-326';
-const status = (expected: number) => (error: unknown) => error instanceof HttpError && error.status === expected &&
+const status = (expected: number) => (error: unknown) => error instanceof PfError && error.httpStatus === expected &&
   ![token, ownValue, secretValue].some(value => error.message.includes(value));
 const blind = (value: unknown) => assert.doesNotMatch(JSON.stringify(value), /synthetic-(?:gateway-token|own-value|secret-value)-326/);
 
