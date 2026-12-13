@@ -1840,7 +1840,18 @@ func TestWaitingJobFreesItsSlot(t *testing.T) {
 	if out, code := h.pf("", "submit", next); code != 0 {
 		t.Fatalf("submit queued job: exit %d (%q)", code, out)
 	}
-	w348WaitTerminal(t, h, def, next, 60*time.Second)
+	// Exercise slot admission immediately. The project session takes the
+	// handoff and finishes the job on the normal twenty-second wake cycle.
+	deadline := time.Now().Add(60 * time.Second)
+	for _, args := range [][]string{{"run", "start", next}, {"run", "step", next, "fix"}} {
+		if out, code := h.pf("", args...); code != 0 {
+			t.Fatalf("%v: exit %d (%q)", args, code, out)
+		}
+	}
+	w348WaitTerminal(t, h, def, next, time.Until(deadline))
+	if st := def.wiStatus(t, next); st != "done" {
+		t.Fatalf("the second work item closed %q, want done", st)
+	}
 	if job := w348WaitJobStatus(t, h, "alpha", held, "paused", 1*time.Second); job == nil {
 		t.Fatalf("the paused job disappeared")
 	}
