@@ -160,6 +160,15 @@ func (e projectWake) play(dir string) error {
 			return fmt.Errorf("unexpected handoff step %q", r.Step)
 		}
 		if r.Handoff.Status == "fail" {
+			if i == len(steps)-1 && r.Handoff.Header["back"] == "" {
+				terminal, err := terminalFailure(dir, r.Step)
+				if err != nil {
+					return err
+				}
+				if terminal {
+					return decide(r.Step+": "+r.Handoff.Body, "--fail")
+				}
+			}
 			target := r.reworkTarget(steps, i)
 			if target != "" {
 				if err := decide(r.Step+": "+r.Handoff.Body, "--rework", target); err != nil {
@@ -204,6 +213,9 @@ func (e projectWake) play(dir string) error {
 	if err != nil {
 		return err
 	}
+	if history.ownerResume && !newClaim {
+		return step(r.Step, "--resume")
+	}
 	if history.cause == "" {
 		return step(r.Step)
 	}
@@ -224,31 +236,72 @@ func (e projectWake) play(dir string) error {
 	return step(r.Step, flags...)
 }
 
+// A final failure without a return path must not implicitly repeat a side effect.
+func terminalFailure(dir, step string) (bool, error) {
+	var run struct {
+		Lane struct {
+			Header struct {
+				Steps []struct {
+					ID   string
+					Back []string
+				}
+			}
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "run.json"))
+	if err != nil {
+		return false, err
+	}
+	if err := json.Unmarshal(data, &run); err != nil {
+		return false, err
+	}
+	for _, spec := range run.Lane.Header.Steps {
+		if spec.ID == step {
+			return len(spec.Back) == 0, nil
+		}
+	}
+	return false, fmt.Errorf("missing frozen step %q", step)
+}
+
 type dispatchHistory struct {
+	ownerResume                      bool
 	cause, model, session, handedOff string
 	failures, exits, overtime        int
 }
 
 func readDispatches(dir, step string) (dispatchHistory, error) {
 	var h dispatchHistory
+	var pausedSession string
 	raw, err := os.ReadFile(filepath.Join(dir, "ledger.jsonl"))
 	if err != nil {
 		return h, err
 	}
 	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
 		var row struct {
-			Change struct{ Kind, Step, Session, Cause, Model string }
+			Change struct {
+				Kind, Step, Session, Cause, Model, Action, Why string
+				Settings                                       json.RawMessage
+			}
 		}
 		if err := json.Unmarshal([]byte(line), &row); err != nil {
 			return h, err
 		}
 		c := row.Change
 		switch c.Kind {
-		case "decision", "run.resumed":
+		case "decision":
+			pausedSession = ""
+			if c.Action == "park" && c.Why == "owner 暂停" && h.cause == "stopped" {
+				pausedSession = h.session
+			}
 			h = dispatchHistory{handedOff: h.handedOff}
+		case "run.resumed":
+			// A fresh claim carries settings and cannot resume the previous holder's session.
+			h = dispatchHistory{handedOff: h.handedOff, ownerResume: pausedSession != "" && c.Settings == nil}
+			pausedSession = ""
 		case "step.handed_off":
 			h = dispatchHistory{handedOff: c.Session}
 		case "step.started":
+			h.ownerResume = false
 			if c.Step == step {
 				h.model = c.Model
 				h.session = c.Session
