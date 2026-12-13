@@ -243,6 +243,25 @@ func TestConfigEditGovernsNextDispatch(t *testing.T) {
 	inst := newV1Install(t)
 	d := gateProject(t, inst)
 	a, b, c := fixtureHostChain[0], fixtureHostChain[1], fixtureHostChain[2]
+	// Ticket overrides require a registered Pi model, not just a workspace candidate.
+	var models []map[string]string
+	for _, candidate := range []string{a, b, c} {
+		id, ok := strings.CutPrefix(candidate, "pi:fixture-gateway/")
+		if !ok {
+			t.Fatalf("unexpected fixture candidate %q", candidate)
+		}
+		models = append(models, map[string]string{"id": id})
+	}
+	catalog, err := json.Marshal(models)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := t.TempDir()
+	w348WriteFile(t, filepath.Join(src, "auth.json"), "{}\n")
+	w348WriteFile(t, filepath.Join(src, "models.json"), fmt.Sprintf(`{"providers":{"fixture-gateway":{
+		"baseUrl":"http://127.0.0.1:1", "api":"openai-completions", "models":%s
+	}}}`, catalog))
+	d.extraArgs = append(d.extraArgs, "--operator-agent-dir", src)
 	w33Yaml(t, d.workspace, w33StepYaml(a+", "+b))
 	wi := inst.newWI(t, "Change the ticket candidates in flight", []map[string]any{
 		{"do": "envelope", "id": "fix", "ms": 12000, "crash": "before"}, w222Env("fix"), gatePass(),
