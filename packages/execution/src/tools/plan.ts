@@ -46,7 +46,7 @@ function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boolean, al
     if (key === 'scoped_command' || key === 'release_check') {
       const m = (key === 'release_check' ? /^([\w.-]+)\|([^|]+)\|(.+)$/ : /^()([^|]+)\|(.+)$/).exec(value);
       if (!m || m[2].split(',').some(g => !g)) bad = true;
-      else if (paths.some(p => m[2].split(',').some(g => matches(g, p)))) scoped.push([m[3], m[1]]);
+      else if (paths.some(p => m[2].split(',').some(g => matches(g, p)))) scoped.push([key === 'scoped_command' ? m[3].replace(/\$PF_CHANGE_BASE\b/g, repo.base) : m[3], m[1]]);
     }
     if (bad) { diagnostics.push(`invalid declaration: ${key}`); s.full = true; }
   }

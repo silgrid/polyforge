@@ -7,9 +7,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { EnvCellTargets, EnvPython } from '../../../session/src/spawn/index.ts';
-import { stepEnvVars, stepPath, type HubTarget } from '../../../session/src/runtime/proc/index.ts';
-import { hubStepEnv, commandEnv, commandPathNow, stepPathNow, type HubEnvSource } from '../../src/step/index.ts';
+import { EnvCellTargets, EnvPython } from '@polyforge/session/service';
+import { stepEnvVars, stepPath, type HubTarget } from '@polyforge/session/service';
+import { hubStepEnv, commandEnv, commandPathNow, stepPathNow, type HubEnvSource } from '../../src/step/stepenv.ts';
 
 const T = { timeout: 30_000 };
 

@@ -7,7 +7,7 @@ import { stepInput } from '../../src/request.ts';
 import { GoRawJSON } from '@polyforge/kernel';
 
 test('a dispatched recall uses the frozen project and the memory search wire format', async t => {
-  const f = new Fixture('W1', { bare: true });
+  const f = new Fixture('W1');
   t.after(() => f.cleanup());
   f.hub.handler = () => '{"items":[]}';
   const w = world(t, { format: 1, lane: 'custom', summary: 'Recall', steps: [{ id: 'work', run: 'session', brief: 'step.md' }] }, {

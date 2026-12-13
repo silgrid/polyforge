@@ -57,6 +57,11 @@ export class Guard {
       wi => this.#emit(wi, 'landing.lost', { wi }));
   }
 
+  #closed = false;
+  readonly #retries = new Set<NodeJS.Timeout>();
+  #progress?: (run: Run) => Promise<void> | void;
+  onProgress(write: (run: Run) => Promise<void> | void) { this.#progress = write; }
+
   get(wi: string): Run {
     const run = this.#runs.get(wi);
     if (!run) throw new Error(`Run not open: ${wi}`);
@@ -85,6 +90,30 @@ export class Guard {
     return this.#turn(wi, () => this.#runs.has(wi) ? this.get(wi) : this.#commit(wi, change));
   }
 
+  settings<T>(wi: string, update: (run: Run) => { settings: FrozenSettings; result: T }): Promise<T> {
+    return this.#turn(wi, async () => {
+      const { settings, result } = update(this.get(wi));
+      await this.#commit(wi, { kind: 'run.settings', settings: structuredClone(settings) });
+      return result;
+    });
+  }
+
+  withStep<T>(wi: string, session: string, fn: (run: Run) => T | Promise<T>) {
+    return this.#turn(wi, () => {
+      const run = this.get(wi);
+      if (!session || run.session !== session) throw new Error('Not the current session');
+      return fn(run);
+    });
+  }
+
+  handoff<T>(wi: string, session: string, write: (run: Run) => Promise<T>) {
+    return this.withStep(wi, session, async run => {
+      const result = await write(run);
+      await this.#commit(wi, { kind: 'step.handed_off', session });
+      return result;
+    });
+  }
+
   apply(wi: string, change: Change, expect?: Expect): Promise<Run> {
     const input = structuredClone(change);
     const cas = expect && { step: expect.step, round: expect.round };
@@ -103,6 +132,7 @@ export class Guard {
   }
 
   async #turn<T>(wi: string, fn: () => Promise<T> | T): Promise<T> {
+    if (this.#closed) throw new Error('Guard closed');
     const tail = this.#tails.get(wi) ?? Promise.resolve();
     const next = tail.then(fn, fn);
     this.#tails.set(wi, next);
@@ -132,9 +162,11 @@ export class Guard {
     this.#runs.set(wi, run);
     this.#store.snapshot(run);
     point('afterSnapshot');
-    clearTimeout(this.#timers.get(wi));
-    this.#timers.delete(wi);
-    if (run.session) this.#watch(run, timeout);
+    if (change.kind !== 'run.settings') {
+      clearTimeout(this.#timers.get(wi));
+      this.#timers.delete(wi);
+      if (run.session && !this.#closed) this.#watch(run, timeout);
+    }
     const kind = change.kind === 'decision' ? 'run.decided' : change.kind;
     this.#emit(wi, kind, { wi, seq: run.seq, status: run.status, step: run.step, round: run.round,
       ...('cause' in change && { cause: change.cause }) });
@@ -143,6 +175,7 @@ export class Guard {
     if (run.status !== 'active' || (change.kind === 'tool.done' && change.tool === 'merge')) {
       await this.landing.leave(wi);
     }
+    await this.#progress?.(this.get(wi));
     return this.get(wi);
   }
 
@@ -155,7 +188,7 @@ export class Guard {
         this.#options.crashpoint?.('afterStop', wi, 'step.overtime');
         await this.#commit(wi, { kind: 'step.overtime', session: session! });
       }).catch(() => {
-        if (this.#timers.get(wi) === timer) this.#watch(run, 1000);
+        if (!this.#closed && this.#timers.get(wi) === timer) this.#watch(run, 1000);
       });
     }, ms).unref();
     this.#timers.set(wi, timer);
@@ -166,9 +199,27 @@ export class Guard {
     const { wi, step, round } = prev;
     const comment = { wi, step, round, ledgerSeq: seq, decision: structuredClone(change) };
     const submit = () => {
-      void this.#options.pendingwrites.enqueue(comment).catch(() => setTimeout(submit, 5000).unref());
+      void this.#options.pendingwrites.enqueue(comment).catch(() => {
+        if (this.#closed) return;
+        const timer = setTimeout(() => { this.#retries.delete(timer); submit(); }, 5000).unref();
+        this.#retries.add(timer);
+      });
     };
     submit();
+  }
+
+  async close() {
+    this.#closed = true;
+    await Promise.allSettled(this.#tails.values());
+    for (const timer of this.#timers.values()) clearTimeout(timer);
+    for (const timer of this.#retries) clearTimeout(timer);
+    this.#timers.clear();
+    this.#retries.clear();
+    await Promise.all(this.list().map(async ({ wi, session }) => {
+      this.slots.release('job', `${this.#options.hub}/${wi}`);
+      if (session) await this.#options.stop(wi, session);
+      await this.landing.leave(wi);
+    }));
   }
 
   async recover(): Promise<void> {
@@ -184,6 +235,7 @@ export class Guard {
         if (!run) return;
         this.#store.snapshot(run);
         this.#runs.set(wi, run);
+        await this.#progress?.(this.get(wi));
         if (run.status !== 'active') return;
         if (run.session) {
           await this.#options.stop(wi, run.session);

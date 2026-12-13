@@ -16,7 +16,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { GitignoreContent, DirRepos } from '../../src/capsule/index.ts';
+import { GitignoreContent, DirRepos } from '../../src/gitops/layout.ts';
 import { lock, type Opts } from '../../src/gitops/index.ts';
 import assert from 'node:assert/strict';
 

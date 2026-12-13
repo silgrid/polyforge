@@ -11,7 +11,7 @@
 
 import { dirname, join, resolve } from 'node:path';
 import { DefaultProfile, deployEnvFileName } from '@polyforge/hub';
-import * as config from '../../../settings/src/index.ts';
+import * as config from '@polyforge/settings';
 import { stepEnv, stepPath, type HubTarget, type StepEnv } from '@polyforge/session/service';
 
 /** What a Cell's step environment is derived from (Go: the *Daemon fields stepEnv reads). */

@@ -11,7 +11,7 @@ import type { ToolInputs, ToolOptions, ToolPrincipal } from './index.ts';
 
 export type ProjectSettings = Pick<Project, 'models' | 'step'>;
 export type Claim = {
-  project: string; lane: string; pin?: LanePin; settings: ProjectSettings; seq?: number; content?: string;
+  project: string; lane: string; slug?: string; pin?: LanePin; settings: ProjectSettings; seq?: number; content?: string;
   repos: { name: string; source: string; target: string; branch?: string; adopt?: string; wip?: string }[];
 };
 type Issued = { env: Record<string, string>; revoke(): void; bind?(session: string): void };
@@ -107,7 +107,8 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
         const { header, pin } = await options.snapshot(claim.lane, join(dir, 'lane'), claim.pin);
         if (claim.content !== undefined) writeFileSync(join(dir, 'work-item.md'), claim.content);
         const scene = await materialize(dir, wi, claim, header, signal);
-        frozen = { lane: { project: claim.project, header, lane_pin: pin, ...scene }, settings: claim.settings };
+        const context = await options.stepServices?.prepare?.(wi, scene.childrenBranch);
+        frozen = { lane: { project: claim.project, header, lane_pin: pin, ...scene, ...context }, settings: claim.settings };
         writeFileSync(file + '.tmp', JSON.stringify(frozen), { flush: true });
         renameSync(file + '.tmp', file);
       }
@@ -150,7 +151,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     const cwd = join(root, wi);
     const lane = join(cwd, 'lane');
     const read = (name: string) => readFileSync(join(lane, name), 'utf8');
-    const text = [`${wi} · ${step}@${run.round + 1}`, read('LANE.md'), read(spec.brief), `Handoffs: ${join(cwd, 'handoff.md')}`, note].filter(Boolean).join('\n\n');
+    const text = [`${wi} · ${step}@${run.round + 1}`, read('LANE.md'), read(spec.brief), frozenLane(run.lane).memory, frozenLane(run.lane).childrenBranch && 'Children: runtime-state/children.json', await options.inject?.(run, step), `Handoffs: ${join(cwd, 'handoff.md')}`, note].filter(Boolean).join('\n\n');
     const settings = (run.settings as ProjectSettings).step?.[step];
     const params = Object.entries({ ...header.params, ...settings?.params }).map(([k, v]) => [`PF_PARAM_${k.toUpperCase()}`, v]);
     if (resume && model !== undefined) throw new Error('Cannot set --model on --resume');
@@ -170,7 +171,8 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
       id = session.id;
       dispatch.bind?.(id);
       issued.set(id, dispatch);
-      const active = await guard.apply(wi, { kind: 'step.started', step, session: id }, run);
+      const selected = resume && last?.kind === 'step.started' ? last.model : model ?? (settings?.models ?? (run.settings as ProjectSettings).models)?.[0];
+      const active = await guard.apply(wi, { kind: 'step.started', step, session: id, ...(selected && { model: selected }) }, run);
       if (resume) await options.mailbox?.resume(id);
       await sessions.deliver(p, { id, text }, signal);
       return { session: id, step, round: active.round };

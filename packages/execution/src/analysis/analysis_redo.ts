@@ -22,13 +22,12 @@
 import { randomBytes } from 'node:crypto';
 import { ERROR_CODES, formatTime, type api, wistatus } from '@polyforge/contract/host';
 import { asPfError } from '@polyforge/kernel';
-import { requiresAcceptance } from '@polyforge/pf-core/workflow';
 import { AnalysisRedoPrefix, analysisRedoRequestID, dropPlanReviewSection, prepareAnalysisRedo } from '../index.ts';
 import { analysisUnconfirmed } from '../../../contract/index.ts';
 import { diagnosticString as quoted } from '@polyforge/kernel';
 import { requestText, trimSpace } from '../request.ts';
-import { terminal } from '../../../session/src/task/index.ts';
-import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
+import { terminal } from '@polyforge/session/service';
+import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, answerErrorOf, type RouteRequest } from '@polyforge/contract/host';
 import { answerState, contentOf } from './analysis_queue.ts';
 import type { AnalysisFace } from './face.ts';

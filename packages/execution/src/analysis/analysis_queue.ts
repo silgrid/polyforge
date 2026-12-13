@@ -25,13 +25,13 @@ import { readFile, rename } from 'node:fs/promises';
 import { writeAsync, PfError, asPfError } from '@polyforge/kernel';
 import { requestText, trimSpace } from '../request.ts';
 import { ERROR_CODES, compact, encodeDocument, formatTime, indent, type api, wistatus } from '@polyforge/contract/host';
-import { conciseRule, taskProhibitedActions } from '../../../session/src/harness/index.ts';
-import { requiresAcceptance, type Lane } from '@polyforge/pf-core/workflow';
+import { conciseRule, taskProhibitedActions } from '@polyforge/session/service';
+import type { LaneHeader as Lane } from '@polyforge/contract';
 import { analysisItemCount } from '../index.ts';
 import { analysisUnconfirmed, hasAnalysis } from '../../../contract/index.ts';
-import { ErrClosed, ErrLimit, ErrorCancelled, ErrorTransientCapped, StateCapped, StateCompleted, StateFailed, StateInterrupted, type Task } from '../../../session/src/task/index.ts';
-import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
-import { shuttingDownText } from '../resources/index.ts';
+import { ErrClosed, ErrLimit, ErrorCancelled, ErrorTransientCapped, StateCapped, StateCompleted, StateFailed, StateInterrupted, type TaskRecord as Task } from '@polyforge/session/service';
+import type { EngineResponse } from '@polyforge/contract/host';
+const shuttingDownText = 'daemon is shutting down (DAEMON-410)';
 import { answerError, answerJSON, type RouteRequest } from '@polyforge/contract/host';
 import { analysisComponentsSection } from './analysis_components.ts';
 import { headClonesSection, prepareHeadClones } from './head_clone.ts';
@@ -340,14 +340,12 @@ export function lanesSection(face: AnalysisFace, project: string): string {
   } catch {
     lanes = [];
   }
-  lanes = lanes.filter((l) => l.requiresAcceptance());
+  lanes = lanes.filter((l) => l.acceptance !== 'none');
   if (lanes.length === 0) return '';
   const rows = lanes.map((l) => {
     const f = l.fits;
-    const fits = f === null ? '无（适用条件只看描述）'
-      : [f.confPaths !== '' ? `改动只落在各仓库用 ${f.confPaths} 声明的路径里` : '', (f.paths?.length ?? 0) > 0 ? `改动路径匹配 ${f.paths!.join('、')}` : '',
-        f.maxFiles > 0 ? `最多 ${f.maxFiles} 个文件` : ''].filter((x) => x !== '').join('；');
-    return `- \`${l.name}\`：${l.description}\n  适用条件（fits）：${fits}`;
+    const fits = f ? `改动只落在各仓库用 ${f.conf_paths} 声明的路径里` : '无（适用条件只看描述）';
+    return `- \`${l.lane}\`：${l.summary}\n  适用条件（fits）：${fits}`;
   });
   return '# 可用车道\n\n第 9 项的「建议车道」从这里挑一条：\n\n' + rows.join('\n') + '\n';
 }

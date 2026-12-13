@@ -1,48 +1,15 @@
-// stepmem.ts — the step agent's memory face behind `pf step recall`, `pf step memory show` and `pf step remember`
-// (polyforge#286 dev.29 E1; Go: internal/polyforge/daemon/stepmem.go). stepcall.ts serves each as a /step/call verb
-// through the forwarders below. A step agent holds no AIHub credential: the station forwards with the Cell's own
-// client. The work item — and with it the project — comes from the caller's token (its dispatch's claims), never
-// from the request or the caller's environment; Go's peerStepOrigin (the UDS peer's process tree) is gone with the
-// token (plan-arch §3).
-//
-// Reach: a step agent cannot reach the read-only web console or the browse mode. The station proxies no /web/ route
-// to an agent, a step process holds no AIHub key, and the search forwarder below forwards only q/type/tags/limit/
-// match plus the job's project — a cursor or a sort value a caller may send is dropped, and the empty-q browse
-// shape is refused before anything is forwarded.
-
-import * as capsule from '../capsule/index.ts';
 import { diagnosticString as quoted } from '@polyforge/kernel';
 import { trimSpace } from '../request.ts';
 import { hubFields, pathSegment, queryText } from './hub-data.ts';
-import * as stepmem from '../../../memory/src/index.ts';
+import * as stepmem from '@polyforge/memory';
 import { byteText, GoRawJSON } from '@polyforge/kernel';
 import { ERROR_CODES, encodeDocument } from '@polyforge/contract/host';
 import { PfError, asPfError } from '@polyforge/kernel';
 import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, answerErrorOf, answerJSON, type RouteRequest } from '@polyforge/contract/host';
-import { readCapsuleExecution } from './lanegraph.ts';
 import type { StepHubContext, StepHub, StepJob } from './types.ts';
 
 /** Go's refusal of a caller that is no step (peerStepOrigin's notStep). */
-export const notStep = 'serves step agents only (the caller is no step process of this daemon)';
-
-/**
- * Go stepCaller: the request's step job, or the refusal. The caller is the dispatch its step token names; a user
- * (no token) or task identity is refused DAEMON-403, a dispatch whose work item has no live job on the routed Cell
- * DAEMON-404.
- */
-export function stepCaller(path: string, req: Pick<RouteRequest, 'identity'>, cell: StepHubContext | null): { j: StepJob } | { answer: EngineResponse } {
-  const id = req.identity;
-  if (id.kind !== 'step') return { answer: answerError(ERROR_CODES.ErrDaemonForbidden, path + ': ' + notStep) };
-  const c = id.claims;
-  const ji = cell?.info(c.wi) ?? null;
-  if (ji === null || ji.project === '') {
-    return { answer: answerError(ERROR_CODES.ErrDaemonNotFound, 'work item ' + c.wi + ' of the calling step is not running on this daemon') };
-  }
-  return { j: { wi: ji.workItem, slug: ji.slug, project: ji.project, step: c.step, attempt: c.spawnN, capsuleDir: ji.capsuleDir } };
-}
-
-/** The Cell's AIHub client, or the error a call without one answers. */
 export function hubOf(cell: StepHubContext): StepHub {
   if (cell.hub === null) throw new Error('this Cell has no AIHub client');
   return cell.hub;
@@ -148,14 +115,7 @@ export async function stepRememberAs(cell: StepHubContext, j: StepJob, req: Step
   const key = cell.apiKey();
   if (why === '' && key !== '' && (title + content).includes(key)) why = "the memory carries the daemon's credential value";
   if (why !== '') return answerError(ERROR_CODES.ErrMemBadInput, why);
-  const [model, trusted] = stepWriterModel(await readCapsuleExecution(j.capsuleDir), j.step, j.attempt);
-  if (!trusted) {
-    return answerError(
-      ERROR_CODES.ErrDaemonBadInput,
-      `a step memory is stamped with its own dispatch's model, and work item ${j.wi}'s execution record does not name the calling dispatch (step ${quoted(j.step)}, attempt ${j.attempt}) as its current one; nothing was stored`,
-    );
-  }
-  // Q4's 可空约定: a trusted dispatch whose candidate is empty stores a null model, never an invented one.
+  const model = j.model;
   const body = {
     project: j.project,
     work_item_id: j.wi,
@@ -200,18 +160,4 @@ export async function stepRememberAs(cell: StepHubContext, j: StepJob, req: Step
     }
   }
   return answerRawJSON(stored);
-}
-
-/**
- * Go stepWriterModel: the model of the calling dispatch from the capsule's execution record. The record's own
- * step_start wrote the candidate BEFORE the dispatch's agent ran and cleared the ordinal when the dispatch settled,
- * so a record that still names the caller's spawn (dispatch == attempt) on an in-progress step proves the model of
- * THIS dispatch. trusted false — the record absent or torn, the step missing or settled, the ordinal naming another
- * dispatch — refuses the write; trusted with an empty candidate stores a null model.
- */
-export function stepWriterModel(ex: capsule.Execution | null, step: string, attempt: number): [model: string, trusted: boolean] {
-  if (ex === null) return ['', false];
-  const st = ex.steps?.[step] ?? null;
-  if (st === null || st.status !== capsule.StepInProgress || BigInt(st.dispatch ?? 0) !== BigInt(attempt)) return ['', false];
-  return [st.candidate ?? '', true];
 }
