@@ -7,11 +7,12 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { TestContext } from 'node:test';
-import { createMemoryReader, createMemoryRoute } from '../src/memory.ts';
-import { serveRoute, stubScope, unregistered } from '../../../apps/station/test/data-routes.ts';
+import { createMemoryReader } from '@polyforge/memory/host';
+import { memorySource } from '../../src/faces/items.ts';
+import { serveItems } from './items-fixture.ts';
+import { stubScope, unregistered } from '../data-routes.ts';
 import { offlinePf, pfConcurrency } from '@polyforge/contract/host';
-import { fakeStation, ok, refuse } from '../../../apps/station/test/station-fake.ts';
-import type { FakeReply, FakeRequest } from '../../../apps/station/test/station-fake.ts';
+import { fakeStation, ok, refuse, type FakeReply, type FakeRequest } from '../station-fake.ts';
 
 const invalid = { ok: false, reason: 'invalid' };
 const unavailable = { ok: false, reason: 'unavailable' };
@@ -66,7 +67,7 @@ async function fixture(t: TestContext) {
   station.hub('GET', '/api/v1/projects/{p}', answer('projects', body => ok(body)));
   const scope = { profile: 'cell-1', project: 'polyforge', cwd };
   return {
-    root, scope, station, reader: createMemoryReader(station.pf),
+    root, scope, station, reader: createMemoryReader(memorySource(station.pf)),
     replies: async (next: Record<string, Reply>) => { replies = next; },
     /** The AIHub reads made: `<profile> <path>?<query>`. */
     calls: async () => station.seen.map(line => line.replace(/^([^|]*)\|GET \/aihub/, '$1 ')),
@@ -180,7 +181,7 @@ test('refusals and answers of another shape return only unavailable', async t =>
     await replies({ recall: reply });
     assert.deepEqual(await reader.list(scope), unavailable);
   }
-  assert.deepEqual(await createMemoryReader(offlinePf()).list(scope), unavailable);
+  assert.deepEqual(await createMemoryReader(memorySource(offlinePf())).list(scope), unavailable);
 });
 
 test('an AIHub that never answers ends at the reader\'s time limit', { timeout: 10000 }, async t => {
@@ -200,7 +201,7 @@ async function routeFixture(t: TestContext, readable = true) {
     { workspace: b, profile: 'cell-2', project: 'docs' },
   ];
   const { scope, state } = stubScope(readable ? pairs : undefined, [a, b]);
-  const route = await serveRoute(t, createMemoryRoute(f.station.pf, scope));
+  const route = await serveItems(t, f.station.pf, f.root, scope);
   return { ...f, ...route, a, b, pairs, state };
 }
 
@@ -267,7 +268,7 @@ test('an unreadable recall is reported with the Pair, and a logout during the re
   assert.equal((await pending).status, 401);
 });
 
-test('a memory read that ends while its pf reads wait for a slot runs none of them later (B9)', async t => {
+test('a memory read that ends while its pf reads wait for a slot runs none of them later', async t => {
   const f = await routeFixture(t);
   await f.replies({ recall: json({ items: [row] }), projects: json({ id: row.project_id, name: 'polyforge' }), memory: json(row) });
   // Every service-wide pf slot busy for about 1.5 s.

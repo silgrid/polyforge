@@ -20,8 +20,6 @@ cycle	hub	packages/hub/test/cells/machine.test.ts	workspace	packages/workspace/s
 cycle	hub	packages/hub/test/host-aihub.test.ts	workspace	packages/workspace/src/workspaces.ts
 cycle	session	packages/session/src/adapters/claude.ts	files	packages/files/src/preview.ts
 cycle	session	packages/session/src/adapters/pi.ts	files	packages/files/src/preview.ts
-cycle	session	packages/session/src/harness/harness.ts	workitem	packages/workitem/src/workflow/candidate.ts
-cycle	session	packages/session/src/harness/index.ts	workitem	packages/workitem/src/workflow/candidate.ts
 cycle	session	packages/session/src/store.ts	files	packages/files/src/images.ts
 cycle	workflow	packages/pf-core/src/workflow/load.ts	workitem	packages/workitem/src/workflow/candidate.ts
 cycle	workflow	packages/pf-core/src/workflow/registry.ts	workitem	packages/workitem/src/workflow/candidate.ts
@@ -29,8 +27,6 @@ cycle	workflow	packages/pf-core/test/workflow-funcs.test.ts	workitem	packages/wo
 cycle	workitem	packages/workitem/src/jobs/sessionclaim.ts	workflow	packages/pf-core/src/workflow/index.ts
 cycle	workitem	packages/workitem/src/verbs/file/create.ts	workflow	packages/pf-core/src/workflow/index.ts
 cycle	workitem	packages/workitem/src/verbs/file/ops.ts	workflow	packages/pf-core/src/workflow/index.ts
-cycle	workitem	packages/workitem/test/candidate-readers.test.ts	session	packages/session/src/adapters/claude-subagents.ts
-cycle	workitem	packages/workitem/test/candidate-readers.test.ts	session	packages/session/src/pi-extensions/subagents/agent-files.ts
 cycle	workspace	packages/workspace/src/workspaces.ts	hub	packages/hub/src/cells.ts
 cycle	workspace	packages/workspace/src/workspaces.ts	hub	packages/hub/src/host-aihub.ts
 deep	apps/desktop/test/connection-resume.test.ts	packages/session/src/adapters/types.ts
@@ -1042,14 +1038,8 @@ deep	packages/workitem/src/verbs/file/ops.ts	packages/pf-core/src/workflow/index
 deep	packages/workitem/src/verbs/file/release.ts	packages/host/src/release/index.ts
 deep	packages/workitem/src/verbs/file/release.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/workitem/src/verbs/queue/ops.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/workitem/src/work-items.ts	packages/execution/src/run-view.ts
 deep	packages/workitem/src/workflow/analysisfacts.ts	packages/pf-core/src/gostd/text.ts
 deep	packages/workitem/src/workflow/candidate.ts	packages/pf-core/src/gostd/text.ts
-deep	packages/workitem/test/candidate-readers.test.ts	packages/execution/src/butler.ts
-deep	packages/workitem/test/candidate-readers.test.ts	packages/session/src/adapters/claude-subagents.ts
-deep	packages/workitem/test/candidate-readers.test.ts	packages/session/src/pi-extensions/subagents/agent-files.ts
-deep	packages/workitem/test/candidate-readers.test.ts	packages/settings/src/claude-subagent-settings.ts
-deep	packages/workitem/test/candidate-readers.test.ts	packages/settings/src/subagent-settings.ts
 deep	packages/workspace/src/config/mapping.ts	packages/pf-core/src/gostd/filepath.ts
 deep	packages/workspace/src/config/mapping.ts	packages/pf-core/src/gostd/text.ts
 deep	packages/workspace/src/config/mapping.ts	packages/settings/src/config/env.ts
@@ -1164,7 +1154,6 @@ edge	execution	packages/execution/src/resources/hostslots.ts	gostd	packages/pf-c
 edge	execution	packages/execution/src/resources/landing.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/src/resources/landingcache.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/src/resources/modes.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	execution	packages/execution/src/run-view.ts	apps	apps/station/src/http.ts
 edge	execution	packages/execution/src/runtime/scene/adopt.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/src/runtime/scene/epicchildren.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/src/runtime/scene/goutil.ts	gostd	packages/pf-core/src/gostd/index.ts
@@ -1480,10 +1469,6 @@ edge	kernel	packages/kernel/test/errors.test.ts	settings	packages/settings/src/c
 edge	kernel	packages/kernel/test/exec.test.ts	settings	packages/settings/src/config/python.ts
 edge	kernel	packages/kernel/test/yaml-leaf.test.ts	gostd	packages/pf-core/src/gostd/duration.ts
 edge	kernel	packages/kernel/test/yaml-leaf.test.ts	gostd	packages/pf-core/src/gostd/strconv.ts
-edge	memory	packages/memory/src/memory.ts	apps	apps/pf/src/kernel/index.ts
-edge	memory	packages/memory/src/memory.ts	apps	apps/pf/src/verbs/file/index.ts
-edge	memory	packages/memory/src/memory.ts	apps	apps/pf/src/verbs/queue/index.ts
-edge	memory	packages/memory/src/memory.ts	apps	apps/station/src/http.ts
 edge	memory	packages/memory/src/runtime/state/memorypolicy.ts	execution	packages/execution/src/capsule/index.ts
 edge	memory	packages/memory/src/runtime/state/memorypolicy.ts	execution	packages/pf-engine/src/runtime/state/core.ts
 edge	memory	packages/memory/src/runtime/state/memorypolicy.ts	execution	packages/pf-engine/src/runtime/state/info.ts
@@ -1492,9 +1477,6 @@ edge	memory	packages/memory/src/runtime/state/recall.ts	execution	packages/pf-en
 edge	memory	packages/memory/src/runtime/state/recall.ts	execution	packages/pf-engine/src/runtime/state/state.ts
 edge	memory	packages/memory/src/runtime/state/recall.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	memory	packages/memory/src/stepmem/index.ts	gostd	packages/pf-core/src/gostd/text.ts
-edge	memory	packages/memory/test/host-memory.test.ts	apps	apps/station/src/event-stream.ts
-edge	memory	packages/memory/test/memory.test.ts	apps	apps/station/test/data-routes.ts
-edge	memory	packages/memory/test/memory.test.ts	apps	apps/station/test/station-fake.ts
 edge	messaging	packages/messaging/src/jobs/answer.ts	apps	apps/pf/src/kernel/index.ts
 edge	messaging	packages/messaging/src/jobs/answer.ts	execution	packages/execution/src/capsule/index.ts
 edge	messaging	packages/messaging/src/jobs/answer.ts	execution	packages/execution/src/resources/index.ts
@@ -1785,10 +1767,6 @@ edge	workflow	packages/pf-core/test/workflow-golden.test.ts	gostd	packages/pf-co
 edge	workflow	packages/pf-core/test/workflow/dump.ts	gostd	packages/pf-core/src/gostd/filepath.ts
 edge	workflow	packages/pf-core/test/workflow/dump.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	workflow	packages/pf-core/test/workflow/registry-render.ts	gostd	packages/pf-core/src/gostd/text.ts
-edge	workitem	packages/workitem/src/dashboard.ts	apps	apps/pf/src/kernel/index.ts
-edge	workitem	packages/workitem/src/dashboard.ts	apps	apps/pf/src/verbs/exec/index.ts
-edge	workitem	packages/workitem/src/dashboard.ts	apps	apps/pf/src/verbs/watch/index.ts
-edge	workitem	packages/workitem/src/dashboard.ts	apps	apps/station/src/http.ts
 edge	workitem	packages/workitem/src/jobs/sessionclaim.ts	execution	packages/pf-engine/src/runtime/core/index.ts
 edge	workitem	packages/workitem/src/jobs/sessionclaim.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	workitem	packages/workitem/src/jobs/sessionclaim.ts	workflow	packages/pf-core/src/workflow/index.ts
@@ -1840,24 +1818,8 @@ edge	workitem	packages/workitem/src/verbs/queue/ops.ts	apps	apps/pf/src/shared/m
 edge	workitem	packages/workitem/src/verbs/queue/ops.ts	apps	apps/pf/src/transport/index.ts
 edge	workitem	packages/workitem/src/verbs/queue/ops.ts	apps	apps/pf/src/verbs/queue/render.ts
 edge	workitem	packages/workitem/src/verbs/queue/ops.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	workitem	packages/workitem/src/work-items.ts	apps	apps/pf/src/kernel/index.ts
-edge	workitem	packages/workitem/src/work-items.ts	apps	apps/pf/src/verbs/exec/index.ts
-edge	workitem	packages/workitem/src/work-items.ts	apps	apps/pf/src/verbs/file/index.ts
-edge	workitem	packages/workitem/src/work-items.ts	apps	apps/pf/src/verbs/watch/index.ts
-edge	workitem	packages/workitem/src/work-items.ts	apps	apps/pf/src/verbs/workflows/index.ts
-edge	workitem	packages/workitem/src/work-items.ts	apps	apps/station/src/http.ts
-edge	workitem	packages/workitem/src/work-items.ts	execution	packages/execution/src/run-view.ts
 edge	workitem	packages/workitem/src/workflow/analysisfacts.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	workitem	packages/workitem/src/workflow/candidate.ts	gostd	packages/pf-core/src/gostd/text.ts
-edge	workitem	packages/workitem/test/candidate-readers.test.ts	execution	packages/execution/src/butler.ts
-edge	workitem	packages/workitem/test/candidate-readers.test.ts	session	packages/session/src/adapters/claude-subagents.ts
-edge	workitem	packages/workitem/test/candidate-readers.test.ts	session	packages/session/src/pi-extensions/subagents/agent-files.ts
-edge	workitem	packages/workitem/test/candidate-readers.test.ts	settings	packages/settings/src/claude-subagent-settings.ts
-edge	workitem	packages/workitem/test/candidate-readers.test.ts	settings	packages/settings/src/subagent-settings.ts
-edge	workitem	packages/workitem/test/dashboard.test.ts	apps	apps/station/test/data-routes.ts
-edge	workitem	packages/workitem/test/dashboard.test.ts	apps	apps/station/test/station-fake.ts
-edge	workitem	packages/workitem/test/work-items-station.ts	apps	apps/station/test/station-fake.ts
-edge	workitem	packages/workitem/test/work-items.test.ts	apps	apps/station/test/data-routes.ts
 edge	workspace	packages/workspace/src/config/mapping.ts	gostd	packages/pf-core/src/gostd/filepath.ts
 edge	workspace	packages/workspace/src/config/mapping.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	workspace	packages/workspace/src/config/wsyaml.ts	gostd	packages/pf-core/src/gostd/filepath.ts
@@ -1963,7 +1925,6 @@ http	packages/identity/test/devices-web.test.ts	node:http
 http	packages/identity/test/devices.test.ts	node:http
 http	packages/identity/test/origins.test.ts	node:http
 http	packages/identity/test/session-cookie-ports.test.ts	node:http
-http	packages/memory/test/host-memory.test.ts	node:http
 http	packages/pf-station/test/engine/w72.test.ts	node:http
 http	packages/session/src/adapters/claude.native.test.ts	node:http
 http	packages/session/src/adapters/pi.native.test.ts	node:http
@@ -2356,7 +2317,6 @@ name	packages/identity/test/devices-web.test.ts	"'a paired phone never gets a �
 name	packages/identity/test/devices.test.ts	"'only a host-key session creates a ticket (A4); a new ticket replaces the session\\'s last one; at most 4 live; cancel drops it'"
 name	packages/identity/test/devices.test.ts	"'rotating the host key revokes every device (A3), also if the old key returns'"
 name	packages/identity/test/token.test.ts	"'no bearer is no face: an absent or empty header resolves to null (E0 decides the user face)'"
-name	packages/memory/test/memory.test.ts	"'a memory read that ends while its pf reads wait for a slot runs none of them later (B9)'"
 name	packages/messaging/test/jobs/answer.test.ts	"'TestAnswerFromStepProcessIsRefused (G6): a step token is refused with #122\\'s wording, never delivered'"
 name	packages/messaging/test/jobs/answer.test.ts	"'the answerer is the body\\'s answered_by alone: an answer without X-PF-User applies, the header never names it (dev.30 D11)'"
 name	packages/pf-core/test/gostd-vectors.test.ts	"'c0: strconv.Quote and time.Duration parse/print'"
@@ -2456,17 +2416,6 @@ name	packages/settings/test/config-edit.test.ts	"'key model: classes and schemas
 name	packages/settings/test/config-edit.test.ts	"'summarize.* are unknown keys (the summarize lane is cut, dev.30 D4)'"
 name	packages/settings/test/config-load.test.ts	"'a [summarize] table is accepted and ignored (the summarize lane is cut, dev.30 D4): its values are never read'"
 name	packages/settings/test/settings-service.test.ts	"'a write whose request ends while its pf write waits for a slot writes nothing (B9)'"
-name	packages/workitem/test/dashboard.test.ts	"'B10: a Row carries reporter and assignee; a job a host reports carries its live summary, one on a silent machine says so'"
-name	packages/workitem/test/dashboard.test.ts	"'B5: the queue wait is the nearest-rank p50 and p95 of now − updated_at over the executable queued work items'"
-name	packages/workitem/test/dashboard.test.ts	"'B6: an AIHub before dev.31 does not echo mine: 只看我的 says it is too old and shows nothing; 运维视角 still reads'"
-name	packages/workitem/test/dashboard.test.ts	"'B6: 只看我的 is the AIHub\\'s own filter (mine=any) on every status, queued too; the host keeps what it answers'"
-name	packages/workitem/test/dashboard.test.ts	"'B6: 只看我的 pages at the AIHub: 25 a page, its cursor passed through as is; never a host cursor or a host cap'"
-name	packages/workitem/test/dashboard.test.ts	"'B7: a count read stops at 200 work items and names its status capped (the page shows 200+)'"
-name	packages/workitem/test/dashboard.test.ts	"'B7: 执行 asks AIHub for one page: status, bundle, after and limit=25, no project; the cursor goes through unchanged'"
-name	packages/workitem/test/work-items.test.ts	"'a Cell\\'s ops status read in flight is shared; a request after it settled reads anew, so a job claimed meanwhile shows (B9)'"
-name	packages/workitem/test/work-items.test.ts	"'a Cell\\'s ops status read in flight longer than its window is not shared (B9)'"
-name	packages/workitem/test/work-items.test.ts	"'a list request that ends while its pf reads wait for a slot runs none of them later (R5-27)'"
-name	packages/workitem/test/work-items.test.ts	"'a request that shares a Cell\\'s ops status read gets its answer when the request that started the read ends first (B9)'"
 name	packages/workspace/test/config-wsyaml.test.ts	"'a retired root section is refused by key and line, Go\\'s LegacyReason without the deleted `pf config migrate` pointer (C8-3)'"
 name	packages/workspace/test/jobs/overrides-retired-tier.test.ts	"'W316: a queued work item refuses the model chain without offering a tier; its view names no tier'"
 name	packages/workspace/test/jobs/overrides-retired-tier.test.ts	"'W316: a tier or clear_tier write is an unknown field, refused before anything is recorded'"
