@@ -337,6 +337,11 @@ func newDriveEnv() *driveEnv {
 		resumed:    hasSessionArg(),
 		transcript: transcriptPathOf(entry),
 	}
+	// Pi reopens its native file by session id, without a resume switch.
+	if !d.resumed && claudeArg("--session-dir") != "" {
+		info, err := os.Stat(d.transcript)
+		d.resumed = err == nil && info.Mode().IsRegular() && info.Size() > 0
+	}
 	if pl.byStep() {
 		n := stepDispatchN(wi, entry)
 		act := pl.stepAction(entry.Step, n)
