@@ -8,7 +8,8 @@
 // PrintDefaults' exact layout. parseCommandArgs is cli.go's interleaving
 // of flags and positionals.
 
-import { formatDuration, goQuote, parseBool, parseDuration, parseInt } from '@polyforge/pf-core/gostd';
+import { diagnosticString } from '@polyforge/kernel';
+import { durationNs, durationText } from './duration.ts';
 
 /** The set's output sink (Go: io.Writer). */
 export interface Writer {
@@ -63,9 +64,8 @@ class BoolValue implements Value, Ref<boolean> {
     return this.value ? 'true' : 'false';
   }
   set(s: string): void {
-    const v = parseBool(s);
-    this.value = v ?? false;
-    if (v === null) throw new Error(errParse);
+    this.value = /^(?:1|t|T|TRUE|True|true)$/.test(s);
+    if (!this.value && !/^(?:0|f|F|FALSE|False|false)$/.test(s)) throw new Error(errParse);
   }
   isBoolFlag(): boolean {
     return true;
@@ -99,10 +99,18 @@ abstract class IntValue implements Value {
     return this.v.toString();
   }
   set(s: string): void {
-    const r = parseInt(s, 0, 64);
-    this.v = r.v;
-    if (r.err === 'syntax') throw new Error(errParse);
-    if (r.err === 'range') throw new Error(errRange);
+    const unsigned = s.replace(/^[+-]/, '');
+    // A leading zero is octal. A separator is also allowed immediately after a radix prefix.
+    if (!/^(?:0x_?[\da-f](?:_?[\da-f])*|0b_?[01](?:_?[01])*|0o?_?[0-7](?:_?[0-7])*|0|[1-9](?:_?\d)*)$/i.test(unsigned)) {
+      this.v = 0n;
+      throw new Error(errParse);
+    }
+    const digits = unsigned.replaceAll('_', '').replace(/^0(?=\d)/, '0o');
+    this.v = BigInt(digits) * (s.startsWith('-') ? -1n : 1n);
+    if (BigInt.asIntN(64, this.v) !== this.v) {
+      this.v = this.v < 0n ? -(1n << 63n) : (1n << 63n) - 1n;
+      throw new Error(errRange);
+    }
   }
 }
 
@@ -132,10 +140,10 @@ class DurationValue implements Value, Ref<number> {
     return Number(this.#ns) / 1e6;
   }
   string(): string {
-    return formatDuration(this.#ns);
+    return durationText(this.#ns);
   }
   set(s: string): void {
-    const ns = parseDuration(s);
+    const ns = durationNs(s);
     this.#ns = ns ?? 0n;
     if (ns === null) throw new Error(errParse);
   }
@@ -251,7 +259,7 @@ export class FlagSet {
         try {
           flag.value.set(value);
         } catch (e) {
-          throw this.#fail(`invalid boolean value ${goQuote(value)} for -${name}: ${(e as Error).message}`);
+          throw this.#fail(`invalid boolean value ${diagnosticString(value)} for -${name}: ${(e as Error).message}`);
         }
       } else {
         try {
@@ -270,7 +278,7 @@ export class FlagSet {
       try {
         flag.value.set(value);
       } catch (e) {
-        throw this.#fail(`invalid value ${goQuote(value)} for flag -${name}: ${(e as Error).message}`);
+        throw this.#fail(`invalid value ${diagnosticString(value)} for flag -${name}: ${(e as Error).message}`);
       }
     }
     this.#actual.set(name, flag);
@@ -316,7 +324,7 @@ export class FlagSet {
       b += usage.replaceAll('\n', '\n    \t');
       const zero = flag.kind === 'value' ? (flag.zeroString ?? '') : ZERO[flag.kind];
       if (flag.defValue !== zero) {
-        b += flag.kind === 'string' ? ` (default ${goQuote(flag.defValue)})` : ` (default ${flag.defValue})`;
+        b += flag.kind === 'string' ? ` (default ${diagnosticString(flag.defValue)})` : ` (default ${flag.defValue})`;
       }
       this.output.write(b + '\n');
     });
@@ -436,9 +444,7 @@ export class KVList implements Value {
   }
   set(s: string): void {
     const eq = s.indexOf('=');
-    if (eq <= 0) throw new Error(`expected key=value, got ${goQuote(s)}`);
+    if (eq <= 0) throw new Error(`expected key=value, got ${diagnosticString(s)}`);
     this.items.push({ key: s.slice(0, eq), value: s.slice(eq + 1) });
   }
 }
-
-export { goQuote };

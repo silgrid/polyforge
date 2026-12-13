@@ -4,7 +4,8 @@
 // other verbs share too (display name, waiting-for text, readValueOrStdin,
 // laneOf) is src/shared since CDEDUP.
 
-import { decode, type GoType } from '@polyforge/contract/host';
+import { cli, decode, encodeDocument, OrderedObject, parseOrdered } from '@polyforge/contract/host';
+import { GoRawJSON } from '@polyforge/kernel';
 import type { RawJSON } from '../kernel/op.ts';
 import { displayName } from './wi.ts';
 
@@ -18,13 +19,58 @@ export function text(raw: Uint8Array | null | undefined): string {
  * zero struct ({}) when the body does not decode (Go's partial fill on a
  * type mismatch is not reproduced: a mismatched body reads as empty).
  */
-export function decodeLoose<T>(t: GoType<T>, raw: Uint8Array | null | undefined): Partial<T> {
+export function decodeLoose<T>(read: (source: string) => T, raw: Uint8Array | null | undefined): Partial<T> {
   try {
-    const v = decode(t, text(raw));
+    const v = read(text(raw));
     return (v ?? {}) as Partial<T>;
   } catch {
     return {};
   }
+}
+
+// The claim and memory replies embed JSON that must not be re-encoded. The contract
+// parser validates the document and reads names; only top-level value spans are needed.
+export function rawMembers(source: string): Record<string, GoRawJSON> {
+  const doc = parseOrdered(source);
+  if (doc === null) return {};
+  if (!(doc instanceof OrderedObject)) throw new Error('expected a JSON object');
+  const result: Record<string, GoRawJSON> = Object.create(null);
+  let depth = 0, start = 0, member = 0;
+  for (const { 0: token, index } of source.matchAll(/"(?:[^"\\]|\\.)*"|[{}[\],:]/g)) {
+    if (depth === 1 && token === ':') start = index + 1;
+    if (depth === 1 && (token === ',' || token === '}') && start) {
+      const [key] = doc.entries[member++]!;
+      result[key] = new GoRawJSON(source.slice(start, index).trim());
+    }
+    if (token === '[' || token === '{') depth++;
+    if (token === ']' || token === '}') depth--;
+  }
+  return result;
+}
+
+export function replyFields(source: string): Record<string, unknown> {
+  const doc = parseOrdered(source);
+  if (doc === null) return {};
+  if (!(doc instanceof OrderedObject)) throw new Error('expected a JSON object');
+  return Object.fromEntries(doc.entries.map(([key, value]) => [key.toLowerCase(), value]));
+}
+
+export function replyString(value: unknown): string | undefined {
+  if (value == null) return undefined;
+  if (typeof value !== 'string') throw new Error('json: cannot unmarshal ' + (Array.isArray(value) ? 'array' : typeof value) + ' into Go value of kind string');
+  return value;
+}
+
+export function replyCount(value: unknown): bigint | number | undefined {
+  if (value == null) return undefined;
+  if ((typeof value === 'bigint' || typeof value === 'number' && Number.isInteger(value)) && BigInt.asIntN(64, BigInt(value)) === BigInt(value)) return value;
+  throw new Error('expected a signed integer');
+}
+
+export function workItems(source: string): cli.WIView[] {
+  const items = replyFields(source).items ?? [];
+  if (!Array.isArray(items)) throw new Error('expected work items');
+  return items.map(item => decode(cli.WIView, encodeDocument(item)));
 }
 
 /** A top-level JSON object of raw (null when raw is not one): the `_ = json.Unmarshal(raw, &struct{...})` reads of single fields. */

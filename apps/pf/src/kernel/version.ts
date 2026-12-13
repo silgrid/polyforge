@@ -4,7 +4,7 @@
 // build (scripts/build.mjs) defines __PF_VERSION__/__PF_COMMIT__; from
 // source they are "dev" and "".
 
-import { marshal, go, cli as cliTypes } from '../../../../packages/contract/index.ts';
+import { encodeDocument, OrderedObject, type cli as cliTypes } from '../../../../packages/contract/index.ts';
 import { ContractVersion, MinContractVersion } from '@polyforge/pf-core/workflow';
 import type { Verb } from './command.ts';
 
@@ -16,16 +16,13 @@ export const capabilities: readonly string[] = ['cells-v1', 'config-host-cell-v1
 /** The workflow contracts this build loads (`pf --json version`, GET /status). */
 export const contractRange: cliTypes.ContractRange = { min: MinContractVersion, max: ContractVersion };
 
-const VersionLine = go.struct<{ version: string; commit?: string; capabilities: readonly string[] | null; contract: cliTypes.ContractRange }>('cli.versionLine', () => [
-  go.field('version', go.string),
-  go.field('commit', go.string, 'omitempty'),
-  go.field('capabilities', go.slice(go.string)),
-  go.field('contract', cliTypes.ContractRange),
-]);
 
 /** `pf --json version`: {"version","commit"?,"capabilities","contract":{"min","max"}} (no newline). */
 export function versionJSON(): string {
-  return marshal(VersionLine, { version, commit, capabilities: [...capabilities], contract: contractRange });
+  return encodeDocument(new OrderedObject([
+    ['version', version], ['commit', commit || undefined], ['capabilities', capabilities],
+    ['contract', new OrderedObject([['min', contractRange.min], ['max', contractRange.max]])],
+  ]));
 }
 
 /** `pf version` (verbs_version.go): NoConfigLoad, no flags, no face touched. */

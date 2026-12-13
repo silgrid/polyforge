@@ -8,7 +8,7 @@
 // verbs are C2's (cancel), C5's (pause) and C6's (watch).
 
 import { api } from '../../../../packages/contract/index.ts';
-import { pathEscape } from '@polyforge/pf-core/gostd';
+import { escapeWorkItemRef } from '@polyforge/hub';
 import { commands, VerbMissingError, type Command, type Verb } from '../../src/kernel/index.ts';
 import { finishAs, finishLine } from '../../src/render/index.ts';
 import { callEngine } from '../../src/transport/index.ts';
@@ -30,7 +30,7 @@ const pause: Verb = {
   async run(cli, _fs, args) {
     if (args.length !== 1) throw new Error('pause: expected exactly one work item id');
     cli.bindRef(args[0]!);
-    const raw = await callEngine(await cli.engine(), 'POST', `/jobs/${pathEscape(args[0]!)}/pause`);
+    const raw = await callEngine(await cli.engine(), 'POST', `/jobs/${escapeWorkItemRef(args[0]!)}/pause`);
     let slug = '';
     try {
       slug = (JSON.parse(raw.toString()) as { slug?: string }).slug ?? '';
@@ -50,7 +50,7 @@ const watch: Verb = {
   async run(cli, fs, args) {
     if (args.length !== 1 || !fs.changed('once')) throw new VerbMissingError('watch');
     cli.bindRef(args[0]!);
-    await callEngine(await cli.engine(), 'GET', `/jobs/${pathEscape(args[0]!)}/watch`, { query: 'after=0' });
+    await callEngine(await cli.engine(), 'GET', `/jobs/${escapeWorkItemRef(args[0]!)}/watch`, { query: 'after=0' });
     // a 2xx snapshot: its renderer is C6's
     throw new VerbMissingError('watch');
   },

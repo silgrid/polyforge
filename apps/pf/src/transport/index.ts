@@ -9,11 +9,12 @@
 
 import { AihubClient, decodeAnswer, type HubTransport } from '@polyforge/hub';
 import { GoRawJSON } from '../../../../packages/kernel/src/index.ts';
-import { api, decode, go, marshal } from '../../../../packages/contract/index.ts';
+import { api, decode, encodeDocument, trimSpace } from '@polyforge/contract/host';
 import { asPfError, PfError } from '@polyforge/kernel';
 import type { EngineTransport, RawJSON } from '../kernel/op.ts';
 import { client } from '@polyforge/contract';
-import { goQuote, GoValues, pathEscape, trimSpace } from '@polyforge/pf-core/gostd';
+import { diagnosticString } from '@polyforge/kernel';
+import { escapeWorkItemRef } from '@polyforge/hub';
 
 import { DialError, udsExchange } from './uds.ts';
 
@@ -110,14 +111,14 @@ export function udsTransport(opts: UdsOptions): EngineTransport {
 
 /** The socket uses path-segment escaping, including literal plus signs and escaped parentheses. */
 export function stationClient(engine: EngineTransport) {
-  return client(({ method, path, body, signal }) => callEngine(engine, method, path, { body, signal }), pathEscape);
+  return client(({ method, path, body, signal }) => callEngine(engine, method, path, { body, signal }), escapeWorkItemRef);
 }
 
 /** callEngine's options (Go: do's query, body, header). */
 export interface CallOptions {
   /** the encoded query, without "?" ("" = none) */
   query?: string;
-  /** a JSON body (marshalled with Go's encoding/json rules: GoTyped/OrderedObject keep their order, a plain object is a map); undefined/null = none */
+  /** Ordered documents retain field order; plain object keys are sorted. Null or undefined means no body. */
   body?: unknown;
   header?: Readonly<Record<string, string>>;
   signal?: AbortSignal;
@@ -134,7 +135,7 @@ export async function callEngine(engine: EngineTransport, method: string, path: 
   const headers: Record<string, string> = {};
   let payload: Buffer | null = null;
   if (opts.body !== undefined && opts.body !== null) {
-    payload = Buffer.from(marshal(go.any, opts.body), 'utf8');
+    payload = Buffer.from(encodeDocument(opts.body), 'utf8');
     headers['Content-Type'] = 'application/json';
   }
   Object.assign(headers, opts.header ?? {});
@@ -143,7 +144,7 @@ export async function callEngine(engine: EngineTransport, method: string, path: 
     res = await engine.request({ method, path: target, headers, body: payload, signal: opts.signal });
   } catch (e) {
     if (e instanceof PfError) throw e;
-    throw new RequestError(`${goOp(method)} ${goQuote(`http://${engineHost}${target}`)}: ${(e as Error).message}`, { cause: e });
+    throw new RequestError(`${goOp(method)} ${diagnosticString(`http://${engineHost}${target}`)}: ${(e as Error).message}`, { cause: e });
   }
   if (res.status < 200 || res.status > 299) throw parseWireError(res.status, res.body);
   const b = res.body;
@@ -209,7 +210,7 @@ export function newProxyClient(socket: string, profile: string, opts: { token?: 
 
 
 export function watchQuery(fields: Record<string, string>): string {
-  const query = new GoValues();
-  for (const [key, value] of Object.entries(fields)) query.set(key, value);
-  return query.encode();
+  const query = new URLSearchParams(fields);
+  query.sort();
+  return query.toString().replaceAll('%7E', '~').replaceAll('*', '%2A');
 }

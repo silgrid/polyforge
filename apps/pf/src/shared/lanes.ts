@@ -12,10 +12,11 @@ import { proxyClient, type DoctorRun, type Row } from '@polyforge/host';
 import { errorText } from '@polyforge/kernel';
 
 import type { Plan } from '../../../../packages/workspace/src/index.ts';
-import { decode, go, type api, cli as wire, type GoType, wistatus } from '../../../../packages/contract/index.ts';
+import { type api, type cli as wire, wistatus } from '../../../../packages/contract/index.ts';
 import { ContractVersion, contractErrorText, CodeLaneMissing, LaneSet, pinnedLane, type Lane } from '@polyforge/pf-core/workflow';
 import type { CliContext } from '../kernel/context.ts';
 import type { EngineTransport } from '../kernel/op.ts';
+import { objectOf, stringField, workItems } from './response.ts';
 import { stationClient } from '../transport/index.ts';
 
 /** daemonFacts: the part of one GET /status read the workspace and lane faces use. */
@@ -27,7 +28,6 @@ export interface DaemonFacts {
 /** A read of the facts (one GET /status per call; nothing is cached, as in Go). */
 export type FactsReader = () => Promise<DaemonFacts>;
 
-const StatusDir: GoType<{ workflows_dir?: string }> = go.struct('cli.statusDir', () => [go.field('workflows_dir', go.string)]);
 
 /**
  * readDaemonFacts: one GET /status over engine — Go's ctx.configDaemon():
@@ -41,12 +41,7 @@ export async function readDaemonFacts(engine: EngineTransport): Promise<DaemonFa
   } catch {
     return { reachable: false, workflowsDir: '' };
   }
-  let dir = '';
-  try {
-    dir = decode(StatusDir, raw.toString('utf8'))?.workflows_dir ?? '';
-  } catch {
-    // _ = json.Unmarshal(raw, &st): an unreadable body names no dir
-  }
+  const dir = stringField(objectOf(raw), 'workflows_dir');
   return { reachable: true, workflowsDir: dir };
 }
 
@@ -119,12 +114,6 @@ export interface LaneMissing {
   bundle: string;
   code: string;
 }
-export const LaneMissing: GoType<LaneMissing> = go.struct<LaneMissing>('cli.laneMissing', () => [
-  go.field('id', go.string),
-  go.field('slug', go.string, 'omitempty'),
-  go.field('bundle', go.string),
-  go.field('code', go.string),
-]);
 
 /** missingLanes: the items in preparation (draft, needs_owner, ready) bound to a lane their project's set (setOf) does not carry, in id order; null when none. */
 export function missingLanes(setOf: (project: string) => LaneSet, items: readonly Partial<wire.WIView>[]): LaneMissing[] | null {
@@ -178,7 +167,6 @@ export async function laneOfCreate(cli: CliContext, project: string, bundle: str
   return laneFor(dir, routed.plan, project, bundle);
 }
 
-const WIList: GoType<{ items: wire.WIView[] | null }> = go.struct('cli.itemList[WIView]', () => [go.field('items', go.slice(wire.WIView))]);
 
 /** Go workflowLanesCheck: the row. */
 export async function workflowLanesCheck(r: DoctorRun): Promise<Row> {
@@ -236,8 +224,7 @@ export async function workflowLanesCheck(r: DoctorRun): Promise<Row> {
     try {
       for (const st of wistatus.PrepStatuses) {
         const raw = await client.listWorkItemsRaw(p, st, 0);
-        const l = decode(WIList, (raw ?? Buffer.from('null')).toString('utf8'));
-        items.push(...(l?.items ?? []));
+        items.push(...workItems(raw?.toString('utf8') ?? 'null'));
       }
     } catch (err) {
       unread.push(`${p} (${errorText(err)})`);

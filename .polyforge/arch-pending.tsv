@@ -2,16 +2,8 @@ cycle	workflow	packages/pf-core/src/workflow/load.ts	workitem	packages/workitem/
 cycle	workflow	packages/pf-core/src/workflow/registry.ts	workitem	packages/workitem/src/workflow/candidate.ts
 cycle	workflow	packages/pf-core/test/workflow-funcs.test.ts	workitem	packages/workitem/src/workflow/candidate.ts
 cycle	workitem	packages/workitem/src/jobs/sessionclaim.ts	workflow	packages/pf-core/src/workflow/index.ts
-deep	apps/pf/src/kernel/command.ts	packages/pf-core/src/gostd/index.ts
-deep	apps/pf/src/kernel/flag.ts	packages/pf-core/src/gostd/index.ts
-deep	apps/pf/src/kernel/run.ts	packages/pf-core/src/gostd/index.ts
-deep	apps/pf/src/kernel/stepctx.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/kernel/version.ts	packages/pf-core/src/workflow/index.ts
-deep	apps/pf/src/render/index.ts	packages/pf-core/src/gostd/index.ts
-deep	apps/pf/src/shared/input.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/shared/lanes.ts	packages/pf-core/src/workflow/index.ts
-deep	apps/pf/src/transport/index.ts	packages/pf-core/src/gostd/index.ts
-deep	apps/pf/src/transport/uds.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/config/cas.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/config/cell.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/config/common.ts	packages/pf-core/src/gostd/index.ts
@@ -21,18 +13,9 @@ deep	apps/pf/src/verbs/config/scope.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/config/view.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/config/yaml.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/config/yaml.ts	packages/pf-core/src/workflow/index.ts
-deep	apps/pf/src/verbs/doctor/verb.ts	packages/pf-core/src/gostd/index.ts
-deep	apps/pf/src/verbs/exec/verbs_daemon.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/exec/verbs_daemon.ts	packages/pf-core/src/workflow/index.ts
-deep	apps/pf/src/verbs/exec/verbs_override.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/exec/verbs_params.ts	packages/pf-core/src/gostd/index.ts
-deep	apps/pf/src/verbs/exec/verbs_task.ts	packages/pf-core/src/gostd/index.ts
-deep	apps/pf/src/verbs/file/cli.ts	packages/pf-core/src/gostd/index.ts
-deep	apps/pf/src/verbs/queue/index.ts	packages/pf-core/src/gostd/index.ts
-deep	apps/pf/src/verbs/queue/render.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/queue/render.ts	packages/pf-core/src/workflow/index.ts
-deep	apps/pf/src/verbs/step/verbs_step.ts	packages/pf-core/src/gostd/index.ts
-deep	apps/pf/src/verbs/watch/render.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/workflows/check.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/workflows/check.ts	packages/pf-core/src/workflow/index.ts
 deep	apps/pf/src/verbs/workflows/check.ts	packages/pf-engine/src/simulate/index.ts
@@ -47,8 +30,6 @@ deep	apps/pf/src/verbs/workflows/simulate.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/workflows/simulate.ts	packages/pf-core/src/workflow/index.ts
 deep	apps/pf/src/verbs/workflows/simulate.ts	packages/pf-engine/src/simulate/index.ts
 deep	apps/pf/src/verbs/workflows/validate.ts	packages/pf-core/src/workflow/index.ts
-deep	apps/pf/test/kernel/flag.test.ts	packages/pf-core/src/gostd/index.ts
-deep	apps/pf/test/kernel/probes.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/test/verbs-config/helpers.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/test/verbs-config/helpers.ts	packages/pf-core/src/workflow/index.ts
 deep	apps/pf/test/verbs-config/xval.test.ts	packages/pf-core/src/gostd/index.ts

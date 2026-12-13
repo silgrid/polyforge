@@ -1,10 +1,12 @@
-import { api, go, marshal, type GoType } from '@polyforge/contract/host';
+import { decode, api, encodeDocument, marshal, OrderedObject } from '@polyforge/contract/host';
 import { WrappedError } from '@polyforge/kernel';
 import { parseCommandArgs, StringList, subFlags, type CliContext, type Verb } from '../../kernel/index.ts';
 
-import { finish, finishAs, finishLine, printTable } from '../../render/index.ts';
+import { finish, finishRead, finishLine, printTable } from '../../render/index.ts';
 import { msgAck, msgContacts, msgConversations, msgGroupAdd, msgGroupCreate, msgGroupDelete, msgGroupLeave, msgMembers, msgMessages, msgSend, msgShow } from '@polyforge/hub';
-import { goQuote, type Writer } from '../../kernel/flag.ts';
+import { diagnosticString } from '@polyforge/kernel';
+import type { Writer } from '../../kernel/flag.ts';
+import { padRunes } from '../../render/index.ts';
 
 const actions = 'send|list|members|group|ack|show|contacts';
 
@@ -35,7 +37,7 @@ const msgVerb: Verb = {
         if (to.value !== '' && conv.value !== '') throw new Error('msg send: --to and --conversation are exclusive');
         if (left.length !== 0 || (to.value === '' && conv.value === '') || text.value === '') throw new Error('msg send: --to (or --conversation) and --text are required');
         const raw = await msgSend(await cli.opContext(), { to: to.value, conversation_id: conv.value, text: text.value, about_wi: about.value, reply_to: replyTo.value });
-        finishAs(cli, raw, api.Message, (m) => {
+        finishRead(cli, raw, source => decode(api.Message, source), (m) => {
           if (conv.value !== '') cli.stdout.write(`sent ${m.id ?? ''} to conversation ${m.conversation_id ?? ''}\n`);
           else cli.stdout.write(`sent ${m.id ?? ''} to ${to.value} (conversation ${m.conversation_id ?? ''})\n`);
         });
@@ -44,7 +46,7 @@ const msgVerb: Verb = {
       case 'members': {
         if (rest.length !== 1) throw new Error('msg members: expected exactly one conversation id');
         const raw = await msgMembers(await cli.opContext(), { conversation: rest[0]! });
-        finishAs(cli, raw, api.Conversation, (c) => renderMembers(cli.stdout, c));
+        finishRead(cli, raw, source => decode(api.Conversation, source), (c) => renderMembers(cli.stdout, c));
         return;
       }
       case 'group':
@@ -60,11 +62,11 @@ const msgVerb: Verb = {
         if (conv.value !== '') {
           // every cursor and the page size go out exactly as typed (Go int64/int: never through a JS number)
           const raw = await msgMessages(await cli.opContext(), { conversation: conv.value, after: after.value, before: before.value, limit: limit.big });
-          finishAs(cli, raw, api.MessagePage, (p) => renderMessages(cli.stdout, p.messages));
+          finishRead(cli, raw, source => decode(api.MessagePage, source), (p) => renderMessages(cli.stdout, p.messages));
           return;
         }
         const raw = await msgConversations(await cli.opContext());
-        finishAs(cli, raw, api.ConversationsAnswer, (l) => renderConversations(cli.stdout, l.conversations));
+        finishRead(cli, raw, source => decode(api.ConversationsAnswer, source), (l) => renderConversations(cli.stdout, l.conversations));
         return;
       }
       case 'ack': {
@@ -81,7 +83,7 @@ const msgVerb: Verb = {
       case 'show': {
         if (rest.length !== 1) throw new Error('msg show: expected exactly one message id');
         const raw = await msgShow(await cli.opContext(), { id: rest[0]! });
-        finishAs(cli, raw, api.Message, (m) => renderMessages(cli.stdout, [m]));
+        finishRead(cli, raw, source => decode(api.Message, source), (m) => renderMessages(cli.stdout, [m]));
         return;
       }
       case 'contacts': {
@@ -90,7 +92,7 @@ const msgVerb: Verb = {
         if (cells !== null && cells.length > 1) return contactsAcrossCells(cli, cells);
         const { plan } = await cli.routedCellMapping();
         const raw = Buffer.from(marshal(api.ProjectMemberContacts, await msgContacts(await cli.opContext(), { projects: plan.projects() })));
-        finishAs(cli, raw, api.ProjectMemberContacts, (a) => {
+        finishRead(cli, raw, source => decode(api.ProjectMemberContacts, source), (a) => {
           let b = '';
           for (const c of a.contacts ?? []) b += `${c.id ?? ''}  ${msgText(c.display_name)}\n`;
           cli.stdout.write(b);
@@ -118,7 +120,7 @@ async function msgGroup(cli: CliContext, args: string[]): Promise<void> {
       const left = parseCommandArgs(f, rest);
       if (left.length !== 0 || name.value === '' || members.items.length === 0) throw new Error('msg group create: --name and at least one --member are required');
       const raw = await msgGroupCreate(await cli.opContext(), { name: name.value, members: members.items });
-      finishAs(cli, raw, api.Conversation, (c) => cli.stdout.write(`created group ${c.id ?? ''} ${goQuote(msgText(c.name))} with ${(c.members ?? []).length} member(s)\n`));
+      finishRead(cli, raw, source => decode(api.Conversation, source), (c) => cli.stdout.write(`created group ${c.id ?? ''} ${diagnosticString(msgText(c.name))} with ${(c.members ?? []).length} member(s)\n`));
       return;
     }
     case 'add': {
@@ -128,7 +130,7 @@ async function msgGroup(cli: CliContext, args: string[]): Promise<void> {
       const left = parseCommandArgs(f, rest);
       if (left.length !== 1 || members.items.length === 0) throw new Error('msg group add: expected one conversation id and at least one --member');
       const raw = await msgGroupAdd(await cli.opContext(), { conversation: left[0]!, members: members.items });
-      finishAs(cli, raw, api.Conversation, (c) => cli.stdout.write(`group ${c.id ?? ''} now has ${(c.members ?? []).length} member(s)\n`));
+      finishRead(cli, raw, source => decode(api.Conversation, source), (c) => cli.stdout.write(`group ${c.id ?? ''} now has ${(c.members ?? []).length} member(s)\n`));
       return;
     }
     case 'leave': {
@@ -151,15 +153,6 @@ interface CellContact {
   display_name: string;
   cell: string;
 }
-/** Go's cellContact (api.ProjectMemberContact embedded, then cell) in its {contacts} document. */
-const CellContacts: GoType<{ contacts: CellContact[] }> = go.struct('cli.cellContacts', () => [
-  go.field('contacts', go.slice(go.struct<CellContact>('cli.cellContact', () => [
-    go.field('id', go.string),
-    go.field('display_name', go.string),
-    go.field('cell', go.string),
-  ]))),
-]);
-
 /**
  * In a shared directory, read each candidate Cell's contacts through its own
  * connection (a user id is one Hub's, so the same id in two Cells is two
@@ -179,7 +172,9 @@ async function contactsAcrossCells(cli: CliContext, cells: readonly string[]): P
       doc.contacts.push({ id: c.id, display_name: c.display_name, cell: profile });
     }
   }
-  const raw = Buffer.from(marshal(CellContacts, doc));
+  const raw = Buffer.from(encodeDocument({ contacts: doc.contacts.map(c => new OrderedObject([
+    ['id', c.id ?? ''], ['display_name', c.display_name ?? ''], ['cell', c.cell],
+  ])) }));
   finish(cli, raw, () => printTable(cli.stdout, ['CELL', 'ID', 'NAME'], doc.contacts.map((c) => [c.cell, c.id, msgText(c.display_name)])));
 }
 
@@ -212,15 +207,15 @@ export function renderConversations(w: Writer, convs: readonly api.Conversation[
   const cs = convs ?? [];
   let b = `${cs.length} conversation(s)\n`;
   for (const c of cs) {
-    const group = c.kind === 'group' ? ` name=${goQuote(msgText(c.name))}` : '';
-    b += `  ${pad(c.id ?? '', 20)} ${pad(c.kind ?? '', 6)} last=${String(c.last_seq ?? 0)} unread=${String(c.unread ?? 0)} members=${list(c.members)}${group}\n`;
+    const group = c.kind === 'group' ? ` name=${diagnosticString(msgText(c.name))}` : '';
+    b += `  ${padRunes(c.id ?? '', 20)} ${padRunes(c.kind ?? '', 6)} last=${String(c.last_seq ?? 0)} unread=${String(c.unread ?? 0)} members=${list(c.members)}${group}\n`;
   }
   w.write(b);
 }
 
 /** renderMembers: one conversation's header, then one "<id>  <display name>" line per member; a group's creator is marked. */
 export function renderMembers(w: Writer, c: api.Conversation): void {
-  const title = c.kind === 'group' ? `group ${goQuote(msgText(c.name))}` : (c.kind ?? '');
+  const title = c.kind === 'group' ? `group ${diagnosticString(msgText(c.name))}` : (c.kind ?? '');
   const members = c.members ?? [];
   const names = c.member_names ?? {};
   const nameOf = (id: string): string =>
@@ -241,8 +236,4 @@ export function renderMessages(w: Writer, msgs: readonly api.Message[] | null | 
     b += `#${String(m.seq ?? 0)} ${m.id ?? ''} ${m.sender_id ?? ''}->${m.conversation_id ?? ''}${anchor}: ${msgText(m.text)}\n`;
   }
   w.write(b);
-}
-
-function pad(text: string, width: number): string {
-  return text + ' '.repeat(Math.max(0, width - [...text].length));
 }

@@ -1,4 +1,4 @@
-import { cli, go, type GoType } from '../../../../contract/index.ts';
+import type { cli } from '@polyforge/contract/host';
 
 /**
  * One part of a row a reader may act on alone: a tool the row probed or resolved. subject names where it was judged
@@ -12,13 +12,6 @@ export interface DoctorCheckItem {
   detail?: string;
   hint?: string;
 }
-export const DoctorCheckItem: GoType<DoctorCheckItem> = go.struct('cli.doctorCheckItem', () => [
-  go.field('subject', go.string, 'omitempty'),
-  go.field('name', go.string),
-  go.field('status', go.string),
-  go.field('detail', go.string, 'omitempty'),
-  go.field('hint', go.string, 'omitempty'),
-]);
 
 /** One check row: status is pass | fail | skip | warn; cell names the Cell a Cell-level row examined ("" / absent = a Host-level row); items its parts (absent = none). */
 export interface DoctorCheck {
@@ -28,13 +21,6 @@ export interface DoctorCheck {
   cell?: string;
   items?: DoctorCheckItem[];
 }
-export const DoctorCheck: GoType<DoctorCheck> = go.struct('cli.doctorCheck', () => [
-  go.field('name', go.string),
-  go.field('status', go.string),
-  go.field('detail', go.string),
-  go.field('cell', go.string, 'omitempty'),
-  go.field('items', go.slice(DoctorCheckItem), 'omitempty'),
-]);
 
 /** One Cell's entry of the --json `cells` object (doctor_harnesses.go doctorCellHarnesses). */
 export interface DoctorCellHarnesses {
@@ -42,11 +28,6 @@ export interface DoctorCellHarnesses {
   execution_disabled?: string;
   probe_error?: string;
 }
-export const DoctorCellHarnesses: GoType<DoctorCellHarnesses> = go.struct('cli.doctorCellHarnesses', () => [
-  go.field('harnesses', go.map(cli.HarnessStatus), 'omitempty'),
-  go.field('execution_disabled', go.string, 'omitempty'),
-  go.field('probe_error', go.string, 'omitempty'),
-]);
 
 /** The --json document (verbs_doctor.go doctorReport; its unexported sections never marshal). */
 export interface DoctorReport {
@@ -54,11 +35,6 @@ export interface DoctorReport {
   checks: DoctorCheck[] | null;
   cells?: Record<string, DoctorCellHarnesses> | null;
 }
-export const DoctorReport: GoType<DoctorReport> = go.struct('cli.doctorReport', () => [
-  go.field('ok', go.bool),
-  go.field('checks', go.slice(DoctorCheck)),
-  go.field('cells', go.map(DoctorCellHarnesses), 'omitempty'),
-]);
 
 /** One named Cell's block of the human output: its header facts and its Cell-level rows. */
 export interface DoctorSection {

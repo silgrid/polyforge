@@ -19,7 +19,7 @@ export function onOff(b: boolean | undefined): string {
   return b ? 'on' : 'off';
 }
 
-/** A Go int from the wire (go.int decodes to number or bigint). */
+/** Wire integers outside the safe number range keep their full precision. */
 const n = (v: number | bigint | null | undefined): number => Number(v ?? 0);
 
 /**

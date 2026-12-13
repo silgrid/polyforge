@@ -5,7 +5,7 @@
 // A decoded field the body left out is undefined here where Go has its zero
 // value; every reader below treats the two alike.
 
-import { api, cli, go, type GoType } from '../../../../../packages/contract/index.ts';
+import type { api, cli } from '../../../../../packages/contract/index.ts';
 import type { Writer } from '../../kernel/flag.ts';
 import { nullable, orDash } from '../../render/index.ts';
 import { leaseKeysText, leaseProjectionLine, waitingSplit, waitingText } from '../../shared/wi.ts';
@@ -17,22 +17,26 @@ export interface DepEdge {
   slug?: string;
   status?: string;
 }
-const DepEdge: GoType<DepEdge> = go.struct<DepEdge>('cli.depEdge', () => [
-  go.field('wi_id', go.string),
-  go.field('kind', go.string),
-  go.field('slug', go.string),
-  go.field('status', go.string),
-]);
 
 /** The two-sided dependency view, GET /work-items/{id}/dependencies (render.go depsView). */
 export interface DepsView {
   blocking?: DepEdge[] | null;
   blocked_by?: DepEdge[] | null;
 }
-export const DepsView: GoType<DepsView> = go.struct<DepsView>('cli.depsView', () => [
-  go.field('blocking', go.slice(DepEdge)),
-  go.field('blocked_by', go.slice(DepEdge)),
-]);
+
+export function readDeps(source: string): DepsView {
+  const doc = JSON.parse(source) ?? {};
+  if (typeof doc !== 'object' || Array.isArray(doc)) throw new Error('expected dependencies');
+  for (const edges of [doc.blocking, doc.blocked_by]) {
+    if (edges == null) continue;
+    if (!Array.isArray(edges)) throw new Error('expected dependency edges');
+    for (const edge of edges) {
+      if (!edge || typeof edge !== 'object' || Array.isArray(edge) ||
+        [edge.wi_id, edge.kind, edge.slug, edge.status].some(v => v != null && typeof v !== 'string')) throw new Error('invalid dependency edge');
+    }
+  }
+  return doc;
+}
 
 /** render.go renderDeps: the `blocks` edges of a work item (the only kind the CLI shows); null renders nothing. */
 export function renderDeps(w: Writer, d: DepsView | null): void {

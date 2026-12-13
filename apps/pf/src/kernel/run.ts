@@ -13,7 +13,7 @@ import { asPfError, errorText } from '@polyforge/kernel';
 import { CliContext, type Reader } from './context.ts';
 import { commands, helpTopicExtensions, lookupCommand, printCommandUsage, printExtensions, printUsage, ExitStatus, VerbMissingError, type Command, type Verb } from './command.ts';
 import { FlagSet, parseCommandArgs, type Writer } from './flag.ts';
-import { goQuote } from '@polyforge/pf-core/gostd';
+import { diagnosticString } from '@polyforge/kernel';
 import { butlerRefusal, profileFlagRefusal, stepRefusal, stepWorkItem, taskProcessID, taskRefusal } from './stepctx.ts';
 import { version, versionJSON } from './version.ts';
 
@@ -87,7 +87,7 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
   }
   const cmd = lookupCommand(args[0]!, table);
   if (!cmd) {
-    stderr.write(`pf: unknown command ${goQuote(args[0]!)} (see \`pf help\`)\n`);
+    stderr.write(`pf: unknown command ${diagnosticString(args[0]!)} (see \`pf help\`)\n`);
     return 2;
   }
 
