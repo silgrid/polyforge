@@ -1,4 +1,4 @@
-// carries: packages/hub/src/cells/*, packages/hub/src/engine/*, apps/pf/src/verbs/config/*, apps/pf/src/verbs/exec/*, apps/station/src/engine/*, packages/execution/src/guard/*
+// carries: packages/hub/src/cells/*, packages/hub/src/engine/*, packages/settings/src/store/config-*.ts, apps/pf/src/verbs/exec/*, apps/station/src/engine/*, packages/execution/src/guard/*
 package test
 
 // w350_defect_groups_acceptance_test.go: red-first end-to-end acceptance for,
@@ -62,16 +62,13 @@ func w350RunSplit(t *testing.T, e w348Env, dir string, args ...string) (stdout, 
 	return out.String(), errb.String(), code
 }
 
-// w350QueueRunning answers a Cell's real admission count from its status
-// (`pf --json --profile <cell> ops status`: GET /status with the profile
-// header, forwarded to that Cell), never from a config file.
+// Admission is a per-connection count, not the host aggregate.
 func w350QueueStats(t *testing.T, h *w348Host, profile string) map[string]any {
 	t.Helper()
-	raw, err := engineCLI(h.sock, 120*time.Second, "--profile", profile, "ops", "status")
-	if err != nil {
-		t.Fatalf("GET /status for %s: %v", profile, err)
+	status, body := w348Request(t, h.sock, "GET", "/status", map[string]string{"X-PF-Profile": profile}, "", 120*time.Second)
+	if status != http.StatusOK {
+		t.Fatalf("GET /status for %s: %d %s", profile, status, body)
 	}
-	body := string(raw)
 	q, ok := w348Field(w348JSON(t, "status", body), "queue")
 	if !ok {
 		t.Fatalf("GET /status for %s carries no queue block: %s", profile, body)
@@ -122,18 +119,17 @@ func TestEffectiveIndexSurvivesRemovedFile(t *testing.T) {
 	h.writeHost(def.url, def.adminKey, 2, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
 	h.writeCell("alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
 	h.start(30 * time.Second)
-	// The Host already holds the effective index; the file disappears later.
-	if err := os.Remove(h.cellConfigPath("alpha")); err != nil {
-		t.Fatal(err)
-	}
-	out, code := h.pf(wsAlpha, "--json", "projects", "list")
+	// The effective index still owns routing until the deletion is applied.
+	wi := hubDraft(t, alpha, "alpha-only", "effective mapping")
+	h.patch(map[string]string{"hub": "alpha"}, nil)
+	out, code := h.pf(wsAlpha, "--json", "file", "show", wi)
 	if code != 0 {
 		t.Fatalf("business command from an effective cwd mapping failed: exit %d (%q)", code, out)
 	}
 	if !strings.Contains(out, "alpha-only") {
-		t.Fatalf("the removed cli-alpha.toml demoted the command away from the Host's effective alpha mapping: %q", out)
+		t.Fatalf("the removed alpha section demoted the command away from the Host's effective alpha mapping: %q", out)
 	}
-	if strings.Contains(out, `"name": "e2e"`) && !strings.Contains(out, "alpha-only") {
+	if !strings.Contains(out, wi) {
 		t.Fatalf("the command fell back to the default Hub: %q", out)
 	}
 	fmt.Println("PASS S04")
@@ -170,7 +166,7 @@ func TestUnreadableIndexFailsClosed(t *testing.T) {
 
 	home := t.TempDir()
 	env := w348Env{home: home, xdg: filepath.Join(home, ".config"), sock: sock}
-	out, code := w348Run(t, env, home, "", "--json", "projects", "list")
+	out, code := w348Run(t, env, home, "", "--json", "queue", "--readable")
 	if code == 0 {
 		t.Fatalf("a business command succeeded with an unreadable effective index: %q", out)
 	}
@@ -198,9 +194,9 @@ func TestReloadedCellLimitGovernsAdmission(t *testing.T) {
 	def.planDir, alpha.planDir = plans, plans
 	wsAlpha := t.TempDir()
 	h := w348NewHost(t)
-	w348WriteHostWithModel(t, h, def.url, def.adminKey, 8, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	w348WriteCellWithModel(t, h, "alpha", alpha.url, alpha.adminKey, 4, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
-	w348WriteCellWithModel(t, h, "beta", beta.url, beta.adminKey, 2, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
+	h.writeHost(def.url, def.adminKey, 8, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
+	h.writeCell("alpha", alpha.url, alpha.adminKey, 4, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
+	h.writeCell("beta", beta.url, beta.adminKey, 2, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
 	w348LaunchWithPlans(t, h, plans, alpha.workflowsPath(), 30*time.Second)
 	for i := 0; i < 7; i++ {
 		wi := w348SessionWI(t, alpha, fmt.Sprintf("w350 cell limit %d", i), w348LongPlan(30000))
@@ -215,10 +211,9 @@ func TestReloadedCellLimitGovernsAdmission(t *testing.T) {
 		}
 		return running == 4
 	})
-	if out, code := h.pf("", "--profile", "alpha", "config", "set", "cell_max_concurrent_jobs", "7"); code != 0 {
-		t.Fatalf("formal config writer: exit %d (%q)", code, out)
-	}
-	engineReloadOK(t, h.sock, "alpha") // the reload route (`pf config reload` is gone, cut-list M5)
+	section := map[string]string{"hub": "alpha"}
+	h.patch(section, map[string]any{"max_jobs": 7})
+	engineReloadOK(t, h.sock, "alpha")
 	waitUntil(t, 20*time.Second, "real admission never reached the reloaded Cell limit 7", func() bool {
 		return w350QueueRunning(t, h, "alpha") == 7
 	})
@@ -243,9 +238,7 @@ func TestReloadedCellLimitGovernsAdmission(t *testing.T) {
 	waitUntil(t, 10*time.Second, "the two extra jobs never queued", func() bool {
 		return w350QueuePending(t, h, "alpha") == 2
 	})
-	if out, code := h.pf("", "--profile", "alpha", "config", "set", "cell_max_concurrent_jobs", "2"); code != 0 {
-		t.Fatalf("formal config writer (lower): exit %d (%q)", code, out)
-	}
+	h.patch(section, map[string]any{"max_jobs": 2})
 	engineReloadOK(t, h.sock, "alpha")
 	waitUntil(t, 10*time.Second, "the lowered Cell limit never became effective", func() bool {
 		return w348Num(t, profileAlpha(), "max_concurrent") == 2
@@ -257,9 +250,7 @@ func TestReloadedCellLimitGovernsAdmission(t *testing.T) {
 		t.Fatalf("the lowered limit admitted queued work: pending %d, want 2", got)
 	}
 	// Removing the Cell limit falls back to the Host hard cap.
-	if out, code := h.pf("", "--profile", "alpha", "config", "unset", "cell_max_concurrent_jobs"); code != 0 {
-		t.Fatalf("formal config writer (unset): exit %d (%q)", code, out)
-	}
+	h.patch(section, map[string]any{"max_jobs": nil})
 	engineReloadOK(t, h.sock, "alpha")
 	waitUntil(t, 10*time.Second, "the removed Cell limit never fell back to the Host cap 8", func() bool {
 		return w348Num(t, profileAlpha(), "max_concurrent") == 8
@@ -288,6 +279,17 @@ func TestReloadedCellLimitGovernsAdmission(t *testing.T) {
 // D5 — an execution-disabled Cell starts nothing, from a spawn or a resume.
 // ---------------------------------------------------------------------------
 
+func taskModelHost(t *testing.T, def, alpha *v1Install, wsAlpha string) *w348Host {
+	t.Helper()
+	h := w348NewHost(t)
+	h.writeHost(def.url, def.adminKey, 4, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
+	h.writeCell("alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
+	if err := fixtureProject(t, h.hostConfigPath(), wsAlpha, "e2e", map[string]any{"task": map[string]any{"models": []string{"pi:e2e"}}}); err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
 func TestDisabledCellRefusesResume(t *testing.T) {
 	def := newV1Install(t)
 	alpha := newV1Install(t)
@@ -295,10 +297,7 @@ func TestDisabledCellRefusesResume(t *testing.T) {
 	def.planDir, alpha.planDir = plans, plans
 	wi := w348SessionWI(t, alpha, "w350 disabled resume", w348LongPlan(30000))
 	wsAlpha := t.TempDir()
-	w348WorkspaceYAML(t, wsAlpha, "e2e")
-	h := w348NewHost(t)
-	w348WriteHostWithModel(t, h, def.url, def.adminKey, 4, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	w348WriteCellWithModel(t, h, "alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
+	h := taskModelHost(t, def, alpha, wsAlpha)
 	w348LaunchWithPlans(t, h, plans, alpha.workflowsPath(), 30*time.Second)
 	if out, code := h.pf("", "--profile", "alpha", "submit", wi); code != 0 {
 		t.Fatalf("submit: exit %d (%q)", code, out)
@@ -311,7 +310,7 @@ func TestDisabledCellRefusesResume(t *testing.T) {
 	h.stop()
 	// Drop the Cell's workspace, which closes its execution plane, across a
 	// Host restart.
-	h.writeCell("alpha", alpha.url, alpha.adminKey, 0, nil)
+	h.patch(map[string]string{"workspace": wsAlpha}, nil)
 	h.start(30 * time.Second)
 	status, body := w348UDS(t, h.sock, "GET", "/profiles", nil, "")
 	if status != 200 {
@@ -380,18 +379,15 @@ func TestDisabledCellRefusesAnswer(t *testing.T) {
 	def.planDir, alpha.planDir = plans, plans
 	wi := w348SessionWI(t, alpha, "w350 disabled answer", w348HeldPlan(t.TempDir()))
 	wsAlpha := t.TempDir()
-	w348WorkspaceYAML(t, wsAlpha, "e2e")
-	h := w348NewHost(t)
-	w348WriteHostWithModel(t, h, def.url, def.adminKey, 4, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	w348WriteCellWithModel(t, h, "alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
+	h := taskModelHost(t, def, alpha, wsAlpha)
 	w348LaunchWithPlans(t, h, plans, alpha.workflowsPath(), 30*time.Second)
 	if out, code := h.pf("", "--profile", "alpha", "submit", wi); code != 0 {
 		t.Fatalf("submit: exit %d (%q)", code, out)
 	}
 	w348WaitJobStatus(t, h, "alpha", wi, "running", 30*time.Second)
 	h.stop()
-	// Drop the Cell's workspace across a restart (as in S10).
-	h.writeCell("alpha", alpha.url, alpha.adminKey, 0, nil)
+	// Unmapping the project at restart must leave the held job blocked.
+	h.patch(map[string]string{"workspace": wsAlpha}, nil)
 	h.start(30 * time.Second)
 	status, body := w348UDS(t, h.sock, "GET", "/profiles", nil, "")
 	if status != 200 {
@@ -432,20 +428,24 @@ func TestDisabledCellRefusesAnswer(t *testing.T) {
 
 func TestConfigListSurvivesInheritedEnv(t *testing.T) {
 	home, xdg := t.TempDir(), t.TempDir()
-	w348WriteFile(t, filepath.Join(xdg, "polyforge", "cli.toml"),
-		"server = \"http://cell-hub.invalid\"\napi_key = \"cell-file-key\"\nuser_id = \"usr_root\"\n[workspace.\"/tmp/w350\"]\nprojects = [\"e2e\"]\n")
+	path := fixtureConfig(t, filepath.Join(xdg, "polyforge", "config.toml"), nil,
+		map[string]map[string]any{"default": fixtureHub("http://cell-hub.invalid", "cell-file-key")},
+		map[string]map[string]any{t.TempDir(): fixtureWorkspace("default", "e2e")})
 	env := w348Env{home: home, xdg: xdg, extra: []string{
 		"PF_SERVER=http://inherited.invalid", "PF_API_KEY=inherited-secret-value",
 	}}
-	stdout, stderr, code := w350RunSplit(t, env, home, "config", "list")
-	if code != 0 {
-		t.Fatalf("pf config list under an inherited PF_SERVER: exit %d (stdout %q, stderr %q)", code, stdout, stderr)
+	t.Setenv("PF_SERVER", "http://inherited.invalid")
+	t.Setenv("PF_API_KEY", "inherited-secret-value")
+	conn, _ := fixtureSection(t, path, map[string]string{"hub": "default"})
+	if conn["server"] != "http://cell-hub.invalid" || conn["api_key"] != nil {
+		t.Fatal("public settings must show only the configured server, not the key")
 	}
-	if !strings.Contains(stdout, "cell-hub.invalid") {
-		t.Fatalf("config list did not show the Cell file's server: %q", stdout)
+	stdout, stderr, code := w350RunSplit(t, env, home, "version")
+	if code != 0 {
+		t.Fatalf("local command under an inherited PF_SERVER: exit %d (stdout %q, stderr %q)", code, stdout, stderr)
 	}
 	if strings.Contains(stdout+stderr, "inherited.invalid") || strings.Contains(stdout+stderr, "inherited-secret-value") {
-		t.Fatalf("config list printed the inherited value: stdout %q stderr %q", stdout, stderr)
+		t.Fatalf("local command printed the inherited value: stdout %q stderr %q", stdout, stderr)
 	}
 	if got := strings.Count(stderr, "PF_SERVER"); got != 1 {
 		t.Fatalf("want exactly one stderr notice naming PF_SERVER, got %d (stderr %q)", got, stderr)
@@ -460,18 +460,13 @@ func TestWhitelistAndExplicitFlagBoundary(t *testing.T) {
 	home := t.TempDir()
 	xdg := filepath.Join(home, ".config")
 	dataDir := t.TempDir()
-	w348WriteFile(t, filepath.Join(xdg, "polyforge", "cli.toml"),
-		"server = \"http://cell-hub.invalid\"\napi_key = \"cell-file-key\"\nuser_id = \"usr_root\"\n")
+	fixtureConfig(t, fixtureConfigPath(home), nil, map[string]map[string]any{"default": fixtureHub("http://cell-hub.invalid", "cell-file-key")}, nil)
 	env := w348Env{home: home, xdg: xdg, dataDir: dataDir, extra: []string{
 		"PF_SERVER=http://inherited.invalid", "PF_API_KEY=inherited-secret-value",
 	}}
-	initWS := t.TempDir()
-	// polyforge#286 dev.29: the whitelisted `pf profile` and `pf migrate
-	// cell-layout` are gone (cut-list §1.5 / D6);
-	// the whitelist boundary is the same for the verbs that stay.
 	for _, args := range [][]string{
 		{"version"},
-		{"init", initWS},
+		{"--json", "version"},
 	} {
 		stdout, stderr, code := w350RunSplit(t, env, home, args...)
 		if code != 0 {
@@ -486,7 +481,7 @@ func TestWhitelistAndExplicitFlagBoundary(t *testing.T) {
 	}
 	// Explicit flags stay refused on the whitelisted verbs (version included).
 	for _, args := range [][]string{
-		{"config", "list", "--server", "http://elsewhere.invalid"},
+		{"doctor", "--server", "http://elsewhere.invalid"},
 		{"version", "--server", "http://elsewhere.invalid"},
 	} {
 		stdout, stderr, code := w350RunSplit(t, env, home, args...)
@@ -499,9 +494,9 @@ func TestWhitelistAndExplicitFlagBoundary(t *testing.T) {
 	}
 	// A non-whitelisted verb keeps refusing the inherited environment (a
 	// business read; dev.29 has no `pf cell`, cut-list O1).
-	stdout, stderr, code := w350RunSplit(t, env, home, "projects", "list")
+	stdout, stderr, code := w350RunSplit(t, env, home, "queue", "--readable")
 	if code == 0 || !strings.Contains(stdout+stderr, "PF_SERVER") {
-		t.Fatalf("pf projects list still must refuse the inherited PF_SERVER: exit %d (%q / %q)", code, stdout, stderr)
+		t.Fatalf("pf queue --readable still must refuse the inherited PF_SERVER: exit %d (%q / %q)", code, stdout, stderr)
 	}
 	fmt.Println("PASS S12")
 }
@@ -526,8 +521,7 @@ func TestDoctorNeverDialsInheritedEnv(t *testing.T) {
 	defer stopCell()
 	defer stopInherited()
 	home, xdg := t.TempDir(), t.TempDir()
-	w348WriteFile(t, filepath.Join(xdg, "polyforge", "cli.toml"),
-		fmt.Sprintf("server = %q\napi_key = \"cell-file-key\"\nuser_id = \"usr_root\"\n", cellURL))
+	fixtureConfig(t, filepath.Join(xdg, "polyforge", "config.toml"), nil, map[string]map[string]any{"default": fixtureHub(cellURL, "cell-file-key")}, nil)
 	env := w348Env{home: home, xdg: xdg, dataDir: t.TempDir(), extra: []string{
 		"PF_SERVER=" + inheritedURL, "PF_API_KEY=inherited-secret-value",
 	}}
