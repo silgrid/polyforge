@@ -168,7 +168,7 @@ func TestAdminChangesSelectPrimaryHostClaims(t *testing.T) {
 		t.Fatalf("claim owner suite: %v", names)
 	}
 	files := map[string]string{"go.mod": "module example.invalid/host\n\ngo 1.21\n", w111ConfFile: w111RealConf(t), w111Harness: "#!/bin/sh\n", suite: w111FixtureSuite(w111RealHead(t, suite), names)}
-	for path, want := range map[string]bool{"apps/pf/src/verbs/admin/admin.ts": true, "internal/aihub/core/claimhold.go": true, "apps/pf/src/verbs/file/cli.ts": true, "packages/hub/src/engine/cell.ts": true, "internal/aihub/core/admin.go": true, "apps/pf/src/unrelated.ts": false} {
+	for path, want := range map[string]bool{"packages/hub/src/verbs/admin/ops.ts": true, "internal/aihub/core/claimhold.go": true, "apps/pf/src/verbs/file/cli.ts": true, "packages/hub/src/engine/cell.ts": true, "internal/aihub/core/admin.go": true, "apps/pf/src/unrelated.ts": false} {
 		r := w111ChangeOne(t, files, path, true)
 		if r.full() || w111HarnessSelection(t, r)[names[0]] != want {
 			t.Errorf("%s: want claim selection %t, got %+v", path, want, r)
