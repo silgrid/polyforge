@@ -63,7 +63,7 @@ person to give (`failed` is a run's own verdict). A parked work item is
 continued with `pf answer <id> --text "<words>"` or abandoned with
 `pf cancel <id>`; a daemon wrap of one is refused (`DAEMON-409`).
 
-**Wrap while the work item is still being claimed** (`pf ops status` shows
+**Wrap while the work item is still being claimed** (`pf watch --host` shows
 `claiming`): the daemon cancels the clone, quarantines the partial
 capsule and ends the session (`wrapping`, then `done`) with no seal push —
 no agent ran, so the capsule chain is unchanged. If the hub refuses that

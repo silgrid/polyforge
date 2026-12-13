@@ -1,9 +1,7 @@
 # submit — submit a work item for execution on this machine
 
-Execution-plane verb: the `pf` CLI talks to the local daemon over its unix
-socket (claim / resume route family). Explicit submit of
-exactly one work item; always legal, also while the butler pulls ready
-work (`pf ops pull`). To see what is ready, use `pf queue --ready`.
+Ask this host's project butler to start one work item. Use `pf queue --ready`
+to inspect available work. Submission is not proof of a completed claim.
 
 ## Triggers
 
@@ -31,26 +29,10 @@ ticket — the section "Adopting an exported capsule chain" below; without it
 `pf submit` is the plain claim this fragment describes.
 
 `--priority` defaults to `normal`. `--models` is a manual model-candidate
-list for this work item: it is the candidate chain of every step below the
-per-step overlay (a `pf override --models` chain set later outranks it;
-advancing on model-class failures like any
-list), kept by this daemon only (across its
-restarts and `pf answer`); a re-claim on another machine uses that machine's
-settings. Non-empty, comma-separated, no empty
-or duplicate candidates, else a local bad-input refusal. Every candidate is
-`<harness>:<model>[:<effort>]` (e.g. `--models
-claude:claude-opus-5-5:high,pi:example-gateway/model-a`); a candidate without a
-prefix, with an unknown prefix, an empty model or an effort the harness does
-not take is refused up front, naming it. The machine's host default chain
-is cli.toml's `[step_tiers]` `default` row (`pf config list --host`) — a step
-the workspace yaml and its lane name no list for runs on it, and `--models`
-outranks it; it never gates: a candidate it does not name still submits.
-There is no capability tier. Syntax and precedence (the per-step overlay is
-the highest level; `--models` is the highest bulk layer): the "Model candidates" subsection of
-docs/extending.md (routing to docs/reference/config.md's `steps:`
-section, the one authority). Before the daemon is
-involved, the CLI prechecks the work item against Core with the caller's own
-api key, so obviously doomed submissions fail fast with a visible verdict.
+list for this work item. Each candidate names its harness; separate the
+candidates with commas. A per-step ticket overlay takes precedence. The
+host default chain is `host.default_models` in `config.toml`. The project
+and step settings are frozen on claim. See docs/reference/config.md.
 
 ## Before submitting: the placement precheck
 
@@ -58,13 +40,12 @@ api key, so obviously doomed submissions fail fast with a visible verdict.
 this machine's mapping says — resolve the placement and the clone context
 from the existing faces before submitting (no preview flag exists):
 
-1. The target workspace: the `[workspace."<path>"]` sections of
-   `~/.config/polyforge/cli.toml` (XDG) — the section whose `projects`
-   carries the ticket's project. The machine: `pf ops status`'s
-   `machine_id` (the local daemon — the claim's target machine).
-2. The repos the claim will clone: `pf file show <id>`'s
-   `repo_inventory` when the work item declared one (exactly that
-   list), else `pf projects get <project>`'s `repos`.
+1. The target workspace: Settings › Workspaces shows the `config.toml`
+   mapping. Check which directory maps
+   the project to the selected connection. Check `pf watch --host` for
+   the local machine and status.
+2. The repos to clone: inspect `pf file show <id>` for `repo_inventory`.
+   Otherwise inspect the project's repository list in Settings.
 3. The session cwd is the target workspace and every one of those
    repos is cloned under `<workspace>/.repo/<name>` → submit directly,
    no extra hop.
@@ -89,7 +70,7 @@ or cancel it. New development work is filed on `develop` (`verbs/file.md`).
 An execution ticket on a lane that requires acceptance carries its acceptance
 before it is submitted; filing may record a bare idea, submitting may not. The
 check applies only when the ticket's lane requires acceptance — its
-`workflow.yaml` key `acceptance`, default `required`; a lane declaring
+`LANE.md` key `acceptance`, default `required`; a lane declaring
 `acceptance: none` (integrate, release) is submitted as is, and a lane that
 cannot be read counts as requiring it. Read the ticket (`pf file show <id>`)
 and look for at least one criterion (a top-level list item) under
@@ -150,7 +131,7 @@ such a ticket with a plain `pf submit` (polyforge#47).
   without a command and an observable result, a blocker that failed or was
   canceled, `confirm_plan: true`, or an AI-started ticket no maintainer
   approved → the ticket waits on a person (needs_owner; the questions in a
-  comment, the marker kept, so the auto-pull skips it and `pf queue` marks it
+  comment, the marker kept, so the butler leaves it unclaimed and `pf queue` marks it
   需要交互：分析待确认); a change of more than 20 files or 3+ components →
   an independent plan review task first (its verdict in `## 方案审查`, at
   most two rounds, then a person); else → ready, the marker stripped.
@@ -282,7 +263,7 @@ came back on the spot or at a later claim.
 | (exit 0) `queued: aihub could not be reached; …` | The hub could not be reached when the daemon went to claim (transient) | Nothing was claimed yet; the entry stays queued in the daemon and is retried with backoff (1s doubling to 30s). Check aihub reachability; `pf watch <id> --once` shows it once claimed, or the `submit_rejected` event if the claim is later refused. |
 | `CORE-409` `DEPENDENCY_BLOCKED` | aihub refused the claim: a blocker of the work item (an `--after` edge, or a child of a bundle-bound parent — `waiting_for` entries with `via: "child"`) is not merged yet (exit 1). The message reads `<slug> was not submitted — aihub refused the claim; nothing stays queued: …; waiting for <blocker> (<status>) — wait until the blocker is merged (done), then pf submit <slug> again, or remove the edge: pf file dep rm <blocker> <slug>`; when it waits for a child the guidance follows each entry's via: `…, or detach the child: pf file edit <child> --parent ""` (with the edge clause too only when an edge is also unfinished) | Nothing was submitted or kept queued. Tell the user which blocker or child it waits for and its status; submit again once it is done, or — only if the owner says the dependency is wrong — `pf file dep rm <blocker> <id>` for an edge, or — only if the owner says the child no longer belongs to it — `pf file edit <child> --parent ""` for a child, then submit. If you promised the owner to submit again once it is done, how you learn the blocker is done is SKILL.md's follow-up rule (`Rules for you`, rule 4) — a monitor may run `pf submit` only with the owner's prior approval for that exact action. |
 | `CORE-4xx` (other) | aihub refused the claim for another reason, e.g. `NOT_CLAIMABLE` / `ALREADY_HELD` (exit 1; `<slug> was not submitted — aihub refused the claim; nothing stays queued: <aihub's detail>`) | Nothing was submitted or kept queued; relay aihub's reason. Another session holding it: see the recovery section below. |
-| `CORE-403` `PROJECT_DEACTIVATED` | aihub refused the claim: the work item's project is deactivated (read-only on the server) | Nothing was submitted or kept queued; the refusal names the project and the restore command (`pf projects restore <project>`, a maintainer or an admin). Restore first, then submit again. |
+| `CORE-403` `PROJECT_DEACTIVATED` | aihub refused the claim: the work item's project is deactivated (read-only on the server) | Nothing was submitted or kept queued; the refusal names the project and the restore command (Settings › AIHub › Projects, a maintainer or an admin). Restore first, then submit again. |
 | `DAEMON-400` | Malformed request body | Fix the invocation. |
 | `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), the argument is a `wi_…` id (it names no project) or a slug whose project picks none of those Cells — local refusal, exit 1, nothing sent | Nothing was submitted. Name the work item as `<project>#<seq>`; `--profile` only when the owner names the Cell — if the owner did not say which project or Cell, ask, never pick one yourself. |
 | `DAEMON-412` | The work item's project is not in the `[workspace]` mapping of this machine (refused before any capsule or claim state exists) | Add the project to a `[workspace."<path>"]` section; `pf doctor` checks the mapping. |
@@ -333,7 +314,7 @@ pf submit <new-id> --adopt-capsule <path>/chain.bundle
 - A ticket canceled before any claim took its chain leaves the staged copy
   in the daemon's data dir; `pf doctor --prune-capsules` removes it once the
   ticket is terminal past the retention (the doctor's `capsule retention` row).
-- On a team AIHub another machine's auto-pull can take the ticket once its
+- On a team AIHub another machine's butler can claim the ticket once its
   lane is bound — in the moment before this command's claim, and for as long
   as that claim waits on the queue (the answer `queued: …`, no free slot):
   the ticket then sits at AIHub `ready` and bound. That machine starts it from
@@ -385,7 +366,7 @@ has not been ended yet.
 
 There is nothing to arm or subscribe: the work item's decisions show in the
 host page's work item view, where the human handles them (on the CLI,
-`pf ops status`, then `pf watch <id> --once`). Progress is one `pf watch <id> --once`.
+`pf watch --host`, then `pf watch <id> --once`). Progress is one `pf watch <id> --once`.
 Until the daemon registers the work item with a monitor it shows as
 `queued/preparing` — not an error. Full rules: the human-decisions section
 of `SKILL.md`.

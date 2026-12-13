@@ -1,37 +1,22 @@
-# deliver — the workflow's delivery steps (pf ship is gone)
+# Delivery — the workflow's publish and merge tools
 
-There is no `pf ship` verb (removed by polyforge#166), and no session agent
-pushes or merges a delivery. Delivery is the last two steps of both delivery
-lanes, `develop` and `micro` (`workflows/<lane>/README.md`):
+The chat session does not push or merge. Inspect the ticket and the
+frozen `LANE.md`. Develop verifies the synchronized head; micro checks
+its documentation evidence. The butler checks evidence before publish
+and merge, repeating sync and verification if the target moves.
 
-1. `publish` (an agent step) pushes **only** the feature branch
-   `polyforge/<project>-<seq>` (the slug with `-` for `#`, e.g.
-   `polyforge/polyforge-140`) — never main/master — at exactly the verified
-   head (develop: its `verification`'s; micro: its `evidence` step's, the
-   `run.py` re-run of fix's evidence plan), opens a PR for it or reuses the
-   open one, and never merges;
-2. `merge` merges the PR with `gh pr merge --merge
-   --match-head-commit <head>` under the ticket's server landing lease
-   (`pf step lock-check` before each real merge) and lands the work
-   item — on both lanes through the merge agent step's `merge.py` (a PR it
-   cannot take — closed, moved, refused, a moved default branch that
-   conflicts — FAILs back to `sync`; gh unreachable is `incomplete`,
-   `pf answer` once fixed). It asks nobody.
+1. Publish pushes the verified branch (fast-forward only) and opens or
+   updates its PR. Tell the owner where to inspect it.
+2. Automatic merge lands the verified head. With `step.merge.by = "human"`,
+   the tool returns `waiting` until a person merges. Use **Create a merge
+   commit**, not **Rebase and merge** or **Squash and merge**. The verified
+   head must be the second parent on the target. Both confirmed routes
+   enter the next integration batch.
+3. With `step.merge.skip = true`, go from publish to wrap. Report `published`,
+   not `landed`. The open PR does not enter an integration batch.
 
-The merge goes ahead only where the project did not declare its develop
-merges done by a person (`steps.<project>.merge.by: human`): declared,
-the merge step parks the work item over the open PRs; the person merges on
-GitHub (any of the three methods) and resumes the work item, which
-takes the landing and wraps the work item `landed`. A project that skips
-`merge` (`steps.<project>.merge.skip: true`) never lands here either: its
-work items end after publish, done `published`, out of the integration
-lane. Otherwise the merge goes unattended once publish passes, which it
-does when the
-review passed, the verification (micro: the fast evidence) passed on the
-pushed head (or the owner waived its red), and the work item declared no
-owner-review artifact or the owner answered 过目通过.
-
-**The owner-review gate.** When the plan or a build step's summary declared
+**The owner-review gate.** Before merging, check that the work item declared
+no owner-review artifact or the owner answered 过目通过. When the plan or a build step's summary declared
 an owner-review artifact (an `owner-review: <path(s)> — <description>`
 line: a screenshot matrix, a proof set, a demo), publish first parks the work
 item for the **human-only** owner review before any merge: the park shows the

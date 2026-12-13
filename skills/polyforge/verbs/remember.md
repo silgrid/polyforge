@@ -37,9 +37,7 @@ markers stripped, cut to 80 characters). The content
 is the positional text; `-` reads it from stdin, `@file` from a file.
 `--project` is REQUIRED (polyforge#113 — no default project exists). On a
 bound Cell it must be a project of the `[workspace]` mapping of the Cell
-the invocation routes to — cli.toml for the default Cell,
-`cli-<profile>.toml` for a named one (polyforge#17; owner ruling
-2026-10-16, superseding the 2026-10-13 C15 ruling): an unmapped project
+the invocation routes to, in `config.toml`: an unmapped project
 is refused locally, naming that Cell's mapped projects, and nothing is
 sent. On an unbound Cell (no mapping at all, polyforge#286, owner ruling
 2026-12-01) any `--project` is sent, and without one the refusal says the
@@ -108,7 +106,7 @@ Only one step of a workflow writes a memory — the lane's wrap step (in a
 lane without one, its last step): the work item's ONE
 `experience.wrap` summary (title `<wi slug>: <what was done>`; body
 ≤ 2 KB: 做了什么、关键决定、遗留, guided by the workspace path's memory
-policy — cli.toml `[memory_policy."<path>".<entry>]`, `verbs/init.md`; an out-of-policy lesson worth
+policy (`memory_policy` in project settings); an out-of-policy lesson worth
 keeping carries a "建议新增条目：…" line and the `policy-proposal` tag). A
 step agent holds no aihub credential path: inside a step (`PF_WI_ID` and
 `PF_DAEMON_ID` set) `pf remember` is refused (DAEMON-403): the step stores
@@ -133,7 +131,7 @@ visibility V)`.
 
 | Code | When | What to tell the user |
 |---|---|---|
-| `AUTH-401` | api key missing or invalid | Credential rejected — check the Cell's `api_key` (`pf [--profile NAME] config set api_key`). |
+| `AUTH-401` | api key missing or invalid | Credential rejected — check the Cell's `api_key` in Settings › AIHub. |
 | `MEM-400` | Blank content, missing `--type`, a type whose kind is not one of the server's kinds, or an invalid visibility | Give real content, a `kind.name` type with a kind the error names, and a valid visibility — read `detail` for the exact field. |
 | `CORE-404` | Unknown project (the server's project lookup) | The project does not exist — check `--project` (there is no default project; on a bound Cell it must also be listed in a `[workspace]` section of the routed Cell's mapping file). |
 | `MEM-403` | You lack the writer (or maintainer) role on the project | Ask a project maintainer for the writer role; nothing was saved. |
@@ -148,8 +146,7 @@ refusal before any wire call — missing `--type`, missing content, a
 missing `--project` (on an unbound Cell: `remember: --project is required
 — this Cell is unbound …`), or, on a bound Cell, a `--project` that is not
 listed under a `[workspace."<path>"]` section of the routed Cell's
-mapping file (cli.toml for the default Cell, `cli-<profile>.toml` for a
-named one; the message names that Cell's mapped projects; `pf doctor`
+mapping in `config.toml` (the message names the connection's mapped projects; `pf doctor`
 checks the mapping).
 
 Transport: like every data-plane verb this one goes through the local daemon

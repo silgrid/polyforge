@@ -105,7 +105,7 @@ follow the [manual cutover](#moving-from-a-linux-container-host).
 
 On a fresh install with no built-in AIHub store, the install operation
 creates it and signs the default Cell in to it (`server`, `api_key` and
-`user_id` in `cli.toml`). There is no key to copy by hand. This does not
+`user_id` in the `[hub.default]` section of `config.toml`). There is no key to copy by hand. This does not
 import an old AIHub store.
 
 **Account boundary.** Install as root or as an ordinary account with sudo

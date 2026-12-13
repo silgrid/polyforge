@@ -2,7 +2,7 @@
 
 Data-plane verb: the call goes through the running daemon's /aihub proxy
 to the routed Cell's AIHub (`GET /api/v1/fleet/live`, `/api/v1/alerts`).
-`pf ops` manages THIS host; `pf fleet` shows every host that reports to
+`pf watch --host` shows THIS host; `pf fleet` shows every host that reports to
 that AIHub. Only `pf fleet alerts config` with a flag changes anything
 (the team-wide alert settings).
 
@@ -88,8 +88,8 @@ version does not report a live summary", not "idle".
 
 ## Not this verb
 
-- This machine's own jobs, a pull of ready work now or its concurrency: `pf ops`
-  (`verbs/ops.md`).
+- This host's jobs: `pf watch --host` (`verbs/watch.md`). Change capacity
+  in Settings. `pf queue --ready` shows ready work.
 - One work item's details or one step's progress: `pf watch <wi> --once`
   (`verbs/watch.md`).
 - The work-item list by status: `pf queue` (`verbs/queue.md`).

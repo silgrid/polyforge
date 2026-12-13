@@ -4,8 +4,8 @@ An execution intent: the owner directs code work on a project repo — change
 it, upgrade a library, fix a bug, add a capability. The session agent never
 performs that work. Its whole action is routing it into the polyforge
 lifecycle: an execution ticket (`pf file create --bundle <lane>`) → `pf
-submit` → the daemon claims it, clones the repos into its capsule and the Go
-driver runs the lane's steps; you observe (`pf watch`) and answer its parks
+submit` → the station claims it and clones the repos into its capsule.
+The project butler directs the lane's steps; you observe (`pf watch`) and answer its parks
 with the owner's own words.
 
 ## Triggers
@@ -15,7 +15,7 @@ with the owner's own words.
 - 中文: 升级 X 库 / 升级一下依赖 / 修一下这个 bug / 改一下仓里的 X / 让它支持 X / 重构一下 X
 
 NOT this fragment: machine setup or upgrading polyforge itself →
-`verbs/init.md`; cutting a release / deploying a version → the
+`docs/install.md`; cutting a release / deploying a version → the
 release route (`verbs/file.md`, `file release`); "run it / submit
 it" of an existing work item → `verbs/submit.md`.
 
@@ -48,8 +48,7 @@ it" of an existing work item → `verbs/submit.md`.
      `verbs/file.md`. Every delivery lane can merge unattended, so
      work on `docs/concepts.md`'s "never unattended" list is filed `develop` with
      the content line `confirm_plan: true` (build stops for the owner after its
-     plan; the driver refuses the build's completion until that answer is
-     recorded). A project may carry its own
+     plan; the butler requires the owner's reply before proceeding). A project may carry its own
      bundles — when unsure which fits, file with `--suggest-lane` (no
      `--bundle`): the analysis suggests the lane and the owner confirms it.
    - **Acceptance carrier** — every acceptance criterion is written
@@ -57,7 +56,7 @@ it" of an existing work item → `verbs/submit.md`.
      shows it holds and the directory that command runs in — riding before
      the carrier (the slot's shape in `verbs/file.md`), the step id taken
      from the chosen
-     lane's step table (the `steps:` list of its `workflow.yaml`; the lane
+     lane's step table (the `steps:` list of its `LANE.md`; the lane
      table in `verbs/file.md` names the lanes). A criterion that names no
      step either drops to the evidence that graph actually runs, recorded as
      an explicit waiver proposed to the owner, or the ticket moves to a lane
@@ -92,8 +91,8 @@ it" of an existing work item → `verbs/submit.md`.
    dependencies in `--after` (full shape: `verbs/file.md`); the deepening
    results from step 2 land in `--content`.
 4. `pf submit <id>` (`verbs/submit.md`) — run its placement precheck first:
-   resolve the target workspace from the `[workspace."<path>"]` sections of
-   cli.toml and the repo set from the ticket's `repo_inventory` (else the
+   resolve the target workspace in Settings › Workspaces (the mapping in
+   `config.toml`) and the repo set from the ticket's `repo_inventory` (else the
    project's repos); ask the owner to confirm before submitting when the
    target workspace differs from the session cwd or a repo clone is
    missing under `<workspace>/.repo/<name>` ("this ticket will land in

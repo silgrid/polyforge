@@ -53,7 +53,7 @@ disk as the read-only scene a later resume continues from.
 | `DAEMON-500` | The close failed on the daemon side | The job is left mid-seal, recorded as such; the next daemon start finishes the close. Check the daemon log before retrying. |
 | `dial unix …` | The station is not answering | Nothing is executing here — tell the owner to start the station (the host's service manager runs it) (or check `--socket`). |
 
-**Pause while the work item is still being claimed** (`pf ops status` shows
+**Pause while the work item is still being claimed** (`pf watch --host` shows
 `claiming`: the capsule and task repos are still cloning, no agent ran
 yet): there is no scene to keep a paused record for, so the daemon
 cancels the clone, quarantines the partial capsule and ends the session

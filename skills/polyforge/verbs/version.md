@@ -19,8 +19,7 @@ official AIHub). A Bundle the release kit builds, for any channel
 line: `commit`, the source commit the build was cut from —
 `{"version":"v0.3.0-dev.31","commit":"05819e2…","capabilities":[…]}`.
 Every build's line also carries `contract: {"min":…,"max":…}`, the
-workflow contracts it loads (`max` the one it implements, `min` the oldest
-its adapters read). A release build's line omits `commit` entirely (the tag already names
+supported lane format range (`min` and `max` both name format 1). A release build's line omits `commit` entirely (the tag already names
 the commit), and the version string itself never carries the commit —
 a pre-release version (`vX.Y.Z-rc.N`, a development build `vX.Y.Z-rc.N.dev.M`) compares by the one
 release order everywhere (`packages/contract/src/release-order.mjs`), so the downgrade guard

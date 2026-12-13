@@ -1,11 +1,9 @@
-# 01 — Workflow bundle authoring: the lane file schema and execution semantics
+# 01 — Historical workflow design
 
-> Current document (trimmed 2026-10-16, repo review wave 4: the removed content — WI Agent materialization, digest pinning at creation, `WF-*` error codes, requests/tokens budgets,
-> and the release-slot / dispatcher / deploy-face historical rulings — moved out; the original is in git history and in the contemporaneous documents under [archive/](archive/)).
-> The one-page summary is `reference.md#§7`; the decision record is [v2-converge.md](v2-converge.md); wherever it conflicts with the code, the code wins
-> (`internal/polyforge/driver/workflow.go`, `driver/transition.go`, `driver/result.go`, `internal/common/workflow`).
-> Workflow contract 1: a lane is `workflow.yaml` — the YAML mapping the earlier releases kept as a `workflow.md`'s frontmatter — and `README.md`, its prose, which the daemon never reads;
-> the keys and rules in force are [the workflow contract reference](../../reference/workflow-contract.md).
+> This is the previous design record, not an authoring guide. For current
+> `LANE.md` files, settings and tools use the [workflow contract](../../reference/workflow-contract.md),
+> [authoring guide](../../bundles.md) and [host configuration](../../reference/config.md).
+> The project butler now reads the lane and records decisions on the ticket.
 
 ## 1. Scope and non-goals <!-- §1 -->
 

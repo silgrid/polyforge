@@ -125,7 +125,7 @@ its report (`pf file edit <id> --content @file`).
     the verb naming it (`task list: Cell <name>: …`).
   - `reporter` is the spawner's display name as a human member of the
     task's project, else `machine`. Its trust is self-asserted: the id comes
-    from `PF_USER_ID` (else `cli.toml` `user_id`), the same trust as a work
+    from `PF_USER_ID` (else `config.toml` `user_id`), the same trust as a work
     item's `origin.owner`, not an authenticated identity. It is a spawn-time
     snapshot: a later rename or an aihub outage does not change it.
   - `report_tail` is the report's last non-empty line (at most 200 code
@@ -148,9 +148,9 @@ its report (`pf file edit <id> --content @file`).
 - States: `running`, then exactly one of `completed`, `capped` (a budget was
   hit — the partial report is kept and marked truncated), `failed` (every
   candidate errored) or `interrupted` (`cancel` or a daemon restart).
-- At most `max_concurrent_tasks` tasks run per Host (`[daemon]`, default 2;
+- At most `max_tasks` tasks run per Host (`[host]`, default 2;
   every Cell's tasks share it); an analysis task beyond the bound waits in
-  the daemon's queue. Tasks take no `max_concurrent_jobs` slot.
+  the daemon's queue. Tasks take no `max_jobs` slot.
 - Reports stay on this machine: the store keeps the newest 50 entries and the
   last 7 days, oldest removed first. Nothing is uploaded to AIHub or memory.
 - A station restart marks a running task `interrupted` and never resumes

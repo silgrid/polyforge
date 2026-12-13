@@ -98,7 +98,7 @@ The three pillars, in features:
 - **Cross-machine messaging** — `pf msg` carries permanent
   user-to-user conversations — 1:1 and named groups — with read
   cursors, so the people around the work stay in one place.
-- **One place for human decisions** — `pf ops status` lists every work
+- **One place for human decisions** — `pf watch --host` lists every work
   item the host runs with its status and the question it waits on;
   `pf watch <id> --once` shows one work item's steps and its pending
   question, and a work item held on another machine is watchable through
