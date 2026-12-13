@@ -46,7 +46,11 @@ const stepRefused = new Set(['doctor', 'profile', 'run']);
 export function stepRefusal(cmd: Command, env: Env, action?: string): PfError | null {
   if (cmd.name === 'msg' && action === 'send') return null;
   if (cmd.group !== GroupData && cmd.group !== GroupMgmt && !stepRefused.has(cmd.name)) return null;
-  return new PfError(ERROR_CODES.ErrDaemonForbidden, `pf ${cmd.name} refused inside a workflow step: step agents hold no aihub access — a step's one entry is \`pf step\` (\`pf step recall\`, \`pf step memory show\`, \`pf step remember\`, \`pf step hub\`), which the daemon mediates (${stepModeNote(env)})`);
+  return stepAccessRefusal(cmd.name, env);
+}
+
+export function stepAccessRefusal(verb: string, env: Env): PfError {
+  return new PfError(ERROR_CODES.ErrDaemonForbidden, `pf ${verb} refused inside a workflow step: step agents hold no aihub access — a step's one entry is \`pf step\` (\`pf step recall\`, \`pf step memory show\`, \`pf step remember\`, \`pf step hub\`), which the daemon mediates (${stepModeNote(env)})`);
 }
 
 /** Go taskAllowed: the read verbs a task agent may run. */

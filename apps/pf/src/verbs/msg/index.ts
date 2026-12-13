@@ -6,7 +6,8 @@ import { finish, finishRead, finishLine, printTable } from '../../render/index.t
 import { msgAck, msgContacts, msgConversations, msgGroupAdd, msgGroupCreate, msgGroupDelete, msgGroupLeave, msgMembers, msgMessages, msgSend, msgShow } from '@polyforge/hub';
 import { socket } from '@polyforge/contract';
 import { stationClient } from '../../transport/index.ts';
-import { diagnosticString, PfError } from '@polyforge/kernel';
+import { diagnosticString } from '@polyforge/kernel';
+import { stepAccessRefusal } from '../../kernel/stepctx.ts';
 import type { Writer } from '../../kernel/flag.ts';
 import { padRunes } from '../../render/index.ts';
 
@@ -42,7 +43,7 @@ const msgVerb: Verb = {
         const options = new StringList();
         f.var(options, 'option', 'answer label');
         const left = parseCommandArgs(f, rest);
-        if (cli.step && to.value !== 'butler') throw new PfError('DAEMON-403', 'a step may only message its own butler');
+        if (cli.step && to.value !== 'butler') throw stepAccessRefusal('msg', cli.env);
         if (to.value !== '' && conv.value !== '') throw new Error('msg send: --to and --conversation are exclusive');
         if (/^(?:owner(?:@|$)|butler(?:$|:)|session:)/.test(to.value)) {
           if (left.length || replyTo.value || !(text.value || title.value)) throw new Error('msg send: expected a message or question');
@@ -104,16 +105,17 @@ const msgVerb: Verb = {
       }
       case 'ack': {
         const f = subFlags(cli, 'msg ack');
-        const seq = f.int64('seq', 0, 'sequence to acknowledge (without it: the newest message)');
-        const id = f.string('id', '', 'mailbox message id');
-        const project = f.string('project', '', 'mailbox project');
-        const reply = f.string('reply', '', 'answer');
-        const left = parseCommandArgs(f, rest);
-        if (id.value || reply.value || project.value) {
-          if (!id.value || left.length || f.changed('seq')) throw new Error('msg ack: expected --id for mailbox');
+        if (rest.some(arg => /^--?id(?:=|$)/.test(arg))) {
+          const id = f.string('id', '', 'mailbox message id');
+          const project = f.string('project', '', 'mailbox project');
+          const reply = f.string('reply', '', 'answer');
+          const left = parseCommandArgs(f, rest);
+          if (!id.value || left.length) throw new Error('msg ack: expected --id for mailbox');
           const raw = await stationClient(await cli.engine())(socket.msgAck, { body: { id: id.value, reply: reply.value || undefined, project: project.value || undefined } });
           return finishLine(cli, raw, `acknowledged ${id.value}\n`);
         }
+        const seq = f.int64('seq', 0, 'sequence to acknowledge (without it: the newest message)');
+        const left = parseCommandArgs(f, rest);
         if (left.length !== 1) throw new Error('msg ack: expected exactly one conversation id');
         // without --seq the newest sequence is read first; an explicit --seq
         // (0 or negative included) is forwarded unchanged — the server is the one bound enforcer (CORE-400)

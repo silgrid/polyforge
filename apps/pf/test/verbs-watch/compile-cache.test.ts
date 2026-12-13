@@ -22,7 +22,8 @@ test('the bin/pf step verb answers the same with and without NODE_COMPILE_CACHE'
   const b = spawnSync(process.execPath, [join(pkg, 'scripts', 'build.mjs'), '--outfile', bin], { cwd: pkg, encoding: 'utf8', env: { PATH: process.env.PATH! } });
   assert.equal(b.status, 0, b.stderr);
   const cache = mkdtempSync(join(tmpdir(), 'c6-ncc-'));
-  const st = await fakeStation(() => ({ body: '{"call":3,"step":"build","round":1,"spawn":2,"status":"done","path":"artifacts/handoff.md"}' }));
+  const handoff = '{"step":"build","round":1,"session":"s2","heads":{},"at":"2026-10-12T10:00:00Z","status":"done","header":{},"body":"body\\n"}';
+  const st = await fakeStation(() => ({ body: handoff }));
   try {
     const cwd = mkdtempSync(join(tmpdir(), 'c6-ncc-cwd-'));
     writeFileSync(join(cwd, 'h.md'), 'body\n');
@@ -37,11 +38,16 @@ test('the bin/pf step verb answers the same with and without NODE_COMPILE_CACHE'
     for (const ncc of [undefined, cache, cache]) {
       const env: Record<string, string> = { ...base };
       if (ncc) env.NODE_COMPILE_CACHE = ncc;
-      assert.deepEqual(await pfRun(env), [0, 'handed off done (step build, round 1, spawn 2): the section is appended to artifacts/handoff.md — now end your turn\n', '']);
+      assert.deepEqual(await pfRun(env), [0, handoff + '\n', '']);
     }
     assert.ok(readdirSync(cache).length > 0, 'the compile cache was written');
     assert.deepEqual(new Set(st.seen.map((s) => s.body)).size, 1);
     assert.equal(st.seen.length, 3);
+    for (const req of st.seen) {
+      assert.equal(req.url, '/step/handoff');
+      assert.equal(req.body, '{"body":"body\\n","status":"done"}');
+      assert.equal(req.headers.authorization, 'Bearer pfst_x');
+    }
     rmSync(cwd, { recursive: true, force: true });
   } finally {
     await st.close();
