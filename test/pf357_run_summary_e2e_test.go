@@ -47,13 +47,8 @@ func runSummariesOf(t *testing.T, inst *v1Install, wi string) []runSummaryRow {
 
 func TestRunSummaryKill9BeforeTheDoneEnd(t *testing.T) {
 	inst := newV1Install(t)
-	d := armed(runNotesDaemon(t, inst), "seal.summary-written")
-	d.start()
 	wi := runNotesWI(t, inst, "pf357: kill -9 after the run summary")
-	t.Cleanup(func() { killOrphans(wi) })
-	runNotesDump(t, d, wi)
-	d.pfAnyExit("submit", wi)
-	d.waitCrashed(120 * time.Second)
+	d := crashAfterRunWrite(t, inst, wi, "run-summary")
 	if st := inst.wiStatus(t, wi); st != "wrapping" {
 		t.Fatalf("work item %s at the crash, want wrapping (the summary is written before done)", st)
 	}
@@ -61,8 +56,7 @@ func TestRunSummaryKill9BeforeTheDoneEnd(t *testing.T) {
 		t.Fatalf("summaries at the crash = %+v, want the done one", got)
 	}
 
-	d2 := d.restarted()
-	d2.start()
+	restartRunWriter(d)
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	got := runSummariesOf(t, inst, wi)
 	if len(got) != 1 || got[0].outcome != "done" || got[0].laneName != vehicleLane || got[0].laneSource == "" {
