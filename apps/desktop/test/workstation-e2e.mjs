@@ -1513,7 +1513,7 @@ async function run() {
     assert.deepEqual([ack.disposition, ack.kind, ack.step], ['wake', 'message', 'fix'], JSON.stringify(ack));
     // Each step, decision and resume consumes one round.
     await expect.poll(async () => [await engineJobs(), (await turns()).filter(e => e.step).map(e => e.opening)],
-      { timeout: 60_000 }).toEqual([[[localItem.id, 'running']], [`${localItem.id} · fix@1`, `${localItem.id} · fix@4`]]);
+      { timeout: 60_000 }).toEqual([[[localItem.id, 'running']], [`Language: English.\n\n${localItem.id} · fix@1`, `${localItem.id} · fix@4`]]);
     const resumed = await watch();
     assert.deepEqual(resumed.events.slice(paused.last_seq).map(e => e.kind), ['run.resumed', 'step.started']);
     assert.ok(paused.events[1].body.session);
