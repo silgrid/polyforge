@@ -771,7 +771,6 @@ deep	packages/settings/src/config/tables.ts	packages/pf-core/src/gostd/text.ts
 deep	packages/settings/src/config/tables.ts	packages/workitem/src/config/candidate.ts
 deep	packages/settings/src/config/tables.ts	packages/workspace/src/config/mapping.ts
 deep	packages/settings/src/harness-env.ts	packages/session/src/adapters/claude-auth-env.ts
-deep	packages/settings/src/harness-env.ts	packages/session/src/runtime/spawn/index.ts
 deep	packages/settings/src/model-connections.ts	packages/host/src/tool-install.ts
 deep	packages/settings/src/model-connections.ts	packages/session/src/harnesses.ts
 deep	packages/settings/src/session-defaults.ts	packages/session/src/access/index.ts
@@ -1197,7 +1196,6 @@ edge	settings	packages/settings/src/config/tables.ts	workitem	packages/workitem/
 edge	settings	packages/settings/src/config/tables.ts	workspace	packages/workspace/src/config/mapping.ts
 edge	settings	packages/settings/src/harness-env.ts	apps	apps/station/src/http.ts
 edge	settings	packages/settings/src/harness-env.ts	session	packages/session/src/adapters/claude-auth-env.ts
-edge	settings	packages/settings/src/harness-env.ts	session	packages/session/src/runtime/spawn/index.ts
 edge	settings	packages/settings/src/model-connections.ts	apps	apps/station/src/http.ts
 edge	settings	packages/settings/src/model-connections.ts	host	packages/host/src/tool-install.ts
 edge	settings	packages/settings/src/model-connections.ts	session	packages/session/src/harnesses.ts
