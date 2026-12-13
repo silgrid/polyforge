@@ -1,8 +1,5 @@
-// GET /api/polyforge/run: a work item's run as the 运行态 panel's run detail shows it, composed from what this host
-// already reads — the work item, its `pf watch` snapshot (the execution, its declared steps, rewinds, overrides and the
-// event log) and its lane as `pf workflows show` prints it. Nothing here is stored: every read composes it anew.
-
 import { object as record } from '@polyforge/contract';
+import { project, type LedgerEntry, type Run } from './guard/model.ts';
 
 type Data = Record<string, unknown>;
 
@@ -32,74 +29,73 @@ function laneSteps(show: Data | undefined, declared: unknown): LaneStep[] {
   });
 }
 
-/**
- * The run of `item` (the work item's record) from its watch `snapshot` and its lane's show document (undefined when the
- * lane could not be read). Answers undefined when this host keeps no execution of it.
- *
- * Rounds follow the event log: every rewind starts the next round, a step's start opens its row there and the result
- * that follows closes it (`step_done`, `gate_verdict` with the rewind's reason, `incomplete`, `blocked`, `interrupted`).
- * A resumed start continues the row it resumes and counts no run.
- */
+/** Display rounds follow charged rework, not the guard's per-turn CAS counter. */
 export function runView(item: { id: string; slug: string; project: string; goal?: string; bundle?: string },
   profile: string, snapshot: Data | undefined, show: Data | undefined, now = Date.now()): Data | undefined {
   const execution = record(snapshot?.execution);
   if (!snapshot || snapshot.known !== true || !execution) return;
   const steps = laneSteps(show, execution.declared_steps);
   if (!steps.length) return;
-  const events = (Array.isArray(snapshot.events) ? snapshot.events : []).flatMap(value => {
-    const row = record(value);
-    const at = time(row?.at);
-    return row && at && typeof row.kind === 'string' ? [{ at, kind: row.kind, body: record(row.body) ?? {} }] : [];
-  });
   const runs: Record<string, number> = {};
+  const log: string[] = [];
+  let run: Run | undefined;
   const rewinds = new Map<string, number>();
   const rounds: { round: number; steps: (RunStepRow & { since: number })[] }[] = [{ round: 1, steps: [] }];
-  let fixups = 0;
-  let open: (RunStepRow & { since: number }) | undefined;
-  const close = (status: string, at: string, reason?: string) => {
-    if (!open) return;
-    open.status = status;
-    open.durationMs = Math.max(0, Date.parse(at) - open.since);
-    if (reason) open.reason = reason;
-    open = undefined;
-  };
   let startedAt: string | undefined;
-  for (const { at, kind, body } of events) {
-    const step = typeof body.step === 'string' ? body.step : undefined;
-    if (kind === 'step_started' && step) {
-      startedAt ??= at;
-      if (body.resume === true && open?.step === step) continue;
-      if (open) close('interrupted', at);
-      runs[step] = (runs[step] ?? 0) + 1;
-      open = { step, status: 'in_progress', since: Date.parse(at) };
-      rounds.at(-1)!.steps.push(open);
-    } else if (kind === 'step_done') {
-      if (body.status === 'fixup') fixups++;
-      close('done', at);
-    } else if (kind === 'gate_verdict') {
-      close('failed_gate', at);
-    } else if (kind === 'rewind') {
-      const from = text(body.gate, 64);
-      const to = text(body.target, 64);
-      if (from && to) rewinds.set(`${from}\0${to}`, (rewinds.get(`${from}\0${to}`) ?? 0) + 1);
-      const last = rounds.at(-1)!.steps.at(-1);
-      const reason = text(body.reason);
-      if (last && last.step === from && reason && !last.reason) last.reason = reason;
-      rounds.push({ round: rounds.length + 1, steps: [] });
-    } else if (kind === 'incomplete' || kind === 'blocked' || kind === 'interrupted') {
-      close(kind, at, text(body.reason) ?? text(body.detail));
+  let last: (RunStepRow & { since: number }) | undefined;
+  // Watch with after=0 carries the full ledger. A rework request can park instead of spending a rewind.
+  for (const event of Array.isArray(snapshot.events) ? snapshot.events : []) {
+    const at = time(event?.at);
+    if (!at || !record(event.body)) continue;
+    const change = event.body as LedgerEntry['change'];
+    const previous: Run | undefined = run;
+    run = project(item.id, previous, { seq: event.seq, at, change });
+    let step = run.step;
+    let detail = '';
+    switch (change.kind) {
+      case 'step.started': case 'tool.started':
+        startedAt ??= at;
+        runs[step] = (runs[step] ?? 0) + 1;
+        last = { step, status: 'in_progress', since: Date.parse(at) };
+        rounds.at(-1)!.steps.push(last);
+        break;
+      case 'step.handed_off': case 'step.ended': case 'step.overtime': case 'tool.done':
+        detail = text(change.cause) ?? '';
+        if (last) {
+          last.durationMs = Math.max(0, Date.parse(at) - last.since);
+          if (change.kind === 'step.ended') last.status = 'interrupted';
+          else if (change.kind === 'step.overtime' || change.cause) last.status = 'incomplete';
+          else last.status = 'done';
+          if (last.status !== 'done') last.reason = detail || change.kind;
+        }
+        break;
+      case 'decision': {
+        step = previous!.step;
+        const charged = run.rework > previous!.rework;
+        const why = text(change.why);
+        detail = `${change.action}${change.target ? ` → ${change.target}` : ''}${why ? ` ${why}` : ''}`;
+        // The decision can revise a handoff's outcome, never its measured duration.
+        if (last?.status === 'done' && (charged || run.status === 'needs_owner' || change.action === 'fail')) {
+          last.status = charged ? 'failed_gate' : run.status === 'needs_owner' ? 'blocked' : 'incomplete';
+          if (why) last.reason = why;
+        }
+        if (charged) {
+          const edge = `${step}\0${run.step}`;
+          rewinds.set(edge, (rewinds.get(edge) ?? 0) + 1);
+          rounds.push({ round: rounds.length + 1, steps: [] });
+        }
+        last = undefined;
+        break;
+      }
     }
+    log.push(`${at.slice(11, 19)} ${step ? `[${step}] ` : ''}${change.kind}${detail ? ` ${detail}` : ''}`);
   }
-  if (open) open.durationMs = Math.max(0, now - open.since);
+  if (last?.status === 'in_progress') last.durationMs = Math.max(0, now - last.since);
   const counters = record(execution.rewinds);
   const overrides = record(execution.overrides) ?? {};
   const updated = time(execution.updated_at);
   const skipped = Object.entries(overrides).flatMap(([step, value]) => record(value)?.skip === true ? [step] : []);
-  const logTail = events.slice(-40).map(({ at, kind, body }) => {
-    const step = typeof body.step === 'string' ? body.step : typeof body.gate === 'string' ? body.gate : '';
-    const detail = text(body.reason) ?? text(body.detail) ?? (kind === 'rewind' && typeof body.target === 'string' ? `→ ${body.target}` : '');
-    return `${at.slice(11, 19)} ${step ? `[${step}] ` : ''}${kind}${detail ? ` ${detail}` : ''}`;
-  });
+  const maxRewinds = run ? run.lane.header.max_rework ?? 2 : whole(show?.max_rewinds) ?? 0;
   const uncountedMax = whole(counters?.max_uncounted_rewinds) ?? whole(record(show?.uncounted_rewinds)?.max);
   const lock = record(show?.landing_lock);
   const current = text(execution.current_step, 64);
@@ -108,16 +104,16 @@ export function runView(item: { id: string; slug: string; project: string; goal?
     wi: item.id, slug: item.slug, profile, project: item.project, status: text(execution.workflow_status, 64) ?? 'running',
     ...(item.goal ? { goal: item.goal } : {}), ...(current ? { currentStep: current } : {}), ...(startedAt ? { startedAt } : {}),
     ...(text(snapshot.holder_machine, 128) ? { executor: snapshot.holder_machine } : {}), local: true,
-    lane: { name: lane, max_rewinds: whole(counters?.max_rewinds) ?? whole(show?.max_rewinds) ?? 0, steps,
+    lane: { name: lane, max_rewinds: maxRewinds, steps,
       ...(typeof lock?.enter === 'string' && typeof lock.exit === 'string' ? { landing_lock: { enter: lock.enter, exit: lock.exit } } : {}),
       ...(uncountedMax ? { uncounted_rewinds: { max: uncountedMax } } : {}) },
     runs, skipped,
     rewinds: [...rewinds].map(([key, count]) => { const [from, to] = key.split('\0'); return { from, to, count }; }),
-    counts: { rewinds: (whole(counters?.agent) ?? 0) + (whole(counters?.owner) ?? 0), uncounted: whole(counters?.uncounted) ?? 0, fixups },
+    counts: { rewinds: rounds.length - 1, uncounted: 0, fixups: runs.fixup ?? 0 },
     rounds: rounds.filter(round => round.steps.length).map(round => ({ round: round.round,
       steps: round.steps.map(({ since: _since, ...row }) => row) })),
     // An override records no author or time of its own: the execution's last update stands for it.
     overrides: Object.fromEntries(Object.keys(overrides).filter(step => stepId.test(step)).map(step => [step, { by: 'pf override', at: updated ?? new Date(now).toISOString() }])),
-    logTail,
+    logTail: log.slice(-40),
   };
 }

@@ -9,7 +9,10 @@ import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { deflateRawSync } from 'node:zlib';
 import { offlinePf, pfConcurrency, type Pf } from '@polyforge/contract/host';
+import { createBus } from '@polyforge/events';
+import { Guard, Slots } from '@polyforge/execution';
 import type { Pair } from '@polyforge/workspace';
+import { snapshot as watchSnapshot } from '../../src/engine/watch.ts';
 import { stubScope, unregistered } from '../data-routes.ts';
 import { serveItems } from './items-fixture.ts';
 import { workItemsStation, type WorkReply } from './items-station.ts';
@@ -1409,10 +1412,13 @@ test('confirming a version ticket is the release confirmation: the gate judged a
 
 test('the run detail composes the work item, its watch snapshot and its lane; no execution here is 404', { timeout: 30_000 }, async t => {
   const f = await fixture(t);
-  await f.replies({ watch: { json: { known: true, work_item: wi, slug: row.slug,
-    execution: { workflow_status: 'running', current_step: 'build', declared_steps: [{ id: 'build', on_fail: null, skippable: false }],
-      rewinds: { agent: 0, owner: 0, uncounted: 0, max_rewinds: 2, max_uncounted_rewinds: 0 } },
-    events: [{ at: asked, kind: 'step_started', body: { step: 'build', resume: false } }] } } });
+  const root = await mkdtemp(join(tmpdir(), 'run-view-'));
+  const guard = new Guard({ root, slots: new Slots({ job: 1, task: 1, heavy: 1 }), hub: 'local', bus: createBus(), stepTimeoutMs: 60_000,
+    stop: async () => {}, message: async () => undefined, pendingwrites: { enqueue: async () => {} } });
+  t.after(async () => { await guard.close(); await rm(root, { recursive: true, force: true }); });
+  await guard.open(wi, { project, slug: row.slug, header: { lane: row.bundle_name, max_rework: 1, steps: [{ id: 'build', run: 'session' }] } }, {});
+  await guard.apply(wi, { kind: 'step.started', step: 'build', session: 'first' });
+  await f.replies({ watch: { json: watchSnapshot(guard, wi) } });
   const answer = await f.raw(`${prefix}/run?wi=${wi}&profile=fixture-cell`);
   assert.equal(answer.status, 200);
   const { run } = answer.body;
@@ -1422,6 +1428,18 @@ test('the run detail composes the work item, its watch snapshot and its lane; no
   assert.equal(run.lane.name, 'quick-fix');
   assert.ok(run.lane.steps.some((step: { id: string }) => step.id === 'build'));
   assert.deepEqual(run.runs, { build: 1 });
+  for (const session of ['first', 'second']) {
+    await guard.apply(wi, { kind: 'step.handed_off', session });
+    await guard.apply(wi, { kind: 'decision', action: 'rework', target: 'build', why: 'missing tests' }, guard.get(wi));
+    if (session === 'first') await guard.apply(wi, { kind: 'step.started', step: 'build', session: 'second' });
+  }
+  await f.replies({ watch: { json: watchSnapshot(guard, wi) } });
+  const parked = (await f.raw(`${prefix}/run?wi=${wi}&profile=fixture-cell`)).body.run;
+  assert.equal(parked.status, 'needs_owner');
+  assert.equal(parked.lane.max_rewinds, 1);
+  assert.equal(parked.counts.rewinds, guard.get(wi).rework);
+  assert.deepEqual(parked.rewinds, [{ from: 'build', to: 'build', count: 1 }]);
+  assert.deepEqual(parked.rounds.map((r: { steps: { status: string }[] }) => r.steps[0].status), ['failed_gate', 'blocked']);
   await f.replies({ watch: { json: { known: false, work_item: wi } } });
   assert.equal((await f.raw(`${prefix}/run?wi=${wi}&profile=fixture-cell`)).status, 404);
   assert.equal((await f.raw(`${prefix}/run?wi=${wi}&profile=fixture-cell&extra=1`)).status, 400);
