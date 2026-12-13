@@ -100,10 +100,19 @@ See [deployment rules](release.md).
 ### Plan and run
 
 `pf step plan [--tier fast|light|full] [--repo NAME] [--check-carries]`
-returns a plan, **never runs it**. Keep each command's working directory
-and argument vector. For a nested root, change to the planned directory
-and omit `--repo`, which would select the repository root. For a shell
-expression, pass the shell explicitly.
+returns a plan, **never runs it**. The planner reads each repository's
+`.polyforge/verify-scope.conf` and applies a nested project's own file
+relative to that project's root. Without a declaration it uses stack
+defaults. The default `light` tier selects checks for changed paths;
+`fast` returns the quick checks and `full` requests the integration bar.
+Read the diagnostics: if the planner cannot resolve the diff base, a
+light plan falls back to the full checks instead of narrowing the tests.
+`--check-carries` reports invalid suite coverage declarations as errors.
+See [Verification tiers](../contributing.md#verification-tiers).
+
+Keep each command's working directory and argument vector. For a nested
+root, change to the planned directory and omit `--repo`, which would
+select the repository root. For a shell expression, pass the shell explicitly.
 For example, if the plan says to run `go test ./...` from the root of the
 repo named `api`, the step calls:
 
