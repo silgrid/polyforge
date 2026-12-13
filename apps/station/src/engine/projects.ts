@@ -37,6 +37,7 @@ export function projectDrivers(c: HubEngine, station: StationServices, guard: Gu
     }
   }
   const primary = async () => JSON.parse(String(await client.me())).primary_machine_id;
+  const driverKey = (cwd: string, config: Partial<ProjectSettings>) => JSON.stringify([cwd, config.models, config.butler]);
   let closed = false;
   function create(project: string, cwd: string, config: Partial<ProjectSettings>) {
     const scope = { hub, project };
@@ -157,7 +158,7 @@ export function projectDrivers(c: HubEngine, station: StationServices, guard: Gu
           throw error;
         }
       }, onError });
-    return { pair, source, driver, autoStart: config.butler?.auto_start === true, key: JSON.stringify([cwd, config]),
+    return { pair, source, driver, autoStart: config.butler?.auto_start === true, key: driverKey(cwd, config),
       async start() { await Promise.all([driver.start(), attach().catch(onError)]); },
       async refresh() {
         if (state === 'no-model') await attach().catch(onError);
@@ -200,12 +201,14 @@ export function projectDrivers(c: HubEngine, station: StationServices, guard: Gu
       let config: Partial<ProjectSettings> | undefined;
       try { if (enabled) config = settings(project); }
       catch (error) {
-        if (!(error instanceof PfError && error.code === 'DAEMON-414')) throw error;
-        log(`${hub}/${project}: ${errorText(error)}`);
-        // Only a same-workspace edit can leave frozen runs with this driver.
-        if (old?.pair.workspace === cwd) continue;
+        if (!(error instanceof PfError)) throw error;
+        if (error.code === 'DAEMON-414') {
+          log(`${hub}/${project}: ${errorText(error)}`);
+          // Only a same-workspace edit can leave frozen runs with this driver.
+          if (old?.pair.workspace === cwd) continue;
+        } else if (error.code !== 'DAEMON-412') throw error;
       }
-      if (config && old?.key === JSON.stringify([cwd, config])) { await old.refresh(); continue; }
+      if (config && old?.key === driverKey(cwd, config)) { await old.refresh(); continue; }
       if (old) {
         rows.delete(project);
         await old.stop();

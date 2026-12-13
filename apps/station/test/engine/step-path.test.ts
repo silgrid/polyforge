@@ -1,4 +1,4 @@
-// The step PATH with [daemon] command_path unset (polyforge#286 dev.31): the station hands its engine an environment
+// Without host.command_path, doctor needs the station's effective environment,
 // whose PATH carries the owner's ~/.local/bin first (apps/station/src/src.ts withUserBin) — the process's own
 // PATH does not. GET /status's step_path, and so `pf doctor`'s 「daemon command path」 and 「host prerequisites」 rows,
 // read that environment's PATH: a real in-process engine (createEngine + start, a hermetic environment, an AIHub address
@@ -40,13 +40,13 @@ test('command_path unset: step_path is the PATH the station hands its engine, so
   for (const args of [['init', '-q', '-b', 'main'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'init']]) {
     execFileSync('git', ['-C', clone, ...args], { stdio: 'ignore', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } });
   }
-  await writeFile(join(conf, 'cli.toml'), `[workspace."${ws}"]\nprojects = ["p"]\n`, { mode: 0o600 });
+  await writeFile(join(conf, 'config.toml'), `[hub.default]\nserver = "http://127.0.0.1:9"\n[workspace."${ws}"]\nname = "ws"\nproject.p.hub = "default"\n`, { mode: 0o600 });
   const socket = join(dir, 'd.sock');
   const ownPath = process.env.PATH ?? '/usr/bin:/bin';
   assert.ok(!ownPath.split(':').includes(userBin));
   const env = { HOME: home, XDG_CONFIG_HOME: xdg, XDG_DATA_HOME: join(home, '.local/share'), PATH: `${userBin}:${ownPath}` };
   const launch = parseEngineArgs([
-    '--socket', socket, '--data-dir', data, '--config', join(conf, 'cli.toml'), '--server', 'http://127.0.0.1:9',
+    '--socket', socket, '--data-dir', data, '--config', join(conf, 'config.toml'), '--server', 'http://127.0.0.1:9',
     '--api-key', 'k-step-path', '--machine-id', 'm-step-path', '--workflows-dir', WORKFLOWS, '--pi-bin', '/nonexistent/pi',
     '--claude-bin', '/nonexistent/claude', '--heartbeat-every', '0',
   ]);

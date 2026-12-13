@@ -10,11 +10,11 @@ import { pendingwrites } from '@polyforge/hub';
 import { drainRefusal, type HubEngine, type HostServices } from '@polyforge/hub/host';
 import { type TokenRegistry } from '@polyforge/identity';
 import { asPfError, errorText, GoRawJSON, PfError } from '@polyforge/kernel';
-import { taskModels, missingTaskModelsError, UnmappedError } from '@polyforge/settings';
+import { configFile, UnmappedError } from '@polyforge/settings';
 import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type TaskSlots } from '@polyforge/session/service';
 import { laneRegistry, workflow } from '@polyforge/workflow';
 import { SessionClaims, laneClaims } from '@polyforge/workitem';
-import { freezeSettings, isRepoClone, loadWorkspaceYAML, projectSettings, repoCloneDir, WorkspaceError } from '@polyforge/workspace';
+import { freezeSettings, isRepoClone, repoCloneDir, taskModels } from '@polyforge/workspace';
 import { projectDrivers } from './projects.ts';
 import { completeRun, wrapsUp } from './completion.ts';
 import { queryLoop } from './watch.ts';
@@ -57,14 +57,16 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
       throw error;
     }
   }
+  const file = configFile(cfg.configPath);
   const settings = (project: string) => {
-    try {
-      const section = projectSettings(loadWorkspaceYAML(workspace(project)), project);
-      return { ...section, models: section.models ?? c.live.getStepTiers()?.get('default') };
-    } catch (error) {
-      if (error instanceof WorkspaceError) throw new PfError('DAEMON-414', error.message);
-      throw error;
-    }
+    const cwd = workspace(project);
+    // A hand edit can invalidate a project before the next mapping reload.
+    let ws;
+    try { ws = file.read({ workspace: cwd }).value; }
+    catch (error) { throw new PfError('DAEMON-414', errorText(error)); }
+    const section = ws?.project?.[project];
+    if (ws?.disabled || !section || section.hub !== hub) throw new PfError('DAEMON-412', unmapped(project));
+    return { ...section, models: section.models ?? c.live.getDefaultModels() };
   };
   const lanes = (project: string, online = true) => workflow({ factory: cfg.workflowsDir, workspace: workspace(project), version: 1,
     registry: online ? laneRegistry(client, project) : undefined });
@@ -80,7 +82,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
   const guard: Guard = new Guard({ root, hub, slots, bus,
     capsule: { remoteBase: cfg.gitRemoteBase, sessionID: claims.sessionID, log,
       history: id => sessions.store.history(id, Infinity).messages },
-    stepTimeoutMs: Number(c.live.getStepTimeout()) / 1e6 || 90 * 60_000,
+    get stepTimeoutMs() { return Number(c.live.getStepTimeout()) / 1e6; },
     deadlineCause: sessions.deadlineCause,
     landing: { client, branch: wi => (guard.get(wi).lane as Snapshot).repos[0]?.target ?? 'main' },
     pendingwrites: pendingwrites.decisionWrites(root, client),
@@ -109,8 +111,8 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
       piAgentDir: stepAgentDir(stepAgent), daemonID: machine, socketPath: cfg.socketPath, hub, tokens,
       envSecrets: () => [c.core.effectiveKey], baseEnv: () => opts.env, piEnv: () => opts.piEnv?.() ?? {} }),
     resolve: async project => {
-      const { list } = taskModels(loadWorkspaceYAML(workspace(project)), project, c.live.getStepTiers());
-      if (!list?.length) throw missingTaskModelsError(project);
+      const list = taskModels(settings(project));
+      if (!list?.length) throw new Error(`task model candidates for project ${project} are not configured: set task.models, project models or host.default_models in config.toml`);
       return list;
     }, now: opts.now });
   async function projectRepos(project: string): Promise<api.ProjectRepo[]> {

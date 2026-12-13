@@ -23,7 +23,7 @@ async function setup(t: TestContext, models: string[], ready = false, butler = {
   mkdirSync(join(root, '_butler'));
   writeFileSync(join(root, '_butler', 'handbook.md'), '项目手册');
   const prompts: string[] = [], children: ChildProcess[] = [], turns: string[] = [];
-  const mapping = { cwd, broken: false };
+  const mapping = { cwd, broken: false, task: 'pi:first', disabled: false };
   const bin = join(root, 'catalog.cjs');
   writeFileSync(bin, `#!/usr/bin/env node
 require('node:fs').appendFileSync('probes', process.cwd() + '\\n');
@@ -71,7 +71,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     plan: () => ({ projects: () => ['demo'], workspaceFor: () => mapping.cwd }) } as unknown as HubEngine;
   const settings = () => {
     if (mapping.broken) throw new PfError('DAEMON-414', 'broken workspace');
-    return { models, butler: { ...butler } };
+    if (mapping.disabled) throw new PfError('DAEMON-412', 'unmapped');
+    return { models, butler: { ...butler }, task: { models: [mapping.task] } };
   };
   const projects = projectDrivers(c, station, guard, new TokenRegistry(), root,
     () => workflow({ factory: root, workspace: mapping.cwd, version: 1 }), settings);
@@ -151,6 +152,21 @@ for (const code of ['AUTH-401', 'AUTH-403', 'PROJECT-404']) {
     assert.equal(children.length, 1);
   });
 }
+
+test('a task-only edit preserves the project session; removing the mapping stops it', async t => {
+  const { mapping, row, projects, children } = await setup(t, ['pi:local/small'], true);
+  const before = row.view();
+  mapping.task = 'pi:second';
+  await projects.reconcile();
+  assert.equal(projects.rows.get('demo'), row);
+  assert.deepEqual(row.view(), before);
+  assert.equal(children.length, 1);
+  mapping.disabled = true;
+  await projects.reconcile();
+  assert.equal(projects.rows.size, 0);
+  assert.equal(projects.autoStart(), false);
+  assert.ok(children[0].exitCode !== null || children[0].signalCode !== null);
+});
 
 test('reloading auto_start changes the projection independently of ready discovery', async t => {
   const butler = { auto_start: false };

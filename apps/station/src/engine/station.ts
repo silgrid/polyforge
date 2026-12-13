@@ -1,9 +1,10 @@
 import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import {
-  DefaultProfile, deployEnvFileName, type Plan, HostSet, loadHubFile, loadFileConfig, resolveContainerEngine, validateMappingForDaemon,
-  type HubConfig as FileHubConfig, type Config as FileConfig,
+  configFile, dataDir as defaultDataDir, defaultConfigPath, defaultMaxConcurrentJobs, DefaultProfile,
+  deployEnvFileName, durationMs, resolveHost,
+  type HostConfig, type Plan, type RuntimeConfig,
 } from '@polyforge/settings';
 import { AcceptedWorkMarker, MigrationDirName, hubDir, checkLayout, initLayout } from '@polyforge/workspace';
 import { HUBS_ROUTES, HubRegistry, hubStarted, machineIDConflict, reinstallHub, WorkItemsCreatePath } from '@polyforge/hub/host';
@@ -21,7 +22,6 @@ import { httpTransport } from './hub-transport.ts';
 import { decode, wistatus, type Hub, type RoutePattern, type RouteRequest } from '@polyforge/contract/host';
 import { listenStation, type StationServer } from '../faces/socket.ts';
 import { TokenRegistry } from '@polyforge/identity';
-import { defaultMaxConcurrentJobs } from '@polyforge/settings';
 import { HubEngine, NeedsOperatorError, type HostServices } from '@polyforge/hub/host';
 import { hubConfig, flagPinned, type HubBase, type HubConfig } from '@polyforge/hub/host';
 import { acquireDataDirLock, type DataDirLock } from './datalock.ts';
@@ -38,18 +38,6 @@ export const STATION_ROUTES: readonly RoutePattern[] = Object.freeze([...HUBS_RO
 /** Go cellStartBound: how long the Host waits for one Cell to reach its serving point. */
 export const hubStartBoundMs = 60_000;
 
-/** Go DefaultConfigPath over the injected environment: $XDG_CONFIG_HOME (absolute only) or <home>/.config. */
-function defaultConfigPath(env: EngineOptions['env'], home: string): string {
-  const x = env['XDG_CONFIG_HOME'] ?? '';
-  const base = isAbsolute(x) ? x : join(home, '.config');
-  return join(base, 'polyforge', 'cli.toml');
-}
-
-function defaultDataDir(env: EngineOptions['env'], home: string): string {
-  const d = env['POLYFORGE_DATA_DIR'] ?? '';
-  return d !== '' ? d : join(home, '.local', 'share', 'polyforge');
-}
-
 /** Go retiredEnvWarnings: a retired harness variable set to a value differing from what the station resolved. */
 function retiredEnvWarnings(env: EngineOptions['env'], harnessRoot: string, dataDir: string, operatorAgentDir: string, home: string): string[] {
   const out: string[] = [];
@@ -60,7 +48,7 @@ function retiredEnvWarnings(env: EngineOptions['env'], harnessRoot: string, data
   ]) {
     const val = env[v.env] ?? '';
     if (val === '' || clean(val) === clean(v.resolved)) continue;
-    out.push(`${v.env}=${val} is set but no longer read (decision 2026-10-16 G2); the daemon uses ${v.resolved} — if the harness state lives at ${val}, set [daemon] ${v.key} = ${JSON.stringify(val)} in cli.toml and restart the daemon`);
+    out.push(`${v.env}=${val} is set but no longer read (decision 2026-10-16 G2); the daemon uses ${v.resolved} — if the harness state lives at ${val}, set [host] ${v.key} = ${JSON.stringify(val)} in config.toml and restart the daemon`);
   }
   return out;
 }
@@ -100,40 +88,41 @@ class Station implements EngineHost {
   readonly dataDir: string;
   readonly done: Promise<number>;
   readonly #opts: EngineOptions;
-  readonly #set: HostSet;
+  readonly #path: string;
   readonly #registry: HubRegistry;
   readonly #tokens = new TokenRegistry();
   readonly #services: StationServices;
   readonly #connections = new Map<string, Connection>();
   readonly #taskSlots: TaskSlots;
   readonly #harnesses: HarnessProvider;
-  readonly #build: (profile: string, file: FileConfig) => Promise<HubConfig>;
+  readonly #build: (profile: string, file: RuntimeConfig) => Promise<HubConfig>;
   #server: StationServer | null = null;
   #lock: DataDirLock | null = null;
   #shutdown: Promise<void> | null = null;
   #doneResolve!: (code: number) => void;
   #started = false;
 
-  constructor(opts: EngineOptions, set: HostSet, socket: string, dataDir: string, services: StationServices, build: (profile: string, file: FileConfig) => Promise<HubConfig>, maxConcurrent: number) {
+  constructor(opts: EngineOptions, path: string, socket: string, dataDir: string, services: StationServices,
+    build: (profile: string, file: RuntimeConfig) => Promise<HubConfig>, limits: Required<HostConfig>) {
     this.#opts = opts;
-    this.#set = set;
+    this.#path = path;
     this.socket = socket;
     this.dataDir = dataDir;
     this.#services = services;
     this.#build = build;
     this.#harnesses = opts.harnesses ?? null;
     this.done = new Promise((res) => (this.#doneResolve = res));
-    services.slots.setMax('job', maxConcurrent || defaultMaxConcurrentJobs());
-    if (set.host.daemon.maxConcurrentBars > 0) services.slots.setMax('heavy', set.host.daemon.maxConcurrentBars);
+    services.slots.setMax('job', limits.max_jobs);
+    services.slots.setMax('heavy', limits.heavy_slots);
     this.#taskSlots = new TaskSlots(services.slots);
-    this.#taskSlots.setMax(set.host.daemon.maxConcurrentTasks);
+    this.#taskSlots.setMax(limits.max_tasks);
     this.#registry = new HubRegistry({
-      hostPath: set.hostPath,
-      configDir: set.dir,
+      hostPath: path,
+      configDir: dirname(path),
       dataDir,
       coreOf: (hub) => engineOf(hub).core,
       lifecycle: {
-        assemble: (c) => this.#assembleNamed(c),
+        assemble: ({ profile, file }) => this.#assemble(profile, file),
         start: (hub) => this.#startHub(engineOf(hub)),
         stop: (hub, cause) => this.#stopHub(engineOf(hub), cause),
       },
@@ -191,7 +180,7 @@ class Station implements EngineHost {
     const e = engineOf(c);
     return {
       dataDir: this.dataDir,
-      configDir: this.#set.dir,
+      configDir: dirname(this.#path),
       hub: e.hub,
       projects: () => {
         try {
@@ -250,31 +239,24 @@ class Station implements EngineHost {
         });
       },
       crossHubConflict: (profile: string, proposed: Plan) => this.#registry.mappingConflict(profile, proposed),
-      loadFile: (profile: string) => {
-        const host = loadFileConfig(this.#set.hostPath);
-        return profile === DefaultProfile ? host : loadHubFile(host, this.#registry.hubPath(profile));
-      },
+      loadFile: () => configFile(this.#path).runtime(),
       env: this.#opts.env,
       log: (line: string) => this.#opts.log(line),
       now: () => this.#now(),
     };
   }
 
-  /** Go NewHost's Cell assembly: the default Cell (its failure refuses the start), then every named Cell. */
-  async assembleHubs(): Promise<void> {
-    let def: HubEngine;
-    try {
-      def = await HubEngine.assemble(await this.#build(DefaultProfile, this.#set.host), this.services());
-    } catch (err) {
-      throw new EngineRefusal(`default Cell (${this.#set.hostPath}): ${(err as Error).message}`, ENGINE_EXIT.NEEDS_OPERATOR, { cause: err });
-    }
-    this.#registry.install({ profile: DefaultProfile, file: this.#set.hostPath, hub: def, invalid: '', removed: false });
-    for (const c of this.#set.hubs) {
+  async assembleHubs(doc: RuntimeConfig): Promise<void> {
+    const file = this.#path;
+    for (const profile of new Set([DefaultProfile, ...Object.keys(doc.hub)])) {
       try {
-        const hub = c.invalid !== '' ? null : await this.#assembleNamed(c);
-        this.#registry.install({ profile: c.profile, file: c.path, hub, invalid: c.invalid, removed: false });
+        const hub = await this.#assemble(profile, doc);
+        this.#registry.install({ profile, file, hub, invalid: '', removed: false });
       } catch (err) {
-        this.#registry.install({ profile: c.profile, file: c.path, hub: null, invalid: `load failure: ${(err as Error).message}`, removed: false });
+        if (profile === DefaultProfile) {
+          throw new EngineRefusal(`default Cell (${file}): ${(err as Error).message}`, ENGINE_EXIT.NEEDS_OPERATOR, { cause: err });
+        }
+        this.#registry.install({ profile, file, hub: null, invalid: `load failure: ${(err as Error).message}`, removed: false });
       }
     }
     // a machine id names one Cell: a named Cell sharing one with another Cell is invalid
@@ -295,10 +277,8 @@ class Station implements EngineHost {
     }
   }
 
-  /** Go assembleNamed's build + New for a named Cell valid on its own (rejects with the load failure). */
-  async #assembleNamed(c: FileHubConfig): Promise<Hub> {
-    if (c.cfg === null) throw new Error(c.invalid || 'the Cell file did not load');
-    return HubEngine.assemble(await this.#build(c.profile, c.cfg), this.services());
+  async #assemble(profile: string, file: RuntimeConfig): Promise<Hub> {
+    return HubEngine.assemble(await this.#build(profile, file), this.services());
   }
 
   #connection(hub: unknown): Connection {
@@ -401,24 +381,18 @@ class Station implements EngineHost {
 
 /** Go daemon.Main's assembly half, up to NewHost (see createEngine). */
 export async function assembleStation(launch: EngineLaunch, opts: EngineOptions, services: StationServices): Promise<EngineHost> {
-  const env = opts.env;
-  const cfgPath = launch.config !== '' ? resolve(opts.cwd, launch.config) : defaultConfigPath(env, opts.home);
-  let set: HostSet;
+  const env = { ...opts.env, HOME: opts.home };
+  const cfgPath = launch.config ? resolve(opts.cwd, launch.config) : defaultConfigPath(env);
+  let doc: RuntimeConfig;
+  let host: Required<HostConfig>;
   try {
-    set = HostSet.load(cfgPath);
+    doc = configFile(cfgPath).runtime();
+    host = resolveHost(doc.host, env);
   } catch (err) {
     throw new EngineRefusal((err as Error).message, ENGINE_EXIT.NEEDS_OPERATOR, { cause: err });
   }
-  const host = set.host;
-  let socket = launch.socket;
-  if (socket === '') socket = (env['PF_DAEMON_SOCKET'] ?? '') !== '' ? env['PF_DAEMON_SOCKET']! : host.daemonSocket;
-  socket = resolve(opts.cwd, socket);
-  try {
-    validateMappingForDaemon(host);
-  } catch (err) {
-    throw new EngineRefusal(`${(err as Error).message} (config ${set.hostPath}; the daemon places capsules at <workspace>/capsules/<project>-<seq> per the claim's project, and \`pf doctor\` checks the mapping)`, ENGINE_EXIT.NEEDS_OPERATOR, { cause: err });
-  }
-  const dataDir = resolve(opts.cwd, launch.dataDir !== '' ? launch.dataDir : defaultDataDir(env, opts.home));
+  const socket = resolve(opts.cwd, launch.socket || opts.env.PF_DAEMON_SOCKET || host.socket);
+  const dataDir = resolve(opts.cwd, launch.dataDir || defaultDataDir(opts.home, env));
   try {
     const { fresh } = checkLayout(dataDir);
     if (fresh) initLayout(dataDir);
@@ -427,14 +401,14 @@ export async function assembleStation(launch: EngineLaunch, opts: EngineOptions,
   }
   const displayName = launch.displayName !== '' ? launch.displayName : hostname();
   const workflowsDir = resolve(opts.cwd, launch.workflowsDir || 'workflows');
-  // the Host-only [daemon] knobs: an explicit flag (tests/dev) beats the table
-  const set_ = launch.set;
-  const ms = (ns: bigint): number => Number(ns / 1_000_000n);
-  const stepTimeoutMs = !set_.has('step-timeout') && host.daemon.stepTimeout !== 0n ? ms(host.daemon.stepTimeout) : launch.stepTimeoutMs;
-  const stallWindowMs = !set_.has('stall-window') && host.daemon.stallWindow !== 0n ? ms(host.daemon.stallWindow) : launch.stallWindowMs;
-  const harnessRoot = !set_.has('harness-root') && host.daemon.harnessRoot !== '' ? host.daemon.harnessRoot : launch.harnessRoot;
-  const operatorAgentDir = !set_.has('operator-agent-dir') && host.daemon.operatorAgentDir !== '' ? host.daemon.operatorAgentDir : launch.operatorAgentDir;
-  const maxConcurrent = !set_.has('max-concurrent-jobs') && host.daemon.maxConcurrentJobs > 0 ? host.daemon.maxConcurrentJobs : launch.maxConcurrentJobs;
+  const flags = launch.set;
+  const stepTimeoutMs = flags.has('step-timeout') ? launch.stepTimeoutMs : durationMs(host.step_timeout);
+  const stallWindowMs = flags.has('stall-window') ? launch.stallWindowMs : durationMs(host.stall_window);
+  const harnessRoot = flags.has('harness-root') ? launch.harnessRoot : host.harness_root;
+  const operatorAgentDir = flags.has('operator-agent-dir') ? launch.operatorAgentDir : host.operator_agent_dir;
+  if (flags.has('max-concurrent-jobs')) {
+    host.max_jobs = launch.maxConcurrentJobs > 0 ? launch.maxConcurrentJobs : defaultMaxConcurrentJobs();
+  }
   const envWarnings = retiredEnvWarnings(env, harnessRoot, dataDir, operatorAgentDir, opts.home);
   for (const w of envWarnings) opts.log(`pf daemon: WARNING: ${w}`);
   const base: HubBase = {
@@ -444,10 +418,10 @@ export async function assembleStation(launch: EngineLaunch, opts: EngineOptions,
     workflowsDir,
     piBin: launch.piBin,
     operatorAgentDir,
-    operatorAgentDirExplicit: operatorAgentDir !== '',
-    python: host.daemon.python,
-    containerEngine: resolveContainerEngine(host.daemon.containerEngine),
-    maxConcurrent: maxConcurrent > 0 ? maxConcurrent : defaultMaxConcurrentJobs(),
+    operatorAgentDirExplicit: flags.has('operator-agent-dir') ? !!launch.operatorAgentDir : !!doc.host.operator_agent_dir,
+    python: '',
+    containerEngine: host.container_engine,
+    maxConcurrent: host.max_jobs,
     recallTopK: launch.recallTopK,
     heartbeatEveryMs: launch.heartbeatEveryMs,
     launcher: launch.launcher,
@@ -461,24 +435,24 @@ export async function assembleStation(launch: EngineLaunch, opts: EngineOptions,
       revalidateEveryMs: launch.revalidateEveryMs,
     },
   };
-  const build = (profile: string, file: FileConfig): Promise<HubConfig> =>
+  const build = (profile: string, file: RuntimeConfig): Promise<HubConfig> =>
     hubConfig(base, {
       profile,
       file,
       hostRoot: dataDir,
-      configPath: profile === DefaultProfile ? set.hostPath : set.hubPath(profile),
+      configPath: cfgPath,
       harnessRoot,
       gitRemoteBase: launch.gitRemoteBase,
       flagServer: launch.server,
       flagAPIKey: launch.apiKey,
       flagMachineID: launch.machineId,
       flagClaudeBin: launch.claudeBin,
-      flagStepTimeout: set_.has('step-timeout'),
-      flagStallWindow: set_.has('stall-window'),
-      flagHeartbeat: set_.has('heartbeat-every'),
+      flagStepTimeout: flags.has('step-timeout'),
+      flagStallWindow: flags.has('stall-window'),
+      flagHeartbeat: flags.has('heartbeat-every'),
     });
   await mkdir(dataDir, { recursive: true, mode: 0o755 });
-  const st = new Station(opts, set, socket, dataDir, services, build, maxConcurrent);
-  await st.assembleHubs();
+  const st = new Station(opts, cfgPath, socket, dataDir, services, build, host);
+  await st.assembleHubs(doc);
   return st;
 }
