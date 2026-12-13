@@ -192,8 +192,7 @@ func TestSubmitRefusedByUnfinishedBlockerFailsOnTheSpot(t *testing.T) {
 func TestSubmitQueuedWhenSlotsFullAndLaterRefusalRecorded(t *testing.T) {
 	inst := newV1Install(t)
 	gate := holdFirstClaim(t, inst)
-	d := newSessionDaemon(t, inst, optServerURL(gate.url))
-	d.extraArgs = append(d.extraArgs, "--max-concurrent-jobs", "1")
+	d := newSessionDaemon(t, inst, optServerURL(gate.url), optHostConfig(map[string]any{"max_jobs": 1}))
 	d.start()
 
 	// the one slot is held by a work item parked in its first step
@@ -231,7 +230,8 @@ func TestSubmitQueuedWhenSlotsFullAndLaterRefusalRecorded(t *testing.T) {
 		t.Fatalf("claim attempted without a slot: %s", path)
 	default:
 	}
-	d.pf(t, "ops", "max", "2")
+	w3Update(t, d.configPath(), "host", map[string]any{"max_jobs": 2})
+	w3Outcome(t, d.sock, "host.max_jobs", "live", "applied")
 	deadline := time.Now().Add(60 * time.Second)
 	gate.wait(t, wi, deadline)
 	// Introduce the blocker after discovery, before AIHub decides the claim.
