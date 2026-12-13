@@ -10,7 +10,7 @@
 // the retired-env events (E-3), the per-Cell socket (one station socket, E0).
 
 import { dirname, join } from 'node:path';
-import { AihubClient, type ReadyItem } from '../aihub/index.ts';
+import { AihubClient, type HubTransport, type ReadyItem } from '../aihub/index.ts';
 import { DefaultProfile, normalizeServer } from '../config/cellcfg.ts';
 import { LiveState } from '../config/liveconfig.ts';
 import { Plan, type Config as FileConfig } from '../../../settings/src/index.ts';
@@ -109,6 +109,8 @@ export const observePollMs = 500;
 
 /** What a Cell reads off its Host (Go: the Host-bound Config fields and the Host's shared state). */
 export interface HostServices {
+  hubTransport: HubTransport;
+  contentFactsOf(content: string): ReadyItem['facts'];
   socketPath: string;
   tokens: TokenRegistry;
   hostSlots: HostSlots;
@@ -192,7 +194,7 @@ export class HubEngine implements Hub {
     this.cfg = cfg;
     this.host = host;
     this.stopped = new Promise((res) => (this.#stoppedResolve = res));
-    this.hub = new AihubClient(cfg.server, cfg.apiKey);
+    this.hub = new AihubClient(cfg.server, cfg.apiKey, { transport: host.hubTransport });
     const ns = (ms: number): bigint => BigInt(Math.round(ms * 1e6));
     const live = new LiveState(cfg.mapping, cfg.claudeBin, ns(cfg.supervision.stepTimeoutMs), ns(cfg.supervision.stallWindowMs));
     const f = cfg.startupFile;
@@ -520,7 +522,7 @@ export class HubEngine implements Hub {
     const host = this.host;
     return {
       hub: this.hub as unknown as HubClient,
-      newHub: (server, apiKey, timeoutMs) => new AihubClient(server, apiKey, timeoutMs === undefined ? {} : { timeoutMs }) as unknown as HubClient,
+      newHub: (server, apiKey, timeoutMs) => new AihubClient(server, apiKey, { transport: host.hubTransport, timeoutMs }) as unknown as HubClient,
       live: this.live,
       jobs: () => (this.facade ? this.facade.list().map((j) => ({ workItem: j.workItem, project: j.project, state: j.state })) : []),
       queue: {
@@ -830,7 +832,7 @@ export class HubEngine implements Hub {
       this.#yamlRefused.delete(p);
       let pis: ReadyItem[];
       try {
-        pis = await this.hub.readyItems(p, this.cfg.machineID);
+        pis = await this.hub.readyItems(p, this.cfg.machineID, this.host.contentFactsOf);
       } catch (err) {
         if (authDenied(err)) {
           denied = true;

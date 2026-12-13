@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
-import { AihubClient } from '@polyforge/hub';
+import { httpHub } from '../../../test/ts/http-hub.mts';
 import { createMailbox, butlerAddress } from '@polyforge/messaging';
 
 test('a single project member can exchange mail between two stations on AIHub', async () => {
@@ -25,7 +25,7 @@ test('a single project member can exchange mail between two stations on AIHub', 
     const address = butlerAddress(scope);
     const machines = ['east', 'west'];
     const [east, west] = machines.map(machine => {
-      const client = new AihubClient(url);
+      const client = httpHub(url, '');
       return createMailbox({
         state: join(state, machine),
         bus: { publish() {}, snapshotOf() {} },
@@ -47,7 +47,7 @@ test('a single project member can exchange mail between two stations on AIHub', 
     await east.poll(scope);
     const replies = await butler.inbox(address, { unread: true });
     assert.deepEqual(replies.map(m => [m.from, m.text]), [['owner@west', 'Yes']]);
-    const list = await new AihubClient(url).listConversations();
+    const list = await httpHub(url, '').listConversations();
     assert(list);
     const { conversations } = JSON.parse(list.toString());
     assert.equal(conversations.length, 1);
