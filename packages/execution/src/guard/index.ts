@@ -241,14 +241,32 @@ export class Guard {
     if (change.kind !== 'decision') return;
     const { wi, step, round } = prev;
     const comment = { wi, step, round, ledgerSeq: seq, decision: structuredClone(change) };
-    const submit = () => {
+    const submit = (retry = false) => {
+      if (retry && !this.#runs.has(wi)) return;
       void this.#options.pendingwrites.enqueue(comment).catch(() => {
         if (this.#closed) return;
-        const timer = setTimeout(() => { this.#retries.delete(timer); submit(); }, 5000).unref();
+        const timer = setTimeout(() => { this.#retries.delete(timer); submit(true); }, 5000).unref();
         this.#retries.add(timer);
       });
     };
     submit();
+  }
+
+  /** A confirmed missing ticket has no hub session to end or publish to. */
+  discard(wi: string, quarantine: () => void): Promise<void> {
+    return this.#turn(wi, async () => {
+      clearTimeout(this.#timers.get(wi));
+      this.#timers.delete(wi);
+      clearTimeout(this.#sync.get(wi));
+      this.#sync.delete(wi);
+      const session = this.#runs.get(wi)?.session;
+      if (session) await this.#options.stop(wi, session);
+      await this.landing.leave(wi);
+      quarantine();
+      this.#capsules.delete(wi);
+      this.#runs.delete(wi);
+      this.slots.release('job', `${this.#options.hub}/${wi}`);
+    });
   }
 
   async close() {
