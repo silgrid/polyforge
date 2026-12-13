@@ -1,7 +1,7 @@
 import { git as readGit } from '../taskrepo/index.ts';
 import { existsSync, statSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
-import { declarations, goScope, matches, sourceTests, suites, text, type Scope } from './scope.ts';
+import { basename, dirname, join, relative, resolve } from 'node:path';
+import { doc, planDeclarations, goScope, matches, sourceTests, suites, text, type Scope } from './scope.ts';
 import type { Repo, ToolInputs } from './index.ts';
 
 type Options = ToolInputs['/step/plan'];
@@ -27,6 +27,10 @@ function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boolean, al
   function add(phase: PlanCommand['phase'], script: string, id?: string) {
     const name = id || `${phase}-${++counts[phase]}`;
     if (commands.some(c => c.name === name)) throw new Error(`Duplicate check: ${name}`);
+    if (name === 'audit') {
+      commands.push({ name, repo: repo.name, cwd: root, phase, argv: ['sh', '-c', script], heavy: false });
+      return;
+    }
     const fields = (key: string) => conf.all(key).filter(v => v.startsWith(name + '|')).flatMap(v => v.slice(name.length + 1).split(','));
     const group = conf.all('group').find(v => v.split('|')[1] === name)?.split('|')[0];
     commands.push({ name, repo: repo.name, cwd: root, phase, argv: ['sh', '-c', script], heavy: conf.all('heavy').includes(name),
@@ -50,7 +54,7 @@ function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boolean, al
     }
     if (bad) { diagnostics.push(`invalid declaration: ${key}`); s.full = true; }
   }
-  if (tier === 'full' && paths.some(p => p === declaration || conf.all('forced_full').some(g => matches(g, p)))) s.full = true;
+  if (tier === 'full' && paths.some(p => p === declaration || conf.all('forced_full').some(g => matches(g, p) || matches(g, basename(p))))) s.full = true;
   if (paths.some(p => forced(stack, p))) { diagnostics.push(`${stack} configuration changed`); s.full = true; }
   if (stack === 'none' || !['python', 'npm', 'go', 'rust'].includes(stack)) { diagnostics.push('no analyzer'); s.full = true; }
   const scripts: Record<string, string> = {};
@@ -58,7 +62,7 @@ function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boolean, al
     try { Object.assign(scripts, JSON.parse(text(root, 'package.json') || '{}').scripts); }
     catch { diagnostics.push('invalid package.json'); s.full = true; }
   }
-  const extra = ['npm', 'rust', 'python'].includes(stack) ? suites(s) : undefined;
+  const extra = ['npm', 'rust', 'python'].includes(stack) ? suites(s, scripts) : undefined;
   const narrowed = stack === 'go' ? goScope(s) : sourceTests(s);
   if (configured.fast.length) for (const [cmd, id] of configured.fast) add('fast', cmd, id);
   else if (stack === 'go') for (const cmd of ['GOWORK=off go build ./...', 'GOWORK=off go vet ./...', 'test -z "$(gofmt -l .)"']) add('fast', cmd);
@@ -76,12 +80,21 @@ function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boolean, al
       if (extra) for (const c of extra.commands(extra.selected, true)) add('scoped', c);
       for (const [cmd, id] of scoped) add('scoped', cmd, id);
     } else {
+      const selected: string[] = [];
       if (!s.full && extra?.smoke.length && paths.length) {
-        for (const c of extra.commands([...new Set([...extra.smoke, ...extra.selected])].sort(), false)) add('full', c);
-      } else if (configured.full.length) for (const [cmd, id] of configured.full) add('full', cmd, id);
-      else if (stack === 'go') add('full', 'GOWORK=off go test -count=1 ./...');
+        const names = paths.every(doc) ? extra.smoke : [...extra.smoke, ...extra.selected];
+        selected.push(...extra.commands([...new Set(names)].sort(), false));
+      }
+      if (configured.full.length) {
+        const runner = conf.one('e2e_runner')?.replace(/\s+--$/, '');
+        for (const [cmd, id] of configured.full) {
+          if (selected.length === 1 && cmd === runner) add('full', selected[0], id);
+          else add('full', cmd, id);
+        }
+      } else if (stack === 'go') add('full', 'GOWORK=off go test -count=1 ./...');
       else if (stack === 'python') add('full', 'pytest');
       else if (stack === 'rust') add('full', 'cargo test');
+      else if (selected.length) for (const cmd of selected) add('full', cmd);
       else if (stack === 'npm' && extra) {
         const refs = new Set<string>();
         for (const [name, cmd] of Object.entries(scripts).sort()) {
@@ -93,17 +106,20 @@ function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boolean, al
         for (const c of extra.commands(extra.all.filter(f => !refs.has(f)), false)) add('full', c);
       }
       const surfaces = allFiles.includes('go.mod') ? ['--go'] : [];
-      for (const dir of new Set(allFiles.filter(f => /(^|\/)(package-lock|npm-shrinkwrap)\.json$/.test(f)).map(dirname))) surfaces.push(`--npm '${dir}'`);
+      const trees = new Set(allFiles.filter(f => /(^|\/)(package-lock|npm-shrinkwrap)\.json$/.test(f)).map(dirname));
+      for (const dir of [...trees].sort()) surfaces.push(`--npm '${dir.replaceAll("'", "'\\''")}'`);
       if (audit && stack !== 'none' && surfaces.length) {
         if (conf.one('audit_prod_level')) surfaces.push('--npm-prod-level ' + conf.one('audit_prod_level'));
-        if (root !== repo.dir) surfaces.push(`--ledger '${relative(root, repo.dir)}/.polyforge/audit-exemptions.conf'`);
-        add('full', `sh tools/audit-deps ${surfaces.join(' ')}`, 'audit');
+        const top = relative(root, repo.dir);
+        if (top) surfaces.push(`--ledger '${top}/.polyforge/audit-exemptions.conf'`);
+        add('full', `sh ${join(top, 'tools/audit-deps')} ${surfaces.join(' ')}`, 'audit');
       }
     }
   }
   if (commands.length && allFiles.includes('.polyforge/Dockerfile.verify')) {
     const tag = `pf-verify-${repo.name.toLowerCase()}`;
-    for (const cmd of commands) cmd.argv = ['docker', 'run', '--rm', '-v', `${root}:/repo`, '-w', '/repo', tag, ...cmd.argv];
+    const workdir = join('/repo', relative(repo.dir, root));
+    for (const cmd of commands) cmd.argv = ['docker', 'run', '--rm', '-v', `${repo.dir}:/repo`, '-w', workdir, tag, ...cmd.argv];
     commands.unshift({ name: 'build', repo: repo.name, cwd: root, heavy: true, phase: 'fast', argv: ['docker', 'build', '-f', '.polyforge/Dockerfile.verify', '-t', tag, '.'] });
   }
   return { commands, uncovered: extra?.uncovered ?? [] };
@@ -148,17 +164,18 @@ export async function plan(repos: Repo[], dir: string, options: Options, audit =
     if (!paths.length && !only && !checkCarries && tier === 'light') continue;
     const roots = ['', ...files.filter(f => f.endsWith('/' + declaration)).map(f => f.slice(0, -declaration.length))];
     for (const prefix of roots) {
-      const root = join(repo.dir, prefix);
-      const conf = declarations(text(root, declaration));
+      const root = resolve(repo.dir, prefix);
+      const { conf, full: invalid } = planDeclarations(text(root, declaration), diagnostics);
       const stack = conf.one('stack') || analyzer(root);
+      const excludes = conf.all('exclude');
       const local = (items: string[]) => items.filter(f => f.startsWith(prefix)).map(f => f.slice(prefix.length))
-        .filter(f => !conf.all('exclude').some(g => matches(g, f)) && !/(^|\/)(node_modules|vendor|testdata)\//.test(f));
-      const scope = { root, conf, stack, paths: local(paths), files: local(files), full, diagnostics };
-      if (prefix && !scope.paths.length && !checkCarries) continue;
+        .filter(f => !excludes.some(g => matches(g, f) || matches(g, basename(f))) && !/(^|\/)(node_modules|vendor)\//.test(f));
+      const scope = { root, conf, stack, paths: local(paths), files: local(files).filter(f => !/(^|\/)testdata\//.test(f)), full: full || invalid, diagnostics };
+      if (prefix && !scope.paths.length && !checkCarries && tier !== 'full') continue;
       const allFiles = files.filter(f => f.startsWith(prefix)).map(f => f.slice(prefix.length)).filter(f => !/(^|\/)node_modules\//.test(f));
       const report = analyze(scope, repo, tier, audit, allFiles);
       commands.push(...report.commands);
-      uncovered[repo.name + (prefix ? '/' + prefix : '')] = report.uncovered;
+      uncovered[repo.name + (prefix ? '/' + prefix.slice(0, -1) : '')] = report.uncovered;
     }
   }
   if (checkCarries && diagnostics.some(d => /carries|suite_glob|e2e_/.test(d))) throw new Error(diagnostics.join('; '));
