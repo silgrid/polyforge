@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { writeFileSync } from 'node:fs';
+import { configFile } from '@polyforge/settings';
 import { dirname, join } from 'node:path';
 import { fakeStation, runPf } from '../verbs-step/station.ts';
 
@@ -24,7 +24,11 @@ test('workflow listing keeps the mapped projects when the station cannot supply 
   t.after(() => st.close());
   const ws = dirname(st.sock);
   const cfg = join(ws, 'host.toml');
-  writeFileSync(cfg, `[workspace."${ws}"]\nprojects = ["demo"]\n`);
+  const file = configFile(cfg);
+  const hub = { hub: 'default' };
+  const key = { workspace: ws };
+  await file.update(hub, { server: 'https://demo.invalid' }, file.read(hub));
+  await file.update(key, { name: 'test', project: { demo: hub } }, file.read(key));
   for (const reachable of [true, false]) {
     const env = { PF_DAEMON_SOCKET: reachable ? st.sock : join(ws, 'offline.sock'), PF_PROFILE: 'default' };
     const r = await runPf(['--config', cfg, 'workflows', '--cwd', ws], env);

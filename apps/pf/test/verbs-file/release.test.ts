@@ -57,7 +57,7 @@ const release = (status: string, content = '## 已定\n') => wi({ id: 'wi_1', st
 const batch = wi({ id: 'wi_9', status: 'done', attrs: { integration_batch: { branch: 'main', result: 'green', closed_at: '2026-12-07T10:00:00Z', main: { app: 'a'.repeat(40) }, landings: [] } } });
 
 test('file release check and confirm: the gate decides, the confirmation binds and readies in one write', { timeout: 30_000 }, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const writes: { method: string; path: string; body: unknown }[] = [];
   const items = [release('needs_owner'), wi({ id: 'wi_2', status: 'running', milestone: 'v2' }), batch];
   const st = await startStation(sc.dir, hubRoutes(items, writes));
@@ -91,7 +91,7 @@ test('file release check and confirm: the gate decides, the confirmation binds a
 });
 
 test('file release waive and plan: the waiver is sent as given, the plan lands in the content', { timeout: 30_000 }, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const writes: { method: string; path: string; body: unknown }[] = [];
   const st = await startStation(sc.dir, hubRoutes([release('draft', '## 范围\n\nx\n\n## 已定\n'), wi({ id: 'wi_5', status: 'ready' })], writes));
   try {
@@ -128,7 +128,7 @@ test('file release waive and plan: the waiver is sent as given, the plan lands i
 });
 
 test('file create: past the cutoff the work goes to the next version, --after-cutoff keeps it', { timeout: 30_000 }, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const writes: { method: string; path: string; body: unknown }[] = [];
   const st = await startStation(sc.dir, hubRoutes([release('draft', '## 版本计划\n\n- 加票截止：2026-01-01T00:00:00Z\n- 下一版：v3\n')], writes));
   try {

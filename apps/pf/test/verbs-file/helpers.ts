@@ -7,6 +7,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { configFile } from '@polyforge/settings';
 import { run } from '../../src/kernel/index.ts';
 import { assertIsolated } from '../isolation.ts';
 
@@ -85,15 +86,18 @@ export async function startStation(dir: string, routes: Record<string, Answer | 
   };
 }
 
-/** A scratch dir with a Host cli.toml mapping "polyforge" to <dir>/ws; answers the dir and the XDG_CONFIG_HOME env entry. */
-export function scratch(): { dir: string; ws: string; env: Record<string, string>; cleanup(): void } {
+export async function scratch() {
   const dir = mkdtempSync(join(tmpdir(), 'c1-file-'));
   const ws = join(dir, 'ws');
   mkdirSync(ws, { recursive: true });
   const xdg = join(dir, 'xdg');
   mkdirSync(join(xdg, 'polyforge'), { recursive: true });
-  writeFileSync(join(xdg, 'polyforge', 'cli.toml'), `server = "http://mapping-config.invalid:1"\n\n[workspace."${ws}"]\nprojects = ["polyforge"]\n`, { mode: 0o600 });
-  return { dir, ws, env: { XDG_CONFIG_HOME: xdg }, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  const file = configFile(join(xdg, 'polyforge', 'config.toml'));
+  const hub = { hub: 'default' };
+  const section = { workspace: ws };
+  await file.update(hub, { server: 'http://mapping-config.invalid:1' }, file.read(hub));
+  await file.update(section, { name: 'ws', project: { polyforge: hub } }, file.read(section));
+  return { dir, ws, file, env: { XDG_CONFIG_HOME: xdg }, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
 /** The develop lane of the Go carrier tests (workflowtest.WriteLaneUnchecked) under root; answers root. */

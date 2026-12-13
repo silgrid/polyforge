@@ -10,13 +10,13 @@ import type { CliContext } from '../kernel/context.ts';
 
 /** Go unboundProjectRequired: a project-taking verb without --project on an unbound Cell (nothing is sent). */
 export function unboundProjectRequired(verb: string, file: string): Error {
-  return new Error(`${verb}: --project is required — this Cell is unbound (no [workspace] mapping is configured in ${file}), so no project is implied: pass --project P (AIHub decides whether you may use it), or bind a workspace with \`pf config set '[workspace."<path>"]' projects=...\``);
+  return new Error(`${verb}: --project is required — this Cell is unbound (no [workspace] mapping is configured in ${file}), so no project is implied: pass --project P (AIHub decides whether you may use it), or bind a workspace on the host page`);
 }
 
 /**
  * The placement rule over one Cell's mapping (Go checkPlacementProject's
  * judgement, pure): a bound Cell refuses a project it does not map — the
- * typed UnmappedError naming that Cell's file, and the projects it does
+ * typed UnmappedError naming the config file, and the projects it does
  * map; an unbound Cell (no mapping) passes any project to AIHub. null =
  * the project may be placed.
  */

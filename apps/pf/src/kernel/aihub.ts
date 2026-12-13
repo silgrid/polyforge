@@ -80,7 +80,7 @@ The real entry is the AIHub binary: before CLI dispatch, pf hands
 \`pf aihub\` and its arguments unchanged to the built-in AIHub next to it
 in the Bundle, station/aihub/aihub (exec: the same pid and environment).
 This CLI registration exists only to serve \`pf help aihub\`
-presentation. It needs no cli.toml and no aihub api key.
+presentation. It needs no config.toml and no aihub api key.
 
 pf aihub init [--data-dir D] --key-out F [--email E] [--display-name N]
               [--role admin|writer] [--project P] [--key-name K]

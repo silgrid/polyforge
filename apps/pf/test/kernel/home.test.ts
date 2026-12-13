@@ -1,10 +1,10 @@
 // home.test.ts — an in-process run() derives every path from the env it is
 // handed, never from the test process's own (polyforge#286 dev.29 CDEDUP
 // item 7, the E3 incident: a test calling run() with a temporary HOME read
-// the machine's real cli.toml and reached its real station).
+// the machine's real configuration and reached its real station).
 //
 // The process environment points at a sentinel home (an unparseable
-// cli.toml under $HOME/.config and $XDG_CONFIG_HOME, a listening socket at
+// config.toml under $HOME/.config and $XDG_CONFIG_HOME, a listening socket at
 // every default and overlay socket path); the env handed to run() points
 // at a clean temporary home. Every filesystem call and every socket dial
 // is watched: none may touch the sentinel.
@@ -16,6 +16,7 @@ import { createServer, type Server } from 'node:net';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { configFile } from '@polyforge/settings';
 import { run } from '../../src/kernel/index.ts';
 import { Sink } from './helpers.ts';
 
@@ -62,13 +63,19 @@ test('run: an in-process invocation reads the HOME, XDG and socket env it is giv
   const good = fs.mkdtempSync(join(tmpdir(), 'cdedup-good-home-'));
   const poison = 'server = "http://sentinel.invalid"\n[[[ this file must never be read\n';
   for (const d of [join(sentinel, '.config', 'polyforge'), join(sentinel, 'xdg', 'polyforge'), join(sentinel, 'data'), join(sentinel, '.local', 'share', 'polyforge')]) fs.mkdirSync(d, { recursive: true });
-  fs.writeFileSync(join(sentinel, '.config', 'polyforge', 'cli.toml'), poison);
-  fs.writeFileSync(join(sentinel, 'xdg', 'polyforge', 'cli.toml'), poison);
+  fs.writeFileSync(join(sentinel, '.config', 'polyforge', 'config.toml'), poison);
+  fs.writeFileSync(join(sentinel, 'xdg', 'polyforge', 'config.toml'), poison);
   const socks = await Promise.all([join(sentinel, '.local', 'share', 'polyforge', 'daemon.sock'), join(sentinel, 'data', 'daemon.sock'), join(sentinel, 'pf.sock')].map(listener));
-  // the clean home the run is handed: a valid Host file mapping ~/ws (the ~ expands to this home)
   fs.mkdirSync(join(good, '.config', 'polyforge'), { recursive: true });
   fs.mkdirSync(join(good, 'ws'));
-  fs.writeFileSync(join(good, '.config', 'polyforge', 'cli.toml'), 'server = "http://127.0.0.1:9"\n\n[workspace."~/ws"]\nprojects = ["alpha"]\n');
+  const path = join(good, '.config', 'polyforge', 'config.toml');
+  const file = configFile(path);
+  const hub = { hub: 'blue' };
+  const ws = { workspace: join(good, 'ws') };
+  await file.update(hub, { server: 'http://127.0.0.1:9' }, file.read(hub));
+  await file.update(ws, { name: 'test', project: { alpha: hub } }, file.read(ws));
+  // The writer canonicalizes keys; exercise home expansion on an operator-edited file.
+  fs.writeFileSync(path, fs.readFileSync(path, 'utf8').replaceAll(ws.workspace, '~/ws'));
   const env = { PATH: process.env.PATH ?? '', HOME: good };
 
   const saved = { ...process.env };
@@ -79,7 +86,7 @@ test('run: an in-process invocation reads the HOME, XDG and socket env it is giv
   let watch: ReturnType<typeof watchFs> | undefined;
   try {
     watch = watchFs(sentinel);
-    for (const argv of [['config', 'get', 'server'], ['config', 'list'], ['--json', 'ops', 'status'], ['queue', '--project', 'alpha'], ['workflows']]) {
+    for (const argv of [['workflows', 'list'], ['--json', 'watch', '--host'], ['queue', '--project', 'alpha']]) {
       const out = new Sink();
       const err = new Sink();
       const code = await run(argv, { stdin: { readAll: () => Buffer.alloc(0) }, stdout: out, stderr: err, env, cwd: join(good, 'ws') });
@@ -95,13 +102,14 @@ test('run: an in-process invocation reads the HOME, XDG and socket env it is giv
     assert.deepEqual(watch!.hits, [], 'no filesystem call under the sentinel home');
     assert.deepEqual(socks.map((s) => s.dials()), [0, 0, 0], 'no dial of a sentinel socket');
     for (const r of runs) assert.ok(!(r.stdout + r.stderr).includes(sentinel) && !(r.stdout + r.stderr).includes('sentinel'), `${r.argv.join(' ')}: ${r.stdout}${r.stderr}`);
-    // the given home answers: its Host file, and its default socket (nothing listens there)
     assert.equal(runs[0]!.code, 0, runs[0]!.stderr);
-    assert.equal(runs[0]!.stdout, 'server = http://127.0.0.1:9 (source: file)\n');
-    // the ~ of a workspace key expands to the given home; the default socket is the given home's
-    assert.ok(runs[1]!.stdout.includes(`[workspace."${join(good, 'ws')}"] projects = [alpha] (source: file`), runs[1]!.stdout);
-    assert.ok(runs[1]!.stdout.includes(`daemon_socket = ${join(good, '.local', 'share', 'polyforge', 'daemon.sock')} (source: default`), runs[1]!.stdout);
-    for (const i of [2, 3, 4]) assert.ok(runs[i]!.stderr.includes(join(good, '.local', 'share', 'polyforge', 'daemon.sock')) || runs[i]!.code === 0, runs[i]!.stderr);
+    const listing = JSON.parse(runs[0]!.stdout);
+    assert.equal(listing.workspace, ws.workspace);
+    assert.deepEqual(listing.projects, ['alpha']);
+    for (const r of runs.slice(1)) {
+      assert.equal(r.code, 1, r.stderr);
+      assert.ok(r.stderr.includes(join(good, '.local', 'share', 'polyforge', 'daemon.sock')), r.stderr);
+    }
   } finally {
     fs.rmSync(sentinel, { recursive: true, force: true });
     fs.rmSync(good, { recursive: true, force: true });

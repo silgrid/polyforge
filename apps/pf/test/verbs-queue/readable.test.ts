@@ -6,8 +6,6 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { envelopeLine } from '../../../../packages/contract/index.ts';
 import { noIndex, runPf, scratch, startStation, type Seen } from '../verbs-file/helpers.ts';
 
@@ -21,7 +19,7 @@ const row = (slug: string, project: string, status: string) =>
 const page = `{"items":[${row('alpha#3', 'alpha', 'running')},${row('beta#9', 'beta', 'running')}],"total":2,"next_cursor":"CUR2"}`;
 
 test('queue --readable --json: one summary query naming no project, the filters and cursor passed, the page as the server sent it', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const path = '/aihub/api/v1/work-items/summary?after=CUR1&attr=x.y%3Az&bundle=develop&limit=50&status=running';
   const st = await startStation(sc.dir, { 'GET /profiles': noIndex, [`GET ${path}`]: { status: 200, body: page } });
   try {
@@ -39,7 +37,7 @@ test('queue --readable --json: one summary query naming no project, the filters 
 });
 
 test('queue --readable: the --project face — the table with its PROJECT column and the next page\'s cursor', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await startStation(sc.dir, { 'GET /profiles': noIndex, 'GET /aihub/api/v1/work-items?': { status: 200, body: page } });
   try {
     const r = await runPf(['queue', '--readable'], { ...sc.env, PF_DAEMON_SOCKET: st.socket });
@@ -60,7 +58,7 @@ test('queue --readable: the --project face — the table with its PROJECT column
 });
 
 test('queue --readable: refused beside --project or --ready, exit 1, nothing sent', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await startStation(sc.dir, { 'GET /profiles': noIndex });
   try {
     const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
@@ -82,7 +80,7 @@ test('queue --readable: refused beside --project or --ready, exit 1, nothing sen
 });
 
 test('queue --readable: one AIHub — in a directory several Cells map it is DAEMON-400 naming them, no list read; --profile picks one', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const index = JSON.stringify({ profiles: [], index: [
     { profile: 'alpha', workspace: sc.ws, projects: ['a'] },
     { profile: 'beta', workspace: sc.ws, projects: ['b'] },
@@ -98,8 +96,11 @@ test('queue --readable: one AIHub — in a directory several Cells map it is DAE
     assert.equal(r.stdout, '');
     assert.match(r.stderr, /^pf: DAEMON-400: .*alpha.*beta/);
     assert.deepEqual(st.seen.map(route), ['GET /profiles']);
-    // a named Cell needs its file: write beta's, then --profile beta reads that one AIHub
-    writeFileSync(join(sc.env.XDG_CONFIG_HOME!, 'polyforge', 'cli-beta.toml'), `[workspace."${sc.ws}"]\nprojects = ["b"]\n`, { mode: 0o600 });
+    const beta = { hub: 'beta' };
+    const ws = { workspace: sc.ws };
+    await sc.file.update(beta, { server: 'https://beta.invalid' }, sc.file.read(beta));
+    const current = sc.file.read(ws);
+    await sc.file.update(ws, { project: { ...current.value!.project, b: beta } }, current);
     st.seen.length = 0;
     const p = await runPf(['--json', '--profile', 'beta', 'queue', '--readable', '--summary'], env, { cwd: sc.ws });
     assert.deepEqual(p, { code: 0, stdout: page + '\n', stderr: '' });
@@ -112,7 +113,7 @@ test('queue --readable: one AIHub — in a directory several Cells map it is DAE
 });
 
 test('queue --readable: refused inside a workflow step and a task agent (a data verb), nothing sent', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await startStation(sc.dir, { 'GET /profiles': noIndex });
   try {
     const step = { ...sc.env, PF_DAEMON_SOCKET: st.socket, PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_STEP_TOKEN: 'tok' };
