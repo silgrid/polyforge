@@ -188,6 +188,47 @@ for (const harness of ['pi', 'claude'] as const) {
   });
 }
 
+test('a supervised live step projects only work and ends once with the provider cause', { timeout }, async t => {
+  const { options, cwd } = fixture(t);
+  const causes: unknown[] = [];
+  let feed!: (line: string) => void;
+  let message!: () => void;
+  let closed = false;
+  const prompted = Promise.withResolvers<void>();
+  options.adapters.pi = { available: async () => true, async start(input) {
+    feed = input.onRecord!;
+    message = () => input.onEvent({ type: 'message_end', message: {
+      role: 'assistant', content: [], stopReason: 'error', errorMessage: '429 Too Many Requests',
+    } });
+    return { async prompt() { input.onEvent({ type: 'agent_start' }); prompted.resolve(); }, async deliver() {}, async abort() {}, close() { closed = true; } };
+  } };
+  options.publish = (_, kind, data) => { if (kind === 'step.ended') causes.push(data.cause); };
+  options.limits = { modelErrorGraceMs: 1000 };
+  const service = sessions(options);
+  const { id } = await service.start(principal, { harness: 'pi', cwd, profile });
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  try {
+    await service.deliver(principal, { id, text: 'hold' });
+    await prompted.promise;
+    t.mock.timers.tick(1500);
+    feed('{"type":"extension_ui_request"}');
+    assert.deepEqual(service.progress(id), { ageSec: 1 });
+    feed('{"type":"turn_start"}');
+    t.mock.timers.tick(900);
+    assert.deepEqual(service.progress(id), { ageSec: 2, lastWorkAgoSec: 0 });
+    message();
+    feed('{"type":"agent_end","messages":[{"role":"assistant","stopReason":"error","errorMessage":"429 Too Many Requests"}]}');
+    t.mock.timers.tick(1000);
+    assert.deepEqual(causes, ['rate_limited']);
+    assert.equal(service.progress(id), undefined);
+    assert.equal(service.hosts.has(id), false);
+    await service.stop(principal, { id });
+    assert.equal(closed, true);
+    assert.equal(causes.length, 1);
+    assert.ok(service.history(principal, { id }).rows.some(row => row.kind === 'message' && row.message.text === '429 Too Many Requests'));
+  } finally { await service.stop(principal, { id }); }
+});
+
 test('a failed Claude result uses the structured provider status before the prompt text', { timeout }, async t => {
   const { options, cwd } = fixture(t);
   const causes: unknown[] = [];
