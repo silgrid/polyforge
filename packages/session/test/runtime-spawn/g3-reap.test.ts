@@ -16,14 +16,17 @@ import { gateCapsule } from './gates.ts';
 const T = { timeout: 120_000 };
 const host = fileURLToPath(new URL('./g3-host.ts', import.meta.url));
 
-for (const binary of ['script', 'fakepi']) test(`after kill -9 of the station, the journal reaps the ${binary} step and its old token resolves to nothing`, T, async (t) => {
+for (const binary of ['script', 'fakepi', 'fakeclaude']) test(`after kill -9 of the station, the journal reaps the ${binary} step and its old token resolves to nothing`, T, async (t) => {
   const wi = `wi_g3_${process.pid}`;
-  const c = await gateCapsule(t, wi, { actions: [{ do: 'envelope', id: 'build', end_turn: true }] });
-  const args = binary === 'fakepi' ? [await fakepiWrapper(await tempDir(t), c.plans)] : [];
+  const harness = binary === 'fakeclaude' ? 'claude' : 'pi';
+  // Claude exits on idle EOF; hold a tool call open to leave a real orphan.
+  const c = await gateCapsule(t, wi, { actions: [{ do: 'envelope', id: 'build',
+    ...(harness === 'claude' ? { tool_hang: true } : { end_turn: true }) }] });
+  const args = binary === 'script' ? [] : [await fakepiWrapper(await tempDir(t), c.plans, harness)];
   const data = await tempDir(t, 'D1c-g3-data-');
-  const env = { ...process.env };
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: await tempDir(t) };
   delete env.NODE_ENV;
-  const station = spawn(process.execPath, ['--conditions=source', host, c.dir, wi, data, ...args], {
+  const station = spawn(process.execPath, ['--conditions=source', host, c.dir, wi, data, harness, ...args], {
     env, stdio: ['ignore', 'pipe', 'inherit'], detached: true,
   });
   killGroupAfter(t, () => station.pid ?? 0);

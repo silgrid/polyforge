@@ -1,4 +1,4 @@
-// A Claude step's access on the real Claude Code CLI (polyforge#286 dev.31 AUTH-STEP-RUN; auth-model §2.3): the
+// A Claude step's access on the real Claude Code CLI: the
 // production Claude adapter launches the installed `claude` with a read-only access denying `cmd:git push *`, against a
 // local fake Anthropic endpoint — no real model is called. The fake model reads a file under repos/, edits it, writes
 // under artifacts/ and runs `git push`; under the step's dontAsk the edit and the push come back as permission
@@ -10,11 +10,12 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { createServer, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { createClaudeAdapter, createPiAdapter, sessions } from '@polyforge/session/service';
-import { cleanup, setEnv, tempDir, until } from './helpers.ts';
+import { later } from '../../../../test/fixtures/teardown.ts';
 
 type Wire = Record<string, unknown>;
 
@@ -54,7 +55,8 @@ test('Claude CLI: a read-only step\'s Edit under repos/ and a denied git push ar
   skip: real ? false : 'set PF_STEP_CLAUDE_TEST_REAL=1 (a real claude on PATH, inside a network namespace)', timeout: 180_000,
 }, async (t) => {
   const bin = claudeBin();
-  const root = await realpath(await tempDir(t, 'D31-claude-access-'));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'claude-access-')));
+  later(t, () => rm(root, { recursive: true, force: true }));
   const home = join(root, 'home');
   const cap = join(root, 'caps', 'wi_access');
   await mkdir(join(cap, 'repos', 'app'), { recursive: true });
@@ -87,7 +89,7 @@ test('Claude CLI: a read-only step\'s Edit under repos/ and a denied git push ar
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  cleanup(t, async () => {
+  later(t, async () => {
     server.closeAllConnections();
     await new Promise<void>((done) => server.close(() => done()));
   });
@@ -98,7 +100,12 @@ test('Claude CLI: a read-only step\'s Edit under repos/ and a denied git push ar
   await writeFile(join(home, '.claude', 'settings.json'), JSON.stringify({
     env: { ANTHROPIC_BASE_URL: `http://127.0.0.1:${address.port}`, ANTHROPIC_API_KEY: 'sk-ant-fixture-not-a-key', DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1' },
   }));
-  setEnv(t, { HOME: home, XDG_CONFIG_HOME: join(root, 'config'), XDG_CACHE_HOME: join(root, 'cache'), XDG_DATA_HOME: join(root, 'data'), XDG_STATE_HOME: join(root, 'state') });
+  for (const [key, value] of Object.entries({ HOME: home, XDG_CONFIG_HOME: join(root, 'config'), XDG_CACHE_HOME: join(root, 'cache'),
+    XDG_DATA_HOME: join(root, 'data'), XDG_STATE_HOME: join(root, 'state') })) {
+    const saved = process.env[key];
+    process.env[key] = value;
+    later(t, () => { if (saved === undefined) delete process.env[key]; else process.env[key] = saved; });
+  }
 
   const records: Wire[] = [];
   const adapter = createClaudeAdapter(() => bin);
@@ -111,9 +118,9 @@ test('Claude CLI: a read-only step\'s Edit under repos/ and a denied git push ar
   const p = { kind: 'butler' };
   const session = await svc.start(p, { harness: 'claude', cwd: cap, profile: { kind: 'step', capsuleDir: cap,
     env: { PF_STEP: 'review', PF_WI_ID: 'wi_access' }, access: { files: 'read-only', deny: ['cmd:git push *'] } } });
-  cleanup(t, () => svc.stop(p, session));
+  later(t, () => svc.stop(p, session));
   await svc.turn(p, { id: session.id, text: 'review the change' });
-  await until('the step\'s result frame', () => records.some((r) => r.type === 'result'), 120_000);
+  assert.ok(records.some(r => r.type === 'result'), 'the step must have received its result before settlement');
   const result = records.find((r) => r.type === 'result')!;
   const init = records.find((r) => r.type === 'system' && r.subtype === 'init');
   t.diagnostic(`claude ${String(init?.claude_code_version ?? '?')}, permissionMode ${String(init?.permissionMode)}`);

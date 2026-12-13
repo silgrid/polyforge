@@ -55,7 +55,19 @@ export async function launchStep(dir: string, wi: string, state: string, daemon:
   const { id } = await svc.start(principal, { harness, cwd: dir, profile: { kind: 'step', capsuleDir: dir, secrets, access,
     env: { PF_STEP_TOKEN: token, PF_STEP: 'build', PF_ROUND: '1', PF_CAPSULE: dir, PF_WI_ID: wi, PF_DAEMON_ID: daemon, PF_DAEMON_SOCKET: join(state, 'daemon.sock') },
   } });
-  try { await svc.turn(principal, { id, text: 'begin the step' }); }
+  try {
+    const input = { id, text: 'begin the step' };
+    if (daemon === 'm-g3' && harness === 'claude') {
+      const started = Promise.withResolvers<void>();
+      const unsubscribe = svc.subscribe(principal, input, event => {
+        if (event.type === 'tool_execution_start') started.resolve();
+      });
+      try {
+        await svc.deliver(principal, input);
+        await Promise.race([started.promise, exit.promise.then(() => { throw new Error('Claude exited before tool start'); })]);
+      } finally { unsubscribe(); }
+    } else await svc.turn(principal, input);
+  }
   catch (error) { svc.stop(principal, { id }); throw error; }
   const pid = (await journalPIDs(dir)).at(-1)!.pid;
   return { id, pid, svc, tokens, exit: exit.promise, stop: () => svc.stop(principal, { id }) };

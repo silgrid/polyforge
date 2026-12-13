@@ -470,7 +470,7 @@ export class SessionHost {
     await (slot.starting ?? this.start(slot, this.store.runtimeDir(this.session.id)));
   }
 
-  prompt(text: string, images: readonly ImageAttachment[] = [], rewound?: { resumeAt: string; cut: string }, sendId?: string): void {
+  prompt(text: string, images: readonly ImageAttachment[] = [], rewound?: { resumeAt: string; cut: string }, sendId?: string): Promise<void> {
     this.authorizeCommand();
     this.rejectDuringFork();
     const slot = this.slot ?? {};
@@ -486,7 +486,7 @@ export class SessionHost {
     const turn: Turn = { started: false, abortRequested: false, tools: new Map(), since: Date.now() };
     this.turn = turn;
     this.dispatching = true;
-    void this.dispatch(slot, turn, text, images, stateDir, wasInterrupted);
+    return this.dispatch(slot, turn, text, images, stateDir, wasInterrupted);
   }
 
   /**

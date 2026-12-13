@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { daemonEnvAllowed, isStepEnvPfName } from '../../src/runtime/proc/index.ts';
-import { cleanup, fakepiWrapper, procEnviron, setEnv, tempDir, until, waitGone } from './helpers.ts';
+import { claudeHome, cleanup, fakepiWrapper, procEnviron, setEnv, tempDir, until, waitGone } from './helpers.ts';
 import { filesContaining, gateCapsule, launchStep } from './gates.ts';
 
 const T = { timeout: 120_000 };
 
-for (const binary of ['script', 'fakepi']) test(`the ${binary} agent environ carries its token and no station password or key; the token never reaches disk or git`, T, async (t) => {
+for (const binary of ['script', 'fakepi', 'fakeclaude']) test(`the ${binary} agent environ carries its token and no station password or key; the token never reaches disk or git`, T, async (t) => {
   const tag = `g6-${process.pid}-${Date.now()}`;
   const aihubKey = `fake-aihub-${tag}`;
   const pushCred = `fake-push-${tag}`;
@@ -21,12 +21,18 @@ for (const binary of ['script', 'fakepi']) test(`the ${binary} agent environ car
   });
   const wi = `wi_g6_${process.pid}`;
   const c = await gateCapsule(t, wi, { actions: [{ do: 'envelope', id: 'build', end_turn: true }] });
-  const executable = binary === 'fakepi' ? await fakepiWrapper(await tempDir(t), c.plans) : undefined;
+  const harness = binary === 'fakeclaude' ? 'claude' : 'pi';
+  const executable = binary === 'script' ? undefined : await fakepiWrapper(await tempDir(t), c.plans, harness);
+  if (harness === 'claude') await claudeHome(t);
   execFileSync('git', ['init', '-q', c.dir]);
   const data = await tempDir(t, 'D1c-g6-data-');
-  const h = await launchStep(c.dir, wi, data, 'm-g6', 'pi', [aihubKey, pushCred], undefined, undefined, executable);
+  const h = await launchStep(c.dir, wi, data, 'm-g6', harness, [aihubKey, pushCred], undefined, undefined, executable);
   cleanup(t, h.stop);
   const environ = await procEnviron(h.pid);
+  const claudeFlags: Record<string, string> = { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1', CLAUDE_CODE_HARBOR_KITE: '0',
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_STARTUP_FAILURE_RESULTS: '1', CLAUDE_CODE_ENABLE_TASKS: 'false',
+    DISABLE_AUTOUPDATER: '1', BASH_DEFAULT_TIMEOUT_MS: '600000', BASH_MAX_TIMEOUT_MS: '1740000' };
+  if (harness === 'claude') for (const [name, value] of Object.entries(claudeFlags)) assert.equal(environ[name], value, name);
   const token = environ.PF_STEP_TOKEN!;
   assert.match(token, /^pfst_[A-Za-z0-9_-]{43}$/, 'the agent carries a step token');
   assert.deepEqual(h.tokens.resolve('Bearer ' + token), { cell: 'default', wi, step: 'build', round: 1, spawnN: 1, kind: 'step' });
@@ -35,6 +41,10 @@ for (const binary of ['script', 'fakepi']) test(`the ${binary} agent environ car
     `fake-openai-${tag}`, `fake-npm-${tag}`, `fake-claude-${tag}`];
   for (const [name, value] of Object.entries(environ)) {
     assert.equal(secretValues.includes(value), false, `a key's value reached the agent under ${name}`);
+    if (harness === 'claude' && Object.hasOwn(claudeFlags, name)) {
+      assert.equal(value, claudeFlags[name]);
+      continue;
+    }
     // FAKEPI_PLANS / FAKEPI_TEST_PID: the test's wrapper sets them itself, after the station's environment
     const ok = name.startsWith('PF_') || name.startsWith('POLYFORGE_') ? isStepEnvPfName(name)
       : daemonEnvAllowed(name) || ['PI_CODING_AGENT_DIR', 'PI_CODING_AGENT_SESSION_DIR', 'NODE_COMPILE_CACHE',

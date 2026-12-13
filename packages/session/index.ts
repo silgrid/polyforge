@@ -166,7 +166,8 @@ export function sessions(options: SessionOptions) {
     live.set(id, host);
     host.watchExit(() => {
       if (live.get(id) !== host) return;
-      live.delete(id);
+      // Page watchers and exit diagnostics belong to the host, not one runtime.
+      if (item.dispatch || butler) live.delete(id);
       finish({}, 'exit');
     });
     return host;
@@ -199,11 +200,18 @@ export function sessions(options: SessionOptions) {
     const host = active(input.id);
     const item = session(input.id);
     if (host.status().running) return host.deliver(input.text, input.mode ?? (item.harness === 'pi' ? 'followUp' : 'steer'), input.images ?? [], input.sendId);
-    host.prompt(input.text, input.images, undefined, input.sendId);
-    if (item.dispatch === 'step' && host.status().running) {
+    // An adapter may settle synchronously, before its prompt acknowledgement resolves.
+    if (item.dispatch === 'step') {
       watches.set(item.id, watchTurn(item.harness, options.limits ?? {}, (event, cause) => {
         options.publish?.(`session/${item.id}`, event, { id: item.id, cause });
       }));
+    }
+    try {
+      const admitted = host.prompt(input.text, input.images, undefined, input.sendId);
+      if (turns.has(item.id)) await admitted;
+    } catch (error) {
+      clearWatch(item.id);
+      throw error;
     }
   }
   async function turn(principal: Principal, input: Delivery, signal?: AbortSignal) {
@@ -214,7 +222,6 @@ export function sessions(options: SessionOptions) {
     const cancel = () => stop(principal, input);
     signal?.addEventListener('abort', cancel, { once: true });
     turns.set(id, error => {
-      turns.delete(id);
       if (error) done.reject(new PfError('', error));
       else done.resolve();
     });
