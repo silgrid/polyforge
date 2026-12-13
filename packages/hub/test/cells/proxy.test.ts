@@ -8,10 +8,9 @@ import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { laneDirs, userLanesRoot } from '@polyforge/pf-core/workflow';
 import { proxySlug } from '../../../../test/ts/hub.mts';
 import { Router } from '@polyforge/identity';
-import { exclusiveCreate, laneExclusive, registerHubs } from '../../src/cells/index.ts';
+import { laneBind, registerHubs } from '../../src/cells/index.ts';
 import { Plan, configOf, realHub, tempDir, testHubContext, testHost, writeLane } from './harness.ts';
 import { cellsHost, deadHubURL, recordingHub, stationSocket, udsCall } from './helpers-b.ts';
 
@@ -169,26 +168,26 @@ test('Go TestW359ProxySlugKeepsTheHash: a "<project>#<seq>" slug reaches the sam
 function c5LaneSet(t: Parameters<typeof tempDir>[0]) {
   const builtin = tempDir(t, 'e5b-lanes-');
   const ws = tempDir(t, 'e5b-ws-');
-  writeLane(builtin, 'gate', 'exclusive: true\nsteps:\n  - { id: check }\n');
-  writeLane(builtin, 'build', 'exclusive: false\nsteps:\n  - { id: work }\n');
-  writeLane(userLanesRoot(ws), 'mine', 'exclusive: true\nsteps:\n  - { id: work }\n');
+  writeLane(builtin, 'gate', true);
+  writeLane(builtin, 'build', false);
+  writeLane(join(ws, '.polyforge', 'workflows'), 'mine', true);
   const tc = testHubContext({ dataDir: tempDir(t), workflowsDir: builtin });
   tc.core.ports.live.setMapping(Plan.build([{ workspace: ws, projects: ['proj'] }]));
   return { builtin, ws, core: tc.core };
 }
 
-test('Go TestC5ExclusiveCreateOnTheDeclaredLane: a create on a lane declaring exclusive: true gains "exclusive": true; everything else is forwarded as sent', T, (t) => {
+test('a create on a declared exclusive lane gains exclusive; everything else is forwarded as sent', T, async (t) => {
   const { core } = c5LaneSet(t);
-  const out = (method: string, path: string, body: string) => Buffer.from(exclusiveCreate(core, method, path, Buffer.from(body))).toString('utf8');
+  const out = async (method: string, path: string, body: string) => Buffer.from(await laneBind(core, method, path, Buffer.from(body))).toString('utf8');
   for (const body of [
     '{"project":"proj","goal":"g","bundle_name":"gate"}',
     '{"project":"other","goal":"g","bundle_name":"gate","exclusive":false}',
     '{"project":"proj","goal":"g","bundle_name":"mine"}',
   ]) {
-    const got = out('POST', '/api/v1/work-items', body);
+    const got = await out('POST', '/api/v1/work-items', body);
     assert.equal((JSON.parse(got) as { exclusive?: unknown }).exclusive, true, `${body} → ${got}`);
   }
-  const kept = JSON.parse(out('POST', '/api/v1/work-items', '{"project":"proj","goal":"g","content":"x","labels":["a"],"bundle_name":"gate","after":["p#1"]}')) as Record<string, unknown>;
+  const kept = JSON.parse(await out('POST', '/api/v1/work-items', '{"project":"proj","goal":"g","content":"x","labels":["a"],"bundle_name":"gate","after":["p#1"]}')) as Record<string, unknown>;
   assert.equal(kept['goal'], 'g');
   assert.equal(kept['content'], 'x');
   assert.equal(kept['bundle_name'], 'gate');
@@ -207,21 +206,20 @@ test('Go TestC5ExclusiveCreateOnTheDeclaredLane: a create on a lane declaring ex
     { method: 'POST', path: '/api/v1/work-items/wi_a', body: '{"project":"proj","bundle_name":"gate"}' },
     { method: 'POST', path: '/api/v1/work-items?x=1', body: '{"project":"proj","goal":"g","bundle_name":"gate"}' },
   ]) {
-    assert.equal(out(c.method, c.path, c.body), c.body, `${c.method} ${c.path} ${c.body} is forwarded as sent`);
+    assert.equal(await out(c.method, c.path, c.body), c.body, `${c.method} ${c.path} ${c.body} is forwarded as sent`);
   }
   const bare = testHubContext({ dataDir: tempDir(t) }).core; // Go (&Daemon{}): no workflows dir, no lane set
   const body = '{"project":"proj","bundle_name":"gate"}';
-  assert.equal(Buffer.from(exclusiveCreate(bare, 'POST', '/api/v1/work-items', Buffer.from(body))).toString('utf8'), body);
+  assert.equal(Buffer.from(await laneBind(bare, 'POST', '/api/v1/work-items', Buffer.from(body))).toString('utf8'), body);
 });
 
-test('Go TestC5NoShippedLaneIsExclusive: none of the five development lanes declares exclusive: true', T, (t) => {
+test('none of the five development lanes declares exclusive: true', T, async (t) => {
   // integrate batches run one at a time per target branch, which the batch's collect step enforces; a per-project
   // exclusive would forbid two branches' batches side by side
   const shipped = fileURLToPath(new URL('../../../../workflows', import.meta.url));
   const { core } = testHubContext({ dataDir: tempDir(t), workflowsDir: shipped });
   for (const name of ['develop', 'epic', 'integrate', 'micro', 'release']) {
-    assert.ok(laneDirs(shipped).some((d) => d.endsWith('/' + name)), name);
-    assert.equal(laneExclusive(core, 'p', name), false, `the shipped lane ${name} declares exclusive`);
+    assert.equal(await core.ports.laneExclusive('p', name), false, `the shipped lane ${name} declares exclusive`);
   }
 });
 

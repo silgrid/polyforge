@@ -1,20 +1,13 @@
 import { createServer, request, type IncomingHttpHeaders } from 'node:http';
 import type { TestContext } from 'node:test';
+import { workflow } from '@polyforge/workflow';
 import { newProxyClient } from '../../apps/pf/src/transport/index.ts';
-import { HubFile } from '@polyforge/pf-engine/stepcall';
-import { stepHubSink } from '../../packages/execution/src/step/index.ts';
-import { FakeHub } from '../../packages/execution/test/step/fixtures.ts';
 
-export async function keyedFiling(lane: string) {
-  const hub = new FakeHub();
-  const created: Record<string, unknown>[] = [];
-  hub.handler = c => {
-    if (c.method === 'GET') return '{"items":[]}';
-    created.push(JSON.parse(c.body));
-    return '{"id":"wi_fix","slug":"p#101"}';
+export function laneReader(factory: string, workspace: (project: string) => string) {
+  return async (project: string, name: string) => {
+    const { lanes } = workflow({ factory, workspace: workspace(project), version: 1 });
+    return (await lanes.read(name)).header.exclusive === true;
   };
-  await stepHubSink(hub.client).file(null, { verb: HubFile, lane, key: 'k1', project: 'p', goal: 'fix it', content: 'c' }, 'collect');
-  return created;
 }
 
 export interface HubSeen {

@@ -1,23 +1,13 @@
-// proxy.ts — the data-plane proxy `ANY /aihub/{path...}` (polyforge#286 dev.29 E5). Go:
-// internal/polyforge/daemon/proxy.go and exclusive.go. Every AIHub business call of the user face reaches the Hub
-// through the routed Cell's effective connection — the AIHub key never leaves the station process. Method, escaped
-// path, query and body are forwarded, status, Content-Type and body answered unchanged; save a work-item create on an
-// `exclusive: true` lane (forwarded with "exclusive": true), a work-item create or re-bind naming a lane this host
-// resolves (forwarded with its "lane_pin", dev.31 REG-HOST: laneBind) and a session memory create (stamped with the
-// Cell's writer, E1's writerstamp, handed in). Only /api/v1/ paths; no retry.
-//
-// Reach: the user face only — the guard (E0) refuses a step or task token DAEMON-403 before the handler ("agents hold
-// no AIHub access").
+// User and project butler only; the router refuses step and task identities before forwarding.
+// The effective key stays in the station. Never retry a proxied write.
 
 import type { EngineResponse } from '@polyforge/contract/host';
 import { ERROR_CODES, encodeDocument, wistatus } from '@polyforge/contract/host';
 import { rawObject } from '../aihub/fields.ts';
 import { byteText, diagnosticString, GoRawJSON, PfError } from '@polyforge/kernel';
-import { LaneSet } from '@polyforge/pf-core/workflow';
 import type { HubCore } from './core.ts';
 import { missingCredential } from './drain.ts';
 import { identityConflict, noteHubFailure, noteHubOK } from './heartbeat.ts';
-import { hubPlan } from './reload.ts';
 
 /** Go proxyPrefix. */
 export const ProxyPrefix = '/api/v1/';
@@ -54,7 +44,6 @@ export async function serveProxy(core: HubCore, req: ProxyRequest, profile: stri
   if (why !== '') throw new PfError(ERROR_CODES.ErrDaemonConflict, `Cell ${q} refuses AIHub business: ${why}`);
   let body = stamp(core.machineID, req.method, req.path, profile, req.body) ?? req.body;
   if (req.rawQuery !== '') path += '?' + req.rawQuery;
-  body = exclusiveCreate(core, req.method, path, body);
   body = await laneBind(core, req.method, path, body);
   const stamped = stampCreateSource(req.method, path, body);
   if (stamped !== null) body = stamped;
@@ -93,8 +82,7 @@ function createFields(body: Uint8Array): Record<string, GoRawJSON> | null {
  * stampCreateSource: for a work-item create through the proxy — a pf CLI process, a session agent's or a script's —
  * the body with source "ai", or "butler" when it says so (pf running as the butler), forwarded signed so AIHub takes
  * the stamp; null for any other request. The butler stamp only spares its batch, rehearsal and fix tickets a
- * person's approval and lets them file ready: a guard against slips, not a boundary — the proxy serves the user face
- * alone. A create the page makes runs in-process without the proxy and is filed human; a body that is not one JSON
+ * person's approval and lets them file ready. The page files human in-process; a body that is not one JSON
  * object is forwarded as it is, for AIHub's own refusal.
  */
 export function stampCreateSource(method: string, pathQuery: string, body: Uint8Array): Uint8Array | null {
@@ -119,62 +107,6 @@ function rawString(v: unknown): string | null {
     return typeof value === 'string' ? value : null;
   } catch {
     return null;
-  }
-}
-
-/** Go exclusiveCreate: body, or for a work-item create on an exclusive lane the body with "exclusive": true. */
-export function exclusiveCreate(core: HubCore, method: string, pathQuery: string, body: Uint8Array): Uint8Array {
-  if (method !== 'POST' || pathQuery !== WorkItemsCreatePath) return body;
-  let fields: Record<string, unknown> | null;
-  try {
-    fields = createFields(body);
-  } catch {
-    return body;
-  }
-  if (fields === null) return body;
-  const project = rawString(fields['project']);
-  const bundle = rawString(fields['bundle_name']);
-  if (project === null || bundle === null || project === '' || bundle === '') return body;
-  if (!laneExclusive(core, project, bundle)) return body;
-  fields['exclusive'] = new GoRawJSON('true');
-  try {
-    return Buffer.from(encodeDocument(fields));
-  } catch {
-    return body;
-  }
-}
-
-/** Go laneExclusive: the project's lane set loads bundle and it declares `exclusive: true`. */
-export function laneExclusive(core: HubCore, project: string, bundle: string): boolean {
-  if (core.workflowsDir === '') return false;
-  let ws: string;
-  try {
-    ws = hubPlan(core).workspaceFor(project);
-  } catch {
-    ws = '';
-  }
-  try {
-    const { lane, error } = LaneSet.forWorkspace(core.workflowsDir, ws).load(bundle);
-    return error === null && lane !== null && lane.exclusive;
-  } catch {
-    return false;
-  }
-}
-
-/** One work item's own path (PATCH /api/v1/work-items/{id}: a re-bind names bundle_name there). */
-const workItemPathRe = /^\/api\/v1\/work-items\/([^/?]+)$/;
-
-
-/** projectOf: the project of the work item id as the Hub answers it ("" when it cannot be read). */
-async function projectOf(core: HubCore, id: string): Promise<string> {
-  try {
-    const fwd = await core.ports.hub.forward('GET', WorkItemsCreatePath + '/' + id, null, '');
-    if (fwd.status !== 200) return '';
-    const fields = createFields(fwd.body);
-    const key = Object.keys(fields ?? {}).findLast(k => k.toLowerCase() === 'project');
-    return key && fields ? rawString(fields[key]) ?? '' : '';
-  } catch {
-    return '';
   }
 }
 

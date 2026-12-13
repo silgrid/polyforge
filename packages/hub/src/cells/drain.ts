@@ -410,7 +410,7 @@ export function safeIdle(core: HubCore): boolean {
   return core.admitting === 0 && core.ports.jobs().length === 0 && core.ports.queue.idle() && core.ports.tasksHeld() === 0;
 }
 
-/** Go maybeSwitchConnection: the dispatch tick's switch of a pending rotation once the Cell is idle. */
+/** A pending rotation waits for idle unless the server rejects the current key. */
 export async function maybeSwitchConnection(core: HubCore): Promise<void> {
   const release = core.applyLock.tryLock();
   if (release === null) return; // a reload is deciding the connection: the next tick retries
@@ -521,9 +521,7 @@ export async function switchIfRejected(core: HubCore): Promise<boolean> {
 }
 
 /**
- * ROTDRAIN: the runtime's check of every held record after a forced switch (RuntimeFacade.reverifyHeld), then the
- * mark cleared. A failed check (the runtime stopped) or a failed write keeps the mark: the tick, or the next start,
- * checks again. Rejects as the check did.
+ * A failed check or write must leave the mark for the next tick or restart.
  */
 export async function reverifyAfterRotation(core: HubCore): Promise<void> {
   if (!core.reverifyHeld) return;
@@ -553,9 +551,7 @@ export async function startRotation(core: HubCore): Promise<void> {
 }
 
 /**
- * ROTDRAIN: the dispatch tick's half — at most every rotationTiming.probeEveryMs, off the tick: while a rotation waits
- * on held work, the probe (switchIfRejected); while the mark stands, the check. The answer settles when that run
- * ended (the tick does not await it; tests do).
+ * Probes have a separate cadence from the idle check so an outage does not flood the hub.
  */
 export function rotationTick(core: HubCore): Promise<void> {
   if (core.rotationBusy || Date.now() < core.rotationNextAt) return Promise.resolve();

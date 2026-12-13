@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { EnvStepToken, EnvTaskToken, TokenRegistry, type Claims } from '../src/token/index.ts';
 
+import { identify } from '../src/socket.ts';
+
 const disp: Claims = { cell: 'default', wi: 'wi_a', step: 's1', round: 1, spawnN: 1, kind: 'step' };
 const bearer = (dispatchSecret: string) => 'Bearer ' + dispatchSecret;
 
@@ -35,6 +37,29 @@ test('a step token resolves to its own claims, as a copy', { timeout: 5_000 }, (
   assert.deepEqual(c, disp);
   c!.step = 'mutated';
   assert.deepEqual(reg.resolve(h), disp);
+});
+
+test('a butler is scoped to its project and connection, independent of the request profile', () => {
+  const registry = new TokenRegistry();
+  const claims: Claims = { ...disp, kind: 'butler', project: 'alpha', cell: 'second' };
+  const token = registry.mint(claims);
+  assert.match(token, /^pfbt_[A-Za-z0-9_-]{43}$/);
+  const who = () => identify('POST', '/run/step', bearer(token), 'other', registry);
+  assert.deepEqual(who(), { kind: 'butler', claims });
+  registry.revoke(token);
+  assert.throws(who, /no live dispatch/);
+});
+
+test('binding and ending a session affects only the issuing dispatch, even for equal ticket ids', () => {
+  const registry = new TokenRegistry();
+  const first = registry.mint(disp);
+  const second = registry.mint({ ...disp, cell: 'second' });
+  registry.bindSession(first, 's');
+  assert.equal(registry.resolve(bearer(first))?.session, 's');
+  assert.equal(registry.resolve(bearer(second))?.session, undefined);
+  assert.equal(registry.revoke(first), true);
+  assert.equal(registry.resolve(bearer(first)), null);
+  assert.equal(registry.resolve(bearer(second))?.cell, 'second');
 });
 
 test('every mint is a fresh secret: two derivations of one dispatch both resolve', { timeout: 5_000 }, () => {

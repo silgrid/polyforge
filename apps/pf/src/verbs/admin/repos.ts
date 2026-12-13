@@ -9,9 +9,17 @@
 //                                    objects, descriptions kept.
 
 import { readFileSync } from 'node:fs';
-import type { api } from '../../../../contract/index.ts';
-import { type Reader } from '../../../../../apps/pf/src/kernel/index.ts';
-import { goQuote, readFileError, trimSpace } from '@polyforge/pf-core/gostd';
+import { getSystemErrorMessage } from 'node:util';
+import { trimSpace, type api } from '@polyforge/contract/host';
+import { type Reader } from '../../kernel/index.ts';
+import { diagnosticString as goQuote, errorText } from '@polyforge/kernel';
+
+export function readFileError(path: string, cause: unknown): Error {
+  const { errno, syscall, code } = cause as NodeJS.ErrnoException;
+  const op = code === 'EISDIR' || syscall === 'read' ? 'read' : 'open';
+  const detail = code === 'EISDIR' ? 'is a directory' : errno && errno < 0 ? getSystemErrorMessage(errno) : errorText(cause);
+  return new Error(`${op} ${path}: ${detail}`, { cause });
+}
 
 /**
  * Go parseRepoRefs: "name=url[,name=url...]" → the wire's list. An empty

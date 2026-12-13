@@ -8,9 +8,9 @@
 // Zero values mean "unset": the reader resolves the documented default.
 // Durations are nanoseconds as bigint (time.Duration).
 
-import { Plan } from '../../../workspace/src/config/mapping.ts';
-import { DefaultLanguage } from '../../../settings/src/config/daemon.ts';
-import type { PolicyEntry } from '../../../memory/src/config/memorypolicy.ts';
+import { Plan, DefaultLanguage, type MemoryPolicyFamily } from '@polyforge/settings';
+
+type PolicyEntry = MemoryPolicyFamily extends Map<string, Map<string, infer Entry>> ? Entry : never;
 
 const cloneList = (l: readonly string[] | null): string[] | null => (l === null ? null : [...l]);
 

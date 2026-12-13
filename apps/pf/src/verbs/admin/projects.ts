@@ -9,15 +9,15 @@
 // with each repo's description; `--repos` keeps Go's spelling and drops
 // descriptions, as Go does.
 
-import { api } from '../../../../contract/index.ts';
-import { parseCommandArgs, readOneLine, StringList, subFlags, termiosOK, type CliContext, type OpContext, type Reader, type Verb } from '../../../../../apps/pf/src/kernel/index.ts';
-import { goQuote, trimSpace } from '@polyforge/pf-core/gostd';
-import { finish, finishAs, finishLine, itemList, printJSON } from '../../../../../apps/pf/src/render/index.ts';
+import { api, trimSpace } from '@polyforge/contract/host';
+import { parseCommandArgs, readOneLine, StringList, subFlags, termiosOK, type CliContext, type OpContext, type Reader, type Verb } from '../../kernel/index.ts';
+import { diagnosticString as goQuote } from '@polyforge/kernel';
+import { finish, finishAs, finishLine, itemList, printJSON } from '../../render/index.ts';
 import {
   decodeStruct, MemberList, projectsCreate, projectsDeactivate, projectsDelete, projectsGet, projectsList, projectsMembersAdd, projectsMembersList,
   projectsMembersRemove, projectsMembersSetRole, projectsPatch, projectsRestore,
-} from './ops.ts';
-import { renderProjectMembers, renderProjects } from '../../../../../apps/pf/src/verbs/admin/render.ts';
+} from '@polyforge/hub';
+import { renderProjectMembers, renderProjects } from './render.ts';
 import { parseRepoRefs, parseReposJSON } from './repos.ts';
 
 /**

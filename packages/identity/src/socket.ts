@@ -4,7 +4,6 @@ import { OPS, decode, socketOperation } from '@polyforge/contract';
 import type { Claims, TokenResolver } from './token/index.ts';
 import { authorize } from './authorize.ts';
 
-/** The one write a step token may send (Go stepCallPath). */
 export const STEP_CALL_PATH = '/step/call';
 /** The one write a task token may send (Go taskAnalysisWritePath). */
 export const TASK_ANALYSIS_WRITE_PATH = '/task/analysis-write';
@@ -75,6 +74,7 @@ export function taskOriginRefusal(method: string, path: string, identity: Identi
 /** Go agentRefusal: an agent's refusal on a route serving a human session only, "" for the user face. */
 export function agentRefusal(method: string, path: string, identity: Identity): string {
   if (identity.kind === 'user') return '';
+  if (identity.kind === 'butler') return `${method} ${path} refused: this route does not serve a project butler`;
   const who = identity.kind === 'step' ? stepCaller(identity.claims) : taskCaller(identity.claims);
   return `${method} ${path} refused: ${who} — this route serves a human session only`;
 }
