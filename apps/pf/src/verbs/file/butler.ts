@@ -7,9 +7,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { api, decode } from '@polyforge/contract/host';
 import { ReposDir } from '@polyforge/workspace';
-import type { CliContext } from '../../kernel/context.ts';
-import type { OpContext } from '../../kernel/op.ts';
-import * as d from '../../transport/daemon.ts';
+import { PfError } from '@polyforge/kernel';
+import type { AihubClient } from '@polyforge/hub';
 
 /** The repository file that names the lanes the butler may file ready, one `ready_lanes=a,b` line. */
 export const ButlerConf = '.polyforge/butler.conf';
@@ -52,26 +51,17 @@ export function readyLanes(ws: string): string[] {
  * Refuses the butler's ready create that breaks a rule: a lane off the list, no idempotency key, or a host that is not
  * its user's primary (another host of the same person files it).
  */
-export async function checkButlerReady(cli: CliContext, ctx: OpContext, project: string, lane: string, key: string): Promise<void> {
-  if (lane === '') throw new Error('file create --ready: name the lane with --bundle');
-  if (key === '') throw new Error('file create --ready: the butler files a ready ticket with --idem <key>, so a rerun or another host files it once');
-  const routed = await cli.routedCellMapping();
-  let ws = '';
-  try {
-    ws = routed.plan.workspaceFor(project);
-  } catch {
-    ws = '';
-  }
-  const lanes = ws === '' ? [] : readyLanes(ws);
+export async function checkButlerReady(client: Pick<AihubClient, 'me'>, here: string, ws: string, project: string, lane: string, key: string): Promise<void> {
+  if (!lane.trim()) throw new PfError('DAEMON-400', 'file create --ready: name the lane with --bundle');
+  if (!key.trim()) throw new PfError('DAEMON-400', 'file create --ready: the butler files a ready ticket with --idem <key>, so a rerun or another host files it once');
+  const lanes = readyLanes(ws);
   if (!lanes.includes(lane)) {
     const listed = lanes.length === 0 ? `no lane: no repository of ${project} declares ready_lanes= in ${ButlerConf}` : `only on ${lanes.join(', ')} (${ButlerConf} ready_lanes=)`;
-    throw new Error(`file create --ready: the butler files ready ${listed}; file ${lane} as a draft for a person to approve`);
+    throw new PfError('DAEMON-403', `file create --ready: the butler files ready ${listed}; file ${lane} as a draft for a person to approve`);
   }
-  const me = decode(api.Me, ((await ctx.hub.me()) ?? Buffer.from('{}')).toString('utf8')) ?? {};
-  const status = JSON.parse((await d.status(ctx.engine)).toString('utf8')) as { machine_id?: string };
+  const me = decode(api.Me, ((await client.me()) ?? Buffer.from('{}')).toString('utf8')) ?? {};
   const primary = me.primary_machine_id ?? '';
-  const here = status.machine_id ?? '';
-  if (primary !== here) {
-    throw new Error(`file create --ready: this host (${here || 'unknown'}) is not the primary host of ${me.display_name ?? me.id ?? 'this user'} (${primary || 'none'}): the primary host files the butler's tickets`);
+  if (!primary || primary !== here) {
+    throw new PfError('DAEMON-403', `file create --ready: this host (${here || 'unknown'}) is not the primary host of ${me.display_name || me.id || 'this user'} (${primary || 'none'}): the primary host files the butler's tickets`);
   }
 }
