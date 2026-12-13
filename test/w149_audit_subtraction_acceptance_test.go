@@ -194,12 +194,11 @@ func w149Claim(t *testing.T, inst *v1Install, id string) string {
 // w149Pf runs the REAL pf CLI against this install and returns
 // (combined output, exit code) with NO assertion on the code: the
 // scenarios assert the HUB-side effect, not the CLI's wording.
-func w149Pf(t *testing.T, inst *v1Install, args ...string) (string, int) {
+func w149Pf(t *testing.T, d *v1Daemon, args ...string) (string, int) {
 	t.Helper()
-	cmd := exec.Command(inst.pfPath, append([]string{"--config", hermeticConfigPath(t)}, args...)...)
+	cmd := exec.Command(d.inst.pfPath, append([]string{"--config", hermeticConfigPath(t)}, args...)...)
 	cmd.Env = append(os.Environ(),
-		"PF_SERVER="+inst.url,
-		"PF_API_KEY="+inst.adminKey,
+		"PF_DAEMON_SOCKET="+d.sock,
 		"PF_USER_ID=usr_root",
 	)
 	var out strings.Builder
@@ -303,7 +302,9 @@ func TestBlockedCLIWrapFailKeepsWorkItem(t *testing.T) {
 	id := w149Create(t, inst, project, "C9 CLI parked ticket", strPtr(w149Bundle))
 	w149Block(t, inst, id)
 
-	out, code := w149Pf(t, inst, "wrap", id, "--fail")
+	d := newV1Daemon(t, inst)
+	d.start()
+	out, code := w149Pf(t, d, "wrap", id, "--fail")
 	if st := inst.wiStatus(t, id); st != api.StatusParked {
 		t.Errorf("`pf wrap --fail` moved the blocked work item to %s (exit %d, output %q): the blocked-specific terminate branch must be deleted", st, code, out)
 	}
@@ -312,7 +313,7 @@ func TestBlockedCLIWrapFailKeepsWorkItem(t *testing.T) {
 	}
 
 	// Kept face: abandon still works from the CLI.
-	out, code = w149Pf(t, inst, "cancel", id)
+	out, code = w149Pf(t, d, "cancel", id)
 	if code != 0 {
 		t.Fatalf("`pf cancel` of the parked work item: exit %d (output %q)", code, out)
 	}
