@@ -3,7 +3,7 @@
 // timeouts and the WIP caps). Not part of the frozen surface (F10); the
 // module reads them at call time.
 
-import { MaxTaskBlobBytes } from '../capsule/index.ts';
+import { MaxTaskBlobBytes } from './layout.ts';
 import { runGit, runGitCtx, type GitResult } from './exec.ts';
 
 export type GitFn = (env: readonly string[] | null, dir: string, ...args: string[]) => Promise<GitResult>;

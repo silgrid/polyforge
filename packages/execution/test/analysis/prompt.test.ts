@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { rmSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { conciseRule, taskProhibitedActions } from '@polyforge/session/service';
@@ -61,16 +61,10 @@ function clone(w: World, name: string): void {
   git(d, 'commit', '-q', '-m', 'fixture');
 }
 
-/** Go pf89SharedScripts: the workflow's real shared scripts in the test's lane directory. */
-function sharedScripts(w: World): void {
-  cpSync(join(repoRoot, 'workflows', '_shared', 'scripts'), join(w.wf, '_shared', 'scripts'), { recursive: true });
-}
-
 test('the prompt presents the template, component division and ticket in order', T, async () => {
   const w = await new World().start();
   try {
     w.hub.ticket('wi_pf89_a', '', { repoInventory: ['repoA', 'repoB'] });
-    sharedScripts(w);
     clone(w, 'repoA');
     const p = await promptOf(w, 'wi_pf89_a');
     for (const s of ['各仓库组件划分', 'component core  [src]  declared', 'epic_units 9 (declared)', '没有附带划分时', '仓库 repoB 在工作区没有 clone', '# 工单', 'the ticket body']) {
@@ -98,45 +92,19 @@ test('a missing clone adds the component fallback line', T, async () => {
   }
 });
 
-test('an unusable component tool adds the fallback line', T, async () => {
-  const w = await new World().start();
-  try {
-    w.hub.ticket('wi_pf89_c', '', { repoInventory: ['repoA'] });
-    clone(w, 'repoA');
-    assert.ok((await promptOf(w, 'wi_pf89_c')).includes('组件划分未附带（工具不可用）——组件数按顶层目录的模块数'));
-  } finally {
-    await w.dispose();
-  }
-});
-
-test('a failed component tool adds the fallback line', T, async () => {
-  const w = await new World().start();
-  try {
-    w.hub.ticket('wi_pf89_d', '', { repoInventory: ['repoA'] });
-    sharedScripts(w);
-    clone(w, 'repoA');
-    writeFileSync(join(w.wf, '_shared', 'scripts', 'components.py'), 'import sys\nsys.exit(3)\n');
-    assert.ok((await promptOf(w, 'wi_pf89_d')).includes('组件划分未附带（工具失败）——组件数按顶层目录的模块数'));
-  } finally {
-    await w.dispose();
-  }
-});
-
-test('a stuck component tool is killed at the deadline and dispatch proceeds with the fallback line', T, async () => {
-  const w = await new World({ componentsTimeoutMs: 300 }).start();
-  try {
-    w.hub.ticket('wi_pf89_e', '', { repoInventory: ['repoA'] });
-    sharedScripts(w);
-    clone(w, 'repoA');
-    writeFileSync(join(w.wf, '_shared', 'scripts', 'components.py'), 'import time\ntime.sleep(600)\n');
-    const started = Date.now();
-    const p = await promptOf(w, 'wi_pf89_e');
-    assert.ok(Date.now() - started < 10_000);
-    assert.ok(p.includes('组件划分未附带（工具超时）——组件数按顶层目录的模块数'), p);
-    const left = execFileSync('ps', ['-eo', 'args'], { encoding: 'utf8' }).split('\n').filter((l) => l.includes(join(w.wf, '_shared')));
-    assert.deepEqual(left, [], 'the stuck tool\'s process group is gone');
-  } finally {
-    await w.dispose();
+test('a missing or unreadable component declaration uses the fallback, without a subprocess', T, async () => {
+  for (const broken of [false, true]) {
+    const w = await new World().start();
+    try {
+      w.hub.ticket('wi_pf89_c', '', { repoInventory: ['repoA'] });
+      clone(w, 'repoA');
+      const file = join(w.ws, '.repo/repoA/.polyforge/verify-scope.conf');
+      rmSync(file);
+      if (broken) mkdirSync(file);
+      const prompt = await promptOf(w, 'wi_pf89_c');
+      assert.ok(prompt.includes('组件数按顶层目录的模块数'));
+      assert.ok(prompt.includes('the ticket body'));
+    } finally { await w.dispose(); }
   }
 });
 
@@ -144,7 +112,6 @@ test('without an inventory the prompt uses the project repositories for componen
   const w = await new World().start();
   try {
     w.hub.projectRepos.set('proj', ['repoA']);
-    sharedScripts(w);
     clone(w, 'repoA');
     const p = await promptOf(w, 'wi_pf89_g');
     assert.ok(p.includes('component core  [src]  declared') && p.includes('epic_units 9 (declared)'), p);
@@ -164,24 +131,9 @@ test('no repository names means no component section', T, async () => {
   }
 });
 
-const tierLane = `max_rewinds: 3
-defaults:
-  tiers:
-    judgment: [pi:prov/lane-judge]
-steps:
-  - id: build
-    model_candidates: [pi:prov/build-a]
-  - id: review
-    model_tier: judgment
-    gate: true
-    on_fail: { target: build }
-  - id: merge
-`;
-
-test('a lane still declaring the retired tier keys adds no tier section to the prompt', T, async () => {
+test('lane prompts do not prescribe model tiers', T, async () => {
   const w = await new World().start();
   try {
-    writeLane(w.wf, 'develop', tierLane);
     const item = { ...(await w.hub.client.getWorkItem(w.hub.ticket('wi_tieran', '## 背景\n\nthe ticket body\n').id)) };
     const p = await analysisPrompt(w.face, item);
     assert.ok(p.includes('the ticket body') && p.includes('规模与方案'));

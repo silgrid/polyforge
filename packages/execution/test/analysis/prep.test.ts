@@ -481,7 +481,7 @@ test('a registration ticket (no lane, nothing left to the analysis) is not analy
 test('a micro ticket whose change touches code: the bound lane breaks its own fits, a question for a person', T, async () => {
   const w = await world(body, { bundle: 'micro' });
   try {
-    writeLane(w.wf, 'micro', 'fits:\n  conf_paths: micro_path\nsteps:\n  - { id: fix }\n');
+    writeLane(w.wf, 'micro', 'fits:\n  conf_paths: micro_path\nsteps:\n  - { id: fix, run: session, brief: work.md }\n');
     appClone(w);
     w.runner.custom = writingRunner(w, () => report({ paths: '涉及路径：app:docs/guide.md, app:src/a.ts' }));
     await w.enqueue('wi_p');
@@ -498,12 +498,13 @@ test('a workspace lane whose fits the change meets can be suggested: only the co
   const w = await world(body, { bundle: null, attrs: { prep_lane: 'suggest' } });
   try {
     mkdirSync(join(w.ws, '.polyforge', 'workflows'), { recursive: true });
-    writeLane(join(w.ws, '.polyforge', 'workflows'), 'docs-only', 'fits:\n  paths: ["docs/**"]\nsteps:\n  - { id: build }\n');
+    appClone(w);
+    writeLane(join(w.ws, '.polyforge', 'workflows'), 'docs-only', 'fits:\n  conf_paths: micro_path\nsteps:\n  - { id: build, run: session, brief: work.md }\n');
     w.runner.custom = writingRunner(w, () => report({ paths: '涉及路径：app:docs/guide.md', lane: '建议车道：docs-only' }));
     await w.enqueue('wi_p');
     await settled(w);
     const c = w.hub.commentsOf('wi_p')[0]!;
-    assert.ok(w.runner.specs[0]!.prompt.includes('`docs-only`：') && w.runner.specs[0]!.prompt.includes('改动路径匹配 docs/**'), 'the workspace lane and its fits are listed');
+    assert.ok(w.runner.specs[0]!.prompt.includes('`docs-only`：') && w.runner.specs[0]!.prompt.includes('改动只落在各仓库用 micro_path 声明的路径里'), 'the workspace lane and its fits are listed');
     assert.ok(c.includes('[确认车道] 建议车道 docs-only') && !c.includes('车道条件冲突'), c);
   } finally {
     await w.dispose();

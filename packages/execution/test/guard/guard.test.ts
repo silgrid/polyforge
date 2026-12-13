@@ -27,6 +27,24 @@ async function fixture(t: TestContext, overrides: Partial<GuardOptions> = {}) {
 
 const next = { kind: 'decision', action: 'next', target: 'review', why: 'ready' } as const;
 
+test('shutdown stops the live dispatch, releases its job and leaves recovery to the next guard', async t => {
+  const stopped: string[] = [];
+  const { g, options } = await fixture(t, { stop: async (_, session) => { stopped.push(session); } });
+  const { slots } = g;
+  slots.setMax('job', 1);
+  assert.equal(slots.max('job'), 1);
+  assert.ok(slots.tryAcquire('job', 'local/w'));
+  assert.ok(!slots.tryAcquire('job', 'elsewhere'));
+  await g.open('w', lane, {});
+  await g.apply('w', { kind: 'step.started', step: 'build', session: 's' });
+  await g.close();
+  assert.deepEqual(stopped, ['s']);
+  assert.equal(slots.snapshot().job, 0);
+  const fresh = new Guard(options);
+  await fresh.recover();
+  assert.equal(fresh.get('w').awaiting, 'butler');
+});
+
 test('only one concurrent decision consumes step@round; the snapshot and ledger agree', async t => {
   const { g, events, root } = await fixture(t);
   const opened = await g.open('w', lane, { skip: ['x'] });
