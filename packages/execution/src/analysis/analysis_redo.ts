@@ -179,12 +179,12 @@ export async function startRedo(face: AnalysisFace, wi: string, mode = ''): Prom
     try {
       // a ready or waiting ticket goes back to draft with the marker: the redone analysis is decided afresh
       const back = item.status === wistatus.StatusReady || item.status === wistatus.StatusNeedsOwner;
-      await face.ports.hub.do('PATCH', '/api/v1/work-items/' + item.id, {
+      await face.ports.hub.patchWorkItem(item.id, {
         content: marked,
         expected_updated_at: item.updated_at,
         lease_fence: face.rounds.fence(item.id),
         ...(back ? { transition: { from: item.status, to: wistatus.StatusDraft, note: 'analysis redo' } } : {}),
-      });
+      }, { discard: true });
     } catch (err) {
       await face.queue.dropRequest(item.id, requestID);
       return answerErrorOf(err);

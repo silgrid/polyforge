@@ -8,16 +8,13 @@ import type { LaneHeader } from '@polyforge/contract';
 import type { api } from '../../../contract/index.ts';
 import type { TaskConfig as Config, Manager, TaskSlots as Slots } from '@polyforge/session/service';
 import type { Hub } from '@polyforge/contract/host';
+import type { AihubClient } from '@polyforge/hub';
 import type { StepHub } from '../step/index.ts';
 import type { AnalysisFace } from './face.ts';
 import type { RoundHub } from './rounds.ts';
 
-/**
- * The Cell's AIHub client as the analysis face uses it — the step face's hub shape (pf-core AihubClient satisfies
- * it): getWorkItem and do (the ticket reads, the content CAS, the failure comment), doRaw and getMemoryContent (the
- * task memory reads). A task agent holds no AIHub credential: every call runs on the Cell's own client.
- */
-export type AnalysisHub = StepHub;
+/** Task agents hold no AIHub credential: every call runs on the Cell's own client. */
+export type AnalysisHub = StepHub & Pick<AihubClient, 'patchWorkItem' | 'addComment' | 'addDependency' | 'listRunSummariesRaw'>;
 
 /** The task manager calls the scheduler and the routes make (E8 Manager satisfies it). */
 export type AnalysisTasks = Pick<Manager, 'spawn' | 'list' | 'show' | 'cancel' | 'close'>;

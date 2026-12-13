@@ -55,6 +55,10 @@ test('the window: unfinished work items and those finished in the last 30 days, 
     assert.equal(r.code, 200, r.body);
     assert.equal(r.json.project, 'proj');
     assert.equal(r.json.last_release_at, '');
+    assert.deepEqual(w.hub.calls.filter(c => c.path.startsWith('/api/v1/work-items?')).map(c => c.path), [
+      '/api/v1/work-items?project=proj&limit=1000', '/api/v1/work-items?project=proj&limit=1000&after=2',
+      '/api/v1/work-items?project=proj&limit=1000&after=4',
+    ]);
     assert.ok(Math.abs(Date.parse(r.json.since) - (Date.now() - 30 * day)) < 60_000, r.json.since);
     assert.deepEqual(r.json.items.map((i: { slug: string }) => i.slug).sort(), ['proj#2', 'proj#3']);
     const b = r.json.items.find((i: { slug: string }) => i.slug === 'proj#2');

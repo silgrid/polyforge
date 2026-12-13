@@ -90,7 +90,7 @@ export interface WorkItemFilter {
   bundle?: string;
   parent?: string;
   attrs?: string[] | null;
-  limit?: number;
+  limit?: number | bigint;
   after?: string;
   /**
    * the caller's own work items (polyforge#286 dev.31): reported, assigned,

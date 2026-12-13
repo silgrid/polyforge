@@ -164,6 +164,9 @@ export interface CallOptions {
   sign?: boolean;
 }
 
+/** Status-only writes must not fail decoding an unused success body. */
+type WriteOptions = { discard?: boolean };
+
 /** An answer as forward relays it: status, Content-Type and body, unchanged. */
 export interface Forwarded {
   status: number;
@@ -501,9 +504,9 @@ export class AihubClient {
   }
 
   /** A raw-answer call: the JSON value's bytes, null for an empty body. */
-  async #raw(method: string, path: string, body?: unknown, opts?: CallOptions): Promise<Buffer | null> {
+  async #raw(method: string, path: string, body?: unknown, opts?: CallOptions & WriteOptions): Promise<Buffer | null> {
     const data = await this.#call(method, path, body, opts);
-    return data.length === 0 ? null : rawJSON(data);
+    return opts?.discard || data.length === 0 ? null : rawJSON(data);
   }
 
   /** A typed call. */
@@ -696,13 +699,13 @@ export class AihubClient {
   }
 
   /** PATCH the whitelisted fields (goal, content, labels, priority, milestone, waiting_on, clean_pause, bundle_name). */
-  patchWorkItem(id: string, body: Record<string, unknown> | null): Promise<Buffer | null> {
-    return this.#raw('PATCH', '/api/v1/work-items/' + wi(id), body ?? new GoRawJSON('null'));
+  patchWorkItem(id: string, body: Record<string, unknown> | null, opts?: WriteOptions): Promise<Buffer | null> {
+    return this.#raw('PATCH', '/api/v1/work-items/' + wi(id), body ?? new GoRawJSON('null'), opts);
   }
 
   /** Appends one comment (no edit, no delete). */
-  addComment(id: string, req: api.AddCommentRequest): Promise<Buffer | null> {
-    return this.#raw('POST', '/api/v1/work-items/' + wi(id) + '/comments', new GoTypedBody(api.AddCommentRequest, req));
+  addComment(id: string, req: api.AddCommentRequest, opts?: WriteOptions): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/work-items/' + wi(id) + '/comments', new GoTypedBody(api.AddCommentRequest, req), opts);
   }
 
   cancelWorkItem(id: string): Promise<Buffer | null> {
@@ -729,8 +732,10 @@ export class AihubClient {
     return workItems(await this.#call('GET', filterPath('/api/v1/work-items', f), undefined));
   }
 
-  listWorkItemsFilteredRaw(f: WorkItemFilter): Promise<Buffer | null> {
-    return this.#raw('GET', filterPath('/api/v1/work-items', f));
+  /** Explicit search params retain the caller's query order and form encoding. */
+  listWorkItemsFilteredRaw(f: WorkItemFilter | URLSearchParams): Promise<Buffer | null> {
+    const base = '/api/v1/work-items';
+    return this.#raw('GET', f instanceof URLSearchParams ? base + '?' + f.toString() : filterPath(base, f));
   }
 
   /** The summary rows (an AIHub before the route answers CORE-404 — the caller's, never a fallback). */
@@ -751,8 +756,8 @@ export class AihubClient {
    * The edge (blocking, blocked, kind) — "blocking blocks blocked" for blocks, "blocked fixes blocking" for fixes,
    * "blocked follows up blocking" for follows_up; answers blocked's dependency view.
    */
-  addDependency(blocking: string, blocked: string, kind: string): Promise<Buffer | null> {
-    return this.#raw('POST', '/api/v1/work-items/' + wi(blocked) + '/dependencies', { blocking_wi_id: blocking, kind });
+  addDependency(blocking: string, blocked: string, kind: string, opts?: WriteOptions): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/work-items/' + wi(blocked) + '/dependencies', { blocking_wi_id: blocking, kind }, opts);
   }
 
   removeDependency(blocking: string, blocked: string, kind: string): Promise<Buffer | null> {
@@ -1052,6 +1057,10 @@ export class AihubClient {
   }
 
   // ---- run summaries (api/runsummaries.go) ----------------------------------
+
+  listRunSummariesRaw(params: URLSearchParams): Promise<Buffer | null> {
+    return this.#raw('GET', '/api/v1/run-summaries?' + params.toString());
+  }
 
   /** A session end's run summary, signed by the machine holding the session (the same end again replaces it). */
   writeRunSummary(workItem: string, summary: unknown): Promise<api.RunSummaryRecord> {

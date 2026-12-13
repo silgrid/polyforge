@@ -656,7 +656,7 @@ export async function onAnalysisTaskTerminal(face: AnalysisFace, t: Task): Promi
     }
   }
   try {
-    await face.ports.hub.do('POST', '/api/v1/work-items/' + wi + '/comments', { body });
+    await face.ports.hub.addComment(wi, { body }, { discard: true });
   } catch (err) {
     face.ports.log(`daemon: analysis ${t.id} of ${wi}: the failure comment failed: ${(err as Error).message}`);
   }
