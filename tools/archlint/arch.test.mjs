@@ -30,7 +30,7 @@ function repo(t, files, rows = []) {
   };
   git('init', '-q');
   write(map, rows.map(r => r.join('\t') + '\n').join(''));
-  write(pending, '');
+  mkdirSync(join(cwd, '.polyforge'), { recursive: true });
   copyFileSync('.polyforge/arch.tsv', join(cwd, '.polyforge/arch.tsv'));
   for (const [p, text] of Object.entries(files)) write(p, text);
   const commit = () => {
@@ -135,25 +135,26 @@ test('missing rows in old trees are errors, new domain files including reach are
   assert.doesNotMatch(errors, /reach/);
 });
 
-test('a changed target is new debt, stale rows can only be removed, editing the baseline cannot bless debt', t => {
+test('no architecture debt can be hidden by adding a ledger, even in the baseline', t => {
   const p = 'packages/kernel/src/a.ts';
-  const { run, fails, read, write, commit } = repo(t, { [p]: `import '@polyforge/hub';` });
+  const { run, fails, write, commit } = repo(t, { [p]: `import '@polyforge/hub';` });
   const before = run(lint, '--list');
   assert.match(fails(lint), /hub/);
   write(pending, before);
   assert.match(fails(lint), /pending/);
   commit();
-  assert.match(fails(lint), /pending added/);
-  const clean = repo(t, { [p]: `import '@polyforge/hub';`, [pending]: before });
-  clean.run(lint);
-  clean.write(p, `import '@polyforge/workitem';`);
-  assert.match(clean.fails(lint, '--prune'), /workitem/);
-  assert.equal(clean.read(pending), before);
-  clean.write(p, 'export {};');
-  assert.match(clean.fails(lint), /stale/);
-  clean.run(lint, '--prune');
-  assert.equal(clean.read(pending), '');
-  clean.run(lint);
+  assert.match(fails(lint), /pending/);
+  const seeded = repo(t, { [p]: `import '@polyforge/hub';`, [pending]: before });
+  assert.match(seeded.fails(lint), /hub/);
+  seeded.write(p, `import '@polyforge/workitem';`);
+  assert.match(seeded.fails(lint), /workitem/);
+  assert.equal(seeded.read(pending), before);
+  seeded.write(p, 'export {};');
+  assert.match(seeded.fails(lint), /pending/);
+  seeded.write(pending, '');
+  assert.match(seeded.fails(lint), /pending/);
+  seeded.git('rm', '-f', pending);
+  seeded.run(lint);
 });
 
 test('moves rewrite imports, calculated paths, split path literals and whole workspace references once', t => {
