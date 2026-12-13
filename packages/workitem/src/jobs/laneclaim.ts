@@ -99,8 +99,12 @@ export function laneClaims(options: LaneClaimOptions) {
     if (item.id !== wi) throw new Error('Claim requires a canonical work item id');
     const { project } = item;
     const { pin } = await prepare(item);
-    const settings = { ...await options.settings(item) };
-    if (existsSync(models(wi))) settings.models = JSON.parse(readFileSync(models(wi), 'utf8'));
+    const settings = structuredClone(await options.settings(item));
+    if (existsSync(models(wi))) {
+      // Ticket overrides layer on top of this manual chain, and clear back to it.
+      settings.models = JSON.parse(readFileSync(models(wi), 'utf8'));
+      for (const step of Object.values(settings.step ?? {})) delete step.models;
+    }
     // Freeze before the CAS: a lost reply must not leave a held ticket dependent on mutable briefs.
     await lanes(project).snapshot(pin.name, join(root, wi, 'lane'), pin);
     const pending = { project, settings, pin, session: randomBytes(32).toString('hex') };
