@@ -32,9 +32,9 @@ func w136Root(t *testing.T) string {
 	return root
 }
 
-// TestW136DevBuildEntry: the Makefile carries the Bundle AIHub's build
+// TestDevBuildEntry: the Makefile carries the Bundle AIHub's build
 // entry with its guards, both link-time stamps and cmd/aihub.
-func TestW136DevBuildEntry(t *testing.T) {
+func TestDevBuildEntry(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(w136Root(t), "Makefile"))
 	if err != nil {
 		t.Fatal(err)

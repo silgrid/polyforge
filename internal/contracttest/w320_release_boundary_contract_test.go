@@ -11,7 +11,7 @@ package test
 // replaces the whole gate. The old boundary wordings ("Two audits, two
 // scopes", "a reused green tag skips the test gate") are red.
 //
-// Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestW320ReleaseBoundary' -count=1
+// Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestReleaseBoundary' -count=1
 
 import (
 	"os"
@@ -44,9 +44,9 @@ func w320rbComments(script string) string {
 	return regexp.MustCompile(`\s+`).ReplaceAllString(b.String(), " ")
 }
 
-// TestW320ReleaseBoundaryComments pins the one-audit boundary text in the
+// TestReleaseBoundaryComments pins the one-audit boundary text in the
 // gate's own comment (and its header pointer).
-func TestW320ReleaseBoundaryComments(t *testing.T) {
+func TestReleaseBoundaryComments(t *testing.T) {
 	c := w320rbComments(w320rbScript(t))
 	for _, want := range []string{
 		"one audit, one command - the release runs the scope engine's own dependency-audit gate, the same `audit` command the verification bar and main's CI run",
@@ -69,12 +69,12 @@ func TestW320ReleaseBoundaryComments(t *testing.T) {
 	}
 }
 
-// TestW320ReleaseBoundaryRunsTheEngineAudit pins the gate's behaviour: the
+// TestReleaseBoundaryRunsTheEngineAudit pins the gate's behaviour: the
 // default audit command is the engine's own `audit` command, taken from its
 // --json --full report and run verbatim, placed after the binary build
 // and before anything is published, and never skipped by the test gate's
 // branches (RELEASE_TEST_CMD, a reused green tag).
-func TestW320ReleaseBoundaryRunsTheEngineAudit(t *testing.T) {
+func TestReleaseBoundaryRunsTheEngineAudit(t *testing.T) {
 	script := w320rbScript(t)
 	if strings.Contains(script, "cd webui && npm audit") {
 		t.Fatalf("release.sh must not hardcode a component audit: `cd webui && npm audit` is gone")

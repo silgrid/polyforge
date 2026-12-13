@@ -26,7 +26,7 @@ package test
 // (the reader path, the "only one mainline" discipline, the honesty of the
 // unverified platforms) are judged by review against the same ticket.
 //
-// Run (targeted): GOWORK=off go test ./test/ -run '^TestW91' -count=1 -v
+// Run (targeted): GOWORK=off go test ./test/ -run '^TestGettingStarted' -count=1 -v
 
 import (
 	"os"
@@ -108,14 +108,14 @@ const w91InstallLine = "curl -fsSL https://polyforge.silgrid.ai/install-mac.sh |
 // app are offered for download.
 const w91HomePage = "https://polyforge.silgrid.ai"
 
-// TestW91NewcomerMainline: the mainline page exists, is English, and teaches
+// TestGettingStartedNewcomerMainline: the mainline page exists, is English, and teaches
 // the v0.3 newcomer path in the order a reader takes it — install the Mac
 // app, the local host and its built-in AIHub, an optional Linux remote
 // host, a workspace bound to an AIHub project, work items explained, the
 // optional extras — carrying the published install line and home page,
 // linking the surface that owns each mechanism rather than restating it,
 // and naming whether a command runs on the Mac or in the host's terminal.
-func TestW91NewcomerMainline(t *testing.T) {
+func TestGettingStartedNewcomerMainline(t *testing.T) {
 	body := w91Read(t, "docs/getting-started.md")
 	if len(body) < 1500 {
 		t.Fatalf("docs/getting-started.md is the newcomer mainline and must be a real page, not a stub (%d bytes)", len(body))
@@ -183,13 +183,13 @@ func TestW91NewcomerMainline(t *testing.T) {
 	}
 }
 
-// TestW91SupportedPlatforms: the platform range is stated honestly — the Mac
+// TestGettingStartedSupportedPlatforms: the platform range is stated honestly — the Mac
 // app is verified on Apple silicon (arm64), a remote host is Linux amd64
 // with Docker and Compose v2, Windows is not verified and not promised, the
 // hosts' install page and the record of the removed native macOS path are
 // linked (dev.29, polyforge#286, removed the host-installed pf), and the
 // retired v0.2.x image is named as retired.
-func TestW91SupportedPlatforms(t *testing.T) {
+func TestGettingStartedSupportedPlatforms(t *testing.T) {
 	body := w91Read(t, "docs/getting-started.md")
 	norm := w91Norm(w91Section(t, body, "platform"))
 	for _, want := range []struct{ what, re string }{
@@ -217,13 +217,13 @@ func TestW91SupportedPlatforms(t *testing.T) {
 	}
 }
 
-// TestW91BuiltinAihubAndBinding: the local-host step says the built-in
+// TestGettingStartedBuiltinAihubAndBinding: the local-host step says the built-in
 // AIHub is on by default on the Mac, where it is stopped and started, and
 // that a stop keeps the data; the workspace step teaches the one-click
 // create-and-bind that makes the reader the project's maintainer. The
 // settings paths are the grouped navigation's (dev.30 SETFRAME): AIHub ›
 // Connections, and Workspaces on its own.
-func TestW91BuiltinAihubAndBinding(t *testing.T) {
+func TestGettingStartedBuiltinAihubAndBinding(t *testing.T) {
 	body := w91Read(t, "docs/getting-started.md")
 	local := w91Norm(w91Section(t, body, "local host"))
 	for _, want := range []struct{ what, re string }{
@@ -249,7 +249,7 @@ func TestW91BuiltinAihubAndBinding(t *testing.T) {
 	}
 }
 
-// TestW91WorkItemsExplained: the work-item step explains and links, it
+// TestGettingStartedWorkItemsExplained: the work-item step explains and links, it
 // does not walk (owner decision 2026-12-03, polyforge#293 follow-up). It
 // says what a work item is (a ticket in an AIHub project whose lane runs
 // on the host), where the app creates one (Work items › New work item),
@@ -258,7 +258,7 @@ func TestW91BuiltinAihubAndBinding(t *testing.T) {
 // rest. No step of the page is a terminal step: the page carries no pf
 // command span at all (pf projects patch, pf submit, pf file analysis
 // confirm, pf watch, pf answer were the walk-through the decision removed).
-func TestW91WorkItemsExplained(t *testing.T) {
+func TestGettingStartedWorkItemsExplained(t *testing.T) {
 	body := w91Read(t, "docs/getting-started.md")
 	sec := w91Norm(w91Section(t, body, "work items"))
 	for _, want := range []struct{ what, re string }{
@@ -285,11 +285,11 @@ func TestW91WorkItemsExplained(t *testing.T) {
 	}
 }
 
-// TestW91NoDeliveryPlaceholders: polyforge#166 carried `<PF_...>`
+// TestGettingStartedNoDeliveryPlaceholders: the page carried `<PF_...>`
 // placeholders and a registry until a release published the image; the
 // v0.3 mainline names the real install line and home page, so the page
 // carries no placeholder token and no registry section.
-func TestW91NoDeliveryPlaceholders(t *testing.T) {
+func TestGettingStartedNoDeliveryPlaceholders(t *testing.T) {
 	body := w91Read(t, "docs/getting-started.md")
 	if m := regexp.MustCompile(`<PF_[A-Z_]+>`).FindString(body); m != "" {
 		t.Fatalf("the mainline names the published install line, never a delivery placeholder — it still carries %s", m)
@@ -321,12 +321,12 @@ func w91PfSpans(body string) []string {
 	return out
 }
 
-// TestW91ChineseCounterpart: docs/zh/getting-started.md is the mainline's
+// TestGettingStartedChineseCounterpart: docs/zh/getting-started.md is the mainline's
 // Chinese version (polyforge#293 "中文版同步"): it links back to the
 // English page, has the same '## ' sections, carries the same install line
 // and exactly the same pf commands, uses the product names, and every
 // relative link it carries resolves.
-func TestW91ChineseCounterpart(t *testing.T) {
+func TestGettingStartedChineseCounterpart(t *testing.T) {
 	en := w91Read(t, "docs/getting-started.md")
 	zh := w91Read(t, "docs/zh/getting-started.md")
 	if !strings.Contains(zh, "](../getting-started.md)") {
@@ -374,12 +374,12 @@ func w91BeforeFirstH2(body string) string {
 	return strings.Join(out, "\n")
 }
 
-// TestW91EntryPointersAndModes: every entry points at the mainline — the
+// TestGettingStartedEntryPointersAndModes: every entry points at the mainline — the
 // README's Try it and Documentation list, docs/zh.md's routing table, the
 // two host pages labelled as the host installation, the developer page
 // labelled as the from-source path, and the user guide's opening — and every
 // relative link resolves to the real page.
-func TestW91EntryPointersAndModes(t *testing.T) {
+func TestGettingStartedEntryPointersAndModes(t *testing.T) {
 	readme := w91Read(t, "README.md")
 	try := w91Section(t, readme, "try")
 	norm := w91Norm(try)
@@ -431,12 +431,12 @@ func TestW91EntryPointersAndModes(t *testing.T) {
 	}
 }
 
-// TestW91UserGuideStart: the user guide starts where the new reader starts —
+// TestGettingStartedUserGuideStart: the user guide starts where the new reader starts —
 // its opening paragraph names the Mac app and links the mainline
 // (polyforge#293; it named the workstation image before) — while the
 // Install section is labelled as the host installation for a machine
 // joining an existing team (polyforge#166 Q6).
-func TestW91UserGuideStart(t *testing.T) {
+func TestGettingStartedUserGuideStart(t *testing.T) {
 	body := w91Read(t, "docs/user-guide.md")
 	open := w91Norm(w91BeforeFirstH2(body))
 	if !strings.Contains(open, "getting-started.md") {
@@ -457,13 +457,13 @@ func TestW91UserGuideStart(t *testing.T) {
 	}
 }
 
-// TestW91SkillAndDoctorPointers: the routing skill's help and init fragments
+// TestGettingStartedSkillAndDoctorPointers: the routing skill's help and init fragments
 // point a newcomer at the mainline page (the CLI's `pf help` stays, Q3).
 // The doctor's pi-package hint (Q2) is behaviour, not a source string: the
 // cli package's TestPiPackageCheckNamesBothModes drives the check and
 // asserts its Detail names both install modes, so this test does not grep
 // the implementation.
-func TestW91SkillAndDoctorPointers(t *testing.T) {
+func TestGettingStartedSkillAndDoctorPointers(t *testing.T) {
 	for _, rel := range []string{"skills/polyforge/verbs/help.md", "skills/polyforge/verbs/init.md"} {
 		body := w91Norm(w91Read(t, rel))
 		if !strings.Contains(body, "docs/getting-started.md") {

@@ -34,7 +34,7 @@ import (
 // the acceptance's own words for the mechanism, not names.
 var pf62NoNames = regexp.MustCompile(`polyforge|pi-web|spec-superflow|e2e-parallel|develop lane|micro lane|#[0-9]`)
 
-func TestPF62BuildDedupTextContract(t *testing.T) {
+func TestBuildDedupTextContract(t *testing.T) {
 	// the three rules, stated wherever the build instructions state them
 	r1 := "The targeted command runs only that unit's test, filtered by the test runner's own name filter (`go test -run`, `pytest -k`, or the suite's own scenario whitelist); a suite that offers no filter is named in the hand-off, and the whole suite runs once, in the scoped command, and nowhere else."
 	r2 := "A command's result already in hand for its key — the same command text, the same working-tree hash of the root it runs in, the same declared prerequisites — is not re-run: a bare commit changes no tree, and a differently spelled command proves nothing new on it. The test-first red run is the build's own red evidence — beside it no manual worktree replay is made, the facts engine's replay is the record. A flaky failure is re-run only in the suite that failed, once, by the written fast-check command itself — the same rules verification runs — never by hand: the check already contains that one re-run, and a failure still red after it is red."

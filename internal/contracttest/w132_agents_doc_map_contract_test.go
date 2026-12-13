@@ -22,7 +22,7 @@ import (
 	"testing"
 )
 
-func TestW132AgentsMDMapsChangesToDocuments(t *testing.T) {
+func TestAgentsMDMapsChangesToDocuments(t *testing.T) {
 	agents := w68Flat(t, "AGENTS.md")
 	at := strings.Index(agents, "**Coupled obligations.**")
 	if at < 0 {

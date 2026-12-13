@@ -49,11 +49,11 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
 
-// TestW236DoctorProjectsWithTheMachineKey is the mechanical repro: the
+// TestDoctorProjectsWithTheMachineKey is the mechanical repro: the
 // README flow's credential shape against the real pf doctor's --json
 // face. The two reported rows are the assertion; unrelated rows (the
 // daemon socket row — no daemon in this scenario) are not.
-func TestW236DoctorProjectsWithTheMachineKey(t *testing.T) {
+func TestDoctorProjectsWithTheMachineKey(t *testing.T) {
 	inst := newV1Install(t)
 
 	// The flow's machine identity: `pf users create --display-name

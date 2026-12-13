@@ -51,7 +51,7 @@ CLIENT_DESKTOP=(apps/desktop/test/desktop-smoke.mjs)
 # browser specs the Android and iOS shells' sources their shims mirror (android-shim, ios-shim) and the brand mark
 CLIENT_UNIT_READS=('apps/brand/*' conformance/tables/candidate-vectors.json apps/android/app/src/main/res/values/ic_launcher.xml apps/site/src/favicon.svg
   'apps/station/bundle/*' 'apps/hostop/*')
-CLIENT_BROWSER_READS=('apps/brand/*' apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt
+CLIENT_BROWSER_READS=(test/ts/github-fixture.mts 'apps/brand/*' apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt
   apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift)
 # the station checks' own test files (the globs their commands run)
 WS_SERVICE_TESTS=('apps/station/test/*.test.ts')
@@ -93,7 +93,7 @@ verify_item() {
   local -a netns=(unshare -n sh -c 'ip link set lo up && exec "$@"' netns)
   case $name in
     # tsc over src/ and test/*.ts (tsconfig include): the unit and browser test files are its inputs, the .mjs smokes not
-    typecheck) inputs "${CLIENT_TS[@]}" --not "${CLIENT_E2E[@]}" "${CLIENT_DESKTOP[@]}" "${WS_SERVICE_TESTS[@]}" &&
+    typecheck) inputs "${CLIENT_TS[@]}" test/ts/github-fixture.mts --not "${CLIENT_E2E[@]}" "${CLIENT_DESKTOP[@]}" "${WS_SERVICE_TESTS[@]}" &&
       sub typecheck "$client" npm run typecheck ;;
     test-unit) inputs "${CLIENT_IN[@]}" "${CLIENT_UNIT_READS[@]}" --not "${CLIENT_SPEC_FILES[@]}" "${CLIENT_E2E[@]}" "${CLIENT_DESKTOP[@]}" \
         "${WS_SERVICE_TESTS[@]}" &&
@@ -114,11 +114,11 @@ verify_item() {
     # The service runs its .ts files with Node 24's type stripping; its tsc (the root install's typescript and
     # @types/node) also rejects what stripping cannot run (erasableSyntaxOnly; dev.22 crashed on a parameter property).
     # Both import @polyforge/* and the client's src/ (shared contract, wire, migration copy); the tests read workflows/.
-    service-typecheck) inputs 'apps/station/*' 'packages/*' 'apps/pf/*' 'apps/desktop/src/*' test/fixtures/teardown.ts tsconfig.base.json &&
+    service-typecheck) inputs test/fixtures/teardown.ts test/ts/hub.mts 'apps/station/*' 'packages/*' 'apps/pf/*' 'apps/desktop/src/*' tsconfig.base.json &&
       sub service-typecheck "$apps/station" npm run typecheck ;;
     # the adapter tests replay the repo's recorded transcripts (test/fixtures/transcripts/)
-    service-test) inputs 'apps/station/*' 'packages/*' 'apps/pf/*' 'apps/desktop/src/*' 'workflows/*' 'skills/*' test/fixtures/teardown.ts \
-        'test/fixtures/transcripts/*' conformance/tables/candidate-vectors.json &&
+    service-test) inputs test/fixtures/teardown.ts 'apps/station/*' 'packages/*' 'apps/pf/*' 'apps/desktop/src/*' 'workflows/*' 'skills/*' \
+        test/ts/hub.mts 'test/fixtures/transcripts/*' conformance/tables/candidate-vectors.json &&
       sub service-test "$apps/station" npm test ;;
     # Packaging (bundle/), install-mac.sh's downloader (site/segfetch.sh in dash and bash), the home page and
     # install-mac.sh (site/).

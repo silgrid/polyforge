@@ -16,9 +16,9 @@ import (
 	"testing"
 )
 
-// TestW174AttrShapeDocsContract pins the one-shape statement across the
+// TestAttrShapeDocsContract pins the one-shape statement across the
 // skill and reference faces.
-func TestW174AttrShapeDocsContract(t *testing.T) {
+func TestAttrShapeDocsContract(t *testing.T) {
 	fileRaw := w68Raw(t, "skills/polyforge/verbs/file.md")
 
 	// file.md — the create flag: the path form and the nesting it means

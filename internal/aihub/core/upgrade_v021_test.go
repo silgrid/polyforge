@@ -108,12 +108,12 @@ func w30Counts(t *testing.T, db *sql.DB) (map[string]int, string) {
 	return out, ids
 }
 
-// TestW30UpgradeV021ProjectsStatus — AC1: the probe decides the run-once;
+// TestUpgradeV021ProjectsStatus — AC1: the probe decides the run-once;
 // the upgrade adds projects.status with every existing row 'active' and
 // loses nothing; the current code needs the SQL (its project paths fail
 // on the un-migrated shape) and works on the migrated one; the rollback
 // restores the v0.2.0 binary's write shape and the probe's apply answer.
-func TestW30UpgradeV021ProjectsStatus(t *testing.T) {
+func TestUpgradeV021ProjectsStatus(t *testing.T) {
 	dataDir, raw := w30V020ShapeDB(t)
 
 	// The probe: apply on the v0.2.0 shape.

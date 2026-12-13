@@ -19,7 +19,7 @@ package test
 // Red on the base tree: none of these texts names the prepared image yet —
 // the first must-contain marker (concepts.md's parameter paragraph) fails.
 //
-// Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestPF64ImageParamDocs$' -count=1 -v
+// Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestImageParamDocs$' -count=1 -v
 
 import (
 	"strings"
@@ -37,7 +37,7 @@ func pf64DocsHas(t *testing.T, rel string, markers ...string) {
 	}
 }
 
-func TestPF64ImageParamDocs(t *testing.T) {
+func TestImageParamDocs(t *testing.T) {
 	t.Run("concepts: the verification container's prepared image", func(t *testing.T) {
 		pf64DocsHas(t, "docs/concepts.md",
 			// the parameter and its default

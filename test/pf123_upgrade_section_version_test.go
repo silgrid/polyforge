@@ -69,14 +69,14 @@ func pf123Less(a, b [3]int) bool {
 	return false
 }
 
-// TestPF123UpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion: the
+// TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion: the
 // sections appended after the latest tag all carry one same heading
 // version, the tag's next patch (or the explicit override). Authored
 // BEFORE the fix: on the tree this change starts from, four appended
 // sections (the #121, #122 and both #118 ones) say v0.2.4 while the
 // latest tag v0.2.2 expects v0.2.3, and the version-mismatch assertions
 // below are the red — the tag reads and the prefix check pass there.
-func TestPF123UpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion(t *testing.T) {
+func TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion(t *testing.T) {
 	root := e2e344Root(t)
 
 	// The latest release tag: the highest vX.Y.Z the repository carries.

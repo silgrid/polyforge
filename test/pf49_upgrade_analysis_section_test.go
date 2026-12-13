@@ -48,7 +48,7 @@ func pf49UpgradeSections(t *testing.T) [][2]string {
 	return out
 }
 
-func TestPF49UpgradeAnalysisSection(t *testing.T) {
+func TestUpgradeAnalysisSection(t *testing.T) {
 	sections := pf49UpgradeSections(t)
 	// whatever was appended last, the file's last `## ` section names the
 	// release it belongs to (`v<version>, …`).

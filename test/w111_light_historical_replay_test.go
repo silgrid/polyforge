@@ -325,9 +325,12 @@ func TestLightHistoricalReplay(t *testing.T) {
 			"test/toolchain_pin_test.go",          // existed at the baseline, references no case path
 			"test/w320_baseline_coverage_test.go", // the same, a second injection: a first-stop judge fails here
 		} {
-			body, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(harness)))
+			// The injected names must come from the commit the judge checks, independent of current test names.
+			cmd := exec.Command("git", "show", doc.Baseline+":"+harness)
+			cmd.Dir = root
+			body, err := cmd.Output()
 			if err != nil {
-				t.Fatalf("read %s: %v", harness, err)
+				t.Fatalf("read %s at %s: %v", harness, doc.Baseline, err)
 			}
 			mods[harness] = string(body) + "\n" + pull
 		}

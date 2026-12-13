@@ -122,7 +122,7 @@ func w198MustNotWarn(t *testing.T, doc *w113DoctorDoc, out, clone string) {
 
 // S1 — criteria 4 + 12: today's real pi-web shape warns, and the warning
 // names the remediation (pf file create + delivery branch, or discard).
-func TestW198DirtyReleaseCloneWarns(t *testing.T) {
+func TestDoctorCloneDirtyReleaseCloneWarns(t *testing.T) {
 	inst := w198Install(t)
 	ws := t.TempDir()
 	w198Dirty(t, w198Clone(t, ws, "pi-web", "release/v0.0.27"))
@@ -137,7 +137,7 @@ func TestW198DirtyReleaseCloneWarns(t *testing.T) {
 
 // S2 — criterion 5: a clean clone whose HEAD commit is on no remote ref
 // warns like uncommitted changes.
-func TestW198UnpushedLocalCommitWarns(t *testing.T) {
+func TestDoctorCloneUnpushedLocalCommitWarns(t *testing.T) {
 	inst := w198Install(t)
 	ws := t.TempDir()
 	dir := w198Clone(t, ws, "cl-unpushed", "feature/w198")
@@ -150,7 +150,7 @@ func TestW198UnpushedLocalCommitWarns(t *testing.T) {
 
 // S3 — criterion 6: a dirty clone on polyforge/<project>-<seq> whose WI
 // is queued warns for nothing (anchor: an uncovered dirty clone warns).
-func TestW198CoveredCloneNoWarning(t *testing.T) {
+func TestDoctorCloneCoveredCloneNoWarning(t *testing.T) {
 	inst := w198Install(t)
 	wi := inst.newWI(t, "w198 covered", nil, nil)
 	if st := inst.wiStatus(t, wi); st != "ready" {
@@ -166,7 +166,7 @@ func TestW198CoveredCloneNoWarning(t *testing.T) {
 
 // S4 — criterion 7: the delivery branch of a canceled WI, and a detached
 // HEAD, are uncovered and warn.
-func TestW198TerminalOrDetachedWarns(t *testing.T) {
+func TestDoctorCloneTerminalOrDetachedWarns(t *testing.T) {
 	inst := w198Install(t)
 	wi := inst.newWI(t, "w198 canceled", nil, nil)
 	if _, err := inst.client.CancelWorkItem(wi); err != nil {
@@ -185,7 +185,7 @@ func TestW198TerminalOrDetachedWarns(t *testing.T) {
 
 // S5 — criterion 8: a dirty clone of a repo in no mapped project warns
 // with the "not registered in any mapped project" detail.
-func TestW198UnregisteredRepoCloneWarns(t *testing.T) {
+func TestDoctorCloneUnregisteredRepoCloneWarns(t *testing.T) {
 	inst := w198Install(t)
 	ws := t.TempDir()
 	w198Dirty(t, w198Clone(t, ws, "cl-stray", "main"))
@@ -198,7 +198,7 @@ func TestW198UnregisteredRepoCloneWarns(t *testing.T) {
 
 // S6 — criterion 9: clean clones (on any branch) and non-git directories
 // under .repo/ never warn (anchor: a dirty clone in the same .repo warns).
-func TestW198CleanAndNonGitNeverWarn(t *testing.T) {
+func TestDoctorCloneCleanAndNonGitNeverWarn(t *testing.T) {
 	inst := w198Install(t)
 	ws := t.TempDir()
 	w198Clone(t, ws, "cl-clean", "release/v0.0.27")
@@ -217,7 +217,7 @@ func TestW198CleanAndNonGitNeverWarn(t *testing.T) {
 // S7 — criterion 10: a linked worktree (living in a non-git wrapper dir
 // under .repo/, the pi-web-worktrees shape) is scanned and its dirt is
 // reported under the worktree's own name.
-func TestW198LinkedWorktreeScanned(t *testing.T) {
+func TestDoctorCloneLinkedWorktreeScanned(t *testing.T) {
 	inst := w198Install(t)
 	ws := t.TempDir()
 	parent := w198Clone(t, ws, "cl-parent", "main")
@@ -230,7 +230,7 @@ func TestW198LinkedWorktreeScanned(t *testing.T) {
 
 // S8 — criterion 11: on an otherwise healthy machine the warning keeps
 // exit 0 / ok=true, and `pf doctor --harness` does not run the check.
-func TestW198WarnOnlyAndNotInHarness(t *testing.T) {
+func TestDoctorCloneWarnOnlyAndNotInHarness(t *testing.T) {
 	inst := w198Install(t)
 	ws := t.TempDir()
 	w198Dirty(t, w198Clone(t, ws, "cl-exit", "release/v0.0.27"))
@@ -255,7 +255,7 @@ func TestW198WarnOnlyAndNotInHarness(t *testing.T) {
 // S9 — criterion 13: aihub unreachable — a dirty delivery-branch clone
 // gets a skip naming it, never an "uncovered" warning; a dirty clone on
 // release/* still warns (locally decidable).
-func TestW198AihubUnreachableSkipVsLocalWarn(t *testing.T) {
+func TestDoctorCloneAihubUnreachableSkipVsLocalWarn(t *testing.T) {
 	inst := w198Install(t)
 	dead := "http://127.0.0.1:59997"
 
@@ -275,7 +275,7 @@ func TestW198AihubUnreachableSkipVsLocalWarn(t *testing.T) {
 
 // S10 — criteria 1–3, 14, 15 (doc contract): the shipped skill carries
 // the chat-agent session rule, and doctor.md documents the new check.
-func TestW198SkillAndDoctorDocsTeachFence(t *testing.T) {
+func TestDoctorCloneSkillAndDoctorDocsTeachFence(t *testing.T) {
 	root := v1Root(t)
 	read := func(rel string) string {
 		b, err := os.ReadFile(filepath.Join(root, rel))

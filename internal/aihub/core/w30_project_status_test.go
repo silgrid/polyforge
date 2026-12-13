@@ -69,9 +69,9 @@ func w30Terminal(t *testing.T, env *testEnv, goal, status string) {
 	}
 }
 
-// TestW30ProjectDeactivateUnknown: an unknown id or name answers
+// TestProjectDeactivateUnknown: an unknown id or name answers
 // CORE-404 from both doors.
-func TestW30ProjectDeactivateUnknown(t *testing.T) {
+func TestProjectDeactivateUnknown(t *testing.T) {
 	env := w30StatusEnv(t)
 	for _, ref := range []string{"prj_nope", "never-existed"} {
 		if _, err := env.Admin.DeactivateProject(ref); !isCode(err, api.ErrCoreNotFound) {
@@ -83,12 +83,12 @@ func TestW30ProjectDeactivateUnknown(t *testing.T) {
 	}
 }
 
-// TestW30ProjectDeactivateNonTerminal: queued, running, paused and
+// TestProjectDeactivateNonTerminal: queued, running, paused and
 // blocked work items — bundled and bundle-less alike — each block the
 // deactivation with CORE-409 listing EVERY offending slug (detail and
 // the typed extra's work_items), and nothing is deleted or rewritten:
 // every work item row stays, the project stays active.
-func TestW30ProjectDeactivateNonTerminal(t *testing.T) {
+func TestProjectDeactivateNonTerminal(t *testing.T) {
 	env := w30StatusEnv(t)
 	execWI(t, env, "w30", "queued bundled ticket")
 	driveTo(t, env, "w30", "running bundled ticket", api.StatusRunning)
@@ -138,13 +138,13 @@ func TestW30ProjectDeactivateNonTerminal(t *testing.T) {
 	}
 }
 
-// TestW30ProjectDeactivateRestore: with every work item terminal the
+// TestProjectDeactivateRestore: with every work item terminal the
 // deactivation succeeds and deletes NOTHING (AC3's second half); the
 // state machine answers deactivated, the repeated deactivation and the
 // restore of an active project are typed conflicts, restore returns to
 // active, and the deactivate → restore → deactivate → restore round
 // trip keeps the data intact throughout (AC5).
-func TestW30ProjectDeactivateRestore(t *testing.T) {
+func TestProjectDeactivateRestore(t *testing.T) {
 	env := w30StatusEnv(t)
 	w30Terminal(t, env, "wrapped ticket", api.StatusDone)
 	w30Terminal(t, env, "failed ticket", api.StatusFailed)

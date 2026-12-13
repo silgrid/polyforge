@@ -5,7 +5,7 @@
 // path, optionally with `:line` — the session page opens such a path in its
 // files panel — never as a web link to a code host. The rule lives in the
 // output-format skill (the session face's shape of words), stays out of the
-// routing skill (the two load independently, TestW32OutputFormatSkillContract),
+// routing skill (the two load independently, TestOutputFormatSkillRoutingContract),
 // and is pinned here by its key phrases.
 
 package test
@@ -16,7 +16,7 @@ import (
 	"testing"
 )
 
-func TestPF286OutputFormatFileReferenceRule(t *testing.T) {
+func TestOutputFormatFileReferenceRule(t *testing.T) {
 	skill := w294Read(t, filepath.Join("skills", "output-format", "SKILL.md"))
 	flat := strings.Join(strings.Fields(skill), " ")
 	for _, want := range []string{

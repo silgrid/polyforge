@@ -53,7 +53,7 @@ func w107ErrCode(t *testing.T, err error) string {
 	return ae.Code
 }
 
-func TestW107Writer(t *testing.T) {
+func TestMemoryStoresWriterDetails(t *testing.T) {
 	e := newEnv(t)
 
 	// A step write: the kind and the details come back on the returned

@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-func TestW78CouplingRulesLiveInAgentsMd(t *testing.T) {
+func TestCouplingRulesLiveInAgentsMd(t *testing.T) {
 	root := v1Root(t)
 	read := func(rel string) string {
 		b, err := os.ReadFile(filepath.Join(root, rel))

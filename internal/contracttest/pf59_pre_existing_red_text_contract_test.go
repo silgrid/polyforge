@@ -19,7 +19,7 @@ import (
 	"testing"
 )
 
-func TestPF59PreExistingRedTextContract(t *testing.T) {
+func TestPreExistingRedTextContract(t *testing.T) {
 	for rel, wants := range map[string][]string{
 		"workflows/_shared/skills/build.md": {
 			// when it is used: the reproduction test exists and is red before the change

@@ -7,7 +7,7 @@ package test
 // fixture carries `## 分析 免分析` and so never reaches the analysis queue;
 // with `pf task spawn` cut (D10) the analysis queue is the only source of a
 // task, so without this scenario the task lane's black-box coverage is a
-// seeded record read back (TestW123TaskListPromptSummary). The path runs on
+// seeded record read back (TestTaskListPromptSummary). The path runs on
 // processes only, the same for the Go engine and the TS station:
 //
 //   - trigger: `pf file create` of an execution ticket on micro (a lane

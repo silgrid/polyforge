@@ -14,7 +14,7 @@ package test
 // three task prompts embed harness.ConciseRule's exact bytes; their
 // per-surface occurrences are pinned by the driver, task and daemon
 // package tests, and the source-level reference pins live here
-// (TestPF101ConciseRuleReferencedByEveryPromptSite).
+// (TestConciseRuleReferencedByEveryPromptSite).
 
 import (
 	"io/fs"
@@ -35,8 +35,8 @@ func pf101FirstLine(s string) string {
 	return s
 }
 
-// TestPF101ConciseRuleSourceContract pins the one-source rule itself.
-func TestPF101ConciseRuleSourceContract(t *testing.T) {
+// TestConciseRuleSourceContract pins the one-source rule itself.
+func TestConciseRuleSourceContract(t *testing.T) {
 	rule := harness.ConciseRule()
 	if strings.TrimSpace(rule) == "" {
 		t.Fatalf("ConciseRule is empty — the one source is not implemented")
@@ -131,14 +131,14 @@ func pf101WalkGo(t *testing.T, p string, d fs.DirEntry, err error, heading strin
 	return nil
 }
 
-// TestPF101ConciseRuleReferencedByEveryPromptSite: every rendering site
+// TestConciseRuleReferencedByEveryPromptSite: every rendering site
 // composes the prompt from the one source — since polyforge#286 dev.29
 // the TS engine's step-prompt assembly, its task manager's dispatched
 // prompt and the station's ticket-analysis prompt reference pf-core's
 // conciseRule (the TS twin of harness.ConciseRule; the doctor's concise
 // row went with `--fix-harness-prompts`, cut-list Y3) — no site keeps a
 // copy of its own.
-func TestPF101ConciseRuleReferencedByEveryPromptSite(t *testing.T) {
+func TestConciseRuleReferencedByEveryPromptSite(t *testing.T) {
 	root := v1Root(t)
 	for rel, want := range map[string]string{
 		filepath.Join("packages", "pf-engine", "src", "driver", "prompt", "spawn.ts"):  "harness.conciseRule()",

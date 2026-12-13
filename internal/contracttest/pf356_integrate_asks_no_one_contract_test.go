@@ -8,7 +8,7 @@ package test
 // different branches run side by side; one per branch is collect's rule).
 // A red the batch does not repair in place is handed over as fix tickets.
 //
-// Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestPF356' -count=1
+// Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestIntegrateLaneAsksNoOne' -count=1
 
 import (
 	"io/fs"
@@ -20,7 +20,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func TestPF356IntegrateLaneAsksNoOne(t *testing.T) {
+func TestIntegrateLaneAsksNoOne(t *testing.T) {
 	root := filepath.Join(v1Root(t), "workflows", "integrate")
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {

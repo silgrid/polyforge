@@ -14,10 +14,10 @@ import (
 	"github.com/silgrid/polyforge/internal/aihub/core"
 )
 
-// TestW30ProjectsListDefaultHidesDeactivated: the default admin list
+// TestProjectsListDefaultHidesDeactivated: the default admin list
 // hides the deactivated project; the include flag brings it back with
 // its status.
-func TestW30ProjectsListDefaultHidesDeactivated(t *testing.T) {
+func TestProjectsListDefaultHidesDeactivated(t *testing.T) {
 	e := newSrvEnv(t)
 	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "w30-live"}, e.adminID); err != nil {
 		t.Fatal(err)

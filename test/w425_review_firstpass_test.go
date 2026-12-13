@@ -57,7 +57,7 @@ func w425Review(verdict string) string {
 	return `{"outcome":"completed","output":{"verdict":"` + verdict + `"}}`
 }
 
-func TestW425ReviewFirstpassMeasure(t *testing.T) {
+func TestReviewFirstpassMeasure(t *testing.T) {
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Fatalf("python3 is a pf doctor prerequisite and runs this tool: %v", err)
 	}

@@ -21,7 +21,7 @@ import (
 	"github.com/silgrid/polyforge/internal/aihub/memory"
 )
 
-func TestW107UpgradeStore(t *testing.T) {
+func TestMemoryWriterUpgradeStore(t *testing.T) {
 	dataDir, raw := core.W107V022ShapeDB(t)
 	db, err := core.Open(dataDir)
 	if err != nil {

@@ -35,9 +35,9 @@ func w121Read(t *testing.T, rel string) string {
 	return w68Flat(t, rel)
 }
 
-// TestW121ScratchLayoutTextsContract (AC3/AC4): the routing skill, the
+// TestScratchLayoutTextsContract (AC3/AC4): the routing skill, the
 // verb skills, the docs and the upgrade note teach the scratch layout.
-func TestW121ScratchLayoutTextsContract(t *testing.T) {
+func TestScratchLayoutTextsContract(t *testing.T) {
 	for _, c := range []w121Texts{
 		{
 			// the routing skill: the categories, the task delivery and
@@ -200,12 +200,12 @@ func w121LayoutBlock(t *testing.T) string {
 	return strings.Join(lines, "\n")
 }
 
-// TestW121ScratchLayoutSourceDrift (AC4): the layout module is the one
+// TestScratchLayoutSourceDrift (AC4): the layout module is the one
 // source — its layout block, category retentions and env names are what
 // every text above spells; a change there flips this test until the texts
 // follow, and the pinned words here cannot drift from the code that
 // enforces them.
-func TestW121ScratchLayoutSourceDrift(t *testing.T) {
+func TestScratchLayoutSourceDrift(t *testing.T) {
 	block := strings.Join(strings.Fields(w121LayoutBlock(t)), " ")
 	for _, w := range []string{
 		"`scratch/raw/` — raw data",
@@ -241,12 +241,12 @@ func TestW121ScratchLayoutSourceDrift(t *testing.T) {
 	}
 }
 
-// TestW121ScratchLayoutProjectNeutral (AC3): the scratch-layout texts
+// TestScratchLayoutProjectNeutral (AC3): the scratch-layout texts
 // name no concrete workspace, project or machine — the rule is spelled
 // for any workspace (review r1 #9). The blocklist is the negative
 // counterpart of the generic phrasing the contract above pins
 // ("whoever writes it", "<task id>", "<yyyy-mm-dd-hhmmss>-<source id>").
-func TestW121ScratchLayoutProjectNeutral(t *testing.T) {
+func TestScratchLayoutProjectNeutral(t *testing.T) {
 	for _, rel := range []string{
 		"skills/polyforge/SKILL.md",
 		"docs/reference/commands.md",

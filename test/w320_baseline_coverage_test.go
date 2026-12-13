@@ -28,7 +28,7 @@ package test
 // the 90-day cap is still judged) re-anchored at today. Expiry is the live
 // gate's business on the real tree, never this test's.
 //
-// Run (targeted): GOWORK=off go test ./test/ -run '^TestW320Baseline' -count=1
+// Run (targeted): GOWORK=off go test ./test/ -run '^TestAuditExemptionsCoverBaseline' -count=1
 
 import (
 	"os"
@@ -67,7 +67,7 @@ func w320bAnchored(raw string) string {
 	return strings.Join(lines, "\n")
 }
 
-func TestW320BaselineCoverage(t *testing.T) {
+func TestAuditExemptionsCoverBaseline(t *testing.T) {
 	root := w320aRoot(t)
 	raw, err := os.ReadFile(filepath.Join(root, ".polyforge", "audit-exemptions.conf"))
 	if err != nil {

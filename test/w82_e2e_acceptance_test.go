@@ -196,7 +196,7 @@ func w82CheckOneWinner(t *testing.T, inst *v1Install, id string, answers []w57An
 }
 
 // W82-S1: a captured signature survives a >4096-signature flood from other machines.
-func TestW82ReplayFloodCannotEvictCapturedSignature(t *testing.T) {
+func TestReplayFloodCannotEvictCapturedSignature(t *testing.T) {
 	inst := newV1Install(t)
 	_, _, opKey := w57User(t, inst, "w82-flood-op", "writer", "maintainer")
 	mPub, mPriv := w57Key(t, 0x82)
@@ -227,7 +227,7 @@ func TestW82ReplayFloodCannotEvictCapturedSignature(t *testing.T) {
 }
 
 // W82-S2: a saturated machine gets 429 while another machine is accepted.
-func TestW82ReplayQuotaIsolatesEachMachine(t *testing.T) {
+func TestReplayQuotaIsolatesEachMachine(t *testing.T) {
 	inst := newV1Install(t)
 	_, _, opKey := w57User(t, inst, "w82-quota-op", "writer", "maintainer")
 	pubA, privA := w57Key(t, 0x84)
@@ -252,7 +252,7 @@ func TestW82ReplayQuotaIsolatesEachMachine(t *testing.T) {
 
 // W82-S3: concurrent registrations never 500 and leave one row; the loser
 // gets the sequential outcome (same operator 200 refresh, different 403 unnamed).
-func TestW82ConcurrentRegistrationKeepsOneRowAndOwner(t *testing.T) {
+func TestConcurrentRegistrationKeepsOneRowAndOwner(t *testing.T) {
 	inst := newV1Install(t)
 	u1, _, k1 := w57User(t, inst, "w82-reg-same", "writer", "maintainer")
 	u2, _, k2 := w57User(t, inst, "w82-reg-other", "writer", "maintainer")
@@ -292,7 +292,7 @@ func TestW82ConcurrentRegistrationKeepsOneRowAndOwner(t *testing.T) {
 
 // W82-S4: concurrent claims of a legacy NULL-operator row leave exactly one
 // owner, the losers a 403 that rebinds nothing.
-func TestW82ConcurrentLegacyClaimKeepsOneOwner(t *testing.T) {
+func TestConcurrentLegacyClaimKeepsOneOwner(t *testing.T) {
 	inst := newV1Install(t)
 	contenders := make([]w82Contender, 4)
 	for i := range contenders {
@@ -311,7 +311,7 @@ func TestW82ConcurrentLegacyClaimKeepsOneOwner(t *testing.T) {
 // transition. The operator's unsigned beat is 401 AUTH-401 and writes no
 // liveness, whatever version it claims or the row stores; a signed beat
 // still refreshes the row.
-func TestW82UnsignedBeatIsAlwaysRefused(t *testing.T) {
+func TestUnsignedBeatIsAlwaysRefused(t *testing.T) {
 	inst := newV1Install(t)
 	uid, _, opKey := w57User(t, inst, "w82-unsigned-op", "writer", "maintainer")
 	pub, priv := w57Key(t, 0x95)
@@ -344,7 +344,7 @@ func TestW82UnsignedBeatIsAlwaysRefused(t *testing.T) {
 
 // W82-S6: a PATCH records the authenticated user as the wi_content_updated
 // actor, visible through GET ?include=events, with the payload unchanged.
-func TestW82PatchRecordsRequestingUserAsActor(t *testing.T) {
+func TestPatchRecordsRequestingUserAsActor(t *testing.T) {
 	inst := newV1Install(t)
 	uid, _, key := w57User(t, inst, "w82-patch-user", "writer", "writer")
 	wi := w74NewWI(t, inst, inst.client, v1Project, "w82 patch actor", nil)

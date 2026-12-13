@@ -116,8 +116,8 @@ func w123Seed(t *testing.T, inst *v1Install, n int) []string {
 	return ids
 }
 
-// TestW123RecallBrowseFirstPage: R1.
-func TestW123RecallBrowseFirstPage(t *testing.T) {
+// TestRecallBrowseFirstPage: R1.
+func TestRecallBrowseFirstPage(t *testing.T) {
 	inst := newV1Install(t)
 	ids := w123Seed(t, inst, 25)
 	page := w123Browse(t, inst, w123Cfg(t))
@@ -136,8 +136,8 @@ func TestW123RecallBrowseFirstPage(t *testing.T) {
 	}
 }
 
-// TestW123RecallBrowseWalkCursor: R2.
-func TestW123RecallBrowseWalkCursor(t *testing.T) {
+// TestRecallBrowseWalkCursor: R2.
+func TestRecallBrowseWalkCursor(t *testing.T) {
 	inst := newV1Install(t)
 	ids := w123Seed(t, inst, 45)
 	cfg := w123Cfg(t)
@@ -169,8 +169,8 @@ func TestW123RecallBrowseWalkCursor(t *testing.T) {
 	}
 }
 
-// TestW123RecallBrowseSort: R3.
-func TestW123RecallBrowseSort(t *testing.T) {
+// TestRecallBrowseSort: R3.
+func TestRecallBrowseSort(t *testing.T) {
 	inst := newV1Install(t)
 	m1 := w103Memory(t, inst, v1Project, "doc.note", "w123 sort one", "b1", nil, "project", nil)
 	m2 := w103Memory(t, inst, v1Project, "doc.note", "w123 sort two", "b2", nil, "project", nil)
@@ -192,8 +192,8 @@ func TestW123RecallBrowseSort(t *testing.T) {
 	}
 }
 
-// TestW123RecallBrowseLimit: R4.
-func TestW123RecallBrowseLimit(t *testing.T) {
+// TestRecallBrowseLimit: R4.
+func TestRecallBrowseLimit(t *testing.T) {
 	inst := newV1Install(t)
 	w123Seed(t, inst, 25)
 	cfg := w123Cfg(t)
@@ -223,8 +223,8 @@ func TestW123RecallBrowseLimit(t *testing.T) {
 	}
 }
 
-// TestW123KeywordMixRefused: R5.
-func TestW123KeywordMixRefused(t *testing.T) {
+// TestKeywordMixRefused: R5.
+func TestKeywordMixRefused(t *testing.T) {
 	inst := newV1Install(t)
 	w103Memory(t, inst, v1Project, "experience.debug", "w123 needle", "the w123needle retry lesson", nil, "project", nil)
 	cfg := w123Cfg(t)
@@ -243,8 +243,8 @@ func TestW123KeywordMixRefused(t *testing.T) {
 	}
 }
 
-// TestW123RecallAnyBrowseRefused: R6.
-func TestW123RecallAnyBrowseRefused(t *testing.T) {
+// TestRecallAnyBrowseRefused: R6.
+func TestRecallAnyBrowseRefused(t *testing.T) {
 	inst := newV1Install(t)
 	// The server is unreachable and no mapping exists: the refusal must
 	// happen at flag validation, before either the config read or a request.
@@ -261,8 +261,8 @@ func TestW123RecallAnyBrowseRefused(t *testing.T) {
 	}
 }
 
-// TestW123RecallBrowseReachabilityDocumented: R7.
-func TestW123RecallBrowseReachabilityDocumented(t *testing.T) {
+// TestRecallBrowseReachabilityDocumented: R7.
+func TestRecallBrowseReachabilityDocumented(t *testing.T) {
 	recall := strings.ToLower(w103Doc(t, "skills/polyforge/verbs/recall.md"))
 	routes := strings.ToLower(w103Doc(t, "docs/reference/uds-routes.md"))
 	for name, doc := range map[string]string{"recall.md": recall, "uds-routes.md": routes} {
@@ -302,8 +302,8 @@ func w123TaskRow(t *testing.T, raw, id string) map[string]any {
 	return nil
 }
 
-// TestW123TaskListPromptSummary: T1.
-func TestW123TaskListPromptSummary(t *testing.T) {
+// TestTaskListPromptSummary: T1.
+func TestTaskListPromptSummary(t *testing.T) {
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	d.start()
@@ -339,8 +339,8 @@ func TestW123TaskListPromptSummary(t *testing.T) {
 	}
 }
 
-// TestW123TaskListEmptyPromptSummary: T2.
-func TestW123TaskListEmptyPromptSummary(t *testing.T) {
+// TestTaskListEmptyPromptSummary: T2.
+func TestTaskListEmptyPromptSummary(t *testing.T) {
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	d.start()

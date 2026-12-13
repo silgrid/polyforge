@@ -4,7 +4,7 @@ package test
 
 // w174_upgrade_section_contract_test.go (polyforge#174, u5): the
 // split-attrs change appends ONE section at the end of docs/upgrade.md
-// — append-only is TestW254UpgradeAppendOnly's own bar; this test pins
+// — append-only is TestDocSetUpgradeAppendOnly's own bar; this test pins
 // the section exists, heads with the batch's one version (v0.2.4, the
 // latest tag's next patch — pf123's own bar), comes after the one before
 // it and quotes the window SQL (TestDocsQuoteTheWindowSQL's own bar).
@@ -16,8 +16,8 @@ import (
 	"testing"
 )
 
-// TestW174UpgradeSectionContract pins the appended upgrade section.
-func TestW174UpgradeSectionContract(t *testing.T) {
+// TestSplitAttrsUpgradeSection pins the appended upgrade section.
+func TestSplitAttrsUpgradeSection(t *testing.T) {
 	upgrade := w68Raw(t, "docs/upgrade.md")
 	heading := "## v0.2.4, the split attrs one shape and the data migration (polyforge#174)"
 	if !strings.Contains(upgrade, heading) {

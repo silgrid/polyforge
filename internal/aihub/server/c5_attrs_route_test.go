@@ -20,7 +20,7 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-func TestC5AttrsRouteIsASignedWritersRoute(t *testing.T) {
+func TestAttrsRouteIsASignedWritersRoute(t *testing.T) {
 	e := newSrvEnv(t)
 	id := createExecWIOverHTTP(t, e, "c5 attrs route")
 	path := "/api/v1/work-items/" + id + "/attrs"
@@ -66,11 +66,11 @@ func TestC5AttrsRouteIsASignedWritersRoute(t *testing.T) {
 	}
 }
 
-// TestC5AttrsRouteThroughTheDaemonsClient: the daemon's client writes by a
+// TestAttrsRouteThroughTheDaemonsClient: the daemon's client writes by a
 // work item's slug — its '#' escaped on the wire — and the signature
 // covers the path the server verifies; a fence refusal is the typed
 // CORE-409.
-func TestC5AttrsRouteThroughTheDaemonsClient(t *testing.T) {
+func TestAttrsRouteThroughTheDaemonsClient(t *testing.T) {
 	e := newSrvEnv(t)
 	id := createExecWIOverHTTP(t, e, "c5 client route")
 	var wi struct {
@@ -96,7 +96,7 @@ func TestC5AttrsRouteThroughTheDaemonsClient(t *testing.T) {
 	}
 }
 
-func TestC5ListFiltersOnAttrsOverHTTP(t *testing.T) {
+func TestListFiltersOnAttrsOverHTTP(t *testing.T) {
 	e := newSrvEnv(t)
 	priv, _ := signedMachineFor(t, e, "m_c5l", e.adminID)
 	landed := createExecWIOverHTTP(t, e, "landed")

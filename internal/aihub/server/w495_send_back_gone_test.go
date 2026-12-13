@@ -19,7 +19,7 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-func TestW495SendBackRoutesAnswer404(t *testing.T) {
+func TestSendBackRoutesAnswer404(t *testing.T) {
 	e := newSrvEnv(t)
 	id := sealedBlockedWI(t, e, "send-back gone")
 	for _, c := range []struct {
@@ -87,7 +87,7 @@ func w495RepoRoot(t *testing.T) string {
 	}
 }
 
-func TestW495NoSendBackImplementationInTheRepo(t *testing.T) {
+func TestNoSendBackImplementationInTheRepo(t *testing.T) {
 	root := w495RepoRoot(t)
 	self := filepath.Join(root, "internal", "aihub", "server", "w495_send_back_gone_test.go")
 	scanned := 0

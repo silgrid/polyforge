@@ -130,14 +130,14 @@ func w107Writer(t *testing.T, db *sql.DB, id string) (sql.NullString, sql.NullSt
 	return kind, details
 }
 
-// TestW107Upgrade — AC4: the DDL installs the two writer columns on a
+// TestMemoryWriterUpgradeSchema — AC4: the DDL installs the two writer columns on a
 // fresh database; on the v0.2.2 shape the probe decides the run-once,
 // the upgrade adds the columns without touching a pre-existing row, the
 // backfill marks only the pf-step-memory:-keyed row (its details parsed
 // from the key), the current read shape needs the SQL and works with it,
 // the v0.2.2 write/read shapes keep working on the migrated database,
 // and the rollback keeps the columns (the writer attribution is durable).
-func TestW107Upgrade(t *testing.T) {
+func TestMemoryWriterUpgradeSchema(t *testing.T) {
 	// A fresh database carries both columns: the DDL installs them, so
 	// only a database from before v0.2.3 needs the window SQL.
 	fresh, err := Open(t.TempDir())

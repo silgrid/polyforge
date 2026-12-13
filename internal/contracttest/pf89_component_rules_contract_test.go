@@ -21,7 +21,7 @@ import (
 	"testing"
 )
 
-func TestPF89ComponentRulesTextsContract(t *testing.T) {
+func TestComponentRulesTextsContract(t *testing.T) {
 	root := v1Root(t)
 	read := func(rel string) string {
 		t.Helper()

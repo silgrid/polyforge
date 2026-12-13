@@ -12,7 +12,7 @@ package test
 // to the conf's (the polyforge#62 owner ruling: every verbatim copy
 // syncs — the seed drifted once and cost that lane a stop).
 //
-// Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestPF66OnePlaceContract$' -count=1
+// Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestContractScanSelectsByPackageAndMatchesSeed$' -count=1
 
 import (
 	"os"
@@ -21,10 +21,10 @@ import (
 	"testing"
 )
 
-// TestPF66OnePlaceContract: adding a whole-repo contract test is one
+// TestContractScanSelectsByPackageAndMatchesSeed: adding a whole-repo contract test is one
 // change — the conf's contract-scan command selects by package and
 // names no test, and the frozen seed's copy of it is byte-identical.
-func TestPF66OnePlaceContract(t *testing.T) {
+func TestContractScanSelectsByPackageAndMatchesSeed(t *testing.T) {
 	root := v1Root(t)
 	raw, err := os.ReadFile(filepath.Join(root, ".polyforge", "verify-scope.conf"))
 	if err != nil {

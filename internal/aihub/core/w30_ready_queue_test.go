@@ -15,11 +15,11 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// TestW30ReadyQueueExcludesDeactivated: a queued, unblocked, bundled
+// TestReadyQueueExcludesDeactivated: a queued, unblocked, bundled
 // work item of a deactivated project is not executable (absent from
 // items), and the same item is executable again the moment the project
 // is restored.
-func TestW30ReadyQueueExcludesDeactivated(t *testing.T) {
+func TestReadyQueueExcludesDeactivated(t *testing.T) {
 	env := w30StatusEnv(t)
 	w30Terminal(t, env, "w30 wrapped history", api.StatusDone)
 	if _, err := env.Admin.DeactivateProject("w30"); err != nil {

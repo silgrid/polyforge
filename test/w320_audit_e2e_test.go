@@ -23,7 +23,7 @@ package test
 // They need network access (the live registry and vuln.go.dev): a run in a
 // network namespace without it fails at the fixture build, named as such.
 //
-// Run (targeted): GOWORK=off go test ./test/ -run '^(TestW320E2EAC1|TestW320E2EAC6)$' -count=1 -v
+// Run (targeted): GOWORK=off go test ./test/ -run '^(TestDependencyAuditRequiresExemptionForFindings|TestDependencyAuditDistinguishesMissingToolFromUnreachableSource)$' -count=1 -v
 //
 // Every scenario prints one `PASS S<n>` marker line when it passes, so the
 // verification step can bind each scenario to its own output line.
@@ -272,14 +272,14 @@ func w320ERequirePrefix(t *testing.T, label, errb, want string, absent ...string
 	}
 }
 
-// TestW320E2EAC1: a vulnerable fixture turns the audit gate red with a
+// TestDependencyAuditRequiresExemptionForFindings: a vulnerable fixture turns the audit gate red with a
 // finding, and a valid owner-ruled exemption row for every high/critical
 // advisory the public advisory source reports turns the same tree green.
 //
 // AC1's oracle is the live public advisory data read through the project's
 // own npm audit (no recorded stub), so a newly published high/critical
 // advisory on the unchanged fixture keeps the red proof real.
-func TestW320E2EAC1(t *testing.T) {
+func TestDependencyAuditRequiresExemptionForFindings(t *testing.T) {
 	dir := w320ENpmFixture(t)
 	edges := w320ENpmHighFindings(t, dir)
 
@@ -300,12 +300,12 @@ func TestW320E2EAC1(t *testing.T) {
 	fmt.Println("PASS S1")
 }
 
-// TestW320E2EAC6: a missing audit tool and an unreachable advisory source each
+// TestDependencyAuditDistinguishesMissingToolFromUnreachableSource: a missing audit tool and an unreachable advisory source each
 // turn the audit gate red, and the diagnostic distinguishes `tool-missing:`
 // from `db-unreachable:` (and from the `finding:` AC1 covers). Both audit
 // surfaces are exercised: npm for tool-missing and registry unreachability,
 // govulncheck for tool-missing and vuln.go.dev unreachability.
-func TestW320E2EAC6(t *testing.T) {
+func TestDependencyAuditDistinguishesMissingToolFromUnreachableSource(t *testing.T) {
 	npmDir := w320ENpmFixture(t)
 
 	// Missing npm: PATH carries the interpreter and the fixture tools, not npm.

@@ -39,7 +39,7 @@ func w80Read(t *testing.T, rel string) string {
 	return string(b)
 }
 
-func TestW80DefaultBranchFallbackStripsRemote(t *testing.T) {
+func TestDefaultBranchFallbackStripsRemote(t *testing.T) {
 	for _, rel := range []string{
 		"workflows/release/steps/release.md",
 	} {
@@ -69,7 +69,7 @@ func w80StepFiles(t *testing.T) []string {
 	return out
 }
 
-func TestW80SharedFragmentsAreTheOneSource(t *testing.T) {
+func TestSharedFragmentsAreTheOneSource(t *testing.T) {
 	files := w80StepFiles(t)
 	// (deliverable_carrier went with workflow contract 3: no shipped step
 	// included it since the lanes whose steps did were removed;

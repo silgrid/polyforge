@@ -20,10 +20,10 @@ import (
 	"testing"
 )
 
-// TestW13ReuseRunningImageWhenNoGHCR: a server running
+// TestReuseRunningImageWhenNoGHCR: a server running
 // v0.3.0-candidate.40c886f0 (no GHCR image for that release) deploys v0.3.0
 // successfully, reusing the running image.
-func TestW13ReuseRunningImageWhenNoGHCR(t *testing.T) {
+func TestReuseRunningImageWhenNoGHCR(t *testing.T) {
 	const old = "v0.3.0-candidate.40c886f0"
 	d := newDeployWorld(t, old)
 	d.release(old, false, "", "") // the running version has no GHCR image
@@ -63,9 +63,9 @@ func TestW13ReuseRunningImageWhenNoGHCR(t *testing.T) {
 	}
 }
 
-// TestW13ReuseNeedsNoLocalOldTag: when the running image verifies, the
+// TestReuseNeedsNoLocalOldTag: when the running image verifies, the
 // deployer needs no local tag of the running version.
-func TestW13ReuseNeedsNoLocalOldTag(t *testing.T) {
+func TestReuseNeedsNoLocalOldTag(t *testing.T) {
 	const old = "v2.2.0"
 	d := newDeployWorld(t, old)
 	d.release(old, false, "", "") // no GHCR image for the running version
@@ -92,11 +92,11 @@ func TestW13ReuseNeedsNoLocalOldTag(t *testing.T) {
 	}
 }
 
-// TestW13ExistingRollbackImagePrintsBothIDs: a rollback image that already
+// TestExistingRollbackImagePrintsBothIDs: a rollback image that already
 // exists on the server while its image ID differs from the running
 // container's is kept - both IDs are printed, the existing tag's version is
 // still verified per the existing rules - and nothing is built or re-tagged.
-func TestW13ExistingRollbackImagePrintsBothIDs(t *testing.T) {
+func TestExistingRollbackImagePrintsBothIDs(t *testing.T) {
 	const old = "v2.2.1"
 	const exid = "sha256:alreadyexistingrollbackimageid000000000000000000000"
 	d := newDeployWorld(t, old)
@@ -129,11 +129,11 @@ func TestW13ExistingRollbackImagePrintsBothIDs(t *testing.T) {
 	}
 }
 
-// TestW13MismatchedRunningImageIsNeverTagged: an image whose probed version
+// TestMismatchedRunningImageIsNeverTagged: an image whose probed version
 // is not the running version is never tagged as the rollback image - with
 // no GHCR image either, there is no rollback image: step 0 refuses and
 // nothing on the server changes.
-func TestW13MismatchedRunningImageIsNeverTagged(t *testing.T) {
+func TestMismatchedRunningImageIsNeverTagged(t *testing.T) {
 	const old = "v0.3.0-candidate.40c886f0"
 	d := newDeployWorld(t, old)
 	d.release(old, false, "", "")

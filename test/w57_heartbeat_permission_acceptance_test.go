@@ -343,7 +343,7 @@ func w57Machines(t *testing.T, inst *v1Install) map[string]map[string]any {
 // W57-S1 (spec R1): first registration is open to every project role and to
 // a global admin, and refused for a key that belongs to no project.
 
-func TestW57EveryProjectRoleMayRegister(t *testing.T) {
+func TestEveryProjectRoleMayRegister(t *testing.T) {
 	inst := newV1Install(t)
 	seeds := map[string]byte{"viewer": 0x01, "writer": 0x02, "maintainer": 0x03}
 	for _, role := range []string{"viewer", "writer", "maintainer"} {
@@ -378,7 +378,7 @@ func TestW57EveryProjectRoleMayRegister(t *testing.T) {
 // W57-S2 (spec R2): a first registration must carry a public key and a
 // signature by that key; the v2.20.6 unsigned shape cannot register.
 
-func TestW57FirstRegistrationMustProveKeyPossession(t *testing.T) {
+func TestFirstRegistrationMustProveKeyPossession(t *testing.T) {
 	inst := newV1Install(t)
 	_, _, key := w57User(t, inst, "w57-proof", "", "maintainer")
 	pub, priv := w57Key(t, 0x11)
@@ -418,7 +418,7 @@ func TestW57FirstRegistrationMustProveKeyPossession(t *testing.T) {
 // bound key's signature; a different Bearer is AUTH-403, a bad signature
 // AUTH-401, and neither changes the row.
 
-func TestW57HeartbeatRequiresOperatorBearerAndValidSignature(t *testing.T) {
+func TestHeartbeatRequiresOperatorBearerAndValidSignature(t *testing.T) {
 	inst := newV1Install(t)
 	opID, _, opKey := w57User(t, inst, "w57-sig-op", "", "maintainer")
 	_, _, otherKey := w57User(t, inst, "w57-sig-other", "", "writer")
@@ -455,7 +455,7 @@ func TestW57HeartbeatRequiresOperatorBearerAndValidSignature(t *testing.T) {
 // W57-S4 (spec R3/R4): a beat from anyone but the operator has no effect —
 // signed or unsigned, even a liveness-only body.
 
-func TestW57NonOperatorBeatChangesNothing(t *testing.T) {
+func TestNonOperatorBeatChangesNothing(t *testing.T) {
 	inst := newV1Install(t)
 	opID, _, opKey := w57User(t, inst, "w57-third-op", "", "maintainer")
 	_, _, otherKey := w57User(t, inst, "w57-third-other", "", "writer")
@@ -484,7 +484,7 @@ func TestW57NonOperatorBeatChangesNothing(t *testing.T) {
 // W57-S5 (spec R4, since polyforge#300): the operator's unsigned beat was the
 // bounded transition; now it is refused AUTH-401 and touches nothing.
 
-func TestW57UnsignedOperatorBeatIsRefused(t *testing.T) {
+func TestUnsignedOperatorBeatIsRefused(t *testing.T) {
 	inst := newV1Install(t)
 	opID, _, opKey := w57User(t, inst, "w57-transition-op", "", "maintainer")
 	pub, priv := w57Key(t, 0x41)
@@ -523,7 +523,7 @@ func TestW57UnsignedOperatorBeatIsRefused(t *testing.T) {
 // W57-S6 (spec R7): a byte-identical replay, and a timestamp outside the
 // window, are AUTH-401 with no state change.
 
-func TestW57SignedBeatReplayAndStaleAreRefused(t *testing.T) {
+func TestSignedBeatReplayAndStaleAreRefused(t *testing.T) {
 	inst := newV1Install(t)
 	_, _, opKey := w57User(t, inst, "w57-replay-op", "", "maintainer")
 	pub, priv := w57Key(t, 0x51)
@@ -559,7 +559,7 @@ func TestW57SignedBeatReplayAndStaleAreRefused(t *testing.T) {
 // W57-S7 (spec R5): a NULL-key legacy row binds only the key that signs the
 // binding beat; an unsigned or wrongly signed beat leaves it unbound.
 
-func TestW57NullKeyRowBindsOnlyTheSigningKey(t *testing.T) {
+func TestNullKeyRowBindsOnlyTheSigningKey(t *testing.T) {
 	inst := newV1Install(t)
 	opID, _, opKey := w57User(t, inst, "w57-nullkey-op", "", "maintainer")
 	pubK, privK := w57Key(t, 0x61)
@@ -590,7 +590,7 @@ func TestW57NullKeyRowBindsOnlyTheSigningKey(t *testing.T) {
 // W57-S8 (spec R5): a NULL-operator legacy row is claimed only by a signed
 // beat that passes the registration gate.
 
-func TestW57NullOperatorRowOnlyASignedEligibleBeatClaimsIt(t *testing.T) {
+func TestNullOperatorRowOnlyASignedEligibleBeatClaimsIt(t *testing.T) {
 	inst := newV1Install(t)
 	_, _, outsiderKey := w57User(t, inst, "w57-claim-outsider", "", "")
 	viewerID, _, viewerKey := w57User(t, inst, "w57-claim-viewer", "", "viewer")
@@ -621,7 +621,7 @@ func TestW57NullOperatorRowOnlyASignedEligibleBeatClaimsIt(t *testing.T) {
 // W57-S9 (spec R8): a machine_id registered to another operator is refused
 // with actionable advice, and the existing row is untouched.
 
-func TestW57MachineIDCollisionIsRefusedWithAdvice(t *testing.T) {
+func TestMachineIDCollisionIsRefusedWithAdvice(t *testing.T) {
 	inst := newV1Install(t)
 	opAID, _, keyA := w57User(t, inst, "w57-host-a", "", "maintainer")
 	_, _, keyB := w57User(t, inst, "w57-host-b", "", "writer")
@@ -665,7 +665,7 @@ func TestW57MachineIDCollisionIsRefusedWithAdvice(t *testing.T) {
 // W57-S10 (spec R3): admin /rekey is the only rebind, and the retired key
 // stops being accepted afterwards.
 
-func TestW57AdminRekeyRebindsAndRetiresTheOldKey(t *testing.T) {
+func TestAdminRekeyRebindsAndRetiresTheOldKey(t *testing.T) {
 	inst := newV1Install(t)
 	opID, _, opKey := w57User(t, inst, "w57-rekey-op", "", "maintainer")
 	pubOld, privOld := w57Key(t, 0x91)
@@ -694,7 +694,7 @@ func TestW57AdminRekeyRebindsAndRetiresTheOldKey(t *testing.T) {
 // W57-S11 (spec R6 read face): a machine's identity is operator_id; no
 // aihub surface answers it with a machine user any more.
 
-func TestW57MachineIdentityIsOperatorIDNotUserID(t *testing.T) {
+func TestMachineIdentityIsOperatorIDNotUserID(t *testing.T) {
 	inst := newV1Install(t)
 	opID, _, opKey := w57User(t, inst, "w57-face-op", "", "maintainer")
 	pub, priv := w57Key(t, 0xa1)
@@ -731,7 +731,7 @@ func TestW57MachineIdentityIsOperatorIDNotUserID(t *testing.T) {
 // machine user — the fresh schema has no machines.user_id and a heartbeat
 // writes no users row.
 
-func TestW57FreshSchemaHasNoMachineUserColumn(t *testing.T) {
+func TestFreshSchemaHasNoMachineUserColumn(t *testing.T) {
 	inst := newV1Install(t)
 	if w57HasColumn(t, inst, "machines", "user_id") {
 		t.Fatalf("fresh machines schema still has user_id: %v", w57Columns(t, inst, "machines"))

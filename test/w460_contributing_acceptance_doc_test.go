@@ -16,7 +16,7 @@ import (
 	"testing"
 )
 
-func TestW460ContributingAcceptanceGuidance(t *testing.T) {
+func TestContributingAcceptanceGuidance(t *testing.T) {
 	root := v1Root(t)
 	read := func(rel string) string {
 		t.Helper()

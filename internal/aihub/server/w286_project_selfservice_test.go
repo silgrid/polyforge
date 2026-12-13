@@ -91,7 +91,7 @@ func w286Reason(raw []byte) string {
 	return env.Extra.Reason
 }
 
-func TestW286MeAnswersEveryKey(t *testing.T) {
+func TestMeAnswersEveryKey(t *testing.T) {
 	e := newSrvEnv(t)
 	ids := w286Identities(t, e)
 	for _, who := range w286Order {
@@ -127,7 +127,7 @@ func TestW286MeAnswersEveryKey(t *testing.T) {
 	}
 }
 
-func TestW286UserSearchGate(t *testing.T) {
+func TestUserSearchGate(t *testing.T) {
 	e := newSrvEnv(t)
 	ids := w286Identities(t, e)
 	path := "/api/v1/users/search?" + url.Values{"q": {"w286-"}}.Encode()
@@ -222,7 +222,7 @@ func TestW286UserSearchGate(t *testing.T) {
 	}
 }
 
-func TestW286CreateProjectGate(t *testing.T) {
+func TestCreateProjectGate(t *testing.T) {
 	e := newSrvEnv(t)
 	ids := w286Identities(t, e)
 	for _, who := range w286Order {
@@ -270,7 +270,7 @@ func TestW286CreateProjectGate(t *testing.T) {
 	}
 }
 
-func TestW286MemberManagementMatrix(t *testing.T) {
+func TestMemberManagementMatrix(t *testing.T) {
 	e := newSrvEnv(t)
 	ids := w286Identities(t, e)
 	target, err := e.admin.CreateUser("w286-target", "target@example.com", "writer", "human")
@@ -327,7 +327,7 @@ func TestW286MemberManagementMatrix(t *testing.T) {
 	}
 }
 
-func TestW286LastMaintainerOverHTTP(t *testing.T) {
+func TestLastMaintainerOverHTTP(t *testing.T) {
 	e := newSrvEnv(t)
 	ids := w286Identities(t, e)
 	maint := ids["maintainer"]
@@ -367,13 +367,13 @@ func TestW286LastMaintainerOverHTTP(t *testing.T) {
 	}
 }
 
-// TestW286AdminOnboardsAHumanUser: the onboarding the CLI drives — the
+// TestAdminOnboardsAHumanUser: the onboarding the CLI drives — the
 // admin creates a human user with its email (`pf users create --email`),
 // mints its api key (`pf api-keys create --user`), and the key works at
 // once: GET /api/v1/me answers the new user, and it may create its own
 // project. A human without an email is CORE-400; neither door is open to
 // a non-admin.
-func TestW286AdminOnboardsAHumanUser(t *testing.T) {
+func TestAdminOnboardsAHumanUser(t *testing.T) {
 	e := newSrvEnv(t)
 	var u api.User
 	if code, raw := e.do(t, "POST", "/api/v1/users", e.key,

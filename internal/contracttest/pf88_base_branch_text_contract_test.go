@@ -108,11 +108,11 @@ var pf88Banned = map[string][]string{
 	},
 }
 
-// TestPF88BaseBranchTextContract pins the base branch's definition and
+// TestBaseBranchTextContract pins the base branch's definition and
 // every rewritten literal: each want must survive flattened (a wrapped
 // sentence still pins), each banned literal must be gone. The pinned
 // sentences name no lane and no project.
-func TestPF88BaseBranchTextContract(t *testing.T) {
+func TestBaseBranchTextContract(t *testing.T) {
 	for rel, wants := range pf88Wants {
 		flat := strings.Join(strings.Fields(pf88DocRead(t, rel)), " ")
 		for _, w := range wants {

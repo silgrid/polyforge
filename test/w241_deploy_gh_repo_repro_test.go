@@ -12,7 +12,7 @@ package test
 // ruling: the internal literal stays under the existing REWRITE row, which maps
 // it back to silgrid/polyforge — never under an EXCLUDE/ALLOWED/OVERRIDE row.
 //
-// TestW241DeployGHRepoDefault is red on the defective tree (the fake gh log
+// TestRepositoryDeployGHRepoDefault is red on the defective tree (the fake gh log
 // carries `-R silgrid/polyforge`, and the header names the public default).
 
 import (
@@ -74,10 +74,10 @@ func w241DownloadRepos(t *testing.T, d *deployWorld) []string {
 	return repos
 }
 
-// TestW241DeployGHRepoDefault pins the new default: with GH_REPO unset, the
+// TestRepositoryDeployGHRepoDefault pins the new default: with GH_REPO unset, the
 // release assets are downloaded from the internal repo, never the public
 // mirror, and the script header documents the same default.
-func TestW241DeployGHRepoDefault(t *testing.T) {
+func TestRepositoryDeployGHRepoDefault(t *testing.T) {
 	d := newReadyWorld(t)
 	w241RunDryRun(t, d)
 	for _, r := range w241DownloadRepos(t, d) {
@@ -99,9 +99,9 @@ func TestW241DeployGHRepoDefault(t *testing.T) {
 	}
 }
 
-// TestW241DeployGHRepoExplicitOverride pins the preserved ability: an
+// TestRepositoryDeployGHRepoExplicitOverride pins the preserved ability: an
 // explicit GH_REPO still wins over the default.
-func TestW241DeployGHRepoExplicitOverride(t *testing.T) {
+func TestRepositoryDeployGHRepoExplicitOverride(t *testing.T) {
 	const fork = "acme/fork"
 	d := newReadyWorld(t)
 	w241RunDryRun(t, d, "GH_REPO="+fork, "DEPLOY_REMOTE_IS="+fork) // the deployer repo's remote is the fork
@@ -115,11 +115,11 @@ func TestW241DeployGHRepoExplicitOverride(t *testing.T) {
 	}
 }
 
-// TestW241DeployGHRepoStaysOnTheRewritePath pins the projection half: neither
+// TestRepositoryDeployGHRepoStaysOnTheRewritePath pins the projection half: neither
 // deploy.sh nor this file may be hidden under EXCLUDE/ALLOWED/OVERRIDE, and
 // the REWRITE rows (applied exactly like tools/sync/project.sh — one `sed -E`
 // program per row, in order) must map the internal repo to the public one.
-func TestW241DeployGHRepoStaysOnTheRewritePath(t *testing.T) {
+func TestRepositoryDeployGHRepoStaysOnTheRewritePath(t *testing.T) {
 	root := v1Root(t)
 	raw, err := os.ReadFile(filepath.Join(root, "docs", "sync", "desensitize.md"))
 	if os.IsNotExist(err) {

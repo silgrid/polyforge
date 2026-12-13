@@ -12,7 +12,7 @@ package test
 // which reads none of the keys — reports no diagnostic for the lines
 // (the not_runnable_rule reader split, AC1).
 //
-// Run (targeted): GOWORK=off go test ./test/ -run '^TestPF89RepoDeclaresItsComponents$' -count=1
+// Run (targeted): GOWORK=off go test ./test/ -run '^TestRepoDeclaresItsComponents$' -count=1
 
 import (
 	"encoding/json"
@@ -61,7 +61,7 @@ var pf89Declared = map[string][]string{
 	"webui":           {"webui"},
 }
 
-func TestPF89RepoDeclaresItsComponents(t *testing.T) {
+func TestRepoDeclaresItsComponents(t *testing.T) {
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("python3 not installed: the component tool needs it")
 	}

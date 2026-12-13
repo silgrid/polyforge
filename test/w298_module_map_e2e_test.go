@@ -176,7 +176,7 @@ func w298SeedRevisions(t *testing.T) (inst *v1Install, rev1, rev2 string) {
 
 // S1: a missing or malformed title is refused naming the title requirement;
 // a conforming entry (no supersedes line) is accepted and stored.
-func TestW298CreateRefusesMissingTitle(t *testing.T) {
+func TestMemoryCreateRefusesMissingTitle(t *testing.T) {
 	inst := newV1Install(t)
 	body := "baseline @abc1234 2026-11-01\n\nthe module map body\n"
 	tags := []string{"demo", "widget"}
@@ -216,7 +216,7 @@ func TestW298CreateRefusesMissingTitle(t *testing.T) {
 }
 
 // S2: missing repo/module tags are refused, each missing tag named.
-func TestW298CreateRefusesMissingTags(t *testing.T) {
+func TestMemoryCreateRefusesMissingTags(t *testing.T) {
 	inst := newV1Install(t)
 	body := "baseline @abc1234 2026-11-01\n\nmodule map body\n"
 	cases := []struct {
@@ -243,7 +243,7 @@ func TestW298CreateRefusesMissingTags(t *testing.T) {
 }
 
 // S3: a body without the baseline line is refused naming it.
-func TestW298CreateRefusesMissingBaseline(t *testing.T) {
+func TestMemoryCreateRefusesMissingBaseline(t *testing.T) {
 	inst := newV1Install(t)
 	detail := w298Refuse(t, inst, "no baseline line", w298Req(
 		strPtr("demo/widget rev2"), []string{"demo", "widget"}, "a module map body with no pin line\n"))
@@ -257,7 +257,7 @@ func TestW298CreateRefusesMissingBaseline(t *testing.T) {
 }
 
 // S4: one refusal names all three missing pieces, not only the first found.
-func TestW298CreateNamesEveryMissingPiece(t *testing.T) {
+func TestMemoryCreateNamesEveryMissingPiece(t *testing.T) {
 	inst := newV1Install(t)
 	detail := w298Refuse(t, inst, "all three missing", w298Req(
 		strPtr("not a module title"), nil, "a body with no pin line\n"))
@@ -274,7 +274,7 @@ func TestW298CreateNamesEveryMissingPiece(t *testing.T) {
 }
 
 // S5: recall in `all` mode ranks rev2 (current) before a more relevant rev1.
-func TestW298RecallAllRanksCurrentFirst(t *testing.T) {
+func TestMemoryRecallAllRanksCurrentFirst(t *testing.T) {
 	inst, rev1, rev2 := w298SeedRevisions(t)
 	ids := w298RecallIDs(t, inst, w123Cfg(t), "sprocket")
 	w298WantCurrentFirst(t, "recall all", ids, rev1, rev2)
@@ -282,7 +282,7 @@ func TestW298RecallAllRanksCurrentFirst(t *testing.T) {
 }
 
 // S6: recall in `--any` mode ranks rev2 (current) before a more relevant rev1.
-func TestW298RecallAnyRanksCurrentFirst(t *testing.T) {
+func TestMemoryRecallAnyRanksCurrentFirst(t *testing.T) {
 	inst, rev1, rev2 := w298SeedRevisions(t)
 	ids := w298RecallIDs(t, inst, w123Cfg(t), "--any", "sprocket")
 	w298WantCurrentFirst(t, "recall --any", ids, rev1, rev2)

@@ -2130,6 +2130,9 @@ eq 'verify_hits：site 测试读取的 VM stage 和 Caddy 模板只触发 site-t
   "$(vh tools/release/vm/lib/stage.mjs)" "$(vh tools/release/vm/files/Caddyfile.tmpl)"
 eq 'verify_hits：归不了类的路径 → ?（全量）' '?' vh somewhere/new-top-level.txt
 eq 'verify_hits：service 的测试只属于 service 两项' 'service-typecheck service-test' vh apps/station/test/station.test.ts
+eq 'verify_hits：GitHub 夹具只供桌面类型检查和浏览器测试' 'typecheck test-browser' vh test/ts/github-fixture.mts
+eq 'verify_hits：记录请求的 hub 夹具只供 service 两项' 'service-typecheck service-test' vh test/ts/hub.mts
+eq 'verify_hits：不把整个 test/ts 算作发布检查输入' '-' vh test/ts/http-hub.mts
 # What the checks' tests read beyond their own directory (GATESPEED): the shells' sources the client's shims read, the
 # native host packer and host operator sources the client's unit tests read, the transcripts the
 # service's adapter tests replay; the gates' runners (tools/test-station.sh, tools/netns-run.sh) for the checks they run.

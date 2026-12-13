@@ -18,7 +18,7 @@ import (
 	"testing"
 )
 
-func TestPf221PlanMapsTheDecidedRulings(t *testing.T) {
+func TestPlanMapsDecidedRulings(t *testing.T) {
 	for rel, wants := range map[string][]string{
 		buildStepSkill: {
 			// (1) every item of every ## 已定 section mapped, or reasoned

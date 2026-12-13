@@ -243,12 +243,12 @@ func w140Pf(t *testing.T, inst *v1Install, args ...string) (string, int) {
 // AC 1 + 2 (create/PATCH share the bundle persist path; R2 three-way).
 // ---------------------------------------------------------------------------
 
-// TestW140BundlePersistSharedPath: the bundle reference is the NAME only
+// TestBundlePersistSharedPath: the bundle reference is the NAME only
 // (the digest chain is deleted, polyforge#149) on BOTH create and PATCH
 // (shared path ⇒ same observable rule); a payload or PATCH body carrying
 // a digest field is simply not persisted / refused unpatchable; the R2
 // window allows NULL→X, X→Y and X→NULL (unbind clears the reference).
-func TestW140BundlePersistSharedPath(t *testing.T) {
+func TestBundlePersistSharedPath(t *testing.T) {
 	inst := w140Setup(t, "w140-persist")
 
 	// create with a name only → the name is the reference.
@@ -313,11 +313,11 @@ func TestW140BundlePersistSharedPath(t *testing.T) {
 // AC 3 (claimed / terminal tickets refuse bundle PATCH).
 // ---------------------------------------------------------------------------
 
-// TestW140R2WindowClaimedAndTerminal: a once-claimed ticket (running,
+// TestBundleNameFrozenOnClaimedAndTerminalItems: a once-claimed ticket (running,
 // failed or any other post-claim state, terminal included) refuses
 // PATCH bundle_name with the IMMUTABLE/TERMINAL_STATE vocabulary and
 // writes nothing.
-func TestW140R2WindowClaimedAndTerminal(t *testing.T) {
+func TestBundleNameFrozenOnClaimedAndTerminalItems(t *testing.T) {
 	inst := w140Setup(t, "w140-r2")
 
 	// running (claimed, held).
@@ -369,10 +369,10 @@ func TestW140R2WindowClaimedAndTerminal(t *testing.T) {
 // AC 4 (waiting_on does not refuse the bundle PATCH on its own).
 // ---------------------------------------------------------------------------
 
-// TestW140WaitingOnNotRefused: a queued, never-claimed, childless
+// TestWaitingOnNotRefused: a queued, never-claimed, childless
 // ticket with waiting_on set still accepts the bundle PATCH — the
 // window looks only at queued ∧ never-claimed.
-func TestW140WaitingOnNotRefused(t *testing.T) {
+func TestWaitingOnNotRefused(t *testing.T) {
 	inst := w140Setup(t, "w140-wait")
 
 	a := w140Create(t, inst, "w140-wait", "w140 waiting_on non-empty", nil, nil)
@@ -396,12 +396,12 @@ func TestW140WaitingOnNotRefused(t *testing.T) {
 // gate is deleted.
 // ---------------------------------------------------------------------------
 
-// TestW140BoundParentAcceptsChildren: a parent WITH children binds a
+// TestBoundParentAcceptsChildren: a parent WITH children binds a
 // bundle (PATCH side, a terminal child included); a BOUND ticket accepts
 // children (create side, parent_id lands); a bound child under an
 // unbound parent stays legitimate; an unbound parent accepts new
 // children (kept face).
-func TestW140BoundParentAcceptsChildren(t *testing.T) {
+func TestBoundParentAcceptsChildren(t *testing.T) {
 	inst := w140Setup(t, "w140-sym")
 
 	// PATCH side: parent with children binds.
@@ -475,12 +475,12 @@ func w140ProjectIDs(t *testing.T, inst *v1Install, project string) []string {
 // is an explicit typed refusal that wrote nothing).
 // ---------------------------------------------------------------------------
 
-// TestW140RacePatchBundleVsClaim: PATCH bundle vs session Claim on one
+// TestRacePatchBundleVsClaim: PATCH bundle vs session Claim on one
 // queued, never-claimed, childless ticket. The claim always succeeds; the
 // PATCH succeeds iff it was serialized before the claim (which then froze
 // the renamed bundle) and is otherwise a typed refusal that wrote nothing.
 // The end state is consistent either way and the bundle stays frozen.
-func TestW140RacePatchBundleVsClaim(t *testing.T) {
+func TestRacePatchBundleVsClaim(t *testing.T) {
 	inst := w140Setup(t, "w140-race1")
 	const rounds = 6
 	patchWins, claimFirst := 0, 0
@@ -523,11 +523,11 @@ func TestW140RacePatchBundleVsClaim(t *testing.T) {
 	t.Logf("w140 race1: PATCH serialized first %d, claim first %d of %d rounds", patchWins, claimFirst, rounds)
 }
 
-// TestW140BindBundleAndNewChildBothLand: PATCH bundle (NULL→X) and the
+// TestBindBundleAndNewChildBothLand: PATCH bundle (NULL→X) and the
 // create of a child under the same ticket BOTH succeed now
 // (polyforge#77 AC1 deleted the symmetric gate) — the end state shows
 // children ∧ a non-empty bundle together.
-func TestW140BindBundleAndNewChildBothLand(t *testing.T) {
+func TestBindBundleAndNewChildBothLand(t *testing.T) {
 	inst := w140Setup(t, "w140-race2")
 	const rounds = 6
 	for i := 0; i < rounds; i++ {
@@ -570,9 +570,9 @@ func TestW140BindBundleAndNewChildBothLand(t *testing.T) {
 // AC 10 (kept face): claim of a bundle-less ticket stays NOT_CLAIMABLE.
 // ---------------------------------------------------------------------------
 
-// TestW140ClaimBundlelessRefused: registration tickets (no bundle)
+// TestClaimBundlelessRefused: registration tickets (no bundle)
 // stay unclaimable through the existing NOT_CLAIMABLE gate.
-func TestW140ClaimBundlelessRefused(t *testing.T) {
+func TestClaimBundlelessRefused(t *testing.T) {
 	inst := w140Setup(t, "w140-claim")
 	a := w140Create(t, inst, "w140-claim", "w140 bundleless claim refusal", nil, nil)
 	_, err := inst.client.SessionClaim(sessionClaimReq(a))
@@ -588,10 +588,10 @@ func TestW140ClaimBundlelessRefused(t *testing.T) {
 // AC 11 (kept face): the old pf CLI verbs keep working against aihub.
 // ---------------------------------------------------------------------------
 
-// TestW140OldPfVerbsAgainstAihub: the pre-change aihub-facing pf verbs
+// TestOldPfVerbsAgainstAihub: the pre-change aihub-facing pf verbs
 // (queue list / queue ready / help) run without error against the local
 // aihub and keep the old response shapes (additive-only afterwards).
-func TestW140OldPfVerbsAgainstAihub(t *testing.T) {
+func TestOldPfVerbsAgainstAihub(t *testing.T) {
 	inst := w140Setup(t, "w140-cli")
 	w140Create(t, inst, "w140-cli", "w140 cli bound ticket", strPtr("w140-cli-b"), nil)
 	w140Create(t, inst, "w140-cli", "w140 cli unbound ticket", nil, nil)

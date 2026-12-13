@@ -13,9 +13,9 @@ import (
 	"testing"
 )
 
-// TestPF245LandingLockLaneDocs pins each document review r1#2 named: none
+// TestLandingLockLaneDocs pins each document: none
 // keeps the old in-process wording, each states the server lease.
-func TestPF245LandingLockLaneDocs(t *testing.T) {
+func TestLandingLockLaneDocs(t *testing.T) {
 	stale := []string{
 		"per-repo merge lock",
 		"daemon's merge lock",

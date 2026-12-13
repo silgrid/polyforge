@@ -16,7 +16,7 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-func TestW286CreatorBecomesMaintainer(t *testing.T) {
+func TestCreatorBecomesMaintainer(t *testing.T) {
 	env := newEnv(t)
 	p, err := env.Admin.CreateProject(CreateProjectRequest{Name: "mine", Description: "d"}, env.UserIDB)
 	if err != nil {
@@ -44,7 +44,7 @@ func TestW286CreatorBecomesMaintainer(t *testing.T) {
 	}
 }
 
-func TestW286MembersCarryDisplayNameAndType(t *testing.T) {
+func TestMembersCarryDisplayNameAndType(t *testing.T) {
 	env := newEnv(t)
 	bot, err := env.Admin.CreateUser("build-bot", "", "writer", "machine")
 	if err != nil {
@@ -70,7 +70,7 @@ func TestW286MembersCarryDisplayNameAndType(t *testing.T) {
 	}
 }
 
-func TestW286LastMaintainerGuard(t *testing.T) {
+func TestLastMaintainerGuard(t *testing.T) {
 	env := newEnv(t)
 	third, err := env.Admin.CreateUser("third", "third@example.com", "writer", "human")
 	if err != nil {
@@ -141,7 +141,7 @@ func TestW286LastMaintainerGuard(t *testing.T) {
 	}
 }
 
-func TestW286SearchUsers(t *testing.T) {
+func TestSearchUsers(t *testing.T) {
 	env := newEnv(t) // root (human), second (human)
 	for _, n := range []string{"Zhang San", "zhang si", "张三"} {
 		if _, err := env.Admin.CreateUser(n, n+"@example.com", "writer", "human"); err != nil {
@@ -193,7 +193,7 @@ func TestW286SearchUsers(t *testing.T) {
 	}
 }
 
-func TestW286Me(t *testing.T) {
+func TestCurrentUserProfile(t *testing.T) {
 	env := newEnv(t)
 	me, err := env.Admin.Me(env.UserID)
 	if err != nil {

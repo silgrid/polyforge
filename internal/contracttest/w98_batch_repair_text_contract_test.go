@@ -20,7 +20,7 @@ package test
 // Red on the base tree: the lane carries four steps and neither the
 // repair step nor its review exists — the first order assertion fails.
 //
-// Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestW98' -count=1 -v
+// Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestBatch' -count=1 -v
 
 import (
 	"os"
@@ -62,12 +62,12 @@ func w98Lane(t *testing.T) (steps []w98Step, maxRewinds int) {
 	return doc.Steps, doc.MaxRewinds
 }
 
-// TestW98BatchRepairLaneShape: the lane's own steps list carries the
+// TestBatchRepairLaneShape: the lane's own steps list carries the
 // repair route — collect, the repair step, its review, land, the full
 // gate, close — with the two new steps rewind_only, the review a
 // gate over the repair, and the full gate's FAIL rewinding to the repair
 // step; no step id is `fix`; the lane's one rewind budget stays 3.
-func TestW98BatchRepairLaneShape(t *testing.T) {
+func TestBatchRepairLaneShape(t *testing.T) {
 	steps, maxRewinds := w98Lane(t)
 	var order []string
 	by := map[string]w98Step{}
@@ -126,12 +126,12 @@ func TestW98BatchRepairLaneShape(t *testing.T) {
 // integration lane's new texts: workflows/ stays project-neutral).
 var w98NoNames = regexp.MustCompile(`polyforge|pi-web|spec-superflow|e2e-parallel|develop lane|micro lane|#[0-9]`)
 
-// TestW98NewStepTextsNameNoProject (AC7): the repair step's definition,
+// TestBatchNewStepTextsNameNoProject (AC7): the repair step's definition,
 // the review's and the repair skill carry no project, component, lane or
 // ticket name, and each of the two definitions carries the two sections
 // every step text owes (what it reads before it starts, what its
 // hand-off carries).
-func TestW98NewStepTextsNameNoProject(t *testing.T) {
+func TestBatchNewStepTextsNameNoProject(t *testing.T) {
 	rel := []string{
 		"workflows/integrate/steps/repair.md",
 		"workflows/integrate/steps/review.md",
@@ -169,11 +169,11 @@ func w98Flat(t *testing.T, rel string) string {
 	return strings.Join(strings.Fields(string(raw)), " ")
 }
 
-// TestW98FullGateRepairRouteText: the gate's own routing text — the red
+// TestBatchFullGateRepairRouteText: the gate's own routing text — the red
 // it hands back to the repair step (the brief's schema, the charged FAIL,
 // the human-merge read that switches the route off, the hand-back it reads
 // back). Whitespace-flattened, so a rewrap keeps them pinned.
-func TestW98FullGateRepairRouteText(t *testing.T) {
+func TestBatchFullGateRepairRouteText(t *testing.T) {
 	flat := w98Flat(t, "workflows/integrate/skills/full-gate.md")
 	for _, want := range []string{
 		"the fix of every one touches only tests or documentation",
@@ -190,12 +190,12 @@ func TestW98FullGateRepairRouteText(t *testing.T) {
 	}
 }
 
-// TestW98RepairFreshnessAndHandBack: the repair route's freshness never
+// TestBatchRepairFreshnessAndHandBack: the repair route's freshness never
 // compares a file's round with a step's own — the brief carries the gate's
 // round and the plan and the hand-back carry the brief round they answer —
 // and a fix out of the tests-or-documentation scope is handed back with a
 // plain done and no plan left to land.
-func TestW98RepairFreshnessAndHandBack(t *testing.T) {
+func TestBatchRepairFreshnessAndHandBack(t *testing.T) {
 	repair := w98Flat(t, "workflows/integrate/skills/repair.md")
 	for _, want := range []string{
 		"The brief's `round` is the gate's, never yours — no comparison with your own round decides anything",
@@ -223,11 +223,11 @@ func TestW98RepairFreshnessAndHandBack(t *testing.T) {
 	}
 }
 
-// TestW98LandDescribesThePlanItLands: the land step's script describes the
+// TestBatchLandDescribesThePlanItLands: the land step's script describes the
 // plan the round-decoupled repair writes — keyed by brief_round — and the
 // landing semantics: a merged PR counts as landed only when the branch head
 // it names is in its merge.
-func TestW98LandDescribesThePlanItLands(t *testing.T) {
+func TestBatchLandDescribesThePlanItLands(t *testing.T) {
 	doc := w98Flat(t, "workflows/_shared/scripts/land.py")
 	for _, want := range []string{
 		"{\"brief_round\": <the brief's round>, \"repos\": [{\"name\", \"branch\", \"base\", \"head\", \"units\", \"items\"}]}",
@@ -243,12 +243,12 @@ func TestW98LandDescribesThePlanItLands(t *testing.T) {
 	}
 }
 
-// TestW98FullGateHonorsTheHandBack: the repair's hand-back is honored on
+// TestBatchFullGateHonorsTheHandBack: the repair's hand-back is honored on
 // the gate's next run — the hand-back always answers an earlier run's
 // brief, so this round hands the red over and writes no new brief. A
 // hand-back scoped to "this brief" would send the batch around the repair
 // route again until the rewind budget is spent.
-func TestW98FullGateHonorsTheHandBack(t *testing.T) {
+func TestBatchFullGateHonorsTheHandBack(t *testing.T) {
 	flat := w98Flat(t, "workflows/integrate/skills/full-gate.md")
 	want := "never take the repair route over an `artifacts/integrate/repair-refused.json`: the hand-back always answers an earlier run's brief — the repair found those units out of the tests-or-documentation scope, so this round hands the red over and writes no new brief"
 	if !strings.Contains(flat, strings.Join(strings.Fields(want), " ")) {

@@ -70,10 +70,10 @@ func w121RunWithoutGHRepo(t *testing.T, w *relWorld, extra []string, args ...str
 	return string(out), err
 }
 
-// TestW121ReleaseGHRepoFailLoud pins what is left of the fail-loud half after
+// TestReleaseGHRepoFailLoud pins what is left of the fail-loud half after
 // with RELEASE_GH_REPO unset, neither release mode nor --verify
 // may touch the public mirror; both use the internal release repo.
-func TestW121ReleaseGHRepoFailLoud(t *testing.T) {
+func TestReleaseGHRepoFailLoud(t *testing.T) {
 	repos := func(w *relWorld) []string {
 		b, _ := os.ReadFile(filepath.Join(w.fakeRel, "repos.log"))
 		return strings.Fields(string(b))
@@ -113,7 +113,7 @@ func TestW121ReleaseGHRepoFailLoud(t *testing.T) {
 	})
 }
 
-// TestW121ReleaseGHRepoOverrideRow pins the projection half (the historical
+// TestReleaseGHRepoOverrideRow pins the projection half (the historical
 // name keeps repro.md's focused invocation meaningful; the owner's
 // ruling replaced the OVERRIDE requirement with this projection assertion).
 // .polyforge/release.sh must carry the internal example and stay under the
@@ -122,7 +122,7 @@ func TestW121ReleaseGHRepoFailLoud(t *testing.T) {
 // tools/sync/project.sh does — one `sed -E` program per row, in order, over the
 // file's content — and refuses an EXCLUDE/ALLOWED/OVERRIDE listing that would
 // hide the file from those rules and the identifier invariant.
-func TestW121ReleaseGHRepoOverrideRow(t *testing.T) {
+func TestReleaseGHRepoOverrideRow(t *testing.T) {
 	root := v1Root(t)
 	list := filepath.Join(root, "docs", "sync", "desensitize.md")
 	raw, err := os.ReadFile(list)

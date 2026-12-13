@@ -49,7 +49,7 @@ var w80ConvergePins = []string{
 	"the daemon creates the branch on each origin from the default branch tip with a non-forced push when the remote does not carry it",
 }
 
-// TestW80TargetBranchDocsContract pins both documents: every sentence of
+// TestTargetBranchDocsContract pins both documents: every sentence of
 // the paragraph set and the row above must survive byte-for-byte, and
 // the capsule constants' file must name the path (the layout table's
 // row and the constant are one fact, e5's own rule).
@@ -61,7 +61,7 @@ func w80Norm(body string) string {
 	return flat
 }
 
-func TestW80TargetBranchDocsContract(t *testing.T) {
+func TestTargetBranchDocsContract(t *testing.T) {
 	contract := w80Norm(w80DocRead(t, "docs/reference/workflow-contract.md"))
 	for _, pin := range w80ContractPins {
 		if !strings.Contains(contract, pin) {

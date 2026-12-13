@@ -34,7 +34,7 @@ import (
 	"testing"
 )
 
-func TestPF101TaskDraftingForensicsContract(t *testing.T) {
+func TestTaskDraftingForensicsContract(t *testing.T) {
 	root := v1Root(t)
 	raw, err := os.ReadFile(filepath.Join(root, "skills", "polyforge", "verbs", "task.md"))
 	if err != nil {

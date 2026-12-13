@@ -39,7 +39,7 @@ func w107SeedWriters(t *testing.T, e *env) (step, session, none string) {
 		mk("session", ""), mk("", "")
 }
 
-func TestW107Filter(t *testing.T) {
+func TestMemorySearchFiltersWriterKind(t *testing.T) {
 	e := newEnv(t)
 	step, session, none := w107SeedWriters(t, e)
 

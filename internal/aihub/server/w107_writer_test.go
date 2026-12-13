@@ -6,9 +6,9 @@ package server
 // server's writer wiring landed with the store's filter unit (its
 // signature and implementation commits forward the URL parameter on
 // both search modes and pass the body through), so these cases are a
-// regression pin green from birth, not a red-first unit: TestW107Writer
-// and TestW107Filter pin the wire contract end to end, and
-// TestW107Compat pins AC5's compatibility — an old-shape request (no
+// regression pin green from birth, not a red-first unit: TestMemoryWriterDetailsOverHTTP
+// and TestMemoryWriterFilterOverHTTP pin the wire contract end to end, and
+// TestMemoryWriteWithoutWriterFieldsOverHTTP pins AC5's compatibility — an old-shape request (no
 // writer fields) must succeed before and after the change alike, so it
 // has no red first leg by definition.
 
@@ -46,7 +46,7 @@ func w107RowOf(t *testing.T, raw []byte) (kind, details any, name any) {
 	return item["writer_kind"], item["writer_details"], item["owner_display_name"]
 }
 
-func TestW107Writer(t *testing.T) {
+func TestMemoryWriterDetailsOverHTTP(t *testing.T) {
 	e := newSrvEnv(t)
 	_, writer := memberUser(t, e, "w107-writer", "writer")
 
@@ -121,9 +121,9 @@ func w107IsMEM400(raw []byte) bool {
 	return strings.Contains(string(raw), "MEM-400")
 }
 
-// TestW107Compat — AC5: the old request shape (no writer fields at all)
+// TestMemoryWriteWithoutWriterFieldsOverHTTP — AC5: the old request shape (no writer fields at all)
 // succeeds unchanged on the new server, and its memory reads back.
-func TestW107Compat(t *testing.T) {
+func TestMemoryWriteWithoutWriterFieldsOverHTTP(t *testing.T) {
 	e := newSrvEnv(t)
 	_, writer := memberUser(t, e, "w107-compat-writer", "writer")
 	code, raw := w107Write(t, e, writer, map[string]any{
@@ -147,10 +147,10 @@ func TestW107Compat(t *testing.T) {
 	}
 }
 
-// TestW107Filter — AC3 at the HTTP face: the writer_kind URL parameter
+// TestMemoryWriterFilterOverHTTP — AC3 at the HTTP face: the writer_kind URL parameter
 // narrows both modes, the browse total counts only the matching
 // entries, and a value outside the enum is MEM-400 on both.
-func TestW107Filter(t *testing.T) {
+func TestMemoryWriterFilterOverHTTP(t *testing.T) {
 	e := newSrvEnv(t)
 	_, writer := memberUser(t, e, "w107-filter-writer", "writer")
 	for _, w := range []struct {

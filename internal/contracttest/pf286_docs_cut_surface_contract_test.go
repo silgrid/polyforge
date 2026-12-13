@@ -83,9 +83,9 @@ func pf286LivePages(t *testing.T) []string {
 	return pages
 }
 
-// TestPF286DocsTeachNoCutSurface: no live page names a removed verb,
+// TestDocsTeachNoCutSurface: no live page names a removed verb,
 // flag, route or host mechanism.
-func TestPF286DocsTeachNoCutSurface(t *testing.T) {
+func TestDocsTeachNoCutSurface(t *testing.T) {
 	root := v1Root(t)
 	var hits []string
 	for _, rel := range pf286LivePages(t) {
@@ -106,9 +106,9 @@ func TestPF286DocsTeachNoCutSurface(t *testing.T) {
 	}
 }
 
-// TestPF286CutSurfacePatternsBite: each pattern matches the surface it
+// TestCutSurfacePatternsBite: each pattern matches the surface it
 // names, so a typo cannot pass the rule vacuously.
-func TestPF286CutSurfacePatternsBite(t *testing.T) {
+func TestCutSurfacePatternsBite(t *testing.T) {
 	samples := []string{
 		"run `pf daemon ensure`", "`pf supervise`", "`pf components status`", "`pf migrate cell-layout`",
 		"`pf cell add x`", "`pf profile`", "`pf config reload`", "`--expect-state`", "`pf ops role interactive`",

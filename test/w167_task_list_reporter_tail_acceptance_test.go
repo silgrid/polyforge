@@ -97,7 +97,7 @@ func w167String(t *testing.T, row map[string]any, field string) string {
 // TestW167ReporterMachineFallbacks, whose spawned half goes with `pf task
 // spawn`, cut-list D10): a pre-field (legacy) stored record — no caller_id,
 // no reporter (corpus_test.go) — reads `machine`.
-func TestW167LegacyRecordReadsMachine(t *testing.T) {
+func TestLegacyRecordReadsMachine(t *testing.T) {
 	r := w167Start(t)
 	seedCorpusTask(t, r.d, "task_1670000000000001")
 	legacy := w123TaskRow(t, w167RowsRaw(t, r), "task_1670000000000001")
@@ -110,7 +110,7 @@ func TestW167LegacyRecordReadsMachine(t *testing.T) {
 // TestW167ReporterSnapshotSurvivesRenameAndOutage without its spawn, cut-list
 // D10): with the AIHub down the station's task list still answers from its
 // own store, the row's stored reporter unchanged.
-func TestW167TaskListAnswersWithAihubDown(t *testing.T) {
+func TestTaskListAnswersWithAihubDown(t *testing.T) {
 	r := w167Start(t)
 	seedCorpusTask(t, r.d, "task_1670000000000007")
 	before := w167String(t, w123TaskRow(t, w167RowsRaw(t, r), "task_1670000000000007"), "reporter")
@@ -124,7 +124,7 @@ func TestW167TaskListAnswersWithAihubDown(t *testing.T) {
 // S1 (source half, polyforge#286 dev.29 T0: the caller-id precedence
 // TestW167CallerIDSource pinned through `pf task spawn`, cut-list D10): an
 // exported PF_USER_ID wins over cli.toml's user_id, as every caller-id read.
-func TestW167CallerIDEnvWinsOverTheFile(t *testing.T) {
+func TestCallerIDEnvWinsOverTheFile(t *testing.T) {
 	cfg := w167Config(t, "usr_w167_file")
 	out, code := w113Pf(t, nil, w113Env{home: t.TempDir(), config: cfg, noConn: true, json: true,
 		extra: []string{"PF_USER_ID=usr_w167_env"}}, "config", "get", "user_id")
@@ -140,7 +140,7 @@ func TestW167CallerIDEnvWinsOverTheFile(t *testing.T) {
 }
 
 // S7: a short last non-empty line is report_tail verbatim (trimmed).
-func TestW167ReportTailShortLine(t *testing.T) {
+func TestReportTailShortLine(t *testing.T) {
 	r := w167Start(t)
 	// Report "first line\n  the last short line  \n\n" (corpus_test.go).
 	seedCorpusTask(t, r.d, "task_1670000000000007")
@@ -152,7 +152,7 @@ func TestW167ReportTailShortLine(t *testing.T) {
 }
 
 // S8: an over-long last line is `…` plus its last 199 code points.
-func TestW167ReportTailLongLine(t *testing.T) {
+func TestReportTailLongLine(t *testing.T) {
 	r := w167Start(t)
 	runes := []rune(w167LongTailLine())
 	want := "…" + string(runes[len(runes)-199:])
@@ -168,7 +168,7 @@ func TestW167ReportTailLongLine(t *testing.T) {
 
 // S9: running and empty reports give "", with no error fallback and no extra
 // truncation marker.
-func TestW167ReportTailEmptyAndNoFallback(t *testing.T) {
+func TestReportTailEmptyAndNoFallback(t *testing.T) {
 	r := w167Start(t)
 	// 09 running with a report body, 10 completed with no report, 11 failed
 	// with error w167-boom, 12 capped and truncated (corpus_test.go).
@@ -196,7 +196,7 @@ func TestW167ReportTailEmptyAndNoFallback(t *testing.T) {
 }
 
 // S10: a markdown last line is returned as plain text, unchanged.
-func TestW167ReportTailMarkdownLine(t *testing.T) {
+func TestReportTailMarkdownLine(t *testing.T) {
 	r := w167Start(t)
 	// Report "intro\n```json\n" (corpus_test.go).
 	seedCorpusTask(t, r.d, "task_1670000000000013")
@@ -208,7 +208,7 @@ func TestW167ReportTailMarkdownLine(t *testing.T) {
 }
 
 // S11: the text table is unchanged; the two new fields are JSON-only.
-func TestW167TextTableUnchangedFieldsJSONOnly(t *testing.T) {
+func TestTextTableUnchangedFieldsJSONOnly(t *testing.T) {
 	r := w167Start(t)
 	seedCorpusTask(t, r.d, "task_1670000000000014")
 	text := r.d.pf(t, "task", "list")
@@ -227,7 +227,7 @@ func TestW167TextTableUnchangedFieldsJSONOnly(t *testing.T) {
 
 // S12: the list row stays bounded by report size: a 2 MiB report's row is at
 // most 800 bytes larger than a one-line report's row.
-func TestW167LargeReportRowBounded(t *testing.T) {
+func TestLargeReportRowBounded(t *testing.T) {
 	r := w167Start(t)
 	// 15 carries a 2 MiB one-line report, 16 the report "one line"
 	// (corpus_test.go).
@@ -265,7 +265,7 @@ func TestW167LargeReportRowBounded(t *testing.T) {
 
 // S13: report_tail is a verbatim substring of `pf task show`'s report (no
 // masking), and list still keeps the full report and prompt off.
-func TestW167ReportTailSameTextAsShow(t *testing.T) {
+func TestReportTailSameTextAsShow(t *testing.T) {
 	r := w167Start(t)
 	prompt, first, last := w167S13Prompt, w167S13First, w167S13Last
 	// Prompt w167S13Prompt, report w167S13First + "\n" + w167S13Last
@@ -296,7 +296,7 @@ func TestW167ReportTailSameTextAsShow(t *testing.T) {
 
 // S14: the coupled docs state the two fields, the every-caller reach, and
 // reporter's self-asserted snapshot trust.
-func TestW167CoupledDocsStateFieldsAndTrust(t *testing.T) {
+func TestCoupledDocsStateFieldsAndTrust(t *testing.T) {
 	routes := strings.ToLower(w103Doc(t, "docs/reference/uds-routes.md"))
 	verb := strings.ToLower(w103Doc(t, "skills/polyforge/verbs/task.md"))
 	routeLine := ""

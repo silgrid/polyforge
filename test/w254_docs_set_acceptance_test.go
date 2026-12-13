@@ -178,11 +178,11 @@ func w254UnattendedSection(t *testing.T) (string, string) {
 	return w254Section(t, w254Pages, w254UnattendedHeadingRe, "the unattended-mode section (when a work item merges with no human in the loop, and the owner-confirmed never-unattended list)")
 }
 
-// TestW254ReadmeLandingPage: the README is a landing page — every moved
+// TestDocSetReadmeLandingPage: the README is a landing page — every moved
 // section's heading is gone (the content lives under docs/, README
 // keeps a pointer block, and no heading is kept merely to preserve an
 // old anchor), and the landing page points at the whole doc set.
-func TestW254ReadmeLandingPage(t *testing.T) {
+func TestDocSetReadmeLandingPage(t *testing.T) {
 	body := w254Read(t, "README.md")
 	var leftover []string
 	for _, h := range []string{
@@ -293,7 +293,7 @@ func w254Framed(sentences []string, not *regexp.Regexp, res ...string) bool {
 	return false
 }
 
-// TestW254UnattendedModeActualBehavior: the unattended-mode section
+// TestDocSetUnattendedModeActualBehavior: the unattended-mode section
 // states the behavior the code actually has — when no question is asked
 // and the merge rule holds, the work item merges unattended in the develop
 // and micro lanes (the four lanes it named before were removed),
@@ -303,7 +303,7 @@ func w254Framed(sentences []string, not *regexp.Regexp, res ...string) bool {
 // person (sync on a conflict resolution it doubts), and fix narrows an
 // out-of-bounds change or parks it for develop. Each framing
 // must hold within one sentence, not as tokens scattered over the section.
-func TestW254UnattendedModeActualBehavior(t *testing.T) {
+func TestDocSetUnattendedModeActualBehavior(t *testing.T) {
 	page, sec := w254UnattendedSection(t)
 	sentences := w254Sentences(sec)
 	negated := regexp.MustCompile(`(?i)\b(never|not|no\s+longer)\b`)
@@ -337,7 +337,7 @@ func TestW254UnattendedModeActualBehavior(t *testing.T) {
 	}
 }
 
-// TestW254NeverUnattendedSettledPolicy: the unattended-mode section
+// TestDocSetNeverUnattendedSettledPolicy: the unattended-mode section
 // presents the owner-confirmed "never unattended" list (release/deploy,
 // schema or data migration, credentials and permission surface,
 // removing features or weakening guarantees, security-related changes,
@@ -346,7 +346,7 @@ func TestW254UnattendedModeActualBehavior(t *testing.T) {
 // merges as the filer putting the work item on develop with
 // `confirm_plan: true` (the feature-full bundle it named before was
 // removed), never as a draft awaiting confirmation.
-func TestW254NeverUnattendedSettledPolicy(t *testing.T) {
+func TestDocSetNeverUnattendedSettledPolicy(t *testing.T) {
 	page, sec := w254UnattendedSection(t)
 	norm := w254Norm(sec)
 	var missing []string
@@ -374,11 +374,11 @@ func TestW254NeverUnattendedSettledPolicy(t *testing.T) {
 	}
 }
 
-// TestW254ArchitectureOverview: the design docs gain a reader-facing
+// TestDocSetArchitectureOverview: the design docs gain a reader-facing
 // architecture overview entry page: it lists the live design docs in a
 // recommended reading order and marks archive/ as history, not
 // authority.
-func TestW254ArchitectureOverview(t *testing.T) {
+func TestDocSetArchitectureOverview(t *testing.T) {
 	norm := w254Norm(w254Page(t, "docs/architecture.md"))
 	if !regexp.MustCompile(`(?i)reading\s+order`).MatchString(norm) {
 		t.Fatalf("docs/architecture.md is the design docs' entry page and must list the live docs in a recommended reading order; no reading order exists")
@@ -401,12 +401,12 @@ func TestW254ArchitectureOverview(t *testing.T) {
 	}
 }
 
-// TestW254QuickstartsMovedIntact: the developer Quickstart lives under
+// TestDocSetQuickstartsMovedIntact: the developer Quickstart lives under
 // docs/ and README keeps a pointer to it — the from-source run (its pinned
 // markers are the survival evidence, the full intactness is review's diff
 // judgment). The macOS page that recorded the removed native path left in
 // polyforge#300.
-func TestW254QuickstartsMovedIntact(t *testing.T) {
+func TestDocSetQuickstartsMovedIntact(t *testing.T) {
 	dev := w254Norm(w254Page(t, "docs/quickstart-developers.md"))
 	var missing []string
 	for _, marker := range []string{
@@ -442,7 +442,7 @@ const (
 
 // w254UpgradeSectionRe matches the heading every section appended to
 // docs/upgrade.md opens with: `## v` and the version's first digit (the
-// version itself is TestPF123's bar).
+// version itself is the upgrade section version test's concern).
 var w254UpgradeSectionRe = regexp.MustCompile(`^## v[0-9]`)
 
 // w254UpgradeAppendOnly answers why raw is not docs/upgrade.md's frozen
@@ -482,7 +482,7 @@ func w254UpgradeAppendOnly(raw []byte) string {
 	return ""
 }
 
-// TestW254UpgradeAppendOnly: docs/upgrade.md — per-version upgrade
+// TestDocSetUpgradeAppendOnly: docs/upgrade.md — per-version upgrade
 // records, append-only history — keeps its frozen prefix byte-identical
 // and grows only by whole sections at its end, so appending a section
 // changes nothing here (polyforge#286 dev.31 replaced the whole file's
@@ -491,7 +491,7 @@ func w254UpgradeAppendOnly(raw []byte) string {
 // replaced once, by owner ruling, when the public line began, and has
 // been append-only from that section on. The file is only routed to, from
 // the install ops page and the README landing page.
-func TestW254UpgradeAppendOnly(t *testing.T) {
+func TestDocSetUpgradeAppendOnly(t *testing.T) {
 	// The file as a release assembles it: its fragments are sections too.
 	assembled, err := docfrag.Compose(w254Root(t), "docs/upgrade.md")
 	if err != nil {
@@ -509,12 +509,12 @@ func TestW254UpgradeAppendOnly(t *testing.T) {
 	}
 }
 
-// TestW254UpgradeAppendOnlyShapes: the check over in-memory copies of the
+// TestDocSetUpgradeAppendOnlyShapes: the check over in-memory copies of the
 // file's frozen prefix — one or two sections appended pass; a rewritten
 // old byte, a section inserted mid-file, a deleted section, text added to
 // the last section without a heading, a blank-only tail and a `## `
 // heading without a version past the prefix fail.
-func TestW254UpgradeAppendOnlyShapes(t *testing.T) {
+func TestDocSetUpgradeAppendOnlyShapes(t *testing.T) {
 	raw := w254Read(t, "docs/upgrade.md")
 	if len(raw) < w254UpgradePrefixLen {
 		t.Fatalf("docs/upgrade.md is shorter than its frozen %d-byte prefix", w254UpgradePrefixLen)
@@ -553,11 +553,11 @@ func TestW254UpgradeAppendOnlyShapes(t *testing.T) {
 	}
 }
 
-// TestW254ContributingGuide: the contributor guide lives under docs/,
+// TestDocSetContributingGuide: the contributor guide lives under docs/,
 // references AGENTS.md as the sole binding rule list (restating no
 // rule), and exactly one pointer line is appended to the end of
 // AGENTS.md pointing back at the guide.
-func TestW254ContributingGuide(t *testing.T) {
+func TestDocSetContributingGuide(t *testing.T) {
 	guide := w254Norm(w254Page(t, "docs/contributing.md"))
 	if !strings.Contains(guide, "AGENTS.md") {
 		t.Fatalf("docs/contributing.md must reference AGENTS.md as the sole binding rule list (the guide restates no rule); AGENTS.md is never named")
@@ -568,12 +568,12 @@ func TestW254ContributingGuide(t *testing.T) {
 	}
 }
 
-// TestW254SkillSedimentationPointer: skills/polyforge/SKILL.md gains
+// TestDocSetSkillSedimentationPointer: skills/polyforge/SKILL.md gains
 // exactly one pointer line for sedimentation — when the user repeatedly
 // walks the same flow, the agent is directed to read the docs'
 // bundle-authoring chapter and propose sedimenting the flow into a
 // custom bundle.
-func TestW254SkillSedimentationPointer(t *testing.T) {
+func TestDocSetSkillSedimentationPointer(t *testing.T) {
 	skill := w254Norm(w254Read(t, "skills/polyforge/SKILL.md"))
 	if !strings.Contains(skill, "docs/bundles.md") {
 		t.Fatalf("skills/polyforge/SKILL.md must carry the sedimentation pointer — directing the agent to the docs' bundle-authoring chapter (docs/bundles.md) to propose sedimenting a repeatedly-walked flow into a custom bundle; no pointer to the chapter exists")
@@ -583,12 +583,12 @@ func TestW254SkillSedimentationPointer(t *testing.T) {
 	}
 }
 
-// TestW254ReferencePages: the reference set exists — commands (indexing
+// TestDocSetReferencePages: the reference set exists — commands (indexing
 // the authorities: `pf help` and the skill verbs, no second flag table),
 // config (covering the real config surface: cli.toml, .polyforge.yaml,
 // the workspace and daemon tables, models and memory_policy), UDS
 // routes, failure codes, release/build-test.
-func TestW254ReferencePages(t *testing.T) {
+func TestDocSetReferencePages(t *testing.T) {
 	for _, p := range []string{
 		"docs/reference/commands.md", "docs/reference/config.md",
 		"docs/reference/uds-routes.md", "docs/reference/failure-codes.md",
@@ -633,10 +633,10 @@ func TestW254ReferencePages(t *testing.T) {
 // may carry one.
 var w254PrivateIPRe = regexp.MustCompile(`\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})\b`)
 
-// TestW254NewDocsClean: every new/moved page (and the README landing
+// TestDocSetNewDocsClean: every new/moved page (and the README landing
 // page) is English-only, and no example carries an internal identifier
 // (a private-network IP literal; the public tree stays clean).
-func TestW254NewDocsClean(t *testing.T) {
+func TestDocSetNewDocsClean(t *testing.T) {
 	for _, p := range append(append([]string{"README.md"}, w254Pages...), "docs/user-guide.md") {
 		body := w254Page(t, p)
 		nonASCII, total := 0, 0
@@ -662,12 +662,12 @@ func TestW254NewDocsClean(t *testing.T) {
 	}
 }
 
-// TestW254InTreePointersFollowMoves: the in-tree surfaces that pointed
+// TestDocSetInTreePointersFollowMoves: the in-tree surfaces that pointed
 // at the moved README sections point at the new locations — the CLI's
 // extension-point strings (`pf help extensions` names docs/extending.md),
 // the skill's extensions fragment, the lanes' README.md daemon-flag
 // pointer, and the design reference's contributing pointer.
-func TestW254InTreePointersFollowMoves(t *testing.T) {
+func TestDocSetInTreePointersFollowMoves(t *testing.T) {
 	root := w254Root(t)
 	var stale []string
 	if cli := w254Read(t, "apps/pf/src/kernel/command.ts"); !strings.Contains(cli, "docs/extending.md") {

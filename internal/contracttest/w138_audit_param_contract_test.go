@@ -20,14 +20,14 @@ package test
 // Red on the base tree: neither lane declares the parameter — the first
 // yaml assertion fails.
 //
-// Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestW138AuditParamLanes$' -count=1 -v
+// Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestAuditParamLanes$' -count=1 -v
 
 import (
 	"strings"
 	"testing"
 )
 
-func TestW138AuditParamLanes(t *testing.T) {
+func TestAuditParamLanes(t *testing.T) {
 	t.Run("the lanes declare audit, default on beside image", func(t *testing.T) {
 		for _, lane := range []struct{ name, rel, step string }{
 			{"develop", "workflows/develop/workflow.yaml", "verification"},
@@ -54,7 +54,7 @@ func TestW138AuditParamLanes(t *testing.T) {
 	})
 }
 
-// TestW138AuditParamDocs pins AC4's documents and the skills' routing of the
+// TestAuditParamDocs pins AC4's documents and the skills' routing of the
 // fixed mark: the parameter is documented where the image parameter of
 // polyforge#64 is (config.md's params section, the two lanes' READMEs and
 // commands.md's verify.py / gate.py sections), stating the values, the
@@ -62,7 +62,7 @@ func TestW138AuditParamLanes(t *testing.T) {
 // repository's own; and the two skills route pf-audit-param-invalid like
 // pf-verify-image-missing — blocked at once, no retry (a misconfigured
 // parameter is a person's fix, not a retry's).
-func TestW138AuditParamDocs(t *testing.T) {
+func TestAuditParamDocs(t *testing.T) {
 	t.Run("config.md documents the audit parameter beside image", func(t *testing.T) {
 		flat := w68Flat(t, "docs/reference/config.md")
 		for _, marker := range []string{

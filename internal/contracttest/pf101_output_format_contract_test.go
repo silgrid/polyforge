@@ -35,7 +35,7 @@ import (
 	"testing"
 )
 
-func TestPF101OutputFormatSkillContract(t *testing.T) {
+func TestOutputFormatSkillDocumentsRendering(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(v1Root(t), filepath.Join("skills", "output-format", "SKILL.md")))
 	if err != nil {
 		t.Fatalf("skills/output-format/SKILL.md: %v", err)

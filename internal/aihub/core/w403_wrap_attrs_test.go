@@ -23,7 +23,7 @@ func landedHandoff(pr string) map[string]any {
 		"merge_commits": map[string]any{"app": []any{merge}}}
 }
 
-func TestW403WrappedEndMergesAttrs(t *testing.T) {
+func TestWrappedEndMergesAttrs(t *testing.T) {
 	env, m := sessionEnv(t)
 	secret := "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d"
 	id := mustCreateExecWI(t, env, "publish goal", map[string]any{"assignee": "u_1"}, "")
