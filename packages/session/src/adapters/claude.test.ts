@@ -7,7 +7,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as pause } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
-import { agentEvent } from '../../../contract/src/wire/client/wire.ts';
+import { agentEvent } from '@polyforge/contract';
 import { claude } from './fixtures/claude-adapter.ts';
 import { DeliveryRefused } from './types.ts';
 import type { Runtime, RuntimeInput } from './types.ts';
@@ -892,7 +892,7 @@ test('a turn Claude starts by itself after background work ended runs as a works
   await s.close();
 });
 
-test('only the main session\'s background work is reported; an agent waiting on its own work has not ended; an end comes once (#328)', testOptions, async t => {
+test('only the main session\'s background work is reported; an agent waiting on its own work has not ended; an end comes once', testOptions, async t => {
   const s = await (await environment(t)).launch();
   await s.runtime.prompt('background noise');
   await s.event('agent_settled');
@@ -944,7 +944,7 @@ test('a background agent waiting on its own background commands says so, with ea
   await s.close();
 });
 
-test('a compaction leaves a notice row where a round of the turn starts (#328)', testOptions, async t => {
+test('a compaction leaves a notice row where a round of the turn starts', testOptions, async t => {
   const s = await (await environment(t)).launch();
   await s.runtime.prompt('compact boundary');
   await s.event('agent_settled');

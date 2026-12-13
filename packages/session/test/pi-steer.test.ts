@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { sse } from '../../contract/src/wire/client/wire.ts';
+import { sse } from '@polyforge/contract';
 import { createPiAdapter } from '../src/adapters/pi.ts';
 import type { PiExtensions } from '../src/pi-extensions.ts';
 import { piBackgroundTask } from '../src/pi-extensions.ts';

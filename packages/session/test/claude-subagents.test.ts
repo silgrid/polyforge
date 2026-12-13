@@ -13,8 +13,7 @@ import { after, test } from 'node:test';
 import type { Catalog } from '../../contract/src/index.ts';
 import { claude } from '../src/adapters/fixtures/claude-adapter.ts';
 import { claudeSubagentArgs, claudeSubagentsFile, readClaudeSubagents } from '../src/adapters/claude-subagents.ts';
-import { claudeCandidate, resolveClaudeModel } from '../../settings/src/claude-subagent-settings.ts';
-import { createSubagentSettings } from '../../settings/src/subagent-settings.ts';
+import { claudeCandidate, resolveClaudeModel, createSubagentSettings } from '@polyforge/settings/service';
 import { settingsStation } from '../../settings/test/settings-station.ts';
 
 const noop = () => {};

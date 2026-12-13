@@ -11,7 +11,7 @@ import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Adapter } from '../src/adapters/types.ts';
 import { ClaudeAccount } from '../src/claude-account.ts';
-import { readConfig } from '../../settings/src/config.ts';
+import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../../../apps/station/src/station.ts';
 import { later } from '../../../apps/station/test/fixtures/teardown.ts';
 

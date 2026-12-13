@@ -14,7 +14,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { subagentWorktree } from '../../contract/src/index.ts';
-import { agentEvent, backgroundTask as pageTask, historyTool, subagentWorktreeState } from '../../contract/src/wire/client/wire.ts';
+import { agentEvent, backgroundTask as pageTask, historyTool, subagentWorktreeState } from '@polyforge/contract';
 import type { Adapter, RuntimeInput } from '../src/adapters/types.ts';
 import { createPiAdapter } from '../src/adapters/pi.ts';
 import { SessionHost } from '../src/host.ts';

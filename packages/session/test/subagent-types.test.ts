@@ -16,10 +16,9 @@ import type { Catalog } from '../../contract/src/index.ts';
 import { claude } from '../src/adapters/fixtures/claude-adapter.ts';
 import { claudeAgentsFile, claudeSubagentArgs, readClaudeSubagents } from '../src/adapters/claude-subagents.ts';
 import type { Adapter } from '../src/adapters/types.ts';
-import { readConfig } from '../../settings/src/config.ts';
+import { readConfig, createSubagentSettings } from '@polyforge/settings/service';
 import { HttpError } from '../../../apps/station/src/http.ts';
 import { createStation } from '../../../apps/station/src/station.ts';
-import { createSubagentSettings } from '../../settings/src/subagent-settings.ts';
 import { settingsStation } from '../../settings/test/settings-station.ts';
 
 const noop = () => {};

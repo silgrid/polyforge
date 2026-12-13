@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { pi } from '../src/adapters/pi.ts';
 import { claude } from '../src/adapters/fixtures/claude-adapter.ts';
-import { readConfig } from '../../settings/src/config.ts';
+import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../../../apps/station/src/station.ts';
 
 async function fixture(t: TestContext) {

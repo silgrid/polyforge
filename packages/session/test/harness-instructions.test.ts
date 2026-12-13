@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { createClaudeAdapter } from '../src/adapters/claude.ts';
 import { pi } from '../src/adapters/pi.ts';
-import { readConfig } from '../../settings/src/config.ts';
+import { readConfig } from '@polyforge/settings/service';
 import { createHarnessInstructions } from '../src/harness-instructions.ts';
 import { HttpError } from '../../../apps/station/src/http.ts';
 import { createStation } from '../../../apps/station/src/station.ts';

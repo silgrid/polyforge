@@ -1,7 +1,8 @@
 import { backgroundId, subagentWorktree, waitingTaskLimit } from '../../contract/src/index.ts';
 import type { BackgroundTask, SubagentRun, SubagentTool, ToolArgs, ToolDiff, WaitingTask } from '../../contract/src/index.ts';
-import { record } from '../../../apps/station/src/http.ts';
-import type { Data } from '../../../apps/station/src/http.ts';
+import { object as record } from '@polyforge/contract';
+
+type Data = Record<string, unknown>;
 
 // Display-only projections of tool calls (their shapes: @polyforge/contract session-tools.ts). Each field has a byte
 // budget for its JSON encoding, in the style of toolResultText; the native transcript keeps the rest.

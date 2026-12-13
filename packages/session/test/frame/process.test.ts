@@ -93,7 +93,7 @@ test('the stderr copy keeps its last bytes (or the first, head mode) and mirrors
   assert.equal(head.stderrTail, 'A'.repeat(10));
 });
 
-test('the exit is reported while a grandchild still holds the pipes (Go #92, TestExitWatcherReportsExitWhileGrandchildHoldsPipes)', T, async t => {
+test('the exit is reported while a grandchild still holds the pipes', T, async t => {
   // the harness leaves a descendant holding stdout and stderr open, then exits
   const child = node(t, `
     require('node:child_process').spawn('sleep', ['30'], { stdio: ['ignore', 'inherit', 'inherit'] });
