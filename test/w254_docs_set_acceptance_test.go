@@ -9,7 +9,7 @@ package test
 // sections appended at its end, and is only routed to;
 // the unattended-mode documentation states the behavior the code
 // actually has; and the in-tree pointers (cli.go strings, skill verbs,
-// the lanes' README.md narratives, the design reference) follow the moves.
+// the lanes' LANE.md narratives, the design reference) follow the moves.
 // Authored against the spec alone, BEFORE the pages exist: every
 // assertion below is red on the pre-implementation tree (the pages are
 // absent, README still carries the moved sections, the pointers still
@@ -34,6 +34,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -665,10 +666,9 @@ func TestDocSetNewDocsClean(t *testing.T) {
 // TestDocSetInTreePointersFollowMoves: the in-tree surfaces that pointed
 // at the moved README sections point at the new locations — the CLI's
 // extension-point strings (`pf help extensions` names docs/extending.md),
-// the skill's extensions fragment, the lanes' README.md daemon-flag
-// pointer, and the design reference's contributing pointer.
+// the skill's extensions fragment, the lanes' budget references,
+// and the design reference's contributing pointer.
 func TestDocSetInTreePointersFollowMoves(t *testing.T) {
-	root := w254Root(t)
 	var stale []string
 	if cli := w254Read(t, "apps/pf/src/kernel/command.ts"); !strings.Contains(cli, "docs/extending.md") {
 		stale = append(stale, "apps/pf/src/kernel/command.ts's extension-point pointer strings still name no docs/extending.md location")
@@ -676,13 +676,13 @@ func TestDocSetInTreePointersFollowMoves(t *testing.T) {
 	if ext := w254Read(t, "skills/polyforge/verbs/extensions.md"); !strings.Contains(ext, "docs/extending.md") {
 		stale = append(stale, "skills/polyforge/verbs/extensions.md points at no docs/extending.md location")
 	}
-	lanes, err := filepath.Glob(filepath.Join(root, "workflows", "*", "README.md"))
-	if err != nil || len(lanes) == 0 {
-		t.Fatalf("glob workflows/*/README.md: %v (%d lanes)", err, len(lanes))
+	lanes, err := fs.Glob(os.DirFS(w254Root(t)), "workflows/*/LANE.md")
+	if err != nil || len(lanes) != 6 {
+		t.Fatalf("glob workflows/*/LANE.md: %v (%d lanes, want 6)", err, len(lanes))
 	}
 	for _, lane := range lanes {
-		if body, err := os.ReadFile(lane); err == nil && strings.Contains(string(body), "README, `pf daemon` flags") {
-			stale = append(stale, filepath.Join("workflows", filepath.Base(filepath.Dir(lane)), "README.md")+" still points its daemon-flag budget at README")
+		if strings.Contains(w254Page(t, lane), "README, `pf daemon` flags") {
+			stale = append(stale, lane+" still points its daemon-flag budget at README")
 		}
 	}
 	if ref := w254Read(t, "docs/design/polyforge-vnext/reference.md"); !strings.Contains(ref, "docs/contributing.md") {
