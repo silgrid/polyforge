@@ -98,9 +98,10 @@ export async function reply(services: StationServices, scope: { hub: string; pro
   await services.mailbox.for({ kind: 'user' }, scope).ack('owner', id, text);
   const wi = mail?.ref?.wi;
   if (wi && text) {
-    const { guard, tools } = services.hub(scope.hub);
+    const { guard, tools, activityRows } = services.hub(scope.hub);
     const run = guard.list().find(run => run.wi === wi && run.lane.project === scope.project);
-    if (run?.awaiting === 'owner' && !ownerPaused(guard, run)) await tools.resume(wi);
+    // A reply delivers the words but cannot reclaim a released ticket.
+    if (run?.awaiting === 'owner' && !ownerPaused(guard, run) && activityRows().some(row => row.wi === wi)) await tools.resume(wi);
   }
 }
 export const executionRoutes = [
@@ -137,16 +138,21 @@ export const executionRoutes = [
     return body.resume ? { resumed: true, work_item_id: result.work_item_id, deferred: true } : result;
   }),
   route(socket.postJobsAdopt, ({ c, req, body }) => c.claims.adopt(req.params.wi, String(body.bundle))),
-  ticket(socket.postJobsAnswer, async ({ c, services, body }, wi) => {
+  ticket(socket.postJobsAnswer, async ({ c, services, body, req }, wi) => {
     const run = c.guard.get(wi);
     if (typeof body.answer_text !== 'string' || Object.keys(body).some(k => !['answer_text', 'answered_by', 'wake', 'origin'].includes(k))) throw bad('Expected answer_text');
     if (typeof body.answered_by !== 'string' || !body.answered_by.trim()) throw bad('Expected answered_by');
-    if (ownerPaused(c.guard, run)) {
+    const released = run.awaiting === 'owner' && !c.claims.sessionID(wi);
+    if (released) {
+      if (!body.wake) return { status: 'parked', at: '', kind: '', step: run.step, spawn_n: run.round, delivered: false, park: 'parked', wake: 'parked' };
+      if (body.wake !== 'parked') throw new PfError('DAEMON-409', 'Expected a parked work item');
+      await c.reclaim(wi, req.identity, req.signal);
+    } else if (ownerPaused(c.guard, run)) {
       if (!body.wake) return { status: 'parked', at: '', kind: '', step: run.step, spawn_n: run.round, delivered: false, park: 'paused', wake: 'paused' };
       if (body.wake !== 'paused' || !await c.mayAttach(wi)) throw new PfError('DAEMON-409', 'The paused session has not been released for resume');
     }
     const ack = await services.mailbox.answer({ hub: c.hub, project: run.lane.project }, run, body.answer_text, body.answered_by);
-    if (run.status === 'needs_owner') await c.tools.resume(wi);
+    if (run.status === 'needs_owner' && !released) await c.tools.resume(wi);
     return ack;
   }),
   ticket(socket.postJobsCancel, async ({ c }, wi) => {
@@ -165,6 +171,7 @@ export const executionRoutes = [
       return { resumed: true, work_item_id: wi, outcome: 'session_attached' };
     }
     const run = c.guard.get(wi);
+    if (run.awaiting === 'owner' && !c.claims.sessionID(wi)) throw new PfError('DAEMON-409', 'A parked work item requires a new claim');
     if (ownerPaused(c.guard, run) && !await c.mayAttach(wi)) throw new PfError('DAEMON-409', 'The paused session has not been released for resume');
     if (run.status === 'needs_owner') await c.tools.resume(wi);
     return { resumed: run.status === 'needs_owner', work_item_id: wi, outcome: run.status === 'active' ? 'already_live' : run.status === 'needs_owner' ? 'attached' : 'closed' };
