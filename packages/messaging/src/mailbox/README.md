@@ -34,8 +34,10 @@ box is local, e.g. `owner`; its message carries `from: 'butler:red/demo@east'`.
 
 Call `await service.poll(scope)` on the station's polling tick. It makes no AIHub
 calls without another registered machine in the same hub/project. Sends reuse the
-`agents:<project>` group or create it with project contacts; as with all AIHub groups,
-creation needs another human member. The 4096-byte limit applies to the entire JSON
+`agents:<project>` group or create it with project contacts. If the caller is the
+project's only human, AIHub permits this group to start with just that caller, so
+another station can reply without inviting an unrelated user. Ordinary groups still
+require another human. The 4096-byte limit applies to the entire JSON
 body. A poll reads forward without moving any human read cursor. After restart it
 can reread history: local message ids suppress repeated arrivals. A failed poll can
 be retried on the next tick. These are ordinary group messages, visible to members;
