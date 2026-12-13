@@ -101,7 +101,8 @@ export class CliContext {
 
   // Doctor reports bad configuration itself; local lane validation need not read it at all.
   get config(): ConfigDocument {
-    return this.#config ??= configFile(this.configPath).read();
+    // The station must report project policy failures on the affected operation, not every CLI call.
+    return this.#config ??= configFile(this.configPath).routing();
   }
 
   get host() {

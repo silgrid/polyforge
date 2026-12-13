@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { configFile } from '@polyforge/settings';
@@ -36,6 +37,26 @@ test('one config routes the index and the selected project to the same socket an
   assert.equal(sent.headers.authorization, undefined);
   assert.deepEqual(JSON.parse(sent.body), { origin: { owner: 'user-blue' } });
   assert.ok(!JSON.stringify([st.seen, r]).includes('test-only'));
+});
+
+test('project policy errors reach the station while a broken hub mapping refuses before dispatch', async t => {
+  const st = await fakeStation(() => ({ status: 414, body: '{"code":"DAEMON-414","detail":"bad project policy"}' }));
+  t.after(() => st.close());
+  const { path, file, ws } = await configured(st.sock);
+  await file.update(ws, { project: { app: { hub: 'blue', models: ['pi:valid'] } } }, file.read(ws));
+  const original = readFileSync(path, 'utf8');
+  const invoke = () => runPf(['--json', '--config', path, '--profile', 'blue', 'resume', 'app#1'], {});
+  writeFileSync(path, original.replace('pi:valid', 'invalid'));
+  assert.throws(() => file.read(), /models/);
+  const policy = await invoke();
+  assert.equal(policy.code, 1);
+  assert.deepEqual(JSON.parse(policy.stderr), { code: 'DAEMON-414', detail: 'bad project policy' });
+  assert.equal(st.seen[0]!.headers['x-pf-profile'], 'blue');
+  writeFileSync(path, original.replace(/hub\s*=\s*"blue"/, 'hub = "missing"'));
+  const mapping = await invoke();
+  assert.equal(mapping.code, 1);
+  assert.match(mapping.stderr, /unknown hub/);
+  assert.equal(st.seen.length, 1);
 });
 
 test('explicit socket, hub and nominal user override their environment and configured values', async t => {

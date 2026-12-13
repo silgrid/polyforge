@@ -32,7 +32,7 @@ test('run: the station socket missing → the DAEMON-410 envelope under --json, 
   // --profile skips the index: the /aihub proxy's own dial failure is the DAEMON-410
   const p = await runPf(['--profile', 'alpha', 'cancel', 'wi_x'], { PF_DAEMON_SOCKET: '/nonexistent/polyforge.sock' }, { table: probeTable });
   assert.equal(p.code, 1);
-  assert.equal(p.stderr, "pf: DAEMON-410: the daemon does not answer (dial unix /nonexistent/polyforge.sock: connect: no such file or directory): AIHub business goes through the daemon's Cell connection and never dials a Hub directly — start the station (the host's service manager runs it); local commands (pf config, pf doctor, pf init) work without it\n");
+  assert.equal(p.stderr, "pf: DAEMON-410: the daemon does not answer (dial unix /nonexistent/polyforge.sock: connect: no such file or directory): AIHub business goes through the daemon's Cell connection and never dials a Hub directly — start the station (the host's service manager runs it); pf doctor works without it\n");
 });
 
 test('run: inside a step every data/management verb, doctor, and --profile are refused before any wire call', { timeout: 10_000 }, async () => {

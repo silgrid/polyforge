@@ -68,11 +68,14 @@ test('run: an in-process invocation reads the HOME, XDG and socket env it is giv
   const socks = await Promise.all([join(sentinel, '.local', 'share', 'polyforge', 'daemon.sock'), join(sentinel, 'data', 'daemon.sock'), join(sentinel, 'pf.sock')].map(listener));
   fs.mkdirSync(join(good, '.config', 'polyforge'), { recursive: true });
   fs.mkdirSync(join(good, 'ws'));
-  const file = configFile(join(good, '.config', 'polyforge', 'config.toml'));
+  const path = join(good, '.config', 'polyforge', 'config.toml');
+  const file = configFile(path);
   const hub = { hub: 'blue' };
   const ws = { workspace: join(good, 'ws') };
   await file.update(hub, { server: 'http://127.0.0.1:9' }, file.read(hub));
   await file.update(ws, { name: 'test', project: { alpha: hub } }, file.read(ws));
+  // The writer canonicalizes keys; exercise home expansion on an operator-edited file.
+  fs.writeFileSync(path, fs.readFileSync(path, 'utf8').replaceAll(ws.workspace, '~/ws'));
   const env = { PATH: process.env.PATH ?? '', HOME: good };
 
   const saved = { ...process.env };
