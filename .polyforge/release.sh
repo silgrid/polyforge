@@ -1294,7 +1294,7 @@ elif [ -n "$PREVTAG" ]; then
     die "refusing to release: LANE_FORMAT is $V_HEAD, the previous release $PREVTAG has $V_PREV - it moves at most once per release, by one (to $V_NEXT, with every entry of $CONTRACT_PENDING written into its docs/upgrade.md section and the list emptied); fix it in a PR, merge it, then release again; nothing built or published, $NOCLAIM"
   fi
   if [ "$P" -gt 0 ] && [ "$V_HEAD" -eq "$V_PREV" ]; then
-    die "refusing to release: $P incompatible workflow-contract change(s) registered in $CONTRACT_PENDING, but LANE_FORMAT is still $V_PREV (as in $PREVTAG) - in one PR bump LANE_FORMAT to $V_NEXT: add an upgrade section carrying every entry and the drain, move every built-in lane's format: line, and empty the list (keep its explanation); merge it, then release again; nothing built or published, $NOCLAIM"
+    die "refusing to release: $P incompatible workflow-contract change(s) registered in $CONTRACT_PENDING, but LANE_FORMAT is still $V_PREV (as in $PREVTAG) - in one PR bump LANE_FORMAT to $V_NEXT: add a docs/upgrade.md section carrying every entry and the drain, move every built-in lane's format: line, and empty the list (keep its explanation); merge it, then release again; nothing built or published, $NOCLAIM"
   fi
   if [ "$P" -gt 0 ]; then
     die "refusing to release: LANE_FORMAT is bumped to $V_HEAD, but $CONTRACT_PENDING still holds $P entr$([ "$P" -eq 1 ] && echo y || echo ies) - write them into this bump's docs/upgrade.md section and empty the list (keep its explanation) in a PR, merge it, then release again; nothing built or published, $NOCLAIM"
