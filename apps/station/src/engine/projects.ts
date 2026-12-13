@@ -1,7 +1,9 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { sameModel } from '@polyforge/contract';
+import { topics } from '@polyforge/events';
 import { candidatePicks, contentFactsOf, projectButler, type Guard } from '@polyforge/execution';
+import { AihubError } from '@polyforge/hub';
 import type { HubEngine } from '@polyforge/hub/host';
 import type { TokenRegistry } from '@polyforge/identity';
 import { errorText, PfError } from '@polyforge/kernel';
@@ -19,6 +21,20 @@ export function projectDrivers(c: HubEngine, station: StationServices, guard: Gu
   const { profile: hub, hub: client } = c;
   const machine = c.cfg.machineID;
   const rows = new Map<string, ReturnType<typeof create>>();
+  // A session restart or project settings change doesn't lift a refusal on this hub connection.
+  const denied = new Set<string>();
+  async function ready(project: string, machine: string) {
+    if (denied.has(project)) return [];
+    try {
+      return await client.readyItems(project, machine, contentFactsOf);
+    } catch (error) {
+      if (!(error instanceof AihubError) || ![401, 403, 404].includes(error.httpStatus)) throw error;
+      denied.add(project);
+      bus.publish(topics.hub(hub), 'queue_fetch_denied', { project, class: 'authorization' });
+      log(`${hub}/${project}: queue_fetch_denied (${error.code})`);
+      return [];
+    }
+  }
   const primary = async () => JSON.parse(String(await client.me())).primary_machine_id;
   let closed = false;
   function create(project: string, cwd: string, config: Partial<ProjectSettings>) {
@@ -111,7 +127,7 @@ export function projectDrivers(c: HubEngine, station: StationServices, guard: Gu
     const driver = projectButler({ ...scope, machine, root, bus, guard, settings: config.butler, handbook: source.handbook,
       projectHandbook: async () => (await station.handbook?.read(pair))?.text,
       mailbox: { address: butlerAddress(scope), box: mailbox.for({ kind: 'butler' }, scope) },
-      queue: { ready: (p, m) => client.readyItems(p, m, contentFactsOf) }, capabilities: () => c.capabilities.facts(cwd),
+      queue: { ready }, capabilities: () => c.capabilities.facts(cwd),
       filing: { primary, count: async ([cmd, ...args]) => (await promisify(execFile)(cmd, args, { cwd, signal: abort.signal })).stdout,
         async createReady({ project, lane, goal, idem }) {
           if (!readyLanes(cwd).includes(lane) || await primary() !== machine) throw new PfError('AUTH-403', 'Cannot file ready');
