@@ -190,7 +190,12 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     for (const wi of claims.pending()) {
       if (guard.list().some(run => run.wi === wi)) continue;
       void tools.call({ kind: 'user' }, '/run/start', { wi }, controller.signal).then(() => {
-        projects.rows.get(guard.get(wi).lane.project)?.driver.watch(wi);
+        const run = guard.get(wi);
+        const driver = projects.rows.get(run.lane.project)?.driver;
+        if (!driver || run.status !== 'active') return;
+        driver.watch(wi);
+        // This asynchronous claim may have missed the project's startup snapshot.
+        if (run.awaiting === 'butler') bus.publish(`run/${hub}/${wi}`, 'run.recovered', { wi, seq: run.seq });
       }).catch(error => log(errorText(error)));
     }
     await manual.load();
