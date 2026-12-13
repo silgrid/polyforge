@@ -12,7 +12,7 @@ import { hostUnavailableText, TimedOut, untouched } from './http-outcome.ts';
 import type { Method } from './http-outcome.ts';
 import { trackedFetch } from './page-debug.ts';
 import { pageFetch } from './requests/page-fetch.ts';
-import { isRecord, record } from '@polyforge/contract';
+import { isRecord, randomUuid, record, type CallRequest } from '@polyforge/contract';
 
 export const renewalText = {
   title: '登录已过期，请重新输入主机密钥',
@@ -394,3 +394,16 @@ const pageRequests: Pick<ConnectionLink, 'down' | 'up'> = {
 
 /** The page's JSON request to its own host (hostJsonFrom with fetchWithLogin); the connection bar hears whether it answered. */
 export const hostJson = hostJsonFrom(fetchWithLogin, pageRequests);
+
+/** Scene operations have already been expanded by the contract client and are not in production OPS. */
+export async function sceneRequest({ face, method, path, body, signal }: CallRequest): Promise<unknown> {
+  if (face !== 'http') throw new TypeError('页面只支持 HTTP 操作。');
+  const headers = new Headers();
+  if (body !== undefined) headers.set('content-type', 'application/json');
+  if (method !== 'GET') headers.set('idempotency-key', randomUuid());
+  const response = await authenticated(path, { method, signal, headers, body: JSON.stringify(body),
+    credentials: 'same-origin', redirect: 'error', cache: 'no-store' });
+  const value: unknown = await response.json();
+  if (!response.ok) throw new Error(nonempty(record(value).error) ?? hostText.failed(response.status));
+  return value;
+}

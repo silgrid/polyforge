@@ -55,7 +55,7 @@
     "@polyforge/settings": "0.0.0",
     "@polyforge/host": "0.0.0",
     "@polyforge/station": "0.3.0",
-    "@polyforge/ui": "0.0.0"
+    "@polyforge/messaging": "0.0.0"
   },
   "build": {
     "appId": "dev.polyforge.client",

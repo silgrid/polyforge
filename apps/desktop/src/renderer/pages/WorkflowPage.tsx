@@ -1,9 +1,12 @@
 import { useMemo } from 'react';
-import type { LaneClient } from '@polyforge/contract';
+import { laneClient, type LaneClient } from '@polyforge/contract';
+import { sceneRequest } from '@polyforge/ui/kit/browser';
 import { WorkflowEditor } from '@polyforge/ui';
 import { ScopePicker, ScopeState, useScope, type ScopeActions } from '@polyforge/ui/kit/components';
 
 export type LaneClients = (scope: { workspace: string; hub: string; project: string }) => LaneClient;
+
+export const pageLanes: LaneClients = scope => laneClient(sceneRequest, scope);
 
 export function WorkflowPage({ lanes, initialWorkspace, revision, ...actions }: ScopeActions & {
   lanes: LaneClients; initialWorkspace?: string; revision?: number;

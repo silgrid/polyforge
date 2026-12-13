@@ -1,5 +1,6 @@
 import { useState, type ComponentProps, type ReactNode } from 'react';
-import { client, errorText, type CallRequest, type LaneHeader, type Operation, type Session } from '@polyforge/contract';
+import { client, errorText, ownerInbox, type CallRequest, type LaneHeader, type Session } from '@polyforge/contract';
+import { sceneRequest } from '../kit/host-login.ts';
 import { LaneGraph } from '../workflow/index.ts';
 import { topics } from '@polyforge/events';
 import { useTopic } from '../kit/index.ts';
@@ -57,22 +58,22 @@ export function ButlerConversation({ scope, read, render }: {
 export function useRunningJobs(enabled: boolean, read: (signal: AbortSignal) => Promise<void>, revision: number) {
   useTopic(enabled ? topics.host : undefined, read, [revision]);
 }
-export function ProjectButlers({ inbox, send, ack, onCount, ...panel }: Omit<ButlerProps, 'messages'> & {
-  inbox: Operation; send: (request: CallRequest) => Promise<Question[]>; onCount?: (count: number) => void;
+export function ProjectButlers({ send = sceneRequest, onCount, ...panel }: Omit<ButlerProps, 'messages' | 'ack'> & {
+  send?: (request: CallRequest) => Promise<unknown>; onCount?: (count: number) => void;
 }) {
+  const call = client(send);
   const [messages, set] = useState<Question[]>([]);
   const [error, report] = useState('');
   const [revision, refresh] = useState(0);
   useTopic(topics.mailbox('owner'), async signal => {
     try {
-      if (inbox.face !== 'http') throw new Error('页面需要 HTTP 信箱操作。');
-      const unread = await client(send)(inbox, { query: 'for=owner&unread=true', signal });
+      const unread = await call(ownerInbox.list, { query: 'for=owner&unread=true', signal }) as Question[];
       if (!signal.aborted) { set(unread); onCount?.(unread.filter(item => !item.read).length); report(''); }
     } catch (reason) { if (!signal.aborted) report(errorText(reason)); }
   }, [revision]);
   return <>{error && <p role="alert">{error}</p>}
     <ButlerPanel {...panel} messages={messages} ack={async (id, reply) => {
-      await ack(id, reply);
+      await call(ownerInbox.ack, { body: { id, reply } });
       refresh(n => n + 1);
     }} />
   </>;
