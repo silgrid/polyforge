@@ -29,7 +29,9 @@ try {
   renameSync(join(stage, 'linux-unpacked'), app);
   rmSync(join(app, 'resources/default_app.asar'), { force: true });
   copyFileSync('assets/linux/256x256.png', join(app, `${name}.png`));
-  copyFileSync('assets/linux/polyforge-client.apparmor', join(app, `${name}.apparmor`));
+  const profile = join(app, `${name}.apparmor`);
+  copyFileSync('assets/linux/polyforge-client.apparmor', profile);
+  chmodSync(profile, 0o644);
   copyFileSync('assets/linux/launch.sh', join(app, 'launch.sh'));
   chmodSync(join(app, 'launch.sh'), 0o755);
   // The desktop file and Exec parser both unescape backslashes before passing the command to sh.
