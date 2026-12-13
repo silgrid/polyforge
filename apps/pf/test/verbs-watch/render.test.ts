@@ -33,7 +33,7 @@ test('TestOnceNamesTheWIBySlug', T, () => {
   assert.match(formatOnce(snap, now, 8), /^step: {7}grill \(in_progress, running 4m12s\)$/m);
 });
 
-test('the step line names a running age only while the step runs (G9: "merge (done, running 2m18s)")', T, () => {
+test('the step line names a running age only while the step runs ("merge (done, running 2m18s)")', T, () => {
   const s = running('wi_1', 'merge');
   s.execution!.workflow_status = 'completed';
   s.execution!.steps!.merge!.status = 'done';

@@ -16,7 +16,7 @@ import { type FlagSet, type Writer } from '../../kernel/flag.ts';
 import { goQuote, padRunes } from '@polyforge/pf-core/gostd';
 import type { Op, RawJSON } from '../../kernel/op.ts';
 import { finishOrRaw } from '../../render/index.ts';
-import { overrideView, overrideWrite } from './daemon.ts';
+import { overrideView, overrideWrite } from '../../transport/daemon.ts';
 
 /** One `pf override` call: the view (no action) or exactly one action on one step. */
 export interface OverrideInput {

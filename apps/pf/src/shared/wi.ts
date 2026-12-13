@@ -6,10 +6,7 @@
 
 import type { api } from '../../../../packages/contract/index.ts';
 
-/** api.DisplayName: the slug, else the id. */
-export function displayName(slug: string | undefined | null, id: string | undefined | null): string {
-  return slug ? slug : (id ?? '');
-}
+export { displayName } from '@polyforge/workitem';
 
 /** api.LeaseProjection.State values (internal/common/api/landing_lock.go). */
 export const LeaseWaiting = 'waiting';

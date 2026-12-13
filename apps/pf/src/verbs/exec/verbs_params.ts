@@ -10,7 +10,7 @@ import type { Verb } from '../../kernel/command.ts';
 import { type Writer } from '../../kernel/flag.ts';
 import { goQuote, padRunes } from '@polyforge/pf-core/gostd';
 import { finishOrRaw } from '../../render/index.ts';
-import { paramsView } from './daemon.ts';
+import { paramsView } from '../../transport/daemon.ts';
 
 export const paramsVerb: Verb = {
   usage: 'pf params <id>',

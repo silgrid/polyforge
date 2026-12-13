@@ -16,15 +16,13 @@
 // The ops (watchOnce, watchTranscript, watchArtifact) are what the station
 // side calls directly (F1); the verb parses argv, calls them and renders.
 
-import { pathEscape, queryEscape, GoValues, trimSpace } from '@polyforge/pf-core/gostd';
+import { renderTranscript, watchOnce, watchTranscript, watchArtifact } from '../../shared/watch.ts';
 import { api, decode, ERROR_CODES, marshal, protocol } from '../../../../../packages/contract/index.ts';
 import { PfError, WrappedError } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import type { FlagSet } from '../../kernel/flag.ts';
-import type { Op, RawJSON } from '../../kernel/op.ts';
 import { out } from '../../render/index.ts';
-import { callEngine } from '../../transport/index.ts';
 import { fileNoteList } from '@polyforge/workitem';
 import { formatNotes, formatOnce } from './render.ts';
 
@@ -33,51 +31,6 @@ export const TranscriptDefaultLimit = 200;
 export const TranscriptMaxLimit = 1000;
 export const TranscriptDefaultMaxChars = 4000;
 export const TranscriptMaxMaxChars = 65536;
-/** protocol.TranscriptKindToolCall */
-const TranscriptKindToolCall = 'tool_call';
-
-// ---- ops -------------------------------------------------------------------
-
-/** watchOnce's input: the work item (id or <project>#<seq>) and the event cursor (0 = from the start). */
-export interface WatchOnceInput {
-  wi: string;
-  after: number | bigint;
-}
-
-/** One work item's authoritative state plus the events after the cursor (GET /jobs/{wi}/watch). */
-export const watchOnce: Op<WatchOnceInput, protocol.WatchSnapshot> = async (ctx, input) => {
-  const raw = await callEngine(ctx.engine, 'GET', `/jobs/${pathEscape(input.wi)}/watch`, { query: `after=${input.after}`, signal: ctx.signal });
-  try {
-    return decode(protocol.WatchSnapshot, raw.toString('utf8')) ?? ({} as protocol.WatchSnapshot);
-  } catch (e) {
-    throw new WrappedError('decode the watch snapshot: ', e);
-  }
-};
-
-/** A transcript page's selection (GET /jobs/{wi}/transcript): zero values are not sent (the station's defaults). */
-export interface TranscriptQuery {
-  wi: string;
-  step?: string;
-  round?: number | bigint;
-  spawn?: number | bigint;
-  after?: number | bigint;
-  limit?: number;
-  maxChars?: number;
-}
-
-/** One page of a step agent's conversation from the work item's capsule on this machine (polyforge#287): the station's answer as is. */
-export const watchTranscript: Op<TranscriptQuery, RawJSON> = async (ctx, q) => {
-  const v = new GoValues();
-  if ((q.step ?? '') !== '') v.set('step', q.step!);
-  for (const [key, n] of [['round', q.round], ['spawn', q.spawn], ['after', q.after], ['limit', q.limit], ['max_chars', q.maxChars]] as const) {
-    if (n !== undefined && BigInt(n) !== 0n) v.set(key, String(n));
-  }
-  return callEngine(ctx.engine, 'GET', `/jobs/${pathEscape(q.wi)}/transcript`, { query: v.encode(), signal: ctx.signal });
-};
-
-/** One capsule artifacts/<relpath> file through the station's chain (local holder or signed remote relay): the answer as is. */
-export const watchArtifact: Op<{ wi: string; path: string }, RawJSON> = async (ctx, input) =>
-  callEngine(ctx.engine, 'GET', `/jobs/${pathEscape(input.wi)}/artifact`, { query: 'path=' + queryEscape(input.path), signal: ctx.signal });
 
 // ---- the verb --------------------------------------------------------------
 
@@ -215,52 +168,4 @@ async function watchTranscriptVerb(cli: CliContext, fs: FlagSet, wi: string): Pr
     throw new WrappedError('watch: decode the transcript: ', e);
   }
   cli.stdout.write(renderTranscript(wi, ans));
-}
-
-/** One rendered entry's text bound (code points). */
-const transcriptLineMax = 160;
-
-const same = (a: number | bigint | undefined, b: number | bigint | undefined): boolean => BigInt(a ?? 0) === BigInt(b ?? 0);
-
-/**
- * renderTranscript: the selection, then one line per entry — seq, time,
- * role/kind, the tool, the first line of its text or input — and the
- * cursor of the next page.
- */
-export function renderTranscript(wi: string, ans: protocol.TranscriptAnswer): string {
-  const name = (ans.slug ?? '') !== '' ? ans.slug! : (ans.work_item ?? '');
-  const dispatches = ans.dispatches ?? [];
-  if (dispatches.length === 0) return `transcript: ${name} — no step has run in its capsule on this machine\n`;
-  const sel = ans.selection ?? ({ spawns: null } as protocol.TranscriptSelection);
-  const spawns = (sel.spawns ?? []).map((n) => {
-    let label = `#${n}`;
-    for (const d of dispatches) {
-      if (same(d.spawn, n) && d.running) label += ' (running)';
-      if (same(d.spawn, n) && d.missing) label += ' (no transcript)';
-    }
-    return label;
-  });
-  const round = BigInt(sel.round ?? 0) > 0n ? String(sel.round) : '-';
-  let b = `transcript: ${name} — step ${sel.step ?? ''}, round ${round}, dispatch ${spawns.join(', ')}; entries ${ans.total ?? 0}\n`;
-  for (const e of ans.entries ?? []) {
-    let kind = `${e.role ?? ''}/${e.kind ?? ''}`;
-    if ((e.tool ?? '') !== '') kind += ' ' + e.tool;
-    if (e.is_error) kind += ' (error)';
-    let body = trimSpace((e.kind === TranscriptKindToolCall ? e.input : e.text) ?? '');
-    const nl = body.indexOf('\n');
-    if (nl >= 0) body = body.slice(0, nl) + ' …';
-    const r = [...body];
-    if (r.length > transcriptLineMax) body = r.slice(0, transcriptLineMax).join('') + '…';
-    else if (e.truncated && !body.endsWith('…')) body += '…';
-    b += `${String(e.seq ?? 0).padStart(5)} ${e.at ?? ''} ${kind}: ${body}\n`;
-  }
-  if (ans.more) {
-    let pick = `--spawn ${sel.spawn ?? 0}`;
-    if (same(sel.spawn, 0)) {
-      pick = '--step ' + (sel.step ?? '');
-      if (BigInt(sel.round ?? 0) > 0n) pick += ` --round ${sel.round}`;
-    }
-    b += `more: pf watch '${wi}' --transcript ${pick} --after ${ans.next_after ?? 0}\n`;
-  }
-  return b;
 }

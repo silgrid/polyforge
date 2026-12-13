@@ -21,7 +21,7 @@ import { listValues, objectFields } from '../src/aihub/fields.ts';
 import { AihubClient, AihubTransportError, LeaseJournal } from '../src/aihub/index.ts';
 import { canonical, privateKeyFromSeed, publicKeyRaw } from '../src/machinesign/index.ts';
 import { createPublicKey, verify as edVerify } from 'node:crypto';
-import { invoke, notCarried, type Call } from './aihub-invoke.ts';
+import { invoke, notCarried, type Call } from '../../../conformance/aihub-invoke.mts';
 import { pathBytes, query, queryPart, segment, target } from '../src/aihub/target.ts';
 
 const vectorText = readFileSync(join(import.meta.dirname, '../../../conformance/tables/aihubclient-vectors.json'), 'utf8');

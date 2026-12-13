@@ -68,10 +68,10 @@ async function runPreview(cli: CliContext, args: readonly string[]): Promise<voi
   if (kind.value !== 'bug' && kind.value !== 'suggestion') throw new Error(`feedback preview: --kind ${JSON.stringify(kind.value)}: bug or suggestion`);
   if (wi.value !== '') cli.bindRef(wi.value);
   const { ctx, err } = await opContextOrNull(cli);
-  const draft = await preview(ctx, cli.cfg.daemon.containerEngine, {
+  const draft = await preview(cli.previewSource(ctx), cli.cfg.daemon.containerEngine, {
     wi: wi.value, step: step.value, include: include.value.split(',').map((s) => s.trim()).filter((s) => s !== ''),
     logs: logs.items, errorCode: errorCode.value, kind: kind.value, clientVersion: clientVersion.value,
-  }, cli.env, cli.cwd, err);
+  }, cli.env, cli.cwd, err, cli.version);
   cli.stdout.write((cli.json ? JSON.stringify(draft) : JSON.stringify(draft, null, 2)) + '\n');
 }
 

@@ -1,25 +1,15 @@
-// ops.ts — the business of `pf file` as ops (polyforge#286 dev.29 C1; Go:
-// internal/polyforge/cli/verbs_aihub.go fileCreate's create and
-// openOnBundleRefusal, fileShow, fileEdit, fileComment, fileDep,
-// fileAnalysisConfirm, fileAnalysisRedo, scheduleAnalysisNotice's request,
-// errorReason, reasonErr). Each op talks only to the OpContext's AIHub
-// client and station face, so the station (F1) calls the same function the
-// CLI does; argv, the Cell routing, the local checks and the rendering stay
-// in the CLI (cli.ts, create.ts). An op answers the server's body raw
-// (`--json` hands it through byte for byte) and throws the server's refusal
-// as the PfError it is.
-
 import type { AihubClient, CreateWorkItemRequest } from '@polyforge/hub';
-import { api, decode, ERROR_CODES, go, type GoType, wistatus } from '../../../../contract/index.ts';
+import { api, decode, ERROR_CODES, go, type GoType, wistatus } from '@polyforge/contract/host';
 import { asPfError, PfError, WrappedError, errorText } from '@polyforge/kernel';
-import { afterDependenciesOf } from '@polyforge/pf-core/workflow';
-import { appendDecided, confirmAnalysisSection, parsePrepReport, recommendationsAsDecided, releasePlanOf, SuggestLaneAttr, SuggestLaneValue } from '../../../../contract/index.ts';
-import { milestoneAfterCutoff } from '../../../../host/src/release/index.ts';
-import { trimSpace } from '@polyforge/pf-core/gostd';
-import type { Op, RawJSON } from '../../../../../apps/pf/src/kernel/op.ts';
-import { callEngine } from '../../../../../apps/pf/src/transport/index.ts';
-import { displayName } from '../../../../../apps/pf/src/shared/wi.ts';
-import { decodeLoose } from '../../../../../apps/pf/src/verbs/exec/shared.ts';
+import { appendDecided, confirmAnalysisSection, parsePrepReport, recommendationsAsDecided, releasePlanOf, SuggestLaneAttr, SuggestLaneValue } from '@polyforge/contract/host';
+import { afterDependenciesOf, trimSpace } from '@polyforge/contract/host';
+import { socket } from '@polyforge/contract';
+import type { Op, WorkContext } from '../context.ts';
+
+type RawJSON = Buffer;
+export function displayName(slug: string | undefined | null, id: string | undefined | null): string {
+  return slug || id || '';
+}
 
 /** The work-item states that end a work item. */
 const terminal = new Set(wistatus.TerminalStatuses);
@@ -107,9 +97,9 @@ export interface FileCreateInput {
  * The milestone a create or an edit files a work item into, past the version's cutoff: the version's next milestone
  * (null: none). A version ticket itself is never moved.
  */
-export async function cutoffMilestone(ctx: { hub: AihubClient }, project: string, milestone: string, attrs: Record<string, unknown> | null | undefined, afterCutoff: boolean): Promise<{ milestone: string | null; redirected: boolean; cutoff_at: string }> {
+export async function cutoffMilestone(ctx: WorkContext, project: string, milestone: string, attrs: Record<string, unknown> | null | undefined, afterCutoff: boolean): Promise<{ milestone: string | null; redirected: boolean; cutoff_at: string }> {
   if (releasePlanOf(attrs ?? null).plan !== null) return { milestone, redirected: false, cutoff_at: '' };
-  return milestoneAfterCutoff(ctx.hub, project, milestone, Date.now(), afterCutoff);
+  return ctx.cutoff(ctx.hub, project, milestone, Date.now(), afterCutoff);
 }
 
 /** Files one work item (POST /work-items); an exclusive lane's OPEN_ON_BUNDLE refusal names the open work item. */
@@ -333,7 +323,7 @@ export const fileAnalysisAnswer: Op<{ ref: string; answer: string; approve?: boo
   }
   let out: Buffer;
   try {
-    out = await callEngine(ctx.engine, 'POST', '/analysis/redo', { body: { work_item_id: wi.id, project: wi.project, mode: 'update' } });
+    out = await ctx.station(socket.postAnalysisRedo, { body: { work_item_id: wi.id, project: wi.project, mode: 'update' } });
   } catch (err) {
     throw new WrappedError(`file analysis answer ${display}: the answers are recorded and the ticket is back in draft, but the update round was not scheduled (run \`pf file analysis redo ${display}\`): `, err);
   }
@@ -374,7 +364,7 @@ export const fileAnalysisRedo: Op<{ ref: string }, FileAnalysisRedoResult> = asy
   const display = displayName(wi.slug, wi.id);
   let out: Buffer;
   try {
-    out = await callEngine(ctx.engine, 'POST', '/analysis/redo', { body: { work_item_id: wi.id ?? '', project: wi.project ?? '' } });
+    out = await ctx.station(socket.postAnalysisRedo, { body: { work_item_id: wi.id ?? '', project: wi.project ?? '' } });
   } catch (err) {
     throw new WrappedError(`file analysis redo ${display}: `, err);
   }
@@ -422,7 +412,7 @@ export interface AnalysisEnqueueResult {
 export const analysisEnqueue: Op<{ wiID: string; project: string }, AnalysisEnqueueResult> = async (ctx, { wiID, project }) => {
   let out: Buffer;
   try {
-    out = await callEngine(ctx.engine, 'POST', '/analysis/enqueue', { body: { work_item_id: wiID, project } });
+    out = await ctx.station(socket.postAnalysisEnqueue, { body: { work_item_id: wiID, project } });
   } catch (err) {
     return { state: 'failed', taskID: '', detail: errorText(err) };
   }

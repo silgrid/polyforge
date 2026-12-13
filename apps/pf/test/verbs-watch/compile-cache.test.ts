@@ -18,7 +18,7 @@ const dir = mkdtempSync(join(tmpdir(), 'c6-g7-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 const bin = join(dir, 'pf');
 
-test('G7: the bin/pf step verb answers the same with and without NODE_COMPILE_CACHE', { timeout: 60_000 }, async () => {
+test('the bin/pf step verb answers the same with and without NODE_COMPILE_CACHE', { timeout: 60_000 }, async () => {
   const b = spawnSync(process.execPath, [join(pkg, 'scripts', 'build.mjs'), '--outfile', bin], { cwd: pkg, encoding: 'utf8', env: { PATH: process.env.PATH! } });
   assert.equal(b.status, 0, b.stderr);
   const cache = mkdtempSync(join(tmpdir(), 'c6-ncc-'));

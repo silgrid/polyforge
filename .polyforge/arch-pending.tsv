@@ -2,8 +2,6 @@ cycle	workflow	packages/pf-core/src/workflow/load.ts	workitem	packages/workitem/
 cycle	workflow	packages/pf-core/src/workflow/registry.ts	workitem	packages/workitem/src/workflow/candidate.ts
 cycle	workflow	packages/pf-core/test/workflow-funcs.test.ts	workitem	packages/workitem/src/workflow/candidate.ts
 cycle	workitem	packages/workitem/src/jobs/sessionclaim.ts	workflow	packages/pf-core/src/workflow/index.ts
-cycle	workitem	packages/workitem/src/verbs/file/create.ts	workflow	packages/pf-core/src/workflow/index.ts
-cycle	workitem	packages/workitem/src/verbs/file/ops.ts	workflow	packages/pf-core/src/workflow/index.ts
 deep	apps/desktop/test/connection-resume.test.ts	packages/session/src/adapters/types.ts
 deep	apps/desktop/test/fixture.mjs	packages/session/src/live-reply.ts
 deep	apps/desktop/test/github-auth.spec.ts	packages/host/test/github-fixture.ts
@@ -21,10 +19,8 @@ deep	apps/pf/src/kernel/version.ts	packages/pf-core/src/workflow/index.ts
 deep	apps/pf/src/render/index.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/shared/input.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/shared/lanes.ts	packages/pf-core/src/workflow/index.ts
-deep	apps/pf/src/shared/memory.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/transport/index.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/transport/uds.ts	packages/pf-core/src/gostd/index.ts
-deep	apps/pf/src/verbs/admin/render.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/config/cas.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/config/cell.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/config/common.ts	packages/pf-core/src/gostd/index.ts
@@ -35,7 +31,6 @@ deep	apps/pf/src/verbs/config/view.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/config/yaml.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/config/yaml.ts	packages/pf-core/src/workflow/index.ts
 deep	apps/pf/src/verbs/doctor/verb.ts	packages/pf-core/src/gostd/index.ts
-deep	apps/pf/src/verbs/exec/daemon.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/exec/verbs_daemon.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/exec/verbs_daemon.ts	packages/pf-core/src/workflow/index.ts
 deep	apps/pf/src/verbs/exec/verbs_override.ts	packages/pf-core/src/gostd/index.ts
@@ -46,9 +41,7 @@ deep	apps/pf/src/verbs/queue/index.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/queue/render.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/queue/render.ts	packages/pf-core/src/workflow/index.ts
 deep	apps/pf/src/verbs/step/verbs_step.ts	packages/pf-core/src/gostd/index.ts
-deep	apps/pf/src/verbs/watch/render.ts	packages/execution/src/capsule/index.ts
 deep	apps/pf/src/verbs/watch/render.ts	packages/pf-core/src/gostd/index.ts
-deep	apps/pf/src/verbs/watch/verbs_watch.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/workflows/check.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/workflows/check.ts	packages/pf-core/src/workflow/index.ts
 deep	apps/pf/src/verbs/workflows/check.ts	packages/pf-engine/src/simulate/index.ts
@@ -64,9 +57,7 @@ deep	apps/pf/src/verbs/workflows/simulate.ts	packages/pf-core/src/workflow/index
 deep	apps/pf/src/verbs/workflows/simulate.ts	packages/pf-engine/src/simulate/index.ts
 deep	apps/pf/src/verbs/workflows/validate.ts	packages/pf-core/src/workflow/index.ts
 deep	apps/pf/test/kernel/flag.test.ts	packages/pf-core/src/gostd/index.ts
-deep	apps/pf/test/kernel/helpers-isolation.test.ts	packages/host/test/verbs-doctor/helpers.ts
 deep	apps/pf/test/kernel/probes.ts	packages/pf-core/src/gostd/index.ts
-deep	apps/pf/test/kernel/transport.test.ts	packages/hub/test/aihub-invoke.ts
 deep	apps/pf/test/verbs-config/helpers.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/test/verbs-config/helpers.ts	packages/pf-core/src/workflow/index.ts
 deep	apps/pf/test/verbs-config/xval.test.ts	packages/pf-core/src/gostd/index.ts
@@ -354,7 +345,6 @@ deep	packages/messaging/src/jobs/answer.ts	packages/pf-station/src/jobs/daemon.t
 deep	packages/messaging/src/jobs/answer.ts	packages/pf-station/src/jobs/deps.ts
 deep	packages/messaging/src/jobs/answer.ts	packages/pf-station/src/jobs/identity.ts
 deep	packages/messaging/src/jobs/answer.ts	packages/pf-station/src/jobs/watchsnap.ts
-deep	packages/messaging/src/verbs/admin/msg.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/messaging/test/jobs/answer-real.test.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/messaging/test/jobs/answer-real.test.ts	packages/pf-engine/src/driver/state/index.ts
 deep	packages/messaging/test/jobs/answer-real.test.ts	packages/pf-engine/src/seams/index.ts
@@ -827,15 +817,6 @@ deep	packages/settings/test/config-xval.test.ts	packages/pf-core/src/gostd/text.
 deep	packages/settings/test/config-xval.test.ts	packages/workspace/src/config/wsyaml.ts
 deep	packages/workitem/src/jobs/sessionclaim.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/workitem/src/jobs/sessionclaim.ts	packages/pf-engine/src/runtime/core/index.ts
-deep	packages/workitem/src/verbs/file/create.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/workitem/src/verbs/file/create.ts	packages/pf-core/src/workflow/index.ts
-deep	packages/workitem/src/verbs/file/create.ts	packages/settings/src/config/index.ts
-deep	packages/workitem/src/verbs/file/note.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/workitem/src/verbs/file/ops.ts	packages/host/src/release/index.ts
-deep	packages/workitem/src/verbs/file/ops.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/workitem/src/verbs/file/ops.ts	packages/pf-core/src/workflow/index.ts
-deep	packages/workitem/src/verbs/file/release.ts	packages/host/src/release/index.ts
-deep	packages/workitem/src/verbs/file/release.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/workitem/src/verbs/queue/ops.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/workspace/src/config/mapping.ts	packages/pf-core/src/gostd/filepath.ts
 deep	packages/workspace/src/config/mapping.ts	packages/pf-core/src/gostd/text.ts
@@ -1036,12 +1017,6 @@ edge	host	packages/host/src/verbs/doctor/workspace.ts	gostd	packages/pf-core/src
 edge	host	packages/host/src/verbs/doctor/yaml.ts	apps	apps/pf/src/kernel/command.ts
 edge	host	packages/host/src/verbs/doctor/yaml.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	host	packages/host/src/verbs/doctor/yaml.ts	workflow	packages/pf-core/src/workflow/index.ts
-edge	host	packages/host/src/verbs/feedback/ops.ts	apps	apps/pf/src/kernel/op.ts
-edge	host	packages/host/src/verbs/feedback/ops.ts	apps	apps/pf/src/kernel/version.ts
-edge	host	packages/host/src/verbs/feedback/ops.ts	apps	apps/pf/src/transport/index.ts
-edge	host	packages/host/src/verbs/feedback/ops.ts	apps	apps/pf/src/verbs/watch/index.ts
-edge	host	packages/host/test/verbs-doctor/helpers.ts	apps	apps/pf/src/kernel/index.ts
-edge	host	packages/host/test/verbs-doctor/helpers.ts	apps	apps/pf/test/isolation.ts
 edge	host	packages/host/test/verbs-doctor/helpers.ts	workflow	packages/pf-core/src/workflow/index.ts
 edge	host	packages/host/test/verbs-doctor/yaml.test.ts	workflow	packages/pf-core/src/workflow/index.ts
 edge	hub	packages/hub/src/aihub/client.ts	execution	packages/execution/src/workflow/analysis.ts
@@ -1094,7 +1069,6 @@ edge	hub	packages/hub/src/verbs/admin/projects.ts	apps	apps/pf/src/verbs/admin/r
 edge	hub	packages/hub/src/verbs/admin/projects.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	hub	packages/hub/src/verbs/admin/repos.ts	apps	apps/pf/src/kernel/index.ts
 edge	hub	packages/hub/src/verbs/admin/repos.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	hub	packages/hub/src/verbs/fleet/ops.ts	apps	apps/pf/src/kernel/op.ts
 edge	hub	packages/hub/src/verbs/fleet/ops.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	hub	packages/hub/test/cells/harness.ts	workflow	packages/pf-core/src/workflow/index.ts
 edge	hub	packages/hub/test/cells/heartbeat.test.ts	execution	packages/pf-engine/src/runtime/state/index.ts
@@ -1129,10 +1103,6 @@ edge	messaging	packages/messaging/src/jobs/answer.ts	execution	packages/pf-stati
 edge	messaging	packages/messaging/src/jobs/answer.ts	execution	packages/pf-station/src/jobs/identity.ts
 edge	messaging	packages/messaging/src/jobs/answer.ts	execution	packages/pf-station/src/jobs/watchsnap.ts
 edge	messaging	packages/messaging/src/jobs/answer.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	messaging	packages/messaging/src/verbs/admin/msg.ts	apps	apps/pf/src/kernel/index.ts
-edge	messaging	packages/messaging/src/verbs/admin/msg.ts	apps	apps/pf/src/render/index.ts
-edge	messaging	packages/messaging/src/verbs/admin/msg.ts	apps	apps/pf/src/verbs/admin/render.ts
-edge	messaging	packages/messaging/src/verbs/admin/msg.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	messaging	packages/messaging/test/jobs/answer-real.test.ts	execution	packages/pf-engine/src/driver/state/index.ts
 edge	messaging	packages/messaging/test/jobs/answer-real.test.ts	execution	packages/pf-engine/src/seams/index.ts
 edge	messaging	packages/messaging/test/jobs/answer-real.test.ts	execution	packages/pf-station/src/jobs/index.ts
@@ -1312,7 +1282,6 @@ edge	workflow	packages/pf-core/src/workflow/official.ts	gostd	packages/pf-core/s
 edge	workflow	packages/pf-core/src/workflow/official.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	workflow	packages/pf-core/src/workflow/registry.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	workflow	packages/pf-core/src/workflow/registry.ts	workitem	packages/workitem/src/workflow/candidate.ts
-edge	workflow	packages/pf-core/src/workflow/relations.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	workflow	packages/pf-core/src/workflow/skill.ts	gostd	packages/pf-core/src/gostd/filepath.ts
 edge	workflow	packages/pf-core/src/workflow/skill.ts	gostd	packages/pf-core/src/gostd/fs.ts
 edge	workflow	packages/pf-core/src/workflow/skill.ts	gostd	packages/pf-core/src/gostd/text.ts
@@ -1334,53 +1303,6 @@ edge	workflow	packages/pf-core/test/workflow/dump.ts	gostd	packages/pf-core/src/
 edge	workflow	packages/pf-core/test/workflow/registry-render.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	workitem	packages/workitem/src/jobs/sessionclaim.ts	execution	packages/pf-engine/src/runtime/core/index.ts
 edge	workitem	packages/workitem/src/jobs/sessionclaim.ts	workflow	packages/pf-core/src/workflow/index.ts
-edge	workitem	packages/workitem/src/verbs/file/butler.ts	apps	apps/pf/src/kernel/context.ts
-edge	workitem	packages/workitem/src/verbs/file/butler.ts	apps	apps/pf/src/kernel/op.ts
-edge	workitem	packages/workitem/src/verbs/file/butler.ts	apps	apps/pf/src/verbs/exec/daemon.ts
-edge	workitem	packages/workitem/src/verbs/file/create.ts	apps	apps/pf/src/kernel/context.ts
-edge	workitem	packages/workitem/src/verbs/file/create.ts	apps	apps/pf/src/kernel/flag.ts
-edge	workitem	packages/workitem/src/verbs/file/create.ts	apps	apps/pf/src/kernel/op.ts
-edge	workitem	packages/workitem/src/verbs/file/create.ts	apps	apps/pf/src/kernel/stepctx.ts
-edge	workitem	packages/workitem/src/verbs/file/create.ts	apps	apps/pf/src/render/index.ts
-edge	workitem	packages/workitem/src/verbs/file/create.ts	apps	apps/pf/src/shared/input.ts
-edge	workitem	packages/workitem/src/verbs/file/create.ts	apps	apps/pf/src/shared/lanes.ts
-edge	workitem	packages/workitem/src/verbs/file/create.ts	apps	apps/pf/src/shared/placement.ts
-edge	workitem	packages/workitem/src/verbs/file/create.ts	apps	apps/pf/src/verbs/file/render.ts
-edge	workitem	packages/workitem/src/verbs/file/create.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	workitem	packages/workitem/src/verbs/file/create.ts	settings	packages/settings/src/config/index.ts
-edge	workitem	packages/workitem/src/verbs/file/create.ts	workflow	packages/pf-core/src/workflow/index.ts
-edge	workitem	packages/workitem/src/verbs/file/followup.ts	apps	apps/pf/src/kernel/context.ts
-edge	workitem	packages/workitem/src/verbs/file/followup.ts	apps	apps/pf/src/kernel/flag.ts
-edge	workitem	packages/workitem/src/verbs/file/followup.ts	apps	apps/pf/src/render/index.ts
-edge	workitem	packages/workitem/src/verbs/file/followup.ts	apps	apps/pf/src/shared/input.ts
-edge	workitem	packages/workitem/src/verbs/file/note.ts	apps	apps/pf/src/kernel/context.ts
-edge	workitem	packages/workitem/src/verbs/file/note.ts	apps	apps/pf/src/kernel/flag.ts
-edge	workitem	packages/workitem/src/verbs/file/note.ts	apps	apps/pf/src/kernel/op.ts
-edge	workitem	packages/workitem/src/verbs/file/note.ts	apps	apps/pf/src/render/index.ts
-edge	workitem	packages/workitem/src/verbs/file/note.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	workitem	packages/workitem/src/verbs/file/ops.ts	apps	apps/pf/src/kernel/op.ts
-edge	workitem	packages/workitem/src/verbs/file/ops.ts	apps	apps/pf/src/shared/wi.ts
-edge	workitem	packages/workitem/src/verbs/file/ops.ts	apps	apps/pf/src/transport/index.ts
-edge	workitem	packages/workitem/src/verbs/file/ops.ts	apps	apps/pf/src/verbs/exec/shared.ts
-edge	workitem	packages/workitem/src/verbs/file/ops.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	workitem	packages/workitem/src/verbs/file/ops.ts	host	packages/host/src/release/index.ts
-edge	workitem	packages/workitem/src/verbs/file/ops.ts	workflow	packages/pf-core/src/workflow/index.ts
-edge	workitem	packages/workitem/src/verbs/file/release.ts	apps	apps/pf/src/kernel/context.ts
-edge	workitem	packages/workitem/src/verbs/file/release.ts	apps	apps/pf/src/kernel/flag.ts
-edge	workitem	packages/workitem/src/verbs/file/release.ts	apps	apps/pf/src/kernel/op.ts
-edge	workitem	packages/workitem/src/verbs/file/release.ts	apps	apps/pf/src/render/index.ts
-edge	workitem	packages/workitem/src/verbs/file/release.ts	apps	apps/pf/src/shared/wi.ts
-edge	workitem	packages/workitem/src/verbs/file/release.ts	apps	apps/pf/src/verbs/file/render.ts
-edge	workitem	packages/workitem/src/verbs/file/release.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	workitem	packages/workitem/src/verbs/file/release.ts	host	packages/host/src/release/index.ts
-edge	workitem	packages/workitem/src/verbs/queue/lanes.ts	apps	apps/pf/src/shared/lanes.ts
-edge	workitem	packages/workitem/src/verbs/queue/lanes.ts	apps	apps/pf/src/verbs/queue/render.ts
-edge	workitem	packages/workitem/src/verbs/queue/ops.ts	apps	apps/pf/src/kernel/op.ts
-edge	workitem	packages/workitem/src/verbs/queue/ops.ts	apps	apps/pf/src/render/index.ts
-edge	workitem	packages/workitem/src/verbs/queue/ops.ts	apps	apps/pf/src/shared/lanes.ts
-edge	workitem	packages/workitem/src/verbs/queue/ops.ts	apps	apps/pf/src/shared/memory.ts
-edge	workitem	packages/workitem/src/verbs/queue/ops.ts	apps	apps/pf/src/transport/index.ts
-edge	workitem	packages/workitem/src/verbs/queue/ops.ts	apps	apps/pf/src/verbs/queue/render.ts
 edge	workitem	packages/workitem/src/verbs/queue/ops.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	workspace	packages/workspace/src/config/mapping.ts	gostd	packages/pf-core/src/gostd/filepath.ts
 edge	workspace	packages/workspace/src/config/mapping.ts	gostd	packages/pf-core/src/gostd/text.ts
@@ -1479,24 +1401,9 @@ name	apps/desktop/test/work-ref.test.ts	"'a bare #123 names the text\\'s project
 name	apps/desktop/test/work-ref.test.ts	"'not a reference: a path, an address, an entity, a colour, #0, a number running on, a doubled hash'"
 name	apps/desktop/test/workstation-url.test.ts	"'a link out of a preview the Mac app hands to the system browser: http(s) of another origin, no credentials (PORTS B3)'"
 name	apps/desktop/test/workstation-url.test.ts	"'where a preview window\\'s page may go: another preview, the host\\'s window, the system browser only for a new window it asks for (PORTS B3)'"
-name	apps/pf/test/kernel/golden.test.ts	"'G1: every recorded run of the whole cli-unit recording passes as recorded, or is a known gap'"
-name	apps/pf/test/kernel/transport.test.ts	"'transport: every B3 AIHub client vector, through the station socket, puts the same requests and makes the same results'"
-name	apps/pf/test/kernel/transport.test.ts	"'transport: the request is never half-closed — a late answer from node:http still arrives (A1 S1)'"
-name	apps/pf/test/verbs-admin/msg.test.ts	"'msg (cut-list D2): the usage drops analyze/prompt; they answer the unknown-action refusal, no request'"
 name	apps/pf/test/verbs-config/go-repro.test.ts	"'TestConfigSetWritesPolicyTables (summarize.* are unknown keys, dev.30 D4)'"
 name	apps/pf/test/verbs-config/xval.test.ts	"'G4: `pf config set|unset` writes the recorded bytes and says the recorded text, step by step'"
 name	apps/pf/test/verbs-config/xval.test.ts	"'G4: `pf init` leaves the recorded workspace tree and Cell file, and says the recorded text'"
-name	apps/pf/test/verbs-exec/ops.test.ts	"'answerRoute: the payload is the body (two fields), the answerer rides it alone (no X-PF-User, dev.30 D11); a wake carries the origin (AnswerRoundtrip)'"
-name	apps/pf/test/verbs-exec/ops.test.ts	"'override op: the view reads GET overrides; a change POSTs it, the operator in the body alone (no X-PF-User, dev.30 D11)'"
-name	apps/pf/test/verbs-exec/render.test.ts	"'renderStatus: CANDIDATE, RETRY, VERIFY and ORIGIN appear only while some job has one; display name, reload and tasks lines; no model-health line (dev.30 D6)'"
-name	apps/pf/test/verbs-exec/render.test.ts	"'task show: a stuck attempt reads stuck:, a transient one failed: (G9FIX)'"
-name	apps/pf/test/verbs-watch/compile-cache.test.ts	"'G7: the bin/pf step verb answers the same with and without NODE_COMPILE_CACHE'"
-name	apps/pf/test/verbs-watch/render.test.ts	"'the step line names a running age only while the step runs (G9: \"merge (done, running 2m18s)\")'"
-name	apps/pf/test/verbs-watch/watch.test.ts	"'D1/D4: a flag error lists the usage without -all and -demand, -json without decisions/dismiss (exit 2)'"
-name	apps/pf/test/verbs-watch/watch.test.ts	"'D1: the work-item-required refusals no longer point at `pf watch decisions`'"
-name	apps/pf/test/verbs-workflows/conformance.test.ts	"'G1: `pf --json workflows show workflows/develop` is the dev.28 golden'"
-name	apps/pf/test/verbs-workflows/conformance.test.ts	"'G1: `pf --json workflows show` of the five shipped lanes (5/5)'"
-name	apps/pf/test/verbs-workflows/conformance.test.ts	"'G1: `pf --json workflows validate` of every wfc-* defect fixture (30/30)'"
 name	apps/pf/test/verbs-workflows/simulate.test.ts	"'G1: `pf --json workflows simulate workflows/<lane> --auto` of the five shipped lanes (5/5, 42 scenarios, 952 events)'"
 name	apps/station/test/engine/launch.test.ts	"'the R0 vocabulary parses into the launch (every flag a launcher passes)'"
 name	apps/station/test/guard/guard.test.ts	"'a step token answering keeps the #122 answer wording'"

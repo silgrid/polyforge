@@ -5,11 +5,11 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { api, decode } from '../../../../contract/index.ts';
-import { ReposDir } from '../../../../workspace/src/index.ts';
-import type { CliContext } from '../../../../../apps/pf/src/kernel/context.ts';
-import type { OpContext } from '../../../../../apps/pf/src/kernel/op.ts';
-import * as d from '../../../../../apps/pf/src/verbs/exec/daemon.ts';
+import { api, decode } from '@polyforge/contract/host';
+import { ReposDir } from '@polyforge/workspace';
+import type { CliContext } from '../../kernel/context.ts';
+import type { OpContext } from '../../kernel/op.ts';
+import * as d from '../../transport/daemon.ts';
 
 /** The repository file that names the lanes the butler may file ready, one `ready_lanes=a,b` line. */
 export const ButlerConf = '.polyforge/butler.conf';

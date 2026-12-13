@@ -1,20 +1,7 @@
-// render.ts — the human renderers of the management and messaging verbs
-// (polyforge#286 dev.29 C3; Go: internal/polyforge/cli/render.go
-// renderUsers, renderApiKeys, renderMachines, renderUserSearch,
-// renderProjectMembers, renderProjects; verbs_msg.go renderConversations,
-// renderMembers, renderMessages, msgText). Byte for byte with Go: fmt's
-// %-Ns pads by runes, printTable measures bytes.
-
 import { api, go, type GoType } from '../../../../../packages/contract/index.ts';
 import { type Writer } from '../../kernel/index.ts';
-import { goQuote, padRunes } from '@polyforge/pf-core/gostd';
 import { nullable, orDash, printJSON, printTable } from '../../render/index.ts';
 import { decodeStruct, type Raw } from '@polyforge/hub';
-
-/** fmt "%v" of a []string: "[a b c]" ("[]" for nil). */
-function list(v: readonly string[] | null | undefined): string {
-  return '[' + (v ?? []).join(' ') + ']';
-}
 
 /** renderUsers: the M1 list. */
 export function renderUsers(w: Writer, items: readonly api.User[] | null | undefined): void {
@@ -86,58 +73,4 @@ export function renderProjectMembers(w: Writer, items: readonly api.ProjectMembe
 /** renderProjects: the M3 list; a deactivated project carries its marker beside the name. */
 export function renderProjects(w: Writer, items: readonly api.Project[] | null | undefined): void {
   printTable(w, ['ID', 'NAME'], (items ?? []).map((p) => [p.id ?? '', (p.name ?? '') + (p.status === 'deactivated' ? '  (deactivated)' : '')]));
-}
-
-// ---- msg -----------------------------------------------------------------------
-
-/**
- * msgText keeps a remote message on one printable line for the human
- * render (terminal escapes and embedded newlines never reach the
- * operator's terminal; --json still passes the raw text through).
- */
-export function msgText(s: string | undefined): string {
-  let b = '';
-  for (const ch of s ?? '') {
-    const r = ch.codePointAt(0)!;
-    if (r === 0x0a || r === 0x0d) b += ' ';
-    else if (r < 0x20 || r === 0x7f || (r >= 0x80 && r < 0xa0)) continue;
-    else b += ch;
-  }
-  return b;
-}
-
-/** renderConversations: the conversation list. */
-export function renderConversations(w: Writer, convs: readonly api.Conversation[] | null | undefined): void {
-  const cs = convs ?? [];
-  let b = `${cs.length} conversation(s)\n`;
-  for (const c of cs) {
-    const group = c.kind === 'group' ? ` name=${goQuote(msgText(c.name))}` : '';
-    b += `  ${padRunes(c.id ?? '', 20)} ${padRunes(c.kind ?? '', 6)} last=${String(c.last_seq ?? 0)} unread=${String(c.unread ?? 0)} members=${list(c.members)}${group}\n`;
-  }
-  w.write(b);
-}
-
-/** renderMembers: one conversation's header, then one "<id>  <display name>" line per member; a group's creator is marked. */
-export function renderMembers(w: Writer, c: api.Conversation): void {
-  const title = c.kind === 'group' ? `group ${goQuote(msgText(c.name))}` : (c.kind ?? '');
-  const members = c.members ?? [];
-  const names = c.member_names ?? {};
-  const nameOf = (id: string): string =>
-    names instanceof Map ? (names.get(id) ?? '') : Object.hasOwn(names, id) ? ((names as Record<string, string>)[id] ?? '') : '';
-  let b = `${c.id ?? ''} ${title}: ${members.length} member(s)\n`;
-  for (const id of members) {
-    const mark = (c.created_by ?? '') !== '' && id === c.created_by ? '  (creator)' : '';
-    b += `  ${id}  ${msgText(nameOf(id))}${mark}\n`;
-  }
-  w.write(b);
-}
-
-/** renderMessages: "#<seq> <id> <sender>-><conversation>[ about=<wi>]: <text>" per message. */
-export function renderMessages(w: Writer, msgs: readonly api.Message[] | null | undefined): void {
-  let b = '';
-  for (const m of msgs ?? []) {
-    const anchor = (m.about_wi ?? '') !== '' ? ' about=' + m.about_wi : '';
-    b += `#${String(m.seq ?? 0)} ${m.id ?? ''} ${m.sender_id ?? ''}->${m.conversation_id ?? ''}${anchor}: ${msgText(m.text)}\n`;
-  }
-  w.write(b);
 }

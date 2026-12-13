@@ -10,12 +10,11 @@ import { failureReport, jsonOf, pfStatus, PfRefusal, readFailure, type ReadFailu
 import { wistatus } from '../../contract/index.ts';
 import { parkedPredecessors, parsePrepReport, releasePlanOf, renderGateSection } from '../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
-import { analysisWanted, laneFor, stationWorkflowsDir } from './verbs/file/create.ts';
 import { analysisEnqueue, fileAnalysisAnswer, fileAnalysisConfirm, fileCreate, fileToReady } from './verbs/file/ops.ts';
 import { fileReleaseConfirm } from './verbs/file/release.ts';
 
 type OpContext = Parameters<typeof fileCreate>[0];
-type CliContext = Parameters<typeof stationWorkflowsDir>[0];
+type CliContext = { needsAnalysis(project: string, bundle: string): Promise<boolean> };
 type CreateInput = { project: string; goal: string; bundle?: string; content: string; suggest?: boolean };
 type PrepInput = { wi: string; action: 'confirm' | 'answer'; text?: string; approve?: boolean; bundle?: string };
 export interface WorkSource extends WorkReads {
@@ -539,16 +538,8 @@ export async function createWork(ctx: OpContext, cli: CliContext, input: CreateI
     return created;
   }
   if (typeof id !== 'string' || !id || !bundle) return created;
-  const dir = await stationWorkflowsDir(cli);
-  let lane = null;
-  if (dir !== null) {
-    try {
-      const { plan } = await cli.routedCellMapping();
-      lane = laneFor(dir, plan, project, bundle);
-    } catch { lane = null; }
-  }
   // a lane that needs no preparation readies the draft at once; one that needs it leaves that to the station
-  if (analysisWanted(lane, req)) await analysisEnqueue(ctx, { wiID: id, project });
+  if (await cli.needsAnalysis(project, bundle)) await analysisEnqueue(ctx, { wiID: id, project });
   else await fileToReady(ctx, { ref: id, status: typeof record(created)?.status === 'string' ? record(created)!.status as string : undefined }).catch(() => undefined);
   return created;
 }

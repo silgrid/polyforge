@@ -1,34 +1,14 @@
-// msg.ts — `pf msg` (polyforge#286 dev.29 C3; Go:
-// internal/polyforge/cli/verbs_msg.go). The user-to-user messaging verbs:
-//
-//	pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]
-//	pf msg list [--conversation <id>] [--after <seq>] [--before <seq>] [--limit N]
-//	pf msg members <conversation>
-//	pf msg group create --name <name> --member <user> [--member <user> ...]
-//	pf msg group add <conversation> --member <user> [--member <user> ...]
-//	pf msg group leave <conversation>
-//	pf msg group delete <conversation>
-//	pf msg ack <conversation> [--seq N]
-//	pf msg show <id>
-//	pf msg contacts
-//
-// All are data-plane (through the station's /aihub proxy to the routed
-// Cell); --json is the server body, except contacts, whose answer pf
-// assembles from one read per mapped project. Every msg verb is refused
-// inside a workflow step (the kernel's stepctx) before any request leaves.
-// cut-list D2: `msg analyze` and `msg prompt` are gone (usage, refusals).
-
-import { api, go, marshal, type GoType } from '../../../../contract/index.ts';
+import { api, go, marshal, type GoType } from '@polyforge/contract/host';
 import { WrappedError } from '@polyforge/kernel';
-import { parseCommandArgs, StringList, subFlags, type CliContext, type Verb } from '../../../../../apps/pf/src/kernel/index.ts';
-import { goQuote } from '@polyforge/pf-core/gostd';
-import { finish, finishAs, finishLine, printTable } from '../../../../../apps/pf/src/render/index.ts';
+import { parseCommandArgs, StringList, subFlags, type CliContext, type Verb } from '../../kernel/index.ts';
+
+import { finish, finishAs, finishLine, printTable } from '../../render/index.ts';
 import { msgAck, msgContacts, msgConversations, msgGroupAdd, msgGroupCreate, msgGroupDelete, msgGroupLeave, msgMembers, msgMessages, msgSend, msgShow } from '@polyforge/hub';
-import { msgText, renderConversations, renderMembers, renderMessages } from '../../../../../apps/pf/src/verbs/admin/render.ts';
+import { goQuote, type Writer } from '../../kernel/flag.ts';
 
 const actions = 'send|list|members|group|ack|show|contacts';
 
-export const msgVerb: Verb = {
+const msgVerb: Verb = {
   usage: 'pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]\n' +
     '       pf msg list [--conversation <id>] [--after <seq>] [--before <seq>] [--limit N]\n' +
     '       pf msg members <conversation>\n' +
@@ -181,8 +161,7 @@ const CellContacts: GoType<{ contacts: CellContact[] }> = go.struct('cli.cellCon
 ]);
 
 /**
- * Go contactsAcrossCells: msg contacts in a directory several Cells map
- * (polyforge#291) — each candidate Cell's contacts through its own
+ * In a shared directory, read each candidate Cell's contacts through its own
  * connection (a user id is one Hub's, so the same id in two Cells is two
  * people), every row naming its Cell (a CELL column; `cell` in --json).
  */
@@ -202,4 +181,68 @@ async function contactsAcrossCells(cli: CliContext, cells: readonly string[]): P
   }
   const raw = Buffer.from(marshal(CellContacts, doc));
   finish(cli, raw, () => printTable(cli.stdout, ['CELL', 'ID', 'NAME'], doc.contacts.map((c) => [c.cell, c.id, msgText(c.display_name)])));
+}
+
+export const verbs = { msg: msgVerb };
+
+/** fmt "%v" of a []string: "[a b c]" ("[]" for nil). */
+function list(v: readonly string[] | null | undefined): string {
+  return '[' + (v ?? []).join(' ') + ']';
+}
+
+
+/**
+ * msgText keeps a remote message on one printable line for the human
+ * render (terminal escapes and embedded newlines never reach the
+ * operator's terminal; --json still passes the raw text through).
+ */
+export function msgText(s: string | undefined): string {
+  let b = '';
+  for (const ch of s ?? '') {
+    const r = ch.codePointAt(0)!;
+    if (r === 0x0a || r === 0x0d) b += ' ';
+    else if (r < 0x20 || r === 0x7f || (r >= 0x80 && r < 0xa0)) continue;
+    else b += ch;
+  }
+  return b;
+}
+
+/** renderConversations: the conversation list. */
+export function renderConversations(w: Writer, convs: readonly api.Conversation[] | null | undefined): void {
+  const cs = convs ?? [];
+  let b = `${cs.length} conversation(s)\n`;
+  for (const c of cs) {
+    const group = c.kind === 'group' ? ` name=${goQuote(msgText(c.name))}` : '';
+    b += `  ${pad(c.id ?? '', 20)} ${pad(c.kind ?? '', 6)} last=${String(c.last_seq ?? 0)} unread=${String(c.unread ?? 0)} members=${list(c.members)}${group}\n`;
+  }
+  w.write(b);
+}
+
+/** renderMembers: one conversation's header, then one "<id>  <display name>" line per member; a group's creator is marked. */
+export function renderMembers(w: Writer, c: api.Conversation): void {
+  const title = c.kind === 'group' ? `group ${goQuote(msgText(c.name))}` : (c.kind ?? '');
+  const members = c.members ?? [];
+  const names = c.member_names ?? {};
+  const nameOf = (id: string): string =>
+    names instanceof Map ? (names.get(id) ?? '') : Object.hasOwn(names, id) ? ((names as Record<string, string>)[id] ?? '') : '';
+  let b = `${c.id ?? ''} ${title}: ${members.length} member(s)\n`;
+  for (const id of members) {
+    const mark = (c.created_by ?? '') !== '' && id === c.created_by ? '  (creator)' : '';
+    b += `  ${id}  ${msgText(nameOf(id))}${mark}\n`;
+  }
+  w.write(b);
+}
+
+/** renderMessages: "#<seq> <id> <sender>-><conversation>[ about=<wi>]: <text>" per message. */
+export function renderMessages(w: Writer, msgs: readonly api.Message[] | null | undefined): void {
+  let b = '';
+  for (const m of msgs ?? []) {
+    const anchor = (m.about_wi ?? '') !== '' ? ' about=' + m.about_wi : '';
+    b += `#${String(m.seq ?? 0)} ${m.id ?? ''} ${m.sender_id ?? ''}->${m.conversation_id ?? ''}${anchor}: ${msgText(m.text)}\n`;
+  }
+  w.write(b);
+}
+
+function pad(text: string, width: number): string {
+  return text + ' '.repeat(Math.max(0, width - [...text].length));
 }

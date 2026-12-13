@@ -1,45 +1,26 @@
-// create.ts — `pf file create` (polyforge#286 dev.29 C1; Go:
-// internal/polyforge/cli/verbs_aihub.go:189-650: requiredProjectFlagError,
-// inferProjectFromCwd, inferAcrossCells, fileCreate,
-// scheduleAnalysisNotice, laneOfCreate, warnAcceptanceCarrier,
-// attrsFromFlags; config_workspace.go workspaceCandidateScope; the
-// placement rule and the station's facts are src/shared).
-//
-// The order of the local checks and of the requests is Go's: the Cell is
-// resolved where Go first asks for it (inference, then the placement
-// check), the station's workflows dir is read (GET /status, Host face) once
-// for the acceptance-carrier advisory and once more for the analysis
-// decision, the create goes through the routed Cell, and the analysis
-// notice rides stderr in both modes.
-
+import type { Plan } from '@polyforge/workspace';
+import { laneOfCreate } from '../../shared/lanes.ts';
 import type { CreateWorkItemRequest } from '@polyforge/hub';
 import { CreateWorkItemRequest as CreateWorkItemRequestType } from '@polyforge/hub';
-import { bundles } from '../../../../settings/src/config/index.ts';
-import { type Plan } from '../../../../workspace/src/index.ts';
 import { candidates, HostFileName, type CwdCandidate } from '@polyforge/hub';
-import { GoRawJSON } from '../../../../kernel/src/index.ts';
-import { cli as clic, decode, go, marshal, type GoType, wistatus } from '../../../../contract/index.ts';
+import { GoRawJSON } from '@polyforge/kernel';
+import { cli as clic, decode, go, marshal, type GoType, wistatus } from '@polyforge/contract/host';
 import { WrappedError } from '@polyforge/kernel';
-import { LaneSet, requiresAcceptance, type Lane } from '@polyforge/pf-core/workflow';
-import { SuggestLaneAttr, SuggestLaneValue } from '../../../../contract/index.ts';
-import type { CliContext } from '../../../../../apps/pf/src/kernel/context.ts';
-import { KVList, OptString, parseCommandArgs, StringList, subFlags } from '../../../../../apps/pf/src/kernel/flag.ts';
-import { goList, goQuote, trimSpace } from '@polyforge/pf-core/gostd';
-import type { OpContext, RawJSON } from '../../../../../apps/pf/src/kernel/op.ts';
-import { finishAs } from '../../../../../apps/pf/src/render/index.ts';
-import { readStdin, readValueOrStdin } from '../../../../../apps/pf/src/shared/input.ts';
-import { readHostFacts } from '../../../../../apps/pf/src/shared/lanes.ts';
-import { checkPlacementProject, unboundProjectRequired } from '../../../../../apps/pf/src/shared/placement.ts';
-import { analysisEnqueue, cutoffMilestone, fileCreate, fileToReady } from './ops.ts';
-import { isButler } from '../../../../../apps/pf/src/kernel/stepctx.ts';
+import { SuggestLaneAttr, SuggestLaneValue, trimSpace } from '@polyforge/contract/host';
+import type { CliContext } from '../../kernel/context.ts';
+import { goQuote, KVList, OptString, parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
+import type { OpContext, RawJSON } from '../../kernel/op.ts';
+import { finishAs } from '../../render/index.ts';
+import { readStdin, readValueOrStdin } from '../../shared/input.ts';
+import { checkPlacementProject, unboundProjectRequired } from '../../shared/placement.ts';
+import { analysisEnqueue, cutoffMilestone, fileCreate, fileToReady } from '@polyforge/workitem';
+import { isButler } from '../../kernel/stepctx.ts';
 import { checkButlerReady } from './butler.ts';
-import { renderWIDetail } from '../../../../../apps/pf/src/verbs/file/render.ts';
+import { renderWIDetail } from './render.ts';
 
-/** The #113 required-flag error (the default Cell's shape: the Host file). */
 export const requiredProjectFlagError =
   'file create: --project is required — there is no default project (polyforge#113); workspaces and their projects are declared in [workspace."<path>"] sections of cli.toml (`pf doctor` checks the mapping)';
 
-/** Go requiredProjectFlagErrorIn: the #113 error naming the routed Cell's mapping file. */
 export function requiredProjectFlagErrorIn(file: string): string {
   return file === HostFileName ? requiredProjectFlagError : requiredProjectFlagError.replace('sections of cli.toml', 'sections of ' + file);
 }
@@ -128,8 +109,7 @@ function overlaps(a: readonly string[], b: readonly string[]): boolean {
 }
 
 /**
- * Go attrsFromFlags (polyforge#174): one attrs object from --attr flags. A
- * dotted key nests as the path it names (split.origin=X stores
+ * A dotted key nests as the path it names (split.origin=X stores
  * {"split":{"origin":"X"}}); paths sharing a prefix merge; a path assigned
  * twice, a path beside its sub-path (an object value included), or an
  * empty segment refuse the whole create — decided on the declared paths
@@ -171,62 +151,10 @@ export function attrsFromFlags(attrs: readonly { key: string; value: string }[])
   });
   return root;
 }
-
-/**
- * Go workspaceCandidateScope: the station's installed workflows dir (its
- * facts read on the Host socket, no Cell); null when the station does not
- * answer or names none.
- */
-export async function stationWorkflowsDir(cli: CliContext): Promise<string | null> {
-  const f = await readHostFacts(cli);
-  return f.reachable && f.workflowsDir !== '' ? f.workflowsDir : null;
-}
-
-/**
- * The bundle's lane as file create reads it (Go laneOfCreate's lookup,
- * given the workflows dir and the Cell's mapping): the lane set of the
- * project's workspace over the installed lanes; null on every unreadable
- * shape (unknown or torn bundle, unreadable root).
- */
-export function laneFor(workflowsDir: string, plan: Plan, project: string, bundle: string): Lane | null {
-  let ws = '';
-  try {
-    ws = plan.workspaceFor(project);
-  } catch {
-    ws = '';
-  }
-  try {
-    return bundles(LaneSet.forWorkspace(workflowsDir, ws), bundle).lanes.get(bundle) ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/** Go laneOfCreate: the bundle's lane for the advisory and the analysis decision (a fresh station read each time, as Go). */
-async function laneOfCreate(cli: CliContext, project: string, bundle: string): Promise<Lane | null> {
-  const dir = await stationWorkflowsDir(cli);
-  if (dir === null) return null;
-  let routed: { plan: Plan; file: string };
-  try {
-    routed = await cli.routedCellMapping();
-  } catch {
-    return null;
-  }
-  return laneFor(dir, routed.plan, project, bundle);
-}
-
 /** The acceptance-carrier advisory's line (Go warnAcceptanceCarrier): "" when the lane has no steps or requires no acceptance. */
-export function carrierAdvisory(bundle: string, lane: Lane | null): string {
+export function carrierAdvisory(bundle: string, lane: Awaited<ReturnType<typeof laneOfCreate>>): string {
   if (lane === null || lane.steps.length === 0 || !lane.requiresAcceptance()) return '';
   return `file create: bundle steps: ${bundle} = ${lane.steps.map((s) => s.id).join(' -> ')}; every acceptance criterion must name the step that carries it, written as <criterion> — carried by <step id>\n`;
-}
-
-/**
- * Whether a fresh execution ticket goes to the station's preparation: its lane requires acceptance. The station runs
- * an analysis when the body carries none, and decides one the body already carries.
- */
-export function analysisWanted(lane: Lane | null, _req: CreateWorkItemRequest): boolean {
-  return requiresAcceptance(lane);
 }
 
 interface AnalysisNote {
@@ -247,7 +175,7 @@ const AnalysisNote: GoType<AnalysisNote> = go.struct('cli.analysisNote', () => [
 export async function scheduleAnalysisNotice(cli: CliContext, ctx: OpContext, req: CreateWorkItemRequest, wiID: string, status: string, verb = 'file create'): Promise<void> {
   const suggest = (req.attrs as Record<string, unknown> | undefined)?.[SuggestLaneAttr] === SuggestLaneValue;
   if (wiID === '' || (!req.bundle_name && !suggest)) return;
-  if (req.bundle_name && !analysisWanted(await laneOfCreate(cli, req.project ?? '', req.bundle_name), req)) {
+  if (req.bundle_name && !await cli.needsAnalysis(req.project ?? '', req.bundle_name)) {
     try {
       await fileToReady(ctx, { ref: wiID, status });
     } catch (err) {
@@ -334,7 +262,7 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
   f.var(milestone, 'milestone', 'milestone name');
   f.var(attrs, 'attr', 'business attr path=json-value (repeatable; a dotted path nests — split.origin=X stores {"split":{"origin":"X"}}, the same dot path pf queue\'s --attr filters on)');
   const rest = parseCommandArgs(f, args);
-  if (rest.length !== 0) throw new Error(`file create: unexpected arguments ${goList(rest)} (file create takes flags only)`);
+  if (rest.length !== 0) throw new Error(`file create: unexpected arguments [${rest.join(' ')}] (file create takes flags only)`);
   for (const a of after.items) if (trimSpace(a) === '') throw new Error('file create: --after needs a work item id or slug');
   const rels = relations.items.map((r) => {
     const i = r.indexOf(':');
@@ -369,7 +297,7 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
   if (project.value !== '') req.project = project.value;
   if (goal.value !== '') req.goal = goal.value;
   if (!req.project) {
-    // polyforge#79 inference: a project, the #113 required-flag error, or the ambiguity error — never a silent skip
+    // An ambiguous mapping must not silently pick a project.
     req.project = await inferProjectFromCwd(cli);
   }
   await checkPlacementProject(cli, 'file create', req.project);

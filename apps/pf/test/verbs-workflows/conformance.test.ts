@@ -87,17 +87,17 @@ function check(rel: string, got: Golden): void {
   assert.equal(got.exit, want.exit, `${rel}: exit`);
 }
 
-test('G1: `pf --json workflows show workflows/develop` is the dev.28 golden', { timeout: 60_000 }, () => {
+test('`pf --json workflows show workflows/develop` is the recorded golden', { timeout: 60_000 }, () => {
   check('show/develop.json', runConformance(['--json', 'workflows', 'show', 'workflows/develop']));
 });
 
-test('G1: `pf --json workflows show` of the five shipped lanes (5/5)', { timeout: 60_000 }, () => {
+test('`pf --json workflows show` of the five shipped lanes (5/5)', { timeout: 60_000 }, () => {
   const lanes = readdirSync(join(golden, 'show')).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort();
   assert.deepEqual(lanes, ['develop', 'epic', 'integrate', 'micro', 'release']);
   for (const lane of lanes) check(`show/${lane}.json`, runConformance(['--json', 'workflows', 'show', 'workflows/' + lane]));
 });
 
-test('G1: `pf --json workflows validate` of every wfc-* defect fixture (30/30)', { timeout: 120_000 }, () => {
+test('`pf --json workflows validate` of every wfc-* defect fixture (30/30)', { timeout: 120_000 }, () => {
   const bad = join('internal', 'common', 'workflow', 'testdata', 'bad');
   const names = readdirSync(join(repo, bad), { withFileTypes: true }).filter((e) => e.isDirectory() && e.name.startsWith('wfc-')).map((e) => e.name).sort();
   assert.equal(names.length, 30);

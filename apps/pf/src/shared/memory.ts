@@ -9,26 +9,10 @@ import { decode, go, quote, type GoType } from '../../../../packages/contract/in
 import { WrappedError } from '@polyforge/kernel';
 import type { CliContext } from '../kernel/context.ts';
 import { FlagSet, parseCommandArgs, type Writer } from '../kernel/flag.ts';
-import { goQuote } from '@polyforge/pf-core/gostd';
+import { recallTypeFilter } from '@polyforge/workitem';
+export { recallTypeFilter };
 import type { RawJSON } from '../kernel/op.ts';
 import { memoryAuthor, orDash, out } from '../render/index.ts';
-
-/**
- * recallTypeFilter: the --type value for the wire. A plain value (exact),
- * a trailing ".*" (prefix) or a lone "*" (all types = no filter); any
- * other "*" placement is a typo refused loudly.
- */
-export function recallTypeFilter(memType: string): string {
-  const bad = (): Error => new Error(`recall: --type must be a plain value (e.g. experience.debug), a trailing .* prefix (e.g. experience.*), or * for all types; got ${goQuote(memType)}`);
-  if (memType === '' || memType === '*') return '';
-  if (memType.endsWith('.*')) {
-    const prefix = memType.slice(0, -2);
-    if (prefix !== '' && !prefix.includes('*')) return memType;
-    throw bad();
-  }
-  if (memType.includes('*')) throw bad();
-  return memType;
-}
 
 /** memoryMetaView: the show header's decode of the memory metadata (unknown fields ignored). */
 export interface MemoryMetaView {

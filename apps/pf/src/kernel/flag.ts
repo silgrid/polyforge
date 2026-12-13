@@ -440,3 +440,5 @@ export class KVList implements Value {
     this.items.push({ key: s.slice(0, eq), value: s.slice(eq + 1) });
   }
 }
+
+export { goQuote };

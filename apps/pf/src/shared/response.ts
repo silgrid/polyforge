@@ -4,9 +4,9 @@
 // other verbs share too (display name, waiting-for text, readValueOrStdin,
 // laneOf) is src/shared since CDEDUP.
 
-import { decode, type GoType } from '../../../../../packages/contract/index.ts';
-import type { RawJSON } from '../../kernel/op.ts';
-import { displayName } from '../../shared/wi.ts';
+import { decode, type GoType } from '@polyforge/contract/host';
+import type { RawJSON } from '../kernel/op.ts';
+import { displayName } from './wi.ts';
 
 /** The text of a raw body (empty for none). */
 export function text(raw: Uint8Array | null | undefined): string {

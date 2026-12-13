@@ -1,3 +1,4 @@
+import { workCalls } from '../../src/shared/work.ts';
 // ops.test.ts — the C5 ops and station routes over a fake EngineTransport and
 // a fake AIHub transport (polyforge#286 dev.29 C5): the request shapes the Go
 // DaemonClient tests pin (daemon_test.go TestDaemonClientSubmitFamilyRoundtrip,
@@ -12,7 +13,18 @@ import { cli as cliT, decode } from '../../../../packages/contract/index.ts';
 import { asPfError, PfError } from '@polyforge/kernel';
 import type { EngineRequest, EngineResponse, EngineTransport, OpContext } from '../../src/kernel/op.ts';
 import { answer, opsStatus, override, overrideRequest, ParkError, taskList, taskShow } from '../../src/verbs/exec/index.ts';
-import * as d from '../../src/verbs/exec/daemon.ts';
+import * as d from '../../src/transport/daemon.ts';
+
+test('job references stay a single socket segment with the original wire escaping', async () => {
+  const path = "/jobs/p%23a%2Fb%20+@:$&=%21%27%28%29%2A/overrides";
+  const body = Buffer.from(' {"number":99999999999999999999} ');
+  const result = await d.overrideView({ async request(req) {
+    assert.equal(req.method, 'GET');
+    assert.equal(req.path, path);
+    return { status: 200, headers: {}, body };
+  } }, "p#a/b +@:$&=!'()*");
+  assert.deepEqual(result, body);
+});
 
 interface Seen {
   method: string;
@@ -53,7 +65,7 @@ function fakeHub(replies: Record<string, Reply[]>): { hub: AihubClient; seen: Se
 }
 
 function ctxOf(engine: EngineTransport, hub: AihubClient, user = ''): OpContext {
-  return { hub, engine, profile: '', identity: { user, step: '', task: '' }, env: {}, cwd: '/', now: () => new Date('2026-12-04T00:00:00Z') };
+  return { hub, engine, ...workCalls, profile: '', identity: { user, step: '', task: '' }, env: {}, cwd: '/', now: () => new Date('2026-12-04T00:00:00Z') };
 }
 
 const ok = (body: unknown): Reply => ({ status: 200, body: typeof body === 'string' ? body : JSON.stringify(body) });
@@ -72,7 +84,7 @@ test('claim: priority as given, models only when set, origin only with a user (G
   assert.equal(e.seen[2]!.body, '{"priority":"low"}');
 });
 
-test('answerRoute: the payload is the body (two fields), the answerer rides it alone (no X-PF-User, dev.30 D11); a wake carries the origin (AnswerRoundtrip)', { timeout: 10_000 }, async () => {
+test('answerRoute: the payload is the body (two fields), the answerer rides it alone (no X-PF-User); a wake carries the origin (AnswerRoundtrip)', { timeout: 10_000 }, async () => {
   const e = fakeEngine({ 'POST /jobs/wi_abc/answer': [ok({ applied: true, delivered: true }), ok({})] });
   await d.answerRoute(e, 'wi_abc', { answer_text: 'yes, proceed', answered_by: 'usr_9' }, 'usr_owner');
   assert.equal(e.seen[0]!.body, '{"answer_text":"yes, proceed","answered_by":"usr_9"}');
@@ -206,7 +218,7 @@ test('overrideRequest: Go verbs_override.go checks and the one change it builds'
   assert.deepEqual(overrideRequest({ wi: 'w', step: 's', models: ' pi:a , claude:b' }, ''), { step: 's', operator: '', models: ['pi:a', 'claude:b'] });
 });
 
-test('override op: the view reads GET overrides; a change POSTs it, the operator in the body alone (no X-PF-User, dev.30 D11)', { timeout: 10_000 }, async () => {
+test('override op: the view reads GET overrides; a change POSTs it, the operator in the body alone (no X-PF-User)', { timeout: 10_000 }, async () => {
   const e = fakeEngine({ 'GET /jobs/wi_1/overrides': [ok({ work_item: 'wi_1', posture: 'preparation', steps: [] })], 'POST /jobs/wi_1/overrides': [ok({ changed: true })] });
   const view = await override(ctxOf(e, fakeHub({}).hub), { wi: 'wi_1' });
   assert.equal(view.kind, 'view');

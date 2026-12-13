@@ -19,7 +19,7 @@ import { readSmallFile, writeFileAtomic } from '../../settings/src/index.ts';
 import type { SessionHost } from '../../session/src/host.ts';
 import type { ButlerSessionKey, Harness, Session } from '../../session/src/store.ts';
 import { EditableHostTrees, installedState, isFactorySource, restoreFactory } from '@polyforge/pf-core/workflow';
-import { readMemory, recall, remember, stationWorkflowsDir } from '@polyforge/workitem';
+import { readMemory, recall, remember } from '@polyforge/workitem';
 import { jsonOf } from '@polyforge/contract/host';
 import type { Pf } from '@polyforge/contract/host';
 
@@ -723,7 +723,7 @@ export function butlerPf(pf: Pf) {
       return own ?? cli.cfg.stepTiers?.get('default') ?? null;
     }, { timeoutMs: pfTimeoutMs }),
     dir: (pair: Pair) => pf.hub('butler files', at(pair), async (_ctx, cli) => {
-      const root = await stationWorkflowsDir(cli);
+      const root = await cli.workflowsDir();
       return root ? join(root, '_butler') : undefined;
     }, { timeoutMs: pfTimeoutMs }).catch(() => undefined),
     handbook: {

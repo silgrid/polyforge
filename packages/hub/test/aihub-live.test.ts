@@ -24,7 +24,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { AihubClient } from '../src/aihub/index.ts';
 import { privateKeyFromSeed, publicKeyRaw } from '../src/machinesign/index.ts';
-import { invoke, type Call, type Result } from './aihub-invoke.ts';
+import { invoke, type Call, type Result } from '../../../conformance/aihub-invoke.mts';
 
 const repoRoot = join(import.meta.dirname, '../../..');
 const run = promisify(execFile);
