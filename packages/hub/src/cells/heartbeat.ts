@@ -5,7 +5,7 @@
 // The live summary (dev.31 FLEET, ARCH-TELEMETRY §2.2): once a receipt carried telemetry_version ≥ 1 every beat
 // carries `live` — this Cell's GET /status jobs projected (engine/live.ts), its slots and its drain; a receipt without
 // it (an AIHub that takes no live summary) stops it at the next beat. Between beats the loop reads the summary's key
-// — each job's (state, step, question id) — every liveTiming.watchEveryMs; a change sends the next beat early,
+// every liveTiming.watchEveryMs; a change sends the next beat early,
 // debounceMs after the change was seen and never sooner than debounceMs after the previous beat, so a Cell beats at
 // most 600/5 + 10 = 130 times per 600 s (the AIHub's machine replay lane allows 512). A beat that fails backs off
 // as before, and no early beat cuts a backoff short.
@@ -87,10 +87,10 @@ async function liveChanged(core: HubCore): Promise<boolean> {
   }
 }
 
-/** The live summary's change key: each job's (wi, state, step), sorted. */
+/** A step can already be running when dispatch reports its harness. Fleet needs both updates. */
 export function liveKey(jobs: readonly api.MachineLiveJob[]): string {
   return jobs
-    .map((j) => [j.wi, j.state, j.step ?? ''].join('\t'))
+    .map((j) => [j.wi, j.state, j.step ?? '', j.harness ?? ''].join('\t'))
     .sort(gostd.compareGo)
     .join('\n');
 }
@@ -182,11 +182,12 @@ export function noteHeartbeat(core: HubCore, operator: string, err: unknown): vo
   if (err !== null && err !== undefined) {
     core.hb.last = 'error: ' + errorText(err);
     if (hubFailure(err)) core.hb.degraded = errorText(err);
-    return;
+  } else {
+    core.hb.last = 'ok';
+    core.hb.degraded = '';
+    if (operator !== '') core.hb.operator = operator;
   }
-  core.hb.last = 'ok';
-  core.hb.degraded = '';
-  if (operator !== '') core.hb.operator = operator;
+  core.ports.publish?.(`hub/${core.profile}`, 'hub.heartbeat', heartbeatSnapshot(core));
 }
 
 /** Go heartbeatSnapshot: the last outcome and the hub-answered operator. */

@@ -10,13 +10,14 @@ import { isProfile, isProject } from '../../workspace/src/data-scope.ts';
 import type { DefaultHub } from './host-aihub.ts';
 import { HttpError, json, readJson, record, writeError } from '../../../apps/station/src/http.ts';
 import type { Data } from '../../../apps/station/src/http.ts';
-import { jsonOf, pfHttpError, PfRefusal, settled } from '../../../apps/station/src/station-pf.ts';
-import type { Pf } from '../../../apps/station/src/station-pf.ts';
+import { jsonOf, PfRefusal, settled } from '@polyforge/contract/host';
+import { pfHttpError } from '../../../apps/station/src/http.ts';
+import type { Pf } from '@polyforge/contract/host';
 import type { RouteHandler } from '../../workspace/src/workspace-index.ts';
 
 // 设置 → Polyforge → 项目 (polyforge#286): the AIHub projects, members and repos each of the host's Cells can see, read and
 // changed through pf only (`whoami`, `projects list|get|create`, `projects members add|set-role|remove`, `projects
-// patch`, `users search`), every call the pf library's op on its Cell in this process (station-pf.ts pf.cell). Unlike
+// patch`, `users search`), every call the pf library's op on its Cell in this process (assemble.ts pf.cell). Unlike
 // the data routes this face is per Cell, not per workspace: a project needs no workspace mapping to be managed. AIHub
 // decides every permission; the host only derives what the page may offer (canManage, canCreate) from `whoami` and the
 // member rows, and words pf's refusals.

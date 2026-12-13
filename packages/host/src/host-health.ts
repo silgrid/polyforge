@@ -109,7 +109,7 @@ export type HostHealthOptions = {
   state: string;
   /** The Bundle's pf (config.pf). */
   pf: string;
-  /** The station pf's environment (station-pf.ts pfEnv). */
+  /** The station pf's environment (assemble.ts pfEnv). */
   env: NodeJS.ProcessEnv;
   nativeLinux?: NativeLinuxHealthOptions;
   request?: typeof fetch;

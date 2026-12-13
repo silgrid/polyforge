@@ -71,6 +71,8 @@ pf msg contacts
   creator) and the listed human users. The name is one line of at most 128
   bytes; at least one member besides you, at most 64 in all; you are always
   a member, and a repeated id counts once. `--json` is the new row.
+  The station creates `agents:<project>` for cross-machine mail. AIHub lets
+  the project's only human start that group alone; do not invite outsiders.
 - `group add <conversation> --member <user> …`: only the group's creator,
   while still a member, adds; an existing member is skipped, and the group
   stays within 64 members. A newcomer's read and delivery cursors start at

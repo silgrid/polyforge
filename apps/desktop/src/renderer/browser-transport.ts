@@ -19,6 +19,7 @@ export interface BrowserTransport extends Transport {
 export function browserTransport(): BrowserTransport & {
   /** The page's one way back from a lost login; LoginRenewal.tsx shows its prompt. */
   readonly renewal: LoginRenewal;
+  readonly subscribeTopic: ReturnType<typeof workstationTransport>['subscribeTopic'];
 } {
   const origin = location.origin;
   const renewal = loginRenewal({

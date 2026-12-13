@@ -2,18 +2,11 @@ import { lstat, mkdir, readlink, rename, rm, symlink, unlink } from 'node:fs/pro
 import { randomUUID } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-// The Bundle ships pf's routing skill and the output-format skill (skills/polyforge and skills/output-format of the
-// commit that built bin/pf) inside the station tree: the image's Bundle runtime accepts only bin/, station/, web/ and
-// workflows/ at the ZIP root. Linking them into the harnesses' user-level skill directories tells the workstation's
-// Claude and Pi sessions when and how to run pf, and how to shape what they say to the owner.
+// Claude and Pi discover the same station skills through their user-level skill directories.
 // Work-item steps never read these directories: pf runs Claude steps with --safe-mode and
 // --disable-slash-commands, and Pi steps with --no-skills in a daemon-owned agent directory.
 
-/**
- * The Bundle's skills the station links, by their place in the station tree (<release>/station/…): pf's routing skill
- * and the output-format skill. The link's name is the last part.
- */
-const bundledSkills = ['skills/polyforge', 'skills/output-format'];
+const bundledSkills = ['skills/polyforge', 'skills/output-format', 'skills/lane-authoring'];
 
 export type SkillLink = {
   /** `~/.claude/skills/polyforge` (Claude Code) or `~/.pi/agent/skills/polyforge` (Pi's default agent directory). */

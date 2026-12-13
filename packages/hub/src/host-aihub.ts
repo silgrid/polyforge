@@ -4,7 +4,7 @@ import type { AihubAdmin, AihubState, DefaultHubIdentity } from '../../contract/
 import { readHubConfig } from './cells.ts';
 import { record } from '../../../apps/station/src/http.ts';
 import type { Data } from '../../../apps/station/src/http.ts';
-import type { Pf } from '../../../apps/station/src/station-pf.ts';
+import type { Pf } from '@polyforge/contract/host';
 
 // The host's built-in AIHub as the station sees it: pf's `default` Cell (cli.toml's root table, server
 // http://localhost:8420) and <state>/aihub/state.json, the record the host's AIHub operations write with its identity;

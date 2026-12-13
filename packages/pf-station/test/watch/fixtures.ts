@@ -13,7 +13,8 @@ import { AihubError } from '@polyforge/hub';
 import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import { StateRunning } from '@polyforge/pf-engine/runtime/state';
-import { Router, type Hub, type Identity } from '../../../../apps/station/src/routes/index.ts';
+import { Router } from '@polyforge/identity';
+import { type Hub, type Identity } from '@polyforge/contract/host';
 import { registerWatch, watchFunctions, type WatchHubContext, type WatchDeps, type WatchFns } from '../../src/watch/index.ts';
 
 export const T = { timeout: 15_000 };

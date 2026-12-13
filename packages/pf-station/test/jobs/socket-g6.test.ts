@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import type { protocol } from '../../../contract/index.ts';
-import { listenStation } from '../../../../apps/station/src/server/index.ts';
+import { fixtureSocket } from '../../../../test/ts/station.mts';
 import { T, bench, benchCell, jobInfo, tempDir } from './fakes.ts';
 
 /** One request over the socket; the answer's status and body (the station closes the connection). */
@@ -42,8 +42,7 @@ test('G6 on the socket: a step token\'s answer gets #122\'s refusal; without a t
     },
   });
   const b = bench(cell);
-  const server = await listenStation({ socket: join(dir, 'station.sock'), router: b.router, tokens: b.tokens });
-  t.after(() => server.close());
+  const server = await fixtureSocket(t, { socket: join(dir, 'station.sock'), router: b.router, tokens: b.tokens });
   const token = b.mint({ kind: 'step', wi: 'wi_122', step: 'fix', spawnN: 2 });
   const body = JSON.stringify({ answer_text: 'self-answer', answered_by: 'agent' });
 

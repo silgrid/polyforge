@@ -12,6 +12,7 @@ import { readConfig } from '../../../packages/settings/index.ts';
 import { heartbeatMs, maxStreamWatches } from '../src/event-stream.ts';
 import { journalBytes, journalEvents } from '../../../packages/session/src/host.ts';
 import { createStation } from '../src/station.ts';
+import { createBus } from '@polyforge/events';
 
 type Frame = { type?: string; id?: string; mine?: number; channel?: string; seq?: number; event?: Record<string, unknown>; end?: true;
   session?: string; task?: Record<string, unknown>; backgrounds?: unknown[] };
@@ -72,7 +73,8 @@ async function fixture(t: TestContext) {
   await mkdir(workspace);
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: 'http://127.0.0.1',
     PF_STATION_STATE: join(root, 'state'), PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf') });
-  const station = createStation(config, { pi: adapter, claude: adapter });
+  const bus = createBus();
+  const station = createStation(config, { pi: adapter, claude: adapter }, undefined, bus);
   await new Promise<void>(resolve => station.server.listen(0, '127.0.0.1', resolve));
   const address = station.server.address();
   assert.ok(address && typeof address === 'object');
@@ -132,8 +134,32 @@ async function fixture(t: TestContext) {
     assert.equal(response.status, 200);
     return ((await response.json()) as { streams: { mine: unknown[] } }).streams.mine.length;
   };
-  return { origin, post, login, session, prompt, page, streamsOf };
+  return { origin, post, login, session, prompt, page, streamsOf, bus };
 }
+
+test('topic channels share a session stream, resume independently, and close without a late frame', async t => {
+  const f = await fixture(t);
+  const login = await f.login();
+  const page = await f.page(login);
+  const body = { channel: 'jobs', topics: ['host'] };
+  f.bus.snapshotOf('host', async () => ({ running: 1 }));
+  assert.equal((await page.request('watch', body, await f.login())).status, 404);
+  assert.equal((await page.request('watch', { ...body, since: 1 })).status, 400);
+  assert.equal((await page.request('watch', body)).status, 200);
+  assert.equal((await page.request('watch', body)).status, 409);
+  const since = { epoch: f.bus.epoch, seq: 0 };
+  assert.deepEqual(await page.next(), { channel: 'jobs', event: { reset: true, ...since, snapshot: { host: { running: 1 } } } });
+  assert.equal((await page.request('close', { channel: 'jobs' })).status, 200);
+  const missed = f.bus.publish('host', 'slots.changed', { running: 2 });
+  assert.equal((await page.request('watch', { channel: 'pane', session: await f.session(login) })).status, 200);
+  assert.equal((await page.next())?.event?.type, 'connected');
+  assert.equal((await page.request('watch', { ...body, since })).status, 200);
+  assert.deepEqual(await page.next(), { channel: 'jobs', event: missed });
+  const live = f.bus.publish('host', 'slots.changed', { running: 3 });
+  assert.deepEqual(await page.next(), { channel: 'jobs', event: live });
+  assert.equal(await f.streamsOf(login), 1);
+  page.abort();
+});
 
 const settled = (channel: string) => (frame: Frame) => frame.channel === channel && frame.event?.type === 'agent_settled';
 const texts = (frames: Frame[], channel: string) => frames

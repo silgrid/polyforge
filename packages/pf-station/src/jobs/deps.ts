@@ -26,7 +26,7 @@ import {
 } from '@polyforge/pf-engine/driver/interact';
 import { contractBlocked } from '@polyforge/pf-engine/driver/prompt';
 import { isClaimDeferred, pathName } from '@polyforge/pf-engine/runtime/core';
-import type { Hub, RouteRequest } from '../../../../apps/station/src/routes/index.ts';
+import type { Hub, RouteRequest } from '@polyforge/contract/host';
 import type { SessionClaims } from '../../../workitem/index.ts';
 
 /** The AIHub calls the job routes make on the Cell's machine key (pf-core AihubClient satisfies it). */

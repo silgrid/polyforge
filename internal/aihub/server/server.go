@@ -296,6 +296,7 @@ func (s *Server) routes() {
 	// The project member face (read-only): the caller's human
 	// co-members as id + display name; contacts.go states its gate and
 	// step-agent reachability.
+	s.registryRoutes(m)
 	m.HandleFunc("GET /api/v1/projects/{id}/members", s.auth(s.hProjectMemberContacts))
 	// The project hard delete: admin role (authAdmin)
 	// plus the same api-key project-scope check as PATCH, inside the

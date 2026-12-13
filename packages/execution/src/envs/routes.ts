@@ -2,13 +2,13 @@
 // of their values this host holds), GET /ops/envs/show, POST /ops/envs/set (a variable), POST /ops/envs/credential (a
 // credential) and POST /ops/envs/deploy (one deploy, answered when it ended).
 //
-// Reach: the user face only — the POST rows are refused to a step or task token by the guard (DAEMON-403) before
-// these handlers, and the GET rows refuse one here: setting a value, deploying a commit and even reading which values
-// are set are an operator's acts. An answer never carries a credential's value; the list shows only whether it is set.
+// These rows are user-only. Answers report presence, never a credential's value.
 
+import { socket } from '@polyforge/contract';
+import { bindSocket } from '@polyforge/contract/host';
 import { ERROR_CODES, go, type GoType } from '../../../contract/index.ts';
 import { decodeBody } from '../../../pf-station/src/jobs/body.ts';
-import { answerError, answerErrorOf, answerJSON, type Route, type RouteHandler, type RouteRequest } from '../../../../apps/station/src/routes/index.ts';
+import { answerError, answerErrorOf, answerJSON, type Route, type RouteHandler, type RouteRequest } from '@polyforge/contract/host';
 import { deployEnv, listEnvs, projectOf, showEnv, type EnvsContext } from './deploy.ts';
 import { checkTarget, setHostValue } from './hostconfig.ts';
 
@@ -24,10 +24,6 @@ const DeployBody: GoType<{ project?: string; env?: string; commit?: string; wi?:
   go.field('project', go.string), go.field('env', go.string), go.field('commit', go.string), go.field('wi', go.string),
 ]);
 
-function agentRefused(req: RouteRequest): string {
-  return req.identity.kind === 'user' ? '' : `${req.method} ${req.path} refused: an agent neither reads nor drives this host's environments; only a human session may`;
-}
-
 function query(req: RouteRequest, key: string): string {
   return new URLSearchParams(req.rawQuery).get(key) ?? '';
 }
@@ -36,8 +32,6 @@ const json = (v: unknown): string => JSON.stringify(v);
 
 function listRoute(deps: EnvsRoutesDeps): RouteHandler {
   return async (req) => {
-    const why = agentRefused(req);
-    if (why !== '') return answerError(ERROR_CODES.ErrDaemonForbidden, why);
     try {
       const c = deps.context(req.hub);
       const project = projectOf(c, query(req, 'project'));
@@ -50,8 +44,6 @@ function listRoute(deps: EnvsRoutesDeps): RouteHandler {
 
 function showRoute(deps: EnvsRoutesDeps): RouteHandler {
   return async (req) => {
-    const why = agentRefused(req);
-    if (why !== '') return answerError(ERROR_CODES.ErrDaemonForbidden, why);
     try {
       const c = deps.context(req.hub);
       const project = projectOf(c, query(req, 'project'));
@@ -93,9 +85,9 @@ function deployRoute(deps: EnvsRoutesDeps): RouteHandler {
 }
 
 export const ENVS_ROUTES: readonly Route<EnvsRoutesDeps>[] = Object.freeze([
-  { scope: 'cell', method: 'GET', path: '/ops/envs', handler: listRoute },
-  { scope: 'cell', method: 'GET', path: '/ops/envs/show', handler: showRoute },
-  { scope: 'cell', method: 'POST', path: '/ops/envs/set', handler: (d: EnvsRoutesDeps) => valueRoute(d, 'vars') },
-  { scope: 'cell', method: 'POST', path: '/ops/envs/credential', handler: (d: EnvsRoutesDeps) => valueRoute(d, 'credentials') },
-  { scope: 'cell', method: 'POST', path: '/ops/envs/deploy', handler: deployRoute },
+  bindSocket<EnvsRoutesDeps>(socket.getOpsEnvs, 'cell', listRoute),
+  bindSocket<EnvsRoutesDeps>(socket.getOpsEnvsShow, 'cell', showRoute),
+  bindSocket<EnvsRoutesDeps>(socket.postOpsEnvsSet, 'cell', (d: EnvsRoutesDeps) => valueRoute(d, 'vars')),
+  bindSocket<EnvsRoutesDeps>(socket.postOpsEnvsCredential, 'cell', (d: EnvsRoutesDeps) => valueRoute(d, 'credentials')),
+  bindSocket<EnvsRoutesDeps>(socket.postOpsEnvsDeploy, 'cell', deployRoute),
 ]);

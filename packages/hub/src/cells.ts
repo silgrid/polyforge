@@ -5,8 +5,8 @@ import { profileName } from '../../workspace/src/data-scope.ts';
 import { localRegistry } from '../../execution/src/engine-state.ts';
 import { record } from '../../../apps/station/src/http.ts';
 import type { Data } from '../../../apps/station/src/http.ts';
-import { jsonOf, wireDoc } from '../../../apps/station/src/station-pf.ts';
-import type { Pf, PfCallOptions } from '../../../apps/station/src/station-pf.ts';
+import { jsonOf, wireDoc } from '@polyforge/contract/host';
+import type { Pf, PfCallOptions } from '@polyforge/contract/host';
 import type { HubState } from '../../contract/src/index.ts';
 
 export { projectsGet, projectsList } from './verbs/admin/ops.ts';
