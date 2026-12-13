@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -111,6 +112,64 @@ func (r projectRun) reworkTarget(steps []string, current int) string {
 	return target
 }
 
+var acceptanceHeading = regexp.MustCompile(`(?i)^##\s+(?:acceptance\b|验收)`)
+
+// Compare nonblank lines, excluding the heading and unrelated ticket sections.
+func specLines(text string, acceptance bool) []string {
+	var lines []string
+	inside := !acceptance
+	for raw := range strings.SplitSeq(text, "\n") {
+		line := strings.TrimSpace(raw)
+		if !inside {
+			inside = acceptanceHeading.MatchString(line)
+			continue
+		}
+		if acceptance && (strings.HasPrefix(line, "# ") || strings.HasPrefix(line, "## ")) {
+			break
+		}
+		if line != "" {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+func (e projectWake) replanReason(dir string, data []byte) (string, error) {
+	var item struct {
+		ID, Project, Status string
+		Goal                *string
+		Content             json.RawMessage
+	}
+	if err := json.Unmarshal(data, &item); err != nil {
+		return "", err
+	}
+	if item.ID != e.WI || item.Project != os.Getenv("PF_PROJECT") || item.Goal == nil {
+		return "", fmt.Errorf("expected project ticket %s with goal", e.WI)
+	}
+	if item.Status != "running" {
+		return "", nil
+	}
+	var content string // A null body is empty; a summary without the field is not a detail record.
+	if err := json.Unmarshal(item.Content, &content); err != nil {
+		return "", err
+	}
+	goal, err := os.ReadFile(filepath.Join(dir, "work-item.goal"))
+	if err != nil {
+		return "", err
+	}
+	body, err := os.ReadFile(filepath.Join(dir, "work-item.md"))
+	if err != nil {
+		return "", err
+	}
+	if !slices.Equal(specLines(string(goal), false), specLines(*item.Goal, false)) {
+		return "replan: goal changed since claim", nil
+	}
+	if !slices.Equal(specLines(string(body), true), specLines(content, true)) {
+		return "replan: acceptance changed since claim", nil
+	}
+	return "", nil
+}
+
 func (e projectWake) play(dir string) error {
 	script, path := loadPlan(e.WI)
 	if script == nil {
@@ -159,6 +218,17 @@ func (e projectWake) play(dir string) error {
 		if i < 0 {
 			return fmt.Errorf("unexpected handoff step %q", r.Step)
 		}
+		live, err := exec.Command(harnessPf(), "--json", "file", "show", e.WI).Output()
+		if err != nil {
+			return fmt.Errorf("file show %s: %w", e.WI, err)
+		}
+		why, err := e.replanReason(dir, live)
+		if err != nil {
+			return err
+		}
+		if why != "" {
+			return decide(why, "--park")
+		}
 		if r.Handoff.Status == "fail" {
 			target := r.reworkTarget(steps, i)
 			if target != "" {
@@ -184,7 +254,7 @@ func (e projectWake) play(dir string) error {
 			}
 		}
 		if r.Handoff.Status != "done" {
-			return decide(r.Handoff.Body, "--park")
+			return decide(r.Step+" handoff: "+r.Handoff.Body, "--park")
 		}
 		if next := r.nextStep(steps, i+1); next != "" {
 			if err := decide(r.Step+" handed off", "--next", next); err != nil {

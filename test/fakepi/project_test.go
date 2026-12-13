@@ -2,10 +2,50 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 )
+
+func TestReplanNeedsChangedGoalOrAcceptanceAtHandoff(t *testing.T) {
+	t.Setenv("PF_PROJECT", "demo")
+	wi := projectWake{WI: "wi_a"}
+	dir := t.TempDir()
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("work-item.md", "## Acceptance\n- a\n## Notes\nold")
+	const current = `{"id":"wi_a","project":"demo","status":"running","goal":"build","content":"## 验收标准\n\n - a \n## Notes\nnew"}`
+	if why, err := wi.replanReason(dir, []byte(current)); err == nil || why != "" {
+		t.Fatalf("missing frozen goal: %q, %v", why, err)
+	}
+	write("work-item.goal", " build\n")
+	for _, tc := range []struct {
+		from, to, want string
+		invalid        bool
+	}{
+		{"build", "build", "", false},
+		{"build", "release", "replan: goal changed since claim", false},
+		{"- a", "- b", "replan: acceptance changed since claim", false},
+		{"demo", "other", "", true},
+		{"wi_a", "wi_b", "", true},
+		{"content", "summary", "", true},
+	} {
+		data := strings.Replace(current, tc.from, tc.to, 1)
+		if why, err := wi.replanReason(dir, []byte(data)); why != tc.want || (err != nil) != tc.invalid {
+			t.Errorf("%s: %q, %v", data, why, err)
+		}
+	}
+	write("work-item.goal", "new goal")
+	if why, err := wi.replanReason(dir, []byte(strings.Replace(current, "running", "wrapping", 1))); err != nil || why != "" {
+		t.Fatalf("too late to replan: %q, %v", why, err)
+	}
+}
 
 func TestFailedReviewAndEffectiveSkip(t *testing.T) {
 	steps := []string{"fix", "review", "publish", "merge"}
