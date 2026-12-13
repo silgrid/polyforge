@@ -8,7 +8,7 @@ import { pollEvents } from '../events.ts';
 import { record, type Data } from '../http.ts';
 import type { StationServices } from '../services.ts';
 import type { Connection } from './connect.ts';
-import { readArtifact, snapshot, transcript } from './watch.ts';
+import { readArtifact, remoteWatch, snapshot, transcript } from './watch.ts';
 
 type Context = { services: StationServices; connection(c: Hub): Connection };
 type Call = { c: Connection; services: StationServices; body: Data; query: URLSearchParams; req: RouteRequest };
@@ -179,9 +179,11 @@ export const executionRoutes = [
   ticket(socket.getJobsParams, ({ c }, wi) => paramsView(c.guard.get(wi))),
   route(socket.getJobsWatch, async ({ c, req, query }) => {
     const ref = req.params.wi;
-    const wi = ref.includes('#') ? (await c.client.getWorkItem(ref)).id : ref;
-    if (!c.guard.list().some(run => run.wi === wi)) return c.released(wi, Number(query.get('after')));
-    return snapshot(c.guard, wi, Number(query.get('after')));
+    const item = ref.includes('#') ? await c.client.getWorkItem(ref) : undefined;
+    const wi = item?.id ?? ref, after = Number(query.get('after'));
+    if (c.guard.list().some(run => run.wi === wi)) return snapshot(c.guard, wi, after);
+    const local = c.released(wi, after);
+    return local.known ? local : remoteWatch(c.client, req.identity, local, after, item);
   }),
   ticket(socket.getJobsArtifact, async ({ c, query }, wi) => {
     const a = await readArtifact(c.root, c.guard, wi, query.get('path') ?? '');

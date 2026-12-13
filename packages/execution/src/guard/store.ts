@@ -27,7 +27,13 @@ export class Store {
     const size = bytes.lastIndexOf(10) + 1;
     if (size < bytes.length) truncateSync(path, size);
     if (!size) return [];
-    return bytes.toString('utf8', 0, size - 1).split('\n').map(line => JSON.parse(line));
+    const entries: LedgerEntry[] = bytes.toString('utf8', 0, size - 1).split('\n').map(line => JSON.parse(line));
+    const opened = entries[0]?.change;
+    // The clone location belongs to this station, not the author of the first entry.
+    if (opened?.kind === 'run.opened' && Array.isArray(opened.lane.repos)) {
+      for (const repo of opened.lane.repos) repo.dir = join(this.dir(wi), 'repos', repo.name);
+    }
+    return entries;
   }
 
   append(wi: string, entry: LedgerEntry) {

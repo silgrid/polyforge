@@ -7,15 +7,15 @@
 
 import { ERROR_CODES, wistatus, type api } from '../../../contract/index.ts';
 import { asPfError, errorText } from '@polyforge/kernel';
-import { type Lane, requiresAcceptance } from '@polyforge/pf-core/workflow';
+import type { LaneHeader as Lane } from '@polyforge/contract';
 import { afterDependenciesOf } from '@polyforge/contract/host';
 import { analysisFactsOf } from '@polyforge/workitem';
 import { TriggerApproval, TriggerConfirmPlan, TriggerPlanReview, TriggerPredecessor, TriggerReport, acceptanceProblems, confDeclared, laneFitProblems, TriggerConfirmLane, TriggerLaneConflict, analysisWaived, confirmPlanAsked, deadPredecessors, planRequired, planReviewOf } from '../index.ts';
 import { type PrepReport, analysisText, confirmAnalysisSection, parsePrepReport, SuggestLaneAttr, SuggestLaneValue, type WaitingEntry } from '../../../contract/index.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { repoCloneDir } from '../../../workspace/src/index.ts';
-import { reportTail, type Task } from '../../../session/src/task/index.ts';
+import { repoCloneDir } from '@polyforge/workspace';
+import { reportTail, type TaskRecord as Task } from '@polyforge/session/service';
 import type { AnalysisFace } from './face.ts';
 import { roundLost } from './rounds.ts';
 
@@ -38,7 +38,7 @@ export function suggestsLane(item: Pick<api.WorkItem, 'bundle_name' | 'attrs'>):
 export function preparedByAnalysis(face: AnalysisFace, item: api.WorkItem): boolean {
   const bundle = (item.bundle_name ?? '').trim();
   if (bundle === '') return suggestsLane(item);
-  return requiresAcceptance(face.ports.laneOf(item.project, bundle, item.lane_pin ?? null));
+  return face.ports.laneOf(item.project, bundle, item.lane_pin ?? null)?.acceptance !== 'none';
 }
 
 /** A plan review that has not passed by this round sends the ticket to a person. */
@@ -140,17 +140,18 @@ export function laneAsks(face: AnalysisFace, t: PrepTicket, r: PrepReport, waive
   } catch {
     lanes = [];
   }
-  const named = new Map(lanes.map((l) => [l.name, l]));
+  const fits = (lane?: Lane | null) => lane?.fits ? { confPaths: lane.fits.conf_paths, paths: null, maxFiles: 0 } : null;
+  const named = new Map(lanes.map((l) => [l.lane, l]));
   const conf = (repo: string, key: string): string[] | null => confPathsOf(face, t.project, repo, key);
   const out: string[] = [];
   if (lanes.length > 0 && !named.has(r.lane)) out.push(`[${TriggerReport}] 第 9 项建议的车道 ${r.lane} 不在本项目可用的车道里（${[...named.keys()].join('、')}）`);
   if (!suggest) {
     const bound = t.bundle_name !== '' ? face.ports.laneOf(t.project, t.bundle_name, null) : null;
-    const probs = laneFitProblems(bound?.fits ?? null, r, conf);
+    const probs = laneFitProblems(fits(bound), r, conf);
     if (probs.length > 0) out.push(`[${TriggerLaneConflict}] 绑定的车道 ${t.bundle_name} 不适用：${probs.join('；')}；建议改绑 ${r.lane}`);
     return out;
   }
-  const probs = laneFitProblems(named.get(r.lane)?.fits ?? null, r, conf);
+  const probs = laneFitProblems(fits(named.get(r.lane)), r, conf);
   if (probs.length > 0) out.push(`[${TriggerLaneConflict}] 建议的车道 ${r.lane} 不适用：${probs.join('；')}`);
   out.push(`[${TriggerConfirmLane}] 建议车道 ${r.lane}${r.laneReason !== '' ? '：' + r.laneReason : ''}`);
   return out;

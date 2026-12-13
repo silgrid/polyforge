@@ -60,7 +60,7 @@ test('a queued request replays on the restarted face', T, async () => {
   const root = mkdtempSync(join(tmpdir(), 'pf-e7-restart-'));
   const dirs = { dataDir: join(root, 'data'), ws: join(root, 'ws'), wf: join(root, 'wf') };
   mkdirSync(dirs.ws, { recursive: true });
-  writeLane(dirs.wf, 'develop', 'steps:\n  - { id: build }\n');
+  writeLane(dirs.wf, 'develop', 'steps:\n  - { id: build, run: session, brief: work.md }\n');
   const hub = new Hub();
   hub.ticket('wi_w72_r', '## 背景\n\nsurvives\n');
   try {
@@ -257,7 +257,7 @@ function restartDirs(): { root: string; dataDir: string; ws: string; wf: string 
   const root = mkdtempSync(join(tmpdir(), 'pf-e7-rounds-'));
   const d = { root, dataDir: join(root, 'data'), ws: join(root, 'ws'), wf: join(root, 'wf') };
   mkdirSync(d.ws, { recursive: true });
-  writeLane(d.wf, 'develop', 'steps:\n  - { id: build }\n');
+  writeLane(d.wf, 'develop', 'steps:\n  - { id: build, run: session, brief: work.md }\n');
   return d;
 }
 

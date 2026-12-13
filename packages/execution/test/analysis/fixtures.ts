@@ -6,11 +6,11 @@
 // and the guard exactly as the socket face hands them over.
 
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readdirSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AihubClient, type HubAnswer, type HubExchange } from '@polyforge/hub';
-import { LaneSet, ContractVersion, load, type Lane } from '@polyforge/pf-core/workflow';
+import { parseHeader, type LaneHeader as Lane } from '@polyforge/workflow';
 import { formatTime } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import {
@@ -20,19 +20,19 @@ import {
   ErrNotRunning,
   ErrorCancelled,
   Manager,
-  Slots,
-  Store,
+  TaskSlots as Slots,
+  TaskStore as Store,
   StuckError,
-  type Runner,
+  type TaskRunner as Runner,
   type RunOutcome,
   type RunSpec,
-  type SpawnSpec,
-  type Task,
-} from '../../../session/src/task/index.ts';
-import { parseCandidate } from '../../../session/src/harness/index.ts';
-import type { Claims } from '../../../identity/src/index.ts';
-import type { Defaults } from '../../../session/src/supervise/index.ts';
-import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
+  type TaskSpawnSpec as SpawnSpec,
+  type TaskRecord as Task,
+} from '@polyforge/session/service';
+import { parseCandidate } from '@polyforge/session/service';
+import type { Claims } from '@polyforge/identity';
+import type { TaskDefaults as Defaults } from '@polyforge/session/service';
+import type { EngineResponse } from '@polyforge/contract/host';
 import { DEFAULT_PROFILE, type Identity } from '@polyforge/contract/host';
 import { Router } from '@polyforge/identity';
 import { AnalysisFace, newTaskManager, registerAnalysis, type AnalysisTasks, type TaskHooks } from '../../src/analysis/index.ts';
@@ -409,18 +409,15 @@ export function readQueue(dataDir: string): QueueEntryView[] {
   return (JSON.parse(raw) as { entries: QueueEntryView[] | null }).entries ?? [];
 }
 
-/** Go workflowtest.WriteLane: workflow.yaml with the contract header and a minimal definition per step, loaded clean. */
-export function writeLane(workflowsDir: string, name: string, front: string): string {
-  const dir = join(workflowsDir, name);
-  mkdirSync(join(dir, 'steps'), { recursive: true });
-  writeFileSync(join(dir, 'workflow.yaml'), `contract: ${ContractVersion}\nname: ${name}\ndescription: test lane ${name}\n` + front);
-  for (const s of load(dir).lane?.steps ?? []) {
-    writeFileSync(join(dir, 'steps', s.id + '.md'), `---\nname: ${s.id}\ndescription: test definition ${s.id}\n---\n\nRun ${s.id}.\n`);
-  }
-  const { errors } = load(dir);
-  if (errors.length > 0) throw new Error(`lane fixture ${name}: ${JSON.stringify(errors)}`);
+export function writeLane(root: string, name: string, front: string): string {
+  const dir = join(root, name);
+  mkdirSync(dir, {recursive: true});
+  const text = `---\nformat: 1\nlane: ${name}\nsummary: test lane ${name}\n${front}---\n`;
+  writeFileSync(join(dir, 'LANE.md'), text);
+  for (const step of parseHeader(text).steps) if (step.brief) writeFileSync(join(dir, step.brief), 'fixture');
   return dir;
 }
+
 
 /** Go w72Runner: every run waits on one gate (or the run's signal); records the task ids in run order. */
 export class GateRunner implements Runner {
@@ -671,7 +668,6 @@ export interface WorldOptions {
   runner?: GateRunner;
   drainIntervalMs?: number;
   execDisabled?: string;
-  componentsTimeoutMs?: number;
   /** the project's task candidates (default pi:w72/m) */
   candidates?: string[];
   /**
@@ -727,7 +723,7 @@ export class World {
     this.wf = opts.wf ?? join(this.root, 'wf');
     mkdirSync(this.dataDir, { recursive: true });
     mkdirSync(this.ws, { recursive: true });
-    if (opts.wf === undefined) writeLane(this.wf, 'develop', 'steps:\n  - { id: build }\n');
+    if (opts.wf === undefined) writeLane(this.wf, 'develop', 'steps:\n  - { id: build, run: session, brief: work.md }\n');
     this.hub = opts.hub ?? new Hub();
     this.runner = opts.runner ?? new GateRunner();
     this.execDisabled = opts.execDisabled ?? '';
@@ -747,7 +743,7 @@ export class World {
       roundHub: client,
       roundRenewEveryMs: opts.roundRenewEveryMs ?? 3_600_000,
       dataDir: this.dataDir,
-      workflowsDir: this.wf,
+      root: join(this.dataDir, 'runs'),
       drainIntervalMs: opts.drainIntervalMs ?? 50,
       slots: this.slots as unknown as Slots,
       shuttingDown: () => self.shuttingDown,
@@ -758,7 +754,7 @@ export class World {
         return self.ws;
       },
       laneOf: (project, bundle) => laneOf(self.wf, project === 'proj' ? self.ws : '', bundle),
-      lanesOf: (project) => LaneSet.forWorkspace(self.wf, project === 'proj' ? self.ws : '').runnable().lanes,
+      lanesOf: (project) => lanesOf(self.wf, project === 'proj' ? self.ws : ''),
       claimRepoNames: async (wi, project) => {
         const t = self.hub.tickets.get(wi);
         if (t?.repoInventory !== undefined && t.repoInventory.length > 0) return [...t.repoInventory];
@@ -766,7 +762,6 @@ export class World {
       },
       jobHeld: (wi) => self.jobs.has(wi),
       log: (line) => self.logs.push(line),
-      componentsTimeoutMs: opts.componentsTimeoutMs ?? null,
     });
     const hooks = this.face.taskHooks();
     const resolve = async (project: string): Promise<string[]> => {
@@ -895,10 +890,18 @@ export class World {
   }
 }
 
-/** Go d.laneOf over the test's workflows dir. */
-export function laneOf(wf: string, ws: string, bundle: string): Lane | null {
-  const { lane, error } = LaneSet.forWorkspace(wf, ws).load(bundle);
-  return error === null ? lane : null;
+function lanesOf(wf: string, ws: string) {
+  const lanes = new Map<string, Lane>();
+  for (const root of [wf, join(ws,'.polyforge','workflows')]) {
+    for (const name of existsSync(root) ? readdirSync(root) : []) {
+      const file = join(root, name, 'LANE.md');
+      if (existsSync(file)) lanes.set(name, parseHeader(readFileSync(file, 'utf8'), name));
+    }
+  }
+  return [...lanes.values()];
+}
+export function laneOf(wf: string, ws: string, bundle: string) {
+  return lanesOf(wf, ws).find(l => l.lane === bundle) ?? null;
 }
 
 /** Polls cond until it holds (bounded, Go waitFor/w72WaitFor). */

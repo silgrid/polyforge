@@ -9,7 +9,7 @@ import { AnalysisFace, Guard, candidatePicks, contentFactsOf, newTaskManager, pr
 import { pendingwrites } from '@polyforge/hub';
 import { drainRefusal, type HubEngine, type HostServices } from '@polyforge/hub/host';
 import { type TokenRegistry } from '@polyforge/identity';
-import { errorText, GoRawJSON, PfError } from '@polyforge/kernel';
+import { asPfError, errorText, GoRawJSON, PfError } from '@polyforge/kernel';
 import { taskModels, missingTaskModelsError, UnmappedError } from '@polyforge/settings';
 import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type TaskSlots } from '@polyforge/session/service';
 import { laneRegistry, workflow } from '@polyforge/workflow';
@@ -17,6 +17,7 @@ import { SessionClaims, laneClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, loadWorkspaceYAML, projectSettings, repoCloneDir } from '@polyforge/workspace';
 import { projectDrivers } from './projects.ts';
 import { queryLoop } from './watch.ts';
+import { revalidation } from './revalidate.ts';
 import type { EngineOptions } from './host.ts';
 import type { StationServices } from '../services.ts';
 
@@ -47,7 +48,8 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
   const paused = () => slots.snapshot().paused ? new PfError('DAEMON-409', 'Host is paused') : null;
   const headers = new Map<string, LaneHeader[]>();
   let machines: api.MachineStatus[] = [];
-  let maximum = cfg.hubMaxConcurrentJobs || cfg.maxConcurrent;
+  slots.setHubMax(hub, cfg.hubMaxConcurrentJobs);
+  const awaitingButler = new Map<string, { project: string; at: string }>();
   const claims = laneClaims({ root, hub: client, machineID: machine, contentFactsOf,
     lanes: project => lanes(project).lanes, settings: item => freezeSettings(settings(item.project)) });
   const guard: Guard = new Guard({ root, hub, slots, bus,
@@ -59,6 +61,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     message: id => mailbox.ownerMessage(hub, id), stop: (_, id) => tools.close(id),
   });
   const held = () => guard.list().filter(active);
+  const checks = revalidation({ root, guard, claims, log, verify: (wi, id) => client.sessionVerify(wi, id) });
   const analysis = new AnalysisFace({ root, hub: client, dataDir: cfg.dataDir, slots: taskSlots, drainIntervalMs: 60_000,
     shuttingDown: () => controller.signal.aborted, execDisabledRefusal: () => c.execDisabledRefusal(),
     drainRefusal: () => paused() ?? drainRefusal(c.core), workspaceFor: workspace,
@@ -82,6 +85,15 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
   function missingClones(cwd: string, repositories: { name: string }[]) {
     return repositories.map(r => r.name).filter(name => !isRepoClone(repoCloneDir(cwd, name))).sort();
   }
+  function rejected(id: string, project: string, error: PfError, submittedAt: string) {
+    const reason = error.extra && JSON.parse(error.extra.text)?.reason;
+    const body = { code: error.code, error: error.detail, submitted_at: submittedAt, reason };
+    const event = { at: new Date().toISOString(), kind: 'submit_rejected', work_item: id, body };
+    const dir = join(cfg.dataDir, 'events');
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    appendFileSync(join(dir, `${id}.jsonl`), JSON.stringify(event) + '\n', { mode: 0o600, flush: true });
+    bus.publish(`wi/${hub}/${project}`, event.kind, { wi: id, ...body });
+  }
   async function submit(ref: string, models?: string[]) {
     const raw = await client.getWorkItemRaw(ref);
     if (!raw) throw new PfError('CORE-404', `Work item ${ref} not found`);
@@ -89,15 +101,11 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     const { id, project } = item;
     const cwd = workspace(project);
     admission(project);
+    const at = new Date().toISOString();
     function reject(reason: string, detail: string): never {
-      const at = new Date().toISOString();
-      const body = { code: 'CORE-409', error: detail, submitted_at: at, reason };
-      const event = { at, kind: 'submit_rejected', work_item: id, body };
-      const dir = join(cfg.dataDir, 'events');
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
-      appendFileSync(join(dir, `${id}.jsonl`), JSON.stringify(event) + '\n', { mode: 0o600, flush: true });
-      bus.publish(`wi/${hub}/${project}`, event.kind, { wi: id, ...body });
-      throw new PfError(body.code, detail, new GoRawJSON(JSON.stringify({ reason })));
+      const error = new PfError('CORE-409', detail, new GoRawJSON(JSON.stringify({ reason })));
+      rejected(id, project, error, at);
+      throw error;
     }
     if (item.waiting_for?.length) reject('DEPENDENCY_BLOCKED', 'work item has unfinished blockers');
     const row = (await client.readyItems(project, machine, contentFactsOf)).find(entry => entry.item.id === id);
@@ -106,12 +114,15 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     const repositories = item.repo_inventory?.length ? item.repo_inventory : await projectRepos(project).catch(() => []);
     const missing = missingClones(cwd, repositories);
     admission(submitted.project);
+    awaitingButler.set(id, { project, at });
     station.sources.submitted(hub, submitted.project, id);
-    return { accepted: true, work_item_id: id, state: 'queued', queued_reason: 'awaiting project butler',
+    const full = slots.snapshot().job >= slots.max('job') || held().length >= slots.hubMax(hub);
+    return { accepted: true, work_item_id: id, state: 'queued',
+      queued_reason: full ? 'waiting for a free execution slot' : 'awaiting project butler',
       machine_id: machine, capsule_path: join(root, id), missing_repos: missing };
   }
-  function admission(project?: string) {
-    const refusal = paused() ?? c.execDisabledRefusal() ?? drainRefusal(c.core);
+  function admission(project?: string, continuing = false) {
+    const refusal = paused() ?? c.execDisabledRefusal() ?? (continuing ? null : drainRefusal(c.core));
     if (refusal) throw refusal;
     if (project && station.disabled(workspace(project))) throw new PfError('DAEMON-409', 'Workspace is disabled');
   }
@@ -135,7 +146,13 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
   }
   const tools = runTools({ root, hub, guard, sessions, mailbox, snapshot: claims.snapshot, pin: claims.pin,
     async claim(wi, signal) {
-      const claim = await claims.claim(wi, signal);
+      const submission = awaitingButler.get(wi);
+      awaitingButler.delete(wi);
+      const claim = await claims.claim(wi, signal).catch(error => {
+        const refusal = asPfError(error);
+        if (submission && refusal?.code === 'CORE-409') rejected(wi, submission.project, refusal, submission.at);
+        throw error;
+      });
       const missing = missingClones(workspace(claim.project), claim.repos);
       if (missing.length) log(`daemon: claim ${wi}: no local clone under .repo/ for repo(s) ${missing.join(', ')} — the claim clones fresh`);
       return claim;
@@ -145,7 +162,9 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     questions: wi => mailbox.questions({ hub, project: guard.get(wi).lane.project }, wi),
     dispatch(wi, step, round) {
       const token = tokens.mint({ cell: hub, kind: 'step', wi, step, round, spawnN: guard.get(wi).seq, project: guard.get(wi).lane.project });
-      return { env: { PF_DAEMON_ID: machine, PF_DAEMON_SOCKET: cfg.socketPath, PF_STEP_TOKEN: token },
+      const window = cfg.supervision.toolWindowMs;
+      return { env: { PF_DAEMON_ID: machine, PF_DAEMON_SOCKET: cfg.socketPath, PF_STEP_TOKEN: token,
+        ...(window > 0 && { PF_TOOL_WINDOW_MS: String(window) }) },
         bind: id => tokens.bindSession(token, id), revoke: () => tokens.revoke(token) };
     },
     candidate(name) {
@@ -176,18 +195,31 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     }
   }
   let poll: NodeJS.Timeout | undefined;
+  let validation: NodeJS.Timeout | undefined;
+  let verifying: Promise<number> | undefined;
   let queries: Promise<void> | undefined;
   async function mail() {
     machines = (await client.listMachines()).machines ?? [];
     for (const project of c.plan().projects()) await mailbox.poll({ hub, project });
   }
   async function recover() {
+    const tickets: string[] = [];
     if (existsSync(root)) for (const wi of readdirSync(root)) {
+      if (wi.includes('.quarantined.')) continue;
       const capsuleDir = join(root, wi);
-      if (existsSync(join(capsuleDir, 'run.json'))) await reapOrphans({ wi, daemonID: machine, capsuleDir, clearIndexLocks: null });
+      if (!existsSync(join(capsuleDir, 'ledger.jsonl'))) continue;
+      await reapOrphans({ wi, daemonID: machine, capsuleDir, clearIndexLocks: null });
+      tickets.push(wi);
     }
+    // Recovery can publish and resume sessions. Check ownership before replaying the ledger.
+    await checks.verify(tickets, true);
     await guard.recover();
     for (const wi of claims.pending()) {
+      // A crash after the rename can leave the claim journal one write behind.
+      if (!existsSync(join(root, wi)) && checks.released(wi).known) {
+        claims.forget(wi);
+        continue;
+      }
       if (guard.list().some(run => run.wi === wi)) continue;
       void tools.call({ kind: 'user' }, '/run/start', { wi }, controller.signal).then(() => {
         projects.rows.get(guard.get(wi).lane.project)?.driver.watch(wi);
@@ -198,7 +230,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     await syncStepAgentDir({ harnessRoot, operatorAgentDir: cfg.operatorAgentDir, operatorAgentDirExplicit: cfg.operatorAgentDirExplicit });
     await analysis.load();
     await tasks.recover();
-    void manual.reconcile().catch(error => log(errorText(error)));
+    await manual.reconcile(checks.manualGone);
   }
   async function reconcile() {
     await catalogue();
@@ -207,39 +239,41 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
       const run = () => void mail().catch(error => log(errorText(error)));
       run();
       poll = setInterval(run, 60_000);
+      validation = setInterval(() => void verify().catch(error => log(errorText(error))), 30_000);
     }
   }
   async function stop() {
     controller.abort();
     clearInterval(poll);
-    projects.stop();
+    clearInterval(validation);
+    await Promise.all([projects.stop(), verifying?.catch(error => log(errorText(error)))]);
     await Promise.all([analysis.close(), guard.close(), queries]);
   }
   function activityRows() {
-    return held().map(run => {
+    return guard.list().filter(run => active(run) || run.status === 'needs_owner').map(run => {
       const session = run.session ? sessions.store.sessions.get(run.session) : undefined;
       const model = session?.requested?.model;
       const started = run.session && guard.ledger(run.wi).findLast(({ change }) =>
         change.kind === 'step.started' && change.session === run.session)?.at;
-      return { wi: run.wi, state: 'running', step: run.step, round: run.round, harness: session?.harness, step_started_at: started,
+      return { wi: run.wi, state: active(run) ? 'running' : 'paused', step: run.step, round: run.round, harness: session?.harness, step_started_at: started,
         model: model?.provider ? `${model.provider}/${model.id}` : model?.id, throttled: false };
     });
   }
   function statusJobs(): cli.StatusJob[] {
     return [...activityRows().map(job => ({ work_item_id: job.wi, status: job.state, candidate: job.model })),
-      ...manual.list().map(row => ({ work_item_id: row.work_item_id, slug: row.slug, status: row.state }))];
+      ...manual.list().map(row => ({ work_item_id: row.work_item_id, slug: row.slug, status: row.state === 'held' ? 'running' : row.state }))];
   }
-  async function verify() {
-    let count = 0;
-    for (const run of held()) {
-      const id = claims.sessionID(run.wi);
-      if (id && !(await client.sessionVerify(run.wi, id)).matches) { await tools.pause(run.wi); count++; }
-    }
-    return count;
+  async function recheck() {
+    let released = 0;
+    await manual.reconcile(wi => { checks.manualGone(wi); released++; });
+    return released + await checks.verify(guard.list().map(run => run.wi));
+  }
+  function verify() {
+    return verifying ??= recheck().finally(() => { verifying = undefined; });
   }
   return { root, client, hub, guard, tools, manual, projects, claims, tasks, analysis, held, activityRows, statusJobs, verify,
     lanes, recover, reconcile, stop, catalogue, workspace, machine, settings,
-    admission, submit,
+    admission, submit, released: checks.released,
     network() {
       const ids = machines.map(m => m.id);
       return { machine, machines: ids, client };
@@ -251,7 +285,15 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
       for (const run of guard.list()) if (run.session === id || guard.ledger(run.wi).some(({ change }) => change.kind === 'step.started' && change.session === id)) return run.lane.project;
       if (session) return c.plan().projectsOf(c.plan().matchWorkspace(session.cwd))?.[0];
     },
-    max: () => maximum, setMax(n: number) { maximum = n; },
+    max: () => slots.hubMax(hub), setMax(n: number) { slots.setHubMax(hub, n); },
+    pending() {
+      const ids = new Set([...slots.waitingJobs(hub), ...claims.pending()]);
+      // Only count submitted work still ready here, not tickets taken by another station.
+      if (awaitingButler.size) for (const { driver } of projects.rows.values()) {
+        for (const wi of driver.snapshot().ready) if (awaitingButler.has(wi)) ids.add(wi);
+      }
+      return ids.size;
+    },
     startQueries() { queries ??= queryLoop(client, machine, root, guard, controller.signal, log); },
   };
 }
@@ -260,7 +302,7 @@ export function activity(station: StationServices, tasks: TaskSlots, get: () => 
   const { slots } = station;
   const running = () => get()?.held().length ?? 0;
   const max = () => get()?.max() ?? slots.max('job');
-  const pending = () => get()?.claims.pending().length ?? 0;
+  const pending = () => get()?.pending() ?? 0;
   const runningTasks = () => get()?.analysis.tasksHeld() ?? 0;
   return {
     jobs: () => get()?.held().map(run => ({ workItem: run.wi, project: run.lane.project, state: 'running' })) ?? [],

@@ -1,12 +1,32 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, join, normalize } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { api, protocol } from '@polyforge/contract/host';
+import type { api, Identity, protocol } from '@polyforge/contract/host';
 import type { Guard } from '@polyforge/execution';
-import type { AihubClient } from '@polyforge/hub';
-import { errorText, PfError } from '@polyforge/kernel';
+import { AihubTransportError, type AihubClient } from '@polyforge/hub';
+import { stepOriginRefusal } from '@polyforge/identity';
+import { asPfError, errorText, GoRawJSON, PfError, write } from '@polyforge/kernel';
 import type { Sessions } from '@polyforge/session/service';
 import { owner } from '../services.ts';
+
+// Keep the last event outside the capsule: watch must still answer after quarantine.
+export function releaseEvents(dataDir: string) {
+  const path = (wi: string) => join(dataDir, 'events', `${encodeURIComponent(wi)}.release.json`);
+  return {
+    record(wi: string, last: number, missing: boolean) {
+      const kind = missing ? 'work_item_gone' : 'session_released';
+      const event = { at: new Date().toISOString(), kind, work_item: wi, seq: last + 1 };
+      write(path(wi), Buffer.from(JSON.stringify(event)), 0o600);
+    },
+    snapshot(wi: string, after = 0): protocol.WatchSnapshot {
+      const file = path(wi);
+      if (!existsSync(file)) return { work_item: wi, known: false, events: [], last_seq: 0 };
+      const event = JSON.parse(readFileSync(file, 'utf8'));
+      return { work_item: wi, known: true, events: event.seq > after ? [event] : [], last_seq: event.seq };
+    },
+  };
+}
 
 export function snapshot(guard: Guard, wi: string, since = 0): protocol.WatchSnapshot {
   const run = guard.get(wi);
@@ -23,6 +43,39 @@ export function snapshot(guard: Guard, wi: string, since = 0): protocol.WatchSna
     current_step: run.step, updated_at: history.at(-1)?.at, steps,
     declared_steps: run.lane.header.steps.map(step => ({ id: step.id, on_fail: null, skippable: true })) },
     events: history.filter(entry => entry.seq > since).map(({ seq, at, change }) => ({ seq, at, kind: change.kind, body: change })), last_seq: run.seq };
+}
+
+// Share successful relays within one hub to stay under its query budget, never across connections.
+type Progress = { status: string; updated: string; expires: number; snapshot: protocol.WatchSnapshot };
+const progress = new WeakMap<AihubClient, Map<string, Progress>>();
+
+export async function remoteWatch(client: AihubClient, who: Identity, local: protocol.WatchSnapshot, after: number, resolved?: api.WorkItem) {
+  const wi = local.work_item;
+  const refusal = stepOriginRefusal('GET', `/jobs/${wi}/watch`, who);
+  if (refusal) throw new PfError('DAEMON-403', refusal);
+  try {
+    const item = resolved ?? await client.getWorkItem(wi);
+    if (who.kind !== 'user' && who.claims.project && who.claims.project !== item.project) throw new PfError('AUTH-403', 'Wrong project');
+    const cache = progress.get(client) ?? new Map<string, Progress>();
+    const hit = cache.get(wi);
+    if (hit && (hit.expires <= Date.now() || hit.status !== item.status || hit.updated !== item.updated_at)) cache.delete(wi);
+    if (!['running', 'wrapping', 'parked'].includes(item.status)) return local;
+    let snap = cache.get(wi)?.snapshot;
+    if (!snap) {
+      const answer = await client.progressQuery(wi, '');
+      if (answer.local || !(answer.snapshot instanceof GoRawJSON)) return local;
+      snap = JSON.parse(answer.snapshot.text);
+      if (!snap?.known || snap.work_item !== wi) return local;
+      snap.holder_machine = answer.holder_machine;
+      if (cache.size >= 64) cache.delete(cache.keys().next().value!);
+      cache.set(wi, { status: item.status, updated: item.updated_at, expires: Date.now() + 10_000, snapshot: snap });
+      progress.set(client, cache);
+    }
+    return { ...snap, events: snap.events?.filter(event => (event.seq ?? 0) > after) ?? [] };
+  } catch (error) {
+    if (asPfError(error)?.code === 'CORE-404' || error instanceof AihubTransportError) return local;
+    throw error;
+  }
 }
 
 export function transcript(guard: Guard, sessions: Sessions, wi: string, query: URLSearchParams): protocol.TranscriptAnswer {

@@ -10,7 +10,7 @@ import { bareRefSHA, mkBare, mkTaskCapsule, mkTaskRepoWithWork, mustRun, setIden
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as path from 'node:path';
-import { DirRepos } from '../../src/capsule/index.ts';
+import { DirRepos } from '../../src/gitops/layout.ts';
 import { CarrierAlerts, commitPush, taskRefName } from '../../src/gitops/index.ts';
 
 // The fixture is the shape: a task repo whose head was carried once, then a

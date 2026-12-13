@@ -1,41 +1,19 @@
-// stephub.ts — `pf step hub <verb>` (polyforge#286 dev.29 E1; Go: internal/polyforge/daemon/stephub.go): a step's
-// reads and writes of AIHub work items, through the Cell's own client and only AIHub's existing routes:
-//
-//   - get <wi> and list (project, status, bundle, attrs filters, limit) are read through at once, scoped to the
-//     calling step's project;
-//   - file, attrs, wrap-attrs and batch (several of them, in order) are never written when called: the call's
-//     result line records them pending, and the driver has the pending-writes executor make a step round's writes
-//     once it hands off done, through stepHubSink, and drops them on any other status. An empty batch is a recorded
-//     no-op (an ok result recording nothing);
-//   - an attrs write names one top-level attrs key, which must be on the step's `hub.attrs` whitelist; one carrying
-//     out the owner's word names the owner message (per_owner, its stamp) — an owner message to this step in its
-//     current round, checked as a hand-off's --per-owner is — and the station copies that message's words, writer
-//     and stamp verbatim as the write's owner_message. The station never reads the words, nor the value written.
-//
-// Which verbs a step may call, and which attrs keys it may write, is the step's whitelist (laneHubAllow /
-// laneHubAttrs: the lane's `hub:` verbs, plus wrap-attrs for `wrap_attrs` and attrs for `hub.attrs`): anything
-// outside it is refused. Reach: step agents only (stepcall.ts); a step reaches AIHub's attrs route only through this
-// proxy — the pending write the station makes with its own signed key.
-// Security note (soft policy, one line): the proxy gives a step indirect AIHub write capability, bounded by the
-// per-step whitelist.
-
-import * as capsule from '../capsule/index.ts';
 import { diagnosticString as quoted } from '@polyforge/kernel';
 import { stepInput } from '../request.ts';
 import { pathSegment, hubFields, queryText } from './hub-data.ts';
 import { type AihubClient } from '@polyforge/hub';
-import { GoRawJSON } from '../../../kernel/src/index.ts';
+import { GoRawJSON } from '@polyforge/kernel';
 import { ERROR_CODES, encodeDocument, go, type api, wistatus } from '@polyforge/contract/host';
 import { WrappedError, asPfError } from '@polyforge/kernel';
-import type { Sink } from '@polyforge/hub';
-import * as stepcall from '@polyforge/pf-engine/stepcall';
-import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
+
+import * as stepcall from './ops.ts';
+import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, answerErrorOf, answerJSON } from '@polyforge/contract/host';
 import { decodeArgs } from './args.ts';
 import { fileKeyed } from './keyedfile.ts';
 import { hubOf } from './stepmem.ts';
 import type { StepCall } from './stepcall.ts';
-import type { DriverReadings, StepHub, StepJob } from './types.ts';
+import type { StepHub } from './types.ts';
 
 /**
  * The attrs keys no step writes whatever its hub.attrs lists: the holding daemon's current step and AIHub's parked
@@ -43,28 +21,6 @@ import type { DriverReadings, StepHub, StepJob } from './types.ts';
  * checks its shape).
  */
 const reservedAttrKeys: readonly string[] = [wistatus.CurrentStepKey, 'parked_seal'];
-
-/** Go laneHubAllow: the production whitelist — the calling step's hub verbs in the capsule's lane snapshot. */
-export async function laneHubAllow(driver: Pick<DriverReadings, 'laneGraph'>, j: StepJob): Promise<string[] | null> {
-  return (await driver.laneGraph(j.capsuleDir))?.hubAllowed(j.step) ?? null;
-}
-
-/** Go laneHubAttrs: the production attrs whitelist — the calling step's hub.attrs in the lane snapshot. */
-export async function laneHubAttrs(driver: Pick<DriverReadings, 'laneGraph'>, j: StepJob): Promise<string[] | null> {
-  return (await driver.laneGraph(j.capsuleDir))?.hubAttrs(j.step) ?? null;
-}
-
-/** Go stepHubVerbs: the hub verbs the dispatch may call (a Cell's stepHubAllow, else the lane's; null = none). */
-async function stepHubVerbs(sc: StepCall): Promise<Set<string>> {
-  const f = sc.cell.stepHubAllow === undefined ? (j: StepJob) => laneHubAllow(sc.deps.driver, j) : sc.cell.stepHubAllow;
-  return new Set(f === null ? [] : ((await f(sc.j)) ?? []));
-}
-
-/** Go stepHubKeys: the attrs keys the dispatch may write. */
-async function stepHubKeys(sc: StepCall): Promise<Set<string>> {
-  const f = sc.cell.stepHubAttrs === undefined ? (j: StepJob) => laneHubAttrs(sc.deps.driver, j) : sc.cell.stepHubAttrs;
-  return new Set(f === null ? [] : ((await f(sc.j)) ?? []));
-}
 
 /** Go fmt.Sprint of a []string: "[a b]". */
 function sprintList(xs: readonly string[]): string {
@@ -87,7 +43,7 @@ const BatchArgs = go.struct<{ ops?: stepcall.Op[] | null }>('', () => [go.field(
 
 /** Go hubVerb: serves one `pf step hub` call. */
 export async function hubVerb(sc: StepCall, verb: string, raw: GoRawJSON | undefined): Promise<EngineResponse> {
-  const allowed = await stepHubVerbs(sc);
+  const allowed = new Set(sc.grants.verbs);
   if (!stepcall.HubVerbs.includes(verb)) {
     return answerError(ERROR_CODES.ErrDaemonBadInput, `no hub verb ${quoted(verb)} (the verbs: ${stepcall.HubVerbs.join(', ')})`);
   }
@@ -181,21 +137,8 @@ async function hubList(sc: StepCall, raw: GoRawJSON | undefined): Promise<Engine
  */
 async function recordWrites(sc: StepCall, ops: stepcall.Op[], allowed: ReadonlySet<string>): Promise<EngineResponse> {
   const j = sc.j;
-  let lines: stepcall.Line[];
-  try {
-    lines = await stepcall.read(j.capsuleDir);
-  } catch (e) {
-    return answerError(ERROR_CODES.ErrDaemonInternal, 'hub: ' + (e as Error).message);
-  }
-  const prev = stepcall.handoffOf(lines, j.step, j.attempt);
-  if (prev !== null) {
-    return answerError(
-      ERROR_CODES.ErrDaemonConflict,
-      `hub: this dispatch already handed off ${prev.handoff?.status ?? ''} (call ${prev.call ?? 0}): a write recorded now would never be made`,
-    );
-  }
   const files = new Map<string, string>(); // key → the id of the step round's pending file
-  for (const op of stepcall.pendingOps(lines, j.step, sc.call.round ?? 0)) if (op.verb === stepcall.HubFile) files.set(op.key ?? '', op.id ?? '');
+  for (const op of sc.previous) if (op.verb === stepcall.HubFile) files.set(op.key ?? '', op.id ?? '');
   const recorded: stepcall.Op[] = [];
   const ids: string[] = [];
   let keys: Set<string> | null = null;
@@ -222,7 +165,7 @@ async function recordWrites(sc: StepCall, ops: stepcall.Op[], allowed: ReadonlyS
       );
     }
     if (op.verb === stepcall.HubAttrs) {
-      keys ??= await stepHubKeys(sc);
+      keys ??= new Set(sc.grants.attrs);
       if (!keys.has(op.name ?? '')) {
         return answerError(
           ERROR_CODES.ErrDaemonForbidden,
@@ -260,31 +203,13 @@ async function recordWrites(sc: StepCall, ops: stepcall.Op[], allowed: ReadonlyS
   return answerJSON(200, encodeDocument({ call: sc.call.seq, pending: ids, note }));
 }
 
-/**
- * Go ownerMessage: binds an attrs write to the owner message it names (op's per_owner): an owner message to the
- * calling step in its current round (driver.OwnerMessagesOfRound, the record a hand-off's --per-owner is checked
- * against), else the call is refused. The write carries the message's words verbatim, its writer ("owner" when the
- * record names none) and its stamp; the words are copied, never read.
- */
 async function ownerMessage(sc: StepCall, at: string, op: stepcall.Op): Promise<{ op: stepcall.Op } | { answer: EngineResponse }> {
-  const j = sc.j;
-  let asks: capsule.AskLine[];
-  try {
-    asks = await capsule.readAsks(j.capsuleDir);
-  } catch (e) {
-    return { answer: answerError(ERROR_CODES.ErrDaemonInternal, 'hub: ' + (e as Error).message) };
+  const {wi, step, project} = sc.j;
+  const msg = await sc.cell.message?.(op.per_owner!, project);
+  if (!msg || !/^owner(?:@|$)/.test(msg.from) || msg.ref?.wi !== wi || (msg.ref.step && msg.ref.step !== step) || msg.at < sc.started) {
+    return { answer: answerError(ERROR_CODES.ErrDaemonBadInput, `hub: ${at}attrs refused: --per-owner ${op.per_owner} names no owner message to step ${step} in its current round`) };
   }
-  let msg: capsule.AskLine | null = null;
-  for (const m of sc.deps.driver.ownerMessagesOfRound(asks, j.step, sc.stepRecord())) if ((m.at ?? '') === op.per_owner) msg = m;
-  if (msg === null) {
-    return {
-      answer: answerError(
-        ERROR_CODES.ErrDaemonBadInput,
-        `hub: ${at}attrs refused: --per-owner ${op.per_owner} names no owner message to step ${j.step} in its current round (runtime-state/asks.jsonl: the reply and message lines of this step since the round opened)`,
-      ),
-    };
-  }
-  return { op: { ...op, owner_message: { words: msg.text ?? '', by: msg.by || 'owner', at: msg.at ?? '' } } };
+  return { op: { ...op, owner_message: { words: msg.text, by: msg.by || 'owner', at: msg.at } } };
 }
 
 /** JSON values equal as Go's reflect.DeepEqual compares two decoded interface{} values (absent = nil). */
@@ -326,13 +251,13 @@ export async function stepFileSource(hub: Pick<AihubClient, 'getWorkItem'>, wi: 
  * work item filed idempotently by its key's body line (fileKeyed), and the signed attrs write, tolerating its own
  * repeat.
  */
-export function stepHubSink(hub: SinkHub | StepHub | null, sourceOf: ((step: string) => Promise<string>) | null = null): Sink {
+export function stepHubSink(hub: SinkHub | StepHub | null, sourceOf: ((step: string) => Promise<string>) | null = null) {
   const client = (): SinkHub => {
     if (hub === null) throw new Error("this daemon's aihub client cannot make a step's hub writes");
     return hub;
   };
   return {
-    async file(_signal, op, step) {
+    async file(_signal: AbortSignal | null, op: stepcall.Op, step: string) {
       const source = sourceOf === null ? '' : await sourceOf(step);
       return fileKeyed(client(), op.project ?? '', op.lane ?? '', op.key ?? '', op.goal ?? '', op.content ?? '', op.priority ?? '', op.labels ?? null, source, op.relations ?? null);
     },
@@ -341,7 +266,7 @@ export function stepHubSink(hub: SinkHub | StepHub | null, sourceOf: ((step: str
      * key already holds the value written — a resumed round repeating a write that was made before its execution
      * was recorded — is no failure.
      */
-    async attrs(_signal, op) {
+    async attrs(_signal: AbortSignal | null, op: stepcall.Op, _step?: string) {
       const c = client();
       const req: { key: string; value: unknown; if?: Record<string, unknown> | null; owner_message?: typeof op.owner_message } = {
         key: op.name ?? '',
