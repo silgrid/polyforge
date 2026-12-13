@@ -107,15 +107,10 @@ deep	packages/execution/src/analysis/analysis_queue.ts	packages/session/src/harn
 deep	packages/execution/src/analysis/analysis_queue.ts	packages/session/src/task/index.ts
 deep	packages/execution/src/analysis/analysis_redo.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/execution/src/analysis/analysis_redo.ts	packages/session/src/task/index.ts
-deep	packages/execution/src/analysis/analysis_write.ts	packages/session/src/task/index.ts
 deep	packages/execution/src/analysis/deps.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/execution/src/analysis/deps.ts	packages/session/src/task/index.ts
-deep	packages/execution/src/analysis/head_clone.ts	packages/session/src/task/index.ts
-deep	packages/execution/src/analysis/lane_analysis.ts	packages/session/src/harness/index.ts
-deep	packages/execution/src/analysis/lane_analysis.ts	packages/session/src/task/index.ts
 deep	packages/execution/src/analysis/prep.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/execution/src/analysis/prep.ts	packages/session/src/task/index.ts
-deep	packages/execution/src/analysis/tasks.ts	packages/session/src/task/index.ts
 deep	packages/execution/src/analysis/workitems_route.ts	packages/pf-engine/src/runtime/core/index.ts
 deep	packages/execution/src/analysis/workitems_route.ts	packages/session/src/task/index.ts
 deep	packages/execution/src/butler.ts	packages/pf-core/src/workflow/index.ts
@@ -158,22 +153,16 @@ deep	packages/execution/src/step/lanegraph.ts	packages/pf-engine/src/driver/stat
 deep	packages/execution/src/step/lanegraph.ts	packages/pf-station/src/jobs/watchsnap.ts
 deep	packages/execution/src/step/memface.ts	packages/pf-engine/src/runtime/state/index.ts
 deep	packages/execution/src/step/stepcall.ts	packages/pf-engine/src/stepcall/index.ts
-deep	packages/execution/src/step/stepenv.ts	packages/session/src/runtime/proc/index.ts
 deep	packages/execution/src/step/stephandoff.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/execution/src/step/stephandoff.ts	packages/pf-engine/src/driver/state/index.ts
 deep	packages/execution/src/step/stephandoff.ts	packages/pf-engine/src/stepcall/index.ts
 deep	packages/execution/src/step/stephub.ts	packages/pf-engine/src/stepcall/index.ts
 deep	packages/execution/src/step/types.ts	packages/pf-engine/src/driver/state/index.ts
 deep	packages/execution/src/workflow/rehearsal.ts	packages/pf-core/src/workflow/registry.ts
-deep	packages/execution/test/analysis/assembly.test.ts	packages/session/src/task/index.ts
 deep	packages/execution/test/analysis/fixtures.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/execution/test/analysis/fixtures.ts	packages/session/src/harness/index.ts
 deep	packages/execution/test/analysis/fixtures.ts	packages/session/src/supervise/index.ts
 deep	packages/execution/test/analysis/fixtures.ts	packages/session/src/task/index.ts
-deep	packages/execution/test/analysis/prep.test.ts	packages/session/src/task/index.ts
-deep	packages/execution/test/analysis/prompt.test.ts	packages/session/src/harness/index.ts
-deep	packages/execution/test/analysis/queue.test.ts	packages/session/src/task/index.ts
-deep	packages/execution/test/analysis/tasks.test.ts	packages/session/src/task/index.ts
 deep	packages/execution/test/butler.test.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/execution/test/butler.test.ts	packages/session/src/host.ts
 deep	packages/execution/test/butler.test.ts	packages/session/src/store.ts
@@ -830,11 +819,6 @@ duplicate	packages/session/src/pi-extensions/policy/match.ts	packages/session/st
 edge	execution	internal/common/capsule/overrides.go	apps	internal/common/atomicfile/
 edge	execution	packages/execution/src/analysis/analysis_queue.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/execution/src/analysis/analysis_redo.ts	apps	apps/pf/src/kernel/index.ts
-edge	execution	packages/execution/src/analysis/analysis_write.ts	apps	apps/pf/src/kernel/index.ts
-edge	execution	packages/execution/src/analysis/face.ts	apps	apps/pf/src/kernel/index.ts
-edge	execution	packages/execution/src/analysis/index.ts	apps	apps/pf/src/kernel/index.ts
-edge	execution	packages/execution/src/analysis/lane_analysis.ts	apps	apps/pf/src/kernel/index.ts
-edge	execution	packages/execution/src/analysis/tasks.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/execution/src/analysis/workitems_route.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/execution/src/butler.ts	apps	apps/station/src/http.ts
 edge	execution	packages/execution/src/capsule/asks.ts	gostd	packages/pf-core/src/gostd/text.ts
@@ -854,14 +838,10 @@ edge	execution	packages/execution/src/runtime/scene/materialize.ts	gostd	package
 edge	execution	packages/execution/src/runtime/scene/repos.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/src/runtime/scene/scene.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/src/step/stepcall.ts	apps	apps/pf/src/kernel/index.ts
-edge	execution	packages/execution/src/step/stepenvdeploy.ts	apps	apps/pf/src/kernel/index.ts
-edge	execution	packages/execution/src/step/stepfollowup.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/execution/src/step/stephandoff.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/execution/src/step/stephandoff.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/src/step/stepheavy.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/execution/src/step/stephub.ts	apps	apps/pf/src/kernel/index.ts
-edge	execution	packages/execution/src/step/stepmem.ts	apps	apps/pf/src/kernel/index.ts
-edge	execution	packages/execution/src/step/stepnote.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/execution/test/analysis/fixtures.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/execution/test/butler-scripts.test.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/execution/test/lane-analysis.test.ts	apps	apps/station/test/data-routes.ts
@@ -1491,49 +1471,6 @@ name	internal/stepscripts/w404_rules_test.go	"TestW404AnAddedTestBrokenByAnother
 name	internal/stepscripts/w404_rules_test.go	"TestW404AnAllPassBatchMissingATagIsRefused"
 name	internal/stepscripts/w404_rules_test.go	"TestW404PreExistingRedBlamesNoItem"
 name	internal/stepscripts/w404_rules_test.go	"TestW404TheGreenTagIsTheLanesOwn"
-name	packages/execution/test/analysis/assembly.test.ts	"'W72TaskSupervisionLimitsAndShowAttempts: every dispatch carries the Cell\\'s windows; show carries the stuck attempt'"
-name	packages/execution/test/analysis/prompt.test.ts	"'PF101AnalysisPromptCarriesConciseRuleOnce: after the prohibited actions, before the template'"
-name	packages/execution/test/analysis/prompt.test.ts	"'PF89AnalysisPromptCarriesTheComponentSection: template, division, ticket — in that order'"
-name	packages/execution/test/analysis/prompt.test.ts	"'PF89FailingToolWritesTheFallbackLine'"
-name	packages/execution/test/analysis/prompt.test.ts	"'PF89MissingCloneWritesTheFallbackLine'"
-name	packages/execution/test/analysis/prompt.test.ts	"'PF89NoRepositoryNamesNoSection'"
-name	packages/execution/test/analysis/prompt.test.ts	"'PF89ProjectReposCarryTheDivisionToo: no inventory falls back to the project\\'s repositories'"
-name	packages/execution/test/analysis/prompt.test.ts	"'PF89StuckToolTimesOutAndWritesTheFallbackLine: killed at the bound, the dispatch proceeds'"
-name	packages/execution/test/analysis/prompt.test.ts	"'PF89UnusableToolWritesTheFallbackLine'"
-name	packages/execution/test/analysis/prompt.test.ts	"'W316AnalysisPromptNamesNoTier: a lane still declaring the retired tier keys adds no tier section to the prompt'"
-name	packages/execution/test/analysis/queue.test.ts	"'G9FIX: an outage-capped analysis is re-queued once, then stops; a plain cap is not re-queued'"
-name	packages/execution/test/analysis/queue.test.ts	"'W115InterruptedDraftAnalysisResumesOnRestart: the re-queued entry dispatches past its own unconfirmed draft'"
-name	packages/execution/test/analysis/queue.test.ts	"'W115RequeueDropsMarkerlessAnalysis: a confirmed or hand-written section drops the re-queued entry'"
-name	packages/execution/test/analysis/queue.test.ts	"'W72AnalysisEnqueueSpawnsImmediately: a free slot schedules one analysis task bound to the ticket'"
-name	packages/execution/test/analysis/queue.test.ts	"'W72AnalysisPromptReReadsTicket: the next candidate is prompted with its predecessor\\'s draft'"
-name	packages/execution/test/analysis/queue.test.ts	"'W72AnalysisQueueDropsTerminalAndAnalyzed: analyzed and terminal tickets are never scheduled'"
-name	packages/execution/test/analysis/queue.test.ts	"'W72AnalysisQueueSurvivesRestart: a queued request replays on the restarted face'"
-name	packages/execution/test/analysis/queue.test.ts	"'W72AnalysisQueuedWhenSlotsFull: a full lane queues in order; a freed slot dispatches both in order'"
-name	packages/execution/test/analysis/queue.test.ts	"'W72AnalysisQueuedWhileExecDisabled: a closed plane queues without dispatching; reopened, the tick dispatches'"
-name	packages/execution/test/analysis/queue.test.ts	"'W72CappedAnalysisLeavesComment'"
-name	packages/execution/test/analysis/queue.test.ts	"'W72CompletedAnalysisCommentsNothing'"
-name	packages/execution/test/analysis/queue.test.ts	"'W72EnqueueKeepsQueueOrder: a new request never overtakes a waiting entry'"
-name	packages/execution/test/analysis/queue.test.ts	"'W72FailedAnalysisLeavesComment: one comment naming the task, 失败 and the draft count; the draft stays'"
-name	packages/execution/test/analysis/queue.test.ts	"'W72InterruptedAnalysisRequeuedOnRestart: twice re-queued with its retry count, the third interrupt names the cap'"
-name	packages/execution/test/analysis/queue.test.ts	"'W72UnreadableQueueHeadIsDropped: a CORE-404 head is dropped, the entry behind it dispatches'"
-name	packages/execution/test/analysis/queue.test.ts	"\"W72CancelledAnalysisIsNotRequeued: an owner's cancel comments, never re-queues\""
-name	packages/execution/test/analysis/queue.test.ts	"`W72BlockedQueueDoesNotReadHubEveryTick (${tc.name}): at most one cleanup read per DrainInterval`"
-name	packages/execution/test/analysis/redo.test.ts	"'PF233R1BlockedTicketRedo: a blocked, unclaimed ticket is eligible'"
-name	packages/execution/test/analysis/redo.test.ts	"'PF233R1CASConflictRollsBack: a stale CAS refuses with the host reason, the request removed'"
-name	packages/execution/test/analysis/redo.test.ts	"'PF233R1LeftoverRequestDropped: a persisted round whose ticket never got the marker is dropped, nothing spawned'"
-name	packages/execution/test/analysis/redo.test.ts	"'PF233R1PersistFailureLeavesTicketUntouched: a queue persist failure refuses before the CAS'"
-name	packages/execution/test/analysis/socket.test.ts	"'G2 前置: enqueue from the user face, the draft from the task token, refusals for a step token and a dead token — over the socket'"
-name	packages/execution/test/analysis/tasks.test.ts	"'W103TaskSearchForwardsNoBrowseParameters: a browse-shaped search forwards no cursor and no sort'"
-name	packages/execution/test/analysis/tasks.test.ts	"'W350PendingRotationRefusesTaskSpawn (adapted: /task/spawn is cut — the manager admission and the enqueue route)'"
-name	packages/execution/test/analysis/tasks.test.ts	"'W350RunningTaskBlocksTheSwitch (adapted: the held count the drain switch reads; the switch is E5\\'s)'"
-name	packages/execution/test/analysis/w72close.test.ts	"`W72: ${ROUNDS} rounds of enqueue / tick / freed slots raced against the shutdown — no task after the latch, no write after close, nothing lost`"
-name	packages/execution/test/analysis/write.test.ts	"'G6: a step token writing an analysis is refused 403 by the guard (step wording), nothing written'"
-name	packages/execution/test/analysis/write.test.ts	"'W72AnalysisWriteCASRetryKeepsOwnerEdits: a stale CAS re-reads and keeps the owner edit elsewhere'"
-name	packages/execution/test/analysis/write.test.ts	"'W72AnalysisWriteRefusedWhenSectionTaken: a hand-written section refuses the write, the ticket unchanged'"
-name	packages/execution/test/analysis/write.test.ts	"'W72AnalysisWriteRefusesSectionEndingLine: a line opening \"# \" or \"## \" is DAEMON-400, the ticket unchanged'"
-name	packages/execution/test/analysis/write.test.ts	"'W72AnalysisWriteReplacesOnlySection: the draft lands in `## 分析` with the marker; every other section is untouched'"
-name	packages/execution/test/analysis/write.test.ts	"'W72NonAnalysisTaskCannotWrite: an ordinary task is refused DAEMON-403, nothing written'"
-name	packages/execution/test/analysis/write.test.ts	"\"G6: a task token never writes another ticket — the ticket is its task's, a foreign claims.wi or a finished task is refused\""
 name	packages/execution/test/envs/stepdeploy.test.ts	"'step deploy: a shared environment runs deploy, health and e2e under its lease and is torn down even when e2e fails'"
 name	packages/execution/test/gitops/indexlock.test.ts	"'G3: a stale index.lock left by kill -9 is aged out and the chain publishes again'"
 name	packages/execution/test/gitops/indexlock.test.ts	"'G3: after the reap clearIndexLocks removes a fresh index.lock and the chain continues'"
