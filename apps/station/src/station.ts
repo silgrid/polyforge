@@ -137,6 +137,11 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   });
   // Only a signed-in page can read host health; step agents have no host login cookie.
   const health = createHostHealth({ state, pf: config.pf, env: pfEnv(), harnessNode: () => harnesses.nodeView(),
+    async origins() {
+      const { savedRegistry } = await import('@polyforge/session/service');
+      return [{ id: 'npm', url: savedRegistry(state) }, { id: 'github', url: 'https://github.com/' }];
+    },
+    resourceRoots,
     ...(config.native && process.platform === 'linux' ? { nativeLinux: { port: config.port } } : {}) });
   // 预览 (preview.ts): /preview/<port>/ to a dev server inside the host behind the host login, never to the host's own
   // services; GET /api/preview/ports is the page's list and names the preview origin the 网页 tab loads a port from
@@ -535,7 +540,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     ...accounts(pf, workspace, aihub.defaultHub, workspaces, devices),
     ...items(pf, workspace, workspaces.scope, aihub.defaultHub),
     ...files(preview, readRoot, writeRoot, filePlace, fileReadOnly),
-    ...hostPages(pf, workspace, workspaces.scope, github, health, debugSources, resourceSampler, authorizeRequest),
+    ...hostPages(pf, workspace, workspaces.scope, github, health, debugSources, resourceSampler, resourceRoots),
     'GET /api/workflows': workflow,
     'GET /api/workflows/{lane}': workflow,
     'DELETE /api/workflows/{lane}': workflow,

@@ -8,9 +8,10 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { createFeedbackRoute } from '../src/feedback.ts';
-import { serveRoute, stubScope } from '../../../apps/station/test/data-routes.ts';
-import { fakeStation, ok } from '../../../apps/station/test/station-fake.ts';
+import { feedbackPages, feedbackOps } from '../../src/faces/host.ts';
+import { signedIn } from './host-pages.ts';
+import { serveRoute, stubScope } from '../data-routes.ts';
+import { fakeStation, ok } from '../station-fake.ts';
 
 const T = { timeout: 30_000 };
 const ws = '/fixture/ws';
@@ -26,7 +27,7 @@ async function fixture(t: TestContext) {
   s.route('GET', '/status', ok({ version: 'v0.3.0-rc.3' }));
   s.route('GET', '/jobs/{wi}/watch', ok(snapshot));
   const { scope } = stubScope([{ workspace: ws, profile: 'default', project: 'team' }]);
-  const served = await serveRoute(t, createFeedbackRoute({ pf: s.pf, cwd: s.root, scope }));
+  const served = await serveRoute(t, signedIn(feedbackPages(s.root, scope, feedbackOps(s.pf, s.root))));
   return { s, served };
 }
 
