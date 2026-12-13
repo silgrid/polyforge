@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -111,8 +112,9 @@ func TestKill9ReplanCloseConvergesToDraft(t *testing.T) {
 	}
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	closing := make(chan string, 1)
+	var restarted atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/work-items/"+wi+"/session-end" {
+		if restarted.Load() || r.Method != http.MethodPost || r.URL.Path != "/api/v1/work-items/"+wi+"/session-end" {
 			proxy.ServeHTTP(w, r)
 			return
 		}
@@ -146,7 +148,8 @@ func TestKill9ReplanCloseConvergesToDraft(t *testing.T) {
 	if st := inst.wiStatus(t, wi); st != "running" {
 		t.Fatalf("work item %s at the crash, want running (the close to draft not sent yet)", st)
 	}
-	d2 := restartSameDaemon(t, d, "daemon2.log")
+	restarted.Store(true)
+	d2 := restartRunWriter(d)
 	inst.waitWIStatus(t, wi, "draft", 120*time.Second)
 	pf348AssertRewound(t, lifecycleDir(d2, wi))
 	if n := len(lifecycleSpawns(t, lifecycleDir(d2, wi))); n != 1 {
