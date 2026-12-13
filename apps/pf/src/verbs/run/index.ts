@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { toolOps } from '@polyforge/contract';
 import { stationClient } from '../../transport/index.ts';
-import { ExitStatus, type Verb, type CliContext } from '../../kernel/index.ts';
+import { ExitStatus, parseCommandArgs, subFlags, type Writer, type Verb, type CliContext } from '../../kernel/index.ts';
 import type { ToolInputs } from '@polyforge/execution';
 
 type Call = (path: keyof ToolInputs, input: ToolInputs[keyof ToolInputs], signal?: AbortSignal) => Promise<unknown>;
@@ -44,7 +44,7 @@ async function execute(args: string[], call: Call, signal?: AbortSignal) {
   return { exit, value };
 }
 
-export async function toolCommand(argv: string[], call: Call, signal?: AbortSignal, project?: string, handoffBody = body) {
+export async function toolCommand(argv: string[], call: Call, signal?: AbortSignal, project?: string, handoff?: { stderr: Writer; read: typeof body }) {
   const [verb, sub, ...args] = argv;
   const path = `/${verb}/${sub}` as keyof ToolInputs;
   const send = async (input: ToolInputs[keyof ToolInputs]) => ({ exit: 0, value: await call(path, input, signal) });
@@ -55,9 +55,13 @@ export async function toolCommand(argv: string[], call: Call, signal?: AbortSign
     return send({ tier: values.tier as 'fast' | 'light' | 'full', repo: values.repo as string, checkCarries: !!values['check-carries'] });
   }
   if (path === '/step/handoff') {
-    const { required, positionals } = parse(args, ['--status', '--body']);
-    if (positionals.length) throw new Error('Unexpected handoff argument');
-    return send({ status: required('status') as 'done' | 'fail' | 'ask', body: handoffBody(required('body')) });
+    const flags = subFlags(handoff ?? process, 'step handoff');
+    const status = flags.string('status', '', 'done | fail | ask');
+    const report = flags.string('body', '', 'the handoff body: @file (or - for stdin)');
+    if (parseCommandArgs(flags, args).length) throw new Error('Unexpected handoff argument');
+    if (!status.value) throw new Error('Expected --status');
+    if (!report.value) throw new Error('Expected --body');
+    return send({ status: status.value as 'done' | 'fail' | 'ask', body: (handoff?.read ?? body)(report.value) });
   }
   if (path === '/run/landings' || path === '/run/known-red' || path === '/run/release-object') {
     const { values, positionals } = parse(args, ['--project', '--from', '--to', '--data']);
@@ -107,7 +111,7 @@ export async function dispatchTool(cli: CliContext, argv: string[], handoffBody?
     if ('wi' in input) cli.bindRef(input.wi);
     const raw = await stationClient(await cli.engine())(op, { body: input, signal });
     return raw.length ? JSON.parse(raw.toString()) : null;
-  }, undefined, cli.env.PF_PROJECT, handoffBody);
+  }, undefined, cli.env.PF_PROJECT, handoffBody && { stderr: cli.stderr, read: handoffBody });
   cli.stdout.write(JSON.stringify(value) + '\n');
   if (exit) throw new ExitStatus(exit);
 }

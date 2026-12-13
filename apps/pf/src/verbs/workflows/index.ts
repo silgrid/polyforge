@@ -16,6 +16,10 @@ async function rootOf(cli: CliContext, verb: string) {
   return root;
 }
 
+function isDirectory(path: string) {
+  try { return statSync(path).isDirectory(); } catch { return false; }
+}
+
 function readDir(dir: string) {
   const root = dirname(dir);
   const workspace = basename(root) === 'workflows' && basename(dirname(root)) === '.polyforge' ? dirname(dirname(root)) : '';
@@ -35,7 +39,7 @@ async function validate(cli: CliContext, paths: string[], workspace: string) {
   const lanes: { name: string; dir: string; errors: string[]; ok: boolean }[] = [];
   const rehearsals: ReturnType<typeof rehearsalReport>[] = [];
   if (!paths.length) {
-    if (workspace && !statSync(resolve(cli.cwd, workspace), { throwIfNoEntry: false })?.isDirectory()) {
+    if (workspace && !isDirectory(resolve(cli.cwd, workspace))) {
       throw new Error(`workflows validate: --workspace ${workspace} is not a directory`);
     }
     const root = await rootOf(cli, 'workflows validate');
@@ -76,15 +80,22 @@ export const workflowsVerb: Verb = {
       if (sub === 'check' && paths.length !== 1) throw new Error('workflows check: expected one lane directory');
       return validate(cli, paths, stringFlag(fs, 'workspace'));
     }
-    onlyFlags(fs, 'workflows', 'cwd');
+    onlyFlags(fs, sub === 'show' ? 'workflows show' : 'workflows', 'cwd');
     if (sub !== 'show' && (sub !== 'list' || paths.length)) throw new Error(`workflows: unexpected arguments ${args.join(' ')}; the subcommands are \`list\`, \`validate\`, \`show\` or \`check\``);
     const emit = (value: unknown) => { cli.stdout.write(JSON.stringify(value) + '\n'); };
+    const cwd = stringFlag(fs, 'cwd');
     if (sub === 'show') {
-      if (paths.length !== 1) throw new Error('workflows show: expected one lane or directory');
-      if (paths[0]!.includes('/') || paths[0] === '.') return emit(await readDir(resolve(cli.cwd, paths[0]!)));
+      if (paths.length !== 1) throw new Error(`workflows show: name one lane (a lane name or a lane directory), got ${paths.length} argument(s)`);
+      if (cwd && !isDirectory(resolve(cli.cwd, cwd))) throw new Error(`workflows show: --cwd ${cwd} is not a directory`);
+      const lane = paths[0]!;
+      if (lane.includes('/') || lane.startsWith('.')) {
+        const dir = resolve(cli.cwd, lane);
+        if (!isDirectory(dir)) throw new Error(`workflows show: ${lane} is not a lane directory`);
+        return emit(await readDir(dir));
+      }
     }
     const factory = await rootOf(cli, `workflows ${sub}`);
-    const { workspace, projects, projectCells } = await cwdWorkspace(cli, stringFlag(fs, 'cwd') || cli.cwd);
+    const { workspace, projects, projectCells } = await cwdWorkspace(cli, cwd || cli.cwd);
     if (sub === 'show') return emit(await lanesAt(factory, workspace ?? '').read(paths[0]!));
     emit({ format: LANE_FORMAT, workspace, projects, cells: projectCells && Object.fromEntries(projectCells), lanes: await inspectLanes(factory, workspace ?? '') });
   },
