@@ -63,7 +63,7 @@ func TestNestedRootUsesItsOwnChecksAndRelativePaths(t *testing.T) {
 			if light.full() || strings.Join(light.phase("scoped"), "\n") != want || strings.Join(light.phase("fast"), "\n") != "echo NESTED-FAST" {
 				t.Fatalf("nested: %+v", light)
 			}
-			checkSelection(t, nested, base, "echo NESTED-FAST", []string{"npm run test:e2e:all" + tc.full, "sh tools/audit-deps --go --ledger '../.polyforge/audit-exemptions.conf'"}, tc.missing)
+			checkSelection(t, nested, base, "echo NESTED-FAST", []string{"npm run test:e2e:all" + tc.full, "sh ../tools/audit-deps --go --ledger '../.polyforge/audit-exemptions.conf'"}, tc.missing)
 			top := projectPlan(t, dir, base, "light")
 			if !strings.Contains(strings.Join(top.phase("scoped"), "\n"), "./cmd/app") || strings.Contains(strings.Join(top.phase(""), "\n"), "NESTED-FAST") {
 				t.Fatalf("top: %+v", top)

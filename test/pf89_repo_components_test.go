@@ -30,7 +30,7 @@ var pf89Declared = map[string][]string{
 	"service":         {"apps/station"},
 	"workstation":     {"apps/station", "apps/station/bundle", "apps/hostop"},
 	"client-main":     {"apps/desktop/src/main", "apps/desktop/src/preload"},
-	"client-renderer": {"apps/desktop"},
+	"client-renderer": {"apps/desktop", "packages/ui"},
 	"android":         {"apps/android"},
 	"ios":             {"apps/ios"},
 	"go":              {"cmd", "internal"},
