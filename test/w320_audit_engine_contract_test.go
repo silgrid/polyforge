@@ -327,11 +327,11 @@ func TestAuditEngineNestedRootReadsTopLedger(t *testing.T) {
 	if code != 0 || strings.Contains(errb, "finding:") || strings.Contains(errb, "ledger-") || strings.Contains(errb, "stale:") {
 		t.Fatalf("the nested audit %q must honour the top's ledger row (exit 0, no finding:): exit %d\n%s", planned, code, errb)
 	}
-	wantNested := w320AuditCmd(" --go --npm '.' --npm 'demo' --ledger '../.polyforge/audit-exemptions.conf'")
+	wantNested := "sh ../tools/audit-deps --go --npm '.' --npm 'demo' --ledger '../.polyforge/audit-exemptions.conf'"
 	w320aeRequireAudit(t, "pi-web/ manifest change, --light", r, wantNested)
 	w320aeRequireAudit(t, "pi-web/, --full", projectPlan(t, nested, "origin/main", "full"), wantNested)
 	w320aeRequireAudit(t, "tools/site/, --full", projectPlan(t, filepath.Join(dir, "tools", "site"), "origin/main", "full"),
-		w320AuditCmd(" --npm '.' --ledger '../../.polyforge/audit-exemptions.conf'"))
+		"sh ../../tools/audit-deps --npm '.' --ledger '../../.polyforge/audit-exemptions.conf'")
 
 	// The top: unchanged, no --ledger.
 	w320aeRequireAudit(t, "the top, --full", projectPlan(t, dir, "origin/main", "full"),

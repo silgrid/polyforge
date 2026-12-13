@@ -15,6 +15,13 @@ func newSessionDaemon(t *testing.T, inst *v1Install) *v1Daemon {
 	d := newV1Daemon(t, inst)
 	// The production entry's interactive workspace must match its execution mapping.
 	if host, ok := d.host().(tsStationHost); ok {
+		// Headless sessions authorize paths under the station process's cwd.
+		if len(host.argv) == 0 {
+			d.workspace = filepath.Join(d.dataDir, "workspace")
+			if err := os.Mkdir(d.workspace, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
 		host.argv = append([]string(nil), host.argv...)
 		for i, arg := range host.argv {
 			if strings.HasPrefix(arg, "PF_STATION_WORKSPACE=") {
