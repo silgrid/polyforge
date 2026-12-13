@@ -154,7 +154,7 @@ export function projectDrivers(c: HubEngine, station: StationServices, guard: Gu
           throw error;
         }
       }, onError });
-    return { pair, source, driver, key: JSON.stringify([cwd, config]),
+    return { pair, source, driver, autoStart: config.butler?.auto_start === true, key: JSON.stringify([cwd, config]),
       async start() { await Promise.all([driver.start(), attach().catch(onError)]); },
       async refresh() {
         if (state === 'no-model') await attach().catch(onError);
@@ -197,5 +197,6 @@ export function projectDrivers(c: HubEngine, station: StationServices, guard: Gu
     rows.clear();
     await Promise.all(stopping);
   }
-  return { rows, reconcile, stop };
+  const autoStart = () => [...rows.values()].some(row => row.autoStart);
+  return { rows, reconcile, stop, autoStart };
 }

@@ -18,7 +18,7 @@ const OpsConfigRequest: GoType<OpsConfigRequest> = go.struct('daemon.opsConfigRe
   go.field('max', go.ptr(go.int)),
 ]);
 
-/** Go opsConfigResponse {Auto, Max}: auto says whether pulls keep arriving. */
+/** Auto reflects project settings, not whether a discovery request succeeded. */
 interface OpsConfigResponse {
   auto: boolean;
   max: number;
@@ -55,7 +55,7 @@ export async function statusSnapshot(h: HostView, c: HubEngine, withHarnesses: b
     machine_id: c.cfg.machineID,
     version,
     display_name: c.cfg.displayName,
-    auto: false,
+    auto: connection.projects.autoStart(),
     workspaces: c.plan().workspaces(),
     workflows_dir: c.cfg.workflowsDir,
     shutting_down: c.runCtl.signal.aborted,
@@ -76,8 +76,7 @@ export async function statusSnapshot(h: HostView, c: HubEngine, withHarnesses: b
   return s;
 }
 
-/** The refusal of an auto switch: the station pulls only when asked. */
-export const autoSwitchGone = 'ops config: there is no auto switch — work is pulled onto this host only when asked (`pf ops pull`, which the butler runs); without pulls only an explicit pf submit runs';
+export const autoSwitchGone = 'ops config: there is no auto switch — auto_start is a project setting';
 
 /** Go applyOpsConfig: one POST /ops/config body applied to this Cell. */
 export async function applyOpsConfig(c: Connection, req: OpsConfigRequest): Promise<OpsConfigResponse> {
@@ -90,7 +89,7 @@ export async function applyOpsConfig(c: Connection, req: OpsConfigRequest): Prom
   } catch (err) {
     throw new PfError(ERROR_CODES.ErrDaemonBadInput, (err as Error).message);
   }
-  return { auto: false, max: c.max() };
+  return { auto: c.projects.autoStart(), max: c.max() };
 }
 
 /** The Host's shared state the Host routes read. */
@@ -118,7 +117,8 @@ export async function hostStatus(h: HostView, withHarnesses: boolean): Promise<c
     if (e.hub === null) continue;
     const c = h.hubOf(e.hub);
     const connection = h.connection(c);
-  const jobs = connection.statusJobs(), running = connection.held().length;
+    agg.auto ||= connection.projects.autoStart();
+    const jobs = connection.statusJobs(), running = connection.held().length;
     for (const j of jobs) j.profile = e.profile;
     agg.jobs.push(...jobs);
     agg.queue.running += running;
@@ -171,7 +171,7 @@ export function opsConfigRoute(h: HostView): RouteHandler {
     if (max === null) return answerError(ERROR_CODES.ErrDaemonBadInput, 'ops config requires max');
     if (max < 1) return answerError(ERROR_CODES.ErrDaemonBadInput, 'max must be >= 1 (DAEMON-400)');
     h.slots.setMax('job', max);
-    let last: OpsConfigResponse = { auto: false, max: 0 };
+    const aggregate: OpsConfigResponse = { auto: false, max };
     for (const e of h.registry.sorted()) {
       if (e.hub === null) continue;
       const c = h.hubOf(e.hub);
@@ -184,10 +184,9 @@ export function opsConfigRoute(h: HostView): RouteHandler {
       } catch (err) {
         return answerErrorOf(err);
       }
-      if (e.profile === 'default') last = resp;
+      aggregate.auto ||= resp.auto;
     }
-    last.max = max; // the Host ceiling
-    return answerJSON(200, marshal(OpsConfigResponse, last));
+    return answerJSON(200, marshal(OpsConfigResponse, aggregate));
   };
 }
 
