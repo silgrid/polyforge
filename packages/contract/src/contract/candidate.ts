@@ -1,8 +1,8 @@
 // candidate.ts — a model candidate `<harness>:<model>[:<effort>]`, read by @polyforge/contract's readCandidate (the
 // one reading pf, the host service and the page share); this module gives pf's names and the Go refusal texts.
 
-import { candidateString, harnessEfforts, isCandidateHarness, isEffort, piEfforts, readCandidate } from '../../../contract/src/index.ts';
-import type { CandidateHarness, CandidateRead } from '../../../contract/src/index.ts';
+import { candidateString, harnessEfforts, isCandidateHarness, isEffort, readCandidate, type CandidateHarness, type CandidateRead } from '../candidate.ts';
+import { piEfforts } from '../harness-options.ts';
 import { diagnosticString } from '@polyforge/kernel';
 
 export { candidateString };

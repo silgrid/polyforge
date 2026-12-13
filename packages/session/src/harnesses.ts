@@ -14,7 +14,7 @@ import type { Harness } from './store.ts';
 import { claudeStepEnv } from './adapters/claude-auth-env.ts';
 import { redactedDetail as redactedTail } from '@polyforge/kernel';
 export { redactedTail };
-import { messageOf, readCapped, runFile, StepFailure } from '../../host/src/tool-install.ts';
+import { messageOf, readCapped, runFile, StepFailure } from '@polyforge/kernel';
 
 // Pi and Claude Code are ordinary user installs under the user prefix `$HOME/.local`: npm puts the package in
 // `~/.local/lib/node_modules/<package>` and the command is `~/.local/bin/<pi|claude>` (the image's PATH includes

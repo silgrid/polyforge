@@ -13,7 +13,7 @@ import type { Adapter } from '@polyforge/session/service';
 import { ClaudeAccount } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../../src/station.ts';
-import { later } from '../fixtures/teardown.ts';
+import { later } from '../../../../test/fixtures/teardown.ts';
 
 const origin = 'https://station.test';
 const password = 'fixture password';

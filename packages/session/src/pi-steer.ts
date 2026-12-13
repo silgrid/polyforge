@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { realpath, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { HttpError, record, refused } from '../../../apps/station/src/http.ts';
+import { object as record } from '@polyforge/contract';
+import { failure, refused } from './errors.ts';
 import { openRecordFile, piWorkDir, readPiRecord } from './pi-background.ts';
 import { procStartTime } from './pi-extensions/common.ts';
 
@@ -24,7 +25,7 @@ const ended = () => refused(409, '子 Agent 已经结束，插话未送达。');
 export function steerMessage(input: Record<string, unknown>): string {
   const message = typeof input.message === 'string' ? input.message.trim() : '';
   if (Object.keys(input).length !== 1 || !message || Buffer.byteLength(message) > steerMaxBytes) {
-    throw new HttpError(400, `插话内容需为 1–${steerMaxBytes} 字节的文字。`, { ok: false, outcome: 'refused' });
+    throw failure(400, `插话内容需为 1–${steerMaxBytes} 字节的文字。`, { ok: false, outcome: 'refused' });
   }
   return message;
 }
@@ -92,7 +93,7 @@ export async function steerPiSubagent(sessionId: string, agentId: string, messag
       await unlink(answerPath).catch(() => {});
       return { disposition: 'queued' };
     }
-    throw new HttpError(504, '子 Agent 已收到插话但未确认，结果未知，请查看子会话记录。');
+    throw failure(504, '子 Agent 已收到插话但未确认，结果未知，请查看子会话记录。');
   }
   throw refused(409, '子 Agent 没有响应，插话未送达。');
 }

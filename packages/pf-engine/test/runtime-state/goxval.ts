@@ -4,7 +4,7 @@
 // conformance/tables/d1a-runtime-state-vectors.json before the Go pf was
 // deleted (frozengo.ts).
 
-import { frozenGo } from '../frozengo.ts';
+import { frozenGo } from '../../../../conformance/frozengo.mts';
 
 const go = frozenGo('d1a-runtime-state-vectors.json');
 

@@ -20,3 +20,5 @@ export {
 } from './yaml/yamlh.ts';
 export { byteText, diagnosticString, trimRightASCII } from './text.ts';
 export * from './redaction.ts';
+export * from './user-bin.ts';
+export * from './tool.ts';

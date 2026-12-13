@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { extensionTreeDigest } from '../../src/picompat/index.ts';
 import { stepAgentAssets } from '../../src/runtime/spawn/stepagentassets.ts';
-import { frozenGo } from '../../../pf-engine/test/frozengo.ts';
+import { frozenGo } from '../../../../conformance/frozengo.mts';
 import { repoRoot } from '../frame/helpers.ts';
 
 const T = { timeout: 120_000 };

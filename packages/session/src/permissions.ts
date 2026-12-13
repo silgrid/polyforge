@@ -1,7 +1,7 @@
 import { allowAll, enforcement, normalize, presetIds, presetOf, presets, sameAccess } from './access/index.ts';
 import type { Access, AccessStrengths, Action, PresetId } from './access/index.ts';
 import type { AccessCapability } from './adapters/types.ts';
-import { HttpError } from '../../../apps/station/src/http.ts';
+import { failure } from './errors.ts';
 
 type Harness = 'pi' | 'claude';
 
@@ -67,11 +67,11 @@ export function permissionPresets(harness: Harness, capability: AccessCapability
  */
 export function postedAccess(input: Record<string, unknown>, keys: readonly string[]): Access {
   if (Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key))) {
-    throw new HttpError(400, 'Expected an authorization point or null.', { accepted: false });
+    throw failure(400, 'Expected an authorization point or null.', { accepted: false });
   }
   if (input.access === null) return allowAll;
   try { return normalize(input.access); }
-  catch (error) { throw new HttpError(400, `Expected an authorization point or null: ${(error as Error).message}.`, { accepted: false }); }
+  catch (error) { throw failure(400, `Expected an authorization point or null: ${(error as Error).message}.`, { accepted: false }); }
 }
 
 /**

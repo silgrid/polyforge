@@ -10,9 +10,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import {
-  download, fetchBytes, linuxArch, networkReason, passEnv, proxyKeys, readCapped, reapRecorded, redactedTail, runFile,
-  runLong, signalGroup, StepFailure, urlCredentials,
+  download, fetchBytes, linuxArch, networkReason, passEnv, proxyKeys, reapRecorded, redactedTail,
+  runLong, signalGroup, urlCredentials,
 } from '../src/tool-install.ts';
+import { readCapped, runFile, StepFailure } from '@polyforge/kernel';
 import type { Origin } from '../src/tool-install.ts';
 import { procStat } from '../src/tool-install.ts';
 

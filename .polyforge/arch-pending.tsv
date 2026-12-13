@@ -1,7 +1,3 @@
-cycle	workflow	packages/pf-core/src/workflow/load.ts	workitem	packages/workitem/src/workflow/candidate.ts
-cycle	workflow	packages/pf-core/src/workflow/registry.ts	workitem	packages/workitem/src/workflow/candidate.ts
-cycle	workflow	packages/pf-core/test/workflow-funcs.test.ts	workitem	packages/workitem/src/workflow/candidate.ts
-cycle	workitem	packages/workitem/src/jobs/sessionclaim.ts	workflow	packages/pf-core/src/workflow/index.ts
 deep	apps/pf/src/kernel/command.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/kernel/flag.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/kernel/run.ts	packages/pf-core/src/gostd/index.ts
@@ -55,7 +51,6 @@ deep	apps/pf/test/verbs-config/xval.test.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/test/verbs-workflows/access.test.ts	packages/pf-core/src/workflow/index.ts
 deep	apps/pf/test/verbs-workflows/contract-adapt.test.ts	packages/pf-core/src/workflow/index.ts
 deep	apps/station/bundle/package.mjs	packages/pf-core/src/workflow/official.ts
-deep	apps/station/src/compile-cache.ts	packages/session/src/runtime/spawn/index.ts
 deep	apps/station/src/engine/launch.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/station/src/engine/live.ts	packages/pf-station/src/watch/index.ts
 deep	apps/station/src/engine/live.ts	packages/session/src/harness/index.ts
@@ -197,7 +192,6 @@ deep	packages/execution/test/butler.test.ts	packages/pf-core/src/workflow/index.
 deep	packages/execution/test/butler.test.ts	packages/session/src/host.ts
 deep	packages/execution/test/butler.test.ts	packages/session/src/store.ts
 deep	packages/execution/test/capsule.test.ts	packages/contract/scripts/gen-contract.ts
-deep	packages/execution/test/gitops/helpers.ts	packages/pf-engine/test/frozengo.ts
 deep	packages/execution/test/resources/driver.test.ts	packages/pf-engine/src/driver/interact/index.ts
 deep	packages/execution/test/resources/driver.test.ts	packages/pf-engine/src/driver/loop/index.ts
 deep	packages/execution/test/resources/driver.test.ts	packages/pf-engine/src/driver/state/index.ts
@@ -211,7 +205,6 @@ deep	packages/execution/test/resources/modes.test.ts	packages/pf-engine/src/seam
 deep	packages/execution/test/resources/slots.test.ts	packages/pf-engine/src/seams/index.ts
 deep	packages/execution/test/runtime-scene/adopt.test.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/execution/test/runtime-scene/adoptrig.ts	packages/pf-engine/src/runtime/state/index.ts
-deep	packages/execution/test/runtime-scene/adoptrig.ts	packages/pf-engine/test/frozengo.ts
 deep	packages/execution/test/runtime-scene/helpers.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/execution/test/runtime-scene/helpers.ts	packages/pf-engine/src/runtime/state/index.ts
 deep	packages/execution/test/runtime-scene/helpers.ts	packages/pf-engine/src/seams/index.ts
@@ -300,11 +293,9 @@ deep	packages/hub/test/cells/proxy.test.ts	packages/pf-core/src/workflow/index.t
 deep	packages/hub/test/config-cellcfg.test.ts	packages/settings/test/config-helpers.ts
 deep	packages/hub/test/config-liveconfig.test.ts	packages/settings/test/config-helpers.ts
 deep	packages/hub/test/pendingwrites/crash.test.ts	packages/pf-engine/src/stepcall/index.ts
-deep	packages/hub/test/pendingwrites/crash.test.ts	packages/pf-engine/test/stepcall/xvalkit.ts
 deep	packages/hub/test/pendingwrites/crashchild.ts	packages/pf-engine/src/stepcall/index.ts
 deep	packages/hub/test/pendingwrites/fakesink.ts	packages/pf-engine/src/stepcall/index.ts
 deep	packages/hub/test/pendingwrites/pendingwrites-xval.test.ts	packages/pf-engine/src/stepcall/index.ts
-deep	packages/hub/test/pendingwrites/pendingwrites-xval.test.ts	packages/pf-engine/test/stepcall/xvalkit.ts
 deep	packages/hub/test/pendingwrites/pendingwrites.test.ts	packages/pf-engine/src/stepcall/index.ts
 deep	packages/identity/src/token/index.ts	packages/pf-engine/src/seams/token.ts
 deep	packages/memory/src/runtime/state/memorypolicy.ts	packages/execution/src/capsule/index.ts
@@ -336,10 +327,7 @@ deep	packages/messaging/test/jobs/answer.test.ts	packages/pf-engine/src/driver/i
 deep	packages/messaging/test/jobs/answer.test.ts	packages/pf-engine/src/seams/index.ts
 deep	packages/messaging/test/jobs/answer.test.ts	packages/pf-station/test/jobs/fakes.ts
 deep	packages/pf-core/scripts/check-mutants.ts	packages/contract/scripts/gen-contract.ts
-deep	packages/pf-core/src/workflow/load.ts	packages/workitem/src/workflow/candidate.ts
-deep	packages/pf-core/src/workflow/registry.ts	packages/workitem/src/workflow/candidate.ts
 deep	packages/pf-core/test/workflow-funcs.test.ts	packages/execution/src/workflow/analysis.ts
-deep	packages/pf-core/test/workflow-funcs.test.ts	packages/workitem/src/workflow/candidate.ts
 deep	packages/pf-engine/src/driver/interact/handoff.ts	packages/execution/src/capsule/index.ts
 deep	packages/pf-engine/src/driver/interact/handoff.ts	packages/execution/src/taskrepo/index.ts
 deep	packages/pf-engine/src/driver/interact/handoff.ts	packages/pf-core/src/gostd/index.ts
@@ -682,11 +670,6 @@ deep	packages/pf-station/test/watch/watchsnap.test.ts	packages/pf-engine/src/dri
 deep	packages/pf-station/test/watch/watchsnap.test.ts	packages/pf-engine/src/runtime/core/index.ts
 deep	packages/pf-station/test/watch/watchsnap.test.ts	packages/pf-engine/src/seams/index.ts
 deep	packages/pf-station/test/watch/watchsnap.test.ts	packages/session/src/observe/index.ts
-deep	packages/session/src/adapters/claude.ts	packages/host/src/user-bin.ts
-deep	packages/session/src/adapters/pi.ts	packages/host/src/user-bin.ts
-deep	packages/session/src/harness/harness.ts	packages/workitem/src/workflow/candidate.ts
-deep	packages/session/src/harness/index.ts	packages/workitem/src/workflow/candidate.ts
-deep	packages/session/src/harnesses.ts	packages/host/src/tool-install.ts
 deep	packages/session/src/observe/events.ts	packages/pf-engine/src/seams/index.ts
 deep	packages/session/src/observe/monitor.ts	packages/execution/src/capsule/index.ts
 deep	packages/session/src/observe/monitor.ts	packages/execution/src/gitops/index.ts
@@ -709,9 +692,7 @@ deep	packages/session/src/runtime/spawn/stepagentdir.ts	packages/pf-engine/src/r
 deep	packages/session/src/runtime/spawn/subagents.ts	packages/execution/src/capsule/index.ts
 deep	packages/session/src/runtime/spawn/subagents.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/session/src/runtime/spawn/subagents.ts	packages/pf-engine/src/runtime/core/index.ts
-deep	packages/session/src/sessionjsonl/contextusage.ts	packages/execution/src/capsule/index.ts
 deep	packages/session/test/access/loader.test.ts	packages/pf-core/src/workflow/index.ts
-deep	packages/session/test/frame/xval.test.ts	packages/pf-engine/test/frozengo.ts
 deep	packages/session/test/observe/backpressure.test.ts	packages/execution/src/gitops/index.ts
 deep	packages/session/test/observe/events-xval.test.ts	packages/execution/src/gitops/index.ts
 deep	packages/session/test/observe/fake.ts	packages/execution/src/gitops/index.ts
@@ -721,8 +702,6 @@ deep	packages/session/test/observe/terminal_auth_repro.test.ts	packages/executio
 deep	packages/session/test/observe/terminal_boundary_repro.test.ts	packages/execution/src/capsule/index.ts
 deep	packages/session/test/observe/terminal_boundary_repro.test.ts	packages/execution/src/gitops/index.ts
 deep	packages/session/test/observe/w391_push_failed_facts.test.ts	packages/execution/src/gitops/index.ts
-deep	packages/session/test/observe/xvalkit.ts	packages/pf-engine/test/frozengo.ts
-deep	packages/session/test/picompat/parity.test.ts	packages/pf-engine/test/frozengo.ts
 deep	packages/session/test/runtime-spawn/claudespawn.test.ts	packages/pf-engine/src/runtime/state/index.ts
 deep	packages/session/test/runtime-spawn/pitranscript.test.ts	packages/execution/src/capsule/index.ts
 deep	packages/session/test/runtime-spawn/pitranscript.test.ts	packages/pf-core/src/gostd/index.ts
@@ -732,10 +711,7 @@ deep	packages/session/test/runtime-spawn/stepagentdir.test.ts	packages/pf-core/s
 deep	packages/session/test/runtime-spawn/subagents.test.ts	packages/execution/src/capsule/index.ts
 deep	packages/session/test/runtime-spawn/subagents.test.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/session/test/runtime-spawn/subagents.test.ts	packages/pf-engine/src/runtime/core/index.ts
-deep	packages/session/test/sessionjsonl/sessionjsonl-xval.test.ts	packages/pf-engine/test/stepcall/xvalkit.ts
-deep	packages/session/test/supervise/xval.test.ts	packages/pf-engine/test/frozengo.ts
 deep	packages/session/test/task/dispatch.test.ts	packages/pf-engine/src/driver/loop/index.ts
-deep	packages/session/test/task/xval.test.ts	packages/pf-engine/test/frozengo.ts
 deep	packages/session/test/workflow-author.test.ts	packages/contract/src/wire/client/contract.ts
 deep	packages/session/test/workflow-author.test.ts	packages/settings/src/config.ts
 deep	packages/settings/src/claude-subagent-settings.ts	packages/session/src/adapters/claude-subagents.ts
@@ -771,7 +747,6 @@ deep	packages/settings/src/config/tables.ts	packages/pf-core/src/gostd/text.ts
 deep	packages/settings/src/config/tables.ts	packages/workitem/src/config/candidate.ts
 deep	packages/settings/src/config/tables.ts	packages/workspace/src/config/mapping.ts
 deep	packages/settings/src/harness-env.ts	packages/session/src/adapters/claude-auth-env.ts
-deep	packages/settings/src/model-connections.ts	packages/host/src/tool-install.ts
 deep	packages/settings/src/model-connections.ts	packages/session/src/harnesses.ts
 deep	packages/settings/src/session-defaults.ts	packages/session/src/access/index.ts
 deep	packages/settings/src/session-defaults.ts	packages/session/src/adapters/types.ts
@@ -1042,11 +1017,9 @@ edge	hub	packages/hub/test/cells/heartbeat.test.ts	execution	packages/pf-engine/
 edge	hub	packages/hub/test/cells/lanebind.test.ts	execution	packages/pf-station/src/jobs/index.ts
 edge	hub	packages/hub/test/cells/proxy.test.ts	workflow	packages/pf-core/src/workflow/index.ts
 edge	hub	packages/hub/test/pendingwrites/crash.test.ts	execution	packages/pf-engine/src/stepcall/index.ts
-edge	hub	packages/hub/test/pendingwrites/crash.test.ts	execution	packages/pf-engine/test/stepcall/xvalkit.ts
 edge	hub	packages/hub/test/pendingwrites/crashchild.ts	execution	packages/pf-engine/src/stepcall/index.ts
 edge	hub	packages/hub/test/pendingwrites/fakesink.ts	execution	packages/pf-engine/src/stepcall/index.ts
 edge	hub	packages/hub/test/pendingwrites/pendingwrites-xval.test.ts	execution	packages/pf-engine/src/stepcall/index.ts
-edge	hub	packages/hub/test/pendingwrites/pendingwrites-xval.test.ts	execution	packages/pf-engine/test/stepcall/xvalkit.ts
 edge	hub	packages/hub/test/pendingwrites/pendingwrites.test.ts	execution	packages/pf-engine/src/stepcall/index.ts
 edge	identity	packages/identity/src/token/index.ts	execution	packages/pf-engine/src/seams/token.ts
 edge	memory	packages/memory/src/runtime/state/memorypolicy.ts	execution	packages/execution/src/capsule/index.ts
@@ -1078,36 +1051,13 @@ edge	messaging	packages/messaging/test/jobs/answer-real.test.ts	workflow	package
 edge	messaging	packages/messaging/test/jobs/answer.test.ts	execution	packages/pf-engine/src/driver/interact/index.ts
 edge	messaging	packages/messaging/test/jobs/answer.test.ts	execution	packages/pf-engine/src/seams/index.ts
 edge	messaging	packages/messaging/test/jobs/answer.test.ts	execution	packages/pf-station/test/jobs/fakes.ts
-edge	session	packages/session/src/adapters/claude.ts	apps	apps/station/src/compile-cache.ts
-edge	session	packages/session/src/adapters/claude.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/src/adapters/claude.ts	host	packages/host/src/user-bin.ts
-edge	session	packages/session/src/adapters/pi.test.ts	apps	apps/station/test/fixtures/teardown.ts
-edge	session	packages/session/src/adapters/pi.ts	apps	apps/station/src/compile-cache.ts
-edge	session	packages/session/src/adapters/pi.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/src/adapters/pi.ts	host	packages/host/src/user-bin.ts
-edge	session	packages/session/src/claude-account.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/src/claude-background.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/src/fork.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/src/harness-instructions.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/src/harness/harness.ts	workitem	packages/workitem/src/workflow/candidate.ts
-edge	session	packages/session/src/harness/index.ts	workitem	packages/workitem/src/workflow/candidate.ts
-edge	session	packages/session/src/harnesses.ts	host	packages/host/src/tool-install.ts
 edge	session	packages/session/src/history-images.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/src/host.ts	apps	apps/station/src/http.ts
 edge	session	packages/session/src/observe/events.ts	execution	packages/pf-engine/src/seams/index.ts
 edge	session	packages/session/src/observe/monitor.ts	execution	packages/execution/src/capsule/index.ts
 edge	session	packages/session/src/observe/monitor.ts	execution	packages/execution/src/gitops/index.ts
 edge	session	packages/session/src/observe/monitor.ts	execution	packages/pf-engine/src/seams/index.ts
 edge	session	packages/session/src/observe/observe.ts	execution	packages/execution/src/gitops/index.ts
 edge	session	packages/session/src/observe/observe.ts	execution	packages/pf-engine/src/seams/index.ts
-edge	session	packages/session/src/permissions.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/src/pi-background.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/src/pi-extensions/test/bg-supervisor.test.ts	apps	apps/station/test/fixtures/teardown.ts
-edge	session	packages/session/src/pi-extensions/test/isolation-helpers.ts	apps	apps/station/test/fixtures/teardown.ts
-edge	session	packages/session/src/pi-extensions/test/subagents-isolation.test.ts	apps	apps/station/test/fixtures/teardown.ts
-edge	session	packages/session/src/pi-extensions/test/subagents.test.ts	apps	apps/station/test/fixtures/teardown.ts
-edge	session	packages/session/src/pi-steer.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/src/pi-worktree.ts	apps	apps/station/src/http.ts
 edge	session	packages/session/src/runtime/proc/reap.ts	execution	packages/execution/src/capsule/index.ts
 edge	session	packages/session/src/runtime/proc/stepenv.ts	execution	packages/execution/src/capsule/index.ts
 edge	session	packages/session/src/runtime/proc/stepenv.ts	workflow	packages/pf-core/src/workflow/index.ts
@@ -1124,12 +1074,7 @@ edge	session	packages/session/src/runtime/spawn/stepagentdir.ts	gostd	packages/p
 edge	session	packages/session/src/runtime/spawn/subagents.ts	execution	packages/execution/src/capsule/index.ts
 edge	session	packages/session/src/runtime/spawn/subagents.ts	execution	packages/pf-engine/src/runtime/core/index.ts
 edge	session	packages/session/src/runtime/spawn/subagents.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	session	packages/session/src/sessionjsonl/contextusage.ts	execution	packages/execution/src/capsule/index.ts
-edge	session	packages/session/src/store.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/src/subagent-types.ts	apps	apps/station/src/http.ts
 edge	session	packages/session/test/access/loader.test.ts	workflow	packages/pf-core/src/workflow/index.ts
-edge	session	packages/session/test/frame/xval.test.ts	execution	packages/pf-engine/test/frozengo.ts
-edge	session	packages/session/test/harness-instructions.test.ts	apps	apps/station/src/http.ts
 edge	session	packages/session/test/observe/backpressure.test.ts	execution	packages/execution/src/gitops/index.ts
 edge	session	packages/session/test/observe/events-xval.test.ts	execution	packages/execution/src/gitops/index.ts
 edge	session	packages/session/test/observe/fake.ts	execution	packages/execution/src/gitops/index.ts
@@ -1139,9 +1084,6 @@ edge	session	packages/session/test/observe/terminal_auth_repro.test.ts	execution
 edge	session	packages/session/test/observe/terminal_boundary_repro.test.ts	execution	packages/execution/src/capsule/index.ts
 edge	session	packages/session/test/observe/terminal_boundary_repro.test.ts	execution	packages/execution/src/gitops/index.ts
 edge	session	packages/session/test/observe/w391_push_failed_facts.test.ts	execution	packages/execution/src/gitops/index.ts
-edge	session	packages/session/test/observe/xvalkit.ts	execution	packages/pf-engine/test/frozengo.ts
-edge	session	packages/session/test/pi-worktree.test.ts	apps	apps/station/test/fixtures/teardown.ts
-edge	session	packages/session/test/picompat/parity.test.ts	execution	packages/pf-engine/test/frozengo.ts
 edge	session	packages/session/test/runtime-spawn/claudespawn.test.ts	execution	packages/pf-engine/src/runtime/state/index.ts
 edge	session	packages/session/test/runtime-spawn/pitranscript.test.ts	execution	packages/execution/src/capsule/index.ts
 edge	session	packages/session/test/runtime-spawn/pitranscript.test.ts	execution	packages/pf-engine/src/runtime/core/index.ts
@@ -1151,11 +1093,7 @@ edge	session	packages/session/test/runtime-spawn/stepagentdir.test.ts	gostd	pack
 edge	session	packages/session/test/runtime-spawn/subagents.test.ts	execution	packages/execution/src/capsule/index.ts
 edge	session	packages/session/test/runtime-spawn/subagents.test.ts	execution	packages/pf-engine/src/runtime/core/index.ts
 edge	session	packages/session/test/runtime-spawn/subagents.test.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	session	packages/session/test/session-commands.test.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/test/sessionjsonl/sessionjsonl-xval.test.ts	execution	packages/pf-engine/test/stepcall/xvalkit.ts
-edge	session	packages/session/test/supervise/xval.test.ts	execution	packages/pf-engine/test/frozengo.ts
 edge	session	packages/session/test/task/dispatch.test.ts	execution	packages/pf-engine/src/driver/loop/index.ts
-edge	session	packages/session/test/task/xval.test.ts	execution	packages/pf-engine/test/frozengo.ts
 edge	session	packages/session/test/workflow-author.test.ts	apps	apps/desktop/src/shared/pi-web.ts
 edge	session	packages/session/test/workflow-author.test.ts	apps	apps/desktop/src/shared/workstation.ts
 edge	session	packages/session/test/workflow-author.test.ts	apps	apps/station/src/station.ts
@@ -1197,7 +1135,6 @@ edge	settings	packages/settings/src/config/tables.ts	workspace	packages/workspac
 edge	settings	packages/settings/src/harness-env.ts	apps	apps/station/src/http.ts
 edge	settings	packages/settings/src/harness-env.ts	session	packages/session/src/adapters/claude-auth-env.ts
 edge	settings	packages/settings/src/model-connections.ts	apps	apps/station/src/http.ts
-edge	settings	packages/settings/src/model-connections.ts	host	packages/host/src/tool-install.ts
 edge	settings	packages/settings/src/model-connections.ts	session	packages/session/src/harnesses.ts
 edge	settings	packages/settings/src/session-defaults.ts	apps	apps/station/src/http.ts
 edge	settings	packages/settings/src/session-defaults.ts	session	packages/session/src/access/index.ts
@@ -1243,11 +1180,9 @@ edge	workflow	packages/pf-core/src/workflow/load.ts	gostd	packages/pf-core/src/g
 edge	workflow	packages/pf-core/src/workflow/load.ts	gostd	packages/pf-core/src/gostd/fs.ts
 edge	workflow	packages/pf-core/src/workflow/load.ts	gostd	packages/pf-core/src/gostd/oserr.ts
 edge	workflow	packages/pf-core/src/workflow/load.ts	gostd	packages/pf-core/src/gostd/text.ts
-edge	workflow	packages/pf-core/src/workflow/load.ts	workitem	packages/workitem/src/workflow/candidate.ts
 edge	workflow	packages/pf-core/src/workflow/official.ts	gostd	packages/pf-core/src/gostd/filepath.ts
 edge	workflow	packages/pf-core/src/workflow/official.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	workflow	packages/pf-core/src/workflow/registry.ts	gostd	packages/pf-core/src/gostd/text.ts
-edge	workflow	packages/pf-core/src/workflow/registry.ts	workitem	packages/workitem/src/workflow/candidate.ts
 edge	workflow	packages/pf-core/src/workflow/skill.ts	gostd	packages/pf-core/src/gostd/filepath.ts
 edge	workflow	packages/pf-core/src/workflow/skill.ts	gostd	packages/pf-core/src/gostd/fs.ts
 edge	workflow	packages/pf-core/src/workflow/skill.ts	gostd	packages/pf-core/src/gostd/text.ts
@@ -1260,7 +1195,6 @@ edge	workflow	packages/pf-core/src/workflow/workflow.ts	gostd	packages/pf-core/s
 edge	workflow	packages/pf-core/test/workflow-funcs.test.ts	execution	packages/execution/src/workflow/analysis.ts
 edge	workflow	packages/pf-core/test/workflow-funcs.test.ts	gostd	packages/pf-core/src/gostd/filepath.ts
 edge	workflow	packages/pf-core/test/workflow-funcs.test.ts	gostd	packages/pf-core/src/gostd/text.ts
-edge	workflow	packages/pf-core/test/workflow-funcs.test.ts	workitem	packages/workitem/src/workflow/candidate.ts
 edge	workflow	packages/pf-core/test/workflow-golden.test.ts	gostd	packages/pf-core/src/gostd/filepath.ts
 edge	workflow	packages/pf-core/test/workflow-golden.test.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	workflow	packages/pf-core/test/workflow/dump.ts	gostd	packages/pf-core/src/gostd/filepath.ts
@@ -1330,11 +1264,6 @@ http	packages/execution/test/gitops/taskref.test.ts	node:http
 http	packages/hub/src/aihub/client.ts	node:http
 http	packages/hub/src/aihub/client.ts	node:https
 http	packages/pf-station/test/engine/w72.test.ts	node:http
-http	packages/session/src/adapters/claude.native.test.ts	node:http
-http	packages/session/src/adapters/pi.native.test.ts	node:http
-http	packages/session/src/pi-extensions/test/native-policy.test.ts	node:http
-http	packages/session/src/pi-extensions/test/native-steer.test.ts	node:http
-http	packages/session/src/pi-extensions/test/native.test.ts	node:http
 http	packages/session/test/observe/terminal_auth_repro.test.ts	node:http
 http	packages/session/test/runtime-spawn/claude-access.native.test.ts	node:http
 http	packages/session/test/workflow-author.test.ts	node:http

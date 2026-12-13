@@ -7,8 +7,10 @@ import { DeliveryRefused } from './adapters/types.ts';
 import type { AccessCapability, Adapter, ImageAttachment, Runtime } from './adapters/types.ts';
 import { authorizedCwd } from '@polyforge/settings/service';
 import { toolImages } from './history-images.ts';
-import { HttpError, record, refused } from '../../../apps/station/src/http.ts';
-import type { Data } from '../../../apps/station/src/http.ts';
+import { object as record } from '@polyforge/contract';
+import { PfError } from '@polyforge/kernel';
+import { failure, refused } from './errors.ts';
+import type { Data } from './errors.ts';
 import { LiveReply, Writing } from './live-reply.ts';
 import { permissionChoice, permissionPresets, permissionRefusal } from './permissions.ts';
 import { toolResultText } from './store.ts';
@@ -61,13 +63,13 @@ const killedExit = /\bexited \((?:SIGKILL|137)\)/;
 const plainEventType = /^[a-z_]{1,40}$/;
 const killedMessage = '会话运行时被系统强制结束（SIGKILL），本轮未完成。可能因为内存不足。';
 const noHarnessCommands = '工作流编写会话和管家会话不提供扩展命令与技能。';
-const startFailure = () => new HttpError(502, 'Could not start the session runtime.', { accepted: false });
+const startFailure = () => failure(502, 'Could not start the session runtime.', { accepted: false });
 
 /** A session's model or Effort change: exactly one of the two, valid for the harness (readPicks). */
 function selection(value: unknown, pi: boolean): HarnessPicks {
   const picks = readPicks(value, pi);
   if (!picks || Boolean(picks.model) === Boolean(picks.effort)) {
-    throw new HttpError(400, '请选择一个有效的模型或 Effort。', { accepted: false });
+    throw failure(400, '请选择一个有效的模型或 Effort。', { accepted: false });
   }
   return picks;
 }
@@ -262,7 +264,7 @@ export class SessionHost {
         void result.then(value => { cached.expiresAt = value ? Date.now() + 30_000 : 0; });
       }
       const [described, live] = await Promise.all([this.commandRead.result, this.slot?.runtime?.commands?.().catch(() => undefined)]);
-      if (!described && !live) throw new HttpError(502, '未能读取 Claude 的命令列表。', { accepted: false });
+      if (!described && !live) throw failure(502, '未能读取 Claude 的命令列表。', { accepted: false });
       const descriptions = new Map(described?.map(command => [command.name, command.description]));
       commands = live?.map(({ name, source }) => {
         const description = descriptions.get(name);
@@ -278,7 +280,7 @@ export class SessionHost {
       }
       const runtime = slot.runtime ?? await starting!;
       try { commands = await runtime.commands?.() ?? []; }
-      catch { throw new HttpError(502, '运行时没有报告命令列表。', { accepted: false }); }
+      catch { throw failure(502, '运行时没有报告命令列表。', { accepted: false }); }
     }
     verify();
     this.authorizeCommand();
@@ -342,7 +344,7 @@ export class SessionHost {
     this.authorizeCommand();
     if (this.slot !== slot || this.session.requested !== picks || this.optionsSnapshot().locked || runtime?.permissionsBusy?.()) throw this.busy();
     const refusal = permissionRefusal(access, capability);
-    if (refusal) throw new HttpError(409, refusal, { ...this.permissionsSnapshot(capability), reason: refusal, accepted: false });
+    if (refusal) throw failure(409, refusal, { ...this.permissionsSnapshot(capability), reason: refusal, accepted: false });
     const requested = this.session.access ?? allowAll;
     const active = this.slot?.retiring ? undefined : runtime?.access?.();
     if (sameAccess(requested, allowAll) && sameAccess(access, allowAll)) return this.permissionsSnapshot(capability);
@@ -387,9 +389,9 @@ export class SessionHost {
       const model = catalogModel(catalog, change.model ?? old.model ?? observed?.model ?? catalog?.defaultModel);
       const selected = change.model && catalog?.models.find(row => sameModel(row, change.model));
       const efforts = observed?.efforts && (!old.model || sameModel(old.model, observed.model)) ? observed.efforts : model?.efforts;
-      if (change.model && !selected) throw new HttpError(409, '主机的模型目录未报告此模型。', { accepted: false });
+      if (change.model && !selected) throw failure(409, '主机的模型目录未报告此模型。', { accepted: false });
       if (change.effort && !efforts?.includes(change.effort)) {
-        throw new HttpError(409, '主机未报告当前模型支持此 Effort。', { accepted: false });
+        throw failure(409, '主机未报告当前模型支持此 Effort。', { accepted: false });
       }
       const requested: HarnessPicks = { ...old, ...change };
       if (selected && old.effort && !selected.efforts?.includes(old.effort)) delete requested.effort;
@@ -400,12 +402,12 @@ export class SessionHost {
         this.authorizeCommand();
         if (slot !== this.slot || this.turn || runtime?.options?.().busy || this.status().awaitingInput) throw this.busy();
         const refusal = permissionRefusal(access, capability);
-        if (refusal) throw new HttpError(409, refusal, { accepted: false });
+        if (refusal) throw failure(409, refusal, { accepted: false });
       }
       if (runtime) {
-        if (!runtime.configure) throw new HttpError(409, '运行时不支持修改选项。', { accepted: false });
+        if (!runtime.configure) throw failure(409, '运行时不支持修改选项。', { accepted: false });
         try { await runtime.configure(change); }
-        catch { throw new HttpError(502, '运行时未确认选项变更，请查看当前值。', { accepted: false }); }
+        catch { throw failure(502, '运行时未确认选项变更，请查看当前值。', { accepted: false }); }
         // Admission was authorized before writing to the runtime. Save the result
         // even if the browser disconnects while the runtime acknowledges it.
       }
@@ -496,7 +498,7 @@ export class SessionHost {
     this.authorizeCommand();
     this.rejectDuringFork();
     const refusal = this.editRefusal();
-    if (refusal) throw new HttpError(409, refusal.text, { accepted: false, reason: refusal.reason });
+    if (refusal) throw failure(409, refusal.text, { accepted: false, reason: refusal.reason });
     this.controlling = true;
     let resumeAt: string | undefined;
     try {
@@ -518,14 +520,14 @@ export class SessionHost {
    * its input requests and its background work end with it, told `message`.
    */
   private async stop(slot: RuntimeSlot, message = 'The session is continuing from an earlier message.',
-    failure = new HttpError(502, 'The runtime did not stop.', { accepted: false })): Promise<void> {
-    const exited = this.exitOf(slot, failure);
+    stopFailure = failure(502, 'The runtime did not stop.', { accepted: false })): Promise<void> {
+    const exited = this.exitOf(slot, stopFailure);
     this.interrupt(slot, message);
     await exited;
   }
 
   /** Resolves once the runtime of `slot`, the session's and not exited yet, has exited; rejects `failure` after 10 s. */
-  private async exitOf(slot: RuntimeSlot, failure = new HttpError(502, 'The runtime did not stop.', { accepted: false })): Promise<void> {
+  private async exitOf(slot: RuntimeSlot, stopFailure = failure(502, 'The runtime did not stop.', { accepted: false })): Promise<void> {
     const { promise, resolve } = Promise.withResolvers<void>();
     const told = slot.exited;
     slot.exited = () => {
@@ -534,7 +536,7 @@ export class SessionHost {
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(failure), 10_000);
+      timer = setTimeout(() => reject(stopFailure), 10_000);
     });
     try { await Promise.race([promise, timeout]); }
     finally { clearTimeout(timer); }
@@ -544,7 +546,7 @@ export class SessionHost {
     this.authorizeCommand();
     this.rejectDuringFork();
     if (mode === 'followUp' && this.session.harness !== 'pi') {
-      throw new HttpError(400, 'Only Pi supports follow-up delivery.', { accepted: false });
+      throw failure(400, 'Only Pi supports follow-up delivery.', { accepted: false });
     }
     const turn = this.turn;
     const slot = this.slot;
@@ -554,7 +556,7 @@ export class SessionHost {
       : turn.abortRequested || slot?.retiring ? 'turn-stopping'
       : this.delivering || this.controlling || this.status().awaitingInput ? 'turn-busy' : undefined;
     if (notNow || !runtime?.deliver) {
-      throw new HttpError(409, 'The session cannot accept a message during this turn.', { accepted: false, ...(notNow && { reason: notNow }) });
+      throw failure(409, 'The session cannot accept a message during this turn.', { accepted: false, ...(notNow && { reason: notNow }) });
     }
     this.delivering = true;
     // Registered before it goes: a runtime may echo it before it confirms the delivery.
@@ -565,8 +567,8 @@ export class SessionHost {
     } catch (error) {
       if (send) this.sends = this.sends.filter(item => item !== send);
       // Refused before anything was written: nothing to check, the page keeps the draft and says why.
-      if (error instanceof DeliveryRefused) throw new HttpError(409, error.message, { accepted: false, reason: error.reason });
-      throw new HttpError(502, 'The runtime did not confirm message delivery.');
+      if (error instanceof DeliveryRefused) throw failure(409, error.message, { accepted: false, reason: error.reason });
+      throw failure(502, 'The runtime did not confirm message delivery.');
     } finally {
       this.delivering = false;
     }
@@ -587,8 +589,8 @@ export class SessionHost {
     finally { this.forkLock = undefined; }
   }
 
-  private busy(): HttpError {
-    return new HttpError(409, '会话正在处理另一条命令，请稍后再试。', { accepted: false, reason: 'session-busy' });
+  private busy(): PfError {
+    return failure(409, '会话正在处理另一条命令，请稍后再试。', { accepted: false, reason: 'session-busy' });
   }
 
   /**
@@ -610,10 +612,10 @@ export class SessionHost {
   }
 
   authorizeCommand(): void {
-    if (this.closed) throw new HttpError(503, 'Workstation is shutting down.', { accepted: false });
+    if (this.closed) throw failure(503, 'Workstation is shutting down.', { accepted: false });
     const root = typeof this.workspace === 'string' ? this.workspace : this.workspace();
     if (authorizedCwd(root, this.session.cwd) !== this.session.cwd) {
-      throw new HttpError(403, 'Session working directory is no longer authorized.', { accepted: false });
+      throw failure(403, 'Session working directory is no longer authorized.', { accepted: false });
     }
   }
 
@@ -647,9 +649,9 @@ export class SessionHost {
     } catch (error) {
       // A refusal of the service's own (an Effort the model does not take, say)
       // keeps its status and words; anything else is the runtime's business and reads as a failed start.
-      const refusal = error instanceof HttpError ? new HttpError(error.status, error.message, { accepted: false }) : startFailure();
+      const refusal = error instanceof PfError ? failure(error.httpStatus, error.detail, { accepted: false }) : startFailure();
       if (this.slot === slot && this.turn && !this.turn.started) this.slot = undefined;
-      else this.interrupt(slot, refusal.message, true);
+      else this.interrupt(slot, refusal.detail, true);
       throw refusal;
     }
     if (this.slot !== slot || slot.retiring) {
@@ -680,7 +682,7 @@ export class SessionHost {
           // Recording the end can fail too (a full disk, a removed session directory): the turn still ends, unrecorded,
           // rather than leave a rejection nobody handles.
           try { this.finish(wasInterrupted); } catch { this.turn = undefined; }
-          this.publish({ type: 'prompt_error', errorMessage: (error instanceof HttpError ? error : startFailure()).message });
+          this.publish({ type: 'prompt_error', errorMessage: (error instanceof PfError ? error : startFailure()).detail });
           this.publish({ type: 'prompt_done', aborted: true, interrupted: wasInterrupted });
         }
       }
@@ -692,7 +694,7 @@ export class SessionHost {
   async abort(): Promise<void> {
     const turn = this.turn;
     if (!turn || turn.abortRequested) return;
-    if (this.controlling) throw new HttpError(409, 'Another session command is in progress.');
+    if (this.controlling) throw failure(409, 'Another session command is in progress.');
     turn.abortRequested = true;
     if (!turn.started) return;
     const slot = this.slot;
@@ -702,7 +704,7 @@ export class SessionHost {
       if (this.slot === slot && this.turn === turn) await runtime?.abort();
     } catch {
       turn.abortRequested = false;
-      throw new HttpError(502, 'Runtime did not confirm abort.');
+      throw failure(502, 'Runtime did not confirm abort.');
     } finally { this.controlling = false; }
   }
 
@@ -711,8 +713,8 @@ export class SessionHost {
     const dialog = this.dialogs.get(id);
     const slot = this.slot;
     const runtime = slot?.runtime;
-    if (!dialog || !slot || slot.retiring || !runtime?.answer) throw new HttpError(409, 'Input request is closed or unavailable.');
-    if (this.controlling) throw new HttpError(409, 'Another session command is in progress.');
+    if (!dialog || !slot || slot.retiring || !runtime?.answer) throw failure(409, 'Input request is closed or unavailable.');
+    if (this.controlling) throw failure(409, 'Another session command is in progress.');
     const answer = this.validateAnswer(dialog, input);
     try { this.authorizeCommand(); }
     catch (error) {
@@ -722,7 +724,7 @@ export class SessionHost {
     this.controlling = true;
     this.closeDialog(id);
     try { await runtime.answer(dialog.nativeId, answer); }
-    catch { throw new HttpError(502, 'Runtime did not confirm the input response.'); }
+    catch { throw failure(502, 'Runtime did not confirm the input response.'); }
     finally { this.controlling = false; }
   }
 
@@ -996,7 +998,7 @@ export class SessionHost {
     if (!runtime?.taskOutput) throw refused(409, '会话没有在运行，读不到任务输出。');
     let reply;
     try { reply = await runtime.taskOutput(taskId); }
-    catch (error) { throw new HttpError(502, `读取任务输出失败：${error instanceof Error ? error.message : String(error)}`); }
+    catch (error) { throw failure(502, `读取任务输出失败：${error instanceof Error ? error.message : String(error)}`); }
     const shown = Buffer.byteLength(reply.output);
     const total = Math.max(reply.totalBytes, shown);
     return { text: reply.output, startByte: total - shown, endByte: total, totalBytes: total };
@@ -1009,7 +1011,7 @@ export class SessionHost {
     if ((task?.kind !== 'bash' && task?.kind !== 'monitor') || !runtime?.stopTask) throw refused(409, '任务已经结束，无需停止。');
     try { await runtime.stopTask(taskId); }
     // Sent: whether Claude stopped it is unknown until its end is reported, so no `refused` outcome.
-    catch (error) { throw new HttpError(502, `停止任务未确认：${error instanceof Error ? error.message : String(error)}`); }
+    catch (error) { throw failure(502, `停止任务未确认：${error instanceof Error ? error.message : String(error)}`); }
   }
 
   /**
@@ -1023,7 +1025,7 @@ export class SessionHost {
     if (found[1].saved.agent!.background) return;
     let moved;
     try { moved = await runtime.backgroundAgent(found[0]); }
-    catch (error) { throw new HttpError(502, `转到后台未确认：${error instanceof Error ? error.message : String(error)}`); }
+    catch (error) { throw failure(502, `转到后台未确认：${error instanceof Error ? error.message : String(error)}`); }
     if (!moved) throw refused(409, 'Claude 没有把它转到后台，没有转话。');
   }
 
@@ -1147,6 +1149,6 @@ export class SessionHost {
         (method === 'input' || method === 'editor' || (method === 'select' && Array.isArray(options) && options.includes(input.value)))) {
       return { value: input.value };
     }
-    throw new HttpError(400, 'Input response does not match the pending request.');
+    throw failure(400, 'Input response does not match the pending request.');
   }
 }

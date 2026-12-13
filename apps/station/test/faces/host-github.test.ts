@@ -13,7 +13,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { Adapter } from '../../../../packages/session/index.ts';
 import { readConfig } from '../../../../packages/settings/index.ts';
 import { createStation } from '../../src/station.ts';
-import { later } from '../fixtures/teardown.ts';
+import { later } from '../../../../test/fixtures/teardown.ts';
 test('the station serves the GitHub routes to a signed-in page only', async t => {
   const root = await mkdtemp(join(tmpdir(), 'pf-github-station-'));
   const previousHome = process.env.HOME;

@@ -21,7 +21,7 @@ import { gitIn, workstation } from '../src/pi-extensions/test/isolation-helpers.
 import { piSubagentWorktree, removePiSubagentWorktree } from '../src/pi-worktree.ts';
 import { SessionStore } from '../src/store.ts';
 import { backgroundTask } from '../src/tool-projection.ts';
-import { later } from '../../../apps/station/test/fixtures/teardown.ts';
+import { later } from '../../../test/fixtures/teardown.ts';
 
 const startTime = (pid: number) => {
   const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
@@ -67,8 +67,8 @@ test('the state of a kept worktree: where, on which branch, what it holds; a run
   await once(sleeper, 'spawn');
   write({ status: 'running', childPid: sleeper.pid, childStart: startTime(sleeper.pid!) });
   assert.equal((await piSubagentWorktree(sessionId, agentId, root)).state, 'active');
-  await assert.rejects(removePiSubagentWorktree(sessionId, agentId, root), (error: { status?: number; message: string }) =>
-    error.status === 409 && /还在运行/.test(error.message));
+  await assert.rejects(removePiSubagentWorktree(sessionId, agentId, root), (error: { httpStatus?: number; message: string }) =>
+    error.httpStatus === 409 && /还在运行/.test(error.message));
   assert.ok(existsSync(info.path));
   // A running record whose process is gone counts as ended.
   write({ status: 'running', childPid: 999_999_999, childStart: 1 });
@@ -98,7 +98,7 @@ test('the owner removes a kept worktree; its branch goes unless it holds commits
 
 test('a record that names anything but its own worktree under the root is not touched', async t => {
   const { root, repo, sessionId, agentId, info, write, dir } = await isolated(t);
-  const notFound = (error: { status?: number; message: string }) => error.status === 404;
+  const notFound = (error: { httpStatus?: number; message: string }) => error.httpStatus === 404;
   const refusedNow = async (worktree: Partial<WorktreeInfo> | null, check = notFound) => {
     write({ worktree: worktree === null ? undefined : { ...info, state: 'kept', ...worktree } });
     await assert.rejects(removePiSubagentWorktree(sessionId, agentId, root), check);
@@ -112,7 +112,7 @@ test('a record that names anything but its own worktree under the root is not to
   // A plausible folder git does not list as a worktree of the repository: 409, untouched.
   const stray = join(root, '.polyforge-worktrees', 'stray');
   await mkdir(stray);
-  await refusedNow({ path: stray, cwd: stray }, (error: { status?: number; message: string }) => error.status === 409 && /不是|is not a worktree/.test(error.message));
+  await refusedNow({ path: stray, cwd: stray }, (error: { httpStatus?: number; message: string }) => error.httpStatus === 409 && /不是|is not a worktree/.test(error.message));
   assert.ok(existsSync(stray));
   assert.ok(existsSync(info.path));
   // Another session's id or an unknown agent: not found.

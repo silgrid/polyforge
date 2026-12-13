@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createPiAdapter } from '@polyforge/session/service';
 import { createStation } from '../../src/station.ts';
-import { later } from '../fixtures/teardown.ts';
+import { later } from '../../../../test/fixtures/teardown.ts';
 import { gitIn, workstation } from './isolation-helpers.ts';
 import { createWorktree } from './worktree.ts';
 /**
