@@ -1,4 +1,4 @@
-// carries: packages/settings/src/session-defaults.ts
+// carries: packages/settings/src/session-defaults.ts, apps/station/src/settings/session-defaults.ts
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { isDeepStrictEqual as sameAccess } from 'node:util';
 import type { Catalog, HarnessPicks } from '@polyforge/contract';
-import { createSessionDefaults } from '../src/session-defaults.ts';
+import { createSessionDefaults } from '../../src/settings/session-defaults.ts';
 
 const allowAll = { autonomy: 'full', files: 'any', network: 'open', confirm: [], deny: [] };
 const presets = {
@@ -88,9 +88,9 @@ test('a defaults file that is not JSON is reported once, leaves new sessions wit
   // Something that is not a regular file is left alone and stays unreadable.
   await rm(path);
   await mkdir(path);
-  assert.throws(() => service.initialOptions('pi'), { status: 503 });
-  await assert.rejects(service.read(noop), { status: 503 });
-  await assert.rejects(service.write({ harness: 'claude', access: null }, noop), { status: 503 });
+  assert.throws(() => service.initialOptions('pi'), { httpStatus: 503 });
+  await assert.rejects(service.read(noop), { httpStatus: 503 });
+  await assert.rejects(service.write({ harness: 'claude', access: null }, noop), { httpStatus: 503 });
   assert.ok((await stat(path)).isDirectory());
 });
 
@@ -148,7 +148,7 @@ test('standalone Effort follows the catalog default in settings and is checked a
   const requested = service.initialOptions('pi')?.requested;
   assert.deepEqual(requested, { effort: 'high' });
   const resume = () => service.adapters.pi.start({ id: 'existing', cwd: state, stateDir: state, requested, access: undefined, onExit: noop, onEvent: noop });
-  await assert.rejects(resume(), { status: 409 });
+  await assert.rejects(resume(), { httpStatus: 409, code: 'HTTP-409' });
   assert.deepEqual(configured.splice(0), [{}]);
   assert.equal(closed, 1);
   activeModel = standard;
@@ -163,7 +163,7 @@ test('standalone Effort follows the catalog default in settings and is checked a
   assert.deepEqual(stale.effortOptions.map(option => option.value), ['', 'off', 'high']);
   assert.match(stale.effortOptions.at(-1)!.label, /已保存，当前不可用/);
   assert.match(stale.effortDescription, /更改或清除/);
-  await assert.rejects(saveEffort('high'), { status: 409 });
+  await assert.rejects(saveEffort('high'), { httpStatus: 409, code: 'HTTP-409' });
   await saveEffort('');
   assert.equal(service.initialOptions('pi')?.requested, undefined);
 });
@@ -188,9 +188,9 @@ test('Claude rechecks saved Effort against the catalog in the session directory 
   const requested = service.initialOptions('claude')?.requested;
   assert.deepEqual(requested, { effort: 'high' });
   const resume = () => service.adapters.claude.start({ id: 'existing', cwd: sessionCwd, stateDir: state, requested, access: undefined, onExit: noop, onEvent: noop });
-  await assert.rejects(resume(), { status: 409 });
+  await assert.rejects(resume(), { httpStatus: 409, code: 'HTTP-409' });
   sessionCatalog = null;
-  await assert.rejects(resume(), { status: 409 });
+  await assert.rejects(resume(), { httpStatus: 409, code: 'HTTP-409' });
   assert.deepEqual(launched, []);
   sessionCatalog = { defaultModel: { id: model.id }, models: [model] };
   await resume();

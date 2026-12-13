@@ -143,7 +143,7 @@ async function scenario(root: string, variant: string): Promise<Snapshot> {
   };
 }
 
-test('xval: the TS capsule chain is the Go chain on the same input (G4)', { timeout: 300_000 }, async (t) => {
+test('the capsule chain matches Go answers, refs, objects and file bytes on identical inputs', { timeout: 300_000 }, async (t) => {
   const saved = { ...process.env };
   Object.assign(process.env, pinned);
   t.after(() => {

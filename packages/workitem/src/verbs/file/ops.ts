@@ -1,5 +1,6 @@
 import type { AihubClient, CreateWorkItemRequest } from '@polyforge/hub';
-import { api, decode, ERROR_CODES, go, type GoType, wistatus } from '@polyforge/contract/host';
+import { api, ERROR_CODES, parseOrdered, wistatus } from '@polyforge/contract/host';
+import { analysisAnswer, answerStrings } from '../answers.ts';
 import { asPfError, PfError, WrappedError, errorText } from '@polyforge/kernel';
 import { appendDecided, confirmAnalysisSection, parsePrepReport, recommendationsAsDecided, releasePlanOf, SuggestLaneAttr, SuggestLaneValue } from '@polyforge/contract/host';
 import { afterDependenciesOf, trimSpace } from '@polyforge/contract/host';
@@ -24,13 +25,11 @@ function text(b: Uint8Array): string {
   return Buffer.from(b.buffer, b.byteOffset, b.byteLength).toString('utf8');
 }
 
-const Reason: GoType<{ reason?: string }> = go.struct('cli.reason', () => [go.field('reason', go.string)]);
-
 /** Go errorReason: a typed refusal's machine-readable sub-reason (extra.reason; "" when none or unreadable). */
 export function errorReason(ae: PfError): string {
   if (ae.extra === undefined || ae.extra.text.length === 0) return '';
   try {
-    return decode(Reason, ae.extra.text)?.reason ?? '';
+    return answerStrings(parseOrdered(ae.extra.text), ['reason'], 'reason').reason ?? '';
   } catch {
     return '';
   }
@@ -327,7 +326,7 @@ export const fileAnalysisAnswer: Op<{ ref: string; answer: string; approve?: boo
   } catch (err) {
     throw new WrappedError(`file analysis answer ${display}: the answers are recorded and the ticket is back in draft, but the update round was not scheduled (run \`pf file analysis redo ${display}\`): `, err);
   }
-  const res = decode(RedoAnswer, text(out)) ?? {};
+  const res = analysisAnswer(text(out), 'redo');
   return { display, state: res.state ?? '', taskID: res.task_id ?? '' };
 };
 
@@ -337,12 +336,6 @@ interface RedoAnswer {
   request_id?: string;
   detail?: string;
 }
-const RedoAnswer: GoType<RedoAnswer> = go.struct('cli.redoAnswer', () => [
-  go.field('state', go.string),
-  go.field('task_id', go.string),
-  go.field('request_id', go.string),
-  go.field('detail', go.string),
-]);
 
 /** What a redo request came to: scheduled (taskID) or queued (requestID); display names the ticket. */
 export interface FileAnalysisRedoResult {
@@ -370,7 +363,7 @@ export const fileAnalysisRedo: Op<{ ref: string }, FileAnalysisRedoResult> = asy
   }
   let res: RedoAnswer;
   try {
-    res = decode(RedoAnswer, text(out)) ?? {};
+    res = analysisAnswer(text(out), 'redo');
   } catch (e) {
     throw new WrappedError(`file analysis redo ${display}: the daemon's answer is unreadable: `, e);
   }
@@ -378,19 +371,6 @@ export const fileAnalysisRedo: Op<{ ref: string }, FileAnalysisRedoResult> = asy
   const detail = trimSpace(res.detail ?? '');
   throw new Error(`file analysis redo ${display}: ${detail === '' ? 'the daemon refused the request' : detail}`);
 };
-
-interface EnqueueAnswer {
-  state?: string;
-  task_id?: string;
-  detail?: string;
-  outcome?: string;
-}
-const EnqueueAnswer: GoType<EnqueueAnswer> = go.struct('cli.enqueueAnswer', () => [
-  go.field('state', go.string),
-  go.field('task_id', go.string),
-  go.field('detail', go.string),
-  go.field('outcome', go.string),
-]);
 
 /**
  * What scheduling a fresh ticket's analysis came to: scheduled, queued, not_needed, decided (the body carried its
@@ -417,7 +397,7 @@ export const analysisEnqueue: Op<{ wiID: string; project: string }, AnalysisEnqu
     return { state: 'failed', taskID: '', detail: errorText(err) };
   }
   try {
-    const res = decode(EnqueueAnswer, text(out)) ?? {};
+    const res = analysisAnswer(text(out), 'enqueue');
     return { state: res.state ?? '', taskID: res.task_id ?? '', detail: res.detail ?? '', ...(res.outcome ? { outcome: res.outcome } : {}) };
   } catch (e) {
     return { state: 'failed', taskID: '', detail: "the daemon's answer is unreadable: " + (e as Error).message };

@@ -11,7 +11,7 @@
 
 import type { CliContext } from './context.ts';
 import { type FlagSet, type Writer } from './flag.ts';
-import { goQuote } from '@polyforge/pf-core/gostd';
+import { diagnosticString } from '@polyforge/kernel';
 import { verbModules } from './verbs-index.ts';
 
 /** Help groups (Go: Command.Group), in print order; '' = dispatchable but not listed. */
@@ -187,7 +187,7 @@ export function printUsage(w: Writer, table: readonly Command[] = commands): voi
 export async function printCommandUsage(w: Writer, name: string, table: readonly Command[] = commands): Promise<number> {
   const cmd = lookupCommand(name, table);
   if (!cmd) {
-    w.write(`pf: unknown command ${goQuote(name)}\n`);
+    w.write(`pf: unknown command ${diagnosticString(name)}\n`);
     return 2;
   }
   const verb = await cmd.load();

@@ -1,6 +1,6 @@
 import { socket as routes } from '@polyforge/contract';
-import { cli, decode, go, GoTyped, protocol, type GoType } from '@polyforge/contract/host';
-import { WrappedError } from '@polyforge/kernel';
+import { cli, decode, marshal, OrderedObject, protocol } from '@polyforge/contract/host';
+import { GoRawJSON, WrappedError } from '@polyforge/kernel';
 import type { EngineTransport, RawJSON } from '../kernel/op.ts';
 import { stationClient } from './index.ts';
 
@@ -8,11 +8,10 @@ import { stationClient } from './index.ts';
 interface SubmitOrigin {
   owner?: string;
 }
-const SubmitOrigin: GoType<SubmitOrigin> = go.struct<SubmitOrigin>('cli.SubmitOrigin', () => [go.field('owner', go.string, 'omitempty')]);
 
 /** Go withOrigin: the origin rides a submit-family body when the caller has a user id (Go: d.Origin, set from Cfg.UserID). */
 function withOrigin(body: Record<string, unknown>, user: string): Record<string, unknown> {
-  if (user !== '') body.origin = new GoTyped(SubmitOrigin, { owner: user });
+  if (user !== '') body.origin = { owner: user };
   return body;
 }
 
@@ -24,20 +23,11 @@ export interface AnswerPayload {
   wake?: string;
   origin?: SubmitOrigin | null;
 }
-const AnswerPayload: GoType<AnswerPayload> = go.struct<AnswerPayload>('cli.AnswerPayload', () => [
-  go.field('answer_text', go.string),
-  go.field('answered_by', go.string),
-  go.field('wake', go.string, 'omitempty'),
-  go.field('origin', go.ptr(SubmitOrigin), 'omitempty'),
-]);
 
 /** Go OpsConfigRequest: the POST /ops/config body. */
 export interface OpsConfigRequest {
   max?: number | null;
 }
-const OpsConfigRequest: GoType<OpsConfigRequest> = go.struct<OpsConfigRequest>('cli.OpsConfigRequest', () => [
-  go.field('max', go.ptr(go.int), 'omitempty'),
-]);
 
 /** Go ClaimWithModels: the interactive claim; priority "" = normal; models null/empty = the default chain. */
 export function claim(engine: EngineTransport, wi: string, priority: string, models: readonly string[] | null, user: string): Promise<RawJSON> {
@@ -85,7 +75,10 @@ export async function resumePaused(engine: EngineTransport, wi: string, user: st
 export function answerRoute(engine: EngineTransport, wi: string, payload: AnswerPayload, user: string): Promise<RawJSON> {
   const p: AnswerPayload = { ...payload };
   if ((p.wake ?? '') !== '' && !p.origin && user !== '') p.origin = { owner: user };
-  return stationClient(engine)(routes.postJobsAnswer, { params: { wi }, body: new GoTyped(AnswerPayload, p) });
+  return stationClient(engine)(routes.postJobsAnswer, { params: { wi }, body: new OrderedObject([
+    ['answer_text', p.answer_text], ['answered_by', p.answered_by], ['wake', p.wake || undefined],
+    ['origin', p.origin ? { owner: p.origin.owner || undefined } : undefined],
+  ]) });
 }
 
 /** Go OverrideView: one work item's per-step overlay. */
@@ -95,7 +88,7 @@ export function overrideView(engine: EngineTransport, wi: string): Promise<RawJS
 
 /** Go OverrideWrite: one overlay change; the operator rides the body. */
 export function overrideWrite(engine: EngineTransport, wi: string, req: protocol.OverrideWriteRequest): Promise<RawJSON> {
-  return stationClient(engine)(routes.postJobsOverrides, { params: { wi }, body: new GoTyped(protocol.OverrideWriteRequest, req) });
+  return stationClient(engine)(routes.postJobsOverrides, { params: { wi }, body: new GoRawJSON(marshal(protocol.OverrideWriteRequest, req)) });
 }
 
 /** Go ParamsView: every declared step param's final value and source. */
@@ -120,7 +113,7 @@ export function status(engine: EngineTransport): Promise<RawJSON> {
 
 /** Go OpsConfig: POST /ops/config. */
 export function opsConfig(engine: EngineTransport, req: OpsConfigRequest): Promise<RawJSON> {
-  return stationClient(engine)(routes.postOpsConfig, { body: new GoTyped(OpsConfigRequest, req) });
+  return stationClient(engine)(routes.postOpsConfig, { body: { max: req.max ?? undefined } });
 }
 
 /** One pull of the ready queue onto this host now (POST /ops/pull); project '' = every project the Cell maps. */

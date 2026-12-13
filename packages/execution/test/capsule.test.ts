@@ -9,11 +9,10 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { decode, marshal, marshalIndent, go, type GoType } from '../../contract/index.ts';
+import { decode, indent, marshal, marshalIndent, go, type GoType } from '../../contract/index.ts';
 import * as capsule from '../src/capsule/index.ts';
-import { repoRoot } from '../../contract/scripts/gen-contract.ts';
 
-const file = JSON.parse(readFileSync(join(repoRoot, 'conformance', 'tables', 'capsule-vectors.json'), 'utf8'));
+const file = JSON.parse(readFileSync(new URL('../../../conformance/tables/capsule-vectors.json', import.meta.url), 'utf8'));
 const b64 = (s: string) => Buffer.from(s, 'base64');
 
 const tmpRoots: string[] = [];
@@ -36,7 +35,6 @@ const TYPES: Record<string, GoType<any>> = {
   Execution: capsule.Execution,
   Identity: capsule.Identity,
   WorkItemDoc: capsule.WorkItemDoc,
-  AskLine: capsule.AskLine,
   StepOverrides: capsule.StepOverrides,
   SpawnJournalEntry: capsule.SpawnJournalEntry,
   EpicChildren: capsule.EpicChildren,
@@ -55,18 +53,20 @@ test('capsule: every record type decodes and re-encodes as Go does', () => {
   assert.ok(file.codec.length >= 40);
   for (const v of file.codec) {
     const t = TYPES[v.type];
-    assert.ok(t, v.type);
+    const ask = v.type === 'AskLine';
+    assert.ok(ask || t, v.type);
     let value: unknown;
     let err = false;
     try {
-      value = decode(t, v.in);
+      value = ask ? capsule.parseAsk(v.in) : decode(t!, v.in);
     } catch {
       err = true;
     }
     assert.equal(err, v.err, `${v.type} ${v.in}: decode error`);
     if (err) continue;
-    assert.equal(marshal(t, value), v.compact, `${v.type} ${v.in}: compact`);
-    assert.equal(marshalIndent(t, value, '', '  '), v.indent, `${v.type} ${v.in}: indent`);
+    const encoded = ask ? capsule.encodeAsk(value as capsule.AskLine) : marshal(t!, value);
+    assert.equal(encoded, v.compact, `${v.type} ${v.in}: compact`);
+    assert.equal(ask ? indent(encoded, '', '  ') : marshalIndent(t!, value, '', '  '), v.indent, `${v.type} ${v.in}: indent`);
   }
 });
 
@@ -77,7 +77,7 @@ test('capsule: appendAsk writes Go’s bytes (torn lines, refusals)', async () =
     const errs: boolean[] = [];
     for (const l of v.lines) {
       try {
-        await capsule.appendAsk(dir, decode(capsule.AskLine, l));
+        await capsule.appendAsk(dir, capsule.parseAsk(l));
         errs.push(false);
       } catch {
         errs.push(true);
@@ -113,16 +113,17 @@ test('capsule: readAsks reads what Go reads (torn, foreign, padded, the line bou
     }
     assert.equal(err, v.err, `${v.name}: error`);
     const shown = lines.map((l) => ((l.text ?? '').length > 1000 ? { ...l, text: '@LONG@' } : l));
-    assert.equal(marshal(go.slice(capsule.AskLine), shown.length ? shown : null), v.lines, v.name);
+    assert.equal(encodedLines(shown), v.lines, v.name);
   }
 });
 
-const lineList = (s: string): capsule.AskLine[] => decode(go.slice(capsule.AskLine), s) ?? [];
+const lineList = (s: string): capsule.AskLine[] => (JSON.parse(s) ?? []).map((v: unknown) => capsule.parseAsk(JSON.stringify(v)));
+const encodedLines = (lines: capsule.AskLine[]) => lines.length ? `[${lines.map(capsule.encodeAsk).join(',')}]` : 'null';
 
 test('capsule: undelivered answers Go’s lines', () => {
   for (const v of file.undelivered) {
     const got = capsule.undelivered(lineList(v.lines), v.step);
-    assert.equal(marshal(go.slice(capsule.AskLine), got.length ? got : null), v.want, `undelivered ${v.lines} ${v.step}`);
+    assert.equal(encodedLines(got), v.want, `undelivered ${v.lines} ${v.step}`);
   }
 });
 

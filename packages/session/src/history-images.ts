@@ -1,11 +1,11 @@
 // The history's pictures (owner 2026-12-04): the images of a user message and of a tool result are kept as files under
 // the session's directory, `images/<sha256>.<ext>`, so a page shows them after a reload; the history row keeps their
-// reference. SessionStore.saveImage keeps one (store.ts); the route below serves it to the session's own page.
+// reference. SessionStore.saveImage keeps one (store.ts); the station serves it to the session's own page.
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import type { ImageAttachment } from './adapters/types.ts';
-import { HttpError, record } from '../../../apps/station/src/http.ts';
-import type { RouteHandler } from '../../workspace/src/index.ts';
+import { object as record } from '@polyforge/contract';
+import { PfError } from '@polyforge/kernel';
 
 export type ImageMime = ImageAttachment['mimeType'];
 /** A kept image: its file is `images/<sha256>.<ext>` in the session's directory; the pixel size when its header gives it. */
@@ -108,42 +108,22 @@ export function imageSize(bytes: Buffer, mimeType: ImageMime): { width: number; 
   }
 }
 
-/**
- * GET or HEAD /api/sessions/<id>/images/<sha256>.<ext>: one of session `id`'s history images, behind the host login as
- * the other session routes. Only a name imageFile gives is taken (400 otherwise), and only from that session's own
- * `images/` directory (`path` answers undefined for an unknown session: 404); the file is opened without following a
- * link. Its content never changes under its name: the reply is cached for a year, with the sha256 as its ETag.
- */
-export function sessionImageRoute(path: (id: string, name: string) => string | undefined): RouteHandler {
-  return async (req, res, url, { verify }) => {
-    const match = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/images\/([^/]*)$/.exec(url.pathname);
-    if (!match) return false;
-    if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed.');
-    const [, id, name] = match;
-    if (!imageFileName.test(name)) throw new HttpError(400, 'Invalid image name.');
-    const file = path(id, name);
-    if (!file) throw new HttpError(404, 'Session not found.');
-    let bytes: Buffer;
-    try {
-      await using handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
-      const stats = await handle.stat();
-      if (!stats.isFile() || stats.size > maxHistoryImageBytes) throw new HttpError(404, 'Image not found.');
-      bytes = await handle.readFile();
-    } catch (error) {
-      if (error instanceof HttpError) throw error;
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code === 'ENOENT' || code === 'ELOOP' || code === 'ENOTDIR') throw new HttpError(404, 'Image not found.');
-      throw error;
-    }
-    verify();
-    const etag = `"${name.slice(0, 64)}"`;
-    const headers = { etag, 'cache-control': 'private, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' };
-    if (req.headers['if-none-match'] === etag) {
-      res.writeHead(304, headers).end();
-      return true;
-    }
-    res.writeHead(200, { ...headers, 'content-type': mimes.get(name.slice(65))!, 'content-length': String(bytes.length) });
-    res.end(req.method === 'HEAD' ? undefined : bytes);
-    return true;
-  };
+/** The digest is a cache key only after this session's file has been opened without following links. */
+export async function readHistoryImage(path: (id: string, name: string) => string | undefined, id: string, name: string) {
+  if (!imageFileName.test(name)) throw new PfError('HTTP-400', 'Invalid image name.');
+  const file = path(id, name);
+  if (!file) throw new PfError('HTTP-404', 'Session not found.');
+  let bytes: Buffer;
+  try {
+    await using handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const stats = await handle.stat();
+    if (!stats.isFile() || stats.size > maxHistoryImageBytes) throw new PfError('HTTP-404', 'Image not found.');
+    bytes = await handle.readFile();
+  } catch (error) {
+    if (error instanceof PfError) throw error;
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ELOOP' || code === 'ENOTDIR') throw new PfError('HTTP-404', 'Image not found.');
+    throw error;
+  }
+  return { bytes, mime: mimes.get(name.slice(65))! };
 }

@@ -14,8 +14,7 @@ import { lstatSync } from 'node:fs';
 import { minPythonString, resolvePython, type PythonProbe } from '../../../../settings/src/index.ts';
 import { commit, version } from '../../version.ts';
 import { type DoctorCheck } from './report.ts';
-import { goModeString } from './gofs.ts';
-import { pathError } from '@polyforge/pf-core/gostd';
+import { goModeString, pathError } from './gofs.ts';
 
 // ---- pf build ----------------------------------------------------------------
 

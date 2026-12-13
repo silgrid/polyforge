@@ -1,12 +1,12 @@
 // Go ↔ TS cross-checks of the frame layer (polyforge#286 dev.29 HX2): conformance/go/hx2xval linked the Go
 // runtime's own unexported readBoundedLine and claudeUserMessage, so these compare against the code the Go pf ran,
 // not a copy. Its answers are frozen in conformance/tables/hx2-frame-vectors.json (recorded before the Go pf was
-// deleted; pf-engine's test/frozengo.ts).
+// deleted; conformance/frozengo.mts).
 import assert from 'node:assert/strict';
 import { constants } from 'node:os';
 import { test } from 'node:test';
 import { attachPi, claudeUserMessage, goSignalName, LineReader } from '../../src/frame/index.ts';
-import { frozenGo } from '../../../pf-engine/test/frozengo.ts';
+import { frozenGo } from '../../../../conformance/frozengo.mts';
 import { node, until } from './helpers.ts';
 
 const T = { timeout: 120_000 };

@@ -22,11 +22,11 @@ import {
   Manager,
   ReporterMachine,
   StateRunning,
-  Task,
+  TaskRecord as Task,
   promptSummary,
   reportTail,
-} from '../../../session/src/task/index.ts';
-import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
+} from '@polyforge/session/service';
+import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, answerErrorOf, answerJSON, type RouteRequest } from '@polyforge/contract/host';
 import { forwardMemoryRead, forwardMemorySearchQuery, type StepHubContext } from '../step/index.ts';
 import type { TaskManagerBase } from './deps.ts';

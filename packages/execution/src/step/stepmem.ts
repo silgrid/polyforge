@@ -18,7 +18,7 @@ import * as stepmem from '../../../memory/src/index.ts';
 import { byteText, GoRawJSON } from '@polyforge/kernel';
 import { ERROR_CODES, encodeDocument } from '@polyforge/contract/host';
 import { PfError, asPfError } from '@polyforge/kernel';
-import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
+import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, answerErrorOf, answerJSON, type RouteRequest } from '@polyforge/contract/host';
 import { readCapsuleExecution } from './lanegraph.ts';
 import type { StepHubContext, StepHub, StepJob } from './types.ts';

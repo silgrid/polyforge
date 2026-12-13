@@ -16,12 +16,12 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { procStartTime } from '../common.ts';
+import { parseProcStat } from '@polyforge/kernel';
 
 type Wire = Record<string, any>;
 
-const bgExtension = fileURLToPath(new URL('../bg-tasks/index.ts', import.meta.url));
-const agentExtension = fileURLToPath(new URL('../subagents/index.ts', import.meta.url));
+const bgExtension = fileURLToPath(new URL('../../../../packages/session/src/pi-extensions/bg-tasks/index.ts', import.meta.url));
+const agentExtension = fileURLToPath(new URL('../../../../packages/session/src/pi-extensions/subagents/index.ts', import.meta.url));
 const real = process.env.PF_STATION_PI_TEST_REAL === '1';
 const bins = (process.env.PF_PI_EXTENSIONS_TEST_BINS || process.env.PF_STATION_PI || 'pi').split(',').map(bin => bin.trim()).filter(Boolean);
 const extensionTools = ['Agent', 'steer_subagent', 'get_subagent_result', 'bg_run', 'bg_status', 'bg_output', 'bg_stop'];
@@ -271,7 +271,7 @@ for (const bin of bins) {
     // 4. The host's stop: SIGTERM to the wrapper after checking its start time; stopped entry and a wake.
     from = await rpc.prompt('run bg: sleep 30');
     const sleeping = await rpc.until(() => rpc!.entries('polyforge.bg-task', from).find(entry => entry.status === 'running'), 'sleep task');
-    assert.equal(procStartTime(sleeping.wrapperPid), sleeping.wrapperStart);
+    assert.equal(Number(parseProcStat(readFileSync(`/proc/${sleeping.wrapperPid}/stat`, 'utf8'))?.start), sleeping.wrapperStart);
     process.kill(sleeping.wrapperPid, 'SIGTERM');
     const stopped = await rpc.until(() => rpc!.entries('polyforge.bg-task', from).find(entry => entry.status !== 'running'), 'stopped task');
     assert.equal(stopped.status, 'stopped');

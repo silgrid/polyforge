@@ -1,10 +1,11 @@
-import { api, cli as clic } from '@polyforge/contract/host';
+import { decode, api, cli as clic } from '@polyforge/contract/host';
 import { checkVersionTicket, openVersionTickets, type VersionCheck } from '@polyforge/host';
 import { releasePlanOf, releaseTicketDraft, renderGateSection, setPlanEntries, stampOf } from '@polyforge/contract/host';
 
 import type { CliContext } from '../../kernel/context.ts';
-import { goQuote, OptString, parseCommandArgs, subFlags } from '../../kernel/flag.ts';
-import { finishAs, printJSON } from '../../render/index.ts';
+import { diagnosticString } from '@polyforge/kernel';
+import { OptString, parseCommandArgs, subFlags } from '../../kernel/flag.ts';
+import { finishRead, printJSON } from '../../render/index.ts';
 import { displayName } from '../../shared/wi.ts';
 import { fileReleaseConfirm, reasonErr } from '@polyforge/workitem';
 import { renderWIDetail } from './render.ts';
@@ -38,7 +39,7 @@ function planFlags(f: ReturnType<typeof subFlags>): { branch: OptString; cutoff:
 }
 
 function planSet(p: { branch: OptString; cutoff: OptString; next: OptString }): { branch?: string; cutoff_at?: string; next?: string } {
-  if (p.cutoff.isSet && p.cutoff.val !== '' && stampOf(p.cutoff.val) === null) throw new Error(`file release: --cutoff ${goQuote(p.cutoff.val)} is not an RFC 3339 time with a zone (e.g. 2026-12-10T00:00:00Z)`);
+  if (p.cutoff.isSet && p.cutoff.val !== '' && stampOf(p.cutoff.val) === null) throw new Error(`file release: --cutoff ${diagnosticString(p.cutoff.val)} is not an RFC 3339 time with a zone (e.g. 2026-12-10T00:00:00Z)`);
   const set: { branch?: string; cutoff_at?: string; next?: string } = {};
   if (p.branch.isSet) set.branch = p.branch.val;
   if (p.cutoff.isSet) set.cutoff_at = p.cutoff.val;
@@ -59,7 +60,7 @@ async function runNew(cli: CliContext, args: string[]): Promise<void> {
   if (open.length > 0) throw new Error(`file release new: milestone ${milestone.value} has its version ticket already: ${open.map((w) => displayName(w.slug, w.id)).join(', ')}`);
   const d = releaseTicketDraft(milestone.value);
   const raw = await ctx.hub.createWorkItem({ project: project.value, goal: d.goal, content: setPlanEntries(d.content, planSet(plan)), milestone: milestone.value, attrs: d.attrs });
-  finishAs(cli, raw, clic.WIView, (wi) => {
+  finishRead(cli, raw, source => decode(clic.WIView, source), (wi) => {
     cli.stdout.write('\n');
     renderWIDetail(cli.stdout, wi);
   });
@@ -81,7 +82,7 @@ async function runPlan(cli: CliContext, args: string[]): Promise<void> {
   const { problems } = releasePlanOf(wi.attrs, content);
   if (problems.length > 0) throw new Error(`file release plan: ${problems.join('; ')}`);
   const raw = await ctx.hub.patchWorkItem(wi.id, { content });
-  finishAs(cli, raw, clic.WIView, (v) => {
+  finishRead(cli, raw, source => decode(clic.WIView, source), (v) => {
     cli.stdout.write('\n');
     renderWIDetail(cli.stdout, v);
   });
@@ -115,7 +116,7 @@ async function runCheck(cli: CliContext, args: string[], confirm: boolean): Prom
     if (!r.check.result.pass) throw new Error(`file release confirm: ${displayName(r.check.ticket.slug, r.check.ticket.id)}: the release gate does not pass — nothing confirmed`);
     throw new Error(`file release confirm: ${displayName(r.check.ticket.slug, r.check.ticket.id)} is ${r.check.ticket.status}, not needs_owner: a version ticket is confirmed once the gate has handed it over`);
   }
-  finishAs(cli, r.raw, clic.WIView, (v) => cli.stdout.write(`已确认发版：${displayName(v.slug, v.id)}（绑定发版车道，转为就绪）\n`));
+  finishRead(cli, r.raw, source => decode(clic.WIView, source), (v) => cli.stdout.write(`已确认发版：${displayName(v.slug, v.id)}（绑定发版车道，转为就绪）\n`));
 }
 
 async function runWaive(cli: CliContext, args: string[]): Promise<void> {
@@ -134,7 +135,7 @@ async function runWaive(cli: CliContext, args: string[]): Promise<void> {
   } catch (err) {
     throw cli.json ? err : reasonErr(err);
   }
-  finishAs(cli, raw, clic.WIView, (v) => cli.stdout.write(`已豁免已知红：${displayName(v.slug, v.id)}，到 ${until.value} 为止（只对发版生效）\n`));
+  finishRead(cli, raw, source => decode(clic.WIView, source), (v) => cli.stdout.write(`已豁免已知红：${displayName(v.slug, v.id)}，到 ${until.value} 为止（只对发版生效）\n`));
 }
 
 /** `pf file release …`. */
@@ -152,6 +153,6 @@ export async function runRelease(cli: CliContext, args: string[]): Promise<void>
     case 'waive':
       return runWaive(cli, rest);
     default:
-      throw new Error(`file release: expected new|plan|check|confirm|waive (see \`pf help file\`)${sub === undefined ? '' : `, not ${goQuote(sub)}`}`);
+      throw new Error(`file release: expected new|plan|check|confirm|waive (see \`pf help file\`)${sub === undefined ? '' : `, not ${diagnosticString(sub)}`}`);
   }
 }

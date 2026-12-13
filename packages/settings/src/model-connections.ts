@@ -4,17 +4,15 @@ import { BlockList, isIP } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { piEfforts } from '../../contract/src/index.ts';
-import { minimumHarnessVersions } from '../../session/src/harnesses.ts';
-import { HttpError, record } from '../../../apps/station/src/http.ts';
-import type { Data } from '../../../apps/station/src/http.ts';
+import { object as record, piEfforts } from '@polyforge/contract';
+import { PfError, readCapped } from '@polyforge/kernel';
 import { savedDefaultModel } from './session-defaults.ts';
 import { readSmallFile, writeFileAtomic } from './state-file.ts';
-import { readCapped } from '../../host/src/tool-install.ts';
 
 // A connection write may carry a batch of models picked from a gateway's list; a probe carries one key.
 export const maxModelConnectionsRequestBytes = 64 * 1024;
 export const maxModelProbeRequestBytes = 8 * 1024;
+type Data = Record<string, unknown>;
 type ModelConnectionHarness = 'pi' | 'claude';
 /** Pi models.json `api` of a managed provider; Claude Code's gateway only speaks anthropic-messages. */
 type ModelConnectionProtocol = 'openai-completions' | 'openai-responses' | 'anthropic-messages';
@@ -44,6 +42,7 @@ export type NativeFile = { path: string; target: string; version: string; value:
 type SavedConnection = { harness: ModelConnectionHarness; protocol: ModelConnectionProtocol; id: string; marker: Marker; ready: boolean;
   hasApiKey: boolean; key?: string; models: ModelConnection['models']; disabled: Data[]; file: NativeFile };
 type Config = {
+  minimumHarnessVersions: Readonly<Record<ModelConnectionHarness, string>>;
   /** `ready`: whether the Pi or Claude Code a write is for answers a supported release (harnesses.ts). */
   state: string; cwd: string; localFixtureOrigin?: string; ready: (harness: ModelConnectionHarness) => Promise<boolean>;
   /**
@@ -105,8 +104,8 @@ for (const [host, prefix] of [['2001::', 23], ['2001:db8::', 32], ['2002::', 16]
   reservedGatewayIPs.addSubnet(host, prefix, 'ipv6');
 }
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
-const conflict = (message = '连接配置已变更，请刷新后重试。') => new HttpError(409, message);
-const invalid = (message: string) => new HttpError(400, message);
+const conflict = (message = '连接配置已变更，请刷新后重试。') => new PfError('HTTP-409', message);
+const invalid = (message: string) => new PfError('HTTP-400', message);
 
 function isProtocol(value: unknown): value is ModelConnectionProtocol {
   return protocols.includes(value as ModelConnectionProtocol);
@@ -149,7 +148,7 @@ export function readNative(path: string, jsonc = false): NativeFile {
     const version = createHash('sha256').update(`${dev}:${ino}:${ctimeNs}:${mtimeNs}:${size}`).digest('hex');
     return { path, target, version, value };
   } catch (error) {
-    if (error instanceof HttpError) throw error;
+    if (error instanceof PfError) throw error;
     throw unreadable();
   }
 }
@@ -366,7 +365,7 @@ function removalIds(value: unknown): string[] {
   return [...new Set(ids)];
 }
 
-const gatewayError = (message: string) => new HttpError(502, message);
+const gatewayError = (message: string) => new PfError('HTTP-502', message);
 
 function gatewayStatus(status: number): string {
   if (status === 401 || status === 403) return `网关拒绝了 API Key（HTTP ${status}）。`;
@@ -375,7 +374,7 @@ function gatewayStatus(status: number): string {
 }
 
 // A transport failure's reason (undici puts it in `cause`). The key is scrubbed in case a future error quotes a header.
-function unreachable(error: unknown, key: string): HttpError {
+function unreachable(error: unknown, key: string): PfError {
   const cause = (error as { cause?: unknown } | undefined)?.cause;
   const code = (cause as NodeJS.ErrnoException | undefined)?.code;
   const detail = cause instanceof Error ? cause.message : error instanceof Error ? error.message : '';
@@ -457,14 +456,14 @@ async function listGatewayModels(harness: ModelConnectionHarness, protocol: Mode
       after = list.next;
     }
   } catch (error) {
-    if (error instanceof HttpError) throw error;
+    if (error instanceof PfError) throw error;
     if (signal.aborted) throw gatewayError(`网关 ${gatewaySeconds} 秒内未响应。`);
     throw unreachable(error, key);
   }
   return [...found.values()].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
-export function createModelConnections({ state, cwd, localFixtureOrigin, ready, modelReferences }: Config) {
+export function createModelConnections({ state, cwd, localFixtureOrigin, ready, minimumHarnessVersions, modelReferences }: Config) {
   if (localFixtureOrigin && !/^http:\/\/127\.0\.0\.1:\d+$/.test(localFixtureOrigin)) throw new Error('Invalid model fixture origin');
   const checkDir = join(state, 'model-connections');
   const checkPath = join(checkDir, 'checks.json');

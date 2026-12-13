@@ -17,8 +17,6 @@ import { lightFallbackKind, lightFallbacksCheck } from '../../src/verbs/doctor/l
 import { hostRequiresRow } from '../../src/verbs/doctor/hostrequires.ts';
 import { commandPathCheck, daemonCommandPathCheck } from '../../src/verbs/doctor/commandpath.ts';
 import { checkOf, doctorChecks, onceRow, zeroStatus, type DoctorRun } from '../../src/verbs/doctor/ladder.ts';
-import { DoctorReport } from '../../src/verbs/doctor/report.ts';
-import { marshal } from '../../../contract/index.ts';
 import { deadSocket, doctorJSON, find, machine, Temps } from './helpers.ts';
 
 const t = new Temps();
@@ -356,15 +354,7 @@ test('the command path row lists each tool it resolves as one item of --json, a 
   assert.equal(daemonCommandPathCheck(false, dir, [], []).items, undefined);
 });
 
-test('--json carries a row\'s items after its cell and omits them when there are none; the ladder keeps them', T, async () => {
-  const doc = JSON.parse(marshal(DoctorReport, { ok: true, checks: [
-    { name: 'a', status: 'warn', detail: 'd', cell: 'default', items: [{ name: 'x', status: 'warn', detail: 'gone', hint: 'h' }, { subject: 's', name: 'y', status: 'pass' }] },
-    { name: 'b', status: 'pass', detail: 'd', items: [] },
-  ] })) as { checks: Record<string, unknown>[] };
-  assert.deepEqual(Object.keys(doc.checks[0]!), ['name', 'status', 'detail', 'cell', 'items']);
-  assert.deepEqual(doc.checks[0]!.items, [{ name: 'x', status: 'warn', detail: 'gone', hint: 'h' }, { subject: 's', name: 'y', status: 'pass' }]);
-  assert.deepEqual(Object.keys((doc.checks[0]!.items as object[])[0]!), ['name', 'status', 'detail', 'hint']);
-  assert.deepEqual(Object.keys(doc.checks[1]!), ['name', 'status', 'detail']);
+test('the ladder preserves check items and attaches workspace notes only once', T, async () => {
   const items = [{ name: 'x', status: 'fail' }];
   assert.deepEqual(checkOf('host prerequisites', 'default', ['fail', 'd', items]), { name: 'host prerequisites', status: 'fail', detail: 'd', cell: 'default', items });
   assert.deepEqual(checkOf('pf build', undefined, ['pass', 'd']), { name: 'pf build', status: 'pass', detail: 'd' });

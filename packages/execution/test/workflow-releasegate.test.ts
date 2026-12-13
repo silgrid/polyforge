@@ -4,8 +4,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { repoRoot } from '../../contract/scripts/gen-contract.ts';
 import { cutoffDecision, evaluateReleaseGate, frozenLandings, frozenSince, knownRedVerdict, latestBatch, manualChecksOf, rehearsalCoverage, replaceGateSection, rulingsProblems, unbatchedLandings, type GateInputs, type GateNote, type GateWorkItem } from '@polyforge/contract/host';
 import { releasePlanOf, releaseTicketDraft, renderGateSection, setPlanEntries, stampOf } from '../../contract/index.ts';
 
@@ -15,7 +13,7 @@ interface Vectors {
   rehearsal: { name: string; branch: string; main: Record<string, string>; items: GateWorkItem[]; want: { ok: boolean; required?: boolean; code?: string; rehearsal?: string } }[];
 }
 
-const vectors = JSON.parse(readFileSync(join(repoRoot, 'conformance', 'tables', 'release-gate.json'), 'utf8')) as Vectors;
+const vectors = JSON.parse(readFileSync(new URL('../../../conformance/tables/release-gate.json', import.meta.url), 'utf8')) as Vectors;
 
 test('release gate: the batch selection vectors', { timeout: 10_000 }, () => {
   assert.ok(vectors.batch_selection.length >= 10);

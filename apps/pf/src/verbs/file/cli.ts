@@ -5,14 +5,14 @@
 // project its reference names before the first Cell-scoped request and asks
 // for the OpContext where Go first asks for a client.
 
-import { api, cli as clic, decode, go, wistatus } from '../../../../../packages/contract/index.ts';
+import { api, cli as clic, decode, parseOrdered, wistatus } from '../../../../../packages/contract/index.ts';
 import { WrappedError } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { OptString, parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
-import { goQuote } from '@polyforge/pf-core/gostd';
+import { diagnosticString } from '@polyforge/kernel';
 import type { RawJSON } from '../../kernel/op.ts';
-import { finishAs } from '../../render/index.ts';
+import { finishRead } from '../../render/index.ts';
 import {
   cutoffMilestone, fileAnalysisAnswer, fileAnalysisConfirm, fileAnalysisRedo, fileComment, fileDepAdd, fileDepList,
   fileDepRm, fileEdit, fileShow, reasonErr,
@@ -23,7 +23,7 @@ import { releaseUsage, runRelease } from './release.ts';
 import { followupUsage, runFollowup } from './followup.ts';
 import { readStdin, readValueOrStdin } from '../../shared/input.ts';
 import { displayName } from '../../shared/wi.ts';
-import { DepsView, renderComment, renderDeps, renderEvents, renderWIDetail } from './render.ts';
+import { type DepsView, readDeps, renderComment, renderDeps, renderEvents, renderWIDetail } from './render.ts';
 import { decodeLoose } from '../../shared/response.ts';
 
 /** `pf help file` (Go cmdFile.Usage, byte for byte). */
@@ -106,7 +106,7 @@ export const fileUsage =
 
 /** The human face of a work-item answer: a blank line, then the detail record. */
 function renderDetail(cli: CliContext, raw: RawJSON): void {
-  finishAs(cli, raw, clic.WIView, (wi) => {
+  finishRead(cli, raw, source => decode(clic.WIView, source), (wi) => {
     cli.stdout.write('\n');
     renderWIDetail(cli.stdout, wi);
   });
@@ -130,7 +130,7 @@ async function runAnalysis(cli: CliContext, args: string[]): Promise<void> {
   switch (action) {
     case 'confirm': {
       const raw = await fileAnalysisConfirm(await cli.opContext(), { ref, approve: approve?.value === true, ...(lane.isSet ? { bundle: lane.val } : {}) });
-      finishAs(cli, raw, clic.WIView, (v) => {
+      finishRead(cli, raw, source => decode(clic.WIView, source), (v) => {
         cli.stdout.write(`已确认分析（按建议放行；推荐已写进 \`## 已定\`）：${displayName(v.slug, v.id)}\n`);
       });
       return;
@@ -150,7 +150,7 @@ async function runAnalysis(cli: CliContext, args: string[]): Promise<void> {
       return;
     }
     default:
-      throw new Error(`file analysis: unknown action ${goQuote(action)} — expected \`confirm <id>\`, \`answer <id>\` or \`redo <id>\` (see \`pf help file\`)`);
+      throw new Error(`file analysis: unknown action ${diagnosticString(action)} — expected \`confirm <id>\`, \`answer <id>\` or \`redo <id>\` (see \`pf help file\`)`);
   }
 }
 
@@ -172,7 +172,7 @@ async function runDep(cli: CliContext, args: string[]): Promise<void> {
       cli.bindRef(blocked);
       const ctx = await cli.opContext();
       try {
-        if (!(wistatus.DependencyKinds as readonly string[]).includes(kind!.value)) throw new Error(`file dep ${sub}: --kind ${goQuote(kind!.value)} is not one of ${wistatus.DependencyKinds.join(', ')}`);
+        if (!(wistatus.DependencyKinds as readonly string[]).includes(kind!.value)) throw new Error(`file dep ${sub}: --kind ${diagnosticString(kind!.value)} is not one of ${wistatus.DependencyKinds.join(', ')}`);
         raw = await (sub === 'add' ? fileDepAdd : fileDepRm)(ctx, { blocking, blocked, kind: kind!.value });
       } catch (err) {
         throw cli.json ? err : reasonErr(err);
@@ -187,9 +187,9 @@ async function runDep(cli: CliContext, args: string[]): Promise<void> {
       raw = await fileDepList(await cli.opContext(), { ref: self });
       break;
     default:
-      throw new Error(`file dep: unknown action ${goQuote(sub)} (expected add|rm|list)`);
+      throw new Error(`file dep: unknown action ${diagnosticString(sub)} (expected add|rm|list)`);
   }
-  finishAs(cli, raw, DepsView, (d) => {
+  finishRead(cli, raw, readDeps, (d) => {
     cli.stdout.write(`${self}\n`);
     renderDeps(cli.stdout, d);
   });
@@ -227,7 +227,13 @@ async function runEdit(cli: CliContext, args: string[]): Promise<void> {
   if (useStdin.value) {
     let decoded: Record<string, unknown> | null;
     try {
-      decoded = decode(go.map(go.any), readStdin(cli).toString('utf8')) as Record<string, unknown> | null;
+      const source = readStdin(cli).toString('utf8');
+      parseOrdered(source);
+      decoded = JSON.parse(source);
+      if (Array.isArray(decoded) || typeof decoded !== 'object') {
+        const kind = Array.isArray(decoded) ? 'array' : typeof decoded;
+        throw new Error(`json: cannot unmarshal ${kind} into Go value of kind map`);
+      }
     } catch (e) {
       throw new WrappedError('stdin JSON: ', e);
     }
@@ -270,7 +276,7 @@ async function runEdit(cli: CliContext, args: string[]): Promise<void> {
   renderDetail(cli, raw);
   // a lane bound to a draft starts its preparation, as a create on it does
   const bound = typeof body.bundle_name === 'string' ? body.bundle_name : '';
-  const edited = bound !== '' || body.goal !== undefined || body.content !== undefined ? decodeLoose(api.WorkItem, raw) : null;
+  const edited = bound !== '' || body.goal !== undefined || body.content !== undefined ? decodeLoose(source => decode(api.WorkItem, source), raw) : null;
   if ((body.goal !== undefined || body.content !== undefined) && (edited?.status === wistatus.StatusRunning || edited?.status === wistatus.StatusPaused)) {
     cli.stderr.write(`file edit: ${displayName(edited.slug ?? '', edited.id ?? id)} is ${edited.status}: a changed goal or acceptance sends it back to draft at its next step boundary (its branch stays, its analysis is redone)\n`);
   }
@@ -294,7 +300,7 @@ async function runComment(cli: CliContext, args: string[]): Promise<void> {
   const req: api.AddCommentRequest = { body: readValueOrStdin(cli, body.val) };
   if (replyTo.isSet) req.reply_to = replyTo.val;
   const raw = await fileComment(await cli.opContext(), { ref, req });
-  finishAs(cli, raw, api.Comment, (c) => {
+  finishRead(cli, raw, source => decode(api.Comment, source), (c) => {
     cli.stdout.write('\n');
     renderComment(cli.stdout, c);
   });
@@ -315,12 +321,12 @@ async function runShow(cli: CliContext, args: string[]): Promise<void> {
   let deps: DepsView | null = null;
   if (r.deps !== null) {
     try {
-      deps = decode(DepsView, r.deps.toString('utf8')) ?? {};
+      deps = readDeps(r.deps.toString('utf8'));
     } catch (e) {
       throw new WrappedError('file show: dependencies: ', e);
     }
   }
-  finishAs(cli, r.wi, clic.WIView, (wi) => {
+  finishRead(cli, r.wi, source => decode(clic.WIView, source), (wi) => {
     cli.stdout.write('\n');
     renderWIDetail(cli.stdout, wi);
     renderDeps(cli.stdout, deps);
@@ -355,7 +361,7 @@ export const fileVerb: Verb = {
       case 'release':
         return runRelease(cli, rest);
       default:
-        throw new Error(`file: unknown action ${goQuote(sub)}`);
+        throw new Error(`file: unknown action ${diagnosticString(sub)}`);
     }
   },
 };

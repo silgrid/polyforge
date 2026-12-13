@@ -2,8 +2,9 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { claudeAgentsFile } from './adapters/claude-subagents.ts';
 import type { ClaudeEffective } from '@polyforge/settings/service';
-import { HttpError, record } from '../../../apps/station/src/http.ts';
-import type { Data } from '../../../apps/station/src/http.ts';
+import { object as record } from '@polyforge/contract';
+import { failure } from './errors.ts';
+import type { Data } from './errors.ts';
 import { AGENTS_DIR, PI_AGENT_TOOLS, PI_THINKING_LEVELS, RESERVED_TYPE_NAMES, listAgentFiles, parseAgentFile, serializeAgent, validateAgent }
   from './pi-extensions/subagents/agent-files.ts';
 import type { AgentFile, AgentInput, AgentType } from './pi-extensions/subagents/agent-files.ts';
@@ -119,10 +120,10 @@ export function writeType(dataRoot: string, input: Data): { saved?: string; dele
   const dir = join(dataRoot, AGENTS_DIR);
   if (input.action === 'delete') {
     if (Object.keys(input).length !== 2 || typeof input.name !== 'string' || !namePattern.test(input.name)) {
-      throw new HttpError(400, '要删除的类型名无效。');
+      throw failure(400, '要删除的类型名无效。');
     }
     const file = join(dir, `${input.name}.md`);
-    if (!existsSync(file)) throw new HttpError(404, `类型 ${input.name} 不存在。`);
+    if (!existsSync(file)) throw failure(404, `类型 ${input.name} 不存在。`);
     rmSync(file);
     return { deleted: input.name };
   }
@@ -130,18 +131,18 @@ export function writeType(dataRoot: string, input: Data): { saved?: string; dele
   const previous = input.previous;
   if (input.action !== 'save' || !raw || (previous !== undefined && (typeof previous !== 'string' || !namePattern.test(previous))) ||
       Object.keys(input).some(key => !['action', 'type', 'previous'].includes(key))) {
-    throw new HttpError(400, '自定义类型请求无效。');
+    throw failure(400, '自定义类型请求无效。');
   }
   const allowed = ['name', 'description', 'prompt', 'model', 'piTools', 'claudeTools', 'piModel', 'piThinking', 'claudeModel', 'isolation'];
-  if (Object.keys(raw).some(key => !allowed.includes(key))) throw new HttpError(400, '自定义类型请求无效。');
+  if (Object.keys(raw).some(key => !allowed.includes(key))) throw failure(400, '自定义类型请求无效。');
   const checked = validateAgent(raw as AgentInput);
   if (!checked.type) {
-    throw new HttpError(400, Object.values(checked.errors)[0] ?? '自定义类型无效。', { fields: checked.errors as Data });
+    throw failure(400, Object.values(checked.errors)[0] ?? '自定义类型无效。', { fields: checked.errors as Data });
   }
   const type = checked.type;
   const file = join(dir, `${type.name}.md`);
   const renamed = previous !== undefined && previous !== type.name;
-  if ((previous === undefined || renamed) && existsSync(file)) throw new HttpError(409, `已经有名为 ${type.name} 的类型。`);
+  if ((previous === undefined || renamed) && existsSync(file)) throw failure(409, `已经有名为 ${type.name} 的类型。`);
   // The unknown keys of the file it replaces are kept as written.
   let extra = '';
   const old = join(dir, `${previous ?? type.name}.md`);

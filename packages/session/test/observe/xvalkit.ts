@@ -2,7 +2,7 @@
 // (conformance/go/d3dxval, frozen in conformance/tables/d3d-events-vectors.json before the Go pf was deleted;
 // frozengo.ts) and a small seeded generator.
 
-import { frozenGo } from '../../../pf-engine/test/frozengo.ts';
+import { frozenGo } from '../../../../conformance/frozengo.mts';
 
 export type Answer = Record<string, any>;
 

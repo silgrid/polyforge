@@ -9,19 +9,22 @@
 
 import { readdirSync, statSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { readCandidate } from '../../contract/src/index.ts';
+import { object as record, readCandidate } from '@polyforge/contract';
 import type { Catalog, HarnessPicks } from '../../contract/src/index.ts';
-import { HttpError, json, readJson, record } from '../../../apps/station/src/http.ts';
-import type { Data } from '../../../apps/station/src/http.ts';
-import { DefaultKey } from '@polyforge/kernel';
-import { isProfile, isProject, type Pair, type RouteHandler, loadWorkspaceYAML } from '../../workspace/src/index.ts';
+import { DefaultKey, PfError, GoRawJSON } from '@polyforge/kernel';
+import { isProfile, isProject, type Pair, loadWorkspaceYAML } from '../../workspace/src/index.ts';
 import { readSmallFile, writeFileAtomic } from '../../settings/src/index.ts';
-import type { SessionHost } from '../../session/src/host.ts';
-import type { ButlerSessionKey, Harness, Session } from '../../session/src/store.ts';
+import type { SessionHost, ButlerSessionKey, Harness, Session } from '@polyforge/session/service';
 import { EditableHostTrees, installedState, isFactorySource, restoreFactory } from '@polyforge/pf-core/workflow';
 import { readMemory, recall, remember } from '@polyforge/workitem';
 import { jsonOf } from '@polyforge/contract/host';
 import type { Pf } from '@polyforge/contract/host';
+
+type Data = Record<string, unknown>;
+
+function failure(status: number, message: string, extra: Data) {
+  return new PfError(`HTTP-${status}`, message, new GoRawJSON(JSON.stringify(extra)));
+}
 
 export type ButlerState = 'running' | 'starting' | 'restarting' | 'stopped' | 'no-model';
 export type ButlerOption = { id: string; label: string; recommended?: boolean };
@@ -35,7 +38,7 @@ export type ButlerFiles = {
   dir(pair: Pair): Promise<string | undefined>;
   /** The general handbook's copy against the shipped one; both false where the host keeps no editable copy. */
   state(dir: string): { modified: boolean; factoryUpdated: boolean };
-  /** Writes the editable copy of `name`; throws an HttpError where there is none. */
+  /** Writes the editable copy of `name`; throws where there is none. */
   write(dir: string, name: string, text: string): void;
   /** Puts `name` back to the shipped copy. */
   restore(dir: string, name: string): void;
@@ -89,7 +92,7 @@ const guardEveryMs = 10 * 60_000;
 /** Claude stops a background command after 30 minutes unless the call asks for more: the script ends before that. */
 const claudeScriptMinutes = 25;
 const maxPendingBytes = 256 * 1024;
-const maxTextBytes = 256 * 1024;
+export const maxHandbookBytes = 256 * 1024;
 
 const notRunning = '这个项目的管家没有在运行。';
 const noCopy = '主机还没有可改的通用手册副本。';
@@ -114,7 +117,7 @@ const keyOf = (cell: string, project: string) => `${cell}\0${project}`;
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 const iso = (ms: number) => new Date(ms).toISOString();
 
-function textOf(path: string, max = maxTextBytes): string | undefined {
+function textOf(path: string, max = maxHandbookBytes): string | undefined {
   const file = readSmallFile(path, max);
   return file.kind === 'file' ? file.bytes.toString('utf8') : undefined;
 }
@@ -567,7 +570,7 @@ export function createButler(deps: ButlerDeps) {
 
   function rowOf(cell: string, project: string): Row {
     const row = rows.get(keyOf(cell, project));
-    if (!row) throw new HttpError(404, '这个项目在本机没有管家。', { ok: false, outcome: 'refused' });
+    if (!row) throw failure(404, '这个项目在本机没有管家。', { ok: false, outcome: 'refused' });
     return row;
   }
 
@@ -588,16 +591,16 @@ export function createButler(deps: ButlerDeps) {
     const text = input.text;
     const keys = Object.keys(input).sort().join(',');
     if (typeof id !== 'string' || !(keys === 'id,option' ? typeof option === 'string' : keys === 'id,text' && typeof text === 'string' && text.trim() && text.length <= 8000)) {
-      throw new HttpError(400, '请给出要回答的那一件和选项或答复。', { ok: false, outcome: 'refused' });
+      throw failure(400, '请给出要回答的那一件和选项或答复。', { ok: false, outcome: 'refused' });
     }
     const session = row.sessionId ? deps.sessions.get(row.sessionId) : undefined;
-    if (!session || row.state === 'stopped' || row.state === 'no-model') throw new HttpError(409, notRunning, { ok: false, outcome: 'refused' });
+    if (!session || row.state === 'stopped' || row.state === 'no-model') throw failure(409, notRunning, { ok: false, outcome: 'refused' });
     const file = join(dirOf(row.pair), 'pending.json');
     const item = readPending(file).find(row => row.id === id);
-    if (!item) throw new HttpError(404, '清单里没有这一件（也许已经答复过）。', { ok: false, outcome: 'refused' });
+    if (!item) throw failure(404, '清单里没有这一件（也许已经答复过）。', { ok: false, outcome: 'refused' });
     const chosen = typeof option === 'string' ? item.options.find(row => row.id === option) : undefined;
-    if (typeof option === 'string' && !chosen) throw new HttpError(400, '没有这个选项。', { ok: false, outcome: 'refused' });
-    if (item.answered) throw new HttpError(409, '这一件已经答复过，等管家这一轮结束后送达。', { ok: false, outcome: 'refused' });
+    if (typeof option === 'string' && !chosen) throw failure(400, '没有这个选项。', { ok: false, outcome: 'refused' });
+    if (item.answered) throw failure(409, '这一件已经答复过，等管家这一轮结束后送达。', { ok: false, outcome: 'refused' });
     const reply = chosen ? `选项 ${chosen.id}「${chosen.label}」` : `「${(text as string).trim()}」`;
     const host = deps.sessions.host(session);
     // Pi queues a follow-up into the running turn; any other runtime takes nothing until it ends, so the answer waits
@@ -622,78 +625,56 @@ export function createButler(deps: ButlerDeps) {
     };
   }
 
-  const segment = (value: string) => { try { return decodeURIComponent(value); } catch { return ''; } };
+  function settings(input: Data) {
+    const value = input.handoverThreshold;
+    if (Object.keys(input).length !== 1 || typeof value !== 'number' || !Number.isSafeInteger(value) || value < minThreshold || value > maxThreshold) {
+      throw failure(400, `交接阈值须是 ${minThreshold} 到 ${maxThreshold} 之间的整数。`, { ok: false, outcome: 'refused' });
+    }
+    mkdirSync(root, { recursive: true, mode: 0o700 });
+    writeFileAtomic(settingsFile, `${JSON.stringify({ handoverThreshold: value })}\n`, { mode: 0o600 });
+    return { handoverThreshold: threshold() };
+  }
 
-  const handle: RouteHandler = async (req, res, url, { verify, origin }) => {
-    const path = url.pathname;
-    if (path !== '/api/butler' && !path.startsWith('/api/butler/')) return false;
-    const method = req.method ?? 'GET';
-    const write = method !== 'GET' && method !== 'HEAD';
-    if (write && req.headers.origin !== origin.origin) throw new HttpError(403, '需要主机页面发起的请求（Origin）。', { ok: false, outcome: 'refused' });
-    const reply = (body: Data) => { verify(); json(res, 200, body); return true; };
-    if (path === '/api/butler' && method === 'GET') {
-      verify();
-      return reply({ handoverThreshold: threshold(), rows: [...rows.values()].map(view) });
-    }
-    if (path === '/api/butler/settings' && method === 'PUT') {
-      const input = await readJson(req, 1024);
-      verify();
-      const value = input.handoverThreshold;
-      if (Object.keys(input).length !== 1 || typeof value !== 'number' || !Number.isSafeInteger(value) || value < minThreshold || value > maxThreshold) {
-        throw new HttpError(400, `交接阈值须是 ${minThreshold} 到 ${maxThreshold} 之间的整数。`, { ok: false, outcome: 'refused' });
+  async function editHandbook(input: Data, restore: boolean) {
+    const { cell, project, part, text } = input;
+    if (typeof cell !== 'string' || typeof project !== 'string') throw failure(400, '请指定 AIHub 和项目。', { ok: false, outcome: 'refused' });
+    const row = rowOf(cell, project);
+    if (restore) {
+      const dir = await deps.files.dir(row.pair);
+      if (!dir) throw failure(409, noCopy, { ok: false, outcome: 'refused' });
+      deps.files.restore(dir, 'handbook.md');
+    } else if (typeof text !== 'string' || Buffer.byteLength(text) > maxHandbookBytes || (part !== 'project' && part !== 'general')) {
+      throw failure(400, '手册内容无效。', { ok: false, outcome: 'refused' });
+    } else if (part === 'general') {
+      const dir = await deps.files.dir(row.pair);
+      if (!dir) throw failure(409, noCopy, { ok: false, outcome: 'refused' });
+      deps.files.write(dir, 'handbook.md', text);
+    } else {
+      try { await deps.handbook.write(row.pair, text); cacheProjectHandbook(row.pair, text); }
+      catch (error) {
+        if (error instanceof PfError) throw error;
+        throw failure(502, `没能写入项目手册：${error instanceof Error ? error.message : String(error)}`, { ok: false, outcome: 'unknown' });
       }
-      mkdirSync(root, { recursive: true, mode: 0o700 });
-      writeFileAtomic(settingsFile, `${JSON.stringify({ handoverThreshold: value })}\n`, { mode: 0o600 });
-      return reply({ handoverThreshold: threshold() });
     }
-    if (path === '/api/butler/handbook' && method === 'GET') {
-      const cell = url.searchParams.get('cell') ?? '';
-      const project = url.searchParams.get('project') ?? '';
-      verify();
-      return reply(await handbookOf(cell, project));
-    }
-    if ((path === '/api/butler/handbook' && method === 'PUT') || (path === '/api/butler/handbook/restore' && method === 'POST')) {
-      const input = await readJson(req, maxTextBytes + 1024);
-      verify();
-      const { cell, project, part, text } = input;
-      if (typeof cell !== 'string' || typeof project !== 'string') throw new HttpError(400, '请指定 AIHub 和项目。', { ok: false, outcome: 'refused' });
-      const row = rowOf(cell, project);
-      if (path.endsWith('/restore')) {
-        const dir = await deps.files.dir(row.pair);
-        if (!dir) throw new HttpError(409, noCopy, { ok: false, outcome: 'refused' });
-        deps.files.restore(dir, 'handbook.md');
-      } else if (typeof text !== 'string' || Buffer.byteLength(text) > maxTextBytes || (part !== 'project' && part !== 'general')) {
-        throw new HttpError(400, '手册内容无效。', { ok: false, outcome: 'refused' });
-      } else if (part === 'general') {
-        const dir = await deps.files.dir(row.pair);
-        if (!dir) throw new HttpError(409, noCopy, { ok: false, outcome: 'refused' });
-        deps.files.write(dir, 'handbook.md', text);
-      } else {
-        try { await deps.handbook.write(row.pair, text); cacheProjectHandbook(row.pair, text); }
-        catch (error) {
-          if (error instanceof HttpError) throw error;
-          throw new HttpError(502, `没能写入项目手册：${error instanceof Error ? error.message : String(error)}`, { ok: false, outcome: 'unknown' });
-        }
-      }
-      return reply(await handbookOf(cell, project));
-    }
-    const action = /^\/api\/butler\/([^/]+)\/([^/]+)\/(restart|answer)$/.exec(path);
-    if (action && method === 'POST') {
-      const input = await readJson(req, 16 * 1024);
-      verify();
-      const row = rowOf(segment(action[1]), segment(action[2]));
-      if (action[3] === 'restart') await restart(row);
-      else await answer(row, input);
-      return reply({ row: view(row) });
-    }
-    throw new HttpError(405, 'Method not allowed.');
-  };
+    return handbookOf(cell, project);
+  }
+
+  async function act(cell: string, project: string, input: Data, action: 'restart' | 'answer') {
+    const row = rowOf(cell, project);
+    if (action === 'restart') await restart(row);
+    else await answer(row, input);
+    return { row: view(row) };
+  }
 
   const timer = deps.tickMs === 0 ? undefined : setInterval(tick, deps.tickMs ?? 30_000);
   timer?.unref?.();
 
   return {
-    handle,
+    settings,
+    editHandbook,
+    handbookOf,
+    threshold,
+    act,
     reconcile,
     tick,
     /** The rows as GET /api/butler answers them. */
@@ -735,7 +716,7 @@ export function butlerPf(pf: Pf) {
         return { text: shown.body.toString('utf8'), ...(typeof first.updated_at === 'string' ? { updatedAt: first.updated_at } : {}) };
       }, { timeoutMs: pfTimeoutMs }),
       write: async (pair: Pair, text: string) => {
-        if (!text.trim()) throw new HttpError(400, '项目手册不能为空。', { ok: false, outcome: 'refused' });
+        if (!text.trim()) throw failure(400, '项目手册不能为空。', { ok: false, outcome: 'refused' });
         await pf.hub('butler handbook write', at(pair), ctx => remember(ctx, { project: pair.project, type: projectHandbookType,
           title: `${pair.project} 管家项目手册`, content: text }), { timeoutMs: pfTimeoutMs });
       },
@@ -757,7 +738,7 @@ export function installedButlerFiles(factory: string | undefined, dir: ButlerFil
   if (!EditableHostTrees.includes(butlerTree)) throw new Error(`${butlerTree} is no editable host tree`);
   const installed = (dir: string) => factory !== undefined && isFactorySource(factory) && basename(dir) === butlerTree &&
     dirname(dir) !== factory ? dirname(dir) : undefined;
-  const refuse = () => new HttpError(409, noCopy, { ok: false, outcome: 'refused' });
+  const refuse = () => failure(409, noCopy, { ok: false, outcome: 'refused' });
   return {
     dir,
     state(dir) {

@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FlagHelpError, FlagSet, KVList, OptString, StringList, parseCommandArgs } from '../../src/kernel/flag.ts';
 import { repoRoot, Sink } from './helpers.ts';
-import { parseDuration } from '@polyforge/pf-core/gostd';
+import { durationNs } from '../../src/kernel/duration.ts';
 
 interface Def {
   kind: string;
@@ -44,7 +44,7 @@ function build(name: string, out: Sink): FlagSet {
       case 'string': fs.string(d.name, d.def, d.usage); break;
       case 'int': fs.int(d.name, Number(d.def), d.usage); break;
       case 'int64': fs.int64(d.name, Number(d.def), d.usage); break;
-      case 'duration': fs.duration(d.name, Number(parseDuration(d.def)) / 1e6, d.usage); break;
+      case 'duration': fs.duration(d.name, Number(durationNs(d.def)) / 1e6, d.usage); break;
       case 'optString': fs.var(new OptString(), d.name, d.usage); break;
       case 'stringList': fs.var(new StringList(), d.name, d.usage); break;
       case 'kvList': fs.var(new KVList(), d.name, d.usage); break;

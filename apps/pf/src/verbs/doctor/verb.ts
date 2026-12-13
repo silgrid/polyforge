@@ -15,7 +15,8 @@
 // --fix-install-layout (plan-arch: doctor_layout goes with the bare-metal
 // install); their rows are gone with them.
 
-import { marshal } from '../../../../../packages/contract/index.ts';
+import { cli as wire, encodeDocument, marshal, OrderedObject } from '@polyforge/contract/host';
+import { GoRawJSON } from '@polyforge/kernel';
 import { extensionsPointer, type Verb } from '../../kernel/command.ts';
 import { stationToken } from '../../kernel/stepctx.ts';
 import { dirProjects } from '../../shared/mapping.ts';
@@ -23,9 +24,30 @@ import { callEngine, newProxyClient, udsTransport } from '../../transport/index.
 import { lanesAvailableCheck, workflowLanesCheck } from '../../shared/lanes.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { type FlagSet } from '../../kernel/flag.ts';
-import { padRunes } from '@polyforge/pf-core/gostd';
-import { out } from '../../render/index.ts';
-import { runDoctorChecks, DoctorReport, type DoctorCheck, type DoctorSection } from '../../../../../packages/host/src/index.ts';
+import { out, padRunes } from '../../render/index.ts';
+import { runDoctorChecks, type DoctorReport, type DoctorCheck, type DoctorSection } from '@polyforge/host';
+
+/** Check and item order follows the report; profile and harness maps use sorted keys. */
+export function reportJSON(report: DoctorReport): string {
+  const checks = report.checks?.map(check => new OrderedObject([
+    ['name', check.name], ['status', check.status], ['detail', check.detail], ['cell', check.cell || undefined],
+    ['items', check.items?.length ? check.items.map(item => new OrderedObject([
+      ['subject', item.subject || undefined], ['name', item.name], ['status', item.status],
+      ['detail', item.detail || undefined], ['hint', item.hint || undefined],
+    ])) : undefined],
+  ])) ?? null;
+  const cells = Object.entries(report.cells ?? {}).map(([name, cell]) => {
+    const harnesses = Object.entries(cell.harnesses ?? {}).map(([id, status]) =>
+      [id, new GoRawJSON(marshal(wire.HarnessStatus, status))]);
+    return [name, new OrderedObject([
+      ['harnesses', harnesses.length ? Object.fromEntries(harnesses) : undefined],
+      ['execution_disabled', cell.execution_disabled || undefined], ['probe_error', cell.probe_error || undefined],
+    ])];
+  });
+  return encodeDocument(new OrderedObject([
+    ['ok', report.ok], ['checks', checks], ['cells', cells.length ? Object.fromEntries(cells) : undefined],
+  ]));
+}
 
 /** Go countFails. */
 export function countFails(checks: readonly DoctorCheck[]): number {
@@ -92,7 +114,7 @@ export const doctorVerb: Verb = {
     if (cli.json) {
       const doc: DoctorReport = { ok, checks: all };
       if (cells !== null) doc.cells = cells;
-      out(cli, marshal(DoctorReport, doc));
+      out(cli, reportJSON(doc));
     } else {
       cli.stdout.write(renderHuman(all, sections, ok));
     }

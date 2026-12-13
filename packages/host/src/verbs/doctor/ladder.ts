@@ -4,9 +4,8 @@ import { statSync } from 'node:fs';
 import { type AihubClient, DefaultProfile, resolvePath } from '@polyforge/hub';
 import { defaultConfigPath, HostSet, loadConfig, RetiredModelSourceReason, validateMappingForDaemon, type Config } from '../../../../settings/src/index.ts';
 import type { Plan } from '../../../../workspace/src/index.ts';
-import { cli, decode, ERROR_CODES, type GoType } from '../../../../contract/index.ts';
-import { asPfError, errorText } from '@polyforge/kernel';
-import { goQuote } from '@polyforge/pf-core/gostd';
+import { cli, decode, ERROR_CODES } from '@polyforge/contract/host';
+import { asPfError, diagnosticString, errorText } from '@polyforge/kernel';
 import { capsuleRetentionCheck } from './gitdirs.ts';
 import { commandPathCheck } from './commandpath.ts';
 import { diskCheck } from './disk.ts';
@@ -245,11 +244,11 @@ export async function projectsCheck(r: DoctorRun): Promise<Row> {
         if (st === 401 || st === 403) {
           denied = true;
         } else if (st === 404) {
-          fails.push(`project ${goQuote(project)} (workspace ${ws}) is unknown to aihub, or this api key's user is not a member of it: ${ae.message}`);
+          fails.push(`project ${diagnosticString(project)} (workspace ${ws}) is unknown to aihub, or this api key's user is not a member of it: ${ae.message}`);
           continue;
         }
       }
-      fails.push(`project ${goQuote(project)} (workspace ${ws}): ${errorText(err)}`);
+      fails.push(`project ${diagnosticString(project)} (workspace ${ws}): ${errorText(err)}`);
     }
   }
   if (denied) {
@@ -283,11 +282,11 @@ export async function probeServerReach(r: DoctorRun): Promise<[boolean, string]>
   }
 }
 
-/** One field of a status document decoded the Go way: a field that does not decode stays zero (json.Unmarshal fills the others). */
-function field<T>(doc: Record<string, unknown>, name: string, t: GoType<T>): T | undefined {
-  if (!(name in doc)) return undefined;
+// One malformed group must not erase the other probes' readings.
+function statusGroup<K extends 'jobs' | 'reload' | 'harnesses'>(key: K, value: unknown): cli.StatusResponse[K] | undefined {
+  if (value == null) return undefined;
   try {
-    return decode(t, JSON.stringify(doc[name]));
+    return decode(cli.StatusResponse, JSON.stringify({ [key]: value }))[key];
   } catch {
     return undefined;
   }
@@ -304,16 +303,13 @@ export function parseStatus(raw: Uint8Array): Status {
   }
   if (typeof doc !== 'object' || doc === null || Array.isArray(doc)) return st;
   const d = doc as Record<string, unknown>;
-  const fields = cli.StatusResponse.fields!();
-  const typeOf = (n: string) => fields.find((f) => f.name === n)!.type;
-  st.machine_id = (field(d, 'machine_id', typeOf('machine_id')) as string | undefined) ?? '';
-  st.workflows_dir = (field(d, 'workflows_dir', typeOf('workflows_dir')) as string | undefined) ?? '';
-  st.step_path = (field(d, 'step_path', typeOf('step_path')) as string | undefined) ?? '';
-  st.execution_disabled = (field(d, 'execution_disabled', typeOf('execution_disabled')) as string | undefined) ?? '';
-  const jobs = field(d, 'jobs', cli.StatusResponse.fields!().find((f) => f.name === 'jobs')!.type) as cli.StatusJob[] | null | undefined;
-  st.jobs = (jobs ?? []).map((j) => ({ work_item_id: j.work_item_id ?? '' }));
-  st.reload = (field(d, 'reload', typeOf('reload')) as cli.ReloadStatus | null | undefined) ?? null;
-  st.harnesses = (field(d, 'harnesses', typeOf('harnesses')) as Record<string, cli.HarnessStatus> | null | undefined) ?? null;
+  for (const key of ['machine_id', 'workflows_dir', 'step_path', 'execution_disabled'] as const) {
+    if (typeof d[key] === 'string') st[key] = d[key];
+  }
+  const jobs = statusGroup('jobs', d.jobs);
+  st.jobs = (jobs ?? []).map(j => ({ work_item_id: j.work_item_id ?? '' }));
+  st.reload = statusGroup('reload', d.reload) ?? null;
+  st.harnesses = statusGroup('harnesses', d.harnesses) ?? null;
   return st;
 }
 

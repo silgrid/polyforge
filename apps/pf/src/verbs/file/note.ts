@@ -1,7 +1,8 @@
 import { api, marshal } from '@polyforge/contract/host';
 import { fileNoteList } from '@polyforge/workitem';
 import type { CliContext } from '../../kernel/context.ts';
-import { goQuote, parseCommandArgs, subFlags } from '../../kernel/flag.ts';
+import { diagnosticString } from '@polyforge/kernel';
+import { parseCommandArgs, subFlags } from '../../kernel/flag.ts';
 import { printJSON } from '../../render/index.ts';
 
 /** The human list: each work item, then its notes (id, kind, state, title). */
@@ -42,5 +43,5 @@ async function runList(cli: CliContext, args: string[]): Promise<void> {
 export async function runNote(cli: CliContext, args: string[]): Promise<void> {
   const [sub, ...rest] = args;
   if (sub === 'list') return runList(cli, rest);
-  throw new Error(`file note: expected list, not ${goQuote(sub ?? '')} (see \`pf help file\`)`);
+  throw new Error(`file note: expected list, not ${diagnosticString(sub ?? '')} (see \`pf help file\`)`);
 }

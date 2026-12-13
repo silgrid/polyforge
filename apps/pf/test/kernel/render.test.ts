@@ -6,12 +6,12 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decode, go } from '../../../../packages/contract/index.ts';
-import { emit, finish, finishAs, finishOrRaw, itemList, MemorySearchHit, printJSON, printTable, renderMemories, truncate } from '../../src/render/index.ts';
+import { go } from '../../../../packages/contract/index.ts';
+import { emit, finish, finishAs, finishOrRaw, memoryHits, printJSON, printTable, renderMemories, truncate } from '../../src/render/index.ts';
 import { Sink } from './helpers.ts';
 
 test('render: renderMemories reproduces the Go memory table (two goldens)', { timeout: 10_000 }, () => {
-  const page = decode(itemList(MemorySearchHit), '{"items":[{"id":"mem_1","type":"experience.debug","title":"sqlite busy","content_excerpt":"x"}],"total":1}');
+  const page = memoryHits('{"items":[{"id":"mem_1","type":"experience.debug","title":"sqlite busy","content_excerpt":"x"}],"total":1}');
   const w = new Sink();
   renderMemories(w, page.items ?? []);
   assert.equal(w.text(), 'ID     TYPE              AUTHOR  WRITER  SUMMARY      UPDATED  TAGS\n-----  ----------------  ------  ------  -----------  -------  ----\nmem_1  experience.debug  -       -       sqlite busy           -\n');

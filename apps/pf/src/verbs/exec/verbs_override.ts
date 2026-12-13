@@ -9,13 +9,14 @@
 // The override op is shared with the station (F1 calls it directly).
 
 import { normalizeModels } from '../../../../../packages/settings/src/index.ts';
-import { protocol } from '../../../../../packages/contract/index.ts';
+import { decode, protocol } from '../../../../../packages/contract/index.ts';
 import { WrappedError } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
 import { type FlagSet, type Writer } from '../../kernel/flag.ts';
-import { goQuote, padRunes } from '@polyforge/pf-core/gostd';
+import { diagnosticString } from '@polyforge/kernel';
+import { padRunes } from '../../render/index.ts';
 import type { Op, RawJSON } from '../../kernel/op.ts';
-import { finishOrRaw } from '../../render/index.ts';
+import { finishRead } from '../../render/index.ts';
 import { overrideView, overrideWrite } from '../../transport/daemon.ts';
 
 /** One `pf override` call: the view (no action) or exactly one action on one step. */
@@ -65,7 +66,7 @@ export function overrideRequest(input: OverrideInput, user: string): protocol.Ov
   else if (input.unskip) req.skip = false;
   else if (param !== '') {
     const eq = param.indexOf('=');
-    if (eq <= 0) throw new Error(`override: --param takes <name>=<value>, got ${goQuote(param)}`);
+    if (eq <= 0) throw new Error(`override: --param takes <name>=<value>, got ${diagnosticString(param)}`);
     req.param = { name: param.slice(0, eq), value: param.slice(eq + 1) };
   } else req.clear_param = clearParam;
   return req;
@@ -104,16 +105,16 @@ export const overrideVerb: Verb = {
     overrideRequest(input, cli.cfg.userID);
     const res = await override(await cli.opContext(), input);
     if (res.kind === 'write') {
-      finishOrRaw(cli, res.raw, protocol.OverrideWriteResult, (r) => {
+      finishRead(cli, res.raw, source => decode(protocol.OverrideWriteResult, source), (r) => {
         renderOverrideWrite(cli.stdout, r, res.req);
         return true;
-      });
+      }, true);
       return;
     }
-    finishOrRaw(cli, res.raw, protocol.OverrideView, (v) => {
+    finishRead(cli, res.raw, source => decode(protocol.OverrideView, source), (v) => {
       renderOverrideView(cli.stdout, v);
       return true;
-    });
+    }, true);
   },
 };
 
@@ -126,7 +127,7 @@ export function renderOverrideView(w: Writer, v: protocol.OverrideView): void {
     if (s.skippable) b += ' skippable';
     if (s.models !== null && s.models !== undefined) b += ` overlay-models=${s.models.join(',')} (by ${s.models_by ?? ''})`;
     if (s.skip !== null && s.skip !== undefined) b += ` overlay-skip=${s.skip ? 'true' : 'false'} (by ${s.skip_by ?? ''})`;
-    for (const p of s.params ?? []) b += ` param ${p.name ?? ''}=${goQuote(p.value ?? '')} (by ${p.by ?? ''})`;
+    for (const p of s.params ?? []) b += ` param ${p.name ?? ''}=${diagnosticString(p.value ?? '')} (by ${p.by ?? ''})`;
     if (s.pending) b += ' pending';
     // polyforge#270: a done or running step's model overlay is for its next dispatch
     if (s.status === 'done' || s.status === 'in_progress') {
@@ -155,7 +156,7 @@ export function renderOverrideWrite(w: Writer, res: protocol.OverrideWriteResult
     by = req.operator ?? '';
     b += 'overlay';
     for (const p of step.params ?? []) {
-      b += ` param ${p.name ?? ''}=${goQuote(p.value ?? '')}`;
+      b += ` param ${p.name ?? ''}=${diagnosticString(p.value ?? '')}`;
       if (p.name === req.param.name) by = p.by ?? '';
     }
   } else if (req.clear_param) {

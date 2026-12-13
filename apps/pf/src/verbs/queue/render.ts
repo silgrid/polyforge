@@ -3,14 +3,13 @@
 // marks, wiRow, renderWITable, queueSummaryRow, memoryPage). The memory
 // show face, the landing-lock and waiting-for cells are src/shared.
 
-import { api, cli, go, type GoType, wistatus } from '../../../../../packages/contract/index.ts';
+import { type api, type cli, wistatus } from '../../../../../packages/contract/index.ts';
 import { requiresAcceptance, type Lane } from '@polyforge/pf-core/workflow';
 import { contentFactsOf } from '../../../../../packages/execution/src/index.ts';
 import { parkedPredecessors } from '../../../../../packages/contract/index.ts';
 import type { Writer } from '../../kernel/flag.ts';
-import { trimSpace } from '@polyforge/pf-core/gostd';
-import { MemorySearchHit, nullable, orDash, printTable, renderMemories, truncate } from '../../render/index.ts';
-import { LaneMissing } from '../../shared/lanes.ts';
+import { trimSpace } from '@polyforge/contract/host';
+import { type MemorySearchHit, nullable, orDash, printTable, renderMemories, truncate } from '../../render/index.ts';
 import { leaseProjectionLine, waitingText } from '../../shared/wi.ts';
 
 /** cli.WIView: one rendered work-item row (the wire work item, the session fields and pf queue's own marks). */
@@ -95,15 +94,6 @@ export type QueueSummaryRow = api.WorkItemSummary & {
   blocker_parked?: boolean;
   cell?: string;
 };
-export const QueueSummaryRow: GoType<QueueSummaryRow> = go.struct<QueueSummaryRow>('cli.queueSummaryRow', () => [
-  ...api.WorkItemSummary.fields!(),
-  go.field('acceptance_missing', go.bool, 'omitempty'),
-  go.field('analysis_missing', go.bool, 'omitempty'),
-  go.field('analysis_unconfirmed', go.bool, 'omitempty'),
-  go.field('child_failed', go.bool, 'omitempty'),
-  go.field('blocker_parked', go.bool, 'omitempty'),
-  go.field('cell', go.string, 'omitempty'),
-]);
 
 /** summaryRow: the summary row of a marked WIView read off the summary list. */
 export function summaryRow(it: WIView): QueueSummaryRow {
@@ -118,30 +108,12 @@ export function summaryRow(it: WIView): QueueSummaryRow {
   };
 }
 
-/** The merged --json document: every item whole (queueDoc without summary). */
-export const QueueDoc = go.struct<{ items: WIView[] | null; total: number; lanes_missing: LaneMissing[] | null }>('cli.queueDoc', () => [
-  go.field('items', go.slice(cli.WIView)),
-  go.field('total', go.int),
-  go.field('lanes_missing', go.slice(LaneMissing), 'omitempty'),
-]);
-/** The merged --json document of --summary: each item's summary row. */
-export const QueueSummaryDoc = go.struct<{ items: QueueSummaryRow[] | null; total: number; lanes_missing: LaneMissing[] | null }>('cli.queueSummaryDoc', () => [
-  go.field('items', go.slice(QueueSummaryRow)),
-  go.field('total', go.int),
-  go.field('lanes_missing', go.slice(LaneMissing), 'omitempty'),
-]);
-
 /** memoryPage: the browse-mode answer (the page, aihub's total, the next page's cursor). */
 export interface MemoryPage {
   items?: MemorySearchHit[] | null;
   total?: number;
   next_cursor?: string;
 }
-export const MemoryPage: GoType<MemoryPage> = go.struct<MemoryPage>('cli.memoryPage', () => [
-  go.field('items', go.slice(MemorySearchHit)),
-  go.field('total', go.int),
-  go.field('next_cursor', go.string),
-]);
 
 /** renderMemoryPage: the memory table, "N of TOTAL", and the next page's cursor when one remains. */
 export function renderMemoryPage(w: Writer, p: MemoryPage): void {

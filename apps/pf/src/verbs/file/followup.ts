@@ -1,5 +1,5 @@
 import { importMemories } from '@polyforge/workitem';
-import { api, decode, marshal, type GoType } from '@polyforge/contract/host';
+import { api, decode, marshal } from '@polyforge/contract/host';
 import { asPfError, PfError } from '@polyforge/kernel';
 import type { FollowupFilter } from '@polyforge/hub';
 import type { CliContext } from '../../kernel/context.ts';
@@ -89,9 +89,9 @@ async function runList(cli: CliContext, args: string[]): Promise<void> {
   renderFollowups(cli.stdout, decode(api.FollowupsList, (raw ?? Buffer.alloc(0)).toString('utf8')) ?? { followups: [], total: 0 });
 }
 
-function finishOne(cli: CliContext, f: api.Followup, t: GoType<unknown> = api.Followup as GoType<unknown>, v: unknown = f): void {
+function finishOne(cli: CliContext, f: api.Followup, added?: api.FollowupAddResult): void {
   if (cli.json) {
-    emit(cli, Buffer.from(marshal(t, v), 'utf8'));
+    emit(cli, Buffer.from(added ? marshal(api.FollowupAddResult, added) : marshal(api.Followup, f), 'utf8'));
     return;
   }
   renderFollowup(cli.stdout, f);
@@ -117,7 +117,7 @@ async function runAdd(cli: CliContext, args: string[]): Promise<void> {
   const ctx = await cli.opContext();
   const out = await guarded('file followup add', () => ctx.hub.addFollowup(req));
   if (!cli.json) cli.stdout.write(out.created ? 'added\n' : out.linked ? 'already in the ledger: added this work item as a source\n' : 'already reported by this work item\n');
-  finishOne(cli, out.followup, api.FollowupAddResult as GoType<unknown>, out);
+  finishOne(cli, out.followup, out);
 }
 
 async function runClaim(cli: CliContext, args: string[]): Promise<void> {

@@ -8,7 +8,7 @@
 // soon as the framed body is complete.
 
 import { connect, type Socket } from 'node:net';
-import { errnoText as goErrnoText } from '@polyforge/pf-core/gostd';
+import { getSystemErrorMap } from 'node:util';
 
 /** One exchange: the request head's parts (binary strings: UTF-8 bytes as latin1) and the body. */
 export interface UdsExchange {
@@ -29,9 +29,17 @@ export interface UdsAnswer {
   body: Buffer;
 }
 
-/** Go's syscall.Errno text for a system error code (the code itself, lower-cased, when the table has none). */
+// Keep the socket and file refusals stable where libuv names the error differently.
+const errors = new Map([...getSystemErrorMap().values()]);
+errors.set('EIO', 'input/output error');
+errors.set('EISDIR', 'is a directory');
+errors.set('ELOOP', 'too many levels of symbolic links');
+errors.set('ENAMETOOLONG', 'file name too long');
+errors.set('ENFILE', 'too many open files in system');
+errors.set('EDQUOT', 'disk quota exceeded');
+
 export function errnoText(code: string | undefined): string {
-  return (code && goErrnoText(code)) ?? (code ?? 'unknown error').toLowerCase();
+  return code === undefined ? 'unknown error' : errors.get(code) ?? code.toLowerCase();
 }
 
 /** The socket could not be dialled (Go: *net.OpError Op "dial"): "dial unix <sock>: connect: <strerror>". */

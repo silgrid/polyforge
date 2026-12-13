@@ -30,17 +30,18 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { constants as osConstants } from 'node:os';
-import { isAbsolute } from 'node:path';
-import { GoRawJSON } from '../../../../../packages/kernel/src/index.ts';
-import { compact, decode, go, api, type GoType } from '../../../../../packages/contract/index.ts';
-import * as gostd from '@polyforge/pf-core/gostd';
+import { isAbsolute, join } from 'node:path';
+import { byteText, diagnosticString, GoRawJSON } from '@polyforge/kernel';
+import { compact, decode, api, trimSpace } from '@polyforge/contract/host';
+import { readError } from '../../shared/input.ts';
+import { rawMembers, replyCount, replyFields, replyString } from '../../shared/response.ts';
 import { check as stepmemCheck } from '../../../../../packages/memory/src/index.ts';
 import { ExitStatus, type Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
 import type { EngineTransport, RawJSON } from '../../kernel/op.ts';
 import { stepDaemonIDEnv, stepMarkerEnv } from '../../kernel/stepctx.ts';
-import { finishAs, itemList, MemorySearchHit, out, renderMemories } from '../../render/index.ts';
+import { finish, finishRead, memoryHits, out, renderMemories } from '../../render/index.ts';
 import { memoryShowWith, recallTypeFilter } from '../../shared/memory.ts';
 import { stationClient } from '../../transport/index.ts';
 import * as d from '../../transport/daemon.ts';
@@ -106,19 +107,16 @@ export const step: Verb = {
       case 'followup':
         return stepFollowup(cli, rest);
     }
-    throw new Error(`step: unknown subcommand ${gostd.goQuote(sub)} (see \`pf help step\`)`);
+    throw new Error(`step: unknown subcommand ${diagnosticString(sub)} (see \`pf help step\`)`);
   },
 };
 
 // ---- handoff ---------------------------------------------------------------
 
-const HandoffAnswer: GoType<{ step?: string; round?: number | bigint; spawn?: number | bigint; status?: string; path?: string }> = go.struct('cli.handoffAnswer', () => [
-  go.field('step', go.string),
-  go.field('round', go.int),
-  go.field('spawn', go.int),
-  go.field('status', go.string),
-  go.field('path', go.string),
-]);
+function handoffAnswer(source: string) {
+  const { step, status, path, round, spawn } = replyFields(source);
+  return { step: replyString(step), status: replyString(status), path: replyString(path), round: replyCount(round), spawn: replyCount(spawn) };
+}
 
 async function stepHandoff(cli: CliContext, args: string[]): Promise<void> {
   const f = subFlags(cli, 'step handoff');
@@ -133,17 +131,17 @@ async function stepHandoff(cli: CliContext, args: string[]): Promise<void> {
   const accepts = new StringList();
   f.var(accepts, 'accepts', "with --per-owner on done or waive: a result file whose reds the owner's message releases for the whole work item (repeatable)");
   const rest = parseCommandArgs(f, args);
-  if (rest.length > 0) throw new Error(`step handoff: unexpected argument ${gostd.goQuote(rest[0]!)} (the body is --body @file)`);
+  if (rest.length > 0) throw new Error(`step handoff: unexpected argument ${diagnosticString(rest[0]!)} (the body is --body @file)`);
   const text = readAtArg(cli, 'step handoff --body', body.value, false);
   let paths: string[] | null = null;
   for (let p of evidence.items) {
-    if (p !== '' && !isAbsolute(p)) p = gostd.join(cli.cwd, p);
+    if (p !== '' && !isAbsolute(p)) p = join(cli.cwd, p);
     (paths ??= []).push(p);
   }
-  const accepted = accepts.items.map(p => (p !== '' && !isAbsolute(p) ? gostd.join(cli.cwd, p) : p));
+  const accepted = accepts.items.map(p => (p !== '' && !isAbsolute(p) ? join(cli.cwd, p) : p));
   const raw = await call(cli, 'handoff', { status: status.value, body: text, evidence: paths, to: to.value, per_owner: perOwner.value, reason: reason.value,
     ...(park.value !== '' ? { park: park.value } : {}), ...(accepted.length > 0 ? { accepts: accepted } : {}) });
-  finishAs(cli, raw, HandoffAnswer, (r) => {
+  finishRead(cli, raw, handoffAnswer, (r) => {
     cli.stdout.write(`handed off ${r.status ?? ''} (step ${r.step ?? ''}, round ${r.round ?? 0}, spawn ${r.spawn ?? 0}): the section is appended to ${r.path ?? ''} — now end your turn\n`);
   });
 }
@@ -163,13 +161,11 @@ export const HeavyLeaseEnv = 'PF_HEAVY_LEASE';
 /** The call bounds of a step's shell (claude's Bash maximum, the station's tool window), both in ms. */
 const callBoundEnvs = ['BASH_MAX_TIMEOUT_MS', 'PF_TOOL_WINDOW_MS'] as const;
 
-const HeavyAnswer: GoType<{ lease?: string; granted?: boolean; reentrant?: boolean; position?: number | bigint; reason?: string }> = go.struct('cli.heavyAnswer', () => [
-  go.field('lease', go.string),
-  go.field('granted', go.bool),
-  go.field('reentrant', go.bool),
-  go.field('position', go.int),
-  go.field('reason', go.string),
-]);
+function heavyAnswer(source: string) {
+  const { lease, granted, reentrant, position, reason } = replyFields(source);
+  if (granted != null && typeof granted !== 'boolean' || reentrant != null && typeof reentrant !== 'boolean') throw new Error('invalid heavy lease');
+  return { lease: replyString(lease), granted, position: replyCount(position), reason: replyString(reason) };
+}
 
 /** The tightest call bound the step's environment declares (0 = none). */
 function callBoundMs(env: Readonly<Record<string, string | undefined>>): number {
@@ -194,7 +190,7 @@ async function stepHeavy(cli: CliContext, args: string[]): Promise<void> {
   const bound = callBoundMs(cli.env);
   const maxWait = bound > 0 ? Math.min(heavyMaxWaitMs, Math.floor(bound / 2)) : heavyMaxWaitMs;
   const key = createHash('sha256').update(JSON.stringify([cli.cwd, ...argv])).digest('hex').slice(0, 32);
-  const answer = async (verb: string, a: unknown) => decode(HeavyAnswer, gostd.decodeGoString(await call(cli, verb, a))) ?? {};
+  const answer = async (verb: string, a: unknown) => heavyAnswer(byteText(await call(cli, verb, a)));
   let a = await answer('heavy.enter', { key, outer: cli.env[HeavyLeaseEnv] ?? '' });
   const lease = a.lease ?? '';
   let said = '';
@@ -234,16 +230,12 @@ async function stepHeavy(cli: CliContext, args: string[]): Promise<void> {
 const EnvBusyRetryMs = 10_000;
 const envMaxCallMs = 60 * 60_000;
 
-const EnvDeployAnswer: GoType<{ env?: string; kind?: string; commit?: string; result?: string; detail?: string; log_tail?: string; evidence?: string }> =
-  go.struct('cli.stepEnvDeploy', () => [
-    go.field('env', go.string),
-    go.field('kind', go.string),
-    go.field('commit', go.string),
-    go.field('result', go.string),
-    go.field('detail', go.string),
-    go.field('log_tail', go.string),
-    go.field('evidence', go.string),
-  ]);
+function deployAnswer(source: string) {
+  const data = replyFields(source);
+  const read = (key: string) => replyString(data[key]);
+  return { env: read('env'), kind: read('kind'), commit: read('commit'), result: read('result'), detail: read('detail'),
+    log_tail: read('log_tail'), evidence: read('evidence') };
+}
 
 /**
  * `pf step env deploy <env>`: the station deploys the declared environment at this work item's commits and records
@@ -261,7 +253,7 @@ async function stepEnv(cli: CliContext, args: string[]): Promise<void> {
     const left = bound > 0 ? bound - (Date.now() - started) : envMaxCallMs;
     const engine = await cli.engine(Math.max(left, 1000));
     const raw = await stationClient(engine)(routes.postStepCall, { body: { verb: 'env.deploy', args: { env } } });
-    const a = decode(EnvDeployAnswer, gostd.decodeGoString(raw)) ?? {};
+    const a = deployAnswer(byteText(raw));
     if (a.result === 'busy') {
       cli.stderr.write(`pf step env deploy: ${a.detail ?? ''}\n`);
       const wait = maxWait - (Date.now() - started);
@@ -272,7 +264,8 @@ async function stepEnv(cli: CliContext, args: string[]): Promise<void> {
       await new Promise((r) => setTimeout(r, Math.min(EnvBusyRetryMs, wait)));
       continue;
     }
-    finishAs(cli, raw, EnvDeployAnswer, (v) => {
+    finish(cli, raw, () => {
+      const v = a;
       let b = `env ${v.env ?? env} (${v.kind ?? ''}) at ${(v.commit ?? '').slice(0, 12)}: ${v.result ?? ''}${v.detail ? ': ' + v.detail : ''}\n`;
       if (v.evidence) b += `evidence ${v.evidence}\n`;
       if (v.log_tail) b += `--- output (tail, redacted)\n${v.log_tail}${v.log_tail.endsWith('\n') ? '' : '\n'}`;
@@ -314,21 +307,23 @@ function signalNumber(sig: NodeJS.Signals): number | undefined {
 
 // ---- lock-check ------------------------------------------------------------
 
-const LockCheckAnswer: GoType<{ repo?: string; status?: string }> = go.struct('cli.lockCheckAnswer', () => [go.field('repo', go.string), go.field('status', go.string)]);
+function lockAnswer(source: string) {
+  const { repo, status } = replyFields(source);
+  return { repo: replyString(repo), status: replyString(status) };
+}
 
 async function stepLockCheck(cli: CliContext, args: string[]): Promise<void> {
   const f = subFlags(cli, 'step lock-check');
   const repo = f.string('repo', '', 'the claim repo name whose landing lease the daemon renews');
   const rest = parseCommandArgs(f, args);
-  if (rest.length > 0) throw new Error(`step lock-check: unexpected argument ${gostd.goQuote(rest[0]!)}`);
-  if (gostd.trimSpace(repo.value) === '') throw new Error('step lock-check: --repo <claim repo name> is required');
+  if (rest.length > 0) throw new Error(`step lock-check: unexpected argument ${diagnosticString(rest[0]!)}`);
+  if (trimSpace(repo.value) === '') throw new Error('step lock-check: --repo <claim repo name> is required');
   const raw = await call(cli, 'lock-check', { repo: repo.value });
-  finishAs(cli, raw, LockCheckAnswer, (l) => cli.stdout.write(`lock-check ${l.repo ?? ''}: ${l.status ?? ''}\n`));
+  finishRead(cli, raw, lockAnswer, (l) => cli.stdout.write(`lock-check ${l.repo ?? ''}: ${l.status ?? ''}\n`));
 }
 
 // ---- recall ----------------------------------------------------------------
 
-const HitList = itemList(MemorySearchHit);
 
 async function stepRecall(cli: CliContext, args: string[]): Promise<void> {
   const f = subFlags(cli, 'step recall');
@@ -337,14 +332,14 @@ async function stepRecall(cli: CliContext, args: string[]): Promise<void> {
   const limit = f.int('limit', 20, 'max results (1..200)');
   const anyMatch = f.bool('any', false, 'ranked any-term match instead of every-word');
   const rest = parseCommandArgs(f, args);
-  const q = gostd.trimSpace(rest.join(' '));
+  const q = trimSpace(rest.join(' '));
   if (q === '') throw new Error('step recall: a query is required (a step searches only)');
   if (limit.value < 1 || limit.value > 200) throw new Error('step recall: --limit must be 1..200');
   const a: Record<string, unknown> = { q, type: recallTypeFilter(memType.value), limit: limit.value };
   if (tags.value !== '') a.tags = tags.value.split(',');
   if (anyMatch.value) a.match = 'any';
   const raw = await call(cli, 'recall', a);
-  finishAs(cli, raw, HitList, (l) => {
+  finishRead(cli, raw, memoryHits, (l) => {
     const items = l.items ?? [];
     cli.stdout.write(`${items.length} hit(s)\n`);
     renderMemories(cli.stdout, items);
@@ -353,14 +348,14 @@ async function stepRecall(cli: CliContext, args: string[]): Promise<void> {
 
 // ---- memory show (Go memoryShowWith over the step's read) --------------------
 
-const StepMemoryDoc: GoType<{ meta?: unknown; content?: string }> = go.struct('cli.stepMemoryDoc', () => [go.field('meta', go.raw), go.field('content', go.string)]);
 
 /** ctx.stepReadMemory: one memory of the step's project through its call — the metadata's raw JSON and the body. */
 async function stepReadMemory(cli: CliContext, id: string): Promise<{ meta: Buffer; body: Buffer }> {
   const raw = await call(cli, 'memory.show', { id });
   let doc: { meta?: unknown; content?: string } | undefined;
   try {
-    doc = decode(StepMemoryDoc, raw.toString('utf8'));
+    const { meta, content } = rawMembers(raw.toString('utf8'));
+    doc = { meta, content: content && replyString(JSON.parse(content.text)) };
   } catch {
     doc = undefined;
   }
@@ -381,19 +376,23 @@ async function stepRemember(cli: CliContext, args: string[]): Promise<void> {
   else if (rest.length >= 1) content = rest.join(' ');
   let tagList: string[] | null = null;
   for (let t of tags.value.split(',')) {
-    t = gostd.trimSpace(t);
+    t = trimSpace(t);
     if (t !== '') (tagList ??= []).push(t);
   }
-  const t = gostd.trimSpace(title.value);
+  const t = trimSpace(title.value);
   const why = stepmemCheck(memType.value, t, tagList, content);
   if (why !== '') throw new Error(`step remember: refused — ${why}`);
   const raw = await call(cli, 'remember', { type: memType.value, title: t, tags: tagList, content });
-  finishAs(cli, raw, api.Memory, (m) => cli.stdout.write(`stored ${m.id ?? ''} (type ${m.type ?? ''}, visibility ${m.visibility ?? ''})\n`));
+  finishRead(cli, raw, source => decode(api.Memory, source), (m) => cli.stdout.write(`stored ${m.id ?? ''} (type ${m.type ?? ''}, visibility ${m.visibility ?? ''})\n`));
 }
 
 // ---- hub -------------------------------------------------------------------
 
-const HubWriteAnswer: GoType<{ pending?: string[] | null; note?: string }> = go.struct('cli.hubWriteAnswer', () => [go.field('pending', go.slice(go.string)), go.field('note', go.string)]);
+function hubWriteAnswer(source: string) {
+  const { pending, note } = replyFields(source);
+  if (pending != null && !Array.isArray(pending)) throw new Error('invalid pending writes');
+  return { pending: pending?.map(replyString), note: replyString(note) };
+}
 
 async function stepHub(cli: CliContext, args: string[]): Promise<void> {
   if (args.length === 0) throw new Error('step hub: expected get, list, file, attrs, wrap-attrs or batch');
@@ -450,7 +449,7 @@ async function stepHub(cli: CliContext, args: string[]): Promise<void> {
       const ifs: Record<string, string> = {};
       for (const c of conds.items) {
         const i = c.indexOf('=');
-        if (i < 0 || i === 0) throw new Error(`step hub attrs: --if ${gostd.goQuote(c)} is not <path>=<value>`);
+        if (i < 0 || i === 0) throw new Error(`step hub attrs: --if ${diagnosticString(c)} is not <path>=<value>`);
         ifs[c.slice(0, i)] = c.slice(i + 1);
       }
       a = { target: pos[0], name: key.value, value: raw, if: ifs, per_owner: perOwner.value };
@@ -470,14 +469,14 @@ async function stepHub(cli: CliContext, args: string[]): Promise<void> {
       break;
     }
     default:
-      throw new Error(`step hub: unknown verb ${gostd.goQuote(verb)} (get, list, file, attrs, wrap-attrs, batch)`);
+      throw new Error(`step hub: unknown verb ${diagnosticString(verb)} (get, list, file, attrs, wrap-attrs, batch)`);
   }
   const raw = await call(cli, 'hub.' + verb, a);
   if (verb === 'get' || verb === 'list') {
     out(cli, raw);
     return;
   }
-  finishAs(cli, raw, HubWriteAnswer, (r) => {
+  finishRead(cli, raw, hubWriteAnswer, (r) => {
     const pending = r.pending ?? [];
     cli.stdout.write(pending.length === 0 ? `${r.note ?? ''}\n` : `${pending.join(', ')}: ${r.note ?? ''}\n`);
   });
@@ -489,17 +488,15 @@ function listOrNull(l: StringList): string[] | null {
 }
 
 /** The ops of `pf step hub batch`: a JSON array of writes, each element kept as written; null is the empty list (a recorded no-op). */
-function batchOps(raw: GoRawJSON): GoRawJSON[] {
-  let ops: unknown[] | null;
-  try {
-    ops = decode(go.slice(go.raw), raw.text) as unknown[] | null;
-  } catch {
-    // json.Unmarshal's *UnmarshalTypeError for a well-formed non-array document
-    const c = raw.text.trimStart()[0];
+function batchOps(raw: GoRawJSON): GoRawJSON | [] {
+  const text = raw.text.trim();
+  if (text === 'null') return [];
+  if (!text.startsWith('[')) {
+    const c = text[0];
     const what = c === '{' ? 'object' : c === '"' ? 'string' : c === 't' || c === 'f' ? 'bool' : 'number';
     throw new Error(`step hub batch: the ops file is a JSON array of writes ({"verb": "file"|"attrs"|"wrap-attrs", …}): json: cannot unmarshal ${what} into Go value of type []json.RawMessage`);
   }
-  return (ops ?? []) as GoRawJSON[];
+  return raw;
 }
 
 // ---- argument readers --------------------------------------------------------
@@ -510,13 +507,13 @@ function batchOps(raw: GoRawJSON): GoRawJSON[] {
  * allowed. The text is a Go string (an invalid byte stays one byte).
  */
 export function readAtArg(cli: Pick<CliContext, 'stdin' | 'cwd'>, what: string, v: string, inline: boolean): string {
-  if (v === '-') return gostd.decodeGoString(cli.stdin.readAll().subarray(0, 1 << 20));
+  if (v === '-') return byteText(cli.stdin.readAll().subarray(0, 1 << 20));
   if (v.startsWith('@')) {
     const path = v.slice(1);
     try {
-      return gostd.decodeGoString(readFileSync(isAbsolute(path) ? path : gostd.join(cli.cwd, path)));
+      return byteText(readFileSync(isAbsolute(path) ? path : join(cli.cwd, path)));
     } catch (e) {
-      throw new Error(`${what}: ${gostd.readFileError(path, e).message}`, { cause: e });
+      throw new Error(`${what}: ${readError(path, e).message}`, { cause: e });
     }
   }
   if (inline) return v;
@@ -538,7 +535,8 @@ export function readJSONArg(cli: Pick<CliContext, 'stdin' | 'cwd'>, what: string
 
 // ---- note ------------------------------------------------------------------
 
-const NoteAnswer: GoType<api.RunNote> = api.RunNote;
+const readNote = (source: string) => decode(api.RunNote, source);
+const readNotes = (source: string) => decode(api.RunNotesList, source);
 
 /** One note as a line: id, kind, state, title. */
 function noteLine(n: api.RunNote): string {
@@ -559,7 +557,7 @@ async function sessionNote(cli: CliContext, args: string[]): Promise<void> {
     if (wi.value === '') throw new Error('step note list: outside a step, --wi <id> names the work item your session claimed');
     cli.bindRef(wi.value);
     const raw = await d.sessionNotes(await cli.engine(), wi.value);
-    finishAs(cli, raw, api.RunNotesList, (l) => {
+    finishRead(cli, raw, readNotes, (l) => {
       if ((l.notes ?? []).length === 0) cli.stdout.write('no notes\n');
       for (const n of l.notes ?? []) cli.stdout.write(noteLine(n));
     });
@@ -578,7 +576,7 @@ async function sessionNote(cli: CliContext, args: string[]): Promise<void> {
   if (kind.value === '') throw new Error('step note: --kind is required (decision, question, notice, out-of-scope, risk)');
   cli.bindRef(wi.value);
   const raw = await d.sessionNote(await cli.engine(), wi.value, { kind: kind.value, title: title.value, body, evidence: evidence.items.join('\n') });
-  finishAs(cli, raw, NoteAnswer, (n) => cli.stdout.write(`noted ${n.id} (${n.kind}) on ${wi.value}\n`));
+  finishRead(cli, raw, readNote, (n) => cli.stdout.write(`noted ${n.id} (${n.kind}) on ${wi.value}\n`));
 }
 
 /**
@@ -590,7 +588,7 @@ async function stepNote(cli: CliContext, args: string[]): Promise<void> {
     const f = subFlags(cli, 'step note list');
     if (parseCommandArgs(f, args.slice(1)).length > 0) throw new Error('step note list: takes no argument (the work item is your own)');
     const raw = await call(cli, 'note.list', {});
-    finishAs(cli, raw, api.RunNotesList, (l) => {
+    finishRead(cli, raw, readNotes, (l) => {
       if ((l.notes ?? []).length === 0) cli.stdout.write('no notes\n');
       for (const n of l.notes ?? []) cli.stdout.write(noteLine(n));
     });
@@ -603,7 +601,7 @@ async function stepNote(cli: CliContext, args: string[]): Promise<void> {
     const pos = parseCommandArgs(f, args.slice(1));
     if (pos.length !== 1) throw new Error('step note mark: expected exactly one note id (`pf step note list` shows them)');
     const raw = await call(cli, 'note.mark', { id: pos[0], state: as.value, reason: reason.value });
-    finishAs(cli, raw, NoteAnswer, (n) => cli.stdout.write(`marked ${n.id} ${n.state}\n`));
+    finishRead(cli, raw, readNote, (n) => cli.stdout.write(`marked ${n.id} ${n.state}\n`));
     return;
   }
   const f = subFlags(cli, 'step note');
@@ -617,17 +615,15 @@ async function stepNote(cli: CliContext, args: string[]): Promise<void> {
   else if (rest.length >= 1) body = rest.join(' ');
   if (kind.value === '') throw new Error('step note: --kind is required (decision, question, notice, out-of-scope, risk)');
   const raw = await call(cli, 'note.add', { kind: kind.value, title: title.value, body, evidence: evidence.items.join('\n') });
-  finishAs(cli, raw, NoteAnswer, (n) => cli.stdout.write(`noted ${n.id} (${n.kind}) — go on with your work\n`));
+  finishRead(cli, raw, readNote, (n) => cli.stdout.write(`noted ${n.id} (${n.kind}) — go on with your work\n`));
 }
 
 // ---- followup --------------------------------------------------------------
 
-const FollowupAnswer: GoType<{ followup?: api.Followup; created?: boolean; linked?: boolean; encode_check?: string }> = go.struct('cli.stepFollowup', () => [
-  go.field('followup', api.Followup),
-  go.field('created', go.bool),
-  go.field('linked', go.bool),
-  go.field('encode_check', go.string, 'omitempty'),
-]);
+function followupAnswer(source: string) {
+  const check = replyFields(source).encode_check;
+  return { ...decode(api.FollowupAddResult, source), encode_check: replyString(check) };
+}
 
 /** One ledger item as a line: id, state, times seen, title. */
 function followupLine(f: api.Followup): string {
@@ -646,7 +642,7 @@ async function stepFollowup(cli: CliContext, args: string[]): Promise<void> {
     const area = f.string('area', '', 'only this area');
     if (parseCommandArgs(f, args.slice(1)).length > 0) throw new Error('step followup list: takes no argument (the project is your own)');
     const raw = await call(cli, 'followup.list', { mine: mine.value, state: state.value, area: area.value });
-    finishAs(cli, raw, api.FollowupsList, (l) => {
+    finishRead(cli, raw, source => decode(api.FollowupsList, source), (l) => {
       if ((l.followups ?? []).length === 0) cli.stdout.write('no follow-up\n');
       for (const x of l.followups ?? []) cli.stdout.write(followupLine(x));
     });
@@ -664,7 +660,7 @@ async function stepFollowup(cli: CliContext, args: string[]): Promise<void> {
   else if (rest.length >= 1) body = rest.join(' ');
   if (title.value === '') throw new Error('step followup: --title is required');
   const raw = await call(cli, 'followup.add', { title: title.value, body, area: area.value, severity: severity.value, note: note.value, recurs: recurs.value });
-  finishAs(cli, raw, FollowupAnswer, (a) => {
+  finishRead(cli, raw, followupAnswer, (a) => {
     const x = a.followup!;
     const what = a.created ? 'reported' : a.linked ? 'already in the ledger, now seen again' : 'already reported';
     cli.stdout.write(`${what}: ${x.id} (seen ${x.occurrences})\n`);

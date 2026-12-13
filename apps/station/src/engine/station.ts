@@ -21,7 +21,8 @@ import { JOBS_ROUTES, registerJobs } from '../../../../packages/pf-station/src/j
 import { ENVS_ROUTES, deployForStep, recoverDeploys, registerEnvs, type EnvsContext } from '../../../../packages/execution/src/envs/index.ts';
 import { HostSlots, VerifyQueue } from '../../../../packages/execution/src/resources/index.ts';
 import { Router } from '@polyforge/identity';
-import { stampSessionWriter } from '@polyforge/execution';
+import { contentFactsOf, stampSessionWriter } from '@polyforge/execution';
+import { httpTransport } from './hub-transport.ts';
 import { type Hub, type RoutePattern } from '@polyforge/contract/host';
 import { listenStation, type StationServer } from '../faces/socket.ts';
 import { STEP_ROUTES, registerStep } from '../../../../packages/execution/src/step/index.ts';
@@ -237,6 +238,8 @@ class Station implements EngineHost {
   /** What every Cell reads off the Host. */
   services(): HostServices {
     return {
+      hubTransport: httpTransport,
+      contentFactsOf,
       socketPath: this.socket,
       tokens: this.#tokens,
       hostSlots: this.#hostSlots,
