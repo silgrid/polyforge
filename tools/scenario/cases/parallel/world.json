@@ -5,7 +5,7 @@
     "step_defaults": {
       "a": {
         "run": [
-          "cd repos/project && echo change > \"$PF_WI_ID\" && git add \"$PF_WI_ID\" && git commit -qm \"$PF_WI_ID\"",
+          "cd repos/project && if ! test -f \"$PF_WI_ID\"; then echo change > \"$PF_WI_ID\" && git add \"$PF_WI_ID\" && git commit -qm \"$PF_WI_ID\"; fi",
           "cd repos/project && pf step run --label a -- ./check",
           "printf '%s\\n' 'ok' > report && pf step handoff --status done --body @report"
         ]
