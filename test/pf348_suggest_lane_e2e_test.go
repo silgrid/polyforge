@@ -12,6 +12,7 @@ package test
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -63,22 +64,26 @@ func TestPF348SuggestLaneConfirmBindsTheSuggestion(t *testing.T) {
 		t.Fatalf("the analysis must be scheduled at create: ok=%v state=%q\nstderr: %s\ndaemon log: %s", ok, state, errOut, d.logTail())
 	}
 
-	inst.waitWIStatus(t, wi, "needs_owner", 120*time.Second)
-	var detail struct {
-		Comments []struct {
-			Body string `json:"body"`
-		} `json:"comments"`
-	}
-	if err := inst.client.Do("GET", "/api/v1/work-items/"+wi, nil, &detail); err != nil {
-		t.Fatalf("read %s: %v", wi, err)
-	}
-	asked := false
-	for _, c := range detail.Comments {
-		asked = asked || strings.Contains(c.Body, "[确认车道] 建议车道 develop")
-	}
-	if !asked {
-		t.Fatalf("the waiting comment must name the suggested lane develop: %+v", detail.Comments)
-	}
+	// The station posts the question after the status PATCH, so one read must show both.
+	var last string
+	waitDeadline(t, 120*time.Second, func() string { return last }, func() bool {
+		var detail struct {
+			Status   string `json:"status"`
+			Comments []struct {
+				Body string `json:"body"`
+			} `json:"comments"`
+		}
+		if err := inst.client.Do("GET", "/api/v1/work-items/"+wi, nil, &detail); err != nil {
+			t.Fatalf("read %s: %v", wi, err)
+		}
+		for _, c := range detail.Comments {
+			if detail.Status == "needs_owner" && strings.Contains(c.Body, "[确认车道] 建议车道 develop") {
+				return true
+			}
+		}
+		last = fmt.Sprintf("%s: want needs_owner with the suggested lane develop, got %q and comments %+v", wi, detail.Status, detail.Comments)
+		return false
+	})
 
 	out, errOut, code = w286FilePf(t, inst, d.sock, "--json", "file", "analysis", "confirm", wi, "--approve")
 	if code != 0 {
