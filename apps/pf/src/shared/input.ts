@@ -4,7 +4,7 @@
 
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { fsError, pathError } from '@polyforge/pf-core/gostd';
+import { errnoText } from '../transport/uds.ts';
 import type { CliContext } from '../kernel/context.ts';
 
 type Input = Pick<CliContext, 'stdin' | 'cwd'>;
@@ -29,12 +29,19 @@ export function readValueOrStdin(cli: Input, v: string): string {
   if (v.startsWith('@')) {
     const path = v.slice(1);
     // os.ReadFile("") fails to open; a directory opens, then fails to read
-    if (path === '') throw pathError('open', path, { code: 'ENOENT' });
+    if (path === '') throw readError(path, { code: 'ENOENT' });
     try {
       return readFileSync(resolve(cli.cwd, path)).toString('utf8');
     } catch (e) {
-      throw fsError('open', path, e);
+      throw readError(path, e);
     }
   }
   return v;
+}
+
+export function readError(path: string, cause: unknown): Error {
+  const { code, syscall } = cause as NodeJS.ErrnoException;
+  if (!code) return cause instanceof Error ? cause : new Error(String(cause));
+  const op = code === 'EISDIR' || syscall === 'read' ? 'read' : syscall === 'stat' || syscall === 'lstat' ? syscall : 'open';
+  return Object.assign(new Error(`${op} ${path}: ${errnoText(code)}`, { cause }), { code });
 }

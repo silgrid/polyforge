@@ -17,7 +17,7 @@ import { resolve } from 'node:path';
 import { type AihubClient } from '@polyforge/hub';
 import { normalizeModels } from '../../../../../packages/settings/src/index.ts';
 import { GoRawJSON } from '../../../../../packages/kernel/src/index.ts';
-import { api, cli as cliT, decode, ERROR_CODES, go, marshal, protocol, wistatus, type GoType } from '../../../../../packages/contract/index.ts';
+import { api, cli as cliT, decode, ERROR_CODES, encodeDocument, OrderedObject, protocol, wistatus } from '../../../../../packages/contract/index.ts';
 import { asPfError, errorText, PfError, WrappedError } from '@polyforge/kernel';
 import { requiresAcceptance } from '@polyforge/pf-core/workflow';
 import { hasAcceptance } from '@polyforge/contract/host';
@@ -25,16 +25,17 @@ import { hasAnalysis } from '../../../../../packages/contract/index.ts';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { parseCommandArgs, FlagSet } from '../../kernel/flag.ts';
-import { goQuote, trimSpace, parseInt as goParseInt } from '@polyforge/pf-core/gostd';
+import { diagnosticString } from '@polyforge/kernel';
+import { trimSpace } from '@polyforge/contract/host';
 import type { EngineTransport, Op, OpContext, RawJSON } from '../../kernel/op.ts';
 import { stepModeNote } from '../../kernel/stepctx.ts';
-import { finish, finishAs, finishLine, finishOrRaw, printJSON } from '../../render/index.ts';
+import { finish, finishRead, finishLine, printJSON } from '../../render/index.ts';
 import * as d from '../../transport/daemon.ts';
 import { envsUsage, opsEnvs } from './envs.ts';
 import { renderStatus } from './render.ts';
 import { laneOf } from '../../shared/lanes.ts';
 import { displayName, waitingSplit, waitingText } from '../../shared/wi.ts';
-import { closeName, decodeLoose, objectOf, stringField, text } from '../../shared/response.ts';
+import { closeName, decodeLoose, rawMembers, replyFields, replyString, objectOf, stringField, text } from '../../shared/response.ts';
 
 const str = (fs: FlagSet, name: string): string => fs.lookup(name)!.value.string();
 const flagOn = (fs: FlagSet, name: string): boolean => fs.lookup(name)!.value.string() === 'true';
@@ -88,17 +89,15 @@ export const submitVerb: Verb = {
     } catch (e) {
       throw await submitRefusal(ctx.hub, name, e);
     }
-    finishOrRaw(cli, raw, cliT.SubmitResponse, (sr) => printSubmitted(cli, name, sr));
+    finishRead(cli, raw, source => decode(cliT.SubmitResponse, source), (sr) => printSubmitted(cli, name, sr), true);
   },
 };
 
 /** The session claim routes' answer. */
-const SessionClaimAnswer: GoType<{ work_item_id?: string; slug?: string; state?: string; machine_id?: string }> = go.struct('cli.sessionClaimAnswer', () => [
-  go.field('work_item_id', go.string),
-  go.field('slug', go.string),
-  go.field('state', go.string),
-  go.field('machine_id', go.string),
-]);
+function sessionClaim(source: string) {
+  const { slug, machine_id, work_item_id, state } = replyFields(source);
+  return { slug: replyString(slug), machine_id: replyString(machine_id), work_item_id: replyString(work_item_id), state: replyString(state) };
+}
 
 /**
  * `pf submit <id> --session`: the owner's session works the work item by hand. The same checks as a submit, then
@@ -118,7 +117,7 @@ async function submitSession(cli: CliContext, id: string, noAcceptance: boolean,
   } catch (e) {
     throw await submitRefusal(ctx.hub, name, e);
   }
-  finishAs(cli, raw, SessionClaimAnswer, (a) => {
+  finishRead(cli, raw, sessionClaim, (a) => {
     const n = displayName(a.slug ?? '', name);
     cli.stdout.write(
       `claimed ${n} for this session: it is running, held by machine ${a.machine_id ?? ''}, and no lane runs it\n` +
@@ -155,18 +154,6 @@ interface AdoptOutput {
   wip_refs: string[] | null;
   lane_bound: boolean;
 }
-const AdoptOutput: GoType<AdoptOutput> = go.struct<AdoptOutput>('cli.adoptOutput', () => [
-  go.field('work_item_id', go.string),
-  go.field('source_work_item', go.string),
-  go.field('lane', go.string),
-  go.field('head', go.string),
-  go.field('current_step', go.string),
-  go.field('workflow_status', go.string),
-  go.field('steps_done', go.slice(go.string)),
-  go.field('task_refs', go.slice(go.string)),
-  go.field('wip_refs', go.slice(go.string)),
-  go.field('lane_bound', go.bool),
-]);
 
 /**
  * Go submitAdopt: `pf submit <id> --adopt-capsule <bundle>` — refused in a
@@ -209,17 +196,17 @@ async function submitAdopt(cli: CliContext, id: string, bundle: string, priority
   // map[string]json.RawMessage: the claim answer's members, plus "adopt"; marshalled with sorted keys
   let doc: Record<string, GoRawJSON>;
   try {
-    doc = (decode(go.map(go.raw), text(sraw)) as Record<string, GoRawJSON> | null) ?? {};
+    doc = rawMembers(text(sraw));
   } catch {
     doc = {};
   }
-  doc.adopt = new GoRawJSON(marshal(AdoptOutput, out));
-  const combined = Buffer.from(marshal(go.map(go.raw), doc), 'utf8');
-  finishOrRaw(cli, combined, cliT.SubmitResponse, (sr) => {
+  doc.adopt = new GoRawJSON(encodeDocument(new OrderedObject(Object.entries(out))));
+  const combined = Buffer.from(encodeDocument(doc), 'utf8');
+  finishRead(cli, combined, source => decode(cliT.SubmitResponse, source), (sr) => {
     if (!sr.accepted) return false;
     cli.stdout.write(adoptLine(name, ad) + '\n');
     return printSubmitted(cli, name, sr);
-  });
+  }, true);
 }
 
 /** Go adoptLine: the chain head, its source, the lane and where it resumes, the finished steps and carried task repos. */
@@ -451,7 +438,7 @@ export const answer: Op<AnswerInput, AnswerResult> = async (ctx, input) => {
     if (!ByClaim.has(typedReason(e))) throw e;
     return continueByClaim(ctx, input, who);
   }
-  let ack = decodeLoose(protocol.OwnerMessageAck, raw);
+  let ack = decodeLoose(source => decode(protocol.OwnerMessageAck, source), raw);
   if (ack.status === ackParked) {
     const park = ack.park ?? '';
     try {
@@ -464,7 +451,7 @@ export const answer: Op<AnswerInput, AnswerResult> = async (ctx, input) => {
     } catch (e) {
       throw new ParkError(input.wi, park, 'wake', e);
     }
-    ack = decodeLoose(protocol.OwnerMessageAck, raw);
+    ack = decodeLoose(source => decode(protocol.OwnerMessageAck, source), raw);
   }
   return { raw, ack };
 };
@@ -521,7 +508,7 @@ async function continueByClaim(ctx: OpContext, input: AnswerInput, who: string):
   for (let i = 0; i < 20; i++) {
     try {
       const raw = await d.answerRoute(ctx.engine, input.wi, { answer_text: input.text, answered_by: who }, ctx.identity.user);
-      return { raw, ack: decodeLoose(protocol.OwnerMessageAck, raw), continued };
+      return { raw, ack: decodeLoose(source => decode(protocol.OwnerMessageAck, source), raw), continued };
     } catch (e) {
       last = e;
       if (asPfError(e)?.code !== ERROR_CODES.ErrDaemonConflict) break;
@@ -569,7 +556,7 @@ async function openParkDoor(ctx: OpContext, wi: string, park: string, acceptLost
     await patchCleanPause(ctx.hub, wi, false);
     return;
   }
-  throw new Error(`answer: the daemon named an unknown park ${goQuote(park)} of ${wi}`);
+  throw new Error(`answer: the daemon named an unknown park ${diagnosticString(park)} of ${wi}`);
 }
 
 /** Go ownerMessageLine: what was recorded, for which step and dispatch, and how far the delivery got. */
@@ -774,7 +761,7 @@ async function hubWrapNoBundle(cli: CliContext, id: string, note: string): Promi
     }
     return { done: true, err: e };
   }
-  finishAs(cli, raw, api.WorkItem, (w) => cli.stdout.write(`${displayName(w.slug, id)} closed at aihub (no bundle): status ${w.status ?? ''}\n`));
+  finishRead(cli, raw, source => decode(api.WorkItem, source), (w) => cli.stdout.write(`${displayName(w.slug, id)} closed at aihub (no bundle): status ${w.status ?? ''}\n`));
   return { done: true };
 }
 
@@ -801,10 +788,10 @@ export const opsVerb: Verb = {
     switch (args[0]) {
       case 'status': {
         const raw = await opsStatus(ctx);
-        finishOrRaw(cli, raw, cliT.StatusResponse, (s) => {
+        finishRead(cli, raw, source => decode(cliT.StatusResponse, source), (s) => {
           renderStatus(cli.stdout, s);
           return true;
-        });
+        }, true);
         return;
       }
       case 'pull':
@@ -814,7 +801,7 @@ export const opsVerb: Verb = {
       case 'envs':
         return opsEnvs(cli, ctx.engine, args.slice(1));
       default:
-        throw new Error(`ops: unknown action ${goQuote(args[0]!)}`);
+        throw new Error(`ops: unknown action ${diagnosticString(args[0]!)}`);
     }
   },
 };
@@ -822,10 +809,10 @@ export const opsVerb: Verb = {
 /** Go opsShow: a bare `pf ops max` from GET /status. */
 async function opsShow(cli: CliContext, engine: EngineTransport, render: (s: cliT.StatusResponse) => string): Promise<void> {
   const raw = await d.status(engine);
-  finishOrRaw(cli, raw, cliT.StatusResponse, (s) => {
+  finishRead(cli, raw, source => decode(cliT.StatusResponse, source), (s) => {
     cli.stdout.write(render(s) + '\n');
     return true;
-  });
+  }, true);
 }
 
 /** Go opsApply: one POST /ops/config, the answer pretty-printed. */
@@ -835,22 +822,25 @@ async function opsApply(cli: CliContext, engine: EngineTransport, req: d.OpsConf
 }
 
 /** POST /ops/pull's answer. */
-const PullAnswer: GoType<{ enqueued: string[] | null; held: { work_item: string; reason: string }[] | null }> = go.struct('cli.PullAnswer', () => [
-  go.field('enqueued', go.slice(go.string)),
-  go.field('held', go.slice(go.struct<{ work_item: string; reason: string }>('cli.PullHeld', () => [go.field('work_item', go.string), go.field('reason', go.string)]))),
-]);
+function pulled(source: string): { enqueued: string[]; held: { work_item: string; reason: string }[] } {
+  const data = JSON.parse(source) ?? {};
+  if (typeof data !== 'object' || Array.isArray(data) || !Array.isArray(data.enqueued ?? []) || !Array.isArray(data.held ?? [])) {
+    throw new Error('invalid pull result');
+  }
+  return data;
+}
 
 /** `pf ops pull [--project P]`: one pull now; one line per work item enqueued or left to another host. */
 async function opsPull(cli: CliContext, engine: EngineTransport, args: string[]): Promise<void> {
   let project = '';
   for (let i = 0; i < args.length; i++) {
     const m = /^--?project(?:=(.*))?$/.exec(args[i]!);
-    if (m === null) throw new Error(`ops pull: unexpected argument ${goQuote(args[i]!)} (expected [--project P])`);
+    if (m === null) throw new Error(`ops pull: unexpected argument ${diagnosticString(args[i]!)} (expected [--project P])`);
     project = m[1] ?? args[++i] ?? '';
     if (project === '') throw new Error('ops pull: --project needs a value');
   }
   const raw = await d.pull(engine, project);
-  finishAs(cli, raw, PullAnswer, (a) => {
+  finishRead(cli, raw, pulled, (a) => {
     const enq = a.enqueued ?? [];
     const held = a.held ?? [];
     for (const wi of enq) cli.stdout.write(`enqueued ${wi}\n`);
@@ -864,9 +854,9 @@ async function opsMax(cli: CliContext, engine: EngineTransport, args: string[]):
   if (args.length === 0) return opsShow(cli, engine, (s) => `max: ${String(s.queue?.max_concurrent ?? 0)}`);
   if (args.length === 1) {
     if (args[0] === '--reset') throw new Error("ops max: --reset was removed; the cap returns to cli.toml's [daemon] max_concurrent_jobs on daemon restart");
-    const r = goParseInt(args[0]!, 10, 64); // strconv.Atoi
-    if (r.err !== null || r.v < 1n) throw new Error('ops max: N must be an integer >= 1');
-    return opsApply(cli, engine, { max: Number(r.v) });
+    const max = /^\+?\d+$/.test(args[0]!) ? BigInt(args[0]!) : 0n;
+    if (max < 1n || max >= 1n << 63n) throw new Error('ops max: N must be an integer >= 1');
+    return opsApply(cli, engine, { max: Number(max) });
   }
   throw new Error('ops max: expected a single N');
 }
@@ -888,7 +878,7 @@ async function opsEndSession(cli: CliContext, args: string[]): Promise<void> {
   const hub = await cli.aihub();
   const name = await wiDisplayName(hub, id);
   await hub.forceEndSession(id, trimSpace(reason.value));
-  const raw = Buffer.from(marshal(go.map(go.string), { work_item_id: id, status: wistatus.StatusReady }), 'utf8');
+  const raw = Buffer.from(encodeDocument({ work_item_id: id, status: wistatus.StatusReady }), 'utf8');
   finish(cli, raw, () => {
     cli.stdout.write(`ended the session of ${name}; it is ready again — claim it on any daemon with \`pf submit ${id}\`\n` +
       '  the previous holder is fenced (its secret no longer matches)\n');

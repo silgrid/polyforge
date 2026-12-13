@@ -8,22 +8,23 @@
 import { readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import type { Plan } from '../../../../../packages/workspace/src/index.ts';
-import { api, cli as wire, decode, marshal, type GoType, wistatus } from '../../../../../packages/contract/index.ts';
-import { WrappedError } from '@polyforge/kernel';
+import { api, cli as wire, decode, marshal, encodeDocument, OrderedObject, wistatus } from '../../../../../packages/contract/index.ts';
+import { GoRawJSON, WrappedError } from '@polyforge/kernel';
 import type { CliContext } from '../../kernel/context.ts';
 import { FlagSet, parseCommandArgs, StringList, type Ref } from '../../kernel/flag.ts';
-import { goQuote } from '@polyforge/pf-core/gostd';
+import { diagnosticString } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
-import { emit, finishAs, finishLine, itemList, MemorySearchHit, out, renderMemories } from '../../render/index.ts';
+import { emit, finishRead, finishLine, memoryHits, out, renderMemories } from '../../render/index.ts';
 import { errnoText } from '../../transport/uds.ts';
-import { laneResolver, LaneMissing, missingLanesText, readHostFacts, type FactsReader } from '../../shared/lanes.ts';
+import { laneResolver, type LaneMissing, missingLanesText, readHostFacts, type FactsReader } from '../../shared/lanes.ts';
+import { text, workItems } from '../../shared/response.ts';
 import { memoryShowWith } from '../../shared/memory.ts';
 import { checkPlacementProject, projectRequired, unboundProjectRequired } from '../../shared/placement.ts';
 import {
   cancel, memoryRedact, pageCursor, queue, queueFilter, mappedItems, readMemory, recall, recallCheck,
   recallProjectRequired, redactRefusal, remember, rememberCheck, rememberProjectRequired, type QueueInput,
 } from '@polyforge/workitem';
-import { markNeedsInteraction, MemoryPage, QueueDoc, QueueSummaryDoc, renderMemoryPage, renderWITable, summaryRow, type WIView } from './render.ts';
+import { markNeedsInteraction, renderMemoryPage, renderWITable, summaryRow, type WIView } from './render.ts';
 
 import { queueMissingLanes } from './lanes.ts';
 import type { OpContext } from '../../kernel/op.ts';
@@ -39,23 +40,10 @@ export async function queueItems(ctx: OpContext, plan: Plan, input: QueueInput, 
 export { markNeedsInteraction, renderMemoryPage, renderWITable, type WIView } from './render.ts';
 // the shared pieces the ops' callers render and check with (one copy: src/shared)
 export {
-  decodeMemoryMeta, memoryJSONWithContent, MemoryMetaView, memoryShowWith, memoryWriterLine, recallTypeFilter, renderMemoryShow,
+  decodeMemoryMeta, memoryJSONWithContent, type MemoryMetaView, memoryShowWith, memoryWriterLine, recallTypeFilter, renderMemoryShow,
 } from '../../shared/memory.ts';
-export { laneResolver, LaneMissing, missingLanes, missingLanesText, projectLaneSets, readDaemonFacts, type DaemonFacts, type FactsReader } from '../../shared/lanes.ts';
+export { laneResolver, type LaneMissing, missingLanes, missingLanesText, projectLaneSets, readDaemonFacts, type DaemonFacts, type FactsReader } from '../../shared/lanes.ts';
 export { projectRequired } from '../../shared/placement.ts';
-
-const WIList = itemList(wire.WIView);
-const HitList = itemList(MemorySearchHit);
-
-/** raw decoded as t with json.Unmarshal's outcome: undefined when it does not decode (a JSON null is the zero struct). */
-function decodeOr<T>(t: GoType<T>, raw: Uint8Array | null): T | undefined {
-  try {
-    const v = decode(t, raw ? Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength).toString('utf8') : '');
-    return v === null || v === undefined ? ({} as T) : v;
-  } catch {
-    return undefined;
-  }
-}
 
 const str = (fs: FlagSet, name: string): string => (fs.lookup(name)!.value as unknown as Ref<string>).value;
 const bool = (fs: FlagSet, name: string): boolean => (fs.lookup(name)!.value as unknown as Ref<boolean>).value;
@@ -156,9 +144,12 @@ const queueVerb: Verb = {
       return;
     }
     // the items segment; a summary row decodes into the same WIView (its content_facts mark it)
-    const l = decodeOr(WIList, raw);
-    if (l === undefined) return;
-    const items = l.items ?? [];
+    let items: WIView[];
+    try {
+      items = workItems(text(raw));
+    } catch {
+      return;
+    }
     const facts = cliFacts(cli);
     markNeedsInteraction(items, laneResolver(await facts(), plan));
     cli.stdout.write(`${items.length} work item(s)\n`);
@@ -177,12 +168,23 @@ async function renderMissingLanes(cli: CliContext, facts: FactsReader, m: Plan, 
 
 /** The merged --json document over items: each item whole, or with summary its summary row. */
 function queueDoc(items: WIView[], missing: LaneMissing[] | null, summary: boolean): string {
-  if (summary) {
-    const rows = items.map(summaryRow);
-    return marshal(QueueSummaryDoc, { items: rows, total: rows.length, lanes_missing: missing });
-  }
-  // Go appends into a nil slice: no rows is null, not []
-  return marshal(QueueDoc, { items: items.length > 0 ? items : null, total: items.length, lanes_missing: missing });
+  const rows = items.map(item => {
+    if (!summary) return new GoRawJSON(marshal(wire.WIView, item as wire.WIView));
+    const row = summaryRow(item);
+    const marks = encodeDocument(new OrderedObject([
+      ['acceptance_missing', row.acceptance_missing || undefined], ['analysis_missing', row.analysis_missing || undefined],
+      ['analysis_unconfirmed', row.analysis_unconfirmed || undefined], ['child_failed', row.child_failed || undefined],
+      ['blocker_parked', row.blocker_parked || undefined], ['cell', row.cell || undefined],
+    ]));
+    const base = marshal(api.WorkItemSummary, row);
+    return new GoRawJSON(marks === '{}' ? base : base.slice(0, -1) + ',' + marks.slice(1));
+  });
+  const lanes = missing?.map(row => new OrderedObject([
+    ['id', row.id], ['slug', row.slug || undefined], ['bundle', row.bundle], ['code', row.code],
+  ]));
+  return encodeDocument(new OrderedObject([
+    ['items', summary || rows.length ? rows : null], ['total', rows.length], ['lanes_missing', lanes?.length ? lanes : undefined],
+  ]));
 }
 
 /**
@@ -252,7 +254,7 @@ const cancelVerb: Verb = {
     if (args.length !== 1) throw new Error('cancel: expected exactly one work item id');
     cli.bindRef(args[0]!); // a <project>#<seq> names its Cell in a shared directory (polyforge#291)
     const raw = await cancel(await cli.opContext(), { id: args[0]! });
-    finishAs(cli, raw, api.WorkItem, (wi) => cli.stdout.write(`cancelled ${wi.slug ?? ''} (status ${wi.status ?? ''})\n`));
+    finishRead(cli, raw, source => decode(api.WorkItem, source), (wi) => cli.stdout.write(`cancelled ${wi.slug ?? ''} (status ${wi.status ?? ''})\n`));
   },
 };
 
@@ -292,10 +294,10 @@ const recallVerb: Verb = {
     }
     const raw = await recall(await cli.opContext(), input);
     if (browse) {
-      finishAs(cli, raw, MemoryPage, (p) => renderMemoryPage(cli.stdout, p));
+      finishRead(cli, raw, memoryHits, (p) => renderMemoryPage(cli.stdout, p));
       return;
     }
-    finishAs(cli, raw, HitList, (l) => {
+    finishRead(cli, raw, memoryHits, (l) => {
       const items = l.items ?? [];
       cli.stdout.write(`${items.length} hit(s)\n`);
       renderMemories(cli.stdout, items);
@@ -348,7 +350,7 @@ const rememberVerb: Verb = {
       project, type, content, title: str(fs, 'title'), visibility: str(fs, 'visibility'), tags: str(fs, 'tags'),
       workItem: str(fs, 'work-item'), related: str(fs, 'related'), idempotencyKey: str(fs, 'idempotency-key'),
     });
-    finishAs(cli, raw, api.Memory, (m) => {
+    finishRead(cli, raw, source => decode(api.Memory, source), (m) => {
       if ((m.id ?? '') !== '') cli.stdout.write(`stored ${m.id} (type ${m.type ?? ''}, visibility ${m.visibility ?? ''})\n`);
     });
   },
@@ -377,7 +379,7 @@ const memoryVerb: Verb = {
         return;
       }
       default:
-        throw new Error(`memory: unknown action ${goQuote(sub!)}`);
+        throw new Error(`memory: unknown action ${diagnosticString(sub!)}`);
     }
   },
 };

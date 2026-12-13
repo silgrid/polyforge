@@ -11,7 +11,7 @@
 import { ERROR_CODES } from '../../../../packages/contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import { GroupData, GroupMgmt, type Command } from './command.ts';
-import { trimSpace } from '@polyforge/pf-core/gostd';
+import { trimSpace } from '@polyforge/contract/host';
 
 type Env = Readonly<Record<string, string | undefined>>;
 

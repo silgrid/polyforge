@@ -9,23 +9,31 @@
 // /ParseTokens served spawn only. The ops taskList and taskShow are shared
 // with the station (F1 calls them directly).
 
-import { cli as cliT, decode, go, marshal, quote, type GoType } from '../../../../../packages/contract/index.ts';
+import { cli as cliT, decode, encodeDocument, marshal, quote } from '../../../../../packages/contract/index.ts';
 import { WrappedError } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { type FlagSet } from '../../kernel/flag.ts';
-import { formatDuration, goQuote, trimSpace } from '@polyforge/pf-core/gostd';
+import { diagnosticString } from '@polyforge/kernel';
+import { trimSpace } from '@polyforge/contract/host';
+import { durationText as formatDuration } from '../../kernel/duration.ts';
 import type { Op, RawJSON } from '../../kernel/op.ts';
-import { finish, finishAs, printTable } from '../../render/index.ts';
+import { finish, finishRead, printTable } from '../../render/index.ts';
 import { taskAnalysisWrite as analysisWriteRoute, taskCancel, taskListRoute, taskShowRoute, taskWorkItems } from '../../transport/daemon.ts';
 import { readValueOrStdin } from '../../shared/input.ts';
-import { formatRFC3339, isZeroTime, text, timeMs } from '../../shared/response.ts';
+import { formatRFC3339, isZeroTime, replyFields, text, timeMs } from '../../shared/response.ts';
 
 /** The GET /task/list answer. */
 interface TaskListDoc {
   tasks?: cliT.TaskTask[] | null;
 }
-const TaskListDoc: GoType<TaskListDoc> = go.struct<TaskListDoc>('cli.taskList', () => [go.field('tasks', go.slice(cliT.TaskTask))]);
+
+function taskPage(source: string): TaskListDoc {
+  const { tasks } = replyFields(source);
+  if (tasks == null) return {};
+  if (!Array.isArray(tasks)) throw new Error('json: cannot unmarshal ' + typeof tasks + ' into Go value of kind slice');
+  return { tasks: tasks.map(task => decode(cliT.TaskTask, encodeDocument(task))) };
+}
 
 /** The taskList op: the routed Cell's tasks (GET /task/list), raw. */
 export const taskList: Op<void, RawJSON> = async (ctx) => taskListRoute(ctx.engine);
@@ -70,7 +78,7 @@ export const taskVerb: Verb = {
         if (args.length !== 1) throw new Error('task queue takes flags only (--q <keyword>, --json)');
         return taskQueueVerb(cli, trimSpace(str(fs, 'q')));
     }
-    throw new Error(`task: unknown action ${goQuote(args[0]!)} (expected list|show|cancel|analysis-write|queue)`);
+    throw new Error(`task: unknown action ${diagnosticString(args[0]!)} (expected list|show|cancel|analysis-write|queue)`);
   },
 };
 
@@ -122,7 +130,7 @@ async function taskQueueVerb(cli: CliContext, q: string): Promise<void> {
     const items = doc.items ?? [];
     let b = q === ''
       ? `${items.length} work item(s): unfinished, and finished since ${doc.since ?? ''} (older: pf task queue --q <keyword>)\n`
-      : `${items.length} work item(s) finished before ${doc.since ?? ''} matching ${goQuote(q)}\n`;
+      : `${items.length} work item(s) finished before ${doc.since ?? ''} matching ${diagnosticString(q)}\n`;
     for (const w of items) {
       const found = w.foundational === true ? 'foundational' : w.foundational === false ? 'not foundational' : 'foundational unknown';
       const comps = w.components === null || w.components === undefined ? 'components unknown' : w.components.length === 0 ? 'no components' : w.components.join(', ');
@@ -147,7 +155,7 @@ async function taskListVerb(cli: CliContext): Promise<void> {
   const cells = await cli.candidateCells();
   if (cells !== null && cells.length > 1) return taskListAcrossCells(cli, cells);
   const raw = await taskList(await cli.opContext());
-  finishAs(cli, raw, TaskListDoc, (doc) => {
+  finishRead(cli, raw, taskPage, (doc) => {
     const now = cli.now();
     const rows = (doc.tasks ?? []).map((t) => [t.id ?? '', t.spec?.project ?? '', t.state ?? '', ageText(t.created_at, now)]);
     printTable(cli.stdout, ['ID', 'PROJECT', 'STATE', 'AGE'], rows);
@@ -166,7 +174,7 @@ async function taskListAcrossCells(cli: CliContext, cells: string[]): Promise<vo
     }
     let one: TaskListDoc;
     try {
-      one = decode(TaskListDoc, text(raw)) ?? {};
+      one = taskPage(text(raw));
     } catch (e) {
       throw new WrappedError(`task list: Cell ${profile}: `, e);
     }
@@ -195,7 +203,7 @@ const stuckCauses = new Set(['harness_silent', 'model_hung', 'tool_hung']);
 /** Go taskShow: one task's record and its report. */
 async function taskShowVerb(cli: CliContext, id: string): Promise<void> {
   const raw = await taskShow(await cli.opContext(), { id });
-  finishAs(cli, raw, cliT.TaskTask, (t) => {
+  finishRead(cli, raw, source => decode(cliT.TaskTask, source), (t) => {
     let b = `id: ${t.id ?? ''}\nproject: ${t.spec?.project ?? ''}\n`;
     b += `state: ${t.state ?? ''}\ncreated: ${formatRFC3339(t.created_at)}\n`;
     if (!isZeroTime(t.ended_at)) b += `ended: ${formatRFC3339(t.ended_at)}\n`;

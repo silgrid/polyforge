@@ -5,9 +5,9 @@
 // reduced to a safe charset.
 
 import { capsule } from '@polyforge/execution';
-import { parseRFC3339Nano, trimSpace } from '@polyforge/pf-core/gostd';
+import { trimSpace } from '@polyforge/contract/host';
 import { GoRawJSON } from '../../../../../packages/kernel/src/index.ts';
-import { decode, go, type api, type protocol } from '../../../../../packages/contract/index.ts';
+import type { api, protocol } from '../../../../../packages/contract/index.ts';
 import { leaseKeysText, leaseProjectionLine } from '../../shared/wi.ts';
 import { safeID, statusClass } from './decision.ts';
 
@@ -119,12 +119,6 @@ export function formatNotes(list: api.RunNotesList | undefined, failure: string)
   return b;
 }
 
-const OverrideBody = go.struct<{ step?: string; aspect?: string; value?: string; operator?: string }>('watcher.overrideBody', () => [
-  go.field('step', go.string),
-  go.field('aspect', go.string),
-  go.field('value', go.string),
-  go.field('operator', go.string),
-]);
 
 /** overrideEventSuffix: an overlay event's inline summary (polyforge#25) — operator, step, new value; "" for any other kind or an empty body. */
 export function overrideEventSuffix(e: protocol.EventEntry): string {
@@ -132,7 +126,16 @@ export function overrideEventSuffix(e: protocol.EventEntry): string {
   if (!(e.body instanceof GoRawJSON)) return '';
   let body: { step?: string; aspect?: string; value?: string; operator?: string };
   try {
-    body = decode(OverrideBody, e.body.text) ?? {};
+    const data = JSON.parse(e.body.text);
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return '';
+    body = {};
+    for (const [key, value] of Object.entries(data)) {
+      const field = key.toLowerCase();
+      if (field !== 'step' && field !== 'aspect' && field !== 'value' && field !== 'operator') continue;
+      if (value === null) continue;
+      if (typeof value !== 'string') return '';
+      body[field] = value;
+    }
   } catch {
     return '';
   }
@@ -143,10 +146,15 @@ export function overrideEventSuffix(e: protocol.EventEntry): string {
 
 /** The age of an RFC 3339 stamp at now in nanoseconds (0 for a future one); null for an empty or unparsable stamp. */
 function ageSince(ts: string, now: Date): bigint | null {
-  if (ts === '') return null;
-  const t = parseRFC3339Nano(ts);
-  if (t === null) return null;
-  const d = BigInt(now.getTime()) * 1_000_000n - t;
+  const match = /^(\d{4}-\d\d-\d\d)T(\d\d?):(\d\d):(\d\d)(?:[.,](\d+))?(?:Z|([+-])(\d\d):(\d\d))$/.exec(ts);
+  if (!match) return null;
+  const [, day, hour, minute, second, fraction = '', sign, zh = '0', zm = '0'] = match;
+  if (Number(hour) > 23 || Number(zh) > 24 || Number(zm) > 60) return null;
+  const instant = new Date(`${day}T${hour!.padStart(2, '0')}:${minute}:${second}Z`);
+  if (!Number.isFinite(instant.getTime()) || !instant.toISOString().startsWith(day!)) return null;
+  const offset = (Number(zh) * 60 + Number(zm)) * (sign === '-' ? -60_000 : 60_000);
+  const nanos = BigInt(fraction.slice(0, 9).padEnd(9, '0'));
+  const d = BigInt(now.getTime() - instant.getTime() + offset) * 1_000_000n - nanos;
   return d > 0n ? d : 0n;
 }
 

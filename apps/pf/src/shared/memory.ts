@@ -5,7 +5,8 @@
 // memoryJSONWithContent, the memory show header). `pf step` loads this on
 // every step's hot path: it imports only what the kernel already loaded.
 
-import { decode, go, quote, type GoType } from '../../../../packages/contract/index.ts';
+import { parseOrdered, quote } from '@polyforge/contract/host';
+import { rawMembers, replyString, replyCount } from './response.ts';
 import { WrappedError } from '@polyforge/kernel';
 import type { CliContext } from '../kernel/context.ts';
 import { FlagSet, parseCommandArgs, type Writer } from '../kernel/flag.ts';
@@ -27,18 +28,6 @@ export interface MemoryMetaView {
   updated_at?: string;
   content_len?: number | bigint;
 }
-export const MemoryMetaView: GoType<MemoryMetaView> = go.struct<MemoryMetaView>('cli.memoryMetaView', () => [
-  go.field('id', go.string),
-  go.field('type', go.string),
-  go.field('title', go.string),
-  go.field('owner_user_id', go.string),
-  go.field('owner_display_name', go.string),
-  go.field('writer_kind', go.ptr(go.string)),
-  go.field('writer_details', go.raw),
-  go.field('visibility', go.string),
-  go.field('updated_at', go.string),
-  go.field('content_len', go.int),
-]);
 
 const bytes = (raw: Uint8Array | null): string => (raw ? Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength).toString('utf8') : '');
 const rawText = (v: unknown): string => (v && typeof v === 'object' && 'text' in v ? String((v as { text: unknown }).text) : '');
@@ -47,7 +36,25 @@ const byteOrder = (a: string, b: string): number => Buffer.compare(Buffer.from(a
 /** decodeMemoryMeta: the show header's decode of the metadata (a body that is not one is a loud failure). */
 export function decodeMemoryMeta(meta: Uint8Array | null): MemoryMetaView {
   try {
-    return decode(MemoryMetaView, bytes(meta)) ?? {};
+    const view: MemoryMetaView = {};
+    for (const [key, raw] of Object.entries(rawMembers(bytes(meta)))) {
+      const field = key.toLowerCase();
+      switch (field) {
+        case 'writer_details': view.writer_details = raw; break;
+        case 'content_len':
+          if (raw.text !== 'null') {
+            if (!/^-?\d+$/.test(raw.text)) throw new Error('json: cannot unmarshal number into Go value of kind int');
+            view.content_len = replyCount(parseOrdered(raw.text));
+          }
+          break;
+        case 'writer_kind':
+          view.writer_kind = replyString(JSON.parse(raw.text)) ?? null;
+          break;
+        case 'id': case 'type': case 'title': case 'owner_user_id': case 'owner_display_name': case 'visibility': case 'updated_at':
+          if (raw.text !== 'null') view[field] = replyString(JSON.parse(raw.text));
+      }
+    }
+    return view;
   } catch (e) {
     throw new WrappedError('memory show: metadata decode: ', e);
   }
@@ -63,7 +70,7 @@ export function memoryWriterLine(kind: string | null | undefined, details: unkno
   if (kind === null || kind === undefined) return '-';
   let d: Record<string, unknown> | null;
   try {
-    d = decode(go.map(go.raw), rawText(details)) as Record<string, unknown> | null;
+    d = rawMembers(rawText(details));
   } catch {
     return kind;
   }
@@ -73,7 +80,7 @@ export function memoryWriterLine(kind: string | null | undefined, details: unkno
     const text = rawText(d[k]);
     let v: unknown;
     try {
-      v = decode(go.any, text);
+      v = JSON.parse(text);
     } catch {
       parts.push(k + '=' + text);
       continue;

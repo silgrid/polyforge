@@ -4,13 +4,15 @@ import type { CreateWorkItemRequest } from '@polyforge/hub';
 import { CreateWorkItemRequest as CreateWorkItemRequestType } from '@polyforge/hub';
 import { candidates, HostFileName, type CwdCandidate } from '@polyforge/hub';
 import { GoRawJSON } from '@polyforge/kernel';
-import { cli as clic, decode, go, marshal, type GoType, wistatus } from '@polyforge/contract/host';
+import { cli as clic, decode, encodeDocument, OrderedObject, wistatus } from '@polyforge/contract/host';
 import { WrappedError } from '@polyforge/kernel';
 import { SuggestLaneAttr, SuggestLaneValue, trimSpace } from '@polyforge/contract/host';
 import type { CliContext } from '../../kernel/context.ts';
-import { goQuote, KVList, OptString, parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
+import { diagnosticString } from '@polyforge/kernel';
+import { KVList, OptString, parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
 import type { OpContext, RawJSON } from '../../kernel/op.ts';
-import { finishAs } from '../../render/index.ts';
+import { finishRead } from '../../render/index.ts';
+import { rawMembers } from '../../shared/response.ts';
 import { readStdin, readValueOrStdin } from '../../shared/input.ts';
 import { checkPlacementProject, unboundProjectRequired } from '../../shared/placement.ts';
 import { analysisEnqueue, cutoffMilestone, fileCreate, fileToReady } from '@polyforge/workitem';
@@ -90,7 +92,7 @@ function setKey(o: Record<string, unknown>, k: string, v: unknown): void {
 /** Go parseAttrValue: the JSON value when the text parses, else the text as a string. */
 function parseAttrValue(v: string): unknown {
   try {
-    return decode(go.any, v);
+    return JSON.parse(v);
   } catch {
     return v;
   }
@@ -118,14 +120,14 @@ function overlaps(a: readonly string[], b: readonly string[]): boolean {
 export function attrsFromFlags(attrs: readonly { key: string; value: string }[]): Record<string, unknown> {
   const segsOf = attrs.map((kv) => {
     const segs = kv.key.split('.');
-    for (const seg of segs) if (seg === '') throw new Error(`--attr ${kv.key}: ${goQuote(kv.key)} is not an attrs path (empty segment)`);
+    for (const seg of segs) if (seg === '') throw new Error(`--attr ${kv.key}: ${diagnosticString(kv.key)} is not an attrs path (empty segment)`);
     return segs;
   });
   for (let i = 0; i < segsOf.length; i++) {
     for (let j = i + 1; j < segsOf.length; j++) {
-      if (sameSegments(segsOf[i]!, segsOf[j]!)) throw new Error(`--attr ${attrs[i]!.key}: the path ${goQuote(attrs[i]!.key)} is assigned twice`);
+      if (sameSegments(segsOf[i]!, segsOf[j]!)) throw new Error(`--attr ${attrs[i]!.key}: the path ${diagnosticString(attrs[i]!.key)} is assigned twice`);
       if (overlaps(segsOf[i]!, segsOf[j]!)) {
-        throw new Error(`--attr ${attrs[i]!.key}: the path ${goQuote(attrs[i]!.key)} is assigned beside its sub-path ${goQuote(attrs[j]!.key)} — a parent and its sub-path cannot both be assigned`);
+        throw new Error(`--attr ${attrs[i]!.key}: the path ${diagnosticString(attrs[i]!.key)} is assigned beside its sub-path ${diagnosticString(attrs[j]!.key)} — a parent and its sub-path cannot both be assigned`);
       }
     }
   }
@@ -156,16 +158,6 @@ export function carrierAdvisory(bundle: string, lane: Awaited<ReturnType<typeof 
   if (lane === null || lane.steps.length === 0 || !lane.requiresAcceptance()) return '';
   return `file create: bundle steps: ${bundle} = ${lane.steps.map((s) => s.id).join(' -> ')}; every acceptance criterion must name the step that carries it, written as <criterion> — carried by <step id>\n`;
 }
-
-interface AnalysisNote {
-  analysis: { state: string; task_id?: string; detail?: string };
-}
-const AnalysisNote: GoType<AnalysisNote> = go.struct('cli.analysisNote', () => [
-  go.field(
-    'analysis',
-    go.struct('cli.analysisNoteBody', () => [go.field('state', go.string), go.field('task_id', go.string, 'omitempty'), go.field('detail', go.string, 'omitempty')]),
-  ),
-]);
 
 /**
  * The preparation of a ticket just bound to a lane: on a lane that requires acceptance the routed Cell's station
@@ -201,7 +193,10 @@ export async function scheduleAnalysisNotice(cli: CliContext, ctx: OpContext, re
       if (detail === '') detail = 'the daemon refused';
       cli.stderr.write(`${verb}: 未安排分析：${detail}\n`);
   }
-  if (cli.json) cli.stderr.write(marshal(AnalysisNote, { analysis: { state: r.state, task_id: r.taskID, detail } }) + '\n');
+  if (cli.json) {
+    const analysis = new OrderedObject([['state', r.state], ['task_id', r.taskID || undefined], ['detail', detail || undefined]]);
+    cli.stderr.write(encodeDocument({ analysis }) + '\n');
+  }
 }
 
 /** What the station's decision over a ticket's own analysis came to, in words. */
@@ -218,16 +213,11 @@ function decidedText(outcome: string): string {
   }
 }
 
-/** The create body --stdin reads: CreateWorkItemRequest plus the removed repo_inventory_base (refused, never dropped). */
-type StdinCreate = CreateWorkItemRequest & { repo_inventory_base?: unknown };
-const StdinCreate: GoType<StdinCreate> = go.struct('cli.stdinCreate', () => [...CreateWorkItemRequestType.fields!(), go.field('repo_inventory_base', go.raw)]);
-
-const IDDoc: GoType<{ id?: string; status?: string }> = go.struct('cli.idDoc', () => [go.field('id', go.string), go.field('status', go.string)]);
-
 /** The created work item's id, decoded from the answer itself (--json runs no human renderer). */
 function createdID(raw: RawJSON): { id: string; status: string } {
   try {
-    const d = decode(IDDoc, raw.toString('utf8'));
+    const d = JSON.parse(raw.toString('utf8'));
+    if ([d?.id, d?.status].some(value => value != null && typeof value !== 'string')) return { id: '', status: '' };
     return { id: d?.id ?? '', status: d?.status ?? '' };
   } catch {
     return { id: '', status: '' };
@@ -269,23 +259,24 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
     const kind = i < 0 ? '' : r.slice(0, i);
     const from = i < 0 ? '' : trimSpace(r.slice(i + 1));
     if (!(wistatus.DependencyKinds as readonly string[]).includes(kind) || from === '') {
-      throw new Error(`file create: --relation ${goQuote(r)} is not KIND:ID with KIND one of ${wistatus.DependencyKinds.join(', ')}`);
+      throw new Error(`file create: --relation ${diagnosticString(r)} is not KIND:ID with KIND one of ${wistatus.DependencyKinds.join(', ')}`);
     }
     return { kind, from };
   });
 
   let req: CreateWorkItemRequest = {};
   if (useStdin.value) {
-    let body: StdinCreate | undefined;
+    let b = '';
     try {
-      body = decode(StdinCreate, readStdin(cli).toString('utf8'));
+      const source = readStdin(cli).toString('utf8');
+      req = decode(CreateWorkItemRequestType, source) ?? {};
+      for (const [key, value] of Object.entries(rawMembers(source))) {
+        if (key.toLowerCase() === 'repo_inventory_base') b = trimSpace(value.text);
+      }
     } catch (e) {
       throw new WrappedError('stdin JSON: ', e);
     }
-    const { repo_inventory_base: base, ...fields } = body ?? {};
-    const b = base instanceof GoRawJSON ? trimSpace(base.text) : '';
     if (b !== '' && b !== 'null' && b !== '[]') throw new Error("stdin JSON: repo_inventory_base is not supported; omit it (the work machine clones each repo's default branch)");
-    req = fields;
   }
   const butler = isButler(cli.env);
   if ((ready.value || idem.value !== '') && !butler) throw new Error('file create: --ready and --idem are the butler\'s (PF_ACTOR=butler)');
@@ -312,7 +303,7 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
     if (req.repo_inventory instanceof GoRawJSON && req.repo_inventory.text.length > 0) {
       throw new Error('file create: --repo cannot be combined with a --stdin body that carries repo_inventory; declare the repos in one place');
     }
-    req.repo_inventory = new GoRawJSON(marshal(go.any, repos.items.map((name) => ({ name }))));
+    req.repo_inventory = new GoRawJSON(encodeDocument(repos.items.map((name) => ({ name }))));
   }
   // --after rides the create body: AIHub writes the edges inside the create transaction
   if (after.items.length > 0) req.after = [...(req.after ?? []), ...after.items];
@@ -337,7 +328,7 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
     }
   }
   const raw = await fileCreate(ctx, { req, afterCutoff: true });
-  finishAs(cli, raw, clic.WIView, (wi) => {
+  finishRead(cli, raw, source => decode(clic.WIView, source), (wi) => {
     cli.stdout.write('\n');
     renderWIDetail(cli.stdout, wi);
   });
