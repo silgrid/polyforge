@@ -3,20 +3,19 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import { request } from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
-import type { AddressInfo } from 'node:net';
+import { idleAdapter, settingsRequests } from './settings-requests.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { Adapter } from '../../session/src/adapters/types.ts';
+import { PfError } from '@polyforge/kernel';
+import { createClientState } from '../src/client-state.ts';
 import { readConfig } from '../src/config.ts';
 import { createStation } from '../../../apps/station/src/station.ts';
 
 const password = 'fixture only';
 const path = '/api/client-state';
-const idle: Adapter = { available: async () => false, start: async () => { throw new Error('No runtime in this test.'); } };
 type Reply = { status: number; body: Record<string, any> };
 
 async function directories(t: TestContext) {
@@ -28,42 +27,39 @@ async function directories(t: TestContext) {
   return { workspace, state, file: join(state, 'client-state.json') };
 }
 
-async function serve(t: TestContext, { workspace, state }: { workspace: string; state: string }, origin = 'https://station.test') {
-  const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_STATE: state, PF_STATION_WORKSPACE: workspace });
-  const station = createStation(config, { pi: idle, claude: idle });
+async function serve(t: TestContext, { workspace, state }: { workspace: string; state: string }) {
+  const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: 'http://127.0.0.1', PF_STATION_STATE: state, PF_STATION_WORKSPACE: workspace });
+  const station = createStation(config, { pi: idleAdapter, claude: idleAdapter });
   station.server.listen(0, '127.0.0.1');
   await once(station.server, 'listening');
   let closed = false;
   const close = async () => { if (!closed) { closed = true; await station.close(); } };
   t.after(close);
-  const port = (station.server.address() as AddressInfo).port;
-  const host = new URL(origin).host;
-  let cookie = '';
-  const send = (target: string, { method = 'GET', body, headers = {} }: { method?: string; body?: unknown; headers?: Record<string, string> } = {}) =>
-    new Promise<Reply>((resolve, reject) => {
-      const text = body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body);
-      const req = request({ hostname: '127.0.0.1', port, path: target, method, headers: {
-        host, origin, 'sec-fetch-site': 'same-origin', ...(cookie ? { cookie } : {}),
-        ...(text === undefined ? {} : { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(text)) }), ...headers,
-      } }, res => {
-        let data = '';
-        cookie = res.headers['set-cookie']?.[0].split(';')[0] ?? cookie;
-        res.setEncoding('utf8').on('data', chunk => { data += chunk; });
-        res.on('error', reject);
-        res.on('end', () => {
-          try { resolve({ status: res.statusCode!, body: JSON.parse(data) }); }
-          catch (error) { reject(error); }
-        });
-      });
-      req.on('error', reject);
-      req.end(text);
-    });
+  const request = settingsRequests(config.origin, station.server.address());
+  async function send(target: string, { method = 'GET', body, headers = {} }: {
+    method?: string; body?: unknown; headers?: Record<string, string>;
+  } = {}): Promise<Reply> {
+    const { status, value } = await request(target, body, { method, headers: { 'sec-fetch-site': 'same-origin', ...headers } });
+    return { status, body: value };
+  }
   const login = async () => assert.equal((await send('/api/web-auth', { method: 'POST', body: { password } })).status, 200);
   const patch = (body: unknown, headers?: Record<string, string>) => send(path, { method: 'PATCH', body, headers });
   return { send, login, patch, close };
 }
 
 const deep = (levels: number): unknown => levels ? [deep(levels - 1)] : 'leaf';
+
+test('client state refuses malformed patches with the original page status and detail before touching disk', async t => {
+  const { state, file } = await directories(t);
+  const service = createClientState(state);
+  assert.throws(() => service.write({ 'bad key': 1 }), (error: unknown) => {
+    assert.ok(error instanceof PfError);
+    assert.equal(error.httpStatus, 400);
+    assert.equal(error.detail, '界面状态的键名无效。');
+    return true;
+  });
+  await assert.rejects(stat(file), { code: 'ENOENT' });
+});
 
 test('client state requires login, merges by key, and survives a service restart', async t => {
   const dirs = await directories(t);
@@ -97,8 +93,7 @@ test('client state requires login, merges by key, and survives a service restart
 
 test('client state writes go through same-origin and write admission checks', async t => {
   const dirs = await directories(t);
-  const maintenanceOrigin = 'http://127.0.0.1:30143';
-  const app = await serve(t, dirs, maintenanceOrigin);
+  const app = await serve(t, dirs);
   await app.login();
   assert.equal((await app.patch({ theme: 'dark' })).status, 200);
   assert.equal((await app.patch({ theme: 'light' }, { origin: 'https://elsewhere.test' })).status, 403);

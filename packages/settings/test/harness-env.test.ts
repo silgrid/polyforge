@@ -5,8 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { createClaudeAdapter } from '../../session/src/adapters/claude.ts';
-import { pi } from '../../session/src/adapters/pi.ts';
+import { idleAdapter } from './settings-requests.ts';
 import { readConfig } from '../src/config.ts';
 import { createHarnessEnv, piVariables } from '../src/harness-env.ts';
 import { HttpError } from '../../../apps/station/src/http.ts';
@@ -238,7 +237,7 @@ test('the station route needs the host login, takes no query, and only a reveal 
   const password = 'synthetic workstation password';
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: 'http://127.0.0.1',
     PF_STATION_STATE: fx.state, PF_STATION_WORKSPACE: fx.workspace });
-  const station = createStation(config, { pi, claude: createClaudeAdapter(() => undefined) });
+  const station = createStation(config, { pi: idleAdapter, claude: idleAdapter });
   station.server.listen(0, '127.0.0.1');
   t.after(() => station.close());
   await once(station.server, 'listening');

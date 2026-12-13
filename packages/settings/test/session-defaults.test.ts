@@ -2,8 +2,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import { request } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { settingsRequests } from './settings-requests.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -13,13 +12,12 @@ import type { Catalog, CatalogModel, HarnessPicks } from '../../contract/src/ind
 import { claude } from '../../session/src/adapters/fixtures/claude-adapter.ts';
 import { pi } from '../../session/src/adapters/pi.ts';
 import { readConfig } from '../src/config.ts';
-import type { Adapter } from '../../session/src/adapters/types.ts';
 import { createSessionDefaults } from '../src/session-defaults.ts';
 import { createStation } from '../../../apps/station/src/station.ts';
 import { SESSION_RULES } from '../../session/src/adapters/session-rules.ts';
 
 const defaultsPath = '/api/settings/session-defaults';
-const origin = 'https://station.test';
+type Adapter = Parameters<typeof createSessionDefaults>[0]['adapters']['pi'];
 const noop = () => {};
 
 async function eventually<T>(read: () => Promise<T>, matches: (value: T) => boolean): Promise<T> {
@@ -44,7 +42,7 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
     PF_STATION_CLAUDE_FIXTURE_DYNAMIC_CATALOG: '1',
   };
   const before = new Map(Object.keys(env).map(key => [key, process.env[key]]));
-  const config = () => readConfig({ PF_STATION_PASSWORD: 'fixture only', PF_STATION_ORIGIN: origin, PF_STATION_STATE: state,
+  const config = () => readConfig({ PF_STATION_PASSWORD: 'fixture only', PF_STATION_ORIGIN: 'http://127.0.0.1', PF_STATION_STATE: state,
     PF_STATION_WORKSPACE: workspace });
   const stations: ReturnType<typeof createStation>[] = [];
   t.after(async () => {
@@ -76,32 +74,16 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
 
   let managedModel: CatalogModel | undefined;
   async function serve() {
-    const station = createStation(config(), { pi: { ...pi, async catalog(cwd) {
+    const stationConfig = config();
+    const station = createStation(stationConfig, { pi: { ...pi, async catalog(cwd) {
       const catalog = await pi.catalog?.(cwd);
       return catalog && managedModel ? { models: [...catalog.models, managedModel], defaultModel: managedModel } : catalog ?? null;
     } }, claude });
     stations.push(station);
     station.server.listen(0, '127.0.0.1');
     await once(station.server, 'listening');
-    let cookie: string | undefined;
-    const send = (path: string, input?: unknown, sourceOrigin = origin) => new Promise<{ status: number; value: Record<string, any> }>((resolve, reject) => {
-      const body = input === undefined ? undefined : JSON.stringify(input);
-      const req = request({ hostname: '127.0.0.1', port: (station.server.address() as AddressInfo).port, path,
-        method: body === undefined ? 'GET' : 'POST', headers: { host: 'station.test', origin: sourceOrigin,
-          ...(cookie ? { cookie } : {}), ...(body ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } : {}) },
-      }, res => {
-        let data = '';
-        cookie = res.headers['set-cookie']?.[0].split(';')[0] ?? cookie;
-        res.setEncoding('utf8').on('data', chunk => { data += chunk; });
-        res.on('error', reject);
-        res.on('end', () => {
-          try { resolve({ status: res.statusCode!, value: JSON.parse(data) }); }
-          catch (error) { reject(error); }
-        });
-      });
-      req.on('error', reject);
-      req.end(body);
-    });
+    const request = settingsRequests(stationConfig.origin, station.server.address());
+    const send = (path: string, input?: unknown, origin?: string) => request(path, input, origin ? { headers: { origin } } : {});
     assert.equal((await send(defaultsPath)).status, 401);
     assert.equal((await send('/api/settings')).status, 401);
     assert.equal((await send('/api/web-auth', { password: 'fixture only' })).status, 200);

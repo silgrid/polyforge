@@ -5,15 +5,12 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { request } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { idleAdapter, settingsRequests } from './settings-requests.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import type { Catalog } from '../../contract/src/index.ts';
-import { claude } from '../../session/src/adapters/fixtures/claude-adapter.ts';
 import { readConfig } from '../src/config.ts';
-import type { Adapter } from '../../session/src/adapters/types.ts';
 import { createPiExtensions } from '../../session/src/pi-extensions.ts';
 import { createSubagentSettings, resolvePiModel } from '../src/subagent-settings.ts';
 import { createStation } from '../../../apps/station/src/station.ts';
@@ -191,9 +188,10 @@ test('the station serves /api/settings/subagents behind the session login', asyn
   const pfStation = settingsStation(workspace, join(root, 'config'));
   const home = process.env.HOME;
   process.env.HOME = join(root, 'home');
-  const pi: Adapter = { start: async () => assert.fail('no session starts'), available: async () => true, catalog: async () => catalog };
-  const station = createStation({ ...readConfig({ PF_STATION_PASSWORD: 'fixture only', PF_STATION_ORIGIN: 'https://station.test',
-    PF_STATION_STATE: state, PF_STATION_WORKSPACE: workspace, PF_STATION_PF: pf }), pfCalls: pfStation.pf }, { pi, claude });
+  const pi = { ...idleAdapter, available: async () => true, catalog: async () => catalog };
+  const config = readConfig({ PF_STATION_PASSWORD: 'fixture only', PF_STATION_ORIGIN: 'http://127.0.0.1',
+    PF_STATION_STATE: state, PF_STATION_WORKSPACE: workspace, PF_STATION_PF: pf });
+  const station = createStation({ ...config, pfCalls: pfStation.pf }, { pi, claude: idleAdapter });
   t.after(async () => {
     await station.close();
     if (home === undefined) delete process.env.HOME;
@@ -202,20 +200,7 @@ test('the station serves /api/settings/subagents behind the session login', asyn
   });
   station.server.listen(0, '127.0.0.1');
   await once(station.server, 'listening');
-  let cookie: string | undefined;
-  const send = (path: string, input?: unknown) => new Promise<{ status: number; value: Record<string, any> }>((resolve, reject) => {
-    const body = input === undefined ? undefined : JSON.stringify(input);
-    const req = request({ hostname: '127.0.0.1', port: (station.server.address() as AddressInfo).port, path, method: body === undefined ? 'GET' : 'POST',
-      headers: { host: 'station.test', origin: 'https://station.test', ...(cookie ? { cookie } : {}),
-        ...(body ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } : {}) } }, res => {
-      let data = '';
-      cookie = res.headers['set-cookie']?.[0].split(';')[0] ?? cookie;
-      res.setEncoding('utf8').on('data', chunk => { data += chunk; });
-      res.on('end', () => { try { resolve({ status: res.statusCode!, value: JSON.parse(data) }); } catch (error) { reject(error); } });
-    });
-    req.on('error', reject);
-    req.end(body);
-  });
+  const send = settingsRequests(config.origin, station.server.address());
   assert.equal((await send('/api/settings/subagents')).status, 401);
   assert.equal((await send('/api/web-auth', { password: 'fixture only' })).status, 200);
   const read = await send('/api/settings/subagents');

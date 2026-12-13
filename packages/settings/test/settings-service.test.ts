@@ -515,7 +515,7 @@ test('adds a just-removed Cell again under the same name; a listed Cell of that 
   await assert.rejects(service.write({ ...newCell, id: 'third' }, verify), { status: 409, message: /已在注册表中/ });
 });
 
-test('a write whose request ends while its pf write waits for a slot writes nothing (B9)', async context => {
+test('a write whose request ends while its pf write waits for a slot writes nothing', async context => {
   const { cwd, configDir, service, trace, station } = await setup(context);
   await service.write(newCell, verify);
   const file = join(configDir, 'cli-second.toml');

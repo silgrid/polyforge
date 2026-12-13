@@ -1007,17 +1007,13 @@ deep	packages/settings/src/model-connections.ts	packages/session/src/harnesses.t
 deep	packages/settings/src/session-defaults.ts	packages/session/src/access/index.ts
 deep	packages/settings/src/session-defaults.ts	packages/session/src/adapters/types.ts
 deep	packages/settings/src/session-defaults.ts	packages/session/src/permissions.ts
-deep	packages/settings/src/session-defaults.ts	packages/session/src/store.ts
 deep	packages/settings/src/settings-service.ts	packages/execution/src/engine-state.ts
 deep	packages/settings/src/settings-service.ts	packages/hub/src/cells.ts
 deep	packages/settings/src/settings-service.ts	packages/hub/src/host-aihub.ts
 deep	packages/settings/src/settings-service.ts	packages/session/src/adapters/pi-options.ts
-deep	packages/settings/src/settings-service.ts	packages/workspace/src/data-scope.ts
 deep	packages/settings/src/subagent-settings.ts	packages/hub/src/cells.ts
 deep	packages/settings/src/subagent-settings.ts	packages/session/src/pi-extensions/subagents/settings.ts
-deep	packages/settings/src/subagent-settings.ts	packages/session/src/store.ts
 deep	packages/settings/src/subagent-settings.ts	packages/session/src/subagent-types.ts
-deep	packages/settings/test/client-state.test.ts	packages/session/src/adapters/types.ts
 deep	packages/settings/test/config-compose-xval.test.ts	packages/contract/scripts/gen-contract.ts
 deep	packages/settings/test/config-compose-xval.test.ts	packages/execution/src/capsule/overrides.ts
 deep	packages/settings/test/config-compose-xval.test.ts	packages/pf-core/src/workflow/index.ts
@@ -1030,8 +1026,6 @@ deep	packages/settings/test/config-load.test.ts	packages/pf-core/src/gostd/durat
 deep	packages/settings/test/config-xval.test.ts	packages/contract/scripts/gen-contract.ts
 deep	packages/settings/test/config-xval.test.ts	packages/pf-core/src/gostd/text.ts
 deep	packages/settings/test/config-xval.test.ts	packages/workspace/src/config/wsyaml.ts
-deep	packages/settings/test/harness-env.test.ts	packages/session/src/adapters/claude.ts
-deep	packages/settings/test/harness-env.test.ts	packages/session/src/adapters/pi.ts
 deep	packages/settings/test/model-connections.test.ts	packages/session/src/access/index.ts
 deep	packages/settings/test/model-connections.test.ts	packages/session/src/adapters/claude.ts
 deep	packages/settings/test/model-connections.test.ts	packages/session/src/adapters/pi.ts
@@ -1040,9 +1034,6 @@ deep	packages/settings/test/session-defaults.test.ts	packages/session/src/access
 deep	packages/settings/test/session-defaults.test.ts	packages/session/src/adapters/fixtures/claude-adapter.ts
 deep	packages/settings/test/session-defaults.test.ts	packages/session/src/adapters/pi.ts
 deep	packages/settings/test/session-defaults.test.ts	packages/session/src/adapters/session-rules.ts
-deep	packages/settings/test/session-defaults.test.ts	packages/session/src/adapters/types.ts
-deep	packages/settings/test/subagent-settings.test.ts	packages/session/src/adapters/fixtures/claude-adapter.ts
-deep	packages/settings/test/subagent-settings.test.ts	packages/session/src/adapters/types.ts
 deep	packages/settings/test/subagent-settings.test.ts	packages/session/src/pi-extensions.ts
 deep	packages/workitem/src/jobs/sessionclaim.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/workitem/src/jobs/sessionclaim.ts	packages/pf-core/src/workflow/index.ts
@@ -1708,9 +1699,7 @@ edge	session	packages/session/test/workflow-author.test.ts	apps	apps/station/src
 edge	session	packages/session/test/workflow-author.test.ts	apps	apps/station/src/workflows.ts
 edge	session	packages/session/test/workflow-author.test.ts	apps	apps/station/test/data-routes.ts
 edge	session	packages/session/test/workflow-author.test.ts	apps	apps/station/test/station-fake.ts
-edge	settings	packages/settings/src/claude-subagent-settings.ts	apps	apps/station/src/http.ts
 edge	settings	packages/settings/src/claude-subagent-settings.ts	session	packages/session/src/adapters/claude-subagents.ts
-edge	settings	packages/settings/src/client-state.ts	apps	apps/station/src/http.ts
 edge	settings	packages/settings/src/config/compose.ts	execution	packages/execution/src/capsule/overrides.ts
 edge	settings	packages/settings/src/config/compose.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	settings	packages/settings/src/config/compose.ts	workflow	packages/pf-core/src/workflow/index.ts
@@ -1752,7 +1741,6 @@ edge	settings	packages/settings/src/session-defaults.ts	apps	apps/station/src/ht
 edge	settings	packages/settings/src/session-defaults.ts	session	packages/session/src/access/index.ts
 edge	settings	packages/settings/src/session-defaults.ts	session	packages/session/src/adapters/types.ts
 edge	settings	packages/settings/src/session-defaults.ts	session	packages/session/src/permissions.ts
-edge	settings	packages/settings/src/session-defaults.ts	session	packages/session/src/store.ts
 edge	settings	packages/settings/src/settings-service.ts	apps	apps/pf/src/kernel/index.ts
 edge	settings	packages/settings/src/settings-service.ts	apps	apps/pf/src/verbs/config/index.ts
 edge	settings	packages/settings/src/settings-service.ts	apps	apps/pf/src/verbs/workflows/index.ts
@@ -1761,14 +1749,11 @@ edge	settings	packages/settings/src/settings-service.ts	execution	packages/execu
 edge	settings	packages/settings/src/settings-service.ts	hub	packages/hub/src/cells.ts
 edge	settings	packages/settings/src/settings-service.ts	hub	packages/hub/src/host-aihub.ts
 edge	settings	packages/settings/src/settings-service.ts	session	packages/session/src/adapters/pi-options.ts
-edge	settings	packages/settings/src/settings-service.ts	workspace	packages/workspace/src/data-scope.ts
 edge	settings	packages/settings/src/subagent-settings.ts	apps	apps/station/src/http.ts
 edge	settings	packages/settings/src/subagent-settings.ts	hub	packages/hub/src/cells.ts
 edge	settings	packages/settings/src/subagent-settings.ts	session	packages/session/src/pi-extensions/subagents/settings.ts
-edge	settings	packages/settings/src/subagent-settings.ts	session	packages/session/src/store.ts
 edge	settings	packages/settings/src/subagent-settings.ts	session	packages/session/src/subagent-types.ts
 edge	settings	packages/settings/test/client-state.test.ts	apps	apps/station/src/station.ts
-edge	settings	packages/settings/test/client-state.test.ts	session	packages/session/src/adapters/types.ts
 edge	settings	packages/settings/test/config-compose-xval.test.ts	execution	packages/execution/src/capsule/overrides.ts
 edge	settings	packages/settings/test/config-compose-xval.test.ts	workflow	packages/pf-core/src/workflow/index.ts
 edge	settings	packages/settings/test/config-compose-xval.test.ts	workspace	packages/workspace/src/config/wsyaml.ts
@@ -1780,8 +1765,6 @@ edge	settings	packages/settings/test/config-xval.test.ts	gostd	packages/pf-core/
 edge	settings	packages/settings/test/config-xval.test.ts	workspace	packages/workspace/src/config/wsyaml.ts
 edge	settings	packages/settings/test/harness-env.test.ts	apps	apps/station/src/http.ts
 edge	settings	packages/settings/test/harness-env.test.ts	apps	apps/station/src/station.ts
-edge	settings	packages/settings/test/harness-env.test.ts	session	packages/session/src/adapters/claude.ts
-edge	settings	packages/settings/test/harness-env.test.ts	session	packages/session/src/adapters/pi.ts
 edge	settings	packages/settings/test/model-connections.test.ts	apps	apps/station/src/http.ts
 edge	settings	packages/settings/test/model-connections.test.ts	apps	apps/station/src/station.ts
 edge	settings	packages/settings/test/model-connections.test.ts	session	packages/session/src/access/index.ts
@@ -1793,12 +1776,9 @@ edge	settings	packages/settings/test/session-defaults.test.ts	session	packages/s
 edge	settings	packages/settings/test/session-defaults.test.ts	session	packages/session/src/adapters/fixtures/claude-adapter.ts
 edge	settings	packages/settings/test/session-defaults.test.ts	session	packages/session/src/adapters/pi.ts
 edge	settings	packages/settings/test/session-defaults.test.ts	session	packages/session/src/adapters/session-rules.ts
-edge	settings	packages/settings/test/session-defaults.test.ts	session	packages/session/src/adapters/types.ts
 edge	settings	packages/settings/test/settings-service.test.ts	apps	apps/pf/src/kernel/index.ts
 edge	settings	packages/settings/test/settings-station.ts	apps	apps/station/test/station-fake.ts
 edge	settings	packages/settings/test/subagent-settings.test.ts	apps	apps/station/src/station.ts
-edge	settings	packages/settings/test/subagent-settings.test.ts	session	packages/session/src/adapters/fixtures/claude-adapter.ts
-edge	settings	packages/settings/test/subagent-settings.test.ts	session	packages/session/src/adapters/types.ts
 edge	settings	packages/settings/test/subagent-settings.test.ts	session	packages/session/src/pi-extensions.ts
 edge	workflow	internal/common/workflow/analysis.go	apps	internal/common/api/
 edge	workflow	internal/common/workflow/load.go	apps	internal/common/harness/
@@ -2045,10 +2025,7 @@ http	packages/session/test/runtime-spawn/claude-access.native.test.ts	node:http
 http	packages/session/test/session-commands.test.ts	node:http
 http	packages/session/test/subagent-types.test.ts	node:http
 http	packages/session/test/workflow-author.test.ts	node:http
-http	packages/settings/test/client-state.test.ts	node:http
 http	packages/settings/test/model-connections.test.ts	node:http
-http	packages/settings/test/session-defaults.test.ts	node:http
-http	packages/settings/test/subagent-settings.test.ts	node:http
 http	packages/workspace/src/workspace-index.ts	node:http
 http	packages/workspace/test/workspaces.test.ts	node:http
 name	apps/desktop/test/aihub-dashboard.spec.ts	"'a key scoped to one project reads that one, and says so (A3)'"
@@ -2520,7 +2497,6 @@ name	packages/session/test/workflow-author.test.ts	"'deleting a workflow-author 
 name	packages/settings/test/config-edit.test.ts	"'key model: classes and schemas (w74, w159, w51, w473)'"
 name	packages/settings/test/config-edit.test.ts	"'summarize.* are unknown keys (the summarize lane is cut, dev.30 D4)'"
 name	packages/settings/test/config-load.test.ts	"'a [summarize] table is accepted and ignored (the summarize lane is cut, dev.30 D4): its values are never read'"
-name	packages/settings/test/settings-service.test.ts	"'a write whose request ends while its pf write waits for a slot writes nothing (B9)'"
 name	packages/workitem/test/dashboard.test.ts	"'B10: a Row carries reporter and assignee; a job a host reports carries its live summary, one on a silent machine says so'"
 name	packages/workitem/test/dashboard.test.ts	"'B5: the queue wait is the nearest-rank p50 and p95 of now − updated_at over the executable queued work items'"
 name	packages/workitem/test/dashboard.test.ts	"'B6: an AIHub before dev.31 does not echo mine: 只看我的 says it is too old and shows nothing; 运维视角 still reads'"

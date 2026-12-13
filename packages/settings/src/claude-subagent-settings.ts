@@ -3,8 +3,9 @@ import { claudeEfforts, readCandidate } from '../../contract/src/index.ts';
 import type { Catalog } from '../../contract/src/index.ts';
 import { CLAUDE_SUBAGENT_LIMIT, claudeSubagentsFile, isClaudeModelId, isClaudeSubagentLimit } from '../../session/src/adapters/claude-subagents.ts';
 import type { ClaudeSubagentSettings } from '../../session/src/adapters/claude-subagents.ts';
-import type { Data } from '../../../apps/station/src/http.ts';
 import { writeFileAtomic } from './state-file.ts';
+
+type Data = Record<string, unknown>;
 
 /**
  * 设置 → Harness → 子代理 → Claude Code: the `claude` row of `<state>/subagent-settings.json` (subagent-settings.ts) and
