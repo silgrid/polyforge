@@ -182,7 +182,7 @@ export function loadRehearsal(text: string): RehearsalLoad {
   return { rehearsal: errors.length === 0 ? out : null, errors };
 }
 
-/** The schema file name of the rehearsal contract, beside the lane schema in workflows/_schema/. */
+/** The schema file name of the repository rehearsal contract. */
 export const RehearsalSchemaFile = `rehearsal-${RehearsalContract}.schema.json`;
 
 /** rehearsalSchema: the JSON Schema of a rehearsal.json, rendered from the key sets (an editor's aid; the loader judges). */
