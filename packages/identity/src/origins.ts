@@ -25,8 +25,9 @@ export function createOrigins(primary: URL, { preview, native }: { preview?: URL
     },
 
     /** The origin whose host the request's one Host header names exactly; undefined for any other (403). */
-    match(hosts: readonly string[] | undefined): MatchedOrigin | undefined {
+    match({ headersDistinct }: { headersDistinct: { host?: readonly string[] } }): MatchedOrigin | undefined {
       // The TLS proxy must preserve Host. Forwarding headers never establish trust.
+      const hosts = headersDistinct.host;
       if (hosts?.length !== 1) return;
       const host = hosts[0].toLowerCase();
       if (host === primary.host) return { origin: primary };

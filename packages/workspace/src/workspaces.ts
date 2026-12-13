@@ -5,7 +5,6 @@ import { matchWorkspace, object as record } from '@polyforge/contract';
 import type { Binding, BindingConflict, BuiltinState, CellRef, HubState, InitResult, Principal, Workspace, WorkspaceIndex } from '@polyforge/contract';
 import { GoRawJSON, PfError } from '@polyforge/kernel';
 import type { DefaultHubIdentity } from '@polyforge/contract';
-import { contains } from '@polyforge/settings/service';
 import { mapLimited, profileName as profilePattern, projectName as projectPattern } from './data-scope.ts';
 import { pfStatus, PfRefusal, settled } from '@polyforge/contract/host';
 import type { Pair, WorkspaceActivity, WorkspaceScope } from './workspace-index.ts';
@@ -74,7 +73,7 @@ function builtinBlock(cell: CellRef | undefined): string | undefined {
   if (cell?.placeholder) return placeholderCell;
   if (cell?.builtin && builtinDown.has(cell.builtin)) return builtinNotRunning;
 }
-const nested = (a: string, b: string) => a !== b && (contains(a, b) || contains(b, a));
+const nested = (a: string, b: string) => a !== b && !!(matchWorkspace([{ path: a }], b) || matchWorkspace([{ path: b }], a));
 
 /** pf's words for a call it did not answer usably. */
 function failure(result: unknown): string {

@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { Auth as Sessions, createDevices as deviceService, createOrigins as originService } from '@polyforge/identity/host';
+import { Auth as Sessions, createDevices as deviceService, createOrigins } from '@polyforge/identity/host';
 import { createWorkspaces as workspaceService } from '@polyforge/workspace';
 import { createProjects, createUsers, fileHash, hubRows, projectsGet, projectsList, readHubConfig, readRegistry,
   resolvePath, writeConfig, type DefaultHub } from '@polyforge/hub/host';
@@ -17,10 +17,7 @@ export function sameOrigin(req: IncomingMessage, origin: URL): boolean {
   return req.method === 'GET' || req.method === 'HEAD' ? site === 'same-origin' || site === 'none' : site === 'same-origin' && !!origins;
 }
 
-export function createOrigins(...args: Parameters<typeof originService>) {
-  const origins = originService(...args);
-  return { previewOf: origins.previewOf, match: (req: IncomingMessage) => origins.match(req.headersDistinct.host) };
-}
+export { createOrigins };
 
 const plain = 'pi_web_session';
 function cookie(req: IncomingMessage, name: string) {
