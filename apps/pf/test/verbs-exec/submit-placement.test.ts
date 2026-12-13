@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { fakeStation, runPf } from '../verbs-step/station.ts';
+
+test('submit distinguishes a queued target from a confirmed claim and leaves JSON intact', async t => {
+  const target = { machine_id: 'm1', capsule_path: '/data/cells/blue/capsules/w' };
+  const accepted = { accepted: true, work_item_id: 'w' };
+  const queued = { ...accepted, state: 'queued', queued_reason: 'awaiting project butler', ...target, missing_repos: ['app', 'lib'] };
+  let reply = { status: 200, body: JSON.stringify(queued) };
+  const station = await fakeStation(req => req.url === '/jobs/w/claim' ? reply : { body: '{"id":"w","status":"ready"}' });
+  t.after(() => station.close());
+  const submit = (...flags: string[]) => runPf([...flags, 'submit', 'w'], { PF_PROFILE: 'blue', PF_DAEMON_SOCKET: station.sock });
+  const line = 'submitted w (accepted by the local daemon)\n';
+  const waiting = await submit();
+  assert.equal(waiting.code, 0, waiting.stderr);
+  assert.ok(waiting.stdout.startsWith(line));
+  assert.match(waiting.stdout, /queued for machine m1, capsule \/data\/cells\/blue\/capsules\/w/);
+  assert.match(waiting.stdout, /queued: awaiting project butler .*nothing is claimed yet.*pf watch w/);
+  assert.match(waiting.stdout, /warning: no local clone under .repo\/ for repo\(s\) app, lib/);
+  assert.doesNotMatch(waiting.stdout, /placement:|claimed by machine/);
+  const json = await submit('--json');
+  assert.equal(json.code, 0, json.stderr);
+  assert.equal(json.stdout, JSON.stringify(queued) + '\n');
+
+  reply.body = JSON.stringify({ ...accepted, state: 'claimed', ...target });
+  assert.deepEqual(await submit(), { code: 0, stdout: line + `placement: claimed by machine m1, capsule ${target.capsule_path}\n`, stderr: '' });
+  for (const facts of [target, { ...target, state: 'unknown' }, { machine_id: 'm1', state: 'claimed' }, {}]) {
+    reply.body = JSON.stringify({ ...accepted, ...facts });
+    assert.deepEqual(await submit(), { code: 0, stdout: line, stderr: '' });
+  }
+  reply = { status: 409, body: '{"code":"CORE-409","detail":"not claimable"}' };
+  const refused = await submit();
+  assert.equal(refused.code, 1);
+  assert.equal(refused.stdout, '');
+  assert.match(refused.stderr, /CORE-409: w was not submitted.*not claimable/);
+});

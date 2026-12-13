@@ -133,7 +133,11 @@ async function submitSession(cli: CliContext, id: string, noAcceptance: boolean,
 function printSubmitted(cli: CliContext, name: string, sr: cliT.SubmitResponse): boolean {
   if (!sr.accepted) return false;
   let b = `submitted ${name} (accepted by the local daemon)\n`;
-  if (sr.machine_id && sr.capsule_path) b += `placement: claimed by machine ${sr.machine_id}, capsule ${sr.capsule_path}\n`;
+  if (sr.machine_id && sr.capsule_path) {
+    const target = `machine ${sr.machine_id}, capsule ${sr.capsule_path}`;
+    if (sr.state === 'claimed') b += `placement: claimed by ${target}\n`;
+    if (sr.state === 'queued') b += `queued for ${target}\n`;
+  }
   if (sr.state === 'queued') b += `queued: ${sr.queued_reason ?? ''} — nothing is claimed yet; follow it, and any later refusal, with \`pf watch ${name}\`\n`;
   if (sr.missing_repos && sr.missing_repos.length > 0) b += `warning: no local clone under .repo/ for repo(s) ${sr.missing_repos.join(', ')} — the claim clones fresh\n`;
   cli.stdout.write(b);
