@@ -2,7 +2,8 @@ import { closeSync, createReadStream, mkdirSync, openSync, readdirSync } from 'n
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { append, stamp, type Evidence } from './records.ts';
-import { heads, type ToolPrincipal, type ToolOptions, type Snapshot } from './index.ts';
+import { frozenLane, heads } from './snapshot.ts';
+import type { ToolPrincipal, ToolOptions } from './index.ts';
 
 export type CommandInput = {
   phase: 'begin'; argv: string[]; label?: string; unit?: string; repo?: string;
@@ -27,7 +28,7 @@ export function commands({ guard, root, hub }: ToolOptions) {
       const { repo, label, unit, expect, argv, heavy } = input;
       if (!Array.isArray(argv) || !argv[0] || !argv.every(a => typeof a === 'string')) throw new Error('Command required');
       if (expect && !['pass', 'fail'].includes(expect)) throw new Error('Invalid expectation');
-      const target = (run.lane as Snapshot).repos.find(r => r.name === repo);
+      const target = frozenLane(run.lane).repos.find(r => r.name === repo);
       if (repo && !target) throw new Error(`Unknown repository: ${repo}`);
       const cwd = target?.dir ?? input.cwd ?? dir;
       const logs = join(dir, 'artifacts/runs');

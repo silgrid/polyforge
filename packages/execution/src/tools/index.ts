@@ -1,3 +1,6 @@
+import type { Principal } from '@polyforge/contract';
+import { auditEnabled, frozenLane, heads } from './snapshot.ts';
+export { auditEnabled, heads, type Repo, type Snapshot } from './snapshot.ts';
 import { stepServices, activeStep, type StepServices } from './step.ts';
 import { projectTools, type ProjectServices } from './project.ts';
 import { gitTool, type ToolForge } from './git.ts';
@@ -8,18 +11,14 @@ import { lifecycle, type StartOptions } from './start.ts';
 import { plan } from './plan.ts';
 export { plan, type PlanCommand } from './plan.ts';
 import { check } from './check.ts';
-export type { Claim, ToolHeader, ProjectSettings } from './start.ts';
+export type { Claim, ProjectSettings } from './start.ts';
 export type { CommandInput } from './commands.ts';
 import { join } from 'node:path';
-import { git } from '../taskrepo/index.ts';
-import type { Guard, Decision, Expect, Run, LaneSnapshot } from '../guard/index.ts';
-import { evidence, handoff, handoffs, type HandoffInput, type Heads } from './records.ts';
+import type { Guard, Decision, Expect } from '../guard/index.ts';
+import { evidence, handoff, handoffs, type HandoffInput } from './records.ts';
 
 export type { Evidence, Handoff, HandoffInput, Heads } from './records.ts';
-export type ToolPrincipal = { kind: string; wi?: string; session?: string };
-export type Repo = { name: string; dir: string; branch: string; target: string; base: string };
-export type Pin = { source: 'factory' | 'registry' | 'workspace'; name: string; version: number; hash: string };
-export type Snapshot = LaneSnapshot & { repos: Repo[]; lane_pin: Pin };
+export type ToolPrincipal = Principal & { wi?: string; session?: string };
 export type ToolOptions = StartOptions & ProjectServices & {
   root: string; hub: string; guard: Guard; forge?: ToolForge; mergeRules?: string;
   questions?(wi: string): Promise<unknown[]>;
@@ -46,19 +45,6 @@ export type ToolInputs = {
   '/step/handoff': HandoffInput;
 };
 
-export function auditEnabled(run: Run, step: string) {
-  const settings = run.settings as import('./start.ts').ProjectSettings;
-  return (settings.step?.[step]?.params?.audit ?? (run.lane.header as import('./start.ts').ToolHeader).params?.audit) !== 'off';
-}
-
-export async function heads(run: Run): Promise<Heads> {
-  const entries = await Promise.all((run.lane as Snapshot).repos.map(async ({ name, dir }) => {
-    const head = (await git(dir, 'rev-parse', 'HEAD')).trim();
-    return [name, { head, clean: !await git(dir, 'status', '--porcelain') }] as const;
-  }));
-  return Object.fromEntries(entries);
-}
-
 export function runTools(options: ToolOptions) {
   const { root, guard } = options;
   const dir = (wi: string) => join(root, wi);
@@ -76,7 +62,7 @@ export function runTools(options: ToolOptions) {
     '/step/run': command,
     '/step/plan': (input: ToolInputs['/step/plan'], p: ToolPrincipal) => {
       const run = guard.get(p.wi!);
-      return plan((run.lane as Snapshot).repos, dir(run.wi), input, auditEnabled(run, run.step));
+      return plan(frozenLane(run.lane).repos, dir(run.wi), input, auditEnabled(run, run.step));
     },
     '/run/show': async ({ wi }: Ticket) => {
       const { lane, ...run } = guard.get(wi);

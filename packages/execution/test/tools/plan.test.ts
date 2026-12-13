@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { world, save, commit } from './world.ts';
 import { plan, type Repo } from '@polyforge/execution';
 
-const header = { lane: 'small', steps: [{ id: 'work', run: 'session', brief: 'step.md', owes: ['evidence:plan-light'] }] };
+const header: import('@polyforge/contract').LaneHeader = { format: 1, summary: 'Plan', lane: 'small', steps: [{ id: 'work', run: 'session', brief: 'step.md', owes: ['evidence:plan-light'] }] };
 const conf = `stack=npm
 fast_gate=echo fast
 full_command=echo all

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { commit, save, world } from './world.ts';
 import type { GateWorkItem } from '@polyforge/execution';
 
-const header = { lane: 'project', steps: [{ id: 'finish', run: 'session', brief: 'step.md' }] };
+const header: import('@polyforge/contract').LaneHeader = { format: 1, summary: 'Project', lane: 'project', steps: [{ id: 'finish', run: 'session', brief: 'step.md' }] };
 test('project operations distinguish active reds, settlement and the latest finished batch', async t => {
   const items: GateWorkItem[] = [{ id: 'batch', status: 'done', attrs: { integration_batch: { branch: 'main', main: { r: 'a'.repeat(40) }, result: 'green', closed_at: '2026-01-01T00:00:00Z' } } }, { id: 'fix', status: 'active' }];
   const w = world(t, header, { project: async () => ({ items, branch: 'main', repos: [] }),

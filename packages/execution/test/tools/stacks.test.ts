@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { plan } from '@polyforge/execution';
 import { commit, save, world } from './world.ts';
 
-const header = { lane: 'custom', steps: [] };
+const header: import('@polyforge/contract').LaneHeader = { format: 1, summary: 'Stack checks', lane: 'custom', steps: [{ id: 'work', run: 'session', brief: 'step.md' }] };
 for (const { stack, files, change, expected } of [
   { stack: 'go', files: { 'go.mod': 'module test', 'lib/x.go': 'package lib', 'cli/x.go': 'package cli\nimport "test/lib"' }, change: 'lib/x.go', expected: 'GOWORK=off go test -count=1 ./cli ./lib' },
   { stack: 'python', files: { 'src.py': 'x=0', 'test_src.py': 'from src import x' }, change: 'src.py', expected: 'pytest test_src.py' },

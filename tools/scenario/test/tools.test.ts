@@ -1,21 +1,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { toolOps } from '../../../packages/contract/src/ops/tools.ts';
+import { scenario } from '../../../apps/station/src/faces/scenario.ts';
 import { scenarioTools } from '../lib/tools.ts';
 import { commit, git, save, world } from '../../../packages/execution/test/tools/world.ts';
 
 test('the scenario binds exactly the tool operations and rejects unrelated principals', async t => {
-  const w = world(t, { lane: 'sample', steps: [{ id: 'work', run: 'session', brief: 'step.md' }] });
+  const w = world(t, { format: 1, summary: 'Reach', lane: 'sample', steps: [{ id: 'work', run: 'session', brief: 'step.md' }] });
   const tools = scenarioTools(w.options);
+  const mounted = scenario({ tools, toolOps });
   assert.deepEqual(tools.paths.toSorted(), toolOps.map(row => row.path).sort());
   for (const row of toolOps) {
     const expected = row.path.startsWith('/run/') ? ['user', 'butler'] : ['step'];
     assert.deepEqual(row.allow, expected);
-    for (const kind of ['none', 'device', 'user', 'butler', 'step', 'task']) {
+    for (const kind of ['none', 'device', 'user', 'butler', 'step', 'task'] as const) {
       if (!expected.includes(kind)) await assert.rejects(tools.bindings[row.path]({ kind }, {}, new AbortController().signal), /Forbidden/);
     }
   }
-  await tools.cli(w.owner, ['run', 'start', w.wi]);
+  assert.equal(mounted.operations.length, toolOps.length);
+  await mounted.call(w.owner, 'socket POST /run/start', { body: { wi: w.wi } });
   await tools.cli(w.owner, ['run', 'step', w.wi, 'work']);
   const result = await tools.cli(w.worker, ['step', 'run', '--repo', 'r', '--label', 'probe', '--', process.execPath, '-e', 'console.log("world")']);
   assert.equal(result.exit, 0);
@@ -24,9 +27,9 @@ test('the scenario binds exactly the tool operations and rejects unrelated princ
 
 test('every tool operation is reachable from the CLI with its own arguments', async t => {
   const calls: string[] = [];
-  const w = world(t, { lane: 'sample', steps: [
+  const w = world(t, { format: 1, summary: 'All tools', lane: 'sample', steps: [
     { id: 'work', run: 'session', brief: 'step.md' },
-    ...['sync', 'publish', 'merge'].map(id => ({ id, run: `tool:${id}` })),
+    ...(['sync', 'publish', 'merge'] as const).map(id => ({ id, run: `tool:${id}` as const })),
   ] }, {
     project: async () => ({ branch: 'main', items: [], repos: [] }), attrs: async () => {},
     forge: {
@@ -68,7 +71,7 @@ test('every tool operation is reachable from the CLI with its own arguments', as
 });
 
 test('failed launches end their evidence and release the heavy slot before the session ends', async t => {
-  const w = world(t, { lane: 'sample', steps: [{ id: 'work', run: 'session', brief: 'step.md' }] });
+  const w = world(t, { format: 1, summary: 'Launch', lane: 'sample', steps: [{ id: 'work', run: 'session', brief: 'step.md' }] });
   const tools = scenarioTools(w.options);
   await w.start();
   await tools.cli(w.owner, ['run', 'step', w.wi, 'work']);

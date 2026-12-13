@@ -1,28 +1,26 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { command } from '../taskrepo/index.ts';
-import type { Dispatch, Harness, Start } from '@polyforge/session/service';
+import type { Dispatch, Harness, Start, StepAccess } from '@polyforge/session/service';
+import type { LaneHeader, LanePin, LaneStep } from '@polyforge/contract';
+import type { workflow } from '@polyforge/workflow';
 import type { Run } from '../guard/index.ts';
-import type { Pin, Repo, Snapshot, ToolInputs, ToolOptions, ToolPrincipal } from './index.ts';
+import { frozenLane, type Repo, type Snapshot } from './snapshot.ts';
+import type { ToolInputs, ToolOptions, ToolPrincipal } from './index.ts';
 
-export type ToolHeader = {
-  lane: string; exclusive?: boolean; branch?: string; max_rework?: number; params?: Record<string, string>;
-  steps: readonly { id: string; run: string; brief?: string; budget?: string; hub?: { verbs: string[]; attrs?: string[] };
-    access?: { files?: string; network?: string; deny?: string[] }; owes?: readonly (string | Record<string, string>)[] }[];
-};
 export type ProjectSettings = {
   step?: Record<string, { by?: string; skip?: boolean; params?: Record<string, string>; model?: string; harness?: Harness }>;
   [key: string]: unknown;
 };
 export type Claim = {
-  project: string; lane: string; pin?: Pin; settings: ProjectSettings; seq?: number; content?: string;
+  project: string; lane: string; pin?: LanePin; settings: ProjectSettings; seq?: number; content?: string;
   repos: { name: string; source: string; target: string; branch?: string; adopt?: string; wip?: string }[];
 };
 type Issued = { env: Record<string, string>; revoke(): void; bind?(session: string): void };
 export type StartOptions = {
   claim?(wi: string, signal?: AbortSignal): Promise<Claim>;
-  snapshot?(lane: string, destination: string, pin?: Pin): Promise<{ header: ToolHeader; pin: Pin }>;
-  pin?(wi: string, pin: Pin): Promise<void>;
+  snapshot?: ReturnType<typeof workflow>['lanes']['snapshot'];
+  pin?(wi: string, pin: LanePin): Promise<void>;
   sessions?: {
     start(p: ToolPrincipal, input: Start & { profile: Dispatch }, signal?: AbortSignal): Promise<{ id: string }>;
     resume(p: ToolPrincipal, input: { id: string; profile: Dispatch }, signal?: AbortSignal): Promise<{ id: string }>;
@@ -30,10 +28,20 @@ export type StartOptions = {
     stop(p: ToolPrincipal, input: { id: string }): void | Promise<void>;
   };
   mailbox?: { resume(id: string): Promise<unknown> };
-  dispatch?(wi: string, step: string, round: number, hub: { verbs: string[]; attrs?: string[] }): Issued;
+  dispatch?(wi: string, step: string, round: number, hub: NonNullable<LaneStep['hub']>): Issued;
   candidate?(name: string | undefined, run: Run, step: string): Pick<Start, 'requested' | 'harness'>;
 };
-async function materialize(root: string, wi: string, claim: Claim, header: ToolHeader, signal?: AbortSignal) {
+function sessionAccess(access: LaneStep['access']): StepAccess | undefined {
+  if (!access) return;
+  const { files, network, deny } = access;
+  if (files !== undefined && files !== 'read-only' && files !== 'workspace' && files !== 'any') throw new Error('Invalid access.files');
+  if (network !== undefined && network !== 'open' && network !== 'off') throw new Error('Invalid access.network');
+  type Action = NonNullable<StepAccess['deny']>[number];
+  if (deny && !deny.every((a): a is Action => ['push', 'install', 'destructive'].includes(a) || a.startsWith('cmd:'))) throw new Error('Invalid access.deny');
+  return { files, network, deny };
+}
+
+async function materialize(root: string, wi: string, claim: Claim, header: LaneHeader, signal?: AbortSignal) {
   const repos: Repo[] = [];
   const git = async (cwd: string, ...args: string[]) => {
     const result = await command(signal ?? null, null, cwd, ...args).run();
@@ -83,7 +91,6 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
       else {
         const claim = await options.claim(wi, signal);
         const { header, pin } = await options.snapshot(claim.lane, join(dir, 'lane'), claim.pin);
-        if (claim.pin && claim.pin.hash !== pin.hash) throw new Error('Pinned lane differs');
         if (claim.content !== undefined) writeFileSync(join(dir, 'work-item.md'), claim.content);
         const scene = await materialize(dir, wi, claim, header, signal);
         frozen = { lane: { project: claim.project, header, lane_pin: pin, ...scene }, settings: claim.settings };
@@ -120,7 +127,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     if (!sessions || !options.dispatch) throw new Error('Step session service unavailable');
     const run = guard.get(wi);
     if (run.awaiting !== 'butler') throw new Error('Run is busy');
-    const header = run.lane.header as ToolHeader;
+    const { header } = frozenLane(run.lane);
     const spec = header.steps.find(s => s.id === step);
     if (!spec?.brief || !['session', 'tool:sync'].includes(spec.run)) throw new Error(`Unknown session step: ${step}`);
     const last = guard.ledger(wi).map(e => e.change).findLast(c => c.kind === 'step.started' && c.step === step);
@@ -133,9 +140,10 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     const params = Object.entries({ ...header.params, ...settings?.params }).map(([k, v]) => [`PF_PARAM_${k.toUpperCase()}`, v]);
     const choice = model ?? settings?.model;
     const candidate = options.candidate?.(choice, run, step) ?? { harness: settings?.harness ?? 'pi', requested: choice ? { model: { id: choice } } : undefined };
+    const access = sessionAccess(spec.access);
     await guard.slots.acquire('job', key(wi), signal);
     const dispatch = options.dispatch(wi, step, run.round + 1, spec.hub ?? { verbs: [] });
-    const profile: Dispatch = { kind: 'step', access: spec.access as Dispatch['access'], capsuleDir: cwd, env: {
+    const profile: Dispatch = { kind: 'step', access, capsuleDir: cwd, env: {
       ...dispatch.env, PF_WI_ID: wi, PF_CAPSULE: cwd, PF_LANE_DIR: lane, PF_STEP: step,
       PF_ROUND: String(run.round + 1), ...Object.fromEntries(params),
     } };

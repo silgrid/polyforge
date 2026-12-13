@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { world, save, commit, git } from './world.ts';
 import { runTools } from '@polyforge/execution';
 
-const header = { lane: 'custom', steps: [{ id: 'work', run: 'session', brief: 'step.md', hub: { verbs: ['get', 'attrs', 'batch'], attrs: ['result'] } }] };
+const header: import('@polyforge/contract').LaneHeader = { format: 1, summary: 'Limits', lane: 'custom', steps: [{ id: 'work', run: 'session', brief: 'step.md', hub: { verbs: ['get', 'attrs', 'batch'], attrs: ['result'] } }] };
 
 test('claim retry after a lost pin acknowledgement uses the first frozen scene and settings', async t => {
   const w = world(t, header);

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { commit, git, save, world } from './world.ts';
 import type { ToolForge } from '@polyforge/execution';
 
-const header = { lane: 'git', steps: [{ id: 'align', run: 'tool:sync', brief: 'step.md' }, { id: 'send', run: 'tool:publish' }, { id: 'land', run: 'tool:merge' }] };
+const header: import('@polyforge/contract').LaneHeader = { format: 1, summary: 'Landing', lane: 'git', steps: [{ id: 'align', run: 'tool:sync', brief: 'step.md' }, { id: 'send', run: 'tool:publish' }, { id: 'land', run: 'tool:merge' }] };
 function forge() {
   let published = '', merged = '', merges = 0;
   const service: ToolForge = {

@@ -3,7 +3,9 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { TestContext } from 'node:test';
-import { Guard, Slots, runTools, type ToolOptions, type ToolHeader } from '@polyforge/execution';
+import { Guard, Slots, runTools, type ToolOptions } from '@polyforge/execution';
+import { type LaneHeader, type LanePin } from '@polyforge/contract';
+import { contentHash, formatLane, workflow } from '@polyforge/workflow';
 
 export function git(cwd: string, ...args: string[]) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -18,7 +20,7 @@ export function commit(dir: string, title = 'fixture') {
   git(dir, 'commit', '-qm', title);
   return git(dir, 'rev-parse', 'HEAD');
 }
-export function world(t: TestContext, header: ToolHeader, more: Partial<ToolOptions> = {}) {
+export function world(t: TestContext, header: LaneHeader, more: Partial<ToolOptions> = {}) {
   const root = mkdtempSync(join(tmpdir(), 'pf-tools-'));
   t.after(() => rmSync(root, { recursive: true }));
   const remote = join(root, 'remote');
@@ -39,13 +41,17 @@ export function world(t: TestContext, header: ToolHeader, more: Partial<ToolOpti
       async renewLease() {}, async releaseLease() {}, async lookupLease() { return null; },
     } as never },
   });
-  const pin = { source: 'workspace' as const, name: header.lane, version: 0, hash: 'f'.repeat(64) };
+  const files: Record<string, string> = { 'LANE.md': formatLane(header, 'lane text') };
+  for (const { brief } of header.steps) if (brief) files[brief] = 'do work';
+  for (const [path, body] of Object.entries(files)) save(root, `.polyforge/workflows/${header.lane}/${path}`, body);
+  const pin: LanePin = { source: 'workspace', name: header.lane, version: 0, hash: contentHash(files) };
+  const { lanes } = workflow({ workspace: root, factory: join(root, 'factory'), version: 3 });
   const calls: string[] = [];
   const settings = { step: { work: { params: { x: 'project' } } } };
   const options: ToolOptions = { hub, guard, mergeRules: '.polyforge/integrate.conf', root: join(root, 'runs'),
     async claim(id) { calls.push(`claim ${id}`); return { project: 'p', lane: header.lane, settings,
       repos: [{ name: 'r', source: remote, target: 'main', branch: 'task' }] }; },
-    async snapshot(_, dir) { save(dir, 'LANE.md', 'lane text'); save(dir, 'step.md', 'do work'); return { header, pin }; },
+    snapshot: lanes.snapshot,
     async pin(id, pin) { calls.push(`pin ${id} ${pin.hash}`); },
     sessions: {
       async start(_, input) { calls.push(`start ${input.profile?.env?.PF_PARAM_X}`); return { id: 's' }; },
@@ -55,12 +61,12 @@ export function world(t: TestContext, header: ToolHeader, more: Partial<ToolOpti
     dispatch: () => ({ env: { PF_STEP_TOKEN: 'fixture' }, revoke() { calls.push('revoke'); } }),
     ...more };
   const tools = runTools(options);
-  const owner = { kind: 'user' }, worker = { kind: 'step', session: 's', wi };
+  const owner = { kind: 'user' } as const, worker = { kind: 'step', session: 's', wi } as const;
   const dir = join(options.root, wi), repo = join(dir, 'repos/r');
   async function start() {
     const run = await tools.call(owner, '/run/start', { wi });
     git(repo, 'config', 'user.name', 'Test'); git(repo, 'config', 'user.email', 'test@example.invalid');
     return run;
   }
-  return { root, remote, base, calls, events, options, pin, settings, guard, tools, wi, owner, worker, dir, repo, start };
+  return { root, remote, base, calls, events, options, pin, lanes, settings, guard, tools, wi, owner, worker, dir, repo, start };
 }

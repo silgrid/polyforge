@@ -3,8 +3,47 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { world, save, commit } from './world.ts';
+import { formatLane } from '@polyforge/workflow';
+import { LANE_FORMAT, type LaneHeader, type LanePin } from '@polyforge/contract';
 
-const header = { lane: 'demo', params: { x: 'lane' }, steps: [{ id: 'work', run: 'session', brief: 'step.md', owes: ['file:artifacts/a', 'evidence:red', 'handoff:result'] }] };
+const header: LaneHeader = { format: LANE_FORMAT, summary: 'Test', lane: 'demo', params: { x: 'lane' }, steps: [{ id: 'work', run: 'session', brief: 'step.md', owes: ['file:artifacts/a', 'evidence:red', 'handoff:result'] }] };
+
+test('the pinned workspace snapshot supplies the frozen header, brief and obligations after a local edit', async t => {
+  const w = world(t, header);
+  const { lanes } = w;
+  const original: LaneHeader = { ...header, steps: [{ id: 'work', run: 'session', brief: 'steps/a.md',
+    owes: [{ file: 'artifacts/one' }, 'handoff:answer'], access: { files: 'read-only', network: 'off', deny: ['push'] } }] };
+  await lanes.write('demo', { 'LANE.md': formatLane(original, 'first body'), 'steps/a.md': 'first brief' });
+  const { pin } = await lanes.read('demo');
+  const claim = w.options.claim!;
+  w.options.claim = async wi => ({ ...await claim(wi), pin });
+  const run = await w.start();
+  const frozen: LaneHeader = run.lane.header;
+  const recorded: LanePin = run.lane.lane_pin;
+  assert.deepEqual(frozen, original);
+  assert.deepEqual(recorded, pin);
+  assert.equal(w.calls.at(-1), `pin ${w.wi} ${pin.hash}`);
+  await lanes.write('demo', { 'LANE.md': formatLane(header, 'second body'), 'step.md': 'second brief' });
+  await assert.rejects(w.tools.call(w.owner, '/run/start', { wi: 'another' }), /lane_pin hash/);
+  assert.deepEqual((await w.start()).lane.header, frozen);
+  const start = w.options.sessions!.start;
+  w.options.sessions!.start = (p, input, signal) => {
+    assert.deepEqual(input.profile.access, original.steps[0].access);
+    return start(p, input, signal);
+  };
+  await w.tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work' });
+  assert.match(w.calls.at(-1)!, /first body[\s\S]*first brief/);
+  save(w.dir, 'artifacts/one', 'done');
+  const check = await w.tools.call(w.owner, '/run/check', { wi: w.wi, step: 'work' });
+  assert.deepEqual(check, [{ owe: 'file:artifacts/one', status: 'ok' }, { owe: 'handoff:answer', status: 'missing' }]);
+});
+
+test('an invalid access value is refused before issuing a dispatch', async t => {
+  const w = world(t, { ...header, steps: [{ ...header.steps[0], access: { files: 'invalid' } }] });
+  await w.start();
+  await assert.rejects(w.tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work' }), /access/);
+  assert.equal(w.guard.get(w.wi).awaiting, 'butler');
+});
 
 test('claim freezes the pin, repos and settings; resume delivers mail before new instructions', async t => {
   const w = world(t, header);

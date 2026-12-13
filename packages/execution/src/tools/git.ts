@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { PATTERNS } from '@polyforge/kernel';
 import type { Run, Tool } from '../guard/index.ts';
 import { declarations, matches } from './scope.ts';
-import type { Repo, Snapshot, ToolInputs, ToolOptions, ToolPrincipal, ProjectSettings } from './index.ts';
+import { frozenLane, type Repo } from './snapshot.ts';
+import type { ToolInputs, ToolOptions, ToolPrincipal, ProjectSettings } from './index.ts';
 import { evidence, handoffs } from './records.ts';
 
 export type ForgeInput = { wi: string; repo: Repo; head: string; base: string };
@@ -179,7 +180,7 @@ export function gitTool(options: ToolOptions, tool: Tool) {
     const run = await guard.apply(wi, { kind: 'tool.started', tool, step }, start);
     const repos: Outcome[] = [];
     try {
-      const sources = (run.lane as Snapshot).repos;
+      const sources = frozenLane(run.lane).repos;
       if (tool === 'sync') await guard.landing.enter(wi, sources.map(r => r.name), signal);
       for (const repo of sources) {
         signal?.throwIfAborted();

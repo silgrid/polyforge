@@ -1,5 +1,6 @@
 import type { Run } from '../guard/index.ts';
-import type { ToolHeader, ToolOptions, ToolPrincipal } from './index.ts';
+import { frozenLane } from './snapshot.ts';
+import type { ToolOptions, ToolPrincipal } from './index.ts';
 
 type Scope = { wi: string; project: string; step: string; round: number; session: string };
 type Args = Record<string, unknown>;
@@ -16,7 +17,7 @@ export function stepServices(options: ToolOptions) {
   return async (p: ToolPrincipal, { verb, args = {} }: { verb: string; args?: Args }, signal?: AbortSignal) => {
     const { wi, step, round, lane } = activeStep(options, p);
     const scope = { wi, project: lane.project, step, round, session: p.session! };
-    const grants = (lane.header as ToolHeader).steps.find(s => s.id === step)?.hub;
+    const grants = frozenLane(lane).header.steps.find(s => s.id === step)?.hub;
     if (args.project && args.project !== lane.project) throw new Error('Forbidden project');
     let service: Service | undefined;
     const services = options.stepServices;
