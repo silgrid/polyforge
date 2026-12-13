@@ -28,7 +28,8 @@ import { sessionImageRoute } from './faces/history-images.ts';
 import { forkSession, rewindSession } from '@polyforge/session/service';
 import { createHarnesses } from '@polyforge/session/service';
 import { stationServices } from './services.ts';
-import { withHubConfig } from './assemble.ts';
+import { withRegistry } from './assemble.ts';
+import { configFile } from '@polyforge/settings';
 import type { EngineLaunch, EngineOptions } from './engine/index.ts';
 import { createHostAihub } from '@polyforge/hub/host';
 import { PfError } from '@polyforge/kernel';
@@ -93,9 +94,10 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // A workspace's deregistration is held by a running session or an open terminal in its folder, and keeps its sessions.
   const inside = (cwd: string, path: string) => matchWorkspace([{ path }], cwd) !== undefined;
   // The station's pf (assemble.ts): every pf call below runs in this process.
-  const pf = config.pfCalls ?? withHubConfig(offlinePf());
+  const pf = config.pfCalls ?? withRegistry(offlinePf());
+  const file = configFile(pf.configPath);
   // The default Cell's identity the project and workspace routes share (host-aihub.ts).
-  const aihub = createHostAihub({ state, pf, cwd: workspace });
+  const aihub = createHostAihub({ state, file });
   const workspaces = createWorkspaces({ pf, root: workspace, state, installRoot: config.native?.installRoot,
     builtin: aihub.defaultHub, activity: {
     busy: path => {
@@ -178,7 +180,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     readPiGatewayNames: piConnectionNames,
   });
   // 设置 → Harness → 子代理 (subagent-settings.ts): published where the Pi extensions read it.
-  const subagentSettings = createSubagentSettings({ state, cwd: workspace, pf, dataRoot: polyforgeDataRoot(homedir()),
+  const subagentSettings = createSubagentSettings({ state, file, dataRoot: polyforgeDataRoot(homedir()),
     catalog: async () => await adapters.pi.catalog?.(workspace) ?? null,
     claudeCatalog: async () => await adapters.claude.catalog?.(workspace) ?? null });
   void subagentSettings.refresh();
@@ -726,7 +728,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       }
       verify();
       const written = await settings.write(input, verify, requestAborted(res));
-      // A subagent model on the host default chain (`[step_tiers]` `default`) follows its new candidates.
+      // Published subagents can inherit the host model chain.
       if (input.kind === 'tier') void subagentSettings.refresh();
       return json(res, 200, written);
     }

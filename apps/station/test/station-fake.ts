@@ -6,10 +6,9 @@
 // machine's HOME or config, and nothing listens on a socket.
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { EngineResponse } from '../../pf/src/kernel/index.ts';
-import { normalizeServer } from '@polyforge/settings';
-import { HostSet, indexOf, withEnv } from '../../../packages/settings/src/index.ts';
+import { configFile, indexOf, normalizeServer, workspacePlan } from '@polyforge/settings';
 import { answerError, answerJSON } from '@polyforge/contract/host';
 import { Router } from '@polyforge/identity';
 import type { RouteRequest, Scope } from '@polyforge/contract/host';
@@ -64,14 +63,14 @@ function response(reply: FakeReply): EngineResponse {
 }
 
 /** One Cell file: its AIHub, its key, its workspaces' projects, any further TOML lines. */
-export type FakeCell = { server?: string; apiKey?: string; userId?: string; workspaces?: Record<string, readonly string[]>; toml?: string };
+export type FakeCell = { server?: string; apiKey?: string; userId?: string; workspaces?: Record<string, readonly string[]>; maxJobs?: number; host?: string };
 
 export interface FakeStation {
   readonly pf: Pf;
   /** the station's Router (a Pf over another environment dispatches to it) */
   readonly router: Router;
   readonly root: string;
-  /** the sandbox HOME and the polyforge config directory (cli.toml, cli-<cell>.toml) */
+  /** The sandbox HOME and its configuration directory. */
   readonly home: string;
   readonly configDir: string;
   /** the environment pf sees */
@@ -88,7 +87,7 @@ export interface FakeStation {
    * POST /config/reload serve both faces, as the station's one row does)
    */
   route(method: string, path: string, answer: FakeHandler | FakeReply, scope?: Scope): void;
-  /** writes cli.toml (`default`) or cli-<profile>.toml */
+  /** Rebuilds the fixture with the given connection. */
   cell(profile: string, cell: FakeCell): void;
   /** fields the registry reports for `profile` over what its file says (a state, execution_disabled); null: as its file says */
   patch(profile: string, fields: Record<string, unknown> | null): void;
@@ -115,15 +114,24 @@ function pattern(path: string): RegExp {
     : part.replace(/[.*+?^$()|[\]\\]/g, '\\$&')).join('/')}$`);
 }
 
-function tomlOf(cell: FakeCell): string {
-  const lines = [`server = ${JSON.stringify(cell.server ?? 'http://hub.invalid:1')}`, `api_key = ${JSON.stringify(cell.apiKey ?? 'fixture-key')}`];
-  if (cell.userId) lines.push(`user_id = ${JSON.stringify(cell.userId)}`);
-  let text = `${lines.join('\n')}\n`;
-  if (cell.toml) text += `\n${cell.toml.trim()}\n`;
-  for (const [ws, projects] of Object.entries(cell.workspaces ?? {})) {
-    text += `\n[workspace.${JSON.stringify(ws)}]\nprojects = ${JSON.stringify(projects)}\n`;
+export function fixtureConfig(cells: Record<string, FakeCell>, folders: Record<string, string> = {}) {
+  const lines = [cells.default?.host ?? ''];
+  const dirs = new Map(Object.entries(folders));
+  for (const [profile, cell] of Object.entries(cells)) {
+    lines.push(`[hub.${JSON.stringify(profile)}]`, `server = ${JSON.stringify(cell.server ?? 'http://hub.invalid:1')}`,
+      `api_key = ${JSON.stringify(cell.apiKey ?? 'fixture-key')}`);
+    if (cell.userId) lines.push(`user_id = ${JSON.stringify(cell.userId)}`);
+    if (cell.maxJobs) lines.push(`max_jobs = ${cell.maxJobs}`);
+    for (const path of Object.keys(cell.workspaces ?? {})) if (!dirs.has(path)) dirs.set(path, basename(path));
   }
-  return text;
+  for (const [path, name] of dirs) {
+    const table = `workspace.${JSON.stringify(path)}`;
+    lines.push(`[${table}]`, `name = ${JSON.stringify(name)}`);
+    for (const [profile, cell] of Object.entries(cells)) for (const project of cell.workspaces?.[path] ?? []) {
+      lines.push(`[${table}.project.${JSON.stringify(project)}]`, `hub = ${JSON.stringify(profile)}`);
+    }
+  }
+  return lines.join('\n') + '\n';
 }
 
 /**
@@ -149,30 +157,32 @@ export function fakeStation(options: { cells?: Record<string, FakeCell>; root?: 
   let running = true;
   let reason: string | undefined;
 
-  const writeCell = (profile: string, cell: FakeCell) =>
-    writeFileSync(join(configDir, profile === 'default' ? 'cli.toml' : `cli-${profile}.toml`), tomlOf(cell), { mode: 0o600 });
-  for (const [profile, cell] of Object.entries(options.cells ?? { default: {} })) writeCell(profile, cell);
+  const file = join(configDir, 'config.toml');
+  const cells = { ...options.cells ?? { default: {} } };
+  const writeCell = (profile: string, cell: FakeCell) => {
+    cells[profile] = cell;
+    writeFileSync(file, fixtureConfig(cells), { mode: 0o600 });
+  };
+  writeFileSync(file, fixtureConfig(cells), { mode: 0o600 });
 
-  /** The registry as the station answers it: every valid Cell serving, the workspace index of their mappings. */
-  const registry = () => withEnv(env, () => {
-    const set = HostSet.load('');
-    const profiles: Record<string, unknown>[] = [{ profile: 'default', file: set.hostPath, state: 'serving', valid: true, server: set.host.server,
-      workspaces: set.host.mapping.workspaces(), running: 0, pending: 0, pending_change: '' }];
-    const index = indexOf('default', set.host.mapping);
-    for (const cell of set.hubs) {
-      const valid = cell.invalid === '' && cell.cfg !== null;
-      profiles.push({ profile: cell.profile, file: cell.path, state: valid ? 'serving' : 'invalid', valid, ...(valid ? {} : { reason: cell.invalid }),
-        ...(cell.cfg ? { server: cell.cfg.server } : {}), workspaces: cell.cfg?.mapping.workspaces() ?? [], running: 0, pending: 0, pending_change: '' });
-      if (valid) index.push(...indexOf(cell.profile, cell.cfg!.mapping));
+  const registry = () => {
+    const doc = configFile(file).read();
+    const index = [];
+    const profiles = [];
+    for (const profile of new Set(['default', ...Object.keys(doc.hub).sort()])) {
+      const mapping = workspacePlan(doc, profile);
+      profiles.push({ profile, file, state: 'serving', valid: true, server: doc.hub[profile]?.server,
+        workspaces: mapping.workspaces(), running: 0, pending: 0, pending_change: '', heartbeat: 'ok', machine_id: `machine-${profile}`,
+        ...patches.get(profile) });
+      index.push(...indexOf(profile, mapping));
     }
-    for (const row of profiles) Object.assign(row, patches.get(String(row.profile)));
-    return { dir: set.dir, profiles, index };
-  });
+    return { dir: configDir, profiles, index };
+  };
   const defaults: Record<string, FakeHandler> = {
     'GET /profiles': () => ok(registry()),
     'POST /profiles': req => {
       const profile = String(req.json()?.profile ?? '');
-      const gone = !withEnv(env, () => HostSet.load('')).hubs.some(cell => cell.profile === profile);
+      const gone = !configFile(file).read({ hub: profile }).value;
       return ok({ outcomes: [{ key: `cell ${profile}`, class: '', status: gone ? 'removed' : 'applied' }] });
     },
     'POST /profiles/{profile}/verify-key': () => ok({ user: 'usr_owner' }),

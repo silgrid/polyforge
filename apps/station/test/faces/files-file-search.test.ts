@@ -21,6 +21,7 @@ import type { Adapter } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
 import { indexSessionFiles, searchSessionFiles, searchWorkspaces, workspacePlaceId } from '@polyforge/files';
 import type { WorkspacePlace } from '@polyforge/files';
+import { registeredFolders } from '../fixtures/workspaces.ts';
 import { createStation } from '../../src/station.ts';
 
 const password = 'fixture only';
@@ -211,9 +212,7 @@ async function station(t: TestContext, more: { path: string; name: string }[] = 
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_STATE: state,
     PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(base, 'absent-pf') });
   for (const { path } of more) await mkdir(join(workspace, path), { recursive: true });
-  await writeFile(join(state, 'workspaces.json'), JSON.stringify({ version: 1,
-    workspaces: [{ path: cwd, name: 'project', addedAt: '2026-12-04T00:00:00.000Z' },
-      ...more.map(({ path, name }) => ({ path: join(workspace, path), name, addedAt: '2026-12-05T00:00:00.000Z' }))] }), { mode: 0o600 });
+  config.pfCalls = await registeredFolders(state, [cwd, ...more.map(({ path, name }) => ({ path: join(workspace, path), name }))]);
   const server = createStation(config, { pi: idle, claude: idle });
   server.server.listen(0, '127.0.0.1');
   t.after(() => server.close());

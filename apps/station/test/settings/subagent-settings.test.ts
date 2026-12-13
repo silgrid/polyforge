@@ -1,3 +1,4 @@
+import { configFile } from '@polyforge/settings';
 // carries: packages/settings/src/subagent-model.ts, apps/station/src/settings/subagent-settings.ts, apps/station/src/station.ts, packages/session/src/pi-extensions/subagents/settings.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -11,7 +12,7 @@ import { createSubagentSettings } from '../../src/settings/subagent-settings.ts'
 import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../../src/station.ts';
 import { offlinePf } from '@polyforge/contract/host';
-import { withHubConfig } from '../../src/assemble.ts';
+import { withRegistry } from '../../src/assemble.ts';
 import { settingsStation } from './settings-station.ts';
 import type { Pf } from '@polyforge/contract/host';
 
@@ -35,10 +36,9 @@ async function fixture(t: { after(fn: () => unknown): void }) {
   const station = settingsStation(cwd, join(root, 'config'));
   let catalogReads = 0;
   const create = (options: { dataRoot?: string | null; pf?: Pf; models?: Catalog | null } = {}) => createSubagentSettings({
-    state, cwd, pf: options.pf ?? station.pf, dataRoot: options.dataRoot === null ? undefined : options.dataRoot ?? dataRoot,
+    state, file: options.pf ? undefined : configFile(station.pf.configPath), dataRoot: options.dataRoot === null ? undefined : options.dataRoot ?? dataRoot,
     catalog: async () => { catalogReads++; return options.models === undefined ? catalog : options.models; },
   });
-  /** Sets the host's [step_tiers] rows: `default` is the host default chain, any other row an older release's, never read. */
   const tiers = async (value: Record<string, string[]>) => station.state({ limit: 2, tiers: value });
   const published = async () => JSON.parse(await readFile(join(dataRoot, 'settings.json'), 'utf8'));
   const saved = async () => JSON.parse(await readFile(join(state, 'subagent-settings.json'), 'utf8'));
@@ -103,7 +103,7 @@ test('the host default chain resolves to its first Pi model the catalog lists; a
   assert.deepEqual((await published()).subagents.model, { model: 'polyforge-12345678-1234-4234-8234-123456789abc/team-chat' });
   assert.equal(((await service.read(noop)).harnesses.pi.model.effective as any).label, 'Team Chat · 团队网关');
   // Unconfigured (an older release's other rows are never read), no Pi model, none listed.
-  await tiers({ strong: ['pi:fixture/swift:high'] });
+  await tiers({});
   const unconfigured = await service.read(noop);
   assert.deepEqual(unconfigured.harnesses.pi.model.effective, { kind: 'fallback', reason: '主机默认回退链未配置，子代理沿用父会话的模型。' });
   assert.deepEqual(unconfigured.harnesses.pi.model.options.at(-1), { value: 'default', label: '主机默认回退链（未配置）' });
@@ -119,7 +119,7 @@ test('the host default chain resolves to its first Pi model the catalog lists; a
   await assert.rejects(service.write({ harness: 'pi', field: 'model', value: 'tier:strong' }, noop), { status: 400 });
   // Without a readable pf (no engine runs): the chain cannot be read, the choice falls back.
   await service.write({ harness: 'pi', field: 'model', value: 'default' }, noop);
-  const noPf = create({ pf: withHubConfig(offlinePf()) });
+  const noPf = create({ pf: withRegistry(offlinePf()) });
   const read = await noPf.read(noop);
   assert.equal(read.harnesses.pi.model.chainIssue, '无法读取主机默认回退链。');
   assert.match((read.harnesses.pi.model.effective as any).reason, /无法读取主机默认回退链/);

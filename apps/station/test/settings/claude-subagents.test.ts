@@ -1,3 +1,4 @@
+import { configFile } from '@polyforge/settings';
 // carries: packages/settings/src/claude-subagent-settings.ts, packages/session/src/adapters/claude-subagents.ts, packages/session/src/adapters/claude.ts, packages/settings/src/subagent-model.ts, apps/station/src/settings/subagent-settings.ts
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -28,7 +29,7 @@ async function fixture(t: { after(fn: () => unknown): void }) {
   const station = settingsStation(cwd, join(root, 'config'));
   const reads = { pi: 0, claude: 0 };
   const create = (options: { dataRoot?: string | null; models?: Catalog | null } = {}) => createSubagentSettings({
-    state, cwd, pf: station.pf, dataRoot: options.dataRoot === null ? undefined : options.dataRoot ?? dataRoot,
+    state, file: configFile(station.pf.configPath), dataRoot: options.dataRoot === null ? undefined : options.dataRoot ?? dataRoot,
     catalog: async () => { reads.pi++; return null; },
     claudeCatalog: async () => { reads.claude++; return options.models === undefined ? claudeCatalog : options.models; },
   });
