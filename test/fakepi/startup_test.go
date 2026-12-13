@@ -8,6 +8,23 @@ import (
 	"testing"
 )
 
+func TestScriptedHandoffCarriesTheActualQuestionAndStatus(t *testing.T) {
+	t.Chdir(t.TempDir())
+	d := driveEnv{}
+	d.writeEnvelope(planAction{ID: "work", Outcome: "incomplete", Blocker: map[string]any{"park": "question", "reason": "Which project?"}})
+	raw, err := os.ReadFile(journalPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var row struct{ Args []string }
+	if err := json.Unmarshal([]byte(strings.Split(string(raw), "\n")[0]), &row); err != nil {
+		t.Fatal(err)
+	}
+	if len(row.Args) != 5 || strings.Join(row.Args[:4], " ") != "handoff --status ask --body" || !strings.Contains(row.Args[4], "Which project?") {
+		t.Fatalf("question handoff: %q", row.Args)
+	}
+}
+
 func TestSessionDispatchSelectsStepWithoutDriverState(t *testing.T) {
 	t.Chdir(t.TempDir())
 	old := os.Args

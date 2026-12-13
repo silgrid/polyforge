@@ -161,6 +161,21 @@ func w111ChangeOne(t *testing.T, files map[string]string, rel string, light bool
 	return projectPlan(t, dir, base, planTier(args))
 }
 
+func TestAdminChangesSelectPrimaryHostClaims(t *testing.T) {
+	const suite = "test/pf468_claim_owner_test.go"
+	names := w111RealTestNames(t, suite)
+	if len(names) != 1 || names[0] != "TestWorkItemsRunOnTheirExecutorsPrimaryHost" {
+		t.Fatalf("claim owner suite: %v", names)
+	}
+	files := map[string]string{"go.mod": "module example.invalid/host\n\ngo 1.21\n", w111ConfFile: w111RealConf(t), w111Harness: "#!/bin/sh\n", suite: w111FixtureSuite(w111RealHead(t, suite), names)}
+	for path, want := range map[string]bool{"apps/pf/src/verbs/admin/admin.ts": true, "internal/aihub/core/claimhold.go": true, "apps/pf/src/verbs/file/cli.ts": true, "packages/hub/src/engine/cell.ts": true, "internal/aihub/core/admin.go": true, "apps/pf/src/unrelated.ts": false} {
+		r := w111ChangeOne(t, files, path, true)
+		if r.full() || w111HarnessSelection(t, r)[names[0]] != want {
+			t.Errorf("%s: want claim selection %t, got %+v", path, want, r)
+		}
+	}
+}
+
 // w111AskFiles is the asks-record fixture: the asks record and its readers
 // and writers as placeholders, and the 6d harness file with its real
 // opening block. dropSixD names a 6d header line fragment the negative
