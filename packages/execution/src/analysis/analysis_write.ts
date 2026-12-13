@@ -16,8 +16,8 @@
 // Reach: a task token only. The guard (E0) refuses a step token (step wording) before this handler; the handler
 // refuses the user face and every task that is not a running analysis task of this Cell (DAEMON-403).
 
-import * as gostd from '@polyforge/pf-core/gostd';
-import { ERROR_CODES, go, type GoType, type api } from '../../../contract/index.ts';
+import { quoted, requestText, trimSpace } from '../request.ts';
+import { ERROR_CODES, type api } from '@polyforge/contract/host';
 import { PfError, asPfError } from '@polyforge/kernel';
 import { planReviewMarker, replaceAnalysisSection, replacePlanReviewSection, sectionEndingLine } from '../index.ts';
 import { analysisUnconfirmed, autoAnalysisMarker, hasAnalysis } from '../../../contract/index.ts';
@@ -26,14 +26,12 @@ import { StateRunning, type Task } from '../../../session/src/task/index.ts';
 import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
 import { answerError, type RouteRequest } from '@polyforge/contract/host';
 import { answerState, contentOf } from './analysis_queue.ts';
-import { decodeBody } from '../../../pf-station/src/jobs/body.ts';
 import type { AnalysisFace } from './face.ts';
 import { roundGoneError, roundLost } from './rounds.ts';
 
 /** Go analysisWriteAttempts: the CAS retry bound (a third refusal is answered; the task retries on its next draft). */
 export const analysisWriteAttempts = 3;
 
-const WriteRequest: GoType<{ content?: string }> = go.struct('', () => [go.field('content', go.string)]);
 
 /** Go taskAnalysisWriteRoute. */
 export async function taskAnalysisWriteRoute(face: AnalysisFace, req: RouteRequest): Promise<EngineResponse> {
@@ -53,15 +51,15 @@ export async function taskAnalysisWriteRoute(face: AnalysisFace, req: RouteReque
   const wi = tk.spec.analysis_of ?? '';
   if (tk.state !== StateRunning || wi === '') return refused();
   if (id.claims.wi !== '' && id.claims.wi !== wi) return refused();
-  const content = decodeBody(WriteRequest, req.body).content ?? '';
-  if (gostd.trimSpace(content) === '') {
+  const content = requestText(req.body, ['content']).content ?? '';
+  if (trimSpace(content) === '') {
     return answerError(ERROR_CODES.ErrDaemonBadInput, "analysis-write: the draft content is required (the CLI's --content takes text, @file or -)");
   }
   const { line, found } = sectionEndingLine(content);
   if (found) {
     return answerError(
       ERROR_CODES.ErrDaemonBadInput,
-      'analysis-write: the draft line ' + gostd.goQuote(line) + ' would end the `## 分析` section — use ### or deeper headings, and no line (a code-block comment included) may start with "# " or "## "; the ticket is unchanged',
+      'analysis-write: the draft line ' + quoted(line) + ' would end the `## 分析` section — use ### or deeper headings, and no line (a code-block comment included) may start with "# " or "## "; the ticket is unchanged',
     );
   }
   if ((tk.spec.analysis_mode ?? '') === ModePlanReview) await writePlanReviewSection(face, tk.id, tk.spec.analysis_round ?? 1, wi, content);

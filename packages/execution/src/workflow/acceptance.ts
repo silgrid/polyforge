@@ -11,7 +11,7 @@
 
 import { ListItemRe } from '../../../contract/index.ts';
 import { trimRightASCII } from '@polyforge/kernel';
-import { trimSpace } from '../../../pf-core/src/gostd/text.ts';
+import { trimSpace } from '../request.ts';
 
 export { AcceptanceNone, AcceptanceRequired } from '../../../pf-core/src/workflow/registry.ts';
 

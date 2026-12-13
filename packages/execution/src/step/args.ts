@@ -8,7 +8,7 @@
 
 import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { type GoType } from '../../../contract/index.ts';
-import * as gostd from '@polyforge/pf-core/gostd';
+import { trimSpace } from '../request.ts';
 import { decodeChecked } from '../../../pf-station/src/jobs/body.ts';
 
 /** Every decoded string with its invalid UTF-8 (a lone surrogate of the lossless Go string) as U+FFFD; RawMessage kept. */
@@ -27,6 +27,6 @@ function wellFormed(v: unknown): unknown {
  */
 export function decodeArgs<T>(t: GoType<T>, raw: GoRawJSON | undefined): T {
   let text = raw?.text ?? '';
-  if (gostd.trimSpace(text) === '') text = '{}';
+  if (trimSpace(text) === '') text = '{}';
   return wellFormed(decodeChecked(t, text, true, "the call's args: ")) as T;
 }

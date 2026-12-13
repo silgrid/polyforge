@@ -11,22 +11,21 @@
 // them with an explicit stack, so depth costs heap, not native stack. Read
 // `x = yield this.f(a)` as Go's `x = p.f(a)`.
 
-import { parseDuration } from '../../../pf-core/src/gostd/duration.ts';
+import { durationNanos, displayFloat } from './scalar.ts';
 import { failf, goPanic, idx } from './errors.ts';
-import { decodeGoString, goQuote } from '../../../pf-core/src/gostd/text.ts';
+import { byteText, diagnosticString } from '../text.ts';
 import { GoTime } from './gotime.ts';
 import {
   AliasNode, copyNode, DocumentNode, indicatedString, isZeroNode, MappingNode, nodeShortTag, ScalarNode, SequenceNode,
   zeroNode, type Node,
 } from './node.ts';
 import { binaryTag, mapTag, mergeTag, nullTag, resolve, seqTag, shortTag, strTag } from './resolve.ts';
-import { formatFloatG } from '../../../pf-core/src/gostd/strconv.ts';
 import { GENERAL_MAP_TYPE, IFACE_SLICE_TYPE, STRING_MAP_TYPE, y, type YField, type YType } from './types.ts';
 import { GoAnyMap, goKey, GoUint, type GoValue } from './values.ts';
 
 /** Go's string(b) read as yaml.v3's callers read it: each byte utf8.DecodeRune refuses is U+FFFD. */
 function goString(b: Uint8Array): string {
-  return decodeGoString(b).replace(/[\udc80-\udcff]/gu, '\ufffd');
+  return byteText(b).replace(/[\udc80-\udcff]/gu, '\ufffd');
 }
 
 const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
@@ -458,7 +457,7 @@ export class GoDecoder {
           }
         } else if (typeof resolved === 'string') {
           if (isDuration) {
-            const d = parseDuration(resolved);
+            const d = durationNanos(resolved);
             if (d !== null) {
               out.set(d);
               return true;
@@ -566,7 +565,7 @@ export class GoDecoder {
         for (let j = i + 2; j < l; j += 2) {
           const nj = n.content[j]!;
           if (ni.kind === nj.kind && ni.value === nj.value) {
-            this.terrors.push(`line ${nj.line}: mapping key ${goQuote(nj.value)} already defined at line ${ni.line}`);
+            this.terrors.push(`line ${nj.line}: mapping key ${diagnosticString(nj.value)} already defined at line ${ni.line}`);
           }
         }
       }
@@ -826,17 +825,17 @@ function fmtsortCompare(a: GoValue, b: GoValue): number {
 export function goSharpV(v: GoValue, depth = 0): string {
   if (v === null) return depth === 0 ? '<nil>' : 'interface {}(nil)';
   switch (typeof v) {
-    case 'string': return goQuote(v);
+    case 'string': return diagnosticString(v);
     case 'boolean': return v ? 'true' : 'false';
     case 'bigint': return v.toString();
-    case 'number': return formatFloatG(v);
+    case 'number': return displayFloat(v);
   }
   if (v instanceof GoUint) return '0x' + v.value.toString(16);
   if (v instanceof GoTime) return v.goString();
   if (Array.isArray(v)) return '[]interface {}{' + v.map((e) => goSharpV(e, depth + 1)).join(', ') + '}';
   if (v instanceof Map) {
     const keys = [...v.keys()].sort(cmpBytes);
-    return 'map[string]interface {}{' + keys.map((k) => goQuote(k) + ':' + goSharpV(v.get(k)!, depth + 1)).join(', ') + '}';
+    return 'map[string]interface {}{' + keys.map((k) => diagnosticString(k) + ':' + goSharpV(v.get(k)!, depth + 1)).join(', ') + '}';
   }
   const entries = [...v.entries.values()].sort((a, b) => fmtsortCompare(a[0], b[0]));
   return 'map[interface {}]interface {}{' + entries.map((e) => goSharpV(e[0], depth + 1) + ':' + goSharpV(e[1], depth + 1)).join(', ') + '}';

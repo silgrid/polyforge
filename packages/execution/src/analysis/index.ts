@@ -28,9 +28,9 @@ import { laneAnalysisListRoute, laneAnalysisShowRoute, laneAnalysisStartRoute } 
 
 export type { AnalysisDeps, AnalysisHub, AnalysisPorts, AnalysisTasks, TaskHooks, TaskManagerBase } from './deps.ts';
 export { AnalysisFace } from './face.ts';
-export { newTaskManager, taskWorkDir, taskErr, TaskListRow } from './tasks.ts';
+export { newTaskManager, taskWorkDir, taskErr, type TaskListRow } from './tasks.ts';
 export {
-  AnalysisEntry,
+  type AnalysisEntry,
   AnalysisQueue,
   analysisQueueFile,
   analysisRequeueCap,

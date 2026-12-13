@@ -13,7 +13,7 @@
 // disagree about one release object.
 
 import { acceptanceCriteria } from './acceptance.ts';
-import { trimSpace } from '../../../pf-core/src/gostd/text.ts';
+import { trimSpace } from '../request.ts';
 import { nonEmpty, objectAt, releasePlanOf, stampOf, wistatus, type BatchChoice, type GateItem, type GateResult, type RehearsalChoice, type ReleasePlan } from '../../../contract/index.ts';
 
 /** The attrs key the gate writes its last answer under. */

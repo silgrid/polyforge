@@ -3,7 +3,6 @@
 // after the call line is on the ledger, before the section and the result line — printing "in-verb" there.
 import { DEFAULT_PROFILE } from '@polyforge/contract/host';
 import { stepCallHandler } from '../../src/step/index.ts';
-import { testDriver } from './driver.ts';
 import { c4Body, stepRequest } from './fixtures.ts';
 
 const [capDir, step, spawn] = [process.argv[2]!, process.argv[3]!, Number(process.argv[4])];
@@ -20,7 +19,6 @@ const handler = stepCallHandler({
     },
   }),
   tokens: { revokeDispatch: () => 0 },
-  driver: testDriver(),
 });
 await handler(stepRequest({ cell: DEFAULT_PROFILE, wi: 'wi_g3', step, round: 1, spawnN: spawn, kind: 'step' }, JSON.stringify({ args: { status: 'done', body: c4Body() }, verb: 'handoff' })));
 process.stdout.write('answered\n');

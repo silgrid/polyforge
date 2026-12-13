@@ -10,8 +10,7 @@
 // trusted). The idempotency key — the commit and the environment — never files the same rehearsal twice.
 
 import { posix } from 'node:path';
-import { encodeLine } from '../../../contract/index.ts';
-import { go } from '../../../contract/index.ts';
+import { encodeDocument, indent } from '@polyforge/contract/host';
 import { idPatternSrc, object, pattern, type JSONSchema, type KeySpec } from '../../../pf-core/src/workflow/registry.ts';
 
 /** The one rehearsal contract version this build implements. */
@@ -179,7 +178,7 @@ export function rehearsalSchema(): string {
   s['$schema'] = 'http://json-schema.org/draft-07/schema#';
   s['title'] = `.polyforge/rehearsal.json (rehearsal contract ${RehearsalContract})`;
   s['description'] = `A repository's release rehearsal under rehearsal contract ${RehearsalContract}, generated from the rehearsal key sets. The loader (\`pf workflows validate\`) judges it; docs/reference/workflow-contract.md, "Release rehearsal".`;
-  return encodeLine(go.any, s, { escapeHTML: false, indent: '  ' });
+  return indent(encodeDocument(s, false), '', '  ') + '\n';
 }
 
 // ---------------------------------------------------------------- the trigger

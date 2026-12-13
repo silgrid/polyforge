@@ -9,7 +9,6 @@
 
 import { failf, goPanic } from './errors.ts';
 import { parseTimestamp } from './gotime.ts';
-import { parseFloat, parseInt, parseUint } from '../../../pf-core/src/gostd/strconv.ts';
 import { GoUint, type GoValue } from './values.ts';
 
 export { parseTimestamp } from './gotime.ts';
@@ -110,8 +109,14 @@ function firstByte(s: string): number {
 }
 
 /** An int from ParseInt (on 64-bit Go `intv == int64(int(intv))` always holds). */
-function intResult(v: bigint): [string, GoValue] {
-  return [intTag, v];
+function integer(text: string): bigint | GoUint | null {
+  const sign = text[0];
+  let digits = text.replace(/^[+-]/, '');
+  if (/^0[0-7]+$/.test(digits)) digits = '0o' + digits.slice(1);
+  if (!/^(?:0|[1-9]\d*|0[bB][01]+|0[oO][0-7]+|0[xX][0-9a-fA-F]+)$/.test(digits)) return null;
+  const value = BigInt(digits) * (sign === '-' ? -1n : 1n);
+  if (BigInt.asIntN(64, value) === value) return value;
+  return !/^[+-]/.test(text) && BigInt.asUintN(64, value) === value ? new GoUint(value) : null;
 }
 
 /** resolve(tag, in) without the deferred check. */
@@ -135,8 +140,10 @@ function resolveInner(tag: string, inp: string): [string, GoValue] {
         break;
       case 0x2e: {
         // '.': Not in the map, so maybe a normal float.
-        const f = parseFloat(inp);
-        if (f.err === null) return [floatTag, f.v];
+        if (/^\.\d(?:_?\d)*(?:[eE][+-]?\d(?:_?\d)*)?$/.test(inp)) {
+          const value = Number(inp.replaceAll('_', ''));
+          if (Number.isFinite(value)) return [floatTag, value];
+        }
         break;
       }
       case 0x44: // 'D'
@@ -150,35 +157,14 @@ function resolveInner(tag: string, inp: string): [string, GoValue] {
         }
 
         const plain = inp.replaceAll('_', '');
-        const i = parseInt(plain, 0, 64);
-        if (i.err === null) return intResult(i.v);
-        const u = parseUint(plain, 0, 64);
-        if (u.err === null) return [intTag, new GoUint(u.v)];
-        if (yamlStyleFloat.test(plain)) {
-          const f = parseFloat(plain);
-          if (f.err === null) return [floatTag, f.v];
-        }
-        if (plain.startsWith('0b')) {
-          const i2 = parseInt(plain.slice(2), 2, 64);
-          if (i2.err === null) return intResult(i2.v);
-          const u2 = parseUint(plain.slice(2), 2, 64);
-          if (u2.err === null) return [intTag, new GoUint(u2.v)];
-        } else if (plain.startsWith('-0b')) {
-          const i2 = parseInt('-' + plain.slice(3), 2, 64);
-          if (i2.err === null) return intResult(i2.v);
-        }
-        // Octals as introduced in version 1.2 of the spec.
-        // Octals from the 1.1 spec, spelled as 0777, are still
-        // decoded by default in v3 as well for compatibility.
-        // May be dropped in v4 depending on how usage evolves.
-        if (plain.startsWith('0o')) {
-          const i2 = parseInt(plain.slice(2), 8, 64);
-          if (i2.err === null) return intResult(i2.v);
-          const u2 = parseUint(plain.slice(2), 8, 64);
-          if (u2.err === null) return [intTag, new GoUint(u2.v)];
-        } else if (plain.startsWith('-0o')) {
-          const i2 = parseInt('-' + plain.slice(3), 8, 64);
-          if (i2.err === null) return intResult(i2.v);
+        const value = integer(plain);
+        if (value !== null) return [intTag, value];
+        if (yamlStyleFloat.test(plain) && Number.isFinite(Number(plain))) return [floatTag, Number(plain)];
+        // Explicit binary and octal forms also accept a sign after the prefix.
+        const signed = /^(-?)0([bo])([+-])([0-7]+)$/.exec(plain);
+        if (signed && !signed[1]) {
+          const n = integer(`${signed[3]}0${signed[2]}${signed[4]}`);
+          if (n !== null) return [intTag, n];
         }
         break;
       }

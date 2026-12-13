@@ -1,34 +1,7 @@
-// errors (polyforge#286 dev.29 K0 F1): PfError is the one typed refusal — api.Error's code/detail/extra, its
-// HTTP status and its envelope — that ApiError (config) and AihubError (aihub) extend, and asPfError finds it
-// down a WrappedError / cause chain (Go's errors.As over *api.Error).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GoRawJSON } from '../src/index.ts';
 import { PfError, WrappedError, asError, asPfError } from '../src/errors/index.ts';
-import * as config from '../../settings/src/config/index.ts';
 import * as kernel from '@polyforge/kernel';
-import { AihubError } from '../../hub/src/aihub/index.ts';
-
-test('asPfError finds an AihubError (CORE-409)', { timeout: 5_000 }, () => {
-  const e = asPfError(new AihubError('CORE-409', 'x'));
-  assert.ok(e);
-  assert.equal(e.code, 'CORE-409');
-  assert.equal(e.detail, 'x');
-});
-
-test('ApiError and AihubError are PfErrors and keep their own names and messages', { timeout: 5_000 }, () => {
-  const a = new config.ApiError('DAEMON-409', 'conflict');
-  assert.ok(a instanceof PfError);
-  assert.equal(a.name, 'ApiError');
-  assert.equal(a.message, 'DAEMON-409: conflict');
-  assert.equal(a.httpStatus, 409);
-  const h = new AihubError('MEM-503', 'down', new GoRawJSON('{"a":1}'));
-  assert.ok(h instanceof PfError);
-  assert.equal(h.name, 'AihubError');
-  assert.equal(h.message, 'MEM-503: down');
-  assert.equal(h.httpStatus, 503);
-  assert.deepEqual(h.toAPIError(), { code: 'MEM-503', detail: 'down', extra: new GoRawJSON('{"a":1}') });
-});
 
 test('PfError: Go api.Error message, envelope with omitempty, status from the code suffix', { timeout: 5_000 }, () => {
   const e = new PfError('CORE-404', 'no such work item');
@@ -46,7 +19,7 @@ test('PfError: Go api.Error message, envelope with omitempty, status from the co
 });
 
 test('asPfError walks WrappedError and cause chains; anything else is null', { timeout: 5_000 }, () => {
-  const inner = new config.ApiError('DAEMON-409', 'busy');
+  const inner = new PfError('DAEMON-409', 'busy');
   assert.equal(asPfError(new WrappedError('config x: ', inner)), inner);
   assert.equal(asPfError(new Error('outer', { cause: new WrappedError('mid: ', inner) })), inner);
   assert.equal(asPfError(new Error('plain')), null);

@@ -27,10 +27,9 @@
 
 import * as fs from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { base, dir, join } from '../../pf-core/src/gostd/filepath.ts';
-import { mkdirAll } from '../../pf-core/src/gostd/fs.ts';
-import { decodeGoString, fsPath } from '../../pf-core/src/gostd/text.ts';
-import { errnoCode, pathError } from '../../pf-core/src/gostd/oserr.ts';
+import { basename, dirname, join } from 'node:path';
+import { byteText, pathBytes } from './text.ts';
+import { codeOf, ensureParent, fileError } from './file-errors.ts';
 import { parseProcStat } from './proc/index.ts';
 
 /** The suffix of a cli.toml / cli-<profile>.toml lock directory: `<file>.wlock`. */
@@ -64,7 +63,7 @@ const PollMaxMs = 50;
  * for every other file (cli.toml, cli-<profile>.toml).
  */
 export function writeLockDir(path: string): string {
-  return base(path) === WorkspaceFile ? join(dir(path), WorkspaceLockName) : path + ConfigLockSuffix;
+  return basename(path) === WorkspaceFile ? join(dirname(path), WorkspaceLockName) : path + ConfigLockSuffix;
 }
 
 /**
@@ -132,7 +131,7 @@ function sameHolder(a: LockHolder, b: LockHolder): boolean {
 export function readLockHolder(lockDir: string): LockHolder | null {
   let text: string;
   try {
-    text = decodeGoString(fs.readFileSync(fsPath(join(lockDir, LockOwnerFile))));
+    text = byteText(fs.readFileSync(pathBytes(join(lockDir, LockOwnerFile))));
   } catch {
     return null;
   }
@@ -161,14 +160,14 @@ export function holderAlive(h: LockHolder): boolean {
     process.kill(h.pid, 0);
     return true;
   } catch (err) {
-    return errnoCode(err) === 'EPERM';
+    return codeOf(err) === 'EPERM';
   }
 }
 
 /** The age of a path's last change in ms (null = it is gone). */
 function ageMs(path: string): number | null {
   try {
-    return Date.now() - fs.statSync(fsPath(path)).mtimeMs;
+    return Date.now() - fs.statSync(pathBytes(path)).mtimeMs;
   } catch {
     return null;
   }
@@ -176,7 +175,7 @@ function ageMs(path: string): number | null {
 
 function removeQuiet(path: string): void {
   try {
-    fs.rmSync(fsPath(path), { recursive: true, force: true });
+    fs.rmSync(pathBytes(path), { recursive: true, force: true });
   } catch {
     // best effort: a later writer judges what is left
   }
@@ -197,16 +196,16 @@ function takeOver(lockDir: string): boolean {
   }
   const marker = join(lockDir, BreakMarker);
   try {
-    fs.mkdirSync(fsPath(marker), { mode: 0o700 });
+    fs.mkdirSync(pathBytes(marker), { mode: 0o700 });
   } catch (err) {
-    const code = errnoCode(err);
+    const code = codeOf(err);
     if (code === 'ENOENT') return true; // the lock went away meanwhile
     if (code === 'EEXIST') {
       // another takeover is under way — or its breaker died: a marker past the grace is removed
       const age = ageMs(marker);
       if (age !== null && age > OwnerlessGraceMs) {
         try {
-          fs.rmdirSync(fsPath(marker));
+          fs.rmdirSync(pathBytes(marker));
         } catch {
           // someone else removed it first
         }
@@ -220,7 +219,7 @@ function takeOver(lockDir: string): boolean {
   const same = judged === null ? again === null : again !== null && sameHolder(again, judged);
   if (!same) {
     try {
-      fs.rmdirSync(fsPath(marker));
+      fs.rmdirSync(pathBytes(marker));
     } catch {
       // the lock went away with it
     }
@@ -233,22 +232,22 @@ function takeOver(lockDir: string): boolean {
 /** Takes the lock directory of path; answers the record written. */
 async function acquire(path: string, lockDir: string, signal: AbortSignal | undefined): Promise<LockHolder> {
   // Go's lockConfigFile: a cli.toml's directory is created, a workspace's never
-  if (base(path) !== WorkspaceFile) mkdirAll(dir(path), 0o755);
+  if (basename(path) !== WorkspaceFile) ensureParent(dirname(path));
   const me = selfHolder();
   let delay = PollMinMs;
   for (;;) {
     signal?.throwIfAborted();
     try {
-      fs.mkdirSync(fsPath(lockDir), { mode: 0o700 });
+      fs.mkdirSync(pathBytes(lockDir), { mode: 0o700 });
     } catch (err) {
-      if (errnoCode(err) !== 'EEXIST') throw pathError('mkdir', lockDir, err);
+      if (codeOf(err) !== 'EEXIST') throw fileError('mkdir', lockDir, err);
       let isDir = false;
       try {
-        isDir = fs.lstatSync(fsPath(lockDir)).isDirectory();
+        isDir = fs.lstatSync(pathBytes(lockDir)).isDirectory();
       } catch {
         continue; // gone again: retry the mkdir
       }
-      if (!isDir) throw pathError('mkdir', lockDir, { code: 'ENOTDIR' });
+      if (!isDir) throw fileError('mkdir', lockDir, { code: 'ENOTDIR' });
       if (takeOver(lockDir)) {
         delay = PollMinMs;
         continue;
@@ -258,10 +257,10 @@ async function acquire(path: string, lockDir: string, signal: AbortSignal | unde
       continue;
     }
     try {
-      fs.writeFileSync(fsPath(join(lockDir, LockOwnerFile)), encodeHolder(me), { mode: 0o600, flag: 'wx' });
+      fs.writeFileSync(pathBytes(join(lockDir, LockOwnerFile)), encodeHolder(me), { mode: 0o600, flag: 'wx' });
     } catch (err) {
       removeQuiet(lockDir);
-      throw pathError('open', join(lockDir, LockOwnerFile), err);
+      throw fileError('open', join(lockDir, LockOwnerFile), err);
     }
     return me;
   }
