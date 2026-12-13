@@ -1,8 +1,10 @@
-// carries: packages/settings/src/subagent-settings.ts, packages/settings/src/claude-subagent-settings.ts
+// carries: packages/settings/src/subagent-model.ts, apps/station/src/settings/subagent-settings.ts, packages/settings/src/claude-subagent-settings.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Catalog } from '@polyforge/contract';
-import { resolvePiModel, claudeCandidate, resolveClaudeModel } from '@polyforge/settings/service';
+import { resolvePiModel } from '@polyforge/settings/service';
+import { claudeSettings } from '../../src/settings/subagent-settings.ts';
+const { claudeCandidate, resolveClaudeModel } = claudeSettings;
 
 const catalog: Catalog = { models: [
   { id: 'swift', name: 'Fast Model', provider: 'fixture' },

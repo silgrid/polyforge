@@ -24,7 +24,7 @@
     "packages/memory/test/service.test.ts",
     "packages/execution/test/candidate-readers.test.ts",
     "packages/session/test/candidate-readers.test.ts",
-    "packages/settings/test/candidate-readers.test.ts",
+    "apps/station/test/settings/candidate-readers.test.ts",
     "packages/host/index.ts",
     "packages/host/src/*.ts",
     "packages/host/test/*.ts",

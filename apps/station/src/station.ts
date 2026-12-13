@@ -14,8 +14,10 @@ import { ClaudeAccount, maxClaudeLoginRequestBytes } from '../../../packages/ses
 import {
   createClientState, maxClientStateRequestBytes, authorizedCwd, type Config, createHarnessEnv, maxHarnessEnvRequestBytes,
   createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes, createSettingsService,
-  createSessionDefaults, createSubagentSettings,
 } from '../../../packages/settings/index.ts';
+import { createSessionDefaults } from './settings/session-defaults.ts';
+import { createSubagentSettings } from './settings/subagent-settings.ts';
+import { minimumHarnessVersions } from '@polyforge/session/service';
 import {
   readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, workspacePlaceId, type WorkspacePlace, maxSessionCommandBytes, readImages,
   hostPorts, isPreviewTarget, isFilesPath,
@@ -153,7 +155,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // 静态文件 (www.ts): /files/<workspace>/<path> from the workspace's www/, on the preview origins only; step agents hold
   // no host login, so none of them reaches it.
   const www = createWww({ workspaces: () => workspaces.registered() });
-  const modelConnections = createModelConnections({ state, cwd: workspace, ready: harnesses.ready,
+  const modelConnections = createModelConnections({ state, cwd: workspace, ready: harnesses.ready, minimumHarnessVersions,
     modelReferences: (provider, modelIds) => settings.modelReferences(provider, modelIds) });
   const clientState = createClientState(state);
   const harnessEnv = createHarnessEnv({ state });

@@ -9,7 +9,8 @@ import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer as createVite } from 'vite';
-import { HttpError, json, readJson } from '../../station/src/http.ts';
+import { json, readJson } from '../../station/src/http.ts';
+import { pageFailure } from '../../station/src/faces/http.ts';
 import {
   createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes, createSettingsService,
 } from '../../../packages/settings/index.ts';
@@ -62,8 +63,10 @@ async function withFixture(run: (fx: Fixture) => Promise<void>) {
   const gatewayRequests: GatewayRequest[] = [];
   try {
     // The harnesses' version check (harnesses.ts ready, as station.ts passes it) runs these: `pi --offline --version`.
-    await writeFile(piBin, '#!/usr/bin/env node\nif (process.argv.at(-1) === "--version") console.log("1.4.0"); else process.exit(7);\n', { mode: 0o700 });
-    await writeFile(claudeBin, '#!/usr/bin/env node\nif (process.argv.at(-1) === "--version") console.log("2.1.326"); else process.exit(7);\n', { mode: 0o700 });
+    const minimumHarnessVersions = { pi: '1.4.0', claude: '2.1.326' };
+    for (const [bin, version] of [[piBin, minimumHarnessVersions.pi], [claudeBin, minimumHarnessVersions.claude]]) {
+      await writeFile(bin, `#!/usr/bin/env node\nif (process.argv.at(-1) === "--version") console.log("${version}"); else process.exit(7);\n`, { mode: 0o700 });
+    }
     // Created once the server listens: the gateway is on the fixture's own loopback origin.
     let connections: ReturnType<typeof createModelConnections> | undefined;
     // No engine and no Pi probe: the settings read only projects auth.json, like a workstation without a running engine.
@@ -94,8 +97,8 @@ async function withFixture(run: (fx: Fixture) => Promise<void>) {
           else if (req.method === 'POST') json(res, 200, await connections.write(await readJson(req, maxModelConnectionsRequestBytes)));
           else json(res, 405, { error: 'Method not allowed' });
         } catch (error) {
-          if (error instanceof HttpError) json(res, error.status, { error: error.message });
-          else json(res, 500, { error: 'Fixture error' });
+          const failure = pageFailure(error);
+          json(res, failure.status, failure.value);
         }
       } else frontend.middlewares(req, res);
     });
@@ -108,7 +111,7 @@ async function withFixture(run: (fx: Fixture) => Promise<void>) {
     // The workspace is not HOME, as on a host: its .claude/settings.json is a project layer, not Claude Code's own file.
     const workspace = join(root, 'workspace');
     await mkdir(workspace);
-    connections = createModelConnections({ state: root, cwd: workspace, localFixtureOrigin: origin,
+    connections = createModelConnections({ state: root, cwd: workspace, localFixtureOrigin: origin, minimumHarnessVersions,
       ready: createHarnesses({ workspace, state: root }).ready, modelReferences: async (_provider, modelIds) => new Map(modelIds.map(id => [id, []] as const)) });
     await run({ origin, root, piDir, claudeDir, gateway: `${origin}/gateway`, gatewayRequests,
       setGateway: next => { gateway = next; } });

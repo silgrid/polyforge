@@ -1,4 +1,4 @@
-// carries: packages/session/src/subagent-types.ts, packages/settings/src/subagent-settings.ts, apps/station/src/station.ts, packages/session/src/adapters/claude-subagents.ts, packages/session/src/pi-extensions/subagents/agent-files.ts
+// carries: packages/session/src/subagent-types.ts, packages/settings/src/subagent-model.ts, apps/station/src/settings/subagent-settings.ts, apps/station/src/station.ts, packages/session/src/adapters/claude-subagents.ts, packages/session/src/pi-extensions/subagents/agent-files.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -8,9 +8,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import type { Catalog } from '@polyforge/contract';
-import { readConfig, createSubagentSettings } from '@polyforge/settings/service';
+import { createSubagentSettings } from '../../src/settings/subagent-settings.ts';
+import { readConfig } from '@polyforge/settings/service';
 import { idleAdapter as claude } from './settings-requests.ts';
 import { PfError } from '@polyforge/kernel';
+import { pageFailure } from '../../src/faces/http.ts';
 import { createStation } from '../../src/station.ts';
 import { settingsStation } from './settings-station.ts';
 
@@ -48,7 +50,8 @@ async function refusal(promise: Promise<unknown>) {
     await promise;
   } catch (error) {
     assert.ok(error instanceof PfError, String(error));
-    return { status: error.httpStatus, message: error.detail, extra: JSON.parse(error.extra?.text ?? '{}') };
+    const { status, value } = pageFailure(error);
+    return { status, message: error.detail, extra: value as Record<string, unknown> };
   }
   assert.fail('expected a refusal');
 }

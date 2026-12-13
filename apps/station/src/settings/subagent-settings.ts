@@ -1,68 +1,27 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { isCandidateHarness as isHarness, managedPiProvider, object as record, readCandidate, type Catalog, type Harness } from '@polyforge/contract';
-import { chainIssue, claudeFields, claudePublished, claudeRefusals, claudeSnapshot, claudeValues, defaultChainOption, needsClaudeCatalog,
-  publishClaude, resolveClaudeModel } from './claude-subagent-settings.ts';
-import { HttpError } from '../../../apps/station/src/http.ts';
-import type { Data } from '../../../apps/station/src/http.ts';
-import { readHostConfig } from '../../hub/src/cells.ts';
+import { isCandidateHarness as isHarness, object as record, type Catalog, type Harness } from '@polyforge/contract';
 import type { Pf } from '@polyforge/contract/host';
-import { SUBAGENT_LIMIT, isSubagentLimit, subagentSettingsFile } from '../../session/src/pi-extensions/subagents/settings.ts';
-import type { SubagentModel } from '../../session/src/pi-extensions/subagents/settings.ts';
-import { moveAside, readSmallFile, writeFileAtomic } from './state-file.ts';
-import { compileClaudeAgents, publishClaudeAgents, readTypes, typesNameDefault, typesSnapshot, writeType } from '../../session/src/subagent-types.ts';
-import type { TypesListing } from '../../session/src/subagent-types.ts';
 import { errorText, PfError } from '@polyforge/kernel';
+import { readHostConfig } from '@polyforge/hub/host';
+import { CLAUDE_SUBAGENT_LIMIT, claudeSubagentsFile, isClaudeModelId, isClaudeSubagentLimit,
+  SUBAGENT_LIMIT, isSubagentLimit, subagentSettingsFile, compileClaudeAgents, publishClaudeAgents, readTypes,
+  typesNameDefault, typesSnapshot, writeType } from '@polyforge/session/service';
+import { chainIssue, defaultChainOption, claudeSubagentSettings, resolvePiModel, publishedModel, loadSubagentSettings,
+  saveSubagentSettings, type PiModelChoice, type PiSubagentValues } from '@polyforge/settings/service';
+import { writeFileAtomic } from '@polyforge/settings';
+import { HttpError, type Data } from '../http.ts';
 
-/**
- * 设置 → Harness → 子代理: the owner's subagent settings, one section per harness (`/api/settings/subagents`).
- *
- * Persistence: `<state>/subagent-settings.json`, next to the other Harness settings (session-defaults.json), one object
- * per harness key, each with that harness's own fields:
- *
- * ```json
- * {"pi": {"enabled": true, "limit": 8, "model": "parent"}, "claude": {…}}
- * ```
- *
- * A field that is absent has its default; a key this version does not know (one a newer version wrote, or a harness
- * section added later) is kept as it is on every save. A file that is not a JSON object is moved aside by the next save.
- *
- * Pi (the Bundle's subagents extension, pi-extensions/PROTOCOL.md §9):
- * - `enabled` (default true): off, native Pi sessions start without the subagents extension (pi-extensions.ts) and a
- *   session that loaded it earlier refuses new Agent calls.
- * - `limit` (1–32, default 20; owner 12-02): subagents one session runs at once.
- * - `model`: `parent` (default: the parent session's current model and thinking level) or `default`, the host default
- *   chain (`[step_tiers]` `default`, 设置 → Harness → 默认值): its first `pi:` candidate that Pi's model catalog lists.
- *   A chain with none (unconfigured, only other harnesses, or models Pi no longer lists) falls back to the parent's
- *   model, and the snapshot says so (`effective.kind: 'fallback'` with the reason). An older release's `tier:<id>`
- *   reads as the default, `parent` (polyforge#316: the capability tier is gone).
- * The station publishes Pi's effective values to the extensions' data root (`<data root>/settings.json`), which the
- * extension and pi-extensions.ts read: at start, before it reports a save, on every read of this route and after the
- * host default chain is written. A chain edited outside the page (`pf config set` in a terminal) applies at the next of
- * those.
- *
- * Custom types (subagent-types.ts, SA3): the Markdown files of `<data root>/agents/`, shared by both harnesses, listed
- * in the snapshot (`types`) and written by `writeType` (POST /api/settings/subagents/types). Publishing also resolves
- * the host default chain for the types that name it: Pi's in `settings.json` `subagents.default`, Claude's compiled into
- * `claude-agents.json`.
- *
- * Claude Code (claude-subagent-settings.ts): `enabled`, `limit` (null: Claude's own) and `model` (`native`, `parent` or
- * `default`), published to `<data root>/claude-subagents.json`, which each native Claude start reads
- * (adapters/claude-subagents.ts); a running Claude process keeps what it started with.
- */
+type Effective = ReturnType<typeof resolvePiModel>;
+type Stored = ReturnType<typeof loadSubagentSettings>;
+type SubagentModel = NonNullable<ReturnType<typeof publishedModel>>;
+type TypesListing = ReturnType<typeof readTypes>;
 
-const fileName = 'subagent-settings.json';
-const readFailure = '无法读取主机的子代理设置。';
+export const claudeSettings = claudeSubagentSettings({ CLAUDE_SUBAGENT_LIMIT, claudeSubagentsFile, isClaudeModelId, isClaudeSubagentLimit });
+const { claudeFields, claudePublished, claudeRefusals, claudeSnapshot, claudeValues, needsClaudeCatalog,
+  publishClaude, resolveClaudeModel } = claudeSettings;
+
 const saveFailure = '无法保存主机的子代理设置。';
 const unsupported = '当前主机版本不支持修改子代理设置，请先升级主机。';
-
-type Stored = { rows: Partial<Record<Harness, Data>>; damaged: boolean };
-export type PiModelChoice = 'parent' | 'default';
-export type PiSubagentValues = { enabled: boolean; limit: number; model: PiModelChoice };
-type Effective =
-  | { kind: 'parent' }
-  | { kind: 'chain'; model: string; label: string; thinking?: string }
-  | { kind: 'fallback'; reason: string };
 
 function isModelChoice(value: unknown): value is PiModelChoice {
   return value === 'parent' || value === 'default';
@@ -85,35 +44,11 @@ const refusals: Record<string, string> = {
   ...claudeRefusals,
 };
 
-function load(path: string): Stored {
-  const file = readSmallFile(path, 64 * 1024);
-  if (file.kind === 'missing') return { rows: {}, damaged: false };
-  if (file.kind !== 'file' && file.kind !== 'too-large') throw new HttpError(503, readFailure);
-  let data: Data | undefined;
-  if (file.kind === 'file') {
-    try { data = record(JSON.parse(file.bytes.toString('utf8'))); } catch { /* not JSON */ }
-  }
-  if (!data) return { rows: {}, damaged: true };
-  const rows: Stored['rows'] = {};
-  for (const [key, value] of Object.entries(data)) {
-    // Every key is kept; a harness key this version knows must hold an object.
-    if (isHarness(key)) {
-      const row = record(value);
-      if (row) rows[key] = row;
-    } else (rows as Record<string, Data>)[key] = value as Data;
-  }
-  return { rows, damaged: false };
-}
-
-export function piValues(row: Data | undefined): PiSubagentValues {
+function piValues(row: Data | undefined): PiSubagentValues {
   const field = <T>(name: string, fallback: T): T => FIELDS.pi[name].read(row?.[name]) ? row![name] as T : fallback;
   return { enabled: field('enabled', true), limit: field('limit', SUBAGENT_LIMIT.default), model: field<PiModelChoice>('model', 'parent') };
 }
 
-/**
- * The host default chain, the `[step_tiers]` `default` row of the host's pf config (empty: no row; an older release's
- * other rows are never read, polyforge#316); undefined when pf cannot be read.
- */
 async function readDefaultChain(pf: Pf | undefined, cwd: string): Promise<string[] | undefined> {
   if (!pf) return;
   const items = (await readHostConfig(pf, cwd).catch(() => undefined))?.items;
@@ -125,46 +60,6 @@ async function readDefaultChain(pf: Pf | undefined, cwd: string): Promise<string
   return [];
 }
 
-/** `pi:<provider>/<model>[:<effort>]` as pf splits it, a model Pi takes as one argument; undefined for another harness. */
-export function piCandidate(candidate: string): { model: string; thinking?: string } | undefined {
-  const read = readCandidate(candidate, { strict: false });
-  if (!read.ok || read.harness !== 'pi' || /\s/.test(read.model) || read.model.startsWith('-')) return;
-  return { model: read.model, ...(read.effort ? { thinking: read.effort } : {}) };
-}
-
-/** How a model reads in the page: its name and its connection, never a managed connection's internal key. */
-function modelLabel(model: string, catalog: Catalog | null): { found: boolean; label: string } {
-  const slash = model.indexOf('/');
-  const provider = slash > 0 ? model.slice(0, slash) : undefined;
-  const id = slash > 0 ? model.slice(slash + 1) : model;
-  const row = catalog?.models.find(entry => entry.id === id && (provider === undefined || entry.provider === provider));
-  if (!row) return { found: false, label: provider && managedPiProvider.test(provider) ? `${id} · 第三方网关` : model };
-  const connection = row.providerName ?? (row.provider && !managedPiProvider.test(row.provider) ? row.provider : row.provider ? '第三方网关' : undefined);
-  return { found: true, label: `${row.name || row.id}${connection ? ` · ${connection}` : ''}` };
-}
-
-/**
- * What `choice` means now: the parent's model, the host default chain's first usable Pi model (`chain`: that row's
- * candidates, undefined when pf cannot be read), or the fallback with why.
- */
-export function resolvePiModel(choice: PiModelChoice, chain: readonly string[] | undefined, catalog: Catalog | null): Effective {
-  if (choice === 'parent') return { kind: 'parent' };
-  if (!chain) return { kind: 'fallback', reason: '无法读取主机默认回退链，子代理沿用父会话的模型。' };
-  if (!chain.length) return { kind: 'fallback', reason: '主机默认回退链未配置，子代理沿用父会话的模型。' };
-  const pi = chain.map(piCandidate).filter(candidate => candidate !== undefined);
-  if (!pi.length) return { kind: 'fallback', reason: '主机默认回退链里没有 Pi 模型，子代理沿用父会话的模型。' };
-  for (const candidate of pi) {
-    const { found, label } = modelLabel(candidate.model, catalog);
-    // Without a catalog nothing can be checked: the first Pi candidate goes, as pf's own chain would try it first.
-    if (found || !catalog) return { kind: 'chain', model: candidate.model, label, ...(candidate.thinking ? { thinking: candidate.thinking } : {}) };
-  }
-  return { kind: 'fallback', reason: '主机默认回退链里的 Pi 模型都不在 Pi 的模型目录里，子代理沿用父会话的模型。' };
-}
-
-function publishedModel(effective: Effective): SubagentModel | null {
-  return effective.kind === 'chain' ? { model: effective.model, ...(effective.thinking ? { thinking: effective.thinking } : {}) } : null;
-}
-
 /**
  * `dataRoot`: the Pi extensions' data root (`~/.pi/agent/polyforge`); none: nothing is published and changes are refused. `pf`: the
  * station's pf, whose Host config holds the default chain; `catalog`: Pi's model catalog (named connections).
@@ -174,7 +69,6 @@ export function createSubagentSettings({ state, dataRoot, pf, cwd, catalog, clau
   /** Claude Code's model catalog, read only when its subagent model (or a type's) is the host default chain. */
   claudeCatalog?: () => Promise<Catalog | null>;
 }) {
-  const path = join(state, fileName);
   let writing: Promise<unknown> = Promise.resolve();
 
   /** The default chain, and Pi's catalog only when that chain is chosen (a catalog read starts a Pi probe); likewise Claude's. */
@@ -194,7 +88,7 @@ export function createSubagentSettings({ state, dataRoot, pf, cwd, catalog, clau
     if (!dataRoot) return;
     const file = subagentSettingsFile(dataRoot);
     const values = piValues(rows.pi);
-    // SA3: the default chain's Pi model when a custom type names it (null: none usable; the extension falls back and says so).
+    // A null default tells the extension to fall back to the parent and say so.
     const chain = typeModel === undefined ? {} : { default: typeModel };
     const text = `${JSON.stringify({ subagents: { enabled: values.enabled, limit: values.limit, model: publishedModel(effective), ...chain } })}\n`;
     const present = existsSync(file);
@@ -252,7 +146,7 @@ export function createSubagentSettings({ state, dataRoot, pf, cwd, catalog, clau
 
   /** Reads, resolves and republishes; the snapshot the page shows. */
   async function current() {
-    const { rows } = load(path);
+    const { rows } = loadSubagentSettings(state);
     const { chain, effective, claudeEffective, publishAll, types } = await resolveAndPublish(rows, {});
     try {
       publishAll();
@@ -271,7 +165,7 @@ export function createSubagentSettings({ state, dataRoot, pf, cwd, catalog, clau
     refresh(): Promise<void> {
       const done = writing.then(() => {
         // Nothing saved and nothing published: the defaults apply already; no pf or Pi is asked.
-        const { rows } = load(path);
+        const { rows } = loadSubagentSettings(state);
         if (!dataRoot || (!Object.keys(rows.pi ?? {}).length && !existsSync(subagentSettingsFile(dataRoot)) &&
           !claudePublished(dataRoot, rows.claude) && !readTypes(dataRoot).files.length)) return;
         return current();
@@ -290,23 +184,19 @@ export function createSubagentSettings({ state, dataRoot, pf, cwd, catalog, clau
       verify();
       if (!dataRoot) throw new HttpError(409, unsupported);
       const result = writing.then(async () => {
-        const { rows, damaged } = load(path);
+        const { rows, damaged } = loadSubagentSettings(state);
         const next: Stored['rows'] = { ...rows, [harness]: { ...rows[harness], [field]: parsed } };
         const { chain, effective, claudeEffective, publishAll, types } = await resolveAndPublish(next, { pi: harness === 'pi', claude: harness === 'claude' }, verify);
         // Published first: a setting the extension (or a Claude start) cannot read is not reported as saved.
         try {
           publishAll();
         } catch { throw new HttpError(503, saveFailure); }
-        try {
-          if (damaged) moveAside(path);
-          writeFileAtomic(path, `${JSON.stringify(next, null, 2)}\n`);
-        } catch { throw new HttpError(503, saveFailure); }
+        saveSubagentSettings(state, next, damaged);
         return { ...snapshot(next, chain, effective, claudeEffective, types), saved: { harness, field, value } };
       });
       writing = result.catch(() => undefined);
       return result;
     },
-    /** SA3: saves or deletes a custom type (subagent-types.ts `writeType`), then republishes; the snapshot. */
     async writeType(input: Record<string, unknown>, verify: () => void) {
       verify();
       if (!dataRoot) throw new PfError('HTTP-409', unsupported);
@@ -319,7 +209,7 @@ export function createSubagentSettings({ state, dataRoot, pf, cwd, catalog, clau
           if (error instanceof PfError) throw error;
           throw new HttpError(503, '无法保存自定义类型。');
         }
-        const { rows } = load(path);
+        const { rows } = loadSubagentSettings(state);
         const { chain, effective, claudeEffective, publishAll, types } = await resolveAndPublish(rows, {});
         try { publishAll(); } catch { throw new HttpError(503, '自定义类型已写入，但无法发布给 Harness，请重新打开此页。'); }
         return { ...snapshot(rows, chain, effective, claudeEffective, types), ...done };
