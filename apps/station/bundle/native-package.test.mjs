@@ -24,7 +24,7 @@ function fixture(t) {
   put('pf-artifact/pf', `console.log(JSON.stringify(${JSON.stringify({ version, commit })}));\n`);
   put('pf-artifact/workflows/develop/workflow.yaml', 'name: develop\n');
   put('pf-artifact/workflows/_shared/example', 'shared');
-  for (const skill of ['polyforge', 'output-format']) put(`pf-artifact/skills/${skill}/SKILL.md`, 'skill');
+  for (const skill of ['polyforge', 'output-format', 'lane-authoring']) put(`pf-artifact/skills/${skill}/SKILL.md`, 'skill');
   put('web/index.html', '<html></html>');
   put('web/assets/test.js', 'void 0');
   put('hostop.mjs', 'export {};');

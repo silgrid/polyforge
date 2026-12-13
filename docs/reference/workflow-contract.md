@@ -39,6 +39,10 @@ steps:
 
 # Workflow contract — reference (contract 2)
 
+For the `LANE.md` format 1 example and its accompanying briefs see
+[lane-authoring](../../skills/lane-authoring/SKILL.md). Its six sections guide
+the butler; only the header and its references undergo format validation.
+
 The normative contract between a workflow lane and the daemon that runs
 it — since dev.29 (polyforge#286) the execution engine inside the host's
 station process; the socket (`daemon.sock`), the `PF_DAEMON_*` variables,
