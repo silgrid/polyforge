@@ -23,8 +23,7 @@ pf queue --ready [--project P]
 
 `--project` is OPTIONAL (polyforge#113): without it the verb covers ALL
 mapped projects — one merged presentation over the `[workspace]` mapping
-of the Cell the invocation routes to (cli.toml for the default Cell,
-`cli-<profile>.toml` for a named one), each row's PROJECT column naming
+of the Cell the invocation routes to (the selected hub in `config.toml`), each row's PROJECT column naming
 its project; `--json`
 emits one merged items array. With `--project P` the value is passed to
 aihub UNVALIDATED (mapped or not — the mapping governs placement, not
@@ -170,11 +169,11 @@ An execution ticket in preparation (`draft`, `needs_owner` or `ready`,
 with a bundle) whose content lists no
 acceptance criterion (under `## Acceptance` or `## 验收` — the check `pf
 submit` applies), when its lane requires acceptance (the lane's
-`workflow.yaml` key `acceptance`, default `required`; a lane declaring
+`LANE.md` key `acceptance`, default `required`; a lane declaring
 `acceptance: none` is never marked, and while the daemon does not answer
 every lane counts as requiring it), has the STATUS cell `<status> (需要交互：缺验收)`
 (for example `ready (需要交互：缺验收)`): the
-daemon's auto-pull skips it, so it stays unclaimed until its acceptance is
+butler leaves it unclaimed until its acceptance is
 settled with the owner and written in (`pf file edit <id> --content
 @file`), then it is submitted (`verbs/submit.md`). The merged `--json`
 document carries `"acceptance_missing": true` on such an item (absent on
@@ -184,8 +183,8 @@ The same lane gate marks the missing **pre-submit analysis** (polyforge#27):
 an execution ticket in preparation whose content carries no `## 分析` (or `##
 Analysis`) section with content — 「免分析」 with its date counts as content —
 has the STATUS cell `<status> (需要交互：未分析)`, and a ticket missing both
-shows both marks (`ready (需要交互：缺验收) (需要交互：未分析)`); the daemon's
-auto-pull skips it the same way. The merged `--json` document carries
+shows both marks (`ready (需要交互：缺验收) (需要交互：未分析)`); the butler
+leaves it unclaimed the same way. The merged `--json` document carries
 `"analysis_missing": true` on such an item (absent on every other). The way
 out is `verbs/submit.md`'s analysis check: the analysis task the daemon
 schedules at `pf file create` (or, when none was scheduled, a read-only
@@ -197,7 +196,7 @@ runs and while the ticket waits on the owner's answers (the daemon's
 decision sent it there; its questions are in a comment): such a ticket has
 the STATUS cell `needs_owner (需要交互：分析待确认)`, the merged `--json` document
 carries `"analysis_unconfirmed": true` on it (absent on every other), and
-the daemon's auto-pull skips it. The way out is the owner reading the draft
+the butler waits for confirmation. The way out is the owner reading the draft
 and the questions, then running `pf file analysis confirm`
 (`pf file analysis confirm <id>`: every recommendation accepted) or
 `pf file analysis answer <id> --content <answers>`.
@@ -273,10 +272,10 @@ fixed, not a judgment call.
 
 | Code | When | What to tell the user |
 |---|---|---|
-| `AUTH-401` | api key missing or invalid | Credential rejected — check the Cell's `api_key` (`pf [--profile NAME] config set api_key`). |
+| `AUTH-401` | api key missing or invalid | Credential rejected — check the Cell's `api_key` in Settings › AIHub. |
 | `CORE-400` | Bad filter value | A filter flag is malformed (an `--attr` path aihub refuses included) — read `detail` and fix the flag. |
 | `CORE-404` | Unknown project, `--ready` only | No such project (or no access to it) — that is aihub's own answer for `--ready --project`; the list mode answers an unknown or unreadable project with an empty list instead. Read-only queries are never locally rejected (outside a shared directory, `DAEMON-400` below). |
-| (no code) `queue: --project is required — this Cell is unbound (no [workspace] mapping is configured in <file>) …` | No `--project` and the routed Cell maps no workspace (unbound) — local refusal, exit 1, nothing sent | Pass `--project P` (any project; AIHub decides whether you may read it), or bind a workspace to the routed Cell — `pf [--profile NAME] config set '[workspace."<path>"]' projects=...` (the error names its file). |
+| (no code) `queue: --project is required — this Cell is unbound (no [workspace] mapping is configured in <file>) …` | No `--project` and the routed Cell maps no workspace (unbound) — local refusal, exit 1, nothing sent | Pass `--project P` (any project; AIHub decides whether you may read it), or bind the project to the selected AIHub in Settings › Workspaces. |
 | (no code) `queue: --attr "…" is not <path>=<value>` | An `--attr` with no `=` or an empty path | Nothing was sent — write it as `<path>=<value>`. |
 | (no code) `queue: --bundle/--attr cannot be combined with --ready` | A filter with `--ready` | They filter the list mode only — drop `--ready` or the filter. |
 | (no code) `queue: --summary cannot be combined with --ready` | `--summary` with `--ready` | Nothing was sent — `--summary` summarizes the list mode only; drop one of them. |

@@ -96,7 +96,7 @@ and admins only; `project`/`team`/`public` to any member with read permission on
 
 ## 7. Backup <!-- §7 -->
 
-`pf backup` → `POST /api/v1/admin/backup` (admin) runs `VACUUM INTO <data-dir>/backups/aihub-<ts>.db` on SQLite
+`POST /api/v1/admin/backup` (admin) runs `VACUUM INTO <data-dir>/backups/aihub-<ts>.db` on SQLite
 (`core/admin.go`): memory lives entirely in the database, so the snapshot contains all memory (redacted documents included); it does **not** contain the git repositories (`git/`),
 which sit on the same disk. Once the snapshot is written, the `aihub-<ts>.db` snapshots beyond the newest `pf aihub --backup-keep` (default 3) are removed; the new one always stays.
 The full production backup is done by the online backup of `.polyforge/deploy.sh` (`docs/upgrade.md`).
@@ -114,26 +114,10 @@ The full production backup is done by the online backup of `.polyforge/deploy.sh
   `[type] title` only (no id, no body; when the title is empty the first non-empty line of the excerpt is used), id-only noise titles are dropped
   (`^Verification Report — \S+$`, `^Controller-sink artifact`), at most 10 lines, and with no entries the section is omitted (`driver/spawn.go`).
   Deploy order: upgrade aihub first, then the daemon — an old aihub ignores `match=` and searches with AND, so a long query then has no hit and the snapshot is empty.
-- A step agent holds no aihub credential path; all memory access is proxied by the daemon (owner ruling option C, 2026-10-17 simplification). The step process carries the
-  `PF_WI_ID` / `PF_DAEMON_ID` markers (the same pair the step-origin guard and the reaper use), plus `PF_DAEMON_SOCKET` (this daemon's socket); the other `PF_*` / `POLYFORGE_*` variables are stripped.
-  When `PF_WI_ID` and `PF_DAEMON_ID` are both present `pf` enters step mode (`cli/stepctx.go`): `pf recall` / `pf memory show` go through
-  `GET /step/memories/search`, `GET /step/memories/{id}`, and `pf remember` synchronously goes through `POST /step/memories`
-  (`daemon/stepmem.go`; the only step write request the step-origin guard lets through). The work item is taken neither from the request nor from the caller's environment variables:
-  it is found along the UDS peer pid's ancestor chain (process-group leader included) as a step process this daemon spawned (the pid of any entry in an active job's spawn journal,
-  and the process still carrying that job's markers; the latest matching entry gives the step and attempt); exactly one job must match, and it must equal the caller's nearest
-  `PF_WI_ID`, otherwise it is refused. The project is taken from that job (another project in the request → DAEMON-403, an id outside the project is always MEM-404). A write accepts only
-  `experience.wrap`, requires a title, a body ≤2KB, no suspected credential value (`internal/common/stepmem`, the CLI performs the same check first),
-  `work_item_id` / `project` are taken from the job, and it is created with aihub's existing idempotency key `pf-step-memory:<wi>:<step>:<attempt>`
-  — a retry after a lost reply returns the same memory; aihub unreachable answers DAEMON-503, the CLI reports a clear error, and the prompt says a failure does not fail the step. Every other verb that talks to aihub directly, `pf doctor`, and `pf daemon` are refused inside a step, the aihub client of that call refuses every request,
-  and the `api_key` of `cli.toml` is not used; `cli.toml` is still readable under the shared HOME — this guards against misuse, not against malice.
-- A step whose workflow entry declares `recall: true` — the decision/authoring steps (grill, spec, plan, repro, root-cause, e2e-author, code, fix); never the review/verification/deliver gates or the release steps — carries the shared recall section (`workflows/_shared/memory.md`): before starting, run `pf recall --any` with 2–3 different keyword sets (including Chinese and English variants)
-  and read the bodies of the relevant entries. Only the workflow's last step writes memory (`workflows/_shared/memory-wrap.md`, variables
-  `{{record}}` `{{skip}}` are the effective memory policy): exactly one `experience.wrap` per WI (title `<wi slug>: <做了什么 (what was done)>`,
-  body: 做了什么 (what was done), 关键决定 (the key decisions), 遗留 (follow-ups) and lessons that fit record; a valuable one not in record is written anyway, with `建议新增条目：` (suggested new entry:) followed by the proposed entry, and tagged
-  `policy-proposal`).
-- Memory policy: the cli.toml `[memory_policy."<workspace path>".<default|project>]` family (`record = [...]`, `skip = [...]`;
-  a list `default` does not declare takes the built-in default, and a project's list is appended after `default`, deduplicated; each path's block governs only that path's projects). At claim the daemon writes the project's effective policy from its loaded cli.toml snapshot into the
-  capsule's `runtime-state/memory-policy.json` (`runtime/memorypolicy.go`), and the driver renders it into the last step's wrap-duty section; a path without a block = the built-in default
-  (`workspace.DefaultMemoryPolicy`) and never refuses the claim; a malformed block refuses the cli.toml load (file and line named). A `.polyforge.yaml` still carrying the retired `memory_policy:` section is refused whole (`pf config migrate` moves it).
-  `pf init` writes the default block into cli.toml once for a mapped workspace without one (an existing entry is never rewritten; the yaml is never written); `pf doctor` is read-only:
-  a mapped path without a block → warn and suggest `pf init`, a block present → pass.
+- A step uses its per-dispatch token for `pf step recall`, `pf step memory show`
+  and `pf step remember`. The station scopes each call to the active run and
+  project. A step receives no AIHub API key. A wrap summary is an
+  `experience.wrap` memory, not a replacement for the follow-up ledger.
+- The workspace project section in `config.toml` owns `memory_policy.record`
+  and `memory_policy.skip`. Bindings initialize a policy without replacing an
+  existing choice. See [project settings](../../reference/config.md#project-settings).

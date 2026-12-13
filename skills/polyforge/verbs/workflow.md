@@ -8,15 +8,17 @@
 ## Commands
 
 ```
-pf workflows [--cwd <dir>]
-pf workflows show <lane> [--cwd <dir>]
-pf workflows validate <lane-dir>
+pf workflows list [--cwd <dir>]
+pf workflows show <lane|lane-dir> [--cwd <dir>]
+pf workflows validate [--workspace <dir>] [<lane-dir>...]
 ```
 
 For `LANE.md` use the shared [lane-authoring skill](../../lane-authoring/SKILL.md).
 Edit `.polyforge/workflows/<lane>/` in the selected workspace. Its copy takes
 precedence over a factory lane with the same name. Validate after editing;
 review decisions and evidence requirements separately with the user.
+Pass a directory such as `./notes` for an offline check. A name selects
+an effective lane through the station. Validation does not run steps.
 
 The 工作流 page also supports editing, installing from AIHub, publishing and
 restoring. Confirm before replacing a local copy. A claim already in progress

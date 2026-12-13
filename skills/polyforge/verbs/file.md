@@ -31,8 +31,7 @@ pf file note list [<id>] [--project P] [--milestone M] [--state S]
 `create` flags: `--project` (REQUIRED — there is no default project
 anymore, polyforge#113; filing places work through the Cell this
 invocation routes to, so on a bound Cell the value is validated against
-that Cell's `[workspace]` mapping — cli.toml for the default Cell,
-`cli-<profile>.toml` for a named one, polyforge#17 — and a project with
+that Cell's project mapping in `config.toml` — and a project with
 no mapping there fails loudly naming the Cell's mapped projects, as
 `pf recall` / `pf remember` do too, owner ruling 2026-10-16; on an
 unbound Cell — no mapping at all, polyforge#286, owner ruling 2026-12-01 —
@@ -67,7 +66,7 @@ the butler's other work items as an AI's (`pf file analysis confirm
 --approve`), save a fix a step filed for what it found.
 
 `--repo NAME` declares the repos this work item works in: a name of one
-of the project's repos (`pf projects get <project>` lists them). The
+of the project's repos (the project settings page lists them). The
 URL always comes from the project's record, looked up when a daemon
 claims the work item. When a work item declares repos, the daemon clones
 only those at claim (and at every re-claim); without `--repo` it clones
@@ -88,17 +87,16 @@ The skill routes by intent only (`SKILL.md` §Project routing).
 
 | the work | lane | verification tier |
 |---|---|---|
-| **the default** for development work — a feature, a fix, maintenance, a small change (`build` → `review` → `verification` → `publish`: one build session plans against the ticket's `## Acceptance`, writes each unit's test red before its implementation and reviews itself; `review` blocks only on its five classes) | `develop` | `light` — the full bar on an integration batch's fix ticket (the integration lane's full gate runs over what landed) |
-| a pure text change — docs or locale message text — inside the paths every touched repository declares with `micro_path=` in its own `.polyforge/verify-scope.conf`; the ticket body is the spec (`fix` → `review` → `sync` → `evidence` → `publish` → `merge`) | `micro` | none (no verification step: its `evidence` step re-runs fix's evidence plan — the repository's fast evidence — with `run.py`, on the host) |
-| gate what landed: one integration batch over a project's landed work items (`collect` → `repair` → `review` → `revert` → `full-gate` → `close`; the middle two `rewind_only`, the batch's own repair of a red fixable by tests or documentation alone and its review), filed by a person and run with `pf submit`; the lane is `exclusive: true`, so a second unfinished batch of the project is refused `CORE-409`, naming the open one | `integrate` | `full` (its `full-gate` runs the full gate on the pinned default branches) |
-| cut a release / deploy a published version | `release` | `full` (no verification step) |
+| **the default** for development work — a feature, a fix, maintenance, a small change (`build` → `review` → `sync` → `verify` → `publish` → `merge` → `wrap`: one build session plans against the ticket's `## Acceptance`, writes each unit's test red before its implementation and reviews itself; `review` blocks only on its five classes) | `develop` | `light` — also for a fix ticket; the integration lane's full gate runs over what landed |
+| a pure text change — docs or locale message text — inside the paths every touched repository declares with `micro_path=` in its own `.polyforge/verify-scope.conf`; the ticket body is the spec (`fix` → `review` → `sync` → `evidence` → `publish` → `merge`) | `micro` | none (no verification step: its `evidence` step re-runs fix's evidence plan — the repository's fast evidence — using `pf step run` in its session) |
+| gate what landed: one integration batch over a project's landed work items (`collect` → `land` → `full-gate` → `close` → `wrap`; on a repairable test or documentation failure add `repair` and `review`), filed by a person and run with `pf submit`; check for an existing batch on the branch before filing another | `integrate` | `full` (its `full-gate` runs the full gate on the pinned default branches) |
+| cut a release / deploy a published version | `release` | use the latest eligible integration batch and verify the published artifacts independently |
 | no execution at all — a design, decision or tracking ticket | omit `--bundle`: a registration ticket runs nothing (it is not claimable, `CORE-409`) | not applicable |
 
-The lane's step table is the `steps:` list in its `workflows/<lane>/workflow.yaml`:
+The lane's step table is the `steps:` list in its `workflows/<lane>/LANE.md`:
 every acceptance criterion of an execution ticket must name the
-step of that table that carries it. The four lanes `develop` superseded
-are removed (`workflows/_archive/README.md`): a ticket
-still bound to one is refused at claim, and a terminal one still displays.
+step of that table that carries it. A lane absent from the selected
+workspace cannot be claimed. Use `pf workflows list` to check it.
 
 **On `develop`** the ticket's `content` carries a `## Acceptance` section: one list
 item per criterion, its id the item's leading `AC<n>` token, else `AC<n>` by
@@ -418,8 +416,7 @@ surface. If unsure whether the work overlaps, ask the owner before filing.
 
 `--project` inference: when the flag is omitted, the CLI resolves the
 working directory against the `[workspace."<path>"]` mapping of the Cell
-the invocation routes to (cli.toml for the default Cell,
-`cli-<profile>.toml` for a named one; polyforge#17) — a
+the invocation routes to (in `config.toml`) — a
 cwd inside exactly one mapped workspace that lists exactly ONE project
 gets that project as the default and the create proceeds as if the flag
 had been passed. A workspace listing two or more projects errors asking
@@ -568,10 +565,10 @@ it never changes the request, the exit code or the `--json` stdout.
 
 | Code | When | What to tell the user |
 |---|---|---|
-| `AUTH-401` | api key missing or invalid | The AIHub credential is rejected — check the Cell's `api_key` (`pf [--profile NAME] config set api_key`). |
-| `CORE-400` | Invalid field or type; a lane (workflow.yaml) rule failed at create (`detail` names the rule); an `--attr` key hit the execution-state blacklist; a create's top-level attrs key carries a dot (the CLI nests dotted paths — a `--stdin` body must carry the nested object; `detail` shows it) | The request body is wrong — read `detail` for the exact field/rule and fix the flags. |
+| `AUTH-401` | api key missing or invalid | The AIHub credential is rejected — check the Cell's `api_key` in Settings › AIHub. |
+| `CORE-400` | Invalid field or type; a lane (LANE.md) rule failed at create (`detail` names the rule); an `--attr` key hit the execution-state blacklist; a create's top-level attrs key carries a dot (the CLI nests dotted paths — a `--stdin` body must carry the nested object; `detail` shows it) | The request body is wrong — read `detail` for the exact field/rule and fix the flags. |
 | `CORE-400` `PARENT_DEPTH` | `--parent` names a work item that is itself a child — work items nest one level only | Use the top-level work item (the parent) as the parent instead. |
-| `CORE-400` `REPO_NOT_IN_PROJECT` | A `--repo` name is not one of the project's repos | Name a repo the project has (`pf projects get <project>` lists them); a maintainer adds new repos to the project. |
+| `CORE-400` `REPO_NOT_IN_PROJECT` | A `--repo` name is not one of the project's repos | Name a repo the project has (the project settings page lists them); a maintainer adds new repos to the project. |
 | `CORE-400` `INVENTORY_DUPLICATE_NAME` / `INVENTORY_URL_NOT_ALLOWED` / `INVENTORY_SUBDIR_UNSUPPORTED` / `INVENTORY_BASE_UNSUPPORTED` | The same repo named twice; a `--stdin` entry carrying `url`, `subdir` or any key other than `name`; a `--stdin` body carrying the removed `repo_inventory_base` array | Drop the duplicate; give names only. |
 | `CORE-400` (dependency) | An edge across two projects, or a work item depending on itself | Dependencies stay inside one project; name a work item of the same project. |
 | `CORE-400` `BLOCKER_STILL_BLOCKS` | `pf file edit <id> --bundle ""` (unbind) on a work item that still blocks others (`detail` names them) | Without a bundle it runs nothing, so nothing would release them — remove those edges first (`pf file dep rm`), or rebind to another bundle instead (allowed). |
