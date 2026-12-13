@@ -1,6 +1,9 @@
-import { socket, toolOps, type Operation } from '@polyforge/contract';
+import { modelRef, socket, toolOps, type Operation } from '@polyforge/contract';
 import { answerJSON, bindSocket, type Hub, type RouteRequest, type protocol } from '@polyforge/contract/host';
-import type { ToolInputs, ToolPrincipal } from '@polyforge/execution';
+import { topics } from '@polyforge/events';
+import type { HubEngine } from '@polyforge/hub/host';
+import { readPiModels } from '@polyforge/settings';
+import { candidatePicks, type ToolInputs, type ToolPrincipal } from '@polyforge/execution';
 import { GoRawJSON, PfError } from '@polyforge/kernel';
 import { butlerAddress, type Address, type Content, type LocalAddress, type MailPrincipal } from '@polyforge/messaging';
 import { override, overrideView, paramsView } from '@polyforge/workspace';
@@ -190,7 +193,32 @@ export const executionRoutes = [
   }),
   ticket(socket.postJobsSessionNote, ({ c, body }, wi) => c.manual.note(wi, body as Parameters<typeof c.manual.note>[1])),
   ticket(socket.getJobsSessionNotes, ({ c }, wi) => c.manual.notes(wi)),
-  ticket(socket.postJobsOverrides, ({ c, body }, wi) => c.guard.settings(wi, run => override(run, body as unknown as protocol.OverrideWriteRequest))),
+  ticket(socket.postJobsOverrides, async ({ c, req, services, body }, wi) => {
+    const request = body as unknown as protocol.OverrideWriteRequest;
+    const { cfg } = req.hub as HubEngine;
+    const available = request.models && await readPiModels(cfg.harnessRoot || cfg.dataDir);
+    // Only the capsule push for this ledger entry counts, not a periodic retry of a previous revision.
+    let seq = 0, published = false;
+    const stop = services.bus.subscribe([topics.run(c.hub, wi)], null, event => {
+      if ('kind' in event && event.kind === 'published' && record(event.data)?.seq === seq) published = true;
+    });
+    try {
+      const result = await c.guard.settings(wi, run => {
+        const change = override(run, request);
+        if (request.skip != null && c.guard.ledger(wi).some(({ change }) => change.kind === 'step.started' && change.step === request.step)) {
+          throw new PfError('DAEMON-409', `Step ${request.step} has already started.`);
+        }
+        if (request.models) for (const candidate of change.result.step.models!) {
+          const pick = candidatePicks(candidate);
+          if (!pick || !modelRef(pick.requested.model)) throw bad(`Invalid model candidate: ${candidate}`);
+          if (pick.harness === 'pi' && !available?.has(pick.model)) throw bad(`Pi model ${pick.model} is not in step-agent/models.json.`);
+        }
+        seq = run.seq + 1;
+        return change;
+      });
+      return { ...result, published };
+    } finally { stop(); }
+  }),
   ticket(socket.getJobsOverrides, ({ c }, wi) => overrideView(c.guard.get(wi))),
   ticket(socket.getJobsParams, ({ c }, wi) => paramsView(c.guard.get(wi))),
   route(socket.getJobsWatch, async ({ c, req, query }) => {
