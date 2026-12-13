@@ -1,317 +1,100 @@
-// carries: internal/polyforge/cli/*
-// carries: internal/polyforge/workspace/*
-//
-// w286_config_cli_toml_e2e_test.go: end-to-end acceptance for
-// the pf half of moving summarize and memory_policy out of each workspace's
-// `.polyforge.yaml` and into cli.toml. Authored against artifacts/spec.md
-// before the implementation lands; every assertion is driven through the real
-// pf binary, the real cli.toml/yaml files and the real filesystem, never an
-// engine internal. The baseline reds are assertion-level (an unknown table, a
-// missing field, an unknown subcommand), never build reds: this file compiles
-// and vets against the tree as it stands.
-//
-// Each of the ten scenarios prints a single PASS marker only after all of its
-// assertions pass (reused from the pf-authored suite per the
-// grill row 6 ruling, with the pi-web scenarios dropped):
-//
-//	PASS W286-S1 ... through PASS W286-S10 ...
+// carries: packages/settings/src/store/config-*.ts, packages/settings/src/model/config-file.ts, packages/workspace/src/workspaces.ts, packages/host/src/verbs/doctor/workspace.ts
 package test
 
 import (
-	"encoding/json"
-	"os"
+	"bytes"
+	"fmt"
+	"net/http"
+	"net/http/cookiejar"
 	"path/filepath"
-	"regexp"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
-// ---------------------------------------------------------------------------
-// Helpers.
-// ---------------------------------------------------------------------------
-
-type w286WS struct {
-	path     string
-	projects []string
-}
-
-// w286Config writes a hermetic cli.toml (mapping + optional trailing tables)
-// and returns its path.
-func w286Config(t *testing.T, dir string, ws []w286WS, extra string) string {
+func w286Project(t *testing.T, cfg, ws, name string) map[string]any {
 	t.Helper()
-	entries := make([]w113WS, len(ws))
-	for i, w := range ws {
-		entries[i] = w113WS{key: w.path, projects: w.projects}
-	}
-	path := w113ConfigFile(t, filepath.Join(dir, "cli.toml"), "http://127.0.0.1:1", "w286-key", "", entries)
-	if extra != "" {
-		w286Write(t, path, string(w286Read(t, path))+extra)
-	}
-	return path
+	section, _ := fixtureSection(t, cfg, map[string]string{"workspace": ws})
+	return section["project"].(map[string]any)[name].(map[string]any)
 }
 
-func w286Write(t *testing.T, path, text string) string {
+func w286NoSummarize(t *testing.T, body string) {
 	t.Helper()
-	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-		t.Fatalf("write %s: %v", path, err)
+	ws := t.TempDir()
+	cfg := w22Config(t, ws, 5)
+	before := w3SHA(t, cfg)
+	fixtureRawConfig(t, filepath.Join(filepath.Dir(cfg), "cli.toml"), body)
+	raw, err := fixtureCall(t, cfg, map[string]any{})
+	if err != nil || bytes.Contains(raw, []byte("summarize")) || w3SHA(t, cfg) != before {
+		t.Fatalf("unexpected retired settings on the public read: %v", err)
 	}
-	return path
-}
-
-func w286Read(t *testing.T, path string) []byte {
-	t.Helper()
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
-	}
-	return raw
-}
-
-// w286Run runs the real pf binary once and returns (combined output, exit).
-func w286Run(t *testing.T, e w113Env, args ...string) (string, int) {
-	t.Helper()
-	return w3PF(t, nil, e, "", args...)
-}
-
-// w286OK runs pf and fails the test on a non-zero exit.
-func w286OK(t *testing.T, what string, e w113Env, args ...string) string {
-	t.Helper()
-	out, code := w286Run(t, e, args...)
-	if code != 0 {
-		t.Fatalf("%s: pf %v exited %d, want 0; output:\n%s", what, args, code, out)
-	}
-	return out
-}
-
-// w286JSON decodes one --json document, tolerating surrounding text.
-func w286JSON(t *testing.T, what, out string) map[string]any {
-	t.Helper()
-	var doc map[string]any
-	if err := json.Unmarshal([]byte(w113JSONDocOf(out)), &doc); err != nil {
-		t.Fatalf("%s is not a JSON document: %v; output:\n%s", what, err, out)
-	}
-	return doc
-}
-
-// w286Item answers one `config list` item by key.
-func w286Item(t *testing.T, doc map[string]any, key string) map[string]any {
-	t.Helper()
-	items, ok := doc["items"].([]any)
-	if !ok {
-		t.Fatalf("config list carries no items array: %v", doc)
-	}
-	for _, raw := range items {
-		item, ok := raw.(map[string]any)
-		if ok && item["key"] == key {
-			return item
-		}
-	}
-	t.Fatalf("config list carries no item %q; document: %v", key, doc)
-	return nil
-}
-
-// w286Value answers one item's value.
-func w286Value(t *testing.T, doc map[string]any, key string) any {
-	t.Helper()
-	return w286Item(t, doc, key)["value"]
-}
-
-// w286Strings renders a JSON string array as []string.
-func w286Strings(t *testing.T, what string, raw any) []string {
-	t.Helper()
-	arr, ok := raw.([]any)
-	if !ok {
-		t.Fatalf("%s is not a JSON array: %#v", what, raw)
-	}
-	out := make([]string, len(arr))
-	for i, v := range arr {
-		s, ok := v.(string)
-		if !ok {
-			t.Fatalf("%s[%d] is not a string: %#v", what, i, v)
-		}
-		out[i] = s
-	}
-	return out
-}
-
-// w286PolicyEntry answers one path/entry block of the memory_policy read.
-func w286PolicyEntry(t *testing.T, doc map[string]any, path, entry string) map[string]any {
-	t.Helper()
-	policy, ok := doc["memory_policy"].(map[string]any)
-	if !ok {
-		t.Fatalf("config list carries no memory_policy object: %v", doc)
-	}
-	perPath, ok := policy[path].(map[string]any)
-	if !ok {
-		t.Fatalf("memory_policy carries no block for %s; document: %v", path, doc)
-	}
-	e, ok := perPath[entry].(map[string]any)
-	if !ok {
-		t.Fatalf("memory_policy[%s] carries no %q entry; block: %v", path, entry, perPath)
-	}
-	return e
-}
-
-// w286MustContain fails unless every needle appears in text.
-func w286MustContain(t *testing.T, what, text string, needles ...string) {
-	t.Helper()
-	for _, n := range needles {
-		if !strings.Contains(text, n) {
-			t.Fatalf("%s does not contain %q; text:\n%s", what, n, text)
-		}
+	// A stale sibling file is ignored. A table in the active file must be refused.
+	prefix := w3Text(t, cfg) + "\n"
+	fixtureRawConfig(t, cfg, prefix+body)
+	bad := w3SHA(t, cfg)
+	location := fmt.Sprintf("at line %d in %s", strings.Count(prefix, "\n")+1, cfg)
+	if _, err := fixtureCall(t, cfg, map[string]any{}); err == nil || !strings.Contains(err.Error(), location) || w3SHA(t, cfg) != bad {
+		t.Fatalf("retired table: %v", err)
 	}
 }
 
-// w286LegacyYAML is a valid workspace yaml carrying both old sections, the
-// comments around them and an unrelated steps section.
-func w286LegacyYAML(project, language string, defaultRecord string) string {
-	return `# kept: workspace-owned step settings
-summarize:
-  models:
-    - "pi:model-a"
-    - "claude:model-b"
-  language: "` + language + `"
-  interval_sec: 120
-memory_policy:
-  default:
-    record:
-      - "` + defaultRecord + `"
-    skip:
-      - "never record this"
-  ` + project + `:
-    record:
-      - "` + project + ` convention"
-    skip: []
-steps:
-  ` + project + `:
-    fix:
-      models: ["pi:step-model"]
-# kept: trailing comment
-`
-}
-
-func w286Home(t *testing.T) string {
-	t.Helper()
-	return t.TempDir()
-}
-
-// ---------------------------------------------------------------------------
-// S1 — the [summarize] table loads and is read as nothing (dev.30 D4).
-// ---------------------------------------------------------------------------
 func TestSummarizeTableIsOnlySource(t *testing.T) {
-	dir, home := t.TempDir(), w286Home(t)
-	ws := filepath.Join(dir, "ws-alpha")
-	if err := os.MkdirAll(ws, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	cfg := w286Config(t, dir, []w286WS{{path: ws, projects: []string{"alpha"}}}, `
-[summarize]
+	w286NoSummarize(t, `[summarize]
 models = ["pi:model-a", "claude:model-b"]
 language = "Chinese"
 interval_sec = 120
 `)
-	w286NoSummarizeItem(t, w113Env{home: home, config: cfg, json: true})
-	t.Log("PASS W286-S1 a [summarize] table loads and config list carries none of its keys")
 }
 
-// ---------------------------------------------------------------------------
-// S2 — a [summarize] table dev.29 would refuse still loads: its rows are never read (dev.30 D4).
-// ---------------------------------------------------------------------------
 func TestSummarizeOptionalDefaults(t *testing.T) {
-	dir, home := t.TempDir(), w286Home(t)
-	ws := filepath.Join(dir, "ws-alpha")
-	if err := os.MkdirAll(ws, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	cfg := w286Config(t, dir, []w286WS{{path: ws, projects: []string{"alpha"}}}, `
-[summarize]
+	w286NoSummarize(t, `[summarize]
 language = "English"
 interval_sec = 0
 unexpected = "x"
 `)
-	w286NoSummarizeItem(t, w113Env{home: home, config: cfg, json: true})
-	t.Log("PASS W286-S2 the [summarize] rows are not validated any more")
 }
 
-// w286NoSummarizeItem: config list loads the file and lists no summarize.* item.
-func w286NoSummarizeItem(t *testing.T, e w113Env) {
-	t.Helper()
-	doc := w286JSON(t, "config list", w286OK(t, "config list", e, "config", "list"))
-	items, _ := doc["items"].([]any)
-	for _, it := range items {
-		if m, ok := it.(map[string]any); ok {
-			if k, _ := m["key"].(string); strings.HasPrefix(k, "summarize.") {
-				t.Fatalf("config list carries %s; the [summarize] table is never read", k)
-			}
-		}
-	}
-}
-
-// ---------------------------------------------------------------------------
-// S3 — memory_policy is a path-keyed family read only through config list.
-// ---------------------------------------------------------------------------
 func TestMemoryPolicyPathFamily(t *testing.T) {
-	dir, home := t.TempDir(), w286Home(t)
-	wsA, wsB := filepath.Join(dir, "ws-alpha"), filepath.Join(dir, "ws-beta")
-	for _, ws := range []string{wsA, wsB} {
-		if err := os.MkdirAll(ws, 0o755); err != nil {
-			t.Fatal(err)
+	wsA, wsB := t.TempDir(), t.TempDir()
+	cfg := fixtureConfig(t, "", nil, map[string]map[string]any{"default": fixtureHub("http://127.0.0.1:1", "")}, map[string]map[string]any{
+		wsA: fixtureWorkspace("default", "alpha", "sibling"), wsB: fixtureWorkspace("default", "beta"),
+	})
+	const note = "Process logs, step outputs, full spec/plan, diffs"
+	cases := []struct {
+		ws, name     string
+		record, skip []any
+	}{
+		{wsA, "sibling", []any{"alpha default note", note}, []any{"alpha secret"}},
+		{wsA, "alpha", []any{"alpha project note"}, []any{}},
+		{wsB, "beta", []any{"beta default note"}, []any{"beta secret"}},
+	}
+	for _, c := range cases {
+		w079Project(t, cfg, c.ws, c.name, map[string]any{"memory_policy": map[string]any{"record": c.record, "skip": c.skip}})
+	}
+	for _, c := range cases {
+		project := w286Project(t, cfg, c.ws, c.name)
+		policy := project["memory_policy"].(map[string]any)
+		if !reflect.DeepEqual(policy["record"], c.record) || !reflect.DeepEqual(policy["skip"], c.skip) || project["hub"] != "default" {
+			t.Fatalf("wrong policy for %s/%s: %v", c.ws, c.name, project)
 		}
 	}
-	cfg := w286Config(t, dir, []w286WS{
-		{path: wsA, projects: []string{"alpha"}},
-		{path: wsB, projects: []string{"beta"}},
-	}, `
-[summarize]
-models = ["pi:model-a"]
-
-[memory_policy."`+wsA+`".default]
-record = [
-  "alpha default note",
-  "Process logs, step outputs, full spec/plan, diffs",
-]
-skip = ["alpha secret"]
-
-[memory_policy."`+wsA+`".alpha]
-record = ["alpha project note"]
-skip = []
-
-[memory_policy."`+wsB+`".default]
-record = ["beta default note"]
-skip = ["beta secret"]
-`)
-	e := w113Env{home: home, config: cfg, json: true}
-	doc := w286JSON(t, "config list", w286OK(t, "config list", e, "config", "list"))
-	aDefault := w286PolicyEntry(t, doc, wsA, "default")
-	if got := w286Strings(t, "alpha default record", aDefault["record"]); len(got) != 2 || got[1] != "Process logs, step outputs, full spec/plan, diffs" {
-		t.Fatalf("alpha default record = %#v, want the two declared items", got)
-	}
-	if got := w286Strings(t, "alpha project record", w286PolicyEntry(t, doc, wsA, "alpha")["record"]); len(got) != 1 || got[0] != "alpha project note" {
-		t.Fatalf("alpha project record = %#v", got)
-	}
-	if got := w286Strings(t, "beta default record", w286PolicyEntry(t, doc, wsB, "default")["record"]); len(got) != 1 || got[0] != "beta default note" {
-		t.Fatalf("beta default record = %#v, want only beta's own block", got)
-	}
-	t.Log("PASS W286-S3 memory_policy keeps one block per workspace path")
 }
 
-// ---------------------------------------------------------------------------
-// S4 — multi-line arrays with quoted commas parse whole; unknown keys refuse.
-// ---------------------------------------------------------------------------
 func TestParserMultilineAndStrict(t *testing.T) {
-	dir, home := t.TempDir(), w286Home(t)
-	ws := filepath.Join(dir, "ws-alpha")
-	if err := os.MkdirAll(ws, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	cfg := w286Config(t, dir, []w286WS{{path: ws, projects: []string{"alpha"}}}, `
-[step_tiers]
-main = [
+	ws := t.TempDir()
+	body := fmt.Sprintf(`[host]
+default_models = [
   "pi:model-a",
   "claude:model-b"
 ]
-
-[memory_policy."`+ws+`".default]
+[hub.default]
+server = "http://127.0.0.1:1"
+[workspace.%q]
+name = "alpha"
+[workspace.%q.project.alpha]
+hub = "default"
+[workspace.%q.project.alpha.memory_policy]
 record = [
   "Process logs, step outputs, full spec/plan, diffs",
   "Owner decisions",
@@ -319,188 +102,135 @@ record = [
 skip = [
   "Secrets",
 ]
-`)
-	e := w113Env{home: home, config: cfg, json: true}
-	doc := w286JSON(t, "config list", w286OK(t, "config list", e, "config", "list"))
-	if got := w286Strings(t, "step_tiers.main", w286Value(t, doc, "step_tiers.main")); len(got) != 2 || got[1] != "claude:model-b" {
-		t.Fatalf("multi-line step_tiers.main = %#v, want two whole items", got)
+`, ws, ws, ws)
+	cfg := fixtureRawConfig(t, "", body)
+	host, _ := fixtureSection(t, cfg, "host")
+	if !reflect.DeepEqual(host["default_models"], []any{"pi:model-a", "claude:model-b"}) {
+		t.Fatalf("multiline models: %v", host)
 	}
-	record := w286Strings(t, "memory_policy record", w286PolicyEntry(t, doc, ws, "default")["record"])
-	if len(record) != 2 || record[0] != "Process logs, step outputs, full spec/plan, diffs" {
-		t.Fatalf("a comma inside a quoted item was split: %#v", record)
+	policy := w286Project(t, cfg, ws, "alpha")["memory_policy"].(map[string]any)
+	if !reflect.DeepEqual(policy["record"], []any{"Process logs, step outputs, full spec/plan, diffs", "Owner decisions"}) || !reflect.DeepEqual(policy["skip"], []any{"Secrets"}) {
+		t.Fatalf("multiline lists: %v", policy)
 	}
-
-	bad := w286Config(t, t.TempDir(), []w286WS{{path: ws, projects: []string{"alpha"}}}, `
-[memory_policy."`+ws+`".default]
-record = ["a"]
-unexpected = "x"
-`)
-	out, code := w286Run(t, w113Env{home: home, config: bad}, "config", "list")
-	if code == 0 {
-		t.Fatalf("an unknown memory_policy key loaded: %s", out)
+	fixtureRawConfig(t, cfg, body+"unexpected = \"x\"\n")
+	_, err := fixtureCall(t, cfg, map[string]any{})
+	if err == nil {
+		t.Fatal("unknown memory policy key was accepted")
 	}
-	w286MustContain(t, "the unknown-key refusal", out, "line", "unexpected", "record", "skip")
-	t.Log("PASS W286-S4 multi-line arrays keep quoted commas as data and unknown table keys are line-named")
+	for _, key := range []string{fmt.Sprintf("line %d", strings.Count(body, "\n")+1), "unexpected", "record", "skip"} {
+		if !strings.Contains(err.Error(), key) {
+			t.Errorf("missing %q in refusal: %v", key, err)
+		}
+	}
 }
 
-// ---------------------------------------------------------------------------
-// S5 — legacy yaml sections are refused whole; doctor reads cli.toml.
-// ---------------------------------------------------------------------------
 func TestLegacyYamlRefused(t *testing.T) {
-	dir, home := t.TempDir(), w286Home(t)
-	ws := filepath.Join(dir, "ws-alpha")
-	if err := os.MkdirAll(ws, 0o755); err != nil {
-		t.Fatal(err)
+	ws := t.TempDir()
+	cfg := w22Config(t, ws, 5)
+	yaml := fixtureRawConfig(t, filepath.Join(ws, ".polyforge.yaml"), "memory_policy:\n  default:\n    record: [legacy]\nsummarize:\n  language: Japanese\nsteps:\n  e2e:\n    fix: { models: [pi:old] }\n")
+	original := w3SHA(t, yaml)
+	before := w3Text(t, cfg)
+	doctor := func() *w113DoctorDoc {
+		t.Helper()
+		out, _ := w113Pf(t, nil, w113Env{config: cfg, noConn: true, json: true}, "doctor")
+		return w113DoctorJSON(t, out)
 	}
-	yamlPath := w286Write(t, filepath.Join(ws, ".polyforge.yaml"), w286LegacyYAML("alpha", "Japanese", "legacy note"))
-	cfg := w286Config(t, dir, []w286WS{{path: ws, projects: []string{"alpha"}}}, "")
-
-	// The refusal names the file and its line (dev.29 deletes `pf config
-	// migrate`, cut-list D6, and the Go pf's migrate hint with it: allowed
-	// difference C8-3).
-	hint := []string{filepath.Base(yamlPath), "line"}
-
-	doctorOut, _ := w286Run(t, w113Env{home: home, config: cfg, json: true}, "doctor")
-	doctor := w286JSON(t, "doctor", doctorOut)
-	checks, _ := doctor["checks"].([]any)
-	found := false
-	for _, raw := range checks {
-		check, ok := raw.(map[string]any)
-		if !ok || check["status"] != "fail" {
-			continue
+	// The active reader must fail on malformed input, not import the old policy.
+	fixtureRawConfig(t, cfg, before+"\nmemory_policy = [\n")
+	broken := doctor()
+	if broken.OK {
+		t.Fatal("doctor accepted broken policy")
+	}
+	failure := w113FailingCheck(broken, "line")
+	if failure == nil || !strings.Contains(failure.Detail, cfg) {
+		t.Fatalf("missing file and line on a failing check: %+v", broken.Checks)
+	}
+	fixtureRawConfig(t, cfg, before)
+	policyStatus := func(want string) {
+		t.Helper()
+		for _, c := range doctor().Checks {
+			if c.Name == "workspace memory policy" {
+				if c.Status != want {
+					t.Fatalf("memory policy: %+v, want %s", c, want)
+				}
+				return
+			}
 		}
-		detail, _ := check["detail"].(string)
-		name, _ := check["name"].(string)
-		all := true
-		for _, want := range hint {
-			all = all && strings.Contains(detail, want)
-		}
-		if all {
-			found = true
-			_ = name
-			break
-		}
+		t.Fatal("missing workspace memory policy check")
 	}
-	if !found {
-		t.Fatalf("doctor has no failing row naming %v; report:\n%s", hint, doctorOut)
+	policyStatus("warn")
+	w079Project(t, cfg, ws, "e2e", map[string]any{"memory_policy": map[string]any{"record": []string{"policy note"}, "skip": []string{}}})
+	policyStatus("pass")
+	if w3SHA(t, yaml) != original || strings.Contains(w3Text(t, cfg), "legacy") {
+		t.Fatal("legacy workspace file was changed or imported")
 	}
-
-	// The policy row now reads cli.toml: a cli-declared block with no yaml
-	// section is not a warning.
-	cleanWS := filepath.Join(dir, "ws-clean")
-	if err := os.MkdirAll(cleanWS, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	w286Write(t, filepath.Join(cleanWS, ".polyforge.yaml"), "steps:\n  clean:\n    fix:\n      models: [\"pi:step-model\"]\n")
-	cleanCfg := w286Config(t, t.TempDir(), []w286WS{{path: cleanWS, projects: []string{"clean"}}}, `
-[summarize]
-models = ["pi:model-a"]
-
-[memory_policy."`+cleanWS+`".default]
-record = ["cli policy note"]
-skip = []
-`)
-	cleanDoctor := w286JSON(t, "doctor", mustRunDoctor(t, w113Env{home: w286Home(t), config: cleanCfg, json: true}))
-	cleanChecks, _ := cleanDoctor["checks"].([]any)
-	policyRow := map[string]any(nil)
-	for _, raw := range cleanChecks {
-		if check, ok := raw.(map[string]any); ok && check["name"] == "workspace memory policy" {
-			policyRow = check
-			break
-		}
-	}
-	if policyRow == nil {
-		t.Fatalf("doctor carries no workspace memory policy row; report: %v", cleanDoctor)
-	}
-	if policyRow["status"] != "pass" {
-		t.Fatalf("the policy row still reads the yaml instead of the cli.toml block: %v", policyRow)
-	}
-	t.Log("PASS W286-S5 legacy yaml sections refuse whole and doctor's policy row reads cli.toml")
 }
 
-func mustRunDoctor(t *testing.T, e w113Env) string {
-	t.Helper()
-	out, _ := w286Run(t, e, "doctor")
-	return out
-}
-
-// ---------------------------------------------------------------------------
-// S6 — config set/unset write both families with the documented flags.
-// ---------------------------------------------------------------------------
 func TestConfigSetWritesFamilies(t *testing.T) {
-	dir, home := t.TempDir(), w286Home(t)
-	ws := filepath.Join(dir, "ws-alpha")
-	if err := os.MkdirAll(ws, 0o755); err != nil {
-		t.Fatal(err)
+	ws := t.TempDir()
+	cfg := w22Config(t, ws, 5)
+	w3Update(t, cfg, "host", map[string]any{"default_models": []string{"pi:model-a"}})
+	fixtureRawConfig(t, cfg, "# keep this comment\n"+w3Text(t, cfg))
+	section := map[string]string{"workspace": ws}
+	w22Reject(t, cfg, section, map[string]any{"summarize.language": "Japanese"}, "summarize.language")
+	const note = "alpha note, with comma"
+	w079Project(t, cfg, ws, "e2e", map[string]any{"memory_policy": map[string]any{"record": []string{note}}})
+	text := w3Text(t, cfg)
+	for _, needle := range []string{ws, "memory_policy", note, "# keep this comment", "pi:model-a"} {
+		if !strings.Contains(text, needle) {
+			t.Fatalf("after policy write: missing %q", needle)
+		}
 	}
-	cfg := w286Config(t, dir, []w286WS{{path: ws, projects: []string{"alpha"}}}, `
-# keep this comment
-[summarize]
-models = ["pi:model-a"]
-`)
-	e := w113Env{home: home, config: cfg}
-	before := string(w286Read(t, cfg))
-	out, code := w286Run(t, e, "config", "set", "summarize.language", "Japanese")
-	if code == 0 || !strings.Contains(out, `config: unknown key "summarize.language"`) {
-		t.Fatalf("summarize.language must be an unknown key (dev.30 D4), exit %d: %s", code, out)
+	w22Reject(t, cfg, "host", map[string]any{"memory_policy": map[string]any{"skip": []string{"secret"}}}, "memory_policy")
+	w079Project(t, cfg, ws, "e2e", map[string]any{})
+	text = w3Text(t, cfg)
+	if strings.Contains(text, note) || strings.Contains(text, "memory_policy") || !strings.Contains(text, "# keep this comment") || !strings.Contains(text, "pi:model-a") || w286Project(t, cfg, ws, "e2e")["hub"] != "default" {
+		t.Fatal("unset left policy data or disturbed unrelated settings")
 	}
-	if string(w286Read(t, cfg)) != before {
-		t.Fatal("a refused summarize write changed cli.toml")
-	}
-	w286OK(t, "config set memory_policy", e, "config", "set", "memory_policy.alpha.record", `["alpha note, with comma"]`, "--workspace", ws)
-	text := string(w286Read(t, cfg))
-	w286MustContain(t, "cli.toml after the memory_policy write", text, ws, "memory_policy", "alpha note, with comma", "# keep this comment", "pi:model-a")
-	out, code = w286Run(t, e, "config", "set", "memory_policy.alpha.skip", `["secret"]`)
-	if code == 0 {
-		t.Fatalf("memory_policy.* accepted a write without a path selection: %s", out)
-	}
-	w286OK(t, "config unset memory_policy", e, "config", "unset", "memory_policy.alpha.record", "--workspace", ws)
-	text = string(w286Read(t, cfg))
-	if strings.Contains(text, "alpha note, with comma") {
-		t.Fatalf("unset left the removed list behind:\n%s", text)
-	}
-	w286MustContain(t, "cli.toml after unset", text, "# keep this comment", "pi:model-a")
-	t.Log("PASS W286-S6 config set/unset use the documented keys and path selection")
 }
 
-// ---------------------------------------------------------------------------
-// S10 — pf init writes the default policy into cli.toml, never the yaml.
-// ---------------------------------------------------------------------------
 func TestInitWritesCliPolicy(t *testing.T) {
-	dir, home := t.TempDir(), w286Home(t)
-	ws := filepath.Join(dir, "ws-alpha")
-	if err := os.MkdirAll(ws, 0o755); err != nil {
+	inst := newV1Install(t)
+	entry := tsStationHost{argv: []string{"node", "--conditions=source", filepath.Join(v1Root(t), "apps/station/src/src.ts")}}
+	d := newSessionDaemon(t, inst, optEntry(entry))
+	port := freeLoopbackPort(t)
+	jar, err := cookiejar.New(nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	yaml := w286Write(t, filepath.Join(ws, ".polyforge.yaml"), "steps:\n  alpha:\n    fix:\n      models: [\"pi:step-model\"]\n")
-	cfg := w286Config(t, dir, []w286WS{{path: ws, projects: []string{"alpha"}}}, "")
-	e := w113Env{home: home, config: cfg}
-	w286OK(t, "pf init", e, "init", ws)
-	text := string(w286Read(t, cfg))
-	if !regexp.MustCompile(`\[memory_policy\."` + regexp.QuoteMeta(ws) + `"(\.|\.")default`).MatchString(text) {
-		t.Fatalf("pf init wrote no [memory_policy.\"<path>\".default] block into cli.toml:\n%s", text)
+	h := &butlerHost{d: d, origin: fmt.Sprintf("http://127.0.0.1:%d", port), http: &http.Client{Jar: jar, Timeout: 30 * time.Second}}
+	d.extraEnv = append(d.extraEnv, "PF_STATION_PASSWORD=policy-init", fmt.Sprintf("PF_STATION_PORT=%d", port), "PF_STATION_ORIGIN="+h.origin, "PF_STATION_CLAUDE=/nonexistent/claude-test-guard", "PF_DAEMON_SOCKET="+d.sock)
+	cfg := d.configPath()
+	unmapped := t.TempDir()
+	w3Update(t, cfg, map[string]string{"workspace": unmapped}, map[string]any{"name": "unmapped"})
+	yaml := fixtureRawConfig(t, filepath.Join(d.workspace, ".polyforge.yaml"), "steps:\n  e2e:\n    fix:\n      models: [pi:step-model]\n")
+	untouched := w3SHA(t, yaml)
+	d.start()
+	if code, _ := h.call(t, "POST", "/api/web-auth", map[string]any{"password": "policy-init"}); code != 200 {
+		t.Fatalf("station login HTTP %d", code)
 	}
-	w286MustContain(t, "the init-written cli.toml block", text, "record", "skip")
-	if strings.Contains(string(w286Read(t, yaml)), "memory_policy:") {
-		t.Fatalf("pf init re-created the yaml memory_policy section")
+	initialize := func(ws, want string) {
+		t.Helper()
+		code, body := h.call(t, "POST", "/api/workspaces/init", map[string]any{"path": ws, "profile": nil})
+		init, _ := body["init"].(map[string]any)
+		if code != 200 || init["ok"] != true || init["memoryPolicy"] != want {
+			t.Fatalf("init %s: HTTP %d %+v", ws, code, body)
+		}
 	}
-	once := string(w286Read(t, cfg))
-	w286OK(t, "pf init rerun", e, "init", ws)
-	if string(w286Read(t, cfg)) != once {
-		t.Fatalf("a second pf init changed cli.toml")
+	initialize(d.workspace, "inserted")
+	policy := w286Project(t, cfg, d.workspace, v1Project)["memory_policy"].(map[string]any)
+	for _, key := range []string{"record", "skip"} {
+		if items, ok := policy[key].([]any); !ok || len(items) == 0 {
+			t.Fatalf("missing default %s list", key)
+		}
 	}
-
-	unmapped := filepath.Join(dir, "ws-unmapped")
-	if err := os.MkdirAll(unmapped, 0o755); err != nil {
-		t.Fatal(err)
+	once := w3SHA(t, cfg)
+	initialize(d.workspace, "unchanged")
+	if w3SHA(t, cfg) != once {
+		t.Fatal("second init rewrote config.toml")
 	}
-	out, code := w286Run(t, e, "init", unmapped)
-	if code != 0 {
-		t.Fatalf("pf init on an unmapped workspace exited %d: %s", code, out)
+	initialize(unmapped, "unmapped")
+	if w3SHA(t, cfg) != once || w3SHA(t, yaml) != untouched {
+		t.Fatal("unmapped init changed config or init wrote workspace YAML")
 	}
-	if string(w286Read(t, cfg)) != once {
-		t.Fatalf("pf init wrote cli.toml for an unmapped workspace")
-	}
-	w286MustContain(t, "the unmapped hint", out, "[workspace")
-	t.Log("PASS W286-S10 pf init writes the built-in cli.toml policy once and leaves the yaml alone")
 }
