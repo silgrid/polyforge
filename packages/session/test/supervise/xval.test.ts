@@ -236,7 +236,7 @@ function edgeScenarios(): Scenario[] {
   ];
 }
 
-test('d3cxval: the Go supervise and the TS port answer every script alike', { timeout: 300_000 }, () => {
+test('the supervisor matches the Go verdict for every script', { timeout: 300_000 }, () => {
   const scenarios = [...edgeScenarios(), ...Array.from({ length: 400 }, (_, i) => randomScenario(1000 + i))];
   const goAnswers = runGo(scenarios);
   assert.equal(goAnswers.length, scenarios.length);

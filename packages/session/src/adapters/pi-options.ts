@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { label, modelRef, piEfforts } from '../../../contract/src/index.ts';
 import type { Catalog, CatalogModel, RuntimeOptions } from '../../../contract/src/index.ts';
-import { record } from '../../../../apps/station/src/http.ts';
+import { object as record } from '@polyforge/contract';
 
 type PiCatalogModel = Pick<CatalogModel, 'id' | 'name' | 'providerName' | 'efforts'> & {
   provider: string;

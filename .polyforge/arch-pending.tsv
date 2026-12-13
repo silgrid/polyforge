@@ -711,17 +711,11 @@ deep	packages/pf-station/test/watch/watchsnap.test.ts	packages/pf-engine/src/dri
 deep	packages/pf-station/test/watch/watchsnap.test.ts	packages/pf-engine/src/runtime/core/index.ts
 deep	packages/pf-station/test/watch/watchsnap.test.ts	packages/pf-engine/src/seams/index.ts
 deep	packages/pf-station/test/watch/watchsnap.test.ts	packages/session/src/observe/index.ts
-deep	packages/session/src/adapters/claude.test.ts	packages/contract/src/wire/client/wire.ts
 deep	packages/session/src/adapters/claude.ts	packages/host/src/user-bin.ts
-deep	packages/session/src/adapters/pi.native.test.ts	packages/contract/src/wire/client/wire.ts
-deep	packages/session/src/adapters/pi.test.ts	packages/contract/src/wire/client/wire.ts
 deep	packages/session/src/adapters/pi.ts	packages/host/src/user-bin.ts
-deep	packages/session/src/adapters/pi.ts	packages/settings/src/settings-service.ts
 deep	packages/session/src/harness/harness.ts	packages/workitem/src/workflow/candidate.ts
 deep	packages/session/src/harness/index.ts	packages/workitem/src/workflow/candidate.ts
 deep	packages/session/src/harnesses.ts	packages/host/src/tool-install.ts
-deep	packages/session/src/harnesses.ts	packages/settings/src/config.ts
-deep	packages/session/src/host.ts	packages/settings/src/config.ts
 deep	packages/session/src/observe/events.ts	packages/pf-engine/src/seams/index.ts
 deep	packages/session/src/observe/monitor.ts	packages/execution/src/capsule/index.ts
 deep	packages/session/src/observe/monitor.ts	packages/execution/src/gitops/index.ts
@@ -745,14 +739,8 @@ deep	packages/session/src/runtime/spawn/subagents.ts	packages/execution/src/caps
 deep	packages/session/src/runtime/spawn/subagents.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/session/src/runtime/spawn/subagents.ts	packages/pf-engine/src/runtime/core/index.ts
 deep	packages/session/src/sessionjsonl/contextusage.ts	packages/execution/src/capsule/index.ts
-deep	packages/session/src/subagent-types.ts	packages/settings/src/claude-subagent-settings.ts
-deep	packages/session/src/task/dispatch.ts	packages/pf-engine/src/seams/token.ts
 deep	packages/session/test/access/loader.test.ts	packages/pf-core/src/workflow/index.ts
-deep	packages/session/test/claude-account.test.ts	packages/settings/src/config.ts
 deep	packages/session/test/frame/xval.test.ts	packages/pf-engine/test/frozengo.ts
-deep	packages/session/test/harness-instructions.test.ts	packages/settings/src/config.ts
-deep	packages/session/test/harness-options.test.ts	packages/settings/src/config.ts
-deep	packages/session/test/harnesses.test.ts	packages/settings/src/config.ts
 deep	packages/session/test/observe/backpressure.test.ts	packages/execution/src/gitops/index.ts
 deep	packages/session/test/observe/events-xval.test.ts	packages/execution/src/gitops/index.ts
 deep	packages/session/test/observe/fake.ts	packages/execution/src/gitops/index.ts
@@ -763,11 +751,7 @@ deep	packages/session/test/observe/terminal_boundary_repro.test.ts	packages/exec
 deep	packages/session/test/observe/terminal_boundary_repro.test.ts	packages/execution/src/gitops/index.ts
 deep	packages/session/test/observe/w391_push_failed_facts.test.ts	packages/execution/src/gitops/index.ts
 deep	packages/session/test/observe/xvalkit.ts	packages/pf-engine/test/frozengo.ts
-deep	packages/session/test/pi-background.test.ts	packages/contract/src/wire/client/wire.ts
-deep	packages/session/test/pi-steer.test.ts	packages/contract/src/wire/client/wire.ts
-deep	packages/session/test/pi-worktree.test.ts	packages/contract/src/wire/client/wire.ts
 deep	packages/session/test/picompat/parity.test.ts	packages/pf-engine/test/frozengo.ts
-deep	packages/session/test/reply-replay.test.ts	packages/contract/src/wire/client/wire.ts
 deep	packages/session/test/runtime-spawn/claudespawn.test.ts	packages/pf-engine/src/runtime/state/index.ts
 deep	packages/session/test/runtime-spawn/pitranscript.test.ts	packages/execution/src/capsule/index.ts
 deep	packages/session/test/runtime-spawn/pitranscript.test.ts	packages/pf-core/src/gostd/index.ts
@@ -777,13 +761,10 @@ deep	packages/session/test/runtime-spawn/stepagentdir.test.ts	packages/pf-core/s
 deep	packages/session/test/runtime-spawn/subagents.test.ts	packages/execution/src/capsule/index.ts
 deep	packages/session/test/runtime-spawn/subagents.test.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/session/test/runtime-spawn/subagents.test.ts	packages/pf-engine/src/runtime/core/index.ts
-deep	packages/session/test/session-commands.test.ts	packages/settings/src/config.ts
-deep	packages/session/test/session-projection.test.ts	packages/contract/src/wire/client/wire.ts
 deep	packages/session/test/sessionjsonl/sessionjsonl-xval.test.ts	packages/pf-engine/test/stepcall/xvalkit.ts
 deep	packages/session/test/supervise/xval.test.ts	packages/pf-engine/test/frozengo.ts
 deep	packages/session/test/task/dispatch.test.ts	packages/pf-engine/src/driver/loop/index.ts
 deep	packages/session/test/task/xval.test.ts	packages/pf-engine/test/frozengo.ts
-deep	packages/session/test/tool-projection.test.ts	packages/contract/src/wire/client/wire.ts
 deep	packages/session/test/workflow-author.test.ts	packages/contract/src/wire/client/contract.ts
 deep	packages/session/test/workflow-author.test.ts	packages/settings/src/config.ts
 deep	packages/settings/src/claude-subagent-settings.ts	packages/session/src/adapters/claude-subagents.ts
@@ -1160,14 +1141,9 @@ edge	messaging	packages/messaging/test/jobs/answer-real.test.ts	workflow	package
 edge	messaging	packages/messaging/test/jobs/answer.test.ts	execution	packages/pf-engine/src/driver/interact/index.ts
 edge	messaging	packages/messaging/test/jobs/answer.test.ts	execution	packages/pf-engine/src/seams/index.ts
 edge	messaging	packages/messaging/test/jobs/answer.test.ts	execution	packages/pf-station/test/jobs/fakes.ts
-edge	session	packages/session/src/adapters/claude-fork.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/src/adapters/claude-options.ts	apps	apps/station/src/http.ts
 edge	session	packages/session/src/adapters/claude.ts	apps	apps/station/src/compile-cache.ts
 edge	session	packages/session/src/adapters/claude.ts	apps	apps/station/src/http.ts
 edge	session	packages/session/src/adapters/claude.ts	host	packages/host/src/user-bin.ts
-edge	session	packages/session/src/adapters/pi-fork.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/src/adapters/pi-options.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/src/adapters/pi.test.ts	apps	apps/station/src/station.ts
 edge	session	packages/session/src/adapters/pi.test.ts	apps	apps/station/test/fixtures/teardown.ts
 edge	session	packages/session/src/adapters/pi.ts	apps	apps/station/src/compile-cache.ts
 edge	session	packages/session/src/adapters/pi.ts	apps	apps/station/src/http.ts
@@ -1178,11 +1154,9 @@ edge	session	packages/session/src/fork.ts	apps	apps/station/src/http.ts
 edge	session	packages/session/src/harness-instructions.ts	apps	apps/station/src/http.ts
 edge	session	packages/session/src/harness/harness.ts	workitem	packages/workitem/src/workflow/candidate.ts
 edge	session	packages/session/src/harness/index.ts	workitem	packages/workitem/src/workflow/candidate.ts
-edge	session	packages/session/src/harnesses.ts	apps	apps/station/src/http.ts
 edge	session	packages/session/src/harnesses.ts	host	packages/host/src/tool-install.ts
 edge	session	packages/session/src/history-images.ts	apps	apps/station/src/http.ts
 edge	session	packages/session/src/host.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/src/live-reply.ts	apps	apps/station/src/http.ts
 edge	session	packages/session/src/observe/events.ts	execution	packages/pf-engine/src/seams/index.ts
 edge	session	packages/session/src/observe/monitor.ts	execution	packages/execution/src/capsule/index.ts
 edge	session	packages/session/src/observe/monitor.ts	execution	packages/execution/src/gitops/index.ts
@@ -1191,10 +1165,8 @@ edge	session	packages/session/src/observe/observe.ts	execution	packages/executio
 edge	session	packages/session/src/observe/observe.ts	execution	packages/pf-engine/src/seams/index.ts
 edge	session	packages/session/src/permissions.ts	apps	apps/station/src/http.ts
 edge	session	packages/session/src/pi-background.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/src/pi-extensions.ts	apps	apps/station/src/http.ts
 edge	session	packages/session/src/pi-extensions/test/bg-supervisor.test.ts	apps	apps/station/test/fixtures/teardown.ts
 edge	session	packages/session/src/pi-extensions/test/isolation-helpers.ts	apps	apps/station/test/fixtures/teardown.ts
-edge	session	packages/session/src/pi-extensions/test/native-isolation.test.ts	apps	apps/station/test/fixtures/teardown.ts
 edge	session	packages/session/src/pi-extensions/test/subagents-isolation.test.ts	apps	apps/station/test/fixtures/teardown.ts
 edge	session	packages/session/src/pi-extensions/test/subagents.test.ts	apps	apps/station/test/fixtures/teardown.ts
 edge	session	packages/session/src/pi-steer.ts	apps	apps/station/src/http.ts
@@ -1218,18 +1190,9 @@ edge	session	packages/session/src/runtime/spawn/subagents.ts	gostd	packages/pf-c
 edge	session	packages/session/src/sessionjsonl/contextusage.ts	execution	packages/execution/src/capsule/index.ts
 edge	session	packages/session/src/store.ts	apps	apps/station/src/http.ts
 edge	session	packages/session/src/subagent-types.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/src/task/dispatch.ts	execution	packages/pf-engine/src/seams/token.ts
-edge	session	packages/session/src/tool-projection.ts	apps	apps/station/src/http.ts
 edge	session	packages/session/test/access/loader.test.ts	workflow	packages/pf-core/src/workflow/index.ts
-edge	session	packages/session/test/claude-account.test.ts	apps	apps/station/src/station.ts
-edge	session	packages/session/test/claude-account.test.ts	apps	apps/station/test/fixtures/teardown.ts
-edge	session	packages/session/test/claude-background.test.ts	apps	apps/station/src/station.ts
 edge	session	packages/session/test/frame/xval.test.ts	execution	packages/pf-engine/test/frozengo.ts
 edge	session	packages/session/test/harness-instructions.test.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/test/harness-instructions.test.ts	apps	apps/station/src/station.ts
-edge	session	packages/session/test/harness-options.test.ts	apps	apps/station/src/station.ts
-edge	session	packages/session/test/harnesses.test.ts	apps	apps/station/src/station.ts
-edge	session	packages/session/test/harnesses.test.ts	apps	apps/station/test/fixtures/owner-node.ts
 edge	session	packages/session/test/observe/backpressure.test.ts	execution	packages/execution/src/gitops/index.ts
 edge	session	packages/session/test/observe/events-xval.test.ts	execution	packages/execution/src/gitops/index.ts
 edge	session	packages/session/test/observe/fake.ts	execution	packages/execution/src/gitops/index.ts
@@ -1240,8 +1203,6 @@ edge	session	packages/session/test/observe/terminal_boundary_repro.test.ts	execu
 edge	session	packages/session/test/observe/terminal_boundary_repro.test.ts	execution	packages/execution/src/gitops/index.ts
 edge	session	packages/session/test/observe/w391_push_failed_facts.test.ts	execution	packages/execution/src/gitops/index.ts
 edge	session	packages/session/test/observe/xvalkit.ts	execution	packages/pf-engine/test/frozengo.ts
-edge	session	packages/session/test/pi-steer.test.ts	apps	apps/station/src/station.ts
-edge	session	packages/session/test/pi-worktree.test.ts	apps	apps/station/src/station.ts
 edge	session	packages/session/test/pi-worktree.test.ts	apps	apps/station/test/fixtures/teardown.ts
 edge	session	packages/session/test/picompat/parity.test.ts	execution	packages/pf-engine/test/frozengo.ts
 edge	session	packages/session/test/runtime-spawn/claudespawn.test.ts	execution	packages/pf-engine/src/runtime/state/index.ts
@@ -1254,7 +1215,6 @@ edge	session	packages/session/test/runtime-spawn/subagents.test.ts	execution	pac
 edge	session	packages/session/test/runtime-spawn/subagents.test.ts	execution	packages/pf-engine/src/runtime/core/index.ts
 edge	session	packages/session/test/runtime-spawn/subagents.test.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	session	packages/session/test/session-commands.test.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/test/session-commands.test.ts	apps	apps/station/src/station.ts
 edge	session	packages/session/test/sessionjsonl/sessionjsonl-xval.test.ts	execution	packages/pf-engine/test/stepcall/xvalkit.ts
 edge	session	packages/session/test/supervise/xval.test.ts	execution	packages/pf-engine/test/frozengo.ts
 edge	session	packages/session/test/task/dispatch.test.ts	execution	packages/pf-engine/src/driver/loop/index.ts
@@ -1486,18 +1446,11 @@ http	packages/hub/src/aihub/client.ts	node:https
 http	packages/pf-station/test/engine/w72.test.ts	node:http
 http	packages/session/src/adapters/claude.native.test.ts	node:http
 http	packages/session/src/adapters/pi.native.test.ts	node:http
-http	packages/session/src/pi-extensions/test/native-isolation.test.ts	node:http
 http	packages/session/src/pi-extensions/test/native-policy.test.ts	node:http
-http	packages/session/src/pi-extensions/test/native-resume-result.test.ts	node:http
 http	packages/session/src/pi-extensions/test/native-steer.test.ts	node:http
-http	packages/session/src/pi-extensions/test/native-types.test.ts	node:http
 http	packages/session/src/pi-extensions/test/native.test.ts	node:http
-http	packages/session/test/claude-account.test.ts	node:http
-http	packages/session/test/harness-options.test.ts	node:http
-http	packages/session/test/harnesses.test.ts	node:http
 http	packages/session/test/observe/terminal_auth_repro.test.ts	node:http
 http	packages/session/test/runtime-spawn/claude-access.native.test.ts	node:http
-http	packages/session/test/session-commands.test.ts	node:http
 http	packages/session/test/workflow-author.test.ts	node:http
 http	packages/workspace/src/workspace-index.ts	node:http
 name	apps/desktop/test/aihub-dashboard.spec.ts	"'a key scoped to one project reads that one, and says so (A3)'"
@@ -1911,22 +1864,6 @@ name	packages/pf-station/test/jobs/socket-g6.test.ts	"'G6 on the socket: a step 
 name	packages/pf-station/test/jobs/submit-unbind.test.ts	"'an unbind that lands while a submit awaits the hub closes the plane first: the submit is refused, nothing queued (B10)'"
 name	packages/pf-station/test/jobs/submit-unbind.test.ts	"'an unbind that lands while a submit\\'s enqueue is being written is refused as held work; the plane reopens (B10)'"
 name	packages/pf-station/test/watch/golden.test.ts	"'the four watch rows answer the Go goldens byte for byte (conformance/tables/e3-golden)'"
-name	packages/session/src/adapters/claude.test.ts	"'a compaction leaves a notice row where a round of the turn starts (#328)'"
-name	packages/session/src/adapters/claude.test.ts	"'only the main session\\'s background work is reported; an agent waiting on its own work has not ended; an end comes once (#328)'"
-name	packages/session/test/frame/process.test.ts	"'the exit is reported while a grandchild still holds the pipes (Go #92, TestExitWatcherReportsExitWhileGrandchildHoldsPipes)'"
-name	packages/session/test/observe/events-xval.test.ts	"'the kind vocabulary is the oracle\\'s, less the cut kinds (TS-SPLIT §9.1 E-3; the reload pair, dev.30 D5)'"
-name	packages/session/test/parse/r11-parsed.test.ts	"'R11 pi-session-replay.jsonl: the session-storage mapping equals Go replaySignal record for record'"
-name	packages/session/test/parse/r11-parsed.test.ts	"'R11 red-green slice: the first line of claude-stream-replay.jsonl is life and a model call'"
-name	packages/session/test/parse/r11-parsed.test.ts	"'R11: the testdata holds the five harness streams and the session replay'"
-name	packages/session/test/parse/r11-parsed.test.ts	"`R11 ${name}: every line's signals, the exit signals and the Tracker's facts equal Go's parsed.json`"
-name	packages/session/test/parse/translators.test.ts	"'D7: every phrase class and the 400-byte message bound, byte for byte'"
-name	packages/session/test/parse/translators.test.ts	"'TestClaudeHeartbeatNeverExtendsATool (whole, with D3c\\'s Tracker): 31 minutes of heartbeats are tool_hung'"
-name	packages/session/test/parse/xval.test.ts	"'xval: the D7 canonical text equals Go byte for byte over the category × status × reason × message grid'"
-name	packages/session/test/runtime-proc/g6-environ.test.ts	"'G6: the step process environ carries no station password and no key'"
-name	packages/session/test/runtime-proc/reap.test.ts	"'G3: kill -9 the station, the reap collects the setsid step tree and the escapee'"
-name	packages/session/test/runtime-proc/stepenv.test.ts	"'H3: an addition outside the closed PF_* list is refused, never passed by glob'"
-name	packages/session/test/runtime-proc/stepenv.test.ts	"'H3: the station password never reaches a step (base PF_STATION_PASSWORD=x)'"
-name	packages/session/test/runtime-proc/stepenv.test.ts	"'a task agent carries its scratch pair (Go task/dispatch.go:247-252, polyforge#121); an inherited copy never passes'"
 name	packages/session/test/runtime-spawn/claudespawn.test.ts	"'the shared isolation profile (E8): args, env switches, withEnv replaces each added name once'"
 name	packages/session/test/runtime-spawn/g2-frames.test.ts	"`G2 precondition (${h}): spawn → frames → translator/Tracker → message → terminate → exit`"
 name	packages/session/test/runtime-spawn/g3-reap.test.ts	"'G3: after kill -9 of the station, the journal reaps the step and its old token resolves to nothing'"
@@ -1935,20 +1872,6 @@ name	packages/session/test/runtime-spawn/spawn.test.ts	"'the dispatch token ride
 name	packages/session/test/runtime-spawn/spawn.test.ts	"'设置 › Harness › 环境变量: a pi step carries the owner\\'s Pi variables under every name polyforge sets (polyforge#326)'"
 name	packages/session/test/stepagentassets/guard-index.test.ts	"\"a checker the timeout kills is a failed note naming the timeout (r1#8)\""
 name	packages/session/test/stepagentassets/guard-rules.test.ts	"\"checkBashCommand: summed seconds keep one decimal (owner plan-review #7)\""
-name	packages/session/test/supervise/r11-parsed.test.ts	"'R11 fixture set: five RPC streams and the session replay'"
-name	packages/session/test/supervise/rules.test.ts	"'TestJudgeRuleTable/rule 3 tool_hung only past Y; a long tool within Y survives (#83)'"
-name	packages/session/test/supervise/xval.test.ts	"'d3cxval: the Go supervise and the TS port answer every script alike'"
-name	packages/session/test/task/dispatch.test.ts	"'G6: the task agent environ carries PF_TASK_TOKEN and no station password or key; the token names the task'"
-name	packages/session/test/task/dispatch.test.ts	"'设置 › Harness › 环境变量: a pi task carries the owner\\'s Pi variables under polyforge\\'s own; a claude task none (polyforge#326)'"
-name	packages/session/test/task/manager.test.ts	"'G9FIX: a model-class or unclassified failure moves on at once, no wait'"
-name	packages/session/test/task/manager.test.ts	"'G9FIX: a transient failure retries the same candidate twice, the third in a row moves on'"
-name	packages/session/test/task/manager.test.ts	"'G9FIX: a wall cap with any non-transient outcome, or one reached while a model answered, is a plain cap'"
-name	packages/session/test/task/manager.test.ts	"'G9FIX: the last candidate keeps backing off on transient failures until the wall budget ends, capped as such'"
-name	packages/session/test/task/manager.test.ts	"'W72: close() racing spawn 100 times — no task after close, no write after it resolves'"
-name	packages/session/test/task/manager.test.ts	"'W72: close() refuses every later spawn, interrupts the running ones and waits for their terminal writes'"
-name	packages/session/test/task/manager.test.ts	"'a running task answers its wall time so far in show and list (G9: `task show` printed wall 0s while it ran)'"
-name	packages/session/test/task/task.test.ts	"'TestBudgets (the ParseDuration/ParseTokens halves are cut with their callers, D10)'"
-name	packages/session/test/task/xval.test.ts	"'w72 analysis task on a fake claude: the TS task-reports record has the shape the Go manager writes'"
 name	packages/session/test/workflow-author.test.ts	"'deleting a workflow-author session the ordinary way removes its system prompt file too (b11)'"
 name	packages/settings/test/config-edit.test.ts	"'key model: classes and schemas (w74, w159, w51, w473)'"
 name	packages/settings/test/config-edit.test.ts	"'summarize.* are unknown keys (the summarize lane is cut, dev.30 D4)'"

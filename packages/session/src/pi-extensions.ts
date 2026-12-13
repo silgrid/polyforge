@@ -1,6 +1,6 @@
 import { createPiSelfCheck } from './picompat/index.ts';
 import type { PiExtension, PiSelfCheck } from './picompat/index.ts';
-import { record } from '../../../apps/station/src/http.ts';
+import { object as record } from '@polyforge/contract';
 import { polyforgeDataRoot } from './pi-extensions/common.ts';
 import { readSubagentSettings } from './pi-extensions/subagents/settings.ts';
 

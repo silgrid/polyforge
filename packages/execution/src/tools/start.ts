@@ -1,17 +1,15 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { command } from '../taskrepo/index.ts';
-import type { Dispatch, Harness, Start, StepAccess } from '@polyforge/session/service';
-import type { LaneHeader, LanePin, LaneStep } from '@polyforge/contract';
+import type { Dispatch, Start, StepAccess } from '@polyforge/session/service';
+import { modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
+import type { ProjectSettings as Project } from '@polyforge/settings';
 import type { workflow } from '@polyforge/workflow';
 import type { Run } from '../guard/index.ts';
 import { frozenLane, type Repo, type Snapshot } from './snapshot.ts';
 import type { ToolInputs, ToolOptions, ToolPrincipal } from './index.ts';
 
-export type ProjectSettings = {
-  step?: Record<string, { by?: string; skip?: boolean; params?: Record<string, string>; model?: string; harness?: Harness }>;
-  [key: string]: unknown;
-};
+export type ProjectSettings = Pick<Project, 'models' | 'step'>;
 export type Claim = {
   project: string; lane: string; pin?: LanePin; settings: ProjectSettings; seq?: number; content?: string;
   repos: { name: string; source: string; target: string; branch?: string; adopt?: string; wip?: string }[];
@@ -31,6 +29,22 @@ export type StartOptions = {
   dispatch?(wi: string, step: string, round: number, hub: NonNullable<LaneStep['hub']>): Issued;
   candidate?(name: string | undefined, run: Run, step: string): Pick<Start, 'requested' | 'harness'>;
 };
+function stepCandidate(options: StartOptions, run: Run, step: string, explicit?: string): Pick<Start, 'harness' | 'requested'> {
+  const project: ProjectSettings = run.settings;
+  const name = explicit ?? (project.step?.[step]?.models ?? project.models)?.[0];
+  if (name === undefined) return options.candidate?.(name, run, step) ?? { harness: 'pi' };
+  if (typeof name !== 'string') throw new Error('Expected a model candidate');
+  const candidate = readCandidate(name);
+  if (!candidate.ok) throw new Error(`Invalid model candidate: ${candidate.refusal}`);
+  const { harness, model, effort } = candidate;
+  const slash = harness === 'pi' ? model.indexOf('/') : -1;
+  const ref = slash < 0 ? { id: model } : { provider: model.slice(0, slash), id: model.slice(slash + 1) };
+  if (!modelRef(ref)) throw new Error('Invalid session model candidate');
+  if (options.candidate) return options.candidate(name, run, step);
+  if (harness === 'pi' && slash < 0) throw new Error('Pi candidate requires provider/model');
+  return { harness, requested: { model: ref, ...(effort && { effort }) } };
+}
+
 function sessionAccess(access: LaneStep['access']): StepAccess | undefined {
   if (!access) return;
   const { files, network, deny } = access;
@@ -131,15 +145,16 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     const spec = header.steps.find(s => s.id === step);
     if (!spec?.brief || !['session', 'tool:sync'].includes(spec.run)) throw new Error(`Unknown session step: ${step}`);
     const last = guard.ledger(wi).map(e => e.change).findLast(c => c.kind === 'step.started' && c.step === step);
-    if (resume && last?.kind !== 'step.started') throw new Error('No previous session');
+    const previous = last?.kind === 'step.started' ? last.session : undefined;
+    if (resume && !previous) throw new Error('No previous session');
     const cwd = join(root, wi);
     const lane = join(cwd, 'lane');
     const read = (name: string) => readFileSync(join(lane, name), 'utf8');
     const text = [`${wi} · ${step}@${run.round + 1}`, read('LANE.md'), read(spec.brief), `Handoffs: ${join(cwd, 'handoff.md')}`, note].filter(Boolean).join('\n\n');
     const settings = (run.settings as ProjectSettings).step?.[step];
     const params = Object.entries({ ...header.params, ...settings?.params }).map(([k, v]) => [`PF_PARAM_${k.toUpperCase()}`, v]);
-    const choice = model ?? settings?.model;
-    const candidate = options.candidate?.(choice, run, step) ?? { harness: settings?.harness ?? 'pi', requested: choice ? { model: { id: choice } } : undefined };
+    if (resume && model !== undefined) throw new Error('Cannot set --model on --resume');
+    const candidate = resume ? undefined : stepCandidate(options, run, step, model);
     const access = sessionAccess(spec.access);
     await guard.slots.acquire('job', key(wi), signal);
     const dispatch = options.dispatch(wi, step, run.round + 1, spec.hub ?? { verbs: [] });
@@ -149,9 +164,9 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     } };
     let id: string | undefined;
     try {
-      const session = resume && last?.kind === 'step.started'
-        ? await sessions.resume(p, { id: last.session, profile }, signal)
-        : await sessions.start(p, { ...candidate, profile, cwd }, signal);
+      const session = candidate
+        ? await sessions.start(p, { ...candidate, profile, cwd }, signal)
+        : await sessions.resume(p, { id: previous!, profile }, signal);
       id = session.id;
       dispatch.bind?.(id);
       issued.set(id, dispatch);
