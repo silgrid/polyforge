@@ -1,5 +1,5 @@
 // carries: packages/session/src/pi-extensions/policy/*
-// The session access policy extension in a real Pi (polyforge#286 dev.31 AUTH-PI), opt-in like native.test.ts:
+// The session access policy extension in a real Pi, opt-in like native.test.ts:
 // PF_STATION_PI_TEST_REAL=1, PF_PI_EXTENSIONS_TEST_BINS (comma-separated; default PF_STATION_PI or `pi`), e.g. the
 // installed 1.4.0 and a 1.7.0 under npm --prefix. The model is a local OpenAI-compatible fixture server: no real key,
 // no network. Pi is started as the host starts a native session, with `-e policy/index.ts` (and bg-tasks) and the
@@ -20,13 +20,12 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { compilePiSession, normalize, presets } from '../../access/index.ts';
-import { reasons } from '../policy/policy.ts';
+import { compilePiSession, normalizeAccess as normalize, presets, policyReasons as reasons } from '@polyforge/session/service';
 
 type Wire = Record<string, any>;
 
-const policyExtension = fileURLToPath(new URL('../policy/index.ts', import.meta.url));
-const bgExtension = fileURLToPath(new URL('../bg-tasks/index.ts', import.meta.url));
+const policyExtension = fileURLToPath(new URL('../../../../packages/session/src/pi-extensions/policy/index.ts', import.meta.url));
+const bgExtension = fileURLToPath(new URL('../../../../packages/session/src/pi-extensions/bg-tasks/index.ts', import.meta.url));
 const real = process.env.PF_STATION_PI_TEST_REAL === '1';
 const bins = (process.env.PF_PI_EXTENSIONS_TEST_BINS || process.env.PF_STATION_PI || 'pi').split(',').map(bin => bin.trim()).filter(Boolean);
 const tools = ['read', 'bash', 'grep', 'find', 'ls', 'edit', 'write', 'bg_run', 'bg_status', 'bg_output', 'bg_stop', 'probe_tool'];

@@ -1,8 +1,8 @@
 import type { Plan } from '@polyforge/workspace';
 import { type AihubClient, type WorkItemFilter } from '@polyforge/hub';
-import { pathEscape, GoValues, goQuote, trimSpace } from '@polyforge/pf-core/gostd';
-import { cli, decode, ERROR_CODES, go, type GoType } from '@polyforge/contract/host';
-import { asPfError, PfError, WrappedError } from '@polyforge/kernel';
+import { cli, decode, encodeDocument, ERROR_CODES, parseOrdered, trimSpace } from '@polyforge/contract/host';
+import { asPfError, diagnosticString, PfError, WrappedError } from '@polyforge/kernel';
+import { answerStrings, pageItems } from '../answers.ts';
 import { socket } from '@polyforge/contract';
 import type { Op, WorkContext } from '../context.ts';
 
@@ -66,7 +66,7 @@ export function queueFilter(input: QueueInput): WorkItemFilter {
   const filter: WorkItemFilter = { status: input.status ?? '', source: input.source ?? '', bundle: input.bundle ?? '', limit: input.limit ?? 0, attrs: [] };
   for (const a of input.attrs ?? []) {
     const eq = a.indexOf('=');
-    if (eq <= 0) throw new Error(`queue: --attr ${goQuote(a)} is not <path>=<value>`);
+    if (eq <= 0) throw new Error(`queue: --attr ${diagnosticString(a)} is not <path>=<value>`);
     filter.attrs!.push(a.slice(0, eq) + ':' + a.slice(eq + 1));
   }
   if (ready && (filter.bundle !== '' || filter.attrs!.length > 0)) {
@@ -75,7 +75,7 @@ export function queueFilter(input: QueueInput): WorkItemFilter {
   if (input.summary === true && ready) throw new Error('queue: --summary cannot be combined with --ready (it summarizes the default list mode only)');
   if (input.mine !== undefined) {
     if (ready) throw new Error('queue: --mine cannot be combined with --ready (it filters the default list mode only)');
-    if (!MINE_VALUES.includes(input.mine)) throw new Error(`queue: --mine must be any, reported, assigned or ran (got ${goQuote(input.mine)})`);
+    if (!MINE_VALUES.includes(input.mine)) throw new Error(`queue: --mine must be any, reported, assigned or ran (got ${diagnosticString(input.mine)})`);
   }
   filter.mine = input.mine ?? '';
   filter.after = input.after ?? '';
@@ -101,7 +101,7 @@ async function queueSummaries(hub: AihubClient, filter: WorkItemFilter): Promise
   } catch (e) {
     const ae = asPfError(e);
     if (ae !== null && ae.code === ERROR_CODES.ErrCoreNotFound) {
-      throw new PfError(ae.code, `queue --summary: this AIHub has no work-item summary list (GET /api/v1/work-items/summary answered ${goQuote(ae.detail)}: the AIHub predates it) — upgrade the AIHub, or run pf queue without --summary`);
+      throw new PfError(ae.code, `queue --summary: this AIHub has no work-item summary list (GET /api/v1/work-items/summary answered ${diagnosticString(ae.detail)}: the AIHub predates it) — upgrade the AIHub, or run pf queue without --summary`);
     }
     throw e;
   }
@@ -124,13 +124,10 @@ async function readProject(hub: AihubClient, project: string, ready: boolean, su
   return raw;
 }
 
-const PageCursor: GoType<{ next_cursor?: string | null }> = go.struct('cli.pageCursor', () => [go.field('next_cursor', go.ptr(go.string))]);
-const MineEcho: GoType<{ mine?: string }> = go.struct('cli.mineEcho', () => [go.field('mine', go.string)]);
-
 /** The mine a list answer echoes: undefined when the answer is not an object carrying one. */
 function mineEcho(raw: Uint8Array | null): string | undefined {
   try {
-    return decode(MineEcho, bytes(raw))?.mine || undefined;
+    return answerStrings(parseOrdered(bytes(raw)), ['mine'], 'mineEcho').mine || undefined;
   } catch {
     return undefined;
   }
@@ -139,7 +136,7 @@ function mineEcho(raw: Uint8Array | null): string | undefined {
 /** The next_cursor of a list answer: undefined when the answer is not an object carrying one (Go: a nil *string). */
 export function pageCursor(raw: Uint8Array | null): string | undefined {
   try {
-    return decode(PageCursor, bytes(raw))?.next_cursor ?? undefined;
+    return answerStrings(parseOrdered(bytes(raw)), ['next_cursor'], 'pageCursor', 'next_cursor').next_cursor;
   } catch {
     return undefined;
   }
@@ -168,9 +165,6 @@ export const queue: Op<QueueInput, RawJSON | null> = async (ctx, input) => {
   return raw;
 };
 
-const ProjectStatus: GoType<{ status?: string }> = go.struct('cli.projectStatus', () => [go.field('status', go.string)]);
-const WIList = go.struct<{ items?: cli.WIView[] | null }>('cli.itemList', () => [go.field('items', go.slice(cli.WIView))]);
-
 /** Preserve mapping order, omitting a project only on a positive deactivation read. */
 export async function mappedItems(ctx: WorkContext, m: Plan, input: QueueInput): Promise<cli.WIView[]> {
   const filter = queueFilter(input);
@@ -178,7 +172,8 @@ export async function mappedItems(ctx: WorkContext, m: Plan, input: QueueInput):
   for (const p of m.projects()) {
     let deactivated = false;
     try {
-      deactivated = decode(ProjectStatus, bytes(await ctx.hub.getProject(p)))?.status === 'deactivated';
+      const project = parseOrdered(bytes(await ctx.hub.getProject(p)));
+      deactivated = answerStrings(project, ['status'], 'projectStatus').status === 'deactivated';
     } catch {
       deactivated = false;
     }
@@ -189,13 +184,11 @@ export async function mappedItems(ctx: WorkContext, m: Plan, input: QueueInput):
     } catch (e) {
       throw new WrappedError(`queue: project ${p}: `, e);
     }
-    let l;
     try {
-      l = decode(WIList, bytes(raw));
+      items.push(...pageItems(parseOrdered(bytes(raw)), 'itemList', row => decode(cli.WIView, encodeDocument(row))));
     } catch (e) {
       throw new WrappedError(`queue: project ${p}: `, e);
     }
-    items.push(...(l?.items ?? []));
   }
   return items;
 }
@@ -216,7 +209,7 @@ export const cancel: Op<{ id: string }, RawJSON | null> = (ctx, input) => ctx.hu
  * other "*" placement is a typo refused loudly.
  */
 export function recallTypeFilter(memType: string): string {
-  const bad = (): Error => new Error(`recall: --type must be a plain value (e.g. experience.debug), a trailing .* prefix (e.g. experience.*), or * for all types; got ${goQuote(memType)}`);
+  const bad = (): Error => new Error(`recall: --type must be a plain value (e.g. experience.debug), a trailing .* prefix (e.g. experience.*), or * for all types; got ${diagnosticString(memType)}`);
   if (memType === '' || memType === '*') return '';
   if (memType.endsWith('.*')) {
     const prefix = memType.slice(0, -2);
@@ -265,7 +258,7 @@ export function recallCheck(input: RecallInput, task: boolean): RecallQuery {
   const sort = input.sort ?? '';
   const writerKind = input.writerKind ?? '';
   if (writerKind !== '' && writerKind !== 'session' && writerKind !== 'step') {
-    throw new Error(`recall: --writer-kind must be session or step (got ${goQuote(writerKind)})`);
+    throw new Error(`recall: --writer-kind must be session or step (got ${diagnosticString(writerKind)})`);
   }
   if (browse && input.any === true) {
     throw new Error('recall: --any ranks a keyword search and needs a query; browse mode (no query, the human direct-aihub path) lists by --sort instead');
@@ -284,10 +277,6 @@ export function recallCheck(input: RecallInput, task: boolean): RecallQuery {
 export const recallProjectRequired = (): Error =>
   new Error('recall: --project is required — there is no default project (polyforge#113); the routing skill derives it from the WI under discussion');
 
-const WriterPage: GoType<{ items?: { id?: string; writer_kind?: string | null }[] | null }> = go.struct('cli.writerPage', () => [
-  go.field('items', go.slice(go.struct('cli.writerItem', () => [go.field('id', go.string), go.field('writer_kind', go.ptr(go.string))]))),
-]);
-
 /**
  * checkWriterKindConsistency: a filtered recall's answer proven against
  * the requested --writer-kind (an aihub older than the filter ignores it):
@@ -295,13 +284,14 @@ const WriterPage: GoType<{ items?: { id?: string; writer_kind?: string | null }[
  * an empty page passes.
  */
 export function checkWriterKindConsistency(raw: Uint8Array | null, want: string): void {
-  let page;
+  let items;
   try {
-    page = decode(WriterPage, bytes(raw));
+    items = pageItems(parseOrdered(bytes(raw)), 'writerPage', row =>
+      answerStrings(row, ['id', 'writer_kind'], 'writerItem', 'writer_kind'));
   } catch (e) {
     throw new WrappedError("recall: the server's answer is not a memory page: ", e);
   }
-  for (const it of page?.items ?? []) {
+  for (const it of items) {
     if (it.writer_kind !== null && it.writer_kind !== undefined && it.writer_kind === want) continue;
     const id = it.id || '(no id)';
     throw new Error(`recall: the server did not apply the --writer-kind ${want} filter (memory ${id} is not a ${want} write): the aihub is older than the writer filter and ignored it — nothing was shown; drop --writer-kind or upgrade the aihub`);
@@ -328,8 +318,8 @@ export const recall: Op<RecallInput, RawJSON | null> = async (ctx, input) => {
     // a keyword search forwards an explicitly given --after/--sort too: aihub answers the mixed shape with MEM-400 itself
     raw = await ctx.hub.searchMemories({ project: input.project, q, type: memType, tags, limit, match, sort: input.sort ?? '', after: input.after ?? '', writerKind });
   } else {
-    const v = new GoValues().set('q', q).set('project', input.project).set('type', memType).set('tags', tags.join(',')).set('limit', String(limit)).set('match', match);
-    raw = await ctx.station(socket.getTaskMemoriesSearch, { query: v.encode() });
+    const query = new URLSearchParams({ limit: String(limit), match, project: input.project, q, tags: tags.join(','), type: memType });
+    raw = await ctx.station(socket.getTaskMemoriesSearch, { query: query.toString().replaceAll('*', '%2A').replaceAll('%7E', '~') });
   }
   if (writerKind !== '') checkWriterKindConsistency(raw, writerKind);
   return raw;
@@ -371,7 +361,7 @@ export function relatedMemoryIDs(list: string): string[] {
   const ids = list.split(',');
   for (const id of ids) {
     if (!id.startsWith('mem_') || id === 'mem_' || /[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/.test(id)) {
-      throw new Error(`remember: --related takes comma-separated memory ids (mem_…); got ${goQuote(id)}`);
+      throw new Error(`remember: --related takes comma-separated memory ids (mem_…); got ${diagnosticString(id)}`);
     }
   }
   return ids;
@@ -395,7 +385,23 @@ export const remember: Op<RememberInput, RawJSON | null> = async (ctx, input) =>
 // memory show / redact
 // ---------------------------------------------------------------------------
 
-const TaskMemory: GoType<{ meta?: unknown; content?: string }> = go.struct('cli.taskMemory', () => [go.field('meta', go.raw), go.field('content', go.string)]);
+// The task face forwards the original metadata, including whitespace and large integer literals.
+function metadata(text: string): string | undefined {
+  let depth = 0, start = 0, key: string | undefined, meta: string | undefined;
+  for (const { 0: token, index } of text.matchAll(/"(?:[^"\\]|\\.)*"|[{}[\],:]/g)) {
+    if (depth === 1) {
+      if (key === undefined && token.startsWith('"')) key = JSON.parse(token);
+      else if (token === ':') start = index + 1;
+      else if (token === ',' || token === '}') {
+        if (key?.toLowerCase() === 'meta') meta = text.slice(start, index).trim();
+        key = undefined;
+      }
+    }
+    if (token === '{' || token === '[') depth++;
+    if (token === '}' || token === ']') depth--;
+  }
+  return meta;
+}
 
 /**
  * readMemory: one memory by id — a task agent through the station's task
@@ -409,15 +415,15 @@ export async function readMemory(ctx: WorkContext, id: string): Promise<{ meta: 
     return { meta, body };
   }
   const raw = await ctx.station(socket.getTaskMemoryById, { params: { id } });
-  let doc;
+  const text = bytes(raw);
   try {
-    doc = decode(TaskMemory, bytes(raw));
+    const { content } = answerStrings(parseOrdered(text), ['content'], 'taskMemory');
+    const meta = metadata(text);
+    if (meta) return { meta: Buffer.from(meta), body: Buffer.from(content ?? '') };
   } catch {
-    doc = undefined;
+    // A broken document and a missing meta field have the same refusal.
   }
-  const metaText = doc?.meta && typeof doc.meta === 'object' && 'text' in doc.meta ? String((doc.meta as { text: unknown }).text) : '';
-  if (doc === undefined || metaText.length === 0) throw new Error('memory show: the daemon\'s answer is unreadable');
-  return { meta: Buffer.from(metaText, 'utf8'), body: Buffer.from(doc.content ?? '', 'utf8') };
+  throw new Error("memory show: the daemon's answer is unreadable");
 }
 
 /** memory redact inside a task agent: DAEMON-403 (a task reads memories only). */
@@ -428,5 +434,7 @@ export function redactRefusal(taskID: string): PfError {
 /** memoryRedact: soft-delete one memory by id (author or admin; irreversible); the server's body. */
 export const memoryRedact: Op<{ id: string }, RawJSON | null> = async (ctx, input) => {
   if (ctx.identity.task !== '') throw redactRefusal(ctx.env.PF_TASK_ID ?? '');
-  return ctx.hub.doRaw('POST', '/api/v1/memories/' + pathEscape(input.id) + '/redact');
+  const id = encodeURIComponent(input.id).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase())
+    .replace(/%(?:24|26|2B|3A|3D|40)/g, decodeURIComponent);
+  return ctx.hub.doRaw('POST', '/api/v1/memories/' + id + '/redact');
 };

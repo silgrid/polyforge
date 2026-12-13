@@ -4,9 +4,10 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readF
 import { isAbsolute, join } from 'node:path';
 import { contextUsage, readPicks, usageStats } from '../../contract/src/index.ts';
 import type { ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats } from '../../contract/src/index.ts';
-import { HttpError, record } from '../../../apps/station/src/http.ts';
+import { object as record } from '@polyforge/contract';
+import { failure } from './errors.ts';
 import { isProfile, isProject } from '../../workspace/src/index.ts';
-import type { Data } from '../../../apps/station/src/http.ts';
+import type { Data } from './errors.ts';
 import { completeLength, lastLineStarting, linesBackward, linesWith, withFile } from './history-tail.ts';
 import { historyImage, imageFile, imageFileName, imageSize, isImageMime, maxHistoryImageBytes, maxSessionImageBytes } from './history-images.ts';
 import type { HistoryImage, OmittedImage, StoredImage } from './history-images.ts';
@@ -538,7 +539,7 @@ export class SessionStore {
   truncateHistory(id: string, rowId: string): boolean {
     const rows = this.historyRows(id);
     const at = rows.findIndex(row => row.id === rowId);
-    if (at < 0) throw new HttpError(404, 'History cursor was not found.');
+    if (at < 0) throw failure(404, 'History cursor was not found.');
     const kept = rows.slice(0, at);
     const dir = join(this.root, id);
     const tmp = join(dir, '.history.tmp');
@@ -592,7 +593,7 @@ export class SessionStore {
         if ('tool' in row && row.tool.ended && tools.has(row.tool.toolKey)) tools.set(row.tool.toolKey, row.tool);
       });
     });
-    if (!found) throw new HttpError(404, 'History cursor was not found.');
+    if (!found) throw failure(404, 'History cursor was not found.');
     return {
       messages: page.map(row => 'message' in row
         ? { ...row.message, ...(row.at ? { timestamp: row.at } : {}), ...(row.requestId ? { requestId: row.requestId } : {}) }

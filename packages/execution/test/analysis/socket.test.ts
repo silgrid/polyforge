@@ -46,7 +46,7 @@ function rawExchange(sock: string, method: string, path: string, body: string, b
   });
 }
 
-test('G2 前置: enqueue from the user face, the draft from the task token, refusals for a step token and a dead token — over the socket', T, async (t) => {
+test('enqueue from the user face, the draft from the task token, refusals for a step token and a dead token — over the socket', T, async (t) => {
   const w = await new World().start();
   t.after(() => w.dispose());
   const tokens = new TokenRegistry();

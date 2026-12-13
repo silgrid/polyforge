@@ -13,7 +13,8 @@
 
 import { ERROR_CODES } from '../../../../contract/index.ts';
 import { PfError, asPfError } from '@polyforge/kernel';
-import type { token, runtime as seams } from '../../seams/index.ts';
+import type { runtime as seams } from '../../seams/index.ts';
+import type { TokenIssuer } from '@polyforge/identity';
 import { StatePaused, isTerminalStopReason, type JobCore, type JobState, type jobRecord } from '../state/index.ts';
 import type { Runtime } from './runtime.ts';
 
@@ -98,7 +99,7 @@ export type LifecycleFactory = (r: Runtime) => Lifecycle;
  * The token registry's revoke face (K0 F4) the runtime core uses: a work item's tokens die when its agent tree
  * is torn down for a close, a pause or a release, and when its job leaves the table.
  */
-export type TokenRevoker = Pick<token.TokenIssuer, 'revokeDispatch' | 'revokeWI'>;
+export type TokenRevoker = Pick<TokenIssuer, 'revokeDispatch' | 'revokeWI'>;
 
 // ---------------------------------------------------------------------------
 // recover.go / restart.go names and pure helpers runtime.go uses.

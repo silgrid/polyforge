@@ -85,6 +85,22 @@ test('TestAnswerIsRelayed: the words reach the handle verbatim, its ack is the a
   assert.equal(aa.messages.length, 1, 'a refused request never reaches the handle');
 });
 
+test('answer rejects the first malformed field before forwarding, including nested origins', T, async () => {
+  const { aa, b } = liveDriver();
+  for (const [raw, detail] of [
+    ['{"answer_text":1,"answer_text":"later"}', 'json: cannot unmarshal number into Go struct field answerPayload.answer_text of type string'],
+    ['{"origin":{"owner":false}}', 'json: cannot unmarshal bool into Go struct field SubmitOrigin.origin.owner of type string'],
+    ['{"origin":{"caller":"x"}}', 'json: unknown field "caller"'],
+    ['{"origin":[]}', 'json: cannot unmarshal array into Go struct field answerPayload.origin of type cli.SubmitOrigin'],
+    ['  ', 'EOF'],
+  ] as const) {
+    const bad = await b.call('POST', '/jobs/wi_nq/answer', undefined, { raw });
+    assert.equal(bad.status, 400);
+    assert.deepEqual(json(bad), { code: 'DAEMON-400', detail: `decode: ${detail}` });
+  }
+  assert.deepEqual(aa.messages, []);
+});
+
 test('TestAnswerRelayRefusalsAre400ForTheWords409ForTheState', T, async () => {
   const engine = fakeEngine();
   const cell = benchCell();

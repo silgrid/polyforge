@@ -1,11 +1,10 @@
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { claudeStepEnv } from '../../session/src/runtime/spawn/index.ts';
 import { secretLikeName } from '../../contract/src/index.ts';
-import { claudeManagedSettingsEnv, claudeSignInEnv } from '../../session/src/adapters/claude-auth-env.ts';
-import { HttpError, record } from '../../../apps/station/src/http.ts';
-import type { Data } from '../../../apps/station/src/http.ts';
+import { claudeManagedSettingsEnv, claudeSignInEnv, claudeStepEnv } from '../../session/src/adapters/claude-auth-env.ts';
+import { record, type Data } from '../../../apps/station/src/http.ts';
+import { PfError } from '@polyforge/kernel';
 import { configObject, markerKey, readNative, writePrivate } from './model-connections.ts';
 import type { NativeFile } from './model-connections.ts';
 
@@ -49,8 +48,8 @@ const claudeSwitches = new Set(Object.keys(claudeStepEnv()));
 const claudeSignIn = new Set([...claudeSignInEnv, ...claudeManagedSettingsEnv]);
 const piNames = new Set(['PI_CODING_AGENT_SESSION_DIR']);
 
-const invalid = (message: string) => new HttpError(400, message);
-const changed = () => new HttpError(409, '环境变量已变更，请刷新后重试。');
+const invalid = (message: string) => new PfError('HTTP-400', message);
+const changed = () => new PfError('HTTP-409', '环境变量已变更，请刷新后重试。');
 const isHarness = (value: unknown): value is EnvHarness => value === 'pi' || value === 'claude';
 
 /** Why `name` cannot be set for `harness` here; undefined when it can. */
@@ -69,7 +68,7 @@ const piPath = (state: string) => join(state, fileName);
 /** The string map at `key` of a file; a member that is not a string makes the whole file unsupported. */
 function variables(file: NativeFile, key: string): Record<string, string> {
   const block = configObject(file.value, key);
-  if (Object.values(block).some(value => typeof value !== 'string')) throw new HttpError(409, '原生配置结构不受支持。');
+  if (Object.values(block).some(value => typeof value !== 'string')) throw new PfError('HTTP-409', '原生配置结构不受支持。');
   return block as Record<string, string>;
 }
 
@@ -108,8 +107,8 @@ export function createHarnessEnv({ state }: { state: string }) {
       const loaded = load(harness, state);
       return { version: loaded.file.version, rows: rowsOf(harness, loaded) };
     } catch (error) {
-      if (!(error instanceof HttpError)) throw error;
-      return { version: '', rows: [], error: error.message };
+      if (!(error instanceof PfError)) throw error;
+      return { version: '', rows: [], error: error.detail };
     }
   }
 
@@ -132,7 +131,7 @@ export function createHarnessEnv({ state }: { state: string }) {
     const managed = rowsOf(harness, current).find(row => row.name === name)?.managed;
     if (action === 'reveal') {
       if (managed === 'gateway' || managed === 'signin' || (harness === 'claude' && claudeSignIn.has(name))) throw invalid('此变量由「授权状态」管理，不在这里显示。');
-      if (!Object.hasOwn(current.vars, name)) throw new HttpError(404, '没有这个环境变量。');
+      if (!Object.hasOwn(current.vars, name)) throw new PfError('HTTP-404', '没有这个环境变量。');
       return { value: current.vars[name]! };
     }
     const refusal = refusedName(harness, name);

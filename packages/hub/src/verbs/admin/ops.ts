@@ -10,8 +10,8 @@
 //
 // cut-list D2: msg analyze and msg prompt are not ported.
 
-import { GoValues, pathEscape, trimSpace } from '@polyforge/pf-core/gostd';
-import { api, decode, go, marshal, type GoType } from '@polyforge/contract/host';
+import { query, segment } from '../../aihub/target.ts';
+import { api, decode, go, marshal, trimSpace, type GoType } from '@polyforge/contract/host';
 import type { AihubClient } from '../../aihub/index.ts';
 
 type RawJSON = Buffer;
@@ -133,13 +133,13 @@ export const msgShow: Op<{ id: string }, Raw> = (ctx, i) => ctx.hub.getMessage(i
 
 /** Go ListMessages's path: after/before/limit ≤ 0 are left off (int64 cursors kept exact). */
 function messagesPath(conv: string, after: number | bigint, before: number | bigint, limit: number | bigint): string {
-  const v = new GoValues();
+  const v = new URLSearchParams();
   if (BigInt(after) > 0n) v.set('after', BigInt(after).toString());
   if (BigInt(before) > 0n) v.set('before', BigInt(before).toString());
   const lim = typeof limit === 'bigint' ? limit : BigInt(Math.trunc(limit));
   if (lim > 0n) v.set('limit', lim.toString());
-  const enc = v.encode();
-  return '/api/v1/conversations/' + pathEscape(conv) + '/messages' + (enc ? '?' + enc : '');
+  const enc = query(v);
+  return '/api/v1/conversations/' + segment(conv) + '/messages' + (enc ? '?' + enc : '');
 }
 
 /** One conversation's history page. */

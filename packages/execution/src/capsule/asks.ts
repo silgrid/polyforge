@@ -7,9 +7,9 @@
 
 import { mkdir, open, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { decode, go, marshal, type GoType } from '../../../contract/index.ts';
-import { WrappedError } from '@polyforge/kernel';
-import { goDecodeUTF8, trimSpace } from '../../../pf-core/src/gostd/text.ts';
+import { encodeDocument, OrderedObject, parseOrdered, trimSpace } from '@polyforge/contract/host';
+import { byteText, WrappedError } from '@polyforge/kernel';
+import { rawMembers } from '../request.ts';
 import type { GoInt } from './layout.ts';
 
 /** The capsule-relative path of the ask record. */
@@ -34,15 +34,40 @@ export interface AskLine {
   msg_at?: string;
   by?: string;
 }
-export const AskLine: GoType<AskLine> = go.struct('capsule.AskLine', () => [
-  go.field('at', go.string),
-  go.field('step', go.string, 'omitempty'),
-  go.field('spawn', go.int, 'omitempty'),
-  go.field('kind', go.string),
-  go.field('text', go.string, 'omitempty'),
-  go.field('msg_at', go.string, 'omitempty'),
-  go.field('by', go.string, 'omitempty'),
-]);
+
+export function encodeAsk(line: AskLine): string {
+  return encodeDocument(new OrderedObject([
+    ['at', line.at ?? ''], ['step', line.step || undefined], ['spawn', line.spawn || undefined],
+    ['kind', line.kind ?? ''], ['text', line.text || undefined], ['msg_at', line.msg_at || undefined],
+    ['by', line.by || undefined],
+  ]));
+}
+
+export function parseAsk(text: string): AskLine {
+  const doc = parseOrdered(text);
+  const line: AskLine = {};
+  if (doc === null) return line;
+  if (!(doc instanceof OrderedObject)) throw new Error('asks: expected an object');
+  for (const [key, value] of doc.entries) {
+    const name = key.toUpperCase().toLowerCase();
+    if (value === null) continue;
+    if (name === 'spawn') {
+      if (typeof value !== 'number' && typeof value !== 'bigint') throw new Error('asks: invalid spawn');
+      line.spawn = value;
+    } else if (name === 'at' || name === 'kind' || name === 'step' || name === 'text' || name === 'msg_at' || name === 'by') {
+      if (typeof value !== 'string') throw new Error(`asks: invalid ${name}`);
+      line[name] = value;
+    }
+  }
+  // An integer-valued float is not a valid dispatch ordinal on disk.
+  if (line.spawn !== undefined) {
+    for (const [key, literal] of rawMembers(text)) {
+      if (key.toUpperCase() !== 'SPAWN' || literal === 'null') continue;
+      if (!/^-?\d+$/.test(literal) || BigInt.asIntN(64, BigInt(literal)) !== BigInt(literal)) throw new Error('asks: invalid spawn');
+    }
+  }
+  return line;
+}
 
 /**
  * Appends one line to the capsule's asks.jsonl (created on the first
@@ -52,7 +77,7 @@ export const AskLine: GoType<AskLine> = go.struct('capsule.AskLine', () => [
  */
 export async function appendAsk(capsuleDir: string, l: AskLine): Promise<void> {
   if (!l.at || !l.kind) throw new Error('asks: a line needs its at and kind');
-  let raw = Buffer.from(marshal(AskLine, l));
+  let raw = Buffer.from(encodeAsk(l));
   const path = join(capsuleDir, AsksJSONL);
   await mkdir(dirname(path), { recursive: true, mode: 0o755 });
   const f = await open(path, 'a+', 0o644);
@@ -106,12 +131,12 @@ export async function readAsks(capsuleDir: string): Promise<AskLine[]> {
     if (end - start >= MAX_LINE) throw new AsksReadError('asks: bufio.Scanner: token too long', out);
     let lineEnd = end;
     if (lineEnd > start && raw[lineEnd - 1] === 0x0d) lineEnd--;
-    const line = trimSpace(goDecodeUTF8(raw.subarray(start, lineEnd)));
+    const line = trimSpace(byteText(raw.subarray(start, lineEnd)).toWellFormed());
     start = next;
     if (line === '') continue;
     let l: AskLine | undefined;
     try {
-      l = decode(AskLine, line);
+      l = parseAsk(line);
     } catch {
       continue;
     }

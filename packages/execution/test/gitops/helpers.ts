@@ -18,7 +18,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { GitignoreContent, DirRepos } from '../../src/capsule/index.ts';
 import { lock, type Opts } from '../../src/gitops/index.ts';
-import { frozenGo } from '../../../pf-engine/test/frozengo.ts';
+import assert from 'node:assert/strict';
 
 export const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
 
@@ -288,8 +288,15 @@ export function captureEvents(o: Opts): () => { kind: string; body: Record<strin
   return () => evs;
 }
 
-/** The hubs aihub's git Manager laid (conformance/go/d3bgitxval's mkhub, frozen before the Go pf was deleted). */
-const hubGo = frozenGo('d3b-hub-vectors.json');
+type HubVector = {
+  request: unknown;
+  reads: Record<string, string>;
+  answer: { dir: string; err?: string }[];
+  writes: Record<string, { mode: string; dir: true } | { mode: string; text: string }>;
+};
+const { calls }: { calls: HubVector[] } = JSON.parse(fs.readFileSync(
+  new URL('../../../../conformance/tables/d3b-hub-vectors.json', import.meta.url), 'utf8',
+));
 
 /**
  * mkHub lays the WI's hub bare repo as aihub's own git Manager lays it (the
@@ -301,12 +308,22 @@ const hubGo = frozenGo('d3b-hub-vectors.json');
 export function mkHub(data: string, wi: string, limits: { maxBlob?: number; maxTaskBlob?: number } = {}): string {
   const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'd3b-hub-'));
   try {
-    const req = { ops: [{ op: 'mkhub', data: fresh, opts: { wi }, max_blob: limits.maxBlob ?? 0, max_task_blob: limits.maxTaskBlob ?? 0 }] };
-    const [r] = hubGo(req) as { dir?: string; err?: string }[];
+    const req = { ops: [{ op: 'mkhub', data: '⟦T0⟧', opts: { wi }, max_blob: limits.maxBlob ?? 0, max_task_blob: limits.maxTaskBlob ?? 0 }] };
+    const call = calls.find(c => JSON.stringify(c.request) === JSON.stringify(req));
+    assert.ok(call, `no recorded hub for ${JSON.stringify(req)}`);
+    assert.deepEqual(fs.readdirSync(fresh), []);
+    assert.deepEqual(call.reads, { '⟦T0⟧': 'd' + (fs.statSync(fresh).mode & 0o7777).toString(8).padStart(4, '0') });
+    const [r] = call.answer;
     if (!r || r.err || !r.dir) throw new Error(`mkhub: ${r?.err}`);
+    for (const [name, entry] of Object.entries(call.writes)) {
+      const dest = name.replace('⟦T0⟧', fresh);
+      if ('dir' in entry) fs.mkdirSync(dest, { recursive: true });
+      else fs.writeFileSync(dest, entry.text);
+      fs.chmodSync(dest, parseInt(entry.mode, 8));
+    }
     const dir = path.join(data, 'git', wi + '.git');
     fs.mkdirSync(path.dirname(dir), { recursive: true });
-    fs.renameSync(r.dir, dir);
+    fs.renameSync(r.dir.replace('⟦T0⟧', fresh), dir);
     return dir;
   } finally {
     fs.rmSync(fresh, { recursive: true, force: true });

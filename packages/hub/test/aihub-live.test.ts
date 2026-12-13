@@ -22,7 +22,7 @@ import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { AihubClient } from '../src/aihub/index.ts';
+import { httpHub } from '../../../test/ts/http-hub.mts';
 import { privateKeyFromSeed, publicKeyRaw } from '../src/machinesign/index.ts';
 import { invoke, type Call, type Result } from '../../../conformance/aihub-invoke.mts';
 
@@ -165,7 +165,7 @@ async function startHub(aihub: string, root: string, name: string): Promise<Hub>
       const key = readFileSync(keyPath, 'utf8').trim();
       if (key) {
         try {
-          await new AihubClient(url, key, { timeoutMs: 1000 }).me();
+          await httpHub(url, key, { timeoutMs: 1000 }).me();
           return { dir, url, key, proc };
         } catch {
           // not serving yet
@@ -240,9 +240,9 @@ test('live AIHub: the TS client and the frozen Go client get the same results fr
     const goResults = JSON.parse(out) as Result[];
 
     // the TS client against the second
-    const admin = new AihubClient(tsHub.url, tsHub.key);
+    const admin = httpHub(tsHub.url, tsHub.key);
     admin.setMachineIdentity(MACHINE, privateKeyFromSeed(SEED));
-    const clients = { admin, anon: new AihubClient(tsHub.url, ''), bogus: new AihubClient(tsHub.url, 'pf_k1_bogusbogusbogusbogus') };
+    const clients = { admin, anon: httpHub(tsHub.url, ''), bogus: httpHub(tsHub.url, 'pf_k1_bogusbogusbogusbogus') };
     const tsResults: Result[] = [];
     for (const st of STEPS) tsResults.push(await invoke(clients[st.as ?? 'admin'], st));
 

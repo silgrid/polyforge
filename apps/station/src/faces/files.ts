@@ -4,13 +4,13 @@ import { connect, type Socket } from 'node:net';
 import { pipeline, type Duplex } from 'node:stream';
 import { pipeline as stream } from 'node:stream/promises';
 import { pfConfigEnvironment } from '@polyforge/contract/host';
-import { withUserBin } from '@polyforge/host/station';
+import { withUserBin } from '@polyforge/kernel';
 import { sessionCookie } from '@polyforge/identity/host';
 import {
   WorkspaceShell as Terminal, createPreview as previewService, createWww as staticFiles, files as service,
   contentType, frame, maxEditBytes, previewPort, type PreviewOptions, type Verdict,
 } from '@polyforge/files';
-import { nodeCompileCacheEnv } from '../compile-cache.ts';
+import { nodeCompileCacheEnv } from '@polyforge/session/service';
 import { HttpError, json, readJson, requestAborted } from '../http.ts';
 import type { PageBindings, PageCall, PageHandler } from './page.ts';
 

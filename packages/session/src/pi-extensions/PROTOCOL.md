@@ -312,7 +312,7 @@ prompt）；10 分钟后会话仍忙则作为 follow-up 排队。每条工作只
 ### 9.3 子代理设置（启用、数量、模型）
 
 owner 在 设置 → Harness → 子代理 → Pi 设置三项。主机存在 `<state>/subagent-settings.json`（与 Harness 的其他设置
-`session-defaults.json` 同目录，按 harness 分键：`{"pi": {"enabled", "limit", "model"}, "claude": {…}}`，`packages/settings/src/subagent-settings.ts`），
+`session-defaults.json` 同目录，按 harness 分键：`{"pi": {"enabled", "limit", "model"}, "claude": {…}}`，`packages/settings/src/subagent-model.ts`；装配见 `apps/station/src/settings/subagent-settings.ts`），
 并把 Pi 的生效值发布到 `~/.pi/agent/polyforge/settings.json`：
 
 ```json

@@ -14,7 +14,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { lookPathSync } from '@polyforge/kernel';
 import { GeneratedDir, isRepoClone, repoCloneDir, ReposDir } from '../../../../workspace/src/index.ts';
-import { goQuote } from '@polyforge/pf-core/gostd';
+import { diagnosticString } from '@polyforge/kernel';
 import { readDir } from './gofs.ts';
 import type { DoctorRun } from './ladder.ts';
 import { capRows, row, type DoctorCheck, type DoctorCheckItem, type Row } from './report.ts';
@@ -79,7 +79,7 @@ export function daemonCommandPathCheck(daemonUp: boolean, path: string, goRepos:
     missing.push(`\`${tool}\` ${unresolved}`);
     items.push({ name: tool, status: 'warn', detail: unresolved, unresolved: true });
   }
-  let head = `the PATH a step runs under (its scripts, the verification's scope engine and its \`pf step …\`; the harness binary's directory goes in front) is ${goQuote(path)}`;
+  let head = `the PATH a step runs under (its scripts, the verification's scope engine and its \`pf step …\`; the harness binary's directory goes in front) is ${diagnosticString(path)}`;
   if (boxedGoRepos.length > 0) {
     head += `; \`go\` for ${capRows(boxedGoRepos).join(', ')} is not needed on it: those repos run their engine and bar in their verification container (${dockerfileVerify}), whose image provides it`;
   }

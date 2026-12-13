@@ -15,8 +15,7 @@ import { dirname, join } from 'node:path';
 import { DirRepos } from '@polyforge/contract/host';
 import { isRepoClone, repoCloneDir } from '../../../../workspace/src/index.ts';
 import { probe, readCommitted, remove, type Declaration } from './capsulegc.ts';
-import { readDir } from './gofs.ts';
-import { isNotExist } from '@polyforge/pf-core/gostd';
+import { missing, readDir } from './gofs.ts';
 import { liveJobs, scanRetainedDirs, terminalState, workItemStates, type RetainedDir } from './gitdirs.ts';
 import { ownsCapsule, proxyClient, type DoctorRun } from './ladder.ts';
 import { capRows, fmtSize, startStation, type Row } from './report.ts';
@@ -84,7 +83,7 @@ export async function rebuildablesCheck(r: DoctorRun, dataDir: string): Promise<
     try {
       entries = readDir(reposDir);
     } catch (e) {
-      if (!isNotExist(e)) t.kept.push(reposDir + ': ' + errorText(e));
+      if (!missing(e)) t.kept.push(reposDir + ': ' + errorText(e));
       continue;
     }
     for (const e of entries) {

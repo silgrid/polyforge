@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { later, stop } from '../fixtures/teardown.ts';
+import { later, stop } from '../../../../test/fixtures/teardown.ts';
 import { listener } from './files-listeners.ts';
 import { openWebSocket } from './files-preview-ws.ts';
 

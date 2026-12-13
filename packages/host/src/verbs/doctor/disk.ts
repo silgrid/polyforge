@@ -9,8 +9,7 @@
 import { statfsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { lstatSync } from 'node:fs';
-import { SkipDir, walkDir } from './gofs.ts';
-import { isNotExist, pathError, strerror } from '@polyforge/pf-core/gostd';
+import { failureDetail, missing, pathError, SkipDir, walkDir } from './gofs.ts';
 import { capRows, fmtSize, type DoctorCheck } from './report.ts';
 
 /** the used share of a filesystem above which the row warns */
@@ -30,7 +29,7 @@ export function statfsDisk(path: string): DiskFS | Error {
   try {
     st = statfsSync(path, { bigint: true });
   } catch (e) {
-    return new Error(strerror(e));
+    return new Error(failureDetail(e));
   }
   let info;
   try {
@@ -60,7 +59,7 @@ export function capsuleBytes(ws: string): { size: number; unread: number } {
   let unread = 0;
   walkDir(root, (p, e, err) => {
     if (err !== null) {
-      if (!(p === root && isNotExist(err))) unread++;
+      if (!(p === root && missing(err))) unread++;
       if (e !== null && e.isDir && p !== root) return SkipDir;
       return undefined;
     }

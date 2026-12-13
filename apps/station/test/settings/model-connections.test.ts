@@ -10,9 +10,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { promisify } from 'node:util';
-import { createClaudeAdapter, createHarnesses, createPiAdapter } from '@polyforge/session/service';
+import { createClaudeAdapter, createHarnesses, createPiAdapter, minimumHarnessVersions } from '@polyforge/session/service';
 import { createModelConnections, createSettingsService, readConfig, type ModelConnection } from '@polyforge/settings/service';
-import { HttpError } from '../../src/http.ts';
+import { PfError } from '@polyforge/kernel';
 import { createStation } from '../../src/station.ts';
 import { settingsStation } from './settings-station.ts';
 
@@ -22,9 +22,10 @@ const chatModel = 'fixture/team-chat';
 const authDraft = { action: 'add', harness: 'pi', protocol: 'openai-completions', name: '团队网关',
   address: 'https://gateway.example.invalid/v1', apiKey: 'synthetic-model-key' };
 const draft = { ...authDraft, models: [{ id: chatModel }] };
-const status = (expected: number) => (error: unknown) => error instanceof HttpError && error.status === expected && !error.message.includes(draft.apiKey);
+const status = (expected: number) => (error: unknown): error is PfError =>
+  error instanceof PfError && error.httpStatus === expected && !error.message.includes(draft.apiKey);
 const failure = (expected: number, message: string | RegExp) => (error: unknown) => status(expected)(error) &&
-  (typeof message === 'string' ? (error as Error).message === message : message.test((error as Error).message));
+  (typeof message === 'string' ? error.detail === message : message.test(error.detail));
 const secretBlind = (input: unknown) => assert.doesNotMatch(JSON.stringify(input), /synthetic-(?:model|replacement)-key|"apiKey"/);
 const ref = ({ id, version }: { id: string; version: string }) => ({ id, version });
 const modelRow = (id: string) => ({ id, name: id, enabled: true });
@@ -77,7 +78,7 @@ async function isolated(t: TestContext, runtime?: 'pi' | 'claude') {
   // The Pi and Claude Code the station runs: PF_STATION_PI / PF_STATION_CLAUDE name them here (harnesses.ts).
   const { executable, ready } = createHarnesses({ workspace: cwd, state });
   return { root, state, cwd, piDir, claudeDir, piVersion, versions, models: join(piDir, 'models.json'), settings: join(claudeDir, 'settings.json'),
-    modelReferences, executable, ready };
+    modelReferences, executable, ready, minimumHarnessVersions };
 }
 
 type GatewayAnswer = { status?: number; body?: unknown; raw?: string; location?: string; hang?: boolean; drop?: boolean };
@@ -496,7 +497,7 @@ test('Pi models named by the host default chain or a lane step cannot be disable
   const off = { action: 'set-model-enabled', ...ref(saved), modelId: chatModel, enabled: false };
   const before = await readFile(fx.models, 'utf8');
   await assert.rejects(service.write(off), (error: unknown) => status(409)(error) &&
-    (error as Error).message === '此模型仍被引用：主机默认回退链、Workflow develop · 步骤 build。请先改用其他模型。');
+    error.detail === '此模型仍被引用：主机默认回退链、Workflow develop · 步骤 build。请先改用其他模型。');
   assert.deepEqual(asked, [[saved.id, chatModel]]);
   references = Array.from({ length: 7 }, (_, index) => `Workflow develop · 步骤 s${index}`);
   await assert.rejects(service.write(off), (error: unknown) => status(409)(error) && /步骤 s4 等 7 处。/.test((error as Error).message) &&

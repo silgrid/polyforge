@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { createHarnessInstructions } from '../src/harness-instructions.ts';
-import { HttpError } from '../../../apps/station/src/http.ts';
+import { PfError } from '@polyforge/kernel';
 
-const status = (expected: number) => (error: unknown) => error instanceof HttpError && error.status === expected;
+const status = (expected: number) => (error: unknown) => error instanceof PfError && error.httpStatus === expected;
 
 /** A HOME of the test's own: the files are `<home>/.claude/CLAUDE.md` and `<home>/.pi/agent/<name>`. */
 async function isolated(t: TestContext) {

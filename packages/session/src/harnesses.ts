@@ -11,9 +11,10 @@ import { compareVersions, satisfiesRange } from '../../contract/src/index.ts';
 import { contains } from '@polyforge/settings/service';
 import { object as record } from '@polyforge/contract';
 import type { Harness } from './store.ts';
+import { claudeStepEnv } from './adapters/claude-auth-env.ts';
 import { redactedDetail as redactedTail } from '@polyforge/kernel';
 export { redactedTail };
-import { messageOf, readCapped, runFile, StepFailure } from '../../host/src/tool-install.ts';
+import { messageOf, readCapped, runFile, StepFailure } from '@polyforge/kernel';
 
 // Pi and Claude Code are ordinary user installs under the user prefix `$HOME/.local`: npm puts the package in
 // `~/.local/lib/node_modules/<package>` and the command is `~/.local/bin/<pi|claude>` (the image's PATH includes
@@ -499,7 +500,7 @@ async function claudeSettingsRules(path: string): Promise<{ rules?: Record<strin
  * permission rule counts are facts: under dontAsk a deny or ask rule refuses the step's matching tool call.
  */
 async function claudeConfigFacts(root: string, ccDir: string, cl: cli.HarnessStatus): Promise<void> {
-  const { claudeStepEnv, readClaudeSettingsEnv } = await import('./runtime/spawn/claudespawn.ts');
+  const { readClaudeSettingsEnv } = await import('./runtime/spawn/claudespawn.ts');
   cl.harness_dirs = {
     step_agent: dirFact(join(root, 'step-agent')),
     step_agent_sessions: dirFact(join(root, 'step-agent-sessions')),

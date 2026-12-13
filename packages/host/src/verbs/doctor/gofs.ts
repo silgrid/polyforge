@@ -1,12 +1,29 @@
-// gofs.ts — the few Go os/filepath behaviors the doctor's rows depend on
-// beyond pf-core gostd (polyforge#286 dev.29 C8): os.ReadDir's entries as
-// the rows read them (sorted by name, the entries' own type — no symlink
-// followed), filepath.WalkDir (lexical order, no symlink followed, an error
-// stops the walk unless the callback skips it) and FileMode's String.
-
-import { lstatSync, type Stats } from 'node:fs';
+import { lstatSync, readdirSync, type Stats } from 'node:fs';
 import { join } from 'node:path';
-import { pathError, readDir as gostdReadDir } from '@polyforge/pf-core/gostd';
+import { getSystemErrorMessage } from 'node:util';
+import { byteText, errorText } from '@polyforge/kernel';
+
+export const missing = (e: unknown) => (e as NodeJS.ErrnoException)?.code === 'ENOENT';
+export const compareNames = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b));
+
+// The report uses the filesystem wording, not libuv's syscall and path suffix.
+export function failureDetail(err: unknown): string {
+  const { code, errno } = err as NodeJS.ErrnoException;
+  switch (code) {
+    case 'ENOTDIR': return 'not a directory';
+    case 'EISDIR': return 'is a directory';
+    case 'ELOOP': return 'too many levels of symbolic links';
+    case 'ENAMETOOLONG': return 'file name too long';
+    case 'EIO': return 'input/output error';
+    case 'EBUSY': return 'device or resource busy';
+    case 'EEXIST': return 'file exists';
+    default: return errno && errno < 0 ? getSystemErrorMessage(errno) : errorText(err);
+  }
+}
+
+export function pathError(action: string, path: string, cause: unknown): Error {
+  return Object.assign(new Error(`${action} ${path}: ${failureDetail(cause)}`, { cause }), { code: (cause as NodeJS.ErrnoException).code });
+}
 
 /** A directory entry as os.ReadDir answers it (the entry's own type; a symlink is a symlink). */
 export interface DirEntry {
@@ -18,7 +35,13 @@ export interface DirEntry {
 
 /** os.ReadDir: the entries sorted by name; a failure is Go's *PathError ("open <dir>: …"). */
 export function readDir(dir: string): DirEntry[] {
-  return gostdReadDir(dir).map(({ name, dirent: d }) => ({ name, isDir: d.isDirectory(), isFile: d.isFile(), isSymlink: d.isSymbolicLink() }));
+  try {
+    return readdirSync(dir, { encoding: 'buffer', withFileTypes: true })
+      .sort((a, b) => Buffer.compare(a.name, b.name))
+      .map(d => ({ name: byteText(d.name), isDir: d.isDirectory(), isFile: d.isFile(), isSymlink: d.isSymbolicLink() }));
+  } catch (err) {
+    throw pathError('open', dir, err);
+  }
 }
 
 /** os.Lstat (Go's *PathError "lstat <path>: …" on failure). */

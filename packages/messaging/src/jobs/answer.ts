@@ -9,11 +9,10 @@
 import { join } from 'node:path';
 import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
-import { ERROR_CODES, go, marshal, protocol, type GoType, type api } from '../../../contract/index.ts';
+import { ERROR_CODES, encodeDocument, formatTime, OrderedObject, parseOrdered, type protocol, trimSpace, type api } from '@polyforge/contract/host';
 import { ExecutionJSON, WorkflowStatusBlocked, WorkflowStatusRunning, appendAsk } from '../../../execution/src/capsule/index.ts';
-import { formatRFC3339NanoUTC } from '@polyforge/pf-core/gostd';
 import type * as capsule from '../../../execution/src/capsule/index.ts';
-import { PfError, errorText } from '@polyforge/kernel';
+import { diagnosticString, PfError, errorText } from '@polyforge/kernel';
 import { EvOwnerMessage, OwnerMessageError, WakeCannotStart, WakePaused, type Wake } from '@polyforge/pf-engine/driver/interact';
 import { ErrClaimClosed, StartJoined } from '@polyforge/pf-engine/runtime/core';
 import { ResumeAttached } from '@polyforge/pf-engine/runtime/recover';
@@ -21,10 +20,9 @@ import { StatePaused, StateSealing } from '@polyforge/pf-engine/runtime/state';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import { shuttingDownText } from '../../../execution/src/resources/index.ts';
 import { answerError, answerErrorOf, answerJSON, type RouteHandler } from '@polyforge/contract/host';
-import { decodeStrict } from '../../../pf-station/src/jobs/body.ts';
 import { StatusParked, StatusPaused, isError, resolveWI, tapRuntimeEvent } from '../../../pf-station/src/jobs/daemon.ts';
 import { ctxOf, type JobsCtx, type JobsDeps } from '../../../pf-station/src/jobs/deps.ts';
-import { ReqOrigin, originOf } from '../../../pf-station/src/jobs/identity.ts';
+import { type ReqOrigin, originOf } from '../../../pf-station/src/jobs/identity.ts';
 import { loadExecution, readExecutionFile } from '../../../pf-station/src/jobs/watchsnap.ts';
 
 /** The parks a message wakes (protocol.OwnerMessageAck.park, the request's `wake`). */
@@ -52,12 +50,47 @@ interface AnswerPayload {
   wake?: string;
   origin?: ReqOrigin | null;
 }
-const AnswerPayload: GoType<AnswerPayload> = go.struct('daemon.answerPayload', () => [
-  go.field('answer_text', go.string),
-  go.field('answered_by', go.string),
-  go.field('wake', go.string, 'omitempty'),
-  go.field('origin', go.ptr(ReqOrigin), 'omitempty'),
-]);
+
+function badAnswer(detail: string): never {
+  throw new PfError(ERROR_CODES.ErrDaemonBadInput, `decode: ${detail}`);
+}
+
+function wrongKind(value: unknown, target: string): never {
+  const kind = Array.isArray(value) ? 'array' : typeof value === 'boolean' ? 'bool' : typeof value === 'bigint' ? 'number' : typeof value;
+  return badAnswer(`json: cannot unmarshal ${kind} into Go ${target}`);
+}
+
+// Diagnose the first defect in wire order, even when a later duplicate is valid.
+function readAnswer(body: Uint8Array): AnswerPayload {
+  const text = Buffer.from(body).toString('utf8');
+  if (!trimSpace(text)) badAnswer('EOF');
+  let doc: unknown;
+  try { doc = parseOrdered(text); }
+  catch (err) { return badAnswer(errorText(err)); }
+  const answer: AnswerPayload = {};
+  if (doc === null) return answer;
+  if (!(doc instanceof OrderedObject)) wrongKind(doc, 'value of type daemon.answerPayload');
+  for (const [key, value] of doc.entries) {
+    const field = key.toLowerCase();
+    if (field === 'origin') {
+      if (value === null) { answer.origin = null; continue; }
+      if (!(value instanceof OrderedObject)) wrongKind(value, 'struct field answerPayload.origin of type cli.SubmitOrigin');
+      const origin = answer.origin ??= {};
+      for (const [k, v] of value.entries) {
+        if (k.toLowerCase() !== 'owner') badAnswer(`json: unknown field ${diagnosticString(k)}`);
+        if (v === null) continue;
+        if (typeof v !== 'string') wrongKind(v, 'struct field SubmitOrigin.origin.owner of type string');
+        origin.owner = v;
+      }
+      continue;
+    }
+    if (field !== 'answer_text' && field !== 'answered_by' && field !== 'wake') badAnswer(`json: unknown field ${diagnosticString(key)}`);
+    if (value === null) continue;
+    if (typeof value !== 'string') wrongKind(value, `struct field answerPayload.${field} of type string`);
+    answer[field] = value;
+  }
+  return answer;
+}
 
 /** Go pausedWithoutSession: the refusal of a message to a work item paused at aihub that this Cell holds no session of. */
 export function pausedWithoutSession(wi: string): string {
@@ -66,11 +99,15 @@ export function pausedWithoutSession(wi: string): string {
 
 /** Go writeTypedRefusal: an error whose extra carries the typed reason (the CORE-409 NOT_BLOCKED convention). */
 export function typedRefusal(code: string, reason: string, detail: string): PfError {
-  return new PfError(code, detail, new GoRawJSON(marshal(go.map(go.string), { reason })));
+  return new PfError(code, detail, new GoRawJSON(encodeDocument({ reason })));
 }
 
 function ack(status: number, a: protocol.OwnerMessageAck): EngineResponse {
-  return answerJSON(status, marshal(protocol.OwnerMessageAck, a));
+  return answerJSON(status, encodeDocument(new OrderedObject([
+    ['status', a.status ?? ''], ['at', a.at ?? ''], ['kind', a.kind ?? ''], ['step', a.step ?? ''],
+    ['spawn_n', a.spawn_n ?? 0], ['delivered', a.delivered ?? false], ['disposition', a.disposition || undefined],
+    ['note', a.note || undefined], ['park', a.park || undefined], ['wake', a.wake || undefined],
+  ])));
 }
 
 /** POST /jobs/{wi}/answer. */
@@ -82,7 +119,7 @@ export function answerRoute(deps: JobsDeps): RouteHandler {
     // address the same job (polyforge#249)
     let [wi, item] = await resolveWI(cell, req.params['wi']!);
     if (wi === '') wi = req.params['wi']!;
-    const p = decodeStrict(AnswerPayload, req.body);
+    const p = readAnswer(req.body);
     const text = p.answer_text ?? '';
     const by = p.answered_by ?? '';
     // the message continues a run: a disabled Cell refuses it
@@ -227,7 +264,7 @@ async function answerParked(
   }
   // the record first, then the wake: a paused work item's line lands in its retained scene before the in-place
   // resume; a blocked one's rides the claim and lands in the claimed scene before the engine starts
-  const at = formatRFC3339NanoUTC(BigInt(ctx.now().getTime()) * 1_000_000n);
+  const at = formatTime(ctx.now());
   const line = engine.ownerMessageLine(wk.step, wk.spawn, text, by, at);
   const done = cell.beginAdmit();
   try {

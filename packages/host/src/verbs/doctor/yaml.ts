@@ -25,7 +25,7 @@ import {
 } from '../../../../workspace/src/index.ts';
 import { resolvePath } from '@polyforge/hub';
 import { LaneSet, UserLanesError } from '@polyforge/pf-core/workflow';
-import { compareGo } from '@polyforge/pf-core/gostd';
+import { compareNames } from './gofs.ts';
 import { capRows, type Row } from './report.ts';
 import { errorText } from '@polyforge/kernel';
 
@@ -54,7 +54,7 @@ export function workspaceYamlCheck(
 ): Row {
   const fails: string[] = [];
   const { bad } = bundlesOf(new LaneSet(workflowsDir, ''));
-  const badBundles = [...bad].map(([name, err]) => `bundle ${name}: ${errorText(err)}`).sort(compareGo);
+  const badBundles = [...bad].map(([name, err]) => `bundle ${name}: ${errorText(err)}`).sort(compareNames);
   let present = 0;
   let withSteps = 0;
   const stale: string[] = [];
@@ -64,7 +64,7 @@ export function workspaceYamlCheck(
   const unmappedKeys: string[] = [];
   // polyforge#316: the retired capability-tier keys, each once (a lane every workspace's set shares is named once)
   const retired = new Set<string>();
-  const unreadRows = [...(catalog?.keys() ?? [])].filter((t) => t !== DefaultTierName).sort(compareGo);
+  const unreadRows = [...(catalog?.keys() ?? [])].filter((t) => t !== DefaultTierName).sort(compareNames);
   if (unreadRows.length > 0) retired.add(`cli.toml [step_tiers] ${unreadRows.join(', ')}`);
   for (const ws of m.workspaces()) {
     try {
@@ -110,7 +110,7 @@ export function workspaceYamlCheck(
       stale.push(pathFor(ws) + ': ' + k);
     }
     const { lanes } = bundlesOf(set);
-    const names = [...lanes.keys()].sort(compareGo);
+    const names = [...lanes.keys()].sort(compareNames);
     for (const name of names) {
       const keys = lanes.get(name)!.retiredKeys();
       if (keys.length > 0) retired.add(`bundle ${name} (${lanes.get(name)!.dir}): ${keys.join(', ')}`);
@@ -149,7 +149,7 @@ export function workspaceYamlCheck(
   if (unjudged.length > 0) add(unjudged.join('; '));
   if (retired.size > 0) {
     add(
-      `${retired.size} place(s) still carry the retired capability tier, accepted and never read: ${capRows([...retired].sort(compareGo)).join('; ')} — delete each (a step runs on its own model_candidates, else the workspace yaml's lists, else the host default chain step_tiers.default)`,
+      `${retired.size} place(s) still carry the retired capability tier, accepted and never read: ${capRows([...retired].sort(compareNames)).join('; ')} — delete each (a step runs on its own model_candidates, else the workspace yaml's lists, else the host default chain step_tiers.default)`,
     );
   }
   if (placeholders.length > 0) {

@@ -1,4 +1,4 @@
-// carries: packages/ui/src/settings/settings/SettingsSubagents.tsx packages/ui/src/settings/settings/SettingsDefaultChain.tsx apps/desktop/src/renderer/settings/nav.tsx packages/settings/src/subagent-settings.ts packages/settings/src/claude-subagent-settings.ts
+// carries: packages/ui/src/settings/settings/SettingsSubagents.tsx packages/ui/src/settings/settings/SettingsDefaultChain.tsx apps/desktop/src/renderer/settings/nav.tsx apps/station/src/settings/subagent-settings.ts packages/settings/src/subagent-model.ts packages/settings/src/claude-subagent-settings.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 

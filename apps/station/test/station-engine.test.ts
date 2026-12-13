@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { later, stop } from './fixtures/teardown.ts';
+import { later, stop } from '../../../test/fixtures/teardown.ts';
 
 const T = { timeout: 90_000 };
 const service = fileURLToPath(new URL('..', import.meta.url));

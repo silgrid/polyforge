@@ -1,4 +1,4 @@
-// carries: packages/host/src/user-bin.ts
+// carries: packages/kernel/src/user-bin.ts
 // The owner's ~/.local/bin leads the PATH the station hands its engine (steps), its session agents and its terminals:
 // a tool installed there is the one that runs, ahead of a same-named one elsewhere, and it lives in HOME.
 import assert from 'node:assert/strict';
@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { withUserBin } from '../src/user-bin.ts';
+import { withUserBin } from '@polyforge/kernel';
 
 const unix = { skip: process.platform === 'win32' && 'needs a POSIX shell', timeout: 10_000 };
 

@@ -16,7 +16,10 @@ export interface PageCall {
   admitWrite(): void;
 }
 
-export function respond(run: (req: IncomingMessage, res: ServerResponse, url: URL, call: PageCall) => Promise<boolean>): PageHandler {
+export type RouteHandler = (req: IncomingMessage, res: ServerResponse, url: URL,
+  context: Pick<PageCall, 'token' | 'verify' | 'origin'>) => Promise<boolean>;
+
+export function respond(run: RouteHandler): PageHandler {
   return async call => {
     if (!await run(call.req, call.res, call.url, call)) throw new HttpError(404, 'Not found.');
   };

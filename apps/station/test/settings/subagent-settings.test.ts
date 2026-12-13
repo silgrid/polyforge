@@ -1,4 +1,4 @@
-// carries: packages/settings/src/subagent-settings.ts, apps/station/src/station.ts, packages/session/src/pi-extensions/subagents/settings.ts
+// carries: packages/settings/src/subagent-model.ts, apps/station/src/settings/subagent-settings.ts, apps/station/src/station.ts, packages/session/src/pi-extensions/subagents/settings.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import type { Catalog } from '@polyforge/contract';
-import { createSubagentSettings, readConfig } from '@polyforge/settings/service';
+import { createSubagentSettings } from '../../src/settings/subagent-settings.ts';
+import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../../src/station.ts';
 import { offlinePf } from '@polyforge/contract/host';
 import { settingsStation } from './settings-station.ts';

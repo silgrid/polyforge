@@ -7,7 +7,8 @@ import type { HostResources } from '../../contract/src/index.ts';
 import { readHostResources } from './host-resources.ts';
 import { nativeLinuxHealth } from './native-health.ts';
 import type { NativeLinuxHealthOptions, NativeServices, TailscaleHealth } from './native-health.ts';
-import { messageOf, networkReason, reapRecorded, redactedTail, runLong, seconds, urlCredentials } from './tool-install.ts';
+import { messageOf } from '@polyforge/kernel';
+import { networkReason, reapRecorded, redactedTail, runLong, seconds, urlCredentials } from './tool-install.ts';
 
 // Run doctor's synchronous filesystem walks off the page server. Native checks do not run prunes.
 // Only the signed-in host page can reach this route; POST also requires its Origin. Step agents lack the login cookie.

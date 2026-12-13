@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { Adapter, RuntimeInput } from '../../../packages/session/src/adapters/types.ts';
+import type { Adapter, RuntimeInput } from '@polyforge/session/service';
 import { readConfig } from '../../../packages/settings/index.ts';
 import { createStation } from '../src/station.ts';
 import { offlinePf } from '@polyforge/contract/host';

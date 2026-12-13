@@ -6,7 +6,8 @@ import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { TestContext } from 'node:test';
 import { HttpError, json } from '../src/http.ts';
-import type { Pair, RouteHandler, WorkspaceScope } from '../../../packages/workspace/src/index.ts';
+import type { Pair, WorkspaceScope } from '@polyforge/workspace';
+import type { RouteHandler } from '../src/faces/page.ts';
 
 export const unregistered = '未登记的工作空间。';
 

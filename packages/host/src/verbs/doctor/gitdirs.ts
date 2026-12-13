@@ -26,8 +26,7 @@ import type { AihubClient } from '@polyforge/hub';
 import { CapsuleJSON, DirArtifacts, DirRepos, CapsuleIdentity as Identity, projectOfRef } from '@polyforge/contract/host';
 import { decode, wistatus } from '../../../../contract/index.ts';
 import { isRepoClone, repoCloneDir } from '../../../../workspace/src/index.ts';
-import { readDir, walkDir } from './gofs.ts';
-import { isNotExist, pathError } from '@polyforge/pf-core/gostd';
+import { missing, pathError, readDir, walkDir } from './gofs.ts';
 import { ownsCapsule, proxyClient, type DoctorRun, type Env } from './ladder.ts';
 import { probeGit } from './proc.ts';
 import { capRows, fmtSize, startStation, type Row } from './report.ts';
@@ -182,7 +181,7 @@ export function scanRetainedDirs(dataDir: string, wss: readonly string[], owns: 
   try {
     entries = readDir(gitRoot);
   } catch (e) {
-    if (!isNotExist(e)) errs.push(`${gitRoot}: ${(e as Error).message}`);
+    if (!missing(e)) errs.push(`${gitRoot}: ${(e as Error).message}`);
   }
   for (const e of entries) {
     if (!e.isDir) continue;
@@ -205,7 +204,7 @@ export function scanRetainedDirs(dataDir: string, wss: readonly string[], owns: 
   try {
     adopted = readDir(adoptRoot);
   } catch (e) {
-    if (!isNotExist(e)) errs.push(`${adoptRoot}: ${(e as Error).message}`);
+    if (!missing(e)) errs.push(`${adoptRoot}: ${(e as Error).message}`);
   }
   for (const e of adopted) {
     if (!e.name.endsWith('.git')) continue;
@@ -218,7 +217,7 @@ export function scanRetainedDirs(dataDir: string, wss: readonly string[], owns: 
     try {
       caps = readDir(capRoot);
     } catch (e) {
-      if (!isNotExist(e)) errs.push(`${capRoot}: ${(e as Error).message}`);
+      if (!missing(e)) errs.push(`${capRoot}: ${(e as Error).message}`);
       continue;
     }
     for (const e of caps) {
@@ -320,7 +319,7 @@ export async function sceneHoldsUnmergedWork(env: Env, capsuleDir: string): Prom
   try {
     entries = readDir(reposDir);
   } catch (e) {
-    if (isNotExist(e)) return { reason: '', keep: false };
+    if (missing(e)) return { reason: '', keep: false };
     return { reason: 'repos/ unreadable: ' + (e as Error).message, keep: true };
   }
   // <ws>/capsules/<name>: <ws>/.repo/<name> is the clone the workspace keeps fetched

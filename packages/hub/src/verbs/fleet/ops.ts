@@ -8,8 +8,7 @@
 // station's /aihub proxy refuses a step or task token; a step agent holds no AIHub key.
 
 import { api, decode, ERROR_CODES } from '../../../../contract/index.ts';
-import { asPfError, PfError } from '@polyforge/kernel';
-import { goQuote } from '@polyforge/pf-core/gostd';
+import { asPfError, diagnosticString, PfError } from '@polyforge/kernel';
 import type { AihubClient } from '../../aihub/index.ts';
 
 type RawJSON = Buffer;
@@ -37,7 +36,7 @@ export interface FleetLiveResult {
 /** fleetLiveCheck: the local check before any request (nothing is sent on a refusal). */
 export function fleetLiveCheck(input: FleetLiveInput): void {
   const mine = input.mine ?? '';
-  if (mine !== '' && !MineValues.includes(mine)) throw new Error(`fleet live: --mine ${goQuote(mine)} is not one of ${MineValues.join('|')}`);
+  if (mine !== '' && !MineValues.includes(mine)) throw new Error(`fleet live: --mine ${diagnosticString(mine)} is not one of ${MineValues.join('|')}`);
 }
 
 const text = (raw: Uint8Array | null): string => (raw ? Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength).toString('utf8') : '');
@@ -58,7 +57,7 @@ export const fleetLive: Op<FleetLiveInput, FleetLiveResult> = async (ctx, input)
   } catch (e) {
     const ae = asPfError(e);
     if (ae !== null && ae.code === ERROR_CODES.ErrCoreNotFound) {
-      throw new PfError(ae.code, `fleet live: this AIHub has no live fleet view (GET /api/v1/fleet/live answered ${goQuote(ae.detail)}: the AIHub predates it) — upgrade the AIHub`);
+      throw new PfError(ae.code, `fleet live: this AIHub has no live fleet view (GET /api/v1/fleet/live answered ${diagnosticString(ae.detail)}: the AIHub predates it) — upgrade the AIHub`);
     }
     throw e;
   }
@@ -134,6 +133,6 @@ async function groupID(hub: { listConversations(): Promise<Buffer | null> }, gro
   const hits = (answer.conversations ?? []).filter((c) => c.kind === 'group' && c.name === group);
   if (hits.length === 1) return hits[0]!.id;
   throw new Error(hits.length === 0
-    ? `fleet alerts config: no group named ${goQuote(group)} among your conversations`
-    : `fleet alerts config: ${hits.length} groups are named ${goQuote(group)}; give the conversation id (conv_…) instead`);
+    ? `fleet alerts config: no group named ${diagnosticString(group)} among your conversations`
+    : `fleet alerts config: ${hits.length} groups are named ${diagnosticString(group)}; give the conversation id (conv_…) instead`);
 }
