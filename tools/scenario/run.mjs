@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { replay } from './lib/replay.mjs';
+import { stationRuntime } from './lib/runtime.mjs';
 
 const root = join(import.meta.dirname, 'cases');
 const strict = new Set(['limit', 'ask', 'line', 'restart']);
@@ -42,11 +43,17 @@ export async function batch(scenarios, times, dir, execute) {
   return exit;
 }
 
-if (import.meta.main) {
-  const { values } = parseArgs({ options: { scenario: { type: 'string' }, times: { type: 'string', default: '1' } } });
+export async function runScenarios(args, runtime, dir = mkdtempSync(join(tmpdir(), 'scenario-results-'))) {
+  const { values } = parseArgs({ args, options: { scenario: { type: 'string' }, times: { type: 'string', default: '1' } } });
   const times = Number(values.times);
   if (!Number.isSafeInteger(times) || times < 1) throw Error('--times requires a positive integer');
   const scenarios = select(values.scenario);
-  const dir = mkdtempSync(join(tmpdir(), 'scenario-results-'));
-  process.exitCode = await batch(scenarios, times, dir, replay);
+  return batch(scenarios, times, dir, (scenario, n, path) => replay(scenario, n, path, runtime));
+}
+
+if (import.meta.main) {
+  const runtime = stationRuntime();
+  try {
+    process.exitCode = await runScenarios(process.argv.slice(2), runtime);
+  } finally { runtime.close(); }
 }

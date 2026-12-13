@@ -10,8 +10,8 @@ import { inspectRun, rows } from './inspect.mjs';
 export function prepare(world, fixture) {
   const root = join(fixture.env.HOME, 'capsules');
   const plans = join(fixture.env.HOME, 'plans');
-  mkdirSync(root);
-  mkdirSync(plans);
+  mkdirSync(root, { recursive: true });
+  mkdirSync(plans, { recursive: true });
   if (world.lane !== 'develop') {
     cpSync(join(import.meta.dirname, '../lanes', world.lane),
       join(fixture.env.HOME, '.polyforge/workflows', world.lane), { recursive: true });
@@ -73,7 +73,6 @@ export async function interrupt(worker, { env, root, point, header }, events) {
 }
 
 export async function replay({ world, check }, n, path, runtime) {
-  if (!runtime) throw Error('No approved real butler assembly; replay not executed');
   const fixture = createRepo();
   const events = [];
   try {
@@ -83,9 +82,7 @@ export async function replay({ world, check }, n, path, runtime) {
       const tickets = Object.fromEntries(setup.tickets.map(wi => [wi, {
         dir: join(setup.root, wi), checks: [], messages: [], comments: [],
       }]));
-      const connect = services => assemble(setup, services, tickets, events);
-      await runtime.run({ ...setup, repo: fixture.repo, env: fixture.env, hub, connect, events, tickets,
-        answer: world.answer, interrupt: world.interrupt, path });
+      await runtime.run({ setup, hub, repo: fixture.repo, env: fixture.env, events, tickets, world, path });
       const artifacts = inspectRun(fixture.repo, tickets, events);
       writeFileSync(join(path, 'items.json'), JSON.stringify(artifacts.items, null, 2));
       await (await import(check)).default(artifacts);

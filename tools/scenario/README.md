@@ -17,7 +17,9 @@ node tools/scenario/run.mjs --scenario line --times 1
 
 `cases/` 子目录名即场景名。`linear` 顺序、`missing` 缺项补交、`back` 返工、`limit` 超限、`ask` 问人、`line` 红灯放行、`stuck` 无交接、`restart` 重启、`parallel` 同仓并发、`develop` 工厂正常路径。三轮中 limit、ask、line、restart 必须全过，其余至少两次；任何一组不足，进程退出 1。每次调用新建临时结果目录，逐轮打印路径，`result.json` 留退出码和错误，不用重试覆盖失败。
 
-**当前独立验证范围**：未接获准的真实管家入口，CLI 明确报未执行并退出 1。上面的自测只验证隔离、剧本、守卫子进程中断、仓库和检查器，不是管家回放。不得把检查器用的合成产物送进回放代替管家。真正回放时 `world.json` 只提供环境输入与步骤剧本，`check.mjs` 在运行结束后单独读取产物。
+正式回放只走隔离 station 的真实管家会话。以 `bash tools/netns-run.sh` 包裹上面的命令，先确保 Go 构建输入已备好。`stationRuntime(startStation)` 为整批构建测试 AIHub 和 fakepi；每次 `replay` 单独起停 AIHub、创建和清理夹具，调用 `startStation` 时交入本轮工作空间、胶囊根、仓库、测试 Hub、步骤派发和观察容器。`station.run` 只接收环境扰动（答复、中断），结束或失败均先 `station.stop`，再清轮次资源。`check.mjs` 在执行结束后单独检查产物。
+
+当前分支尚无可接的隔离 station/session 启动器，命令逐轮报未执行、退出 1。自测和任何直接注入的 turn 都不算正式回放，不能用合成产物或外部代答放行。
 
 `lib/replay.mjs` 的 `prepare` 安装工作空间夹具、按实际派发计数选剧本；`assemble` 将工作空间快照服务、隔离 Git 和步骤派发环境注入工具。工具身份仍由调用方传入，不向生产挂路径。管家调用经 `call` 观察只读的 `run check` 结果与当时台账序号；`lib/inspect.mjs` 按 `run.json` 的仓库查真实 head，从 `ledger.jsonl` 的 `change`、`handoffs.jsonl`、`evidence.jsonl`、决定评论原文和观察记录生成断言输入。测试用 forge 只从本轮克隆取提交，在临时仓合入，不使用外部远端。
 
