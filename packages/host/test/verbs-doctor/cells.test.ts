@@ -22,7 +22,6 @@ const T = { timeout: 60_000 };
 
 const hostFacts = () => {
   seams.lookPath = () => (name) => '/usr/bin/' + name;
-  seams.probePython = () => async () => '3.12.3';
 };
 
 /** Go w85HarnessFacts: one Cell's harness facts, with undeclared fields the typed relay must drop (an older station's credential source among them). */
@@ -184,7 +183,7 @@ test('TestW20DoctorEveryCell', T, async () => {
   assert.ok(firstAlpha > 0);
   assert.deepEqual(r.doc.checks[firstAlpha], { name: 'config', status: 'pass', detail: 'loaded from ' + join(cfgDir, 'cli-alpha.toml'), cell: 'alpha' });
   for (const c of r.doc.checks.slice(firstAlpha)) assert.equal(c.cell, 'alpha', JSON.stringify(c));
-  const hostRows = ['pf build', 'python3', 'null device', 'audit tools', 'git identity', 'daemon socket'];
+  const hostRows = ['pf build', 'null device', 'audit tools', 'git identity', 'daemon socket'];
   const alphaRows = r.doc.checks.slice(firstAlpha).map((c) => c.name);
   for (const h of hostRows) assert.ok(!alphaRows.includes(h), `the Host-level row ${h} repeats in a Cell section`);
   assert.equal(alphaRows.length, 1 + r.doc.checks.slice(0, firstAlpha).filter((c) => c.cell === 'default').length - 1, 'alpha carries every Cell-level row once');
@@ -229,10 +228,10 @@ test('TestW20DoctorDefaultOnly', T, async () => {
   // the row order of the default-only report: Go's ladder less the cut rows
   assert.deepEqual(r.doc.checks.map((c) => c.name), [
     'config', 'workspace mapping', 'workspace dirs', 'workspace layout', 'workspace scratch', 'capsule retention', 'rebuildable artifacts', 'disk watermark',
-    'workspace repo clones', 'light verification fallbacks', 'workspace memory policy', 'pf build', 'python3', 'null device', 'audit tools', 'host prerequisites', 'environment declarations', 'git identity',
+    'workspace repo clones', 'light verification fallbacks', 'workspace memory policy', 'pf build', 'null device', 'audit tools', 'host prerequisites', 'environment declarations', 'git identity',
     'server reach', 'daemon socket', 'config reload', 'daemon command path', 'workspace yaml', 'workflow lanes', 'lanes available', 'aihub projects', 'auth',
   ]);
-  const host = new Set(['pf build', 'python3', 'null device', 'audit tools', 'git identity', 'daemon socket']);
+  const host = new Set(['pf build', 'null device', 'audit tools', 'git identity', 'daemon socket']);
   for (const c of r.doc.checks) assert.equal(c.cell, host.has(c.name) ? undefined : 'default', c.name);
 });
 

@@ -120,25 +120,13 @@ export function machine(t: Temps, socket: string, projects: string[], extra = ''
   return { env: { XDG_CONFIG_HOME: xdg, HOME: home, POLYFORGE_DATA_DIR: join(root, 'data') }, root, cfgPath, home, ws };
 }
 
-import { dirname } from 'node:path';
-import { CodeDefinitionMissing, ContractVersion, load } from '@polyforge/pf-core/workflow';
-
-/** Go workflowtest.WriteLaneUnchecked via writeLane: a lane under root with its missing definitions filled. */
+import { LANE_FORMAT } from '@polyforge/contract';
 export function writeLane(root: string, name: string, front: string): string {
   const dir = join(root, name);
   mkdirSync(dir, { recursive: true });
-  const body = front.split(/(?<=\n)/).filter((l) => !l.startsWith('name: ')).join('');
-  writeFileSync(join(dir, 'workflow.yaml'), `contract: ${ContractVersion}\nname: ${name}\ndescription: test lane ${name}\n` + body);
-  const { lane, errors } = load(dir);
-  for (const e of errors) {
-    if (e.code !== CodeDefinitionMissing) continue;
-    const id = e.file.slice(e.file.lastIndexOf('/') + 1).replace(/\.md$/, '');
-    const vars = [...(lane?.step(id)?.vars?.keys() ?? [])].sort();
-    let def = `---\nname: ${id}\ndescription: test definition ${id}\n---\n\nRun ${id}.\n`;
-    for (const v of vars) def += `{{${v}}}\n`;
-    mkdirSync(dirname(e.file), { recursive: true });
-    writeFileSync(e.file, def);
-  }
+  const body = front.replace(/\{ id: ([a-z-]+) \}/g, '{ id: $1, run: session, brief: brief.md }');
+  writeFileSync(join(dir, 'LANE.md'), `---\nformat: ${LANE_FORMAT}\nlane: ${name}\nsummary: test lane ${name}\n${body}---\n`);
+  writeFileSync(join(dir, 'brief.md'), 'Work on the ticket.');
   return dir;
 }
 

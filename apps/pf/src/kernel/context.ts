@@ -30,7 +30,7 @@ import type { EngineTransport, OpContext, OpIdentity } from './op.ts';
 import { version } from './version.ts';
 import { previewSource } from '../shared/watch.ts';
 import { workCalls } from '../shared/work.ts';
-import { stationToken } from './stepctx.ts';
+import { isButler, stationToken } from './stepctx.ts';
 
 /** Profile sources, in resolution order. */
 export const ProfileSourceFlag = 'flag';
@@ -297,7 +297,7 @@ export class CliContext {
 
   async needsAnalysis(project: string, bundle: string): Promise<boolean> {
     const { laneOfCreate } = await import('../shared/lanes.ts');
-    return (await laneOfCreate(this, project, bundle))?.requiresAcceptance() ?? true;
+    return (await laneOfCreate(this, project, bundle))?.acceptance !== 'none';
   }
 
   /** --socket > PF_DAEMON_SOCKET > the host file's daemon_socket > the default. */
@@ -389,7 +389,7 @@ export class CliContext {
       profile = await this.cellProfile();
       if (this.#resolveErr) return this.link.hub('', { socket: this.cfg.daemonSocket, token: '', refusal: this.#resolveErr });
     }
-    return this.link.hub(profile, { socket: this.cfg.daemonSocket, token: this.#token() });
+    return this.link.hub(isButler(this.env) ? '' : profile, { socket: this.cfg.daemonSocket, token: this.#token() });
   }
   /**
    * Go ctx.daemon(): the station transport stamped with the routed Cell (none in a step or task); timeoutMs bounds
@@ -401,7 +401,7 @@ export class CliContext {
       profile = await this.cellProfile();
       if (this.#resolveErr) return this.link.engine('', { socket: this.cfg.daemonSocket, token: '', refusal: this.#resolveErr });
     }
-    return this.link.engine(profile, { socket: this.cfg.daemonSocket, token: this.#token(), ...(timeoutMs !== undefined ? { timeoutMs } : {}) });
+    return this.link.engine(isButler(this.env) ? '' : profile, { socket: this.cfg.daemonSocket, token: this.#token(), ...(timeoutMs !== undefined ? { timeoutMs } : {}) });
   }
   /**
    * The station transport for an explicit route (Go: NewDaemonClient(sock)
@@ -410,7 +410,7 @@ export class CliContext {
    * config's daemon socket.
    */
   engineFor(profile: string, sock?: string): EngineTransport {
-    return this.link.engine(profile, { socket: sock ?? this.cfg.daemonSocket, token: this.#token() });
+    return this.link.engine(isButler(this.env) ? '' : profile, { socket: sock ?? this.cfg.daemonSocket, token: this.#token() });
   }
   /**
    * The Host face as an OpContext (the Cell registry and lifecycle ops): the Host socket (--socket, PF_DAEMON_SOCKET,

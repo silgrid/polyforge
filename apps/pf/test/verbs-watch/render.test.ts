@@ -23,6 +23,19 @@ function running(wi: string, step: string): protocol.WatchSnapshot {
 const ev = (seq: number, kind: string): protocol.EventEntry => ({ seq, kind, at: '2026-10-12T10:00:00Z' });
 const now = new Date(Date.UTC(2026, 9, 12, 10, 4, 12));
 
+test('watch shows the age of the active session but not a parked or finished step', T, () => {
+  const s = running('wi_demo', 'build');
+  const ex = s.execution!;
+  ex.workflow_status = 'active';
+  ex.steps!.build!.status = 'running';
+  assert.match(formatOnce(s, now, 8), /^step: {7}build \(running 4m12s\)$/m);
+  ex.workflow_status = 'needs_owner';
+  assert.match(formatOnce(s, now, 8), /^step: {7}build \(running\)$/m);
+  ex.workflow_status = 'active';
+  ex.steps!.build!.status = 'done';
+  assert.match(formatOnce(s, now, 8), /^step: {7}build \(done\)$/m);
+});
+
 test('TestOnceNamesTheWIBySlug', T, () => {
   const snap = running('wi_LRLfXwxPqtEw', 'grill');
   snap.slug = 'polyforge#140';

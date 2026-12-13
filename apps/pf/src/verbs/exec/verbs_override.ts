@@ -8,8 +8,8 @@
 //
 // The override op is shared with the station (F1 calls it directly).
 
-import { normalizeModels } from '../../../../../packages/settings/src/index.ts';
-import { decode, protocol } from '../../../../../packages/contract/index.ts';
+import { normalizeModels } from '@polyforge/settings';
+import { decode, protocol } from '@polyforge/contract/host';
 import { WrappedError } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
 import { type FlagSet, type Writer } from '../../kernel/flag.ts';
@@ -86,11 +86,11 @@ export const overrideVerb: Verb = {
   usage: 'pf override <id> [--step <step-id> [--models <h:m[:e],...] | --clear-models | --skip | --unskip | --param <name>=<value> | --clear-param <name>] [--by user]]',
   setup(fs) {
     fs.string('step', '', 'the step id the change applies to (required for every action; without it the command is the view); a models action is accepted on a done or running step too — it takes effect on that step\'s next dispatch');
-    fs.string('models', '', "set the step's overlay model chain, comma-separated in order; each is <harness>:<model>[:<effort>] with harness pi or claude (it outranks every other source: --models, the workspace yaml, the bundle); on a done or running step it governs that step's next dispatch, never the finished or live one");
+    fs.string('models', '', "set the step's overlay model chain, comma-separated in order; each is <harness>:<model>[:<effort>] with harness pi or claude (it outranks the frozen ticket settings); on a done or running step it governs that step's next dispatch, never the finished or live one");
     fs.bool('clear-models', false, "clear the step's overlay model chain from the step's next dispatch (it composes from its usual sources again)");
-    fs.bool('skip', false, 'switch the step off (only a step the lane declares skippable; it is never dispatched and records skipped)');
+    fs.bool('skip', false, 'switch a session step off for this ticket');
     fs.bool('unskip', false, "clear the step's skip switch (it dispatches again)");
-    fs.string('param', '', "set one param the lane declares on the step, <name>=<value> (the value is one line of at most 256 bytes, empty allowed); it outranks the workspace yaml and the lane default from the step's next dispatch");
+    fs.string('param', '', "set one parameter declared by the lane header, <name>=<value> (the value is one line of at most 256 bytes, empty allowed); it outranks the workspace yaml and the lane default from the step's next dispatch");
     fs.string('clear-param', '', "clear the step's override of the named param (the workspace yaml or the lane default governs again)");
     fs.string('by', '', 'operator user id recorded on the change (default: config user_id / PF_USER_ID)');
   },

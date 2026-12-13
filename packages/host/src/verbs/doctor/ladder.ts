@@ -11,7 +11,7 @@ import { commandPathCheck } from './commandpath.ts';
 import { diskCheck } from './disk.ts';
 import { envDeclsCheck } from './envs.ts';
 import { gitIdentityCheck } from './gitident.ts';
-import { auditToolsCheck, buildCheck, devNullCheck, pythonCheck } from './host.ts';
+import { auditToolsCheck, buildCheck, devNullCheck } from './host.ts';
 import { hostRequiresCheck } from './hostrequires.ts';
 import { lightFallbacksCheck } from './lightfallbacks.ts';
 import { rebuildablesCheck } from './rebuildables.ts';
@@ -33,6 +33,7 @@ export interface DoctorPorts {
   dirProjects(set: HostSet): Map<string, string[]>;
   proxy(socket: string, profile: string, timeoutMs: number): AihubClient;
   status(socket: string, profile: string, timeoutMs: number, harnesses: boolean): Promise<Uint8Array>;
+  laneHeaders(root: string, workspace: string): Promise<import('@polyforge/contract').LaneHeader[]>;
   workflowLanes: RowFn;
   availableLanes: RowFn;
 }
@@ -161,7 +162,6 @@ export const doctorChecks: readonly CheckSpec[] = health.register(healthChecks.d
   'light verification fallbacks': lightFallbacksCheck,
   'workspace memory policy': (r) => row(memoryPolicyCheck(r.cfg, r.present)),
   'pf build': () => row(buildCheck()),
-  'python3': async (r) => row(await pythonCheck(r.cfg.daemon.python, seams.lookPath(r.env), seams.probePython(r.env))),
   'null device': () => row(devNullCheck(seams.devNull)),
   'audit tools': (r) => row(auditToolsCheck(seams.lookPath(r.env))),
   'host prerequisites': onceRow(hostRequiresCheck),
@@ -174,7 +174,7 @@ export const doctorChecks: readonly CheckSpec[] = health.register(healthChecks.d
   'daemon socket': (r) => [passOrFail(r.sockOK), r.sockMsg],
   'config reload': reloadCheck,
   'daemon command path': commandPathCheck,
-  'workspace yaml': (r) => workspaceYamlCheck(r.cfg.mapping, yamlKeyDirs(r), r.cfg.stepTiers, r.status.workflows_dir, r.sockOK, r.ports.extensionsPointer),
+  'workspace yaml': (r) => workspaceYamlCheck(r.cfg.mapping, yamlKeyDirs(r), r.cfg.stepTiers, r.status.workflows_dir, r.sockOK, r.ports.extensionsPointer, r.ports.laneHeaders),
   'workflow lanes': r => r.ports.workflowLanes(r),
   'lanes available': r => r.ports.availableLanes(r),
   'aihub projects': projectsCheck,

@@ -4,7 +4,7 @@
 // show face, the landing-lock and waiting-for cells are src/shared.
 
 import { type api, type cli, wistatus } from '../../../../../packages/contract/index.ts';
-import { requiresAcceptance, type Lane } from '@polyforge/pf-core/workflow';
+import { requiresAcceptance, type Lane } from '../../shared/lanes.ts';
 import { contentFactsOf } from '../../../../../packages/execution/src/index.ts';
 import { parkedPredecessors } from '../../../../../packages/contract/index.ts';
 import type { Writer } from '../../kernel/flag.ts';
@@ -34,12 +34,12 @@ const waitingViaChild = 'child';
  * acceptance (a lane that cannot be read does), the acceptance, analysis
  * and unconfirmed-analysis marks; child_failed and blocker_parked off the waiting_for list.
  */
-export function markNeedsInteraction(items: WIView[], laneOf: (project: string, bundle: string) => Lane | null): void {
+export async function markNeedsInteraction(items: WIView[], laneOf: (project: string, bundle: string) => Promise<Lane | null> | null): Promise<void> {
   for (const it of items) {
     const facts = contentFacts(it);
     const bundle = it.bundle_name;
     const laneRequires = wistatus.PrepStatuses.includes(it.status ?? '') && bundle !== null && bundle !== undefined && trimSpace(bundle) !== '' &&
-      requiresAcceptance(laneOf(it.project ?? '', bundle));
+      requiresAcceptance(await laneOf(it.project ?? '', bundle));
     it.acceptance_missing = laneRequires && !facts.acceptance;
     it.analysis_missing = laneRequires && !facts.analysis;
     it.analysis_unconfirmed = laneRequires && facts.analysis && facts.analysis_unconfirmed;

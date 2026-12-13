@@ -25,7 +25,6 @@ export const healthChecks = {
     { name: 'workspace memory policy', scope: 'cell', need: 1, title: '记忆策略', group: 'workspace',
       fix: { warn: '有工作空间还没有记忆策略：在终端运行 pf init <工作空间> 写入默认策略。' } },
     { name: 'pf build', scope: 'host', need: 0, title: 'Polyforge 版本', group: 'host' },
-    { name: 'python3', scope: 'host', need: 0, title: 'Python 3（步骤脚本用）', group: 'host', fix: { fail: '步骤脚本要 Python 3.12 或更新版本，修法见原文。' } },
     { name: 'null device', scope: 'host', need: 0, title: '/dev/null', group: 'host', fix: { fail: '/dev/null 不再是空设备，请在系统中检查设备，见原文。' } },
     { name: 'audit tools', scope: 'host', need: 0, title: '依赖审计工具', group: 'host', fix: { warn: '缺少依赖审计用的 npm 或 govulncheck，完整门禁的依赖审计会失败。' } },
     { name: 'host prerequisites', scope: 'cell', need: 1, title: '项目要求的主机工具', group: 'workspace',

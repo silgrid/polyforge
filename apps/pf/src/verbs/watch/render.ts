@@ -4,7 +4,6 @@
 // latest events. Agent-authored text is stripped of control characters; ids are
 // reduced to a safe charset.
 
-import { capsule } from '@polyforge/execution';
 import { trimSpace } from '@polyforge/contract/host';
 import { GoRawJSON } from '../../../../../packages/kernel/src/index.ts';
 import type { api, protocol } from '../../../../../packages/contract/index.ts';
@@ -25,7 +24,7 @@ function mapGet<T>(m: Record<string, T> | ReadonlyMap<string | number, T> | null
 
 /**
  * StateLabel: the one-word state. The hub status of a manual close
- * outranks a stale execution.json; a work item the station holds nothing
+ * outranks a stale snapshot; a work item the station holds nothing
  * for yet is queued/preparing — a normal transient, never an error.
  */
 export function stateLabel(s: protocol.WatchSnapshot): string {
@@ -65,11 +64,11 @@ export function formatOnce(s: protocol.WatchSnapshot, now: Date, maxEvents: numb
       const st = mapGet(ex.steps, cur);
       if (st !== undefined) {
         line += ' (' + clean(st.status ?? '');
-        // the age since its start reads "running" only while the step runs: a done step, or one a blocked
-        // workflow parks, shows its status alone
-        const runs = st.status === capsule.StepInProgress && (ex.workflow_status ?? '') === capsule.WorkflowStatusRunning;
+        // Both the run and the step must be live: a parked run retains its last step.
+        const runs = (ex.workflow_status === 'active' && st.status === 'running') ||
+          (ex.workflow_status === 'running' && st.status === 'in_progress');
         const age = runs ? ageSince(st.started_at ?? '', now) : null;
-        if (age !== null) line += ', running ' + formatAgeNs(age);
+        if (age !== null) line += (st.status === 'running' ? ' ' : ', running ') + formatAgeNs(age);
         line += ')';
       }
       b += `step:       ${line}\n`;

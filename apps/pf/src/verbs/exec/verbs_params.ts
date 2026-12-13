@@ -8,8 +8,8 @@
 import { protocol } from '../../../../../packages/contract/index.ts';
 import type { Verb } from '../../kernel/command.ts';
 import { type Writer } from '../../kernel/flag.ts';
-import { goQuote, padRunes } from '@polyforge/pf-core/gostd';
-import { finishOrRaw } from '../../render/index.ts';
+import { diagnosticString } from '@polyforge/kernel';
+import { finishOrRaw, padRunes } from '../../render/index.ts';
 import { paramsView } from '../../transport/daemon.ts';
 
 export const paramsVerb: Verb = {
@@ -31,7 +31,7 @@ export function renderParamsView(w: Writer, v: protocol.ParamsView): void {
   let b = `work item:  ${v.work_item ?? ''}\nposture:    ${v.posture ?? ''}\n`;
   for (const s of v.steps ?? []) {
     b += `step ${padRunes(s.id ?? '', 14)} status=${s.status || 'not started'}`;
-    for (const p of s.params ?? []) b += `\n              param ${p.name ?? ''}=${goQuote(p.value ?? '')} (${p.source ?? ''})`;
+    for (const p of s.params ?? []) b += `\n              param ${p.name ?? ''}=${diagnosticString(p.value ?? '')} (${p.source ?? ''})`;
     b += '\n';
   }
   w.write(b);

@@ -40,7 +40,6 @@ function stepPathWithPf(): string {
 /** Host facts the healthy machine needs regardless of this host (Go ran them on the host). */
 function hostFacts() {
   seams.lookPath = () => (name) => '/usr/bin/' + name;
-  seams.probePython = () => async () => '3.12.3';
 }
 
 test('TestDoctorHealthyMachineAllPassExit0', T, async () => {
@@ -164,7 +163,7 @@ test('TestDoctorUnloadableConfigDoesNotFakeGreen', T, async () => {
     assert.deepEqual([x.status, x.detail], ['skip', 'config-dependent check not run: the config could not be loaded']);
     skips++;
   }
-  assert.equal(skips, 26, 'every rung of the ladder reports its skip');
+  assert.equal(skips, 25, 'every rung of the ladder reports its skip');
   assert.equal(r.doc.cells, undefined, 'no Cell is probed without a config');
 });
 

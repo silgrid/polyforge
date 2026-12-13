@@ -15,11 +15,11 @@
 
 import { resolve } from 'node:path';
 import { type AihubClient } from '@polyforge/hub';
-import { normalizeModels } from '../../../../../packages/settings/src/index.ts';
+import { normalizeModels } from '@polyforge/settings';
 import { GoRawJSON } from '../../../../../packages/kernel/src/index.ts';
 import { api, cli as cliT, decode, ERROR_CODES, encodeDocument, OrderedObject, protocol, wistatus } from '../../../../../packages/contract/index.ts';
 import { asPfError, errorText, PfError, WrappedError } from '@polyforge/kernel';
-import { requiresAcceptance } from '@polyforge/pf-core/workflow';
+import { requiresAcceptance } from '../../shared/lanes.ts';
 import { hasAcceptance } from '@polyforge/contract/host';
 import { hasAnalysis } from '../../../../../packages/contract/index.ts';
 import type { Verb } from '../../kernel/command.ts';
@@ -57,8 +57,7 @@ export const submitVerb: Verb = {
       'each is <harness>:<model>[:<effort>] with harness pi or claude, e.g. claude:claude-opus-5-5:high,pi:example-gateway/model-a ' +
       '(the prefix is mandatory; a candidate on another harness than the previous one starts a fresh session; ' +
       'effort is pi off|minimal|low|medium|high|xhigh|max (--thinking) or claude low|medium|high|xhigh|max (--effort), omitted = the harness default) ' +
-      '(precedence: --models > workspace yaml steps.<project>.<step-id>.models > bundle step model_candidates > ' +
-      'yaml steps.<project>.default.models > bundle defaults.model_candidates)');
+      '(precedence: --models > step models > project defaults > host defaults)');
   },
   async run(cli, fs, args) {
     if (args.length !== 1) throw new Error('submit: expected exactly one work item id');
@@ -134,7 +133,11 @@ async function submitSession(cli: CliContext, id: string, noAcceptance: boolean,
 function printSubmitted(cli: CliContext, name: string, sr: cliT.SubmitResponse): boolean {
   if (!sr.accepted) return false;
   let b = `submitted ${name} (accepted by the local daemon)\n`;
-  if (sr.machine_id && sr.capsule_path) b += `placement: claimed by machine ${sr.machine_id}, capsule ${sr.capsule_path}\n`;
+  if (sr.machine_id && sr.capsule_path) {
+    const target = `machine ${sr.machine_id}, capsule ${sr.capsule_path}`;
+    if (sr.state === 'claimed') b += `placement: claimed by ${target}\n`;
+    if (sr.state === 'queued') b += `queued for ${target}\n`;
+  }
   if (sr.state === 'queued') b += `queued: ${sr.queued_reason ?? ''} — nothing is claimed yet; follow it, and any later refusal, with \`pf watch ${name}\`\n`;
   if (sr.missing_repos && sr.missing_repos.length > 0) b += `warning: no local clone under .repo/ for repo(s) ${sr.missing_repos.join(', ')} — the claim clones fresh\n`;
   cli.stdout.write(b);
@@ -311,7 +314,7 @@ async function submitAcceptanceCheck(cli: CliContext, wi: api.WorkItem, name: st
   if (bundle === '') return;
   if (hasAcceptance(wi.content ?? '') || !requiresAcceptance(await laneOf(cli, wi.project ?? '', bundle, wi.lane_pin ?? null))) return;
   throw new Error(`submit: ${name} has no acceptance section (no criterion listed under \`## Acceptance\` or \`## 验收\`), ` +
-    'and its lane requires one (workflow.yaml `acceptance`, default required), so it was not submitted.\n' +
+    'and its lane requires one (LANE.md `acceptance`, default required), so it was not submitted.\n' +
     'This ticket needs interaction first: settle its acceptance in the session and write it into the ticket ' +
     `(pf file edit ${name} --content @file), then submit.\n` +
     `To submit it without acceptance anyway: pf submit ${name} --allow-no-acceptance`);
@@ -328,7 +331,7 @@ async function submitAnalysisCheck(cli: CliContext, hub: AihubClient, wi: api.Wo
   if (hasAnalysis(wi.content ?? '') || !requiresAcceptance(await laneOf(cli, wi.project ?? '', bundle, wi.lane_pin ?? null))) return;
   if (await wiHasReleaseProgress(hub, name)) return;
   throw new Error(`submit: ${name} has no analysis section (no content under \`## 分析\` or \`## Analysis\`), ` +
-    'and its lane requires acceptance (workflow.yaml `acceptance`, default required), so it was not submitted.\n' +
+    'and its lane requires acceptance (LANE.md `acceptance`, default required), so it was not submitted.\n' +
     "This ticket needs interaction first: analyze it (a read-only subagent of your own session; the report format in the routing skill's submit fragment) " +
     `and write the report into its \`## 分析\` section (pf file edit ${name} --content @file), ` +
     'or have the owner explicitly waive it (「免分析」 with its date, written the same way).\n' +
@@ -632,14 +635,20 @@ export const pauseVerb: Verb = {
     if (args.length !== 1) throw new Error('pause: expected exactly one work item id or --host');
     cli.bindRef(args[0]!);
     const raw = await d.pause(await cli.engine(), args[0]!);
-    finishLine(cli, raw, `pause requested for ${closeName(raw, args[0]!)} (clean_pause set on the hub; restart will not auto-resume it)\n`);
+    finishLine(cli, raw, `pause requested for ${closeName(raw, args[0]!)} (parked until resumed)\n`);
   },
 };
 
 export const resumeHostVerb: Verb = {
-  usage: 'pf resume --host',
+  usage: 'pf resume <id> | pf resume --host',
   setup(fs) { fs.bool('host', false, 'resume admissions across all Cells on this host'); },
   async run(cli, fs, args) {
+    if (!flagOn(fs, 'host') && args.length === 1) {
+      const wi = args[0]!;
+      cli.bindRef(wi);
+      const raw = await d.resumeWorkItem(await cli.engine(), wi, cli.cfg.userID);
+      return finishLine(cli, raw, `resumed ${closeName(raw, wi)}\n`);
+    }
     if (!flagOn(fs, 'host') || args.length !== 0) throw new Error('resume: expected --host without a work item');
     return changeHostPause(cli, false);
   },

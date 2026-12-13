@@ -4,7 +4,7 @@
 
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { doctorJSON, fakeStation, find, machine, Temps, writeLane } from './helpers.ts';
 
@@ -43,6 +43,28 @@ test('the workflow lanes row: a lane neither installed nor the workspace\'s is a
   assert.ok(!row.detail.includes('lane mine)'), `a user lane is in the set: ${row.detail}`);
   assert.ok(!row.detail.includes('shadowed'), row.detail);
   assert.deepEqual(seen.filter((p) => /workflow|lane-install|market/.test(p)), []);
+});
+
+test('doctor rejects a bad factory root and counts only effective, valid lanes', T, async () => {
+  const root = t.dir('factory-');
+  const m = machine(t, (await station(root)).socket, ['polyforge']);
+  writeLane(root, 'shared', 'steps:\n  - { id: build }\n');
+  const user = join(m.ws.polyforge!, '.polyforge', 'workflows');
+  writeLane(user, 'shared', 'steps: []\n');
+  let doc = (await doctorJSON(m.env)).doc;
+  assert.equal(find(doc, 'workflow lanes').status, 'warn');
+  assert.equal(find(doc, 'lanes available').status, 'warn');
+  writeLane(user, 'other', 'steps:\n  - { id: test }\n');
+  doc = (await doctorJSON(m.env)).doc;
+  assert.equal(find(doc, 'lanes available').status, 'pass');
+  assert.match(find(doc, 'lanes available').detail, /1–1 lane/);
+  const bad = join(t.dir(), 'file');
+  writeFileSync(bad, 'not a directory');
+  const other = machine(t, (await station(bad)).socket, ['polyforge']);
+  doc = (await doctorJSON(other.env)).doc;
+  assert.equal(find(doc, 'workflow lanes').status, 'fail');
+  assert.equal(find(doc, 'lanes available').status, 'fail');
+  assert.equal(find(doc, 'workspace yaml').status, 'fail');
 });
 
 test('the lanes available row: a host with no lane warns naming where one is added; an installed or a user lane passes', T, async () => {

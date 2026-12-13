@@ -9,7 +9,7 @@ import { DefaultKey, type WorkspaceSection, type KV, parseConfigTOML } from '@po
 import { hubFileName, DefaultProfile } from '@polyforge/hub';
 import { defaultDaemonSocket, DefaultLanguage, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, defaultBarLoadThreshold, defaultServer, loadFileConfig, parseConfigText, readConfigText, resolveContainerEngine, type Config, type DaemonSettings } from '../../../../../packages/settings/src/index.ts';
 import { defaultMemoryPolicy } from '../../../../../packages/memory/src/index.ts';
-import * as gostd from '@polyforge/pf-core/gostd';
+import { durationText } from '../../kernel/duration.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { sha256Hex } from './common.ts';
 import { scopePath, type ConfigScope } from './scope.ts';
@@ -90,7 +90,7 @@ export function hasDaemonKey(v: ConfigView, key: string): boolean {
   return v.dkvs.some((kv) => kv.key === key);
 }
 
-const dur = (ns: bigint): string => (ns !== 0n ? gostd.formatDuration(ns) : '');
+const dur = (ns: bigint): string => (ns !== 0n ? durationText(ns) : '');
 const posInt = (n: number): string => (n > 0 ? String(n) : '');
 
 /** Go daemonValue: one [daemon] key's effective value ("" = unset). */
@@ -116,7 +116,7 @@ export function daemonValue(d: DaemonSettings, key: string): string {
     case 'max_concurrent_bars':
       return posInt(d.maxConcurrentBars);
     case 'bar_load_threshold':
-      return d.barLoadThreshold > 0 ? gostd.formatFloatG(d.barLoadThreshold) : '';
+      return d.barLoadThreshold > 0 ? String(d.barLoadThreshold) : '';
     case 'command_path':
       return d.commandPath;
     case 'cell_max_concurrent_jobs':
@@ -161,15 +161,15 @@ export function daemonDefault(key: string): string {
     case 'max_concurrent_bars':
       return String(defaultMaxConcurrentBars());
     case 'bar_load_threshold':
-      return gostd.formatFloatG(defaultBarLoadThreshold());
+      return String(defaultBarLoadThreshold());
     case 'agent_language':
       return DefaultLanguage;
     case 'container_engine':
       return resolveContainerEngine('');
     case 'slow_model_median_latency':
-      return gostd.formatDuration(DefaultSlowModelMedianLatencyNs);
+      return durationText(DefaultSlowModelMedianLatencyNs);
     case 'slow_model_p90_latency':
-      return gostd.formatDuration(DefaultSlowModelP90LatencyNs);
+      return durationText(DefaultSlowModelP90LatencyNs);
   }
   return '';
 }
@@ -227,5 +227,5 @@ const fileFactType = go.struct<{ path: string; sha256: string; exists: boolean }
 
 /** Go configFileFact: the file's path, its sha256 when it exists, and whether it does. */
 export function fileFact(v: ConfigView): GoTyped<{ path: string; sha256: string; exists: boolean }> {
-  return new GoTyped(fileFactType, { path: v.path, sha256: v.exists ? sha256Hex(gostd.encodeGoString(v.raw)) : '', exists: v.exists });
+  return new GoTyped(fileFactType, { path: v.path, sha256: v.exists ? sha256Hex(v.raw) : '', exists: v.exists });
 }

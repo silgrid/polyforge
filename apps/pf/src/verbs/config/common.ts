@@ -3,8 +3,8 @@
 // verbs_config.go readAPIKey).
 
 import { createHash } from 'node:crypto';
+import { pathBytes } from '@polyforge/kernel';
 import { encodeLine, go } from '../../../../../packages/contract/index.ts';
-import * as gostd from '@polyforge/pf-core/gostd';
 import type { Writer } from '../../kernel/flag.ts';
 import type { Reader } from '../../kernel/context.ts';
 import { readOneLine, readSecretLine, termiosOK } from '../../kernel/tty.ts';
@@ -16,7 +16,7 @@ export function emitJSON(o: { stdout: Writer }, v: unknown): void {
 
 /** Writes text the way Go writes a string: its bytes as they are (a Go string's invalid UTF-8 included). */
 export function put(w: Writer, text: string): void {
-  w.write(gostd.encodeGoString(text));
+  w.write(pathBytes(text));
 }
 
 /** Go orUnset. */
@@ -25,8 +25,8 @@ export function orUnset(s: string): string {
 }
 
 /** Go hex(sha256(raw)). */
-export function sha256Hex(raw: Uint8Array): string {
-  return createHash('sha256').update(raw).digest('hex');
+export function sha256Hex(text: string): string {
+  return createHash('sha256').update(pathBytes(text)).digest('hex');
 }
 
 /** Go readAPIKey: stdin only — a no-echo prompt on a terminal, else one line ("\r\n" trimmed). */

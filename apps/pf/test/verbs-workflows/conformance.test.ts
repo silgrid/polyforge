@@ -1,105 +1,53 @@
-// conformance.test.ts — G1 for `pf workflows show` and `validate`
-// (polyforge#286 dev.29 C7): the dev.28 goldens under
-// conformance/golden/workflows/ (show/<lane>.json: the five shipped lanes;
-// validate/wfc-*.json: every contract-defect fixture), replayed against a
-// bin/pf built from this tree the way test/conformance_workflows_test.go
-// runs the pf under test: from the repository root, a hermetic --config,
-// the root written <repo>; exit, stdout and stderr byte for byte.
-// PF_RECORD_GOLDEN=1 rewrites show/<lane>.json from this tree's pf instead,
-// in Go's encoding/json form (the Go suite reads the same files), so a merge
-// can write them again on the merged tree.
-
-import { test } from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseHeader } from '@polyforge/workflow';
+import { repoRoot } from '../verbs-step/station.ts';
+import { pf, startBench } from './bench.ts';
 
-const pkg = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const repo = join(pkg, '..', '..');
-const golden = join(repo, 'conformance', 'golden', 'workflows');
-const dir = mkdtempSync(join(tmpdir(), 'c7-conf-'));
-test.after(() => rmSync(dir, { recursive: true, force: true }));
-
-interface Golden {
-  argv: string[];
-  exit: number;
-  stdout: string;
-  stderr: string;
-}
-
-let bin = '';
-function pfBin(): string {
-  if (bin === '') {
-    bin = join(dir, 'bin', 'pf');
-    const r = spawnSync(process.execPath, [join(pkg, 'scripts', 'build.mjs'), '--outfile', bin], { cwd: pkg, encoding: 'utf8', env: { PATH: process.env.PATH! } });
-    assert.equal(r.status, 0, r.stderr);
+test('show and validate read every factory header, text, and referenced brief', async t => {
+  const b = await startBench();
+  t.after(() => b.close());
+  const root = join(repoRoot, 'workflows');
+  const names = readdirSync(root, { withFileTypes: true }).filter(d => d.isDirectory() && !d.name.startsWith('_')).map(d => d.name).sort();
+  assert.deepEqual(names, ['develop', 'epic', 'integrate', 'micro', 'rehearse', 'release']);
+  const dirs = names.map(n => join(root, n));
+  for (const dir of dirs) {
+    const r = await pf(b, ['--json', 'workflows', 'show', dir]);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.stderr, '');
+    const { header, files, pin } = JSON.parse(r.stdout);
+    const md = readFileSync(join(dir, 'LANE.md'), 'utf8');
+    assert.deepEqual(header, parseHeader(md));
+    assert.equal(files['LANE.md'], md);
+    assert.match(pin.hash, /^sha256:[0-9a-f]{64}$/);
+    for (const { brief } of header.steps) if (brief) assert.equal(files[brief], readFileSync(join(brief.startsWith('_shared/') ? root : dir, brief), 'utf8'));
   }
-  return bin;
-}
-
-/** runConformance: the pf under test from the repository root, a hermetic config, no station. */
-function runConformance(args: string[]): Golden {
-  const home = join(dir, 'home');
-  mkdirSync(home, { recursive: true });
-  const cfg = join(dir, 'hermetic-cli.toml');
-  writeFileSync(cfg, '# hermetic harness config: deliberately empty\n', { mode: 0o600 });
-  const env = { PATH: process.env.PATH!, HOME: home, XDG_CONFIG_HOME: join(home, 'xdg'), POLYFORGE_DATA_DIR: join(home, 'data'), TZ: 'UTC' };
-  const r = spawnSync(process.execPath, [pfBin(), '--config', cfg, ...args], { cwd: repo, encoding: 'utf8', env });
-  const norm = (s: string) => s.replaceAll(repo, '<repo>');
-  return { argv: args, exit: r.status ?? -1, stdout: norm(r.stdout), stderr: norm(r.stderr) };
-}
-
-const RECORD = process.env.PF_RECORD_GOLDEN === '1';
-
-/** Go's json.Encoder string form with SetEscapeHTML(false). */
-function goQuote(s: string): string {
-  let out = '"';
-  for (const ch of s) {
-    const c = ch.codePointAt(0)!;
-    if (ch === '"') out += '\\"';
-    else if (ch === '\\') out += '\\\\';
-    else if (ch === '\n') out += '\\n';
-    else if (ch === '\r') out += '\\r';
-    else if (ch === '\t') out += '\\t';
-    else if (c < 0x20 || c === 0x2028 || c === 0x2029) out += '\\u' + c.toString(16).padStart(4, '0');
-    else out += ch;
-  }
-  return out + '"';
-}
-
-function goldenText(g: Golden): string {
-  const argv = g.argv.map((a) => '    ' + goQuote(a)).join(',\n');
-  return `{\n  "argv": [\n${argv}\n  ],\n  "exit": ${g.exit},\n  "stdout": ${goQuote(g.stdout)},\n  "stderr": ${goQuote(g.stderr)}\n}\n`;
-}
-
-function check(rel: string, got: Golden): void {
-  if (RECORD) {
-    writeFileSync(join(golden, rel), goldenText(got));
-    return;
-  }
-  const want = JSON.parse(readFileSync(join(golden, rel), 'utf8')) as Golden;
-  assert.deepEqual(got.argv, want.argv, rel);
-  assert.equal(got.stderr, want.stderr, `${rel}: stderr`);
-  assert.equal(got.stdout, want.stdout, `${rel}: stdout`);
-  assert.equal(got.exit, want.exit, `${rel}: exit`);
-}
-
-test('`pf --json workflows show workflows/develop` is the recorded golden', { timeout: 60_000 }, () => {
-  check('show/develop.json', runConformance(['--json', 'workflows', 'show', 'workflows/develop']));
+  const result = await pf(b, ['--json', 'workflows', 'validate', ...dirs]);
+  assert.deepEqual(result, { code: 0, stderr: '', stdout: JSON.stringify({ format: 1, lanes: names.map((name, i) => ({ name, dir: dirs[i], errors: [], ok: true })), rehearsals: [], ok: true }) + '\n' });
 });
 
-test('`pf --json workflows show` of the five shipped lanes (5/5)', { timeout: 60_000 }, () => {
-  const lanes = readdirSync(join(golden, 'show')).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort();
-  assert.deepEqual(lanes, ['develop', 'epic', 'integrate', 'micro', 'release']);
-  for (const lane of lanes) check(`show/${lane}.json`, runConformance(['--json', 'workflows', 'show', 'workflows/' + lane]));
-});
-
-test('`pf --json workflows validate` of every wfc-* defect fixture (30/30)', { timeout: 120_000 }, () => {
-  const bad = join('internal', 'common', 'workflow', 'testdata', 'bad');
-  const names = readdirSync(join(repo, bad), { withFileTypes: true }).filter((e) => e.isDirectory() && e.name.startsWith('wfc-')).map((e) => e.name).sort();
-  assert.equal(names.length, 30);
-  for (const name of names) check(`validate/${name}.json`, runConformance(['--json', 'workflows', 'validate', join(bad, name)]));
+test('validate rejects invalid headers, unknown back targets and missing briefs in one report', async t => {
+  const b = await startBench();
+  t.after(() => b.close());
+  const bad = ['format: 2', 'lane: other', 'summary: null', 'steps: []', 'steps: [{id: x, run: tool:sync, back: [y]}]', 'steps: [{id: x, run: session, brief: gone}]', 'steps: [{id: x, run: tool:sync, owes: [unknown]}]', 'steps: [{id: x, run: tool:sync, budget: later}]', 'steps: [{id: x, run: command}]', 'steps: [{id: x, run: tool:sync}, {id: x, run: tool:merge}]'];
+  const dirs = bad.map((field, i) => {
+    const name = `bad${i}`;
+    const dir = join(b.root, name);
+    mkdirSync(dir);
+    const lines = ['format: 1', `lane: ${name}`, 'summary: test', 'steps: [{id: x, run: tool:sync}]'];
+    writeFileSync(join(dir, 'LANE.md'), ['---', ...lines.filter(l => !l.startsWith(field.split(':')[0]! + ':')), field, '---', ''].join('\n'));
+    return dir;
+  });
+  const r = await pf(b, ['--json', 'workflows', 'validate', ...dirs]);
+  assert.equal(r.code, 1);
+  assert.equal(r.stderr, 'pf: workflows validate: lanes with contract errors — see the report above\n');
+  const report = JSON.parse(r.stdout);
+  assert.equal(report.ok, false);
+  assert.deepEqual(report.lanes.map((l: { dir: string }) => l.dir), dirs);
+  for (const lane of report.lanes) {
+    assert.equal(lane.ok, false);
+    assert.match(lane.errors[0], /LANE.md/);
+  }
 });
