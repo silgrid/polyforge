@@ -278,12 +278,13 @@ func (drv *driveEnv) drainSteers() {
 	}
 }
 
-// emitUserMessage emits the stream record of a user message handed to
-// the model (pi: message_start, role user, the text as one text block).
+// Session history records only completed messages.
 func emitUserMessage(text string) {
-	emitRecord(map[string]any{"type": "message_start", "message": map[string]any{
+	message := map[string]any{
 		"role": "user", "content": []any{map[string]any{"type": "text", "text": text}},
-	}})
+	}
+	emitRecord(map[string]any{"type": "message_start", "message": message})
+	emitRecord(map[string]any{"type": "message_end", "message": message})
 }
 
 // answerPrompt answers one prompt command the way pi does: the command
