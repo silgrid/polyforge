@@ -18,8 +18,8 @@ import { PfError, WrappedError, asError, parseConfigTOML, UnknownKeyError } from
 import {
   DefaultProfile, HostFileName, hubFileName, clashKey, clashReasons, conflicts, discover, normalizeServer,
   profileOfFile, workspaceClashes, type Clash, type IndexEntry, type Party, type WorkspaceProjects,
-} from '@polyforge/hub';
-import { AmbiguityError, Plan, userHomeDir, type Entry } from '@polyforge/workspace';
+} from './cellcfg.ts';
+import { AmbiguityError, Plan, userHomeDir, type Entry } from './mapping.ts';
 import { configEnv, type Env } from './env.ts';
 import { parseDaemonTable, zeroDaemonSettings, type DaemonSettings } from './daemon.ts';
 import {

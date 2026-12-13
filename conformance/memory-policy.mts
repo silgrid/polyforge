@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { defaultMemoryPolicy, memoryPolicyFor, type PolicyEntry } from '../packages/memory/src/index.ts';
+import { defaultMemoryPolicy, type PolicyEntry } from '@polyforge/contract/host';
+import { memoryPolicyFor } from '../packages/memory/src/index.ts';
 
 export function assertBuiltinPolicy(got: PolicyEntry) {
   const builtin = defaultMemoryPolicy();

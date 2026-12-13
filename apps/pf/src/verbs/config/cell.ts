@@ -16,7 +16,7 @@ import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:
 import { dirname, join } from 'node:path';
 import { cli, decode, ERROR_CODES } from '../../../../../packages/contract/index.ts';
 import { asPfError, PfError, WrappedError } from '@polyforge/kernel';
-import { hubFileName, DefaultProfile, normalizeServer, unknownProfileDetail, validName, validNamedProfile } from '@polyforge/hub';
+import { hubFileName, DefaultProfile, normalizeServer, unknownProfileDetail, validName, validNamedProfile } from '@polyforge/settings';
 import { ConfigLines, defaultConfigPath, editConfigFile, mappingWriteConflict, parseConfigText, renderHubFile, withConfigWriter, writeConfigAtomic } from '../../../../../packages/settings/src/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import type { Verb } from '../../kernel/command.ts';

@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/**, apps/desktop/src/renderer/settings-view.css, packages/settings/src/settings-service.ts, packages/contract/src/wire/client/workspace-wire.ts, apps/station/test/settings/settings-station.ts
+// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/**, apps/desktop/src/renderer/settings-view.css, apps/station/src/settings/settings-service.ts, packages/contract/src/wire/client/workspace-wire.ts, apps/station/test/settings/settings-station.ts
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -13,7 +13,7 @@ import { HttpError, readJson } from '../../station/src/http.ts';
 import {
   defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, HostSet, hostResources, withEnv,
 } from '../../../packages/settings/src/index.ts';
-import { createSettingsService } from '../../../packages/settings/index.ts';
+import { createSettingsService } from '../../station/src/settings/settings-service.ts';
 import { settingsStation, type SettingsStation } from '../../station/test/settings/settings-station.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture, fixtureAssets } from './fixture.mjs';

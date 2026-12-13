@@ -1,4 +1,5 @@
-export { Plan, AmbiguityError, DuplicateError, KeyError, userHomeDir, type Entry } from '@polyforge/workspace';
+export * from './mapping.ts';
+export * from './cellcfg.ts';
 export * from './daemon.ts';
 export * from './python.ts';
 export * from './tables.ts';

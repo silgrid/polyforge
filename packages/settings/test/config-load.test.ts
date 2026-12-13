@@ -22,6 +22,16 @@ import { assertProjectPolicies } from '../../../conformance/memory-policy.mts';
 const MIN = 60_000_000_000n;
 const SEC = 1_000_000_000n;
 
+test('load thresholds accept separated digits and hexadecimal binary exponents, not misplaced separators', () => {
+  const threshold = (value: string) => parseConfigText('cli.toml', `[daemon]\nbar_load_threshold = ${value}\n`).daemon.barLoadThreshold;
+  assert.equal(threshold('1_0.5'), 10.5);
+  assert.equal(threshold('0x1p3'), 8);
+  assert.equal(threshold('0x1.8p-1'), 0.75);
+  for (const invalid of ['1__0', '1_.5', '_1', '1_', '0x1p', '0x1p-2_']) {
+    assert.throws(() => threshold(invalid), /bar_load_threshold/);
+  }
+});
+
 test('TestConfigPriorityMatrix', () => {
   clearEnv();
   let cfg = loadConfig(join(tempDir(), 'missing.toml'));
@@ -535,7 +545,7 @@ test('mapping errors keep their type through the loader (errors.As)', () => {
   assert.ok(Plan.empty().isEmpty());
 });
 
-test('a [summarize] table is accepted and ignored (the summarize lane is cut, dev.30 D4): its values are never read', () => {
+test('a [summarize] table is accepted without reading its values', () => {
   for (const body of [
     '\n[summarize]\nmodels = ["pi:m-a", "claude:m-b"]\nlanguage = "  Chinese "\ninterval_sec = 120\n',
     '\n[summarize]\nlanguage = "English"\n',

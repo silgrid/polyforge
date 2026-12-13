@@ -1,3 +1,4 @@
+import { claudeStepEnv } from '@polyforge/contract/host';
 // claudespawn.ts — Go: internal/polyforge/runtime/claudespawn.go (polyforge#286 dev.29 D1c, TS-SPLIT F22): the
 // step spawner of the Claude Code harness (polyforge#159) and its isolation profile, shared with the task runner
 // (E8): one headless `claude -p` process per dispatch in interactive mode (stream-json in and out), alive across
@@ -25,7 +26,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { applyClaudeStep, compileStep } from '../../access/index.ts';
-import { claudeStepEnv } from '../../adapters/claude-auth-env.ts';
 import { ClaudeStreamInputArgs, ClaudeStreamOutputArgs, attachClaude } from '../../frame/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { PfError, WrappedError } from '@polyforge/kernel';

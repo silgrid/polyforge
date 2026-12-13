@@ -7,7 +7,7 @@
 // service reads) are unchanged.
 
 import { ConfigCLIOnly, ConfigLive, ConfigRestartOnly, ConfigSectionClass, defaultMaxConcurrentJobs, MemoryPolicyClass, MemoryPolicyLabel, Plan, StepTiersLabel, configClassOf, configKeys, validateConfigForDaemon, type Config } from '../../../settings/src/index.ts';
-import { DefaultProfile, ClassConnection, hostOnly } from '../config/cellcfg.ts';
+import { DefaultProfile, ClassConnection, hostOnly } from '@polyforge/settings';
 import { compareNames } from './registry.ts';
 import { ERROR_CODES, type cli } from '../../../contract/index.ts';
 import { PfError, asPfError, errorText } from '@polyforge/kernel';

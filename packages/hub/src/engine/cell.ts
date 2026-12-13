@@ -11,7 +11,7 @@
 
 import { dirname, join } from 'node:path';
 import { AihubClient, type HubTransport, type ReadyItem } from '../aihub/index.ts';
-import { DefaultProfile, normalizeServer } from '../config/cellcfg.ts';
+import { DefaultProfile, normalizeServer } from '@polyforge/settings';
 import { LiveState } from '../config/liveconfig.ts';
 import { Plan, type Config as FileConfig } from '../../../settings/src/index.ts';
 import { ERROR_CODES, readyOrder, protocol, wistatus, type api, type cli } from '../../../contract/index.ts';

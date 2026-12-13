@@ -11,7 +11,7 @@ import { socket as routes } from '@polyforge/contract';
 import { proxyClient, type DoctorRun, type Row } from '@polyforge/host';
 import { errorText } from '@polyforge/kernel';
 
-import type { Plan } from '../../../../packages/workspace/src/index.ts';
+import type { Plan } from '@polyforge/settings';
 import { type api, type cli as wire, wistatus } from '../../../../packages/contract/index.ts';
 import { ContractVersion, contractErrorText, CodeLaneMissing, LaneSet, pinnedLane, type Lane } from '@polyforge/pf-core/workflow';
 import type { CliContext } from '../kernel/context.ts';

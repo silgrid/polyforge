@@ -7,7 +7,7 @@
 // of the global or the verb's own flag set.
 
 import { defaultDaemonSocket, defaultServer, loadConfig, withEnv, zeroDaemonSettings, type Config } from '../../../../packages/settings/src/index.ts';
-import { Plan } from '../../../../packages/workspace/src/index.ts';
+import { Plan } from '@polyforge/settings';
 import { envelopeLine } from '../../../../packages/contract/index.ts';
 import { asPfError, errorText } from '@polyforge/kernel';
 import { CliContext, type Reader } from './context.ts';

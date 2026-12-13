@@ -35,6 +35,7 @@
 // without its `pf config migrate` pointer: that verb is deleted with it
 // (dev.29 C8-3).
 
+import { TaskKey } from '@polyforge/settings';
 import { readFileSync } from 'node:fs';
 import { DefaultKey, Decoder, YAMLError, decodeBool, decodeString, MappingNode, SequenceNode, ScalarNode, AliasNode, type Node } from '@polyforge/kernel';
 import { ParamName, ParamNameSrc, RetiredHarnessHint, paramValueProblem, type Lane, type LaneSet } from '../../../pf-core/src/workflow/index.ts';
@@ -45,8 +46,7 @@ import { isNotExist, readFileError } from '../../../pf-core/src/gostd/oserr.ts';
 
 /** The workspace-level defaults file every consumer reads. */
 export const FileName = '.polyforge.yaml';
-/** The bundle-less step id of the one-shot task agent. */
-export const TaskKey = 'task';
+
 /** The retired section of per-project tier lists (parsed, never read; doctor warns). */
 export const TiersKey = 'tiers';
 /** The removed section of the daemon's automatic batch trigger. */

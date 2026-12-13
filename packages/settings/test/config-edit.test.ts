@@ -110,7 +110,7 @@ test('TestConfigKeyParsing', () => {
     'config: unknown key "nope" — the known keys are the flat keys (server, api_key, daemon_socket, user_id, claude_bin), the [daemon] keys (step_timeout, stall_window, harness_root, operator_agent_dir, python, container_engine, max_concurrent_jobs, max_concurrent_tasks, max_concurrent_bars, bar_load_threshold, command_path, cell_max_concurrent_jobs, machine_id, heartbeat_every, agent_language, transient_error_patterns, model_error_patterns, slow_model_median_latency, slow_model_p90_latency), memory_policy.<default|project>.record|skip, step_tiers.<tier> and whole [workspace."<path>"] sections');
 });
 
-test('key model: classes and schemas (w74, w159, w51, w473)', () => {
+test('configuration keys retain their classes and schemas', () => {
   assert.equal(configClassOf('max_concurrent_tasks'), ConfigLive);
   for (const gone of ['ask_auto_reply_enabled', 'ask_auto_reply_timeout', 'ask_warm_window']) assert.equal(configClassOf(gone), null, gone);
   assert.equal(configClassOf('nope'), null);
@@ -314,7 +314,7 @@ test('editConfigFile: validate before write; a refusal writes nothing', async ()
   assert.deepEqual(readFileSync(path), before);
 });
 
-test('summarize.* are unknown keys (the summarize lane is cut, dev.30 D4)', () => {
+test('summarize keys are unknown', () => {
   for (const k of ['summarize.models', 'summarize.language', 'summarize.interval_sec']) {
     assert.match(errorOf(() => parseConfigKey(k)).message, new RegExp(`^config: unknown key "${k.replace('.', '\\.')}"`), k);
   }

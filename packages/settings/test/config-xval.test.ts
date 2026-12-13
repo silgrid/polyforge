@@ -32,19 +32,18 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { repoRoot } from '../../contract/scripts/gen-contract.ts';
 import { env, expand, norm, q, sub, table, tsAnswer, type Answer, type Step, type PfRun } from '../../../conformance/config-fixture.mts';
 import { HostSet, Plan, editConfigFile, initMemoryPolicy, loadFileConfig, parseConfigText, renderHubFile, validateConfigForDaemon, type Config } from '../src/config/index.ts';
 import { assertPolicyVector } from '../../../conformance/memory-policy.mts';
 import { editConfigText } from './config-edit-text.ts';
 import { byteText, pathBytes } from '@polyforge/kernel';
-import { WorkspaceError, loadWorkspaceYAMLBytes, projectKeys, type WorkspaceConfig } from '@polyforge/workspace';
 
 const T = { timeout: 120_000 };
 
 /** One recorded write step: the editor's refusal ("" when it wrote) and the file after it (null: absent). */
 interface WriteAnswer { refusal: string; file: string | null }
 interface Golden { recording: string; commit: string; read: Answer[]; write: { base: string; runs: WriteAnswer[]; reads_go_final: Answer }[] }
+const repoRoot = join(import.meta.dirname, '../../..');
 const GOLDEN = join(repoRoot, 'conformance', 'golden', 'config-xval-core.json');
 const RECORD = recordGolden;
 const golden: Golden = RECORD ? { recording: '', commit: '', read: [], write: [] } : (JSON.parse(readFileSync(GOLDEN, 'utf8')) as Golden);
@@ -300,63 +299,4 @@ test('mapping and memory policy answer as Go did', T, () => {
   for (const { project, go } of mp.cases) {
     assertPolicyVector(loadFileConfig(path).memoryPolicy?.get(ws) ?? null, project, go, norm, qs);
   }
-});
-
-// ---------------------------------------------------------------------------
-// `.polyforge.yaml`: the TS loader vs workspace.LoadBytes over one corpus.
-
-function dumpWS(c: WorkspaceConfig | null): unknown {
-  if (c === null) return null;
-  const lists = (m: Map<string, Map<string, string[]>> | null) =>
-    m === null ? null : Object.fromEntries([...m].map(([p, ks]) => [q(p), Object.fromEntries([...ks].map(([k, l]) => [q(k), qs(l)]))]));
-  const leaves = <T>(m: Map<string, Map<string, T>> | null, f: (v: T) => unknown) =>
-    m === null ? null : Object.fromEntries([...m].map(([p, ks]) => [q(p), Object.fromEntries([...ks].map(([k, v]) => [q(k), f(v)]))]));
-  return {
-    models: lists(c.models), skip: leaves(c.skip, (v) => v), by: leaves(c.by, (v) => q(v)),
-    params: leaves(c.params, (vals) => Object.fromEntries([...vals].map(([n, v]) => [q(n), q(v)]))),
-    tiers: lists(c.tiers), project_keys: qs(projectKeys(c)),
-  };
-}
-
-/** Go workspace.MigrateHint as the legacy refusal appends it (legacy.go:29, :107); TS drops it (C8-3). */
-const MigrateHintSuffix = ' — run `pf config migrate` (it moves the values into cli.toml and deletes the section)';
-
-test('`.polyforge.yaml`: the TS loader reads one corpus as Go\'s workspace loader did', T, () => {
-  const { path, cases } = table.wsyaml;
-  let failures = 0;
-  let cut = 0;
-  cases.forEach(({ text, go }, i) => {
-    const b = pathBytes(text);
-    const ts = tsAnswer(() => ({ ok: true, config: dumpWS(loadWorkspaceYAMLBytes(b, path)) }));
-    if (ts.ok === false) {
-      ts.types = [];
-      try {
-        loadWorkspaceYAMLBytes(b, path);
-      } catch (err) {
-        if (err instanceof WorkspaceError) {
-          ts.path = q(err.path);
-          ts.reason = q(err.reason);
-        }
-      }
-    }
-    const goReason = String(go.reason ?? '');
-    if (goReason.endsWith(MigrateHintSuffix + '"')) {
-      // dev.29 cut D6 (`pf config migrate` deleted): the same refusal — each retired
-      // section's key and line — without Go's pointer to the deleted verb
-      cut++;
-      const cutHint = (v: unknown) => String(v).replace(MigrateHintSuffix + '"', '"');
-      assert.deepEqual(ts, { ...go, error: cutHint(go.error), reason: cutHint(goReason) });
-      return;
-    }
-    try {
-      // a YAML syntax error is npm yaml's since dev.30 COMPAT: compared up to its "yaml: "
-      const cut = (a: Record<string, unknown>) => JSON.parse(JSON.stringify(a).replace(/yaml: (?!unmarshal errors)(?:[^"\\]|\\.)*?(\\")"/g, 'yaml: <syntax error>$1"'));
-      assert.deepEqual(cut(ts), cut(go));
-    } catch {
-      failures++;
-      if (failures <= 8) console.log(`yaml case ${i} ${JSON.stringify(text)}\n  go: ${JSON.stringify(go)}\n  ts: ${JSON.stringify(ts)}`);
-    }
-  });
-  console.log(`yaml corpus: ${cases.length} cases, ${failures} differ, ${cut} are the cut-D6 legacy-section refusals`);
-  assert.equal(failures, 0);
 });

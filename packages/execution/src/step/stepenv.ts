@@ -10,7 +10,7 @@
 // PATH, step_path, through stepPathNow).
 
 import { dirname, join, resolve } from 'node:path';
-import { DefaultProfile, deployEnvFileName } from '@polyforge/hub';
+import { DefaultProfile, deployEnvFileName } from '@polyforge/settings';
 import * as config from '../../../settings/src/index.ts';
 import { stepEnv, stepPath, type HubTarget, type StepEnv } from '@polyforge/session/service';
 

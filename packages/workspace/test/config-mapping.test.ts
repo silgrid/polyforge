@@ -4,7 +4,7 @@ import { tempDir } from '../../settings/test/config-helpers.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
-import { AmbiguityError, DuplicateError, KeyError, Plan, UnmappedError } from '../src/config/mapping.ts';
+import { AmbiguityError, DuplicateError, KeyError, Plan, UnmappedError } from '@polyforge/settings';
 
 const home = () => process.env.HOME!;
 

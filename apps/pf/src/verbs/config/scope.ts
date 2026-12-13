@@ -5,7 +5,7 @@
 
 import { dirname, join } from 'node:path';
 import { DefaultKey, StepTiersSection } from '@polyforge/kernel';
-import { hubFileName, DefaultProfile, HostFileName, hostOnly, hostOnlyKeyNames } from '@polyforge/hub';
+import { hubFileName, DefaultProfile, HostFileName, hostOnly, hostOnlyKeyNames } from '@polyforge/settings';
 import { defaultConfigPath, parseConfigKey, type ConfigKey } from '../../../../../packages/settings/src/index.ts';
 import { parseStepKey } from '../../../../../packages/workspace/src/index.ts';
 import { goQuote } from '@polyforge/pf-core/gostd';

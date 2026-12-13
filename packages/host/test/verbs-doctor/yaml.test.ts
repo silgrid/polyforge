@@ -11,7 +11,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Plan } from '../../../workspace/src/index.ts';
+import { Plan } from '@polyforge/settings';
 import { ContractVersion } from '@polyforge/pf-core/workflow';
 import { workspaceYamlCheck } from '../../src/verbs/doctor/yaml.ts';
 import { seams } from '../../src/verbs/doctor/seams.ts';

@@ -1,11 +1,13 @@
 import { DefaultKey } from '@polyforge/kernel';
-import { tempDir } from './config-helpers.ts';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { after } from 'node:test';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DefaultTierName, isPlaceholder, PlaceholderPrefix, missingTaskModelsError, normalizeModels, taskModels, type Catalog } from '../src/config/compose.ts';
-import { FileName, loadWorkspaceYAML, TaskKey, type WorkspaceConfig } from '@polyforge/workspace';
+import { DefaultTierName, isPlaceholder, PlaceholderPrefix, missingTaskModelsError, normalizeModels, taskModels, TaskKey, type Catalog } from '@polyforge/settings';
+import { FileName, loadWorkspaceYAML, type WorkspaceConfig } from '../src/config/wsyaml.ts';
 type Obj<T> = Record<string, T>;
 
 function mapOf<T>(o: Obj<T>): Map<string, T> {
@@ -32,7 +34,8 @@ function models(project: string, entry: Obj<string[]>): WorkspaceConfig {
 
 const cat = (o: Obj<string[]>): Map<string, string[]> => mapOf(o);
 function writeYaml(content: string): string {
-  const ws = tempDir('b2-compose-ws-');
+  const ws = mkdtempSync(join(tmpdir(), 'compose-ws-'));
+  after(() => rmSync(ws, { recursive: true, force: true }));
   writeFileSync(join(ws, FileName), content, { mode: 0o600 });
   return ws;
 }

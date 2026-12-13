@@ -94,6 +94,17 @@ function quoted(val: string, ln: number): string | null {
   }
 }
 
+// CLI load thresholds admit digit separators and hexadecimal floats with a binary exponent.
+function loadThreshold(raw: string): number {
+  const hex = /^\+?0x_?([\da-f](?:_?[\da-f])*)(?:\.([\da-f](?:_?[\da-f])*)?)?p([+-]?\d(?:_?\d)*)$/i.exec(raw);
+  if (hex) {
+    const fraction = (hex[2] ?? '').replaceAll('_', '');
+    const mantissa = parseInt(hex[1].replaceAll('_', '') + fraction, 16);
+    return mantissa * 2 ** (Number(hex[3].replaceAll('_', '')) - fraction.length * 4);
+  }
+  return /(?<!\d)_|_(?!\d)/.test(raw) ? NaN : Number(raw.replaceAll('_', ''));
+}
+
 /** parseDaemonTable: validates the [daemon] rows (throws DaemonKeyError). */
 export function parseDaemonTable(file: string, kvs: readonly KV[]): DaemonSettings {
   const s = zeroDaemonSettings();
@@ -169,8 +180,8 @@ export function parseDaemonTable(file: string, kvs: readonly KV[]): DaemonSettin
         break;
       }
       case 'bar_load_threshold': {
-        const f = Number(kv.val);
-        if (f === null || f <= 0 || !Number.isFinite(f)) {
+        const f = loadThreshold(kv.val);
+        if (f <= 0 || !Number.isFinite(f)) {
           throw refuse(`must be an unquoted number > 0 (a 1-minute load average, e.g. 12 or 7.5), got ${kv.val}`);
         }
         s.barLoadThreshold = f;

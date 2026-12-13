@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { secretLikeName } from '../../contract/src/index.ts';
-import { claudeManagedSettingsEnv, claudeSignInEnv, claudeStepEnv } from '../../session/src/adapters/claude-auth-env.ts';
+import { claudeManagedSettingsEnv, claudeSignInEnv, claudeStepEnv } from '@polyforge/contract/host';
 import { object as record } from '@polyforge/contract';
 type Data = Record<string, unknown>;
 import { PfError } from '@polyforge/kernel';

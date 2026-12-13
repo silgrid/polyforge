@@ -8,7 +8,7 @@
 // Zero values mean "unset": the reader resolves the documented default.
 // Durations are nanoseconds as bigint (time.Duration).
 
-import { Plan } from '../../../workspace/src/config/mapping.ts';
+import { Plan } from '@polyforge/settings';
 import { DefaultLanguage } from '../../../settings/src/config/daemon.ts';
 import type { PolicyEntry } from '../../../memory/src/config/memorypolicy.ts';
 

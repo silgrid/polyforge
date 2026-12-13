@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Plan } from '../../../settings/src/index.ts';
-import { unknownProfileDetail } from '../../src/config/cellcfg.ts';
+import { unknownProfileDetail } from '@polyforge/settings';
 import type { Claims } from '../../../identity/src/index.ts';
 import { Router } from '@polyforge/identity';
 import { PfError } from '@polyforge/kernel';

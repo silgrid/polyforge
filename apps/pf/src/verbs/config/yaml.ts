@@ -1,3 +1,4 @@
+import { editWorkspaceYAMLFile } from '@polyforge/workspace';
 // yaml.ts — the `pf config set|unset steps.…` writes of a workspace's
 // `.polyforge.yaml` (polyforge#286 dev.29 C4; Go:
 // internal/polyforge/cli/config_yaml_edit.go runWorkspaceWrite,
@@ -11,12 +12,12 @@
 import { resolve } from 'node:path';
 import { ERROR_CODES } from '../../../../../packages/contract/index.ts';
 import { PfError } from '@polyforge/kernel';
-import { editWorkspaceYAMLFile, HostSet } from '../../../../../packages/settings/src/index.ts';
+import { HostSet } from '../../../../../packages/settings/src/index.ts';
 import {
   bundlelessKey, editStepsYAML, loadWorkspaceYAMLBytes, parseStepKey, pathFor, StaleKeyHint, StepLeafBy,
   StepLeafParams, StepLeafSkip, stepLeafValue,
 } from '../../../../../packages/workspace/src/index.ts';
-import { resolvePath } from '@polyforge/hub';
+import { resolvePath } from '@polyforge/settings';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { LaneSet, UserLanesError } from '@polyforge/pf-core/workflow';
 import type { CliContext } from '../../kernel/context.ts';

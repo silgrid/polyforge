@@ -1,3 +1,4 @@
+import { ClaudeNoInbox, claudeIsolationEnv, claudeStepEnv } from '@polyforge/contract/host';
 // The Claude Code step spawner (polyforge#286 dev.29 D1c, TS-SPLIT F22). Go:
 // internal/polyforge/runtime/claudespawn_test.go, claudespawn_dupenv_test.go and the claude halves of
 // stepenv_test.go / spawn_equiv_test.go. No real `claude` runs: the binary is Go's shell stand-in (claudeStandIn),
@@ -9,8 +10,8 @@ import { join } from 'node:path';
 import { DispositionQueued, DispositionStarted } from '../../src/index.ts';
 import { messageMarker, messageText } from '../../src/spawn/index.ts';
 import {
-  ClaudeNoInbox, ClaudeSpawner, ClaudeStepTools, claudeBashTimeouts, claudeInitMessageID, claudeIsolationArgs,
-  claudeIsolationEnv, claudeStepEnv, claudeToolArgs, defaultSpawner, readClaudeSettingsEnv, withEnv,
+  ClaudeSpawner, ClaudeStepTools, claudeBashTimeouts, claudeInitMessageID, claudeIsolationArgs,
+  claudeToolArgs, defaultSpawner, readClaudeSettingsEnv, withEnv,
 } from '../../src/runtime/spawn/index.ts';
 import type { Config } from '../../../pf-engine/src/runtime/state/index.ts';
 import { claudeHome, cleanup, setEnv, standIn, tempDir, testSession, tokenOpts, until, waitFile, waitGone } from './helpers.ts';

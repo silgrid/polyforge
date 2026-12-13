@@ -8,9 +8,9 @@ import { basename } from 'node:path';
 // file, the line, the table and the key with Go's texts.
 
 import { normalizeCandidate } from '@polyforge/contract/host';
-import { HostFileName, hostOnly, hostOnlyKeyNames, profileOfFile, validNamedProfile } from '@polyforge/hub';
-import type { Plan } from '@polyforge/workspace';
-import type { PolicyEntry } from '@polyforge/memory';
+import { HostFileName, hostOnly, hostOnlyKeyNames, profileOfFile, validNamedProfile } from './cellcfg.ts';
+import type { Plan } from './mapping.ts';
+import type { PolicyEntry } from '@polyforge/contract/host';
 import { DefaultKey, coreFlatKeys, parseQuotedArray, StepTiersSection, type ParsedConfig, type TableBlock, type WorkspaceSection } from '@polyforge/kernel';
 
 const policyEntryKeys = ['record', 'skip'];

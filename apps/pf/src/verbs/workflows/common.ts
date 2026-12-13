@@ -13,7 +13,7 @@
 import { createHash } from 'node:crypto';
 import { lstatSync, readdirSync, statSync, type Dirent } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import type { Plan } from '../../../../../packages/workspace/src/index.ts';
+import type { Plan } from '@polyforge/settings';
 import { encodeLine, go, type GoType } from '../../../../../packages/contract/index.ts';
 import { base, clean, compareGo, fsError, readFile } from '@polyforge/pf-core/gostd';
 import {

@@ -3,7 +3,8 @@
 import { join } from 'node:path';
 import { MemoryPolicyJSON } from '../../../../execution/src/capsule/index.ts';
 import { go, marshal, type GoType } from '../../../../contract/index.ts';
-import { memoryPolicyFor, type MemoryPolicy as Policy, type PolicyEntry } from '../../config/memorypolicy.ts';
+import { type MemoryPolicy as Policy, type PolicyEntry } from '@polyforge/contract/host';
+import { memoryPolicyFor } from '../../config/memorypolicy.ts';
 import { writeAsync } from '@polyforge/kernel';
 import type { JobCore, RuntimeCore } from '../../../../pf-engine/src/runtime/state/core.ts';
 import { plan } from '../../../../pf-engine/src/runtime/state/info.ts';
