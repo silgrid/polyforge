@@ -3,6 +3,7 @@ package handbook
 import (
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -18,7 +19,7 @@ var butlerSections = []string{
 	"必须交给人的",
 	"「待你确认」的写法",
 	"交接文档",
-	"内置脚本出问题时",
+	"工具出问题时",
 	"硬规矩",
 }
 
@@ -101,12 +102,23 @@ func TestButlerHandbookFormat(t *testing.T) {
 	doc := "\n" + body
 
 	own, bodies := butlerSplit(doc)
-	if strings.Join(own, "|") != strings.Join(butlerSections, "|") {
+	if !slices.Equal(own, butlerSections) {
 		t.Errorf("%s sections = %q, want %q in this order", butlerHandbook, own, butlerSections)
 	}
 
 	mustMention(t, butlerSection(t, bodies, "你自己能做的"), "你自己能做的",
-		"领", "二分", "退回", "修红", "已定范围", "重试一次", "额度")
+		"领", "退回", "已定范围", "重试一次", "额度",
+		"step.handed_off", "交接正文", "步骤产物", "逐项核对 owes、证据号、退出码", "缺项或过期不能当作通过",
+		"每次决定都用 decide", "引用相关证据号", "--per-owner", "按台账序号写工单评论", "断线自动补写", "不要再发一份")
+	mustMention(t, butlerSection(t, bodies, "每次醒来"), "每次醒来",
+		"LANE.md 全文", "按当前车道正文", "不重复之前的决定")
+	mustMention(t, butlerSection(t, bodies, "工具出问题时"), "工具出问题时",
+		"工具调用失败", "恢复后先核对台账", "不能把通知中断当成步骤失败")
+	for _, w := range []string{"二分", "修红", "内置脚本", "watch.mjs", "pending.mjs", "_shared/scripts/", "pfstep/"} {
+		if strings.Contains(doc, w) {
+			t.Errorf("%s contains a lane-specific rule or retired script: %q", butlerHandbook, w)
+		}
+	}
 	mustMention(t, butlerSection(t, bodies, "必须交给人的"), "必须交给人的",
 		"产品行为", "削弱", "发版", "部署", "凭据", "权限", "裁定", "已定范围", "立项", "车道")
 	mustMention(t, butlerSection(t, bodies, "硬规矩"), "硬规矩",
