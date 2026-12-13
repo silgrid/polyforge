@@ -15,7 +15,7 @@ import { workflow } from '@polyforge/workflow';
 import { projectDrivers } from '../../src/engine/projects.ts';
 import { stationServices } from '../../src/services.ts';
 
-async function setup(t: TestContext, models: string[], ready = false) {
+async function setup(t: TestContext, models: string[], ready = false, butler = { auto_start: true }) {
   const root = mkdtempSync(join(tmpdir(), 'projects-'));
   const cwd = join(root, 'workspace');
   mkdirSync(cwd);
@@ -67,7 +67,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     capabilities: { facts: () => ({ declared: new Set(), have: null }) }, executionDisabled: () => false,
     plan: () => ({ projects: () => ['demo'], workspaceFor: () => cwd }) } as unknown as HubEngine;
   const projects = projectDrivers(c, station, guard, new TokenRegistry(), root,
-    () => workflow({ factory: root, workspace: cwd, version: 1 }), () => ({ models, butler: { auto_start: true } }));
+    () => workflow({ factory: root, workspace: cwd, version: 1 }), () => ({ models, butler: { ...butler } }));
   t.after(async () => {
     await projects.stop();
     await guard.close();
@@ -86,6 +86,7 @@ for (const code of ['AUTH-401', 'AUTH-403', 'PROJECT-404']) {
   test(`ready discovery reports ${code} once and stops polling without stopping the butler`, async t => {
     const { row, projects, station, client, logs, children } = await setup(t, ['pi:local/small'], true);
     const before = row.view();
+    assert.equal(projects.autoStart(), true);
     const events: unknown[] = [];
     t.after(station.bus.subscribe(['hub/local'], { epoch: station.bus.epoch, seq: 0 }, event => {
       if ('kind' in event) events.push([event.kind, event.data]);
@@ -99,9 +100,22 @@ for (const code of ['AUTH-401', 'AUTH-403', 'PROJECT-404']) {
     assert.equal(read.mock.callCount(), 1);
     assert.deepEqual(row.driver.snapshot().ready, []);
     assert.deepEqual(row.view(), before);
+    assert.equal(projects.autoStart(), true);
     assert.equal(children.length, 1);
   });
 }
+
+test('reloading auto_start changes the projection independently of ready discovery', async t => {
+  const butler = { auto_start: false };
+  const { projects, row } = await setup(t, ['pi:local/small'], true, butler);
+  assert.deepEqual(row.driver.snapshot().ready, ['ticket']);
+  assert.equal(projects.autoStart(), false);
+  for (const value of [true, false]) {
+    butler.auto_start = value;
+    await projects.reconcile();
+    assert.equal(projects.autoStart(), value);
+  }
+});
 
 test('a transient ready fetch failure keeps the prior snapshot and permits the next refresh', async t => {
   const { row, client, logs } = await setup(t, ['pi:local/small'], true);

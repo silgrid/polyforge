@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createEngine, type EngineHost } from '../../src/engine/host.ts';
 import { parseEngineArgs } from '../../src/engine/launch.ts';
+import { headless } from '../../src/headless.ts';
 import { recordingHub } from '../../../../test/ts/hub.mts';
 import { releaseEvents } from '../../src/engine/watch.ts';
 import { STATION_ROUTES } from '../../src/engine/station.ts';
@@ -106,6 +107,7 @@ const methodPath = (k: string) => k.slice(k.indexOf(' ') + 1);
 interface World {
   dir: string;
   engine: EngineHost;
+  services: ReturnType<typeof headless>;
   call(method: string, path: string, id: Identity, body?: string): Promise<{ status: number; headers: Record<string, string>; text: string; json(): any }>;
 }
 
@@ -125,11 +127,13 @@ async function world(start = true, server = 'http://127.0.0.1:9'): Promise<World
     '--api-key', 'k-routes', '--machine-id', 'm-routes', '--workflows-dir', WORKFLOWS, '--pi-bin', '/nonexistent/pi',
     '--claude-bin', '/nonexistent/claude', '--heartbeat-every', '0',
   ]);
-  const engine = await createEngine(launch, { env, home, cwd: dir, log: () => {} });
+  const opts = { env, home, cwd: dir, log: () => {} };
+  const services = headless(launch, opts);
+  const engine = await createEngine(launch, opts, services);
   if (start) await engine.start();
   return {
     dir,
-    engine,
+    engine, services,
     async call(method, path, id, body) {
       const res = await engine.router.dispatch({ method, path, body: body === undefined ? null : Buffer.from(body) }, id);
       const text = Buffer.from(res.body ?? []).toString('utf8');
@@ -229,6 +233,17 @@ test('GET /status: the Host aggregate without a profile (and for an agent), the 
   } finally {
     await dispose(w);
   }
+});
+
+test('status aggregates auto_start across hubs without leaking it to another profile', T, async t => {
+  const w = await world();
+  t.after(() => dispose(w));
+  const auto = async (profile = '') => (await w.call('GET', '/status', user(profile))).json().auto;
+  assert.equal(await auto(), false);
+  t.mock.method(w.services.hub('alpha').projects, 'autoStart', () => true);
+  assert.equal(await auto('default'), false);
+  assert.equal(await auto('alpha'), true);
+  assert.equal(await auto(), true);
 });
 
 test('host pause and resume are user-only, host-wide, and leave the work-item pause route unchanged', T, async () => {
