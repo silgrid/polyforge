@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { socketOperation, op } from '@polyforge/contract';
 import { authorize, identify } from '@polyforge/identity';
+import { createBus } from '@polyforge/events';
+import { butlerAddress, createMailbox } from '@polyforge/messaging';
 import { readConfig } from '../../packages/settings/index.ts';
 import { createStation } from '../../apps/station/src/station.ts';
 import { createEngine, parseEngineArgs } from '../../apps/station/src/engine/index.ts';
@@ -24,9 +26,10 @@ async function inventory() {
   const engine = await createEngine(parseEngineArgs(['--config', config, '--data-dir', join(root, 'data'),
     '--server', 'http://127.0.0.1:9', '--api-key', 'fixture', '--machine-id', 'fixture', '--workflows-dir', workflows,
     '--pi-bin', join(root, 'pi'), '--claude-bin', join(root, 'claude')]), { home: root, cwd: root, env, log: () => {} });
+  const bus = createBus();
   const station = createStation(readConfig({ PF_STATION_PASSWORD: 'fixture', PF_STATION_ORIGIN: 'https://fixture.test',
     PF_STATION_WORKSPACE: workspace, PF_STATION_STATE: join(root, 'state'), PF_STATION_PF: join(root, 'pf') }),
-    { pi: adapter, claude: adapter }, undefined, undefined, { cgroup: root, proc: root });
+    { pi: adapter, claude: adapter }, undefined, bus, { cgroup: root, proc: root });
   try {
     const socket = engine.router.routes().map(row => socketOperation(row.method, row.path));
     const production = [...socket, ...station.operations].map(row => {
@@ -44,16 +47,27 @@ async function inventory() {
       });
       return { ...row, allow };
     });
-    const echo = async () => true;
-    const fixture = scenario({ events: echo, mailbox: { send: echo, inbox: echo, ack: echo },
-      tools: { paths: ['/run/show', '/step/handoff'], call: echo },
+    const scope = { hub: 'default', project: 'fixture' };
+    const service = createMailbox({ state: root, bus, projectOf: () => scope, deliver: async () => { throw new Error('unexpected delivery'); } });
+    const to = butlerAddress(scope);
+    const fixture = scenario({ bus, mailbox: { service, scope },
+      tools: { paths: ['/run/show', '/step/handoff'], bindings: {
+        '/run/show': async p => p.kind, '/step/handoff': async p => p.session,
+      } },
       toolOps: [op('socket', 'POST /run/show', ['user', 'butler']), op('socket', 'POST /step/handoff', ['step'])] });
     const scenarios = [];
     for (const row of fixture.operations) {
       const allow = [];
       for (const kind of principals) {
         try {
-          await fixture.call({ kind: kind === 'host' ? 'user' : kind }, `${row.face} ${row.method} ${row.path}`, { query: new URLSearchParams('for=owner') });
+          const address = kind === 'butler' ? to : 'owner';
+          const query = new URLSearchParams({ for: address, topics: 'mailbox/owner', wait: '0s' });
+          const body: Record<string, unknown> = { to, text: 'fixture' };
+          if (row.path === '/msg/ack' && (kind === 'host' || kind === 'butler')) {
+            const box = service.for({ kind: 'user' }, scope);
+            body.id = (await box.send('owner', address, { text: 'ack fixture' })).id;
+          }
+          await fixture.call({ kind: kind === 'host' ? 'user' : kind, session: 'fixture' }, `${row.face} ${row.method} ${row.path}`, { query, body });
           allow.push(kind);
         } catch (error) { if ((error as { code?: string }).code !== 'DAEMON-403') throw error; }
       }

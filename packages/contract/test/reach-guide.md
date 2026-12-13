@@ -17,8 +17,8 @@ resolve only as themselves. A page login and a paired device are distinct;
 public reach does not mean a login succeeds. Resource checks, dispatch lifetime,
 HEAD framing, Origin and actual request handling also have socket and HTTP tests.
 
-The scenario fixture uses `faces/scenario.ts` with local handlers. It exercises
-only registered capabilities, including a subset of tool paths; it never extends
-production. Replace fixture ports with the domain services when exercising the
-full scenario runner. Neither the service behavior nor a real account is needed
-for this matrix.
+The scenario fixture uses `faces/scenario.ts` with the same bus as the page,
+`pollEvents` and a real mailbox under a temporary root. No network or account
+is involved. Only the two tool bindings are synthetic. `tools.paths` selects
+the mounted subset of `toolOps`; each selected path needs an actual binding.
+None of these operations is added to the production inventory.

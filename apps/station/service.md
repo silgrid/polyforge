@@ -8,6 +8,12 @@ establishes a web login. Public page routes remain public; device logins cannot
 pair another device, read harness instructions or reveal environment values.
 The actual registration matrix is checked by `packages/contract/test/reach.test.ts`.
 `src/faces/scenario.ts` binds only supplied capabilities and never opens a production listener.
+Its `bus` is the same bus passed to `createStation` for page watches. Only a local
+user can poll `GET /events`. `mailbox: { service, scope }` binds a project-scoped
+mailbox: `POST /msg/send` derives the sender from the caller, including a step's
+session; `GET /msg/inbox` and `POST /msg/ack` are for users and butlers. Only
+signed-in pages (including devices) read `GET /api/inbox?for=owner&since=…`.
+User conversations keep their original team-message routes.
 
 ## Native Linux bundle
 
