@@ -9,10 +9,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { pi } from '../src/adapters/pi.ts';
-import { claude } from '../src/adapters/fixtures/claude-adapter.ts';
+import { pi, claude } from './adapters.ts';
 import { readConfig } from '@polyforge/settings/service';
-import { createStation } from '../../../apps/station/src/station.ts';
+import { createStation } from '../../src/station.ts';
 
 async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'station-harness-options-'));
@@ -25,7 +24,7 @@ async function fixture(t: TestContext) {
   };
   // Keep every subprocess inside the deterministic fixture, including discovery.
   for (const [flag, name] of [['PF_STATION_PI', 'pi'], ['PF_STATION_CLAUDE', 'claude']] as const) {
-    await copyFile(new URL(`../src/adapters/fixtures/${name}.mjs`, import.meta.url), env[flag]);
+    await copyFile(new URL(`../../../../packages/session/src/adapters/fixtures/${name}.mjs`, import.meta.url), env[flag]);
     await chmod(env[flag], 0o700);
   }
   const previous = new Map(Object.keys(env).map(key => [key, process.env[key]]));

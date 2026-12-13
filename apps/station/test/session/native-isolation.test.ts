@@ -17,12 +17,12 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { later } from '../../../../../apps/station/test/fixtures/teardown.ts';
+import { later } from '../fixtures/teardown.ts';
 import { gitIn, workstation } from './isolation-helpers.ts';
 
 type Wire = Record<string, any>;
 
-const agentExtension = fileURLToPath(new URL('../subagents/index.ts', import.meta.url));
+const agentExtension = fileURLToPath(new URL('../../../../packages/session/src/pi-extensions/subagents/index.ts', import.meta.url));
 const real = process.env.PF_STATION_PI_TEST_REAL === '1';
 const bins = (process.env.PF_PI_EXTENSIONS_TEST_BINS || process.env.PF_STATION_PI || 'pi').split(',').map(bin => bin.trim()).filter(Boolean);
 const subagentTools = ['Agent', 'steer_subagent', 'get_subagent_result'];

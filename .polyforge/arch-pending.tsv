@@ -1560,7 +1560,6 @@ edge	session	packages/session/src/adapters/claude.ts	apps	apps/station/src/compi
 edge	session	packages/session/src/adapters/claude.ts	apps	apps/station/src/http.ts
 edge	session	packages/session/src/adapters/claude.ts	files	packages/files/src/preview.ts
 edge	session	packages/session/src/adapters/claude.ts	host	packages/host/src/user-bin.ts
-edge	session	packages/session/src/adapters/pi.test.ts	apps	apps/station/src/station.ts
 edge	session	packages/session/src/adapters/pi.test.ts	apps	apps/station/test/fixtures/teardown.ts
 edge	session	packages/session/src/adapters/pi.ts	apps	apps/station/src/compile-cache.ts
 edge	session	packages/session/src/adapters/pi.ts	apps	apps/station/src/http.ts
@@ -1587,7 +1586,6 @@ edge	session	packages/session/src/permissions.ts	apps	apps/station/src/http.ts
 edge	session	packages/session/src/pi-background.ts	apps	apps/station/src/http.ts
 edge	session	packages/session/src/pi-extensions/test/bg-supervisor.test.ts	apps	apps/station/test/fixtures/teardown.ts
 edge	session	packages/session/src/pi-extensions/test/isolation-helpers.ts	apps	apps/station/test/fixtures/teardown.ts
-edge	session	packages/session/src/pi-extensions/test/native-isolation.test.ts	apps	apps/station/test/fixtures/teardown.ts
 edge	session	packages/session/src/pi-extensions/test/subagents-isolation.test.ts	apps	apps/station/test/fixtures/teardown.ts
 edge	session	packages/session/src/pi-extensions/test/subagents.test.ts	apps	apps/station/test/fixtures/teardown.ts
 edge	session	packages/session/src/pi-steer.ts	apps	apps/station/src/http.ts
@@ -1626,15 +1624,8 @@ edge	session	packages/session/src/task/manager.ts	gostd	packages/pf-core/src/gos
 edge	session	packages/session/src/task/store.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	session	packages/session/src/task/task.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	session	packages/session/test/access/loader.test.ts	workflow	packages/pf-core/src/workflow/index.ts
-edge	session	packages/session/test/claude-account.test.ts	apps	apps/station/src/station.ts
-edge	session	packages/session/test/claude-account.test.ts	apps	apps/station/test/fixtures/teardown.ts
-edge	session	packages/session/test/claude-background.test.ts	apps	apps/station/src/station.ts
 edge	session	packages/session/test/frame/xval.test.ts	execution	packages/pf-engine/test/frozengo.ts
 edge	session	packages/session/test/harness-instructions.test.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/test/harness-instructions.test.ts	apps	apps/station/src/station.ts
-edge	session	packages/session/test/harness-options.test.ts	apps	apps/station/src/station.ts
-edge	session	packages/session/test/harnesses.test.ts	apps	apps/station/src/station.ts
-edge	session	packages/session/test/harnesses.test.ts	apps	apps/station/test/fixtures/owner-node.ts
 edge	session	packages/session/test/observe/backpressure.test.ts	execution	packages/execution/src/gitops/index.ts
 edge	session	packages/session/test/observe/events-xval.test.ts	execution	packages/execution/src/gitops/index.ts
 edge	session	packages/session/test/observe/fake.ts	execution	packages/execution/src/gitops/index.ts
@@ -1645,8 +1636,6 @@ edge	session	packages/session/test/observe/terminal_boundary_repro.test.ts	execu
 edge	session	packages/session/test/observe/terminal_boundary_repro.test.ts	execution	packages/execution/src/gitops/index.ts
 edge	session	packages/session/test/observe/w391_push_failed_facts.test.ts	execution	packages/execution/src/gitops/index.ts
 edge	session	packages/session/test/observe/xvalkit.ts	execution	packages/pf-engine/test/frozengo.ts
-edge	session	packages/session/test/pi-steer.test.ts	apps	apps/station/src/station.ts
-edge	session	packages/session/test/pi-worktree.test.ts	apps	apps/station/src/station.ts
 edge	session	packages/session/test/pi-worktree.test.ts	apps	apps/station/test/fixtures/teardown.ts
 edge	session	packages/session/test/picompat/parity.test.ts	execution	packages/pf-engine/test/frozengo.ts
 edge	session	packages/session/test/runtime-proc/helpers.ts	gostd	packages/pf-core/src/gostd/index.ts
@@ -1660,7 +1649,6 @@ edge	session	packages/session/test/runtime-spawn/subagents.test.ts	execution	pac
 edge	session	packages/session/test/runtime-spawn/subagents.test.ts	execution	packages/pf-engine/src/runtime/core/index.ts
 edge	session	packages/session/test/runtime-spawn/subagents.test.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	session	packages/session/test/session-commands.test.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/test/session-commands.test.ts	apps	apps/station/src/station.ts
 edge	session	packages/session/test/sessionjsonl/sessionjsonl-xval.test.ts	execution	packages/pf-engine/test/stepcall/xvalkit.ts
 edge	session	packages/session/test/sessionjsonl/sessionjsonl-xval.test.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	session	packages/session/test/sessionjsonl/sessionjsonl.test.ts	gostd	packages/pf-core/src/gostd/index.ts
@@ -1999,18 +1987,11 @@ http	packages/memory/test/host-memory.test.ts	node:http
 http	packages/pf-station/test/engine/w72.test.ts	node:http
 http	packages/session/src/adapters/claude.native.test.ts	node:http
 http	packages/session/src/adapters/pi.native.test.ts	node:http
-http	packages/session/src/pi-extensions/test/native-isolation.test.ts	node:http
 http	packages/session/src/pi-extensions/test/native-policy.test.ts	node:http
-http	packages/session/src/pi-extensions/test/native-resume-result.test.ts	node:http
 http	packages/session/src/pi-extensions/test/native-steer.test.ts	node:http
-http	packages/session/src/pi-extensions/test/native-types.test.ts	node:http
 http	packages/session/src/pi-extensions/test/native.test.ts	node:http
-http	packages/session/test/claude-account.test.ts	node:http
-http	packages/session/test/harness-options.test.ts	node:http
-http	packages/session/test/harnesses.test.ts	node:http
 http	packages/session/test/observe/terminal_auth_repro.test.ts	node:http
 http	packages/session/test/runtime-spawn/claude-access.native.test.ts	node:http
-http	packages/session/test/session-commands.test.ts	node:http
 http	packages/session/test/subagent-types.test.ts	node:http
 http	packages/session/test/workflow-author.test.ts	node:http
 http	packages/settings/test/client-state.test.ts	node:http
