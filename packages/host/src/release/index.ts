@@ -4,7 +4,7 @@
 
 import { api, decode } from '../../../contract/index.ts';
 import { AihubError, type AihubClient, type WorkItemFilter } from '@polyforge/hub';
-import { BatchAttr, KnownRedAttr, RehearsalAttr, TerminalStatuses, cutoffDecision, evaluateReleaseGate, manualChecksOf, rulingsOf, type GateNote, type GateWorkItem } from '../../../execution/src/workflow/releasegate.ts';
+import { BatchAttr, KnownRedAttr, RehearsalAttr, TerminalStatuses, cutoffDecision, evaluateReleaseGate, manualChecksOf, rulingsOf, type GateNote, type GateWorkItem } from '@polyforge/contract/host';
 import { releasePlanOf, type GateResult, type ReleasePlan } from '../../../contract/index.ts';
 
 /** The AIHub calls the release gate makes. */

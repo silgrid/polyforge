@@ -135,7 +135,7 @@ function tmp(t: { after: (fn: () => void) => void }): string {
   return d;
 }
 
-test('the kind vocabulary is the oracle\'s, less the cut kinds (TS-SPLIT §9.1 E-3; the reload pair, dev.30 D5)', TIMEOUT, () => {
+test('event kinds match the oracle except for the retired kinds', TIMEOUT, () => {
   const [a] = runGo([{ op: 'kinds' }]);
   const oracle = new Set<string>(a!.kinds);
   const ts = new Set(

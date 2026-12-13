@@ -8,7 +8,7 @@
 import { readFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeAsync, PfError, errorText } from '@polyforge/kernel';
-import { isNotExist, parseRFC3339Nano } from '@polyforge/pf-core/gostd';
+import { instantNanos } from '../record-time.ts';
 import { decode, marshal } from '../../../contract/index.ts';
 import { RetentionAgeMs, RetentionMaxEntries, Task } from './task.ts';
 
@@ -20,7 +20,7 @@ const zeroTimeNs = -62135596800n * 1_000_000_000n;
 
 /** A record's created_at as Unix nanoseconds (Go compares time.Time instants, never the text). */
 export function createdNs(t: Task): bigint {
-  return (t.created_at ? parseRFC3339Nano(t.created_at) : null) ?? zeroTimeNs;
+  return (t.created_at ? instantNanos(t.created_at) : null) ?? zeroTimeNs;
 }
 
 /** Go Store: the task report store. */
@@ -63,7 +63,7 @@ export class Store {
     try {
       raw = await readFile(this.#path(id), 'utf8');
     } catch (err) {
-      if (isNotExist(err)) return null;
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
       throw err;
     }
     try {
@@ -79,7 +79,7 @@ export class Store {
     try {
       ents = await readdir(this.#dir, { withFileTypes: true });
     } catch (err) {
-      if (isNotExist(err)) return [];
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
       throw err;
     }
     // Go's os.ReadDir answers the entries sorted by name
@@ -114,7 +114,7 @@ export class Store {
       try {
         await rm(this.#path(t.id));
       } catch (err) {
-        if (!isNotExist(err)) throw err;
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
       }
       removed++;
     }

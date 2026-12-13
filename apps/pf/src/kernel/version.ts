@@ -8,13 +8,8 @@ import { marshal, go, cli as cliTypes } from '../../../../packages/contract/inde
 import { ContractVersion, MinContractVersion } from '@polyforge/pf-core/workflow';
 import type { Verb } from './command.ts';
 
-declare const __PF_VERSION__: string | undefined;
-declare const __PF_COMMIT__: string | undefined;
-
-/** The build version string ("dev" when not stamped). */
-export const version: string = typeof __PF_VERSION__ === 'string' && __PF_VERSION__ !== '' ? __PF_VERSION__ : 'dev';
-/** The source commit of a development-channel build ("" on a release build). */
-export const commit: string = typeof __PF_COMMIT__ === 'string' ? __PF_COMMIT__ : '';
+import { version, commit } from '@polyforge/host';
+export { version, commit };
 /** protocol.Capabilities (internal/common/protocol/protocol.go:172): the capability list `pf --json version` reports. */
 export const capabilities: readonly string[] = ['cells-v1', 'config-host-cell-v1'];
 

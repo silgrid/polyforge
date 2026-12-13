@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { laneDirs, load as loadLane, SharedDir, splitFrontmatter, WorkflowFile, type Lane } from '@polyforge/pf-core/workflow';
-import { acceptanceCriteria } from '../../../execution/src/index.ts';
+import { acceptanceCriteria } from '@polyforge/contract/host';
 import { writeLane } from '../driver-state/helpers.ts';
 import * as simulate from '../../src/simulate/index.ts';
 

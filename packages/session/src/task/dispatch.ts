@@ -13,10 +13,9 @@ import {
   EnvNodeCompileCache, claudeIsolationArgs, claudeIsolationEnv, claudeToolArgs, readClaudeSettingsEnv, startHarness,
   withEnv, type Derivation, type HarnessCmd,
 } from '../runtime/spawn/index.ts';
-import type { TokenIssuer } from '../../../pf-engine/src/seams/token.ts';
 import { contextUsage, newContextReader } from '../sessionjsonl/index.ts';
 import { Link, fillDefaults, judgeTask, silenceFor, type Cause, type Defaults, type StepDead } from '../supervise/index.ts';
-import { EnvTaskToken } from '../../../identity/src/index.ts';
+import { EnvTaskToken, type TokenIssuer } from '@polyforge/identity';
 
 /** Go's harness names (common/harness). */
 const harnessClaude = 'claude';

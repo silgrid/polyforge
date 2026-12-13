@@ -15,13 +15,16 @@ import type { RawJSON } from '../../kernel/op.ts';
 import { finishAs } from '../../render/index.ts';
 import {
   cutoffMilestone, fileAnalysisAnswer, fileAnalysisConfirm, fileAnalysisRedo, fileComment, fileDepAdd, fileDepList,
-  fileDepRm, fileEdit, fileShow, followupUsage, reasonErr, releaseUsage, runCreate, runFollowup, runNote, runRelease,
-  scheduleAnalysisNotice,
+  fileDepRm, fileEdit, fileShow, reasonErr,
 } from '@polyforge/workitem';
+import { runCreate, scheduleAnalysisNotice } from './create.ts';
+import { runNote } from './note.ts';
+import { releaseUsage, runRelease } from './release.ts';
+import { followupUsage, runFollowup } from './followup.ts';
 import { readStdin, readValueOrStdin } from '../../shared/input.ts';
 import { displayName } from '../../shared/wi.ts';
 import { DepsView, renderComment, renderDeps, renderEvents, renderWIDetail } from './render.ts';
-import { decodeLoose } from '../exec/shared.ts';
+import { decodeLoose } from '../../shared/response.ts';
 
 /** `pf help file` (Go cmdFile.Usage, byte for byte). */
 export const fileUsage =

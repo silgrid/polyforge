@@ -136,7 +136,7 @@ writeFileSync(process.env.ESC_PID, String(esc.pid));
 setInterval(() => {}, 1000);
 `;
 
-test('G3: kill -9 the station, the reap collects the setsid step tree and the escapee', { timeout: 60_000 }, () => owning(async (o) => {
+test('after station SIGKILL the reap collects the setsid step tree and the escapee', { timeout: 60_000 }, () => owning(async (o) => {
   const wi = runMarker('wi_g3');
   const daemonID = runMarker('daemon-g3');
   o.marker(wi, daemonID);

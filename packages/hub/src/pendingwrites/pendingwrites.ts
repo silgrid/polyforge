@@ -37,7 +37,7 @@ import {
   ExecDone, ExecDropped, ExecFailed, HubAttrs, HubFile, HubWrapAttrs, KindExec, KindResult, OutcomeOK, VerbHubPrefix,
   append, executions, pendingOps, read, resolveRefs, type AppendOptions, type Line, type Op,
 } from '../../../pf-engine/src/stepcall/index.ts';
-import { goQuote } from '@polyforge/pf-core/gostd';
+import { diagnosticString } from '@polyforge/kernel';
 import { errorText } from '@polyforge/kernel';
 
 /** Makes the writes: the station's aihub binding. Each write is idempotent on the hub's side, as the replay relies on. */
@@ -237,7 +237,7 @@ async function write(signal: AbortSignal | null, sink: Sink, op: Op, refs: Reado
     case HubWrapAttrs:
       return ''; // merged by the wrap (wrapAttrs), not written now
   }
-  throw new Error(`no hub write ${goQuote(resolved.verb)}`);
+  throw new Error(`no hub write ${diagnosticString(resolved.verb)}`);
 }
 
 /** The wrap attrs the capsule's executed writes carry, by name; a later write of a name replaces an earlier one. */

@@ -20,7 +20,7 @@ import { GoRawJSON } from '../../../../../packages/kernel/src/index.ts';
 import { api, cli as cliT, decode, ERROR_CODES, go, marshal, protocol, wistatus, type GoType } from '../../../../../packages/contract/index.ts';
 import { asPfError, errorText, PfError, WrappedError } from '@polyforge/kernel';
 import { requiresAcceptance } from '@polyforge/pf-core/workflow';
-import { hasAcceptance } from '../../../../../packages/execution/src/index.ts';
+import { hasAcceptance } from '@polyforge/contract/host';
 import { hasAnalysis } from '../../../../../packages/contract/index.ts';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
@@ -29,12 +29,12 @@ import { goQuote, trimSpace, parseInt as goParseInt } from '@polyforge/pf-core/g
 import type { EngineTransport, Op, OpContext, RawJSON } from '../../kernel/op.ts';
 import { stepModeNote } from '../../kernel/stepctx.ts';
 import { finish, finishAs, finishLine, finishOrRaw, printJSON } from '../../render/index.ts';
-import * as d from './daemon.ts';
+import * as d from '../../transport/daemon.ts';
 import { envsUsage, opsEnvs } from './envs.ts';
 import { renderStatus } from './render.ts';
 import { laneOf } from '../../shared/lanes.ts';
 import { displayName, waitingSplit, waitingText } from '../../shared/wi.ts';
-import { closeName, decodeLoose, objectOf, stringField, text } from './shared.ts';
+import { closeName, decodeLoose, objectOf, stringField, text } from '../../shared/response.ts';
 
 const str = (fs: FlagSet, name: string): string => fs.lookup(name)!.value.string();
 const flagOn = (fs: FlagSet, name: string): boolean => fs.lookup(name)!.value.string() === 'true';

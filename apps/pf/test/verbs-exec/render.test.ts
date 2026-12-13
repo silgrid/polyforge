@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runPf } from '../kernel/helpers.ts';
 import { renderStatus } from '../../src/verbs/exec/index.ts';
-import { formatRFC3339, sortStrings } from '../../src/verbs/exec/shared.ts';
+import { formatRFC3339, sortStrings } from '../../src/shared/response.ts';
 
 class Sink {
   chunks: Buffer[] = [];
@@ -93,7 +93,7 @@ test('task show: created/ended in RFC 3339 (no fraction, Z for a zero offset), w
   }
 });
 
-test('task show: a stuck attempt reads stuck:, a transient one failed: (G9FIX)', { timeout: 20_000 }, async () => {
+test('task show: a stuck attempt reads stuck:, a transient one failed:', { timeout: 20_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'c5-show-'));
   const st = await station(dir, {
     'GET /profiles': '{"profiles":[],"index":[]}',
@@ -115,7 +115,7 @@ test('task show: a stuck attempt reads stuck:, a transient one failed: (G9FIX)',
   }
 });
 
-test('renderStatus: CANDIDATE, RETRY, VERIFY and ORIGIN appear only while some job has one; display name, reload and tasks lines; no model-health line (dev.30 D6)', { timeout: 10_000 }, () => {
+test('renderStatus: CANDIDATE, RETRY, VERIFY and ORIGIN appear only while some job has one; display name, reload and tasks lines; no model-health line', { timeout: 10_000 }, () => {
   const w = new Sink();
   renderStatus(w, {
     machine_id: 'm1', display_name: 'box', auto: true, workspaces: ['/b', '/a'], queue: { pending: 0, running: 2, max_concurrent: 4 },

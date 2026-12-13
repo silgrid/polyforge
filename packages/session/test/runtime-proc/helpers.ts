@@ -7,7 +7,7 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { formatRFC3339NanoUTC } from '@polyforge/pf-core/gostd';
+import { formatTime } from '@polyforge/contract/host';
 import { procStat } from '../../src/runtime/proc/procinfo_linux.ts';
 import { scanEnvMarker } from '../../src/runtime/proc/cleanup.ts';
 
@@ -18,7 +18,7 @@ export function runMarker(base: string): string {
 
 /** time.Now().UTC().Format(time.RFC3339Nano) at millisecond precision. */
 export function nowStamp(): string {
-  return formatRFC3339NanoUTC(BigInt(Date.now()) * 1_000_000n);
+  return formatTime(new Date());
 }
 
 /** The processes one test owns, and its teardown. */

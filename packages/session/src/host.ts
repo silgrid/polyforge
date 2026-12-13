@@ -5,7 +5,7 @@ import { allowAll, compileClaudeSession, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
 import { DeliveryRefused } from './adapters/types.ts';
 import type { AccessCapability, Adapter, ImageAttachment, Runtime } from './adapters/types.ts';
-import { authorizedCwd } from '../../settings/src/config.ts';
+import { authorizedCwd } from '@polyforge/settings/service';
 import { toolImages } from './history-images.ts';
 import { HttpError, record, refused } from '../../../apps/station/src/http.ts';
 import type { Data } from '../../../apps/station/src/http.ts';

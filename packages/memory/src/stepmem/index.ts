@@ -2,7 +2,7 @@
 // The regular expressions are RE2's: ASCII classes and an ASCII \b, which JavaScript's non-unicode mode matches
 // the same way; the title is trimmed and quoted the Go way (strings.TrimSpace, %q).
 
-import { goQuote, trimSpace } from '../../../pf-core/src/gostd/text.ts';
+import { diagnosticString } from '@polyforge/kernel';
 
 /** the only type a step writes */
 export const WrapType = 'experience.wrap';
@@ -15,18 +15,18 @@ const tagRe = /^[A-Za-z0-9._-]{1,64}$/;
 
 /** Check answers why a step memory is refused ("" = fine). */
 export function check(memType: string, title: string, tags: readonly string[] | null, body: string): string {
-  title = trimSpace(title);
+  title = title.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
   const tagList = tags ?? [];
-  if (memType !== WrapType) return `a workflow step writes only its ${WrapType} summary (got type ${goQuote(memType)})`;
+  if (memType !== WrapType) return `a workflow step writes only its ${WrapType} summary (got type ${diagnosticString(memType)})`;
   if (title === '') return 'a title is required';
   if (title.includes('\r') || title.includes('\n')) return 'the title must be one line';
   if (runeCount(title) > TitleRunes) return `the title exceeds ${TitleRunes} characters`;
-  if (trimSpace(body) === '') return 'the body is empty';
+  if (!/\P{White_Space}/u.test(body)) return 'the body is empty';
   const bodyBytes = Buffer.byteLength(body, 'utf8');
   if (bodyBytes > BodyMax) return `the body is ${bodyBytes} bytes (at most ${BodyMax})`;
   if (tagList.length > MaxTags) return `more than ${MaxTags} tags`;
   for (const t of tagList) {
-    if (!tagRe.test(t)) return `tag ${goQuote(t)} is not a plain name`;
+    if (!tagRe.test(t)) return `tag ${diagnosticString(t)} is not a plain name`;
   }
   return secretValueDefect(title + '\n' + body);
 }

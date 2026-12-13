@@ -1,3 +1,4 @@
+import { workCalls } from '../../src/shared/work.ts';
 // file.test.ts — `pf file` paths the cli-unit replay cannot drive
 // (polyforge#286 dev.29 C1): the replay feeds every run an empty stdin, so
 // --stdin, `-` and `@file` operands, and the ops called without a
@@ -13,7 +14,8 @@ import { join } from 'node:path';
 import { go, marshal } from '../../../../packages/contract/index.ts';
 import type { OpContext } from '../../src/kernel/index.ts';
 import { newProxyClient, udsTransport } from '../../src/transport/index.ts';
-import { analysisEnqueue, attrsFromFlags, fileShow } from '@polyforge/workitem';
+import { analysisEnqueue, fileShow } from '@polyforge/workitem';
+import { attrsFromFlags } from '../../src/verbs/file/create.ts';
 import { cannedWI, noIndex, runPf, scratch, startStation, writeDevelopLane, type Seen } from './helpers.ts';
 
 const hint = 'file create: bundle steps: develop = build -> review -> sync -> verification -> publish -> merge; every acceptance criterion must name the step that carries it, written as <criterion> — carried by <step id>\n';
@@ -172,7 +174,7 @@ test('ops: called with an OpContext alone (the station’s direct call) — the 
   const st = await startStation(sc.dir, { 'GET /aihub/api/v1/work-items/pf%231': { status: 200, body } });
   try {
     const ctx = (socket: string): OpContext => ({
-      hub: newProxyClient(socket, ''), engine: udsTransport({ socket }), profile: '', identity: { user: '', step: '', task: '' },
+      hub: newProxyClient(socket, ''), engine: udsTransport({ socket }), ...workCalls, profile: '', identity: { user: '', step: '', task: '' },
       env: {}, cwd: sc.dir, now: () => new Date(),
     });
     const r = await fileShow(ctx(st.socket), { ref: 'pf#1', deps: false });

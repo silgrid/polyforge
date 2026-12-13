@@ -1,5 +1,6 @@
 import { compareReleaseVersions, parseReleasePayloadVersion } from '../../../../packages/contract/src/index.ts';
-import { channelOf, channelsFrom, channelUrl, newestOnChannels, webFetch, type Channel } from './channel.ts';
+import { channelsFrom } from '@polyforge/contract';
+import { channelOf, channelUrl, newestOnChannels, webFetch, type Channel } from './channel.ts';
 
 export type NativeHostSelection = Readonly<{ version: string; platform: 'linux/amd64' | 'linux/arm64'; minClient: string }>;
 type Platform = NativeHostSelection['platform'] | 'darwin/arm64';

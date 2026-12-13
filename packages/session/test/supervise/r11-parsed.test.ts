@@ -74,7 +74,7 @@ const rpcStreams = readdirSync(testdata)
   .filter((n) => n.endsWith('.jsonl') && n !== 'pi-session-replay.jsonl')
   .sort();
 
-test('R11 fixture set: five RPC streams and the session replay', { timeout: 10_000 }, () => {
+test('fixture set: five RPC streams and the session replay', { timeout: 10_000 }, () => {
   assert.deepEqual(rpcStreams, [
     'claude-real-agent-call.jsonl',
     'claude-stream-replay.jsonl',

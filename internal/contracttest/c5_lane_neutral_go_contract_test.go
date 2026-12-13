@@ -35,6 +35,7 @@ var c5IntegratRoots = []string{
 	"packages/pf-station/src",
 	"packages/pf-engine/src",
 	"packages/execution/src",
+	"packages/contract/src/contract/releasegate.ts",
 	"apps/pf/src",
 	"packages/pf-core/src",
 	"packages/settings/src",
@@ -59,7 +60,7 @@ var c5IntegratAllowed = map[string][]c5Allowed{
 	"packages/workspace/src/config/wsyaml.ts": {
 		{"IntegrateKey|IntegrateRemovedHint|`integrate:`", "the removed root `integrate:` section of .polyforge.yaml: refused whole with its rewrite hint, which names the section and how a batch is filed now"},
 	},
-	"packages/execution/src/workflow/releasegate.ts": {
+	"packages/contract/src/contract/releasegate.ts": {
 		{`export const BatchAttr = 'integration_batch'`, "the hub attrs key a batch's record lives under: the release gate reads the record by its data-format name (written by the batch lane's close), never by the lane"},
 		{`export const LandingRecordAttr = 'integration'`, "the hub attrs key a ticket's landing record lives under (written by the merge step's wrap-attrs): the release gate reads it by its data-format name to know the ticket landed"},
 	},

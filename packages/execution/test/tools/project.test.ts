@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { commit, save, world } from './world.ts';
-import type { GateWorkItem } from '@polyforge/execution';
+import type { GateWorkItem } from '@polyforge/contract/host';
 
 const header: import('@polyforge/contract').LaneHeader = { format: 1, summary: 'Project', lane: 'project', steps: [{ id: 'finish', run: 'session', brief: 'step.md' }] };
 test('project operations distinguish active reds, settlement and the latest finished batch', async t => {

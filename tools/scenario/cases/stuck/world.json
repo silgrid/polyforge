@@ -1,0 +1,20 @@
+{
+  "lane": "t-linear",
+  "plan": {
+    "step_defaults": {
+      "a": {},
+      "b": {
+        "run": [
+          "cd repos/project && pf step run --label b -- ./check",
+          "printf '%s\\n' 'ok' > report && pf step handoff --status done --body @report"
+        ]
+      },
+      "c": {
+        "run": [
+          "cd repos/project && pf step run --label c -- ./check",
+          "printf '%s\\n' 'ok' > report && pf step handoff --status done --body @report"
+        ]
+      }
+    }
+  }
+}

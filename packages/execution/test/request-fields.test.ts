@@ -15,6 +15,7 @@ test('step fields reject the first invalid occurrence and retain integer precisi
   assert.throws(() => recall('{"limit":3e3}'), /cannot unmarshal number 3e3 into Go value of kind int/);
   assert.deepEqual(recall('{"tags":["a"],"tags":[null]}'), { tags: ['a'] });
   assert.throws(() => recall('{"\u0085":1}'), /unknown field "\\u0085"/);
+  assert.throws(() => recall('{"\ufdcb\u{1fae9}":1}'), /unknown field "\\ufdcb\\U0001fae9"/);
 });
 
 test('analysis input ignores extra keys but names malformed fields', () => {

@@ -117,7 +117,7 @@ test('TestJudgeRuleTable/rule 2 model_hung: waiting, no output for X', { timeout
   assert.equal(v?.evidence, 'waiting for the model for 11m0s with no output (bound 10m0s)');
 });
 
-test('TestJudgeRuleTable/rule 3 tool_hung only past Y; a long tool within Y survives (#83)', { timeout: 5_000 }, () => {
+test('tool_hung only past Y; a long tool within Y survives', { timeout: 5_000 }, () => {
   const c = new FixClock(unix(1000));
   const tr = newTrackerAt(c, th);
   tr.waitingModel();

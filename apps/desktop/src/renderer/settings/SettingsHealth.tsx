@@ -11,8 +11,8 @@ import { ErrorDetail } from '@polyforge/ui/kit/components';
 import { navPage } from './nav.tsx';
 import { healthCall } from './health-client.ts';
 import type { HealthRun } from './health-client.ts';
-import { healthCounts, healthRows, healthSections, healthStatusText, phoneRows } from './health-rows.ts';
-import type { HealthAction, HealthPart, HealthRow, HealthStatus } from './health-rows.ts';
+import { healthCounts, healthRows, healthSections, healthStatusText, phoneRows } from './health-view.ts';
+import type { HealthAction, HealthPart, HealthRow, HealthStatus } from './health-view.ts';
 import type { SettingsCell, SettingsPage, SettingsTarget } from '@polyforge/ui/kit/state';
 import { Button, Empty, failureDetail, Icon, PageHead, ReadState, Section, StatusBadge } from '@polyforge/ui/kit/components';
 import type { BadgeTone } from '@polyforge/ui/kit/components';
@@ -22,7 +22,7 @@ import { useReadAgain } from '@polyforge/ui/kit/browser';
 /*
  * 设置 › 主机 › 健康检查: 「开始检查」 has the shown host run `pf --json doctor`, read its services, Tailscale, download
  * origins, disks and umask (GET/POST /api/host/health, packages/host/src/host-health.ts), and in the Linux app its own
- * computer's AppArmor state (polyforgeClient.linuxSandbox). health-rows.ts makes the rows; the page shows them in 2
+ * computer's AppArmor state (polyforgeClient.linuxSandbox). health-view.ts makes the rows; the page shows them in 2
  * blocks, 主机 and 工作空间, a block with something to do open, its 正常 and 未检查 rows folded to one line each. A row
  * says one sentence with its fix — a page to open or a command to copy — doctor's words under 「原文」, a row of tools one
  * part each with its own fix. A phone lists only 需要处理 and 提醒 with the pages to go to. The page never checks on its

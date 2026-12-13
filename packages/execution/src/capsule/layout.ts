@@ -8,17 +8,15 @@
 // same name for @polyforge/contract/host's marshal/decode, field order
 // and omitempty as Go declares them (conformance/tables/capsule-vectors.json).
 
+export { CapsuleJSON, DirArtifacts, DirRepos, CapsuleIdentity as Identity } from '@polyforge/contract/host';
 import { go, type GoType } from '../../../contract/index.ts';
 
 // Capsule directory layout (relative to the capsule root).
-export const DirArtifacts = 'artifacts';
 export const DirDownloads = 'artifacts/downloads';
 export const DirLogs = 'logs';
-export const DirRepos = 'repos';
 export const DirRuntimeState = 'runtime-state';
 export const DirSession = 'session';
 export const DirWorkflows = 'workflows';
-export const CapsuleJSON = 'capsule.json';
 export const WorkItemJSON = 'runtime-state/work-item.json';
 export const ExecutionJSON = 'runtime-state/execution.json';
 /** The claim-time memory snapshot rendered into every step prompt. */
@@ -71,25 +69,6 @@ export const MaxTaskBlobBytes = 100 << 20;
 
 /** An int / int64 field's value (a bigint only outside the safe range). */
 export type GoInt = number | bigint;
-
-/** capsule.json. */
-export interface Identity {
-  work_item_id?: string;
-  capsule_id?: string;
-  project?: string;
-  bundle_name?: string;
-  /** repo name → the SHA checked out at the latest materialization */
-  repos?: Record<string, string> | null;
-  created_at?: string;
-}
-export const Identity: GoType<Identity> = go.struct('capsule.Identity', () => [
-  go.field('work_item_id', go.string),
-  go.field('capsule_id', go.string),
-  go.field('project', go.string),
-  go.field('bundle_name', go.string),
-  go.field('repos', go.map(go.string)),
-  go.field('created_at', go.string),
-]);
 
 /** runtime-state/work-item.json: the claim answer's task definition. */
 export interface WorkItemDoc {

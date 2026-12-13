@@ -1,3 +1,4 @@
+import { workCalls } from '../../src/shared/work.ts';
 // go-repro.test.ts — the Go tests of the config verbs that drive functions rather than recorded pf runs,
 // ported by name (polyforge#286 dev.29 C4; B2 handoff §6: config_cas 11, verbs_config 9, verbs_cell 5 → op
 // level). The goldens of the others replay in golden.test.ts. Not ported, with why:
@@ -232,7 +233,7 @@ test('TestConfigValidateWholeHostSet', T, async () => {
 
 function opCtx(env: Record<string, string>, sock: string): OpContext {
   return {
-    hub: {} as AihubClient, engine: udsTransport({ socket: sock }), profile: '', identity: { user: '', step: '', task: '' },
+    hub: {} as AihubClient, engine: udsTransport({ socket: sock }), ...workCalls, profile: '', identity: { user: '', step: '', task: '' },
     env, cwd: '/', now: () => new Date(),
   };
 }

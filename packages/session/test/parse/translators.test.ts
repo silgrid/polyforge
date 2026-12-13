@@ -80,7 +80,7 @@ test('TestClaudeHeartbeatNeverExtendsATool (parse half: a heartbeat is life, nev
   }
 });
 
-test('TestClaudeHeartbeatNeverExtendsATool (whole, with D3c\'s Tracker): 31 minutes of heartbeats are tool_hung', opts, () => {
+test('Claude heartbeats do not extend a tool: 31 minutes of heartbeats are tool_hung', opts, () => {
   const Y = 30 * 60_000;
   for (const tool of ['Bash', 'Agent']) {
     let now = new Date(1_000_000);
@@ -155,7 +155,7 @@ test('TestClaudeCanonicalError', opts, () => {
   assert.equal(claudeCanonicalError('', 0, '', ''), 'claude-code error');
 });
 
-test('D7: every phrase class and the 400-byte message bound, byte for byte', opts, () => {
+test('canonical errors match every phrase class and the 400-byte message bound byte for byte', opts, () => {
   const cases: [Parameters<typeof claudeCanonicalError>, string][] = [
     [['rate_limit', 0, '', 'm'], 'claude-code rate limit (429): m'],
     [['', 429, '', ''], 'claude-code rate limit (429) (HTTP 429)'],

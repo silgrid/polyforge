@@ -12,7 +12,8 @@ import { GoRawJSON } from '../../../../packages/kernel/src/index.ts';
 import { api, decode, go, marshal } from '../../../../packages/contract/index.ts';
 import { asPfError, PfError } from '@polyforge/kernel';
 import type { EngineTransport, RawJSON } from '../kernel/op.ts';
-import { goQuote, trimSpace } from '@polyforge/pf-core/gostd';
+import { client } from '@polyforge/contract';
+import { goQuote, GoValues, pathEscape, trimSpace } from '@polyforge/pf-core/gostd';
 
 import { DialError, udsExchange } from './uds.ts';
 
@@ -107,6 +108,11 @@ export function udsTransport(opts: UdsOptions): EngineTransport {
   };
 }
 
+/** The socket uses path-segment escaping, including literal plus signs and escaped parentheses. */
+export function stationClient(engine: EngineTransport) {
+  return client(({ method, path, body, signal }) => callEngine(engine, method, path, { body, signal }), pathEscape);
+}
+
 /** callEngine's options (Go: do's query, body, header). */
 export interface CallOptions {
   /** the encoded query, without "?" ("" = none) */
@@ -193,11 +199,17 @@ export function udsHubTransport(opts: { socket: string; token?: string; refusal?
  * the token; refusal (the resolver's answer) refuses every call before any
  * dial; 120 s timeout.
  */
-export function newProxyClient(socket: string, profile: string, opts: { token?: string; refusal?: Error | null } = {}): AihubClient {
+export function newProxyClient(socket: string, profile: string, opts: { token?: string; refusal?: Error | null; timeoutMs?: number } = {}): AihubClient {
   return new AihubClient(proxyBase, '', {
     header: profile !== '' ? { 'X-PF-Profile': profile } : undefined,
-    timeoutMs: ENGINE_TIMEOUT_MS,
+    timeoutMs: opts.timeoutMs ?? ENGINE_TIMEOUT_MS,
     transport: udsHubTransport({ socket, token: opts.token, refusal: opts.refusal }),
   });
 }
 
+
+export function watchQuery(fields: Record<string, string>): string {
+  const query = new GoValues();
+  for (const [key, value] of Object.entries(fields)) query.set(key, value);
+  return query.encode();
+}

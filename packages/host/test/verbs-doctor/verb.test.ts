@@ -11,6 +11,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { healthChecks } from '@polyforge/contract';
 import { reloadCheck, zeroStatus, type DoctorRun } from '../../src/verbs/doctor/ladder.ts';
 import { seams } from '../../src/verbs/doctor/seams.ts';
 import { deadSocket, doctorJSON, fakeStation, find, machine, readyQueueHub, runPf, statusDoc, Temps, writeLane } from './helpers.ts';
@@ -51,6 +52,7 @@ test('TestDoctorHealthyMachineAllPassExit0', T, async () => {
   writeFileSync(join(ws, '.polyforge.yaml'), 'steps:\n  polyforge:\n    default: { models: [pi:prov/model-a] }\n');
   writeFileSync(join(m.home, '.gitconfig'), '[user]\n\tname = Station\n\temail = station@example.com\n');
   const r = await doctorJSON(m.env);
+  assert.deepEqual(r.doc.checks.map(c => c.name), healthChecks.doctor.map(c => c.name));
   for (const c of r.doc.checks) {
     if (c.name === 'disk watermark' && c.status === 'warn' && c.detail.includes('above the 70% watermark')) continue; // the host's own filesystem
     assert.equal(c.status, 'pass', `${c.name}: ${c.detail}`);

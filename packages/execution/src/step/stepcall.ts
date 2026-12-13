@@ -19,7 +19,8 @@
 // scoped to the calling step's project.
 
 import * as capsule from '../capsule/index.ts';
-import { quoted, rawMembers, stepInput, trimSpace } from '../request.ts';
+import { diagnosticString as quoted } from '@polyforge/kernel';
+import { rawMembers, stepInput, trimSpace } from '../request.ts';
 import { hubFields } from './hub-data.ts';
 import { byteText, GoRawJSON } from '@polyforge/kernel';
 import { ERROR_CODES, encodeDocument, OrderedObject, parseOrdered } from '@polyforge/contract/host';

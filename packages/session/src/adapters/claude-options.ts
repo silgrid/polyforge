@@ -2,7 +2,7 @@ import { attachClaude } from '../frame/index.ts';
 import { openClaude } from '../driver.ts';
 import { claudeCommands, claudeEfforts, label, modelRef, sessionCommands } from '../../../contract/src/index.ts';
 import type { Catalog, CatalogModel, HarnessPicks, SessionCommand } from '../../../contract/src/index.ts';
-import { record } from '../../../../apps/station/src/http.ts';
+import { object as record } from '@polyforge/contract';
 
 export function claudeOptionArgs(requested: HarnessPicks | undefined): string[] {
   return [...(requested?.model ? ['--model', requested.model.id] : []),

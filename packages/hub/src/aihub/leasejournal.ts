@@ -9,12 +9,24 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { decode, go, marshalIndent } from '../../../contract/index.ts';
+import { compact, indent, OrderedObject, parseOrdered } from '@polyforge/contract/host';
 import { WrappedError } from '@polyforge/kernel';
-import { goDecodeUTF8, trimSpace } from '../../../pf-core/src/gostd/text.ts';
-import { LeaseJournalEntry } from './types.ts';
+import { responseText } from './target.ts';
+import type { LeaseJournalEntry } from './types.ts';
 
-const Entries = go.slice(LeaseJournalEntry);
+function readEntry(value: unknown): LeaseJournalEntry {
+  if (value === null) return {};
+  if (!(value instanceof OrderedObject)) throw new Error('expected a lease journal entry');
+  const entry: LeaseJournalEntry = {};
+  for (const [key, v] of value.entries) {
+    const name = key.toLowerCase();
+    if (name !== 'request_id' && name !== 'kind' && name !== 'key' && name !== 'work_item' && name !== 'cycle') continue;
+    if (v === null) continue;
+    if (typeof v !== 'string') throw new Error(`invalid lease journal ${name}`);
+    entry[name] = v;
+  }
+  return entry;
+}
 
 export class LeaseJournal {
   readonly path: string;
@@ -33,7 +45,7 @@ export class LeaseJournal {
 
   /** Records one request id; the same id replaces its entry. */
   add(e: LeaseJournalEntry): Promise<void> {
-    if (trimSpace(e.request_id ?? '') === '') return Promise.reject(new Error('aihubclient: lease journal entry carries no request id'));
+    if (!/\P{White_Space}/u.test(e.request_id ?? '')) return Promise.reject(new Error('aihubclient: lease journal entry carries no request id'));
     return this.#locked(async () => {
       const entries = await this.#read();
       const i = entries.findIndex((x) => (x.request_id ?? '') === e.request_id);
@@ -63,17 +75,21 @@ export class LeaseJournal {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
       throw new WrappedError('aihubclient: read lease journal: ', e);
     }
-    const text = goDecodeUTF8(raw);
-    if (trimSpace(text) === '') return [];
+    const text = responseText(raw);
+    if (!/\P{White_Space}/u.test(text)) return [];
     try {
-      return decode(Entries, text) ?? [];
+      const rows = parseOrdered(text) ?? [];
+      if (!Array.isArray(rows)) throw new Error('expected a lease journal array');
+      return rows.map(readEntry);
     } catch (e) {
       throw new WrappedError(`aihubclient: lease journal ${this.path} is not JSON: `, e);
     }
   }
 
   async #write(entries: LeaseJournalEntry[]): Promise<void> {
-    const raw = Buffer.from(marshalIndent(Entries, entries, '', '  ') + '\n');
+    const rows = entries.map(({ request_id = '', kind = '', key = '', work_item = '', cycle }) =>
+      ({ request_id, kind, key, work_item, cycle: cycle || undefined }));
+    const raw = Buffer.from(indent(compact(JSON.stringify(rows)), '', '  ') + '\n');
     const dir = dirname(this.path);
     await mkdir(dir, { recursive: true, mode: 0o700 });
     const tmp = join(dir, `.lease-journal-${randomBytes(6).toString('hex')}`);

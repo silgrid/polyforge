@@ -93,10 +93,10 @@ export function feedbackOps(pf: Pf, cwd: string): FeedbackOps {
     async preview(at, input) {
       const options = { timeoutMs: 20_000 };
       let draft = await settled(pf.hub('feedback preview', at, (ctx, cli) =>
-        preview(ctx, cli.cfg.daemon.containerEngine, input, cli.env, cli.cwd, null), options));
+        preview(cli.previewSource(ctx), cli.cfg.daemon.containerEngine, input, cli.env, cli.cwd, null, cli.version), options));
       if (draft instanceof PfRefusal && !input.wi) {
         const unreachable = new Error(draft.detail);
-        draft = await settled(pf.local('feedback preview', { cwd: at.cwd }, cli => preview(null, '', input, cli.env, cli.cwd, unreachable), options));
+        draft = await settled(pf.local('feedback preview', { cwd: at.cwd }, cli => preview(null, '', input, cli.env, cli.cwd, unreachable, cli.version), options));
       }
       if (draft instanceof PfRefusal) throw pfHttpError(draft, '无法生成反馈预览。', { extra: { detail: draft.detail } });
       return draft;

@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { lstatSync } from 'node:fs';
 import { SkipDir, walkDir } from './gofs.ts';
 import { isNotExist, pathError, strerror } from '@polyforge/pf-core/gostd';
-import { capRows, docChDisk, fmtSize, type DoctorCheck } from './report.ts';
+import { capRows, fmtSize, type DoctorCheck } from './report.ts';
 
 /** the used share of a filesystem above which the row warns */
 export const diskWatermarkPct = 70;
@@ -78,7 +78,7 @@ export function capsuleBytes(ws: string): { size: number; unread: number } {
 
 /** Go diskCheck: the row over the existing mapped workspaces. */
 export function diskCheck(wss: readonly string[]): DoctorCheck {
-  const c: DoctorCheck = { name: docChDisk, status: 'pass', detail: '' };
+  const c: DoctorCheck = { name: 'disk watermark', status: 'pass', detail: '' };
   if (wss.length === 0) {
     c.status = 'skip';
     c.detail = 'no mapped workspace directory to measure';

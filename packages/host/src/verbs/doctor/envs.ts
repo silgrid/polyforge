@@ -11,7 +11,7 @@ import { isNotExist } from '@polyforge/pf-core/gostd';
 import { errorText } from '@polyforge/kernel';
 import { readDir } from './gofs.ts';
 import type { DoctorRun } from './ladder.ts';
-import { capRows, docChEnvs, row, type DoctorCheck, type DoctorCheckItem, type Row } from './report.ts';
+import { capRows, row, type DoctorCheck, type DoctorCheckItem, type Row } from './report.ts';
 
 export function envDeclsCheck(r: DoctorRun): Row {
   return row(envDeclsRow(r.present));
@@ -76,7 +76,7 @@ export function envDeclsRow(workspaces: readonly string[]): DoctorCheck {
       }
     }
   }
-  const c: DoctorCheck = { name: docChEnvs, status: 'pass', detail: '' };
+  const c: DoctorCheck = { name: 'environment declarations', status: 'pass', detail: '' };
   const tail = sound.length > 0 ? '; sound: ' + capRows(sound).join(', ') : '';
   if (refused.length > 0) {
     c.status = 'fail';

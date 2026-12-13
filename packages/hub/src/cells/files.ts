@@ -10,8 +10,8 @@ import { link, open, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeAsync } from '@polyforge/kernel';
 import { normalizeServer } from '../config/cellcfg.ts';
-import * as gostd from '@polyforge/pf-core/gostd';
-import { decode, go, marshal, marshalIndent, type GoType } from '../../../contract/index.ts';
+import { byteText, diagnosticString } from '@polyforge/kernel';
+import { compact, indent, OrderedObject, parseOrdered } from '@polyforge/contract/host';
 import { privateKeyFromSeed, publicKeyRaw } from '../machinesign/index.ts';
 
 /** Go identityFile: a Cell's AIHub identity domain, recorded in its state dir. */
@@ -53,19 +53,7 @@ export interface EffectiveConnection {
   pendingServer?: string;
 }
 
-const identityType: GoType<{ server: string; user?: string }> = go.struct('daemon.cellIdentity', () => [
-  go.field('server', go.string),
-  go.field('user', go.string, 'omitempty'),
-]);
-
-const effectiveType: GoType<{ api_key: string; pending_api_key?: string; reverify_held?: boolean; pending_server?: string }> = go.struct('daemon.effectiveConnection', () => [
-  go.field('api_key', go.string),
-  go.field('pending_api_key', go.string, 'omitempty'),
-  go.field('reverify_held', go.bool, 'omitempty'),
-  go.field('pending_server', go.string, 'omitempty'),
-]);
-
-const chosenRoleType: GoType<{ role: string }> = go.struct('daemon.chosenRole', () => [go.field('role', go.string)]);
+const storedText = (raw: Uint8Array) => byteText(raw).replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
 
 /** Go os.ReadFile: the bytes, or null when the file does not exist; other errors throw. */
 async function readIfExists(path: string): Promise<Buffer | null> {
@@ -77,10 +65,20 @@ async function readIfExists(path: string): Promise<Buffer | null> {
   }
 }
 
-/** Go json.Unmarshal into t: null when the bytes do not decode. */
-function decodeOrNull<T>(t: GoType<T>, raw: Uint8Array): T | null {
+function readFields(raw: Uint8Array, keys: string[]) {
+  const fields: Record<string, string> = {};
+  let held = false;
   try {
-    return decode(t, gostd.decodeGoString(raw));
+    const doc = parseOrdered(byteText(raw));
+    if (!(doc instanceof OrderedObject)) return null;
+    for (const [name, value] of doc.entries) {
+      const key = name.toLowerCase();
+      if (value === null || !keys.includes(key)) continue;
+      if (key === 'reverify_held' && typeof value === 'boolean') held = value;
+      else if (key !== 'reverify_held' && typeof value === 'string') fields[key] = value;
+      else return null;
+    }
+    return { fields, held };
   } catch {
     return null;
   }
@@ -94,15 +92,15 @@ export async function readIdentity(dir: string): Promise<HubIdentity | null> {
   } catch {
     return null;
   }
-  const id = decodeOrNull(identityType, raw);
-  if (id === null || (id.server ?? '') === '') return null;
+  const id = readFields(raw, ['server', 'user'])?.fields;
+  if (!id?.server) return null;
   return { server: id.server, user: id.user ?? '' };
 }
 
 /** Go writeIdentity: MarshalIndent("", "  ") + "\n", 0600, atomically (dir created 0755). */
 export async function writeIdentity(dir: string, id: HubIdentity): Promise<void> {
-  const text = marshalIndent(identityType, { server: id.server, user: id.user }, '', '  ') + '\n';
-  await writeAsync(join(dir, IdentityFile), gostd.encodeGoString(text), 0o600);
+  const text = indent(compact(JSON.stringify({ server: id.server, user: id.user || undefined })), '', '  ') + '\n';
+  await writeAsync(join(dir, IdentityFile), Buffer.from(text), 0o600);
 }
 
 /** Go identityMismatch: why a Cell file's server cannot take over a profile recording another identity ("" = it can). */
@@ -116,7 +114,7 @@ export async function identityMismatch(profile: string, dir: string, server: str
     return '';
   }
   if (norm === rec.server) return '';
-  const q = gostd.goQuote(profile);
+  const q = diagnosticString(profile);
   return `profile ${q} belongs to the AIHub identity ${rec.server} (recorded in ${join(dir, IdentityFile)}); a different AIHub (${norm}) is another identity domain — create a new profile with another name instead of reusing ${q} (its state and history stay with the old identity)`;
 }
 
@@ -128,20 +126,24 @@ export async function readEffective(dir: string): Promise<EffectiveConnection | 
   } catch {
     return null;
   }
-  const e = decodeOrNull(effectiveType, raw);
-  if (e === null || (e.api_key ?? '') === '') return null;
+  const doc = readFields(raw, ['api_key', 'pending_api_key', 'reverify_held', 'pending_server']);
+  if (!doc?.fields.api_key) return null;
+  const e = doc.fields;
   return {
-    apiKey: e.api_key,
+    apiKey: doc.fields.api_key,
     pendingAPIKey: e.pending_api_key ?? '',
-    ...(e.reverify_held === true && { reverifyHeld: true }),
+    ...(doc.held && { reverifyHeld: true }),
     ...((e.pending_server ?? '') !== '' && { pendingServer: e.pending_server }),
   };
 }
 
 /** Go writeEffective: json.Marshal + "\n", 0600, atomically (dir created 0755). */
 export async function writeEffective(dir: string, e: EffectiveConnection): Promise<void> {
-  const text = marshal(effectiveType, { api_key: e.apiKey, pending_api_key: e.pendingAPIKey, reverify_held: e.reverifyHeld === true, pending_server: e.pendingServer ?? '' }) + '\n';
-  await writeAsync(join(dir, EffectiveFile), gostd.encodeGoString(text), 0o600);
+  const text = compact(JSON.stringify({
+    api_key: e.apiKey, pending_api_key: e.pendingAPIKey || undefined,
+    reverify_held: e.reverifyHeld || undefined, pending_server: e.pendingServer || undefined,
+  })) + '\n';
+  await writeAsync(join(dir, EffectiveFile), Buffer.from(text), 0o600);
 }
 
 /** Go removal of the record (main.go cellConfig: a Cell file without api_key); absent is no error. */
@@ -157,11 +159,11 @@ export async function resolveDaemonID(dataDir: string, requested: string, explic
   const path = join(dataDir, DaemonIDFile);
   const raw = await readIfExists(path);
   if (raw !== null) {
-    const stored = gostd.trimSpace(gostd.decodeGoString(raw));
+    const stored = storedText(raw);
     if (stored !== '') {
       if (explicit && requested !== stored) {
         throw new Error(
-          `daemon id mismatch: ${path} records ${gostd.goQuote(stored)} but the flag/env asks for ${gostd.goQuote(requested)}; refusing to switch identity (remove the flag/env, or delete ${path} only if you really mean a new daemon)`,
+          `daemon id mismatch: ${path} records ${diagnosticString(stored)} but the flag/env asks for ${diagnosticString(requested)}; refusing to switch identity (remove the flag/env, or delete ${path} only if you really mean a new daemon)`,
         );
       }
       return stored;
@@ -169,7 +171,7 @@ export async function resolveDaemonID(dataDir: string, requested: string, explic
   }
   if (requested === '') throw new Error('daemon id is empty');
   try {
-    await writeAsync(path, gostd.encodeGoString(requested + '\n'), 0o644);
+    await writeAsync(path, Buffer.from(requested + '\n'), 0o644);
   } catch (err) {
     throw new Error(`record daemon id: ${(err as Error).message}`, { cause: err });
   }
@@ -195,7 +197,7 @@ export async function loadOrCreateMachineKey(dataDir: string): Promise<MachineKe
     throw new Error(`read machine key ${path}: ${(err as Error).message}`, { cause: err });
   }
   if (raw === null) return createMachineKey(dataDir, path, false);
-  if (gostd.trimSpace(gostd.decodeGoString(raw)) === '') return createMachineKey(dataDir, path, true);
+  if (storedText(raw) === '') return createMachineKey(dataDir, path, true);
   return parseMachineKey(path, raw);
 }
 
@@ -237,7 +239,7 @@ async function createMachineKey(dataDir: string, path: string, replaceEmpty: boo
 
 /** Go parseMachineKey. */
 function parseMachineKey(path: string, raw: Uint8Array): MachineKey {
-  const text = gostd.trimSpace(gostd.decodeGoString(raw));
+  const text = storedText(raw);
   if (!/^(?:[0-9a-fA-F]{2})*$/.test(text) || text.length !== 64) {
     throw new Error(`machine key ${path} is corrupt (want a 32-byte hex seed): fix or remove it deliberately — the daemon never regenerates an identity silently`);
   }
@@ -258,7 +260,6 @@ export async function readChosenRole(dataDir: string): Promise<string> {
   } catch {
     return '';
   }
-  const doc = decodeOrNull(chosenRoleType, raw);
-  if (doc === null || (doc.role !== 'interactive' && doc.role !== 'runner')) return '';
-  return doc.role;
+  const role = readFields(raw, ['role'])?.fields.role;
+  return role === 'interactive' || role === 'runner' ? role : '';
 }

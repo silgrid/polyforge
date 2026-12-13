@@ -12,7 +12,7 @@
 //     (the step face has its own memory reads); the user face and a step token are refused DAEMON-403.
 // A task agent holds no AIHub credential: the memory reads run on the Cell's own client.
 
-import { quoted } from '../request.ts';
+import { diagnosticString as quoted } from '@polyforge/kernel';
 import { ERROR_CODES, encodeDocument, formatTime, marshal, quote } from '@polyforge/contract/host';
 import { PfError, asPfError, errorText } from '@polyforge/kernel';
 import {

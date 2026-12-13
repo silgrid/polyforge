@@ -5,6 +5,16 @@ import { compareReleaseVersions, parseReleasePayloadVersion, parseReleaseTag } f
 
 export { compareReleaseVersions, parseReleasePayloadVersion, parseReleaseTag };
 
+export const UPDATE_CHANNELS = ['release', 'rc'] as const;
+export type UpdateChannel = typeof UPDATE_CHANNELS[number];
+export const DEFAULT_UPDATE_CHANNEL: UpdateChannel = 'rc';
+export const isUpdateChannel = (value: unknown): value is UpdateChannel => UPDATE_CHANNELS.includes(value as UpdateChannel);
+
+/** Read the selected channel first for ties, then every steadier one. */
+export function channelsFrom(name: UpdateChannel): UpdateChannel[] {
+  return UPDATE_CHANNELS.slice(0, UPDATE_CHANNELS.indexOf(name) + 1).reverse();
+}
+
 /** X.Y.Z with an optional pre-release (0.3.0-dev.26): no build metadata, no leading zeros. */
 export const releaseVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 

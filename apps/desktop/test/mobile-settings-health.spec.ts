@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/settings/SettingsHealth.tsx, apps/desktop/src/renderer/settings/health-rows.ts, apps/desktop/src/renderer/settings/settings-health.css, apps/desktop/src/renderer/settings/nav.tsx
+// carries: apps/desktop/src/renderer/settings/SettingsHealth.tsx, apps/desktop/src/renderer/settings/health-view.ts, apps/desktop/src/renderer/settings/settings-health.css, apps/desktop/src/renderer/settings/nav.tsx
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
