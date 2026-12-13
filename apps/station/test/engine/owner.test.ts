@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
@@ -14,6 +15,10 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   const root = await mkdtemp(join(tmpdir(), 'owner-answer-'));
   const config = join(root, 'cli.toml');
   const factory = join(root, 'lanes');
+  const remote = join(root, 'remote');
+  const bare = join(remote, 'wi_local.git');
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, env: { HOME: root, PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1' }, encoding: 'utf8' });
+  git('init', '--quiet', '--bare', '--initial-branch=main', bare);
   const item = { id: 'wi_local', project: 'demo', slug: 'demo#1', bundle_name: 'sample', seq: 1, status: 'ready', goal: 'test' };
   const comment = Promise.withResolvers<string>();
   const hub = await recordingHub(t, ({ uri, body }) => {
@@ -38,7 +43,7 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   await writeFile(join(factory, 'sample', 'work.md'), 'step');
   await writeFile(config, `server = "${hub.url}"\napi_key = "fixture"\n[workspace."${root}"]\nprojects = ["demo"]\n`, { mode: 0o600 });
   const launch = parseEngineArgs(['--config', config, '--workflows-dir', factory, '--data-dir', join(root, 'data'), '--socket', join(root, 'station.sock'),
-    '--machine-id', 'fixture', '--heartbeat-every', '0']);
+    '--machine-id', 'fixture', '--git-remote-base', remote, '--heartbeat-every', '0']);
   const logs: string[] = [];
   const station = production(readConfig({ PF_STATION_STATE: join(root, 'state'), PF_STATION_PASSWORD: 'fixture',
     PF_STATION_ORIGIN: 'https://host.test', PF_STATION_WORKSPACE: root }), launch,
@@ -75,4 +80,9 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   assert.equal(view.last_seq, 3);
   assert.equal(hub.seen.filter(r => r.uri.endsWith('/session-attach')).length, 1);
   assert.equal(hub.seen.filter(r => r.uri.endsWith('/comments')).length, 1);
+  const refs = git('--git-dir', bare, 'for-each-ref', '--format=%(refname)', 'refs/heads/').trim().split('\n');
+  assert.ok(refs[0], 'the local capsule remote received the run');
+  const saved = JSON.parse(git('--git-dir', bare, 'show', `${refs[0]}:run.json`));
+  assert.equal(saved.wi, item.id);
+  assert.equal(saved.seq, view.last_seq);
 });

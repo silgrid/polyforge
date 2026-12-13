@@ -45,6 +45,8 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
   const claims = laneClaims({ root, hub: client, machineID: machine, contentFactsOf,
     lanes: project => lanes(project).lanes, settings: item => freezeSettings(settings(item.project)) });
   const guard: Guard = new Guard({ root, hub, slots, bus,
+    capsule: { remoteBase: cfg.gitRemoteBase, sessionID: claims.sessionID, log,
+      history: id => sessions.store.history(id, Infinity).messages },
     stepTimeoutMs: Number(c.live.getStepTimeout()) / 1e6 || 90 * 60_000,
     landing: { client, branch: wi => (guard.get(wi).lane as Snapshot).repos[0]?.target ?? 'main' },
     pendingwrites: pendingwrites.decisionWrites(root, client),
