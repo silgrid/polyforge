@@ -1,95 +1,4 @@
-// spawn.ts — Go: internal/common/spawn/spawn.go (polyforge#286 dev.29 K0 F3). The process-derivation contract
-// shared by the runtime (station assembly) and the driver (step-process spawning).
-//
-// Mapping (K0 interface.md §1): a context.Context is the leading `signal`, a time.Duration a number of
-// milliseconds named `…Ms`, an error return a rejected Promise (or a throw for pure code); a struct the caller
-// fills has optional fields (undefined = Go's zero value), one the callee answers has required fields.
-
 import type { ExitInfo } from '../index.ts';
-import type { StepAccess } from '../access/index.ts';
-import { diagnosticString } from '@polyforge/kernel';
-import { goTrimSpace } from '../parse/gojson.ts';
-
-/** Params describes one agent derivation. */
-export interface Params {
-  workItemID?: string;
-  capsuleDir?: string;
-  /** PUBLIC fingerprint (B3), never the secret */
-  sessionHandle?: string;
-  spawnN?: number;
-  transcriptPath?: string;
-  resume?: boolean;
-  initialPrompt?: string;
-  model?: string;
-  /**
-   * The candidate's thinking effort (polyforge#176; "" = the harness's own default — no flag). The spawner maps it
-   * onto its harness's flag.
-   */
-  effort?: string;
-  /** The step harness this derivation runs on (polyforge#159; "" = pi). The runtime spawner dispatches on it. */
-  harness?: string;
-  /**
-   * The harness-native session id the station chose for this derivation (claude: the --session-id / --resume
-   * uuid; "" for pi, whose session rides transcriptPath).
-   */
-  harnessSession?: string;
-  /**
-   * The step round this derivation belongs to (EnvRound): the step's fresh entries count, so a resume, a crash
-   * re-derivation and an owner's message stay in the round and a rewind's re-entry opens the next. 0 = not stated
-   * (no variable).
-   */
-  round?: number;
-  /**
-   * The workflow step this derivation runs (EnvStep; "" = not stated, no variable). With spawnN (EnvSpawn) it is
-   * the identity the step's `pf step` calls are recorded under.
-   */
-  stepID?: string;
-  /**
-   * The lane snapshot the derivation's step runs (<capsuleDir>/workflows/<lane>; EnvLaneDir, and EnvSharedDir its
-   * shared tree beside it); "" = not stated, neither variable.
-   */
-  laneDir?: string;
-  /**
-   * The step's own supervision tool window when its lane declares one (budget.tool_minutes); 0 = none declared,
-   * the station's global window applies. A declared window is also what the claude adapter sizes the Bash tool's
-   * default timeout to (the max).
-   */
-  toolWindowMs?: number;
-  /**
-   * The step's params at their final values for this derivation (polyforge#78: lane default, project, ticket
-   * overlay), exported as envParamName(name) each; null = the step declares none.
-   */
-  params?: ReadonlyMap<string, string> | null;
-  /**
-   * The step's access (polyforge#286 dev.31: the lane's `access`, its defaults layered in; auth-model §2.3, §4.2).
-   * The spawner compiles it for its harness (packages/session/src/access compileStep): claude — the rules join the
-   * step's `--settings` and network open adds the web tools to its surface; pi — EnvStepAccess, the step guard's
-   * input. undefined = the step declares none: today's argv and environment, byte for byte. A capsule path the rules
-   * cannot carry rejects the derivation.
-   */
-  access?: StepAccess;
-  journal?: ((pid: number, startedAt: string) => Promise<void>) | null;
-  /**
-   * When set, builds the initial prompt AFTER the runtime has verified this dispatch's pi capability
-   * (polyforge#227): the runtime parses the switch, validates the built-in resources and runs the compatibility
-   * probe, then calls it exactly once with the verified capability and uses its answer as the process's initial
-   * prompt. The driver sets it for a pi step that carries the sub-agent rules, so the prompt's sub-agent fact and
-   * the runtime's gate are one judgment; a direct spawn without it still runs the same gate.
-   */
-  finalPrompt?: ((c: Capability) => Promise<string>) | null;
-  /**
-   * When set, receives every raw stdout record line the process emits (the harness translator's input). It runs
-   * on the stdout reader: it must be cheap and must never block.
-   */
-  onRecord?: ((line: string) => void) | null;
-  /**
-   * When set, is called exactly once when the process is gone (after the stdout reader — every record through
-   * onRecord — and the stderr copy each caught up with what the process left in its pipe, each within its own
-   * bound; a descendant merely holding a pipe open does not delay it), BEFORE done() turns true.
-   */
-  onExit?: ((e: ExitInfo) => void) | null;
-}
-
 /**
  * StderrIncompleteNote is the record of a stderr tail read before its copy caught up with the exit
  * (ExitInfo.stderrIncomplete), as the runtime and the driver render it into a failure's text. It names no failure
@@ -107,20 +16,6 @@ export const StdoutIncompleteNote = 'stdout records incomplete: its reader had n
 /** ExitReporter is the optional face of a Handle that can describe its process's exit once done() is true. */
 export interface ExitReporter {
   exitInfo(): ExitInfo;
-}
-
-/** Handle is the supervised face over one derived agent process. */
-export interface Handle {
-  pid(): number;
-  startedAt(): string;
-  alive(): boolean;
-  done(): boolean;
-  terminate(boundMs: number): Promise<void>;
-}
-
-/** Spawner derives agent processes. */
-export interface Spawner {
-  spawn(signal: AbortSignal, p: Params): Promise<Handle>;
 }
 
 /**
@@ -192,43 +87,6 @@ export const EnvCellTargets = 'PF_CELL_TARGETS';
  * it to block the file writes and commands the step's lane denies. One name, packages/session/src/access's.
  */
 export { EnvStepAccess } from '../access/index.ts';
-
-/**
- * Capability is the verified capability profile of one pi dispatch: what the runtime's startup gate proved about
- * this derivation, handed to Params.finalPrompt so the prompt states it and the gate enforces it from the same
- * answer.
- */
-export interface Capability {
-  /**
-   * The pi sub-agent worker may be used by this dispatch — pi_subagents is on AND the built-in resources and the
-   * pi capability probe both passed.
-   */
-  piSubagents: boolean;
-}
-
-/** InvalidPiSubagentsError is the switch's one parse rule: the value is neither empty, off nor on. */
-export class InvalidPiSubagentsError extends Error {
-  readonly value: string;
-  constructor(value: string) {
-    super(`pi_subagents ${diagnosticString(value)} is invalid: want on or off`);
-    this.name = 'InvalidPiSubagentsError';
-    this.value = value;
-  }
-}
-
-/**
- * PiSubagents parses the pi sub-agent switch (owner ruling 2026-11-22 Q1): empty and off disable it, on enables it
- * (trimmed and case-insensitive); anything else throws InvalidPiSubagentsError. One parser, used by the driver and
- * the runtime alike. (strings.EqualFold against "on"/"off": no rune but the ASCII letters folds to o, n or f, so
- * an ASCII lower-casing compares the same.)
- */
-export function piSubagents(params: ReadonlyMap<string, string> | null | undefined): boolean {
-  const value = goTrimSpace(params?.get('pi_subagents') ?? '');
-  const folded = value.toLowerCase();
-  if (value === '' || folded === 'off') return false;
-  if (folded === 'on') return true;
-  throw new InvalidPiSubagentsError(value);
-}
 
 /** EnvParamPrefix starts the name a step param reaches the step process under (polyforge#78): envParamName. */
 export const EnvParamPrefix = 'PF_PARAM_';

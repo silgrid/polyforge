@@ -119,7 +119,8 @@ export class SessionHost {
    * `env`: variables each runtime of this session starts with (RuntimeInput.env).
    */
   constructor(store: SessionStore, session: Session, adapter: Adapter, workspace: string | (() => string), onKilled?: () => void,
-    onBackground?: (task: BackgroundTask) => void, env?: Readonly<Record<string, string>>) {
+    onBackground?: (task: BackgroundTask) => void, env?: Readonly<Record<string, string>>, onRow?: (event: Data) => void) {
+    this.onRow = onRow;
     this.store = store;
     this.session = session;
     this.adapter = adapter;
@@ -135,6 +136,7 @@ export class SessionHost {
   private readonly workspace: string | (() => string);
   private readonly onKilled?: () => void;
   private readonly onBackground?: (task: BackgroundTask) => void;
+  private readonly onRow?: (event: Data) => void;
   private readonly env?: Readonly<Record<string, string>>;
   private readonly exitWatchers = new Set<() => void>();
 
@@ -201,7 +203,7 @@ export class SessionHost {
     const count = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0 ? value as number : 0;
     const holds = this.holds();
     return {
-      id: this.session.id, harness: this.session.harness, kind: this.session.kind === 'workflow-author' ? 'workflow-author' : 'chat',
+      id: this.session.id, harness: this.session.harness, kind: 'chat',
       runtime, runtimeSince: runtime === 'none' ? null : this.runtimeAt ?? null, starts: this.starts,
       turn: !turn ? 'idle' : turn.started ? 'running' : 'waiting', turnSince: turn?.since ?? null,
       abortRequested: turn?.abortRequested ?? false,
@@ -249,7 +251,7 @@ export class SessionHost {
    * An adapter that reads them without a session (Claude) describes them (a list read is kept 30 s, a failure is not),
    * and a live runtime's own list then says which of them the session has; neither read is 502. Otherwise the session's
    * runtime is asked (Pi's get_commands), started as 恢复 starts it, and a message or model change sent during that
-   * start waits for it (prompt, configureHarness). The workflow-author and butler sessions run none of the Harness's
+   * start waits for it (prompt, configureHarness). Butler sessions run none of the Harness's
    * commands: nothing is started or read, and `unavailable` says why.
    */
   async commands(verify: () => void): Promise<SessionCommands> {
@@ -468,7 +470,7 @@ export class SessionHost {
     await (slot.starting ?? this.start(slot, this.store.runtimeDir(this.session.id)));
   }
 
-  prompt(text: string, images: readonly ImageAttachment[] = [], rewound?: { resumeAt: string; cut: string }, sendId?: string): void {
+  prompt(text: string, images: readonly ImageAttachment[] = [], rewound?: { resumeAt: string; cut: string }, sendId?: string): Promise<void> {
     this.authorizeCommand();
     this.rejectDuringFork();
     const slot = this.slot ?? {};
@@ -484,7 +486,7 @@ export class SessionHost {
     const turn: Turn = { started: false, abortRequested: false, tools: new Map(), since: Date.now() };
     this.turn = turn;
     this.dispatching = true;
-    void this.dispatch(slot, turn, text, images, stateDir, wasInterrupted);
+    return this.dispatch(slot, turn, text, images, stateDir, wasInterrupted);
   }
 
   /**
@@ -655,7 +657,7 @@ export class SessionHost {
       throw refusal;
     }
     if (this.slot !== slot || slot.retiring) {
-      this.closeRuntime(runtime);
+      await this.closeRuntime(runtime);
       throw startFailure();
     }
     slot.runtime = runtime;
@@ -728,7 +730,7 @@ export class SessionHost {
     finally { this.controlling = false; }
   }
 
-  close(): void {
+  async close(): Promise<void> {
     this.closed = true;
     clearTimeout(this.holding);
     this.holding = undefined;
@@ -740,7 +742,8 @@ export class SessionHost {
     this.background.clear();
     this.agentCalls.clear();
     this.listeners.clear();
-    if (slot?.runtime) this.closeRuntime(slot.runtime);
+    if (slot?.runtime) await this.closeRuntime(slot.runtime);
+    else await slot?.starting?.catch(() => undefined);
   }
 
   private onEvent(slot: RuntimeSlot, event: Data): void {
@@ -1065,8 +1068,8 @@ export class SessionHost {
     }
   }
 
-  private closeRuntime(runtime: Runtime): void {
-    try { runtime.close(); } catch { /* Runtime errors are not exposed to clients. */ }
+  private async closeRuntime(runtime: Runtime): Promise<void> {
+    try { await runtime.close(); } catch { /* Runtime errors are not exposed to clients. */ }
   }
 
   private publish(event: Data): void {
@@ -1109,6 +1112,7 @@ export class SessionHost {
     while (this.journal.length > journalEvents || (this.journalSize > journalBytes && this.journal.length > 1)) {
       this.journalSize -= this.journal.shift()!.size;
     }
+    this.onRow?.(event);
     for (const listener of this.listeners) listener(event, seq);
   }
 

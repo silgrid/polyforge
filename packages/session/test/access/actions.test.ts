@@ -97,7 +97,7 @@ test('the shared command fixture: every case hits exactly its classes', T, () =>
 });
 
 test('match.ts imports nothing, so a generated copy runs next to a copy of the guard\'s rules.ts', T, () => {
-  const path = new URL('../../src/access/match.ts', import.meta.url);
+  const path = new URL('../../src/pi-extensions/policy/match.ts', import.meta.url);
   const sf = ts.createSourceFile('match.ts', readFileSync(path, 'utf8'), ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS);
   const found: string[] = [];
   const visit = (node: ts.Node): void => {
