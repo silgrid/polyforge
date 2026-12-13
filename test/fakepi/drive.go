@@ -189,7 +189,8 @@ type planAction struct {
 
 // plan is the whole scripted behavior of one derivation.
 type plan struct {
-	Actions []planAction `json:"actions"`
+	SessionTurn bool         `json:"session_turn,omitempty"`
+	Actions     []planAction `json:"actions"`
 	// ResumeActions, when set, replace Actions for a RESUME derivation
 	// (the recovery engine re-derives with --session): a scenario scripts
 	// the crash and the continuation in one file, deterministically —

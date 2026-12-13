@@ -134,13 +134,12 @@ func TestStepAgentDedicatedAgentDirectory(t *testing.T) {
 		[]map[string]any{holdAction("fix", hold), {"do": "envelope", "id": "review", "outcome": "completed"}}, nil)
 	t.Cleanup(func() { killOrphans(wi) })
 
-	d := newV1Daemon(t, inst)
-	d.start()
-	d.pf(t, "submit", wi)
+	d := newSessionDaemon(t, inst)
+	capDir := submitSessionPlan(t, d, wi)
 	waitHeld(t, hold, 90*time.Second)
 
 	var agentDir string
-	for _, e := range fakeJournal(t, d.capsuleDir(wi)) {
+	for _, e := range fakeJournal(t, capDir) {
 		if k, _ := e["type"].(string); k == "spawn" {
 			agentDir, _ = e["agent_dir"].(string)
 		}
