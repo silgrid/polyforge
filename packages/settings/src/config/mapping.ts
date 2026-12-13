@@ -1,18 +1,10 @@
-// mapping.ts — the workspace→projects plan of record read from cli.toml's
-// `[workspace."<path>"]` sections and its inverse view (Go:
-// internal/polyforge/mapping/plan.go, polyforge#113). One workspace maps many
-// projects; the inverse — every project resolves to exactly one workspace —
-// is validated at build time, so capsule routing is a total function.
-//
-// Go's nil *Plan reads as an empty plan everywhere; the TS port always holds
-// a Plan (Plan.empty() where Go has nil): no method distinguishes the two.
-
 import { diagnosticString as goQuote } from '@polyforge/kernel';
 import { trimSpace } from '@polyforge/contract/host';
 import { normalize as clean, isAbsolute as isAbs, join } from 'node:path';
-import { configEnv, type Env } from './env.ts';
+import type { ConfigDocument } from '../model/config-file.ts';
+import { userHomeDir } from './host.ts';
 
-/** One `[workspace."<key>"]` section as written: the key as spelled and its projects. */
+// Placement must be unique per hub, not across unrelated hubs.
 export interface Entry {
   workspace: string;
   projects: string[];
@@ -21,11 +13,9 @@ export interface Entry {
 /** The typed inverse-mapping miss: the project has no workspace on this machine. */
 export class UnmappedError extends Error {
   readonly project: string;
-  /** The mapping file whose [workspace] sections should list the project ("" = cli.toml). */
   readonly file: string;
   constructor(project: string, file = '') {
-    const f = file === '' ? 'cli.toml' : file;
-    super(`project ${goQuote(project)} is not mapped on this machine — placement needs a home: add a [workspace."<path>"] section listing ${goQuote(project)} in ${f} (\`pf doctor\` checks the mapping)`);
+    super(`project ${goQuote(project)} is not mapped on this machine — placement needs a home: add a [workspace."<path>".project.${goQuote(project)}] section in ${file || 'config.toml'} (\`pf doctor\` checks the mapping)`);
     this.name = 'UnmappedError';
     this.project = project;
     this.file = file;
@@ -68,9 +58,14 @@ export class AmbiguityError extends Error {
   }
 }
 
-/** os.UserHomeDir on Unix: $HOME, "" when unset (Go's error is ignored by every caller here); env: configEnv(). */
-export function userHomeDir(env: Env = configEnv()): string {
-  return env.HOME ?? '';
+export function workspacePlan(doc: ConfigDocument, hub: string): Plan {
+  const entries: Entry[] = [];
+  for (const [workspace, ws] of Object.entries(doc.workspace)) {
+    if (ws.disabled) continue;
+    const projects = Object.entries(ws.project ?? {}).filter(([, p]) => p.hub === hub).map(([name]) => name);
+    if (projects.length) entries.push({ workspace, projects });
+  }
+  return Plan.build(entries);
 }
 
 /** The validated mapping: the ordered workspace→projects view plus the project→workspace inverse. */

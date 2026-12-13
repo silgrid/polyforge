@@ -1,3 +1,4 @@
+import { durationNanos } from '@polyforge/kernel';
 import { candidateString, hubNamePattern, projectNamePattern, readCandidate } from '../../../contract/src/index.ts';
 
 export interface HostConfig {
@@ -70,6 +71,7 @@ export type SectionValue<S extends Section> = S extends 'host' ? HostConfig :
   S extends { hub: string } ? HubSection | undefined : WorkspaceSection | undefined;
 export type Patch<T> = { [K in keyof T]?: T[K] | null };
 export type HubInput = HubSection & { api_key?: string };
+export type RuntimeConfig = ConfigDocument & { hub: Record<string, HubInput> };
 export type SectionPatch<S extends Section> = S extends 'host' ? Patch<HostConfig> :
   S extends { hub: string } ? Patch<HubInput> | null : Patch<WorkspaceSection> | null;
 export interface Version { cas: string }
@@ -101,7 +103,7 @@ function named(valid: (key: string) => boolean, check: Check): Check {
   return (value, path) => {
     table(value, path);
     for (const [key, v] of Object.entries(value)) {
-      requireValue(valid(key), path);
+      requireValue(valid(key), `${path}.${key}`);
       check(v, `${path}.${key}`);
     }
   };
@@ -120,7 +122,7 @@ const string = text(nonblank);
 const bool: Check = (v, k) => requireValue(typeof v === 'boolean', k);
 const positive: Check = (v, k) => requireValue(typeof v === 'number' && v > 0 && Number.isFinite(v), k);
 const count: Check = (v, k) => { positive(v, k); requireValue(Number.isSafeInteger(v), k); };
-const path = text(s => /^(?:~)?\//.test(s));
+const path = text(s => /^(?:~)?\//.test(s) && !s.includes('\0'));
 const models: Check = (v, key) => {
   const seen = new Set<string>();
   list(text(s => {
@@ -132,7 +134,7 @@ const models: Check = (v, key) => {
     return true;
   }))(v, key);
 };
-const duration = (s: string) => /^(?:(?:\d+(?:\.\d*)?|\.\d+)(?:h|m|s|ms|us|µs|ns))+$/.test(s) && /[1-9]/.test(s);
+const duration = (s: string) => (durationNanos(s) ?? 0n) > 0n;
 const policy: Check = (v, k) => {
   list(string)(v, k);
   if (Array.isArray(v)) requireValue(new Set(v).size === v.length, k);
@@ -140,8 +142,9 @@ const policy: Check = (v, k) => {
 
 const host = fields<HostConfig>({
   socket: path, max_jobs: count, max_tasks: count, heavy_slots: count, heavy_load_threshold: positive,
-  default_models: models, step_timeout: text(duration), stall_window: text(s => duration(s.replace(/^-/, ''))),
-  command_path: list(text(s => s.startsWith('/')), true), claude_bin: string,
+  default_models: models, step_timeout: text(duration), stall_window: text(s => (durationNanos(s) ?? 0n) !== 0n),
+  command_path: list(text(s => s.startsWith('/') && !/[:\0]/.test(s)), true),
+  claude_bin: text(s => nonblank(s) && !s.includes('\0')),
   agent_language: text(s => s === 'zh' || s === 'en'), harness_root: path, operator_agent_dir: path,
   transient_error_patterns: list(string), model_error_patterns: list(string), slow_model_median: text(duration),
   slow_model_p90: text(duration), container_engine: text(s => s === 'docker' || s === 'podman'),
@@ -168,7 +171,11 @@ const rule = fields<FilingRule>({
 }, 'lane', 'goal', 'count', 'min', 'every_minutes');
 const project = fields<ProjectSettings>({
   hub: string, models, task: fields({ models }, 'models'),
-  memory_policy: fields({ record: policy, skip: policy }),
+  memory_policy: (v, k) => {
+    table(v, k);
+    fields({ record: policy, skip: policy })(v, k);
+    requireValue('record' in v || 'skip' in v, k);
+  },
   butler: fields({ auto_start: bool, file: list(rule) }),
   step: named(nonblank, step),
 }, 'hub');
@@ -184,15 +191,15 @@ const document = fields<ConfigDocument>({
 
 export function checkConfig(value: ConfigDocument): void {
   document(value, 'config');
-  const mapped = new Set<string>();
+  const mapped = new Map<string, string>();
   const paths = Object.keys(value.workspace);
   for (const path of paths) {
     requireValue(!paths.some(other => path.startsWith(`${other}/`)), `nested workspace ${path}`);
     for (const [name, settings] of Object.entries(value.workspace[path].project ?? {})) {
       requireValue(Object.hasOwn(value.hub, settings.hub), `unknown hub for ${name}`);
       const id = `${settings.hub}/${name}`;
-      requireValue(!mapped.has(id), `duplicate mapping ${id}`);
-      mapped.add(id);
+      requireValue(!mapped.has(id), `duplicate mapping ${id} in ${mapped.get(id)} and ${path}`);
+      mapped.set(id, path);
     }
   }
 }

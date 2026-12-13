@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { fork } from 'node:child_process';
+import { fork, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { withWriteLock } from '@polyforge/kernel';
-import { configFile, ConfigConflict, type HostConfig } from '../src/index.ts';
+import { configFile, ConfigConflict, withEnv, type HostConfig } from '../src/index.ts';
 
 function fixture(t: TestContext, source?: string) {
   const root = mkdtempSync(join(tmpdir(), 'settings-'));
@@ -122,6 +122,91 @@ test('invalid TOML or schema never rewrites the file or echoes a credential', as
     await assert.rejects(file.update('host', { max_jobs: 2 }, { cas: '' }));
     assert.equal(text(), source);
   }
+});
+
+test('a killed writer leaves exactly the old or the new file and a retry can take the lock', async t => {
+  for (const point of ['config.before-rename', 'config.after-rename']) {
+    const before = '[host]\nmax_jobs = 1\n';
+    const { file, path, text } = fixture(t, before);
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      import { configFile } from '@polyforge/settings';
+      const file = configFile(process.argv[1]);
+      await file.update('host', { max_jobs: 2 }, file.read('host'));
+    `, path], { env: { ...process.env, PF_CRASH_AT: point } });
+    assert.equal(result.signal, 'SIGKILL', result.stderr.toString());
+    assert.equal(text(), point === 'config.before-rename' ? before : '[host]\nmax_jobs = 2\n');
+    await file.update('host', { max_tasks: 3 }, file.read('host'));
+    assert.equal(file.read().host.max_tasks, 3);
+    assert.equal(statSync(path).mode & 0o777, 0o600);
+  }
+});
+
+test('home-relative workspace headers and absolute section ids address the same revision', async t => {
+  const { file, path, text } = fixture(t, hubText + mapping.replaceAll('/demo.with dots', '~/demo'));
+  await withEnv({ HOME: '/home/test' }, async () => {
+    const abs = { workspace: '/home/test/demo' };
+    const relative = { workspace: '~/demo' };
+    const first = file.read(abs);
+    assert.equal(first.value?.name, 'example');
+    assert.deepEqual(file.read(relative), first);
+    assert.deepEqual(Object.keys(file.runtime().workspace), [abs.workspace]);
+    const next = await file.update(relative, { disabled: true }, first);
+    assert.deepEqual(next, file.read(abs));
+    assert.equal(next.value?.disabled, true);
+    await assert.rejects(file.update(abs, { name: 'stale' }, first), ConfigConflict);
+    writeFileSync(path, text() + `[workspace."${abs.workspace}"]\nname = "duplicate"`);
+    assert.throws(() => file.read(), /demo/);
+  });
+});
+
+test('bad mappings name the file and offending project or path without exposing values', t => {
+  const { file, path } = fixture(t);
+  const ws = (path: string) => `[workspace."${path}"]\nname="test"\n[workspace."${path}".project.demo]\nhub="demo"\n`;
+  const cases: [string, string[]][] = [
+    ['project = "dummy#token"', ['unknown key "project"']],
+    [hubText + ws('relative'), ['relative']], [hubText + ws('/trailing/'), ['trailing']],
+    [hubText + ws('/one') + ws('/two'), ['/one', '/two', 'demo']],
+    [hubText + ws('/one') + '[workspace."/one".project.demo]\n', ['/one', 'demo']],
+  ];
+  for (const [body, tokens] of cases) {
+    writeFileSync(path, body);
+    for (const read of [file.read, file.runtime]) assert.throws(() => read(), (error: Error) => {
+      assert.doesNotMatch(error.message, /dummy#token/);
+      for (const token of [path, ...tokens]) assert.ok(error.message.includes(token), error.message);
+      return true;
+    });
+  }
+});
+
+test('a project policy declares at least one unique list and cannot overwrite other projects on refusal', async t => {
+  const { file, text } = fixture(t, hubText + mapping);
+  const before = text();
+  const snapshot = file.read(ws);
+  for (const memory_policy of [{}, { record: ['a', 'a'] }, { skip: [' '] }]) {
+    await assert.rejects(file.update(ws, { project: { demo: { hub: 'demo', memory_policy } } }, snapshot));
+    assert.equal(text(), before);
+  }
+});
+
+test('a bad project policy blocks its own workspace but not routing or another workspace', async t => {
+  const good = '[workspace."/other"]\nname="other"\n[workspace."/other".project.b]\nhub="demo"\nmodels=["pi:b"]\n';
+  const bad = mapping.replace('pi:task', 'invalid');
+  const { file, text, path } = fixture(t, hubText + bad + good);
+  assert.throws(() => file.read(), /task.models/);
+  assert.throws(() => file.runtime(), /task.models/);
+  assert.throws(() => file.read(ws), /task.models/);
+  const other = { workspace: '/other' };
+  const snapshot = file.read(other);
+  assert.deepEqual(snapshot.value?.project?.b.models, ['pi:b']);
+  const routing = file.routing();
+  assert.deepEqual(routing.workspace[ws.workspace].project, { 'lib.ts': { hub: 'demo' } });
+  assert.deepEqual(routing.workspace['/other'].project, { b: { hub: 'demo' } });
+  assert.doesNotMatch(JSON.stringify(routing), /api_key|dummy/);
+  await assert.rejects(file.update(other, { name: 'change' }, snapshot), /task.models/);
+  assert.equal(text(), hubText + bad + good);
+  writeFileSync(path, hubText + bad.replace('hub = "demo"', 'hub = "absent"') + good);
+  assert.throws(() => file.routing(), /unknown hub/);
+  assert.throws(() => file.read(other), /unknown hub/);
 });
 
 test('a list explicitly set empty is distinct from an inherited project model list', async t => {

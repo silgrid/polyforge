@@ -1,7 +1,15 @@
-import type { ConfigDocument, HubInput, Section } from '../model/config-file.ts';
+import type { RuntimeConfig, Section } from '../model/config-file.ts';
+
+import { userHomeDir } from '../config/host.ts';
+
+export function workspaceKey(path: string): string {
+  if (path !== '~' && !path.startsWith('~/')) return path;
+  const home = userHomeDir();
+  if (!home) throw new Error(`Cannot expand ${path}: home directory unknown`);
+  return home.replace(/\/$/, '') + path.slice(1);
+}
 
 type Table = Record<string, unknown>;
-export type DiskConfig = ConfigDocument & { hub: Record<string, HubInput> };
 export const parts = (section: Section) => section === 'host' ? ['host'] :
   'hub' in section ? ['hub', section.hub] : ['workspace', section.workspace];
 const quoted = (s: string) => JSON.stringify(s).replaceAll('\x7f', '\\u007f');
@@ -127,13 +135,15 @@ export function parse(text: string) {
     if (take(/\[/y)) {
       const path = names();
       const size = path[0] === 'host' ? 1 : 2;
-      if (path.length < size || !take(/\]/y) || declared.has(header(path))) invalid();
+      if (path.length < size || !take(/\]/y)) invalid();
+      if (path[0] === 'workspace') path[1] = workspaceKey(path[1]);
+      if (declared.has(header(path))) throw new Error(`Duplicate table ${header(path)}`);
       declared.add(header(path));
       current = descend(root, path);
       if (dotted.has(current)) invalid();
       spans.push({ section: header(path.slice(0, size)), start, end: pos });
     } else {
-      if (!current) invalid();
+      if (!current) throw new Error(`unknown key ${quoted(names()[0])}`);
       assign(current);
     }
     spaces();
@@ -142,7 +152,7 @@ export function parse(text: string) {
     spans.at(-1)!.end = pos;
     gap();
   }
-  const config = { host: {}, hub: {}, workspace: {}, ...root } as DiskConfig;
+  const config = { host: {}, hub: {}, workspace: {}, ...root } as RuntimeConfig;
   function section(id: Section) {
     const name = header(parts(id));
     const selected = spans.filter(s => s.section === name);
