@@ -15,16 +15,13 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { gunzipSync } from 'node:zlib';
-import { TurnRefused, WriteRefused } from '../../../packages/contract/src/wire/client/contract.ts';
+import { agentEvent, sse, TurnRefused, WriteRefused } from '@polyforge/contract';
 import { PiWeb } from '../../desktop/src/shared/pi-web.ts';
-import { agentEvent, sse } from '../../../packages/contract/src/wire/client/wire.ts';
-import { allowAll, presets, sameAccess } from '../../../packages/session/src/access/index.ts';
-import type { Access } from '../../../packages/session/src/access/index.ts';
-import { DeliveryRefused } from '../../../packages/session/src/adapters/types.ts';
-import type { Adapter, RuntimeInput } from '../../../packages/session/src/adapters/types.ts';
+import {
+  allowAll, presets, sameAccess, DeliveryRefused, SessionStore, type Access, type Adapter, type RuntimeInput,
+} from '@polyforge/session/service';
 import { readConfig } from '../../../packages/settings/index.ts';
 import { createStation } from '../src/station.ts';
-import { SessionStore } from '../../../packages/session/src/store.ts';
 import { maxUploadBytes } from '../../../packages/files/src/index.ts';
 import { versionJSON } from '../../pf/src/kernel/index.ts';
 import { settingsStation } from './settings/settings-station.ts';

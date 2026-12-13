@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { engineDownText, engineRetryMs } from '../../../packages/execution/src/engine-state.ts';
+import { engineDownText, engineRetryMs } from '@polyforge/execution';
 import { later, stop } from '../../../test/fixtures/teardown.ts';
 
 const T = { timeout: 120_000 };

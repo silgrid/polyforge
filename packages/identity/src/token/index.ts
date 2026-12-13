@@ -1,14 +1,19 @@
-// @polyforge/pf-engine/token — the per-dispatch token registry (polyforge#286 dev.29 K0 F4; plan-arch §3, after
-// A1's spike tokens.ts). Every spawn mints `pfst_` (step) or `pftk_` (task) + 32 random bytes in base64url; the
-// registry keeps only sha256(token) → claims, in memory: a token is never written to disk, a log, an event or the
-// capsule, and a station restart invalidates them all (the orphan's call is refused and the reap re-dispatches —
-// the Go daemon's crash semantics, runtime/reap.go). The step process receives it as PF_STEP_TOKEN (a task agent
-// as PF_TASK_TOKEN) and the CLI sends it as `Authorization: Bearer <token>`.
-
 import { createHash, randomBytes } from 'node:crypto';
-import type { Claims, TokenIssuer, TokenKind, TokenResolver } from '../../../pf-engine/src/seams/token.ts';
+import type { Claims, TokenKind } from '@polyforge/contract/host';
 
-export type { Claims, TokenIssuer, TokenKind, TokenResolver };
+export type { Claims, TokenKind };
+
+/** Only the digest is kept in memory, so a station restart invalidates every dispatch. */
+export interface TokenIssuer {
+  mint(claims: Claims): string;
+  revokeDispatch(wi: string, step: string, spawnN: number): number;
+  revokeWI(wi: string): number;
+}
+
+/** A header that fails to resolve never falls back to the user face. */
+export interface TokenResolver {
+  resolve(bearer: string | null | undefined): Claims | null;
+}
 
 /** The step process's token variable. */
 export const EnvStepToken = 'PF_STEP_TOKEN';
