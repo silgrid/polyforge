@@ -21,13 +21,22 @@ type projectRun struct {
 		Header                      map[string]string
 		Round                       int
 	}
-	Settings struct {
+	Settings projectSettings
+}
+
+type projectSettings struct {
+	Models []string
+	Step   map[string]struct {
 		Models []string
-		Step   map[string]struct {
-			Models []string
-			Skip   bool
-		}
+		Skip   bool
 	}
+}
+
+func (s projectSettings) candidates(step string) []string {
+	if models := s.Step[step].Models; models != nil {
+		return models
+	}
+	return s.Models
 }
 
 // Admission may wait for a slot held by a ticket whose handoff wakes this same session.
@@ -360,6 +369,7 @@ type dispatchHistory struct {
 func readDispatches(dir, step string) (dispatchHistory, error) {
 	var h dispatchHistory
 	var pausedSession string
+	var current, dispatched []string
 	raw, err := os.ReadFile(filepath.Join(dir, "ledger.jsonl"))
 	if err != nil {
 		return h, err
@@ -368,13 +378,16 @@ func readDispatches(dir, step string) (dispatchHistory, error) {
 		var row struct {
 			Change struct {
 				Kind, Step, Session, Cause, Model, Action, Why string
-				Settings                                       json.RawMessage
+				Settings                                       *projectSettings
 			}
 		}
 		if err := json.Unmarshal([]byte(line), &row); err != nil {
 			return h, err
 		}
 		c := row.Change
+		if c.Settings != nil {
+			current = c.Settings.candidates(step)
+		}
 		switch c.Kind {
 		case "decision":
 			pausedSession = ""
@@ -383,8 +396,9 @@ func readDispatches(dir, step string) (dispatchHistory, error) {
 			}
 			h = dispatchHistory{handedOff: h.handedOff}
 		case "run.resumed":
-			// A fresh claim carries settings and cannot resume the previous holder's session.
-			h = dispatchHistory{handedOff: h.handedOff, ownerResume: pausedSession != "" && c.Settings == nil}
+			// --resume keeps the old model. A new holder or a changed chain needs a fresh step session.
+			resume := pausedSession != "" && c.Settings == nil && slices.Equal(current, dispatched)
+			h = dispatchHistory{handedOff: h.handedOff, ownerResume: resume}
 			pausedSession = ""
 		case "step.handed_off":
 			h = dispatchHistory{handedOff: c.Session}
@@ -394,6 +408,7 @@ func readDispatches(dir, step string) (dispatchHistory, error) {
 				if h.cause == "exit_other" && c.Session != "" && c.Session == h.session {
 					h.resumes++
 				}
+				dispatched = current
 				h.model = c.Model
 				h.session = c.Session
 			}
@@ -423,10 +438,7 @@ func readDispatches(dir, step string) (dispatchHistory, error) {
 func (h dispatchHistory) retry(r projectRun) ([]string, string) {
 	switch h.cause {
 	case "exit_model_class", "model_hung":
-		candidates := r.Settings.Step[r.Step].Models
-		if candidates == nil {
-			candidates = r.Settings.Models
-		}
+		candidates := r.Settings.candidates(r.Step)
 		i := slices.Index(candidates, h.model)
 		if i < 0 || i+1 >= len(candidates) {
 			return nil, "model_wait: " + h.cause
