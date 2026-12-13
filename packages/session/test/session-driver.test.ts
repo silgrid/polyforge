@@ -275,6 +275,31 @@ test('session history and startup failures stay in the domain', { timeout }, asy
   } finally { service.stop(principal, { id }); }
 });
 
+test('a resumed Pi admits owner mail before the brief and echoes the request only on the completed user frame', { timeout }, async t => {
+  const { service, options, cwd } = fixture(t);
+  const { id } = await service.start(principal, { harness: 'pi', cwd, profile });
+  await service.stop(principal, { id });
+  const next = sessions(options);
+  await next.resume(principal, { id, profile });
+  const receipts: unknown[] = [];
+  const settled = Promise.withResolvers<void>();
+  next.subscribe(principal, { id }, event => {
+    const message = event.message as { requestId?: string } | undefined;
+    if (message?.requestId) receipts.push([event.type, message.requestId]);
+    if (event.type === 'prompt_done') settled.resolve();
+  });
+  try {
+    await next.deliver(principal, { id, text: 'hold', sendId: 'owner-mail' });
+    await next.deliver(principal, { id, text: 'continue the step' });
+    await settled.promise;
+    assert.deepEqual(receipts, [['message_end', 'owner-mail']]);
+  } finally { await next.stop(principal, { id }); }
+  const rows = sessions(options).store.history(id, 10).messages as { requestId?: string }[];
+  assert.deepEqual(rows.map(row => row.requestId), ['owner-mail', undefined]);
+  const commands = readFileSync(join(cwd, 'logs', 'fakepi.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(commands.filter(c => c.message).map(c => [c.type, c.message]), [['prompt', 'hold'], ['follow_up', 'continue the step']]);
+});
+
 test('SIGKILL during a real child turn keeps the partial record and a fresh service can resume', { timeout }, async t => {
   const { service, options, cwd, launches } = fixture(t);
   const { id } = await service.start(principal, { harness: 'pi', cwd, profile });
