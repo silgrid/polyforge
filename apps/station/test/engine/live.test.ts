@@ -1,12 +1,12 @@
 // live.test.ts — the live summary's job projection (polyforge#286 dev.31 FLEET; ARCH-TELEMETRY §2.2): one GET /status
-// row (its /status job, its execution.json reading, its in-flight dispatch) onto api.MachineLiveJob — the step from the
+// row (its /status job, its run.json reading, its in-flight dispatch) onto api.MachineLiveJob — the step from the
 // execution file, the harness, model and effort from the dispatch's candidate, throttled from a rate-limit backoff.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { cli } from '../../../../packages/contract/index.ts';
-import type { Activity } from '../../../../packages/session/src/observe/index.ts';
+import type { Activity } from '../../src/engine/live.ts';
 import { liveJob, type LiveRow } from '../../src/engine/live.ts';
-import type { ExecFace } from '../../../../packages/pf-station/src/watch/index.ts';
+import type { ExecFace } from '../../src/engine/live.ts';
 
 const T = { timeout: 10_000 };
 
@@ -36,7 +36,7 @@ const row = (status: Partial<cli.StatusJob>, f: ExecFace | null, a: Activity | n
   act: a,
 });
 
-test('a running dispatch: step and round from execution.json, harness/model/effort from the candidate, its start, context percent', T, () => {
+test('a running dispatch: step and round from run.json, harness/model/effort from the candidate, its start, context percent', T, () => {
   const j = liveJob(row({ spawn_n: 7, context: { tokens: 82_000, window: 200_000, percent: 41.2 } }, face(), act()));
   assert.deepEqual(j, {
     wi: 'wi_1',
@@ -53,7 +53,7 @@ test('a running dispatch: step and round from execution.json, harness/model/effo
   });
 });
 
-test('the harness default model: the harness alone; no dispatch in flight: no harness, the start from execution.json', T, () => {
+test('the harness default model: the harness alone; no dispatch in flight: no harness, the start from run.json', T, () => {
   assert.deepEqual(liveJob(row({}, face({ round: 0 }), act({ candidate: '', harness: 'pi' }))), {
     wi: 'wi_1',
     state: 'running',
@@ -69,7 +69,7 @@ test('the harness default model: the harness alone; no dispatch in flight: no ha
     step: 'implement',
     step_started_at: '2026-12-05T09:00:00.5Z',
   });
-  // not running (no execution.json reading) and no dispatch: the bare state
+  // not running (no run.json reading) and no dispatch: the bare state
   assert.deepEqual(liveJob(row({ status: 'paused' }, null, null)), { wi: 'wi_1', state: 'paused', throttled: false });
 });
 
@@ -78,7 +78,7 @@ test('throttled is a pending rate-limit backoff (the /status retry_cause); anoth
   assert.equal(liveJob(row({ retry_cause: 'upstream_transient', retry_in_sec: 30 }, face(), null)).throttled, false);
 });
 
-test('between dispatches (a backoff): the harness and model are the step\'s candidate from execution.json', T, () => {
+test('between dispatches (a backoff): the harness and model are the step\'s candidate from run.json', T, () => {
   const j = liveJob(row({ retry_cause: 'rate_limited', retry_in_sec: 30 },
     face({ retryCause: 'rate_limited', retryInMs: 30_000, candidate: 'pi:glm-5.3' }), act({ inDispatch: false })));
   assert.deepEqual([j.throttled, j.harness, j.model, j.effort], [true, 'pi', 'glm-5.3', undefined]);

@@ -7,7 +7,7 @@
 // DefineDaemonFlags set (test/dev knobs and the [daemon]-table overrides). Go flag syntax: `-name` or `--name`,
 // `--name=value` or `--name value`; durations are Go duration strings.
 
-import { parseDuration, parseInt } from '@polyforge/pf-core/gostd';
+import { durationNanos } from '@polyforge/kernel';
 
 /** The parsed launch: every Go DefineDaemonFlags flag, durations in ms (0 = the documented default). */
 export interface EngineLaunch {
@@ -107,14 +107,15 @@ const FLAGS: ReadonlyMap<string, { kind: Kind; key: StrKey | NumKey }> = new Map
 
 /** Go strconv.ParseInt(s, 0, 64) as a number: null on an error or beyond the safe integers. */
 function parseInt0(s: string): number | null {
-  const r = parseInt(s, 0, 64);
-  const n = Number(r.v);
-  return r.err === null && Number.isSafeInteger(n) ? n : null;
+  const raw = s.replace(/^(\+|-)?0([0-7]+)$/, '$10o$2');
+  if (!/^[+-]?(?:0[oO][0-7]+|0[xX][0-9a-fA-F]+|0[bB][01]+|0|[1-9]\d*)$/.test(raw)) return null;
+  const n = Number(raw.replace(/^[+-]/, '')) * (s.startsWith('-') ? -1 : 1);
+  return Number.isSafeInteger(n) ? n : null;
 }
 
 /** Go time.ParseDuration in ms, or null. */
 function parseDurationMs(s: string): number | null {
-  const ns = parseDuration(s);
+  const ns = durationNanos(s);
   return ns === null ? null : Number(ns) / 1e6;
 }
 

@@ -41,7 +41,7 @@ async function inventory() {
         if (row.face !== 'socket') return authorize({ kind: kind === 'host' ? 'user' : kind }, row);
         try {
           const caller = identify(row.method, path, kind === 'host' ? undefined : kind, '', {
-            resolve: value => value === 'step' || value === 'task' ? { kind: value, cell: 'default', wi: 'w', step: 's', round: 1, spawnN: 1 } : null,
+            resolve: value => value === 'step' || value === 'task' || value === 'butler' ? { kind: value, cell: 'default', wi: 'w', step: 's', round: 1, spawnN: 1 } : null,
           });
           return authorize(caller, row);
         } catch { return false; }

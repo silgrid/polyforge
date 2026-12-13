@@ -1,5 +1,5 @@
 // carries: packages/contract/src/harness-options.ts, packages/session/src/host.ts, apps/station/src/station.ts
-// carries: packages/session/src/store.ts, packages/settings/src/settings-service.ts, packages/session/src/adapters/*.ts
+// carries: packages/session/src/store.ts, apps/station/src/settings/settings-service.ts, packages/settings/src/pi-probe.ts, packages/session/src/adapters/*.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';

@@ -1,3 +1,6 @@
+import { diagnosticString } from '@polyforge/kernel';
+import { trimSpace } from '@polyforge/contract/host';
+import { byteText, pathBytes, codeOf, fileError } from '@polyforge/kernel';
 // edit.ts — the byte-preserving cli.toml editor and the texts pf itself
 // writes into a cli.toml (Go: internal/polyforge/cli/config_edit.go, the
 // rendering half of verbs_config.go runConfigSet/runConfigUnset/
@@ -24,14 +27,12 @@ import {
   arrayClosed, isBareName, StepTiersSection, withWriteLock,
 } from '@polyforge/kernel';
 import * as crashpoint from '@polyforge/kernel';
-import { decodeGoString, encodeGoString, fsPath, goQuote, trimSpace, containsAny } from '../../../pf-core/src/gostd/text.ts';
-import { isNotExist, readFileError } from '../../../pf-core/src/gostd/oserr.ts';
 import { normalizeCandidateList } from './tables.ts';
 import { RetiredModelSourceReason, type ConfigKey } from './keys.ts';
-import { defaultMemoryPolicy, type PolicyEntry } from '../../../memory/src/config/memorypolicy.ts';
+import { defaultMemoryPolicy, type PolicyEntry } from '@polyforge/memory';
 import { mappingWriteConflict, parseConfigText, projectTakenError, validateConfigForDaemon, type Config } from './load.ts';
-import type { Plan } from '../../../workspace/src/config/mapping.ts';
-import { pathFor, loadWorkspaceYAMLBytes } from '../../../workspace/src/config/wsyaml.ts';
+import type { Plan } from '@polyforge/workspace';
+import { pathFor, loadWorkspaceYAMLBytes } from '@polyforge/workspace';
 
 /** The mutable line view of one file. */
 export class ConfigLines {
@@ -96,7 +97,7 @@ export class ConfigLines {
 
   /** A flat key line (strconv.Quote'd value), replaced in place or inserted before the first section. */
   setFlat(key: string, value: string): void {
-    const line = `${key} = ${goQuote(value)}`;
+    const line = `${key} = ${diagnosticString(value)}`;
     const at = this.findFlat(key);
     if (at >= 0) {
       this.lines[at] = line;
@@ -171,7 +172,7 @@ export class ConfigLines {
 
   /** A whole [workspace."<key>"] section, replaced in place or appended. */
   setWorkspace(key: string, projects: readonly string[]): void {
-    const block = [`[workspace.${goQuote(key)}]`, 'projects = [' + quoteList(projects) + ']'];
+    const block = [`[workspace.${diagnosticString(key)}]`, 'projects = [' + quoteList(projects) + ']'];
     const h = this.workspaceHeader(key);
     if (h >= 0) {
       let end = this.lines.length;
@@ -310,13 +311,13 @@ const stepTiersHeader = '[' + StepTiersSection + ']';
 
 /** `["a", "b"]`'s inner body, every item strconv.Quote'd. */
 export function quoteList(items: readonly string[]): string {
-  return items.map(goQuote).join(', ');
+  return items.map(diagnosticString).join(', ');
 }
 
 /** One memory_policy entry table's header: the path always quoted, the entry bare when it is a bare name. */
 export function policyHeader(path: string, entry: string): string {
-  const e = entry !== '' && isBareName(entry) ? entry : goQuote(entry);
-  return '[memory_policy.' + goQuote(path) + '.' + e + ']';
+  const e = entry !== '' && isBareName(entry) ? entry : diagnosticString(entry);
+  return '[memory_policy.' + diagnosticString(path) + '.' + e + ']';
 }
 
 /** A failure-classification pattern array's inner body (polyforge#51). */
@@ -332,10 +333,10 @@ export function quoteCandidateList(key: string, items: readonly string[]): strin
 function quoteLiteralList(key: string, noun: string, escapeHint: string, items: readonly string[]): string {
   return items
     .map((s) => {
-      if (containsAny(s, '\n\r')) throw new Error(`config set ${key}: ${noun} ${goQuote(s)} holds a line break — the cli.toml syntax is one line`);
-      if (goQuote(s) === '"' + s + '"') return '"' + s + '"';
+      if (/[\r\n]/.test(s)) throw new Error(`config set ${key}: ${noun} ${diagnosticString(s)} holds a line break — the cli.toml syntax is one line`);
+      if (diagnosticString(s) === '"' + s + '"') return '"' + s + '"';
       if (s.includes("'")) {
-        throw new Error(`config set ${key}: ${noun} ${goQuote(s)} holds ' beside a backslash, a " or a non-printable character, which the cli.toml syntax cannot express — ${escapeHint}`);
+        throw new Error(`config set ${key}: ${noun} ${diagnosticString(s)} holds ' beside a backslash, a " or a non-printable character, which the cli.toml syntax cannot express — ${escapeHint}`);
       }
       return "'" + s + "'";
     })
@@ -352,7 +353,7 @@ export function parseProjectsValue(arg: string): string[] {
   const i = a.indexOf('=');
   if (i >= 0) {
     const key = trimSpace(a.slice(0, i));
-    if (key !== 'projects') throw new Error(`config set [workspace]: the only section key is projects=<a,b,c> (got ${goQuote(key)})`);
+    if (key !== 'projects') throw new Error(`config set [workspace]: the only section key is projects=<a,b,c> (got ${diagnosticString(key)})`);
     a = trimSpace(a.slice(i + 1));
   }
   if (a === '[]' || a === '') return [];
@@ -389,7 +390,7 @@ export function unmarshalStringList(raw: string): { ok: true; items: string[] | 
 function goQuoteChar(c: string): string {
   if (c === "'") return "'\\''";
   if (c === '"') return "'\"'";
-  const q = goQuote(c);
+  const q = diagnosticString(c);
   return "'" + q.slice(1, -1) + "'";
 }
 
@@ -449,7 +450,7 @@ export function configSetValue(k: ConfigKey, args: readonly string[], apiKey?: s
         case 'cell_max_concurrent_jobs':
           return { value: trimSpace(val), items: [] };
         default:
-          return { value: goQuote(val), items: [] };
+          return { value: diagnosticString(val), items: [] };
       }
   }
   return { value: val, items: [] };
@@ -493,10 +494,10 @@ export function configEdit(k: ConfigKey, set: boolean, values: readonly string[]
 
 /** `pf cell add`'s new Cell file (verbs_cell.go). */
 export function renderHubFile(o: { server: string; apiKey: string; workspace?: string; projects?: string }): string {
-  let b = `server = ${goQuote(o.server)}\napi_key = ${goQuote(trimSpace(o.apiKey))}\n`;
+  let b = `server = ${diagnosticString(o.server)}\napi_key = ${diagnosticString(trimSpace(o.apiKey))}\n`;
   if (o.workspace !== undefined && o.workspace !== '') {
-    const quoted = (o.projects ?? '').split(',').map(trimSpace).filter((p) => p !== '').map(goQuote);
-    b += `\n[workspace.${goQuote(o.workspace)}]\nprojects = [${quoted.join(', ')}]\n`;
+    const quoted = (o.projects ?? '').split(',').map(trimSpace).filter((p) => p !== '').map(diagnosticString);
+    b += `\n[workspace.${diagnosticString(o.workspace)}]\nprojects = [${quoted.join(', ')}]\n`;
   }
   return b;
 }
@@ -518,7 +519,7 @@ export function policyBlockLines(path: string, entry: string, e: PolicyEntry): s
       continue;
     }
     out.push(name + ' = [');
-    for (const item of items) out.push('  ' + goQuote(item) + ',');
+    for (const item of items) out.push('  ' + diagnosticString(item) + ',');
     out.push(']');
   }
   return out;
@@ -547,16 +548,16 @@ export function appendDefaultPolicyBlock(text: string, workspace: string): strin
  */
 export function writeConfigAtomic(path: string, text: string): void {
   const mode = readMode(path);
-  writeHooked(path, encodeGoString(text), mode ?? 0o600, () => crashpoint.at('config.before-rename'), () => crashpoint.at('config.after-rename'));
+  writeHooked(path, Buffer.from(pathBytes(text)), mode ?? 0o600, () => crashpoint.at('config.before-rename'), () => crashpoint.at('config.after-rename'));
 }
 
 /** The current text of a config file and whether it exists (a missing file reads as ""). */
 export function readConfigText(path: string): { text: string; exists: boolean } {
   try {
-    return { text: decodeGoString(readFileSync(fsPath(path))), exists: true };
+    return { text: byteText(readFileSync(pathBytes(path))), exists: true };
   } catch (err) {
-    if (isNotExist(err)) return { text: '', exists: false };
-    throw new Error(`config ${path}: ${readFileError(path, err).message}`);
+    if (codeOf(err) === 'ENOENT') return { text: '', exists: false };
+    throw new Error(`config ${path}: ${fileError('open', path, err).message}`);
   }
 }
 
@@ -668,16 +669,16 @@ export function editWorkspaceYAMLFile(
     let text = '';
     let exists = true;
     try {
-      text = decodeGoString(readFileSync(fsPath(path)));
+      text = byteText(readFileSync(pathBytes(path)));
     } catch (err) {
-      if (!isNotExist(err)) throw new Error(`workspace ${path}: ${readFileError(path, err).message}`);
+      if (codeOf(err) !== 'ENOENT') throw new Error(`workspace ${path}: ${fileError('open', path, err).message}`);
       exists = false;
     }
     opts.check?.(text, exists);
     const final = apply(text);
     loadWorkspaceYAMLBytes(final, path);
     try {
-      write(path, encodeGoString(final), readMode(path) ?? 0o644);
+      write(path, Buffer.from(pathBytes(final)), readMode(path) ?? 0o644);
     } catch (err) {
       throw new Error(`workspace: write ${path}: ${(err as Error).message}`);
     }

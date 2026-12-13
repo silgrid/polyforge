@@ -6,27 +6,37 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readyLanesOf } from '../../src/verbs/file/butler.ts';
+import { checkButlerReady, readyLanesOf } from '../../src/verbs/file/butler.ts';
 import { runPf, scratch, startStation } from './helpers.ts';
+import { PfError } from '@polyforge/kernel';
 
 const T = { timeout: 20_000 };
 const noIndex = { status: 200, body: '{"profiles":[],"index":[]}' };
 const created = { status: 201, body: JSON.stringify({ id: 'wi_b', slug: 'pf-9', project: 'polyforge', status: 'ready', goal: 'g', updated_at: 't1' }) };
 
-function station(dir: string, primary: string) {
-  return startStation(dir, {
+async function station(dir: string, primary: string) {
+  const filed: string[] = [];
+  const me = async () => Buffer.from(JSON.stringify({ id: 'usr_1', display_name: 'owner', primary_machine_id: primary }));
+  const st = await startStation(dir, {
     'GET /profiles': noIndex,
-    'GET /status': { status: 200, body: '{"machine_id":"m-here","workflows_dir":""}' },
-    'GET /aihub/api/v1/me': { status: 200, body: JSON.stringify({ id: 'usr_1', display_name: 'owner', primary_machine_id: primary }) },
-    'POST /aihub/api/v1/work-items': created,
+    'POST /aihub/api/v1/work-items': async ({ body }) => {
+      const req = JSON.parse(body);
+      if (req.status === 'ready') {
+        try { await checkButlerReady({ me }, 'm-here', join(dir, 'ws'), req.project, req.bundle_name ?? '', req.idempotency_key ?? ''); }
+        catch (error) {
+          if (!(error instanceof PfError)) throw error;
+          return { status: error.httpStatus, body: JSON.stringify(error.toAPIError()) };
+        }
+      }
+      filed.push(body);
+      return req.status === 'ready' ? created : { ...created, body: JSON.stringify({ ...JSON.parse(created.body), status: 'draft' }) };
+    },
     'POST /analysis/enqueue': { status: 200, body: '{"state":"not_needed"}' },
   });
+  return { ...st, filed };
 }
 
-const createBody = (st: Awaited<ReturnType<typeof station>>) => {
-  const c = st.seen.filter((s) => s.method === 'POST' && s.path === '/aihub/api/v1/work-items');
-  return c.length === 0 ? null : JSON.parse(c.at(-1)!.body);
-};
+const createBody = (st: Awaited<ReturnType<typeof station>>) => JSON.parse(st.filed.at(-1) ?? 'null');
 
 test('the butler files with source butler; anyone else files no source (the station stamps ai), and --ready/--idem are the butler\'s', T, async () => {
   const sc = scratch();
@@ -63,7 +73,8 @@ test('the butler\'s ready create: a listed lane, a key, the primary host — els
   ] as const) {
     const st = await station(sc.dir, primary);
     try {
-      const r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', ...args], { ...butler, PF_DAEMON_SOCKET: st.socket });
+      const r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', ...args], { ...butler, PF_PROFILE: 'default', PF_PROJECT: 'polyforge', PF_DAEMON_SOCKET: st.socket });
+      assert.deepEqual(st.seen.map(s => s.path), ['/aihub/api/v1/work-items']);
       if (want === null) {
         assert.equal(r.code, 0, r.stderr);
         const body = createBody(st);
@@ -103,6 +114,21 @@ test('a repository\'s .polyforge/butler.conf names the lanes the butler files re
     assert.match(r.stderr, /files ready only on nightly/);
     r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', '--bundle', 'nightly', '--ready', '--idem', 'k'], env);
     assert.equal(r.code, 0, r.stderr);
+  } finally {
+    await st.close();
+    sc.cleanup();
+  }
+});
+
+test('the butler asks the project station to analyze drafts without reading host facts', T, async () => {
+  const sc = scratch();
+  const st = await station(sc.dir, 'm-here');
+  try {
+    const r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', '--bundle', 'develop'],
+      { ...sc.env, PF_ACTOR: 'butler', PF_PROFILE: 'default', PF_PROJECT: 'polyforge', PF_BUTLER_TOKEN: 'test', PF_DAEMON_SOCKET: st.socket });
+    assert.equal(r.code, 0, r.stderr);
+    assert.deepEqual(st.seen.map(s => s.path), ['/aihub/api/v1/work-items', '/analysis/enqueue']);
+    assert.equal(createBody(st).source, 'butler');
   } finally {
     await st.close();
     sc.cleanup();

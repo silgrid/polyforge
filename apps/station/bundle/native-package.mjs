@@ -13,7 +13,7 @@ import { nativeFilename, PTY_ENTRY, requiredFiles } from './native-layout.mjs';
 import { bundleInputs, stationEntries } from './package.mjs';
 
 const usage = 'Usage: node native-package.mjs --unsigned --version V --min-client V [--os linux|darwin] --arch amd64|arm64\n'
-  + '  --pf-artifact DIR --runtime DIR --web DIR --hostop FILE --out DIR [--official-history FILE] [--prune-dev]';
+  + '  --pf-artifact DIR --runtime DIR --web DIR --hostop FILE --out DIR [--prune-dev]';
 
 // The tar name is the commit marker: discovery sees a build only once both the tar and its sidecar exist.
 function publish(tree, names, out, name, pruneDev, os) {
@@ -45,7 +45,7 @@ function publish(tree, names, out, name, pruneDev, os) {
 async function main() {
   const mandatory = ['version', 'min-client', 'arch', 'pf-artifact', 'runtime', 'web', 'hostop', 'out'];
   const { values: o } = parseArgs({ options: {
-    ...Object.fromEntries([...mandatory, 'official-history'].map(key => [key, { type: 'string' }])),
+    ...Object.fromEntries(mandatory.map(key => [key, { type: 'string' }])),
     os: { type: 'string', default: 'linux' }, unsigned: { type: 'boolean' }, 'prune-dev': { type: 'boolean' },
   } });
   if (!o.unsigned || mandatory.some(key => !o[key])) throw new Error(usage);

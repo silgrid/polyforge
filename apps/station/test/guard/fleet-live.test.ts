@@ -23,7 +23,7 @@ test('GET /aihub/api/v1/fleet/live: a step or task token is refused on the proxy
     return r.routes();
   })();
   const proxy = rows.find((x) => x.scope === 'host' && x.path === '/aihub/{path...}');
-  assert.ok(proxy && proxy.userOnly, 'the proxy row serves the user face only');
+  assert.ok(proxy && !proxy.userOnly, 'the proxy also serves authenticated project butlers');
   const reg = new TokenRegistry();
   const decide = (auth: string | undefined): string => {
     let id: Identity;
@@ -43,4 +43,5 @@ test('GET /aihub/api/v1/fleet/live: a step or task token is refused on the proxy
     `GET ${PATH} refused: the caller belongs to the task process tree of task_7 — this route serves a human session only (agents hold no AIHub access)`,
   );
   assert.equal(decide(undefined), '', 'a human session (no token) is forwarded');
+  assert.equal(decide('Bearer ' + reg.mint({ ...disp, kind: 'butler', project: 'demo' })), '');
 });

@@ -13,13 +13,14 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { hubAdd, hubList, hubRemove, hubRotateKey, configScope, configWrite, configWriteDoc } from '../../pf/src/verbs/config/index.ts';
 import { answer, override } from '../../pf/src/verbs/exec/index.ts';
-import { workflowsList, WorkflowsDocT } from '../../pf/src/verbs/workflows/index.ts';
+import { readHostFacts, inspectLanes } from '../../pf/src/shared/lanes.ts';
+import { cwdWorkspace } from '../../pf/src/verbs/workflows/common.ts';
 import { answerJSON } from '@polyforge/contract/host';
 import { Router } from '@polyforge/identity';
 import { listenStation } from '../src/faces/socket.ts';
 import { requestAborted } from '../src/http.ts';
 import { assembleCalls } from '../src/assemble.ts';
-import { failureReport, jsonOf, offlinePf, pfBusy, pfConcurrency, pfEnv, pfQueueLimit, PfRefusal, pfStatus, pfTimedOut, readFailure, wire, wireDoc } from '@polyforge/contract/host';
+import { failureReport, jsonOf, offlinePf, pfBusy, pfConcurrency, pfEnv, pfQueueLimit, PfRefusal, pfStatus, pfTimedOut, readFailure, wireDoc } from '@polyforge/contract/host';
 import { pfHttpError } from '../src/http.ts';
 import { builtinLanes, fakeStation, ok, refuse } from './station-fake.ts';
 import type { FakeCell } from './station-fake.ts';
@@ -229,13 +230,17 @@ test('a directory several Cells map: the lane listing reads the station facts in
   const server = await listenStation({ socket, router, tokens: { resolve: () => null } });
   t.after(() => server.close());
   const pf = assembleCalls({ engine: () => s.router, env: { ...s.env, PF_DAEMON_SOCKET: socket } });
-  const doc = wire(WorkflowsDocT, await pf.local('workflows', { cwd: shared }, cli => workflowsList(cli, shared))) as
-    { daemon_reachable: boolean; workflows_dir: string; project_cells: Record<string, string> };
-  assert.deepEqual(doc.project_cells, { alpha: 'default', beta: 'lab' }, 'the directory is the shared one');
+  const doc = await pf.local('workflows', { cwd: shared }, async cli => {
+    const facts = await readHostFacts(cli);
+    const { workspace, projectCells } = await cwdWorkspace(cli, shared);
+    return { ...facts, cells: Object.fromEntries(projectCells ?? []), lanes: await inspectLanes(facts.workflowsDir, workspace ?? '') };
+  });
+  assert.deepEqual(doc.cells, { alpha: 'default', beta: 'lab' }, 'the directory is the shared one');
+  assert.ok(doc.lanes.some(lane => lane.name === 'develop'));
   assert.deepEqual(overSocket, [], 'no request leaves the process');
   assert.ok(s.seen.includes('|GET /status'), s.seen.join('\n'));
-  assert.equal(doc.daemon_reachable, true);
-  assert.equal(doc.workflows_dir, builtinLanes);
+  assert.equal(doc.reachable, true);
+  assert.equal(doc.workflowsDir, builtinLanes);
 });
 
 test('a page\'s call is the Cell file\'s user: PF_USER_ID and PF_PROFILE of the station\'s environment never reach pf', T, async t => {

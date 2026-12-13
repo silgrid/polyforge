@@ -12,7 +12,7 @@
 //     port.
 //   - conformance/tables/machinesign-ts-vectors.json is TS's side: the TS
 //     port's canonical strings and signatures over its own generated
-//     requests (`node packages/pf-core/scripts/gen-b3-vectors.ts` writes it,
+//     requests (`node packages/hub/scripts/gen-b3-vectors.ts` writes it,
 //     test/machinesign.test.ts pins it), which this package verifies with
 //     Go's machinesign and crypto/ed25519.
 //

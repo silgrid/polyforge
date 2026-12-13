@@ -1,5 +1,5 @@
 {
- "comment": "the TS port of internal/common/machinesign signing a generated request set; conformance/go/machinesignvec verifies each in Go; regenerate: node packages/pf-core/scripts/gen-b3-vectors.ts",
+ "comment": "the TS port of internal/common/machinesign signing a generated request set; conformance/go/machinesignvec verifies each in Go; regenerate: node packages/hub/scripts/gen-b3-vectors.ts",
  "signed": [
   {
    "seed_hex": "8f9600a1cab6b615c762c3ba34d8059d9da457a0a0f2dfcf439b16ddb845b1d0",
