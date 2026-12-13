@@ -1,16 +1,5 @@
-// carries: internal/common/capsule/spawnjournal*.go
+// carries: packages/session/src/driver.ts, packages/session/src/runtime/spawn/claudespawn.ts, apps/station/src/engine/connect.ts, packages/session/src/adapters/claude.ts
 package test
-
-// w159_harness_acceptance_test.go: polyforge#159 — per-step harness
-// selection (pi or Claude Code) through the real pf / aihub binaries and
-// the fake harness binary (test/fakepi), which is BOTH the fake `pi` and
-// the fake `claude` (argv[1] == "-p", test/fakepi/claude.go). No real
-// `claude` or `pi` ever runs, no model is called: the daemon is pointed
-// at the fake with --pi-bin / --claude-bin, HOME is a scratch dir, and
-// the credentials live where the operator's own Claude config keeps them
-// (polyforge#292) — the env block of the daemon HOME's
-// .claude/settings.json, written by the test (the token sentinel is
-// asserted never to reach the daemon, the capsule tree or the CLI).
 
 import (
 	"bufio"
@@ -24,13 +13,7 @@ import (
 
 const w159Token = "w159-SENTINEL-token"
 
-// w159HarnessRoot starts a daemon over one workspace (project e2e) at an
-// EXPLICIT harness root, with a HOME whose .claude/settings.json the test
-// writes (the env credential pair; the claude steps run on that operator
-// config dir, polyforge#292); claudeBin "" = the fake. It answers the
-// daemon, the config path and that .claude dir. Note the cli.toml carries
-// no credential key ever again: a residual anthropic_auth_token refuses
-// the boot (TestConfigResidualAuthTokenRefused).
+// The explicit harness root must be distinct from the test operator's home.
 func w159HarnessRoot(t *testing.T, inst *v1Install, ws, claudeBin string, daemonArgs ...string) (*w113Daemon, string, string) {
 	t.Helper()
 	sock := filepath.Join(shortTmp(t, "w159sock"), "d.sock")
@@ -38,6 +21,19 @@ func w159HarnessRoot(t *testing.T, inst *v1Install, ws, claudeBin string, daemon
 		[]w113WS{{key: ws, projects: []string{"e2e"}}})
 	root := t.TempDir() // an explicit --harness-root: it holds no claude dir any more
 	home := t.TempDir()
+	ccDir := claudeFixture(t, home)
+	if claudeBin == "" {
+		claudeBin = filepath.Join(v1Bins(t), "fakepi")
+	}
+	d := w113NewDaemon(t, inst, w113DOptConfig(cfg), w113DOptSock(sock), w113DOptHome(home),
+		w113DOptArgs(append([]string{"--claude-bin", claudeBin, "--harness-root", root, "--model-error-grace", "2s"}, daemonArgs...)...))
+	d.start()
+	t.Cleanup(d.stop)
+	return d, cfg, ccDir
+}
+
+func claudeFixture(t *testing.T, home string) string {
+	t.Helper()
 	ccDir := filepath.Join(home, ".claude")
 	if err := os.MkdirAll(ccDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -46,18 +42,7 @@ func w159HarnessRoot(t *testing.T, inst *v1Install, ws, claudeBin string, daemon
 	if err := os.WriteFile(filepath.Join(ccDir, "settings.json"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if claudeBin == "" {
-		claudeBin = filepath.Join(v1Bins(t), "fakepi")
-	}
-	// a 2s rule-1 grace, as the other rule-1 e2e scenarios use: an
-	// interactive claude process idles alive after an error turn or an
-	// ok turn without an envelope (never exits), so those dispatches end
-	// by the supervisor's verdict after the grace
-	d := w113NewDaemon(t, inst, w113DOptConfig(cfg), w113DOptSock(sock), w113DOptHome(home),
-		w113DOptArgs(append([]string{"--claude-bin", claudeBin, "--harness-root", root, "--model-error-grace", "2s"}, daemonArgs...)...))
-	d.start()
-	t.Cleanup(d.stop)
-	return d, cfg, ccDir
+	return ccDir
 }
 
 // w159VersionShim answers a claude binary whose `--version` line is
@@ -70,18 +55,6 @@ func w159VersionShim(t *testing.T, version string) string {
 		t.Fatal(err)
 	}
 	return bin
-}
-
-// w159Plan writes the fake's plan file verbatim (bad_models etc.).
-func w159Plan(t *testing.T, inst *v1Install, wi string, body map[string]any) {
-	t.Helper()
-	blob, err := json.Marshal(body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(inst.planDir, wi+".json"), blob, 0o644); err != nil {
-		t.Fatal(err)
-	}
 }
 
 // w159Journal reads one capsule-side JSONL ledger (logs/<name>).
@@ -145,38 +118,22 @@ func w159SpawnJournal(t *testing.T, capDir string) []map[string]any {
 	return out
 }
 
-// polyforge#175: the harness is each candidate's prefix (no `harness`
-// key); the fix step's chain is claude-only here, the cross-harness
-// chains live in w175_mixed_chain_acceptance_test.go.
 const w159Yaml = "steps:\n  e2e:\n    fix: { models: [claude:claude-opus-5-5, claude:claude-sonnet-5] }\n"
 
-// ① One work item, two harnesses: review on pi, fix on Claude Code. The
-// result contract, the clean claude argv/env (only the bare model rides
-// --model, never the prefix) and the transcript copy.
 func TestMixedHarnessWorkItem(t *testing.T) {
 	inst := newV1Install(t)
-	ws := t.TempDir()
-	w079Yaml(t, ws, w159Yaml)
-	// a non-default tool window, so the Bash timeouts below prove the
-	// daemon threads its own Y into the claude step (a dropped value would
-	// read as the 30m default)
-	d, _, ccDir := w159HarnessRoot(t, inst, ws, "", "--tool-window", "20m")
-	wi := w113NewWI(t, inst, "e2e", "w159 mixed harness", envelopeMicro())
-	capDir := w079Run(t, d, inst, ws, wi)
-
-	if got := w079Model(t, capDir, "fix"); got != "claude-opus-5-5" {
-		t.Fatalf("fix model %q, want the head of the claude chain", got)
-	}
-	if got := w079Model(t, capDir, "review"); strings.HasPrefix(got, "claude-") {
-		t.Fatalf("review (pi) model %q", got)
-	}
+	// A dropped tool window would leave the default in the child environment.
+	d, ccDir := boundaryStation(t, inst, w159Yaml, "--tool-window", "20m")
+	wi := inst.newWI(t, "mixed harness", envelopeMicro(), nil)
+	capDir := boundarySubmit(t, d, wi)
+	boundaryDone(t, d, wi, capDir)
 	cl := w159Spawns(t, capDir, "fakeclaude.jsonl")
 	if len(cl) != 1 || cl[0]["step"] != "fix" {
 		t.Fatalf("claude spawns %v, want exactly the fix step", cl)
 	}
 	argv := w159Argv(cl[0])
-	for _, want := range []string{"-p --safe-mode --setting-sources user --settings ", "--output-format stream-json --verbose --include-partial-messages",
-		"--input-format stream-json", "--session-id ", "--model claude-opus-5-5", "--tools Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Agent",
+	for _, want := range []string{"-p --input-format stream-json", "--safe-mode --setting-sources user --settings ", "--output-format stream-json --verbose --include-partial-messages",
+		"--session-id ", "--model claude-opus-5-5", "--tools Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Agent",
 		"--allowedTools Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Agent", "--permission-mode dontAsk",
 		"--permission-prompts none", "--strict-mcp-config", "--disable-slash-commands"} {
 		if !strings.Contains(argv, want) {
@@ -190,15 +147,7 @@ func TestMixedHarnessWorkItem(t *testing.T) {
 			t.Fatalf("claude argv carries %q: %s", banned, argv)
 		}
 	}
-	// polyforge#171/#292 acceptance evidence: the step env and the
-	// operator's settings. The fakes pin the RAW environment — the adapter
-	// never injects a credential (zero-credential injection, ruling 1:
-	// exactly 0 auth-token entries) and sets no CLAUDE_CONFIG_DIR (the
-	// step runs on the daemon HOME's .claude), and switches nonessential
-	// traffic off; the settings.json env block (written by this test) is
-	// read by the step persona from $HOME/.claude — what real claude
-	// applies — and its VALUES stay out of every journal line while a
-	// resume dispatch reads the same file again.
+	// Only settings.json may supply the sentinel; the raw process environment must not.
 	for _, k := range []string{"background_off", "autoupdater_off", "startup_results", "tasks_off", "nonessential_off", "settings_auth_token_set"} {
 		if cl[0][k] != true {
 			t.Fatalf("claude spawn %s = %v (entry %v)", k, cl[0][k], cl[0])
@@ -207,7 +156,7 @@ func TestMixedHarnessWorkItem(t *testing.T) {
 	if cl[0]["auth_token_set"] != false || cl[0]["env_count_auth_token"] != float64(0) {
 		t.Fatalf("the adapter injected a credential: %v", cl[0])
 	}
-	if n, _ := cl[0]["env_count_claude_config_dir"].(float64); n != 0 {
+	if cl[0]["env_count_claude_config_dir"] != float64(0) {
 		t.Fatalf("CLAUDE_CONFIG_DIR entries %v, want none (the step runs on $HOME/.claude)", cl[0]["env_count_claude_config_dir"])
 	}
 	if cl[0]["settings_base_url_set"] != true {
@@ -225,7 +174,7 @@ func TestMixedHarnessWorkItem(t *testing.T) {
 		t.Fatalf("claude step BASH_DEFAULT_TIMEOUT_MS %v, want 600000", got)
 	}
 	if got := cl[0]["bash_max_timeout_ms"]; got != "1140000" {
-		t.Fatalf("claude step BASH_MAX_TIMEOUT_MS %v, want 1140000 (--tool-window 20m - 1m)", got)
+		t.Errorf("claude step BASH_MAX_TIMEOUT_MS %v, want 1140000 (--tool-window 20m - 1m)", got)
 	}
 	// the pi steps ran on the fake pi (never the claude persona)
 	pi := w159Spawns(t, capDir, "fakepi.jsonl")
@@ -237,34 +186,36 @@ func TestMixedHarnessWorkItem(t *testing.T) {
 			t.Fatalf("a pi step ran claude argv: %v", e)
 		}
 	}
-	// the spawn journal names each dispatch's harness; the claude one
-	// carries its session uuid, and its native session was copied onto
-	// its own capsule transcript
-	var claudeLine map[string]any
-	for _, e := range w159SpawnJournal(t, capDir) {
-		switch e["step_id"] {
-		case "fix":
-			claudeLine = e
-		default:
-			if e["harness"] != "pi" {
-				t.Fatalf("pi dispatch journal line %v", e)
+	fix, review := boundaryStarts(t, capDir, "fix"), boundaryStarts(t, capDir, "review")
+	if len(fix) != 1 || len(review) != 1 || fix[0].Model != "claude:claude-opus-5-5" {
+		t.Fatalf("unexpected dispatches: fix %+v review %+v", fix, review)
+	}
+	cs, tr := readBoundarySession(t, d, capDir, fix[0])
+	ps, _ := readBoundarySession(t, d, capDir, review[0])
+	if cs.Harness != "claude" || cs.ID != cl[0]["session"] || cs.Requested.Model.ID != "claude-opus-5-5" || ps.Harness != "pi" || strings.HasPrefix(ps.Requested.Model.ID, "claude-") || ps.ID != pi[0]["handle"] {
+		t.Fatalf("session mismatch: %+v %+v", cs, ps)
+	}
+	prompt, err := os.ReadFile(filepath.Join(capDir, "logs", "fakeclaude-prompt-1.txt"))
+	if err != nil || len(prompt) == 0 {
+		t.Fatalf("Claude prompt: %v", err)
+	}
+	var users []string
+	for _, row := range committedRows[struct {
+		Message struct {
+			Role    string
+			Content []struct{ Text string }
+		}
+	}](t, tr) {
+		if row.Message.Role == "user" {
+			for _, part := range row.Message.Content {
+				users = append(users, part.Text)
 			}
 		}
 	}
-	if claudeLine == nil || claudeLine["harness"] != "claude" || claudeLine["harness_session"] != cl[0]["session"] {
-		t.Fatalf("claude journal line %v (spawn %v)", claudeLine, cl[0])
+	if strings.Join(users, "") != string(prompt) {
+		t.Fatal("station transcript did not preserve Claude's actual prompt")
 	}
-	tr, _ := claudeLine["transcript"].(string)
-	raw, err := os.ReadFile(tr)
-	if err != nil || !strings.Contains(string(raw), `"sessionId"`) {
-		t.Fatalf("claude transcript copy %s: %q (%v)", tr, raw, err)
-	}
-	// polyforge#171/#292: the native session file is exactly the path the
-	// ruling 7 pin names, under the operator's config dir: ~/.claude/
-	// projects/<dashed capsule path>/<session-id>.jsonl — the seal-copy
-	// SOURCE (the locator must find it BEFORE the capsule copy by the same
-	// shape, no mtime hunt), direct concatenation.
-	sess, _ := claudeLine["harness_session"].(string)
+	sess := cs.ID
 	native := filepath.Join(ccDir, "projects", w159DashedName(t, capDir), sess+".jsonl")
 	nb, err := os.ReadFile(native)
 	if err != nil || len(nb) == 0 {
@@ -273,10 +224,14 @@ func TestMixedHarnessWorkItem(t *testing.T) {
 	if !strings.Contains(string(nb), sess) {
 		t.Fatalf("native session %s: %q", native, nb)
 	}
-	// the fix step's V-gates ran on the claude result exactly as on pi
-	x := readExecution(t, capDir)
-	if x.Steps["fix"].Status != "done" || x.Steps["review"].Status != "done" {
-		t.Fatalf("steps %s", execDigest(x))
+	var accepted []string
+	for _, c := range boundaryLedger(t, capDir) {
+		if c.Kind == "step.handed_off" {
+			accepted = append(accepted, c.Session)
+		}
+	}
+	if len(accepted) != 2 || accepted[0] != cs.ID || accepted[1] != ps.ID {
+		t.Fatalf("accepted sessions: %v", accepted)
 	}
 	// the token value never lands anywhere the daemon writes: the capsule
 	// tree (journals, transcripts, git objects), the data dir (state.json,
@@ -328,19 +283,18 @@ func w159NoToken(t *testing.T, root string) {
 // ended_without_result after an ok result with no envelope.
 func TestClaudeFailureAdvancesToTheNextCandidate(t *testing.T) {
 	inst := newV1Install(t)
-	ws := t.TempDir()
-	w079Yaml(t, ws, w159Yaml)
-	d, _, _ := w159HarnessRoot(t, inst, ws, "")
-	wi := w113NewWI(t, inst, "e2e", "w159 claude d7", nil)
-	w159Plan(t, inst, wi, map[string]any{"actions": []map[string]any{
+	d, _ := boundaryStation(t, inst, w159Yaml)
+	wi := inst.newWI(t, "Claude failure classes", []map[string]any{
 		{"do": "envelope", "id": "fix", "claude_error": "rate_limit", "claude_status": 429, "claude_retries": 2},
 		{"do": "envelope", "id": "fix", "claude_error": "authentication_failed", "claude_status": 401},
 		{"do": "envelope", "id": "fix", "claude_error": "server_error", "claude_status": 500, "claude_message": "Server error mid-response"},
 		{"do": "envelope", "id": "fix", "end_turn": true},
 		{"do": "envelope", "id": "fix", "outcome": "completed"},
 		{"do": "envelope", "id": "review", "outcome": "completed"},
-	}})
-	capDir := w079Run(t, d, inst, ws, wi)
+	}, nil)
+	capDir := boundarySubmit(t, d, wi)
+	wantCauses := []string{"rate_limited", "exit_model_class", "upstream_transient", "ended_without_result"}
+	boundaryDone(t, d, wi, capDir, wantCauses...)
 	var models []string
 	for _, e := range w159Spawns(t, capDir, "fakeclaude.jsonl") {
 		m, _ := e["model"].(string)
@@ -350,35 +304,13 @@ func TestClaudeFailureAdvancesToTheNextCandidate(t *testing.T) {
 	if strings.Join(models, ",") != strings.Join(want, ",") {
 		t.Fatalf("claude dispatch models %v, want %v", models, want)
 	}
-	var causes []string
-	for _, a := range readExecution(t, capDir).Steps["fix"].Attempts {
-		if c, _ := a["failure_cause"].(string); c != "" { // the accepted attempt carries none
-			causes = append(causes, c)
-		}
-	}
-	wantCauses := []string{"rate_limited", "exit_model_class", "upstream_transient", "ended_without_result"}
+	causes := boundaryFailures(t, capDir)
 	if strings.Join(causes, ",") != strings.Join(wantCauses, ",") {
 		t.Fatalf("fix attempt causes %v, want %v", causes, wantCauses)
 	}
-	// v2 PR 6a: an interactive process idles alive after each of those
-	// turns (the error turns and the ok turn without an envelope), so
-	// every one of the four dispatches was ended by the daemon (rule 1 /
-	// 1b verdicts), and the accepted fifth too; the rule-1b retry resumed
-	// the same session
 	cl := w159Spawns(t, capDir, "fakeclaude.jsonl")
-	exits := w159Exits(t, capDir)
-	if len(cl) != 5 || len(exits) != 5 {
-		t.Fatalf("%d claude spawns, %d exit lines, want 5 and 5 (the daemon ends every idle process)", len(cl), len(exits))
-	}
-	for i, e := range exits {
-		if e["pid"] != cl[i]["pid"] {
-			t.Fatalf("exit line %d is for pid %v, want dispatch %d's %v", i, e["pid"], i+1, cl[i]["pid"])
-		}
-		if r := e["reason"]; r != "stdin_eof" && r != "sigterm" {
-			t.Fatalf("dispatch %d exited for %q, want the daemon's teardown", i+1, r)
-		}
-	}
-	if cl[4]["resume"] != true {
+	checkClaudeTeardown(t, capDir, cl)
+	if cl[4]["resume"] != true || cl[4]["session"] != cl[3]["session"] {
 		t.Fatalf("the ended_without_result retry did not resume its session: %v", cl[4])
 	}
 }
@@ -387,11 +319,9 @@ func TestClaudeFailureAdvancesToTheNextCandidate(t *testing.T) {
 // a claude-only chain puts the step into its model wait.
 func TestClaudeCandidatesExhaustedWaits(t *testing.T) {
 	inst := newV1Install(t)
-	ws := t.TempDir()
-	w079Yaml(t, ws, w159Yaml)
-	d, _, _ := w159HarnessRoot(t, inst, ws, "")
-	wi := w113NewWI(t, inst, "e2e", "w159 exhausted", nil)
-	w159Plan(t, inst, wi, map[string]any{
+	d, _ := boundaryStation(t, inst, w159Yaml)
+	wi := inst.newWI(t, "exhausted models", nil, nil)
+	writePlanExtra(t, inst, wi, nil, nil, map[string]any{
 		"bad_models": []string{"claude-opus-5-5", "claude-sonnet-5"},
 		"actions": []map[string]any{
 			{"do": "envelope", "id": "fix", "outcome": "completed"},
@@ -399,23 +329,34 @@ func TestClaudeCandidatesExhaustedWaits(t *testing.T) {
 			{"do": "envelope", "id": "fix", "outcome": "completed"},
 			{"do": "envelope", "id": "fix", "outcome": "completed"},
 		}})
-	d.pfWant(inst, -1, "submit", wi)
-	capDir := w079Capsule(t, inst, ws, wi)
-	w113WaitCapsule(t, capDir, 90*time.Second)
-	waitExecution(t, capDir, 180*time.Second, "the WI never began a model wait on exhausted claude candidates",
-		func(x *executionView) bool {
-			st := x.Steps["fix"]
-			return x.WorkflowStatus == "running" && st != nil && st.Supervision["model_waits"] == float64(1)
-		})
+	capDir := boundarySubmit(t, d, wi)
+	waitUntil(t, 180*time.Second, "the WI never began a model wait on exhausted claude candidates", func() bool {
+		if len(boundaryStarts(t, capDir, "fix")) > 2 {
+			t.Fatal("dispatched again after the last candidate")
+		}
+		if boundaryStatus(t, capDir) != "needs_owner" {
+			return false
+		}
+		var waits int
+		for _, c := range boundaryLedger(t, capDir) {
+			if c.Kind == "decision" && c.Action == "park" && c.Why == "model_wait: exit_model_class" {
+				waits++
+			}
+		}
+		return waits == 1 && strings.Join(boundaryFailures(t, capDir), ",") == "exit_model_class,exit_model_class"
+	})
 	for _, e := range w159Spawns(t, capDir, "fakeclaude.jsonl") {
 		if m, _ := e["model"].(string); !strings.HasPrefix(m, "claude-") {
 			t.Fatalf("claude dispatched a non-claude id %q", m)
 		}
 	}
-	if len(w159Journal(t, capDir, "fakeclaude.jsonl")) == 0 {
-		t.Fatal("no claude dispatch happened")
+	if starts := boundaryStarts(t, capDir, "fix"); len(starts) != 2 || starts[0].Model != "claude:claude-opus-5-5" || starts[1].Model != "claude:claude-sonnet-5" || len(w159Spawns(t, capDir, "fakeclaude.jsonl")) != 2 {
+		t.Fatalf("expected both Claude candidates before waiting, got %+v", starts)
 	}
-	pf471PauseAndCancel(t, d, inst, wi)
+	d.pf(t, "pause", wi)
+	inst.waitWIStatus(t, wi, "paused", 60*time.Second)
+	d.pf(t, "cancel", wi)
+	inst.waitWIStatus(t, wi, "canceled", 60*time.Second)
 }
 
 // ⑥ polyforge#175: the retired `harness` key refuses the claim
@@ -426,55 +367,57 @@ func TestClaudeCandidatesExhaustedWaits(t *testing.T) {
 func TestRetiredHarnessKeyRefusedAndDoctor(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
-	w079Yaml(t, ws, "steps:\n  e2e:\n    fix: { models: [claude-opus-5-5], harness: claude }\n")
-	// The minimum Claude version the station verifies against is the
-	// workstation's 2.1.326 (cut-list M4; the
-	// Go daemon's was 2.1.296, what fakepi's claude persona answers), so
-	// the fake answers 2.1.326 through a --version shim.
+	w079Yaml(t, ws, w159Yaml)
+	// The persona's built-in version is below the station's verification minimum.
 	claudeBin, claudeVersion := w159VersionShim(t, "2.1.326"), "2.1.326"
 	d, cfg, _ := w159HarnessRoot(t, inst, ws, claudeBin)
+	// Boot with a valid mapping; a boot refusal would never exercise claim admission.
+	w079Yaml(t, ws, "steps:\n  e2e:\n    fix: { models: [claude-opus-5-5], harness: claude }\n")
 	wi := w113NewWI(t, inst, "e2e", "w159 mismatch", envelopeMicro())
 	out, code := w113Pf(t, inst, w113Env{socket: d.sock}, "submit", wi)
-	w079Refused(t, d, inst, ws, wi, out, code, "steps.e2e.fix.harness: the `harness` key was removed")
+	t.Run("refusal", func(t *testing.T) {
+		w079RefusalOutput(t, wi, out, code, "steps.e2e.fix.harness: the `harness` key was removed")
+	})
+	t.Run("unclaimed", func(t *testing.T) {
+		w079StayQueued(t, d, inst, []w079RefusedWI{{wi: wi, capDir: filepath.Join(d.dataDir, "cells", "default", "capsules", wi)}})
+		d.pfWant(inst, -1, "ops", "status")
+	})
+	t.Run("doctor", func(t *testing.T) {
 
-	doc := w079PfWant(t, inst, 1, w079Env{config: cfg}, "--json", "doctor")
-	if !strings.Contains(doc, "the `harness` key was removed") {
-		t.Fatalf("doctor does not report the retired key: %s", doc)
-	}
-	// the key gone, the unprefixed id refuses on its own
-	w079Yaml(t, ws, "steps:\n  e2e:\n    fix: { models: [claude-opus-5-5] }\n")
-	doc = w079PfWant(t, inst, 1, w079Env{config: cfg}, "--json", "doctor")
-	if !strings.Contains(doc, `steps.e2e.fix.models[0]: \"claude-opus-5-5\" needs a harness prefix (pi:… or claude:…)`) {
-		t.Fatalf("doctor does not report the unprefixed candidate: %s", doc)
-	}
+		doc := w079PfWant(t, inst, 1, w079Env{config: cfg}, "--json", "doctor")
+		if !strings.Contains(doc, "the `harness` key was removed") {
+			t.Fatalf("doctor does not report the retired key: %s", doc)
+		}
+		// the key gone, the unprefixed id refuses on its own
+		w079Yaml(t, ws, "steps:\n  e2e:\n    fix: { models: [claude-opus-5-5] }\n")
+		doc = w079PfWant(t, inst, 1, w079Env{config: cfg}, "--json", "doctor")
+		if !strings.Contains(doc, `steps.e2e.fix.models[0]: \"claude-opus-5-5\" needs a harness prefix (pi:… or claude:…)`) {
+			t.Fatalf("doctor does not report the unprefixed candidate: %s", doc)
+		}
 
-	// fixed: doctor's claude check passes on the fake (verified version,
-	// token set) and never prints the token
-	w079Yaml(t, ws, w159Yaml)
-	doc = w079PfWant(t, inst, -1, w079Env{config: cfg}, "--json", "doctor")
-	if strings.Contains(doc, w159Token) {
-		t.Fatal("doctor output carries the token value")
-	}
-	// polyforge#286 dev.29: the doctor's `harness claude` row is gone —
-	// the claude harness facts are the station's harness list (owner
-	// ruling 12-04), read here as
-	// GET /status?harnesses=1 (the TS dev entry injects none: listed
-	// apart, awaiting the release entry)
-	hs, err := engineHarnesses(d.sock)
-	skipAwaitsReleaseEntry(t, err)
-	if err != nil {
-		t.Fatalf("harness facts: %v", err)
-	}
-	if c := hs["claude"]; !c.Found || !c.Verified || c.Version != claudeVersion {
-		t.Fatalf("the station's claude harness facts %+v, want the fake found and verified at %s", c, claudeVersion)
-	}
+		// fixed: doctor's claude check passes on the fake (verified version,
+		// token set) and never prints the token
+		w079Yaml(t, ws, w159Yaml)
+		doc = w079PfWant(t, inst, -1, w079Env{config: cfg}, "--json", "doctor")
+		if strings.Contains(doc, w159Token) {
+			t.Fatal("doctor output carries the token value")
+		}
+	})
 	d.stop()
-	d2, _, _ := w159HarnessRoot(t, inst, ws, "/nonexistent/claude-w159")
-	hs, err = engineHarnesses(d2.sock)
-	if err != nil {
-		t.Fatalf("harness facts: %v", err)
-	}
-	if c := hs["claude"]; c.Found {
-		t.Fatalf("a claude binary that does not resolve is reported found: %+v", c)
+	// Only the station with pages mounts the harness facts provider.
+	for _, bin := range []string{claudeBin, "/nonexistent/claude-w159"} {
+		station, _ := boundaryStation(t, inst, w159Yaml, "--claude-bin", bin)
+		root := v1Root(t)
+		station.entry = tsStationHost{argv: []string{"node", "--import", filepath.Join(root, "tools/gate/lib/station-env.mjs"), "--conditions=source", filepath.Join(root, "apps/station/src/src.ts")}}
+		station.start()
+		hs, err := engineHarnesses(station.sock)
+		if err != nil {
+			t.Fatalf("harness facts: %v", err)
+		}
+		c, ok := hs["claude"]
+		if !ok || c.Found != (bin == claudeBin) || c.Found && (!c.Verified || c.Version != claudeVersion) {
+			t.Fatalf("station claude harness facts %+v for %s", c, bin)
+		}
+		station.stop()
 	}
 }
