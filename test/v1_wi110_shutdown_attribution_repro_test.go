@@ -65,10 +65,9 @@ func TestShutdownAttributionRepro(t *testing.T) {
 			{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 60000},
 			{"do": "envelope", "id": "review", "outcome": "completed"},
 		}, nil)
-		d := newV1Daemon(t, inst)
-		d.start()
-		d.pf(t, "submit", wi)
-		waitSpawnCount(t, d, wi, 1, 30*time.Second)
+		d := newSessionDaemon(t, inst)
+		dir := submitSessionPlan(t, d, wi)
+		recoverySpawns(t, dir, 1, 30*time.Second)
 		return d, wi
 	}
 

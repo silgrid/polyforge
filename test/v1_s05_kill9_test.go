@@ -4,116 +4,38 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 )
 
-// v1_s05: the step process is killed with SIGKILL. The driver's step
-// processes ARE the supervised units: the killed fix dispatch never
-// writes its result envelope, the DRIVER surfaces the envelope-less exit
-// itself (exit_other: a same-model retry) and re-dispatches the step in
-// place under the NEXT spawn ordinal — the v1.5 B2 rule: the ONLY
-// identity change across a retry is spawn_n++ — and the workflow
-// completes and wraps inside the SAME session (T4: the session
-// fingerprint never moves). The kill never reaches the recovery engine:
-// the whole run fires exactly the completion signal, and the derivation
-// counters are asserted from the spawn journal.
 func TestAgentKill9(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "s05: agent killed mid-run",
 		[]map[string]any{
-			// Ordinal 1 delays its envelope write 2.5s: the deterministic
-			// kill window (the envelope never lands).
 			{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 2500},
-			// Ordinal 2 is the crash continuation: fix again, in place.
 			{"do": "envelope", "id": "fix", "outcome": "completed"},
 			{"do": "envelope", "id": "review", "outcome": "completed"},
 		}, nil)
-	d := newV1Daemon(t, inst)
-	d.start()
-	d.pf(t, "submit", wi)
-	waitSpawnCount(t, d, wi, 1, 30*time.Second)
-	waitSpawnTranscript(t, d, wi, 1, 30*time.Second)
-
-	// The session fingerprint BEFORE the kill — T4's identity contract.
+	d := newSessionDaemon(t, inst)
+	dir := submitSessionPlan(t, d, wi)
+	spawn := recoverySpawns(t, dir, 1, 30*time.Second)[0]
 	sessBefore := inst.sessionOf(t, wi)
 	if sessBefore.Fingerprint == "" {
 		t.Fatal("running work item carries no session")
 	}
 
-	// SIGKILL the live step process — the cruelest death: no envelope, no
-	// notice. (The status face carries no agent pid on the driver lane;
-	// the spawn journal is the step-process ledger.)
-	pid := latestSpawnPID(t, d, wi)
+	pid := int(spawn["pid"].(float64))
 	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
 		t.Fatalf("kill -9 %d: %v", pid, err)
 	}
-
-	// The DRIVER detected the exit-without-result itself (v2-converge 2.3:
-	// the one failure it sees directly): ONE failure record, same-model
-	// retry, resume shape — no recovery engine involved.
-	rec := waitForEvent(t, d, wi, "step_failed", 60*time.Second)
-	var body struct {
-		Cause       string `json:"cause"`
-		Disposition string `json:"disposition"`
-		Count       int    `json:"failure_count"`
-	}
-	eventBody(t, rec, &body)
-	if body.Cause != "exit_other" || body.Disposition != "retry_same_model" || body.Count != 1 {
-		t.Fatalf("step_failed = %+v, want exit_other/retry_same_model/1 for the killed process", body)
-	}
-
-	// T4 (B2): the retry re-derived under a NEW counter but the SAME
-	// session — same-machine recovery never changes session ownership.
+	waitRecoveryExit(t, dir)
 	if sessAfter := inst.sessionOf(t, wi); sessAfter.Fingerprint != sessBefore.Fingerprint {
 		t.Fatalf("same-machine recovery changed the session: %q -> %q",
 			sessBefore.Fingerprint, sessAfter.Fingerprint)
 	}
-
-	// The re-dispatched workflow finished, and the terminal wiring wrapped.
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
-
-	// The kill never reached the recovery engine: no needs_recovery for
-	// the whole run (the completion wrap is no death), nothing re-derived.
-	kinds := d.eventKinds(t, wi)
-	if n := countOf(kinds, "needs_recovery"); n != 0 {
-		t.Fatalf("needs_recovery fired %d times, want 0 (the completion is no death): %v", n, kinds)
+	checkRecoveryRounds(t, dir, "fix", "exit_other")
+	if !inst.bareHasPath(t, wi, "ledger.jsonl") {
+		t.Fatal("sealed chain misses the dispatch ledger")
 	}
-	if n := countOf(kinds, "wi_agent_rederived"); n != 0 {
-		t.Fatalf("re-derivation count %d, want 0 (the driver retried in place): %v", n, kinds)
-	}
-
-	// The spawn journal: the kill consumed ordinal 1 and the driver
-	// re-dispatched fix in place as a RESUME under ordinal 2 (the B2
-	// fence key), then the fresh dispatch of the tail.
-	spawns := waitSpawnCount(t, d, wi, 3, 60*time.Second)
-	if spawns[0]["resume"] != false || spawns[1]["resume"] != true {
-		t.Fatalf("the retry was not a resume: %+v %+v", spawns[0], spawns[1])
-	}
-	if n1, _ := spawns[0]["spawn_n"].(float64); n1 != 1 {
-		t.Fatalf("first derivation counter wrong: %+v", spawns[0])
-	}
-	if n2, _ := spawns[1]["spawn_n"].(float64); n2 != 2 {
-		t.Fatalf("second derivation counter wrong: %+v", spawns[1])
-	}
-
-	// The driver faces: the whole chain done, fix's accepted envelope is
-	// the CONTINUATION's (ordinal 2), and the sealed chain carries the
-	// spawn journal.
-	x := readExecution(t, d.capsuleDir(wi))
-	for _, step := range []string{"fix", "review"} {
-		if st := x.Steps[step]; st == nil || st.Status != "done" {
-			t.Fatalf("step %s: %+v, want done", step, st)
-		}
-	}
-	if h := acceptedHandoff(t, d.capsuleDir(wi), "fix", 2); h.Handoff.Status != stepcall.StatusDone {
-		t.Fatalf("fix's continuation handed off %s, want done", h.Handoff.Status)
-	}
-	if !inst.bareHasPath(t, wi, "runtime-state/spawn-journal.jsonl") {
-		t.Fatal("sealed chain misses the spawn journal")
-	}
-	// The whole run stayed inside ONE hub session — and the wrap cleared
-	// it (T1's terminal half).
 	if item, err := inst.client.GetWorkItem(wi); err != nil || item.Status != "done" {
 		t.Fatalf("final state: %+v %v", item, err)
 	}
