@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { command } from '../taskrepo/index.ts';
-import type { Dispatch, Start, StepAccess } from '@polyforge/session/service';
+import { conciseRule, type Dispatch, type Start, type StepAccess } from '@polyforge/session/service';
 import { modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
 import type { ProjectSettings as Project } from '@polyforge/settings';
 import type { workflow } from '@polyforge/workflow';
@@ -151,7 +151,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     const cwd = join(root, wi);
     const lane = join(cwd, 'lane');
     const read = (name: string) => readFileSync(join(lane, name), 'utf8');
-    const text = [`${wi} · ${step}@${run.round + 1}`, read('LANE.md'), read(spec.brief), frozenLane(run.lane).memory, frozenLane(run.lane).childrenBranch && 'Children: runtime-state/children.json', await options.inject?.(run, step), `Handoffs: ${join(cwd, 'handoff.md')}`, note].filter(Boolean).join('\n\n');
+    const text = [`${wi} · ${step}@${run.round + 1}`, conciseRule(), read('LANE.md'), read(spec.brief), frozenLane(run.lane).memory, frozenLane(run.lane).childrenBranch && 'Children: runtime-state/children.json', await options.inject?.(run, step), `Handoffs: ${join(cwd, 'handoff.md')}`, note].filter(Boolean).join('\n\n');
     const settings = (run.settings as ProjectSettings).step?.[step];
     const params = Object.entries({ ...header.params, ...settings?.params }).map(([k, v]) => [`PF_PARAM_${k.toUpperCase()}`, v]);
     if (resume && model !== undefined) throw new Error('Cannot set --model on --resume');
