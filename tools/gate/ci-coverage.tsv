@@ -35,14 +35,11 @@ loc-report	GOWORK=off go run ./tools/locreport HEAD^1 HEAD	Q.loc-report	go run .
 comment-lint	GOWORK=off go run ./tools/commentlint HEAD^1 HEAD	Q.comment-lint	go run ./tools/commentlint	—
 full-bar	go install golang.org/x/vuln/cmd/govulncheck	AU.govulncheck-pin	govulncheck	the gate host has it at the pinned version
 full-bar	tmux and a git identity on the runner	-	-	the gate host's own setup; the tests that need them fail without them
-full-bar	cd webui && npm ci && npm run build	prep.webui	npm run build	—
-full-bar	cd webui && npx playwright install --with-deps chromium	-	-	the gate host's own setup; the console browser tests fail without the browser
 full-bar	fragments-composed	G0.fragments-composed	go run ./tools/fragments composed	—
 full-bar	GOWORK=off go test $(GOWORK=off go list ./... | grep -v '/test$') -count=1	G0.go-units	GOWORK=off go test $(GOWORK=off go list ./... | grep -v '/test$') -count=1	—
 full-bar	npm ci --ignore-scripts --no-audit --no-fund	prep.npm	npm ci	—
 full-bar	npm install -g @earendil-works/pi-coding-agent	G2.pi-pin	pi-coding-agent	the gate host's pi, not older than the pin
 full-bar	GOWORK=off sh test/e2e-parallel.sh	G2.e2e	sh test/e2e-parallel.sh	—
 full-bar	GOWORK=off sh test/e2e-parallel.sh (the two tests that read the live npm registry and vuln.go.dev)	G2.e2e-network	sh test/e2e-parallel.sh	outside the network namespace
-full-audit	cd webui && npm ci && npm run build	prep.webui	npm run build	—
 full-audit	go install golang.org/x/vuln/cmd/govulncheck	AU.govulncheck-pin	govulncheck	—
-full-audit	sh workflows/_shared/scripts/audit-deps --go --npm '.' --npm 'webui' --npm-prod-level moderate	AU.audit	sh workflows/_shared/scripts/audit-deps --go --npm '.' --npm 'webui' --npm-prod-level moderate	—
+full-audit	sh workflows/_shared/scripts/audit-deps --go --npm '.' --npm-prod-level moderate	AU.audit	sh workflows/_shared/scripts/audit-deps --go --npm '.' --npm-prod-level moderate	—

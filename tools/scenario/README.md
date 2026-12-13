@@ -1,6 +1,6 @@
 # 场景回放：测试夹具
 
-只给测试装配使用。框架自测在仓库根目录运行，使用本地 Go 工具链、Node 内置模块、Git 和 Linux 的 loopback netns。先备好仓库的 Go 构建输入（包括 `make webui-build` 生成的嵌入文件）与模块缓存，再运行：
+只给测试装配使用。框架自测在仓库根目录运行，使用本地 Go 工具链、Node 内置模块、Git 和 Linux 的 loopback netns。先备好仓库的 Go 构建输入与模块缓存，再运行：
 
 ```sh
 GOWORK=off GOPROXY=off bash tools/netns-run.sh node --conditions=source --test tools/scenario/test/*.test.mjs tools/scenario/test/tools.test.ts

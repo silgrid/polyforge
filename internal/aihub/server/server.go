@@ -22,7 +22,6 @@ import (
 	"github.com/silgrid/polyforge/internal/aihub/memory"
 	"github.com/silgrid/polyforge/internal/common/api"
 	"github.com/silgrid/polyforge/internal/common/machinesign"
-	"github.com/silgrid/polyforge/webui"
 )
 
 // Server wires the domain managers behind one mux.
@@ -68,11 +67,6 @@ type Server struct {
 	// heartbeat live summary, in memory only.
 	live *liveTable
 
-	// webDist is the embedded console tree (webui/dist), resolved once at
-	// construction: the serving paths read it without a lazy write, so
-	// two first requests cannot race on it.
-	webDist distFS
-
 	mux *http.ServeMux
 }
 
@@ -98,12 +92,6 @@ func New(db *core.DB, dataDir string, gitMgr *git.Manager) *Server {
 		live:         newLiveTable(),
 	}
 	s.WIs.SetLeases(s.Leases)
-	// The embedded console tree resolves once, here: an unbuilt dist (a
-	// clean checkout before webui-build) leaves it nil and the /web/
-	// routes answer the static 404, as before.
-	if dist, err := webui.Dist(); err == nil {
-		s.webDist = dist
-	}
 	s.routes()
 	return s
 }
@@ -285,12 +273,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/projects", s.auth(s.hListProjects))
 	m.HandleFunc("GET /api/v1/projects/{id}", s.auth(s.hGetProject))
 	m.HandleFunc("PATCH /api/v1/projects/{id}", s.auth(s.hPatchProject))
-	// polyforge#30: the project deactivation doors — the maintainer/admin
-	// gate lives in the handlers (the same rule PATCH keeps). Reachability:
-	// `pf projects` is refused inside a workflow step (cli/stepctx.go) and
-	// a step process holds no aihub key, so no step agent reaches either
-	// door; they serve the CLI's `pf projects deactivate|restore` and,
-	// through core, the console's own restore route (web.go).
+	// Steps hold no AIHub key. The handlers require a maintainer or admin.
 	m.HandleFunc("POST /api/v1/projects/{id}/deactivate", s.auth(s.hDeactivateProject))
 	m.HandleFunc("POST /api/v1/projects/{id}/restore", s.auth(s.hRestoreProject))
 	// The project member face (read-only): the caller's human
@@ -311,26 +294,10 @@ func (s *Server) routes() {
 	// Git proxy (own auth: session-scoped Basic credential).
 	m.Handle("/git/", http.HandlerFunc(s.Git.HandleGit))
 
-	// The read-only web console is served from the RAW
-	// path in ServeHTTP — BEFORE this mux — so no path-cleanup 301 can
-	// escape its header set and the face emits no redirects. /api/v1
-	// keeps Bearer-only authentication. The HTML face was
-	// deleted with the console, never aliased or redirected.
-
 	s.mux = m
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// The console face is intercepted from the RAW path before
-	// http.ServeMux can canonicalise it: ServeMux answers a cleaned
-	// 301 for /web//x, /web/./x and trailing-slash shapes WITHOUT the
-	// header set (the viewer's N5 defect), so the wrapper owns every
-	// /web response, including encoded separators, and the face emits
-	// no redirects at all.
-	if p := r.URL.Path; p == "/web" || strings.HasPrefix(p, "/web/") {
-		s.web(w, r)
-		return
-	}
 	// The business face's answers are gzip-compressed for a client that
 	// accepts it (gzip.go); the git mount streams its own protocol as is.
 	if strings.HasPrefix(r.URL.Path, "/api/v1/") {
@@ -1607,11 +1574,7 @@ func (s *Server) machinesStaleAfter() time.Duration {
 	return s.StaleAfter
 }
 
-// machineHeartbeat is the API's one staleness definition, shared by
-// /api/v1/machines and the console's machines snapshot: the heartbeat
-// age in seconds (clamped at 0) and its staleness against the
-// threshold. ok is false when the stored timestamp does not parse —
-// the caller then carries neither the age nor the stale mark.
+// An unparseable heartbeat carries neither an age nor a stale mark.
 func machineHeartbeat(lastHeartbeatAt string, now time.Time, staleAfter time.Duration) (age int64, stale, ok bool) {
 	hb, err := time.Parse(time.RFC3339, lastHeartbeatAt)
 	if err != nil {

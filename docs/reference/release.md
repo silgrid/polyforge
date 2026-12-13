@@ -875,7 +875,7 @@ go build ./...
 go test ./... -timeout 20m  # the same, e2e suite serial (over go's 10m default)
 npm ci                # the npm workspaces (apps/desktop, apps/station, packages/*), one root lockfile
 npm run check         # typecheck + test:unit + test:station + make aihub-check
-make aihub-check      # webui build, then go build/vet/gofmt/test over cmd/ and internal/
+make aihub-check      # go build/vet/gofmt/test over cmd/ and internal/
 npm run test:browser  # client Playwright suites, in a loopback-only network namespace (tools/netns-run.sh)
 npm run test:e2e      # client workstation-e2e, in the same namespace
 ```
@@ -923,7 +923,7 @@ Opt-in tests (skipped with a clear message unless their variable is set):
 write `/usr/local/bin/pf` (disposable hosts only).
 
 Minimal external dependencies: pure-Go SQLite (modernc.org/sqlite),
-yaml.v3, goldmark, jsonschema, klauspost/compress, x/sys.
+yaml.v3, jsonschema, klauspost/compress, x/sys.
 
 ## Contributing and change coverage
 

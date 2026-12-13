@@ -1470,7 +1470,7 @@ post-merge checks"):
 ```
 scoped_command=*|GOWORK=off go run ./tools/affected-specs -run
 release_check=test-desktop|apps/desktop/src/main/*,apps/desktop/src/preload/*|bash tools/release/lib/run-check.sh test-desktop
-check=fragments-composed|full|GOWORK=off go run ./tools/fragments composed -with webui/dist "GOWORK=off go test -count=1 ./internal/... && …"
+check=fragments-composed|full|GOWORK=off go run ./tools/fragments composed "GOWORK=off go test -count=1 ./internal/... && …"
 ```
 
 The two micro keys are the `micro` lane's declaration and its own glob

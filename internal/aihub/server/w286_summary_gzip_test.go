@@ -5,8 +5,7 @@ package server
 // same filters, gate, order and limit — cut to api.WorkItemSummary, with
 // content_facts in place of the content; every /api/v1/ answer is gzip
 // compressed for a client that accepts it once the body reaches 1 KiB,
-// while the inbox long-poll, a flushed stream, a non-text answer and the
-// web console never are.
+// while the inbox long-poll, flushed streams and non-text answers never are.
 
 import (
 	"bytes"
@@ -227,8 +226,7 @@ func TestSummaryChildCount(t *testing.T) {
 
 // TestGzipBusinessFace: a large /api/v1/ answer is gzip compressed for
 // a client that accepts gzip and plain otherwise, decompressing to the
-// same body; a small answer, a client refusing gzip (q=0) and the web
-// console stay plain; every business answer names Accept-Encoding in Vary;
+// same body; small answers and q=0 stay plain. Vary names Accept-Encoding;
 // the production client reads a compressed answer transparently.
 func TestGzipBusinessFace(t *testing.T) {
 	e := newSrvEnv(t)
@@ -277,11 +275,6 @@ func TestGzipBusinessFace(t *testing.T) {
 		resp.Header.Get("Content-Encoding") != "" || len(body) >= gzipMinBytes {
 		t.Fatalf("a small answer stays plain: %d %v (%d bytes)", resp.StatusCode, resp.Header, len(body))
 	}
-	if resp, _ := w286Raw(t, e, "/web/", "", "gzip"); resp.Header.Get("Content-Encoding") != "" ||
-		strings.Contains(resp.Header.Get("Vary"), "Accept-Encoding") {
-		t.Fatalf("the web console is never compressed: %v", resp.Header)
-	}
-
 	// An error answer keeps its status through the wrapper.
 	if resp, body := w286Raw(t, e, "/api/v1/work-items/wi_nope", e.key, "gzip"); resp.StatusCode != http.StatusNotFound ||
 		!strings.Contains(string(body), api.ErrCoreNotFound) {

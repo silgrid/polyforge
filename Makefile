@@ -8,35 +8,15 @@
 VERSION ?= $(shell git describe --tags --exact-match --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || echo dev)
 GO_LDFLAGS := -X github.com/silgrid/polyforge/internal/version.Version=$(VERSION)
 
-.PHONY: check build webui-build vet fmt test xrefs release dev-build aihub-check
+.PHONY: check build vet fmt test xrefs release dev-build aihub-check
 
-# The console SPA build: every binary-producing target
-# builds the locked frontend FIRST, so the go:embed dist tree exists
-# before any go build. Node is checked with an explicit message against
-# the repo-root .nvmrc, which pins the node MAJOR version (the pin nvm
-# itself reads): any node of that major passes, whatever its patch
-# level; any other major fails. The build is `npm ci` + `npm run build`
-# from the one committed lockfile — no node_modules shortcut. A host
-# without a node of the pinned major fails loudly, never skips.
-WEBUI_NODE := $(shell cat .nvmrc 2>/dev/null)
-# NODE_CHECK is that check, shared by every target that runs npm; $@ names
-# the target.
-NODE_CHECK = command -v node >/dev/null 2>&1 || { echo "$@: node $(WEBUI_NODE).x is required (major version pinned by .nvmrc); install node $(WEBUI_NODE).x first"; exit 1; }; \
-	if [ "$$(node --version | cut -d. -f1)" != "v$(WEBUI_NODE)" ]; then \
-		echo "$@: node $$(node --version) is not major $(WEBUI_NODE) (pinned by .nvmrc); install node $(WEBUI_NODE).x first"; exit 1; \
-	fi
-
-webui-build:
-	@$(NODE_CHECK)
-	cd webui && npm ci && npm run build
-
-build: webui-build
+build:
 	go build -trimpath -ldflags "$(GO_LDFLAGS)" ./...
 
 vet:
 	go vet ./...
 
-test: webui-build
+test:
 	# go test suppresses skip messages unless -v (or -json) is on, so a plain
 	# `make test` does NOT show which tests skipped; run `go test -v ./...` when
 	# that evidence matters.
@@ -57,13 +37,11 @@ fmt:
 		echo "gofmt needed on:"; echo "$$out"; exit 1; \
 	fi
 
-# aihub-check is the Go part of the npm workspaces' `npm run check` (package.json,
-# polyforge#286): the console SPA build (the go:embed tree), then go build, go
-# vet, gofmt over the tracked .go files and the unit tests, all limited to
+# The Go part of `npm run check` is limited to
 # cmd/ and internal/ — AIHub's Go (cmd/aihub, internal/aihub and the
 # internal/common packages it links) and the repository contract tests
 # (internal/contracttest); the ./test acceptance harness is the full bar's.
-aihub-check: webui-build
+aihub-check:
 	GOWORK=off go build ./cmd/... ./internal/...
 	GOWORK=off go vet ./cmd/... ./internal/...
 	@out=$$(gofmt -l $$(git ls-files 'cmd/*.go' 'internal/*.go')); \
@@ -95,7 +73,7 @@ check: build vet fmt xrefs test
 # artifacts/release-<tag>/aihub (.polyforge/release.sh builds the image from
 # it). Pass VERSION=<tag> (the release procedure builds before tagging) or
 # run it on the tagged commit itself. Refuses to stamp the un-injected "dev".
-release: webui-build
+release:
 	@if [ "$(VERSION)" = dev ]; then \
 		echo "make release: no git tag on HEAD and no VERSION=<tag> given; refusing to stamp 'dev'"; \
 		exit 1; \
@@ -110,9 +88,8 @@ release: webui-build
 # from git: VERSION is the Bundle's version and COMMIT the source commit it
 # is cut from; an empty or non-release-shaped VERSION refuses (+build
 # metadata included: the version is compared as SemVer). Like make release
-# it stamps internal/version at link time, and like every binary-producing
-# target it builds the locked webui frontend first.
-dev-build: webui-build
+# it stamps internal/version at link time.
+dev-build:
 	@if [ -z "$(VERSION)" ] || [ -z "$(COMMIT)" ] || [ -z "$(OUT)" ]; then \
 		echo "make dev-build: VERSION=<vX.Y.Z[-pre]> COMMIT=<source commit> OUT=<binary path> are all required"; exit 1; \
 	fi

@@ -355,41 +355,8 @@ in your head or your workspace.
   no filter; its own faces stay search-only).
 - **When you learn something durable**, remember:
   `pf remember --project <project> --type experience.wrap --title "<lesson>" "<content>"`.
-- **To browse the project in a browser**, open the server's web console
-  at the aihub base URL (your `server` setting in `cli.toml`, for example
-  `http://localhost:8420`) with `/web/` appended — for example
-  `http://localhost:8420/web/`. The server speaks plain HTTP itself;
-  an `https://` console URL works only when the deployment terminates TLS
-  in front of it, and over plain HTTP the api key crosses the network
-  in clear. The browser asks for a user name and
-  a password: enter any user name and your api key as the password. The
-  console's first page lists the projects your key may read — pick one
-  and use its three modules, all read-only and scoped to that project:
-  - **Work items** — the project's items newest first, filterable by
-    status and searchable over goal and content, twenty to a page;
-    an item's page shows its content, metadata, both dependency
-    directions and its event timeline.
-  - **Memories** — the project's memories, newest first, page by page
-    with the Next link, or one keyword page of the top 50 matches (the
-    page tells you when it is only showing the top matches); a
-    memory's page shows its header card and its full body rendered
-    read-only. Every row and a memory's page name the memory's author
-    (the writer's display name) and its writer — the daemon-stamped kind
-    and its valued details, `unknown author` / `unknown writer` when a
-    row predates the attribution — never an owner or user id. The
-    private and admin visibility tiers stay hidden from anyone but
-    their readers, exactly as on the CLI.
-  - **Machines** (admins only) — a health snapshot of the registered
-    machines: role, runtime, launcher, heartbeat age and staleness.
-  The top bar also offers a project-scoped global search that groups
-  matching work items and memories. The console follows your operating
-  system's light or dark setting (there is no theme switch), and on a
-  narrow screen the navigation shrinks to an icon rail — each icon keeps
-  its module name as its tooltip and accessible name. On a borrowed machine,
-  open the console in a private browser window so the credential leaves
-  no trace when the window closes; no step or task agent can reach the
-  console — it serves a human at a browser only, and the daemon proxies
-  no web route.
+- **To browse a project**, use the AIHub view in the client. Private and
+  admin memories remain visible only to their authorized readers.
 
 The memory model (types, visibility, how search ranks) is the design docs'
 [memory section](design/polyforge-vnext/06-memory-search.md); the verbs' shapes
@@ -488,10 +455,7 @@ anything. Deactivation and the hard delete are different moves:
   irreversible) removes data — see its warning in the table below.
 - The default lists hide deactivated projects: `pf projects list`
   (`--show-deactivated` lists them, marked), `pf queue`'s merged view
-  skips them, and the AIHub console's project picker hides them behind a
-  「show deactivated」entry. Restore with `pf projects restore
-  <id-or-name>` (the same roles), or in place from the console picker's
-  marked row.
+  skips them. Restore with `pf projects restore <id-or-name>` (the same roles).
 - Restore brings the project back to active at once and every refused
   operation works again immediately. The deactivation state is
   operational, never data: the v0.2.1 section of

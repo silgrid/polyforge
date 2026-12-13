@@ -22,8 +22,8 @@
 #        [--n 20] [--ref <git-ref>] [--expect pass|fail] [--git-clock-wrap]
 #        [--log-dir <dir>]
 #
-#   --ref checks the ref out in a throwaway worktree; the repository's
-#   webui/dist is shared from the checkout so the worktree needs no install. --git-clock-wrap puts a git wrapper first on PATH
+#   --ref checks the ref out in a throwaway worktree.
+#   --git-clock-wrap puts a git wrapper first on PATH
 #   that gives every commit its own second: the pre-fix w111 scenario then
 #   deterministically crosses its second boundary and exposes the stale --base
 #   reuse (the fixed fixture overrides that clock with its own).
@@ -75,9 +75,6 @@ if [ -n "$ref" ]; then
   if ! git -C "$repo_root" worktree add --detach "$worktree" "$ref" >"$tmp/worktree-add.log" 2>&1; then
     echo "wi238_flake_loop: cannot check out $ref: $(tail -1 "$tmp/worktree-add.log")" >&2
     exit 2
-  fi
-  if [ -d "$repo_root/webui/dist" ]; then
-    cp -a "$repo_root/webui/dist" "$worktree/webui/dist"
   fi
 fi
 

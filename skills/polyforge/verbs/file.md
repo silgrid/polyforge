@@ -320,10 +320,8 @@ body and an optional `reply_to`.
   call, and step processes hold no aihub key.
 - **Read side.** `pf file show` renders the thread (id, server time, author,
   body and `reply_to`); `GET /api/v1/work-items/{id}?include=events` carries
-  the same rows as the `comments` field; the web console's work-item detail
-  page shows them too. Messages anchored with `pf msg send --about-wi` are
-  NOT part of this list — they show only in the console (see
-  `message.md`).
+  the same rows as the `comments` field. Messages anchored with
+  `pf msg send --about-wi` are NOT part of this list (see `message.md`).
 - **Event history.** `pf file show <id> --events` adds the ticket's AIHub
   events (filed, claimed, paused, ended with its status and note, canceled,
   closed, attrs written…): `--json` keeps them in `attrs.events`, the human

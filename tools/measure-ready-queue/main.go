@@ -14,9 +14,6 @@
 // other, so a busy machine skews them alike; note the load beside the
 // numbers. It touches nothing outside its temporary directory.
 //
-// The server package embeds webui/dist; on a checkout that has not built it,
-// lend go a placeholder page through -overlay (as the gates do):
-//
 //	GOWORK=off go run ./tools/measure-ready-queue                      # ARCH scale
 //	GOWORK=off go run ./tools/measure-ready-queue -ready 12 -running 0 -paused 0
 //

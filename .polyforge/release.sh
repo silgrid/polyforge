@@ -1356,9 +1356,7 @@ fi
 # --json --full reports it; a declared audit_prod_level rides in it), over
 # the same trees: the Go module and every npm tree with a lockfile - never
 # the one hardcoded tree of the old gate. It runs
-# AFTER the binary build (govulncheck loads every Go package, so the
-# console SPA's go:embed tree must exist; a resume that built no binary
-# builds it here) and unconditionally: the release runs no test gate (the
+# after the binary build and unconditionally: the release runs no test gate (the
 # green integrate batch's own full-gate run is the test evidence), so
 # nothing can skip the audit - the advisory feed moves, a green batch says
 # nothing about today's advisories. RELEASE_AUDIT_CMD (mainly for the
@@ -1383,13 +1381,6 @@ for c in r.get("commands", []):
 ') || die "the scope engine could not report the dependency-audit command ($ENGINE --json --full at $COMMIT); nothing published, $NOCLAIM"
   [ -n "$AUDIT_CMD" ] || die "the scope engine reports no dependency-audit command for this tree (no analyzer or no auditable surface at $COMMIT); nothing published, $NOCLAIM"
   echo "release: dependency-audit gate: $AUDIT_CMD"
-  # govulncheck (the audit's Go surface) loads every Go package: the
-  # console SPA's go:embed tree must exist. The build above made it; a
-  # resume that built no binary makes it here (a tree with no webui/ has
-  # no go:embed tree to make).
-  if [ -d webui ] && [ ! -e webui/dist/index.html ]; then
-    (cd webui && npm ci && npm run build) || die "building the console SPA's go:embed tree for the dependency audit failed; nothing published, $NOCLAIM"
-  fi
   sh -c "$AUDIT_CMD" || die "dependency-audit gate failed - its finding:, tool-missing:, db-unreachable: or ledger-invalid: lines above name why; nothing published, $NOCLAIM - after a fix, or for an owner-ruled exemption row, run the release again"
 fi
 

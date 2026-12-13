@@ -78,9 +78,6 @@ def build_fakepi(repo, commit, arch, out):
         arc = subprocess.run(["git", "-C", repo, "archive", "--format=tar", commit],
                              check=True, capture_output=True).stdout
         subprocess.run(["tar", "-x", "-C", tmp], input=arc, check=True)
-        dist = os.path.join(repo, "webui", "dist")
-        if os.path.isdir(dist) and not os.path.exists(os.path.join(tmp, "webui", "dist")):
-            shutil.copytree(dist, os.path.join(tmp, "webui", "dist"))  # go:embed of the module, never in git
         env = dict(os.environ, GOWORK="off", CGO_ENABLED="0", GOOS="linux", GOARCH=arch, GOFLAGS="-trimpath")
         subprocess.run(["go", "build", "-o", out, "./test/fakepi"], cwd=tmp, env=env, check=True)
 

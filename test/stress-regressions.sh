@@ -53,7 +53,7 @@
 #
 # Built-in items (prepare once per phase, then a fresh process per round):
 #   w348rr w348wait  the Go acceptance harness against R's TS pf and
-#       station: prepare builds, in R, webui/dist when missing, then `go test
+#       station: prepare builds, in R, `go test
 #       -c` of ./test, aihub + fakepi and the TS pf bundle (R's root
 #       node_modules) into $OUT/bin; a round runs `$OUT/bin/e2e.test
 #       -test.run '^<Name>$'` in R/test with PFV1_PREBUILT_BINS=$OUT/bin
@@ -121,10 +121,6 @@ if [ "${1:-}" = "__builtin" ]; then
   case "$step" in
     go-prepare)
       cd "$STRESS_REPO" || exit 1
-      if [ ! -d webui/dist ]; then
-        echo "stress-regressions: webui/dist is missing; building it (cd webui && npm ci && npm run build)"
-        (cd webui && npm ci && npm run build) || exit 1
-      fi
       mkdir -p "$STRESS_BIN" || exit 1
       GOWORK=off go test -c -o "$STRESS_BIN/e2e.test" ./test || exit 1
       GOWORK=off go build -o "$STRESS_BIN/" ./cmd/aihub ./test/fakepi || exit 1

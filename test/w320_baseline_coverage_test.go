@@ -9,17 +9,8 @@ package test
 // readings are the tools' own output, recorded under
 // test/testdata/audit/baseline/:
 //
-//	npm-webui.json  — (cd webui && npm audit --json --audit-level=high --package-lock-only --include=dev),
-//	                  recorded 2026-11-04
-//	go-module.json  — GOWORK=off govulncheck -json ./... (govulncheck@v1.10.0, go1.26.11,
-//	                  vuln.go.dev as of 2026-11-24T15:56Z): the config event and the first
-//	                  symbol-level (reachable) finding event per advisory and module,
-//	                  each verbatim. Re-recorded 2026-11-11 when the toolchain pin moved
-//	                  to go1.26.11: the 2026-11-04 reading (go1.26.4) also carried 16
-//	                  standard-library findings, all fixed by that release, whose rows
-//	                  were removed with it. Re-recorded 2026-12-04 when the scanner pin
-//	                  moved from v1.9.0 to v1.10.0 (on a host, go1.26.11 through go.mod's
-//	                  toolchain line): the same one advisory, its call sites moved
+//	npm-root.json  — npm audit --json --audit-level=high --package-lock-only --include=dev
+//	go-module.json — GOWORK=off govulncheck -json ./... (config and reachable findings only)
 //
 // The judge is the gate helper itself (workflows/_shared/scripts/audit-deps), replaying the
 // recordings through the stub tools, so the rows are judged by exactly the
@@ -78,19 +69,16 @@ func TestAuditExemptionsCoverBaseline(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "webui"), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	errb, code, _ := w320aExec(t, dir, w320aRun{
-		npmOut: w320aFixture(t, filepath.Join("baseline", "npm-webui.json")), npmRC: "1",
+		npmOut: w320aFixture(t, filepath.Join("baseline", "npm-root.json")), npmRC: "1",
 		govulnOut: w320aFixture(t, filepath.Join("baseline", "go-module.json")),
-		args:      []string{"--go", "--npm", "webui", "--ledger", ledger},
+		args:      []string{"--go", "--npm", ".", "--ledger", ledger},
 	})
 	// Every recorded finding is covered by a valid row (no finding:), and
 	// every row is well formed (no ledger-invalid:); a row the recordings do
 	// not need (stale:) is allowed.
 	w320aWant(t, "baseline", errb, code, 0,
-		[]string{"surface go:.: audited", "surface npm:webui: audited"},
+		[]string{"surface go:.: audited", "surface npm:.: audited"},
 		[]string{"finding:", "ledger-invalid:", "ledger-expired:"})
 	findings := 0
 	for _, m := range regexp.MustCompile(`audited, (\d+) finding\(s\)`).FindAllStringSubmatch(errb, -1) {

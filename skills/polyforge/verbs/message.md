@@ -105,8 +105,8 @@ pf msg contacts
   Hub's, so the same id in two Cells is two people.
 
 `--about-wi` is an **anchor that publishes**: it ties the message to a work
-item, so the ticket's console detail page shows it to anyone who can see
-that ticket — matched by the work item's slug OR its id, historical messages
+item. Treat it as readable by anyone who can see that ticket — matched
+by the work item's slug OR its id, historical messages
 included. It still routes nothing: the recipient is only `--to` (a human
 user id) or `--conversation`, and an unanchored message stays in the
 conversation alone. Anchor
