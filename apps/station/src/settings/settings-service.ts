@@ -176,6 +176,10 @@ async function save<T>(operation: () => Promise<T>) {
   catch (error) {
     if (error instanceof ConfigConflict) conflict();
     if ((error as NodeJS.ErrnoException).code) throw new HttpError(503, '无法写入主机配置。');
+    // A write error can include credentials. Only the schema field path belongs in the response.
+    if (error instanceof Error && 'key' in error && typeof error.key === 'string' && error.key.startsWith('config.workspace.')) {
+      invalid(`配置字段或值无效：${error.key}`);
+    }
     invalid();
   }
 }

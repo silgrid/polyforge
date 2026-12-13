@@ -689,11 +689,14 @@ func TestMappingTildeExpansionAndRouting(t *testing.T) {
 	}
 	absWS := t.TempDir()
 	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
-		inst.url, inst.adminKey, "",
-		[]w113WS{
-			{key: "~/w113home", projects: []string{"e2e"}},
-			{key: absWS, projects: []string{"acme-ops"}},
-		})
+		inst.url, inst.adminKey, "", []w113WS{{key: absWS, projects: []string{"acme-ops"}}})
+	// The settings writer expands ~ in its own HOME. Preserve the literal key for both readers.
+	fixtureRawConfig(t, cfg, w3Text(t, cfg)+`
+[workspace."~/w113home"]
+name = "w113home"
+[workspace."~/w113home".project.e2e]
+hub = "default"
+`)
 
 	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg), w113DOptHome(home))
 	d.start()
@@ -701,8 +704,9 @@ func TestMappingTildeExpansionAndRouting(t *testing.T) {
 
 	wiA := w113SessionWI(t, inst, "e2e", "w113 tilde-keyed workspace claim", envelopeMicro())
 	wiB := w113SessionWI(t, inst, "acme-ops", "w113 absolute-keyed workspace claim", envelopeMicro())
-	d.pfWant(inst, -1, "submit", wiA)
-	d.pfWant(inst, -1, "submit", wiB)
+	env := w113Env{home: home, config: cfg, socket: d.sock, noConn: true}
+	w113PfWant(t, inst, -1, env, "submit", wiA)
+	w113PfWant(t, inst, -1, env, "submit", wiB)
 
 	w113MappedPair(t, inst, d, wiA, wiB, tildeWS, absWS)
 }

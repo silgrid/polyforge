@@ -102,6 +102,16 @@ test('one named section includes every descendant and leaves unrelated source in
   assert.doesNotMatch(JSON.stringify(file.read()), /dummy#token|api_key/);
 });
 
+test('a rejected table names the header and its location without quoting its settings', t => {
+  const { file, path } = fixture(t, hubText + '[model]\nsource = "private-value"\n');
+  assert.throws(() => file.read(), (error: Error) => {
+    assert.match(error.message, /\[model\] at line 5/);
+    assert.ok(error.message.includes(path));
+    assert.doesNotMatch(error.message, /private-value|dummy#token/);
+    return true;
+  });
+});
+
 test('invalid TOML or schema never rewrites the file or echoes a credential', async t => {
   const { file, path, text } = fixture(t);
   for (const source of [
