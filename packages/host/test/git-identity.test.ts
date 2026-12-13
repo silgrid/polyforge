@@ -1,23 +1,26 @@
-// carries: packages/host/src/git-identity.ts apps/station/src/station.ts
+// carries: packages/host/src/git-identity.ts
 // Every git here is a real git child process whose HOME is a temporary directory (no system config): nothing reads or
 // writes the machine's own ~/.gitconfig.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { once } from 'node:events';
 import { existsSync, lstatSync, readdirSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { request } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { Adapter } from '../../session/src/adapters/types.ts';
-import { readConfig } from '../../settings/index.ts';
 import { createGitIdentity, normalizeRemote, rulePatterns, supportsHasconfig, withoutRule } from '../src/git-identity.ts';
-import type { GitIdentityStatus } from '../src/git-identity.ts';
-import { HttpError } from '../../../apps/station/src/http.ts';
-import { createStation } from '../../../apps/station/src/station.ts';
+import { PfError } from '@polyforge/kernel';
+
+function fixture(home: string) {
+  const service = createGitIdentity({ home, env: { PATH: process.env.PATH } });
+  const user = { kind: 'user' } as const;
+  const signal = new AbortController().signal;
+  return {
+    status: () => service.read(user, { verify }, signal),
+    act: (body: Record<string, unknown>, verify: () => void) => service.change(user, { body, verify }, signal),
+  };
+}
 
 const T = { timeout: 60_000 };
 const verify = () => {};
@@ -75,7 +78,7 @@ test('a rule normalizes what the owner pastes and covers https, https with useri
   assert.equal(normalizeRemote('gitlab.example.com'), 'gitlab.example.com');
   assert.equal(normalizeRemote('https://gitlab.example.com/a/b.git'), 'gitlab.example.com/a/b');
   for (const bad of ['', 'github.com/a b', 'github.com/"x"', 'https://github.com:22/x', 'host/../x', 'github.com/x\\y', 'a\nb', 7]) {
-    assert.throws(() => normalizeRemote(bad), (error: HttpError) => error.status === 400, String(bad));
+    assert.throws(() => normalizeRemote(bad), (error: PfError) => error.httpStatus === 400, String(bad));
   }
   assert.deepEqual(rulePatterns('github.com/GMISWE'),
     ['https://github.com/GMISWE/**', 'https://*@github.com/GMISWE/**', 'ssh://*@github.com/GMISWE/**', '*@github.com:GMISWE/**']);
@@ -89,7 +92,7 @@ test('a rule normalizes what the owner pastes and covers https, https with useri
 
 test('the owner sample built on this page resolves the company email for GMISWE remotes and the default elsewhere', T, async t => {
   const h = await home(t);
-  const identity = createGitIdentity({ home: h.home, env: { PATH: process.env.PATH } });
+  const identity = fixture(h.home);
   await identity.act({ action: 'default', name: 'Owner Name', email: noreply }, verify);
   const status = await identity.act({ action: 'add', remote: 'github.com/GMISWE/**', email: company }, verify);
   assert.deepEqual(status.default, { name: 'Owner Name', email: noreply });
@@ -120,7 +123,7 @@ test('the owner sample built on this page resolves the company email for GMISWE 
 test('manual includes stay byte for byte while rules come and go', T, async t => {
   const h = await home(t, ownerSample);
   await writeFile(join(h.home, '.gitconfig-gmicloud'), `[user]\n\temail = ${company}\n`);
-  const identity = createGitIdentity({ home: h.home, env: { PATH: process.env.PATH } });
+  const identity = fixture(h.home);
   const before = await identity.status();
   assert.deepEqual(before.default, { name: 'Owner Name', email: noreply });
   assert.deepEqual(before.rules, []);
@@ -128,7 +131,7 @@ test('manual includes stay byte for byte while rules come and go', T, async t =>
     'hasconfig:remote.*.url:git@github.com:GMISWE/**'], email: company }]);
   // a rule on a pattern the owner wrote by hand is refused, and nothing is written
   await assert.rejects(identity.act({ action: 'add', remote: 'github.com/GMISWE', email: 'x@example.com' }, verify),
-    (error: HttpError) => error.status === 409 && error.message.includes('~/.gitconfig-gmicloud'));
+    (error: PfError) => error.httpStatus === 409 && error.detail.includes('~/.gitconfig-gmicloud'));
   assert.equal(await readFile(h.file, 'utf8'), ownerSample);
   assert.equal(existsSync(join(h.home, '.config/polyforge/git-identity')) ? managed(h.home).length : 0, 0);
 
@@ -160,14 +163,14 @@ test('manual includes stay byte for byte while rules come and go', T, async t =>
   assert.deepEqual(managed(h.home), []);
   assert.deepEqual(last.manual, before.manual);
   assert.deepEqual(last.rules, []);
-  await assert.rejects(identity.act({ action: 'remove', id: idOne }, verify), (error: HttpError) => error.status === 404);
+  await assert.rejects(identity.act({ action: 'remove', id: idOne }, verify), (error: PfError) => error.httpStatus === 404);
 });
 
 test('the default identity goes before every include when the file has no [user] yet, and is edited in place after', T, async t => {
   const manual = '[includeIf "hasconfig:remote.*.url:https://github.com/GMISWE/**"]\n\tpath = ~/.gitconfig-gmicloud\n';
   const h = await home(t, manual);
   await writeFile(join(h.home, '.gitconfig-gmicloud'), `[user]\n\temail = ${company}\n`);
-  const identity = createGitIdentity({ home: h.home, env: { PATH: process.env.PATH } });
+  const identity = fixture(h.home);
   assert.equal(await resolvedEmail(h.root, h.home, 'https://github.com/GMISWE/x'), company);
   await identity.act({ action: 'default', name: 'Station', email: 'station@example.com' }, verify);
   const text = await readFile(h.file, 'utf8');
@@ -181,26 +184,26 @@ test('the default identity goes before every include when the file has no [user]
   assert.ok(edited.endsWith(manual));
   assert.deepEqual((await identity.status()).default, { name: 'Owner "Q" Name', email: noreply });
   for (const bad of [{ name: '', email: noreply }, { name: 'x', email: 'nope' }, { name: 'a<b', email: noreply }, { name: 'a\nb', email: noreply }]) {
-    await assert.rejects(identity.act({ action: 'default', ...bad }, verify), (error: HttpError) => error.status === 400, JSON.stringify(bad));
+    await assert.rejects(identity.act({ action: 'default', ...bad }, verify), (error: PfError) => error.httpStatus === 400, JSON.stringify(bad));
   }
   assert.equal(await readFile(h.file, 'utf8'), edited);
-  await assert.rejects(identity.act({ action: 'other' }, verify), (error: HttpError) => error.status === 400);
+  await assert.rejects(identity.act({ action: 'other' }, verify), (error: PfError) => error.httpStatus === 400);
 });
 
 test('a held ~/.gitconfig.lock refuses the write and leaves both files alone', T, async t => {
   const h = await home(t, ownerSample);
   await writeFile(`${h.file}.lock`, 'someone else\n');
-  const identity = createGitIdentity({ home: h.home, env: { PATH: process.env.PATH } });
+  const identity = fixture(h.home);
   await assert.rejects(identity.act({ action: 'add', remote: 'gitlab.example.com', email: 'a@example.com' }, verify),
-    (error: HttpError) => error.status === 409 && error.message.includes('.gitconfig.lock'));
-  await assert.rejects(identity.act({ action: 'default', name: 'X', email: 'x@example.com' }, verify), (error: HttpError) => error.status === 409);
+    (error: PfError) => error.httpStatus === 409 && error.detail.includes('.gitconfig.lock'));
+  await assert.rejects(identity.act({ action: 'default', name: 'X', email: 'x@example.com' }, verify), (error: PfError) => error.httpStatus === 409);
   assert.equal(await readFile(h.file, 'utf8'), ownerSample);
   assert.equal(await readFile(`${h.file}.lock`, 'utf8'), 'someone else\n');
   assert.deepEqual(managed(h.home), []);
   // a refused verification also leaves the file as it was and drops the lock
   await rm(`${h.file}.lock`);
-  await assert.rejects(identity.act({ action: 'add', remote: 'gitlab.example.com', email: 'a@example.com' }, () => { throw new HttpError(401, 'gone'); }),
-    (error: HttpError) => error.status === 401);
+  await assert.rejects(identity.act({ action: 'add', remote: 'gitlab.example.com', email: 'a@example.com' }, () => { throw new PfError('HTTP-401', 'gone'); }),
+    (error: PfError) => error.httpStatus === 401);
   assert.equal(await readFile(h.file, 'utf8'), ownerSample);
   assert.equal(existsSync(`${h.file}.lock`), false);
   assert.deepEqual(managed(h.home), []);
@@ -211,7 +214,7 @@ test('a symlinked ~/.gitconfig is written through to its target', T, async t => 
   const target = join(h.root, 'dotfiles-gitconfig');
   await writeFile(target, ownerSample);
   await symlink(target, h.file);
-  const identity = createGitIdentity({ home: h.home, env: { PATH: process.env.PATH } });
+  const identity = fixture(h.home);
   await identity.act({ action: 'add', remote: 'gitlab.example.com', email: 'a@example.com' }, verify);
   assert.ok(lstatSync(h.file).isSymbolicLink());
   assert.ok((await readFile(target, 'utf8')).startsWith(ownerSample));
@@ -224,47 +227,4 @@ test('withoutRule removes only the sections that name the rule file', T, () => {
   const other = `[includeIf "hasconfig:remote.*.url:https://h/**"]\n\tpath = ~/.config/polyforge/git-identity/12345678.gitconfig\n`;
   const text = `[user]\n\temail = a@b\n${own}# keep me\n${mixed}${other}${own}`;
   assert.equal(withoutRule(text, id), `[user]\n\temail = a@b\n# keep me\n${mixed}${other}`);
-});
-
-test('the station serves the route to a signed-in page', T, async t => {
-  const h = await home(t, ownerSample);
-
-  const previousHome = process.env.HOME;
-  process.env.HOME = h.home;
-  t.after(() => {
-    if (previousHome === undefined) delete process.env.HOME;
-    else process.env.HOME = previousHome;
-  });
-  await mkdir(join(h.root, 'workspace'));
-  const origin = 'https://station.test';
-  const password = 'fixture password';
-  const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_WORKSPACE: join(h.root, 'workspace'),
-    PF_STATION_STATE: join(h.root, 'state') });
-  const adapter: Adapter = { available: async () => true, start: async () => { throw new Error('Unexpected agent launch'); } };
-  const station = createStation(config, { pi: adapter, claude: adapter });
-  station.server.listen(0, '127.0.0.1');
-  t.after(() => station.close());
-  await once(station.server, 'listening');
-  const port = (station.server.address() as AddressInfo).port;
-  const api = (path: string, cookie = '', data?: object) => new Promise<{ code: number; body: Record<string, unknown>; cookie: string }>((resolve, reject) => {
-    const req = request({ hostname: '127.0.0.1', port, path, method: data ? 'POST' : 'GET', headers: {
-      host: config.origin.host, origin, cookie, ...(data && { 'content-type': 'application/json' }),
-    } }, res => {
-      let raw = '';
-      res.setEncoding('utf8').on('data', chunk => { raw += chunk; });
-      res.on('end', () => resolve({ code: res.statusCode!, body: JSON.parse(raw), cookie: res.headers['set-cookie']?.[0]?.split(';')[0] ?? '' }));
-    });
-    req.on('error', reject).end(data ? JSON.stringify(data) : undefined);
-  });
-  assert.equal((await api('/api/settings/git-identity')).code, 401);
-  assert.equal((await api('/api/settings/git-identity', '', { action: 'default', name: 'X', email: 'x@example.com' })).code, 401);
-  const { cookie } = await api('/api/web-auth', '', { password });
-  const read = await api('/api/settings/git-identity', cookie);
-  assert.equal(read.code, 200);
-  assert.deepEqual((read.body as GitIdentityStatus).default, { name: 'Owner Name', email: noreply });
-  assert.equal((await api('/api/settings/git-identity?x=1', cookie)).code, 400);
-  const added = await api('/api/settings/git-identity', cookie, { action: 'add', remote: 'gitlab.example.com', email: 'a@example.com' });
-  assert.equal(added.code, 200);
-  assert.equal((added.body as GitIdentityStatus).rules[0].remote, 'gitlab.example.com');
-  assert.ok((await readFile(h.file, 'utf8')).startsWith(ownerSample));
 });

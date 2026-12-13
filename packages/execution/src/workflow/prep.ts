@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { trimSpace } from '../../../pf-core/src/gostd/text.ts';
+import { trimSpace } from '../request.ts';
 import { acceptanceCriteria, acceptanceSection } from './acceptance.ts';
 import { analysisText, sectionSpan, type PrepReport, type WaitingEntry } from '../../../contract/index.ts';
 

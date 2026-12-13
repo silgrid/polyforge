@@ -2,7 +2,7 @@
 // A fake Pi for the settings tests: `--mode rpc --no-session --no-extensions --offline` answers get_state and
 // get_available_models (a file `managed-model` beside the working directory adds a managed connection's model;
 // `no-models` lists none). The station's pf is no program any more: the settings tests run it in process against
-// test/settings-station.ts.
+// test/settings/settings-station.ts.
 import { existsSync, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 

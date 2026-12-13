@@ -155,4 +155,8 @@ test('wire error encoding preserves raw extra and omits absent fields', () => {
   const e = new PfError('CORE-404', 'no such work item');
   assert.equal(envelopeLine(h.toAPIError()), '{"code":"MEM-503","detail":"down","extra":{"a":1}}\n');
   assert.equal(envelopeLine(e.toAPIError()), '{"code":"CORE-404","detail":"no such work item"}\n');
+  assert.equal(envelopeLine({ code: 'X', detail: '', extra: new GoRawJSON('') }), '{"code":"X"}\n');
+  assert.equal(envelopeLine({ code: 'X', extra: null }), '{"code":"X","extra":null}\n');
+  assert.equal(envelopeLine({ code: 'X', extra: new GoRawJSON('{ "z": 9007199254740993, "a": "<" }') }),
+    '{"code":"X","extra":{"z":9007199254740993,"a":"\\u003c"}}\n');
 });

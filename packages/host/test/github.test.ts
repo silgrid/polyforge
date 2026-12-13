@@ -1,27 +1,20 @@
-// carries: packages/host/src/github.ts apps/station/src/station.ts
+// carries: packages/host/src/github.ts
+import { PfError } from '@polyforge/kernel';
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
 import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { request } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { Adapter } from '../../session/src/adapters/types.ts';
-import { readConfig } from '../../settings/index.ts';
 import { createGitHub } from '../src/github.ts';
 import type { GitHubTimeouts } from '../src/github.ts';
-import { HttpError } from '../../../apps/station/src/http.ts';
-import { createStation } from '../../../apps/station/src/station.ts';
-import { later } from '../../../apps/station/test/fixtures/teardown.ts';
 import { ghRelease } from '../../../test/ts/github-fixture.mts';
 
 const fakeGh = fileURLToPath(new URL('../../../apps/station/test/fixtures/gh-fake.sh', import.meta.url));
-type Status = Awaited<ReturnType<ReturnType<typeof createGitHub>['status']>>;
+type Status = Awaited<ReturnType<ReturnType<typeof createGitHub>['read']>>;
 
 async function fixture(t: TestContext, { timeouts = {} }: { timeouts?: Partial<GitHubTimeouts> } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-github-'));
@@ -32,9 +25,15 @@ async function fixture(t: TestContext, { timeouts = {} }: { timeouts?: Partial<G
   const release = ghRelease(fakeGh);
   const make = () => createGitHub({ state, workspace, home, env: {}, request: release.request, platform: 'linux', arch: 'x64',
     timeouts: { stallMs: 1000, codeWaitMs: 5000, ...timeouts } });
-  const github = make();
-  later(t, () => rm(root, { recursive: true, force: true }));
-  later(t, () => github.close());
+  const service = make();
+  const user = { kind: 'user' } as const;
+  const signal = new AbortController().signal;
+  const github = {
+    status: () => service.read(user, { verify, fresh: false }, signal),
+    act: (body: Record<string, unknown>, verify: () => void) => service.change(user, { body, verify }, signal),
+    get busy() { return service.busy; }, close: service.close,
+  };
+  t.after(async () => { await github.close(); await rm(root, { recursive: true, force: true }); });
   // the fake gh polls for these files and reads them at once (deny, approve): written aside and renamed into place, so
   // it never sees one that exists but is still empty
   const ctl = async (name: string, value = '') => {
@@ -141,13 +140,13 @@ test('reports download progress while installing and cancels the install', async
   assert.equal(downloading.job?.version, '2.106.0');
   assert.equal(downloading.job?.download?.total, release.size);
   assert.ok((downloading.job?.elapsedMs ?? -1) >= 0);
-  await assert.rejects(github.act({ action: 'login' }, verify), (error: HttpError) => error.status === 409 && error.message === '正在安装 gh，装好后再登录。');
+  await assert.rejects(github.act({ action: 'login' }, verify), (error: PfError) => error.httpStatus === 409 && error.detail === '正在安装 gh，装好后再登录。');
   const cancelled = await github.act({ action: 'cancel' }, verify);
   assert.equal(cancelled.job?.state, 'cancelled');
   assert.equal(cancelled.job?.error, undefined);
   assert.equal(existsSync(gh), false);
   assert.deepEqual(scratch(home), []);
-  await assert.rejects(github.act({ action: 'cancel' }, verify), (error: HttpError) => error.status === 409);
+  await assert.rejects(github.act({ action: 'cancel' }, verify), (error: PfError) => error.httpStatus === 409);
 });
 
 test('logs in with the device code, then sets up git and reports the account', async t => {
@@ -213,7 +212,7 @@ test('reports a refused login and a failed git setup, which a retry fixes', asyn
   assert.equal(done.job?.error, '已登录 GitHub，但 git 推送配置失败：「gh auth setup-git」失败（退出码 1）：failed to set up git credential helper: fixture。可点「配置 git 推送」重试。');
   assert.deepEqual(done.account, { state: 'signed-in', login: 'octocat', scopes: ['gist', 'read:org', 'repo', 'workflow'], gitProtocol: 'https', git: false });
 
-  await assert.rejects(github.act({ action: 'setup-git' }, verify), (error: HttpError) => error.status === 502 && /git 推送配置失败/.test(error.message));
+  await assert.rejects(github.act({ action: 'setup-git' }, verify), (error: PfError) => error.httpStatus === 502 && /git 推送配置失败/.test(error.detail));
   await rm(join(home, '.fake-gh', 'setup-git-fails'));
   const fixed = await github.act({ action: 'setup-git' }, verify);
   assert.equal(fixed.account?.state === 'signed-in' && fixed.account.git, true);
@@ -253,7 +252,7 @@ test('a station that died during a login has its gh killed at the next start', a
   assert.ok(alive(pid));
   // The next station process reads the record the first one left and ends that gh.
   const next = make();
-  later(t, () => next.close());
+  t.after(() => next.close());
   for (let attempt = 0; attempt < 100 && alive(pid); attempt++) await delay(20);
   assert.equal(alive(pid), false);
   assert.equal(existsSync(join(state, 'github-login.json')), false);
@@ -269,17 +268,17 @@ test('logs out, and offers a local logout when GitHub cannot revoke the token', 
   await writeFile(join(home, '.config', 'gh', 'fake-login'), 'octocat');
   assert.equal((await github.status()).account?.state, 'signed-in');
   await ctl('revoke-fails');
-  await assert.rejects(github.act({ action: 'logout' }, verify), (error: HttpError) => {
-    assert.equal(error.status, 502);
-    assert.equal(error.message, '退出登录失败：GitHub 没能吊销这个令牌（failed to revoke GitHub CLI OAuth token: HTTP 404 (Not Found)），此主机上的登录已保留。');
-    assert.equal(error.extra.localOnly, true);
-    assert.match(String(error.extra.detail), /Local credentials were kept/);
+  await assert.rejects(github.act({ action: 'logout' }, verify), (error: PfError) => {
+    assert.equal(error.httpStatus, 502);
+    assert.equal(error.detail, '退出登录失败：GitHub 没能吊销这个令牌（failed to revoke GitHub CLI OAuth token: HTTP 404 (Not Found)），此主机上的登录已保留。');
+    assert.equal(JSON.parse(error.extra!.text).localOnly, true);
+    assert.match(String(JSON.parse(error.extra!.text).detail), /Local credentials were kept/);
     return true;
   });
   const out = await github.act({ action: 'logout', revoke: false }, verify);
   assert.deepEqual(out.account, { state: 'signed-out' });
-  await assert.rejects(github.act({ action: 'logout' }, verify), (error: HttpError) => error.status === 409 && error.message === '还没有登录 GitHub。');
-  await assert.rejects(github.act({ action: 'logout', revoke: true }, verify), (error: HttpError) => error.status === 400);
+  await assert.rejects(github.act({ action: 'logout' }, verify), (error: PfError) => error.httpStatus === 409 && error.detail === '还没有登录 GitHub。');
+  await assert.rejects(github.act({ action: 'logout', revoke: true }, verify), (error: PfError) => error.httpStatus === 400);
 });
 
 test('an outdated gh is reported', async t => {
@@ -287,73 +286,4 @@ test('an outdated gh is reported', async t => {
   await preinstall(outdated.home);
   await outdated.ctl('version', '2.80.0');
   assert.deepEqual((await outdated.github.status()).gh, { state: 'outdated', version: '2.80.0', minimum: '2.81.0' });
-});
-
-test('the station serves the GitHub routes to a signed-in page only', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'pf-github-station-'));
-  const previousHome = process.env.HOME;
-  process.env.HOME = join(root, 'home');
-  later(t, async () => {
-    if (previousHome === undefined) delete process.env.HOME;
-    else process.env.HOME = previousHome;
-    await rm(root, { recursive: true, force: true });
-  });
-  await mkdir(join(root, 'home'));
-  await mkdir(join(root, 'workspace'));
-  const origin = 'https://station.test';
-  const password = 'fixture password';
-  const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_WORKSPACE: join(root, 'workspace'),
-    PF_STATION_STATE: join(root, 'state') });
-  const adapter: Adapter = { available: async () => true, start: async () => { throw new Error('Unexpected agent launch'); } };
-  const station = createStation(config, { pi: adapter, claude: adapter });
-  station.server.listen(0, '127.0.0.1');
-  later(t, () => station.close());
-  await once(station.server, 'listening');
-  const port = (station.server.address() as AddressInfo).port;
-  const api = (path: string, cookie = '', data?: object) => new Promise<{ code: number; body: Record<string, unknown>; cookie: string }>((resolve, reject) => {
-    const req = request({ hostname: '127.0.0.1', port, path, method: data ? 'POST' : 'GET', headers: {
-      host: config.origin.host, origin, cookie, ...(data && { 'content-type': 'application/json' }),
-    } }, res => {
-      let raw = '';
-      res.setEncoding('utf8').on('data', chunk => { raw += chunk; });
-      res.on('end', () => resolve({ code: res.statusCode!, body: JSON.parse(raw), cookie: res.headers['set-cookie']?.[0]?.split(';')[0] ?? '' }));
-    });
-    req.on('error', reject).end(data ? JSON.stringify(data) : undefined);
-  });
-  assert.equal((await api('/api/settings/github')).code, 401);
-  const refused = await api('/api/settings/github', '', { action: 'install' });
-  assert.equal(refused.code, 401);
-  assert.equal(refused.body.outcome, 'refused');
-  const { cookie } = await api('/api/web-auth', '', { password });
-  const read = await api('/api/settings/github', cookie);
-  assert.equal(read.code, 200);
-  assert.deepEqual(read.body.gh, { state: 'missing' });
-  assert.equal((await api('/api/settings/github?other=1', cookie)).code, 400);
-  const unknown = await api('/api/settings/github', cookie, { action: 'nope' });
-  assert.equal(unknown.code, 400);
-  assert.equal((await api('/api/settings/github', cookie, { action: 'cancel' })).code, 409);
-});
-
-// PF_STATION_GITHUB_TEST_REAL=1: the real latest gh from github.com into a temporary HOME — the download, the official
-// checksum and the version check; no login.
-test('installs the real latest gh release from GitHub', { skip: process.env.PF_STATION_GITHUB_TEST_REAL !== '1', timeout: 35 * 60_000 }, async t => {
-  const root = await mkdtemp(join(tmpdir(), 'pf-github-real-'));
-  later(t, () => rm(root, { recursive: true, force: true }));
-  const home = join(root, 'home');
-  await Promise.all([mkdir(home), mkdir(join(root, 'state')), mkdir(join(root, 'workspace'))]);
-  const github = createGitHub({ state: join(root, 'state'), workspace: join(root, 'workspace'), home, env: {} });
-  later(t, () => github.close());
-  await github.act({ action: 'install' }, verify);
-  let status = await github.status();
-  while (status.job?.state === 'running') {
-    await delay(500);
-    status = await github.status();
-  }
-  assert.equal(status.job?.state, 'done', JSON.stringify(status.job));
-  assert.equal(status.gh.state, 'ready');
-  assert.equal(status.gh.state === 'ready' && status.gh.version, status.job?.version);
-  assert.ok((status.job?.download?.received ?? 0) > 5 * 1024 * 1024);
-  assert.equal(status.job?.download?.received, status.job?.download?.total);
-  assert.deepEqual(status.account, { state: 'signed-out' });
-  assert.deepEqual(scratch(home), []);
 });

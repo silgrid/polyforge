@@ -1,4 +1,4 @@
-// carries: packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, packages/ui/src/files/file-explorer.css, packages/ui/src/files/file-view.css, packages/ui/src/files/file-ide-layout.ts, packages/ui/src/kit/open-in-files.ts, packages/ui/src/kit/sidebar-width.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/client-state.ts, packages/files/src/files.ts
+// carries: apps/station/src/faces/files.ts, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, packages/ui/src/files/file-explorer.css, packages/ui/src/files/file-view.css, packages/ui/src/files/file-ide-layout.ts, packages/ui/src/kit/open-in-files.ts, packages/ui/src/kit/sidebar-width.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/client-state.ts, packages/files/src/files.ts
 // The files panel as an IDE (owner 12-04): a wide panel shows the tree on the left and the open file on the right, a
 // draggable divider between and a tree that hides; a narrow panel and a phone keep one column (the tree a tab). The right
 // panel grows to 60% of the viewport while the conversations keep 340px. The page's 「在文件浏览器里打开」 entry
@@ -13,7 +13,9 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import react from '@vitejs/plugin-react';
 import { build } from 'vite';
-import { readSessionFiles, sessionFileDownload } from '../../../packages/files/src/index.ts';
+import { readSessionFiles } from '../../../packages/files/src/index.ts';
+import { download as transfer } from '../../station/src/faces/files.ts';
+import { pageFailure } from '../../station/src/faces/http.ts';
 import { HttpError } from '../../station/src/http.ts';
 import type { OpenInFilesRequest, OpenInFilesResult } from '@polyforge/ui/kit/browser';
 // @ts-expect-error The existing workstation fixture is JavaScript.
@@ -100,7 +102,7 @@ test.beforeAll(async ({}, info) => {
         const verify = () => { if (!(req.headers.cookie ?? '').includes(cookie)) throw new HttpError(401, '主机登录已失效，请重新登录。', { accepted: false }); };
         verify();
         if (files[1] === 'file-download') {
-          await sessionFileDownload(root, () => ({ cwd: work }))(req, res, url, { token: 'fixture', verify, origin: new URL(origin) });
+          await transfer({ req, res, url, verify, principal: { kind: 'user' } }, root, work);
         } else {
           json(res, await readSessionFiles(root, work, url.search, files[1] as 'files' | 'file-preview' | 'file-image'));
         }
@@ -109,8 +111,8 @@ test.beforeAll(async ({}, info) => {
       fallback.call(server, req, res);
     } catch (error) {
       if (res.headersSent) { res.destroy(); return; }
-      json(res, { error: error instanceof Error ? error.message : 'Fixture failed.', ...(error instanceof HttpError ? error.extra : {}) },
-        error instanceof HttpError ? error.status : 500);
+      const { status, value } = pageFailure(error);
+      json(res, value, status);
     }
   });
   server.listen(0, '127.0.0.1');

@@ -23,8 +23,8 @@
 
 import { readFile, rename } from 'node:fs/promises';
 import { writeAsync, PfError, asPfError } from '@polyforge/kernel';
-import * as gostd from '@polyforge/pf-core/gostd';
-import { ERROR_CODES, decode, formatTime, go, marshal, marshalIndent, type GoType, type api, wistatus } from '../../../contract/index.ts';
+import { requestText, trimSpace } from '../request.ts';
+import { ERROR_CODES, compact, encodeDocument, formatTime, indent, type api, wistatus } from '@polyforge/contract/host';
 import { conciseRule, taskProhibitedActions } from '../../../session/src/harness/index.ts';
 import { requiresAcceptance, type Lane } from '@polyforge/pf-core/workflow';
 import { analysisItemCount } from '../index.ts';
@@ -38,7 +38,6 @@ import { headClonesSection, prepareHeadClones } from './head_clone.ts';
 import { AnalysisPrompt, PlanReviewPrompt } from './analysis_prompt.ts';
 import { ModePlanReview, ModeReplan, ModeUpdate, StatusDraft, applyDecision, decideTicket, onAnalysisCompleted, preparedByAnalysis, suggestsLane } from './prep.ts';
 import { redoEntryNeeds, runningAnalysisTask } from './analysis_redo.ts';
-import { decodeBody } from '../../../pf-station/src/jobs/body.ts';
 import type { AnalysisFace } from './face.ts';
 import { RoundRefused, newAnalysisRoundID } from './rounds.ts';
 import { taskWorkDir } from './tasks.ts';
@@ -62,22 +61,30 @@ export interface AnalysisEntry {
   /** the plan review's round */
   round?: number;
 }
-export const AnalysisEntry: GoType<AnalysisEntry> = go.struct('daemon.analysisEntry', () => [
-  go.field('work_item_id', go.string),
-  go.field('project', go.string),
-  go.field('enqueued_at', go.string),
-  go.field('retries', go.int),
-  go.field('redo_request_id', go.string, 'omitempty'),
-  go.field('mode', go.string, 'omitempty'),
-  go.field('round', go.int, 'omitempty'),
-]);
 
-interface QueueFile {
-  version?: number;
-  entries: AnalysisEntry[] | null;
+function queueEntry(value: unknown): AnalysisEntry {
+  if (value === null) value = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid analysis entry');
+  const fields = Object.fromEntries(Object.entries(value).map(([k, v]) => [k.toLowerCase(), v]));
+  const text = (key: string) => {
+    const s: unknown = fields[key] ?? '';
+    if (typeof s !== 'string') throw new Error(`invalid ${key}`);
+    return s;
+  };
+  const count = (key: string) => {
+    const n: unknown = fields[key] ?? 0;
+    if (typeof n !== 'number' || !Number.isInteger(n)) throw new Error(`invalid ${key}`);
+    return n;
+  };
+  const entry: AnalysisEntry = {
+    work_item_id: text('work_item_id'), project: text('project'), enqueued_at: text('enqueued_at'), retries: count('retries'),
+  };
+  const redo = text('redo_request_id'), mode = text('mode'), round = count('round');
+  if (redo) entry.redo_request_id = redo;
+  if (mode) entry.mode = mode;
+  if (round) entry.round = round;
+  return entry;
 }
-const QueueFile: GoType<QueueFile> = go.struct('', () => [go.field('version', go.int), go.field('entries', go.slice(AnalysisEntry))]);
-const QueueRead: GoType<{ entries?: AnalysisEntry[] | null }> = go.struct('', () => [go.field('entries', go.slice(AnalysisEntry))]);
 
 /** Refused once the face closed (W72: no queue write lands after the station's shutdown). */
 export class ErrQueueClosed extends Error {
@@ -116,15 +123,16 @@ export class AnalysisQueue {
       if ((e as NodeJS.ErrnoException).code !== 'ENOENT') this.#log(`daemon: ${analysisQueueFile} unreadable: ${(e as Error).message}`);
       return;
     }
-    let st: { entries?: AnalysisEntry[] | null };
     try {
-      st = decode(QueueRead, gostd.decodeGoString(raw));
+      const st = JSON.parse(raw.toString('utf8'));
+      if (typeof st !== 'object' || Array.isArray(st)) throw new Error('invalid analysis queue');
+      const key = Object.keys(st ?? {}).findLast(k => k.toLowerCase() === 'entries');
+      this.#entries = key ? st[key]?.map(queueEntry) ?? null : null;
     } catch (e) {
       await rename(this.path, this.path + '.corrupt').catch(() => {});
       this.#log(`daemon: ${analysisQueueFile} unparsable (set aside as .corrupt): ${(e as Error).message}`);
       return;
     }
-    this.#entries = st.entries ?? null;
   }
 
   /** The entries as they stand (copies). */
@@ -241,7 +249,8 @@ export class AnalysisQueue {
   /** Go persistLocked: the file rewritten atomically (0600), one write at a time; onFail runs inside the write's turn. */
   #persist(onFail?: () => void): Promise<void> {
     const run = async (): Promise<void> => {
-      const blob = marshalIndent(QueueFile, { version: 1, entries: this.#entries }, '', '  ');
+      const entries = this.#entries?.map(queueEntry) ?? null;
+      const blob = indent(compact(JSON.stringify({ version: 1, entries })), '', '  ');
       try {
         await writeAsync(this.path, Buffer.from(blob), 0o600);
       } catch (err) {
@@ -257,7 +266,7 @@ export class AnalysisQueue {
 
 /** The answer of one analysis route: Go writeJSON(w, 200, map[string]any{…}) — a Go map, keys sorted. */
 export function answerState(fields: Record<string, string>): EngineResponse {
-  return answerJSON(200, marshal(go.any, fields));
+  return answerJSON(200, encodeDocument(fields));
 }
 
 /** A spawn the stopping station refuses (W72): retryable — the entry stays queued and the restart replays it. */
@@ -548,7 +557,7 @@ async function entryRound(face: AnalysisFace, head: AnalysisEntry): Promise<'ok'
 
 /** Whether a round's later task still has a ticket to serve: an execution ticket still in draft. */
 function roundEntryNeeds(item: api.WorkItem): boolean {
-  return (gostd.trimSpace(item.bundle_name ?? '') !== '' || suggestsLane(item)) && item.status === wistatus.StatusDraft;
+  return (trimSpace(item.bundle_name ?? '') !== '' || suggestsLane(item)) && item.status === wistatus.StatusDraft;
 }
 
 /**
@@ -655,10 +664,6 @@ export async function onAnalysisTaskTerminal(face: AnalysisFace, t: Task): Promi
   }
 }
 
-const EnqueueRequest: GoType<{ work_item_id?: string; project?: string }> = go.struct('', () => [
-  go.field('work_item_id', go.string),
-  go.field('project', go.string),
-]);
 
 /**
  * Go analysisEnqueueRoute: POST /analysis/enqueue {work_item_id, project}. The ticket is re-read and re-judged here
@@ -667,10 +672,10 @@ const EnqueueRequest: GoType<{ work_item_id?: string; project?: string }> = go.s
  * while the station stops: persisted, never spawned. Any other failure answers state failed with the reason.
  */
 export async function analysisEnqueueRoute(face: AnalysisFace, req: RouteRequest): Promise<EngineResponse> {
-  const body = decodeBody(EnqueueRequest, req.body);
+  const body = requestText(req.body, ['work_item_id', 'project']);
   const wi = body.work_item_id ?? '';
   const project = body.project ?? '';
-  if (gostd.trimSpace(wi) === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'work_item_id is required');
+  if (trimSpace(wi) === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'work_item_id is required');
   let item: api.WorkItem;
   try {
     item = await face.ports.hub.getWorkItem(wi);

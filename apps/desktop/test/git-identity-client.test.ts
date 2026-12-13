@@ -15,7 +15,9 @@ test('the page reads what the real route answers for the owner sample, field by 
     + '[includeIf "hasconfig:remote.*.url:https://github.com/GMISWE/**"]\n\tpath = ~/.gitconfig-gmicloud\n[include]\n\tpath = ~/missing\n');
   await writeFile(join(home, '.gitconfig-gmicloud'), '[user]\n\temail = o@gmicloud.example\n');
   const identity = createGitIdentity({ home, env: { PATH: process.env.PATH } });
-  const answer = await identity.act({ action: 'add', remote: 'gitlab.example.com/team', email: 't@example.com' });
+  const answer = await identity.change({ kind: 'user' }, { verify() {}, body: {
+    action: 'add', remote: 'gitlab.example.com/team', email: 't@example.com',
+  } }, new AbortController().signal);
   const status = readGitIdentityStatus(JSON.parse(JSON.stringify(answer)));
   assert.deepEqual(status.default, { name: 'Owner', email: 'o@example.com' });
   assert.equal(status.rules.length, 1);

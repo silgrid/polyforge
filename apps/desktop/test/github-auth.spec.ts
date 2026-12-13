@@ -10,6 +10,8 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';
 import { createGitHub } from '../../../packages/host/index.ts';
+import { githubPages } from '../../station/src/faces/host.ts';
+import { signedIn } from '../../station/test/faces/host-pages.ts';
 import { HttpError } from '../../station/src/http.ts';
 import { ghRelease } from '../../../test/ts/github-fixture.mts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
@@ -92,7 +94,7 @@ test.beforeAll(async ({}, info) => {
     };
     try {
       verify();
-      await github.handle(request, response, url, { token: 'fixture', verify, origin: new URL(origin) });
+      await signedIn(githubPages(github))(request, response, url, { token: 'fixture', verify, origin: new URL(origin) });
     } catch (error) {
       json(response, { error: error instanceof Error ? error.message : 'Fixture failed.', ...(error instanceof HttpError ? error.extra : {}) },
         error instanceof HttpError ? error.status : 500);

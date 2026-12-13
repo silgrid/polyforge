@@ -1,9 +1,6 @@
-import { lstat, open, realpath } from 'node:fs/promises';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import { lstat, realpath } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
-import { pipeline } from 'node:stream/promises';
-import { contains } from '../../settings/src/config.ts';
-import { page } from './preview.ts';
+import { contains } from './access.ts';
 
 // 静态文件: `/files/<workspace>/<path>` serves a file of that workspace's www/ folder, where a session puts the pages it
 // makes for the browser (reports, prototypes, charts). <workspace> is the registered workspace's folder name. Only the
@@ -79,58 +76,7 @@ export function createWww({ workspaces }: WwwOptions) {
     }
   }
 
-  /** A static file request the preview origin's gate admitted (`home`: its host origin). */
-  async function serve(req: IncomingMessage, res: ServerResponse, url: URL, home: URL): Promise<void> {
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.setHeader('allow', 'GET, HEAD');
-      return page(res, 405, '只能读取', ['静态文件只读。']);
-    }
-    const found = await find(url.pathname);
-    if (found.kind === 'slash') {
-      res.writeHead(308, { location: `${url.pathname}/${url.search}` }).end();
-      return;
-    }
-    if (found.kind === 'missing') return notFound(res, home);
-    const file = await open(found.path, 'r').catch(() => undefined);
-    if (!file) return notFound(res, home);
-    res.writeHead(200, { 'content-type': contentType(found.path), 'content-length': found.size });
-    if (req.method === 'HEAD') {
-      await file.close();
-      res.end();
-      return;
-    }
-    await pipeline(file.createReadStream(), res).catch(() => res.destroy());
-  }
-
-  /** The host origin's static file address: the same path on its preview origin, or why there is none. */
-  function redirect(req: IncomingMessage, res: ServerResponse, url: URL, preview: URL | undefined): void {
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.setHeader('allow', 'GET, HEAD');
-      return page(res, 405, '只能读取', ['静态文件只读。']);
-    }
-    if (!preview) {
-      return page(res, 404, '这台主机没有预览地址', ['静态文件只在主机的预览地址上提供，以免网页与主机页面同源。这台主机没有配置预览地址。'],
-        { actions: [{ href: '/app/', text: '返回主机' }] });
-    }
-    res.writeHead(302, { location: `${preview.origin}${url.pathname}${url.search}` }).end();
-  }
-
-  /** The preview origin's refusal for the login: the host page to log in at is the host origin's. */
-  function refusePage(res: ServerResponse, status: 401 | 403, home: URL): void {
-    if (status === 401) {
-      return page(res, 401, '请先登录主机', ['静态文件只对已登录主机的浏览器开放。请先打开主机页面登录，再回到这个链接。'],
-        { actions: [{ href: `${home.origin}/app/`, text: '打开主机页面' }] });
-    }
-    page(res, 403, '请求来源不被允许', ['静态文件链接只能从主机页面打开，或直接输入到地址栏。']);
-  }
-
-  function notFound(res: ServerResponse, home: URL): void {
-    page(res, 404, '找不到这个文件', ['地址的格式是 /files/<工作空间>/<路径>，文件在该工作空间的 www/ 目录里；目录打开其中的 index.html。'],
-      { actions: [{ href: `${home.origin}/app/`, text: '返回主机' }] });
-  }
-
-  return { serve, redirect, refusePage };
+  return { find };
 }
 
-/** One decoded path name the static files take: not empty, not a dot-name, no separator or NUL. */
 const validName = (name: string) => name !== '' && !name.startsWith('.') && !/[/\\\0]/.test(name);

@@ -11,31 +11,16 @@
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type GoRawJSON } from '../../../kernel/src/index.ts';
-import { ERROR_CODES, go, marshal, type GoType } from '../../../contract/index.ts';
+import { ERROR_CODES, compact } from '@polyforge/contract/host';
 import { command, env as gitEnv } from '../taskrepo/index.ts';
 import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
-import type { StepDeployAnswer } from '../envs/index.ts';
 import { answerError, answerJSON } from '@polyforge/contract/host';
-import { decodeArgs } from './args.ts';
+import { stepInput } from '../request.ts';
 import type { StepCall } from './stepcall.ts';
 
 /** The step verb. */
 export const VerbEnvDeploy = 'env.deploy';
 
-const EnvDeployArgs: GoType<{ env?: string }> = go.struct('', () => [go.field('env', go.string)]);
-
-const StepDeployAnswerT: GoType<StepDeployAnswer> = go.struct('daemon.stepEnvDeploy', () => [
-  go.field('env', go.string),
-  go.field('kind', go.string),
-  go.field('repo', go.string),
-  go.field('commit', go.string),
-  go.field('result', go.string),
-  go.field('step', go.string),
-  go.field('exit', go.ptr(go.int)),
-  go.field('detail', go.string),
-  go.field('log_tail', go.string),
-  go.field('evidence', go.string),
-]);
 
 /** The HEAD of every clone under the capsule's repos/, by repository name. */
 export async function capsuleCommits(capsuleDir: string): Promise<Record<string, string>> {
@@ -56,8 +41,9 @@ export async function envVerb(sc: StepCall, sub: string, raw: GoRawJSON | undefi
   if (sub !== 'deploy') return answerError(ERROR_CODES.ErrDaemonBadInput, `no pf step verb env.${sub} (the env verb: env.deploy)`);
   const deploy = sc.cell.envDeploy ?? null;
   if (deploy === null) return answerError(ERROR_CODES.ErrDaemonInternal, 'env deploy: this station has no environment deploys bound');
-  const env = (decodeArgs(EnvDeployArgs, raw).env ?? '').trim();
+  const env = (stepInput(raw, ['env']).env ?? '').trim();
   if (env === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'env deploy: the environment is required: pf step env deploy <env>');
   const ans = await deploy({ wi: sc.j.wi, env, commits: await capsuleCommits(sc.j.capsuleDir) });
-  return answerJSON(200, marshal(StepDeployAnswerT, ans));
+  const { env: name, kind, repo, commit, result, step, exit, detail, log_tail, evidence } = ans;
+  return answerJSON(200, compact(JSON.stringify({ env: name, kind, repo, commit, result, step, exit, detail, log_tail, evidence })));
 }

@@ -8,11 +8,11 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Browser, Page } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';
-import { createFeedbackRoute } from '../../../packages/host/index.ts';
+import { feedbackPages } from '../../station/src/faces/host.ts';
+import { signedIn } from '../../station/test/faces/host-pages.ts';
 import type { FeedbackOps } from '../../../packages/host/index.ts';
-import { HttpError } from '../../station/src/http.ts';
+import { HttpError, pfHttpError } from '../../station/src/http.ts';
 import { PfRefusal } from '@polyforge/contract/host';
-import type { Pf } from '@polyforge/contract/host';
 import { stubScope } from '../../station/test/data-routes.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture, fixtureAssets } from './fixture.mjs';
@@ -35,7 +35,7 @@ const world = {
 };
 
 const ops: FeedbackOps = {
-  async preview(_ctx, _cli, input) {
+  async preview(_at, input) {
     world.previews.push({ wi: input.wi, step: input.step, include: input.include, errorCode: input.errorCode });
     const items = [{ id: 'system', label: 'System', content: 'os: linux 6.8 x64\ncontainer engine: docker', bytes: 40, keep: true }];
     if (input.wi) items.push({ id: 'work-item', label: `Work item ${input.wi}`, content: `work item: ${input.wi}\n  step build: failed_gate`, bytes: 40, keep: true });
@@ -43,21 +43,15 @@ const ops: FeedbackOps = {
     return { kind: 'bug', summary: '', expected: '', versions: { pf: 'v0.3.0-rc.3', station: 'v0.3.0-rc.3' }, items,
       ...(input.errorCode && { error_code: input.errorCode }) };
   },
-  async issue(_cli, draft) {
-    if (world.issueRefusal) throw world.issueRefusal;
+  async issue(draft) {
+    if (world.issueRefusal) throw pfHttpError(world.issueRefusal, '无法生成 GitHub 链接。', { extra: { detail: world.issueRefusal.detail } });
     world.sent.push(draft);
     return { title: draft.summary, url: `${issueNew}?title=${encodeURIComponent(draft.summary)}&body=${encodeURIComponent('body')}`, rest: world.rest };
   },
 };
 
-// The station's pf seen from the route: each call runs its body; a body's throw comes back as pf's refusal does.
-const pf: Pf = {
-  hub: (_op, _at, body) => body({} as never, {} as never),
-  local: (_op, _at, body) => body({} as never),
-  engineDown: () => undefined,
-};
 const { scope } = stubScope([{ workspace: '/fixture/work', profile: 'default', project: 'Polyforge' }]);
-const route = createFeedbackRoute({ pf, cwd: '/fixture', scope, ops });
+const route = signedIn(feedbackPages('/fixture', scope, ops));
 
 function json(response: ServerResponse, body: unknown, status = 200) {
   response.writeHead(status, { 'content-type': 'application/json' });

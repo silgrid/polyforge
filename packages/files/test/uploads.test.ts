@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { HttpError } from '../../../apps/station/src/http.ts';
+import { PfError } from '@polyforge/kernel';
 import { maxUploadBytes, storeUpload } from '../src/uploads.ts';
 
 const dirName = '.polyforge-attachments';
@@ -24,7 +24,7 @@ async function setup(t: TestContext) {
 }
 
 function status(expected: number) {
-  return (error: unknown) => error instanceof HttpError && error.status === expected;
+  return (error: unknown) => error instanceof PfError && error.httpStatus === expected;
 }
 
 function mockOpen(t: TestContext, hook: (original: typeof fs.open, ...args: Parameters<typeof fs.open>) => ReturnType<typeof fs.open>) {

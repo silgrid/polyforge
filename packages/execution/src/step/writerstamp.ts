@@ -7,10 +7,10 @@
 //
 // Reach: the /aihub proxy's (E5; a human session only — agents are refused DAEMON-403 by the guard before it).
 
-import * as gostd from '@polyforge/pf-core/gostd';
-import { GoRawJSON } from '../../../kernel/src/index.ts';
-import { ERROR_CODES, decode, go, marshal } from '../../../contract/index.ts';
-import { PfError } from '@polyforge/kernel';
+import { rawFields } from './hub-data.ts';
+import { quoted } from '../request.ts';
+import { ERROR_CODES, encodeDocument } from '@polyforge/contract/host';
+import { byteText, GoRawJSON, PfError } from '@polyforge/kernel';
 
 /** Go proxyPrefix + "memories": the DECODED business path of the memory create the proxy stamps. */
 export const memoryCreateBizPath = '/api/v1/memories';
@@ -23,27 +23,25 @@ export const memoryCreateBizPath = '/api/v1/memories';
  */
 export function stampSessionWriter(machineID: string, method: string, bizPath: string, profile: string, body: Uint8Array): Uint8Array | null {
   if (method !== 'POST' || bizPath !== memoryCreateBizPath) return null;
-  let fields: Record<string, unknown> | null = null;
+  let fields: Map<string, GoRawJSON> | null;
   try {
-    // json.Unmarshal into map[string]json.RawMessage: a repeated key keeps its last value
-    fields = decode(go.map(go.raw), gostd.decodeGoString(body)) as Record<string, unknown> | null;
+    fields = rawFields(body);
   } catch {
     fields = null;
   }
-  if (fields === null || fields === undefined) {
+  if (fields === null) {
     throw new PfError(
       ERROR_CODES.ErrDaemonBadInput,
       `a memory write's body must be a complete JSON object for the daemon to stamp its writer (got ${quote60(body)})`,
     );
   }
-  fields['writer_kind'] = new GoRawJSON('"session"');
-  fields['writer_details'] = new GoRawJSON(marshal(go.map(go.string), { machine: machineID, cell: profile }));
-  // json.Marshal of the map: keys sorted, each value compacted
-  return gostd.encodeGoString(marshal(go.map(go.raw), fields));
+  fields.set('writer_kind', new GoRawJSON('"session"'));
+  fields.set('writer_details', new GoRawJSON(encodeDocument({ machine: machineID, cell: profile })));
+  return Buffer.from(encodeDocument(fields));
 }
 
 /** Go's %.60q of a byte slice: its first 60 runes, quoted. */
 function quote60(b: Uint8Array): string {
   // the precision counts runes (an invalid byte is one)
-  return gostd.goQuote(Array.from(gostd.decodeGoString(b)).slice(0, 60).join(''));
+  return quoted(Array.from(byteText(b)).slice(0, 60).join(''));
 }

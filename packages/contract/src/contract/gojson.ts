@@ -10,8 +10,7 @@
 //   json.RawMessage gets inside Marshal.
 // - Strings are JSON.stringify's with Go's spelling on top: `<` `>` `&` as
 //   \u003c \u003e \u0026 unless escapeHTML is false, U+2028/U+2029 always
-//   escaped, a lone surrogate (an invalid byte of a Go string, gostd's
-//   surrogate escape) as \ufffd. A Uint8Array in a string slot is a Go
+//   escaped, a lone surrogate as \ufffd. A Uint8Array in a string slot is a Go
 //   string's raw bytes.
 // - Typed values follow their descriptor: undefined is the Go zero value;
 //   time.Time is RFC 3339 with nanoseconds, []byte base64. An untyped value
@@ -30,8 +29,7 @@
 //   already there (struct, pointer target and slice elements merge, a map
 //   keeps its other entries).
 
-import { compareGo, decodeGoString } from '../../../pf-core/src/gostd/text.ts';
-import { GoRawJSON } from '../../../kernel/src/index.ts';
+import { byteText, GoRawJSON } from '../../../kernel/src/index.ts';
 import { GoTyped, OrderedObject, type GoField, type GoType } from './gotype.ts';
 
 export interface GoEncodeOptions {
@@ -57,7 +55,7 @@ const goEscape = (m: string) => (m === '\\\\' ? m : m.length > 1 ? '\\ufffd' : u
 
 /** A JSON string literal, as Go writes a string (or a Go string's raw bytes). */
 export function quote(s: string | Uint8Array, escapeHTML = true): string {
-  return JSON.stringify(typeof s === 'string' ? s : decodeGoString(s)).replace(escapeHTML ? GO_ESCAPES : GO_ESCAPES_NO_HTML, goEscape);
+  return JSON.stringify(typeof s === 'string' ? s : byteText(s)).replace(escapeHTML ? GO_ESCAPES : GO_ESCAPES_NO_HTML, goEscape);
 }
 
 /** A float64 as encoding/json writes it: JS's shortest form has Go's cutoffs and exponent spelling; -0 is kept. */
@@ -119,18 +117,25 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return p === Object.prototype || p === null;
 }
 
-function encMap(t: GoType, v: unknown, h: boolean, elem: (x: unknown) => string): string {
+// The wire order places surrogate pairs and escaped bytes after BMP text.
+const keyRank = (unit: number) => unit >= 0xd800 && unit <= 0xdfff ? unit + 0x10000 : unit;
+function compareGo(a: string, b: string): number {
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    if (a[i] !== b[i]) return keyRank(a.charCodeAt(i)) - keyRank(b.charCodeAt(i));
+  }
+  return a.length - b.length;
+}
+
+function encMap(v: unknown, h: boolean, elem: (x: unknown) => string, type?: GoType): string {
   let entries: [string, unknown][];
   if (v instanceof Map) entries = [...v].map(([k, x]) => [String(k), x]);
   else if (isPlainObject(v)) entries = Object.entries(v);
-  else throw typeErr(t, v);
+  else throw typeErr(type ?? { kind: 'any' }, v);
   entries = entries.filter((e) => e[1] !== undefined).sort((a, b) => compareGo(a[0], b[0]));
   return '{' + entries.map(([k, x]) => quote(k, h) + ':' + elem(x)).join(',') + '}';
 }
 
-const go_any: GoType = { kind: 'any' };
-
-function encDyn(v: unknown, h: boolean): string {
+export function encodeDocument(v: unknown, h = true): string {
   if (v === undefined || v === null) return 'null';
   switch (typeof v) {
     case 'boolean':
@@ -142,15 +147,15 @@ function encDyn(v: unknown, h: boolean): string {
     case 'string':
       return quote(v, h);
   }
-  if (Array.isArray(v)) return '[' + v.map((x) => encDyn(x, h)).join(',') + ']';
+  if (Array.isArray(v)) return '[' + v.map((x) => encodeDocument(x, h)).join(',') + ']';
   if (v instanceof GoRawJSON) return compact(v.text, h);
   if (v instanceof GoTyped) return enc(v.type, v.value, h);
   if (v instanceof OrderedObject) {
-    return '{' + v.entries.filter((e) => e[1] !== undefined).map(([k, x]) => quote(k, h) + ':' + encDyn(x, h)).join(',') + '}';
+    return '{' + v.entries.filter((e) => e[1] !== undefined).map(([k, x]) => quote(k, h) + ':' + encodeDocument(x, h)).join(',') + '}';
   }
   if (v instanceof Date) return quote(formatTime(v), h);
   if (v instanceof Uint8Array) return '"' + base64(v) + '"';
-  return encMap(go_any, v, h, (x) => encDyn(x, h));
+  return encMap(v, h, (x) => encodeDocument(x, h));
 }
 
 /** Go's isEmptyValue (omitempty). */
@@ -230,11 +235,11 @@ function enc(t: GoType, v: unknown, h: boolean): string {
       return '[' + v.map((x) => enc(t.elem!, x, h)).join(',') + ']';
     case 'map':
       if (v === undefined || v === null) return 'null';
-      return encMap(t, v, h, (x) => enc(t.elem!, x, h));
+      return encMap(v, h, (x) => enc(t.elem!, x, h), t);
     case 'any':
-      return encDyn(v, h);
+      return encodeDocument(v, h);
     case 'raw':
-      return v === undefined ? 'null' : encDyn(v, h);
+      return v === undefined ? 'null' : encodeDocument(v, h);
     case 'struct':
       return encStruct(t, v, h);
   }

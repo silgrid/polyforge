@@ -3,7 +3,7 @@
 // namespace: tools/netns-run.sh). Go: daemon/helpers_test.go newTestDaemon, drain_test.go keyUserHub.
 
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { recordingHub } from '../../../../test/ts/hub.mts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
@@ -328,26 +328,16 @@ export function testHost(t: TestContext, hostToml = 'server = "http://hub.test:8
 
 /** Go keyUserHub: answers the machine heartbeat with the Hub user each key belongs to; an unknown key is refused 401. */
 export async function keyUserHub(t: TestContext, users: Record<string, string>, onBeat?: (key: string) => void): Promise<string> {
-  const srv: Server = createServer((req: IncomingMessage, res: ServerResponse) => {
-    req.resume();
-    req.on('end', () => {
-      const key = (req.headers.authorization ?? '').replace(/^Bearer /, '');
-      onBeat?.(key);
-      const user = users[key];
-      if (user === undefined || req.url !== '/api/v1/machines/heartbeat') {
-        res.writeHead(401, { 'content-type': 'application/json' });
-        res.end('{"code":"AUTH-401","detail":"invalid api key"}');
-        return;
-      }
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ registered: false, machine_id: 'm-test', operator_id: user }) + '\n');
-    });
+  const { url } = await recordingHub(t, req => {
+    const key = (req.headers.authorization ?? '').replace(/^Bearer /, '');
+    onBeat?.(key);
+    const user = users[key];
+    const headers = { 'content-type': 'application/json' };
+    return user === undefined || req.uri !== '/api/v1/machines/heartbeat'
+      ? { status: 401, headers, body: '{"code":"AUTH-401","detail":"invalid api key"}' }
+      : { status: 200, headers, body: JSON.stringify({ registered: false, machine_id: 'm-test', operator_id: user }) + '\n' };
   });
-  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise<void>((resolve) => srv.close(() => resolve())));
-  const addr = srv.address();
-  if (addr === null || typeof addr === 'string') throw new Error('no address');
-  return `http://127.0.0.1:${addr.port}`;
+  return url;
 }
 
 /** newHub over the AIHub client (Go aihubclient.New): the verify-key texts are the client's own. */
