@@ -11,10 +11,8 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
-	"net/http/httptest"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -42,16 +40,20 @@ func groupPeers(t *testing.T, e *srvEnv, labels ...string) []groupPeer {
 
 func TestSoloProjectMailboxRoundTrip(t *testing.T) {
 	e := newSrvEnv(t)
-	// Both stations belong to the fixture's single human. Keep identity inside the test server.
-	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Header.Set("Authorization", "Bearer "+e.key)
-		e.srv.ServeHTTP(w, r)
-	}))
-	defer hub.Close()
-	fixture := filepath.Join("..", "..", "..", "packages", "messaging", "test", "solo-project.ts")
-	cmd := exec.CommandContext(t.Context(), "node", "--conditions=source", fixture, hub.URL, t.TempDir())
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("mailbox round trip: %v\n%s", err, out)
+	var group api.Conversation
+	if code, raw := e.do(t, "POST", "/api/v1/conversations", e.key, api.CreateGroup{Name: "agents:alpha"}, &group); code != http.StatusOK {
+		t.Fatalf("create: %d %s", code, raw)
+	}
+	for i, text := range []string{`{"to":"owner@west","text":"Ready?"}`, `{"to":"butler:local/alpha@east","text":"Yes"}`} {
+		body := api.SendMessage{ConversationID: group.ID, Text: text}
+		if code, raw := e.do(t, "POST", "/api/v1/messages", e.key, body, nil); code != http.StatusOK {
+			t.Fatalf("send: %d %s", code, raw)
+		}
+		var page api.MessagePage
+		path := fmt.Sprintf("/api/v1/conversations/%s/messages?after=%d", group.ID, i)
+		if code, _ := e.do(t, "GET", path, e.key, nil, &page); code != http.StatusOK || len(page.Messages) != 1 || page.Messages[0].Text != text {
+			t.Fatalf("read: %d %+v", code, page)
+		}
 	}
 	var list api.ConversationsAnswer
 	if code, _ := e.do(t, "GET", "/api/v1/conversations", e.key, nil, &list); code != http.StatusOK || len(list.Conversations) != 1 {
