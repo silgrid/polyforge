@@ -53,10 +53,10 @@ test('a valid result with a failed item, a missing group or (for a release) no r
   r = check(signed(C1, k.privatePem, { groups: allGroups.filter((g) => g !== 'G2') }));
   assert.equal(r.pass, false);
   assert.match(r.reason, /groups missing: G2/);
-  r = verifyResult(signed(C1, k.privatePem, { groups: allGroups.filter((g) => g !== 'G4'), release: 'no' }),
+  r = verifyResult(signed(C1, k.privatePem, { groups: allGroups.filter((g) => g !== 'SC'), release: 'no' }),
     { publicKey: k.publicPem, commit: C1, required: requiredGroups(groupsTsv, true), release: true });
   assert.equal(r.pass, false);
-  assert.match(r.reason, /groups missing: G4/);
+  assert.match(r.reason, /groups missing: SC/);
   assert.match(r.reason, /not a release run/);
 });
 

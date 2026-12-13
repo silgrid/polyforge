@@ -15,14 +15,14 @@ package test
 // Red on the round-1 tree: doctor.md names no param value warn — its
 // first must-contain marker fails.
 //
-// Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestW78ParamsDocsRound2$' -count=1
+// Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestParamsDocsRound2$' -count=1
 
 import (
 	"strings"
 	"testing"
 )
 
-func TestW78ParamsDocsRound2(t *testing.T) {
+func TestParamsDocsRound2(t *testing.T) {
 	t.Run("doctor skill", func(t *testing.T) {
 		const rel = "skills/polyforge/verbs/doctor.md"
 		text := w68Flat(t, rel)

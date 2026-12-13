@@ -117,12 +117,12 @@
 #      release-notes limit refuses right here, before the gates (never
 #      truncated - see the notes step below); the
 #      workflow-contract check (step 1d below): refuse while
-#      internal/common/workflow/contract-pending.md registers an incompatible
-#      change and ContractVersion is still the previous release's, refuse a
+#      packages/contract/lane-pending.md registers an incompatible
+#      change and LANE_FORMAT is still the previous release's, refuse a
 #      bump that leaves the list non-empty or moves the version by more than
 #      one; an empty list needs no bump; a previous release whose tree has
 #      no workflow contract makes this the first release with one, which
-#      must declare ContractVersion 1 with an empty list; a fresh release
+#      must declare LANE_FORMAT 1 with an empty list; a fresh release
 #      (not a resume) refuses while its image tag already exists in the
 #      package (step 1b'''' below), so it never pushes over another build;
 #   2. design-doc cross-reference gate (docs/design/polyforge-vnext/tools/
@@ -168,7 +168,7 @@
 #
 # The green batch's pins: the release object and the test evidence
 # (polyforge#154). The lane resolves the project's most recent green
-# integrate batch (workflows/_shared/scripts/release.py: its record's main
+# integrate batch (pf run release-object: its record's main
 # is every judged repo's green head) and hands the whole group to this
 # script. This repo's own pin is released - the tag, the image, the
 # notes; the other repos' pins are the group this release
@@ -304,13 +304,8 @@
 # Environment overrides (mainly for the fake-env tests):
 #   RELEASE_XREFS_CMD   xrefs gate command        (default: python3 -I
 #                       docs/design/polyforge-vnext/tools/check-xrefs.py)
-#   RELEASE_AUDIT_CMD   dependency-audit gate command (default: the scope
-#                       engine's own `audit` command - the one named `audit`
-#                       of workflows/_shared/scripts/verify-scope --json
-#                       --full, run verbatim, declared level included); runs
-#                       AFTER the test gate and the binary build, before
-#                       anything is published, never skipped by a reused
-#                       green tag
+#   RELEASE_AUDIT_CMD   dependency-audit override; otherwise run the repository
+#                       audit plan after the binary build and before publication
 #   RELEASE_BUILD_CMD   build command; sees TAG; must leave
 #                       artifacts/release-$TAG/aihub
 #                                                 (default: GOWORK=off make release VERSION=$TAG)
@@ -1248,61 +1243,61 @@ if [ -z "$REL_EXISTS" ] && [ -s "docs/release-notes/$TAG.md" ]; then
   [ "$_sz" -le "$NOTES_MAX" ] || die "docs/release-notes/$TAG.md is $_sz bytes, over the $NOTES_MAX-byte GitHub release-notes limit - shorten the file and run again (a committed notes file is never truncated); nothing built or published, $NOCLAIM"
 fi
 
-# 1d. the workflow contract: ContractVersion moves only on an
+# 1d. the workflow contract: LANE_FORMAT moves only on an
 # incompatible change, at most once per release, and an incompatible change
 # is registered in the pending list when it merges. Read the version of the
 # previous release and of HEAD, and count the list's entries (its lines
 # starting with "## "); anything unreadable refuses. An entry with the version
 # not bumped refuses with the way out; a bump releases only by one and with
 # the list emptied; an empty list needs no bump. A previous release whose
-# tree carries no workflow contract (no $CONTRACT_GO, or one without a
-# ContractVersion line: a release from before the contract existed) makes
-# this the first release with one: it must declare ContractVersion 1 and
+# tree carries no workflow contract (no $CONTRACT_TS, or one without a
+# LANE_FORMAT line: a release from before the contract existed) makes
+# this the first release with one: it must declare LANE_FORMAT 1 and
 # an empty list. A resume judges against V's previous tag; a first release
 # has none.
-CONTRACT_GO="internal/common/workflow/contract.go"
-CONTRACT_PENDING="internal/common/workflow/contract-pending.md"
+CONTRACT_TS="packages/contract/src/lane.ts"
+CONTRACT_PENDING="packages/contract/lane-pending.md"
 # contract_of <commit>: the workflow contract of <commit>'s tree - the
-# number of its one `const ContractVersion = <n>` line of $CONTRACT_GO;
-# `none` when the tree carries no contract ($CONTRACT_GO absent, or present
-# without any `const ContractVersion` line); empty when it cannot be read
+# number of its one `export const LANE_FORMAT = <n>;` line of $CONTRACT_TS;
+# `none` when the tree carries no contract ($CONTRACT_TS absent, or present
+# without any `export const LANE_FORMAT` line); empty when it cannot be read
 # (the commit is not here, the line has another shape, or there is more
 # than one).
 contract_of() {
   git cat-file -e "$1^{commit}" 2>/dev/null || return 0
-  if ! git cat-file -e "$1:$CONTRACT_GO" 2>/dev/null; then echo none; return 0; fi
-  _src=$(git show "$1:$CONTRACT_GO" 2>/dev/null) || return 0
-  _cv=$(printf '%s\n' "$_src" | sed -n 's/^const ContractVersion = \([0-9][0-9]*\)$/\1/p')
+  if ! git cat-file -e "$1:$CONTRACT_TS" 2>/dev/null; then echo none; return 0; fi
+  _src=$(git show "$1:$CONTRACT_TS" 2>/dev/null) || return 0
+  _cv=$(printf '%s\n' "$_src" | sed -n 's/^export const LANE_FORMAT = \([0-9][0-9]*\);$/\1/p')
   case "$(printf '%s\n' "$_cv" | grep -c .)" in
     1) printf '%s\n' "$_cv" ;;
-    0) printf '%s\n' "$_src" | grep -Eq '^const ContractVersion([^A-Za-z0-9_]|$)' || echo none ;;
+    0) printf '%s\n' "$_src" | grep -Eq '^export const LANE_FORMAT([^A-Za-z0-9_]|$)' || echo none ;;
   esac
   return 0
 }
 if [ -n "$PREVTAG" ]; then
   _pc=$PREVCOMMIT
   V_PREV=$(contract_of "$_pc")
-  [ -n "$V_PREV" ] || die "refusing to release: cannot read ContractVersion of the previous release $PREVTAG ($CONTRACT_GO at $_pc); nothing built or published, $NOCLAIM"
+  [ -n "$V_PREV" ] || die "refusing to release: cannot read LANE_FORMAT of the previous release $PREVTAG ($CONTRACT_TS at $_pc); nothing built or published, $NOCLAIM"
   V_HEAD=$(contract_of "$COMMIT")
-  case "$V_HEAD" in ''|none) die "refusing to release: cannot read ContractVersion at $COMMIT ($CONTRACT_GO: one 'const ContractVersion = <n>' line); nothing built or published, $NOCLAIM" ;; esac
+  case "$V_HEAD" in ''|none) die "refusing to release: cannot read LANE_FORMAT at $COMMIT ($CONTRACT_TS: one 'export const LANE_FORMAT = <n>;' line); nothing built or published, $NOCLAIM" ;; esac
   _pend=$(git show "$COMMIT:$CONTRACT_PENDING" 2>/dev/null) || die "refusing to release: $CONTRACT_PENDING is missing at $COMMIT - the workflow contract's pending list cannot be read; nothing built or published, $NOCLAIM"
   P=$(printf '%s\n' "$_pend" | grep -c '^## ' || true)
 fi
 if [ -n "$PREVTAG" ] && [ "$V_PREV" = none ]; then
   # the first release with a workflow contract: it starts at 1, nothing pending
-  [ "$V_HEAD" -eq 1 ] || die "refusing to release: the previous release $PREVTAG carries no workflow contract ($CONTRACT_GO absent, or without a ContractVersion line), so this is the first release with one and it starts at contract 1, but ContractVersion is $V_HEAD - set it to 1 in a PR (UpgradeSection, the golden file, the baseline, the lane schema and every built-in lane's contract: line with it), merge it, then release again; nothing built or published, $NOCLAIM"
+  [ "$V_HEAD" -eq 1 ] || die "refusing to release: the previous release $PREVTAG carries no workflow contract ($CONTRACT_TS absent, or without a LANE_FORMAT line), so this is the first release with one and it starts at contract 1, but LANE_FORMAT is $V_HEAD - set it to 1 in a PR (including the format: line of every built-in lane), merge it, then release again; nothing built or published, $NOCLAIM"
   [ "$P" -eq 0 ] || die "refusing to release: this is the first release with a workflow contract (the previous release $PREVTAG carries none), which starts at contract 1 with nothing pending, but $CONTRACT_PENDING holds $P entr$([ "$P" -eq 1 ] && echo y || echo ies) - fold them into contract 1 and empty the list (keep its explanation) in a PR, merge it, then release again; nothing built or published, $NOCLAIM"
   echo "release: contract: 1 (the first release with a workflow contract; the previous release $PREVTAG has none), no incompatible change registered"
 elif [ -n "$PREVTAG" ]; then
   V_NEXT=$((V_PREV + 1))
   if [ "$V_HEAD" -lt "$V_PREV" ] || [ "$V_HEAD" -gt "$V_NEXT" ]; then
-    die "refusing to release: ContractVersion is $V_HEAD, the previous release $PREVTAG has $V_PREV - it moves at most once per release, by one (to $V_NEXT, with every entry of $CONTRACT_PENDING written into its docs/upgrade.md section and the list emptied); fix it in a PR, merge it, then release again; nothing built or published, $NOCLAIM"
+    die "refusing to release: LANE_FORMAT is $V_HEAD, the previous release $PREVTAG has $V_PREV - it moves at most once per release, by one (to $V_NEXT, with every entry of $CONTRACT_PENDING written into its docs/upgrade.md section and the list emptied); fix it in a PR, merge it, then release again; nothing built or published, $NOCLAIM"
   fi
   if [ "$P" -gt 0 ] && [ "$V_HEAD" -eq "$V_PREV" ]; then
-    die "refusing to release: $P incompatible workflow-contract change(s) registered in $CONTRACT_PENDING, but ContractVersion is still $V_PREV (as in $PREVTAG) - in one PR bump ContractVersion to $V_NEXT: UpgradeSection names a new docs/upgrade.md section carrying every entry's migration and the drain, regenerate the golden file, the baseline and the lane schema (PF_WRITE_CONTRACT_GOLDEN=1, go generate ./internal/common/workflow), move every built-in lane's contract: line, and empty the list (keep its explanation); merge it, then release again; nothing built or published, $NOCLAIM"
+    die "refusing to release: $P incompatible workflow-contract change(s) registered in $CONTRACT_PENDING, but LANE_FORMAT is still $V_PREV (as in $PREVTAG) - in one PR bump LANE_FORMAT to $V_NEXT: add an upgrade section carrying every entry and the drain, move every built-in lane's format: line, and empty the list (keep its explanation); merge it, then release again; nothing built or published, $NOCLAIM"
   fi
   if [ "$P" -gt 0 ]; then
-    die "refusing to release: ContractVersion is bumped to $V_HEAD, but $CONTRACT_PENDING still holds $P entr$([ "$P" -eq 1 ] && echo y || echo ies) - write them into this bump's docs/upgrade.md section and empty the list (keep its explanation) in a PR, merge it, then release again; nothing built or published, $NOCLAIM"
+    die "refusing to release: LANE_FORMAT is bumped to $V_HEAD, but $CONTRACT_PENDING still holds $P entr$([ "$P" -eq 1 ] && echo y || echo ies) - write them into this bump's docs/upgrade.md section and empty the list (keep its explanation) in a PR, merge it, then release again; nothing built or published, $NOCLAIM"
   fi
   echo "release: contract: $V_HEAD (previous release $V_PREV), no incompatible change registered"
 else
@@ -1352,8 +1347,7 @@ fi
 
 # 3b. dependency-audit gate: one audit, one command - the release runs the
 # scope engine's own dependency-audit gate, the same `audit` command the
-# verification bar and main's CI run (workflows/_shared/scripts/verify-scope
-# --json --full reports it; a declared audit_prod_level rides in it), over
+# verification bar and main's CI run (including audit_prod_level), over
 # the same trees: the Go module and every npm tree with a lockfile - never
 # the one hardcoded tree of the old gate. It runs
 # AFTER the binary build (govulncheck loads every Go package, so the
@@ -1368,19 +1362,7 @@ if [ -n "${RELEASE_AUDIT_CMD:-}" ]; then
   echo "release: dependency-audit gate: $RELEASE_AUDIT_CMD"
   sh -c "$RELEASE_AUDIT_CMD" || die "dependency-audit gate failed (RELEASE_AUDIT_CMD); nothing published, $NOCLAIM - after a fix, or for an owner-ruled exemption row, run the release again"
 else
-  ENGINE=workflows/_shared/scripts/verify-scope
-  [ -f "$ENGINE" ] || die "the tree carries no scope engine ($ENGINE at $COMMIT), so no dependency-audit command to run; nothing published, $NOCLAIM"
-  AUDIT_CMD=$(python3 "$ENGINE" --json --full | python3 -c '
-import json, sys
-try:
-    r = json.load(sys.stdin)
-except ValueError:
-    sys.exit(1)
-for c in r.get("commands", []):
-    if c.get("name") == "audit":
-        print(c["cmd"])
-        break
-') || die "the scope engine could not report the dependency-audit command ($ENGINE --json --full at $COMMIT); nothing published, $NOCLAIM"
+  AUDIT_CMD=$(node tools/gate/lib/audit.mjs) || die "cannot determine the dependency-audit command at $COMMIT; nothing published, $NOCLAIM"
   [ -n "$AUDIT_CMD" ] || die "the scope engine reports no dependency-audit command for this tree (no analyzer or no auditable surface at $COMMIT); nothing published, $NOCLAIM"
   echo "release: dependency-audit gate: $AUDIT_CMD"
   # govulncheck (the audit's Go surface) loads every Go package: the

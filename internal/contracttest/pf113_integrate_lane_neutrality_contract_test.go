@@ -1,26 +1,5 @@
 package test
 
-// carries: workflows/integrate/**, workflows/_shared/scripts/verify-scope, workflows/_shared/scripts/audit-deps, workflows/_shared/scripts/gate.py, workflows/_shared/scripts/integrate.py, workflows/_shared/scripts/land.py, workflows/_shared/scripts/pfstep/knownred.py
-
-// pf113_integrate_lane_neutrality_contract_test.go (polyforge#113 AC3, the
-// Q8 ruling): the integrate lane is project-neutral. No file of
-// workflows/integrate/, and no script its skills' `commands:` lines invoke
-// (plus the shared scope engine and its audit helper, which the gate runs),
-// names a project component or package — `pi-web` or `webui`, the shipped
-// npm trees (`.polyforge/` and the product's own name are not components).
-// A hit is red wherever it appears — code, comment or docstring alike: a
-// comment naming a component is the first step back to special-casing the
-// lane. The exception register is per file, one pattern per line shape with
-// its reason; it is empty today and only shrinks (a pattern no line matches
-// any more is red too, naming the entry to delete).
-//
-// The guard is a guard: on a clean tree nothing needs implementing for it
-// to pass. The one hit at filing time — verify-scope's nested-root docstring
-// example `cd pi-web` — was rewritten by this change, which is why this test
-// was red once on the tree before that rewrite.
-//
-// Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestPf113IntegrateLaneNamesNoProjectPackage$' -count=1
-
 import (
 	"fmt"
 	"io/fs"
@@ -48,46 +27,10 @@ type pf113Allowed struct {
 // per file (see the file comment). It is empty today and only shrinks.
 var pf113Exceptions = map[string][]pf113Allowed{}
 
-// pf113SkillCommands answers every script name the lane's skills' commands:
-// front-matter lines invoke, in file order.
-func pf113SkillCommands(t *testing.T, root string) []string {
-	t.Helper()
-	var names []string
-	files, err := filepath.Glob(filepath.Join(root, "workflows", "integrate", "skills", "*.md"))
-	if err != nil || len(files) == 0 {
-		t.Fatalf("the integrate skills: %v %v", files, err)
-	}
-	for _, f := range files {
-		raw, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, ln := range strings.Split(string(raw), "\n") {
-			if !strings.HasPrefix(ln, "commands:") {
-				continue
-			}
-			list := strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(strings.TrimPrefix(ln, "commands:")), "["), "]")
-			for _, name := range strings.Split(list, ",") {
-				if name = strings.TrimSpace(name); name != "" {
-					names = append(names, name)
-				}
-			}
-		}
-	}
-	if len(names) == 0 {
-		t.Fatal("the integrate skills declare no commands: the scan's script list would be empty")
-	}
-	return names
-}
-
-// TestPf113IntegrateLaneNamesNoProjectPackage scans the integrate lane and
-// the scripts it calls (the skills' commands: list, plus the scope engine and
-// the audit helper the gate runs) for the banned component names.
-func TestPf113IntegrateLaneNamesNoProjectPackage(t *testing.T) {
+func TestIntegrateLaneNamesNoProjectPackage(t *testing.T) {
 	root := v1Root(t)
 
-	// The scanned files: every file under workflows/integrate/, the scripts
-	// the skills invoke, and the shared engine and audit helper.
+	// The scanned files: every file under workflows/integrate/, the planner and the audit helper.
 	scanned := map[string]bool{}
 	err := filepath.WalkDir(filepath.Join(root, "workflows", "integrate"), func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -106,13 +49,8 @@ func TestPf113IntegrateLaneNamesNoProjectPackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, extra := range []string{"workflows/_shared/scripts/verify-scope", "workflows/_shared/scripts/audit-deps"} {
-		scanned[extra] = true
-	}
-	for _, name := range pf113SkillCommands(t, root) {
-		scanned[filepath.ToSlash(filepath.Join("workflows", "_shared", "scripts", name))] = true
-	}
-
+	scanned["tools/audit-deps"] = true
+	scanned["packages/execution/src/tools/plan.ts"] = true
 	used := map[string]bool{} // file + "\x00" + pattern → matched a line
 	var bad []string
 	paths := make([]string, 0, len(scanned))

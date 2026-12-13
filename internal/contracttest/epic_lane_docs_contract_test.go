@@ -71,6 +71,11 @@ func TestEpicLaneTextsAreProjectNeutral(t *testing.T) {
 	root := v1Root(t)
 	citation := regexp.MustCompile(`polyforge(#[0-9]+)?`)
 	var files int
+	for _, file := range []string{"LANE.md", "steps/build.md", "steps/review.md", "steps/sync.md", "steps/verification.md", "steps/verify-children.md"} {
+		if w68Flat(t, "workflows/epic/"+file) == "" {
+			t.Errorf("empty lane file: %s", file)
+		}
+	}
 	err := filepath.WalkDir(filepath.Join(root, "workflows", "epic"), func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -98,7 +103,7 @@ func TestEpicLaneTextsAreProjectNeutral(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil || files < 10 {
+	if err != nil || files < 6 {
 		t.Fatalf("the epic lane's files did not walk: %d files, %v", files, err)
 	}
 }

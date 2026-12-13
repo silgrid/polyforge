@@ -3,7 +3,7 @@ package test
 // w320_release_boundary_contract_test.go (polyforge#113, polyforge#154):
 // one audit, one command — the release's dependency audit is the scope
 // engine's own gate. release.sh takes its default audit command from the
-// engine's --json --full report and runs it verbatim after the binaries
+// repository audit plan and runs it verbatim after the binaries
 // build, unconditionally: the release runs no test gate (the green
 // integrate batch's own full-gate run is the test evidence), so nothing
 // can skip the audit. No hardcoded component audit
@@ -71,7 +71,7 @@ func TestReleaseBoundaryComments(t *testing.T) {
 
 // TestReleaseBoundaryRunsTheEngineAudit pins the gate's behaviour: the
 // default audit command is the engine's own `audit` command, taken from its
-// --json --full report and run verbatim, placed after the binary build
+// full plan and run verbatim, placed after the binary build
 // and before anything is published, and never skipped by the test gate's
 // branches (RELEASE_TEST_CMD, a reused green tag).
 func TestReleaseBoundaryRunsTheEngineAudit(t *testing.T) {
@@ -95,8 +95,8 @@ func TestReleaseBoundaryRunsTheEngineAudit(t *testing.T) {
 	}
 	block := script[idxAudit:idxImage]
 	for _, want := range []string{
-		`python3 "$ENGINE" --json --full`,
-		`== "audit"`,
+		`AUDIT_CMD=$(node tools/gate/lib/audit.mjs)`,
+		`[ -n "$AUDIT_CMD" ]`,
 		`sh -c "$AUDIT_CMD"`,
 		`[ -n "${RELEASE_AUDIT_CMD:-}" ]`,
 	} {

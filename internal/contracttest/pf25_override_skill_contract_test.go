@@ -23,7 +23,7 @@ var (
 	pf25FragRel  = filepath.Join("skills", "polyforge", "verbs", "override.md")
 )
 
-func TestPF25OverrideSkillContract(t *testing.T) {
+func TestOverrideSkillContract(t *testing.T) {
 	root := v1Root(t)
 
 	raw, err := os.ReadFile(filepath.Join(root, pf25SkillRel))

@@ -24,16 +24,14 @@ item	Q	comment-lint	cmd	host	GOWORK=off go run ./tools/commentlint "$GATE_BASE" 
 item	Q	loc-report	cmd	host	GOWORK=off go run ./tools/locreport "$GATE_BASE" HEAD
 item	Q	docs-pins	cmd	host	GOWORK=off go test -count=1 -run '^(TestDocSet|TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion|TestUpgradeFragments|TestSuiteLists)' -skip '^TestDocSetInTreePointersFollowMoves$' ./test/
 item	Q	diff-check	cmd	host	git diff --check "$GATE_BASE"
-item	Q	mypy	cmd	host	cd workflows/_shared/scripts && python3 -m mypy --strict --python-version 3.12 pfstep tests *.py
 item	Q	gate-selftest	cmd	host	node --test 'tools/gate/test/*.test.mjs'
 group	G0	tree	always
 item	G0	make-fast	cmd	host	make build vet fmt xrefs
 item	G0	go-units	cmd	host	GOWORK=off go test $(GOWORK=off go list ./... | grep -v '/test$') -count=1
 item	G0	fragments-composed	cmd	host	GOWORK=off go run ./tools/fragments composed -with webui/dist "GOWORK=off go test -count=1 ./internal/... && GOWORK=off go test -count=1 ./test -run '^(TestUpgradeFragments.*|TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion|TestUpgradeAnalysisSection|TestDocSetUpgrade.*|TestDocsTeachTheThreeMergeRoutes)$'"
-item	G0	py-unit	cmd	host	python3 -B -m unittest discover -s workflows/_shared/scripts -t workflows/_shared/scripts
 group	AU	never	always
 item	AU	govulncheck-pin	cmd	host	bash tools/gate/lib/pin.sh govulncheck
-item	AU	audit	cmd	host	sh workflows/_shared/scripts/audit-deps --go --npm '.' --npm 'webui' --npm-prod-level moderate
+item	AU	audit	cmd	host	sh tools/audit-deps --go --npm '.' --npm 'webui' --npm-prod-level moderate
 group	G1	never	always
 item	G1	cr-replay	cmd	host	"$GATE_NODE" apps/pf/test/replay/run.ts --pf "$GATE_NODE $GATE_BIN/pf" --report "$GATE_OUT/G1.cr-replay.json"
 item	G1	go-conformance	cmd	host	bash tools/gate/lib/go-conformance.sh
@@ -42,18 +40,19 @@ item	G2	pi-pin	cmd	host	bash tools/gate/lib/pin.sh pi
 item	G2	e2e	cmd	netns	bash tools/gate/lib/e2e.sh dev
 item	G2	e2e-network	cmd	host	bash tools/gate/lib/e2e.sh network
 group	G3	tree-except:^(docs|tools/release|apps/android|apps/ios)/	always
+item	G3	matrix	cmd	netns	"$GATE_NODE" --conditions=source --test packages/execution/test/guard/matrix.ts
+item	G3	restart	cmd	netns	"$GATE_NODE" --conditions=source --test packages/execution/test/guard/restart.ts
 item	G3	kill9	cmd	netns	bash tools/gate/lib/e2e.sh list kill9.d
 group	G5	never	always
 item	G5	host-native	cmd	netns	bash tools/gate/host-native
 item	G5	compat	cmd	netns	"$GATE_NODE" tools/gate/lib/compat.mjs
 group	G6	tree-except:^(docs|tools/release|apps/android|apps/ios)/	always
+item	G6	reach	cmd	netns	"$GATE_NODE" --conditions=source --test packages/contract/test/reach.test.ts
 item	G6	entry	cmd	netns	bash tools/gate/lib/e2e.sh list entry.d
 group	G8	tree	always
 item	G8	verify	items	host	bash tools/gate/lib/g8.sh
 item	G8	typecheck-all	cmd	host	npm run typecheck
-item	G8	unit-packages	items	netns	node tools/gate/lib/packages.mjs bash tools/test-unit.sh packages/pf-core packages/contract apps/pf packages/pf-engine packages/pf-station packages/session packages/kernel packages/events packages/memory packages/identity packages/messaging packages/files packages/workitem packages/hub packages/settings packages/workspace packages/host packages/execution packages/ui packages/workflow
+item	G8	unit-packages	items	netns	node tools/gate/lib/packages.mjs bash tools/test-unit.sh packages/contract apps/pf packages/session packages/kernel packages/events packages/memory packages/identity packages/messaging packages/files packages/workitem packages/hub packages/settings packages/workspace packages/host packages/execution packages/ui packages/workflow
 item	G8	release-selftest	cmd	host	bash tools/release/test/run-tests.sh
-group	G4	tree-except:^(docs|tools/release|apps/android|apps/ios)/	release
-item	G4	crossimpl	cmd	host	bash tools/gate/lib/g4.sh
 group	SC	never	release
-item	SC	replay	cmd	host	"$GATE_NODE" tools/scenario/run.mjs --scenario all --times 3
+item	SC	replay	cmd	host	"$GATE_NODE" --conditions=source tools/scenario/run.mjs --scenario all --times 3

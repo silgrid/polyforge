@@ -1,10 +1,6 @@
 package test
 
-// carries: conformance/tables/run-summary.built.json, packages/pf-engine/src/runtime/core/runsummary.ts
-
-// What the host's writer builds is on the shape its readers read: the
-// summary the engine's test builds from its fixture capsule (it compares
-// its build with this table byte for byte) validates against the schema.
+// carries: conformance/tables/run-summary.built.json, conformance/tables/run-summary.schema.json
 
 import (
 	"bytes"
@@ -13,7 +9,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v5"
 )
 
-func TestRunSummaryTheWriterBuildsValidates(t *testing.T) {
+func TestRecordedRunSummaryMatchesTheReaderSchema(t *testing.T) {
 	c := jsonschema.NewCompiler()
 	if err := c.AddResource("run-summary.schema.json", bytes.NewReader(runSummaryRead(t, runSummarySchema))); err != nil {
 		t.Fatal(err)

@@ -23,25 +23,24 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 | 组 | 跑什么 | 复用 |
 |---|---|---|
 | prep | 根 `npm ci`、webui 构建、构建 pf / aihub / fakepi | 每次 |
-| Q | 快检：[模块边界与测试名](../archlint/README.md)及搬迁工具自测、ui-literals、knob-audit、发布工具脚本语法与扫描器自测、发版测试盘点（`release-suites.py` 对 `release-suites.tsv`）、comment-lint、loc-report（只记录）、文档钉值、`git diff --check`、mypy（3.12）、门禁自己的测试 | 每次 |
-| G0 | `make build vet fmt xrefs`、Go 单元包（conf 的第一条 `full_command=`）、fragments-composed、步骤脚本单测（Python 3.12） | 整棵树相同 |
-| AU | govulncheck 版本对钉值、依赖审计（要联网，结果随公告变） | 每次 |
-| G1 | CLI 金样回放（`apps/pf/test/replay/run.ts`）、Go `TestConformance*`（跑到 0 个算失败） | 每次 |
+| Q | 快检：[模块边界与测试名](../archlint/README.md)及搬迁工具自测、ui-literals、knob-audit、发布工具脚本语法与扫描器自测、发版测试盘点（`release-suites.py` 对 `release-suites.tsv`）、comment-lint、loc-report（只记录）、文档钉值、`git diff --check`、门禁自己的测试 | 每次 |
+| G0 | `make build vet fmt xrefs`、Go 单元包（conf 的第一条 `full_command=`）、fragments-composed | 整棵树相同 |
+| AU | govulncheck 版本对钉值、`tools/audit-deps` 依赖审计（要联网，结果随公告变） | 每次 |
+| G1 | CLI 金样回放（`apps/pf/test/replay/run.ts`）、Go `TestAihubClientVectorsAreCurrent`（跑到 0 个算失败） | 每次 |
 | G2 | pi 不低于钉值、`test/e2e-parallel.sh` 全量（netns，开发入口）、要联网的两例另跑 | 整棵树相同 |
-| G3 | 正式入口 kill -9 集（`test/suites/kill9.d/`，一次一个；跑到的个数必须等于名单） | 去掉 docs、tools/release、apps/android、apps/ios |
+| G3 | 守卫崩溃矩阵、八个 SIGKILL 双重启、正式入口 kill -9 集（`test/suites/kill9.d/`，一次一个；跑到的个数必须等于名单） | 去掉 docs、tools/release、apps/android、apps/ios |
 | G5 | 原生主机恢复矩阵（`host-native`，跑 `apps/hostop/test/`）、跨版本兼容（`lib/compat.mjs`） | 每次 |
-| G6 | 正式入口黑盒（`test/suites/entry.d/`） | 同 G3 |
-| G8 | `lib/g8.sh`：HEAD 归档成快照、照发布的 deps 步装依赖、快照里构建客户端，再跑 `precheck.sh`（第 1–7 项）和发版 verify 的 11 项（`tools/release/lib/verify-items.sh`，同一命令，按项复用；按它的 `VERIFY_LANES` 分路同时跑：Playwright、channel、其余 station 两项、其余各项）；另有全部 typecheck、按包单测（netns，`tools/test-unit.sh` 同时跑未命中包）、发布自测（真配置） | 整棵树相同；否则 verify 和包单测各按项复用 |
-| G4 | 只在 `--release`：与 `g4-target` 写的回退目标做跨实现续跑（`test/g4_crossimpl_test.go`，build tag `g4crossimpl`）；目标按提交构建一次，存在数据目录 `gate-impl/<提交>` | 同 G3 |
-| SC | `--release` 必跑；普通全门禁从 `--base` 到 HEAD 改了 `packages/execution/`、`_butler/`、`workflows/_butler/` 或 `tools/scenario/` 也跑。显式 `--groups` 仍只跑所选组 | 每次 |
+| G6 | 六身份可达性表和正式入口黑盒（`test/suites/entry.d/`） | 同 G3 |
+| G8 | `lib/g8.sh`：HEAD 归档成快照、照发布的 deps 步装依赖、快照里构建客户端，再跑 `precheck.sh`（第 1–7 项）和发版 verify 的 11 项（`tools/release/lib/verify-items.sh`，同一命令，按项复用；按它的 `VERIFY_LANES` 分路同时跑：Playwright、channel、其余 station 两项、其余各项）；另有全部 typecheck、按包单测（netns，`tools/test-unit.sh` 同时跑未命中包）、发布自测（临时配置） | 整棵树相同；否则 verify 和包单测各按项复用 |
+| SC | `node --conditions=source tools/scenario/run.mjs --scenario all --times 3`，`--release` 必跑；普通全门禁从 `--base` 到 HEAD 改了 `packages/execution/`、`_butler/`、`workflows/_butler/` 或 `tools/scenario/` 也跑。显式 `--groups` 仍只跑所选组 | 每次 |
 
 - 复用：一组的指纹 = 该组在 `groups.tsv` 的行 + HEAD 的已跟踪文件（减去该组排除的路径）+ 工具链与环境行（`tools/release/lib/toolchain-fingerprint.sh`）。本机以前某次记录里这组的指纹相同且各项全 0，就整组拿过来，记录写明来源；`--no-reuse` 全跑。`tools/gate/` 自己改了，指纹都变。
 - `G5.compat`：HEAD 可达的、不在 HEAD 上的 tag 里没有不低于 0.3.0-rc.5 的发布版（GA 或 RC）时，没有上一原生版可比，打印 `N/A compat: no prior native release (A4)`，退出 0；有则退出 78（跨版本矩阵尚未实现）。
 - 不在门禁里的：ELD 性能（`conformance/go/e6xval/run.sh`，只出数字，按需手测）。
 - `G8.unit-packages` 是展开入口。`lib/packages.mjs` 用 `.polyforge/arch.tsv` 的直接与间接依赖（含隐式底层、`ui-*`、`/model` 和尚未消除的越界边），哈希本包及闭包的 HEAD 路径、模式、对象和工具链环境。包外共享输入、未分类包保守计入，未分类的工作区看全树。只取指纹匹配且退出码为 0 的项；包清单与工作区由 `test/selection.test.mjs` 核对。
-- `packages/contract/test/reach.test.ts` 只随 `G8.unit-contract` 单测跑；它枚举其他包的路由，指纹额外计入所有包的 `src/**/*.ts`。`G6.entry` 仍独立覆盖正式入口，`G3.kill9` 不由单测代替。
+- `packages/contract/test/reach.test.ts` 在 `G6.reach` 与 `G8.unit-contract` 运行；它枚举其他包的路由，指纹额外计入所有包的 `src/**/*.ts`。`G6.entry` 仍独立覆盖正式入口，`G3.kill9` 不由单测代替。
 - Playwright 在同一次 verify 内按领域拆为项目，共用 workers 和各自的夹具槽。单跑某领域：`npm run test:browser -- --project='*-ui-session'`。不传项目过滤即全跑，verify 的 `test-browser` 仍按整套记结果。
-- `SC.replay` 运行 `node tools/scenario/run.mjs --scenario all --times 3`，由场景入口核对十个场景的稳定性。缺入口或非零退出都是红灯，不得以夹具自测代替；红灯拦发版，例外须由 owner 原话放行，门禁不改写退出码。
+- `SC.replay` 运行 `node --conditions=source tools/scenario/run.mjs --scenario all --times 3`，由场景入口核对十个场景的稳定性。缺入口或非零退出都是红灯，不得以夹具自测代替；红灯拦发版，例外须由 owner 原话放行，门禁不改写退出码。
 - 并行：组按顺序跑，组内按项顺序跑；`gate_run_item` 是一项的唯一入口。
 
 ## 记录与签名结果
@@ -66,7 +65,6 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 
 ## 其他文件
 
-- `lib/`：各组用的脚本（`e2e.sh`、`g8.sh`、`g4.sh`、`build-impl.sh`、`go-conformance.sh`、`pin.sh`、`kit-scripts.sh`、`bins.sh`、`station-env.mjs`）。
+- `lib/`：各组用的脚本（`e2e.sh`、`g8.sh`、`go-conformance.sh`、`pin.sh`、`kit-scripts.sh`、`bins.sh`、`station-env.mjs`）。
 - `release-suites.tsv` / `release-suites.py`：发布工具跑的每一套测试，门禁里谁也跑它，或者为什么只在发版跑（Q 核对两边一致）。
-- `g4-target`：G4 的回退目标（一个 tag）；换目标时 `test/g4_crossimpl_test.go` 的期望跟着改。
 - `test/`：`node --test 'tools/gate/test/*.test.mjs'`（Q 的 gate-selftest）：签名结果、CI 核对（假 API：无结果、改过内容、别的提交的结果各红一次）、post.sh（假 gh）。

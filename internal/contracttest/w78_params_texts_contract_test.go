@@ -26,7 +26,7 @@ package test
 // Red on the base tree: none of these texts names params yet — the first
 // must-contain marker (the config reference's params section) fails.
 //
-// Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestW78ParamsDocsContract$' -count=1
+// Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestParamsDocsContract$' -count=1
 
 import (
 	"strings"
@@ -68,7 +68,7 @@ func w78Between(text, start, end string) string {
 	return rest
 }
 
-func TestW78ParamsDocsContract(t *testing.T) {
+func TestParamsDocsContract(t *testing.T) {
 	t.Run("config reference", func(t *testing.T) {
 		const rel = "docs/reference/config.md"
 		text := w68Flat(t, rel)

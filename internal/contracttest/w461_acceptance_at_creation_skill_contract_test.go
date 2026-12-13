@@ -25,7 +25,7 @@ import (
 	"testing"
 )
 
-func TestW461AcceptanceAtCreationSkillContract(t *testing.T) {
+func TestAcceptanceAtCreationSkillContract(t *testing.T) {
 	fileRel := filepath.Join("skills", "polyforge", "verbs", "file.md")
 	raw, err := os.ReadFile(filepath.Join(v1Root(t), fileRel))
 	if err != nil {

@@ -24,8 +24,8 @@ import (
 func TestRepositoryDeployHandoffCopiesTarget(t *testing.T) {
 	dep := w68Flat(t, "workflows/release/steps/deploy.md")
 	for _, want := range []string{
-		"every `target:` line and its last line copied verbatim", // polyforge#76: one per deploy target
-		"never a description from memory or inference",
+		"按日志逐条列出 `target:` 结果和最后一行",
+		"不凭记忆推断",
 	} {
 		if !strings.Contains(dep, want) {
 			t.Errorf("deploy.md must state %q: the hand-off copies the deploy log's target verbatim, never an inference", want)
@@ -39,12 +39,6 @@ func TestRepositoryDeployHandoffCopiesTarget(t *testing.T) {
 // placeholders are `<profile>` and the like).
 func TestCellDeployDocs(t *testing.T) {
 	for file, wants := range map[string][]string{
-		"workflows/release/README.md": {
-			"carries its Cell's facts (`PF_CELL`, `PF_CELL_SERVER`, `PF_DEPLOY_ENV`",
-			"`deploy.env` for the default Cell, `deploy-<profile>.env` for a named one",
-			"refusing before any work when it does not exist",
-			"skips the target check and says so",
-		},
 		"docs/reference/release.md": {
 			"The deploy configuration follows the work item's Cell",
 			"a Cell never falls back to another Cell's configuration",

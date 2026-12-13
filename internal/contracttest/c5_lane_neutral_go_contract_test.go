@@ -32,12 +32,12 @@ import (
 
 // c5IntegratRoots are the trees scanned, relative to the repository root.
 var c5IntegratRoots = []string{
-	"packages/pf-station/src",
-	"packages/pf-engine/src",
+	"apps/station/src",
+	"packages/session/src",
 	"packages/execution/src",
 	"packages/contract/src/contract/releasegate.ts",
 	"apps/pf/src",
-	"packages/pf-core/src",
+	"packages/workflow/src",
 	"packages/settings/src",
 	"packages/workspace/src",
 	"packages/kernel/src",
@@ -71,7 +71,7 @@ var c5IntegratAllowed = map[string][]c5Allowed{
 
 var c5Integrat = regexp.MustCompile(`(?i)integrat`)
 
-func TestC5GoCodeNamesNoIntegrateLane(t *testing.T) {
+func TestProductionCodeDoesNotSelectTheBatchLane(t *testing.T) {
 	root := v1Root(t)
 	used := map[string]bool{} // file + "\x00" + pattern → matched a line
 	var bad []string

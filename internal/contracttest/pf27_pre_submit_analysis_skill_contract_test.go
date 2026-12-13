@@ -53,7 +53,7 @@ func pf27Flat(doc string) string {
 	return strings.Join(strings.Fields(doc), " ")
 }
 
-func TestPF27PreSubmitAnalysisSkillContract(t *testing.T) {
+func TestPreSubmitAnalysisSkillContract(t *testing.T) {
 	// verbs/submit.md owns the analysis check, once — and its mechanism.
 	submitRel := filepath.Join("skills", "polyforge", "verbs", "submit.md")
 	submit := pf27Read(t, submitRel)

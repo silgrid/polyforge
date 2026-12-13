@@ -555,10 +555,10 @@ class HubMetrics(unittest.TestCase):
 class ToolShape(unittest.TestCase):
     def test_the_release_lane_names_it_reads_exist(self):
         # the freeze check reads the built-in release lane's publishing step by name
-        lane = os.path.join(os.path.dirname(TOOL), '..', 'workflows', rf.RELEASE_LANE, 'workflow.yaml')
+        lane = os.path.join(os.path.dirname(TOOL), '..', 'workflows', rf.RELEASE_LANE, 'LANE.md')
         with open(lane) as f:
             text = f.read()
-        self.assertIn('\nname: %s\n' % rf.RELEASE_LANE, text)
+        self.assertIn('\nlane: %s\n' % rf.RELEASE_LANE, text)
         self.assertIn('\n  - id: %s\n' % rf.RELEASE_STEP, text)
 
     def test_no_top_level_name_is_defined_twice(self):

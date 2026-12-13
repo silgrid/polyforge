@@ -14,9 +14,9 @@ import (
 	"testing"
 )
 
-// TestPF118EpicSplitDocsContract pins the split flow's coverage across
+// TestEpicSplitDocsContract pins the split flow's coverage across
 // the three doc faces and its project neutrality.
-func TestPF118EpicSplitDocsContract(t *testing.T) {
+func TestEpicSplitDocsContract(t *testing.T) {
 	// 概念 — concepts.md: the Work item term carries the split concept.
 	concepts := w68Flat(t, "docs/concepts.md")
 	for _, want := range []string{

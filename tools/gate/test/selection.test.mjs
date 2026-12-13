@@ -47,7 +47,7 @@ test('release requires replay and the normal gate also selects it on execution, 
   assert.ok(requiredGroups(groupsTsv, true).includes('SC'));
   assert.ok(!requiredGroups(groupsTsv, false).includes('SC'));
   assert.match(groupsTsv, /^group\tSC\tnever\trelease$/m);
-  assert.match(groupsTsv, /^item\tSC\treplay\tcmd\thost\t.*tools\/scenario\/run.mjs --scenario all --times 3$/m);
+  assert.match(groupsTsv, /^item\tSC\treplay\tcmd\thost\t"\$GATE_NODE" --conditions=source tools\/scenario\/run.mjs --scenario all --times 3$/m);
   const { shell, put, commit } = fixture(t);
   const selected = (group, release, base) => shell(`if gate_due ${group} ${release} ${base}; then echo yes; else echo no; fi`).trim();
   assert.equal(selected('SC', 0, 'HEAD'), 'no');

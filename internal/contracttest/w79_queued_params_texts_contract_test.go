@@ -21,14 +21,14 @@ package test
 // the first must-contain marker (the config reference's queued-params
 // section) fails.
 //
-// Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestW79QueuedParamsDocsContract$' -count=1
+// Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestQueuedParamsDocsContract$' -count=1
 
 import (
 	"strings"
 	"testing"
 )
 
-func TestW79QueuedParamsDocsContract(t *testing.T) {
+func TestQueuedParamsDocsContract(t *testing.T) {
 	t.Run("config reference", func(t *testing.T) {
 		const rel = "docs/reference/config.md"
 		text := w68Flat(t, rel)

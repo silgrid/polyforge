@@ -20,17 +20,11 @@ import (
 func TestReleaseDeployTargetsDocs(t *testing.T) {
 	for file, wants := range map[string][]string{
 		"workflows/release/steps/deploy.md": {
-			"this step's tool window is 60 minutes",
-			"every `target:` line and its last line copied verbatim",
-			"production state `partial`",
-			"still a `fail`",
+			"仅退出 0 且全部目标为 deployed 或 already_deployed 并服务 V 才成功",
+			"部分成功记 partial", "逐项列失败和 not_attempted", "都不是通过",
 		},
-		"workflows/release/README.md": {
-			"tool 60 min",
-			"`deploy` declares a 60-minute window",
-			"one deploy target per Cell whose deploy configuration file exists",
-			"`PF_CELL_TARGETS`",
-			"`partial`",
+		"workflows/release/LANE.md": {
+			"brief: steps/deploy.md budget: 60m",
 		},
 		"docs/reference/release.md": {
 			"`deploy` likewise holds the heavy admission under a 60-minute window",

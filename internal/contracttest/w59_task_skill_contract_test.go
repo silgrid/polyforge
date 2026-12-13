@@ -33,7 +33,7 @@ var (
 	w59FragRel  = filepath.Join("skills", "polyforge", "verbs", "task.md")
 )
 
-func TestW59TaskSkillContract(t *testing.T) {
+func TestTaskSkillContract(t *testing.T) {
 	root := v1Root(t)
 
 	raw, err := os.ReadFile(filepath.Join(root, w59SkillRel))

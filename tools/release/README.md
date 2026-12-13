@@ -179,7 +179,7 @@ kit 的代码里没有凭据和本机环境的具体值；它们在一个文件�
 
 记录里与发布有关的：
 
-- 指纹：`commit`，然后是工具链指纹 `lock`（根 `package-lock.json` 的 sha256）、`node`、`npm`、`go`（`go version`）、`playwright`（装上的 playwright-core 版本与 `PLAYWRIGHT_BROWSERS_PATH` 下的浏览器目录），再接环境行 `env.umask`、`env.user`、`env.home`、`env.engine`、`env.tool.<名>`（`workflows/_shared/scripts/env-fingerprint` 按仓库 `.polyforge/verify-scope.conf` 的 `env_tool=` 输出，develop 车道的 verification 用的也是它）。**工具链指纹只在 `lib/toolchain-fingerprint.sh` 定义一次**（不读发布配置，任何 checkout 都能跑），门禁的组指纹也用它；
+- 指纹：`commit`，然后是工具链指纹 `lock`（根 `package-lock.json` 的 sha256）、`node`、`npm`、`go`（`go version`）、`playwright`（装上的 playwright-core 版本与 `PLAYWRIGHT_BROWSERS_PATH` 下的浏览器目录），再接环境行 `env.umask`、`env.user`、`env.home`、`env.engine`、`env.tool.<名>`（`tools/release/lib/env-fingerprint.sh` 按仓库 `.polyforge/verify-scope.conf` 的 `env_tool=` 输出）。**工具链指纹只在 `lib/toolchain-fingerprint.sh` 定义一次**（不读发布配置，任何 checkout 都能跑），门禁的组指纹也用它；
 - 环境设定：kit 的 umask 取自同一份声明的 `env_umask=`（`lib/env-settings.sh`，dev-release.sh、precheck.sh、run-check.sh 开头引入；没声明或写错就停下），门禁也引入它，于是门禁记录和发布 verify 在同一 umask 下产生；PATH、HOME、用户不同的话环境行不同，记录就不复用；
 - `recorded`、`work`、`release`、每组一行 `group`，以及每项一行 `item <组.项> <退出码> <日志路径> <来源>`（来源 `run`，或复用的那份记录）；verify 的 11 项是 `G8.<名字>`（`common.sh` 的 `GATE_VERIFY_GROUP`）。
 

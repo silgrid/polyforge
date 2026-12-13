@@ -34,7 +34,7 @@ func pf49Flat(t *testing.T, rel string) string {
 	return strings.Join(strings.Fields(string(raw)), " ")
 }
 
-func TestPF49SkillProjectRoutingContract(t *testing.T) {
+func TestSkillProjectRoutingContract(t *testing.T) {
 	// no hardcoded filing target: neither surface names a concrete
 	// project as where work files to — the pre-#49 text sent team work
 	// and external contributions to "the **public project**

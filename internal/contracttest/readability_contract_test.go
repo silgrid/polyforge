@@ -1,17 +1,4 @@
-// carries: skills/output-format/SKILL.md, workflows/_shared/build_subagents.md, workflows/_shared/readability_checklist.md, workflows/develop/steps/build.md
-
 package test
-
-// readability_contract_test.go (polyforge#236): the three text contracts of
-// the "text quality (3/3)" change — the question card's Chinese readability
-// rules and the "check the facts yourself" rule (AC1), the sub-agent brief's
-// STE80 rules (AC2), and the advisory-only readability checklist (AC3).
-//
-// The acceptance itself is text the owner reads (a skill, two shared
-// fragments and a step's rendered prompt), so the text assertion IS the
-// behaviour here — test_quality.md's exception for a criterion that is itself
-// a text or a document. The test-quality record of each unit in
-// artifacts/plan.md's ## Units names the change that would turn it red.
 
 import (
 	"os"
@@ -53,38 +40,6 @@ func TestQuestionCardReadabilityContract(t *testing.T) {
 	}
 }
 
-// readabilitySTE80Rules are the sub-agent brief's writing rules (AC2): short
-// sentences, one instruction per sentence, active voice, a full stop between
-// independent instructions, one precise verb in place of a phrasal verb. A
-// brief's prose follows them; command lines, paths and code stay verbatim.
-var readabilitySTE80Rules = []string{
-	"STE80",
-	"short sentences",
-	"one instruction per sentence",
-	"active voice",
-	"a full stop between independent instructions",
-	"one precise verb in place of a phrasal verb",
-	"command lines, paths and code stay verbatim",
-}
-
-// TestSubagentBriefSTE80Contract: the shared build_subagents fragment carries
-// the five STE80 rules, and develop/build's rendered ## Sub-agents section
-// carries them too.
-func TestSubagentBriefSTE80Contract(t *testing.T) {
-	flat := w68Flat(t, "workflows/_shared/build_subagents.md")
-	for _, want := range readabilitySTE80Rules {
-		if !strings.Contains(flat, want) {
-			t.Errorf("workflows/_shared/build_subagents.md lacks the brief writing rule %q", want)
-		}
-	}
-	rendered := strings.Join(strings.Fields(grillStepDef(t, "develop", "build")), " ")
-	for _, want := range readabilitySTE80Rules {
-		if !strings.Contains(rendered, want) {
-			t.Errorf("the rendered develop/build lacks the brief writing rule %q (build_subagents must render it)", want)
-		}
-	}
-}
-
 // readabilityChecklistRules are the advisory checklist's mechanical items and
 // its advisory-only statement (AC3): the length hints, the semicolon and the
 // evidence-line hints, the threshold rule, and the fact that no gate reads it.
@@ -99,11 +54,7 @@ var readabilityChecklistRules = []string{
 	"没有步骤因它失败",
 }
 
-// TestReadabilityChecklistRenderedAsAdvisory: workflows/_shared now carries
-// the advisory checklist, develop/build renders it exactly once, and no other
-// step file, lane, verification conf or shared script reads it — nothing can
-// fail because of it.
-func TestReadabilityChecklistRenderedAsAdvisory(t *testing.T) {
+func TestReadabilityChecklistIsAdvisory(t *testing.T) {
 	root := v1Root(t)
 	raw, err := os.ReadFile(filepath.Join(root, "workflows", "_shared", "readability_checklist.md"))
 	if err != nil {
@@ -117,67 +68,4 @@ func TestReadabilityChecklistRenderedAsAdvisory(t *testing.T) {
 		}
 	}
 
-	rendered := grillStepDef(t, "develop", "build")
-	if n := strings.Count(rendered, body); n != 1 {
-		t.Errorf("the rendered develop/build carries the advisory checklist %d times, want exactly 1", n)
-	}
-
-	// The fragment is included once, from develop/build only: every other
-	// workflow file (step definitions, lane fragments) leaves it out.
-	var includers []string
-	if err := filepath.Walk(filepath.Join(root, "workflows"), func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		if info.IsDir() {
-			return nil
-		}
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return nil
-		}
-		if strings.Contains(string(b), "{{readability_checklist}}") {
-			rel, _ := filepath.Rel(root, path)
-			includers = append(includers, filepath.ToSlash(rel))
-		}
-		return nil
-	}); err != nil {
-		t.Fatalf("walk workflows/: %v", err)
-	}
-	if len(includers) != 1 || includers[0] != "workflows/develop/steps/build.md" {
-		t.Errorf("{{readability_checklist}} is included by %v, want only workflows/develop/steps/build.md", includers)
-	}
-
-	// No gate surface reads the checklist: not a verification conf, a lane,
-	// or a shared script.
-	var surfaces []string
-	for _, pat := range []string{
-		filepath.Join(root, ".polyforge", "*.conf"),
-		filepath.Join(root, "*", ".polyforge", "verify-scope.conf"),
-		filepath.Join(root, "workflows", "*", "workflow.yaml"),
-	} {
-		m, _ := filepath.Glob(pat)
-		surfaces = append(surfaces, m...)
-	}
-	if err := filepath.Walk(filepath.Join(root, "workflows", "_shared", "scripts"), func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return nil
-		}
-		if !info.IsDir() && strings.HasSuffix(path, ".py") {
-			surfaces = append(surfaces, path)
-		}
-		return nil
-	}); err != nil {
-		t.Fatalf("walk workflows/_shared/scripts: %v", err)
-	}
-	for _, path := range surfaces {
-		b, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatalf("%v: %v", path, err)
-		}
-		if strings.Contains(string(b), "readability_checklist") || strings.Contains(string(b), "readability") {
-			rel, _ := filepath.Rel(root, path)
-			t.Errorf("%s reads the advisory readability checklist: the checklist is a hint, never a gate", filepath.ToSlash(rel))
-		}
-	}
 }

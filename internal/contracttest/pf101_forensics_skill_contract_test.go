@@ -53,7 +53,7 @@ func pf101Rule9Block(t *testing.T, skill string) string {
 	return rest[:j]
 }
 
-func TestPF101ForensicsSkillRuleContract(t *testing.T) {
+func TestForensicsSkillRuleContract(t *testing.T) {
 	root := v1Root(t)
 	raw, err := os.ReadFile(filepath.Join(root, "skills", "polyforge", "SKILL.md"))
 	if err != nil {
