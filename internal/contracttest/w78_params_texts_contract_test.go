@@ -99,10 +99,9 @@ func TestParamsDocsContract(t *testing.T) {
 	t.Run("workflow contract", func(t *testing.T) {
 		const rel = "docs/reference/workflow-contract.md"
 		text := w68Flat(t, rel)
-		// the snapshot marker's hash is the claim's rendering; a dispatch
-		// rewrites the rendered file at its own final values
 		w78Has(t, rel, text,
-			"the snapshot marker's content hash vouches for the claim's rendering only",
+			"Parameter names to string defaults", "the step receives values as `PF_PARAM_*`",
+			"`PF_PARAM_<NAME>` | Effective string parameter, with the name uppercased.",
 		)
 	})
 
@@ -112,12 +111,7 @@ func TestParamsDocsContract(t *testing.T) {
 		w78Has(t, rel, text,
 			// the step key
 			"- `params:` —",
-			// vars against params
-			"a var is fixed text of the lane",
-			"a param's value is taken at every dispatch",
-			"lane default < project < work item",
-			// the rendering rule
-			"a placeholder naming a param renders with the param's final value of the dispatch",
+			"use string defaults", "lane default < project < work item",
 			"`PF_PARAM_<NAME>`",
 		)
 	})

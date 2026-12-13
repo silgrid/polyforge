@@ -27,7 +27,7 @@ func TestReleaseDeployTargetsDocs(t *testing.T) {
 			"brief: steps/deploy.md budget: 60m",
 		},
 		"docs/reference/release.md": {
-			"`deploy` likewise holds the heavy admission under a 60-minute window",
+			"Use a heavy slot for the deploy command within the step's 60-minute budget.",
 			"every Cell whose deploy configuration file exists is one deploy target",
 			"must point at its own Cell's server",
 			"the work item's Cell must be one of the targets",

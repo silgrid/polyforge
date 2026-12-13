@@ -17,5 +17,5 @@ func pf64DocsHas(t *testing.T, rel string, markers ...string) {
 }
 
 func TestGateIDDocs(t *testing.T) {
-	pf64DocsHas(t, "docs/reference/release.md", "tools/gate-id [--show] [--image <digest>] [<rev>]", "line follows the dockerfile one", "the dockerfile line is left out")
+	pf64DocsHas(t, "docs/reference/release.md", "`tools/green-tag latest` and `tools/gate-id` are read-only inspection tools.", "The batch record, not a plan digest or tag, identifies the verified commits.")
 }

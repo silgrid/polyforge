@@ -79,10 +79,10 @@ func TestPiCompatibilityDocs(t *testing.T) {
 
 	contract := piCompatDoc(t, "docs/reference/workflow-contract.md")
 	for _, want := range []string{
-		"pi_subagents: on",
-		"startup checks pass",
-		"guard",
-		"extension self-check",
+		"an allowlisted environment",
+		"local dispatch token, not the AIHub key",
+		"A step cannot make a run decision",
+		"No grants by default",
 	} {
 		if !strings.Contains(contract, want) {
 			t.Errorf("the workflow contract's prompt facts lack %q", want)

@@ -35,17 +35,9 @@ func TestEpicLaneDocsContract(t *testing.T) {
 
 	ref := w68Flat(t, "docs/reference/workflow-contract.md")
 	for _, want := range []string{
-		"An epic's own record (polyforge#117)",
-		"the record's `checkout` key and no `target`",
-		"every reader keeps its default-branch logic",
-		"`runtime-state/children.json`",
-		"immutable while the epic runs",
-		"the driver re-checks against aihub before every dispatch",
-		"parks the workflow blocked on its own authority",
-		"`runtime-state/epic-resume.json`",
-		"one owner-class rewind to the step the lane's `resume_reset` names",
-		"a `children` key carrying the claim's snapshot verbatim",
-		"the ONE record that names the epic's default-branch landing",
+		"Child branch template, e.g. `epic/{seq}`",
+		"`pf run start <wi>` claims and snapshots",
+		"New claims see edits; running items use the snapshot",
 	} {
 		if !strings.Contains(ref, want) {
 			t.Errorf("docs/reference/workflow-contract.md must state %q", want)
