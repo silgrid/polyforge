@@ -104,7 +104,7 @@ export const projectsMembersAdd: Op<{ project: string; user: string; role: strin
 export const projectsMembersSetRole: Op<{ project: string; user: string; role: string }, Raw> = async (ctx, i) => {
   const p = decodeStruct(api.Project, await ctx.hub.getProject(i.project));
   if (!(p.members ?? []).some((m) => m.user_id === i.user)) {
-    throw new Error(`projects members set-role: ${i.user} is not a member of ${i.project} (add them with \`pf projects members add\`)`);
+    throw new Error(`${i.user} is not a member of ${i.project}; add them in Settings → Projects before changing their role`);
   }
   return ctx.hub.patchProject(i.project, { members: [{ user_id: i.user, role: i.role }] });
 };

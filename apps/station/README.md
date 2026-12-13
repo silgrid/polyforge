@@ -142,7 +142,7 @@ docker update --cpus 4 --memory 8g --memory-swap 8g "$station"
 备份（其余数据见下文「重装、停机与故障」）：
 
 - 最简单：先 `docker stop` 主机容器，复制整个数据目录，再重跑安装命令启动。
-- 在线备份（内置 AIHub 运行中）：`docker exec "$station" pf backup` 只备份数据库：经 `default` Cell 请内置 AIHub 用 `VACUUM INTO` 写一份一致的副本 `station/aihub/data/backups/aihub-<UTC>.db`，只留最新 3 份（dev.31 在真实主机上核对过：容器的默认用户执行即可，输出 `snapshot written: aihub-<UTC>.db`）。之后再复制同目录下的 `git/`。删除数据时 `backups/` 随 `data/` 一起进隔离区。
+- 在线备份（内置 AIHub 运行中）：管理员向内置 AIHub 发送 `POST /api/v1/admin/backup`，由 AIHub 用 `VACUUM INTO` 写一份一致的数据库副本 `station/aihub/data/backups/aihub-<UTC>.db`，默认只留最新 3 份。响应的 `backup` 字段给出文件名。此操作只备份数据库，之后还要复制 `station/aihub/data/git/`。删除数据时 `backups/` 随 `data/` 一起进隔离区。
 - 不要直接复制运行中的 `aihub.db`：数据库开着 WAL，复制出来的文件可能是撕裂的。`snapshots/` 不必备份。
 
 从快照恢复（dev.31 起设置页「危险操作」里就有，下面是主机终端里的同一件事）：

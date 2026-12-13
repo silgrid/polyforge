@@ -4,7 +4,6 @@ export * from './errors/index.ts';
 export * from './exec/index.ts';
 export * from './proc/index.ts';
 export * from './secretpat/index.ts';
-export const DefaultKey = 'default';
 export * from './wait/index.ts';
 export * from './writelock.ts';
 export { durationNanos } from './duration.ts';

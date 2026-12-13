@@ -112,8 +112,8 @@ func w30AssertDeactivated(t *testing.T, door string, code int, body []byte) {
 	if refusal.Code != api.ErrCoreForbidden || extra.Reason != "PROJECT_DEACTIVATED" {
 		t.Fatalf("%s: refusal %s/%s, want CORE-403 PROJECT_DEACTIVATED", door, refusal.Code, extra.Reason)
 	}
-	if !strings.Contains(refusal.Detail, "deactivated") || !strings.Contains(refusal.Detail, "frozen") {
-		t.Fatalf("%s: detail %q does not name the deactivated project", door, refusal.Detail)
+	if refusal.Detail != "project frozen is deactivated: it is read-only until an admin or project maintainer restores it" {
+		t.Fatalf("%s: unexpected project or restore guidance: %q", door, refusal.Detail)
 	}
 }
 
