@@ -21,7 +21,7 @@ package test
 //
 // and the facts around them:
 //
-//	#83  long tool within Y                       -> TestLongToolWithinYSurvives
+//	  long tool within Y                       -> TestLongToolWithinYSurvives
 //	F15  UI noise only                            -> v1_s21 shape A
 //	#99  parked question: no timers               -> v1_s21 (both shapes)
 //	#114 provider hang mid-step                   -> w114
@@ -112,7 +112,7 @@ func plan(first []map[string]any) []map[string]any {
 	return append(first, healthyTail()...)
 }
 
-// TestLongToolWithinYSurvives: #83. A long build/edit is live work: the
+// TestLongToolWithinYSurvives: A long build/edit is live work: the
 // harness is record-quiet for far longer than the silence window while the
 // tool runs, and the step must NOT be judged dead — rule 3 only matters
 // past Y.

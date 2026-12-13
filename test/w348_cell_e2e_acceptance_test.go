@@ -2282,7 +2282,7 @@ func w348HoldPlan(before, after string) []map[string]any {
 	}
 }
 
-// TestSharedDirectoryDisjointProjectsServeBothCells — polyforge#291: the
+// TestSharedDirectoryDisjointProjectsServeBothCells: the
 // default Cell maps directory shared for project e2e, alpha maps the same
 // directory for alpha-only. Both Cells serve, each index row carries its
 // projects; from cwd=shared a <project>#<seq> picks the Cell for submit and
@@ -2371,7 +2371,7 @@ func TestSharedDirectoryDisjointProjectsServeBothCells(t *testing.T) {
 	}
 }
 
-// TestSharedDirectoryKill9RestoresBothCells — polyforge#291 under the
+// TestSharedDirectoryKill9RestoresBothCells under the
 // crash-equals-shutdown rule: with one directory mapped by two Cells
 // (disjoint projects), each Cell's work item holds mid-step, the Host is
 // killed -9 and relaunched; both jobs are restored running in their own
@@ -2443,7 +2443,7 @@ func TestSharedDirectoryKill9RestoresBothCells(t *testing.T) {
 	}
 }
 
-// TestSharedDirectorySameProjectInvalidatesTheNamedCell — polyforge#291:
+// TestSharedDirectorySameProjectInvalidatesTheNamedCell:
 // one directory and one project name exactly one Cell. The default Cell maps
 // shared for e2e and alpha maps the same directory (through a symlink) for
 // e2e too: alpha's row is invalid and its reason names the resolved
@@ -2490,7 +2490,7 @@ func TestSharedDirectorySameProjectInvalidatesTheNamedCell(t *testing.T) {
 	w348WantResolves(t, h, shared, "default")
 }
 
-// TestVerifyKeyRouteRefusesAnotherUser (polyforge#286 dev.29 T0): the
+// TestVerifyKeyRouteRefusesAnotherUser: the
 // verify half of TestW348RotateKeyVerifiesBeforeWriting without the `pf
 // cell rotate-key` shell dev.29 drops (owner 12-04 O-a) — the Host's POST /profiles/{p}/verify-key, the station interface
 // the launcher's rotation calls. Another user's key and a key the Hub does

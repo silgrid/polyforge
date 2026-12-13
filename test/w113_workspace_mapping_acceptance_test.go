@@ -1005,8 +1005,7 @@ func TestDaemonValidatesAllMappedWorkspaces(t *testing.T) {
 // the multi-workspace truth.
 // ---------------------------------------------------------------------------
 
-// TestCrossProjectClaimsRoutePerWorkspace pins criteria #9 and #12
-// (and the live halves of #8 and #14): one daemon, workspace A mapping
+// TestCrossProjectClaimsRoutePerWorkspace: one daemon, workspace A mapping
 // `e2e` and workspace B mapping `acme-ops`, claims land the capsules at
 // A/capsules/<project>-<seq> and B/capsules/<project>-<seq>, each workspace's top level
 // holds only capsules/, `pf ops status` names BOTH workspaces, and the
@@ -1073,7 +1072,7 @@ func TestCrossProjectClaimsRoutePerWorkspace(t *testing.T) {
 // S13 — unmapped project claim refused loudly, before any side effect.
 // ---------------------------------------------------------------------------
 
-// TestUnmappedProjectClaimRefused pins criterion #10: a claim for a work item whose project exists on aihub but is NOT in
+// TestUnmappedProjectClaimRefused : a claim for a work item whose project exists on aihub but is NOT in
 // the machine's mapping is rejected with an error naming the project
 // and pointing at the mapping / `pf doctor`, BEFORE any capsule is
 // created and before the aihub-side claim state changes.
@@ -1121,7 +1120,7 @@ func TestUnmappedProjectClaimRefused(t *testing.T) {
 // S14 — in-flight capsules keep their homes across a crash-restart.
 // ---------------------------------------------------------------------------
 
-// TestInflightCapsulesKeepHomesAcrossRestart pins criterion #11's
+// TestInflightCapsulesKeepHomesAcrossRestart 's
 // cutover story: a mid-flight capsule under A/capsules/<project>-<seq> survives a
 // daemon crash and restart on the SAME mapping — the restarted daemon
 // reconciles in place (marker file intact, no second capsule anywhere)
@@ -1181,7 +1180,7 @@ func TestInflightCapsulesKeepHomesAcrossRestart(t *testing.T) {
 // relocated.
 // ---------------------------------------------------------------------------
 
-// TestUnmappedMidflightWIBlocksThenResumes pins criterion #11's failure
+// TestUnmappedMidflightWIBlocksThenResumes failure
 // posture: a mid-flight capsule for a workspace the operator failed to
 // re-add to the mapping does not stop the daemon — that work item alone is
 // set to the ordinary aihub `blocked` status with a reason naming the
@@ -1274,7 +1273,7 @@ func TestUnmappedMidflightWIBlocksThenResumes(t *testing.T) {
 // S17 — placement verbs without --project fail with mapping guidance.
 // ---------------------------------------------------------------------------
 
-// TestPlacementVerbsRequireProject pins criterion #13: every
+// TestPlacementVerbsRequireProject : every
 // placement verb without --project fails stating --project is required.
 // `pf file create` also points at the mapping (`[workspace]` sections /
 // `pf doctor`); the remember / recall required-error carries no mapping
@@ -1314,7 +1313,7 @@ func TestPlacementVerbsRequireProject(t *testing.T) {
 // WI-anchored verbs unchanged.
 // ---------------------------------------------------------------------------
 
-// TestPlacementVerbsValidateProject pins criterion #14: placement
+// TestPlacementVerbsValidateProject : placement
 // verbs with an unmapped --project fail with a naming error; with a
 // mapped --project they succeed. (The WI-anchored-verbs half lives in
 // S12's observe check.)
@@ -1364,7 +1363,7 @@ func TestPlacementVerbsValidateProject(t *testing.T) {
 // project identity.
 // ---------------------------------------------------------------------------
 
-// TestQueueMergedAllMapped pins the first half of criterion #15:
+// TestQueueMergedAllMapped :
 // `pf queue` without --project lists work items from ALL mapped
 // projects in one merged presentation with each row's project
 // identifiable, and `pf --json queue` emits one merged items array in
@@ -1467,7 +1466,7 @@ func TestQueueProjectPassThrough(t *testing.T) {
 // S21 — queue without --project and without mapping fails loudly.
 // ---------------------------------------------------------------------------
 
-// TestQueueNoMappingFailsLoudly pins criterion #16: `pf queue`
+// TestQueueNoMappingFailsLoudly : `pf queue`
 // without --project and without any mapping fails with guidance to add
 // a mapping or pass --project — it does not silently list nothing.
 func TestQueueNoMappingFailsLoudly(t *testing.T) {
@@ -1487,7 +1486,7 @@ func TestQueueNoMappingFailsLoudly(t *testing.T) {
 // S23 — the auto-pull iterates all mapped projects.
 // ---------------------------------------------------------------------------
 
-// TestDrainIteratesAllMappedProjects pins criterion #17's daemon
+// TestDrainIteratesAllMappedProjects daemon
 // half: a daemon with auto on fetches the ready queue and iterates ALL
 // mapped projects — no daemon-level project scope exists anymore.
 func TestDrainIteratesAllMappedProjects(t *testing.T) {
@@ -1532,7 +1531,7 @@ func TestDrainIteratesAllMappedProjects(t *testing.T) {
 // S24 — doctor: healthy machine.
 // ---------------------------------------------------------------------------
 
-// TestDoctorHealthyMachine pins criteria #18/#19's healthy face:
+// TestDoctorHealthyMachine: healthy face:
 // with a valid invertible mapping, a reachable aihub, a responding
 // daemon socket and working auth, every check passes and the exit code
 // is 0 (human and --json; the JSON emits ok=true with no failing
@@ -1620,7 +1619,7 @@ func TestDoctorHealthyMachine(t *testing.T) {
 // S25 — doctor: the four mapping checks fail distinctly.
 // ---------------------------------------------------------------------------
 
-// TestDoctorMappingChecks pins criterion #18's mapping half: each
+// TestDoctorMappingChecks mapping half: each
 // of the four mapping failure shapes fails its check distinctly —
 // mapping absent (with guidance), workspace dir missing (named),
 // project unknown to aihub (named with its workspace), ambiguous
@@ -1722,7 +1721,7 @@ func TestDoctorMappingChecks(t *testing.T) {
 // S26 — doctor: connectivity checks fail distinctly.
 // ---------------------------------------------------------------------------
 
-// TestDoctorConnectivityChecks pins criterion #18's connectivity
+// TestDoctorConnectivityChecks connectivity
 // half: server reach, daemon socket and auth each fail their check in
 // isolation, and the exit code is non-zero.
 func TestDoctorConnectivityChecks(t *testing.T) {
@@ -1799,7 +1798,7 @@ func TestDoctorConnectivityChecks(t *testing.T) {
 // S27 — doctor on an unloadable config does not fake green.
 // ---------------------------------------------------------------------------
 
-// TestDoctorUnloadableConfig pins criterion #20: an old-shape
+// TestDoctorUnloadableConfig : an old-shape
 // (flat project key) config makes `pf doctor` report the config failure
 // and migration guidance (the retired key named), exit 1, and report
 // the config-dependent checks as not-run (skip) rather than silently
@@ -1840,7 +1839,7 @@ func TestDoctorUnloadableConfig(t *testing.T) {
 // S28 — doctor usage errors exit 2.
 // ---------------------------------------------------------------------------
 
-// TestDoctorUsageErrors pins the usage-error half of criterion #19
+// TestDoctorUsageErrors: invalid invocations
 // (exit 2) — a kept face: an unknown verb exits 2 today, and an unknown
 // doctor flag exits 2 after the change. Green before and after.
 func TestDoctorUsageErrors(t *testing.T) {
@@ -1855,7 +1854,7 @@ func TestDoctorUsageErrors(t *testing.T) {
 // S29 — the legacy config fallback location is not read.
 // ---------------------------------------------------------------------------
 
-// TestLegacyConfigLocationDropped pins criterion #21: with
+// TestLegacyConfigLocationDropped : with
 // ~/.polyforge/config.toml present and the XDG cli.toml absent, the
 // legacy file is not read — the command proceeds on the documented
 // default server (its diagnostics name the default, never the legacy
@@ -1897,7 +1896,7 @@ func TestLegacyConfigLocationDropped(t *testing.T) {
 // contract.
 // ---------------------------------------------------------------------------
 
-// TestDesignDocsTeachMappingContract pins criterion #25's automated
+// TestDesignDocsTeachMappingContract automated
 // floor: the live design docs — reference.md (the current-system
 // reference) and 08-capsule-base-migration.md — describe the
 // `[workspace."<path>"]` mapping shape. (The current-surface-vs-history
@@ -1924,7 +1923,7 @@ func TestDesignDocsTeachMappingContract(t *testing.T) {
 // S34 — SKILL.md and the five verb fragments teach the new contract.
 // ---------------------------------------------------------------------------
 
-// TestSkillsTeachMappingContract pins criterion #26's automated
+// TestSkillsTeachMappingContract automated
 // floor: SKILL.md's config-contract section and the file, queue,
 // remember and recall fragments all teach the
 // `[workspace` mapping shape. (The teaching-quality judgment is the

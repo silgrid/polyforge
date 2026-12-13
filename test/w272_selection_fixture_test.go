@@ -197,7 +197,7 @@ func w111AskFiles(t *testing.T, sixD []string, dropSixD string) map[string]strin
 	return files
 }
 
-// TestGoHarnessAskPathsSelectConsumers (polyforge#272 AC1): a change
+// TestGoHarnessAskPathsSelectConsumers: a change
 // confined to the asks record's format or to a path that reads or writes it
 // selects the asks harness suite — v2_6d (the owner's message and its
 // delivery) — on the light tier and on the default tier alike (the paths
@@ -292,7 +292,7 @@ const (
 	w111CapsuleDir = "internal/common/capsule/"
 )
 
-// TestGoHarnessCapsuleFormatsSelectConsumers (polyforge#272 AC1): a
+// TestGoHarnessCapsuleFormatsSelectConsumers: a
 // change to the step-overrides record, the capsule record or the spawn
 // journal selects, on the light tier, every test of the harness suite that
 // accepts that format (pf25, v1_s27, w159); a new file of the overrides or

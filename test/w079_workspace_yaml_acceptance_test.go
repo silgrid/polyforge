@@ -612,7 +612,7 @@ func TestFixYamlAndResubmitIsClean(t *testing.T) {
 	}
 }
 
-// TestOtherProjectKeysDoNotRefuse (polyforge#291 D2): a project key
+// TestOtherProjectKeysDoNotRefuse: a project key
 // this Cell does not map in the workspace — another Cell's project in a
 // shared directory, or no Cell's — refuses nothing: the claim runs on its
 // own project's keys (pf doctor warns about a key no Cell maps there).
@@ -851,7 +851,7 @@ func TestRotationUntouchedWithoutYaml(t *testing.T) {
 	w079RequireResumedRound(t, capDir)
 }
 
-// TestRestartReadsLiveYaml: since polyforge#33 there is no claim-time
+// TestRestartReadsLiveYaml: there is no claim-time
 // snapshot — the yaml is read at every dispatch, so
 // a mid-flight edit plus a daemon restart governs the post-restart dispatch.
 func TestRestartReadsLiveYaml(t *testing.T) {

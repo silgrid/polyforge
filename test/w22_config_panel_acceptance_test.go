@@ -398,7 +398,7 @@ func TestFirstWriterWinsInsideTheLock(t *testing.T) {
 // Scenario 7 — the validated, byte-preserving summarize write.
 // ---------------------------------------------------------------------------
 
-// TestWorkspaceSummarizeWritePinned (dev.30 D4): the summarize keys are
+// TestWorkspaceSummarizeWritePinned: the summarize keys are
 // gone — a write of one is refused as an unknown key with the file
 // byte-identical, the file's existing [summarize] table still loads, and the
 // read carries no summarize item.

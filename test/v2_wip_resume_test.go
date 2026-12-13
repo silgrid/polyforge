@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// TestBlockedResumeKeepsUncommittedTaskWork (polyforge#167): the code
+// TestBlockedResumeKeepsUncommittedTaskWork: the code
 // step commits its work but leaves more UNCOMMITTED in the task repo (an
 // edit of a tracked file and an untracked test file — the pi#102 shape
 // that lost an e2e test three times). The next step crash-loops into the
