@@ -11,8 +11,7 @@
     ".": "./src/index.ts",
     "./kit": "./src/kit/index.ts",
     "./session": "./src/session/index.ts",
-    "./settings": "./src/settings/index.ts",
-    "./workflow": "./src/workflow/index.ts"
+    "./settings": "./src/settings/index.ts"
   },
   "dependencies": {
     "@polyforge/contract": "0.0.0",

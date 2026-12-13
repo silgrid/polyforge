@@ -10,7 +10,7 @@ test('edit a path, retain a conflict brief, copy, restore, publish and install',
     write: false, bundle: true, jsx: 'automatic',
     stdin: { loader: 'tsx', resolveDir: import.meta.dirname, contents: `
       import { createRoot } from 'react-dom/client';
-      import { WorkflowEditor } from '@polyforge/ui/workflow';
+      import { WorkflowEditor } from '@polyforge/ui';
       import { formatLane, parseHeader } from '@polyforge/workflow/model';
       const base = {
         'LANE.md': formatLane({ lane: 'develop', format: 1, summary: '默认开发', steps: [
