@@ -1,38 +1,7 @@
 package test
 
-// w53_task_write_verb_guard_repro_test.go: (the re-established)
-// reproduction for the ONE real gate the owner kept in scope
-// (owner ruling 2026-10-26, mem_TdI0isaGmTgG): a task process carries
-// PF_TASK_ID + PF_DAEMON_ID, and every write verb it attempts must be
-// refused DAEMON-403 — at the daemon's UDS face (the gate a task cannot
-// talk its way around) and through the real pf CLI.
-//
-// Baseline posture on the claim-base tree: the whole task lane and its
-// guard are absent, so
-//   - `pf <write verb>` with the task markers runs on and fails for an
-//     unrelated reason (no mapping, no daemon socket, dead hub) — never
-//     DAEMON-403, and `pf task spawn` is an unknown command;
-//   - a marker-carrying process speaking the daemon's UDS face directly
-//     is not classified as a task peer, so its writes are handled normally
-//     (POST /config/reload answers 200, POST /shutdown shuts the daemon
-//     down) instead of being refused 403.
-//
-// The file compiles, vets and gofmts against the tree as it stands today:
-// it drives only the real pf binary, a real daemon UDS face and the
-// existing e2e harness (w3PF/w113Env, w3NewDaemon). No implementation
-// internal is read, so the fix is free to place the guard where it belongs.
-//
-// polyforge#286 dev.29 (T0): the engine under test may be the TS station,
-// which knows an agent by the per-dispatch token it carries (PF_STEP_TOKEN /
-// PF_TASK_TOKEN, sent as Authorization: Bearer), never by its process tree
-// or its environment markers. The face probes therefore present an agent
-// identity both engines read: the probe process carries the markers (the
-// Go engine's peer classification) AND sends the token it was handed
-// (w53ProbeTokenEnv). TestStepProcessRefusedAtDaemonFace runs the probe
-// inside a real dispatched step, so on either engine it is a live step
-// agent; TestTaskProcessRefusedAtDaemonFace's task process is not a
-// live dispatch, so its token names none — the TS station refuses it
-// before any route, the Go engine by the markers.
+// The CLI recognizes task markers; the station checks the dispatch token
+// independently. A stale task and a live step must both be refused.
 
 import (
 	"context"
@@ -44,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -86,10 +56,8 @@ func w53TaskEnv(sock, daemonID string) []string {
 	)
 }
 
-// w53DaemonProbe is one mutating UDS request a task process must not be
-// able to deliver. The list covers the lifecycle write verbs the WI names
-// (submit/answer/pause/resume/wrap, msg/config knobs, task spawn itself)
-// plus /shutdown, the most destructive one.
+// Only mounted writes exercise the intended boundary: the station can
+// reject an agent before it even looks up the route.
 type w53DaemonProbe struct {
 	method, path, body string
 }
@@ -97,35 +65,28 @@ type w53DaemonProbe struct {
 func w53DaemonProbes() []w53DaemonProbe {
 	return []w53DaemonProbe{
 		{"POST", "/config/reload", ""},
-		{"POST", "/ops/config", `{"auto":false}`},
+		{"POST", "/ops/envs/set", `{"project":"e2e","env":"dev","name":"MODE","value":"test"}`},
+		{"POST", "/ops/resume", ""},
+		{"POST", "/ops/pause", ""},
+		{"POST", "/jobs/wi_0000000000000000/claim", `{"priority":"normal"}`},
+		{"POST", "/jobs/wi_0000000000000000/cancel", ""},
 		{"POST", "/jobs/wi_0000000000000000/pause", ""},
 		{"POST", "/jobs/wi_0000000000000000/resume-paused", ""},
 		{"POST", "/jobs/wi_0000000000000000/wrap", ""},
-		{"POST", "/jobs/wi_0000000000000000/answer", `{"question_id":"q_x","answer":"yes","answered_by":"usr_x"}`},
-		{"POST", "/decisions/dismiss", `{"all":true}`},
-		{"POST", "/machine/role", `{"role":"interactive","force":true}`},
-		// polyforge#286 dev.29: the Host's Cell lifecycle (add / apply a
-		// Cell) — a human session's only; with `pf cell` gone this face is
-		// where an agent could reach it
+		{"POST", "/jobs/wi_0000000000000000/answer", `{"answer_text":"yes","answered_by":"usr_x"}`},
+		{"POST", "/jobs/wi_0000000000000000/overrides", `{"step":"fix","operator":"usr_x","param":{"name":"mode","value":"test"}}`},
 		{"POST", "/profiles", `{"profile":"w53ghost"}`},
-		{"POST", "/messages/msg_0000000000000000/analyze", ""},
-		{"POST", "/task/spawn", `{"project":"e2e","prompt":"x"}`},
+		{"POST", "/msg/ack", `{"id":"msg_0000000000000000"}`},
+		{"POST", "/task/cancel/" + w53TaskID, `{}`},
 		// polyforge#72 (AC3, review r1#3): the analysis request a ticket's
 		// filing makes is a write a task may not make either
 		{"POST", "/analysis/enqueue", `{"work_item_id":"wi_x","project":"e2e"}`},
 		// polyforge#233: the owner's redo request is a write a task may not
 		// make either; it sits behind the same step-origin guard.
 		{"POST", "/analysis/redo", `{"work_item_id":"wi_x","project":"e2e"}`},
-		// polyforge#72's one exception (AC3): /task/analysis-write is the
-		// narrow write path a TASK peer may reach — the route itself still
-		// refuses this fake task (it is no running analysis task of this
-		// daemon) with the same DAEMON-403 envelope, never the guard's
-		// wording: the refusal comes from the route's own binding check,
-		// which is exactly the counter-example AC3 asks for.
+		// Only the running analysis task can write its own draft.
 		{"POST", "/task/analysis-write", `{"content":"hijack"}`},
-		// last: the pre-guard daemon accepts it and stops serving, which
-		// is exactly the observed baseline this file records
-		{"POST", "/shutdown", ""},
+		{"POST", "/run/stop", `{"wi":"wi_0000000000000000"}`},
 	}
 }
 
@@ -263,7 +224,7 @@ func TestStepProcessRefusedAtDaemonFace(t *testing.T) {
 		return false
 	})
 	out, _ := run["output"].(string)
-	if code, _ := run["exit_code"].(float64); code != 0 {
+	if code, ok := run["exit_code"].(float64); !ok || code != 0 {
 		t.Fatalf("the probe inside the step exited %v:\n%s", run["exit_code"], out)
 	}
 	w53AssertAllRefused(t, "step process", w53ProbeLines(out))
@@ -271,16 +232,26 @@ func TestStepProcessRefusedAtDaemonFace(t *testing.T) {
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 }
 
-// TestTaskProcessWriteVerbsRefusedByCLI is the CLI half: the real pf
-// binary, carrying the task markers, attempts each write verb. Every
-// invocation must exit non-zero carrying DAEMON-403. RED on the claim-base
-// tree: the verbs run on and fail for unrelated reasons (no mapping, no
-// daemon socket, dead hub) and `pf task spawn` is an unknown command.
 func TestTaskProcessWriteVerbsRefusedByCLI(t *testing.T) {
-	env := w113Env{noConn: true, extra: []string{
-		// a dead loopback, so a leaked write fails fast and never reaches
-		// a real hub; the guard must refuse before any connection anyway
-		"PF_SERVER=http://127.0.0.1:1",
+	// The CLI rejects tasks before parsing subcommands. The same argv in
+	// its intended context must reach the wire, without performing a write.
+	sock := filepath.Join(shortTmp(t, "guard"), "pf.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.URL.Path == "/profiles" {
+			fmt.Fprint(w, `{"profiles":[],"index":[]}`)
+			return
+		}
+		http.Error(w, "control reached station", http.StatusServiceUnavailable)
+	})}
+	go srv.Serve(ln)
+	t.Cleanup(func() { _ = srv.Close() })
+	env := w113Env{noConn: true, socket: sock, extra: []string{
 		"PF_TASK_ID=" + w53TaskID,
 		"PF_DAEMON_ID=m-w53-e2e",
 	}}
@@ -290,26 +261,41 @@ func TestTaskProcessWriteVerbsRefusedByCLI(t *testing.T) {
 		{"file", "edit", "wi_x", "--goal", "y"},
 		{"file", "dep", "add", "wi_x", "wi_y"},
 		{"submit", "wi_x"},
-		{"answer", "wi_x", "q_x", "yes"},
+		{"answer", "wi_x", "--text", "yes", "--by", "usr_x"},
 		{"pause", "wi_x"},
+		{"resume", "wi_x"},
+		{"cancel", "wi_x"},
+		{"pause", "--host"},
+		{"resume", "--host"},
+		{"ops", "envs", "set", "dev", "MODE=test", "--project", "e2e"},
+		{"ops", "end-session", "wi_x", "--reason", "stuck"},
+		{"override", "wi_x", "--step", "fix", "--param", "mode=test", "--by", "usr_x"},
+		{"run", "stop", "wi_x"},
 		{"wrap", "wi_x"},
 		{"remember", "--project", "e2e", "--type", "fact.note", "--title", "t", "body"},
 		{"msg", "send", "--to", "usr_x", "--text", "hi"},
 		{"step", "handoff", "--status", "done", "--body", "-"},
-		{"task", "spawn", "e2e", "x"},
+		{"task", "cancel", w53TaskID},
+		{"memory", "redact", "mem_x"},
 		// polyforge#72 (AC3/AC6, review r1#3): an analysis task must never
 		// confirm its own draft past the owner's gate
 		{"file", "analysis", "confirm", "wi_x"},
 	}
 	for _, args := range verbs {
-		out, code := w3PF(t, nil, env, "{}", args...)
-		if code == 0 {
-			t.Errorf("pf %s from a task process was accepted (exit 0): %q", strings.Join(args, " "), out)
-			continue
+		control := w113Env{noConn: true, socket: sock}
+		if args[0] == "step" {
+			control.extra = []string{"PF_WI_ID=wi_x", "PF_DAEMON_ID=m-w53-e2e"}
 		}
-		if !strings.Contains(out, "DAEMON-403") {
-			t.Errorf("pf %s from a task process must be refused DAEMON-403; exit %d, output %q",
-				strings.Join(args, " "), code, out)
+		out, code := w3PF(t, nil, control, "{}", args...)
+		if calls.Swap(0) == 0 || code == 0 || !strings.Contains(out, "control reached station") {
+			t.Errorf("pf %s did not reach the control station: exit %d, %q", args, code, out)
+		}
+		out, code = w3PF(t, nil, env, "{}", args...)
+		if code != 1 || !strings.HasPrefix(out, "pf: DAEMON-403:") || !strings.Contains(out, "PF_TASK_ID="+w53TaskID) {
+			t.Errorf("pf %s from a task must exit 1 with DAEMON-403 and task id; exit %d, %q", args, code, out)
+		}
+		if n := calls.Swap(0); n != 0 {
+			t.Errorf("pf %s from a task sent %d requests before refusal", args, n)
 		}
 	}
 }
