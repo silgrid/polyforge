@@ -14,7 +14,7 @@ import { pageFailure } from '../../station/src/faces/http.ts';
 import {
   createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes, createSettingsService,
 } from '../../../packages/settings/index.ts';
-import { createHarnesses, minimumHarnessVersions } from '@polyforge/session/service';
+import { createHarnesses } from '@polyforge/session';
 import { offlinePf } from '@polyforge/contract/host';
 
 const route = '/api/settings/connections';
@@ -63,8 +63,10 @@ async function withFixture(run: (fx: Fixture) => Promise<void>) {
   const gatewayRequests: GatewayRequest[] = [];
   try {
     // The harnesses' version check (harnesses.ts ready, as station.ts passes it) runs these: `pi --offline --version`.
-    await writeFile(piBin, '#!/usr/bin/env node\nif (process.argv.at(-1) === "--version") console.log("1.4.0"); else process.exit(7);\n', { mode: 0o700 });
-    await writeFile(claudeBin, '#!/usr/bin/env node\nif (process.argv.at(-1) === "--version") console.log("2.1.326"); else process.exit(7);\n', { mode: 0o700 });
+    const minimumHarnessVersions = { pi: '1.4.0', claude: '2.1.326' };
+    for (const [bin, version] of [[piBin, minimumHarnessVersions.pi], [claudeBin, minimumHarnessVersions.claude]]) {
+      await writeFile(bin, `#!/usr/bin/env node\nif (process.argv.at(-1) === "--version") console.log("${version}"); else process.exit(7);\n`, { mode: 0o700 });
+    }
     // Created once the server listens: the gateway is on the fixture's own loopback origin.
     let connections: ReturnType<typeof createModelConnections> | undefined;
     // No engine and no Pi probe: the settings read only projects auth.json, like a workstation without a running engine.
