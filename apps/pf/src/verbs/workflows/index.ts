@@ -7,8 +7,6 @@ import type { CliContext, Verb } from '../../kernel/index.ts';
 import { inspectLanes, lanesAt, readHostFacts } from '../../shared/lanes.ts';
 import { cwdWorkspace, onlyFlags, stringFlag } from './common.ts';
 
-export { diffFiles, unifiedPatch, type FileDiff } from './diff.ts';
-
 async function rootOf(cli: CliContext, verb: string) {
   const root = await cli.workflowsDir();
   if (!root) throw new Error(`${verb}: no lane set — the station does not answer or names no workflows dir; start the station (the host's service manager runs it)`);
@@ -67,20 +65,19 @@ async function validate(cli: CliContext, paths: string[], workspace: string) {
 }
 
 export const workflowsVerb: Verb = {
-  usage: 'pf workflows [list] [--cwd <dir>]\npf [--json] workflows validate [--workspace <dir>] [<lane-dir>…]\npf workflows show <lane|lane-dir> [--cwd <dir>]\npf workflows check <lane-dir> [--cwd <dir>]',
+  usage: 'pf workflows [list] [--cwd <dir>]\npf [--json] workflows validate [--workspace <dir>] [<lane-dir>…]\npf workflows show <lane|lane-dir> [--cwd <dir>]',
   setup(fs) {
     fs.string('cwd', '', 'a directory inside a mapped workspace');
     fs.string('workspace', '', 'validate factory and workspace lanes');
   },
   async run(cli, fs, args) {
     const [sub = 'list', ...paths] = args;
-    if (sub === 'validate' || sub === 'check') {
-      onlyFlags(fs, `workflows ${sub}`, sub === 'check' ? 'cwd' : 'workspace');
-      if (sub === 'check' && paths.length !== 1) throw new Error('workflows check: expected one lane directory');
+    if (sub === 'validate') {
+      onlyFlags(fs, 'workflows validate', 'workspace');
       return validate(cli, paths, stringFlag(fs, 'workspace'));
     }
     onlyFlags(fs, sub === 'show' ? 'workflows show' : 'workflows', 'cwd');
-    if (sub !== 'show' && (sub !== 'list' || paths.length)) throw new Error(`workflows: unexpected arguments ${args.join(' ')}; the subcommands are \`list\`, \`validate\`, \`show\` or \`check\``);
+    if (sub !== 'show' && (sub !== 'list' || paths.length)) throw new Error(`workflows: unexpected arguments ${args.join(' ')}; the subcommands are \`list\`, \`validate\` or \`show\``);
     const emit = (value: unknown) => { cli.stdout.write(JSON.stringify(value) + '\n'); };
     const cwd = stringFlag(fs, 'cwd');
     if (sub === 'show') {

@@ -11,10 +11,10 @@ const T = { timeout: 60_000 };
 test('the registry subcommands and flags are gone and pf asks AIHub nothing', T, async () => {
   const b = await startBench();
   try {
-    for (const sub of ['publish', 'clone', 'install', 'uninstall', 'delete', 'market']) {
+    for (const sub of ['publish', 'clone', 'install', 'uninstall', 'delete', 'market', 'check', 'diff', 'simulate']) {
       const r = await pf(b, ['workflows', sub, 'demo']);
       assert.notEqual(r.code, 0, `${sub}: ${r.stdout}`);
-      assert.match(r.stderr, /workflows: unexpected arguments .* the subcommands are `list`, `validate`, `show` or `check`/, sub);
+      assert.match(r.stderr, /workflows: unexpected arguments .* the subcommands are `list`, `validate` or `show`/, sub);
     }
     for (const flag of ['--public', '--installs']) {
       const r = await pf(b, ['workflows', flag]);

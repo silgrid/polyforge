@@ -104,7 +104,7 @@ test('pf step hub: JSON values compacted and HTML-escaped as Go marshals a RawMe
 test('step context: the token is the Bearer and no Cell is resolved or named; without both markers nothing is sent; --profile is refused', T, async () => {
   await inStep(() => ({ body: '{"work_item":"wi_1","known":true,"events":[],"last_seq":0}' }), async (env, seen) => {
     const tok = { ...env, PF_STEP_TOKEN: 'pfst_x' };
-    const r = await runPf(['step', 'lock-check', '--repo', 'app'], tok);
+    const r = await runPf(['step', 'note', 'list'], tok);
     assert.equal(r.code, 0, r.stderr);
     // a step may read a snapshot (watch is an execution-plane verb): no GET /profiles, no X-PF-Profile, the Bearer
     assert.equal((await runPf(['--json', 'watch', 'wi_1', '--once'], tok)).code, 0);

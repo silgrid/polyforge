@@ -17,7 +17,7 @@
 // side calls directly (F1); the verb parses argv, calls them and renders.
 
 import { renderTranscript, watchOnce, watchTranscript, watchArtifact } from '../../shared/watch.ts';
-import { api, decode, ERROR_CODES, marshal, protocol } from '../../../../../packages/contract/index.ts';
+import { api, cli as cliTypes, decode, ERROR_CODES, marshal, protocol } from '../../../../../packages/contract/index.ts';
 import { PfError, WrappedError } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
@@ -25,7 +25,8 @@ import type { FlagSet } from '../../kernel/flag.ts';
 import { socket } from '@polyforge/contract';
 import { stationClient } from '../../transport/index.ts';
 import { status } from '../../transport/daemon.ts';
-import { out } from '../../render/index.ts';
+import { finishRead, out } from '../../render/index.ts';
+import { renderStatus } from '../exec/render.ts';
 import { fileNoteList } from '@polyforge/workitem';
 import { formatNotes, formatOnce } from './render.ts';
 
@@ -76,7 +77,7 @@ export const watch: Verb = {
       if (cli.task || cli.step) throw new PfError('DAEMON-403', 'host and event watch are not available to dispatched agents');
       if (args.length || boolFlag(fs, 'transcript') || stringFlag(fs, 'artifact')) throw new Error('watch: host and event watch take no work item');
       const engine = cli.engineFor('', cli.hostSocket());
-      if (!follow) return out(cli, await status(engine));
+      if (!follow) return finishRead(cli, await status(engine), source => decode(cliTypes.StatusResponse, source), s => renderStatus(cli.stdout, s), true);
       const query = new URLSearchParams({ topics: stringFlag(fs, 'topics') || 'host' });
       const since = stringFlag(fs, 'since');
       if (since) query.set('since', since);

@@ -83,7 +83,7 @@ export interface RunResult {
 
 /**
  * One in-process pf run (Go's runPf): env is the whole environment over a
- * fresh HOME and XDG_CONFIG_HOME (no real cli.toml is ever read);
+ * fresh HOME and XDG_CONFIG_HOME;
  * process.env is swapped for the run because settings config reads it.
  */
 export async function runPf(argv: string[], env: Record<string, string>, opts: { stdin?: string | Buffer; cwd?: string; table?: readonly Command[]; now?: () => Date } = {}): Promise<RunResult> {

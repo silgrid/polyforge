@@ -1,18 +1,3 @@
-// verbs_daemon.ts — `pf submit`, `pf answer`, `pf pause`, `pf resume`,
-// `pf wrap` and `pf ops` (polyforge#286 dev.29 C5; Go:
-// internal/polyforge/cli/verbs_daemon.go). Exit codes, DAEMON-* refusals and
-// guidance text are Go's.
-//
-// Ops (CLI and station share them; F1 calls them directly): answer,
-// opsStatus. The verbs resolve the Cell (cli.opContext(), Go's ctx.aihub()/
-// ctx.daemon()) where Go first builds a client, so a local refusal sends
-// nothing and the request sequence matches the recording.
-//
-// Not ported: `ops role` (D3), `ops models`/`ops unclassified` (Y1/Y2,
-// deferred), `ops shutdown` (R2: no caller left — tools/install.sh is the
-// bare-metal installer, V refuses the argv, E0 deleted POST /shutdown), the
-// `daemon` help verb (cut-list §1.5).
-
 import { resolve } from 'node:path';
 import { type AihubClient } from '@polyforge/hub';
 import { normalizeModels } from '@polyforge/settings';
@@ -29,10 +14,9 @@ import { diagnosticString } from '@polyforge/kernel';
 import { trimSpace } from '@polyforge/contract/host';
 import type { EngineTransport, Op, OpContext, RawJSON } from '../../kernel/op.ts';
 import { stepModeNote } from '../../kernel/stepctx.ts';
-import { finish, finishRead, finishLine, printJSON } from '../../render/index.ts';
+import { finish, finishRead, finishLine } from '../../render/index.ts';
 import * as d from '../../transport/daemon.ts';
 import { envsUsage, opsEnvs } from './envs.ts';
-import { renderStatus } from './render.ts';
 import { laneOf } from '../../shared/lanes.ts';
 import { displayName, waitingSplit, waitingText } from '../../shared/wi.ts';
 import { closeName, decodeLoose, rawMembers, replyFields, replyString, objectOf, stringField, text } from '../../shared/response.ts';
@@ -600,7 +584,7 @@ export const answerVerb: Verb = {
     if (args.length !== 1) throw new Error('answer: expected exactly one work item id');
     cli.bindRef(args[0]!);
     const input: AnswerInput = { wi: args[0]!, text: str(fs, 'text'), by: str(fs, 'by'), acceptLostWork: flagOn(fs, 'accept-lost-work') };
-    answerCheck(input, cli.cfg.userID);
+    if (input.text === '') throw new Error('answer: --text is required');
     let res: AnswerResult;
     try {
       res = await answer(await cli.opContext(), input);
@@ -646,7 +630,7 @@ export const resumeHostVerb: Verb = {
     if (!flagOn(fs, 'host') && args.length === 1) {
       const wi = args[0]!;
       cli.bindRef(wi);
-      const raw = await d.resumeWorkItem(await cli.engine(), wi, cli.cfg.userID);
+      const raw = await d.resumeWorkItem(await cli.engine(), wi, cli.identity().user);
       return finishLine(cli, raw, `resumed ${closeName(raw, wi)}\n`);
     }
     if (!flagOn(fs, 'host') || args.length !== 0) throw new Error('resume: expected --host without a work item');
@@ -774,101 +758,19 @@ async function hubWrapNoBundle(cli: CliContext, id: string, note: string): Promi
   return { done: true };
 }
 
-// ---------------------------------------------------------------------------
-// ops — the station ops face: status / pull / max / envs; end-session.
-// ---------------------------------------------------------------------------
-
-/** The opsStatus op: GET /status on ctx.engine (the CLI routes it to the Host aggregate, or --profile's Cell). */
 export const opsStatus: Op<void, RawJSON> = async (ctx) => d.status(ctx.engine);
 
 export const opsVerb: Verb = {
-  usage: 'pf ops status\n' +
-    'pf ops pull [--project P]  # pull the ready queue onto this host once now (the butler runs it every few seconds; nothing else pulls): what was enqueued and what waits for another host\n' +
-    'pf ops max [N]          # max concurrent jobs on this machine, N >= 1; lasts until the daemon restarts, and a `pf config set` that changes [daemon] max_concurrent_jobs overrides it (last action wins); bare = show\n' +
-    'pf ops end-session <wi> --reason <text>  # admin/maintainer, or a project writer operating the holder\'s machine: force-end a stuck holder\'s session (WI -> ready; then `pf submit <wi>` anywhere)\n' +
+  usage: 'pf ops end-session <wi> --reason <text>  # admin/maintainer, or a project writer operating the holder\'s machine: force-end a stuck holder\'s session (WI -> ready; then `pf submit <wi>` anywhere)\n' +
     envsUsage,
   setup() {},
   async run(cli, _fs, args) {
-    if (args.length === 0) throw new Error('ops: expected status|pull|max|end-session|envs');
+    if (args.length === 0) throw new Error('ops: expected end-session|envs');
     if (args[0] === 'end-session') return opsEndSession(cli, args.slice(1));
-    // Host-scoped: status/max address the Host aggregate unless --profile names a Cell; pull is the Cell's
-    // Go ctx.daemon(): the client resolves the Cell (GET /profiles) like every Cell-scoped one, then --profile alone routes
-    const ctx: OpContext = { ...(await cli.opContext()), engine: cli.engineFor(cli.flagProfile), profile: cli.flagProfile };
-    switch (args[0]) {
-      case 'status': {
-        const raw = await opsStatus(ctx);
-        finishRead(cli, raw, source => decode(cliT.StatusResponse, source), (s) => {
-          renderStatus(cli.stdout, s);
-          return true;
-        }, true);
-        return;
-      }
-      case 'pull':
-        return opsPull(cli, ctx.engine, args.slice(1));
-      case 'max':
-        return opsMax(cli, ctx.engine, args.slice(1));
-      case 'envs':
-        return opsEnvs(cli, ctx.engine, args.slice(1));
-      default:
-        throw new Error(`ops: unknown action ${diagnosticString(args[0]!)}`);
-    }
+    if (args[0] !== 'envs') throw new Error(`ops: unknown action ${diagnosticString(args[0]!)}`);
+    return opsEnvs(cli, args.slice(1));
   },
 };
-
-/** Go opsShow: a bare `pf ops max` from GET /status. */
-async function opsShow(cli: CliContext, engine: EngineTransport, render: (s: cliT.StatusResponse) => string): Promise<void> {
-  const raw = await d.status(engine);
-  finishRead(cli, raw, source => decode(cliT.StatusResponse, source), (s) => {
-    cli.stdout.write(render(s) + '\n');
-    return true;
-  }, true);
-}
-
-/** Go opsApply: one POST /ops/config, the answer pretty-printed. */
-async function opsApply(cli: CliContext, engine: EngineTransport, req: d.OpsConfigRequest): Promise<void> {
-  const raw = await d.opsConfig(engine, req);
-  finish(cli, raw, () => printJSON(cli.stdout, raw));
-}
-
-/** POST /ops/pull's answer. */
-function pulled(source: string): { enqueued: string[]; held: { work_item: string; reason: string }[] } {
-  const data = JSON.parse(source) ?? {};
-  if (typeof data !== 'object' || Array.isArray(data) || !Array.isArray(data.enqueued ?? []) || !Array.isArray(data.held ?? [])) {
-    throw new Error('invalid pull result');
-  }
-  return data;
-}
-
-/** `pf ops pull [--project P]`: one pull now; one line per work item enqueued or left to another host. */
-async function opsPull(cli: CliContext, engine: EngineTransport, args: string[]): Promise<void> {
-  let project = '';
-  for (let i = 0; i < args.length; i++) {
-    const m = /^--?project(?:=(.*))?$/.exec(args[i]!);
-    if (m === null) throw new Error(`ops pull: unexpected argument ${diagnosticString(args[i]!)} (expected [--project P])`);
-    project = m[1] ?? args[++i] ?? '';
-    if (project === '') throw new Error('ops pull: --project needs a value');
-  }
-  const raw = await d.pull(engine, project);
-  finishRead(cli, raw, pulled, (a) => {
-    const enq = a.enqueued ?? [];
-    const held = a.held ?? [];
-    for (const wi of enq) cli.stdout.write(`enqueued ${wi}\n`);
-    for (const h of held) cli.stdout.write(`held ${h.work_item}: ${h.reason}\n`);
-    if (enq.length === 0 && held.length === 0) cli.stdout.write('nothing to pull\n');
-  });
-}
-
-/** Go opsMax: `pf ops max [N]`. */
-async function opsMax(cli: CliContext, engine: EngineTransport, args: string[]): Promise<void> {
-  if (args.length === 0) return opsShow(cli, engine, (s) => `max: ${String(s.queue?.max_concurrent ?? 0)}`);
-  if (args.length === 1) {
-    if (args[0] === '--reset') throw new Error("ops max: --reset was removed; the cap returns to cli.toml's [daemon] max_concurrent_jobs on daemon restart");
-    const max = /^\+?\d+$/.test(args[0]!) ? BigInt(args[0]!) : 0n;
-    if (max < 1n || max >= 1n << 63n) throw new Error('ops max: N must be an integer >= 1');
-    return opsApply(cli, engine, { max: Number(max) });
-  }
-  throw new Error('ops max: expected a single N');
-}
 
 /**
  * Go opsEndSession: `pf ops end-session <wi> --reason <text>` — the

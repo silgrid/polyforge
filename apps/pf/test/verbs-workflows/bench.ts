@@ -67,14 +67,14 @@ export interface Ran {
 }
 
 /**
- * pf: one child pf over the bench. Its whole environment: PATH, a temp HOME, XDG_CONFIG_HOME (a cli.toml naming no
+ * pf: one child pf over the bench. Its whole environment: PATH, a temp HOME, XDG_CONFIG_HOME (a config.toml naming no
  * real AIHub), XDG_DATA_HOME, POLYFORGE_DATA_DIR, TMPDIR and PF_DAEMON_SOCKET = the bench's socket, plus env.
  */
 export function pf(b: Bench, argv: string[], opts: { env?: Record<string, string>; cwd?: string } = {}): Promise<Ran> {
   const home = join(b.dir, 'home');
   const xdg = join(b.dir, 'xdg');
   mkdirSync(join(xdg, 'polyforge'), { recursive: true });
-  writeFileSync(join(xdg, 'polyforge', 'cli.toml'), 'server = "http://hub.invalid:1"\nuser_id = "usr_owner"\n');
+  writeFileSync(join(xdg, 'polyforge', 'config.toml'), '[hub.default]\nserver = "http://hub.invalid:1"\nuser_id = "usr_owner"\n');
   for (const d of ['home', 'data', 'pfdata', 'tmp']) mkdirSync(join(b.dir, d), { recursive: true });
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? '', HOME: home, XDG_CONFIG_HOME: xdg, XDG_DATA_HOME: join(b.dir, 'data'), POLYFORGE_DATA_DIR: join(b.dir, 'pfdata'),

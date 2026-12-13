@@ -241,26 +241,20 @@ test('taskList / taskShow: the routed Cell\'s list and one task, raw; a refusal 
   assert.ok(err instanceof PfError && err.code === 'DAEMON-404');
 });
 
-test('opsConfig / pull / wrap / pause / resume-paused bodies (Go struct shapes)', { timeout: 10_000 }, async () => {
+test('wrap / pause / resume-paused bodies', { timeout: 10_000 }, async () => {
   const e = fakeEngine({
-    'POST /ops/config': [ok({})],
-    'POST /ops/pull': [ok({}), ok({})],
     'POST /jobs/w/wrap': [ok({})],
     'POST /jobs/w/pause': [ok({})],
     'POST /jobs/w/resume-paused': [ok({ resumed: true, work_item_id: 'w', outcome: 'attached' }), ok('not json')],
   });
-  await d.pull(e, '');
-  await d.opsConfig(e, { max: 3 });
   await d.wrap(e, 'w', '');
   await d.pause(e, 'w');
   const res = await d.resumePaused(e, 'w', '');
-  assert.deepEqual(e.seen.map((s) => s.body), ['{}', '{"max":3}', '{"reason":"wrap"}', '', '{}']);
-  assert.equal(e.seen[3]!.headers['Content-Type'], undefined);
+  assert.deepEqual(e.seen.map((s) => s.body), ['{"reason":"wrap"}', '', '{}']);
+  assert.equal(e.seen[1]!.headers['Content-Type'], undefined);
   assert.equal(res.outcome, 'attached');
   await assert.rejects(d.resumePaused(e, 'w', 'u'), /^WrappedError: decode the resume-paused answer: /);
-  assert.equal(e.seen[5]!.body, '{"origin":{"owner":"u"}}');
-  await d.pull(e, 'alpha');
-  assert.equal(e.seen[6]!.body, '{"project":"alpha"}');
+  assert.equal(e.seen[3]!.body, '{"origin":{"owner":"u"}}');
 });
 
 test('ops usage: end-session names every caller the AIHub admits — admin, maintainer, or a writer operating the holder machine', { timeout: 10_000 }, async () => {

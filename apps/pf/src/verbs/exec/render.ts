@@ -1,13 +1,3 @@
-// render.ts — `pf ops status`'s human face (polyforge#286 dev.29 C5; Go:
-// internal/polyforge/cli/render.go renderStatus, renderReloadStatus,
-// verifyQueueFace, retryFace, mmssAgo, renderTasksSummary, and
-// verbs_daemon.go onOff).
-//
-// Not ported: renderModels (`pf ops models`, Y1 deferred) and
-// renderModelHealthSummary (no station sends a summary; dev.30 D6), the
-// "(shutting down)" mark (TS-SPLIT §9.1 C-5: only the deleted `pf ops
-// shutdown` set it).
-
 import type { cli, protocol } from '../../../../../packages/contract/index.ts';
 import type { Writer } from '../../kernel/flag.ts';
 import { orDash, printTable } from '../../render/index.ts';
