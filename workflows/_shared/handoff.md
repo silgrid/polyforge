@@ -1,16 +1,6 @@
 # The hand-off body
 
-Your `pf step handoff --body @<file>` carries the seven sections below as headings, in this
-order, each filled for this step (your skill's 交接要写什么 says what goes where for it).
-The headings come in two languages, English and Simplified Chinese: write the set of the
-language this dispatch was told (the first part of your prompt names it) — the command
-checks the body against that set only. A step that handed off before — a later round,
-after a rewind — adds the re-entry heading first (`### Reply to the previous round` /
-`### 回应上一轮`). The command refuses a body that lacks a heading, or one over 6,000
-characters (Unicode code points, counted over the entire body): put the detail
-into files under `artifacts/` and name their paths. Never
-restate what the daemon stamps in the header (the times, the model, the commits, the
-owner's messages); refer to it.
+Use `pf step handoff --status done --body @<file>` once, substituting `fail` for an unsuccessful step or `ask` for a decision you need. If the brief requires header fields, begin the file with `---`, then one `key: value` per line, then `---` on its own line. Follow with the seven sections below in the requested language. On a return visit, add the reply first. Cite evidence IDs and paths under `artifacts/` rather than pasting logs.
 
 English:
 
@@ -32,7 +22,7 @@ In order: each command you ran as written with its exit code, each commit you ma
 file you wrote.
 
 ### Decisions and why
-Each decision you took and why. Each owner message you acted on: its `at`, its words
+Each decision you took and why. Each owner message you acted on: its message ID, its words
 verbatim, and your reading of them.
 
 ### Verification
@@ -65,7 +55,7 @@ Simplified Chinese (the same sections, in the same order):
 按顺序：你运行的每条命令（原样）及其退出码、你做的每个提交、你写的每个文件。
 
 ### 关键决定和理由
-你做的每个决定及理由。你据以行动的每条 owner 消息：它的 `at`、原话、你的理解。
+你做的每个决定及理由。你据以行动的每条 owner 消息：消息号、原话、你的理解。
 
 ### 验证
 什么表明结果成立：结果文件及其结论、你开工前对上游的核对及发现。写文件名，不要复制内容。

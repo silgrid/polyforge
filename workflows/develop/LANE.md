@@ -83,7 +83,7 @@ build → review → sync → verify → publish → merge → wrap。review 判
 - 文档票（每条验收都是 doc、改动全在 `docs/` 或 `*.md`）：`units.json` 为 `[]`，不要求 unit-red/unit-green。
 
 ### review（会话，每轮新开）
-- 开：build 或 fixup 交接且核对通过后。每轮都开新会话（不续上一轮的上下文）。
+- 开：build 交接且核对通过后。每轮都开新会话（不续上一轮的上下文）。
 - 交接后读交接头的 `verdict`：
   - `merge` → sync；
   - `fixup` → fixup（同一 review 轮只一次 fixup；fixup 之后不再回 review）；
@@ -108,7 +108,7 @@ build → review → sync → verify → publish → merge → wrap。review 判
   - 同一 head、同一 units.json、同一 change-analysis 的上一轮已经红过：不要再跑一遍，直接问 owner（重跑 / 接受红 / 取消）。
 
 ### publish（工具）
-- `pf run publish <票>`：推分支（只快进），开或更新 PR。工具扫推送内容里的密钥形状，有就拒绝 → 退回 build。
+- `pf run publish <票>`：推分支（只快进），开或更新 PR。工具扫推送内容里的密钥形状，有就拒绝 → 退回 build。计划或交接声明 `owner-review:` 时列出产物与 PR，停票等 owner 原话确认过目后再合并。
 
 ### merge（工具）
 - 合并前再 `pf run check <票> verify`，并确认 sync 之后票的 head 没变。

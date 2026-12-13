@@ -1,25 +1,9 @@
----
-name: sync
-description: Merge origin's default branch into every task repo with the pre-written sync script (the sync skill's `sync.py` lines), resolve a real conflict in place and continue the same script, then run the lane's fast-check line over every repo the merge moved - no gate, no rewind of its own; the hand-off gate needs that pass at HEAD, and the {{verifying_gate}} step right after tests the resolved tree.
----
+# Sync：只处理同步工具留下的冲突
 
-# sync
+先读 `handoff.md`、仓规和管家附言，逐仓确认分支、目标提交、合并现场和未解决路径。只解决工具明确留下的冲突；现场不符、已有其他改动或需要改变功能就停下来说明。不要重跑合并、重置、变基、提交或推送。
 
-The lane's merge of the default branch into the branch, after review passed and before
-the `{{verifying_gate}}` step runs. Your skill is the whole procedure: check that every task
-repo stands at the tree review judged (or the targeted fix after it left), run the skill's start line as written, resolve a real
-conflict in place and run its continue line, run the fast-check line over every repo the merge
-moved, and park the work item when a resolution is not yours to make. The result file the script
-writes (`artifacts/sync/result.json`) is what the `{{verifying_gate}}` step checks first, and
-the fast-check result (`artifacts/sync/fast-checks/<repo>.json`) is what the daemon's hand-off
-gate checks before `done`. A real conflict never sends the work back to
-`{{change_step}}` by itself: only the owner's word does, after the skill's abort line.
+- 比较共同祖先和双方意图，保留双方独立新增内容和共同约束，不对整文件盲选一侧。追加文件保留前缀与两侧新增；生成物从解决后的源文件按仓库规则重建，不手拼结果。
+- 按路径暂存解决结果，检查未合并项、残留标记、丢行、关联清单和生成物。若工具上次拒绝，逐项回应原因。
+- 在受影响仓执行 `pf step plan --tier fast --repo <仓>`；按计划 cwd 逐条 `pf step run --label fast --expect pass -- <原 argv>`，重活加 `--heavy`。指出受合并现场影响而未能执行的项，不能充作合并后的验证。
 
-## 完成判据 — done criteria
-
-`done` only when every item below holds, each over the set it names:
-
-1. **Every repo** of `artifacts/sync/result.json`'s `details.repos[]` stands at its `after` commit with an empty `conflicts[]`, and the start line (or, after a conflict, the continue line) exited 0.
-2. **Every file the script resolved mechanically** — `details.repos[].mechanical[]` — and **every conflict file you resolved** (`resolved[]`) are named verbatim in the hand-off body.
-3. **Every repo the merge moved** has a passing fast-check result at HEAD — the daemon's hand-off gate reads `artifacts/sync/fast-checks/<repo>.json`; a fast-forwarded repo needs none, a red the check triages `pre_existing` is none of this merge's, and a released red is handed off citing the owner's message.
-4. The `{{verifying_gate}}` step is told **every file you resolved** (`resolved[]`), so it tests the tree this step leaves.
+逐仓写明双方提交、冲突与裁决、暂存文件和证据号。完成用 `pf step handoff --status done --body @文件`，失败用 `fail`，需要取舍用 `ask`。由管家调用 `pf run sync <票> --continue`。

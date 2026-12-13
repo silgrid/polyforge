@@ -1,21 +1,7 @@
----
-name: close
-description: Close the batch with one pre-written command - its result checked against the gate files and the batch's record, registered for the work item's wrap as integration_batch.
----
+# Close：复核批次记录
 
-# close
+读 `handoff.md`、`artifacts/integrate/` 的收集、落地、门禁结论与处置记录。核对各仓实际提交、门禁证据、绿标记及修补结果；用 `pf step hub get <票>` 查建票与已知红登记是否齐全。
 
-You end the batch. Your skill names the one command that checks the gate step's decision
-against the gate files and assembles the batch's record — the branch, its range, its
-landings, the result, the culprits, the fix tickets filed, the known reds settled and
-each gate command's exit code and log location — and tells you how to route on its exit
-code. You register the record (`pf step hub
-wrap-attrs integration_batch`) before you hand off `done`; the lane's wrap step, after
-you, wraps the work item up. You never tag and never edit a result file.
+整理 `integration_batch` 交管家登记：目标分支、起止边界、实际验证的各仓 `main` 提交、落地和修补记录、green / red / empty、`new_red`、偶发史、责任落地、修复票和关闭时间。未判定或绿标记缺失不能报绿。只有已知红时也保持 red 并明确没有新红。空批次不充当发布对象。
 
-## 完成判据 — done criteria
-
-`done` only when every item below holds:
-
-1. `artifacts/integrate/close.json` is this round's result and its command exited 0.
-2. The batch's record `artifacts/integrate/integration-batch.json` was registered with `pf step hub wrap-attrs integration_batch`; the daemon refuses `done` until that write was accepted.
+用 `pf step handoff --status done --body @文件` 给出结论、证据号、待登记记录和后续票。登记不全用 `fail`，说明缺项。红批次照实收尾，不回滚、不问人、不阻止后续落地。
