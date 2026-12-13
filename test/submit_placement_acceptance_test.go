@@ -370,9 +370,12 @@ func TestSubmitPlacementAutoPullMissingClonesOneWarningNoNewEvent(t *testing.T) 
 
 	// missing clones: the auto claim logs one warning per missing repo,
 	// is not blocked, and adds no event kind.
-	dB := placementStation(t, inst)
+	// Keep this machine's state and vary only whether the workspace has clones.
+	if err := os.Rename(filepath.Join(dA.workspace, ".repo"), filepath.Join(t.TempDir(), "clones")); err != nil {
+		t.Fatal(err)
+	}
 	wiB := placementNewWI(t, inst, "placement auto pull, clones missing", nil)
-	dB.start()
+	dB := restartSameDaemon(t, dA, "missing-clones.log")
 	inst.waitWIStatus(t, wiB, "done", 240*time.Second)
 	log := placementLog(t, dB)
 	// The gitops carrier-push failure lines also name the repos and are not
