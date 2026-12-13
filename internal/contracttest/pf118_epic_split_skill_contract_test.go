@@ -30,11 +30,11 @@ func pf118SplitSection(t *testing.T) string {
 		"### Splitting a ticket into an epic", "## ")), " ")
 }
 
-// TestPF118EpicSplitSkillContract pins the routing skill's epic-split
+// TestEpicSplitSkillContract pins the routing skill's epic-split
 // filing procedure (AC1): every load-bearing step, scoped to the
 // section; SKILL.md routes to it without redefining any step; both
 // texts stay project-neutral.
-func TestPF118EpicSplitSkillContract(t *testing.T) {
+func TestEpicSplitSkillContract(t *testing.T) {
 	sec := pf118SplitSection(t)
 	for _, want := range []string{
 		// the owner-confirmed window: the original is queued and never

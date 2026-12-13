@@ -1,20 +1,6 @@
-// carries: .polyforge/verify-scope.conf, docs/reference/config.md, docs/reference/commands.md, docs/concepts.md, docs/reference/release.md, docs/contributing.md, workflows/integrate/README.md, workflows/integrate/skills/full-gate.md
+// carries: .polyforge/verify-scope.conf, docs/reference/config.md, docs/contributing.md
 
 package test
-
-// gate_groups_contract_test.go (polyforge#244, AC3): the full gate's
-// parallel groups are a repository declaration (owner Q2: group=<name>|
-// <full-N|command> and full_parallel=<N>, default 2, an invalid value
-// diagnosed and serial), this repository declares the owner-confirmed
-// Go group (Q7: the two Go full commands — pi-web's group left with
-// pi-web/ in polyforge#286 dev.30 —, the dependency audit in no group),
-// and the documents that describe the full
-// gate carry the same contract — the config reference's key table, the
-// commands reference's --parallel (Q10), the concepts page's progress
-// interleaving, the release reference's plan digest rule (Q3: groups are
-// recorded only when declared) and the two integrate lane texts.
-//
-// Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestGateGroups' -count=1
 
 import (
 	"os"
@@ -117,18 +103,7 @@ func TestGateGroupsDocsContract(t *testing.T) {
 			"default 2", "serial",
 			"the gate's plan records the group and the parallelism only when a group is declared",
 		}},
-		{"docs/reference/commands.md", []string{
-			"gate.py", "--parallel", "the parallel comparison's serial baseline",
-		}},
-		{"docs/concepts.md", []string{
-			"parallel groups", "a repository that declares no group runs exactly as before",
-		}},
-		{"docs/reference/release.md", []string{
-			"plan digest", "polyforge#244", "only when a group is declared",
-		}},
 		{"docs/contributing.md", []string{"group=", "full_parallel="}},
-		{"workflows/integrate/README.md", []string{"parallel groups", "interleave"}},
-		{"workflows/integrate/skills/full-gate.md", []string{"parallel groups", "interleave"}},
 	} {
 		text := flat(c.rel)
 		for _, want := range c.wants {

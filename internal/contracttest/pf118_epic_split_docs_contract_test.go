@@ -14,9 +14,9 @@ import (
 	"testing"
 )
 
-// TestPF118EpicSplitDocsContract pins the split flow's coverage across
+// TestEpicSplitDocsContract pins the split flow's coverage across
 // the three doc faces and its project neutrality.
-func TestPF118EpicSplitDocsContract(t *testing.T) {
+func TestEpicSplitDocsContract(t *testing.T) {
 	// 概念 — concepts.md: the Work item term carries the split concept.
 	concepts := w68Flat(t, "docs/concepts.md")
 	for _, want := range []string{
@@ -61,7 +61,7 @@ func TestPF118EpicSplitDocsContract(t *testing.T) {
 	// targets.
 	for rel, text := range map[string]string{
 		"docs/concepts.md (the Work item term)":              pf118Section(t, w68Raw(t, "docs/concepts.md"), "### Work item", "### "),
-		"docs/bundles.md (the children_branch bullet)":       pf118Bullet(t, w68Raw(t, "docs/bundles.md"), "`children_branch:`"),
+		"docs/bundles.md (the branch bullet)":                pf118Bullet(t, w68Raw(t, "docs/bundles.md"), "`branch: epic/{seq}`"),
 		"docs/reference/config.md (the epic_components row)": pf118Bullet(t, w68Raw(t, "docs/reference/config.md"), "`epic_components`"),
 	} {
 		for _, m := range regexp.MustCompile(`polyforge(#[0-9]+)?`).FindAllStringSubmatch(text, -1) {

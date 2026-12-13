@@ -26,7 +26,7 @@ import (
 	"testing"
 )
 
-func TestW47LaneDowngradeContract(t *testing.T) {
+func TestLaneDowngradeContract(t *testing.T) {
 	root := v1Root(t)
 	cases := []struct {
 		rel  string

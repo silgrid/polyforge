@@ -24,7 +24,7 @@ import (
 	"testing"
 )
 
-func TestW72AnalysisPromptTemplateContract(t *testing.T) {
+func TestAnalysisPromptTemplateContract(t *testing.T) {
 	rel := filepath.Join("packages", "execution", "src", "analysis", "analysis_prompt.md")
 	raw, err := os.ReadFile(filepath.Join(v1Root(t), rel))
 	if err != nil {

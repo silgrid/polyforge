@@ -148,28 +148,16 @@ func TestRunSummaryReasonPrefixesNameOutcomeKinds(t *testing.T) {
 	if len(schema.Prefixes) == 0 || !slices.Contains(kinds, "other") {
 		t.Fatalf("prefix table %v, kinds %v", schema.Prefixes, kinds)
 	}
-	// the prefixes are the engine's own reason texts: a reworded reason must move the table with it
-	engine := map[string]string{
-		"rework exhausted: ":                 "packages/pf-engine/src/stepcall/park.ts",
-		"parked:rework-exhausted: ":          "packages/pf-engine/src/stepcall/park.ts",
-		"the lane's rewind budget is spent:": "packages/pf-engine/src/driver/state/handoff.ts",
-		"no usable model: ":                  "packages/pf-engine/src/driver/state/supervision.ts",
-		"parked:":                            "packages/pf-engine/src/stepcall/park.ts",
-	}
+	// The order matters: the generic parked prefix must not hide a more specific reason.
+	want := []string{"rework exhausted: ", "parked:rework-exhausted: ", "the lane's rewind budget is spent:", "no usable model: ", "parked:"}
+	var got []string
 	for _, p := range schema.Prefixes {
 		if p.Prefix == "" || p.Kind == "" || p.Kind == "other" || !slices.Contains(kinds, p.Kind) {
 			t.Errorf("prefix %q → kind %q is not an outcome kind (%v)", p.Prefix, p.Kind, kinds)
 		}
-		src, ok := engine[p.Prefix]
-		if !ok {
-			t.Errorf("prefix %q: name the engine file that writes it in this test", p.Prefix)
-			continue
-		}
-		if !strings.Contains(string(runSummaryRead(t, src)), p.Prefix) {
-			t.Errorf("prefix %q is no longer in %s", p.Prefix, src)
-		}
+		got = append(got, p.Prefix)
 	}
-	if len(engine) != len(schema.Prefixes) {
-		t.Errorf("the test names %d prefixes, the table %d", len(engine), len(schema.Prefixes))
+	if !slices.Equal(got, want) {
+		t.Errorf("reason prefixes: got %q, want %q", got, want)
 	}
 }

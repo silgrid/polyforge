@@ -61,7 +61,7 @@ func w152Section(text, name string) string {
 	return after
 }
 
-func TestW152FollowUpFragmentContract(t *testing.T) {
+func TestFollowUpFragmentContract(t *testing.T) {
 	frag := w152Read(t, w152Fragment)
 
 	sections := map[string][]string{
@@ -230,12 +230,12 @@ func w152Fingerprint(item string) string {
 	return strings.Join(words, "-") // 7
 }
 
-// TestW152FollowUpSkillStaysProjectionClean: the new fragment routes no
+// TestFollowUpSkillStaysProjectionClean: the new fragment routes no
 // repo path without the registry rule. The identifier-family scan lives in
 // the EXCLUDE'd fork_projection_markers_contract_test.go (the projection
 // marker check): a
 // projected file cannot carry the markers the projection now refuses.
-func TestW152FollowUpSkillStaysProjectionClean(t *testing.T) {
+func TestFollowUpSkillStaysProjectionClean(t *testing.T) {
 	frag := w152Read(t, w152Fragment)
 	if strings.Contains(frag, "repos/") && !strings.Contains(frag, "registry") {
 		t.Errorf("%s routes repo paths without naming the aihub registry", w152Fragment)

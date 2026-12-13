@@ -357,12 +357,12 @@ for e in dev-release.sh precheck.sh; do
     rm -f "$2/entry-umask"; umask 077; PATH=$2/envbin:$PATH bash "$1" --help > /dev/null 2>&1; [[ $(cat "$2/entry-umask") == 0022 ]]' _ "$KIT/$e" "$T"
 done
 eq 'env-settings.sh 的 umask 就是 verify-scope.conf 的 env_umask（门禁与发布共用这一份）' \
-  "$(printf '%04o' "$((8#$(bash "$REPO/workflows/_shared/scripts/env-fingerprint" --setting umask "$REPO")))")" \
+  "$(printf '%04o' "$((8#$(bash "$REPO/tools/release/lib/env-fingerprint.sh" --setting umask "$REPO")))")" \
   bash -c 'umask 077; . "$1"; umask' _ "$LIB/env-settings.sh"
 ok 'dev-release.sh、precheck.sh 不再自己写死 umask（只从 env-settings.sh 取）' bash -c '! grep -nE "^[[:space:]]*umask [0-7]" "$1" "$2"' _ "$KIT/dev-release.sh" "$KIT/precheck.sh"
 ES=$T/es
-mkdir -p "$ES/tools/release/lib" "$ES/workflows/_shared/scripts" "$ES/.polyforge"
-cp "$LIB/env-settings.sh" "$ES/tools/release/lib/" && cp "$REPO/workflows/_shared/scripts/env-fingerprint" "$ES/workflows/_shared/scripts/"
+mkdir -p "$ES/tools/release/lib" "$ES/.polyforge"
+cp "$LIB/env-settings.sh" "$ES/tools/release/lib/" && cp "$REPO/tools/release/lib/env-fingerprint.sh" "$ES/tools/release/lib/"
 echo 'stack=none' > "$ES/.polyforge/verify-scope.conf"
 no 'env-settings.sh：仓库没有声明 env_umask → 停下（不按调用者的 umask 跑）' bash -c '. "$1"' _ "$ES/tools/release/lib/env-settings.sh"
 echo 'env_umask=99' > "$ES/.polyforge/verify-scope.conf"
@@ -703,23 +703,23 @@ mkdir -p "$SN/source/apps/desktop/src" "$SN/source/apps/desktop/node_modules/x" 
   "$SN/source/workflows/release" "$SN/source/node_modules/y"
 echo a > "$SN/source/apps/desktop/src/a.ts"
 echo b > "$SN/source/apps/station/b.ts"
-echo w > "$SN/source/workflows/release/workflow.yaml"
+echo w > "$SN/source/workflows/release/LANE.md"
 echo m > "$SN/source/apps/desktop/node_modules/x/m.js"
 echo y > "$SN/source/node_modules/y/y.js"
 ln -s src/a.ts "$SN/source/apps/desktop/link"
 fp=$(fingerprint_snapshot "$SN/source" "$SN")
 eq '指纹 = 清单的 sha256' "$fp" bash -c 'sha256sum "$1" | cut -d " " -f1' _ "$SN/source-files.sha256"
 eq '清单有 3 个文件（node_modules 不算，workflows/release 算）' 3 bash -c 'wc -l < "$1"' _ "$SN/source-files.sha256"
-ok '清单含 workflows/release（名为 release 的跟踪目录）' grep -q '  ./workflows/release/workflow.yaml$' "$SN/source-files.sha256"
+ok '清单含 workflows/release（名为 release 的跟踪目录）' grep -q '  ./workflows/release/LANE.md$' "$SN/source-files.sha256"
 eq '符号链接单独记录' 'symlink ./apps/desktop/link -> src/a.ts' cat "$SN/source-symlinks.txt"
 ok '未改动：快照不变' assert_snapshot "$SN"
 mkdir -p "$SN/source/apps/desktop/out" "$SN/source/apps/desktop/.cache" "$SN/source/apps/desktop/release"
 echo o > "$SN/source/apps/desktop/out/main.js"; echo c > "$SN/source/apps/desktop/.cache/c"; echo r > "$SN/source/apps/desktop/release/r.zip"
 echo m2 > "$SN/source/apps/desktop/node_modules/x/m2.js"
 ok '构建产物与依赖不算改动（client 的 release/ 也不算）' assert_snapshot "$SN"
-echo changed > "$SN/source/workflows/release/workflow.yaml"
+echo changed > "$SN/source/workflows/release/LANE.md"
 no 'workflows/release 被改：快照变了' assert_snapshot "$SN"
-echo w > "$SN/source/workflows/release/workflow.yaml"
+echo w > "$SN/source/workflows/release/LANE.md"
 echo changed > "$SN/source/apps/desktop/src/a.ts"
 no '源文件被改：快照变了' assert_snapshot "$SN"
 ok '漂移清单已写出' test -s "$SN/snapshot-drift.txt"
@@ -1467,7 +1467,7 @@ FKK=$FKR/tools/release
 mkdir -p "$FKK/lib/steps" "$FK/rc" "$FK/sleep" "$FKR/apps"
 cp "$KIT/dev-release.sh" "$FKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$LIB/verify-items.sh" "$LIB/env-settings.sh" "$LIB/entry.sh" "$LIB/release-version.mjs" "$FKK/lib/"
 mkdir -p "$FKR/packages/contract/src" && cp "$REPO/packages/contract/src/release-order.mjs" "$FKR/packages/contract/src/"
-mkdir -p "$FKR/workflows/_shared/scripts" "$FKR/.polyforge" && cp "$REPO/workflows/_shared/scripts/env-fingerprint" "$FKR/workflows/_shared/scripts/"
+mkdir -p "$FKR/tools/release/lib" "$FKR/.polyforge" && cp "$REPO/tools/release/lib/env-fingerprint.sh" "$FKR/tools/release/lib/"
 echo 'env_umask=022' > "$FKR/.polyforge/verify-scope.conf"
 sed -i 's/^step_limits() {$/step_limits() {\n  [[ -z ${FK_LIMITS:-} || $1 != "${FK_LIMITS%% *}" ]] || { echo "${FK_LIMITS#* }"; return 0; }/' "$FKK/lib/common.sh"
 for s in $(plan_for full) handoff; do   # one stub per script
@@ -1968,8 +1968,8 @@ echo 'export const x = 1;' > "$FR/apps/desktop/src/a.ts"
 printf '#!/bin/sh\nexit 0\n' > "$FR/apps/site/test/segfetch.test.sh"
 printf '#!/bin/sh\nexit 0\n' > "$FR/apps/site/test/install-mac.test.sh"
 chmod +x "$FR/apps/site/test/segfetch.test.sh" "$FR/apps/site/test/install-mac.test.sh"
-echo 'name: release' > "$FR/workflows/release/workflow.yaml"
-mkdir -p "$FR/workflows/_shared/scripts" "$FR/.polyforge" && cp "$REPO/workflows/_shared/scripts/env-fingerprint" "$FR/workflows/_shared/scripts/"
+echo 'name: release' > "$FR/workflows/release/LANE.md"
+mkdir -p "$FR/tools/release/lib" "$FR/.polyforge" && cp "$REPO/tools/release/lib/env-fingerprint.sh" "$FR/tools/release/lib/"
 printf 'env_umask=022\nenv_tool=bash\n' > "$FR/.polyforge/verify-scope.conf"
 ln -s ../desktop/src/a.ts "$FR/apps/station/link.ts"
 fr_git() { git -C "$FR" -c user.name=t -c user.email=t@example.invalid "$@"; }
@@ -1996,9 +1996,9 @@ ok 'freeze：干净、detached、HEAD = --commit → 整仓 git archive 成快�
 eq 'freeze：W/source-commit.txt 是 HEAD' "$FR_C2" cat "$FW/w/source-commit.txt"
 ok 'freeze：快照是整个提交（apps、根锁文件、tools/release、workflows/release、符号链接），不带被忽略的 node_modules' bash -c '
   [[ -f $1/source/apps/desktop/package.json && -f $1/source/package-lock.json && -f $1/source/tools/release/dev-release.sh &&
-     -f $1/source/workflows/release/workflow.yaml && -L $1/source/apps/station/link.ts && ! -e $1/source/node_modules && -s $1/source.tar ]]' _ "$FW/w"
+     -f $1/source/workflows/release/LANE.md && -L $1/source/apps/station/link.ts && ! -e $1/source/node_modules && -s $1/source.tar ]]' _ "$FW/w"
 ok 'freeze：指纹清单含 tools/release 与 workflows/release，符号链接单独记' bash -c '
-  grep -q "  ./tools/release/dev-release.sh$" "$1/source-files.sha256" && grep -q "  ./workflows/release/workflow.yaml$" "$1/source-files.sha256" &&
+  grep -q "  ./tools/release/dev-release.sh$" "$1/source-files.sha256" && grep -q "  ./workflows/release/LANE.md$" "$1/source-files.sha256" &&
   grep -qx "symlink ./apps/station/link.ts -> ../desktop/src/a.ts" "$1/source-symlinks.txt"' _ "$FW/w"
 eq 'freeze：与上次发布的提交比（git diff --name-status）' $'M\tapps/desktop/src/a.ts' cat "$FW/w/source-changes-vs-last.txt"
 ok 'freeze：没有上次的提交（dev.28 及以前）→ 说明不比较' bash -c 'frz_out=$(env DRY=0 MODE=bundle VERSION=0.3.0-dev.29 TAG=dev29 PFX=x W="$1/w2" L="$1/l" bash "$2/lib/steps/freeze.sh" 2>&1) &&

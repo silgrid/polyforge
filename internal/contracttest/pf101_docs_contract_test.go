@@ -46,11 +46,11 @@ func TestConciseRuleDocsStayInSync(t *testing.T) {
 	// the workflow contract: the rule rides part 2, unchangeable by a lane
 	contract := pf101Read(t, filepath.Join("docs", "reference", "workflow-contract.md"))
 	for _, want := range []string{
-		"Its text is `harness.stepProhibitedActions`; a lane cannot change it.",
-		"Beside the list rides the concise output-discipline rule — `harness.ConciseRule`, the one short rule the harness context files and every task input also carry; a lane cannot change it either.",
+		"local dispatch token, not the AIHub key",
+		"The harness's concise output rule applies to step, analysis and task inputs; do not override it in a lane.",
 	} {
 		if !strings.Contains(contract, want) {
-			t.Errorf("docs/reference/workflow-contract.md lacks %q", contract)
+			t.Errorf("docs/reference/workflow-contract.md lacks %q", want)
 		}
 	}
 

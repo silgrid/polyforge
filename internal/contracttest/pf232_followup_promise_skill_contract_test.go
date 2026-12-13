@@ -57,9 +57,9 @@ func pf232Section(flat, heading, nextPrefix string) string {
 	return rest
 }
 
-// TestPF232FollowupPromiseSkillContract pins the rule itself (AC1) and its
+// TestFollowupPromiseSkillContract pins the rule itself (AC1) and its
 // host neutrality and placement (AC3).
-func TestPF232FollowupPromiseSkillContract(t *testing.T) {
+func TestFollowupPromiseSkillContract(t *testing.T) {
 	skill := w68Flat(t, pf232Skill)
 	rules := pf232Section(skill, "### Rules for you (every harness)", " ## ")
 	if rules == "" {
@@ -149,10 +149,10 @@ func TestPF232FollowupPromiseSkillContract(t *testing.T) {
 	}
 }
 
-// TestPF232HumanDecisionsAndCrossReferences pins AC2: the "Human decisions"
+// TestHumanDecisionsAndCrossReferences pins AC2: the "Human decisions"
 // section no longer contradicts the new rule, and the three fragments point
 // at that same rule from the place a follow-up promise is made.
-func TestPF232HumanDecisionsAndCrossReferences(t *testing.T) {
+func TestHumanDecisionsAndCrossReferences(t *testing.T) {
 	skill := w68Flat(t, pf232Skill)
 
 	human := pf232Section(skill, "## Human decisions", " ## Session rules")

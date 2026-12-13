@@ -9,7 +9,7 @@
 # A change to this file is the only thing that rebuilds it.
 #
 # Go is pinned to an exact patch release. go.mod states only the language
-# version (`go 1.26`), while the dependency-audit gate (workflows/_shared/scripts/audit-deps,
+# version (`go 1.26`), while the dependency-audit gate (tools/audit-deps,
 # govulncheck) reports the standard-library vulnerabilities of the toolchain
 # that runs it: a stale patch pin turns the audit gate red (a 1.26.4 image
 # failed it on a fixed stdlib advisory, a 1.26.10 one on GO-2026-6859). Bump
@@ -28,7 +28,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 ENV LANG=C.UTF-8
 RUN apt-get update && apt-get install -y --no-install-recommends \
       bash binutils build-essential ca-certificates curl file git gh jq make \
-      procps psmisc python3 python3-pip rsync tmux unzip xz-utils \
+      procps psmisc python3 rsync tmux unzip xz-utils \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=go /usr/local/go/ /usr/local/go/
@@ -42,16 +42,10 @@ RUN ln -sf /usr/local/bin/node /usr/bin/node \
 ENV PATH=/usr/local/go/bin:/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # The audit gate's Go surface: govulncheck, built with the pinned toolchain
-# (the version workflows/_shared/scripts/audit-deps names in its install hint).
+# (the version tools/audit-deps names in its install hint).
 RUN GOBIN=/usr/local/bin GOPATH=/tmp/gopath GOCACHE=/tmp/gocache \
       go install golang.org/x/vuln/cmd/govulncheck@v1.10.0 \
  && rm -rf /tmp/gopath /tmp/gocache
-
-# mypy for the step scripts' type-check fast gate (.polyforge/verify-scope.conf):
-# the range the conf's host_requires= mypy line installs ("mypy>=1.20,<2");
-# this pin lies in it. The system python3 is
-# externally managed (PEP 668), and this image is single-purpose.
-RUN python3 -m pip install --break-system-packages --no-cache-dir mypy==1.20.2
 
 # pi for the subagent lifecycle tests (polyforge#200): the wrapper tests
 # and the production AC3 proof drive the REAL pi — the extension's
@@ -96,4 +90,4 @@ ENV GOPATH=/cache/go \
 RUN mkdir -p /cache && chmod 1777 /cache \
  && go version && node --version && npm --version && python3 --version \
  && git --version && tmux -V && govulncheck -version && gitleaks version \
- && python3 -m mypy --version && pi --version
+ && pi --version

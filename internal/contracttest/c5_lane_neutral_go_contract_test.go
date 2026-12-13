@@ -32,12 +32,12 @@ import (
 
 // c5IntegratRoots are the trees scanned, relative to the repository root.
 var c5IntegratRoots = []string{
-	"packages/pf-station/src",
-	"packages/pf-engine/src",
+	"apps/station/src",
+	"packages/session/src",
 	"packages/execution/src",
 	"packages/contract/src/contract/releasegate.ts",
 	"apps/pf/src",
-	"packages/pf-core/src",
+	"packages/workflow/src",
 	"packages/settings/src",
 	"packages/workspace/src",
 	"packages/kernel/src",
@@ -64,14 +64,11 @@ var c5IntegratAllowed = map[string][]c5Allowed{
 		{`export const BatchAttr = 'integration_batch'`, "the hub attrs key a batch's record lives under: the release gate reads the record by its data-format name (written by the batch lane's close), never by the lane"},
 		{`export const LandingRecordAttr = 'integration'`, "the hub attrs key a ticket's landing record lives under (written by the merge step's wrap-attrs): the release gate reads it by its data-format name to know the ticket landed"},
 	},
-	"packages/execution/src/runtime/scene/epicchildren.ts": {
-		{`const childWrapAttr = 'integration'`, "the hub attrs key a wrapped child's landing record lives under: the snapshot copies the record verbatim, so the key is the record's data-format name (written by the merge step's wrap-attrs), never the lane's"},
-	},
 }
 
 var c5Integrat = regexp.MustCompile(`(?i)integrat`)
 
-func TestC5GoCodeNamesNoIntegrateLane(t *testing.T) {
+func TestProductionCodeDoesNotSelectTheBatchLane(t *testing.T) {
 	root := v1Root(t)
 	used := map[string]bool{} // file + "\x00" + pattern → matched a line
 	var bad []string

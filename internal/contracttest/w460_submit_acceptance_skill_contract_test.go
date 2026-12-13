@@ -23,7 +23,7 @@ import (
 	"testing"
 )
 
-func TestW460SubmitAcceptanceSkillContract(t *testing.T) {
+func TestSubmitAcceptanceSkillContract(t *testing.T) {
 	root := v1Root(t)
 	read := func(rel string) string {
 		t.Helper()

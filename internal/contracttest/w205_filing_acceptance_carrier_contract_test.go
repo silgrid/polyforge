@@ -29,7 +29,7 @@ import (
 	"testing"
 )
 
-func TestW205FilingAcceptanceCarrierContract(t *testing.T) {
+func TestFilingAcceptanceCarrierContract(t *testing.T) {
 	root := v1Root(t)
 	cases := []struct {
 		rel  string
