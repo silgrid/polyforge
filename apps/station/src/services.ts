@@ -1,0 +1,53 @@
+import { createBus, topics } from '@polyforge/events';
+import { Slots, type Guard, type runTools } from '@polyforge/execution';
+import { createMailbox, type MailNetwork, type Project } from '@polyforge/messaging';
+import { sessions, type SessionOptions } from '@polyforge/session/service';
+import { defaultMaxConcurrentJobs } from '@polyforge/settings';
+import { errorText, PfError } from '@polyforge/kernel';
+import { bindEventSources } from './events.ts';
+
+export const owner = { kind: 'user' } as const;
+export interface Connected {
+  guard: Guard;
+  tools: ReturnType<typeof runTools>;
+  network(project: string): MailNetwork | undefined;
+  projectOf(session: string, machine?: string): string | undefined;
+  reconcile(): Promise<void>;
+  stop(): Promise<void>;
+}
+
+export function stationServices(options: SessionOptions, bus = createBus(), log = console.error, jobs = defaultMaxConcurrentJobs()) {
+  const hubs = new Map<string, Connected>();
+  const slots = new Slots({ job: jobs, task: jobs, heavy: 1 }, bus);
+  function hub(profile: string) {
+    const connected = hubs.get(profile);
+    if (!connected) throw new PfError('DAEMON-404', `No serving connection for ${profile}`);
+    return connected;
+  }
+  function projectOf(id: string, machine?: string): Project | undefined {
+    for (const [hub, connection] of hubs) {
+      const project = connection.projectOf(id, machine);
+      if (project) return { hub, project };
+    }
+  }
+  const service = sessions({ ...options, publish(topic, kind, data) {
+    bus.publish(topic, kind, data);
+    if (kind === 'session.row') return;
+    const id = topic.slice('session/'.length);
+    for (const [profile, { guard, tools }] of hubs) {
+      const run = guard.list().find(run => run.session === id);
+      if (!run) continue;
+      if (kind === 'step.ended') void tools.ended(id, String(data.cause ?? 'exit')).catch(error => log(errorText(error)));
+      else bus.publish(topics.run(profile, run.wi), kind, { ...data, wi: run.wi });
+      break;
+    }
+  } });
+  const mailbox = createMailbox({ state: options.state, bus, projectOf,
+    network: scope => hubs.get(scope.hub)?.network(scope.project), deliver: input => service.deliver(owner, input) });
+  const sources = bindEventSources(bus, { guard: profile => hub(profile).guard, slots, sessions: service, principal: owner });
+  async function reconcile() {
+    await Promise.all([...hubs.values()].map(connection => connection.reconcile().catch(error => log(errorText(error)))));
+  }
+  return { bus, sessions: service, slots, mailbox, hub, hubs, sources, reconcile, log };
+}
+export type StationServices = ReturnType<typeof stationServices>;

@@ -26,7 +26,8 @@ import {
 import { sessionImageRoute } from './faces/history-images.ts';
 import { forkSession, rewindSession } from '../../../packages/session/src/fork.ts';
 import { createHarnesses } from '../../../packages/session/src/harnesses.ts';
-import { SessionHost } from '../../../packages/session/src/host.ts';
+import { stationServices } from './services.ts';
+import type { EngineLaunch, EngineOptions } from './engine/index.ts';
 import { createHostAihub } from '@polyforge/hub/host';
 import { PfError } from '@polyforge/kernel';
 import { compressedJson, HttpError, json, readJson, refused, requestAborted } from './http.ts';
@@ -44,7 +45,7 @@ import { polyforgeDataRoot } from '../../../packages/session/src/pi-extensions/c
 import type { Bus } from '@polyforge/events';
 import { createEventStreams } from './event-stream.ts';
 import { serveApp } from './static.ts';
-import { isHarness, maxSessionTitle, SessionStore, validId, validTitle } from '../../../packages/session/src/store.ts';
+import { isHarness, maxSessionTitle, validId, validTitle } from '../../../packages/session/src/store.ts';
 import type { Harness, Session } from '../../../packages/session/src/store.ts';
 import { createWorkflows } from './workflows.ts';
 import { butlerPf, createButler, installedButlerFiles } from '@polyforge/execution';
@@ -78,7 +79,8 @@ function writeRoute(path: string): string {
 }
 
 export function createStation(config: Config, nativeAdapters: Record<Harness, Adapter>, harnesses = createHarnesses(config),
-  bus?: Bus, resourceRoots?: { cgroup: string; proc: string }, extra?: ReturnType<typeof scenario>) {
+  bus?: Bus, resourceRoots?: { cgroup: string; proc: string }, extra?: ReturnType<typeof scenario>,
+  runtime?: { launch?: EngineLaunch; log: EngineOptions['log'] }) {
   const rows = extra ? [...pageRows, ...extra.operations.filter(row => row.face === 'http')] : pageRows;
   const startedAt = Date.now();
   const { state, workspace, web } = config;
@@ -185,8 +187,18 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const settings = createSettingsService({ pf, cwd: workspace, state,
     selectPi: () => executable('pi'), catalogClaude: cwd => adapters.claude.catalog?.(cwd), piConnectionNames,
     engineIssue: config.engineDown, skillIssue: async () => skillIssue(await sessionSkills, home), onCellsChanged: () => workspaces.invalidate() });
-  const store = new SessionStore(state);
-  const hosts = new Map<string, SessionHost>();
+  const launch = runtime?.launch;
+  const services = stationServices({ state, workspace, adapters,
+    limits: { stallWindowMs: launch?.stallWindowMs || undefined, stepTimeoutMs: launch?.stepTimeoutMs || undefined },
+    workspaceFor(session) {
+      const refusal = fileReadOnly(session.cwd);
+      if (refusal) throw new HttpError(409, refusal, { accepted: false });
+      return writeRoot(session.cwd);
+    },
+    onKilled: () => void hostMemory.check().catch(() => undefined),
+    onBackground: (session, task) => events.broadcast({ type: 'background', session: session.id, task }),
+  }, bus, runtime?.log, launch?.maxConcurrentJobs || undefined);
+  const { store, hosts, hostFor } = services.sessions;
   // A settings write can change any session's catalog; the next read of each is fresh.
   const catalogsChanged = <T>(result: T): T => {
     for (const host of hosts.values()) host.forgetCatalog();
@@ -194,7 +206,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   };
   // An install or update ends after its request: the catalogs change with the harness binary.
   harnesses.onSettled(() => catalogsChanged(undefined));
-  const events = createEventStreams({ bus, active: token => auth.active(token), session: id => store.sessions.get(id),
+  const events = createEventStreams({ bus: services.bus, active: token => auth.active(token), session: id => store.sessions.get(id),
     host: session => hostFor(session), shells: workspaceShell,
     backgrounds: () => [...hosts].flatMap(([session, host]) => host.backgroundTasks().map(task => ({ session, task }))) });
   // 主机页「工作流」(workflows.ts): lanes, drafts, saving to the installed lanes; a draft's workflow-author session is a Pi session with only
@@ -330,23 +342,6 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     }
     maintenance = { owner: token, expiresAt: performance.now() + maintenanceLeaseMs };
     return json(res, 200, { maintenance: true });
-  }
-
-  function hostFor(session: Session): SessionHost {
-    let host = hosts.get(session.id);
-    if (!host) {
-      // A runtime killed by SIGKILL reads the OOM count at once: an OOM kill reaches the pages without the poll's wait.
-      // A butler session's pf runs as the butler (PF_ACTOR: pf refuses it the admin verbs) on its project's Cell.
-      const env = session.kind === 'butler' && session.butler ? { PF_ACTOR: 'butler', PF_PROFILE: session.butler.cell } : undefined;
-      host = new SessionHost(store, session, session.kind === 'workflow-author' ? authorAdapter : adapters[session.harness], () => {
-        const refusal = fileReadOnly(session.cwd);
-        if (refusal) throw new HttpError(409, refusal, { accepted: false });
-        return writeRoot(session.cwd);
-      },
-        () => void hostMemory.check().catch(() => undefined), task => events.broadcast({ type: 'background', session: session.id, task }), env);
-      hosts.set(session.id, host);
-    }
-    return host;
   }
 
   function authorizeRequest(token: string): void {
@@ -1326,5 +1321,5 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
 
   void butler.reconcile();
   const operations = mountedPages(pages, previewPages, onUpgrade, rows);
-  return { server, previewServer, close, origins, operations };
+  return { server, previewServer, close, origins, operations, services };
 }
