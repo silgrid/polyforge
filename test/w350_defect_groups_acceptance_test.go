@@ -1,4 +1,4 @@
-// carries: internal/polyforge/cellcfg/*, internal/polyforge/cli/*, internal/polyforge/daemon/*
+// carries: packages/hub/src/cells/*, packages/hub/src/engine/*, apps/pf/src/verbs/config/*, apps/pf/src/verbs/exec/*, apps/station/src/engine/*, packages/execution/src/guard/*
 package test
 
 // w350_defect_groups_acceptance_test.go: red-first end-to-end acceptance for,
@@ -203,13 +203,17 @@ func TestReloadedCellLimitGovernsAdmission(t *testing.T) {
 	w348WriteCellWithModel(t, h, "beta", beta.url, beta.adminKey, 2, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
 	w348LaunchWithPlans(t, h, plans, alpha.workflowsPath(), 30*time.Second)
 	for i := 0; i < 7; i++ {
-		wi := alpha.newWI(t, fmt.Sprintf("w350 cell limit %d", i), w348LongPlan(30000), nil)
+		wi := w348SessionWI(t, alpha, fmt.Sprintf("w350 cell limit %d", i), w348LongPlan(30000))
 		if out, code := h.pf("", "--profile", "alpha", "submit", wi); code != 0 {
 			t.Fatalf("submit job %d: exit %d (%q)", i, code, out)
 		}
 	}
 	waitUntil(t, 30*time.Second, "alpha never reached its configured limit 4", func() bool {
-		return w350QueueRunning(t, h, "alpha") == 4
+		running := w350QueueRunning(t, h, "alpha")
+		if running > 4 {
+			t.Fatalf("alpha admitted %d jobs before the reload, limit 4", running)
+		}
+		return running == 4
 	})
 	if out, code := h.pf("", "--profile", "alpha", "config", "set", "cell_max_concurrent_jobs", "7"); code != 0 {
 		t.Fatalf("formal config writer: exit %d (%q)", code, out)
@@ -231,7 +235,7 @@ func TestReloadedCellLimitGovernsAdmission(t *testing.T) {
 	// Two more jobs queue above the limit; lowering it stops new starts but
 	// kills none of the seven already running.
 	for i := 7; i < 9; i++ {
-		wi := alpha.newWI(t, fmt.Sprintf("w350 cell limit %d", i), w348LongPlan(30000), nil)
+		wi := w348SessionWI(t, alpha, fmt.Sprintf("w350 cell limit %d", i), w348LongPlan(30000))
 		if out, code := h.pf("", "--profile", "alpha", "submit", wi); code != 0 {
 			t.Fatalf("submit queued job %d: exit %d (%q)", i, code, out)
 		}
@@ -289,7 +293,7 @@ func TestDisabledCellRefusesResume(t *testing.T) {
 	alpha := newV1Install(t)
 	plans := t.TempDir()
 	def.planDir, alpha.planDir = plans, plans
-	wi := alpha.newWI(t, "w350 disabled resume", w348LongPlan(30000), nil)
+	wi := w348SessionWI(t, alpha, "w350 disabled resume", w348LongPlan(30000))
 	wsAlpha := t.TempDir()
 	w348WorkspaceYAML(t, wsAlpha, "e2e")
 	h := w348NewHost(t)
@@ -374,7 +378,7 @@ func TestDisabledCellRefusesAnswer(t *testing.T) {
 	alpha := newV1Install(t)
 	plans := t.TempDir()
 	def.planDir, alpha.planDir = plans, plans
-	wi := alpha.newWI(t, "w350 disabled answer", w348HeldPlan(t.TempDir()), nil)
+	wi := w348SessionWI(t, alpha, "w350 disabled answer", w348HeldPlan(t.TempDir()))
 	wsAlpha := t.TempDir()
 	w348WorkspaceYAML(t, wsAlpha, "e2e")
 	h := w348NewHost(t)
