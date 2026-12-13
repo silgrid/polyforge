@@ -154,7 +154,7 @@ test('the workspace search finds a relative path in the other registered workspa
   assert.deepEqual(await searchWorkspaces(workspace, places, query('routing_host.rs'), cwd), { path: 'routing_host.rs', matches: [], truncated: false });
   // Relative paths are names the file routes take: no climbing out, no absolute form of them.
   for (const path of ['../gmi-ws/x.rs', 'a//b', 'src/', '']) {
-    await assert.rejects(searchWorkspaces(workspace, places, query(path), cwd), { status: 400 }, JSON.stringify(path));
+    await assert.rejects(searchWorkspaces(workspace, places, query(path), cwd), { httpStatus: 400 }, JSON.stringify(path));
   }
 });
 
@@ -337,7 +337,7 @@ test('the index lists the files below the working directory, shallow ones first,
   assert.deepEqual(await indexSessionFiles(workspace, cwd, '', { files: 2, scanned: 1000 }),
     { files: ['README.md', root ? 'locked/hidden.txt' : 'src/app.ts'], truncated: true });
   assert.equal((await indexSessionFiles(workspace, cwd, '', { files: 100, scanned: 3 })).truncated, true);
-  await assert.rejects(indexSessionFiles(workspace, cwd, '?path=src'), { status: 400 });
+  await assert.rejects(indexSessionFiles(workspace, cwd, '?path=src'), { httpStatus: 400 });
 });
 
 // SLASHFIX: in a git repository the index lists what git does (tracked, and untracked but not ignored), each file still

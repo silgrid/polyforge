@@ -1,3 +1,4 @@
+import type { Principal } from '@polyforge/contract';
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
@@ -215,6 +216,7 @@ async function inSessionDirectory<T>(workspace: string, cwd: string, segments: s
   } catch (error) {
     if (error instanceof PfError) throw error;
     const code = (error as NodeJS.ErrnoException).code;
+    if (!code) throw error;
     if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'ELOOP') throw notFound();
     if (code === 'EACCES' || code === 'EPERM') throw failure(403, 'Cannot access session file path.');
     throw failure(500, 'Could not read session files.');
@@ -498,7 +500,7 @@ function byteRange(header: string | undefined, size: number) {
   return start < size ? { start, end: Math.min(last, size - 1) } : 'unsatisfiable' as const;
 }
 
-async function download(_principal: unknown, input: Download, signal: AbortSignal) {
+async function download(_principal: Principal, input: Download, signal: AbortSignal) {
   const { workspace, cwd, verify } = input;
   const path = requestPath(input.query, true);
   const segments = path.split('/');
@@ -740,21 +742,22 @@ async function changeSessionEntry(workspace: string, cwd: string, request: Entry
 
 export const files = {
   download,
-  async save(_principal: unknown, { workspace, cwd, query, text, match, verify }: Checked & { text: Buffer; match: string }, signal: AbortSignal) {
+  async save(_principal: Principal, { workspace, cwd, query, text, match, verify }: Checked & { text: Buffer; match: string }, signal: AbortSignal) {
     if (text.length > maxEditBytes) throw failure(413, 'Editing is limited to 256 KiB.');
     if (textOf(text) === undefined) throw failure(415, 'The new text must be UTF-8 without control characters.');
     signal.throwIfAborted();
     verify();
     return writeSessionText(workspace, cwd, query, match, text, verify);
   },
-  async entry(_principal: unknown, input: Checked & { op: EntryRequest['op']; body?: Record<string, unknown> }, signal: AbortSignal) {
+  async entry(_principal: Principal, input: Checked & { op: EntryRequest['op']; body?: Record<string, unknown> }, signal: AbortSignal) {
     const request = parseEntryRequest(input.op, input.query, input.body);
     signal.throwIfAborted();
     try {
       return await changeSessionEntry(input.workspace, input.cwd, request, input.verify);
     } catch (error) {
       if (error instanceof PfError) throw error;
-      const code = (error as NodeJS.ErrnoException).code ?? '';
+      const code = (error as NodeJS.ErrnoException).code;
+      if (!code) throw error;
       if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'ELOOP') throw notFound();
       if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') throw failure(403, '主机没有权限修改这个位置。');
       if (code === 'ENAMETOOLONG') throw failure(400, '名称太长。');

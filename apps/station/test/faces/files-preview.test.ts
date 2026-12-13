@@ -22,6 +22,7 @@ import { parseListeners } from '@polyforge/files';
 import { createPreview } from '../../src/faces/files.ts';
 import { createStation } from '../../src/station.ts';
 import { later, stop } from '../fixtures/teardown.ts';
+import { listener, useTable } from './files-listeners.ts';
 import { openWebSocket } from './files-preview-ws.ts';
 
 const T = { timeout: 30_000 };
@@ -29,7 +30,7 @@ const password = 'preview-fixture';
 const primary = 'http://127.0.0.1:30143';
 const host = '127.0.0.1:30143';
 const adapter: Adapter = { available: async () => true, async start() { throw new Error('No agent in these tests.'); } };
-const upstreamScript = fileURLToPath(new URL('./files-preview-upstream.mjs', import.meta.url));
+const upstreamScript = fileURLToPath(new URL('./preview-upstream.mjs', import.meta.url));
 
 type Reply = { status: number; statusMessage: string; headers: IncomingHttpHeaders; body: Buffer; text: string };
 
@@ -65,6 +66,7 @@ async function upstream(t: TestContext, cwd: string, address = '127.0.0.1') {
     });
     child.once('exit', code => reject(new Error(`the upstream exited ${code}: ${said}`)));
   });
+  await listener(port, cwd, [upstreamScript, address], address);
   return { port, child };
 }
 
@@ -84,11 +86,13 @@ async function station(t: TestContext) {
   await mkdir(workspace);
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: primary, PF_STATION_PORT: '30142',
     PF_STATION_STATE: join(root, 'state'), PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf') });
+  useTable(root, t);
   const served = createStation(config, { pi: adapter, claude: adapter });
   served.server.listen(0, '127.0.0.1');
   later(t, () => served.close());
   await once(served.server, 'listening');
   const { port } = served.server.address() as AddressInfo;
+  await listener(port);
   const login = await send(port, 'POST', '/api/web-auth', { host, 'content-type': 'application/json' }, JSON.stringify({ password }));
   assert.equal(login.status, 200, login.text);
   const cookie = String(login.headers['set-cookie']).split(';', 1)[0];

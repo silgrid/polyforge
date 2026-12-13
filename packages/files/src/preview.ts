@@ -1,3 +1,4 @@
+import type { Principal } from '@polyforge/contract';
 import { readdir, readFile, readlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, relative, sep } from 'node:path';
@@ -183,8 +184,7 @@ export function createPreview({ denied, previewOf = () => undefined, workspace, 
     return named.length > maxPlace ? `…/${named.split(sep).slice(-3).join('/')}` : named;
   }
 
-
-  async function list(_principal: unknown, input: { origin: URL; query: string }, signal: AbortSignal) {
+  async function list(_principal: Principal, input: { origin: URL; query: string }, signal: AbortSignal) {
     if (input.query) throw failure(400, '预览端口列表不接受查询参数。');
     const listed = await ports();
     signal.throwIfAborted();

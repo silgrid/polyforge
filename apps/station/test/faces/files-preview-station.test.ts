@@ -16,13 +16,14 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { later, stop } from '../fixtures/teardown.ts';
+import { listener } from './files-listeners.ts';
 import { openWebSocket } from './files-preview-ws.ts';
 
 const T = { timeout: 120_000 };
 const service = fileURLToPath(new URL('../..', import.meta.url));
 const workflows = fileURLToPath(new URL('../../../../workflows', import.meta.url));
 const vite = fileURLToPath(new URL('../../../../node_modules/vite/bin/vite.js', import.meta.url));
-const upstreamScript = fileURLToPath(new URL('./files-preview-upstream.mjs', import.meta.url));
+const upstreamScript = fileURLToPath(new URL('./preview-upstream.mjs', import.meta.url));
 const password = 'fixture preview password';
 const PATH = process.env.PATH ?? '/usr/bin:/bin';
 
@@ -71,10 +72,10 @@ test('a WebSocket server and Vite in the host open through the real station\'s /
   const port = await freePort();
   const host = `127.0.0.1:${port}`;
   const origin = `http://${host}`;
-  await start(t, ['--conditions=source', '--disable-warning=ExperimentalWarning', join(service, 'src/src.ts'),
+  await start(t, ['--import', new URL('./files-listeners.ts', import.meta.url).href, '--conditions=source', '--disable-warning=ExperimentalWarning', join(service, 'src/src.ts'),
     '--config', config, '--data-dir', data, '--workflows-dir', workflows, '--server', 'http://127.0.0.1:9', '--api-key', 'k-preview',
     '--machine-id', 'm-preview', '--pi-bin', '/nonexistent/pi', '--claude-bin', '/nonexistent/claude', '--heartbeat-every', '0'], dir, {
-    HOME: home, XDG_CONFIG_HOME: join(home, '.config'), POLYFORGE_DATA_DIR: data, PF_DAEMON_SOCKET: join(dir, 'station.sock'), PATH,
+    PREVIEW_TEST_ROOT: dir, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), POLYFORGE_DATA_DIR: data, PF_DAEMON_SOCKET: join(dir, 'station.sock'), PATH,
     PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_PORT: String(port), PF_STATION_STATE: join(dir, 'state'),
     PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(dir, 'absent-pf'),
   }, /Workstation listening/);
@@ -85,6 +86,7 @@ test('a WebSocket server and Vite in the host open through the real station\'s /
   // A small server with a WebSocket: its page, and messages both ways.
   const ws = await start(t, [upstreamScript], join(workspace, 'demo', 'ws'), { PATH }, /listening (\d+)/);
   const wsPort = Number(ws.match[1]);
+  await listener(wsPort, join(workspace, 'demo', 'ws'), [upstreamScript], '127.0.0.1', dir);
   const page = await fetch(`${origin}/preview/${wsPort}/`, { headers: { cookie } });
   assert.equal(page.status, 200);
   assert.equal(await page.text(), `<p>upstream GET /preview/${wsPort}/</p>`);
@@ -99,8 +101,9 @@ test('a WebSocket server and Vite in the host open through the real station\'s /
   await writeFile(join(app, 'index.html'), '<!doctype html><html><body><p id="app">preview fixture</p><script type="module" src="./main.js"></script></body></html>\n');
   await writeFile(join(app, 'main.js'), 'document.querySelector("#app").textContent = "loaded";\n');
   const vitePort = await freePort();
-  await start(t, [vite, '--base', `/preview/${vitePort}/`, '--port', String(vitePort), '--strictPort', '--host', '127.0.0.1', '--clearScreen', 'false'],
-    app, { PATH, HOME: home }, /ready in/);
+  const viteArgs = [vite, '--base', `/preview/${vitePort}/`, '--port', String(vitePort), '--strictPort', '--host', '127.0.0.1', '--clearScreen', 'false'];
+  await start(t, viteArgs, app, { PATH, HOME: home }, /ready in/);
+  await listener(vitePort, app, viteArgs, '127.0.0.1', dir);
   const index = await fetch(`${origin}/preview/${vitePort}/`, { headers: { cookie } });
   assert.equal(index.status, 200);
   const html = await index.text();

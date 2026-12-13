@@ -105,8 +105,9 @@ export async function storeUpload(workspace: string, cwd: string, name: string, 
     }
     throw failure(409, 'Could not allocate a unique attachment path.');
   } catch (error) {
-    if (error instanceof PfError) throw error;
-    if (['ENOENT', 'ENOTDIR', 'ELOOP'].includes(code(error) ?? '')) throw changed();
+    const reason = code(error);
+    if (error instanceof PfError || !reason) throw error;
+    if (['ENOENT', 'ENOTDIR', 'ELOOP'].includes(reason)) throw changed();
     throw failure(500, 'Could not store attachment.');
   }
 }

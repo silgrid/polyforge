@@ -21,6 +21,7 @@ import { readConfig } from '@polyforge/settings/service';
 import { createOrigins } from '../../../../packages/identity/index.ts';
 import { createStation } from '../../src/station.ts';
 import { later, stop } from '../fixtures/teardown.ts';
+import { listener, useTable } from './files-listeners.ts';
 import { openWebSocket } from './files-preview-ws.ts';
 
 const T = { timeout: 30_000 };
@@ -31,7 +32,7 @@ const preview = 'http://127.0.0.1:30144';
 const previewHost = '127.0.0.1:30144';
 const tailnet = 'polyforge.tail1234.ts.net';
 const adapter: Adapter = { available: async () => true, async start() { throw new Error('No agent in these tests.'); } };
-const upstreamScript = fileURLToPath(new URL('./files-preview-upstream.mjs', import.meta.url));
+const upstreamScript = fileURLToPath(new URL('./preview-upstream.mjs', import.meta.url));
 
 type Reply = { status: number; headers: IncomingHttpHeaders; text: string };
 
@@ -57,7 +58,7 @@ async function upstream(t: TestContext, cwd: string) {
   const child = spawn(process.execPath, [upstreamScript], { cwd, env: { PATH: process.env.PATH ?? '/usr/bin:/bin' }, stdio: ['ignore', 'pipe', 'pipe'] });
   later(t, () => stop(child));
   let said = '';
-  return new Promise<number>((resolve, reject) => {
+  const port = await new Promise<number>((resolve, reject) => {
     child.stdout.on('data', chunk => {
       said += chunk;
       const match = /listening (\d+)/.exec(said);
@@ -65,6 +66,8 @@ async function upstream(t: TestContext, cwd: string) {
     });
     child.once('exit', code => reject(new Error(`the upstream exited ${code}: ${said}`)));
   });
+  await listener(port, cwd, [upstreamScript]);
+  return port;
 }
 
 async function station(t: TestContext, env: Record<string, string> = { PF_STATION_PREVIEW_ORIGIN: preview }) {
@@ -77,6 +80,7 @@ async function station(t: TestContext, env: Record<string, string> = { PF_STATIO
   await writeFile(join(web, 'index.html'), '<!doctype html><title>page</title>');
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: primary, PF_STATION_PORT: '30142',
     PF_STATION_STATE: join(root, 'state'), PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf'), PF_STATION_WEB: web, ...env });
+  useTable(root, t);
   const served = createStation(config, { pi: adapter, claude: adapter });
   served.server.listen(0, '127.0.0.1');
   later(t, () => served.close());
