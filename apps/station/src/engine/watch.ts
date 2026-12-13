@@ -1,12 +1,31 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, join, normalize } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { api, protocol } from '@polyforge/contract/host';
 import type { Guard } from '@polyforge/execution';
 import type { AihubClient } from '@polyforge/hub';
-import { errorText, PfError } from '@polyforge/kernel';
+import { errorText, PfError, write } from '@polyforge/kernel';
 import type { Sessions } from '@polyforge/session/service';
 import { owner } from '../services.ts';
+
+// Keep the last event outside the capsule: watch must still answer after quarantine.
+export function releaseEvents(dataDir: string) {
+  const path = (wi: string) => join(dataDir, 'events', `${encodeURIComponent(wi)}.release.json`);
+  return {
+    record(wi: string, last: number, missing: boolean) {
+      const kind = missing ? 'work_item_gone' : 'session_released';
+      const event = { at: new Date().toISOString(), kind, work_item: wi, seq: last + 1 };
+      write(path(wi), Buffer.from(JSON.stringify(event)), 0o600);
+    },
+    snapshot(wi: string, after = 0): protocol.WatchSnapshot {
+      const file = path(wi);
+      if (!existsSync(file)) return { work_item: wi, known: false, events: [], last_seq: 0 };
+      const event = JSON.parse(readFileSync(file, 'utf8'));
+      return { work_item: wi, known: true, events: event.seq > after ? [event] : [], last_seq: event.seq };
+    },
+  };
+}
 
 export function snapshot(guard: Guard, wi: string, since = 0): protocol.WatchSnapshot {
   const run = guard.get(wi);
