@@ -6,7 +6,7 @@
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { defaultMaxConcurrentJobs, type Config, type Plan } from '../../../settings/src/index.ts';
-import { DefaultProfile } from '../config/cellcfg.ts';
+import { DefaultProfile } from '@polyforge/settings';
 import { assembleHubIdentity } from '../cells/index.ts';
 
 /** The execution-disabled reason a Cell reports when it maps no workspace. */

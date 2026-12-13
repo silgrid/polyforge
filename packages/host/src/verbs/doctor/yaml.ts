@@ -2,9 +2,9 @@ import { statSync } from 'node:fs';
 import { DefaultTierName, isPlaceholder, PlaceholderPrefix, type Catalog } from '@polyforge/settings';
 import { parseCandidate } from '@polyforge/contract/host';
 import {
-  FileName, loadWorkspaceYAML, pathFor, projectKeys, staleKeys, StaleKeyHint, type Plan, type WorkspaceConfig,
+  FileName, loadWorkspaceYAML, pathFor, projectKeys, staleKeys, StaleKeyHint, type WorkspaceConfig,
 } from '@polyforge/workspace';
-import { resolvePath } from '@polyforge/hub';
+import { resolvePath, type Plan } from '@polyforge/settings';
 import { compareNames } from './gofs.ts';
 import { capRows, type Row } from './report.ts';
 import type { DoctorPorts } from './ladder.ts';

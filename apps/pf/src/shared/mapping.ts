@@ -3,9 +3,9 @@
 // config_yaml_edit.go dirProjects): `pf config set steps.…` judges an
 // unmapped step project by it, `pf doctor`'s workspace yaml rows walk it.
 
-import { resolvePath } from '@polyforge/hub';
+import { resolvePath } from '@polyforge/settings';
 import { type HostSet } from '../../../../packages/settings/src/index.ts';
-import { type Plan } from '../../../../packages/workspace/src/index.ts';
+import { type Plan } from '@polyforge/settings';
 
 /** Go dirProjects: per mapped workspace directory (symlinks resolved), every project some Cell of the set maps there — the Host file's and every valid named Cell's. */
 export function dirProjects(set: HostSet): Map<string, string[]> {

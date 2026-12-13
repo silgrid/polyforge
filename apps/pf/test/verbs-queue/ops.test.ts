@@ -7,7 +7,7 @@ import { workCalls } from '../../src/shared/work.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AihubClient, type HubAnswer, type HubExchange } from '@polyforge/hub';
-import { Plan } from '../../../../packages/workspace/src/index.ts';
+import { Plan } from '@polyforge/settings';
 import { asPfError } from '@polyforge/kernel';
 import type { EngineRequest, EngineResponse, OpContext } from '../../src/kernel/op.ts';
 import { decodeMemoryMeta, memoryJSONWithContent, queueItems } from '../../src/verbs/queue/index.ts';

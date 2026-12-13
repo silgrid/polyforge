@@ -23,16 +23,15 @@ import { byteText, pathBytes, codeOf, fileError } from '@polyforge/kernel';
 
 import { readFileSync } from 'node:fs';
 import {
-  DefaultKey, write, writeHooked, readMode, WrappedError, parseSectionHeader, parseTableHeader, stripTOMLComment,
+  DefaultKey, writeHooked, readMode, WrappedError, parseSectionHeader, parseTableHeader, stripTOMLComment,
   arrayClosed, isBareName, StepTiersSection, withWriteLock,
 } from '@polyforge/kernel';
 import * as crashpoint from '@polyforge/kernel';
 import { normalizeCandidateList } from './tables.ts';
 import { RetiredModelSourceReason, type ConfigKey } from './keys.ts';
-import { defaultMemoryPolicy, type PolicyEntry } from '@polyforge/memory';
+import { defaultMemoryPolicy, type PolicyEntry } from '@polyforge/contract/host';
 import { mappingWriteConflict, parseConfigText, projectTakenError, validateConfigForDaemon, type Config } from './load.ts';
-import type { Plan } from '@polyforge/workspace';
-import { pathFor, loadWorkspaceYAMLBytes } from '@polyforge/workspace';
+import type { Plan } from './mapping.ts';
 
 /** The mutable line view of one file. */
 export class ConfigLines {
@@ -571,17 +570,7 @@ const chains = new Map<string, Promise<unknown>>();
  * (writelock.ts withWriteLock, F16), so two read-modify-writes of one file
  * never interleave — inside one process or across the CLI and the station.
  */
-export function withConfigWriter<T>(path: string, fn: () => T | Promise<T>): Promise<T> {
-  return serialized(path, fn, 'config');
-}
-
-/**
- * The writer section of path: after the earlier writers of path in this
- * process, under its cross-process lock. A failure to take the lock is Go's
- * `<scope>: lock <path>: <err>` (scope "config" for a cli.toml, "workspace"
- * for a yaml); fn's own throw passes unchanged.
- */
-function serialized<T>(path: string, fn: () => T | Promise<T>, scope: string): Promise<T> {
+export function withConfigWriter<T>(path: string, fn: () => T | Promise<T>, scope: 'config' | 'workspace' = 'config'): Promise<T> {
   const locked = async (): Promise<T> => {
     let entered = false;
     try {
@@ -647,42 +636,6 @@ export function editConfigFile(
     }
     return finalCfg;
   });
-}
-
-/**
- * editWorkspaceYAMLFile: the locked section of a workspace `.polyforge.yaml`
- * write (Go: config_yaml_edit.go runWorkspaceWrite, from lockConfigFile to
- * atomicfile.Write) — under the cross-process writer lock of the yaml
- * (writelock.ts: `.polyforge.wlock` beside it), re-read the file, run check
- * on the current text (the CLI's --expect-hash and its absent-yaml rule),
- * apply the edit, judge the result with the one strict workspace loader
- * and land it atomically (an existing file keeps its mode, a new one is
- * 0o644). A refusal writes nothing. ws is the mapped workspace root.
- */
-export function editWorkspaceYAMLFile(
-  ws: string,
-  apply: (text: string) => string,
-  opts: { check?: (current: string, exists: boolean) => void } = {},
-): Promise<void> {
-  const path = pathFor(ws);
-  return serialized(path, () => {
-    let text = '';
-    let exists = true;
-    try {
-      text = byteText(readFileSync(pathBytes(path)));
-    } catch (err) {
-      if (codeOf(err) !== 'ENOENT') throw new Error(`workspace ${path}: ${fileError('open', path, err).message}`);
-      exists = false;
-    }
-    opts.check?.(text, exists);
-    const final = apply(text);
-    loadWorkspaceYAMLBytes(final, path);
-    try {
-      write(path, Buffer.from(pathBytes(final)), readMode(path) ?? 0o644);
-    } catch (err) {
-      throw new Error(`workspace: write ${path}: ${(err as Error).message}`);
-    }
-  }, 'workspace');
 }
 
 /**

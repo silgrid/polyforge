@@ -4,7 +4,7 @@
 
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { DefaultProfile, normalizeServer } from '../config/cellcfg.ts';
+import { DefaultProfile, normalizeServer } from '@polyforge/settings';
 import type { HubCore } from './core.ts';
 import { adoptFileKey } from './drain.ts';
 import { IdentityFile, identityMismatch, readEffective, readIdentity, removeEffective, resolveDaemonID, writeEffective, writeIdentity } from './files.ts';

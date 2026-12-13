@@ -11,7 +11,7 @@
 // on the Cell's own client inside the station.
 
 import type { EngineResponse } from '@polyforge/contract/host';
-import { DefaultProfile } from '../config/cellcfg.ts';
+import { DefaultProfile } from '@polyforge/settings';
 import { cli, go, marshal, decode, ERROR_CODES, trimSpace, type GoType } from '@polyforge/contract/host';
 import { PfError, errorText } from '@polyforge/kernel';
 import { answerJSON, type RouteHandler, type RouteRequest } from '@polyforge/contract/host';

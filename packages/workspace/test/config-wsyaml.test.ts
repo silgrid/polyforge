@@ -8,13 +8,14 @@
 
 import { DefaultKey } from '@polyforge/kernel';
 import { tempDir } from './temporary.ts';
+import { TaskKey } from '@polyforge/settings';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { LaneHeader } from '@polyforge/contract';
 import {
-  AttrsRemovedHint, FileName, IntegrateRemovedHint, TaskKey, WorkspaceError, loadWorkspaceYAML, projectKeys, staleKeys,
+  AttrsRemovedHint, FileName, IntegrateRemovedHint, WorkspaceError, loadWorkspaceYAML, projectKeys, staleKeys,
   type WorkspaceConfig,
 } from '../src/config/wsyaml.ts';
 

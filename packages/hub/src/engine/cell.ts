@@ -3,7 +3,7 @@ import type { Hub } from '@polyforge/contract/host';
 import { PfError, errorText } from '@polyforge/kernel';
 import type { Config, Plan } from '@polyforge/settings';
 import { AihubClient, type HubTransport } from '../aihub/index.ts';
-import { DefaultProfile, normalizeServer } from '../config/cellcfg.ts';
+import { DefaultProfile, normalizeServer } from '@polyforge/settings';
 import { LiveState } from '../config/liveconfig.ts';
 import {
   HubCore, HostCapabilities, executionDisabled, heartbeatLoop, initialFace, loadOrCreateMachineKey,

@@ -1,22 +1,23 @@
-import { spawn } from 'node:child_process';
 import { constants } from 'node:fs';
 import { access, lstat, open, realpath, stat } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, hostResources } from './config/index.ts';
+import { defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, hostResources } from '@polyforge/settings';
+import { readPi } from '@polyforge/settings/service';
 import { hubNamePattern as profilePattern, nameProviders, object as record, readCandidate, type Catalog } from '@polyforge/contract';
-import { piCatalog } from '../../session/src/adapters/pi-options.ts';
-import { versionJSON } from '../../../apps/pf/src/kernel/index.ts';
-import { hubAdd, hubRemove, hubRotateKey, hubSetServer } from '../../../apps/pf/src/verbs/config/index.ts';
-import { workflow } from '@polyforge/workflow';
+import { piCatalog } from '@polyforge/session';
+import { versionJSON } from '../../../pf/src/kernel/index.ts';
+import { hubAdd, hubRemove, hubRotateKey, hubSetServer } from '../../../pf/src/verbs/config/index.ts';
+import { cwdWorkspace } from '../../../pf/src/verbs/workflows/common.ts';
+import { inspectLanes } from '../../../pf/src/shared/lanes.ts';
 import { loadWorkspaceYAML } from '@polyforge/workspace';
 import { hubRows, count, fileHash, readHubConfig, readHostConfig, readRegistry, registryTimeoutMs, serverUrl, writeConfig } from '@polyforge/hub/host';
 import { engineTextPrefix } from '@polyforge/execution';
 import { defaultHubFacts, defaultHubIdentity, readBuiltinRecord } from '@polyforge/hub/host';
-import { HttpError } from '../../../apps/station/src/http.ts';
-import type { Data } from '../../../apps/station/src/http.ts';
+import { HttpError } from '../http.ts';
+import type { Data } from '../http.ts';
 import { failureReport, jsonOf, pfEnv, PfRefusal, pfStatus, readFailure, settled, wire } from '@polyforge/contract/host';
 import type { Pf } from '@polyforge/contract/host';
 
@@ -279,56 +280,6 @@ function modelReferencesFrom(tierDoc: ReturnType<typeof record>, workflowDoc: Re
   }));
 }
 
-// Queries only the native Pi catalog and startup state. This probe does not
-// load project extensions, create a session, send a prompt or test providers.
-export function readPi(cwd: string, piBin: string | undefined) {
-  if (!piBin) return Promise.resolve(undefined);
-  return new Promise<{ models: unknown; state: unknown } | undefined>(resolveResult => {
-    const env = { ...process.env };
-    delete env.PF_STATION_PASSWORD;
-    delete env.PI_WEB_PASSWORD;
-    const child = spawn(piBin, ['--mode', 'rpc', '--no-session', '--offline', '--no-extensions',
-      '--no-approve', '--no-mcp', '--no-skills', '--no-prompt-templates', '--no-tools'], { cwd, env, windowsHide: true });
-    let remaining = maxBytes;
-    let pending = '';
-    const data = new Map<string, unknown>();
-    let done = false;
-    const finish = (result?: { models: unknown; state: unknown }) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      child.kill('SIGKILL');
-      resolveResult(result);
-    };
-    const timer = setTimeout(finish, 5000);
-    child.on('error', () => finish());
-    child.on('close', () => finish());
-    child.stdin.on('error', () => finish());
-    child.stdout.on('error', () => finish());
-    child.stderr.on('error', () => finish());
-    child.stderr.resume();
-    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
-      if (done) return;
-      remaining -= Buffer.byteLength(chunk);
-      if (remaining < 0) return finish();
-      pending += chunk;
-      const lines = pending.split('\n');
-      pending = lines.pop() ?? '';
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        let row: ReturnType<typeof record>;
-        try { row = record(JSON.parse(line)); } catch { return finish(); }
-        const command = row?.command;
-        if (!row || row.type !== 'response' || (command !== 'get_state' && command !== 'get_available_models')) continue;
-        if (row.id !== command || row.success !== true || data.has(command)) return finish();
-        data.set(command, row.data);
-      }
-      if (data.size === 2) finish({ models: record(data.get('get_available_models'))?.models, state: data.get('get_state') });
-    });
-    for (const command of ['get_state', 'get_available_models']) child.stdin.write(`${JSON.stringify({ type: command, id: command })}\n`);
-  });
-}
-
 function piSettings(catalog: ReturnType<typeof piCatalog>, state: unknown) {
   if (!catalog) return;
   type Model = Omit<(typeof catalog.models)[number], 'provider' | 'providerName'>;
@@ -418,18 +369,20 @@ export function createSettingsService({ pf: pfCalls, cwd, selectPi, catalogClaud
   const registry = (fresh = false) => ready(() => readRegistry(pfCalls, cwd, fresh));
   const hostConfig = (fresh = false) => ready(() => readHostConfig(pfCalls, cwd, fresh));
   const hubConfig = (id: string, fresh = false) => ready(() => readHubConfig(pfCalls, cwd, id, fresh));
-  const lanes = () => ready(async () => {
-    const source = workflow({ factory: join(cwd, 'workflows'), workspace: cwd, version: 1 });
-    const config = loadWorkspaceYAML(cwd);
-    const rows = await source.lanes.list();
-    const bundles = await Promise.all(rows.map(async ({ name, source: location }) => {
-      const { header } = await source.lanes.read(name);
-      return { name, source: location === 'factory' ? 'installed' : location,
+  const lanes = () => ready(() => pfCalls.local('workflows', { cwd }, async cli => {
+    const factory = await cli.workflowsDir();
+    if (!factory) return { daemon_reachable: false };
+    const { workspace } = await cwdWorkspace(cli, cwd);
+    const config = workspace ? loadWorkspaceYAML(workspace) : null;
+    const rows = await inspectLanes(factory, workspace ?? '');
+    const bundles = rows.map(({ name, source, header, errors }) => {
+      if (!header) throw new Error(errors.join('; '));
+      return { name, source: source === 'factory' ? 'installed' : source,
         steps: header.steps.map(({ id }) => ({ id, effective: Object.fromEntries([...(config?.models ?? [])].map(([project, models]) =>
           [project, { models: models.get(id) ?? models.get('default') }])) })) };
-    }));
+    });
     return { bundles, daemon_reachable: true };
-  });
+  }, { timeoutMs: readTimeoutMs }));
   const pfVersion = () => ready(() => pfCalls.local('version', { cwd }, async () => record(JSON.parse(versionJSON())) ?? {}, { timeoutMs: readTimeoutMs }));
   /** A read's document, or undefined on any failure: pf's diagnostics stay private. */
   const orNone = (read: Promise<Data>) => read.catch(() => undefined);

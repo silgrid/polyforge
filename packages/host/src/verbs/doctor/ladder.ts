@@ -1,9 +1,10 @@
 import { healthChecks, type HealthCheck } from '@polyforge/contract';
 import { health } from '../../health.ts';
 import { statSync } from 'node:fs';
-import { type AihubClient, DefaultProfile, resolvePath } from '@polyforge/hub';
+import type { AihubClient } from '@polyforge/hub';
+import { DefaultProfile, resolvePath } from '@polyforge/settings';
 import { defaultConfigPath, HostSet, loadConfig, RetiredModelSourceReason, validateMappingForDaemon, type Config } from '../../../../settings/src/index.ts';
-import type { Plan } from '../../../../workspace/src/index.ts';
+import type { Plan } from '@polyforge/settings';
 import { cli, decode, ERROR_CODES } from '@polyforge/contract/host';
 import { asPfError, diagnosticString, errorText } from '@polyforge/kernel';
 import { capsuleRetentionCheck } from './gitdirs.ts';

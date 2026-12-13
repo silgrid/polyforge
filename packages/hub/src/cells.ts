@@ -5,7 +5,6 @@ import { jsonOf, wireDoc } from '@polyforge/contract/host';
 import type { CallContexts, Pf, PfCallOptions } from '@polyforge/contract/host';
 
 export { projectsGet, projectsList } from './verbs/admin/ops.ts';
-export { resolvePath } from './config/cellcfg.ts';
 
 // The Host and Cell files as the settings, projects, workspaces and built-in AIHub faces read and write them through
 // the station's pf: the Cell registry (`cell list`: GET /profiles), one Cell's or the Host's configuration (`config

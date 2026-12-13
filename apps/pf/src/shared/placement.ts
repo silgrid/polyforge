@@ -4,7 +4,7 @@
 // checkPlacementProject, projectRequired): a bound Cell refuses a project
 // it does not map, an unbound Cell leaves the judgement to AIHub.
 
-import { UnmappedError, type Plan } from '../../../../packages/workspace/src/index.ts';
+import { UnmappedError, type Plan } from '@polyforge/settings';
 import { WrappedError } from '@polyforge/kernel';
 import type { CliContext } from '../kernel/context.ts';
 

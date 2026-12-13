@@ -10,7 +10,7 @@
 import { diagnosticString as goQuote } from '@polyforge/kernel';
 import { trimSpace } from '@polyforge/contract/host';
 import { normalize as clean, isAbsolute as isAbs, join } from 'node:path';
-import { configEnv, type Env } from '@polyforge/settings';
+import { configEnv, type Env } from './env.ts';
 
 /** One `[workspace."<key>"]` section as written: the key as spelled and its projects. */
 export interface Entry {

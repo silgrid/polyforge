@@ -1,3 +1,4 @@
+import { editWorkspaceYAMLFile } from '@polyforge/workspace';
 // writelock.test.ts — F16 / R1: the config files' cross-process writer lock (polyforge#286 dev.29 C4).
 // Real processes: two writers bumping one counter lose no update; a holder killed with SIGKILL leaves a
 // lock the next writer takes over; a live holder is waited for; a reused pid, another boot, an ownerless
@@ -12,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { selfHolder, writeLockDir, holderAlive, readLockHolder, LockOwnerFile, withWriteLock } from '@polyforge/kernel';
-import { editConfigFile, editWorkspaceYAMLFile, withConfigWriter } from '../../../../packages/settings/src/index.ts';
+import { editConfigFile, withConfigWriter } from '../../../../packages/settings/src/index.ts';
 import { strayEntries } from '../../../../packages/workspace/src/index.ts';
 
 const CHILD = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'lockchild.ts');

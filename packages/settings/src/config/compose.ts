@@ -1,10 +1,10 @@
 import { diagnosticString } from '@polyforge/kernel';
 import { DefaultKey } from '@polyforge/kernel';
-import { TaskKey, type WorkspaceConfig } from '@polyforge/workspace';
 import { normalizeCandidate, parseCandidate, trimSpace } from '@polyforge/contract/host';
 
 export type Catalog = ReadonlyMap<string, readonly string[]> | null;
 
+export const TaskKey = 'task';
 type Lists = ReadonlyMap<string, string[]> | null;
 
 /** A list and the level it came from (list null and from "" when none applies). */
@@ -20,7 +20,7 @@ export interface Sourced {
  * list is non-null exactly when a level governs (present-empty answers []);
  * from names the level ("" when none).
  */
-export function taskModels(cfg: WorkspaceConfig | null, project: string, catalog: Catalog): Sourced {
+export function taskModels(cfg: { models: ReadonlyMap<string, Lists> | null } | null, project: string, catalog: Catalog): Sourced {
   const pm = cfg?.models?.get(project) ?? null;
   const l = pm?.get(TaskKey);
   if (l !== undefined) return { list: l, from: `steps.${project}.${TaskKey}.models` };

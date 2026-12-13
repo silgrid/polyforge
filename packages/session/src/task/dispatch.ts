@@ -1,3 +1,4 @@
+import { claudeIsolationEnv } from '@polyforge/contract/host';
 // The task protocol is one prompt through EOF, not a resident session. The caller owns the attempt's token.
 
 import { realpath } from 'node:fs/promises';
@@ -10,7 +11,7 @@ import { contextFoldHarness, newClaude, newContextTracker, newPi, newStreamParse
 import { launchEnvironment } from '../driver.ts';
 import { recordPage, type Row } from '../model/index.ts';
 import {
-  EnvNodeCompileCache, claudeIsolationArgs, claudeIsolationEnv, claudeToolArgs, readClaudeSettingsEnv, startHarness,
+  EnvNodeCompileCache, claudeIsolationArgs, claudeToolArgs, readClaudeSettingsEnv, startHarness,
   withEnv, type Derivation, type HarnessCmd,
 } from '../runtime/spawn/index.ts';
 import { contextUsage, newContextReader } from '../sessionjsonl/index.ts';

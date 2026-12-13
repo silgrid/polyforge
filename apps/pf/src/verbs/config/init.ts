@@ -13,7 +13,7 @@ import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { go, GoTyped, marshal } from '../../../../../packages/contract/index.ts';
 import { WrappedError } from '@polyforge/kernel';
-import { DefaultProfile } from '@polyforge/hub';
+import { DefaultProfile } from '@polyforge/settings';
 import { HostSet, initMemoryPolicy } from '../../../../../packages/settings/src/index.ts';
 import { diagnosticString } from '@polyforge/kernel';
 import { init as initLayout, ScratchDir, WwwDir, type InitResult } from '../../../../../packages/workspace/src/index.ts';

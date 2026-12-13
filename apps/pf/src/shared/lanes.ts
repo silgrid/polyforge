@@ -6,7 +6,7 @@ import { proxyClient, type DoctorRun, type Row } from '@polyforge/host';
 import { errorText } from '@polyforge/kernel';
 import { lanePin } from '@polyforge/workitem';
 import { laneRegistry, workflow } from '@polyforge/workflow';
-import type { Plan } from '@polyforge/workspace';
+import type { Plan } from '@polyforge/settings';
 import type { CliContext } from '../kernel/context.ts';
 import type { EngineTransport } from '../kernel/op.ts';
 import { objectOf, stringField, workItems } from './response.ts';

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DefaultKey } from '@polyforge/kernel';
-import { defaultMemoryPolicy, memoryPolicyFor, type PolicyEntry } from '../src/index.ts';
+import { defaultMemoryPolicy, type PolicyEntry } from '@polyforge/contract/host';
+import { memoryPolicyFor } from '../src/index.ts';
 
 test('TestMemoryPolicyBuiltinDefault', () => {
   const d = defaultMemoryPolicy();

@@ -9,7 +9,7 @@ import { constants as fsc } from 'node:fs';
 import { link, open, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeAsync } from '@polyforge/kernel';
-import { normalizeServer } from '../config/cellcfg.ts';
+import { normalizeServer } from '@polyforge/settings';
 import { byteText, diagnosticString } from '@polyforge/kernel';
 import { compact, indent, OrderedObject, parseOrdered } from '@polyforge/contract/host';
 import { privateKeyFromSeed, publicKeyRaw } from '../machinesign/index.ts';

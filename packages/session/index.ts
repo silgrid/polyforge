@@ -1,6 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { commitTrailer, linkStepTMP, stepTMPDir, stepTMPLink } from './src/runtime/proc/index.ts';
-import { claudeStepEnv, claudeBashTimeoutEnv, readClaudeSettingsEnv, claudeConfigDir, nodeCompileCacheDir,
+import { claudeStepEnv } from '@polyforge/contract/host';
+import { claudeBashTimeoutEnv, readClaudeSettingsEnv, claudeConfigDir, nodeCompileCacheDir,
   refreshStepAgentDir, stepAgentDir, type StepAgentConfig } from './src/runtime/spawn/index.ts';
 import { PfError } from '@polyforge/kernel';
 import type { BackgroundTask } from '@polyforge/contract';

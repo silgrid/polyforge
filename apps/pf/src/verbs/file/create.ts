@@ -1,8 +1,8 @@
-import type { Plan } from '@polyforge/workspace';
+import type { Plan } from '@polyforge/settings';
 import { laneOfCreate } from '../../shared/lanes.ts';
 import type { CreateWorkItemRequest } from '@polyforge/hub';
 import { CreateWorkItemRequest as CreateWorkItemRequestType } from '@polyforge/hub';
-import { candidates, HostFileName, type CwdCandidate } from '@polyforge/hub';
+import { candidates, HostFileName, type CwdCandidate } from '@polyforge/settings';
 import { GoRawJSON } from '@polyforge/kernel';
 import { cli as clic, decode, encodeDocument, OrderedObject, wistatus } from '@polyforge/contract/host';
 import { WrappedError } from '@polyforge/kernel';

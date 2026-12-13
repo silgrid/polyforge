@@ -2,8 +2,8 @@ import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { asError } from '@polyforge/kernel';
 import { ApiError, DaemonKeyError, TableKeyError } from '../packages/settings/src/index.ts';
-import { AmbiguityError, DuplicateError, KeyError, type Entry } from '../packages/workspace/src/index.ts';
-import { AmbiguousCwdError, type IndexEntry, type Party } from '@polyforge/hub';
+import { AmbiguityError, DuplicateError, KeyError, type Entry } from '@polyforge/settings';
+import { AmbiguousCwdError, type IndexEntry, type Party } from '@polyforge/settings';
 import { diagnosticString } from '@polyforge/kernel';
 import { tempDir } from '../packages/settings/test/config-helpers.ts';
 

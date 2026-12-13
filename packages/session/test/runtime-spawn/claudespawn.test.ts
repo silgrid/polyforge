@@ -1,10 +1,11 @@
+import { ClaudeNoInbox, claudeIsolationEnv, claudeStepEnv } from '@polyforge/contract/host';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  ClaudeNoInbox, claudeBashTimeouts, claudeBashTimeoutEnv, claudeIsolationArgs,
-  claudeIsolationEnv, claudeStepEnv, claudeToolArgs, readClaudeSettingsEnv, withEnv,
+  claudeBashTimeouts, claudeBashTimeoutEnv, claudeIsolationArgs,
+  claudeToolArgs, readClaudeSettingsEnv, withEnv,
 } from '../../src/runtime/spawn/index.ts';
 import { claudeHome, setEnv, tempDir } from './helpers.ts';
 import { launchEnvironment } from '../../src/driver.ts';

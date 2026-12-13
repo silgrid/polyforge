@@ -17,8 +17,8 @@ import {
   projectTakenError, quoteList, readConfigText, RetiredModelSourceReason, StepTiersClass, StepTiersLabel,
   validateConfigForDaemon, type Config, type ConfigClass, type ConfigKey,
 } from '../../../../../packages/settings/src/index.ts';
-import { isWorkspaceKey, type Plan } from '../../../../../packages/workspace/src/index.ts';
-import { DefaultProfile } from '@polyforge/hub';
+import { isWorkspaceKey } from '../../../../../packages/workspace/src/index.ts';
+import { DefaultProfile, type Plan } from '@polyforge/settings';
 import { diagnosticString } from '@polyforge/kernel';
 import { sortStrings } from '../../shared/response.ts';
 import type { Verb } from '../../kernel/command.ts';

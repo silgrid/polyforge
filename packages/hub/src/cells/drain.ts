@@ -25,7 +25,7 @@
 // AIHub is the same one: running capsules hold `<server>/git` remotes written at their claim.
 
 import { createHash } from 'node:crypto';
-import { DefaultProfile, normalizeServer } from '../config/cellcfg.ts';
+import { DefaultProfile, normalizeServer } from '@polyforge/settings';
 import { at as crashAt, PfError, asPfError, errorText } from '@polyforge/kernel';
 import { ERROR_CODES } from '../../../contract/index.ts';
 import type { HubCore } from './core.ts';

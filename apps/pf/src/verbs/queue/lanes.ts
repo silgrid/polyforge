@@ -3,7 +3,7 @@
 // themselves (readDaemonFacts, laneResolver, missingLanes …) are shared:
 // src/shared/lanes.ts.
 
-import type { Plan } from '@polyforge/workspace';
+import type { Plan } from '@polyforge/settings';
 import { missingLanes, projectLaneSets, type FactsReader, type LaneMissing } from '../../shared/lanes.ts';
 import type { WIView } from './render.ts';
 

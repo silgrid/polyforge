@@ -11,7 +11,7 @@ import {
   AmbiguousCwdError, ClassLive, ClassRestartOnly, ScopeHub, ScopeHost, hubFileName, conflicts, discover, hostOnly,
   hostOnlyKeyNames, lookup, matchCwd, nested, normalizeServer, profileOfFile, validName, validNamedProfile,
   deployEnvFileName, unknownProfileDetail, type IndexEntry, type Party, type WorkspaceProjects,
-} from '../src/config/cellcfg.ts';
+} from '@polyforge/settings';
 
 test('TestValidName', () => {
   for (const ok of ['default', 'a', 'alpha', 'a-1', '0abc', 'abcdefghijklmnopqrstuvwxyz012345']) assert.equal(validName(ok), '', ok);

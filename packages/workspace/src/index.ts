@@ -1,4 +1,4 @@
-export * from './config/mapping.ts';
+export * from './config/write-yaml.ts';
 export * from './config/wsyaml.ts';
 export * from './config/yamledit.ts';
 export * from './layout/index.ts';

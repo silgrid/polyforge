@@ -7,7 +7,7 @@
 
 import { readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import type { Plan } from '../../../../../packages/workspace/src/index.ts';
+import type { Plan } from '@polyforge/settings';
 import { api, cli as wire, decode, marshal, encodeDocument, OrderedObject, wistatus } from '../../../../../packages/contract/index.ts';
 import { GoRawJSON, WrappedError } from '@polyforge/kernel';
 import type { CliContext } from '../../kernel/context.ts';

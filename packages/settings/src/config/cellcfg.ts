@@ -56,7 +56,7 @@ export function hubFileName(profile: string): string {
   return `cli-${profile}.toml`;
 }
 
-/** The deploy configuration file a profile's deploys read (polyforge#75). */
+/** The deploy configuration file a profile's deploys read. */
 export function deployEnvFileName(profile: string): string {
   if (profile === DefaultProfile || profile === '') return 'deploy.env';
   return `deploy-${profile}.env`;

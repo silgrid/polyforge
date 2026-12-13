@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { errorText, writeAsync } from '@polyforge/kernel';
-import { defaultMemoryPolicy, type MemoryPolicy } from '../config/memorypolicy.ts';
+import { defaultMemoryPolicy, type MemoryPolicy } from '@polyforge/contract/host';
 
 export type RecalledMemory = { id: string; type: string; title: string; excerpt: string };
 type Injection = {

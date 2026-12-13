@@ -4,7 +4,7 @@
 // hands in CellLifecycle for the runtime add/repair the lifecycle routes do.
 
 import { join } from 'node:path';
-import { DefaultProfile, hubFileName, conflicts, unknownProfileDetail } from '../config/cellcfg.ts';
+import { DefaultProfile, hubFileName, conflicts, unknownProfileDetail } from '@polyforge/settings';
 import { mappedWorkspaces, type HubConfig, type Plan } from '../../../settings/src/index.ts';
 import { diagnosticString } from '@polyforge/kernel';
 

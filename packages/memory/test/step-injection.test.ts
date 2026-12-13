@@ -3,7 +3,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { defaultMemoryPolicy, stepInjection } from '@polyforge/memory';
+import { defaultMemoryPolicy } from '@polyforge/contract/host';
+import { stepInjection } from '@polyforge/memory';
 
 function fixture(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'mem-'));

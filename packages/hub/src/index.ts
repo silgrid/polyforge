@@ -1,6 +1,5 @@
 export * from './aihub/index.ts';
 export * from './service/hub-settings.ts';
-export * from './config/cellcfg.ts';
 export * from './config/liveconfig.ts';
 export * from './machinesign/index.ts';
 export * from './verbs/admin/ops.ts';

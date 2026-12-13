@@ -3,7 +3,7 @@
 // layer's own GET /profiles is not ported (TS-SPLIT §9.1 R-2: every Cell is Hosted, the Host answers it).
 
 import { indexOf } from '../../../settings/src/index.ts';
-import { normalizeServer } from '../config/cellcfg.ts';
+import { normalizeServer } from '@polyforge/settings';
 import type { cli } from '../../../contract/index.ts';
 import type { HubCore } from './core.ts';
 import { connectionNotice, missingCredential, pendingChange } from './drain.ts';
