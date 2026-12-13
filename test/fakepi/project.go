@@ -16,12 +16,16 @@ type projectRun struct {
 	Step, Status, Awaiting string
 	Round                  int
 	Handoff                struct {
-		Step, Status, Body string
-		Round              int
+		Step, Status, Body, Session string
+		Header                      map[string]string
+		Round                       int
 	}
 	Settings struct {
 		Models []string
-		Step   map[string]struct{ Models []string }
+		Step   map[string]struct {
+			Models []string
+			Skip   bool
+		}
 	}
 }
 
@@ -45,7 +49,7 @@ func (d *driveEnv) projectPrompt(message string) {
 	}
 	for _, event := range batch.Events {
 		switch event.Kind {
-		case "wi.ready", "wi.submitted", "step.handed_off", "step.ended", "run.recovered", "run.resumed":
+		case "wi.ready", "wi.submitted", "step.handed_off", "step.ended", "step.overtime", "run.recovered", "run.resumed":
 		default:
 			continue
 		}
@@ -87,6 +91,26 @@ func (e projectWake) call(verb string, args ...string) ([]byte, error) {
 	return out, nil
 }
 
+func (r projectRun) nextStep(steps []string, start int) string {
+	for _, name := range steps[start:] {
+		if !r.Settings.Step[name].Skip {
+			return name
+		}
+	}
+	return ""
+}
+
+func (r projectRun) reworkTarget(steps []string, current int) string {
+	target := r.Handoff.Header["back"]
+	if target == "" && current > 0 {
+		target = steps[current-1]
+	}
+	if !slices.Contains(steps[:current], target) || r.Settings.Step[target].Skip {
+		return ""
+	}
+	return target
+}
+
 func (e projectWake) play(dir string) error {
 	script, path := loadPlan(e.WI)
 	if script == nil {
@@ -96,7 +120,10 @@ func (e projectWake) play(dir string) error {
 	if len(steps) == 0 {
 		steps = []string{"fix", "review"}
 	}
+	var newClaim bool
 	if e.Kind == "wi.submitted" || e.Kind == "wi.ready" {
+		_, err := os.Stat(filepath.Join(dir, "ledger.jsonl"))
+		newClaim = os.IsNotExist(err)
 		if _, err := e.call("start"); err != nil {
 			return err
 		}
@@ -121,18 +148,45 @@ func (e projectWake) play(dir string) error {
 		return err
 	}
 	if r.Step == "" {
-		return step(steps[0])
+		first := r.nextStep(steps, 0)
+		if first == "" {
+			return fmt.Errorf("no enabled step for %s", e.WI)
+		}
+		return step(first)
 	}
 	if r.Handoff.Round == r.Round && r.Handoff.Step == r.Step {
-		if r.Handoff.Status != "done" {
-			return decide(r.Handoff.Body, "--park")
-		}
 		i := slices.Index(steps, r.Step)
 		if i < 0 {
 			return fmt.Errorf("unexpected handoff step %q", r.Step)
 		}
-		if i+1 < len(steps) {
-			next := steps[i+1]
+		if r.Handoff.Status == "fail" {
+			target := r.reworkTarget(steps, i)
+			if target != "" {
+				if err := decide(r.Step+": "+r.Handoff.Body, "--rework", target); err != nil {
+					return err
+				}
+				// The guard may have exhausted its rework budget instead of advancing.
+				data, err := e.call("show")
+				if err != nil {
+					return err
+				}
+				var after projectRun
+				if err := json.Unmarshal(data, &after); err != nil {
+					return err
+				}
+				if after.Status == "needs_owner" {
+					return nil
+				}
+				if after.Status != "active" || after.Awaiting != "butler" || after.Step != target {
+					return fmt.Errorf("unexpected rework state for %s", e.WI)
+				}
+				return step(target)
+			}
+		}
+		if r.Handoff.Status != "done" {
+			return decide(r.Handoff.Body, "--park")
+		}
+		if next := r.nextStep(steps, i+1); next != "" {
 			if err := decide(r.Step+" handed off", "--next", next); err != nil {
 				return err
 			}
@@ -153,6 +207,16 @@ func (e projectWake) play(dir string) error {
 	if history.cause == "" {
 		return step(r.Step)
 	}
+	// A claim can bring another station's ledger, not its live session store.
+	// Use the accepted handoff and interrupted dispatch as references only.
+	if newClaim && history.cause == "station_restart" {
+		h := r.Handoff
+		if h.Session == "" || h.Session != history.handedOff || h.Status != "done" || h.Round >= r.Round || h.Body == "" || history.session == "" {
+			return fmt.Errorf("missing confirmed handoff or interrupted session for %s", e.WI)
+		}
+		note := fmt.Sprintf("Previous attempt (read-only reference): %s\nHandoff %s@%d (%s): %s", history.session, h.Step, h.Round, h.Session, h.Body)
+		return step(r.Step, "--note", note)
+	}
 	flags, park := history.retry(r)
 	if park != "" {
 		return decide(park, "--park")
@@ -161,8 +225,8 @@ func (e projectWake) play(dir string) error {
 }
 
 type dispatchHistory struct {
-	cause, model, session string
-	failures              int
+	cause, model, session, handedOff string
+	failures, exits, overtime        int
 }
 
 func readDispatches(dir, step string) (dispatchHistory, error) {
@@ -180,21 +244,31 @@ func readDispatches(dir, step string) (dispatchHistory, error) {
 		}
 		c := row.Change
 		switch c.Kind {
-		case "decision", "step.handed_off", "run.resumed":
-			h = dispatchHistory{}
+		case "decision", "run.resumed":
+			h = dispatchHistory{handedOff: h.handedOff}
+		case "step.handed_off":
+			h = dispatchHistory{handedOff: c.Session}
 		case "step.started":
 			if c.Step == step {
 				h.model = c.Model
 				h.session = c.Session
-				h.cause = ""
 			}
-		case "step.ended":
+		case "step.ended", "step.overtime":
 			if c.Session == h.session {
+				if c.Kind == "step.overtime" {
+					c.Cause = c.Kind
+				}
+				if h.cause != c.Cause {
+					h.failures, h.exits, h.overtime = 0, 0, 0
+				}
 				h.cause = c.Cause
-				if c.Cause == "ended_without_result" {
+				switch h.cause {
+				case "ended_without_result":
 					h.failures++
-				} else {
-					h.failures = 0
+				case "exit_other":
+					h.exits++
+				case "step.overtime":
+					h.overtime++
 				}
 			}
 		}
@@ -204,7 +278,7 @@ func readDispatches(dir, step string) (dispatchHistory, error) {
 
 func (h dispatchHistory) retry(r projectRun) ([]string, string) {
 	switch h.cause {
-	case "exit_model_class":
+	case "exit_model_class", "model_hung":
 		candidates := r.Settings.Step[r.Step].Models
 		if candidates == nil {
 			candidates = r.Settings.Models
@@ -218,12 +292,20 @@ func (h dispatchHistory) retry(r projectRun) ([]string, string) {
 		if h.failures >= 3 {
 			return nil, "step " + r.Step + " ended without handoff 3 times: " + h.cause
 		}
+		return []string{"--resume", "--note", "The turn ended without `pf step handoff`. Please hand off."}, ""
+	case "step.overtime", "exit_other":
+		if h.overtime >= 2 || h.exits >= 2 {
+			return nil, r.Step + " twice: " + h.cause
+		}
 	}
 	return []string{"--resume"}, ""
 }
 
-func (d *driveEnv) sessionHandoff(act planAction) int {
+func sessionResult(act planAction) (string, string) {
 	status, body := act.Outcome, act.ID+" completed."
+	if (status == "completed" || status == "") && str(act.Output, "verdict") == "fail" {
+		status = "gate_failed"
+	}
 	switch status {
 	case "completed", "":
 		status = "done"
@@ -233,18 +315,39 @@ func (d *driveEnv) sessionHandoff(act planAction) int {
 		if body == "" {
 			body = act.Question
 		}
-	case "gate_failed":
+	case "gate_failed", "fail":
 		status = "fail"
 		body = str(act.Output, "fail_reason")
+		if body == "" {
+			body = act.ID + " failed review"
+		}
+		if back := str(act.Output, "back"); back != "" {
+			body = "---\nback: " + back + "\n---\n" + body
+		}
 	}
 	if summary := str(act.Output, "summary"); status == "done" && summary != "" {
 		body = summary
 	}
+	return status, body
+}
+
+func (d *driveEnv) sessionHandoff(act planAction) int {
+	if act.OutputFile != "" {
+		act.Output = d.scriptedFile(act.OutputFile, "output")
+		if act.Output == nil {
+			return 1
+		}
+	}
+	status, body := sessionResult(act)
 	return d.pfStepIn("handoff", body, "handoff", "--status", status, "--body", "-")
 }
 
 func (d *driveEnv) stepPrompt(act planAction) {
 	if act.Silent {
+		d.journal("silent", map[string]any{"step": act.ID, "spawn_n": d.spawnN, "pid": os.Getpid()})
+		if act.Noise != "" {
+			d.startNoise(act.Noise, act.NoiseMS)
+		}
 		return
 	}
 	if act.ErrorTurn != "" || act.EndTurn {
@@ -255,10 +358,16 @@ func (d *driveEnv) stepPrompt(act planAction) {
 	if act.ToolMS > 0 || act.ToolHang {
 		d.emitToolRun(act.ToolName, act.ToolMS, act.ToolHang)
 	}
-	if act.Park || act.OpenTurn {
+	if act.Park {
 		d.journal("park", map[string]any{"step": act.ID, "pid": os.Getpid(), "spawn_n": d.spawnN})
 		emitOpenTurn()
 		return
+	}
+	if act.OpenTurn {
+		d.beginOpenTurn("open_turn")
+	}
+	if act.Noise != "" {
+		d.startNoise(act.Noise, act.NoiseMS)
 	}
 	if act.MS > 0 {
 		sleepMS(act.MS)
