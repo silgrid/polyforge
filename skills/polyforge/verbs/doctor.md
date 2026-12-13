@@ -82,9 +82,12 @@ is too old for `?harnesses=1`) answers `probe_error`, never a faked fact.
 Values never appear: set/unset, names and paths only. The human report
 does not print the object.
 
-For a lane, run `pf workflows validate <lane-dir>`. It checks the format 1
-header and referenced briefs, not the reasoning in a workflow. `pf workflows show`
-reads one lane. See `verbs/workflow.md` for editing and installing copies.
+`pf [--json] workflows validate [--workspace <dir>] [<lane-dir>…]` checks
+format 1 headers and referenced briefs, not the reasoning in a workflow.
+Pass lane directories to check them offline. Without them, the station supplies
+the factory root for the specified workspace or the one containing the current
+directory. `pf workflows show` reads one lane. See `verbs/workflow.md` for
+editing and installing copies.
 
 ## The checks
 
