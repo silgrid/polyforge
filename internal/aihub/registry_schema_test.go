@@ -78,10 +78,14 @@ func TestV031BuiltinStoreMigratesAndAnOlderPfRefusesIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	present := db.RegistryPresent()
+	v, err := core.LoadSQLVersion(deploysql.FS, "v0.3.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing, err := core.ProbeSQLVersion(db.DB, v)
 	db.Close()
-	if !present {
-		t.Fatal("the registry is off on the migrated store")
+	if err != nil || missing != 0 {
+		t.Fatalf("registry on the migrated store: %d missing, %v", missing, err)
 	}
 
 	// the rollback: a pf that does not embed v0.3.1 refuses the store

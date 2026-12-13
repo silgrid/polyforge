@@ -9,6 +9,7 @@ export type WorkflowOptions = {
   factory: string;
   workspace: string;
   version: number;
+  factoryAt?(version: number): string | undefined;
   registry?: LaneRegistry;
 };
 
@@ -47,13 +48,12 @@ export function contentHash(files: LaneFiles) {
   return 'sha256:' + hash.digest('hex');
 }
 
-async function load(root: string, name: string, factory: boolean): Promise<LaneFiles> {
-  const dir = join(root, name);
+async function load(dir: string, name: string, shared?: string): Promise<LaneFiles> {
   const md = await readFile(join(dir, 'LANE.md'), 'utf8');
   const files: LaneFiles = { 'LANE.md': md };
   for (const { brief } of parseHeader(md, name).steps) {
     if (!brief) continue;
-    const base = factory && brief.startsWith('_shared/') ? root : dir;
+    const base = shared && brief.startsWith('_shared/') ? shared : dir;
     files[brief] = await readFile(join(base, brief), 'utf8');
   }
   return files;
@@ -70,24 +70,35 @@ async function save(dir: string, files: LaneFiles) {
   }
 }
 
-export function workflow({ factory, workspace, version, registry }: WorkflowOptions) {
+export function workflow({ factory, factoryAt, workspace, version, registry }: WorkflowOptions) {
   const local = join(workspace, '.polyforge', 'workflows');
   async function read(name: string, pin?: LanePin) {
     laneName(name);
     const source = pin?.source ?? (existsSync(join(local, name)) ? 'workspace' : 'factory');
-    const revision = source === 'factory' ? version : source === 'registry' ? pin!.version : 0;
-    if (pin && (pin.name !== name || pin.version !== revision)) throw new Error('lane_pin name/version 不匹配');
+    const revision = pin?.version ?? (source === 'factory' ? version : 0);
+    if (pin && pin.name !== name) throw new Error('lane_pin name 不匹配');
+    if (source === 'workspace' ? revision !== 0 : !Number.isSafeInteger(revision) || revision < 1) throw new Error('lane_pin version 不匹配');
     let files: LaneFiles;
-    if (source === 'registry') {
-      if (!registry) throw new Error('未连接车道注册表');
-      files = await registry.archive(name, revision);
-    } else {
-      files = await load(source === 'workspace' ? local : factory, name, source === 'factory');
+    switch (source) {
+      case 'factory': {
+        const root = revision === version ? factory : factoryAt?.(revision);
+        if (!root) throw new Error(`lane_pin factory version 不可用：${revision}`);
+        files = await load(join(root, name), name, root);
+        break;
+      }
+      case 'workspace': files = await load(join(local, name), name); break;
+      case 'registry': files = await connected().archive(name, revision); break;
+      default: throw new Error('lane_pin source 不匹配');
     }
-    const header = validateHeader(files['LANE.md'], Object.keys(files), name);
-    const hash = contentHash(files);
-    if (pin && pin.hash !== hash) throw new Error(`lane_pin hash 不匹配：${name}`);
-    return { files, header, pin: { name, source, version: revision, hash } };
+    return checked(files, { name, source, version: revision, hash: pin ? pin.hash : contentHash(files) });
+  }
+  function checked(files: LaneFiles, pin: LanePin) {
+    const header = validateHeader(files['LANE.md'], Object.keys(files), pin.name);
+    if (pin.hash !== contentHash(files)) throw new Error(`lane_pin hash 不匹配：${pin.name}`);
+    return { files, header, pin };
+  }
+  async function frozen(dir: string, pin: LanePin) {
+    return checked(await load(dir, pin.name), pin);
   }
   async function snapshot(name: string, destination: string, pinned?: LanePin) {
     const { files, header, pin } = await read(name, pinned);
@@ -139,5 +150,5 @@ export function workflow({ factory, workspace, version, registry }: WorkflowOpti
     write: (md: string) => save(local, { [book]: md }),
     reset: () => rm(join(local, book), { force: true }),
   };
-  return { lanes: { list, read, write, copy, reset, install, publish, snapshot }, handbook };
+  return { lanes: { list, read, write, copy, reset, install, publish, snapshot, frozen }, handbook };
 }

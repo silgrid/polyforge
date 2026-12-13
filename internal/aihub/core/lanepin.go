@@ -1,10 +1,5 @@
 package core
 
-// lanepin.go — a work item's lane_pin column: its validation, its write
-// and the first claim's backfill. The pin names a lane of the executing
-// host (installed or workspace) by content hash; AIHub never reads a
-// lane, it only keeps the pin beside the work item.
-
 import (
 	"database/sql"
 	"encoding/json"
@@ -13,11 +8,7 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// checkLanePinTx validates a work item's lane pin against its bundle name:
-// the name equal to bundle and the shape per source — an installed or a
-// workspace lane by its content hash (sha256:<hex>), no version. The
-// sources of earlier releases' pins (builtin, public) are refused: stored
-// ones are read as they are, none is written any more.
+// The station verifies the content against the hash when it freezes the lane.
 func checkLanePinTx(_ queryRower, bundle any, pin *api.LanePin) error {
 	name, _ := bundle.(string)
 	if name == "" {
@@ -27,12 +18,19 @@ func checkLanePinTx(_ queryRower, bundle any, pin *api.LanePin) error {
 		return Fail(api.ErrCoreBadInput, "", "lane_pin names %q, the work item's bundle_name is %q", pin.Name, name)
 	}
 	switch pin.Source {
-	case api.LaneSourceInstalled, api.LaneSourceWorkspace:
+	case "factory", "registry":
+		if pin.Version < 1 {
+			return Fail(api.ErrCoreBadInput, "", "a %s lane_pin needs a positive version", pin.Source)
+		}
+	case api.LaneSourceWorkspace:
+		if pin.Version != 0 {
+			return Fail(api.ErrCoreBadInput, "", "a workspace lane_pin has no version")
+		}
 	default:
-		return Fail(api.ErrCoreBadInput, "", "lane_pin source %q: want installed or workspace", pin.Source)
+		return Fail(api.ErrCoreBadInput, "", "lane_pin source %q: want factory, registry or workspace", pin.Source)
 	}
-	if pin.Version != 0 || !api.WorkflowHashRe.MatchString(pin.Hash) {
-		return Fail(api.ErrCoreBadInput, "", "an %s lane_pin carries a content hash (sha256:<hex>) and no version", pin.Source)
+	if !api.WorkflowHashRe.MatchString(pin.Hash) {
+		return Fail(api.ErrCoreBadInput, "", "lane_pin needs a content hash (sha256:<hex>)")
 	}
 	return nil
 }
