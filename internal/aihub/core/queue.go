@@ -212,7 +212,7 @@ func (m *WIManager) readyQueue(project string, itemsOnly bool, forMachine *strin
 	if itemsOnly {
 		statuses = `('ready')`
 	}
-	rows, err := m.db.Query(m.db.wiSelect()+`, EXISTS(SELECT 1 FROM (`+waitEdgesSQL+`) e
+	rows, err := m.db.Query(wiSelectCols+`, EXISTS(SELECT 1 FROM (`+waitEdgesSQL+`) e
 		JOIN work_items b ON b.id=e.blocker_id
 		WHERE e.blocked_id=w.id AND b.status <> 'done')`+wiFrom+`
 		WHERE w.project_id=? AND w.status IN `+statuses+` ORDER BY w.rowid`, projectID)

@@ -206,6 +206,17 @@ test('a claim whose answer was lost is kept as claiming and the next start confi
   assert.match(h2.logs.join('\n'), /no longer holds it/);
 });
 
+test('repeating a manual claim after losing the response keeps the original session', T, async t => {
+  const { hub, make } = await setup(t);
+  const service = make();
+  hub.fail.set('claim', new AihubTransportError('connection reset'));
+  await assert.rejects(service.claim('alpha#1'), /answer was lost/);
+  const retry = await service.claim('alpha#1');
+  assert.equal(retry.state, ClaimHeld);
+  assert.equal(retry.session_id, hub.held);
+  assert.equal(hub.calls.filter(c => c.op === 'claim').length, 1);
+});
+
 test('wrap: wrapping, the open notes marked, done — and the claim is gone', T, async (t) => {
   const { dir, hub, make } = await setup(t);
   const s = make();
