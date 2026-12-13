@@ -2,9 +2,8 @@ import { object as record, readCandidate } from '@polyforge/contract';
 import type { HarnessPicks } from '@polyforge/contract';
 import type { Pair } from '@polyforge/workspace';
 import type { Harness } from '@polyforge/session/service';
-import { readMemory, recall, remember } from '@polyforge/workitem';
-import { jsonOf } from '@polyforge/contract/host';
-import type { Pf } from '@polyforge/contract/host';
+import { readMemory, recall, remember, type WorkContext } from '@polyforge/workitem';
+import { jsonOf, type PfCallOptions, type PfHub } from '@polyforge/contract/host';
 export const maxHandbookBytes = 256 * 1024;
 export function candidatePicks(candidate: string): { harness: Harness; requested: HarnessPicks; model: string } | undefined {
   const read = readCandidate(candidate, { efforts: 'harness', strict: false });
@@ -18,7 +17,9 @@ export function candidatePicks(candidate: string): { harness: Harness; requested
 
 export const projectHandbookType = 'rule.butler';
 const pfTimeoutMs = 20_000;
-export function butlerPf(pf: Pf) {
+export function butlerPf(pf: {
+  hub<R>(op: string, at: PfHub, body: (ctx: WorkContext) => Promise<R>, options?: PfCallOptions): Promise<R>;
+}) {
   const at = (pair: Pair) => ({ profile: pair.profile, cwd: pair.workspace });
   return {
     handbook: {
