@@ -1,50 +1,45 @@
-// carries: internal/common/capsule/overrides*.go
+// carries: packages/workspace/src/service/ticket-settings.ts, packages/execution/src/tools/start.ts, apps/station/src/engine/routes.ts, apps/pf/src/verbs/exec/verbs_override.ts
 package test
 
-// pf25_step_overrides_test.go (u5, polyforge#25): the step overlay, end
-// to end through the real pf + daemon + Go driver + fake harness on the
-// micro vehicle lane (whose merge this copy declares skippable):
-//
-//   - the overlay chain governs the step's next dispatch over the manual
-//     list and the workspace yaml alike, and a model-class failure
-//     rotates along the overlay chain (AC1);
-//   - the overlay survives a gate FAIL's rewind (the re-dispatched step
-//     still runs it) and a clear restores the source below (AC3);
-//   - the skip switch (a skippable step only) skips the step with the
-//     event visible in `pf watch`, and a non-skippable step's request is
-//     refused naming the waive (AC5);
-//   - a write while the work item is PARKED BLOCKED rides the next
-//     claim's fresh capsule (the owner's change-before-wake window,
-//     AC7 + the owner ruling of 2026-11-14);
-//   - a write while the work item is PAUSED lands in the kept scene and
-//     governs the resumed dispatch — including the frozen current step's
-//     model chain.
-//
-// Every overlay model is declared in the test's operator agent
-// models.json (the write validates pi models against the Cell's
-// step-agent copy of it, AC4).
-
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
-
+	"slices"
 	"strings"
 	"testing"
 	"time"
 )
 
-// pf25ModelsJSON is the operator agent source's models.json: one
-// provider whose ids are every model the scenarios overlay.
 const pf25ModelsJSON = `{
   "providers": {
     "pf25": {
       "baseUrl": "http://127.0.0.1:1",
       "api": "openai-completions",
-      "models": [ {"id": "m1"}, {"id": "m2"}, {"id": "r1"}, {"id": "p1"}, {"id": "p2"}, {"id": "b1"} ]
+      "models": [ {"id": "m1"}, {"id": "m2"}, {"id": "r1"}, {"id": "p1"}, {"id": "p2"}, {"id": "b1"}, {"id": "yaml-r"} ]
     }
   }
 }
 `
+
+func overrideStation(t *testing.T, reviewChain bool) *v1Daemon {
+	t.Helper()
+	inst := newV1Install(t)
+	d := newSessionDaemon(t, inst)
+	if reviewChain {
+		w079Yaml(t, d.workspace, "steps:\n  e2e:\n    review: { models: [pi:pf25/yaml-r] }\n")
+	}
+	src := t.TempDir()
+	w348WriteFile(t, filepath.Join(src, "auth.json"), "{}\n")
+	w348WriteFile(t, filepath.Join(src, "models.json"), pf25ModelsJSON)
+	d.extraArgs = append(d.extraArgs, "--operator-agent-dir", src)
+	return d
+}
+
+func ticketOverride(t *testing.T, d *v1Daemon, wantExit int, args ...string) string {
+	t.Helper()
+	return w113PfWant(t, d.inst, wantExit, w113Env{socket: d.sock}, append([]string{"override"}, args...)...)
+}
 
 // pf25ProviderErr is the provider-class death that rotates the chain.
 const pf25ProviderErr = `upstream provider error: model "fake/pf25-missing" not found (fake harness injected)`
@@ -309,42 +304,29 @@ func TestOverrideWhileBlockedAppliesAfterResumeClaim(t *testing.T) {
 	}
 }
 
-// TestOverrideWhilePausedAppliesAfterInPlaceResume: a write while the
-// work item is PAUSED lands in the kept scene and governs the resumed
-// dispatch — including the frozen current step's model chain (the
-// change-before-wake window of the owner ruling of 2026-11-14).
 func TestOverrideWhilePausedAppliesAfterInPlaceResume(t *testing.T) {
-	inst, d, ws := pf25Setup(t, "", pf25PlainDir(t))
-	wi := w113NewWI(t, inst, "e2e", "pf25 paused-window overlay",
-		[]map[string]any{
-			{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 30000},
-			{"do": "envelope", "id": "fix", "outcome": "completed"},
-			{"do": "envelope", "id": "review", "outcome": "completed"},
-		})
-	t.Cleanup(func() { killOrphans(wi) })
-	d.pfWant(inst, 0, "submit", wi)
-	capDir := w079Capsule(t, inst, ws, wi)
-	w113WaitCapsule(t, capDir, 90*time.Second)
-	w113StepStatus(t, capDir, "fix", "in_progress", 120*time.Second)
-	d.pfWant(inst, 0, "pause", wi)
-	inst.waitWIStatus(t, wi, "paused", 60*time.Second)
-
-	// the frozen current step (fix) and the pending review both accept a
-	// model chain while paused
-	pf25Override(t, d, inst, 0, wi, "--step", "fix", "--models", "pi:pf25/p2")
-	pf25Override(t, d, inst, 0, wi, "--step", "review", "--models", "pi:pf25/p1")
-	ovRaw, err := os.ReadFile(filepath.Join(capDir, "runtime-state", "step-overrides.json"))
-	if err != nil || !strings.Contains(string(ovRaw), "pi:pf25/p2") {
-		t.Fatalf("the paused write must land in the kept scene: %v %s", err, ovRaw)
+	d := overrideStation(t, false)
+	wi := d.inst.newWI(t, "paused-window overlay", []map[string]any{
+		{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 30000},
+		{"do": "envelope", "id": "fix", "outcome": "completed"},
+		{"do": "envelope", "id": "review", "outcome": "completed"},
+	}, nil)
+	d.start()
+	dir := submitModelPlan(t, d, wi)
+	waitModelRun(t, dir, "active", "fix", 120*time.Second)
+	d.pf(t, "pause", wi)
+	d.inst.waitWIStatus(t, wi, "paused", 60*time.Second)
+	ticketOverride(t, d, 0, wi, "--step", "fix", "--models", "pi:pf25/p2")
+	ticketOverride(t, d, 0, wi, "--step", "review", "--models", "pi:pf25/p1")
+	var run modelRun
+	if err := json.Unmarshal(w22Read(t, filepath.Join(dir, "run.json")), &run); err != nil {
+		t.Fatal(err)
 	}
-
-	d.pfWant(inst, 0, "answer", wi, "--text", "continue")
-	w113WaitCompleted(t, capDir, 300*time.Second)
-	inst.waitWIStatus(t, wi, "done", 120*time.Second)
-	if got := w079Model(t, capDir, "fix"); got != "pf25/p2" {
-		t.Fatalf("the resumed fix must run the overlay set while paused: %q", got)
+	if got := run.Settings.Overrides["fix"].Models; !slices.Equal(got, []string{"pi:pf25/p2"}) {
+		t.Fatalf("paused write missing from kept scene: %v", got)
 	}
-	if got := w079Model(t, capDir, "review"); got != "pf25/p1" {
-		t.Fatalf("review must run its overlay: %q", got)
-	}
+	d.pf(t, "answer", wi, "--text", "continue")
+	waitModelRun(t, dir, "done", "", 300*time.Second)
+	d.inst.waitWIStatus(t, wi, "done", 120*time.Second)
+	wantDispatchModels(t, d, wi, dir, "fix=", "fix=pi:pf25/p2", "review=pi:pf25/p1")
 }
