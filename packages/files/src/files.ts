@@ -3,9 +3,9 @@ import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
 import { access, lstat, link, mkdir, open, opendir, realpath, rename, rmdir, unlink, type FileHandle } from 'node:fs/promises';
-import { extname, join, relative, sep } from 'node:path';
+import { dirname, extname, isAbsolute, join } from 'node:path';
 import { PfError } from '@polyforge/kernel';
-import { authorizedCwd, failure } from './access.ts';
+import { contains, failure } from './access.ts';
 import { matchesMime, type Mime } from '@polyforge/contract/host';
 import { matchWorkspace } from '../../contract/src/index.ts';
 
@@ -17,9 +17,6 @@ export const maxEditBytes = maxPreviewBytes;
 const maxImageBytes = 5 * 1024 * 1024;
 const maxPathBytes = 4_096;
 const maxPathDepth = 64;
-const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
-// Linux O_PATH is not exposed by Node. It pins an inode without opening it for I/O.
-const pathFlags = 0o10000000 | constants.O_NOFOLLOW;
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const textVersion = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 const imageTypes = new Map<string, Mime>([
@@ -63,39 +60,26 @@ function requestPath(query: string, file: boolean): string {
   return path;
 }
 
-function fdPath(file: FileHandle): string {
-  return `/proc/self/fd/${file.fd}`;
-}
-
-async function openDirectory(root: string, segments: string[]): Promise<FileHandle> {
-  let current = await open(root, directoryFlags);
-  try {
-    for (const name of segments) {
-      const parent = current;
-      current = await open(`${fdPath(parent)}/${name}`, directoryFlags);
-      await parent.close();
-    }
-    return current;
-  } catch (error) {
-    await current.close();
-    throw error;
-  }
+async function openRegular(path: string) {
+  // Check before opening: a FIFO would block waiting for a writer.
+  if (!(await lstat(path)).isFile()) throw notFound();
+  return open(path, constants.O_RDONLY);
 }
 
 async function checkEntry(handle: FileHandle, path: string): Promise<void> {
   const opened = await handle.stat({ bigint: true });
   const named = await lstat(path, { bigint: true });
-  if (opened.dev !== named.dev || opened.ino !== named.ino || await realpath(path) !== path) {
+  if (opened.dev !== named.dev || opened.ino !== named.ino) {
     throw failure(409, 'Session file path changed.');
   }
 }
 
-async function listDirectory(directory: FileHandle, path: string, depth: number) {
+async function listDirectory(directory: string, path: string, depth: number) {
   const entries: Entry[] = [];
   let truncated = false;
   let scanned = 0;
   // Node accepts raw directory names even though @types/node omits this option for opendir.
-  await using reader = await opendir(fdPath(directory), { encoding: 'buffer' as BufferEncoding });
+  await using reader = await opendir(directory, { encoding: 'buffer' as BufferEncoding });
   for (let entry; (entry = await reader.read());) {
     if (++scanned > maxScannedEntries) {
       truncated = true;
@@ -150,69 +134,53 @@ function textOf(bytes: Buffer, cut = false): string | undefined {
  * another name on the old text), this process may write it and its directory, and the new file can take its owner
  * and group (root, or a user who owns it and is in its group).
  */
-async function replaceable(directory: FileHandle, pinned: FileHandle, stats: Stats): Promise<boolean> {
+async function replaceable(path: string, stats: Stats): Promise<boolean> {
   if (stats.nlink !== 1) return false;
   const uid = process.getuid!();
   if (uid !== 0 && (stats.uid !== uid || ![process.getgid!(), ...process.getgroups!()].includes(stats.gid))) return false;
   try {
-    await access(fdPath(pinned), constants.W_OK);
-    await access(fdPath(directory), constants.W_OK);
+    await access(path, constants.W_OK);
+    await access(dirname(path), constants.W_OK);
     return true;
   } catch {
     return false;
   }
 }
 
-async function readFile(directory: FileHandle, leaf: string, location: string, path: string, image: boolean, readOnly: boolean) {
-  await using pinned = await open(`${fdPath(directory)}/${leaf}`, pathFlags);
-  const stats = await pinned.stat();
-  if (!stats.isFile()) throw notFound();
-  await checkEntry(pinned, location);
-  await using file = await open(fdPath(pinned), constants.O_RDONLY);
-  const { size } = await file.stat();
+async function readFile(location: string, path: string, image: boolean, readOnly: boolean) {
+  await using file = await openRegular(location);
+  const stats = await file.stat();
+  const { size } = stats;
   if (image) {
-    const mime = imageTypes.get(extname(leaf).toLowerCase());
+    const mime = imageTypes.get(extname(path).toLowerCase());
     if (!mime) throw failure(415, 'Image preview requires a PNG, JPEG, GIF or WebP file.', { size });
     if (size > maxImageBytes) throw failure(413, 'Image preview is limited to 5 MiB.', { size });
     const bytes = await readBytes(file, size);
-    await checkEntry(pinned, location);
+    await checkEntry(file, location);
     if (!matchesMime(bytes, mime)) throw failure(415, 'Image content does not match its file extension.', { size });
     return { path, mime, data: bytes.toString('base64'), size };
   }
   const bytes = await readBytes(file, maxPreviewBytes + 1);
-  await checkEntry(pinned, location);
+  await checkEntry(file, location);
   const truncated = bytes.length > maxPreviewBytes;
   const text = textOf(bytes.subarray(0, maxPreviewBytes), truncated);
   if (text === undefined) throw failure(415, 'Preview requires UTF-8 text.', { size });
   if (truncated) return { path, text, truncated, size };
   // The whole file is in hand: the editor saves against this version (writeSessionText).
   return { path, text, truncated, size, version: textVersion(bytes),
-    writable: !readOnly && await replaceable(directory, pinned, stats) };
+    writable: !readOnly && await replaceable(location, stats) };
 }
 
-
-/**
- * Runs `use` on the held directory `segments` below the session's `cwd`. The walk starts at the canonical workspace,
- * as for uploads: child lookups use held directories and each open refuses symlinks, including intermediate ones.
- * `recheck` confirms the walked paths still name the held directories. Filesystem failures answer as HTTP errors.
- */
 async function inSessionDirectory<T>(workspace: string, cwd: string, segments: string[],
-  use: (directory: FileHandle, location: string, recheck: () => Promise<void>) => Promise<T>): Promise<T> {
-  if (authorizedCwd(workspace, cwd) !== cwd) {
-    throw failure(403, 'Session working directory is no longer authorized.');
-  }
-  if (process.platform !== 'linux') throw failure(503, 'Session file reads require Linux procfs.');
+  use: (directory: string) => Promise<T>): Promise<T> {
+  const unauthorized = () => failure(403, 'Session working directory is no longer authorized.');
+  if (!isAbsolute(cwd) || cwd.length > maxPathBytes || !contains(workspace, cwd)) throw unauthorized();
   try {
-    await using root = await openDirectory(workspace, relative(workspace, cwd).split(sep).filter(Boolean));
-    await checkEntry(root, cwd);
-    await using nested = segments.length ? await openDirectory(`${fdPath(root)}/.`, segments) : undefined;
-    const directory = nested ?? root;
-    const location = join(cwd, ...segments);
-    if (nested) await checkEntry(nested, location);
-    return await use(directory, location, async () => {
-      await checkEntry(directory, location);
-      if (nested) await checkEntry(root, cwd);
-    });
+    const path = join(cwd, ...segments);
+    const directory = await realpath(path);
+    // Workspace and session roots are canonical; the tree does not expose symlinked folders.
+    if (!contains(workspace, directory) || directory !== path) throw segments.length ? notFound() : unauthorized();
+    return await use(directory);
   } catch (error) {
     if (error instanceof PfError) throw error;
     const code = (error as NodeJS.ErrnoException).code;
@@ -228,12 +196,9 @@ export async function readSessionFiles(workspace: string, cwd: string, query: st
   const path = requestPath(query, route !== 'files');
   const segments = path ? path.split('/') : [];
   const leaf = route !== 'files' ? segments.pop()! : undefined;
-  return inSessionDirectory(workspace, cwd, segments, async (directory, location, recheck) => {
-    const result = leaf ? await readFile(directory, leaf, join(location, leaf), path, route === 'file-image', readOnly) :
-      await listDirectory(directory, path, segments.length);
-    await recheck();
-    return result;
-  });
+  return inSessionDirectory(workspace, cwd, segments, async directory => leaf
+    ? readFile(join(directory, leaf), path, route === 'file-image', readOnly)
+    : listDirectory(directory, path, segments.length));
 }
 
 /** The search's caps: matches listed, entries read, and (a workspace search's) the time it ends by (`Date.now()`). */
@@ -242,33 +207,17 @@ const searchLimits: SearchLimits = { matches: 20, scanned: 200_000 };
 /** Folders the search does not enter: a repository's object store and installed packages. */
 const unsearched = new Set(['.git', 'node_modules']);
 
-/** Whether `name` in the held `directory` is a regular file, opened as the file routes open one (never through a symlink). */
-async function regularFile(directory: FileHandle, name: string): Promise<boolean> {
-  try {
-    await using pinned = await open(`${fdPath(directory)}/${name}`, pathFlags);
-    return (await pinned.stat()).isFile();
-  } catch {
-    return false;
-  }
-}
-
 /** A failure that leaves one folder or file out of a walk (it went away, or cannot be opened); any other is thrown. */
 function skipped(error: unknown): void {
   const code = (error as NodeJS.ErrnoException).code;
   if (code !== 'EACCES' && code !== 'EPERM' && code !== 'ENOENT' && code !== 'ENOTDIR' && code !== 'ELOOP') throw error;
 }
 
-/**
- * The files and folders of folder `segments` below the held `root`, by name: opened as the file routes open one (held,
- * never through a symlink), every entry read counted with `count` (false ends the read). Undefined when it cannot be
- * opened.
- */
-async function folderEntries(root: FileHandle, segments: string[], count: () => boolean) {
+async function folderEntries(root: string, segments: string[], count: () => boolean) {
   const entries: { name: string; directory: boolean }[] = [];
   try {
-    await using nested = segments.length ? await openDirectory(`${fdPath(root)}/.`, segments) : undefined;
     // Node accepts raw directory names even though @types/node omits this option for opendir.
-    await using reader = await opendir(fdPath(nested ?? root), { encoding: 'buffer' as BufferEncoding });
+    await using reader = await opendir(join(root, ...segments), { encoding: 'buffer' as BufferEncoding });
     for (let entry; (entry = await reader.read());) {
       if (!count()) break;
       if (!entry.isDirectory() && !entry.isFile() || !Buffer.isBuffer(entry.name)) continue;
@@ -292,7 +241,7 @@ const indexLimits: IndexLimits = { files: 5000, scanned: 200_000 };
  * What git lists below `location` when it lies in a repository — the tracked files and the untracked ones no ignore rule
  * covers (`git ls-files --cached --others --exclude-standard`, as pi-web's file index) — as paths relative to it: the
  * files, every folder above one, and the folders git lists whole (an untracked repository inside, `dir/`). Undefined
- * outside a repository or when git cannot answer. Only a filter: the walk still reads every file through held folders.
+ * outside a repository or when git cannot answer. Only a filter: the walk still skips symlinks.
  */
 function gitListing(location: string): Promise<{ files: Set<string>; folders: Set<string>; whole: Set<string> } | undefined> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
@@ -315,15 +264,15 @@ function gitListing(location: string): Promise<{ files: Set<string>; folders: Se
 /**
  * GET /api/sessions/<id>/file-index: the regular files below the session's working directory, as paths relative to it,
  * for the composer's 「@」 menu (the page filters them). The same walk as the search's: breadth-first, each folder's
- * names in order, so shallower files come first; folders held and never entered through a symlink, .git and
+ * names in order, so shallower files come first; folders never entered through a symlink, .git and
  * node_modules left out. In a git repository only what git lists (gitListing): what .gitignore ignores is left out, and
  * a folder holding none of git's files is not entered. At most `limits.files` paths and `limits.scanned` entries read;
  * `truncated` says a cap cut the list short.
  */
 export async function indexSessionFiles(workspace: string, cwd: string, query: string, limits = indexLimits) {
   if (query) throw failure(400, 'The file index does not accept query parameters.');
-  return inSessionDirectory(workspace, cwd, [], async (root, location, recheck) => {
-    const git = await gitListing(location);
+  return inSessionDirectory(workspace, cwd, [], async root => {
+    const git = await gitListing(root);
     const files: string[] = [];
     let scanned = 0;
     let truncated = false;
@@ -349,7 +298,6 @@ export async function indexSessionFiles(workspace: string, cwd: string, query: s
         } else files.push(path);
       }
     }
-    await recheck();
     return { files, truncated };
   });
 }
@@ -360,14 +308,13 @@ export async function indexSessionFiles(workspace: string, cwd: string, query: s
  * names in order, so shallower places come first. A one-name `path` matches files of that name; a longer one is looked
  * up below each folder named like its first segment as soon as the walk lists that folder, so a repository's path is
  * found however deep the repository lies. At most `limits.matches` results and `limits.scanned` entries read (a lookup
- * counts as one); `truncated` says a cap cut the list short. Folders are opened as the other file routes open them
- * (held, never through a symlink); one it cannot open is left out, and .git and node_modules are not entered.
+ * counts as one); `truncated` says a cap cut the list short. Unreadable folders, symlinks, .git and node_modules are skipped.
  */
 export async function searchSessionFiles(workspace: string, cwd: string, query: string, limits = searchLimits) {
   const path = requestPath(query, true);
   const [first, ...rest] = path.split('/');
   const leaf = rest.pop();
-  return inSessionDirectory(workspace, cwd, [], async (root, _location, recheck) => {
+  return inSessionDirectory(workspace, cwd, [], async root => {
     const matches: string[] = [];
     let scanned = 0;
     let truncated = false;
@@ -379,13 +326,12 @@ export async function searchSessionFiles(workspace: string, cwd: string, query: 
       if (matches.length === limits.matches) truncated = true;
       else matches.push(match);
     };
-    const held = (segments: string[]) => segments.length ? openDirectory(`${fdPath(root)}/.`, segments) : undefined;
     const queue: string[][] = [[]];
     for (let next = 0; next < queue.length && !truncated; next += 1) {
       const segments = queue[next];
       const entries = await folderEntries(root, segments, count);
       if (!entries) continue;
-      for (const { name, directory } of entries) {
+      candidate: for (const { name, directory } of entries) {
         if (truncated) break;
         if (!directory) {
           if (leaf === undefined && name === first) found([...segments, name].join('/'));
@@ -395,14 +341,18 @@ export async function searchSessionFiles(workspace: string, cwd: string, query: 
         if (segments.length + 2 <= maxPathDepth) queue.push([...segments, name]);
         if (leaf === undefined || name !== first || segments.length + 1 + rest.length + 1 > maxPathDepth || !count()) continue;
         try {
-          await using parent = await held([...segments, name, ...rest]);
-          if (parent && await regularFile(parent, leaf)) found([...segments, path].join('/'));
+          // The suffix lookup skips the walk's directory entries, so check its intermediate names too.
+          let parent = join(root, ...segments, name);
+          for (const part of rest) {
+            parent = join(parent, part);
+            if (!(await lstat(parent)).isDirectory()) continue candidate;
+          }
+          if ((await lstat(join(parent, leaf))).isFile()) found([...segments, path].join('/'));
         } catch (error) {
           skipped(error);
         }
       }
     }
-    await recheck();
     return { path, matches, truncated };
   });
 }
@@ -505,15 +455,11 @@ async function download(_principal: Principal, input: Download, signal: AbortSig
   const path = requestPath(input.query, true);
   const segments = path.split('/');
   const leaf = segments.pop()!;
-  await inSessionDirectory(workspace, cwd, segments, async (directory, location, recheck) => {
-    const named = join(location, leaf);
-    await using pinned = await open(`${fdPath(directory)}/${leaf}`, pathFlags);
-    if (!(await pinned.stat()).isFile()) throw notFound();
-    await checkEntry(pinned, named);
-    await using file = await open(fdPath(pinned), constants.O_RDONLY);
+  await inSessionDirectory(workspace, cwd, segments, async directory => {
+    const named = join(directory, leaf);
+    await using file = await openRegular(named);
     const { dev, ino, size: bytes, mtimeNs, mtimeMs } = await file.stat({ bigint: true });
-    await checkEntry(pinned, named);
-    await recheck();
+    await checkEntry(file, named);
     verify();
     const size = Number(bytes);
     const etag = `"${createHash('sha256').update(`${dev}:${ino}:${bytes}:${mtimeNs}`).digest('hex').slice(0, 32)}"`;
@@ -550,13 +496,10 @@ async function writeSessionText(workspace: string, cwd: string, query: string, m
   const path = requestPath(query, true);
   const segments = path.split('/');
   const leaf = segments.pop()!;
-  return inSessionDirectory(workspace, cwd, segments, async (directory, location, recheck) => {
-    const named = join(location, leaf);
-    await using pinned = await open(`${fdPath(directory)}/${leaf}`, pathFlags);
-    const stats = await pinned.stat();
-    if (!stats.isFile()) throw notFound();
-    await checkEntry(pinned, named);
-    await using file = await open(fdPath(pinned), constants.O_RDONLY);
+  return inSessionDirectory(workspace, cwd, segments, async directory => {
+    const named = join(directory, leaf);
+    await using file = await openRegular(named);
+    const stats = await file.stat();
     const unchanged = async () => {
       const bytes = await readBytes(file, maxEditBytes + 1);
       if (bytes.length > maxEditBytes) throw failure(413, 'Editing is limited to 256 KiB.');
@@ -564,8 +507,8 @@ async function writeSessionText(workspace: string, cwd: string, query: string, m
       if (match !== '*' && textVersion(bytes) !== match) throw changedSince();
     };
     await unchanged();
-    if (!await replaceable(directory, pinned, stats)) throw failure(403, 'The workstation cannot replace this file as it is.');
-    const temporary = `${fdPath(directory)}/.pf-edit-${randomUUID()}.tmp`;
+    if (!await replaceable(named, stats)) throw failure(403, 'The workstation cannot replace this file as it is.');
+    const temporary = join(directory, `.pf-edit-${randomUUID()}.tmp`);
     verify();
     const created = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
     try {
@@ -578,11 +521,10 @@ async function writeSessionText(workspace: string, cwd: string, query: string, m
       } finally {
         await created.close();
       }
-      await checkEntry(pinned, named);
+      await checkEntry(file, named);
       await unchanged();
-      await recheck();
       verify();
-      await rename(temporary, `${fdPath(directory)}/${leaf}`);
+      await rename(temporary, named);
     } catch (error) {
       // The name is this save's own (a random UUID): removing it cannot remove anyone else's file.
       await unlink(temporary).catch(() => undefined);
@@ -592,7 +534,8 @@ async function writeSessionText(workspace: string, cwd: string, query: string, m
       throw failure(500, 'Could not write the session file.');
     }
     // The rename itself survives a crash once the directory is synced.
-    await directory.sync().catch(() => undefined);
+    await using parent = await open(directory, constants.O_RDONLY).catch(() => undefined);
+    await parent?.sync().catch(() => undefined);
     return { path, version: textVersion(text), size: text.length };
   });
 }
@@ -601,38 +544,31 @@ const entryTaken = (name: string) => failure(409, `已有同名的文件或文�
 const entryKinds = new Set(['file', 'directory']);
 
 /** The kind of `leaf` in `directory` as the tree lists it, never through a symlink; a symlink or a special file is 404. */
-async function entryKind(directory: FileHandle, leaf: string): Promise<'file' | 'directory'> {
-  const stats = await lstat(`${fdPath(directory)}/${leaf}`);
+async function entryKind(directory: string, leaf: string): Promise<'file' | 'directory'> {
+  const stats = await lstat(join(directory, leaf));
   if (stats.isDirectory()) return 'directory';
   if (stats.isFile()) return 'file';
   throw notFound();
 }
 
-/**
- * Empties and removes the folder `leaf` of `parent`. Each level is opened by its held parent with O_NOFOLLOW, so a
- * symlink inside is unlinked as a name, never followed, and a folder swapped for a symlink meanwhile fails to open.
- * Names stay raw bytes: a name that is not UTF-8 is removed too.
- */
-async function removeTree(parent: FileHandle, leaf: Buffer, depth: number): Promise<void> {
+// Names stay raw bytes so a non-UTF-8 child can be removed too.
+async function removeTree(directory: Buffer, depth: number): Promise<void> {
   if (depth > maxPathDepth) throw failure(413, `文件夹层级超过 ${maxPathDepth} 层，不能在这里删除。`);
-  const under = (handle: FileHandle, name: Buffer) => Buffer.concat([Buffer.from(`${fdPath(handle)}/`), name]);
+  const children: { name: Buffer; folder: boolean }[] = [];
   {
-    await using directory = await open(under(parent, leaf), directoryFlags);
-    const children: { name: Buffer; folder: boolean }[] = [];
-    {
-      await using reader = await opendir(fdPath(directory), { encoding: 'buffer' as BufferEncoding });
-      for (let entry; (entry = await reader.read());) children.push({ name: entry.name as unknown as Buffer, folder: entry.isDirectory() });
-    }
-    for (const { name, folder } of children) {
-      if (folder) await removeTree(directory, name, depth + 1);
-      else await unlink(under(directory, name)).catch(async (error: NodeJS.ErrnoException) => {
-        // A file system that gives no entry types lists a folder as neither.
-        if (error.code !== 'EISDIR') throw error;
-        await removeTree(directory, name, depth + 1);
-      });
-    }
+    await using reader = await opendir(directory, { encoding: 'buffer' as BufferEncoding });
+    for (let entry; (entry = await reader.read());) children.push({ name: entry.name as unknown as Buffer, folder: entry.isDirectory() });
   }
-  await rmdir(under(parent, leaf));
+  for (const { name, folder } of children) {
+    const child = Buffer.concat([directory, Buffer.from('/'), name]);
+    if (folder) await removeTree(child, depth + 1);
+    else await unlink(child).catch(async (error: NodeJS.ErrnoException) => {
+      // A file system that gives no entry types lists a folder as neither.
+      if (error.code !== 'EISDIR') throw error;
+      await removeTree(child, depth + 1);
+    });
+  }
+  await rmdir(directory);
 }
 
 type EntryRequest =
@@ -670,8 +606,8 @@ async function changeSessionEntry(workspace: string, cwd: string, request: Entry
   const target = request.op === 'create' ? request.parent : request.path;
   const segments = target ? target.split('/') : [];
   const leaf = request.op === 'create' ? undefined : segments.pop()!;
-  return inSessionDirectory(workspace, cwd, segments, async (directory, _location, recheck) => {
-    const at = (name: string) => `${fdPath(directory)}/${name}`;
+  return inSessionDirectory(workspace, cwd, segments, async directory => {
+    const at = (name: string) => join(directory, name);
     const parent = segments.join('/');
     const joined = (name: string) => parent ? `${parent}/${name}` : name;
     verify();
@@ -683,13 +619,11 @@ async function changeSessionEntry(workspace: string, cwd: string, request: Entry
         if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw entryTaken(request.name);
         throw error;
       }
-      await recheck();
       return { status: 201, body: { path: joined(request.name), kind: request.kind } };
     }
     const kind = await entryKind(directory, leaf!);
-    await recheck();
     if (request.op === 'delete') {
-      if (kind === 'directory') await removeTree(directory, Buffer.from(leaf!), segments.length + 1);
+      if (kind === 'directory') await removeTree(Buffer.from(at(leaf!)), segments.length + 1);
       else await unlink(at(leaf!));
       return { status: 200, body: { path: request.path, kind } };
     }

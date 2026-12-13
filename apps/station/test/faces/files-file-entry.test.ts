@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import fs from 'node:fs';
-import { lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import type { IncomingHttpHeaders } from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
@@ -21,14 +21,14 @@ import { createStation } from '../../src/station.ts';
 
 const password = 'fixture only';
 const origin = 'https://station.test';
-const linux = { timeout: 30_000, skip: process.platform !== 'linux' };
+const fileTest = { timeout: 30_000 };
 
 const idle: Adapter = { available: async () => true, start: async () => { throw new Error('No runtime in the file entry tests.'); } };
 
 type Reply = { status: number; headers: IncomingHttpHeaders; body: Buffer; json: () => Record<string, unknown> };
 
 async function setup(t: TestContext, { deleted = false } = {}) {
-  const dir = await mkdtemp(join(tmpdir(), 'pf-file-entry-'));
+  const dir = await mkdtemp(join(await realpath(tmpdir()), 'pf-file-entry-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const workspace = join(dir, 'work');
   const state = join(dir, 'state');
@@ -91,7 +91,7 @@ async function setup(t: TestContext, { deleted = false } = {}) {
   return { dir, workspace, cwd, outside, id, cookie, fetchAll, entry };
 }
 
-test('a file and a folder are created under the session directory; a name already taken is refused and kept', linux, async t => {
+test('a file and a folder are created under the session directory; a name already taken is refused and kept', fileTest, async t => {
   const { cwd, entry } = await setup(t);
   const file = await entry.create('', 'notes.md', 'file');
   assert.equal(file.status, 201, file.body.toString());
@@ -115,7 +115,7 @@ test('a file and a folder are created under the session directory; a name alread
   assert.equal((await entry.create('missing', 'a.txt', 'file')).status, 404);
 });
 
-test('a rename stays in its folder and never takes a name already there', linux, async t => {
+test('a rename stays in its folder and never takes a name already there', fileTest, async t => {
   const { cwd, entry } = await setup(t);
   await mkdir(join(cwd, 'docs'));
   await writeFile(join(cwd, 'docs', 'a.md'), 'A');
@@ -150,7 +150,7 @@ test('a rename stays in its folder and never takes a name already there', linux,
   assert.equal((await entry.rename('docs/missing.md', 'z.md')).status, 404);
 });
 
-test('a rename never overwrites an entry that took the new name meanwhile', linux, async t => {
+test('a rename never overwrites an entry that took the new name meanwhile', fileTest, async t => {
   const { cwd, entry } = await setup(t);
   await writeFile(join(cwd, 'mine.txt'), 'mine');
   await mkdir(join(cwd, 'folder'));
@@ -182,7 +182,7 @@ test('a rename never overwrites an entry that took the new name meanwhile', linu
   }
 });
 
-test('a delete removes a file, or a folder and all inside it, never what a symlink in it points to', linux, async t => {
+test('a delete removes a file, or a folder and all inside it, never what a symlink in it points to', fileTest, async t => {
   const { cwd, outside, entry } = await setup(t);
   await writeFile(join(cwd, 'gone.txt'), 'bye');
   await mkdir(join(cwd, 'tree', 'deep', 'deeper'), { recursive: true });
@@ -204,7 +204,7 @@ test('a delete removes a file, or a folder and all inside it, never what a symli
   assert.ok((await stat(cwd)).isDirectory());
 });
 
-test('no path leaves the session directory: `..`, absolute paths and symlinks — a leaf or on the way — are refused', linux, async t => {
+test('no path leaves the session directory: `..`, absolute paths and symlinks — a leaf or on the way — are refused', fileTest, async t => {
   const { cwd, outside, workspace, entry } = await setup(t);
   await symlink(outside, join(cwd, 'out'));
   await symlink(join(outside, 'keep.txt'), join(cwd, 'keep-link.txt'));
@@ -227,7 +227,7 @@ test('no path leaves the session directory: `..`, absolute paths and symlinks �
   assert.ok((await lstat(join(cwd, 'out'))).isSymbolicLink());
 });
 
-test('only the host login reaches the route: no cookie or a step agent\'s bearer is 401; a deleted workspace is read only', linux, async t => {
+test('only the host login reaches the route: no cookie or a step agent\'s bearer is 401; a deleted workspace is read only', fileTest, async t => {
   const { cwd, entry } = await setup(t);
   await writeFile(join(cwd, 'kept.txt'), 'kept');
   for (const headers of [{}, { authorization: 'Bearer synthetic-step-token' }] as Record<string, string>[]) {
