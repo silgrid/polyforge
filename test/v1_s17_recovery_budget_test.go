@@ -38,7 +38,17 @@ func TestRecoveryBudgetBoundedFail(t *testing.T) {
 	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
 		t.Fatalf("kill -9 %d: %v", pid, err)
 	}
-	inst.waitWIStatus(t, wi, "parked", 120*time.Second)
+	deadline := time.Now().Add(120 * time.Second)
+	waitUntil(t, time.Until(deadline), "resume never launched", func() bool {
+		return len(recoveryBirths(t, dir)) >= 2
+	})
+	retry := recoveryBirths(t, dir)[1]
+	retryPID, _ := retry["pid"].(float64)
+	if retry["type"] != "spawn_fail" || retry["mode"] != "must_fail_at_spawn" || retry["wi"] != wi || retryPID <= 1 || retryPID == float64(pid) {
+		t.Fatalf("expected a new process to die at birth: type=%v mode=%v pid=%v", retry["type"], retry["mode"], retry["pid"])
+	}
+	t.Logf("resume birth: round=%v resumed=%v mode=%v", retry["spawn_n"], retry["resume"], retry["mode"])
+	inst.waitWIStatus(t, wi, "parked", time.Until(deadline))
 	item, err := inst.client.GetWorkItem(wi)
 	if err != nil {
 		t.Fatalf("get work item: %v", err)
@@ -69,6 +79,11 @@ func TestRecoveryBudgetBoundedFail(t *testing.T) {
 		b := births[i]
 		if b["type"] != kind || b["resume"] != (i == 1) || b["spawn_n"] != float64(i+1) || b["handle"] != births[0]["handle"] {
 			t.Fatalf("unexpected birth %d: %v resume=%v round=%v", i, b["type"], b["resume"], b["spawn_n"])
+		}
+	}
+	for _, row := range fakeJournal(t, dir) {
+		if row["type"] == "prompt" && row["spawn_n"] == retry["spawn_n"] {
+			t.Fatal("retry read a prompt before failing")
 		}
 	}
 	r := recoveryRunAt(dir)
