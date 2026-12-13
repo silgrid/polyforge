@@ -308,7 +308,7 @@ func TestW20PolyforgeDeletedRenamedAndForcedFull(t *testing.T) {
 		}{
 			{"under .polyforge/", map[string]string{".polyforge/extra.txt": "x\n"}},
 			{"go.mod", map[string]string{"go.mod": "module fixture.test/w20\n\ngo 1.22\n"}},
-			{"webui/", map[string]string{"webui/src/x.ts": "export const x = 1;\n"}},
+			{"Makefile", map[string]string{"Makefile": "build:\n\tgo build ./...\n"}},
 			{"cross-module cmd+internal/common", map[string]string{"cmd/app/main.go": "package main\n\nfunc main() {}\n", "internal/common/bar/bar.go": "package bar\n"}},
 		}
 		for _, c := range cases {
@@ -469,10 +469,6 @@ func TestW20PolyforgeScopedSelectionIncludesTransitiveTestImports(t *testing.T) 
 // if any fails. The toolchain is stubbed so the test never builds the tree.
 func TestW20PolyforgeRunExecutesReportedCommands(t *testing.T) {
 	dir, _ := w20Fixture(t, w20GoModule())
-	// The copied conf reports the console SPA build as the FIRST fast gate;
-	// give the fixture its webui/ tree so `cd webui` succeeds under `--run`.
-	w20Write(t, dir, "webui/package.json", "{\n  \"name\": \"fixture-webui\"\n}\n")
-	w20Commit(t, dir, "webui fixture")
 	stub := t.TempDir()
 	logPath := filepath.Join(stub, "calls.log")
 	body := "#!/bin/sh\nprintf '%s\\n' \"$(basename \"$0\")\" >> \"$W20_LOG\"\n" +

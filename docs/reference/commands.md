@@ -756,8 +756,8 @@ whose `Accept-Encoding` takes gzip (`Vary: Accept-Encoding` on each); pf's
 aihub client and the daemon's data-plane proxy ask for it through Go's
 default transport, which decompresses, so the daemon hands the CLI plain
 JSON and an older pf benefits unchanged. The inbox long-poll, a handler
-that flushes, a body that is neither JSON nor text, the git mount and the
-web console are never compressed.
+that flushes, a body that is neither JSON nor text and the git mount are
+never compressed.
 
 ## `pf file edit --assignee` / `pf machines primary` — whose host runs a work item
 
@@ -1215,8 +1215,7 @@ permissions) and every default list hides it. Neither door deletes anything;
 only `pf projects delete` below removes data. Deactivation is refused
 (`CORE-409 NON_TERMINAL_WORK_ITEMS`, every blocker listed) while the project
 still has work items that are not terminal (in preparation, running, paused, parked or wrapping) — settle the work
-first. Both doors need a project maintainer or an admin; the console's
-project picker restores in place from the marked row, and the CLI is
+first. Both doors need a project maintainer or an admin. Restore with
 `pf projects restore <id-or-name>` (the host page's Settings › AIHub ›
 Projects lists a deactivated project with its marker and offers no restore).
 `pf projects list [--show-deactivated]` (`GET /api/v1/projects`, any key —
