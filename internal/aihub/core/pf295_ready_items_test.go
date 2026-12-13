@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/silgrid/polyforge/internal/common/api"
-	"github.com/silgrid/polyforge/internal/common/workflow"
 )
 
 func TestItemsOnlyIsTheFullQueuesItems(t *testing.T) {
@@ -108,7 +107,7 @@ func TestItemsOnlyIsTheFullQueuesItems(t *testing.T) {
 			if src.Content != nil {
 				content = *src.Content
 			}
-			if row.ContentFacts != workflow.ContentFactsOf(content) {
+			if row.ContentFacts != api.ContentFactsOf(content) {
 				t.Fatalf("%s row %s: facts %+v", p, row.ID, row.ContentFacts)
 			}
 		}
