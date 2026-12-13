@@ -1,20 +1,33 @@
 # Architecture — the system and the design docs' entry page
 
-Polyforge is a work-item orchestration platform with two halves: an
-**aihub** server (the work-item store, the memory store and the git
-revision chain behind them — a Go program: the team's shared server is
-its image, and a host's built-in AIHub is the same binary inside the
-host Bundle, which `pf aihub …` forwards to) and the **host** (the `pf`
-command line plus the **station**, the host's one resident Node process
-that runs the execution engine beside the workstation service; the
-launcher keeps it alive). The frozen names `daemon.sock`, `PF_DAEMON_*`,
-the `DAEMON-*` codes and the `[daemon]` table — and the word "daemon" on
-this page — now name the station's execution engine; there is no daemon
-process to start. The split between the
-halves is the [data plane vs execution plane
-split](concepts.md#data-plane-vs-execution-plane-aihub-vs-daemon) —
-the one concept this page assumes; every term a newcomer meets is
-defined on the [concepts page](concepts.md).
+One station runs on a host. It connects to one or more AIHubs. **AIHub
+owns shared facts; the station owns execution.** A lane is data, not a
+process. The project butler is an AI session, not a second daemon.
+
+## Processes and trust boundaries
+
+```text
+Desktop / host page ── HTTP ─┐                         ┌─ built-in AIHub
+                              ├─ station ─ hub client ─┤
+pf CLI ─────── local socket ─┘     │                   └─ shared AIHub
+                                   ├─ session driver → Pi / Claude
+                                   └─ workspace → capsules and task repos
+```
+
+The Linux service manager or the Mac app starts and supervises the station
+(the resident Node process). A harness or CLI invocation can exit without
+stopping it. `daemon.sock`, `PF_DAEMON_*` and `DAEMON-*` are protocol
+names, not instructions to start another service. The Go AIHub runs as a
+separate process. The built-in one ships inside the host Bundle; the team
+server ships first when a release updates both.
+
+The CLI uses the socket for business operations, not a direct connection
+to the team's server. The station authenticates each call and applies the
+operation's reachability rule before invoking a service. The contract's
+operation table is the source for the [socket reference](reference/uds-routes.md).
+Reach tests compare the mounted faces with that table for each principal;
+scenario-only operations belong to the scenario assembly. A step gets a
+local dispatch token, never the hub's API key.
 
 The aihub server's only HTML face is the **web console** on
 `/web/…` — read-only except for its one write route (below) — a React single-page app embedded in the server (`aihub`):
@@ -54,35 +67,77 @@ key reaches it.
 
 ## Modules
 
-One row per package — the live code is the authority; design-doc
-references are for traceability. A host runs the TypeScript packages;
-the AIHub stays Go:
+Read the arrows as **may depend on**, not as a call sequence. The exact
+edges are in [the architecture table](../.polyforge/arch.tsv); a higher
+layer does not automatically get access to everything below it.
+
+```text
+apps → UI components → kit and domain models
+     → domain services → allowed domain dependencies
+                       → kernel / contract / events
+```
+
+Each of the twelve domains has its own npm workspace under `packages/`.
+Use exported entry points. Models describe values and rules without Node,
+stores own persistence, and services coordinate work. Stores do not import
+services. Domain packages do not mount HTTP routes or import applications.
+
+| Domain | Responsibility |
+| --- | --- |
+| `settings` | Schema, locked configuration updates, defaults and model selection. |
+| `identity` | Principals, origin checks and dispatch tokens. |
+| `hub` | AIHub connections, routing, signing, machine heartbeat, connection rotation, pending writes and administration. |
+| `workspace` | Registration, layout, project mapping and ticket overrides. |
+| `workitem` | Ticket operations, preparation requirements, submission and claims. |
+| `memory` | Policy, recall, injection and shared memories. |
+| `workflow` | Format validation, workspace copies, registry versions, pins and snapshots. |
+| `files` | Workspace files, uploads and preview access. |
+| `session` | Harness driver, profiles, transcripts, task agents and session lifecycle. |
+| `messaging` | Agent mailbox, owner answers, team conversations and cross-machine delivery. |
+| `execution` | Preparation analysis, project butler, guard, step services and run tools. |
+| `host` | Health and resource probes, doctor, installation and release checks. |
+
+Cross-cutting packages: `kernel` supplies atomic writes and common utilities;
+`contract` defines operation, lane and wire types; `events` supplies topic
+streams with snapshots and incremental replay. `ui` shares presentation
+components across clients. `apps/station` assembles services and mounts the
+faces. `apps/pf` parses arguments and renders responses. `apps/desktop`
+hosts the client, and `apps/hostop` owns host operations.
+
+## Execution model
+
+1. **Assemble.** The station shares one event bus, session service, mailbox
+   and pool of job, task and heavy-command slots. It builds a guard and run
+   tools per hub, restores that hub's runs, then activates project butlers.
+   A project name alone does not identify a connection.
+2. **Wake.** `pf submit` notifies the local station. A project butler wakes
+   for work, step results, owner messages and recovery. It rereads state;
+   an event is not a command to repeat an action. Clients resume by topic
+   and epoch/sequence or take a snapshot when history no longer suffices.
+3. **Claim.** `pf run start` binds a work item to a capsule, its repos,
+   frozen settings and a lane snapshot. The hub retains `lane_pin` for
+   recovery. There is no workflow state machine hidden in the loader.
+4. **Act.** The butler reads `LANE.md` and calls a tool or opens a step
+   session. Inside the session the agent obtains a plan, runs commands and
+   hands off. The butler checks evidence against current heads and records
+   each decision on the ticket. See [the contract](reference/workflow-contract.md).
+5. **Persist and recover.** The guard serializes mutations per work item,
+   records state and the decision ledger, checks the expected step and
+   round, counts rework and manages leases and slots. On restart it ends
+   orphan sessions and reports recovered work to the butler. The butler
+   checks what completed before continuing. Queued hub writes retry on
+   reconnection; a pending write is not permission to rerun a merge.
+
+## AIHub and delivery
 
 | Package | Role |
 | --- | --- |
-| `packages/kernel` | Atomic file writes, typed errors, process and wait helpers, crash injection, secret patterns, YAML and TOML parsing, and write locks. |
-| `packages/pf-core` | The workflow lane loader and the capsule. |
-| `packages/memory` | Memory policy, step memory, recall snapshots and memory page services. |
-| `packages/identity` | Station authentication, origin checks and the per-dispatch token registry. |
-| `packages/hub` | AIHub connections and live configuration, machine signing, the client, proxy, heartbeat and pending writes, admin and fleet operations, and the users and projects services. |
-| `packages/settings` | Host configuration and model selection; `@polyforge/settings/service` provides the station's settings and session defaults. |
-| `packages/workspace` | Workspace layout, mapping, YAML and scope; `@polyforge/workspace/overrides` provides step overrides and the queued parameter view. |
-| `apps/pf` | The `pf` command line: argument parsing and rendering in `src/verbs`, shared reads in `src/shared`, and the station socket client in `src/transport`. The CLI and in-process station use the same domain operations. Socket calls use the contract client with the station's path escaping and return the original response bytes. The build bundles `src/main.ts` into `bin/pf`. |
-| `packages/pf-engine` | The execution engine: the driver, the runtime, the step ledger (stepcall) and capsule git (gitops, taskrepo). |
-| `packages/pf-station` | The station's socket face, the step-token guard, the routes and the engine assembly: jobs, step, watch, analysis, resources. |
-| `packages/session` | The session host and store, Claude account, interactive adapters, Pi extensions, step spawn and resources, observation, supervision, task agents and shared harness code: stream parsing, framing, delivery, the Pi extension self-check, and the authorization model (`access`: the points, the presets and their pure compilers into each harness's arguments). |
-| `packages/contract` | `@polyforge/contract` (`src/index.ts`) shares wire types, route parsers, channel envelopes and version order between page and host without Node APIs. `@polyforge/contract/host` (`index.ts`) exposes the host protocol, Go-style JSON codec, error codes, crash point names, socket routes and `PF_*` environment. |
-| `packages/host` | Host health and resources, installation tools, feedback, release checks and doctor. |
-| `apps/station/bundle`, `apps/hostop` | The host Bundle's packer and host operations. |
-| `apps/station` | The channel's signer and downloader (`channel/`) and the workstation service. |
-| `internal/common/api` | The Go business contract the AIHub serves: work items, projects, users, sessions, memories, and the typed error-code registry (`CORE-*`, `MEM-*`, `AUTH-*`, `DAEMON-*`, `GIT-*`). |
-| `internal/common/atomicfile` | The one crash-safe "replace this file" primitive the Go state writers use. |
 | `internal/common/capsule` | The execution-capsule contract on the AIHub's side: it serves the matching bare repos (git-dir lives outside the capsule). |
 | `internal/common/machinesign` | The one cross-machine signature scheme: Ed25519 over `METHOD\nPATH\nsha256hex(body)\nTIMESTAMP\nMACHINE_ID\nNONCE`, the `X-PF-*` headers (the nonce, `X-PF-Nonce`, is 32 lowercase hex characters drawn fresh per request, so two identical requests in one second sign different bytes), the ±300 s window and the anti-replay cache (512 live entries per bucket, 600 s TTL, no global eviction; aihub keys one bucket per machine id per signed-route lane — heartbeat, inbox, answer, query — and records a request's nonce, so a nonce seen again is a replay); aihub verifies, the station signs. A request without `X-PF-Nonce` is the five-line form older hosts sign (no `\nNONCE`): aihub still verifies it and records its signature, so its same-second repeat is refused; that form goes once no host older than its AIHub remains. |
 | `internal/common/secretpat` | The one secret-shape scanner aihub runs before storing a message (`CORE-422`). |
 | `internal/common/harness` | The closed step-harness set (`pi` \| `claude`) and the one model-candidate format `<harness>:<model>`. |
-| `internal/common/workflow` | The Go workflow contract (docs/reference/workflow-contract.md): the strict lane loader (`Load`: the contract's key sets and rules, typed `WFC-*` defects with file:line and YAML path, all at once), its registry and pinned golden dump, the definition, placeholder and fragment rules, the step-definition lookup (a lane's own `steps/<id>.md` wins, else the shared `workflows/_shared/steps/<id>.md`; `_shared` is not a lane) and the capsule snapshot's content hash. |
-| `internal/aihub` | The server assembly of the Go AIHub binary (`aihub.Main`): flags, the single-active data-dir lock, the fresh-install bootstrap admin, the one-time memory content migration, the deleted-repo replay and the SIGINT/SIGTERM drain. On a host, `pf aihub …` forwards to that binary inside the Bundle (`station/aihub/aihub`); the entry is the service host's (an operator, the container entrypoint or the host's launcher runs it) and gives a step agent no path to aihub. |
+| `internal/common/api` | AIHub business types and error codes. |
+| `internal/aihub` | Go server assembly, data directory lock, bootstrap and shutdown. |
 | `internal/aihub/core` | aihub persistent layer: SQLite store (single writer, WAL), the work-item state machine, claim/session arbitration (one live session per work item, its hashed push secret and public fingerprint), the ready queue and the admin face. |
 | `internal/aihub/git` | aihub git surface: per-work-item bare-repo lifecycle, the git-http-backend smart-protocol proxy, session-secret auth (only the work item's live session secret pushes) and the pre-receive hook enforcing the capsule-chain invariants. |
 | `internal/aihub/memory` | Core-side memory store: memories kept in the database (`memories.content`), FTS5-trigram full-text search, and the one-time content migration from the former `memory.md` files. |
@@ -93,47 +148,19 @@ the AIHub stays Go:
 What ships: the host Bundle — `bin/pf`, the station and the Go AIHub
 binary (`station/aihub/aihub`) the launcher runs as the built-in AIHub —
 and the shared team AIHub, the Go AIHub image deployed through
-`.polyforge/deploy.sh`. A deploy of the shared server and an update of
-the hosts' Bundle stay separate decisions: a release that changes only
-the station does not require the server to follow.
+`.polyforge/deploy.sh`. Follow the [release order](reference/release.md).
 
 ## The design docs — a recommended reading order
 
-The design docs live under
-[`docs/design/polyforge-vnext/`](design/polyforge-vnext/). Seven files
-are live; the recommended reading order, each file's role in one line:
+Read these for background. For current entry points, settings and workflow
+semantics use the reference pages and the code, not earlier design examples.
 
-1. [reference.md](design/polyforge-vnext/reference.md) — the
-   current-system reference: components, the work-item state machine,
-   session fencing, aihub and daemon routes, error codes, bundle keys,
-   candidates, the daemon lifecycle. Start here; it describes the code
-   as it exists.
-2. [v2-converge.md](design/polyforge-vnext/v2-converge.md) — the
-   decision authority: the convergence design whose rulings shaped the
-   current system (supervision, watch, the identity model).
-3. [wi-kind-contract.md](design/polyforge-vnext/wi-kind-contract.md) —
-   the work-item kind contract: `bundle_name` as the execution-ticket
-   marker, its request/response fields and landing rules.
-4. [01-workflow-skills.md](design/polyforge-vnext/01-workflow-skills.md) —
-   bundle authoring: the frontmatter schema and the execution semantics
-   (the authority behind the [bundle-authoring
-   chapter](bundles.md)).
-5. [06-memory-search.md](design/polyforge-vnext/06-memory-search.md) —
-   memory: database storage, the FTS index, the one-time content
-   migration.
-6. [08-capsule-base-migration.md](design/polyforge-vnext/08-capsule-base-migration.md) —
-   the manual capsule-base (workspace) migration runbook: the
-   shutdown → mapping rewrite → restart sequence when a work machine
-   moves.
-7. [v0-lessons-ledger.md](design/polyforge-vnext/v0-lessons-ledger.md) —
-   the v0/v1 failure ledger: every real-machine failure the early
-   system hit, with fixed/open marks. Read it before starting ANY
-   implementation or review lane and declare how your change covers the
-   entries it touches; after a fix lands, write its status back.
+1. [reference.md](design/polyforge-vnext/reference.md) — component and protocol background.
+2. [v2-converge.md](design/polyforge-vnext/v2-converge.md) — supervision, observation and identity decisions.
+3. [wi-kind-contract.md](design/polyforge-vnext/wi-kind-contract.md) — the execution-ticket marker and landing rules.
+4. [01-workflow-skills.md](design/polyforge-vnext/01-workflow-skills.md) — earlier workflow design; use [lane format 1](reference/workflow-contract.md) for authoring.
+5. [06-memory-search.md](design/polyforge-vnext/06-memory-search.md) — storage and full-text search.
+6. [08-capsule-base-migration.md](design/polyforge-vnext/08-capsule-base-migration.md) — background on moving capsule roots, not a host configuration importer.
+7. [v0-lessons-ledger.md](design/polyforge-vnext/v0-lessons-ledger.md) — failure ledger. Check the entries your change touches before implementation and review.
 
-[`archive/`](design/polyforge-vnext/archive/) — the v0/v1 design set —
-is **history, not authority**: it describes superseded designs (WI
-Agent, owner generations, Revision/CAS sync, the v1/v1.5 specs), and
-nothing may be built from it. Where an archived doc and a live one
-disagree, the live doc wins; where a live doc and the code disagree,
-the code wins.
+The [archive](design/polyforge-vnext/archive/) is history, not authority.
