@@ -16,7 +16,6 @@ import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, statSync } from
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { envObject, environ, lookPathSync, startErrorText } from '@polyforge/kernel';
-import { goList } from '@polyforge/pf-core/gostd';
 
 /** taskrepo hardening: every program a repository's config can name is pinned to none (or git's own default ssh). */
 export const hardening = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.sshCommand=ssh', '-c', 'diff.external='];
@@ -107,8 +106,9 @@ export async function probeGit(env: Readonly<Record<string, string | undefined>>
   const r = await runProc(git, [...hardening, '--no-optional-locks', '--literal-pathspecs', ...args], { dir, env: genv, timeoutMs: gitTimeoutMs, selfPath: env.PATH ?? '' });
   if (r.err === '') return r.stdout;
   let msg = r.stderr.trim();
-  if (msg === '') msg = `git ${goList(args)}: ${r.err}`;
-  throw new Error(`git ${goList(args)}: ${msg}`);
+  const prefix = `git [${args.join(' ')}]: `;
+  if (msg === '') msg = prefix + r.err;
+  throw new Error(prefix + msg);
 }
 
 /** One bounded run's outcome: the output (stdout, and stderr — the same text when merged) and Go's error text. */

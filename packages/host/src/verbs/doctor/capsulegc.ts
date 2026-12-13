@@ -19,8 +19,7 @@
 import { lstatSync, rmSync } from 'node:fs';
 import { posix } from 'node:path';
 import { join } from 'node:path';
-import { walkDir } from './gofs.ts';
-import { isNotExist, pathError } from '@polyforge/pf-core/gostd';
+import { missing, pathError, walkDir } from './gofs.ts';
 import type { Env } from './ladder.ts';
 import { probeGit } from './proc.ts';
 
@@ -122,7 +121,7 @@ export async function probe(env: Env, root: string, rel: string): Promise<Target
     try {
       st = lstatSync(cur);
     } catch (e) {
-      if (isNotExist(e)) return null;
+      if (missing(e)) return null;
       throw pathError('lstat', cur, e);
     }
     if (st.isSymbolicLink()) return { rel, size: 0, skip: 'a symlinked path component' };
@@ -167,7 +166,7 @@ export function remove(root: string, rel: string): void {
     try {
       st = lstatSync(cur);
     } catch (e) {
-      if (isNotExist(e)) return; // RemoveAll of a missing path is no error
+      if (missing(e)) return; // RemoveAll of a missing path is no error
       throw pathError('lstat', cur, e);
     }
     if (st.isSymbolicLink() && cur !== join(root, rel)) throw new Error(`openat ${rel}: path escapes from parent`);

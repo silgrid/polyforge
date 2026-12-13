@@ -139,7 +139,6 @@ deep	packages/execution/src/analysis/workitems_route.ts	packages/session/src/tas
 deep	packages/execution/src/butler.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/execution/src/butler.ts	packages/session/src/host.ts
 deep	packages/execution/src/butler.ts	packages/session/src/store.ts
-deep	packages/execution/src/capsule/asks.ts	packages/pf-core/src/gostd/text.ts
 deep	packages/execution/src/capsule/overrides.ts	packages/pf-core/src/gostd/text.ts
 deep	packages/execution/src/capsule/spawnjournal.ts	packages/pf-core/src/gostd/text.ts
 deep	packages/execution/src/capsule/subagents.ts	packages/pf-core/src/gostd/filepath.ts
@@ -232,21 +231,6 @@ deep	packages/execution/test/step/stepenv.test.ts	packages/session/src/spawn/ind
 deep	packages/execution/test/step/w346-stamps.test.ts	packages/pf-engine/src/stepcall/index.ts
 deep	packages/execution/test/workflow-envdecl.test.ts	packages/contract/scripts/gen-contract.ts
 deep	packages/execution/test/workflow-releasegate.test.ts	packages/contract/scripts/gen-contract.ts
-deep	packages/host/src/verbs/doctor/capsulegc.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/host/src/verbs/doctor/commandpath.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/host/src/verbs/doctor/disk.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/host/src/verbs/doctor/envs.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/host/src/verbs/doctor/gitdirs.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/host/src/verbs/doctor/gofs.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/host/src/verbs/doctor/host.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/host/src/verbs/doctor/hostrequires.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/host/src/verbs/doctor/ladder.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/host/src/verbs/doctor/lightfallbacks.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/host/src/verbs/doctor/proc.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/host/src/verbs/doctor/rebuildables.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/host/src/verbs/doctor/repos.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/host/src/verbs/doctor/workspace.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/host/src/verbs/doctor/yaml.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/host/src/verbs/doctor/yaml.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/host/test/verbs-doctor/helpers.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/host/test/verbs-doctor/yaml.test.ts	packages/pf-core/src/workflow/index.ts
@@ -289,10 +273,8 @@ deep	packages/hub/src/engine/cellconfig.ts	packages/workspace/src/layout/index.t
 deep	packages/hub/src/pendingwrites/pendingwrites.ts	packages/execution/src/capsule/index.ts
 deep	packages/hub/src/pendingwrites/pendingwrites.ts	packages/pf-engine/src/stepcall/index.ts
 deep	packages/hub/src/verbs/admin/admin.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/hub/src/verbs/admin/ops.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/hub/src/verbs/admin/projects.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/hub/src/verbs/admin/repos.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/hub/src/verbs/fleet/ops.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/hub/test/cells/harness.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/hub/test/cells/heartbeat.test.ts	packages/pf-engine/src/runtime/state/index.ts
 deep	packages/hub/test/cells/lanebind.test.ts	packages/pf-station/src/jobs/index.ts
@@ -316,13 +298,11 @@ deep	packages/memory/src/runtime/state/recall.ts	packages/pf-engine/src/runtime/
 deep	packages/memory/src/runtime/state/recall.ts	packages/pf-engine/src/runtime/state/state.ts
 deep	packages/messaging/src/jobs/answer.ts	packages/execution/src/capsule/index.ts
 deep	packages/messaging/src/jobs/answer.ts	packages/execution/src/resources/index.ts
-deep	packages/messaging/src/jobs/answer.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/messaging/src/jobs/answer.ts	packages/pf-engine/src/driver/interact/index.ts
 deep	packages/messaging/src/jobs/answer.ts	packages/pf-engine/src/runtime/core/index.ts
 deep	packages/messaging/src/jobs/answer.ts	packages/pf-engine/src/runtime/recover/index.ts
 deep	packages/messaging/src/jobs/answer.ts	packages/pf-engine/src/runtime/state/index.ts
 deep	packages/messaging/src/jobs/answer.ts	packages/pf-engine/src/seams/index.ts
-deep	packages/messaging/src/jobs/answer.ts	packages/pf-station/src/jobs/body.ts
 deep	packages/messaging/src/jobs/answer.ts	packages/pf-station/src/jobs/daemon.ts
 deep	packages/messaging/src/jobs/answer.ts	packages/pf-station/src/jobs/deps.ts
 deep	packages/messaging/src/jobs/answer.ts	packages/pf-station/src/jobs/identity.ts
@@ -798,7 +778,6 @@ deep	packages/settings/test/config-xval.test.ts	packages/pf-core/src/gostd/text.
 deep	packages/settings/test/config-xval.test.ts	packages/workspace/src/config/wsyaml.ts
 deep	packages/workitem/src/jobs/sessionclaim.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/workitem/src/jobs/sessionclaim.ts	packages/pf-engine/src/runtime/core/index.ts
-deep	packages/workitem/src/verbs/queue/ops.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/workspace/src/config/mapping.ts	packages/pf-core/src/gostd/filepath.ts
 deep	packages/workspace/src/config/mapping.ts	packages/pf-core/src/gostd/text.ts
 deep	packages/workspace/src/config/mapping.ts	packages/settings/src/config/env.ts
@@ -878,7 +857,6 @@ edge	execution	packages/execution/src/analysis/lane_analysis.ts	apps	apps/pf/src
 edge	execution	packages/execution/src/analysis/tasks.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/execution/src/analysis/workitems_route.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/execution/src/butler.ts	apps	apps/station/src/http.ts
-edge	execution	packages/execution/src/capsule/asks.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	execution	packages/execution/src/capsule/overrides.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	execution	packages/execution/src/capsule/spawnjournal.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	execution	packages/execution/src/capsule/subagents.ts	gostd	packages/pf-core/src/gostd/filepath.ts
@@ -969,21 +947,6 @@ edge	execution	packages/pf-station/test/engine/step-path.test.ts	apps	apps/stati
 edge	execution	packages/pf-station/test/jobs/fakes.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/pf-station/test/watch/fixtures.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/pf-station/test/watch/progresslookup.test.ts	apps	apps/station/src/engine/station.ts
-edge	host	packages/host/src/verbs/doctor/capsulegc.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	host	packages/host/src/verbs/doctor/commandpath.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	host	packages/host/src/verbs/doctor/disk.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	host	packages/host/src/verbs/doctor/envs.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	host	packages/host/src/verbs/doctor/gitdirs.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	host	packages/host/src/verbs/doctor/gofs.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	host	packages/host/src/verbs/doctor/host.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	host	packages/host/src/verbs/doctor/hostrequires.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	host	packages/host/src/verbs/doctor/ladder.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	host	packages/host/src/verbs/doctor/lightfallbacks.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	host	packages/host/src/verbs/doctor/proc.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	host	packages/host/src/verbs/doctor/rebuildables.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	host	packages/host/src/verbs/doctor/repos.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	host	packages/host/src/verbs/doctor/workspace.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	host	packages/host/src/verbs/doctor/yaml.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	host	packages/host/src/verbs/doctor/yaml.ts	workflow	packages/pf-core/src/workflow/index.ts
 edge	host	packages/host/test/verbs-doctor/helpers.ts	workflow	packages/pf-core/src/workflow/index.ts
 edge	host	packages/host/test/verbs-doctor/yaml.test.ts	workflow	packages/pf-core/src/workflow/index.ts
@@ -1030,14 +993,12 @@ edge	hub	packages/hub/src/verbs/admin/admin.ts	apps	apps/pf/src/kernel/index.ts
 edge	hub	packages/hub/src/verbs/admin/admin.ts	apps	apps/pf/src/render/index.ts
 edge	hub	packages/hub/src/verbs/admin/admin.ts	apps	apps/pf/src/verbs/admin/render.ts
 edge	hub	packages/hub/src/verbs/admin/admin.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	hub	packages/hub/src/verbs/admin/ops.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	hub	packages/hub/src/verbs/admin/projects.ts	apps	apps/pf/src/kernel/index.ts
 edge	hub	packages/hub/src/verbs/admin/projects.ts	apps	apps/pf/src/render/index.ts
 edge	hub	packages/hub/src/verbs/admin/projects.ts	apps	apps/pf/src/verbs/admin/render.ts
 edge	hub	packages/hub/src/verbs/admin/projects.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	hub	packages/hub/src/verbs/admin/repos.ts	apps	apps/pf/src/kernel/index.ts
 edge	hub	packages/hub/src/verbs/admin/repos.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	hub	packages/hub/src/verbs/fleet/ops.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	hub	packages/hub/test/cells/harness.ts	workflow	packages/pf-core/src/workflow/index.ts
 edge	hub	packages/hub/test/cells/heartbeat.test.ts	execution	packages/pf-engine/src/runtime/state/index.ts
 edge	hub	packages/hub/test/cells/lanebind.test.ts	execution	packages/pf-station/src/jobs/index.ts
@@ -1065,12 +1026,10 @@ edge	messaging	packages/messaging/src/jobs/answer.ts	execution	packages/pf-engin
 edge	messaging	packages/messaging/src/jobs/answer.ts	execution	packages/pf-engine/src/runtime/recover/index.ts
 edge	messaging	packages/messaging/src/jobs/answer.ts	execution	packages/pf-engine/src/runtime/state/index.ts
 edge	messaging	packages/messaging/src/jobs/answer.ts	execution	packages/pf-engine/src/seams/index.ts
-edge	messaging	packages/messaging/src/jobs/answer.ts	execution	packages/pf-station/src/jobs/body.ts
 edge	messaging	packages/messaging/src/jobs/answer.ts	execution	packages/pf-station/src/jobs/daemon.ts
 edge	messaging	packages/messaging/src/jobs/answer.ts	execution	packages/pf-station/src/jobs/deps.ts
 edge	messaging	packages/messaging/src/jobs/answer.ts	execution	packages/pf-station/src/jobs/identity.ts
 edge	messaging	packages/messaging/src/jobs/answer.ts	execution	packages/pf-station/src/jobs/watchsnap.ts
-edge	messaging	packages/messaging/src/jobs/answer.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	messaging	packages/messaging/test/jobs/answer-real.test.ts	execution	packages/pf-engine/src/driver/state/index.ts
 edge	messaging	packages/messaging/test/jobs/answer-real.test.ts	execution	packages/pf-engine/src/seams/index.ts
 edge	messaging	packages/messaging/test/jobs/answer-real.test.ts	execution	packages/pf-station/src/jobs/index.ts
@@ -1270,7 +1229,6 @@ edge	workflow	packages/pf-core/test/workflow/dump.ts	gostd	packages/pf-core/src/
 edge	workflow	packages/pf-core/test/workflow/registry-render.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	workitem	packages/workitem/src/jobs/sessionclaim.ts	execution	packages/pf-engine/src/runtime/core/index.ts
 edge	workitem	packages/workitem/src/jobs/sessionclaim.ts	workflow	packages/pf-core/src/workflow/index.ts
-edge	workitem	packages/workitem/src/verbs/queue/ops.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	workspace	packages/workspace/src/config/mapping.ts	gostd	packages/pf-core/src/gostd/filepath.ts
 edge	workspace	packages/workspace/src/config/mapping.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	workspace	packages/workspace/src/config/wsyaml.ts	gostd	packages/pf-core/src/gostd/filepath.ts

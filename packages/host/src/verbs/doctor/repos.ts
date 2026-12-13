@@ -11,12 +11,11 @@
 // note — never a faked green. Warn-only; never writes, never fetches.
 
 import { wistatus } from '../../../../contract/index.ts';
-import { join } from 'node:path';
+import { join, normalize } from 'node:path';
 import { isRepoClone } from '../../../../workspace/src/index.ts';
 import { asPfError, errorText } from '@polyforge/kernel';
 import type { AihubClient } from '@polyforge/hub';
-import { readDir } from './gofs.ts';
-import { clean, isNotExist } from '@polyforge/pf-core/gostd';
+import { missing, readDir } from './gofs.ts';
 import { proxyClient, type DoctorRun, type Env } from './ladder.ts';
 import { probeGit } from './proc.ts';
 import { capRows, type Row } from './report.ts';
@@ -42,7 +41,7 @@ export async function workspaceRepoUnits(env: Env, ws: string): Promise<RepoUnit
   try {
     entries = readDir(repoDir);
   } catch (e) {
-    if (isNotExist(e)) return [];
+    if (missing(e)) return [];
     return [{ dir: repoDir, cloneName: '.repo', branch: '', dirty: false, unpushed: false, checked: errorText(e) }];
   }
   const seen = new Set<string>();
@@ -81,7 +80,7 @@ export async function workspaceRepoUnits(env: Env, ws: string): Promise<RepoUnit
 async function cloneWorktreeDirs(env: Env, dir: string): Promise<string[]> {
   const out = await probeGit(env, dir, 'worktree', 'list', '--porcelain');
   const dirs: string[] = [];
-  for (const line of out.split('\n')) if (line.startsWith('worktree ')) dirs.push(clean(line.slice('worktree '.length)));
+  for (const line of out.split('\n')) if (line.startsWith('worktree ')) dirs.push(normalize(line.slice('worktree '.length)).replace(/(.)\/$/, '$1'));
   return dirs;
 }
 
