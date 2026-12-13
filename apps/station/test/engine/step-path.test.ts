@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +18,21 @@ import { parseEngineArgs } from '../../src/engine/launch.ts';
 const T = { timeout: 120_000 };
 const WORKFLOWS = fileURLToPath(new URL('../../../../workflows', import.meta.url));
 const PF_MAIN = fileURLToPath(new URL('../../../../apps/pf/src/main.ts', import.meta.url));
+
+test('a relative data override roots the cell step directory without moving the client socket', T, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'step-root-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const config = join(root, 'config.toml');
+  await writeFile(config, '[hub.default]\nserver = "http://127.0.0.1:9"\n', { mode: 0o600 });
+  const env = { HOME: root, PATH: process.env.PATH, POLYFORGE_DATA_DIR: join(root, 'client') };
+  const launch = parseEngineArgs(['--data-dir', 'daemon', '--config', config, '--workflows-dir', WORKFLOWS,
+    '--api-key', 'fixture', '--machine-id', 'fixture', '--pi-bin', '/nonexistent/pi', '--heartbeat-every', '0']);
+  const engine = await createEngine(launch, { env, home: root, cwd: root, log() {} });
+  t.after(() => engine.shutdown('test'));
+  await engine.start();
+  assert.equal(engine.socket, join(root, 'client', 'daemon.sock'));
+  assert.ok((await stat(join(root, 'daemon/harness/cells/default/step-agent'))).isDirectory());
+});
 
 test('command_path unset: step_path is the PATH the station hands its engine, so pf doctor finds the go in ~/.local/bin', T, async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'pf-step-path-'));
