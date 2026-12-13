@@ -1,19 +1,14 @@
-// carries: packages/settings/src/subagent-settings.ts, apps/station/src/station.ts, packages/session/src/pi-extensions.ts, packages/session/src/pi-extensions/subagents/settings.ts
-// 设置 → Harness → 子代理 on the host: per-harness persistence in the state directory, Pi's effective values published to
-// the extensions' data root, the host default chain's resolution and its fallback, the route, and a native start without the subagents
-// extension when it is turned off. pf is the settings fixture (test/settings-station.ts); no Pi needed.
+// carries: packages/settings/src/subagent-settings.ts, apps/station/src/station.ts, packages/session/src/pi-extensions/subagents/settings.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { idleAdapter, settingsRequests } from './settings-requests.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import type { Catalog } from '../../contract/src/index.ts';
-import { readConfig } from '../src/config.ts';
-import { createPiExtensions } from '../../session/src/pi-extensions.ts';
-import { createSubagentSettings, resolvePiModel } from '../src/subagent-settings.ts';
-import { createStation } from '../../../apps/station/src/station.ts';
+import type { Catalog } from '@polyforge/contract';
+import { createSubagentSettings, readConfig } from '@polyforge/settings/service';
+import { createStation } from '../../src/station.ts';
 import { offlinePf } from '@polyforge/contract/host';
 import { settingsStation } from './settings-station.ts';
 import type { Pf } from '@polyforge/contract/host';
@@ -131,12 +126,6 @@ test('the host default chain resolves to its first Pi model the catalog lists; a
   assert.deepEqual((await published()).subagents, { enabled: true, limit: 20, model: null });
 });
 
-test('resolution without a catalog takes the first Pi candidate; candidates are split as pf does', () => {
-  assert.deepEqual(resolvePiModel('default', ['codex:x', 'pi:prov/qwen3:32b', 'pi:prov/b:low'], null), { kind: 'chain', model: 'prov/qwen3:32b', label: 'prov/qwen3:32b' });
-  assert.deepEqual(resolvePiModel('default', ['pi:swift:xhigh'], catalog), { kind: 'chain', model: 'swift', label: 'Fast Model · fixture', thinking: 'xhigh' });
-  assert.deepEqual(resolvePiModel('parent', ['pi:swift:xhigh'], catalog), { kind: 'parent' });
-});
-
 test('without a data root (an outdated app or image) nothing is published and changes are refused; a failed publish fails the save', async t => {
   const { create, dataRoot, saved, state } = await fixture(t);
   const offHome = create({ dataRoot: null });
@@ -147,36 +136,6 @@ test('without a data root (an outdated app or image) nothing is published and ch
   await assert.rejects(create().write({ harness: 'pi', field: 'limit', value: '3' }, noop), { status: 503 });
   await assert.rejects(saved(), { code: 'ENOENT' });
   assert.deepEqual(await readdir(state), []);
-});
-
-test('a native Pi start leaves the subagents extension out while it is turned off; the self-check is unchanged', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'station-subagents-launch-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  // A stand-in Pi that passes the self-check: both handshakes, then the get_state answer.
-  const extensions = join(root, 'pi-extensions');
-  for (const id of ['bg-tasks', 'subagents']) {
-    await mkdir(join(extensions, id), { recursive: true });
-    await writeFile(join(extensions, id, 'index.ts'), '');
-  }
-  const pi = join(root, 'pi');
-  await writeFile(pi, `#!/usr/bin/env node
-const hello = (id, tools) => console.log(JSON.stringify({ type: 'extension_ui_request', method: 'notify', message: JSON.stringify({ polyforgeExtension: id, protocol: 2, version: '2.0.0', tools }) }));
-hello('bg-tasks', ['bg_run', 'bg_status', 'bg_output', 'bg_stop']);
-hello('subagents', ['Agent', 'steer_subagent', 'get_subagent_result']);
-process.stdin.once('data', () => { console.log(JSON.stringify({ type: 'response', id: 'polyforge-extension-check' })); process.stdin.on('end', () => process.exit(0)); });
-`);
-  await chmod(pi, 0o700);
-  let off: string[] = [];
-  const service = createPiExtensions({ root: extensions, disabled: () => off });
-  const all = await service.launch(pi);
-  assert.deepEqual(all?.tools, ['bg_run', 'bg_status', 'bg_output', 'bg_stop', 'Agent', 'steer_subagent', 'get_subagent_result']);
-  assert.equal(all?.args.length, 4);
-  off = ['subagents'];
-  const without = await service.launch(pi);
-  assert.deepEqual(without?.tools, ['bg_run', 'bg_status', 'bg_output', 'bg_stop']);
-  assert.deepEqual(without?.args, all!.args.slice(0, 2));
-  assert.match(without!.args[1], /\/bg-tasks\/index\.ts$/);
-  assert.deepEqual(await service.status(pi), { state: 'enabled' });
 });
 
 test('the station serves /api/settings/subagents behind the session login', async t => {

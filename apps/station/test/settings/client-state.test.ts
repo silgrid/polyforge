@@ -9,10 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { PfError } from '@polyforge/kernel';
-import { createClientState } from '../src/client-state.ts';
-import { readConfig } from '../src/config.ts';
-import { createStation } from '../../../apps/station/src/station.ts';
+import { readConfig } from '@polyforge/settings/service';
+import { createStation } from '../../src/station.ts';
 
 const password = 'fixture only';
 const path = '/api/client-state';
@@ -48,18 +46,6 @@ async function serve(t: TestContext, { workspace, state }: { workspace: string; 
 }
 
 const deep = (levels: number): unknown => levels ? [deep(levels - 1)] : 'leaf';
-
-test('client state refuses malformed patches with the original page status and detail before touching disk', async t => {
-  const { state, file } = await directories(t);
-  const service = createClientState(state);
-  assert.throws(() => service.write({ 'bad key': 1 }), (error: unknown) => {
-    assert.ok(error instanceof PfError);
-    assert.equal(error.httpStatus, 400);
-    assert.equal(error.detail, '界面状态的键名无效。');
-    return true;
-  });
-  await assert.rejects(stat(file), { code: 'ENOENT' });
-});
 
 test('client state requires login, merges by key, and survives a service restart', async t => {
   const dirs = await directories(t);

@@ -7,6 +7,7 @@ selects a page operation and maps service errors. A step or task token never
 establishes a web login. Public page routes remain public; device logins cannot
 pair another device, read harness instructions or reveal environment values.
 The actual registration matrix is checked by `packages/contract/test/reach.test.ts`.
+Settings tests that mount the station, exercise the in-process pf fixture or run the gateway and adapter fixtures live in `apps/station/test/settings/`. Run `npm run test:unit -w apps/station` from the repository root. The separate `packages/settings` and `packages/session` unit suites cover field semantics and native launch options respectively.
 `src/faces/scenario.ts` binds only supplied capabilities and never opens a production listener.
 Its `bus` is the same bus passed to `createStation` for page watches. Only a local
 user can poll `GET /events`. `mailbox: { service, scope }` binds a project-scoped
