@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { type api, type cli } from '@polyforge/contract/host';
 import type { LaneHeader } from '@polyforge/contract';
-import { AnalysisFace, Guard, candidatePicks, contentFactsOf, newTaskManager, productionSteps, pullRequests,
+import { AnalysisFace, Guard, candidatePicks, contentFactsOf, gitops, newTaskManager, productionSteps, pullRequests,
   runTools, type Run, type Snapshot } from '@polyforge/execution';
 import { pendingwrites } from '@polyforge/hub';
 import { drainRefusal, type HubEngine, type HostServices } from '@polyforge/hub/host';
@@ -213,13 +213,57 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     }
     // Recovery can publish and resume sessions. Check ownership before replaying the ledger.
     await checks.verify(tickets, true);
-    await guard.recover();
-    for (const wi of claims.pending()) {
+    const pending = new Set(claims.pending());
+    for (const wi of new Set([...tickets, ...pending])) {
+      const session = claims.sessionID(wi);
+      if (!session) continue;
+      const capsuleDir = join(root, wi);
       // A crash after the rename can leave the claim journal one write behind.
-      if (!existsSync(join(root, wi)) && checks.released(wi).known) {
+      if (!existsSync(capsuleDir) && checks.released(wi).known) {
+        pending.delete(wi);
         claims.forget(wi);
         continue;
       }
+      const opened = guard.ledger(wi)[0]?.change;
+      const steps = opened?.kind === 'run.opened' ? opened.lane.header.steps : [];
+      const files = ['LANE.md', ...steps.flatMap(step => step.brief ? [step.brief] : [])];
+      const missing = files.map(file => join(capsuleDir, 'lane', file)).find(path => !existsSync(path));
+      if (!missing) continue;
+      pending.delete(wi);
+      if (!opened) await reapOrphans({ wi, daemonID: machine, capsuleDir, clearIndexLocks: null });
+      const quarantine = `${capsuleDir}.quarantined.${Date.now()}`;
+      const note = existsSync(capsuleDir) ? `lane snapshot missing: ${missing}` : `capsule missing: ${capsuleDir}`;
+      // Replay publishes the worktree. Keep a damaged copy out of both replay and the next checkout.
+      await guard.discard(wi, () => {
+        if (existsSync(capsuleDir)) renameSync(capsuleDir, quarantine);
+      });
+      // The local ledger and artifacts can be ahead of the last push at the time of the crash.
+      if (opened?.kind === 'run.opened') {
+        try {
+          const { project, lane_pin } = opened.lane as Snapshot;
+          await lanes(project).lanes.snapshot(lane_pin.name, join(quarantine, 'lane'), lane_pin);
+          const gitDir = join(cfg.dataDir, 'git', `${wi}.git`);
+          const remoteURL = `${cfg.gitRemoteBase.replace(/\/$/, '')}/${wi}.git`;
+          const opts = { workItemID: wi, username: wi, secret: session, gitDir, capsuleDir: quarantine, remoteURL };
+          await gitops.clearIndexLocks(wi, gitDir, quarantine);
+          const { err, pushed } = await gitops.commitPush(controller.signal, opts, `Checkpoint ${wi} before parking`);
+          if (err) throw err;
+          await gitops.pushTaskWIP(opts, true, pushed);
+        } catch (error) { log(`daemon: checkpoint ${wi} in ${quarantine}: ${errorText(error)}`); }
+      }
+      try {
+        await client.sessionEnd(wi, { session_id: session, status: 'parked', note });
+        claims.forget(wi);
+        bus.publish(`run/${hub}/${wi}`, 'capsule_missing', { wi, note });
+      } catch (error) {
+        const refusal = asPfError(error);
+        const stale = refusal?.code === 'CORE-403' && refusal.extra && JSON.parse(refusal.extra.text)?.reason === 'STALE_SESSION';
+        if (refusal?.code === 'CORE-404' || stale) claims.forget(wi);
+        log(`daemon: park ${wi}: ${errorText(error)}`);
+      }
+    }
+    await guard.recover();
+    for (const wi of pending) {
       if (guard.list().some(run => run.wi === wi)) continue;
       void tools.call({ kind: 'user' }, '/run/start', { wi }, controller.signal).then(() => {
         projects.rows.get(guard.get(wi).lane.project)?.driver.watch(wi);
