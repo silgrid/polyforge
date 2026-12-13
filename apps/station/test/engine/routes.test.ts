@@ -317,6 +317,26 @@ test('POST /ops/config: the Host ceiling without a profile, the named Cell\'s ow
   }
 });
 
+test('mapping reload lists the new project butler before any submission and keeps existing drivers', T, async t => {
+  const w = await world();
+  t.after(() => dispose(w));
+  const { projects } = w.services.hub('default');
+  const original = projects.rows.get('p');
+  assert.ok(original);
+  const reload = async (names: string[]) => {
+    await writeFile(join(w.dir, 'conf', 'cli.toml'), `[workspace."${join(w.dir, 'ws')}"]\nprojects = ${JSON.stringify(names)}\n`);
+    const r = await w.call('POST', '/config/reload', user());
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual([...projects.rows.values()].map(row => row.view().project).sort(), names);
+    assert.equal(projects.rows.get('p'), original);
+  };
+  await reload(['p', 'q']);
+  const added = projects.rows.get('q');
+  await reload(['p', 'q']);
+  assert.equal(projects.rows.get('q'), added);
+  await reload(['p']);
+});
+
 test('POST /config/reload: no profile or "default" reloads the default Cell, another profile is the Host\'s to apply', T, async () => {
   const w = await world();
   try {

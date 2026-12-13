@@ -33,6 +33,20 @@ test('TestReloadAppliesPolicyNextClaim: [memory_policy] is next-claim and a hand
   assert.equal(live.memoryPolicyOf(c.ws), null, 'a removed family left the policy in place');
 });
 
+test('only a changed, accepted workspace mapping reconciles projects', T, async t => {
+  const c = fileHub(t);
+  const extra = tempDir(t);
+  c.write(`\n[workspace."${extra}"]\nprojects = ["new"]\n`);
+  c.rt.conflict = () => 'already mapped';
+  await assert.rejects(reloadConfig(c.core), /already mapped/);
+  assert.equal(c.rt.mappingReconciliations, 0);
+  c.rt.conflict = () => '';
+  await reloadConfig(c.core);
+  assert.equal(c.rt.mappingReconciliations, 1);
+  await reloadConfig(c.core);
+  assert.equal(c.rt.mappingReconciliations, 1);
+});
+
 // Go reload_refusal_key_test.go:19 TestRefusedReloadRecordsNoKeyRotation
 test('TestRefusedReloadRecordsNoKeyRotation: a reload refused for its mapping leaves no api_key rotation; the acceptable one records it pending-drain', T, async (t) => {
   const dir = tempDir(t);

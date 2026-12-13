@@ -364,7 +364,14 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     await tasks.recover();
     await manual.reconcile(checks.manualGone);
   }
-  async function reconcile() {
+  // Page writes and hub reloads can overlap while a project session is starting.
+  let alignment = Promise.resolve();
+  function reconcile() {
+    alignment = alignment.then(align, align);
+    return alignment;
+  }
+  async function align() {
+    if (controller.signal.aborted) return;
     await catalogue();
     await projects.reconcile();
     if (!poll) {
@@ -412,7 +419,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     return verifying ??= recheck().finally(() => { verifying = undefined; });
   }
   return { root, client, hub, guard, tools, manual, projects, claims, tasks, analysis, held, activityRows, statusJobs, verify,
-    lanes, recover, reconcile, stop, catalogue, workspace, machine, settings,
+    lanes, recover, reconcile, stop, workspace, machine, settings,
     admission, mayAttach, submit, reclaim, released: checks.released,
     turnLimits() {
       const { silenceWindowMs, toolWindowMs, modelErrorGraceMs } = cfg.supervision;
@@ -457,7 +464,9 @@ export function activity(station: StationServices, tasks: TaskSlots, get: () => 
     hostSlots: { max: () => slots.max('job'), setMax: n => slots.setMax('job', n), setTaskMax: n => tasks.setMax(n) },
     setVerifyLimits: n => slots.setMax('heavy', n),
     hostPauseRefusal: () => slots.snapshot().paused ? new PfError('DAEMON-410', 'Host paused') : null,
-    reportUserLanes: () => { void get()?.catalogue().catch(error => station.log(errorText(error))); },
+    async reconcileMapping() {
+      await get()?.reconcile().catch(error => station.log(errorText(error)));
+    },
     laneExclusive: async (p, name) => !!(await get()?.lanes(p).lanes.read(name))?.header.exclusive,
     liveJobs: async () => get()?.activityRows() ?? [],
     liveSlots: async () => ({ max: max(), busy: running(), pending: pending(), tasks_max: tasks.max(), tasks_busy: runningTasks() }),

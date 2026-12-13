@@ -14,7 +14,7 @@ import { execDisabledNoWorkspace, type HubConfig } from './cellconfig.ts';
 /** Activity belongs to the host. A connection only observes it and applies reloads. */
 export type HubActivity = Pick<HubPorts,
   'jobs' | 'queue' | 'runningSlots' | 'runningTasks' | 'tasksHeld' | 'heartbeatMode' | 'hostSlots' |
-  'setVerifyLimits' | 'hostPauseRefusal' | 'reportUserLanes' | 'laneExclusive' | 'liveJobs' | 'liveSlots' |
+  'setVerifyLimits' | 'hostPauseRefusal' | 'reconcileMapping' | 'laneExclusive' | 'liveJobs' | 'liveSlots' |
   'startQueries' | 'reverifyHeld' | 'publish'>;
 
 export interface HostServices {
@@ -128,7 +128,6 @@ export class HubEngine implements Hub {
       // A forced rotation must precede recovery, but an idle switch must see the recovered work.
       await startRotation(this.core);
       if (signal.aborted) return;
-      this.core.ports.reportUserLanes();
       await recover();
       if (signal.aborted) return;
       this.#ready = true;
