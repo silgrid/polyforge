@@ -8,7 +8,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { recordingHub } from '../../../../test/ts/hub.mts';
 import { join } from 'node:path';
 import { AihubClient } from '../../src/aihub/index.ts';
 import {
@@ -40,51 +40,21 @@ interface MeHub {
 
 async function meHub(t: TestContext, modes: Record<string, MeMode>): Promise<MeHub> {
   const hub: MeHub = { url: '', modes: new Map(Object.entries(modes)), asked: new Map() };
-  const hung: ServerResponse[] = [];
-  const srv = createServer((req: IncomingMessage, res: ServerResponse) => {
-    req.resume();
-    req.on('end', () => {
-      const key = (req.headers.authorization ?? '').replace(/^Bearer /, '');
-      if (req.url !== '/api/v1/me') {
-        res.writeHead(404, { 'content-type': 'application/json' });
-        res.end('{"code":"CORE-404","detail":"no route"}');
-        return;
-      }
-      hub.asked.set(key, (hub.asked.get(key) ?? 0) + 1);
-      const json = (status: number, body: string) => {
-        res.writeHead(status, { 'content-type': 'application/json' });
-        res.end(body);
-      };
-      switch (hub.modes.get(key) ?? 'auth401') {
-        case 'ok':
-          return json(200, '{"id":"usr_1","role":"admin"}');
-        case 'auth401':
-          return json(401, '{"code":"AUTH-401","detail":"invalid api key"}');
-        case 'bare401':
-          res.writeHead(401, { 'content-type': 'text/plain' });
-          return res.end('unauthorized');
-        case 'auth403':
-          return json(403, '{"code":"AUTH-403","detail":"forbidden"}');
-        case 'core500':
-          return json(500, '{"code":"CORE-500","detail":"boom"}');
-        case 'hang':
-          hung.push(res);
-          return;
-      }
-    });
+  const { url } = await recordingHub(t, req => {
+    const key = (req.headers.authorization ?? '').replace(/^Bearer /, '');
+    const json = (status: number, body: string) => ({ status, headers: { 'content-type': 'application/json' }, body });
+    if (req.uri !== '/api/v1/me') return json(404, '{"code":"CORE-404","detail":"no route"}');
+    hub.asked.set(key, (hub.asked.get(key) ?? 0) + 1);
+    switch (hub.modes.get(key) ?? 'auth401') {
+      case 'ok': return json(200, '{"id":"usr_1","role":"admin"}');
+      case 'auth401': return json(401, '{"code":"AUTH-401","detail":"invalid api key"}');
+      case 'bare401': return { status: 401, headers: { 'content-type': 'text/plain' }, body: 'unauthorized' };
+      case 'auth403': return json(403, '{"code":"AUTH-403","detail":"forbidden"}');
+      case 'core500': return json(500, '{"code":"CORE-500","detail":"boom"}');
+      case 'hang': return;
+    }
   });
-  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
-  t.after(
-    () =>
-      new Promise<void>((resolve) => {
-        for (const r of hung) r.destroy();
-        srv.closeAllConnections();
-        srv.close(() => resolve());
-      }),
-  );
-  const addr = srv.address();
-  if (addr === null || typeof addr === 'string') throw new Error('no address');
-  hub.url = `http://127.0.0.1:${addr.port}`;
+  hub.url = url;
   return hub;
 }
 

@@ -14,14 +14,13 @@
 //
 // Reach: step agents only (stepcall.ts), and only their own work item.
 
-import * as gostd from '@polyforge/pf-core/gostd';
+import { quoted, stepInput, trimSpace } from '../request.ts';
 import { AihubError, AihubTransportError } from '@polyforge/hub';
 import { type GoRawJSON } from '../../../kernel/src/index.ts';
-import { ERROR_CODES, api, go, marshal, wistatus, type GoType } from '../../../contract/index.ts';
+import { ERROR_CODES, type api, compact, wistatus } from '@polyforge/contract/host';
 import { asPfError, PfError } from '@polyforge/kernel';
 import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
 import { answerError, answerJSON } from '@polyforge/contract/host';
-import { decodeArgs } from './args.ts';
 import { capsuleLaneGraph } from './lanegraph.ts';
 import type { StepCall } from './stepcall.ts';
 import type { StepHub } from './types.ts';
@@ -34,19 +33,6 @@ interface AddArgs {
   note?: string;
   recurs?: string;
 }
-const AddArgs: GoType<AddArgs> = go.struct('', () => [
-  go.field('title', go.string),
-  go.field('body', go.string),
-  go.field('area', go.string),
-  go.field('severity', go.string),
-  go.field('note', go.string),
-  go.field('recurs', go.string),
-]);
-const ListArgs: GoType<{ state?: string; area?: string; mine?: boolean }> = go.struct('', () => [
-  go.field('state', go.string),
-  go.field('area', go.string),
-  go.field('mine', go.bool),
-]);
 
 /** The occurrences at which an unclaimed item becomes a check to write. */
 export const EncodeCheckAt = 2;
@@ -58,12 +44,20 @@ export interface StepFollowupAnswer {
   linked: boolean;
   encode_check?: string;
 }
-const StepFollowupAnswer: GoType<StepFollowupAnswer> = go.struct('station.stepFollowupAnswer', () => [
-  go.field('followup', api.Followup),
-  go.field('created', go.bool),
-  go.field('linked', go.bool),
-  go.field('encode_check', go.string, 'omitempty'),
-]);
+
+function followupRow(f: api.Followup): api.Followup {
+  const sources = f.sources?.map(s => ({
+    work_item_id: s.work_item_id ?? '', slug: s.slug ?? '', note_id: s.note_id || undefined,
+    step: s.step || undefined, machine_id: s.machine_id || undefined, created_at: s.created_at ?? '',
+  })) ?? null;
+  return {
+    id: f.id ?? '', project: f.project ?? '', fp: f.fp ?? '', title: f.title ?? '', body: f.body || undefined,
+    area: f.area || undefined, severity: f.severity ?? '', state: f.state ?? '', claim_wi: f.claim_wi || undefined,
+    claim_slug: f.claim_slug || undefined, reason: f.reason || undefined, occurrences: f.occurrences ?? 0, sources,
+    created_by: f.created_by ?? '', created_at: f.created_at ?? '', updated_at: f.updated_at ?? '',
+    resolved_by: f.resolved_by || undefined, resolved_at: f.resolved_at || undefined,
+  };
+}
 
 const hostOwned = ['wi', 'work_item', 'work_item_id', 'step', 'project'];
 
@@ -72,12 +66,12 @@ function refuseHostOwned(raw: GoRawJSON | undefined): void {
   try {
     v = JSON.parse(raw?.text || '{}');
   } catch {
-    return; // decodeArgs names the defect
+    return; // stepInput names the defect
   }
   if (v === null || typeof v !== 'object' || Array.isArray(v)) return;
   for (const k of hostOwned) {
     if (Object.hasOwn(v, k)) {
-      throw new PfError(ERROR_CODES.ErrDaemonBadInput, `followup: ${gostd.goQuote(k)} is not yours to give — a follow-up is your own work item's, reported from your step`);
+      throw new PfError(ERROR_CODES.ErrDaemonBadInput, `followup: ${quoted(k)} is not yours to give — a follow-up is your own work item's, reported from your step`);
     }
   }
 }
@@ -137,10 +131,10 @@ export async function followupVerb(sc: StepCall, verb: string, raw: GoRawJSON | 
     case 'followup.add': {
       const wf = await capsuleLaneGraph(sc.j.capsuleDir);
       if (!(wf?.isWrap(sc.j.step) ?? false)) {
-        return answerError(ERROR_CODES.ErrDaemonForbidden, `followup: step ${gostd.goQuote(sc.j.step)} is not its lane's wrap step — only the wrap step reports the follow-ups; record yours as a run note (\`pf step note --kind out-of-scope\`)`);
+        return answerError(ERROR_CODES.ErrDaemonForbidden, `followup: step ${quoted(sc.j.step)} is not its lane's wrap step — only the wrap step reports the follow-ups; record yours as a run note (\`pf step note --kind out-of-scope\`)`);
       }
-      const a = decodeArgs(AddArgs, raw);
-      const title = gostd.trimSpace(a.title ?? '');
+      const a: AddArgs = stepInput(raw, ['title', 'body', 'area', 'severity', 'note', 'recurs']);
+      const title = trimSpace(a.title ?? '');
       if (title === '' || /[\r\n]/.test(title)) return answerError(ERROR_CODES.ErrDaemonBadInput, 'followup: --title is one non-empty line');
       const req: api.FollowupAdd = { title, step: sc.j.step };
       if (a.body) req.body = a.body;
@@ -154,13 +148,18 @@ export async function followupVerb(sc: StepCall, verb: string, raw: GoRawJSON | 
       if (f.state === 'unclaimed' && f.occurrences >= EncodeCheckAt) {
         answer.encode_check = await fileEncodeCheck(hub, sc.j.project, sc.j.wi, f).catch(hubRefusal);
       }
-      return answerJSON(200, marshal(StepFollowupAnswer, answer));
+      return answerJSON(200, compact(JSON.stringify({
+        followup: followupRow(f), created: answer.created ?? false, linked: answer.linked ?? false,
+        encode_check: answer.encode_check || undefined,
+      })));
     }
     case 'followup.list': {
-      const a = decodeArgs(ListArgs, raw);
+      const a = stepInput(raw, ['state', 'area'], { mine: true });
       const l = await hub.followups(sc.j.project, { state: a.state || 'all', area: a.area ?? '', source: a.mine ? sc.j.wi : '' }).catch(hubRefusal);
-      return answerJSON(200, marshal(api.FollowupsList, l));
+      return answerJSON(200, compact(JSON.stringify({
+        followups: l.followups?.map(followupRow) ?? null, total: l.total ?? 0, next: l.next || undefined,
+      })));
     }
   }
-  return answerError(ERROR_CODES.ErrDaemonBadInput, `no pf step verb ${gostd.goQuote(verb)} (followup.add, followup.list)`);
+  return answerError(ERROR_CODES.ErrDaemonBadInput, `no pf step verb ${quoted(verb)} (followup.add, followup.list)`);
 }

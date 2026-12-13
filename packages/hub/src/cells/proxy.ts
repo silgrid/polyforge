@@ -9,13 +9,12 @@
 // Reach: the user face only — the guard (E0) refuses a step or task token DAEMON-403 before the handler ("agents hold
 // no AIHub access").
 
-import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
+import type { EngineResponse } from '@polyforge/contract/host';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { ERROR_CODES, api, decode, go, marshal, wistatus, type GoType } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import { LaneSet } from '@polyforge/pf-core/workflow';
-import { stampSessionWriter } from '../../../execution/src/step/index.ts';
 import type { HubCore } from './core.ts';
 import { missingCredential } from './drain.ts';
 import { identityConflict, noteHubFailure, noteHubOK } from './heartbeat.ts';
@@ -26,14 +25,8 @@ export const ProxyPrefix = '/api/v1/';
 /** Go workItemsCreatePath. */
 export const WorkItemsCreatePath = ProxyPrefix + 'work-items';
 
-/**
- * E1's session-writer stamp (Go stampSessionWriter, writerstamp.go): the body to forward instead (null = unchanged);
- * throws PfError DAEMON-400 for a session memory create it cannot stamp. path is the decoded business path.
- */
-export type SessionWriterStamp = (core: HubCore, method: string, path: string, profile: string, body: Uint8Array) => Uint8Array | null;
-
-/** E1's stamp as the proxy calls it (the routed Cell's machine id and profile): registerCells' default. */
-export const sessionWriterStamp: SessionWriterStamp = (core, method, path, profile, body) => stampSessionWriter(core.machineID, method, path, profile, body);
+/** The decoded path decides attribution; null leaves an unrelated request untouched. */
+export type SessionWriterStamp = (machineID: string, method: string, path: string, profile: string, body: Uint8Array) => Uint8Array | null;
 
 /** One proxied request (the route's view of it). */
 export interface ProxyRequest {
@@ -49,7 +42,7 @@ export interface ProxyRequest {
 }
 
 /** Go serveProxy: forwards one business request through core's connection. */
-export async function serveProxy(core: HubCore, req: ProxyRequest, profile: string, stamp: SessionWriterStamp | null): Promise<EngineResponse> {
+export async function serveProxy(core: HubCore, req: ProxyRequest, profile: string, stamp: SessionWriterStamp): Promise<EngineResponse> {
   const q = gostd.goQuote(profile);
   // the ESCAPED path, byte for byte: the Hub is the one place that decodes a path segment
   let path = req.escapedPath;
@@ -60,12 +53,7 @@ export async function serveProxy(core: HubCore, req: ProxyRequest, profile: stri
   if (why !== '') throw new PfError(ERROR_CODES.ErrDaemonConflict, `Cell ${q} refuses AIHub business: ${why}`);
   why = missingCredential(core);
   if (why !== '') throw new PfError(ERROR_CODES.ErrDaemonConflict, `Cell ${q} refuses AIHub business: ${why}`);
-  let body = req.body;
-  // the session memory create is stamped with the routed Cell's writer before anything is forwarded (E1)
-  if (stamp !== null) {
-    const stamped = stamp(core, req.method, req.path, profile, body);
-    if (stamped !== null) body = stamped;
-  }
+  let body = stamp(core.machineID, req.method, req.path, profile, req.body) ?? req.body;
   if (req.rawQuery !== '') path += '?' + req.rawQuery;
   body = exclusiveCreate(core, req.method, path, body);
   body = await laneBind(core, req.method, path, body);

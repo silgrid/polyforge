@@ -14,7 +14,7 @@ export { decodeArgs } from './args.ts';
 export { handoffVerb, handoffUsage, evidencePaths, hitLines, clipRunes, resultSummary } from './stephandoff.ts';
 export { hubVerb, laneHubAllow, laneHubAttrs, stepFileSource, stepHubSink } from './stephub.ts';
 export {
-  notStep, stepCaller, forwardMemorySearchQuery, forwardMemoryRead, stepRememberAs, stepWriterModel, StepRememberRequest,
+  notStep, stepCaller, forwardMemorySearchQuery, forwardMemoryRead, stepRememberAs, stepWriterModel, type StepRememberRequest,
   type QueryGet,
 } from './stepmem.ts';
 export { fileKeyed, ticketKeyLine } from './keyedfile.ts';

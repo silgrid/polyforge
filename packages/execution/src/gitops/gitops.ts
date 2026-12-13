@@ -43,7 +43,7 @@ import { CapsuleJSON, DirRepos, GitignoreContent, Identity } from '../capsule/in
 import { cEnv, ctxError, environ, exitCode, isDeadline, runGitCtx, wrapError, type GitResult } from './exec.ts';
 import { seams } from './seams.ts';
 import { diagnoseOversize, guardStagedTree, leaveOutOversize, announceOversize, infoExcludePath } from './oversize.ts';
-import { compareGo, fields, isNotExist } from '@polyforge/pf-core/gostd';
+import { compareNames, missing } from '../repo-files.ts';
 
 export { cEnv };
 
@@ -275,7 +275,7 @@ async function checkLocalGitlink(env: readonly string[] | null, dir: string): Pr
   for (const line of r.out.split('\n')) {
     const i = line.indexOf('\t');
     if (i < 0) continue;
-    const f = fields(line.slice(0, i));
+    const f = line.slice(0, i).match(/\P{White_Space}+/gu) ?? [];
     if (f.length > 0 && f[0] === '160000') paths.push(line.slice(i + 1));
   }
   if (paths.length === 0) return null;
@@ -335,7 +335,7 @@ async function checkUnpushedGitlinks(o: Opts): Promise<Error | null> {
       continue;
     }
     const i = line.indexOf('\t');
-    const f = fields(i < 0 ? line : line.slice(0, i)); // :oldmode newmode oldsha newsha status
+    const f = (i < 0 ? line : line.slice(0, i)).match(/\P{White_Space}+/gu) ?? []; // :oldmode newmode oldsha newsha status
     if (i >= 0 && f.length === 5 && f[1] === '160000' && f[4] !== 'D') {
       const p = line.slice(i + 1);
       return gitlinkRefusal(
@@ -543,7 +543,7 @@ export interface CarrierSrc {
 /** readDirSorted answers a directory's entries in Go's os.ReadDir order (by name, bytewise). */
 async function readDirSorted(dir: string): Promise<import('node:fs').Dirent[]> {
   const ents = await fsp.readdir(dir, { withFileTypes: true });
-  return ents.sort((a, b) => compareGo(a.name, b.name));
+  return ents.sort((a, b) => compareNames(a.name, b.name));
 }
 
 /**
@@ -720,7 +720,7 @@ async function carrierSelfContainBorrowedStore(o: Opts, dir: string, gitDir: str
   try {
     await fsp.lstat(altPath);
   } catch (err) {
-    if (isNotExist(err)) {
+    if (missing(err)) {
       if (!(await lstatOrNull(aside))) return ''; // not borrowed after all
       try {
         await fsp.rename(aside, altPath);
@@ -811,7 +811,7 @@ export async function carrierLayoutRefusal(gitDir: string): Promise<string> {
     try {
       ents = await readDirSorted(dir);
     } catch (err) {
-      if (isNotExist(err)) continue;
+      if (missing(err)) continue;
       return 'cannot read ' + dir;
     }
     for (const e of ents) {
@@ -966,7 +966,7 @@ async function carrierTip(o: Opts, env: string[], tmp: string, ref: string, cred
   const r = await gitT(o, seams.carrierPushTimeoutMs, [...env, ...credAdditions], tmp, ...carrierTmpFlags(tmp), ...carrierProtocolFlags(o), 'ls-remote', o.remoteURL, ref);
   if (r.err) return '';
   for (const line of r.out.split('\n')) {
-    const f = fields(line);
+    const f = line.match(/\P{White_Space}+/gu) ?? [];
     if (f.length === 2 && f[1] === ref) return f[0]!;
   }
   return '';
@@ -1142,7 +1142,7 @@ export async function clone(signal: AbortSignal | null, o: Opts): Promise<void> 
       await fsp.lstat(o.gitDir);
       exists = true;
     } catch (err) {
-      if (!isNotExist(err)) throw err;
+      if (!missing(err)) throw err;
     }
     if (exists) {
       throw new Error(`gitops: refusing to clone ${o.capsuleDir}: git-dir target ${o.gitDir} already exists (stale git-dir from a previous session; quarantine it first)`);
@@ -1268,7 +1268,7 @@ export async function sweepAskpass(gitRoot: string): Promise<void> {
   try {
     ents = await readDirSorted(dir);
   } catch (err) {
-    if (isNotExist(err)) return;
+    if (missing(err)) return;
     throw err;
   }
   let firstErr: unknown = null;
@@ -1294,7 +1294,7 @@ export async function sweepCarrierTemps(gitRoot: string): Promise<void> {
   try {
     ents = await readDirSorted(gitRoot);
   } catch (err) {
-    if (isNotExist(err)) return;
+    if (missing(err)) return;
     throw err;
   }
   let firstErr: unknown = null;
@@ -1331,7 +1331,7 @@ async function excludeTempFiles(o: Opts): Promise<void> {
   try {
     raw = await fsp.readFile(p);
   } catch (err) {
-    if (!isNotExist(err)) throw err;
+    if (!missing(err)) throw err;
   }
   for (const line of raw.toString('utf8').split('\n')) {
     if (line.trim() === tempFilePattern) return;
@@ -1379,7 +1379,7 @@ export async function clearIndexLocks(workItemID: string, gitDir: string, capsul
       const reposDir = path.join(capsuleDir, DirRepos);
       let names: string[] = [];
       try {
-        names = (await fsp.readdir(reposDir)).sort(compareGo);
+        names = (await fsp.readdir(reposDir)).sort(compareNames);
       } catch {
         // no repos/
       }

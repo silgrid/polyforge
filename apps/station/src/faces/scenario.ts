@@ -1,4 +1,8 @@
-import { op, type Operation, type Principal } from '@polyforge/contract';
+import { laneOps, op, ownerInbox, type LaneFiles, type Operation, type Principal } from '@polyforge/contract';
+import { laneRegistry, workflow, type WorkflowOptions } from '@polyforge/workflow';
+import { json, readJson, record, requestAborted } from '../http.ts';
+import { pageKey } from './http.ts';
+import type { PageBindings } from './page.ts';
 import { authorize } from '@polyforge/identity';
 import { PfError } from '@polyforge/kernel';
 import type { Bus } from '@polyforge/events';
@@ -13,6 +17,7 @@ type Handler = (caller: Caller, body: Data, query: URLSearchParams, signal?: Abo
 
 export interface ScenarioPorts<Input extends object = Data> {
   bus?: Bus;
+  workflow?: Omit<WorkflowOptions, 'registry'> & { project: string; hub: Parameters<typeof laneRegistry>[0] };
   mailbox?: { service: ReturnType<typeof createMailbox>; scope: Project };
   tools?: {
     paths: readonly string[];
@@ -22,7 +27,7 @@ export interface ScenarioPorts<Input extends object = Data> {
 }
 
 /** Scenario callers already hold their dispatch identity; the request body cannot supply it. */
-export function scenario<Input extends object = Data>({ bus, mailbox, tools, toolOps = [] }: ScenarioPorts<Input>) {
+export function scenario<Input extends object = Data>({ bus, mailbox, tools, toolOps = [], workflow: selected }: ScenarioPorts<Input>) {
   const mounted = new Map<string, { operation: Operation; handler: Handler }>();
   function bind(operation: Operation, handler: Handler) {
     const key = `${operation.face} ${operation.method} ${operation.path}`;
@@ -54,14 +59,47 @@ export function scenario<Input extends object = Data>({ bus, mailbox, tools, too
       return calls.send(address, body.to as Address, body as Content);
     });
     bind(op('socket', 'GET /msg/inbox', ['user', 'butler']), (p, _, query) => inbox(p, query));
-    bind(op('socket', 'POST /msg/ack', ['user', 'butler']), (p, { id, reply }) => {
+    function ack(p: Caller, { id, reply }: Data) {
       const { address, calls } = box(p);
-      if (typeof id !== 'string' || (reply !== undefined && typeof reply !== 'string')) throw new PfError('CORE-400', 'Expected message id and optional reply.');
+      if (typeof id !== 'string' || !id || (reply !== undefined && typeof reply !== 'string')) throw new PfError('CORE-400', 'Expected message id and optional reply.');
       return calls.ack(address, id, reply);
+    }
+    bind(op('socket', 'POST /msg/ack', ['user', 'butler']), ack);
+    bind(ownerInbox.ack, async (_, body) => {
+      await ack({ kind: 'user' }, body);
+      return { ok: true };
     });
-    bind(op('http', 'GET /api/inbox', ['user', 'device']), (_, __, query) => {
+    bind(ownerInbox.list, (_, __, query) => {
       if (query.get('for') !== 'owner') throw new PfError('HTTP-400', 'Expected owner inbox.');
       return inbox({ kind: 'user' }, query);
+    });
+  }
+  if (selected) {
+    const { workspace, project, hub, factory, version } = selected;
+    const { lanes } = workflow({ workspace, factory, version, registry: laneRegistry(hub, project) });
+    function manage(row: Operation, run: (body: Data, query: URLSearchParams) => Promise<unknown>) {
+      bind(row, async (_, body, query) => {
+        if (query.get('workspace') !== workspace || query.get('project') !== project) throw new PfError('HTTP-403', 'Workspace or project out of scope.');
+        return await run(body, query) ?? { ok: true };
+      });
+    }
+    function name(value: unknown) {
+      if (typeof value !== 'string' || !value) throw new PfError('HTTP-400', 'Expected lane name.');
+      return value;
+    }
+    manage(laneOps.list, async () => ({ lanes: await lanes.list() }));
+    manage(laneOps.read, (_, query) => lanes.read(name(query.get('name'))));
+    manage(laneOps.write, body => {
+      const files = record(body.files);
+      if (!files || Object.values(files).some(v => typeof v !== 'string')) throw new PfError('HTTP-400', 'Expected lane files.');
+      return lanes.write(name(body.name), files as LaneFiles);
+    });
+    manage(laneOps.copy, body => lanes.copy(name(body.name), name(body.target)));
+    manage(laneOps.reset, body => lanes.reset(name(body.name)));
+    manage(laneOps.publish, body => lanes.publish(name(body.name)));
+    manage(laneOps.install, body => {
+      if (typeof body.version !== 'number' || !Number.isInteger(body.version)) throw new PfError('HTTP-400', 'Expected lane version.');
+      return lanes.install(name(body.name), body.version);
     });
   }
   if (tools) for (const path of tools.paths) {
@@ -71,8 +109,20 @@ export function scenario<Input extends object = Data>({ bus, mailbox, tools, too
     if (!handler) throw new Error(`Missing tool binding: ${path}`);
     bind(row, (p, body, _, signal) => handler(p, body as Input, signal ?? new AbortController().signal));
   }
+  const operations = Array.from(mounted.values(), x => x.operation);
+  const pages: PageBindings = {};
+  for (const { operation, handler } of mounted.values()) {
+    if (operation.face !== 'http') continue;
+    pages[pageKey(operation)] = async ({ req, res, principal, url, verify }) => {
+      const signal = requestAborted(res);
+      const body = operation.method === 'GET' ? {} : await readJson(req);
+      verify();
+      const result = await handler(principal, body, url.searchParams, signal);
+      json(res, 200, result as Data);
+    };
+  }
   return {
-    operations: Array.from(mounted.values(), x => x.operation),
+    operations, pages,
     async call(caller: Caller, key: string, { body = {}, query = new URLSearchParams(), signal }: Request = {}) {
       const binding = mounted.get(key);
       if (!binding) throw new PfError('DAEMON-404', key);

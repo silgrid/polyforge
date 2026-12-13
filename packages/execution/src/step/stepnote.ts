@@ -13,14 +13,13 @@
 // Reach: step agents only (stepcall.ts), and only their own work item.
 
 import { createHash } from 'node:crypto';
-import * as gostd from '@polyforge/pf-core/gostd';
+import { quoted, stepInput, trimSpace } from '../request.ts';
 import { AihubError, AihubTransportError } from '@polyforge/hub';
 import { type GoRawJSON } from '../../../kernel/src/index.ts';
-import { ERROR_CODES, api, go, marshal, runnotes, type GoType } from '../../../contract/index.ts';
+import { ERROR_CODES, type api, compact, runnotes } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
 import { answerError, answerJSON } from '@polyforge/contract/host';
-import { decodeArgs } from './args.ts';
 import { stepRound, type StepCall } from './stepcall.ts';
 import type { StepHub } from './types.ts';
 
@@ -30,18 +29,6 @@ interface AddArgs {
   body?: string;
   evidence?: string;
 }
-const AddArgs: GoType<AddArgs> = go.struct('', () => [
-  go.field('kind', go.string),
-  go.field('title', go.string),
-  go.field('body', go.string),
-  go.field('evidence', go.string),
-]);
-const MarkArgs: GoType<{ id?: string; state?: string; reason?: string }> = go.struct('', () => [
-  go.field('id', go.string),
-  go.field('state', go.string),
-  go.field('reason', go.string),
-]);
-const ListArgs: GoType<Record<string, never>> = go.struct('', () => []);
 
 /** The keys a note call may not carry: the work item and the time are the host's. */
 const hostOwned = ['wi', 'work_item', 'work_item_id', 'noted_at', 'at', 'time'];
@@ -51,14 +38,14 @@ function refuseHostOwned(raw: GoRawJSON | undefined): void {
   try {
     v = JSON.parse(raw?.text || '{}');
   } catch {
-    return; // decodeArgs names the defect
+    return; // stepInput names the defect
   }
   if (v === null || typeof v !== 'object' || Array.isArray(v)) return;
   for (const k of hostOwned) {
     if (Object.hasOwn(v, k)) {
       throw new PfError(
         ERROR_CODES.ErrDaemonBadInput,
-        `note: ${gostd.goQuote(k)} is not yours to give — a note is of your own work item, stamped with the host's time`,
+        `note: ${quoted(k)} is not yours to give — a note is of your own work item, stamped with the host's time`,
       );
     }
   }
@@ -88,20 +75,29 @@ export function noteDedup(wi: string, step: string, round: number, spawn: number
   return createHash('sha256').update(JSON.stringify([wi, step, round, spawn, a.kind, a.title, a.body, a.evidence])).digest('hex');
 }
 
+function noteRow(n: api.RunNote): api.RunNote {
+  return {
+    id: n.id ?? '', work_item_id: n.work_item_id ?? '', slug: n.slug ?? '', kind: n.kind ?? '', title: n.title ?? '',
+    body: n.body ?? '', evidence: n.evidence ?? '', step: n.step ?? '', round: n.round ?? 0, spawn: n.spawn ?? 0,
+    machine_id: n.machine_id ?? '', noted_at: n.noted_at ?? '', created_at: n.created_at ?? '', state: n.state ?? '',
+    mark_reason: n.mark_reason || undefined, marked_at: n.marked_at || undefined,
+  };
+}
+
 export async function noteVerb(sc: StepCall, verb: string, raw: GoRawJSON | undefined): Promise<EngineResponse> {
   refuseHostOwned(raw);
   const hub = hubOf(sc);
   switch (verb) {
     case 'note.add': {
-      const a = decodeArgs(AddArgs, raw);
+      const a = stepInput(raw, ['kind', 'title', 'body', 'evidence']);
       const kind = runnotes.kindOf(a.kind ?? '');
       if (kind === null) {
         return answerError(
           ERROR_CODES.ErrDaemonBadInput,
-          `note: --kind ${gostd.goQuote(a.kind ?? '')} is none of ${runnotes.KINDS.join(', ')} (or ${Object.keys(runnotes.KIND_ALIASES).join('、')})`,
+          `note: --kind ${quoted(a.kind ?? '')} is none of ${runnotes.KINDS.join(', ')} (or ${Object.keys(runnotes.KIND_ALIASES).join('、')})`,
         );
       }
-      const title = gostd.trimSpace(a.title ?? '');
+      const title = trimSpace(a.title ?? '');
       if (title === '' || /[\r\n]/.test(title)) return answerError(ERROR_CODES.ErrDaemonBadInput, 'note: --title is one non-empty line');
       const text: Required<AddArgs> = { kind, title, body: a.body ?? '', evidence: a.evidence ?? '' };
       const round = stepRound(sc.ex, sc.j.step);
@@ -114,27 +110,33 @@ export async function noteVerb(sc: StepCall, verb: string, raw: GoRawJSON | unde
         dedup: noteDedup(sc.j.wi, sc.j.step, round, sc.j.attempt, text),
       };
       const n = await hub.addNote(sc.j.wi, req).catch(hubRefusal);
-      return answerJSON(200, marshal(api.RunNote, n));
+      return answerJSON(200, compact(JSON.stringify(noteRow(n))));
     }
     case 'note.list': {
-      decodeArgs(ListArgs, raw);
+      stepInput(raw, []);
       const l = await hub.workItemNotes(sc.j.wi).catch(hubRefusal);
-      return answerJSON(200, marshal(api.RunNotesList, l));
+      const tickets = l.tickets?.map(t => ({
+        id: t.id ?? '', slug: t.slug ?? '', goal: t.goal ?? '', status: t.status ?? '',
+        milestone: t.milestone || undefined, reporter: t.reporter ?? '',
+      })) ?? null;
+      return answerJSON(200, compact(JSON.stringify({
+        notes: l.notes?.map(noteRow) ?? null, tickets, next_cursor: l.next_cursor || undefined,
+      })));
     }
     case 'note.mark': {
-      const a = decodeArgs(MarkArgs, raw);
+      const a = stepInput(raw, ['id', 'state', 'reason']);
       const state = runnotes.markOf(a.state ?? '');
       if (state === null) {
         return answerError(
           ERROR_CODES.ErrDaemonBadInput,
-          `note mark: --as ${gostd.goQuote(a.state ?? '')} is none of ${runnotes.MARKS.join(', ')} (or ${Object.keys(runnotes.MARK_ALIASES).join('、')})`,
+          `note mark: --as ${quoted(a.state ?? '')} is none of ${runnotes.MARKS.join(', ')} (or ${Object.keys(runnotes.MARK_ALIASES).join('、')})`,
         );
       }
-      const id = gostd.trimSpace(a.id ?? '');
+      const id = trimSpace(a.id ?? '');
       if (id === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'note mark: the note id is required (`pf step note list` shows them)');
       const n = await hub.markNote(sc.j.wi, id, { state, reason: a.reason ?? '' }).catch(hubRefusal);
-      return answerJSON(200, marshal(api.RunNote, n));
+      return answerJSON(200, compact(JSON.stringify(noteRow(n))));
     }
   }
-  return answerError(ERROR_CODES.ErrDaemonBadInput, `no pf step verb ${gostd.goQuote(verb)} (note.add, note.list, note.mark)`);
+  return answerError(ERROR_CODES.ErrDaemonBadInput, `no pf step verb ${quoted(verb)} (note.add, note.list, note.mark)`);
 }

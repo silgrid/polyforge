@@ -1,15 +1,13 @@
 import { join } from 'node:path';
-import { claudeEfforts, piEfforts, providerLabel, readPicks, sameModel } from '../../contract/src/index.ts';
-import type { Catalog, HarnessPicks, ModelRef } from '../../contract/src/index.ts';
+import { claudeEfforts, isCandidateHarness as isHarness, object as record, piEfforts, providerLabel, readPicks, sameModel } from '@polyforge/contract';
+import type { Catalog, Harness, HarnessPicks, ModelRef } from '@polyforge/contract';
 import type { AccessCapability, Adapter } from '../../session/src/adapters/types.ts';
-import { HttpError, record } from '../../../apps/station/src/http.ts';
+import { HttpError } from '../../../apps/station/src/http.ts';
 import type { Data } from '../../../apps/station/src/http.ts';
 import { allowAll, sameAccess } from '../../session/src/access/index.ts';
 import type { Access } from '../../session/src/access/index.ts';
 import { permissionChoice, permissionPresets, permissionRefusal, postedAccess, storedAccess } from '../../session/src/permissions.ts';
 import { moveAside, readSmallFile, writeFileAtomic } from './state-file.ts';
-import { isHarness } from '../../session/src/store.ts';
-import type { Harness, SessionInitialOptions } from '../../session/src/store.ts';
 
 const harnesses = ['pi', 'claude'] as const;
 const fileName = 'session-defaults.json';
@@ -267,7 +265,7 @@ export function createSessionDefaults({ state, cwd, adapters, readPiGatewayNames
       writing = result.then(() => {}, () => {});
       return result;
     },
-    initialOptions(harness: Harness): SessionInitialOptions | undefined {
+    initialOptions(harness: Harness): Defaults | undefined {
       return current().saved[harness];
     },
   };

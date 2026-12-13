@@ -20,7 +20,7 @@ test('token shape: pfst_ + 43 base64url chars, only its sha256 is kept', { timeo
   assert.deepEqual([EnvStepToken, EnvTaskToken], ['PF_STEP_TOKEN', 'PF_TASK_TOKEN']);
 });
 
-test('no bearer is no face: an absent or empty header resolves to null (E0 decides the user face)', { timeout: 5_000 }, () => {
+test('an absent or empty bearer header resolves to null without selecting the user face', { timeout: 5_000 }, () => {
   const reg = new TokenRegistry();
   reg.mint(disp);
   for (const h of [undefined, null, '', 'Bearer']) assert.equal(reg.resolve(h), null, String(h));

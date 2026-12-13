@@ -17,8 +17,12 @@ resolve only as themselves. A page login and a paired device are distinct;
 public reach does not mean a login succeeds. Resource checks, dispatch lifetime,
 HEAD framing, Origin and actual request handling also have socket and HTTP tests.
 
-The scenario fixture uses `faces/scenario.ts` with the same bus as the page,
-`pollEvents` and a real mailbox under a temporary root. No network or account
-is involved. Only the two tool bindings are synthetic. `tools.paths` selects
-the mounted subset of `toolOps`; each selected path needs an actual binding.
-None of these operations is added to the production inventory.
+`test/ts/reach-tools.mts` uses `assembleScenario` with the same bus as the page,
+`pollEvents`, a temporary mailbox, workflow service and local Git repositories.
+It sends all 17 CLI verbs through the mounted handlers: a full run each for the
+user and butler, step calls during a live dispatch and refusals for every other
+principal. The local forge, registry and sessions need no external accounts.
+The independent expected table includes owner replies and all seven lane calls.
+`apps/station/test/scenario-pages.test.ts` also exercises the page clients over
+loopback HTTP with login, origin, device and request-ID checks. None of these
+scenario operations is added to the production inventory.

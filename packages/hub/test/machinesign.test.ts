@@ -19,8 +19,9 @@ import {
   publicKeyRaw,
   sign,
 } from '../src/machinesign/index.ts';
-import { repoRoot } from '../../contract/scripts/gen-contract.ts';
-import { machinesignTSVectors, tsVectorPath } from '../../pf-core/scripts/gen-b3-vectors.ts';
+import { execFileSync } from 'node:child_process';
+import { resolve } from 'node:path';
+const repoRoot = resolve(import.meta.dirname, '../../..');
 
 const file = JSON.parse(readFileSync(join(repoRoot, 'conformance', 'tables', 'machinesign-vectors.json'), 'utf8'));
 const b = (s: string) => Buffer.from(s, 'base64');
@@ -49,7 +50,7 @@ test('machinesign: Go-signed vectors — same key, canonical string and signatur
 });
 
 test('machinesign: the TS-signed vector file is current (Go verifies it: conformance/go/machinesignvec)', () => {
-  assert.equal(readFileSync(tsVectorPath, 'utf8'), machinesignTSVectors(), 'run node packages/pf-core/scripts/gen-b3-vectors.ts');
+  execFileSync(process.execPath, ['packages/pf-core/scripts/gen-b3-vectors.ts', '--check'], { cwd: repoRoot });
 });
 
 test('machinesign: a seed of the wrong size and a timestamp outside int64 are refused', () => {

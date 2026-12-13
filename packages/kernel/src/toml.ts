@@ -20,7 +20,10 @@
 //
 // Text is a Go string (text.ts: invalid UTF-8 bytes as lone surrogates).
 
-import { goQuote, trimSpace, containsAny } from '../../pf-core/src/gostd/text.ts';
+import { diagnosticString } from './text.ts';
+
+// Unlike trim(), config whitespace includes NEL but excludes the BOM.
+const trimSpace = (s: string) => s.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
 
 /** The known flat keys (root-level wherever they appear outside a table). */
 export const coreFlatKeys: ReadonlySet<string> = new Set(['server', 'api_key', 'daemon_socket', 'user_id', 'claude_bin']);
@@ -36,7 +39,7 @@ export class UnknownKeyError extends Error {
   readonly key: string;
   readonly file: string;
   constructor(key: string, file: string) {
-    super(`unknown key ${goQuote(key)} in ${file}`);
+    super(`unknown key ${diagnosticString(key)} in ${file}`);
     this.name = 'UnknownKeyError';
     this.key = key;
     this.file = file;
@@ -120,7 +123,7 @@ export function parseConfigTOML(file: string, text: string): ParsedConfig {
         case 'policy': {
           for (const t of p.policy) {
             if (t.path === key && t.entry === entry) {
-              throw new Error(`line ${ln}: duplicate [memory_policy.${goQuote(key)}.${entry}] table (first at line ${t.line})`);
+              throw new Error(`line ${ln}: duplicate [memory_policy.${diagnosticString(key)}.${entry}] table (first at line ${t.line})`);
             }
           }
           const t: TableBlock = { path: key, entry, line: ln, rows: [] };
@@ -139,7 +142,7 @@ export function parseConfigTOML(file: string, text: string): ParsedConfig {
       continue;
     }
     const eq = line.indexOf('=');
-    if (eq < 0) throw new Error(`line ${ln}: expected \`key = "value"\`, got ${goQuote(redactConfigLine(line))}`);
+    if (eq < 0) throw new Error(`line ${ln}: expected \`key = "value"\`, got ${diagnosticString(redactConfigLine(line))}`);
     const key = trimSpace(line.slice(0, eq));
     const val = trimSpace(line.slice(eq + 1));
     if (key === '') throw new Error(`line ${ln}: empty key`);
@@ -156,7 +159,7 @@ export function parseConfigTOML(file: string, text: string): ParsedConfig {
         if (key === 'api_key') throw new Error(`line ${ln}: api_key value must be a quoted string (value redacted)`);
         throw err;
       }
-      if (p.flat.has(key)) throw new Error(`line ${ln}: duplicate key ${goQuote(key)}`);
+      if (p.flat.has(key)) throw new Error(`line ${ln}: duplicate key ${diagnosticString(key)}`);
       p.flat.set(key, inner);
       p.flatLine.set(key, ln);
       continue;
@@ -164,7 +167,7 @@ export function parseConfigTOML(file: string, text: string): ParsedConfig {
     if (inWS) {
       const sec = p.sections[curWS]!;
       if (key !== 'projects') {
-        throw new Error(`line ${ln}: unknown key ${goQuote(key)} in section [workspace.${goQuote(sec.key)}] (a workspace section carries only \`projects\`)`);
+        throw new Error(`line ${ln}: unknown key ${diagnosticString(key)} in section [workspace.${diagnosticString(sec.key)}] (a workspace section carries only \`projects\`)`);
       }
       if (sec.projects.length > 0) throw new Error(`line ${ln}: duplicate projects array in the [workspace] section of ${sec.key}`);
       sec.projects.push(...parseStringArray(val, ln));
@@ -240,7 +243,7 @@ export function arrayClosed(val: string): boolean {
 
 /** One `[...]` line → its kind, the quoted path key (workspace / memory_policy) and the entry. */
 export function parseTableHeader(line: string, ln: number): { kind: TableKind; key: string; entry: string } {
-  if (!line.endsWith(']')) throw new Error(`line ${ln}: malformed section header ${goQuote(line)}`);
+  if (!line.endsWith(']')) throw new Error(`line ${ln}: malformed section header ${diagnosticString(line)}`);
   const inner = trimSpace(line.slice(1, line.length - 1));
   switch (inner) {
     case 'daemon':
@@ -273,7 +276,7 @@ export function scanQuotedKey(s: string, ln: number, shape: string): { key: stri
   const end = s.indexOf(s[0]!, 1) - 1;
   if (end < 0) throw new Error(`line ${ln}: unterminated quoted key in ${shape}`);
   const key = s.slice(1, 1 + end);
-  if (s[0] === '"' && containsAny(key, '\\\n')) throw new Error(`line ${ln}: escapes are not supported in section keys`);
+  if (s[0] === '"' && /[\\\n]/.test(key)) throw new Error(`line ${ln}: escapes are not supported in section keys`);
   if (key === '') throw new Error(`line ${ln}: empty workspace key`);
   return { key, rest: s.slice(2 + end) };
 }
@@ -289,7 +292,7 @@ export function parseTableEntryKey(s: string, ln: number): string {
   }
   if (s === '') throw new Error(`line ${ln}: a memory_policy table names an entry: [memory_policy."<path>".<default|project>]`);
   if (!isBareName(s)) {
-    throw new Error(`line ${ln}: a memory_policy table has exactly two key segments and a bare entry name is [A-Za-z0-9_-]: [memory_policy."<path>".<entry>] (got ${goQuote(s)})`);
+    throw new Error(`line ${ln}: a memory_policy table has exactly two key segments and a bare entry name is [A-Za-z0-9_-]: [memory_policy."<path>".<entry>] (got ${diagnosticString(s)})`);
   }
   return s;
 }
@@ -301,11 +304,11 @@ export function isBareName(s: string): boolean {
 
 /** One `[workspace."<key>"]` header (quoted key mandatory); any other header is the unknown-section refusal. */
 export function parseSectionHeader(line: string, ln: number): string {
-  if (!line.endsWith(']')) throw new Error(`line ${ln}: malformed section header ${goQuote(line)}`);
+  if (!line.endsWith(']')) throw new Error(`line ${ln}: malformed section header ${diagnosticString(line)}`);
   const inner = trimSpace(line.slice(1, line.length - 1));
   const wsPrefix = 'workspace.';
   if (!inner.startsWith(wsPrefix)) {
-    throw new Error(`line ${ln}: unknown section ${goQuote(line)} — only [workspace."<path>"] sections, [memory_policy."<path>".<entry>] tables and the [daemon], [summarize], [model] and [step_tiers] tables are supported`);
+    throw new Error(`line ${ln}: unknown section ${diagnosticString(line)} — only [workspace."<path>"] sections, [memory_policy."<path>".<entry>] tables and the [daemon], [summarize], [model] and [step_tiers] tables are supported`);
   }
   const keyExpr = trimSpace(inner.slice(wsPrefix.length));
   if (goByteLen(keyExpr) < 2) throw new Error(`line ${ln}: section key must be a quoted path: [workspace."<path>"]`);
@@ -314,7 +317,7 @@ export function parseSectionHeader(line: string, ln: number): string {
     throw new Error(`line ${ln}: section key must be a QUOTED path: [workspace."<path>"]`);
   }
   const key = keyExpr.slice(1, keyExpr.length - 1);
-  if (quote === '"' && containsAny(key, '\\\n')) throw new Error(`line ${ln}: escapes are not supported in section keys`);
+  if (quote === '"' && /[\\\n]/.test(key)) throw new Error(`line ${ln}: escapes are not supported in section keys`);
   if (key === '') throw new Error(`line ${ln}: empty workspace key`);
   return key;
 }
@@ -331,7 +334,7 @@ export function parseStringArray(val: string, ln: number): string[] {
 /** One array of quoted strings (no line prefix in the refusal: the caller names line and key). */
 export function parseQuotedArray(val: string, ln: number): string[] {
   if (goByteLen(val) < 2 || val[0] !== '[' || val[val.length - 1] !== ']') {
-    throw new Error(`must be an array of quoted strings, got ${goQuote(val)}`);
+    throw new Error(`must be an array of quoted strings, got ${diagnosticString(val)}`);
   }
   const body = trimSpace(val.slice(1, val.length - 1));
   const out: string[] = [];
@@ -372,11 +375,11 @@ export function parseQuotedValue(val: string, ln: number): string {
   if (goByteLen(val) < 2) throw new Error(`line ${ln}: value must be a quoted string`);
   const quote = val[0]!;
   if ((quote !== '"' && quote !== "'") || val[val.length - 1] !== quote) {
-    throw new Error(`line ${ln}: value must be a quoted string, got ${goQuote(val)}`);
+    throw new Error(`line ${ln}: value must be a quoted string, got ${diagnosticString(val)}`);
   }
   const inner = val.slice(1, val.length - 1);
-  if (inner.includes(quote)) throw new Error(`line ${ln}: one quoted string expected, got ${goQuote(val)}`);
-  if (quote === '"' && containsAny(inner, '\\\n')) throw new Error(`line ${ln}: escapes and multi-line strings are not supported`);
+  if (inner.includes(quote)) throw new Error(`line ${ln}: one quoted string expected, got ${diagnosticString(val)}`);
+  if (quote === '"' && /[\\\n]/.test(inner)) throw new Error(`line ${ln}: escapes and multi-line strings are not supported`);
   return inner;
 }
 

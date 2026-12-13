@@ -22,11 +22,11 @@ import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { repoRoot } from '../../contract/scripts/gen-contract.ts';
 import { AihubClient } from '../src/aihub/index.ts';
 import { privateKeyFromSeed, publicKeyRaw } from '../src/machinesign/index.ts';
 import { invoke, type Call, type Result } from '../../../conformance/aihub-invoke.mts';
 
+const repoRoot = join(import.meta.dirname, '../../..');
 const run = promisify(execFile);
 const LIVE = process.env.PF_CORE_LIVE_AIHUB === '1';
 

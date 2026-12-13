@@ -17,6 +17,8 @@ import {
   parseDuration, parseFloat64, parseURL, pathEscape, pathUnescape, queryEscape, queryUnescape, trimSpace,
 } from '../src/gostd/index.ts';
 
+import { parseFloat, parseInt, parseUint, underscoreOK } from '../src/gostd/strconv.ts';
+
 type Json = any;
 const table = (name: string): Json => JSON.parse(readFileSync(pathJoin(repoRoot, 'conformance', 'tables', name), 'utf8'));
 const V: Json = table('b2-gocompat-vectors.json');
@@ -264,4 +266,74 @@ test('aihubclient: time.Duration.String', (t) => {
     const got = formatDuration(BigInt(v.ns));
     return got === v.want ? null : `${v.ns}: got ${got}, Go ${v.want}`;
   });
+});
+
+const F64 = new DataView(new ArrayBuffer(8));
+function bits(f: number): string {
+  if (Number.isNaN(f)) return 'NaN';
+  F64.setFloat64(0, f);
+  return F64.getBigUint64(0).toString(16).padStart(16, '0');
+}
+
+// [input, ParseInt(s,0,64), ParseUint(s,0,64), ParseInt(s,10,64), ParseFloat(s,64) bits]
+const STRCONV: [string, string, string, string, string][] = [
+  ["", "0|syntax", "0|syntax", "0|syntax", "0000000000000000|syntax"],
+  ["0", "0|", "0|", "0|", "0000000000000000|"],
+  ["-0", "0|", "0|syntax", "0|", "8000000000000000|"],
+  ["+5", "5|", "0|syntax", "5|", "4014000000000000|"],
+  ["0x", "0|syntax", "0|syntax", "0|syntax", "0000000000000000|syntax"],
+  ["0x1F", "31|", "31|", "0|syntax", "0000000000000000|syntax"],
+  ["0X1f", "31|", "31|", "0|syntax", "0000000000000000|syntax"],
+  ["0o17", "15|", "15|", "0|syntax", "0000000000000000|syntax"],
+  ["0b101", "5|", "5|", "0|syntax", "0000000000000000|syntax"],
+  ["017", "15|", "15|", "17|", "4031000000000000|"],
+  ["08", "0|syntax", "0|syntax", "8|", "4020000000000000|"],
+  ["1_000", "1000|", "1000|", "0|syntax", "408f400000000000|"],
+  ["0x_1F", "31|", "31|", "0|syntax", "0000000000000000|syntax"],
+  ["0_7", "7|", "7|", "0|syntax", "401c000000000000|"],
+  ["1__0", "0|syntax", "0|syntax", "0|syntax", "0000000000000000|syntax"],
+  ["9223372036854775807", "9223372036854775807|", "9223372036854775807|", "9223372036854775807|", "43e0000000000000|"],
+  ["9223372036854775808", "9223372036854775807|range", "9223372036854775808|", "9223372036854775807|range", "43e0000000000000|"],
+  ["-9223372036854775809", "-9223372036854775808|range", "0|syntax", "-9223372036854775808|range", "c3e0000000000000|"],
+  ["18446744073709551615", "9223372036854775807|range", "18446744073709551615|", "9223372036854775807|range", "43f0000000000000|"],
+  ["18446744073709551616", "9223372036854775807|range", "18446744073709551615|range", "9223372036854775807|range", "43f0000000000000|"],
+  ["99999999999999999999x", "9223372036854775807|range", "18446744073709551615|range", "9223372036854775807|range", "0000000000000000|syntax"],
+  ["inf", "0|syntax", "0|syntax", "0|syntax", "7ff0000000000000|"],
+  ["+Infinity", "0|syntax", "0|syntax", "0|syntax", "7ff0000000000000|"],
+  ["-infin", "0|syntax", "0|syntax", "0|syntax", "0000000000000000|syntax"],
+  ["nan", "0|syntax", "0|syntax", "0|syntax", "NaN|"],
+  ["+nan", "0|syntax", "0|syntax", "0|syntax", "0000000000000000|syntax"],
+  ["1e3", "0|syntax", "0|syntax", "0|syntax", "408f400000000000|"],
+  [".5e-3", "0|syntax", "0|syntax", "0|syntax", "3f40624dd2f1a9fc|"],
+  ["1_0.5", "0|syntax", "0|syntax", "0|syntax", "4025000000000000|"],
+  ["1e_3", "0|syntax", "0|syntax", "0|syntax", "0000000000000000|syntax"],
+  ["0x1p-2", "0|syntax", "0|syntax", "0|syntax", "3fd0000000000000|"],
+  ["0x1.8p1", "0|syntax", "0|syntax", "0|syntax", "4008000000000000|"],
+  ["0x1", "1|", "1|", "0|syntax", "0000000000000000|syntax"],
+  ["0x1p-1075", "0|syntax", "0|syntax", "0|syntax", "0000000000000000|"],
+  ["0x1p1024", "0|syntax", "0|syntax", "0|syntax", "7ff0000000000000|range"],
+  ["1e400", "0|syntax", "0|syntax", "0|syntax", "7ff0000000000000|range"],
+  ["4.9e-324", "0|syntax", "0|syntax", "0|syntax", "0000000000000001|"],
+  ["1.7976931348623159e308", "0|syntax", "0|syntax", "0|syntax", "7ff0000000000000|range"],
+  ["1.2.3", "0|syntax", "0|syntax", "0|syntax", "0000000000000000|syntax"],
+  [" 1", "0|syntax", "0|syntax", "0|syntax", "0000000000000000|syntax"],
+  ["é", "0|syntax", "0|syntax", "0|syntax", "0000000000000000|syntax"],
+];
+
+test('strconv: ParseInt / ParseUint (base 0 and 10), ParseFloat', () => {
+  for (const [s, i0, u0, i10, f] of STRCONV) {
+    const a = parseInt(s, 0, 64);
+    assert.equal(`${a.v}|${a.err ?? ''}`, i0, `ParseInt(${JSON.stringify(s)}, 0)`);
+    const b = parseUint(s, 0, 64);
+    assert.equal(`${b.v}|${b.err ?? ''}`, u0, `ParseUint(${JSON.stringify(s)}, 0)`);
+    const c = parseInt(s, 10, 64);
+    assert.equal(`${c.v}|${c.err ?? ''}`, i10, `ParseInt(${JSON.stringify(s)}, 10)`);
+    const d = parseFloat(s);
+    assert.equal(`${bits(d.v)}|${d.err ?? ''}`, f, `ParseFloat(${JSON.stringify(s)})`);
+  }
+  assert.equal(underscoreOK('1_000'), true);
+  assert.equal(underscoreOK('0x_1F'), true);
+  assert.equal(underscoreOK('_1'), false);
+  assert.equal(underscoreOK('1__0'), false);
+  assert.equal(underscoreOK('1_'), false);
 });

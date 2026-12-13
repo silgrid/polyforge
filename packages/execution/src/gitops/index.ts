@@ -39,5 +39,5 @@ export {
   snapshotTaskRepos,
   fetchTaskWIP,
 } from './wip.ts';
-export { EventChainOversizeLeftOut, OversizeFile, RefusedBlob, OversizeRefusal, pushFailureFacts } from './oversize.ts';
+export { EventChainOversizeLeftOut, type OversizeFile, RefusedBlob, OversizeRefusal, pushFailureFacts } from './oversize.ts';
 export { pushStoreRefs } from './adoptstore.ts';

@@ -12,8 +12,8 @@
 //     (the step face has its own memory reads); the user face and a step token are refused DAEMON-403.
 // A task agent holds no AIHub credential: the memory reads run on the Cell's own client.
 
-import * as gostd from '@polyforge/pf-core/gostd';
-import { ERROR_CODES, go, marshal, type GoType } from '../../../contract/index.ts';
+import { quoted } from '../request.ts';
+import { ERROR_CODES, encodeDocument, formatTime, marshal, quote } from '@polyforge/contract/host';
 import { PfError, asPfError, errorText } from '@polyforge/kernel';
 import {
   ErrLimit,
@@ -53,7 +53,7 @@ export function taskWorkDir(face: AnalysisFace, project: string): string {
   } catch {
     throw new PfError(
       ERROR_CODES.ErrDaemonUnmappedProject,
-      `project ${gostd.goQuote(project)} is not mapped on this daemon — task spawn takes a mapped project name, never a path (\`pf doctor\` checks the mapping)`,
+      `project ${quoted(project)} is not mapped on this daemon — task spawn takes a mapped project name, never a path (\`pf doctor\` checks the mapping)`,
     );
   }
 }
@@ -82,16 +82,11 @@ function withoutReporterFacts(t: Task): Task {
  * summary, the reporter (a human member's display name or ReporterMachine) and the report's bounded last line.
  */
 export type TaskListRow = Task & { prompt_summary: string; reporter: string; report_tail: string };
-export const TaskListRow: GoType<TaskListRow> = go.struct('daemon.taskListRow', () => [
-  ...Task.fields!(),
-  go.field('prompt_summary', go.string),
-  go.field('reporter', go.string),
-  go.field('report_tail', go.string),
-]);
-const TaskList: GoType<{ now: Date; tasks: TaskListRow[] }> = go.struct('', () => [
-  go.field('now', go.time),
-  go.field('tasks', go.slice(TaskListRow)),
-]);
+
+function taskRow(row: TaskListRow): string {
+  const task = marshal(Task, row);
+  return `${task.slice(0, -1)},"prompt_summary":${quote(row.prompt_summary)},"reporter":${quote(row.reporter)},"report_tail":${quote(row.report_tail)}}`;
+}
 
 /** Go taskListRoute: every known task, newest first, as bounded rows (no report bodies, no full prompts). */
 export async function taskListRoute(face: AnalysisFace): Promise<EngineResponse> {
@@ -112,8 +107,7 @@ export async function taskListRoute(face: AnalysisFace): Promise<EngineResponse>
       report_tail: t.state !== StateRunning ? reportTail(t.report ?? '') : '',
     };
   });
-  // Go map[string]any{"tasks": rows, "now": …}: keys sorted
-  return answerJSON(200, marshal(TaskList, { now: face.now(), tasks: rows }));
+  return answerJSON(200, `{"now":${quote(formatTime(face.now()))},"tasks":[${rows.map(taskRow).join(',')}]}`);
 }
 
 /** Go taskShowRoute. */
@@ -133,7 +127,7 @@ export async function taskCancelRoute(face: AnalysisFace, req: RouteRequest): Pr
   } catch (err) {
     return taskErr(err);
   }
-  return answerJSON(200, marshal(go.any, { id, cancelling: true }));
+  return answerJSON(200, encodeDocument({ id, cancelling: true }));
 }
 
 /**

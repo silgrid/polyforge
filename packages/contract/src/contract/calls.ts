@@ -1,7 +1,7 @@
 import { homedir } from 'node:os';
 import { redactedDetail } from '@polyforge/kernel';
-import { marshal } from './gojson.ts';
-import { go, type GoType } from './gotype.ts';
+import { encodeDocument, marshal } from './gojson.ts';
+import type { GoType } from './gotype.ts';
 
 type Data = Record<string, unknown>;
 function record(value: unknown): Data | undefined {
@@ -119,7 +119,7 @@ export function jsonOf(raw: Uint8Array | null | undefined): unknown {
 
 /**
  * A typed value of pf (a decoded answer, a --json document) in the JSON shape the pages read: encoded with its
- * descriptor, read back once in memory. go.any encodes a document of GoTyped parts.
+ * descriptor, read back once in memory.
  */
 export function wire<T>(type: GoType<T>, value: T): unknown {
   return JSON.parse(marshal(type, value));
@@ -127,7 +127,7 @@ export function wire<T>(type: GoType<T>, value: T): unknown {
 
 /** A --json document whose parts carry their own encoding (GoTyped), in the pages' JSON shape. */
 export function wireDoc(value: unknown): unknown {
-  return wire(go.any, value);
+  return JSON.parse(encodeDocument(value));
 }
 
 // ---- refusals as the routes answer them (U4) ------------------------------------------------------------------
