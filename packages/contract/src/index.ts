@@ -18,3 +18,6 @@ export * from './wire/client/contract.ts';
 export * from './wire/client/wire.ts';
 export * from './wire/client/jobs-wire.ts';
 export * from './wire/client/workspace-wire.ts';
+export * from './op.ts';
+export * from './ops/index.ts';
+export * from './client.ts';

@@ -10,8 +10,9 @@ import { mapLimited, profileName as profilePattern, projectName as projectPatter
 import type { DefaultHub } from '../../hub/src/host-aihub.ts';
 import { HttpError, json, readJson, record } from '../../../apps/station/src/http.ts';
 import type { Data } from '../../../apps/station/src/http.ts';
-import { jsonOf, pfHttpError, PfRefusal, settled, wireDoc } from '../../../apps/station/src/station-pf.ts';
-import type { Pf } from '../../../apps/station/src/station-pf.ts';
+import { jsonOf, PfRefusal, settled, wireDoc } from '@polyforge/contract/host';
+import { pfHttpError } from '../../../apps/station/src/http.ts';
+import type { Pf } from '@polyforge/contract/host';
 import type { OpContext } from '../../../apps/pf/src/kernel/index.ts';
 import type { ConfigWriteInput } from '../../../apps/pf/src/verbs/config/index.ts';
 import { moveAside, readSmallFile, writeFileAtomic } from '../../settings/src/index.ts';

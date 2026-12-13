@@ -13,7 +13,7 @@ import type { HostResources } from '../../contract/src/index.ts';
 import { readConfig } from '../../settings/index.ts';
 import { cpusetCount, mountPoints, networkTotals, readHostResources } from '../src/host-resources.ts';
 import { createStation } from '../../../apps/station/src/station.ts';
-import { offlinePf } from '../../../apps/station/src/station-pf.ts';
+import { offlinePf } from '@polyforge/contract/host';
 
 async function scratch(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'host-resources-test-'));

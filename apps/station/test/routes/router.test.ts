@@ -6,18 +6,8 @@ import assert from 'node:assert/strict';
 import { PfError } from '@polyforge/kernel';
 import type { EngineResponse } from '../../../pf/src/kernel/index.ts';
 import { STATION_ROUTES } from '../../src/engine/station.ts';
-import {
-  DEFAULT_PROFILE,
-  MAX_BODY_BYTES,
-  Router,
-  answerError,
-  answerErrorOf,
-  answerJSON,
-  type Hub,
-  type HubResolver,
-  type Identity,
-  type RouteRequest,
-} from '../../src/routes/index.ts';
+import { DEFAULT_PROFILE, answerError, answerErrorOf, answerJSON, type Hub, type HubResolver, type Identity, type RouteRequest } from '@polyforge/contract/host';
+import { MAX_BODY_BYTES, Router } from '@polyforge/identity';
 
 const T = { timeout: 5_000 };
 const user: Identity = { kind: 'user', profile: '' };
@@ -137,8 +127,9 @@ test('params unescaped, path kept escaped, query raw; the most specific row wins
   assert.deepEqual(a.params, { wi: 'proj#42' });
   assert.equal(a.path, '/jobs/proj%2342/answer');
   assert.equal(a.rawQuery, 'x=1&y=%20');
-  assert.equal((await call(router, 'GET', '/task/memories/search?q=x')).json().tag, 'cell GET /task/memories/search');
-  assert.deepEqual((await call(router, 'GET', '/task/memories/m%2F1')).json().params, { id: 'm/1' });
+  const task: Identity = { kind: 'task', claims: { kind: 'task', cell: 'default', wi: 'w', spawnN: 1, round: 1, step: 't' } };
+  assert.equal((await call(router, 'GET', '/task/memories/search?q=x', task)).json().tag, 'cell GET /task/memories/search');
+  assert.deepEqual((await call(router, 'GET', '/task/memories/m%2F1', task)).json().params, { id: 'm/1' });
   const p = (await call(router, 'PUT', '/aihub/api/v1/work-items/p%231?a=b')).json();
   assert.equal(p.tag, 'host  /aihub/{path...}');
   assert.deepEqual(p.params, { path: 'api/v1/work-items/p#1' });
@@ -222,6 +213,16 @@ test('dispatch(req, identity) is the in-process call (F1): the user identity nam
   const j = JSON.parse(dec(r.body));
   assert.equal(j.cell, 'alpha');
   assert.deepEqual(j.params, { wi: 'wi_9' });
+});
+
+test('row policy applies before resource lookup, even when the handler would answer anyone', T, async () => {
+  const cs = cells();
+  const router = station(cs);
+  for (const [method, path] of [['GET', '/task/memories/search'], ['POST', '/step/call'], ['POST', '/task/analysis-write']]) {
+    assert.equal((await call(router, method, path)).status, 403);
+  }
+  assert.deepEqual(cs.asked, []);
+  assert.throws(() => router.registerRoute('GET', '/missing', 'cell', echo('missing')), /undeclared/);
 });
 
 test('the answer helpers are Go writeJSON/writeErr/writeErrOf; the body bound is 32 MiB', T, () => {

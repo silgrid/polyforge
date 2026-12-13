@@ -1,12 +1,8 @@
-// identify: no Authorization header is the user face; a header that does not resolve to a live dispatch is
-// DAEMON-403, never the user face. guardRefusal: a step token reads (GET/HEAD) and sends POST /step/call; a task
-// token reads and sends POST /task/analysis-write; any other write, and any request for a user-only Host route, is
-// refused with Go's wording — the caller named by its dispatch instead of its pid.
-
-import type { Claims, TokenResolver } from '../../../../packages/identity/src/index.ts';
-import { ERROR_CODES } from '../../../../packages/contract/index.ts';
 import { PfError } from '@polyforge/kernel';
-import type { Identity, StationRoute } from '../routes/index.ts';
+import { ERROR_CODES, type Identity, type RoutePattern } from '@polyforge/contract/host';
+import { OPS, decode, socketOperation } from '@polyforge/contract';
+import type { Claims, TokenResolver } from './token/index.ts';
+import { authorize } from './authorize.ts';
 
 /** The one write a step token may send (Go stepCallPath). */
 export const STEP_CALL_PATH = '/step/call';
@@ -37,26 +33,31 @@ export function identify(
   return { kind: claims.kind, claims };
 }
 
-/**
- * The guard's refusal of one request before any handler ("" = it may proceed). path: the request's path, unescaped
- * (Go r.URL.Path); hostRoute: the Host row the request matched, null when it goes to the Cell's table.
- */
-export function guardRefusal(method: string, path: string, identity: Identity, hostRoute: StationRoute | null): string {
-  if (identity.kind === 'user') return '';
-  if (hostRoute !== null && hostRoute.userOnly) {
-    // Go: guardHostWrites, lifecycleRefusal, profilesRoute and proxyRoute all answer agentRefusal
-    const reason = agentRefusal(method, path, identity);
-    return hostRoute.path === '/aihub/{path...}' ? reason + ' (agents hold no AIHub access)' : reason;
+export function guardRefusal(method: string, path: string, identity: Identity, route: RoutePattern | null): string {
+  const row = route ? socketOperation(route.method, route.path) : OPS.find(o => o.face === 'socket' &&
+    (o.method === method || (o.method === 'GET' && method === 'HEAD')) && decode(o, path));
+  if (row && authorize(identity, row)) return '';
+  if (identity.kind === 'user') {
+    if (!row) return '';
+    if (row.path === STEP_CALL_PATH) return `${path}: serves step agents only (the caller is no step process of this daemon)`;
+    if (row.path === TASK_ANALYSIS_WRITE_PATH) return 'POST /task/analysis-write serves task agents only — the caller is no task process of this daemon';
+    if (row.path === '/task/work-items') return 'GET /task/work-items serves task agents only (the caller is no task process of this daemon)';
+    return `${path}: serves task agents only (the caller is no task process of this daemon)`;
   }
-  if (method === 'GET' || method === 'HEAD') return '';
-  // Go refuseStepOrigin: the task check first (a task never earns the step's write), then the step's
-  const task = taskOriginRefusal(method, path, identity);
-  if (task !== '') return task;
-  if (method === 'POST' && path === STEP_CALL_PATH) return '';
-  return stepOriginRefusal(method, path, identity);
+  if (!row && (method === 'GET' || method === 'HEAD')) return '';
+  if (route?.scope === 'host' || (method === 'GET' && path.startsWith('/lane-analysis'))) {
+    const reason = agentRefusal(method, path, identity);
+    return row?.path === '/aihub/{path...}' ? reason + ' (agents hold no AIHub access)' : reason;
+  }
+  if ((method === 'GET' || method === 'HEAD') && path.startsWith('/ops/envs')) {
+    return `${method} ${path} refused: an agent neither reads nor drives this host's environments; only a human session may`;
+  }
+  if (row?.path.startsWith('/task/memories/')) return `${path}: serves task agents only (the caller is no task process of this daemon)`;
+  if (row?.path === '/task/work-items') return 'GET /task/work-items serves task agents only (the caller is no task process of this daemon)';
+  return taskOriginRefusal(method, path, identity) || stepOriginRefusal(method, path, identity) || agentRefusal(method, path, identity);
 }
 
-/** Go stepOriginRefusal (the answer route keeps #122's wording): a step identity's refusal, "" for any other caller. */
+
 export function stepOriginRefusal(method: string, path: string, identity: Identity): string {
   if (identity.kind !== 'step') return '';
   if (path.startsWith('/jobs/') && path.endsWith('/answer')) {

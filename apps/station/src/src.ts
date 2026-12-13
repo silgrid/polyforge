@@ -8,7 +8,8 @@ import { readConfig, piVariables } from '../../../packages/settings/index.ts';
 import { createHarnesses } from '../../../packages/session/src/harnesses.ts';
 import { withUserBin } from '../../../packages/host/index.ts';
 import { engineDownText, engineRetryMs, engineRetrySoonMs } from '../../../packages/execution/src/engine-state.ts';
-import { createStationPf, pfEnv } from './station-pf.ts';
+import { assembleCalls } from './assemble.ts';
+import { pfEnv } from '@polyforge/contract/host';
 import { createStation } from './station.ts';
 import { errorText } from '@polyforge/kernel';
 
@@ -83,7 +84,7 @@ async function main(): Promise<void> {
     pi: createPiAdapter(() => harnesses.executable('pi'), undefined, undefined, () => piVariables(config.state)),
     claude: createClaudeAdapter(() => harnesses.executable('claude')),
   };
-  // pf in this process (station-pf.ts): the engine's Router once it serves; until then, and when it is down, each call
+  // pf in this process (assemble.ts): the engine's Router once it serves; until then, and when it is down, each call
   // that needs it refuses that the engine is not running.
   let engine: EngineHost | undefined;
   let down: string | undefined = launchIssue ?? 'starting';
@@ -92,7 +93,7 @@ async function main(): Promise<void> {
   let attempting = false;
   let stopping = false;
   const startup = new AbortController();
-  const direct = createStationPf({ engine: () => engine?.router ?? null, down: () => down, env: pfEnv() });
+  const direct = assembleCalls({ engine: () => engine?.router ?? null, down: () => down, env: pfEnv() });
   // A configuration the pages wrote while the engine is down may be what kept it down: try again in a second.
   config.pfCalls = {
     ...direct,

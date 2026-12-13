@@ -1,4 +1,4 @@
-// carries: apps/station/src/src.ts apps/station/src/station-pf.ts
+// carries: apps/station/src/src.ts apps/station/src/assemble.ts
 // The station as the launcher starts it (polyforge#286 dev.29 F1): one process — the pages and the engine — with E6's
 // launch flags. Its socket answers GET /status (with the harness facts the station probes), its pages read pf in process over that engine (the Cell registry, the
 // Host file, the lanes, the version), and SIGTERM drains it to exit 0 with the socket gone. Hermetic: HOME, the config

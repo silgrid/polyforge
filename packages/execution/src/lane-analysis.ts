@@ -1,8 +1,9 @@
 import { callEngine } from '../../../apps/pf/src/transport/index.ts';
 import { HttpError, json, readJson } from '../../../apps/station/src/http.ts';
 import type { Data } from '../../../apps/station/src/http.ts';
-import { jsonOf, pfHttpError, PfRefusal } from '../../../apps/station/src/station-pf.ts';
-import type { Pf } from '../../../apps/station/src/station-pf.ts';
+import { jsonOf, PfRefusal } from '@polyforge/contract/host';
+import { pfHttpError } from '../../../apps/station/src/http.ts';
+import type { Pf } from '@polyforge/contract/host';
 import type { RouteHandler, WorkspaceScope } from '../../workspace/src/index.ts';
 
 // 主机页「工作流」的车道分析: the page asks the station of the workspace's AIHub (its Cell) to analyze a lane, then reads

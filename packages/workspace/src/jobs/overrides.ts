@@ -23,7 +23,7 @@ import { effectiveSkips, loadWorkflowGraph, readSkippedSteps, type StepSpec, typ
 import { OverridePostureParked, OverridePosturePaused, OverridePosturePreparation, OverridePostureRunning, StepParamAttr, StepParamsKey, mergedStepOverrides, stepParamsOfAttrs, type PendingAspects } from '../runtime/state/stepoverrides.ts';
 import { StatePaused, StateRunning } from '@polyforge/pf-engine/runtime/state';
 import type { runtime } from '@polyforge/pf-engine/seams';
-import { answerError, answerJSON, type RouteHandler } from '../../../../apps/station/src/routes/index.ts';
+import { answerError, answerJSON, type RouteHandler } from '@polyforge/contract/host';
 import { decodeStrict } from '../../../pf-station/src/jobs/body.ts';
 import { StatusParked, StatusPaused, laneOf, resolveWI } from '../../../pf-station/src/jobs/daemon.ts';
 import { ctxOf, type JobsHubContext, type JobsDeps, type JobsEngine } from '../../../pf-station/src/jobs/deps.ts';

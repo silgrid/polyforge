@@ -19,3 +19,4 @@ export {
   eventString,
 } from './yaml/yamlh.ts';
 export { trimRightASCII } from './text.ts';
+export * from './redaction.ts';

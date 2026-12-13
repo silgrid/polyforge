@@ -1,5 +1,5 @@
-// carries: apps/station/src/station-pf.ts apps/station/src/http.ts apps/pf/src/kernel/context.ts apps/pf/src/transport/index.ts apps/pf/src/verbs/config/cell.ts
-// The station's pf in its own process (station-pf.ts): the service-wide slots and time limit, pf's refusals as one
+// carries: apps/station/src/assemble.ts apps/station/src/http.ts apps/pf/src/kernel/context.ts apps/pf/src/transport/index.ts apps/pf/src/verbs/config/cell.ts
+// The station's pf in its own process (assemble.ts): the service-wide slots and time limit, pf's refusals as one
 // PfRefusal, the engine that does not run, the route statuses of a refusal (U4), the read failures 「复制详情」 shows —
 // and every station request in process, never over a socket, even where the pf library hands the work to a copy of
 // the invocation routed to one Cell (forCell), as the lane listing does for a directory several Cells map.
@@ -14,11 +14,13 @@ import type { TestContext } from 'node:test';
 import { hubAdd, hubList, hubRemove, hubRotateKey, configScope, configWrite, configWriteDoc } from '../../pf/src/verbs/config/index.ts';
 import { answer, override } from '../../pf/src/verbs/exec/index.ts';
 import { workflowsList, WorkflowsDocT } from '../../pf/src/verbs/workflows/index.ts';
-import { answerJSON, Router } from '../src/routes/index.ts';
-import { listenStation } from '../src/server/index.ts';
+import { answerJSON } from '@polyforge/contract/host';
+import { Router } from '@polyforge/identity';
+import { listenStation } from '../src/faces/socket.ts';
 import { requestAborted } from '../src/http.ts';
-import { createStationPf, failureReport, jsonOf, offlinePf, pfBusy, pfConcurrency, pfEnv, pfHttpError, pfQueueLimit, PfRefusal, pfStatus, pfTimedOut,
-  readFailure, wire, wireDoc } from '../src/station-pf.ts';
+import { assembleCalls } from '../src/assemble.ts';
+import { failureReport, jsonOf, offlinePf, pfBusy, pfConcurrency, pfEnv, pfQueueLimit, PfRefusal, pfStatus, pfTimedOut, readFailure, wire, wireDoc } from '@polyforge/contract/host';
+import { pfHttpError } from '../src/http.ts';
 import { builtinLanes, fakeStation, ok, refuse } from './station-fake.ts';
 import type { FakeCell } from './station-fake.ts';
 
@@ -226,7 +228,7 @@ test('a directory several Cells map: the lane listing reads the station facts in
   });
   const server = await listenStation({ socket, router, tokens: { resolve: () => null } });
   t.after(() => server.close());
-  const pf = createStationPf({ engine: () => s.router, env: { ...s.env, PF_DAEMON_SOCKET: socket } });
+  const pf = assembleCalls({ engine: () => s.router, env: { ...s.env, PF_DAEMON_SOCKET: socket } });
   const doc = wire(WorkflowsDocT, await pf.local('workflows', { cwd: shared }, cli => workflowsList(cli, shared))) as
     { daemon_reachable: boolean; workflows_dir: string; project_cells: Record<string, string> };
   assert.deepEqual(doc.project_cells, { alpha: 'default', beta: 'lab' }, 'the directory is the shared one');
@@ -247,7 +249,7 @@ test('a page\'s call is the Cell file\'s user: PF_USER_ID and PF_PROFILE of the 
   });
   const env = pfEnv();
   assert.deepEqual(Object.keys(env).filter(key => key === 'PF_USER_ID' || key === 'PF_PROFILE'), []);
-  const pf = createStationPf({ engine: () => s.router, env: { ...env, ...s.env } });
+  const pf = assembleCalls({ engine: () => s.router, env: { ...env, ...s.env } });
   const who = await pf.hub('whoami', { profile: 'default', cwd: s.root }, async (ctx, cli) => [ctx.identity.user, cli.flagProfile, ctx.profile]);
   assert.deepEqual(who, ['usr_from_file', 'default', 'default']);
 });

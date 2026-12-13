@@ -13,8 +13,10 @@
 // No route here hands an agent an AIHub credential: every hub call runs on the Cell's own client — the analysis
 // rounds' signed lease calls and the fenced ticket writes included (rounds.ts).
 
+import { socket } from '@polyforge/contract';
+import { bindSocket } from '@polyforge/contract/host';
 import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
-import type { Route, RouteRequest, Router } from '../../../../apps/station/src/routes/index.ts';
+import type { Route, RouteRequest, SocketRegistrar } from '@polyforge/contract/host';
 import { analysisEnqueueRoute } from './analysis_queue.ts';
 import { analysisRedoRoute } from './analysis_redo.ts';
 import { taskAnalysisWriteRoute } from './analysis_write.ts';
@@ -49,36 +51,31 @@ export type { LaneAnalysis, LaneAnalysisRequest } from './lane_analysis.ts';
 type Handler = (face: AnalysisFace, req: RouteRequest) => Promise<EngineResponse>;
 
 /** A Cell row served by the routed Cell's face. */
-function faceRoute(method: string, path: string, h: Handler): Route<AnalysisDeps> {
-  return {
-    scope: 'cell',
-    method,
-    path,
-    handler: (deps) => (req) => {
-      if (req.hub === null) throw new Error(`${method} ${path}: a Cell route reached without its Cell`);
-      return h(deps.face(req.hub), req);
-    },
-  };
+function faceRoute(operation: import('@polyforge/contract').Operation, h: Handler): Route<AnalysisDeps> {
+  return bindSocket<AnalysisDeps>(operation, 'cell', deps => req => {
+    if (!req.hub) throw new Error(`${operation.path}: a Cell route reached without its Cell`);
+    return h(deps.face(req.hub), req);
+  });
 }
 
 /** The face's Cell rows. */
 export const ANALYSIS_ROUTES: readonly Route<AnalysisDeps>[] = Object.freeze([
-  faceRoute('GET', '/task/list', (face) => taskListRoute(face)),
-  faceRoute('GET', '/task/show/{id}', taskShowRoute),
-  faceRoute('POST', '/task/cancel/{id}', taskCancelRoute),
-  faceRoute('GET', '/task/memories/search', taskSearchRoute),
-  faceRoute('GET', '/task/memories/{id}', taskMemoryRoute),
-  faceRoute('GET', '/task/work-items', taskWorkItemsRoute),
+  faceRoute(socket.getTaskList, (face) => taskListRoute(face)),
+  faceRoute(socket.getTaskShow, taskShowRoute),
+  faceRoute(socket.postTaskCancel, taskCancelRoute),
+  faceRoute(socket.getTaskMemoriesSearch, taskSearchRoute),
+  faceRoute(socket.getTaskMemoryById, taskMemoryRoute),
+  faceRoute(socket.getTaskWorkItems, taskWorkItemsRoute),
   // the two routes that write the queue run through the face's shutdown gate (W72)
-  faceRoute('POST', '/analysis/enqueue', (face, req) => face.serve('/analysis/enqueue', () => analysisEnqueueRoute(face, req))),
-  faceRoute('POST', '/analysis/redo', (face, req) => face.serve('/analysis/redo', () => analysisRedoRoute(face, req))),
-  faceRoute('POST', '/task/analysis-write', taskAnalysisWriteRoute),
-  faceRoute('POST', '/lane-analysis', (face, req) => face.serve('/lane-analysis', () => laneAnalysisStartRoute(face, req))),
-  faceRoute('GET', '/lane-analysis', laneAnalysisListRoute),
-  faceRoute('GET', '/lane-analysis/{id}', laneAnalysisShowRoute),
+  faceRoute(socket.postAnalysisEnqueue, (face, req) => face.serve('/analysis/enqueue', () => analysisEnqueueRoute(face, req))),
+  faceRoute(socket.postAnalysisRedo, (face, req) => face.serve('/analysis/redo', () => analysisRedoRoute(face, req))),
+  faceRoute(socket.postTaskAnalysisWrite, taskAnalysisWriteRoute),
+  faceRoute(socket.postLaneAnalysis, (face, req) => face.serve('/lane-analysis', () => laneAnalysisStartRoute(face, req))),
+  faceRoute(socket.getLaneAnalysis, laneAnalysisListRoute),
+  faceRoute(socket.getLaneAnalysisById, laneAnalysisShowRoute),
 ]);
 
 /** Attaches the face's rows (ANALYSIS_ROUTES). */
-export function registerAnalysis(router: Pick<Router, 'registerRoute'>, deps: AnalysisDeps): void {
+export function registerAnalysis(router: SocketRegistrar, deps: AnalysisDeps): void {
   for (const r of ANALYSIS_ROUTES) router.registerRoute(r.method, r.path, r.scope, r.handler(deps));
 }
