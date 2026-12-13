@@ -1,5 +1,7 @@
 import { join } from 'node:path';
-import { readFileSync } from 'node:fs';
+import type { AihubClient } from '@polyforge/hub';
+import { WrapType } from '@polyforge/memory';
+import { handoffs } from './records.ts';
 import { fileEncodeCheck, EncodeCheckAt } from '../step/stepfollowup.ts';
 import { BatchAttr, RehearsalAttr, LandingRecordAttr, KnownRedAttr, latestBatch, knownRedVerdict, type GateWorkItem } from '@polyforge/contract/host';
 import { git } from './git.ts';
@@ -13,8 +15,20 @@ type Project = {
 export type ProjectServices = {
   project?(project: string): Promise<Project>;
   attrs?(wi: string, patch: Record<string, unknown>, previous?: Record<string, unknown>): Promise<void>;
-  followups?: Parameters<typeof fileEncodeCheck>[0];
+  followups?: Parameters<typeof fileEncodeCheck>[0] & Pick<AihubClient, 'searchMemories'>;
 };
+
+async function wrapMemory(hub: Pick<AihubClient, 'searchMemories'>, project: string, wi: string, step: string) {
+  type Entry = { id: string; work_item_id: string; writer_details?: { step: string } };
+  let after: string | undefined;
+  do {
+    const raw = await hub.searchMemories({ project, type: WrapType, writerKind: 'step', sort: 'updated', after, limit: 200 });
+    const page: { items: Entry[] | null; next_cursor?: string } = JSON.parse(String(raw));
+    const memory = page.items?.find(m => m.work_item_id === wi && m.writer_details?.step === step);
+    if (memory) return memory.id;
+    after = page.next_cursor;
+  } while (after);
+}
 
 async function patterns(repo: Repo, to: string) {
   const path = '.polyforge/landings.conf';
@@ -93,8 +107,13 @@ export function projectTools(options: ToolOptions) {
   }
   async function wrap({ wi }: ToolInputs['/run/wrap']) {
     const run = options.guard.get(wi);
-    const dir = join(options.root, wi, 'artifacts');
-    const summary = readFileSync(join(dir, 'wrap.md'), 'utf8').trim().slice(0, 2048);
+    const root = join(options.root, wi);
+    const dir = join(root, 'artifacts');
+    const last = handoffs(root).at(-1);
+    // Owner wrap decides done first, consuming one more round than the butler path.
+    const round = run.status === 'done' ? run.round - 1 : run.round;
+    const handed = last?.status === 'done' && last.step === run.step && last.round === round;
+    const summary = (text(dir, 'wrap.md').trim() || (handed ? last.body.trim() : '')).slice(0, 2048);
     if (!summary || !options.attrs) throw new Error('Expected wrap summary and work item service');
     const report = JSON.parse(text(dir, 'wrap/wrap.json') || '{}');
     const patch: Record<string, unknown> = {};
@@ -145,7 +164,9 @@ export function projectTools(options: ToolOptions) {
         else if (f.claim_slug) checks.add(f.claim_slug);
       }
     }
-    const result = { summary, followups: [...followups], encode_checks: [...checks] };
+    const memory = hub && handed && await wrapMemory(hub, lane.project, wi, run.step);
+    const result = { summary, followups: [...followups], encode_checks: [...checks],
+      ...(handed && { conclusion: last.body.trim().slice(0, 2048) }), ...(memory && { memory }) };
     await options.attrs(wi, { ...patch, wrap_report: result });
     return result;
   }

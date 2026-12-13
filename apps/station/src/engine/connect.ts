@@ -16,6 +16,7 @@ import { laneRegistry, workflow } from '@polyforge/workflow';
 import { SessionClaims, laneClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, loadWorkspaceYAML, projectSettings, repoCloneDir } from '@polyforge/workspace';
 import { projectDrivers } from './projects.ts';
+import { completeRun } from './completion.ts';
 import { queryLoop } from './watch.ts';
 import { revalidation } from './revalidate.ts';
 import type { EngineOptions } from './host.ts';
@@ -148,6 +149,10 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
         const holder = await client.sessionVerify(run.wi, id);
         if (holder.status === 'paused') await client.sessionAttach(run.wi, { work_item_id: run.wi, session_id: id, machine_id: machine });
       }
+      const last = run.lane.header.steps.at(-1);
+      if (last?.run === 'session' && run.step === last.id) {
+        await client.sessionEnd(run.wi, { session_id: id, status: 'wrapping' });
+      }
       if (run.step) await client.writeAttrs(run.wi, { key: 'current_step', value: { step: run.step, machine, since: new Date().toISOString() } })
         .catch(error => log(`Current step of ${run.wi}: ${errorText(error)}`));
     } else if (run.status === 'needs_owner') {
@@ -159,7 +164,10 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
       }
     } else {
       const status = run.status === 'done' ? 'done' : 'failed';
-      if (status === 'done') await client.sessionEnd(run.wi, { session_id: id, status: 'wrapping' });
+      if (status === 'done') {
+        await client.sessionEnd(run.wi, { session_id: id, status: 'wrapping' });
+        await completeRun(client, machine, root, run, guard.ledger(run.wi));
+      }
       await client.sessionEnd(run.wi, { session_id: id, status, clean_pause: false });
       await claims.forget(run.wi);
     }
