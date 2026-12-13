@@ -1,14 +1,9 @@
-// workspace.ts — the workspace runtime-artifact convention (polyforge#286
-// dev.29 B2: a port of internal/polyforge/workspace/layout.go, minus
-// Scratch, which lives in scratch.ts; polyforge#177, #121).
-//
 // Anything meant to be SHARED — designs, reviews, decision sheets,
 // audits, experience — lives in aihub (a work item's content or a
 // memory), never in a file of the workspace. The workspace itself holds
 // only what is local:
 //
 //	<workspace>/
-//	  .polyforge.yaml   the human-written model candidates and memory policy
 //	  AGENTS.md         the workspace notes (polyforge-managed block + human part);
 //	                    a workspace without AGENTS.md keeps them in CLAUDE.md (notes)
 //	  .repo/<repo>/     clones for humans and interactive agents
@@ -22,7 +17,7 @@
 //	  www/              static pages for the browser, served by the host at
 //	                    /files/<workspace>/…; never cleaned
 //
-// `pf init` applies it (init); `pf doctor` lints it (strayEntries, notes,
+// Registration applies it; `pf doctor` lints it (strayEntries, notes,
 // layoutSection, layoutSectionText, scratch). Nothing here moves or
 // deletes anything except scratch with prune.
 //
@@ -63,9 +58,6 @@ const HOUR_NS = 3_600_000_000_000n;
 export const RawMaxAge = 3n * 24n * HOUR_NS;
 export const TasksMaxAge = 14n * 24n * HOUR_NS;
 export const SessionsMaxAge = 14n * 24n * HOUR_NS;
-
-/** workspace.go's FileName: the workspace-level defaults file. */
-const WorkspaceFileName = '.polyforge.yaml';
 
 /**
  * isRepoClone reports whether dir is a git clone: its .git is a directory
@@ -132,7 +124,7 @@ export function strayEntries(root: string): Stray[] {
     const name = e.name;
     if (rootAllowed.has(name)) continue;
     if (name.startsWith('.')) {
-      if (name.startsWith(WorkspaceFileName + '.')) out.push({ path: name, dest: DestScratch }); // .polyforge.yaml.bak-…
+      if (name.startsWith('.polyforge.') && name.includes('.bak-')) out.push({ path: name, dest: DestScratch });
       continue;
     }
     out.push({ path: name, dest: destFor(join(root, name), e) });
@@ -165,8 +157,7 @@ function destFor(path: string, e: DirEntry): string {
 
 // The notes file markers: the polyforge-managed block (shared with the
 // repo listing a workspace may already carry) and, inside it, the layout
-// section `pf init` owns. (Unexported in Go; exported here for the tests
-// and the doctor port.)
+// section owned by registration.
 export const ManagedOpen = '<!-- polyforge:managed:version="1.0" -->';
 export const ManagedOpenPrefix = '<!-- polyforge:managed';
 export const ManagedClose = '<!-- /polyforge:managed -->';
@@ -220,7 +211,7 @@ const LAYOUT_BLOCK = [
 ].join('\n');
 
 /**
- * layoutBlock is the convention as `pf init` writes it into the notes file
+ * layoutBlock is the convention as registration writes it into the notes file
  * (markers included, a trailing newline). The scratch part is the one
  * source of the category names and retentions the contract tests hold the
  * skills and docs to.
@@ -366,9 +357,8 @@ export const layoutSeams: { write: (path: string, data: Uint8Array, perm: number
 };
 
 /**
- * writeLayoutFile replaces one file `pf init` owns. A failed directory
- * fsync after the rename is not an error: the file is in place, and a
- * lost rename is repaired by running `pf init` again.
+ * A failed directory fsync after the rename is not an error: the file
+ * is in place, and repeating initialization repairs a lost rename.
  */
 function writeLayoutFile(path: string, data: Uint8Array, mode: number): void {
   try {
@@ -380,7 +370,7 @@ function writeLayoutFile(path: string, data: Uint8Array, mode: number): void {
 
 /**
  * notes resolves the workspace notes file: AGENTS.md when it exists, else
- * CLAUDE.md when that exists, else AGENTS.md (the one `pf init` creates).
+ * CLAUDE.md when that exists, else AGENTS.md.
  * dup reports a CLAUDE.md that is a separate file beside AGENTS.md and
  * carries a polyforge-managed block of its own. Two names resolving to
  * the same file (a symlink either way) are one file, never a duplicate.
