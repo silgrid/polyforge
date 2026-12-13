@@ -20,7 +20,7 @@ const item = (o: Record<string, unknown> = {}) => ({
 });
 
 test('file followup list: unclaimed by default, the filters on the query, --json as is, the next cursor', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const page = JSON.stringify({ followups: [item({ area: 'core' })], total: 3, next: 'fu_1' });
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
@@ -46,7 +46,7 @@ test('file followup list: unclaimed by default, the filters on the query, --json
 });
 
 test('file followup add, claim, dismiss: the bodies the flags say, the record rendered', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const bodies: Record<string, unknown>[] = [];
   const keep = (answer: string) => (s: Seen) => {
     bodies.push(JSON.parse(s.body));
@@ -96,7 +96,7 @@ test('parseLedger: the source line and the rows, header and rule skipped, a poin
 });
 
 test('file followup import-memories: newest record per title, owning rows with their state, then pointers; failures named', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const browse = '/aihub/api/v1/memories/search?excerpt=120&limit=200&project=polyforge&sort=updated&tags=followup&type=doc.track';
   const ledger41 = 'source: polyforge#41 · no PR · 2026-11-20\n\n| fp | item | severity | state | claim | note |\n|---|---|---|---|---|---|\n' +
     '| retry-budget-is-not-logged | F1 retry budget is not logged | non-blocking | claimed | polyforge#43 | |\n' +
@@ -156,7 +156,7 @@ test('file followup import-memories: newest record per title, owning rows with t
 });
 
 test('file followup: an AIHub without the routes is named; refused inside a step', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await startStation(sc.dir, { 'GET /profiles': noIndex });
   try {
     const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };

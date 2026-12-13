@@ -6,8 +6,7 @@
 // server-class failure (a 5xx answer), an unknown verb, and a parse error
 // of the global or the verb's own flag set.
 
-import { defaultDaemonSocket, defaultServer, loadConfig, withEnv, zeroDaemonSettings, type Config } from '../../../../packages/settings/src/index.ts';
-import { Plan } from '@polyforge/settings';
+import { withEnv } from '@polyforge/settings';
 import { envelopeLine } from '../../../../packages/contract/index.ts';
 import { asPfError, errorText } from '@polyforge/kernel';
 import { CliContext, type Reader } from './context.ts';
@@ -34,8 +33,8 @@ export interface RunOptions {
 
 /**
  * cli.go Run: argv without the program name → the exit code. Every path the
- * invocation derives (cli.toml, the data dir, the default daemon socket, a
- * workspace key's ~) comes from io.env, never from the hosting process's
+ * invocation derives (config.toml, the data dir, the default daemon socket)
+ * comes from io.env, never from the hosting process's
  * environment (settings withEnv; an in-process run reads only what it is given).
  */
 export function run(argv: readonly string[], io: RunIO, opts: RunOptions = {}): Promise<number> {
@@ -48,7 +47,7 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
   const gfs = new FlagSet('pf', stderr);
   gfs.usage = () => printUsage(stderr, table);
   const jsonFlag = gfs.bool('json', false, 'machine-readable output (server JSON as-is)');
-  const cfgFlag = gfs.string('config', '', 'config file (default ~/.config/polyforge/cli.toml)');
+  const cfgFlag = gfs.string('config', '', 'config file (default ~/.config/polyforge/config.toml)');
   const serverFlag = gfs.string('server', '', "refused: a Cell's AIHub connection is configured, never overridden per command");
   const apiKeyFlag = gfs.string('api-key', '', "refused: a Cell's AIHub credential is configured, never overridden per command");
   const socketFlag = gfs.string('socket', '', 'daemon unix socket (env PF_DAEMON_SOCKET)');
@@ -101,26 +100,19 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
     }
   }
 
-  let cfg: Config = {
-    server: defaultServer, apiKey: '', daemonSocket: defaultDaemonSocket(), userID: '', mapping: Plan.empty(), claudeBin: '',
-    daemon: zeroDaemonSettings(), memoryPolicy: null, retiredModelLine: 0, stepTiers: null,
-  };
+  const cli = new CliContext({
+    json: jsonFlag.value, stdout, stderr, stdin: io.stdin, configPath: cfgFlag.value,
+    flagSocket: socketFlag.value, flagUser: userFlag.value,
+    flagProfile: profileFlag.value, env, cwd: io.cwd, now: io.now,
+  });
   if (!cmd.noConfigLoad) {
     try {
-      cfg = loadConfig(cfgFlag.value);
+      void cli.config;
     } catch (e) {
       stderr.write(`pf: ${(e as Error).message}\n`);
       return 1;
     }
   }
-  if (socketFlag.value !== '') cfg.daemonSocket = socketFlag.value;
-  if (userFlag.value !== '') cfg.userID = userFlag.value;
-
-  const cli = new CliContext({
-    cfg, json: jsonFlag.value, stdout, stderr, stdin: io.stdin, configPath: cfgFlag.value,
-    flagServer: serverFlag.value, flagAPIKey: apiKeyFlag.value, flagSocket: socketFlag.value, flagUser: userFlag.value,
-    flagProfile: profileFlag.value, env, cwd: io.cwd, now: io.now,
-  });
   const wi = stepWorkItem(env);
   if (wi !== '') {
     const err = stepRefusal(cmd, env, args[1]);
@@ -128,10 +120,7 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
       renderError(cli, err);
       return exitCode(err);
     }
-    // no key, and an unresolvable server: nothing reaches aihub directly
     cli.step = wi;
-    cli.cfg.apiKey = '';
-    cli.cfg.server = 'http://step-mode.invalid';
   }
   const butler = butlerRefusal(cmd, args.slice(1), env);
   if (butler) {
@@ -144,11 +133,7 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
     return exitCode(override);
   }
   warnInheritedConnectionEnv(cmd, stderr, env);
-  if (taskID !== '' && cli.step === '') {
-    cli.task = taskID;
-    cli.cfg.apiKey = '';
-    cli.cfg.server = 'http://task-mode.invalid';
-  }
+  if (cli.step === '') cli.task = taskID;
   if ((cli.step !== '' || cli.task !== '') && profileFlag.value !== '') {
     const err = profileFlagRefusal(profileFlag.value);
     renderError(cli, err);
@@ -206,8 +191,7 @@ export function renderError(cli: Pick<CliContext, 'json' | 'stderr'>, err: unkno
   cli.stderr.write(`pf: ${errorText(err)}\n`);
 }
 
-/** cli.go localRepairVerbs: the local verbs that ignore an inherited PF_SERVER/PF_API_KEY with a notice. */
-export const localRepairVerbs: readonly string[] = ['config', 'profile', 'doctor', 'init', 'migrate', 'version'];
+const localRepairVerbs = ['doctor', 'version'];
 
 /** cli.go inheritedConnectionEnv: the retired connection variables set (names only). */
 function inheritedConnectionEnv(env: RunIO['env']): string[] {
@@ -235,5 +219,5 @@ function refuseConnectionOverride(cmd: Command, server: string, apiKey: string, 
   if (!localRepairVerbs.includes(cmd.name)) named.push(...inheritedConnectionEnv(env));
   if (named.length === 0) return null;
   const list = named.join(', ');
-  return new Error(`${list} refused: a Cell's AIHub server and api key come from its config file and every business call goes through the daemon to that Cell — configure the Cell instead (\`pf [--profile NAME] config set server <url>\` and \`printf %s "$KEY" | pf [--profile NAME] config set api_key\`, or add the Cell in the host page's 设置 › AIHub), unset ${list}, and retry; nothing was sent`);
+  return new Error(`${list} refused: a Cell's AIHub server and api key come from its config file and every business call goes through the daemon to that Cell — configure the Cell in the host page's 设置 › AIHub instead, unset ${list}, and retry; nothing was sent`);
 }

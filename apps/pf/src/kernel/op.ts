@@ -53,7 +53,7 @@ export interface EngineTransport {
 
 /** Who calls (Go: Context.Cfg.UserID, Context.Step, Context.Task). */
 export interface OpIdentity {
-  /** the caller's user id: --user > PF_USER_ID > cli.toml user_id ("" = none); rides origin.owner / answered_by */
+  /** the caller's user id: --user > PF_USER_ID > the routed hub's user_id ("" = none); rides origin.owner / answered_by */
   user: string;
   /** the work item of the workflow step the call runs in ("" = not a step) */
   step: string;

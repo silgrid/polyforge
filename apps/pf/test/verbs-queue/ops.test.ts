@@ -197,7 +197,7 @@ test('memoryShow: metadata verbatim, the body, the header decode; --json adds on
   assert.equal(viaTask.view.id, 'mem_1');
 });
 
-/** A mapping plan from {workspace: projects} (the [workspace] tables of a cli.toml). */
+/** A mapping plan from {workspace: projects}. */
 function planOf(ws: Record<string, string[]>): Plan {
   return Plan.build(Object.entries(ws).map(([workspace, projects]) => ({ workspace, projects })));
 }

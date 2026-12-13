@@ -2,7 +2,7 @@ import type { Plan } from '@polyforge/settings';
 import { laneOfCreate } from '../../shared/lanes.ts';
 import type { CreateWorkItemRequest } from '@polyforge/hub';
 import { CreateWorkItemRequest as CreateWorkItemRequestType } from '@polyforge/hub';
-import { candidates, HostFileName, type CwdCandidate } from '@polyforge/settings';
+import { candidates, type CwdCandidate } from '@polyforge/settings';
 import { GoRawJSON } from '@polyforge/kernel';
 import { cli as clic, decode, encodeDocument, OrderedObject, wistatus } from '@polyforge/contract/host';
 import { WrappedError } from '@polyforge/kernel';
@@ -19,11 +19,8 @@ import { analysisEnqueue, cutoffMilestone, fileCreate, fileToReady } from '@poly
 import { isButler } from '../../kernel/stepctx.ts';
 import { renderWIDetail } from './render.ts';
 
-export const requiredProjectFlagError =
-  'file create: --project is required — there is no default project (polyforge#113); workspaces and their projects are declared in [workspace."<path>"] sections of cli.toml (`pf doctor` checks the mapping)';
-
-export function requiredProjectFlagErrorIn(file: string): string {
-  return file === HostFileName ? requiredProjectFlagError : requiredProjectFlagError.replace('sections of cli.toml', 'sections of ' + file);
+function requiredProjectFlagErrorIn(file: string): string {
+  return `file create: --project is required — there is no default project (polyforge#113); workspaces and their projects are declared in [workspace."<path>"] sections of ${file} (\`pf doctor\` checks the mapping)`;
 }
 
 /** Go inferAcrossCells: the one project several Cells map in the directory, or the required-flag error naming each with its Cell. */

@@ -1,6 +1,6 @@
 // isolation.ts — the one isolation check every in-process pf run of this package's tests passes
 // (polyforge#286 dev.29 T0FIX; the E3 incident: a test calling the kernel's run() in process reached the
-// machine's real cli.toml and station). Each in-process runner (the helpers kernel/test/helpers-isolation
+// machine's real config.toml and station). Each in-process runner (the helpers kernel/test/helpers-isolation
 // lists) swaps process.env for the run's env and calls assertIsolated(env) just before run(): a run whose
 // home, config, data or socket could reach the machine fails instead of running.
 //

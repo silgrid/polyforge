@@ -44,7 +44,7 @@ const memberAnswer = (mine?: string) => JSON.stringify({
 });
 
 test('fleet live --json: one GET /fleet/live through the station proxy, the filters passed, AIHub\'s answer as is', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const path = '/aihub/api/v1/fleet/live?machine=m-a&mine=reported&project=alpha';
   const st = await startStation(sc.dir, { 'GET /profiles': noIndex, [`GET ${path}`]: { status: 200, body: memberAnswer('reported') } });
   try {
@@ -58,7 +58,7 @@ test('fleet live --json: one GET /fleet/live through the station proxy, the filt
 });
 
 test('fleet live: the admin view — the machine table (slots, pending, tasks, drain, stale) and one row per job', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await startStation(sc.dir, { 'GET /profiles': noIndex, 'GET /aihub/api/v1/fleet/live': { status: 200, body: adminAnswer } });
   try {
     const r = await runPf(['fleet', 'live'], { ...sc.env, PF_DAEMON_SOCKET: st.socket });
@@ -79,7 +79,7 @@ test('fleet live: the admin view — the machine table (slots, pending, tasks, d
 });
 
 test('fleet live: a member\'s view names what it leaves out; no job is said so', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const empty = JSON.stringify({ as_of: now.toISOString(), stale_after_seconds: 120, drop_after_seconds: 300, admin_view: false, machines: [] });
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
@@ -104,7 +104,7 @@ test('fleet live: a member\'s view names what it leaves out; no job is said so',
 });
 
 test('fleet live --mine: an answer without the echo (an older AIHub ignores mine) is refused, never shown unfiltered', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await startStation(sc.dir, { 'GET /profiles': noIndex, 'GET /aihub/api/v1/fleet/live?mine=ran': { status: 200, body: memberAnswer() } });
   try {
     for (const argv of [['fleet', 'live', '--mine', 'ran'], ['--json', 'fleet', 'live', '--mine', 'ran']]) {
@@ -121,7 +121,7 @@ test('fleet live --mine: an answer without the echo (an older AIHub ignores mine
 });
 
 test('fleet live: an AIHub without the view (CORE-404) is named; a bad --mine, an unknown action or a stray argument send nothing', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
     'GET /aihub/api/v1/fleet/live': { status: 404, body: '{"code":"CORE-404","detail":"no such route"}' },
@@ -149,7 +149,7 @@ test('fleet live: an AIHub without the view (CORE-404) is named; a bad --mine, a
 });
 
 test('fleet live: refused inside a workflow step and a task agent (a data-plane verb), nothing sent', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await startStation(sc.dir, { 'GET /profiles': noIndex, 'GET /aihub/api/v1/fleet/live': { status: 200, body: adminAnswer } });
   try {
     const step = { ...sc.env, PF_DAEMON_SOCKET: st.socket, PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_STEP_TOKEN: 'tok' };

@@ -12,8 +12,8 @@ import { noIndex, runPf, scratch, startStation } from '../verbs-file/helpers.ts'
 
 const T = { timeout: 30_000 };
 
-function setup() {
-  const sc = scratch();
+async function setup() {
+  const sc = await scratch();
   const data = join(sc.dir, 'data');
   mkdirSync(data, { recursive: true });
   return { sc, data, env: { ...sc.env, POLYFORGE_DATA_DIR: data } };
@@ -28,7 +28,7 @@ const snapshot = JSON.stringify({
 });
 
 test('preview: versions, system, the work item and its events; no chat and no code unless asked for', T, async () => {
-  const { sc, env } = setup();
+  const { sc, env } = await setup();
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
     'GET /status': { status: 200, body: JSON.stringify({ version: 'v0.3.0-rc.3' }) },
@@ -57,7 +57,7 @@ test('preview: versions, system, the work item and its events; no chat and no co
 });
 
 test('preview without a station still answers (the work item says why); --include chat needs --wi', T, async () => {
-  const { sc, env } = setup();
+  const { sc, env } = await setup();
   try {
     const r = await runPf(['--json', 'feedback', 'preview', '--wi', 'polyforge#7'], { ...env, PF_DAEMON_SOCKET: join(sc.dir, 'none.sock') });
     assert.equal(r.code, 0, r.stderr);
@@ -74,7 +74,7 @@ test('preview without a station still answers (the work item says why); --includ
 });
 
 test('issue: a prefilled GitHub link without the removed item, the public notice, nothing written', T, async () => {
-  const { sc, data, env } = setup();
+  const { sc, data, env } = await setup();
   try {
     const draftFile = join(sc.dir, 'draft.json');
     const d: fb.Draft = {
@@ -101,7 +101,7 @@ test('issue: a prefilled GitHub link without the removed item, the public notice
 });
 
 test('issue: a body too long for the link is cut, the rest printed below it whole', T, async () => {
-  const { sc, env } = setup();
+  const { sc, env } = await setup();
   try {
     const log = Array.from({ length: 200 }, (_, i) => `line ${i} ${'y'.repeat(60)}`).join('\n');
     const d: fb.Draft = { summary: 'long', items: [fb.item('log', 'Log tail', log)] };
@@ -121,7 +121,7 @@ test('issue: a body too long for the link is cut, the rest printed below it whol
 });
 
 test('issue with a secret-shaped item is refused CORE-422 naming the item; send and list are unknown', T, async () => {
-  const { sc, data, env } = setup();
+  const { sc, data, env } = await setup();
   try {
     const d: fb.Draft = { summary: 'it broke', items: [fb.item('log', 'Log tail', 'export GITHUB_TOKEN=ghp_' + 'b'.repeat(36))] };
     const r = await runPf(['--json', 'feedback', 'issue', '--from', '-'], env, { stdin: JSON.stringify(d) });
@@ -141,7 +141,7 @@ test('issue with a secret-shaped item is refused CORE-422 naming the item; send 
 });
 
 test('feedback is refused inside a workflow step and a task agent', T, async () => {
-  const { sc, env } = setup();
+  const { sc, env } = await setup();
   try {
     const step = await runPf(['feedback', 'issue', '--from', '-'], { ...env, PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_STEP_TOKEN: 'tok' });
     assert.equal(step.code, 1);

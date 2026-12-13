@@ -2,8 +2,8 @@
 // dev.29 C0; Go: internal/polyforge/cli/stepctx.go and cli.go:304-378).
 // Step mode = PF_WI_ID and PF_DAEMON_ID both set; task mode = PF_TASK_ID
 // and PF_DAEMON_ID (a process carrying both families is a step). A step
-// runs `pf step` and the non-data, non-management verbs only (doctor and
-// profile refused too); a task runs recall, memory, watch, version,
+// cannot use data or management commands except to message its butler;
+// a task runs recall, memory, watch, version,
 // `pf task queue` and `pf task analysis-write` only; neither may name a Cell (--profile). The
 // station enforces the same on its side by the step/task token; these
 // refusals are the accident guard before any wire call.
@@ -39,10 +39,8 @@ export function stepModeNote(env: Env): string {
   return `step mode: ${stepMarkerEnv}=${env[stepMarkerEnv] ?? ''} and ${stepDaemonIDEnv}=${env[stepDaemonIDEnv] ?? ''} are set — unset both if this is not a workflow step`;
 }
 
-/** Go stepRefused: the verbs outside the data/management groups a step may not run. */
-const stepRefused = new Set(['doctor', 'profile', 'run']);
+const stepRefused = new Set(['doctor', 'run']);
 
-/** Go stepRefusal: DAEMON-403 for a data/management verb, doctor or profile inside a step; null = allowed. */
 export function stepRefusal(cmd: Command, env: Env, action?: string): PfError | null {
   if (cmd.name === 'msg' && action === 'send') return null;
   if (cmd.group !== GroupData && cmd.group !== GroupMgmt && !stepRefused.has(cmd.name)) return null;
@@ -72,18 +70,13 @@ export function isButler(env: Env): boolean {
   return env[ActorEnv] === ActorButler;
 }
 
-/** The verbs, and the verb actions, the butler leaves to a person: the hub's own administration, the config, the
- * release, keys and users. A guard against a slip of the butler, not a security boundary. */
-const butlerRefusedVerbs = new Set(['aihub', 'api-keys', 'users']);
-const butlerRefusedActions: Readonly<Record<string, readonly string[]>> = { config: ['set', 'unset'], file: ['release'] };
-
 /** DAEMON-403 for what the butler leaves to a person; null = allowed. args = the verb's tail. */
 export function butlerRefusal(cmd: Command, args: readonly string[], env: Env): PfError | null {
   if (!isButler(env)) return null;
   if (!trim(env.PF_BUTLER_TOKEN)) return new PfError(ERROR_CODES.ErrDaemonForbidden, 'missing station token for the butler');
   const action = args.find((a) => !a.startsWith('-')) ?? '';
-  if (!butlerRefusedVerbs.has(cmd.name) && !(butlerRefusedActions[cmd.name] ?? []).includes(action)) return null;
-  const what = butlerRefusedVerbs.has(cmd.name) ? cmd.name : `${cmd.name} ${action}`;
+  if (cmd.name !== 'aihub' && !(cmd.name === 'file' && action === 'release')) return null;
+  const what = cmd.name === 'aihub' ? cmd.name : `${cmd.name} ${action}`;
   return new PfError(ERROR_CODES.ErrDaemonForbidden, `pf ${what} refused to the butler (${ActorEnv}=${ActorButler}): it is a person's to run — ask the owner`);
 }
 
