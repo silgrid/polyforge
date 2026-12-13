@@ -15,7 +15,15 @@ export type { StepAccess, Access } from './src/access/index.ts';
 export { createPiAdapter } from './src/adapters/pi.ts';
 export { createClaudeAdapter } from './src/adapters/claude.ts';
 export { ClaudeAccount } from './src/claude-account.ts';
-export { createHarnesses, savedRegistry } from './src/harnesses.ts';
+export { createHarnesses, savedRegistry, minimumHarnessVersions } from './src/harnesses.ts';
+export { DeliveryRefused } from './src/adapters/types.ts';
+export { journalBytes, journalEvents } from './src/host.ts';
+export { SessionStore } from './src/store.ts';
+export { allowAll, presets, sameAccess } from './src/access/index.ts';
+export { permissionChoice, permissionPresets, permissionRefusal, postedAccess, storedAccess } from './src/permissions.ts';
+export { readTypes, typesNameDefault, compileClaudeAgents, publishClaudeAgents, typesSnapshot, writeType } from './src/subagent-types.ts';
+export { claudeSubagentsFile, isClaudeModelId, isClaudeSubagentLimit, CLAUDE_SUBAGENT_LIMIT } from './src/adapters/claude-subagents.ts';
+export { subagentSettingsFile, isSubagentLimit, SUBAGENT_LIMIT } from './src/pi-extensions/subagents/settings.ts';
 export { piBackgroundOutput, piBackgroundTranscript } from './src/pi-background.ts';
 
 export type SessionOptions = {
