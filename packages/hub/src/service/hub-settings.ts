@@ -18,7 +18,10 @@ export function hubs(file: ConfigFile) {
 
   return {
     read, list, add, update,
-    remove: (hub: string, version: Version) => file.update({ hub }, null, version),
+    async remove(hub: string, version: Version) {
+      if (hub === 'default') throw new Error('不能删除 default 连接。');
+      return file.update({ hub }, null, version);
+    },
     rotateKey: (hub: string, api_key: string, version: Version) => file.update({ hub }, { api_key }, version),
     setServer: (hub: string, server: string, version: Version) => file.update({ hub }, { server }, version),
   };

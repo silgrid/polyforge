@@ -156,7 +156,6 @@ test('Go TestResolveDaemonID: the first start records the id; the stored id wins
 
 test('Go TestCellIdentityIsPerCell: a named Cell records its own daemon-id under cells/<profile>; a differing machine_id refuses; default untouched', T, async (t) => {
   const { reg, data: root } = testHost(t);
-  // Go cellConfig's seed: [daemon] machine_id (explicit), else hostMachineID() (+ "-<profile>" for a named Cell)
   const assemble = (profile: string, machineID: string) =>
     assembleHubIdentity({
       profile,

@@ -1,12 +1,5 @@
-// lifecycle.ts — Cells added, repaired and reloaded at runtime (polyforge#286 dev.29 E5). Go:
-// internal/polyforge/daemon/lifecycle.go (applyProfile, removeLocked, verifyKeyRoute's half) and cells.go
-// machineIDConflict. The config files are the truth: the writer (C4's cell ops, the workstation service) writes the
-// Cell file under the cross-process write lock (settings), then asks the Host to apply it. Not ported:
-// PATCH/DELETE /profiles (TS-SPLIT §9.1 R-1/R-3) and cleanup (Y4); a removal stays reachable as a reload of a profile
-// whose file is gone.
-
-import { DefaultProfile, normalizeServer, validName } from '@polyforge/settings';
-import { HostSet } from '../../../settings/src/index.ts';
+import { configFile, DefaultProfile, normalizeServer, validName, type RuntimeConfig } from '@polyforge/settings';
+import { validateHub } from '../config/connection.ts';
 import { diagnosticString } from '@polyforge/kernel';
 import { ERROR_CODES, type cli } from '../../../contract/index.ts';
 import { PfError, errorText } from '@polyforge/kernel';
@@ -19,16 +12,12 @@ import { hubPlan, heldWork, reloadConfig } from './reload.ts';
 
 /** Go machineIDConflict: why a Cell sharing its machine id is invalid. */
 export function machineIDConflict(profile: string, id: string, holders: readonly string[]): string {
-  return `machine id ${diagnosticString(id)} is shared by the Cells ${holders.join(', ')} — every Cell needs its own (its step and task processes are told apart by it): set a distinct [daemon] machine_id in Cell ${diagnosticString(profile)}'s file and delete that Cell's daemon-id file (${['cells', profile, 'daemon-id'].join('/')}; it already holds the shared id), then repair the Cell`;
+  return `machine id ${diagnosticString(id)} is shared by the Cells ${holders.join(', ')} — every Cell needs its own (its step and task processes are told apart by it): set a distinct machine_id in [hub.${profile}] and delete that Cell's daemon-id file (${['cells', profile, 'daemon-id'].join('/')}; it already holds the shared id), then repair the Cell`;
 }
 
 const conflict = (detail: string) => new PfError(ERROR_CODES.ErrDaemonConflict, detail);
 
-/**
- * Go applyProfile: re-reads one profile's file and makes the registry match it — an absent Cell is added, an invalid
- * or removed one repaired, a serving one reloaded in place (same identity only), a gone file removes. PfError on
- * refusal; the registry keeps what it served.
- */
+/** A refusal must leave the serving runtime intact. */
 export async function applyProfile(reg: HubRegistry, profile: string): Promise<cli.ConfigReloadResponse> {
   const bad = validName(profile);
   if (bad !== '') throw new PfError(ERROR_CODES.ErrDaemonBadInput, bad);
@@ -38,51 +27,41 @@ export async function applyProfile(reg: HubRegistry, profile: string): Promise<c
 async function applyLocked(reg: HubRegistry, profile: string): Promise<cli.ConfigReloadResponse> {
   const q = diagnosticString(profile);
   if (profile === DefaultProfile) return reloadConfig(reg.coreOf(reg.resolve(DefaultProfile)));
-  let set: HostSet;
+  let file: RuntimeConfig;
   try {
-    set = HostSet.load(reg.hostPath);
+    file = configFile(reg.hostPath).runtime();
   } catch (err) {
     throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'the Host file is invalid; nothing was applied: ' + errorText(err));
   }
-  const c = set.hubs.findLast((x) => x.profile === profile);
+  const c = file.hub[profile];
   const e = reg.entry(profile);
   if (c === undefined) {
     if (e !== undefined) {
-      // the file is gone: a hand removal
       await removeLocked(reg, profile);
-      return { outcomes: [{ key: 'cell ' + profile, status: 'removed', detail: 'its file is gone; the state dir is kept' }] };
+      return { outcomes: [{ key: 'cell ' + profile, status: 'removed', detail: 'its section is gone; the state dir is kept' }] };
     }
     throw new PfError(
       ERROR_CODES.ErrDaemonNotFound,
-      `unknown profile ${q}: no Cell file ${reg.hubPath(profile)} exists — write it (or add the Cell in the host page's 设置 › AIHub) first`, // E5-1
+      `unknown profile ${q}: no [hub.${profile}] in ${reg.hostPath} — add the Cell in the host page's 设置 › AIHub first`,
     );
   }
   // a serving Cell's reload judges a changed server itself (drain.ts checkServerChange)
   if (e === undefined || e.hub === null) {
-    const why = await identityMismatch(profile, reg.hubDataDir(profile), c.cfg?.server ?? '');
-    if (why !== '' && !(await registeredServer(reg.hubDataDir(profile), c.cfg?.server ?? ''))) throw conflict(why);
+    const why = await identityMismatch(profile, reg.hubDataDir(profile), c.server);
+    if (why !== '' && !(await registeredServer(reg.hubDataDir(profile), c.server))) throw conflict(why);
   }
-  if (c.invalid !== '') {
-    // a serving Cell keeps serving its last valid runtime; an absent or broken one stays (or becomes) visibly invalid
-    let serving: Hub | null = null;
-    if (e !== undefined && e.hub === null) e.invalid = c.invalid;
-    else if (e === undefined) reg.install({ profile, file: c.path, hub: null, invalid: c.invalid, removed: false });
-    else serving = e.hub;
-    if (serving !== null) {
-      setConnNotice(
-        reg.coreOf(serving),
-        'its file is not applied (' +
-          c.invalid +
-          '): the Cell serves its last valid runtime until the file is fixed; at the next Host start an invalid file leaves the Cell invalid',
-      );
-    }
-    throw conflict(`Cell ${q} was not changed: ${c.invalid}`);
-  }
-  if (e !== undefined && e.hub !== null) return reloadConfig(reg.coreOf(e.hub));
-  // add, repair or restore: assemble and start a fresh runtime
-  const ne: HubEntry = { profile, file: c.path, hub: null, invalid: '', removed: false };
+  const ne: HubEntry = { profile, file: reg.hostPath, hub: null, invalid: '', removed: false };
   try {
-    ne.hub = await reg.lifecycle.assemble(c);
+    validateHub(file, profile);
+  } catch (error) {
+    const invalid = errorText(error);
+    if (e?.hub) setConnNotice(reg.coreOf(e.hub), `its file is not applied (${invalid}): the Cell serves its last valid runtime`);
+    else reg.install({ ...ne, invalid });
+    throw conflict(`Cell ${q} was not changed: ${invalid}`);
+  }
+  if (e?.hub) return reloadConfig(reg.coreOf(e.hub), file);
+  try {
+    ne.hub = await reg.lifecycle.assemble({ profile, file });
   } catch (err) {
     ne.invalid = 'load failure: ' + errorText(err);
   }
@@ -97,7 +76,7 @@ async function applyLocked(reg: HubRegistry, profile: string): Promise<cli.Confi
     }
   }
   if (ne.hub !== null) {
-    // the files were judged by HostSet.load; the Cells serve their live mappings
+    // Another hub may still serve a mapping that has changed on disk.
     const clash = reg.mappingConflict(profile, hubPlan(reg.coreOf(ne.hub)));
     if (clash !== '') {
       ne.hub = null;

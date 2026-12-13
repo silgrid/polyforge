@@ -20,9 +20,9 @@ export interface HubIdentityInput {
   apiKey: string;
   /** the default Cell's explicit --api-key launch flag ("" = none; a named Cell never has one) */
   flagAPIKey: string;
-  /** the machine id seed: [daemon] machine_id, the default Cell's flag, else the hostname default (+ "-<profile>") */
+  /** The persisted machine ID takes precedence over this seed. */
   seed: string;
-  /** the seed came from the operator (flag or [daemon] machine_id), not the hostname default */
+  /** Distinguishes an operator setting from a generated hostname. */
   explicit: boolean;
 }
 

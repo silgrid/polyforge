@@ -1,301 +1,153 @@
-// reload.ts — a Cell's config reload (polyforge#286 dev.29 E5). Go: internal/polyforge/daemon/reload.go and
-// routes.go configReloadRoute/configCheckRoute. A reload re-reads the Cell's file, runs the shared validator and
-// applies each key by its class (settings config keys): live keys at once, the mapping and memory policy at the next
-// claim, restart-only keys recorded pending, server/api_key by the connection rules (drain.ts). A failure applies
-// nothing and answers a typed PfError. M5 (cut-list): single process — the writer (CLI, workstation service) asks for
-// the reload right after its write; the classes and the outcome shape (`outcomes[].status`, which the workstation
-// service reads) are unchanged.
-
-import { ConfigCLIOnly, ConfigLive, ConfigRestartOnly, ConfigSectionClass, defaultMaxConcurrentJobs, MemoryPolicyClass, MemoryPolicyLabel, Plan, StepTiersLabel, configClassOf, configKeys, validateConfigForDaemon, type Config } from '../../../settings/src/index.ts';
-import { DefaultProfile, ClassConnection, hostOnly } from '@polyforge/settings';
+import { isDeepStrictEqual as equal } from 'node:util';
+import { DefaultProfile, durationMs, Plan, resolveHost, validateOperatorAgentDir, type HostConfig, type RuntimeConfig } from '@polyforge/settings';
 import { compareNames } from './registry.ts';
 import { ERROR_CODES, type cli } from '../../../contract/index.ts';
-import { PfError, asPfError, errorText } from '@polyforge/kernel';
+import { PfError, asPfError, durationNanos, errorText } from '@polyforge/kernel';
+import { connection, validateHub } from '../config/connection.ts';
+import { projectsOf } from '../config/liveconfig.ts';
 import type { HubCore } from './core.ts';
 import { KeyAppliedOutcome, KeyRemovedOutcome, checkConnectionChange, checkServerChange } from './drain.ts';
 
-/** Go execDisabledNoWorkspace. */
 export const ExecDisabledNoWorkspace =
-  'no workspace configured — add a [workspace."<path>"] mapping to this Cell\'s file and reload';
+  'no workspace configured — add a [workspace."<path>".project.<name>] mapping to this Cell and reload';
 
-/** Go d.profile(). */
-function profileOf(core: HubCore): string {
-  return core.profile === '' ? DefaultProfile : core.profile;
-}
-
-/** Go d.plan(): the live mapping. */
 export function hubPlan(core: HubCore): Plan {
   return core.ports.live.getMapping();
 }
 
-/** Go reloadConfig: re-read and apply the Cell's file (serialized on core.applyLock); PfError on refusal. */
-export async function reloadConfig(core: HubCore): Promise<cli.ConfigReloadResponse> {
-  const { resp, mappingChanged } = await core.applyLock.run(() => reloadLocked(core));
+export async function reloadConfig(core: HubCore, file?: RuntimeConfig): Promise<cli.ConfigReloadResponse> {
+  const { resp, reconcile } = await core.applyLock.run(() => reloadLocked(core, file));
   // Starting project sessions can involve I/O; release the config lock before waiting for them.
-  if (mappingChanged) await core.ports.reconcileMapping();
+  if (reconcile) await core.ports.reconcileMapping();
   return resp;
 }
 
-async function reloadLocked(core: HubCore) {
-  let next: Config;
+async function reloadLocked(core: HubCore, file?: RuntimeConfig) {
+  const profile = core.profile || DefaultProfile;
+  let next: RuntimeConfig;
+  let validated: ReturnType<typeof validateHub>;
+  let host: Required<HostConfig>;
   try {
-    next = core.ports.loadFile();
+    next = file ?? core.ports.loadFile();
+    validated = validateHub(next, profile);
+    host = resolveHost(next.host);
+    if (next.host.operator_agent_dir) validateOperatorAgentDir(host.operator_agent_dir);
   } catch (err) {
     throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'config reload: ' + errorText(err));
   }
-  const newServer = core.flagPinned.has('server') ? core.server : next.server; // an explicit launch flag pins it
-  const newKey = core.flagPinned.has('api_key') ? core.effectiveKey : next.apiKey;
-  try {
-    validateConfigForDaemon(next);
-  } catch (err) {
-    throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'config reload: ' + errorText(err));
+  const { hub, mapping } = validated;
+  const newServer = core.flagPinned.has('server') ? core.server : hub.server;
+  const newKey = core.flagPinned.has('api_key') ? core.effectiveKey : hub.api_key ?? '';
+  const plan = hubPlan(core);
+  const mappingChanged = !plan.equal(mapping);
+  if (mappingChanged) {
+    const why = core.ports.crossHubConflict(mapping);
+    if (why) throw new PfError(ERROR_CODES.ErrDaemonConflict,
+      'config reload: the [workspace] mapping conflicts with a serving Cell — ' + why +
+      "; nothing was applied: a directory may be a workspace of several Cells only with disjoint projects, and no Cell's workspace may lie inside another Cell's");
   }
-  // the cross-Cell conflict and the mapping removal checks run before anything is applied: all-or-nothing
-  if (!hubPlan(core).equal(next.mapping)) {
-    const why = core.ports.crossHubConflict(next.mapping);
-    if (why !== '') {
-      throw new PfError(
-        ERROR_CODES.ErrDaemonConflict,
-        'config reload: the [workspace] mapping conflicts with a serving Cell — ' +
-          why +
-          "; nothing was applied: a directory may be a workspace of several Cells only with disjoint projects, and no Cell's workspace may lie inside another Cell's",
-      );
-    }
-  }
-  // removing the last mapping closes the execution plane BEFORE the held-work check; a refused reload reopens it
-  let reopen = closeForUnbind(core, next.mapping);
+  // Close admission before checking held work; undo it on refusal.
+  const unbinding = mapping.isEmpty() && !plan.isEmpty();
+  let reopen = unbinding && setExecDisabled(core, '', ExecDisabledNoWorkspace);
   try {
-    const removal = checkMappingRemoval(core, next.mapping);
-    if (removal !== null) throw new PfError(ERROR_CODES.ErrDaemonConflict, removal.detail);
-    // the connection check is the last refusal: on success it records an adopted key or a pending rotation
+    const removal = checkMappingRemoval(core, mapping);
+    if (removal) throw removal;
     let serverOutcome: string;
     let connOutcome: string;
     try {
       serverOutcome = await checkServerChange(core, newServer, newKey);
-      // while an address change drains, the key rules hold against the address the Cell still serves
-      connOutcome = await checkConnectionChange(core, core.pendingServer !== '' ? core.server : newServer, newKey);
+      connOutcome = await checkConnectionChange(core, core.pendingServer ? core.server : newServer, newKey);
     } catch (err) {
       throw new PfError(ERROR_CODES.ErrDaemonConflict, asPfError(err)?.detail ?? errorText(err));
     }
 
-    // everything validated — apply. Restart-only and CLI-only keys compare against the startup file (they never
-    // apply until a restart); live keys against the last applied file (an unrelated reload never reapplies them).
     const startup = core.startupFile;
     const prev = core.lastAppliedFile;
+    const initialHub = connection(startup, profile);
+    const before = connection(prev, profile);
     const outcomes: cli.ConfigKeyOutcome[] = [];
     const pending: string[] = [];
     const overridden: string[] = [];
-    const add = (key: string, cls: string, status: string, detail: string) => {
-      const o: cli.ConfigKeyOutcome = { key, class: cls, status };
-      if (detail !== '') o.detail = detail;
-      outcomes.push(o);
-    };
-    const named = core.profile !== '' && core.profile !== DefaultProfile;
-    for (const key of configKeys()) {
-      const cls = configClassOf(key);
-      if (cls === null) continue;
-      if (named && hostOnly(keySectionOf(key), key)) continue; // a Host key: the Host's reload reports it
-      const baseline = cls === ConfigRestartOnly || cls === ConfigCLIOnly ? startup : prev;
-      if (!configValueChanged(next, baseline, key)) continue;
-      if (core.flagPinned.has(key)) {
-        overridden.push(key);
-        add(key, cls, 'overridden', pinnedDetail(key));
-        continue;
-      }
-      if (key === 'server' || key === 'api_key') {
-        // the connection's own rules (drain.ts)
-        if (key === 'server') {
-          if (serverOutcome !== '') {
-            pending.push(key);
-            add(key, ClassConnection, 'pending-drain', serverOutcome);
-          }
-          continue;
-        }
-        if (connOutcome === '') continue;
-        if (connOutcome === KeyAppliedOutcome) {
-          add(key, ClassConnection, 'applied', connOutcome);
-        } else if (connOutcome === KeyRemovedOutcome) {
-          pending.push(key);
-          add(key, ClassConnection, 'pending-restart', connOutcome);
-        } else {
-          pending.push(key);
-          add(key, ClassConnection, 'pending-drain', connOutcome);
-        }
-        continue;
-      }
-      if (cls === ConfigCLIOnly) {
-        add(key, cls, 'cli-only', '');
-      } else if (cls === ConfigRestartOnly) {
-        pending.push(key);
-        add(key, cls, 'pending-restart', '');
-      } else if (cls === ConfigLive) {
-        try {
-          applyLive(core, key, next);
-        } catch (err) {
-          throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'config reload: ' + errorText(err));
-        }
-        add(key, cls, 'applied', '');
-      }
+    function add(key: string, cls: string, status: string, detail = '') {
+      if (status.startsWith('pending-')) pending.push(key);
+      outcomes.push({ key, class: cls, status, ...(detail ? { detail } : {}) });
     }
-
-    // the mapping is next-claim: reported only when it changed; its detail names a plane it closes or opens
-    const plan = hubPlan(core);
-    const unbinding = next.mapping.isEmpty() && !plan.isEmpty();
-    const binding = !next.mapping.isEmpty() && plan.isEmpty();
-    const mappingChanged = !plan.equal(next.mapping);
-    if (mappingChanged) {
+    function changed(key: string, cls: string, a: unknown, b: unknown) {
+      if (equal(a, b)) return false;
+      if (!core.flagPinned.has(key)) return true;
+      overridden.push(key);
+      add(key, cls, 'overridden', 'the daemon was started with an explicit flag');
+      return false;
+    }
+    if (changed('server', 'connection-change', hub.server, initialHub.server) && serverOutcome) {
+      add('server', 'connection-change', 'pending-drain', serverOutcome);
+    }
+    if (changed('api_key', 'connection-change', hub.api_key, initialHub.api_key) && connOutcome) {
+      const status = connOutcome === KeyAppliedOutcome ? 'applied' : connOutcome === KeyRemovedOutcome ? 'pending-restart' : 'pending-drain';
+      add('api_key', 'connection-change', status, connOutcome);
+    }
+    if (hub.user_id !== initialHub.user_id) add('user_id', 'cli-only', 'cli-only');
+    if (changed('machine_id', 'restart-only', hub.machine_id, initialHub.machine_id)) add('machine_id', 'restart-only', 'pending-restart');
+    if (changed('heartbeat_every', 'live', hub.heartbeat_every, before.heartbeat_every)) {
+      core.heartbeatEveryMs = hub.heartbeat_every ? durationMs(hub.heartbeat_every) : core.defaultHeartbeatMs;
+      add('heartbeat_every', 'live', 'applied');
+    }
+    const isDefault = profile === DefaultProfile;
+    const live = core.ports.live;
+    const hostKeys = new Set([...Object.keys(startup.host), ...Object.keys(prev.host), ...Object.keys(next.host)] as (keyof HostConfig)[]);
+    for (const key of hostKeys) {
+      const restart = key === 'socket' || key === 'container_engine' || key === 'harness_root' || key === 'operator_agent_dir';
+      const name = key === 'max_jobs' ? 'host.max_jobs' : key;
+      if (!changed(name, restart ? 'restart-only' : 'live', next.host[key], (restart ? startup : prev).host[key])) continue;
+      if (restart) {
+        add(name, 'restart-only', 'pending-restart');
+        continue;
+      }
+      switch (key) {
+        case 'step_timeout': live.setStepTimeout(durationNanos(host.step_timeout)!); break;
+        case 'stall_window': live.setStallWindow(durationNanos(host.stall_window)!); break;
+        case 'claude_bin': live.setClaudeBin(host.claude_bin); break;
+        case 'command_path': core.commandPath = next.host.command_path?.join(':') ?? ''; break;
+        case 'max_jobs':
+          if (isDefault) core.ports.hostSlots.setMax(host.max_jobs);
+          core.maxConfigured = host.max_jobs;
+          core.ports.queue.setMaxConcurrent(Math.min(host.max_jobs, hub.max_jobs || host.max_jobs));
+          break;
+        case 'max_tasks': if (isDefault) core.ports.hostSlots.setTaskMax(host.max_tasks); break;
+        case 'heavy_slots': case 'heavy_load_threshold':
+          if (isDefault) core.ports.setVerifyLimits(host.heavy_slots, host.heavy_load_threshold);
+          break;
+      }
+      if (isDefault || key !== 'default_models') add(name, 'live', 'applied');
+    }
+    live.setHost(host);
+    // Unrelated edits must not undo a runtime queue override.
+    if (hub.max_jobs !== before.max_jobs) {
+      const limit = core.ports.hostSlots.max();
+      core.ports.queue.setMaxConcurrent(Math.min(limit, hub.max_jobs || limit));
+      core.hubMaxConcurrentJobs = hub.max_jobs ?? 0;
+      add('max_jobs', 'live', 'applied');
+    }
+    const reconcile = mappingChanged || !equal(projectsOf(profile, prev.workspace), projectsOf(profile, next.workspace));
+    if (reconcile) {
       let detail = '';
-      if (unbinding) {
-        detail =
-          'this Cell is now unbound: no workspace is mapped, its execution plane is closed (nothing is claimed or started; reads are served) until a [workspace] mapping is added';
-      } else if (binding && executionDisabled(core) === ExecDisabledNoWorkspace) {
-        detail = "this Cell's first workspace is mapped: its execution plane is open";
-      }
-      add('[workspace]', ConfigSectionClass, 'next-claim', detail);
+      if (unbinding) detail = 'this Cell is now unbound: no workspace is mapped, its execution plane is closed (nothing is claimed or started; reads are served) until a [workspace] mapping is added';
+      else if (plan.isEmpty() && executionDisabled(core) === ExecDisabledNoWorkspace) detail = "this Cell's first workspace is mapped: its execution plane is open";
+      add('[workspace]', 'next-claim', 'next-claim', detail);
     }
-    if (!deepEqual(prev.memoryPolicy, next.memoryPolicy)) add(MemoryPolicyLabel, MemoryPolicyClass, 'next-claim', '');
-    // the [step_tiers] catalog: a Host-only live family, applied and reported by the Host's (the default Cell's) reload
-    if (profileOf(core) === DefaultProfile && !deepEqual(prev.stepTiers, next.stepTiers)) {
-      core.ports.live.setStepTiers(next.stepTiers);
-      add(StepTiersLabel, ConfigLive, 'applied', '');
-    }
-    reopen = false; // applied: an unbinding reload's plane stays closed
-    core.ports.live.setMapping(next.mapping);
-    // the first mapping opens a plane closed only for want of a workspace
-    if (!next.mapping.isEmpty()) setExecDisabled(core, ExecDisabledNoWorkspace, '');
-    core.ports.live.setMemoryPolicy(next.memoryPolicy);
+    live.setProjects(profile, next.workspace);
+    live.setMapping(mapping);
+    if (!mapping.isEmpty()) setExecDisabled(core, ExecDisabledNoWorkspace, '');
+    reopen = false;
     core.lastAppliedFile = next;
-
-    pending.sort(compareNames);
-    overridden.sort(compareNames);
-    const resp: cli.ConfigReloadResponse = { outcomes, pending, overridden };
-    core.reloadStatus = { pending, overridden, outcomes };
-    return { resp, mappingChanged };
+    const resp = { outcomes, pending: pending.sort(compareNames), overridden: overridden.sort(compareNames) };
+    core.reloadStatus = resp;
+    return { resp, reconcile };
   } finally {
     if (reopen) setExecDisabled(core, ExecDisabledNoWorkspace, '');
   }
 }
 
-/** Go pinnedDetail. */
-function pinnedDetail(key: string): string {
-  if (key === 'claude_bin') return 'the daemon was started with --claude-bin';
-  if (key === 'max_concurrent_jobs') return 'the daemon was started with --max-concurrent-jobs';
-  return 'the daemon was started with an explicit flag';
-}
-
-/**
- * Go applyLive: one live key's file value onto the running Cell. max_concurrent_jobs is re-applied only when its
- * file value changed (the caller's check), so an unrelated reload never undoes a later `pf ops max`.
- */
-function applyLive(core: HubCore, key: string, cfg: Config): void {
-  const live = core.ports.live;
-  const d = cfg.daemon;
-  const isDefault = profileOf(core) === DefaultProfile;
-  switch (key) {
-    case 'claude_bin':
-      live.setClaudeBin(cfg.claudeBin);
-      return;
-    case 'step_timeout':
-      live.setStepTimeout(d.stepTimeout);
-      return;
-    case 'stall_window':
-      live.setStallWindow(d.stallWindow);
-      return;
-    case 'agent_language':
-      live.setAgentLanguage(d.agentLanguage);
-      return;
-    case 'transient_error_patterns':
-      live.setTransientErrorPatterns(d.transientErrorPatterns);
-      return;
-    case 'model_error_patterns':
-      live.setModelErrorPatterns(d.modelErrorPatterns);
-      return;
-    case 'slow_model_median_latency':
-      live.setSlowModelMedianLatency(d.slowModelMedianLatency);
-      return;
-    case 'slow_model_p90_latency':
-      live.setSlowModelP90Latency(d.slowModelP90Latency);
-      return;
-    case 'max_concurrent_jobs': {
-      let n = d.maxConcurrentJobs;
-      if (n <= 0) n = defaultMaxConcurrentJobs();
-      if (isDefault) core.ports.hostSlots.setMax(n); // the Host-only ceiling
-      let hubN = n;
-      const c = core.hubMaxConcurrentJobs;
-      if (c > 0 && c < hubN) hubN = c;
-      core.ports.queue.setMaxConcurrent(hubN);
-      core.maxConfigured = n;
-      return;
-    }
-    case 'max_concurrent_tasks':
-      if (isDefault) core.ports.hostSlots.setTaskMax(d.maxConcurrentTasks); // the one shared task bound
-      return;
-    case 'cell_max_concurrent_jobs': {
-      const c = d.hubMaxConcurrentJobs < 0 ? 0 : d.hubMaxConcurrentJobs;
-      let limit = core.ports.hostSlots.max();
-      if (c > 0 && c < limit) limit = c;
-      core.ports.queue.setMaxConcurrent(limit);
-      core.hubMaxConcurrentJobs = c;
-      return;
-    }
-    case 'max_concurrent_bars':
-    case 'bar_load_threshold':
-      if (isDefault) core.ports.setVerifyLimits(d.maxConcurrentBars, d.barLoadThreshold); // the Host's admission
-      return;
-    case 'command_path':
-      core.commandPath = d.commandPath;
-      return;
-  }
-}
-
-/** Go keySectionOf: a reload key's cellcfg section. */
-function keySectionOf(key: string): string {
-  switch (key) {
-    case 'step_timeout':
-    case 'stall_window':
-    case 'harness_root':
-    case 'operator_agent_dir':
-    case 'python':
-    case 'max_concurrent_jobs':
-    case 'max_concurrent_tasks':
-    case 'max_concurrent_bars':
-    case 'bar_load_threshold':
-    case 'command_path':
-    case 'cell_max_concurrent_jobs':
-    case 'machine_id':
-    case 'heartbeat_every':
-    case 'agent_language':
-    case 'transient_error_patterns':
-    case 'model_error_patterns':
-    case 'slow_model_median_latency':
-    case 'slow_model_p90_latency':
-      return 'daemon';
-  }
-  return '';
-}
-
-/** Go reflect.DeepEqual over the config values (null ≠ empty, as Go's nil ≠ empty). */
-function deepEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (a === null || b === null || a === undefined || b === undefined) return false;
-  if (typeof a !== 'object' || typeof b !== 'object') return false;
-  if (a instanceof Map || b instanceof Map) {
-    if (!(a instanceof Map) || !(b instanceof Map) || a.size !== b.size) return false;
-    for (const [k, v] of a) if (!b.has(k) || !deepEqual(v, b.get(k))) return false;
-    return true;
-  }
-  if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
-    return a.every((x, i) => deepEqual(x, b[i]));
-  }
-  if (a instanceof RegExp || b instanceof RegExp) return String(a) === String(b);
-  const ka = Object.keys(a as object);
-  const kb = Object.keys(b as object);
-  if (ka.length !== kb.length) return false;
-  return ka.every((k) => Object.hasOwn(b as object, k) && deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
-}
-
-/** Go checkMappingProposal: POST /config/check's half — validate a proposed mapping; refuse a stranding removal. */
 export function checkMappingProposal(core: HubCore, entries: readonly { workspace: string; projects: string[] | null }[]): void {
   let plan: Plan;
   try {
@@ -307,7 +159,6 @@ export function checkMappingProposal(core: HubCore, entries: readonly { workspac
   if (refusal !== null) throw refusal;
 }
 
-/** Go checkMappingRemoval: refuses (PfError DAEMON-409) a change that strands held work; null when it may apply. */
 export function checkMappingRemoval(core: HubCore, proposed: Plan): PfError | null {
   const plan = hubPlan(core);
   if (proposed.isEmpty() && !plan.isEmpty()) {
@@ -344,17 +195,6 @@ export function checkMappingRemoval(core: HubCore, proposed: Plan): PfError | nu
   );
 }
 
-/** Go closeForUnbind: closes an open plane with the no-workspace reason when proposed removes the last mapping. */
-function closeForUnbind(core: HubCore, proposed: Plan): boolean {
-  if (!proposed.isEmpty() || hubPlan(core).isEmpty()) return false;
-  return setExecDisabled(core, '', ExecDisabledNoWorkspace);
-}
-
-/**
- * Go heldWork: every job record, queued submit and running task the Cell holds (sorted) — and every admission
- * reservation (beginAdmit): a submit or automatic claim that passed its checks and is writing its queue entry, which
- * the queue counts only once the write is done.
- */
 export function heldWork(core: HubCore): string[] {
   const out: string[] = core.ports.jobs().map((ji) => `job ${ji.workItem} (${ji.state})`);
   const n = core.ports.queue.lenQueued();
@@ -365,72 +205,16 @@ export function heldWork(core: HubCore): string[] {
   return out.sort(compareNames);
 }
 
-/** Go executionDisabled ("" = open). */
 export function executionDisabled(core: HubCore): string {
   return core.execDisabled;
 }
 
-/** Go setExecDisabled: moves the reason from → to; answers whether it was at from. */
 export function setExecDisabled(core: HubCore, from: string, to: string): boolean {
   if (core.execDisabled !== from) return false;
   core.execDisabled = to;
   return true;
 }
 
-/** Go configValueChanged: one key's file value differs from a baseline. */
-export function configValueChanged(next: Config, baseline: Config, key: string): boolean {
-  const a = next.daemon;
-  const b = baseline.daemon;
-  switch (key) {
-    case 'server':
-      return next.server !== baseline.server;
-    case 'api_key':
-      return next.apiKey !== baseline.apiKey;
-    case 'daemon_socket':
-      return next.daemonSocket !== baseline.daemonSocket;
-    case 'user_id':
-      return next.userID !== baseline.userID;
-    case 'claude_bin':
-      return next.claudeBin !== baseline.claudeBin;
-    case 'step_timeout':
-      return a.stepTimeout !== b.stepTimeout;
-    case 'stall_window':
-      return a.stallWindow !== b.stallWindow;
-    case 'harness_root':
-      return a.harnessRoot !== b.harnessRoot;
-    case 'operator_agent_dir':
-      return a.operatorAgentDir !== b.operatorAgentDir;
-    case 'python':
-      return a.python !== b.python;
-    case 'container_engine':
-      return a.containerEngine !== b.containerEngine;
-    case 'max_concurrent_jobs':
-      return a.maxConcurrentJobs !== b.maxConcurrentJobs;
-    case 'max_concurrent_tasks':
-      return a.maxConcurrentTasks !== b.maxConcurrentTasks;
-    case 'max_concurrent_bars':
-      return a.maxConcurrentBars !== b.maxConcurrentBars;
-    case 'bar_load_threshold':
-      return a.barLoadThreshold !== b.barLoadThreshold;
-    case 'command_path':
-      return a.commandPath !== b.commandPath;
-    case 'cell_max_concurrent_jobs':
-      return a.hubMaxConcurrentJobs !== b.hubMaxConcurrentJobs;
-    case 'agent_language':
-      return a.agentLanguage !== b.agentLanguage;
-    case 'transient_error_patterns':
-      return !deepEqual(a.transientErrorPatterns, b.transientErrorPatterns);
-    case 'model_error_patterns':
-      return !deepEqual(a.modelErrorPatterns, b.modelErrorPatterns);
-    case 'slow_model_median_latency':
-      return a.slowModelMedianLatency !== b.slowModelMedianLatency;
-    case 'slow_model_p90_latency':
-      return a.slowModelP90Latency !== b.slowModelP90Latency;
-  }
-  return false;
-}
-
-/** Go reloadStatusSnapshot (GET /status). */
 export function reloadStatusSnapshot(core: HubCore): cli.ReloadStatus {
   return { ...core.reloadStatus };
 }

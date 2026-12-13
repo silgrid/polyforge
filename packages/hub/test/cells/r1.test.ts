@@ -1,7 +1,3 @@
-// r1 (polyforge#286 dev.29 E5, BRIEF R1): the Cell files the station's Cell face applies are written under pf-core's
-// cross-process write lock (C4 F16) by every writer — the station process (C4's cell ops, the workstation service)
-// and a CLI process alike. Two writers racing on one Cell file lose no update; a lock left by a dead holder is taken
-// over. The Cell face itself writes neither cli.toml nor .polyforge.yaml (Go's daemon does not either).
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -9,7 +5,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeLockDir, LockOwnerFile } from '@polyforge/kernel';
-import { editConfigFile } from '../../../settings/src/index.ts';
+import { configFile } from '@polyforge/settings';
+import { hubs } from '../../src/index.ts';
 import { tempDir } from './harness.ts';
 
 const T = { timeout: 60_000 };
@@ -48,33 +45,34 @@ function cliWriter(t: TestContext, dir: string, file: string, tag: string, count
   return { ready, done };
 }
 
-test('a station writer and a CLI process writing one Cell file at once lose no update', T, async (t) => {
+test('a station writer and a second process updating hub sections at once lose no update', T, async (t) => {
   const dir = tempDir(t);
-  const file = join(dir, 'cli-second.toml');
-  writeFileSync(file, 'server = "http://second.test:8420"\napi_key = "k-second"\n');
+  const file = join(dir, 'config.toml');
+  const service = hubs(configFile(file));
   const n = 150;
   const cli = cliWriter(t, dir, file, 'cli', n);
   await Promise.race([cli.ready, cli.done]);
-  for (let i = 0; i < n; i++) await editConfigFile(file, (text) => text + `# station ${i}\n`);
+  for (let i = 0; i < n; i++) await service.add(`station-${i}`, { server: `http://station-${i}.test`, api_key: 'dummy' });
   assert.equal((await cli.done).trim(), 'ready\ndone');
-  const lines = readFileSync(file, 'utf8').split('\n');
+  const names = service.list().map(h => h.name);
   for (const tag of ['station', 'cli']) {
-    const mine = lines.filter((l) => l.startsWith(`# ${tag} `));
-    assert.deepEqual(mine, Array.from({ length: n }, (_, i) => `# ${tag} ${i}`), `every ${tag} update landed, in order`);
+    const mine = names.filter(name => name.startsWith(`${tag}-`));
+    assert.deepEqual(mine, Array.from({ length: n }, (_, i) => `${tag}-${i}`), `every ${tag} update landed, in order`);
   }
 });
 
 test('a lock left by a dead holder is taken over; the write lands and no lock stays behind', T, async (t) => {
   const dir = tempDir(t);
-  const file = join(dir, 'cli.toml');
-  writeFileSync(file, 'server = "http://hub.test:8420"\napi_key = "k"\n');
+  const file = join(dir, 'config.toml');
+  const service = hubs(configFile(file));
+  const saved = await service.add('second', { server: 'http://hub.test:8420', api_key: 'k' });
   const lock = writeLockDir(file);
   mkdirSync(lock);
   // a holder record whose pid is gone (pid_max is ≤ 4194304 on Linux)
   writeFileSync(join(lock, LockOwnerFile), '4194303 1 ' + readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim() + '\n');
   const started = Date.now();
-  await editConfigFile(file, (text) => text + '# after a crash\n');
+  await service.update('second', { max_jobs: 3 }, saved);
   assert.ok(Date.now() - started < 5_000, 'taken over without waiting for the ownerless grace');
-  assert.match(readFileSync(file, 'utf8'), /# after a crash\n$/);
+  assert.equal(service.read('second').value?.max_jobs, 3);
   assert.throws(() => readFileSync(join(lock, LockOwnerFile)), /ENOENT/, 'the lock dir is gone after the write');
 });
