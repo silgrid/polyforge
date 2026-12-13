@@ -24,7 +24,6 @@ package test
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -89,15 +88,7 @@ func v3SpecFloorTerms() []string {
 // The daemon as a real process, booted the way PRODUCTION boots it.
 // ---------------------------------------------------------------------------
 
-// v3DaemonProc is one `pf daemon` OS process started from a
-// production-shaped argv: every flag in it exists both before and after
-// the deletion (socket/server/api-key/machine-id/data-dir/workspace/
-// project/workflows-dir/pi-bin). No engine-selection flag (retired by
-// the change) and no executor prompt flag (retired by the change) are
-// passed; pre-change the executor prompt resolves from its documented
-// default relative to the repo root (the daemon's cwd here), post-change
-// the concept is gone entirely. The engine is the driver in both trees:
-// pre-change via the flag's default, post-change unconditionally.
+// Keep the production-shaped argv independent of the other daemon fixtures.
 type v3DaemonProc struct {
 	t         *testing.T
 	cmd       *exec.Cmd
@@ -115,7 +106,6 @@ type v3DaemonProc struct {
 // the same socket/data/workspace/machine — the crash-restart shape.
 func v3StartDaemon(t *testing.T, inst *v1Install, sock, dataDir, workspace, machineID string) *v3DaemonProc {
 	t.Helper()
-	root := v1Root(t)
 	d := &v3DaemonProc{
 		t: t, sock: sock, dataDir: dataDir, workspace: workspace,
 		machineID: machineID,
@@ -140,8 +130,11 @@ func v3StartDaemon(t *testing.T, inst *v1Install, sock, dataDir, workspace, mach
 		"--config", mappingConfigPath(t, d.workspace, []string{v1Project}),
 	}
 	cmd := underTest.command(inst.pfPath, args)
-	cmd.Dir = root // the documented executor prompt default resolves here pre-change
+	cmd.Dir = dataDir
 	cmd.Env = append(os.Environ(),
+		"PF_STATION_PI="+inst.fakepiPath,
+		"PF_STATION_STATE="+filepath.Join(dataDir, "station"),
+		"PF_STATION_WORKSPACE="+workspace,
 		"FAKEPI_PLANS="+inst.planDir,
 		"GIT_AUTHOR_NAME=pf-e2e",
 		"GIT_AUTHOR_EMAIL=pf-e2e@invalid",
@@ -214,9 +207,8 @@ func (d *v3DaemonProc) crash() {
 	d.cmd = nil
 }
 
-// capsuleDir is the WI's capsule directory under this daemon's workspace.
-func (d *v3DaemonProc) capsuleDir(inst *v1Install, wi string) string {
-	return filepath.Join(d.workspace, "capsules", wiPathName(d.t, inst, wi))
+func (d *v3DaemonProc) capsuleDir(wi string) string {
+	return filepath.Join(d.dataDir, "cells", "default", "capsules", wi)
 }
 
 // v3Pf runs the real pf CLI against an explicit daemon socket and
@@ -244,51 +236,7 @@ func v3PfCode(t *testing.T, inst *v1Install, sock string, args ...string) (strin
 	return out.String(), code
 }
 
-// v3ReadExec reads the capsule's execution.json as a loose map.
-func v3ReadExec(t *testing.T, capDir string) map[string]any {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(capDir, "runtime-state", "execution.json"))
-	if err != nil {
-		return nil
-	}
-	var m map[string]any
-	if err := json.Unmarshal(raw, &m); err != nil {
-		t.Fatalf("execution.json unparsable: %v (%s)", err, raw)
-	}
-	return m
-}
-
-// v3StepField digs steps.<step>.<field> out of a loose execution.json.
-func v3StepField(exec map[string]any, step, field string) any {
-	steps, _ := exec["steps"].(map[string]any)
-	if steps == nil {
-		return nil
-	}
-	st, _ := steps[step].(map[string]any)
-	if st == nil {
-		return nil
-	}
-	return st[field]
-}
-
-// v3StepStatus answers a step's status ("" when absent).
-func v3StepStatus(exec map[string]any, step string) string {
-	s, _ := v3StepField(exec, step, "status").(string)
-	return s
-}
-
-// ---------------------------------------------------------------------------
-// Scenario S3 — the driver-only lifecycle on a production-shaped argv.
-// ---------------------------------------------------------------------------
-
-// TestDriverLifecycleProductionArgv pins the kept face end-to-end: a
-// daemon booted exactly the way production boots it (no engine-selection
-// flag, no executor prompt flag) claims a WI, clones the task repo,
-// drives the whole vehicle-lane (micro) workflow through the Go driver and the
-// fakepi envelope mode, survives a kill -9 mid-step and completes after
-// restart. Pre-change this passes via the engine flag's default; the
-// deletion makes the driver unconditional and must keep it green — the
-// spawner core, the claim lane and the recovery window are all exercised.
+// No engine-selection or executor prompt flag may be needed for recovery.
 func TestDriverLifecycleProductionArgv(t *testing.T) {
 	inst, _ := newV1InstallTaskRepo(t)
 	// Ordinals: 1 fix holds until released, taking an owner message
@@ -305,7 +253,9 @@ func TestDriverLifecycleProductionArgv(t *testing.T) {
 	sockBase := filepath.Join(t.TempDir(), "sock")
 	sock := filepath.Join(sockBase, "d.sock")
 	dataDir := t.TempDir()
-	workspace := t.TempDir()
+	workspace := dataDir
+	prepareSessionPlan(t, inst, wi)
+	t.Cleanup(func() { killOrphans(wi) })
 	d := v3StartDaemon(t, inst, sock, dataDir, workspace, "m-v3life")
 	defer d.stop()
 
@@ -315,7 +265,7 @@ func TestDriverLifecycleProductionArgv(t *testing.T) {
 		t.Fatalf("submit: exit %d, output %q", code, out)
 	}
 
-	capDir := d.capsuleDir(inst, wi)
+	capDir := d.capsuleDir(wi)
 
 	// Claim→clone: the task repo lands in the capsule before the agent
 	// spawns (the #108 claim lane is a kept face).
@@ -340,11 +290,12 @@ func TestDriverLifecycleProductionArgv(t *testing.T) {
 	// crash between the two (no process, no line) is the recovery window
 	// the driver's rewind re-entry covers, not this scenario's.
 	waitUntil(t, 60*time.Second, "review never started", func() bool {
-		if v3StepStatus(v3ReadExec(t, capDir), "review") != "in_progress" {
+		run := lifecycleState(t, capDir)
+		if run.Step != "review" || run.Awaiting != "session" || run.Session == "" {
 			return false
 		}
-		for _, e := range spawnJournal(t, capDir) {
-			if e["step_id"] == "review" {
+		for _, e := range lifecycleSpawns(t, capDir) {
+			if e["handle"] == run.Session {
 				return true
 			}
 		}
@@ -357,38 +308,13 @@ func TestDriverLifecycleProductionArgv(t *testing.T) {
 	d2 := v3StartDaemon(t, inst, sock, dataDir, workspace, "m-v3life")
 	defer d2.stop()
 	waitUntil(t, 120*time.Second, "restarted daemon never completed the workflow", func() bool {
-		exec := v3ReadExec(t, capDir)
-		if exec == nil {
-			return false
-		}
-		ws, _ := exec["workflow_status"].(string)
-		return ws == "completed"
+		return lifecycleState(t, capDir).Status == "done" && inst.wiStatus(t, wi) == "done"
 	})
-	exec := v3ReadExec(t, capDir)
-	for _, step := range []string{"fix", "review"} {
-		if got := v3StepStatus(exec, step); got != "done" {
-			t.Fatalf("step %s: expected done, got %q", step, got)
-		}
+	lifecycleHandoffs(t, capDir)
+	journal := lifecycleSpawns(t, capDir)
+	if len(journal) < 3 || journal[2]["handle"] != journal[1]["handle"] || journal[2]["pid"] == journal[1]["pid"] {
+		t.Fatal("expected another process for the interrupted review session")
 	}
-	// The crash-restart re-dispatched through the spawner core: the
-	// spawn journal grew past the crashed derivation.
-	journal, err := os.ReadFile(filepath.Join(capDir, "runtime-state", "spawn-journal.jsonl"))
-	if err != nil {
-		t.Fatalf("spawn journal: %v", err)
-	}
-	if n := len(nonEmptyLines(string(journal))); n < 3 {
-		t.Fatalf("spawn journal carries only %d derivations; the post-crash re-dispatch never happened: %s", n, journal)
-	}
-}
-
-func nonEmptyLines(s string) []string {
-	var out []string
-	for _, l := range strings.Split(s, "\n") {
-		if strings.TrimSpace(l) != "" {
-			out = append(out, l)
-		}
-	}
-	return out
 }
 
 // ---------------------------------------------------------------------------
@@ -408,20 +334,24 @@ func TestAnswerWithoutLiveBridgeFailsFast(t *testing.T) {
 	wi := inst.newWI(t, "v3: answer fail-fast with no live bridge handle", []map[string]any{holdAction("fix", hold)}, nil)
 
 	sock1 := filepath.Join(t.TempDir(), "s1", "d.sock")
-	d1 := v3StartDaemon(t, inst, sock1, t.TempDir(), t.TempDir(), "m-v3a1")
+	prepareSessionPlan(t, inst, wi)
+	t.Cleanup(func() { killOrphans(wi) })
+	data1 := t.TempDir()
+	d1 := v3StartDaemon(t, inst, sock1, data1, data1, "m-v3a1")
 	defer d1.stop()
 	out, code := v3PfCode(t, inst, d1.sock, "submit", wi)
 	if code != 0 || !strings.Contains(out, "accepted") {
 		t.Fatalf("submit: exit %d, output %q", code, out)
 	}
-	capDir := d1.capsuleDir(inst, wi)
+	capDir := d1.capsuleDir(wi)
 	waitHeld(t, hold, 60*time.Second)
 
 	// A second daemon on its own socket/data/workspace: it holds no job
 	// and no bridge handle for the WI (daemon-1's live claim keeps the
 	// WI out of the ready queue, so this daemon stays idle).
 	sock2 := filepath.Join(t.TempDir(), "s2", "d.sock")
-	d2 := v3StartDaemon(t, inst, sock2, t.TempDir(), t.TempDir(), "m-v3a2")
+	data2 := t.TempDir()
+	d2 := v3StartDaemon(t, inst, sock2, data2, data2, "m-v3a2")
 	defer d2.stop()
 
 	aout, acode := v3PfCode(t, inst, d2.sock, "answer", wi,
@@ -436,8 +366,13 @@ func TestAnswerWithoutLiveBridgeFailsFast(t *testing.T) {
 		t.Fatalf("pf answer reported a relay with no live bridge handle: %q", aout)
 	}
 	// Nothing was recorded for the held step.
-	if lines := v26dAsks(t, capDir); len(lines) != 0 {
-		t.Fatalf("the failed answer left lines in the record: %+v", lines)
+	session := lifecycleState(t, capDir).Session
+	if session == "" {
+		t.Fatal("holder lost the live step")
+	}
+	path := filepath.Join(data1, "station", "mailbox", "session%3A"+session+".jsonl")
+	if lines := committedRows[any](t, path); len(lines) != 0 {
+		t.Fatalf("the failed answer left %d mailbox records", len(lines))
 	}
 }
 
