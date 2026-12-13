@@ -1,4 +1,4 @@
-// carries: workflows/_shared/scripts/verify-scope, .polyforge/verify-scope.conf
+// carries: packages/execution/src/tools/plan.ts, packages/execution/src/tools/scope.ts, .polyforge/verify-scope.conf
 
 package test
 
@@ -38,13 +38,13 @@ func w50PrefixFiles(suites int, prefix string) map[string]string {
 	return files
 }
 
-// TestW50E2EStartPrefixKey pins the light-tier prefix as a declared key
+// TestEndToEndStartPrefixKey pins the light-tier prefix as a declared key
 // (polyforge#50 AC5): the value the engine puts before the e2e_runner=
 // command when the selection exceeds e2e_start_threshold is the conf's
 // e2e_start_prefix= declaration — a repository declaring no key gets no
 // prefix — so no engine text names a repository's own environment
 // variable.
-func TestW50E2EStartPrefixKey(t *testing.T) {
+func TestEndToEndStartPrefixKey(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		suites int
@@ -59,11 +59,11 @@ func TestW50E2EStartPrefixKey(t *testing.T) {
 			dir, base := w25e2eFixture(t, w50PrefixFiles(tc.suites, tc.prefix))
 			w25e2eWrite(t, dir, "lib/app.js", "export const app = 2;\n")
 			w25e2eCommit(t, dir, "change app")
-			r := w403Run(t, dir, "--light", "--base", base)
+			r := projectPlan(t, dir, base, "light")
 			var selected []string
 			for _, c := range r.Commands {
-				if c.Phase == "scoped" && strings.Contains(c.Cmd, "npm run test:e2e") {
-					selected = append(selected, c.Cmd)
+				if c.Phase == "scoped" && strings.Contains(c.script(), "npm run test:e2e") {
+					selected = append(selected, c.script())
 				}
 			}
 			if len(selected) != 1 {
@@ -76,7 +76,7 @@ func TestW50E2EStartPrefixKey(t *testing.T) {
 	}
 }
 
-func TestW407LightE2EServerModeThreshold(t *testing.T) {
+func TestLightE2EServerModeThreshold(t *testing.T) {
 	// r1#6: retain the exact-threshold case so the strict comparison is pinned.
 	for _, tc := range []struct {
 		name   string
@@ -91,11 +91,11 @@ func TestW407LightE2EServerModeThreshold(t *testing.T) {
 			dir, base := w25e2eFixture(t, w407Files(tc.suites))
 			w25e2eWrite(t, dir, "lib/app.js", "export const app = 2;\n")
 			w25e2eCommit(t, dir, "change app")
-			r := w403Run(t, dir, "--light", "--base", base)
+			r := projectPlan(t, dir, base, "light")
 			var selected []string
 			for _, c := range r.Commands {
-				if c.Phase == "scoped" && strings.Contains(c.Cmd, "npm run test:e2e") {
-					selected = append(selected, c.Cmd)
+				if c.Phase == "scoped" && strings.Contains(c.script(), "npm run test:e2e") {
+					selected = append(selected, c.script())
 				}
 			}
 			if len(selected) != 1 {

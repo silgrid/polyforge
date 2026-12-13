@@ -281,7 +281,7 @@ func v3StepStatus(exec map[string]any, step string) string {
 // Scenario S3 — the driver-only lifecycle on a production-shaped argv.
 // ---------------------------------------------------------------------------
 
-// TestV3DriverLifecycleProductionArgv pins the kept face end-to-end: a
+// TestDriverLifecycleProductionArgv pins the kept face end-to-end: a
 // daemon booted exactly the way production boots it (no engine-selection
 // flag, no executor prompt flag) claims a WI, clones the task repo,
 // drives the whole vehicle-lane (micro) workflow through the Go driver and the
@@ -289,7 +289,7 @@ func v3StepStatus(exec map[string]any, step string) string {
 // restart. Pre-change this passes via the engine flag's default; the
 // deletion makes the driver unconditional and must keep it green — the
 // spawner core, the claim lane and the recovery window are all exercised.
-func TestV3DriverLifecycleProductionArgv(t *testing.T) {
+func TestDriverLifecycleProductionArgv(t *testing.T) {
 	inst, _ := newV1InstallTaskRepo(t)
 	// Ordinals: 1 fix holds until released, taking an owner message
 	// meanwhile; 2 review (delayed envelope — the kill window); 3 review
@@ -395,14 +395,14 @@ func nonEmptyLines(s string) []string {
 // Scenario S4 — pf answer without a live bridge handle.
 // ---------------------------------------------------------------------------
 
-// TestV3AnswerWithoutLiveBridgeFailsFast pins the answer criterion's
+// TestAnswerWithoutLiveBridgeFailsFast pins the answer criterion's
 // posture: `pf answer` against a daemon that holds NO live bridge handle
 // for the WI fails fast — non-zero exit, a surfaced error, no success
 // marker — and nothing is recorded in the capsule of the daemon that holds
 // the job. The construction is deterministic instead of racing the
 // recovery window: daemon-1 owns the held WI (live bridge), and the
 // answer is pointed at a second, idle daemon that has no job for it.
-func TestV3AnswerWithoutLiveBridgeFailsFast(t *testing.T) {
+func TestAnswerWithoutLiveBridgeFailsFast(t *testing.T) {
 	inst := newV1Install(t)
 	hold := t.TempDir()
 	wi := inst.newWI(t, "v3: answer fail-fast with no live bridge handle", []map[string]any{holdAction("fix", hold)}, nil)
@@ -449,13 +449,13 @@ func TestV3AnswerWithoutLiveBridgeFailsFast(t *testing.T) {
 // Scenario S5 — grep-clean for the deleted faces.
 // ---------------------------------------------------------------------------
 
-// TestV3GrepCleanDeletedFaces scans every non-markdown code/build file
+// TestGrepCleanDeletedFaces scans every non-markdown code/build file
 // in the repo (Go source and tests, scripts, configs, Makefile; .git/,
 // the frozen v0/ archive and git-ignored paths excluded; binary files
 // sniffed out) for the
 // spec-floor term list and requires zero hits. RED before the deletion
 // (the faces are still present by design), GREEN after.
-func TestV3GrepCleanDeletedFaces(t *testing.T) {
+func TestGrepCleanDeletedFaces(t *testing.T) {
 	root := v1Root(t)
 	terms := v3SpecFloorTerms()
 	var hits []string
@@ -570,10 +570,10 @@ func v3WalkTextFiles(root string, ignored map[string]bool, fn func(path string, 
 // Scenario S8 — the v0 archive is gone.
 // ---------------------------------------------------------------------------
 
-// TestV3V0ArchiveAbsent pins that the frozen v0/ reference tree has
+// TestV0ArchiveAbsent pins that the frozen v0/ reference tree has
 // been dropped from the working tree (it lives in git history only, tag
 // v0-archive).
-func TestV3V0ArchiveAbsent(t *testing.T) {
+func TestV0ArchiveAbsent(t *testing.T) {
 	root := v1Root(t)
 
 	// The v0/ reference tree was dropped from the working tree (it lives

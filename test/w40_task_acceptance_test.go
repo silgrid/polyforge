@@ -32,7 +32,7 @@ package test
 //     (`list`/`show`).
 //   - TestW40TaskZeroConfigDefaultFallback: AC27 (a default-only project
 //     resolves the default instead of refusing).
-//   - TestW40OpsStatusCarriesTasksSummary: AC24 (`pf ops status` one line)
+//   - TestOpsStatusCarriesTasksSummary: AC24 (`pf ops status` one line)
 //     + the daemon status document.
 //
 // The token/wall budgets, the four terminal states, the two-slot limit,
@@ -68,10 +68,10 @@ func w40Start(t *testing.T, yaml string) *w40Rig {
 	return &w40Rig{inst: inst, d: d}
 }
 
-// TestW40OpsStatusCarriesTasksSummary: the daemon status document carries a
+// TestOpsStatusCarriesTasksSummary: the daemon status document carries a
 // tasks summary and `pf ops status` renders exactly one task line. RED at
 // baseline: the status route has no tasks object.
-func TestW40OpsStatusCarriesTasksSummary(t *testing.T) {
+func TestOpsStatusCarriesTasksSummary(t *testing.T) {
 	r := w40Start(t, "")
 
 	raw, err := engineStatusRaw(r.d.sock, 120*time.Second)

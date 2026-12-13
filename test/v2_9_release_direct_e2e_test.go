@@ -300,11 +300,11 @@ func v29Calls(t *testing.T, capDir string) []v29Call {
 // v29WindowMS answers a tool window as the PF_TOOL_WINDOW_MS value.
 func v29WindowMS(d time.Duration) string { return strconv.FormatInt(d.Milliseconds(), 10) }
 
-// TestV29ReleaseLaneRunsTheProceduresItself: release → verify →
+// TestReleaseLaneRunsTheProceduresItself: release → verify →
 // deploy(nothing deployed) on the real daemon, the fake procedure run by
 // the steps themselves under the daemon's command PATH and the lane's tool windows,
 // no notary record, and the refused waiver on the deploy gate.
-func TestV29ReleaseLaneRunsTheProceduresItself(t *testing.T) {
+func TestReleaseLaneRunsTheProceduresItself(t *testing.T) {
 	inst, remote := newV1InstallTaskRepo(t)
 	v29PlantReleaseScript(t, remote)
 	wi := newWIWithBundle(t, inst, "v2 change 9: the release lane runs release.sh itself", "release",
@@ -424,12 +424,12 @@ func TestV29ReleaseLaneRunsTheProceduresItself(t *testing.T) {
 	}
 }
 
-// TestV29ReleaseStepHoldsTheHeavyAdmission: under one heavy-run slot the
+// TestReleaseStepHoldsTheHeavyAdmission: under one heavy-run slot the
 // second release work item's release step queues (verify_queued, slots
 // full) and its process starts only once the first's release process is
 // gone — the slot is held for the whole dispatch, the way the daemon's
 // verification runs hold it.
-func TestV29ReleaseStepHoldsTheHeavyAdmission(t *testing.T) {
+func TestReleaseStepHoldsTheHeavyAdmission(t *testing.T) {
 	inst, remote := newV1InstallTaskRepo(t)
 	v29PlantReleaseScript(t, remote)
 	const hold = 6 * time.Second
@@ -503,13 +503,13 @@ func TestV29ReleaseStepHoldsTheHeavyAdmission(t *testing.T) {
 	}
 }
 
-// TestV29DeployRefusesAVerifiedVersionThatIsNotReleases: verify hands
+// TestDeployRefusesAVerifiedVersionThatIsNotReleases: verify hands
 // over a verified version that is not the release record's; deploy's
 // read-first check (its definition, in its prompt: the version from the
 // release script's record, a result file) does not hold, so the gate
 // hands off fail and — no on_fail — the lane ends failed_gate on deploy,
 // nothing deployed.
-func TestV29DeployRefusesAVerifiedVersionThatIsNotReleases(t *testing.T) {
+func TestDeployRefusesAVerifiedVersionThatIsNotReleases(t *testing.T) {
 	inst, remote := newV1InstallTaskRepo(t)
 	v29PlantReleaseScript(t, remote)
 	const wrong = "v0.9.2"

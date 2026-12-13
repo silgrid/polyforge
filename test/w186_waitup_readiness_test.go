@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-func TestW186WaitUpRequiresServedFace(t *testing.T) {
+func TestWaitUpRequiresServedFace(t *testing.T) {
 	v1Bins(t) // the readiness read is the pf CLI under test (engine_host_test.go)
 	sock := filepath.Join(shortTmp(t, "w186sock"), "d.sock")
 	ln, err := net.Listen("unix", sock)

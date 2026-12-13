@@ -12,7 +12,7 @@ package test
 //	npm-root.json  — npm audit --json --audit-level=high --package-lock-only --include=dev
 //	go-module.json — GOWORK=off govulncheck -json ./... (config and reachable findings only)
 //
-// The judge is the gate helper itself (workflows/_shared/scripts/audit-deps), replaying the
+// The judge is the gate helper itself (tools/audit-deps), replaying the
 // recordings through the stub tools, so the rows are judged by exactly the
 // rules the bar applies. The test is date-independent: it replays a copy of
 // the ledger whose every row keeps its own window length (from..expires, so

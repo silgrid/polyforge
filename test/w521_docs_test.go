@@ -8,7 +8,7 @@ package test
 // the skipped execution status and its event, the wrap attrs a skipped
 // tail hands to the last running step and published.py.
 //
-// Run (targeted): GOWORK=off go test ./test/ -run '^TestW521DocsTeachTheProjectSkip$' -count=1 -v
+// Run (targeted): GOWORK=off go test ./test/ -run '^TestDocsTeachTheProjectSkip$' -count=1 -v
 
 import (
 	"regexp"
@@ -40,7 +40,7 @@ func w521Section(page, heading string) string {
 	return ""
 }
 
-func TestW521DocsTeachTheProjectSkip(t *testing.T) {
+func TestDocsTeachTheProjectSkip(t *testing.T) {
 	need := func(path, body string, needles ...string) {
 		t.Helper()
 		norm := w254Norm(body)

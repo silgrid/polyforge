@@ -22,7 +22,7 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 )
 
-func TestV1S22LocalGitlinkPrecheckAndRetryBackoff(t *testing.T) {
+func TestLocalGitlinkPrecheckAndRetryBackoff(t *testing.T) {
 	inst := newV1Install(t)
 	hold := t.TempDir()
 	// review holds (one long tool call): no further Version until it is

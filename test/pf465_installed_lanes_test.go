@@ -63,7 +63,7 @@ func dirLaneHash(t *testing.T, dir string) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-var contractLine = regexp.MustCompile(`(?m)^contract:[ \t]*([0-9]+)`)
+var contractLine = regexp.MustCompile(`(?m)^format:[ \t]*([0-9]+)`)
 
 // makeFactory makes root a Bundle's workflows dir for release: its official set names every lane by content hash,
 // history carrying the previous releases' hashes.
@@ -78,7 +78,7 @@ func makeFactory(t *testing.T, root, release string, history []map[string]any) [
 		if !e.IsDir() || strings.HasPrefix(e.Name(), "_") {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(root, e.Name(), "workflow.yaml"))
+		raw, err := os.ReadFile(filepath.Join(root, e.Name(), "LANE.md"))
 		if err != nil {
 			continue
 		}
@@ -157,8 +157,8 @@ func runToDone(t *testing.T, d *v1Daemon, goal, lane string) (string, *api.LaneP
 	return wi.ID, w.LanePin
 }
 
-// TestPF465NewHostInstallsAndRunsTheFactoryLanes: install, run, edit, upgrade.
-func TestPF465NewHostInstallsAndRunsTheFactoryLanes(t *testing.T) {
+// TestNewHostInstallsAndRunsTheFactoryLanes: install, run, edit, upgrade.
+func TestNewHostInstallsAndRunsTheFactoryLanes(t *testing.T) {
 	inst := newV1Install(t)
 	factory := inst.workflowsPath()
 	history := makeFactory(t, factory, "0.3.0-a", nil)
@@ -183,7 +183,7 @@ func TestPF465NewHostInstallsAndRunsTheFactoryLanes(t *testing.T) {
 		t.Fatalf("the capsule ran %s, want the installed %s", got, hash)
 	}
 
-	appendTo(t, filepath.Join(local, vehicleLane, "workflow.yaml"), "# edited on this host\n")
+	appendTo(t, filepath.Join(local, vehicleLane, "LANE.md"), "# edited on this host\n")
 	edited := dirLaneHash(t, filepath.Join(local, vehicleLane))
 	if _, pin := runToDone(t, d, "a work item on the edited lane", vehicleLane); pin == nil || pin.Hash != edited {
 		t.Fatalf("the edited lane's pin: %+v, want %s", pin, edited)
@@ -191,8 +191,8 @@ func TestPF465NewHostInstallsAndRunsTheFactoryLanes(t *testing.T) {
 
 	// an upgrade: both lanes change in the release; the edited one stays, the untouched one follows
 	d.stop()
-	appendTo(t, filepath.Join(factory, vehicleLane, "workflow.yaml"), "# release b\n")
-	appendTo(t, filepath.Join(factory, "develop", "workflow.yaml"), "# release b\n")
+	appendTo(t, filepath.Join(factory, vehicleLane, "LANE.md"), "# release b\n")
+	appendTo(t, filepath.Join(factory, "develop", "LANE.md"), "# release b\n")
 	makeFactory(t, factory, "0.3.0-b", history)
 	d2 := d.restarted()
 	d2.start()
@@ -211,9 +211,9 @@ func TestPF465NewHostInstallsAndRunsTheFactoryLanes(t *testing.T) {
 	}
 }
 
-// TestPF465Kill9FactorySyncMidway (kill -9): the upgrade's sync is killed with an installed tree set aside and its
+// TestKill9FactorySyncMidway (kill -9): the upgrade's sync is killed with an installed tree set aside and its
 // replacement not in place; the next start removes the leftovers, ends where a whole sync would and runs work.
-func TestPF465Kill9FactorySyncMidway(t *testing.T) {
+func TestKill9FactorySyncMidway(t *testing.T) {
 	inst := newV1Install(t)
 	factory := inst.workflowsPath()
 	history := makeFactory(t, factory, "0.3.0-a", nil)
@@ -221,7 +221,7 @@ func TestPF465Kill9FactorySyncMidway(t *testing.T) {
 	d.start()
 	d.stop()
 	local := filepath.Join(d.dataDir, "workflows")
-	appendTo(t, filepath.Join(factory, vehicleLane, "workflow.yaml"), "# release b\n")
+	appendTo(t, filepath.Join(factory, vehicleLane, "LANE.md"), "# release b\n")
 	appendTo(t, filepath.Join(factory, "_shared", "principles.md"), "\n<!-- release b -->\n")
 	makeFactory(t, factory, "0.3.0-b", history)
 

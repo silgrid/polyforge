@@ -60,7 +60,7 @@
 #       (test/e2e-parallel.sh's per-test shape). Pass `--- PASS: <Name> `;
 #       signatures:
 #         w348rr    round-robin did not serve the idle Cell next
-#         w348wait  --- FAIL: TestW348WaitingJobFreesItsSlot (the summary
+#         w348wait  --- FAIL: TestWaitingJobFreesItsSlot (the summary
 #                   records its first w348_cell_e2e_acceptance_test.go:<n>:
 #                   line)
 #
@@ -186,10 +186,10 @@ if [ -n "$items_file" ]; then
   done <"$items_file"
 else
   b="bash \"\$STRESS_SELF\" __builtin"
-  add_item w348rr "$b go-prepare" "$b go-round TestW348RoundRobinServesTheOtherCellBeforeTheBusyOne" \
-    '^--- PASS: TestW348RoundRobinServesTheOtherCellBeforeTheBusyOne ' 'round-robin did not serve the idle Cell next' 0 "" ""
-  add_item w348wait "$b go-prepare" "$b go-round TestW348WaitingJobFreesItsSlot" \
-    '^--- PASS: TestW348WaitingJobFreesItsSlot ' '^--- FAIL: TestW348WaitingJobFreesItsSlot' 0 'w348_cell_e2e_acceptance_test\.go:[0-9]+:' ""
+  add_item w348rr "$b go-prepare" "$b go-round TestRoundRobinServesTheOtherCellBeforeTheBusyOne" \
+    '^--- PASS: TestRoundRobinServesTheOtherCellBeforeTheBusyOne ' 'round-robin did not serve the idle Cell next' 0 "" ""
+  add_item w348wait "$b go-prepare" "$b go-round TestWaitingJobFreesItsSlot" \
+    '^--- PASS: TestWaitingJobFreesItsSlot ' '^--- FAIL: TestWaitingJobFreesItsSlot' 0 'w348_cell_e2e_acceptance_test\.go:[0-9]+:' ""
 fi
 
 declare -a run_items=()

@@ -13,15 +13,15 @@ package test
 // internal/polyforge/driver/supervision_rules_test.go and at most one e2e
 // smoke each:
 //
-//	ended without a hand-off -> TestV2OkEndedTurnWithoutResultRetriesSameModel
-//	model class              -> pf471's TestPF471ModelWaitSurvivesKill9
+//	ended without a hand-off -> TestOkEndedTurnWithoutResultRetriesSameModel
+//	model class              -> pf471's TestModelWaitSurvivesKill9
 //	transient                -> v2_live_error_turn_d7_test.go
-//	timeout                  -> TestV2StepTimeoutLongTaskRelaxesThenBlocks
+//	timeout                  -> TestStepTimeoutLongTaskRelaxesThenBlocks
 //	other exit               -> v1_s17_recovery_budget_test.go
 //
 // and the facts around them:
 //
-//	#83  long tool within Y                       -> TestV2LongToolWithinYSurvives
+//	  long tool within Y                       -> TestLongToolWithinYSurvives
 //	F15  UI noise only                            -> v1_s21 shape A
 //	#99  parked question: no timers               -> v1_s21 (both shapes)
 //	#114 provider hang mid-step                   -> w114
@@ -112,11 +112,11 @@ func plan(first []map[string]any) []map[string]any {
 	return append(first, healthyTail()...)
 }
 
-// TestV2LongToolWithinYSurvives: #83. A long build/edit is live work: the
+// TestLongToolWithinYSurvives: A long build/edit is live work: the
 // harness is record-quiet for far longer than the silence window while the
 // tool runs, and the step must NOT be judged dead — rule 3 only matters
 // past Y.
-func TestV2LongToolWithinYSurvives(t *testing.T) {
+func TestLongToolWithinYSurvives(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "#83: a long tool within Y survives",
 		plan([]map[string]any{
@@ -137,12 +137,12 @@ func TestV2LongToolWithinYSurvives(t *testing.T) {
 	}
 }
 
-// TestV2StepTimeoutLongTaskRelaxesThenBlocks: step_timeout_long_task (the
+// TestStepTimeoutLongTaskRelaxesThenBlocks: step_timeout_long_task (the
 // time went to a tool) retries the same model with T relaxed x2; a SECOND
 // timeout blocks the step. T accumulates across the step's dispatches, the
 // blocked state is durable (execution.json + the aihub work item), and the
 // owner is told (blocked event).
-func TestV2StepTimeoutLongTaskRelaxesThenBlocks(t *testing.T) {
+func TestStepTimeoutLongTaskRelaxesThenBlocks(t *testing.T) {
 	inst := newV1Install(t)
 	inst.stripWallBudgets = true
 	wi := inst.newWI(t, "T: long task relaxes once, the second timeout blocks",
@@ -191,10 +191,10 @@ func TestV2StepTimeoutLongTaskRelaxesThenBlocks(t *testing.T) {
 	}
 }
 
-// TestV2DaemonRestartNotCountedSameModel: a daemon restart mid-dispatch
+// TestDaemonRestartNotCountedSameModel: a daemon restart mid-dispatch
 // re-dispatches the step on the SAME model, counts NO failure and never
 // advances the candidate pointer (a restart is not a model-class cause).
-func TestV2DaemonRestartNotCountedSameModel(t *testing.T) {
+func TestDaemonRestartNotCountedSameModel(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "restart: not counted, same model",
 		plan([]map[string]any{
@@ -243,7 +243,7 @@ func TestV2DaemonRestartNotCountedSameModel(t *testing.T) {
 	}
 }
 
-// TestV2TwoRulesAtOnceOneVerdictOneFailure: with the silence bound and T
+// TestTwoRulesAtOnceOneVerdictOneFailure: with the silence bound and T
 // both tiny, a silent harness trips rule 0 AND rule 4 at once. The lower
 // number wins, exactly ONE verdict is sent, the driver kills the process
 // and records exactly ONE failure — the exit that follows the kill is not
@@ -268,7 +268,7 @@ func TestV2DaemonRestartNotCountedSameModel(t *testing.T) {
 // relying on delivery timing fails here under load. Rule 0 outranking rule 4
 // at one instant is pinned deterministically by TestJudgeRuleTable's
 // priority case.
-func TestV2TwoRulesAtOnceOneVerdictOneFailure(t *testing.T) {
+func TestTwoRulesAtOnceOneVerdictOneFailure(t *testing.T) {
 	inst := newV1Install(t)
 	inst.stripWallBudgets = true
 	wi := inst.newWI(t, "two rules fire at once",
@@ -322,12 +322,12 @@ func TestV2TwoRulesAtOnceOneVerdictOneFailure(t *testing.T) {
 	}
 }
 
-// TestV2OkEndedTurnWithoutResultRetriesSameModel: rule 1b. A turn that
+// TestOkEndedTurnWithoutResultRetriesSameModel: rule 1b. A turn that
 // ENDS NORMALLY and then idles with no result file is dead one grace
 // later (ended_without_result), judged as a same-model retry — NOT a
 // candidate switch — and the same-session retry carries the
 // ended-without-result feedback (the short reminder).
-func TestV2OkEndedTurnWithoutResultRetriesSameModel(t *testing.T) {
+func TestOkEndedTurnWithoutResultRetriesSameModel(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "rule 1b: ok-ended turn without result",
 		plan([]map[string]any{

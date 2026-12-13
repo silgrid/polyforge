@@ -20,7 +20,7 @@ import (
 // cross, the spawn journals carry distinct session handles (T8), and the
 // hub's public session audit blocks name two DIFFERENT fingerprints
 // while both run (T8 — session isolation is per-WI, m4).
-func TestV1S14ConcurrentTwoWI(t *testing.T) {
+func TestConcurrentTwoWI(t *testing.T) {
 	inst := newV1Install(t)
 	wiA := inst.newWI(t, "s14: concurrent member A", envelopeMicro(), nil)
 	wiB := inst.newWI(t, "s14: concurrent member B", envelopeMicro(), nil)

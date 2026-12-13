@@ -42,7 +42,7 @@ import (
 //   - A restarting later neither resurrects nor double-runs the WI: its
 //     restart session verify sees the session is no longer its own and
 //     releases (kill tree, quarantine, session_released, no hub change).
-func TestV2M3EndSessionRecovery(t *testing.T) {
+func TestEndSessionRecovery(t *testing.T) {
 	inst, remote := newV1InstallTaskRepo(t)
 	wi := inst.newWI(t, "m3: end-session + normal claim resumes from the chain",
 		[]map[string]any{

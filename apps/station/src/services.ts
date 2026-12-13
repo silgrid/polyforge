@@ -3,7 +3,7 @@ import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
 import { Slots, type Guard, type runTools } from '@polyforge/execution';
 import { createMailbox, type MailNetwork, type Project } from '@polyforge/messaging';
-import { sessions, type SessionOptions } from '@polyforge/session/service';
+import { sessions, type SessionOptions, type TurnLimits } from '@polyforge/session/service';
 import { defaultMaxConcurrentJobs } from '@polyforge/settings';
 import { errorText, PfError } from '@polyforge/kernel';
 import { bindEventSources } from './events.ts';
@@ -11,6 +11,7 @@ import { bindEventSources } from './events.ts';
 export const owner = { kind: 'user' } as const;
 export interface Connected {
   guard: Guard;
+  turnLimits(): TurnLimits;
   projects: ReturnType<typeof projectDrivers>;
   tools: ReturnType<typeof runTools>;
   activityRows(): import('@polyforge/contract/host').api.MachineLiveJob[];
@@ -34,7 +35,13 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       if (project) return { hub, project };
     }
   }
-  const service = sessions({ ...options, publish(topic, kind, data) {
+  function limits(id: string) {
+    for (const connection of hubs.values()) {
+      if (connection.guard.list().some(run => run.session === id)) return connection.turnLimits();
+    }
+    return typeof options.limits === 'function' ? options.limits(id) : options.limits ?? {};
+  }
+  const service = sessions({ ...options, limits, publish(topic, kind, data) {
     bus.publish(topic, kind, data);
     const id = topic.slice('session/'.length);
     if (kind === 'session.row') return mailbox.sessionRow(id, data);

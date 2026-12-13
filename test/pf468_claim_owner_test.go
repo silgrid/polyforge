@@ -1,4 +1,4 @@
-// carries: internal/aihub/core/claimhold.go, internal/aihub/core/admin.go, packages/hub/src/engine/cell.ts, packages/hub/src/verbs/admin/admin.ts, apps/pf/src/verbs/file/cli.ts
+// carries: internal/aihub/core/claimhold.go, internal/aihub/core/admin.go, packages/hub/src/engine/cell.ts, apps/pf/src/verbs/admin/admin.ts, apps/pf/src/verbs/file/cli.ts
 
 package test
 
@@ -53,7 +53,7 @@ func pf468Registered(t *testing.T, inst *v1Install, machine string) {
 	})
 }
 
-func TestPF468WorkItemsRunOnTheirExecutorsPrimaryHost(t *testing.T) {
+func TestWorkItemsRunOnTheirExecutorsPrimaryHost(t *testing.T) {
 	inst := newV1Install(t)
 	writerID, writerKey := w11MintKey(t, inst, "pf468-writer")
 	db := w11DB(t, inst)

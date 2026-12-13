@@ -9,7 +9,7 @@ import ts from 'typescript';
 const src = fileURLToPath(new URL('../../src/', import.meta.url));
 const engineRoot = fileURLToPath(new URL('../../../pf-engine/', import.meta.url));
 const engineSpec = (spec: string) => spec === '@polyforge/pf-engine' || spec.startsWith('@polyforge/pf-engine/');
-const segmenter = join(src, '../stepagentassets/extensions/guard/rules.ts');
+const segmenter = join(src, 'pi-extensions/policy/guard-rules.ts');
 const engineTarget = (file: string, spec: string) => {
   if (!spec.startsWith('./') && !spec.startsWith('../')) return undefined;
   const target = resolve(dirname(file), spec);

@@ -16,16 +16,16 @@ package test
 // Scenario map (artifacts/e2e-scenarios.md carries the GIVEN/WHEN/THEN
 // forms, the criteria each scenario pins, and the baseline evidence):
 //
-//   - TestW21SecondFailureUnchangedTreeContinuesInPlace: the second
+//   - TestSecondFailureUnchangedTreeContinuesInPlace: the second
 //     consecutive model-class death's candidate switch (workflow
 //     contract 4: a model-class death switches to the next candidate in
 //     a new conversation; the contract 3 same-model fresh re-dispatch of
 //     a 2nd+ failure is gone), the fast-path prompt (keep the transcript
 //     path + continue in place, no start-from-scratch wording) and the
 //     live step_failed archive tree_hash.
-//   - TestW21CandidateSwitchUnchangedTreeContinuesInPlace: the
+//   - TestCandidateSwitchUnchangedTreeContinuesInPlace: the
 //     candidate-switch trigger on an unchanged tree takes the fast path.
-//   - TestW21DaemonRestartRecoveryArchivesTreeHash: the daemon-restart
+//   - TestDaemonRestartRecoveryArchivesTreeHash: the daemon-restart
 //     recovery archive records the tree hash exactly as a live failure
 //     archive does.
 
@@ -106,7 +106,7 @@ func w21Test2InfraAttemptHashes(t *testing.T, capDir, step string) []string {
 	return out
 }
 
-// TestW21SecondFailureUnchangedTreeContinuesInPlace: GIVEN the fix step
+// TestSecondFailureUnchangedTreeContinuesInPlace: GIVEN the fix step
 // dies model-class twice in a row with the capsule tree untouched, WHEN
 // the driver re-dispatches it after the second death as a new
 // conversation — under workflow contract 4 (design #483 §7) that is the
@@ -115,7 +115,7 @@ func w21Test2InfraAttemptHashes(t *testing.T, capDir, step string) []string {
 // third entry) — THEN the previous-attempt reference keeps the transcript
 // path but orders the new conversation to continue in place, AND both
 // live failures archived the capsule tree hash.
-func TestW21SecondFailureUnchangedTreeContinuesInPlace(t *testing.T) {
+func TestSecondFailureUnchangedTreeContinuesInPlace(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w079Yaml(t, ws, "steps:\n  e2e:\n    fix: { models: [pi:w21-a, pi:w21-b, pi:w21-c] }\n")
@@ -152,11 +152,11 @@ func TestW21SecondFailureUnchangedTreeContinuesInPlace(t *testing.T) {
 	w21AssertContinueInPlace(t, w21Prompt(t, capDir, 3))
 }
 
-// TestW21CandidateSwitchUnchangedTreeContinuesInPlace: GIVEN a step whose
+// TestCandidateSwitchUnchangedTreeContinuesInPlace: GIVEN a step whose
 // first candidate dies model-class and the driver switches to the next
 // candidate in a new conversation without touching the tree, WHEN that
 // fresh dispatch is assembled, THEN it takes the fast path.
-func TestW21CandidateSwitchUnchangedTreeContinuesInPlace(t *testing.T) {
+func TestCandidateSwitchUnchangedTreeContinuesInPlace(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w079Yaml(t, ws, "steps:\n  e2e:\n    fix: { models: [pi:w21-a, pi:w21-b] }\n")
@@ -177,11 +177,11 @@ func TestW21CandidateSwitchUnchangedTreeContinuesInPlace(t *testing.T) {
 	w21AssertContinueInPlace(t, w21Prompt(t, capDir, 2))
 }
 
-// TestW21DaemonRestartRecoveryArchivesTreeHash: GIVEN a step in flight
+// TestDaemonRestartRecoveryArchivesTreeHash: GIVEN a step in flight
 // when the daemon is SIGKILLed, WHEN the restarted daemon archives the
 // interrupted dispatch as a recovery attempt, THEN that attempt carries
 // the capsule tree hash exactly as a live failure archive does.
-func TestW21DaemonRestartRecoveryArchivesTreeHash(t *testing.T) {
+func TestDaemonRestartRecoveryArchivesTreeHash(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w33Yaml(t, ws, "steps:\n  e2e:\n    fix: { models: [pi:w21-a] }\n")

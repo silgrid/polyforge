@@ -175,12 +175,12 @@ func w22ConfigWithDaemon(t *testing.T, dir, maxJobs string, ws []w113WS) string 
 // Scenario 1 — the reload class per key.
 // ---------------------------------------------------------------------------
 
-// TestW22ConfigListCarriesReloadClass pins the spec's "Class per key": every
+// TestConfigListCarriesReloadClass pins the spec's "Class per key": every
 // item carries the class the one class table holds (the table the loader and
 // the reload path use), the workspace section is next-claim, the existing
 // value/source/set/section fields are unchanged, and the same read carries the
 // file hash the CAS scenarios need.
-func TestW22ConfigListCarriesReloadClass(t *testing.T) {
+func TestConfigListCarriesReloadClass(t *testing.T) {
 	ws := t.TempDir()
 	home := t.TempDir()
 	cfg := w22WriteFile(t, filepath.Join(home, "cli.toml"),
@@ -246,11 +246,11 @@ func TestW22ConfigListCarriesReloadClass(t *testing.T) {
 // Scenario 2 — the validator's constraints in machine-readable form.
 // ---------------------------------------------------------------------------
 
-// TestW22KeySchemaComesFromTheValidator pins the spec's "Constraints come from
+// TestKeySchemaComesFromTheValidator pins the spec's "Constraints come from
 // the validator": every writable key reports its value kind plus exactly the
 // range/enum the existing validator enforces, and nothing it does not — above
 // all no `language` enum.
-func TestW22KeySchemaComesFromTheValidator(t *testing.T) {
+func TestKeySchemaComesFromTheValidator(t *testing.T) {
 	ws := t.TempDir()
 	home := t.TempDir()
 	cfg := w22ConfigWithDaemon(t, home, "5", []w113WS{{key: ws, projects: []string{"e2e"}}})
@@ -303,11 +303,11 @@ func TestW22KeySchemaComesFromTheValidator(t *testing.T) {
 // Scenario 3 — a stale expected hash is refused, the file keeps the hand edit.
 // ---------------------------------------------------------------------------
 
-// TestW22StaleHashRefusedWithKeyDiff pins the spec's "Concurrent hand edit": a
+// TestStaleHashRefusedWithKeyDiff pins the spec's "Concurrent hand edit": a
 // write carrying the hash the caller read, after a terminal edit, is refused
 // without touching the file, and the refusal carries a key-level difference
 // between the caller's expected state and the file's current state.
-func TestW22StaleHashRefusedWithKeyDiff(t *testing.T) {
+func TestStaleHashRefusedWithKeyDiff(t *testing.T) {
 	ws := t.TempDir()
 	home := t.TempDir()
 	cfg := w22ConfigWithDaemon(t, home, "5", []w113WS{{key: ws, projects: []string{"e2e"}}})
@@ -344,10 +344,10 @@ func TestW22StaleHashRefusedWithKeyDiff(t *testing.T) {
 // Scenario 5 — the comparison happens inside the writer's lock.
 // ---------------------------------------------------------------------------
 
-// TestW22FirstWriterWinsInsideTheLock pins the spec's "Comparison inside the
+// TestFirstWriterWinsInsideTheLock pins the spec's "Comparison inside the
 // lock": two writers carrying the same expected hash — the first wins and the
 // second is refused, so a caller cannot win by arriving a moment later.
-func TestW22FirstWriterWinsInsideTheLock(t *testing.T) {
+func TestFirstWriterWinsInsideTheLock(t *testing.T) {
 	ws := t.TempDir()
 	home := t.TempDir()
 	cfg := w22ConfigWithDaemon(t, home, "5", []w113WS{{key: ws, projects: []string{"e2e"}}})
@@ -398,11 +398,11 @@ func TestW22FirstWriterWinsInsideTheLock(t *testing.T) {
 // Scenario 7 — the validated, byte-preserving summarize write.
 // ---------------------------------------------------------------------------
 
-// TestW22WorkspaceSummarizeWritePinned (dev.30 D4): the summarize keys are
+// TestWorkspaceSummarizeWritePinned: the summarize keys are
 // gone — a write of one is refused as an unknown key with the file
 // byte-identical, the file's existing [summarize] table still loads, and the
 // read carries no summarize item.
-func TestW22WorkspaceSummarizeWritePinned(t *testing.T) {
+func TestWorkspaceSummarizeWritePinned(t *testing.T) {
 	ws := t.TempDir()
 	home := t.TempDir()
 	cfg := w22WriteFile(t, filepath.Join(home, "cli.toml"),
@@ -439,11 +439,11 @@ func TestW22WorkspaceSummarizeWritePinned(t *testing.T) {
 // Scenario 9 — the daemon's loaded cap beside the file value.
 // ---------------------------------------------------------------------------
 
-// TestW22DaemonMaxConfiguredFact pins the read-only status fact the panel's
+// TestDaemonMaxConfiguredFact pins the read-only status fact the panel's
 // stale-reason column needs: `queue.max_configured` is the daemon's last
 // applied cap, so a temporary `pf ops max` override is distinguishable from a
 // file value the daemon has not reloaded, and a reload moves both.
-func TestW22DaemonMaxConfiguredFact(t *testing.T) {
+func TestDaemonMaxConfiguredFact(t *testing.T) {
 	ws := t.TempDir()
 	cfg := w22ConfigWithDaemon(t, t.TempDir(), "6", []w113WS{{key: ws, projects: []string{"e2e"}}})
 	d := w113NewDaemon(t, nil, w113DOptConfig(cfg))

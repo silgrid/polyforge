@@ -46,13 +46,13 @@ import (
 	"time"
 )
 
-// TestW211GateFailStraightToTerminalLandsFinalStateOnChain is the
+// TestGateFailStraightToTerminalLandsFinalStateOnChain is the
 // mechanical repro: the exact reported shape (a gate FAIL straight to
 // terminal, a single final dispatch with no mid-step state change),
 // asserted against the goal's contract. It passes on base 2a879f0d. It
 // is a regression bar for the terminal-push path, not a repro of
 // #211's cause (see the file header).
-func TestW211GateFailStraightToTerminalLandsFinalStateOnChain(t *testing.T) {
+func TestGateFailStraightToTerminalLandsFinalStateOnChain(t *testing.T) {
 	inst := newV1Install(t)
 
 	// A release-bundle work item: the bundle's first step (release) is
@@ -131,14 +131,14 @@ func TestW211GateFailStraightToTerminalLandsFinalStateOnChain(t *testing.T) {
 	}
 }
 
-// TestW211FinalGateFailAfterStepDoneLandsFinalStateOnChain is the
+// TestFinalGateFailAfterStepDoneLandsFinalStateOnChain is the
 // claim's full contrast shape: earlier steps DID complete (so the last
 // step_done's push covers their state), then the FINAL gate FAILs
 // straight to terminal after one long dispatch with no mid-step state
 // change — the terminal-carrying version is the only write after the
 // last step_done's push. Asserted against the same contract: the chain
 // carries the terminal version and the verdict.
-func TestW211FinalGateFailAfterStepDoneLandsFinalStateOnChain(t *testing.T) {
+func TestFinalGateFailAfterStepDoneLandsFinalStateOnChain(t *testing.T) {
 	// a task repo: the release lane's steps run their commands in the
 	// owner repo (workflow contract v2 change 9: no notary), so the
 	// capsule carries one

@@ -1,6 +1,7 @@
 import { claudeDispatch, launchEnvironment, openClaude } from '../driver.ts';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { journalStep } from '../runtime/proc/reap.ts';
 import { attachClaude } from '../frame/index.ts';
 import { ClaudeContextUsage, claudeReportedModel } from '../parse/index.ts';
 import { claudeCommands, label, sessionCommands, usageStats } from '../../../contract/src/index.ts';
@@ -266,7 +267,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   const resume = (await claudeTranscript(input.id))?.size ? input.id : undefined;
   if (input.resumeAt !== undefined && !resume) throw new Error('A truncating resume needs a Claude transcript');
   if (!native) input.authorizePermissionApplication?.();
-  // Native stderr can contain provider diagnostics or credentials. Report only exit status.
+  // Step stderr is for classification only; never expose it to pages.
   // Owner ruling: a session without a profile runs with full native permissions (no per-command
   // confirmation), like Pi's native default; the profiles stay opt-in restrictions. Claude refuses
   // bypassPermissions as root outside a declared sandbox: a host that runs as root has IS_SANDBOX=1 in its station
@@ -282,7 +283,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     resume ? '--resume' : '--session-id', resume ?? input.id,
     ...(input.resumeAt !== undefined ? ['--resume-session-at', input.resumeAt] : []),
   ] };
-  const child = openClaude(launch.command, launch.args, cwd, env);
+  const child = openClaude(launch.command, launch.args, cwd, env, false, !!input.dispatch);
   // The shared frames (packages/session/src/frame) read stdout in bounded lines, each decoded by decodeClaude, write stdin
   // and report the exit once stdout caught up; the session's own protocol (turns, steers, approvals, the host's control
   // requests) stays here, read at each record's place in the stream.
@@ -296,7 +297,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     maxLineBytes: maxFrame,
     log: text => console.warn(`[claude] ${text}`),
     onOverlong: () => { if (!closing) fail(new Error('Claude frame exceeded workstation read limit')); },
-    onExit: () => exitReported(),
+    onExit: info => exitReported(info.stderrTail),
   });
 
   let started = false;
@@ -455,8 +456,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     // Give Claude a chance to flush its transcript before terminating its process group.
     stopTimer = setTimeout(() => {
       signal('SIGTERM');
-      killTimer = setTimeout(() => signal('SIGKILL'), 1000).unref();
-    }, 2000).unref();
+      killTimer = setTimeout(() => signal('SIGKILL'), 1000);
+    }, 2000);
   }
 
   function fail(error: unknown): void {
@@ -1275,7 +1276,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   child.stdout.on('error', fail);
   child.once('error', error => { failure ??= error; });
   // The frames report the exit once stdout caught up (every record of the dead process went through frame()).
-  function exitReported(): void {
+  function exitReported(diagnostic: string): void {
     const { code, signal } = exitStatus ?? { code: null, signal: null };
     exited = true;
     clearTimeout(stopTimer);
@@ -1290,9 +1291,13 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     if (!closing) flushReply();
     tools.clear();
     for (const approval of approvals.values()) drop(approval);
-    if (started) input.onExit(error);
+    if (started) input.onExit(error, input.dispatch ? diagnostic : undefined);
   }
   await once(child, 'spawn');
+  if (input.dispatch?.capsuleDir && child.pid) {
+    try { await journalStep(input.dispatch.capsuleDir, child.pid); }
+    catch (error) { close(); await frames.exited; throw error; }
+  }
   // A soft point (按需确认, 防误操作, …) takes effect once Claude echoes the mode it was launched in; its rules are not
   // echoed (the page says Claude enforces what was sent), the tools a deny removed are checked in each init frame.
   if (!native) {
@@ -1452,7 +1457,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
         behavior: 'allow', updatedInput: { ...approval.input, answers: Object.fromEntries(approval.answers) }, decisionClassification: 'user_temporary',
       });
     },
-    close,
+    async close() { close(); await frames.exited; },
   };
 }
 
