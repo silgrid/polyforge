@@ -11,7 +11,8 @@
 //     (all keys are its fields, all its required fields present) is decoded
 //     into that type and re-encoded from the type: field order from its
 //     descriptor, omitempty/zero values, nested types. A node counts as
-//     verified when one fitting type reproduces it exactly.
+//     verified when one fitting type reproduces it exactly. Where the CLI
+//     producer is known, its own descriptor must be the one that matches.
 //
 // The recordings were normalized after the fact (internal/polyforge/cli/
 // record_test.go): "<now>", "<repo>", "<tmp>"… were spliced into Go's bytes
@@ -25,7 +26,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { OrderedObject, api, cli, compact, decode, go, marshal, marshalIndent, parseOrdered, protocol, type GoField, type GoType } from '../src/contract/index.ts';
+import { OrderedObject, api, cli, compact, decode, go, marshal, marshalIndent, parseOrdered, protocol, type GoType } from '../src/contract/index.ts';
 import { repoRoot } from '../scripts/gen-contract.ts';
 
 const golden = join(repoRoot, 'conformance', 'golden');
@@ -59,6 +60,7 @@ interface Doc {
   id: string;
   kind: 'stdout' | 'envelope' | 'notice' | 'request';
   origin: 'cli' | 'fake-passthrough' | 'workflows';
+  producer?: StructInfo;
   text: string;
 }
 
@@ -70,7 +72,8 @@ function collect(): Doc[] {
     for (const ev of evs) {
       if (ev.kind !== 'run') {
         const body = (ev.body as string).trim();
-        if (body.startsWith('{') || body.startsWith('[')) docs.push({ id: `cli-unit/${f}#${ev.seq}`, kind: 'request', origin: 'cli', text: ev.body });
+        const producer = ev.kind === 'daemon' && ev.method === 'POST' && ev.path === '/msg/send' ? mailbox : undefined;
+        if (body.startsWith('{') || body.startsWith('[')) docs.push({ id: `cli-unit/${f}#${ev.seq}`, kind: 'request', origin: 'cli', text: ev.body, producer });
         continue;
       }
       if (!ev.argv.includes('--json') && !ev.argv.includes('-json')) continue;
@@ -78,7 +81,8 @@ function collect(): Doc[] {
       if (ev.stdout) {
         const text = ev.stdout.endsWith('\n') ? ev.stdout.slice(0, -1) : ev.stdout;
         const responses = evs.filter((e: any) => e.kind !== 'run' && e.run === ev.run && e.test === ev.test).map((e: any) => (e.response as string).replace(/\n$/, ''));
-        docs.push({ id, kind: 'stdout', origin: responses.includes(text) ? 'fake-passthrough' : 'cli', text });
+        const producer = ev.argv.some((arg: string, i: number) => arg === 'workflows' && ev.argv[i + 1] === 'show') ? showPin : undefined;
+        docs.push({ id, kind: 'stdout', origin: responses.includes(text) ? 'fake-passthrough' : 'cli', text, producer });
       }
       const last = (ev.stderr as string).trimEnd().split('\n').pop() ?? '';
       // the last stderr line under --json: the refusal envelope (api.Error),
@@ -110,14 +114,37 @@ interface StructInfo {
   required: string[];
 }
 
+function structInfo(type: GoType, name = type.name!): StructInfo {
+  const fields = type.fields!();
+  return { name, type, names: new Set(fields.map((f) => f.name)), required: fields.filter((f) => !f.omitempty).map((f) => f.name) };
+}
+
+// Station requests have sorted keys; the hub's api.SendMessage uses struct order.
+const mailbox = structInfo(go.struct('cli.MailboxSend', () => [
+  go.field('options', go.slice(go.struct('cli.MailboxOption', () => [
+    go.field('id', go.string), go.field('label', go.string),
+  ])), 'omitempty'),
+  go.field('project', go.string, 'omitempty'),
+  go.field('ref', go.ptr(go.struct('cli.MailboxRef', () => [go.field('wi', go.string)])), 'omitempty'),
+  go.field('text', go.string),
+  go.field('to', go.string),
+]));
+
+// Workflows show emits the lane service's pin, including workspace version zero.
+const showPin = structInfo(go.struct('cli.ShowPin', () => [
+  go.field('name', go.string),
+  go.field('source', go.string),
+  go.field('version', go.int),
+  go.field('hash', go.string),
+]));
+
 function structTypes(): StructInfo[] {
   const out: StructInfo[] = [];
   for (const [mod, ns] of [['api', api], ['cli', cli], ['protocol', protocol]] as const) {
     for (const [name, v] of Object.entries(ns)) {
       const t = v as GoType;
       if (typeof t !== 'object' || t === null || t.kind !== 'struct') continue;
-      const fields = t.fields!() as readonly GoField[];
-      out.push({ name: `${mod}.${name}`, type: t, names: new Set(fields.map((f) => f.name)), required: fields.filter((f) => !f.omitempty).map((f) => f.name) });
+      out.push(structInfo(t, `${mod}.${name}`));
     }
   }
   return out;
@@ -164,6 +191,9 @@ test('every recorded --json document re-encodes byte-identically (untyped), and 
       untypedFail.push({ id: d.id, origin: d.origin, kind: d.kind, why: `differs at byte ${at}: recorded ${JSON.stringify(d.text.slice(at, at + 40))} vs ${JSON.stringify(out.slice(at, at + 40))}` });
     }
 
+    const target = d.producer === showPin && value instanceof OrderedObject ? value.get('pin') : value;
+    if (d.producer) assert.ok(target instanceof OrderedObject, `${d.id}: missing ${d.producer.name}`);
+
     // typed: walk the object nodes
     const visit = (node: unknown, isRoot: boolean): void => {
       if (Array.isArray(node)) {
@@ -172,9 +202,11 @@ test('every recorded --json document re-encodes byte-identically (untyped), and 
       }
       if (!(node instanceof OrderedObject)) return;
       const keys = node.keys();
-      if (keys.length >= 2 || (isRoot && d.kind === 'envelope')) {
-        const fits = types.filter((ty) => keys.every((k) => ty.names.has(k)) && ty.required.every((r) => keys.includes(r)));
-        if (fits.length > 0) {
+      const expected = node === target ? d.producer : undefined;
+      if (expected || keys.length >= 2 || (isRoot && d.kind === 'envelope')) {
+        const candidates = expected ? [expected, ...types] : types;
+        const fits = candidates.filter((ty) => keys.every((k) => ty.names.has(k)) && ty.required.every((r) => keys.includes(r)));
+        if (expected || fits.length > 0) {
           nodes++;
           const text = marshal(go.any, node);
           const hit = fits.find((ty) => {
@@ -184,6 +216,7 @@ test('every recorded --json document re-encodes byte-identically (untyped), and 
               return false;
             }
           });
+          if (expected) assert.equal(hit, expected, `${d.id}: must round-trip as ${expected.name}`);
           if (hit) {
             verified++;
             typedByType[hit.name] = (typedByType[hit.name] ?? 0) + 1;
@@ -220,7 +253,10 @@ test('every recorded --json document re-encodes byte-identically (untyped), and 
   assert.equal(notices.length, 2);
   for (const d of notices) assert.equal(marshal(analysisNotice, decode(analysisNotice, d.text)), d.text, d.id);
   // typed coverage may only grow (raise the floor with the recordings)
-  assert.ok(verified >= TYPED_FLOOR, `typed nodes verified ${verified} < floor ${TYPED_FLOOR}`);
+  assert.ok(typedByType[mailbox.name] >= 10, 'all mailbox send requests');
+  assert.ok(typedByType[showPin.name] >= 9, 'all workflows show pins');
+  const schemaVerified = verified - typedByType[mailbox.name] - typedByType[showPin.name];
+  assert.ok(schemaVerified >= TYPED_FLOOR, `typed schema nodes verified ${schemaVerified} < floor ${TYPED_FLOOR}`);
   const unexplained = fitButMismatch.filter((f) => !TYPED_MISS_EXPLAINED.has(`${f.id} {${f.keys}}`));
   assert.deepEqual(unexplained, [], 'a node fitting a schema type must re-encode from it, or be listed with its reason');
   assert.ok(notGo.length <= NOT_GO_CEILING, `${notGo.length} documents are not Go output (ceiling ${NOT_GO_CEILING})`);
