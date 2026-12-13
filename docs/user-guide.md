@@ -164,10 +164,10 @@ decided again when it finishes. When the create says 未安排分析 (no daemon
 reachable), the session runs it instead with its own sub-agents: a
 read-only pass over the ticket and the code it touches, its report written in with
 `pf file edit demo#7 --content @login-timeout.md` — or the owner explicitly
-waives it with one dated line 「免分析」 in that section. On a lane that
-requires acceptance, `pf submit` refuses a ticket without it
-(`--allow-no-analysis` bypasses, on the owner's say-so). Then submit and
-watch:
+waives it with one dated line 「免分析」 in that section. On the owner's
+instruction, `--allow-no-analysis` skips the CLI's analysis precheck, not
+the acceptance check. The station still checks the ticket before claim.
+Then submit and watch:
 
 ```
 pf submit demo#7
@@ -183,8 +183,10 @@ The butler follows the frozen develop lane:
   runs the light verification plan on that head. The step agent runs the commands; the
   butler checks what ran and how it ended.
 - **Publish** opens or updates a PR. **Merge** lands only the verified head.
-  If the base moved, sync and verify again. In human mode the tool waits
-  for a person's merge. If merge is skipped the result is `published`.
+  If the base moved, sync and verify again. In human mode choose **Create
+  a merge commit**; the tool waits and checks the result. If merge is
+  skipped the result is `published`, not a landing. Answering a question
+  does not change the merge policy frozen when the item was claimed.
   **Wrap** records the outcome and follow-ups.
 
 For a small documentation change on a declared path, [micro](../workflows/micro/LANE.md)

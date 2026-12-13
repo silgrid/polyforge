@@ -162,8 +162,12 @@ tarball fails its asset-set check). Before
 anything is built, `release.sh` checks the lane format in
 `packages/contract/src/lane.ts` against the previous release. Pending
 incompatible changes are sections in `packages/contract/lane-pending.md`.
-They block release at the old `LANE_FORMAT`; a bump must advance exactly
-one and clear the list. If the previous release has no such declaration,
+They block release at the old `LANE_FORMAT`. In one change, advance the
+format by one, update every factory lane's `format`, and clear the entries
+but keep the explanation. Write an [upgrade fragment](../contributing.md#upgrade-notes-fragments)
+covering each incompatibility and how to drain affected work before the
+switch. Release preparation appends it to `docs/upgrade.md`.
+If the previous release has no such declaration,
 start at format 1 with an empty list. The [workflow contract](workflow-contract.md)
 describes the current shape. The release
 publishes no `pf` binary (since dev.29; the v0.2.x releases published a

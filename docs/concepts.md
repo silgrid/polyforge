@@ -241,14 +241,17 @@ When the plan or handoff declares `owner-review:`, show the artifacts and PR
 and wait for the owner's confirmation before merge. There are three outcomes
 to distinguish:
 
-- Automatic merge lands the verified head. In a merge-commit-only project,
-  only a merge commit lands a change.
-- With `step.merge.by = "human"`, a person merges the PR. Use a merge
-  commit rather than **Rebase and merge** or **Squash and merge** where
-  history must preserve those heads. Confirmed human merges enter the
-  batch like the lane's own merges do.
-- With `step.merge.skip = true`, wrap reports `published`; an unmerged PR
-  does not enter the integration batch.
+- Automatic merge lands the verified head and enters the next integration
+  batch. Publishing the PR alone is not enough: only a merge commit lands a change.
+- With `step.merge.by = "human"`, the tool waits for a person. Choose
+  **Create a merge commit**. **Rebase and merge** and **Squash and merge**
+  fail the check for the verified head as the second parent. Confirmed
+  human merges enter the batch like the lane's own merges do.
+- With `step.merge.skip = true`, the butler goes from publish to wrap and
+  reports `published`. The open PR does not enter the integration batch.
+
+The project chooses the route before the first claim. A re-claim or
+`pf answer` keeps the frozen choice. See [merge policy](reference/workflow-contract.md#merge-policy).
 
 ### The integration lane
 

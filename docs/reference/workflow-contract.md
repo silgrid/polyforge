@@ -192,10 +192,36 @@ read them. Cancellation requires owner consent.
 
 `pf run sync` takes the landing lock; after a conflict use the brief and
 `--continue`. `pf run publish` pushes forward and opens or updates the PR.
-Before `pf run merge`, check the verified heads again. On `base-moved`,
-sync and verify again. Merge or parking releases the lock. For human merge
-wait for the person's merge and verify it; skipping merge leaves the work
-published. `pf run wrap` records close-out attributes and follow-ups.
+
+### Merge policy
+
+A project setting such as `step.merge.skip = true` is frozen on first claim.
+Neither a re-claim nor `pf answer` changes that set. Editing the project
+settings affects future claims, not an existing run. `skip` and `by` are
+mutually exclusive on the same step. A ticket override cannot turn a
+project skip off or change a tool step's merge mode.
+
+After publish, the butler reads the frozen settings with `pf run show`.
+Record the route and its evidence with `pf run decide` on the work item.
+For `develop`, distinguish these cases:
+
+- **Automatic** (neither option set): recheck verification, then call
+  `pf run merge <wi> --heads @file` with the verified head for each repo.
+  If the tool returns `base-moved`, sync and verify again.
+- **Human** (`step.merge.by = "human"`): the same tool returns `waiting`
+  while the PR is open. It does not merge on the person's behalf. Use
+  **Create a merge commit**. The verified head must be the second parent
+  of a merge commit in the target branch's history. **Rebase and merge**
+  and **Squash and merge** do not qualify. If the PR closes without a
+  merge or the contents differ, ask the owner.
+- **Skip** (`step.merge.skip = true`): go from publish to wrap without
+  calling merge. Record `published`, not `landed`. An open PR does not
+  enter an integration batch.
+
+For either merge route, check `merged` and the returned `commit` for each
+changed repository before reporting a landing. Confirmed landings enter
+the next integration batch. Merge or parking releases the landing lock.
+`pf run wrap` records close-out attributes and follow-ups.
 
 ## User lanes
 

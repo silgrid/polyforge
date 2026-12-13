@@ -93,9 +93,13 @@ and inspect its handoffs, evidence, decisions and final artifact.
   The server landing lease protects sync through merge. It belongs to the
   tools, not a `landing_lock` header setting. If the target moves, sync
   again and verify the resulting heads before merging.
-- For a human merge use `step.merge.by = "human"` in the project's
-  settings. For a publish-only result set `step.merge.skip = true`;
-  wrap records `published`, not a landing. Neither changes the lane file.
+- `develop` merges automatically by default. For a human merge use
+  `step.merge.by = "human"` in the project's settings. Wait for a verified
+  merge commit; both routes feed the next integration batch. For a
+  publish-only result set `step.merge.skip = true` instead: go directly
+  from publish to wrap and record `published`, not a landing. The choice
+  is frozen at first claim, not written into the lane file. See the
+  [merge policy](reference/workflow-contract.md#merge-policy).
 - `branch: epic/{seq}` sets the target for children. For an owner-confirmed
   split the routing skill's file verb holds the original out of the ready queue,
   moves it with `pf file edit --bundle epic` and files the children
