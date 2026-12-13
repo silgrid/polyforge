@@ -1,11 +1,11 @@
 import { execFile } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { type api, type cli } from '@polyforge/contract/host';
 import type { LaneHeader } from '@polyforge/contract';
 import { AnalysisFace, Guard, candidatePicks, contentFactsOf, newTaskManager, productionSteps, pullRequests,
-  runTools, type Run, type Snapshot } from '@polyforge/execution';
+  runTools, type Run, type Snapshot, type ToolPrincipal } from '@polyforge/execution';
 import { pendingwrites } from '@polyforge/hub';
 import { drainRefusal, type HubEngine, type HostServices } from '@polyforge/hub/host';
 import { type TokenRegistry } from '@polyforge/identity';
@@ -31,6 +31,17 @@ export function ownerPaused(guard: Guard, run: Run) {
   if (run.status !== 'needs_owner') return false;
   const change = guard.ledger(run.wi).findLast(entry => entry.change.kind === 'decision')?.change;
   return change?.kind === 'decision' && change.action === 'park' && change.why === 'owner 暂停';
+}
+// An untyped wait keeps the session: the butler can send its question before or after deciding.
+function parkNote(guard: Guard, run: Run) {
+  const entries = guard.ledger(run.wi).filter(e => e.change.kind !== 'run.settings');
+  const decision = entries.at(-1)?.change;
+  if (decision?.kind !== 'decision' || decision.action !== 'park') return;
+  if (/^(env|question|human-gate|approval|engine): /.test(decision.why)) return `parked:${decision.why}`;
+  const end = entries.at(-2)?.change;
+  if (end?.kind === 'step.ended' && (end.cause === 'exit_other' || end.cause === 'ended_without_result')) {
+    return `parked:engine: ${decision.why}`;
+  }
 }
 export type Connection = ReturnType<typeof connect>;
 export function connect(c: HubEngine, station: StationServices, tokens: TokenRegistry, taskSlots: TaskSlots,
@@ -157,8 +168,12 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
         .catch(error => log(`Current step of ${run.wi}: ${errorText(error)}`));
     } else if (run.status === 'needs_owner') {
       const clean = ownerPaused(guard, run);
+      const note = !clean && parkNote(guard, run);
       if (!clean && !c.plan().projects().includes(run.lane.project)) {
         await client.sessionEnd(run.wi, { session_id: id, status: 'parked', note: unmapped(run.lane.project) });
+      } else if (note && !(await mailbox.questions({ hub, project: run.lane.project }, run.wi)).length) {
+        await client.sessionEnd(run.wi, { session_id: id, status: 'parked', note });
+        claims.forget(run.wi);
       } else if (!clean || (await client.sessionVerify(run.wi, id)).status !== 'paused') {
         await client.sessionEnd(run.wi, { session_id: id, status: 'paused', clean_pause: clean });
       }
@@ -186,7 +201,11 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
       if (missing.length) log(`daemon: claim ${wi}: no local clone under .repo/ for repo(s) ${missing.join(', ')} — the claim clones fresh`);
       return claim;
     },
-    progress, cancel: async wi => { await client.cancelWorkItem(wi); },
+    progress, async cancel(wi) {
+      await client.cancelWorkItem(wi);
+      // Cancel already revoked the session. The guard's fail decision is local.
+      claims.forget(wi);
+    },
     stepServices: productionSteps({ root, guard, hub: client, apiKey: () => c.core.effectiveKey, message: (id, project) => mailbox.message({ hub, project }, id), envDeploy }),
     questions: wi => mailbox.questions({ hub, project: guard.get(wi).lane.project }, wi),
     dispatch(wi, step, round) {
@@ -212,6 +231,15 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     forge: pullRequests({ run: async (repo, cmd, args) => (await exec(cmd, args, { cwd: repo.dir })).stdout.trim(),
       record: async input => { bus.publish(`wi/${hub}/${guard.get(input.wi).lane.project}`, 'landings.changed', { wi: input.wi }); } }),
   });
+  async function reclaim(wi: string, principal: ToolPrincipal, signal: AbortSignal) {
+    if ((await client.getWorkItem(wi)).status !== 'ready') throw new PfError('DAEMON-409', 'The parked work item is not ready');
+    // Keep the sealed scene apart: start must check out the hub ledger and task refs, not reuse claim.json.
+    await guard.discard(wi, () => {
+      const dir = join(root, wi);
+      renameSync(dir, `${dir}.quarantined.${Date.now()}`);
+    });
+    await tools.call(principal, '/run/start', { wi }, signal);
+  }
   const projects = projectDrivers(c, station, guard, tokens, root, lanes, settings);
   async function catalogue() {
     for (const project of c.plan().projects()) {
@@ -291,7 +319,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     await Promise.all([analysis.close(), guard.close(), queries]);
   }
   function activityRows() {
-    return guard.list().filter(run => active(run) || run.status === 'needs_owner').map(run => {
+    return guard.list().filter(run => active(run) || (run.status === 'needs_owner' && claims.sessionID(run.wi))).map(run => {
       const session = run.session ? sessions.store.sessions.get(run.session) : undefined;
       const model = session?.requested?.model;
       const started = run.session && guard.ledger(run.wi).findLast(({ change }) =>
@@ -301,7 +329,9 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     });
   }
   function statusJobs(): cli.StatusJob[] {
-    return [...activityRows().map(job => {
+    // A butler waiting on a reply retains its session, not an execution job.
+    const jobs = activityRows().filter(job => job.state !== 'paused' || ownerPaused(guard, guard.get(job.wi)));
+    return [...jobs.map(job => {
       const id = guard.get(job.wi).session;
       const progress = id && sessions.progress(id);
       return { work_item_id: job.wi, status: job.state, candidate: job.model,
@@ -319,7 +349,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
   }
   return { root, client, hub, guard, tools, manual, projects, claims, tasks, analysis, held, activityRows, statusJobs, verify,
     lanes, recover, reconcile, stop, catalogue, workspace, machine, settings,
-    admission, mayAttach, submit, released: checks.released,
+    admission, mayAttach, submit, reclaim, released: checks.released,
     turnLimits() {
       const { silenceWindowMs, toolWindowMs, modelErrorGraceMs } = cfg.supervision;
       // The guard owns the lane budget, which can exceed the host timeout.
