@@ -1,3 +1,5 @@
+import { type Principal } from '@polyforge/contract';
+import { PfError } from '@polyforge/kernel';
 // The host page's 调试 panel (README「调试快照」; shape in @polyforge/contract debug.ts):
 // GET /api/workstation/debug[?stream=<the page's stream id>] answers what this host holds in memory now — its event
 // streams, terminals, session hosts and what holds off maintenance — as states, counts and times. Built in one
@@ -6,15 +8,11 @@
 // it reads changes (README lists each guarantee and debug-snapshot.test.ts checks them). A reader that throws leaves its
 // part empty and the rest is answered; nothing is logged (a panel reads every 2 s). Reach: the host login only — a step
 // or task agent's process has none.
-import type { IncomingMessage, ServerResponse } from 'node:http';
 import { debugSessionRowsMax, debugSnapshotVersion } from '../../contract/src/index.ts';
-import type { DebugHolds, DebugSessionRow, DebugSnapshot } from '../../contract/src/index.ts';
-import { heartbeatMs, maxBufferedBytes, maxStreams } from '../../../apps/station/src/event-stream.ts';
-import type { StreamsDebug } from '../../../apps/station/src/event-stream.ts';
-import { HttpError, json } from '../../../apps/station/src/http.ts';
-import { maxWorkspaceShells } from '../../files/src/workspace-shell.ts';
+import type { DebugStreams, DebugHolds, DebugSessionRow, DebugSnapshot } from '../../contract/src/index.ts';
 
-export const debugPath = '/api/workstation/debug';
+type DebugLimits = Pick<DebugStreams, 'max' | 'heartbeatMs' | 'maxQueuedBytes'> & { maxTerminals: number };
+type StreamsDebug = Omit<DebugStreams, keyof DebugLimits> & { watched: string[] };
 const streamId = /^[a-f0-9-]{36}$/;
 
 /** What the snapshot reads, each synchronously and without changing what it reads (station.ts wires them). */
@@ -40,7 +38,7 @@ const busyRow = (row: DebugSessionRow) => row.turn !== 'idle' || row.awaitingInp
  * The snapshot for `token`'s page whose stream is `self`. Rows: the sessions `self` watches first, then those running or
  * asking, then by their last event, newest first; at most debugSessionRowsMax, the others counted.
  */
-export function debugSnapshot(sources: DebugSources, token: string, self: string | undefined): DebugSnapshot {
+export function debugSnapshot(sources: DebugSources, token: string, self: string | undefined, limits: DebugLimits): DebugSnapshot {
   const streams = attempt(() => sources.streams(token, self), { total: 0, others: 0, opened: 0, refused: 0, cut: 0, mine: [], watched: [] });
   const terminals = attempt(() => sources.terminals(), { running: 0, detached: 0 });
   const holds = attempt(() => sources.holds(), undefined);
@@ -54,12 +52,12 @@ export function debugSnapshot(sources: DebugSources, token: string, self: string
     service: { startedAt: sources.startedAt, maintenance: attempt(() => sources.maintenance(), false) },
     holds: holdsOf(holds),
     streams: {
-      max: maxStreams, heartbeatMs, maxQueuedBytes: maxBufferedBytes,
+      max: limits.max, heartbeatMs: limits.heartbeatMs, maxQueuedBytes: limits.maxQueuedBytes,
       total: streams.total, others: streams.others, opened: streams.opened, refused: streams.refused, cut: streams.cut,
       mine: streams.mine.map(({ self: own, openedAt, lastWriteAt, watches, terminals: shells, queuedBytes }) =>
         ({ self: own, openedAt, lastWriteAt, watches, terminals: shells, queuedBytes })),
     },
-    terminals: { running: terminals.running, detached: terminals.detached, max: maxWorkspaceShells },
+    terminals: { running: terminals.running, detached: terminals.detached, max: limits.maxTerminals },
     sessions: { rows: rows.slice(0, debugSessionRowsMax).map(debugRow), omitted: Math.max(0, rows.length - debugSessionRowsMax) },
   };
 }
@@ -89,19 +87,13 @@ function debugRow(row: DebugSessionRow): DebugSessionRow {
   };
 }
 
-/**
- * GET debugPath for a signed-in `token` (station.ts checked the login and the origin): only GET, and only an optional
- * `stream`, a stream id; `authorize` refuses a login that ended or a host that is closing. Answered as a read: no write
- * admission, so a maintenance lease does not hold it back.
- */
-export function handleDebug(req: IncomingMessage, res: ServerResponse, url: URL, token: string, sources: DebugSources,
-  authorize: (token: string) => void): void {
-  if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
-  const keys = [...url.searchParams.keys()];
-  const self = url.searchParams.get('stream');
+export function debug(_principal: Principal, { query, sources, token, limits }: {
+  query: URLSearchParams; sources: DebugSources; token: string; limits: DebugLimits;
+}, _signal: AbortSignal) {
+  const keys = [...query.keys()];
+  const self = query.get('stream');
   if (keys.some(key => key !== 'stream') || keys.length > 1 || (self !== null && !streamId.test(self))) {
-    throw new HttpError(400, 'The debug snapshot accepts only an optional stream identifier.');
+    throw new PfError('HTTP-400', 'The debug snapshot accepts only an optional stream identifier.');
   }
-  authorize(token);
-  json(res, 200, debugSnapshot(sources, token, self ?? undefined));
+  return debugSnapshot(sources, token, self ?? undefined, limits);
 }

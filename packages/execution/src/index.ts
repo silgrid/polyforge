@@ -1,4 +1,5 @@
 export * from './guard/index.ts';
+export * from './tools/index.ts';
 export * as capsule from './capsule/index.ts';
 export {
   acceptanceCriteria, acceptanceItems, acceptanceSection, hasAcceptance, isAcceptanceHeading,
@@ -11,3 +12,4 @@ export * from './workflow/rehearsal.ts';
 export * from './workflow/laneanalysis.ts';
 export { engineDownText } from './engine-state.ts';
 export { runView } from './run-view.ts';
+export * from './butler/index.ts';

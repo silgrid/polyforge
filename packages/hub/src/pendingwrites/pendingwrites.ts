@@ -29,6 +29,8 @@
 // hands off done, and drops the round's writes on any other status); no step
 // reaches it — a step only records writes, through the station.
 
+import { join } from 'node:path';
+import type { AihubClient } from '../aihub/index.ts';
 import type { GoRawJSON } from '../../../kernel/src/index.ts';
 import type { GoInt } from '../../../execution/src/capsule/index.ts';
 import {
@@ -104,7 +106,14 @@ export async function execute(
   opts: AppendOptions = {},
 ): Promise<Outcome[]> {
   const lines = await read(capsuleDir);
-  const ops = pendingOps(lines, step, round);
+  return pass(capsuleDir, step, round, lines, pendingOps(lines, step, round), opts,
+    sink && ((op, refs) => write(signal, sink, op, refs, step)));
+}
+
+async function pass(
+  capsuleDir: string, step: string, round: GoInt, lines: Line[], ops: Op[], opts: AppendOptions,
+  sink: ((op: Op, refs: Map<string, string>) => Promise<string>) | null,
+): Promise<Outcome[]> {
   const execs = executions(lines);
   const done = (op: Op) => execs.get(op.id ?? '')?.outcome === ExecDone;
   if (!sink) {
@@ -126,7 +135,7 @@ export async function execute(
     let werr: unknown;
     let failed = false;
     try {
-      ref = await write(signal, sink!, op, refs, step);
+      ref = await sink!(op, refs);
     } catch (err) {
       werr = err;
       failed = true;
@@ -152,6 +161,45 @@ export async function execute(
     out.push({ op: id, verb: op.verb, key: op.key ?? '', ref, replayed: false });
   }
   return out;
+}
+
+interface CommentWrite {
+  wi: string; ledgerSeq: number; step: string; round: number;
+  decision: { action: string; target?: string; why: string; evidence?: string[]; perOwner?: string };
+}
+
+/** Station only. The guard ledger is the pending list; no step can declare a decision. */
+export function decisionWrites(root: string, client: Pick<AihubClient, 'getWorkItemRaw' | 'addComment'>) {
+  const tails = new Map<string, Promise<void>>();
+  async function submit({ wi, ledgerSeq, step, round, decision }: CommentWrite) {
+    const dir = join(root, wi);
+    const key = `ledgerSeq=${ledgerSeq}`;
+    const op = { id: `decision:${ledgerSeq}`, verb: 'comment', key, target: wi };
+    await pass(dir, step, round, await read(dir), [op], {}, async () => {
+      // A lost POST response leaves no local exec line. Comments are append-only.
+      const raw = await client.getWorkItemRaw(wi);
+      if (!raw) throw new Error('Missing work item');
+      const { comments }: { comments: { body: string }[] } = JSON.parse(raw.toString());
+      const marker = `[${key}] `;
+      if (!comments.some(c => c.body.startsWith(marker))) {
+        const { action, target, why, evidence, perOwner } = decision;
+        const body = [
+          `${marker}${step}@${round} → ${action}${target ? ` ${target}` : ''}`, why,
+          evidence?.length && `证据：${evidence.join(', ')}`, perOwner && `用户消息：${perOwner}`,
+        ].filter(Boolean).join('\n\n');
+        await client.addComment(wi, { body });
+      }
+      return key;
+    });
+  }
+  return {
+    async enqueue(input: CommentWrite) {
+      const next = (tails.get(input.wi) ?? Promise.resolve()).catch(() => {}).then(() => submit(input));
+      tails.set(input.wi, next);
+      try { await next; }
+      finally { if (tails.get(input.wi) === next) tails.delete(input.wi); }
+    },
+  };
 }
 
 /**
