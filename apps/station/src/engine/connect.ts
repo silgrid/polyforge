@@ -23,6 +23,14 @@ import type { StationServices } from '../services.ts';
 
 const exec = promisify(execFile);
 const active = (run: Run) => run.status === 'active';
+const unmapped = (project: string) => `Project ${project} is not mapped on this machine`;
+
+// runTools.pause records a park; later settings edits must not hide the operator's decision.
+export function ownerPaused(guard: Guard, run: Run) {
+  if (run.status !== 'needs_owner') return false;
+  const change = guard.ledger(run.wi).findLast(entry => entry.change.kind === 'decision')?.change;
+  return change?.kind === 'decision' && change.action === 'park' && change.why === 'owner 暂停';
+}
 export type Connection = ReturnType<typeof connect>;
 export function connect(c: HubEngine, station: StationServices, tokens: TokenRegistry, taskSlots: TaskSlots,
   opts: EngineOptions, envDeploy: Parameters<typeof productionSteps>[0]['envDeploy']) {
@@ -126,6 +134,12 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     if (refusal) throw refusal;
     if (project && station.disabled(workspace(project))) throw new PfError('DAEMON-409', 'Workspace is disabled');
   }
+  async function mayAttach(wi: string) {
+    const id = claims.sessionID(wi);
+    if (!id) return false;
+    const holder = await client.sessionVerify(wi, id);
+    return holder.matches && holder.status === 'paused' && !holder.clean_pause;
+  }
   async function progress(run: Run) {
     const id = claims.sessionID(run.wi);
     if (!id) return;
@@ -136,11 +150,18 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
       }
       if (run.step) await client.writeAttrs(run.wi, { key: 'current_step', value: { step: run.step, machine, since: new Date().toISOString() } })
         .catch(error => log(`Current step of ${run.wi}: ${errorText(error)}`));
+    } else if (run.status === 'needs_owner') {
+      const clean = ownerPaused(guard, run);
+      if (!clean && !c.plan().projects().includes(run.lane.project)) {
+        await client.sessionEnd(run.wi, { session_id: id, status: 'parked', note: unmapped(run.lane.project) });
+      } else if (!clean || (await client.sessionVerify(run.wi, id)).status !== 'paused') {
+        await client.sessionEnd(run.wi, { session_id: id, status: 'paused', clean_pause: clean });
+      }
     } else {
-      const status = run.status === 'needs_owner' ? 'paused' : run.status === 'done' ? 'done' : 'failed';
+      const status = run.status === 'done' ? 'done' : 'failed';
       if (status === 'done') await client.sessionEnd(run.wi, { session_id: id, status: 'wrapping' });
       await client.sessionEnd(run.wi, { session_id: id, status, clean_pause: false });
-      if (status !== 'paused') await claims.forget(run.wi);
+      await claims.forget(run.wi);
     }
     station.sources.progress(hub, run.wi, { step: run.step, round: run.round, status: run.status });
   }
@@ -214,6 +235,18 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     // Recovery can publish and resume sessions. Check ownership before replaying the ledger.
     await checks.verify(tickets, true);
     await guard.recover();
+    for (const run of guard.list()) {
+      const { wi, lane: { project } } = run;
+      if (!c.plan().projects().includes(project)) {
+        if (active(run)) {
+          await guard.apply(wi, { kind: 'decision', action: 'park', why: unmapped(project) }, run);
+          await checks.verify([wi], true);
+        }
+      } else if (ownerPaused(guard, run) && !c.executionDisabled() && !station.disabled(workspace(project))) {
+        // Only the caller can clear the operator pause while the holder is down.
+        if (await mayAttach(wi).catch(error => { log(errorText(error)); return false; })) await tools.resume(wi);
+      }
+    }
     for (const wi of claims.pending()) {
       // A crash after the rename can leave the claim journal one write behind.
       if (!existsSync(join(root, wi)) && checks.released(wi).known) {
@@ -273,7 +306,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
   }
   return { root, client, hub, guard, tools, manual, projects, claims, tasks, analysis, held, activityRows, statusJobs, verify,
     lanes, recover, reconcile, stop, catalogue, workspace, machine, settings,
-    admission, submit, released: checks.released,
+    admission, mayAttach, submit, released: checks.released,
     network() {
       const ids = machines.map(m => m.id);
       return { machine, machines: ids, client };
