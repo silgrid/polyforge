@@ -17,7 +17,7 @@ test('workspace headers shadow factory steps; show preserves access and its abse
     writeFileSync(join(dir, 'brief.md'), 'ok');
   }
   const cfg = join(b.dir, 'host.toml');
-  writeFileSync(cfg, `[workspace."${ws}"]\nprojects = ["demo"]\n`);
+  writeFileSync(cfg, `[hub.default]\nserver = "http://hub.invalid:1"\n[workspace."${ws}".project.demo]\nhub = "default"\n`);
   const show = await pf(b, ['--config', cfg, 'workflows', 'show', 'demo', '--cwd', ws]);
   assert.equal(show.code, 0, show.stderr);
   const { header, pin } = JSON.parse(show.stdout);
@@ -27,6 +27,6 @@ test('workspace headers shadow factory steps; show preserves access and its abse
   const listed = await pf(b, ['--config', cfg, 'workflows', 'list', '--cwd', ws]);
   assert.equal(listed.code, 0, listed.stderr);
   assert.deepEqual(JSON.parse(listed.stdout).lanes.map((l: {header: unknown}) => l.header), [header]);
-  const checked = await pf(b, ['workflows', 'check', local]);
+  const checked = await pf(b, ['workflows', 'validate', local]);
   assert.equal(checked.code, 0, checked.stderr);
 });

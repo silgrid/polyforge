@@ -1,7 +1,7 @@
 // render.test.ts — the C5 renderers and the runs the replay cannot judge
 // (polyforge#286 dev.29 C5): `pf task list`'s AGE column against an
 // injected clock (TestTaskListAndShowRender run 1, skipped by the replay as
-// clock-dependent), the conditional `pf ops status` columns, fmt's %.1f tie
+// clock-dependent), the conditional `pf watch --host` columns, fmt's %.1f tie
 // rule, time.RFC3339 and the task show durations.
 
 import { test } from 'node:test';

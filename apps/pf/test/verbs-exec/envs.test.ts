@@ -22,9 +22,10 @@ function fakeEngine(replies: Record<string, { status: number; body: unknown }>):
   };
 }
 
-function cliOf(stdin = '') {
+function cliOf(engine: EngineTransport, stdin = '') {
   let out = '';
   const cli = {
+    bindProject() {}, bindRef() {}, engine: async () => engine,
     json: false,
     stdout: { write: (s: string | Uint8Array) => ((out += String(s)), true) },
     stderr: { write: () => true },
@@ -38,11 +39,11 @@ const record = (result: string) => ({ record: { env: 'dev', project: 'p', commit
 
 test('ops envs credential set: the value comes from stdin into the body, never from argv', T, async () => {
   const e = fakeEngine({ 'POST /ops/envs/credential': { status: 200, body: { detail: 'credential DEPLOY_TOKEN of p/dev set on this host' } } });
-  const c = cliOf('s3cret-value\n');
-  await opsEnvs(c.cli, e, ['credential', 'set', 'dev', 'DEPLOY_TOKEN', '--project', 'p']);
+  const c = cliOf(e, 's3cret-value\n');
+  await opsEnvs(c.cli, ['credential', 'set', 'dev', 'DEPLOY_TOKEN', '--project', 'p']);
   assert.deepEqual(JSON.parse(e.seen[0]!.body), { env: 'dev', name: 'DEPLOY_TOKEN', value: 's3cret-value', project: 'p' });
   assert.equal(c.out(), 'credential DEPLOY_TOKEN of p/dev set on this host\n');
-  await assert.rejects(opsEnvs(cliOf().cli, e, ['credential', 'set', 'dev', 'DEPLOY_TOKEN=x']), /read from stdin, never from the command line/);
+  await assert.rejects(opsEnvs(cliOf(e).cli, ['credential', 'set', 'dev', 'DEPLOY_TOKEN=x']), /read from stdin, never from the command line/);
   assert.equal(e.seen.length, 1);
 });
 
@@ -53,27 +54,27 @@ test('ops envs set / list / show: the requests', T, async () => {
     'GET /ops/envs': { status: 200, body: { project: 'p', envs: [row] } },
     'GET /ops/envs/show': { status: 200, body: { project: 'p', env: { ...row, deploy: './deploy.sh', health: '' } } },
   });
-  await opsEnvs(cliOf().cli, e, ['set', 'dev', 'OUT_DIR=/srv/a=b']);
+  await opsEnvs(cliOf(e).cli, ['set', 'dev', 'OUT_DIR=/srv/a=b']);
   assert.deepEqual(JSON.parse(e.seen[0]!.body), { env: 'dev', name: 'OUT_DIR', value: '/srv/a=b' });
-  const l = cliOf();
-  await opsEnvs(l.cli, e, ['--project=p']);
+  const l = cliOf(e);
+  await opsEnvs(l.cli, ['--project=p']);
   assert.equal(e.seen[1]!.path, '/ops/envs?project=p');
   assert.match(l.out(), /^dev\s+personal\s+app\s+never deployed on this host\n\s+variable OUT_DIR set\n\s+credential DEPLOY_TOKEN MISSING\n$/);
-  const s = cliOf();
-  await opsEnvs(s.cli, e, ['show', 'dev']);
+  const s = cliOf(e);
+  await opsEnvs(s.cli, ['show', 'dev']);
   assert.equal(e.seen[2]!.path, '/ops/envs/show?env=dev');
   assert.match(s.out(), /deploy: \.\/deploy\.sh/);
-  await assert.rejects(opsEnvs(cliOf().cli, e, ['set', 'dev', 'NOEQUALS']), /want <env> NAME=VALUE/);
+  await assert.rejects(opsEnvs(cliOf(e).cli, ['set', 'dev', 'NOEQUALS']), /want <env> NAME=VALUE/);
 });
 
 test('ops envs deploy: the outcome printed; a run that did not pass exits 1', T, async () => {
   const ok = fakeEngine({ 'POST /ops/envs/deploy': { status: 200, body: record('ok') } });
-  const c = cliOf();
-  await opsEnvs(c.cli, ok, ['deploy', 'dev', '--wi', 'p#1', '--commit', 'abc']);
+  const c = cliOf(ok);
+  await opsEnvs(c.cli, ['deploy', 'dev', '--wi', 'p#1', '--commit', 'abc']);
   assert.deepEqual(JSON.parse(ok.seen[0]!.body), { env: 'dev', commit: 'abc', wi: 'p#1' });
   assert.match(c.out(), /^env dev \(p\) at cccccccccccc: ok: deploy ok\nlog: \/data\/envs\/logs\/x\.log\n--- output \(tail, redacted\)\ndeploying with \[masked credential\]\n$/);
   const bad = fakeEngine({ 'POST /ops/envs/deploy': { status: 200, body: record('failed') } });
-  await assert.rejects(opsEnvs(cliOf().cli, bad, ['deploy', 'dev']), (err) => err instanceof ExitStatus && err.code === 1);
+  await assert.rejects(opsEnvs(cliOf(bad).cli, ['deploy', 'dev']), (err) => err instanceof ExitStatus && err.code === 1);
   const missing = fakeEngine({ 'POST /ops/envs/deploy': { status: 409, body: { code: 'DAEMON-409', detail: 'env dev: missing credential DEPLOY_TOKEN (set with pf ops envs credential set dev <NAME>, the value on stdin)' } } });
-  await assert.rejects(opsEnvs(cliOf().cli, missing, ['deploy', 'dev']), /DAEMON-409: env dev: missing credential DEPLOY_TOKEN/);
+  await assert.rejects(opsEnvs(cliOf(missing).cli, ['deploy', 'dev']), /DAEMON-409: env dev: missing credential DEPLOY_TOKEN/);
 });

@@ -14,10 +14,9 @@ import { WrappedError } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
 import { type FlagSet, type Writer } from '../../kernel/flag.ts';
 import { diagnosticString } from '@polyforge/kernel';
-import { padRunes } from '../../render/index.ts';
+import { finishRead, out, padRunes } from '../../render/index.ts';
 import type { Op, RawJSON } from '../../kernel/op.ts';
-import { finishRead } from '../../render/index.ts';
-import { overrideView, overrideWrite } from '../../transport/daemon.ts';
+import { overrideView, overrideWrite, paramsView } from '../../transport/daemon.ts';
 
 /** One `pf override` call: the view (no action) or exactly one action on one step. */
 export interface OverrideInput {
@@ -90,8 +89,8 @@ export const overrideVerb: Verb = {
     fs.bool('clear-models', false, "clear the step's overlay model chain from the step's next dispatch (it composes from its usual sources again)");
     fs.bool('skip', false, 'switch a session step off for this ticket');
     fs.bool('unskip', false, "clear the step's skip switch (it dispatches again)");
-    fs.string('param', '', "set one parameter declared by the lane header, <name>=<value> (the value is one line of at most 256 bytes, empty allowed); it outranks the workspace yaml and the lane default from the step's next dispatch");
-    fs.string('clear-param', '', "clear the step's override of the named param (the workspace yaml or the lane default governs again)");
+    fs.string('param', '', "set one parameter declared by the lane header, <name>=<value> (the value is one line of at most 256 bytes, empty allowed); it outranks the frozen step setting and the lane default from the step's next dispatch");
+    fs.string('clear-param', '', "clear the step's override of the named param (the frozen step setting or the lane default governs again)");
     fs.string('by', '', 'operator user id recorded on the change (default: config user_id / PF_USER_ID)');
   },
   async run(cli, fs, args) {
@@ -102,8 +101,9 @@ export const overrideVerb: Verb = {
       skip: flagOn(fs, 'skip'), unskip: flagOn(fs, 'unskip'), param: str(fs, 'param'),
       clearParam: str(fs, 'clear-param'), by: str(fs, 'by'),
     };
-    overrideRequest(input, cli.cfg.userID);
-    const res = await override(await cli.opContext(), input);
+    overrideRequest(input, '');
+    const ctx = await cli.opContext();
+    const res = await override(ctx, input);
     if (res.kind === 'write') {
       finishRead(cli, res.raw, source => decode(protocol.OverrideWriteResult, source), (r) => {
         renderOverrideWrite(cli.stdout, r, res.req);
@@ -111,15 +111,24 @@ export const overrideVerb: Verb = {
       }, true);
       return;
     }
-    finishRead(cli, res.raw, source => decode(protocol.OverrideView, source), (v) => {
-      renderOverrideView(cli.stdout, v);
-      return true;
-    }, true);
+    const params = decode(protocol.ParamsView, (await paramsView(ctx.engine, input.wi)).toString());
+    const final = new Map(params.steps?.map(s => [s.id, s.params ?? []]));
+    if (cli.json) {
+      const view: protocol.OverrideView = JSON.parse(res.raw.toString());
+      for (const step of view.steps ?? []) {
+        const values = final.get(step.id);
+        if (!values) continue;
+        const by = new Map(step.params?.map(p => [p.name, p.by]));
+        step.params = values.map(p => ({ ...p, by: by.get(p.name) }));
+      }
+      return out(cli, JSON.stringify(view));
+    }
+    finishRead(cli, res.raw, source => decode(protocol.OverrideView, source), v => renderOverrideView(cli.stdout, v, final), true);
   },
 };
 
 /** Go renderOverrideView: one line per step — the overlay aspects — and the effective chain with its source. */
-export function renderOverrideView(w: Writer, v: protocol.OverrideView): void {
+export function renderOverrideView(w: Writer, v: protocol.OverrideView, final: ReadonlyMap<string, protocol.ParamFinalView[]>): void {
   let b = `work item:  ${v.work_item ?? ''}\nposture:    ${v.posture ?? ''}\n`;
   for (const s of v.steps ?? []) {
     const status = s.status || 'not started';
@@ -138,6 +147,7 @@ export function renderOverrideView(w: Writer, v: protocol.OverrideView): void {
     if (s.effective && s.effective.length > 0) b += `\n              next dispatch: ${s.effective.join(',')} (${s.source ?? ''})`;
     else if (s.source) b += `\n              next dispatch: (none) (${s.source})`;
     else b += '\n              next dispatch: (none — the harness adapter\'s default model)';
+    for (const p of final.get(s.id) ?? []) b += `\n              param ${p.name}=${diagnosticString(p.value)} (${p.source})`;
     b += '\n';
   }
   w.write(b);

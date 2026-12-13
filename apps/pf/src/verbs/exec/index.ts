@@ -6,7 +6,6 @@
 import type { Verb } from '../../kernel/command.ts';
 import { answerVerb, opsVerb, pauseVerb, resumeHostVerb, submitVerb, wrapVerb } from './verbs_daemon.ts';
 import { overrideVerb } from './verbs_override.ts';
-import { paramsVerb } from './verbs_params.ts';
 import { taskVerb } from './verbs_task.ts';
 
 export const verbs: Record<string, Verb> = {
@@ -16,13 +15,11 @@ export const verbs: Record<string, Verb> = {
   resume: resumeHostVerb,
   wrap: wrapVerb,
   override: overrideVerb,
-  params: paramsVerb,
   ops: opsVerb,
   task: taskVerb,
 };
 
 export { answer, answerCheck, opsStatus, ownerMessageLine, ParkError, type AnswerInput, type AnswerResult } from './verbs_daemon.ts';
 export { override, overrideRequest, renderOverrideView, renderOverrideWrite, type OverrideInput, type OverrideResult } from './verbs_override.ts';
-export { renderParamsView } from './verbs_params.ts';
 export { taskList, taskShow } from './verbs_task.ts';
 export { renderStatus } from './render.ts';
