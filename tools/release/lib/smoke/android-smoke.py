@@ -137,7 +137,7 @@ def station_argv(station, state):
     Host file and data directory inside this pass's throwaway state. The path is absolute: the station runs in its own
     directory."""
     return ["node", "--disable-warning=ExperimentalWarning", os.path.join(os.path.abspath(station), "station.mjs"),
-            "--config", os.path.join(state, "cli.toml"), "--data-dir", os.path.join(state, "data")]
+            "--config", os.path.join(state, "config.toml"), "--data-dir", os.path.join(state, "data")]
 
 
 def free_port():
@@ -619,7 +619,7 @@ def self_test():
     expect("station: the Bundle's station.mjs, as stage 1 starts it (not the src.ts placeholder)",
            argv[:3] == ["node", "--disable-warning=ExperimentalWarning", "/r/station/station.mjs"] and "src.ts" not in " ".join(argv))
     expect("station: the engine's Host file and data under the pass's state",
-           argv[3:] == ["--config", "/w/state/cli.toml", "--data-dir", "/w/state/data"])
+           argv[3:] == ["--config", "/w/state/config.toml", "--data-dir", "/w/state/data"])
     p1 = free_port()
     expect("free port in range", 1024 < p1 < 65536)
     return 0 if ok else 1
