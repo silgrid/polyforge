@@ -50,6 +50,11 @@ export class Slots {
     if (pool.busy.delete(key)) this.#drain(kind);
   }
 
+  snapshot() {
+    const { job, task, heavy } = this.#pools;
+    return { paused: this.#paused, job: job.busy.size, task: task.busy.size, heavy: heavy.busy.size };
+  }
+
   pause(): { running: number } {
     this.#paused = true;
     const running = Object.values(this.#pools).reduce((n, pool) => n + pool.busy.size, 0);

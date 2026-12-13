@@ -8,8 +8,8 @@ import type { OpContext } from '../../../apps/pf/src/kernel/index.ts';
 import { projectsGet } from '@polyforge/hub';
 import { checkPlacementProject } from '../../../apps/pf/src/verbs/file/index.ts';
 import { memoryJSONWithContent, readMemory, recall } from '../../../apps/pf/src/verbs/queue/index.ts';
-import { jsonOf } from '../../../apps/station/src/station-pf.ts';
-import type { Pf } from '../../../apps/station/src/station-pf.ts';
+import { jsonOf } from '@polyforge/contract/host';
+import type { Pf } from '@polyforge/contract/host';
 import type { CliContext } from '../../../apps/pf/src/kernel/index.ts';
 
 // Keep the source fields and body cap aligned with pi-web/lib/polyforge-memory*.ts.
@@ -78,7 +78,7 @@ function capBody(content: string): string {
 }
 
 /**
- * pf is the station's pf (station-pf.ts). `signal` (a read's own request, requestAborted): its pf reads still waiting
+ * pf is the station's pf (assemble.ts). `signal` (a read's own request, requestAborted): its pf reads still waiting
  * for a slot when it ends leave the queue and never run, and the read rejects with the abort.
  */
 export function createMemoryReader(pf: Pf) {

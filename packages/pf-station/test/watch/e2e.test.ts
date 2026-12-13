@@ -14,8 +14,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { api, decode } from '../../../contract/index.ts';
 import { execFile } from 'node:child_process';
-import { Router, answerJSON, type Hub } from '../../../../apps/station/src/routes/index.ts';
-import { listenStation } from '../../../../apps/station/src/server/index.ts';
+import { Router } from '@polyforge/identity';
+import { answerJSON, type Hub } from '@polyforge/contract/host';
+import { fixtureSocket } from '../../../../test/ts/station.mts';
 import { registerWatch, type WatchObserve } from '../../src/watch/index.ts';
 import { T, fakeCell, fakeHub, fakeRT, tempDir, testFns } from './fixtures.ts';
 
@@ -67,8 +68,7 @@ test('TS pf watch --once / --transcript --json against the TS station print the 
   });
   registerWatch(router, { cell: () => watchCell, fns: testFns() });
   const socket = join(root, 'run', 'pf.sock');
-  const server = await listenStation({ socket, router, tokens: { resolve: () => null } });
-  t.after(() => server.close());
+  const server = await fixtureSocket(t, { socket, router, tokens: { resolve: () => null } });
 
   const env = {
     PATH: process.env.PATH ?? '/usr/bin:/bin',

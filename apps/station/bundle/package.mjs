@@ -13,11 +13,8 @@ import { join, posix, resolve } from 'node:path';
 import { service, session, STATION_ENTRIES } from './build-station.mjs';
 const entryName = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
 const webAsset = /\.(?:avif|css|gif|ico|jpe?g|js|json|mjs|otf|png|svg|ttf|wasm|webp|woff2?)$/;
-// pf's routing skill and the output-format skill ship inside the station tree (station/skills/<name>), linked into the
-// harnesses' skill directories by the station (session-skills.ts). Both come from the pf artifact (skills/<name> of the
-// commit that built pf, like workflows/), and each must have its SKILL.md. Images carry neither the skills nor the Pi
-// extensions.
-const artifactSkills = Object.freeze(['polyforge', 'output-format']);
+// Skills must match the pf artifact's commit, like workflows/.
+const artifactSkills = Object.freeze(['polyforge', 'output-format', 'lane-authoring']);
 /**
  * bin/pf: the TS pf, bin/pf.mjs beside it, on this release's Node. Every caller runs it by its absolute path (the
  * installed pf entry, the station's PF_STATION_PF), so $0 names the release; it forks nothing and keeps its pid.
@@ -179,7 +176,6 @@ export async function bundleInputs(o, built) {
   }
   if (workflowEntries.some(entry => entry[1] === OFFICIAL_ENTRY)) throw new Error(`${OFFICIAL_ENTRY} is written by the packer, not taken from the pf artifact.`);
   if (!workflowEntries.some(entry => entry[1].startsWith('workflows/_shared/'))) throw new Error('Expected workflows/_shared/, the tree every lane falls back on.');
-  // skills/polyforge and skills/output-format come from the commit that built pf, like workflows/.
   const skillEntries = [];
   for (const name of artifactSkills) {
     const prefix = `station/skills/${name}`;
