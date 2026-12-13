@@ -6,10 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { sse } from '../../contract/src/index.ts';
-import { createEventStreams } from '../../../apps/station/src/event-stream.ts';
-import { memoryLimitMiB, oomKillCount, watchHostMemory } from '../src/host-memory.ts';
-import type { HostMemoryFrame } from '../src/host-memory.ts';
+import { sse } from '@polyforge/contract';
+import { createEventStreams } from '../../src/event-stream.ts';
+import { memoryLimitMiB, oomKillCount, watchHostMemory, type HostMemoryFrame } from '@polyforge/memory/host';
 
 type WorkspaceShell = Parameters<typeof createEventStreams>[0]['shells'];
 

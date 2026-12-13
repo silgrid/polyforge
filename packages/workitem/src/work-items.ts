@@ -1,30 +1,40 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { isAbsolute } from 'node:path';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
-import { candidateString, contextUsage as readContextUsage, isCandidateParts } from '../../contract/src/index.ts';
-import type { ContextUsage } from '../../contract/src/index.ts';
+import { candidateString, contextUsage as readContextUsage, isCandidateParts, object as record,
+  type ContextUsage, type Service } from '@polyforge/contract';
 import { count } from '@polyforge/hub/host';
 import { cellOutOfScope, cellsOf, isProfile, isProject, mapLimited, noPairs, pairOutOfScope, scopePairs, scopeUnavailable,
-  workspaceParam, type Cell, type Pair, type RouteHandler, type WorkspaceScope } from '../../workspace/src/index.ts';
-import { HttpError, json, readJson, record, refused, requestAborted, writeError } from '../../../apps/station/src/http.ts';
-import type { Data } from '../../../apps/station/src/http.ts';
-import { failureReport, jsonOf, PfRefusal, readFailure, settled, wire } from '@polyforge/contract/host';
-import { pfHttpError } from '../../../apps/station/src/http.ts';
-import type { Pf, ReadFailure } from '@polyforge/contract/host';
-import type { CliContext, OpContext } from '../../../apps/pf/src/kernel/index.ts';
-import { api, protocol, wistatus } from '../../contract/index.ts';
+  workspaceParam, type Cell, type Pair, type WorkspaceScope } from '@polyforge/workspace';
+import { failure, refused, type Data, type ReadAt, type WorkReads } from './service.ts';
+import { failureReport, jsonOf, pfStatus, PfRefusal, readFailure, type ReadFailure } from '@polyforge/contract/host';
+import { wistatus } from '../../contract/index.ts';
 import { parkedPredecessors, parsePrepReport, releasePlanOf, renderGateSection } from '../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
-import { opsStatus, override as overrideOp, taskList, taskShow } from '../../../apps/pf/src/verbs/exec/index.ts';
-import { checkPlacementProject } from '../../../apps/pf/src/verbs/file/index.ts';
 import { analysisWanted, laneFor, stationWorkflowsDir } from './verbs/file/create.ts';
-import { fileNoteList } from './verbs/file/note.ts';
-import { analysisEnqueue, fileAnalysisAnswer, fileAnalysisConfirm, fileCreate, fileShow, fileToReady } from './verbs/file/ops.ts';
+import { analysisEnqueue, fileAnalysisAnswer, fileAnalysisConfirm, fileCreate, fileToReady } from './verbs/file/ops.ts';
 import { fileReleaseConfirm } from './verbs/file/release.ts';
-import { queue } from './verbs/queue/ops.ts';
-import { watchOnce, watchTranscript } from '../../../apps/pf/src/verbs/watch/index.ts';
-import { ShowDocT, workflowsShowFor } from '../../../apps/pf/src/verbs/workflows/index.ts';
-import { runView } from '../../execution/src/run-view.ts';
+
+type OpContext = Parameters<typeof fileCreate>[0];
+type CliContext = Parameters<typeof stationWorkflowsDir>[0];
+type CreateInput = { project: string; goal: string; bundle?: string; content: string; suggest?: boolean };
+type PrepInput = { wi: string; action: 'confirm' | 'answer'; text?: string; approve?: boolean; bundle?: string };
+export interface WorkSource extends WorkReads {
+  tasks(at: ReadAt): Promise<unknown>;
+  task(at: ReadAt, id: string): Promise<unknown>;
+  notes(at: ReadAt, ref: string): Promise<unknown>;
+  lane(at: ReadAt, name: string): Promise<unknown>;
+  runView(item: { id: string; slug: string; project: string; goal?: string; bundle?: string }, profile: string,
+    snapshot?: Data, lane?: Data): unknown;
+  override(at: ReadAt, input: ReturnType<typeof overrideInput>): Promise<unknown>;
+  create(at: ReadAt, input: CreateInput): Promise<unknown>;
+  prep(at: ReadAt, input: PrepInput): Promise<unknown>;
+  transcript(at: ReadAt, input: { wi: string; step: string; round: bigint; spawn: bigint; after: bigint; limit: number; maxChars: number }): Promise<unknown>;
+}
+
+export type WorkInput = { verify: Verify } & (
+  | { kind: 'work-items' | 'tasks' | 'cards' | 'running' | 'watch' | 'run' | 'override' | 'transcript'; query: URLSearchParams; id?: string }
+  | { kind: 'work-items' | 'override' | 'prep'; body: Data }
+);
 
 const workItemId = /^wi_[A-Za-z0-9]{1,64}$/;
 const taskId = /^task_[0-9a-f]{16}$/;
@@ -80,8 +90,6 @@ const listCursor = /^[A-Za-z0-9_-]{1,16384}$/;
 const cursorRefused = '翻页位置无效，请刷新列表。';
 const writeTimeout = 60_000;
 const bodyCap = 256 * 1024;
-const answerBodyCap = 112 * 1024; // JSON escaping of Pi Web's 16,000 UTF-16 units
-const createBodyCap = 768 * 1024;
 const contentCap = 128 * 1024;
 // The comments a detail carries: the latest this many, each body at most this long.
 const commentLimit = 200;
@@ -204,11 +212,15 @@ function contextUsage(value: unknown): ContextUsage | undefined {
 }
 
 /** A write pf refused before anything was written (a typed 4xx refusal or the op's own check), as the route answers it. */
-function writeRefusal(result: Run, verb: string): HttpError | undefined {
+function writeRefusal(result: Run, verb: string): PfError | undefined {
   if (!declined(result)) return;
   const refusedEarly = result.code ? /^(?:DAEMON|CORE)-4\d\d$/.test(result.code) : result.detail.startsWith(`${verb}: `);
   const message = pfMessage(result);
-  return refusedEarly && message ? pfHttpError(result, message, { write: true }) : undefined;
+  return refusedEarly && message ? writeFailure(result, message) : undefined;
+}
+
+function writeFailure(result: PfRefusal, message: string) {
+  return failure(pfStatus(result), message, { ...(result.code ? { code: result.code } : {}), ok: false, outcome: result.declined ? 'refused' : 'unknown' });
 }
 
 /** pf's own refusal wording, one line, for a call the owner must be able to act on: pf answered a refusal (no time-out). */
@@ -499,8 +511,8 @@ function overrideChange(input: Data): { step: string; action: OverrideAction } {
 /** The login check once pf ran a write: a session that ended meanwhile cannot tell whether pf wrote. */
 function verifyWritten(verify: Verify) {
   try { verify(); } catch (error) {
-    if (!(error instanceof HttpError)) throw error;
-    throw new HttpError(error.status, error.message, { ...error.extra, ok: false, outcome: 'unknown' });
+    if (!(error instanceof PfError)) throw error;
+    throw failure(error.httpStatus, error.detail, { ...JSON.parse(error.extra?.text ?? '{}'), ok: false, outcome: 'unknown' });
   }
 }
 
@@ -516,9 +528,8 @@ function overrideInput(wi: string, change?: { step: string; action: OverrideActi
  * lane wants it — its analysis asked for (the notice pf would print about it is no part of the answer). Answers the
  * created work item's JSON.
  */
-async function createWork(ctx: OpContext, cli: CliContext, input: { project: string; goal: string; bundle?: string; content: string; suggest?: boolean }) {
+export async function createWork(ctx: OpContext, cli: CliContext, input: CreateInput) {
   const { project, goal, bundle, content, suggest } = input;
-  await checkPlacementProject(cli, 'file create', project);
   const req = { project, goal, content, ...(bundle ? { bundle_name: bundle } : {}), ...(suggest ? { attrs: { prep_lane: 'suggest' } } : {}) };
   const created = jsonOf(await fileCreate(ctx, { req }));
   const id = record(created)?.id;
@@ -542,10 +553,19 @@ async function createWork(ctx: OpContext, cli: CliContext, input: { project: str
   return created;
 }
 
+export async function prepareWork(ctx: OpContext, { wi, action, text, approve, bundle }: PrepInput) {
+  const request = { ref: wi, approve: approve === true, ...(bundle ? { bundle } : {}) };
+  if (action === 'answer') return fileAnalysisAnswer(ctx, { ...request, answer: text ?? '' });
+  if (!releasePlanOf((await ctx.hub.getWorkItem(wi)).attrs).plan) return fileAnalysisConfirm(ctx, request);
+  const r = await fileReleaseConfirm(ctx, { ref: wi, now: Date.now() });
+  if (r.raw !== null) return r.raw;
+  throw new PfError('CORE-409', r.check.result.pass
+    ? `版本票在 ${r.check.ticket.status}，不在待人回答：发版门禁交给维护者之后才能确认`
+    : `发版门禁没有通过，什么都没有改：\n${renderGateSection(r.check.result, new Date().toISOString())}`);
+}
+
 /** A work item's name in a request path: its wi_ ID or its slug; undefined for anything else. */
-function workRef(raw: string): string | undefined {
-  let value: string;
-  try { value = decodeURIComponent(raw); } catch { return; }
+function workRef(value: string): string | undefined {
   return matches(value, workItemId) || slugProject(value) ? value : undefined;
 }
 
@@ -638,29 +658,20 @@ function transcriptPage(raw: Data | undefined, wi: string) {
  * (Cell, project) pair of the scope (or the one the query names); a single
  * item names its Cell and is refused when its project lies outside the scope.
  */
-export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
+export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope,
   /**
    * `listTimeoutMs`: the time limit of the queue and task-list reads (listTimeout); `jobsShareMs`: how long a Cell's ops
    * status read in flight is shared (jobsShare; 0 = never). Tests change them.
    */
-  { listTimeoutMs = listTimeout, jobsShareMs = jobsShare }: { listTimeoutMs?: number; jobsShareMs?: number } = {}): RouteHandler {
+  { listTimeoutMs = listTimeout, jobsShareMs = jobsShare }: { listTimeoutMs?: number; jobsShareMs?: number } = {}): Service<WorkInput, Data> {
   const overriding = new Set<string>();
   /** The Cells with a file create in flight: one at a time per Cell. */
   const creating = new Set<string>();
-  /** A GET's end (requestAborted): its pf reads still waiting for a slot leave the queue when its client is gone. */
+  /** Read cancellation drops queued work; a write already admitted must run to completion. */
   const reading = new AsyncLocalStorage<AbortSignal>();
 
-  /** One pf op of the Cell `target.profile` in `target.cwd`: `body` answers the JSON the route reads; a refusal is the outcome. */
-  function run(target: Target, op: string, body: (ctx: OpContext, cli: CliContext) => Promise<unknown>, timeout = readTimeout): Promise<Run> {
-    if (!isAbsolute(target.cwd) || !isProfile(target.profile)) {
-      return Promise.resolve(new PfRefusal(op, { detail: 'pf 的工作目录或 AIHub 无效。', declined: false }));
-    }
-    return settled(pf.hub(op, { profile: target.profile, cwd: target.cwd }, body, { timeoutMs: timeout, signal: reading.getStore() }));
-  }
-
-  /** `pf watch <wi> --once`: the snapshot as its JSON. */
-  const watch = (target: Target, wi: string) =>
-    run(target, 'watch', async ctx => wire(protocol.WatchSnapshot, await watchOnce(ctx, { wi, after: 0 })));
+  const at = ({ profile, cwd }: Target, timeoutMs = readTimeout): ReadAt => ({ profile, cwd, timeoutMs, signal: reading.getStore() });
+  const watch = (target: Target, wi: string) => source.watch(at(target), wi);
 
   /**
    * One page of a pair's summary list (`pf queue --summary`, polyforge#286): its rows in one status ('' every status),
@@ -668,11 +679,7 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
    * predates the summary list fails the read; it is never read whole instead.
    */
   async function summaryPage(pair: Scoped, status: string, limit: number, after: string, verify: Verify) {
-    // the routed Cell's file is read first: a Cell whose file is gone refuses (DAEMON-404) before any request
-    const result = await run(pair, 'queue', async (ctx, cli) => {
-      await cli.routedCellMapping();
-      return jsonOf(await queue(ctx, { project: pair.project, summary: true, status, limit, after }));
-    }, listTimeoutMs);
+    const result = await source.queue(at(pair, listTimeoutMs), { project: pair.project, summary: true, status, limit, after });
     verify();
     const raw = decoded(result);
     // Hub's Go slice can be null for an empty result, accompanied by total 0.
@@ -766,7 +773,7 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
    * lies outside the Cell's projects in scope.
    */
   async function findWork(cell: Cell, ref: string, verify: Verify): Promise<Found> {
-    const result = await run(cell, 'file show', async ctx => jsonOf((await fileShow(ctx, { ref, deps: false })).wi));
+    const result = await source.show(at(cell), ref);
     verify();
     if (declined(result) && result.code === 'CORE-404') return {};
     const value = decoded(result);
@@ -788,11 +795,11 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
    */
   async function watchRead(cell: Cell, wi: string, verify: Verify) {
     const found = await findWork(cell, wi, verify);
-    if (found.foreign) throw new HttpError(403, workOutOfScope);
+    if (found.foreign) throw failure(403, workOutOfScope);
     const failed = (failure: ReadFailure) => ({ status: null, error: watchUnavailable, ...failureReport([failure], watchUnavailable) });
     if (!found.item) {
       if (found.failure) return failed(found.failure);
-      throw new HttpError(404, workMissing);
+      throw failure(404, workMissing);
     }
     const { item } = found;
     const result = await watch(cell, item.id);
@@ -821,7 +828,7 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
       const now = performance.now();
       let entry = opsReads.get(cell.profile);
       if (!entry || now - entry.at >= jobsShareMs) {
-        const started = { at: now, read: run(cell, 'ops status', async ctx => jsonOf(await opsStatus(ctx))), signal: mine };
+        const started = { at: now, read: source.status(at(cell)), signal: mine };
         const drop = () => { if (opsReads.get(cell.profile) === started) opsReads.delete(cell.profile); };
         started.read.then(drop, drop);
         opsReads.set(cell.profile, entry = started);
@@ -935,7 +942,7 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
   /** Every Cell's task list (`pf task list` takes no status or limit: the whole list), or why it could not be read. */
   async function tasks(cells: Cell[], verify: Verify) {
     const lists = await mapLimited(cells, pairConcurrency, async cell => {
-      const result = await run(cell, 'task list', async ctx => jsonOf(await taskList(ctx)), listTimeoutMs);
+      const result = await source.tasks(at(cell, listTimeoutMs));
       verify();
       const raw = decoded(result)?.tasks;
       return Array.isArray(raw) ? { rows: projectRows(raw, value => taskRow(value, cell)) }
@@ -950,18 +957,18 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
 
   async function dispatchView(cell: Cell, wi: string, verify: Verify) {
     const { item, unavailable, foreign } = await findWork(cell, wi, verify);
-    if (unavailable) throw new HttpError(503, dispatchUnavailable);
-    if (foreign) throw new HttpError(403, workOutOfScope);
-    if (!item) throw new HttpError(404, workMissing);
-    const result = await run(cell, 'override', async ctx => jsonOf((await overrideOp(ctx, overrideInput(wi))).raw));
+    if (unavailable) throw failure(503, dispatchUnavailable);
+    if (foreign) throw failure(403, workOutOfScope);
+    if (!item) throw failure(404, workMissing);
+    const result = await source.override(at(cell), overrideInput(wi));
     verify();
     if (declined(result)) {
       const message = pfMessage(result);
-      if (message) throw pfHttpError(result, message, { write: true });
+      if (message) throw writeFailure(result, message);
     }
     const view = decoded(result);
     const posture = line(view?.posture, 64);
-    if (!view || view.work_item !== wi || !posture || !Array.isArray(view.steps)) throw new HttpError(503, dispatchUnavailable);
+    if (!view || view.work_item !== wi || !posture || !Array.isArray(view.steps)) throw failure(503, dispatchUnavailable);
     return { view: { wi, posture, steps: view.steps.slice(0, 200).flatMap(row => overrideRow(row) ?? []) } };
   }
 
@@ -978,7 +985,7 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
     overriding.add(wi);
     try {
       await writable(cell, wi, verify);
-      const result = await run(cell, 'override write', async ctx => jsonOf((await overrideOp(ctx, overrideInput(wi, change))).raw), writeTimeout);
+      const result = await source.override(at(cell, writeTimeout), overrideInput(wi, change));
       verifyWritten(verify);
       const answer = decoded(result);
       const step = overrideRow(answer?.step);
@@ -991,7 +998,7 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
       // A typed 4xx refusal or a local flag refusal wrote nothing; pf's own wording names the rule.
       const refusal = writeRefusal(result, 'override');
       if (refusal) throw refusal;
-      throw new HttpError(502, overrideUnknown, { ok: false, outcome: 'unknown' });
+      throw failure(502, overrideUnknown, { ok: false, outcome: 'unknown' });
     } finally { overriding.delete(wi); }
   }
 
@@ -1000,38 +1007,37 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
    * A lane makes it an execution ticket the daemon can claim; without one it is only registered.
    */
   async function create(pair: Scoped, input: Data, verify: Verify) {
-    const { goal, content, bundle, suggest } = input as { goal: string; content: string; bundle?: string; suggest?: boolean };
+    const { goal, content, bundle, suggest } = input as CreateInput;
     if (creating.has(pair.profile)) throw refused(409, '已有工单正在创建，请稍候。');
     creating.add(pair.profile);
     try {
-      const result = await run(pair, 'file create', (ctx, cli) => createWork(ctx, cli, { project: pair.project, goal: goal.trim(), bundle, content, suggest: suggest === true }),
-        writeTimeout);
+      const result = await source.create(at(pair, writeTimeout), { project: pair.project, goal: goal.trim(), bundle, content, suggest: suggest === true });
       verifyWritten(verify);
       const created = workRow(decoded(result), pair);
       if (created) return { ok: true, item: created };
       const refusal = writeRefusal(result, 'file create');
       if (refusal) throw refusal;
       const detail = pfMessage(result);
-      throw new HttpError(502, detail ? `${createUnknown}（pf：${detail}）` : createUnknown, { ok: false, outcome: 'unknown' });
+      throw failure(502, detail ? `${createUnknown}（pf：${detail}）` : createUnknown, { ok: false, outcome: 'unknown' });
     } finally { creating.delete(pair.profile); }
   }
 
   /** `pf watch <wi> --transcript`: the item's project is checked first. */
   async function transcript(cell: Cell, wi: string, selection: TranscriptSelection, verify: Verify) {
     const { item, unavailable, foreign } = await findWork(cell, wi, verify);
-    if (unavailable) throw new HttpError(503, transcriptUnavailable);
-    if (foreign) throw new HttpError(403, workOutOfScope);
-    if (!item) throw new HttpError(404, workMissing);
+    if (unavailable) throw failure(503, transcriptUnavailable);
+    if (foreign) throw failure(403, workOutOfScope);
+    if (!item) throw failure(404, workMissing);
     const s = selection;
-    const result = await run(cell, 'watch transcript', async ctx => jsonOf(await watchTranscript(ctx, {
+    const result = await source.transcript(at(cell), {
       wi, step: s.step ?? '', round: BigInt(s.round ?? 0), spawn: BigInt(s.spawn ?? 0), after: BigInt(s.after ?? 0), limit: Number(s.limit ?? 200),
       maxChars: 4000,
-    })));
+    });
     verify();
     if (declined(result) && result.code === 'CORE-404') return { transcript: null, unavailable: transcriptNoCapsule };
-    if (declined(result) && result.code === 'DAEMON-400') throw pfHttpError(result, pfMessage(result) ?? '步骤记录的选择参数无效。', { write: true });
+    if (declined(result) && result.code === 'DAEMON-400') throw writeFailure(result, pfMessage(result) ?? '步骤记录的选择参数无效。');
     const page = transcriptPage(decoded(result), wi);
-    if (!page) throw new HttpError(503, transcriptUnavailable);
+    if (!page) throw failure(503, transcriptUnavailable);
     return { transcript: page };
   }
 
@@ -1041,14 +1047,14 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
    */
   async function runRead(cell: Cell, wi: string, verify: Verify) {
     const { item, unavailable, foreign } = await findWork(cell, wi, verify);
-    if (foreign) throw new HttpError(403, workOutOfScope);
-    if (!item) throw new HttpError(unavailable ? 503 : 404, unavailable ? workUnavailable : workMissing);
+    if (foreign) throw failure(403, workOutOfScope);
+    if (!item) throw failure(unavailable ? 503 : 404, unavailable ? workUnavailable : workMissing);
     const snapshot = decoded(await watch(cell, wi));
     const lane = item.bundle_name;
-    const show = lane ? decoded(await run(cell, 'workflows show', async (_ctx, cli) => wire(ShowDocT, await workflowsShowFor(cli, lane, cell.cwd)))) : undefined;
+    const show = lane ? decoded(await source.lane(at(cell), lane)) : undefined;
     verify();
-    const view = runView({ id: item.id, slug: item.slug, project: item.project, goal: item.goal || undefined, bundle: lane }, cell.profile, snapshot, show);
-    if (!view) throw new HttpError(404, '本机没有此工单的运行记录。');
+    const view = source.runView({ id: item.id, slug: item.slug, project: item.project, goal: item.goal || undefined, bundle: lane }, cell.profile, snapshot, show);
+    if (!view) throw failure(404, '本机没有此工单的运行记录。');
     return { run: view };
   }
 
@@ -1077,9 +1083,9 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
     if (!isProfile(profile)) throw refused(400, 'AIHub 名称无效。');
     const pairs = await scopePairs(scope, workspace);
     verify();
-    if (!pairs) throw new HttpError(503, scopeUnavailable);
+    if (!pairs) throw failure(503, scopeUnavailable);
     const cell = cellsOf(pairs).find(candidate => candidate.profile === profile);
-    if (!cell) throw new HttpError(403, cellOutOfScope);
+    if (!cell) throw failure(403, cellOutOfScope);
     return cell;
   }
 
@@ -1089,28 +1095,11 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
    * approval of an AI-started ticket (the AIHub decides who may give it).
    */
   async function prep(cell: Cell, input: Data, verify: Verify) {
-    const { wi, action, text, approve, bundle } = input as { wi: string; action: 'confirm' | 'answer'; text?: string; approve?: boolean; bundle?: string };
+    const { wi, action } = input as PrepInput;
     await writable(cell, wi, verify);
-    const result = action === 'confirm'
-      ? await run(cell, 'file analysis confirm', async ctx => {
-        // a version ticket's confirm binds the release lane once the release gate holds (the AIHub lets a maintainer only)
-        if (releasePlanOf((await ctx.hub.getWorkItem(wi)).attrs).plan !== null) {
-          const r = await fileReleaseConfirm(ctx, { ref: wi, now: Date.now() });
-          if (r.raw === null) {
-            throw new PfError('CORE-409', r.check.result.pass
-              ? `版本票在 ${r.check.ticket.status}，不在待人回答：发版门禁交给维护者之后才能确认`
-              : `发版门禁没有通过，什么都没有改：\n${renderGateSection(r.check.result, new Date().toISOString())}`);
-          }
-          return jsonOf(r.raw);
-        }
-        return jsonOf(await fileAnalysisConfirm(ctx, { ref: wi, approve: approve === true, ...(bundle ? { bundle } : {}) }));
-      }, writeTimeout)
-      : await run(cell, 'file analysis answer', async ctx => {
-        const r = await fileAnalysisAnswer(ctx, { ref: wi, answer: text ?? '', approve: approve === true, ...(bundle ? { bundle } : {}) });
-        return { state: r.state, ...(r.taskID ? { task_id: r.taskID } : {}) };
-      }, writeTimeout);
+    const result = await source.prep(at(cell, writeTimeout), input as PrepInput);
     verifyWritten(verify);
-    if (result instanceof PfRefusal) throw pfHttpError(result, pfMessage(result) ?? '准备期操作被拒绝。', { write: true });
+    if (result instanceof PfRefusal) throw writeFailure(result, pfMessage(result) ?? '准备期操作被拒绝。');
     return { ok: true, action };
   }
 
@@ -1153,26 +1142,7 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
     return create({ profile, project, cwd: pair.workspace }, input, verify);
   }
 
-  const handle: RouteHandler = async (req, res, url, { verify }) => {
-    const route = /^\/api\/polyforge\/(work-items|tasks|cards|running|watch|run|prep|override|transcript)(?:\/([^/]+))?$/.exec(url.pathname);
-    if (!route) return false;
-    const [, kind, id] = route;
-    if (id && kind !== 'work-items' && kind !== 'tasks') return false;
-    const writing = req.method === 'POST' && (kind === 'prep' || kind === 'override' || (kind === 'work-items' && !id));
-    if (!writing && (req.method !== 'GET' || kind === 'prep')) throw new HttpError(405, 'Method not allowed.');
-    const query = url.searchParams;
-    if (writing) {
-      let answered: Data;
-      try {
-        verify();
-        if ([...query.keys()].length) throw new HttpError(400, '查询参数无效。');
-        const input = await readJson(req, kind === 'prep' ? answerBodyCap : kind === 'override' ? 4096 : createBodyCap);
-        verify();
-        answered = await write(kind, input, verify);
-      } catch (error) { throw writeError(error); }
-      json(res, 200, answered);
-      return true;
-    }
+  async function read({ kind, id, query, verify }: Extract<WorkInput, { query: URLSearchParams }>) {
     verify();
     const single = id || kind === 'watch' || kind === 'run' || kind === 'override' || kind === 'transcript';
     const allowed = kind === 'transcript' ? ['workspace', 'profile', 'wi', 'step', 'round', 'spawn', 'after', 'limit']
@@ -1201,45 +1171,40 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
     if (single) {
       if (profile === null) throw refused(400, '请指定 AIHub。');
       const cell = await cellFor(profile, workspace, verify);
-      if (kind === 'transcript') {
-        json(res, 200, await transcript(cell, wi as string, selection, verify));
-      } else if (kind === 'override') {
-        json(res, 200, await dispatchView(cell, wi as string, verify));
-      } else if (kind === 'watch') {
-        json(res, 200, await watchRead(cell, wi as string, verify));
-      } else if (kind === 'run') {
-        json(res, 200, await runRead(cell, wi as string, verify));
-      } else if (kind === 'tasks') {
-        const result = await run(cell, 'task show', async ctx => jsonOf(await taskShow(ctx, { id: id! })));
+      if (kind === 'transcript') return transcript(cell, wi!, selection, verify);
+      if (kind === 'override') return dispatchView(cell, wi!, verify);
+      if (kind === 'watch') return watchRead(cell, wi!, verify);
+      if (kind === 'run') return runRead(cell, wi!, verify);
+      if (kind === 'tasks') {
+        const result = await source.task(at(cell), id!);
         verify();
-        if (declined(result) && result.code === 'DAEMON-404') throw new HttpError(404, '未找到此任务。');
+        if (declined(result) && result.code === 'DAEMON-404') throw failure(404, '未找到此任务。');
         const value = decoded(result);
-        if (!value || value.id !== id) throw new HttpError(503, taskUnavailable);
+        if (!value || value.id !== id) throw failure(503, taskUnavailable);
         const owner = record(value.spec)?.project;
-        if (!isProject(owner) || !cell.projects.includes(owner)) throw new HttpError(403, '任务所属项目不属于此工作空间。');
+        if (!isProject(owner) || !cell.projects.includes(owner)) throw failure(403, '任务所属项目不属于此工作空间。');
         const task = taskRow(value, cell);
-        if (!task) throw new HttpError(503, taskUnavailable);
+        if (!task) throw failure(503, taskUnavailable);
         const content = cappedText(value.report, bodyCap);
-        json(res, 200, { task: { ...task, ...(content ? { content } : {}) } });
+        return { task: { ...task, ...(content ? { content } : {}) } };
       } else {
         const { item, value, unavailable, foreign } = await findWork(cell, ref as string, verify);
-        if (foreign) throw new HttpError(403, workOutOfScope);
-        if (!item) throw new HttpError(unavailable ? 503 : 404, unavailable ? workUnavailable : workMissing);
+        if (foreign) throw failure(403, workOutOfScope);
+        if (!item) throw failure(unavailable ? 503 : 404, unavailable ? workUnavailable : workMissing);
         const content = cappedText(value?.content, bodyCap);
         // Host login cookie only, as every route here: a step agent never holds one, so it cannot read these comments
         // through the host (its own AIHub reads go through the station).
         const comments = workComments(value?.comments);
         // Read only once the project is known to be in scope; a failure leaves the detail whole and says why.
-        const read = await run(cell, 'file note list', async ctx => wire(api.RunNotesList, await fileNoteList(ctx, { ref: item.id })));
+        const read = await source.notes(at(cell), item.id);
         verify();
         const listed = decoded(read);
         const notes = workNotes(listed?.notes);
         const predates = read instanceof PfRefusal && (read.code === 'HTTP-404' || read.code === 'HTTP-405');
         const reason = listed ? undefined : predates ? 'AIHub 的版本还没有运行记录' : pfMessage(read);
         const noteFields = listed ? (notes ? { notes } : {}) : { notesError: reason ? `${notesUnavailable}：${reason}。` : `${notesUnavailable}。` };
-        json(res, 200, { item: { ...item, ...(content !== undefined ? { content } : {}), ...(comments ? { comments } : {}), ...noteFields } });
+        return { item: { ...item, ...(content !== undefined ? { content } : {}), ...(comments ? { comments } : {}), ...noteFields } };
       }
-      return true;
     }
 
     const pairs = await scopePairs(scope, workspace);
@@ -1248,17 +1213,24 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
       : { [kind === 'tasks' ? 'tasks' : 'items']: [] };
     if (!pairs?.length) {
       // `unconfigured`: the scope was read and no workspace links an AIHub · 项目 yet, an empty state rather than a failure.
-      json(res, 200, { ...empty, pairs: pairs ?? [], unavailable: pairs ? noPairs : scopeUnavailable, ...(pairs ? { unconfigured: true } : {}) });
-      return true;
+      return { ...empty, pairs: pairs ?? [], unavailable: pairs ? noPairs : scopeUnavailable, ...(pairs ? { unconfigured: true } : {}) };
     }
     const selected = pairs.filter(pair => (profile === null || pair.profile === profile) && (project === null || pair.project === project));
-    if (!selected.length) throw new HttpError(403, project === null ? cellOutOfScope : pairOutOfScope);
+    if (!selected.length) throw failure(403, project === null ? cellOutOfScope : pairOutOfScope);
     const cells = cellsOf(selected);
     const body = kind === 'cards' ? await cards(cells, verify) : kind === 'running' ? await running(cells, verify)
       : kind === 'tasks' ? await tasks(cells, verify) : await listing(selected, view, cursor, verify);
     verify();
-    json(res, 200, { ...body, pairs });
-    return true;
+    return { ...body, pairs };
+  }
+
+  return async (_, input, signal) => {
+    if ('query' in input) return reading.run(signal, () => read(input));
+    try { return await write(input.kind, input.body, input.verify); } catch (error) {
+      if (!(error instanceof PfError)) throw error;
+      const extra = JSON.parse(error.extra?.text ?? '{}');
+      if (extra.outcome !== undefined) throw error;
+      throw failure(error.httpStatus, error.detail, { ...extra, ok: false, outcome: 'refused' });
+    }
   };
-  return (req, res, url, ctx) => req.method === 'GET' ? reading.run(requestAborted(res), () => handle(req, res, url, ctx)) : handle(req, res, url, ctx);
 }

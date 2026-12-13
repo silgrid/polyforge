@@ -9,11 +9,12 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pfConcurrency } from '@polyforge/contract/host';
-import { createTeamMessagesRoute } from '../src/team-messages.ts';
-import type { Pair } from '../../workspace/src/workspace-index.ts';
-import { serveRoute, stubScope, unregistered } from '../../../apps/station/test/data-routes.ts';
-import { fakeStation, ok, refuse as refusal } from '../../../apps/station/test/station-fake.ts';
-import type { FakeReply, FakeRequest } from '../../../apps/station/test/station-fake.ts';
+import { teamPages } from '../../src/faces/host.ts';
+import { signedIn } from './host-pages.ts';
+import type { Pair } from '../../../../packages/workspace/src/index.ts';
+import { serveRoute, stubScope, unregistered } from '../data-routes.ts';
+import { fakeStation, ok, refuse as refusal } from '../station-fake.ts';
+import type { FakeReply, FakeRequest } from '../station-fake.ts';
 
 const api = '/api/team-messages';
 const groupsApi = '/api/team-groups';
@@ -130,7 +131,7 @@ async function fixture(t: TestContext, options: { unreadable?: boolean; pairs?: 
   for (const method of ['GET', 'POST', 'DELETE']) station.hub(method, '/api/v1/{rest...}', answer);
   const pairs = (options.pairs ?? defaultPairs)(a, b);
   const { scope, state } = stubScope(options.unreadable ? undefined : pairs, [a, b]);
-  const served = await serveRoute(t, createTeamMessagesRoute(station.pf, scope));
+  const served = await serveRoute(t, signedIn(teamPages(station.pf, scope)));
   /** Every AIHub request the station's pf made: its Cell and the request. */
   const allCalls = async () => station.seen.filter(entry => entry.includes('|') && entry.split('|')[1]!.split(' ')[1]!.startsWith('/aihub/'))
     .map(entry => {
@@ -656,7 +657,7 @@ test('a group pf answers 404 or 403 for is dropped from the listing and refused,
   assert.deepEqual((await f.calls()).filter(isSend).map(args => JSON.parse(args.slice(args.indexOf('{'))).text), ['hi team', 'again']);
 });
 
-test('a request that ends while its pf calls wait for a slot runs none of them later; a send, shared by its retries, still runs (B9)', async t => {
+test('a request that ends while its pf calls wait for a slot runs none of them later; a send, shared by its retries, still runs', async t => {
   const f = await fixture(t);
   // Every service-wide pf slot busy for about 1.5 s.
   const busy = Array.from({ length: pfConcurrency }, () => f.station.pf.local('hold', { cwd: f.a }, () => delay(1500)));

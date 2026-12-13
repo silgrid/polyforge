@@ -1,12 +1,11 @@
+import { type Principal } from '@polyforge/contract';
+import { PfError } from '@polyforge/kernel';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdir, open, readFile, realpath, rename, rm, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { HttpError, json, readJson } from '../../../apps/station/src/http.ts';
-import type { Data } from '../../../apps/station/src/http.ts';
-import type { RouteHandler } from '../../workspace/src/index.ts';
 
 // 设置 › 主机 › Git 与 GitHub: who the commits made on this host are by. The truth lives only in git's own files under the
 // station HOME — no state of ours: the default identity is ~/.gitconfig's user.name/user.email; each override rule is
@@ -19,7 +18,6 @@ import type { RouteHandler } from '../../workspace/src/index.ts';
 // that comes second fails instead of interleaving. Values are written by `git config --file` (git's quoting).
 // hasconfig:remote.*.url needs git 2.36; an older git ignores the rules (the page and `pf doctor` say so).
 
-export const gitIdentityRoute = '/api/settings/git-identity';
 /** The managed include files, relative to HOME; the sections name them with `~/` (git expands it). */
 export const managedDir = '.config/polyforge/git-identity';
 const managedPrefix = `~/${managedDir}/`;
@@ -81,7 +79,7 @@ const badRemote = '远程地址要写成「主机」或「主机/组织」，例
  * `.git` all come down to `host[/group…]`; anything else is refused.
  */
 export function normalizeRemote(value: unknown): string {
-  if (typeof value !== 'string') throw new HttpError(400, badRemote);
+  if (typeof value !== 'string') throw new PfError('HTTP-400', badRemote);
   let text = value.trim();
   let host: string;
   let path: string;
@@ -104,7 +102,7 @@ export function normalizeRemote(value: unknown): string {
   path = path.replace(/(?:\/\*\*|\/\*|\/)+$/, '').replace(/^\*\*$|^\*$/, '').replace(/\.git$/, '');
   const groups = path ? path.split('/') : [];
   if (!hostPart.test(host) || host.length > 253 || groups.length > 8 || groups.some(group => !groupPart.test(group) || group === '.' || group === '..')) {
-    throw new HttpError(400, badRemote);
+    throw new PfError('HTTP-400', badRemote);
   }
   return [host, ...groups].join('/');
 }
@@ -114,15 +112,15 @@ const control = /[\u0000-\u001f\u007f]/;
 /** A name: up to 100 characters, no control character and no `<` `>` (git's ident syntax). */
 export function checkName(value: unknown, required: boolean): string | undefined {
   const name = typeof value === 'string' ? value.trim() : value === undefined || value === null ? '' : undefined;
-  if (name === undefined || name.length > 100 || control.test(name) || /[<>]/.test(name)) throw new HttpError(400, '名字不能超过 100 个字符，也不能含 < > 或换行。');
-  if (!name && required) throw new HttpError(400, '请填写名字。');
+  if (name === undefined || name.length > 100 || control.test(name) || /[<>]/.test(name)) throw new PfError('HTTP-400', '名字不能超过 100 个字符，也不能含 < > 或换行。');
+  if (!name && required) throw new PfError('HTTP-400', '请填写名字。');
   return name || undefined;
 }
 
 /** An email: `local@domain`, no space, `<` or `>`. */
 export function checkEmail(value: unknown): string {
   const email = typeof value === 'string' ? value.trim() : '';
-  if (!/^[^\s<>@]+@[^\s<>@]+$/.test(email) || email.length > 254) throw new HttpError(400, '请填写有效的邮箱，例如 you@example.com。');
+  if (!/^[^\s<>@]+@[^\s<>@]+$/.test(email) || email.length > 254) throw new PfError('HTTP-400', '请填写有效的邮箱，例如 you@example.com。');
   return email;
 }
 
@@ -206,7 +204,7 @@ export function createGitIdentity({ home = homedir(), env: baseEnv = process.env
       try { await stat(path); }
       catch { return []; }
       const said = ran.stderr.trim().split('\n').at(-1) ?? '';
-      throw new HttpError(409, `无法读取 ${shown(path)}${said ? `：${said}` : ''}`);
+      throw new PfError('HTTP-409', `无法读取 ${shown(path)}${said ? `：${said}` : ''}`);
     }
     return ran.stdout.split('\0').filter(Boolean).map(entry => {
       const newline = entry.indexOf('\n');
@@ -262,7 +260,7 @@ export function createGitIdentity({ home = homedir(), env: baseEnv = process.env
     const ran = await git(['config', '--file', path, key, value]);
     if (ran.code === 0) return;
     const said = (ran.error ?? ran.stderr.trim().split('\n').at(-1)) || `退出码 ${ran.code}`;
-    throw new HttpError(409, `写入 ${key} 失败：${said}`);
+    throw new PfError('HTTP-409', `写入 ${key} 失败：${said}`);
   }
 
   /** Writes a managed include file: a scratch file next to it, its [user] by git, then renamed into place. */
@@ -297,7 +295,7 @@ export function createGitIdentity({ home = homedir(), env: baseEnv = process.env
       try { handle = await open(lock, 'wx', mode); break; }
       catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-        if (performance.now() >= deadline) throw new HttpError(409, '另一个程序正在修改 ~/.gitconfig（~/.gitconfig.lock 存在），请稍后再试。');
+        if (performance.now() >= deadline) throw new PfError('HTTP-409', '另一个程序正在修改 ~/.gitconfig（~/.gitconfig.lock 存在），请稍后再试。');
         await delay(50);
       }
     }
@@ -333,10 +331,10 @@ export function createGitIdentity({ home = homedir(), env: baseEnv = process.env
     }
   }
 
-  async function act(input: Data, verify: () => void): Promise<GitIdentityStatus> {
+  async function act(input: Record<string, unknown>, verify: () => void): Promise<GitIdentityStatus> {
     const { action } = input;
     const current = await status();
-    if (current.git.state !== 'ready') throw new HttpError(409, `此主机的 git 无法运行：${current.git.error}`);
+    if (current.git.state !== 'ready') throw new PfError('HTTP-409', `此主机的 git 无法运行：${current.git.error}`);
     if (action === 'default') {
       const name = checkName(input.name, true)!;
       const email = checkEmail(input.email);
@@ -348,7 +346,7 @@ export function createGitIdentity({ home = homedir(), env: baseEnv = process.env
       const name = checkName(input.name, false);
       const email = checkEmail(input.email);
       const refused = conflicts(current, remote);
-      if (refused) throw new HttpError(409, refused);
+      if (refused) throw new PfError('HTTP-409', refused);
       const id = await newId();
       await writeInclude(id, name, email);
       try {
@@ -362,12 +360,12 @@ export function createGitIdentity({ home = homedir(), env: baseEnv = process.env
     const id = typeof input.id === 'string' ? input.id : '';
     const rule = current.rules.find(entry => entry.id === id);
     if (action === 'update') {
-      if (!rule) throw new HttpError(404, '这条规则已经不在了，请刷新。');
+      if (!rule) throw new PfError('HTTP-404', '这条规则已经不在了，请刷新。');
       const remote = normalizeRemote(input.remote);
       const name = checkName(input.name, false);
       const email = checkEmail(input.email);
       const refused = conflicts(current, remote, id);
-      if (refused) throw new HttpError(409, refused);
+      if (refused) throw new PfError('HTTP-409', refused);
       const samePatterns = rulePatterns(remote).join('\n') === rule.patterns.join('\n');
       verify();
       await writeInclude(id, name, email);
@@ -380,12 +378,12 @@ export function createGitIdentity({ home = homedir(), env: baseEnv = process.env
       return status();
     }
     if (action === 'remove') {
-      if (!rule) throw new HttpError(404, '这条规则已经不在了，请刷新。');
+      if (!rule) throw new PfError('HTTP-404', '这条规则已经不在了，请刷新。');
       await editConfig(text => withoutRule(text, id), [], verify);
       await rm(join(dir, `${id}.gitconfig`), { force: true });
       return status();
     }
-    throw new HttpError(400, '未知的 Git 身份操作。');
+    throw new PfError('HTTP-400', '未知的 Git 身份操作。');
   }
 
   /** One change at a time in this process (git's lock covers the other processes). */
@@ -395,25 +393,15 @@ export function createGitIdentity({ home = homedir(), env: baseEnv = process.env
     return result;
   }
 
-  /**
-   * GET and POST `{action}` of /api/settings/git-identity. Like every settings route it needs the host login cookie,
-   * which a step agent never holds: a step agent cannot reach it.
-   */
-  const handle: RouteHandler = async (req, res, url, { verify }) => {
-    if (url.pathname !== gitIdentityRoute) return false;
-    if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
-    if (req.method === 'GET') {
-      const body = await status();
-      verify();
-      json(res, 200, body);
-      return true;
-    }
-    if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed.');
-    const input = await readJson(req, 4096);
+  async function read(_principal: Principal, { verify }: { verify(): void }, _signal: AbortSignal) {
+    const answer = await status();
     verify();
-    json(res, 200, await serialized(() => act(input, verify)));
-    return true;
-  };
+    return answer;
+  }
 
-  return { handle, status, act: (input: Data, verify: () => void = () => {}) => serialized(() => act(input, verify)) };
+  function change(_principal: Principal, { body, verify }: { body: Record<string, unknown>; verify(): void }, _signal: AbortSignal) {
+    return serialized(() => act(body, verify));
+  }
+
+  return { read, change };
 }

@@ -10,6 +10,8 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';
 import { createGitIdentity } from '../../../packages/host/index.ts';
+import { identityPages } from '../../station/src/faces/host.ts';
+import { signedIn } from '../../station/test/faces/host-pages.ts';
 import { HttpError } from '../../station/src/http.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture, fixtureAssets } from './fixture.mjs';
@@ -95,7 +97,7 @@ test.beforeAll(async ({}, info) => {
     };
     try {
       verify();
-      await identity.handle(request, response, url, { token: 'fixture', verify, origin: new URL(origin) });
+      await signedIn(identityPages(identity))(request, response, url, { token: 'fixture', verify, origin: new URL(origin) });
     } catch (error) {
       json(response, { error: error instanceof Error ? error.message : 'Fixture failed.' }, error instanceof HttpError ? error.status : 500);
     }
