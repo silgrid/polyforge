@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { GoRawJSON } from '../../../kernel/src/index.ts';
+import { GoRawJSON } from '@polyforge/kernel';
 import { type api } from '../../../contract/index.ts';
 import { PfError, asPfError } from '@polyforge/kernel';
 import { EnvDeployAttr, EnvLeaseKind, deployForStep, setHostValue, type EnvsContext } from '../../src/envs/index.ts';

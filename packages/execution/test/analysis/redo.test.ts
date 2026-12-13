@@ -114,7 +114,7 @@ test('AnalysisRedoRefusesIneligibleUnchanged (no bundle, no acceptance, local jo
       [
         'wi_redo_nolist',
         () => {
-          writeLane(w.wf, 'nolist', 'acceptance: none\nsteps:\n  - { id: build }\n');
+          writeLane(w.wf, 'nolist', 'acceptance: none\nsteps:\n  - { id: build, run: session, brief: work.md }\n');
           w.hub.tickets.get('wi_redo_nolist')!.bundle = 'nolist';
         },
         'does not require',
@@ -141,7 +141,7 @@ test('AnalysisRedoSurvivesRestart: the persisted round replays once — no secon
   const root = mkdtempSync(join(tmpdir(), 'pf-e7-redo-'));
   const d = { dataDir: join(root, 'data'), ws: join(root, 'ws'), wf: join(root, 'wf') };
   mkdirSync(d.ws, { recursive: true });
-  writeLane(d.wf, 'develop', 'steps:\n  - { id: build }\n');
+  writeLane(d.wf, 'develop', 'steps:\n  - { id: build, run: session, brief: work.md }\n');
   const hub = new Hub();
   hub.ticket('wi_redo_restart', body);
   try {

@@ -25,7 +25,7 @@ import { createHash } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { compact, go, indent, type GoType } from '@polyforge/contract/host';
 import { writeAsync, errorText } from '@polyforge/kernel';
-import { DirDownloads, MaxBlobBytes, OversizeManifest } from '../capsule/index.ts';
+import { DirDownloads, MaxBlobBytes, OversizeManifest } from './layout.ts';
 import { compareNames, manifestTime, missing } from '../repo-files.ts';
 import { seams } from './seams.ts';
 import { optsEnv, pushedRef, type Opts } from './gitops.ts';
