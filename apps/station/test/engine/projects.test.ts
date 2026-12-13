@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { Guard } from '@polyforge/execution';
+import { AihubError } from '@polyforge/hub';
 import type { HubEngine } from '@polyforge/hub/host';
 import { TokenRegistry } from '@polyforge/identity';
 import type { Adapter } from '@polyforge/session/service';
@@ -55,7 +56,9 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
       };
     },
   };
-  const station = stationServices({ state: root, workspace: cwd, adapters: { pi, claude: { ...pi, available: async () => false } } });
+  const logs: string[] = [];
+  const station = stationServices({ state: root, workspace: cwd, adapters: { pi, claude: { ...pi, available: async () => false } } },
+    undefined, line => logs.push(line));
   const guard = new Guard({ root, hub: 'local', bus: station.bus, slots: station.slots, stepTimeoutMs: 60_000,
     async stop() {}, async message() { return undefined; }, pendingwrites: { async enqueue() {} } });
   const c = { profile: 'local', cfg: { machineID: 'here', socketPath: join(root, 's') },
@@ -76,8 +79,41 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   });
   await projects.reconcile();
   const row = projects.rows.get('demo')!;
-  return { row, projects, station, guard, children, prompts, cwd };
+  return { row, projects, station, guard, children, prompts, cwd, client: c.hub, logs };
 }
+
+for (const code of ['AUTH-401', 'AUTH-403', 'PROJECT-404']) {
+  test(`ready discovery reports ${code} once and stops polling without stopping the butler`, async t => {
+    const { row, projects, station, client, logs, children } = await setup(t, ['pi:local/small'], true);
+    const before = row.view();
+    const events: unknown[] = [];
+    t.after(station.bus.subscribe(['hub/local'], { epoch: station.bus.epoch, seq: 0 }, event => {
+      if ('kind' in event) events.push([event.kind, event.data]);
+    }));
+    const read = t.mock.method(client, 'readyItems', async () => { throw new AihubError(code, 'denied'); });
+    await row.driver.refresh();
+    await projects.reconcile();
+    await row.driver.refresh();
+    assert.deepEqual(events, [['queue_fetch_denied', { project: 'demo', class: 'authorization' }]]);
+    assert.equal(logs.filter(line => line.includes('queue_fetch_denied')).length, 1);
+    assert.equal(read.mock.callCount(), 1);
+    assert.deepEqual(row.driver.snapshot().ready, []);
+    assert.deepEqual(row.view(), before);
+    assert.equal(children.length, 1);
+  });
+}
+
+test('a transient ready fetch failure keeps the prior snapshot and permits the next refresh', async t => {
+  const { row, client, logs } = await setup(t, ['pi:local/small'], true);
+  const read = t.mock.method(client, 'readyItems', async () => []);
+  read.mock.mockImplementationOnce(async () => { throw new AihubError('HTTP-503', 'unavailable'); });
+  await row.driver.refresh();
+  assert.deepEqual(row.driver.snapshot().ready, ['ticket']);
+  await row.driver.refresh();
+  assert.deepEqual(row.driver.snapshot().ready, []);
+  assert.equal(read.mock.callCount(), 2);
+  assert.ok(!logs.some(line => line.includes('queue_fetch_denied')));
+});
 
 test('project startup skips unavailable candidates and matches provider in the workspace catalog', async t => {
   const { row, children, cwd } = await setup(t, ['claude:opus', 'pi:other/small', 'pi:local/small']);
