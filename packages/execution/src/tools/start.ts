@@ -223,23 +223,32 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
       ...dispatch.env, PF_WI_ID: wi, PF_CAPSULE: cwd, PF_LANE_DIR: lane, PF_STEP: step,
       PF_ROUND: String(run.round + 1), ...Object.fromEntries(params),
     } };
+    let startupExit: string | undefined;
+    if (resume) profile.onStartupExit = cause => { startupExit = cause; };
     let id: string | undefined;
     try {
-      const session = candidate
-        ? await sessions.start(p, { ...candidate, profile, cwd }, signal)
-        : await sessions.resume(p, { id: previous!, profile }, signal);
-      id = session.id;
+      let failure: unknown;
+      if (candidate) id = (await sessions.start(p, { ...candidate, profile, cwd }, signal)).id;
+      else {
+        try { id = (await sessions.resume(p, { id: previous!, profile }, signal)).id; }
+        catch (error) {
+          if (!startupExit) throw error;
+          id = previous!;
+          failure = error;
+        }
+      }
       dispatch.bind?.(id);
       issued.set(id, { wi, dispatch });
       const selected = resume && last?.kind === 'step.started' ? last.model : model ?? (settings?.models ?? (run.settings as ProjectSettings).models)?.[0];
       const active = await guard.apply(wi, { kind: 'step.started', step, session: id, ...(selected && { model: selected }) }, run);
+      if (startupExit) throw failure;
       if (resume) await options.mailbox?.resume(id);
       // A resumed conversation already has its original language instruction.
       const instruction = language === 'zh-CN' ? 'Language: Simplified Chinese (zh-CN).' : 'Language: English.';
       await sessions.deliver(p, { id, text: resume || !language ? text : `${instruction}\n\n${text}` }, signal);
       return { session: id, step, round: active.round };
     } catch (error) {
-      if (id && guard.get(wi).session === id) await ended(id, 'delivery failed');
+      if (id && guard.get(wi).session === id) await ended(id, startupExit ?? 'delivery failed');
       else if (id) await close(id);
       else dispatch.revoke();
       throw error;

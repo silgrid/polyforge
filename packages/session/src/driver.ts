@@ -14,6 +14,7 @@ export function openClaude(binary: string, args: string[], cwd: string, env: Nod
 
 export type Dispatch = {
   kind: 'step';
+  onStartupExit?(cause: string): void;
   env: Readonly<Record<string, string>>;
   access?: StepAccess;
   capsuleDir?: string;
