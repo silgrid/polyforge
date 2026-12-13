@@ -173,6 +173,7 @@
   "TestVerbQueueMarksChildFailed"
  ],
  "stepctx": [
+  "TestDispatchAndActorBoundaries",
   "TestRemovedStepVerbsAreUnknownCommands",
   "TestStepModeNeedsBothMarkersAndRefusesDoctor",
   "TestStepRecallAndShowGoThroughTheDaemon",
@@ -276,6 +277,8 @@
   "TestW107ShowWriterLines"
  ],
  "verbs_msg": [
+  "TestMailboxArgumentBoundaries",
+  "TestMailboxDeliveriesAndReplies",
   "TestMsgAckUsesTheNewestSequenceAndForwardsExplicitSeq",
   "TestMsgContactsBoundsInFlightReads",
   "TestMsgContactsOrderFirstNameWinsAndHumanRender",
@@ -296,6 +299,13 @@
   "TestPF25OverrideVerbViewAndActions",
   "TestW79OverrideQueuedFace"
  ],
+ "verbs_run": [
+  "TestRunDecisionCursor",
+  "TestRunLifecycleAndEvidence",
+  "TestRunLocalRefusals",
+  "TestRunProjectQueries",
+  "TestRunRepositoryResults"
+ ],
  "verbs_session": [
   "TestOpsEndSessionForbidden",
   "TestOpsEndSessionHappyPath",
@@ -306,6 +316,8 @@
   "TestWrapFailOnBlockedPrintsResumeOrCancelHint"
  ],
  "verbs_step": [
+  "TestHandoffReportsAndContractErrors",
+  "TestStepPlanAndCommandLease",
   "TestStepHandoffPostsTheCall",
   "TestStepHubAndAskPostTheirCalls",
   "TestStepSubactionHelpReachesNoDaemon",
@@ -316,12 +328,14 @@
   "TestTaskModeRoutesMemoryToTheTaskFaceAndRefusesTheRest"
  ],
  "verbs_watch": [
+  "TestHostDrainAndEventCursors",
   "TestFollowUpResolvesLikeAnyCellCommand",
   "TestHelpGroupsAreExplicitMetadata",
   "TestRetiredWatchFacesAreGone",
   "TestWatchOnceDemandFlagMapsToQueryParam"
  ],
  "verbs_workflow": [
+  "TestWorkflowHeaderDiagnostics",
   "TestDoctorWorkflowLanesRow",
   "TestQueueListsWorkItemsOnMissingLanes",
   "TestW433DoctorWorkflowLanesRowUserLanes",
