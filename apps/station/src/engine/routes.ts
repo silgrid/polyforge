@@ -63,7 +63,10 @@ async function tool({ req, c, body }: Call) {
       project = run?.lane.project ?? item!.project;
       body.wi = run?.wi ?? item!.id;
     }
-    if (path === '/run/start' || path === '/run/step') c.admission(String(project));
+    if (path === '/run/start' || path === '/run/step') {
+      const continuing = path === '/run/step' && c.held().some(run => run.wi === body.wi);
+      c.admission(String(project), continuing);
+    }
     if (identity.kind === 'butler' && project !== identity.claims.project) throw new PfError('AUTH-403', 'Wrong project');
   }
   const answer = await c.tools.call(principal, path, body as ToolInputs[keyof ToolInputs], req.signal);
