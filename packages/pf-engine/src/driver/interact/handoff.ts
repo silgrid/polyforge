@@ -13,7 +13,7 @@ import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as capsule from '../../../../execution/src/capsule/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { acceptanceSection } from '../../../../execution/src/index.ts';
+import { acceptanceSection } from '@polyforge/contract/host';
 import { GoRawJSON } from '../../../../kernel/src/index.ts';
 import { go, marshal } from '../../../../contract/index.ts';
 import { at as crashAt, WrappedError } from '@polyforge/kernel';

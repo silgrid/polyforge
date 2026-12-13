@@ -5,10 +5,9 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { maxEnvelopeBytes } from '../../../packages/contract/src/index.ts';
-import { appRelease, CHANNEL_FILE, channelOf, channelsFrom, effectiveChannel, fetchEnvelope, openEnvelope, readChannelChoice,
+import { channelsFrom, DEFAULT_UPDATE_CHANNEL, maxEnvelopeBytes, UPDATE_CHANNELS } from '@polyforge/contract';
+import { appRelease, CHANNEL_FILE, channelOf, effectiveChannel, fetchEnvelope, openEnvelope, readChannelChoice,
   saveChannelChoice, webFetch } from '../src/main/channel.ts';
-import { DEFAULT_UPDATE_CHANNEL, UPDATE_CHANNELS } from '../src/shared/client-app-bridge.ts';
 import { macPayload, testChannel } from './fixtures/channel-keys.ts';
 
 test('release and rc are directories of dl.polyforge.silgrid.ai, both signed with the published key; rc by default', () => {

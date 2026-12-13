@@ -1,38 +1,12 @@
-// ladder.ts — `pf doctor`'s check ladder (polyforge#286 dev.29 C8; Go:
-// internal/polyforge/cli/verbs_doctor.go doctorRun, doctorChecks,
-// runDoctorChecks, mappingCheck, projectsCheck, the probes and reloadCheck;
-// dirProjects is src/shared/mapping.ts).
-//
-// Every health dimension is one rung: the config and the workspace mapping
-// (dirs, layout, scratch, the capsules, disk, the .repo clones, memory
-// policy, the environment declarations, the .polyforge.yaml a claim would load), the Host probes (build,
-// python3, null device, audit tools), the station HOME's git identity, connectivity (server reach, daemon
-// socket, auth, aihub projects) and the station's own facts (config reload,
-// command path, host prerequisites, workflow lanes). A rung whose
-// prerequisite is missing — an unloadable config, an absent mapping, an
-// unreachable aihub — is a skip, never a faked pass. The default Cell's
-// section is the full report; each named Cell answers its Cell-level rows
-// under its own header, every station read carrying its X-PF-Profile.
-//
-// Not ported (dev.29 cut-list): retired env / daemon env (D7), model health
-// (Y1), harness diagram / concise guidance (Y3), prerequisites, daemon
-// supervision and the install-layout / display / chat-state rows
-// (plan-arch's bare-metal rows, doctor_layout.go, doctor_display.go,
-// doctor_chat_leftovers.go), and harness claude (owner 12-04: merged into
-// the workstation's harness list, M4).
-
+import { healthChecks, type HealthCheck } from '@polyforge/contract';
+import { health } from '../../health.ts';
 import { statSync } from 'node:fs';
-import { AihubClient, DefaultProfile, resolvePath } from '@polyforge/hub';
+import { type AihubClient, DefaultProfile, resolvePath } from '@polyforge/hub';
 import { defaultConfigPath, HostSet, loadConfig, RetiredModelSourceReason, validateMappingForDaemon, type Config } from '../../../../settings/src/index.ts';
 import type { Plan } from '../../../../workspace/src/index.ts';
-import { dirProjects } from '../../../../../apps/pf/src/shared/mapping.ts';
 import { cli, decode, ERROR_CODES, type GoType } from '../../../../contract/index.ts';
 import { asPfError, errorText } from '@polyforge/kernel';
-import { extensionsPointer } from '../../../../../apps/pf/src/kernel/command.ts';
-import type { CliContext } from '../../../../../apps/pf/src/kernel/context.ts';
-import { stationToken } from '../../../../../apps/pf/src/kernel/stepctx.ts';
 import { goQuote } from '@polyforge/pf-core/gostd';
-import { callEngine, proxyBase, udsHubTransport, udsTransport } from '../../../../../apps/pf/src/transport/index.ts';
 import { capsuleRetentionCheck } from './gitdirs.ts';
 import { commandPathCheck } from './commandpath.ts';
 import { diskCheck } from './disk.ts';
@@ -40,21 +14,30 @@ import { envDeclsCheck } from './envs.ts';
 import { gitIdentityCheck } from './gitident.ts';
 import { auditToolsCheck, buildCheck, devNullCheck, pythonCheck } from './host.ts';
 import { hostRequiresCheck } from './hostrequires.ts';
-import { lanesAvailableCheck, workflowLanesCheck } from './lanes.ts';
 import { lightFallbacksCheck } from './lightfallbacks.ts';
 import { rebuildablesCheck } from './rebuildables.ts';
 import { repoClonesCheck } from './repos.ts';
 import {
-  docChAuditTools, docChAuth, docChBuild, docChCapsuleRetention, docChCommandPath, docChConfig, docChDevNull, docChDirs, docChDisk, docChEnvs, docChGitIdentity, docChHostRequires,
-  docChLanes, docChLanesAvailable, docChLayout, docChLightFallbacks, docChMapping, docChMemPolicy, docChProjects, docChPython, docChRebuildables, docChReload,
-  docChRepoClones, docChScratch, docChServer, docChSocket, docChYaml, passOrFail, row, startStation,
+  passOrFail, row, startStation,
   type DoctorCellHarnesses, type DoctorCheck, type DoctorSection, type Row,
 } from './report.ts';
 import { seams } from './seams.ts';
 import { memoryPolicyCheck, scratchCheck, workspaceLayoutCheck } from './workspace.ts';
 import { workspaceYamlCheck } from './yaml.ts';
 
-/** The env a run reads (the invocation's). */
+const configName = healthChecks.doctor[0]!.name;
+
+export interface DoctorPorts {
+  env: Env;
+  configPath: string;
+  extensionsPointer: string;
+  dirProjects(set: HostSet): Map<string, string[]>;
+  proxy(socket: string, profile: string, timeoutMs: number): AihubClient;
+  status(socket: string, profile: string, timeoutMs: number, harnesses: boolean): Promise<Uint8Array>;
+  workflowLanes: RowFn;
+  availableLanes: RowFn;
+}
+
 export type Env = Readonly<Record<string, string | undefined>>;
 
 /** The station's GET /status facts the rows read (a zero value when it does not answer). */
@@ -99,8 +82,7 @@ export interface DoctorRun {
   /** per directory: the first Cell in report order mapping it */
   firstCell: Map<string, string> | null;
   env: Env;
-  /** the station token the invocation carries ("" = the user face) */
-  token: string;
+  ports: DoctorPorts;
 }
 
 /** The project a capsule's capsule.json or <project>-<seq> name names (capsuleProject lives in gitdirs.ts). */
@@ -157,73 +139,48 @@ export function yamlKeyDirs(r: DoctorRun): Map<string, string[]> | null {
   return out;
 }
 
-/** A rung's prerequisite beyond a loadable config. */
-const needConfig = 0;
-const needMapping = 1; // a non-empty [workspace] mapping
-const needAihub = 2; // a reachable aihub, then a mapping
-/** host: once per machine; cell: once per Cell */
-type Scope = 'host' | 'cell';
-
-interface CheckSpec {
-  name: string;
-  scope: Scope;
-  need: number;
-  run: RowFn;
-}
+type CheckSpec = HealthCheck & { run: RowFn };
 
 const homeDir = (r: DoctorRun): string => r.env.HOME ?? '';
 const nowOf = (): Date => seams.now();
 
 /** The check ladder in report order. */
-export const doctorChecks: readonly CheckSpec[] = [
-  { name: docChMapping, scope: 'cell', need: needConfig, run: mappingCheck },
-  {
-    name: docChDirs,
-    scope: 'cell',
-    need: needMapping,
-    run: (r) => {
-      if (r.missing.length > 0) {
-        return ['fail', 'mapped workspace directory missing or not a directory: ' + r.missing.join(', ') + ' — create it (the daemon never does) or fix the [workspace] key'];
-      }
-      return ['pass', `all ${r.present.length} mapped workspace(s) exist as directories`];
-    },
+export const doctorChecks: readonly CheckSpec[] = health.register(healthChecks.doctor.slice(1), {
+  'workspace mapping': mappingCheck,
+  'workspace dirs': (r) => {
+    if (r.missing.length > 0) {
+      return ['fail', 'mapped workspace directory missing or not a directory: ' + r.missing.join(', ') + ' — create it (the daemon never does) or fix the [workspace] key'];
+    }
+    return ['pass', `all ${r.present.length} mapped workspace(s) exist as directories`];
   },
-  { name: docChLayout, scope: 'cell', need: needMapping, run: onceRow((r) => row(workspaceLayoutCheck(r.present))) },
-  { name: docChScratch, scope: 'cell', need: needMapping, run: onceRow((r) => row(scratchCheck(r.present, nowOf(), r.prune))) },
-  { name: docChCapsuleRetention, scope: 'cell', need: needConfig, run: (r) => capsuleRetentionCheck(r, seams.hubDataDir(homeDir(r), r.cell), nowOf()) },
-  { name: docChRebuildables, scope: 'cell', need: needConfig, run: (r) => rebuildablesCheck(r, seams.hubDataDir(homeDir(r), r.cell)) },
-  { name: docChDisk, scope: 'cell', need: needMapping, run: onceRow((r) => row(diskCheck(r.present))) },
-  { name: docChRepoClones, scope: 'cell', need: needMapping, run: onceRow(repoClonesCheck) },
-  { name: docChLightFallbacks, scope: 'cell', need: needMapping, run: lightFallbacksCheck },
-  { name: docChMemPolicy, scope: 'cell', need: needMapping, run: (r) => row(memoryPolicyCheck(r.cfg, r.present)) },
-  { name: docChBuild, scope: 'host', need: needConfig, run: () => row(buildCheck()) },
-  { name: docChPython, scope: 'host', need: needConfig, run: async (r) => row(await pythonCheck(r.cfg.daemon.python, seams.lookPath(r.env), seams.probePython(r.env))) },
-  { name: docChDevNull, scope: 'host', need: needConfig, run: () => row(devNullCheck(seams.devNull)) },
-  { name: docChAuditTools, scope: 'host', need: needConfig, run: (r) => row(auditToolsCheck(seams.lookPath(r.env))) },
-  { name: docChHostRequires, scope: 'cell', need: needMapping, run: onceRow(hostRequiresCheck) },
-  { name: docChEnvs, scope: 'cell', need: needMapping, run: onceRow(envDeclsCheck) },
-  { name: docChGitIdentity, scope: 'host', need: needConfig, run: gitIdentityCheck },
-  {
-    name: docChServer,
-    scope: 'cell',
-    need: needConfig,
-    run: (r) => {
-      if (!r.sockOK) return ['skip', 'not run: ' + r.reachMsg];
-      return [passOrFail(r.reachOK), r.reachMsg];
-    },
+  'workspace layout': onceRow((r) => row(workspaceLayoutCheck(r.present))),
+  'workspace scratch': onceRow((r) => row(scratchCheck(r.present, nowOf(), r.prune))),
+  'capsule retention': (r) => capsuleRetentionCheck(r, seams.hubDataDir(homeDir(r), r.cell), nowOf()),
+  'rebuildable artifacts': (r) => rebuildablesCheck(r, seams.hubDataDir(homeDir(r), r.cell)),
+  'disk watermark': onceRow((r) => row(diskCheck(r.present))),
+  'workspace repo clones': onceRow(repoClonesCheck),
+  'light verification fallbacks': lightFallbacksCheck,
+  'workspace memory policy': (r) => row(memoryPolicyCheck(r.cfg, r.present)),
+  'pf build': () => row(buildCheck()),
+  'python3': async (r) => row(await pythonCheck(r.cfg.daemon.python, seams.lookPath(r.env), seams.probePython(r.env))),
+  'null device': () => row(devNullCheck(seams.devNull)),
+  'audit tools': (r) => row(auditToolsCheck(seams.lookPath(r.env))),
+  'host prerequisites': onceRow(hostRequiresCheck),
+  'environment declarations': onceRow(envDeclsCheck),
+  'git identity': gitIdentityCheck,
+  'server reach': (r) => {
+    if (!r.sockOK) return ['skip', 'not run: ' + r.reachMsg];
+    return [passOrFail(r.reachOK), r.reachMsg];
   },
-  { name: docChSocket, scope: 'host', need: needConfig, run: (r) => [passOrFail(r.sockOK), r.sockMsg] },
-  { name: docChReload, scope: 'cell', need: needConfig, run: reloadCheck },
-  { name: docChCommandPath, scope: 'cell', need: needConfig, run: commandPathCheck },
-  {
-    name: docChYaml, scope: 'cell', need: needMapping,
-    run: (r) => workspaceYamlCheck(r.cfg.mapping, yamlKeyDirs(r), r.cfg.stepTiers, r.status.workflows_dir, r.sockOK),
-  },
-  { name: docChLanes, scope: 'cell', need: needMapping, run: workflowLanesCheck },
-  { name: docChLanesAvailable, scope: 'cell', need: needMapping, run: lanesAvailableCheck },
-  { name: docChProjects, scope: 'cell', need: needAihub, run: projectsCheck },
-  { name: docChAuth, scope: 'cell', need: needAihub, run: (r) => row(r.auth) },
-];
+  'daemon socket': (r) => [passOrFail(r.sockOK), r.sockMsg],
+  'config reload': reloadCheck,
+  'daemon command path': commandPathCheck,
+  'workspace yaml': (r) => workspaceYamlCheck(r.cfg.mapping, yamlKeyDirs(r), r.cfg.stepTiers, r.status.workflows_dir, r.sockOK, r.ports.extensionsPointer),
+  'workflow lanes': r => r.ports.workflowLanes(r),
+  'lanes available': r => r.ports.availableLanes(r),
+  'aihub projects': projectsCheck,
+  'auth': (r) => row(r.auth),
+});
 
 /**
  * Go reloadCheck: the warn-only cli.toml hot-reload row — a restart-only key
@@ -255,18 +212,14 @@ export function mappingCheck(r: DoctorRun): Row {
   try {
     validateMappingForDaemon(r.cfg);
   } catch (e) {
-    return ['fail', (e as Error).message + '; ' + extensionsPointer];
+    return ['fail', (e as Error).message + '; ' + r.ports.extensionsPointer];
   }
   return ['pass', `${r.cfg.mapping.workspaces().length} workspace(s) mapping ${r.cfg.mapping.projects().length} project(s)`];
 }
 
 /** The /aihub proxy client of one Cell (Go newProxyClient(sock, profile)); timeoutMs bounds it (Go: 120 s, the reach probe 5 s). */
 export function proxyClient(r: DoctorRun, timeoutMs = 120_000): AihubClient {
-  return new AihubClient(proxyBase, '', {
-    header: r.profile !== '' ? { 'X-PF-Profile': r.profile } : undefined,
-    timeoutMs,
-    transport: udsHubTransport({ socket: r.cfg.daemonSocket, token: r.token }),
-  });
+  return r.ports.proxy(r.cfg.daemonSocket, r.profile, timeoutMs);
 }
 
 /**
@@ -365,15 +318,14 @@ export function parseStatus(raw: Uint8Array): Status {
 }
 
 /** One GET /status (?harnesses=1) on the station socket, routed to profile ("" = no X-PF-Profile). */
-async function stationStatus(sock: string, profile: string, token: string, timeoutMs: number, harnesses: boolean): Promise<Status> {
-  const raw = await callEngine(udsTransport({ socket: sock, profile, token, timeoutMs }), 'GET', '/status', harnesses ? { query: 'harnesses=1' } : {});
-  return parseStatus(raw);
+async function stationStatus(sock: string, profile: string, ports: DoctorPorts, timeoutMs: number, harnesses: boolean): Promise<Status> {
+  return parseStatus(await ports.status(sock, profile, timeoutMs, harnesses));
 }
 
 /** Go probeDaemonSocket: GET /status on the station socket (5 s); the parsed status (zero when unreachable). */
-export async function probeDaemonSocket(sock: string, token: string): Promise<[boolean, string, Status]> {
+export async function probeDaemonSocket(sock: string, ports: DoctorPorts): Promise<[boolean, string, Status]> {
   try {
-    const st = await stationStatus(sock, '', token, 5_000, false);
+    const st = await stationStatus(sock, '', ports, 5_000, false);
     return [true, `daemon socket ${sock} answers (daemon ${st.machine_id})`, st];
   } catch (err) {
     return [false, `daemon socket ${sock} does not answer GET /status: ${errorText(err)} — the daemon is not running: ${startStation}`, zeroStatus()];
@@ -381,9 +333,9 @@ export async function probeDaemonSocket(sock: string, token: string): Promise<[b
 }
 
 /** Go probeCellStatus: one named Cell's own GET /status (X-PF-Profile routes it, 5 s). */
-export async function probeCellStatus(sock: string, profile: string, token: string): Promise<[boolean, string, Status]> {
+export async function probeCellStatus(sock: string, profile: string, ports: DoctorPorts): Promise<[boolean, string, Status]> {
   try {
-    const st = await stationStatus(sock, profile, token, 5_000, false);
+    const st = await stationStatus(sock, profile, ports, 5_000, false);
     return [true, `the daemon answers for the Cell ${profile} (daemon ${st.machine_id})`, st];
   } catch (err) {
     return [false, `the daemon does not answer for the Cell ${profile} (its file exists but the Host has not loaded it, or the daemon is down): ${errorText(err)}`, zeroStatus()];
@@ -391,9 +343,9 @@ export async function probeCellStatus(sock: string, profile: string, token: stri
 }
 
 /** Go doctorCellHarnessFacts: one Cell's GET /status?harnesses=1 (15 s) — its harness facts and execution-disabled reason, or its probe error. */
-export async function cellHarnessFacts(sock: string, profile: string, token: string): Promise<DoctorCellHarnesses> {
+export async function cellHarnessFacts(sock: string, profile: string, ports: DoctorPorts): Promise<DoctorCellHarnesses> {
   try {
-    const st = await stationStatus(sock, profile, token, 15_000, true);
+    const st = await stationStatus(sock, profile, ports, 15_000, true);
     const out: DoctorCellHarnesses = {};
     if (st.harnesses !== null) out.harnesses = st.harnesses;
     if (st.execution_disabled !== '') out.execution_disabled = st.execution_disabled;
@@ -417,13 +369,6 @@ function splitPresent(m: Plan): { present: string[]; missing: string[] } {
     (dir ? present : missing).push(ws);
   }
   return { present, missing };
-}
-
-/** One rung over a run: the skip reasons of an unmet prerequisite, else the rung's own verdict. */
-async function rung(d: CheckSpec, r: DoctorRun): Promise<Row> {
-  if (d.need === needAihub && !r.reachOK) return ['skip', 'not run: ' + r.reachMsg];
-  if (d.need >= needMapping && r.cfg.mapping.isEmpty()) return ['skip', 'not run: the mapping is absent'];
-  return d.run(r);
 }
 
 /** One row of the report: its name, its Cell (a Cell-level row), its verdict and its items when it has any. */
@@ -455,17 +400,16 @@ export function configLoadedRow(path: string, c: Config): { status: string; deta
  * Cell's ladder, then each named Cell's section, then every Cell's
  * structured harness facts.
  */
-export async function runDoctorChecks(cliCtx: CliContext, prune: PruneFlags): Promise<{ checks: DoctorCheck[]; sections: DoctorSection[]; cells: Record<string, DoctorCellHarnesses> | null }> {
-  const env = cliCtx.env;
-  const token = stationToken(env);
+export async function runDoctorChecks(ports: DoctorPorts, prune: PruneFlags): Promise<{ checks: DoctorCheck[]; sections: DoctorSection[]; cells: Record<string, DoctorCellHarnesses> | null }> {
+  const { env, configPath } = ports;
   const configFail = (err: unknown) => {
-    const checks: DoctorCheck[] = [{ name: docChConfig, status: 'fail', detail: errorText(err) + ' — see the install docs for the migration steps' }];
+    const checks: DoctorCheck[] = [{ name: configName, status: 'fail', detail: errorText(err) + ' — see the install docs for the migration steps' }];
     for (const d of doctorChecks) checks.push({ name: d.name, status: 'skip', detail: 'config-dependent check not run: the config could not be loaded' });
     return { checks, sections: [], cells: null };
   };
   let cfg: Config;
   try {
-    cfg = loadConfig(cliCtx.configPath);
+    cfg = loadConfig(configPath);
   } catch (err) {
     return configFail(err);
   }
@@ -473,13 +417,13 @@ export async function runDoctorChecks(cliCtx: CliContext, prune: PruneFlags): Pr
   // Host-level probes keep the env-overlaid config (PF_DAEMON_SOCKET)
   let set: HostSet;
   try {
-    set = HostSet.load(cliCtx.configPath);
+    set = HostSet.load(configPath);
   } catch (err) {
     return configFail(err);
   }
-  const where = cliCtx.configPath !== '' ? cliCtx.configPath : defaultConfigPath();
-  const checks: DoctorCheck[] = [{ name: docChConfig, cell: DefaultProfile, ...configLoadedRow(where, cfg) }];
-  const dirs = dirProjects(set);
+  const where = configPath !== '' ? configPath : defaultConfigPath();
+  const checks: DoctorCheck[] = [{ name: configName, cell: DefaultProfile, ...configLoadedRow(where, cfg) }];
+  const dirs = ports.dirProjects(set);
   const firstCell = new Map<string, string>();
   const claimDirs = (profile: string, m: Plan) => {
     for (const ws of m.workspaces()) {
@@ -494,19 +438,19 @@ export async function runDoctorChecks(cliCtx: CliContext, prune: PruneFlags): Pr
     cell, profile, hubPath, cfg: c, ...splitPresent(c.mapping),
     prune: prune.scratch, pruneCapsules: prune.capsules, pruneRebuildables: prune.rebuildables,
     reachOK: false, sockOK: false, reachMsg: '', sockMsg: '', status: zeroStatus(),
-    auth: { name: '', status: '', detail: '' }, dirs, firstCell, env, token,
+    auth: { name: '', status: '', detail: '' }, dirs, firstCell, env, ports,
   });
   const r = base(DefaultProfile, '', where, cfg);
-  [r.sockOK, r.sockMsg, r.status] = await probeDaemonSocket(cfg.daemonSocket, token);
+  [r.sockOK, r.sockMsg, r.status] = await probeDaemonSocket(cfg.daemonSocket, ports);
   [r.reachOK, r.reachMsg] = await probeServerReach(r);
-  for (const d of doctorChecks) checks.push(checkOf(d.name, d.scope === 'cell' ? r.cell : undefined, await rung(d, r)));
+  for (const d of doctorChecks) checks.push(checkOf(d.name, d.scope === 'cell' ? r.cell : undefined, await health.run(d, r)));
 
   // each named Cell: its config row, then its Cell-level rows; an invalid
   // Cell fails its config row and skips the rest
   const sections: DoctorSection[] = [];
   for (const cc of set.hubs) {
     const sec: DoctorSection = { profile: cc.profile, path: cc.path, checks: [] };
-    const cfgRow = (status: string, detail: string): DoctorCheck => ({ name: docChConfig, cell: cc.profile, status, detail });
+    const cfgRow = (status: string, detail: string): DoctorCheck => ({ name: configName, cell: cc.profile, status, detail });
     if (cc.invalid !== '' || cc.cfg === null) {
       sec.checks.push(cfgRow('fail', cc.invalid + ' — see the install docs for the migration steps'));
       for (const d of doctorChecks) {
@@ -518,7 +462,7 @@ export async function runDoctorChecks(cliCtx: CliContext, prune: PruneFlags): Pr
     }
     // every read of this Cell dials the socket the invocation resolved
     const rr = base(cc.profile, cc.profile, cc.path, { ...cc.cfg, daemonSocket: cfg.daemonSocket });
-    [rr.sockOK, rr.sockMsg, rr.status] = await probeCellStatus(cfg.daemonSocket, cc.profile, token);
+    [rr.sockOK, rr.sockMsg, rr.status] = await probeCellStatus(cfg.daemonSocket, cc.profile, ports);
     [rr.reachOK, rr.reachMsg] = await probeServerReach(rr);
     // the Cell's own probe says why it does not answer
     if (!rr.sockOK) rr.reachMsg = rr.sockMsg;
@@ -526,16 +470,16 @@ export async function runDoctorChecks(cliCtx: CliContext, prune: PruneFlags): Pr
     sec.checks.push(cfgRow(loaded.status, loaded.detail));
     for (const d of doctorChecks) {
       if (d.scope !== 'cell') continue;
-      sec.checks.push(checkOf(d.name, cc.profile, await rung(d, rr)));
+      sec.checks.push(checkOf(d.name, cc.profile, await health.run(d, rr)));
     }
     sections.push(sec);
   }
 
   // every Cell's structured harnesses facts (85a2 AC2), probed the same way
   const cells: Record<string, DoctorCellHarnesses> = {};
-  cells[DefaultProfile] = await cellHarnessFacts(cfg.daemonSocket, '', token);
+  cells[DefaultProfile] = await cellHarnessFacts(cfg.daemonSocket, '', ports);
   for (const cc of set.hubs) {
-    cells[cc.profile] = cc.invalid !== '' || cc.cfg === null ? { probe_error: cc.invalid } : await cellHarnessFacts(cfg.daemonSocket, cc.profile, token);
+    cells[cc.profile] = cc.invalid !== '' || cc.cfg === null ? { probe_error: cc.invalid } : await cellHarnessFacts(cfg.daemonSocket, cc.profile, ports);
   }
   return { checks, sections, cells };
 }

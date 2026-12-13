@@ -25,7 +25,6 @@ import {
 } from '../../../../workspace/src/index.ts';
 import { resolvePath } from '@polyforge/hub';
 import { LaneSet, UserLanesError } from '@polyforge/pf-core/workflow';
-import { extensionsPointer } from '../../../../../apps/pf/src/kernel/command.ts';
 import { compareGo } from '@polyforge/pf-core/gostd';
 import { capRows, type Row } from './report.ts';
 import { errorText } from '@polyforge/kernel';
@@ -51,6 +50,7 @@ export function workspaceYamlCheck(
   catalog: Catalog,
   workflowsDir: string,
   daemonUp: boolean,
+  extensionsPointer: string,
 ): Row {
   const fails: string[] = [];
   const { bad } = bundlesOf(new LaneSet(workflowsDir, ''));

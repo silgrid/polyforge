@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { repoRoot } from '../../contract/scripts/gen-contract.ts';
-import { cutoffDecision, evaluateReleaseGate, frozenLandings, frozenSince, knownRedVerdict, latestBatch, manualChecksOf, rehearsalCoverage, replaceGateSection, rulingsProblems, unbatchedLandings, type GateInputs, type GateNote, type GateWorkItem } from '../src/workflow/releasegate.ts';
+import { cutoffDecision, evaluateReleaseGate, frozenLandings, frozenSince, knownRedVerdict, latestBatch, manualChecksOf, rehearsalCoverage, replaceGateSection, rulingsProblems, unbatchedLandings, type GateInputs, type GateNote, type GateWorkItem } from '@polyforge/contract/host';
 import { releasePlanOf, releaseTicketDraft, renderGateSection, setPlanEntries, stampOf } from '../../contract/index.ts';
 
 interface Vectors {

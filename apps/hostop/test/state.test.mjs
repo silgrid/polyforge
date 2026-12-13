@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { procStartTime } from '../../../packages/session/src/pi-extensions/common.ts';
+import { parseProcStat } from '../../../packages/kernel/index.ts';
 import { claimHostOp, isHostOpOwnerAlive, readHostOp, readHostOpEvents, requestHostOp } from '../state.ts';
 import { currentOwner } from '../state/platform.ts';
 
@@ -239,7 +239,7 @@ test('an owner whose command name holds spaces and parentheses is read past them
     assert.ok(i < 250, 'the command name never showed');
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  const owner = { pid, pidStart: String(procStartTime(pid)), bootId: currentOwner().bootId };
+  const owner = { pid, pidStart: parseProcStat(readFileSync(`/proc/${pid}/stat`, 'utf8')).start, bootId: currentOwner().bootId };
   assert.equal(isHostOpOwnerAlive(owner), true);
   assert.equal(isHostOpOwnerAlive({ ...owner, pidStart: String(Number(owner.pidStart) + 1) }), false);
   process.kill(pid, 'SIGKILL');

@@ -393,12 +393,9 @@ export const CLIENT_APP_UPDATE = {
  * The distribution channel the Mac app follows for its own update, new hosts' installer, host images and shared AIHubs:
  * its name is the channel's directory (/channels/<name>) and every payload's `channel`.
  */
-export type UpdateChannel = 'release' | 'rc';
-export const UPDATE_CHANNELS: readonly UpdateChannel[] = ['release', 'rc'];
-/** Every preview is published to rc. */
-export const DEFAULT_UPDATE_CHANNEL: UpdateChannel = 'rc';
+import type { UpdateChannel } from '@polyforge/contract';
+export type { UpdateChannel };
 export const UPDATE_CHANNEL_LABELS: Readonly<Record<UpdateChannel, string>> = { release: '正式版', rc: '预览版' };
-export const isUpdateChannel = (value: unknown): value is UpdateChannel => UPDATE_CHANNELS.includes(value as UpdateChannel);
 
 /**
  * polyforgeClient.updateChannel: the channel the app reads and what it may pick, and saving another. A switch only

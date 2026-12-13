@@ -7,7 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { OpError, type HostPlatform, type RestorePurpose } from './operations.ts';
 import { adminDir, adminHelper, adminUninstallScript } from './admin-uninstall.ts';
 import type { AihubPlatform } from './aihub.ts';
-import { releaseVersion } from '../../packages/contract/src/versions.ts';
+import { releaseVersion } from '../../packages/contract/src/index.ts';
 
 const systemPath = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 export const systemctl = '/usr/bin/systemctl';

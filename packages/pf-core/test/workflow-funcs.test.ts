@@ -13,7 +13,7 @@ import { decode, encodeLine } from '../../contract/index.ts';
 import { go, GoTyped, type GoType } from '../../contract/index.ts';
 import {
   acceptanceCriteria, acceptanceItems, acceptanceSection, hasAcceptance, isAcceptanceHeading,
-} from '../../execution/src/workflow/acceptance.ts';
+} from '@polyforge/contract/host';
 import { analysisItemCount, analysisRedoRequestID, contentFactsOf, prepareAnalysisRedo, replaceAnalysisSection, sectionEndingLine } from '../../execution/src/workflow/analysis.ts';
 import { analysisUnconfirmed, autoAnalysisMarker, confirmAnalysisSection, hasAnalysis } from '../../contract/index.ts';
 import { normalizeCandidate } from '../../workitem/src/workflow/candidate.ts';

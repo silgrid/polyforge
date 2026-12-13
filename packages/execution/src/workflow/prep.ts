@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { trimSpace } from '../../../pf-core/src/gostd/text.ts';
-import { acceptanceCriteria, acceptanceSection } from './acceptance.ts';
+import { acceptanceCriteria, acceptanceSection } from '@polyforge/contract/host';
 import { analysisText, sectionSpan, type PrepReport, type WaitingEntry } from '../../../contract/index.ts';
 
 /** The reasons the station adds to the question list on its own reading of the ticket. */

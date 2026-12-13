@@ -237,6 +237,9 @@ What each group's verbs cover:
 The native Linux host's signed-in health page runs `pf --json doctor` without
 prune flags. Its systemd, host operation, Tailscale and host filesystem checks
 are separate page results, not `pf doctor` checks or exit-code inputs.
+The page uses the same check names as the CLI. The per-Cell reload check
+warns about pending or overridden settings; it never changes the exit code.
+Host operation readiness probes are separate from the doctor verdict.
 
 ## `pf submit` — the prechecks; `pf queue` — the interaction marks
 
