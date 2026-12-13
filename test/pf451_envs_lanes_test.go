@@ -34,7 +34,7 @@ func TestStepEnvDeployKeepsTheCredentialOutOfTheStep(t *testing.T) {
 	remote := pf450Remote(t)
 	inst := newV1InstallRepos(t, []api.ProjectRepo{{Name: "app", URL: remote.url}})
 	commandPath := inst.binDir + string(os.PathListSeparator) + os.Getenv("PATH")
-	d := newV1Daemon(t, inst, optDaemonKeys("command_path = "+strconv.Quote(commandPath)), optHostChain())
+	d := newSessionDaemon(t, inst, optDaemonKeys("command_path = "+strconv.Quote(commandPath)), optHostChain())
 	d.start()
 	outDir := t.TempDir()
 	pf450MustPf(t, inst, d, "", "set", "dev", "OUT_DIR="+outDir)
@@ -60,6 +60,7 @@ func TestStepEnvDeployKeepsTheCredentialOutOfTheStep(t *testing.T) {
 		}},
 		{"do": "envelope", "id": "review", "outcome": "completed"},
 	}, nil)
+	prepareSessionPlan(t, inst, wi)
 	inst.trackWI(wi)
 	runNotesDump(t, d, wi)
 	if out := d.pf(t, "submit", wi); !strings.Contains(out, "accepted") {
@@ -67,7 +68,7 @@ func TestStepEnvDeployKeepsTheCredentialOutOfTheStep(t *testing.T) {
 	}
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 
-	capsule := d.capsuleDir(wi)
+	capsule := filepath.Join(d.dataDir, "cells", "default", "capsules", wi)
 	deployOut, _ := os.ReadFile(filepath.Join(capsule, "artifacts", "deploy.txt"))
 	if !strings.Contains(string(deployOut), "env dev (personal) at "+remote.head[:12]+": ok") || !strings.Contains(string(deployOut), "exit=0") {
 		t.Fatalf("pf step env deploy printed:\n%s\n%s", deployOut, d.logTail())
