@@ -312,7 +312,7 @@ export async function runTask(signal: AbortSignal, spec: Attempt, cmd: HarnessCm
       }
     };
     try {
-      d = await startHarness(cmd, {}, child => attachOnce(child, spec.prompt, onLine));
+      d = await startHarness(cmd, child => attachOnce(child, spec.prompt, onLine));
     } catch (err) {
       return { result: noResult(), err: startError(cmd.bin, err) };
     }

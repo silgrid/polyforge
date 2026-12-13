@@ -15,7 +15,17 @@
 // The daemon id is the machine id persisted per Cell (cells/<p>/daemon-id, daemon/identity.go:29), so it survives
 // the restart the markers are read after.
 
-import { readSpawnJournal } from '../../../../execution/src/capsule/index.ts';
+import { appendFile, mkdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { processStartStamp } from './cleanup.ts';
+
+const journal = (dir: string) => join(dir, 'runtime-state', 'spawn-journal.jsonl');
+
+export async function journalStep(dir: string, pid: number) {
+  const started_at = await processStartStamp(pid);
+  await mkdir(join(dir, 'runtime-state'), { recursive: true });
+  await appendFile(journal(dir), JSON.stringify({ pid, started_at }) + '\n');
+}
 import { procEnviron, procStat } from './procinfo_linux.ts';
 import { cleanup, envHasMarkers, liveProcIDs, rootIdentityHolds } from './cleanup.ts';
 
@@ -31,10 +41,13 @@ export interface JournalPID {
 /** Every distinct (pid, started_at) the capsule spawn journal records; loose: an unreadable journal names none. */
 export async function journalPIDs(capsuleDir: string): Promise<JournalPID[]> {
   if (capsuleDir === '') return [];
-  const entries = await readSpawnJournal(capsuleDir).catch(() => []);
+  const entries = (await readFile(journal(capsuleDir), 'utf8').catch(() => '')).split('\n');
   const out: JournalPID[] = [];
   const seen = new Set<string>();
-  for (const e of entries) {
+  for (const line of entries) {
+    let e;
+    try { e = JSON.parse(line); } catch { continue; }
+    if (!Number.isSafeInteger(e?.pid)) continue;
     const pid = Number(e.pid ?? 0);
     if (pid <= 1) continue;
     const startedAt = e.started_at ?? '';

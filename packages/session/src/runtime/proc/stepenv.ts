@@ -19,10 +19,10 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { lstat, mkdir, readdir, readlink, rename, rm, stat, symlink } from 'node:fs/promises';
 import { delimiter, dirname, join, resolve } from 'node:path';
-import { DirDownloads } from '../../../../execution/src/capsule/index.ts';
+
 import { PfError, lookPath } from '@polyforge/kernel';
 import { EnvScratchDir, EnvScratchRawDir } from '../../../../workspace/src/index.ts';
-import { siblingShared } from '@polyforge/pf-core/workflow';
+
 import {
   EnvCapsule, EnvCell, EnvCellServer, EnvCellTargets, EnvCommitTrailer, EnvContainerEngine, EnvDeployEnv, EnvLaneDir, EnvParamPrefix,
   EnvPython, EnvRound, EnvSharedDir, EnvSpawn, EnvStep, EnvStepAccess, EnvToolWindow, envParamName,
@@ -214,7 +214,7 @@ export function joinPath(...paths: string[]): string {
 
 /** Where a step's temporary files live: <capsule>/artifacts/downloads/tmp. */
 export function stepTMPDir(capsuleDir: string): string {
-  return join(capsuleDir, DirDownloads, 'tmp');
+  return join(capsuleDir, 'artifacts', 'downloads', 'tmp');
 }
 
 /** The directory holding the steps' short TMPDIR links: fixed, never the station's own $TMPDIR, which may be long. */
@@ -307,7 +307,7 @@ export async function stepEnvAdditions(
   }
   if (p.laneDir) {
     out[EnvLaneDir] = p.laneDir;
-    out[EnvSharedDir] = siblingShared(p.laneDir);
+    out[EnvSharedDir] = join(dirname(p.laneDir), '_shared');
   }
   if ((p.round ?? 0) > 0) out[EnvRound] = String(p.round);
   if (p.stepID && (p.spawnN ?? 0) > 0) {

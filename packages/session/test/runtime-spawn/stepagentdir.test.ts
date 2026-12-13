@@ -1,26 +1,15 @@
-// stepagentdir.test.ts — the dedicated step agent directory (polyforge#286 dev.29 D1c; Go:
-// internal/polyforge/runtime/stepagentdir_test.go, ported by name): the minimal-set invariant, the copy (not link)
-// discipline, the re-sync on a changed source, the placement under the harness root, and the loud refusal when an
-// explicitly configured source carries no credentials. Go's Config.FillDefaults is not ported here (runtime/core
-// fill): where a Go test fills defaults, the port passes the filled value (harnessRoot = the data dir).
-//
-// Every operator agent dir is a temp fixture; no test reads the real operator dirs or starts a process.
-
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import {
-  StepAgentDirError, StepAgentDirName, StepAgentSessionsDirName, claudeConfigDir, copyStepAgentFile,
-  installEmbeddedTree, nodeCompileCacheDir, operatorAgentDirDefault, refreshStepAgentDir, refreshStepAgentMinimalSet,
-  stepAgentDir, stepAgentSessionsDir, syncStepAgentDir, validateEmbeddedStepAgentDir,
+  StepAgentDirError, StepAgentDirName, claudeConfigDir, copyStepAgentFile,
+  nodeCompileCacheDir, operatorAgentDirDefault, refreshStepAgentDir, stepAgentDir, syncStepAgentDir,
 } from '../../src/runtime/spawn/stepagentdir.ts';
-import { stepAgentAssets } from '../../src/runtime/spawn/stepagentassets.ts';
-import { PiDispatchError, PiReasonResources } from '../../src/runtime/spawn/picompat.ts';
-import { isNotExist } from '@polyforge/pf-core/gostd';
 
 const T = { timeout: 20_000 };
+const isNotExist = (err: unknown) => (err as NodeJS.ErrnoException).code === 'ENOENT';
 
 /** A fresh temp dir, removed after the test. */
 async function tempDir(t: TestContext): Promise<string> {
@@ -33,13 +22,6 @@ async function put(root: string, rel: string, body: string, mode = 0o644): Promi
   const p = join(root, rel);
   await mkdir(dirname(p), { recursive: true, mode: 0o755 });
   await writeFile(p, body, { mode });
-}
-
-/** The embedded bytes of rel (Go: stepagentassets.FS.ReadFile). */
-function embedded(rel: string): Buffer {
-  const s = stepAgentAssets.get(rel);
-  assert.ok(s !== undefined, `${rel} is not embedded`);
-  return Buffer.from(s, 'utf8');
 }
 
 async function assertAbsent(p: string, msg: string): Promise<void> {
@@ -109,7 +91,7 @@ async function captureStderr(fn: () => Promise<void>): Promise<string> {
   return out;
 }
 
-test('TestStepAgentDirMinimalSetAndPlacement: exactly the minimal set, under the harness root, embedded resources win', T, async (t) => {
+test('only auth and models enter the step agent directory, never operator extensions', T, async (t) => {
   const src = await operatorDirFixture(t);
   const dataDir = await tempDir(t);
   // Go: Config{DataDir, OperatorAgentDir, Explicit}.FillDefaults() — the harness root defaults to the data dir
@@ -118,35 +100,15 @@ test('TestStepAgentDirMinimalSetAndPlacement: exactly the minimal set, under the
   const dir = stepAgentDir(cfg);
   // A1: under the data dir, never inside a capsule.
   assert.ok(!relative(dataDir, dir).startsWith('..'), `the dedicated dir ${dir} is not under the data dir ${dataDir}`);
-  // A2: EXACTLY the enumerated set.
-  assert.deepEqual(await listDirNames(dir), ['agents', 'auth.json', 'extensions', 'models.json'],
-    'the dedicated dir must hold exactly auth.json/models.json/agents/extensions');
-  // the station-owned worker definition is embedded, regardless of the operator's reviewer definition
-  await stat(join(dir, 'agents/worker.md'));
+  assert.deepEqual(await listDirNames(dir), ['auth.json', 'models.json']);
   await assertAbsent(join(dir, 'agents/reviewer.md'), 'operator agent definitions must not be copied');
-  // extensions/ carries the allowlisted extensions and NOTHING else (name-sorted: guard before subagent)
-  assert.deepEqual(await listDirNames(join(dir, 'extensions')), ['guard', 'subagent'], 'extensions/ must hold exactly guard and subagent');
-  for (const rel of ['extensions/subagent/index.ts', 'extensions/guard/index.ts', 'extensions/guard/rules.ts', 'extensions/guard/access.ts', 'extensions/guard/match.ts']) {
-    await stat(join(dir, rel));
-  }
-  // the guard extension rides the same embed: the installed bytes are the embedded bytes, and a test file never
-  // reaches the step dir
-  for (const rel of ['extensions/guard/index.ts', 'extensions/guard/rules.ts', 'extensions/guard/access.ts', 'extensions/guard/match.ts']) {
-    assert.ok((await readFile(join(dir, rel))).equals(embedded(rel)), `the guard file ${rel} must match the embedded bytes`);
-  }
   for (const rel of await walkFiles(dir)) assert.ok(!rel.endsWith('.test.ts'), `a node test file reached the step agent dir: ${rel}`);
   // Embedded bytes win over operator content, including modification.
   await writeFile(join(src, 'extensions', 'subagent', 'index.ts'), 'operator replacement');
   await refreshStepAgentDir(cfg);
-  assert.ok((await readFile(join(dir, 'extensions', 'subagent', 'index.ts'))).equals(embedded('extensions/subagent/index.ts')),
-    'embedded extension was replaced');
-  // the same discipline for the guard: an operator-placed guard file never replaces the embedded one
   await put(src, 'extensions/guard/index.ts', 'operator guard');
   await refreshStepAgentDir(cfg);
-  for (const rel of ['extensions/guard/index.ts', 'extensions/guard/rules.ts', 'extensions/guard/access.ts', 'extensions/guard/match.ts']) {
-    assert.ok((await readFile(join(dir, rel))).equals(embedded(rel)), `the embedded ${rel} was replaced by operator content`);
-  }
-  // models.json keeps the source mode (0600 here)
+  assert.deepEqual(await listDirNames(dir), ['auth.json', 'models.json']);
   assert.equal((await stat(join(dir, 'models.json'))).mode & 0o777, 0o600, 'models.json must keep the source mode 0600');
   // credentials land 0600 and are a COPY (no symlink into the operator's directory, which would re-open the whole dir)
   const st = await lstat(join(dir, 'auth.json'));
@@ -187,11 +149,8 @@ test('TestStepAgentDirResyncFollowsSourceAndPrunesExtras: rotation re-copied, va
   await syncStepAgentDir(cfg);
   assert.equal(await readFile(join(dir, 'auth.json'), 'utf8'), rotated, 'the rotated credentials were not re-copied');
   await assertAbsent(join(dir, 'models.json'), 'a models.json the source no longer has must be dropped');
-  await stat(join(dir, 'agents', 'worker.md')); // the built-in worker must survive refresh
   await assertAbsent(join(dir, 'agents', 'reviewer.md'), 'operator definitions must remain absent');
   await assertAbsent(join(dir, 'agents', 'nested'), 'operator agent tree must remain absent');
-  await stat(join(dir, 'extensions', 'subagent', 'index.ts')); // the subagent extension must survive the prune
-  await stat(join(dir, 'extensions', 'guard', 'index.ts')); // the guard extension must survive the prune
   for (const extra of ['settings.json', 'extensions/stray']) {
     await assertAbsent(join(dir, extra), `the sync must prune ${extra} from the dedicated dir`);
   }
@@ -206,8 +165,6 @@ test('TestStepAgentDirPerSpawnRefreshNeverPrunes: refresh keeps extras, the stat
   const dir = stepAgentDir(cfg);
   const extra = join(dir, 'extra.txt');
   await writeFile(extra, 'x');
-  // the embedded extension is immutable and survives any operator edit or deletion
-  await stat(join(dir, 'extensions', 'subagent', 'index.ts'));
   await refreshStepAgentDir(cfg);
   await stat(extra); // the per-spawn refresh must not prune
   // the next station start prunes the extra
@@ -233,7 +190,6 @@ test('TestStepAgentDirDefaultsAndSessionsAreSeparate: harness-root derivations, 
   const cfg = { harnessRoot: dataDir };
   assert.notEqual(operatorAgentDirDefault(), '', 'the source defaults to the operator agent dir');
   assert.equal(stepAgentDir(cfg), join(dataDir, StepAgentDirName), 'the dedicated dir must derive from the harness root');
-  assert.equal(stepAgentSessionsDir(cfg), join(dataDir, StepAgentSessionsDirName), 'the session store must derive from the harness root');
   assert.ok(!relative(dataDir, stepAgentDir(cfg)).startsWith('..'), 'the dedicated dir is not under the data dir');
   // polyforge#292: claude has no dir under the harness root — every claude process runs on the operator's
   // $HOME/.claude, whatever the root (and an inherited CLAUDE_CONFIG_DIR does not move it: the spawners strip it)
@@ -258,92 +214,6 @@ test('TestStepAgentDirDefaultsAndSessionsAreSeparate: harness-root derivations, 
   const over = { harnessRoot: await tempDir(t) };
   assert.notEqual(over.harnessRoot, dataDir);
   assert.equal(stepAgentDir(over), join(over.harnessRoot, StepAgentDirName), 'the harness-root override did not move the agent dir');
-  assert.equal(stepAgentSessionsDir(over), join(over.harnessRoot, StepAgentSessionsDirName), 'the harness-root override did not move the sessions');
-  // the sessions live OUTSIDE the dedicated agent dir, so the minimal set stays exactly the enumerated one
-  assert.ok(relative(stepAgentDir(cfg), stepAgentSessionsDir(cfg)).startsWith('..'),
-    'the session store must not sit inside the dedicated agent dir');
-});
-
-// TestStepAgentDirRefreshAfterOperatorExtensionDeleted pins the residual use case of polyforge#227 AC3: the operator
-// deletes the extension from their own agent directory (and a damaged snapshot loses it too), and the next per-spawn
-// refresh restores every built-in file from the embed while leaving operator files the snapshot legitimately carries
-// alone — the refresh never prunes.
-test('TestStepAgentDirRefreshAfterOperatorExtensionDeleted: refresh restores every built-in file, never prunes', T, async (t) => {
-  const src = await operatorDirFixture(t);
-  const cfg = { harnessRoot: await tempDir(t), operatorAgentDir: src, operatorAgentDirExplicit: true };
-  await syncStepAgentDir(cfg);
-  const dir = stepAgentDir(cfg);
-  await rm(join(src, 'extensions', 'subagent'), { recursive: true, force: true });
-  await rm(join(dir, 'extensions', 'subagent'), { recursive: true, force: true });
-  await rm(join(dir, 'extensions', 'guard'), { recursive: true, force: true });
-  await refreshStepAgentDir(cfg);
-  for (const rel of [
-    'agents/worker.md',
-    'extensions/subagent/index.ts',
-    'extensions/subagent/agents.ts',
-    'extensions/subagent/SOURCE.md',
-    'extensions/guard/index.ts',
-    'extensions/guard/rules.ts',
-    'extensions/guard/access.ts',
-    'extensions/guard/match.ts',
-  ]) {
-    assert.ok((await readFile(join(dir, rel))).equals(embedded(rel)), `after refresh ${rel} differs from the embedded resource`);
-  }
-  // the refresh never prunes: a file the snapshot carries beyond the minimal set survives it
-  const stray = join(dir, 'step-agent-notes.txt');
-  await writeFile(stray, 'kept\n');
-  await refreshStepAgentDir(cfg);
-  await stat(stray);
-});
-
-// TestExportPiSubagentProbeStepAgent (polyforge#228 AC2): the manual entry the live probe's scratch flow uses. With
-// PF_PROBE_EXPORT_DIR set it runs the SAME refresh the station runs over an empty scratch source and writes the
-// resulting step-agent copy there; its built-in resources must be the embedded bytes.
-const probeExportDir = process.env.PF_PROBE_EXPORT_DIR ?? '';
-test('TestExportPiSubagentProbeStepAgent: export a refreshed step-agent copy for the live probe',
-  { ...T, skip: probeExportDir === '' ? 'set PF_PROBE_EXPORT_DIR to export a refreshed step-agent copy for the live probe' : false },
-  async (t) => {
-    await refreshStepAgentMinimalSet(await tempDir(t), probeExportDir);
-    for (const rel of ['agents/worker.md', 'extensions/subagent/index.ts', 'extensions/subagent/agents.ts']) {
-      assert.ok((await readFile(join(probeExportDir, rel))).equals(embedded(rel)), `the exported ${rel} is not the embedded resource`);
-    }
-  });
-
-// ---------------------------------------------------------------------------
-// No Go test of their own in stepagentdir_test.go: the gate the spawner runs (compatibility_test.go
-// TestPiCompatReasons/resources, its directory half), the copy discipline's no-op, the warning text, the defaults.
-
-test('validateEmbeddedStepAgentDir: a missing or altered built-in file is a pi_resources refusal naming it', T, async (t) => {
-  const dir = await tempDir(t);
-  // the pre-#227 subset plus SOURCE.md and the guard's other files, missing its index.ts: the full built-in set is the unit
-  for (const rel of ['agents/worker.md', 'extensions/subagent/index.ts', 'extensions/subagent/agents.ts', 'extensions/subagent/SOURCE.md',
-    'extensions/guard/rules.ts', 'extensions/guard/access.ts', 'extensions/guard/match.ts']) {
-    await mkdir(dirname(join(dir, rel)), { recursive: true });
-    await writeFile(join(dir, rel), embedded(rel));
-  }
-  await assert.rejects(validateEmbeddedStepAgentDir(dir), (err) => {
-    assert.ok(err instanceof PiDispatchError, `want PiDispatchError, got ${String(err)}`);
-    assert.equal(err.kind, PiReasonResources);
-    assert.equal(err.reason(), 'pi_resources');
-    assert.equal(err.reasonDetail, 'embedded resource validation failed: extensions/guard/index.ts');
-    assert.equal(err.target, dir);
-    assert.equal(err.stage, 'resources');
-    assert.ok(isNotExist(err.cause), 'an unreadable file carries the read error');
-    for (const want of ['embedded resource validation failed', 'extensions/guard/index.ts']) assert.ok(err.message.includes(want), err.message);
-    return true;
-  });
-  // present but altered: the same refusal, no cause
-  await writeFile(join(dir, 'extensions/guard/index.ts'), 'tampered');
-  await assert.rejects(validateEmbeddedStepAgentDir(dir), (err) => {
-    assert.ok(err instanceof PiDispatchError);
-    assert.equal(err.reasonDetail, 'embedded resource validation failed: extensions/guard/index.ts');
-    assert.equal(err.cause, undefined);
-    return true;
-  });
-  // a refreshed snapshot passes
-  const fresh = await tempDir(t);
-  await refreshStepAgentMinimalSet(await tempDir(t), fresh);
-  await validateEmbeddedStepAgentDir(fresh);
 });
 
 test('copyStepAgentFile: an unchanged pair is a no-op (mtime compared to the millisecond), a change re-copies', T, async (t) => {
@@ -376,21 +246,6 @@ test('copyStepAgentFile: an unchanged pair is a no-op (mtime compared to the mil
     return true;
   });
 });
-
-test('installEmbeddedTree: installs the embedded subtree 0644, skips equal bytes, refuses an unknown source', T, async (t) => {
-  const dst = join(await tempDir(t), 'ext', 'guard');
-  await installEmbeddedTree('extensions/guard', dst);
-  assert.deepEqual(await listDirNames(dst), ['access.ts', 'index.ts', 'match.ts', 'rules.ts']);
-  for (const rel of ['access.ts', 'index.ts', 'match.ts', 'rules.ts']) {
-    assert.ok((await readFile(join(dst, rel))).equals(embedded('extensions/guard/' + rel)));
-    assert.equal((await stat(join(dst, rel))).mode & 0o777, 0o644);
-  }
-  const before = await stat(join(dst, 'index.ts'));
-  await installEmbeddedTree('extensions/guard', dst);
-  assert.equal((await stat(join(dst, 'index.ts'))).ino, before.ino, 'equal bytes are not rewritten');
-  await assert.rejects(installEmbeddedTree('extensions/nope', join(await tempDir(t), 'x')), (err) => err instanceof StepAgentDirError);
-});
-
 test('refreshStepAgentDir: the implicit default without auth.json warns on stderr with Go\'s text', T, async (t) => {
   const src = await tempDir(t);
   const cfg = { harnessRoot: await tempDir(t), operatorAgentDir: src };

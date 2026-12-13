@@ -39,6 +39,7 @@ export function watchTurn(harness: Harness, limits: TurnLimits, notify: (event: 
   }, stepTimeoutMs) : undefined;
   return {
     feed: (line: string) => translator.feed(line),
+    failure: () => tracker.snapshot(new Date()).turnErrText,
     close() { clearTimeout(stall); clearTimeout(quota); clearTimeout(overtime); },
   };
 }

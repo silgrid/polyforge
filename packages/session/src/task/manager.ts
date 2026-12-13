@@ -83,19 +83,27 @@ export const ErrorTransientCapped = 'the wall budget ran out while every attempt
 const attemptEvidenceRunes = 1000;
 
 /** Go Slots: the Host's one shared task bound (max_concurrent_tasks; DefaultLimit when unset or 0), adjustable live. */
+type SharedSlots = { max(kind: 'task'): number; setMax(kind: 'task', n: number): void;
+  tryAcquire(kind: 'task', key: string): boolean; release(kind: 'task', key: string): void };
+
 export class Slots {
   #n = 0;
+  #keys: string[] = [];
+  #shared?: SharedSlots;
+
+  constructor(shared?: SharedSlots) { this.#shared = shared; }
   /** 0 = DefaultLimit */
   #max = 0;
 
   /** Go SetMax: changes the bound (n <= 0 restores the default); running work is never stopped. */
   setMax(n: number): void {
     this.#max = n < 0 ? 0 : n;
+    this.#shared?.setMax('task', this.#max || DefaultLimit);
   }
 
   /** Go Max: the current bound. */
   max(): number {
-    return this.#max <= 0 ? DefaultLimit : this.#max;
+    return this.#shared?.max('task') ?? (this.#max || DefaultLimit);
   }
 
   /** Go Running: how many slots are taken. */
@@ -106,12 +114,18 @@ export class Slots {
   /** Takes a slot below the bound (the manager's spawn; Go acquire). */
   acquire(): boolean {
     if (this.#n >= this.max()) return false;
+    if (this.#shared) {
+      const key = crypto.randomUUID();
+      if (!this.#shared.tryAcquire('task', key)) return false;
+      this.#keys.push(key);
+    }
     this.#n++;
     return true;
   }
 
   /** Returns a slot (the manager's terminal transition; Go release). */
   release(): void {
+    this.#shared?.release('task', this.#keys.pop()!);
     this.#n--;
   }
 }

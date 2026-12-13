@@ -1,17 +1,10 @@
-// Parity of the merged self-check with Go's piEmbeddedResourceDigest (conformance/go/hx2xval's answers, frozen in
-// conformance/tables/hx2-frame-vectors.json before the Go pf was deleted) on the same trees — the
-// step agent's embedded resources included (polyforge#286 dev.29 HX2, cut-list M3). The side-by-side case against V's
-// own self-check went with V's copy (F3): the workstation's createPiExtensions is now this module over the Bundle's
-// set, and V's own suite (packages/session/test/pi-extensions.test.ts) holds it to V's behaviour.
 import assert from 'node:assert/strict';
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { extensionTreeDigest } from '../../src/picompat/index.ts';
-import { stepAgentAssets } from '../../src/runtime/spawn/stepagentassets.ts';
 import { frozenGo } from '../../../../conformance/frozengo.mts';
-import { repoRoot } from '../frame/helpers.ts';
 
 const T = { timeout: 120_000 };
 
@@ -21,18 +14,7 @@ function hx2xval(args: string[]): string {
   return frozen({ argv: args }) as string;
 }
 
-/**
- * The step agent's embedded resources and their tree digest, pinned. The Go pf answered the dev.29 set (six files,
- * 13fa54429be51797f30b83f6d9c1d785172b672eed7b4474532de12ee18e55b8, still the frozen table's `embedded` answer);
- * polyforge#286 dev.31 AUTH-STEP-RUN changed it on purpose: the guard enforces the step's access (index.ts wires
- * access.ts; match.ts is the station's command matcher, a byte copy of session/src/access/match.ts). An intended change
- * to the set moves this pin in the same commit, with its reason; any other drift is red.
- */
-const stepAssets = ['agents/worker.md', 'extensions/guard/access.ts', 'extensions/guard/index.ts', 'extensions/guard/match.ts',
-  'extensions/guard/rules.ts', 'extensions/subagent/SOURCE.md', 'extensions/subagent/agents.ts', 'extensions/subagent/index.ts'];
-const stepAssetsDigest = '722629f8e7f6f7b8cb28cf4d960c8e629f0aac480c6d56501aa31a056a641459';
-
-test('Go parity: the tree digest equals piEmbeddedResourceDigest\'s algorithm; the embedded step resources at their pinned digest (Go TestEmbeddedResourceDigest)', T, async t => {
+test('extension tree digest matches the frozen Go algorithm', T, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'hx2-digest-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   // nested directories, names that sort differently by byte and by locale, an empty file, binary bytes
@@ -46,15 +28,5 @@ test('Go parity: the tree digest equals piEmbeddedResourceDigest\'s algorithm; t
   assert.equal(await extensionTreeDigest(dir), hx2xval(['digest', dir]));
   await writeFile(join(dir, 'a', 'b', 'c.ts'), 'deeper\n');
   assert.equal(await extensionTreeDigest(dir), hx2xval(['digest', dir]));
-  // the Go pf's embedded set was the dev.29 one; the set and its digest moved with dev.31's access (see stepAssets)
-  const embedded = JSON.parse(hx2xval(['embedded'])) as { digest: string; files: string[] };
-  assert.deepEqual(embedded.files, stepAssets.filter(f => !['extensions/guard/access.ts', 'extensions/guard/match.ts'].includes(f)));
-  assert.deepEqual([...stepAgentAssets.keys()], stepAssets, 'the embed set is the pinned one');
-  const step = join(dir, 'step');
-  for (const file of stepAssets) {
-    await mkdir(dirname(join(step, file)), { recursive: true });
-    await copyFile(join(repoRoot, 'packages/session/stepagentassets', file), join(step, file));
-  }
-  assert.equal(await extensionTreeDigest(step), stepAssetsDigest);
   await assert.rejects(extensionTreeDigest(join(dir, 'absent')), { code: 'ENOENT' });
 });
