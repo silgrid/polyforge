@@ -342,8 +342,15 @@ func TestNoDocKeepsClaimTimeFreeze(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read %s: %v", path, err)
 		}
-		if !strings.Contains(string(raw), "config.toml") || !strings.Contains(strings.ToLower(string(raw)), "next claim") {
-			t.Errorf("%s does not say when a project configuration edit takes effect", path)
+		// A re-claim keeps the original snapshot, so distinguish it from a new ticket.
+		text := strings.Join(strings.Fields(string(raw)), " ")
+		for _, rule := range []string{
+			"config.toml", "Project edits apply to newly claimed tickets",
+			"A re-claim or `pf answer` keeps the snapshot", "`pf override", "next dispatch",
+		} {
+			if !strings.Contains(text, rule) {
+				t.Errorf("%s does not explain the scope of project edits and ticket overrides: missing %q", path, rule)
+			}
 		}
 	}
 }

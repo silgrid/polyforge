@@ -286,7 +286,15 @@ Nine standing rules, binding on every polyforge session:
 5. **Each model candidate names its harness.** Use Settings for project
    defaults in `config.toml`. A project selects a hub within a workspace.
    Step defaults, the memory policy and the task model list belong to the
-   project. A claim freezes its settings. Use `pf override <wi>` to inspect
+   project. In Settings › Workspaces, check the project's `models` and
+   `step.<id>.models` before falling back to `host.default_models`.
+   If the station reports `DAEMON-414`, stop and report the invalid
+   setting, not its secret values. Have the owner correct the configuration
+   before retrying the claim.
+   A claim freezes its settings. Project edits apply to newly claimed tickets.
+   A re-claim or `pf answer` keeps the snapshot. For a model change on an
+   existing ticket, use a step override for its next dispatch; this does not
+   switch the model in a running conversation. Use `pf override <wi>` to inspect
    the effective parameters and their sources for one run, not to change
    the workspace. See `verbs/override.md` and docs/reference/config.md.
    Delivery is automatic unless the frozen project or lane says otherwise.
@@ -294,9 +302,12 @@ Nine standing rules, binding on every polyforge session:
    commit. With `step.merge.skip = true`, publish and wrap without landing.
    A step's local token is for one dispatch. A step never holds an AIHub
    credential. It reads memory through `pf step recall` or `pf step memory show`.
-   Repo URLs come from the AIHub project. Use the workspace's project
-   mapping for placement. If several hubs share a workspace, name the
-   project explicitly and do not guess the connection.
+   The repo inventory and clone URLs come from the AIHub project registry.
+   A ticket's `repo_inventory` can select a subset by name. The
+   `[workspace."<path>".project.<project>]` mapping in `config.toml` is the
+   only placement source. A local clone does not establish a binding. If
+   several hubs share a workspace, name the project explicitly and do not
+   guess the connection.
 6. **No unticketed writes into `.repo/` clones (polyforge#198).** This rule binds
    interactive chat sessions only — step agents never load this skill (pi steps run
    against the daemon's own agent dir, claude steps run `--safe-mode` — and they work

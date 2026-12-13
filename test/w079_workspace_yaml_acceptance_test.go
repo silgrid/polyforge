@@ -862,13 +862,24 @@ func w079Doc(t *testing.T, parts ...string) string {
 
 func TestInitFragmentPointerAndWorkspaceInit(t *testing.T) {
 	start := w079Doc(t, "docs", "getting-started.md")
-	if !strings.Contains(start, "Bundle") {
+	if !strings.Contains(start, "host Bundle") {
 		t.Fatal("missing host Bundle installation guidance")
 	}
-	guide := strings.ToLower(start + "\n" + w079Doc(t, "docs", "reference", "config.md"))
-	for _, tok := range []string{"config.toml", "[workspace", "scan", "sync", "models"} {
-		if !strings.Contains(guide, tok) {
-			t.Fatalf("setup and configuration guides do not carry %q", tok)
+	// QR scanning and branch sync elsewhere on these pages do not explain workspace setup.
+	setup := strings.ToLower(strings.Join(strings.Fields(w521Section(start, "4. Bind a workspace")), " "))
+	for _, tok := range []string{
+		"settings › workspaces", "registration initializes the workspace layout",
+		"scan the directory", "select only the projects", "does not sync local folders to aihub",
+		"reference/config.md",
+	} {
+		if !strings.Contains(setup, tok) {
+			t.Errorf("workspace setup does not carry %q", tok)
+		}
+	}
+	config := w079Doc(t, "docs", "reference", "config.md")
+	for _, tok := range []string{"config.toml", `[workspace."<path>".project.<project>]`, "`models`", "`step.<id>.models`"} {
+		if !strings.Contains(config, tok) {
+			t.Errorf("configuration guide does not carry %q", tok)
 		}
 	}
 }
