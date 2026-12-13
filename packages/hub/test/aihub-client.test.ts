@@ -159,6 +159,20 @@ function client(cfg: ClientCfg, origin: string, recorded: Recorded[]): AihubClie
 }
 
 
+test('status-only writes ignore successful bodies but still reject typed errors', async () => {
+  let status = 200;
+  const client = new AihubClient('http://hub.invalid', 'k', { transport: { async send() {
+    const body = status === 200 ? 'accepted' : '{"code":"CORE-409","detail":"stale"}';
+    return { status, headers: {}, body: Buffer.from(body) };
+  } } });
+  await client.patchWorkItem('p#1', {}, { discard: true });
+  await client.addComment('p#1', { body: 'ask' }, { discard: true });
+  await client.addDependency('p#2', 'p#1', 'blocks', { discard: true });
+  await assert.rejects(client.patchWorkItem('p#1', {}));
+  status = 409;
+  await assert.rejects(client.patchWorkItem('p#1', {}, { discard: true }), { code: 'CORE-409', detail: 'stale' });
+});
+
 test('request targets preserve the signed path and raw query, including a trailing question mark', () => {
   for (const row of file.url) {
     assert.equal(segment(row.in), row.path_escape);

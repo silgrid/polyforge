@@ -109,7 +109,7 @@ async function readSummaries(face: AnalysisFace, req: LaneAnalysisRequest, since
     const q = new URLSearchParams({ lane: req.lane, since, until, limit: String(laneAnalysisPageSize) });
     if (!req.all_projects) q.set('project', req.project);
     if (after !== '') q.set('after', after);
-    const raw = await face.ports.hub.doRaw('GET', '/api/v1/run-summaries?' + q.toString());
+    const raw = await face.ports.hub.listRunSummariesRaw(q);
     const page = JSON.parse((raw ?? Buffer.alloc(0)).toString('utf8') || '{}') as { items?: Row[]; next_cursor?: string };
     for (const item of page.items ?? []) {
       if (rows.length >= laneAnalysisMaxRows) return { rows, truncated: true };

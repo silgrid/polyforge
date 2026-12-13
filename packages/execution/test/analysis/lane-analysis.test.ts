@@ -52,6 +52,8 @@ test('findings start one task; its answer keeps only the suggestions that name a
     const a = r.json;
     assert.equal(a.verdict, 'ask');
     assert.equal(a.rows, 4, 'the other lane\'s summary is not read');
+    assert.equal(w.hub.calls.find(c => c.path.startsWith('/api/v1/run-summaries?'))?.path,
+      '/api/v1/run-summaries?lane=develop&since=2026-12-01T00%3A00%3A00Z&until=2026-12-21T00%3A00%3A00Z&limit=200&project=proj');
     // F1 parked (proj#4), F2 first pass (proj#2–4), F3 review→build rewinds, F4 bug
     assert.deepEqual(a.findings.map((f: any) => [f.id, f.kind]), [['F1', 'parked'], ['F2', 'first_pass'], ['F3', 'rewind'], ['F4', 'review_class']]);
     assert.match(a.task_id, /^task_/);
