@@ -77,6 +77,16 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
   assert.match((await call('POST', '/api/butler/handbook/restore', at)).body.general.text, /通用规矩正文/);
   const header = { lane: 'sample', steps: [{ id: 'work', run: 'session' }] };
   for (const h of [a, b]) await h.guard.open('wi_1', { project: 'alpha', header }, {});
+  const engine = station.engine()!;
+  const other = await engine.router.dispatch({ method: 'GET', path: '/jobs/wi_1/watch?after=0' }, { kind: 'user', profile: 'second' });
+  assert.equal(other.status, 200);
+  assert.equal(JSON.parse(Buffer.from(other.body).toString()).known, true);
+  const foreign = await engine.router.dispatch({ method: 'GET', path: '/jobs/wi_foreign/watch?after=0' }, { kind: 'user', profile: 'second' });
+  assert.equal(foreign.status, 200);
+  assert.deepEqual(JSON.parse(Buffer.from(foreign.body).toString()), { work_item: 'wi_foreign', known: false, events: [], last_seq: 0 });
+  await b.guard.apply('wi_1', { kind: 'step.started', session: 'step-fixture', step: 'work' });
+  assert.equal(b.activityRows()[0].step_started_at, b.guard.ledger('wi_1').at(-1)!.at);
+  assert.equal(a.activityRows()[0].step_started_at, undefined);
   await a.guard.apply('wi_1', { kind: 'decision', action: 'park', why: 'test' }, a.guard.get('wi_1'));
   assert.equal(b.guard.get('wi_1').status, 'active');
   assert.equal((await call('GET', '/api/polyforge/runs/wi_1?hub=default&project=alpha')).body.ledger.length, 2);

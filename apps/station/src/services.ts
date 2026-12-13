@@ -13,6 +13,7 @@ export interface Connected {
   guard: Guard;
   projects: ReturnType<typeof projectDrivers>;
   tools: ReturnType<typeof runTools>;
+  activityRows(): import('@polyforge/contract/host').api.MachineLiveJob[];
   network(project: string): MailNetwork | undefined;
   projectOf(session: string, machine?: string): string | undefined;
   reconcile(): Promise<void>;

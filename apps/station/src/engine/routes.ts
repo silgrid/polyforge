@@ -163,7 +163,12 @@ export const executionRoutes = [
   ticket(socket.postJobsOverrides, ({ c, body }, wi) => c.guard.settings(wi, run => override(run, body as unknown as protocol.OverrideWriteRequest))),
   ticket(socket.getJobsOverrides, ({ c }, wi) => overrideView(c.guard.get(wi))),
   ticket(socket.getJobsParams, ({ c }, wi) => paramsView(c.guard.get(wi))),
-  ticket(socket.getJobsWatch, ({ c, query }, wi) => snapshot(c.guard, wi, Number(query.get('after')))),
+  route(socket.getJobsWatch, async ({ c, req, query }) => {
+    const ref = req.params.wi;
+    const wi = ref.includes('#') ? (await c.client.getWorkItem(ref)).id : ref;
+    if (!c.guard.list().some(run => run.wi === wi)) return { work_item: wi, known: false, events: [], last_seq: 0 };
+    return snapshot(c.guard, wi, Number(query.get('after')));
+  }),
   ticket(socket.getJobsArtifact, async ({ c, query }, wi) => {
     const a = await readArtifact(c.root, c.guard, wi, query.get('path') ?? '');
     return { ...a, content: Buffer.from(a.content ?? []).toString('base64') };

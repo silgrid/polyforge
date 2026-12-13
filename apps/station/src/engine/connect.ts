@@ -171,7 +171,9 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     return held().map(run => {
       const session = run.session ? sessions.store.sessions.get(run.session) : undefined;
       const model = session?.requested?.model;
-      return { wi: run.wi, state: 'running', step: run.step, round: run.round, harness: session?.harness,
+      const started = run.session && guard.ledger(run.wi).findLast(({ change }) =>
+        change.kind === 'step.started' && change.session === run.session)?.at;
+      return { wi: run.wi, state: 'running', step: run.step, round: run.round, harness: session?.harness, step_started_at: started,
         model: model?.provider ? `${model.provider}/${model.id}` : model?.id, throttled: false };
     });
   }

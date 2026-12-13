@@ -19,7 +19,7 @@ export function snapshot(guard: Guard, wi: string, since = 0): protocol.WatchSna
       if (step) step[1].status = change.action;
     }
   }
-  return { work_item: wi, known: true, job: { status: run.status }, execution: { workflow_status: run.status,
+  return { work_item: wi, slug: typeof run.lane.slug === 'string' ? run.lane.slug : undefined, known: true, job: { status: run.status }, execution: { workflow_status: run.status,
     current_step: run.step, updated_at: history.at(-1)?.at, steps,
     declared_steps: run.lane.header.steps.map(step => ({ id: step.id, on_fail: null, skippable: true })) },
     events: history.filter(entry => entry.seq > since).map(({ seq, at, change }) => ({ seq, at, kind: change.kind, body: change })), last_seq: run.seq };
