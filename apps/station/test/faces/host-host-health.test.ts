@@ -64,7 +64,8 @@ test('the station serves /api/host/health to a signed-in page only (station.ts)'
     PF_STATION_STATE: join(root, 'state'), PF_STATION_PF: fake.pf });
   const adapter: Adapter = { available: async () => true, start: async () => { throw new Error('Unexpected agent launch'); } };
   async function startStation(cfg: typeof config) {
-    const station = createStation(cfg, { pi: adapter, claude: adapter });
+    const station = createStation(cfg, { pi: adapter, claude: adapter }, undefined, undefined,
+      { proc: join(root, 'proc'), cgroup: join(root, 'cgroup') });
     const listening = once(station.server, 'listening');
     station.server.listen(0, '127.0.0.1');
     t.after(() => station.close());

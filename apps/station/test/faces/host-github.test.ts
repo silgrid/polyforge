@@ -30,7 +30,8 @@ test('the station serves the GitHub routes to a signed-in page only', async t =>
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_WORKSPACE: join(root, 'workspace'),
     PF_STATION_STATE: join(root, 'state') });
   const adapter: Adapter = { available: async () => true, start: async () => { throw new Error('Unexpected agent launch'); } };
-  const station = createStation(config, { pi: adapter, claude: adapter });
+  const station = createStation(config, { pi: adapter, claude: adapter }, undefined, undefined,
+    { proc: join(root, 'proc'), cgroup: join(root, 'cgroup') });
   station.server.listen(0, '127.0.0.1');
   later(t, () => station.close());
   await once(station.server, 'listening');

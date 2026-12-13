@@ -8,8 +8,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { pfConcurrency } from '../../src/station-pf.ts';
-import { createTeamMessagesRoute } from '../src/team-messages.ts';
+import { pfConcurrency } from '@polyforge/contract/host';
+import { teamPages } from '../../src/faces/host.ts';
+import { signedIn } from './host-pages.ts';
 import type { Pair } from '../../../../packages/workspace/src/index.ts';
 import { serveRoute, stubScope, unregistered } from '../data-routes.ts';
 import { fakeStation, ok, refuse as refusal } from '../station-fake.ts';
@@ -130,7 +131,7 @@ async function fixture(t: TestContext, options: { unreadable?: boolean; pairs?: 
   for (const method of ['GET', 'POST', 'DELETE']) station.hub(method, '/api/v1/{rest...}', answer);
   const pairs = (options.pairs ?? defaultPairs)(a, b);
   const { scope, state } = stubScope(options.unreadable ? undefined : pairs, [a, b]);
-  const served = await serveRoute(t, createTeamMessagesRoute(station.pf, scope));
+  const served = await serveRoute(t, signedIn(teamPages(station.pf, scope)));
   /** Every AIHub request the station's pf made: its Cell and the request. */
   const allCalls = async () => station.seen.filter(entry => entry.includes('|') && entry.split('|')[1]!.split(' ')[1]!.startsWith('/aihub/'))
     .map(entry => {

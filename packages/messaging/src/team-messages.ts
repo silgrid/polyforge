@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { isCount, object as record, type Principal } from '@polyforge/contract';
+import { PfRefusal, pfStatus } from '@polyforge/contract/host';
 import { GoRawJSON, PfError } from '@polyforge/kernel';
 
 type Data = Record<string, unknown>;
@@ -88,8 +89,8 @@ export type TeamHub = {
   remove(target: Target, conversation: string): Promise<unknown>;
 };
 
-function declined(result: unknown): result is PfError {
-  return result instanceof PfError;
+function declined(result: unknown): result is PfRefusal {
+  return result instanceof PfRefusal && result.declined;
 }
 
 /** A group answer of AIHub that the request may not see (deleted, or the owner left it elsewhere). */
@@ -99,7 +100,10 @@ function gone(result: unknown): boolean {
 
 /** A group write pf declined (it wrote nothing), as the route answers it with pf's own text; any other outcome is none. */
 function groupRefusal(result: unknown): PfError | undefined {
-  return declined(result) && result.detail ? result : undefined;
+  if (!declined(result) || !result.reason()) return;
+  return new PfError(`HTTP-${pfStatus(result)}`, result.reason(), new GoRawJSON(JSON.stringify({
+    ...(result.code && { code: result.code }), ok: false, outcome: 'refused',
+  })));
 }
 
 /** pf's answer as a JSON object; undefined for anything else (a refusal, an answer of another shape). */

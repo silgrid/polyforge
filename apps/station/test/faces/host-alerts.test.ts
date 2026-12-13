@@ -5,7 +5,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { createAlertsRoute } from '../src/alerts.ts';
+import { alertPages } from '../../src/faces/host.ts';
+import { signedIn } from './host-pages.ts';
 import { serveRoute } from '../data-routes.ts';
 import { fakeStation, ok, refuse } from '../station-fake.ts';
 
@@ -22,7 +23,7 @@ async function fixture(t: TestContext, rows: [string, string][]) {
     if (req.profile === 'down') return refuse('CORE-500', 'database is locked');
     return ok({ alerts: [] });
   });
-  const served = await serveRoute(t, createAlertsRoute({ pf: s.pf, cwd: s.root }));
+  const served = await serveRoute(t, signedIn(alertPages(s.pf, s.root)));
   return { s, served };
 }
 

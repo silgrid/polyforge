@@ -17,8 +17,7 @@ import type { Adapter, Runtime } from '../../../../packages/session/index.ts';
 import { readConfig } from '../../../../packages/settings/index.ts';
 import { createEventStreams } from '../../src/event-stream.ts';
 import { createStation } from '../../src/station.ts';
-import { offlinePf } from '../../src/station-pf.ts';
-import type { Pf } from '../../src/station-pf.ts';
+import { offlinePf, type Pf } from '@polyforge/contract/host';
 import { WorkspaceShell } from '../../../../packages/files/src/index.ts';
 
 type Frame = { type?: string; id?: string; channel?: string; event?: Record<string, unknown> };
@@ -82,7 +81,8 @@ async function fixture(t: TestContext) {
   const calls = new Map<string, number>();
   config.pfCalls = counted<Pf>(offlinePf(), calls, 'pf');
   const adapter = adapterOf(calls);
-  const station = createStation(config, { pi: adapter, claude: adapter });
+  const station = createStation(config, { pi: adapter, claude: adapter }, undefined, undefined,
+    { proc: join(root, 'proc'), cgroup: join(root, 'cgroup') });
   await new Promise<void>(resolve => station.server.listen(0, '127.0.0.1', resolve));
   const address = station.server.address();
   assert.ok(address && typeof address === 'object');

@@ -104,9 +104,10 @@ export type HostHealthOptions = {
   env: NodeJS.ProcessEnv;
   nativeLinux?: NativeLinuxHealthOptions;
   request?: typeof fetch;
-  origins: () => { id: OriginId; url: string }[];
+  origins: () => Promise<{ id: OriginId; url: string }[]>;
   /** The host's resources (host-resources.ts, the one reader); tests give a fixture. */
   resources?: () => Promise<HostResources>;
+  resourceRoots?: { cgroup: string; proc: string };
   umask?: () => string | undefined;
   /** The harnesses' Node (station.ts: harnesses.nodeView). */
   harnessNode?: () => Promise<unknown>;
@@ -132,7 +133,7 @@ export function diskHolding(disks: HostResources['disks'], path: string): Health
   return { path: best.mount, totalBytes, usedBytes, availableBytes };
 }
 
-export function createHostHealth({ state, pf, env, nativeLinux, request = fetch, origins, resources = () => readHostResources(), umask = processUmask, harnessNode, timeouts: overrides = {} }: HostHealthOptions) {
+export function createHostHealth({ state, pf, env, nativeLinux, request = fetch, origins, resourceRoots, resources = () => readHostResources(resourceRoots), umask = processUmask, harnessNode, timeouts: overrides = {} }: HostHealthOptions) {
   const timeouts = { ...defaultTimeouts, ...overrides };
   const pidFile = join(state, pidFileName);
   const closing = new AbortController();
@@ -195,7 +196,7 @@ export function createHostHealth({ state, pf, env, nativeLinux, request = fetch,
     const signal = AbortSignal.any([current.abort.signal, closing.signal]);
     const probes = (async () => {
       let list: { id: OriginId; url: string }[] = [];
-      try { list = origins(); } catch (error) { console.warn(`[health] 读不到下载源：${messageOf(error)}`); }
+      try { list = await origins(); } catch (error) { console.warn(`[health] 读不到下载源：${messageOf(error)}`); }
       current.origins = await Promise.all(list.map(item => probe(item, signal)));
     })();
     const disk = resources().then(read => {

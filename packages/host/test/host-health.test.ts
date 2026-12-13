@@ -66,7 +66,7 @@ async function fixture(t: TestContext, { fail = new Set<string>(), doctorMs = 20
     resources: async () => ({ ...await readHostResources({ proc: root, cgroup: root }),
       disks: [{ mount: '/', also: [], fs: 'ext4', totalBytes: 100, usedBytes: 30, availableBytes: 70 }] }),
     env: { PATH: '/usr/bin:/bin', HOME: root, XDG_CONFIG_HOME: join(root, 'xdg') }, umask, nativeLinux, harnessNode,
-    origins: () => [{ id: 'npm', url: 'https://registry.npmmirror.com/' }, { id: 'github', url: 'https://github.com/' }] });
+    origins: async () => [{ id: 'npm', url: 'https://registry.npmmirror.com/' }, { id: 'github', url: 'https://github.com/' }] });
   t.after(() => service.close());
   const user = { kind: 'user' } as const;
   const signal = new AbortController().signal;

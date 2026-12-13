@@ -9,7 +9,7 @@ import { hostResourcesVersion } from '@polyforge/contract';
 import type { HostResources } from '@polyforge/contract';
 import { readConfig } from '../../../../packages/settings/index.ts';
 import { createStation } from '../../src/station.ts';
-import { offlinePf } from '../../src/station-pf.ts';
+import { offlinePf } from '@polyforge/contract/host';
 async function scratch(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'host-resources-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -26,7 +26,8 @@ test('only the host login reads it, with GET and no query, from its own origin',
   config.pfCalls = offlinePf();
   const unused = async () => { throw new Error('no harness in this test'); };
   const station = createStation(config, { pi: { available: async () => false, catalog: async () => null, start: unused },
-    claude: { available: async () => false, catalog: async () => null, start: unused } } as never);
+    claude: { available: async () => false, catalog: async () => null, start: unused } } as never, undefined, undefined,
+    { proc: join(root, 'proc'), cgroup: join(root, 'cgroup') });
   await new Promise<void>(resolve => station.server.listen(0, '127.0.0.1', resolve));
   const address = station.server.address();
   assert.ok(address && typeof address === 'object');
