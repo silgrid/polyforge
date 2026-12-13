@@ -23,21 +23,19 @@ function setup(t: TestContext) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: Date.UTC(2026, 0, 1) });
   const root = mkdtempSync(join(tmpdir(), 'project-'));
   t.after(() => rmSync(root, { recursive: true }));
-  const factory = join(root, 'factory');
-  mkdirSync(join(factory, '_butler'), { recursive: true });
-  writeFileSync(join(factory, '_butler/handbook.md'), 'factory handbook');
+  const handbook = { read: async () => 'factory handbook' };
   const turns: ButlerTurn[] = [], errors: unknown[] = [];
   let rows: ReturnType<typeof row>[] = [];
   const reads: string[][] = [];
   const bus = {
     subscribe: t.mock.fn<ButlerOptions['bus']['subscribe']>(() => () => {}),
     snapshotOf: t.mock.fn<ButlerOptions['bus']['snapshotOf']>(() => {}),
-    publish: t.mock.fn((_topic: string, _kind: string, _data: unknown) => ({ epoch: 'test', seq: 1 })),
+    publish: t.mock.fn((topic: string, kind: string, data: unknown) => ({ topic, kind, data, at: '', epoch: 'test', seq: 1 })),
   };
   function notify(topic: string, kind: string, data: unknown = {}) {
     const call = bus.subscribe.mock.calls.findLast(c => c.arguments[0].includes(topic));
     assert.ok(call, `not subscribed to ${topic}`);
-    call.arguments[2]({ topic, kind, data, epoch: 'test', seq: 2 });
+    call.arguments[2]({ topic, kind, data, at: '', epoch: 'test', seq: 2 });
   }
   const guard = new Guard({ root, hub: scope.hub, bus, slots: new Slots({ job: 2, task: 2, heavy: 1 }),
     stepTimeoutMs: 3600_000, async stop() {}, async message() { return undefined; }, pendingwrites: { async enqueue() {} } });
@@ -47,7 +45,7 @@ function setup(t: TestContext) {
     writeFileSync(join(root, wi, 'lane', 'LANE.md'), `## 硬底线\n${wi} needs xyz`);
   }
   const options: ButlerOptions = {
-    ...scope, root, workspace: root, factory, machine: 'a', bus, guard,
+    ...scope, root, handbook, machine: 'a', bus, guard,
     mailbox: { address: 'butler:local/toy', box: { async inbox() { return []; }, async ack() {} } },
     queue: { async ready(project, machine) { reads.push([project, machine]); return rows; } },
     capabilities: () => ({ declared: new Set(['gpu']), have: new Set() }),
@@ -130,7 +128,8 @@ test('ownership changes, rediscovery, submission, landing and terminal runs refr
   assert.equal(x.reads.length, 3);
   assert.equal(x.turns[0].autoStart, false);
   const sub = x.bus.subscribe.mock.calls.find(c => c.arguments[0].includes('run/local/a'))!;
-  assert.deepEqual(sub.arguments[1], { epoch: 'test', seq: 1 });
+  assert.equal(sub.arguments[1]?.epoch, 'test');
+  assert.equal(sub.arguments[1]?.seq, 1);
   assert.deepEqual(x.turns[0].events.map(e => e.wi), ['a']);
   await b.refresh();
   await tick(t);
@@ -158,15 +157,14 @@ test('ownership changes, rediscovery, submission, landing and terminal runs refr
 
 test('restart combines only idle runs, unclaimed work and unread mail, using the local handbook', async t => {
   const x = setup(t);
-  const local = join(x.root, '.polyforge/workflows/_butler');
-  mkdirSync(local, { recursive: true });
-  writeFileSync(join(local, 'handbook.md'), 'local handbook');
+  x.options.handbook.read = async () => 'local handbook';
   for (const wi of ['idle', 'running', 'parked']) await x.open(wi);
   await x.guard.apply('running', { kind: 'step.started', step: 'probe', session: 'live' });
   await x.guard.apply('parked', { kind: 'decision', action: 'park', why: 'wait' }, x.guard.get('parked'));
   x.set(row('idle'), row('parked'), row('running'), row('new'));
   x.options.settings = { auto_start: true };
-  x.options.mailbox.box.inbox = async () => [{ id: 'owner', text: 'go' }];
+  x.options.mailbox.box.inbox = async () => [{ ...scope, id: 'owner', text: 'go', read: false,
+    at: '', from: 'owner', to: x.options.mailbox.address }];
   const b = await x.start();
   await tick(t);
   assert.equal(x.turns[0].autoStart, true);

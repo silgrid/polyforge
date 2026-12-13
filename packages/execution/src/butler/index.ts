@@ -1,38 +1,24 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readyOrder } from '@polyforge/contract/host';
 import { claimJudgement, type CapabilityFacts, type ReadyItem } from '@polyforge/hub';
 import type { ProjectSettings } from '@polyforge/settings';
-import type { Guard, GuardBus } from '../guard/index.ts';
+import { topics, type Bus, type Cursor, type Event } from '@polyforge/events';
+import type { Mailbox, Message as Mail } from '@polyforge/messaging';
+import type { Guard } from '../guard/index.ts';
 
-interface Cursor { epoch: string; seq: number }
-interface Event extends Cursor { topic: string; kind: string; data: unknown }
-interface Bus extends GuardBus {
-  snapshotOf(topic: string, read: (topic: string) => Promise<unknown>): void;
-  publish(topic: string, kind: string, data: unknown): Cursor;
-  subscribe(topics: readonly string[], since: Cursor | null,
-    receive: (event: Event | { reset: true; snapshot: Record<string, unknown> }) => void,
-    onError: (error: unknown) => void): () => void;
-}
-type Address = `butler:${string}/${string}`;
-type Mail = { id: string; text: string; ref?: { wi?: string } };
 type Row = { item: Pick<ReadyItem['item'], 'id' | 'project' | 'bundle_name' | 'priority' | 'created_at'>; claim: ReadyItem['claim'] };
 type Wake = { kind: string; wi?: string; data: unknown };
 export interface ButlerTurn {
   hub: string; project: string; autoStart: boolean; events: Wake[]; prompt: string;
 }
 export interface ButlerOptions {
-  hub: string; project: string; machine: string; root: string; workspace: string; factory: string;
+  hub: string; project: string; machine: string; root: string;
+  handbook: { read(): Promise<string> };
   settings?: ProjectSettings['butler'];
-  bus: Bus;
+  bus: Pick<Bus, 'snapshotOf' | 'publish' | 'subscribe'>;
   guard: Pick<Guard, 'list'>;
-  mailbox: {
-    address: Address;
-    box: {
-      inbox(address: Address, query: { unread: true }): Promise<Mail[]>;
-      ack(address: Address, id: string): Promise<void>;
-    };
-  };
+  mailbox: { address: `butler:${string}/${string}`; box: Pick<Mailbox, 'inbox' | 'ack'> };
   queue: { ready(project: string, machine: string): Promise<Row[]> };
   capabilities(): CapabilityFacts;
   filing?: {
@@ -47,19 +33,13 @@ export interface ButlerOptions {
   onError(error: unknown): void;
 }
 
-function handbook({ workspace, factory }: ButlerOptions) {
-  const path = '_butler/handbook.md';
-  const local = join(workspace, '.polyforge/workflows', path);
-  return readFileSync(existsSync(local) ? local : join(factory, path), 'utf8');
-}
-
 /** One subscription group and one model session per (hub, project). */
 export function projectButler(options: ButlerOptions) {
   const { hub, project, machine, guard, bus, mailbox: { address, box }, onError } = options;
   const autoStart = options.settings?.auto_start === true;
-  const wiTopic = `wi/${hub}/${project}`;
-  const mailTopic = `mailbox/${address}`;
-  const butlerTopic = `butler/${hub}/${project}`;
+  const wiTopic = topics.wi(hub, project);
+  const mailTopic = topics.mailbox(address);
+  const butlerTopic = topics.butler(hub, project);
   const runs = () => guard.list().filter(run => run.lane.project === project);
   const listeners = new Map<string, () => void>();
   const pending = new Map<string, Wake>();
@@ -94,7 +74,7 @@ export function projectButler(options: ButlerOptions) {
         const path = join(options.root, wi, 'lane', 'LANE.md');
         return opened.has(wi) ? `# ${wi} — ${path}\n${readFileSync(path, 'utf8')}` : `# ${wi} — 开跑后读 ${path}`;
       });
-      const prompt = [handbook(options), await options.projectHandbook?.(),
+      const prompt = [await options.handbook.read(), await options.projectHandbook?.(),
         JSON.stringify({ hub, project, auto_start: autoStart, events }), ...lanes].filter(Boolean).join('\n\n');
       if (stopped) return;
       bus.publish(butlerTopic, 'butler.wake', snapshot());
@@ -147,24 +127,24 @@ export function projectButler(options: ButlerOptions) {
       const id = run()?.session;
       const prev = sessions.get(wi);
       if (prev && prev !== id) {
-        unlisten(`session/${prev}`);
+        unlisten(topics.session(prev));
         sessions.delete(wi);
       }
       if (!id) return;
       sessions.set(wi, id);
-      listen(`session/${id}`, ({ kind, data }) => {
+      listen(topics.session(id), ({ kind, data }) => {
         // A session turn end isn't a failed step. Only the guard knows whether it handed off.
         if (['step.stalled', 'step.model_wait', 'step.overtime'].includes(kind) && run()?.session === id) {
           wake(`${kind}:${wi}`, { kind, wi, data });
         }
       }, after);
     }
-    listen(`run/${hub}/${wi}`, event => {
+    listen(topics.run(hub, wi), event => {
       const { kind, data } = event;
       const change = data as { status?: string; cause?: string };
       if (['step.started', 'step.handed_off', 'step.ended', 'step.overtime'].includes(kind)) session(event);
       if (kind === 'run.decided' && (change.status === 'done' || change.status === 'fail')) {
-        unlisten(`run/${hub}/${wi}`);
+        unlisten(topics.run(hub, wi));
         void refresh();
       }
       if (['step.handed_off', 'step.ended', 'step.overtime', 'step.stalled', 'step.model_wait',
@@ -211,7 +191,7 @@ export function projectButler(options: ButlerOptions) {
       waiting.delete(wi);
       pending.delete(`held:${wi}`);
       submitted.delete(wi);
-      if (!open.has(wi)) unlisten(`run/${hub}/${wi}`);
+      if (!open.has(wi)) unlisten(topics.run(hub, wi));
     }
     for (const wi of ready) if (!next.has(wi)) pending.delete(`ready:${wi}`);
     ready = next;
