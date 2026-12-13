@@ -14,7 +14,8 @@ import { check } from './check.ts';
 export type { Claim, ProjectSettings } from './start.ts';
 export type { CommandInput } from './commands.ts';
 import { join } from 'node:path';
-import type { Guard, Decision, Expect, Run } from '../guard/index.ts';
+import { returnedToDraft, type Guard, type Decision, type Expect, type Run, type LedgerEntry } from '../guard/index.ts';
+import { isReplanBlock, ReplanReasonPrefix } from '../workflow/prep.ts';
 import { evidence, handoff, handoffs, validateHandoff, type HandoffInput } from './records.ts';
 
 export type { Evidence, Handoff, HandoffInput, Heads } from './records.ts';
@@ -24,7 +25,8 @@ export type ToolOptions = StartOptions & ProjectServices & {
   questions?(wi: string): Promise<unknown[]>;
   stepServices?: StepServices;
   cancel?(wi: string): Promise<void>;
-  progress?(run: Run): Promise<void> | void;
+  progress?(run: Run, draftReason?: string): Promise<void> | void;
+  canReclaim?(wi: string): Promise<boolean>;
   inject?(run: Run, step: string): Promise<string>;
 };
 type Ticket = { wi: string };
@@ -47,6 +49,11 @@ export type ToolInputs = {
   '/step/run': CommandInput;
   '/step/handoff': HandoffInput;
 };
+
+export function draftReason(ledger: readonly LedgerEntry[]): string | undefined {
+  const change = ledger.findLast(e => e.change.kind !== 'run.settings')?.change;
+  if (change?.kind === 'decision' && change.action === 'park' && change.target && isReplanBlock(change.why)) return change.why;
+}
 
 export function runTools(options: ToolOptions) {
   const { root, guard } = options;
@@ -87,9 +94,19 @@ export function runTools(options: ToolOptions) {
       return evidence(dir(wi), filter);
     },
     '/run/decide': async ({ wi, expect, ...decision }: ToolInputs['/run/decide']) => {
-      const run = await guard.apply(wi, { ...decision, kind: 'decision' }, expect);
-      if (run.status !== 'active') life.release(wi);
-      return { run, ledgerSeq: run.seq };
+      if (decision.action === 'park') {
+        delete decision.target;
+        if (isReplanBlock(decision.why)) {
+          if (!decision.why.slice(ReplanReasonPrefix.length).trim()) throw new Error('Replan requires a reason');
+          decision.target = guard.get(wi).lane.header.steps[0].id;
+        }
+      }
+      try {
+        const run = await guard.apply(wi, { ...decision, kind: 'decision' }, expect);
+        return { run, ledgerSeq: run.seq };
+      } finally {
+        if (guard.get(wi).status !== 'active') life.release(wi);
+      }
     },
     '/step/handoff': async (input: HandoffInput, p: ToolPrincipal) => {
       const run = guard.get(p.wi!);
@@ -126,6 +143,6 @@ export function runTools(options: ToolOptions) {
     await options.cancel(wi);
     return (await handlers['/run/decide']({ wi, action: 'fail', why: 'owner 取消', expect: run })).run;
   }
-  if (options.progress) guard.onProgress(options.progress);
+  if (options.progress) guard.onProgress(run => options.progress!(run, returnedToDraft(run) ? draftReason(guard.ledger(run.wi)) : undefined));
   return { call, stepCall: stepServices(options), pause, resume, cancel, ended: life.ended, close: life.close, paths: Object.keys(handlers) as Path[] };
 }

@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { Landing, type LandingOptions } from './landing.ts';
 import {
-  project, type Run, type LedgerEntry, type DecisionComment, type Expect, type Change,
+  project, returnedToDraft, type Run, type LedgerEntry, type DecisionComment, type Expect, type Change,
   type FrozenSettings, type LaneSnapshot,
 } from './model.ts';
 import { type GuardBus, Slots } from './slots.ts';
@@ -88,6 +88,24 @@ export class Guard {
   open(wi: string, lane: LaneSnapshot, settings: FrozenSettings): Promise<Run> {
     const change = structuredClone({ kind: 'run.opened' as const, lane, settings });
     return this.#turn(wi, () => this.#runs.has(wi) ? this.get(wi) : this.#commit(wi, change));
+  }
+
+  #retryClaim?: (run: Run) => Promise<FrozenSettings | undefined>;
+  onReclaim(retry: (run: Run) => Promise<FrozenSettings | undefined>) { this.#retryClaim = retry; }
+
+  reclaim(wi: string, claim: (run: Run) => Promise<FrozenSettings>) {
+    return this.#turn(wi, async () => {
+      const run = this.get(wi);
+      if (!returnedToDraft(run)) throw new Error('Not awaiting a fresh claim');
+      const settings = await claim(run);
+      return this.#commit(wi, { kind: 'run.resumed', settings });
+    });
+  }
+
+  async #recoverClaim(run: Run) {
+    if (!returnedToDraft(run)) return;
+    const settings = await this.#retryClaim?.(this.get(run.wi));
+    if (settings) return this.#commit(run.wi, { kind: 'run.resumed', settings });
   }
 
   settings<T>(wi: string, update: (run: Run) => { settings: FrozenSettings; result: T }): Promise<T> {
@@ -235,7 +253,9 @@ export class Guard {
         if (!run) return;
         this.#store.snapshot(run);
         this.#runs.set(wi, run);
-        await this.#progress?.(this.get(wi));
+        const claimed = await this.#recoverClaim(run);
+        if (claimed) run = claimed;
+        else await this.#progress?.(this.get(wi));
         if (run.status !== 'active') return;
         if (run.session) {
           await this.#options.stop(wi, run.session);
