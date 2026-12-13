@@ -57,7 +57,7 @@ func pf348AssertRewound(t *testing.T, capDir string) {
 	}
 }
 
-func TestPF348RunningEditGoesBackToDraft(t *testing.T) {
+func TestRunningEditGoesBackToDraft(t *testing.T) {
 	inst := newV1Install(t)
 	dir := t.TempDir()
 	wi := pf348RunningWI(t, inst, "pf348: an edit while running sends it back to draft", dir)
@@ -86,7 +86,7 @@ func TestPF348RunningEditGoesBackToDraft(t *testing.T) {
 	}
 }
 
-func TestPF348Kill9ReplanCloseConvergesToDraft(t *testing.T) {
+func TestKill9ReplanCloseConvergesToDraft(t *testing.T) {
 	inst := newV1Install(t)
 	dir := t.TempDir()
 	wi := pf348RunningWI(t, inst, "pf348: kill -9 between the replan and the hub", dir)

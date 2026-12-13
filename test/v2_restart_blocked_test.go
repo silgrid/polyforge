@@ -20,7 +20,7 @@ func wiRawWithEvents(t *testing.T, inst *v1Install, wi string) string {
 	return string(out)
 }
 
-// TestV2RestartCapsuleMissingBlocksThenResumeFromCheckpoint: a running WI
+// TestRestartCapsuleMissingBlocksThenResumeFromCheckpoint: a running WI
 // with a committed step loses its capsule directory while the daemon is
 // down. The restarted daemon must start, recover every OTHER work item
 // normally, and set ONLY this one to the ordinary aihub `blocked` status
@@ -28,7 +28,7 @@ func wiRawWithEvents(t *testing.T, inst *v1Install, wi string) string {
 // locally). The human's `pf resume` re-claims it, restores the work from
 // the capsule chain + the refs/pf-task carrier, and continues from the
 // checkpoint: completed steps are not re-run.
-func TestV2RestartCapsuleMissingBlocksThenResumeFromCheckpoint(t *testing.T) {
+func TestRestartCapsuleMissingBlocksThenResumeFromCheckpoint(t *testing.T) {
 	inst, remote := newV1InstallTaskRepo(t)
 	wi := inst.newWI(t, "restart: capsule missing -> blocked -> resume",
 		[]map[string]any{
@@ -167,13 +167,13 @@ func TestV2RestartCapsuleMissingBlocksThenResumeFromCheckpoint(t *testing.T) {
 	}
 }
 
-// TestV2RestartSnapshotMissingBlocksThenResumeRematerializes: a capsule whose
+// TestRestartSnapshotMissingBlocksThenResumeRematerializes: a capsule whose
 // claim-time bundle snapshot marker is gone at recovery is blocked (the
 // recovery never re-pins or re-materializes silently); the human's
 // `pf resume` re-claims, which materializes the bundle fresh at claim time
 // (pinned digest verified), so the work item continues and wraps — it does
 // not loop back into blocked.
-func TestV2RestartSnapshotMissingBlocksThenResumeRematerializes(t *testing.T) {
+func TestRestartSnapshotMissingBlocksThenResumeRematerializes(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "restart: snapshot missing -> blocked -> resume",
 		[]map[string]any{

@@ -70,7 +70,7 @@ func w501RunOne(t *testing.T, inst *v1Install, d *v1Daemon, goal, lang, sentence
 	}
 }
 
-func TestW501DaemonHandsConfiguredLanguageToDispatches(t *testing.T) {
+func TestDaemonHandsConfiguredLanguageToDispatches(t *testing.T) {
 	inst, _ := newV1InstallTaskRepo(t)
 	d := newV1Daemon(t, inst)
 	w501Config(t, d, "zh-CN")

@@ -28,9 +28,9 @@ package test
 // or its environment markers. The face probes therefore present an agent
 // identity both engines read: the probe process carries the markers (the
 // Go engine's peer classification) AND sends the token it was handed
-// (w53ProbeTokenEnv). TestW53StepProcessRefusedAtDaemonFace runs the probe
+// (w53ProbeTokenEnv). TestStepProcessRefusedAtDaemonFace runs the probe
 // inside a real dispatched step, so on either engine it is a live step
-// agent; TestW53TaskProcessRefusedAtDaemonFace's task process is not a
+// agent; TestTaskProcessRefusedAtDaemonFace's task process is not a
 // live dispatch, so its token names none — the TS station refuses it
 // before any route, the Go engine by the markers.
 
@@ -155,12 +155,12 @@ func w53Do(sock, method, path, body, token string) (int, string) {
 	return resp.StatusCode, strings.TrimSpace(string(raw))
 }
 
-// TestW53TaskPeerProbeHelper is not a test: re-executed as the agent
-// process — by TestW53TaskProcessRefusedAtDaemonFace with the task markers,
-// by a dispatched step of TestW53StepProcessRefusedAtDaemonFace — it
+// TestTaskPeerProbeHelper is not a test: re-executed as the agent
+// process — by TestTaskProcessRefusedAtDaemonFace with the task markers,
+// by a dispatched step of TestStepProcessRefusedAtDaemonFace — it
 // issues the probes, each carrying the token it was handed
 // (w53ProbeTokenEnv), and prints one machine-readable line each.
-func TestW53TaskPeerProbeHelper(t *testing.T) {
+func TestTaskPeerProbeHelper(t *testing.T) {
 	sock := os.Getenv(w53ProbeSockEnv)
 	if sock == "" {
 		t.Skip("helper process only: re-executed as an agent by the W53 face tests")
@@ -208,16 +208,16 @@ func w53AssertAllRefused(t *testing.T, who string, lines map[string]string) {
 	}
 }
 
-// TestW53TaskProcessRefusedAtDaemonFace is the gate: a process carrying
+// TestTaskProcessRefusedAtDaemonFace is the gate: a process carrying
 // PF_TASK_ID + PF_DAEMON_ID (and nothing else) talks the daemon's UDS face
 // directly, bypassing the pf CLI entirely. Every mutating request must
 // answer 403 with the DAEMON-403 envelope. RED on the claim-base tree: no
 // task classification exists, so the same requests reach their handlers.
-func TestW53TaskProcessRefusedAtDaemonFace(t *testing.T) {
+func TestTaskProcessRefusedAtDaemonFace(t *testing.T) {
 	d, _ := w3NewDaemon(t, nil, []w113WS{{key: t.TempDir(), projects: []string{v1Project}}})
 	d.start()
 
-	cmd := exec.Command(os.Args[0], "-test.run=^TestW53TaskPeerProbeHelper$", "-test.count=1")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestTaskPeerProbeHelper$", "-test.count=1")
 	cmd.Env = w53TaskEnv(d.sock, d.machineID)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -226,7 +226,7 @@ func TestW53TaskProcessRefusedAtDaemonFace(t *testing.T) {
 	w53AssertAllRefused(t, "task process", w53ProbeLines(string(out)))
 }
 
-// TestW53StepProcessRefusedAtDaemonFace is the step half of the face gate
+// TestStepProcessRefusedAtDaemonFace is the step half of the face gate
 // (polyforge#286 dev.29 T0, plan-test §1.1: the step-identity assertion is
 // kept, only how a process becomes a step changes): the probe runs INSIDE a
 // real dispatched step — a fakepi `run` command re-executes this test
@@ -235,7 +235,7 @@ func TestW53TaskProcessRefusedAtDaemonFace(t *testing.T) {
 // process tree). Every mutating request it sends straight to the engine's
 // socket must answer 403 with the DAEMON-403 envelope — on the Go engine by
 // the peer's process tree, on the TS station by the live dispatch's token.
-func TestW53StepProcessRefusedAtDaemonFace(t *testing.T) {
+func TestStepProcessRefusedAtDaemonFace(t *testing.T) {
 	self, err := filepath.Abs(os.Args[0])
 	if err != nil {
 		t.Fatal(err)
@@ -246,7 +246,7 @@ func TestW53StepProcessRefusedAtDaemonFace(t *testing.T) {
 	// this command line (unexpanded) and the probe's output, never a token
 	probe := "env " + w53ProbeSockEnv + "=" + shellQuote(d.sock) +
 		` ` + w53ProbeTokenEnv + `="${PF_STEP_TOKEN-}" ` +
-		shellQuote(self) + " -test.run='^TestW53TaskPeerProbeHelper$' -test.count=1"
+		shellQuote(self) + " -test.run='^TestTaskPeerProbeHelper$' -test.count=1"
 	wi := inst.newWI(t, "w53: a dispatched step probes the engine's face", []map[string]any{
 		{"do": "envelope", "id": "fix", "outcome": "completed", "run": []string{probe}},
 		{"do": "envelope", "id": "review", "outcome": "completed"},
@@ -273,12 +273,12 @@ func TestW53StepProcessRefusedAtDaemonFace(t *testing.T) {
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 }
 
-// TestW53TaskProcessWriteVerbsRefusedByCLI is the CLI half: the real pf
+// TestTaskProcessWriteVerbsRefusedByCLI is the CLI half: the real pf
 // binary, carrying the task markers, attempts each write verb. Every
 // invocation must exit non-zero carrying DAEMON-403. RED on the claim-base
 // tree: the verbs run on and fail for unrelated reasons (no mapping, no
 // daemon socket, dead hub) and `pf task spawn` is an unknown command.
-func TestW53TaskProcessWriteVerbsRefusedByCLI(t *testing.T) {
+func TestTaskProcessWriteVerbsRefusedByCLI(t *testing.T) {
 	env := w113Env{noConn: true, extra: []string{
 		// a dead loopback, so a leaked write fails fast and never reaches
 		// a real hub; the guard must refuse before any connection anyway

@@ -81,7 +81,7 @@ func pf433WI(t *testing.T, inst *v1Install, goal string) string {
 	return item.ID
 }
 
-func TestPF433TwoHostsClaimingConflictingWorkItemsStartOne(t *testing.T) {
+func TestTwoHostsClaimingConflictingWorkItemsStartOne(t *testing.T) {
 	inst := newV1Install(t)
 	facts := aihubclient.New(inst.url, inst.adminKey)
 	pk, priv := w11Key(t, 0x43)

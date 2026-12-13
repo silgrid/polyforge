@@ -29,8 +29,8 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/capsule"
 )
 
-// TestW107DaemonCLIWriterStampE2E is the AC4 scenario.
-func TestW107DaemonCLIWriterStampE2E(t *testing.T) {
+// TestDaemonCLIWriterStampE2E is the AC4 scenario.
+func TestDaemonCLIWriterStampE2E(t *testing.T) {
 	inst := newV1Install(t)
 	// the step's scripted `pf step remember` needs the real pf binary on
 	// the step's command PATH

@@ -15,7 +15,7 @@ import (
 	"testing"
 )
 
-func TestW176MixedEffortChain(t *testing.T) {
+func TestMixedEffortChain(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w079Yaml(t, ws, "steps:\n  e2e:\n    fix: { models: [claude:claude-opus-5-5:high, pi:example-gateway/model-a:low] }\n")

@@ -326,7 +326,7 @@ func w079Setup(t *testing.T, inst *v1Install, wss ...w113WS) *w113Daemon {
 	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"), inst.url, inst.adminKey, "", wss)
 	// micro's review keeps a bundle step list of its own in this copy
 	// (reviewStepListWorkflowsDir): the precedence chain needs one
-	d := w113NewDaemon(t, inst, w113DOptConfig(cfg), w113DOptArgs("--workflows-dir", reviewStepListWorkflowsDir(t)))
+	d := w113NewDaemon(t, inst, w113DOptConfig(cfg), w113DOptArgs("--workflows-dir", strippedWorkflowsDir(t, filepath.Join(v1Root(t), "workflows"))))
 	d.start()
 	t.Cleanup(d.stop)
 	return d
@@ -336,13 +336,13 @@ func w079Setup(t *testing.T, inst *v1Install, wss ...w113WS) *w113Daemon {
 // Read/failure semantics.
 // ---------------------------------------------------------------------------
 
-// TestW079AbsentAndEmptyYamlRunExactlyAsHead pins the kept faces: a
+// TestAbsentAndEmptyYamlRunExactlyAsHead pins the kept faces: a
 // workspace with NO .polyforge.yaml, one whose file is comments-only,
 // and one whose models section does not list the claimed project all
 // behave as bundle-only — the repo inventory comes from the aihub
 // registry, models from bundle frontmatter alone, the legacy capsule.json
 // fields are unchanged and no yaml audit content is fabricated.
-func TestW079AbsentAndEmptyYamlRunExactlyAsHead(t *testing.T) {
+func TestAbsentAndEmptyYamlRunExactlyAsHead(t *testing.T) {
 	remoteURL, remoteHead := w079Remote(t, "w079reg.txt", "registry marker\n")
 	inst := newV1InstallRepos(t, []api.ProjectRepo{{Name: "w079reg", URL: remoteURL}})
 	w113EnsureProject(t, inst, "w079other")
@@ -382,7 +382,7 @@ func TestW079AbsentAndEmptyYamlRunExactlyAsHead(t *testing.T) {
 	}
 }
 
-// TestW079PerProjectModelPrecedence pins the chain inside ONE workspace
+// TestPerProjectModelPrecedence pins the chain inside ONE workspace
 // serving three projects: project step-id list > bundle step list > project
 // default > bundle defaults. e2e declares default + fix (the fix step
 // gets the fix list, review keeps its own step list), acme-ops declares
@@ -390,7 +390,7 @@ func TestW079AbsentAndEmptyYamlRunExactlyAsHead(t *testing.T) {
 // never a step's own list — polyforge#164),
 // and a third project the yaml does not list stays bundle-only — no
 // cross-project leak.
-func TestW079PerProjectModelPrecedence(t *testing.T) {
+func TestPerProjectModelPrecedence(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "acme-ops")
 	w113EnsureProject(t, inst, "w079third")
@@ -443,11 +443,11 @@ func TestW079PerProjectModelPrecedence(t *testing.T) {
 	}
 }
 
-// TestW079ProjectStepOnlyFallsThroughToBundle pins the scoping of a
+// TestProjectStepOnlyFallsThroughToBundle pins the scoping of a
 // step-id-only entry: a `review` list hits the review step only (it
 // outranks review's own bundle step list), while fix — unlisted, with no
 // bundle list of its own — keeps the bundle defaults head.
-func TestW079ProjectStepOnlyFallsThroughToBundle(t *testing.T) {
+func TestProjectStepOnlyFallsThroughToBundle(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w079Yaml(t, ws, "steps:\n  e2e:\n    review: { models: [pi:w079-spec-x] }\n")
@@ -461,10 +461,10 @@ func TestW079ProjectStepOnlyFallsThroughToBundle(t *testing.T) {
 	}
 }
 
-// TestW079OneDaemonTwoWorkspacesTwoYamls: one daemon, two workspaces,
+// TestOneDaemonTwoWorkspacesTwoYamls: one daemon, two workspaces,
 // two different yamls, the SAME bundle — each claim applies only its own
 // workspace's yaml.
-func TestW079OneDaemonTwoWorkspacesTwoYamls(t *testing.T) {
+func TestOneDaemonTwoWorkspacesTwoYamls(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "acme-ops")
 	wsA := filepath.Join(t.TempDir(), "wsA")
@@ -505,9 +505,9 @@ func TestW079OneDaemonTwoWorkspacesTwoYamls(t *testing.T) {
 	}
 }
 
-// TestW079YamlEditGovernsNextClaimNoRestart: an edit takes effect on the
+// TestYamlEditGovernsNextClaimNoRestart: an edit takes effect on the
 // NEXT claim with no daemon restart (same pid throughout).
-func TestW079YamlEditGovernsNextClaimNoRestart(t *testing.T) {
+func TestYamlEditGovernsNextClaimNoRestart(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w079Yaml(t, ws, "steps:\n  e2e:\n    default: { models: [pi:w079-edit-v1] }\n")
@@ -531,15 +531,15 @@ func TestW079YamlEditGovernsNextClaimNoRestart(t *testing.T) {
 	}
 }
 
-// TestW079InvalidYamlRefusesWithoutClaim pins the strict schema: every
+// TestInvalidYamlRefusesWithoutClaim pins the strict schema: every
 // invalid shape (the retired `projects:` / `workflow_defaults:` shapes
 // included) refuses the work item BEFORE the aihub claim — `pf submit`
 // surfaces the typed DAEMON-414 naming .polyforge.yaml, the WI stays
 // queued (never even transiently running), no capsule exists, and the
 // daemon keeps serving. (A per-step key naming no installed step is
 // stale, not invalid: it refuses nothing and
-// `pf doctor` warns — TestW224SummarizeKeyValidates.)
-func TestW079InvalidYamlRefusesWithoutClaim(t *testing.T) {
+// `pf doctor` warns — TestSummarizeKeyValidates.)
+func TestInvalidYamlRefusesWithoutClaim(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	d := w079Setup(t, inst, w113WS{key: ws, projects: []string{"e2e"}})
@@ -586,10 +586,10 @@ func TestW079InvalidYamlRefusesWithoutClaim(t *testing.T) {
 	d.pfWant(inst, -1, "ops", "status")
 }
 
-// TestW079FixYamlAndResubmitIsClean: a refusal leaves the WI queued with
+// TestFixYamlAndResubmitIsClean: a refusal leaves the WI queued with
 // no capsule; after the operator fixes the file, resubmitting runs it
 // cleanly under the fixed yaml — exactly one capsule.
-func TestW079FixYamlAndResubmitIsClean(t *testing.T) {
+func TestFixYamlAndResubmitIsClean(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w079Yaml(t, ws, "steps:\n  e2e:\n    default: { models: [pi:w079-ok] }\n   BAD KEY\n")
@@ -612,11 +612,11 @@ func TestW079FixYamlAndResubmitIsClean(t *testing.T) {
 	}
 }
 
-// TestW079OtherProjectKeysDoNotRefuse (polyforge#291 D2): a project key
+// TestOtherProjectKeysDoNotRefuse (polyforge#291 D2): a project key
 // this Cell does not map in the workspace — another Cell's project in a
 // shared directory, or no Cell's — refuses nothing: the claim runs on its
 // own project's keys (pf doctor warns about a key no Cell maps there).
-func TestW079OtherProjectKeysDoNotRefuse(t *testing.T) {
+func TestOtherProjectKeysDoNotRefuse(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w079Yaml(t, ws, "steps:\n  e2e:\n    default: { models: [pi:w079-own] }\n  w079ghost:\n    default: { models: [pi:w079-other] }\n")
@@ -627,10 +627,10 @@ func TestW079OtherProjectKeysDoNotRefuse(t *testing.T) {
 	}
 }
 
-// TestW079InvalidYamlOfOneWorkspaceDoesNotBlockAnother: a bad file in one
+// TestInvalidYamlOfOneWorkspaceDoesNotBlockAnother: a bad file in one
 // workspace refuses only that workspace's projects; the daemon keeps
 // serving the other.
-func TestW079InvalidYamlOfOneWorkspaceDoesNotBlockAnother(t *testing.T) {
+func TestInvalidYamlOfOneWorkspaceDoesNotBlockAnother(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "acme-ops")
 	wsA, wsB := filepath.Join(t.TempDir(), "wsA"), filepath.Join(t.TempDir(), "wsB")
@@ -656,7 +656,7 @@ func TestW079InvalidYamlOfOneWorkspaceDoesNotBlockAnother(t *testing.T) {
 // model instead.
 const w079ProviderErr = `upstream provider error: model "fake/w079-missing" not found (fake harness injected)`
 
-// TestW079RotationAdvancesAndCapsOnEffectiveList pins the rotation
+// TestRotationAdvancesAndCapsOnEffectiveList pins the rotation
 // composition on the post-precedence list: two provider-class infra
 // failures advance the pointer along the yaml per-project step-id list,
 // and the pin is capped at the list end — never beyond, never wrapping.
@@ -666,7 +666,7 @@ const w079ProviderErr = `upstream provider error: model "fake/w079-missing" not 
 // list): on a two-entry list the second failure lands on the last entry
 // and the step begins its model wait; the scenario cancels it there. RED
 // pre-implementation (the effective list is the bundle's).
-func TestW079RotationAdvancesAndCapsOnEffectiveList(t *testing.T) {
+func TestRotationAdvancesAndCapsOnEffectiveList(t *testing.T) {
 	cases := []struct {
 		name      string
 		yamlEntry string
@@ -743,7 +743,7 @@ func w079RequireCappedWait(t *testing.T, capDir, last string) {
 	}
 }
 
-// TestW079GateFailRewindKeepsTheEffectiveCandidate pins the rewind's
+// TestGateFailRewindKeepsTheEffectiveCandidate pins the rewind's
 // composition with the yaml-derived list: one provider failure advances
 // the pin along the EFFECTIVE (yaml) list to its second entry, then a gate
 // FAIL on review rewinds to fix. The rewound
@@ -752,7 +752,7 @@ func w079RequireCappedWait(t *testing.T, capDir, last string) {
 // it resumes), so the guarantee is: the re-entry stays on the effective
 // list's entry the round ran on — never the bundle's list, never past the
 // list — and it resumes that round's session.
-func TestW079GateFailRewindKeepsTheEffectiveCandidate(t *testing.T) {
+func TestGateFailRewindKeepsTheEffectiveCandidate(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w079Yaml(t, ws, "steps:\n  e2e:\n    fix: { models: [pi:w079g-a, pi:w079g-b] }\n")
@@ -806,20 +806,20 @@ func w079RequireResumedRound(t *testing.T, capDir string) {
 	}
 }
 
-// TestW079RotationUntouchedWithoutYaml pins the kept face of the
+// TestRotationUntouchedWithoutYaml pins the kept face of the
 // rotation criterion: with NO yaml, the exact same crash + gate-fail
 // rewind ladder runs on the bundle's list — the pointer advances on the
 // provider failure to the bundle list's second entry, and the rewind
 // re-entry resumes that round on the same candidate
 // instead of resetting to the head. The yaml layer changes nothing here.
-func TestW079RotationUntouchedWithoutYaml(t *testing.T) {
+func TestRotationUntouchedWithoutYaml(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
 		inst.url, inst.adminKey, "",
 		[]w113WS{{key: ws, projects: []string{"e2e"}}})
 	// the lane copy carries micro's defaults list (the shipped lanes name no models, polyforge#316)
-	d := w113NewDaemon(t, inst, w113DOptConfig(cfg), w113DOptArgs("--workflows-dir", reviewStepListWorkflowsDir(t)))
+	d := w113NewDaemon(t, inst, w113DOptConfig(cfg), w113DOptArgs("--workflows-dir", strippedWorkflowsDir(t, filepath.Join(v1Root(t), "workflows"))))
 	d.start()
 	defer d.stop()
 
@@ -851,10 +851,10 @@ func TestW079RotationUntouchedWithoutYaml(t *testing.T) {
 	w079RequireResumedRound(t, capDir)
 }
 
-// TestW079RestartReadsLiveYaml: since polyforge#33 there is no claim-time
+// TestRestartReadsLiveYaml: since polyforge#33 there is no claim-time
 // snapshot — the yaml is read at every dispatch, so
 // a mid-flight edit plus a daemon restart governs the post-restart dispatch.
-func TestW079RestartReadsLiveYaml(t *testing.T) {
+func TestRestartReadsLiveYaml(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w079Yaml(t, ws, "steps:\n  e2e:\n    fix: { models: [pi:w079-m1, pi:w079-m2] }\n")
@@ -895,10 +895,10 @@ func TestW079RestartReadsLiveYaml(t *testing.T) {
 // pf file create — project inference from the cli.toml mapping.
 // ---------------------------------------------------------------------------
 
-// TestW079SingleProjectWorkspaceInfersDefault: a cwd inside a mapped
+// TestSingleProjectWorkspaceInfersDefault: a cwd inside a mapped
 // workspace that lists exactly ONE project gets that project as the
 // create's default.
-func TestW079SingleProjectWorkspaceInfersDefault(t *testing.T) {
+func TestSingleProjectWorkspaceInfersDefault(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
@@ -922,9 +922,9 @@ func TestW079SingleProjectWorkspaceInfersDefault(t *testing.T) {
 	t.Fatalf("the inferred create produced no work item in e2e (items %+v)", items)
 }
 
-// TestW079MultiProjectWorkspaceAsksForProject: a workspace mapping two
+// TestMultiProjectWorkspaceAsksForProject: a workspace mapping two
 // projects never silently picks one.
-func TestW079MultiProjectWorkspaceAsksForProject(t *testing.T) {
+func TestMultiProjectWorkspaceAsksForProject(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "w079second")
 	ws := t.TempDir()
@@ -946,9 +946,9 @@ func TestW079MultiProjectWorkspaceAsksForProject(t *testing.T) {
 	}
 }
 
-// TestW079UnmatchedCwdRequiredProjectErrorStands: a cwd matching no
+// TestUnmatchedCwdRequiredProjectErrorStands: a cwd matching no
 // mapped workspace keeps the #113 required-project error.
-func TestW079UnmatchedCwdRequiredProjectErrorStands(t *testing.T) {
+func TestUnmatchedCwdRequiredProjectErrorStands(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
@@ -965,9 +965,9 @@ func TestW079UnmatchedCwdRequiredProjectErrorStands(t *testing.T) {
 	}
 }
 
-// TestW079ExplicitProjectBypassesInference: an explicit --project wins,
+// TestExplicitProjectBypassesInference: an explicit --project wins,
 // and a broken .polyforge.yaml never affects file creation.
-func TestW079ExplicitProjectBypassesInference(t *testing.T) {
+func TestExplicitProjectBypassesInference(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "w079second")
 	ws := t.TempDir()
@@ -1002,12 +1002,12 @@ func w079Doc(t *testing.T, parts ...string) string {
 	return string(raw)
 }
 
-// TestW079InitFragmentPointerAndWorkspaceInit: verbs/init.md carries the
+// TestInitFragmentPointerAndWorkspaceInit: verbs/init.md carries the
 // machine-level POINTER and the workspace-level init content (scan,
 // selective sync, the [workspace] mapping, the models yaml). polyforge#286
 // dev.29 drops the bare-metal installer: the pointer names the Mac app's
 // mainline page (docs/getting-started.md) and the host's Bundle.
-func TestW079InitFragmentPointerAndWorkspaceInit(t *testing.T) {
+func TestInitFragmentPointerAndWorkspaceInit(t *testing.T) {
 	text := w079Doc(t, "skills", "polyforge", "verbs", "init.md")
 	for _, tok := range []string{"docs/getting-started.md", "Bundle", ".polyforge.yaml", "[workspace", "scan", "sync", "models:"} {
 		if !strings.Contains(strings.ToLower(text), strings.ToLower(tok)) {
@@ -1016,10 +1016,10 @@ func TestW079InitFragmentPointerAndWorkspaceInit(t *testing.T) {
 	}
 }
 
-// TestW079SkillTeachesModelsYaml: SKILL.md's session rule teaches the
+// TestSkillTeachesModelsYaml: SKILL.md's session rule teaches the
 // per-project models file and the pre-claim refusal, and none of the
 // retired sections.
-func TestW079SkillTeachesModelsYaml(t *testing.T) {
+func TestSkillTeachesModelsYaml(t *testing.T) {
 	text := w079Doc(t, "skills", "polyforge", "SKILL.md")
 	for _, tok := range []string{".polyforge.yaml", "`models`", "DAEMON-414"} {
 		if !strings.Contains(text, tok) {
@@ -1033,7 +1033,7 @@ func TestW079SkillTeachesModelsYaml(t *testing.T) {
 	}
 }
 
-// TestW079RepoInventoryComesFromTheRegistry: SKILL.md teaches that the
+// TestRepoInventoryComesFromTheRegistry: SKILL.md teaches that the
 // repo inventory (and clone URLs) come from the aihub project registry and
 // that the [workspace] mapping of the Cell the invocation routes to
 // (cli.toml for the default Cell, cli-<profile>.toml for a named one;
@@ -1041,7 +1041,7 @@ func TestW079SkillTeachesModelsYaml(t *testing.T) {
 // fragment that names repos/<name> worktrees must
 // say the same. (The ship fragment used to be the one that did; pf ship is
 // gone — polyforge#166 — so the SKILL.md sentence is the pinned subject.)
-func TestW079RepoInventoryComesFromTheRegistry(t *testing.T) {
+func TestRepoInventoryComesFromTheRegistry(t *testing.T) {
 	skill := strings.Join(strings.Fields(w079Doc(t, "skills", "polyforge", "SKILL.md")), " ")
 	const rule = "The repo inventory and clone URLs always come from the aihub project registry; the `[workspace]` mapping of the Cell the invocation routes to (cli.toml for the default Cell, `cli-<profile>.toml` for a named one; polyforge#17) is the only placement source."
 	if !strings.Contains(skill, rule) {
@@ -1072,12 +1072,12 @@ func TestW079RepoInventoryComesFromTheRegistry(t *testing.T) {
 	}
 }
 
-// TestW079NoRestartTeachingNearYamlMentions pins the deletion half of
+// TestNoRestartTeachingNearYamlMentions pins the deletion half of
 // the fresh-read criterion: no doc that mentions the yaml teaches that
 // a daemon restart is needed for an edit to take effect (a line naming
 // both the yaml and a restart must carry a negation). Green before AND
 // after (nothing mentions the yaml at HEAD).
-func TestW079NoRestartTeachingNearYamlMentions(t *testing.T) {
+func TestNoRestartTeachingNearYamlMentions(t *testing.T) {
 	root := v1Root(t)
 	roots := []string{
 		filepath.Join(root, "skills"),
@@ -1158,12 +1158,12 @@ func w079ScanRestartLines(path, text string, restarts, negations []string, hits 
 // Placement invariants.
 // ---------------------------------------------------------------------------
 
-// TestW079PlacementFollowsCliTomlOnly pins the placement
+// TestPlacementFollowsCliTomlOnly pins the placement
 // invariant: a workspace whose yaml names a project the
 // cli.toml mapping routes ELSEWHERE has no effect — the claim lands in
 // the mapped workspace, the yaml is not a placement source. Kept face:
 // green before AND after (placement reads cli.toml only).
-func TestW079PlacementFollowsCliTomlOnly(t *testing.T) {
+func TestPlacementFollowsCliTomlOnly(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "acme-ops")
 	wsX := filepath.Join(t.TempDir(), "wsX") // its yaml claims e2e
@@ -1179,7 +1179,7 @@ func TestW079PlacementFollowsCliTomlOnly(t *testing.T) {
 			{key: wsY, projects: []string{"e2e"}},
 		})
 	// the lane copy carries micro's defaults list (the shipped lanes name no models, polyforge#316)
-	d := w113NewDaemon(t, inst, w113DOptConfig(cfg), w113DOptArgs("--workflows-dir", reviewStepListWorkflowsDir(t)))
+	d := w113NewDaemon(t, inst, w113DOptConfig(cfg), w113DOptArgs("--workflows-dir", strippedWorkflowsDir(t, filepath.Join(v1Root(t), "workflows"))))
 	d.start()
 	defer d.stop()
 

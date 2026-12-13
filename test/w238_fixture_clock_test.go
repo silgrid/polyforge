@@ -17,7 +17,7 @@ import (
 	"testing"
 )
 
-func TestW238E2EFixturesCarryDistinctBases(t *testing.T) {
+func TestEndToEndFixturesCarryDistinctBases(t *testing.T) {
 	// A caller may run the suite under a pinned identity/date (CI, a git
 	// hook, a bisect); the fixture must not let that collapse two fixtures
 	// into one commit.

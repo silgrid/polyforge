@@ -114,14 +114,14 @@ func w224NewWI(t *testing.T, inst *v1Install, goal string, plan func(wi string) 
 // Scenario 3 — The summarize key validates.
 // ---------------------------------------------------------------------------
 
-// TestW224SummarizeKeyValidates pins the model source: a claim under a
+// TestSummarizeKeyValidates pins the model source: a claim under a
 // cli.toml carrying the [summarize] models validates
 // (the WI runs), a WI claimed with no such key has the lane silently off
 // (a marked request makes zero calls, no error in any face), `pf doctor` reports no refusal and no new row for the
 // summarize key, and any other unknown per-step id is stale
 // it refuses nothing, and the doctor's workspace yaml row
 // warns naming it.
-func TestW224SummarizeKeyValidates(t *testing.T) {
+func TestSummarizeKeyValidates(t *testing.T) {
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	w224Summarize(t, d, "pi:e2e-w224-good")

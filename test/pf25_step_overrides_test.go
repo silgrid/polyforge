@@ -27,7 +27,7 @@ package test
 import (
 	"os"
 	"path/filepath"
-	"regexp"
+
 	"strings"
 	"testing"
 	"time"
@@ -86,44 +86,24 @@ func pf25PlainDir(t *testing.T) string {
 	return strippedWorkflowsDir(t, filepath.Join(v1Root(t), "workflows"))
 }
 
-// pf25WorkflowsDir is the stripped micro copy whose merge step STAYS and
-// is declared skippable (the one declaration the skip scenarios need a
-// lane to carry; the shipped micro does not, so the test-local copy
-// does). sync/evidence/publish leave with the other delivery steps, so
-// the lane is fix → review → merge(skippable, wrap_attrs) and a skipped
-// merge makes review the last running step — its round registers the
-// record, exactly the shape the tail-wrap move exists for.
 func pf25WorkflowsDir(t *testing.T) string {
 	t.Helper()
-	step := regexp.MustCompile(`(?m)^  - id: (sync|verification|evidence|publish)\n(?:(?:    [^\n]*)?\n)*`)
-	return copyWorkflowsTrees(t, func(raw []byte) []byte {
-		if !strings.Contains(string(raw), "name: micro") {
-			return raw
-		}
-		out := step.ReplaceAll(raw, nil)
-		out = wrapStepBlock.ReplaceAll(out, nil)
-		out = microFixOutputs.ReplaceAll(out, nil)
-		out = microReviewVerifies.ReplaceAll(out, nil)
-		// merge's on_fail named sync, which left with the other delivery
-		// steps; review (its earlier gate) takes the rewind target
-		out = []byte(strings.Replace(string(out), "    on_fail: { target: sync }\n", "", 1))
-		return []byte(strings.Replace(string(out), "  - id: merge\n",
-			"  - id: merge\n    skippable: true\n", 1))
-	}, filepath.Join(v1Root(t), "workflows"))
+	dir := copyWorkflowsTrees(t, nil, filepath.Join(v1Root(t), "workflows"))
+	writeVehicle(t, dir, 2, false, true)
+	return dir
 }
 
-// pf25Override runs `pf override` asserting the exit code.
 func pf25Override(t *testing.T, d *w113Daemon, inst *v1Install, wantExit int, args ...string) string {
 	t.Helper()
 	return d.pfWant(inst, wantExit, append([]string{"override"}, args...)...)
 }
 
-// TestPF25OverrideChainGovernsDispatchAndRotates: the overlay chain
+// TestOverrideChainGovernsDispatchAndRotates: the overlay chain
 // replaces the step's whole effective list — over the manual list (fix
 // keeps it) and the workspace yaml — its head is the next dispatch's
 // model, and a model-class death rotates along it (AC1, AC2's control:
 // steps without an overlay keep the manual list).
-func TestPF25OverrideChainGovernsDispatchAndRotates(t *testing.T) {
+func TestOverrideChainGovernsDispatchAndRotates(t *testing.T) {
 	inst, d, ws := pf25Setup(t, "steps:\n  e2e:\n    review: { models: [pi:pf25/yaml-r] }\n", pf25PlainDir(t))
 	wi := w113NewWI(t, inst, "e2e", "pf25 override chain governs and rotates",
 		[]map[string]any{
@@ -178,10 +158,10 @@ func TestPF25OverrideChainGovernsDispatchAndRotates(t *testing.T) {
 	}
 }
 
-// TestPF25OverrideSurvivesRewindAndClearRestoresSource: a gate FAIL
+// TestOverrideSurvivesRewindAndClearRestoresSource: a gate FAIL
 // rewinds to fix and the re-dispatched review still runs the overlay
 // chain; the clear restores the source below it (AC3).
-func TestPF25OverrideSurvivesRewindAndClearRestoresSource(t *testing.T) {
+func TestOverrideSurvivesRewindAndClearRestoresSource(t *testing.T) {
 	inst, d, ws := pf25Setup(t, "steps:\n  e2e:\n    review: { models: [pi:pf25/yaml-r] }\n", pf25PlainDir(t))
 	wi := w113NewWI(t, inst, "e2e", "pf25 overlay survives the rewind",
 		[]map[string]any{
@@ -235,11 +215,11 @@ func TestPF25OverrideSurvivesRewindAndClearRestoresSource(t *testing.T) {
 	}
 }
 
-// TestPF25SkipToggleSkipsStepAndRefusesNonSkippable: the skip switch of
+// TestSkipToggleSkipsStepAndRefusesNonSkippable: the skip switch of
 // the skippable tail is accepted while the run goes, the step is never
 // dispatched and records skipped with the event visible in `pf watch`;
 // a non-skippable step's request is refused naming the waive (AC5, AC6).
-func TestPF25SkipToggleSkipsStepAndRefusesNonSkippable(t *testing.T) {
+func TestSkipToggleSkipsStepAndRefusesNonSkippable(t *testing.T) {
 	inst, d, ws := pf25Setup(t, "", pf25WorkflowsDir(t))
 	wi := w113NewWI(t, inst, "e2e", "pf25 skip toggle",
 		[]map[string]any{
@@ -280,12 +260,12 @@ func TestPF25SkipToggleSkipsStepAndRefusesNonSkippable(t *testing.T) {
 	}
 }
 
-// TestPF25OverrideWhileBlockedAppliesAfterResumeClaim: a write while the
+// TestOverrideWhileBlockedAppliesAfterResumeClaim: a write while the
 // work item is PARKED BLOCKED (the owner's change-before-wake window)
 // rides the daemon-local pending record into the next claim's fresh
 // capsule, so the woken step's first dispatch runs it (the owner ruling
 // of 2026-11-14; the sealed scene of the blocked close is not written).
-func TestPF25OverrideWhileBlockedAppliesAfterResumeClaim(t *testing.T) {
+func TestOverrideWhileBlockedAppliesAfterResumeClaim(t *testing.T) {
 	inst, d, ws := pf25Setup(t, "", pf25PlainDir(t))
 	wi := w113NewWI(t, inst, "e2e", "pf25 blocked-window overlay",
 		[]map[string]any{
@@ -329,11 +309,11 @@ func TestPF25OverrideWhileBlockedAppliesAfterResumeClaim(t *testing.T) {
 	}
 }
 
-// TestPF25OverrideWhilePausedAppliesAfterInPlaceResume: a write while the
+// TestOverrideWhilePausedAppliesAfterInPlaceResume: a write while the
 // work item is PAUSED lands in the kept scene and governs the resumed
 // dispatch — including the frozen current step's model chain (the
 // change-before-wake window of the owner ruling of 2026-11-14).
-func TestPF25OverrideWhilePausedAppliesAfterInPlaceResume(t *testing.T) {
+func TestOverrideWhilePausedAppliesAfterInPlaceResume(t *testing.T) {
 	inst, d, ws := pf25Setup(t, "", pf25PlainDir(t))
 	wi := w113NewWI(t, inst, "e2e", "pf25 paused-window overlay",
 		[]map[string]any{

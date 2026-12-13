@@ -67,7 +67,7 @@ func laneAnalysisWI(t *testing.T, inst *v1Install, goal string) string {
 	return item.ID
 }
 
-func TestPF388LaneAnalysisSeesEveryHostsWorkItems(t *testing.T) {
+func TestLaneAnalysisSeesEveryHostsWorkItems(t *testing.T) {
 	inst := newV1Install(t)
 	a := runNotesDaemon(t, inst)
 	a.start()

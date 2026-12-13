@@ -67,7 +67,7 @@ func v4ErrCode(t *testing.T, body string) (code, detail string) {
 	return e.Code, e.Detail
 }
 
-// TestV4AnswerRouteErrorsUseStandardEnvelope (D12): a failing POST
+// TestAnswerRouteErrorsUseStandardEnvelope (D12): a failing POST
 // /jobs/{wi}/answer on a LIVE driver bridge answers the standard
 // top-level {code, detail} DAEMON-* envelope with the right HTTP status
 // for the two arms the daemon unit tests cannot reach with a real
@@ -75,7 +75,7 @@ func v4ErrCode(t *testing.T, body string) (code, detail string) {
 // question id, gone with workflow contract v2 change 19 (400). The
 // not-running (404), no-bridge (409) and relay-refusal arms are pinned
 // by internal/polyforge/daemon/answer_failfast_test.go.
-func TestV4AnswerRouteErrorsUseStandardEnvelope(t *testing.T) {
+func TestAnswerRouteErrorsUseStandardEnvelope(t *testing.T) {
 	inst := newV1Install(t)
 	hold := t.TempDir()
 	wi := inst.newWI(t, "v4 d12: answer route standard error envelope",
@@ -106,7 +106,7 @@ func TestV4AnswerRouteErrorsUseStandardEnvelope(t *testing.T) {
 	}
 }
 
-// TestV4StepAgentDedicatedAgentDirectory (addendum 2): a step process
+// TestStepAgentDedicatedAgentDirectory (addendum 2): a step process
 // spawned by the REAL daemon runs with PI_CODING_AGENT_DIR pointing at
 // an existing directory under the daemon data dir (never under the
 // capsule workspace) that declares no packages, even though the
@@ -114,7 +114,7 @@ func TestV4AnswerRouteErrorsUseStandardEnvelope(t *testing.T) {
 // The runtime unit tests (spawn_test.go, stepagentdir_test.go) pin the
 // env construction and the snapshot; this drive pins the daemon's
 // wiring end to end (flag/config -> start-time sync -> child env).
-func TestV4StepAgentDedicatedAgentDirectory(t *testing.T) {
+func TestStepAgentDedicatedAgentDirectory(t *testing.T) {
 	inst := newV1Install(t)
 	home, err := os.UserHomeDir()
 	if err != nil {

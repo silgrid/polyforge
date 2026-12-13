@@ -1,4 +1,4 @@
-// carries: workflows/_shared/scripts/verify-scope
+// carries: packages/execution/src/tools/plan.ts, packages/execution/src/tools/scope.ts
 
 package test
 
@@ -124,7 +124,7 @@ func w111Placeholder(rel string) string {
 
 // w111HarnessSelection answers the test names the report's harness command
 // selects (nil when it selects none).
-func w111HarnessSelection(t *testing.T, r w403Report) map[string]bool {
+func w111HarnessSelection(t *testing.T, r stepPlan) map[string]bool {
 	t.Helper()
 	prefix, suffix := "E2E_RUN='^(", ")$' sh "+w111Harness
 	var sel map[string]bool
@@ -145,7 +145,7 @@ func w111HarnessSelection(t *testing.T, r w403Report) map[string]bool {
 
 // w111ChangeOne commits a fixture, then one change to rel (a new file when
 // the fixture lacks it), and answers the engine's report.
-func w111ChangeOne(t *testing.T, files map[string]string, rel string, light bool) w403Report {
+func w111ChangeOne(t *testing.T, files map[string]string, rel string, light bool) stepPlan {
 	t.Helper()
 	dir, base := w25e2eFixture(t, files)
 	body, ok := files[rel]
@@ -158,7 +158,7 @@ func w111ChangeOne(t *testing.T, files map[string]string, rel string, light bool
 	if light {
 		args = append([]string{"--light"}, args...)
 	}
-	return w403Run(t, dir, args...)
+	return projectPlan(t, dir, base, planTier(args))
 }
 
 // w111AskFiles is the asks-record fixture: the asks record and its readers
@@ -197,31 +197,31 @@ func w111AskFiles(t *testing.T, sixD []string, dropSixD string) map[string]strin
 	return files
 }
 
-// TestW111GoHarnessAskPathsSelectConsumers (polyforge#272 AC1): a change
+// TestGoHarnessAskPathsSelectConsumers (polyforge#272 AC1): a change
 // confined to the asks record's format or to a path that reads or writes it
 // selects the asks harness suite — v2_6d (the owner's message and its
 // delivery) — on the light tier and on the default tier alike (the paths
 // are the suite's carries declarations; the fixture plants them). The
 // expected names are parsed from the real suite; the real 6d opening block
 // and the real conf are the declarations under test.
-func TestW111GoHarnessAskPathsSelectConsumers(t *testing.T) {
+func TestGoHarnessAskPathsSelectConsumers(t *testing.T) {
 	sixD := w111RealTestNames(t, w111SixDFile)
 	nD := 0
 	for _, n := range sixD {
-		if strings.HasPrefix(n, "TestV26d") {
+		if n == "TestClaudeInterjectionMidTurn" || n == "TestPiInterjectionMidTurn" || n == "TestPiCrashBetweenMessageAndDeliveryReplaysOnce" {
 			nD++
 		}
 	}
 	if len(sixD) != 3 || nD != 3 {
-		t.Fatalf("the asks harness is 3 TestV26d tests in %s; parsed %v", w111SixDFile, sixD)
+		t.Fatalf("the asks harness has three delivery tests in %s; parsed %v", w111SixDFile, sixD)
 	}
 	want := sixD
 	files := w111AskFiles(t, sixD, "")
 
-	mustSelect := func(r w403Report, label string, names []string) {
+	mustSelect := func(r stepPlan, label string, names []string) {
 		t.Helper()
-		if r.Mode != "scoped" {
-			t.Fatalf("%s: the change must stay scoped, got %q (diagnostics %v)", label, r.Mode, r.Diagnostics)
+		if r.full() {
+			t.Fatalf("%s: the change must stay scoped, got %q (diagnostics %v)", label, r.phase(""), r.Diagnostics)
 		}
 		sel := w111HarnessSelection(t, r)
 		for _, n := range names {
@@ -230,7 +230,7 @@ func TestW111GoHarnessAskPathsSelectConsumers(t *testing.T) {
 			}
 		}
 	}
-	mustNotSelect := func(r w403Report, label string, names []string) {
+	mustNotSelect := func(r stepPlan, label string, names []string) {
 		t.Helper()
 		sel := w111HarnessSelection(t, r)
 		for _, n := range names {
@@ -292,7 +292,7 @@ const (
 	w111CapsuleDir = "internal/common/capsule/"
 )
 
-// TestW111GoHarnessCapsuleFormatsSelectConsumers (polyforge#272 AC1): a
+// TestGoHarnessCapsuleFormatsSelectConsumers (polyforge#272 AC1): a
 // change to the step-overrides record, the capsule record or the spawn
 // journal selects, on the light tier, every test of the harness suite that
 // accepts that format (pf25, v1_s27, w159); a new file of the overrides or
@@ -300,7 +300,7 @@ const (
 // harness suite reads (epicchildren, subagents) select none of them. The
 // expected names are parsed from the real suites; their real opening blocks
 // are the declarations under test.
-func TestW111GoHarnessCapsuleFormatsSelectConsumers(t *testing.T) {
+func TestGoHarnessCapsuleFormatsSelectConsumers(t *testing.T) {
 	consumers := map[string][]string{}
 	for _, rel := range []string{w111PF25File, w111V1S27File, w111W159File} {
 		names := w111RealTestNames(t, rel)
@@ -330,8 +330,8 @@ func TestW111GoHarnessCapsuleFormatsSelectConsumers(t *testing.T) {
 	} {
 		rel := w111CapsuleDir + c.change
 		r := w111ChangeOne(t, files, rel, true)
-		if r.Mode != "scoped" {
-			t.Fatalf("light %s: the change must stay scoped, got %q (diagnostics %v)", rel, r.Mode, r.Diagnostics)
+		if r.full() {
+			t.Fatalf("light %s: the change must stay scoped, got %q (diagnostics %v)", rel, r.phase(""), r.Diagnostics)
 		}
 		sel := w111HarnessSelection(t, r)
 		for _, n := range consumers[c.consumer] {

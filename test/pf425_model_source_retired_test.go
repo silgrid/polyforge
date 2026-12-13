@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-func TestPF425CellAddedWithoutModelTableRunsWork(t *testing.T) {
+func TestCellAddedWithoutModelTableRunsWork(t *testing.T) {
 	def := newV1Install(t)
 	alpha := newV1Install(t)
 	plans := t.TempDir()
@@ -52,7 +52,7 @@ func TestPF425CellAddedWithoutModelTableRunsWork(t *testing.T) {
 	}
 }
 
-func TestPF425RetiredModelSourceStartsRunsAndDoctorNamesIt(t *testing.T) {
+func TestRetiredModelSourceStartsRunsAndDoctorNamesIt(t *testing.T) {
 	def := newV1Install(t)
 	alpha := newV1Install(t)
 	plans := t.TempDir()

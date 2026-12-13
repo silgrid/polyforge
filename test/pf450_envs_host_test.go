@@ -168,7 +168,7 @@ func pf450TableDump(t *testing.T, inst *v1Install) string {
 	return b.String()
 }
 
-func TestPF450EnvDeployCredentialStaysInTheDeployProcess(t *testing.T) {
+func TestEnvDeployCredentialStaysInTheDeployProcess(t *testing.T) {
 	remote := pf450Remote(t)
 	inst := newV1InstallRepos(t, []api.ProjectRepo{{Name: "app", URL: remote.url}})
 	d := newV1Daemon(t, inst)
@@ -245,7 +245,7 @@ func pf450Alive(pid int) bool {
 	return syscall.Kill(pid, 0) == nil
 }
 
-func TestPF450EnvDeployKill9MarksInterruptedAndFreesTheLock(t *testing.T) {
+func TestEnvDeployKill9MarksInterruptedAndFreesTheLock(t *testing.T) {
 	remote := pf450Remote(t)
 	inst := newV1InstallRepos(t, []api.ProjectRepo{{Name: "app", URL: remote.url}})
 	d := newV1Daemon(t, inst)

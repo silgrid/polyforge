@@ -316,10 +316,10 @@ type driveEnv struct {
 // bounded wait — never a silent no-op).
 func newDriveEnv() *driveEnv {
 	wi := os.Getenv("PF_WI_ID")
-	entry, ok := spawnJournalSelf(wi)
+	entry, ok := sessionDispatch(wi)
 	spawnN := entry.SpawnN
 	if !ok || spawnN <= 0 {
-		fmt.Fprintln(os.Stderr, "fakepi: PF_WI_ID unset or the spawn journal carries no derivation for this process; parking")
+		fmt.Fprintln(os.Stderr, "fakepi: missing session dispatch identity; parking")
 		return nil
 	}
 	pl, path := loadPlan(wi)

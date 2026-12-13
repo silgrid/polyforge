@@ -34,7 +34,7 @@ func w161InItems(t *testing.T, inst *v1Install, project, id string) bool {
 	return false
 }
 
-func TestW161DependenciesEndToEnd(t *testing.T) {
+func TestDependenciesEndToEnd(t *testing.T) {
 	const project = "w161-deps"
 	inst := w140Setup(t, project)
 	home := t.TempDir()

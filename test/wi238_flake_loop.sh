@@ -119,7 +119,7 @@ mkdir -p "$log_dir"
 run_step_agent() {
   rm -rf "$worktree/test/step-agent"
   ( cd "$worktree" && GOWORK=off go test ./test/ \
-      -run '^(TestV1S18PushBackoffBackpressure|TestV1S20LongRunGoroutines|TestV26bPiResidentSessionTakesLaterMessages)$' -count=1 )
+      -run '^(TestPushOutageKeepsDriverAndCatchesUp|TestLongRunLeakProbe|TestPiStepProcessTornDownAtResult)$' -count=1 )
   code=$?
   if [ "$code" -ne 0 ]; then
     return "$code"
@@ -133,7 +133,7 @@ run_step_agent() {
 
 run_fixture_clock() {
   ( cd "$worktree" && GOWORK=off go test ./test/ \
-      -run '^(TestW238E2EFixturesCarryDistinctBases|TestW111ScopedCommandSelected)$' -count=1 )
+      -run '^(TestEndToEndFixturesCarryDistinctBases|TestScopedCommandSelected)$' -count=1 )
 }
 
 run_case() {

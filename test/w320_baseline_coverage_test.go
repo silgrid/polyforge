@@ -21,7 +21,7 @@ package test
 //	                  moved from v1.9.0 to v1.10.0 (on a host, go1.26.11 through go.mod's
 //	                  toolchain line): the same one advisory, its call sites moved
 //
-// The judge is the gate helper itself (workflows/_shared/scripts/audit-deps), replaying the
+// The judge is the gate helper itself (tools/audit-deps), replaying the
 // recordings through the stub tools, so the rows are judged by exactly the
 // rules the bar applies. The test is date-independent: it replays a copy of
 // the ledger whose every row keeps its own window length (from..expires, so

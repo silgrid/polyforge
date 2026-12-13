@@ -172,7 +172,27 @@ func w111lrReplayMods(t *testing.T, wt, base, root string, paths []string, mods 
 	if root != "" {
 		dir = filepath.Join(wt, filepath.FromSlash(root))
 	}
-	return w111scRun(t, dir, "--light", "--base", base)
+	plan := projectPlan(t, dir, base, "light")
+	_, _, scoped, release := w111Conf(t, dir)
+	r := w111scReport{Mode: "scoped", Diagnostics: plan.Diagnostics}
+	if plan.full() {
+		r.Mode = "full"
+	}
+	for _, c := range plan.Commands {
+		source := "default"
+		for _, decl := range scoped {
+			if c.script() == decl.cmd {
+				source = "conf"
+			}
+		}
+		for _, decl := range release {
+			if c.script() == decl.cmd {
+				source = "conf"
+			}
+		}
+		r.Commands = append(r.Commands, w111scCommand{Name: c.Name, Phase: c.Phase, Cmd: c.script(), Source: source})
+	}
+	return r
 }
 
 // TestLightHistoricalReplay is the corpus's entry: every case selects its

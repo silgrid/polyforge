@@ -29,7 +29,6 @@ package test
 // red.
 
 import (
-	"encoding/json"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -59,24 +58,13 @@ func w530Hits(name, src string, words []string) []string {
 // conf declares, as this tree's engine reports them.
 func w530DeclaredNames(t *testing.T) []string {
 	t.Helper()
-	root := w25e2eRoot(t)
-	out, errOut, code := w25e2eRun(t, root, nil, "--json", "--base", "HEAD")
-	if code != 0 {
-		t.Fatalf("engine --json --base HEAD at the repository root exited %d\n%s", code, errOut)
-	}
-	var rep struct {
-		HostRequires []struct {
-			Name string `json:"name"`
-		} `json:"host_requires"`
-	}
-	if err := json.Unmarshal([]byte(out), &rep); err != nil {
-		t.Fatalf("engine report does not decode: %v\n%s", err, out)
-	}
 	var names []string
-	for _, h := range rep.HostRequires {
-		if strings.TrimSpace(h.Name) != "" {
-			names = append(names, h.Name)
+	for _, v := range declared(t, "host_requires") {
+		parts := strings.SplitN(v, "|", 3)
+		if len(parts) != 3 || parts[0] == "" {
+			t.Fatalf("host requirement: %q", v)
 		}
+		names = append(names, parts[0])
 	}
 	return names
 }
