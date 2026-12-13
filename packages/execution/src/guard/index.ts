@@ -6,6 +6,7 @@ import {
 } from './model.ts';
 import { type GuardBus, Slots } from './slots.ts';
 import { Store } from './store.ts';
+import { Capsule, type CapsuleOptions } from './capsule.ts';
 
 export * from './model.ts';
 export * from './slots.ts';
@@ -23,6 +24,7 @@ export interface GuardOptions {
   /** The hub queue deduplicates by ticket and ledgerSeq, including completed writes. */
   pendingwrites: { enqueue(comment: DecisionComment): Promise<void> };
   landing?: LandingOptions;
+  capsule?: CapsuleOptions;
   crashpoint?(point: Crashpoint, wi: string, kind: LedgerEntry['change']['kind']): void;
 }
 
@@ -48,6 +50,8 @@ export class Guard {
   readonly #runs = new Map<string, Run>();
   readonly #tails = new Map<string, Promise<unknown>>();
   readonly #timers = new Map<string, NodeJS.Timeout>();
+  readonly #sync = new Map<string, NodeJS.Timeout>();
+  readonly #capsules = new Map<string, Capsule>();
 
   constructor(options: GuardOptions) {
     this.#options = options;
@@ -85,9 +89,28 @@ export class Guard {
     return { wi, lane: run.lane.header.lane, status, rework, exhausted: requested > rework, decisions, step, round };
   }
 
+  #capsule(wi: string) {
+    const { root, capsule } = this.#options;
+    if (!capsule) return;
+    if (!this.#capsules.has(wi)) this.#capsules.set(wi, new Capsule(root, wi, capsule,
+      (kind, body) => this.#emit(wi, kind, body)));
+    return this.#capsules.get(wi);
+  }
+
+  checkout(wi: string, signal?: AbortSignal) {
+    return this.#capsule(wi)?.checkout(signal);
+  }
+
   open(wi: string, lane: LaneSnapshot, settings: FrozenSettings): Promise<Run> {
     const change = structuredClone({ kind: 'run.opened' as const, lane, settings });
-    return this.#turn(wi, () => this.#runs.has(wi) ? this.get(wi) : this.#commit(wi, change));
+    return this.#turn(wi, async () => {
+      if (this.#runs.has(wi)) return this.get(wi);
+      if (this.ledger(wi).length) {
+        await this.#replay(wi, true);
+        return this.get(wi);
+      }
+      return this.#commit(wi, change);
+    });
   }
 
   settings<T>(wi: string, update: (run: Run) => { settings: FrozenSettings; result: T }): Promise<T> {
@@ -175,8 +198,28 @@ export class Guard {
     if (run.status !== 'active' || (change.kind === 'tool.done' && change.tool === 'merge')) {
       await this.landing.leave(wi);
     }
-    await this.#progress?.(this.get(wi));
+    await this.#publish(run, run.session ?? prev?.session);
     return this.get(wi);
+  }
+
+  async #publish(run: Run, session?: string, tick = false) {
+    const { wi, status } = run;
+    clearTimeout(this.#sync.get(wi));
+    this.#sync.delete(wi);
+    const active = status === 'active';
+    // The hub refuses Git while paused. Resume attaches the session before the first push.
+    if (active && !tick) await this.#progress?.(this.get(wi));
+    const pushed = await this.#capsule(wi)?.publish(run, session);
+    if (!this.#closed && pushed !== undefined && (active || !pushed)) {
+      const timer = setTimeout(() => {
+        void this.#turn(wi, async () => {
+          if (this.#sync.get(wi) === timer) await this.#publish(run, session, true);
+        }).catch(err => this.#options.capsule?.log(String(err)));
+      }, 5000).unref();
+      this.#sync.set(wi, timer);
+    }
+    // Ending the claim revokes the only credential that can seal the chain.
+    if (!active && pushed !== false) await this.#progress?.(this.get(wi));
   }
 
   #watch(run: Run, ms: number) {
@@ -213,11 +256,16 @@ export class Guard {
     await Promise.allSettled(this.#tails.values());
     for (const timer of this.#timers.values()) clearTimeout(timer);
     for (const timer of this.#retries) clearTimeout(timer);
+    for (const timer of this.#sync.values()) clearTimeout(timer);
+    this.#sync.clear();
     this.#timers.clear();
     this.#retries.clear();
     await Promise.all(this.list().map(async ({ wi, session }) => {
       this.slots.release('job', `${this.#options.hub}/${wi}`);
-      if (session) await this.#options.stop(wi, session);
+      if (session) {
+        await this.#options.stop(wi, session);
+        await this.#capsule(wi)?.publish(this.get(wi), session, true);
+      }
       await this.landing.leave(wi);
     }));
   }
@@ -225,27 +273,30 @@ export class Guard {
   async recover(): Promise<void> {
     await this.landing.recover();
     for (const wi of this.#store.tickets()) {
-      await this.#turn(wi, async () => {
-        let run: Run | undefined;
-        for (const entry of this.ledger(wi)) {
-          const prev = run;
-          run = project(wi, prev, entry);
-          if (prev) this.#comment(prev, entry);
-        }
-        if (!run) return;
-        this.#store.snapshot(run);
-        this.#runs.set(wi, run);
-        await this.#progress?.(this.get(wi));
-        if (run.status !== 'active') return;
-        if (run.session) {
-          await this.#options.stop(wi, run.session);
-          this.#options.crashpoint?.('afterStop', wi, 'step.ended');
-          run = await this.#commit(wi, { kind: 'step.ended', session: run.session, cause: 'station_restart' });
-        } else if (run.tool) {
-          run = await this.#commit(wi, { kind: 'tool.done', tool: run.tool, cause: 'station_restart' });
-        }
-        this.#emit(wi, 'run.recovered', { wi, seq: run.seq });
-      });
+      await this.#turn(wi, () => this.#replay(wi, false));
     }
+  }
+
+  async #replay(wi: string, takeover: boolean) {
+    let run: Run | undefined;
+    for (const entry of this.ledger(wi)) {
+      const prev = run;
+      run = project(wi, prev, entry);
+      if (prev) this.#comment(prev, entry);
+    }
+    if (!run) return;
+    if (!takeover) await this.#capsule(wi)?.clearLocks();
+    this.#store.snapshot(run);
+    this.#runs.set(wi, run);
+    if (run.session) {
+      if (!takeover) await this.#options.stop(wi, run.session);
+      this.#options.crashpoint?.('afterStop', wi, 'step.ended');
+      run = await this.#commit(wi, { kind: 'step.ended', session: run.session, cause: 'station_restart' });
+    } else if (run.tool) {
+      run = await this.#commit(wi, { kind: 'tool.done', tool: run.tool, cause: 'station_restart' });
+    } else if (takeover && run.status === 'needs_owner') {
+      run = await this.#commit(wi, { kind: 'run.resumed' });
+    } else await this.#publish(run);
+    if (run.status === 'active') this.#emit(wi, 'run.recovered', { wi, seq: run.seq });
   }
 }
