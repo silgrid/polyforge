@@ -92,10 +92,7 @@ func TestManualModelsSurviveDaemonRestart(t *testing.T) {
 	wantDispatchModels(t, d2, wi, capDir, "fix=pi:fixture/s12-m1", "fix=pi:fixture/s12-m1", "review=pi:fixture/s12-m1")
 }
 
-// TestManualModelsSurviveReclaim: a blocked WI (capsule lost while the
-// daemon was down) is re-claimed by `pf resume` without any --models; the
-// list comes back from the daemon's own record (manual-models.json in its
-// data dir), never from the capsule chain.
+// Losing the local capsule must not lose the station's private claim settings.
 func TestManualModelsSurviveReclaim(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "s12 reclaim keeps manual models",
@@ -104,34 +101,26 @@ func TestManualModelsSurviveReclaim(t *testing.T) {
 			{"do": "envelope", "id": "review", "outcome": "completed", "ms": 120000},
 			{"do": "envelope", "id": "review", "outcome": "completed"},
 		}, nil)
-	t.Cleanup(func() { killOrphans(wi) })
-
-	d := newV1Daemon(t, inst)
+	d := newSessionDaemon(t, inst)
 	d.start()
-	d.pf(t, "submit", wi, "--models", "pi:s12-r1,pi:s12-r2")
-	waitStepStatus(t, d, wi, "review", "in_progress", 90*time.Second)
-	capA := d.capsuleDir(wi)
-	// The review step_start (in_progress with its dispatch ordinal)
-	// reaches the hub by its own push: crashing before it lands would make
-	// the re-claim re-derive that dispatch and replay its 120s action.
+	capA := submitModelPlan(t, d, wi, "--models", "pi:fixture/s12-r1,pi:fixture/s12-r2")
+	waitModelRun(t, capA, "active", "review", 90*time.Second)
+	// A crash before the review start reaches the hub could replay its long first turn.
 	waitUntil(t, 60*time.Second, "the hub chain never carried capsule.json, the fix step done and the review step_start", func() bool {
-		if !inst.bareHasPath(t, wi, "capsule.json") || !inst.bareHasPath(t, wi, "runtime-state/execution.json") {
+		if !inst.bareHasPath(t, wi, "capsule.json") || !inst.bareHasPath(t, wi, "run.json") || !inst.bareHasPath(t, wi, "handoffs.jsonl") {
 			return false
 		}
-		var x executionView
-		if json.Unmarshal([]byte(inst.bareFileAtMain(t, wi, "runtime-state/execution.json")), &x) != nil {
-			return false
-		}
-		fix, ver := x.Steps["fix"], x.Steps["review"]
-		return fix != nil && fix.Status == "done" &&
-			ver != nil && ver.Status == "in_progress" && ver.Dispatch > 0
+		var run modelRun
+		var fix struct{ Step, Status string }
+		return json.Unmarshal([]byte(inst.bareFileAtMain(t, wi, "run.json")), &run) == nil && run.Status == "active" && run.Step == "review" && run.Session != "" &&
+			json.Unmarshal([]byte(inst.bareFileAtMain(t, wi, "handoffs.jsonl")), &fix) == nil && fix.Step == "fix" && fix.Status == "done"
 	})
 
 	if strings.Contains(inst.bareFileAtMain(t, wi, "capsule.json"), "manual_candidates") {
 		t.Fatal("the published capsule must not carry the manual list")
 	}
-	if raw, err := os.ReadFile(filepath.Join(d.dataDir, "cells", "default", "manual-models.json")); err != nil || !strings.Contains(string(raw), "s12-r1") {
-		t.Fatalf("the daemon-side manual record is missing: %v %s", err, raw)
+	if raw, err := os.ReadFile(filepath.Join(filepath.Dir(capA), ".claims", wi)); err != nil || !strings.Contains(string(raw), "pi:fixture/s12-r1") || !strings.Contains(string(raw), "pi:fixture/s12-r2") {
+		t.Fatalf("missing daemon-side manual record: %v", err)
 	}
 
 	d.crash()
@@ -143,10 +132,8 @@ func TestManualModelsSurviveReclaim(t *testing.T) {
 
 	d2.pf(t, "answer", wi, "--text", "continue")
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)
-	capDir := d2.capsuleDir(wi)
-	for _, step := range []string{"review"} {
-		if got := w079Model(t, capDir, step); got != "s12-r1" {
-			t.Fatalf("step %s model %q after the re-claim, want the manual head s12-r1", step, got)
-		}
+	wantDispatchModels(t, d2, wi, capA, "fix=pi:fixture/s12-r1", "review=pi:fixture/s12-r1", "review=pi:fixture/s12-r1")
+	if step := d2.watch(t, wi).Execution.Steps["review"]; step.Status != "done" {
+		t.Fatalf("reclaimed review: %+v", step)
 	}
 }
