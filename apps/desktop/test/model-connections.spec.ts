@@ -17,6 +17,7 @@ import {
 import { createSettingsService } from '../../station/src/settings/settings-service.ts';
 import { createHarnesses } from '@polyforge/session';
 import { offlinePf } from '@polyforge/contract/host';
+import { withHubConfig } from '../../station/src/assemble.ts';
 
 const route = '/api/settings/connections';
 const probeRoute = '/api/settings/connections/models';
@@ -71,7 +72,7 @@ async function withFixture(run: (fx: Fixture) => Promise<void>) {
     // Created once the server listens: the gateway is on the fixture's own loopback origin.
     let connections: ReturnType<typeof createModelConnections> | undefined;
     // No engine and no Pi probe: the settings read only projects auth.json, like a workstation without a running engine.
-    const settings = createSettingsService({ pf: offlinePf(), cwd: root, selectPi: () => undefined });
+    const settings = createSettingsService({ pf: withHubConfig(offlinePf()), cwd: root, selectPi: () => undefined });
     const frontend = vite = await createVite({ configFile: false, esbuild: { jsx: 'automatic' }, server: { middlewareMode: true, ws: false, watch: null } });
     server = createServer(async (req, res) => {
       const path = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
