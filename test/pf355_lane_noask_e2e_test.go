@@ -13,14 +13,28 @@ import (
 const pf355AskRefusal = `step: unknown subcommand "ask"`
 
 func TestStepAskIsNotACommand(t *testing.T) {
-	inst, _ := newV1InstallTaskRepo(t)
-	d := newV1Daemon(t, inst)
-	d.start()
-	out, errb, code := w426Pf(t, inst, d, "step", "ask", "which wording?")
-	if code == 0 || !strings.Contains(out+errb, pf355AskRefusal) {
-		t.Fatalf("step ask: %d %s %s", code, out, errb)
+	inst := newV1Install(t)
+	d := newSessionDaemon(t, inst)
+	const ask = `pf step ask 'which wording?'`
+	wi := inst.newWI(t, "try the retired question command from a live step", []map[string]any{
+		{"do": "envelope", "id": "fix", "run": []string{ask}},
+		{"do": "envelope", "id": "review"},
+	}, nil)
+	dir := submitSessionPlan(t, d, wi)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
+	for _, row := range fakeJournal(t, dir) {
+		if row["type"] == "run" && row["cmd"] == ask {
+			code, ok := row["exit_code"].(float64)
+			out, _ := row["output"].(string)
+			if !ok || code == 0 || !strings.Contains(out, pf355AskRefusal) {
+				t.Fatalf("step ask: %v %s", row["exit_code"], out)
+			}
+			return
+		}
 	}
+	t.Fatal("fix never ran step ask")
 }
+
 func w374Ledger(t *testing.T, capDir string) []stepcall.Line {
 	t.Helper()
 	lines, err := stepcall.Read(capDir)
