@@ -1,4 +1,4 @@
-// carries: packages/files/src/preview.ts packages/files/src/preview-frame.ts apps/station/src/station.ts packages/identity/src/origins.ts packages/identity/src/auth.ts packages/settings/src/config.ts
+// carries: apps/station/src/faces/files.ts packages/files/src/preview.ts packages/files/src/preview-frame.ts apps/station/src/station.ts packages/identity/src/origins.ts packages/identity/src/auth.ts packages/settings/src/config.ts
 // The preview origin: the host's own name on a port of its own (PF_STATION_PREVIEW_ORIGIN; a native station's
 // loopback address's next port), reached through the same ingress and told apart by its Host. It answers
 // /preview/ and the 网页 tab's frame page and nothing else, behind the login of the host origin it belongs to, so a dev
@@ -16,12 +16,13 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
-import type { Adapter } from '../../session/src/adapters/types.ts';
-import { readConfig } from '../../settings/src/config.ts';
-import { createOrigins } from '../../identity/index.ts';
-import { createStation } from '../../../apps/station/src/station.ts';
-import { later, stop } from '../../../apps/station/test/fixtures/teardown.ts';
-import { openWebSocket } from './preview-ws.ts';
+import type { Adapter } from '@polyforge/session/service';
+import { readConfig } from '@polyforge/settings/service';
+import { createOrigins } from '../../../../packages/identity/index.ts';
+import { createStation } from '../../src/station.ts';
+import { later, stop } from '../fixtures/teardown.ts';
+import { listener, useTable } from './files-listeners.ts';
+import { openWebSocket } from './files-preview-ws.ts';
 
 const T = { timeout: 30_000 };
 const password = 'preview-origin-fixture';
@@ -57,7 +58,7 @@ async function upstream(t: TestContext, cwd: string) {
   const child = spawn(process.execPath, [upstreamScript], { cwd, env: { PATH: process.env.PATH ?? '/usr/bin:/bin' }, stdio: ['ignore', 'pipe', 'pipe'] });
   later(t, () => stop(child));
   let said = '';
-  return new Promise<number>((resolve, reject) => {
+  const port = await new Promise<number>((resolve, reject) => {
     child.stdout.on('data', chunk => {
       said += chunk;
       const match = /listening (\d+)/.exec(said);
@@ -65,6 +66,8 @@ async function upstream(t: TestContext, cwd: string) {
     });
     child.once('exit', code => reject(new Error(`the upstream exited ${code}: ${said}`)));
   });
+  await listener(port, cwd, [upstreamScript]);
+  return port;
 }
 
 async function station(t: TestContext, env: Record<string, string> = { PF_STATION_PREVIEW_ORIGIN: preview }) {
@@ -77,6 +80,7 @@ async function station(t: TestContext, env: Record<string, string> = { PF_STATIO
   await writeFile(join(web, 'index.html'), '<!doctype html><title>page</title>');
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: primary, PF_STATION_PORT: '30142',
     PF_STATION_STATE: join(root, 'state'), PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf'), PF_STATION_WEB: web, ...env });
+  useTable(root, t);
   const served = createStation(config, { pi: adapter, claude: adapter });
   served.server.listen(0, '127.0.0.1');
   later(t, () => served.close());

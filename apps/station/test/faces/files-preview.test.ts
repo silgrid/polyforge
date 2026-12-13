@@ -1,12 +1,12 @@
-// carries: packages/files/src/preview.ts apps/station/src/station.ts packages/session/src/adapters/session-rules.ts
-// The preview forwarding (polyforge#286 dev.31 PREVIEW): `/preview/<port>/…` of the station to a dev server inside the
+// carries: apps/station/src/faces/files.ts packages/files/src/preview.ts apps/station/src/station.ts packages/session/src/adapters/session-rules.ts
+// The preview forwarding: `/preview/<port>/…` of the station to a dev server inside the
 // host, behind the host login. The station runs in this process; the dev server is a process of its own
 // (preview-upstream.mjs), since the station never forwards to a port its own process listens on.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import type { IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -15,13 +15,15 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import type { Adapter } from '../../session/src/adapters/types.ts';
-import { SESSION_RULES } from '../../session/src/adapters/session-rules.ts';
-import { readConfig } from '../../settings/src/config.ts';
-import { createPreview, parseListeners } from '../src/preview.ts';
-import { createStation } from '../../../apps/station/src/station.ts';
-import { later, stop } from '../../../apps/station/test/fixtures/teardown.ts';
-import { openWebSocket } from './preview-ws.ts';
+import type { Adapter } from '@polyforge/session/service';
+import { createPiAdapter } from '@polyforge/session/service';
+import { readConfig } from '@polyforge/settings/service';
+import { parseListeners } from '@polyforge/files';
+import { createPreview } from '../../src/faces/files.ts';
+import { createStation } from '../../src/station.ts';
+import { later, stop } from '../fixtures/teardown.ts';
+import { listener, useTable } from './files-listeners.ts';
+import { openWebSocket } from './files-preview-ws.ts';
 
 const T = { timeout: 30_000 };
 const password = 'preview-fixture';
@@ -64,6 +66,7 @@ async function upstream(t: TestContext, cwd: string, address = '127.0.0.1') {
     });
     child.once('exit', code => reject(new Error(`the upstream exited ${code}: ${said}`)));
   });
+  await listener(port, cwd, [upstreamScript, address], address);
   return { port, child };
 }
 
@@ -83,11 +86,13 @@ async function station(t: TestContext) {
   await mkdir(workspace);
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: primary, PF_STATION_PORT: '30142',
     PF_STATION_STATE: join(root, 'state'), PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf') });
+  useTable(root, t);
   const served = createStation(config, { pi: adapter, claude: adapter });
   served.server.listen(0, '127.0.0.1');
   later(t, () => served.close());
   await once(served.server, 'listening');
   const { port } = served.server.address() as AddressInfo;
+  await listener(port);
   const login = await send(port, 'POST', '/api/web-auth', { host, 'content-type': 'application/json' }, JSON.stringify({ password }));
   assert.equal(login.status, 200, login.text);
   const cookie = String(login.headers['set-cookie']).split(';', 1)[0];
@@ -96,7 +101,20 @@ async function station(t: TestContext) {
 
 const pairs = (raw: string[]) => Array.from({ length: raw.length / 2 }, (_, i) => [raw[2 * i].toLowerCase(), raw[2 * i + 1]] as const);
 
-test('the session rules tell an interactive session to serve a preview under /preview/<port>/ and to give that path', T, () => {
+test('the session rules tell an interactive session to serve a preview under /preview/<port>/ and to give that path', T, async t => {
+  const cwd = await mkdtemp(join(tmpdir(), 'preview-prompt-'));
+  later(t, () => rm(cwd, { recursive: true, force: true, maxRetries: 5 }));
+  const binary = join(cwd, 'pi.mjs');
+  const log = join(cwd, 'args');
+  await copyFile(new URL('../../../../packages/session/src/adapters/fixtures/pi.mjs', import.meta.url), binary);
+  await chmod(binary, 0o700);
+  const adapter = createPiAdapter(() => binary, undefined, undefined, () => ({ PF_STATION_PI_FIXTURE_ARGS: log }));
+  const exited = Promise.withResolvers<Error | undefined>();
+  const runtime = await adapter.start({ id: randomUUID(), cwd, stateDir: cwd, access: undefined, onEvent() {}, onExit: exited.resolve });
+  runtime.close();
+  assert.equal(await exited.promise, undefined);
+  const { args } = JSON.parse((await readFile(log, 'utf8')).trim());
+  const SESSION_RULES = args[args.indexOf('--append-system-prompt') + 1];
   assert.match(SESSION_RULES, /\n2\. When you start a web server in this host/);
   assert.match(SESSION_RULES, /base\s+path \/preview\/<port>\//);
   assert.match(SESSION_RULES, /--base \/preview\/<port>\//);
@@ -151,7 +169,7 @@ test('the rules: a port nobody listens on, a privileged one, the host\'s own, an
   await symlink('socket:[920]', join(proc, '456', 'fd', '3'));
   await writeFile(join(proc, '456', 'cmdline'), ['python3', '-m', 'http.server', '5176', ''].join('\0'));
   await symlink('/srv/elsewhere/a/very/long/path/that/goes/on/and/on/to/reach/the/limit/of/sixty/characters', join(proc, '456', 'cwd'));
-  // Who started each (PORTS, polyforge#308): the session or terminal marker the station puts in its children's environment,
+  // Who started each: the session or terminal marker the station puts in its children's environment,
   // or a step's work item; nothing else of the environment is kept.
   await writeFile(join(proc, '123', 'environ'), ['HOME=/home/u', 'PF_STATION_SESSION=sess_1', 'SECRET=never', ''].join('\0'));
   await writeFile(join(proc, '456', 'environ'), ['PF_STATION_SESSION=terminal', ''].join('\0'));

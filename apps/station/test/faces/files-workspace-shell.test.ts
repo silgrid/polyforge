@@ -1,4 +1,4 @@
-// carries: packages/files/src/workspace-shell.ts
+// carries: apps/station/src/faces/files.ts packages/files/src/workspace-shell.ts
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
@@ -7,9 +7,10 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { StringDecoder } from 'node:string_decoder';
-import { fixturePassword, serveWorkspaceShellFixture } from '../../../apps/station/test/fixtures/workspace-shell.ts';
-import { maxStreamTerminals } from '../../../apps/station/src/event-stream.ts';
-import { detachedGraceMs, maxWorkspaceShells, terminalLifetimeMs, WorkspaceShell } from '../src/workspace-shell.ts';
+import { fixturePassword, serveWorkspaceShellFixture } from '../fixtures/workspace-shell.ts';
+import { maxStreamTerminals } from '../../src/event-stream.ts';
+import { detachedGraceMs, maxWorkspaceShells, terminalLifetimeMs } from '@polyforge/files';
+import { WorkspaceShell } from '../../src/faces/files.ts';
 
 const skip = process.platform !== 'linux' || !existsSync('/usr/bin/python3') || !existsSync('/bin/bash');
 const options = { skip, timeout: 14_000 };
@@ -232,11 +233,11 @@ test('without its workspace root a terminal outside a session is refused (503) a
   }, throttle() {}, end() {} };
   await rm(workspace, { recursive: true });
   assert.throws(() => shells.open(sink, 'owner', undefined, start),
-    (error: Error & { status?: number }) => error.status === 503 && error.message === '工作空间根目录不可用，终端未启动。');
+    (error: Error & { httpStatus: number; detail: string }) => error.httpStatus === 503 && error.detail === '工作空间根目录不可用，终端未启动。');
   // A symlink in its place is no root either.
   await mkdir(join(root, 'elsewhere'));
   await symlink(join(root, 'elsewhere'), workspace);
-  assert.throws(() => shells.open(sink, 'owner', undefined, start), (error: Error & { status?: number }) => error.status === 503);
+  assert.throws(() => shells.open(sink, 'owner', undefined, start), (error: Error & { httpStatus: number; detail: string }) => error.httpStatus === 503);
   assert.equal(shells.running, 0);
   await rm(workspace);
   await mkdir(workspace);
@@ -424,7 +425,7 @@ test('closing the channel stops the terminal and its jobs; the channel is gone',
   assert.equal((await terminal.stream.shell(f.opening())).status, 200);
 });
 
-test('a detached terminal is kept 30 minutes for a page to attach it again (owner Q2, dev.30), on the desktop as on a phone', () => {
+test('a detached terminal is kept 30 minutes for a page to attach it again, on the desktop as on a phone', () => {
   assert.equal(detachedGraceMs, 30 * 60 * 1000);
 });
 
@@ -578,7 +579,7 @@ test('a detached terminal is reaped when no page attached it in time; its replay
   assert.ok(existsSync(`/proc/${pid}`));
   await until(() => shells.running === 0, 'reaped');
   assert.equal(await gone(pid), true);
-  assert.throws(() => shells.attach(sink().sink, 'owner', id, 0), (error: Error & { status?: number }) => error.status === 404);
+  assert.throws(() => shells.attach(sink().sink, 'owner', id, 0), (error: Error & { httpStatus: number; detail: string }) => error.httpStatus === 404);
 });
 
 /** A WorkspaceShell of its own, `limits` as given, and a page channel that takes every event at once. */
@@ -611,7 +612,7 @@ async function directShells(t: TestContext, limits: ConstructorParameters<typeof
   return { shells, sink, events, until, bytes: () => bytes, tail: () => tail };
 }
 
-test('a terminal\'s output has no total cap (owner ruling): a long build that prints more than 8 MiB keeps running', options, async t => {
+test('a terminal\'s output has no total cap: a long build that prints more than 8 MiB keeps running', options, async t => {
   const d = await directShells(t, {});
   const id = d.shells.open(d.sink, 'owner', undefined, start);
   d.shells.write(id, 'owner', { type: 'input', data: "head -c 9000000 /dev/zero | tr '\\0' x; printf '\\nDONE_%s\\n' OK\r" });
@@ -621,7 +622,7 @@ test('a terminal\'s output has no total cap (owner ruling): a long build that pr
   assert.deepEqual(d.events.filter(event => event.type === 'exit'), []);
 });
 
-test('a terminal runs for at most 12 hours (owner ruling), then ends with reason timeout', options, async t => {
+test('a terminal runs for at most 12 hours, then ends with reason timeout', options, async t => {
   assert.equal(terminalLifetimeMs, 12 * 60 * 60 * 1000);
   const d = await directShells(t, { lifetimeMs: 300 });
   d.shells.open(d.sink, 'owner', undefined, start);

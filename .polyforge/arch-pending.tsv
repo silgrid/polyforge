@@ -1,13 +1,3 @@
-cycle	files	packages/files/src/files.ts	session	packages/session/src/adapters/types.ts
-cycle	files	packages/files/src/images.ts	session	packages/session/src/adapters/types.ts
-cycle	files	packages/files/test/file-download.test.ts	session	packages/session/src/adapters/types.ts
-cycle	files	packages/files/test/file-edit.test.ts	session	packages/session/src/adapters/types.ts
-cycle	files	packages/files/test/file-entry.test.ts	session	packages/session/src/adapters/types.ts
-cycle	files	packages/files/test/file-search.test.ts	session	packages/session/src/adapters/types.ts
-cycle	files	packages/files/test/preview-origin.test.ts	session	packages/session/src/adapters/types.ts
-cycle	files	packages/files/test/preview.test.ts	session	packages/session/src/adapters/session-rules.ts
-cycle	files	packages/files/test/preview.test.ts	session	packages/session/src/adapters/types.ts
-cycle	files	packages/files/test/www.test.ts	session	packages/session/src/adapters/types.ts
 cycle	hub	packages/hub/src/cells.ts	workspace	packages/workspace/src/data-scope.ts
 cycle	hub	packages/hub/src/cells/registry.ts	workspace	packages/workspace/src/layout/index.ts
 cycle	hub	packages/hub/src/config/liveconfig.ts	workspace	packages/workspace/src/config/mapping.ts
@@ -18,9 +8,6 @@ cycle	hub	packages/hub/src/users.ts	workspace	packages/workspace/src/data-scope.
 cycle	hub	packages/hub/src/users.ts	workspace	packages/workspace/src/workspace-index.ts
 cycle	hub	packages/hub/test/cells/machine.test.ts	workspace	packages/workspace/src/layout/index.ts
 cycle	hub	packages/hub/test/host-aihub.test.ts	workspace	packages/workspace/src/workspaces.ts
-cycle	session	packages/session/src/adapters/claude.ts	files	packages/files/src/preview.ts
-cycle	session	packages/session/src/adapters/pi.ts	files	packages/files/src/preview.ts
-cycle	session	packages/session/src/store.ts	files	packages/files/src/images.ts
 cycle	workflow	packages/pf-core/src/workflow/load.ts	workitem	packages/workitem/src/workflow/candidate.ts
 cycle	workflow	packages/pf-core/src/workflow/registry.ts	workitem	packages/workitem/src/workflow/candidate.ts
 cycle	workflow	packages/pf-core/test/workflow-funcs.test.ts	workitem	packages/workitem/src/workflow/candidate.ts
@@ -311,29 +298,6 @@ deep	packages/execution/test/step/stepenv.test.ts	packages/session/src/spawn/ind
 deep	packages/execution/test/step/w346-stamps.test.ts	packages/pf-engine/src/stepcall/index.ts
 deep	packages/execution/test/workflow-envdecl.test.ts	packages/contract/scripts/gen-contract.ts
 deep	packages/execution/test/workflow-releasegate.test.ts	packages/contract/scripts/gen-contract.ts
-deep	packages/files/src/files.ts	packages/session/src/adapters/types.ts
-deep	packages/files/src/files.ts	packages/settings/src/config.ts
-deep	packages/files/src/images.ts	packages/session/src/adapters/types.ts
-deep	packages/files/src/preview.ts	packages/settings/src/config.ts
-deep	packages/files/src/uploads.ts	packages/settings/src/config.ts
-deep	packages/files/src/workspace-shell.ts	packages/host/src/user-bin.ts
-deep	packages/files/src/workspace-shell.ts	packages/settings/src/config.ts
-deep	packages/files/src/www.ts	packages/settings/src/config.ts
-deep	packages/files/test/file-download.test.ts	packages/session/src/adapters/types.ts
-deep	packages/files/test/file-download.test.ts	packages/settings/src/config.ts
-deep	packages/files/test/file-edit.test.ts	packages/session/src/adapters/types.ts
-deep	packages/files/test/file-edit.test.ts	packages/settings/src/config.ts
-deep	packages/files/test/file-entry.test.ts	packages/session/src/adapters/types.ts
-deep	packages/files/test/file-entry.test.ts	packages/settings/src/config.ts
-deep	packages/files/test/file-search.test.ts	packages/session/src/adapters/types.ts
-deep	packages/files/test/file-search.test.ts	packages/settings/src/config.ts
-deep	packages/files/test/preview-origin.test.ts	packages/session/src/adapters/types.ts
-deep	packages/files/test/preview-origin.test.ts	packages/settings/src/config.ts
-deep	packages/files/test/preview.test.ts	packages/session/src/adapters/session-rules.ts
-deep	packages/files/test/preview.test.ts	packages/session/src/adapters/types.ts
-deep	packages/files/test/preview.test.ts	packages/settings/src/config.ts
-deep	packages/files/test/www.test.ts	packages/session/src/adapters/types.ts
-deep	packages/files/test/www.test.ts	packages/settings/src/config.ts
 deep	packages/host/src/release/index.ts	packages/execution/src/workflow/releasegate.ts
 deep	packages/host/src/verbs/doctor/capsulegc.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/host/src/verbs/doctor/commandpath.ts	packages/pf-core/src/gostd/index.ts
@@ -847,11 +811,9 @@ deep	packages/pf-station/test/watch/watchsnap.test.ts	packages/pf-engine/src/run
 deep	packages/pf-station/test/watch/watchsnap.test.ts	packages/pf-engine/src/seams/index.ts
 deep	packages/pf-station/test/watch/watchsnap.test.ts	packages/session/src/observe/index.ts
 deep	packages/session/src/adapters/claude.test.ts	packages/contract/src/wire/client/wire.ts
-deep	packages/session/src/adapters/claude.ts	packages/files/src/preview.ts
 deep	packages/session/src/adapters/claude.ts	packages/host/src/user-bin.ts
 deep	packages/session/src/adapters/pi.native.test.ts	packages/contract/src/wire/client/wire.ts
 deep	packages/session/src/adapters/pi.test.ts	packages/contract/src/wire/client/wire.ts
-deep	packages/session/src/adapters/pi.ts	packages/files/src/preview.ts
 deep	packages/session/src/adapters/pi.ts	packages/host/src/user-bin.ts
 deep	packages/session/src/adapters/pi.ts	packages/settings/src/settings-service.ts
 deep	packages/session/src/harness/harness.ts	packages/workitem/src/workflow/candidate.ts
@@ -891,7 +853,6 @@ deep	packages/session/src/sessionjsonl/goio.ts	packages/pf-core/src/gostd/index.
 deep	packages/session/src/sessionjsonl/sessionjsonl.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/session/src/sessionjsonl/timeline.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/session/src/spawn/spawn.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/session/src/store.ts	packages/files/src/images.ts
 deep	packages/session/src/subagent-types.ts	packages/settings/src/claude-subagent-settings.ts
 deep	packages/session/src/supervise/rules.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/session/src/supervise/tracker.ts	packages/pf-core/src/gostd/index.ts
@@ -1250,50 +1211,6 @@ edge	execution	packages/pf-station/test/engine/step-path.test.ts	apps	apps/stati
 edge	execution	packages/pf-station/test/jobs/fakes.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/pf-station/test/watch/fixtures.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/pf-station/test/watch/progresslookup.test.ts	apps	apps/station/src/engine/station.ts
-edge	files	packages/files/src/files.ts	apps	apps/station/src/http.ts
-edge	files	packages/files/src/files.ts	session	packages/session/src/adapters/types.ts
-edge	files	packages/files/src/files.ts	settings	packages/settings/src/config.ts
-edge	files	packages/files/src/images.ts	apps	apps/station/src/http.ts
-edge	files	packages/files/src/images.ts	session	packages/session/src/adapters/types.ts
-edge	files	packages/files/src/preview-frame.ts	apps	apps/station/src/http.ts
-edge	files	packages/files/src/preview.ts	apps	apps/station/src/http.ts
-edge	files	packages/files/src/preview.ts	settings	packages/settings/src/config.ts
-edge	files	packages/files/src/uploads.ts	apps	apps/station/src/http.ts
-edge	files	packages/files/src/uploads.ts	settings	packages/settings/src/config.ts
-edge	files	packages/files/src/workspace-shell.ts	apps	apps/station/src/compile-cache.ts
-edge	files	packages/files/src/workspace-shell.ts	apps	apps/station/src/http.ts
-edge	files	packages/files/src/workspace-shell.ts	host	packages/host/src/user-bin.ts
-edge	files	packages/files/src/workspace-shell.ts	settings	packages/settings/src/config.ts
-edge	files	packages/files/src/www.ts	settings	packages/settings/src/config.ts
-edge	files	packages/files/test/file-download.test.ts	apps	apps/station/src/station.ts
-edge	files	packages/files/test/file-download.test.ts	session	packages/session/src/adapters/types.ts
-edge	files	packages/files/test/file-download.test.ts	settings	packages/settings/src/config.ts
-edge	files	packages/files/test/file-edit.test.ts	apps	apps/station/src/station.ts
-edge	files	packages/files/test/file-edit.test.ts	session	packages/session/src/adapters/types.ts
-edge	files	packages/files/test/file-edit.test.ts	settings	packages/settings/src/config.ts
-edge	files	packages/files/test/file-entry.test.ts	apps	apps/station/src/station.ts
-edge	files	packages/files/test/file-entry.test.ts	session	packages/session/src/adapters/types.ts
-edge	files	packages/files/test/file-entry.test.ts	settings	packages/settings/src/config.ts
-edge	files	packages/files/test/file-search.test.ts	apps	apps/station/src/station.ts
-edge	files	packages/files/test/file-search.test.ts	session	packages/session/src/adapters/types.ts
-edge	files	packages/files/test/file-search.test.ts	settings	packages/settings/src/config.ts
-edge	files	packages/files/test/preview-origin.test.ts	apps	apps/station/src/station.ts
-edge	files	packages/files/test/preview-origin.test.ts	apps	apps/station/test/fixtures/teardown.ts
-edge	files	packages/files/test/preview-origin.test.ts	session	packages/session/src/adapters/types.ts
-edge	files	packages/files/test/preview-origin.test.ts	settings	packages/settings/src/config.ts
-edge	files	packages/files/test/preview-station.test.ts	apps	apps/station/test/fixtures/teardown.ts
-edge	files	packages/files/test/preview.test.ts	apps	apps/station/src/station.ts
-edge	files	packages/files/test/preview.test.ts	apps	apps/station/test/fixtures/teardown.ts
-edge	files	packages/files/test/preview.test.ts	session	packages/session/src/adapters/session-rules.ts
-edge	files	packages/files/test/preview.test.ts	session	packages/session/src/adapters/types.ts
-edge	files	packages/files/test/preview.test.ts	settings	packages/settings/src/config.ts
-edge	files	packages/files/test/uploads.test.ts	apps	apps/station/src/http.ts
-edge	files	packages/files/test/workspace-shell.test.ts	apps	apps/station/src/event-stream.ts
-edge	files	packages/files/test/workspace-shell.test.ts	apps	apps/station/test/fixtures/workspace-shell.ts
-edge	files	packages/files/test/www.test.ts	apps	apps/station/src/station.ts
-edge	files	packages/files/test/www.test.ts	apps	apps/station/test/fixtures/teardown.ts
-edge	files	packages/files/test/www.test.ts	session	packages/session/src/adapters/types.ts
-edge	files	packages/files/test/www.test.ts	settings	packages/settings/src/config.ts
 edge	host	packages/host/src/release/index.ts	execution	packages/execution/src/workflow/releasegate.ts
 edge	host	packages/host/src/verbs/doctor/capsulegc.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	host	packages/host/src/verbs/doctor/commandpath.ts	gostd	packages/pf-core/src/gostd/index.ts
@@ -1507,7 +1424,6 @@ edge	session	packages/session/src/adapters/claude-fork.ts	apps	apps/station/src/
 edge	session	packages/session/src/adapters/claude-options.ts	apps	apps/station/src/http.ts
 edge	session	packages/session/src/adapters/claude.ts	apps	apps/station/src/compile-cache.ts
 edge	session	packages/session/src/adapters/claude.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/src/adapters/claude.ts	files	packages/files/src/preview.ts
 edge	session	packages/session/src/adapters/claude.ts	host	packages/host/src/user-bin.ts
 edge	session	packages/session/src/adapters/pi-fork.ts	apps	apps/station/src/http.ts
 edge	session	packages/session/src/adapters/pi-options.ts	apps	apps/station/src/http.ts
@@ -1515,7 +1431,6 @@ edge	session	packages/session/src/adapters/pi.test.ts	apps	apps/station/src/stat
 edge	session	packages/session/src/adapters/pi.test.ts	apps	apps/station/test/fixtures/teardown.ts
 edge	session	packages/session/src/adapters/pi.ts	apps	apps/station/src/compile-cache.ts
 edge	session	packages/session/src/adapters/pi.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/src/adapters/pi.ts	files	packages/files/src/preview.ts
 edge	session	packages/session/src/adapters/pi.ts	host	packages/host/src/user-bin.ts
 edge	session	packages/session/src/claude-account.ts	apps	apps/station/src/http.ts
 edge	session	packages/session/src/claude-background.ts	apps	apps/station/src/http.ts
@@ -1571,7 +1486,6 @@ edge	session	packages/session/src/sessionjsonl/sessionjsonl.ts	gostd	packages/pf
 edge	session	packages/session/src/sessionjsonl/timeline.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	session	packages/session/src/spawn/spawn.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	session	packages/session/src/store.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/src/store.ts	files	packages/files/src/images.ts
 edge	session	packages/session/src/subagent-types.ts	apps	apps/station/src/http.ts
 edge	session	packages/session/src/supervise/rules.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	session	packages/session/src/supervise/tracker.ts	gostd	packages/pf-core/src/gostd/index.ts
@@ -1897,20 +1811,6 @@ edge	workspace	packages/workspace/test/workspaces.test.ts	apps	apps/station/src/
 edge	workspace	packages/workspace/test/workspaces.test.ts	apps	apps/station/test/station-fake.ts
 http	packages/execution/test/gitops/gitops.test.ts	node:http
 http	packages/execution/test/gitops/taskref.test.ts	node:http
-http	packages/files/src/files.ts	node:http
-http	packages/files/src/preview-frame.ts	node:http
-http	packages/files/src/preview.ts	node:http
-http	packages/files/src/www.ts	node:http
-http	packages/files/test/file-download.test.ts	node:http
-http	packages/files/test/file-edit.test.ts	node:http
-http	packages/files/test/file-entry.test.ts	node:http
-http	packages/files/test/file-search.test.ts	node:http
-http	packages/files/test/preview-origin.test.ts	node:http
-http	packages/files/test/preview-station.test.ts	node:http
-http	packages/files/test/preview-upstream.mjs	node:http
-http	packages/files/test/preview-ws.ts	node:http
-http	packages/files/test/preview.test.ts	node:http
-http	packages/files/test/www.test.ts	node:http
 http	packages/host/test/verbs-doctor/helpers.ts	node:http
 http	packages/hub/src/aihub/client.ts	node:http
 http	packages/hub/src/aihub/client.ts	node:https

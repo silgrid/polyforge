@@ -18,7 +18,7 @@ import {
 } from '../../../packages/settings/index.ts';
 import {
   readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, workspacePlaceId, type WorkspacePlace, maxSessionCommandBytes, readImages,
-  createPreview, hostPorts, isPreviewTarget, rawReply, serveFrame, createWww, isFilesPath, WorkspaceShell,
+  hostPorts, isPreviewTarget, isFilesPath,
   maxUploadBytes, storeUpload,
 } from '../../../packages/files/src/index.ts';
 import { sessionImageRoute } from '../../../packages/session/src/history-images.ts';
@@ -51,7 +51,7 @@ import { offlinePf, pfEnv } from '@polyforge/contract/host';
 
 import { accounts } from './faces/accounts.ts';
 import { host as hostPages } from './faces/host.ts';
-import { files } from './faces/files.ts';
+import { files, createPreview, rawReply, serveFrame, createWww, WorkspaceShell } from './faces/files.ts';
 import { items } from './faces/items.ts';
 import { mountedPages, pageFailure, pageKey, pageRows, selectPage } from './faces/http.ts';
 import type { scenario } from './faces/scenario.ts';
