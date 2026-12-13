@@ -203,14 +203,19 @@ func serveRPC() {
 			continue
 		}
 		switch cmd.Type {
+		case "get_available_thinking_levels":
+			levels := []string{"off", "minimal", "low", "medium", "high", "xhigh"}
+			emitRecord(map[string]any{"type": "response", "command": cmd.Type, "success": true, "id": cmd.ID, "data": map[string]any{"levels": levels}})
 		case "get_session_stats":
 			emitRecord(map[string]any{"type": "response", "command": cmd.Type, "success": true, "id": cmd.ID, "data": map[string]any{}})
 		case "get_state", "set_model", "set_thinking_level":
 			switch cmd.Type {
 			case "set_model":
 				state["model"] = map[string]string{"provider": cmd.Provider, "id": cmd.ModelID}
+				drv.journal(cmd.Type, map[string]any{"spawn_n": drv.spawnN, "provider": cmd.Provider, "modelId": cmd.ModelID})
 			case "set_thinking_level":
 				state["thinkingLevel"] = cmd.Level
+				drv.journal(cmd.Type, map[string]any{"spawn_n": drv.spawnN, "level": cmd.Level})
 			}
 			emitRecord(map[string]any{"type": "response", "command": cmd.Type, "success": true, "id": cmd.ID, "data": state})
 		case "prompt":
