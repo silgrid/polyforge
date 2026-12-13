@@ -4,9 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { checkEnvDecl, envNameOf } from '../../contract/index.ts';
-import { repoRoot } from '../../contract/scripts/gen-contract.ts';
 
 interface Vec {
   desc: string;
@@ -21,7 +19,7 @@ interface Fill {
   times: number;
 }
 
-const table = JSON.parse(readFileSync(join(repoRoot, 'conformance', 'tables', 'env-decl-vectors.json'), 'utf8')) as {
+const table = JSON.parse(readFileSync(new URL('../../../conformance/tables/env-decl-vectors.json', import.meta.url), 'utf8')) as {
   fill: Record<string, Fill>;
   vectors: Vec[];
 };

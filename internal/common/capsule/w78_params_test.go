@@ -16,7 +16,7 @@ import (
 	"testing"
 )
 
-func TestW78OverrideParamsRecord(t *testing.T) {
+func TestParamOverridesRoundTripEmptyValuesAndTombstones(t *testing.T) {
 	dir := ovTestDir(t)
 	const t1, t2 = "2026-11-16T10:00:00Z", "2026-11-16T11:00:00Z"
 	probe := map[string]*ParamOverride{

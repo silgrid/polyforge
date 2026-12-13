@@ -24,10 +24,8 @@ import {
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
-import * as http from 'node:http';
 import * as path from 'node:path';
-import type { AddressInfo } from 'node:net';
-import { spawn } from 'node:child_process';
+import { startGitHTTP } from '../../../../conformance/test/git-http.ts';
 import { PfError } from '@polyforge/kernel';
 import { ERROR_CODES } from '../../../contract/index.ts';
 import {
@@ -479,107 +477,6 @@ test('TestPushArgsNeverCarrySecret', { timeout: 60_000 }, async (t) => {
   }
   assert.ok(sawPush, 'the push must carry the refspec');
 });
-
-// startGitHTTP serves git http-backend over plain http:// with basic auth.
-async function startGitHTTP(t: TestContext, root: string): Promise<string> {
-  const user = 'wi_http';
-  const pass = 'http-push-secret';
-  const srv = http.createServer((req, res) => {
-    const auth = req.headers.authorization ?? '';
-    let u = '';
-    let p = '';
-    let ok = false;
-    if (auth.toLowerCase().startsWith('basic ')) {
-      const dec = Buffer.from(auth.slice('basic '.length), 'base64').toString('utf8');
-      const i = dec.indexOf(':');
-      if (i >= 0) {
-        u = dec.slice(0, i);
-        p = dec.slice(i + 1);
-        ok = true;
-      }
-    }
-    if (!ok || u !== user || p !== pass) {
-      req.resume();
-      res.writeHead(401, {
-        'WWW-Authenticate': 'Basic realm="pf-test"',
-        'Content-Type': 'text/plain; charset=utf-8',
-        'X-Content-Type-Options': 'nosniff',
-      });
-      res.end('authentication required\n');
-      return;
-    }
-    const url = req.url ?? '/';
-    const q = url.indexOf('?');
-    const env: Record<string, string> = {
-      ...(process.env as Record<string, string>),
-      GIT_PROJECT_ROOT: root,
-      GIT_HTTP_EXPORT_ALL: '1',
-      PATH_INFO: q >= 0 ? url.slice(0, q) : url,
-      REQUEST_METHOD: req.method ?? 'GET',
-      QUERY_STRING: q >= 0 ? url.slice(q + 1) : '',
-      REMOTE_ADDR: '127.0.0.1',
-      REMOTE_USER: user,
-      CONTENT_TYPE: req.headers['content-type'] ?? '',
-    };
-    // Go's r.ContentLength: the header's value, 0 for a body-less GET, -1 (unset) when unknown
-    const cl = req.headers['content-length'];
-    if (cl !== undefined) env.CONTENT_LENGTH = cl;
-    else if (req.headers['transfer-encoding'] === undefined) env.CONTENT_LENGTH = '0';
-    const cmd = spawn('git', ['http-backend'], { env, stdio: ['pipe', 'pipe', 'ignore'] });
-    const chunks: Buffer[] = [];
-    cmd.stdout.on('data', (c: Buffer) => chunks.push(c));
-    cmd.stdin.on('error', () => {});
-    req.pipe(cmd.stdin);
-    cmd.on('error', () => {
-      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('http-backend failed\n');
-    });
-    cmd.on('close', (code) => {
-      if (code !== 0) {
-        res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end('http-backend failed\n');
-        return;
-      }
-      const out = Buffer.concat(chunks);
-      let head = out;
-      let body = Buffer.alloc(0);
-      let i = out.indexOf('\r\n\r\n');
-      if (i >= 0) {
-        head = out.subarray(0, i);
-        body = out.subarray(i + 4);
-      } else if ((i = out.indexOf('\n\n')) >= 0) {
-        head = out.subarray(0, i);
-        body = out.subarray(i + 2);
-      }
-      let status = 200;
-      for (const raw of head.toString('utf8').split('\n')) {
-        const line = raw.trim();
-        if (line === '') continue;
-        if (line.startsWith('Status:')) {
-          const code = Number.parseInt(line.slice('Status:'.length).trim(), 10);
-          if (!Number.isNaN(code)) status = code;
-          continue;
-        }
-        const c = line.indexOf(':');
-        if (c >= 0) res.appendHeader(line.slice(0, c).trim(), line.slice(c + 1).trim());
-      }
-      res.writeHead(status);
-      res.end(body);
-    });
-  });
-  await new Promise<void>((resolve, reject) => {
-    srv.once('error', reject);
-    srv.listen(0, '127.0.0.1', () => resolve());
-  });
-  t.after(
-    () =>
-      new Promise<void>((resolve) => {
-        srv.closeAllConnections();
-        srv.close(() => resolve());
-      }),
-  );
-  return 'http://' + `127.0.0.1:${(srv.address() as AddressInfo).port}`;
-}
 
 // TestPushAndCloneOverHTTPWithCredential drives the whole chain against a
 // REAL git http server: clone over http:// (the default stack's scheme)
