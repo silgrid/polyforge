@@ -21,6 +21,7 @@ export function projectDrivers(c: HubEngine, station: StationServices, guard: Gu
   const { profile: hub, hub: client } = c;
   const machine = c.cfg.machineID;
   const rows = new Map<string, ReturnType<typeof create>>();
+  const submissions = new Map<string, Set<string>>();
   // A session restart or project settings change doesn't lift a refusal on this hub connection.
   const denied = new Set<string>();
   async function ready(project: string, machine: string) {
@@ -124,7 +125,9 @@ export function projectDrivers(c: HubEngine, station: StationServices, guard: Gu
     function onError(error: unknown) {
       log(`${hub}/${project}: ${errorText(error)}`);
     }
-    const driver = projectButler({ ...scope, machine, root, bus, guard, settings: config.butler, handbook: source.handbook,
+    const pendingSubmissions = submissions.get(project) ?? new Set<string>();
+    submissions.set(project, pendingSubmissions);
+    const driver = projectButler({ ...scope, machine, root, bus, guard, pendingSubmissions, settings: config.butler, handbook: source.handbook,
       projectHandbook: async () => (await station.handbook?.read(pair))?.text,
       mailbox: { address: butlerAddress(scope), box: mailbox.for({ kind: 'butler' }, scope) },
       queue: { ready }, capabilities: () => c.capabilities.facts(cwd),
@@ -174,7 +177,13 @@ export function projectDrivers(c: HubEngine, station: StationServices, guard: Gu
       } };
   }
   async function ensure(project: string, cwd: string, config: Partial<ProjectSettings>) {
-    if (closed || rows.has(project)) return;
+    const existing = rows.get(project);
+    if (closed || existing?.pair.workspace === cwd) return;
+    if (existing) {
+      rows.delete(project);
+      await existing.stop();
+      if (closed || rows.has(project)) return;
+    }
     const row = create(project, cwd, config);
     rows.set(project, row);
     await row.start();
@@ -182,22 +191,26 @@ export function projectDrivers(c: HubEngine, station: StationServices, guard: Gu
   async function reconcile() {
     if (closed) return;
     const wanted = new Set(c.executionDisabled() ? [] : c.plan().projects());
+    for (const project of submissions.keys()) if (!wanted.has(project)) submissions.delete(project);
     for (const project of new Set([...wanted, ...rows.keys()])) {
       if (closed) break;
       const cwd = wanted.has(project) ? c.plan().workspaceFor(project) : '';
       const enabled = cwd && !station.disabled(cwd);
       const old = rows.get(project);
-      let config: Partial<ProjectSettings>;
-      try { config = enabled ? settings(project) : {}; }
+      let config: Partial<ProjectSettings> | undefined;
+      try { if (enabled) config = settings(project); }
       catch (error) {
         if (!(error instanceof PfError && error.code === 'DAEMON-414')) throw error;
         log(`${hub}/${project}: ${errorText(error)}`);
-        // A broken edit must not stop the butler serving already frozen runs.
-        continue;
+        // Only a same-workspace edit can leave frozen runs with this driver.
+        if (old?.pair.workspace === cwd) continue;
       }
-      if (enabled && old?.key === JSON.stringify([cwd, config])) { await old.refresh(); continue; }
-      await old?.stop(); rows.delete(project);
-      if (enabled) await ensure(project, cwd, config);
+      if (config && old?.key === JSON.stringify([cwd, config])) { await old.refresh(); continue; }
+      if (old) {
+        rows.delete(project);
+        await old.stop();
+      }
+      if (config) await ensure(project, cwd, config);
     }
   }
   async function stop() {

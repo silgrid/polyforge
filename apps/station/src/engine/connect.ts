@@ -134,7 +134,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     if (!raw) throw new PfError('CORE-404', `Work item ${ref} not found`);
     const item: api.WorkItem & { waiting_for?: api.WaitingBlocker[]; repo_inventory?: { name: string }[] } = JSON.parse(raw.toString());
     const { id, project } = item;
-    const cwd = workspace(project);
+    const checked = workspace(project);
     admission(project);
     const at = new Date().toISOString();
     function reject(reason: string, detail: string): never {
@@ -148,9 +148,10 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     const config = settings(project);
     const submitted = await claims.submit(id, models);
     const repositories = item.repo_inventory?.length ? item.repo_inventory : await projectRepos(project).catch(() => []);
-    const missing = missingClones(cwd, repositories);
     admission(submitted.project);
-    await projects.ensure(project, cwd, config);
+    const cwd = workspace(project);
+    const missing = missingClones(cwd, repositories);
+    await projects.ensure(project, cwd, cwd === checked ? config : settings(project));
     awaitingButler.set(id, { project, at });
     station.sources.submitted(hub, submitted.project, id);
     const full = slots.snapshot().job >= slots.max('job') || held().length >= slots.hubMax(hub);

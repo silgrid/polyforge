@@ -155,6 +155,25 @@ test('ownership changes, rediscovery, submission, landing and terminal runs refr
   assert.equal(x.reads.length, end);
 });
 
+test('replacement rechecks queued submissions and never promotes other ready work', async t => {
+  const x = setup(t);
+  x.options.pendingSubmissions = new Set();
+  x.set(row('a'), row('b'));
+  const first = await x.start();
+  x.notify('wi/local/toy', 'wi.submitted', { wi: 'a' });
+  await tick(t, 10_000);
+  first.stop();
+  const next = await x.start();
+  await tick(t);
+  assert.deepEqual(x.turns.flatMap(turn => turn.events.map(e => [e.wi, e.kind])), [
+    ['a', 'wi.submitted'], ['b', 'wi.ready'],
+  ]);
+  next.stop();
+  await x.start();
+  await tick(t);
+  assert.deepEqual(x.turns[1].events.map(e => e.kind), ['wi.ready', 'wi.ready']);
+});
+
 test('ready discovery revisits only tickets explicitly returned for a new plan', async t => {
   const x = setup(t);
   for (const wi of ['draft', 'waiting']) {

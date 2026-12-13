@@ -16,6 +16,7 @@ export interface ButlerOptions {
   hub: string; project: string; machine: string; root: string;
   handbook: { read(): Promise<string> };
   settings?: ProjectSettings['butler'];
+  pendingSubmissions?: Set<string>;
   bus: Pick<Bus, 'snapshotOf' | 'publish' | 'subscribe'>;
   guard: Pick<Guard, 'list'>;
   mailbox: { address: `butler:${string}/${string}`; box: Pick<Mailbox, 'inbox' | 'ack'> };
@@ -43,7 +44,7 @@ export function projectButler(options: ButlerOptions) {
   const runs = () => guard.list().filter(run => run.lane.project === project && !returnedToDraft(run));
   const listeners = new Map<string, () => void>();
   const pending = new Map<string, Wake>();
-  const submitted = new Set<string>();
+  const submitted = options.pendingSubmissions ?? new Set<string>();
   const waiting = new Map<string, { since: number; reminded: boolean }>();
   let ready = new Set<string>();
   let busy = false, stopped = true, due = false;
@@ -277,10 +278,12 @@ export function projectButler(options: ButlerOptions) {
     for (const unsubscribe of listeners.values()) unsubscribe();
     listeners.clear();
     sessions.clear();
+    // A replacement driver must recheck eligibility for submissions still in the wake window.
+    for (const event of pending.values()) if (event.kind === 'wi.submitted' && event.wi) submitted.add(event.wi);
     pending.clear();
     waiting.clear();
     ready.clear();
-    submitted.clear();
+    if (!options.pendingSubmissions) submitted.clear();
   }
   return { start, stop, refresh, watch, snapshot };
 }

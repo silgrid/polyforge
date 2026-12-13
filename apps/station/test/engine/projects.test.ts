@@ -10,6 +10,7 @@ import { Guard } from '@polyforge/execution';
 import { AihubError } from '@polyforge/hub';
 import type { HubEngine } from '@polyforge/hub/host';
 import { TokenRegistry } from '@polyforge/identity';
+import { PfError } from '@polyforge/kernel';
 import type { Adapter } from '@polyforge/session/service';
 import { workflow } from '@polyforge/workflow';
 import { projectDrivers } from '../../src/engine/projects.ts';
@@ -21,7 +22,8 @@ async function setup(t: TestContext, models: string[], ready = false, butler = {
   mkdirSync(cwd);
   mkdirSync(join(root, '_butler'));
   writeFileSync(join(root, '_butler', 'handbook.md'), '项目手册');
-  const prompts: string[] = [], children: ChildProcess[] = [];
+  const prompts: string[] = [], children: ChildProcess[] = [], turns: string[] = [];
+  const mapping = { cwd, broken: false };
   const bin = join(root, 'catalog.cjs');
   writeFileSync(bin, `#!/usr/bin/env node
 require('node:fs').appendFileSync('probes', process.cwd() + '\\n');
@@ -36,13 +38,14 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   const pi: Adapter = {
     async available() { return true; },
     async start(input) {
-      const child = spawn(process.execPath, ['-e', 'process.stdin.resume()'], { cwd, env: {} });
+      const child = spawn(process.execPath, ['-e', 'process.stdin.resume()'], { cwd: input.cwd, env: {} });
       children.push(child);
       child.on('exit', () => input.onExit());
       await once(child, 'spawn');
       return {
         async prompt(text) {
           prompts.push(text);
+          turns.push(input.cwd);
           input.onEvent({ type: 'agent_start' });
           if (prompts.length === 1) input.onEvent({ type: 'context_usage', usedTokens: 900, contextWindow: 1000 });
           input.onEvent({ type: 'agent_settled' });
@@ -65,9 +68,13 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     hub: { readyItems: async () => ready ? [{ item: { id: 'ticket', project: 'demo', bundle_name: 'lane', priority: 'normal' },
       claim: { heldBy: '', capabilities: [] } }] : [] },
     capabilities: { facts: () => ({ declared: new Set(), have: null }) }, executionDisabled: () => false,
-    plan: () => ({ projects: () => ['demo'], workspaceFor: () => cwd }) } as unknown as HubEngine;
+    plan: () => ({ projects: () => ['demo'], workspaceFor: () => mapping.cwd }) } as unknown as HubEngine;
+  const settings = () => {
+    if (mapping.broken) throw new PfError('DAEMON-414', 'broken workspace');
+    return { models, butler: { ...butler } };
+  };
   const projects = projectDrivers(c, station, guard, new TokenRegistry(), root,
-    () => workflow({ factory: root, workspace: cwd, version: 1 }), () => ({ models, butler: { ...butler } }));
+    () => workflow({ factory: root, workspace: mapping.cwd, version: 1 }), settings);
   t.after(async () => {
     await projects.stop();
     await guard.close();
@@ -79,7 +86,47 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   });
   await projects.reconcile();
   const row = projects.rows.get('demo')!;
-  return { row, projects, station, guard, children, prompts, cwd, client: c.hub, logs };
+  return { row, projects, station, guard, children, prompts, cwd, client: c.hub, logs, mapping, settings, turns };
+}
+
+for (const repair of [true, false]) {
+  test(repair ? 'submission after repairing a remapped workspace wakes only its new session' :
+    'an explicit submission follows a remap before its first turn', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { mapping, projects, station, settings, prompts, turns, cwd, row } = await setup(t, [], true, { auto_start: false });
+    t.mock.method(station.sessions, 'contextUsage', () => undefined);
+    const next = join(cwd, 'next');
+    mkdirSync(next);
+    const submit = async () => {
+      await projects.ensure('demo', mapping.cwd, settings());
+      station.sources.submitted('local', 'demo', 'ticket');
+      await projects.rows.get('demo')!.driver.refresh();
+    };
+    if (repair) {
+      mapping.broken = true;
+      await projects.reconcile();
+      assert.equal(projects.rows.get('demo'), row);
+    } else {
+      await submit();
+      t.mock.timers.tick(10_000);
+    }
+    mapping.cwd = next;
+    await projects.reconcile();
+    if (repair) {
+      mapping.broken = false;
+      await submit();
+    }
+    t.mock.timers.tick(20_000);
+    await t.waitFor(() => assert.equal(prompts.length, 1));
+    assert.deepEqual(turns, [next]);
+    assert.match(prompts[0], /"auto_start":false/);
+    assert.match(prompts[0], /"kind":"wi.submitted","wi":"ticket"/);
+    assert.doesNotMatch(prompts[0], /"kind":"wi.ready"/);
+    await projects.reconcile();
+    t.mock.timers.tick(20_000);
+    await setImmediate();
+    assert.equal(prompts.length, 1);
+  });
 }
 
 for (const code of ['AUTH-401', 'AUTH-403', 'PROJECT-404']) {
