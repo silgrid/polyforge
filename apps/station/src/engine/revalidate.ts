@@ -1,6 +1,6 @@
 import { existsSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { Guard } from '@polyforge/execution';
+import { draftReason, type Guard } from '@polyforge/execution';
 import { asPfError, at } from '@polyforge/kernel';
 import { releaseEvents } from './watch.ts';
 
@@ -8,7 +8,7 @@ interface Options {
   root: string;
   guard: Guard;
   claims: { sessionID(wi: string): string | undefined; forget(wi: string): void };
-  verify(wi: string, id: string): Promise<{ matches: boolean }>;
+  verify(wi: string, id: string): Promise<{ matches: boolean; status: string }>;
   log(message: string): void;
 }
 
@@ -22,9 +22,11 @@ export function revalidation({ root, guard, claims, verify, log }: Options) {
   async function check(wi: string, startup: boolean) {
     const id = claims.sessionID(wi);
     if (!id) return false;
-    let missing = false;
+    let missing = false, status;
     try {
-      if ((await verify(wi, id)).matches) return false;
+      const holder = await verify(wi, id);
+      if (holder.matches) return false;
+      status = holder.status;
     } catch (error) {
       if (asPfError(error)?.code !== 'CORE-404') {
         if (!startup) throw error;
@@ -34,6 +36,11 @@ export function revalidation({ root, guard, claims, verify, log }: Options) {
       missing = true;
     }
     if (claims.sessionID(wi) !== id) return false;
+    // The draft close may have reached the hub before the local claim was removed.
+    if ((status === 'draft' || status === 'ready') && draftReason(guard.ledger(wi))) {
+      claims.forget(wi);
+      return false;
+    }
     await guard.discard(wi, () => {
       const last = guard.ledger(wi).at(-1)?.seq ?? 0;
       record(wi, last, missing);
