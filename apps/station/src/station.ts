@@ -23,11 +23,12 @@ import {
   hostPorts, isPreviewTarget, isFilesPath,
   maxUploadBytes, storeUpload,
 } from '../../../packages/files/src/index.ts';
-import { sessionImageRoute } from '../../../packages/session/src/history-images.ts';
+import { sessionImageRoute } from './faces/history-images.ts';
 import { forkSession, rewindSession } from '../../../packages/session/src/fork.ts';
 import { createHarnesses } from '../../../packages/session/src/harnesses.ts';
 import { SessionHost } from '../../../packages/session/src/host.ts';
 import { createHostAihub } from '@polyforge/hub/host';
+import { PfError } from '@polyforge/kernel';
 import { compressedJson, HttpError, json, readJson, refused, requestAborted } from './http.ts';
 import type { Data } from './http.ts';
 import { watchHostMemory } from '../../../packages/memory/index.ts';
@@ -46,8 +47,9 @@ import { serveApp } from './static.ts';
 import { isHarness, maxSessionTitle, SessionStore, validId, validTitle } from '../../../packages/session/src/store.ts';
 import type { Harness, Session } from '../../../packages/session/src/store.ts';
 import { createWorkflows } from './workflows.ts';
-import { butlerPf, createButler, installedButlerFiles } from '../../../packages/execution/src/butler.ts';
-import { createLaneAnalysis } from '../../../packages/execution/src/lane-analysis.ts';
+import { butlerPf, createButler, installedButlerFiles } from '@polyforge/execution';
+import { butlerPages } from './faces/butler.ts';
+import { createLaneAnalysis } from './faces/lane-analysis.ts';
 import { offlinePf, pfEnv } from '@polyforge/contract/host';
 
 import { accounts, Auth, createDevices, createOrigins, createWorkspaces, sameOrigin } from './faces/accounts.ts';
@@ -453,7 +455,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       for (const { agentId } of await piSessionWorktrees(id, workspace)) {
         try { await removePiSubagentWorktree(id, agentId, workspace); }
         catch (error) {
-          if (error instanceof HttpError) throw refused(409, `会话未删除：${error.message}`);
+          if (error instanceof PfError) throw refused(409, `会话未删除：${error.detail}`);
           throw error;
         }
       }
@@ -513,9 +515,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   }
 
   const workflow = respond(workflows.handle);
-  const analysis = respond(createLaneAnalysis({ pf, scope: workspaces.scope }).handle);
-  const manage = respond(butler.handle);
-  const image = respond(sessionImageRoute((id, name) => store.imagePath(id, name)));
+  const image = sessionImageRoute((id, name) => store.imagePath(id, name));
   const previewPages: PageBindings = {
     'GET /frame/': previewOrigin,
     'HEAD /frame/': previewOrigin,
@@ -560,16 +560,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     'GET /api/workflow-drafts/{id}/diff': workflow,
     'GET /api/workflow-drafts/{id}/save': workflow,
     'POST /api/workflow-drafts/{id}/save': workflow,
-    'GET /api/workflow-analyses': analysis,
-    'POST /api/workflow-analyses': analysis,
-    'GET /api/workflow-analyses/{id}': analysis,
-    'GET /api/butler': manage,
-    'PUT /api/butler/settings': manage,
-    'GET /api/butler/handbook': manage,
-    'PUT /api/butler/handbook': manage,
-    'POST /api/butler/handbook/restore': manage,
-    'POST /api/butler/{profile}/{project}/restart': manage,
-    'POST /api/butler/{profile}/{project}/answer': manage,
+    ...createLaneAnalysis({ pf, scope: workspaces.scope }),
+    ...butlerPages(butler),
     'GET /api/sessions/{id}/images/{name}': image,
     'HEAD /api/sessions/{id}/images/{name}': image,
     'GET /api/stream': streamOpen,

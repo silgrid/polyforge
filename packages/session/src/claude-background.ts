@@ -4,8 +4,9 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { backgroundId } from '../../contract/src/index.ts';
 import { claudeTranscript } from './adapters/claude-fork.ts';
-import { HttpError, record } from '../../../apps/station/src/http.ts';
-import type { Data } from '../../../apps/station/src/http.ts';
+import { object as record } from '@polyforge/contract';
+import { failure } from './errors.ts';
+import type { Data } from './errors.ts';
 import { piTranscriptRows } from './pi-background.ts';
 import { projectMessage } from './store.ts';
 import { toolArgs } from './tool-projection.ts';
@@ -19,7 +20,7 @@ import { toolArgs } from './tool-projection.ts';
 const transcriptLimit = 16 * 1024 * 1024;
 const metaLimit = 64 * 1024;
 
-const notFound = () => new HttpError(404, '找不到这个子 Agent 的记录。');
+const notFound = () => failure(404, '找不到这个子 Agent 的记录。');
 
 async function openFile(path: string) {
   let handle;

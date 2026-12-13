@@ -1,4 +1,4 @@
-// frozengo.ts — the frozen answers of a retired Go cross-check tool (polyforge#286 dev.29 GS). The Go pf and the
+// frozengo.ts — the frozen answers of a retired Go cross-check tool. The Go pf and the
 // conformance/go tools that linked it are gone; what each tool answered while it still ran is a table under
 // conformance/tables, one entry per call the tests made: the request, the files the call could see, the answer and
 // the files it left. A test's runGo keeps its shape and asks the table instead of a process:
@@ -24,7 +24,7 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 
-export const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
+export const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 
 /** A recorded file-system entry the Go call left: a file (text or gzip+base64 bytes), a dir, a symlink. */
 type Written = { mode: string; text?: string; gz?: string; dir?: true; link?: string };

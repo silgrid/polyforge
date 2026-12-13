@@ -14,7 +14,7 @@ import type { RuntimeCore } from '../../../pf-engine/src/runtime/state/index.ts'
 import {
   FakeHub, git, gitOK, hubRef, makeHubRepo, newJob, newRuntime, tempDir, testHost, workItem, type TestHost,
 } from './helpers.ts';
-import { frozenGo } from '../../../pf-engine/test/frozengo.ts';
+import { frozenGo } from '../../../../conformance/frozengo.mts';
 
 export interface Export {
   bundle: string;

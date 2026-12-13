@@ -1,10 +1,8 @@
-import { callEngine } from '../../../apps/pf/src/transport/index.ts';
-import { HttpError, json, readJson } from '../../../apps/station/src/http.ts';
-import type { Data } from '../../../apps/station/src/http.ts';
-import { jsonOf, PfRefusal } from '@polyforge/contract/host';
-import { pfHttpError } from '../../../apps/station/src/http.ts';
-import type { Pf } from '@polyforge/contract/host';
-import type { RouteHandler, WorkspaceScope } from '../../workspace/src/index.ts';
+import { callEngine } from '../../../pf/src/transport/index.ts';
+import { HttpError, json, readJson, pfHttpError, type Data } from '../http.ts';
+import { jsonOf, PfRefusal, type Pf } from '@polyforge/contract/host';
+import type { WorkspaceScope } from '@polyforge/workspace';
+import type { PageBindings, PageCall } from './page.ts';
 
 // 主机页「工作流」的车道分析: the page asks the station of the workspace's AIHub (its Cell) to analyze a lane, then reads
 // the record back until it settles. The station counts and checks everything; this module only routes.
@@ -17,7 +15,7 @@ const idPattern = /^la_[0-9a-f]{16}$/;
 const startTimeoutMs = 60_000;
 const readTimeoutMs = 20_000;
 
-export function createLaneAnalysis({ pf, scope }: { pf: Pf; scope: WorkspaceScope }): { handle: RouteHandler } {
+export function createLaneAnalysis({ pf, scope }: { pf: Pf; scope: WorkspaceScope }): PageBindings {
   const badRequest = (message: string) => new HttpError(400, message);
   const notFound = (message: string) => new HttpError(404, message, { code: 'not-found' });
 
@@ -46,12 +44,13 @@ export function createLaneAnalysis({ pf, scope }: { pf: Pf; scope: WorkspaceScop
     }
   }
 
-  const handle: RouteHandler = async (req, res, url, { verify, origin }) => {
-    const path = url.pathname;
-    if (path !== '/api/workflow-analyses' && !path.startsWith('/api/workflow-analyses/')) return false;
-    const reply = (body: Data) => { verify(); json(res, 200, body); return true; };
-    const query = url.searchParams;
-    if (path === '/api/workflow-analyses' && req.method === 'POST') {
+  function reply({ verify, res }: PageCall, body: Data) {
+    verify();
+    json(res, 200, body);
+  }
+  return {
+    'POST /api/workflow-analyses': async call => {
+      const { req, verify, origin } = call;
       // Starting one spawns a model task on the station: only the host page may ask.
       if (req.headers.origin !== origin.origin) throw new HttpError(403, '需要主机页面发起的请求（Origin）。', { ok: false, outcome: 'refused' });
       const input = await readJson(req, 4096);
@@ -63,20 +62,22 @@ export function createLaneAnalysis({ pf, scope }: { pf: Pf; scope: WorkspaceScop
       const at = await placeOf(input.workspace, input.profile, input.project);
       const body: Data = { project: input.project, lane: input.lane, ...input.version ? { version: input.version } : {},
         ...input.since ? { since: input.since } : {}, ...input.until ? { until: input.until } : {}, ...input.allProjects === true ? { all_projects: true } : {} };
-      return reply(await station('lane analysis', at, 'POST', '/lane-analysis', { body }, startTimeoutMs));
-    }
-    if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
-    if (path === '/api/workflow-analyses') {
+      reply(call, await station('lane analysis', at, 'POST', '/lane-analysis', { body }, startTimeoutMs));
+    },
+    'GET /api/workflow-analyses': async call => {
+      const query = call.url.searchParams;
       const lane = query.get('lane') ?? '';
       const project = query.get('project') ?? '';
       if (!lanePattern.test(lane) || !project) throw badRequest('须指定项目和车道。');
       const at = await placeOf(query.get('workspace'), query.get('profile'), project);
-      return reply(await station('lane analyses', at, 'GET', '/lane-analysis', { query: new URLSearchParams({ project, lane }).toString() }, readTimeoutMs));
-    }
-    const id = path.slice('/api/workflow-analyses/'.length);
-    if (!idPattern.test(id)) throw notFound('分析不存在。');
-    const at = await placeOf(query.get('workspace'), query.get('profile'));
-    return reply(await station('lane analysis', at, 'GET', `/lane-analysis/${id}`, {}, readTimeoutMs));
+      reply(call, await station('lane analyses', at, 'GET', '/lane-analysis', { query: new URLSearchParams({ project, lane }).toString() }, readTimeoutMs));
+    },
+    'GET /api/workflow-analyses/{id}': async call => {
+      const id = call.params.id;
+      if (!idPattern.test(id)) throw notFound('分析不存在。');
+      const query = call.url.searchParams;
+      const at = await placeOf(query.get('workspace'), query.get('profile'));
+      reply(call, await station('lane analysis', at, 'GET', `/lane-analysis/${id}`, {}, readTimeoutMs));
+    },
   };
-  return { handle };
 }

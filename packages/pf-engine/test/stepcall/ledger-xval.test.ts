@@ -31,7 +31,7 @@ import {
 } from '@polyforge/pf-engine/stepcall';
 import { wrapAttrs } from '@polyforge/hub';
 import { checkAny, normalizeDecoded } from '../../../session/src/sessionjsonl/goio.ts';
-import { Gen, INTS, INVALID, RAWS, STEPS, STRINGS, b64, bytes, genHandoff, genOp, goTable, js, member, unb64 } from './xvalkit.ts';
+import { Gen, INTS, INVALID, RAWS, STEPS, STRINGS, b64, bytes, genHandoff, genOp, goTable, js, member, unb64 } from '../../../../conformance/xvalkit.mts';
 
 /** Go's answers, frozen (frozengo.ts). */
 const runGo = goTable('d3a-ledger-vectors.json');

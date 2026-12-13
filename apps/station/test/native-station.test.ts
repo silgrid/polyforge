@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { later, stop } from './fixtures/teardown.ts';
+import { later, stop } from '../../../test/fixtures/teardown.ts';
 
 const repo = fileURLToPath(new URL('../../..', import.meta.url));
 const version = '0.3.0-rc.5';

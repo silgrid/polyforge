@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { marshal } from '../../../contract/index.ts';
 import { Store, Task } from '../../src/task/index.ts';
-import { frozenGo } from '../../../pf-engine/test/frozengo.ts';
+import { frozenGo } from '../../../../conformance/frozengo.mts';
 
 const opts = { timeout: 300_000 };
 const e8xval = frozenGo('e8-task-vectors.json');

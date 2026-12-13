@@ -1,4 +1,4 @@
-// xvalkit.ts — the D3a cross-implementation kit (polyforge#286 dev.29): Go's
+// xvalkit.ts — the D3a cross-implementation kit: Go's
 // answers (conformance/go/d3axval, frozen per test file under
 // conformance/tables/d3a-*-vectors.json before the Go pf was deleted;
 // frozengo.ts) and the seeded fixtures both sides read and write. Byte
@@ -6,9 +6,9 @@
 // that may carry invalid UTF-8 strconv.Quote'd.
 
 import { fileURLToPath } from 'node:url';
-import { frozenGo } from '../frozengo.ts';
+import { frozenGo } from './frozengo.mts';
 
-export const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
+export const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 
 export type Answer = Record<string, any>;
 

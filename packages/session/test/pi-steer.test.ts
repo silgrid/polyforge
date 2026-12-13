@@ -3,6 +3,7 @@
 // extension's side is pi-extensions/test/subagents.test.ts), its refusals and unknown outcome, `steerable` on the
 // host's background_task, and the route behind the session's auth.
 import assert from 'node:assert/strict';
+import { GoRawJSON } from '@polyforge/kernel';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -82,35 +83,35 @@ test('the extension\'s refusals: ended and not-steerable are 409, invalid is 400
   const { sessionId, agentId, inbox } = await agentHome(t);
   let reply: object = { error: 'ended', message: 'The subagent has finished.' };
   answering(t, inbox, () => reply);
-  await assert.rejects(steerPiSubagent(sessionId, agentId, 'x'), { status: 409, message: '子 Agent 已经结束，插话未送达。', extra: { ok: false, outcome: 'refused' } });
+  await assert.rejects(steerPiSubagent(sessionId, agentId, 'x'), { httpStatus: 409, detail: '子 Agent 已经结束，插话未送达。', extra: new GoRawJSON('{"ok":false,"outcome":"refused"}') });
   reply = { error: 'not-steerable', message: 'other process' };
-  await assert.rejects(steerPiSubagent(sessionId, agentId, 'x'), { status: 409, message: /另一个 Pi 进程/ });
+  await assert.rejects(steerPiSubagent(sessionId, agentId, 'x'), { httpStatus: 409, detail: /另一个 Pi 进程/ });
   reply = { error: 'invalid', message: 'steer_subagent: message exceeds 8 KiB.' };
-  await assert.rejects(steerPiSubagent(sessionId, agentId, 'x'), { status: 400, message: /message exceeds 8 KiB/ });
+  await assert.rejects(steerPiSubagent(sessionId, agentId, 'x'), { httpStatus: 400, detail: /message exceeds 8 KiB/ });
 });
 
 test('no answer in time: a request never taken is withdrawn (refused); one taken but unanswered is 504 (unknown)', async t => {
   const { sessionId, agentId, inbox } = await agentHome(t);
   const started = Date.now();
-  await assert.rejects(steerPiSubagent(sessionId, agentId, 'x', 300), { status: 409, message: '子 Agent 没有响应，插话未送达。', extra: { ok: false, outcome: 'refused' } });
+  await assert.rejects(steerPiSubagent(sessionId, agentId, 'x', 300), { httpStatus: 409, detail: '子 Agent 没有响应，插话未送达。', extra: new GoRawJSON('{"ok":false,"outcome":"refused"}') });
   assert.ok(Date.now() - started >= 300);
   assert.deepEqual(readdirSync(inbox), [], 'withdrawn');
   answering(t, inbox, () => undefined);
-  await assert.rejects(steerPiSubagent(sessionId, agentId, 'x', 300), (error: any) => error.status === 504 && !error.extra.outcome);
+  await assert.rejects(steerPiSubagent(sessionId, agentId, 'x', 300), (error: any) => error.httpStatus === 504 && error.extra === undefined);
 });
 
 test('an agent that is not running, whose process is gone, without an inbox, or outside the data root is refused or not found', async t => {
   const ended = await agentHome(t, { status: 'completed' });
-  await assert.rejects(steerPiSubagent(ended.sessionId, ended.agentId, 'x'), { status: 409, message: '子 Agent 已经结束，插话未送达。' });
+  await assert.rejects(steerPiSubagent(ended.sessionId, ended.agentId, 'x'), { httpStatus: 409, detail: '子 Agent 已经结束，插话未送达。' });
   assert.equal(existsSync(join(ended.inbox)) && readdirSync(ended.inbox).length, 0, 'nothing written');
   const gone = await agentHome(t, { childStart: 1 });
-  await assert.rejects(steerPiSubagent(gone.sessionId, gone.agentId, 'x'), { status: 409 });
+  await assert.rejects(steerPiSubagent(gone.sessionId, gone.agentId, 'x'), { httpStatus: 409 });
   const other = await agentHome(t, { sessionId: 'another-session' });
-  await assert.rejects(steerPiSubagent(other.sessionId, other.agentId, 'x'), { status: 409 });
+  await assert.rejects(steerPiSubagent(other.sessionId, other.agentId, 'x'), { httpStatus: 409 });
   const noInbox = await agentHome(t, {}, false);
-  await assert.rejects(steerPiSubagent(noInbox.sessionId, noInbox.agentId, 'x'), { status: 409, message: '这个子 Agent 不接受插话。' });
-  await assert.rejects(steerPiSubagent(noInbox.sessionId, '..', 'x'), { status: 404 });
-  await assert.rejects(steerPiSubagent(noInbox.sessionId, randomUUID(), 'x'), { status: 404 });
+  await assert.rejects(steerPiSubagent(noInbox.sessionId, noInbox.agentId, 'x'), { httpStatus: 409, detail: '这个子 Agent 不接受插话。' });
+  await assert.rejects(steerPiSubagent(noInbox.sessionId, '..', 'x'), { httpStatus: 404 });
+  await assert.rejects(steerPiSubagent(noInbox.sessionId, randomUUID(), 'x'), { httpStatus: 404 });
 });
 
 test('the body is {message}: trimmed, 1–8192 bytes of UTF-8', () => {
@@ -118,7 +119,7 @@ test('the body is {message}: trimmed, 1–8192 bytes of UTF-8', () => {
   assert.equal(steerMessage({ message: '中'.repeat(2730) }).length, 2730);
   for (const body of [{}, { message: '' }, { message: '   ' }, { message: 1 }, { message: 'x'.repeat(8193) }, { message: '中'.repeat(2731) },
     { message: 'ok', extra: true }]) {
-    assert.throws(() => steerMessage(body), { status: 400 }, JSON.stringify(body).slice(0, 40));
+    assert.throws(() => steerMessage(body), { httpStatus: 400 }, JSON.stringify(body).slice(0, 40));
   }
 });
 

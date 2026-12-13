@@ -63,6 +63,6 @@ test('a posted point: null is 全部放行, the point is normalized, anything el
   assert.deepEqual(postedAccess({ harness: 'pi', access: presets.ask }, ['harness', 'access']), presets.ask);
   for (const body of [{}, { profile: 'confirm' }, { access: 'ask' }, { access: { autonomy: 'auto' } }, { access: { ...presets.ask, enforce: 'soft' } },
     { access: null, extra: 1 }]) {
-    assert.throws(() => postedAccess(body, ['access']), { status: 400 });
+    assert.throws(() => postedAccess(body, ['access']), { httpStatus: 400 });
   }
 });

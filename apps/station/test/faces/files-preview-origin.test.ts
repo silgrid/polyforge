@@ -20,7 +20,7 @@ import type { Adapter } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
 import { createOrigins } from '../../../../packages/identity/index.ts';
 import { createStation } from '../../src/station.ts';
-import { later, stop } from '../fixtures/teardown.ts';
+import { later, stop } from '../../../../test/fixtures/teardown.ts';
 import { listener, useTable } from './files-listeners.ts';
 import { openWebSocket } from './files-preview-ws.ts';
 

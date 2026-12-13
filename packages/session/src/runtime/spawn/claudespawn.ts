@@ -25,6 +25,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { applyClaudeStep, compileStep } from '../../access/index.ts';
+import { claudeStepEnv } from '../../adapters/claude-auth-env.ts';
 import { ClaudeStreamInputArgs, ClaudeStreamOutputArgs, attachClaude } from '../../frame/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { PfError, WrappedError } from '@polyforge/kernel';
@@ -68,30 +69,6 @@ export function claudeToolArgs(tools: string): string[] {
   return ['--tools', tools, '--allowedTools', tools,
     '--permission-mode', 'dontAsk', '--permission-prompts', 'none',
     '--strict-mcp-config', '--disable-slash-commands'];
-}
-
-/** Go: ClaudeNoInbox — the switch that keeps Claude Code from opening its cross-session messaging inbox. */
-export const ClaudeNoInbox: Readonly<Record<string, string>> = Object.freeze({ CLAUDE_CODE_HARBOR_KITE: '0' });
-
-/**
- * Go: ClaudeIsolationEnv — the switches every Claude Code process the station spawns carries (no inbox, no
- * background tasks, no autoupdater, no nonessential traffic), as name → value in Go's order.
- */
-export function claudeIsolationEnv(): Record<string, string> {
-  return {
-    ...ClaudeNoInbox,
-    CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
-    DISABLE_AUTOUPDATER: '1',
-    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-  };
-}
-
-/**
- * Go: ClaudeStepEnv — claudeIsolationEnv plus the startup-failure result record and TodoWrite in place of the Tasks
- * family (a claude step's fixed switches).
- */
-export function claudeStepEnv(): Record<string, string> {
-  return { ...claudeIsolationEnv(), CLAUDE_CODE_STARTUP_FAILURE_RESULTS: '1', CLAUDE_CODE_ENABLE_TASKS: 'false' };
 }
 
 /**

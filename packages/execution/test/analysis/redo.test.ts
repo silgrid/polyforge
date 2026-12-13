@@ -224,7 +224,7 @@ test('AnalysisRedoSlowHubKeepsAdmissionMoving: a redo waiting on its hub read ho
   }
 });
 
-test('PF233R1BlockedTicketRedo: a blocked, unclaimed ticket is eligible', T, async () => {
+test('a blocked unclaimed ticket is eligible for analysis redo', T, async () => {
   const w = await new World().start();
   try {
     w.hub.ticket('wi_redo_blocked', body, { status: 'parked' });
@@ -237,7 +237,7 @@ test('PF233R1BlockedTicketRedo: a blocked, unclaimed ticket is eligible', T, asy
   }
 });
 
-test('PF233R1PersistFailureLeavesTicketUntouched: a queue persist failure refuses before the CAS', T, async () => {
+test('a queue persist failure refuses before the CAS', T, async () => {
   const w = await new World().start();
   try {
     w.hub.ticket('wi_redo_persist', body);
@@ -254,7 +254,7 @@ test('PF233R1PersistFailureLeavesTicketUntouched: a queue persist failure refuse
   }
 });
 
-test('PF233R1CASConflictRollsBack: a stale CAS refuses with the host reason, the request removed', T, async () => {
+test('a stale redo CAS reports the host refusal and removes the request', T, async () => {
   const w = await new World().start();
   try {
     w.hub.ticket('wi_redo_cas', body);
@@ -269,7 +269,7 @@ test('PF233R1CASConflictRollsBack: a stale CAS refuses with the host reason, the
   }
 });
 
-test('PF233R1LeftoverRequestDropped: a persisted round whose ticket never got the marker is dropped, nothing spawned', T, async () => {
+test('a persisted round whose ticket never got the marker is dropped, nothing spawned', T, async () => {
   const w = await new World().start();
   try {
     w.hub.ticket('wi_redo_leftover', body);

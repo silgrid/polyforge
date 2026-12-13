@@ -20,12 +20,12 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { steerPiSubagent } from '../../pi-steer.ts';
+import { steerPiSubagent } from '@polyforge/session/service';
 
 type Wire = Record<string, any>;
 
-const bgExtension = fileURLToPath(new URL('../bg-tasks/index.ts', import.meta.url));
-const agentExtension = fileURLToPath(new URL('../subagents/index.ts', import.meta.url));
+const bgExtension = fileURLToPath(new URL('../../../../packages/session/src/pi-extensions/bg-tasks/index.ts', import.meta.url));
+const agentExtension = fileURLToPath(new URL('../../../../packages/session/src/pi-extensions/subagents/index.ts', import.meta.url));
 const real = process.env.PF_STATION_PI_TEST_REAL === '1';
 const bins = (process.env.PF_PI_EXTENSIONS_TEST_BINS || process.env.PF_STATION_PI || 'pi').split(',').map(bin => bin.trim()).filter(Boolean);
 const extensionTools = ['Agent', 'steer_subagent', 'get_subagent_result', 'bg_run', 'bg_status', 'bg_output', 'bg_stop'];
@@ -287,7 +287,7 @@ for (const bin of bins) {
       [[agentId, 'model', 'STEER-MODEL'], [agentId, 'user', 'STEER-PAGE']]);
     // The finished agent refuses steers: the route sees agent.json is no longer running.
     await rpc.idle();
-    await assert.rejects(steerPiSubagent(sessionId, agentId, 'too late'), { status: 409 });
+    await assert.rejects(steerPiSubagent(sessionId, agentId, 'too late'), { httpStatus: 409 });
 
     // 1b. A steer during the child's last, text-only step: the child still gets it (one more round) before it finishes.
     from = await rpc.prompt('agent bg final');

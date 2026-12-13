@@ -1,9 +1,8 @@
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { claudeStepEnv } from '../../session/src/runtime/spawn/index.ts';
 import { secretLikeName } from '../../contract/src/index.ts';
-import { claudeManagedSettingsEnv, claudeSignInEnv } from '../../session/src/adapters/claude-auth-env.ts';
+import { claudeManagedSettingsEnv, claudeSignInEnv, claudeStepEnv } from '../../session/src/adapters/claude-auth-env.ts';
 import { record, type Data } from '../../../apps/station/src/http.ts';
 import { PfError } from '@polyforge/kernel';
 import { configObject, markerKey, readNative, writePrivate } from './model-connections.ts';

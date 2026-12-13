@@ -1,25 +1,27 @@
 import { readFile, rm } from 'node:fs/promises';
 import { ClaudeForkError, claudeRewindPoint, forkClaudeSession, listClaudeForkEntries } from './adapters/claude-fork.ts';
 import { PiForkError, forkPiSession, forkPreview, listPiForkAnchors, rewindPiSession } from './adapters/pi-fork.ts';
-import { HttpError, record } from '../../../apps/station/src/http.ts';
+import { object as record } from '@polyforge/contract';
+import { PfError } from '@polyforge/kernel';
+import { failure } from './errors.ts';
 import { projectMessage, spoken } from './store.ts';
 import type { MessageProjection, Session, SessionStore } from './store.ts';
 
 type Anchor = { entryId: string; text: string; imageCount: number };
 
-function anchorMissing(): HttpError {
-  return new HttpError(404, 'Fork point was not found on the active branch.', { accepted: false });
+function anchorMissing(): PfError {
+  return failure(404, 'Fork point was not found on the active branch.', { accepted: false });
 }
 
 function nativeError(error: unknown): unknown {
   if (error instanceof PiForkError) {
     if (error.code === 'anchor-not-found' || error.code === 'source-missing') return anchorMissing();
-    if (error.code === 'source-incompatible') return new HttpError(409, 'Session transcript cannot be safely forked.', { accepted: false });
+    if (error.code === 'source-incompatible') return failure(409, 'Session transcript cannot be safely forked.', { accepted: false });
   }
   if (error instanceof ClaudeForkError) {
     if (error.code === 'invalid-entry' || error.code === 'invalid-input') return anchorMissing();
     if (error.code === 'invalid-transcript' || error.code === 'unsafe-prefix') {
-      return new HttpError(409, 'Session transcript cannot be safely forked.', { accepted: false });
+      return failure(409, 'Session transcript cannot be safely forked.', { accepted: false });
     }
   }
   return error;
@@ -63,7 +65,7 @@ export async function rewindSession(store: SessionStore, session: Session, rowId
     rewindPiSession(source, entryId);
   } catch (error) {
     if (error instanceof ClaudeForkError && error.code === 'unsafe-prefix') {
-      throw new HttpError(409, 'Claude 无法从这条消息续写（首条消息、压缩前的消息或未结束的工具调用），请用「新会话」。', { accepted: false });
+      throw failure(409, 'Claude 无法从这条消息续写（首条消息、压缩前的消息或未结束的工具调用），请用「新会话」。', { accepted: false });
     }
     throw nativeError(error);
   }
