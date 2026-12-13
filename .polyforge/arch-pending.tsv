@@ -174,17 +174,11 @@ deep	apps/station/test/workflows.test.ts	packages/pf-core/src/workflow/index.ts
 deep	apps/station/test/workflows.test.ts	packages/session/src/access/index.ts
 deep	apps/station/test/workflows.test.ts	packages/session/src/adapters/types.ts
 deep	apps/station/test/workflows.test.ts	packages/session/src/pi-extensions/workflow-author/index.ts
-deep	packages/execution/src/analysis/analysis_queue.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/execution/src/analysis/analysis_queue.ts	packages/pf-core/src/workflow/index.ts
-deep	packages/execution/src/analysis/analysis_queue.ts	packages/pf-station/src/jobs/body.ts
 deep	packages/execution/src/analysis/analysis_queue.ts	packages/session/src/harness/index.ts
 deep	packages/execution/src/analysis/analysis_queue.ts	packages/session/src/task/index.ts
-deep	packages/execution/src/analysis/analysis_redo.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/execution/src/analysis/analysis_redo.ts	packages/pf-core/src/workflow/index.ts
-deep	packages/execution/src/analysis/analysis_redo.ts	packages/pf-station/src/jobs/body.ts
 deep	packages/execution/src/analysis/analysis_redo.ts	packages/session/src/task/index.ts
-deep	packages/execution/src/analysis/analysis_write.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/execution/src/analysis/analysis_write.ts	packages/pf-station/src/jobs/body.ts
 deep	packages/execution/src/analysis/analysis_write.ts	packages/session/src/task/index.ts
 deep	packages/execution/src/analysis/deps.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/execution/src/analysis/deps.ts	packages/session/src/task/index.ts
@@ -193,7 +187,6 @@ deep	packages/execution/src/analysis/lane_analysis.ts	packages/session/src/harne
 deep	packages/execution/src/analysis/lane_analysis.ts	packages/session/src/task/index.ts
 deep	packages/execution/src/analysis/prep.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/execution/src/analysis/prep.ts	packages/session/src/task/index.ts
-deep	packages/execution/src/analysis/tasks.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/execution/src/analysis/tasks.ts	packages/session/src/task/index.ts
 deep	packages/execution/src/analysis/workitems_route.ts	packages/pf-engine/src/runtime/core/index.ts
 deep	packages/execution/src/analysis/workitems_route.ts	packages/session/src/task/index.ts
@@ -204,11 +197,6 @@ deep	packages/execution/src/capsule/asks.ts	packages/pf-core/src/gostd/text.ts
 deep	packages/execution/src/capsule/overrides.ts	packages/pf-core/src/gostd/text.ts
 deep	packages/execution/src/capsule/spawnjournal.ts	packages/pf-core/src/gostd/text.ts
 deep	packages/execution/src/capsule/subagents.ts	packages/pf-core/src/gostd/filepath.ts
-deep	packages/execution/src/envs/routes.ts	packages/pf-station/src/jobs/body.ts
-deep	packages/execution/src/gitops/exec.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/execution/src/gitops/gitops.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/execution/src/gitops/oversize.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/execution/src/gitops/wip.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/execution/src/resources/forge.ts	packages/pf-engine/src/seams/index.ts
 deep	packages/execution/src/resources/hostslots.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/execution/src/resources/landing.ts	packages/pf-core/src/gostd/index.ts
@@ -236,35 +224,21 @@ deep	packages/execution/src/runtime/scene/repos.ts	packages/pf-core/src/gostd/in
 deep	packages/execution/src/runtime/scene/repos.ts	packages/pf-engine/src/runtime/state/index.ts
 deep	packages/execution/src/runtime/scene/scene.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/execution/src/runtime/scene/scene.ts	packages/pf-engine/src/runtime/state/index.ts
-deep	packages/execution/src/step/args.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/execution/src/step/args.ts	packages/pf-station/src/jobs/body.ts
 deep	packages/execution/src/step/driver.ts	packages/pf-engine/src/driver/interact/index.ts
-deep	packages/execution/src/step/keyedfile.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/execution/src/step/lanegraph.ts	packages/pf-engine/src/driver/state/index.ts
 deep	packages/execution/src/step/lanegraph.ts	packages/pf-station/src/jobs/watchsnap.ts
-deep	packages/execution/src/step/memface.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/execution/src/step/memface.ts	packages/pf-engine/src/runtime/state/index.ts
-deep	packages/execution/src/step/stepcall.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/execution/src/step/stepcall.ts	packages/pf-engine/src/stepcall/index.ts
 deep	packages/execution/src/step/stepenv.ts	packages/session/src/runtime/proc/index.ts
-deep	packages/execution/src/step/stepfollowup.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/execution/src/step/stephandoff.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/execution/src/step/stephandoff.ts	packages/pf-engine/src/driver/state/index.ts
 deep	packages/execution/src/step/stephandoff.ts	packages/pf-engine/src/stepcall/index.ts
-deep	packages/execution/src/step/stephub.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/execution/src/step/stephub.ts	packages/pf-engine/src/stepcall/index.ts
-deep	packages/execution/src/step/stepmem.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/execution/src/step/stepnote.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/execution/src/step/types.ts	packages/pf-engine/src/driver/state/index.ts
 deep	packages/execution/src/step/types.ts	packages/pf-engine/src/seams/index.ts
-deep	packages/execution/src/step/writerstamp.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/execution/src/taskrepo/taskrepo.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/execution/src/workflow/acceptance.ts	packages/pf-core/src/gostd/text.ts
 deep	packages/execution/src/workflow/acceptance.ts	packages/pf-core/src/workflow/registry.ts
-deep	packages/execution/src/workflow/analysis.ts	packages/pf-core/src/gostd/text.ts
-deep	packages/execution/src/workflow/prep.ts	packages/pf-core/src/gostd/text.ts
 deep	packages/execution/src/workflow/rehearsal.ts	packages/pf-core/src/workflow/registry.ts
-deep	packages/execution/src/workflow/releasegate.ts	packages/pf-core/src/gostd/text.ts
 deep	packages/execution/test/analysis/assembly.test.ts	packages/session/src/task/index.ts
 deep	packages/execution/test/analysis/fixtures.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/execution/test/analysis/fixtures.ts	packages/session/src/harness/index.ts
@@ -301,7 +275,6 @@ deep	packages/execution/test/runtime-scene/scene.test.ts	packages/pf-core/src/wo
 deep	packages/execution/test/runtime-scene/scene.test.ts	packages/pf-engine/src/runtime/state/index.ts
 deep	packages/execution/test/runtime-scene/seal.test.ts	packages/pf-engine/src/runtime/state/index.ts
 deep	packages/execution/test/step/accepts.test.ts	packages/pf-engine/src/stepcall/index.ts
-deep	packages/execution/test/step/driver.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/execution/test/step/fixtures.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/execution/test/step/fixtures.ts	packages/pf-engine/src/stepcall/index.ts
 deep	packages/execution/test/step/gates.test.ts	packages/pf-engine/src/stepcall/index.ts
@@ -1117,26 +1090,18 @@ duplicate	packages/session/src/pi-extensions/policy/guard-rules.ts	packages/sess
 duplicate	packages/session/src/pi-extensions/policy/match.ts	packages/session/stepagentassets/extensions/guard/match.ts
 edge	execution	internal/common/capsule/overrides.go	apps	internal/common/atomicfile/
 edge	execution	packages/execution/src/analysis/analysis_queue.ts	apps	apps/pf/src/kernel/index.ts
-edge	execution	packages/execution/src/analysis/analysis_queue.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/src/analysis/analysis_redo.ts	apps	apps/pf/src/kernel/index.ts
-edge	execution	packages/execution/src/analysis/analysis_redo.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/src/analysis/analysis_write.ts	apps	apps/pf/src/kernel/index.ts
-edge	execution	packages/execution/src/analysis/analysis_write.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/src/analysis/face.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/execution/src/analysis/index.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/execution/src/analysis/lane_analysis.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/execution/src/analysis/tasks.ts	apps	apps/pf/src/kernel/index.ts
-edge	execution	packages/execution/src/analysis/tasks.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/src/analysis/workitems_route.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/execution/src/butler.ts	apps	apps/station/src/http.ts
 edge	execution	packages/execution/src/capsule/asks.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	execution	packages/execution/src/capsule/overrides.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	execution	packages/execution/src/capsule/spawnjournal.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	execution	packages/execution/src/capsule/subagents.ts	gostd	packages/pf-core/src/gostd/filepath.ts
-edge	execution	packages/execution/src/gitops/exec.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	execution	packages/execution/src/gitops/gitops.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	execution	packages/execution/src/gitops/oversize.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	execution	packages/execution/src/gitops/wip.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/src/lane-analysis.ts	apps	apps/pf/src/transport/index.ts
 edge	execution	packages/execution/src/lane-analysis.ts	apps	apps/station/src/http.ts
 edge	execution	packages/execution/src/resources/hostslots.ts	gostd	packages/pf-core/src/gostd/index.ts
@@ -1150,34 +1115,19 @@ edge	execution	packages/execution/src/runtime/scene/goutil.ts	gostd	packages/pf-
 edge	execution	packages/execution/src/runtime/scene/materialize.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/src/runtime/scene/repos.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/src/runtime/scene/scene.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	execution	packages/execution/src/step/args.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	execution	packages/execution/src/step/keyedfile.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	execution	packages/execution/src/step/memface.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/src/step/stepcall.ts	apps	apps/pf/src/kernel/index.ts
-edge	execution	packages/execution/src/step/stepcall.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/src/step/stepenvdeploy.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/execution/src/step/stepfollowup.ts	apps	apps/pf/src/kernel/index.ts
-edge	execution	packages/execution/src/step/stepfollowup.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/src/step/stephandoff.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/execution/src/step/stephandoff.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/src/step/stepheavy.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/execution/src/step/stephub.ts	apps	apps/pf/src/kernel/index.ts
-edge	execution	packages/execution/src/step/stephub.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/src/step/stepmem.ts	apps	apps/pf/src/kernel/index.ts
-edge	execution	packages/execution/src/step/stepmem.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/src/step/stepnote.ts	apps	apps/pf/src/kernel/index.ts
-edge	execution	packages/execution/src/step/stepnote.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	execution	packages/execution/src/step/writerstamp.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	execution	packages/execution/src/taskrepo/taskrepo.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	execution	packages/execution/src/workflow/acceptance.ts	gostd	packages/pf-core/src/gostd/text.ts
-edge	execution	packages/execution/src/workflow/analysis.ts	gostd	packages/pf-core/src/gostd/text.ts
-edge	execution	packages/execution/src/workflow/prep.ts	gostd	packages/pf-core/src/gostd/text.ts
-edge	execution	packages/execution/src/workflow/releasegate.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	execution	packages/execution/test/analysis/fixtures.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/execution/test/butler-scripts.test.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/execution/test/lane-analysis.test.ts	apps	apps/station/test/data-routes.ts
 edge	execution	packages/execution/test/lane-analysis.test.ts	apps	apps/station/test/station-fake.ts
-edge	execution	packages/execution/test/step/driver.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/test/step/fixtures.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/pf-engine/src/driver/interact/handoff.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/pf-engine/src/driver/interact/landing.ts	gostd	packages/pf-core/src/gostd/index.ts

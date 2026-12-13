@@ -19,7 +19,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
-import { ERROR_CODES, go, marshal, type api } from '../../../contract/index.ts';
+import { ERROR_CODES, encodeDocument, type api } from '@polyforge/contract/host';
 import { PfError, asPfError, errorText, mask, writeAsync } from '@polyforge/kernel';
 import { checkEnvDecl, EnvDeclDir, envNameOf, type EnvDecl, type EnvStep } from '../../../contract/index.ts';
 import { command, env as gitEnv } from '../taskrepo/index.ts';
@@ -526,8 +526,8 @@ async function recordEvidence(c: EnvsContext, wi: string, rec: DeployRecord): Pr
       const list = Array.isArray(had) ? [...had, entry].slice(-EnvDeployKeep) : [entry];
       await c.hub.writeAttrs(wi, {
         key: EnvDeployAttr,
-        value: new GoRawJSON(marshal(go.any, list)),
-        if: { [EnvDeployAttr]: new GoRawJSON(marshal(go.any, had ?? null)) },
+        value: new GoRawJSON(encodeDocument(list)),
+        if: { [EnvDeployAttr]: new GoRawJSON(encodeDocument(had ?? null)) },
       });
       return `recorded on ${it.slug || wi} (attrs ${EnvDeployAttr})`;
     } catch (err) {

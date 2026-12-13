@@ -5,8 +5,9 @@
 //
 // Reach: station code only; no route serves it and no step agent reaches it.
 
-import * as gostd from '@polyforge/pf-core/gostd';
-import { decode, go, type GoType } from '../../../contract/index.ts';
+import { byteText } from '@polyforge/kernel';
+import { OrderedObject, parseOrdered } from '@polyforge/contract/host';
+import { hubStrings, queryText } from './hub-data.ts';
 import type { RecalledMemory } from '@polyforge/pf-engine/runtime/state';
 import type { StepHub } from './types.ts';
 
@@ -20,13 +21,6 @@ export interface MemSearchHit {
   title?: string | null;
   content_excerpt?: string;
 }
-const MemSearchHit: GoType<MemSearchHit> = go.struct('daemon.memSearchHit', () => [
-  go.field('id', go.string),
-  go.field('type', go.string),
-  go.field('title', go.ptr(go.string)),
-  go.field('content_excerpt', go.string),
-]);
-const SearchAnswer: GoType<{ items?: MemSearchHit[] | null }> = go.struct('', () => [go.field('items', go.slice(MemSearchHit))]);
 
 /**
  * Go recallSnapshot: the claim-time seam — goal+content (and the work item's own project, so the search is scoped
@@ -46,11 +40,16 @@ export function recallSnapshot(hub: Pick<StepHub, 'doRaw'>): (query: string, pro
  * every-token-must-match search would rarely answer.
  */
 export async function memSearch(hub: Pick<StepHub, 'doRaw'>, query: string, project: string, topK: number, excerptRunes: number): Promise<MemSearchHit[]> {
-  const v = new gostd.GoValues().set('q', query).set('match', 'any');
+  const v = new URLSearchParams({ q: query, match: 'any' });
   if (project !== '') v.set('project', project);
   if (topK > 0) v.set('limit', String(topK));
   v.set('excerpt', String(excerptRunes));
-  const raw = await hub.doRaw('GET', '/api/v1/memories/search?' + v.encode());
+  const raw = await hub.doRaw('GET', '/api/v1/memories/search?' + queryText(v));
   if (raw === null) return [];
-  return (decode(SearchAnswer, gostd.decodeGoString(raw))?.items ?? []).map((h) => h ?? {});
+  const doc = parseOrdered(byteText(raw));
+  if (doc === null) return [];
+  if (!(doc instanceof OrderedObject)) throw new Error('expected a memory search answer');
+  const items = doc.entries.findLast(([key]) => key.toLowerCase() === 'items')?.[1] ?? [];
+  if (!Array.isArray(items)) throw new Error('expected memory search items');
+  return items.map(hit => hubStrings(hit, ['id', 'type', 'title', 'content_excerpt']));
 }

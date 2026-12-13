@@ -17,7 +17,6 @@ import { TokenRegistry, type Claims } from '../../../identity/src/index.ts';
 import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
 import { DEFAULT_PROFILE, type RouteRequest } from '@polyforge/contract/host';
 import { stepCallHandler, type DriverReadings, type StepHubContext, type StepDeps, type StepJobInfo } from '../../src/step/index.ts';
-import { testDriver } from './driver.ts';
 
 export const T = { timeout: 60_000 };
 
@@ -181,7 +180,7 @@ export class Fixture {
           return tokens.revokeDispatch(w, step, spawnN);
         },
       },
-      driver: testDriver(opts.driver),
+      driver: opts.driver,
     };
     this.handler = stepCallHandler(this.deps);
     if (opts.bare) return;

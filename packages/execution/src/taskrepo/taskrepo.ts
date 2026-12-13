@@ -16,7 +16,8 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import * as fsp from 'node:fs/promises';
 import { environ, envObject, lookPath, startErrorText } from '@polyforge/kernel';
-import { compareGo, strerror } from '@polyforge/pf-core/gostd';
+import { getSystemErrorMessage } from 'node:util';
+import { compareNames } from '../repo-files.ts';
 
 /** readTimeout bounds one git read (ms). */
 const readTimeoutMs = 10_000;
@@ -215,7 +216,10 @@ async function startFailure(file: string, dir: string, err: unknown): Promise<Er
     try {
       await fsp.stat(dir);
     } catch (serr) {
-      return new Error(`chdir ${dir}: ${strerror(serr)}`, { cause: err });
+      const { errno, message, code } = serr as NodeJS.ErrnoException;
+      const detail = code === 'ELOOP' ? 'too many levels of symbolic links' : code === 'ENAMETOOLONG' ? 'file name too long'
+        : errno && errno < 0 ? getSystemErrorMessage(errno) : message;
+      return new Error(`chdir ${dir}: ${detail}`, { cause: err });
     }
   }
   return startError(file, err);
@@ -290,6 +294,6 @@ export async function names(reposDir: string): Promise<string[]> {
   for (const e of ents) {
     if (e.isDirectory() && !e.name.startsWith('.')) out.push(e.name);
   }
-  return out.sort(compareGo);
+  return out.sort(compareNames);
 }
 

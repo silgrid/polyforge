@@ -7,8 +7,8 @@
 // writes of its `pf step hub` calls, made by the station when its round hands off done (a step process holds no
 // AIHub key and no machine key).
 
-import * as gostd from '@polyforge/pf-core/gostd';
-import { decode, go, type GoType, type api } from '../../../contract/index.ts';
+import { hubFields } from './hub-data.ts';
+import type { api } from '@polyforge/contract/host';
 import { WrappedError } from '@polyforge/kernel';
 import type { AihubClient, Relation } from '@polyforge/hub';
 
@@ -26,7 +26,6 @@ function displayName(slug: string, id: string): string {
   return slug !== '' ? slug : id;
 }
 
-const Created: GoType<{ id?: string; slug?: string }> = go.struct('', () => [go.field('id', go.string), go.field('slug', go.string)]);
 
 /**
  * Go fileKeyed: files a work item of project on lane (not submitted), idempotent by key — a work item of the
@@ -71,7 +70,7 @@ export async function fileKeyed(
   if (raw === null) err = 'unexpected end of JSON input';
   else {
     try {
-      wi = decode(Created, gostd.decodeGoString(raw)) ?? {};
+      wi = hubFields(raw, ['id', 'slug']);
     } catch (e) {
       err = (e as Error).message;
     }
