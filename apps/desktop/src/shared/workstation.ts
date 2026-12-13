@@ -1,5 +1,6 @@
 import { hostBackgroundFrame, hostBackgroundLost, connectionLink, type ConnectionLink,
   noteWorkstation, type WorkstationDebug, TimedOut, validId } from '@polyforge/ui/kit/requests';
+import type { Cursor as TopicCursor, Message } from '@polyforge/events';
 import { AnswerLost, CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, HostUnavailable, runtimeCapability, TurnRefused, WriteRefused } from '../../../../packages/contract/src/index.ts';
 import type { Answer, Config, Dialog, Event, EventPacket, Harness, HarnessInstallation, HarnessInstallations, ImageAttachment, JobDetail, Session, TerminalCommand } from '../../../../packages/contract/src/index.ts';
 import { jobDispatchChange, validProfile, validStep, validWorkItem } from '../../../../packages/contract/src/index.ts';
@@ -25,6 +26,12 @@ const maxCursors = 8;
 // A stream lost under its channels is opened again after these delays (the last repeats) until one opens.
 const reopenDelays = [1_000, 2_000, 4_000, 8_000, 10_000];
 const epochPattern = /^[a-f0-9-]{36}$/;
+type TopicWatch = {
+  listeners: Set<() => void>;
+  since?: TopicCursor;
+  channel?: string;
+  retry?: ReturnType<typeof setTimeout>;
+};
 type Active = {
   key: string;
   api: PiWeb;
@@ -90,6 +97,46 @@ export class Workstation {
   // A lost HTTP response is not permission to submit the same dialog again.
   private readonly attemptedAnswers = new Set<string>();
   private readonly forking = new Set<string>();
+  private readonly topics = new Map<string, TopicWatch>();
+
+  readonly subscribeTopic = (topic: string, refresh: () => void) => {
+    let watch = this.topics.get(topic);
+    if (!watch) {
+      watch = { listeners: new Set() };
+      this.topics.set(topic, watch);
+      if (this.active?.stream) this.watchTopic(this.active.stream, topic, watch);
+      else if (this.active) this.stream(this.active);
+    }
+    const current = watch;
+    current.listeners.add(refresh);
+    return () => {
+      if (!current.listeners.delete(refresh) || current.listeners.size) return;
+      this.topics.delete(topic);
+      clearTimeout(current.retry);
+      if (current.channel) this.active?.stream?.close(current.channel);
+    };
+  };
+
+  private watchTopic(stream: PageStream, topic: string, watch: TopicWatch) {
+    clearTimeout(watch.retry);
+    const channel = watch.channel = randomUuid();
+    const lost = () => {
+      // A stream loss retries all channels through the connection bar, not one timer per view.
+      if (this.active?.stream !== stream || watch.channel !== channel || this.topics.get(topic) !== watch) return;
+      stream.close(channel);
+      watch.retry = setTimeout(() => {
+        if (this.active?.stream === stream) this.watchTopic(stream, topic, watch);
+      }, reopenDelays[0]);
+    };
+    void stream.open('watch', channel, { topics: [topic], since: watch.since }, {
+      lost,
+      event: value => {
+        const { epoch, seq } = value as Message;
+        watch.since = { epoch, seq };
+        for (const refresh of watch.listeners) refresh();
+      },
+    }).catch(lost);
+  }
 
   private answerKey(state: Active, watch: Watch, id: string) {
     return JSON.stringify([state.api.origin, watch.id, id]);
@@ -131,6 +178,10 @@ export class Workstation {
     const { active, pending } = this;
     this.active = this.pending = undefined;
     if (active) {
+      for (const watch of this.topics.values()) {
+        clearTimeout(watch.retry);
+        watch.channel = watch.since = undefined;
+      }
       active.watches.clear();
       active.terminals.clear();
       clearTimeout(active.reopenTimer);
@@ -536,6 +587,7 @@ export class Workstation {
         link: connectionLink('stream', () => this.reopen(state)), streamDown: false, reopenAttempt: 0,
       };
       this.active = state;
+      if (this.topics.size) this.stream(state);
       return { key, address: api.origin, list, claude: effectiveClaude('unknown', harnesses) };
     } finally {
       if (this.pending === api) this.pending = undefined;
@@ -574,6 +626,7 @@ export class Workstation {
         },
       });
       state.stream = stream;
+      for (const [topic, watch] of this.topics) this.watchTopic(stream, topic, watch);
     }
     return state.stream;
   }

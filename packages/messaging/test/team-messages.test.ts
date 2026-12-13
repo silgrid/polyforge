@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { pfConcurrency } from '../../../apps/station/src/station-pf.ts';
+import { pfConcurrency } from '@polyforge/contract/host';
 import { createTeamMessagesRoute } from '../src/team-messages.ts';
 import type { Pair } from '../../workspace/src/workspace-index.ts';
 import { serveRoute, stubScope, unregistered } from '../../../apps/station/test/data-routes.ts';

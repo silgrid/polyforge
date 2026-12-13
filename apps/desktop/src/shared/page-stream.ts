@@ -130,7 +130,7 @@ export class PageStream {
   private frames = 0;
   private heartbeats = 0;
   private streamId?: string;
-  private readonly actions = new WeakMap<ChannelListener, 'watch' | 'shell'>();
+  private readonly actions = new WeakMap<ChannelListener, 'watch' | 'shell' | 'topics'>();
 
   constructor(api: PiWeb, hooks: StreamHooks) {
     this.api = api;
@@ -166,7 +166,7 @@ export class PageStream {
   async open(action: 'watch' | 'shell', channel: string, body: Record<string, unknown>, listener: ChannelListener) {
     if (this.ended) throw new Error(closedText);
     this.channels.set(channel, listener);
-    this.actions.set(listener, action);
+    this.actions.set(listener, body.topics ? 'topics' : action);
     try {
       const id = await this.id.promise;
       await Promise.all(this.closing);

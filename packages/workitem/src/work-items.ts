@@ -8,8 +8,9 @@ import { cellOutOfScope, cellsOf, isProfile, isProject, mapLimited, noPairs, pai
   workspaceParam, type Cell, type Pair, type RouteHandler, type WorkspaceScope } from '../../workspace/src/index.ts';
 import { HttpError, json, readJson, record, refused, requestAborted, writeError } from '../../../apps/station/src/http.ts';
 import type { Data } from '../../../apps/station/src/http.ts';
-import { failureReport, jsonOf, pfHttpError, PfRefusal, readFailure, settled, wire } from '../../../apps/station/src/station-pf.ts';
-import type { Pf, ReadFailure } from '../../../apps/station/src/station-pf.ts';
+import { failureReport, jsonOf, PfRefusal, readFailure, settled, wire } from '@polyforge/contract/host';
+import { pfHttpError } from '../../../apps/station/src/http.ts';
+import type { Pf, ReadFailure } from '@polyforge/contract/host';
 import type { CliContext, OpContext } from '../../../apps/pf/src/kernel/index.ts';
 import { api, protocol, wistatus } from '../../contract/index.ts';
 import { parkedPredecessors, parsePrepReport, releasePlanOf, renderGateSection } from '../../contract/index.ts';

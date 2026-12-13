@@ -89,7 +89,7 @@ import {
   type ModesHub,
   type QEntry,
 } from '../../../execution/src/resources/index.ts';
-import type { Hub } from '../../../../apps/station/src/routes/index.ts';
+import type { Hub } from '@polyforge/contract/host';
 import { capsuleLaneGraph, hubStepEnv, commandEnv, handoffUsage, recallSnapshot, stepFileSource, stepHubSink, type HubEnvSource, type StepHubContext } from '../../../execution/src/step/index.ts';
 import { capsuleWorkflow, execFaces, queryLoop, type WatchHubContext } from '../../../pf-station/src/watch/index.ts';
 import type { HubConfig } from './cellconfig.ts';

@@ -11,6 +11,8 @@
     "./execution": "./src/execution/index.ts",
     "./host": "./src/host/index.ts",
     "./hub": "./src/hub/index.ts",
+    ".": "./src/index.ts",
+    "./kit": "./src/kit/index.ts",
     "./session": "./src/session/index.ts",
     "./settings": "./src/settings/index.ts",
     "./files": "./src/files/index.ts",
@@ -33,6 +35,7 @@
     "@polyforge/contract": "0.0.0",
     "@polyforge/execution": "0.0.0",
     "@polyforge/settings": "0.0.0",
+    "@polyforge/workflow": "0.0.0",
     "react": "19.3.1",
     "dompurify": "3.5.1",
     "hast-util-to-jsx-runtime": "2.3.7",
@@ -44,6 +47,7 @@
     "uqr": "0.1.3"
   },
   "devDependencies": {
+    "@polyforge/events": "0.0.0",
     "@playwright/test": "1.61.1",
     "@types/react": "19.2.17",
     "@types/react-dom": "19.2.3",

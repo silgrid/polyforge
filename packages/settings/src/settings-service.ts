@@ -18,8 +18,8 @@ import { engineTextPrefix } from '../../execution/src/engine-state.ts';
 import { defaultHubFacts, defaultHubIdentity, readBuiltinRecord } from '../../hub/src/host-aihub.ts';
 import { HttpError, record } from '../../../apps/station/src/http.ts';
 import type { Data } from '../../../apps/station/src/http.ts';
-import { failureReport, jsonOf, pfEnv, PfRefusal, pfStatus, readFailure, settled, wire } from '../../../apps/station/src/station-pf.ts';
-import type { Pf } from '../../../apps/station/src/station-pf.ts';
+import { failureReport, jsonOf, pfEnv, PfRefusal, pfStatus, readFailure, settled, wire } from '@polyforge/contract/host';
+import type { Pf } from '@polyforge/contract/host';
 
 const maxBytes = 4 * 1024 * 1024;
 const tierPattern = /^step_tiers\.([a-z][a-z0-9-]{0,39})$/;
@@ -496,7 +496,7 @@ export function createSettingsService({ pf: pfCalls, cwd, selectPi, catalogClaud
       models: piModels ? '模型来自 Pi 目录，可用性需单独核验。' : '无法读取 Pi 模型目录。',
       skill,
     };
-    // Each pf read the page got nothing from: pf's cause on one line, and what 「复制详情」 copies (station-pf.ts).
+    // Each pf read the page got nothing from: pf's cause on one line, and what 「复制详情」 copies (assemble.ts).
     const failure = (what: string, read: unknown, op: string, timeout: number, shape: string) => {
       const { reason, detail } = failureReport([readFailure(what, `读取 ${what}`, op, { cwd }, timeout, read, shape)], `无法读取${what}。`, 'settings');
       return { reason: reason!, detail: detail! };

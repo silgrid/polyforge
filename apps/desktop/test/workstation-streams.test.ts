@@ -100,6 +100,41 @@ async function settle() {
   for (let i = 0; i < 20; i++) await setImmediate();
 }
 
+test('views of one topic share a channel beside the session and resume on the next page stream', async t => {
+  const { ws, connect, streams, posts, closes } = fixture();
+  t.after(() => ws.close());
+  let count = 0;
+  const leave = ws.subscribeTopic('host', () => count++);
+  const key = await connect();
+  const stop = ws.subscribeTopic('host', () => count++);
+  await ws.call('watch', { key, id: 'pi-a', watch: 'pi-view' });
+  await settle();
+  const channels = () => posts.filter(post => post.body.topics);
+  assert.equal(streams.length, 1);
+  assert.equal(channels().length, 1);
+  const channel = String(channels()[0].body.channel);
+  const cursor = { epoch: 'abc', seq: 9 };
+  streams[0].emit(channel, { ...cursor, reset: true, snapshot: { host: {} } });
+  await settle();
+  assert.equal(count, 2);
+  leave();
+  assert.deepEqual(closes(), []);
+  streams[0].fail();
+  await settle();
+  retryConnections();
+  await settle();
+  assert.equal(channels().length, 2);
+  assert.equal(channels()[1].stream, streams[1].id);
+  assert.deepEqual(channels()[1].body.since, cursor);
+  const resumed = String(channels()[1].body.channel);
+  streams[1].emit(resumed, { ...cursor, seq: 10, topic: 'host', kind: 'slots.changed' });
+  await settle();
+  assert.equal(count, 3);
+  stop();
+  await settle();
+  assert.deepEqual(closes(), [resumed]);
+});
+
 const connected = (sessionId: string, isStreaming = true) => ({ type: 'connected', sessionId, isStreaming });
 const answer = { requestId: 'shared', answer: { confirmed: true } };
 

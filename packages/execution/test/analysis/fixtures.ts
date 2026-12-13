@@ -33,7 +33,8 @@ import { parseCandidate } from '../../../session/src/harness/index.ts';
 import type { Claims } from '../../../identity/src/index.ts';
 import type { Defaults } from '../../../session/src/supervise/index.ts';
 import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
-import { DEFAULT_PROFILE, Router, type Identity } from '../../../../apps/station/src/routes/index.ts';
+import { DEFAULT_PROFILE, type Identity } from '@polyforge/contract/host';
+import { Router } from '@polyforge/identity';
 import { AnalysisFace, newTaskManager, registerAnalysis, type AnalysisTasks, type TaskHooks } from '../../src/analysis/index.ts';
 
 export const T = { timeout: 60_000 };

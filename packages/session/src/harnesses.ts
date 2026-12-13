@@ -12,7 +12,9 @@ import { compareVersions, satisfiesRange } from '../../contract/src/index.ts';
 import { contains } from '../../settings/src/config.ts';
 import { record } from '../../../apps/station/src/http.ts';
 import type { Harness } from './store.ts';
-import { messageOf, readCapped, redactedTail as redact, runFile, StepFailure, urlCredentials } from '../../host/src/tool-install.ts';
+import { redactedDetail as redactedTail } from '@polyforge/kernel';
+export { redactedTail };
+import { messageOf, readCapped, runFile, StepFailure } from '../../host/src/tool-install.ts';
 
 // Pi and Claude Code are ordinary user installs under the user prefix `$HOME/.local`: npm puts the package in
 // `~/.local/lib/node_modules/<package>` and the command is `~/.local/bin/<pi|claude>` (the image's PATH includes
@@ -125,18 +127,6 @@ const failureOf = (error: StepFailure): Failure => ({ error: error.message, ...(
 function fail(error: string, detail?: string): never {
   throw raise({ error, detail });
 }
-
-/**
- * The last lines of a tool's output, for a failure's detail: the scratch and HOME paths shortened, and anything that
- * looks like a credential (npm auth settings, tokens, a password in a URL, an Authorization value) masked.
- */
-export function redactedTail(text: string, paths: readonly [string | undefined, string][] = []): string {
-  return redact(text, npmMasks, paths, { ansi: false });
-}
-const npmMasks = [
-  [/((?:_authToken|_auth|_password|authToken|token|password|secret)\s*[=:]\s*)\S+/gi, '$1***'], urlCredentials,
-  [/\bnpm_[A-Za-z0-9]{16,}\b/g, 'npm_***'], [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '$1 ***'],
-] as const;
 
 /** A failed `npm install` (execFile's error): its exit, its own first error lines, and the end of what it printed. */
 function npmFailure(error: unknown, spec: string, paths: readonly [string | undefined, string][]): Failure {

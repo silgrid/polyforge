@@ -11,8 +11,8 @@ import { goToSettings } from './settings-nav.ts';
 import { createFeedbackRoute } from '../../../packages/host/index.ts';
 import type { FeedbackOps } from '../../../packages/host/index.ts';
 import { HttpError } from '../../station/src/http.ts';
-import { PfRefusal } from '../../station/src/station-pf.ts';
-import type { Pf } from '../../station/src/station-pf.ts';
+import { PfRefusal } from '@polyforge/contract/host';
+import type { Pf } from '@polyforge/contract/host';
 import { stubScope } from '../../station/test/data-routes.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture, fixtureAssets } from './fixture.mjs';

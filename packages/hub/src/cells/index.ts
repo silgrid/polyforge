@@ -1,6 +1,8 @@
 // Only the station holds the AIHub key. No route returns it.
 
-import type { Route, Router } from '../../../../apps/station/src/routes/index.ts';
+import { socket } from '@polyforge/contract';
+import { bindSocket } from '@polyforge/contract/host';
+import type { Route, SocketRegistrar } from '@polyforge/contract/host';
 import type { SessionWriterStamp } from './proxy.ts';
 import type { HubRegistry } from './registry.ts';
 import { addProfileRoute, configCheckRoute, configReloadRoute, prepareServerRoute, profilesRoute, proxyRoute, verifyKeyRoute } from './routes.ts';
@@ -33,16 +35,16 @@ export interface HubsDeps {
 
 /** The Cell face's rows: six Host rows and one Cell row. */
 export const HUBS_ROUTES: readonly Route<HubsDeps>[] = Object.freeze([
-  { scope: 'host', method: 'GET', path: '/profiles', handler: profilesRoute },
-  { scope: 'host', method: 'POST', path: '/profiles', handler: addProfileRoute },
-  { scope: 'host', method: 'POST', path: '/profiles/{profile}/verify-key', handler: verifyKeyRoute },
-  { scope: 'host', method: 'POST', path: '/profiles/{profile}/prepare-server', handler: prepareServerRoute },
-  { scope: 'host', method: 'POST', path: '/config/reload', handler: configReloadRoute },
-  { scope: 'host', method: '', path: '/aihub/{path...}', handler: proxyRoute },
-  { scope: 'cell', method: 'POST', path: '/config/check', handler: configCheckRoute },
+  bindSocket<HubsDeps>(socket.getProfiles, 'host', profilesRoute),
+  bindSocket<HubsDeps>(socket.postProfiles, 'host', addProfileRoute),
+  bindSocket<HubsDeps>(socket.postProfilesVerifyKey, 'host', verifyKeyRoute),
+  bindSocket<HubsDeps>(socket.postProfilesPrepareServer, 'host', prepareServerRoute),
+  bindSocket<HubsDeps>(socket.postConfigReload, 'host', configReloadRoute),
+  bindSocket<HubsDeps>(socket.proxy, 'host', proxyRoute),
+  bindSocket<HubsDeps>(socket.postConfigCheck, 'cell', configCheckRoute),
 ]);
 
 /** Attaches the Cell face's rows (HUBS_ROUTES). */
-export function registerHubs(router: Pick<Router, 'registerRoute'>, deps: HubsDeps): void {
+export function registerHubs(router: SocketRegistrar, deps: HubsDeps): void {
   for (const r of HUBS_ROUTES) router.registerRoute(r.method, r.path, r.scope, r.handler(deps));
 }
