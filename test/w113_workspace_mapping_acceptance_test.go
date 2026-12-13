@@ -67,45 +67,29 @@ func w113EnvProjectTok() string { return w113Tok("PF_", "PROJECT") }
 func w113EnvWorkspaceTok() string { return w113Tok("POLYFORGE_", "WORKSPACE") }
 
 // ---------------------------------------------------------------------------
-// Config fixtures: the cli.toml shapes the spec pins.
+// Workspace fixtures.
 // ---------------------------------------------------------------------------
 
-// w113WS is one `[workspace."<key>"]` section of a cli.toml fixture.
+// Each project here belongs to the default hub.
 type w113WS struct {
 	key      string // section key exactly as written (~/… or absolute)
 	projects []string
 }
 
-// w113ConfigFile writes a cli.toml fixture: the flat connection keys
-// plus one section per workspace, and returns the path. Empty
-// server/apiKey/socket values skip their lines (dummies are fine —
-// the fixture is about the mapping, not the connection).
 func w113ConfigFile(t *testing.T, path, server, apiKey, socket string, ws []w113WS) string {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
+	if server == "" {
+		server = "http://127.0.0.1:1"
 	}
-	var b strings.Builder
-	if server != "" {
-		fmt.Fprintf(&b, "server = %q\n", server)
-	}
-	if apiKey != "" {
-		fmt.Fprintf(&b, "api_key = %q\n", apiKey)
-	}
+	var host map[string]any
 	if socket != "" {
-		fmt.Fprintf(&b, "daemon_socket = %q\n", socket)
+		host = map[string]any{"socket": socket}
 	}
-	b.WriteString("user_id = \"usr_root\"\n")
+	workspaces := map[string]map[string]any{}
 	for _, w := range ws {
-		fmt.Fprintf(&b, "\n[workspace.%q]\n", w.key)
-		// w113ProjectList renders the COMPLETE array (["a", "b"]) —
-		// the writer adds no brackets of its own.
-		fmt.Fprintf(&b, "projects = %s\n", w113ProjectList(w.projects))
+		workspaces[w.key] = fixtureWorkspace("default", w.projects...)
 	}
-	if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
+	return fixtureConfig(t, path, host, map[string]map[string]any{"default": fixtureHub(server, apiKey)}, workspaces)
 }
 
 // w113ProjectList renders the projects array body: ["a", "b"].
