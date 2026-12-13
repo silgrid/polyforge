@@ -1,88 +1,52 @@
 package test
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
-
-	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 )
 
-// v1_s17: a SIGKILL landing AFTER the envelope write, driver/envelope
-// edition (the fakepi crash-after-write shape). The fix step's process
-// writes its result envelope to the drop path and dies immediately — the
-// written envelope must still be collected EXACTLY ONCE: the driver's
-// collection polls the drop path independently of the process's
-// liveness, so the crash after the write is teardown, never a death —
-// no recovery fires, no re-derivation happens, and the workflow advances
-// past the crashed process as if it had exited politely.
+// The handoff endpoint stops its caller before returning. Freeze only the
+// harness, leaving its tool free to write the handoff, then kill the harness
+// in the interval between persistence and completion of teardown.
 func TestSealCrashResume(t *testing.T) {
 	inst := newV1Install(t)
-	wi := inst.newWI(t, "s17: crash after the envelope write, collected exactly once",
-		[]map[string]any{
-			// The crash-after-write shape: the envelope lands, then the
-			// process dies (exit 101) before the driver's teardown.
-			{"do": "envelope", "id": "fix", "outcome": "completed", "crash": "after"},
-			{"do": "envelope", "id": "review", "outcome": "completed"},
-		}, nil)
-	d := newV1Daemon(t, inst)
-	d.start()
+	hold := t.TempDir()
+	fix := holdAction("fix", hold)
+	fix["run"] = []string{fix["run"].([]string)[0] + `; printf 'fix completed.' | pf step handoff --status done --body -`}
+	wi := inst.newWI(t, "crash after handoff, collected exactly once", []map[string]any{fix, {"id": "review"}}, nil)
+	d := newSessionDaemon(t, inst)
 	t.Cleanup(func() { killOrphans(wi) })
-	d.pf(t, "submit", wi)
-	capDir := d.capsuleDir(wi)
-
-	// The crash happened on cue (the step process journaled it).
-	waitUntil(t, 30*time.Second, "the after-write crash was never journaled", func() bool {
-		for _, rec := range fakeJournal(t, capDir) {
-			if rec["type"] == "crash_after" && rec["step"] == "fix" {
-				return true
-			}
+	dir := submitSessionPlan(t, d, wi)
+	deadline := time.Now().Add(30 * time.Second)
+	waitHeld(t, hold, time.Until(deadline))
+	pid := recoveryPID(t, dir, wi)
+	if err := syscall.Kill(pid, syscall.SIGSTOP); err != nil {
+		t.Fatal(err)
+	}
+	releaseHold(t, hold)
+	waitUntil(t, time.Until(deadline), "fix handoff not persisted before crash", func() bool {
+		b, err := os.ReadFile(filepath.Join(dir, "handoffs.jsonl"))
+		var h struct {
+			Step, Status string
+			Round        int
 		}
-		return false
+		return err == nil && json.Unmarshal(b, &h) == nil && h.Step == "fix" && h.Status == "done" && h.Round == 1
 	})
-
-	// The written envelope was collected exactly once and the workflow
-	// advanced: fix is done with exactly one accepted attempt (a second
-	// collection would be the duplicate-result refusal), and no recovery
-	// signal ever fired for the crash.
-	waitStepStatus(t, d, wi, "fix", "done", 30*time.Second)
-	x := readExecution(t, capDir)
-	accepted := 0
-	for _, a := range x.Steps["fix"].Attempts {
-		if a["cause"] == "accepted" {
-			accepted++
-		}
+	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
 	}
-	if accepted != 1 {
-		t.Fatalf("fix carries %d accepted attempts, want 1 (collected exactly once): %+v", accepted, x.Steps["fix"].Attempts)
-	}
-	if h := acceptedHandoff(t, capDir, "fix", 1); h.Handoff.Status != stepcall.StatusDone {
-		t.Fatalf("the crashed process's hand-off is %s, want done", h.Handoff.Status)
-	}
-	if n := countOf(d.eventKinds(t, wi), "needs_recovery"); n != 0 {
-		t.Fatalf("needs_recovery fired %d times pre-completion (the crash-after-write is teardown, not death): %v",
-			n, d.eventKinds(t, wi))
-	}
-
-	// The workflow ran to its terminal wrap on the surviving dispatches.
-	waitWorkflowStatus(t, d, wi, "completed", 90*time.Second)
+	waitUntil(t, 30*time.Second, "handoff not accepted after crash", func() bool {
+		return recoveryRunAt(dir).Seq >= 3
+	})
+	waitUntil(t, 90*time.Second, "run not sealed", func() bool { return recoveryRunAt(dir).Status == "done" })
+	checkRecoveryHandoffs(t, d, wi, dir)
 	inst.waitWIStatus(t, wi, "done", 60*time.Second)
-
-	// The spawn journal holds exactly the two step dispatches (no
-	// re-derivation), the whole chain is done, and the only recovery
-	// signal in the events log is the completion translation.
-	spawns := waitSpawnCount(t, d, wi, 2, 30*time.Second)
-	if len(spawns) != 2 {
-		t.Fatalf("spawn journal has %d entries, want 2 (no re-derivation): %+v", len(spawns), spawns)
-	}
-	x = readExecution(t, capDir)
-	for _, step := range []string{"fix", "review"} {
-		if st := x.Steps[step]; st == nil || st.Status != "done" {
-			t.Fatalf("step %s: %+v, want done", step, st)
-		}
-	}
-	kinds := d.eventKinds(t, wi)
-	if n := countOf(kinds, "needs_recovery"); n != 0 {
-		t.Fatalf("needs_recovery fired %d times, want 0 (the completion is no death): %v", n, kinds)
+	if n := len(recoveryBirths(t, dir)); n != 2 {
+		t.Fatalf("got %d step processes, want two", n)
 	}
 	waitUntil(t, 15*time.Second, "processes survived the episode", func() bool {
 		return len(orphanPIDs(wi)) == 0
