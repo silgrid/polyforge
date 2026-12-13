@@ -1,13 +1,7 @@
-// routes (polyforge#286 dev.30 ROUTES): the assembled station's route set — the modules' tables (STATION_ROUTES) are
-// what its Router serves, and they are dev.29's rows but the three Cell copies merged into their Host rows — and those
-// three Host routes that also answer for one Cell — GET /status, POST /ops/config, POST /config/reload — pinned on a
-// real in-process engine (createEngine + start, a hermetic environment, an AIHub address nothing listens on): the Host
-// face without a profile, the named Cell's own answer with one, DAEMON-404 for an unknown profile, an agent's view,
-// ServeMux's 405 for another method, and 404 for every row dev.29 cut. Run it in a network namespace
-// (tools/netns-run.sh).
+// Exercise the mounted router in a network namespace: only the fixture hub should be reachable.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +12,7 @@ import { recordingHub } from '../../../../test/ts/hub.mts';
 import { releaseEvents } from '../../src/engine/watch.ts';
 import { STATION_ROUTES } from '../../src/engine/station.ts';
 import type { Identity } from '@polyforge/contract/host';
+import { configFile, type ConfigFile } from '@polyforge/settings';
 
 const T = { timeout: 60_000 };
 const WORKFLOWS = fileURLToPath(new URL('../../../../workflows', import.meta.url));
@@ -66,14 +61,12 @@ const DEV29_ROWS = [
   'cell POST /task/analysis-write',
 ];
 
-/** The rows added since that table: one auto-pull wave now (POST /ops/pull), this host's environments (`pf ops envs`), the lane analysis, the session claims (`pf submit --session`) and an analysis task's work item list (`pf task queue`). */
 const ADDED_ROWS = [
   'host GET /events', 'cell POST /msg/send', 'cell GET /msg/inbox', 'cell POST /msg/ack', 'cell POST /jobs/{wi}/cancel',
   ...['start', 'step', 'show', 'evidence', 'check', 'decide', 'sync', 'publish', 'merge', 'stop', 'wrap', 'landings', 'known-red', 'release-object'].map(name => `cell POST /run/${name}`),
   ...['plan', 'run', 'handoff'].map(name => `cell POST /step/${name}`),
   'host POST /ops/pause',
   'host POST /ops/resume',
-  'cell POST /ops/pull',
   'cell GET /ops/envs',
   'cell GET /ops/envs/show',
   'cell POST /ops/envs/set',
@@ -92,7 +85,7 @@ const ADDED_ROWS = [
 const MERGED_ROWS = ['cell GET /status', 'cell POST /ops/config', 'cell POST /config/reload'];
 
 /** The rows deleted since that table: each meets the router's 404, as any unknown route. */
-const REMOVED_ROWS = ['host POST /ops/drain'];
+const REMOVED_ROWS = ['host POST /ops/drain', 'host POST /ops/config', 'cell POST /ops/config'];
 
 /** The rows dev.29 cut (its CUT_ROUTES): each one meets the router's 404, as any unknown route. */
 const CUT_ROWS: [string, string][] = [
@@ -106,6 +99,7 @@ const methodPath = (k: string) => k.slice(k.indexOf(' ') + 1);
 
 interface World {
   dir: string;
+  file: ConfigFile;
   engine: EngineHost;
   services: ReturnType<typeof headless>;
   call(method: string, path: string, id: Identity, body?: string): Promise<{ status: number; headers: Record<string, string>; text: string; json(): any }>;
@@ -119,11 +113,14 @@ async function world(start = true, server = 'http://127.0.0.1:9'): Promise<World
   await mkdir(home, { recursive: true });
   await mkdir(conf, { recursive: true });
   await mkdir(workspace, { recursive: true });
-  await writeFile(join(conf, 'cli.toml'), `[workspace."${workspace}"]\nprojects = ["p"]\n`, { mode: 0o600 });
-  await writeFile(join(conf, 'cli-alpha.toml'), `server = "http://127.0.0.1:9"\napi_key = "k-alpha"\n`, { mode: 0o600 });
+  const file = configFile(join(conf, 'config.toml'));
+  for (const [hub, url] of [['default', server], ['alpha', 'http://127.0.0.1:8']] as const) {
+    await file.update({ hub }, { server: url, api_key: `k-${hub}` }, file.read({ hub }));
+  }
+  await file.update({ workspace }, { name: 'ws', project: { p: { hub: 'default' } } }, file.read({ workspace }));
   const env = { HOME: home, XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, '.local/share'), PATH: process.env.PATH ?? '/usr/bin:/bin' };
   const launch = parseEngineArgs([
-    '--socket', join(dir, 'd.sock'), '--data-dir', join(dir, 'data'), '--config', join(conf, 'cli.toml'), '--server', server,
+    '--socket', join(dir, 'd.sock'), '--data-dir', join(dir, 'data'), '--config', join(conf, 'config.toml'), '--server', server,
     '--api-key', 'k-routes', '--machine-id', 'm-routes', '--workflows-dir', WORKFLOWS, '--pi-bin', '/nonexistent/pi',
     '--claude-bin', '/nonexistent/claude', '--heartbeat-every', '0',
   ]);
@@ -133,7 +130,7 @@ async function world(start = true, server = 'http://127.0.0.1:9'): Promise<World
   if (start) await engine.start();
   return {
     dir,
-    engine, services,
+    engine, services, file,
     async call(method, path, id, body) {
       const res = await engine.router.dispatch({ method, path, body: body === undefined ? null : Buffer.from(body) }, id);
       const text = Buffer.from(res.body ?? []).toString('utf8');
@@ -240,7 +237,10 @@ test('status aggregates auto_start across hubs without leaking it to another pro
   t.after(() => dispose(w));
   const auto = async (profile = '') => (await w.call('GET', '/status', user(profile))).json().auto;
   assert.equal(await auto(), false);
-  t.mock.method(w.services.hub('alpha').projects, 'autoStart', () => true);
+  const workspace = join(w.dir, 'ws');
+  const ws = w.file.read({ workspace });
+  await w.file.update({ workspace }, { project: { ...ws.value!.project, q: { hub: 'alpha', butler: { auto_start: true } } } }, ws);
+  assert.equal((await w.call('POST', '/config/reload', user('alpha'))).status, 200);
   assert.equal(await auto('default'), false);
   assert.equal(await auto('alpha'), true);
   assert.equal(await auto(), true);
@@ -270,51 +270,29 @@ test('host pause and resume are user-only, host-wide, and leave the work-item pa
   }
 });
 
-test('POST /ops/config: the Host ceiling without a profile, the named Cell\'s own with one; no auto switch; agents refused', T, async () => {
+test('host and per-hub ceilings reload from their own sections without an ops write route', T, async t => {
   const w = await world();
-  try {
-    const host = await w.call('POST', '/ops/config', user(), '{"max":3}');
-    assert.equal(host.status, 200, host.text);
-    assert.deepEqual(host.json(), { auto: false, max: 3 });
-    assert.equal((await w.call('GET', '/status', user())).json().queue.max_concurrent, 3, 'the Host ceiling');
-    const empty = await w.call('POST', '/ops/config', user(), '{}');
-    assert.equal(empty.status, 400);
-    assert.deepEqual(empty.json(), { code: 'DAEMON-400', detail: 'ops config requires max' });
-    for (const body of ['{"auto":true}', '{"auto":false,"max":2}']) {
-      const gone = await w.call('POST', '/ops/config', user(), body);
-      assert.equal(gone.status, 400, gone.text);
-      assert.match(gone.json().detail, /there is no auto switch/);
+  t.after(() => dispose(w));
+  const max = async (profile = '') => (await w.call('GET', '/status', user(profile))).json().queue.max_concurrent;
+  await w.file.update('host', { max_jobs: 3 }, w.file.read('host'));
+  assert.equal((await w.call('POST', '/config/reload', user())).status, 200);
+  assert.equal(await max(), 3);
+  const alpha = { hub: 'alpha' };
+  await w.file.update(alpha, { max_jobs: 2 }, w.file.read(alpha));
+  assert.equal((await w.call('POST', '/config/reload', user('alpha'))).status, 200);
+  assert.equal(await max('alpha'), 2);
+  assert.equal(await max('default'), 3);
+  for (const id of [user(), user('alpha'), user('default'), user('ghost'), agent('step', 'default'), agent('task', 'alpha')]) {
+    for (const body of ['{}', '{"auto":true}', '{"auto":false,"max":2}', '{"max":1}', 'not json']) {
+      const r = await w.call('POST', '/ops/config', id, body);
+      assert.equal(r.status, id.kind === 'user' ? 404 : 403, r.text);
+      if (id.kind !== 'user') assert.match(r.json().detail, /only a human session may/);
+      if (id.kind === 'user' && id.profile === 'ghost') assert.equal(r.json().code, 'DAEMON-404');
     }
-    const bad = await w.call('POST', '/ops/config', user(), 'not json');
-    assert.equal(bad.status, 400);
-    assert.equal(bad.json().code, 'DAEMON-400');
-    assert.doesNotMatch(bad.json().detail, /^decode: /, 'the Host decodes with decodeBody');
-
-    const own = await w.call('POST', '/ops/config', user('alpha'), '{"max":2}');
-    assert.equal(own.status, 200, own.text);
-    assert.deepEqual(own.json(), { auto: false, max: 2 });
-    assert.equal((await w.call('GET', '/status', user('alpha'))).json().queue.max_concurrent, 2, 'alpha\'s own ceiling');
-    assert.equal((await w.call('GET', '/status', user('default'))).json().queue.max_concurrent, 3, 'the default Cell untouched');
-    const ownEmpty = await w.call('POST', '/ops/config', user('default'), '{}');
-    assert.equal(ownEmpty.status, 400);
-    assert.deepEqual(ownEmpty.json(), { code: 'DAEMON-400', detail: 'ops config requires max' });
-    const ownAuto = await w.call('POST', '/ops/config', user('default'), '{"auto":true}');
-    assert.equal(ownAuto.status, 400);
-    assert.match(ownAuto.json().detail, /there is no auto switch/);
-    const ownBad = await w.call('POST', '/ops/config', user('default'), 'not json');
-    assert.equal(ownBad.status, 400);
-    assert.match(ownBad.json().detail, /^body: /, 'a Cell decodes as the Host does (decodeBody: dev.30 M6)');
-    const ghost = await w.call('POST', '/ops/config', user('ghost'), '{"max":2}');
-    assert.equal(ghost.status, 404);
-    assert.equal(ghost.json().code, 'DAEMON-404');
-    for (const id of [agent('step', 'default'), agent('task', 'alpha')]) {
-      const r = await w.call('POST', '/ops/config', id, '{"max":2}');
-      assert.equal(r.status, 403, r.text);
-      assert.match(r.json().detail, /this route serves a human session only/);
-    }
-  } finally {
-    await dispose(w);
   }
+  assert.equal(await max(), 3);
+  assert.equal(await max('alpha'), 2);
+  assert.equal((await w.call('GET', '/status', user())).json().auto, false);
 });
 
 test('mapping reload lists the new project butler before any submission and keeps existing drivers', T, async t => {
@@ -324,7 +302,9 @@ test('mapping reload lists the new project butler before any submission and keep
   const original = projects.rows.get('p');
   assert.ok(original);
   const reload = async (names: string[]) => {
-    await writeFile(join(w.dir, 'conf', 'cli.toml'), `[workspace."${join(w.dir, 'ws')}"]\nprojects = ${JSON.stringify(names)}\n`);
+    const workspace = join(w.dir, 'ws');
+    const project = Object.fromEntries(names.map(name => [name, { hub: 'default' }]));
+    await w.file.update({ workspace }, { project }, w.file.read({ workspace }));
     const r = await w.call('POST', '/config/reload', user());
     assert.equal(r.status, 200, r.text);
     assert.deepEqual([...projects.rows.values()].map(row => row.view().project).sort(), names);
@@ -362,10 +342,10 @@ test('POST /config/reload: no profile or "default" reloads the default Cell, ano
   }
 });
 
-test('another method on the three paths is ServeMux\'s 405 with Allow; an unknown profile is still DAEMON-404 first', T, async () => {
+test('another method on status or reload is ServeMux\'s 405 with Allow; an unknown profile is still DAEMON-404 first', T, async () => {
   const w = await world();
   try {
-    for (const [method, path, allow] of [['POST', '/status', 'GET, HEAD'], ['GET', '/ops/config', 'POST'], ['GET', '/config/reload', 'POST'], ['PUT', '/config/reload', 'POST']]) {
+    for (const [method, path, allow] of [['POST', '/status', 'GET, HEAD'], ['GET', '/config/reload', 'POST'], ['PUT', '/config/reload', 'POST']]) {
       for (const profile of ['', 'alpha']) {
         const r = await w.call(method!, path!, user(profile));
         assert.equal(r.status, 405, `${method} ${path} @${profile}: ${r.text}`);
@@ -386,21 +366,20 @@ test('another method on the three paths is ServeMux\'s 405 with Allow; an unknow
   }
 });
 
-test('POST /ops/pull: one pull for a human session, answering what it enqueued and held; refused to an agent', T, async () => {
+test('manual pull and schedules are absent for users and agents; auto_start is unchanged', T, async () => {
   const w = await world();
   try {
     assert.equal((await w.call('GET', '/status', user())).json().auto, false, 'no pull yet');
-    const r = await w.call('POST', '/ops/pull', user());
-    assert.equal(r.status, 200, r.text);
-    assert.deepEqual(r.json(), { enqueued: [], held: [] });
-    assert.equal((await w.call('GET', '/status', user())).json().auto, false, 'a manual refresh does not turn on auto_start');
-    const ghost = await w.call('POST', '/ops/pull', user(), '{"project":"no-such"}');
-    assert.equal(ghost.status, 400, ghost.text);
-    assert.match(ghost.json().detail, /this Cell maps no project "no-such"/);
-    for (const id of [agent('step', 'default'), agent('task', 'default')]) {
-      const a = await w.call('POST', '/ops/pull', id);
-      assert.equal(a.status, 403, a.text);
+    for (const id of [user(), agent('step', 'default'), agent('task', 'default')]) {
+      for (const body of ['', '{"project":"no-such"}']) {
+        const a = await w.call('POST', '/ops/pull', id, body);
+        assert.equal(a.status, id.kind === 'user' ? 404 : 403, a.text);
+      }
     }
+    const status = (await w.call('GET', '/status', user())).json();
+    assert.equal(status.auto, false);
+    assert.equal(status.queue.pending, 0);
+    assert.deepEqual(status.jobs, []);
     for (const path of ['/ops/schedules', '/ops/schedules/run']) {
       const gone = await w.call(path === '/ops/schedules' ? 'GET' : 'POST', path, user());
       assert.equal(gone.status, 404, `${path}: ${gone.text}`);

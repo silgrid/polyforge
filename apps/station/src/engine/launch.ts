@@ -1,19 +1,12 @@
-// launch.ts — the engine host's launch vocabulary (polyforge#286 dev.29 E6, frozen point F15/F20).
-// Go: internal/polyforge/cli/daemon_flags.go DefineDaemonFlags, internal/polyforge/daemon/main.go flag handling.
-//
-// The flag vocabulary is R0's (test/engine_host_test.go:30-37): --socket, --server, --api-key, --machine-id,
-// --data-dir, --workflows-dir, --pi-bin, --claude-bin, --config, --git-remote-base and the supervision bounds
-// (--silence-window, --tool-window, --step-timeout, --stall-window, --model-error-grace), plus the rest of Go's
-// DefineDaemonFlags set (test/dev knobs and the [daemon]-table overrides). Go flag syntax: `-name` or `--name`,
-// `--name=value` or `--name value`; durations are Go duration strings.
+// Accept Go flag syntax, including signed duration strings.
 
 import { durationNanos } from '@polyforge/kernel';
 
 /** The parsed launch: every Go DefineDaemonFlags flag, durations in ms (0 = the documented default). */
 export interface EngineLaunch {
-  /** --config: the Host file (default ~/.config/polyforge/cli.toml) */
+  /** --config: the Host file (default ~/.config/polyforge/config.toml) */
   config: string;
-  /** --socket: the station's unix socket ("" = env PF_DAEMON_SOCKET, else the Host file's daemon_socket, else the default) */
+  /** --socket: the station's unix socket ("" = env PF_DAEMON_SOCKET, else host.socket, else the default) */
   socket: string;
   /** --server: the default Cell's AIHub base URL (test/dev; production reads the Host file) */
   server: string;
@@ -31,15 +24,15 @@ export interface EngineLaunch {
   piBin: string;
   /** --claude-bin: the claude harness binary (pins claude_bin) */
   claudeBin: string;
-  /** --harness-root ([daemon] harness_root) */
+  /** --harness-root (host.harness_root) */
   harnessRoot: string;
-  /** --operator-agent-dir ([daemon] operator_agent_dir) */
+  /** --operator-agent-dir (host.operator_agent_dir) */
   operatorAgentDir: string;
   /** --git-remote-base (test/dev; default <server>/git) */
   gitRemoteBase: string;
   /** --launcher (claude|pi-web|non-interactive) */
   launcher: string;
-  /** --max-concurrent-jobs ([daemon] max_concurrent_jobs; 0 = the host's resource default) */
+  /** --max-concurrent-jobs (host.max_jobs; 0 = the host's resource default) */
   maxConcurrentJobs: number;
   /** --recall-topk (test/dev; 0 = default 10) */
   recallTopK: number;

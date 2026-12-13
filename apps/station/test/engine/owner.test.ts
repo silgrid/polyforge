@@ -13,7 +13,7 @@ import { production } from '../../src/production.ts';
 
 test('submit, start, park and answer keep the same ticket, dispatch and watch cursor', { timeout: 20_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'owner-answer-'));
-  const config = join(root, 'cli.toml');
+  const config = join(root, 'config.toml');
   const factory = join(root, 'lanes');
   const remote = join(root, 'remote');
   const bare = join(remote, 'wi_local.git');
@@ -66,7 +66,7 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   await writeFile(join(factory, 'sample', 'LANE.md'), formatLane({ format: 1, lane: 'sample', summary: 'fixture', acceptance: 'none',
     steps: [{ id: 'work', run: 'session', brief: 'work.md' }] }, 'body'));
   await writeFile(join(factory, 'sample', 'work.md'), 'step');
-  await writeFile(config, `server = "${hub.url}"\napi_key = "fixture"\n[workspace."${root}"]\nprojects = ["demo"]\n`, { mode: 0o600 });
+  await writeFile(config, `[hub.default]\nserver = "${hub.url}"\napi_key = "fixture"\n[workspace."${root}"]\nname = "ws"\nproject.demo.hub = "default"\n`, { mode: 0o600 });
   const launch = parseEngineArgs(['--config', config, '--workflows-dir', factory, '--data-dir', join(root, 'data'), '--socket', join(root, 'station.sock'),
     '--machine-id', 'fixture', '--git-remote-base', remote, '--heartbeat-every', '0']);
   const logs: string[] = [];
