@@ -6,7 +6,7 @@ import { createEngine, EngineRefusal, EngineUsageError, parseEngineArgs } from '
 import type { EngineHost, EngineLaunch } from './engine/index.ts';
 import { readConfig, piVariables } from '../../../packages/settings/index.ts';
 import { createHarnesses } from '../../../packages/session/src/harnesses.ts';
-import { withUserBin } from '../../../packages/host/index.ts';
+import { withUserBin } from '@polyforge/kernel';
 import { engineDownText, engineRetryMs, engineRetrySoonMs } from '../../../packages/execution/src/engine-state.ts';
 import { assembleCalls } from './assemble.ts';
 import { pfEnv } from '@polyforge/contract/host';

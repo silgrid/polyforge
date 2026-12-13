@@ -15,15 +15,14 @@ export {
   StepProc,
 } from './spawn.ts';
 
+export { ClaudeNoInbox, claudeIsolationEnv, claudeStepEnv } from '../../adapters/claude-auth-env.ts';
+
 export {
   ClaudeStepTools,
   claudeIsolationSettings,
   claudeSettingsArgs,
   claudeIsolationArgs,
   claudeToolArgs,
-  ClaudeNoInbox,
-  claudeIsolationEnv,
-  claudeStepEnv,
   withEnv,
   readClaudeSettingsEnv,
   envBashDefaultTimeout,

@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { lstat, readdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
-import { Claude, Pi, type Candidate } from '../../../workitem/src/workflow/candidate.ts';
+import { Claude, Pi, type Candidate } from '@polyforge/contract/host';
 
 /** Go: Of — an absent harness ("") is pi (spawn-journal lines that predate the harness field). */
 export function of(name: string | undefined | null): string {

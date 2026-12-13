@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
 import { readdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
-import { HttpError, refused } from '../../../apps/station/src/http.ts';
+import { PfError } from '@polyforge/kernel';
+import { failure, refused } from './errors.ts';
 import { piWorkDir, readPiRecord } from './pi-background.ts';
 import { isPathSegment, polyforgeDataRoot, procStartTime } from './pi-extensions/common.ts';
 import {
@@ -29,9 +30,9 @@ export type PiWorktreeView = {
 async function load(sessionId: string, agentId: string, root: string) {
   const dir = await piWorkDir('subagents', sessionId, agentId);
   const data = await readPiRecord(join(dir, 'agent.json'));
-  if (data?.agentId !== agentId || data.sessionId !== sessionId) throw new HttpError(404, '找不到这个子 Agent。');
+  if (data?.agentId !== agentId || data.sessionId !== sessionId) throw failure(404, '找不到这个子 Agent。');
   const worktree = readWorktreeRecord(data.worktree);
-  if (!worktree || !plausibleWorktree(worktree, root)) throw new HttpError(404, '这个子 Agent 没有隔离的 worktree。');
+  if (!worktree || !plausibleWorktree(worktree, root)) throw failure(404, '这个子 Agent 没有隔离的 worktree。');
   const pid = data.childPid;
   const running = data.status === 'running' && typeof pid === 'number' && Number.isSafeInteger(pid) && pid > 1 &&
     typeof data.childStart === 'number' && procStartTime(pid) === data.childStart;
@@ -90,7 +91,7 @@ export async function piSessionWorktrees(sessionId: string, root: string): Promi
     let found: Awaited<ReturnType<typeof load>>;
     try { found = await load(sessionId, agentId, root); }
     catch (error) {
-      if (error instanceof HttpError && error.status === 404) continue;
+      if (error instanceof PfError && error.httpStatus === 404) continue;
       throw error;
     }
     const shown = await view(agentId, found.info, found.running);

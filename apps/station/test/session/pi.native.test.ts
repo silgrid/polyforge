@@ -1,3 +1,4 @@
+// carries: packages/session/src/adapters/*.ts packages/session/src/pi-extensions/* packages/session/src/store.ts
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -19,17 +20,12 @@ function untimed(event: ReturnType<typeof agentEvent>) {
   assert.ok(Number.isSafeInteger(timestamp) && timestamp! > 0);
   return { ...event, message };
 }
-import { createPiAdapter, pi } from './pi.ts';
-import { listPiForkAnchors, rewindPiSession } from './pi-fork.ts';
-import { createPiExtensions } from '../pi-extensions.ts';
-import { reasons } from '../pi-extensions/policy/policy.ts';
-import { normalize, presets } from '../access/index.ts';
-import type { PiExtensionStatus } from '../picompat/index.ts';
-import { piBackgroundOutput, stopPiBackground } from '../pi-background.ts';
-import { projectNotice } from '../store.ts';
-import { subagentProjection } from '../tool-projection.ts';
-import type { ImageAttachment, Runtime } from './types.ts';
-import { SESSION_RULES } from './session-rules.ts';
+import {
+  createPiAdapter, listPiForkAnchors, rewindPiSession, createPiExtensions, policyReasons as reasons,
+  normalizeAccess as normalize, presets, piBackgroundOutput, stopPiBackground, projectNotice, subagentProjection,
+  SESSION_RULES, type PiExtensionStatus, type ImageAttachment, type Runtime,
+} from '@polyforge/session/service';
+import { pi } from './adapters.ts';
 
 type Wire = Record<string, unknown>;
 
@@ -578,7 +574,7 @@ test('Pi CLI RPC: the Bundle\'s own extensions pass the self-check; a background
       chunk({}, 'tool_calls');
     } else chunk({ content: n === 1 ? 'started' : 'noted' }, 'stop');
   });
-  const extensions = createPiExtensions({ root: fileURLToPath(new URL('../pi-extensions/', import.meta.url)) });
+  const extensions = createPiExtensions({ root: fileURLToPath(new URL('../../../../packages/session/src/pi-extensions/', import.meta.url)) });
   const launch = await extensions.launch(binary);
   assert.deepEqual(await extensions.status(binary), { state: 'enabled' });
   assert.deepEqual(launch?.tools, ['bg_run', 'bg_status', 'bg_output', 'bg_stop', 'Agent', 'steer_subagent', 'get_subagent_result']);
@@ -619,7 +615,7 @@ test('Pi CLI RPC: the host stops a background command, the wake-up becomes a not
     else if (said === 'ask an agent') call('Agent', { description: 'Say hello', prompt: 'say hello', subagent_type: 'explore' });
     else chunk({ content: said.includes('say hello') ? 'hello from the child' : 'ok' }, 'stop');
   });
-  const extensions = createPiExtensions({ root: fileURLToPath(new URL('../pi-extensions/', import.meta.url)) });
+  const extensions = createPiExtensions({ root: fileURLToPath(new URL('../../../../packages/session/src/pi-extensions/', import.meta.url)) });
   const run = await session(extensions, 'run a long command');
   const started = await until(() => run.events.find(event => event.type === 'background_task' && event.status === 'running'));
   assert.equal(run.runtime.permissionsBusy?.(), true);
@@ -628,7 +624,7 @@ test('Pi CLI RPC: the host stops a background command, the wake-up becomes a not
   const stopped = await until(() => run.events.find(event => event.type === 'background_task' && event.status === 'stopped'));
   assert.equal(stopped.taskId, started.taskId);
   assert.equal(run.runtime.permissionsBusy?.(), false);
-  await assert.rejects(stopPiBackground(run.id, String(started.taskId), 'bash'), { status: 409 });
+  await assert.rejects(stopPiBackground(run.id, String(started.taskId), 'bash'), { httpStatus: 409 });
   const wake = await until(() => run.events.find(event => event.type === 'message_end' && (event.message as Wire).role === 'custom'));
   assert.deepEqual(projectNotice(wake.message)?.source, 'background_task');
   assert.match(projectNotice(wake.message)!.content[0].text, /stopped/);
@@ -769,7 +765,7 @@ test('Pi CLI RPC: a soft point runs under the access policy extension: 按需确
       await delay(20);
     }
   };
-  const extensions = createPiExtensions({ root: fileURLToPath(new URL('../pi-extensions/', import.meta.url)) });
+  const extensions = createPiExtensions({ root: fileURLToPath(new URL('../../../../packages/session/src/pi-extensions/', import.meta.url)) });
   const start = async (access: ReturnType<typeof normalize>, policyExtension?: string) => {
     const events: Wire[] = [];
     const exits: (Error | undefined)[] = [];

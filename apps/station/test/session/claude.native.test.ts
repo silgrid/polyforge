@@ -1,3 +1,4 @@
+// carries: packages/session/src/adapters/*.ts packages/session/src/pi-extensions/* packages/session/src/store.ts
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -9,11 +10,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { allowAll, presets } from '../access/index.ts';
-import type { Access } from '../access/index.ts';
-import { claude } from './fixtures/claude-adapter.ts';
-import { claudeRewindPoint, listClaudeForkEntries } from './claude-fork.ts';
-import type { Runtime } from './types.ts';
+import { allowAll, presets, claudeRewindPoint, listClaudeForkEntries, type Access, type Runtime } from '@polyforge/session/service';
+import { claude } from './adapters.ts';
 
 type Wire = Record<string, unknown>;
 

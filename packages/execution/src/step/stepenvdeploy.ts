@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { type GoRawJSON } from '../../../kernel/src/index.ts';
 import { ERROR_CODES, compact } from '@polyforge/contract/host';
 import { command, env as gitEnv } from '../taskrepo/index.ts';
-import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
+import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, answerJSON } from '@polyforge/contract/host';
 import { stepInput } from '../request.ts';
 import type { StepCall } from './stepcall.ts';

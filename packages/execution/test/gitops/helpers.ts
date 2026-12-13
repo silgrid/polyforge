@@ -18,7 +18,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { GitignoreContent, DirRepos } from '../../src/capsule/index.ts';
 import { lock, type Opts } from '../../src/gitops/index.ts';
-import { frozenGo } from '../../../pf-engine/test/frozengo.ts';
+import { frozenGo } from '../../../../conformance/frozengo.mts';
 
 export const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
 

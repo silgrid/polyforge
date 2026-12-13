@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { ReportsDirName, StuckError } from '../../../session/src/task/index.ts';
+import { ReportsDirName, StuckError } from '@polyforge/session/service';
 import { T, World, waitFor } from './fixtures.ts';
 
 test('red-green: one enqueue spawns exactly one analysis task, and its completion lands in task-reports', T, async () => {
@@ -38,7 +38,7 @@ test('red-green: one enqueue spawns exactly one analysis task, and its completio
   }
 });
 
-test('W72TaskSupervisionLimitsAndShowAttempts: every dispatch carries the Cell\'s windows; show carries the stuck attempt', T, async () => {
+test('each task inherits its supervision windows and reports a stuck attempt', T, async () => {
   const w = await new World({ manager: 'production', candidates: ['pi:w72/first', 'pi:w72/second'], limits: { silenceMs: 7 * 60_000, toolMs: 11 * 60_000 } }).start();
   try {
     let proceed!: () => void;

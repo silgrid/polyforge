@@ -67,7 +67,7 @@ test('a command log is read as whole UTF-8 characters from its tail backwards, n
   await writeFile(join(outside, 'log'), 'secret');
   await symlink(outside, join(root, 'bg-tasks', sessionId, 'linked'));
   for (const [session, task] of [[sessionId, randomUUID()], [sessionId, '..'], [sessionId, '.hidden'], ['../x', taskId], [sessionId, 'linked']]) {
-    await assert.rejects(piBackgroundOutput(session, task), { status: 404 });
+    await assert.rejects(piBackgroundOutput(session, task), { httpStatus: 404 });
   }
 });
 
@@ -93,13 +93,13 @@ test('a stop signals only the recorded running process of this session, checked 
   ] as const) {
     await save(record);
     await assert.rejects(stopPiBackground(sessionId, taskId, 'bash'), error =>
-      (error as { status: number }).status === 409 && reason.test((error as Error).message) &&
-      (error as { extra: object }).extra && JSON.stringify((error as { extra: object }).extra) === '{"ok":false,"outcome":"refused"}');
+      (error as { httpStatus: number }).httpStatus === 409 && reason.test((error as Error).message) &&
+      (error as { extra: object }).extra && (error as { extra: { text: string } }).extra.text === '{"ok":false,"outcome":"refused"}');
     assert.equal(child.exitCode, null);
   }
   // The task's own record is in the other directory for a sub-agent.
   await save(task);
-  await assert.rejects(stopPiBackground(sessionId, taskId, 'agent'), { status: 404 });
+  await assert.rejects(stopPiBackground(sessionId, taskId, 'agent'), { httpStatus: 404 });
   const exited = once(child, 'exit');
   await stopPiBackground(sessionId, taskId, 'bash');
   assert.deepEqual(await exited, [null, 'SIGTERM']);
@@ -154,7 +154,7 @@ test('a background sub-agent\'s own session reads as the history projects it: pr
   const tail = await piBackgroundTranscript(sessionId, agentId, 2);
   assert.deepEqual(tail.context.messages.map(row => 'type' in row ? row.type : row.role), ['assistant', 'tool']);
   assert.equal(tail.context.hasMore, true);
-  await assert.rejects(piBackgroundTranscript(sessionId, randomUUID()), { status: 404 });
+  await assert.rejects(piBackgroundTranscript(sessionId, randomUUID()), { httpStatus: 404 });
 });
 
 test('removing a session\'s background work deletes its two directories and nothing else', async t => {

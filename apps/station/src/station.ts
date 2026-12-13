@@ -26,6 +26,7 @@ import { forkSession, rewindSession } from '../../../packages/session/src/fork.t
 import { createHarnesses } from '../../../packages/session/src/harnesses.ts';
 import { SessionHost } from '../../../packages/session/src/host.ts';
 import { createHostAihub } from '@polyforge/hub/host';
+import { PfError } from '@polyforge/kernel';
 import { compressedJson, HttpError, json, readJson, refused, requestAborted } from './http.ts';
 import type { Data } from './http.ts';
 import { watchHostMemory } from '../../../packages/memory/index.ts';
@@ -452,7 +453,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       for (const { agentId } of await piSessionWorktrees(id, workspace)) {
         try { await removePiSubagentWorktree(id, agentId, workspace); }
         catch (error) {
-          if (error instanceof HttpError) throw refused(409, `会话未删除：${error.message}`);
+          if (error instanceof PfError) throw refused(409, `会话未删除：${error.detail}`);
           throw error;
         }
       }

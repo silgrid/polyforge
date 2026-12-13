@@ -10,7 +10,7 @@ import { HttpError, record } from '../../../apps/station/src/http.ts';
 import type { Data } from '../../../apps/station/src/http.ts';
 import { savedDefaultModel } from './session-defaults.ts';
 import { readSmallFile, writeFileAtomic } from './state-file.ts';
-import { readCapped } from '../../host/src/tool-install.ts';
+import { readCapped } from '@polyforge/kernel';
 
 // A connection write may carry a batch of models picked from a gateway's list; a probe carries one key.
 export const maxModelConnectionsRequestBytes = 64 * 1024;

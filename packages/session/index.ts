@@ -16,8 +16,33 @@ export type { StepAccess, Access } from './src/access/index.ts';
 export { createPiAdapter } from './src/adapters/pi.ts';
 export { createClaudeAdapter } from './src/adapters/claude.ts';
 export { ClaudeAccount } from './src/claude-account.ts';
-export { createHarnesses, savedRegistry } from './src/harnesses.ts';
-export { piBackgroundOutput, piBackgroundTranscript } from './src/pi-background.ts';
+export { createHarnesses, savedRegistry, minimumHarnessVersions } from './src/harnesses.ts';
+export { nodeCompileCacheEnv } from './src/compile-cache.ts';
+export { DeliveryRefused } from './src/adapters/types.ts';
+export {
+  StateRunning, StateCompleted, StateCapped, ErrorTransientCapped, ErrLimit, ErrNotFound, ErrNotRunning,
+  Manager, ReporterMachine, promptSummary, reportTail, ReportsDirName, StuckError, Task as TaskRecord,
+  type RunOutcome, type RunSpec,
+} from './src/task/index.ts';
+export { conciseRule, taskProhibitedActions } from './src/harness/index.ts';
+export { stepEnv, stepPath, type HubTarget, type StepEnv } from './src/runtime/proc/stepenv.ts';
+export { journalBytes, journalEvents } from './src/host.ts';
+export { SessionStore } from './src/store.ts';
+export { allowAll, presets, sameAccess, normalize as normalizeAccess, compilePiSession } from './src/access/index.ts';
+export { createPiExtensions } from './src/pi-extensions.ts';
+export { reasons as policyReasons } from './src/pi-extensions/policy/policy.ts';
+export type { PiExtensionStatus } from './src/picompat/index.ts';
+export { listPiForkAnchors, rewindPiSession } from './src/adapters/pi-fork.ts';
+export { claudeRewindPoint, listClaudeForkEntries } from './src/adapters/claude-fork.ts';
+export { SESSION_RULES } from './src/adapters/session-rules.ts';
+export { projectNotice } from './src/store.ts';
+export { subagentProjection } from './src/tool-projection.ts';
+export { steerPiSubagent } from './src/pi-steer.ts';
+export { permissionChoice, permissionPresets, permissionRefusal, postedAccess, storedAccess } from './src/permissions.ts';
+export { readTypes, typesNameDefault, compileClaudeAgents, publishClaudeAgents, typesSnapshot, writeType } from './src/subagent-types.ts';
+export { claudeSubagentsFile, isClaudeModelId, isClaudeSubagentLimit, CLAUDE_SUBAGENT_LIMIT } from './src/adapters/claude-subagents.ts';
+export { subagentSettingsFile, isSubagentLimit, SUBAGENT_LIMIT } from './src/pi-extensions/subagents/settings.ts';
+export { stopPiBackground, piBackgroundOutput, piBackgroundTranscript } from './src/pi-background.ts';
 
 export type SessionOptions = {
   state: string;
