@@ -162,7 +162,7 @@ test('the package carries pf, its Node, the station, the skills, the page and th
   await writeFile(join(home, 'web', 'index.html'), '<p>fixture</p>\n');
   const station = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', join(extracted, 'station', 'station.mjs'),
     // The repository's own lanes: the fixture's micro lane is no lane under workflow contract 1, and an engine refuses it.
-    '--config', join(home, 'config', 'cli.toml'), '--data-dir', join(home, 'data'), '--workflows-dir', repoWorkflows], {
+    '--config', join(home, 'config', 'config.toml'), '--data-dir', join(home, 'data'), '--workflows-dir', repoWorkflows], {
     cwd: join(extracted, 'station'), stdio: ['ignore', 'ignore', 'pipe'],
     env: { PATH: process.env.PATH, HOME: home, PF_STATION_PASSWORD: 'fixture', PF_STATION_ORIGIN: `http://127.0.0.1:${port}`,
       PF_STATION_HOST: '127.0.0.1', PF_STATION_PORT: String(port), PF_STATION_STATE: join(home, 'state'), PF_STATION_WORKSPACE: join(home, 'ws'),

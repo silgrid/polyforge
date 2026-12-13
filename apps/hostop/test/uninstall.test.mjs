@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { build } from 'esbuild';
+import { buildHostop } from '../build.mjs';
 import { parseCli } from '../cli.ts';
 import { units } from '../linux.ts';
 import { readHostOp, readHostOpEvents } from '../state.ts';
@@ -53,8 +53,7 @@ async function fixture(t, account) {
   const mapping = port => ({ Handlers: { '/': { Proxy: `http://127.0.0.1:${port}` } } });
   saveConfig({ active: true, calls: [],
     serve: { Web: { [`${dns}:443`]: mapping(30141), [`${dns}:8443`]: mapping(30142), [`${dns}:9443`]: mapping(31000) } } });
-  await build({ entryPoints: [source('main.ts')], outfile: join(install, scriptPath), bundle: true, platform: 'node', format: 'esm',
-    plugins: [{ name: 'fixture-only', setup(builder) {
+  await buildHostop(join(install, scriptPath), [{ name: 'fixture-only', setup(builder) {
       builder.onResolve({ filter: /^\.\/(linux|uninstall-linux)\.ts$/ }, ({ path }) => ({ path, namespace: 'fixture' }));
       builder.onLoad({ filter: /./, namespace: 'fixture' }, ({ path }) => ({ resolveDir: tmp, contents: path === './linux.ts' ? `
         export * from ${JSON.stringify(source('linux.ts'))};
@@ -104,8 +103,7 @@ async function fixture(t, account) {
         }
         export const uninstallPlatform = (account, layout, version) => platform(account, layout, version, { cmd, unitsDir, helper: 'fixture-helper' });
       ` }));
-    } }],
-  });
+    } }]);
   const cli = ({ resume = false, kill, sudoUid, deleteData = false } = {}) => {
     const child = spawnSync(join(install, runtimePath), [join(install, scriptPath), ...argv, ...(deleteData ? ['--delete-data'] : []),
       ...(resume ? ['--resume'] : [])], {
