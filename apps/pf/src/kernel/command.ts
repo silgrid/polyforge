@@ -130,7 +130,7 @@ export const commands: readonly Command[] = [
   row('watch', GroupExec, 'watch', "Watch work items: one snapshot of a work item, or one step agent's conversation"),
   row('task', GroupExec, 'exec', "The one-shot task agents over a project's workspace (list, show, cancel)"),
   row('step', GroupExec, 'step', "A workflow step's one entry point: hand off, ask, memories, hub (inside a step only)"),
-  row('msg', GroupData, 'admin', 'User-to-user messages: direct and group conversations with permanent, server-owned history'),
+  row('msg', GroupData, 'msg', 'User-to-user messages: direct and group conversations with permanent, server-owned history'),
   row('whoami', GroupMgmt, 'admin', "The calling key's user: id, display name, type, global role, key scope"),
   row('users', GroupMgmt, 'admin', 'User management (M1, admin only; search also for active-project maintainers)'),
   row('api-keys', GroupMgmt, 'admin', 'API key management (M2, admin only; plaintext shown exactly once)'),

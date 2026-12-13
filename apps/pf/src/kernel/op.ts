@@ -10,6 +10,7 @@
 // code/detail/extra), anything else is a plain Error ("pf: <message>",
 // exit 1 on the CLI). Go: the verbs' `error` return.
 
+import type { WorkContext } from '@polyforge/workitem';
 import type { AihubClient } from '@polyforge/hub';
 
 /**
@@ -61,7 +62,7 @@ export interface OpIdentity {
 }
 
 /** What an op runs against. */
-export interface OpContext {
+export interface OpContext extends WorkContext {
   /** the AIHub client of the routed Cell (CLI: through the station's /aihub proxy, never a Hub directly) */
   hub: AihubClient;
   /** the station's pf face for the routed Cell */

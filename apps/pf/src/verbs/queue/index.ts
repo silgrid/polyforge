@@ -20,12 +20,22 @@ import { laneResolver, LaneMissing, missingLanesText, readHostFacts, type FactsR
 import { memoryShowWith } from '../../shared/memory.ts';
 import { checkPlacementProject, projectRequired, unboundProjectRequired } from '../../shared/placement.ts';
 import {
-  cancel, memoryRedact, pageCursor, queue, queueFilter, queueItems, queueMissingLanes, readMemory, recall, recallCheck,
+  cancel, memoryRedact, pageCursor, queue, queueFilter, mappedItems, readMemory, recall, recallCheck,
   recallProjectRequired, redactRefusal, remember, rememberCheck, rememberProjectRequired, type QueueInput,
 } from '@polyforge/workitem';
 import { markNeedsInteraction, MemoryPage, QueueDoc, QueueSummaryDoc, renderMemoryPage, renderWITable, summaryRow, type WIView } from './render.ts';
 
+import { queueMissingLanes } from './lanes.ts';
+import type { OpContext } from '../../kernel/op.ts';
+
 export { readMemory, recall };
+
+export async function queueItems(ctx: OpContext, plan: Plan, input: QueueInput, facts: FactsReader): Promise<WIView[]> {
+  const items = await mappedItems(ctx, plan, input);
+  markNeedsInteraction(items, laneResolver(await facts(), plan));
+  return items;
+}
+
 export { markNeedsInteraction, renderMemoryPage, renderWITable, type WIView } from './render.ts';
 // the shared pieces the ops' callers render and check with (one copy: src/shared)
 export {

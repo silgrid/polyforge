@@ -1,3 +1,4 @@
+import { workCalls } from '../../src/shared/work.ts';
 // projects.test.ts — `pf projects` in-process (polyforge#286 dev.29 C3).
 //
 // Part 1 ports the Go tests the cli-unit replay cannot run (they drive Run
@@ -306,7 +307,7 @@ test('repos description: the op takes the whole ProjectRepo[] list (the station 
   try {
     const { newProxyClient } = await import('../../src/transport/index.ts');
     const hub = newProxyClient(st.socket, 'default');
-    const ctx = { hub, engine: { request: () => Promise.reject(new Error('no engine')) }, profile: 'default', identity: { user: '', step: '', task: '' }, env: {}, cwd: '/', now: () => new Date() };
+    const ctx = { hub, engine: { request: () => Promise.reject(new Error('no engine')) }, ...workCalls, profile: 'default', identity: { user: '', step: '', task: '' }, env: {}, cwd: '/', now: () => new Date() };
     const raw = await projectsPatch(ctx, { project: 'alpha', repos: [{ name: 'app', url: 'https://h/app.git', description: 'the service' }] });
     assert.deepEqual((JSON.parse(String(raw)) as { repos: unknown }).repos, [{ name: 'app', url: 'https://h/app.git', description: 'the service' }]);
     assert.equal(st.hub[0]!.body, '{"repos":[{"name":"app","url":"https://h/app.git","description":"the service"}]}');

@@ -41,7 +41,7 @@ export type FeedbackOps = {
 };
 
 export const pfFeedbackOps: FeedbackOps = {
-  preview: (ctx, cli, input, unreachable) => preview(ctx, ctx ? cli.cfg.daemon.containerEngine : '', input, cli.env, cli.cwd, unreachable),
+  preview: (ctx, cli, input, unreachable) => preview(cli.previewSource(ctx), ctx ? cli.cfg.daemon.containerEngine : '', input, cli.env, cli.cwd, unreachable, cli.version),
   issue: async (_cli, draft) => issue(draft),
 };
 

@@ -1,3 +1,4 @@
+import { socket as routes } from '@polyforge/contract';
 // verbs_step.ts — `pf step`: a workflow step's one entry point into the
 // station (polyforge#286 dev.29 C6; Go: internal/polyforge/cli/
 // verbs_step.go; recallTypeFilter and memoryShowWith are src/shared/
@@ -41,12 +42,12 @@ import type { EngineTransport, RawJSON } from '../../kernel/op.ts';
 import { stepDaemonIDEnv, stepMarkerEnv } from '../../kernel/stepctx.ts';
 import { finishAs, itemList, MemorySearchHit, out, renderMemories } from '../../render/index.ts';
 import { memoryShowWith, recallTypeFilter } from '../../shared/memory.ts';
-import { callEngine } from '../../transport/index.ts';
-import * as d from '../exec/daemon.ts';
+import { stationClient } from '../../transport/index.ts';
+import * as d from '../../transport/daemon.ts';
 
 /** The /step/call op: one call to the station (Go: ctx.stepCall), the answer's body as is. */
 export async function stepCall(engine: EngineTransport, verb: string, args: unknown): Promise<RawJSON> {
-  return callEngine(engine, 'POST', '/step/call', { body: { verb, args } });
+  return stationClient(engine)(routes.postStepCall, { body: { verb, args } });
 }
 
 async function call(cli: CliContext, verb: string, args: unknown): Promise<RawJSON> {
@@ -259,7 +260,7 @@ async function stepEnv(cli: CliContext, args: string[]): Promise<void> {
   for (;;) {
     const left = bound > 0 ? bound - (Date.now() - started) : envMaxCallMs;
     const engine = await cli.engine(Math.max(left, 1000));
-    const raw = await callEngine(engine, 'POST', '/step/call', { body: { verb: 'env.deploy', args: { env } } });
+    const raw = await stationClient(engine)(routes.postStepCall, { body: { verb: 'env.deploy', args: { env } } });
     const a = decode(EnvDeployAnswer, gostd.decodeGoString(raw)) ?? {};
     if (a.result === 'busy') {
       cli.stderr.write(`pf step env deploy: ${a.detail ?? ''}\n`);

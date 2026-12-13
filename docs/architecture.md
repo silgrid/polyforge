@@ -67,7 +67,7 @@ the AIHub stays Go:
 | `packages/hub` | AIHub connections and live configuration, machine signing, the client, proxy, heartbeat and pending writes, admin and fleet operations, and the users and projects services. |
 | `packages/settings` | Host configuration and model selection; `@polyforge/settings/service` provides the station's settings and session defaults. |
 | `packages/workspace` | Workspace layout, mapping, YAML and scope; `@polyforge/workspace/overrides` provides step overrides and the queued parameter view. |
-| `apps/pf` | The `pf` command line: argv, the station socket client, the verbs and their rendering; bundled into the single-file `bin/pf` the image's Node runs. |
+| `apps/pf` | The `pf` command line: argument parsing and rendering in `src/verbs`, shared reads in `src/shared`, and the station socket client in `src/transport`. The CLI and in-process station use the same domain operations. Socket calls use the contract client with the station's path escaping and return the original response bytes. The build bundles `src/main.ts` into `bin/pf`. |
 | `packages/pf-engine` | The execution engine: the driver, the runtime, the step ledger (stepcall) and capsule git (gitops, taskrepo). |
 | `packages/pf-station` | The station's socket face, the step-token guard, the routes and the engine assembly: jobs, step, watch, analysis, resources. |
 | `packages/session` | The session host and store, Claude account, interactive adapters, Pi extensions, step spawn and resources, observation, supervision, task agents and shared harness code: stream parsing, framing, delivery, the Pi extension self-check, and the authorization model (`access`: the points, the presets and their pure compilers into each harness's arguments). |

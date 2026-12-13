@@ -17,7 +17,6 @@ import { parkedPredecessors, parsePrepReport, releasePlanOf, renderGateSection }
 import { PfError } from '@polyforge/kernel';
 import { opsStatus, override as overrideOp, taskList, taskShow } from '../../../apps/pf/src/verbs/exec/index.ts';
 import { checkPlacementProject } from '../../../apps/pf/src/verbs/file/index.ts';
-import { analysisWanted, laneFor, stationWorkflowsDir } from './verbs/file/create.ts';
 import { fileNoteList } from './verbs/file/note.ts';
 import { analysisEnqueue, fileAnalysisAnswer, fileAnalysisConfirm, fileCreate, fileShow, fileToReady } from './verbs/file/ops.ts';
 import { fileReleaseConfirm } from './verbs/file/release.ts';
@@ -528,16 +527,8 @@ async function createWork(ctx: OpContext, cli: CliContext, input: { project: str
     return created;
   }
   if (typeof id !== 'string' || !id || !bundle) return created;
-  const dir = await stationWorkflowsDir(cli);
-  let lane = null;
-  if (dir !== null) {
-    try {
-      const { plan } = await cli.routedCellMapping();
-      lane = laneFor(dir, plan, project, bundle);
-    } catch { lane = null; }
-  }
   // a lane that needs no preparation readies the draft at once; one that needs it leaves that to the station
-  if (analysisWanted(lane, req)) await analysisEnqueue(ctx, { wiID: id, project });
+  if (await cli.needsAnalysis(project, bundle)) await analysisEnqueue(ctx, { wiID: id, project });
   else await fileToReady(ctx, { ref: id, status: typeof record(created)?.status === 'string' ? record(created)!.status as string : undefined }).catch(() => undefined);
   return created;
 }

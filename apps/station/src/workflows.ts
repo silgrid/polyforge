@@ -7,7 +7,6 @@ import { HttpError, json, readJson, record } from './http.ts';
 import type { Data } from './http.ts';
 import { ContractVersion, hasInstalledRecord, installedState, isFactorySource, keepMine, removeInstalled, restoreFactory, saveInstalled,
   type InstalledRow } from '@polyforge/pf-core/workflow';
-import { stationWorkflowsDir } from '@polyforge/workitem';
 import type { CliContext } from '../../pf/src/kernel/index.ts';
 import {
   checkReportJSON, diffFiles as fileDiffs, ShowDocT, ValidateReportT, workflowsCheckFor, workflowsList, WorkflowsDocT, workflowsShowFor,
@@ -285,7 +284,7 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
   };
   /** The station's lane root (its workflows dir), whose _shared every lane falls back on. */
   async function stationRoot(): Promise<string> {
-    const dir = await settled(pf.local('workflows', { cwd: state }, cli => stationWorkflowsDir(cli), { timeoutMs: judgeTimeoutMs }));
+    const dir = await settled(pf.local('workflows', { cwd: state }, cli => cli.workflowsDir(), { timeoutMs: judgeTimeoutMs }));
     if (dir instanceof PfRefusal || typeof dir !== 'string' || !dir) throw unavailable(dir instanceof PfRefusal ? dir.reason() : '');
     return dir;
   }
@@ -536,7 +535,7 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
    * same process.
    */
   async function installedTarget(ws: string): Promise<{ local: string; factory: string }> {
-    const local = await settled(pf.local('workflows', { cwd: ws }, cli => stationWorkflowsDir(cli), { timeoutMs: judgeTimeoutMs }));
+    const local = await settled(pf.local('workflows', { cwd: ws }, cli => cli.workflowsDir(), { timeoutMs: judgeTimeoutMs }));
     if (local instanceof PfRefusal || typeof local !== 'string' || !local) throw unavailable(local instanceof PfRefusal ? local.reason() : '');
     if (!hasInstalledRecord(local) || !factory || !isFactorySource(factory)) {
       throw refuse(409, 'not-installed', '这台主机直接运行开发检出里的车道，没有「已安装」车道目录，不能在页面保存或恢复。');

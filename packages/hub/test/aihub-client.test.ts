@@ -21,7 +21,7 @@ import { decode, go, marshal } from '../../contract/index.ts';
 import { AihubClient, AihubTransportError, LeaseJournal, LeaseJournalEntry } from '../src/aihub/index.ts';
 import { canonical, privateKeyFromSeed, publicKeyRaw } from '../src/machinesign/index.ts';
 import { createPublicKey, verify as edVerify } from 'node:crypto';
-import { invoke, notCarried, type Call } from './aihub-invoke.ts';
+import { invoke, notCarried, type Call } from '../../../conformance/aihub-invoke.mts';
 
 const vectorText = readFileSync(join(repoRoot, 'conformance', 'tables', 'aihubclient-vectors.json'), 'utf8');
 const file = JSON.parse(vectorText);

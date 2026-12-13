@@ -4,9 +4,9 @@
 // the vector replay (aihub-client.test.ts) and the live AIHub comparison
 // (aihub-live.test.ts).
 
-import { GoRawJSON } from '../../kernel/src/index.ts';
-import { decode, go, marshal, api, type GoType } from '../../contract/index.ts';
-import { AihubError, AihubClient, CreateWorkItemRequest, WorkItemEvent, type WorkItemFilter } from '../src/aihub/index.ts';
+import { GoRawJSON } from '@polyforge/kernel';
+import { decode, go, marshal, api, type GoType } from '@polyforge/contract/host';
+import { AihubError, AihubClient, CreateWorkItemRequest, WorkItemEvent, type WorkItemFilter } from '@polyforge/hub';
 
 /** Go client calls the TS client does not carry (dev.30 D7: the message face's delivery cursor); the replays skip their vectors. */
 export const notCarried: ReadonlySet<string> = new Set(['DeliverMessage']);
@@ -25,7 +25,7 @@ function fail(e: unknown): Result {
 }
 
 const okBytes = (b: Buffer | null): Result => ({ ok: b === null ? { nil: true } : { b64: b.toString('base64') } });
-const okJSON = <T>(t: GoType<T>, v: T): Result => ({ ok: { json: marshal(t, v) } });
+const okJSON = <T,>(t: GoType<T>, v: T): Result => ({ ok: { json: marshal(t, v) } });
 
 /** A Go argument as the JSON text it was written as. */
 const text = (v: unknown): string => (v instanceof GoRawJSON ? v.text : JSON.stringify(v));
@@ -71,7 +71,7 @@ export async function invoke(c: AihubClient, call: Call): Promise<Result> {
   const a = raw.map((x) => JSON.parse(text(x)) as unknown);
   const s = (i: number) => a[i] as string;
   const n = (i: number) => a[i] as number;
-  const typed = <T>(t: GoType<T>, i: number): T => decode(t, text(raw[i]));
+  const typed = <T,>(t: GoType<T>, i: number): T => decode(t, text(raw[i]));
   try {
     switch (call.call) {
       case 'SetAPIKey':

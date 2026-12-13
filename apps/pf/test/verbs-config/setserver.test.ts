@@ -1,3 +1,4 @@
+import { workCalls } from '../../src/shared/work.ts';
 // setserver.test.ts — the Cell address change op (cellSetServer): the Host checks and registers the new address
 // before the Cell's file names it, then applies the file; a refused apply puts the old address back.
 
@@ -29,7 +30,7 @@ function scope(): { env: Record<string, string>; path: string } {
 }
 
 function opCtx(env: Record<string, string>, sock: string): OpContext {
-  return { hub: {} as AihubClient, engine: udsTransport({ socket: sock }), profile: '', identity: { user: '', step: '', task: '' }, env, cwd: '/', now: () => new Date() };
+  return { hub: {} as AihubClient, engine: udsTransport({ socket: sock }), ...workCalls, profile: '', identity: { user: '', step: '', task: '' }, env, cwd: '/', now: () => new Date() };
 }
 
 /** A station whose prepare-server and apply answer as given; it records the file at each call. */

@@ -1,3 +1,4 @@
+import { workCalls } from '../../src/shared/work.ts';
 // mine-live.test.ts — `pf queue --mine` (the queue op the CLI and the host
 // service share) against real Go AIHubs (polyforge#286 dev.31 DASHV2): an
 // AIHub of this tree filters by the key's user and echoes mine; an AIHub
@@ -75,7 +76,7 @@ function ctxOf(url: string, key: string): OpContext {
   return {
     hub: new AihubClient(url, key),
     engine: { async request() { throw new Error('queue asked the engine'); } },
-    profile: '', identity: { user: '', step: '', task: '' }, env: {}, cwd: '/', now: () => new Date(),
+    ...workCalls, profile: '', identity: { user: '', step: '', task: '' }, env: {}, cwd: '/', now: () => new Date(),
   };
 }
 

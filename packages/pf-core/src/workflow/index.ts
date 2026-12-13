@@ -10,5 +10,4 @@ export * from './official.ts';
 export * from './installed.ts';
 export * from './snapshot.ts';
 export * from './childrenbranch.ts';
-export * from './relations.ts';
 export { type GoStr } from './gofs.ts';

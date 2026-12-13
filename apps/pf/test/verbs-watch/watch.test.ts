@@ -1,3 +1,4 @@
+import { workCalls } from '../../src/shared/work.ts';
 // watch.test.ts — `pf watch`'s ops over a fake EngineTransport, its human
 // faces the goldens do not reach (artifact, transcript paging), and what
 // dev.29 changed against the Go pf (the decision stream and --demand gone),
@@ -24,7 +25,7 @@ function opCtx(body: string, status = 200): { ctx: OpContext; seen: EngineReques
         return { status, headers: {}, body: Buffer.from(body) };
       },
     },
-    profile: '', identity: { user: '', step: '', task: '' }, env: {}, cwd: '/', now: () => new Date(),
+    ...workCalls, profile: '', identity: { user: '', step: '', task: '' }, env: {}, cwd: '/', now: () => new Date(),
   };
   return { ctx, seen };
 }
@@ -131,7 +132,7 @@ function recorded(test: string, run: number): { argv: string[]; stderr: string; 
   return { argv: r.argv!, stderr: r.stderr!, exit: r.exit! };
 }
 
-test('D1/D4: a flag error lists the usage without -all and -demand, -json without decisions/dismiss (exit 2)', T, async () => {
+test('a flag error lists the usage without -all and -demand, -json without decisions/dismiss (exit 2)', T, async () => {
   for (const [test, run] of [['TestRetiredWatchFacesAreGone', 1], ['TestRetiredWatchFacesAreGone', 3], ['TestDaemonFaceVerbExitCodeGoldens', 16]] as const) {
     const want = recorded(test, run);
     assert.match(want.stderr, /\n {4}\tmachine-readable output for --once \/ --transcript\n/);
@@ -146,7 +147,7 @@ test('D1/D4: a flag error lists the usage without -all and -demand, -json withou
   }
 });
 
-test('D1: the work-item-required refusals no longer point at `pf watch decisions`', T, async () => {
+test('the work-item-required refusals no longer point at `pf watch decisions`', T, async () => {
   for (const argv of [['watch'], ['watch', '--once']]) {
     assert.deepEqual(await runPf(argv, {}), { code: 1, stdout: '', stderr: 'pf: watch: a work item id is required (pf watch <wi> --once)\n' });
   }

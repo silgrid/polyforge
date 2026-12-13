@@ -1,3 +1,4 @@
+import { socket as routes } from '@polyforge/contract';
 // envs.ts — `pf ops envs`: the routed Cell's declared environments (the station's /ops/envs routes). set and
 // credential set write this host's values for one environment; deploy runs its deploy and health on this host.
 // A credential's value is read from stdin only (a no-echo prompt on a terminal), never from argv, so it stays out of
@@ -8,7 +9,7 @@ import { ExitStatus } from '../../kernel/command.ts';
 import type { EngineTransport } from '../../kernel/op.ts';
 import { readOneLine, readSecretLine, termiosOK } from '../../kernel/tty.ts';
 import { readStdin } from '../../shared/input.ts';
-import { callEngine } from '../../transport/index.ts';
+import { stationClient } from '../../transport/index.ts';
 import { finish } from '../../render/index.ts';
 
 export const envsUsage =
@@ -99,7 +100,7 @@ export async function opsEnvs(cli: CliContext, engine: EngineTransport, args: st
     case 'list': {
       only('list', 'commit', 'wi');
       if (pos.length > 1) throw new Error('ops envs list: takes no argument');
-      const raw = await callEngine(engine, 'GET', '/ops/envs', { query: project !== '' ? `project=${encodeURIComponent(project)}` : '' });
+      const raw = await stationClient(engine)(routes.getOpsEnvs, { query: project !== '' ? `project=${encodeURIComponent(project)}` : '' });
       finish(cli, raw, () => {
         const v = text(raw) as { project: string; envs: Row[] };
         cli.stdout.write(v.envs.length === 0 ? `no environment declared in ${v.project}\n` : v.envs.map((r) => rowText(r, false)).join(''));
@@ -110,7 +111,7 @@ export async function opsEnvs(cli: CliContext, engine: EngineTransport, args: st
       only('show', 'commit', 'wi');
       if (pos.length !== 2) throw new Error('ops envs show: name one environment');
       const q = `env=${encodeURIComponent(pos[1]!)}${project !== '' ? `&project=${encodeURIComponent(project)}` : ''}`;
-      const raw = await callEngine(engine, 'GET', '/ops/envs/show', { query: q });
+      const raw = await stationClient(engine)(routes.getOpsEnvsShow, { query: q });
       finish(cli, raw, () => cli.stdout.write(rowText((text(raw) as { env: Row }).env, true)));
       return;
     }
@@ -119,7 +120,7 @@ export async function opsEnvs(cli: CliContext, engine: EngineTransport, args: st
       const eq = pos[2]?.indexOf('=') ?? -1;
       if (pos.length !== 3 || eq < 1) throw new Error('ops envs set: want <env> NAME=VALUE');
       const body = { env: pos[1]!, name: pos[2]!.slice(0, eq), value: pos[2]!.slice(eq + 1), ...(project !== '' ? { project } : {}) };
-      const raw = await callEngine(engine, 'POST', '/ops/envs/set', { body });
+      const raw = await stationClient(engine)(routes.postOpsEnvsSet, { body });
       finish(cli, raw, () => cli.stdout.write(`${(text(raw) as { detail: string }).detail}\n`));
       return;
     }
@@ -128,14 +129,14 @@ export async function opsEnvs(cli: CliContext, engine: EngineTransport, args: st
       if (pos[1] !== 'set' || pos.length !== 4) throw new Error('ops envs credential: want set <env> NAME (the value on stdin)');
       if (pos[3]!.includes('=')) throw new Error('ops envs credential set: the value is read from stdin, never from the command line');
       const body = { env: pos[2]!, name: pos[3]!, value: readCredential(cli), ...(project !== '' ? { project } : {}) };
-      const raw = await callEngine(engine, 'POST', '/ops/envs/credential', { body });
+      const raw = await stationClient(engine)(routes.postOpsEnvsCredential, { body });
       finish(cli, raw, () => cli.stdout.write(`${(text(raw) as { detail: string }).detail}\n`));
       return;
     }
     case 'deploy': {
       if (pos.length !== 2) throw new Error('ops envs deploy: name one environment');
       const body = { env: pos[1]!, ...(project !== '' ? { project } : {}), ...(flags.commit !== '' ? { commit: flags.commit } : {}), ...(flags.wi !== '' ? { wi: flags.wi } : {}) };
-      const raw = await callEngine(engine, 'POST', '/ops/envs/deploy', { body });
+      const raw = await stationClient(engine)(routes.postOpsEnvsDeploy, { body });
       const v = text(raw) as { record: Last & { env: string; project: string }; log_tail: string; evidence: string };
       finish(cli, raw, () => {
         const r = v.record;

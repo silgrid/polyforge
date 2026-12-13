@@ -25,7 +25,7 @@ import { promisify } from 'node:util';
 import { repoRoot } from '../../contract/scripts/gen-contract.ts';
 import { AihubClient } from '../src/aihub/index.ts';
 import { privateKeyFromSeed, publicKeyRaw } from '../src/machinesign/index.ts';
-import { invoke, type Call, type Result } from './aihub-invoke.ts';
+import { invoke, type Call, type Result } from '../../../conformance/aihub-invoke.mts';
 
 const run = promisify(execFile);
 const LIVE = process.env.PF_CORE_LIVE_AIHUB === '1';

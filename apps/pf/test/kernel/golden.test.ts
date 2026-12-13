@@ -24,7 +24,7 @@ const MIN_PASS = 1000;
 const dir = mkdtempSync(join(tmpdir(), 'pf-g1-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 
-test('G1: every recorded run of the whole cli-unit recording passes as recorded, or is a known gap', { timeout: 900_000 }, async () => {
+test('every recorded run of the whole cli-unit recording passes as recorded, or is a known gap', { timeout: 900_000 }, async () => {
   const bin = join(dir, 'pf');
   const b = spawnSync(process.execPath, [join(pkg, 'scripts', 'build.mjs'), '--outfile', bin], { cwd: pkg, encoding: 'utf8', env: { PATH: process.env.PATH! } });
   assert.equal(b.status, 0, b.stderr);
