@@ -74,10 +74,8 @@ export type ProjectCandidates =
 /** `release`: the directories that give the requested projects up first (「从 A 解绑后绑到这里」). */
 export type WorkspaceBinding = { path: string; profile: string; projects: string[]; expectHash: string | null; release?: string[] };
 /**
- * `saved` carries the Cell's config hash after the write (the next write's expectHash). `invalid` writes nothing (a
- * project failed its check). `conflict` is a refused write: `conflicts` the projects the Cell maps to other directories
- * (nothing written; a `release` of them binds them here); with `source: 'pf'` it carries pf's own text (CORE-409: the
- * Cell file changed), without either the workstation's (another workspace operation running, the Cell not writable).
+ * `saved` carries the binding revision for the next write's expectHash. `invalid` writes nothing (a project
+ * failed its check). A `conflict` may list projects bound elsewhere; `release` moves those bindings here.
  */
 export type BindingResult =
   | { kind: 'saved'; workspace: Workspace; init: InitResult | null; configHash: string | null }

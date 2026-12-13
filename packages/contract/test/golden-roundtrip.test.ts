@@ -1,7 +1,7 @@
 // Acceptance of the Go-style encoder on what Go actually printed: every
 // recorded --json document under conformance/golden/ — the cli-unit runs'
 // stdout and stderr envelope (R2), the CLI's request bodies to the fake
-// daemon and hub (R2), and the workflows show/simulate/validate goldens
+// daemon and hub, job refusal envelopes, and the workflows show/simulate/validate goldens
 // (R3/G2) — parsed and re-encoded must come out byte-identical.
 //
 // Two levels:
@@ -59,7 +59,7 @@ function sameModuloPlaceholders(recorded: string, out: string): number {
 interface Doc {
   id: string;
   kind: 'stdout' | 'envelope' | 'notice' | 'request';
-  origin: 'cli' | 'fake-passthrough' | 'workflows';
+  origin: 'cli' | 'daemon' | 'fake-passthrough' | 'workflows';
   producer?: StructInfo;
   text: string;
 }
@@ -71,6 +71,9 @@ function collect(): Doc[] {
     const evs = readFileSync(join(dir, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
     for (const ev of evs) {
       if (ev.kind !== 'run') {
+        if (ev.kind === 'daemon' && ev.path.startsWith('/jobs/') && ev.status >= 400 && ev.response.startsWith('{')) {
+          docs.push({ id: `cli-unit/${f}#${ev.seq} response`, kind: 'envelope', origin: 'daemon', text: ev.response.replace(/\n$/, '') });
+        }
         const body = (ev.body as string).trim();
         const producer = ev.kind === 'daemon' && ev.method === 'POST' && ev.path === '/msg/send' ? mailbox : undefined;
         if (body.startsWith('{') || body.startsWith('[')) docs.push({ id: `cli-unit/${f}#${ev.seq}`, kind: 'request', origin: 'cli', text: ev.body, producer });
@@ -243,10 +246,10 @@ test('every recorded --json document re-encodes byte-identically (untyped), and 
   // the bar: every document Go printed re-encodes exactly
   assert.ok(docs.length >= 585, `only ${docs.length} documents found`);
   assert.deepEqual(untypedFail, [], 'every recorded document re-encodes byte-identically');
-  // every --json envelope is an api.Error, re-encoded from the type
+  // Pin both sides: extra station replies cannot hide a lost CLI refusal.
   const envelopes = docs.filter((d) => d.kind === 'envelope').length;
-  // 14 since the dev.30 re-record dropped the cut-list runs (`--json watch dismiss 4`'s DAEMON-403 went with D1)
-  assert.equal(envelopes, 14);
+  assert.equal(envelopes, 66);
+  assert.equal(docs.filter(d => d.kind === 'envelope' && d.origin === 'cli').length, 11);
   assert.deepEqual(envelopeRoots, new Array(envelopes).fill('api.Error'));
   // the analysis notice, through a hand-written descriptor of its Go struct
   const notices = docs.filter((d) => d.kind === 'notice');
@@ -286,6 +289,4 @@ const TYPED_MISS_EXPLAINED = new Map<string, string>([
     'the end-session answer, not a cli.StatusJob (StatusJob writes work_item_id first)'],
   ['cli-unit/TestStepHubAndAskPostTheirCalls.jsonl#11 {name,value}',
     'hub.wrap-attrs args (value is an object), not a protocol.OverrideParam (value string)'],
-  ['cli-unit/TestW78ConfigWorkflowsParams.jsonl#run1(TestW78ConfigWorkflowsParams) {id,params}',
-    'a config-workflows step (params: per-project map), not a protocol.ParamsStepView (params: list)'],
 ]);
