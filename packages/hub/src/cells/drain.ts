@@ -26,6 +26,7 @@
 
 import { createHash } from 'node:crypto';
 import { DefaultProfile, normalizeServer } from '@polyforge/settings';
+import { connection } from '../config/connection.ts';
 import { at as crashAt, PfError, asPfError, errorText } from '@polyforge/kernel';
 import { ERROR_CODES } from '../../../contract/index.ts';
 import type { HubCore } from './core.ts';
@@ -351,7 +352,7 @@ async function recordKeyRemoval(core: HubCore, effective: string): Promise<strin
   }
   core.pendingKey = '';
   core.connNotice =
-    'the file has no api_key: the Cell runs on its effective credential until the Host restarts, then holds none and refuses AIHub business — set a key with `pf config set api_key` (stdin)';
+    'the file has no api_key: the Cell runs on its effective credential until the Host restarts, then holds none and refuses AIHub business — set a key in Settings › AIHub';
   return KeyRemovedOutcome;
 }
 
@@ -363,7 +364,7 @@ export function missingCredential(core: HubCore): string {
     return '';
   }
   if (core.effectiveKey !== '') return '';
-  return `api_key is not set in ${core.configPath} — this Cell holds no AIHub credential; set one with \`pf config set api_key\` (stdin)`; // E5-2: `pf config set` applies at once (M5)
+  return `api_key is not set in ${core.configPath} [hub.${core.profile}] — this Cell holds no AIHub credential; set one in Settings › AIHub`;
 }
 
 /** Go setConnNotice. */
@@ -440,7 +441,7 @@ async function switchServer(core: HubCore): Promise<void> {
   const next = core.pendingServer;
   let fileServer = '';
   try {
-    fileServer = normalizeServer(core.ports.loadFile().server);
+    fileServer = normalizeServer(connection(core.ports.loadFile(), core.profile || DefaultProfile).server);
   } catch {
     fileServer = '';
   }

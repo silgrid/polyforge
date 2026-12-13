@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { proxySlug } from '../../../../test/ts/hub.mts';
 import { Router } from '@polyforge/identity';
 import { laneBind, registerHubs } from '../../src/cells/index.ts';
-import { Plan, configOf, realHub, tempDir, testHubContext, testHost, writeLane } from './harness.ts';
+import { Plan, realHub, tempDir, testHubContext, testHost, writeLane } from './harness.ts';
 import { cellsHost, deadHubURL, recordingHub, stationSocket, udsCall } from './helpers-b.ts';
 
 const T = { timeout: 30_000 };
@@ -52,7 +52,7 @@ test('Go TestProxyForwardsThroughTheRoutedCell: the named Cell\'s Hub and creden
   assert.equal((await h.call('alpha', 'GET', '/aihub/web/index.html')).status, 400, 'a non-/api/v1/ path is not forwarded');
   const ghost = await h.call('ghost', 'GET', '/aihub/api/v1/projects');
   assert.equal(ghost.status, 404);
-  assert.ok(ghost.text.includes('cli-ghost.toml'), ghost.text);
+  assert.ok(ghost.text.includes('ghost') && ghost.text.includes('config.toml'), ghost.text);
   assert.equal(alphaHub.seen.length, 1, 'nothing else reached alpha\'s Hub');
 });
 
@@ -110,7 +110,7 @@ test('Go TestW359ProxyForwardsEscapedPath: the forwarder gets the escaped busine
     await t.test(c.target, async (st) => {
       const h = testHost(st);
       // Go: Server deliberately invalid — missingCredential answers "" and the test drives forwarding only
-      const tc = testHubContext({ profile: 'default', dataDir: join(h.data, 'cells', 'default'), server: '://invalid', file: configOf('api_key = "k"\n') });
+      const tc = testHubContext({ profile: 'default', dataDir: join(h.data, 'cells', 'default'), server: '://invalid', apiKey: 'k' });
       h.reg.install({ profile: 'default', file: h.hostPath, hub: tc.hubRef, invalid: '', removed: false });
       const router = new Router({ hubs: h.reg });
       registerHubs(router, { registry: h.reg, stampSessionWriter: () => null });

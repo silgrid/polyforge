@@ -69,7 +69,7 @@ async function rotatingHub(t: TestContext, hub: MeHub, jobs: HubJob[]): Promise<
     apiKey: 'k-old',
     pendingAPIKey: 'k-new',
     newHub: realNewHub,
-    file: configOf(`server = "${hub.url}"\napi_key = "k-new"\n`, join(dataDir, 'cli.toml')),
+    file: configOf(`[hub.default]\nserver = "${hub.url}"\napi_key = "k-new"\n`, join(dataDir, 'config.toml')),
   });
   c.rt.jobs = jobs;
   c.core.rotationTiming = { probeEveryMs: 10_000, timeoutMs: 1_000 };

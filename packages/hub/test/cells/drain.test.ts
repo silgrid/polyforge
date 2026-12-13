@@ -101,7 +101,6 @@ test('TestAssemblyHoldsTheRecordedIdentity: every assembly checks the recorded s
   assert.equal(cfg.machineID, 'm-host-alpha');
   assert.equal((await readEffective(dataDir))?.apiKey, 'k-old', 'the first start must persist the effective credential');
   await writeIdentity(dataDir, { server: 'http://hub-a:1', user: 'usr_1' });
-  // a hand edit (or `pf config set server`) to another AIHub: refused at the next start
   await assert.rejects(assembleHubIdentity(input('http://hub-b:1', 'k-old')), /new profile/);
   await assembleHubIdentity(input('http://HUB-A:1/', 'k-old')); // the same server spelled differently
   // another key in the file: the Cell starts on its effective credential
@@ -173,10 +172,10 @@ test('TestRemovedAPIKeyIsNeverShadowed: a removed api_key is decided (pending re
   assert.equal(unset.fileAPIKey, '');
   assert.equal(await readEffective(dataDir), null, 'the effective record must be deleted once the file has no api_key');
 
-  const bare = await connectedHub(t, { apiKey: '', configPath: '/etc/cli.toml' });
+  const bare = await connectedHub(t, { apiKey: '', configPath: '/etc/config.toml' });
   const row = profileInfo(bare.core, 'default', '');
   assert.equal(row.state, 'degraded');
-  assert.match(row.reason ?? '', /api_key is not set in \/etc\/cli\.toml/);
+  assert.match(row.reason ?? '', /api_key is not set in \/etc\/config\.toml \[hub.default\]/);
   assert.match(degradedReason(bare.core), /api_key is not set/, 'a Cell with no credential must stop its automatic claims');
   const r = await refusal(serveProxy(bare.core, proxyGet(), 'default', () => null));
   assert.equal(r.status, 409);

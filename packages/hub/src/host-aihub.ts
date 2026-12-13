@@ -1,10 +1,10 @@
 import { constants, fstatSync, openSync, readFileSync, closeSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AihubAdmin, AihubState, DefaultHubIdentity } from '@polyforge/contract';
-import { readHubConfig } from './cells.ts';
-import { record, type Data } from './service/accounts.ts';
+import type { ConfigFile } from '@polyforge/settings';
+import { record } from './service/accounts.ts';
 
-// The host's built-in AIHub as the station sees it: pf's `default` Cell (cli.toml's root table, server
+// The host's built-in AIHub as the station sees it: [hub.default] (server
 // http://localhost:8420) and <state>/aihub/state.json, the record the host's AIHub operations write with its identity;
 // this station only reads that file. Starting, stopping, restoring and clearing the built-in AIHub are host operations
 // outside the station.
@@ -63,16 +63,14 @@ export function isBuiltinServer(server: string): boolean {
   } catch { return false; }
 }
 
-/**
- * What decides the default Cell's identity, from `pf --profile default --json config list` (`config`) and, failing its
- * `server` row, the registry's server for it: `apiKey` whether the Cell file sets a key (undefined: not reported).
- */
-export function defaultHubFacts(config: Data | undefined, registryServer?: string): { apiKey?: boolean; server?: string } {
-  const items = Array.isArray(config?.items) ? config.items.map(record) : [];
-  const key = items.find(item => item?.key === 'api_key');
-  const server = items.find(item => item?.key === 'server')?.value;
-  return { ...(key ? { apiKey: key.set === true } : {}),
-    ...(typeof server === 'string' && server ? { server } : registryServer ? { server: registryServer } : {}) };
+export function defaultHubFacts(file: ConfigFile, registryServer?: string): { apiKey?: boolean; server?: string } {
+  try {
+    const hub = file.runtime().hub.default;
+    const server = hub?.server ?? registryServer;
+    return { apiKey: Boolean(hub?.api_key), ...(server ? { server } : {}) };
+  } catch {
+    return registryServer ? { server: registryServer } : {};
+  }
 }
 
 /**
@@ -92,19 +90,12 @@ export function defaultHubIdentity(record: BuiltinRecord | undefined, { apiKey, 
  * The default Cell for the project and workspace routes: its identity from state.json and pf, shared for a second. The
  * station runs no built-in AIHub of its own, so its state is never known here (`unsupported`).
  */
-export function createHostAihub({ state, pf, cwd }: {
-  /** The station's state directory (PF_STATION_STATE): aihub/state.json. */
-  state: string;
-  /** The station's pf and where it runs: `pf --profile default config list` tells the default Cell's identity. */
-  pf: Parameters<typeof readHubConfig>[0];
-  cwd: string;
-}) {
+export function createHostAihub({ state, file }: { state: string; file: ConfigFile }) {
   let identityRead: { at: number; value: Promise<DefaultHubIdentity | undefined> } | undefined;
 
   function identity(): Promise<DefaultHubIdentity | undefined> {
     if (identityRead && performance.now() - identityRead.at < cacheMs) return identityRead.value;
-    const value = readHubConfig(pf, cwd, 'default').catch(() => undefined)
-      .then(config => defaultHubIdentity(readBuiltinRecord(state), config ? defaultHubFacts(config) : {}));
+    const value = Promise.resolve(defaultHubIdentity(readBuiltinRecord(state), defaultHubFacts(file)));
     identityRead = { at: performance.now(), value };
     return value;
   }

@@ -1,107 +1,37 @@
-// Go internal/polyforge/cellcfg tests (profile_test, load_test, conflict_test,
-// w51/w74/w85b/w159/w239 schema tests) replayed on the TS port.
-
 import { tempDir } from './cells/harness.ts';
-import { expand, norm, q, sub, table, tsAnswer } from '../../../conformance/config-fixture.mts';
+import { diagnosticString as q } from '@polyforge/kernel';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, symlinkSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  AmbiguousCwdError, ClassLive, ClassRestartOnly, ScopeHub, ScopeHost, hubFileName, conflicts, discover, hostOnly,
-  hostOnlyKeyNames, lookup, matchCwd, nested, normalizeServer, profileOfFile, validName, validNamedProfile,
+  AmbiguousCwdError, conflicts, matchCwd, nested, normalizeServer, validName, configFile,
   deployEnvFileName, unknownProfileDetail, type IndexEntry, type Party, type WorkspaceProjects,
 } from '@polyforge/settings';
 
 test('TestValidName', () => {
   for (const ok of ['default', 'a', 'alpha', 'a-1', '0abc', 'abcdefghijklmnopqrstuvwxyz012345']) assert.equal(validName(ok), '', ok);
   for (const bad of ['', '-a', 'Alpha', 'a_b', 'a.b', 'abcdefghijklmnopqrstuvwxyz0123456', 'a b']) assert.notEqual(validName(bad), '', bad);
-  assert.notEqual(validNamedProfile('default'), '');
   assert.equal(validName('A'), 'profile "A" is not a valid name: it must match [a-z0-9][a-z0-9-]{0,31}');
-  assert.equal(validNamedProfile('default'), 'profile "default" is reserved for the Host file cli.toml (cli-default.toml is refused)');
 });
 
 test('TestFileNames', () => {
-  assert.equal(hubFileName('default'), 'cli.toml');
-  assert.equal(hubFileName(''), 'cli.toml');
-  assert.equal(hubFileName('alpha'), 'cli-alpha.toml');
   assert.equal(deployEnvFileName('default'), 'deploy.env');
   assert.equal(deployEnvFileName('alpha'), 'deploy-alpha.env');
-  for (const [base, want] of [['cli.toml', 'default'], ['cli-alpha.toml', 'alpha'], ['cli-default.toml', 'default'], ['cli-.toml.toml', '.toml']]) {
-    assert.equal(profileOfFile(base!), want, base);
-  }
-  for (const base of ['cli-.toml', 'other.toml', 'cli-a.toml.bak']) assert.equal(profileOfFile(base), null, base);
   assert.equal(unknownProfileDetail('x', '/c'),
-    'unknown profile "x": no Cell is configured under that name — expected /c/cli-x.toml (add the Cell in the host page\'s 设置 › AIHub, which writes that file)');
+    'unknown profile "x": no AIHub connection is configured under that name — add it in 设置 › AIHub (/c/config.toml)');
 });
 
-test('TestKeyScopes', () => {
-  for (const [s, n] of [['', 'daemon_socket'], ['daemon', 'max_concurrent_jobs'], ['daemon', 'harness_root'], ['daemon', 'operator_agent_dir'], ['daemon', 'max_concurrent_bars']]) {
-    assert.ok(hostOnly(s!, n!), `${s}/${n} must be Host-only`);
+test('TestKeyScopes: a hub cannot override host-only keys or retired settings', async t => {
+  const file = configFile(join(tempDir(t), 'config.toml'));
+  const section = { hub: 'a' };
+  const initial = file.read(section);
+  for (const key of ['socket', 'harness_root', 'operator_agent_dir', 'container_engine', 'heavy_slots', 'max_tasks',
+    'model_error_patterns', 'transient_error_patterns', 'slow_model_median', 'slow_model_p90', 'default_models',
+    'ask_auto_reply_enabled', 'ask_auto_reply_timeout', 'ask_warm_window']) {
+    await assert.rejects(file.update(section, { server: 'https://a.test', [key]: 'invalid' }, initial), key);
+    assert.deepEqual(file.read(section), initial);
   }
-  for (const [s, n] of [['', 'server'], ['', 'api_key'], ['daemon', 'cell_max_concurrent_jobs'], ['model', 'source'], ['workspace', '/x']]) {
-    assert.ok(!hostOnly(s!, n!), `${s}/${n} must be a Cell key`);
-  }
-});
-
-test('TestContainerEngineIsHostOnlyRestartOnly', () => {
-  const k = lookup('daemon', 'container_engine');
-  assert.ok(k !== null);
-  assert.deepEqual([k.section, k.scope, k.class], ['daemon', ScopeHost, ClassRestartOnly]);
-  assert.ok(hostOnly('daemon', 'container_engine'));
-  assert.ok(hostOnlyKeyNames().includes('container_engine'));
-});
-
-test('the removed automatic-reply keys are no Cell keys', () => {
-  for (const name of ['ask_auto_reply_enabled', 'ask_auto_reply_timeout', 'ask_warm_window']) assert.equal(lookup('daemon', name), null, name);
-});
-
-test('TestW51ErrorPatternKeysHostOnlyLive', () => {
-  for (const name of ['transient_error_patterns', 'model_error_patterns', 'slow_model_median_latency', 'slow_model_p90_latency']) {
-    const k = lookup('daemon', name);
-    assert.ok(k !== null && k.scope === ScopeHost && k.class === ClassLive && k.section === 'daemon', name);
-    assert.ok(hostOnly('daemon', name));
-  }
-  for (const name of ['transient_error_patterns', 'slow_model_p90_latency']) assert.ok(hostOnlyKeyNames().includes(name));
-});
-
-test('TestW74MaxConcurrentTasksHostOnlyLive', () => {
-  const k = lookup('daemon', 'max_concurrent_tasks');
-  assert.ok(k !== null && k.scope === ScopeHost && k.class === ClassLive && k.section === 'daemon');
-  assert.ok(hostOnly('daemon', 'max_concurrent_tasks'));
-  assert.ok(hostOnlyKeyNames().includes('max_concurrent_tasks'));
-});
-
-test('TestW85bCatalogKeysHostOnlyLive', () => {
-  for (const name of ['default', 'cheap', 'mid', 'a-tier-name-of-forty']) {
-    const k = lookup('step_tiers', name);
-    assert.ok(k !== null && k.scope === ScopeHost && k.class === ClassLive && k.section === 'step_tiers', name);
-    assert.ok(hostOnly('step_tiers', name));
-  }
-  assert.ok(hostOnlyKeyNames().includes('step_tiers'));
-});
-
-test('hostOnlyKeyNames: the sorted refusal list (read-only layout_version excluded)', () => {
-  assert.deepEqual(hostOnlyKeyNames(), [
-    'bar_load_threshold', 'container_engine', 'daemon_socket', 'harness_root', 'max_concurrent_bars', 'max_concurrent_jobs',
-    'max_concurrent_tasks', 'model_error_patterns', 'operator_agent_dir', 'python', 'slow_model_median_latency',
-    'slow_model_p90_latency', 'step_tiers', 'transient_error_patterns',
-  ]);
-});
-
-test('TestDiscover', t => {
-  const dir = tempDir(t);
-  for (const f of ['cli.toml', 'cli-alpha.toml', 'cli-default.toml', 'cli-Bad.toml', 'notes.txt']) writeFileSync(join(dir, f), '', { mode: 0o600 });
-  const got = discover(dir);
-  assert.equal(got.length, 3);
-  const by = new Map(got.map((c) => [c.profile, c]));
-  assert.equal(by.get('alpha')!.nameErr, '');
-  assert.notEqual(by.get('default')!.nameErr, '');
-  assert.notEqual(by.get('Bad')!.nameErr, '');
-  assert.deepEqual(got.map((c) => c.profile), ['Bad', 'alpha', 'default'], 'sorted by profile, byte order');
-  mkdirSync(join(dir, 'instances'));
-  assert.throws(() => discover(dir), /the instances\/ directory is not a configuration form/);
-  assert.deepEqual(discover(join(dir, 'absent')), []);
 });
 
 test('TestMatchCwd', t => {
@@ -218,33 +148,32 @@ test('conflicts: several reasons join with "; ", a repeated reason is not repeat
   assert.equal(got.get('a'), `conflicts with Cell b: same AIHub server http://s:1; conflicts with Cell c: workspace ${dir} maps project(s) p in both Cells (a directory's project names one Cell)`);
 });
 
-test('discovery, normalization, matching and conflicts agree with the recorded answers', { timeout: 120_000 }, () => {
-  const dir = sub('b2-hs-x');
+test('normalization, matching and conflicts agree with the recorded answers', { timeout: 120_000 }, t => {
+  const root = tempDir(t);
+  const sub = (name: string) => { const path = join(root, name); mkdirSync(path); return path; };
+  const tsAnswer = (call: () => unknown) => {
+    try { return call(); } catch (error) {
+      return { ok: false, error: q((error as Error).message), types: error instanceof AmbiguousCwdError ? ['AmbiguousCwdError'] : [] };
+    }
+  };
+  const cc = JSON.parse(readFileSync(new URL('./cells/fixtures/connections.json', import.meta.url), 'utf8').replaceAll('<root>', root));
   const shared = sub('b2-hs-shared-x');
   mkdirSync(join(shared, 'sub'));
   symlinkSync(shared, join(sub('b2-hs-l-x'), 'alias'));
-  const hs = table.host_sets;
-  for (const [n, body] of Object.entries(hs.files)) writeFileSync(join(dir, n), expand(body), { mode: 0o600 });
-  mkdirSync(join(dir, 'cli-dir.toml'));
-  assert.deepEqual(norm({ ok: true, files: discover(dir).map((f) => ({ profile: q(f.profile), path: q(f.path), name_err: q(f.nameErr) })) }), hs.discover);
-  const cc = table.cellcfg;
   for (const { raw, go } of cc.normalize_server) assert.deepEqual(tsAnswer(() => ({ ok: true, value: q(normalizeServer(raw)) })), go, JSON.stringify(raw));
-
   const a = sub('b2-ma-x');
   sub('b2-mb-x');
   mkdirSync(join(a, 'deep', 'er'), { recursive: true });
   symlinkSync(a, join(sub('b2-ml-x'), 'l'));
   sub('b2-mx-x');
-  const index = expand(cc.match_cwd.index);
   for (const m of cc.match_cwd.queries) {
-    assert.deepEqual(norm(tsAnswer(() => {
-      const p = matchCwd(index, expand(m.cwd), m.project);
+    assert.deepEqual(tsAnswer(() => {
+      const p = matchCwd(cc.match_cwd.index, m.cwd, m.project);
       return { ok: true, matched: p !== null, profile: q(p ?? '') };
-    })), m.go, `${m.cwd} ${m.project}`);
+    }), m.go, `${m.cwd} ${m.project}`);
   }
-
   for (const c of cc.conflicts) {
-    const got = conflicts(expand(c.def), expand(c.named));
-    assert.deepEqual(norm({ ok: true, invalid: Object.fromEntries([...got].map(([k, v]) => [q(k), q(v)])) }), c.go, JSON.stringify(c.def));
+    const got = conflicts(c.def, c.named);
+    assert.deepEqual({ ok: true, invalid: Object.fromEntries([...got].map(([k, v]) => [q(k), q(v)])) }, c.go, JSON.stringify(c.def));
   }
 });

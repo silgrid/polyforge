@@ -1,43 +1,24 @@
-// liveconfig.ts — the reloadable settings of one Cell (Go:
-// internal/polyforge/liveconfig/liveconfig.go). The engine reads them, a
-// reload swaps them whole: the plan and the maps are never mutated in place,
-// so a reader holding an old value keeps a consistent view. Go guarded the
-// state with a RWMutex; the station runs it on one event loop, so plain
-// fields suffice (a worker thread gets copies, never this object).
-//
-// Zero values mean "unset": the reader resolves the documented default.
-// Durations are nanoseconds as bigint (time.Duration).
+import { durationNanos } from '@polyforge/kernel';
+import { DefaultLanguage, Plan, type HostConfig, type ProjectSettings, type WorkspaceSection } from '@polyforge/settings';
 
-import { Plan, DefaultLanguage, type MemoryPolicyFamily } from '@polyforge/settings';
-
-type PolicyEntry = MemoryPolicyFamily extends Map<string, Map<string, infer Entry>> ? Entry : never;
-
-const cloneList = (l: readonly string[] | null): string[] | null => (l === null ? null : [...l]);
-
-/**
- * substringRules: one failure-classification list (null = none) as the RegExps the classifier tests. Each pattern is plain
- * text, not a regular expression: a failure text matches when it contains the pattern, case-insensitively.
- */
 function substringRules(pats: readonly string[] | null): RegExp[] | null {
-  return pats === null ? null : pats.map((p) => new RegExp(p.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'), 'iu'));
+  return pats === null ? null : pats.map(p => new RegExp(p.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'), 'iu'));
 }
 
-/** One Cell's reloadable configuration snapshot. */
+/** A reload replaces snapshots; a claim holding the previous settings must not follow the edit. */
 export class LiveState {
   private mapping: Plan;
   private claudeBin: string;
   private stepTimeout: bigint;
   private stallWindow: bigint;
-  private memoryPolicy: Map<string, Map<string, PolicyEntry>> | null = null;
+  private projects = new Map<string, Map<string, ProjectSettings>>();
   private agentLanguage = '';
-  private agentLanguageFallback: (() => string) | null = null;
-  private stepTiers: Map<string, string[]> | null = null;
+  private models: string[] = [];
   private transientRules: RegExp[] | null = null;
   private modelRules: RegExp[] | null = null;
   private slowMedian = 0n;
   private slowP90 = 0n;
 
-  /** New: the startup values (a null mapping is an empty plan). */
   constructor(m: Plan | null, claudeBin: string, stepTimeout: bigint, stallWindow: bigint) {
     this.mapping = m ?? Plan.empty();
     this.claudeBin = claudeBin;
@@ -46,78 +27,53 @@ export class LiveState {
   }
 
   getMapping(): Plan { return this.mapping; }
-  /** A reload's next-claim half (null = empty plan). */
   setMapping(m: Plan | null): void { this.mapping = m ?? Plan.empty(); }
 
   getClaudeBin(): string { return this.claudeBin; }
   setClaudeBin(v: string): void { this.claudeBin = v; }
-
-  /** T (0 = the documented default). */
   getStepTimeout(): bigint { return this.stepTimeout; }
   setStepTimeout(v: bigint): void { this.stepTimeout = v; }
-
-  /** N (0 = the documented default; negative disables the check). */
   getStallWindow(): bigint { return this.stallWindow; }
   setStallWindow(v: bigint): void { this.stallWindow = v; }
 
-  /** One workspace path's declared memory_policy entries (a copy; null = none declared). */
-  memoryPolicyOf(workspacePath: string): Map<string, PolicyEntry> | null {
-    const src = this.memoryPolicy?.get(workspacePath);
-    if (src === undefined) return null;
-    const out = new Map<string, PolicyEntry>();
-    for (const [k, e] of src) out.set(k, { record: cloneList(e.record), skip: cloneList(e.skip) });
-    return out;
+  setProjects(profile: string, workspaces: Record<string, WorkspaceSection>): void {
+    this.projects = projectsOf(profile, workspaces);
   }
 
-  /** Swaps the whole memory_policy family (the caller hands over a freshly parsed map). */
-  setMemoryPolicy(v: Map<string, Map<string, PolicyEntry>> | null): void { this.memoryPolicy = v; }
-
-  /** The [step_tiers] catalog as a deep copy (null = no catalog). */
-  getStepTiers(): Map<string, string[]> | null {
-    if (this.stepTiers === null || this.stepTiers.size === 0) return null;
-    const out = new Map<string, string[]>();
-    for (const [tier, list] of this.stepTiers) out.set(tier, [...list]);
-    return out;
+  project(workspace: string, name: string): ProjectSettings | undefined {
+    return structuredClone(this.projects.get(workspace)?.get(name));
   }
 
-  setStepTiers(v: ReadonlyMap<string, readonly string[]> | null): void {
-    if (v === null) {
-      this.stepTiers = null;
-      return;
-    }
-    const cp = new Map<string, string[]>();
-    for (const [tier, list] of v) cp.set(tier, [...list]);
-    this.stepTiers = cp;
+  getDefaultModels(): string[] { return [...this.models]; }
+  getAgentLanguage(): string { return this.agentLanguage || DefaultLanguage; }
+
+  setHost(host: Required<HostConfig>): void {
+    this.models = [...host.default_models];
+    this.agentLanguage = host.agent_language;
+    this.setTransientErrorPatterns(host.transient_error_patterns);
+    this.setModelErrorPatterns(host.model_error_patterns);
+    this.slowMedian = durationNanos(host.slow_model_median)!;
+    this.slowP90 = durationNanos(host.slow_model_p90)!;
   }
 
-  /** The live agent language: this Cell's value, else the fallback's (default Cell), else "en". */
-  getAgentLanguage(): string {
-    if (this.agentLanguage !== '') return this.agentLanguage;
-    if (this.agentLanguageFallback !== null) {
-      const l = this.agentLanguageFallback();
-      if (l !== '') return l;
-    }
-    return DefaultLanguage;
-  }
-
-  setAgentLanguage(v: string): void { this.agentLanguage = v; }
-  /** An unset named Cell follows the default Cell's live language. */
-  setAgentLanguageFallback(f: (() => string) | null): void { this.agentLanguageFallback = f; }
-
-  /** Swaps the transient pattern list. */
   setTransientErrorPatterns(pats: readonly string[] | null): void {
     this.transientRules = substringRules(pats);
   }
-
   setModelErrorPatterns(pats: readonly string[] | null): void {
     this.modelRules = substringRules(pats);
   }
-
   getTransientErrorRules(): RegExp[] | null { return this.transientRules === null ? null : [...this.transientRules]; }
   getModelErrorRules(): RegExp[] | null { return this.modelRules === null ? null : [...this.modelRules]; }
-
   getSlowModelMedianLatency(): bigint { return this.slowMedian; }
-  setSlowModelMedianLatency(v: bigint): void { this.slowMedian = v; }
   getSlowModelP90Latency(): bigint { return this.slowP90; }
-  setSlowModelP90Latency(v: bigint): void { this.slowP90 = v; }
+}
+
+export function projectsOf(profile: string, workspaces: Record<string, WorkspaceSection>) {
+  const projects = new Map<string, Map<string, ProjectSettings>>();
+  for (const [path, ws] of Object.entries(workspaces)) {
+    if (ws.disabled) continue;
+    const mapped = Object.entries(ws.project ?? {}).filter(([, p]) => p.hub === profile);
+    if (mapped.length) projects.set(path, new Map(mapped));
+  }
+  return projects;
 }

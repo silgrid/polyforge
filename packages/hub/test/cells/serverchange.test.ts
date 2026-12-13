@@ -55,13 +55,13 @@ interface AlphaHub extends TestHubContext {
 async function alphaHub(t: TestContext, profile = 'alpha'): Promise<AlphaHub> {
   const url = await meHub(t, { 'k-old': 'usr_1', 'k-new': 'usr_1' });
   const dataDir = tempDir(t);
-  const path = join(dataDir, profile === 'default' ? 'cli.toml' : `cli-${profile}.toml`);
+  const path = join(dataDir, 'config.toml');
   const tc = testHubContext({ profile, dataDir, server: url, apiKey: 'k-old', newHub: realHub, configPath: path });
   setMachineKey(tc.core, await loadOrCreateMachineKey(dataDir));
   await writeIdentity(dataDir, { server: url, user: 'usr_1' });
   await writeEffective(dataDir, { apiKey: 'k-old', pendingAPIKey: '' });
   const fileOn = (server: string, apiKey = 'k-old') => {
-    const f = configOf(`server = "${server}"\napi_key = "${apiKey}"\n`, path);
+    const f = configOf(`[hub.${profile}]\nserver = "${server}"\napi_key = "${apiKey}"\n`, path);
     tc.rt.file = () => f;
   };
   return { ...tc, url, fileOn };

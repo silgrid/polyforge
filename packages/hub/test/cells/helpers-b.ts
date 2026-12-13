@@ -24,10 +24,10 @@ export function cellsHost(t: TestContext, specs: HostHubSpec[]) {
   const hubs = new Map<string, TestHubContext>();
   for (const s of specs) {
     const isDefault = s.profile === 'default';
-    const configPath = isDefault ? h.hostPath : join(h.conf, `cli-${s.profile}.toml`);
+    const configPath = h.hostPath;
     const server = s.server ?? `http://${s.profile}.test:8420`;
     const toml = `server = "${server}"\napi_key = "k-${s.profile}"\n`;
-    if (!isDefault) h.writeHub(s.profile, toml);
+    const file = isDefault ? configOf(`[hub.default]\n${toml}`, configPath) : h.writeHub(s.profile, toml);
     // Go cellConfig: MkdirAll(cells/<profile>, 0755) before the Cell runs (E6's assembly: assembleCellIdentity)
     mkdirSync(join(h.data, 'cells', s.profile), { recursive: true, mode: 0o755 });
     const tc = testHubContext({
@@ -37,7 +37,7 @@ export function cellsHost(t: TestContext, specs: HostHubSpec[]) {
       server,
       apiKey: `k-${s.profile}`,
       machineID: s.machineID,
-      file: configOf(toml, configPath),
+      file,
       workflowsDir: s.workflowsDir,
     });
     h.reg.install({ profile: s.profile, file: configPath, hub: tc.hubRef, invalid: '', removed: false });

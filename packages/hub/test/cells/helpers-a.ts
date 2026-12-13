@@ -2,10 +2,10 @@
 // lifecycle.test.ts. Each names the Go helper it stands for (daemon/helpers_test.go newTestDaemon, drain_test.go,
 // cells.go LoadFile).
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
-import { loadHubFile, loadFileConfig, type Config } from '../../../settings/src/index.ts';
+import { configFile } from '@polyforge/settings';
 import { loadOrCreateMachineKey, setMachineKey, writeIdentity, type ProxyRequest } from '../../src/cells/index.ts';
 import { configOf, keyUserHub, realHub, tempDir, testHubContext, type FakeRuntime, type TestHubContext, type TestHubOptions } from './harness.ts';
 
@@ -43,7 +43,7 @@ export async function connectedHub(
     server: url,
     apiKey,
     newHub: realHub,
-    file: o.file ?? configOf(`server = "${url}"\napi_key = "${apiKey}"\n`, o.configPath ?? join(dataDir, 'cli.toml')),
+    file: o.file ?? { host: {}, workspace: {}, hub: { [o.profile ?? 'default']: { server: url, api_key: apiKey } } },
   });
   setMachineKey(tc.core, await loadOrCreateMachineKey(dataDir)); // Go: <-td.ready (the machine key is loaded)
   await writeIdentity(dataDir, { server: url, user: o.record ?? 'usr_1' });
@@ -60,26 +60,17 @@ export interface FileHub extends TestHubContext {
   write: (extra: string) => void;
 }
 
-/**
- * Go `newTestDaemon(nil)` + `td.cfg.ConfigPath = path` in the reload tests: no server (checkConnectionChange has no
- * identity to keep), one workspace mapping ws → proj (Go mappingFor), the file base = that mapping.
- */
 export function fileHub(t: TestContext, o: { profile?: string } = {}): FileHub {
   const dir = tempDir(t);
   const ws = join(dir, 'ws');
   mkdirSync(ws, { recursive: true });
-  const path = join(dir, 'cli.toml');
-  const base = `[workspace."${ws}"]\nprojects = ["proj"]\n`;
-  writeFileSync(path, base);
-  const tc = testHubContext({ profile: o.profile, dataDir: join(dir, 'data'), configPath: path, server: '', apiKey: '', file: configOf(base, path) });
-  tc.rt.file = () => configOf(readFileSync(path, 'utf8'), path);
+  const path = join(dir, 'config.toml');
+  const profile = o.profile ?? 'default';
+  const server = 'http://hub.test:8420';
+  const base = `[hub.${profile}]\nserver = "${server}"\napi_key = "k-old"\n[workspace."${ws}"]\nname = "ws"\n[workspace."${ws}".project.proj]\nhub = "${profile}"\n`;
+  const tc = testHubContext({ profile, dataDir: join(dir, 'data'), configPath: path, server, file: configOf(base, path) });
+  tc.rt.file = () => configFile(path).runtime();
   return { ...tc, ws, path, write: (extra) => writeFileSync(path, base + extra) };
-}
-
-/** Go cells.go:247-257 cfg.LoadFile: the Host file for default; for a named Cell its file over the Host file's. */
-export function diskLoadFile(hostPath: string, profile: string, hubPath: string): () => Config {
-  if (profile === 'default') return () => loadFileConfig(hostPath);
-  return () => loadHubFile(loadFileConfig(hostPath), hubPath);
 }
 
 /** Go `httptest.NewRequest(GET, "/aihub/api/v1/projects")` with its path value. */

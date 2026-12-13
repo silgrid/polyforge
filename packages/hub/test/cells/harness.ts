@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { httpHub } from '../../../../test/ts/http-hub.mts';
 import { LiveState } from '../../src/config/liveconfig.ts';
-import { Plan, parseConfigText, type HubConfig, type Config } from '../../../settings/src/index.ts';
+import { configFile, Plan, workspacePlan, type RuntimeConfig } from '@polyforge/settings';
 import type { api } from '../../../contract/index.ts';
 import type { Hub } from '@polyforge/contract/host';
 import {
@@ -29,9 +29,9 @@ export function tempDir(t: TestContext, prefix = 'e5-'): string {
   return d;
 }
 
-/** A Config parsed from TOML text (pf-core's loader, as the reload reads a file). */
-export function configOf(text: string, path = '/tmp/cli.toml'): Config {
-  return parseConfigText(path, text);
+export function configOf(text: string, path: string): RuntimeConfig {
+  writeFileSync(path, text, { mode: 0o600 });
+  return configFile(path).runtime();
 }
 
 /** A scripted CellHub: heartbeat answers (or throws) per the script; forward records and answers. */
@@ -88,7 +88,7 @@ export interface FakeRuntime {
   hostTaskMax: number;
   verifyLimits: [number, number] | null;
   hostPauseRefusal: Error | null;
-  file: () => Config;
+  file: () => RuntimeConfig;
   conflict: (p: Plan) => string;
   logs: string[];
   queriesStarted: number;
@@ -195,7 +195,7 @@ export interface TestHubOptions {
   machineID?: string;
   launcher?: string;
   /** the startup file (default: server + api_key + one workspace) */
-  file?: Config;
+  file?: RuntimeConfig;
   workflowsDir?: string;
   flagPinned?: string[];
   execDisabled?: string;
@@ -217,9 +217,10 @@ export function testHubContext(o: TestHubOptions): TestHubContext {
   const profile = o.profile ?? 'default';
   const server = o.server ?? 'http://hub.test:8420';
   const apiKey = o.apiKey ?? 'k-old';
-  const file = o.file ?? configOf(`server = "${server}"\napi_key = "${apiKey}"\n`, o.configPath ?? join(o.dataDir, 'cli.toml'));
+  const file = o.file ?? { host: {}, hub: { [profile]: { server, api_key: apiKey } }, workspace: {} };
   const hub = o.hub ?? new FakeHub(apiKey);
-  const live = new LiveState(file.mapping, file.claudeBin, file.daemon.stepTimeout, file.daemon.stallWindow);
+  const live = new LiveState(workspacePlan(file, profile), file.host.claude_bin ?? '', 0n, 0n);
+  live.setProjects(profile, file.workspace);
   const rt: FakeRuntime = {
     jobs: [],
     queued: 0,
@@ -248,7 +249,7 @@ export function testHubContext(o: TestHubOptions): TestHubContext {
   };
   const core = new HubCore({
     profile,
-    configPath: o.configPath ?? join(o.dataDir, 'cli.toml'),
+    configPath: o.configPath ?? join(o.dataDir, 'config.toml'),
     dataDir: o.dataDir,
     server,
     machineID: o.machineID ?? `m-${profile}`,
@@ -261,9 +262,9 @@ export function testHubContext(o: TestHubOptions): TestHubContext {
     pendingAPIKey: o.pendingAPIKey ?? '',
     fileAPIKey: o.fileAPIKey ?? '',
     execDisabled: o.execDisabled ?? '',
-    hubMaxConcurrentJobs: file.daemon.hubMaxConcurrentJobs,
+    hubMaxConcurrentJobs: file.hub[profile]?.max_jobs ?? 0,
     maxConfigured: 4,
-    commandPath: file.daemon.commandPath,
+    commandPath: file.host.command_path?.join(':') ?? '',
     face: initialFace(o.chosenRole ?? '', o.launcher ?? ''),
     ports: fakePorts(hub, live, rt, o.newHub),
   });
@@ -286,18 +287,18 @@ export class ScriptedLifecycle implements HubLifecycle {
   constructor(hostData: string) {
     this.hostData = hostData;
   }
-  async assemble(c: HubConfig): Promise<Hub> {
-    const cfg = c.cfg!;
+  async assemble(c: { profile: string; file: RuntimeConfig }): Promise<Hub> {
+    const cfg = c.file.hub[c.profile]!;
     const dataDir = join(this.hostData, 'cells', c.profile);
     mkdirSync(dataDir, { recursive: true });
     const tc = testHubContext({
       profile: c.profile,
       dataDir,
-      configPath: c.path,
+      configPath: join(this.hostData, '..', 'conf', 'config.toml'),
       server: cfg.server,
-      apiKey: cfg.apiKey,
-      file: cfg,
-      machineID: cfg.daemon.machineID !== '' ? cfg.daemon.machineID : `m-${c.profile}`,
+      apiKey: cfg.api_key,
+      file: c.file,
+      machineID: cfg.machine_id || `m-${c.profile}`,
     });
     this.built.set(c.profile, tc);
     return tc.hubRef;
@@ -312,20 +313,22 @@ export class ScriptedLifecycle implements HubLifecycle {
   }
 }
 
-/** A Host on disk: <dir>/conf/cli.toml (+ named Cell files) and <dir>/data; the default Cell installed. */
-export function testHost(t: TestContext, hostToml = 'server = "http://hub.test:8420"\napi_key = "k-old"\n') {
+export function testHost(t: TestContext, hostToml = '[hub.default]\nserver = "http://hub.test:8420"\napi_key = "k-old"\n') {
   const dir = tempDir(t);
   const conf = join(dir, 'conf');
   const data = join(dir, 'data');
   mkdirSync(conf, { recursive: true });
   mkdirSync(join(data, 'cells', 'default'), { recursive: true });
-  const hostPath = join(conf, 'cli.toml');
-  writeFileSync(hostPath, hostToml);
+  const hostPath = join(conf, 'config.toml');
   const lifecycle = new ScriptedLifecycle(data);
   const reg = new HubRegistry({ hostPath, configDir: conf, dataDir: data, coreOf, lifecycle });
   const def = testHubContext({ profile: 'default', dataDir: join(data, 'cells', 'default'), configPath: hostPath, file: configOf(hostToml, hostPath) });
   reg.install({ profile: 'default', file: hostPath, hub: def.hubRef, invalid: '', removed: false });
-  const writeHub = (profile: string, toml: string) => writeFileSync(join(conf, `cli-${profile}.toml`), toml);
+  const named = new Map<string, string>();
+  const writeHub = (profile: string, toml: string) => {
+    named.set(profile, `[hub.${profile}]\n${toml}`);
+    return configOf([hostToml, ...named.values()].join('\n'), hostPath);
+  };
   return { dir, conf, data, hostPath, reg, lifecycle, def, writeHub };
 }
 
