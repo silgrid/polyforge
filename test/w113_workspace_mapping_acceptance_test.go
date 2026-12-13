@@ -592,11 +592,6 @@ func w113EnsureProject(t *testing.T, inst *v1Install, name string) {
 	}
 }
 
-// w113Capsule is the capsule dir of wi under workspace ws.
-func w113Capsule(t *testing.T, inst *v1Install, ws, wi string) string {
-	return filepath.Join(ws, "capsules", wiPathName(t, inst, wi))
-}
-
 // w113TopLevel lists the entry names of dir.
 func w113TopLevel(t *testing.T, dir string) []string {
 	t.Helper()
@@ -609,26 +604,6 @@ func w113TopLevel(t *testing.T, dir string) []string {
 		names = append(names, e.Name())
 	}
 	return names
-}
-
-// w113StepStatus polls the capsule's execution.json until one step's
-// status reaches want.
-func w113StepStatus(t *testing.T, capDir, step, want string, bound time.Duration) {
-	t.Helper()
-	waitExecution(t, capDir, bound,
-		fmt.Sprintf("step %s never reached %q", step, want),
-		func(x *executionView) bool {
-			st := x.Steps[step]
-			return st != nil && st.Status == want
-		})
-}
-
-// w113WaitCompleted polls the capsule's execution.json until the
-// workflow completes.
-func w113WaitCompleted(t *testing.T, capDir string, bound time.Duration) {
-	t.Helper()
-	waitExecution(t, capDir, bound, "workflow never completed",
-		func(x *executionView) bool { return x.WorkflowStatus == "completed" })
 }
 
 // w113WaitCapsule polls until the capsule dir exists.
