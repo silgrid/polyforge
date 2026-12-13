@@ -17,6 +17,7 @@ import { SessionClaims, laneClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, loadWorkspaceYAML, projectSettings, repoCloneDir } from '@polyforge/workspace';
 import { projectDrivers } from './projects.ts';
 import { queryLoop } from './watch.ts';
+import { revalidation } from './revalidate.ts';
 import type { EngineOptions } from './host.ts';
 import type { StationServices } from '../services.ts';
 
@@ -59,6 +60,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     message: id => mailbox.ownerMessage(hub, id), stop: (_, id) => tools.close(id),
   });
   const held = () => guard.list().filter(active);
+  const checks = revalidation({ root, guard, claims, log, verify: (wi, id) => client.sessionVerify(wi, id) });
   const analysis = new AnalysisFace({ root, hub: client, dataDir: cfg.dataDir, slots: taskSlots, drainIntervalMs: 60_000,
     shuttingDown: () => controller.signal.aborted, execDisabledRefusal: () => c.execDisabledRefusal(),
     drainRefusal: () => paused() ?? drainRefusal(c.core), workspaceFor: workspace,
@@ -110,8 +112,8 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     return { accepted: true, work_item_id: id, state: 'queued', queued_reason: 'awaiting project butler',
       machine_id: machine, capsule_path: join(root, id), missing_repos: missing };
   }
-  function admission(project?: string) {
-    const refusal = paused() ?? c.execDisabledRefusal() ?? drainRefusal(c.core);
+  function admission(project?: string, continuing = false) {
+    const refusal = paused() ?? c.execDisabledRefusal() ?? (continuing ? null : drainRefusal(c.core));
     if (refusal) throw refusal;
     if (project && station.disabled(workspace(project))) throw new PfError('DAEMON-409', 'Workspace is disabled');
   }
@@ -176,18 +178,31 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     }
   }
   let poll: NodeJS.Timeout | undefined;
+  let validation: NodeJS.Timeout | undefined;
+  let verifying: Promise<number> | undefined;
   let queries: Promise<void> | undefined;
   async function mail() {
     machines = (await client.listMachines()).machines ?? [];
     for (const project of c.plan().projects()) await mailbox.poll({ hub, project });
   }
   async function recover() {
+    const tickets: string[] = [];
     if (existsSync(root)) for (const wi of readdirSync(root)) {
+      if (wi.includes('.quarantined.')) continue;
       const capsuleDir = join(root, wi);
-      if (existsSync(join(capsuleDir, 'run.json'))) await reapOrphans({ wi, daemonID: machine, capsuleDir, clearIndexLocks: null });
+      if (!existsSync(join(capsuleDir, 'ledger.jsonl'))) continue;
+      await reapOrphans({ wi, daemonID: machine, capsuleDir, clearIndexLocks: null });
+      tickets.push(wi);
     }
+    // Recovery can publish and resume sessions. Check ownership before replaying the ledger.
+    await checks.verify(tickets, true);
     await guard.recover();
     for (const wi of claims.pending()) {
+      // A crash after the rename can leave the claim journal one write behind.
+      if (!existsSync(join(root, wi)) && checks.released(wi).known) {
+        claims.forget(wi);
+        continue;
+      }
       if (guard.list().some(run => run.wi === wi)) continue;
       void tools.call({ kind: 'user' }, '/run/start', { wi }, controller.signal).then(() => {
         projects.rows.get(guard.get(wi).lane.project)?.driver.watch(wi);
@@ -198,7 +213,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     await syncStepAgentDir({ harnessRoot, operatorAgentDir: cfg.operatorAgentDir, operatorAgentDirExplicit: cfg.operatorAgentDirExplicit });
     await analysis.load();
     await tasks.recover();
-    void manual.reconcile().catch(error => log(errorText(error)));
+    await manual.reconcile(checks.manualGone);
   }
   async function reconcile() {
     await catalogue();
@@ -207,39 +222,42 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
       const run = () => void mail().catch(error => log(errorText(error)));
       run();
       poll = setInterval(run, 60_000);
+      validation = setInterval(() => void verify().catch(error => log(errorText(error))), 30_000);
     }
   }
   async function stop() {
     controller.abort();
     clearInterval(poll);
+    clearInterval(validation);
     projects.stop();
+    await verifying?.catch(error => log(errorText(error)));
     await Promise.all([analysis.close(), guard.close(), queries]);
   }
   function activityRows() {
-    return held().map(run => {
+    return guard.list().filter(run => active(run) || run.status === 'needs_owner').map(run => {
       const session = run.session ? sessions.store.sessions.get(run.session) : undefined;
       const model = session?.requested?.model;
       const started = run.session && guard.ledger(run.wi).findLast(({ change }) =>
         change.kind === 'step.started' && change.session === run.session)?.at;
-      return { wi: run.wi, state: 'running', step: run.step, round: run.round, harness: session?.harness, step_started_at: started,
+      return { wi: run.wi, state: active(run) ? 'running' : 'paused', step: run.step, round: run.round, harness: session?.harness, step_started_at: started,
         model: model?.provider ? `${model.provider}/${model.id}` : model?.id, throttled: false };
     });
   }
   function statusJobs(): cli.StatusJob[] {
     return [...activityRows().map(job => ({ work_item_id: job.wi, status: job.state, candidate: job.model })),
-      ...manual.list().map(row => ({ work_item_id: row.work_item_id, slug: row.slug, status: row.state }))];
+      ...manual.list().map(row => ({ work_item_id: row.work_item_id, slug: row.slug, status: row.state === 'held' ? 'running' : row.state }))];
   }
-  async function verify() {
-    let count = 0;
-    for (const run of held()) {
-      const id = claims.sessionID(run.wi);
-      if (id && !(await client.sessionVerify(run.wi, id)).matches) { await tools.pause(run.wi); count++; }
-    }
-    return count;
+  async function recheck() {
+    let released = 0;
+    await manual.reconcile(wi => { checks.manualGone(wi); released++; });
+    return released + await checks.verify(guard.list().map(run => run.wi));
+  }
+  function verify() {
+    return verifying ??= recheck().finally(() => { verifying = undefined; });
   }
   return { root, client, hub, guard, tools, manual, projects, claims, tasks, analysis, held, activityRows, statusJobs, verify,
     lanes, recover, reconcile, stop, catalogue, workspace, machine, settings,
-    admission, submit,
+    admission, submit, released: checks.released,
     network() {
       const ids = machines.map(m => m.id);
       return { machine, machines: ids, client };
