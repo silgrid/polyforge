@@ -14,7 +14,8 @@ export function projectTurn(main, trace, wi, question, prompt) {
   const run = (verb, ...args) => pf('run', verb, wi, ...args);
   try {
     if (process.env.PF_STEP === 'fix' && process.env.PF_WI_ID === wi) {
-      record({ step: 'fix', opening: prompt.split('\n')[0], note: prompt.split('\n').at(-1) });
+      const opening = prompt.split('\n\n', process.env.PF_ROUND === '1' ? 2 : 1).join('\n\n');
+      record({ step: 'fix', opening, note: prompt.split('\n').at(-1) });
       if (process.env.PF_ROUND !== '1') return 'hold';
       pf('step', 'handoff', '--status', 'ask', '--body', '-');
       return;
