@@ -54,6 +54,12 @@ test('mail routes questions to owner and permits a step to send only to its own 
   assert.equal((await runPf(['msg', 'send', '--to', 'butler', '--text', 'x'], env)).code, 0);
   assert.deepEqual(st.seen.map(s => s.url), ['/msg/send', '/msg/send']);
   assert.equal(st.seen[1]!.headers.authorization, 'Bearer step-test');
+  for (const action of [['inbox', '--unread'], ['ack', '--id', 'mail', '--reply', 'go']]) {
+    const r = await runPf(['msg', ...action, '--project', 'demo'], { PF_DAEMON_SOCKET: st.sock, PF_PROFILE: 'blue' });
+    assert.equal(r.code, 0, r.stderr);
+  }
+  assert.equal(st.seen[2]!.url, '/msg/inbox?project=demo&unread=true');
+  assert.deepEqual(JSON.parse(st.seen[3]!.body), { project: 'demo', id: 'mail', reply: 'go' });
 });
 
 test('host drain and watch use aggregate status; resume and cancel route to the local holder', async t => {

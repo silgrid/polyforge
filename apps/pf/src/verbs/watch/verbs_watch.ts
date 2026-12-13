@@ -22,7 +22,8 @@ import { PfError, WrappedError } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import type { FlagSet } from '../../kernel/flag.ts';
-import { callEngine } from '../../transport/index.ts';
+import { socket } from '@polyforge/contract';
+import { stationClient } from '../../transport/index.ts';
 import { status } from '../../transport/daemon.ts';
 import { out } from '../../render/index.ts';
 import { fileNoteList } from '@polyforge/workitem';
@@ -81,7 +82,7 @@ export const watch: Verb = {
       if (since) query.set('since', since);
       query.set('wait', '25s');
       do {
-        const raw = await callEngine(engine, 'GET', '/events', { query: query.toString() });
+        const raw = await stationClient(engine)(socket.events, { query });
         const events = JSON.parse(raw.toString());
         for (const e of events) {
           cli.stdout.write(JSON.stringify(e) + '\n');

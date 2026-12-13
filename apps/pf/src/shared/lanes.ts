@@ -1,9 +1,10 @@
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
-import { LANE_FORMAT, socket as routes, type LaneHeader as Lane, type LanePin } from '@polyforge/contract';
+import { LANE_FORMAT, socket as routes, type LaneHeader as Lane } from '@polyforge/contract';
 import { type api, type cli as wire, wistatus } from '@polyforge/contract/host';
 import { proxyClient, type DoctorRun, type Row } from '@polyforge/host';
 import { errorText } from '@polyforge/kernel';
+import { lanePin } from '@polyforge/workitem';
 import { laneRegistry, workflow } from '@polyforge/workflow';
 import type { Plan } from '@polyforge/workspace';
 import type { CliContext } from '../kernel/context.ts';
@@ -90,7 +91,7 @@ export async function laneOf(cli: CliContext, project: string, bundle: string, p
     const workspace = workspaceFor(plan, project) || factory;
     const registry = pin.source === 'registry' ? laneRegistry(await cli.aihub(), project) : undefined;
     const lanes = workflow({ factory, workspace, version: 1, registry }).lanes;
-    return (await lanes.read(bundle, { ...pin, version: pin.version ?? 0 } as LanePin)).header;
+    return (await lanes.read(bundle, lanePin(pin))).header;
   } catch { return null; }
 }
 

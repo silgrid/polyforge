@@ -15,8 +15,8 @@ import { FlagSet, parseCommandArgs, StringList, type Ref } from '../../kernel/fl
 import { diagnosticString } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
 import { emit, finishRead, finishLine, memoryHits, out, renderMemories } from '../../render/index.ts';
-import { callEngine } from '../../transport/index.ts';
-import { escapeWorkItemRef } from '@polyforge/hub';
+import { stationClient } from '../../transport/index.ts';
+import { socket } from '@polyforge/contract';
 import { errnoText } from '../../transport/uds.ts';
 import { laneResolver, type LaneMissing, missingLanesText, readHostFacts, type FactsReader } from '../../shared/lanes.ts';
 import { text, workItems } from '../../shared/response.ts';
@@ -255,7 +255,7 @@ const cancelVerb: Verb = {
   async run(cli, _fs, args) {
     if (args.length !== 1) throw new Error('cancel: expected exactly one work item id');
     cli.bindRef(args[0]!); // a <project>#<seq> names its Cell in a shared directory (polyforge#291)
-    const raw = await callEngine(await cli.engine(), 'POST', `/jobs/${escapeWorkItemRef(args[0]!)}/cancel`);
+    const raw = await stationClient(await cli.engine())(socket.postJobsCancel, { params: { wi: args[0]! } });
     finishRead(cli, raw, source => decode(api.WorkItem, source), (wi) => cli.stdout.write(`cancelled ${wi.slug ?? ''} (status ${wi.status ?? ''})\n`));
   },
 };

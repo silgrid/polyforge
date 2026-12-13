@@ -4,7 +4,8 @@ import { parseCommandArgs, StringList, subFlags, type CliContext, type Verb } fr
 
 import { finish, finishRead, finishLine, printTable } from '../../render/index.ts';
 import { msgAck, msgContacts, msgConversations, msgGroupAdd, msgGroupCreate, msgGroupDelete, msgGroupLeave, msgMembers, msgMessages, msgSend, msgShow } from '@polyforge/hub';
-import { callEngine } from '../../transport/index.ts';
+import { socket } from '@polyforge/contract';
+import { stationClient } from '../../transport/index.ts';
 import { diagnosticString, PfError } from '@polyforge/kernel';
 import type { Writer } from '../../kernel/flag.ts';
 import { padRunes } from '../../render/index.ts';
@@ -12,8 +13,8 @@ import { padRunes } from '../../render/index.ts';
 const actions = 'send|list|members|group|ack|show|contacts';
 
 const msgVerb: Verb = {
-  usage: 'pf msg send --to <address> --title <text> [--option <label>]... [--about-wi <wi>]\n' +
-    '       pf msg inbox [--since <id>] [--unread] | pf msg ack --id <id> [--reply <text>]\n' +
+  usage: 'pf msg send --to <address> --title <text> [--option <label>]... [--about-wi <wi>] [--project NAME]\n' +
+    '       pf msg inbox [--since <id>] [--unread] [--project NAME] | pf msg ack --id <id> [--reply <text>] [--project NAME]\n' +
     '       pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]\n' +
     '       pf msg list [--conversation <id>] [--after <seq>] [--before <seq>] [--limit N]\n' +
     '       pf msg members <conversation>\n' +
@@ -45,7 +46,7 @@ const msgVerb: Verb = {
         if (to.value !== '' && conv.value !== '') throw new Error('msg send: --to and --conversation are exclusive');
         if (/^(?:owner(?:@|$)|butler(?:$|:)|session:)/.test(to.value)) {
           if (left.length || replyTo.value || !(text.value || title.value)) throw new Error('msg send: expected a message or question');
-          const raw = await callEngine(await cli.engine(), 'POST', '/msg/send', { body: {
+          const raw = await stationClient(await cli.engine())(socket.msgSend, { body: {
             to: to.value, text: [title.value, text.value].filter(Boolean).join('\n'), project: project.value || undefined,
             ref: about.value ? { wi: about.value } : undefined,
             options: options.items.length ? options.items.map((label, i) => ({ id: String(i + 1), label })) : undefined,
@@ -90,12 +91,14 @@ const msgVerb: Verb = {
       case 'inbox': {
         const f = subFlags(cli, 'msg inbox');
         const since = f.string('since', '', 'message cursor');
+        const project = f.string('project', '', 'mailbox project');
         const unread = f.bool('unread', false, 'only unread messages');
         if (parseCommandArgs(f, rest).length) throw new Error('msg inbox: no positional arguments');
         const query = new URLSearchParams();
+        if (project.value) query.set('project', project.value);
         if (since.value) query.set('since', since.value);
         if (unread.value) query.set('unread', 'true');
-        const raw = await callEngine(await cli.engine(), 'GET', '/msg/inbox', { query: query.toString() });
+        const raw = await stationClient(await cli.engine())(socket.msgInbox, { query });
         cli.stdout.write(raw.toString() + '\n');
         return;
       }
@@ -103,11 +106,12 @@ const msgVerb: Verb = {
         const f = subFlags(cli, 'msg ack');
         const seq = f.int64('seq', 0, 'sequence to acknowledge (without it: the newest message)');
         const id = f.string('id', '', 'mailbox message id');
+        const project = f.string('project', '', 'mailbox project');
         const reply = f.string('reply', '', 'answer');
         const left = parseCommandArgs(f, rest);
-        if (id.value || reply.value) {
+        if (id.value || reply.value || project.value) {
           if (!id.value || left.length || f.changed('seq')) throw new Error('msg ack: expected --id for mailbox');
-          const raw = await callEngine(await cli.engine(), 'POST', '/msg/ack', { body: { id: id.value, reply: reply.value || undefined } });
+          const raw = await stationClient(await cli.engine())(socket.msgAck, { body: { id: id.value, reply: reply.value || undefined, project: project.value || undefined } });
           return finishLine(cli, raw, `acknowledged ${id.value}\n`);
         }
         if (left.length !== 1) throw new Error('msg ack: expected exactly one conversation id');
