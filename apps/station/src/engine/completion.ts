@@ -1,8 +1,16 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { LaneStep } from '@polyforge/contract';
 import { CapsuleJSON, runnotes, type api, type CapsuleIdentity } from '@polyforge/contract/host';
 import { project, RunSummarySchema, type Handoff, type LedgerEntry, type Run, type RunSummary, type Snapshot } from '@polyforge/execution';
 import type { AihubClient } from '@polyforge/hub';
+
+// A final review can still request rework or pause; only close-out needs wrapping for follow-up writes.
+export function wrapsUp(step: string, steps: readonly LaneStep[]) {
+  const last = steps.at(-1);
+  return last?.run === 'session' && last.id === step && (step === 'wrap' || last.owes?.some(owe =>
+    typeof owe === 'string' ? owe === 'file:artifacts/wrap.md' : 'file' in owe && owe.file === 'artifacts/wrap.md') === true);
+}
 
 async function markNotes(client: AihubClient, wi: string) {
   const { notes } = await client.workItemNotes(wi);
