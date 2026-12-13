@@ -3,11 +3,35 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 )
+
+func TestHandoffParkPreservesReasonButCannotRequestReplan(t *testing.T) {
+	r := projectRun{Step: "build"}
+	for _, body := range []string{"env: disk full", "question: which format?", "waiting"} {
+		r.Handoff.Body = body
+		if got := r.parkReason(); got != body {
+			t.Errorf("parked on %q instead of %q", got, body)
+		}
+	}
+	r.Handoff.Body = "replan: change requested"
+	if got := r.parkReason(); strings.HasPrefix(got, "replan: ") || !strings.Contains(got, r.Handoff.Body) {
+		t.Fatalf("unverified replan: %q", got)
+	}
+}
+
+func TestOnlyHubOutageDefersSpecCheck(t *testing.T) {
+	for _, stderr := range []string{`{"code":"DAEMON-503","detail":"offline"}`, `{"code":"DAEMON-403"}`, "missing detail"} {
+		err := &exec.ExitError{Stderr: []byte(stderr)}
+		if got := hubUnavailable(err); got != strings.Contains(stderr, "DAEMON-503") {
+			t.Errorf("deferred=%t for %s", got, stderr)
+		}
+	}
+}
 
 func TestReplanNeedsChangedGoalOrAcceptanceAtHandoff(t *testing.T) {
 	t.Setenv("PF_PROJECT", "demo")
@@ -99,6 +123,33 @@ func TestTurnRetryDistinguishesOvertimeAndModelHang(t *testing.T) {
 			flags, park := h.retry(r)
 			if n == 1 && !slices.Equal(flags, []string{"--resume"}) || n == 2 && (len(flags) != 0 || park == "") {
 				t.Fatalf("%s %d: %v %q", cause, n, flags, park)
+			}
+		}
+	}
+}
+
+func TestProjectExitLimitOnlyChangesRepeatedExits(t *testing.T) {
+	for _, tc := range []struct {
+		plan   string
+		limit  int
+		reason string
+	}{
+		{`{}`, 2, "after one resume"},
+		{`{"project_exit_limit":3}`, 3, "after two resumes"},
+	} {
+		var script plan
+		if err := json.Unmarshal([]byte(tc.plan), &script); err != nil {
+			t.Fatal(err)
+		}
+		h := dispatchHistory{cause: "exit_other", exitLimit: script.ProjectExitLimit}
+		for i := 1; i <= tc.limit; i++ {
+			h.exits, h.resumes = i, i-1
+			flags, why := h.retry(projectRun{Step: "work"})
+			if i < tc.limit && (!slices.Equal(flags, []string{"--resume"}) || why != "") {
+				t.Errorf("early park: %s %d: %v %q", tc.plan, i, flags, why)
+			}
+			if i == tc.limit && (len(flags) != 0 || !strings.Contains(why, tc.reason)) {
+				t.Errorf("missing park: %s %d: %v %q", tc.plan, i, flags, why)
 			}
 		}
 	}

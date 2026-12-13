@@ -134,6 +134,20 @@ func specLines(text string, acceptance bool) []string {
 	return lines
 }
 
+func (r projectRun) parkReason() string {
+	body := r.Handoff.Body
+	if strings.HasPrefix(strings.TrimSpace(body), "replan: ") {
+		return r.Step + " handoff: " + body
+	}
+	return body
+}
+
+func hubUnavailable(err error) bool {
+	exit, ok := err.(*exec.ExitError)
+	var refusal struct{ Code string }
+	return ok && json.Unmarshal(exit.Stderr, &refusal) == nil && refusal.Code == "DAEMON-503"
+}
+
 func (e projectWake) replanReason(dir string, data []byte) (string, error) {
 	var item struct {
 		ID, Project, Status string
@@ -219,17 +233,28 @@ func (e projectWake) play(dir string) error {
 			return fmt.Errorf("unexpected handoff step %q", r.Step)
 		}
 		live, err := exec.Command(harnessPf(), "--json", "file", "show", e.WI).Output()
-		if err != nil {
+		// An unreachable hub defers the comparison to the next handoff, not local work.
+		if err == nil {
+			why, err := e.replanReason(dir, live)
+			if err != nil {
+				return err
+			}
+			if why != "" {
+				return decide(why, "--park")
+			}
+		} else if !hubUnavailable(err) {
 			return fmt.Errorf("file show %s: %w", e.WI, err)
 		}
-		why, err := e.replanReason(dir, live)
-		if err != nil {
-			return err
-		}
-		if why != "" {
-			return decide(why, "--park")
-		}
 		if r.Handoff.Status == "fail" {
+			if i == len(steps)-1 && r.Handoff.Header["back"] == "" {
+				terminal, err := terminalFailure(dir, r.Step)
+				if err != nil {
+					return err
+				}
+				if terminal {
+					return decide(r.Step+": "+r.Handoff.Body, "--fail")
+				}
+			}
 			target := r.reworkTarget(steps, i)
 			if target != "" {
 				if err := decide(r.Step+": "+r.Handoff.Body, "--rework", target); err != nil {
@@ -254,7 +279,7 @@ func (e projectWake) play(dir string) error {
 			}
 		}
 		if r.Handoff.Status != "done" {
-			return decide(r.Step+" handoff: "+r.Handoff.Body, "--park")
+			return decide(r.parkReason(), "--park")
 		}
 		if next := r.nextStep(steps, i+1); next != "" {
 			if err := decide(r.Step+" handed off", "--next", next); err != nil {
@@ -274,6 +299,9 @@ func (e projectWake) play(dir string) error {
 	if err != nil {
 		return err
 	}
+	if history.ownerResume && !newClaim {
+		return step(r.Step, "--resume")
+	}
 	if history.cause == "" {
 		return step(r.Step)
 	}
@@ -287,6 +315,7 @@ func (e projectWake) play(dir string) error {
 		note := fmt.Sprintf("Previous attempt (read-only reference): %s\nHandoff %s@%d (%s): %s", history.session, h.Step, h.Round, h.Session, h.Body)
 		return step(r.Step, "--note", note)
 	}
+	history.exitLimit = script.ProjectExitLimit
 	flags, park := history.retry(r)
 	if park != "" {
 		return decide(park, "--park")
@@ -294,32 +323,77 @@ func (e projectWake) play(dir string) error {
 	return step(r.Step, flags...)
 }
 
+// A final failure without a return path must not implicitly repeat a side effect.
+func terminalFailure(dir, step string) (bool, error) {
+	var run struct {
+		Lane struct {
+			Header struct {
+				Steps []struct {
+					ID   string
+					Back []string
+				}
+			}
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "run.json"))
+	if err != nil {
+		return false, err
+	}
+	if err := json.Unmarshal(data, &run); err != nil {
+		return false, err
+	}
+	for _, spec := range run.Lane.Header.Steps {
+		if spec.ID == step {
+			return len(spec.Back) == 0, nil
+		}
+	}
+	return false, fmt.Errorf("missing frozen step %q", step)
+}
+
 type dispatchHistory struct {
+	ownerResume                      bool
 	cause, model, session, handedOff string
 	failures, exits, overtime        int
+	exitLimit, resumes               int
 }
 
 func readDispatches(dir, step string) (dispatchHistory, error) {
 	var h dispatchHistory
+	var pausedSession string
 	raw, err := os.ReadFile(filepath.Join(dir, "ledger.jsonl"))
 	if err != nil {
 		return h, err
 	}
 	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
 		var row struct {
-			Change struct{ Kind, Step, Session, Cause, Model string }
+			Change struct {
+				Kind, Step, Session, Cause, Model, Action, Why string
+				Settings                                       json.RawMessage
+			}
 		}
 		if err := json.Unmarshal([]byte(line), &row); err != nil {
 			return h, err
 		}
 		c := row.Change
 		switch c.Kind {
-		case "decision", "run.resumed":
+		case "decision":
+			pausedSession = ""
+			if c.Action == "park" && c.Why == "owner 暂停" && h.cause == "stopped" {
+				pausedSession = h.session
+			}
 			h = dispatchHistory{handedOff: h.handedOff}
+		case "run.resumed":
+			// A fresh claim carries settings and cannot resume the previous holder's session.
+			h = dispatchHistory{handedOff: h.handedOff, ownerResume: pausedSession != "" && c.Settings == nil}
+			pausedSession = ""
 		case "step.handed_off":
 			h = dispatchHistory{handedOff: c.Session}
 		case "step.started":
+			h.ownerResume = false
 			if c.Step == step {
+				if h.cause == "exit_other" && c.Session != "" && c.Session == h.session {
+					h.resumes++
+				}
 				h.model = c.Model
 				h.session = c.Session
 			}
@@ -329,7 +403,7 @@ func readDispatches(dir, step string) (dispatchHistory, error) {
 					c.Cause = c.Kind
 				}
 				if h.cause != c.Cause {
-					h.failures, h.exits, h.overtime = 0, 0, 0
+					h.failures, h.exits, h.overtime, h.resumes = 0, 0, 0, 0
 				}
 				h.cause = c.Cause
 				switch h.cause {
@@ -363,8 +437,23 @@ func (h dispatchHistory) retry(r projectRun) ([]string, string) {
 			return nil, "step " + r.Step + " ended without handoff 3 times: " + h.cause
 		}
 		return []string{"--resume", "--note", "The turn ended without `pf step handoff`. Please hand off."}, ""
-	case "step.overtime", "exit_other":
-		if h.overtime >= 2 || h.exits >= 2 {
+	case "exit_other":
+		limit := 2
+		if h.exitLimit == 3 {
+			limit = 3
+		}
+		if h.exits >= limit {
+			why := fmt.Sprintf("%s: %d exit_other", r.Step, h.exits)
+			switch h.resumes {
+			case 1:
+				why += " after one resume"
+			case 2:
+				why += " after two resumes"
+			}
+			return nil, why
+		}
+	case "step.overtime":
+		if h.overtime >= 2 {
 			return nil, r.Step + " twice: " + h.cause
 		}
 	}
@@ -450,7 +539,8 @@ func (d *driveEnv) stepPrompt(act planAction) {
 		os.Exit(101)
 	}
 	if d.sessionHandoff(act) != 0 {
-		emitAssistantTurn(d, "", "handoff failed")
+		// A tool refusal ends this turn without a handoff, not with a provider error.
+		emitAssistantTurn(d, "handoff failed", "")
 	}
 	if act.Crash == "after" {
 		os.Exit(101)
