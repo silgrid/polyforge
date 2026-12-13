@@ -174,7 +174,6 @@ deep	apps/station/test/workflows.test.ts	packages/pf-core/src/workflow/index.ts
 deep	apps/station/test/workflows.test.ts	packages/session/src/access/index.ts
 deep	apps/station/test/workflows.test.ts	packages/session/src/adapters/types.ts
 deep	apps/station/test/workflows.test.ts	packages/session/src/pi-extensions/workflow-author/index.ts
-deep	packages/contract/src/contract/gojson.ts	packages/pf-core/src/gostd/text.ts
 deep	packages/execution/src/analysis/analysis_queue.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/execution/src/analysis/analysis_queue.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/execution/src/analysis/analysis_queue.ts	packages/pf-station/src/jobs/body.ts
@@ -464,25 +463,6 @@ deep	packages/identity/test/devices-web.test.ts	packages/session/src/adapters/ty
 deep	packages/identity/test/devices.test.ts	packages/session/src/adapters/types.ts
 deep	packages/identity/test/origins.test.ts	packages/session/src/adapters/types.ts
 deep	packages/identity/test/session-cookie-ports.test.ts	packages/session/src/adapters/types.ts
-deep	packages/kernel/src/atomicfile/index.ts	packages/pf-core/src/gostd/filepath.ts
-deep	packages/kernel/src/atomicfile/index.ts	packages/pf-core/src/gostd/fs.ts
-deep	packages/kernel/src/atomicfile/index.ts	packages/pf-core/src/gostd/oserr.ts
-deep	packages/kernel/src/atomicfile/index.ts	packages/pf-core/src/gostd/text.ts
-deep	packages/kernel/src/toml.ts	packages/pf-core/src/gostd/text.ts
-deep	packages/kernel/src/writelock.ts	packages/pf-core/src/gostd/filepath.ts
-deep	packages/kernel/src/writelock.ts	packages/pf-core/src/gostd/fs.ts
-deep	packages/kernel/src/writelock.ts	packages/pf-core/src/gostd/oserr.ts
-deep	packages/kernel/src/writelock.ts	packages/pf-core/src/gostd/text.ts
-deep	packages/kernel/src/yaml/decode.ts	packages/pf-core/src/gostd/duration.ts
-deep	packages/kernel/src/yaml/decode.ts	packages/pf-core/src/gostd/strconv.ts
-deep	packages/kernel/src/yaml/decode.ts	packages/pf-core/src/gostd/text.ts
-deep	packages/kernel/src/yaml/gotime.ts	packages/pf-core/src/gostd/time.ts
-deep	packages/kernel/src/yaml/resolve.ts	packages/pf-core/src/gostd/strconv.ts
-deep	packages/kernel/test/errors.test.ts	packages/hub/src/aihub/index.ts
-deep	packages/kernel/test/errors.test.ts	packages/settings/src/config/index.ts
-deep	packages/kernel/test/exec.test.ts	packages/settings/src/config/python.ts
-deep	packages/kernel/test/yaml-leaf.test.ts	packages/pf-core/src/gostd/duration.ts
-deep	packages/kernel/test/yaml-leaf.test.ts	packages/pf-core/src/gostd/strconv.ts
 deep	packages/memory/src/runtime/state/memorypolicy.ts	packages/execution/src/capsule/index.ts
 deep	packages/memory/src/runtime/state/memorypolicy.ts	packages/pf-engine/src/runtime/state/core.ts
 deep	packages/memory/src/runtime/state/memorypolicy.ts	packages/pf-engine/src/runtime/state/info.ts
@@ -1150,7 +1130,6 @@ duplicate	packages/session/src/access/match.ts	packages/session/src/pi-extension
 duplicate	packages/session/src/access/match.ts	packages/session/stepagentassets/extensions/guard/match.ts
 duplicate	packages/session/src/pi-extensions/policy/guard-rules.ts	packages/session/stepagentassets/extensions/guard/rules.ts
 duplicate	packages/session/src/pi-extensions/policy/match.ts	packages/session/stepagentassets/extensions/guard/match.ts
-edge	contract	packages/contract/src/contract/gojson.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	execution	internal/common/capsule/overrides.go	apps	internal/common/atomicfile/
 edge	execution	packages/execution/src/analysis/analysis_queue.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/execution/src/analysis/analysis_queue.ts	gostd	packages/pf-core/src/gostd/index.ts
@@ -1508,25 +1487,6 @@ edge	identity	packages/identity/test/origins.test.ts	apps	apps/station/src/stati
 edge	identity	packages/identity/test/origins.test.ts	session	packages/session/src/adapters/types.ts
 edge	identity	packages/identity/test/session-cookie-ports.test.ts	apps	apps/station/src/station.ts
 edge	identity	packages/identity/test/session-cookie-ports.test.ts	session	packages/session/src/adapters/types.ts
-edge	kernel	packages/kernel/src/atomicfile/index.ts	gostd	packages/pf-core/src/gostd/filepath.ts
-edge	kernel	packages/kernel/src/atomicfile/index.ts	gostd	packages/pf-core/src/gostd/fs.ts
-edge	kernel	packages/kernel/src/atomicfile/index.ts	gostd	packages/pf-core/src/gostd/oserr.ts
-edge	kernel	packages/kernel/src/atomicfile/index.ts	gostd	packages/pf-core/src/gostd/text.ts
-edge	kernel	packages/kernel/src/toml.ts	gostd	packages/pf-core/src/gostd/text.ts
-edge	kernel	packages/kernel/src/writelock.ts	gostd	packages/pf-core/src/gostd/filepath.ts
-edge	kernel	packages/kernel/src/writelock.ts	gostd	packages/pf-core/src/gostd/fs.ts
-edge	kernel	packages/kernel/src/writelock.ts	gostd	packages/pf-core/src/gostd/oserr.ts
-edge	kernel	packages/kernel/src/writelock.ts	gostd	packages/pf-core/src/gostd/text.ts
-edge	kernel	packages/kernel/src/yaml/decode.ts	gostd	packages/pf-core/src/gostd/duration.ts
-edge	kernel	packages/kernel/src/yaml/decode.ts	gostd	packages/pf-core/src/gostd/strconv.ts
-edge	kernel	packages/kernel/src/yaml/decode.ts	gostd	packages/pf-core/src/gostd/text.ts
-edge	kernel	packages/kernel/src/yaml/gotime.ts	gostd	packages/pf-core/src/gostd/time.ts
-edge	kernel	packages/kernel/src/yaml/resolve.ts	gostd	packages/pf-core/src/gostd/strconv.ts
-edge	kernel	packages/kernel/test/errors.test.ts	hub	packages/hub/src/aihub/index.ts
-edge	kernel	packages/kernel/test/errors.test.ts	settings	packages/settings/src/config/index.ts
-edge	kernel	packages/kernel/test/exec.test.ts	settings	packages/settings/src/config/python.ts
-edge	kernel	packages/kernel/test/yaml-leaf.test.ts	gostd	packages/pf-core/src/gostd/duration.ts
-edge	kernel	packages/kernel/test/yaml-leaf.test.ts	gostd	packages/pf-core/src/gostd/strconv.ts
 edge	memory	packages/memory/src/memory.ts	apps	apps/pf/src/kernel/index.ts
 edge	memory	packages/memory/src/memory.ts	apps	apps/pf/src/verbs/file/index.ts
 edge	memory	packages/memory/src/memory.ts	apps	apps/pf/src/verbs/queue/index.ts
