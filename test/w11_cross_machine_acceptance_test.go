@@ -382,7 +382,9 @@ func TestRemoteProgressQueryRelaysSnapshot(t *testing.T) {
 		{"do": "envelope", "id": "fix", "park": true},
 	}, nil)
 
-	holder := newV1Daemon(t, inst, optAuto(), optMachineID("w11-holder"))
+	prepareSessionPlan(t, inst, wi)
+	t.Cleanup(func() { killOrphans(wi) })
+	holder := newSessionDaemon(t, inst, optAuto(), optMachineID("w11-holder"))
 	holder.start()
 	waitUntil(t, 120*time.Second, "WI held running/blocked by the holder", func() bool {
 		st := inst.wiStatus(t, wi)
@@ -397,9 +399,13 @@ func TestRemoteProgressQueryRelaysSnapshot(t *testing.T) {
 	// no step now vs running / fix a few ms later). Park is a silent live
 	// wedge: wait for the fake agent's park record and for the event
 	// sequence to stop moving, then both samples see the same stable step.
-	waitStepStatus(t, holder, wi, "fix", "in_progress", 90*time.Second)
+	dir := lifecycleDir(holder, wi)
+	waitUntil(t, 90*time.Second, "holder running fix", func() bool {
+		run := lifecycleState(t, dir)
+		return run.Status == "active" && run.Step == "fix" && run.Awaiting == "session" && run.Session != ""
+	})
 	waitUntil(t, 30*time.Second, "the fake agent never parked at fix", func() bool {
-		for _, rec := range fakeJournal(t, holder.capsuleDir(wi)) {
+		for _, rec := range fakeJournal(t, dir) {
 			if rec["type"] == "park" && rec["step"] == "fix" {
 				return true
 			}
@@ -419,7 +425,7 @@ func TestRemoteProgressQueryRelaysSnapshot(t *testing.T) {
 		return time.Since(quietSince) >= 1500*time.Millisecond
 	})
 
-	caller := newV1Daemon(t, inst, optMachineID("w11-caller"))
+	caller := newSessionDaemon(t, inst, optMachineID("w11-caller"))
 	caller.start()
 
 	out := caller.pf(t, "watch", wi, "--once", "--json")
@@ -448,10 +454,10 @@ func TestRemoteProgressQueryRelaysSnapshot(t *testing.T) {
 			t.Fatalf("remote %s = %v, local %v", field, remote[field], local[field])
 		}
 	}
-	if got, want := w11Nested(remote, "execution", "current_step"), w11Nested(local, "execution", "current_step"); got != want {
+	if got, want := w11Nested(remote, "execution", "current_step"), w11Nested(local, "execution", "current_step"); got != want || got != "fix" {
 		t.Fatalf("remote step = %v, local %v", got, want)
 	}
-	if got, want := w11Nested(remote, "job", "status"), w11Nested(local, "job", "status"); got != want {
+	if got, want := w11Nested(remote, "job", "status"), w11Nested(local, "job", "status"); got != want || got != "active" {
 		t.Fatalf("remote job status = %v, local %v", got, want)
 	}
 	if job, ok := w11Nested(remote, "job").(map[string]any); ok {
