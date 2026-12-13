@@ -3,7 +3,7 @@ import { normalizeCandidate, type protocol } from '@polyforge/contract/host';
 import type { ProjectSettings, StepSettings } from '@polyforge/settings';
 import { paramValueProblem } from './param.ts';
 
-type Project = Pick<ProjectSettings, 'models' | 'step'>;
+type Project = Pick<ProjectSettings, 'models' | 'step' | 'memory_policy'>;
 type Overlay = { models?: string[]; models_by?: string; skip?: boolean; skip_by?: string; params?: Record<string, { value: string; by: string }> };
 type Settings = Project & { overrides?: Record<string, Overlay>; base?: Record<string, StepSettings> };
 type Step = { id: string; run: string; brief?: string };
@@ -14,8 +14,9 @@ type Run = {
 };
 
 export function freezeSettings(project: Partial<ProjectSettings>, defaultModels?: string[]): Project {
+  const { step, memory_policy } = project;
   const models = project.models ?? defaultModels;
-  return structuredClone({ ...(models && { models }), ...(project.step && { step: project.step }) });
+  return structuredClone({ ...(models && { models }), ...(step && { step }), ...(memory_policy && { memory_policy }) });
 }
 
 function terminal(run: Run) { return run.status === 'done' || run.status === 'fail'; }

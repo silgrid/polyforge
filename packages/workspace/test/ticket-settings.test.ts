@@ -30,6 +30,28 @@ test('freeze selects only the named project, copies step controls and defaults t
   assert.deepEqual(staleKeys(cfg, [{ ...header, params: {} }, second]), ['project.p.step.build.params.count']);
 });
 
+test('a claim keeps its own memory lists across overrides and restart; only a fresh claim sees edits', () => {
+  const memory_policy = { record: ['design'], skip: [] as string[] };
+  const project = { hub: 'demo', task: { models: ['pi:task'] }, butler: { auto_start: true }, memory_policy,
+    step: { build: { models: ['pi:build'], params: { count: '2' } } } };
+  const settings = freezeSettings(project, ['pi:host']);
+  memory_policy.record[0] = 'summary';
+  memory_policy.skip.push('notes');
+  const original = { record: ['design'], skip: [] };
+  assert.deepEqual(settings, { models: ['pi:host'], step: project.step, memory_policy: original });
+  const run = { ...fixture(), settings };
+  const changed = override(run, { step: 'build', models: ['pi:manual'] });
+  const restored = { ...run, settings: JSON.parse(JSON.stringify(changed.settings)) };
+  assert.deepEqual(restored.settings.memory_policy, original);
+  const cleared = override(restored, { step: 'build', clear_models: true });
+  assert.deepEqual(cleared.settings.memory_policy, original);
+  assert.deepEqual(cleared.result.step.effective, ['pi:build']);
+  assert.deepEqual(freezeSettings(project).memory_policy, { record: ['summary'], skip: ['notes'] });
+  assert.deepEqual(freezeSettings({ memory_policy: { record: [] } }), { memory_policy: { record: [] } });
+  assert.deepEqual(freezeSettings({ memory_policy: { skip: [] } }), { memory_policy: { skip: [] } });
+  assert.deepEqual(freezeSettings({}), {});
+});
+
 test('ticket overrides beat frozen step, project and lane defaults; clears reveal the original, not live config', () => {
   const run = fixture();
   const rows = overrideView(run).steps!;
