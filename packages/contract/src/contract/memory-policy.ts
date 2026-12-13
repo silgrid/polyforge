@@ -1,9 +1,3 @@
-/** One declared entry; null = the list is not declared. */
-export interface PolicyEntry {
-  record: string[] | null;
-  skip: string[] | null;
-}
-
 /** The effective policy of one project. */
 export interface MemoryPolicy {
   record: string[];

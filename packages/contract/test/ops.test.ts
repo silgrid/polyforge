@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { OPS, client, op, decode } from '../src/index.ts';
+import { OPS, client, op, decode, healthChecks } from '../src/index.ts';
 import { expected } from './reach-rows.ts';
 
 test('the socket reference lists the production principals', () => {
@@ -17,6 +17,16 @@ test('the operation inventory preserves the independent production matrix', () =
     for (const kind of ['none', 'host', 'device', 'step', 'task', 'butler'] as const) {
       assert.equal(entry.allow.includes(kind === 'host' ? 'user' : kind), row.allow.includes(kind), JSON.stringify({ row, kind }));
     }
+  }
+});
+
+test('doctor repairs point to the active config without changing the reported check names', () => {
+  const repair = (name: string) => healthChecks.doctor.find(row => row.name === name)?.fix?.warn ?? '';
+  assert.match(repair('workspace memory policy'), /memory_policy/);
+  assert.match(repair('daemon command path'), /command_path/);
+  assert.match(repair('workspace yaml'), /config\.toml/);
+  for (const row of healthChecks.doctor) {
+    for (const text of Object.values(row.fix ?? {})) assert.doesNotMatch(text, /pf (config|init)\b|\.polyforge\.yaml|cli\.toml/);
   }
 });
 

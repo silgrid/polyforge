@@ -15,17 +15,25 @@ import { selectPage } from '../../apps/station/src/faces/http.ts';
 
 const root = await mkdtemp(join(tmpdir(), 'station-reach-'));
 const workspace = join(root, 'workspace');
-const config = join(root, 'cli.toml');
+const config = join(root, 'config.toml');
 const workflows = fileURLToPath(new URL('../../workflows', import.meta.url));
 const adapter = { available: async () => false, start: async () => { throw new Error('unexpected start'); } };
 const principals = ['none', 'host', 'device', 'step', 'task', 'butler'] as const;
 
 async function inventory() {
   await mkdir(workspace);
-  await writeFile(config, `[workspace."${workspace}"]\nprojects = ["fixture"]\n`, { mode: 0o600 });
+  await writeFile(config, `[hub.default]
+server = "http://127.0.0.1:9"
+api_key = "fixture"
+machine_id = "fixture"
+[workspace."${workspace}"]
+name = "workspace"
+[workspace."${workspace}".project.fixture]
+hub = "default"
+`, { mode: 0o600 });
   const env = { HOME: root, XDG_CONFIG_HOME: root, PATH: process.env.PATH ?? '' };
   const engine = await createEngine(parseEngineArgs(['--config', config, '--data-dir', join(root, 'data'),
-    '--server', 'http://127.0.0.1:9', '--api-key', 'fixture', '--machine-id', 'fixture', '--workflows-dir', workflows,
+    '--workflows-dir', workflows,
     '--pi-bin', join(root, 'pi'), '--claude-bin', join(root, 'claude')]), { home: root, cwd: root, env, log: () => {} });
   const bus = createBus();
   const station = createStation(readConfig({ PF_STATION_PASSWORD: 'fixture', PF_STATION_ORIGIN: 'https://fixture.test',

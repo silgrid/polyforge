@@ -8,7 +8,7 @@ export const hubNamePattern = /^[a-z0-9][a-z0-9-]{0,31}$/;
 export const projectNamePattern = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 
 export type ProjectRole = 'viewer' | 'writer' | 'maintainer';
-/** The calling key's user on one AIHub (`pf whoami`); `projectScope` is the project id a scoped key is limited to. */
+/** The calling key's user on one AIHub; `projectScope` is the project id a scoped key is limited to. */
 export type ProjectsMe = { id: string; displayName: string; kind: 'human' | 'machine'; admin: boolean; projectScope?: string };
 /**
  * Why a Cell's projects (or a part of them) cannot be shown or changed: `unsupported` an AIHub without project
