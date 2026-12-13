@@ -12,7 +12,7 @@ const note = (id: string, wi: string, extra: Record<string, unknown> = {}) => ({
 const ticket = (wi: string) => ({ id: wi, slug: 'polyforge#' + wi.slice(-1), goal: 'goal ' + wi, status: 'wrapped', reporter: 'u' });
 
 test('file note list: every page, one document; the human face groups by work item', { timeout: 20_000 }, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
     'GET /aihub/api/v1/notes?milestone=rc.2&project=polyforge&state=follow_up': {

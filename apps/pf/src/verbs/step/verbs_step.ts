@@ -1,15 +1,12 @@
 import { socket as routes } from '@polyforge/contract';
 import { dispatchTool } from '../run/index.ts';
 
-import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { constants as osConstants } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { byteText, diagnosticString, GoRawJSON } from '@polyforge/kernel';
 import { compact, decode, api, trimSpace } from '@polyforge/contract/host';
 import { readError } from '../../shared/input.ts';
-import { rawMembers, replyCount, replyFields, replyString } from '../../shared/response.ts';
+import { rawMembers, replyFields, replyString } from '../../shared/response.ts';
 import { check as stepmemCheck } from '../../../../../packages/memory/src/index.ts';
 import { ExitStatus, type Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
@@ -38,8 +35,6 @@ export const step: Verb = {
     '       pf step recall [--type T] [--tags a,b] [--limit N] [--any] <query>\n' +
     '       pf step memory show <id> [--max-bytes N]\n' +
     '       pf step remember --type experience.wrap --title S [--tags a,b] <content | - (stdin) | @file>\n' +
-    '       pf step lock-check --repo <claim repo name>\n' +
-    '       pf step heavy [--] <command> [args]...\n' +
     '       pf step env deploy <env>\n' +
     '       pf step hub get <wi>\n' +
     '       pf step hub list [--status S] [--bundle L] [--attr <path>=<value>]... [--limit N]\n' +
@@ -60,7 +55,7 @@ export const step: Verb = {
     if (cli.step === '' && !handoffHelp) {
       throw new Error(`step: runs inside a workflow step only (${stepMarkerEnv} and ${stepDaemonIDEnv} are not set): it is a step's entry point into the daemon that started it`);
     }
-    if (args.length === 0) throw new Error('step: expected handoff, run, plan, recall, memory, remember, lock-check, heavy, env, hub, note or followup (see `pf help step`)');
+    if (args.length === 0) throw new Error('step: expected handoff, run, plan, recall, memory, remember, env, hub, note or followup (see `pf help step`)');
     const [sub, ...rest] = args as [string, ...string[]];
     switch (sub) {
       case 'run':
@@ -74,12 +69,8 @@ export const step: Verb = {
         return memoryShowWith(cli, 'step memory show', rest.slice(1), (id) => stepReadMemory(cli, id));
       case 'remember':
         return stepRemember(cli, rest);
-      case 'lock-check':
-        return stepLockCheck(cli, rest);
       case 'hub':
         return stepHub(cli, rest);
-      case 'heavy':
-        return stepHeavy(cli, rest);
       case 'env':
         return stepEnv(cli, rest);
       case 'note':
@@ -91,26 +82,9 @@ export const step: Verb = {
   },
 };
 
-// ---- heavy -----------------------------------------------------------------
-
-/** EX_TEMPFAIL: still queued at the wait bound; the same line run again keeps its place. */
-export const HeavyStillQueuedExit = 75;
-/** The renew cadence while the command runs (the station drops a lease 90 s after its last call). */
-export const HeavyRenewMs = 30_000;
-/** One wait call's hold (the station caps it at 20 s). */
-const heavyWaitMs = 20_000;
-/** The longest the verb waits for a slot before it hands the wait back to the caller. */
-const heavyMaxWaitMs = 10 * 60_000;
-/** The command environment's variable an enclosing lease rides in: a nested `pf step heavy` re-enters it. */
-export const HeavyLeaseEnv = 'PF_HEAVY_LEASE';
+const envMaxWaitMs = 10 * 60_000;
 /** The call bounds of a step's shell (claude's Bash maximum, the station's tool window), both in ms. */
 const callBoundEnvs = ['BASH_MAX_TIMEOUT_MS', 'PF_TOOL_WINDOW_MS'] as const;
-
-function heavyAnswer(source: string) {
-  const { lease, granted, reentrant, position, reason } = replyFields(source);
-  if (granted != null && typeof granted !== 'boolean' || reentrant != null && typeof reentrant !== 'boolean') throw new Error('invalid heavy lease');
-  return { lease: replyString(lease), granted, position: replyCount(position), reason: replyString(reason) };
-}
 
 /** The tightest call bound the step's environment declares (0 = none). */
 function callBoundMs(env: Readonly<Record<string, string | undefined>>): number {
@@ -122,56 +96,6 @@ function callBoundMs(env: Readonly<Record<string, string | undefined>>): number 
   return bound;
 }
 
-/**
- * `pf step heavy [--] <command> [args]…`: runs one heavy command (a test run, a replay) under a slot of the Host's
- * heavy-run queue and exits with its status. The wait stays inside half the step's call bound: past it the verb
- * exits 75 and the same line run again keeps its place. The command sees its call bounds shortened by the wait, so
- * a script that derives its deadline from them still ends inside this call.
- */
-async function stepHeavy(cli: CliContext, args: string[]): Promise<void> {
-  const argv = args[0] === '--' ? args.slice(1) : args;
-  if (argv.length === 0) throw new Error('step heavy: the command to run is required: pf step heavy [--] <command> [args]...');
-  const started = Date.now();
-  const bound = callBoundMs(cli.env);
-  const maxWait = bound > 0 ? Math.min(heavyMaxWaitMs, Math.floor(bound / 2)) : heavyMaxWaitMs;
-  const key = createHash('sha256').update(JSON.stringify([cli.cwd, ...argv])).digest('hex').slice(0, 32);
-  const answer = async (verb: string, a: unknown) => heavyAnswer(byteText(await call(cli, verb, a)));
-  let a = await answer('heavy.enter', { key, outer: cli.env[HeavyLeaseEnv] ?? '' });
-  const lease = a.lease ?? '';
-  let said = '';
-  while (!(a.granted ?? false)) {
-    const line = `pf step heavy: queued at position ${Number(a.position ?? 0)} (${a.reason ?? ''})`;
-    if (line !== said) cli.stderr.write(line + '\n');
-    said = line;
-    const left = maxWait - (Date.now() - started);
-    if (left <= 0) {
-      cli.stderr.write(`pf step heavy: still queued after ${Math.round(maxWait / 1000)} s; the place is kept for 90 s — run the same line again\n`);
-      throw new ExitStatus(HeavyStillQueuedExit);
-    }
-    a = await answer('heavy.wait', { lease, wait_ms: Math.min(heavyWaitMs, left) });
-  }
-  const waited = Date.now() - started;
-  const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(cli.env)) if (v !== undefined) env[k] = v;
-  if (lease !== '') env[HeavyLeaseEnv] = lease;
-  for (const name of callBoundEnvs) {
-    const n = Number((env[name] ?? '').trim());
-    if (Number.isInteger(n) && n > 0) env[name] = String(Math.max(1, n - waited));
-  }
-  const renew = lease === '' ? null : setInterval(() => void call(cli, 'heavy.renew', { lease }).catch(() => {}), HeavyRenewMs);
-  let code: number;
-  try {
-    code = await runChild(cli, argv, env);
-  } finally {
-    if (renew !== null) clearInterval(renew);
-    if (lease !== '') await call(cli, 'heavy.release', { lease }).catch(() => {});
-  }
-  if (code !== 0) throw new ExitStatus(code);
-}
-
-// ---- env -------------------------------------------------------------------
-
-/** How often a held shared environment is asked again, and the exit status of a wait handed back (as heavy's). */
 const EnvBusyRetryMs = 10_000;
 const envMaxCallMs = 60 * 60_000;
 
@@ -193,7 +117,7 @@ async function stepEnv(cli: CliContext, args: string[]): Promise<void> {
   const env = args[1]!;
   const started = Date.now();
   const bound = callBoundMs(cli.env);
-  const maxWait = bound > 0 ? Math.min(heavyMaxWaitMs, Math.floor(bound / 2)) : heavyMaxWaitMs;
+  const maxWait = bound > 0 ? Math.min(envMaxWaitMs, Math.floor(bound / 2)) : envMaxWaitMs;
   for (;;) {
     const left = bound > 0 ? bound - (Date.now() - started) : envMaxCallMs;
     const engine = await cli.engine(Math.max(left, 1000));
@@ -204,7 +128,7 @@ async function stepEnv(cli: CliContext, args: string[]): Promise<void> {
       const wait = maxWait - (Date.now() - started);
       if (wait <= 0) {
         cli.stderr.write(`pf step env deploy: still held after ${Math.round(maxWait / 1000)} s — run the same line again\n`);
-        throw new ExitStatus(HeavyStillQueuedExit);
+        throw new ExitStatus(75);
       }
       await new Promise((r) => setTimeout(r, Math.min(EnvBusyRetryMs, wait)));
       continue;
@@ -219,52 +143,6 @@ async function stepEnv(cli: CliContext, args: string[]): Promise<void> {
     if (a.result !== 'ok' && a.result !== 'skipped') throw new ExitStatus(1);
     return;
   }
-}
-
-/** Runs the command with its output relayed to the verb's own streams; answers its exit status (128+n on a signal). */
-function runChild(cli: CliContext, argv: string[], env: Record<string, string>): Promise<number> {
-  return new Promise((resolve) => {
-    const child = spawn(argv[0]!, argv.slice(1), { cwd: cli.cwd, env, stdio: ['inherit', 'pipe', 'pipe'] });
-    const forward = (sig: NodeJS.Signals) => () => void child.kill(sig);
-    const onTerm = forward('SIGTERM');
-    const onInt = forward('SIGINT');
-    process.on('SIGTERM', onTerm);
-    process.on('SIGINT', onInt);
-    child.stdout.on('data', (b: Buffer) => cli.stdout.write(b.toString()));
-    child.stderr.on('data', (b: Buffer) => cli.stderr.write(b.toString()));
-    const done = (n: number) => {
-      process.off('SIGTERM', onTerm);
-      process.off('SIGINT', onInt);
-      resolve(n);
-    };
-    child.on('error', (e) => {
-      cli.stderr.write(`pf step heavy: ${argv[0]}: ${e.message}\n`);
-      done(127);
-    });
-    child.on('close', (c, sig) => done(c ?? (sig ? 128 + (signalNumber(sig) ?? 0) : 1)));
-  });
-}
-
-/** The number of a signal name (os.constants.signals). */
-function signalNumber(sig: NodeJS.Signals): number | undefined {
-  return (osConstants.signals as Record<string, number>)[sig];
-}
-
-// ---- lock-check ------------------------------------------------------------
-
-function lockAnswer(source: string) {
-  const { repo, status } = replyFields(source);
-  return { repo: replyString(repo), status: replyString(status) };
-}
-
-async function stepLockCheck(cli: CliContext, args: string[]): Promise<void> {
-  const f = subFlags(cli, 'step lock-check');
-  const repo = f.string('repo', '', 'the claim repo name whose landing lease the daemon renews');
-  const rest = parseCommandArgs(f, args);
-  if (rest.length > 0) throw new Error(`step lock-check: unexpected argument ${diagnosticString(rest[0]!)}`);
-  if (trimSpace(repo.value) === '') throw new Error('step lock-check: --repo <claim repo name> is required');
-  const raw = await call(cli, 'lock-check', { repo: repo.value });
-  finishRead(cli, raw, lockAnswer, (l) => cli.stdout.write(`lock-check ${l.repo ?? ''}: ${l.status ?? ''}\n`));
 }
 
 // ---- recall ----------------------------------------------------------------

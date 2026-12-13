@@ -91,7 +91,7 @@ export type DashboardProjectCounts = { running: number; paused: number; parked: 
 export type DashboardOverview = DashboardGap & {
   profile: string; lens: DashboardLens; readAt: string;
   issue?: DashboardIssue;
-  /** the user the host's key for this AIHub answers for (`pf whoami`) */
+  /** the user the host's key for this AIHub answers for */
   me?: ProjectsMe;
   /** absent when the project list could not be read */
   projects?: DashboardProject[];
@@ -151,7 +151,7 @@ export type DashboardProjectDetail = DashboardGap & {
   profile: string; readAt: string; project: DashboardProject; members: ProjectMemberRow[]; repos: ProjectRepoRow[]; recent?: Row[];
 };
 
-/** A machine as an admin reads it (`pf machines list`); `items`: the work items it holds, by slug where readable. */
+/** A machine as an admin reads it; `items`: the work items it holds, by slug where readable. */
 export type DashboardMachine = {
   id: string; operator?: string; role?: string; launcher?: string; version?: string; mode?: string;
   heartbeatAt?: string; heartbeatAgeSeconds?: number; stale: boolean; items: string[];

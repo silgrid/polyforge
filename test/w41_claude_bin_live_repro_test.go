@@ -1,31 +1,11 @@
+// carries: apps/station/src/engine/status.ts, packages/hub/src/cells/reload.ts, packages/session/src/harnesses.ts
 package test
-
-// w41_claude_bin_live_repro_test.go: the repro for the `claude_bin`
-// half of (F2).
-//
-// `pf config set claude_bin …` reports the key applied (live), and step
-// spawns already read the live value. The daemon's own harness report —
-// GET /status?harnesses=1, the fact `pf doctor`'s "harness claude" row
-// judges — still answered the startup binary before this fix, so the
-// daemon used and reported two different binaries after a reload.
-//
-// The test starts a real `pf daemon` whose claude_bin comes from the
-// cli.toml FILE (a fake claude binary A — no --claude-bin flag, so no
-// key is flag-pinned), checks that the harness report names A, reloads
-// claude_bin to a second fake binary B through the shipped writer, and
-// asserts the daemon's harness report names B. Real processes, real
-// UDS, no internals.
-//
-// Baseline posture: on the claim tree `pf config` does not exist, so
-// this test is an assertion-level red (the verb is unknown) and never a
-// build red.
 
 import (
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -49,27 +29,10 @@ func w41FakeClaude(t *testing.T, dir, name string) string {
 func w41StatusClaudeBin(t *testing.T, sock string) string {
 	t.Helper()
 	hs, err := engineHarnesses(sock)
-	skipAwaitsReleaseEntry(t, err)
 	if err != nil {
 		t.Fatalf("harness facts on %s: %v", sock, err)
 	}
 	return hs["claude"].Bin
-}
-
-// w41ConfigFile writes a cli.toml with one [workspace] mapping and the
-// given claude_bin, so the daemon's binary starts from the FILE (not a
-// --claude-bin flag, which would pin the key against reload).
-func w41ConfigFile(t *testing.T, path, claudeBin string) string {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	body := fmt.Sprintf("server = \"http://127.0.0.1:1\"\napi_key = %q\nuser_id = \"usr_root\"\nclaude_bin = %q\n\n"+
-		"[workspace.%q]\nprojects = [\"e2e\"]\n", "w41key", claudeBin, t.TempDir())
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
 }
 
 // w41Daemon is one real `pf daemon` process launched WITHOUT
@@ -111,7 +74,7 @@ func (d *w41Daemon) waitExited(bound time.Duration) bool {
 	}
 }
 
-func w41StartDaemon(t *testing.T, cfg string) *w41Daemon {
+func w41StartDaemon(t *testing.T, cfg, ws string) *w41Daemon {
 	t.Helper()
 	dir := t.TempDir()
 	d := &w41Daemon{
@@ -130,15 +93,24 @@ func w41StartDaemon(t *testing.T, cfg string) *w41Daemon {
 	dataDir := t.TempDir()
 	args := []string{
 		"--socket", d.sock,
-		"--api-key", "w41key",
 		"--machine-id", "m-w41",
 		"--data-dir", dataDir,
 		"--workflows-dir", strippedWorkflowsDir(t, filepath.Join(v1Root(t), "workflows")),
 		"--pi-bin", fakepi,
 		"--config", cfg,
 	}
-	cmd := underTest.command(pfPath, args)
+	// Only the production entry includes harness probes in GET /status.
+	entry := tsStationHost{argv: []string{"node", "--conditions=source", filepath.Join(v1Root(t), "apps/station/src/src.ts")}}
+	cmd := entry.command(pfPath, args)
+	port := freeLoopbackPort(t)
 	cmd.Env = []string{
+		"PF_STATION_PASSWORD=fixture-only",
+		fmt.Sprintf("PF_STATION_PORT=%d", port),
+		fmt.Sprintf("PF_STATION_ORIGIN=http://127.0.0.1:%d", port),
+		"PF_STATION_STATE=" + filepath.Join(dataDir, "station"),
+		"PF_STATION_WORKSPACE=" + ws,
+		"PF_STATION_PI=" + fakepi,
+		"PF_DAEMON_SOCKET=" + d.sock,
 		"PATH=" + os.Getenv("PATH"),
 		"HOME=" + d.home,
 		"XDG_CONFIG_HOME=" + filepath.Join(d.home, ".config"),
@@ -151,7 +123,7 @@ func w41StartDaemon(t *testing.T, cfg string) *w41Daemon {
 	cmd.Dir = dataDir
 	cmd.Stdout, cmd.Stderr = xf, xf
 	ownGroup(cmd)
-	underTest.prepare(cmd)
+	entry.prepare(cmd)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -210,8 +182,9 @@ func TestReloadedClaudeBinIsWhatTheDaemonReports(t *testing.T) {
 	dir := t.TempDir()
 	binA := w41FakeClaude(t, dir, "claude-a")
 	binB := w41FakeClaude(t, dir, "claude-b")
-	cfg := w41ConfigFile(t, filepath.Join(dir, "cli.toml"), binA)
-	d := w41StartDaemon(t, cfg)
+	ws := t.TempDir()
+	cfg := fixtureConfig(t, "", map[string]any{"claude_bin": binA}, map[string]map[string]any{"default": fixtureHub("http://127.0.0.1:1", "w41key")}, map[string]map[string]any{ws: fixtureWorkspace("default", "e2e")})
+	d := w41StartDaemon(t, cfg, ws)
 
 	// Premise: the harness report follows the daemon's claude binary at
 	// startup, so a change in it is observable through the same route.
@@ -219,18 +192,9 @@ func TestReloadedClaudeBinIsWhatTheDaemonReports(t *testing.T) {
 		t.Fatalf("premise broken: startup harness report names %q, want the configured %q", got, binA)
 	}
 
-	out, code := w113Pf(t, nil, w113Env{home: d.home, config: cfg, socket: d.sock},
-		"config", "set", "claude_bin", binB)
-	if code != 0 {
-		t.Fatalf("pf config set claude_bin: exit %d (output %q)", code, out)
-	}
-	if !strings.Contains(out, "claude_bin: applied") {
-		t.Fatalf("the reload did not report claude_bin applied live: %q", out)
-	}
-
+	w3Update(t, cfg, "host", map[string]any{"claude_bin": binB})
+	w3Outcome(t, d.sock, "claude_bin", "live", "applied")
 	if got := w41StatusClaudeBin(t, d.sock); got != binB {
-		t.Fatalf("F2 reproduced: the reload reported claude_bin applied (output %q) but the daemon's "+
-			"harness report still names %q, not the reloaded %q — `pf doctor`'s harness claude row judges "+
-			"the startup binary after the reload", out, got, binB)
+		t.Fatalf("reload reported applied but harness report names %q, not %q", got, binB)
 	}
 }

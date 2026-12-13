@@ -777,8 +777,16 @@ func (d *driveEnv) appendTranscript(rec map[string]any) {
 func (d *driveEnv) journal(kind string, body map[string]any) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	body = withKind(body, kind)
-	appendJournalLine(journalPath, body)
+	path := journalPath
+	// A project session configures its model in a workspace, not a step capsule.
+	if os.Getenv("PF_ACTOR") == "butler" && (kind == "set_model" || kind == "set_thinking_level") {
+		plans := os.Getenv("FAKEPI_PLANS")
+		if plans == "" {
+			return
+		}
+		path = filepath.Join(plans, journalPath)
+	}
+	appendJournalLine(path, withKind(body, kind))
 }
 
 // appendJournalLine appends body as one JSON line in a single write(2) under O_APPEND: a line is small, so the kernel

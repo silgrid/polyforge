@@ -36,6 +36,9 @@ func TestCreateRefusesDeactivatedProject(t *testing.T) {
 		if !errors.As(err, &ae) || ae.Code != api.ErrCoreForbidden {
 			t.Fatalf("Create(%s) on the deactivated project: %v, want CORE-403", spelling, err)
 		}
+		if ae.Detail != "project "+spelling+" is deactivated: it is read-only until an admin or project maintainer restores it" {
+			t.Fatalf("Create(%s) restore guidance: %q", spelling, ae.Detail)
+		}
 		var extra struct {
 			Reason string `json:"reason"`
 		}

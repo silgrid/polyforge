@@ -104,12 +104,6 @@ function own(name: string, group: Group, summary: string, noConfigLoad: boolean,
   return { name, group, summary, noConfigLoad, load: verb };
 }
 
-/**
- * The verb table, Go's order (cli.go commands) less the verbs dev.29
- * deletes (cut-list: profile, migrate, daemon, supervise, components). `cell` keeps only its read-only `list`
- * (O1 + O-a; #286 release: the migration scripts read it), its lifecycle ops stay in verbs/config for the station.
- * Summaries are Go's, byte for byte, except the ones dev.29 reworded (CDEDUP-5, A-C4-6).
- */
 export const commands: readonly Command[] = [
   row('file', GroupData, 'file', 'Create, edit, show or comment on a work item; manage its dependencies'),
   row('queue', GroupData, 'queue', 'List work items / show the ready queue'),
@@ -117,7 +111,7 @@ export const commands: readonly Command[] = [
   row('recall', GroupData, 'queue', 'Search project memories (or browse them, with no query)'),
   row('remember', GroupData, 'queue', 'Store a project memory (the write face of `recall`)'),
   row('memory', GroupData, 'queue', 'Show one stored memory (metadata + body, by id), or redact one'),
-  row('fleet', GroupData, 'fleet', "The fleet as AIHub sees it, read only: every reporting host's running jobs, steps, models and slots (pf ops manages this host)"),
+  row('fleet', GroupData, 'fleet', "The fleet as AIHub sees it, read only: every reporting host's running jobs, steps, models and slots (pf watch --host for this host)"),
   row('feedback', GroupData, 'feedback', 'Report a problem or a suggestion to the harness maintainers: preview the draft, then print a prefilled GitHub issue link to submit'),
   row('submit', GroupExec, 'exec', 'Submit a WI for execution on this machine (claim)'),
   row('answer', GroupExec, 'exec', "Speak to a WI's current step agent: interject, or continue a parked or paused WI with your words (the one way to talk to a running WI; the butler's)"),
@@ -125,24 +119,14 @@ export const commands: readonly Command[] = [
   row('resume', GroupExec, 'exec', 'Resume a work item, or reopen host admissions with --host'),
   row('run', GroupExec, 'run', 'Inspect a run and dispatch execution tools'),
   row('wrap', GroupExec, 'exec', "Wrap a running WI, or a WI with no bundle, as done (to abandon a parked WI use pf cancel)"),
-  row('override', GroupExec, 'exec', "View or change a work item's per-step overlay: the model chain, the skip switch and the params of one step — a queued work item's params included (they ride its attrs until the claim); a models overlay is accepted on a step that already ran or is running too and takes effect on that step's next dispatch"),
-  row('params', GroupExec, 'exec', "View one work item's step params: every declared param's final value and the layer it comes from"),
-  row('ops', GroupExec, 'exec', 'Daemon ops: local job status, pull the ready queue, max concurrent jobs; end-session recovery'),
-  row('watch', GroupExec, 'watch', "Watch work items: one snapshot of a work item, or one step agent's conversation"),
+  row('override', GroupExec, 'exec', "View a work item's per-step overlay and each parameter's final value and source, or change one step's models, skip switch or parameter. Models take effect on the step's next dispatch, even if it is running or has run."),
+  row('ops', GroupExec, 'exec', 'Manage project environments or force-end a stuck session'),
+  row('watch', GroupExec, 'watch', "Watch host status, events, a work item snapshot or a step agent's conversation"),
   row('task', GroupExec, 'exec', "The one-shot task agents over a project's workspace (list, show, cancel)"),
-  row('step', GroupExec, 'step', "A workflow step's one entry point: hand off, ask, memories, hub (inside a step only)"),
+  row('step', GroupExec, 'step', "Hand off, run commands, plan checks, access memories and the hub, record notes and follow-ups or deploy an environment"),
   row('msg', GroupData, 'msg', 'User-to-user messages: direct and group conversations with permanent, server-owned history'),
-  row('whoami', GroupMgmt, 'admin', "The calling key's user: id, display name, type, global role, key scope"),
-  row('users', GroupMgmt, 'admin', 'User management (M1, admin only; search also for active-project maintainers)'),
-  row('api-keys', GroupMgmt, 'admin', 'API key management (M2, admin only; plaintext shown exactly once)'),
-  row('machines', GroupMgmt, 'admin', 'Machine identity/liveness face (M3, list and rekey admin only); primary shows or names your primary host'),
-  row('projects', GroupMgmt, 'admin', 'Project and membership management (M3), plus the hard delete'),
-  row('backup', GroupMgmt, 'admin', 'Write a database snapshot on the server (M4, admin only; every memory, no git repos)'),
-  row('cell', GroupMgmt, 'config', "Cells of this Host (one per AIHub profile): list — read-only; the host page's 设置 › AIHub adds, changes and removes them", true),
   row('doctor', GroupDiag, 'doctor', "Check this daemon's health: config, workspace mapping and layout, connectivity, harness setup", true),
   own('version', GroupDiag, 'Print the build version of this pf binary', true, async () => (await import('./version.ts')).versionVerb),
-  row('init', GroupDiag, 'config', "Give a workspace its local layout: scratch/, the layout section of AGENTS.md (else CLAUDE.md), the default memory_policy block in the routed Cell's config file", true),
-  row('config', GroupMgmt, 'config', 'Read and write the Host and Cell config files (the one supported writer) and reload the daemon', true),
   row('workflows', GroupMgmt, 'workflows', 'List, show and validate workflow lanes', true),
   own('aihub', GroupProcess, 'Run the aihub server on the service host (main.go intercepts `pf aihub` before CLI dispatch; this verb serves `pf help aihub` only)', false, async () => (await import('./aihub.ts')).aihubVerb),
 ];
@@ -156,7 +140,7 @@ export function lookupCommand(name: string, table: readonly Command[] = commands
 const helpGroups: readonly { id: Group; title: string }[] = [
   { id: GroupData, title: "Data-plane verbs (via the daemon to the Cell's aihub):" },
   { id: GroupExec, title: 'Execution-plane verbs (local daemon UDS face):' },
-  { id: GroupMgmt, title: 'Management face (M1–M5):' },
+  { id: GroupMgmt, title: 'Workflows:' },
   { id: GroupDiag, title: 'Diagnostics:' },
   { id: GroupProcess, title: 'Process:' },
 ];
@@ -176,7 +160,7 @@ export function printUsage(w: Writer, table: readonly Command[] = commands): voi
   b += '\n';
   b += 'Global flags (before the command):\n';
   b += '  --json          machine-readable output (server JSON as-is)\n';
-  b += '  --config PATH   config file (default ~/.config/polyforge/cli.toml)\n';
+  b += '  --config PATH   config file (default ~/.config/polyforge/config.toml)\n';
   b += '  --socket PATH   daemon unix socket (env PF_DAEMON_SOCKET)\n';
   b += '  --user ID       caller identity (env PF_USER_ID)\n';
   b += '  --profile NAME  the Cell a Cell-scoped command targets (env PF_PROFILE; else cwd match; else default)\n';
@@ -206,12 +190,12 @@ export const extensionsPointer = 'shapes: docs/extending.md (pf help extensions)
 const extensionPoints: readonly [string, string][] = [
   ['repos/<repo>/AGENTS.md (else CLAUDE.md)', 'Per-repo rules'],
   ['docs/agents/ area notes', 'Area notes'],
-  ['.polyforge.yaml steps.<project>.<step|default>.models, steps.<project>.<step>.skip', 'Model candidates'],
-  ['cli.toml [step_tiers] step_tiers.default', 'Host default chain'],
-  ['cli.toml [memory_policy."<path>".<entry>]', 'Memory policy'],
-  ['cli.toml [workspace."<path>"]', 'Workspace mapping'],
-  ['cli.toml [daemon]', 'Daemon knobs'],
-  ['cli.toml claude_bin', 'Claude binary'],
+  ['config.toml [workspace."<path>".project.<p>.step.<id>] models, skip', 'Model candidates'],
+  ['config.toml [host] default_models', 'Host default chain'],
+  ['config.toml [workspace."<path>".project.<p>] memory_policy', 'Memory policy'],
+  ['config.toml [workspace."<path>".project.<p>] hub', 'Workspace mapping'],
+  ['config.toml [host]', 'Daemon knobs'],
+  ['config.toml [host] claude_bin', 'Claude binary'],
   ['workflows dir <bundle>/LANE.md, steps/<id>.md', 'Custom workflow bundles'],
 ];
 

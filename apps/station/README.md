@@ -8,7 +8,7 @@ Mac 原生包由 Mac 应用拉起 AIHub 和 station（见 [客户端说明](../d
 
 保留数据卸载由配套桌面启动 `hostop uninstall`（root 经 `systemd-run`，普通账户脱离会话以本账户运行）：暂停、停服务后删系统文件——root 直接运行固定卸载程序 `/var/lib/polyforge/host-admin/uninstall`；普通账户的 hostop 记一条 `needs-sudo` 等待事件并以退出码 3 结束，桌面用一次 sudo 运行同一程序后对原操作 `--resume`——再只关闭指向本机端口的 Serve 映射，删 `pf` 入口和安装目录。若安装目录已删、脚本跑不起来，客户端直接 `rm -rf` 补完并归档操作记录。状态和 AIHub 数据默认不动；带 `--delete-data` 时，写完 `committed` 之后最后一步删掉整个状态目录（操作记录随之消失，状态目录和记录都不在即卸载完成）。工作空间永远不删。
 
-内置 AIHub 的恢复、删除、清空是同一个 hostop 的三种操作（`aihub-restore --snapshot <名>`、`aihub-delete`、`aihub-clear`，都用当前版本的包），同一把锁、同一份事件日志：暂停（station 没在跑就跳过）→ 建 `hold`、只停 AIHub（Mac 上应用见 `hold` 停两个服务，删 `hold` 后再拉起）→ 恢复快照（当前库进隔离区）/ 把库和快照整体挪进隔离区的一个条目再 `pf aihub init --user-id <默认 Cell 现在的 user_id>` 一个同一管理员的空库（只重发密钥，经 `pf config set` 写回，`server`、`user_id` 不变） / 永久删除隔离区 → 删 `hold`、启动 AIHub、等就绪 → `pf resume --host`。停服务之前失败什么都没改；之后失败操作停在 `stuck`、主机保持 `hold`，对同一操作 `--resume` 从失败的那步重试。
+内置 AIHub 的恢复、删除、清空是同一个 hostop 的三种操作（`aihub-restore --snapshot <名>`、`aihub-delete`、`aihub-clear`，都用当前版本的包），同一把锁、同一份事件日志：暂停（station 没在跑就跳过）→ 建 `hold`、只停 AIHub（Mac 上应用见 `hold` 停两个服务，删 `hold` 后再拉起）→ 恢复快照（当前库进隔离区）/ 把库和快照整体挪进隔离区的一个条目再 `pf aihub init --user-id <默认 Cell 现在的 user_id>` 一个同一管理员的空库（只重发密钥，经设置服务写回 `config.toml` 的 `hub.default` 节，`server`、`user_id` 不变） / 永久删除隔离区 → 删 `hold`、启动 AIHub、等就绪 → `pf resume --host`。停服务之前失败什么都没改；之后失败操作停在 `stuck`、主机保持 `hold`，对同一操作 `--resume` 从失败的那步重试。
 
 回滚失败停在 `stuck` 时，可以对同一操作重试，也可以启动一个新的 `hostop install`：它接过锁并沿用原操作的快照，目标版本不认现有库（`aihub-schema-newer`）时用那份快照恢复，被换下的库进隔离区。
 
@@ -135,14 +135,14 @@ docker update --cpus 4 --memory 8g --memory-swap 8g "$station"
 - 数据在 `<data-dir>/station/aihub/`：`data/` 是 AIHub 的数据库和 git 仓库，`snapshots/` 是升级前拍的快照，`quarantine/` 是恢复、回退、升级失败或删除时挪开的旧数据（从不自动删除，只能在设置页清空），`trash/` 是正在清空的条目。
 - 设置 → AIHub → 内置 AIHub 的「详情」页签末尾「危险操作」（dev.31）：「从快照恢复…」（选一份快照；当前数据挪进隔离区，快照之后写入的内容不在恢复后的数据里；有工单在跑时拒绝）、「删除数据…」（项目、工单、记忆和快照全部挪进隔离区，之后是同一管理员的空 AIHub；原来运行就在空库上重启，停着就继续停）、「清空隔离区…」（永久删除）。删除和清空要输入页面显示的主机名。隔离区那一行有「知道了」和「清理…」。
 - 非正常停止后的检查：内置 AIHub 被 kill -9、崩溃或主机断电后，下次启动前启动器先跑 `pf aihub check`（SQLite 的 quick_check，最多 10 分钟）。查出损坏就保持停止（`aihub-integrity-failed`），设置页直接给「从快照恢复…」（没有快照时给「删除数据…」）；不自动恢复，也没有「仍然启动」。超过 10 分钟照常启动并给一行提示。正常停止的启动不检查。
-- 密钥被拒时自动重发：每次启动后和运行中每 10 分钟，启动器经主机的 pf 套接字以 `default` Cell 查一次身份；内置 AIHub 拒绝这把 key（401）时，停下它、用同一管理员重发同名 key 并重新绑定。一天最多 3 次、两次至少隔 10 分钟；仍被拒就显示「故障」（`aihub-key-rejected`），停止再启动会重新计数。key 只在 `cli.toml` 和临时的 `.issue/key`（0600），不进日志。
+- 密钥被拒时自动重发：每次启动后和运行中每 10 分钟，启动器经主机的 pf 套接字以 `default` Cell 查一次身份；内置 AIHub 拒绝这把 key（401）时，停下它、用同一管理员重发同名 key 并重新绑定。一天最多 3 次、两次至少隔 10 分钟；仍被拒就显示「故障」（`aihub-key-rejected`），停止再启动会重新计数。key 只在 `config.toml` 和临时的 `.issue/key`（0600），不进日志。
 - 换了 key 而主机上还有停着的 job（等答复、暂停）时（dev.31）：重发或删除数据之后，内置 AIHub 已经拒绝旧 key，主机在几秒内改用新 key，不再等这些 job 结束。重发时库没变，job 照常继续，等答复的照样可以答复。删除数据之后，这些 job 的工单在新库里不存在：主机把它们从 job 列表里去掉（本地 job 释放；胶囊改名为 `<胶囊>.quarantined.<时间>` 留在原处，内容不删；不向 AIHub 发任何请求，也不重试），主机日志写一行 `has no work item <工单>`，该工单的事件日志记一条 `work_item_gone`。
 - 不换 key、AIHub 却没有了某个 job 的工单时（rc.1，polyforge#305）：例如内置 AIHub 恢复到较早的备份（备份之后建的工单不在了），或这把 key 已经读不到那个项目。主机照上面的方式释放这个 job：从 job 列表去掉、胶囊改名隔离、日志写 `has no work item <工单>`、事件日志记 `work_item_gone`（`pf watch <wi_…> --once` 看得到），它占的并发名额随即空出。发现的时机：下次主机启动时；暂停中的 job，以及收尾被 AIHub 拒绝而停住的 job，30 秒内的会话校验就会发现。以前这种 job 会一直停在 end_pending，占着名额，`pf cancel` 回 409，每次重启都再停一次。
 
 备份（其余数据见下文「重装、停机与故障」）：
 
 - 最简单：先 `docker stop` 主机容器，复制整个数据目录，再重跑安装命令启动。
-- 在线备份（内置 AIHub 运行中）：`docker exec "$station" pf backup` 只备份数据库：经 `default` Cell 请内置 AIHub 用 `VACUUM INTO` 写一份一致的副本 `station/aihub/data/backups/aihub-<UTC>.db`，只留最新 3 份（dev.31 在真实主机上核对过：容器的默认用户执行即可，输出 `snapshot written: aihub-<UTC>.db`）。之后再复制同目录下的 `git/`。删除数据时 `backups/` 随 `data/` 一起进隔离区。
+- 在线备份（内置 AIHub 运行中）：管理员向内置 AIHub 发送 `POST /api/v1/admin/backup`，由 AIHub 用 `VACUUM INTO` 写一份一致的数据库副本 `station/aihub/data/backups/aihub-<UTC>.db`，默认只留最新 3 份。响应的 `backup` 字段给出文件名。此操作只备份数据库，之后还要复制 `station/aihub/data/git/`。删除数据时 `backups/` 随 `data/` 一起进隔离区。
 - 不要直接复制运行中的 `aihub.db`：数据库开着 WAL，复制出来的文件可能是撕裂的。`snapshots/` 不必备份。
 
 从快照恢复（dev.31 起设置页「危险操作」里就有，下面是主机终端里的同一件事）：
@@ -180,14 +180,14 @@ docker exec "$station" /opt/polyforge/bootstrap/bootloader aihub start
 
   ```bash
   docker exec --user <主机用户 UID:GID> "$station" sh -c 'cd /var/lib/polyforge/station/aihub && mkdir -p snapshots && mv quarantine/<UTC>-deleted/snapshots/<UTC>-<dev.30 版本>-to-<dev.31 版本> snapshots/'
-  docker exec --user <主机用户 UID:GID> "$station" pf config unset api_key
+  # 按 dev.30 的操作说明清除当时的默认连接密钥，本版本不提供旧版管理命令。
   docker exec "$station" /opt/polyforge/bootstrap/bootloader aihub restore <UTC>-<dev.30 版本>-to-<dev.31 版本>
   docker exec "$station" /opt/polyforge/bootstrap/bootloader aihub start
   ```
 
   快照之后（升级后到删除前）写的内容不在里面，它们留在隔离区的 `data/` 里，只有 dev.31 读得了。
 - 删除被打断（挪完数据、还没建空库时被杀）之后，先让 dev.31 启动一次再回退：dev.31 每次启动先把删除做完，做不完就让内置 AIHub 保持停止（`aihub-delete-unfinished`），绝不在剩下的东西上启动。要是没经过 dev.31 启动就离线回退了：dev.30 看到 hub 开着会自己启动它，在空目录上建一个新 id 的管理员并改写 `state.json`，绑定被拒（`aihub-identity-failed`）；再升回 dev.31 时删除做不完（`data/` 已被 dev.30 新建），内置 AIHub 停在 `aihub-delete-unfinished`。数据不丢——原来的库在 `quarantine/<UTC>-deleted.partial/data/`——但要手工处理：停 hub，把 dev.30 建的 `data/` 挪进隔离区，把 `state.json` 的 `identity.userId` 改回原来的管理员 id（`quarantine/<UTC>-deleted.partial/data/` 里那个库的用户），再 `aihub start`，dev.31 会做完删除并为原管理员建空库。
-- dev.31 因 401 重发过 key（删除也会签发新 key）之后再回退 dev.30、且回退恢复了升级前的快照时，快照里没有这把新 key：dev.30 上内置 AIHub 照常运行，但拒绝 `default` Cell 的 key（`AUTH-401`），dev.30 不会自动重发；再升到 dev.31 后第一次启动就会重发恢复，或在 dev.30 上 `pf config unset api_key` 后停止再启动内置 AIHub，让 dev.30 重发。
+- dev.31 因 401 重发过 key（删除也会签发新 key）之后再回退 dev.30、且回退恢复了升级前的快照时，快照里没有这把新 key：dev.30 上内置 AIHub 照常运行，但拒绝 `default` Cell 的 key（`AUTH-401`），dev.30 不会自动重发；再升到 dev.31 后第一次启动就会重发恢复，或按 dev.30 的操作说明清除旧密钥后停止再启动内置 AIHub，让 dev.30 重发。
 
 ### 对外访问
 
@@ -390,7 +390,7 @@ v0.3.0 之前的安装器使用项目名 `pf-ws-<同一哈希>`，带本地 AIHu
 
 | 旧卷 | 旧容器路径 | 删除后丢失 |
 | --- | --- | --- |
-| `<旧项目>_pf-home` | `/root`（整个家目录） | pf 配置 `/root/.config/polyforge/cli.toml`（默认 Cell 及其 AIHub 密钥）、`/root/.ssh` 中的 ssh 密钥、Pi 登录 `/root/.pi/agent`、Claude Code 登录 `/root/.claude` 和 `/root/.claude.json`，以及其他存放在 `/root` 的配置（如 git 配置） |
+| `<旧项目>_pf-home` | `/root`（整个家目录） | 旧主机配置目录 `/root/.config/polyforge/`（含连接密钥，仅备份，不导入新主机）、`/root/.ssh` 中的 ssh 密钥、Pi 登录 `/root/.pi/agent`、Claude Code 登录 `/root/.claude` 和 `/root/.claude.json`，以及其他存放在 `/root` 的配置（如 git 配置） |
 | `<旧项目>_aihub` | `/var/lib/polyforge/aihub` | 旧本地 AIHub 的 SQLite 库和 git 仓库：用户与密钥、本地项目的工单和记忆 |
 
 另外删除 `components`、`podman-storage` 和 HTTPS 前端的 `caddy-data`（旧 Caddy CA，客户端曾信任的根证书随之失效）。旧的 `workspace` 卷不为空时保留，并提示把其中的工作空间复制进 `--workspace-dir` 后用 `docker volume rm` 删除。任何宿主机路径都不删除：`--data-dir` 中旧安装的 daemon 数据和 `.workstation-install/` 保持原样，可在确认不再需要后自行清理。旧项目的工作空间目录移到 `--workspace-dir` 下即可接回。旧本地 AIHub 的数据不迁移，pf-home 中的内容也不会进入新主机。
@@ -412,7 +412,7 @@ docker ps -a --filter "volume=$data_dir" --format '{{.Label "com.docker.compose.
       tar czf - -C /from . > "$volume.tgz"
   done
 )
-tar tzf "${old}_pf-home.tgz" --wildcards '*.config/polyforge/cli.toml'   # 核对备份可读且含 cli.toml
+tar tzf "${old}_pf-home.tgz" --wildcards '*.config/polyforge/*'   # 只核对旧配置目录已备份
 ```
 
 需要时用 `tar xzf` 从备份取回单个文件或目录（如 `.ssh`）。旧安装后改名或移动过的 `--data-dir` 不会被识别：Docker 记录的仍是旧路径，安装器既按名字也按绑定都找不到它，旧项目原样保留。把上面的 `data_dir` 改成改名前的路径运行同一组命令即可列出和备份，之后用 `docker rm` 和 `docker volume rm` 自行删除。

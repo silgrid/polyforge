@@ -150,27 +150,23 @@ export type SettingsCell = {
   /** Why pf keeps the execution plane closed, when the host knows the reason (settings-service.ts executionDisabledReason). */
   executionDisabledReason?: 'no-workspace' | 'engine-down';
   heartbeat?: string;
-  /** Go durations set in the Cell file; null inherits pf's default; undefined is unknown. */
-  stepTimeout?: string | null;
-  stallWindow?: string | null;
   /**
    * The default Cell only: `builtin` the host's built-in AIHub (shown as 「内置 AIHub」, its key the host's own),
    * `placeholder` pf's unset default (never shown). Absent for any other Cell, a default the owner pointed elsewhere too.
    */
   identity?: 'builtin' | 'placeholder';
 };
-export type SettingsCellTimeout = { id: string; key: 'step_timeout' | 'stall_window'; value: string | null; expected: string | null };
+export type SettingsHostTimeout = { key: 'step_timeout' | 'stall_window'; value: string | null; expected: string | null };
 export type SettingsCellInput = { id: string; server: string; apiKey: string };
-/** pf cell rotate-key's outcome (polyforge#289); the new key never comes back. */
+/** The new key never comes back. */
 export type SettingsRotateStatus = 'pending-drain' | 'applied' | 'unchanged' | 'saved' | 'overridden';
 export type SettingsRotateResult = { status: SettingsRotateStatus; detail?: string };
-/** pf cell set-server's outcome as the workstation reads it back: serving there, still draining, no change, or saved for the next start. */
+
 export type SettingsServerStatus = 'switched' | 'pending' | 'unchanged' | 'saved';
 /** The sidebar session filter kept in the client state (../session-filter.ts). */
 export type SettingsSessionFilter = { hideRules: readonly string[]; showFiltered: boolean; recentDays: number };
 /**
- * The host default chain, the one `[step_tiers]` row the host lists (`default`, polyforge#316); `builtin` always. Without
- * a row its candidates are empty (未配置): pf stores no empty row, so that placeholder is never written.
+ * The default chain shows an empty placeholder when host.default_models is unset.
  */
 export type SettingsTier = { id: string; name: string; candidates?: readonly string[]; builtin?: boolean };
 /**
@@ -179,7 +175,7 @@ export type SettingsTier = { id: string; name: string; candidates?: readonly str
  */
 /** `engine`: the host's sentence while its pf engine does not run (its reason, and that it restarts once the configuration is fixed). */
 /** A Host capacity key 设置 › 此主机 › 运行容量 edits. */
-export type SettingsCapacityKey = 'max_concurrent_jobs' | 'max_concurrent_bars' | 'bar_load_threshold';
+export type SettingsCapacityKey = 'max_jobs' | 'max_tasks' | 'heavy_slots' | 'heavy_load_threshold';
 /** The Host's capacity: the CPUs and memory its defaults come from, and each key's file value (null: unset) and default. */
 export type SettingsCapacity = {
   cpus: number; memoryMiB: number;
@@ -188,16 +184,6 @@ export type SettingsCapacity = {
 export type SettingsIssues = Partial<Record<'cells' | 'cellAdd' | 'tiers' | 'capacity' | 'version' | 'models' | 'claudeModels' | 'skill' | 'engine', string>>;
 /** A settings area pf did not answer: pf's cause on one line and what 「复制详情」 copies, as a list read's failure. */
 export type SettingsFailures = Partial<Record<'cells' | 'tiers' | 'version', ListFailure>>;
-export type SettingsSnapshot = Pick<SettingsViewProps, 'cells' | 'canAddCells' | 'tiers' | 'capacity' |
-  'harnessDefaults' | 'harnessCatalogs' | 'piAuthorizations' | 'failures'> & {
-  version?: string;
-  /** The host's release, from `/api/version`. */
-  bundleVersion?: string;
-  canWriteTiers?: boolean;
-  canWriteCapacity?: boolean;
-  canWriteCells?: boolean;
-  issues?: SettingsIssues;
-};
 
 /**
  * App owns data, persistence and network actions. Publish confirmed data via props.
@@ -258,14 +244,16 @@ export type SettingsViewProps = {
   onSignOut?: SettingsAction;
   onAddCell?: SettingsAction<SettingsCellInput>;
   onSetCellLimit?: SettingsAction<{ id: string; limit: number; expected: number }>;
-  onSetCellTimeout?: SettingsAction<SettingsCellTimeout>;
+  stepTimeout?: string | null;
+  stallWindow?: string | null;
+  onSetHostTimeout?: SettingsAction<SettingsHostTimeout>;
   /** Who the host's key is on each AIHub, read while 设置 is open: AIHub › 用户 shows for an admin's AIHub. */
   usersAccess?: UsersAccessRead;
-  /** Verifies and writes a Cell's new AIHub token through pf cell rotate-key. */
+  /** The AIHub verifies a replacement key before the host stores it. */
   onRotateCellKey?: (input: { id: string; apiKey: string }) => Promise<SettingsRotateResult>;
-  /** Moves a named Cell to another address of its AIHub through pf cell set-server (the same AIHub and user only). */
+  /** Only another address of the same AIHub and user. */
   onSetCellServer?: (input: { id: string; server: string }) => Promise<{ status: SettingsServerStatus }>;
-  /** Removes a Cell through pf cell remove (never default): the Host stops it and pf deletes its file. */
+  /** Never removes the default connection. */
   onRemoveCell?: SettingsAction<{ id: string }>;
   sessionFilter?: SettingsSessionFilter;
   onChangeSessionFilter?: SettingsAction<Partial<SettingsSessionFilter>>;

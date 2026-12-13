@@ -4,9 +4,9 @@ import type { WorkspaceIndex } from '../../../../../packages/contract/src/index.
 import { FailureReason } from '@polyforge/ui/kit/components';
 import { GroupField, GroupSecret, InlineAdd, InlineField, InlineSecret, useInlineGroup } from '@polyforge/ui/kit/components';
 import type {
-  SettingsCell, SettingsCellTimeout, SettingsPage, SettingsRotateResult, SettingsRotateStatus, SettingsServerStatus, SettingsTarget, SettingsViewProps,
+  SettingsCell, SettingsHostTimeout, SettingsPage, SettingsRotateResult, SettingsRotateStatus, SettingsServerStatus, SettingsTarget, SettingsViewProps,
 } from '@polyforge/ui/kit/state';
-import { Button, DangerZone, Empty, failureDetail, Help, Icon, LearnMore, PageHead, PageTabs, Row, Section, useDetailLevel } from '@polyforge/ui/kit/components';
+import { Button, DangerZone, Empty, failureDetail, Help, Icon, PageHead, PageTabs, Row, Section, useDetailLevel } from '@polyforge/ui/kit/components';
 import type { BadgeTone, PageNotice, PageTab } from '@polyforge/ui/kit/components';
 import { WorkspacesTab } from './SettingsWorkspaces.tsx';
 import { ProjectsView, projectMeta, SettingsProjects, useProjectList } from '@polyforge/ui/settings/models';
@@ -224,17 +224,17 @@ function Cells({ props, id, select, navigate, merged }: {
         ? <BuiltinDetails state={builtinState}
           config={defaultCell?.identity === 'builtin' && <CellConfig cell={defaultCell}
             readOnly={builtinWritable ? undefined : readOnlyReason(connected, defaultCell)}
-            onSave={builtinWritable ? onSetCellLimit : undefined} onSaveTimeout={builtinWritable ? props.onSetCellTimeout : undefined} />} />
+            onSave={builtinWritable ? onSetCellLimit : undefined} host={props} />} />
         : selected && <CellDetails key={selected.id} cell={selected} index={props.workspaces} navigate={navigate} admin={admin}
           readOnly={writable ? undefined : readOnlyReason(connected, selected)}
-          onSave={writable ? onSetCellLimit : undefined} onSaveTimeout={writable ? props.onSetCellTimeout : undefined}
+          onSave={writable ? onSetCellLimit : undefined} host={props}
           rotate={connected && selected.state !== 'invalid' ? { run: props.onRotateCellKey } : undefined}
           move={connected && !phone && selected.id !== 'default' && selected.state !== 'invalid' && selected.state !== 'removed'
             ? { run: props.onSetCellServer } : undefined}
           remove={connected && selected.id !== 'default' && selected.state !== 'removed' ? {
             run: props.onRemoveCell, onRemoved: () => { select(undefined); level.close(); },
           } : undefined} />}
-        {profile && (!merged || tab === 'cells') && <HubSection profile={profile} />}
+        {profile && (!merged || tab === 'cells') && <HubSection profile={profile} writable={builtinSelected ? builtinWritable : writable} />}
         {connected && profile && (!merged || tab === 'cells') && <HubManagement key={`machines:${profile}`} profile={profile} />}
       </section>
     </div>
@@ -254,7 +254,7 @@ type CellDraft = { id: string; server: string; apiKey: string };
 const blankCell: CellDraft = { id: '', server: '', apiKey: '' };
 
 /**
- * 「＋ 添加 AIHub」 under the list: pf cell add. A refusal keeps the draft and offers to read the list again, to check what
+ * A refusal keeps the draft and offers to read the list again, to check what
  * landed. `open`: opened by the page (the empty state's 「添加外部 AIHub」); `onClose` once it closes again.
  */
 function CellAdd({ blocked, onAdd, onRefresh, onOpen, onAdded, open, onClose }: {
@@ -330,13 +330,13 @@ function executionHelp(cell: SettingsCell): string | undefined {
   if (cell.executionDisabledReason === 'engine-down') return '按页顶原因修正后，执行引擎会自动恢复。';
 }
 
-function CellDetails({ cell, index, navigate, admin, readOnly, onSave, onSaveTimeout, rotate, move, remove }: {
+function CellDetails({ cell, index, navigate, admin, readOnly, onSave, host, rotate, move, remove }: {
   cell: SettingsCell; index?: WorkspaceIndex; navigate: Navigate;
   /** Its key is an admin's: in the Mac app, 「版本与升级」 shows (AihubUpgrade.tsx). */
   admin: boolean;
   /** Why its settings cannot be changed now; undefined while they can. */
   readOnly?: string;
-  onSave: SettingsViewProps['onSetCellLimit']; onSaveTimeout: SettingsViewProps['onSetCellTimeout'];
+  onSave: SettingsViewProps['onSetCellLimit']; host: SettingsViewProps;
   /** Present for a connected workstation's valid Cell; run is missing while settings reload. */
   rotate?: { run: SettingsViewProps['onRotateCellKey'] };
   /** Present for a connected workstation's named, valid Cell on a wide screen (a phone only reads the address). */
@@ -365,7 +365,7 @@ function CellDetails({ cell, index, navigate, admin, readOnly, onSave, onSaveTim
       {rotate && <RotateKey cell={cell} run={rotate.run} />}
     </Section>
     <AihubVersionSection server={cell.server} admin={admin} />
-    <CellConfig cell={cell} readOnly={readOnly} onSave={onSave} onSaveTimeout={onSaveTimeout} />
+    <CellConfig cell={cell} readOnly={readOnly} onSave={onSave} host={host} />
     <SettingsButler cell={cell.id} />
     <Section title="工作空间映射">
       {paths?.length ? paths.map(path => {
@@ -381,13 +381,10 @@ function CellDetails({ cell, index, navigate, admin, readOnly, onSave, onSaveTim
   </>;
 }
 
-/**
- * 「运行参数」 (UI-COPY A23: the AIHub is the page's): a Cell's concurrency limit and timeouts, edited in place, written to its file on this host; `readOnly`
- * says why they cannot be changed now.
- */
-function CellConfig({ cell, readOnly, onSave, onSaveTimeout }: {
+/** Keep the timeout controls in place, but their values and write permission belong to the host. */
+function CellConfig({ cell, readOnly, onSave, host }: {
   cell: SettingsCell; readOnly?: string;
-  onSave: SettingsViewProps['onSetCellLimit']; onSaveTimeout: SettingsViewProps['onSetCellTimeout'];
+  onSave: SettingsViewProps['onSetCellLimit']; host: SettingsViewProps;
 }) {
   const limit = cell.limit;
   const saveLimit = onSave && limit !== undefined ? async (value: string) => {
@@ -396,12 +393,13 @@ function CellConfig({ cell, readOnly, onSave, onSaveTimeout }: {
     await onSave({ id: cell.id, limit: next, expected: limit });
   } : undefined;
   const timeouts = timeoutFields.map(field => {
-    const current = field.key === 'step_timeout' ? cell.stepTimeout : cell.stallWindow;
+    const current = field.key === 'step_timeout' ? host.stepTimeout : host.stallWindow;
+    const onSaveTimeout = !readOnly && host.onSetHostTimeout;
     // Empty restores pf's default; 90m and 1h30m0s are one duration, so only a different length is written.
     const save = onSaveTimeout && current !== undefined ? async (value: string) => {
       const next = value || null;
       if (sameDuration(next, current)) return;
-      await onSaveTimeout({ id: cell.id, key: field.key, value: next, expected: current });
+      await onSaveTimeout({ key: field.key, value: next, expected: current });
     } : undefined;
     return { ...field, current, save };
   });
@@ -413,7 +411,7 @@ function CellConfig({ cell, readOnly, onSave, onSaveTimeout }: {
       validate={value => /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) ? undefined : '并发上限须为非负整数。'} />
     {timeouts.map(({ key, label, hint, current, save }) => <InlineField key={key} label={label} mono
       value={current ? shortDuration(current) : ''} placeholder={current === undefined ? '未知' : '沿用默认值'}
-      description={current === undefined ? '主机未报告此设置。' : hint} onSave={save} validate={value => timeoutProblem(key, value)} />)}
+      description={current === undefined ? '主机未报告此设置。' : `主机所有 AIHub 共用。${hint}`} onSave={save} validate={value => timeoutProblem(key, value)} />)}
   </Section>;
 }
 
@@ -423,7 +421,7 @@ const timeoutFields = [
 ] as const;
 
 /** Empty is valid (pf's default); otherwise Go duration syntax, step_timeout positive and stall_window not zero. */
-function timeoutProblem(key: SettingsCellTimeout['key'], value: string) {
+function timeoutProblem(key: SettingsHostTimeout['key'], value: string) {
   if (!value || (goDuration.test(value) && /[1-9]/.test(value) && !(key === 'step_timeout' && value.startsWith('-')))) return;
   return key === 'step_timeout' ? '单步超时须为正时长，例如 45m。' : '停滞／空闲超时须为非零时长，例如 10m。';
 }
@@ -432,7 +430,7 @@ function sameDuration(next: string | null, current: string | null) {
   return next === current || (next !== null && current !== null && durationNs(next) !== undefined && durationNs(next) === durationNs(current));
 }
 
-/** pf cell remove, in 危险操作: the Host stops the Cell (refused while it holds work), pf deletes its file, and its state dir stays. */
+
 function RemoveCell({ cell, run, onRemoved }: { cell: SettingsCell; run: SettingsViewProps['onRemoveCell']; onRemoved: () => void }) {
   const confirm = useConfirmAction();
   const result = `已移除 AIHub ${cell.id}，本机历史保留。`;
@@ -442,8 +440,7 @@ function RemoveCell({ cell, run, onRemoved }: { cell: SettingsCell; run: Setting
     </Row>
     {run && <ConfirmActionDialog action={confirm} title={`移除 AIHub ${cell.id}？`} confirmLabel="移除" result={result}
       onConfirm={() => run({ id: cell.id })} done={onRemoved}
-      points={['停止此 AIHub，删除地址、密钥和映射。', '本机历史保留，可在终端彻底清除。', '有工单或任务时会被拒绝，不做更改。']}
-      more={<LearnMore>彻底清除：<code>{`pf cell cleanup ${cell.id} --confirm ${cell.id}`}</code></LearnMore>} />}
+      points={['停止此 AIHub，删除地址、密钥和映射。', '本机历史保留。', '有工单或任务时会被拒绝，不做更改。']} />}
   </DangerZone>;
 }
 
@@ -454,7 +451,7 @@ const moveText: Record<SettingsServerStatus, string> = {
   saved: '已写入，主机重启后切换。',
 };
 
-/** pf cell set-server: the host checks the new address answers for the same AIHub and user before pf writes it. */
+/** A changed address must still identify the same AIHub and user. */
 function MoveServer({ cell, run }: { cell: SettingsCell; run: SettingsViewProps['onSetCellServer'] }) {
   const [editing, setEditing] = useState(false);
   const [moved, setMoved] = useState<SettingsServerStatus>();
@@ -494,7 +491,7 @@ const rotateText: Record<SettingsRotateStatus, string> = {
   overridden: '已写入，但被服务启动参数覆盖，不会生效。',
 };
 
-/** pf cell rotate-key: the AIHub verifies the new key before pf writes it; the field empties once pf takes it. */
+/** Clear the draft as soon as the host takes the new key. */
 function RotateKey({ cell, run }: { cell: SettingsCell; run: SettingsViewProps['onRotateCellKey'] }) {
   const [rotated, setRotated] = useState<SettingsRotateResult>();
   // pf's own words for a refusal, under 「详情」. InlineSecret shows only the sentence and clears it on a change, Esc, × or

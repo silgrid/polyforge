@@ -1,17 +1,9 @@
-// workspace.test.ts — the workspace layout, scratch and memory policy rows
-// (polyforge#286 dev.29 C8; ports internal/polyforge/cli/
-// doctor_workspace_test.go, same names). Where the Go test runs `pf init`
-// (C4's verb) the TS test calls the library it drives (@polyforge/pf-core/
-// layout init) for the notes file, and writes the memory policy block init
-// would write; init's own assertions (its output, its refusal over a
-// duplicate block) and TestInitVerb are C4's — not applicable here.
-
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { lstatSync, mkdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { init, scratchSeams, ZeroTimeNs } from '../../../workspace/src/index.ts';
-import { deadSocket, doctorJSON, fakeStation, find, machine, readyQueueHub, runPf, Temps } from './helpers.ts';
+import { deadSocket, doctorJSON, fakeStation, find, machine, readyQueueHub, runPf, setProject, Temps } from './helpers.ts';
 
 const t = new Temps();
 const savedChange = scratchSeams.changeTime;
@@ -44,7 +36,7 @@ test('TestDoctorWorkspaceLayoutCleanPasses', T, async () => {
   const { env, ws } = doctorWorkspace();
   init(ws);
   for (const d of ['.repo/polyforge', 'capsules/polyforge-1', '.polyforge/repo-map', '.pi']) mkdirSync(join(ws, d), { recursive: true });
-  touch(join(ws, '.polyforge.yaml'), new Date());
+  touch(join(ws, '.gitignore'), new Date());
   touch(join(ws, 'scratch', 'raw', 'b1', 'out.txt'), new Date());
   // www/ with a page in it is part of the layout, never a stray and never cleaned.
   touch(join(ws, 'www', 'report', 'index.html'), new Date(Date.now() - 400 * DAY));
@@ -76,7 +68,7 @@ test('TestDoctorWorkspaceNotesWithoutLayoutWarns', T, async () => {
   writeFileSync(join(ws, 'CLAUDE.md'), '<!-- polyforge:managed:version="1.0" -->\n## Repos\n<!-- /polyforge:managed -->\n\n<!-- polyforge:layout --> quoted outside the block\n');
   let row = find((await doctorJSON(env)).doc, 'workspace layout');
   assert.equal(row.status, 'warn');
-  assert.equal(row.detail, `${join(ws, 'CLAUDE.md')} has no <!-- polyforge:layout --> section in its polyforge-managed block — run \`pf init ${ws}\` to add it`);
+  assert.equal(row.detail, `${join(ws, 'CLAUDE.md')} has no <!-- polyforge:layout --> section in its polyforge-managed block — initialize ${ws} in Settings › Workspaces to add it`);
   init(ws);
   row = find((await doctorJSON(env)).doc, 'workspace layout');
   assert.equal(row.status, 'pass', row.detail);
@@ -86,13 +78,13 @@ test('TestDoctorNotesLayoutOutdatedWarns', T, async () => {
   const { env, ws } = doctorWorkspace();
   writeFileSync(join(ws, 'CLAUDE.md'), '<!-- polyforge:managed:version="1.0" -->\n## Repos\n\n<!-- polyforge:layout -->\nold convention, no categories\n<!-- /polyforge:layout -->\n\n<!-- /polyforge:managed -->\n');
   let row = find((await doctorJSON(env)).doc, 'workspace layout');
-  assert.deepEqual(row, { status: 'warn', detail: `${join(ws, 'CLAUDE.md')} carries an outdated layout section — run \`pf init ${ws}\` to refresh it` });
+  assert.deepEqual(row, { status: 'warn', detail: `${join(ws, 'CLAUDE.md')} carries an outdated layout section — initialize ${ws} in Settings › Workspaces to refresh it` });
   init(ws);
   row = find((await doctorJSON(env)).doc, 'workspace layout');
   assert.equal(row.status, 'pass', row.detail);
 });
 
-test('the layout section of an earlier release (scratch runs named <UTC time>) is outdated until pf init', T, async () => {
+test('the layout section of an earlier release (scratch runs named <UTC time>) is outdated until workspace initialization', T, async () => {
   const { env, ws } = doctorWorkspace();
   init(ws);
   const notesFile = join(ws, 'AGENTS.md');
@@ -102,7 +94,7 @@ test('the layout section of an earlier release (scratch runs named <UTC time>) i
     .replace('(`<yyyy-mm-dd-hhmmss>-<id>`, UTC), its', '(`<UTC time>-<id>`), its');
   writeFileSync(notesFile, earlier);
   let row = find((await doctorJSON(env)).doc, 'workspace layout');
-  assert.deepEqual(row, { status: 'warn', detail: `${notesFile} carries an outdated layout section — run \`pf init ${ws}\` to refresh it` });
+  assert.deepEqual(row, { status: 'warn', detail: `${notesFile} carries an outdated layout section — initialize ${ws} in Settings › Workspaces to refresh it` });
   init(ws);
   assert.equal(readFileSync(notesFile, 'utf8'), current);
   row = find((await doctorJSON(env)).doc, 'workspace layout');
@@ -143,7 +135,7 @@ test('TestDoctorWorkspaceAgentsNotes', T, async () => {
   writeFileSync(agents, '<!-- polyforge:managed:version="1.0" -->\n## Repos\n<!-- /polyforge:managed -->\n');
   let row = find((await doctorJSON(env)).doc, 'workspace layout');
   assert.equal(row.status, 'warn');
-  assert.ok(row.detail.includes(agents + ' has no <!-- polyforge:layout -->') && row.detail.includes('pf init ' + ws), row.detail);
+  assert.ok(row.detail.includes(agents + ' has no <!-- polyforge:layout -->') && row.detail.includes('initialize ' + ws), row.detail);
   init(ws);
   assert.throws(() => lstatSync(claude), 'init created no CLAUDE.md beside AGENTS.md');
   writeFileSync(claude, '@AGENTS.md\n');
@@ -221,16 +213,15 @@ test('TestDoctorScratchSymlinkNeverPruned', T, async () => {
 
 test('TestDoctorMemoryPolicyWarnsUntilInit', T, async () => {
   const { env, ws, m } = doctorWorkspace();
-  const steps = '# mine\nsteps:\n  polyforge:\n    default: { models: [pi:a] }\n';
-  writeFileSync(join(ws, '.polyforge.yaml'), steps);
+  await setProject(m, { models: ['pi:a'] });
+  const before = readFileSync(m.cfgPath, 'utf8');
   let row = find((await doctorJSON(env)).doc, 'workspace memory policy');
   assert.equal(row.status, 'warn');
-  assert.ok(row.detail.includes('built-in default') && row.detail.includes('run `pf init ' + ws + '`'), row.detail);
-  assert.equal(readFileSync(join(ws, '.polyforge.yaml'), 'utf8'), steps, 'doctor never rewrites the yaml');
-  // what `pf init` writes for a mapped workspace: an editable copy of the default policy in cli.toml
-  writeFileSync(m.cfgPath, `\n[memory_policy."${ws}".default]\nrecord = ["r"]\n`, { flag: 'a' });
+  assert.ok(row.detail.includes('built-in default') && row.detail.includes(`workspace."${ws}".project.polyforge.memory_policy`), row.detail);
+  assert.equal(readFileSync(m.cfgPath, 'utf8'), before, 'doctor never rewrites the configuration');
+  await setProject(m, { models: ['pi:a'], memory_policy: { record: ['r'] } });
   row = find((await doctorJSON(env)).doc, 'workspace memory policy');
-  assert.deepEqual(row, { status: 'pass', detail: 'every mapped workspace path declares a [memory_policy."<path>".<entry>] block in cli.toml (1)' });
+  assert.deepEqual(row, { status: 'pass', detail: 'every mapped project declares a memory_policy in config.toml (1)' });
 });
 
 test('TestDoctorWorkspaceChecksSkipWithoutMapping', T, async () => {

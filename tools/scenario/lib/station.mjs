@@ -1,20 +1,20 @@
-import { fork, spawnSync } from 'node:child_process';
+import { fork } from 'node:child_process';
 import { once } from 'node:events';
-import { closeSync, copyFileSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { configFile } from '@polyforge/settings';
 import { dirname, join } from 'node:path';
 
-export function configure(env, hub, user, pf) {
-  const dir = join(env.HOME, '.config/polyforge');
-  const file = join(dir, 'cli.toml');
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(file, `server = "${hub.url}"\nuser_id = "${user}"\n[workspace.${JSON.stringify(env.HOME)}]\nprojects = ["scenario"]\n`, { mode: 0o600 });
-  // Only the configuration writer consumes the private test Hub's bootstrap input.
-  const stdin = openSync(hub.keyFile, 'r');
-  try {
-    const result = spawnSync(pf, ['config', 'set', 'api_key'], { env, cwd: env.HOME, stdio: [stdin, 'ignore', 'ignore'] });
-    if (result.status !== 0) throw Error(`test Hub configuration refused (${result.status})`);
-  } finally { closeSync(stdin); }
-  return file;
+export async function configure({ HOME: home }, hub, user) {
+  const path = join(home, '.config/polyforge/config.toml');
+  const file = configFile(path);
+  const set = (section, patch) => file.update(section, patch, file.read(section));
+  await set('host', { socket: join(home, 'station.sock'), max_jobs: 2 });
+  await set({ hub: 'default' }, { server: hub.url, user_id: user, machine_id: 'scenario',
+    api_key: readFileSync(hub.keyFile, 'utf8').trim() });
+  await set({ workspace: home }, { name: 'scenario', project: {
+    scenario: { hub: 'default', butler: { auto_start: false } },
+  } });
+  return path;
 }
 
 export function programs(home, fakepi, { root, redOn }) {
@@ -78,7 +78,7 @@ export async function startStation({ workspace: home, repo, env, hub, tickets, f
   }
   const isolated = { ...env, SC_RELAY: process.env.SC_RELAY, PF_STATION_PI: binaries.pi,
     PF_DAEMON_SOCKET: join(home, 'station.sock'), PATH: `${home}/bin:${env.PATH}` };
-  const configFile = configure(isolated, hub, user, binaries.pf);
+  const configFile = await configure(isolated, hub, user);
   const worker = join(import.meta.dirname, 'worker.mjs');
   const stop = new AbortController();
   return {

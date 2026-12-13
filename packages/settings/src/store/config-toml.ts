@@ -1,7 +1,15 @@
-import type { ConfigDocument, HubInput, Section } from '../model/config-file.ts';
+import type { RuntimeConfig, Section } from '../model/config-file.ts';
+
+import { userHomeDir } from '../config/host.ts';
+
+export function workspaceKey(path: string): string {
+  if (path !== '~' && !path.startsWith('~/')) return path;
+  const home = userHomeDir();
+  if (!home) throw new Error(`Cannot expand ${path}: home directory unknown`);
+  return home.replace(/\/$/, '') + path.slice(1);
+}
 
 type Table = Record<string, unknown>;
-export type DiskConfig = ConfigDocument & { hub: Record<string, HubInput> };
 export const parts = (section: Section) => section === 'host' ? ['host'] :
   'hub' in section ? ['hub', section.hub] : ['workspace', section.workspace];
 const quoted = (s: string) => JSON.stringify(s).replaceAll('\x7f', '\\u007f');
@@ -39,9 +47,16 @@ export function parse(text: string) {
   const declared = new Set<string>();
   const sealed = new WeakSet<object>();
   const dotted = new WeakSet<object>();
+  // Keep offsets, not source excerpts: the line may contain a credential.
+  const offsets = new Map<string, number>();
+  const line = (offset: number) => text.slice(0, offset).split('\n').length;
+  function lineOf(key: string) {
+    const offset = offsets.get(key);
+    return offset === undefined ? undefined : line(offset);
+  }
   let pos = 0;
   function invalid(): never {
-    throw new Error(`Invalid config.toml at line ${text.slice(0, pos).split('\n').length}`);
+    throw new Error(`Invalid config.toml at line ${line(pos)}`);
   }
   function take(re: RegExp) {
     re.lastIndex = pos;
@@ -82,20 +97,25 @@ export function parse(text: string) {
     }
     return table;
   }
-  function assign(table: Table) {
+  function assign(table: Table, prefix: string) {
+    const start = pos;
     const path = names();
+    const key = `${prefix}.${path.join('.')}`;
+    offsets.set(key, start);
     const field = path.pop()!;
     const parent = descend(table, path, true);
     if (Object.hasOwn(parent, field) || !take(/=/y)) invalid();
     spaces();
-    Object.defineProperty(parent, field, { value: value(), enumerable: true, configurable: true, writable: true });
+    Object.defineProperty(parent, field, { value: value(key), enumerable: true, configurable: true, writable: true });
   }
-  function value(): unknown {
+  function value(key: string): unknown {
     if (take(/\[/y)) {
-      const items = [];
+      const items: unknown[] = [];
       gap();
       while (!take(/\]/y)) {
-        items.push(value());
+        const item = `${key}[${items.length}]`;
+        offsets.set(item, pos);
+        items.push(value(item));
         gap();
         if (take(/\]/y)) break;
         if (!take(/,/y)) invalid();
@@ -107,7 +127,7 @@ export function parse(text: string) {
       const inline = {};
       spaces();
       if (!take(/\}/y)) {
-        do { assign(inline); spaces(); } while (take(/,/y));
+        do { assign(inline, key); spaces(); } while (take(/,/y));
         if (!take(/\}/y)) invalid();
       }
       sealed.add(inline);
@@ -121,20 +141,26 @@ export function parse(text: string) {
   }
 
   let current: Table | undefined;
+  let prefix = '';
   gap();
   while (pos < text.length) {
     const start = pos;
     if (take(/\[/y)) {
       const path = names();
       const size = path[0] === 'host' ? 1 : 2;
-      if (path.length < size || !take(/\]/y) || declared.has(header(path))) invalid();
+      if (!take(/\]/y)) invalid();
+      if (path.length < size) throw new Error(`Invalid config.toml table [${header(path)}] at line ${line(start)}`);
+      if (path[0] === 'workspace') path[1] = workspaceKey(path[1]);
+      prefix = `config.${path.join('.')}`;
+      offsets.set(prefix, start);
+      if (declared.has(header(path))) throw new Error(`Duplicate table ${header(path)} at line ${line(start)}`);
       declared.add(header(path));
       current = descend(root, path);
       if (dotted.has(current)) invalid();
       spans.push({ section: header(path.slice(0, size)), start, end: pos });
     } else {
-      if (!current) invalid();
-      assign(current);
+      if (!current) throw new Error(`unknown key ${quoted(names()[0])}`);
+      assign(current, prefix);
     }
     spaces();
     take(/#[^\r\n]*/y);
@@ -142,7 +168,7 @@ export function parse(text: string) {
     spans.at(-1)!.end = pos;
     gap();
   }
-  const config = { host: {}, hub: {}, workspace: {}, ...root } as DiskConfig;
+  const config = { host: {}, hub: {}, workspace: {}, ...root } as RuntimeConfig;
   function section(id: Section) {
     const name = header(parts(id));
     const selected = spans.filter(s => s.section === name);
@@ -158,5 +184,5 @@ export function parse(text: string) {
     }
     return { raw, replace };
   }
-  return { config, section };
+  return { config, section, lineOf };
 }

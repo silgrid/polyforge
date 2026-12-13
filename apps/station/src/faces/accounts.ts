@@ -1,12 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Auth as Sessions, createDevices as deviceService, createOrigins } from '@polyforge/identity/host';
 import { createWorkspaces as workspaceService } from '@polyforge/workspace';
-import { createProjects, createUsers, fileHash, hubRows, projectsGet, projectsList, readHubConfig, readRegistry,
-  writeConfig, type DefaultHub } from '@polyforge/hub/host';
-import { resolvePath } from '@polyforge/settings';
-import { jsonOf, wireDoc, type Pf } from '@polyforge/contract/host';
+import { createProjects, createUsers, hubRows, projectsGet, projectsList, readRegistry, type DefaultHub } from '@polyforge/hub/host';
+import { configFile, resolvePath } from '@polyforge/settings';
+import { jsonOf, type Pf } from '@polyforge/contract/host';
 import { GoRawJSON, PfError } from '@polyforge/kernel';
-import { initWorkspace } from '../../../pf/src/verbs/config/index.ts';
+import { reload } from '../settings/reload.ts';
 import { HttpError, json, readJson, requestAborted, writeError, type Data } from '../http.ts';
 import { page, type PageBindings, type PageCall, type PageHandler } from './page.ts';
 
@@ -92,18 +91,12 @@ export function createDevices(options: Omit<Parameters<typeof deviceService>[0],
 
 export function createWorkspaces(options: Omit<Parameters<typeof workspaceService>[0], 'source'> & { pf: Pf }) {
   const { pf, root: cwd } = options;
-  const edit = { timeoutMs: 150_000 };
   const read = { timeoutMs: 10_000 };
   return workspaceService({ ...options, source: {
     resolvePath,
     registry: async fresh => hubRows(await readRegistry(pf, cwd, fresh)),
-    async config(profile, fresh) {
-      const doc = await readHubConfig(pf, cwd, profile, fresh);
-      return { doc, hash: fileHash(doc) };
-    },
-    write: (profile, input) => writeConfig(pf, { profile, cwd }, input, edit),
-    init: (path, profile) => pf.local('init', { ...(profile && { profile }), cwd: path },
-      async cli => wireDoc((await initWorkspace(cli, { dir: path })).doc), edit),
+    file: configFile(pf.configPath),
+    async reload(profile) { await reload(pf, cwd, profile); },
     project: (profile, project) => pf.hub('projects get', { profile, cwd }, ctx => projectsGet(ctx, { project }), read),
     projects: profile => pf.hub('projects list', { profile, cwd }, async ctx => jsonOf(await projectsList(ctx, {})), read),
   } });

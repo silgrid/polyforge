@@ -114,15 +114,15 @@ if (PF === '') {
         want: /unrecorded request: GET \/aihub\/api\/v1\/projects\/b1/,
       },
       {
-        name: 'TestW36ConfigWritesTheByLeaf',
-        what: 'the recorded write of a config set changed',
+        name: 'TestStepPlanAndCommandLease',
+        what: 'the recorded command log changed',
         fn: (ev) => {
           const after = ev.tree_after as Record<string, { c?: string }> | undefined;
-          const yaml = after?.['<tmp>/001/ws/.polyforge.yaml'];
-          if (ev.kind === 'run' && ev.run === 1 && yaml?.c !== undefined) yaml.c = yaml.c.replace('by: human', 'by: agent');
+          const log = after?.['<tmp>/001/artifacts/runs/1.log'];
+          if (ev.test === 'TestStepPlanAndCommandLease/heavyFailure' && log?.c !== undefined) log.c = log.c.replace('failure', 'success');
           return ev;
         },
-        want: /write <tmp>\/001\/ws\/\.polyforge\.yaml: content/,
+        want: /write <tmp>\/001\/artifacts\/runs\/1\.log: content/,
       },
     ];
     for (const c of cases) {

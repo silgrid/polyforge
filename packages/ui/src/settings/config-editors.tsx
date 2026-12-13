@@ -16,9 +16,12 @@ const hostFields = {
 } satisfies { [K in keyof HostConfig]-?: [string, HostConfig[K] extends number | undefined ? 'number' :
   HostConfig[K] extends string[] | undefined ? 'list' : 'text'] };
 
-export function HostEditor({ snapshot, update }: { snapshot: Snapshot<HostConfig>; update?: Edit<HostConfig> }) {
+export function HostEditor({ snapshot, update, extraOnly }: {
+  snapshot: Snapshot<HostConfig>; update?: Edit<HostConfig>; extraOnly?: boolean;
+}) {
   return <section key={snapshot.cas} aria-label="主机配置">
     {(Object.keys(hostFields) as (keyof HostConfig)[]).map(key => {
+      if (extraOnly && ['max_jobs', 'max_tasks', 'heavy_slots', 'heavy_load_threshold', 'default_models', 'step_timeout', 'stall_window'].includes(key)) return null;
       const [label, kind] = hostFields[key];
       const value = snapshot.value[key];
       return <Field key={key} label={label} multiline={kind === 'list'} placeholder={kind === 'list' ? '每行一项' : '默认'}
@@ -29,7 +32,8 @@ export function HostEditor({ snapshot, update }: { snapshot: Snapshot<HostConfig
   </section>;
 }
 
-export function HubEditor({ snapshot, update, setServer, rotateKey }: {
+export function HubEditor({ snapshot, update, setServer, rotateKey, heartbeatOnly }: {
+  heartbeatOnly?: boolean;
   snapshot: Snapshot<HubSection | undefined>;
   update?: Edit<Pick<HubSection, 'max_jobs' | 'heartbeat_every'>>;
   setServer?: (server: string, version: Version) => Promise<unknown>;
@@ -39,6 +43,7 @@ export function HubEditor({ snapshot, update, setServer, rotateKey }: {
   const { value, cas } = snapshot;
   if (!value) return null;
   return <section key={cas} aria-label="AIHub 配置">
+    {!heartbeatOnly && <>
     {editing ? <>
       <Field label="AIHub 地址" autoFocus value={value.server} save={setServer && (async s => {
         await setServer(s.trim(), { cas });
@@ -54,6 +59,7 @@ export function HubEditor({ snapshot, update, setServer, rotateKey }: {
     })} />
     <Field label="并发上限" value={String(value.max_jobs ?? '')} placeholder="沿用主机上限"
       save={update && (s => update({ max_jobs: number(s) }, { cas }))} />
+    </>}
     <Field label="心跳间隔" value={value.heartbeat_every}
       save={update && (s => update({ heartbeat_every: s.trim() || null }, { cas }))} />
   </section>;

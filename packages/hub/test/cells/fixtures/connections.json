@@ -1,0 +1,512 @@
+{
+  "normalize_server": [
+    {
+      "raw": "http://Hub.example:8420/",
+      "go": {
+        "ok": true,
+        "value": "\"http://hub.example:8420\""
+      }
+    },
+    {
+      "raw": "http://hub.example",
+      "go": {
+        "ok": true,
+        "value": "\"http://hub.example:80\""
+      }
+    },
+    {
+      "raw": "https://hub.example/api/v1",
+      "go": {
+        "ok": true,
+        "value": "\"https://hub.example:443\""
+      }
+    },
+    {
+      "raw": "",
+      "go": {
+        "error": "\"server is empty\"",
+        "ok": false,
+        "types": []
+      }
+    },
+    {
+      "raw": " ",
+      "go": {
+        "error": "\"server is empty\"",
+        "ok": false,
+        "types": []
+      }
+    },
+    {
+      "raw": "hub.example",
+      "go": {
+        "error": "\"server \\\"hub.example\\\" is not an absolute http(s) URL\"",
+        "ok": false,
+        "types": []
+      }
+    },
+    {
+      "raw": "ftp://x",
+      "go": {
+        "error": "\"server \\\"ftp://x\\\" is not an http(s) URL\"",
+        "ok": false,
+        "types": []
+      }
+    },
+    {
+      "raw": "http://",
+      "go": {
+        "error": "\"server \\\"http://\\\" is not an absolute http(s) URL\"",
+        "ok": false,
+        "types": []
+      }
+    },
+    {
+      "raw": "http://:80",
+      "go": {
+        "ok": true,
+        "value": "\"http://:80\""
+      }
+    },
+    {
+      "raw": "HTTP://X",
+      "go": {
+        "ok": true,
+        "value": "\"http://x:80\""
+      }
+    },
+    {
+      "raw": "http://[::1]:80/",
+      "go": {
+        "ok": true,
+        "value": "\"http://::1:80\""
+      }
+    },
+    {
+      "raw": "http://[fe80::1%25en0]:1",
+      "go": {
+        "ok": true,
+        "value": "\"http://fe80::1%en0:1\""
+      }
+    },
+    {
+      "raw": "http://u:p@h:9",
+      "go": {
+        "ok": true,
+        "value": "\"http://h:9\""
+      }
+    },
+    {
+      "raw": "http://h:abc",
+      "go": {
+        "error": "\"server \\\"http://h:abc\\\" is not an absolute http(s) URL\"",
+        "ok": false,
+        "types": []
+      }
+    },
+    {
+      "raw": "http://h:",
+      "go": {
+        "ok": true,
+        "value": "\"http://h:80\""
+      }
+    },
+    {
+      "raw": "http://h:99999",
+      "go": {
+        "ok": true,
+        "value": "\"http://h:99999\""
+      }
+    },
+    {
+      "raw": "localhost:8420",
+      "go": {
+        "error": "\"server \\\"localhost:8420\\\" is not an absolute http(s) URL\"",
+        "ok": false,
+        "types": []
+      }
+    },
+    {
+      "raw": "http://h/%zz",
+      "go": {
+        "error": "\"server \\\"http://h/%zz\\\" is not an absolute http(s) URL\"",
+        "ok": false,
+        "types": []
+      }
+    },
+    {
+      "raw": "http://h%41:1",
+      "go": {
+        "error": "\"server \\\"http://h%41:1\\\" is not an absolute http(s) URL\"",
+        "ok": false,
+        "types": []
+      }
+    },
+    {
+      "raw": "http://ÉX",
+      "go": {
+        "ok": true,
+        "value": "\"http://éx:80\""
+      }
+    },
+    {
+      "raw": "\thttp://x\n",
+      "go": {
+        "ok": true,
+        "value": "\"http://x:80\""
+      }
+    },
+    {
+      "raw": "http://x y",
+      "go": {
+        "error": "\"server \\\"http://x y\\\" is not an absolute http(s) URL\"",
+        "ok": false,
+        "types": []
+      }
+    },
+    {
+      "raw": "mailto:a@b",
+      "go": {
+        "error": "\"server \\\"mailto:a@b\\\" is not an absolute http(s) URL\"",
+        "ok": false,
+        "types": []
+      }
+    },
+    {
+      "raw": "//h:1",
+      "go": {
+        "error": "\"server \\\"//h:1\\\" is not an absolute http(s) URL\"",
+        "ok": false,
+        "types": []
+      }
+    },
+    {
+      "raw": "http:///p",
+      "go": {
+        "error": "\"server \\\"http:///p\\\" is not an absolute http(s) URL\"",
+        "ok": false,
+        "types": []
+      }
+    },
+    {
+      "raw": "https://h:443",
+      "go": {
+        "ok": true,
+        "value": "\"https://h:443\""
+      }
+    },
+    {
+      "raw": "http://İ.com",
+      "go": {
+        "ok": true,
+        "value": "\"http://i.com:80\""
+      }
+    }
+  ],
+  "match_cwd": {
+    "index": [
+      {
+        "profile": "beta",
+        "workspace": "<root>/b2-ma-x",
+        "projects": [
+          "b1"
+        ]
+      },
+      {
+        "profile": "alpha",
+        "workspace": "<root>/b2-ml-x/l",
+        "projects": [
+          "a1",
+          "a2"
+        ]
+      },
+      {
+        "profile": "alpha",
+        "workspace": "<root>/b2-mb-x",
+        "projects": [
+          "a3"
+        ]
+      },
+      {
+        "profile": "default",
+        "workspace": "<root>/b2-ma-x/deep",
+        "projects": [
+          "d"
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "cwd": "<root>/b2-ma-x",
+        "project": "",
+        "go": {
+          "error": "\"the working directory <root>/b2-ma-x is a workspace of 2 Cells (Cell alpha maps project(s) a1, a2 in <root>/b2-ml-x/l; Cell beta maps project(s) b1 in <root>/b2-ma-x) and this command names no project, so the command's Cell is ambiguous and nothing was sent — name the project with --project <project> or the work item as <project>#<seq>, or name the Cell with --profile <name>\"",
+          "ok": false,
+          "types": [
+            "AmbiguousCwdError"
+          ]
+        }
+      },
+      {
+        "cwd": "<root>/b2-ma-x",
+        "project": "a2",
+        "go": {
+          "matched": true,
+          "ok": true,
+          "profile": "\"alpha\""
+        }
+      },
+      {
+        "cwd": "<root>/b2-ma-x",
+        "project": "b1",
+        "go": {
+          "matched": true,
+          "ok": true,
+          "profile": "\"beta\""
+        }
+      },
+      {
+        "cwd": "<root>/b2-ma-x",
+        "project": "a3",
+        "go": {
+          "matched": true,
+          "ok": true,
+          "profile": "\"alpha\""
+        }
+      },
+      {
+        "cwd": "<root>/b2-ma-x",
+        "project": "ghost",
+        "go": {
+          "error": "\"the working directory <root>/b2-ma-x is a workspace of 2 Cells (Cell alpha maps project(s) a1, a2 in <root>/b2-ml-x/l; Cell beta maps project(s) b1 in <root>/b2-ma-x) and project \\\"ghost\\\" picks none of them, so the command's Cell is ambiguous and nothing was sent — name the project with --project <project> or the work item as <project>#<seq>, or name the Cell with --profile <name>\"",
+          "ok": false,
+          "types": [
+            "AmbiguousCwdError"
+          ]
+        }
+      },
+      {
+        "cwd": "<root>/b2-ma-x/deep/er",
+        "project": "",
+        "go": {
+          "error": "\"the working directory <root>/b2-ma-x/deep/er is a workspace of 3 Cells (Cell alpha maps project(s) a1, a2 in <root>/b2-ml-x/l; Cell beta maps project(s) b1 in <root>/b2-ma-x; Cell default maps project(s) d in <root>/b2-ma-x/deep) and this command names no project, so the command's Cell is ambiguous and nothing was sent — name the project with --project <project> or the work item as <project>#<seq>, or name the Cell with --profile <name>\"",
+          "ok": false,
+          "types": [
+            "AmbiguousCwdError"
+          ]
+        }
+      },
+      {
+        "cwd": "<root>/b2-ma-x/deep",
+        "project": "d",
+        "go": {
+          "matched": true,
+          "ok": true,
+          "profile": "\"default\""
+        }
+      },
+      {
+        "cwd": "<root>/b2-mb-x",
+        "project": "",
+        "go": {
+          "matched": true,
+          "ok": true,
+          "profile": "\"alpha\""
+        }
+      },
+      {
+        "cwd": "<root>/b2-mx-x",
+        "project": "",
+        "go": {
+          "matched": false,
+          "ok": true,
+          "profile": "\"\""
+        }
+      },
+      {
+        "cwd": "",
+        "project": "",
+        "go": {
+          "matched": false,
+          "ok": true,
+          "profile": "\"\""
+        }
+      },
+      {
+        "cwd": "<root>/b2-ml-x/l/deep",
+        "project": "a1",
+        "go": {
+          "matched": true,
+          "ok": true,
+          "profile": "\"alpha\""
+        }
+      },
+      {
+        "cwd": "<root>",
+        "project": "",
+        "go": {
+          "matched": false,
+          "ok": true,
+          "profile": "\"\""
+        }
+      }
+    ]
+  },
+  "conflicts": [
+    {
+      "def": {
+        "profile": "default",
+        "server": "http://d:1",
+        "workspaces": [
+          {
+            "path": "<root>/b2-mb-x",
+            "projects": [
+              "w",
+              "q"
+            ]
+          }
+        ]
+      },
+      "named": [
+        {
+          "profile": "x",
+          "server": "http://S:1/",
+          "workspaces": [
+            {
+              "path": "<root>/b2-ma-x",
+              "projects": [
+                "p",
+                "q"
+              ]
+            }
+          ]
+        },
+        {
+          "profile": "y",
+          "server": "http://s:1",
+          "workspaces": [
+            {
+              "path": "<root>/b2-ml-x/l",
+              "projects": [
+                "q"
+              ]
+            }
+          ]
+        },
+        {
+          "profile": "z",
+          "server": "http://z:1",
+          "workspaces": [
+            {
+              "path": "<root>/b2-ma-x/deep",
+              "projects": [
+                "r"
+              ]
+            },
+            {
+              "path": "<root>/b2-mb-x",
+              "projects": []
+            }
+          ]
+        },
+        {
+          "profile": "w",
+          "server": "bad",
+          "workspaces": [
+            {
+              "path": "<root>/b2-mb-x",
+              "projects": [
+                "w"
+              ]
+            }
+          ]
+        },
+        {
+          "profile": "v",
+          "server": "",
+          "workspaces": []
+        }
+      ],
+      "go": {
+        "invalid": {
+          "\"w\"": "\"conflicts with the default Cell: workspace <root>/b2-mb-x maps project(s) w in both Cells (a directory's project names one Cell)\"",
+          "\"x\"": "\"conflicts with Cell y: same AIHub server http://s:1; conflicts with Cell z: workspace <root>/b2-ma-x overlaps <root>/b2-ma-x/deep\"",
+          "\"y\"": "\"conflicts with Cell x: same AIHub server http://s:1; conflicts with Cell z: workspace <root>/b2-ma-x overlaps <root>/b2-ma-x/deep\"",
+          "\"z\"": "\"conflicts with Cell x: workspace <root>/b2-ma-x overlaps <root>/b2-ma-x/deep; conflicts with Cell y: workspace <root>/b2-ma-x overlaps <root>/b2-ma-x/deep\""
+        },
+        "ok": true
+      }
+    },
+    {
+      "def": null,
+      "named": [
+        {
+          "profile": "v",
+          "server": "",
+          "workspaces": []
+        },
+        {
+          "profile": "w",
+          "server": "bad",
+          "workspaces": [
+            {
+              "path": "<root>/b2-mb-x",
+              "projects": [
+                "w"
+              ]
+            }
+          ]
+        },
+        {
+          "profile": "z",
+          "server": "http://z:1",
+          "workspaces": [
+            {
+              "path": "<root>/b2-ma-x/deep",
+              "projects": [
+                "r"
+              ]
+            },
+            {
+              "path": "<root>/b2-mb-x",
+              "projects": []
+            }
+          ]
+        },
+        {
+          "profile": "y",
+          "server": "http://s:1",
+          "workspaces": [
+            {
+              "path": "<root>/b2-ml-x/l",
+              "projects": [
+                "q"
+              ]
+            }
+          ]
+        },
+        {
+          "profile": "x",
+          "server": "http://S:1/",
+          "workspaces": [
+            {
+              "path": "<root>/b2-ma-x",
+              "projects": [
+                "p",
+                "q"
+              ]
+            }
+          ]
+        }
+      ],
+      "go": {
+        "invalid": {
+          "\"x\"": "\"conflicts with Cell y: same AIHub server http://s:1; conflicts with Cell z: workspace <root>/b2-ma-x overlaps <root>/b2-ma-x/deep\"",
+          "\"y\"": "\"conflicts with Cell x: same AIHub server http://s:1; conflicts with Cell z: workspace <root>/b2-ma-x overlaps <root>/b2-ma-x/deep\"",
+          "\"z\"": "\"conflicts with Cell x: workspace <root>/b2-ma-x overlaps <root>/b2-ma-x/deep; conflicts with Cell y: workspace <root>/b2-ma-x overlaps <root>/b2-ma-x/deep\""
+        },
+        "ok": true
+      }
+    }
+  ]
+}

@@ -29,10 +29,7 @@ func pf431Report(item1 string) string {
 func TestAnalysisWritesTheReportedFacts(t *testing.T) {
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
-	if err := os.WriteFile(filepath.Join(d.workspace, ".polyforge.yaml"),
-		[]byte("steps:\n  e2e:\n    task: { models: ["+w286AnalysisModel+"] }\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	setFixtureProject(t, d, taskModels(w286AnalysisModel))
 	plan := func(report string) {
 		t.Helper()
 		raw, err := json.Marshal(map[string]any{"analysis_write": []string{report}, "report": "analysis written"})

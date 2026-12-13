@@ -246,10 +246,4 @@ export const executionRoutes = [
     return { ...a, content: Buffer.from(a.content ?? []).toString('base64') };
   }),
   ticket(socket.getJobsTranscript, ({ c, services, query }, wi) => transcript(c.guard, services.sessions, wi, query)),
-  route(socket.postOpsPull, async ({ c, body }) => {
-    const rows = [...c.projects.rows.values()].filter(row => !body.project || row.pair.project === body.project);
-    if (body.project && !rows.length) throw bad(`this Cell maps no project ${JSON.stringify(body.project)}`);
-    await Promise.all(rows.map(row => row.driver.refresh()));
-    return { enqueued: [], held: c.held().map(run => run.wi) };
-  }),
 ];

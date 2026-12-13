@@ -7,10 +7,11 @@
 
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { configFile } from '@polyforge/settings';
 import { join } from 'node:path';
 import { seams } from '../../src/verbs/doctor/seams.ts';
-import { deadSocket, doctorJSON, fakeStation, find, runPf, Temps, writeLane, type DoctorDoc } from './helpers.ts';
+import { deadSocket, doctorJSON, fakeStation, find, runPf, Temps, twoHubs, writeLane, type DoctorDoc } from './helpers.ts';
 
 const t = new Temps();
 const saved = { ...seams };
@@ -40,16 +41,14 @@ function harnessFacts(stepAgent: string, claudeConfig: string, piCredential: str
   };
 }
 
-/** Go w85HostFixture: a Host (default) with Cells beta, gamma (execution disabled; both files keep a retired [model] source) and delta (invalid), one station answering per X-PF-Profile. */
+/** The station answers per X-PF-Profile, with execution disabled for gamma and no answer for delta. */
 async function w85Host() {
   const root = t.dir('c8-w85-');
   const xdg = join(root, 'xdg');
   const cfgDir = join(xdg, 'polyforge');
   const data = join(root, 'data');
   const [wsD, wsB, wsG] = ['wsd', 'wsb', 'wsg'].map((d) => join(root, d));
-  const gammaSource = join(root, 'gamma-src');
-  for (const d of [cfgDir, join(data, 'cells', 'default', 'step-agent'), wsD, wsB, wsG, gammaSource]) mkdirSync(d, { recursive: true });
-  writeFileSync(join(gammaSource, 'auth.json'), '{}');
+  for (const d of [cfgDir, join(data, 'cells', 'default', 'step-agent'), wsD, wsB, wsG]) mkdirSync(d, { recursive: true });
   const wf = join(root, 'lanes');
   writeLane(wf, 'develop', 'steps:\n  - { id: build }\n  - { id: review }\n  - { id: sync }\n  - { id: verification }\n  - { id: publish }\n  - { id: merge }\n');
   const bin = join(root, 'bin');
@@ -66,20 +65,38 @@ async function w85Host() {
   const bodies: Record<string, string> = {
     default: body('default', 'set', 'set', 'absent'),
     beta: body('beta', 'unset', 'unset', 'present'),
-    gamma: body('gamma', 'set', 'unset', 'absent', { execution_disabled: 'no workspace configured — add a [workspace."<path>"] mapping to this Cell\'s file and reload' }),
+    gamma: body('gamma', 'set', 'unset', 'absent', { execution_disabled: 'no workspace configured — add a project mapping and reload' }),
   };
   const st = await fakeStation(t, {
-    status: (profile) => bodies[profile === '' ? 'default' : profile],
-    hub: ({ path }) => {
+    status: (profile, harnesses) => profile === 'delta' && !harnesses ? '{"machine_id":"delta"}' : bodies[profile === '' ? 'default' : profile],
+    hub: ({ path, profile }) => {
+      if (profile === 'delta') return { status: 503, body: '{"code":"DAEMON-503","detail":"offline"}' };
       if (path === '/api/v1/projects' || path === '/api/v1/work-items') return { body: '{"items":[]}' };
       if (/\/ready-queue$/.test(path)) return { body: '{"project":"p","items":[],"running":[],"paused":[]}' };
       return { body: '{}' };
     },
   });
-  writeFileSync(join(cfgDir, 'cli.toml'), `server = "http://hub-d.invalid"\napi_key = "k"\ndaemon_socket = "${st.socket}"\n\n[workspace."${wsD}"]\nprojects = ["dproj"]\n`);
-  writeFileSync(join(cfgDir, 'cli-beta.toml'), `server = "http://hub-b.invalid"\napi_key = "kb"\n\n[model]\nsource = "shared-default"\n\n[workspace."${wsB}"]\nprojects = ["bproj"]\n`);
-  writeFileSync(join(cfgDir, 'cli-gamma.toml'), `server = "http://hub-g.invalid"\napi_key = "kg"\n\n[model]\nsource = "${gammaSource}"\n\n[workspace."${wsG}"]\nprojects = ["gproj"]\n`);
-  writeFileSync(join(cfgDir, 'cli-delta.toml'), 'server = \n');
+  writeFileSync(join(cfgDir, 'config.toml'), `[host]
+socket = "${st.socket}"
+[hub.default]
+server = "http://hub-d.invalid"
+api_key = "sk-SENTINEL-config"
+[hub.gamma]
+server = "http://hub-g.invalid"
+[hub.beta]
+server = "http://hub-b.invalid"
+[hub.delta]
+server = "http://hub-e.invalid"
+[workspace."${wsD}"]
+name = "wsd"
+project.dproj = { hub = "default" }
+[workspace."${wsB}"]
+name = "wsb"
+project.bproj = { hub = "beta" }
+[workspace."${wsG}"]
+name = "wsg"
+project.gproj = { hub = "gamma" }
+`);
   return { env: { XDG_CONFIG_HOME: xdg, POLYFORGE_DATA_DIR: data, HOME: join(root, 'home') }, cfgDir, station: st, operatorClaude };
 }
 
@@ -95,7 +112,9 @@ test('TestW85DoctorHarnessesCells', T, async () => {
   const { env, cfgDir, operatorClaude } = await w85Host();
   const r = await doctorJSON(env);
   for (const c of r.doc.checks) assert.ok(!(c.status === 'fail' && c.cell !== 'delta'), `an unexpected failing row: ${JSON.stringify(c)}`);
-  assert.equal(r.code, 1, 'the invalid Cell\'s config row');
+  assert.equal(r.code, 1, 'the unreachable hub');
+  assert.equal(find(r.doc, 'config', 'delta').status, 'pass');
+  assert.equal(find(r.doc, 'server reach', 'delta').status, 'fail');
   assert.deepEqual(Object.keys(r.doc.cells ?? {}), ['beta', 'default', 'delta', 'gamma'], 'a Go map: sorted keys');
   const defPi = harness(r.doc, 'default', 'pi');
   assert.equal(defPi.credential, 'set');
@@ -116,16 +135,14 @@ test('TestW85DoctorHarnessesCells', T, async () => {
       assert.ok(!('source' in facts) && !('source_kind' in facts), `${p}.${h}: ${JSON.stringify(facts)}`);
     }
   }
-  // a Cell file that still carries the retired [model] source loads, and its config row names the table to delete
-  for (const [p, line] of [['beta', 4], ['gamma', 4]] as const) {
+  for (const p of ['beta', 'gamma']) {
     const row = find(r.doc, 'config', p);
-    assert.equal(row.status, 'warn', JSON.stringify(row));
-    assert.equal(row.detail, `loaded from ${join(cfgDir, `cli-${p}.toml`)}; line ${line}: [model] source is retired and never read: every Cell uses the models and credentials set in Settings › Harness — delete the [model] table (\`pf config unset model.source\` removes its row)`);
+    assert.deepEqual(row, { status: 'pass', detail: `loaded from ${join(cfgDir, 'config.toml')}` });
   }
   assert.equal(find(r.doc, 'config', 'default').status, 'pass');
   assert.ok(String(obj(r.doc.cells?.gamma, 'gamma').execution_disabled).includes('no workspace configured'));
   const delta = obj(r.doc.cells?.delta, 'delta');
-  assert.equal(delta.harnesses, undefined, 'an invalid Cell answers no harness facts');
+  assert.equal(delta.harnesses, undefined, 'an unavailable hub answers no harness facts');
   assert.ok(typeof delta.probe_error === 'string' && delta.probe_error !== '');
   assert.ok(!r.stdout.includes('sk-SENTINEL'), 'the typed relay drops undeclared fields');
   // the typed relay re-encodes in the struct's field order (cli.HarnessStatus): bin, found, …, config_root, credential
@@ -166,22 +183,23 @@ async function dualCell() {
       return { body: '{}' };
     },
   });
-  const mem = (ws: string) => `\n[memory_policy."${ws}".default]\nrecord = ["r"]\n`;
-  writeFileSync(join(cfgDir, 'cli.toml'), `server = "http://hub-d.invalid"\napi_key = "k"\ndaemon_socket = "${st.socket}"\n\n[workspace."${wsD}"]\nprojects = ["dproj"]\n${mem(wsD)}`);
-  writeFileSync(join(cfgDir, 'cli-alpha.toml'), `server = "http://hub-a.invalid"\napi_key = "ka"\n\n[workspace."${wsA}"]\nprojects = ["aproj"]\n${mem(wsA)}`);
-  return { env: { XDG_CONFIG_HOME: join(root, 'xdg'), HOME: join(root, 'home'), POLYFORGE_DATA_DIR: join(root, 'data') }, cfgDir, st };
+  const path = join(cfgDir, 'config.toml');
+  writeFileSync(path, twoHubs(st.socket, wsD, wsA));
+  const file = configFile(path);
+  const removeAlpha = () => file.update({ hub: 'alpha' }, null, file.read({ hub: 'alpha' }));
+  return { env: { XDG_CONFIG_HOME: join(root, 'xdg'), HOME: join(root, 'home'), POLYFORGE_DATA_DIR: join(root, 'data') }, path, st, file, wsD, removeAlpha };
 }
 
 test('TestW20DoctorEveryCell', T, async () => {
   hostFacts();
-  const { env, cfgDir, st } = await dualCell();
+  const { env, path, st } = await dualCell();
   const r = await doctorJSON(env);
   assert.equal(r.code, 0, JSON.stringify(r.doc.checks.filter((c) => c.status === 'fail')));
   assert.equal(r.doc.ok, true);
   // the default Cell's full report first, then alpha's Cell-level rows (its config row first); never a default row after alpha's
   const firstAlpha = r.doc.checks.findIndex((c) => c.cell === 'alpha');
   assert.ok(firstAlpha > 0);
-  assert.deepEqual(r.doc.checks[firstAlpha], { name: 'config', status: 'pass', detail: 'loaded from ' + join(cfgDir, 'cli-alpha.toml'), cell: 'alpha' });
+  assert.deepEqual(r.doc.checks[firstAlpha], { name: 'config', status: 'pass', detail: 'loaded from ' + path, cell: 'alpha' });
   for (const c of r.doc.checks.slice(firstAlpha)) assert.equal(c.cell, 'alpha', JSON.stringify(c));
   const hostRows = ['pf build', 'null device', 'audit tools', 'git identity', 'daemon socket'];
   const alphaRows = r.doc.checks.slice(firstAlpha).map((c) => c.name);
@@ -192,8 +210,8 @@ test('TestW20DoctorEveryCell', T, async () => {
   // human: alpha's section under its header
   const h = await runPf(['doctor'], env);
   assert.equal(h.code, 0);
-  const header = '== Cell alpha: ' + join(cfgDir, 'cli-alpha.toml') + ' ==\n';
-  assert.ok(h.stdout.includes(header + 'pass   config  loaded from ' + join(cfgDir, 'cli-alpha.toml') + '\n'), h.stdout);
+  const header = '== Cell alpha: ' + path + ' ==\n';
+  assert.ok(h.stdout.includes(header + 'pass   config  loaded from ' + path + '\n'), h.stdout);
   assert.ok(!h.stdout.includes('== Cell default'), 'the default Cell carries no header');
   // per-Cell reads carry their profile
   const seen = st.seen;
@@ -206,14 +224,13 @@ test('TestW20DoctorEveryCell', T, async () => {
   const p = await runPf(['--profile', 'alpha', 'doctor'], env);
   assert.equal(p.code, 0);
   assert.equal(p.stdout.split(header).length, 2, 'the alpha section once');
-  assert.ok(p.stdout.includes('pass   config  loaded from ' + join(cfgDir, 'cli.toml')));
+  assert.ok(p.stdout.includes('pass   config  loaded from ' + path));
 });
 
 test('TestW20DoctorCellSocketFromEnv', T, async () => {
   hostFacts();
-  const { env, cfgDir, st } = await dualCell();
-  // the Host file names a dead socket; PF_DAEMON_SOCKET names the live one: every Cell's read dials the env's
-  writeFileSync(join(cfgDir, 'cli.toml'), `server = "http://hub-d.invalid"\napi_key = "k"\ndaemon_socket = "${deadSocket(t)}"\n`);
+  const { env, file, st } = await dualCell();
+  await file.update('host', { socket: deadSocket(t) }, file.read('host'));
   const r = await doctorJSON({ ...env, PF_DAEMON_SOCKET: st.socket });
   assert.equal(find(r.doc, 'aihub projects', 'alpha').status, 'pass');
   assert.ok(st.seen.some((s) => s.path.includes('aproj') && s.profile === 'alpha'));
@@ -221,8 +238,8 @@ test('TestW20DoctorCellSocketFromEnv', T, async () => {
 
 test('TestW20DoctorDefaultOnly', T, async () => {
   hostFacts();
-  const { env, cfgDir } = await dualCell();
-  rmSync(join(cfgDir, 'cli-alpha.toml'));
+  const { env, removeAlpha } = await dualCell();
+  await removeAlpha();
   const r = await doctorJSON(env);
   assert.equal(r.code, 0);
   // the row order of the default-only report: Go's ladder less the cut rows
@@ -238,8 +255,9 @@ test('TestW20DoctorDefaultOnly', T, async () => {
 test('TestW20DoctorMappingVerdict', T, async (tt) => {
   hostFacts();
   await tt.test('another Cell maps, the default Cell does not', async () => {
-    const { env, cfgDir, st } = await dualCell();
-    writeFileSync(join(cfgDir, 'cli.toml'), `server = "http://hub-d.invalid"\napi_key = "k"\ndaemon_socket = "${st.socket}"\n`);
+    const { env, file, wsD } = await dualCell();
+    const section = { workspace: wsD };
+    await file.update(section, { disabled: true }, file.read(section));
     const r = await doctorJSON(env);
     assert.equal(r.code, 0, JSON.stringify(r.doc.checks.filter((c) => c.status === 'fail')));
     assert.equal(r.doc.ok, true);
@@ -249,8 +267,8 @@ test('TestW20DoctorMappingVerdict', T, async (tt) => {
     assert.equal(find(r.doc, 'workspace mapping', 'alpha').status, 'pass');
   });
   await tt.test('default only', async () => {
-    const { env, cfgDir } = await dualCell();
-    rmSync(join(cfgDir, 'cli-alpha.toml'));
+    const { env, removeAlpha } = await dualCell();
+    await removeAlpha();
     const r = await doctorJSON(env);
     assert.equal(r.code, 0);
     assert.deepEqual(find(r.doc, 'workspace mapping'), { status: 'pass', detail: '1 workspace(s) mapping 1 project(s)' });

@@ -17,7 +17,9 @@ function fixture(t: TestContext) {
 test('claim recall is scoped by project, excludes ticket content and writes only excerpt fields and effective policy', async t => {
   const { item, dir, read } = fixture(t);
   const hit = { id: 'm', type: 'fact', title: 'read me', excerpt: 'excerpt' };
-  const prompt = await stepInjection({ dir, item, topK: 101, policy: { record: [] }, async recall(...args) {
+  const policy = { record: [] as string[] };
+  const prompt = await stepInjection({ dir, item, topK: 101, policy, async recall(...args) {
+    policy.record.push('later edit');
     assert.deepEqual(args, ['fix crash cli', 'demo', 50]);
     return [{ ...hit, extra: 'not exposed' }];
   } });

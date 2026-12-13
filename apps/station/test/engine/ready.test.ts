@@ -9,7 +9,7 @@ import { recordingHub } from '../../../../test/ts/hub.mts';
 
 test('ready filing uses the routed project, declared lanes and primary machine without exposing host status', async t => {
   const root = await mkdtemp(join(tmpdir(), 'ready-project-'));
-  const config = join(root, 'cli.toml');
+  const config = join(root, 'config.toml');
   const conf = join(root, '.repo', 'app', '.polyforge');
   await mkdir(conf, { recursive: true });
   let primary = 'm-here';
@@ -19,7 +19,7 @@ test('ready filing uses the routed project, declared lanes and primary machine w
     if (method === 'POST' && uri === '/api/v1/work-items') writes.push(JSON.parse(body.toString()));
     return { status: 200, body: '{}' };
   });
-  await writeFile(config, `[workspace."${root}"]\nprojects = ["demo", "other"]\n`, { mode: 0o600 });
+  await writeFile(config, `[hub.default]\nserver = "${hub.url}"\n[workspace."${root}"]\nname = "ws"\nproject.demo.hub = "default"\nproject.other.hub = "default"\n`, { mode: 0o600 });
   const launch = parseEngineArgs(['--config', config, '--server', hub.url, '--api-key', 'fixture', '--socket', join(root, 'station.sock'),
     '--machine-id', 'm-here', '--data-dir', join(root, 'data'), '--workflows-dir', join(import.meta.dirname, '../../../../workflows'), '--heartbeat-every', '0']);
   const engine = await createEngine(launch, { cwd: root, home: root, env: { HOME: root, PATH: process.env.PATH }, log() {} });

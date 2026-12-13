@@ -31,8 +31,9 @@ async function world(): Promise<World> {
   const workspace = join(dir, 'ws');
   await mkdir(home, { recursive: true });
   await mkdir(workspace, { recursive: true });
-  const config = join(dir, 'cli.toml');
-  await writeFile(config, `[workspace."${workspace}"]\nprojects = ["p"]\n`, { mode: 0o600 });
+  const config = join(home, '.config', 'polyforge', 'config.toml');
+  await mkdir(join(home, '.config', 'polyforge'), { recursive: true });
+  await writeFile(config, `[hub.default]\nserver = "http://127.0.0.1:9"\n[workspace."${workspace}"]\nname = "ws"\nproject.p.hub = "default"\n`, { mode: 0o600 });
   return {
     dir,
     sock: join(dir, 'd.sock'),
@@ -106,7 +107,7 @@ test('a station answers GET /status on its socket, and SIGTERM ends it 0', T, as
     assert.equal(doc.shutting_down, false);
     assert.deepEqual(doc.workspaces, [w.workspace]);
     assert.deepEqual(doc.jobs, []);
-    // no max_concurrent_jobs anywhere: the cap is the host's resource default (the station is this same host)
+    // The fixture and station see the same host resources.
     assert.equal(doc.queue.max_concurrent, defaultMaxConcurrentJobs());
     assert.equal(doc.queue.max_configured, defaultMaxConcurrentJobs());
     assert.equal(doc.workflows_dir, WORKFLOWS);
@@ -115,6 +116,34 @@ test('a station answers GET /status on its socket, and SIGTERM ends it 0', T, as
     assert.equal((await stat(w.sock)).isSocket(), true);
     assert.equal(await stop(r), 0, r.stderr());
     await assert.rejects(stat(w.sock), 'the socket is gone after the shutdown');
+  } finally {
+    await stop(r);
+    await rm(w.dir, { recursive: true, force: true });
+  }
+});
+
+test('the default config supplies host limits and project automation; explicit launch bounds win', T, async () => {
+  const w = await world();
+  const original = await readFile(w.config, 'utf8');
+  await writeFile(w.config, `[host]
+max_jobs = 7
+max_tasks = 4
+step_timeout = "45m"
+stall_window = "8m"
+${original}project.p.butler.auto_start = true
+`);
+  const args = flags(w);
+  args.splice(args.indexOf('--config'), 2);
+  const r = station(w, [...args, '--step-timeout', '10m']);
+  try {
+    const res = await waitStatus(r, w.sock);
+    assert.equal(res.status, 200, res.body);
+    const doc = JSON.parse(res.body);
+    assert.equal(doc.queue.max_concurrent, 7);
+    assert.equal(doc.tasks.limit, 4);
+    assert.equal(doc.auto, true);
+    assert.equal(doc.supervision.step_timeout, '10m0s');
+    assert.equal(doc.supervision.stall_window, '8m0s');
   } finally {
     await stop(r);
     await rm(w.dir, { recursive: true, force: true });

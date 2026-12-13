@@ -47,8 +47,8 @@ async function freePort(): Promise<number> {
 
 test('the engine retries after 30 s, doubling to 5 min; the page sentence names no Cell', () => {
   assert.deepEqual([1, 2, 3, 4, 5, 6, 9].map(engineRetryMs), [30_000, 60_000, 120_000, 240_000, 300_000, 300_000, 300_000]);
-  const said = engineDownText('default Cell (/h/cli.toml): workspace /w/demo: stat /w/demo: no such file or directory (config /h/cli.toml)');
-  assert.equal(said, '执行引擎未运行：default AIHub (/h/cli.toml): workspace /w/demo: stat /w/demo: no such file or directory (config /h/cli.toml)。修正配置后会自动恢复。');
+  const said = engineDownText('default Cell (/h/config.toml): workspace /w/demo: stat /w/demo: no such file or directory (config /h/config.toml)');
+  assert.equal(said, '执行引擎未运行：default AIHub (/h/config.toml): workspace /w/demo: stat /w/demo: no such file or directory (config /h/config.toml)。修正配置后会自动恢复。');
   assert.doesNotMatch(said, banned);
   assert.equal(engineDownText('starting'), '执行引擎正在启动，请稍后再试。');
 });
@@ -65,10 +65,9 @@ test('an engine refused by a gone workspace: pages up, Settings says why and unb
   const state = join(dir, 'state');
   const sock = join(dir, 'station.sock');
   for (const path of [configDir, root, state]) await mkdir(path, { recursive: true });
-  const config = join(configDir, 'cli.toml');
+  const config = join(configDir, 'config.toml');
   // The registered workspace demo, mapped in the default AIHub, its folder deleted by hand.
-  await writeFile(config, `server = "http://127.0.0.1:9"\napi_key = "k-f2"\nuser_id = "usr_owner"\n\n[workspace."${gone}"]\nprojects = ["demo"]\n`, { mode: 0o600 });
-  await writeFile(join(state, 'workspaces.json'), JSON.stringify({ version: 1, workspaces: [{ path: gone, name: 'demo', addedAt: '2026-12-04T00:00:00.000Z' }] }));
+  await writeFile(config, `[hub.default]\nserver = "http://127.0.0.1:9"\napi_key = "k-f2"\nuser_id = "usr_owner"\n\n[workspace."${gone}"]\nname = "demo"\n[workspace."${gone}".project.demo]\nhub = "default"\n`, { mode: 0o600 });
   const port = await freePort();
   const origin = `http://127.0.0.1:${port}`;
   const env = {
@@ -116,7 +115,7 @@ test('an engine refused by a gone workspace: pages up, Settings says why and unb
   const bind = await fetch(`${origin}/api/workspaces/binding`, { method: 'PUT', headers: { cookie, origin, 'content-type': 'application/json' },
     body: JSON.stringify({ path: gone, profile: 'default', projects: [], expectHash: hash }) });
   assert.equal(bind.status, 200, await bind.clone().text());
-  assert.doesNotMatch(await readFile(config, 'utf8'), /\[workspace\./);
+  assert.doesNotMatch(await readFile(config, 'utf8'), /project\.demo|hub = /);
 
   // The engine starts again right after that write: its socket answers, Settings has nothing to say.
   let status: { status: number; body: string } | undefined;

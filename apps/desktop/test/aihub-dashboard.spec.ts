@@ -8,7 +8,7 @@ import type { DashRequest, DashState } from './aihub-dashboard-fixture.ts';
 
 const forbiddenWords = ['工作站', '客户端', '宿主机', 'Cell'];
 const settingsCell = (id: string, server: string) => ({ id, name: id, state: 'serving', server, limit: 0, effectiveLimit: 8,
-  stepTimeout: null, stallWindow: null, workspaces: [] });
+  workspaces: [] });
 const settingsRead = { cells: [settingsCell('default', 'https://hub.example.test/'), settingsCell('team', 'https://team.example.test/')],
   canAddCells: true, canWriteCells: true };
 const cells = [{ profile: 'default', state: 'serving', configHash: 'sha-1' }, { profile: 'team', state: 'serving', configHash: 'sha-2' }];

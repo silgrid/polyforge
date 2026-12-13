@@ -51,8 +51,8 @@ test('the station starts its engine in process: the socket answers, the pages re
   const data = join(dir, 'data');
   const sock = join(dir, 'station.sock');
   for (const path of [configDir, workspace, join(dir, 'state')]) await mkdir(path, { recursive: true });
-  const config = join(configDir, 'cli.toml');
-  await writeFile(config, `user_id = "usr_owner"\n\n[step_tiers]\ndefault = ["pi:fixture/strong"]\n`, { mode: 0o600 });
+  const config = join(configDir, 'config.toml');
+  await writeFile(config, `[hub.default]\nserver = "http://127.0.0.1:9"\nuser_id = "usr_owner"\n\n[host]\ndefault_models = ["pi:fixture/strong"]\n`, { mode: 0o600 });
   const port = await freePort();
   const origin = `http://127.0.0.1:${port}`;
   const env = {

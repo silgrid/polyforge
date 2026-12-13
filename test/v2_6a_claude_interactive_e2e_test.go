@@ -41,7 +41,7 @@ func checkClaudeTeardown(t *testing.T, capDir string, spawns []map[string]any) {
 
 func TestClaudeInteractiveDispatchEndsByTheDaemon(t *testing.T) {
 	inst := newV1Install(t)
-	d, _ := boundaryStation(t, inst, w159Yaml)
+	d, _ := boundaryStation(t, inst, w159Project)
 	wi := inst.newWI(t, "interactive dispatch", envelopeMicro(), nil)
 	capDir := boundarySubmit(t, d, wi)
 	boundaryDone(t, d, wi, capDir)
@@ -64,7 +64,7 @@ func TestClaudeInteractiveDispatchEndsByTheDaemon(t *testing.T) {
 
 func TestClaudeKill9MidTurnStaysExitOther(t *testing.T) {
 	inst := newV1Install(t)
-	d, ccDir := boundaryStation(t, inst, w159Yaml)
+	d, ccDir := boundaryStation(t, inst, w159Project)
 	wi := inst.newWI(t, "kill -9 mid-turn", []map[string]any{
 		{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 4000},
 		{"do": "envelope", "id": "fix", "outcome": "completed"},
@@ -108,7 +108,7 @@ func TestClaudeKill9MidTurnStaysExitOther(t *testing.T) {
 
 func TestClaudeRefusedEnvelopesTearEveryProcessDown(t *testing.T) {
 	inst := newV1Install(t)
-	d, _ := boundaryStation(t, inst, w159Yaml)
+	d, _ := boundaryStation(t, inst, w159Project)
 	malformed := map[string]any{"do": "envelope", "id": "fix", "outcome": "needs_input", "question_id": "",
 		"question": "the malformed ask (must be refused)"}
 	wi := inst.newWI(t, "refused hand-offs", []map[string]any{malformed, malformed, malformed,

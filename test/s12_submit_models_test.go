@@ -13,7 +13,9 @@ import (
 func TestManualModelsBeatYamlAndAdvanceOnModelFailure(t *testing.T) {
 	inst := newV1Install(t)
 	d := newSessionDaemon(t, inst)
-	w079Yaml(t, d.workspace, "steps:\n  e2e:\n    default: { models: [pi:fixture/s12-yaml-def] }\n    fix: { models: [pi:fixture/s12-yaml-code] }\n")
+	project := stepModels("fix", "pi:fixture/s12-yaml-code")
+	project["models"] = []string{"pi:fixture/s12-yaml-def"}
+	setFixtureProject(t, d, project)
 
 	wi := w113NewWI(t, inst, "e2e", "s12 manual models",
 		[]map[string]any{
@@ -73,7 +75,7 @@ func TestManualModelsBadInputRefused(t *testing.T) {
 func TestManualModelsSurviveDaemonRestart(t *testing.T) {
 	inst := newV1Install(t)
 	d := newSessionDaemon(t, inst)
-	w079Yaml(t, d.workspace, "steps:\n  e2e:\n    fix: { models: [pi:fixture/s12-y1, pi:fixture/s12-y2] }\n")
+	setFixtureProject(t, d, stepModels("fix", "pi:fixture/s12-y1", "pi:fixture/s12-y2"))
 	wi := w113NewWI(t, inst, "e2e", "s12 restart keeps manual models",
 		[]map[string]any{
 			{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 8000},
@@ -85,7 +87,7 @@ func TestManualModelsSurviveDaemonRestart(t *testing.T) {
 	waitModelRun(t, capDir, "active", "fix", 90*time.Second)
 	time.Sleep(2 * time.Second)
 	d.crash()
-	w079Yaml(t, d.workspace, "steps:\n  e2e:\n    fix: { models: [pi:fixture/s12-n1] }\n")
+	setFixtureProject(t, d, stepModels("fix", "pi:fixture/s12-n1"))
 	d2 := restartSameDaemon(t, d, "daemon2.log")
 	waitModelRun(t, capDir, "done", "", 300*time.Second)
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)

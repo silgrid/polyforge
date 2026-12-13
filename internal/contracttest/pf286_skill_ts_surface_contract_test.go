@@ -1,24 +1,12 @@
 // carries: skills/polyforge/SKILL.md, skills/polyforge/verbs/*.md, skills/output-format/SKILL.md, skills/lane-authoring/SKILL.md
 //
-// polyforge#286 dev.29 H2: the routing skill teaches only the TS pf's
-// surface. The TS rewrite deletes verbs and flags (cut-list D1–D10, O1–O6,
-// owner 12-03; O-a, owner 12-04): `pf daemon` (ensure included),
-// `pf supervise`, `pf components`, `pf migrate`, `pf cell`, `pf profile`,
-// `config migrate/reload/workspace`, `ops role/shutdown/models/unclassified`,
-// `task spawn`, `watch decisions/dismiss/--demand`, `msg analyze/prompt` and
-// the doctor's retired rows' flags. `pf cell list` stays read-only (#286
-// release), but the skill names no `pf cell` at all: Cells are the host
-// page's. The station is kept up by the
-// host's service manager, so no session adapter starts anything. This guard
-// fails on any skill text that still teaches a deleted verb, sub-action or
-// flag, on any skill file the cut removed, and on a routing table that lost
-// the replacement paths (the pending view = `ops status` + `watch --once`,
-// errands = the session's own sub-agents, Cells and keys = the host page).
+// Skills must teach the replacement paths, not just drop the retired commands.
 
 package test
 
 import (
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -32,30 +20,25 @@ import (
 var pf286TSVerbs = map[string]bool{
 	"file": true, "queue": true, "cancel": true, "recall": true, "remember": true, "memory": true,
 	"submit": true, "answer": true, "pause": true, "resume": true, "wrap": true, "override": true,
-	"params": true, "ops": true, "watch": true, "task": true, "step": true, "msg": true,
-	"whoami": true, "users": true, "api-keys": true, "machines": true, "projects": true, "backup": true,
-	"doctor": true, "version": true, "init": true, "config": true, "workflows": true, "aihub": true,
-	"cell": true, "help": true, "run": true,
-	// dev.31 FLEET: the read-only fleet view
-	"fleet":    true,
-	"feedback": true,
+	"ops": true, "watch": true, "task": true, "step": true, "msg": true, "run": true,
+	"doctor": true, "version": true, "workflows": true, "aihub": true,
+	"help": true, "fleet": true, "feedback": true,
 }
 
-// pf286TSActions are the sub-actions of the verbs the cut trimmed, as the TS
-// verbs accept them: ops (C5-1, R3 keeps max), task (C5-2), msg (C3-4),
-// config (A-C4-5), cell (A-C4-6: the read-only list only); fleet (dev.31 FLEET:
-// live and alerts — usage, dispatches and the operations are v0.4's).
 var pf286TSActions = map[string]map[string]bool{
 	"run": {
 		"start": true, "step": true, "show": true, "evidence": true, "check": true, "decide": true,
 		"sync": true, "publish": true, "merge": true, "wrap": true, "stop": true,
 		"landings": true, "known-red": true, "release-object": true,
 	},
-	"ops":      {"status": true, "pull": true, "max": true, "drain": true, "end-session": true, "envs": true},
-	"task":     {"list": true, "show": true, "cancel": true, "analysis-write": true, "queue": true},
-	"msg":      {"send": true, "list": true, "members": true, "group": true, "ack": true, "show": true, "contacts": true},
-	"config":   {"get": true, "set": true, "unset": true, "list": true, "validate": true},
-	"cell":     {"list": true},
+	"ops":       {"end-session": true, "envs": true},
+	"task":      {"list": true, "show": true, "cancel": true, "analysis-write": true, "queue": true},
+	"msg":       {"send": true, "inbox": true, "list": true, "members": true, "group": true, "ack": true, "show": true, "contacts": true},
+	"workflows": {"list": true, "show": true, "validate": true},
+	"step": {
+		"run": true, "plan": true, "handoff": true, "recall": true, "memory": true, "remember": true,
+		"hub": true, "env": true, "note": true, "followup": true,
+	},
 	"fleet":    {"live": true, "alerts": true},
 	"feedback": {"preview": true, "issue": true},
 }
@@ -74,6 +57,7 @@ var pf286Retired = []string{
 // pf286Removed are the skill files the cut deletes (cut-list §1.5; O-a).
 var pf286Removed = []string{
 	"skills/polyforge/verbs/cell.md",
+	"skills/polyforge/verbs/init.md",
 	"skills/polyforge/verbs/migrate.md",
 	"skills/polyforge/verbs/supervise.md",
 	"skills/polyforge/verbs/components.md",
@@ -111,6 +95,9 @@ func TestSkillTeachesNoRetiredVerb(t *testing.T) {
 	for _, rel := range pf286SkillFiles(t) {
 		flat := w68Flat(t, rel)
 		lower := strings.ToLower(flat)
+		if bad := retiredCommands.FindString(lower); bad != "" {
+			t.Errorf("%s still teaches %q", rel, bad)
+		}
 		for _, bad := range pf286Retired {
 			if strings.Contains(lower, strings.ToLower(bad)) {
 				t.Errorf("%s still teaches %q, which the TS pf deleted", rel, bad)
@@ -131,6 +118,18 @@ var pf286CodeSpan = regexp.MustCompile("(?s)```.*?```|`[^`\n]+`")
 // flags before the verb (a value flag with its value), the verb, and the
 // word after it.
 var pf286Invocation = regexp.MustCompile(`(?:^|[\s;&|(` + "`" + `])pf((?:\s+--(?:json|version)|\s+--(?:config|socket|user|profile)(?:=|\s+)\S+)*)\s+([a-z][a-z-]*)(?:\s+([a-z][a-z-]*))?`)
+
+func TestSkillVerbListMatchesCommandTable(t *testing.T) {
+	verbs, _, _, _ := docDriftSets(t)
+	if !maps.Equal(pf286TSVerbs, verbs) {
+		t.Errorf("skill verbs %v, command table plus help %v", pf286TSVerbs, verbs)
+	}
+	for verb := range pf286TSActions {
+		if !verbs[verb] {
+			t.Errorf("skill actions still listed for missing verb %q", verb)
+		}
+	}
+}
 
 func TestSkillCommandsAreTSVerbs(t *testing.T) {
 	for _, rel := range pf286SkillFiles(t) {
@@ -167,7 +166,7 @@ func TestSkillRoutesTheReplacementPaths(t *testing.T) {
 	skill := w68Flat(t, "skills/polyforge/SKILL.md")
 	for _, want := range []string{
 		// the pending view (D1): no feed, a status read then a snapshot per work item
-		"| what needs me / anything waiting on me / 有什么要我处理的 / 有哪些在等我 | `verbs/watch.md` (`pf ops status`, then `pf watch <wi> --once` for each work item it shows waiting) |",
+		"| what needs me / anything waiting on me / 有什么要我处理的 / 有哪些在等我 | `verbs/watch.md` (`pf watch --host`, then `pf watch <wi> --once` for each work item it shows waiting) |",
 		// errands (D10, O4): the session's own sub-agent, never a pf task
 		"a read-only errand runs in the session's own sub-agent",
 		// Cells and keys (O1, O-a): the host page, never the CLI or the agent

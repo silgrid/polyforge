@@ -25,13 +25,15 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
   const state = join(root, 'state'), factory = join(root, 'factory');
   mkdirSync(join(factory, '_butler'), { recursive: true });
   writeFileSync(join(factory, '_butler', 'handbook.md'), '# 通用手册\n通用规矩正文\n');
+  let config = '';
   for (const [name, port, projects] of [['default', 9, ['alpha', 'beta']], ['second', 8, ['alpha']]] as const) {
     const workspace = join(root, name);
     mkdirSync(workspace);
-    writeFileSync(join(root, name === 'default' ? 'cli.toml' : 'cli-second.toml'),
-      `server = "http://127.0.0.1:${port}"\napi_key = "fixture-${name}"\n[workspace."${workspace}"]\nprojects = ${JSON.stringify(projects)}\n`, { mode: 0o600 });
+    config += `[hub.${name}]\nserver = "http://127.0.0.1:${port}"\napi_key = "fixture-${name}"\n[workspace."${workspace}"]\nname = "${name}"\n`;
+    for (const project of projects) config += `project.${project}.hub = "${name}"\n`;
   }
-  const launch = parseEngineArgs(['--config', join(root, 'cli.toml'), '--workflows-dir', factory, '--socket', join(root, 'station.sock'),
+  writeFileSync(join(root, 'config.toml'), config, { mode: 0o600 });
+  const launch = parseEngineArgs(['--config', join(root, 'config.toml'), '--workflows-dir', factory, '--socket', join(root, 'station.sock'),
     '--data-dir', join(root, 'data'), '--machine-id', 'fixture', '--heartbeat-every', '0']);
   const logs: string[] = [];
   const create = () => production(readConfig({ PF_STATION_PASSWORD: 'fixture', PF_STATION_ORIGIN: 'https://host.test',

@@ -4,8 +4,7 @@
 // hands in CellLifecycle for the runtime add/repair the lifecycle routes do.
 
 import { join } from 'node:path';
-import { DefaultProfile, hubFileName, conflicts, unknownProfileDetail } from '@polyforge/settings';
-import { mappedWorkspaces, type HubConfig, type Plan } from '../../../settings/src/index.ts';
+import { DefaultProfile, conflicts, unknownProfileDetail, mappedWorkspaces, type RuntimeConfig, type Plan } from '@polyforge/settings';
 import { diagnosticString } from '@polyforge/kernel';
 
 export const compareNames = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b));
@@ -33,7 +32,7 @@ export interface HubEntry {
 /** The runtime half of a Cell's add or repair (E6: Go h.assembleNamed's New, h.startCell, d.Shutdown). */
 export interface HubLifecycle {
   /** Go h.build + New for a named Cell valid on its own: rejects with the load failure (its message is the reason) */
-  assemble(c: HubConfig): Promise<Hub>;
+  assemble(c: { profile: string; file: RuntimeConfig }): Promise<Hub>;
   /** Go h.startCell: runs the Cell and waits for its serving point; rejects when it ended first or exceeded its bound */
   start(hub: Hub): Promise<void>;
   /** Go d.Shutdown(cause) and the wait for its Run to return */
@@ -42,7 +41,7 @@ export interface HubLifecycle {
 
 /** The registry's construction. */
 export interface HubRegistryOptions {
-  /** Go h.cfg.Set.HostPath: the Host file (cli.toml) */
+  /** All profiles share the host's config.toml. */
   hostPath: string;
   /** Go h.cfg.Set.Dir: the configuration directory */
   configDir: string;
@@ -116,11 +115,6 @@ export class HubRegistry implements HubResolver {
   /** Go machineIDs: every serving Cell's machine id. */
   machineIDs(): string[] {
     return this.serving().map((c) => this.coreOf(c).machineID);
-  }
-
-  /** Go cellPath: the file a profile's keys live in. */
-  hubPath(profile: string): string {
-    return join(this.configDir, hubFileName(profile));
   }
 
   /** Go cellDataDir: a Cell's state directory. */

@@ -23,7 +23,7 @@ const refusal = (mine: string) =>
 
 test('queue --mine --json: each value goes to AIHub as ?mine= (--readable and --project), the echoed page as the server sent it', T, async () => {
   for (const mine of ['any', 'reported', 'assigned', 'ran']) {
-    const sc = scratch();
+    const sc = await scratch();
     const readable = `/aihub/api/v1/work-items/summary?mine=${mine}&status=ready`;
     const project = `/aihub/api/v1/work-items?bundle=develop&mine=${mine}&project=polyforge`;
     const st = await startStation(sc.dir, {
@@ -44,7 +44,7 @@ test('queue --mine --json: each value goes to AIHub as ?mine= (--readable and --
 });
 
 test('queue --mine: the human table of the merged mapping, every mapped project\'s query carrying it', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
     'GET /aihub/api/v1/work-items?mine=assigned&project=polyforge': { status: 200, body: pageOf('assigned') },
@@ -64,7 +64,7 @@ test('queue --mine: the human table of the merged mapping, every mapped project\
 });
 
 test('queue --mine: an AIHub whose answer does not echo it (it predates the filter) is refused, exit 1, nothing shown', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
     'GET /aihub/api/v1/work-items?mine=any': { status: 200, body: pageOf(null) },
@@ -82,7 +82,7 @@ test('queue --mine: an AIHub whose answer does not echo it (it predates the filt
 });
 
 test('queue --mine: a value outside the four, an empty one or --ready is refused before anything is sent; no value is a flag error', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await startStation(sc.dir, { 'GET /profiles': noIndex });
   try {
     const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };

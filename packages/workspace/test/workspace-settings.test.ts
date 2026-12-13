@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { configFile, ConfigConflict } from '@polyforge/settings';
-import { workspaces } from '../src/index.ts';
+import { workspaces, freezeSettings } from '../src/index.ts';
 
 const root = '/demo';
 async function fixture(t: TestContext) {
@@ -68,4 +68,24 @@ test('step and task selection respect project then host defaults without mixing 
   await service.updateProject(root, 'lib', { task: null }, c);
   assert.deepEqual(service.taskModels(root, 'lib'), ['pi:project']);
   assert.equal(service.read(root).value?.project?.lib.butler?.auto_start, true);
+});
+
+test('project edits cannot rebind the hub or mutate a previous claim; disabled projects do not dispatch', async t => {
+  const service = await fixture(t);
+  const first = await service.add(root, 'Demo');
+  const mapped = await service.mapProject(root, 'lib', 'first', first);
+  await assert.rejects(service.updateProject(root, 'lib', { hub: 'other', models: [] } as never, mapped));
+  const saved = await service.updateProject(root, 'lib', { models: ['pi:a'], step: { build: { params: { count: '2' } } },
+    butler: { auto_start: true, file: [{ lane: 'integrate', goal: 'land', count: ['count'], min: 3, every_minutes: 60 }] } }, mapped);
+  const project = service.project(root, 'lib')!;
+  assert.equal(project.hub, 'first');
+  assert.equal(project.butler?.file?.[0].min, 3);
+  const frozen = freezeSettings(project);
+  const updated = await service.updateProject(root, 'lib', { models: ['pi:b'], step: null }, saved);
+  assert.deepEqual(frozen, { models: ['pi:a'], step: { build: { params: { count: '2' } } } });
+  assert.deepEqual(freezeSettings(service.project(root, 'lib')!), { models: ['pi:b'] });
+  await service.setDisabled(root, true, updated);
+  assert.equal(service.project(root, 'lib'), undefined);
+  assert.throws(() => service.taskModels(root, 'lib'));
+  assert.throws(() => service.stepSettings(root, 'lib', 'build'));
 });

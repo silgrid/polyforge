@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { Plan } from '../../../settings/src/index.ts';
+import { Plan, configFile } from '@polyforge/settings';
 import { asPfError } from '@polyforge/kernel';
 import { Router } from '@polyforge/identity';
 import { answerJSON, type Identity } from '@polyforge/contract/host';
@@ -26,7 +26,7 @@ import {
   removeLocked,
 } from '../../src/cells/index.ts';
 import { configOf, testHubContext, testHost } from './harness.ts';
-import { diskLoadFile } from './helpers-a.ts';
+
 
 const T = { timeout: 20_000 };
 const dec = (b: Uint8Array) => Buffer.from(b).toString('utf8');
@@ -34,15 +34,15 @@ const user = (profile = ''): Identity => ({ kind: 'user', profile });
 
 /** Go newTestHost(default m-def, alpha m-alpha): the default Cell and a serving alpha (server http://hub-alpha:1, key k-alpha, mapping ws-alpha â†’ proj). */
 function hostWithAlpha(t: Parameters<typeof testHost>[0]) {
-  const h = testHost(t, 'server = "http://hub-default:1"\napi_key = "k-default"\n');
+  const h = testHost(t, '[hub.default]\nserver = "http://hub-default:1"\napi_key = "k-default"\n');
   const defWS = join(h.dir, 'ws-default');
   mkdirSync(defWS, { recursive: true });
   h.def.core.ports.live.setMapping(Plan.build([{ workspace: defWS, projects: ['proj'] }]));
   const ws = join(h.dir, 'ws-alpha');
   mkdirSync(ws, { recursive: true });
-  const alphaPath = h.reg.hubPath('alpha');
-  const toml = `server = "http://hub-alpha:1"\napi_key = "k-alpha"\n\n[workspace."${ws}"]\nprojects = ["proj"]\n`;
-  h.writeHub('alpha', toml);
+  const alphaPath = h.hostPath;
+  const toml = `server = "http://hub-alpha:1"\napi_key = "k-alpha"\n\n[workspace."${ws}"]\nname = "alpha"\nproject.proj.hub = "alpha"\n`;
+  const file = h.writeHub('alpha', toml);
   const alpha = testHubContext({
     profile: 'alpha',
     dataDir: h.reg.hubDataDir('alpha'),
@@ -50,9 +50,9 @@ function hostWithAlpha(t: Parameters<typeof testHost>[0]) {
     server: 'http://hub-alpha:1',
     apiKey: 'k-alpha',
     machineID: 'm-alpha',
-    file: configOf(toml, alphaPath),
+    file,
   });
-  alpha.rt.file = diskLoadFile(h.hostPath, 'alpha', alphaPath); // Go cells.go:251 cfg.LoadFile
+  alpha.rt.file = () => configFile(h.hostPath).runtime();
   h.reg.install({ profile: 'alpha', file: alphaPath, hub: alpha.hubRef, invalid: '', removed: false });
   return { ...h, alpha, alphaPath, ws, defWS };
 }
@@ -68,6 +68,28 @@ async function refused(p: Promise<unknown>): Promise<{ code: string; detail: str
   }
   assert.fail('expected a refusal');
 }
+
+test('a shared file adds, removes and restores only the selected connection', T, async t => {
+  const h = testHost(t);
+  const file = configFile(h.hostPath);
+  const section = { hub: 'extra' };
+  const value = { server: 'http://extra.test:8420', api_key: 'test-key', machine_id: 'm-extra' };
+  const saved = await file.update(section, value, file.read(section));
+  await applyProfile(h.reg, 'extra');
+  const first = h.reg.resolve('extra');
+  const rows = profilesResponse(h.reg).profiles!;
+  assert.deepEqual(rows.map(row => [row.profile, row.file]), [['default', h.hostPath], ['extra', h.hostPath]]);
+  assert.ok(!JSON.stringify(rows).includes(value.api_key));
+  const removed = await file.update(section, null, saved);
+  await applyProfile(h.reg, 'extra');
+  assert.throws(() => h.reg.resolve('extra'), /removed/);
+  assert.equal(h.reg.resolve('default'), h.def.hubRef);
+  await file.update(section, value, removed);
+  await applyProfile(h.reg, 'extra');
+  assert.notEqual(h.reg.resolve('extra'), first);
+  assert.deepEqual(h.lifecycle.started, ['extra', 'extra']);
+  assert.deepEqual(h.lifecycle.stopped, ['extra: Cell removed']);
+});
 
 // Go lifecycle_test.go:19 TestRemoveKeepsStateAndRestoreChecksIdentity
 test('TestRemoveKeepsStateAndRestoreChecksIdentity: remove stops a Cell and keeps its state dir; default and a busy Cell are refused; a restore over another server needs a new profile', T, async (t) => {
@@ -113,7 +135,7 @@ test('TestNamedCellFileWithoutAPIKeyIsReportedNotShadowed: a reload of a named f
   assert.match(row.reason ?? '', /its file is not applied/);
   assert.match(row.reason ?? '', /api_key is not set/);
   assert.equal(h.reg.resolve('alpha'), h.alpha.hubRef, 'the serving Cell keeps serving');
-  h.writeHub('alpha', `server = "http://hub-alpha:1"\napi_key = "k-alpha"\n\n[workspace."${h.ws}"]\nprojects = ["proj"]\n`);
+  h.writeHub('alpha', `server = "http://hub-alpha:1"\napi_key = "k-alpha"\n\n[workspace."${h.ws}"]\nname = "alpha"\nproject.proj.hub = "alpha"\n`);
   await applyProfile(h.reg, 'alpha');
   assert.equal(profileInfo(h.alpha.core, 'alpha', '').reason, '', 'a restored file clears the notice');
 });
@@ -138,7 +160,7 @@ test('TestVerifyKeyRouteRoutesAndRefuses: POST /profiles/{profile}/verify-key â€
 
 // Go profiles_test.go:12 TestProfilesRouteAnswersTheEffectiveIndex (the JSON answer; Go's raw socket read is E6's)
 test('TestProfilesRouteAnswersTheEffectiveIndex: GET /profiles names the default Cell with its effective index, the normalized server and no credential', T, async (t) => {
-  const hostToml = 'server = "http://Hub.example:8420/"\napi_key = "secret-key-w348"\n';
+  const hostToml = '[hub.default]\nserver = "http://Hub.example:8420/"\napi_key = "secret-key-w348"\n';
   const h = testHost(t, hostToml);
   const def = testHubContext({ profile: 'default', dataDir: h.reg.hubDataDir('default'), configPath: h.hostPath, server: 'http://Hub.example:8420/', apiKey: 'secret-key-w348', file: configOf(hostToml, h.hostPath) });
   const ws = join(h.dir, 'ws');
@@ -173,7 +195,8 @@ test('TestHostServesTwoCellsBehindOneSocket: each request reaches the Cell its p
   const beta = await probe('beta');
   assert.equal(beta.status, 404);
   assert.match(beta.body, /DAEMON-404/);
-  assert.match(beta.body, /cli-beta\.toml/);
+  assert.match(beta.body, /unknown profile .*beta/);
+  assert.match(beta.body, /config\.toml/);
   const resp = profilesResponse(h.reg);
   assert.equal(resp.profiles?.length, 2);
   assert.equal(resp.index?.length, 2);
@@ -185,7 +208,7 @@ test('TestHostIsolatesAnInvalidNamedCell: an invalid named Cell is visible, out 
   const h = testHost(t);
   const defWS = join(h.dir, 'ws-default');
   h.def.core.ports.live.setMapping(Plan.build([{ workspace: defWS, projects: ['proj'] }]));
-  h.reg.install({ profile: 'alpha', file: h.reg.hubPath('alpha'), hub: null, invalid: 'config cli-alpha.toml: line 1: value must be a quoted string', removed: false });
+  h.reg.install({ profile: 'alpha', file: h.hostPath, hub: null, invalid: 'config.toml [hub.alpha]: line 1: value must be a quoted string', removed: false });
   const resp = profilesResponse(h.reg);
   assert.equal(resp.profiles?.length, 2);
   const bad = resp.profiles![1]!;

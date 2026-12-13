@@ -1,30 +1,175 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createWorkspaces } from '../src/workspaces.ts';
+import { configFile } from '@polyforge/settings';
+import { defaultMemoryPolicy, PfRefusal } from '@polyforge/contract/host';
+import { createWorkspaces, workspaces } from '../src/index.ts';
+
+const user = { kind: 'user' } as const;
+const signal = new AbortController().signal;
+const change = (body: Record<string, unknown>, verify = () => {}) => ({ body, verify });
+async function fixture(t: TestContext) {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'registry-')));
+  t.after(() => rmSync(base, { recursive: true }));
+  const root = join(base, 'root'), state = join(base, 'state'), path = join(base, 'repo'), second = join(base, 'second');
+  for (const dir of [root, state, path, second]) mkdirSync(dir);
+  const config = join(base, 'config.toml');
+  const file = configFile(config);
+  const hubs = ['default', 'other'];
+  for (const hub of hubs) await file.update({ hub }, { server: 'https://example.invalid' }, file.read({ hub }));
+  const reloads: string[] = [];
+  const hooks = { reads: 0, busy: [] as string[], check: async (_name: string) => {} };
+  const start = () => createWorkspaces({ root, state, activity: { busy: () => hooks.busy, sessions: () => 2 }, source: {
+    file, resolvePath: dir => existsSync(dir) ? realpathSync(dir) : dir,
+    registry: async () => { hooks.reads++; return hubs.map(profile => ({ profile, state: 'serving' as const })); },
+    reload: async profile => { reloads.push(profile); },
+    project: async (_, name) => hooks.check(name), projects: async () => ({ items: [] }),
+  } });
+  const service = start();
+  const register = (at = path) => service.register(user, change({ path: at }), signal);
+  const hash = async (profile = 'default') => (await service.list(user, {}, signal)).cells.find(c => c.profile === profile)!.configHash!;
+  const bind = async (at: string, projects: string[], profile = 'default', extra = {}) => service.bind(user,
+    change({ path: at, projects, profile, expectHash: await hash(profile), ...extra }), signal);
+  return { base, config, file, path, second, start, service, hooks, reloads, register, hash, bind };
+}
 
 test('registration checks the live login after reading mappings and preserves disabled workspace scope', async t => {
-  const base = mkdtempSync(join(tmpdir(), 'registry-'));
-  t.after(() => rmSync(base, { recursive: true }));
-  const root = join(base, 'root'), state = join(base, 'state'), path = join(base, 'repo');
-  for (const dir of [root, state, path]) mkdirSync(dir);
-  let read = false;
-  const unexpected = async (): Promise<never> => { throw new Error('unexpected call'); };
-  const service = createWorkspaces({ root, state, source: {
-    registry: async () => { read = true; return []; }, resolvePath: dir => dir,
-    config: unexpected, write: unexpected, init: unexpected, project: unexpected, projects: unexpected,
-  } });
-  const user = { kind: 'user' } as const;
-  const signal = new AbortController().signal;
-  const input = { body: { path }, verify() {} };
-  await assert.rejects(async () => service.register(user, { ...input, verify() { if (read) throw new Error('ended'); } }, signal), /ended/);
+  const { base, path, service, hooks, file, register, bind, reloads } = await fixture(t);
+  await assert.rejects(service.register(user, change({ path }, () => { if (hooks.reads) throw new Error('ended'); }), signal), /ended/);
   assert.equal(service.workspaceOf(path), undefined);
-  await service.register(user, input, signal);
-  await service.patch(user, { ...input, body: { path, disabled: true } }, signal);
+  assert.equal(existsSync(join(path, 'scratch')), false);
+  const alias = join(base, 'alias');
+  symlinkSync(path, alias);
+  await register(alias);
+  assert.equal(file.read().workspace[path].name, 'repo');
+  assert.equal(workspaces(file).resolve(join(alias, 'www'))?.path, path);
+  assert.equal(service.workspaceOf(join(alias, 'www')), path);
+  for (const name of ['scratch/tasks', 'scratch/raw', 'scratch/sessions', 'www', 'AGENTS.md']) assert.ok(existsSync(join(path, name)));
+  await assert.rejects(register(), { code: 'HTTP-409' });
+  await assert.rejects(register(join(path, 'www')), { code: 'HTTP-409' });
+  await assert.rejects(register(join(base, 'state')), { code: 'HTTP-403' });
+  await bind(path, ['lib']);
+  await service.patch(user, change({ path, disabled: true }), signal);
   assert.equal(service.disabledAt(path), true);
   assert.equal(service.workspaceOf(join(path, 'sub')), path);
-  assert.deepEqual(await service.scope.pairs(path), []);
+  assert.equal(workspaces(file).resolve(path), undefined);
+  assert.deepEqual(await service.scope.pairs(path), [{ workspace: path, profile: 'default', project: 'lib' }]);
   await assert.rejects(service.scope.pairs(join(base, 'other')), { code: 'HTTP-404' });
+  assert.deepEqual(reloads, ['default', 'default']);
+});
+
+test('a stale binding or changed project while checking access cannot overwrite the workspace section', async t => {
+  const { path, file, service, hooks, register, bind, hash, reloads } = await fixture(t);
+  await register();
+  const first = await bind(path, ['lib']);
+  assert.equal(first.configHash, await hash());
+  const ws = workspaces(file);
+  assert.deepEqual(ws.read(path).value?.project?.lib.memory_policy, defaultMemoryPolicy());
+  await ws.updateProject(path, 'lib', { models: ['pi:new'] }, ws.read(path));
+  await assert.rejects(bind(path, [], 'default', { expectHash: first.configHash }), { code: 'HTTP-409' });
+  hooks.check = async () => { await ws.rename(path, 'Changed', ws.read(path)); };
+  await assert.rejects(bind(path, ['more']), { code: 'HTTP-409' });
+  assert.equal(ws.read(path).value?.name, 'Changed');
+  assert.deepEqual(ws.read(path).value?.project?.lib.models, ['pi:new']);
+  assert.equal(ws.read(path).value?.project?.more, undefined);
+  assert.deepEqual(reloads, ['default']);
+  await assert.rejects(service.bind(user, change({ path, profile: 'default', projects: ['a', 'a'], expectHash: await hash() }), signal), { code: 'HTTP-400' });
+});
+
+test('release moves only the selected projects, preserving other hubs and retained settings', async t => {
+  const { path, second, file, service, register, bind } = await fixture(t);
+  await register(); await register(second);
+  await bind(path, ['lib', 'keep']);
+  await bind(path, ['extra'], 'other');
+  const ws = workspaces(file);
+  await ws.updateProject(path, 'keep', { butler: { auto_start: true } }, ws.read(path));
+  await assert.rejects(bind(second, ['lib']), { code: 'HTTP-409' });
+  await assert.rejects(bind(path, ['keep'], 'other'), { code: 'HTTP-409' });
+  await bind(second, ['lib'], 'default', { release: [path] });
+  assert.deepEqual(await service.scope.pairs(path), [
+    { workspace: path, profile: 'default', project: 'keep' }, { workspace: path, profile: 'other', project: 'extra' },
+  ]);
+  assert.equal(ws.read(path).value?.project?.keep.butler?.auto_start, true);
+  await bind(path, []);
+  assert.deepEqual(Object.keys(ws.read(path).value!.project!), ['extra']);
+  assert.equal(ws.read(second).value?.project?.lib.hub, 'default');
+});
+
+test('unreadable projects, expired logins and concurrent writers leave mappings unchanged', async t => {
+  const { service, hooks, register, path, file, bind, hash } = await fixture(t);
+  await register();
+  const before = file.read({ workspace: path });
+  const seen: string[] = [];
+  hooks.check = async name => {
+    seen.push(name);
+    if (name === 'bad') throw new PfRefusal('get', { detail: 'bad', code: 'DAEMON-404', declined: true });
+  };
+  await assert.rejects(bind(path, ['bad', 'ok']), { code: 'HTTP-422' });
+  assert.deepEqual(seen, ['bad', 'ok']);
+  hooks.check = async () => {
+    await assert.rejects(service.patch(user, change({ path, disabled: true }), signal), { code: 'HTTP-409' });
+  };
+  await assert.rejects(service.bind(user, change({ path, profile: 'default', projects: ['ok'], expectHash: await hash() },
+    () => { throw new Error('expired'); }), signal), /expired/);
+  assert.deepEqual(file.read({ workspace: path }), before);
+});
+
+test('binding CAS covers a concurrent raw workspace edit even without a value change', async t => {
+  const { service, register, path, config, hash } = await fixture(t);
+  await register();
+  const expectHash = await hash();
+  const edited = readFileSync(config, 'utf8').replace('name = "repo"', 'name = "repo" # edited');
+  writeFileSync(config, edited);
+  await assert.rejects(service.bind(user, change({ path, profile: 'default', projects: ['ok'], expectHash }), signal), { code: 'HTTP-409' });
+  assert.equal(readFileSync(config, 'utf8'), edited);
+});
+
+test('rename, order and removed session names persist; deregistration never deletes files and respects busy sessions', async t => {
+  const { path, second, start, file, service, hooks, register, bind, reloads } = await fixture(t);
+  await register(); await register(second); await bind(path, ['lib']);
+  await service.patch(user, change({ path, name: 'New' }), signal);
+  await service.patch(user, change({ order: [second, path] }), signal);
+  assert.deepEqual(start().registered()?.map(row => row.name), ['second', 'New']);
+  hooks.busy = ['busy'];
+  await assert.rejects(service.deregister(user, change({ path }), signal), { code: 'HTTP-409' });
+  assert.ok(file.read().workspace[path]);
+  hooks.busy = [];
+  assert.deepEqual(await service.deregister(user, change({ path }), signal), { deregistered: true, sessions: 2 });
+  assert.equal(file.read().workspace[path], undefined);
+  assert.deepEqual(reloads, ['default', 'default']);
+  assert.ok(existsSync(join(path, 'AGENTS.md')));
+  assert.equal(start().deletedAt(join(path, 'www')), 'New');
+  await register();
+  assert.equal(start().deletedAt(path), undefined);
+});
+
+test('a bad project policy cannot divert a different workspace or prevent its next claim', async t => {
+  const { path, second, service, register, bind, file, config } = await fixture(t);
+  await register(); await register(second);
+  await bind(path, ['bad']); await bind(second, ['good']);
+  const ws = workspaces(file);
+  await ws.updateProject(path, 'bad', { step: { build: { models: ['pi:broken'] } } }, ws.read(path));
+  await ws.updateProject(second, 'good', { models: ['pi:good'] }, ws.read(second));
+  const valid = readFileSync(config, 'utf8');
+  writeFileSync(config, valid.replace('pi:broken', 'broken'));
+  assert.throws(() => ws.project(path, 'bad'), /build\.models/);
+  assert.equal(service.workspaceOf(second), second);
+  assert.equal(ws.resolve(join(second, 'www'))?.path, second);
+  assert.deepEqual(ws.stepSettings(second, 'good', 'build').models, ['pi:good']);
+  assert.deepEqual(ws.taskModels(second, 'good'), ['pi:good']);
+  assert.equal(ws.project(second, 'bad'), undefined);
+  writeFileSync(config, valid);
+  assert.deepEqual(ws.stepSettings(path, 'bad', 'build').models, ['pi:broken']);
+});
+
+test('config corruption is never treated as an empty registry or overwritten', async t => {
+  const { path, config, service, register } = await fixture(t);
+  writeFileSync(config, '[workspace.');
+  await assert.rejects(service.list(user, {}, signal), { code: 'HTTP-503' });
+  await assert.rejects(register(), { code: 'HTTP-503' });
+  assert.equal(service.registered(), undefined);
+  assert.equal(readFileSync(config, 'utf8'), '[workspace.');
+  assert.equal(existsSync(join(path, 'AGENTS.md')), false);
 });

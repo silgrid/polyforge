@@ -1,13 +1,4 @@
-// env.ts — the environment the config paths derive from (polyforge#286
-// dev.29 CDEDUP item 7). Go reads os.Getenv: one process, one invocation.
-// A TS pf invocation runs inside a process that may host others (the
-// station, an in-process test), so the invocation's environment is scoped:
-// the CLI kernel runs each invocation under withEnv(its env), and every
-// derived path — the home ($HOME, os.UserHomeDir: "" when unset, no passwd
-// fallback), $XDG_CONFIG_HOME → cli.toml, $POLYFORGE_DATA_DIR → the data dir
-// and default daemon socket, the PF_DAEMON_SOCKET / PF_USER_ID overlays, the
-// `~` of a workspace key — reads configEnv(). Outside any scope (the station,
-// the engine) it is the process environment, as before.
+// In-process invocations may overlap; their home and data paths must stay separate.
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 

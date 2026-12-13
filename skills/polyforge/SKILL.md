@@ -1,6 +1,6 @@
 ---
 name: polyforge
-description: "The harness's single install face, a pure intent-routing skill. Maps natural language to the 18 routing verbs (file, queue, cancel, recall, remember, memory, submit, task, watch, answer, pause, wrap, override, ops, msg, workflow, fleet, feedback), the machine verbs doctor, version, help, the fragments extensions (`pf help extensions`), init (`pf init`) and follow-up ledger (`followup.md`), each under verbs/; data-plane verbs go to AIHub, execution-plane ones to the daemon. Owner-directed code work on a repo (change / upgrade a library / fix a bug) is an execution intent: route it to an execution ticket (`pf file create --bundle <lane>` + `pf submit`); the daemon's claimed capsule does the work — the session agent never hand-executes (no git branch/commit/push/PR, no Edit/Write under .repo/; ask which ticket a change hangs on, else file one). It never parses or executes a workflow, never touches the execution scene (routing it to a ticket is routing, not execution) and never saves state."
+description: "The harness's single install face, a pure intent-routing skill. Maps natural language to the 18 routing verbs (file, queue, cancel, recall, remember, memory, submit, task, watch, answer, pause, wrap, override, ops, msg, workflow, fleet, feedback), the machine verbs doctor, version, help, the fragments extensions (`pf help extensions`) and follow-up ledger (`followup.md`), each under verbs/; data-plane verbs go to AIHub, execution-plane ones to the daemon. Owner-directed code work on a repo (change / upgrade a library / fix a bug) is an execution intent: route it to an execution ticket (`pf file create --bundle <lane>` + `pf submit`); the daemon's claimed capsule does the work — the session agent never hand-executes (no git branch/commit/push/PR, no Edit/Write under .repo/; ask which ticket a change hangs on, else file one). It never parses or executes a workflow, never touches the execution scene (routing it to a ticket is routing, not execution) and never saves state."
 license: PolyForm-Noncommercial-1.0.0
 compatibility:
   harnesses: [pi, claude]
@@ -18,19 +18,17 @@ Nothing else. The split between the target faces is fixed (the architecture's ro
   sends them to the local daemon, which forwards each one through the
   resolved Cell's configured AIHub connection (`ANY /aihub/…`, the Cell's
   `Authorization: Bearer <api_key>`); the CLI never dials AIHub itself and
-  takes no `--server`/`--api-key`/`PF_SERVER`/`PF_API_KEY` override (refused;
-  only the local repair verbs `config`, `doctor`, `init` and `version` run
-  under an inherited `PF_SERVER`/`PF_API_KEY`, ignoring it with one stderr
-  notice).
+  never accepts a server or key from request flags. Only `doctor` and
+  `version` ignore inherited server and key variables with a warning.
   With the station down a data-plane verb fails explicitly (`DAEMON-410`) —
   tell the owner to start the station (the host's service manager runs it);
   never route around it.
 - **Execution-plane verbs** (`submit`, `task` (list/show/cancel), `watch`, `answer`,
-  `pause`, `wrap`, `override`, `ops`): semantically bound to this machine's local
+  `pause`, `resume`, `wrap`, `override`, `ops`): semantically bound to this machine's local
   execution scene (one exception: `wrap` of a work item with no bundle,
   which no daemon ever holds, is recorded by AIHub). The `pf` CLI talks to the **local daemon over its unix
   domain socket** (default `daemon.sock` in `$POLYFORGE_DATA_DIR`, else `~/.local/share/polyforge`); the daemon translates each
-  route into its Runtime (lifecycle) and Observe (supervision) modules.
+  request to the service responsible for the ticket or session.
   The daemon is the station's engine, and the host's service manager (the systemd units on Linux,
   the Mac app on macOS) keeps the station running:
   no `pf` verb and no session starts, stops or supervises it.
@@ -55,12 +53,9 @@ Claude Code's `~/.claude/skills/polyforge` and pi's
 `~/.pi/agent/skills/polyforge` — zero copying. A Bundle switch swaps it;
 the next harness session loads it. The station registers no hook and
 loads no extension from it: nothing runs when a session starts. There is
-no executor skill: the
-**driver** owns workflow execution — the daemon binds it
-unconditionally, version-locked to the Bundle, and no harness
-installs or runs a workflow. A user harness never executes a workflow:
-in an interactive session the user only submits intents, observes
-progress, and answers the decisions a step parks its work item on.
+no executor skill: the **project butler** reads the frozen lane and directs the run through the
+station. A user harness does not run the lane. In a chat, submit the
+intent, observe progress and relay questions and the owner's answers.
 
 ## Intent mapping table
 
@@ -68,7 +63,7 @@ Map the user's words to a fragment; the fragment owns the real command shape,
 success rendering and error branches. Work items carry server-minted ids
 (`wi_` + random chars); slugs (`<project>#<seq>`, e.g. `polyforge#140`) exist
 for humans and resolve wherever the CLI accepts an id. Human-facing output —
-`pf watch`, `pf ops status`, verb confirmations —
+`pf watch`, `pf watch --host`, verb confirmations —
 names a work item by its slug (the id only when no slug is known); `--json`
 keeps the id as the machine identifier. Quote a slug in shell commands
 (`pf watch 'polyforge#140' --once`): `#` is a glob character under zsh
@@ -102,30 +97,33 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | what tasks are running / read that task's report / cancel that task / 现在有哪些任务在跑 / 看那个任务的报告 / 取消那个任务 | `verbs/task.md` (`pf task list` / `show` / `cancel`: the daemon's own tasks) | daemon |
 | take over a stuck work item / its machine is dead / force takeover / 接管 / 强制接管 | `verbs/ops.md` (`pf ops end-session`, then `verbs/submit.md`) | AIHub + daemon |
 | how's it going / show progress / what step is it on / watch this one / follow it / 看看进度 / 跑到哪了 / 观察一下 / 盯着 | `verbs/watch.md` (`pf watch`) | daemon |
-| what needs me / anything waiting on me / 有什么要我处理的 / 有哪些在等我 | `verbs/watch.md` (`pf ops status`, then `pf watch <wi> --once` for each work item it shows waiting) | daemon |
+| what needs me / anything waiting on me / 有什么要我处理的 / 有哪些在等我 | `verbs/watch.md` (`pf watch --host`, then `pf watch <wi> --once` for each work item it shows waiting) | daemon |
 | what did the agent do / show the step's conversation / its tool calls / 这一步 agent 都干了什么 / 看看它的对话记录 | `verbs/watch.md` (`pf watch <wi> --transcript`) | daemon |
 | answer the question / reply to the parked step / 回答问题 / 它在问我 / 答一下 | `verbs/answer.md` | daemon |
 | pause it / stop for now / hold on / 暂停 / 先停一下 / 挂起 | `verbs/pause.md` | daemon |
 | explicitly pause or reopen the host's admissions / 暂停整台主机接活 / 恢复主机接活 | `verbs/pause.md`, `verbs/resume.md` (`--host`; host operator only) | daemon |
-| change this step's model / give this step a different model / skip the merge step of this ticket / give the parked one another model before waking it / 改这一步的模型 / 换个模型跑这一步 / 跳过这张票的某步 / 停住的票换个模型再继续 | `verbs/override.md` (view/set/clear the per-step model chain; skip/unskip only a lane-declared skippable step) | daemon |
-| resume it / continue the paused or parked one / 恢复执行 / 接着跑（已暂停或已搁置的）/ 继续 | `verbs/answer.md` | daemon |
+| inspect effective step parameters / override a model or skip a session step / 跳过这张票的某步（会话步）、换个模型再继续、查看参数来源 | `verbs/override.md` | daemon |
+| resume a paused item / 恢复已暂停的工单 | `verbs/resume.md` | daemon |
+| reply and continue / 回复并继续 | `verbs/answer.md` | daemon |
 | send it back to <step> with my reason / redo it from <step> / 打回重做 / 带说明打回到 <step> / 退回到某一步重来 | `verbs/answer.md` (tell the step in the human's own words, verbatim: its agent hands off `rewind --to <step>` citing the message; a parked work item is woken by it) | daemon |
 | let it through / waive the gate / accept the fail and continue / 放行 / 豁免这道闸 / 这个红是已知的，继续 | `verbs/answer.md` (tell the gate's step in the human's own words, verbatim: its agent hands off `waive` citing the message, a waivable gate only) | daemon |
 | wrap it up / we're done / mark it done / close this ticket / mark it failed / 收尾 / 完事了 / 判完成 / 关掉这张票 / 标记完成 / 判失败 | `verbs/wrap.md` (a running work item, or a ticket with no bundle — design, decision, tracking; "don't want it" stays `cancel`) | daemon; AIHub for a ticket with no bundle |
 | all unclaimed follow-ups / any follow-ups left / claim or dismiss a follow-up / 全部未认领 follow-up / 有没有遗留 / 处理这条 / 不修这个 | `verbs/followup.md` (the follow-up ledger, an AIHub table: ingest / present / claim / dismiss, `pf file followup`; never auto-file) | AIHub + session |
 | ship it / deliver / push the branch / open the PR / merge it / 推上去 / 交付 | `verbs/ship.md` (delivery note: no verb; point at the workflow's `publish` and `merge` steps and `pf watch`) | — |
 | cut a release / publish a version / deploy it / 发版 / 发布新版本 / 部署上线 / 确认发版 | `verbs/file.md` (`file release`: the milestone's version ticket, its gate, a maintainer's confirmation) | AIHub |
-| daemon status / what's this machine running / what's happening / global state / 看看什么情况 / 全局状态 / pull ready work now / max concurrent jobs / the daemon is down / 升级前自检 / 领一次票 / 调并发 | `verbs/ops.md` (the host's service manager runs the station: no verb starts or stops it) | daemon |
+| host activity / 看主机运行情况 | `verbs/watch.md` (`pf watch --host`) | daemon |
+| environment declarations and values / 环境变量与凭据 | `verbs/ops.md` | daemon |
+| agent mailbox / 给管家或会话发消息 | `verbs/message.md` | daemon |
 | what's running across the team / which machines are busy / who is waiting for an answer anywhere / which jobs are rate-limited / which models run now / 全队在跑什么 / 哪些机器在忙 / 谁在等答复 / 哪些在限流 / 现在都在用什么模型 | `verbs/fleet.md` (`pf fleet live`, read only; this machine alone is `verbs/ops.md`) | AIHub |
 | any alerts / is a machine down / which model keeps rate-limiting / where alerts go / change an alert threshold / 有没有告警 / 哪台主机失联 / 哪个模型一直限流 / 告警发到哪个群 / 改告警阈值 | `verbs/fleet.md` (`pf fleet alerts`; `pf fleet alerts config` writes the settings, an AIHub admin only) | AIHub |
 | report this to the maintainers / send feedback / file a bug with the harness / where are my reports / 反馈一下 / 报给维护者 / 提个 bug / 我的反馈在哪 | `verbs/feedback.md` (preview → the user reviews and agrees → `pf feedback issue` prints the GitHub link the user opens and submits) | GitHub (the user's browser) |
 | is this machine healthy / diagnose / check the mapping / why won't the daemon start / 连不上 / 诊断 / 体检 / 检查映射 | `verbs/doctor.md` | CLI (config + aihub + daemon reads) |
 | validate a workflow lane / is this bundle valid / check the lanes / 校验车道 / 检查 bundle / 车道能不能加载 | `verbs/workflow.md` (`pf workflows validate`) | CLI |
-| write a workflow / edit a custom lane / design a new bundle / 写工作流 / 改工作流 / 新建自定义工作流 | For current `workflow.yaml` lanes, use the workflow editor or follow [docs/bundles.md](../../docs/bundles.md) and run `pf workflows check`. To draft `LANE.md` and briefs, use [lane-authoring](../lane-authoring/SKILL.md); run `pf workflows validate` once the CLI supports that format. | host page; workspace files; CLI |
+| write or edit a workflow / 编写或修改车道 | `verbs/workflow.md`, then `skills/lane-authoring/SKILL.md` | workspace |
 | restore the factory lane / keep my version / delete my workflow / publish or install a workflow / 换成出厂版本 / 保留我的 / 删掉我的工作流 / 发布工作流 / 安装工作流 | `verbs/workflow.md` (工作流 view; confirm before replacing a workspace copy) | host page |
 | what workflows are there / what's installed / which lanes did I change / is there a new factory version / 有哪些工作流 / 装了哪些工作流 / 出厂版本有没有更新 | `verbs/workflow.md` (`pf workflows`) | CLI |
-| init / install / upgrade / machine setup / 装机 / 升级 | `verbs/init.md` (machine pointer) | CLI |
-| init this workspace / initialize the workspace / write the workspace yaml / 初始化工作区 / 生成工作区配置 | `verbs/init.md` (workspace init) | CLI |
+| install or upgrade / 装机或升级 | See docs/getting-started.md and docs/install.md | host page |
+| register or bind a workspace / 登记工作空间、绑定项目 | Settings › Workspaces; see docs/reference/config.md | host page |
 | help / what skills / usage / 速查 / 怎么用 | `verbs/help.md` | CLI |
 | how do I customize / extend / configure polyforge / where are the config keys / 怎么扩展 / 自定义 / 配置 polyforge | `verbs/extensions.md` (`pf help extensions`) | CLI |
 | what version / which build / what's this binary / 什么版本 / 查版本 | `verbs/version.md` | CLI |
@@ -150,7 +148,7 @@ reason note names the cause): fix the cause if any, then `answer`, or `cancel`.
 `wrap` (done), never to `cancel` (which only
 applies to WIs with no active execution — draft, needs_owner, ready, paused or parked). "Ship / deliver / push it / open the PR" has no
 verb: delivery is the workflow's own final `publish` and `merge` steps (`verbs/ship.md`) — never route it to
-`submit` (which starts execution), and never resolve the publish step's owner-review park yourself: it is human-only, as are a develop build's parks (after the plan: the owner resumes it in free text that the build reads). A project that declares its develop merges done by a person (`steps.<project>.merge.by: human`) hands the PRs to the project's reviewer: the same is human-only — never merge its PRs in the session, and never resume the merge step's park (it lists the PRs and the verified heads); the person merges on GitHub and resumes the work item, which takes the landing itself.
+`submit` (which starts execution), and never resolve the publish step's owner-review park yourself: it is human-only, as are a develop build's parks (after the plan: the owner resumes it in free text that the build reads). For a human merge (`step.merge.by = "human"`), point the reviewer at the PR and verified head. Never merge it in the session: the person chooses Create a merge commit and the tool checks the landing.
 
 "Change / upgrade / fix" of a project repo's code is an execution intent (`verbs/execute-intent.md`): file the execution ticket — the bundle is required, a registration ticket runs nothing (CORE-409) — and submit it; never hand-execute the work in the session. "Run it / submit it" of an existing work item stays `submit`; "release / deploy a version" stays the release route (`file release`).
 
@@ -177,16 +175,16 @@ release, registration (the sections above); it hardcodes no project.
 
 ## Human decisions: the work item view
 
-The execution plane never wakes a session. Every human decision — a
+The execution plane never wakes a session just because it once submitted a
+ticket. Events wake the project butler, not an arbitrary chat. Every human decision — a
 question to answer or a gate to pass, a failed / blocked / completed /
 canceled workflow, a step judged dead, candidates exhausted — is the
 human's, and the host page's work item view is where the human sees and
-handles what waits on them. On the CLI, "what needs me?" is `pf ops status`,
+handles what waits on them. On the CLI, "what needs me?" is `pf watch --host`,
 then `pf watch <wi> --once` for each work item it shows waiting
 (`verbs/watch.md`); a background task's end is in `pf task list`.
-Nothing on the execution plane waits for a session, and there is no
-daemon-side watcher to start, no subscription and no wake-up line of its
-own: progress is a pull, `pf watch <wi> --once`. A session that promises
+Use `pf watch <wi> --once` for a snapshot, or `pf watch --events` for
+updates. Do not start a separate watcher service. A session that promises
 the owner a follow-up starts its own monitor under rule 4 below, or says
 where the result will appear.
 
@@ -203,7 +201,7 @@ where the result will appear.
    (`--json` for fields): status, current step and its age, last work signal,
    the park's reason when parked, latest events. Do not poll in the foreground;
    a monitor started under a promise (rule 4) is the one exception. "What
-   needs me?" is one `pf ops status`, then `pf watch <wi> --once` for each
+   needs me?" is one `pf watch --host`, then `pf watch <wi> --once` for each
    work item it shows waiting.
 3. A work item shown as `queued/preparing` is submitted but not yet registered
    with a monitor — normal for a few seconds, not an error.
@@ -238,7 +236,7 @@ Nine standing rules, binding on every polyforge session:
    handling, typed errors and request tracing; the daemon's local
    unix-socket reads are a different, legitimate surface). If a surface
    is unreachable — AIHub or the local daemon — report it and stop; never
-   route around it. `pf ops status` is the first diagnostic.
+   route around it. `pf watch --host` is the first diagnostic.
 2. **Memory-First.** Recall only when relevant — when the task plausibly
    has history worth knowing (a recurring failure, a prior decision, an
    established convention) run `pf recall` and show the hits as
@@ -285,63 +283,31 @@ Nine standing rules, binding on every polyforge session:
 4. **Hand over an outcome, not a path.** When handing work to an
    executor, specify the outcome plus its acceptance criteria — never an
    execution path.
-5. **Per-step models live in `.polyforge.yaml`; each candidate names its harness.** A
-   workspace root may carry a `.polyforge.yaml` (`steps.<project>.<default|step-id>:
-   { models: [...] }`, `models` the step's candidate list, beside which a
-   step's entry may carry `skip: true` — a leftover `attrs` is
-   refused, step attrs were removed) whose candidates are
-   `<harness>:<model>[:<effort>]` (`pi:` or `claude:`, the prefix mandatory
-   — the same format as the bundles' `model_candidates` and `pf submit
-   --models`). The daemon reads it fresh at every dispatch (so an edit governs the
-   next dispatch of a running work item; an unreadable one blocks it and
-   `pf answer` continues it) and before every claim; an invalid
-   file refuses the claim (DAEMON-414) WITHOUT claiming — the work item
-   stays `ready` for other machines. A step's `skip: true` switches the step
-   off for the project only where its lane declares it `skippable` (develop's
-   `merge`: the work item then ends after `publish`, its PRs awaiting a human
-   review); it is fixed when a work item is first claimed, so it reaches the
-   work items claimed after the change, never a running one — set it with
-   `pf config set steps.<project>.<step-id>.skip true`, which refuses a step
-   no lane declares skippable. A step's entry may also carry `params`
-   (`steps.<project>.<step-id>.params.<name>`), the project's values of the
-   parameters the step's lane declares in its workflow.yaml
-   (`params: { <name>: <default> }` on the step entry; a value is one line
-   of at most 256 bytes). A param has three layers, the higher winning:
-   the lane's default < the project's `steps.<project>.<step-id>.params.<name>` < the work item's `pf override <id> --step <step-id> --param <name>=<value>`;
-   a project value applies only on a lane that declares that param on the
-   step. The final value is composed at every dispatch (an edit or an
-   override reaches the step's next dispatch, never a running one) and
-   fills the step definition's `{{<name>}}` and the step's scripts'
-   `PF_PARAM_<NAME>` environment variable — unlike `vars`, which are fixed
-   text of the lane no project or work item changes. Set the project's
-   value with `pf config set steps.<project>.<step-id>.params.<name> <value>`,
-   which refuses a param no lane declares on the step; `pf workflows
-   --cwd <dir>` shows each param's final value and its level (lane default
-   or project). Schema, syntax and precedence: the
-   "Model candidates" subsection of docs/extending.md, routing to
-   docs/reference/config.md's `steps:` section (via `verbs/init.md`).
-   The memory policy — what the last step puts into the work item's
-   `experience.wrap` summary memory — is no section of this file: it is
-   cli.toml's `[memory_policy."<workspace path>".<default|project>]` family
-   (`record`/`skip` lists, a project's lists appended to `default`'s),
-   read with `pf config list` and written with `pf config set`
-   or `pf init` (see `verbs/init.md`); a path without a block is the built-in
-   default policy, never a refusal. A `.polyforge.yaml` still carrying a
-   `memory_policy:` or `summarize:` section is refused whole as an unknown
-   top-level key (DAEMON-414 naming the file). Step
-   agents hold no aihub credential — only the token the station mints for
-   their one dispatch (`PF_STEP_TOKEN`): inside a workflow step
-   (`PF_WI_ID` and `PF_DAEMON_ID` set) `pf step recall` / `pf step memory show` go through the daemon,
-   the last step's `pf step remember` sends the work item's one
-   `experience.wrap` summary to the daemon, which stores it, and every
-   data-plane verb — `pf recall`, `pf memory`, `pf remember` included — is
-   refused (DAEMON-403).
-   The repo inventory and clone URLs always come from the aihub project
-   registry; the `[workspace]` mapping of the Cell the invocation routes to
-   (cli.toml for the default Cell, `cli-<profile>.toml` for a named one;
-   polyforge#17) is the only placement source. One directory may be a
-   workspace of several Cells, each with its own projects (polyforge#291):
-   there the project you name picks the Cell, so name it every time.
+5. **Each model candidate names its harness.** Use Settings for project
+   defaults in `config.toml`. A project selects a hub within a workspace.
+   Step defaults, the memory policy and the task model list belong to the
+   project. In Settings › Workspaces, check the project's `models` and
+   `step.<id>.models` before falling back to `host.default_models`.
+   If the station reports `DAEMON-414`, stop and report the invalid
+   setting, not its secret values. Have the owner correct the configuration
+   before retrying the claim.
+   A claim freezes its settings. Project edits apply to newly claimed tickets.
+   A re-claim or `pf answer` keeps the snapshot. For a model change on an
+   existing ticket, use a step override for its next dispatch; this does not
+   switch the model in a running conversation. Use `pf override <wi>` to inspect
+   the effective parameters and their sources for one run, not to change
+   the workspace. See `verbs/override.md` and docs/reference/config.md.
+   Delivery is automatic unless the frozen project or lane says otherwise.
+   With `step.merge.by = "human"`, wait for a person to create the merge
+   commit. With `step.merge.skip = true`, publish and wrap without landing.
+   A step's local token is for one dispatch. A step never holds an AIHub
+   credential. It reads memory through `pf step recall` or `pf step memory show`.
+   The repo inventory and clone URLs come from the AIHub project registry.
+   A ticket's `repo_inventory` can select a subset by name. The
+   `[workspace."<path>".project.<project>]` mapping in `config.toml` is the
+   only placement source. A local clone does not establish a binding. If
+   several hubs share a workspace, name the project explicitly and do not
+   guess the connection.
 6. **No unticketed writes into `.repo/` clones (polyforge#198).** This rule binds
    interactive chat sessions only — step agents never load this skill (pi steps run
    against the daemon's own agent dir, claude steps run `--safe-mode` — and they work
@@ -437,36 +403,17 @@ pf [global flags] <verb> [verb flags] [positional args]
   `--profile` yourself), and
   `--version` (print the build version and exit). Verb flags come after
   the verb word. `--server`/`--api-key` (and `PF_SERVER`/`PF_API_KEY`) are
-  refused: a Cell's connection is configured (`pf config`, the host page) —
-  the explicit flags on every verb, the inherited variables on every verb
-  but the local repair verbs, which ignore them with one stderr notice.
+  refused: change the connection in Settings › AIHub. The local `doctor`
+  and `version` commands ignore inherited overrides and warn.
 - **Config precedence**, strictest wins: command-line flag > environment
   (`PF_DAEMON_SOCKET`, `PF_USER_ID`, `PF_PROFILE`)
   > config file > built-in defaults (`daemon.sock` in `$POLYFORGE_DATA_DIR`,
   else `~/.local/share/polyforge`).
   The config file default path is
-  `~/.config/polyforge/cli.toml`: the five flat string keys `server`,
-  `api_key`, `daemon_socket`, `user_id`, `claude_bin` (the daemon's Claude
-  Code binary, default `claude`), plus one `[workspace."<path>"]`
-  section per workspace, each carrying `projects = ["..."]` — the
-  workspace→projects mapping (polyforge#113). There is NO default
-  `project` key: a config carrying one refuses to load with migration
-  guidance (replace it with a `[workspace]` section, then run
-  `pf doctor`). A missing file is not an error (defaults apply, empty
-  mapping); a malformed file is. The mapping governs capsule placement:
-  placement verbs (`file create`, `remember`, `recall`) REQUIRE
-  `--project` and, on a bound Cell, refuse locally a project the mapping
-  of the routed Cell does not list (the error names that Cell's mapped
-  projects; owner ruling 2026-10-16, routed-Cell scoping polyforge#17); on
-  an unbound Cell (no mapping, polyforge#286) any `--project` is sent and
-  aihub decides, and none given is refused naming the unbound Cell — aihub
-  additionally gates memory by project membership (read access to search
-  or read, the writer role to remember); `queue` without
-  `--project` covers all mapped projects (an unbound Cell refuses it) (in a directory several Cells
-  map, every such Cell's, each row naming its Cell); one daemon serves every mapped
-  workspace and routes capsules to `<workspace>/capsules/<project>-<seq>`
-  (e.g. `capsules/polyforge-140`; no `#` in paths) by the claimed work item's
-  project.
+  `~/.config/polyforge/config.toml`. Each `[hub."<name>"]` section identifies
+  a connection, and each `[workspace."<path>".project.<project>]` selects one.
+  Never read, echo or request the user's key. Use Settings to change the
+  binding or `pf doctor` to inspect a failure without disclosing it.
 - **Output**: human mode renders per-verb views; `--json` emits the response
   body raw, as-is (machine consumption).
 - **Errors**: every non-2xx answer — from AIHub AND from the daemon — is the
@@ -509,8 +456,8 @@ packages), claude steps run with `--safe-mode`.
 
 ## Routing boundaries this skill never crosses
 
-- Never execute, parse or re-drive a workflow — that belongs to the daemon's driver
-  (the only execution engine; there is no agent-side executor any more). Routing an
+- Never execute or re-drive a workflow in a chat. The project butler,
+  guard and tools own the run. Routing an
   execution intent into the lifecycle — filing the execution ticket that carries it and
   submitting it — is routing, not executing (`verbs/execute-intent.md`); the hands-on
   work happens only in the daemon's claimed capsule.

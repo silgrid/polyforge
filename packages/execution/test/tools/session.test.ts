@@ -75,7 +75,7 @@ test('an invalid access value is refused before issuing a dispatch', async t => 
 });
 
 test('only a new conversation takes the current dispatch language', async t => {
-  let language = 'zh-CN';
+  let language = 'zh';
   const w = world(t, header, { dispatch: () => ({ env: {}, language, revoke() {} }) });
   await w.start();
   const step = (resume: boolean) => w.tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work', resume });

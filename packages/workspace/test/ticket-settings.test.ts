@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { freezeSettings, loadWorkspaceYAMLBytes, override, overrideView, paramsView, projectSettings, staleKeys } from '@polyforge/workspace';
+import { freezeSettings, override, overrideView, paramsView, staleKeys, type ProjectSettings } from '@polyforge/workspace';
 
 const header = { lane: 'small', format: 1 as const, summary: 'test', params: { count: '1', audit: 'on' },
   steps: ['build', 'review'].map(id => ({ id, run: 'session' as const })) };
@@ -13,21 +13,43 @@ function fixture() {
 }
 
 test('freeze selects only the named project, copies step controls and defaults to host models', () => {
-  const cfg = loadWorkspaceYAMLBytes(`steps:
-  p:
-    default: { models: [pi:p/main] }
-    task: { models: [pi:p/task] }
-    build: { params: { count: '4' }, models: [pi:p/small] }
-    review: { skip: true }
-    merge: { by: human }
-  q:
-    build: { skip: true }
-`, 'settings');
-  assert.deepEqual(projectSettings(cfg, 'p'), { models: ['pi:p/main'], step: {
+  const cfg: Record<string, ProjectSettings> = {
+    p: { hub: 'demo', models: ['pi:p/main'], task: { models: ['pi:p/task'] }, step: {
+      build: { params: { count: '4' }, models: ['pi:p/small'] }, review: { skip: true }, merge: { by: 'human' },
+    } },
+    q: { hub: 'demo', step: { build: { skip: true } } },
+  };
+  assert.deepEqual(freezeSettings(cfg.p), { models: ['pi:p/main'], step: {
     build: { models: ['pi:p/small'], params: { count: '4' } }, review: { skip: true }, merge: { by: 'human' },
   } });
-  assert.deepEqual(freezeSettings(projectSettings(cfg, 'q'), ['pi:p/host']), { models: ['pi:p/host'], step: { build: { skip: true } } });
-  assert.deepEqual(staleKeys(cfg, [header]), ['steps.p.merge']);
+  assert.deepEqual(freezeSettings(cfg.q, ['pi:p/host']), { models: ['pi:p/host'], step: { build: { skip: true } } });
+  assert.deepEqual(staleKeys(cfg, [header]), ['project.p.step.merge']);
+  assert.deepEqual(staleKeys(cfg, []), ['project.p.step.build', 'project.p.step.merge', 'project.p.step.review', 'project.q.step.build']);
+  const second = { ...header, steps: [{ id: 'merge', run: 'tool:merge' as const }] };
+  assert.deepEqual(staleKeys(cfg, [header, second]), []);
+  assert.deepEqual(staleKeys(cfg, [{ ...header, params: {} }, second]), ['project.p.step.build.params.count']);
+});
+
+test('a claim keeps its own memory lists across overrides and restart; only a fresh claim sees edits', () => {
+  const memory_policy = { record: ['design'], skip: [] as string[] };
+  const project = { hub: 'demo', task: { models: ['pi:task'] }, butler: { auto_start: true }, memory_policy,
+    step: { build: { models: ['pi:build'], params: { count: '2' } } } };
+  const settings = freezeSettings(project, ['pi:host']);
+  memory_policy.record[0] = 'summary';
+  memory_policy.skip.push('notes');
+  const original = { record: ['design'], skip: [] };
+  assert.deepEqual(settings, { models: ['pi:host'], step: project.step, memory_policy: original });
+  const run = { ...fixture(), settings };
+  const changed = override(run, { step: 'build', models: ['pi:manual'] });
+  const restored = { ...run, settings: JSON.parse(JSON.stringify(changed.settings)) };
+  assert.deepEqual(restored.settings.memory_policy, original);
+  const cleared = override(restored, { step: 'build', clear_models: true });
+  assert.deepEqual(cleared.settings.memory_policy, original);
+  assert.deepEqual(cleared.result.step.effective, ['pi:build']);
+  assert.deepEqual(freezeSettings(project).memory_policy, { record: ['summary'], skip: ['notes'] });
+  assert.deepEqual(freezeSettings({ memory_policy: { record: [] } }), { memory_policy: { record: [] } });
+  assert.deepEqual(freezeSettings({ memory_policy: { skip: [] } }), { memory_policy: { skip: [] } });
+  assert.deepEqual(freezeSettings({}), {});
 });
 
 test('ticket overrides beat frozen step, project and lane defaults; clears reveal the original, not live config', () => {

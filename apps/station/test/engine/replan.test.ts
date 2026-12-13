@@ -33,14 +33,14 @@ test('a replan releases only its claim and a fresh claim keeps the original deci
     if (uri.includes('/work-items/')) return json(item);
     return json({ items: [], machines: [], repos: [] });
   });
-  const factory = join(root, 'lanes'), config = join(root, 'cli.toml');
+  const factory = join(root, 'lanes'), config = join(root, 'config.toml');
   execFileSync('git', ['init', '--quiet', '--bare', '--initial-branch=main', join(root, `${wi}.git`)], { env });
   await mkdir(join(factory, 'sample'), { recursive: true });
   await writeFile(join(factory, 'sample', 'LANE.md'), formatLane({ format: 1, lane: 'sample', summary: 'fixture', acceptance: 'none',
     steps: [{ id: 'work', run: 'session', brief: 'work.md' }, { id: 'review', run: 'session', brief: 'review.md' }] }, 'body'));
   await writeFile(join(factory, 'sample', 'work.md'), 'step');
   await writeFile(join(factory, 'sample', 'review.md'), 'review');
-  await writeFile(config, `[workspace."${root}"]\nprojects = ["demo"]\n`, { mode: 0o600 });
+  await writeFile(config, `[hub.default]\nserver = "${hub.url}"\n[workspace."${root}"]\nname = "ws"\nproject.demo.hub = "default"\n`, { mode: 0o600 });
   const launch = parseEngineArgs(['--config', config, '--server', hub.url, '--api-key', 'fixture', '--socket', join(root, 'station.sock'),
     '--machine-id', 'fixture', '--data-dir', join(root, 'data'), '--workflows-dir', factory, '--git-remote-base', root, '--heartbeat-every', '0']);
   const start = () => createEngine(launch, { cwd: root, home: root, env, log() {} });

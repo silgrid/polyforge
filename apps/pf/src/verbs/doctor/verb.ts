@@ -19,7 +19,6 @@ import { cli as wire, encodeDocument, marshal, OrderedObject } from '@polyforge/
 import { GoRawJSON } from '@polyforge/kernel';
 import { extensionsPointer, type Verb } from '../../kernel/command.ts';
 import { stationToken } from '../../kernel/stepctx.ts';
-import { dirProjects } from '../../shared/mapping.ts';
 import { callEngine, newProxyClient, udsTransport } from '../../transport/index.ts';
 import { laneHeaders, lanesAvailableCheck, workflowLanesCheck } from '../../shared/lanes.ts';
 import type { CliContext } from '../../kernel/context.ts';
@@ -97,7 +96,7 @@ export const doctorVerb: Verb = {
     const flag = (name: string) => fs.lookup(name)?.value.string() === 'true';
     const token = stationToken(cli.env);
     const { checks, sections, cells } = await runDoctorChecks({
-      configPath: cli.configPath, env: cli.env, extensionsPointer, dirProjects,
+      configPath: cli.configPath, env: cli.env, extensionsPointer,
       laneHeaders, workflowLanes: workflowLanesCheck, availableLanes: lanesAvailableCheck,
       proxy: (socket, profile, timeoutMs) => newProxyClient(socket, profile, { token, timeoutMs }),
       status: (socket, profile, timeoutMs, harnesses) => callEngine(

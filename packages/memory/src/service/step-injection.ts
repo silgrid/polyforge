@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { errorText, writeAsync } from '@polyforge/kernel';
-import { defaultMemoryPolicy, type MemoryPolicy } from '@polyforge/contract/host';
+import type { ProjectSettings } from '@polyforge/workspace';
+import { memoryPolicyFor } from '../config/memorypolicy.ts';
 
 export type RecalledMemory = { id: string; type: string; title: string; excerpt: string };
 type Injection = {
@@ -8,11 +9,12 @@ type Injection = {
   item: { id: string; project_id: string; goal: string; labels: readonly string[] | null };
   recall(query: string, project: string, limit: number): Promise<readonly RecalledMemory[]>;
   topK?: number;
-  policy?: Partial<MemoryPolicy>;
+  policy?: ProjectSettings['memory_policy'];
 };
 
 // A failed search or snapshot write must not block a claim.
 export async function stepInjection({ dir, item, recall, topK, policy }: Injection): Promise<string> {
+  const effectivePolicy = memoryPolicyFor(policy);
   const query = [item.goal, ...(item.labels ?? [])].join(' ').trim();
   const limit = topK && topK > 0 ? Math.min(topK, 50) : 10;
   let items: RecalledMemory[] = [];
@@ -34,6 +36,6 @@ export async function stepInjection({ dir, item, recall, topK, policy }: Injecti
     } catch (err) { process.stderr.write(`${item.id}: ${name} write failed: ${errorText(err)}\n`); }
   }
   await snapshot('recalled-memories', { work_item_id: item.id, query, top_k: limit, items, notice, created_at: new Date().toISOString() });
-  await snapshot('memory-policy', { ...defaultMemoryPolicy(), ...policy });
+  await snapshot('memory-policy', effectivePolicy);
   return paths.length ? `Memory: ${paths.join(', ')}` : '';
 }

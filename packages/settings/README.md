@@ -1,8 +1,9 @@
 # Host configuration service
 
 `configFile(path?)` opens the internal settings interface for one `config.toml`.
-The default is `~/.config/polyforge/config.toml`. Use an explicit temporary path in
-fixtures. This interface has no CLI, network listener or step-agent entry point.
+The default is `~/.config/polyforge/config.toml`, under `XDG_CONFIG_HOME`
+instead of `~/.config` when that variable is absolute. `withEnv` scopes these
+paths per invocation. Use an explicit temporary path in fixtures. This interface has no CLI, network listener or step-agent entry point.
 The station environment, individual settings files, repository configuration and
 environments are separate resources.
 
@@ -10,6 +11,18 @@ environments are separate resources.
 `read({workspace: path})` return `{value, cas}`. An absent host has value `{}`;
 an absent named section has value `undefined`. No read or mutation result
 contains `api_key`. Keep the revision with the displayed values until save.
+
+`routing()` returns the public document with only the hub binding for each
+project. It and section reads validate all bindings but omit unrelated project
+policies so an invalid policy doesn't block admission in another workspace.
+`read()` and writes validate the entire document. Workspace keys beginning
+with `~/` refer to the same section and revision as their absolute path.
+
+Only internal connection assembly uses `runtime()`: one validated document
+including the connection keys. Never expose this to a page, socket, log or
+agent. `resolveHost(doc.host)` applies host resource limits, path expansion
+and defaults without writing them back. `durationMs` converts duration strings
+for timers. `workspacePlan(doc, name)` selects active mappings for one hub.
 
 ```ts
 const file = configFile(path);

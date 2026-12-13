@@ -41,8 +41,8 @@ test('losing a frozen brief isolates just its holder before replay and reclaim c
     }
     return json(item());
   });
-  const config = join(root, 'cli.toml');
-  writeFileSync(config, `server = "${hub.url}"\napi_key = "fixture"\n[workspace."${root}"]\nprojects = ["demo"]\n`, { mode: 0o600 });
+  const config = join(root, 'config.toml');
+  writeFileSync(config, `[hub.default]\nserver = "${hub.url}"\napi_key = "fixture"\n[workspace."${root}"]\nname = "ws"\nproject.demo.hub = "default"\n`, { mode: 0o600 });
   const start = async () => {
     const launch = parseEngineArgs(['--config', config, '--workflows-dir', factory, '--data-dir', join(root, 'data'), '--socket', join(root, 'station.sock'),
       '--machine-id', 'fixture', '--git-remote-base', remote, '--heartbeat-every', '0']);

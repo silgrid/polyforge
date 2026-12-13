@@ -23,7 +23,7 @@ function ticket(status: string, extra: Record<string, unknown> = {}): string {
 const patchOf = (seen: Seen[]): Record<string, any> => JSON.parse(seen.find((s) => s.method === 'PATCH')!.body);
 
 test('confirm on a ticket waiting on answers: the marker goes, the recommendations go into 已定, needs_owner → ready in one PATCH', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
     'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: ticket('needs_owner') },
@@ -45,7 +45,7 @@ test('confirm on a ticket waiting on answers: the marker goes, the recommendatio
 });
 
 test('confirm on an AI-started ticket: refused without --approve (nothing written); with it the transition carries approve', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
     'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: ticket('needs_owner', { source: 'ai' }) },
@@ -68,7 +68,7 @@ test('confirm on an AI-started ticket: refused without --approve (nothing writte
 
 test("confirm on the butler's ticket: refused without --approve, save its fix of what a step found", T, async () => {
   for (const [attrs, refused] of [[{}, true], [{ claim_for: { user: 'usr_1', reason: 'fixes:pf-3' } }, false]] as const) {
-    const sc = scratch();
+    const sc = await scratch();
     const st = await startStation(sc.dir, {
       'GET /profiles': noIndex,
       'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: ticket('needs_owner', { source: 'butler', attrs }) },
@@ -93,7 +93,7 @@ test("confirm on the butler's ticket: refused without --approve, save its fix of
 });
 
 test('answer: the answers into 已定 (dated, named), needs_owner → draft, then the update round at the station', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
     'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: ticket('needs_owner') },
@@ -117,7 +117,7 @@ test('answer: the answers into 已定 (dated, named), needs_owner → draft, the
 });
 
 test('answer: a ticket not waiting on answers, or no --content, is refused before anything is written', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
     'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: ticket('ready') },
@@ -138,7 +138,7 @@ test('answer: a ticket not waiting on answers, or no --content, is refused befor
 });
 
 test('confirm on a waiting ticket whose analysis carries no marker (a session report, a waiver, the cascade) still moves it to ready', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const plain = JSON.stringify({ id: 'wi_abc', slug: 'pf-42', project: 'polyforge', status: 'needs_owner', content: '## 验收\n\n- AC1 x\n\n## 分析\n\n免分析（2026-12-07，owner）\n', updated_at: 't1' });
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
@@ -156,7 +156,7 @@ test('confirm on a waiting ticket whose analysis carries no marker (a session re
 });
 
 test('pf resume is gone: a parked work item continues with pf answer, nothing reaches the hub', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await startStation(sc.dir, { 'GET /profiles': noIndex });
   try {
     for (const args of [['resume', 'pf-42'], ['resume', 'pf-42', '--replan']]) {
@@ -171,7 +171,7 @@ test('pf resume is gone: a parked work item continues with pf answer, nothing re
 });
 
 test('file edit of a running work item\'s acceptance says it goes back to draft at its next step boundary', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
     'PATCH /aihub/api/v1/work-items/pf-42': { status: 200, body: ticket('running') },
@@ -189,7 +189,7 @@ test('file edit of a running work item\'s acceptance says it goes back to draft 
 });
 
 test('file create --suggest-lane: no lane, the attrs say the analysis suggests one, the station is asked; not with --bundle', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
     'POST /aihub/api/v1/work-items': { status: 200, body: JSON.stringify({ id: 'wi_abc', slug: 'pf-42', project: 'polyforge', status: 'draft', goal: 'g', updated_at: 't1' }) },
@@ -215,7 +215,7 @@ test('file create --suggest-lane: no lane, the attrs say the analysis suggests o
 });
 
 test('confirm on a ticket filed without a lane binds the suggested lane in the same write; --bundle names another', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const suggested = JSON.stringify({ id: 'wi_abc', slug: 'pf-42', project: 'polyforge', status: 'needs_owner', bundle_name: null, attrs: { prep_lane: 'suggest' }, updated_at: 't1',
     content: '## 验收\n\n- AC1 x\n\n' + analysis + '\n### 9. 建议车道\n\n建议车道：develop\n\n改代码\n' });
   for (const [args, want] of [[[], 'develop'], [['--bundle', 'micro'], 'micro']] as const) {
@@ -238,7 +238,7 @@ test('confirm on a ticket filed without a lane binds the suggested lane in the s
 });
 
 test('a decision the AIHub refuses says why: not the reporter, a maintainer or an admin (CORE-403); moved on meanwhile (STATUS_CHANGED)', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const refusals = [
     [{ code: 'CORE-403', detail: 'only the reporter, a maintainer or an admin may move it on' }, 403, /only its reporter, a project maintainer or an admin may decide/],
     [{ code: 'CORE-409', detail: 'work item wi_abc is ready, not needs_owner', extra: { reason: 'STATUS_CHANGED' } }, 409, /moved on meanwhile — nothing was written/],
@@ -264,7 +264,7 @@ test('a decision the AIHub refuses says why: not the reporter, a maintainer or a
 });
 
 test('confirm on a draft (its analysis still running, or not decided yet) is refused before anything is written', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
     'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: ticket('draft') },
@@ -284,7 +284,7 @@ test('confirm on a draft (its analysis still running, or not decided yet) is ref
 test('confirm writes the blocks edges item 4\'s 依赖 line names before the ready move; a refused edge stops the confirm', T, async () => {
   const withDeps = (status: string) => JSON.stringify({ id: 'wi_abc', slug: 'polyforge#42', project: 'polyforge', status, updated_at: 't1',
     content: '## 背景\n\nx\n\n## 验收\n\n- AC1 x\n\n' + analysis + '\n### 4. 与其他未完成票的依赖或冲突\n\n依赖：after #7, after #8\n' });
-  const sc = scratch();
+  const sc = await scratch();
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
     'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: withDeps('needs_owner') },
@@ -304,7 +304,7 @@ test('confirm writes the blocks edges item 4\'s 依赖 line names before the rea
     await st.close();
     sc.cleanup();
   }
-  const sc2 = scratch();
+  const sc2 = await scratch();
   const st2 = await startStation(sc2.dir, {
     'GET /profiles': noIndex,
     'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: withDeps('needs_owner') },

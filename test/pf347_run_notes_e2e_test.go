@@ -163,10 +163,7 @@ func TestRunNotesEndToEnd(t *testing.T) {
 	notes := runNotesOf(t, inst, wi)
 	assertMarked(t, notes, wi, d.machineID)
 
-	cliCfg := filepath.Join(t.TempDir(), "cli.toml")
-	if err := os.WriteFile(cliCfg, []byte("[workspace.\""+d.workspace+"\"]\nprojects = [\""+v1Project+"\"]\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	cliCfg := d.configPath()
 	pfHuman := func(args ...string) (string, error) {
 		t.Helper()
 		cmd := exec.Command(inst.pfPath, append([]string{"--config", cliCfg}, args...)...)

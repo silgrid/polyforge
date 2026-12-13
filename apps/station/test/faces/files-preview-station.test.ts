@@ -67,8 +67,8 @@ test('a WebSocket server and Vite in the host open through the real station\'s /
   const data = join(dir, 'data');
   const app = join(workspace, 'demo', 'app');
   for (const path of [configDir, app, join(workspace, 'demo', 'ws'), join(dir, 'state')]) await mkdir(path, { recursive: true });
-  const config = join(configDir, 'cli.toml');
-  await writeFile(config, 'user_id = "usr_owner"\n', { mode: 0o600 });
+  const config = join(configDir, 'config.toml');
+  await writeFile(config, '[hub.default]\nserver = "http://127.0.0.1:9"\nuser_id = "usr_owner"\n', { mode: 0o600 });
   const port = await freePort();
   const host = `127.0.0.1:${port}`;
   const origin = `http://${host}`;

@@ -61,7 +61,7 @@ function misfits(page: Page, name: string) {
 }
 
 const settingsCell = (id: string) => ({ id, name: id, state: 'serving', server: `https://${id}.example.test/`, limit: 0, effectiveLimit: 8,
-  stepTimeout: null, stallWindow: null, workspaces: [] });
+  workspaces: [] });
 // Pi and Claude Code installed, two AIHubs, two workspaces; the fixture's projects (polyforge, workbench).
 const data = {
   harnesses: { pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' } },

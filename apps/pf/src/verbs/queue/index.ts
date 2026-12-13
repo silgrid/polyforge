@@ -64,7 +64,7 @@ const queueVerb: Verb = {
     'pf queue --readable [<filters>] [--limit N] [--summary] [--after <cursor>]\n' +
     'pf queue --ready [--project P]\n\n' +
     'Without --project: one merged list over ALL mapped projects (the\n' +
-    '[workspace] mapping in cli.toml); --project P is passed to aihub\n' +
+    '[workspace] mapping in config.toml); --project P is passed to aihub\n' +
     'unvalidated (read-only: the mapping governs placement, not knowledge).\n' +
     '--bundle and --attr pass straight through as aihub\'s list filters\n' +
     '(?bundle=L, ?attr=<path>:<value>; each --attr is split at its first\n' +

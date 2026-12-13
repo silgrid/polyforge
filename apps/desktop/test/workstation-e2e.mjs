@@ -1,7 +1,8 @@
 // carries: apps/desktop/src/renderer/*, apps/desktop/src/shared/*, packages/ui/src/**, apps/station/*
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
+import { configFile } from '@polyforge/settings';
 import { once } from 'node:events';
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer as httpServer, request } from 'node:http';
@@ -314,20 +315,11 @@ async function startHubs() {
   return hubs;
 }
 
-/**
- * The Host file (the default Cell) and the two named Cells' files, as `pf cell add` leaves them: each its AIHub and
- * key, the default Cell the review tier and — as saving its key in 设置 leaves it — the key's user, who answers its
- * jobs' questions; default and memory-e2e already map `project`, messages-e2e maps nothing yet.
- */
-async function writeCells(configDir, hubs, project) {
-  const workspace = projects => `[workspace.${JSON.stringify(project)}]\nprojects = ${JSON.stringify(projects)}\n`;
-  await mkdir(configDir, { recursive: true });
-  await writeFile(join(configDir, 'cli.toml'), `server = "${hubs.urls.default}"\napi_key = "fixture-key-default"\nuser_id = "${owner}"\n\n` +
-    `[step_tiers]\nreview = ["pi:test-model"]\n\n${workspace(['polyforge'])}`, { mode: 0o600 });
-  await writeFile(join(configDir, 'cli-memory-e2e.toml'), `server = "${hubs.urls['memory-e2e']}"\napi_key = "fixture-key-memory"\n\n` +
-    workspace(['sandbox']), { mode: 0o600 });
-  await writeFile(join(configDir, 'cli-messages-e2e.toml'), `server = "${hubs.urls['messages-e2e']}"\napi_key = "fixture-key-messages"\n`,
-    { mode: 0o600 });
+async function writeCells(file, hubs) {
+  await file.update('host', { default_models: ['pi:fixture/pi-standard'] }, file.read('host'));
+  for (const [hub, key] of [['default', 'default'], ['memory-e2e', 'memory'], ['messages-e2e', 'messages']]) {
+    await file.update({ hub }, { server: hubs.urls[hub], api_key: `fixture-key-${key}`, user_id: owner }, file.read({ hub }));
+  }
 }
 
 /**
@@ -511,7 +503,7 @@ async function run() {
   // A failure leaves screenshots and logs in evidence/workstation-e2e/ (smoke-evidence.mjs, README「失败证据」).
   const evidence = smokeEvidence('workstation-e2e');
   const password = randomBytes(24).toString('hex');
-  // The workstation root holds one directory pf already maps; the test registers it as the workspace `project`.
+  // No workspace exists in the settings until the page registers it.
   const workspace = join(root, 'workspace');
   const project = join(workspace, 'project');
   const web = join(root, 'web');
@@ -551,7 +543,9 @@ async function run() {
     await writeFile(join(project, 'docs', 'README.md'), '# 主机验收\n\n这是会话工作区里的文件。\n');
     const { pi, claude } = await prepareFixtures(root);
     hubs = await startHubs();
-    await writeCells(configDir, hubs, project);
+    const configPath = join(configDir, 'config.toml');
+    const file = configFile(configPath);
+    await writeCells(file, hubs);
     const laneSteps = await prepareLanes(laneDir);
     async function turns() {
       const text = await readFile(join(root, 'turns.jsonl'), 'utf8').catch(error => {
@@ -607,7 +601,7 @@ async function run() {
     // engine in process; ready once the pages listen and the engine's socket answers GET /status.
     async function startService() {
       const child = spawn(process.execPath, ['--conditions=source', '--disable-warning=ExperimentalWarning', 'src.ts',
-        '--config', join(configDir, 'cli.toml'), '--data-dir', data, '--workflows-dir', laneDir, '--git-remote-base', gitRemotes,
+        '--config', configPath, '--data-dir', data, '--workflows-dir', laneDir, '--git-remote-base', gitRemotes,
         '--pi-bin', pi, '--heartbeat-every', '1s'], {
         cwd: serviceDir, stdio: ['ignore', 'pipe', 'pipe'], env: {
           // Node's directory, the fixtures', then the system's (python3, flock, sh beside a Node that is not /usr/bin's)
@@ -676,8 +670,7 @@ async function run() {
     assert.deepEqual(Object.fromEntries(harnesses.map(({ id, state }) => [id, state])), { pi: 'ready', claude: 'ready' });
     console.log('PASS workstation detects both existing harnesses without installing');
 
-    // Register the workspace, an existing directory pf already maps, by its path; registering runs no pf init, so
-    // 设置 › 工作空间 › 维护 then runs the real pf init once per mapping Cell.
+    // Register by path before selecting projects so all bindings use the page's version.
     const sidebar = page.getByRole('complementary', { name: '会话导航', exact: true });
     await sidebar.getByRole('button', { name: '添加工作空间', exact: true }).click();
     const addDialog = page.getByRole('dialog', { name: '添加工作空间', exact: true });
@@ -687,32 +680,48 @@ async function run() {
     assert.deepEqual(added.request().postDataJSON(), { path: project });
     await check(addDialog.locator('.workspace-add-location')).toHaveText(`主机位置：${await realpath(project)}`);
     await addDialog.getByRole('button', { name: '完成', exact: true }).click();
-    await check(sidebar.getByTitle(project, { exact: true })).toContainText('default·polyforge memory-e2e·sandbox');
+    const registered = () => file.read({ workspace: project });
+    assert.equal(registered().value.name, 'project');
+    assert.deepEqual(registered().value.project ?? {}, {});
     await sidebar.getByRole('button', { name: '设置', exact: true }).click();
     const initDialog = page.getByRole('dialog', { name: '设置', exact: true });
     await initDialog.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: '工作空间', exact: true }).click();
     await initDialog.getByRole('navigation', { name: '工作空间列表', exact: true }).getByRole('button', { name: /^project/ }).click();
     const initDetail = initDialog.getByRole('region', { name: '工作空间详情' });
+    await initDetail.getByRole('tab', { name: '项目绑定', exact: true }).click();
+    for (const [hub, name] of [['default', 'polyforge'], ['memory-e2e', 'sandbox']]) {
+      const binding = initDetail.getByRole('region', { name: `AIHub ${hub}`, exact: true });
+      const [reply] = await Promise.all([
+        page.waitForResponse(r => new URL(r.url()).pathname === '/api/workspaces/binding' && r.request().method() === 'PUT'),
+        binding.getByRole('checkbox', { name: new RegExp(`^${name}`) }).check(),
+      ]);
+      assert.equal(reply.status(), 200);
+      assert.equal((await reply.json()).init.memoryPolicy, 'inserted');
+      assert.equal(registered().value.project[name].hub, hub);
+      await check(binding.getByRole('checkbox', { name: new RegExp(`^${name}`) })).toBeChecked();
+    }
     await initDetail.getByRole('tab', { name: '维护', exact: true }).click();
     await initDetail.getByRole('button', { name: '重新初始化', exact: true }).click();
     await check(initDetail.getByRole('list', { name: '初始化结果' }).getByRole('listitem'))
-      .toHaveText([/^AIHub default已初始化，并写入默认记忆策略。$/, /^AIHub memory-e2e已初始化，并写入默认记忆策略。$/]);
+      .toHaveText([/^AIHub default已初始化，记忆策略未变。$/, /^AIHub memory-e2e已初始化，记忆策略未变。$/]);
     await initDialog.getByRole('button', { name: '关闭设置', exact: true }).click();
-    // pf init's work, once per mapping Cell: each mapping Cell's file gains the workspace's memory policy (messages-e2e,
-    // mapping nothing, none), the directory the managed notes block and the workspace layout.
-    const policy = `[memory_policy.${JSON.stringify(project)}.default]`;
-    const cellFile = name => readFile(join(configDir, name), 'utf8');
-    const policies = async name => (await cellFile(name)).split(policy).length - 1;
-    assert.deepEqual([await policies('cli.toml'), await policies('cli-memory-e2e.toml'), await policies('cli-messages-e2e.toml')], [1, 1, 0]);
+    await check(sidebar.getByTitle(project, { exact: true })).toContainText('default·polyforge memory-e2e·sandbox');
+    const policies = () => Object.values(registered().value.project).filter(row => row.memory_policy).map(row => row.hub).sort();
+    assert.deepEqual(policies(), ['default', 'memory-e2e']);
     assert.match(await readFile(join(project, 'AGENTS.md'), 'utf8'), /^<!-- polyforge:managed:version="1\.0" -->\n<!-- polyforge:layout -->\n/);
     for (const dir of ['capsules', 'scratch/raw', 'scratch/tasks', 'scratch/sessions']) assert.ok((await stat(join(project, dir))).isDirectory(), dir);
-    assert.ok(JSON.parse(await readFile(join(root, 'state', 'workspaces.json'), 'utf8')).workspaces.some(row => row.path === project));
-    console.log('PASS the add dialog registers a pf-mapped directory and 维护 runs the real pf init once per mapping Cell');
+    assert.equal((await stat(configPath)).mode & 0o777, 0o600);
+    console.log('PASS the add dialog registers a directory and 维护 initializes each mapped connection');
 
-    // The team-message Cell maps the workspace from its project candidates (its AIHub's projects); the workstation
-    // writes the mapping into the Cell's file through pf.
     const bindMark = hubs.requests.length;
-    const unbound = await cellFile('cli-messages-e2e.toml');
+    const bindingHash = async () => {
+      const index = await page.request.get(`${origin}/api/workspaces`);
+      assert.equal(index.status(), 200);
+      return (await index.json()).cells.find(row => row.profile === 'messages-e2e').configHash;
+    };
+    const unbound = await bindingHash();
+    assert.ok(unbound);
+    const beforeBinding = registered();
     await sidebar.getByRole('button', { name: '设置', exact: true }).click();
     const bindDialog = page.getByRole('dialog', { name: '设置', exact: true });
     // Workspaces are a settings page of their own (dev.30).
@@ -729,17 +738,22 @@ async function run() {
     assert.equal(bound.status(), 200);
     await check(messagesCell.getByRole('checkbox', { name: /^teamroom/ })).toBeChecked();
     await check(messagesCell.getByRole('alert')).toHaveCount(0);
-    // projects get asked the Cell's AIHub; config set --expect-hash wrote the Cell's file over the hash the page read
-    // (the answer names the new one); pf init gave it the workspace's memory policy.
     assert.equal(hubs.requests.slice(bindMark).filter(line => line === 'messages-e2e GET /api/v1/projects/teamroom').length, 1);
-    const sha256 = text => createHash('sha256').update(text).digest('hex');
-    const bindFile = await cellFile('cli-messages-e2e.toml');
-    assert.equal(bound.request().postDataJSON().expectHash, sha256(unbound));
-    assert.equal((await bound.json()).configHash, sha256(bindFile));
-    assert.ok(bindFile.includes(`[workspace.${JSON.stringify(project)}]\nprojects = ["teamroom"]\n`), bindFile);
-    assert.equal(await policies('cli-messages-e2e.toml'), 1);
+    assert.equal(bound.request().postDataJSON().expectHash, unbound);
+    const updated = (await bound.json()).configHash;
+    assert.notEqual(updated, unbound);
+    assert.equal(updated, await bindingHash());
+    assert.notEqual(registered().cas, beforeBinding.cas);
+    assert.equal(registered().value.project.teamroom.hub, 'messages-e2e');
+    assert.deepEqual(policies(), ['default', 'memory-e2e', 'messages-e2e']);
+    const staleBinding = await page.request.put(`${origin}/api/workspaces/binding`, {
+      headers: { origin }, data: { ...bound.request().postDataJSON(), projects: [] },
+    });
+    assert.equal(staleBinding.status(), 409);
+    assert.equal(updated, await bindingHash());
+    assert.equal(registered().value.project.teamroom.hub, 'messages-e2e');
     await bindDialog.getByRole('button', { name: '关闭设置', exact: true }).click();
-    console.log('PASS settings binds a Cell project to the workspace through projects get, config set --expect-hash and pf init');
+    console.log('PASS settings validates the project, binds with the version read, initializes policy and refuses a stale edit');
 
     const ids = new Map();
     for (const exchange of exchanges) {

@@ -63,7 +63,7 @@ truncated regardless of `--max-bytes`:
 
 | Code | When | What to tell the user |
 |---|---|---|
-| `AUTH-401` | api key missing or invalid | Credential rejected — check the Cell's `api_key` (`pf [--profile NAME] config set api_key`). |
+| `AUTH-401` | api key missing or invalid | Credential rejected — check the Cell's `api_key` in Settings › AIHub. |
 | `MEM-404` | Unknown or invisible memory id | No such memory (or it is not visible to you) — the id comes from a `recall` hit (`items[].id`). |
 | `DAEMON-400` `the working directory … is a workspace of N Cells …` | `show <id>` (a memory id names no project) in a shared directory (one directory several Cells map, each with its own projects) without `--profile` — local refusal, exit 1, nothing sent | Nothing was sent. Pass `--profile` with the Cell the owner names; if the owner did not say which Cell, ask — never pick a `--profile` yourself. |
 
@@ -89,7 +89,7 @@ body verbatim, `{"id":"mem_…","status":"redacted"}`.
 | `MEM-404` | Unknown or invisible id, or a memory already redacted — the server answers all three alike | Nothing to redact (it may already be gone) — the id comes from a `recall` hit or a `remember` answer. |
 | `MEM-409` `memory is redacted` | Two redacts of the same memory at once: the later one lost the race | It is redacted — treat it as done, exactly like a success. |
 | `MEM-403` | You are neither the author nor an admin | Only its author (or an admin) can redact it; nothing changed. |
-| `CORE-403` `PROJECT_DEACTIVATED` | The memory's project is deactivated (read-only) | Restore the project first (`pf projects restore <name>`). |
+| `CORE-403` `PROJECT_DEACTIVATED` | The memory's project is deactivated (read-only) | Restore the project first in project settings. |
 | `AUTH-401` | api key missing or invalid | Credential rejected — check the Cell's `api_key`. |
 | `DAEMON-400` `the working directory … is a workspace of N Cells …` | Shared directory without `--profile` (a memory id names no project) — local refusal, exit 1, nothing sent | Pass `--profile` with the Cell the owner names; never pick one yourself. |
 

@@ -1,150 +1,83 @@
+// carries: apps/station/src/assemble.ts, apps/station/src/settings/settings-service.ts, apps/station/src/settings/reload.ts, packages/kernel/src/writelock.ts
 package test
 
-// w41_config_notify_outside_flock_repro_test.go: the repro for the
-// `pf config set` writer-flock defect carried by (F1).
-//
-// The writer flock (`<cli.toml>.lock`) exists to serialize the local
-// read-modify-write: the read, the validation and the atomic write.
-// `POST /config/reload` is a cross-process round trip to the daemon and
-// must NOT run while that flock is held — a slow or stuck daemon would
-// hold every other `pf config` writer for the client timeout. This test
-// stands a fake daemon on a real unix socket and, from inside the
-// /config/reload handler (i.e. while the CLI is waiting on the round
-// trip), tries to take the writer flock the same way a second writer
-// would. The observed fact is the assertion.
-//
-// Baseline posture: on the claim tree `pf config` does not exist yet, so
-// this test is an assertion-level red (the verb is unknown) and never a
-// build red. Once the sealed sequence is carried, the same
-// test compiles unchanged and fails on the flock fact alone.
-
 import (
-	"fmt"
-	"net"
-	"net/http"
+	"bufio"
+	"bytes"
+	"context"
+	"io"
 	"os"
-	"path/filepath"
-	"sync"
+	"os/exec"
 	"testing"
 	"time"
 )
 
-// w41FlockProbe is the fake daemon's observation of one /config/reload
-// round trip: how many arrived and whether the writer flock was free at
-// that instant.
-type w41FlockProbe struct {
-	mu     sync.Mutex
-	reload int
-	lock   string // "free" | "held" | "missing" | "error:<msg>"
-	detail string
-	done   chan struct{}
-}
+// Keep the engine dispatch pending while a second process writes the same section.
+// The station's own settings service must release the file lock before notification.
+const w41Notify = `
+import { assembleCalls } from './apps/station/src/assemble.ts';
+import { createSettingsService } from './apps/station/src/settings/settings-service.ts';
+import { configFile } from '@polyforge/settings';
+import { once } from 'node:events';
+const path = process.argv[1];
+const engine = { async dispatch(req, who) {
+  if (req.method !== 'POST' || req.path !== '/config/reload' || who.profile !== 'default') throw new Error('wrong reload target');
+  process.stdout.write('reload\n');
+  await once(process.stdin, 'data');
+  process.stdin.pause();
+  return {status: 200, headers: {'content-type':'application/json'}, body: Buffer.from('{"outcomes":[{"key":"claude_bin","class":"live","status":"applied"}]}')};
+}};
+const pf = assembleCalls({engine: () => engine, configPath: path, env: process.env});
+const settings = createSettingsService({pf, cwd: process.cwd(), selectPi: () => undefined});
+const {cas} = configFile(path).read('host');
+const result = await settings.write({kind:'host',cas,patch:{claude_bin:'/opt/w41-new-claude'}}, () => {});
+if (result.kind !== 'host') throw new Error('missing host write acknowledgment');
+`
 
-func (p *w41FlockProbe) record() {
-	p.mu.Lock()
-	p.reload++
-	p.mu.Unlock()
-	select {
-	case p.done <- struct{}{}:
-	default:
-	}
-}
-
-func (p *w41FlockProbe) snapshot() (int, string, string) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.reload, p.lock, p.detail
-}
-
-// w41ProbeFlock tries to take the writer lock of cfg exactly as a
-// concurrent `pf config` writer would: the TS pf holds the lock as the
-// directory `<cfg>.wlock`, created by an atomic mkdir and removed after the
-// write (present = held, absent = free; ruling R1 — the Go pf flocked a
-// sibling `<cfg>.lock`).
-func w41ProbeFlock(cfg string) (state, detail string) {
-	dir := cfg + ".wlock"
-	if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
-		return "held", dir + " exists"
-	} else if err != nil && !os.IsNotExist(err) {
-		return "error:" + err.Error(), dir
-	}
-	return "free", ""
-}
-
-// w41FakeDaemon stands a unix-socket HTTP server that answers
-// /config/reload with a live-class outcome and probes the writer lock of
-// cfg as the request arrives.
-func w41FakeDaemon(t *testing.T, sock, cfg string) *w41FlockProbe {
-	t.Helper()
-	p := &w41FlockProbe{done: make(chan struct{}, 8)}
-	mux := http.NewServeMux()
-	mux.HandleFunc("/config/reload", func(w http.ResponseWriter, r *http.Request) {
-		state, detail := w41ProbeFlock(cfg)
-		p.mu.Lock()
-		p.lock, p.detail = state, detail
-		p.mu.Unlock()
-		p.record()
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"outcomes":[{"key":"claude_bin","class":"live","status":"applied"}]}`)
-	})
-	if err := os.Remove(sock); err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
-	l, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatalf("unix listen %s: %v", sock, err)
-	}
-	srv := &http.Server{Handler: mux}
-	go func() { _ = srv.Serve(l) }()
-	t.Cleanup(func() { _ = srv.Close() })
-	return p
-}
-
-// TestW41ConfigSetNotifiesDaemonAfterReleasingTheWriterFlock is F1:
-// `pf config set claude_bin …` must have released the `<cli.toml>.lock`
-// writer flock before it asks the daemon to reload. Observed fact:
-// the /config/reload handler cannot take the flock (it is still held by
-// the CLI waiting on the answer).
 func TestConfigNotifyOutsideWriterFlock(t *testing.T) {
-	dir := t.TempDir()
-	cfg := filepath.Join(dir, "cli.toml")
-	// A mapping-less file keeps the write on the flat-key path: no
-	// mapping change, so no /config/check preflight — the only daemon
-	// round trip is /config/reload.
-	if err := os.WriteFile(cfg, []byte("server = \"http://127.0.0.1:1\"\n"), 0o600); err != nil {
+	cfg := fixtureConfig(t, "", map[string]any{"max_jobs": 3}, nil, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "node", "--conditions=source", "--input-type=module", "-e", w41Notify, cfg)
+	cmd.Dir = v1Root(t)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
 		t.Fatal(err)
 	}
-	sock := filepath.Join(shortTmp(t, "w41sock"), "daemon.sock")
-	probe := w41FakeDaemon(t, sock, cfg)
-
-	out, code := w113Pf(t, nil, w113Env{home: t.TempDir(), config: cfg, socket: sock},
-		"config", "set", "claude_bin", "/opt/w41-new-claude")
-	if code != 0 {
-		t.Fatalf("pf config set claude_bin: exit %d (output %q)", code, out)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
 	}
-	select {
-	case <-probe.done:
-	case <-time.After(10 * time.Second):
-		t.Fatalf("the daemon never received POST /config/reload (output %q)", out)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
 	}
-	reloads, state, detail := probe.snapshot()
-	if reloads == 0 {
-		t.Fatalf("the daemon never received POST /config/reload (output %q)", out)
+	defer func() {
+		_ = stdin.Close()
+		if err := cmd.Wait(); err != nil {
+			t.Errorf("settings writer: %v: %s", err, stderr.String())
+		}
+	}()
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil || line != "reload\n" {
+		t.Fatalf("missing reload notification: %q (%v)", line, err)
 	}
-	switch state {
-	case "missing":
-		t.Fatalf("premise broken: %s did not exist when /config/reload arrived (%s) — "+
-			"this test probes the writer flock at the documented sibling path", cfg+".lock", detail)
-	case "held":
-		t.Fatalf("F1 reproduced: the CLI still held the writer flock (%s: %s) while it waited on "+
-			"POST /config/reload — a concurrent `pf config` writer is blocked behind the daemon round trip",
-			cfg+".lock", detail)
-	case "free":
-		// the required order: write + note, release, then notify
-	default:
-		t.Fatalf("could not determine the writer-flock state at notify time: %s (%s)", state, detail)
+	if _, err := os.Stat(cfg + ".wlock"); !os.IsNotExist(err) {
+		t.Fatalf("writer lock at notification: %v", err)
 	}
-	if detail != "" && state == "free" {
-		t.Logf("flock probe detail: %s", detail)
+	host, cas := fixtureSection(t, cfg, "host")
+	if host["claude_bin"] != "/opt/w41-new-claude" {
+		t.Fatal("reload preceded write")
+	}
+	if err := fixtureUpdate(t, cfg, "host", map[string]any{"max_jobs": 4}, cas); err != nil {
+		t.Fatal(err)
+	}
+	host, _ = fixtureSection(t, cfg, "host")
+	if host["max_jobs"] != float64(4) || host["claude_bin"] != "/opt/w41-new-claude" {
+		t.Fatal("concurrent write was lost")
+	}
+	if _, err := io.WriteString(stdin, "continue\n"); err != nil {
+		t.Fatal(err)
 	}
 }

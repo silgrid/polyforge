@@ -4,6 +4,7 @@ import { alertsList, msgAck, msgContacts, msgConversations, msgGroupCreate, msgG
   projectsGet, whoami } from '@polyforge/hub';
 import { hubRows, readRegistry, whoamiOf, whoamiUnsupported } from '@polyforge/hub/host';
 import { issue, preview } from '@polyforge/host';
+import { resolveHost } from '@polyforge/settings';
 import { createFeedback, createGitIdentity, debug, resources, type createGitHub, type createHostHealth,
   type DebugSources, type FeedbackOps, type startResourceSampler } from '@polyforge/host/station';
 import { createAlerts, createTeam, type TeamHub } from '@polyforge/messaging/station';
@@ -93,7 +94,7 @@ export function feedbackOps(pf: Pf, cwd: string): FeedbackOps {
     async preview(at, input) {
       const options = { timeoutMs: 20_000 };
       let draft = await settled(pf.hub('feedback preview', at, (ctx, cli) =>
-        preview(cli.previewSource(ctx), cli.cfg.daemon.containerEngine, input, cli.env, cli.cwd, null, cli.version), options));
+        preview(cli.previewSource(ctx), resolveHost(cli.config.host, cli.env).container_engine, input, cli.env, cli.cwd, null, cli.version), options));
       if (draft instanceof PfRefusal && !input.wi) {
         const unreachable = new Error(draft.detail);
         draft = await settled(pf.local('feedback preview', { cwd: at.cwd }, cli => preview(null, '', input, cli.env, cli.cwd, unreachable, cli.version), options));

@@ -1,48 +1,14 @@
-// writelock.ts — the cross-process writer lock of the config files
-// (polyforge#286 dev.29 C4: TS-SPLIT F16, the main session's ruling R1).
-//
-// The Go pf serialized the writers of one config file with a flock on a
-// sibling file (cli/config_write.go lockConfigFile: `<file>.lock`, a
-// workspace yaml's `.polyforge.lock`). dev.29 keeps ONE write path that
-// the CLI and the station share: a mkdir-atomic lock DIRECTORY beside the
-// file, holding a record of its holder (pid, /proc starttime, boot id). A
-// lock whose holder no longer runs (gone, a zombie, a reused pid, another
-// boot) is stale and is taken over; a live holder is waited for, as the
-// flock waited. The lock directory is removed when the write is done, so
-// the on-disk format of the config files is unchanged and nothing is left
-// beside them; a lock directory a crash leaves behind is harmless (the next
-// writer takes it over).
-//
-// Names and the holder record stay as dev.29 wrote them: a CLI or station
-// rolled back to dev.31 must still contend on the same entry (never Go's
-// flock names, which meant something else to the dev.28 Go pf):
-//   cli.toml, cli-<profile>.toml  →  <file>.wlock       (Go: <file>.lock)
-//   <workspace>/.polyforge.yaml   →  <workspace>/.polyforge.wlock
-//                                                       (Go: .polyforge.lock)
-// The workspace one is a dot-entry the layout convention tolerates; it does
-// not start with ".polyforge.yaml." (the disposable-backup prefix
-// layout/workspace.ts strayEntries reports), so `pf doctor` never lists it.
-//
-// Keep /proc reads local so kernel does not depend on the engine.
-
 import * as fs from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { basename, dirname, join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { byteText, pathBytes } from './text.ts';
 import { codeOf, ensureParent, fileError } from './file-errors.ts';
 import { parseProcStat } from './proc/index.ts';
 
-/** The suffix of a cli.toml / cli-<profile>.toml lock directory: `<file>.wlock`. */
 export const ConfigLockSuffix = '.wlock';
-
-/** The lock directory of a workspace `.polyforge.yaml`: `.polyforge.wlock` beside it. */
-export const WorkspaceLockName = '.polyforge.wlock';
 
 /** The holder record inside a lock directory: one line `<pid> <starttime> <boot id>`. */
 export const LockOwnerFile = 'owner';
-
-/** The workspace-level defaults file (workspace.FileName). */
-const WorkspaceFile = '.polyforge.yaml';
 
 /** A takeover's marker inside a stale lock: only the breaker whose mkdir made it may remove the lock. */
 const BreakMarker = 'break';
@@ -57,13 +23,8 @@ export const OwnerlessGraceMs = 10_000;
 const PollMinMs = 2;
 const PollMaxMs = 50;
 
-/**
- * writeLockDir answers the lock directory of the config file at path:
- * `<dir>/.polyforge.wlock` for a workspace `.polyforge.yaml`, `<path>.wlock`
- * for every other file (cli.toml, cli-<profile>.toml).
- */
 export function writeLockDir(path: string): string {
-  return basename(path) === WorkspaceFile ? join(dirname(path), WorkspaceLockName) : path + ConfigLockSuffix;
+  return path + ConfigLockSuffix;
 }
 
 /**
@@ -231,8 +192,7 @@ function takeOver(lockDir: string): boolean {
 
 /** Takes the lock directory of path; answers the record written. */
 async function acquire(path: string, lockDir: string, signal: AbortSignal | undefined): Promise<LockHolder> {
-  // Go's lockConfigFile: a cli.toml's directory is created, a workspace's never
-  if (basename(path) !== WorkspaceFile) ensureParent(dirname(path));
+  ensureParent(dirname(path));
   const me = selfHolder();
   let delay = PollMinMs;
   for (;;) {
@@ -278,18 +238,7 @@ export interface WriteLockOptions {
   signal?: AbortSignal;
 }
 
-/**
- * withWriteLock runs fn while this process holds the cross-process lock of
- * the config file at path, and removes the lock directory afterwards
- * (whether fn returned or threw). Taking it: mkdir the lock directory (a
- * cli.toml's parent directory is created 0o755 first, as Go's flock did; a
- * workspace's never is), then write the holder record. An existing lock is
- * waited for while its holder lives, taken over when it is stale (a holder
- * record whose holder no longer runs, or no record for longer than a grace
- * period). Waiting polls; it never blocks the event loop. Within one
- * process the callers of one path must already be serialized
- * (withConfigWriter does it): the lock is not re-entrant.
- */
+/** The cross-process lock is not reentrant; callers must serialize writes to the same path. */
 export async function withWriteLock<T>(path: string, fn: () => T | Promise<T>, opts: WriteLockOptions = {}): Promise<T> {
   const lockDir = writeLockDir(path);
   const me = await acquire(path, lockDir, opts.signal);

@@ -26,13 +26,7 @@ export async function readDaemonFacts(engine: EngineTransport): Promise<DaemonFa
 }
 
 export function readHostFacts(cli: CliContext): Promise<DaemonFacts> {
-  return readDaemonFacts(cli.engineFor('', cli.hostSocket()));
-}
-
-export function stepsWritable(f: DaemonFacts): { ok: boolean; reason: string } {
-  if (!f.reachable) return { ok: false, reason: 'the daemon is not reachable, so the step keys cannot be checked against its installed workflows; start the station (the host\'s service manager runs it) and retry' };
-  if (!f.workflowsDir) return { ok: false, reason: 'the daemon reports no workflows dir, so the step keys cannot be checked' };
-  return { ok: true, reason: '' };
+  return readDaemonFacts(cli.engineFor(''));
 }
 
 export function lanesAt(factory: string, workspace = '') {

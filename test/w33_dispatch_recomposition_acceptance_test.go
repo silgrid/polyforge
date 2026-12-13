@@ -13,71 +13,11 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/protocol"
 )
 
-// ---------------------------------------------------------------------------
-// Shared fixtures (w33): one daemon identity a restart can bring back,
-// an atomic workspace-yaml writer, and the observation faces.
-
-// w33Rig is one workspace + daemon identity: the config, socket and data
-// dir pieces a mid-run daemon restart (the SIGKILL chaos shape) needs to
-// bring the SAME daemon back.
-type w33Rig struct {
-	inst *v1Install
-	ws   string
-	cfg  string
-	sock string
-	data string
-}
-
-// w33RigAt builds the rig over one workspace mapped to project e2e.
-func w33RigAt(t *testing.T, inst *v1Install, ws string) *w33Rig {
+func w33StepModels(t *testing.T, d *v1Daemon, models ...string) {
 	t.Helper()
-	return &w33Rig{
-		inst: inst,
-		ws:   ws,
-		cfg: w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
-			inst.url, inst.adminKey, "", []w113WS{{key: ws, projects: []string{"e2e"}}}),
-		sock: filepath.Join(shortTmp(t, "w33sock"), "d.sock"),
-		data: t.TempDir(),
-	}
-}
-
-// daemon starts one daemon of the rig (its extra args ride the daemon's
-// own flag face — --model-error-grace shortens the supervisor's rule-1
-// grace so EWR verdicts land in seconds instead of the 1m default).
-func (r *w33Rig) daemon(t *testing.T, extra ...string) *w113Daemon {
-	t.Helper()
-	opts := []w113DOpt{w113DOptConfig(r.cfg), w113DOptSock(r.sock), w113DOptDataDir(r.data)}
-	if len(extra) > 0 {
-		opts = append(opts, w113DOptArgs(extra...))
-	}
-	d := w113NewDaemon(t, r.inst, opts...)
-	d.start()
-	return d
-}
-
-// w33StepYaml builds a workspace yaml pinning one candidate list on every
-// step of the vehicle lane (micro). The yaml STEP level outranks the
-// bundle's defaults, so the scenarios — not the bundle — govern every
-// dispatch's list.
-func w33StepYaml(list string) string {
-	return "steps:\n  e2e:\n" +
-		"    fix: { models: [" + list + "] }\n" +
-		"    review: { models: [" + list + "] }\n"
-}
-
-// w33Yaml writes the workspace .polyforge.yaml atomically (tmp+rename):
-// with composition live at every dispatch, a concurrent read must never
-// see a torn half-edited file.
-func w33Yaml(t *testing.T, ws, body string) {
-	t.Helper()
-	p := filepath.Join(ws, ".polyforge.yaml")
-	tmp := p + ".w33tmp"
-	if err := os.WriteFile(tmp, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(tmp, p); err != nil {
-		t.Fatal(err)
-	}
+	w079Project(t, d.configPath(), d.workspace, "e2e", w079Steps(map[string]any{
+		"fix": w079Models(models...), "review": w079Models(models...),
+	}))
 }
 
 // w33Event is one daemon event of a work item: its kind and decoded body.
@@ -262,14 +202,15 @@ func TestConfigEditGovernsNextDispatch(t *testing.T) {
 		"baseUrl":"http://127.0.0.1:1", "api":"openai-completions", "models":%s
 	}}}`, catalog))
 	d.extraArgs = append(d.extraArgs, "--operator-agent-dir", src)
-	w33Yaml(t, d.workspace, w33StepYaml(a+", "+b))
+	w33StepModels(t, d, a, b)
 	wi := inst.newWI(t, "Change the ticket candidates in flight", []map[string]any{
 		{"do": "envelope", "id": "fix", "ms": 12000, "crash": "before"}, w222Env("fix"), gatePass(),
 	}, nil)
 	dir := submitGatePlan(t, d, wi)
 	firstDispatch(t, dir, a)
 	before := gateRun(t, dir)
-	w33Yaml(t, d.workspace, w33StepYaml(c+", "+b))
+	w33StepModels(t, d, c, b)
+	engineReloadOK(t, d.sock, "default")
 	for _, step := range []string{"fix", "review"} {
 		if got := gateRun(t, dir).Settings.Step[step].Models; strings.Join(got, ",") != a+","+b {
 			t.Fatalf("%s did not freeze the project chain: %v", step, got)
@@ -309,18 +250,20 @@ func TestInvalidYamlBlocksAndResumeContinues(t *testing.T) {
 	inst := newV1Install(t)
 	d := newSessionDaemon(t, inst)
 	a := fixtureHostChain[0]
-	w33Yaml(t, d.workspace, w33StepYaml(a))
+	w33StepModels(t, d, a)
 	wi := inst.newWI(t, "Keep the accepted fix across a configuration repair", []map[string]any{
 		{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 12000}, w222Env("review"),
 	}, nil)
 	dir := submitGatePlan(t, d, wi)
 	firstDispatch(t, dir, a)
-	w33Yaml(t, d.workspace, "steps: [broken — a half-finished edit\n")
+	cfg := d.configPath()
+	valid := string(w22Read(t, cfg))
+	w079Edit(t, cfg, valid+"\n[broken\n")
 	// Frozen settings keep the existing run independent of the next claim.
 	// Invalid input must still be refused where the project file is read.
 	other := inst.newWI(t, "Refuse a fresh claim with malformed settings", []map[string]any{w222Env("fix")}, nil)
 	code, msg := v26cPfStderr(t, inst, d.sock, "submit", other)
-	if code == 0 || !strings.Contains(msg, "DAEMON-414") || !strings.Contains(msg, ".polyforge.yaml") {
+	if code == 0 || !strings.Contains(msg, "DAEMON-414") || !strings.Contains(msg, "config.toml") {
 		t.Fatalf("invalid project accepted or missing config diagnostic: exit=%d %s", code, msg)
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(dir), other, "run.json")); !os.IsNotExist(err) {
@@ -343,7 +286,8 @@ func TestInvalidYamlBlocksAndResumeContinues(t *testing.T) {
 	if status := inst.wiStatus(t, other); status != "ready" {
 		t.Errorf("malformed settings allowed claim: %s", status)
 	}
-	w33Yaml(t, d.workspace, w33StepYaml(a))
+	w079Edit(t, cfg, valid)
+	engineReloadOK(t, d.sock, "default")
 	d.pf(t, "answer", wi, "--text", "continue")
 	waitDispatchRun(t, dir, 180*time.Second)
 	inst.waitWIStatus(t, wi, "done", 90*time.Second)
@@ -354,7 +298,7 @@ func TestInvalidYamlBlocksAndResumeContinues(t *testing.T) {
 func TestManualModelsFrozenWithModelRotation(t *testing.T) {
 	inst := newV1Install(t)
 	d := newSessionDaemon(t, inst, optSupervision(supBounds{modelErrorGrace: 2 * time.Second}))
-	w33Yaml(t, d.workspace, w33StepYaml("pi:fixture-gateway/project-first"))
+	w33StepModels(t, d, "pi:fixture-gateway/project-first")
 	a, b := fixtureHostChain[0], fixtureHostChain[1]
 	wi := inst.newWI(t, "Rotate within manual candidates only", []map[string]any{
 		{"do": "envelope", "id": "fix", "end_turn": true},
@@ -363,7 +307,8 @@ func TestManualModelsFrozenWithModelRotation(t *testing.T) {
 	}, nil)
 	dir := submitGatePlan(t, d, wi, "--models", a+","+b)
 	waitGateStart(t, dir)
-	w33Yaml(t, d.workspace, w33StepYaml("pi:fixture-gateway/project-last"))
+	w33StepModels(t, d, "pi:fixture-gateway/project-last")
+	engineReloadOK(t, d.sock, "default")
 	waitDispatchRun(t, dir, 150*time.Second)
 	starts := dispatchSequence(t, dir, []string{a, a, b, a}, []string{"ended_without_result", "exit_model_class"})
 	if starts[0].Session != starts[1].Session || starts[1].Session == starts[2].Session {
@@ -371,22 +316,16 @@ func TestManualModelsFrozenWithModelRotation(t *testing.T) {
 	}
 }
 
-// TestNoDocKeepsClaimTimeFreeze: GIVEN the doc surfaces that assert
-// the claim-time candidate freeze, WHEN this change ships, THEN none of
-// them keeps the "an edit governs the next claim only" claim and the
-// .polyforge.yaml semantics are documented at dispatch time. (The
-// recover.go / compose.go comment updates ride the code units that
-// delete the paths they describe — a doc test does not read source
-// comments.)
+// A project edit and an explicit ticket override have different lifetimes.
 func TestNoDocKeepsClaimTimeFreeze(t *testing.T) {
 	root := v1Root(t)
 	for _, tc := range []struct {
 		path    string
 		needles []string
 	}{
-		{"docs/reference/config.md", []string{"next claim"}},
-		{"skills/polyforge/SKILL.md", []string{"next claim"}},
-		{"docs/design/polyforge-vnext/reference.md", []string{"next claim", "Composed once per claim"}},
+		{"docs/reference/config.md", []string{"every dispatch", ".polyforge.yaml"}},
+		{"skills/polyforge/SKILL.md", []string{"every dispatch", ".polyforge.yaml"}},
+		{"docs/design/polyforge-vnext/reference.md", []string{"every dispatch", ".polyforge.yaml"}},
 	} {
 		raw, err := os.ReadFile(filepath.Join(root, tc.path))
 		if err != nil {
@@ -394,19 +333,24 @@ func TestNoDocKeepsClaimTimeFreeze(t *testing.T) {
 		}
 		for _, needle := range tc.needles {
 			if strings.Contains(string(raw), needle) {
-				t.Errorf("%s still asserts the claim-time candidate freeze (%q)", tc.path, needle)
+				t.Errorf("%s still teaches per-dispatch project configuration (%q)", tc.path, needle)
 			}
 		}
 	}
-	// The replacement semantics are stated: the yaml is read at every
-	// dispatch, not once per claim.
 	for _, path := range []string{"docs/reference/config.md", "skills/polyforge/SKILL.md"} {
 		raw, err := os.ReadFile(filepath.Join(root, path))
 		if err != nil {
 			t.Fatalf("read %s: %v", path, err)
 		}
-		if !strings.Contains(string(raw), "every dispatch") {
-			t.Errorf("%s does not state the dispatch-time recomposition (\"every dispatch\")", path)
+		// A re-claim keeps the original snapshot, so distinguish it from a new ticket.
+		text := strings.Join(strings.Fields(string(raw)), " ")
+		for _, rule := range []string{
+			"config.toml", "Project edits apply to newly claimed tickets",
+			"A re-claim or `pf answer` keeps the snapshot", "`pf override", "next dispatch",
+		} {
+			if !strings.Contains(text, rule) {
+				t.Errorf("%s does not explain the scope of project edits and ticket overrides: missing %q", path, rule)
+			}
 		}
 	}
 }

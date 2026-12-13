@@ -48,7 +48,7 @@ describe('normalize', () => {
 
   test('norm undoes fill (the recorder normalization, rule for rule)', T, () => {
     const L = layout();
-    for (const s of ['<tmp>/001/xdg/polyforge/cli.toml', '/tmp/pf-test-home-<n>/.local/share/polyforge', '/tmp/pfp-<n>/w17.sock', '<repo>/workflows/develop', 'PATH=<PATH>', 'dial 127.0.0.1:<port>']) {
+    for (const s of ['<tmp>/001/xdg/polyforge/config.toml', '/tmp/pf-test-home-<n>/.local/share/polyforge', '/tmp/pfp-<n>/w17.sock', '<repo>/workflows/develop', 'PATH=<PATH>', 'dial 127.0.0.1:<port>']) {
       assert.equal(norm(fill(s, L), L), s);
     }
   });
@@ -214,7 +214,7 @@ function fakeGolden(stdout1: string, dropEcho = false): string {
     {
       kind: 'run', test: 'TestFake', run: 1, seq: 3, argv: ['echo', 'world'], stdin: '',
       env: { PF_DAEMON_SOCKET: '<tmp>/001/polyforge.sock', XDG_CONFIG_HOME: '<tmp>/002/xdg' },
-      files: { '<tmp>/002/xdg/polyforge/cli.toml': 'server = "http://127.0.0.1:<port>"\n' }, exit: 0, stdout: stdout1, stderr: '',
+      files: { '<tmp>/002/xdg/polyforge/config.toml': '[hub.default]\nserver = "http://127.0.0.1:<port>"\n' }, exit: 0, stdout: stdout1, stderr: '',
     },
     { kind: 'run', test: 'TestFake', run: 2, seq: 4, argv: ['fail'], stdin: '', env: {}, files: {}, exit: 1, stdout: '', stderr: '{"code":"CORE-409","detail":"refused at <tmp>/004"}\n' },
   ];
@@ -224,7 +224,7 @@ function fakeGolden(stdout1: string, dropEcho = false): string {
 describe('a whole replay against fake-pf', () => {
   const pf = `'${process.execPath}' '${join(HERE, 'fixtures', 'fake-pf.ts')}'`;
   const opt = { pf, repo: '/nonexistent-repo', hostPath: process.env.PATH ?? '', runTimeoutMs: 20_000 };
-  const good = '200 {"echo":"world","dir":"<tmp>/001"}\nserver = "http://127.0.0.1:<port>"\nhome <tmp>/003\n';
+  const good = '200 {"echo":"world","dir":"<tmp>/001"}\n[hub.default]\nserver = "http://127.0.0.1:<port>"\nhome <tmp>/003\n';
 
   test('the recorded runs pass', T, async () => {
     const r = await replayTest(parseGolden('TestFake', 'mem', fakeGolden(good)), opt);

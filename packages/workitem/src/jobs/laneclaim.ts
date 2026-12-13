@@ -5,7 +5,7 @@ import type { LaneHeader, LanePin } from '@polyforge/contract';
 import { ERROR_CODES, type api } from '@polyforge/contract/host';
 import type { AihubClient } from '@polyforge/hub';
 import { asPfError, PfError, writeAsync } from '@polyforge/kernel';
-import type { ProjectSettings } from '@polyforge/workspace';
+import type { freezeSettings } from '@polyforge/workspace';
 import { adoption } from './adopt.ts';
 
 interface Frozen { header: LaneHeader; pin: LanePin }
@@ -14,7 +14,7 @@ interface Lanes {
   snapshot(name: string, dir: string, pin?: LanePin): Promise<Frozen>;
   frozen(dir: string, pin: LanePin): Promise<Frozen>;
 }
-type Settings = Pick<ProjectSettings, 'models' | 'step'>;
+type Settings = ReturnType<typeof freezeSettings>;
 export type ClaimRepo = { name: string; source: string; target: string; branch?: string; adopt?: string; wip?: string };
 export interface LaneClaimOptions {
   root: string;

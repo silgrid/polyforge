@@ -17,6 +17,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { Adapter } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
+import { forgetFolder, registeredFolders } from '../fixtures/workspaces.ts';
 import { createStation } from '../../src/station.ts';
 
 const password = 'fixture only';
@@ -39,11 +40,8 @@ async function setup(t: TestContext, { deleted = false } = {}) {
   await writeFile(join(outside, 'keep.txt'), 'outside the workspace');
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_STATE: state,
     PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(dir, 'absent-pf') });
-  const registry = (gone: boolean) => writeFile(join(state, 'workspaces.json'), JSON.stringify({ version: 1,
-    workspaces: gone ? [] : [{ path: cwd, name: 'project', addedAt: '2026-12-04T00:00:00.000Z' }],
-    ...gone && { deleted: [{ path: cwd, name: 'project', deletedAt: '2026-12-04T01:00:00.000Z' }] } }), { mode: 0o600 });
   await mkdir(state, { recursive: true });
-  await registry(false);
+  config.pfCalls = await registeredFolders(state, [cwd]);
   const start = async () => {
     const station = createStation(config, { pi: idle, claude: idle });
     station.server.listen(0, '127.0.0.1');
@@ -75,7 +73,7 @@ async function setup(t: TestContext, { deleted = false } = {}) {
   const id = JSON.parse(created.body.toString()).sessionId as string;
   if (deleted) {
     await station.close();
-    await registry(true);
+    await forgetFolder(state, config.workspace, cwd);
     ({ station, port } = await start());
     cookie = await login();
   }

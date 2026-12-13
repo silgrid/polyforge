@@ -8,11 +8,6 @@
   "TestC5FileCreateExclusiveRefusal",
   "TestC5OpsIntegrateIsGone"
  ],
- "config_cas": [
-  "TestWorkspaceCreateUnderWireNullExpectation",
-  "TestWorkspaceUnsetOnAbsentYamlWritesNothing",
-  "TestWorkspaceWireNullExpectationRefusesExisting"
- ],
  "config_workflows": [
   "TestWorkflowsReadDaemonUnreachable",
   "TestWorkflowsReadDegradesOneBrokenBundle",
@@ -20,9 +15,6 @@
   "TestWorkflowsReadListsLaneFacts",
   "TestWorkflowsReadReportsWriteGate",
   "TestWorkflowsUsageGlobalJSONBeforeVerb"
- ],
- "config_workspace": [
-  "TestConfigListReadsMemoryPolicy"
  ],
  "d30_queue_readable": [
   "TestD30QueueReadable"
@@ -38,8 +30,7 @@
   "TestDaemonClientSubmitFamilyRoundtrip",
   "TestDaemonClientTypedErrorDecoding",
   "TestDaemonRequestsCarryTheResolvedProfile",
-  "TestOpsAutoAndMaxVerbs",
-  "TestStatusSessionColumnsRawDecodeRender"
+  "TestOpsAutoAndMaxVerbs"
  ],
  "doctor_adopt_store": [
   "TestDoctorPrunesTheAdoptStoreOfACanceledTicket"
@@ -102,8 +93,7 @@
   "TestDoctorWorkspaceChecksSkipWithoutMapping",
   "TestDoctorWorkspaceLayoutCleanPasses",
   "TestDoctorWorkspaceLayoutWarnsWithDestination",
-  "TestDoctorWorkspaceNotesWithoutLayoutWarns",
-  "TestInitVerb"
+  "TestDoctorWorkspaceNotesWithoutLayoutWarns"
  ],
  "errors": [
   "TestAihubNoEnvelopeDegradesToHTTPCode",
@@ -160,13 +150,6 @@
  "profile": [
   "TestProfileResolverOrder"
  ],
- "projects_delete": [
-  "TestProjectsDeleteJSONPassthrough",
-  "TestProjectsDeleteNonTTYRefuses",
-  "TestProjectsDeleteTTYConfirm",
-  "TestProjectsDeleteTypedError",
-  "TestProjectsDeleteYes"
- ],
  "queue_child": [
   "TestSubmitGuidanceByVia",
   "TestVerbQueueChildWaitingFor",
@@ -199,14 +182,9 @@
   "TestSubmitHumanOutputWarnsMissingClones"
  ],
  "verbs": [
-  "TestAdminVerbsRequestShapes",
   "TestConnectionOverridesAreRefused",
   "TestDaemonVerbJSONPassthrough",
   "TestJSONPassthrough",
-  "TestMachinesHelpStatesAdminOnly",
-  "TestMachinesListForbidden",
-  "TestMachinesListJSONPassthrough",
-  "TestMachinesListRequestShapeAndHumanRender",
   "TestVerbCancelRequestShape",
   "TestVerbFileCommentShapeAndShow",
   "TestVerbFileCreateProjectContract",
@@ -230,18 +208,6 @@
   "TestVerbSubmitPrecheckRefusesTerminal",
   "TestW107Compat",
   "TestW107RecallWriterKindFilter"
- ],
- "verbs_cell": [
-  "TestCellRotateKeyRefusalsKeepTheOldKey",
-  "TestCellRotateKeyVerifiesThenWritesAndApplies"
- ],
- "verbs_config": [
-  "TestConfigSetWritesSummarizeAndPolicyTables",
-  "TestStepsCandidateRefusedByLoader",
-  "TestStepsChainUnsetFallsBack",
-  "TestStepsChainWriteRefusesStaleSha",
-  "TestStepsWriteRefusedWithoutWorkflowsDir",
-  "TestStepsWriteRefusesAStaleKey"
  ],
  "verbs_dep": [
   "TestVerbFileCreateAfter",
@@ -290,9 +256,6 @@
   "TestMsgGroupVerbs",
   "TestMsgGroupVerbsAreRefusedInsideAStep",
   "TestMsgSendToAConversation"
- ],
- "verbs_ops_status_origin": [
-  "TestOpsStatusRendersTheOriginKind"
  ],
  "verbs_override": [
   "TestOverrideNextDispatchHelpAndView",
@@ -346,9 +309,6 @@
  "w145_prune_unmerged_repro": [
   "TestW145PruneKeepsSetAsideCapsuleWithUnmergedCommits"
  ],
- "w159_container_engine": [
-  "TestContainerEngineConfigFace"
- ],
  "w174_attr_paths": [
   "TestW174FileCreateAttrPathConflicts",
   "TestW174FileCreateAttrPathsNest"
@@ -362,7 +322,6 @@
   "TestW17UnknownNamedCellRefusedBeforeTheWire"
  ],
  "w18_routed_reads": [
-  "TestW18InitWritesTheRoutedCellsPolicyFile",
   "TestW18MsgContactsReadTheRoutedCellsMapping",
   "TestW18QueueEmptyMappingNamesTheRoutedFile",
   "TestW18QueueMergesTheRoutedCellsMapping",
@@ -384,15 +343,6 @@
   "TestW20DoctorCellRetention",
   "TestW20DoctorPruneScratchEveryCell"
  ],
- "w286_projects_members": [
-  "TestW286MembersList",
-  "TestW286MembersSetRole",
-  "TestW286ProjectsCreateWithDescription",
-  "TestW286UsersCreateEmail",
-  "TestW286UsersSearch",
-  "TestW286VerbsAreRefusedInsideAStep",
-  "TestW286Whoami"
- ],
  "w286_queue_summary": [
   "TestW286QueueAfter",
   "TestW286QueueSummaryMerged",
@@ -401,9 +351,7 @@
   "TestW286QueueSummaryRefusesReady"
  ],
  "w286_review_fixes": [
-  "TestW286CheckModelsAndProtectedStops",
   "TestW286ListingRefusalNamesTheSubcommands",
-  "TestW286ScenarioPathsAreAbsolute",
   "TestW286ShowAnUnreadableLaneFile",
   "TestW286ShowFileKindsAreOneLevel"
  ],
@@ -415,11 +363,6 @@
  "w286_validate_mirror": [
   "TestW286ValidateJudgesADraftMirrorAsAUserLane"
  ],
- "w286_workflows_check": [
-  "TestW286WorkflowsCheckPassesTheNotesLane",
-  "TestW286WorkflowsCheckRules",
-  "TestW286WorkflowsCheckSymlinkAndRefusals"
- ],
  "w286_workflows_host_catalog": [
   "TestW286WorkflowsEffectiveChainsReadTheHostCatalog"
  ],
@@ -428,37 +371,21 @@
   "TestW286WorkflowsShowShippedLanes",
   "TestW286WorkflowsShowUserLane"
  ],
- "w286_workflows_simulate": [
-  "TestW286WorkflowsSimulateRefusals",
-  "TestW286WorkflowsSimulateRunsScenarios"
- ],
  "w287_watch_transcript": [
   "TestWatchTranscriptFlagsReachTheRoute",
   "TestWatchTranscriptTextForm",
   "TestWatchTranscriptUsageErrors"
  ],
- "w290_projects_list": [
-  "TestW290ProjectsListMemberAnswer",
-  "TestW290ProjectsListUnauthorized"
- ],
  "w291_shared_workspace": [
-  "TestW291ConfigSetNotesAnUnmappedStepProject",
   "TestW291ContactsAndTasksListEveryCell",
   "TestW291CwdReadsAnswerTheUnion",
-  "TestW291InitWritesEveryCellsFile",
   "TestW291QueueListsEveryCellOfTheDirectory"
- ],
- "w30_projects_verbs": [
-  "TestProjectsDeactivateRendersTypedRefusal",
-  "TestProjectsDeactivateRestoreVerbs",
-  "TestProjectsListViewSelectsDeactivated"
  ],
  "w30_queue_submit": [
   "TestW30QueueSkipsDeactivated",
   "TestW30SubmitNamesDeactivatedProject"
  ],
  "w350_resolver": [
-  "TestW291ConfigScopeInSharedDirectory",
   "TestW291InferenceBindsTheOnlyProject",
   "TestW291SharedCwdRoutesByProject",
   "TestW291SharedCwdWithoutProjectIsRefused",
@@ -470,7 +397,6 @@
   "TestW36ConfigWritesTheByLeaf"
  ],
  "w433_lane_set_wiring": [
-  "TestW433ConfigSetJudgesTheWorkspaceLaneSet",
   "TestW433DoctorWorkspaceYamlJudgesTheWorkspaceLaneSet"
  ],
  "w454_queue_filters": [
@@ -482,17 +408,11 @@
  "w47_submit_progress_analysis": [
   "TestW47SubmitAnalysisCheckSparesProgressTicket"
  ],
- "w501_agent_language_key": [
-  "TestW501AgentLanguageKey"
- ],
  "w516_lane_acceptance": [
   "TestW516FileCreateCarrierHintFollowsTheLaneAcceptance",
   "TestW516QueueFollowsTheLaneAcceptance",
   "TestW516ShippedLanesAcceptance",
   "TestW516SubmitFollowsTheLaneAcceptance"
- ],
- "w51_error_patterns_config": [
-  "TestW51ConfigGetListKey"
  ],
  "w521_skip_key": [
   "TestW521ConfigSetSkip"
@@ -519,7 +439,6 @@
   "TestW78DoctorNamesAnUndeclaredParam"
  ],
  "w78_params": [
-  "TestW78ConfigSetStepParam",
   "TestW78ConfigWorkflowsParams",
   "TestW78OverrideParamFlags"
  ],

@@ -11,8 +11,8 @@ import { aihubRows, expectSettingsPage, goToSettings, settingsEntry, settingsLis
 import type { SettingsHarnessDefaults } from '@polyforge/ui/kit/state';
 import { HttpError, readJson } from '../../station/src/http.ts';
 import {
-  defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, HostSet, hostResources, withEnv,
-} from '../../../packages/settings/src/index.ts';
+  configFile, defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, hostResources,
+} from '@polyforge/settings';
 import { createSettingsService } from '../../station/src/settings/settings-service.ts';
 import { settingsStation, type SettingsStation } from '../../station/test/settings/settings-station.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
@@ -32,17 +32,12 @@ const currentBundle = { id: '00000000-0000-4000-8000-000000000006', version: '0.
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const category = (page: Page, name: string) => settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name, exact: true });
 const harnessPanel = (page: Page) => settings(page).getByRole('region', { name: 'Harness 设置', exact: true });
-/** The default Cell's file as text. */
-const hostFile = () => readFileSync(join(station.configDir, 'cli.toml'), 'utf8');
-/**
- * What the default Cell's file says, as pf reads it: the concurrency limit (0 = unset), the step timeout and stall window
- * in minutes (0 = unset), and the Host's [step_tiers] rows.
- */
+const configPath = () => join(station.configDir, 'config.toml');
+const hostFile = () => readFileSync(configPath(), 'utf8');
 const stored = () => {
-  const { host } = withEnv(station.env, () => HostSet.load(''));
-  const minutes = (ns: bigint) => Number(ns / 60_000_000_000n);
-  return { limit: host.daemon.hubMaxConcurrentJobs, stepTimeout: minutes(host.daemon.stepTimeout), stallWindow: minutes(host.daemon.stallWindow),
-    tiers: Object.fromEntries(host.stepTiers ?? []) };
+  const { host, hub } = configFile(configPath()).read();
+  return { limit: hub.default?.max_jobs ?? 0, stepTimeout: host.step_timeout, stallWindow: host.stall_window,
+    tiers: host.default_models ? { default: host.default_models } : {} };
 };
 const harnessList = (page: Page) => harnessPanel(page).getByRole('navigation', { name: 'Harness 列表', exact: true });
 const harnessDetail = (page: Page) => harnessPanel(page).getByRole('region', { name: 'Harness 详情', exact: true });
@@ -667,9 +662,10 @@ test('此主机 › 运行容量 shows the resource defaults, saves a value to t
   await expect(capacity.locator('.pf-settings-row-label').first()).toHaveText('默认值依据');
   await expect(capacity).toContainText(`本机 ${resources.cpus} 核`);
   const jobs = capacity.getByRole('textbox', { name: '同时运行的工单', exact: true });
+  const tasks = capacity.getByRole('textbox', { name: '同时运行的任务', exact: true });
   const bars = capacity.getByRole('textbox', { name: '同时运行的重任务', exact: true });
   const gate = capacity.getByRole('textbox', { name: '重任务负载闸门', exact: true });
-  for (const [field, value] of [[jobs, jobsDefault], [bars, defaultMaxConcurrentBars(resources)], [gate, defaultBarLoadThreshold(resources)]] as const) {
+  for (const [field, value] of [[jobs, jobsDefault], [tasks, 2], [bars, defaultMaxConcurrentBars(resources)], [gate, defaultBarLoadThreshold(resources)]] as const) {
     await expect(field).toHaveValue('');
     await expect(field).toHaveAttribute('placeholder', `默认 ${value}`);
   }
@@ -686,20 +682,24 @@ test('此主机 › 运行容量 shows the resource defaults, saves a value to t
   await jobs.fill('20');
   await jobs.press('Enter');
   await expect(savedAt(jobs)).toBeVisible();
-  const hostFile = () => readFileSync(join(process.env.XDG_CONFIG_HOME!, 'polyforge', 'cli.toml'), 'utf8');
-  expect(hostFile()).toMatch(/^max_concurrent_jobs = 20$/m);
-  expect(hostFile()).toMatch(/^bar_load_threshold = 40\.5$/m);
+  await tasks.fill('5');
+  await tasks.press('Enter');
+  await expect(savedAt(tasks)).toBeVisible();
+  expect(hostFile()).toMatch(/^max_tasks = 5$/m);
+  expect(hostFile()).toMatch(/^max_jobs = 20$/m);
+  expect(hostFile()).toMatch(/^heavy_load_threshold = 40\.5$/m);
   await page.screenshot({ path: info.outputPath('client-settings-capacity.png') });
   // Emptied, the key is unset and the default applies again.
   await jobs.fill('');
   await jobs.press('Enter');
   await expect(savedAt(jobs)).toBeVisible();
   await expect(jobs).toHaveValue('');
-  expect(hostFile()).not.toMatch(/^max_concurrent_jobs = /m);
+  expect(configFile(configPath()).read().host.max_jobs).toBeUndefined();
   expect(writes).toEqual([
-    { kind: 'host-capacity', key: 'bar_load_threshold', value: 40.5, expected: null },
-    { kind: 'host-capacity', key: 'max_concurrent_jobs', value: 20, expected: null },
-    { kind: 'host-capacity', key: 'max_concurrent_jobs', value: null, expected: 20 },
+    { kind: 'host-capacity', key: 'heavy_load_threshold', value: 40.5, expected: null },
+    { kind: 'host-capacity', key: 'max_jobs', value: 20, expected: null },
+    { kind: 'host-capacity', key: 'max_tasks', value: 5, expected: null },
+    { kind: 'host-capacity', key: 'max_jobs', value: null, expected: 20 },
   ]);
 });
 
@@ -1143,12 +1143,12 @@ test('edits Cell settings in place; the Workflow tab is gone (工作流 is its o
   await expect(stall).toHaveValue('');
   expect(writes).toMatchObject([
     { kind: 'cell-limit', id: 'default', limit: 3, expected: 2 },
-    { kind: 'cell-timeout', id: 'default', key: 'step_timeout', value: '45m', expected: null },
-    { kind: 'cell-timeout', id: 'default', key: 'stall_window', value: '-1m', expected: null },
-    { kind: 'cell-timeout', id: 'default', key: 'stall_window', value: null },
+    { kind: 'host-timeout', key: 'step_timeout', value: '45m', expected: null },
+    { kind: 'host-timeout', key: 'stall_window', value: '-1m', expected: null },
+    { kind: 'host-timeout', key: 'stall_window', value: null, expected: '-1m' },
   ]);
   // The last write (the emptied field) may still be on its way to the host: read the disk until it lands.
-  await expect.poll(stored).toEqual({ limit: 3, stepTimeout: 45, stallWindow: 0, tiers: { default: ['pi:fixture/swift:high'] } });
+  await expect.poll(stored).toEqual({ limit: 3, stepTimeout: '45m', stallWindow: undefined, tiers: { default: ['pi:fixture/swift:high'] } });
 });
 
 test('recovers from a read failure and does not claim a conflicting write saved', async ({ page }, info) => {
@@ -1188,8 +1188,7 @@ test('recovers from a read failure and does not claim a conflicting write saved'
   await expect(settings(page).getByText('已删除 Fast Model · fixture · 思考 高')).toHaveCount(0);
 });
 
-// 主机默认回退链 (polyforge#316: where 能力档 was), Harness › 默认值: the host's [step_tiers] default row — 未配置 until models
-// are picked from the host's model connections; pf stores no empty row, so the last model's removal unsets it.
+// The last model's removal unsets host.default_models rather than storing an empty chain.
 const storedTiers = (_info: TestInfo) => stored().tiers;
 const tierWrites = (writes: Record<string, unknown>[]) => writes.filter(write => write.kind === 'tier');
 
@@ -1354,12 +1353,12 @@ test('主机默认回退链 names a connection\'s model by its name and the conn
   expect(await shown()).not.toMatch(internal);
 });
 
-test('主机默认回退链: the last model\'s removal returns it to 未配置 once confirmed; an older release\'s other rows stay unread', async ({ page }, info) => {
-  station.state({ limit: 2, tiers: { default: ['pi:fixture/swift'], strong: ['pi:fixture/swift:high'] } });
+test('主机默认回退链: the last model\'s removal returns it to 未配置 once confirmed; other sections stay unchanged', async ({ page }, info) => {
+  station.state({ limit: 2, tiers: { default: ['pi:fixture/swift'] } });
+  const other = configFile(configPath()).read({ hub: 'default' });
   await signIn(page);
   await openSettings(page);
   const chain = await openChain(page);
-  // Only the default row is listed: strong is an older release's capability tier, never read (polyforge#316).
   await expect(chain.getByRole('listitem')).toHaveText([/^Fast Model\s*fixture\s*首选/]);
   const feedback = chain.locator('.pf-settings-sr[role="status"]');
   const remove = chain.getByRole('button', { name: '删除 Fast Model · fixture', exact: true });
@@ -1374,14 +1373,16 @@ test('主机默认回退链: the last model\'s removal returns it to 未配置 o
   // 取消 keeps it, 删除 removes the row (pf unsets it).
   await confirm.getByRole('button', { name: '取消' }).click();
   await expect(confirm).toHaveCount(0);
-  expect(storedTiers(info)).toEqual({ default: ['pi:fixture/swift'], strong: ['pi:fixture/swift:high'] });
+  expect(storedTiers(info)).toEqual({ default: ['pi:fixture/swift'] });
+  expect(configFile(configPath()).read({ hub: 'default' })).toEqual(other);
   await remove.click();
   await confirm.getByRole('button', { name: '删除', exact: true }).click();
   await expect(confirm).toHaveCount(0);
   await expect(feedback).toHaveText('主机默认回退链已恢复为未配置');
   await expect(chain.getByRole('listitem')).toHaveCount(0);
   await expect(chain.getByText('未配置：选择模型后，没有自己模型的步骤按顺序使用它们。')).toBeVisible();
-  expect(storedTiers(info)).toEqual({ strong: ['pi:fixture/swift:high'] });
+  expect(storedTiers(info)).toEqual({});
+  expect(configFile(configPath()).read({ hub: 'default' })).toEqual(other);
 });
 
 test('主机默认回退链: a refused reorder says why under the moved row, a refused removal in its confirmation', async ({ page }) => {
@@ -1578,7 +1579,7 @@ test('a settings area pf could not read names pf\'s cause and copies the details
   await expect(failure.getByText('已复制', { exact: true })).toBeVisible();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   // D12: the details name the in-process call, not a pf command line.
-  expect(copied).toContain('调用：进程内调用 cell list');
+  expect(copied).toContain('调用：进程内调用 GET /profiles');
   expect(copied.split('\n')[0]).toBe(await failure.locator('.read-failure-reason').textContent());
 });
 
@@ -1609,7 +1610,7 @@ test('binds workspace projects per Cell in place, from candidates or by hand, ma
   await detail.getByRole('tab', { name: '项目绑定', exact: true }).click();
   await expect(detail.getByRole('region', { name: 'AIHub default' })).toBeVisible();
   await expect(detail.getByRole('region', { name: 'AIHub broken' })).toHaveCount(0);
-  // A Cell whose pf config the workstation cannot read says so and cannot be saved.
+  // An unreadable connection must not allow binding changes.
   const locked = detail.getByRole('region', { name: 'AIHub locked' });
   await expect(locked.getByRole('note')).toHaveText('无法读取此 AIHub 的配置，暂不能保存项目。');
   await expect(locked.getByRole('textbox', { name: '项目名（逗号或空格分隔）' })).toHaveAttribute('readonly', '');
@@ -1733,7 +1734,7 @@ test('rotates a valid Cell\'s token in place, keeps a refused token for a retry,
   await page.route(`${origin}/api/settings`, async route => {
     const response = await route.fetch();
     const snapshot = await response.json();
-    await route.fulfill({ response, json: { ...snapshot, cells: [
+    await route.fulfill({ response, json: { ...snapshot, stepTimeout: undefined, stallWindow: undefined, cells: [
       { id: 'default', name: 'default', state: 'serving', server: 'https://hub.example.test/' }, { id: 'broken', name: 'broken', state: 'invalid' },
     ] } });
   });
@@ -1855,8 +1856,8 @@ test('moves a named Cell to another address of its AIHub behind 修改 and shows
 
 test('removes a Cell only after confirmation and shows pf\'s refusal', async ({ page }, info) => {
   const dir = info.outputPath('station');
-  const file = join(station.configDir, 'cli-team-dev.toml');
-  // A second Cell's file; while `holds-work` exists, the Host refuses to remove it.
+  const file = configPath();
+  // While the connection holds work, removal must leave its section intact.
   station.cell('team-dev', { server: 'https://other-hub.example.test/', apiKey: 'fixture-team-key' });
   writeFileSync(join(dir, 'holds-work'), '1');
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: { workspaces: {
@@ -1883,15 +1884,16 @@ test('removes a Cell only after confirmation and shows pf\'s refusal', async ({ 
   const removal = details.getByRole('region', { name: '危险操作' });
   const remove = removal.getByRole('button', { name: '移除 AIHub', exact: true });
   const confirm = page.getByRole('dialog', { name: '移除 AIHub team-dev？' });
-  // The file's path is a row of the details (K26); the confirmation names what goes, the cleanup command folded.
+  const before = configFile(file).read({ hub: 'team-dev' });
+  expect(before.value).toBeDefined();
   await expect(details.locator('.pf-settings-row').filter({ hasText: '配置文件' })).toContainText(file);
   await remove.click();
   // Focus starts on cancel; the confirm button is the danger kind.
   await expect(confirm.getByRole('button', { name: '取消', exact: true })).toBeFocused();
   await expect(confirm.getByRole('button', { name: '移除', exact: true })).toHaveAttribute('data-kind', 'danger');
   await expect(confirm).toContainText('删除地址、密钥和映射');
-  await confirm.getByText('了解更多').click();
-  await expect(confirm).toContainText('pf cell cleanup team-dev --confirm team-dev');
+  await expect(confirm).toContainText('本机历史保留。');
+  await expect(confirm.locator('code')).toHaveCount(0);
   await confirm.getByRole('button', { name: '取消', exact: true }).click();
   await expect(confirm).toHaveCount(0);
   expect(bodies).toEqual([]);
@@ -1901,7 +1903,8 @@ test('removes a Cell only after confirmation and shows pf\'s refusal', async ({ 
   await confirm.getByRole('button', { name: '移除', exact: true }).click();
   await expect(confirm.getByRole('alert').locator('p')).toHaveText('无法移除 AIHub，未做更改。');
   await expect(confirm.getByRole('alert').locator('details')).toContainText('Cell "team-dev" still holds work (job wi_1 (running)) — finish, wrap or cancel it first; nothing was removed');
-  expect(existsSync(file)).toBe(true);
+  expect(configFile(file).read({ hub: 'team-dev' }).value).toEqual(before.value);
+  expect(hostFile().includes('fixture-team-key')).toBe(true);
 
   rmSync(join(dir, 'holds-work'));
   await confirm.getByRole('button', { name: '移除', exact: true }).click();
@@ -1909,7 +1912,9 @@ test('removes a Cell only after confirmation and shows pf\'s refusal', async ({ 
   await expect(page.locator('.desktop-toast')).toHaveText('已移除 AIHub team-dev，本机历史保留。');
   await expect(list.getByRole('button', { name: /^default/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(list.getByRole('button', { name: /^team-dev.*已移除/ })).toBeVisible();
-  expect(existsSync(file)).toBe(false);
+  expect(existsSync(file)).toBe(true);
+  expect(configFile(file).read().hub['team-dev']).toBeUndefined();
+  expect(configFile(file).read().hub.default).toBeDefined();
   expect(bodies).toEqual(Array(2).fill({ kind: 'cell-remove', id: 'team-dev' }));
   // A removed Cell offers no second removal.
   await list.getByRole('button', { name: /^team-dev/ }).click();

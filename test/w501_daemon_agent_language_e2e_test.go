@@ -1,4 +1,4 @@
-// carries: apps/station/src/engine/connect.ts, packages/execution/src/tools/start.ts, packages/settings/src/config/daemon.ts
+// carries: apps/station/src/engine/connect.ts, packages/execution/src/tools/start.ts, packages/settings/src/model/config-file.ts
 
 package test
 
@@ -18,16 +18,10 @@ const (
 
 func w501Config(t *testing.T, d *v1Daemon, lang string) {
 	t.Helper()
-	path := filepath.Join(filepath.Dir(d.logPath), "language.toml")
-	body := "[workspace.\"" + d.workspace + "\"]\nprojects = [\"" + v1Project + "\"]\n\n[daemon]\nagent_language = \"" + lang + "\"\n"
-	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
-		t.Fatal(err)
+	w3Update(t, d.configPath(), "host", map[string]any{"agent_language": lang})
+	if d.cmd != nil {
+		engineReloadOK(t, d.sock, "")
 	}
-	if d.cmd == nil {
-		d.extraArgs = append(d.extraArgs, "--config", path)
-		return
-	}
-	engineReloadOK(t, d.sock, "")
 }
 
 func w501RunOne(t *testing.T, inst *v1Install, d *v1Daemon, goal, lang, sentence string) {
@@ -71,7 +65,7 @@ func w501RunOne(t *testing.T, inst *v1Install, d *v1Daemon, goal, lang, sentence
 func TestDaemonHandsConfiguredLanguageToDispatches(t *testing.T) {
 	inst, _ := newV1InstallTaskRepo(t)
 	d := newSessionDaemon(t, inst)
-	w501Config(t, d, "zh-CN")
+	w501Config(t, d, "zh")
 	d.start()
 	w501RunOne(t, inst, d, "zh-CN at startup", "zh-CN", w501SentenceZhCN)
 	w501Config(t, d, "en")

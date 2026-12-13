@@ -61,7 +61,7 @@ func v26cPfStderr(t *testing.T, inst *v1Install, sock string, args ...string) (i
 
 func TestClaudeInterjectionMidTurn(t *testing.T) {
 	inst := newV1Install(t)
-	d, _ := boundaryStation(t, inst, w159Yaml)
+	d, _ := boundaryStation(t, inst, w159Project)
 	wi := inst.newWI(t, "Claude interjection", v26dToolPlan(8000, 3000), nil)
 	t.Cleanup(func() { killOrphans(wi) })
 	capDir := boundarySubmit(t, d, wi)
@@ -283,7 +283,6 @@ func TestPiCrashBetweenMessageAndDeliveryReplaysOnce(t *testing.T) {
 	waitUntil(t, 20*time.Second, "the owner message to commit", func() bool {
 		return len(committedRows[relayMail](t, path)) > 0
 	})
-	d.stopPulls()
 	if err := d.cmd.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}

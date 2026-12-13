@@ -39,7 +39,7 @@ async function station(dir: string, primary: string) {
 const createBody = (st: Awaited<ReturnType<typeof station>>) => JSON.parse(st.filed.at(-1) ?? 'null');
 
 test('the butler files with source butler; anyone else files no source (the station stamps ai), and --ready/--idem are the butler\'s', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await station(sc.dir, 'm-here');
   try {
     const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
@@ -61,7 +61,7 @@ test('the butler files with source butler; anyone else files no source (the stat
 });
 
 test('the butler\'s ready create: a listed lane, a key, the primary host — else refused before the create', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   mkdirSync(join(sc.ws, '.repo', 'app', '.polyforge'), { recursive: true });
   writeFileSync(join(sc.ws, '.repo', 'app', '.polyforge', 'butler.conf'), 'ready_lanes=integrate,rehearse\n');
   const butler = { ...sc.env, PF_ACTOR: 'butler', PF_BUTLER_TOKEN: 'test' };
@@ -94,7 +94,7 @@ test('the butler\'s ready create: a listed lane, a key, the primary host — els
 test('a repository\'s .polyforge/butler.conf names the lanes the butler files ready; none declared, none', T, async () => {
   assert.deepEqual(readyLanesOf('# lanes\nready_lanes = integrate, nightly\n'), ['integrate', 'nightly']);
   assert.equal(readyLanesOf('other=1\n'), null);
-  const sc = scratch();
+  const sc = await scratch();
   const bare = await station(sc.dir, 'm-here');
   try {
     const r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', '--bundle', 'integrate', '--ready', '--idem', 'k'], { ...sc.env, PF_ACTOR: 'butler', PF_BUTLER_TOKEN: 'test', PF_DAEMON_SOCKET: bare.socket });
@@ -121,7 +121,7 @@ test('a repository\'s .polyforge/butler.conf names the lanes the butler files re
 });
 
 test('the butler asks the project station to analyze drafts without reading host facts', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await station(sc.dir, 'm-here');
   try {
     const r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', '--bundle', 'develop'],
@@ -135,17 +135,17 @@ test('the butler asks the project station to analyze drafts without reading host
   }
 });
 
-test('the butler is refused what a person runs: the hub\'s administration, config writes, the release, keys and users', T, async () => {
-  const sc = scratch();
+test('the butler is refused what a person runs: the hub\'s administration and the release', T, async () => {
+  const sc = await scratch();
   try {
     const env = { ...sc.env, PF_ACTOR: 'butler', PF_BUTLER_TOKEN: 'test', PF_DAEMON_SOCKET: join(sc.dir, 'none.sock') };
-    for (const argv of [['aihub', 'migrate'], ['config', 'set', 'x', 'y'], ['config', 'unset', 'x'], ['file', 'release', 'check'], ['api-keys', 'list'], ['users', 'list']]) {
+    for (const argv of [['aihub', 'migrate'], ['file', 'release', 'check']]) {
       const r = await runPf(argv, env);
       assert.notEqual(r.code, 0, argv.join(' '));
       assert.match(r.stderr, /refused to the butler \(PF_ACTOR=butler\)/, `${argv.join(' ')}: ${r.stderr}`);
     }
     // not the butler: the same verb goes on
-    const r = await runPf(['config', 'unset', 'x'], { ...sc.env, PF_DAEMON_SOCKET: join(sc.dir, 'none.sock') });
+    const r = await runPf(['file', 'release', 'check'], { ...sc.env, PF_DAEMON_SOCKET: join(sc.dir, 'none.sock') });
     assert.doesNotMatch(r.stderr, /refused to the butler/);
   } finally {
     sc.cleanup();

@@ -318,8 +318,7 @@ func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 	// answer is the server face's own.
 	if projectStatus == api.ProjectStatusDeactivated {
 		return nil, false, Fail(api.ErrCoreForbidden, "PROJECT_DEACTIVATED",
-			"project %s is deactivated: it is read-only, restore it first (pf projects restore %s)",
-			req.Project, req.Project)
+			"project %s is deactivated: it is read-only until an admin or project maintainer restores it", req.Project)
 	}
 	if req.Reporter == "" {
 		return nil, false, Fail(api.ErrCoreBadInput, "", "reporter required")

@@ -11,7 +11,7 @@
 
 import type { KeyObject } from 'node:crypto';
 import type { CallOptions, Forwarded } from '../aihub/index.ts';
-import type { Config, Plan } from '../../../settings/src/index.ts';
+import type { RuntimeConfig, Plan } from '@polyforge/settings';
 import type { LiveState } from '../config/liveconfig.ts';
 import type { api, cli } from '../../../contract/index.ts';
 import type { MachineKey } from './files.ts';
@@ -88,7 +88,7 @@ export interface HubPorts {
   /** the Host pause's refusal, null when the Host is not paused */
   hostPauseRefusal(): Error | null;
   /** Go cfg.LoadFile: this Cell's file config (the Host file over a named Cell's) — throws its refusal */
-  loadFile(): Config;
+  loadFile(): RuntimeConfig;
   /** Go cfg.CrossCellConflict: why proposed conflicts with another serving Cell's live mapping ("" = none) */
   crossHubConflict(proposed: Plan): string;
   reconcileMapping(): Promise<void>;
@@ -176,12 +176,13 @@ export interface HubCoreOptions {
   launcher: string;
   /** Go cfg.HeartbeatEvery (≤ 0 = disabled) */
   heartbeatEveryMs: number;
+  defaultHeartbeatMs?: number;
   /** Go cfg.WorkflowsDir: the built-in lanes ("" = none) */
   workflowsDir: string;
   /** Go cfg.FlagPinned: keys an explicit launch flag pins */
   flagPinned?: ReadonlySet<string>;
   /** Go cfg.StartupFile: the file-only baseline the Cell started from */
-  startupFile: Config;
+  startupFile: RuntimeConfig;
   /** Go cfg.APIKey after assembly: the effective credential */
   apiKey: string;
   /** Go cfg.PendingAPIKey */
@@ -211,10 +212,11 @@ export class HubCore {
   readonly server: string;
   readonly machineID: string;
   readonly launcher: string;
-  readonly heartbeatEveryMs: number;
+  heartbeatEveryMs: number;
+  readonly defaultHeartbeatMs: number;
   readonly workflowsDir: string;
   readonly flagPinned: ReadonlySet<string>;
-  readonly startupFile: Config;
+  readonly startupFile: RuntimeConfig;
   readonly fileAPIKey: string;
   readonly ports: HubPorts;
 
@@ -257,7 +259,7 @@ export class HubCore {
   /** Go d.commandPath */
   commandPath: string;
   /** Go d.lastAppliedFile */
-  lastAppliedFile: Config;
+  lastAppliedFile: RuntimeConfig;
   /** Go d.reloadStatus (GET /status's reload block) */
   reloadStatus: cli.ReloadStatus;
   /** Go d.reloadApplyMu: serializes a reload, adoptFileKey and the connection switch */
@@ -271,6 +273,7 @@ export class HubCore {
     this.machineID = opts.machineID;
     this.launcher = opts.launcher;
     this.heartbeatEveryMs = opts.heartbeatEveryMs;
+    this.defaultHeartbeatMs = opts.defaultHeartbeatMs ?? opts.heartbeatEveryMs;
     this.workflowsDir = opts.workflowsDir;
     this.flagPinned = opts.flagPinned ?? new Set();
     this.startupFile = opts.startupFile;

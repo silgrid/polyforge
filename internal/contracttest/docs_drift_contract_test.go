@@ -586,7 +586,7 @@ func TestHelpExtensionsIndexesTheExtendingSubsections(t *testing.T) {
 		t.Fatalf("help index subsections %q, want exactly the docs/extending.md subsections %q (one line each, same order)", got, want)
 	}
 	joined := strings.Join(whats, "\n")
-	if !strings.Contains(joined, `cli.toml [memory_policy."<path>".<entry>]`) {
+	if !strings.Contains(joined, `config.toml [workspace."<path>".project.<p>] memory_policy`) {
 		t.Fatalf("the index does not name the memory policy table:\n%s", joined)
 	}
 	if strings.Contains(joined, "summarize") {

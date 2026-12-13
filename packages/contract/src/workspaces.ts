@@ -1,18 +1,16 @@
 // The workspace contract the host service answers (its workspaces.ts, /api/workspaces) and the page reads.
-// A workspace is a directory the host registered; its Cell/project bindings are pf's [workspace."<path>"] sections,
-// one per Cell.
+// Bindings group the projects of one config.toml workspace section by their hub.
 
 export type Binding = { profile: string; projects: string[] };
 /**
- * `disabled`: the owner set it aside (停用). Only the registry marks it: pf still maps it, its folder stays, its sessions
- * stay grouped under it, and the client hides it from the sidebar and every picker until it is enabled again.
+ * `disabled` retains the bindings and session history but excludes the directory from active routing.
  */
 export type Workspace = { path: string; name: string; bindings: Binding[]; disabled?: true };
 export type HubState = 'serving' | 'degraded' | 'invalid' | 'removed' | 'pending';
 /** The host's built-in AIHub's state (the host service's host-aihub.ts); `unknown` when its supervisor did not say. */
 export type BuiltinState = 'running' | 'starting' | 'stopped' | 'failed' | 'disabled' | 'unknown';
 /**
- * `unreadable`: a serving or degraded Cell whose `pf config list` failed — its mappings are unknown, not absent.
+ * `configHash` covers the hub and workspace revisions used for binding. An `unreadable` hub cannot be edited.
  * `builtin`: the default Cell is the host's built-in AIHub, in this state; `placeholder`: the default Cell is pf's
  * unset placeholder (no AIHub listens there), so nothing is bound to it. Any other Cell has neither.
  */
@@ -25,7 +23,7 @@ export type WorkspaceIndex = {
   /** pf mappings whose directory the workstation has not registered. */
   unregistered: (Binding & { path: string })[];
   cells: CellRef[];
-  /** Set when pf could not be read; bindings are then empty. */
+  /** The connection registry could not be read. */
   unavailable?: string;
 };
 /**
@@ -44,14 +42,14 @@ export type BindingError = { profile: string; error: string; code?: string };
  */
 export type BindingConflict = { profile: string; project: string; path: string; name: string | null };
 /**
- * GET /api/workspaces/delete?path=: what deleting a workspace would do. `bindings` and `expect` (each Cell's config hash)
+ * GET /api/workspaces/delete?path=: what deleting a workspace would do. `bindings` and `expect` (binding revisions)
  * name the mappings that go; `sessions` stay as read-only history, `capsules` (pruned ones) go with the folder.
  * `blockers` says why it cannot be deleted now; empty when it can.
  */
 export type WorkspaceDeletePlan = {
   path: string; name: string; bindings: Binding[]; expect: Record<string, string>; sessions: number; capsules: number; blockers: string[];
 };
-/** One `pf init` of a workspace: `notesFile` is the notes file pf chose (AGENTS.md, else CLAUDE.md); `error` is pf's own text. */
+/** Registration keeps the workspace even when initializing its layout fails. */
 export type InitResult =
   | { ok: true; profile: string | null; notesFile: string; memoryPolicy: 'inserted' | 'unchanged' | 'unmapped' }
   | { ok: false; profile: string | null; error: string };

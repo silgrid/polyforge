@@ -40,6 +40,13 @@ test('hub mutations never return keys, preserve them across edits and reject old
   assert.deepEqual(service.read('sample'), changed);
 });
 
+test('the default hub cannot be removed or lose its identity through settings', async t => {
+  const { service } = fixture(t);
+  const saved = await service.add('default', connection);
+  await assert.rejects(service.remove('default', saved), /default/);
+  assert.deepEqual(service.read('default'), saved);
+});
+
 test('removal drops just this connection and its mappings in a single write', async t => {
   const { service, file } = fixture(t);
   await assert.rejects(service.add('not a name', connection));

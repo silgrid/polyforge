@@ -22,7 +22,7 @@ const hint = 'file create: bundle steps: develop = build -> review -> sync -> ve
 const route = (s: Seen): string => `${s.method} ${s.path}`;
 
 test('file create --stdin: the advisory and the analysis notice on stderr, the stdin body filed as given (Go TestFileCreateAcceptanceCarrierStdin)', { timeout: 20_000 }, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const lanes = writeDevelopLane(join(sc.dir, 'lanes'));
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
@@ -54,7 +54,7 @@ test('file create --stdin: the advisory and the analysis notice on stderr, the s
 });
 
 test('file create --stdin: repo_inventory_base is refused before anything is sent; null or [] passes and is never sent', { timeout: 20_000 }, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await startStation(sc.dir, { 'GET /profiles': noIndex, 'POST /aihub/api/v1/work-items': { status: 200, body: cannedWI } });
   try {
     const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
@@ -74,7 +74,7 @@ test('file create --stdin: repo_inventory_base is refused before anything is sen
 });
 
 test('file create: a --stdin repo_inventory passes through verbatim; beside --repo it is refused after the placement check', { timeout: 20_000 }, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await startStation(sc.dir, { 'GET /profiles': noIndex, 'POST /aihub/api/v1/work-items': { status: 200, body: cannedWI } });
   try {
     const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
@@ -93,7 +93,7 @@ test('file create: a --stdin repo_inventory passes through verbatim; beside --re
 });
 
 test('file create --content: "-" reads stdin (drained after --stdin, as Go’s reader), "@path" a file from the working directory, a missing one Go’s PathError', { timeout: 20_000 }, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await startStation(sc.dir, { 'GET /profiles': noIndex, 'POST /aihub/api/v1/work-items': { status: 200, body: cannedWI } });
   try {
     const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
@@ -123,7 +123,7 @@ test('file create --content: "-" reads stdin (drained after --stdin, as Go’s r
 });
 
 test('file edit --stdin: the stdin object less its id is the PATCH body; its id names the work item unless one is given', { timeout: 20_000 }, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
     'PATCH /aihub/api/v1/work-items/wi_9': { status: 200, body: cannedWI },
@@ -151,7 +151,7 @@ test('file edit --stdin: the stdin object less its id is the PATCH body; its id 
 });
 
 test('file comment --body -: the body from stdin, --reply-to on the request, the stored comment rendered', { timeout: 20_000 }, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const comment = '{"id":"c_2","author":"usr_1","body":"line1\\nline2","reply_to":"c_1","created_at":"2026-10-01T00:00:00Z"}';
   const st = await startStation(sc.dir, { 'GET /profiles': noIndex, 'POST /aihub/api/v1/work-items/pf%231/comments': { status: 201, body: comment } });
   try {
@@ -169,7 +169,7 @@ test('file comment --body -: the body from stdin, --reply-to on the request, the
 });
 
 test('ops: called with an OpContext alone (the station’s direct call) — the body byte for byte; the analysis request never throws', { timeout: 20_000 }, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const body = '{ "id" : "wi_1",  "slug":"pf#1" }';
   const st = await startStation(sc.dir, { 'GET /aihub/api/v1/work-items/pf%231': { status: 200, body } });
   try {
@@ -191,7 +191,7 @@ test('ops: called with an OpContext alone (the station’s direct call) — the 
 });
 
 test('file show --events: asks AIHub for the event history; --json is the body as is, the human face lists the events after the record', { timeout: 20_000 }, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const withEvents = JSON.stringify({
     ...JSON.parse(cannedWI),
     attrs: {

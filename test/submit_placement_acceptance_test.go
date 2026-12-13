@@ -451,15 +451,14 @@ func TestSubmitPlacementSkillDocsPrecheckAndRelay(t *testing.T) {
 	if !placementAny(submit, "machine_id", "capsule_path", "missing_repos") {
 		t.Fatalf("verbs/submit.md must name the new --json answer fields (machine_id / capsule_path / missing_repos)")
 	}
-	// the pre-submit owner confirmation: resolve the placement from the
-	// cli.toml mapping and the repo set from repo_inventory; a session
-	// cwd outside every mapped workspace counts as ≠ target.
-	for _, tok := range []string{"cli.toml", "repo_inventory", "cwd"} {
-		if !strings.Contains(submit, tok) {
+	// A cwd outside every mapped workspace also needs placement confirmation.
+	precheck := w521Section(submit, "before submitting: the placement precheck")
+	for _, tok := range []string{"settings › workspaces", "config.toml", "selected connection", "repo_inventory", "cwd", ".repo/"} {
+		if !strings.Contains(precheck, tok) {
 			t.Fatalf("verbs/submit.md must carry the pre-submit placement/clone resolution (token %q missing)", tok)
 		}
 	}
-	if !placementAny(submit, "confirm", "ask the owner") {
+	if !placementAny(precheck, "confirm", "ask the owner") {
 		t.Fatalf("verbs/submit.md must require asking the owner before submitting when placement or clone context is off")
 	}
 	// the verbatim relay of the new output, and the pause/cancel hint

@@ -135,11 +135,7 @@ func w286TaskJournal(planDir string) string {
 func TestFileCreateRunsALiveAnalysisTask(t *testing.T) {
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
-	// the task lane's candidates: steps.e2e.task.models in the workspace yaml
-	if err := os.WriteFile(filepath.Join(d.workspace, ".polyforge.yaml"),
-		[]byte("steps:\n  e2e:\n    task: { models: ["+w286AnalysisModel+"] }\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	setFixtureProject(t, d, taskModels(w286AnalysisModel))
 	tag := strconv.FormatInt(time.Now().UnixNano(), 36)
 	ticketMark := "W286-TICKET-" + tag
 	draft1 := "1. 范围：W286-DRAFT1-" + tag

@@ -1,4 +1,4 @@
-// carries: docs/getting-started.md, docs/zh/getting-started.md, docs/zh.md, docs/install.md, docs/quickstart-developers.md, docs/user-guide.md, README.md, skills/polyforge/verbs/help.md, skills/polyforge/verbs/init.md, internal/polyforge/cli/doctor_display.go, .polyforge/verify-scope.conf
+// carries: docs/getting-started.md, docs/zh/getting-started.md, docs/zh.md, docs/install.md, docs/quickstart-developers.md, docs/user-guide.md, README.md, skills/polyforge/verbs/help.md, skills/polyforge/SKILL.md, skills/polyforge/verbs/doctor.md, internal/polyforge/cli/doctor_display.go, .polyforge/verify-scope.conf
 
 package test
 
@@ -457,23 +457,21 @@ func TestGettingStartedUserGuideStart(t *testing.T) {
 	}
 }
 
-// TestGettingStartedSkillAndDoctorPointers: the routing skill's help and init fragments
-// point a newcomer at the mainline page (the CLI's `pf help` stays, Q3).
-// The doctor's pi-package hint (Q2) is behaviour, not a source string: the
-// cli package's TestPiPackageCheckNamesBothModes drives the check and
-// asserts its Detail names both install modes, so this test does not grep
-// the implementation.
+// Newcomers can enter through the intent table, help or a failed health check.
 func TestGettingStartedSkillAndDoctorPointers(t *testing.T) {
-	for _, rel := range []string{"skills/polyforge/verbs/help.md", "skills/polyforge/verbs/init.md"} {
+	routing := w521Section(w91Read(t, "skills/polyforge/SKILL.md"), "Intent mapping table")
+	for _, link := range []string{"docs/getting-started.md", "docs/install.md", "Settings › Workspaces", "docs/reference/config.md", "verbs/help.md", "verbs/doctor.md"} {
+		if !strings.Contains(routing, link) {
+			t.Errorf("the routing skill's intent table lacks %q", link)
+		}
+	}
+	for _, rel := range []string{"skills/polyforge/verbs/help.md", "skills/polyforge/verbs/doctor.md"} {
 		body := w91Norm(w91Read(t, rel))
 		if !strings.Contains(body, "docs/getting-started.md") {
 			t.Fatalf("%s must point a newcomer at the mainline page (docs/getting-started.md)", rel)
 		}
-	}
-	// Q3: the CLI's pf help is untouched, so the skill's help fragment keeps
-	// naming the daily-use guide (the discovery chain chat → skill → help →
-	// guide).
-	if !strings.Contains(w91Norm(w91Read(t, "skills/polyforge/verbs/help.md")), "docs/user-guide.md") {
-		t.Fatalf("the skill help fragment must keep the daily-use guide pointer (docs/user-guide.md); Q3 leaves the CLI pf help unchanged")
+		if !strings.Contains(body, "docs/user-guide.md") {
+			t.Errorf("%s must keep the daily-use guide pointer (docs/user-guide.md)", rel)
+		}
 	}
 }

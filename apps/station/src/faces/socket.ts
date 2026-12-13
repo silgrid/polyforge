@@ -14,7 +14,7 @@ import { identify, parseTarget, MAX_BODY_BYTES, type Router, type TokenResolver 
 
 /** listenStation's options. */
 export interface StationOptions {
-  /** the socket path (C0 F6: --socket > PF_DAEMON_SOCKET > cli.toml daemon_socket > $POLYFORGE_DATA_DIR/daemon.sock) */
+  /** --socket > PF_DAEMON_SOCKET > host.socket > $POLYFORGE_DATA_DIR/daemon.sock */
   socket: string;
   router: Router;
   /** the station's TokenRegistry */

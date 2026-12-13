@@ -1,37 +1,15 @@
 import { socket } from '@polyforge/contract';
-import { bindSocket, answerError, answerErrorOf, answerJSON, ERROR_CODES, cli, go, marshal,
-  type GoType, type Route, type RouteHandler } from '@polyforge/contract/host';
+import { bindSocket, answerError, answerJSON, ERROR_CODES, cli, marshal, type Route, type RouteHandler } from '@polyforge/contract/host';
 import { contractRange, durationText, version } from '../../../pf/src/kernel/index.ts';
-import { PfError } from '@polyforge/kernel';
 import { faceStatus, reloadStatusSnapshot, type HubRegistry, type HubEngine } from '@polyforge/hub/host';
-import { decodeBody } from './body.ts';
 import type { HarnessCell } from './host.ts';
 import type { Connection } from './connect.ts';
 import type { Slots } from '@polyforge/execution';
 
-interface OpsConfigRequest {
-  auto?: boolean | null;
-  max?: number | bigint | null;
-}
-const OpsConfigRequest: GoType<OpsConfigRequest> = go.struct('daemon.opsConfigRequest', () => [
-  go.field('auto', go.ptr(go.bool)),
-  go.field('max', go.ptr(go.int)),
-]);
-
-/** Auto reflects project settings, not whether a discovery request succeeded. */
-interface OpsConfigResponse {
-  auto: boolean;
-  max: number;
-}
-const OpsConfigResponse: GoType<OpsConfigResponse> = go.struct('daemon.opsConfigResponse', () => [
-  go.field('auto', go.bool),
-  go.field('max', go.int),
-]);
-
 function supervisionStatus(c: HubEngine): cli.SupervisionStatus {
   return {
-    step_timeout: durationText(c.live.getStepTimeout() || 5_400_000_000_000n),
-    stall_window: durationText(c.live.getStallWindow() || 1_800_000_000_000n),
+    step_timeout: durationText(c.live.getStepTimeout()),
+    stall_window: durationText(c.live.getStallWindow()),
   };
 }
 
@@ -74,22 +52,6 @@ export async function statusSnapshot(h: HostView, c: HubEngine, withHarnesses: b
   };
   if (withHarnesses && harnesses !== null) s.harnesses = await harnesses(harnessCell(c));
   return s;
-}
-
-export const autoSwitchGone = 'ops config: there is no auto switch — auto_start is a project setting';
-
-/** Go applyOpsConfig: one POST /ops/config body applied to this Cell. */
-export async function applyOpsConfig(c: Connection, req: OpsConfigRequest): Promise<OpsConfigResponse> {
-  const max = req.max === null || req.max === undefined ? null : Number(req.max);
-  if ((req.auto ?? null) !== null) throw new PfError(ERROR_CODES.ErrDaemonBadInput, autoSwitchGone);
-  if (max === null) throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'ops config requires max');
-  if (max < 1) throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'max must be >= 1 (DAEMON-400)');
-  try {
-    c.setMax(max);
-  } catch (err) {
-    throw new PfError(ERROR_CODES.ErrDaemonBadInput, (err as Error).message);
-  }
-  return { auto: c.projects.autoStart(), max: c.max() };
 }
 
 /** The Host's shared state the Host routes read. */
@@ -148,48 +110,6 @@ export function statusRoute(h: HostView): RouteHandler {
   };
 }
 
-/** One Cell's POST /ops/config (Go the Cell's opsConfigRoute; the body read as the Host's, decodeBody: 8 MiB, "body: "). */
-async function hubOpsConfig(c: Connection, raw: Uint8Array) {
-  try {
-    return answerJSON(200, marshal(OpsConfigResponse, await applyOpsConfig(c, decodeBody(OpsConfigRequest, raw))));
-  } catch (err) {
-    return answerErrorOf(err);
-  }
-}
-
-/**
- * POST /ops/config: a user request naming a profile is that Cell's own ceiling (DAEMON-404 for an unknown
- * profile or a Cell with no live runtime); otherwise every serving Cell's and the Host ceiling (Go cells.go
- * opsConfigRoute).
- */
-export function opsConfigRoute(h: HostView): RouteHandler {
-  return async (req) => {
-    if (req.identity.kind === 'user' && req.identity.profile !== '') return hubOpsConfig(h.connection(h.registry.resolve(req.identity.profile)), req.body);
-    const body: OpsConfigRequest = decodeBody(OpsConfigRequest, req.body);
-    const max = body.max === null || body.max === undefined ? null : Number(body.max);
-    if ((body.auto ?? null) !== null) return answerError(ERROR_CODES.ErrDaemonBadInput, autoSwitchGone);
-    if (max === null) return answerError(ERROR_CODES.ErrDaemonBadInput, 'ops config requires max');
-    if (max < 1) return answerError(ERROR_CODES.ErrDaemonBadInput, 'max must be >= 1 (DAEMON-400)');
-    h.slots.setMax('job', max);
-    const aggregate: OpsConfigResponse = { auto: false, max };
-    for (const e of h.registry.sorted()) {
-      if (e.hub === null) continue;
-      const c = h.hubOf(e.hub);
-      const hubReq: OpsConfigRequest = { max };
-      const cm = c.core.hubMaxConcurrentJobs;
-      if (cm > 0 && cm < max) hubReq.max = cm; // a Cell's own ceiling stays below the Host's
-      let resp: OpsConfigResponse;
-      try {
-        resp = await applyOpsConfig(h.connection(c), hubReq);
-      } catch (err) {
-        return answerErrorOf(err);
-      }
-      aggregate.auto ||= resp.auto;
-    }
-    return answerJSON(200, marshal(OpsConfigResponse, aggregate));
-  };
-}
-
 /** The Host pause (`pf pause --host`): in memory, or held from the start until `pf resume --host`. */
 function busyHubs(h: HostView) {
   return h.registry.serving().filter(c => {
@@ -217,7 +137,6 @@ function hostPauseRoute(paused: boolean): (h: HostView) => RouteHandler {
 /** The engine's own rows, all at the Host layer. */
 export const ENGINE_ROUTES: readonly Route<HostView>[] = Object.freeze([
   bindSocket<HostView>(socket.getStatus, 'host', statusRoute),
-  bindSocket<HostView>(socket.postOpsConfig, 'host', opsConfigRoute),
   bindSocket<HostView>(socket.postOpsPause, 'host', hostPauseRoute(true)),
   bindSocket<HostView>(socket.postOpsResume, 'host', hostPauseRoute(false)),
 ]);

@@ -72,11 +72,11 @@ func boundaryStatus(t *testing.T, dir string) string {
 	return run.Status
 }
 
-func boundaryStation(t *testing.T, inst *v1Install, yaml string, args ...string) (*v1Daemon, string) {
+func boundaryStation(t *testing.T, inst *v1Install, project map[string]any, args ...string) (*v1Daemon, string) {
 	t.Helper()
 	d := newSessionDaemon(t, inst)
-	if yaml != "" {
-		w079Yaml(t, d.workspace, yaml)
+	if project != nil {
+		setFixtureProject(t, d, project)
 	}
 	home := t.TempDir()
 	ccDir := claudeFixture(t, home)

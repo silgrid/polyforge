@@ -1,10 +1,9 @@
-import { DefaultKey, PfError } from '@polyforge/kernel';
+import { PfError } from '@polyforge/kernel';
 import { normalizeCandidate, type protocol } from '@polyforge/contract/host';
 import type { ProjectSettings, StepSettings } from '@polyforge/settings';
-import { bundlelessKey, type WorkspaceConfig } from '../config/wsyaml.ts';
 import { paramValueProblem } from './param.ts';
 
-type Project = Pick<ProjectSettings, 'models' | 'step'>;
+type Project = Pick<ProjectSettings, 'models' | 'step' | 'memory_policy'>;
 type Overlay = { models?: string[]; models_by?: string; skip?: boolean; skip_by?: string; params?: Record<string, { value: string; by: string }> };
 type Settings = Project & { overrides?: Record<string, Overlay>; base?: Record<string, StepSettings> };
 type Step = { id: string; run: string; brief?: string };
@@ -14,19 +13,10 @@ type Run = {
   lane: { header: { steps: readonly Step[]; params?: Record<string, string> } };
 };
 
-export function projectSettings(cfg: WorkspaceConfig | null, project: string): Project {
-  const models = cfg?.models?.get(project);
-  const step: Record<string, StepSettings> = {};
-  for (const [id, chain] of models ?? []) if (!bundlelessKey(id)) step[id] = { models: chain };
-  for (const [id, skip] of cfg?.skip?.get(project) ?? []) (step[id] ??= {}).skip = skip;
-  for (const [id, by] of cfg?.by?.get(project) ?? []) if (by === 'human') (step[id] ??= {}).by = by;
-  for (const [id, params] of cfg?.params?.get(project) ?? []) (step[id] ??= {}).params = Object.fromEntries(params);
-  return { models: models?.get(DefaultKey), step };
-}
-
 export function freezeSettings(project: Partial<ProjectSettings>, defaultModels?: string[]): Project {
+  const { step, memory_policy } = project;
   const models = project.models ?? defaultModels;
-  return structuredClone({ ...(models && { models }), ...(project.step && { step: project.step }) });
+  return structuredClone({ ...(models && { models }), ...(step && { step }), ...(memory_policy && { memory_policy }) });
 }
 
 function terminal(run: Run) { return run.status === 'done' || run.status === 'fail'; }

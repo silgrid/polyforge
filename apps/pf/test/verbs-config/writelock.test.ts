@@ -1,10 +1,3 @@
-import { editWorkspaceYAMLFile } from '@polyforge/workspace';
-// writelock.test.ts — F16 / R1: the config files' cross-process writer lock (polyforge#286 dev.29 C4).
-// Real processes: two writers bumping one counter lose no update; a holder killed with SIGKILL leaves a
-// lock the next writer takes over; a live holder is waited for; a reused pid, another boot, an ownerless
-// lock past its grace and a leftover break marker are stale. The lock directory never lingers and the
-// workspace layout check never reports it.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -13,8 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { selfHolder, writeLockDir, holderAlive, readLockHolder, LockOwnerFile, withWriteLock } from '@polyforge/kernel';
-import { editConfigFile, withConfigWriter } from '../../../../packages/settings/src/index.ts';
-import { strayEntries } from '../../../../packages/workspace/src/index.ts';
+import { configFile, ConfigConflict } from '@polyforge/settings';
 
 const CHILD = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'lockchild.ts');
 
@@ -55,40 +47,26 @@ function bootId(): string {
   }
 }
 
-test('writeLockDir: <file>.wlock for a cli.toml, .polyforge.wlock beside a workspace yaml — never Go\'s flock names', { timeout: 5_000 }, () => {
-  assert.equal(writeLockDir('/c/polyforge/cli.toml'), '/c/polyforge/cli.toml.wlock');
-  assert.equal(writeLockDir('/c/polyforge/cli-alpha.toml'), '/c/polyforge/cli-alpha.toml.wlock');
-  assert.equal(writeLockDir('/w/ws/.polyforge.yaml'), '/w/ws/.polyforge.wlock');
-  for (const p of ['/c/polyforge/cli.toml', '/w/ws/.polyforge.yaml']) {
-    assert.notEqual(writeLockDir(p), p + '.lock');
-    assert.notEqual(writeLockDir(p), '/w/ws/.polyforge.lock');
-  }
-});
-
 test('withWriteLock: the lock dir holds this process\'s record while fn runs and is gone after, fn\'s throw included', { timeout: 10_000 }, async (t) => {
   const d = tmp(t);
-  const file = join(d, 'cfg', 'polyforge', 'cli.toml');
+  const file = join(d, 'cfg', 'polyforge', 'config.toml');
   const lock = writeLockDir(file);
+  assert.equal(lock, file + '.wlock');
   const seen = await withWriteLock(file, () => readLockHolder(lock));
   assert.deepEqual(seen, selfHolder());
   assert.equal(seen!.pid, process.pid);
   assert.equal(existsSync(lock), false, 'the lock dir is removed after the write');
-  // the cli.toml's directory is created 0o755 the way Go's lockConfigFile did
   assert.equal(statSync(dirname(file)).isDirectory(), true);
   await assert.rejects(withWriteLock(file, () => {
     throw new Error('boom');
   }), /boom/);
   assert.equal(existsSync(lock), false, 'a throwing fn releases too');
-  // a workspace's directory is never created
-  await assert.rejects(withWriteLock(join(d, 'nope', '.polyforge.yaml'), () => 1), /mkdir .*\.polyforge\.wlock: no such file or directory/);
-  assert.equal(existsSync(join(d, 'nope')), false);
 });
 
-test('two processes bumping one cli.toml counter through editConfigFile lose no update', { timeout: 120_000 }, async (t) => {
-  const d = tmp(t);
-  const file = join(d, 'polyforge', 'cli.toml');
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, 'user_id = "0"\n');
+test('two processes bumping one config.toml counter through section CAS lose no update', { timeout: 120_000 }, async (t) => {
+  const file = join(tmp(t), 'polyforge', 'config.toml');
+  const config = configFile(file);
+  const initial = config.read('host');
   const N = 80;
   const a = spawn(process.execPath, ['--conditions=source', CHILD, 'count', file, String(N)], { stdio: 'inherit' });
   const b = spawn(process.execPath, ['--conditions=source', CHILD, 'count', file, String(N)], { stdio: 'inherit' });
@@ -96,40 +74,47 @@ test('two processes bumping one cli.toml counter through editConfigFile lose no 
     for (const p of [a, b]) if (p.exitCode === null) p.kill('SIGKILL');
   });
   assert.deepEqual(await Promise.all([exited(a), exited(b)]), [0, 0]);
-  assert.equal(readFileSync(file, 'utf8'), `user_id = "${2 * N}"\n`);
+  assert.equal(config.read().host.max_jobs, 2 * N);
+  const before = readFileSync(file);
+  await assert.rejects(config.update('host', { max_jobs: 1 }, initial), ConfigConflict);
+  assert.deepEqual(readFileSync(file), before);
   assert.equal(existsSync(writeLockDir(file)), false);
 });
 
 test('a holder killed with SIGKILL leaves its lock behind; the next writer takes it over', { timeout: 30_000 }, async (t) => {
   const d = tmp(t);
-  const file = join(d, 'polyforge', 'cli.toml');
+  const file = join(d, 'polyforge', 'config.toml');
   const holder = await child(t, ['hold', file], 'held');
   const lock = writeLockDir(file);
   assert.equal(readLockHolder(lock)!.pid, holder.pid);
   holder.kill('SIGKILL');
   await exited(holder);
   assert.equal(existsSync(lock), true, 'kill -9 leaves the lock dir');
-  await editConfigFile(file, (text) => text + 'user_id = "after-crash"\n');
-  assert.equal(readFileSync(file, 'utf8'), 'user_id = "after-crash"\n');
+  const config = configFile(file);
+  await config.update('host', { max_jobs: 2 }, config.read('host'));
+  assert.equal(config.read().host.max_jobs, 2);
+  assert.equal(statSync(file).mode & 0o777, 0o600);
   assert.equal(existsSync(lock), false);
 });
 
 test('a live holder is waited for (no takeover), and its release lets the waiter in', { timeout: 30_000 }, async (t) => {
   const d = tmp(t);
-  const file = join(d, 'polyforge', 'cli.toml');
+  const file = join(d, 'polyforge', 'config.toml');
   const holder = await child(t, ['hold', file], 'held');
   // still held after 400 ms: the waiter gives up through its signal, nothing written
   await assert.rejects(withWriteLock(file, () => 'got it', { signal: AbortSignal.timeout(400) }), { name: /AbortError|TimeoutError/ });
   assert.equal(readLockHolder(writeLockDir(file))!.pid, holder.pid, 'a live holder keeps its lock');
-  const waiting = withConfigWriter(file, () => 'got it');
+  const config = configFile(file);
+  const waiting = config.update('host', { max_jobs: 3 }, config.read('host'));
   await new Promise((r) => setTimeout(r, 200));
+  assert.equal(existsSync(file), false);
   holder.kill('SIGKILL');
-  assert.equal(await waiting, 'got it');
+  assert.equal((await waiting).value.max_jobs, 3);
 });
 
 test('stale records: a reused pid (other starttime), another boot, a zombie-free dead pid — each taken over', { timeout: 30_000 }, async (t) => {
   const d = tmp(t);
-  const file = join(d, 'cli.toml');
+  const file = join(d, 'config.toml');
   const lock = writeLockDir(file);
   const me = selfHolder();
   const stranger = await child(t, ['sleep'], 'up');
@@ -162,7 +147,7 @@ function readStart(pid: number): string {
 
 test('an ownerless lock dir is waited for while young and taken over past its grace; a leftover break marker too', { timeout: 30_000 }, async (t) => {
   const d = tmp(t);
-  const file = join(d, 'cli.toml');
+  const file = join(d, 'config.toml');
   const lock = writeLockDir(file);
   mkdirSync(lock);
   await assert.rejects(withWriteLock(file, () => 'young', { signal: AbortSignal.timeout(300) }), { name: /AbortError|TimeoutError/ });
@@ -177,20 +162,4 @@ test('an ownerless lock dir is waited for while young and taken over past its gr
   utimesSync(join(lock, 'break'), old, old);
   assert.equal(await withWriteLock(file, () => 'marker'), 'marker');
   assert.equal(existsSync(lock), false);
-});
-
-test('the workspace yaml writer: locked under .polyforge.wlock, never reported by the layout check, gone after', { timeout: 30_000 }, async (t) => {
-  const ws = tmp(t);
-  const yaml = join(ws, '.polyforge.yaml');
-  const holder = await child(t, ['hold', yaml], 'held');
-  assert.equal(existsSync(join(ws, '.polyforge.wlock')), true);
-  assert.deepEqual(strayEntries(ws), [], 'pf doctor never lists the lock dir');
-  const writing = editWorkspaceYAMLFile(ws, (text) => text + 'steps:\n  p:\n    default:\n      models: ["pi:a/b"]\n');
-  await new Promise((r) => setTimeout(r, 200));
-  assert.equal(existsSync(yaml), false, 'the writer waits for the live holder');
-  holder.kill('SIGKILL');
-  await writing;
-  assert.equal(readFileSync(yaml, 'utf8'), 'steps:\n  p:\n    default:\n      models: ["pi:a/b"]\n');
-  assert.equal(statSync(yaml).mode & 0o777, 0o644);
-  assert.equal(existsSync(join(ws, '.polyforge.wlock')), false);
 });

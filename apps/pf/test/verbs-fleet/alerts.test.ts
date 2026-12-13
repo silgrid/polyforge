@@ -18,7 +18,7 @@ const open = JSON.stringify({
 const settings = (o: Record<string, unknown> = {}) => JSON.stringify({ group_id: '', machine_lost_minutes: 10, rate_limit_minutes: 5, ...o });
 
 test('fleet alerts: the open records through the station proxy, --all asks for the cleared too, --json as is', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
     'GET /aihub/api/v1/alerts': { status: 200, body: JSON.stringify({ alerts: [] }) },
@@ -41,7 +41,7 @@ test('fleet alerts: the open records through the station proxy, --all asks for t
 });
 
 test('fleet alerts config: no flag only reads; a flag writes the set fields over the current ones', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const puts: string[] = [];
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
@@ -78,7 +78,7 @@ test('fleet alerts config: no flag only reads; a flag writes the set fields over
 });
 
 test('fleet alerts: an AIHub without the routes is named; a stray argument sends nothing; refused inside a step', T, async () => {
-  const sc = scratch();
+  const sc = await scratch();
   const st = await startStation(sc.dir, { 'GET /profiles': noIndex });
   try {
     const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };

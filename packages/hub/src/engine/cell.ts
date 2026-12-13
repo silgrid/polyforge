@@ -1,15 +1,15 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Hub } from '@polyforge/contract/host';
 import { PfError, errorText } from '@polyforge/kernel';
-import type { Config, Plan } from '@polyforge/settings';
+import { resolveHost, type RuntimeConfig, type Plan } from '@polyforge/settings';
 import { AihubClient, type HubTransport } from '../aihub/index.ts';
 import { DefaultProfile, normalizeServer } from '@polyforge/settings';
 import { LiveState } from '../config/liveconfig.ts';
 import {
-  HubCore, HostCapabilities, executionDisabled, heartbeatLoop, initialFace, loadOrCreateMachineKey,
+  HubCore, HostCapabilities, ExecDisabledNoWorkspace, executionDisabled, heartbeatLoop, initialFace, loadOrCreateMachineKey,
   maybeSwitchConnection, readChosenRole, rotationTick, setMachineKey, startRotation, type HubPorts,
 } from '../cells/index.ts';
-import { execDisabledNoWorkspace, type HubConfig } from './cellconfig.ts';
+import type { HubConfig } from './cellconfig.ts';
 
 /** Activity belongs to the host. A connection only observes it and applies reloads. */
 export type HubActivity = Pick<HubPorts,
@@ -24,7 +24,7 @@ export interface HostServices {
   hubTargets(): readonly { profile: string; server: string }[];
   reinstallHub(profile: string, cause: string): void;
   crossHubConflict(profile: string, proposed: Plan): string;
-  loadFile(profile: string): Config;
+  loadFile(profile: string): RuntimeConfig;
   env: Readonly<Record<string, string | undefined>>;
   log(line: string): void;
   now(): Date;
@@ -50,7 +50,7 @@ export class HubEngine implements Hub {
 
   static async assemble(cfg: HubConfig, host: HostServices): Promise<HubEngine> {
     if ((!cfg.mapping || cfg.mapping.isEmpty()) && !cfg.executionDisabled) {
-      cfg = { ...cfg, executionDisabled: execDisabledNoWorkspace };
+      cfg = { ...cfg, executionDisabled: ExecDisabledNoWorkspace };
     }
     return new HubEngine(cfg, host, await readChosenRole(cfg.dataDir));
   }
@@ -70,20 +70,15 @@ export class HubEngine implements Hub {
     this.capabilities = new HostCapabilities(host.env, log, () => host.now().getTime());
     const ns = (ms: number) => BigInt(Math.round(ms * 1e6));
     const live = new LiveState(cfg.mapping, cfg.claudeBin, ns(cfg.supervision.stepTimeoutMs), ns(cfg.supervision.stallWindowMs));
-    const { daemon } = startupFile;
-    live.setAgentLanguage(daemon.agentLanguage);
-    live.setTransientErrorPatterns(daemon.transientErrorPatterns);
-    live.setModelErrorPatterns(daemon.modelErrorPatterns);
-    live.setSlowModelMedianLatency(daemon.slowModelMedianLatency);
-    live.setSlowModelP90Latency(daemon.slowModelP90Latency);
-    if (profile !== DefaultProfile) live.setAgentLanguageFallback(() => host.defaultLive()?.getAgentLanguage() ?? '');
-    live.setMemoryPolicy(startupFile.memoryPolicy);
-    live.setStepTiers(startupFile.stepTiers);
+    const settings = resolveHost(startupFile.host);
+    live.setHost(settings);
+    live.setProjects(profile, startupFile.workspace);
     this.live = live;
     this.core = new HubCore({
       profile, configPath, dataDir, server, machineID, launcher, heartbeatEveryMs, workflowsDir, flagPinned, startupFile,
       apiKey, pendingAPIKey, pendingServer: pendingServer ?? '', fileAPIKey, hubMaxConcurrentJobs,
-      execDisabled: cfg.executionDisabled, maxConfigured: cfg.maxConcurrent, commandPath: daemon.commandPath,
+      defaultHeartbeatMs: cfg.defaultHeartbeatMs ?? heartbeatEveryMs,
+      execDisabled: cfg.executionDisabled, maxConfigured: cfg.maxConcurrent, commandPath: startupFile.host.command_path?.join(':') ?? '',
       face: initialFace(chosenRole, launcher),
       ports: {
         ...host.ports(profile), hub: this.hub, newHub, live, log,

@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/settings/SettingsAihub.tsx, packages/ui/src/settings/settings/settings-aihub.css, apps/desktop/src/renderer/settings/SettingsPolyforge.tsx, packages/ui/src/kit/client-state.ts, packages/ui/src/settings/settings/SettingsProjects.tsx, apps/desktop/src/renderer/settings/SettingsWorkspaces.tsx, packages/ui/src/workspace/WorkspaceAdd.tsx, apps/desktop/src/renderer/pages/WorkspaceDialog.tsx, packages/ui/src/kit/ScopePicker.tsx, packages/ui/src/kit/aihub-label.ts, packages/ui/src/settings/settings/projects-client.ts, packages/contract/src/wire/client/workspace-wire.ts
+// carries: apps/desktop/src/renderer/pages/ConfigSections.tsx, packages/ui/src/settings/config-editors.tsx, packages/ui/src/settings/workspace-editor.tsx, packages/ui/src/settings/read/workstation-settings-client.ts, apps/desktop/src/renderer/settings/SettingsAihub.tsx, packages/ui/src/settings/settings/settings-aihub.css, apps/desktop/src/renderer/settings/SettingsPolyforge.tsx, packages/ui/src/kit/client-state.ts, packages/ui/src/settings/settings/SettingsProjects.tsx, apps/desktop/src/renderer/settings/SettingsWorkspaces.tsx, packages/ui/src/workspace/WorkspaceAdd.tsx, apps/desktop/src/renderer/pages/WorkspaceDialog.tsx, packages/ui/src/kit/ScopePicker.tsx, packages/ui/src/kit/aihub-label.ts, packages/ui/src/settings/settings/projects-client.ts, packages/contract/src/wire/client/workspace-wire.ts
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
 import { aihubRows, expectSettingsPage, goToSettings } from './settings-nav.ts';
@@ -18,7 +18,7 @@ const fact = (page: Page, label: string) => detail(page).locator('.pf-settings-r
 const tab = (name: 'AIHub' | '项目' | '工作空间') => name === 'AIHub' ? '连接' : name;
 
 const cell = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: id, state: 'serving', limit: 0, effectiveLimit: 8,
-  stepTimeout: null, stallWindow: null, workspaces: [], ...extra });
+  workspaces: [], ...extra });
 const placeholder = cell('default', { state: 'degraded', identity: 'placeholder', server: 'http://localhost:8420/' });
 const builtinCell = (state = 'serving') => cell('default', { state, identity: 'builtin', server: 'http://localhost:8420/' });
 const publicCell = cell('public', { server: 'https://hub.example.test/' });
@@ -45,6 +45,89 @@ async function shoot(page: Page, testInfo: TestInfo, name: string) {
 }
 
 test.use({ viewport: { width: 1280, height: 900 } });
+
+test('a connection edits its heartbeat with the displayed section version and refreshes a conflict', async ({ page }) => {
+  const writes: unknown[] = [];
+  let cas = 'first';
+  await page.route('**/api/settings', route => route.fulfill({ json: { cells: [publicCell], canWriteCells: true,
+    config: { host: { value: {}, cas: 'host' }, workspace: {}, hub: { public: { cas,
+      value: { server: 'https://hub.example.test/', heartbeat_every: cas === 'first' ? '30s' : '50s' } } } } } }));
+  await page.route('**/api/settings/config', route => {
+    writes.push(route.request().postDataJSON());
+    cas = 'second';
+    return route.fulfill({ status: 409, json: { error: '配置已更新' } });
+  });
+  await open(page, {});
+  const heartbeat = settings(page).getByRole('textbox', { name: '心跳间隔' });
+  await expect(heartbeat).toHaveValue('30s');
+  await heartbeat.fill('45s');
+  await heartbeat.press('Enter');
+  await expect(heartbeat).toHaveValue('50s');
+  await expect(page.locator('.desktop-toast').filter({ hasText: '配置已更新' })).toBeVisible();
+  expect(writes).toEqual([{ kind: 'hub', id: 'public', cas: 'first', patch: { heartbeat_every: '45s' } }]);
+});
+
+test('project settings lock the pending field, use workspace CAS and show the saved revision', async ({ page }) => {
+  const path = '/fixture/work';
+  const writes: unknown[] = [];
+  const hold = Promise.withResolvers<void>();
+  let cas = 'workspace-a';
+  await page.route('**/api/settings', route => route.fulfill({ json: { cells: [publicCell], canWriteCells: true,
+    config: { host: { value: {}, cas: 'host' }, hub: {}, workspace: { [path]: { cas, value: { name: 'work',
+      project: { web: { hub: 'public', butler: { auto_start: cas !== 'workspace-a' } } } } } } } } }));
+  await page.route('**/api/settings/config', async route => {
+    writes.push(route.request().postDataJSON());
+    await hold.promise;
+    cas = 'workspace-b';
+    await route.fulfill({ json: { kind: 'project' } });
+  });
+  await open(page, { workspaces: { cells: [{ profile: 'public', state: 'serving', configHash: 'binding' }],
+    list: [{ name: 'work', path, bindings: [{ profile: 'public', projects: ['web'] }] }] } }, '工作空间');
+  await settings(page).getByRole('tab', { name: '项目绑定' }).click();
+  const auto = settings(page).getByRole('checkbox', { name: '管家自动启动' });
+  await expect(auto).not.toBeChecked();
+  await auto.click();
+  try { await expect(auto).toBeDisabled(); } finally { hold.resolve(); }
+  await expect(auto).toBeChecked();
+  const step = settings(page).getByRole('textbox', { name: '添加步骤设置' });
+  await step.fill('build');
+  await step.press('Enter');
+  const models = settings(page).getByRole('textbox', { name: '步骤模型', exact: true });
+  await models.fill('pi:test-model');
+  await models.press('Enter');
+  await expect.poll(() => writes).toEqual([
+    { kind: 'project', name: 'web', path, cas: 'workspace-a', patch: { butler: { auto_start: true } } },
+    { kind: 'project', name: 'web', path, cas: 'workspace-b', patch: { step: { build: { models: ['pi:test-model'] } } } },
+  ]);
+});
+
+test('host fields only write in the writable host scope, without duplicating capacity controls', async ({ page }) => {
+  const writes: unknown[] = [];
+  let canWriteCapacity = false;
+  await page.route('**/api/settings', route => route.fulfill({ json: {
+    cells: [publicCell], canWriteCells: true, canWriteCapacity,
+    capacity: { cpus: 8, memoryMiB: 4096, rows: ['max_jobs', 'max_tasks', 'heavy_slots', 'heavy_load_threshold']
+      .map(key => ({ key, value: null, default: 2 })) },
+    config: { host: { value: { command_path: ['/bin'] }, cas: 'host-a' }, hub: {}, workspace: {} },
+  } }));
+  await page.route('**/api/settings/config', async route => {
+    writes.push(route.request().postDataJSON());
+    await route.fulfill({ json: { kind: 'host' } });
+  });
+  await open(page, {});
+  await goToSettings(page, '此主机');
+  const field = settings(page).getByRole('textbox', { name: '命令路径', exact: true });
+  await expect(field).toHaveValue('/bin');
+  await expect(field).toBeDisabled();
+  await expect(settings(page).getByLabel('工单并发上限', { exact: true })).toHaveCount(0);
+  canWriteCapacity = true;
+  await page.reload();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, '此主机');
+  await field.fill('/local/bin\n/bin');
+  await field.press('Enter');
+  await expect.poll(() => writes).toEqual([{ kind: 'host', cas: 'host-a', patch: { command_path: ['/local/bin', '/bin'] } }]);
+});
 
 test('no AIHub at all: the empty state opens the add form; the placeholder is never listed', async ({ page }, testInfo) => {
   await open(page, { settings: { cells: [placeholder], canAddCells: true, canWriteCells: true } });
@@ -190,12 +273,12 @@ test('the built-in AIHub reads 「内置 AIHub」 wherever its projects are name
 // confirm whose refusal stays in it (K17, CU8), and the mappings each with 「编辑 ›」 to its workspace.
 test('a team AIHub\'s details: 配置文件 a row, 编辑 › to a mapping\'s workspace, and 移除 in 危险操作 behind a confirm that keeps its refusal', async ({ page }, testInfo) => {
   await open(page, { settings: { cells: [builtinCell(), cell('public', { server: 'https://hub.example.test/',
-    configPath: '/home/pf/.config/polyforge/cli-public.toml', workspaces: ['/fixture/work'] })], canAddCells: true, canWriteCells: true },
+    configPath: '/home/pf/.config/polyforge/config.toml', workspaces: ['/fixture/work'] })], canAddCells: true, canWriteCells: true },
   aihub: { view: running }, workspaces: { cells: [{ profile: 'public', state: 'serving', configHash: 'sha-p' }],
     list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'public', projects: ['web'] }] }] } });
   await aihubRows(page).filter({ hasText: 'public' }).click();
   await expect(detail(page).getByRole('heading', { name: /^AIHub public/ })).toContainText('运行中');
-  await expect(fact(page, '配置文件')).toHaveText('/home/pf/.config/polyforge/cli-public.toml');
+  await expect(fact(page, '配置文件')).toHaveText('/home/pf/.config/polyforge/config.toml');
   await expect(detail(page).getByText('查看配置位置')).toHaveCount(0);
   await expect(detail(page).getByText(/运行 · .* 排队/)).toHaveCount(0);
   const danger = detail(page).getByRole('region', { name: '危险操作', exact: true });
@@ -205,9 +288,9 @@ test('a team AIHub\'s details: 配置文件 a row, 编辑 › to a mapping\'s wo
   await shoot(page, testInfo, 'team-details');
   await remove.click();
   const confirm = page.getByRole('dialog', { name: '移除 AIHub public？' });
-  await expect(confirm.getByRole('listitem')).toHaveText(['停止此 AIHub，删除地址、密钥和映射。', '本机历史保留，可在终端彻底清除。',
+  await expect(confirm.getByRole('listitem')).toHaveText(['停止此 AIHub，删除地址、密钥和映射。', '本机历史保留。',
     '有工单或任务时会被拒绝，不做更改。']);
-  await expect(confirm.getByText('pf cell cleanup public --confirm public')).toBeHidden();
+  await expect(confirm.locator('code')).toHaveCount(0);
   await expect(confirm.getByRole('button', { name: '移除', exact: true })).toHaveAttribute('data-kind', 'danger');
   // The fixture has no remove route: the host's refusal stays in the dialog, which stays open.
   await confirm.getByRole('button', { name: '移除', exact: true }).click();

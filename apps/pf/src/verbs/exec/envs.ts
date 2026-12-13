@@ -6,7 +6,6 @@ import { socket as routes } from '@polyforge/contract';
 
 import type { CliContext } from '../../kernel/context.ts';
 import { ExitStatus } from '../../kernel/command.ts';
-import type { EngineTransport } from '../../kernel/op.ts';
 import { readOneLine, readSecretLine, termiosOK } from '../../kernel/tty.ts';
 import { readStdin } from '../../shared/input.ts';
 import { stationClient } from '../../transport/index.ts';
@@ -77,7 +76,7 @@ function readCredential(cli: CliContext): string {
 }
 
 /** opsEnvs: the subcommand (args: what follows `envs`). */
-export async function opsEnvs(cli: CliContext, engine: EngineTransport, args: string[]): Promise<void> {
+export async function opsEnvs(cli: CliContext, args: string[]): Promise<void> {
   const flags: Record<string, string> = { project: '', commit: '', wi: '' };
   const pos: string[] = [];
   for (let i = 0; i < args.length; i++) {
@@ -92,6 +91,9 @@ export async function opsEnvs(cli: CliContext, engine: EngineTransport, args: st
     flags[m[1]!] = v;
   }
   const project = flags.project!;
+  cli.bindProject(project);
+  if (flags.wi) cli.bindRef(flags.wi);
+  const engine = await cli.engine();
   const action = pos[0] ?? 'list';
   const only = (what: string, ...names: string[]): void => {
     for (const n of names) if (flags[n] !== '') throw new Error(`ops envs ${what}: takes no --${n}`);

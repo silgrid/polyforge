@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { type LaneHeader, type LanePin } from '@polyforge/contract';
 import { type api, analysisUnconfirmed, hasAnalysis, hasAcceptance } from '@polyforge/contract/host';
 import { laneClaims, type LaneClaimOptions } from '@polyforge/workitem';
+import { freezeSettings } from '@polyforge/workspace';
 
 const pin: LanePin = { name: 'demo', source: 'workspace', version: 0, hash: 'sha256:' + 'c'.repeat(64) };
 const header: LaneHeader = { lane: 'demo', format: 1, summary: 'test', steps: [{ id: 'sync', run: 'tool:sync' }] };
@@ -70,20 +71,21 @@ test('the session and settings survive losing a claim response and restarting be
       };
     },
   });
-  const project = { models: ['pi:default'], step: {
+  const project = { models: ['pi:default'], memory_policy: { record: ['original'], skip: [] }, step: {
     fix: { models: ['pi:yaml'], params: { mode: 'strict' } },
     review: { models: ['pi:other'], skip: true, by: 'human' as const },
   } };
-  opts.settings = () => project;
+  opts.settings = () => freezeSettings(project);
   const first = laneClaims(opts);
   await first.submit(item.id, ['pi:explicit']);
   await assert.rejects(first.claim(item.id), /connection lost/);
   assert.ok(held === first.sessionID(item.id));
   assert.deepEqual(first.pending(), [item.id]);
-  const retry = laneClaims({ ...opts, settings: () => ({ models: ['pi:changed'] }) });
+  const retry = laneClaims({ ...opts, settings: () => freezeSettings({ models: ['pi:changed'], memory_policy: { skip: ['new'] } }) });
   const claim = await retry.claim(item.id);
   assert.equal(claim.content, content);
   assert.deepEqual(claim.settings.models, ['pi:explicit']);
+  assert.deepEqual(claim.settings.memory_policy, { record: ['original'], skip: [] });
   for (const id of ['fix', 'review', 'other']) {
     assert.deepEqual(claim.settings.step?.[id]?.models ?? claim.settings.models, ['pi:explicit']);
   }
@@ -100,6 +102,11 @@ test('the session and settings survive losing a claim response and restarting be
   await assert.rejects(retry.pin(item.id, { ...pin, hash: 'wrong' }), /lane_pin/);
   retry.forget(item.id);
   assert.equal(retry.sessionID(item.id), undefined);
+  held = '';
+  const fresh = await retry.claim(item.id);
+  assert.deepEqual(fresh.settings.memory_policy, { skip: ['new'] });
+  assert.deepEqual(fresh.settings.models, ['pi:explicit']);
+  assert.deepEqual(claim.settings.memory_policy, { record: ['original'], skip: [] });
 });
 
 test('real acceptance, analysis and confirmation are required before a claim unless the header opts out', async t => {

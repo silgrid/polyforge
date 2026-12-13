@@ -1,23 +1,6 @@
-package test
+// carries: packages/settings/src/store/config-*, packages/settings/src/model/config-file.ts, packages/hub/src/cells/reload.ts, apps/station/src/engine/*
 
-// w3_pf_config_acceptance_test.go: end-to-end acceptance for
-// `pf config` (the single cli.toml write/validate authority) and the
-// daemon's per-key hot reload (live / next-claim / restart-only), authored
-// against artifacts/spec.md BEFORE the implementation lands.
-//
-// Every scenario drives only the project's real faces: the real pf binary,
-// a real `pf daemon` process on its own UDS, the cli.toml file, the real
-// filesystem and (for the mapping/held-job lanes) a real aihub + fakepi.
-// No implementation internals are asserted.
-//
-// Baseline posture: `pf config` does not exist at authoring time, so every
-// scenario is an assertion-level red (an unknown-command exit, a missing
-// pending-restart report or a missing live apply), never a build red — this
-// file compiles and vets against the tree as it stands today.
-//
-// The atomicity scenario arms the repo's existing crashpoint mechanism
-// (PF_CRASH_AT, internal/common/crashpoint) with the two points the plan
-// pins for the config writer: config.before-rename / config.after-rename.
+package test
 
 import (
 	"crypto/sha256"
@@ -29,19 +12,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/silgrid/polyforge/conformance/go/oracle/pfstatus"
 )
 
-// ---------------------------------------------------------------------------
-// Helpers.
-// ---------------------------------------------------------------------------
-
-// w3PF runs the real pf binary once with an optional stdin payload and
-// returns (combined output, exit code) with NO assertion on the code. A
-// process that dies on a signal (the crashpoint scenarios) reports -1.
+// The input can be a task's stdin. Never inherit a connection or an agent identity.
 func w3PF(t *testing.T, inst *v1Install, e w113Env, stdin string, args ...string) (string, int) {
 	t.Helper()
 	pfPath := filepath.Join(v1Bins(t), "pf")
@@ -55,18 +33,7 @@ func w3PF(t *testing.T, inst *v1Install, e w113Env, stdin string, args ...string
 	if err := os.MkdirAll(xdg, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	env := []string{
-		"PATH=" + os.Getenv("PATH"),
-		"HOME=" + e.home,
-		"XDG_CONFIG_HOME=" + xdg,
-	}
-	if !e.noConn && inst != nil {
-		env = append(env,
-			"PF_SERVER="+inst.url,
-			"PF_API_KEY="+inst.adminKey,
-			"PF_USER_ID=usr_root",
-		)
-	}
+	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + e.home, "XDG_CONFIG_HOME=" + xdg}
 	if e.socket != "" {
 		env = append(env, "PF_DAEMON_SOCKET="+e.socket)
 	}
@@ -81,35 +48,23 @@ func w3PF(t *testing.T, inst *v1Install, e w113Env, stdin string, args ...string
 	argv = append(argv, args...)
 	cmd := exec.Command(pfPath, argv...)
 	cmd.Env = env
-	if stdin != "" {
-		cmd.Stdin = strings.NewReader(stdin)
-	}
-	var out strings.Builder
+	cmd.Stdin = strings.NewReader(stdin)
 	v1BusinessCmd(t, cmd)
-	cmd.Stdout, cmd.Stderr = &out, &out
-	code := 0
-	if err := cmd.Run(); err != nil {
+	out, err := cmd.CombinedOutput()
+	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
-			code = ee.ExitCode()
-		} else {
-			code = -1
-			out.WriteString("\n[run error: " + err.Error() + "]")
+			return string(out), ee.ExitCode()
 		}
+		t.Fatal(err)
 	}
-	return out.String(), code
+	return string(out), 0
 }
 
-// w3ConfigPath writes a valid cli.toml (server + one [workspace] section per
-// entry) at dir/cli.toml and returns its path. The mapping is mandatory: the
-// shared validator refuses a write that would leave the file daemon-invalid.
 func w3ConfigPath(t *testing.T, dir, server, apiKey string, ws []w113WS) string {
 	t.Helper()
-	return w113ConfigFile(t, filepath.Join(dir, "cli.toml"), server, apiKey, "", ws)
+	return w113ConfigFile(t, fixtureConfigPath(dir), server, apiKey, "", ws)
 }
 
-// w3NewDaemon prepares a daemon whose --config is a valid cli.toml carrying
-// the given mapping; with inst==nil the connection settings are a dead
-// loopback server (the daemon never pings the hub at startup).
 func w3NewDaemon(t *testing.T, inst *v1Install, ws []w113WS, args ...string) (*w113Daemon, string) {
 	t.Helper()
 	server, apiKey := "http://127.0.0.1:1", "w3key"
@@ -124,8 +79,6 @@ func w3NewDaemon(t *testing.T, inst *v1Install, ws []w113WS, args ...string) (*w
 	return w113NewDaemon(t, inst, opts...), cfg
 }
 
-// w3Status reads the engine's status document (`pf --json ops status`)
-// off a daemon socket.
 func w3Status(t *testing.T, sock string) pfstatus.StatusResponse {
 	t.Helper()
 	st, _, err := engineStatus(sock)
@@ -135,997 +88,663 @@ func w3Status(t *testing.T, sock string) pfstatus.StatusResponse {
 	return *st
 }
 
-// w3SHA is the sha256 of path (the atomicity oracle's fact).
-func w3SHA(t *testing.T, path string) string {
+func w3Text(t *testing.T, path string) string {
 	t.Helper()
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
+		t.Fatal(err)
 	}
-	sum := sha256.Sum256(raw)
+	return string(raw)
+}
+
+func w3SHA(t *testing.T, path string) string {
+	t.Helper()
+	sum := sha256.Sum256([]byte(w3Text(t, path)))
 	return hex.EncodeToString(sum[:])
 }
 
-// w3DiffLines answers how many lines differ between a and b, failing if the
-// line count itself moved (the byte-preserving contract keeps line count).
-func w3DiffLines(t *testing.T, a, b string) int {
-	t.Helper()
-	al, bl := strings.Split(a, "\n"), strings.Split(b, "\n")
-	if len(al) != len(bl) {
-		t.Fatalf("line count changed: %d -> %d", len(al), len(bl))
-	}
-	n := 0
-	for i := range al {
-		if al[i] != bl[i] {
-			n++
-		}
-	}
-	return n
-}
-
-// w3TreeContains walks dir for the first file whose bytes contain needle
-// (paths in skip are ignored — e.g. the config file itself, which legitimately
-// holds an api_key).
 func w3TreeContains(t *testing.T, dir, needle string, skip ...string) string {
 	t.Helper()
-	skipSet := map[string]bool{}
-	for _, s := range skip {
-		skipSet[s] = true
-	}
 	found := ""
-	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || skipSet[path] {
-			return nil
+	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
+			return err
 		}
-		raw, rerr := os.ReadFile(path)
-		if rerr == nil && strings.Contains(string(raw), needle) {
+		if d.Type().IsRegular() && !contains(skip, path) && strings.Contains(w3Text(t, path), needle) {
 			found = path
 			return filepath.SkipAll
 		}
 		return nil
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	return found
 }
 
-// ---------------------------------------------------------------------------
-// R1/R9 — the command family, effective value + source, whole-section edits.
-// ---------------------------------------------------------------------------
+func w3Update(t *testing.T, path string, section any, patch map[string]any) {
+	t.Helper()
+	_, cas := fixtureSection(t, path, section)
+	if err := fixtureUpdate(t, path, section, patch, cas); err != nil {
+		t.Fatal(err)
+	}
+}
 
-// TestConfigCommandFamilyAndSource pins R1: get/set/unset/list/validate
-// exist, report the effective value with its source (flag|env|file|default),
-// edit a whole [workspace] section as one unit, and never emit api_key.
+func w3Outcome(t *testing.T, sock, key, class, status string) pfstatus.ReloadStatus {
+	t.Helper()
+	body := engineReloadOK(t, sock, "default")
+	var reload pfstatus.ReloadStatus
+	if err := json.Unmarshal([]byte(body), &reload); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range reload.Outcomes {
+		if row.Key == key && row.Class == class && row.Status == status {
+			return reload
+		}
+	}
+	t.Fatalf("missing %s/%s/%s in reload: %+v", key, class, status, reload)
+	return reload
+}
+
+func w3Capacity(t *testing.T, sock string, want int) {
+	t.Helper()
+	if got := w3Status(t, sock).Queue.MaxConcurrent; got != want {
+		t.Fatalf("station cap = %d, want %d", got, want)
+	}
+}
+
 func TestConfigCommandFamilyAndSource(t *testing.T) {
 	ws1, ws2 := t.TempDir(), t.TempDir()
-	home := t.TempDir()
-	cfg := w3ConfigPath(t, home, "http://old", "SENTINELKEY", []w113WS{
-		{key: ws1, projects: []string{"e2e"}},
-		{key: ws2, projects: []string{"otherproj"}},
+	cfg := w3ConfigPath(t, t.TempDir(), "http://127.0.0.1:1", "SENTINELKEY", []w113WS{
+		{key: ws1, projects: []string{"e2e"}}, {key: ws2, projects: []string{"otherproj"}},
 	})
-	env := w113Env{home: home, config: cfg}
-
-	if out, code := w3PF(t, nil, env, "", "config", "set", "server", "http://new"); code != 0 {
-		t.Fatalf("config set server: exit %d (%q)", code, out)
+	hub := map[string]string{"hub": "default"}
+	w3Update(t, cfg, hub, map[string]any{"server": "http://127.0.0.1:2"})
+	value, _ := fixtureSection(t, cfg, hub)
+	if value["server"] != "http://127.0.0.1:2" || value["api_key"] != nil {
+		t.Fatal("expected only the public connection")
 	}
-	out, code := w3PF(t, nil, env, "", "config", "get", "server")
-	if code != 0 || !strings.Contains(out, "http://new") || !strings.Contains(strings.ToLower(out), "file") {
-		t.Fatalf("config get server must report the new value with source file; got %q (exit %d)", out, code)
+	sha := w3SHA(t, cfg)
+	out, code := w3PF(t, nil, w113Env{config: cfg}, "", "--server", "http://127.0.0.1:3", "queue")
+	if code == 0 || !strings.Contains(out, "--server") || !strings.Contains(out, "refused") || !strings.Contains(out, "设置") || strings.Contains(out, "SENTINELKEY") || sha != w3SHA(t, cfg) {
+		t.Fatalf("connection flag did not fail closed (exit %d)", code)
 	}
-	list, code := w3PF(t, nil, env, "", "config", "list")
-	if code != 0 || !strings.Contains(list, "server") || !strings.Contains(list, "http://new") {
-		t.Fatalf("config list must carry every key with its effective value; got %q (exit %d)", list, code)
+	// The server is required; an optional value can be unset to inherit its default.
+	_, version := fixtureSection(t, cfg, hub)
+	if err := fixtureUpdate(t, cfg, hub, map[string]any{"server": nil}, version); err == nil || w3SHA(t, cfg) != sha {
+		t.Fatal("accepted missing server")
 	}
-	if strings.Contains(list, "SENTINELKEY") {
-		t.Fatalf("config list emitted the api_key value:\n%s", list)
+	w3Update(t, cfg, "host", map[string]any{"max_jobs": 7})
+	w3Update(t, cfg, "host", map[string]any{"max_jobs": nil})
+	if host, _ := fixtureSection(t, cfg, "host"); host["max_jobs"] != nil {
+		t.Fatal("explicit limit survived unset")
 	}
-
-	// a Cell's connection has no flag or env source any more: the file is
-	// the one source, and --server is refused naming the configuration route
-	flagOut, flagCode := w3PF(t, nil, env, "", "--server", "http://fromflag", "config", "get", "server")
-	if flagCode == 0 || !strings.Contains(flagOut, "refused") || !strings.Contains(flagOut, "config set server") {
-		t.Fatalf("--server must be refused; got exit %d %q", flagCode, flagOut)
+	first, second := map[string]string{"workspace": ws1}, map[string]string{"workspace": ws2}
+	_, other := fixtureSection(t, cfg, second)
+	_, old := fixtureSection(t, cfg, first)
+	w3Update(t, cfg, first, fixtureWorkspace("default", "e2e", "demo"))
+	mapped, current := fixtureSection(t, cfg, first)
+	projects := mapped["project"].(map[string]any)
+	if len(projects) != 2 || projects["e2e"] == nil || projects["demo"] == nil {
+		t.Fatal("workspace replacement lost projects")
 	}
-
-	// unset removes the line so the built-in default applies.
-	if out, code := w3PF(t, nil, env, "", "config", "unset", "server"); code != 0 {
-		t.Fatalf("config unset server: exit %d (%q)", code, out)
+	sha = w3SHA(t, cfg)
+	if err := fixtureUpdate(t, cfg, first, nil, old); err == nil || !strings.Contains(err.Error(), "ConfigConflict") || sha != w3SHA(t, cfg) {
+		t.Fatal("stale section deletion did not conflict without writing")
 	}
-	defOut, _ := w3PF(t, nil, env, "", "config", "get", "server")
-	if !strings.Contains(strings.ToLower(defOut), "default") {
-		t.Fatalf("config get after unset must report source default; got %q", defOut)
-	}
-
-	// Whole [workspace] section as one unit.
-	if out, code := w3PF(t, nil, env, "", "config", "set", `[workspace."`+ws1+`"]`, "projects=e2e,demo"); code != 0 {
-		t.Fatalf("config set [workspace]: exit %d (%q)", code, out)
-	}
-	raw, err := os.ReadFile(cfg)
-	if err != nil {
+	if err := fixtureUpdate(t, cfg, first, nil, current); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(raw), `[workspace."`+ws1+`"]`) ||
-		!strings.Contains(string(raw), `"e2e"`) || !strings.Contains(string(raw), `"demo"`) {
-		t.Fatalf("the whole section was not replaced as a unit:\n%s", raw)
+	if strings.Contains(w3Text(t, cfg), ws1) {
+		t.Fatal("removed workspace still has descendants")
 	}
-	if out, code := w3PF(t, nil, env, "", "config", "unset", `[workspace."`+ws1+`"]`); code != 0 {
-		t.Fatalf("config unset [workspace]: exit %d (%q)", code, out)
-	}
-	raw, err = os.ReadFile(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(raw), `[workspace."`+ws1+`"]`) {
-		t.Fatalf("the whole section was not removed:\n%s", raw)
-	}
-	if !strings.Contains(string(raw), `[workspace."`+ws2+`"]`) {
-		t.Fatalf("unsetting one section damaged another:\n%s", raw)
+	if _, got := fixtureSection(t, cfg, second); got != other {
+		t.Fatal("unsetting a workspace damaged its neighbor")
 	}
 }
 
-// ---------------------------------------------------------------------------
-// R2 — byte preservation and validate-without-writing.
-// ---------------------------------------------------------------------------
-
-// TestConfigWritePreservesBytes pins R2 (comments, blank lines and the
-// order of every other key survive a set) and R1's validate-without-writing.
 func TestConfigWritePreservesBytes(t *testing.T) {
 	ws := t.TempDir()
-	home := t.TempDir()
-	cfg := filepath.Join(home, "cli.toml")
-	orig := "# install template comment\n" +
-		"\n" +
-		"server = \"http://old\"\n" +
-		"# keep this operator comment\n" +
-		"user_id = \"usr_root\"\n" +
-		"\n" +
-		"[workspace.\"" + ws + "\"]\n" +
-		"projects = [\"e2e\"]\n"
-	if err := os.WriteFile(cfg, []byte(orig), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	env := w113Env{home: home, config: cfg}
+	original := fmt.Sprintf(`# install template comment
 
-	// validate reports without writing: bytes and mtime unchanged.
-	before, err := os.Stat(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	beforeSHA := w3SHA(t, cfg)
-	if out, code := w3PF(t, nil, env, "", "config", "validate"); code != 0 {
-		t.Fatalf("config validate on a valid file: exit %d (%q)", code, out)
-	}
-	after, err := os.Stat(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if w3SHA(t, cfg) != beforeSHA || !after.ModTime().Equal(before.ModTime()) {
-		t.Fatalf("config validate wrote the file (sha or mtime changed)")
-	}
+[host]
+# keep this operator comment
+max_jobs = 3
 
-	// a single set changes exactly the target line.
-	if out, code := w3PF(t, nil, env, "", "config", "set", "user_id", "someone"); code != 0 {
-		t.Fatalf("config set user_id: exit %d (%q)", code, out)
-	}
-	raw, err := os.ReadFile(cfg)
+[hub.default]
+server = "http://127.0.0.1:1"
+user_id = "usr_root"
+
+[workspace.%q]
+name = "sample"
+[workspace.%q.project.e2e]
+hub = 'default'
+`, ws, ws)
+	path := fixtureRawConfig(t, fixtureConfigPath(t.TempDir()), original)
+	before, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := string(raw)
-	if n := w3DiffLines(t, orig, got); n != 1 {
-		t.Fatalf("a set changed %d lines, want exactly the target one:\n%s", n, got)
+	hub := map[string]string{"hub": "default"}
+	_, cas := fixtureSection(t, path, hub)
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, keep := range []string{"# install template comment", "# keep this operator comment",
-		`[workspace."` + ws + `"]`, `projects = ["e2e"]`, `server = "http://old"`} {
-		if !strings.Contains(got, keep) {
-			t.Fatalf("a byte-preserving set dropped %q:\n%s", keep, got)
-		}
+	if !before.ModTime().Equal(after.ModTime()) || w3Text(t, path) != original {
+		t.Fatal("validation touched the file")
 	}
-	if !strings.Contains(got, `user_id = "someone"`) {
-		t.Fatalf("the target line was not updated:\n%s", got)
+	if err := fixtureUpdate(t, path, hub, map[string]any{"user_id": "someone"}, cas); err != nil {
+		t.Fatal(err)
+	}
+	if got := w3Text(t, path); got != strings.Replace(original, "usr_root", "someone", 1) {
+		t.Fatalf("unexpected change outside the edited line:\n%s", got)
 	}
 }
 
-// ---------------------------------------------------------------------------
-// R3/O1 — crash atomicity and mode.
-// ---------------------------------------------------------------------------
+// A separate process is necessary both for actual SIGKILL and for writer contention.
+func w3Writer(t *testing.T, path, point string, section any, patch map[string]any, cas string) *exec.Cmd {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{"path": path, "section": section, "patch": patch, "cas": cas})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("node", "--conditions=source", "--input-type=module", "-e", fixtureSettings)
+	cmd.Dir = v1Root(t)
+	cmd.Env = []string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH"), "PF_CRASH_AT=" + point}
+	cmd.Stdin = strings.NewReader(string(body))
+	cmd.Stderr = new(strings.Builder)
+	return cmd
+}
 
-// TestConfigCrashAtomicAndMode pins O1: killed at a crashpoint around the
-// rename, the file's sha256 is exactly the old or the new bytes (never a
-// mix, never empty), an existing file keeps its mode, and a first write
-// creates the file 0600.
 func TestConfigCrashAtomicAndMode(t *testing.T) {
-	ws := t.TempDir()
-	home := t.TempDir()
-	cfg := filepath.Join(home, "cli.toml")
-	orig := "server = \"http://old\"\n\n[workspace.\"" + ws + "\"]\nprojects = [\"e2e\"]\n"
-	if err := os.WriteFile(cfg, []byte(orig), 0o644); err != nil {
+	cfg := filepath.Join(t.TempDir(), "cold", "config.toml")
+	section := map[string]string{"hub": "default"}
+	w3Update(t, cfg, section, map[string]any{"server": "http://127.0.0.1:1"})
+	private := func() {
+		t.Helper()
+		fi, err := os.Stat(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm() != 0600 {
+			t.Fatalf("configuration mode %o, want 600", fi.Mode().Perm())
+		}
+	}
+	private()
+	original := w3Text(t, cfg)
+	oldSHA := w3SHA(t, cfg)
+	patch := map[string]any{"server": "http://127.0.0.1:2"}
+	if err := os.Chmod(cfg, 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(cfg, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	env := w113Env{home: home, config: cfg}
-
-	// The new bytes, learned through an ordinary successful write.
-	if out, code := w3PF(t, nil, env, "", "config", "set", "server", "http://new"); code != 0 {
-		t.Fatalf("config set server: exit %d (%q)", code, out)
-	}
+	w3Update(t, cfg, section, patch)
+	private()
 	newSHA := w3SHA(t, cfg)
-	fi, err := os.Stat(cfg)
-	if err != nil {
-		t.Fatal(err)
+	if newSHA == oldSHA {
+		t.Fatal("empty update")
 	}
-	if fi.Mode().Perm() != 0o644 {
-		t.Fatalf("an existing file's mode changed to %o, want 644", fi.Mode().Perm())
-	}
-
 	for _, point := range []string{"config.before-rename", "config.after-rename"} {
-		if err := os.WriteFile(cfg, []byte(orig), 0o644); err != nil {
+		if err := os.WriteFile(cfg, []byte(original), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Chmod(cfg, 0o644); err != nil {
-			t.Fatal(err)
+		_, cas := fixtureSection(t, cfg, section)
+		cmd := w3Writer(t, cfg, point, section, patch, cas)
+		err := cmd.Run()
+		if ee, ok := err.(*exec.ExitError); !ok || ee.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
+			t.Fatalf("%s: expected SIGKILL, got %v", point, err)
 		}
-		oldSHA := w3SHA(t, cfg)
-		out, code := w3PF(t, nil, w113Env{home: home, config: cfg,
-			extra: []string{"PF_CRASH_AT=" + point}}, "", "config", "set", "server", "http://new")
-		if code == 0 {
-			t.Fatalf("PF_CRASH_AT=%s: the process did not die at the point (output %q)", point, out)
+		want := oldSHA
+		if point == "config.after-rename" {
+			want = newSHA
 		}
-		sha := w3SHA(t, cfg)
-		if sha != oldSHA && sha != newSHA {
-			t.Fatalf("PF_CRASH_AT=%s: sha256 is neither old nor new bytes (mix/empty): %s", point, sha)
+		if sha := w3SHA(t, cfg); sha != want {
+			t.Fatalf("%s: wrong side of rename, got %s", point, sha)
 		}
-		if point == "config.before-rename" && sha != oldSHA {
-			t.Fatalf("the file changed before the rename: %s", sha)
+		private()
+		w3Update(t, cfg, section, patch)
+		if w3SHA(t, cfg) != newSHA {
+			t.Fatal("retry did not converge")
 		}
-		if point == "config.after-rename" && sha != newSHA {
-			t.Fatalf("the file did not carry the new bytes after the rename: %s", sha)
-		}
-	}
-
-	// A first write (workspace section first: the mapping is what makes the
-	// resulting file daemon-acceptable) creates the file 0600.
-	newPath := filepath.Join(t.TempDir(), "cold", "cli.toml")
-	if out, code := w3PF(t, nil, w113Env{home: home, config: newPath}, "",
-		"config", "set", `[workspace."`+ws+`"]`, "projects=e2e"); code != 0 {
-		t.Fatalf("first write: exit %d (%q)", code, out)
-	}
-	nfi, err := os.Stat(newPath)
-	if err != nil {
-		t.Fatalf("first write did not create the file: %v", err)
-	}
-	if nfi.Mode().Perm() != 0o600 {
-		t.Fatalf("a newly created config file has mode %o, want 600", nfi.Mode().Perm())
 	}
 }
 
-// ---------------------------------------------------------------------------
-// R4 — concurrent writers serialize.
-// ---------------------------------------------------------------------------
-
-// TestConfigConcurrentSetsSerialize pins R4: several concurrent `pf config
-// set` processes on the same file all land (a file lock serializes the
-// read-modify-write), and the final file still passes the shared validator.
 func TestConfigConcurrentSetsSerialize(t *testing.T) {
-	ws := t.TempDir()
-	home := t.TempDir()
-	cfg := w3ConfigPath(t, home, "http://old", "oldkey", []w113WS{{key: ws, projects: []string{"e2e"}}})
-	pfPath := filepath.Join(v1Bins(t), "pf")
-	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home,
-		"XDG_CONFIG_HOME=" + filepath.Join(home, ".config")}
-
-	sets := [][]string{
-		{"config", "set", "server", "http://concurrent-a"},
-		{"config", "set", "user_id", "concurrent-b"},
-		{"config", "set", "claude_bin", "/opt/concurrent-c"},
-		{"config", "set", "daemon_socket", "/tmp/concurrent-d.sock"},
+	cfg := w3ConfigPath(t, t.TempDir(), "http://127.0.0.1:1", "synthetic", []w113WS{{key: t.TempDir(), projects: []string{"e2e"}}})
+	hub := map[string]string{"hub": "default"}
+	writes := []struct {
+		section    any
+		key, value string
+	}{
+		{hub, "server", "http://127.0.0.1:2"}, {hub, "user_id", "concurrent-b"},
+		{"host", "claude_bin", "/opt/concurrent-c"}, {"host", "socket", filepath.Join(t.TempDir(), "concurrent-d.sock")},
 	}
-	cmds := make([]*exec.Cmd, len(sets))
-	for i, s := range sets {
-		cmd := exec.Command(pfPath, append([]string{"--config", cfg}, s...)...)
-		cmd.Env = env
+	var cmds []*exec.Cmd
+	for _, w := range writes {
+		_, cas := fixtureSection(t, cfg, w.section)
+		cmds = append(cmds, w3Writer(t, cfg, "", w.section, map[string]any{w.key: w.value}, cas))
+	}
+	for _, cmd := range cmds {
 		if err := cmd.Start(); err != nil {
-			t.Fatalf("start %v: %v", s, err)
+			t.Fatal(err)
 		}
-		cmds[i] = cmd
 	}
+	var retry []int
 	for i, cmd := range cmds {
 		if err := cmd.Wait(); err != nil {
-			t.Fatalf("concurrent %v: %v", sets[i], err)
+			if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 1 || cmd.Stderr.(*strings.Builder).String() != "ConfigConflict" {
+				t.Fatalf("writer %d: %v", i, err)
+			}
+			retry = append(retry, i)
 		}
 	}
-	raw, err := os.ReadFile(cfg)
-	if err != nil {
-		t.Fatal(err)
+	if len(retry) != 2 || retry[0] >= 2 || retry[1] < 2 {
+		t.Fatalf("expected one CAS conflict per section: %v", retry)
 	}
-	got := string(raw)
-	for _, want := range []string{"http://concurrent-a", `user_id = "concurrent-b"`,
-		`claude_bin = "/opt/concurrent-c"`, `daemon_socket = "/tmp/concurrent-d.sock"`} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("a concurrent update was lost (%q missing):\n%s", want, got)
+	for _, i := range retry {
+		w := writes[i]
+		w3Update(t, cfg, w.section, map[string]any{w.key: w.value})
+	}
+	for _, w := range writes {
+		value, _ := fixtureSection(t, cfg, w.section)
+		if value[w.key] != w.value {
+			t.Errorf("lost %s", w.key)
 		}
-	}
-	if out, code := w3PF(t, nil, w113Env{home: home, config: cfg}, "", "config", "validate"); code != 0 {
-		t.Fatalf("the concurrently written file does not validate: exit %d (%q)", code, out)
 	}
 }
 
-// ---------------------------------------------------------------------------
-// R5/O2 — shared validation: refusal, untouched, repair, independent daemon.
-// ---------------------------------------------------------------------------
-
-// TestConfigSharedValidationRefusalRepairAndDaemon pins O2: an edit the
-// shared validator refuses leaves the file's sha256 unchanged and names the
-// key; a hand-broken file is repairable through the same path; and every
-// pf-config-accepted file starts an independent daemon process.
 func TestConfigSharedValidationRefusalRepairAndDaemon(t *testing.T) {
 	ws := t.TempDir()
-	home := t.TempDir()
-	cfg := filepath.Join(home, "cli.toml")
-	orig := "server = \"http://127.0.0.1:1\"\n\n[workspace.\"" + ws + "\"]\nprojects = [\"e2e\"]\n"
-	if err := os.WriteFile(cfg, []byte(orig), 0o600); err != nil {
+	cfg := w3ConfigPath(t, t.TempDir(), "http://127.0.0.1:1", "test", []w113WS{{key: ws, projects: []string{"e2e"}}})
+	sha := w3SHA(t, cfg)
+	_, cas := fixtureSection(t, cfg, "host")
+	if err := fixtureUpdate(t, cfg, "host", map[string]any{"max_jobs": 0}, cas); err == nil || !strings.Contains(err.Error(), "max_jobs") || w3SHA(t, cfg) != sha {
+		t.Fatal("invalid limit not refused by name before writing")
+	}
+	// Invalid syntax cannot establish a CAS baseline. Repair the bad line before a service write.
+	valid := w3Text(t, cfg)
+	broken := strings.Replace(valid, `"http://127.0.0.1:1"`, "http://broken", 1)
+	if broken == valid {
+		t.Fatal("missing server line")
+	}
+	if err := os.WriteFile(cfg, []byte(broken), 0600); err != nil {
 		t.Fatal(err)
 	}
-	env := w113Env{home: home, config: cfg}
-
-	// Refusal: an invalid resulting file (cap 0 is a parseDaemonTable
-	// refusal) is not written.
-	beforeSHA := w3SHA(t, cfg)
-	out, code := w3PF(t, nil, env, "", "config", "set", "max_concurrent_jobs", "0")
-	if code == 0 {
-		t.Fatalf("an invalid write was accepted: %q", out)
+	if err := fixtureUpdate(t, cfg, "host", map[string]any{"max_jobs": 2}, cas); err == nil || w3Text(t, cfg) != broken {
+		t.Fatal("writer accepted a broken document")
 	}
-	if !strings.Contains(out, "max_concurrent_jobs") {
-		t.Fatalf("the refusal must name the offending key; got %q", out)
-	}
-	if w3SHA(t, cfg) != beforeSHA {
-		t.Fatalf("a refused write changed the file")
-	}
-
-	// Repair: a hand-broken target line is rewritten through pf config.
-	if err := os.WriteFile(cfg, []byte("server = http://broken\n\n[workspace.\""+ws+"\"]\nprojects = [\"e2e\"]\n"), 0o600); err != nil {
+	if err := os.WriteFile(cfg, []byte(valid), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if out, code := w3PF(t, nil, env, "", "config", "set", "server", "http://127.0.0.1:1"); code != 0 {
-		t.Fatalf("repairing an invalid file failed: exit %d (%q)", code, out)
-	}
-	if out, code := w3PF(t, nil, env, "", "config", "validate"); code != 0 {
-		t.Fatalf("the repaired file does not validate: exit %d (%q)", code, out)
-	}
-
-	// A cold file produced entirely through pf config starts an independent
-	// daemon process.
-	coldHome := t.TempDir()
-	cold := filepath.Join(coldHome, ".config", "polyforge", "cli.toml")
-	coldEnv := w113Env{home: coldHome, config: cold}
-	if out, code := w3PF(t, nil, coldEnv, "", "config", "set", `[workspace."`+ws+`"]`, "projects=e2e"); code != 0 {
-		t.Fatalf("cold set [workspace]: exit %d (%q)", code, out)
-	}
-	if out, code := w3PF(t, nil, coldEnv, "coldkey\n", "config", "set", "api_key"); code != 0 {
-		t.Fatalf("cold set api_key: exit %d (%q)", code, out)
-	}
-	d := w113NewDaemon(t, nil, w113DOptConfig(cold))
+	w3Update(t, cfg, "host", map[string]any{"max_jobs": 2})
+	d := w113NewDaemon(t, nil, w113DOptConfig(cfg))
 	d.start()
-	if _, err := os.Stat(d.sock); err != nil {
-		t.Fatalf("an independent daemon did not serve on a pf-config-accepted file: %v", err)
+	w3Capacity(t, d.sock, 2)
+	cold := w3ConfigPath(t, t.TempDir(), "http://127.0.0.1:1", "coldkey", []w113WS{{key: ws, projects: []string{"e2e"}}})
+	other := w113NewDaemon(t, nil, w113DOptConfig(cold))
+	other.start()
+	if _, err := os.Stat(other.sock); err != nil {
+		t.Fatal(err)
 	}
 }
 
-// ---------------------------------------------------------------------------
-// R6/O3 — api_key is write-only.
-// ---------------------------------------------------------------------------
-
-// TestConfigAPIKeyWriteOnly pins O3: a non-tty stdin pipe is accepted with
-// no prompt; a value on argv is refused; and the sentinel occurs nowhere but
-// cli.toml (stdout, stderr, --json, daemon log, events log, workspace).
 func TestConfigAPIKeyWriteOnly(t *testing.T) {
 	const sentinel = "w3sekretSENTINELvalue"
 	ws := t.TempDir()
 	d, cfg := w3NewDaemon(t, nil, []w113WS{{key: ws, projects: []string{"e2e"}}})
+	hub := map[string]string{"hub": "default"}
+	_, before := fixtureSection(t, cfg, hub)
+	w3Update(t, cfg, hub, map[string]any{"api_key": sentinel})
+	visible, after := fixtureSection(t, cfg, hub)
+	if before == after || !strings.Contains(w3Text(t, cfg), sentinel) {
+		t.Fatal("write-only key was not persisted or versioned")
+	}
+	if _, found := visible["api_key"]; found || strings.Contains(fmt.Sprint(visible), sentinel) {
+		t.Fatal("key in public settings")
+	}
 	d.start()
-
-	out, code := w3PF(t, nil, w113Env{config: cfg, socket: d.sock}, sentinel+"\n",
-		"config", "set", "api_key")
-	if code != 0 {
-		t.Fatalf("piped api_key set: exit %d (%q)", code, out)
-	}
-	if strings.Contains(out, sentinel) {
-		t.Fatalf("the value leaked to the command output:\n%s", out)
-	}
-	raw, err := os.ReadFile(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), sentinel) {
-		t.Fatalf("the piped value was not written to cli.toml:\n%s", raw)
-	}
-
-	// argv is refused and never echoed.
-	argvOut, argvCode := w3PF(t, nil, w113Env{config: cfg, socket: d.sock}, "",
-		"config", "set", "api_key", sentinel+"ARGV")
-	if argvCode == 0 {
-		t.Fatalf("an api_key value on argv was accepted: %q", argvOut)
-	}
-	if strings.Contains(argvOut, sentinel) {
-		t.Fatalf("the refused argv value leaked:\n%s", argvOut)
-	}
-
-	// get/list/--json report only set/unset + source.
-	for _, args := range [][]string{{"config", "list"}, {"config", "get", "api_key"}} {
-		if got, _ := w3PF(t, nil, w113Env{config: cfg, socket: d.sock}, "", args...); strings.Contains(got, sentinel) {
-			t.Fatalf("pf %v emitted the value:\n%s", args, got)
+	for _, asJSON := range []bool{false, true} {
+		out, code := w3PF(t, nil, w113Env{config: cfg, socket: d.sock, json: asJSON}, "", "watch", "--host")
+		if code != 0 || strings.Contains(out, sentinel) || (asJSON && !json.Valid([]byte(w113JSONDocOf(out)))) {
+			t.Fatalf("watch failed or exposed a key (exit %d)", code)
 		}
 	}
-	if got, _ := w3PF(t, nil, w113Env{config: cfg, socket: d.sock, json: true}, "", "config", "list"); strings.Contains(got, sentinel) {
-		t.Fatalf("pf --json config list emitted the value:\n%s", got)
+	out, code := w3PF(t, nil, w113Env{config: cfg, socket: d.sock}, "", "--api-key", sentinel+"ARGV", "queue")
+	if code == 0 || !strings.Contains(out, "--api-key") || !strings.Contains(out, "refused") || strings.Contains(out, sentinel) {
+		t.Fatal("connection argument accepted or echoed")
 	}
-
-	// The sentinel never reaches the daemon log, the events log or any
-	// capsule/workspace file.
-	if p := w3TreeContains(t, d.logPath, sentinel); p != "" {
-		t.Fatalf("the api_key sentinel reached the daemon log at %s", p)
-	}
-	if p := w3TreeContains(t, filepath.Join(d.dataDir, "cells", "default", "events"), sentinel); p != "" {
-		t.Fatalf("the api_key sentinel reached the events log at %s", p)
-	}
-	if p := w3TreeContains(t, ws, sentinel, cfg); p != "" {
-		t.Fatalf("the api_key sentinel reached the workspace at %s", p)
+	for _, path := range []string{d.logPath, filepath.Join(d.dataDir, "cells", "default", "events"), ws} {
+		if found := w3TreeContains(t, path, sentinel, cfg); found != "" {
+			t.Fatalf("sentinel leaked at %s", found)
+		}
 	}
 }
 
-// ---------------------------------------------------------------------------
-// R7 — step agents are refused the whole family.
-// ---------------------------------------------------------------------------
-
-// TestConfigStepAgentRefused pins R7: a caller in a step agent's process
-// tree is refused every pf config subcommand (DAEMON-403 convention).
 func TestConfigStepAgentRefused(t *testing.T) {
-	ws := t.TempDir()
-	cfg := w3ConfigPath(t, t.TempDir(), "http://127.0.0.1:1", "", []w113WS{{key: ws, projects: []string{"e2e"}}})
-	stepEnv := w113Env{config: cfg, extra: []string{"PF_WI_ID=wi_step", "PF_DAEMON_ID=daemon_step"}}
-	for _, args := range [][]string{
-		{"config", "get", "server"},
-		{"config", "list"},
-		{"config", "validate"},
-		{"config", "set", "server", "http://x"},
-	} {
-		out, code := w3PF(t, nil, stepEnv, "", args...)
-		if code == 0 {
-			t.Fatalf("a step agent reached pf %v: %q", args, out)
+	inst := newV1Install(t)
+	d := newSessionDaemon(t, inst)
+	// Use the dispatch's identity in the step process, never the test runner's connection.
+	const script = `const http=require('node:http');
+if(!process.env.PF_STEP_TOKEN) process.exit(1);
+for(const path of ['/config/check','/config/reload']) {
+ const req=http.request({socketPath:process.env.PF_DAEMON_SOCKET,method:'POST',path,
+ headers:{authorization:'Bearer '+process.env.PF_STEP_TOKEN,'content-type':'application/json'}},res=>{
+ let text='';res.on('data',b=>text+=b);res.on('end',()=>{
+ if(res.statusCode!==403||!text.includes('DAEMON-403'))process.exitCode=1; else console.log(path+': refused');
+ });});req.end('{}');
+}`
+	probe := "node -e " + shellQuote(script)
+	plan := envelopeMicro()
+	plan[0]["run"] = []string{probe}
+	wi := inst.newWI(t, "step checks configuration access", plan, nil)
+	dir := submitSessionPlan(t, d, wi)
+	waitUntil(t, 90*time.Second, "no dispatched configuration probe", func() bool {
+		for _, e := range fakeJournal(t, dir) {
+			if e["type"] == "run" && e["cmd"] == probe {
+				out, _ := e["output"].(string)
+				if e["exit_code"] != float64(0) || !strings.Contains(out, "/config/check: refused") || !strings.Contains(out, "/config/reload: refused") {
+					t.Fatal("step was not refused at both configuration routes")
+				}
+				return true
+			}
 		}
-		if !strings.Contains(out, "DAEMON-403") && !strings.Contains(strings.ToLower(out), "refused") {
-			t.Fatalf("pf %v inside a step must carry the step-origin guard refusal; got %q", args, out)
+		return false
+	})
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
+	stepEnv := w113Env{extra: []string{"PF_WI_ID=wi_step", "PF_DAEMON_ID=daemon_step"}}
+	for _, args := range [][]string{{"doctor"}, {"workflows", "list"}, {"--profile", "default", "queue"}, {"file", "create", "--project", "e2e", "--goal", "x"}} {
+		out, code := w3PF(t, nil, stepEnv, "", args...)
+		if code == 0 || !strings.Contains(out, "DAEMON-403") {
+			t.Fatalf("step not refused by CLI: %v (%d)", args, code)
 		}
 	}
 }
 
-// ---------------------------------------------------------------------------
-// R8/R9/R10/R15/O4a — live cap applies without restart; classes/outcomes.
-// ---------------------------------------------------------------------------
-
-// TestConfigReloadLiveCapAndOutcomes pins O4a: a max_concurrent_jobs reload
-// is applied live (daemon PID unchanged, GET /status and `pf ops status`
-// show the new cap), the per-key outcome is rendered in text and --json, and
-// each reloadable key reports its class (live / next-claim / restart-only).
 func TestConfigReloadLiveCapAndOutcomes(t *testing.T) {
 	ws := t.TempDir()
 	d, cfg := w3NewDaemon(t, nil, []w113WS{{key: ws, projects: []string{"e2e"}}})
 	d.start()
 	pid := d.cmd.Process.Pid
-	if d.cmd.Process == nil {
-		t.Fatal("daemon process is gone")
+	for _, cap := range []int{3, 2} {
+		w3Update(t, cfg, "host", map[string]any{"max_jobs": cap})
+		w3Outcome(t, d.sock, "host.max_jobs", "live", "applied")
+		w3Capacity(t, d.sock, cap)
 	}
-
-	out, code := w3PF(t, nil, w113Env{config: cfg, socket: d.sock}, "",
-		"config", "set", "max_concurrent_jobs", "3")
-	if code != 0 {
-		t.Fatalf("config set max_concurrent_jobs: exit %d (%q)", code, out)
+	out, code := w3PF(t, nil, w113Env{config: cfg, socket: d.sock}, "", "watch", "--host")
+	if code != 0 || !strings.Contains(out, "max: 2") {
+		t.Fatalf("live cap missing from watch: %q", out)
 	}
-	if !strings.Contains(strings.ToLower(out), "applied") && !strings.Contains(strings.ToLower(out), "live") {
-		t.Fatalf("the per-key outcome must report the live class; got %q", out)
+	hub := map[string]string{"hub": "default"}
+	w3Update(t, cfg, hub, map[string]any{"server": "http://127.0.0.1:2"})
+	code, out = engineReload(d.sock, "default")
+	if code != http.StatusConflict || !strings.Contains(out, "DAEMON-409") || !strings.Contains(out, "new profile") {
+		t.Fatalf("connection change: HTTP %d %s", code, out)
 	}
+	w3Capacity(t, d.sock, 2)
+	w3Update(t, cfg, hub, map[string]any{"server": "http://127.0.0.1:1"})
+	engineReloadOK(t, d.sock, "default")
+	if err := fixtureProject(t, cfg, ws, "demo", map[string]any{"hub": "default"}); err != nil {
+		t.Fatal(err)
+	}
+	w3Outcome(t, d.sock, "[workspace]", "next-claim", "next-claim")
+	w3Capacity(t, d.sock, 2)
 	if d.cmd.Process.Pid != pid {
-		t.Fatalf("the daemon PID changed across a live reload (%d -> %d)", pid, d.cmd.Process.Pid)
-	}
-	if got := w3Status(t, d.sock).Queue.MaxConcurrent; got != 3 {
-		t.Fatalf("GET /status cap = %d, want the reloaded 3", got)
-	}
-	opsOut, opsCode := w3PF(t, nil, w113Env{config: cfg, socket: d.sock}, "", "ops", "status")
-	if opsCode != 0 || !strings.Contains(opsOut, "max: 3") {
-		t.Fatalf("pf ops status must show the new cap; got %q (exit %d)", opsOut, opsCode)
-	}
-
-	// --json carries the same per-key outcome.
-	jout, jcode := w3PF(t, nil, w113Env{config: cfg, socket: d.sock, json: true}, "",
-		"config", "set", "max_concurrent_jobs", "2")
-	if jcode != 0 {
-		t.Fatalf("config set --json: exit %d (%q)", jcode, jout)
-	}
-	if !json.Valid([]byte(w3JSONDocOf(jout))) || !strings.Contains(jout, "max_concurrent_jobs") {
-		t.Fatalf("--json must carry the per-key outcome document; got %q", jout)
-	}
-
-	// Classes: server is a connection-change key — a Cell never changes
-	// its AIHub in place (the Cell identity rule), so the reload refuses it naming
-	// the new-profile route and applies nothing; next-claim for a
-	// [workspace] edit.
-	sout, scode := w3PF(t, nil, w113Env{config: cfg, socket: d.sock}, "",
-		"config", "set", "server", "http://127.0.0.1:2")
-	if scode == 0 || !strings.Contains(sout, "DAEMON-409") || !strings.Contains(sout, "new profile") {
-		t.Fatalf("a server change must be refused naming the new-profile route; exit %d (%q)", scode, sout)
-	}
-	if rout, rcode := w3PF(t, nil, w113Env{config: cfg, socket: d.sock}, "",
-		"config", "set", "server", "http://127.0.0.1:1"); rcode != 0 {
-		t.Fatalf("restoring the Cell's own server: exit %d (%q)", rcode, rout)
-	}
-	wout, wcode := w3PF(t, nil, w113Env{config: cfg, socket: d.sock}, "",
-		"config", "set", `[workspace."`+ws+`"]`, "projects=e2e")
-	if wcode != 0 {
-		t.Fatalf("config set [workspace]: exit %d (%q)", wcode, wout)
-	}
-	if !strings.Contains(strings.ToLower(wout), "next") {
-		t.Fatalf("[workspace] is next-claim and must be reported so; got %q", wout)
-	}
-	// The refused server change must not have taken the cap with it.
-	if got := w3Status(t, d.sock).Queue.MaxConcurrent; got != 2 {
-		t.Fatalf("cap moved after a refused server reload: %d, want 2", got)
+		t.Fatal("station restarted on live edit")
 	}
 }
-
-// w3JSONDocOf trims surrounding text off a CLI --json output.
-func w3JSONDocOf(s string) string {
-	return w113JSONDocOf(s)
-}
-
-// ---------------------------------------------------------------------------
-// R11/O4b — a mapping addition is live at the next claim (DAEMON-412 gone).
-// ---------------------------------------------------------------------------
 
 func w3ReloadDaemon(t *testing.T, inst *v1Install, ws string) *w113Daemon {
 	t.Helper()
 	cfg := w3ConfigPath(t, t.TempDir(), inst.url, inst.adminKey, []w113WS{{key: ws, projects: []string{"e2e"}}})
+	w3Update(t, cfg, "host", map[string]any{"default_models": fixtureHostChain})
 	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg))
 	d.start()
 	return d
 }
 
-// A workspace's model settings cannot grant project placement.
+func w3Unmapped(t *testing.T, inst *v1Install, d *w113Daemon, project string) {
+	t.Helper()
+	wi := w113SessionWI(t, inst, project, "unmapped placement", envelopeMicro())
+	out, code := w3PF(t, inst, w113Env{config: d.config, socket: d.sock}, "", "submit", wi)
+	if code == 0 || !strings.Contains(out, "DAEMON-412") || !strings.Contains(out, project) {
+		t.Fatalf("unmapped ticket: exit %d %q", code, out)
+	}
+	if _, err := os.Stat(filepath.Join(w113RunDir(d, wi), "run.json")); !os.IsNotExist(err) {
+		t.Fatal("unmapped submission created a run")
+	}
+}
+
 func TestConfigReloadMappingAdditionWithoutRestart(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "w3new")
 	ws := t.TempDir()
-	w079Yaml(t, ws, "steps:\n"+
-		"  e2e:\n    default: { models: ["+fixtureHostChain[0]+"] }\n"+
-		"  w3new:\n    default: { models: ["+fixtureHostChain[0]+"] }\n")
 	d := w3ReloadDaemon(t, inst, ws)
-	cfg := d.config
 	pid := d.cmd.Process.Pid
-
 	claim := func(project, goal string) {
 		t.Helper()
 		wi := w113SessionWI(t, inst, project, goal, envelopeMicro())
 		d.pfWant(inst, -1, "submit", wi)
 		dir := w113RunDir(d, wi)
-		waitUntil(t, 90*time.Second, "run never opened for "+wi, func() bool {
-			return boundaryStatus(t, dir) != ""
-		})
+		waitUntil(t, 90*time.Second, "run never opened for "+wi, func() bool { return boundaryStatus(t, dir) != "" })
 		w113WaitRunDone(t, dir, 120*time.Second)
+		w113CheckRoute(t, d, wi, project, ws)
 	}
-	claim("e2e", "w3 o4b pre-reload")
-	preNew := w113SessionWI(t, inst, "w3new", "w3 o4b pre-reload unmapped", envelopeMicro())
-	preOut, preCode := w3PF(t, inst, w113Env{config: cfg, socket: d.sock}, "", "submit", preNew)
-	if preCode == 0 {
-		t.Fatalf("a claim of a project the mapping lacks was accepted: %q", preOut)
+	claim("e2e", "initial placement")
+	w3Unmapped(t, inst, d, "w3new")
+	if err := fixtureProject(t, d.config, ws, "w3new", map[string]any{"hub": "default", "models": fixtureHostChain[:1]}); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(preOut, "DAEMON-412") || !strings.Contains(preOut, "w3new") {
-		t.Fatalf("the pre-reload refusal must be the DAEMON-412 placement check naming w3new; got %q", preOut)
-	}
-
-	// The reload adds the project: next-claim, no restart.
-	if out, code := w3PF(t, inst, w113Env{config: cfg, socket: d.sock}, "",
-		"config", "set", `[workspace."`+ws+`"]`, "projects=e2e,w3new"); code != 0 {
-		t.Fatalf("config set mapping: exit %d (%q)", code, out)
-	}
-
-	claim("e2e", "w3 o4b e2e claim")
-	claim("w3new", "w3 o4b added-project claim")
-
+	engineReloadOK(t, d.sock, "default")
+	claim("e2e", "original project after reload")
+	claim("w3new", "added project after reload")
 	if d.cmd.Process.Pid != pid {
-		t.Fatalf("the daemon restarted across the mapping reload (%d -> %d)", pid, d.cmd.Process.Pid)
+		t.Fatal("station restarted on mapping addition")
 	}
 }
 
-// ---------------------------------------------------------------------------
-// R12 — removal/re-route with an in-flight job is refused.
-// ---------------------------------------------------------------------------
-
-// TestConfigReloadRemovalInFlightRefused pins R12: re-routing a project
-// that has an in-flight (held) job is refused, the file is untouched and the
-// affected work item is listed; a pure addition succeeds.
 func TestConfigReloadRemovalInFlightRefused(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	d := w3ReloadDaemon(t, inst, ws)
-	cfg := d.config
-
 	hold := t.TempDir()
-	wi := w113SessionWI(t, inst, "e2e", "w3 r12 held job", []map[string]any{holdAction("fix", hold)})
+	wi := w113SessionWI(t, inst, "e2e", "hold across mapping edit", []map[string]any{holdAction("fix", hold)})
 	d.pfWant(inst, -1, "submit", wi)
 	waitHeld(t, hold, 90*time.Second)
 	defer releaseHold(t, hold)
-	if status := boundaryStatus(t, w113RunDir(d, wi)); status != "active" {
-		t.Fatalf("held run %s: got %q, want active", wi, status)
+	dir := w113RunDir(d, wi)
+	if status := boundaryStatus(t, dir); status != "active" {
+		t.Fatalf("held ticket: %s", status)
 	}
-
-	// A pure addition is always accepted.
-	if out, code := w3PF(t, inst, w113Env{config: cfg, socket: d.sock}, "",
-		"config", "set", `[workspace."`+ws+`"]`, "projects=e2e,w3other"); code != 0 {
-		t.Fatalf("a pure mapping addition was refused: exit %d (%q)", code, out)
+	check := func(projects ...string) (int, string) {
+		body, err := json.Marshal(map[string]any{"mapping": []map[string]any{{"workspace": ws, "projects": projects}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w348UDS(t, d.sock, "POST", "/config/check", map[string]string{"Content-Type": "application/json"}, string(body))
 	}
-
-	// A re-route that strands the held e2e job is refused, names the job and
-	// leaves the file untouched.
-	beforeSHA := w3SHA(t, cfg)
-	out, code := w3PF(t, inst, w113Env{config: cfg, socket: d.sock}, "",
-		"config", "set", `[workspace."`+ws+`"]`, "projects=w3other")
-	if code == 0 {
-		t.Fatalf("re-routing a project with an in-flight job was accepted: %q", out)
+	if code, out := check("e2e", "w3other"); code != 200 {
+		t.Fatalf("pure addition refused: %d %s", code, out)
 	}
-	if !strings.Contains(out, wi) {
-		t.Fatalf("the refusal must name the affected work item %s; got %q", wi, out)
+	if err := fixtureProject(t, d.config, ws, "w3other", map[string]any{"hub": "default"}); err != nil {
+		t.Fatal(err)
 	}
-	if w3SHA(t, cfg) != beforeSHA {
-		t.Fatalf("a refused re-route changed the file")
+	engineReloadOK(t, d.sock, "default")
+	before := w3SHA(t, d.config)
+	if code, out := check("w3other"); code != http.StatusConflict || !strings.Contains(out, wi) {
+		t.Fatalf("stranding edit: %d %s", code, out)
+	}
+	if w3SHA(t, d.config) != before || boundaryStatus(t, dir) != "active" {
+		t.Fatal("refused re-route changed mapping or held run")
 	}
 }
 
-// TestConfigReloadRemovalWithoutInFlight pins R12's second scenario: a
-// mapping removal with NO in-flight job succeeds, leaves the daemon
-// running, and takes effect at the next claim (a claim for the removed
-// project is refused DAEMON-412).
 func TestConfigReloadRemovalWithoutInFlight(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "w3new")
 	ws := t.TempDir()
-	w079Yaml(t, ws, "steps:\n"+
-		"  e2e:\n    default: { models: [pi:glm-5.3-flash] }\n"+
-		"  w3new:\n    default: { models: [pi:glm-5.3-flash] }\n")
 	d, cfg := w3NewDaemon(t, inst, []w113WS{{key: ws, projects: []string{"e2e", "w3new"}}})
 	d.start()
 	pid := d.cmd.Process.Pid
-
-	if out, code := w3PF(t, inst, w113Env{config: cfg, socket: d.sock}, "",
-		"config", "set", `[workspace."`+ws+`"]`, "projects=e2e"); code != 0 {
-		t.Fatalf("removing a project with no in-flight job was refused: exit %d (%q)", code, out)
-	}
-	raw, err := os.ReadFile(cfg)
-	if err != nil {
+	if err := fixtureProject(t, cfg, ws, "w3new", nil); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(raw), `projects = ["e2e"]`) {
-		t.Fatalf("the removal did not land in the file:\n%s", raw)
+	engineReloadOK(t, d.sock, "default")
+	value, _ := fixtureSection(t, cfg, map[string]string{"workspace": ws})
+	projects := value["project"].(map[string]any)
+	if len(projects) != 1 || projects["e2e"] == nil {
+		t.Fatal("removal damaged remaining mapping")
 	}
 	if d.cmd.Process.Pid != pid {
-		t.Fatalf("the daemon restarted across the removal (%d -> %d)", pid, d.cmd.Process.Pid)
+		t.Fatal("station restarted on removal")
 	}
-
-	// The removal took effect at the next claim: w3new is still declared
-	// by the workspace yaml but no longer mapped, so the claim is refused
-	// DAEMON-412 (the same check the pre-reload addition scenario uses).
-	wi := w113NewWI(t, inst, "w3new", "w3 r12 removal took effect", envelopeMicro())
-	out, code := w3PF(t, inst, w113Env{config: cfg, socket: d.sock}, "", "submit", wi)
-	if code == 0 {
-		t.Fatalf("a claim for the removed project was accepted: %q", out)
-	}
-	if !strings.Contains(out, "DAEMON-412") {
-		t.Fatalf("the post-removal claim must be refused by the mapping check; got %q", out)
-	}
-	if !strings.Contains(out, "w3new") {
-		t.Fatalf("the refusal must name the removed project; got %q", out)
-	}
+	w3Unmapped(t, inst, d, "w3new")
 }
 
-// ---------------------------------------------------------------------------
-// R13/O4c — restart-only keys are pending, then apply after a restart.
-// ---------------------------------------------------------------------------
-
-// TestConfigReloadRestartOnlyPending pins O4c: a restart-only reload
-// (harness_root — server became a connection-change key with the Cells)
-// leaves the running daemon (PID and effective value) unchanged and is
-// reported as pending restart in the per-key outcome and `pf ops status`; a
-// fresh daemon on the same file carries the new baseline (not pending).
 func TestConfigReloadRestartOnlyPending(t *testing.T) {
-	ws := t.TempDir()
-	d, cfg := w3NewDaemon(t, nil, []w113WS{{key: ws, projects: []string{"e2e"}}})
+	d, cfg := w3NewDaemon(t, nil, []w113WS{{key: t.TempDir(), projects: []string{"e2e"}}})
 	d.start()
 	pid := d.cmd.Process.Pid
-
-	out, code := w3PF(t, nil, w113Env{config: cfg, socket: d.sock}, "",
-		"config", "set", "harness_root", t.TempDir())
-	if code != 0 {
-		t.Fatalf("config set harness_root: exit %d (%q)", code, out)
+	w3Update(t, cfg, "host", map[string]any{"harness_root": t.TempDir()})
+	reload := w3Outcome(t, d.sock, "harness_root", "restart-only", "pending-restart")
+	if strings.Join(reload.Pending, ",") != "harness_root" {
+		t.Fatalf("wrong pending set: %v", reload.Pending)
 	}
-	low := strings.ToLower(out)
-	if !strings.Contains(low, "pending") && !strings.Contains(low, "restart") {
-		t.Fatalf("a restart-only change must be reported pending; got %q", out)
+	status := w3Status(t, d.sock)
+	if status.Reload == nil || strings.Join(status.Reload.Pending, ",") != "harness_root" || d.cmd.Process.Pid != pid {
+		t.Fatal("pending change lost or applied early")
 	}
-	if d.cmd.Process.Pid != pid {
-		t.Fatalf("the daemon PID changed across a restart-only reload (%d -> %d)", pid, d.cmd.Process.Pid)
+	out, code := w3PF(t, nil, w113Env{config: cfg, socket: d.sock}, "", "watch", "--host")
+	if code != 0 || !strings.Contains(out, "harness_root") || !strings.Contains(strings.ToLower(out), "pending") || strings.Contains(out, "operator_agent_dir") {
+		t.Fatalf("unexpected restart report: %s", out)
 	}
-	opsOut, _ := w3PF(t, nil, w113Env{config: cfg, socket: d.sock}, "", "ops", "status")
-	if !strings.Contains(opsOut, "harness_root") ||
-		(!strings.Contains(strings.ToLower(opsOut), "pending") && !strings.Contains(strings.ToLower(opsOut), "restart")) {
-		t.Fatalf("pf ops status must show harness_root as pending restart; got %q", opsOut)
-	}
-	// The pending set lists ONLY the changed key: a harness_root change must
-	// not report operator_agent_dir/daemon_socket pending.
-	if strings.Contains(opsOut, "operator_agent_dir") || strings.Contains(opsOut, "daemon_socket") {
-		t.Fatalf("the pending set must list only the changed key; got %q", opsOut)
-	}
-
-	// A fresh daemon loads the new value as its baseline and serves: the
-	// restart-only edit applied on restart, not on the running process.
 	d.stop()
 	d2 := w113NewDaemon(t, nil, w113DOptConfig(cfg))
 	d2.start()
-	if out, code := w3PF(t, nil, w113Env{config: cfg, socket: d2.sock}, "", "ops", "status"); code != 0 {
-		t.Fatalf("the restarted daemon does not serve after a restart-only edit: exit %d (%q)", code, out)
+	if s := w3Status(t, d2.sock); s.Reload != nil && len(s.Reload.Pending) != 0 {
+		t.Fatal("restart left pending changes")
 	}
 }
 
-// ---------------------------------------------------------------------------
-// R14/O5 — a bad reload is inert and never stops the daemon.
-// ---------------------------------------------------------------------------
-
-// TestConfigReloadBadFileInert pins O5: a hand-broken file reload reports
-// an error, applies nothing, leaves the daemon PID and effective config
-// unchanged, and the daemon stays up.
 func TestConfigReloadBadFileInert(t *testing.T) {
-	ws := t.TempDir()
-	d, cfg := w3NewDaemon(t, nil, []w113WS{{key: ws, projects: []string{"e2e"}}})
+	d, cfg := w3NewDaemon(t, nil, []w113WS{{key: t.TempDir(), projects: []string{"e2e"}}})
 	d.start()
 	pid := d.cmd.Process.Pid
-	beforeCap := w3Status(t, d.sock).Queue.MaxConcurrent
-
-	broken := "server = \"http://127.0.0.1:1\"\n" +
-		"[workspace.\"" + ws + "\"]\nprojects = [\"e2e\"]\n" +
-		"[daemon]\nmax_concurrent_jobs = 0\n"
-	if err := os.WriteFile(cfg, []byte(broken), 0o600); err != nil {
+	before := w3Status(t, d.sock).Queue.MaxConcurrent
+	broken := w3Text(t, cfg) + "\n[host]\nmax_jobs = 0\n"
+	if err := os.WriteFile(cfg, []byte(broken), 0600); err != nil {
 		t.Fatal(err)
 	}
-	// the station's reload route (the `pf config reload` verb is gone in
-	// dev.29, cut-list M5; the route it drove stays)
-	code, out := engineReload(d.sock, "")
-	if code == http.StatusOK {
-		t.Fatalf("a reload of a broken file succeeded: %q", out)
-	}
-	if !strings.Contains(strings.ToLower(out), "error") && !strings.Contains(out, "max_concurrent_jobs") {
-		t.Fatalf("the bad reload must report an error naming the key; got HTTP %d %q", code, out)
+	code, out := engineReload(d.sock, "default")
+	if code != http.StatusBadRequest || !strings.Contains(out, "max_jobs") {
+		t.Fatalf("broken reload: %d %s", code, out)
 	}
 	if d.cmd == nil || d.cmd.Process.Pid != pid {
-		t.Fatalf("the daemon died or restarted on a bad reload")
+		t.Fatal("station died or restarted on bad reload")
 	}
-	if got := w3Status(t, d.sock).Queue.MaxConcurrent; got != beforeCap {
-		t.Fatalf("a bad reload half-applied (cap %d -> %d)", beforeCap, got)
-	}
-	// R14 (dev.30 D5): no reload writes an event any more — the refusal is
-	// the answer above; the daemon's events log carries no config_reload kind.
-	eventsPath := filepath.Join(d.dataDir, "cells", "default", "events", "daemon.jsonl")
-	if rawEvents, err := os.ReadFile(eventsPath); err == nil && strings.Contains(string(rawEvents), "config_reload") {
-		t.Fatalf("a bad reload wrote a config_reload event: %s", rawEvents)
+	w3Capacity(t, d.sock, before)
+	events := filepath.Join(d.dataDir, "cells", "default", "events", "daemon.jsonl")
+	if raw, err := os.ReadFile(events); err == nil && strings.Contains(string(raw), "config_reload") {
+		t.Fatal("bad reload wrote event")
 	} else if err != nil && !os.IsNotExist(err) {
-		t.Fatalf("the daemon events log is unreadable: %v", err)
+		t.Fatal(err)
 	}
 }
 
-// ---------------------------------------------------------------------------
-// R16 — flag override and pf ops max last-action-wins.
-// ---------------------------------------------------------------------------
-
-// TestConfigReloadFlagOverrideAndOpsMax pins R16: a daemon started with an
-// explicit --max-concurrent-jobs flag ignores a reloaded table value and
-// reports it overridden; with no flag, reload and `pf ops max` follow the
-// last action.
 func TestConfigReloadFlagOverrideAndOpsMax(t *testing.T) {
-	wsA := t.TempDir()
-	d1, cfg1 := w3NewDaemon(t, nil, []w113WS{{key: wsA, projects: []string{"e2e"}}}, "--max-concurrent-jobs", "3")
-	d1.start()
-	out, code := w3PF(t, nil, w113Env{config: cfg1, socket: d1.sock}, "",
-		"config", "set", "max_concurrent_jobs", "9")
-	if code != 0 {
-		t.Fatalf("config set max_concurrent_jobs: exit %d (%q)", code, out)
+	d, cfg := w3NewDaemon(t, nil, []w113WS{{key: t.TempDir(), projects: []string{"e2e"}}}, "--max-concurrent-jobs", "3")
+	d.start()
+	w3Update(t, cfg, "host", map[string]any{"max_jobs": 9})
+	w3Outcome(t, d.sock, "host.max_jobs", "live", "overridden")
+	w3Capacity(t, d.sock, 3)
+	other, path := w3NewDaemon(t, nil, []w113WS{{key: t.TempDir(), projects: []string{"e2e"}}})
+	other.start()
+	for _, limit := range []int{2, 7, 5} {
+		w3Update(t, path, "host", map[string]any{"max_jobs": limit})
+		engineReloadOK(t, other.sock, "default")
+		w3Capacity(t, other.sock, limit)
 	}
-	low := strings.ToLower(out)
-	if !strings.Contains(low, "overridden") && !strings.Contains(low, "flag") {
-		t.Fatalf("a flag-pinned key must be reported overridden; got %q", out)
-	}
-	if got := w3Status(t, d1.sock).Queue.MaxConcurrent; got != 3 {
-		t.Fatalf("the flag-started daemon adopted the reloaded cap: %d, want 3", got)
-	}
-
-	wsB := t.TempDir()
-	d2, cfg2 := w3NewDaemon(t, nil, []w113WS{{key: wsB, projects: []string{"e2e"}}})
-	d2.start()
-	if out, code := w3PF(t, nil, w113Env{config: cfg2, socket: d2.sock}, "", "ops", "max", "2"); code != 0 {
-		t.Fatalf("pf ops max 2: exit %d (%q)", code, out)
-	}
-	if got := w3Status(t, d2.sock).Queue.MaxConcurrent; got != 2 {
-		t.Fatalf("pf ops max 2 not applied: %d", got)
-	}
-	if out, code := w3PF(t, nil, w113Env{config: cfg2, socket: d2.sock}, "",
-		"config", "set", "max_concurrent_jobs", "7"); code != 0 {
-		t.Fatalf("config set max_concurrent_jobs: exit %d (%q)", code, out)
-	}
-	if got := w3Status(t, d2.sock).Queue.MaxConcurrent; got != 7 {
-		t.Fatalf("a reloaded cap must override the earlier pf ops max: %d, want 7", got)
-	}
-	if out, code := w3PF(t, nil, w113Env{config: cfg2, socket: d2.sock}, "", "ops", "max", "5"); code != 0 {
-		t.Fatalf("pf ops max 5: exit %d (%q)", code, out)
-	}
-	if got := w3Status(t, d2.sock).Queue.MaxConcurrent; got != 5 {
-		t.Fatalf("a later pf ops max must override the reloaded cap: %d, want 5", got)
-	}
-	// R16 / finding 6c: an unrelated reload must not undo pf ops max.
-	if out, code := w3PF(t, nil, w113Env{config: cfg2, socket: d2.sock}, "",
-		"config", "set", "stall_window", "12m"); code != 0 {
-		t.Fatalf("config set stall_window: exit %d (%q)", code, out)
-	}
-	if got := w3Status(t, d2.sock).Queue.MaxConcurrent; got != 5 {
-		t.Fatalf("an unrelated reload undid pf ops max: cap %d, want 5", got)
-	}
+	w3Update(t, path, "host", map[string]any{"stall_window": "12m"})
+	engineReloadOK(t, other.sock, "default")
+	w3Capacity(t, other.sock, 5)
 }
 
-// TestConfigReloadFlagPinnedStepTimeout pins R16 for the supervision
-// bounds (finding 6a): a daemon started with an explicit --step-timeout
-// keeps that T through a step_timeout reload and through an unrelated
-// stall_window reload, and reports the pinned key overridden.
 func TestConfigReloadFlagPinnedStepTimeout(t *testing.T) {
-	ws := t.TempDir()
-	d, cfg := w3NewDaemon(t, nil, []w113WS{{key: ws, projects: []string{"e2e"}}}, "--step-timeout", "5m")
+	d, cfg := w3NewDaemon(t, nil, []w113WS{{key: t.TempDir(), projects: []string{"e2e"}}}, "--step-timeout", "5m")
 	d.start()
 	pid := d.cmd.Process.Pid
-
-	out, code := w3PF(t, nil, w113Env{config: cfg, socket: d.sock}, "",
-		"config", "set", "step_timeout", "9m")
-	if code != 0 {
-		t.Fatalf("config set step_timeout: exit %d (%q)", code, out)
-	}
-	if low := strings.ToLower(out); !strings.Contains(low, "overridden") && !strings.Contains(low, "flag") {
-		t.Fatalf("a flag-pinned step_timeout must be reported overridden; got %q", out)
-	}
+	w3Update(t, cfg, "host", map[string]any{"step_timeout": "9m"})
+	w3Outcome(t, d.sock, "step_timeout", "live", "overridden")
 	if st := w3Status(t, d.sock).Supervision; st == nil || st.StepTimeout != "5m0s" {
-		t.Fatalf("the pinned step_timeout was overwritten: %+v", st)
+		t.Fatalf("pinned timeout overwritten: %+v", st)
 	}
-
-	// An unrelated supervision reload must not lose the pin: the buggy
-	// SetSupervision(path) call overwrote the pinned T with the file value.
-	if out, code := w3PF(t, nil, w113Env{config: cfg, socket: d.sock}, "",
-		"config", "set", "stall_window", "4m"); code != 0 {
-		t.Fatalf("config set stall_window: exit %d (%q)", code, out)
-	}
+	w3Update(t, cfg, "host", map[string]any{"stall_window": "4m"})
+	engineReloadOK(t, d.sock, "default")
 	st := w3Status(t, d.sock).Supervision
-	if st == nil {
-		t.Fatalf("the daemon reports no supervision status")
-	}
-	if st.StepTimeout != "5m0s" {
-		t.Fatalf("an unrelated reload lost the pinned step_timeout: %+v", st)
-	}
-	if st.StallWindow != "4m0s" {
-		t.Fatalf("the unpinned stall_window did not apply: %+v", st)
+	if st == nil || st.StepTimeout != "5m0s" || st.StallWindow != "4m0s" {
+		t.Fatalf("wrong bounds after unrelated edit: %+v", st)
 	}
 	if d.cmd.Process.Pid != pid {
-		t.Fatalf("the daemon restarted across a pinned reload (%d -> %d)", pid, d.cmd.Process.Pid)
+		t.Fatal("station restarted across a pinned reload")
 	}
 }
 
-// ---------------------------------------------------------------------------
-// R8 — hand edits need an explicit reload; a write with no daemon reports next start.
-// ---------------------------------------------------------------------------
-
-// TestConfigHandEditNeedsReload pins R8's hand-edit half: a hand edit to a
-// live key alone leaves the running daemon's effective config unchanged, and
-// an explicit reload applies it (no watcher/polling). The reload is the
-// engine's POST /config/reload (engineReload): dev.29 drops the `pf config
-// reload` verb that drove it (cut-list M5).
 func TestConfigHandEditNeedsReload(t *testing.T) {
-	ws := t.TempDir()
-	d, cfg := w3NewDaemon(t, nil, []w113WS{{key: ws, projects: []string{"e2e"}}})
+	d, cfg := w3NewDaemon(t, nil, []w113WS{{key: t.TempDir(), projects: []string{"e2e"}}})
 	d.start()
 	pid := d.cmd.Process.Pid
-
-	// The unset cap is the host's resource default, which the station alone computes: read it rather than restate
-	// it, and edit to another value so the edit is observable.
 	before := w3Status(t, d.sock).Queue.MaxConcurrent
 	if before < 1 {
-		t.Fatalf("the station reports no job cap: %d", before)
+		t.Fatal("missing resource default")
 	}
 	want := before + 1
-	raw, err := os.ReadFile(cfg)
-	if err != nil {
+	edited := w3Text(t, cfg) + fmt.Sprintf("\n[host]\nmax_jobs = %d\n", want)
+	if err := os.WriteFile(cfg, []byte(edited), 0600); err != nil {
 		t.Fatal(err)
 	}
-	edited := string(raw) + fmt.Sprintf("\n[daemon]\nmax_concurrent_jobs = %d\n", want)
-	if err := os.WriteFile(cfg, []byte(edited), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	// The hand edit alone is inert: no watcher, no polling.
-	if got := w3Status(t, d.sock).Queue.MaxConcurrent; got != before {
-		t.Fatalf("a hand edit took effect without an explicit reload: cap %d, want the default %d", got, before)
-	}
-
-	engineReloadOK(t, d.sock, "")
-	if got := w3Status(t, d.sock).Queue.MaxConcurrent; got != want {
-		t.Fatalf("the explicit reload did not apply the hand edit: cap %d, want %d", got, want)
-	}
+	w3Capacity(t, d.sock, before)
+	engineReloadOK(t, d.sock, "default")
+	w3Capacity(t, d.sock, want)
 	if d.cmd.Process.Pid != pid {
-		t.Fatalf("the daemon restarted across an explicit reload (%d -> %d)", pid, d.cmd.Process.Pid)
+		t.Fatal("station restarted on explicit reload")
 	}
 }
 
-// TestConfigWriteWithoutDaemonReportsNextStart pins R8's no-daemon half: a
-// write still succeeds with no running daemon and reports that it takes effect
-// at the next daemon start.
 func TestConfigWriteWithoutDaemonReportsNextStart(t *testing.T) {
-	ws := t.TempDir()
-	home := t.TempDir()
-	cfg := w3ConfigPath(t, home, "http://127.0.0.1:1", "", []w113WS{{key: ws, projects: []string{"e2e"}}})
-
-	out, code := w3PF(t, nil, w113Env{home: home, config: cfg,
-		socket: filepath.Join(home, "no-daemon.sock")}, "", "config", "set", "server", "http://nextstart")
-	if code != 0 {
-		t.Fatalf("a write with no daemon running failed: exit %d (%q)", code, out)
+	d, cfg := w3NewDaemon(t, nil, []w113WS{{key: t.TempDir(), projects: []string{"e2e"}}})
+	if _, err := os.Stat(d.sock); !os.IsNotExist(err) {
+		t.Fatal("unexpected running station")
 	}
-	low := strings.ToLower(out)
-	if !strings.Contains(low, "next") && !strings.Contains(low, "start") {
-		t.Fatalf("a no-daemon write must report that it takes effect at the next start; got %q", out)
+	w3Update(t, cfg, "host", map[string]any{"max_jobs": 7})
+	host, _ := fixtureSection(t, cfg, "host")
+	if host["max_jobs"] != float64(7) {
+		t.Fatal("offline write did not land")
 	}
-	raw, err := os.ReadFile(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), "http://nextstart") {
-		t.Fatalf("the no-daemon write did not land:\n%s", raw)
-	}
+	d.start()
+	w3Capacity(t, d.sock, 7)
 }
 
-// ---------------------------------------------------------------------------
-// R17 — the docs name pf config (the installer half left with
-// tools/install.sh, polyforge#286 dev.29).
-// ---------------------------------------------------------------------------
-
-// TestDocsNamePFConfig pins R17's docs half: the docs/init skill name
-// `pf config` as the one recommended way while the old "edit the table,
-// then restart" instruction is deleted.
 func TestDocsNamePFConfig(t *testing.T) {
 	root := v1Root(t)
-
-	for _, rel := range []string{"docs/reference/config.md", "skills/polyforge/verbs/init.md"} {
-		raw, err := os.ReadFile(filepath.Join(root, rel))
-		if err != nil {
-			t.Fatal(err)
+	for _, rel := range []string{"docs/reference/config.md", "skills/polyforge/verbs/extensions.md"} {
+		s := w3Text(t, filepath.Join(root, rel))
+		if strings.Contains(s, "Edit the table, then restart") || strings.Contains(s, "pf config set") {
+			t.Fatalf("%s teaches a retired configuration path", rel)
 		}
-		s := string(raw)
-		if strings.Contains(s, "Edit the table, then restart") {
-			t.Fatalf("%s still teaches the old edit-then-restart path", rel)
-		}
-		if !strings.Contains(s, "pf config") {
-			t.Fatalf("%s must name pf config as the one recommended way", rel)
+		if !strings.Contains(s, "config.toml") || !(strings.Contains(strings.ToLower(s), "settings") || strings.Contains(s, "设置")) {
+			t.Fatalf("%s must name the settings page and config.toml", rel)
 		}
 	}
-
-	// The reload entry point's reachability (local UDS, step agents refused)
-	// is documented where the daemon routes are. Uds-routes.md must name the
-	// route and its refused caller class.
-	routes, err := os.ReadFile(filepath.Join(root, "docs/reference/uds-routes.md"))
-	if err != nil {
-		t.Fatal(err)
+	routes := w3Text(t, filepath.Join(root, "docs/reference/uds-routes.md"))
+	if !strings.Contains(routes, "/config/reload") || !strings.Contains(strings.ToLower(routes), "local") {
+		t.Fatal("document the local reload entry point")
 	}
-	rs := string(routes)
-	if !strings.Contains(rs, "config/reload") && !strings.Contains(rs, "config reload") {
-		t.Fatalf("docs/reference/uds-routes.md must name the reload entry point")
+	for _, line := range strings.Split(routes, "\n") {
+		if strings.HasPrefix(line, "| POST |") && strings.Contains(line, "`/config/reload`") && strings.Contains(line, "DAEMON-403") && strings.Contains(strings.ToLower(line), "step") {
+			return
+		}
 	}
-	if !strings.Contains(strings.ToLower(rs), "step agent") && !strings.Contains(strings.ToLower(rs), "local") {
-		t.Fatalf("docs/reference/uds-routes.md must state the reload entry point's refused caller class (local UDS / step agents)")
-	}
+	t.Fatal("reload route must document step refusal")
 }

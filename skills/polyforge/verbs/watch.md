@@ -24,6 +24,8 @@ you.
 ## Command
 
 ```
+pf watch --host
+pf watch --events [--topics LIST] [--since EPOCH:SEQ] [--once]
 pf watch <id> --once [--json] [--after N] [--events N] [--artifact <relpath>]
                                      # one snapshot of a work item
 pf watch <id> --transcript [--step <id>] [--round N] [--spawn N] [--after N] [--limit N] [--max-chars N] [--json]
@@ -34,7 +36,7 @@ pf watch <id> --transcript [--step <id>] [--round N] [--spawn N] [--after N] [--
 the id beside it): status, in the work item state words `pf queue` shows
 (`running`, `needs input`, `done`, `failed`, `parked`, `canceled`, `paused`,
 or `queued/preparing` for a work item the daemon has not registered yet;
-the `workflow:` line under it is `execution.json`'s own word, e.g.
+the `workflow:` line shows the reported outcome, e.g.
 `completed` or `blocked`), the current step with its status and — only while
 the step runs in a running workflow — how long it has run (`build
 (in_progress, running 4m12s)`; a done step or one a blocked workflow parks
@@ -44,9 +46,9 @@ latest events, and last the run notes its steps recorded (`notes:` — how many,
 how many pending, one line each: id, kind, state, title; nothing when there
 are none; `notes: unavailable (<reason>)` when its AIHub cannot answer, exit
 still 0). `--json` is the daemon's raw watch snapshot, without the notes
-(`pf file note list <wi> --json` reads them). The state comes
-from the capsule's `execution.json` (the authority), so it also answers for a
-work item that finished while nobody was watching.
+(`pf file note list <wi> --json` reads them). The station projects the current step, round and counted rework from
+the run ledger. Use `pf watch --events` to follow topics; resume with
+`--since EPOCH:SEQ` or fetch a fresh snapshot if history is unavailable.
 
 A ticket waiting for the server landing lock (polyforge#245 epic 3/3) adds
 one line after the status: `landing:    等待合入锁 #N — repo (branch)` with
@@ -81,10 +83,10 @@ written so far: repeat with `--after <next_after>` for what follows.
 shape). Quote what it shows as the agent's record, not as a decision:
 the snapshot (`--once`) stays the authority on the work item's state.
 
-## What needs the human: `pf ops status`, then `pf watch <wi> --once`
+## What needs the human: `pf watch --host`, then `pf watch <wi> --once`
 
 There is no machine-level feed of decisions. "What needs me?" is one
-`pf ops status` (the jobs this machine runs; a job asking a question shows
+`pf watch --host` (the jobs this machine runs; a job asking a question shows
 the question's id under QUESTION), then one `pf watch <wi> --once` for each
 work item it shows waiting — the snapshot carries the status, the pending
 question's id and text and the latest events. A work item that stopped
@@ -97,7 +99,7 @@ reason) is in the same events. A background task's terminal is no decision
 to act on: `pf task list` shows it and `pf task show <id>` has the full
 report — present it to the owner and let the owner decide.
 
-`pf ops status` and `pf watch <id> --once` name the work item by its
+`pf watch --host` and `pf watch <id> --once` name the work item by its
 slug (`polyforge#140`); the id stands in only when no slug is known. Quote a
 slug when you pass it back (`pf watch 'polyforge#140' --once`) — `#` is a zsh
 glob character.

@@ -364,7 +364,7 @@ test('one set-models write reads pf once however many models it removes, and a r
   });
   const settings = createSettingsService({ pf: station.pf, cwd: fx.cwd, selectPi: () => undefined });
   const service = createModelConnections({ ...fx, modelReferences: (provider, modelIds) => settings.modelReferences(provider, modelIds) });
-  // One read of the host default chain (the Host's file, in process) and one of the lanes (the registry and the station facts).
+  // Only the lane directory needs station facts; mappings and defaults come from the local file.
   const pfCalls = async () => [...station.seen].sort();
   const removed = Array.from({ length: 20 }, (_, index) => `fixture/m${index}`);
   const [saved] = (await service.write({ ...draft, models: [{ id: chatModel }, ...removed.map(id => ({ id }))] })).connections;
@@ -374,14 +374,14 @@ test('one set-models write reads pf once however many models it removes, and a r
   station.state({ limit: 2, tiers: { default: [`pi:${saved.id}/fixture/m12:high`] } });
   const before = await readFile(fx.models, 'utf8');
   await assert.rejects(service.write(set), failure(409, '模型「fixture/m12」仍被引用：主机默认回退链。请先改用其他模型。'));
-  assert.deepEqual(await pfCalls(), ['|GET /profiles', '|GET /status']);
+  assert.deepEqual(await pfCalls(), ['|GET /status']);
   assert.equal(await readFile(fx.models, 'utf8'), before);
 
   station.state({ limit: 2 });
   station.reset();
   const [trimmed] = (await service.write(set)).connections;
   assert.deepEqual(trimmed.models, [modelRow(chatModel)]);
-  assert.deepEqual(await pfCalls(), ['|GET /profiles', '|GET /status']);
+  assert.deepEqual(await pfCalls(), ['|GET /status']);
 });
 
 test('Pi model metadata maps to native models.json fields and preserves the rest under the revision guard', async t => {

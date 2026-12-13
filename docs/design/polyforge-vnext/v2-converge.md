@@ -1,5 +1,9 @@
 # v2 convergence design: subtraction, the supervision restructuring, watch and the identity model
 
+> This is a decision record. For the current host settings, commands and lane
+> execution model see [config](../../reference/config.md), [commands](../../reference/commands.md)
+> and [workflow contract](../../reference/workflow-contract.md).
+
 > Status: **r3, all owner rulings folded in, awaiting review** (2026-10-12).
 > Source: the full discussion of the owner and the review session on 2026-10-12; r2 absorbed one independent deep review (25 holes + a historical-regression comparison, appendices A/B), and the owner agreed to its 18 patch defaults.
 > The scope this document replaces: the supervision lane of `archive/04-local-runtime.md#§6.2`, the watch/adoption-related descriptions in `archive/v1.5-session-model.md`, and `skills/polyforge/scripts/watch.sh`.

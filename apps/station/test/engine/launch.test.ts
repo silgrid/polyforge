@@ -9,7 +9,7 @@ const T = { timeout: 5_000 };
 test('the station parses every flag its launcher passes', T, () => {
   const l = parseEngineArgs([
     '--socket', '/s/daemon.sock', '--server', 'http://127.0.0.1:9', '--api-key=k1', '--machine-id', 'm-a',
-    '--data-dir', '/d', '--workflows-dir', '/w', '--pi-bin', '/b/fakepi', '--claude-bin', '/b/claude', '--config', '/c/cli.toml',
+    '--data-dir', '/d', '--workflows-dir', '/w', '--pi-bin', '/b/fakepi', '--claude-bin', '/b/claude', '--config', '/c/config.toml',
     '--git-remote-base', 'file:///g', '--silence-window', '2s', '--tool-window', '3s', '--step-timeout', '1h30m',
     '--stall-window=-1s', '--model-error-grace', '500ms',
   ]);
@@ -21,7 +21,7 @@ test('the station parses every flag its launcher passes', T, () => {
   assert.equal(l.workflowsDir, '/w');
   assert.equal(l.piBin, '/b/fakepi');
   assert.equal(l.claudeBin, '/b/claude');
-  assert.equal(l.config, '/c/cli.toml');
+  assert.equal(l.config, '/c/config.toml');
   assert.equal(l.gitRemoteBase, 'file:///g');
   assert.equal(l.silenceWindowMs, 2000);
   assert.equal(l.toolWindowMs, 3000);

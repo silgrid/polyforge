@@ -13,11 +13,11 @@ export interface CallContexts extends Record<string, unknown> {}
 
 /** A refusal's detail when pf did not answer within its time limit (`timedOut`). */
 export const pfTimedOut = 'pf 未在时限内返回。';
-/** Where pf finds its CLI config (the host's Cells), its data dir and its daemon socket; the browser terminal gets them too. */
+/** Where pf finds config.toml, its data dir and its daemon socket; the browser terminal gets them too. */
 export const pfConfigEnvironment = ['XDG_CONFIG_HOME', 'POLYFORGE_DATA_DIR', 'PF_DAEMON_SOCKET'] as const;
 /**
  * The only environment pf sees: its config, data dir and daemon socket — never a service secret, nor PF_USER_ID or
- * PF_PROFILE: a page's call names its Cell, and its user is that Cell file's user_id.
+ * PF_PROFILE: a page's call names its connection, and its user is that hub section's user_id.
  */
 const pfEnvironment = ['PATH', 'HOME', ...pfConfigEnvironment] as const;
 
@@ -37,9 +37,9 @@ export type PfCallOptions = { timeoutMs?: number; signal?: AbortSignal; secret?:
 export type PfHub = { profile: string; cwd: string };
 
 /**
- * The station's pf. `op` names the call (`queue`, `config set`, …): the refusals and the failure details say it.
+ * The station's pf. `op` names the call (`queue`, `watch`, …): the refusals and the failure details say it.
  * - `hub`: one Cell's business — its AIHub and its engine face — after the Host file loads (a broken one refuses).
- * - `local`: a local library entry (config, init, lanes, the Cell registry and lifecycle through cli.hostContext());
+ * - `local`: a local library entry (lanes and the connection registry through cli.hostContext());
  *   no config load; `profile` routes it as --profile does.
  * - `engineDown`: while no engine runs, the sentence the pages show (engine-state.ts); undefined while it runs.
  */

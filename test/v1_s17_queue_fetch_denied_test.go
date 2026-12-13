@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 	"github.com/silgrid/polyforge/conformance/go/oracle/observe"
 )
 
@@ -36,23 +37,27 @@ func TestAutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
 	// "admin revokes the daemon's current api-key" is semantically exact
 	// (revoking the bootstrap admin key would strand the test's own
 	// admin face).
-	out := inst.pf(t, "users", "create", "--display-name", "s17 drain machine", "--user-type", "machine")
-	// "created user <id> (machine, writer)"
-	ufields := strings.Fields(out)
-	if len(ufields) < 3 || ufields[0] != "created" || ufields[1] != "user" {
-		t.Fatalf("users create output undecodable: %q", out)
+	var user struct{ ID string }
+	out, err := inst.client.CreateUser(aihubclient.UserCreateRequest{DisplayName: "drain machine", UserType: "machine", Role: "writer"})
+	if err != nil || json.Unmarshal(out, &user) != nil || user.ID == "" {
+		t.Fatalf("create machine user: %v", err)
 	}
-	uid := ufields[2]
-	inst.pf(t, "projects", "members", "add", v1Project, "--user", uid, "--role", "writer")
-	raw := inst.pf(t, "api-keys", "create", "--user", uid)
+	members := []aihubclient.ProjectMember{{UserID: user.ID, Role: "writer"}}
+	if _, err := inst.client.PatchProject(v1Project, aihubclient.ProjectPatchRequest{Members: &members}); err != nil {
+		t.Fatalf("grant project membership: %v", err)
+	}
+	raw, err := inst.client.CreateApiKey(aihubclient.ApiKeyCreateRequest{UserID: user.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
 	var issued struct {
 		Token struct {
 			ID string `json:"id"`
 		} `json:"token"`
 		Plain string `json:"plain"`
 	}
-	if err := json.NewDecoder(strings.NewReader(raw)).Decode(&issued); err != nil {
-		t.Fatalf("api-keys create output undecodable: %v", err)
+	if err := json.Unmarshal(raw, &issued); err != nil {
+		t.Fatalf("decode issued key: %v", err)
 	}
 	if issued.Token.ID == "" || issued.Plain == "" {
 		t.Fatal("api-keys create incomplete")
@@ -64,14 +69,24 @@ func TestAutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
 	wiA := inst.newWI(t, "drain wave member holds", nil, nil)
 
 	writePlanExtra(t, inst, wiA, nil, nil, map[string]any{"session_turn": true, "by_step": map[string][]map[string]any{"fix": {holdAction("fix", hold)}}})
-	d := newSessionDaemon(t, inst)
-	optAuto()(d)
-	optAPIKey(issued.Plain)(d)
+	d := newSessionDaemon(t, inst, optAPIKey(issued.Plain))
+	path := d.configPath()
+	section := map[string]string{"workspace": d.workspace}
+	ws, _ := fixtureSection(t, path, section)
+	project := ws["project"].(map[string]any)[v1Project].(map[string]any)
+	project["butler"] = map[string]any{"auto_start": true}
+	if err := fixtureProject(t, path, d.workspace, v1Project, project); err != nil {
+		t.Fatal(err)
+	}
 	d.start()
 	t.Cleanup(func() { releaseHold(t, hold); killOrphans(wiA) })
 
 	// No explicit submit: the queue must pick up the ticket.
 	waitHeld(t, hold, 60*time.Second)
+	checkReadyWake(t, d, []string{wiA})
+	if !d.status(t).Auto {
+		t.Fatal("project auto_start was not applied")
+	}
 
 	// Determinism guard: the key is still valid, so no denial signal
 	// exists yet.
@@ -80,13 +95,28 @@ func TestAutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
 	}
 
 	// Mid-run: the admin revokes the daemon's current api key.
-	inst.pf(t, "api-keys", "revoke", issued.Token.ID)
+	if _, err := inst.client.RevokeApiKey(issued.Token.ID); err != nil {
+		t.Fatalf("revoke machine key: %v", err)
+	}
 
-	waitUntil(t, 30*time.Second, "queue_fetch_denied event never landed after revocation", func() bool {
+	// Project edits trigger real discovery without waiting for the one-minute timer.
+	refresh := func(model string) {
+		project["task"] = map[string]any{"models": []string{model}}
+		if err := fixtureProject(t, path, d.workspace, v1Project, project); err != nil {
+			t.Fatal(err)
+		}
+		if code, body := w348UDS(t, d.sock, "POST", "/config/reload", nil, ""); code != 200 {
+			t.Fatalf("reload project: %d %s", code, body)
+		}
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	refresh("pi:first")
+	waitUntil(t, time.Until(deadline), "queue_fetch_denied event never landed after revocation", func() bool {
 		return queueDenials(t, d) == 1
 	})
-	// ...exactly once per episode: two more denied waves (5s period)
-	// must not re-emit.
+	// Two more discovery waves in the same episode must not emit another edge.
+	refresh("pi:second")
+	refresh("pi:third")
 	time.Sleep(12 * time.Second)
 	if n := queueDenials(t, d); n != 1 {
 		t.Fatalf("denial event count %d after multiple denied waves, want 1 (edge-triggered per episode)", n)

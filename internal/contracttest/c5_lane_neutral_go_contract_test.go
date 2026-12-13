@@ -2,11 +2,7 @@ package test
 
 // c5_lane_neutral_go_contract_test.go (workflow contract 1): integrate is a
 // lane like any other, so the code that runs lanes and stores work items
-// names it nowhere. No non-test source file of the station, its engine,
-// the CLI, the shared TS library (polyforge#286 dev.29: they replaced the
-// Go daemon, driver, runtime, CLI, aihub client, step call ledger,
-// pending writes and workspace yaml), internal/common or internal/aihub
-// mentions it: "integrat" in any case mix, in an identifier, a string
+// names it nowhere. The scan includes "integrat" in any case mix, in an identifier, a string
 // literal or a comment alike — a comment naming the lane is the first
 // step back to special-casing it. Test files are out of scope (a test may
 // load the shipped lane set, integrate among it, as its fixture), and so
@@ -56,9 +52,6 @@ type c5Allowed struct {
 var c5IntegratAllowed = map[string][]c5Allowed{
 	"packages/execution/src/step/keyedfile.ts": {
 		{`'integration-ticket-key: '`, "fileKeyed's ticket-key line: it is a data format already written into the content of existing tickets, and renaming it would make the next batch re-file duplicate fix tickets"},
-	},
-	"packages/workspace/src/config/wsyaml.ts": {
-		{"IntegrateKey|IntegrateRemovedHint|`integrate:`", "the removed root `integrate:` section of .polyforge.yaml: refused whole with its rewrite hint, which names the section and how a batch is filed now"},
 	},
 	"packages/contract/src/contract/releasegate.ts": {
 		{`export const BatchAttr = 'integration_batch'`, "the hub attrs key a batch's record lives under: the release gate reads the record by its data-format name (written by the batch lane's close), never by the lane"},

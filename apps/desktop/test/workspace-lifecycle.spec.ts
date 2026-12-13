@@ -79,9 +79,9 @@ test('workspaces register an existing host path and only deregister its real pat
   await remove.getByRole('button', { name: '注销', exact: true }).click();
   await expect(remove).toHaveCount(0);
   await expect(group(page, path)).toHaveCount(0);
-  await workspaceList(page).getByRole('button', { name: /未登记的映射/ }).click();
-  await detail(page).getByRole('button', { name: '登记此目录' }).click();
-  await expect(input).toHaveValue(path);
+  await expect(workspaceList(page).getByRole('button', { name: /未登记的映射/ })).toHaveCount(0);
+  await workspaceList(page).getByRole('button', { name: '添加工作空间', exact: true }).click();
+  await input.fill(path);
   await register.click();
   await expect(add.getByText(path, { exact: true })).toBeVisible();
   expect(requests).toEqual([
@@ -111,7 +111,7 @@ test('停用 hides a workspace and its sessions from the sidebar and the pickers
   await enabled.uncheck();
   await expect.poll(() => patches).toEqual([{ path: '/fixture/work', disabled: true }]);
   // Its page keeps the auto-claim warning in view.
-  await expect(detail(page).getByRole('note')).toHaveText('停用不会停止自动认领（AIHub default·polyforge）；要停止，请解除「项目绑定」里的项目绑定。');
+  await expect(detail(page).getByRole('note')).toHaveText('停用后保留项目绑定（AIHub default·polyforge），不再用于新会话或认领。');
   const disabled = workspaceList(page).getByRole('region', { name: '已停用' });
   await expect(workspaceList(page).locator(':scope > .pf-settings-list-row')).toHaveText([/^alpha/, /^beta/]);
   await expect(disabled.getByRole('button', { name: /^work/ })).toBeVisible();
@@ -309,7 +309,7 @@ test('a failed 「从 A 解绑后绑到这里」 says why and keeps its button, 
   await expect(offer).toHaveCount(0);
 });
 
-test('the sidebar\'s 重新初始化 opens Settings at the workspace\'s 维护: pf init once per mapped AIHub, its button off until each answered; the page names the host location', async ({ page }) => {
+test('the sidebar\'s 重新初始化 opens Settings at the workspace\'s 维护: initialize once per mapped AIHub, its button off until each answered; the page names the host location', async ({ page }) => {
   await start(page, { cells: [
     { profile: 'default', state: 'serving', configHash: 'sha-1' }, { profile: 'team', state: 'serving', configHash: 'sha-2' }], list: [
     { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }, { profile: 'team', projects: ['docs'] }] },

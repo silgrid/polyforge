@@ -7,8 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Plan } from '../../../settings/src/index.ts';
-import { unknownProfileDetail } from '@polyforge/settings';
+import { Plan, configFile, unknownProfileDetail } from '@polyforge/settings';
 import type { Claims } from '../../../identity/src/index.ts';
 import { Router } from '@polyforge/identity';
 import { PfError } from '@polyforge/kernel';
@@ -27,17 +26,17 @@ const agent = (kind: 'step' | 'task', cell: string): Identity => ({
 /** A Host with the default Cell and a serving second Cell, the cells routes and a probe on a Cell-layer read (GET /jobs/{wi}/overrides). */
 async function host(t: Parameters<typeof testHost>[0]) {
   const h = testHost(t);
-  h.writeHub('second', 'server = "http://second.test:8420"\napi_key = "k-second"\n');
+  const file = h.writeHub('second', 'server = "http://second.test:8420"\napi_key = "k-second"\n');
   const second = testHubContext({
     profile: 'second',
     dataDir: join(h.data, 'cells', 'second'),
-    configPath: join(h.conf, 'cli-second.toml'),
+    configPath: h.hostPath,
     server: 'http://second.test:8420',
     apiKey: 'k-second',
-    file: configOf('server = "http://second.test:8420"\napi_key = "k-second"\n', join(h.conf, 'cli-second.toml')),
+    file,
   });
-  h.reg.install({ profile: 'second', file: join(h.conf, 'cli-second.toml'), hub: second.hubRef, invalid: '', removed: false });
-  h.reg.install({ profile: 'broken', file: join(h.conf, 'cli-broken.toml'), hub: null, invalid: 'load failure: bad file', removed: false });
+  h.reg.install({ profile: 'second', file: h.hostPath, hub: second.hubRef, invalid: '', removed: false });
+  h.reg.install({ profile: 'broken', file: h.hostPath, hub: null, invalid: 'load failure: bad file', removed: false });
   const router = new Router({ hubs: h.reg });
   registerHubs(router, { registry: h.reg, stampSessionWriter: () => null });
   router.registerRoute('GET', '/jobs/{wi}/overrides', 'cell', async (req) => answerJSON(200, JSON.stringify(req.hub!.profile)));
@@ -76,8 +75,9 @@ test('X-PF-Profile reaches the second Cell; a token routes by claims.cell; unkno
   // the user face's POST /config/reload with a profile is the Host's: it reloads the second Cell only
   h.second.rt.jobs = [];
   h.second.core.ports.live.setMapping(Plan.empty());
-  writeFileSync(join(h.conf, 'cli-second.toml'), 'server = "http://second.test:8420"\napi_key = "k-second"\nclaude_bin = "/opt/claude"\n');
-  h.second.rt.file = () => configOf('server = "http://second.test:8420"\napi_key = "k-second"\nclaude_bin = "/opt/claude"\n');
+  const file = configFile(h.hostPath);
+  await file.update('host', { claude_bin: '/opt/claude' }, file.read('host'));
+  h.second.rt.file = () => file.runtime();
   const applied = await h.call('POST', '/config/reload', user('second'));
   assert.equal(applied.status, 200, applied.text);
   assert.deepEqual(JSON.parse(applied.text).outcomes, [{ key: 'claude_bin', class: 'live', status: 'applied' }]);
@@ -164,7 +164,7 @@ test('GET /profiles lists every Cell, valid or not, and the serving Cells\' work
 
 test('O-a: the cell op\'s Host sequence runs in-process — verify-key, then POST /profiles applies the rotated key (pending drain)', T, async (t) => {
   const hubURL = await keyUserHub(t, { 'k-old': 'usr_1', 'k-new': 'usr_1', 'k-other': 'usr_2' });
-  const hostToml = `server = "${hubURL}"\napi_key = "k-old"\n`;
+  const hostToml = `[hub.default]\nserver = "${hubURL}"\napi_key = "k-old"\n`;
   const h = testHost(t, hostToml);
   // the default Cell signs with its machine key and verifies through the real client (the key stays in the station)
   const def = testHubContext({ profile: 'default', dataDir: join(h.data, 'cells', 'default'), configPath: h.hostPath, server: hubURL, apiKey: 'k-old', file: configOf(hostToml, h.hostPath), newHub: realHub });
@@ -184,9 +184,9 @@ test('O-a: the cell op\'s Host sequence runs in-process — verify-key, then POS
   assert.equal(ok.status, 200);
   assert.deepEqual(JSON.parse(dec(ok.body)), { profile: 'default', user: 'usr_1' });
 
-  const rotated = `server = "${hubURL}"\napi_key = "k-new"\n`;
+  const rotated = `[hub.default]\nserver = "${hubURL}"\napi_key = "k-new"\n`;
   writeFileSync(h.hostPath, rotated);
-  def.rt.file = () => configOf(rotated, h.hostPath);
+  def.rt.file = () => configFile(h.hostPath).runtime();
   const applied = await post('/profiles', { profile: 'default' });
   assert.equal(applied.status, 200, dec(applied.body));
   const out = JSON.parse(dec(applied.body));
@@ -222,13 +222,13 @@ test('the texts that named deleted verbs name what replaces them', T, async (t) 
   assert.equal(res.status, 404);
   assert.equal(
     JSON.parse(res.text).detail,
-    `unknown profile "nofile": no Cell file ${join(h.conf, 'cli-nofile.toml')} exists — write it (or add the Cell in the host page's 设置 › AIHub) first`,
+    `unknown profile "nofile": no [hub.nofile] in ${h.hostPath} — add the Cell in the host page's 设置 › AIHub first`,
   );
   h.def.core.effectiveKey = '';
   const refused = await h.call('GET', '/aihub/api/v1/work-items', user(''));
   assert.equal(refused.status, 409);
   assert.equal(
     JSON.parse(refused.text).detail,
-    `Cell "default" refuses AIHub business: api_key is not set in ${h.hostPath} — this Cell holds no AIHub credential; set one with \`pf config set api_key\` (stdin)`,
+    `Cell "default" refuses AIHub business: api_key is not set in ${h.hostPath} [hub.default] — this Cell holds no AIHub credential; set one in Settings › AIHub`,
   );
 });

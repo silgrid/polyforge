@@ -1,4 +1,4 @@
-# message — user-to-user messages (`pf msg`)
+# message — agent mailbox and user-to-user messages (`pf msg`)
 
 Data-plane verb: `pf msg send` / `list` / `members` / `group` / `ack` / `show` / `contacts`
 go to AIHub through the local daemon with the Cell's key (Transport
@@ -11,7 +11,7 @@ creates it and every later message reuses it — or a **group**: a named
 conversation its creator creates with its first members; only the creator
 adds more, any member may leave, and only the creator deletes it (history
 and all). A group is read and written by its members only — an admin who
-is not one included. A message addresses a human user
+is not one included. A team message addresses a human user
 (`--to`) or a conversation the sender is a member of (`--conversation`) —
 a work item, machine or broadcast is not an address.
 
@@ -24,6 +24,20 @@ a work item, machine or broadcast is not an address.
 - 中文: 给 X 发消息 / 发私信 / 联系某人 / 收信 / 看看有没有消息 / 有哪些消息 /
   看那条消息 / 我能联系谁 / 联系人列表 /
   建群 / 拉 X 进群 / 退群 / 删群 / 解散群 / 在群里说 / 群里有谁
+
+## Agent mailbox
+
+```
+pf msg send --to <address> --text <text> [--about-wi <wi>] [--project NAME]
+pf msg send --to owner --title <question> [--option <label>]... [--about-wi <wi>] [--project NAME]
+pf msg inbox [--since <id>] [--unread] [--project NAME]
+pf msg ack --id <id> [--reply <text>] [--project NAME]
+```
+
+Use `session:<id>` or `butler:<project>` for an agent. A step can only
+send to its own `butler`. Preserve the message ID for an owner decision.
+A question alone does not park a run. Distinguish `ack --id` in the
+mailbox from the conversation read cursor below. Never invent an answer.
 
 ## Command
 
@@ -91,8 +105,7 @@ pf msg contacts
 - `contacts`: the people the caller can message — the union, deduplicated
   by user id, of the human co-members (id + display name; never the caller,
   never a machine) of every project the routed Cell's `[workspace.*]`
-  mapping names (cli.toml for the default Cell, `cli-<profile>.toml` for a
-  named one). The mapping is read at call time, so an edited workspace entry
+  mapping names in `config.toml`. The mapping is read at call time, so an edited workspace entry
   shows on the next call without a station restart. One read per project, at
   most 4 at once, 15 s each, no retry; a project the caller cannot read
   contributes nothing and is not an error, and no mapping is an empty
@@ -160,7 +173,7 @@ conversation you belong to).
 | `CORE-413` | `--text` over 4096 bytes, or `--about-wi` over its anchor bound | Shorten it: trim the body or move detail to a linked reference. |
 | `CORE-429` | per-sender flood cap | Wait for the window to roll over before sending again. |
 | `HTTP-405` (`group create`), `HTTP-404` (`members`, `group add`/`leave`/`delete`), `CORE-400` `unknown field "conversation_id"` (`send --conversation`) | the Cell's AIHub is older than v0.3.0 and has no groups (direct messages — `send --to`, `list`, `ack`, `show` — still work there) | This AIHub does not support group conversations yet; nothing was written. Message the people one by one with `send --to`, or ask the AIHub operator to upgrade it — never retry the group verb. |
-| `AUTH-401` | api key missing or invalid | Credential rejected — check the Cell's `api_key` (`pf [--profile NAME] config set api_key`). |
+| `AUTH-401` | api key missing or invalid | Credential rejected — check the Cell's `api_key` in Settings › AIHub. |
 | `AUTH-403` | `ack` of a conversation you are not a member of (admins included — an admin cannot acknowledge for someone else) | Only its members can acknowledge it — ask a member. An admin can still read a direct conversation through `list --conversation` / `show` (never a group it is not in); reading never moves anyone's read cursor. |
 | `CORE-400` | `ack --seq` that is `0`/negative or past the conversation's newest message | Acknowledge a sequence the conversation actually has; without `--seq` the CLI uses the newest one. Nothing was written. |
 | `CORE-404` | `--to` or a `--member` names no existing human user, or an unknown message / conversation id (`ack`, `members` and `group` included) | Check the user id (a work item, machine or broadcast is not an address), the message id or the conversation id. |

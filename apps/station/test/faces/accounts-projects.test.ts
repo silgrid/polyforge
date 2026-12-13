@@ -8,7 +8,7 @@ import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { hubPages } from '../../src/faces/accounts.ts';
 import { offlinePf } from '@polyforge/contract/host';
-import { withHubConfig } from '../../src/assemble.ts';
+import { withRegistry } from '../../src/assemble.ts';
 import { serveRoute } from '../data-routes.ts';
 import { signedIn } from './accounts-page.ts';
 import { projectsHub } from './accounts-projects-hub.ts';
@@ -344,7 +344,7 @@ test('an unreadable Cell list or a station whose engine is not running answers a
   const f = await fixture(t, { cells: [], hubs: {} });
   await f.change(world => { world.faults = { 'cell-list': { stderr: 'boom', exit: 2 } }; });
   assert.deepEqual((await f.get(api)).body, { cells: [], unavailable: '无法读取 AIHub 列表（boom）' });
-  const down = await serveRoute(t, signedIn(hubPages(withHubConfig(offlinePf()), f.root)));
+  const down = await serveRoute(t, signedIn(hubPages(withRegistry(offlinePf()), f.root)));
   const listed = await down.raw(api);
   assert.deepEqual(listed.body, { cells: [], unavailable: '无法读取 AIHub 列表（the station engine is not running）' });
   const write = await down.raw(api, { method: 'POST', body: { action: 'create', profile: 'public', name: 'demo' }, headers: { origin: 'https://station.test' } });

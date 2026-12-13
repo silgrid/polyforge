@@ -18,7 +18,7 @@ func TestModelWaitSurvivesKill9(t *testing.T) {
 	inst := newV1Install(t)
 	d := newSessionDaemon(t, inst, optSupervision(supBounds{modelErrorGrace: 2 * time.Second}))
 	const a, b = "pi:fixture/mw-a", "pi:fixture/mw-b"
-	w33Yaml(t, d.workspace, w33StepYaml(a+", "+b))
+	w33StepModels(t, d, a, b)
 	wi := w113NewWI(t, inst, "e2e", "exhausted model chain waits for owner", []map[string]any{
 		{"do": "envelope", "id": "fix", "crash": "before", "crash_stderr": w079ProviderErr},
 		{"do": "envelope", "id": "fix", "crash": "before", "crash_stderr": w079ProviderErr},
@@ -103,7 +103,7 @@ func TestModelWaitSurvivesKill9(t *testing.T) {
 	before := w22Read(t, ledger)
 	d.crash()
 	killOrphans(wi)
-	w33Yaml(t, d.workspace, w33StepYaml("pi:fixture/replacement"))
+	w33StepModels(t, d, "pi:fixture/replacement")
 	d2 := restartSameDaemon(t, d, "daemon2.log")
 	if checkWait(d2, 120*time.Second) != holder {
 		t.Fatal("restarting the station replaced the waiting claim")

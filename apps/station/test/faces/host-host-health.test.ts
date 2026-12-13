@@ -17,7 +17,7 @@ type Data = Record<string, unknown>;
 const report = {
   ok: false,
   checks: [
-    { name: 'config', status: 'pass', detail: 'loaded from /x/cli.toml', cell: 'default' },
+    { name: 'config', status: 'pass', detail: 'loaded from /x/config.toml', cell: 'default' },
     { name: 'pf build', status: 'pass', detail: '0.3.0-dev.31' },
     { name: 'host prerequisites', status: 'fail', detail: 'unmet: gcc — install it', cell: 'default' },
     { name: 'git identity', status: 'warn', detail: 'no user.name' },

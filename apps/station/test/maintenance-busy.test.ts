@@ -14,6 +14,7 @@ import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Adapter, RuntimeInput } from '@polyforge/session/service';
 import { readConfig } from '../../../packages/settings/index.ts';
+import { registeredFolders } from './fixtures/workspaces.ts';
 import { createStation } from '../src/station.ts';
 import { offlinePf } from '@polyforge/contract/host';
 
@@ -69,13 +70,12 @@ async function fixture(t: TestContext) {
   await mkdir(workspace);
   // <workspace>/gone is a registered workspace, so a session may start there (the directory is made per test).
   await mkdir(join(root, 'state'), { mode: 0o700 });
-  await writeFile(join(root, 'state', 'workspaces.json'), JSON.stringify({ version: 1,
-    workspaces: [{ path: join(workspace, 'gone'), name: 'gone', addedAt: '2026-12-07T00:00:00.000Z' }] }), { mode: 0o600 });
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: 'http://127.0.0.1',
     PF_STATION_STATE: join(root, 'state'), PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf') });
   config.pfCalls = offlinePf();
   const control: Control = { inputs: [], nativeBusy: false };
   const adapter = adapterOf(control);
+  config.pfCalls = await registeredFolders(config.state, [join(workspace, 'gone')]);
   const station = createStation(config, { pi: adapter, claude: adapter });
   await new Promise<void>(resolve => station.server.listen(0, '127.0.0.1', resolve));
   const address = station.server.address();

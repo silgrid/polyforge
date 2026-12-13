@@ -1,7 +1,7 @@
 import { tempDir } from './cells/harness.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Plan } from '../../settings/src/index.ts';
+import { Plan, resolveHost } from '@polyforge/settings';
 import { LiveState } from '../src/config/liveconfig.ts';
 
 const MIN = 60_000_000_000n;
@@ -25,46 +25,25 @@ test('TestStateDefaultsAndSwaps', t => {
 
 test('TestPolicyCopies', () => {
   const s = new LiveState(null, '', 0n, 0n);
-  s.setMemoryPolicy(new Map([['/ws', new Map([['default', { record: ['r'], skip: null }]])]]));
-  const mp = s.memoryPolicyOf('/ws')!;
-  mp.get('default')!.record![0] = 'mutated';
-  assert.equal(s.memoryPolicyOf('/ws')!.get('default')!.record![0], 'r');
-  assert.equal(s.memoryPolicyOf('/ws')!.get('default')!.skip, null);
-  assert.equal(s.memoryPolicyOf('/other'), null);
+  s.setProjects('a', { '/ws': { name: 'ws', project: { p: { hub: 'a', memory_policy: { record: ['r'] } }, other: { hub: 'b' } } } });
+  s.project('/ws', 'p')!.memory_policy!.record![0] = 'mutated';
+  assert.equal(s.project('/ws', 'p')?.memory_policy?.record?.[0], 'r');
+  assert.equal(s.project('/ws', 'p')?.memory_policy?.skip, undefined);
+  assert.equal(s.project('/other', 'p'), undefined);
+  assert.equal(s.project('/ws', 'other'), undefined);
 });
 
-test('TestStepTiersSnapshot', () => {
+test('default models are copied and language follows the host', () => {
   const s = new LiveState(null, '', 0n, 0n);
-  assert.equal(s.getStepTiers(), null);
-  s.setStepTiers(new Map([['main', ['pi:a', 'claude:b']], ['judgment', ['pi:j']]]));
-  const got = s.getStepTiers()!;
-  assert.deepEqual([...got], [['main', ['pi:a', 'claude:b']], ['judgment', ['pi:j']]]);
-  got.get('main')![0] = 'pi:mutated';
-  got.delete('judgment');
-  got.set('new', ['pi:new']);
-  const again = s.getStepTiers()!;
-  assert.deepEqual([again.get('main')![0], again.get('judgment'), again.get('new')], ['pi:a', ['pi:j'], undefined]);
-  s.setStepTiers(new Map([['main', ['pi:c']]]));
-  assert.deepEqual([...s.getStepTiers()!], [['main', ['pi:c']]]);
-  s.setStepTiers(null);
-  assert.equal(s.getStepTiers(), null);
-  s.setStepTiers(new Map());
-  assert.equal(s.getStepTiers(), null, 'an empty catalog reads as none');
-});
-
-test('TestAgentLanguageUsesDefaultCellUntilNamedCellOverrides', () => {
-  const def = new LiveState(Plan.empty(), '', 0n, 0n);
-  const named = new LiveState(Plan.empty(), '', 0n, 0n);
-  named.setAgentLanguageFallback(() => def.getAgentLanguage());
-  assert.equal(named.getAgentLanguage(), 'en');
-  def.setAgentLanguage('zh-CN');
-  assert.equal(named.getAgentLanguage(), 'zh-CN');
-  named.setAgentLanguage('en');
-  def.setAgentLanguage('zh-CN');
-  assert.equal(named.getAgentLanguage(), 'en');
-  named.setAgentLanguage('');
-  def.setAgentLanguage('en');
-  assert.equal(named.getAgentLanguage(), 'en');
+  assert.deepEqual(s.getDefaultModels(), []);
+  s.setHost(resolveHost({ default_models: ['pi:a', 'claude:b'], agent_language: 'zh' }));
+  const got = s.getDefaultModels();
+  got[0] = 'changed';
+  assert.deepEqual(s.getDefaultModels(), ['pi:a', 'claude:b']);
+  assert.equal(s.getAgentLanguage(), 'zh');
+  s.setHost(resolveHost({}));
+  assert.deepEqual(s.getDefaultModels(), []);
+  assert.equal(s.getAgentLanguage(), 'en');
 });
 
 test('failure-classification rules: each pattern is plain text, matched case-insensitively (dev.30: no RE2)', () => {
@@ -86,7 +65,6 @@ test('failure-classification rules: each pattern is plain text, matched case-ins
   assert.deepEqual(s.getModelErrorRules(), []);
   s.setModelErrorPatterns(null);
   assert.equal(s.getModelErrorRules(), null);
-  s.setSlowModelMedianLatency(MIN);
-  s.setSlowModelP90Latency(3n * MIN);
+  s.setHost(resolveHost({ slow_model_median: '1m', slow_model_p90: '3m' }));
   assert.deepEqual([s.getSlowModelMedianLatency(), s.getSlowModelP90Latency()], [MIN, 3n * MIN]);
 });

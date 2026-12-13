@@ -27,6 +27,8 @@ import (
 	"testing"
 )
 
+var retiredCommands = regexp.MustCompile(`\bpf\s+(?:--(?:json|version)\s+|--(?:config|socket|user|profile)(?:=|\s+)\S+\s+)*(?:params|config|init|cell|users|api-keys|machines|projects|backup|whoami|ops\s+(?:status|pull|max|drain)|workflows\s+(?:simulate|diff|check)|step\s+(?:lock-check|heavy))\b`)
+
 // pf286CutSurface is one removed surface: the pattern a live page may not
 // carry and where the removal was decided.
 var pf286CutSurface = []struct {
@@ -37,8 +39,7 @@ var pf286CutSurface = []struct {
 	{"`pf supervise`", "plan-arch §4.2", regexp.MustCompile(`\bpf supervise\b`)},
 	{"`pf components`", "plan-arch §4.2", regexp.MustCompile(`\bpf components\b`)},
 	{"`pf migrate cell-layout`", "plan-arch §4.2", regexp.MustCompile(`\bpf migrate\b|\bmigrate cell-layout\b`)},
-	// every `pf cell` but the read-only `pf cell list`, which stays (#286 release: the migration scripts read it)
-	{"`pf cell` (but `list`)", "cut-list O1, O-a", regexp.MustCompile(`\bpf (?:--profile \S+ )?cell(?:[^\w ]|$| [^l\s])`)},
+	{"retired command", "pf help", retiredCommands},
 	{"`pf profile`", "cut-list O1", regexp.MustCompile(`\bpf profile\b`)},
 	{"`pf config migrate|reload|workspace`", "cut-list D6, M5; TS-SPLIT §9.1 K-2", regexp.MustCompile("\\bpf (?:--\\S+ (?:\\S+ )?)*config (?:migrate|reload|workspace)\\b|`config (?:migrate|reload|workspace)(?:`| -)")},
 	{"`--expect-state`", "TS-SPLIT §9.1 K-3", regexp.MustCompile(`--expect-state\b`)},
@@ -102,7 +103,7 @@ func TestDocsTeachNoCutSurface(t *testing.T) {
 		}
 	}
 	if len(hits) > 0 {
-		t.Fatalf("%d line(s) of the live documentation still teach a surface dev.29 removed:\n%s", len(hits), strings.Join(hits, "\n"))
+		t.Fatalf("%d line(s) of the live documentation still teach a removed surface:\n%s", len(hits), strings.Join(hits, "\n"))
 	}
 }
 
@@ -124,10 +125,21 @@ func TestCutSurfacePatternsBite(t *testing.T) {
 			t.Errorf("pattern %q (%s) does not match its sample %q", c.re, c.what, samples[i])
 		}
 	}
+	for _, cut := range []string{
+		"`pf config set server`", "`pf ops status`", "`pf cell list`", "`pf --json cell list`",
+		"pf params 1", "pf init", "pf users", "pf api-keys", "pf machines", "pf projects", "pf backup", "pf whoami",
+		"pf --profile alpha ops pull", "pf ops max", "pf ops drain", "pf workflows simulate", "pf workflows diff",
+		"pf workflows check", "pf step lock-check", "pf step heavy",
+	} {
+		if !retiredCommands.MatchString(cut) {
+			t.Errorf("retired command accepted: %q", cut)
+		}
+	}
 	for _, keep := range []string{
-		"`pf config set server`", "`--harness-dir`", "`POST /config/reload`", "`GET /status`", "`/task/analysis-write`",
-		"`pf --profile alpha queue`", "the station's `daemon.sock`", "`config reload: the [workspace] mapping conflicts`", "`pf ops status`", "`pf watch <wi> --once`",
-		"`pf cell list`", "`pf --json cell list`",
+		"`--harness-dir`", "`POST /config/reload`", "`GET /status`", "`/task/analysis-write`",
+		"`pf --profile alpha queue`", "the station's `daemon.sock`", "`config reload: the [workspace] mapping conflicts`", "`pf watch <wi> --once`",
+		"pf aihub init", "pf --config config.toml override", "pf ops end-session", "pf ops envs", "pf --json watch --host",
+		"pf workflows validate", "pf step run --heavy", "pf msg inbox",
 	} {
 		for _, c := range pf286CutSurface {
 			if c.re.MatchString(keep) {

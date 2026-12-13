@@ -1,6 +1,6 @@
 // carries: apps/station/src/settings/settings-service.ts, packages/hub/src/cells.ts, apps/station/src/assemble.ts, apps/station/test/settings/settings-station.ts
 import assert from 'node:assert/strict';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { appendFile, chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -10,8 +10,8 @@ import { versionJSON } from '../../../pf/src/kernel/index.ts';
 import { defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, hostResources } from '@polyforge/settings';
 import { createSettingsService } from '../../src/settings/settings-service.ts';
 import { offlinePf as disconnected, pfConcurrency } from '@polyforge/contract/host';
-import { withHubConfig } from '../../src/assemble.ts';
-const offlinePf = () => withHubConfig(disconnected());
+import { withRegistry } from '../../src/assemble.ts';
+const offlinePf = () => withRegistry(disconnected());
 import { settingsStation } from './settings-station.ts';
 
 async function setup(context: TestContext) {
@@ -39,11 +39,57 @@ async function setup(context: TestContext) {
   /** The station requests so far: `<profile>|<METHOD> <path>[?query][ body]`. */
   const trace = () => station.seen;
   /** The default Cell's file (and the host default chain in it). */
-  const hostFile = () => readFile(join(configDir, 'cli.toml'), 'utf8');
+  const hostFile = () => readFile(join(configDir, 'config.toml'), 'utf8');
   return { cwd, configDir, service, trace, station, hostFile, bin };
 }
 /** A configuration write's station request: its reload. */
 const reloads = (seen: readonly string[]) => seen.filter(line => line.includes('POST /config/reload'));
+
+test('the settings page shares section CAS with the host, connection and project editors', async t => {
+  const { service, configDir, cwd, trace, hostFile } = await setup(t);
+  await writeFile(join(configDir, 'config.toml'), `[host]
+max_jobs = 5
+[hub.default]
+server = "https://hub.example.test"
+api_key = "fixture-private"
+[workspace."${cwd}"]
+name = "demo"
+[workspace."${cwd}".project.docs]
+hub = "default"
+`);
+  const before = await service.read(verify);
+  assert.equal(before.config?.host.value.max_jobs, 5);
+  assert.doesNotMatch(JSON.stringify(before), /fixture-private|api_key/);
+  const host = { kind: 'host', patch: { agent_language: 'en' }, cas: before.config.host.cas };
+  const hub = { kind: 'hub', id: 'default', patch: { heartbeat_every: '1m' }, cas: before.config.hub.default.cas };
+  const project = { kind: 'project', path: cwd, name: 'docs', patch: { step: { verify: { skip: true } } }, cas: before.config.workspace[cwd].cas };
+  const original = await hostFile();
+  const requests = reloads(trace());
+  for (const [review, field] of [
+    [{ skip: true, by: 'human' }, 'review'], [{ by: 'private-value' }, 'review.by'], [{ skip: 'private-value' }, 'review.skip'],
+  ] as const) {
+    await assert.rejects(service.write({ ...project, patch: { step: { review } } }, verify), (error: Error & { status: number }) => {
+      assert.equal(error.status, 400);
+      assert.ok(error.message.includes(`project.docs.step.${field}`), error.message);
+      assert.doesNotMatch(error.message, /private-value|fixture-private/);
+      return true;
+    });
+    assert.equal(await hostFile(), original);
+    assert.deepEqual(reloads(trace()), requests);
+  }
+  for (const input of [host, hub, project]) {
+    assert.deepEqual(await service.write(input, verify), { kind: input.kind });
+    await assert.rejects(service.write(input, verify), { status: 409 });
+  }
+  for (const input of [{ ...hub, patch: { api_key: 'hidden' } }, { ...project, patch: { hub: 'other' } }]) {
+    await assert.rejects(service.write(input, verify), { status: 400 });
+  }
+  const { config } = await service.read(verify);
+  assert.equal(config?.host.value.agent_language, 'en');
+  assert.equal(config?.hub.default.value?.heartbeat_every, '1m');
+  assert.equal(config?.workspace[cwd].value?.project?.docs.step?.verify.skip, true);
+  assert.match(await readFile(join(configDir, 'config.toml'), 'utf8'), /fixture-private/);
+});
 const verify = () => {};
 const newCell = { kind: 'cell-add', id: 'second', server: 'https://Hub-2.example.test:443/', apiKey: 'fixture-add-key' };
 
@@ -60,8 +106,8 @@ test('projects the native catalog and pf settings without secrets and checks aut
   // The lanes are the 工作流 page's (workflows.ts), not part of the settings snapshot.
   assert.equal('workflows' in data, false);
   assert.equal('workflows' in data.issues, false);
-  assert.equal(data.cells?.[0]?.stepTimeout, null);
-  assert.equal(data.cells?.[0]?.stallWindow, null);
+  assert.equal(data.stepTimeout, null);
+  assert.equal(data.stallWindow, null);
   const known = { id: 'swift', name: 'Fast Model', contextTokens: 16000, imageInput: true, inputPrice: 2.5, outputPrice: 4,
     reasoning: true, efforts: ['off', 'low', 'medium', 'high', 'xhigh'] };
   const disabled = { id: 'swift', name: 'Gateway Model', reasoning: false, efforts: ['off'], imageInput: false };
@@ -75,8 +121,7 @@ test('projects the native catalog and pf settings without secrets and checks aut
   ] });
   assert.deepEqual(data.piAuthorizations, []);
   assert.doesNotMatch(JSON.stringify(data), /fixture-secret|apiKey|api_key/);
-  // The registry and the station facts the lane listing reads; the Host's and the Cell's files are read in process.
-  assert.deepEqual([...trace()].sort(), ['|GET /profiles', '|GET /profiles', '|GET /status']);
+  assert.deepEqual([...trace()].sort(), ['|GET /profiles']);
   await assert.rejects(service.read(() => { throw new Error('revoked'); }), /revoked/);
 });
 
@@ -115,24 +160,24 @@ test('projects Claude effort metadata while keeping internal catalog fields priv
   assert.doesNotMatch(JSON.stringify(data), /fixture-secret|resolvedModel/);
 });
 
-test('edits Cell step and stall timeouts with pf CAS and confirms the normalized readback', async context => {
+test('edits host step and stall timeouts with section CAS and confirms the normalized readback', async context => {
   const { service, trace, hostFile } = await setup(context);
-  const step = { kind: 'cell-timeout', id: 'default', key: 'step_timeout', value: '45m', expected: null };
+  const step = { kind: 'host-timeout', key: 'step_timeout', value: '45m', expected: null };
   for (const invalid of [{ value: '0s' }, { value: '-5m' }, { value: '45' }, { value: '1d' }, { key: 'heartbeat_every' },
     { id: 'Bad' }, { value: null }, { extra: 1 }]) {
     await assert.rejects(service.write({ ...step, ...invalid }, verify), (error: { status?: number }) => error.status === 400);
   }
   await assert.rejects(service.write({ ...step, key: 'stall_window', value: '0m' }, verify), (error: { status?: number }) => error.status === 400);
   assert.deepEqual(trace(), []);
-  assert.deepEqual(await service.write(step, verify), { kind: 'cell-timeout', id: 'default', key: 'step_timeout', value: '45m0s' });
+  assert.deepEqual(await service.write(step, verify), { kind: 'host-timeout', key: 'step_timeout', value: '45m' });
   await assert.rejects(service.write(step, verify), /已变化/);
-  const stall = { kind: 'cell-timeout', id: 'default', key: 'stall_window', value: '-1m', expected: null };
-  assert.deepEqual(await service.write(stall, verify), { kind: 'cell-timeout', id: 'default', key: 'stall_window', value: '-1m0s' });
+  const stall = { kind: 'host-timeout', key: 'stall_window', value: '-1m', expected: null };
+  assert.deepEqual(await service.write(stall, verify), { kind: 'host-timeout', key: 'stall_window', value: '-1m' });
   const read = await service.read(verify);
-  assert.equal(read.cells?.[0]?.stepTimeout, '45m0s');
-  assert.equal(read.cells?.[0]?.stallWindow, '-1m0s');
+  assert.equal(read.stepTimeout, '45m');
+  assert.equal(read.stallWindow, '-1m');
   assert.deepEqual(await service.write({ ...step, value: null, expected: '45m' }, verify),
-    { kind: 'cell-timeout', id: 'default', key: 'step_timeout', value: null });
+    { kind: 'host-timeout', key: 'step_timeout', value: null });
   assert.equal(reloads(trace()).length, 3);
   assert.match(await hostFile(), /stall_window = "-1m"/);
   assert.doesNotMatch(await hostFile(), /step_timeout/);
@@ -150,35 +195,31 @@ test('a Cell model credential source write is no settings kind', async context =
 });
 
 test('finds the host default chain and lane steps that name each Pi model, by provider or bare id, with or without an effort', async context => {
-  const { cwd, service, trace, station } = await setup(context);
-  // The host default chain and the integrate lane's full-gate chain for project docs (the workspace's .polyforge.yaml)
-  // both run pi:fixture/swift:high.
+  const { cwd, service, trace, station, configDir } = await setup(context);
   station.state({ limit: 2, tiers: { default: ['pi:fixture/swift:high'] }, workspaces: { [cwd]: ['docs'] } });
-  await writeFile(join(cwd, '.polyforge.yaml'), 'steps:\n  docs:\n    full-gate:\n      models: ["pi:fixture/swift:high"]\n');
+  await appendFile(join(configDir, 'config.toml'), 'step.collect.models = ["pi:fixture/swift:high"]\n');
   assert.deepEqual(await service.modelReferences('fixture', ['swift', 'swift:high', 'other']), new Map([
-    ['swift', ['主机默认回退链', 'Workflow integrate · 步骤 full-gate']], ['swift:high', []], ['other', []]]));
-  // One read answers for every model asked: one registry read for the listing's directory, one station facts read.
-  assert.deepEqual([...trace()].sort(), ['|GET /profiles', '|GET /status']);
+    ['swift', ['主机默认回退链', 'Workflow integrate · 步骤 collect']], ['swift:high', []], ['other', []]]));
+  assert.deepEqual([...trace()].sort(), ['|GET /status']);
   assert.deepEqual(await service.modelReferences('gateway-fixture', ['swift']), new Map([['swift', []]]));
-  station.state({ limit: 2, tiers: { default: ['claude:swift', 'pi:swift:low'], spare: ['pi:fixture/other'] } });
+  station.state({ limit: 2, tiers: { default: ['claude:swift', 'pi:swift:low'] } });
   assert.deepEqual(await service.modelReferences('polyforge-gateway', ['swift']), new Map([['swift', ['主机默认回退链']]]));
-  // An older release's other [step_tiers] row is never read (polyforge#316), so it references nothing.
   assert.deepEqual(await service.modelReferences('fixture', ['other']), new Map([['other', []]]));
   const unconfigured = createSettingsService({ pf: offlinePf(), cwd, selectPi: () => undefined });
   assert.equal(await unconfigured.modelReferences('fixture', ['swift']), undefined);
 });
 
-test('refuses a Cell timeout that keeps the same duration with its own message', async context => {
+test('refuses a host timeout that keeps the same duration with its own message', async context => {
   const { service } = await setup(context);
-  const step = { kind: 'cell-timeout', id: 'default', key: 'step_timeout', value: '45m', expected: null };
-  assert.deepEqual(await service.write(step, verify), { kind: 'cell-timeout', id: 'default', key: 'step_timeout', value: '45m0s' });
+  const step = { kind: 'host-timeout', key: 'step_timeout', value: '45m', expected: null };
+  assert.deepEqual(await service.write(step, verify), { kind: 'host-timeout', key: 'step_timeout', value: '45m' });
   for (const same of ['2700s', '0h45m', '45m0s']) {
-    await assert.rejects(service.write({ ...step, value: same, expected: '45m0s' }, verify),
+    await assert.rejects(service.write({ ...step, value: same, expected: '45m' }, verify),
       (error: { status?: number; message?: string }) => error.status === 400 && error.message === '时长未变化，无需保存。');
   }
   await assert.rejects(service.write({ ...step, value: null, expected: null }, verify), /无需保存/);
   assert.deepEqual(await service.write({ ...step, value: '1h30m', expected: '45m' }, verify),
-    { kind: 'cell-timeout', id: 'default', key: 'step_timeout', value: '1h30m0s' });
+    { kind: 'host-timeout', key: 'step_timeout', value: '1h30m' });
 });
 
 test('a read pf could not answer names pf\'s cause and what 「复制详情」 copies, beside the page\'s own sentence', async context => {
@@ -191,16 +232,16 @@ test('a read pf could not answer names pf\'s cause and what 「复制详情」 c
   assert.deepEqual(Object.keys(data.failures ?? {}), ['cells']);
   assert.equal(data.failures?.cells?.reason, 'AIHub 列表：pf 返回 DAEMON-503：fixture-daemon-diagnostic。');
   assert.match(data.failures?.cells?.detail ?? '',
-    /^AIHub 列表\n步骤：读取 AIHub 列表\n调用：进程内调用 cell list（目录 .+）\n时限：10 秒\n原因：pf 返回 DAEMON-503：fixture-daemon-diagnostic\n错误码：DAEMON-503\n信息：fixture-daemon-diagnostic$/);
+    /^AIHub 列表\n步骤：读取 AIHub 列表\n调用：进程内调用 GET \/profiles（目录 .+）\n时限：10 秒\n原因：pf 返回 DAEMON-503：fixture-daemon-diagnostic\n错误码：DAEMON-503\n信息：fixture-daemon-diagnostic$/);
   // Without a running engine every pf read says so.
   const unconfigured = await createSettingsService({ pf: offlinePf(), cwd, selectPi: () => undefined }).read(verify);
   assert.deepEqual(Object.fromEntries(Object.entries(unconfigured.failures ?? {}).map(([key, value]) => [key, value.reason])), {
-    cells: 'AIHub 列表：pf 返回 DAEMON-410：the station engine is not running。', tiers: '主机默认回退链：pf 返回 DAEMON-410：the station engine is not running。',
+    cells: 'AIHub 列表：pf 返回 DAEMON-410：the station engine is not running。',
     version: 'Polyforge 版本：pf 返回 DAEMON-410：the station engine is not running。',
   });
 });
 
-test('saves with pf CAS and projects the applied receipt, then rejects stale edits', async context => {
+test('saves with section CAS and projects the applied receipt, then rejects stale edits', async context => {
   const { service, trace } = await setup(context);
   const change = { kind: 'cell-limit', id: 'default', limit: 3, expected: 2 };
   const limited = await service.write(change, verify);
@@ -218,42 +259,45 @@ test('saves with pf CAS and projects the applied receipt, then rejects stale edi
   assert.equal(reloads(trace()).length, 3);
 });
 
-test('reads the Host capacity with its resource defaults, writes a key with pf CAS, and unsets it back to the default', async context => {
+test('reads the Host capacity with its resource defaults, writes a key with section CAS, and unsets it back to the default', async context => {
   const { service, trace, hostFile } = await setup(context);
   const resources = hostResources();
-  const defaults = { max_concurrent_jobs: defaultMaxConcurrentJobs(resources), max_concurrent_bars: defaultMaxConcurrentBars(resources),
-    bar_load_threshold: defaultBarLoadThreshold(resources) };
+  const defaults = { max_jobs: defaultMaxConcurrentJobs(resources), heavy_slots: defaultMaxConcurrentBars(resources),
+    heavy_load_threshold: defaultBarLoadThreshold(resources) };
   const read = await service.read(verify);
   assert.equal(read.canWriteCapacity, true);
   assert.deepEqual(read.capacity, { cpus: resources.cpus, memoryMiB: resources.memoryMiB, rows: [
-    { key: 'max_concurrent_jobs', value: null, default: defaults.max_concurrent_jobs },
-    { key: 'max_concurrent_bars', value: null, default: defaults.max_concurrent_bars },
-    { key: 'bar_load_threshold', value: null, default: defaults.bar_load_threshold },
+    { key: 'max_jobs', value: null, default: defaults.max_jobs },
+    { key: 'max_tasks', value: null, default: 2 },
+    { key: 'heavy_slots', value: null, default: defaults.heavy_slots },
+    { key: 'heavy_load_threshold', value: null, default: defaults.heavy_load_threshold },
   ] });
-  const jobs = await service.write({ kind: 'host-capacity', key: 'max_concurrent_jobs', value: 20, expected: null }, verify);
+  const jobs = await service.write({ kind: 'host-capacity', key: 'max_jobs', value: 20, expected: null }, verify);
   assert.ok(jobs.kind === 'host-capacity');
   assert.equal(jobs.capacity.rows[0]!.value, 20);
-  assert.match(await hostFile(), /^max_concurrent_jobs = 20$/m);
-  const gate = await service.write({ kind: 'host-capacity', key: 'bar_load_threshold', value: 40.5, expected: null }, verify);
+  assert.match(await hostFile(), /^max_jobs = 20$/m);
+  const gate = await service.write({ kind: 'host-capacity', key: 'heavy_load_threshold', value: 40.5, expected: null }, verify);
   assert.ok(gate.kind === 'host-capacity');
-  assert.deepEqual(gate.capacity.rows.map(row => row.value), [20, null, 40.5]);
-  await assert.rejects(service.write({ kind: 'host-capacity', key: 'max_concurrent_jobs', value: 8, expected: null }, verify), /已变化/);
-  const unset = await service.write({ kind: 'host-capacity', key: 'max_concurrent_jobs', value: null, expected: 20 }, verify);
+  assert.deepEqual(gate.capacity.rows.map(row => row.value), [20, null, null, 40.5]);
+  await assert.rejects(service.write({ kind: 'host-capacity', key: 'max_jobs', value: 8, expected: null }, verify), /已变化/);
+  const unset = await service.write({ kind: 'host-capacity', key: 'max_jobs', value: null, expected: 20 }, verify);
   assert.ok(unset.kind === 'host-capacity');
-  assert.deepEqual(unset.capacity.rows[0], { key: 'max_concurrent_jobs', value: null, default: defaults.max_concurrent_jobs });
-  assert.doesNotMatch(await hostFile(), /^max_concurrent_jobs = /m);
+  assert.deepEqual(unset.capacity.rows[0], { key: 'max_jobs', value: null, default: defaults.max_jobs });
+  const stored = await hostFile();
+  assert.doesNotMatch(stored.split('[hub.')[0], /^max_jobs = /m);
+  assert.match(stored.split('[hub.')[1], /^max_jobs = 2$/m);
   assert.equal(reloads(trace()).length, 3);
 });
 
 test('refuses a capacity that is not a positive integer (the load gate: a positive number), an unknown key or no change before pf runs', async context => {
   const { service, trace } = await setup(context);
   for (const input of [
-    { key: 'max_concurrent_jobs', value: 0, expected: null },
-    { key: 'max_concurrent_bars', value: 1.5, expected: null },
-    { key: 'bar_load_threshold', value: -1, expected: null },
+    { key: 'max_jobs', value: 0, expected: null },
+    { key: 'heavy_slots', value: 1.5, expected: null },
+    { key: 'heavy_load_threshold', value: -1, expected: null },
     { key: 'max_concurrent_tasks', value: 2, expected: null },
-    { key: 'max_concurrent_jobs', value: 4, expected: 4 },
-    { key: 'max_concurrent_jobs', value: '4', expected: null },
+    { key: 'max_jobs', value: 4, expected: 4 },
+    { key: 'max_jobs', value: '4', expected: null },
   ]) {
     await assert.rejects(service.write({ kind: 'host-capacity', ...input }, verify), /运行容量须为正整数|负载闸门须为正数/, JSON.stringify(input));
   }
@@ -267,8 +311,8 @@ test('a write waits for a daemon reload slower than a read\'s time limit and con
   assert.ok(tier.kind === 'tier');
   const limit = await service.write({ kind: 'cell-limit', id: 'default', limit: 3, expected: 2 }, verify);
   assert.ok(limit.kind === 'cell-limit' && limit.cell.limit === 3);
-  assert.deepEqual(await service.write({ kind: 'cell-timeout', id: 'default', key: 'step_timeout', value: '45m', expected: null }, verify),
-    { kind: 'cell-timeout', id: 'default', key: 'step_timeout', value: '45m0s' });
+  assert.deepEqual(await service.write({ kind: 'host-timeout', key: 'step_timeout', value: '45m', expected: null }, verify),
+    { kind: 'host-timeout', key: 'step_timeout', value: '45m' });
 });
 
 test('distinguishes pending reload, unknown outcome, and expired auth', async context => {
@@ -289,23 +333,22 @@ test('distinguishes pending reload, unknown outcome, and expired auth', async co
 test('lists only the host default chain, a placeholder until the file holds its row; other rows are not listed', async context => {
   const { service, station } = await setup(context);
   assert.deepEqual((await service.read(verify)).tiers, [{ id: 'default', name: 'default', candidates: ['pi:fixture/swift:high'], builtin: true }]);
-  // An older release's other rows (polyforge#316: never read) are not listed; without a default row the placeholder is.
-  station.state({ limit: 2, tiers: { strong: ['claude:sonnet'], mid: ['pi:fixture/swift'] } });
+  station.state({ limit: 2, tiers: {} });
   const read = await service.read(verify);
   assert.deepEqual(read.tiers, [{ id: 'default', name: 'default', candidates: [], builtin: true }]);
   assert.equal(read.canWriteTiers, true);
 });
 
-test('creates the default chain\'s row, unsets its last model with pf CAS, and refuses an empty chain or another row before pf runs', async context => {
+test('creates the default chain\'s row, unsets its last model with section CAS, and refuses an empty chain or another row before pf runs', async context => {
   const { service, trace, hostFile, station } = await setup(context);
-  station.state({ limit: 2, tiers: { strong: ['pi:fixture/swift:high'] } });
+  station.state({ limit: 2, tiers: {} });
   const state = async () => Object.fromEntries([...(await hostFile()).matchAll(/^(\w+) = (\[.*\])$/gm)].map(([, name, list]) => [name, JSON.parse(list!)]));
   const created = await service.write({ kind: 'tier', id: 'default', expected: null, candidates: ['pi:fixture/swift', 'claude:haiku'] }, verify);
   assert.deepEqual(created, { kind: 'tier', tier: { id: 'default', name: 'default', candidates: ['pi:fixture/swift', 'claude:haiku'] } });
   // The last model: pf unsets the row and the page shows the placeholder again.
   const cleared = await service.write({ kind: 'tier', id: 'default', expected: ['pi:fixture/swift', 'claude:haiku'], candidates: [] }, verify);
   assert.deepEqual(cleared, { kind: 'tier', tier: { id: 'default', name: 'default', candidates: [] } });
-  assert.deepEqual(await state(), { strong: ['pi:fixture/swift:high'] });
+  assert.deepEqual(await state(), {});
   assert.deepEqual((await service.read(verify)).tiers, [{ id: 'default', name: 'default', candidates: [], builtin: true }]);
   assert.equal(reloads(trace()).length, 2);
   // An empty list with no row to remove is refused, and so is an expected empty row (pf stores none) and any row but
@@ -323,7 +366,7 @@ test('creates the default chain\'s row, unsets its last model with pf CAS, and r
   // A stale unset is refused before pf writes.
   await service.write({ kind: 'tier', id: 'default', expected: null, candidates: ['claude:haiku'] }, verify);
   await assert.rejects(service.write({ kind: 'tier', id: 'default', expected: ['claude:sonnet'], candidates: [] }, verify), /已变化/);
-  assert.deepEqual(await state(), { strong: ['pi:fixture/swift:high'], default: ['claude:haiku'] });
+  assert.deepEqual(await state(), { default_models: ['claude:haiku'] });
 });
 
 // pf's ParseCandidate (internal/common/harness) takes the last `:` segment as the effort only when it is an effort word, so a
@@ -338,7 +381,7 @@ test('writes a default chain whose model IDs hold colons, as pf reads them, and 
     (error: { status?: number }) => error.status === 400);
 });
 
-test('adds a Cell via stdin and only returns the registered Cell projection', async context => {
+test('adds a Cell and only returns the registered Cell projection', async context => {
   const { configDir, service, trace } = await setup(context);
   const receipt = await service.write(newCell, verify);
   assert.equal(receipt.kind, 'cell-add');
@@ -351,12 +394,22 @@ test('adds a Cell via stdin and only returns the registered Cell projection', as
   assert.equal(receipt.cell?.executionDisabled, true);
   assert.equal(receipt.cell?.executionDisabledReason, 'no-workspace');
   // The new Cell runs on the Settings › Harness credentials: its file declares no source of its own.
-  assert.doesNotMatch(await readFile(join(configDir, 'cli-second.toml'), 'utf8'), /\[model\]/);
+  assert.doesNotMatch(await readFile(join(configDir, 'config.toml'), 'utf8'), /\[model\]/);
   const calls = [...trace()];
   assert.deepEqual(calls, ['|GET /profiles', '|POST /profiles {"profile":"second"}', '|GET /profiles']);
   assert.doesNotMatch(JSON.stringify([receipt, calls, await service.read(verify)]), /fixture-add-key|apiKey|api_key/);
   await assert.rejects(service.write(newCell, verify), /已在注册表中/);
   await assert.rejects(service.write({ ...newCell, id: 'third' }, verify), /已在注册表中/);
+});
+
+test('a first connection can create the configuration directory under a fresh home', async context => {
+  const { configDir, service, station } = await setup(context);
+  await rm(configDir, { recursive: true });
+  station.down();
+  const view = await service.read(verify);
+  assert.equal(view.canAddCells, true);
+  await assert.rejects(service.write(newCell, verify), { status: 409, message: /已写入/ });
+  assert.match(await readFile(join(configDir, 'config.toml'), 'utf8'), /hub-2.example.test/);
 });
 
 test('rejects invalid Cell inputs without invoking pf', async context => {
@@ -387,10 +440,11 @@ test('refuses before writes when the registry or shared writable configuration i
     await assert.rejects(service.write(newCell, verify), { status: 503, message: data.issues.cellAdd });
     await rm(join(cwd, flag));
   }
-  // a file of that name (here a dangling link): the station lists the Cell (invalid), so the name is taken
-  await symlink('nonexistent', join(configDir, 'cli-second.toml'));
+  const file = join(configDir, 'config.toml');
+  const before = await readFile(file);
+  await appendFile(file, '[hub.second]\nserver = "https://hub-2.example.test"\n');
   await assert.rejects(service.write(newCell, verify), /已在注册表中/);
-  await rm(join(configDir, 'cli-second.toml'));
+  await writeFile(file, before);
   await assert.rejects(service.write(newCell, () => { throw new Error('revoked'); }), /revoked/);
   assert.ok(!trace().some(line => line.startsWith('|POST /profiles')));
 });
@@ -415,7 +469,7 @@ for (const scenario of ['write-failed', 'saved-only', 'invalid-key']) {
 
 const rotate = { kind: 'cell-rotate-key', id: 'default', apiKey: 'fixture-rotated-key' };
 
-test('rotates a Cell token through stdin only and never returns it', async context => {
+test('rotates a Cell token and never returns it', async context => {
   const { cwd, service, trace } = await setup(context);
   const receipt = await service.write(rotate, verify);
   assert.deepEqual(receipt, { kind: 'cell-rotate-key', id: 'default', status: 'unchanged', detail: '' });
@@ -448,7 +502,7 @@ const move = { kind: 'cell-server', id: 'second', server: 'https://hub-new.examp
 test('moves a Cell to another address of its AIHub: checked first, switched when idle, pending while it holds work', async context => {
   const { cwd, configDir, service, trace } = await setup(context);
   await service.write(newCell, verify);
-  const file = join(configDir, 'cli-second.toml');
+  const file = join(configDir, 'config.toml');
   assert.deepEqual(await service.write(move, verify), { kind: 'cell-server', id: 'second', status: 'switched' });
   assert.deepEqual(trace().filter(line => line.startsWith('|POST')).slice(-2), [
     '|POST /profiles/second/prepare-server {"server":"https://hub-new.example.test"}', '|POST /profiles {"profile":"second"}',
@@ -466,7 +520,7 @@ test('moves a Cell to another address of its AIHub: checked first, switched when
 test('refuses a Cell address change the AIHub does not confirm, for the default Cell or with invalid input; the file keeps its address', async context => {
   const { configDir, service, trace } = await setup(context);
   await service.write(newCell, verify);
-  const file = join(configDir, 'cli-second.toml');
+  const file = join(configDir, 'config.toml');
   const before = await readFile(file, 'utf8');
   await assert.rejects(service.write({ ...move, server: 'https://other.example.test' }, verify), (error: Error & { status?: number; extra?: { code?: string } }) => {
     assert.equal(error.status, 409);
@@ -486,14 +540,14 @@ test('refuses a Cell address change the AIHub does not confirm, for the default 
 
 const removal = { kind: 'cell-remove', id: 'second' };
 
-test('removes a Cell through the cell remove op, which deletes its file and leaves it listed as removed', async context => {
+test('removes a Cell through the settings service, which deletes its section and leaves it listed as removed', async context => {
   const { configDir, service, trace } = await setup(context);
   await service.write(newCell, verify);
-  const file = join(configDir, 'cli-second.toml');
+  const file = join(configDir, 'config.toml');
   await readFile(file);
   assert.deepEqual(await service.write(removal, verify), { kind: 'cell-remove', id: 'second' });
   assert.deepEqual(trace().at(-1), '|POST /profiles {"profile":"second"}');
-  await assert.rejects(readFile(file), { code: 'ENOENT' });
+  assert.doesNotMatch(await readFile(file, 'utf8'), /fixture-add-key|hub-2/);
   assert.equal((await service.read(verify)).cells?.find(cell => cell.id === 'second')?.state, 'removed');
   // A revoked login after pf ran is still reported as such.
   await service.write({ ...newCell, id: 'third', server: 'https://hub-3.example.test' }, verify);
@@ -520,8 +574,8 @@ test('adds a just-removed Cell again under the same name; a listed Cell of that 
 test('a write whose request ends while its pf write waits for a slot writes nothing', async context => {
   const { cwd, configDir, service, trace, station } = await setup(context);
   await service.write(newCell, verify);
-  const file = join(configDir, 'cli-second.toml');
-  const host = await readFile(join(configDir, 'cli.toml'), 'utf8');
+  const file = join(configDir, 'config.toml');
+  const host = await readFile(join(configDir, 'config.toml'), 'utf8');
   const before = trace().length;
   for (const write of [removal, { kind: 'cell-limit', id: 'default', limit: 3, expected: 2 }]) {
     // Every service-wide pf slot busy for about 1 s.
@@ -536,7 +590,7 @@ test('a write whose request ends while its pf write waits for a slot writes noth
   await delay(200);
   // no Cell removed, no file written, no reload asked: only the shared reads ran
   await readFile(file);
-  assert.equal(await readFile(join(configDir, 'cli.toml'), 'utf8'), host);
+  assert.equal(await readFile(join(configDir, 'config.toml'), 'utf8'), host);
   assert.deepEqual(trace().slice(before).filter(line => !line.endsWith('GET /profiles')), []);
   assert.equal((await service.read(verify)).cells?.find(cell => cell.id === 'second')?.state, 'serving');
 });
@@ -551,7 +605,7 @@ test('projects why a Cell cannot run work items as a fixed reason code', async c
     [undefined, undefined],
   ];
   for (const [why, code] of reasons) {
-    station.row('second', { file: join(cwd, 'cli-second.toml'), state: 'serving', valid: true, workspaces: [], ...(why && { execution_disabled: why }) });
+    station.row('second', { file: join(cwd, 'config.toml'), state: 'serving', valid: true, workspaces: [], ...(why && { execution_disabled: why }) });
     const cell = (await service.read(verify)).cells?.find(row => row.id === 'second');
     assert.equal(cell?.executionDisabled, why !== undefined, why);
     assert.equal(cell?.executionDisabledReason, code, why);

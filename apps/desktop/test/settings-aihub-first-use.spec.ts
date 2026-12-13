@@ -21,7 +21,7 @@ type Trace = { method: string; pathname: string; action?: string }[];
 
 const running = { state: 'running' };
 const builtinSettingsCell = { id: 'default', name: 'default', state: 'serving', identity: 'builtin', server: 'http://localhost:8420/',
-  limit: 0, effectiveLimit: 8, stepTimeout: null, stallWindow: null, workspaces: [] };
+  limit: 0, effectiveLimit: 8, workspaces: [] };
 const owner = [{ id: 'usr_owner', name: '张三', type: 'human', admin: true }];
 
 /** A host whose built-in AIHub just started for the first time: no project, `list` its workspaces (none bound). */
@@ -131,7 +131,7 @@ test('the one-click step says which half failed: a refused create binds nothing;
 test('a remote host stays off by default: no built-in row, the placeholder default is not offered, no one-click create', async ({ page }) => {
   await open(page, {
     settings: { cells: [{ ...builtinSettingsCell, state: 'degraded', identity: 'placeholder' },
-      { id: 'public', name: 'public', state: 'serving', server: 'https://hub.example.test/', limit: 0, effectiveLimit: 8, stepTimeout: null, stallWindow: null, workspaces: [] }],
+      { id: 'public', name: 'public', state: 'serving', server: 'https://hub.example.test/', limit: 0, effectiveLimit: 8, workspaces: [] }],
     canAddCells: true, canWriteCells: true },
     aihub: { view: { supported: true, identity: 'placeholder', enabled: false, state: 'disabled' } },
     workspaces: { cells: [{ profile: 'default', state: 'degraded', configHash: 'sha-d', placeholder: true },

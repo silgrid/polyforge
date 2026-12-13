@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { HubHandler } from '../../../../conformance/doctor-station.mts';
 export { fakeStation, type HubHandler, type Seen, type Station, type StationOptions } from '../../../../conformance/doctor-station.mts';
 import { tmpdir } from 'node:os';
+import { configFile, type ProjectSettings } from '@polyforge/settings';
 import { join } from 'node:path';
 import { runPf } from '../../../../conformance/doctor-runner.mts';
 export { runPf };
@@ -91,7 +92,7 @@ export function readyQueueHub(known: Set<string>, status = 0, body = ''): HubHan
   };
 }
 
-/** A scratch machine: HOME, XDG_CONFIG_HOME/polyforge/cli.toml with the socket and one workspace per project. */
+/** Each machine has a private home and configuration directory. */
 export interface Machine {
   env: Record<string, string>;
   root: string;
@@ -100,22 +101,43 @@ export interface Machine {
   ws: Record<string, string>;
 }
 
-/** Go doctorServerConfig: a cli.toml pointing at socket with one live mapped workspace per project (extra appended verbatim). */
-export function machine(t: Temps, socket: string, projects: string[], extra = ''): Machine {
+export async function setProject(m: Machine, settings: Partial<ProjectSettings>) {
+  const f = configFile(m.cfgPath), section = { workspace: m.ws.polyforge! };
+  await f.update(section, { project: { polyforge: { hub: 'default', ...settings } } }, f.read(section));
+}
+
+export function twoHubs(socket: string, wsD: string, wsA: string) {
+  return `[host]
+socket = "${socket}"
+[hub.default]
+server = "http://d.invalid"
+api_key = "k"
+[hub.alpha]
+server = "http://a.invalid"
+api_key = "ka"
+[workspace."${wsD}"]
+name = "wsd"
+project.dproj = { hub = "default", memory_policy = { record = ["r"] } }
+[workspace."${wsA}"]
+name = "wsa"
+project.aproj = { hub = "alpha", memory_policy = { record = ["r"] } }
+`;
+}
+
+export function machine(t: Temps, socket: string, projects: string[], host = ''): Machine {
   const root = t.dir('c8-m-');
   const xdg = join(root, 'xdg');
   const home = join(root, 'home');
   mkdirSync(join(xdg, 'polyforge'), { recursive: true });
   mkdirSync(home, { recursive: true });
-  let b = `server = "http://hub.invalid"\napi_key = "k_ok"\ndaemon_socket = "${socket}"\n`;
+  let b = `[host]\nsocket = "${socket}"\n${host}\n[hub.default]\nserver = "http://hub.invalid"\napi_key = "k_ok"\n`;
   const ws: Record<string, string> = {};
   for (const p of projects) {
     ws[p] = join(root, 'ws-' + p);
     mkdirSync(ws[p], { recursive: true });
-    b += `\n[workspace."${ws[p]}"]\nprojects = ["${p}"]\n`;
+    b += `\n[workspace."${ws[p]}"]\nname = "ws-${p}"\n[workspace."${ws[p]}".project.${p}]\nhub = "default"\n`;
   }
-  b += extra;
-  const cfgPath = join(xdg, 'polyforge', 'cli.toml');
+  const cfgPath = join(xdg, 'polyforge', 'config.toml');
   writeFileSync(cfgPath, b, { mode: 0o600 });
   return { env: { XDG_CONFIG_HOME: xdg, HOME: home, POLYFORGE_DATA_DIR: join(root, 'data') }, root, cfgPath, home, ws };
 }

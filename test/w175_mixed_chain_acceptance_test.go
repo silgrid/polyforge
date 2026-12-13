@@ -63,10 +63,10 @@ func checkPiPick(t *testing.T, dir string, round float64, model, effort string) 
 	}
 }
 
-func failedClaudeHead(t *testing.T, yaml string) (*v1Daemon, string) {
+func failedClaudeHead(t *testing.T, models ...string) (*v1Daemon, string) {
 	t.Helper()
 	inst := newV1Install(t)
-	d, _ := boundaryStation(t, inst, yaml)
+	d, _ := boundaryStation(t, inst, stepModels("fix", models...))
 	wi := inst.newWI(t, "Claude candidate not found", nil, nil)
 	writePlanExtra(t, inst, wi, nil, nil, map[string]any{
 		"bad_models": []string{"claude-opus-5-5"},
@@ -90,7 +90,7 @@ func failedClaudeHead(t *testing.T, yaml string) (*v1Daemon, string) {
 }
 
 func TestMixedChainClaudeToPi(t *testing.T) {
-	d, dir := failedClaudeHead(t, "steps:\n  e2e:\n    fix: { models: [claude:claude-opus-5-5, pi:w175/pi-b] }\n")
+	d, dir := failedClaudeHead(t, "claude:claude-opus-5-5", "pi:w175/pi-b")
 	pi := checkHarnessSwitch(t, d, dir, "claude:claude-opus-5-5", "pi:w175/pi-b")
 	if pi.Requested.Model.Provider != "w175" || pi.Requested.Model.ID != "pi-b" {
 		t.Fatalf("fix pick: %+v", pi)
@@ -104,7 +104,7 @@ func TestMixedChainClaudeToPi(t *testing.T) {
 
 func TestMixedChainPiToClaude(t *testing.T) {
 	inst := newV1Install(t)
-	d, _ := boundaryStation(t, inst, "")
+	d, _ := boundaryStation(t, inst, nil)
 	// Only the first dispatch fails. The manual head still applies to review.
 	wi := inst.newWI(t, "Pi provider error", nil, nil)
 	first := map[string]any{"do": "envelope", "id": "fix", "outcome": "completed", "crash": "before", "crash_stderr": w079ProviderErr}

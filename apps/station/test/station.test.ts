@@ -26,6 +26,8 @@ import { maxUploadBytes } from '../../../packages/files/src/index.ts';
 import { versionJSON } from '../../pf/src/kernel/index.ts';
 import { settingsStation } from './settings/settings-station.ts';
 import { fakeStation } from './station-fake.ts';
+import { configFile } from '@polyforge/settings';
+import { forgetFolder, registeredFolders } from './fixtures/workspaces.ts';
 
 const password = 'fixture only';
 const origin = 'https://station.test';
@@ -111,13 +113,8 @@ async function setup(t: TestContext) {
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_STATE: state,
     PF_STATION_WORKSPACE: workspace, PF_STATION_WEB: web, PF_STATION_PF: join(root, 'absent-pf') });
   // The operator registered <workspace>/project, so sessions may also start there (the directory is made per test).
-  await register(state, [join(workspace, 'project')]);
+  config.pfCalls = await registeredFolders(state, [join(workspace, 'project')]);
   return { root, workspace, state, web, config };
-}
-
-async function register(state: string, paths: string[]) {
-  await writeFile(join(state, 'workspaces.json'), JSON.stringify({ version: 1,
-    workspaces: paths.map(path => ({ path, name: path.split('/').at(-1), addedAt: '2026-11-30T00:00:00.000Z' })) }), { mode: 0o600 });
 }
 
 async function serve(t: TestContext, config: ReturnType<typeof readConfig>, adapter: Adapter, claude = adapter) {
@@ -1486,6 +1483,11 @@ test('PiWeb exercises both harnesses without starting one on create, list, histo
   assert.deepEqual(new Set((await api.list()).sessions.map(row => row.harness)), new Set(['pi', 'claude']));
   assert.deepEqual((await api.history(p.id)).messages, []);
   assert.deepEqual(await api.status(p.id), { running: false, awaiting: false });
+  assert.deepEqual(await api.jobs(), { jobs: [], unconfigured: true });
+  const file = configFile(config.pfCalls!.configPath);
+  await file.update({ hub: 'default' }, { server: 'http://127.0.0.1:9' }, file.read({ hub: 'default' }));
+  const section = { workspace: join(workspace, 'project') };
+  await file.update(section, { project: { demo: { hub: 'default' } } }, file.read(section));
   assert.equal((await api.jobs()).jobs, null);
   const events = await watch(api, p.id);
   assert.deepEqual(agentEvent(await events.next(), p.id), { type: 'connected', running: false });
@@ -1834,7 +1836,7 @@ test('Cell creation, token rotation and removal require an operator cookie, trus
   assert.equal(result.cell.id, intent.id);
   assert.equal(result.cell.heartbeat, 'ok');
 
-  // Token rotation (polyforge#289) carries a secret as well: the same explicit Origin, and the token reaches pf on stdin only.
+  // Rotation also needs the explicit Origin; the token is never part of the response.
   const rotation = { kind: 'cell-rotate-key', id: 'default', apiKey: 'fixture-rotated-key' };
   const rotate = (headers: Record<string, string>) => raw('/api/settings/config', {
     method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(rotation),
@@ -2947,7 +2949,7 @@ test('a disabled workspace takes no new session; a deregistered workspace\'s ses
   const project = join(workspace, 'project');
   const gone = join(workspace, 'gone');
   for (const dir of [project, gone]) await mkdir(dir, { recursive: true });
-  await register(state, [project, gone]);
+  await registeredFolders(state, [project, gone]);
   const first = await serve(t, config, fakeAdapter().adapter);
   await first.api.authenticate(authorization);
   const used = await first.api.create('pi', gone);
@@ -2957,9 +2959,9 @@ test('a disabled workspace takes no new session; a deregistered workspace\'s ses
   await events.until('agent_settled');
   await first.close();
   // The owner disabled project and deregistered gone; its folder stays.
-  await writeFile(join(state, 'workspaces.json'), JSON.stringify({ version: 1,
-    workspaces: [{ path: project, name: 'project', addedAt: '2026-11-30T00:00:00.000Z', disabled: true }],
-    deleted: [{ path: gone, name: 'gone', deletedAt: '2026-12-01T00:00:00.000Z' }] }), { mode: 0o600 });
+  await forgetFolder(state, workspace, gone);
+  const file = configFile(config.pfCalls!.configPath);
+  await file.update({ workspace: project }, { disabled: true }, file.read({ workspace: project }));
   const { api, raw } = await serve(t, config, fakeAdapter().adapter);
   await api.authenticate(authorization);
   const cookie = await stationCookie(raw);

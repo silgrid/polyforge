@@ -29,10 +29,7 @@ const pf348SuggestReport = "### 1. 改动范围\n\n- src/a.ts\n\n估算：app �
 func TestSuggestLaneConfirmBindsTheSuggestion(t *testing.T) {
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
-	if err := os.WriteFile(filepath.Join(d.workspace, ".polyforge.yaml"),
-		[]byte("steps:\n  e2e:\n    task: { models: ["+w286AnalysisModel+"] }\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	setFixtureProject(t, d, taskModels(w286AnalysisModel))
 	plan, err := json.Marshal(map[string]any{"analysis_write": []string{pf348SuggestReport}, "report": "analysis written"})
 	if err != nil {
 		t.Fatal(err)

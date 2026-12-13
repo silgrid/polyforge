@@ -29,8 +29,7 @@ export const HeartbeatBackoffCap = 16;
  * of the live summary's key brings a beat forward (the file header).
  */
 export async function heartbeatLoop(core: HubCore, signal: AbortSignal): Promise<void> {
-  const base = core.heartbeatEveryMs;
-  if (base <= 0) return;
+  if (core.heartbeatEveryMs <= 0) return;
   let delay = 0; // the first heartbeat goes at once: registration must not wait one cadence
   let failStreak = 0;
   let lastBeat = Number.NEGATIVE_INFINITY;
@@ -46,12 +45,12 @@ export async function heartbeatLoop(core: HubCore, signal: AbortSignal): Promise
       await sendHeartbeat(core);
       if (failStreak > 0) core.ports.log(`daemon: heartbeat recovered after ${failStreak} failures`);
       failStreak = 0;
-      delay = base;
+      delay = core.heartbeatEveryMs;
     } catch (err) {
       if (signal.aborted) return;
       noteHeartbeat(core, '', err);
       failStreak++;
-      delay = nextHeartbeatDelay(base, failStreak);
+      delay = nextHeartbeatDelay(core.heartbeatEveryMs, failStreak);
       core.ports.log(`daemon: heartbeat failed (${failStreak} consecutive): ${errorText(err)}; retry in ${waitDuration(delay)}`);
     }
   }
