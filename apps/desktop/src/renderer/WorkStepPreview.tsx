@@ -9,7 +9,7 @@ import { dateMinute } from '@polyforge/ui/kit/browser';
 import { candidateName, candidateText, connectionName } from '@polyforge/ui/kit/state';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import { writeRefused } from '@polyforge/ui/kit/browser';
-import { useWorkstationSettings } from '@polyforge/ui/kit/state';
+import { useWorkstationSettings } from '@polyforge/ui/settings/read';
 import { StepTranscript } from './StepTranscript.tsx';
 import type { TranscriptSource } from './StepTranscript.tsx';
 import { Button, ErrorDetail } from '@polyforge/ui/kit/components';

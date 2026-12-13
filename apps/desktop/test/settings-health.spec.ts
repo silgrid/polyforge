@@ -14,7 +14,7 @@ const gb = 2 ** 30;
 const report = {
   ok: false,
   checks: [
-    { name: 'config', status: 'pass', detail: 'loaded from /x/cli.toml', cell: 'default' },
+    { name: 'config', status: 'pass', detail: 'loaded from /x/config.toml', cell: 'default' },
     { name: 'pf build', status: 'pass', detail: '0.3.0-dev.31' },
     { name: 'host prerequisites', status: 'fail', detail: 'repo ieops (/workspace/a): go — `go version` failed', cell: 'default', items: [
       { subject: repo, name: 'go', status: 'fail', detail: 'probe `go version` exited 127', hint: 'Go 1.24+' },

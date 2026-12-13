@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { ProjectSettings, Snapshot, StepSettings, Version, WorkspaceSection } from '@polyforge/settings';
 import type { Edit } from './config-editors.tsx';
 import { Field, lines, Toggle } from './field.tsx';
@@ -8,7 +9,7 @@ export function WorkspaceEditor({ snapshot, rename, setDisabled, hubs, mapProjec
   snapshot: Snapshot<WorkspaceSection | undefined>;
   rename?: (name: string, version: Version) => Promise<unknown>;
   setDisabled?: (disabled: boolean, version: Version) => Promise<unknown>;
-  hubs: { name: string; projects: string[] }[];
+  hubs?: { name: string; projects: string[] }[];
   mapProject?: (name: string, hub: string | null, version: Version) => Promise<unknown>;
   updateProject?: (name: string, ...args: Parameters<ProjectEdit>) => Promise<unknown>;
   steps?: Record<string, string[]>;
@@ -17,7 +18,7 @@ export function WorkspaceEditor({ snapshot, rename, setDisabled, hubs, mapProjec
   if (!value) return null;
   const projects = value.project ?? {};
   return <section key={cas} aria-label="工作空间配置">
-    <Field label="名称" value={value.name} save={rename && (s => rename(s.trim(), { cas }))} />
+    {hubs && <><Field label="名称" value={value.name} save={rename && (s => rename(s.trim(), { cas }))} />
     <Toggle label="停用" checked={!!value.disabled} save={setDisabled && (v => setDisabled(v, { cas }))} />
     {hubs.map(hub => <fieldset key={hub.name}><legend>{hub.name}</legend>
       {hub.projects.map(name => {
@@ -25,7 +26,7 @@ export function WorkspaceEditor({ snapshot, rename, setDisabled, hubs, mapProjec
         return <Toggle key={name} label={name} checked={bound === hub.name}
           save={mapProject && (!bound || bound === hub.name) ? on => mapProject(name, on ? hub.name : null, { cas }) : undefined} />;
       })}
-    </fieldset>)}
+    </fieldset>)}</>}
     {Object.entries(projects).map(([name, project]) => <ProjectEditor key={name} name={name}
       snapshot={{ value: project, cas }} steps={steps?.[name]}
       update={updateProject && ((patch, version) => updateProject(name, patch, version))} />)}
@@ -36,6 +37,7 @@ export function ProjectEditor({ name, snapshot, update, steps = [] }: {
   name: string; snapshot: Snapshot<ProjectSettings>; update?: ProjectEdit; steps?: string[];
 }) {
   const { value, cas } = snapshot;
+  const [added, setAdded] = useState<string[]>([]);
   const policy = value.memory_policy;
   const butler = value.butler;
   return <fieldset key={cas}><legend>{name} · {value.hub}</legend>
@@ -50,7 +52,11 @@ export function ProjectEditor({ name, snapshot, update, steps = [] }: {
       save={update && (auto_start => update({ butler: { ...butler, auto_start } }, { cas }))} />
     <Field label="管家建票规则" multiline placeholder="JSON 数组" value={butler?.file && JSON.stringify(butler.file, null, 2)}
       save={update && (s => update({ butler: { ...butler, file: s.trim() ? JSON.parse(s) : [] } }, { cas }))} />
-    {[...new Set([...steps, ...Object.keys(value.step ?? {})])].map(id => {
+    {update && <Field label="添加步骤设置" placeholder="输入步骤 ID 后按 Enter" save={async text => {
+      const id = text.trim();
+      if (id) setAdded(previous => [...previous, id]);
+    }} />}
+    {[...new Set([...steps, ...Object.keys(value.step ?? {}), ...added])].map(id => {
       const step = value.step?.[id] ?? {};
       const save = update && ((patch: Partial<StepSettings>) => {
         const next = { ...step, ...patch };

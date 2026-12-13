@@ -1,13 +1,27 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { parseHostVersion } from '@polyforge/contract';
+import type { HostConfig, HubSection, Patch, ProjectSettings, Snapshot, WorkspaceSection } from '@polyforge/settings';
 import type { SettingsCapacity, SettingsCatalogModel, SettingsCell, SettingsCellInput, SettingsHarnessChange, SettingsHarnessDefaults,
-  SettingsFailures, SettingsHarnessCatalogs, SettingsPiAuthorization, SettingsRotateResult, SettingsRotateStatus, SettingsServerStatus, SettingsSnapshot, SettingsTier,
-  SettingsViewProps } from './types.ts';
-import { connectionLost, HostError, hostJson, hostText } from '../host-login.ts';
-import { useReadAgain } from '../after-outage.ts';
-import type { Method } from '../http-outcome.ts';
+  SettingsFailures, SettingsHarnessCatalogs, SettingsPiAuthorization, SettingsRotateResult, SettingsRotateStatus, SettingsServerStatus, SettingsTier,
+  SettingsViewProps } from '../../kit/settings/types.ts';
+import { connectionLost, HostError, hostJson, hostText } from '../../kit/host-login.ts';
+import { useReadAgain } from '../../kit/after-outage.ts';
+import type { Method } from '../../kit/http-outcome.ts';
 import type { PermissionChoice, PermissionPreset } from '@polyforge/contract';
 import { object } from '@polyforge/contract';
+
+type SectionChange = { cas: string } & (
+  | { kind: 'host'; patch: Patch<HostConfig> }
+  | { kind: 'hub'; id: string; patch: Patch<Pick<HubSection, 'heartbeat_every'>> }
+  | { kind: 'project'; path: string; name: string; patch: Patch<Omit<ProjectSettings, 'hub'>> });
+type SettingsSnapshot = Pick<SettingsViewProps, 'cells' | 'canAddCells' | 'tiers' | 'capacity' | 'stepTimeout' | 'stallWindow' |
+  'harnessDefaults' | 'harnessCatalogs' | 'piAuthorizations' | 'failures' | 'issues' | 'bundleVersion'> & {
+  version?: string;
+  config?: { host: Snapshot<HostConfig>; hub: Record<string, Snapshot<HubSection>>; workspace: Record<string, Snapshot<WorkspaceSection>> };
+  canWriteTiers?: boolean;
+  canWriteCapacity?: boolean;
+  canWriteCells?: boolean;
+};
 
 /**
  * A refusal is a HostError; its body's `source` is 'pf' when the workstation passes a pf refusal on as is. A refusal worded
@@ -65,7 +79,7 @@ function readPiAuthorizations(value: unknown): SettingsPiAuthorization[] | undef
   });
 }
 
-const capacityKeys = new Set<unknown>(['max_concurrent_jobs', 'max_concurrent_bars', 'bar_load_threshold']);
+const capacityKeys = new Set<unknown>(['max_jobs', 'max_tasks', 'heavy_slots', 'heavy_load_threshold']);
 const positive = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
 
 /** The Host capacity as the page shows it; undefined when the host sent none or an unreadable one (the section says so). */
@@ -156,7 +170,7 @@ function rotateFailure(error: unknown, apiKey: string) {
   return new Error(text || hostText.failed(error.status));
 }
 
-/** pf cell rotate-key verifies the key against the Cell's Hub before writing it (polyforge#289). */
+
 async function rotateCellKey({ id, apiKey }: { id: string; apiKey: string }): Promise<SettingsRotateResult> {
   let result: Record<string, unknown>;
   try {
@@ -173,7 +187,7 @@ async function rotateCellKey({ id, apiKey }: { id: string; apiKey: string }): Pr
 
 const serverStatuses = new Set<unknown>(['switched', 'pending', 'unchanged', 'saved'] satisfies SettingsServerStatus[]);
 
-/** pf cell set-server: the host checks the new address before pf writes it; its refusal reads as pf's detail. */
+
 async function setCellServer({ id, server }: { id: string; server: string }): Promise<{ status: SettingsServerStatus }> {
   let result: Record<string, unknown>;
   try {
@@ -189,7 +203,7 @@ async function setCellServer({ id, server }: { id: string; server: string }): Pr
   return { status: result.status as SettingsServerStatus };
 }
 
-/** pf cell remove: the workstation refuses the default Cell itself; pf refuses a Cell that still holds work. */
+
 async function removeCell({ id }: { id: string }): Promise<void> {
   let result: Record<string, unknown>;
   try {
@@ -336,7 +350,19 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
   const { current: load, loading, refresh, wrote } = useScopedRead(scope, active, readSettings, settingsFailure);
   const current = load && { snapshot: load.data, error: load.failure?.message, status: load.failure?.status };
   const error = loading ? undefined : current?.error;
-  const update = (project: (snapshot: SettingsSnapshot) => SettingsSnapshot) => wrote(project);
+  const update = (project: (snapshot: SettingsSnapshot) => SettingsSnapshot) => {
+    wrote(project);
+    if (current?.snapshot?.config) refresh();
+  };
+  const editSection = active && !loading && !error && current?.snapshot?.config ? async (input: SectionChange) => {
+    try {
+      const result = await request('/api/settings/config', undefined, 'POST', input);
+      if (result.kind !== input.kind) throw new Error('无法确认配置的写入结果。');
+      wrote();
+    } finally {
+      refresh();
+    }
+  } : undefined;
   const onSaveTier: SettingsViewProps['onSaveTier'] = current?.snapshot?.canWriteTiers ? async input => {
     const result = await request('/api/settings/config', undefined, 'POST', { kind: 'tier', ...input });
     const tier = result.tier as SettingsTier | undefined;
@@ -359,18 +385,17 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
     const result = await request('/api/settings/config', undefined, 'POST', { kind: 'cell-limit', ...input });
     const cell = result.cell as SettingsCell | undefined;
     if (result.kind !== 'cell-limit' || cell?.id !== input.id || cell.limit !== input.limit) throw new Error('无法确认 AIHub 写入结果。');
-    // The limit receipt carries no timeouts; keep the ones already read.
     update(snapshot => ({ ...snapshot, cells: snapshot.cells?.map(row => row.id === cell.id ? { ...row, ...cell } : row) }));
   } : undefined;
-  const onSetCellTimeout: SettingsViewProps['onSetCellTimeout'] = current?.snapshot?.canWriteCells ? async input => {
-    const result = await request('/api/settings/config', undefined, 'POST', { kind: 'cell-timeout', ...input });
+  const onSetHostTimeout: SettingsViewProps['onSetHostTimeout'] = current?.snapshot?.canWriteCapacity ? async input => {
+    const result = await request('/api/settings/config', undefined, 'POST', { kind: 'host-timeout', ...input });
     const field = input.key === 'step_timeout' ? 'stepTimeout' : 'stallWindow';
     const value = result.value;
-    if (result.kind !== 'cell-timeout' || result.id !== input.id || result.key !== input.key ||
+    if (result.kind !== 'host-timeout' || result.key !== input.key ||
         (value !== null && typeof value !== 'string') || (value === null) !== (input.value === null)) {
-      throw new Error('无法确认 AIHub 超时设置写入结果。');
+      throw new Error('无法确认主机超时设置写入结果。');
     }
-    update(snapshot => ({ ...snapshot, cells: snapshot.cells?.map(row => row.id === input.id ? { ...row, [field]: value } : row) }));
+    update(snapshot => ({ ...snapshot, [field]: value }));
   } : undefined;
   const onAddCell: SettingsViewProps['onAddCell'] = active && !loading && !error && current?.snapshot?.canAddCells === true ? async input => {
     const cell = await addCell(input);
@@ -401,7 +426,8 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
     onSetHostCapacity,
     onAddCell,
     onSetCellLimit,
-    onSetCellTimeout,
+    onSetHostTimeout,
+    editSection,
     onRotateCellKey,
     onSetCellServer,
     onRemoveCell,

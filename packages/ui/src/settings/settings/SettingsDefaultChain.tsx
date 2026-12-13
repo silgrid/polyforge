@@ -11,7 +11,7 @@ import type { SettingsHarnessCatalogs, SettingsViewProps } from '../../kit/setti
 import { Button, Empty, failureDetail, Help, LearnMore, Section, useSettingsAction } from '../../kit/settings/ui.tsx';
 
 /*
- * Harness › 默认值 › 主机默认回退链 (polyforge#316): the host's `[step_tiers]` `default` row, the models a step tries in
+ * Harness › 默认值 › 主机默认回退链: host.default_models, the models a step tries in
  * order when neither its lane nor the workspace names its own. The capability tier is gone: the host lists and writes
  * this one row (settings-service.ts), and the page edits its ordered candidates in place.
  */
@@ -142,7 +142,7 @@ export function DefaultChainSection({ props, onOpenConnections }: { props: Setti
     {!editable && candidates && <Help>只读：{workstation?.connected ? '此主机不支持在这里修改主机默认回退链。' : '未连接主机。'}</Help>}
     <LearnMore summary="回退链怎么用">
       <p>步骤从首选模型开始，遇可回退故障时换下一个；Pi 模型须在此主机的模型连接里，没有的会被跳过。</p>
-      <p>在主机上也可用 <code>pf config set step_tiers.default … --host</code> 修改。</p>
+      <p>删除最后一个模型即可清空主机默认回退链。</p>
     </LearnMore>
     {removal && removing !== undefined && <ConfirmDialog danger busy={removal.busy} confirmLabel="删除" title="从主机默认回退链删除模型？"
       message={<>

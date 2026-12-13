@@ -1,3 +1,4 @@
+import { ConfigProvider } from './ConfigSections.tsx';
 import { clientApp } from '../client-workstations.ts';
 import { call } from '@polyforge/ui/kit/browser';
 import { SettingsView } from '../SettingsView.tsx';
@@ -10,7 +11,9 @@ export function SettingsPageView({ state, debugPanel }: { state: ReturnType<type
     loadWorkspaces, workspaceState, workspaceIndex, all, station, localStation, settingsScope,
     workstationSettings, sessionDefaults, managedConnections, usersAccess, connections,
     canCreate, openWorkspaceAdd, setTheme, signOut, refresh, newSession } = state;
-  return <SettingsView {...workstationSettings} open={Boolean(settings)} harnessSetup={harnessSetup}
+  const { onRefreshSettings } = workstationSettings;
+  return <ConfigProvider settings={workstationSettings} index={workspaceIndex} reload={() => connection && void loadWorkspaces(connection.key, true)}>
+    <SettingsView {...workstationSettings} open={Boolean(settings)} harnessSetup={harnessSetup}
       onAddCell={connection && workstationSettings.onAddCell && (async input => {
         await workstationSettings.onAddCell?.(input);
         void loadWorkspaces(connection.key, true);
@@ -76,13 +79,14 @@ export function SettingsPageView({ state, debugPanel }: { state: ReturnType<type
         ...(patch.recentDays !== undefined && { sessionRecentDays: patch.recentDays }),
       })}
       workspaces={workspaceIndex} workspacesRead={workspaceState && { loading: workspaceState.loading, error: workspaceState.error }}
-      onRefreshWorkspaces={connection ? () => void loadWorkspaces(connection.key) : undefined}
+      onRefreshWorkspaces={connection ? () => { onRefreshSettings?.(); void loadWorkspaces(connection.key); } : undefined}
       onAddWorkspace={connection ? () => openWorkspaceAdd(undefined, true) : undefined}
       onChooseWorkspacePath={connection ? path => openWorkspaceAdd(path, true) : undefined}
       usersAccess={usersAccess}
       onLoadProjects={connection ? profile => call(transport, 'workspaceProjects', { key: connection.key, profile }) : undefined}
       onBindWorkspace={connection ? async input => {
         const result = await call(transport, 'bindWorkspace', { key: connection.key, ...input });
+        onRefreshSettings?.();
         if (result.kind === 'saved') {
           void loadWorkspaces(connection.key, true);
           setJobsRevision(value => value + 1);
@@ -91,17 +95,20 @@ export function SettingsPageView({ state, debugPanel }: { state: ReturnType<type
       } : undefined}
       onInitWorkspace={connection ? async (path, profile) => {
         const result = await call(transport, 'initWorkspace', { key: connection.key, path, profile });
+        onRefreshSettings?.();
         if (result.ok) void loadWorkspaces(connection.key, true);
         return result;
       } : undefined}
       onRenameWorkspace={connection ? async (path, name) => {
         const index = await call(transport, 'renameWorkspace', { key: connection.key, path, name });
+        onRefreshSettings?.();
         ++workspaceRequest.current;
         setWorkspaceRead({ key: connection.key, index, loading: false });
         takeWorkspaces(connection.key, index, true);
       } : undefined}
       onSetWorkspaceDisabled={connection ? async (path, disabled) => {
         const index = await call(transport, 'setWorkspaceDisabled', { key: connection.key, path, disabled });
+        onRefreshSettings?.();
         ++workspaceRequest.current;
         setWorkspaceRead({ key: connection.key, index, loading: false });
         takeWorkspaces(connection.key, index, true);
@@ -109,5 +116,6 @@ export function SettingsPageView({ state, debugPanel }: { state: ReturnType<type
       onDeregisterWorkspace={connection ? async path => {
         try { return await call(transport, 'deregisterWorkspace', { key: connection.key, path }); }
         finally { if (currentConnectionKey.current === connection.key) void refresh(connection.key, true); }
-      } : undefined} />;
+      } : undefined} />
+  </ConfigProvider>;
 }

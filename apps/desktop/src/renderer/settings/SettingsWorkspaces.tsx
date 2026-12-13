@@ -1,6 +1,5 @@
 // 设置 › 工作空间, edited in place: each registered workspace's name, whether it is enabled, its projects per writable
-// Cell (pf's [workspace."<path>"] section, written by the workstation through pf config set; a tick saves), running pf
-// init there again (维护), and deregistering it (注销); the disabled workspaces (停用) listed apart; and the pf mappings
+// connection, maintenance, and deregistration; the disabled workspaces (停用) listed apart; and the mappings
 // whose directory the workstation has not registered. 「＋ 添加工作空间」 at the list's end opens the sidebar's dialog
 // over 设置. A workspace reads as its host path.
 import { useEffect, useRef, useState } from 'react';
@@ -149,12 +148,11 @@ export function WorkspaceDetail({ props, path, navigate, onDeleted, section }: {
           onChange={onSetWorkspaceDisabled && (on => onSetWorkspaceDisabled(workspace.path, !on))} />
       </div>
       {workspace.disabled && <p className="pf-settings-note" role="note">
-        {`停用不会停止自动认领${mapped.length ? `（${mapped.join('、')}）` : ''}；要停止，请解除「项目绑定」里的项目绑定。`}</p>}
+        {`停用后保留项目绑定${mapped.length ? `（${mapped.join('、')}）` : ''}，不再用于新会话或认领。`}</p>}
     </Section>
     </div>
     <div role="tabpanel" hidden={tab !== 'bindings'}>
     <Section id="bindings" title="项目绑定" scope="host">
-      <WorkspaceSection path={workspace.path} />
       {index.unavailable && <ErrorDetail className="pf-settings-error" detail={index.unavailable}>无法读取 AIHub 配置，项目暂不可编辑。</ErrorDetail>}
       {cells.length ? <>
         <Help>勾选即保存；一个项目在同一 AIHub 只能绑一个工作空间。</Help>
@@ -164,12 +162,13 @@ export function WorkspaceDetail({ props, path, navigate, onDeleted, section }: {
         <Empty>暂无可用的 AIHub。</Empty>
         <Button size="small" onClick={() => navigate('cells')}>去添加 AIHub ›</Button>
       </>}
+      <WorkspaceSection path={workspace.path} />
     </Section>
     </div>
     <div role="tabpanel" hidden={tab !== 'upkeep'}>
     <Maintenance props={props} workspace={workspace} />
     {props.onDeregisterWorkspace && <Section title="注销">
-      <Row label="注销工作空间" help="仅移除登记，保留目录、文件、capsule 和 pf 映射；会话留作只读历史。">
+      <Row label="注销工作空间" help="移除登记和项目配置，保留目录、文件、capsule；会话留作只读历史。">
         <Button size="small" onClick={() => setRemoving(true)}>注销工作空间</Button>
       </Row>
     </Section>}
@@ -180,7 +179,7 @@ export function WorkspaceDetail({ props, path, navigate, onDeleted, section }: {
 }
 
 /**
- * 维护 (Q6: once the sidebar's 「重新初始化」): pf init runs again once per AIHub the workspace maps (none: once without
+ * Maintenance runs once per AIHub the workspace maps (none: once without
  * one), rebuilding the workspace's notes and adding a mapped project's memory policy. The button stays off until every
  * run answered; each failed run offers its own retry.
  */
@@ -251,7 +250,7 @@ function CellBinding({ props, index, workspace, cell, builtin, readOnly }: {
   const releasing = useSettingsAction();
   const creating = useSettingsAction();
   const [created, setCreated] = useState<string>();
-  // The Cell file's hash for the next write: the index's, or the one the last save left (the index reloads after it).
+  // The binding version comes from the index or the latest successful write.
   const hash = useRef(cell.configHash);
   const seen = useRef(cell.configHash);
   if (seen.current !== cell.configHash) { seen.current = cell.configHash; hash.current = cell.configHash; }
@@ -431,7 +430,7 @@ function DeregisterWorkspace({ workspace, deregister, onClose, onRemoved }: {
     <Button kind="primary" type="submit" disabled={action.pending}>{action.pending ? '正在注销…' : '注销'}</Button>
   </>}>
     <p>注销工作空间 <strong>{workspace.name}</strong>（<code>{workspace.path}</code>）？</p>
-    <p>仅移除登记，不删除目录、文件或 capsule，也不解除 pf 映射或更改记忆策略。会话保留为只读历史；pf 不会因此停止接活。</p>
+    <p>移除登记、项目映射及其设置（包括记忆策略），不删除目录、文件或 capsule。会话保留为只读历史。</p>
     {action.error && <p className="pf-settings-error" role="alert" style={{ whiteSpace: 'pre-line' }}>{action.error}</p>}
   </Dialog>;
 }

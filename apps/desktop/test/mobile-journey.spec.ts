@@ -125,7 +125,7 @@ async function settingsLevel(page: Page, title: string, path?: string) {
 async function journey(page: Page, shell: Shell) {
   const origin = new URL(test.info().project.use.baseURL!).origin;
   const cell = { id: 'default', name: 'default', state: 'serving', server: 'https://default.example.test/', limit: 0, effectiveLimit: 8,
-    stepTimeout: null, stallWindow: null, workspaces: [] };
+    workspaces: [] };
   expect((await page.request.post('/__fixture/reset', { data: {
     jobMode: 'ack', clientState: { uiFontSizeHighDpi: '12' }, sessions: tabSessions([longTitles[0]]),
     settings: { cells: [cell], canAddCells: true, canWriteCells: true },

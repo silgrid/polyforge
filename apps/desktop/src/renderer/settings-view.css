@@ -40,6 +40,11 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings :where(select) { min-height: calc(28px * var(--pf-ui-scale, 1)); }
 .pf-settings .pf-settings-content select { background-color: var(--sub); box-shadow: 0 0 2px rgb(0 0 0 / .12); }
 .pf-settings :where(button, input, select):disabled { cursor: not-allowed; opacity: .62; }
+.pf-settings .pf-inline-field { padding-block: 6px; }
+.pf-settings .pf-inline-field label { display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: center; }
+.pf-settings .pf-inline-field :is(input, textarea) { min-width: 0; width: 100%; box-sizing: border-box; }
+.pf-settings .pf-inline-field textarea { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); resize: vertical; }
+.pf-settings fieldset:has(.pf-inline-field) { min-width: 0; margin-block: 8px; border: 1px solid var(--line); }
 .pf-settings :is(h2, h3)[tabindex='-1']:focus { outline: none; }
 .pf-settings [hidden] { display: none; }
 .pf-settings code, .pf-settings pre { font-family: var(--pf-font-mono); }

@@ -27,7 +27,7 @@ function RetryButton({ retry }: { retry: () => Promise<void> }) {
   }}>{pending ? '正在重试…' : '重试初始化'}</Button>;
 }
 
-/** One line per pf init (per Cell of `cells`); a failure folds pf's text under 「详情」 and, with onRetry, offers a retry. */
+/** A failure stays local to its AIHub so only that initialization needs a retry. */
 export function InitResults({ results, cells, onRetry }: {
   results: readonly InitResult[]; cells: readonly CellRef[] | undefined; onRetry?: (index: number) => Promise<void>;
 }) {

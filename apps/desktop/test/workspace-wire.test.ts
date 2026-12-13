@@ -16,7 +16,7 @@ const index = {
     { path: '/workspace/old', name: 'old', bindings: [], disabled: true as const }],
   unregistered: [{ path: '/workspace/legacy', profile: 'team', projects: ['docs'] }],
   cells: [{ profile: 'default', state: 'serving', configHash: 'a'.repeat(64) }, { profile: 'team', state: 'invalid', configHash: null },
-    // The workstation could not read this Cell's pf config.
+    // An unreadable connection cannot supply a version for a binding write.
     { profile: 'locked', state: 'serving', configHash: null, unreadable: true as const }],
 };
 
@@ -41,8 +41,8 @@ test('the workspace index is taken whole or refused', () => {
 test('init results keep pf\'s own failure text', () => {
   assert.deepEqual(initResult({ ok: true, profile: null, notesFile: '/workspace/x/AGENTS.md', memoryPolicy: 'unmapped' }),
     { ok: true, profile: null, notesFile: '/workspace/x/AGENTS.md', memoryPolicy: 'unmapped' });
-  assert.deepEqual(initResult({ ok: false, profile: 'default', error: 'pf: init: permission denied' }),
-    { ok: false, profile: 'default', error: 'pf: init: permission denied' });
+  assert.deepEqual(initResult({ ok: false, profile: 'default', error: 'layout: permission denied' }),
+    { ok: false, profile: 'default', error: 'layout: permission denied' });
   assert.throws(() => initResult({ ok: true, profile: 'default', notesFile: 'AGENTS.md', memoryPolicy: 'other' }));
 });
 

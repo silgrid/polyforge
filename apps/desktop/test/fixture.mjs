@@ -31,11 +31,11 @@ function fixtureWorkspaces(options = {}) {
     directories: new Set(options.directories ?? ['/fixture/alpha', '/fixture/beta', '/fixture/beta/inner']),
     // Project candidates per Cell; `{ reason }` answers candidates: null.
     candidates: options.candidates ?? { default: [{ name: 'polyforge', description: '主仓库' }, { name: 'sandbox' }] },
-    // Projects that pass `pf projects get`.
+    // Projects the Hub can resolve.
     known: new Set(options.known ?? ['polyforge', 'sandbox', 'docs']),
-    // The next N pf init runs fail with this text.
+    // The next N workspace initializations fail with this text.
     initFailures: options.initFailures ?? 0,
-    initError: options.initError ?? 'pf: init: open /fixture/x/AGENTS.md: permission denied',
+    initError: options.initError ?? 'open /fixture/x/AGENTS.md: permission denied',
     // Deleted workspaces `{ path, name }`: their sessions are read-only history (workspaces.ts deletedAt).
     deleted: structuredClone(options.deleted ?? []),
     // Why a workspace cannot be deregistered now, by path (a running session, an open terminal).
@@ -246,8 +246,7 @@ function createProjectsHub(options = {}, aihub, created) {
   }
 
   /**
-   * 设置 › AIHub › 用户 (packages/hub/src/users.ts): who each Cell's key is (`pf whoami`), an admin's list of the
-   * AIHub's users (`pf users list`), a new user (`pf users create`) and a key issued to one (`pf api-keys create`).
+   * 设置 › AIHub › 用户: each connection's identity and the admin's users and key operations.
    * The users are this hub's, shared by every Cell; a key is counted on its user and its plaintext answered once.
    */
   let keySerial = 0;
@@ -677,7 +676,6 @@ export function createFixture({ tls, assets } = {}) {
       const blockers = spaces.deleteBlockers[path] ?? [];
       if (blockers.length) return json(response, { error: blockers.join('\n'), blockers }, 409);
       spaces.list = spaces.list.filter(item => item !== workspace);
-      spaces.unregistered.push(...workspace.bindings.map(binding => ({ path, ...binding })));
       spaces.deleted.push({ path, name: workspace.name });
       const sessions = [...rows.values()].filter(row => insideOf(row.cwd, path)).length;
       return json(response, { deregistered: true, sessions });

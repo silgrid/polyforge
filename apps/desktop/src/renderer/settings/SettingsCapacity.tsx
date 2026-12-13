@@ -5,9 +5,10 @@ import type { SettingsCapacityKey, SettingsViewProps } from '@polyforge/ui/kit/s
 import { Help, ReadState, Row, Section } from '@polyforge/ui/kit/components';
 
 const fields: Record<SettingsCapacityKey, { label: string; hint: string; integer: boolean }> = {
-  max_concurrent_jobs: { label: '同时运行的工单', hint: '整台主机同时运行的工单数上限。', integer: true },
-  max_concurrent_bars: { label: '同时运行的重任务', hint: '全量测试、浏览器测试、镜像构建这类重任务同时运行的个数。', integer: true },
-  bar_load_threshold: { label: '重任务负载闸门', hint: '负载（1 分钟平均）达到这个值时，新的重任务排队，已在运行的不受影响。', integer: false },
+  max_tasks: { label: '同时运行的任务', hint: '整台主机同时运行的任务数上限。', integer: true },
+  max_jobs: { label: '同时运行的工单', hint: '整台主机同时运行的工单数上限。', integer: true },
+  heavy_slots: { label: '同时运行的重任务', hint: '全量测试、浏览器测试、镜像构建这类重任务同时运行的个数。', integer: true },
+  heavy_load_threshold: { label: '重任务负载闸门', hint: '负载（1 分钟平均）达到这个值时，新的重任务排队，已在运行的不受影响。', integer: false },
 };
 
 /**
@@ -17,7 +18,6 @@ const fields: Record<SettingsCapacityKey, { label: string; hint: string; integer
 export function HostCapacity({ props }: { props: SettingsViewProps }) {
   const { capacity, onSetHostCapacity } = props;
   return <Section title="运行容量" scope="host" id="capacity">
-    <HostSection />
     {!capacity ? props.settingsLoading ? <ReadState loading what="运行容量" />
       : <Help>{props.issues?.capacity ?? '主机未报告运行容量。'}</Help> : <>
       <Row label="默认值依据">{`本机 ${capacity.cpus} 核、${memoryText(capacity.memoryMiB)}`}</Row>
@@ -34,6 +34,7 @@ export function HostCapacity({ props }: { props: SettingsViewProps }) {
       })}
       {!onSetHostCapacity && <Help>当前无法修改运行容量。</Help>}
     </>}
+    <HostSection />
   </Section>;
 }
 

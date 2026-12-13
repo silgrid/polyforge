@@ -41,7 +41,7 @@ type Trace = { method: string; pathname: string; action?: string }[];
 /** The host's AIHub list (GET /api/settings) as the same profiles the projects read names: the fixture's own by default. */
 const settingsCells = (cells: { profile: string; server?: string }[] = [{ profile: 'default', server: 'https://hub.example.test' }]) => ({
   cells: cells.map(({ profile, server }) => ({ id: profile, name: profile, state: 'serving', server: server ?? `https://${profile}.example.test/`,
-    limit: 0, effectiveLimit: 8, stepTimeout: null, stallWindow: null, workspaces: [] })), canAddCells: true, canWriteCells: true });
+    limit: 0, effectiveLimit: 8, workspaces: [] })), canAddCells: true, canWriteCells: true });
 
 type ProjectsHub = { profile: string; server?: string } & Record<string, unknown>;
 
@@ -483,7 +483,7 @@ test('a project has no 工作流 section: lanes are installed on each host, on t
 // S13: an AIHub that refused the host's key offers 「更换密钥 ›」, straight to that AIHub's key field on 连接.
 test('a refused key offers 「更换密钥 ›」, which opens that AIHub\'s 详情 with the caret in its key', async ({ page }) => {
   const hub = (id: string) => ({ id, name: id, state: 'serving', server: `https://${id}.example.test/`, limit: 0, effectiveLimit: 8,
-    stepTimeout: null, stallWindow: null, workspaces: [] });
+    workspaces: [] });
   expect((await page.request.post('/__fixture/reset', { data: { settings: { cells: [hub('alpha'), hub('team')], canAddCells: true,
     canWriteCells: true } } })).ok()).toBe(true);
   await page.route('**/api/settings/projects', route => route.request().method() !== 'GET' ? route.fallback() : route.fulfill({ json: { cells: [

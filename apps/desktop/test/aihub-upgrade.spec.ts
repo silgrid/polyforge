@@ -19,7 +19,7 @@ const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:aihubServerKey0
 const checked = { ok: true, arch: 'amd64', containers: [{ name: 'aihub', version: 'v0.3.0-dev.31' }], latest: { version: '0.3.0-rc.1' } };
 
 const settingsCells = (cells: { profile: string; server: string }[]) => ({ cells: cells.map(({ profile, server }) => ({ id: profile,
-  name: profile, state: 'serving', server, limit: 0, effectiveLimit: 8, stepTimeout: null, stallWindow: null, workspaces: [] })) });
+  name: profile, state: 'serving', server, limit: 0, effectiveLimit: 8, workspaces: [] })) });
 const section = (page: Page) => settings(page).getByRole('region', { name: '版本与升级', exact: true });
 const dialog = (page: Page, name: string | RegExp) => page.getByRole('dialog', { name });
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { __fakeCalls: Call[] }).__fakeCalls);

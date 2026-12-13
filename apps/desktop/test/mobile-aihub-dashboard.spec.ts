@@ -21,7 +21,7 @@ const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exac
 const more = (page: Page) => dash(page).locator('summary[aria-label="更多"]');
 const cards = (page: Page) => dash(page).getByRole('list', { name: '执行列表' }).getByRole('listitem');
 const settingsCell = (id: string) => ({ id, name: id, state: 'serving', server: `https://${id}.example.test/`, limit: 0, effectiveLimit: 8,
-  stepTimeout: null, stallWindow: null, workspaces: [] });
+  workspaces: [] });
 const reset = { settings: { cells: [settingsCell('default')], canAddCells: true, canWriteCells: true },
   workspaces: { cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }] } };
 /** One press of the app's back button; true when the page handled it. */

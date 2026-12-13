@@ -18,7 +18,7 @@ const writer = { profile: 'default', state: 'serving', server: 'https://other.ex
 
 /** The AIHub list's Cells (GET /api/settings) as the host reads the same profiles. */
 const settingsCells = (cells: { profile: string; server: string }[]) => ({ cells: cells.map(({ profile, server }) => ({ id: profile,
-  name: profile, state: 'serving', server, limit: 0, effectiveLimit: 8, stepTimeout: null, stallWindow: null, workspaces: [] })) });
+  name: profile, state: 'serving', server, limit: 0, effectiveLimit: 8, workspaces: [] })) });
 
 async function signIn(page: Page, cells: { profile: string; server: string }[]) {
   expect((await page.request.post('/__fixture/reset', { data: { settings: settingsCells(cells), projects: { cells } } })).ok()).toBe(true);
