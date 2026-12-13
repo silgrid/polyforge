@@ -180,7 +180,7 @@ export const executionRoutes = [
   route(socket.getJobsWatch, async ({ c, req, query }) => {
     const ref = req.params.wi;
     const wi = ref.includes('#') ? (await c.client.getWorkItem(ref)).id : ref;
-    if (!c.guard.list().some(run => run.wi === wi)) return { work_item: wi, known: false, events: [], last_seq: 0 };
+    if (!c.guard.list().some(run => run.wi === wi)) return c.released(wi, Number(query.get('after')));
     return snapshot(c.guard, wi, Number(query.get('after')));
   }),
   ticket(socket.getJobsArtifact, async ({ c, query }, wi) => {
