@@ -178,6 +178,46 @@ test('bad mappings name the file and offending project or path without exposing 
   }
 });
 
+test('policy diagnostics locate the exact key after multiline arrays without quoting input values', t => {
+  const { file, path } = fixture(t);
+  const project = mapping.slice(0, mapping.indexOf('memory_policy'));
+  const prefix = hubText + project;
+  for (const [before, bad] of [
+    ['[workspace."/demo.with dots".project."lib.ts".memory_policy]\nrecord = [\n  "unexpected",\n]\n', 'unexpected = "private"'],
+    ['# unexpected = "comment"\n', 'memory_policy.unexpected = "private"'],
+    ['\n', 'memory_policy = { record = [], "unexpected" = "private" }'],
+  ]) {
+    const start = prefix + before;
+    writeFileSync(path, (start + bad).replaceAll('\n', '\r\n'));
+    assert.throws(() => file.read(), (error: Error) => {
+      assert.match(error.message, /lib\.ts\.memory_policy\.unexpected/);
+      assert.match(error.message, /record.*skip/);
+      assert.equal(error.message.match(/line (\d+)/)?.[1], String(start.split('\n').length));
+      assert.ok(error.message.includes(path));
+      assert.doesNotMatch(error.message, /private|dummy#token/);
+      return true;
+    });
+  }
+});
+
+test('validation identifies the failing list element or scalar without disclosing its value', t => {
+  const { file, path } = fixture(t);
+  writeFileSync(path, '[host]\ndefault_models = [\n "pi:demo",\n "private"\n]');
+  assert.throws(() => file.read(), (error: Error) => {
+    assert.match(error.message, /host\.default_models\[1\]/);
+    assert.match(error.message, /line 4\b/);
+    assert.doesNotMatch(error.message, /private/);
+    return true;
+  });
+  writeFileSync(path, '[hub.demo]\nserver = "https://demo.invalid"\napi_key = 123456');
+  assert.throws(() => file.runtime(), (error: Error) => {
+    assert.match(error.message, /hub\.demo\.api_key/);
+    assert.match(error.message, /line 3\b/);
+    assert.doesNotMatch(error.message, /123456/);
+    return true;
+  });
+});
+
 test('a project policy declares at least one unique list and cannot overwrite other projects on refusal', async t => {
   const { file, text } = fixture(t, hubText + mapping);
   const before = text();
