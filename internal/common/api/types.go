@@ -107,10 +107,7 @@ type WaitingBlocker struct {
 	Via    string `json:"via,omitempty"`
 }
 
-// ContentFacts says what a work item's content carries for the checks
-// `pf submit`, the auto-pull wave and `pf queue` share
-// (workflow.ContentFactsOf): an acceptance criterion, an analysis section
-// with text, and that section's unconfirmed auto-analysis marker.
+// ContentFacts lets queue readers check acceptance and analysis without the full body.
 type ContentFacts struct {
 	Acceptance          bool `json:"acceptance"`
 	Analysis            bool `json:"analysis"`

@@ -1,6 +1,6 @@
 package core
 
-// carries: deploy/sql/v0.3.2/upgrade.sql, deploy/sql/v0.3.2/probe.sql, deploy/sql/v0.3.2/rollback.sql, internal/aihub/core/store.go, internal/common/workflow/analysis.go
+// carries: deploy/sql/v0.3.2/upgrade.sql, deploy/sql/v0.3.2/probe.sql, deploy/sql/v0.3.2/rollback.sql, internal/aihub/core/store.go, internal/common/api/contentfacts.go
 
 // upgrade_v032_test.go — the deploy/sql/v0.3.2 window SQL (the work-item
 // main states) on a populated v0.3.1-shaped database: every old status,
@@ -19,7 +19,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/silgrid/polyforge/internal/common/workflow"
+	"github.com/silgrid/polyforge/internal/common/api"
 )
 
 // v032MarkerCorpus is the unconfirmed-marker split's corpus: section
@@ -187,7 +187,7 @@ func v032Want(r v032Row) (string, any) {
 	bundle, _ := r["bundle_name"].(string)
 	switch status {
 	case "queued":
-		if workflow.AnalysisUnconfirmed(content) {
+		if api.ContentFactsOf(content).AnalysisUnconfirmed {
 			if r["waiting_on"] == nil {
 				return "needs_owner", "owner"
 			}

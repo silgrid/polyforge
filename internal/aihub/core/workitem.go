@@ -18,7 +18,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/silgrid/polyforge/internal/common/api"
-	"github.com/silgrid/polyforge/internal/common/workflow"
 )
 
 // WIManager is the work-item state machine.
@@ -2025,7 +2024,7 @@ func SummaryOf(v WIView, children int) api.WorkItemSummary {
 		CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, ClosedAt: v.ClosedAt,
 		SessionFingerprint: v.SessionFingerprint, SessionMachine: v.SessionMachine,
 		SessionStartedAt: v.SessionStartedAt, LeaseProjection: v.LeaseProjection,
-		WaitingFor: v.WaitingFor, ContentFacts: workflow.ContentFactsOf(content), ChildCount: children,
+		WaitingFor: v.WaitingFor, ContentFacts: api.ContentFactsOf(content), ChildCount: children,
 	}
 }
 
