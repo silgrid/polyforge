@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SidePanelTabs.tsx, apps/desktop/src/renderer/side-panel-tabs.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/app-shell.css, apps/desktop/src/renderer/session-panes.css, apps/desktop/src/renderer/RunPane.tsx, apps/desktop/src/renderer/jobs-pane.css, apps/desktop/src/renderer/WorkspaceShell.tsx, apps/desktop/src/renderer/workspace-shell.css, apps/desktop/src/renderer/FileExplorer.tsx, apps/desktop/src/renderer/file-explorer.css
+// carries: packages/ui/src/kit/SidePanelTabs.tsx, packages/ui/src/kit/side-panel-tabs.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, packages/ui/src/session/session-panes.css, apps/desktop/src/renderer/RunPane.tsx, apps/desktop/src/renderer/jobs-pane.css, apps/desktop/src/renderer/WorkspaceShell.tsx, apps/desktop/src/renderer/workspace-shell.css, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/file-explorer.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { routeFiles } from './file-explorer-fixture.ts';

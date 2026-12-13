@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/save-file.ts, apps/desktop/src/renderer/ImageZoom.tsx, apps/desktop/src/renderer/MarkdownDiagram.tsx, apps/desktop/src/shared/client-app-bridge.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt, apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift
+// carries: packages/ui/src/kit/save-file.ts, packages/ui/src/kit/ImageZoom.tsx, packages/ui/src/kit/MarkdownDiagram.tsx, apps/desktop/src/shared/client-app-bridge.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt, apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift
 // The page's one way to save a file (dev.30 M-BRIDGE, owner Q3). In a browser a diagram's 「SVG」 and an image's 「下载」
 // still go to the browser's downloads; with a phone app that offers saveFile they go to the app instead, its failure
 // in the page's words. Then the two apps' own shims, read from their sources as the apps inject them, over a fake

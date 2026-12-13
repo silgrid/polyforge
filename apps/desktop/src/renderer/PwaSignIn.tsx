@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { claimForBrowser, pairingLinkTicket } from './browser-pairing.ts';
 import { appleMobile, browserDeviceName } from './pwa.ts';
-import { Button, useDocumentTheme } from './ui/index.ts';
+import { Button, useDocumentTheme } from '@polyforge/ui/kit/components';
 import './pair-landing.css';
 
 /*

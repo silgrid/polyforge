@@ -6,8 +6,8 @@ import { useEffect, useState } from 'react';
 import { UPDATE_CHANNEL_LABELS } from '../../shared/client-app-bridge.ts';
 import type { UpdateChannel } from '../../shared/client-app-bridge.ts';
 import { clientApp } from '../client-workstations.ts';
-import { InlineRadio } from './inline.tsx';
-import { Section } from './ui.tsx';
+import { InlineRadio } from '@polyforge/ui/kit/components';
+import { Section } from '@polyforge/ui/kit/components';
 
 export function SettingsUpdateChannel() {
   const bridge = clientApp()?.updateChannel;

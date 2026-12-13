@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/ComposerMenus.tsx, apps/desktop/src/renderer/composer-menu.css, apps/desktop/src/renderer/slash-commands.ts, apps/desktop/src/renderer/file-fuzzy.ts, apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/session-upload.ts, apps/desktop/src/shared/pi-web.ts
+// carries: packages/ui/src/session/ComposerMenus.tsx, packages/ui/src/session/composer-menu.css, packages/ui/src/session/slash-commands.ts, packages/ui/src/session/file-fuzzy.ts, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/kit/session-upload.ts, apps/desktop/src/shared/pi-web.ts
 // Shared by session-composer-menus.spec.ts (desktop) and mobile-composer-menus.spec.ts (phones): the composer's 「/」
 // command palette and 「@」 file menu (polyforge#286 dev.30 SLASHCMD), one popup over the message box. A keyboard walks
 // it with ↑↓ and chooses with Tab or Enter; on a phone Enter breaks the line and a tap chooses.

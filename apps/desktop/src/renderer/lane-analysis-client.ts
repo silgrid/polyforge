@@ -1,5 +1,5 @@
 import { record } from '../../../../packages/contract/src/index.ts';
-import { hostJson } from './host-login.ts';
+import { hostJson } from '@polyforge/ui/kit/browser';
 
 // The host's /api/workflow-analyses (packages/execution/src/lane-analysis.ts): the station's analysis record of one lane, as the page
 // reads it. Every count is the station's; the page only shows them.

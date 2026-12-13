@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/main/**, apps/desktop/src/preload/**, apps/desktop/src/launcher/**, apps/desktop/src/shared/{client-app-bridge,workstation-install,workstation-copy}.ts, apps/desktop/electron.vite.config.ts, apps/desktop/package.json, apps/desktop/scripts/package-linux.mjs
+// carries: apps/desktop/src/main/**, apps/desktop/src/preload/**, apps/desktop/src/launcher/**, apps/desktop/src/shared/{client-app-bridge,workstation-install}.ts, packages/ui/src/kit/{page-bridge,workstation-copy}.ts, apps/desktop/electron.vite.config.ts, apps/desktop/package.json, apps/desktop/scripts/package-linux.mjs
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';

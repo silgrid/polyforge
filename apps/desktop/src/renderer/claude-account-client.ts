@@ -1,4 +1,4 @@
-import { hostJson } from './host-login.ts';
+import { hostJson } from '@polyforge/ui/kit/browser';
 
 export type ClaudeAccountStatus = {
   available: boolean;

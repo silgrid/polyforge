@@ -4,10 +4,10 @@
 import { useEffect, useId, useState } from 'react';
 import type { Ref } from 'react';
 import type { RemoteInstallField, SshFailure, SshHostKey, SshIdentity, SshTarget } from '../../shared/client-app-bridge.ts';
-import { WORKSTATION_COPY } from '../../shared/workstation-copy.ts';
+import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { hostKeyCheckCommand } from '../../shared/workstation-install.ts';
-import { copyText } from '../clipboard.ts';
-import { Button, Field } from '../ui/index.ts';
+import { copyText } from '@polyforge/ui/kit/browser';
+import { Button, Field } from '@polyforge/ui/kit/components';
 
 const { dialog: dialogCopy, ssh: sshCopy, wizard, check: checkCopy } = WORKSTATION_COPY;
 

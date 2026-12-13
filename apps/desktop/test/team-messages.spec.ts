@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/TeamMessages.tsx, apps/desktop/src/renderer/team-messages.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/client-state.ts, apps/desktop/src/renderer/markdown-list-continuation.ts
+// carries: packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/messaging/team-messages.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/client-state.ts, packages/ui/src/kit/markdown-list-continuation.ts
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, readFileSync } from 'node:fs';

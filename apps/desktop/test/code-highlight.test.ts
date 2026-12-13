@@ -1,11 +1,11 @@
-// carries: apps/desktop/src/renderer/code-highlight.ts
+// carries: packages/ui/src/kit/code-highlight.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isValidElement } from 'react';
 import type { Element, Root, RootContent } from 'hast';
 import {
   codeLanguage, codeLanguageForPath, highlightCode, highlightLimits, highlightToReact, withinHighlightLimits,
-} from '../src/renderer/code-highlight.ts';
+} from '@polyforge/ui/kit/browser';
 
 function tokens(node: Root | RootContent, found: string[] = []): string[] {
   if (node.type === 'element') {

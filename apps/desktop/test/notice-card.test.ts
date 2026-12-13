@@ -1,7 +1,7 @@
-// carries: apps/desktop/src/renderer/notice-card.ts
+// carries: packages/ui/src/session/notice-card.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseNotice } from '../src/renderer/notice-card.ts';
+import { parseNotice } from '@polyforge/ui/session/model';
 
 // The notice rows' words (the Claude adapter's wakeNotice, the Pi extensions' bgTaskNotificationText and
 // notificationText): what a card shows of each.

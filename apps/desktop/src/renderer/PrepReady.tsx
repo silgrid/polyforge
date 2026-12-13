@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { errorText } from '../../../../packages/contract/src/index.ts';
-import { HostError, hostJson, writeRefused } from './host-login.ts';
-import { Button, ErrorDetail, toast } from './ui/index.ts';
+import { HostError, hostJson, writeRefused } from '@polyforge/ui/kit/browser';
+import { Button, ErrorDetail, toast } from '@polyforge/ui/kit/components';
 
 /**
  * A work item waiting on a person (needs_owner) moved on to ready: the host's `POST /api/polyforge/prep` confirm, the

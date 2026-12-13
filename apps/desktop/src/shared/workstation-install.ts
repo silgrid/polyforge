@@ -4,7 +4,7 @@
 // runs are one text.
 import type { RemoteInstallField, SshFailure, SshTarget, WorkstationDraft, WorkstationFailure } from './client-app-bridge.ts';
 import { LOCAL_ORIGIN } from './local-workstation-bridge.ts';
-import { TERM, WORKSTATION_COPY } from './workstation-copy.ts';
+import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 
 const { err } = WORKSTATION_COPY;
 

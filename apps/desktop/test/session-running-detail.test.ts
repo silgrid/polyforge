@@ -1,8 +1,8 @@
-// carries: apps/desktop/src/renderer/session-running.ts, packages/contract/src/wire/client/wire.ts, packages/session/src/pi-background.ts
+// carries: packages/ui/src/session/session-running.ts, packages/contract/src/wire/client/wire.ts, packages/session/src/pi-background.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BackgroundTask } from '../../../packages/contract/src/index.ts';
-import { mergeLog, runningWork } from '../src/renderer/session-running.ts';
+import { mergeLog, runningWork } from '@polyforge/ui/session/model';
 import { backgroundOutput, backgroundTask, backgroundTranscript } from '../../../packages/contract/src/index.ts';
 
 type Run = { key: string; name: string; args?: Record<string, unknown>; agent?: { status: string; startedAt?: number }; startedAt?: number };

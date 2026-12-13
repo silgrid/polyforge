@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/session-turns.ts, apps/desktop/src/renderer/SessionTools.tsx, apps/desktop/src/renderer/session-view.css, apps/desktop/src/renderer/SessionRunningList.tsx, apps/desktop/src/renderer/context-level.ts, apps/desktop/src/renderer/SessionContextMeter.tsx
+// carries: packages/ui/src/session/session-turns.ts, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-view.css, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/context-level.ts, packages/ui/src/session/SessionContextMeter.tsx
 import { expect, test } from '@playwright/test';
 import { backgroundAfterSwitch, backgroundLanes, endedLabel, endedOrder, endTurn, fold, joinLastRound, order, runningLabel, runningOrder, runningSubagentsFold, subagentWaiting, thinkingTurn, contextColors } from './session-quiet.ts';
 

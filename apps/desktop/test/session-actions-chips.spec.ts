@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SessionMessage.tsx, apps/desktop/src/renderer/SessionModelControls.tsx, apps/desktop/src/renderer/session-view.css, apps/desktop/src/renderer/session-model-controls.css
+// carries: packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/SessionModelControls.tsx, packages/ui/src/session/session-view.css, packages/ui/src/session/session-model-controls.css
 // On the desktop (owner 2026-12-04, actions-chips.ts): a message's actions show on hover or keyboard focus, as before;
 // the composer's Harness, model and Effort pickers carry no chevron.
 import { expect, test } from '@playwright/test';

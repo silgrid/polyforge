@@ -3,7 +3,7 @@
 // reading at once when it shows again (v2 §12).
 import { useCallback, useEffect, useState } from 'react';
 import type { DashboardLens, DashboardStatus } from '../../../../../packages/contract/src/index.ts';
-import { HostError, hostJson } from '../host-login.ts';
+import { HostError, hostJson } from '@polyforge/ui/kit/browser';
 
 /** A read that failed: the host's sentence (or the page's), the HTTP status, and the host's longer words (「详情」). */
 export class DashboardReadError extends Error {

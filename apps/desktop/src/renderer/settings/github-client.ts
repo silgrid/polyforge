@@ -2,7 +2,7 @@
 // one install or login in progress. These shapes are the route's answers as the page reads them (github.ts builds them
 // from its own state), kept in step by desktop/test/github-auth.spec.ts, which runs the page against the real route.
 import { githubDeviceUrl } from '../../shared/client-app-bridge.ts';
-import { hostJson } from '../host-login.ts';
+import { hostJson } from '@polyforge/ui/kit/browser';
 import { object } from '../../../../../packages/contract/src/index.ts';
 
 export type GitHubGh =

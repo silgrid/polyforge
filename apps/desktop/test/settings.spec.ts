@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/**, apps/desktop/src/renderer/settings-view.css, packages/settings/src/settings-service.ts, packages/contract/src/wire/client/workspace-wire.ts, packages/settings/test/settings-station.ts
+// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/**, apps/desktop/src/renderer/settings-view.css, packages/settings/src/settings-service.ts, packages/contract/src/wire/client/workspace-wire.ts, packages/settings/test/settings-station.ts
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { aihubRows, expectSettingsPage, goToSettings, settingsEntry, settingsList } from './settings-nav.ts';
-import type { SettingsHarnessDefaults } from '../src/renderer/settings/types.ts';
+import type { SettingsHarnessDefaults } from '@polyforge/ui/kit/state';
 import { HttpError, readJson } from '../../station/src/http.ts';
 import {
   defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, HostSet, hostResources, withEnv,

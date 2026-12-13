@@ -1,20 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode, Ref } from 'react';
-import { copyText } from '../clipboard.ts';
-import { countdown, dateMinute } from '../format.ts';
-import { ConfirmActionDialog, ErrorDetail, useConfirmAction } from '../ui/index.ts';
+import { copyText } from '@polyforge/ui/kit/browser';
+import { countdown, dateMinute } from '@polyforge/ui/kit/browser';
+import { ConfirmActionDialog, ErrorDetail, useConfirmAction } from '@polyforge/ui/kit/components';
 import { androidApp, fingerprintText } from './android-app.ts';
-import { connectionLost, HostError } from '../host-login.ts';
-import { usePhone } from '../mobile-shell.ts';
-import { usePoll } from '../poll.ts';
-import { useNow } from '../session-time.ts';
-import { SETTINGS_TERMS } from './terms.ts';
-import { cancelPairing, cleartextOrigin, createPairing, loopbackOrigin, readDevices, removeDevice } from './devices-client.ts';
-import type { DeviceList, Pairing, PairedDevice } from './devices-client.ts';
+import { connectionLost, HostError } from '@polyforge/ui/kit/browser';
+import { usePhone } from '@polyforge/ui/kit/browser';
+import { usePoll } from '@polyforge/ui/kit/browser';
+import { useNow } from '@polyforge/ui/kit/browser';
+import { SETTINGS_TERMS } from '@polyforge/ui/kit/components';
+import { cancelPairing, cleartextOrigin, createPairing, loopbackOrigin, readDevices, removeDevice } from '@polyforge/ui/settings/read';
+import type { DeviceList, Pairing, PairedDevice } from '@polyforge/ui/settings/read';
 import { QrCode } from './QrCode.tsx';
-import { Button, Empty, Help, Icon, LearnMore, ReadState, Row, SectionHead, StatusBadge } from './ui.tsx';
+import { Button, Empty, Help, Icon, LearnMore, ReadState, Row, SectionHead, StatusBadge } from '@polyforge/ui/kit/components';
 import './settings-devices.css';
-import { useReadAgain } from '../after-outage.ts';
+import { useReadAgain } from '@polyforge/ui/kit/browser';
 
 /*
  * 设置 › 主机 › 对外访问 › 手机 (plan-android §3, S2; a section of 对外访问 since owner 12-06, polyforge#314, its id

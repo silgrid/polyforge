@@ -1,8 +1,8 @@
-// carries: apps/desktop/src/renderer/settings/SettingsDevices.tsx, apps/desktop/src/renderer/settings/devices-client.ts, apps/desktop/src/renderer/settings/android-app.ts, apps/desktop/src/renderer/settings/settings-devices.css, apps/desktop/src/renderer/PairLanding.tsx, apps/desktop/src/renderer/pair-landing.css, apps/desktop/src/renderer/main.tsx, apps/desktop/src/renderer/SettingsView.tsx
+// carries: apps/desktop/src/renderer/settings/SettingsDevices.tsx, packages/ui/src/settings/settings/devices-client.ts, apps/desktop/src/renderer/settings/android-app.ts, apps/desktop/src/renderer/settings/settings-devices.css, apps/desktop/src/renderer/PairLanding.tsx, apps/desktop/src/renderer/pair-landing.css, apps/desktop/src/renderer/main.tsx, apps/desktop/src/renderer/SettingsView.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route, TestInfo } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';
-import { qrPath } from '../src/renderer/settings/qr.ts';
+import { qrPath } from '@polyforge/ui/settings/read';
 
 // 设置 › 主机 › 对外访问 › 手机 against a stand-in for the station's device routes
 // (packages/identity/src/devices.ts, whose own tests cover the rules): the pairing QR code drawn with uqr, its countdown and expiry, 重新生成

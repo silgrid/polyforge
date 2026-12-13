@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/session-view.css, apps/desktop/test/jump-latest.ts
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-view.css, apps/desktop/test/jump-latest.ts
 // 「回到最新消息」 on a phone, once per phone width (jump-latest.ts): a finger-sized button; at the newest end it is gone,
 // so a pull up there is the refresh's (mobile-session-refresh.spec.ts).
 import { test } from '@playwright/test';

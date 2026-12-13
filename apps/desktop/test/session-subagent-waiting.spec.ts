@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SessionRunningList.tsx, apps/desktop/src/renderer/session-running.ts, apps/desktop/src/renderer/SessionRunningDetail.tsx, apps/desktop/src/renderer/session-running-detail.css, packages/contract/src/wire/client/wire.ts
+// carries: packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/session-running.ts, packages/ui/src/session/SessionRunningDetail.tsx, packages/ui/src/session/session-running-detail.css, packages/contract/src/wire/client/wire.ts
 import { expect, test } from '@playwright/test';
 import { subagentWaiting } from './session-quiet.ts';
 

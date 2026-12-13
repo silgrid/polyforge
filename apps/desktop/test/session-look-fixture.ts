@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/SessionMessage.tsx, apps/desktop/src/renderer/SessionTools.tsx, apps/desktop/src/renderer/session-view.css, apps/desktop/src/renderer/session-markdown.css, apps/desktop/src/renderer/session-tools.css
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/session-markdown.css, packages/ui/src/session/session-tools.css
 // The conversation the session look is checked and photographed with (session-look.spec.ts, session-shots.spec.ts):
 // a report with headings, a table, inline code paths, emoji bullets and a numbered list after a folded process of seven
 // calls, then a short follow-up turn with a code block (the owner's screenshot, lane SESSUI). pi-web's reference shots

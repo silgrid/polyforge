@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SettingsView.tsx apps/desktop/src/renderer/settings/ConnectionForm.tsx apps/desktop/src/renderer/settings/SettingsModels.tsx apps/desktop/src/renderer/settings/ModelPicker.tsx apps/desktop/src/renderer/settings/connection-types.ts apps/desktop/src/renderer/settings/connections.css apps/desktop/src/renderer/settings/inline.tsx apps/desktop/src/renderer/settings/workstation-connections-client.ts apps/desktop/src/renderer/settings-view.css packages/settings/src/model-connections.ts
+// carries: apps/desktop/src/renderer/SettingsView.tsx packages/ui/src/settings/settings/ConnectionForm.tsx packages/ui/src/settings/settings/SettingsModels.tsx packages/ui/src/settings/settings/ModelPicker.tsx packages/ui/src/kit/settings/connection-types.ts packages/ui/src/settings/settings/connections.css packages/ui/src/kit/settings/inline.tsx packages/ui/src/settings/settings/workstation-connections-client.ts apps/desktop/src/renderer/settings-view.css packages/settings/src/model-connections.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';

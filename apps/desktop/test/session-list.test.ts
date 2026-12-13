@@ -1,11 +1,11 @@
-// carries: apps/desktop/src/renderer/session-time.ts, apps/desktop/src/shared/pi-web.ts, apps/desktop/src/shared/workstation.ts
+// carries: packages/ui/src/kit/session-time.ts, apps/desktop/src/shared/pi-web.ts, apps/desktop/src/shared/workstation.ts
 // The sidebar's session list: its time line (pi-web's relative time) and the transport's rename, archive, seen and delete.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Connection } from '../../../packages/contract/src/index.ts';
 import { PiWeb } from '../src/shared/pi-web.ts';
 import { Workstation } from '../src/shared/workstation.ts';
-import { absoluteTime, relativeTime } from '../src/renderer/session-time.ts';
+import { absoluteTime, relativeTime } from '@polyforge/ui/kit/browser';
 
 test('the time line reads as pi-web\'s relative time, 刚刚 under a minute or ahead of this clock', () => {
   const now = Date.parse('2026-12-02T12:00:00Z');

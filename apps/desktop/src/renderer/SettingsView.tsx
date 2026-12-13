@@ -1,20 +1,20 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { lazyView, loadCopy, LoadState } from './lazy-view.tsx';
-import { desktopOnlyText, usePhone } from './mobile-shell.ts';
+import { desktopOnlyText, usePhone } from '@polyforge/ui/kit/browser';
 // The navigation's pages are loaded with the dialog (LazySettings); their stylesheets stay here (scripts/vite-lazy-styles.mjs).
 import './lazy-styles.ts?of=./settings/nav.tsx';
 import type { SettingsNavPage, SettingsNavRow } from './settings/nav.tsx';
-import { settingsPath } from './settings/terms.ts';
-import type { SettingsPage, SettingsPlace, SettingsTarget, SettingsViewProps } from './settings/types.ts';
-import { Button, DetailFrameProvider, FrameActions, FrameTitle, Icon, PageHead, PageNotices, PageScope, ReadState } from './settings/ui.tsx';
-import type { DetailFrame } from './settings/ui.tsx';
-import { EmptyState } from './ui/EmptyState.tsx';
-import { useResolvedTheme } from './ui/theme.ts';
+import { settingsPath } from '@polyforge/ui/kit/components';
+import type { SettingsPage, SettingsPlace, SettingsTarget, SettingsViewProps } from '@polyforge/ui/kit/state';
+import { Button, DetailFrameProvider, FrameActions, FrameTitle, Icon, PageHead, PageNotices, PageScope, ReadState } from '@polyforge/ui/kit/components';
+import type { DetailFrame } from '@polyforge/ui/kit/components';
+import { EmptyState } from '@polyforge/ui/kit/components';
+import { useResolvedTheme } from '@polyforge/ui/kit/theme';
 import './settings-view.css';
 
-export type * from './settings/types.ts';
-export { useWorkstationSettings } from './settings/workstation-settings-client.ts';
+export type * from '@polyforge/ui/kit/state';
+export { useWorkstationSettings } from '@polyforge/ui/kit/state';
 
 /** A place as a key: the dialog opens again at a new one. */
 const placeKey = (place?: SettingsPlace) => place ? JSON.stringify(place) : '';

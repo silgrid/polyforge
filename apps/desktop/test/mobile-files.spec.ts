@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/FileExplorer.tsx, apps/desktop/src/renderer/FileView.tsx, apps/desktop/src/renderer/file-explorer.css, apps/desktop/src/renderer/file-view.css, apps/desktop/src/renderer/mobile-shell.ts, apps/desktop/src/renderer/file-download.ts, apps/desktop/src/renderer/save-file.ts
+// carries: packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, packages/ui/src/files/file-explorer.css, packages/ui/src/files/file-view.css, packages/ui/src/kit/mobile-shell.ts, packages/ui/src/kit/file-download.ts, packages/ui/src/kit/save-file.ts
 // The files panel as a phone's whole-screen page (dev.30 M-FILES; design client-phone-files, -file-view): the tree and
 // a file — two levels the phone app's back steps out of one at a time; a phone only reads a file, one the host may
 // replace too (polyforge#318: editing is a computer's or a tablet's); 「⋯ → 下载」 saves through the page's one save

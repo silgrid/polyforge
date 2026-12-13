@@ -4,7 +4,7 @@ import type { NativeManage, NativePreflight, NativeProgress, NativeRequestAction
 import type { NativeRemoteAction, NativeRemoteBridge, NativeSetupSsh } from '../../shared/native-remote-bridge.ts';
 import { parsePort, parseSshTarget } from '../../shared/workstation-install.ts';
 import { settleRemote } from '../client-workstations.ts';
-import { Button, Dialog, Field } from '../ui/index.ts';
+import { Button, Dialog, Field } from '@polyforge/ui/kit/components';
 import { HostKeyCard } from './RemoteInstallSteps.tsx';
 
 const terminal = (progress: NativeProgress | null) => progress && (progress.needsSudo || ['committed', 'failed', 'rolled-back', 'stuck', 'blocked'].includes(progress.status));

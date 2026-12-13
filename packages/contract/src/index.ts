@@ -10,6 +10,7 @@ export * from './harness-env.ts';
 export * from './harness-options.ts';
 export * from './projects.ts';
 export * from './resources.ts';
+export type { Bridge } from './bridge.ts';
 export * from './session-tools.ts';
 export * from './versions.ts';
 export * from './wi-status.ts';

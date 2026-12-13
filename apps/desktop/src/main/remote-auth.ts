@@ -4,8 +4,9 @@
 // minute; a Host that is not the installed origin's gets 403 before any route. The request function is injected:
 // index.ts passes netRequest, bound to the host's own partition, so the cookie lands where its page reads it.
 import type { ClientRequest, IncomingMessage, Net, Session } from 'electron';
-import type { WorkstationFailure, WorkstationFailureCode, WorkstationResult, WorkstationStatus } from '../shared/client-app-bridge.ts';
-import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
+import type { WorkstationStatus } from '@polyforge/ui/kit/browser';
+import type { WorkstationFailure, WorkstationFailureCode, WorkstationResult } from '../shared/client-app-bridge.ts';
+import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 
 const { fail } = WORKSTATION_COPY;
 const PROBE_TIMEOUT = 5_000;

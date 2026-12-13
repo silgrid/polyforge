@@ -1,10 +1,10 @@
-// carries: apps/desktop/src/renderer/slash-commands.ts
+// carries: packages/ui/src/session/slash-commands.ts
 // The composer's 「/」 palette (polyforge#286 dev.30 SLASHCMD): its query, its filter (ported from pi-web
 // components/ChatInput.slash-filter.test.mjs) and what a draft that is a built-in runs.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { builtinCommands, builtinDraft, choiceRuns, filterCommands, groupCommands, paletteCommands, slashQuery } from '../src/renderer/slash-commands.ts';
-import type { PaletteCommand } from '../src/renderer/slash-commands.ts';
+import { builtinCommands, builtinDraft, choiceRuns, filterCommands, groupCommands, paletteCommands, slashQuery } from '@polyforge/ui/session/model';
+import type { PaletteCommand } from '@polyforge/ui/session/model';
 
 const timeout = 10_000;
 const names = (commands: PaletteCommand[]) => commands.map(command => command.name);

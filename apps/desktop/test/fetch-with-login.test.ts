@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { WriteRefused } from '../../../packages/contract/src/index.ts';
 import { PiWeb } from '../src/shared/pi-web.ts';
-import { loginFetch, loginRenewal, renewalText } from '../src/renderer/host-login.ts';
+import { loginFetch, loginRenewal, renewalText } from '@polyforge/ui/kit/browser';
 
 // The pages that fetch on their own (work items, memory, the scope picker, AIHub, host update, settings) meet a lost
 // login like the transport does (pi-web.ts request): a 401 that says the host did nothing (a GET, or a write's with

@@ -6,7 +6,7 @@ import {
   pollStarted, streamState,
 } from '../src/renderer/debug/debug-state.ts';
 import type { DebugInput, DebugIssue, ServerReading } from '../src/renderer/debug/debug-state.ts';
-import type { PageDebug } from '../src/shared/page-debug.ts';
+import type { PageDebug } from '@polyforge/ui/kit/browser';
 
 // The 调试 panel's judgments (renderer/debug/debug-state.ts; client README「调试面板」): each issue by its trigger, and
 // quiet just short of it; errors before warnings; the verdict's order; the host's times on the host's clock; the

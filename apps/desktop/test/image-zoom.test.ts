@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/image-zoom.ts
+// carries: packages/ui/src/kit/image-zoom.ts
 // The image zoom's arithmetic (ImageZoom.tsx): the fit (a vector picture's too), zoom around a point, the pan clamp,
 // the double-click toggle, pinch, wheel, the double tap, the download name and which Markdown image sources the page
 // shows.
@@ -7,8 +7,8 @@ import { test } from 'node:test';
 import {
   clampView, dataImage, fitView, imageFileName, isDoubleTap, isZoomed, markdownImage, pinchView, toggleView, wheelView, zoomLimits,
   zoomView,
-} from '../src/renderer/image-zoom.ts';
-import type { Frame, Size, View } from '../src/renderer/image-zoom.ts';
+} from '@polyforge/ui/kit/browser';
+import type { Frame, Size, View } from '@polyforge/ui/kit/browser';
 
 /** The stage's frame under the toolbar: 1200 × 700 at (16, 56). */
 const frame: Frame = { left: 16, top: 56, width: 1200, height: 700 };

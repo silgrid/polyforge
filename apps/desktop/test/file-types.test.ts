@@ -1,8 +1,8 @@
-// carries: apps/desktop/src/renderer/file-types.ts, apps/desktop/src/renderer/code-highlight.ts
+// carries: packages/ui/src/files/file-types.ts, packages/ui/src/kit/code-highlight.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { codeLanguageForPath } from '../src/renderer/code-highlight.ts';
-import { fileIcon, fileKind, formatJson } from '../src/renderer/file-types.ts';
+import { codeLanguageForPath } from '@polyforge/ui/kit/browser';
+import { fileIcon, fileKind, formatJson } from '@polyforge/ui/files/model';
 
 test('a file is shown by its name', () => {
   assert.equal(fileKind('docs/README.md'), 'markdown');

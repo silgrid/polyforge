@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/SessionTools.tsx, apps/desktop/src/renderer/SessionMessage.tsx, apps/desktop/src/renderer/session-turns.ts, apps/desktop/src/renderer/session-view.css
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/session-turns.ts, packages/ui/src/session/session-view.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { emit, fold, open, routeHistory, thread } from './session-quiet.ts';

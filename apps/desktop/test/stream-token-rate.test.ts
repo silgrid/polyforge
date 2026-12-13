@@ -1,11 +1,11 @@
-// carries: apps/desktop/src/renderer/stream-token-rate.ts
+// carries: packages/ui/src/session/stream-token-rate.ts
 // The streaming reply's estimated tokens and tokens per second, ported from pi-web (lib/stream-token-rate.test.mjs and
 // the estimate in components/MessageView.tsx:47-96).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   TokenEstimate, estimateTokens, estimateUpdatedTokens, rateTier, streamRateKey, streamRateStart, streamTokensPerSecond,
-} from '../src/renderer/stream-token-rate.ts';
+} from '@polyforge/ui/session/model';
 
 const timeout = 10_000;
 const reply = (timestamp: number, model = 'm') => ({ provider: 'p', model, timestamp });

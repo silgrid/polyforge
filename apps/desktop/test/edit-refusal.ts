@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/SessionMessage.tsx, apps/desktop/src/shared/pi-web.ts
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionMessage.tsx, apps/desktop/src/shared/pi-web.ts
 // 「从此处编辑」 where it cannot run (session-edit-refusal.spec.ts on a desktop, mobile-edit-refusal.spec.ts on a phone):
 // background work still running locks it, saying why; a refusal of the host's reads as its own words, not an HTTP status.
 import { expect } from '@playwright/test';

@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/session-view.css
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-view.css
 // Shared by session-turn-rail.spec.ts (desktop) and mobile-turn-rail.spec.ts (phones): the turn rail at the session's right
 // edge (「会话轮次」, a marker per prompt). On a desktop 70% of the 13 px it had (owner 2026-12-04), its dots 4 px and the
 // current turn's 7 px; on a phone (≤700 px) as wide as the current turn's dot, the dots one size smaller (owner 2026-12-05),
@@ -164,7 +164,7 @@ export async function checkRailReach(page: Page, look: RailLook) {
 export function longThread(count: number) {
   const tool = { type: 'tool', toolKey: 'c0ffee00-0000-4000-8000-0000000000b1', toolName: 'bash', args: { command: 'grep -rn turn-rail apps/desktop/src' } };
   const history: object[] = [text('user', '第一问', 1), text('assistant', '先查一下', 2), tool,
-    { ...tool, ended: true, isError: false, output: 'apps/desktop/src/renderer/session-view.css:107:.session-turn-rail {' },
+    { ...tool, ended: true, isError: false, output: 'packages/ui/src/session/session-view.css:107:.session-turn-rail {' },
     text('assistant', '查完了', 3), text('user', '第二问', 4),
     text('assistant', `第二答\n\n\`\`\`ts\nconst rail = document.querySelector('.session-turn-rail')!.getBoundingClientRect(); // ${'很长'.repeat(20)}\n\`\`\``, 5)];
   for (let n = 3; n <= count; n++) history.push(text('user', `第 ${n} 问`, 5 + n), text('assistant', `第 ${n} 答`, 5 + n));

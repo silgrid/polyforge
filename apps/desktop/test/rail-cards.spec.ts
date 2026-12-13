@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/app-shell.css, apps/desktop/src/renderer/RailFlyout.tsx, apps/desktop/src/renderer/client-state.ts
+// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, packages/ui/src/kit/RailFlyout.tsx, packages/ui/src/kit/client-state.ts
 // The sidebar's cards: polyforge (工单, 记忆, 工作流, AIHub) and 工作空间 side by side in rank, then 对话;
 // a card's items carry no arrow and start one indent in, under its name; folded to a strip, each card is an icon whose
 // flyout holds the same items.

@@ -1,17 +1,18 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PiWeb } from '../src/shared/pi-web.ts';
-import { useClientState } from '../src/renderer/client-state.ts';
+import { useClientState } from '@polyforge/ui/kit/state';
 import { ConnectionBar } from '../src/renderer/ConnectionBar.tsx';
-import { handleBack } from '../src/renderer/mobile-shell.ts';
-import { mergePreferences, terminalPreferences } from '../src/renderer/shell-preferences.ts';
+import { handleBack } from '@polyforge/ui/kit/browser';
+import { mergePreferences, terminalPreferences } from '@polyforge/ui/kit/state';
 import { SettingsView } from '../src/renderer/SettingsView.tsx';
-import { call, workstationTransport } from '../src/renderer/transport.ts';
+import { call } from '@polyforge/ui/kit/browser';
+import { workstationTransport } from '../src/renderer/workstation-transport.ts';
 import { WorkspaceShell } from '../src/renderer/WorkspaceShell.tsx';
-import { useDocumentTheme } from '../src/renderer/ui/theme.ts';
+import { useDocumentTheme } from '@polyforge/ui/kit/theme';
 import '../src/renderer/style.css';
 import '../src/renderer/app-shell.css';
-import '../src/renderer/desktop-surfaces.css';
+import '@polyforge/ui/kit/components';
 
 // The page's transport, as App has it: every terminal is a channel of its one event stream.
 const transport = workstationTransport(() => new PiWeb(location.origin, 'browser'));

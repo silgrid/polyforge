@@ -1,17 +1,15 @@
-import { contextUsage, harnessChange, parseHarnessOptions, sessionCommands } from '../../../../packages/contract/src/index.ts';
-import type { InitResult, SessionCommands, WorkspaceIndex } from '../../../../packages/contract/src/index.ts';
-import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, TurnRefused, WriteRefused } from '../../../../packages/contract/src/index.ts';
-import { probeTimeoutMs, requestAnswered, requestReporter } from './request-links.ts';
-import type { RequestReporter } from './request-links.ts';
-import type { Answer, Config, Harness, HarnessInstallation, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from '../../../../packages/contract/src/index.ts';
-import { trackedFetch } from './page-debug.ts';
-import { jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal, runningCount, taskList } from '../../../../packages/contract/src/index.ts';
-import { backgroundOutput, backgroundTranscript, epochMs, historyNotice, historyTool, message, randomUuid, record, subagentWorktreeState } from '../../../../packages/contract/src/index.ts';
-import type { BackgroundOutput, BackgroundTranscript, SubagentWorktreeState } from '../../../../packages/contract/src/index.ts';
-import type { BindingResult, ProjectCandidates, WorkspaceBinding } from '../../../../packages/contract/src/index.ts';
-import { bindingResult, initResult, projectCandidates, workspaceDeregistered, workspaceIndex, workspaceRegistered } from '../../../../packages/contract/src/index.ts';
+import { validId, hostUnavailableText, TimedOut, untouched, type Method,
+  probeTimeoutMs, requestAnswered, requestReporter, type RequestReporter, trackedFetch } from '@polyforge/ui/kit/requests';
+import { contextUsage, harnessChange, parseHarnessOptions, sessionCommands } from '@polyforge/contract';
+import type { InitResult, SessionCommands, WorkspaceIndex } from '@polyforge/contract';
+import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, TurnRefused, WriteRefused } from '@polyforge/contract';
+import type { Answer, Config, Harness, HarnessInstallation, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from '@polyforge/contract';
+import { jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal, runningCount, taskList } from '@polyforge/contract';
+import { backgroundOutput, backgroundTranscript, epochMs, historyNotice, historyTool, message, randomUuid, record, subagentWorktreeState } from '@polyforge/contract';
+import type { BackgroundOutput, BackgroundTranscript, SubagentWorktreeState } from '@polyforge/contract';
+import type { BindingResult, ProjectCandidates, WorkspaceBinding } from '@polyforge/contract';
+import { bindingResult, initResult, projectCandidates, workspaceDeregistered, workspaceIndex, workspaceRegistered } from '@polyforge/contract';
 
-export const validId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 const string = (value: unknown) => typeof value === 'string' ? value : '';
 // The side panel's lists: the host waits up to 65 s for a pf queue or task list on a slow link (listTimeout in
 // packages/workitem/src/work-items.ts), and the cards read pf ops status and each job's watch first (10 s each).
@@ -70,14 +68,6 @@ const deliveryRefusals: Record<string, string> = {
   'turn-busy': '会话正在处理别的请求，暂不能插话；这一轮结束后自动发送。',
 };
 
-/**
- * A proxy in front of the host service (Caddy, tailscale serve) answered `status` (502/503/504) without the host's JSON:
- * it could not reach it — the host restarting, or the network. The pages' own requests say the same (host-login.ts hostJson).
- */
-export const hostUnavailableText = (status: number) => `主机服务暂时连不上（HTTP ${status}，网络波动或主机正在重启），请稍后重试。`;
-
-/** The request's own time ran out: the host may not have answered because the network is gone. */
-export class TimedOut extends Error {}
 
 class HttpError extends Error {
   readonly status: number;
@@ -104,13 +94,6 @@ const noAnswer = (error: unknown) => error instanceof HostUnavailable || error i
 /** A lost login: thrown as is, so the page shows its reconnect hint, never a read's or an answer's own failure. */
 const expired = (error: unknown): error is HttpError => error instanceof HttpError && error.status === 401;
 
-/**
- * Whether a 401 says the host did nothing with the request, so the same request may go again after a new login: the
- * station answers 401 from its login check before any route runs (station.ts: the token check and authorizeRequest), a
- * write's with `accepted: false`. A write's 401 without it is never sent again. The pages' own requests use the same
- * rule (renderer/host-login.ts fetchWithLogin).
- */
-export const untouched = (method: Method, payload: Record<string, unknown>) => method === 'GET' || payload.accepted === false;
 
 /** A lost login the host answered from its login check (`accepted: false`): it ran nothing of the request. */
 export const refusedAtLogin = (error: unknown): error is Error => expired(error) && error.payload.accepted === false;
@@ -132,7 +115,6 @@ function workspaceRefusal(error: unknown) {
   return new HttpError(detail || workspaceStatus[error.status] || error.message, error.status, error.payload);
 }
 
-export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 /**
  * Signs the page's host in again after a lost login (renderer/host-login.ts); a rejection's message is why it could
  * not, and becomes the request's lost-login error.

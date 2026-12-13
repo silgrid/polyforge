@@ -1,7 +1,7 @@
-// carries: apps/desktop/src/renderer/HostMemoryNotice.tsx, apps/desktop/src/shared/page-stream.ts, apps/desktop/src/shared/workstation-copy.ts
+// carries: apps/desktop/src/renderer/HostMemoryNotice.tsx, apps/desktop/src/shared/page-stream.ts, packages/ui/src/kit/workstation-copy.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
+import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 
 // The host broadcasts `{type:'host-memory', oomKills, limitMiB}` on every open page stream after an OOM kill in its
 // cgroup (packages/memory/src/host-memory.ts); the page shows one toast per count.

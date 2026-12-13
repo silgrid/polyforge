@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/SessionMessage.tsx, apps/desktop/src/shared/pi-web.ts
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionMessage.tsx, apps/desktop/src/shared/pi-web.ts
 // 「从此处编辑」 where it cannot run, on a desktop (edit-refusal.ts); mobile-edit-refusal.spec.ts runs the same on a phone.
 import { test } from '@playwright/test';
 import { backgroundWorkLocksEdit, refusedEditSaysWhy } from './edit-refusal.ts';

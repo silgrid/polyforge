@@ -2,7 +2,7 @@
 // check, pf --json doctor's report with its rows' items, the host's services, Tailscale, the download origins, the
 // state and install disks and the host's umask). The shapes are that route's answers, kept in step by the tests on each
 // side (desktop/test/health-rows.test.ts and the spec).
-import { hostJson } from '../host-login.ts';
+import { hostJson } from '@polyforge/ui/kit/browser';
 import { object } from '../../../../../packages/contract/src/index.ts';
 
 export type DoctorStatus = 'pass' | 'fail' | 'warn' | 'skip';

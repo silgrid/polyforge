@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { errorText } from '../../../../packages/contract/src/index.ts';
 import type { TranscriptEntry, TranscriptPage, TranscriptRead } from '../../../../packages/contract/src/index.ts';
-import { whenShown } from './poll.ts';
-import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
-import { Button, ErrorDetail } from './ui/index.ts';
+import { whenShown } from '@polyforge/ui/kit/browser';
+import { SafeSessionMarkdown } from '@polyforge/ui/kit/components';
+import { Button, ErrorDetail } from '@polyforge/ui/kit/components';
 import './step-transcript.css';
 
 /** Polling interval while a selected dispatch is still running. */

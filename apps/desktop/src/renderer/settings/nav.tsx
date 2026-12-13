@@ -4,15 +4,15 @@ import { AppearancePage, appearanceSummary, PreferencesPage, TerminalPage, termi
 import { SettingsFeedback } from './SettingsFeedback.tsx';
 import { SettingsGitPage } from './SettingsGitHub.tsx';
 import { SettingsHealth } from './SettingsHealth.tsx';
-import { harnessSummary, SettingsModels } from './SettingsModels.tsx';
+import { harnessSummary, SettingsModels } from '@polyforge/ui/settings/models';
 import { cellsNotices, cellsRead, cellsSummary, SettingsPolyforge } from './SettingsPolyforge.tsx';
 import { SettingsRemoteAccess } from './SettingsRemote.tsx';
-import { adminCells } from './SettingsUsers.tsx';
+import { adminCells } from '@polyforge/ui/settings/models';
 import { SettingsWorkstations } from './SettingsWorkstations.tsx';
-import { onPhone } from '../mobile-shell.ts';
-import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
-import type { SettingsScope } from './terms.ts';
-import type { IconName, PageNotice } from './ui.tsx';
+import { onPhone } from '@polyforge/ui/kit/browser';
+import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/kit/state';
+import type { SettingsScope } from '@polyforge/ui/kit/components';
+import type { IconName, PageNotice } from '@polyforge/ui/kit/components';
 
 /*
  * 设置's navigation (owner Q4, Q7): groups of pages, the one table the desktop dialog and the phone's two-level frame

@@ -1,10 +1,10 @@
-// carries: apps/desktop/src/renderer/work-ref.ts
+// carries: packages/ui/src/kit/work-ref.ts
 // Work-item references in a work item's Markdown: `#N` (the text's own project) and `project#N` become references
 // the work page opens; paths, addresses, entities, headings' hashes and links' text stay text.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Root } from 'mdast';
-import { remarkWorkRefs, splitWorkRefs } from '../src/renderer/work-ref.ts';
+import { remarkWorkRefs, splitWorkRefs } from '@polyforge/ui/kit/browser';
 
 const T = { timeout: 10_000 };
 

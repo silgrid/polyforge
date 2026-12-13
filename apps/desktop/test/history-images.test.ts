@@ -1,10 +1,10 @@
-// carries: packages/contract/src/wire/client/wire.ts apps/desktop/src/renderer/history-images.ts
+// carries: packages/contract/src/wire/client/wire.ts packages/ui/src/session/history-images.ts
 // The history's pictures (owner 2026-12-04): a user message's and a tool result's images come as the host keeps them
 // (packages/session/src/history-images.ts) — a reference the page shows, or the reason one was left out; a row written
 // before them keeps its 「[图片]」 marker.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { historyImageLabel, historyImageName, historyImageUrl } from '../src/renderer/history-images.ts';
+import { historyImageLabel, historyImageName, historyImageUrl } from '@polyforge/ui/session/model';
 import { agentEvent, historyTool, message } from '../../../packages/contract/src/index.ts';
 
 const sha256 = 'ab'.repeat(32);

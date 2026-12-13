@@ -1,15 +1,16 @@
-// carries: apps/desktop/src/shared/connection-status.ts, apps/desktop/src/renderer/host-login.ts, apps/desktop/src/shared/pi-web.ts, apps/desktop/src/shared/workstation.ts
+// carries: packages/ui/src/kit/connection-status.ts, packages/ui/src/kit/host-login.ts, apps/desktop/src/shared/pi-web.ts, apps/desktop/src/shared/workstation.ts
 // A lost connection is said once, by the page's connection bar: a read that got no answer (no connection, its own time
 // running out, a proxy that could not reach the host) reports to it and tells the place that read to say nothing
 // (connectionLost); a refusal the host answered, a lost login and a write whose outcome is unknown stay in place.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ConnectionStatus } from '../src/shared/connection-status.ts';
+import { ConnectionStatus } from '@polyforge/ui/kit/browser';
 import { CommandOutcomeUnknown, HostUnavailable, WriteRefused } from '../../../packages/contract/src/index.ts';
 import type { Connection } from '../../../packages/contract/src/index.ts';
-import { PiWeb, TimedOut } from '../src/shared/pi-web.ts';
+import { TimedOut } from '@polyforge/ui/kit/browser';
+import { PiWeb } from '../src/shared/pi-web.ts';
 import { Workstation } from '../src/shared/workstation.ts';
-import { connectionLost, HostError, hostJsonFrom, hostText, placeError } from '../src/renderer/host-login.ts';
+import { connectionLost, HostError, hostJsonFrom, hostText, placeError } from '@polyforge/ui/kit/browser';
 
 type Init = RequestInit & { timeoutMs?: number };
 const failure = async (promise: Promise<unknown>) => {

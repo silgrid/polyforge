@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/style.css, apps/desktop/src/renderer/ui/theme.ts, apps/desktop/src/renderer/ui/window-chrome.ts, apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings-view.css, apps/desktop/src/renderer/pwa.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt, apps/desktop/src/renderer/ThemeMenu.tsx
+// carries: apps/desktop/src/renderer/style.css, packages/ui/src/kit/ui/theme.ts, packages/ui/src/kit/ui/window-chrome.ts, apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings-view.css, apps/desktop/src/renderer/pwa.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt, packages/ui/src/kit/ThemeMenu.tsx
 // 设置 → 主题 → 雾青 on a phone: the four swatches share one row, and the page takes pi-web mist's colours; the Android
 // app hears it as light with its canvas, for the colour behind its system bars. The top bar's theme menu, the desktop's,
 // picks the same choice as 设置 › 外观.

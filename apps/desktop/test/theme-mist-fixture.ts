@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/style.css, apps/desktop/src/renderer/ui/theme.ts, apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/ThemeMenu.tsx
+// carries: apps/desktop/src/renderer/style.css, packages/ui/src/kit/ui/theme.ts, apps/desktop/src/renderer/SettingsView.tsx, packages/ui/src/kit/ThemeMenu.tsx
 // What the 雾青 specs share (theme-mist.spec.ts desktop, mobile-theme-mist.spec.ts phone): the mapped tokens and the steps.
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';

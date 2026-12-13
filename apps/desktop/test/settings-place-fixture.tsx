@@ -1,9 +1,10 @@
 import { useState } from 'react';
+import { ConfigSections } from '../src/renderer/pages/ConfigSections.tsx';
 import { createRoot } from 'react-dom/client';
-import { installMobileShell } from '../src/renderer/mobile-shell.ts';
+import { installMobileShell } from '@polyforge/ui/kit/browser';
 import { SettingsView, useWorkstationSettings } from '../src/renderer/SettingsView.tsx';
 import type { SettingsPlace } from '../src/renderer/SettingsView.tsx';
-import { useUsersAccess } from '../src/renderer/settings/users-client.ts';
+import { useUsersAccess } from '@polyforge/ui/kit/state';
 import '../src/renderer/style.css';
 
 // 设置 opened at a place, as App opens it with openSettings(page, target): the place is the page's `place` query (JSON),
@@ -17,12 +18,17 @@ function Fixture() {
   const settings = useWorkstationSettings(location.origin, true);
   const usersAccess = useUsersAccess(location.origin, true);
   const [open, setOpen] = useState(true);
-  return <>
+  const [saved, record] = useState('');
+  return <ConfigSections.Provider value={place.section === 'config' ? { hubs: { team: {
+    snapshot: { value: { server: 'https://team.example.test' }, cas: 'fixture-team' },
+    update: async (...args) => record(JSON.stringify(['team', ...args])),
+  } } } : {}}>
+    {place.section === 'config' && <output>{saved}</output>}
     <SettingsView {...settings} usersAccess={usersAccess} open={open} place={place} onClose={() => setOpen(false)}
       onSignOut={() => setOpen(false)}
       workstation={{ id: 'fixture', name: 'Fixture', address: location.origin, connected: true }} />
     {!open && <p role="status">设置已关闭</p>}
-  </>;
+  </ConfigSections.Provider>;
 }
 
 createRoot(document.getElementById('root')!).render(<Fixture />);

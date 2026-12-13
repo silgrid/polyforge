@@ -7,7 +7,7 @@ import type {
   HostCpu, HostDisk, HostIo, HostLimitSource, HostMemory, HostNetwork, HostResourceHistory, HostResourcePoint, HostResources, HostResourceWindow,
 } from '../../../../../packages/contract/src/index.ts';
 import { epochMs, isCount, isRecord } from '../../../../../packages/contract/src/index.ts';
-import { formatBytes } from '../format.ts';
+import { formatBytes } from '@polyforge/ui/kit/browser';
 
 /** Owner 12-06: one read every 5 s while the panel shows on a desktop and the page is visible. */
 export const resourcesPollMs = 5_000;

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Button, ConfirmDialog, Dialog, Field, toast, ToastHost, useDocumentTheme } from '../src/renderer/ui/index.ts';
+import { Button, ConfirmDialog, Dialog, Field, toast, ToastHost, useDocumentTheme } from '@polyforge/ui/kit/components';
 import '../src/renderer/style.css';
-import '../src/renderer/desktop-surfaces.css';
+import '@polyforge/ui/kit/components';
 
 // The shared desktop components on their own. `?theme=dark` starts dark; `?open=add-project|confirm|toast` opens one at load.
 // Every close a dialog reports is appended to window.uiEvents, so a test can count them.

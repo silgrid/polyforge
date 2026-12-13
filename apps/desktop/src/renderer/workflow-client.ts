@@ -1,6 +1,6 @@
 import { record } from '../../../../packages/contract/src/index.ts';
-import { HostError, hostJson } from './host-login.ts';
-import type { HostJsonInit } from './host-login.ts';
+import { HostError, hostJson } from '@polyforge/ui/kit/browser';
+import type { HostJsonInit } from '@polyforge/ui/kit/browser';
 import type { FileText, ReviewItem, SimRun } from './workflow-model.ts';
 
 /**

@@ -118,7 +118,7 @@ Other third-party material
   under the SIL Open Font License, Version 1.1; the license is reproduced
   in that directory's OFL.txt (https://openfontlicense.org).
 
-- apps/desktop/src/renderer/terminal-themes.ts holds the terminal colour
+- packages/ui/src/kit/terminal-themes.ts holds the terminal colour
   palettes of the client's Settings › 界面 › 终端 › 主题: hex colour values
   taken from the upstreams below and written into one TypeScript table (no
   upstream file is copied; each palette's values are recast as an object):

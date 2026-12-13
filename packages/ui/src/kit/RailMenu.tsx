@@ -1,0 +1,25 @@
+import { useRef, type ComponentType } from 'react';
+import { menuClosing } from './details-menu.ts';
+/** The shell's icon (App.tsx): a plain session's mark and the 「⋯」 menu. */
+export type RailIcon = ComponentType<{ name: 'session' | 'more' }>;
+
+export type RailMenuItem = { label: string; run: () => void; disabled?: boolean; danger?: boolean };
+
+/**
+ * A row's 「⋯」 menu (a workspace group's, a session's): its items, disabled ones kept in place, and `note` under them
+ * saying why. Esc or focus leaving it closes it.
+ */
+export function RailMenu({ label, items, note, icon: Icon }: { label: string; items: RailMenuItem[]; note?: string; icon: RailIcon }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  return <details ref={ref} className="shell-group-menu" {...menuClosing}>
+    <summary className="shell-button shell-icon-button" aria-label={label} title={label}><Icon name="more" /></summary>
+    <div className="shell-group-popover" role="menu" aria-label={label}>
+      {items.map(item => <button key={item.label} type="button" role="menuitem" className="shell-button" disabled={item.disabled}
+        data-danger={item.danger || undefined} onClick={() => {
+          if (ref.current) ref.current.open = false;
+          item.run();
+        }}>{item.label}</button>)}
+      {note && <p className="shell-menu-note">{note}</p>}
+    </div>
+  </details>;
+}

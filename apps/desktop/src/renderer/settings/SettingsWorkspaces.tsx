@@ -9,20 +9,21 @@ import type { BindingConflict, BuiltinState, CellRef, InitResult, Workspace, Wor
 import type { BindingResult, ProjectCandidates } from '../../../../../packages/contract/src/index.ts';
 import { errorText } from '../../../../../packages/contract/src/index.ts';
 import { validProjectName } from '../../../../../packages/contract/src/index.ts';
-import { aihubName, mappedProjects } from '../aihub-label.ts';
-import { InitResults, takenText } from '../WorkspaceAdd.tsx';
-import { Dialog, ErrorDetail, toast, useClosed } from '../ui/index.ts';
-import { GroupField, InlineAdd, InlineChecks, InlineField, InlineSwitch } from './inline.tsx';
-import { writeProject } from './projects-client.ts';
-import { suggestedProject } from './aihub-first-use.ts';
+import { aihubName, mappedProjects } from '@polyforge/ui/kit/browser';
+import { WorkspaceSection } from '../pages/ConfigSections.tsx';
+import { InitResults, takenText } from '@polyforge/ui/workspace';
+import { Dialog, ErrorDetail, toast, useClosed } from '@polyforge/ui/kit/components';
+import { GroupField, InlineAdd, InlineChecks, InlineField, InlineSwitch } from '@polyforge/ui/kit/components';
+import { writeProject } from '@polyforge/ui/settings/models';
+import { suggestedProject } from '@polyforge/ui/settings/read';
 import { builtinBadge } from './SettingsAihub.tsx';
-import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
+import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/kit/state';
 import { Button, Empty, failureDetail, Help, Icon, PageHead, PageTabs, ReadState, Row, Section, SectionHead, StatusBadge, useDetailLevel,
-  usePageTab, useSettingsAction } from './ui.tsx';
-import type { PageTab } from './ui.tsx';
+  usePageTab, useSettingsAction } from '@polyforge/ui/kit/components';
+import type { PageTab } from '@polyforge/ui/kit/components';
 import './aihub-intro.css';
-import { connectionLost } from '../host-login.ts';
-import { useReadAgain } from '../after-outage.ts';
+import { connectionLost } from '@polyforge/ui/kit/browser';
+import { useReadAgain } from '@polyforge/ui/kit/browser';
 
 type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
 const writable = (cell: CellRef) => cell.state === 'serving' || cell.state === 'degraded';
@@ -153,6 +154,7 @@ export function WorkspaceDetail({ props, path, navigate, onDeleted, section }: {
     </div>
     <div role="tabpanel" hidden={tab !== 'bindings'}>
     <Section id="bindings" title="项目绑定" scope="host">
+      <WorkspaceSection path={workspace.path} />
       {index.unavailable && <ErrorDetail className="pf-settings-error" detail={index.unavailable}>无法读取 AIHub 配置，项目暂不可编辑。</ErrorDetail>}
       {cells.length ? <>
         <Help>勾选即保存；一个项目在同一 AIHub 只能绑一个工作空间。</Help>

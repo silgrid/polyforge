@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/SessionRows.tsx, apps/desktop/src/renderer/session-time.ts, apps/desktop/src/renderer/app-shell.css, apps/desktop/src/renderer/settings/inline.tsx, apps/desktop/src/shared/pi-web.ts, apps/desktop/src/shared/workstation.ts
+// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/SessionRows.tsx, packages/ui/src/kit/session-time.ts, apps/desktop/src/renderer/app-shell.css, packages/ui/src/kit/settings/inline.tsx, apps/desktop/src/shared/pi-web.ts, apps/desktop/src/shared/workstation.ts
 // The sidebar's session list after pi-web's: each row's latest message time, a spinner while it runs, a green dot for
 // messages not seen yet (kept on the host, cleared by viewing the session), and its 「⋯」 menu — rename in place (Enter
 // saves, Esc and leaving cancel), archive to the 已归档 list and restore, delete for good behind a confirmation.

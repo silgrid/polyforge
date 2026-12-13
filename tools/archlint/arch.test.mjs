@@ -98,6 +98,20 @@ test('exact workspace exports resolve to their tracked files without granting ac
   ]);
 });
 
+test('desktop consumes UI through explicit workspace indexes only', t => {
+  const { run } = repo(t, {
+    'packages/ui/package.json': JSON.stringify({ name: '@polyforge/ui', exports: { './session': './src/session/index.ts' } }),
+    'packages/ui/src/session/index.ts': 'export const session = true;',
+    'packages/ui/src/settings/index.ts': 'export const settings = true;',
+    'apps/desktop/src/main.ts': `import '@polyforge/ui/session'; import '@polyforge/ui/settings';`,
+    'apps/desktop/src/other.ts': `import '../../../packages/ui/src/session/index.ts';`,
+  });
+  assert.deepEqual(run(lint, '--list').trim().split('\n'), [
+    'deep\tapps/desktop/src/main.ts\tpackages/ui/src/settings/index.ts',
+    'deep\tapps/desktop/src/other.ts\tpackages/ui/src/session/index.ts',
+  ]);
+});
+
 test('missing rows in old trees are errors, new domain files including reach are owned', t => {
   const { fails } = repo(t, {
     'packages/pf-engine/missing.ts': 'a', 'webui/missing.css': 'b', 'workflows/develop/unknown': 'c',

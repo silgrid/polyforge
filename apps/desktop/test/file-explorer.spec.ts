@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/FileExplorer.tsx, apps/desktop/src/renderer/file-explorer.css, apps/desktop/src/renderer/SidePanelTabs.tsx, apps/desktop/src/renderer/side-panel-tabs.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/client-state.ts
+// carries: packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/file-explorer.css, packages/ui/src/kit/SidePanelTabs.tsx, packages/ui/src/kit/side-panel-tabs.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/client-state.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { directory, file, listing, preview, routeFiles } from './file-explorer-fixture.ts';

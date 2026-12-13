@@ -1,19 +1,19 @@
 import { useId, useState } from 'react';
 import type { CSSProperties } from 'react';
-import type { SettingsOnboardingStep, SettingsPreferences, SettingsSessionFilter, SettingsViewProps } from './types.ts';
+import type { SettingsOnboardingStep, SettingsPreferences, SettingsSessionFilter, SettingsViewProps } from '@polyforge/ui/kit/state';
 import type { SettingsPageContext } from './nav.tsx';
-import { hideRules, maxRecentDays, recentDays } from '../session-filter.ts';
+import { hideRules, maxRecentDays, recentDays } from '@polyforge/ui/kit/browser';
 import { defaultPreferences, fontStackProblem, rangePreferences, scrollbackProblem, scrollbackRange, terminalFonts, terminalFontSizes,
-  uiFontSizeKey } from '../shell-preferences.ts';
-import type { RangePreference, TerminalFont } from '../shell-preferences.ts';
-import { usePhone } from '../mobile-shell.ts';
-import { useHighDpi } from '../screen-density.ts';
-import { ansiKeys, terminalTheme, terminalThemeChoices } from '../terminal-themes.ts';
-import type { TerminalThemeChoice } from '../terminal-themes.ts';
-import { themeChoices, useResolvedTheme } from '../ui/theme.ts';
-import type { Theme } from '../ui/theme.ts';
-import { InlineField, InlineRadio, InlineRange, InlineSelect, InlineStatus, InlineSwitch, useInstant } from './inline.tsx';
-import { Button, choices, Icon, PageHead, Row, Section, StatusBadge } from './ui.tsx';
+  uiFontSizeKey } from '@polyforge/ui/kit/state';
+import type { RangePreference, TerminalFont } from '@polyforge/ui/kit/state';
+import { usePhone } from '@polyforge/ui/kit/browser';
+import { useHighDpi } from '@polyforge/ui/kit/browser';
+import { ansiKeys, terminalTheme, terminalThemeChoices } from '@polyforge/ui/kit/state';
+import type { TerminalThemeChoice } from '@polyforge/ui/kit/state';
+import { themeChoices, useResolvedTheme } from '@polyforge/ui/kit/theme';
+import type { Theme } from '@polyforge/ui/kit/theme';
+import { InlineField, InlineRadio, InlineRange, InlineSelect, InlineStatus, InlineSwitch, useInstant } from '@polyforge/ui/kit/components';
+import { Button, choices, Icon, PageHead, Row, Section, StatusBadge } from '@polyforge/ui/kit/components';
 import { SettingsUpdateChannel } from './SettingsUpdateChannel.tsx';
 
 // 设置 › 界面: 外观, 使用偏好 and 终端. Their values are the shown host's client state (client-state.ts: every device

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { backOrder, closeLayers, keyboardInset, onPhone, shellPlatform, shellUserAgentTokens } from '../src/renderer/mobile-shell.ts';
-import type { BackLayer } from '../src/renderer/mobile-shell.ts';
+import { backOrder, closeLayers, keyboardInset, onPhone, shellPlatform, shellUserAgentTokens } from '@polyforge/ui/kit/browser';
+import type { BackLayer } from '@polyforge/ui/kit/browser';
 import type { ClientAppBridge } from '../src/shared/client-app-bridge.ts';
 
 const chrome = 'Mozilla/5.0 (Linux; Android 15; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/128.0.0.0 Mobile Safari/537.36';

@@ -1,3 +1,4 @@
+import type { WorkstationStatus } from '@polyforge/ui/kit/browser';
 import {
   app, BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, session, shell, Tray,
   WebContentsView,
@@ -14,10 +15,10 @@ import type { LauncherWorkstation, QuitView } from '../launcher/bridge.ts';
 import { androidDownloadUrl, CLIENT_APP_UPDATE, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS, DEFAULT_UPDATE_CHANNEL,
   githubDeviceUrl, isUpdateChannel, releasesUrl, UPDATE_CHANNELS } from '../shared/client-app-bridge.ts';
 import type {
-  ClientWorkstation, WorkstationChange, WorkstationDraft, WorkstationFailure, WorkstationId, WorkstationResult, WorkstationStatus,
+  ClientWorkstation, WorkstationChange, WorkstationDraft, WorkstationFailure, WorkstationId, WorkstationResult,
 } from '../shared/client-app-bridge.ts';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
-import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
+import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { draftIssue, issueFailure, keyIssue } from '../shared/workstation-install.ts';
 import { APP_NAME, applicationMenu, nameApp } from './app-menu.ts';
 import { quitFlow } from './app-quit.ts';

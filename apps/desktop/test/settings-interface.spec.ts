@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/settings/SettingsInterface.tsx, apps/desktop/src/renderer/settings/nav.tsx, apps/desktop/src/renderer/settings/types.ts, apps/desktop/src/renderer/App.tsx
+// carries: apps/desktop/src/renderer/settings/SettingsInterface.tsx, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/kit/settings/types.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { expectSettingsPage, goToSettings } from './settings-nav.ts';

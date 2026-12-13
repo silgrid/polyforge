@@ -1,21 +1,22 @@
 import { useState } from 'react';
 import type { FocusEvent, ReactNode } from 'react';
 import type { WorkspaceIndex } from '../../../../../packages/contract/src/index.ts';
-import { FailureReason } from '../ReadFailure.tsx';
-import { GroupField, GroupSecret, InlineAdd, InlineField, InlineSecret, useInlineGroup } from './inline.tsx';
+import { FailureReason } from '@polyforge/ui/kit/components';
+import { GroupField, GroupSecret, InlineAdd, InlineField, InlineSecret, useInlineGroup } from '@polyforge/ui/kit/components';
 import type {
   SettingsCell, SettingsCellTimeout, SettingsPage, SettingsRotateResult, SettingsRotateStatus, SettingsServerStatus, SettingsTarget, SettingsViewProps,
-} from './types.ts';
-import { Button, DangerZone, Empty, failureDetail, Help, Icon, LearnMore, PageHead, PageTabs, Row, Section, useDetailLevel } from './ui.tsx';
-import type { BadgeTone, PageNotice, PageTab } from './ui.tsx';
+} from '@polyforge/ui/kit/state';
+import { Button, DangerZone, Empty, failureDetail, Help, Icon, LearnMore, PageHead, PageTabs, Row, Section, useDetailLevel } from '@polyforge/ui/kit/components';
+import type { BadgeTone, PageNotice, PageTab } from '@polyforge/ui/kit/components';
 import { WorkspacesTab } from './SettingsWorkspaces.tsx';
-import { ProjectsView, projectMeta, SettingsProjects, useProjectList } from './SettingsProjects.tsx';
-import type { ProjectList } from './SettingsProjects.tsx';
-import { adminCells, SettingsUsers } from './SettingsUsers.tsx';
-import { usePhone } from '../mobile-shell.ts';
+import { ProjectsView, projectMeta, SettingsProjects, useProjectList } from '@polyforge/ui/settings/models';
+import type { ProjectList } from '@polyforge/ui/settings/models';
+import { adminCells, HubManagement, SettingsUsers } from '@polyforge/ui/settings/models';
+import { usePhone } from '@polyforge/ui/kit/browser';
 import { AihubEmpty, BuiltinDetails, BuiltinRow, builtinName, builtinRowId } from './SettingsAihub.tsx';
 import { AihubVersionSection } from './AihubUpgrade.tsx';
-import { ConfirmActionDialog, useConfirmAction } from '../ui/index.ts';
+import { ConfirmActionDialog, useConfirmAction } from '@polyforge/ui/kit/components';
+import { HubSection } from '../pages/ConfigSections.tsx';
 import { SettingsButler } from './SettingsButler.tsx';
 
 /** The AIHub pages (连接, 项目, 用户) and 工作空间: one mounted part while any of them shows (nav.tsx `mount`). */
@@ -232,7 +233,10 @@ function Cells({ props, id, select, navigate, merged }: {
             ? { run: props.onSetCellServer } : undefined}
           remove={connected && selected.id !== 'default' && selected.state !== 'removed' ? {
             run: props.onRemoveCell, onRemoved: () => { select(undefined); level.close(); },
-          } : undefined} />}</section>
+          } : undefined} />}
+        {profile && (!merged || tab === 'cells') && <HubSection profile={profile} />}
+        {connected && profile && (!merged || tab === 'cells') && <HubManagement key={`machines:${profile}`} profile={profile} />}
+      </section>
     </div>
   </>;
 }

@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { errorText } from '../../../../../packages/contract/src/index.ts';
-import { dateMinute } from '../format.ts';
+import { dateMinute } from '@polyforge/ui/kit/browser';
 import { openQuestions, readButlers, restartButler, saveHandoverThreshold } from '../butler-client.ts';
 import type { ButlerRow, ButlerState, ButlerView } from '../butler-client.ts';
-import { InlineField } from './inline.tsx';
-import { Button, Empty, Help, Row, Section } from './ui.tsx';
+import { InlineField } from '@polyforge/ui/kit/components';
+import { Button, Empty, Help, Row, Section } from '@polyforge/ui/kit/components';
 
 const states: Record<ButlerState, string> = {
   running: '在跑', starting: '启动中', restarting: '重启中', stopped: '已停止', 'no-model': '没有可用模型',

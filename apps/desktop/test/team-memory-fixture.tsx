@@ -5,10 +5,10 @@
 import { useState } from 'react';
 import type { CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MemoryView } from '../src/renderer/MemoryView.tsx';
-import { emptyComposer, toggleReference } from '../src/renderer/SessionView.tsx';
-import type { ComposerState } from '../src/renderer/SessionView.tsx';
-import { TeamMessages } from '../src/renderer/TeamMessages.tsx';
+import { MemoryView } from '@polyforge/ui/memory';
+import { emptyComposer, toggleReference } from '@polyforge/ui/session/pane';
+import type { ComposerState } from '@polyforge/ui/session/pane';
+import { TeamMessages } from '@polyforge/ui/messaging';
 import '../src/renderer/style.css';
 import '../src/renderer/app-shell.css';
 

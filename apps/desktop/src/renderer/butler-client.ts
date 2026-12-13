@@ -4,7 +4,7 @@
 import { hubNamePattern, projectNamePattern } from '../../../../packages/contract/src/index.ts';
 import { record } from '../../../../packages/contract/src/index.ts';
 import { isoTime, validStep } from '../../../../packages/contract/src/index.ts';
-import { hostJson } from './host-login.ts';
+import { hostJson } from '@polyforge/ui/kit/browser';
 import type { DagStep } from './workflow-dag.tsx';
 
 /** `no-model`: no candidate of the project's model chain can run, so no session starts; `stopped`: restarts gave up. */

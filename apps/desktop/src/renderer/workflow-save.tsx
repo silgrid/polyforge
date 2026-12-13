@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { errorText } from '../../../../packages/contract/src/index.ts';
-import { connectionLost, HostError, writeRefused } from './host-login.ts';
-import { Button, Dialog, ErrorDetail, toast, useClosed } from './ui/index.ts';
+import { connectionLost, HostError, writeRefused } from '@polyforge/ui/kit/browser';
+import { Button, Dialog, ErrorDetail, toast, useClosed } from '@polyforge/ui/kit/components';
 import { findings as readFindings, readSavePreview, saveDraft, savePreviewOf } from './workflow-client.ts';
 import type { Draft, Finding, SavePreview } from './workflow-client.ts';
 import { reviewChecklist } from './workflow-model.ts';
 import { DiffView, finalLabel, Findings, scenarioLabel } from './workflow-parts.tsx';
-import { useReadAgain } from './after-outage.ts';
+import { useReadAgain } from '@polyforge/ui/kit/browser';
 
 /**
  * 保存到已安装. The host checks the rev again for the review and answers the installed lane

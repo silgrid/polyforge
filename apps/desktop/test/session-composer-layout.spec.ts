@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/SessionAttachments.tsx, apps/desktop/src/renderer/SessionModelControls.tsx, apps/desktop/src/renderer/session-view.css, apps/desktop/src/renderer/session-model-controls.css, apps/desktop/src/renderer/session-markdown.css, apps/desktop/src/renderer/mobile-shell.ts
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionAttachments.tsx, packages/ui/src/session/SessionModelControls.tsx, packages/ui/src/session/session-view.css, packages/ui/src/session/session-model-controls.css, packages/ui/src/kit/session-markdown.css, packages/ui/src/kit/mobile-shell.ts
 // The desktop has the same composer as the phones (owner 2026-12-03): composer-layout.ts.
 import { expect, test } from '@playwright/test';
 import { checkComposer, checkTables, composerShots, openComposerSession } from './composer-layout.ts';

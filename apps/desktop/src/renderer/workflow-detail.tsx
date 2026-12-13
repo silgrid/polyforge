@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { usePhone } from './mobile-shell.ts';
-import { BackIcon } from './ui/icons.tsx';
+import { usePhone } from '@polyforge/ui/kit/browser';
+import { BackIcon } from '@polyforge/ui/kit/components';
 import { errorText } from '../../../../packages/contract/src/index.ts';
-import { connectionLost, writeRefused } from './host-login.ts';
-import { Button, Dialog, EmptyState, ErrorDetail, toast, useClosed } from './ui/index.ts';
+import { connectionLost, writeRefused } from '@polyforge/ui/kit/browser';
+import { Button, Dialog, EmptyState, ErrorDetail, toast, useClosed } from '@polyforge/ui/kit/components';
 import { changeInstalled, readFactoryDiff, readWorkflow } from './workflow-client.ts';
 import type { FileDiff, InstalledState, WorkflowDetail as Detail, WorkflowRow } from './workflow-client.ts';
 import { WorkflowDag } from './workflow-dag.tsx';
 import { DiffView, Findings, LaneBadges, LaneDocs, sharedDefinition, StepTable } from './workflow-parts.tsx';
 import type { Lane } from './workflow-client.ts';
-import { useAfterOutage } from './after-outage.ts';
+import { useAfterOutage } from '@polyforge/ui/kit/browser';
 
 type Read<T> = { key: string; value?: T; error?: string };
 

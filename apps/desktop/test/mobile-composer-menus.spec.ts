@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/ComposerMenus.tsx, apps/desktop/src/renderer/composer-menu.css, apps/desktop/src/renderer/slash-commands.ts, apps/desktop/src/renderer/file-fuzzy.ts, apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/App.tsx
+// carries: packages/ui/src/session/ComposerMenus.tsx, packages/ui/src/session/composer-menu.css, packages/ui/src/session/slash-commands.ts, packages/ui/src/session/file-fuzzy.ts, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*
 // The composer's 「/」 command palette and 「@」 file menu on a phone: the popup's fit runs at each width, state-only
 // cases at 390 (playwright.config.ts). A tap chooses, the popup stays inside the screen, Enter still breaks the line.
 import { test } from '@playwright/test';

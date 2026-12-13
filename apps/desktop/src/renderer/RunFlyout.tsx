@@ -4,9 +4,9 @@ import { errorText } from '../../../../packages/contract/src/index.ts';
 import type { JobRow, TaskRow } from '../../../../packages/contract/src/index.ts';
 import type { WorkRow } from '../../../../packages/contract/src/index.ts';
 import { taskElapsed, workRow } from '../../../../packages/contract/src/index.ts';
-import { hostJson } from './host-login.ts';
-import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
-import { dateMinute, formatDuration } from './format.ts';
+import { hostJson } from '@polyforge/ui/kit/browser';
+import { SafeSessionMarkdown } from '@polyforge/ui/kit/components';
+import { dateMinute, formatDuration } from '@polyforge/ui/kit/browser';
 import { readRun } from './butler-client.ts';
 import type { RunView } from './butler-client.ts';
 import { RunDag, runCounts } from './RunDag.tsx';
@@ -14,7 +14,7 @@ import { StepSettings } from './StepSettings.tsx';
 import { StepTranscript } from './StepTranscript.tsx';
 import { candidateLabel, stepLabel, useDispatchModels, WorkStatus } from './WorkStepPreview.tsx';
 import { dispatchClient, PrepDecision, transcriptSource } from './WorkItemParts.tsx';
-import { usePoll } from './poll.ts';
+import { usePoll } from '@polyforge/ui/kit/browser';
 
 /** `analysis`: a work item whose analysis waits for the owner (needs_owner), read through one workspace that maps it. */
 export type RunCard = { kind: 'job'; row: JobRow } | { kind: 'task'; row: TaskRow } | { kind: 'analysis'; row: WorkRow; workspace: string };

@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/WorkspaceAdd.tsx, apps/desktop/src/renderer/workspace-add.css, packages/contract/src/wire/client/workspace-wire.ts, apps/desktop/src/renderer/App.tsx
+// carries: packages/ui/src/workspace/WorkspaceAdd.tsx, apps/desktop/src/renderer/pages/WorkspaceDialog.tsx, packages/ui/src/workspace/workspace-add.css, packages/contract/src/wire/client/workspace-wire.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 

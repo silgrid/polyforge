@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/SessionTools.tsx, apps/desktop/src/renderer/session-turns.ts, apps/desktop/src/renderer/tool-runs.ts
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-turns.ts, packages/ui/src/session/tool-runs.ts
 // On a phone at 390: turn after turn longer than the history tail (long-turns.ts).
 import { expect, test } from '@playwright/test';
 import { earlierRepliesStayPut } from './long-turns.ts';

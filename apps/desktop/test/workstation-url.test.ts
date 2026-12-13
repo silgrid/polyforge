@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { allowsAppNavigation, allowsPermission, HOST_PAGE_PERMISSIONS, isExternalWebPage, isFeedbackIssuePage, isPageBlob, isPreviewPage, isTailscaleLoginPage, isWebTabFrame, previewExit, workstationOrigin } from '../src/main/workstation-url.ts';
-import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
+import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 
 const { err } = WORKSTATION_COPY;
 

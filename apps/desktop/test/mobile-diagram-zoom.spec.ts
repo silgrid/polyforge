@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/ImageZoom.tsx, apps/desktop/src/renderer/image-zoom.ts, apps/desktop/src/renderer/image-zoom.css, apps/desktop/src/renderer/MarkdownDiagram.tsx, apps/desktop/src/renderer/markdown-diagram.css, apps/desktop/src/renderer/svg-sanitize.ts, apps/desktop/src/renderer/FileView.tsx, apps/desktop/src/renderer/mobile-shell.ts
+// carries: packages/ui/src/kit/ImageZoom.tsx, packages/ui/src/kit/image-zoom.ts, packages/ui/src/kit/image-zoom.css, packages/ui/src/kit/MarkdownDiagram.tsx, packages/ui/src/kit/markdown-diagram.css, packages/ui/src/kit/svg-sanitize.ts, packages/ui/src/files/FileView.tsx, packages/ui/src/kit/mobile-shell.ts
 // A reply's ```svg picture zooms in the Android app, an .svg file in a phone's browser, once per phone width
 // (playwright.config.ts phone-*), with real touches (Chromium's touch events through CDP): a tap opens the picture
 // across the width, a vector at every zoom (an edge stays one or two screen pixels wide); a double tap zooms and goes

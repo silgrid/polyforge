@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/session-view.css
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-view.css
 // Shared by session-jump-latest.spec.ts (desktop) and mobile-session-jump-latest.spec.ts (phones): read more than a
 // quarter of a screen back from the newest message and a round 「↓」 shows over the thread's foot, centred, above the
 // composer; it scrolls to the newest message and goes once there. A reply streaming in meanwhile marks it with a dot,

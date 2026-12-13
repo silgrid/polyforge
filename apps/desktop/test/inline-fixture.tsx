@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { GroupField, GroupSecret, GroupSelect, InlineAdd, InlineChecks, InlineField, InlineGroup, InlineRange, InlineRefusal, InlineSecret,
-  InlineSelect, InlineSwitch } from '../src/renderer/settings/inline.tsx';
-import { useDocumentTheme } from '../src/renderer/ui/index.ts';
+  InlineSelect, InlineSwitch } from '@polyforge/ui/kit/components';
+import { useDocumentTheme } from '@polyforge/ui/kit/components';
 import '../src/renderer/style.css';
 import '../src/renderer/settings-view.css';
 

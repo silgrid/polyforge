@@ -3,7 +3,7 @@
 // CSS as a stylesheet of its own, added after the page's when it loads: rules of equal specificity then win where they
 // used to lose (a hidden panel shown, a disabled button's cursor). So the importer marks the view's old import place:
 //
-//   import './lazy-styles.ts?of=./MemoryView.tsx';
+//   import './lazy-styles.ts?of=@polyforge/ui/memory';
 //
 // and this plugin makes that import the view's stylesheets, every CSS file its static imports reach, in the order a
 // static import would load them (each where it is first reached; one the page reached before stays there). Its

@@ -1,11 +1,11 @@
-// carries: apps/desktop/src/renderer/preview-link.ts
+// carries: packages/ui/src/kit/preview-link.ts
 // A reply's preview links (preview-link.ts, polyforge#286 dev.31 PREVIEW): the bare /preview/<port>/ path the session
 // rules ask for, and the dev server's own local address under it, become the host's /preview/<port>/ link; the port list
 // the 「预览」 dialog reads is checked before it is shown.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Root } from 'mdast';
-import { atPreviewOrigin, filesHref, previewHref, previewList, previewTarget, remarkPreviewLinks, splitPreviewText } from '../src/renderer/preview-link.ts';
+import { atPreviewOrigin, filesHref, previewHref, previewList, previewTarget, remarkPreviewLinks, splitPreviewText } from '@polyforge/ui/kit/browser';
 
 const T = { timeout: 10_000 };
 

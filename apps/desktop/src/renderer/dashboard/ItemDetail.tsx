@@ -6,11 +6,11 @@ import { useEffect, useRef, useState } from 'react';
 import type { JobDetail } from '../../../../../packages/contract/src/index.ts';
 import type { DashboardItem, DashboardProject, Row } from '../../../../../packages/contract/src/index.ts';
 import { jobDetail, listFailure, workflowSteps } from '../../../../../packages/contract/src/index.ts';
-import { dateMinute } from '../format.ts';
+import { dateMinute } from '@polyforge/ui/kit/browser';
 import { statusLabel, stepLabel } from '../WorkStepPreview.tsx';
-import { Button } from '../ui/index.ts';
-import { BackIcon } from '../ui/icons.tsx';
-import { itemNumber, itemTitle, machineLabel, modelText, sinceText, stepText, timeText, unreportedText } from './model.ts';
+import { Button } from '@polyforge/ui/kit/components';
+import { BackIcon } from '@polyforge/ui/kit/components';
+import { itemNumber, itemTitle, machineLabel, modelText, sinceText, stepText, timeText, unreportedText } from '@polyforge/ui/kit/state';
 import { Loading, ReadError, SettingsJump, Tag } from './parts.tsx';
 import { DashboardReadError, dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
 

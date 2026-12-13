@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import type { LoginRenewal as Renewal } from './host-login.ts';
-import { renewalText } from './host-login.ts';
-import { Button, Dialog, Field } from './ui/index.ts';
+import type { LoginRenewal as Renewal } from '@polyforge/ui/kit/browser';
+import { renewalText } from '@polyforge/ui/kit/browser';
+import { Button, Dialog, Field } from '@polyforge/ui/kit/components';
 import './login-renewal.css';
 
 /**

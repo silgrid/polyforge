@@ -9,13 +9,13 @@
 import { useEffect } from 'react';
 import type { DashboardActive, DashboardLens, DashboardOverview, DashboardProject, DashboardStatus, Row } from '../../../../../packages/contract/src/index.ts';
 import { statusLabel, stepLabel } from '../WorkStepPreview.tsx';
-import { Button } from '../ui/index.ts';
+import { Button } from '@polyforge/ui/kit/components';
 import { ItemDetail } from './ItemDetail.tsx';
 import {
   activeStatuses, countText, filtered, groupings, groupPage, groupValue, liveGroupings, liveUnsupportedText, machineLabel, modelText, rangeText, sinceText,
   sortPage, stepOverdue, stepOverdueMinutes, stepText, tagged, unreportedText,
-} from './model.ts';
-import type { ActiveTag, Grouping, LiveFilter } from './model.ts';
+} from '@polyforge/ui/kit/state';
+import type { ActiveTag, Grouping, LiveFilter } from '@polyforge/ui/kit/state';
 import { GapNote, ItemName, Loading, ReadError, Tag } from './parts.tsx';
 import { DashboardReadError, dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
 

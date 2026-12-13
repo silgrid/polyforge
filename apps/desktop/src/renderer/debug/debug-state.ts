@@ -4,12 +4,12 @@
 // read on the host's clock (its `now` plus the time since the answer came), never compared with the browser's.
 import { debugSnapshotVersion, hostHolds } from '../../../../../packages/contract/src/index.ts';
 import type { DebugHolds, DebugSessionRow, DebugSnapshot, DebugStream } from '../../../../../packages/contract/src/index.ts';
-import type { ConnectionSource } from '../../shared/connection-status.ts';
+import type { ConnectionSource } from '@polyforge/ui/kit/browser';
 import { http1Connections, showAfterMs } from '../connection-bar-state.ts';
-import type { PageDebug } from '../../shared/page-debug.ts';
+import type { PageDebug } from '@polyforge/ui/kit/browser';
 import { hostHeartbeatMs, idleTimeoutMs } from '../../shared/page-stream.ts';
 import { epochMs, isCount, isRecord } from '../../../../../packages/contract/src/index.ts';
-import { formatBytes, formatDuration } from '../format.ts';
+import { formatBytes, formatDuration } from '@polyforge/ui/kit/browser';
 
 export const debugTickMs = 1_000;
 export const debugPollMs = 2_000;

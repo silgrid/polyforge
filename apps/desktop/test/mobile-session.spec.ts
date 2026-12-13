@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/SessionAttachments.tsx, apps/desktop/src/renderer/SessionModelControls.tsx, apps/desktop/src/renderer/session-view.css, apps/desktop/src/renderer/session-model-controls.css, apps/desktop/src/renderer/session-markdown.css
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionAttachments.tsx, packages/ui/src/session/SessionModelControls.tsx, packages/ui/src/session/session-view.css, packages/ui/src/session/session-model-controls.css, packages/ui/src/kit/session-markdown.css
 // The session view on a phone (owner 2026-12-03, a Xiaomi at ~412 px), once per phone width (playwright.config.ts
 // phone-*): replies run edge to edge without the avatar, the one composer (composer-layout.ts) and compact tables.
 import { expect, test } from '@playwright/test';

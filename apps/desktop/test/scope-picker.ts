@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/ScopePicker.tsx, apps/desktop/src/renderer/CheckboxSelect.tsx
+// carries: packages/ui/src/kit/ScopePicker.tsx, packages/ui/src/kit/CheckboxSelect.tsx
 // The data views' one scope dropdown (D26-E2, owner 2026-12-02): a button 「项目：…」 (「AIHub：…」 for the team messages'
 // Cells) opening a popover of radio buttons grouped under each workspace's name.
 import { expect } from '@playwright/test';

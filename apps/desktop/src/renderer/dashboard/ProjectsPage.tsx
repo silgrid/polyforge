@@ -2,7 +2,7 @@
 // items, where this host maps it and what of it runs now. Read-only: changes are 「去设置 › 项目」.
 import type { DashboardOverview, DashboardProjectDetail, ProjectRole, Row } from '../../../../../packages/contract/src/index.ts';
 import { statusLabel } from '../WorkStepPreview.tsx';
-import { countText } from './model.ts';
+import { countText } from '@polyforge/ui/kit/state';
 import { GapNote, ItemName, Loading, ReadError, SettingsJump, Tag } from './parts.tsx';
 import { dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
 

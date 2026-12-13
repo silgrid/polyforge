@@ -1,7 +1,7 @@
 import { useContext } from 'react';
 import { feedbackMyIssuesUrl } from '../../shared/client-app-bridge.ts';
-import { FeedbackContext } from '../feedback/context.ts';
-import { Button, Empty, Help, PageHead, Section } from './ui.tsx';
+import { FeedbackContext } from '@polyforge/ui/kit/browser';
+import { Button, Empty, Help, PageHead, Section } from '@polyforge/ui/kit/components';
 import '../feedback/feedback.css';
 
 /**

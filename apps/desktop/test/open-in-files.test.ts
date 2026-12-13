@@ -1,8 +1,8 @@
-// carries: apps/desktop/src/renderer/open-in-files.ts
+// carries: packages/ui/src/kit/open-in-files.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { resolveOpenInFiles, sessionRelativePath } from '../src/renderer/open-in-files.ts';
-import type { PathProbe } from '../src/renderer/open-in-files.ts';
+import { resolveOpenInFiles, sessionRelativePath } from '@polyforge/ui/kit/browser';
+import type { PathProbe } from '@polyforge/ui/kit/browser';
 
 test('a path becomes one relative to the session directory', () => {
   const cwd = '/work/repo';

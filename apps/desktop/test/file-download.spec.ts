@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/FileExplorer.tsx, apps/desktop/src/renderer/FileView.tsx, apps/desktop/src/renderer/file-download.ts, apps/desktop/src/renderer/save-file.ts, apps/desktop/src/renderer/file-explorer.css, apps/desktop/src/renderer/file-view.css, packages/files/src/files.ts
+// carries: packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, packages/ui/src/kit/file-download.ts, packages/ui/src/kit/save-file.ts, packages/ui/src/files/file-explorer.css, packages/ui/src/files/file-view.css, packages/files/src/files.ts
 // The files panel's 「下载」 against the real file routes (packages/files/src/files.ts) over real files: a file row's
 // download button and the open file's 「下载」 hand the file to the browser's downloads (its bytes checked by sha256),
 // a refusal reads in words, and a phone (390) taps the same button without hovering. With a phone app that saves files

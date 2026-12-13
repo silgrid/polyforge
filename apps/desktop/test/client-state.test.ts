@@ -1,9 +1,9 @@
-// carries: apps/desktop/src/renderer/client-state.ts, apps/desktop/src/renderer/session-filter.ts, apps/desktop/src/renderer/dashboard/model.ts
+// carries: packages/ui/src/kit/client-state.ts, packages/ui/src/kit/session-filter.ts, packages/ui/src/kit/dashboard/model.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ClientStateStore, decodeClientState, defaultClientState, maxFileTabs, withFileTabs, withFileTree } from '../src/renderer/client-state.ts';
-import { shownLens } from '../src/renderer/dashboard/model.ts';
-import { filterSessions, hideRules } from '../src/renderer/session-filter.ts';
+import { ClientStateStore, decodeClientState, defaultClientState, maxFileTabs, withFileTabs, withFileTree } from '@polyforge/ui/kit/state';
+import { shownLens } from '@polyforge/ui/kit/state';
+import { filterSessions, hideRules } from '@polyforge/ui/kit/browser';
 
 type Sent = { method: string; body?: Record<string, unknown>; keepalive?: boolean };
 

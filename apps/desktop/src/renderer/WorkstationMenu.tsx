@@ -1,14 +1,14 @@
 import { Fragment, useRef, useState, useSyncExternalStore } from 'react';
 import type { ComponentType, RefObject } from 'react';
 import type { AppHost, ClientWorkstation } from '../shared/client-app-bridge.ts';
-import { connectionSnapshot, subscribeConnection } from '../shared/connection-status.ts';
+import { connectionSnapshot, subscribeConnection } from '@polyforge/ui/kit/browser';
 import { errorText } from '../../../../packages/contract/src/index.ts';
-import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
+import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import type { PhoneHosts } from './app-hosts.ts';
 import type { ClientHosts } from './client-workstations.ts';
-import { closeMenu, menuClosing } from './details-menu.ts';
-import { shortHostName } from './session-place.ts';
-import { toast } from './ui/index.ts';
+import { closeMenu, menuClosing } from '@polyforge/ui/kit/browser';
+import { shortHostName } from '@polyforge/ui/kit/browser';
+import { toast } from '@polyforge/ui/kit/components';
 import './workstations.css';
 
 type MenuIcon = ComponentType<{ name: 'station' | 'chevron' | 'check' | 'plus' | 'more' }>;

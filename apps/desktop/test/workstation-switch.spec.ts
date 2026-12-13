@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/WorkstationMenu.tsx, apps/desktop/src/renderer/client-workstations.ts, apps/desktop/src/renderer/settings/WorkstationDialog.tsx, apps/desktop/src/renderer/settings/SettingsWorkstations.tsx, apps/desktop/src/renderer/workstations.css, apps/desktop/src/shared/workstation-install.ts, apps/desktop/src/shared/workstation-copy.ts
+// carries: apps/desktop/src/renderer/WorkstationMenu.tsx, apps/desktop/src/renderer/client-workstations.ts, apps/desktop/src/renderer/settings/WorkstationDialog.tsx, apps/desktop/src/renderer/settings/SettingsWorkstations.tsx, apps/desktop/src/renderer/workstations.css, apps/desktop/src/shared/workstation-install.ts, packages/ui/src/kit/workstation-copy.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { expectSettingsPage, goToSettings, hostTab, settingsList } from './settings-nav.ts';

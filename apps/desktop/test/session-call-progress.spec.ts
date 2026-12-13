@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/TurnActivity.tsx, packages/contract/src/wire/client/wire.ts
+// carries: packages/ui/src/session/TurnActivity.tsx, packages/contract/src/wire/client/wire.ts
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 

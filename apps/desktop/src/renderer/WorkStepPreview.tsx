@@ -5,14 +5,14 @@ import { effortLabel, harnessEfforts, isCandidateParts, terminalWorkItemStatuses
 import type { ContextUsage } from '../../../../packages/contract/src/index.ts';
 import type { JobCandidate, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView } from '../../../../packages/contract/src/index.ts';
 import { parseCandidate, workflowSteps } from '../../../../packages/contract/src/index.ts';
-import { dateMinute } from './format.ts';
-import { candidateName, candidateText, connectionName } from './model-label.ts';
-import type { SettingsHarnessCatalogs } from './settings/types.ts';
-import { writeRefused } from './host-login.ts';
-import { useWorkstationSettings } from './settings/workstation-settings-client.ts';
+import { dateMinute } from '@polyforge/ui/kit/browser';
+import { candidateName, candidateText, connectionName } from '@polyforge/ui/kit/state';
+import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
+import { writeRefused } from '@polyforge/ui/kit/browser';
+import { useWorkstationSettings } from '@polyforge/ui/kit/state';
 import { StepTranscript } from './StepTranscript.tsx';
 import type { TranscriptSource } from './StepTranscript.tsx';
-import { Button, ErrorDetail } from './ui/index.ts';
+import { Button, ErrorDetail } from '@polyforge/ui/kit/components';
 import './work-step-preview.css';
 
 // Lane step ids are project-neutral; an id without a label shows as is.

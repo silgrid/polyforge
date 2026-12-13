@@ -1,7 +1,7 @@
 // carries: apps/desktop/src/renderer/workflow-model.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { onPhone } from '../src/renderer/mobile-shell.ts';
+import { onPhone } from '@polyforge/ui/kit/browser';
 import { changeInstalled, createDraft, lane, listWorkflows, saveDraft } from '../src/renderer/workflow-client.ts';
 import type { Lane, LaneStep } from '../src/renderer/workflow-client.ts';
 import { accessSummary, accessText, patchOutcome, patchSummary, patchSummaryText, reviewChecklist, rewindEdges, simulationTrace, timeline } from '../src/renderer/workflow-model.ts';

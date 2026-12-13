@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react';
 import { errorText } from '../../../../packages/contract/src/index.ts';
-import { SessionIcon } from './SessionIcon.tsx';
-import type { ToolCardRender } from './SessionTools.tsx';
-import type { ToolRun } from './tool-runs.ts';
-import { ErrorDetail } from './ui/index.ts';
+import { SessionIcon } from '@polyforge/ui/kit/components';
+import type { ToolCardRender } from '@polyforge/ui/session/pane';
+import type { ToolRun } from '@polyforge/ui/session/model';
+import { ErrorDetail } from '@polyforge/ui/kit/components';
 import { draftDiff, readDraft } from './workflow-client.ts';
 import type { FileDiff } from './workflow-client.ts';
 import { patchOutcome, patchSummary, patchSummaryText } from './workflow-model.ts';
 import type { PatchOutcome, PatchSummary } from './workflow-model.ts';
 import { DiffView } from './workflow-parts.tsx';
-import { connectionLost } from './host-login.ts';
-import { useAfterOutage } from './after-outage.ts';
+import { connectionLost } from '@polyforge/ui/kit/browser';
+import { useAfterOutage } from '@polyforge/ui/kit/browser';
 
 // A patch's two revs never change once made: their summary is read once per page.
 const summaries = new Map<string, Promise<PatchSummary>>();

@@ -1,12 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { WorkstationDraft, WorkstationFailure, WorkstationResult } from '../../shared/client-app-bridge.ts';
 import { LOCAL_ORIGIN } from '../../shared/local-workstation-bridge.ts';
-import { WORKSTATION_COPY } from '../../shared/workstation-copy.ts';
+import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { keyIssue, nameIssue, parseAddress, splitPastedAddress } from '../../shared/workstation-install.ts';
 import type { FieldIssue, WorkstationIssue, WorkstationScheme } from '../../shared/workstation-install.ts';
 import { settle } from '../client-workstations.ts';
 import type { ClientHosts } from '../client-workstations.ts';
-import { Button, Dialog, Field } from '../ui/index.ts';
+import { Button, Dialog, Field } from '@polyforge/ui/kit/components';
 import '../workstations.css';
 
 const { dialog: copy, err } = WORKSTATION_COPY;

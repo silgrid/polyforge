@@ -1,0 +1,83 @@
+import { effortLabel, isEffort } from '@polyforge/contract';
+import type { CatalogModel, ModelRef } from '@polyforge/contract';
+import type { SettingsHarnessCatalogs } from './settings/types.ts';
+
+const claudeFamilies: Record<string, string> = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
+
+/** Claude's dated model IDs read as the family and version: claude-sonnet-4-5-20250929 → Sonnet 4.5, claude-3-5-haiku-… → Haiku 3.5. */
+export function claudeModelName(id: string): string | undefined {
+  const current = /^claude-(opus|sonnet|haiku)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(id);
+  if (current) return `${claudeFamilies[current[1]]} ${current[2]}${current[3] ? `.${current[3]}` : ''}`;
+  const older = /^claude-(\d+)(?:-(\d{1,2}))?-(opus|sonnet|haiku)(?:-\d{8})?$/.exec(id);
+  if (older) return `${claudeFamilies[older[3]]} ${older[1]}${older[2] ? `.${older[2]}` : ''}`;
+}
+
+/**
+ * How a reply's model reads (the composer's model chip rule, SessionModelControls): its catalog name when the session's
+ * catalog is already loaded — this never reads it — else Claude's family and version, else its ID. `title` names the
+ * provider by its connection name when the catalog knows it.
+ */
+export function modelDisplay(models: readonly CatalogModel[], ref: ModelRef): { name: string; title: string } {
+  const found = models.find(model => model.id === ref.id && model.provider === ref.provider) ??
+    models.find(model => model.id === ref.id && !ref.provider) ?? models.find(model => model.resolvedModel === ref.id);
+  const provider = ref.provider && (models.find(model => model.provider === ref.provider)?.providerName ?? ref.provider);
+  return { name: found?.name ?? claudeModelName(ref.id) ?? ref.id, title: [provider, ref.id].filter(Boolean).join(' / ') };
+}
+
+/** A model connection added in 设置 › Harness sits under an internal key (`polyforge-<uuid>`) that no page shows. */
+export const internalProvider = (provider: string) => /^polyforge-[0-9a-f]{8}-/.test(provider);
+
+/**
+ * A candidate's effort, split as pf splits it: the last `:` segment after the model is the effort only when it is a
+ * word of the closed effort set; any other segment (`qwen3:32b`) is part of the model ID. Unlike readCandidate it takes
+ * any harness prefix and keeps the text as written, since a page names whatever a chain row holds.
+ */
+export function candidateEffort(candidate: string) {
+  const at = candidate.lastIndexOf(':');
+  return at > candidate.indexOf(':') && isEffort(candidate.slice(at + 1)) ? candidate.slice(at + 1) : undefined;
+}
+
+/** A candidate's model without its effort: `pi:prov/model:high` → `pi:prov/model`; `pi:prov/qwen3:32b` stays whole. */
+export const candidateModel = (candidate: string) => candidateEffort(candidate) ? candidate.slice(0, candidate.lastIndexOf(':')) : candidate;
+
+const harnessNames: Record<string, string> = { claude: 'Claude Code', codex: 'Codex' };
+
+/** A Pi provider as a page names it: a managed connection by its name (the host's providerName), else its own key. */
+export const connectionName = (provider: string, providerName?: string) => providerName ?? (internalProvider(provider) ? 'Pi' : provider);
+
+/** A connected model as a chain candidate (`pi:<provider>/<id>`, `claude:<id>`), named as 设置 names it. */
+export type ConnectedModel = { model: string; candidate: string; name: string; connection: string };
+
+/** The models the host's connections offer (its Harness catalogs): Pi's by connection or provider, then Claude Code's. */
+export function connectedModels(catalogs: SettingsHarnessCatalogs | undefined): ConnectedModel[] {
+  return [
+    ...(catalogs?.pi ?? []).flatMap(model => model.provider ? [{ model: model.id, candidate: `pi:${model.provider}/${model.id}`,
+      name: model.name || model.id, connection: connectionName(model.provider, model.providerName) }] : []),
+    ...(catalogs?.claude ?? []).map(model => ({ model: model.id, candidate: `claude:${model.id}`, name: model.name || model.id,
+      connection: harnessNames.claude })),
+  ];
+}
+
+/** How a candidate reads; `listed`: the host's catalogs have its model. */
+export type CandidateName = { name: string; connection?: string; effort?: string; listed: boolean };
+
+/**
+ * The one rule every page names a chain candidate by (设置, 工作流, 任务, 工单): a listed model by its name and its
+ * connection's (a managed connection's is its providerName); anything else by its model's own ID, Claude Code by its
+ * harness. The full candidate string is for a title, never the text.
+ */
+export function candidateName(candidate: string, catalogs?: SettingsHarnessCatalogs): CandidateName {
+  const effort = candidateEffort(candidate);
+  const model = candidateModel(candidate);
+  const listed = connectedModels(catalogs).find(row => row.candidate === model);
+  const harness = model.slice(0, model.indexOf(':'));
+  const own = harness === 'pi' || harnessNames[harness] ? model.slice(harness.length + 1) : model;
+  const slash = own.indexOf('/');
+  const id = slash > 0 && (harness === 'pi' || internalProvider(own.slice(0, slash))) ? own.slice(slash + 1) : own;
+  const connection = listed?.connection ?? harnessNames[harness];
+  return { name: listed?.name ?? id, ...(connection ? { connection } : {}), ...(effort ? { effort } : {}), listed: Boolean(listed) };
+}
+
+/** A candidate in one line: 「GLM 5.3 · gmi-sub2 · 思考 高」. */
+export const candidateText = ({ name, connection, effort }: CandidateName) =>
+  [name, connection, effort && `思考 ${effortLabel(effort)}`].filter(Boolean).join(' · ');

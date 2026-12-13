@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/style.css, apps/desktop/src/renderer/screen-density.ts, apps/desktop/src/renderer/shell-preferences.ts, apps/desktop/src/renderer/**/*.css, apps/desktop/src/renderer/fonts/**
+// carries: apps/desktop/src/renderer/style.css, packages/ui/src/kit/screen-density.ts, packages/ui/src/kit/shell-preferences.ts, apps/desktop/src/renderer/**/*.css, apps/desktop/src/renderer/fonts/**
 // The interface type on a 普通屏 (owner 12-04: small medium-weight text blurred on a 2K screen at 1x). Every visible text
 // outside the conversation's, in the shell, its side panels, its pages and every 设置 page, is read twice on one page:
 // at device scale 2 (a 高清屏: the design) and 1 (a 普通屏), with 界面字号 at the design's 12 on both. On the 普通屏 a

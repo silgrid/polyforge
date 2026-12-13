@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/shared/page-stream.ts, apps/desktop/src/shared/workstation.ts, apps/desktop/src/shared/pi-web.ts, apps/desktop/src/renderer/WorkspaceShell.tsx, apps/desktop/src/renderer/SessionView.tsx
+// carries: apps/desktop/src/shared/page-stream.ts, apps/desktop/src/shared/workstation.ts, apps/desktop/src/shared/pi-web.ts, apps/desktop/src/renderer/WorkspaceShell.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Request } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';

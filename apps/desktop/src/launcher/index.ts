@@ -1,5 +1,5 @@
 import { version } from '../../package.json';
-import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
+import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { QUIT_LAUNCHER_SEARCH } from './bridge.ts';
 import type { Launcher, LauncherWorkstation, QuitView } from './bridge.ts';
 

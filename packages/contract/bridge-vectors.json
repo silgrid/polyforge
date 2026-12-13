@@ -1,0 +1,15 @@
+[
+  {"method":"tailnet.status","args":[],"result":{"connected":true}},
+  {"method":"tailnet.connect","args":[],"result":null},
+  {"method":"tailnet.disconnect","args":[],"result":null},
+  {"method":"net.fetch","args":[{"url":"https://station.invalid/","method":"GET"}],"result":{"status":200,"headers":{},"body":"ok"}},
+  {"method":"secure.get","args":["fixture"],"result":null},
+  {"method":"secure.set","args":["fixture","sample"],"result":null},
+  {"method":"secure.remove","args":["fixture"],"result":null},
+  {"method":"scan.qr","args":[],"result":"https://station.invalid/"},
+  {"method":"notify.show","args":["待你确认","请选择"],"result":null},
+  {"method":"files.save","args":["sample.txt","text/plain","b2s="],"result":true},
+  {"method":"shell.open","args":["https://station.invalid/"],"result":null},
+  {"method":"shell.back","args":[],"result":null},
+  {"method":"app.info","args":[],"result":{"platform":"ios","version":"1"}}
+]

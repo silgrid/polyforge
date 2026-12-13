@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/HistorySkeleton.tsx, apps/desktop/src/renderer/history-cache.ts, apps/desktop/src/renderer/session-view.css, apps/desktop/src/shared/pi-web.ts, apps/desktop/src/shared/workstation.ts
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/HistorySkeleton.tsx, packages/ui/src/session/history-cache.ts, packages/ui/src/session/session-view.css, apps/desktop/src/shared/pi-web.ts, apps/desktop/src/shared/workstation.ts
 // Opening a session (session-history-open.spec.ts on a desktop, mobile-session-history-open.spec.ts on a phone): the
 // thread's shape while the history is read, a word once the read is slow, a failed first read with its retry, the
 // latest 20 rows first and the earlier ones as the thread scrolls up, a session opened before shown at once, and the

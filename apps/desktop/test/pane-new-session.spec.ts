@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/PanePicker.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/session-panes.css
+// carries: packages/ui/src/session/PanePicker.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/session-panes.css
 // A split pane's empty state: 「新建会话」 beside 「选择会话」. With several workspaces, hovering it (or a click, or the
 // keyboard) lists the host's workspaces with their projects, and a pick starts a session there, with the default Harness,
 // in this pane; with one it starts there at once; with none it leads to 设置 › 工作空间.

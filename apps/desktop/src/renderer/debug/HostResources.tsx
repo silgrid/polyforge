@@ -7,8 +7,8 @@ import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { hostResourceWindowMs, hostResourceWindows } from '../../../../../packages/contract/src/index.ts';
 import type { HostDisk, HostResourceHistory, HostResources as Resources, HostResourceWindow } from '../../../../../packages/contract/src/index.ts';
-import { formatBytes } from '../format.ts';
-import { usePoll } from '../poll.ts';
+import { formatBytes } from '@polyforge/ui/kit/browser';
+import { usePoll } from '@polyforge/ui/kit/browser';
 import {
   addHistory, addReading, defaultWindow, emptySeries, formatClock, formatCores, formatRate, isWindow, limitNote, linePath, parseHostResources, readFailed,
   resourcesCopy as copy, resourcesGapSeconds, resourcesPollMs, resourcesPollTimeoutMs, sinceNote,

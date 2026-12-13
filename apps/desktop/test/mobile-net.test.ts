@@ -1,14 +1,14 @@
-// carries: apps/desktop/src/shared/request-links.ts, apps/desktop/src/renderer/connection-bar-state.ts, apps/desktop/src/shared/page-stream.ts, apps/desktop/src/shared/page-debug.ts
+// carries: packages/ui/src/kit/request-links.ts, apps/desktop/src/renderer/connection-bar-state.ts, apps/desktop/src/shared/page-stream.ts, packages/ui/src/kit/page-debug.ts
 // A mobile link drops and comes back often: the page's short requests share one way back (an answer to any of them
 // clears them all), the bar waits longer while only short requests stall, a quiet stream ends when the page comes
 // back, and the 调试 copy keeps a log of the outages.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ConnectionStatus } from '../src/shared/connection-status.ts';
-import { probeMs, probeTimeoutMs, RequestLinks } from '../src/shared/request-links.ts';
+import { ConnectionStatus } from '@polyforge/ui/kit/browser';
+import { probeMs, probeTimeoutMs, RequestLinks } from '@polyforge/ui/kit/browser';
 import { hiddenBar, nextBar, requestShowAfterMs, showAfterMs } from '../src/renderer/connection-bar-state.ts';
 import { PageStream, wakeStaleMs } from '../src/shared/page-stream.ts';
-import { noteConnection, readPageDebug } from '../src/shared/page-debug.ts';
+import { noteConnection, readPageDebug } from '@polyforge/ui/kit/browser';
 import type { PiWeb } from '../src/shared/pi-web.ts';
 
 /** Timers the test runs by hand: `run()` fires the earliest one. */

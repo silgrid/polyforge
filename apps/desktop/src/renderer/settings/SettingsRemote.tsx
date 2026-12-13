@@ -1,5 +1,5 @@
-import { usePhone } from '../mobile-shell.ts';
-import { PageHead } from './ui.tsx';
+import { usePhone } from '@polyforge/ui/kit/browser';
+import { PageHead } from '@polyforge/ui/kit/components';
 import { AndroidSigningCertificate, SettingsDevices } from './SettingsDevices.tsx';
 import './settings-remote.css';
 

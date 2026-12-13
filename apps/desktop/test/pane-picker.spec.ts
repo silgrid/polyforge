@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/PanePicker.tsx, apps/desktop/src/renderer/pane-picker.ts, apps/desktop/src/renderer/session-panes.css
+// carries: packages/ui/src/session/PanePicker.tsx, packages/ui/src/session/pane-picker.ts, packages/ui/src/session/session-panes.css
 // 「在当前窗格打开会话」 (a split pane's 「选择会话」): with real long titles — an owner's long name and unnamed sessions
 // listed by their first message, Markdown and paths included — every row is a title of at most two lines over one line of
 // workspace · Harness · status, and no row covers another, in a wide window and a narrow one. A search box filters the

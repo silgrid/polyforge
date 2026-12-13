@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { releasesUrl } from '../../shared/client-app-bridge.ts';
 import { installAppUpdate, useUpdateNews } from '../update-watch.ts';
-import { Button } from './ui.tsx';
+import { Button } from '@polyforge/ui/kit/components';
 import './settings-version.css';
 
 // The host updates through the update card (NativeHostUpdateCard.tsx); the Mac app checks and installs itself from its

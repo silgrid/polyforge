@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/SessionMessage.tsx, apps/desktop/src/renderer/SessionTools.tsx, apps/desktop/src/renderer/session-view.css, apps/desktop/src/renderer/session-markdown.css, apps/desktop/src/renderer/session-tools.css
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/session-markdown.css, packages/ui/src/session/session-tools.css
 // Screenshots of the session look (lane SESS, dev.28), to set beside pi-web's of the same conversation
 // (lanes/D26-dist/SESS/shots/piweb/): desktop 1440 and phone 390, a plain turn, the tools and a table, a running turn.
 // Skipped unless SESS_SHOTS names the directory they go to. SESS_FONTS may name a directory with NotoSansSC.ttf and

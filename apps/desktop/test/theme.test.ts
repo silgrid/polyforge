@@ -1,9 +1,9 @@
-// carries: apps/desktop/src/renderer/ui/theme.ts, apps/desktop/src/renderer/client-state.ts
+// carries: packages/ui/src/kit/ui/theme.ts, packages/ui/src/kit/client-state.ts
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { decodeClientState } from '../src/renderer/client-state.ts';
-import { appThemeSource, isThemeChoice, themeCanvas, themeChoices, themeScheme } from '../src/renderer/ui/theme.ts';
+import { decodeClientState } from '@polyforge/ui/kit/state';
+import { appThemeSource, isThemeChoice, themeCanvas, themeChoices, themeScheme } from '@polyforge/ui/kit/theme';
 
 test('雾青 (pi-web\'s mist) is a theme choice the page saves and reads back', { timeout: 10_000 }, () => {
   assert.deepEqual(decodeClientState({ theme: 'mist' }), { theme: 'mist' });

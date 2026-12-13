@@ -5,23 +5,23 @@ import type {
   CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject,
   SyntheticEvent,
 } from 'react';
-import { connectionLink, retryConnections } from '../shared/connection-status.ts';
+import { connectionLink, retryConnections } from '@polyforge/ui/kit/browser';
 import { errorText } from '../../../../packages/contract/src/index.ts';
 import type { Event, TerminalCommand, Transport } from '../../../../packages/contract/src/index.ts';
 import { randomUuid } from '../../../../packages/contract/src/index.ts';
-import { copyText } from './clipboard.ts';
-import { menuClosing } from './details-menu.ts';
+import { copyText } from '@polyforge/ui/kit/browser';
+import { menuClosing } from '@polyforge/ui/kit/browser';
 import { lazyView, loadCopy } from './lazy-view.tsx';
-import { useBackLayer, usePhone } from './mobile-shell.ts';
-import { clipboardReadable, readClipboardText } from './save-file.ts';
-import { terminalFontFamily } from './shell-preferences.ts';
-import type { TerminalPreferences } from './shell-preferences.ts';
-import { SidePanelTabs, sidePanelTabId } from './SidePanelTabs.tsx';
-import { terminalPanelStyle, terminalTheme } from './terminal-themes.ts';
+import { useBackLayer, usePhone } from '@polyforge/ui/kit/browser';
+import { clipboardReadable, readClipboardText } from '@polyforge/ui/kit/browser';
+import { terminalFontFamily } from '@polyforge/ui/kit/state';
+import type { TerminalPreferences } from '@polyforge/ui/kit/state';
+import { SidePanelTabs, sidePanelTabId } from '@polyforge/ui/kit/components';
+import { terminalPanelStyle, terminalTheme } from '@polyforge/ui/kit/state';
 import { comboLabel, keyBytes, withFirstKey } from './terminal-keys.ts';
 import type { Modifiers } from './terminal-keys.ts';
-import { call } from './transport.ts';
-import type { Theme } from './ui/theme.ts';
+import { call } from '@polyforge/ui/kit/browser';
+import type { Theme } from '@polyforge/ui/kit/theme';
 import '@xterm/xterm/css/xterm.css';
 import './workspace-shell.css';
 

@@ -12,13 +12,13 @@ import { aihubAddress, planPrune } from '../../shared/aihub-upgrade.ts';
 import type { AihubCheck, AihubContainer, AihubUpgradeJob, AihubUpgradePhase } from '../../shared/aihub-upgrade.ts';
 import { AIHUB_UPGRADE_COPY } from '../../shared/aihub-upgrade-copy.ts';
 import type { RemoteInstall, RemoteInstallField, SshFailure, SshHostKey, SshIdentity, SshTarget } from '../../shared/client-app-bridge.ts';
-import { WORKSTATION_COPY } from '../../shared/workstation-copy.ts';
+import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { parsePort, parseSshTarget, sshAuthIssue } from '../../shared/workstation-install.ts';
 import { remoteInstallBridge, settleRemote } from '../client-workstations.ts';
-import { Dialog, ErrorDetail } from '../ui/index.ts';
+import { Dialog, ErrorDetail } from '@polyforge/ui/kit/components';
 import { HostKeyCard, LoginPending, LoginProblem, SshLoginFields } from './RemoteInstallSteps.tsx';
 import type { SshFormValues } from './RemoteInstallSteps.tsx';
-import { Button, Help, Row, Section } from './ui.tsx';
+import { Button, Help, Row, Section } from '@polyforge/ui/kit/components';
 import '../workstations.css';
 import './aihub-upgrade.css';
 

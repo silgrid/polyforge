@@ -1,9 +1,9 @@
-// carries: apps/desktop/src/shared/page-stream.ts apps/station/src/event-stream.ts apps/desktop/src/shared/request-links.ts apps/desktop/src/renderer/connection-bar-state.ts
+// carries: apps/desktop/src/shared/page-stream.ts apps/station/src/event-stream.ts packages/ui/src/kit/request-links.ts apps/desktop/src/renderer/connection-bar-state.ts
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { heartbeatMs } from '../../station/src/event-stream.ts';
 import { hostHeartbeatMs, idleTimeoutMs, openTimeoutMs, wakeStaleMs } from '../src/shared/page-stream.ts';
-import { probeMs, probeTimeoutMs } from '../src/shared/request-links.ts';
+import { probeMs, probeTimeoutMs } from '@polyforge/ui/kit/browser';
 import { requestShowAfterMs, restoredMs, showAfterMs } from '../src/renderer/connection-bar-state.ts';
 
 test('the host beats every 2 s and the page counts a stream silent for three beats (6 s) as dropped', () => {

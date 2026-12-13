@@ -1,8 +1,8 @@
-// carries: apps/desktop/src/renderer/send-queue.ts
+// carries: packages/ui/src/session/send-queue.ts
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createSendQueue } from '../src/renderer/send-queue.ts';
-import type { QueuedMessage } from '../src/renderer/send-queue.ts';
+import { createSendQueue } from '@polyforge/ui/session/model';
+import type { QueuedMessage } from '@polyforge/ui/session/model';
 
 function memoryStorage() {
   const items = new Map<string, string>();

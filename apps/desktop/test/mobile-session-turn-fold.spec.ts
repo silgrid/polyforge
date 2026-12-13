@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/session-turns.ts, apps/desktop/src/renderer/SessionTools.tsx
+// carries: packages/ui/src/session/session-turns.ts, packages/ui/src/session/SessionTools.tsx
 // On a phone, once per phone width: a turn that stopped on a call (turn-on-call.ts).
 import { expect, test } from '@playwright/test';
 import { turnOnCall } from './turn-on-call.ts';

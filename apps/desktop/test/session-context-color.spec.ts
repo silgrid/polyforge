@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/context-level.ts, apps/desktop/src/renderer/SessionContextMeter.tsx, apps/desktop/src/renderer/ContextUsageDetail.tsx, apps/desktop/src/renderer/session-view.css
+// carries: packages/ui/src/session/context-level.ts, packages/ui/src/session/SessionContextMeter.tsx, packages/ui/src/session/ContextUsageDetail.tsx, packages/ui/src/session/session-view.css
 import { expect, test } from '@playwright/test';
 import { contextColors } from './session-quiet.ts';
 

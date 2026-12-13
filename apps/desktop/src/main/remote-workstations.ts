@@ -10,7 +10,7 @@ import type { WorkstationId } from '../shared/client-app-bridge.ts';
 import { keyIssue, MAX_KEY_BYTES, nameIssue, parseOrigin } from '../shared/workstation-install.ts';
 import type { WorkstationIssue } from '../shared/workstation-install.ts';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
-import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
+import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import type { ProxyMode } from './host-proxy.ts';
 import { privateDirectory, readPrivateFile, serialQueue, writePrivateAtomic } from './private-file.ts';
 

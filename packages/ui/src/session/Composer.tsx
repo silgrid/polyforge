@@ -1,0 +1,129 @@
+import type { FormEvent } from 'react';
+import { SessionAttachments } from './SessionAttachments.tsx';
+import { ContextMeter } from './SessionContextMeter.tsx';
+import { DialogCard } from './SessionDialog.tsx';
+import { SessionPermissionPicker } from './SessionPermissions.tsx';
+import { SessionBackground, SessionState } from './SessionRunningList.tsx';
+import { runningWork } from './session-running.ts';
+import { SessionIcon } from '../kit/SessionIcon.tsx';
+import { SessionModelControls } from './SessionModelControls.tsx';
+import { SendQueueList } from './SendQueueList.tsx';
+import type { useSessionPane } from './useSessionPane.tsx';
+
+import type { Message, History } from '@polyforge/contract';
+import { type SessionLocation, continuation, forkUnknownText, recentConversation, excerpt } from './useSessionPane.tsx';
+import { sentAttachments } from '../kit/session-upload.ts';
+
+export function Composer({ state: pane }: { state: ReturnType<typeof useSessionPane> }) {
+  const { session, updateComposer, onForgetFork, location, harnessChoice, onManageConnections, readOnly,
+    showLocation, unavailable, history, tools, status, loading, ready, attachments, references, attaching, editing,
+    pending, sending, stopPending, stopOverdue, dialogs, tasks, setDetail, setReveal, error, fileLinks, usage, input,
+    summaryId, summaryToggle, summaryOpen, setSummaryOpen, feedback, sessionOptions, noModels, permissions, queuedMessages,
+    queuePanel, offline, canFork, submit, dropQueued, retryQueued, cancelEdit, addAttachments, stop, canRefresh,
+    refreshHistory, answer, messages, harness, state, needsConfirmation, tone, forkPhase, showStop, stopDisabled, stopButton,
+    elsewhere, place, unstarted, actions, composerOpen, composerForm, menus, textarea, removeReference } = pane;
+  return <div className="session-dock"><div className="session-dock-column">
+      <div className="session-notices">
+        <SendQueueList ref={queuePanel} entries={queuedMessages} elsewhere={elsewhere} canRefresh={canRefresh}
+          context={{ running: status.running, awaiting: status.awaiting, offline,
+            blocked: pending?.phase === 'sending' ? 'sending' : pending && pending.phase !== 'sent' ? 'needs-user' : undefined }}
+          onCancel={entry => dropQueued(entry, false)} onRecall={entry => dropQueued(entry, true)} onRetry={retryQueued}
+          onCheck={refreshHistory} />
+        {error && <p className="session-notice" role="alert">{error}</p>}
+        {fileLinks.notice}
+        {sessionOptions.error && <p className="session-notice" role="alert">{sessionOptions.error}</p>}
+        {forkPhase === 'submitting' && <p className="session-notice" role="status">正在创建新会话…</p>}
+        {forkPhase === 'unknown' && <div className="session-notice session-notice-action" role="alert">{forkUnknownText}
+          {onForgetFork && <button type="button" className="session-link" onClick={onForgetFork}>已核对</button>}</div>}
+        {editing && !session.archived && <div className="session-notice session-notice-action" role="status">从此处编辑：发送后替换这条消息及之后的对话。
+          <button type="button" className="session-link" disabled={sending} onClick={cancelEdit}>取消编辑</button></div>}
+        {stopPending && status.running && <p className="session-notice" role="status">已发起停止，等待主机确认。</p>}
+        {stopOverdue && status.running && <p className="session-notice" role="status">主机尚未确认停止，会话仍在运行。</p>}
+        {dialogs.map(request => <DialogCard key={`${request.watch}:${request.dialog.id}`} request={request} session={session.title} onAnswer={value => answer(request, value)} />)}
+        {status.awaiting && !dialogs.length && <p className="session-notice" role="status">正在等待输入请求；未显示时可在此停止。</p>}
+        {unavailable && <p className="muted">{unavailable}</p>}
+        {session.archived && (readOnly ? <div className="session-notice session-notice-action" role="note">
+          工作空间「{readOnly.workspace}」{readOnly.removedWorkspaceLabel}，此会话只读：可以查看、复制消息，或另起新会话继续。
+          {readOnly.onContinue && <button type="button" className="session-link" disabled={loading}
+            onClick={() => readOnly.onContinue!(continuation(session, readOnly.workspace, readOnly.removedWorkspaceLabel, messages))}>另起新会话继续</button>}
+        </div> : <p className="muted">已归档会话不可发送消息。</p>)}
+      </div>
+      <div className="session-meta" data-place={showLocation || undefined}>
+        {showLocation ? <span className="session-location">
+          <SessionIcon name="computer" />
+          <span title={place.title}>{place.text}</span>
+          <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>
+        </span> : <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>}
+        <SessionState word={unavailable ? '只读' : needsConfirmation ? '待你确认' : state} tone={tone} />
+        <SessionBackground items={runningWork(tools, history.tools, tasks)} onOpen={key => setReveal({ key })}
+          onDetail={taskId => setDetail(tasks.find(task => task.taskId === taskId))}
+          onGone={() => (input.current ?? summaryToggle.current)?.focus({ preventScroll: true })} />
+        {needsConfirmation && showStop && !session.archived && stopButton}
+        <button ref={summaryToggle} className="session-plain" type="button" aria-expanded={summaryOpen} aria-controls={summaryId}
+          onClick={() => setSummaryOpen(open => !open)}>{summaryOpen ? '收起总结' : '总结'}</button>
+        {feedback && <button className="session-plain" type="button" onClick={() => feedback({ workspace: session.workspace ?? undefined,
+          chat: () => recentConversation(messages) })}>反馈</button>}
+      </div>
+      <SessionSummary id={summaryId} open={summaryOpen} messages={messages} history={history} cwd={session.cwd} location={location} />
+      {composerOpen && <form ref={composerForm} className="session-composer" data-running={status.running && !needsConfirmation || undefined}
+        data-harness={session.harness}
+        onSubmit={(event: FormEvent) => {
+          event.preventDefault();
+          void submit(status.running ? 'steer' : undefined);
+        }} onKeyDown={event => {
+          if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+          if (event.key === 'Escape' && status.running && !stopDisabled && !status.awaiting && !dialogs.length) {
+            event.preventDefault();
+            void stop();
+          }
+        }}>
+        {session.archived ? <div className="session-composer-box"><div className="session-input-row">{actions}</div></div> : <>
+          {menus.menu}
+          <SessionAttachments value={attachments} disabled={attaching} busy={attaching}
+            onAdd={files => void addAttachments(files)}
+            onRemove={index => updateComposer(current => ({ ...current, attachments: current.attachments.filter((_, position) => position !== index) }))}
+            field={textarea} actions={actions} tools={<>
+              <SessionModelControls options={sessionOptions} harness={harness} onManageConnections={onManageConnections}
+                harnessChoice={unstarted ? harnessChoice : undefined}
+                disabled={!canFork || forkPhase === 'submitting' || Boolean(sessionOptions.value?.locked)} />
+              <SessionPermissionPicker permissions={permissions} harness={harness} running={status.running}
+                blocked={!canFork || forkPhase === 'submitting'} />
+              <ContextMeter usage={usage} harness={session.harness} />
+            </>}>
+            {references.length > 0 && <ul className="session-references" aria-label="已附上的记忆">
+              {references.map(item => <li key={item.id} title={item.truncated ? '正文超过 100,000 字符，只附上开头部分。' : undefined}>
+                <button type="button" aria-label={`移除记忆引用 ${item.title}`} title="移除记忆引用"
+                  onClick={() => removeReference(item.id)}><SessionIcon name="close" /></button>
+                <span>已附上记忆 · {item.title}{item.truncated && '（正文已截断）'}</span>
+              </li>)}
+            </ul>}
+          </SessionAttachments>
+        </>}
+      </form>}
+      {noModels && <p className="session-composer-hint" role="status">暂无可用模型。
+        {onManageConnections && <button type="button" className="session-link" onClick={onManageConnections}>管理连接</button>}</p>}
+    </div></div>;
+}
+
+function SessionSummary({ id, open, messages, history, cwd, location }: {
+  id: string; open: boolean; messages: Message[]; history: History; cwd: string; location?: SessionLocation;
+}) {
+  if (!open) return <section id={id} hidden />;
+  const firstPrompt = messages.find(message => message.role === 'user' && message.text.trim());
+  const latestPrompt = messages.findLast(message => message.role === 'user' && message.text.trim());
+  const latestReply = messages.findLast(message => message.role === 'assistant' && message.text.trim());
+  // Tools recorded after the latest prompt; a prompt not yet in history has none recorded.
+  const positions = new Map(history.entryIds.map((entry, index) => [entry, index]));
+  const after = !latestPrompt ? -1 : latestPrompt.entryId === undefined ? Infinity : positions.get(latestPrompt.entryId) ?? Infinity;
+  const recentTools = [...new Set(history.tools.filter(tool => (positions.get(tool.entryId) ?? -1) > after).map(tool => tool.name))];
+  return <section className="session-summary" id={id} aria-label="会话总结" tabIndex={0}>
+    <dl>
+      {firstPrompt && <><dt>{history.hasMore ? '最早可见请求' : '起始请求'}</dt><dd>{excerpt(sentAttachments(firstPrompt.text).text, 140)}</dd></>}
+      {latestPrompt && latestPrompt !== firstPrompt && <><dt>最新请求</dt><dd>{excerpt(sentAttachments(latestPrompt.text).text, 140)}</dd></>}
+      {latestReply && <><dt>最近回复</dt><dd>{excerpt(latestReply.text, 180)}</dd></>}
+      {recentTools.length > 0 && <><dt>最近回复中的工具</dt><dd>{recentTools.join('、')}</dd></>}
+      {location && <><dt>项目范围</dt><dd>{location.project || '对话'}</dd></>}
+      <dt>工作目录</dt><dd>{cwd || '未报告'}</dd>
+    </dl>
+  </section>;
+}

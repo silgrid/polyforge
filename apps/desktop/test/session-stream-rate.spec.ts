@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/stream-token-rate.ts, apps/desktop/src/renderer/SessionMessage.tsx, apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/SessionTools.tsx, apps/desktop/src/renderer/SessionIcon.tsx, apps/desktop/src/renderer/session-view.css, packages/contract/src/wire/client/wire.ts
+// carries: packages/ui/src/session/stream-token-rate.ts, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/kit/SessionIcon.tsx, packages/ui/src/session/session-view.css, packages/contract/src/wire/client/wire.ts
 // While a reply streams, its turn's head shows the reply's estimated output tokens and, after half a second, its tokens
 // per second, in one of four colours; both go when the reply ends (pi-web MessageView.tsx:740-825). The page's clock is
 // held, so each 300 ms tick runs when the test says and the rate is exact. TPS_SHOTS=<dir> also photographs the head in

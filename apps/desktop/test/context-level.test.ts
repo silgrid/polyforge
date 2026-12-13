@@ -1,7 +1,7 @@
-// carries: apps/desktop/src/renderer/context-level.ts
+// carries: packages/ui/src/session/context-level.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { contextLevel } from '../src/renderer/context-level.ts';
+import { contextLevel } from '@polyforge/ui/session/model';
 
 // The context use's colour by share of the window: under 70% green, 70%–90% (both ends) yellow, over 90% red, unknown
 // neutral.

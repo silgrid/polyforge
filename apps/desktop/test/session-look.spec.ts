@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/SessionMessage.tsx, apps/desktop/src/renderer/SessionTools.tsx, apps/desktop/src/renderer/session-view.css, apps/desktop/src/renderer/session-markdown.css, apps/desktop/src/renderer/session-tools.css
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/session-markdown.css, packages/ui/src/session/session-tools.css
 // The session reads as pi-web does (owner 2026-12-03, final): messages across the whole session width, the prompt a
 // light teal block on the right, the reply without an avatar under a small 「harness/模型」 line, the process a plain
 // summary line, tool cards in pi-web's tone, pi-web's tables, and 复制 / 从此处编辑 / 新会话 on hover while the time

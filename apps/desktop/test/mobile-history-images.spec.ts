@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/HistoryImages.tsx, apps/desktop/src/renderer/history-images.ts, apps/desktop/src/renderer/history-images.css, apps/desktop/src/renderer/SessionMessage.tsx, apps/desktop/src/renderer/SessionTools.tsx
+// carries: packages/ui/src/session/HistoryImages.tsx, packages/ui/src/session/history-images.ts, packages/ui/src/session/history-images.css, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/SessionTools.tsx
 // The history's pictures in the Android app, once per phone width (playwright.config.ts phone-*): a sent message's
 // picture and a tool result's open whole across the width on a tap, the app's back closes them; a row an older host
 // wrote keeps 「[图片]」. Screenshots go to PF_HISTIMG_SHOTS when it is set (lanes/D29/HISTIMG/shots).

@@ -1,13 +1,13 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { ClientAppBridge } from '../shared/client-app-bridge.ts';
-import { connectionLink, connectionSnapshot, retryConnections, subscribeConnection } from '../shared/connection-status.ts';
+import { connectionLink, connectionSnapshot, retryConnections, subscribeConnection } from '@polyforge/ui/kit/browser';
 import { loginStreams, onLoginStreams } from '../shared/page-stream.ts';
 import { barCopy, hiddenBar, nextBar, poolHint, protocolOf } from './connection-bar-state.ts';
 import type { BarState } from './connection-bar-state.ts';
-import { CloseIcon } from './ui/icons.tsx';
-import { Button } from './ui/index.ts';
+import { CloseIcon } from '@polyforge/ui/kit/components';
+import { Button } from '@polyforge/ui/kit/components';
 import './connection-bar.css';
-import { revealSendQueue } from './send-queue.ts';
+import { revealSendQueue } from '@polyforge/ui/session/model';
 
 /** A page on this machine's loopback (the Mac app's local host) reaches its host without any network. */
 const loopback = new Set(['127.0.0.1', 'localhost', '[::1]']);

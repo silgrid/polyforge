@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/pull-refresh.ts, apps/desktop/test/fixture.mjs
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/kit/pull-refresh.ts, apps/desktop/test/fixture.mjs
 // The pull's fit is checked at each width; recovery state tests run at 390 (playwright.config.ts). A phone may come back from sleep,
 // the background or another network with no visibility change, its watch dead though it looks connected
 // (/__fixture/mute: the host stops sending the session's events, the page stream says nothing). The newest end is the

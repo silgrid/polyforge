@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/ConnectionBar.tsx, apps/desktop/src/renderer/connection-bar.css, apps/desktop/src/renderer/connection-bar-state.ts, apps/desktop/src/shared/connection-status.ts, apps/desktop/src/shared/client-app-bridge.ts, apps/desktop/src/renderer/SessionView.tsx
+// carries: apps/desktop/src/renderer/ConnectionBar.tsx, apps/desktop/src/renderer/connection-bar.css, apps/desktop/src/renderer/connection-bar-state.ts, packages/ui/src/kit/connection-status.ts, apps/desktop/src/shared/client-app-bridge.ts, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx
 // The bar's fit runs at each width; the state-only stream test runs at 390 (playwright.config.ts). As on desktop, in
 // the Android app the shell's own 「正在恢复连接」 (its Tailscale node, the host unreachable) reaches the page through
 // the bridge (window.polyforgeClient.onConnection) and shows in that one bar, not in a native banner.

@@ -7,11 +7,11 @@
 // with its own fix: a command its hint names → 复制命令, any other its hint in the sentence. doctorTable holds every
 // check of doctor's report.ts (health-rows.test.ts reads them and fails on a drift). doctor's own English words stay
 // under 「原文」, `Cell` said as 连接.
-import { formatBytes } from '../format.ts';
+import { formatBytes } from '@polyforge/ui/kit/browser';
 import { linuxSandboxCommand } from '../../shared/linux-sandbox.ts';
 import type { LinuxSandbox } from '../../shared/linux-sandbox.ts';
 import type { DoctorItem, DoctorStatus, HarnessNodeHealth, HealthDisk, HealthOrigin, HealthReport, NativeServices, TailscaleHealth, UnitHealth } from './health-client.ts';
-import type { SettingsPage, SettingsTarget } from './types.ts';
+import type { SettingsPage, SettingsTarget } from '@polyforge/ui/kit/state';
 
 export type HealthStatus = DoctorStatus;
 /** The 2 blocks, in the page's order. */

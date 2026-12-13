@@ -1,7 +1,7 @@
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { feedbackIssueNewUrl, feedbackMyIssuesUrl, tailscaleLoginHost } from '../shared/client-app-bridge.ts';
 import { parseOrigin } from '../shared/workstation-install.ts';
-import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
+import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 
 /**
  * A remote host's origin: a root HTTP or HTTPS address on any host, without path, query, fragment or credentials,

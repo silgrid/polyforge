@@ -1,8 +1,8 @@
-// carries: apps/desktop/src/shared/pi-web.ts apps/desktop/src/shared/connection-status.ts
+// carries: apps/desktop/src/shared/pi-web.ts packages/ui/src/kit/connection-status.ts
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AnswerLost, CommandOutcomeUnknown } from '../../../packages/contract/src/index.ts';
-import { connectionSnapshot, retryConnections } from '../src/shared/connection-status.ts';
+import { connectionSnapshot, retryConnections } from '@polyforge/ui/kit/browser';
 import { PiWeb } from '../src/shared/pi-web.ts';
 
 type Seen = { method: string; path: string; key: string | null };
