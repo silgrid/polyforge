@@ -16,7 +16,8 @@
 
 import { performance } from 'node:perf_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { formatRFC3339NanoUTC, parseRFC3339Nano } from '@polyforge/pf-core/gostd';
+import { formatTime } from '@polyforge/contract/host';
+import { instantNanos as parseRFC3339Nano } from '../../record-time.ts';
 import { PfError } from '@polyforge/kernel';
 import {
   procCwd, procEnviron, procListAll, procStat, procStillListed, readBootTime, type ProcStat,
@@ -237,7 +238,7 @@ export async function rootIdentityHolds(target: CleanupTarget): Promise<boolean>
 
 /** time.Now().UTC().Format(time.RFC3339Nano) (state.go nowStamp), at the millisecond the JS clock has. */
 function nowStamp(): string {
-  return formatRFC3339NanoUTC(BigInt(Date.now()) * 1_000_000n);
+  return formatTime(new Date());
 }
 
 /**
@@ -250,7 +251,7 @@ export async function processStartStamp(pid: number): Promise<string> {
   const st = await procStat(pid);
   const bt = await bootTime();
   if (st === null || bt === 0) return nowStamp();
-  return formatRFC3339NanoUTC(BigInt(bt) * 1_000_000_000n + BigInt(st.start) * 10_000_000n);
+  return formatTime(new Date(Number(bt) * 1000 + Number(st.start) * 10));
 }
 
 /** Maps fn over items with at most `limit` calls in flight, answers in item order. */

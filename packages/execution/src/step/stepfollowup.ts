@@ -14,7 +14,8 @@
 //
 // Reach: step agents only (stepcall.ts), and only their own work item.
 
-import { quoted, stepInput, trimSpace } from '../request.ts';
+import { diagnosticString as quoted } from '@polyforge/kernel';
+import { stepInput, trimSpace } from '../request.ts';
 import { AihubError, AihubTransportError } from '@polyforge/hub';
 import { type GoRawJSON } from '../../../kernel/src/index.ts';
 import { ERROR_CODES, type api, compact, wistatus } from '@polyforge/contract/host';

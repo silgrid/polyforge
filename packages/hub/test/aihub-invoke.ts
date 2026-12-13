@@ -5,8 +5,8 @@
 // (aihub-live.test.ts).
 
 import { GoRawJSON } from '../../kernel/src/index.ts';
-import { decode, go, marshal, api, type GoType } from '../../contract/index.ts';
-import { AihubError, AihubClient, CreateWorkItemRequest, WorkItemEvent, type WorkItemFilter } from '../src/aihub/index.ts';
+import { decode, go, marshal, api, encodeDocument, OrderedObject, type GoType } from '../../contract/index.ts';
+import { AihubError, AihubClient, CreateWorkItemRequest, type WorkItemFilter } from '../src/aihub/index.ts';
 
 /** Go client calls the TS client does not carry (dev.30 D7: the message face's delivery cursor); the replays skip their vectors. */
 export const notCarried: ReadonlySet<string> = new Set(['DeliverMessage']);
@@ -93,7 +93,10 @@ export async function invoke(c: AihubClient, call: Call): Promise<Result> {
       case 'GetWorkItem':
         return okJSON(api.WorkItem, await c.getWorkItem(s(0)));
       case 'GetWorkItemEvents':
-        return okJSON(go.slice(WorkItemEvent), await c.getWorkItemEvents(s(0)));
+        return { ok: { json: encodeDocument((await c.getWorkItemEvents(s(0)))?.map(e => new OrderedObject([
+          ['id', e.id ?? 0], ['created_at', e.created_at ?? ''], ['actor', e.actor || undefined],
+          ['type', e.type ?? ''], ['payload', e.payload ?? null],
+        ])) ?? null) } };
       case 'Queue':
         return okJSON(go.slice(api.WorkItem), await c.queue(s(0)));
       case 'CreateWorkItem':

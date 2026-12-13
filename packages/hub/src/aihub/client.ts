@@ -30,25 +30,14 @@
 import type { IncomingMessage } from 'node:http';
 import type { KeyObject } from 'node:crypto';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
-import { api, decode, go, GoTyped as GoTypedBody, marshal, ERROR_CODES, type GoType } from '../../../contract/index.ts';
-import { goDecodeUTF8, truncateRunes } from '../../../pf-core/src/gostd/text.ts';
+import { api, decode, GoTyped as GoTypedBody, marshal, ERROR_CODES, type GoType } from '@polyforge/contract/host';
+import { listValues, objectFields } from './fields.ts';
+import { encodeDocument, parseOrdered } from '@polyforge/contract/host';
 import { asPfError, PfError } from '@polyforge/kernel';
 import { HEADER_MACHINE_ID, HEADER_NONCE, HEADER_SIGNATURE, HEADER_TIMESTAMP, newNonce, sign } from '../machinesign/index.ts';
-import {
-  canonicalHeaderKey,
-  GoValues,
-  parseRequestURL,
-  pathEscape,
-  pathUnescape,
-  queryEscape,
-  requestURI,
-  resolveReference,
-  urlString,
-  type RequestURL,
-} from '../../../pf-core/src/gostd/url.ts';
-import { formatDuration } from '../../../pf-core/src/gostd/duration.ts';
+import { headerName, pathBytes, query, queryPart, responseText, segment, target, waitDuration } from './target.ts';
 import { contentFactsOf } from '../../../execution/src/workflow/analysis.ts';
-import { CreateWorkItemRequest, WorkItemEvent, type FleetLiveQuery, type FollowupFilter, type MemorySearch, type NoteFilter, type WorkItemFilter } from './types.ts';
+import { CreateWorkItemRequest, type WorkItemEvent, type FleetLiveQuery, type FollowupFilter, type MemorySearch, type NoteFilter, type WorkItemFilter } from './types.ts';
 
 /** The answer bound (Go: io.LimitReader 32 MiB): a longer answer is cut, not refused. */
 export const MAX_ANSWER_BYTES = 32 << 20;
@@ -276,16 +265,16 @@ type Answer = HubAnswer;
 type Header = Map<string, string[]>;
 
 function hset(h: Header, k: string, v: string): void {
-  h.set(canonicalHeaderKey(k), [v]);
+  h.set(headerName(k), [v]);
 }
 function hadd(h: Header, k: string, v: string): void {
-  const key = canonicalHeaderKey(k);
+  const key = headerName(k);
   const vs = h.get(key);
   if (vs) vs.push(v);
   else h.set(key, [v]);
 }
 function hget(h: Header | Record<string, string[]>, k: string): string {
-  const vs = h instanceof Map ? h.get(canonicalHeaderKey(k)) : h[k.toLowerCase()];
+  const vs = h instanceof Map ? h.get(headerName(k)) : h[k.toLowerCase()];
   return vs?.[0] ?? '';
 }
 
@@ -293,12 +282,10 @@ function hget(h: Header | Record<string, string[]>, k: string): string {
 const binary = (s: string): string => Buffer.from(s, 'utf8').toString('latin1');
 
 /** stripPassword: a URL for an error message, a userinfo password masked. */
-function errURL(u: RequestURL): string {
-  const s = urlString(u);
-  const at = u.authority.lastIndexOf('@');
-  const colon = u.authority.indexOf(':');
-  if (at < 0 || colon < 0 || colon > at) return s;
-  return s.replace(u.authority.slice(0, at + 1), u.authority.slice(0, colon) + ':***@');
+function errURL(u: URL): string {
+  const safe = new URL(u);
+  if (safe.password) safe.password = '***';
+  return safe.href;
 }
 
 /** Go's urlErrorOp: "Get", "Post", ... */
@@ -312,7 +299,7 @@ const JSON_WS = new Set([0x20, 0x09, 0x0a, 0x0d]);
 /** json.RawMessage of a 2xx body: the JSON value's bytes (validated), surrounding whitespace cut. */
 function rawJSON(data: Buffer): Buffer {
   try {
-    decode(go.raw, goDecodeUTF8(data));
+    parseOrdered(responseText(data));
   } catch (e) {
     throw new AihubDecodeError((e as Error).message, { cause: e });
   }
@@ -327,7 +314,7 @@ function rawJSON(data: Buffer): Buffer {
 function decodeAs<T>(t: GoType<T>, data: Buffer): T {
   if (data.length === 0) return (t.kind === 'struct' ? {} : null) as T;
   try {
-    const v = decode(t, goDecodeUTF8(data));
+    const v = decode(t, responseText(data));
     return (v === undefined && t.kind === 'struct' ? {} : v) as T;
   } catch (e) {
     throw new AihubDecodeError((e as Error).message, { cause: e });
@@ -338,12 +325,12 @@ function decodeAs<T>(t: GoType<T>, data: Buffer): T {
 function typedError(status: number, data: Buffer): AihubError {
   let ae: api.Error | undefined;
   try {
-    ae = decode(api.Error, goDecodeUTF8(data));
+    ae = decode(api.Error, responseText(data));
   } catch {
     ae = undefined;
   }
   if (ae && ae.code) return new AihubError(ae.code, ae.detail ?? '', ae.extra instanceof GoRawJSON ? ae.extra : undefined);
-  return new AihubError(`HTTP-${status}`, `HTTP ${status}: ${goDecodeUTF8(truncateRunes(data, 200))}`);
+  return new AihubError(`HTTP-${status}`, `HTTP ${status}: ${Array.from(responseText(data)).slice(0, 200).join('')}`);
 }
 
 /**
@@ -355,16 +342,16 @@ function typedError(status: number, data: Buffer): AihubError {
 export function escapeWorkItemRef(ref: string): string {
   let b: Uint8Array;
   try {
-    b = pathUnescape(ref);
+    b = pathBytes(ref);
   } catch {
     b = Buffer.from(ref, 'utf8');
   }
-  return pathEscape(b);
+  return segment(b);
 }
 
 /** WorkItemFilter.pathAt: the filter's query on a list route. */
 function filterPath(base: string, f: WorkItemFilter): string {
-  const q = new GoValues();
+  const q = new URLSearchParams();
   for (const [k, v] of [
     ['project', f.project],
     ['status', f.status],
@@ -377,14 +364,14 @@ function filterPath(base: string, f: WorkItemFilter): string {
   ] as const) {
     if (v) q.set(k, v);
   }
-  for (const a of f.attrs ?? []) q.add('attr', a);
+  for (const a of f.attrs ?? []) q.append('attr', a);
   if ((f.limit ?? 0) > 0) q.set('limit', String(f.limit));
-  return base + '?' + q.encode();
+  return base + '?' + query(q);
 }
 
 /** The fleet's live view path: its set parameters, sorted; none, no query. */
 function fleetLivePath(f: FleetLiveQuery): string {
-  const q = new GoValues();
+  const q = new URLSearchParams();
   for (const [k, v] of [
     ['project', f.project],
     ['mine', f.mine],
@@ -392,35 +379,36 @@ function fleetLivePath(f: FleetLiveQuery): string {
   ] as const) {
     if (v) q.set(k, v);
   }
-  const enc = q.encode();
+  const enc = query(q);
   return '/api/v1/fleet/live' + (enc ? '?' + enc : '');
 }
 
-const WorkItems = go.struct<{ items?: api.WorkItem[] | null }>('aihubclient.items', () => [go.field('items', go.slice(api.WorkItem))]);
-/**
- * The ready queue's items view (polyforge#295): each row is the work item
- * less its content and attrs, plus the content facts AIHub read off the
- * content; `view` echoes the view applied (absent from an AIHub that does
- * not know the parameter — it answers the three-segment queue, full rows).
- */
-type ReadyRowWire = api.WorkItem & {
-  content_facts?: api.ContentFacts; waited_by?: number; required_capabilities?: string[] | null; claim_for?: string;
-  components?: string[] | null; foundational?: boolean; held_by?: string;
-};
-const ReadyRow = go.struct<ReadyRowWire>('aihubclient.readyRow', () => [
-  ...api.WorkItem.fields!(),
-  go.field('content_facts', api.ContentFacts),
-  go.field('waited_by', go.int),
-  go.field('required_capabilities', go.slice(go.string)),
-  go.field('claim_for', go.string, 'omitempty'),
-  go.field('components', go.slice(go.string)),
-  go.field('foundational', go.bool),
-  go.field('held_by', go.string, 'omitempty'),
-]);
-const ReadyRows = go.struct<{ view?: string; items?: ReadyRowWire[] | null }>('aihubclient.readyRows', () => [
-  go.field('view', go.string),
-  go.field('items', go.slice(ReadyRow)),
-]);
+function answerFields<T>(data: Buffer, read: (fields: Record<string, string>) => T): T {
+  try {
+    const text = data.length ? responseText(rawJSON(data)) : '{}';
+    return read(objectFields(text));
+  } catch (cause) {
+    throw new AihubDecodeError((cause as Error).message, { cause });
+  }
+}
+
+function workItems(data: Buffer): api.WorkItem[] | null {
+  return answerFields(data, fields => listValues(fields.items)?.map(raw => decode(api.WorkItem, raw) ?? {} as api.WorkItem) ?? null);
+}
+
+function stringField(raw?: string): string | undefined {
+  if (!raw || raw === 'null') return undefined;
+  if (!raw.startsWith('"')) throw new Error('expected a string');
+  return JSON.parse(raw);
+}
+
+function integerField(raw?: string): number | bigint | undefined {
+  if (!raw || raw === 'null') return undefined;
+  if (!/^-?\d+$/.test(raw)) throw new Error('expected an integer');
+  const n = BigInt(raw);
+  if (BigInt.asIntN(64, n) !== n) throw new Error('integer out of range');
+  return Number.isSafeInteger(Number(n)) ? Number(n) : n;
+}
 
 /** One executable ready-queue row and the facts of its content (the auto-pull's acceptance and analysis checks). */
 export interface ReadyItem {
@@ -440,17 +428,9 @@ export interface AnalysisFacts {
   components: string[];
   foundational: boolean;
 }
-const AnalysisFactsWrite = go.struct<AnalysisFacts & { nonce?: string }>('aihubclient.analysisFactsWrite', () => [
-  go.field('components', go.slice(go.string)),
-  go.field('foundational', go.bool),
-  go.field('nonce', go.string, 'omitempty'),
-]);
 
-const Events = go.struct<{ attrs?: { events?: WorkItemEvent[] | null } }>('aihubclient.events', () => [
-  go.field('attrs', go.struct('aihubclient.eventsAttrs', () => [go.field('events', go.slice(WorkItemEvent))])),
-]);
 
-const p = pathEscape;
+const p = segment;
 const wi = escapeWorkItemRef;
 
 /** One AIHub server's client. */
@@ -506,9 +486,9 @@ export class AihubClient {
     const signals = [AbortSignal.timeout(this.#timeoutMs)];
     if (signal) signals.push(signal);
     const sig = AbortSignal.any(signals);
-    let url: RequestURL;
+    let url: ReturnType<typeof target>;
     try {
-      url = parseRequestURL(this.baseURL + path);
+      url = target(this.baseURL + path);
     } catch (e) {
       throw new AihubTransportError(`parse ${JSON.stringify(this.baseURL + path)}: ${(e as Error).message}`, { cause: e });
     }
@@ -541,9 +521,9 @@ export class AihubClient {
       }
       const loc = hget(ans.headers, 'location');
       if (loc === '') return ans;
-      let next: RequestURL;
+      let next: ReturnType<typeof target>;
       try {
-        next = resolveReference(url, loc);
+        next = target(loc, url);
       } catch (e) {
         throw new AihubTransportError(`${op(method)} ${JSON.stringify(errURL(url))}: failed to parse Location header ${JSON.stringify(loc)}: ${(e as Error).message}`, { cause: e });
       }
@@ -556,9 +536,9 @@ export class AihubClient {
         const bodyHeader = ['Content-Encoding', 'Content-Language', 'Content-Location', 'Content-Type'].includes(k);
         if (!(sensitive && stripSensitive) && !(bodyHeader && !includeBody)) copied.set(k, vs);
       }
-      if (!(url.scheme === 'https' && next.scheme === 'http')) {
+      if (!(url.protocol === 'https:' && next.protocol === 'http:')) {
         const explicit = hget(copied, 'Referer');
-        hset(copied, 'Referer', explicit || urlString(url));
+        hset(copied, 'Referer', explicit || url.href);
       }
       if (hops >= MAX_REDIRECTS) throw new AihubTransportError(`${op(method)} ${JSON.stringify(loc)}: stopped after 10 redirects`);
       curMethod = nextMethod;
@@ -568,7 +548,7 @@ export class AihubClient {
   }
 
   /** One HTTP exchange: the request as net/http's Transport writes it, handed to the transport. */
-  #send(method: string, url: RequestURL, body: Buffer | null, header: Header, signal: AbortSignal): Promise<Answer> {
+  #send(method: string, url: ReturnType<typeof target>, body: Buffer | null, header: Header, signal: AbortSignal): Promise<Answer> {
     // Node adds no Host to an array of headers: the URL's host, as net/http writes it (an empty port dropped)
     const flat: string[] = ['Host', binary(url.host.endsWith(':') ? url.host.slice(0, -1) : url.host)];
     let ae = false;
@@ -584,10 +564,10 @@ export class AihubClient {
     if (gzip) flat.push('Accept-Encoding', 'gzip');
     return this.#transport.send({
       method,
-      scheme: url.scheme,
-      hostname: url.hostname,
+      scheme: url.protocol.slice(0, -1),
+      hostname: url.hostname.replace(/^\[|\]$/g, ''),
       port: url.port,
-      requestURI: binary(requestURI(url)),
+      requestURI: binary(url.requestURI),
       headers: flat,
       body: body && body.length > 0 ? body : null,
       gzip,
@@ -600,7 +580,7 @@ export class AihubClient {
     const h = this.#stamp();
     let raw: Buffer | null = null;
     if (body !== undefined && body !== null) {
-      raw = Buffer.from(marshal(go.any, body));
+      raw = Buffer.from(encodeDocument(body));
       hset(h, 'Content-Type', 'application/json');
     }
     const ans = await this.#roundTrip(method, path, raw, h, opts?.signal);
@@ -621,14 +601,8 @@ export class AihubClient {
 
   // ---- the generic doors ---------------------------------------------------
 
-  /**
-   * Do: a request whose body is any JSON-encodable value (a GoTyped keeps
-   * its Go type, a GoRawJSON is sent compacted; null/undefined is no body);
-   * with out, the answer decoded as Go decodes it.
-   */
-  async do<T = undefined>(method: string, path: string, body?: unknown, out?: GoType<T>, opts?: CallOptions): Promise<T | undefined> {
-    const data = await this.#call(method, path, body, opts);
-    return out && data.length > 0 ? decodeAs(out, data) : undefined;
+  async do(method: string, path: string, body?: unknown): Promise<void> {
+    await this.#call(method, path, body);
   }
 
   /** Do with a json.RawMessage out: the answer's JSON value byte for byte (null for an empty body). */
@@ -653,7 +627,7 @@ export class AihubClient {
       hset(h, HEADER_NONCE, nonce);
       let signPath: Uint8Array = Buffer.from(pathQuery.split('?')[0]!, 'utf8');
       try {
-        signPath = pathUnescape(signPath);
+        signPath = pathBytes(signPath);
       } catch {
         // a malformed escape is signed as written
       }
@@ -673,7 +647,7 @@ export class AihubClient {
   /** The signed round trip's whole answer (status, headers, body), a refusal included. */
   async #signedAnswer(method: string, path: string, body: unknown): Promise<Answer> {
     if (!this.machineKey || this.machineID === '') throw new AihubError(ERROR_CODES.ErrAuthUnauthorized, 'machine identity is not loaded');
-    const raw = body !== undefined && body !== null ? Buffer.from(marshal(go.any, body)) : Buffer.alloc(0);
+    const raw = body !== undefined && body !== null ? Buffer.from(encodeDocument(body)) : Buffer.alloc(0);
     const ts = Math.floor(this.#now() / 1000);
     const h = this.#stamp();
     if (body !== undefined && body !== null) hset(h, 'Content-Type', 'application/json');
@@ -684,7 +658,7 @@ export class AihubClient {
     // the server verifies the decoded request path: a slug escapes its '#' on the wire
     let signPath: Uint8Array = Buffer.from(path.split('?')[0]!, 'utf8');
     try {
-      signPath = pathUnescape(signPath);
+      signPath = pathBytes(signPath);
     } catch {
       // a malformed escape is signed as written
     }
@@ -719,13 +693,27 @@ export class AihubClient {
 
   /** The work item's event history (the durable record of whether a ticket has run before). */
   async getWorkItemEvents(idOrSlug: string): Promise<WorkItemEvent[] | null> {
-    const v = await this.#typed(Events, 'GET', '/api/v1/work-items/' + wi(idOrSlug) + '?include=events');
-    return v.attrs?.events ?? null;
+    const data = await this.#call('GET', '/api/v1/work-items/' + wi(idOrSlug) + '?include=events', undefined);
+    return answerFields(data, fields => {
+      const attrs = objectFields(fields.attrs ?? '{}');
+      return listValues(attrs.events)?.map(raw => {
+        const row = objectFields(raw);
+        const event: WorkItemEvent = {};
+        const id = integerField(row.id);
+        if (id !== undefined) event.id = id;
+        for (const k of ['created_at', 'actor', 'type'] as const) {
+          const s = stringField(row[k]);
+          if (s !== undefined) event[k] = s;
+        }
+        if (row.payload !== undefined) event.payload = new GoRawJSON(row.payload);
+        return event;
+      }) ?? null;
+    });
   }
 
   /** The ready queue's executable items, full rows (`pf doctor`'s project read; the auto-pull reads readyItems). */
   async queue(project: string): Promise<api.WorkItem[] | null> {
-    return (await this.#typed(WorkItems, 'GET', '/api/v1/projects/' + p(project) + '/ready-queue')).items ?? null;
+    return workItems(await this.#call('GET', '/api/v1/projects/' + p(project) + '/ready-queue', undefined));
   }
 
   /**
@@ -737,16 +725,28 @@ export class AihubClient {
    * With machine, each row's held_by is judged as that machine would claim (its executor's primary host only).
    */
   async readyItems(project: string, machine = ''): Promise<ReadyItem[]> {
-    const q = new GoValues().set('view', 'items');
+    const q = new URLSearchParams({ view: 'items' });
     if (machine !== '') q.set('machine', machine);
-    const a = await this.#typed(ReadyRows, 'GET', '/api/v1/projects/' + p(project) + '/ready-queue?' + q.encode());
-    const slim = a.view === 'items';
-    return (a.items ?? []).map(({ content_facts, waited_by, required_capabilities, claim_for: _claimFor, components, foundational, held_by, ...item }) => ({
-      item,
-      facts: slim ? (content_facts ?? { acceptance: false, analysis: false, analysis_unconfirmed: false }) : contentFactsOf(item.content ?? ''),
-      claim: { waitedBy: Number(waited_by ?? 0), capabilities: required_capabilities ?? [], heldBy: held_by ?? '' },
-      ...(components ? { analysis: { components, foundational: foundational === true } } : {}),
-    }));
+    const data = await this.#call('GET', '/api/v1/projects/' + p(project) + '/ready-queue?' + query(q), undefined);
+    return answerFields(data, fields => {
+      const slim = stringField(fields.view) === 'items';
+      return (listValues(fields.items) ?? []).map(raw => {
+        const item = decode(api.WorkItem, raw) ?? {} as api.WorkItem;
+        const row = objectFields(raw);
+        const facts = row.content_facts ? decode(api.ContentFacts, row.content_facts) : undefined;
+        const components = listValues(row.components)?.map(v => stringField(v) ?? '');
+        const capabilities = listValues(row.required_capabilities)?.map(v => stringField(v) ?? '') ?? [];
+        const foundational = JSON.parse(row.foundational ?? 'false') ?? false;
+        if (typeof foundational !== 'boolean') throw new Error('expected a boolean');
+        stringField(row.claim_for);
+        return {
+          item,
+          facts: slim ? facts ?? { acceptance: false, analysis: false, analysis_unconfirmed: false } : contentFactsOf(item.content ?? ''),
+          claim: { waitedBy: Number(integerField(row.waited_by) ?? 0), capabilities, heldBy: stringField(row.held_by) ?? '' },
+          ...(components ? { analysis: { components, foundational } } : {}),
+        };
+      });
+    });
   }
 
   createWorkItem(req: CreateWorkItemRequest): Promise<Buffer | null> {
@@ -785,7 +785,7 @@ export class AihubClient {
 
   /** PATCH the whitelisted fields (goal, content, labels, priority, milestone, waiting_on, clean_pause, bundle_name). */
   patchWorkItem(id: string, body: Record<string, unknown> | null): Promise<Buffer | null> {
-    return this.#raw('PATCH', '/api/v1/work-items/' + wi(id), new GoTypedBody(go.map(go.any), body));
+    return this.#raw('PATCH', '/api/v1/work-items/' + wi(id), body ?? new GoRawJSON('null'));
   }
 
   /** Appends one comment (no edit, no delete). */
@@ -814,7 +814,7 @@ export class AihubClient {
   }
 
   async listWorkItems(f: WorkItemFilter): Promise<api.WorkItem[] | null> {
-    return (await this.#typed(WorkItems, 'GET', filterPath('/api/v1/work-items', f))).items ?? null;
+    return workItems(await this.#call('GET', filterPath('/api/v1/work-items', f), undefined));
   }
 
   listWorkItemsFilteredRaw(f: WorkItemFilter): Promise<Buffer | null> {
@@ -844,7 +844,7 @@ export class AihubClient {
   }
 
   removeDependency(blocking: string, blocked: string, kind: string): Promise<Buffer | null> {
-    return this.#raw('DELETE', '/api/v1/work-items/' + wi(blocked) + '/dependencies/' + wi(blocking) + '/' + pathEscape(Buffer.from(kind, 'utf8')));
+    return this.#raw('DELETE', '/api/v1/work-items/' + wi(blocked) + '/dependencies/' + wi(blocking) + '/' + segment(kind));
   }
 
   dependenciesRaw(idOrSlug: string): Promise<Buffer | null> {
@@ -855,8 +855,7 @@ export class AihubClient {
 
   /** The memory retrieval: a keyword search (each hit with a 120-rune excerpt) or, with no q, browse mode. */
   searchMemories(s: MemorySearch): Promise<Buffer | null> {
-    const v = new GoValues();
-    v.set('project', s.project);
+    const v = new URLSearchParams({ project: s.project });
     if (s.q) v.set('q', s.q);
     if (s.match) v.set('match', s.match);
     if (s.sort) v.set('sort', s.sort);
@@ -866,7 +865,7 @@ export class AihubClient {
     if (s.tags && s.tags.length > 0) v.set('tags', s.tags.join(','));
     if ((s.limit ?? 0) > 0) v.set('limit', String(s.limit));
     if (s.writerKind) v.set('writer_kind', s.writerKind);
-    return this.#raw('GET', '/api/v1/memories/search?' + v.encode());
+    return this.#raw('GET', '/api/v1/memories/search?' + query(v));
   }
 
   /** One memory's metadata (no content). */
@@ -895,7 +894,7 @@ export class AihubClient {
   }
   /** The member picker's search (an admin or a project maintainer). */
   searchUsers(q: string): Promise<Buffer | null> {
-    return this.#raw('GET', '/api/v1/users/search?' + new GoValues().set('q', q).encode());
+    return this.#raw('GET', '/api/v1/users/search?' + query(new URLSearchParams({ q })));
   }
   /** The calling key's own identity. */
   me(): Promise<Buffer | null> {
@@ -967,8 +966,8 @@ export class AihubClient {
 
   /** Long-polls the signed holder feed; waitMs > 0 is sent as a Go duration. */
   inbox(faces: string, waitMs: number): Promise<api.MachineInbox> {
-    let path = '/api/v1/machines/inbox?faces=' + queryEscape(faces);
-    if (waitMs > 0) path += '&wait=' + formatDuration(BigInt(Math.round(waitMs * 1e6)));
+    let path = '/api/v1/machines/inbox?faces=' + queryPart(faces);
+    if (waitMs > 0) path += '&wait=' + waitDuration(waitMs);
     return this.#signedTyped(api.MachineInbox, 'GET', path);
   }
 
@@ -1061,11 +1060,11 @@ export class AihubClient {
   }
   /** One conversation's history (after/before/limit ≤ 0 are left off). */
   listMessages(convID: string, after: number, before: number, limit: number): Promise<Buffer | null> {
-    const v = new GoValues();
+    const v = new URLSearchParams();
     if (after > 0) v.set('after', String(after));
     if (before > 0) v.set('before', String(before));
     if (limit > 0) v.set('limit', String(limit));
-    const enc = v.encode();
+    const enc = query(v);
     return this.#raw('GET', '/api/v1/conversations/' + p(convID) + '/messages' + (enc ? '?' + enc : ''));
   }
   getMessage(id: string): Promise<Buffer | null> {
@@ -1154,7 +1153,7 @@ export class AihubClient {
    */
   writeAnalysisFacts(workItem: string, facts: AnalysisFacts): Promise<api.WorkItem> {
     return this.#signedTyped(api.WorkItem, 'PUT', '/api/v1/work-items/' + wi(workItem) + '/analysis-facts',
-      new GoTypedBody(AnalysisFactsWrite, { ...facts, nonce: this.#nonce() }));
+      new GoRawJSON(JSON.stringify({ components: facts.components, foundational: facts.foundational, nonce: this.#nonce() || undefined })));
   }
 
   // ---- the follow-up ledger (api/followups.go) -------------------------------
@@ -1165,13 +1164,13 @@ export class AihubClient {
 
   /** One page of a project's items, oldest first (state "" or "all" lists every state). */
   followupsRaw(project: string, f: FollowupFilter = {}): Promise<Buffer | null> {
-    const v = new GoValues().set('project', project);
+    const v = new URLSearchParams({ project });
     if (f.state) v.set('state', f.state);
     if (f.area) v.set('area', f.area);
     if (f.source) v.set('source', f.source);
     if (f.after) v.set('after', f.after);
     if ((f.limit ?? 0) > 0) v.set('limit', String(f.limit));
-    return this.#raw('GET', '/api/v1/followups?' + v.encode());
+    return this.#raw('GET', '/api/v1/followups?' + query(v));
   }
   async followups(project: string, f: FollowupFilter = {}): Promise<api.FollowupsList> {
     return decodeAs(api.FollowupsList, (await this.followupsRaw(project, f)) ?? Buffer.alloc(0));
@@ -1208,7 +1207,7 @@ export class AihubClient {
   }
   /** The grant or queue position one request id holds for this machine and ticket (never the token). */
   lookupLease(requestID: string, workItem: string): Promise<api.LeaseGrant> {
-    return this.#signedTyped(api.LeaseGrant, 'GET', '/api/v1/leases/requests/' + p(requestID) + '?work_item=' + queryEscape(workItem));
+    return this.#signedTyped(api.LeaseGrant, 'GET', '/api/v1/leases/requests/' + p(requestID) + '?work_item=' + queryPart(workItem));
   }
   #lease<T>(kind: string, verb: string, t: GoType<T>, body: T): Promise<api.LeaseGrant> {
     return this.#signedTyped(api.LeaseGrant, 'POST', '/api/v1/leases/' + p(kind) + '/' + verb, new GoTypedBody(t, body));

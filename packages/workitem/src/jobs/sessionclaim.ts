@@ -14,9 +14,9 @@ import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AihubClient } from '@polyforge/hub';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
-import { ERROR_CODES, go, marshal, runnotes, wistatus, type api } from '../../../contract/index.ts';
+import { ERROR_CODES, encodeDocument, runnotes, wistatus, type api } from '../../../contract/index.ts';
 import { at as crashAt, asPfError, errorText, PfError } from '@polyforge/kernel';
-import * as gostd from '@polyforge/pf-core/gostd';
+import { diagnosticString } from '@polyforge/kernel';
 import { SessionStepID } from '@polyforge/pf-core/workflow';
 import { markOpenNotes } from '@polyforge/pf-engine/runtime/core';
 
@@ -164,7 +164,7 @@ export class SessionClaims {
 
   #mark(c: SessionClaim): void {
     const value = { step: SessionStep, since: stamp(this.#now()), machine: this.#o.machineID() };
-    void this.#o.hub.writeAttrs(c.work_item_id, { key: wistatus.CurrentStepKey, value: new GoRawJSON(marshal(go.any, value)) } as api.AttrsWriteRequest)
+    void this.#o.hub.writeAttrs(c.work_item_id, { key: wistatus.CurrentStepKey, value: new GoRawJSON(encodeDocument(value)) } as api.AttrsWriteRequest)
       .catch((err: unknown) => this.#o.log(`daemon: session claim ${c.slug || c.work_item_id}: the current step was not marked at the hub (best effort): ${errorText(err)}`));
   }
 
@@ -329,9 +329,9 @@ export class SessionClaims {
       const c = this.#need(wi);
       const kind = runnotes.kindOf(a.kind);
       if (kind === null) {
-        throw new PfError(ERROR_CODES.ErrDaemonBadInput, `note: --kind ${gostd.goQuote(a.kind)} is none of ${runnotes.KINDS.join(', ')} (or ${Object.keys(runnotes.KIND_ALIASES).join('、')})`);
+        throw new PfError(ERROR_CODES.ErrDaemonBadInput, `note: --kind ${diagnosticString(a.kind)} is none of ${runnotes.KINDS.join(', ')} (or ${Object.keys(runnotes.KIND_ALIASES).join('、')})`);
       }
-      const title = gostd.trimSpace(a.title);
+      const title = a.title.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
       if (title === '' || /[\r\n]/.test(title)) throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'note: --title is one non-empty line');
       const text = { kind, title, body: a.body, evidence: a.evidence };
       const dedup = createHash('sha256').update(JSON.stringify([c.work_item_id, c.session_id.slice(0, 16), text.kind, text.title, text.body, text.evidence])).digest('hex');

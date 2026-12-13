@@ -15,7 +15,8 @@
 // handler at a time, so Go's mutex has no counterpart.
 
 import { PiSubagentTool } from '../parse/index.ts';
-import * as gostd from '@polyforge/pf-core/gostd';
+import { byteText } from '@polyforge/kernel';
+import { goTrimSpace } from '../parse/gojson.ts';
 import { WakeUp, type StepStarted, type Thresholds } from './contract.ts';
 import type { TranslatorExit as ExitInfo, OutputKind, Sink } from '../index.ts';
 import {
@@ -292,9 +293,9 @@ export class Tracker implements Sink {
     if (id === '') id = name;
     const { summary, path } = summarizeTool(name, args);
     let evidence = args;
-    const raw = gostd.encodeGoString(args);
+    const raw = Buffer.from(args);
     if (raw.length > maxArgsEvidenceBytes) {
-      evidence = gostd.decodeGoString(raw.subarray(0, maxArgsEvidenceBytes)) + '...';
+      evidence = byteText(raw.subarray(0, maxArgsEvidenceBytes)) + '...';
     }
     const run: Run = { id, name, args: evidence, summary, since: now, lastActive: undefined, waitCall: null };
     this.#tools.delete(id); // a restarted id is the newest start
@@ -541,7 +542,7 @@ export function summarizeTool(name: string, args: string): { summary: string; pa
   const str = (...keys: string[]): string => {
     for (const k of keys) {
       const v = get(k);
-      if (typeof v === 'string' && gostd.trimSpace(v) !== '') return gostd.trimSpace(v);
+      if (typeof v === 'string' && goTrimSpace(v) !== '') return goTrimSpace(v);
     }
     return '';
   };
@@ -573,5 +574,6 @@ const fileWriteTools = new Set([
 
 /** Go: isFileWriteTool — whether a tool changes the file it names. */
 export function isFileWriteTool(name: string): boolean {
-  return fileWriteTools.has(gostd.goToLower(name));
+  // Simple case folding maps dotted capital I to one character.
+  return fileWriteTools.has(name.replaceAll('İ', 'i').toLowerCase());
 }

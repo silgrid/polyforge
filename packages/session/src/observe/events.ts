@@ -16,9 +16,9 @@
 
 import { appendFile, lstat, mkdir, readdir, readFile, rmdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { formatRFC3339NanoUTC, isNotExist, pathEscape } from '@polyforge/pf-core/gostd';
+import { encodeDocument, formatTime } from '@polyforge/contract/host';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
-import { decode, go, marshal, protocol } from '../../../contract/index.ts';
+import { decode, marshal, protocol } from '../../../contract/index.ts';
 import type { driver } from '../../../pf-engine/src/seams/index.ts';
 
 // Event kinds emitted by the supervisor. Driver events (step_started, step_done, owner_message, delivered,
@@ -99,7 +99,7 @@ class WILog {
     try {
       es = await readEventsFile(this.path);
     } catch (err) {
-      if (!isNotExist(err)) throw err;
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
     }
     for (const e of es) this.seq = Math.max(this.seq, Number(e.seq ?? 0));
     this.loaded = true;
@@ -150,14 +150,14 @@ export class EventLog implements driver.EventLogger {
    * consumes no seq. Rejects with ERR closed once close() ran.
    */
   async append(wi: string, kind: string, body?: unknown): Promise<void> {
-    const raw = body === undefined || body === null ? undefined : new GoRawJSON(marshal(go.any, body));
+    const raw = body === undefined || body === null ? undefined : new GoRawJSON(encodeDocument(body));
     const w = this.#of(wi, true);
     if (w === null) throw new Error(errClosedText);
     await w.locked(async () => {
       await w.load();
       const seq = w.seq + 1;
       // stamped under the lock: per WI, time order is seq order
-      const at = formatRFC3339NanoUTC(BigInt(this.#now().getTime()) * 1_000_000n);
+      const at = formatTime(this.#now());
       const line = marshal(protocol.EventEntry, { at, kind, work_item: wi, body: raw, seq }) + '\n';
       await appendFile(w.path, line, { mode: 0o644 });
       w.seq = seq;
@@ -257,7 +257,9 @@ async function remove(p: string): Promise<void> {
 /** Go: eventsFileName — "daemon.jsonl" for the station scope, else "wi-" + url.PathEscape(wi) + ".jsonl". */
 export function eventsFileName(wi: string): string {
   if (wi === '') return daemonEvents;
-  return 'wi-' + pathEscape(wi) + '.jsonl';
+  const name = encodeURIComponent(wi).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase())
+    .replace(/%(?:24|26|2B|3A|3D|40)/g, decodeURIComponent);
+  return `wi-${name}.jsonl`;
 }
 
 /**

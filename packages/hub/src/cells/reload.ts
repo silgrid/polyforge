@@ -8,7 +8,7 @@
 
 import { ConfigCLIOnly, ConfigLive, ConfigRestartOnly, ConfigSectionClass, defaultMaxConcurrentJobs, MemoryPolicyClass, MemoryPolicyLabel, Plan, StepTiersLabel, configClassOf, configKeys, validateConfigForDaemon, type Config } from '../../../settings/src/index.ts';
 import { DefaultProfile, ClassConnection, hostOnly } from '../config/cellcfg.ts';
-import * as gostd from '@polyforge/pf-core/gostd';
+import { compareNames } from './registry.ts';
 import { ERROR_CODES, type cli } from '../../../contract/index.ts';
 import { PfError, asPfError, errorText } from '@polyforge/kernel';
 import type { HubCore } from './core.ts';
@@ -164,8 +164,8 @@ async function reloadLocked(core: HubCore): Promise<cli.ConfigReloadResponse> {
     if (mappingChanged) core.ports.reportUserLanes();
     core.lastAppliedFile = next;
 
-    pending.sort(gostd.compareGo);
-    overridden.sort(gostd.compareGo);
+    pending.sort(compareNames);
+    overridden.sort(compareNames);
     const resp: cli.ConfigReloadResponse = { outcomes, pending, overridden };
     core.reloadStatus = { pending, overridden, outcomes };
     return resp;
@@ -335,7 +335,7 @@ export function checkMappingRemoval(core: HubCore, proposed: Plan): PfError | nu
     if (newWS === null || newWS !== oldWS) affected.push(ji.workItem);
   }
   if (affected.length === 0) return null;
-  affected.sort(gostd.compareGo);
+  affected.sort(compareNames);
   return new PfError(
     ERROR_CODES.ErrDaemonConflict,
     `refusing the mapping change: it removes or re-routes project(s) held by in-flight work item(s) ${affected.join(', ')} — finish or cancel them first, or leave the mapping unchanged`,
@@ -360,7 +360,7 @@ export function heldWork(core: HubCore): string[] {
   if (core.admitting > 0) out.push(`${core.admitting} submit(s) being queued`);
   const t = core.ports.runningTasks();
   if (t > 0) out.push(`${t} running task(s)`);
-  return out.sort(gostd.compareGo);
+  return out.sort(compareNames);
 }
 
 /** Go executionDisabled ("" = open). */

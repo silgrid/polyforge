@@ -6,9 +6,11 @@
 
 import { open } from 'node:fs/promises';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
-import { compact, decode, go, marshal, type GoType, type protocol } from '../../../contract/index.ts';
+import { compact, quote, type protocol } from '@polyforge/contract/host';
 import { type GoInt } from '../../../execution/src/capsule/index.ts';
-import { decodeGoString, goLen, encodeGoString, parseRFC3339Nano, trimSpace } from '@polyforge/pf-core/gostd';
+import { byteText } from '@polyforge/kernel';
+import { goTrimSpace, rawElements, rawMember } from '../parse/gojson.ts';
+import { instantNanos } from '../record-time.ts';
 import { fixDecoded, goInt, int64, int64OfFloat, rawOf } from './goio.ts';
 
 /**
@@ -49,7 +51,7 @@ export function contextUsage(c: Context, windows: Windows | null | undefined): p
   const u: protocol.ContextUsage = { model: c.model };
   if (c.tokensKnown) {
     u.tokens = c.tokens as number;
-    if (parseRFC3339Nano(c.at) !== null) u.as_of = c.at;
+    if (instantNanos(c.at) !== null) u.as_of = c.at;
   }
   if ((u.tokens === undefined || u.tokens === null) && u.model === '') return null;
   const w = windowOf(windows, c.model);
@@ -65,22 +67,16 @@ export function contextUsage(c: Context, windows: Windows | null | undefined): p
 /** A decoded map[string]json.RawMessage (null = a nil map). */
 export type RawMap = { readonly [k: string]: GoRawJSON };
 
-/** json.Unmarshal(raw, &v): [v, ok]; v is undefined where Go's stays the zero value (null, an error). */
-function field<T>(t: GoType<T>, raw: GoRawJSON | undefined): [T | undefined, boolean] {
-  if (raw === undefined) return [undefined, false];
-  try {
-    return [decode(t, raw.text), true];
-  } catch {
-    return [undefined, false];
-  }
+function byteCount(text: string): number {
+  return Buffer.byteLength(text) - 2 * (text.match(/[\udc80-\udcff]/gu)?.length ?? 0);
 }
-
-const rawMapT = go.map(go.raw) as GoType<RawMap | null>;
 
 /** One line as a JSON object of raw values; null for anything else. */
 export function recordOf(text: string): RawMap | null {
   try {
-    return decode(rawMapT, text);
+    const value: unknown = JSON.parse(text);
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    return Object.fromEntries(Object.keys(value).map(k => [k, new GoRawJSON(rawMember(text, k)!)]));
   } catch {
     return null;
   }
@@ -88,25 +84,28 @@ export function recordOf(text: string): RawMap | null {
 
 /** rec[key] as a string ("" when absent or of another type). */
 export function str(rec: RawMap | null | undefined, key: string): string {
-  const [s] = field(go.string, rawOf(rec, key));
-  return fixDecoded(s ?? '');
+  const raw = rawOf(rec, key);
+  return raw?.text.startsWith('"') ? fixDecoded(JSON.parse(raw.text)) : '';
 }
 
 /** rec[key] as a bool (false when absent or of another type). */
 export function bool(rec: RawMap | null | undefined, key: string): boolean {
-  return field(go.bool, rawOf(rec, key))[0] ?? false;
+  return rawOf(rec, key)?.text === 'true';
 }
 
 /** rec[key] as a map[string]json.RawMessage: [m, ok]; null m is a nil map. */
 export function obj(rec: RawMap | null | undefined, key: string): [RawMap | null, boolean] {
-  const [m, ok] = field(rawMapT, rawOf(rec, key));
-  return [m ?? null, ok];
+  const text = rawOf(rec, key)?.text;
+  const value = text ? recordOf(text) : null;
+  return [value, value !== null || text === 'null'];
 }
 
 /** rec[key] as a float64: [f, ok]. */
 function float(rec: RawMap | null | undefined, key: string): [number, boolean] {
-  const [f, ok] = field(go.float64, rawOf(rec, key));
-  return [f ?? 0, ok];
+  const text = rawOf(rec, key)?.text;
+  if (text === 'null') return [0, true];
+  const f = Number(text);
+  return Number.isFinite(f) ? [f, true] : [0, false];
 }
 
 /** A non-negative token count: rec[key] as an int64 (0 when absent, negative or over MaxInt64/2). */
@@ -116,8 +115,6 @@ function num(rec: RawMap | null | undefined, key: string): bigint {
   return int64OfFloat(f);
 }
 
-const blocksStrictT = go.slice(rawMapT) as GoType<(RawMap | null)[] | null>;
-const rawSliceT = go.slice(go.raw) as GoType<GoRawJSON[] | null>;
 
 /**
  * json.Unmarshal(raw, &bs) into []map[string]json.RawMessage with the error
@@ -125,14 +122,7 @@ const rawSliceT = go.slice(go.raw) as GoType<GoRawJSON[] | null>;
  * map); anything but an array leaves bs nil.
  */
 export function blockList(raw: GoRawJSON | undefined): RawMap[] {
-  if (raw === undefined) return [];
-  let elems: GoRawJSON[] | null;
-  try {
-    elems = decode(rawSliceT, raw.text);
-  } catch {
-    return [];
-  }
-  return (elems ?? []).map((e) => recordOf(e.text) ?? {});
+  return (rawElements(raw?.text) ?? []).map(text => recordOf(text) ?? {});
 }
 
 /** compactJSON: json.Compact of raw (escapeHTML off), raw itself when it does not compact; a Go string. */
@@ -173,12 +163,11 @@ const piImageChars = 4800;
 
 /** A string content or the text and image blocks of a block list (UTF-16 code units, as pi counts). */
 function piContentChars(raw: GoRawJSON | undefined): number {
-  const [s, ok] = field(go.string, raw);
-  if (ok) return utf16Len(fixDecoded(s ?? ''));
-  const [blocks, ok2] = field(blocksStrictT, raw);
-  if (!ok2) return 0;
+  if (raw?.text.startsWith('"')) return utf16Len(fixDecoded(JSON.parse(raw.text)));
   let chars = 0;
-  for (const b of blocks ?? []) {
+  for (const text of rawElements(raw?.text) ?? []) {
+    const b = recordOf(text);
+    if (!b && text !== 'null') return 0;
     switch (str(b, 'type')) {
       case 'text':
         chars += utf16Len(str(b, 'text'));
@@ -197,10 +186,12 @@ function piEstimate(msg: RawMap | null): bigint {
   switch (str(msg, 'role')) {
     case 'system': {
       chars = piContentChars(rawOf(msg, 'content'));
-      const [sections, ok] = field(go.map(go.string), rawOf(msg, 'sections'));
-      if (ok && sections) for (const s of Object.values(sections as { [k: string]: string })) chars += utf16Len(fixDecoded(s ?? ''));
+      const [sections] = obj(msg, 'sections');
+      if (sections && Object.values(sections).every(s => s.text === 'null' || s.text.startsWith('"'))) {
+        for (const key of Object.keys(sections)) chars += utf16Len(str(sections, key));
+      }
       const added = rawOf(msg, 'toolsAdded');
-      if (added !== undefined && added.text !== 'null') chars += goLen(compactJSON(added));
+      if (added !== undefined && added.text !== 'null') chars += byteCount(compactJSON(added));
       break;
     }
     case 'user':
@@ -218,7 +209,7 @@ function piEstimate(msg: RawMap | null): bigint {
             chars += utf16Len(str(b, 'thinking'));
             break;
           case 'toolCall':
-            chars += utf16Len(str(b, 'name')) + goLen(compactJSON(rawOf(b, 'arguments')));
+            chars += utf16Len(str(b, 'name')) + byteCount(compactJSON(rawOf(b, 'arguments')));
             break;
         }
       }
@@ -278,11 +269,11 @@ class PiFold implements Fold {
         this.compacted = true;
         this.haveUsage = false;
         this.usage = 0n;
-        this.trailing = piEstimateChars(goLen(str(rec, 'summary')));
+        this.trailing = piEstimateChars(byteCount(str(rec, 'summary')));
         this.at = at;
         break;
       case 'branch_summary':
-        this.countMessage(piEstimateChars(goLen(str(rec, 'summary'))), at);
+        this.countMessage(piEstimateChars(byteCount(str(rec, 'summary'))), at);
         break;
       case 'custom_message':
         this.countMessage(piEstimateChars(piContentChars(rawOf(rec, 'content'))), at);
@@ -443,14 +434,8 @@ export class ContextReader {
     return this.#fold.context();
   }
 
-  /**
-   * Folds one complete JSONL record line and answers what has been folded so
-   * far (polyforge#230): the entry a live stream uses. A malformed, torn or
-   * empty line is skipped exactly as read skips it. A string line is a Go
-   * string (its bytes are gostd.encodeGoString's).
-   */
   feed(line: Uint8Array | string): Context {
-    this.#foldLine(typeof line === 'string' ? encodeGoString(line) : line);
+    this.#foldLine(line);
     return this.#fold.context();
   }
 
@@ -478,8 +463,8 @@ export class ContextReader {
     }
   }
 
-  #foldLine(line: Uint8Array): void {
-    const text = trimSpace(decodeGoString(line));
+  #foldLine(line: Uint8Array | string): void {
+    const text = goTrimSpace(typeof line === 'string' ? line : byteText(line));
     if (text === '' || text[0] !== '{') return;
     const rec = recordOf(text);
     if (rec) this.#fold.add(rec);
@@ -493,5 +478,5 @@ export function newContextReader(harness: string): ContextReader {
 
 /** marshal of a string as encoding/json writes it (a text block a plain string content becomes). */
 export function textBlock(s: string): RawMap {
-  return { type: new GoRawJSON('"text"'), text: new GoRawJSON(marshal(go.string, s)) };
+  return { type: new GoRawJSON('"text"'), text: new GoRawJSON(quote(s)) };
 }

@@ -16,21 +16,22 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { GoRawJSON } from '../../kernel/src/index.ts';
-import { decode, go, marshal } from '../../contract/index.ts';
-import { AihubClient, AihubTransportError, LeaseJournal, LeaseJournalEntry } from '../src/aihub/index.ts';
+import { compact } from '@polyforge/contract/host';
+import { listValues, objectFields } from '../src/aihub/fields.ts';
+import { AihubClient, AihubTransportError, LeaseJournal } from '../src/aihub/index.ts';
 import { canonical, privateKeyFromSeed, publicKeyRaw } from '../src/machinesign/index.ts';
 import { createPublicKey, verify as edVerify } from 'node:crypto';
 import { invoke, notCarried, type Call } from './aihub-invoke.ts';
+import { pathBytes, query, queryPart, segment, target } from '../src/aihub/target.ts';
 
 const vectorText = readFileSync(join(import.meta.dirname, '../../../conformance/tables/aihubclient-vectors.json'), 'utf8');
 const file = JSON.parse(vectorText);
 // the calls again with each argument's exact text (JSON.parse rewrites number literals: 2.5e3, -0.0)
-const rawCalls = decode(
-  go.struct<{ vectors?: { calls?: { call?: string; args?: GoRawJSON[] | null }[] | null }[] | null }>('vecFile', () => [
-    go.field('vectors', go.slice(go.struct('vec', () => [go.field('calls', go.slice(go.struct('call', () => [go.field('call', go.string), go.field('args', go.slice(go.raw))])))]))),
-  ]),
-  vectorText,
-);
+const rawCalls = listValues(objectFields(vectorText.trim()).vectors)!.map(vector =>
+  listValues(objectFields(vector).calls)!.map(call => {
+    const fields = objectFields(call);
+    return { call: JSON.parse(fields.call!), args: listValues(fields.args)?.map(raw => new GoRawJSON(raw)) ?? null };
+  }));
 
 type Pair = [string, string];
 interface Body {
@@ -156,7 +157,19 @@ function client(cfg: ClientCfg, origin: string, recorded: Recorded[]): AihubClie
   return c;
 }
 
-const go_slice_entry = go.slice(LeaseJournalEntry);
+
+test('request targets preserve the signed path and raw query, including a trailing question mark', () => {
+  for (const row of file.url) {
+    assert.equal(segment(row.in), row.path_escape);
+    assert.equal(queryPart(row.in), row.query_escape);
+    if (row.path_unescape === null) assert.throws(() => pathBytes(row.in));
+    else assert.equal(pathBytes(row.in).toString('base64'), row.path_unescape);
+  }
+  for (const row of file.values) assert.equal(query(new URLSearchParams(row.pairs ?? [])), row.encode);
+  for (const uri of ['/a/../b?', '/a/%2e%2e/b?x=1', "/a?q=a'b"]) {
+    assert.equal(target('https://fixture.invalid' + uri).requestURI, uri);
+  }
+});
 
 const cap = new Capture();
 test.before(() => cap.listen());
@@ -171,7 +184,8 @@ test('aihub client: every Go vector — same requests on the wire, same results'
     cap.got = [];
     const c = client(v.client, cap.origin, v.requests);
     const results = [];
-    for (const call of rawCalls.vectors![vi]!.calls!) results.push(await invoke(c, { call: call.call!, args: call.args }));
+    assert.equal(rawCalls[vi]!.length, v.calls.length);
+    for (const call of rawCalls[vi]!) results.push(await invoke(c, call));
     try {
       assert.deepEqual(cap.got, v.requests);
     } catch (e) {
@@ -202,7 +216,7 @@ test('aihub client: the lease journal writes and reads as Go’s', async () => {
       for (const op of v.ops) {
         let err = false;
         try {
-          if (op.op === 'add') await j.add(decode(LeaseJournalEntry, JSON.stringify(op.entry)));
+          if (op.op === 'add') await j.add(op.entry);
           else if (op.op === 'remove') await j.remove(op.id);
         } catch {
           err = true;
@@ -215,7 +229,9 @@ test('aihub client: the lease journal writes and reads as Go’s', async () => {
         // in-memory distinction no caller reads, so both are compared as []
         let entries: string;
         try {
-          entries = marshal(go_slice_entry, await j.entries());
+          entries = compact(JSON.stringify((await j.entries()).map(e => ({
+            request_id: e.request_id ?? '', kind: e.kind ?? '', key: e.key ?? '', work_item: e.work_item ?? '', cycle: e.cycle || undefined,
+          }))));
         } catch {
           entries = 'error';
         }

@@ -20,7 +20,8 @@
 // per-step whitelist.
 
 import * as capsule from '../capsule/index.ts';
-import { quoted, stepInput } from '../request.ts';
+import { diagnosticString as quoted } from '@polyforge/kernel';
+import { stepInput } from '../request.ts';
 import { pathSegment, hubFields, queryText } from './hub-data.ts';
 import { type AihubClient } from '@polyforge/hub';
 import { GoRawJSON } from '../../../kernel/src/index.ts';

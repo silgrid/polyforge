@@ -16,7 +16,8 @@
 // Reach: a task token only. The guard (E0) refuses a step token (step wording) before this handler; the handler
 // refuses the user face and every task that is not a running analysis task of this Cell (DAEMON-403).
 
-import { quoted, requestText, trimSpace } from '../request.ts';
+import { diagnosticString as quoted } from '@polyforge/kernel';
+import { requestText, trimSpace } from '../request.ts';
 import { ERROR_CODES, type api } from '@polyforge/contract/host';
 import { PfError, asPfError } from '@polyforge/kernel';
 import { planReviewMarker, replaceAnalysisSection, replacePlanReviewSection, sectionEndingLine } from '../index.ts';

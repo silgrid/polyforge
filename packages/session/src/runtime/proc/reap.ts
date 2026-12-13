@@ -18,7 +18,6 @@
 import { readSpawnJournal } from '../../../../execution/src/capsule/index.ts';
 import { procEnviron, procStat } from './procinfo_linux.ts';
 import { cleanup, envHasMarkers, liveProcIDs, rootIdentityHolds } from './cleanup.ts';
-import { goList } from '@polyforge/pf-core/gostd';
 
 /** Go's runtime cleanupBound (recover.go:37): the bound of every reap's bounded waits. */
 export const cleanupBoundMs = 10_000;
@@ -109,13 +108,13 @@ export async function reapOrphans(o: ReapOptions): Promise<void> {
     const { report, err } = await cleanup({ pid: jp.pid, pgid: jp.pid, startedAt: jp.startedAt }, bound);
     if (err !== null) {
       reaped = false;
-      log(`runtime: ${o.wi}: orphan step tree ${jp.pid} cleanup incomplete: ${err.message} (warnings: ${goList(report.warnings)})`);
+      log(`runtime: ${o.wi}: orphan step tree ${jp.pid} cleanup incomplete: ${err.message} (warnings: [${report.warnings.join(' ')}])`);
     }
   }
   const { report, err } = await cleanup({ wiID: o.wi, daemonID: o.daemonID, capsuleDir: o.capsuleDir }, bound);
   if (err !== null) {
     reaped = false;
-    log(`runtime: ${o.wi}: orphan env-marker sweep incomplete: ${err.message} (warnings: ${goList(report.warnings)})`);
+    log(`runtime: ${o.wi}: orphan env-marker sweep incomplete: ${err.message} (warnings: [${report.warnings.join(' ')}])`);
   }
   // A step or git process killed mid-command leaves its index.lock behind; with the WI's processes gone it guards
   // nothing, and left in place it would fail every commit and push until the age bound. An incomplete reap leaves

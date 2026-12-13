@@ -12,7 +12,8 @@
 
 import { setTimeout as sleep } from 'node:timers/promises';
 declare const __PF_VERSION__: string | undefined;
-import * as gostd from '@polyforge/pf-core/gostd';
+import { waitDuration } from '../aihub/target.ts';
+import { compareNames } from './registry.ts';
 import type { api } from '../../../contract/index.ts';
 import { asPfError, errorText } from '@polyforge/kernel';
 import { StateClaiming, StateRecovering, StateRunning, StateSealing } from '@polyforge/pf-engine/runtime/state';
@@ -51,7 +52,7 @@ export async function heartbeatLoop(core: HubCore, signal: AbortSignal): Promise
       noteHeartbeat(core, '', err);
       failStreak++;
       delay = nextHeartbeatDelay(base, failStreak);
-      core.ports.log(`daemon: heartbeat failed (${failStreak} consecutive): ${errorText(err)}; retry in ${gostd.formatDurationMs(delay)}`);
+      core.ports.log(`daemon: heartbeat failed (${failStreak} consecutive): ${errorText(err)}; retry in ${waitDuration(delay)}`);
     }
   }
 }
@@ -91,7 +92,7 @@ async function liveChanged(core: HubCore): Promise<boolean> {
 export function liveKey(jobs: readonly api.MachineLiveJob[]): string {
   return jobs
     .map((j) => [j.wi, j.state, j.step ?? '', j.harness ?? ''].join('\t'))
-    .sort(gostd.compareGo)
+    .sort(compareNames)
     .join('\n');
 }
 
@@ -214,7 +215,7 @@ export function liveWIIDs(jobs: readonly HubJob[]): string[] {
   for (const j of jobs) {
     if (j.state === StateClaiming || j.state === StateRunning || j.state === StateRecovering || j.state === StateSealing) out.push(j.workItem);
   }
-  return out.sort(gostd.compareGo);
+  return out.sort(compareNames);
 }
 
 /** Go noteHubFailure: a failed Hub round trip (the proxy's transport error). */
