@@ -191,8 +191,10 @@ func readDispatches(dir, step string) (dispatchHistory, error) {
 		case "step.ended":
 			if c.Session == h.session {
 				h.cause = c.Cause
-				if c.Cause != "station_restart" {
+				if c.Cause == "ended_without_result" {
 					h.failures++
+				} else {
+					h.failures = 0
 				}
 			}
 		}
@@ -202,7 +204,7 @@ func readDispatches(dir, step string) (dispatchHistory, error) {
 
 func (h dispatchHistory) retry(r projectRun) ([]string, string) {
 	switch h.cause {
-	case "rate_limited", "exit_model_class", "upstream_transient":
+	case "exit_model_class":
 		candidates := r.Settings.Step[r.Step].Models
 		if candidates == nil {
 			candidates = r.Settings.Models
@@ -212,10 +214,9 @@ func (h dispatchHistory) retry(r projectRun) ([]string, string) {
 			return nil, "model_wait: " + h.cause
 		}
 		return []string{"--model", candidates[i+1], "--note", "Previous attempt (read-only reference): " + h.session}, ""
-	case "station_restart":
-	default:
+	case "ended_without_result":
 		if h.failures >= 3 {
-			return nil, "step " + r.Step + " ended without handoff: " + h.cause
+			return nil, "step " + r.Step + " ended without handoff 3 times: " + h.cause
 		}
 	}
 	return []string{"--resume"}, ""
