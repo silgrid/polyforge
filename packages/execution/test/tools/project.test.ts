@@ -36,6 +36,41 @@ test('landing attribution prefers records, then qualified references and target 
   assert.deepEqual(result.landings.map(l => l.tickets), [['p#7'], ['p#2', 'p#3'], []]);
 });
 
+test('wrap uses the successful handoff of this dispatch and replays its conclusion', async t => {
+  const reports: unknown[] = [];
+  const w = world(t, header, { attrs: async (_, patch) => { reports.push(patch); } });
+  await w.start();
+  const { tools, wi, owner, worker } = w;
+  const wrap = () => tools.call(owner, '/run/wrap', { wi });
+  await tools.call(owner, '/run/step', { wi, step: 'finish' });
+  await tools.call(worker, '/step/handoff', { status: 'done', body: 'Release verified' });
+  const result = await wrap();
+  assert.equal(result.summary, 'Release verified');
+  assert.deepEqual(reports, [{ wrap_report: { ...result, conclusion: 'Release verified' } }]);
+  await w.guard.recover();
+  assert.deepEqual(await wrap(), result);
+  await tools.call(owner, '/run/step', { wi, step: 'finish' });
+  await assert.rejects(wrap(), /wrap/);
+  await tools.call(worker, '/step/handoff', { status: 'fail', body: 'Verification failed' });
+  await assert.rejects(wrap(), /wrap/);
+  assert.equal(reports.length, 2);
+});
+
+test('owner wrap can publish the final handoff after the done decision', async t => {
+  const reports: unknown[] = [];
+  const w = world(t, header, { attrs: async (_, patch) => { reports.push(patch); } });
+  await w.start();
+  const { tools, wi, owner, worker } = w;
+  await tools.call(owner, '/run/step', { wi, step: 'finish' });
+  await tools.call(worker, '/step/handoff', { status: 'done', body: 'Final conclusion' });
+  const { step, round } = w.guard.get(wi);
+  await tools.call(owner, '/run/decide', { wi, action: 'done', why: 'owner wrap', expect: { step, round } });
+  await w.guard.recover();
+  const result = await tools.call(owner, '/run/wrap', { wi });
+  assert.equal(result.conclusion, 'Final conclusion');
+  assert.deepEqual(reports, [{ wrap_report: result }]);
+});
+
 test('wrap reports follow-ups and claims a repeated one for an encoded check', async t => {
   const reports: unknown[] = [];
   const w = world(t, header, { attrs: async (_, value) => { reports.push(value); }, followups: {
