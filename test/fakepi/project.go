@@ -45,7 +45,7 @@ func (d *driveEnv) projectPrompt(message string) {
 	}
 	for _, event := range batch.Events {
 		switch event.Kind {
-		case "wi.ready", "wi.submitted", "step.handed_off", "step.ended", "run.recovered", "run.resumed":
+		case "wi.ready", "wi.submitted", "step.handed_off", "step.ended", "step.overtime", "run.recovered", "run.resumed":
 		default:
 			continue
 		}
@@ -201,16 +201,17 @@ func readDispatches(dir, step string) (dispatchHistory, error) {
 			if c.Step == step {
 				h.model = c.Model
 				h.session = c.Session
-				h.cause = ""
 			}
-		case "step.ended":
+		case "step.ended", "step.overtime":
 			if c.Session == h.session {
-				h.cause = c.Cause
-				if c.Cause == "ended_without_result" {
-					h.failures++
-				} else {
+				if c.Kind == "step.overtime" {
+					c.Cause = c.Kind
+				}
+				if h.cause != c.Cause {
 					h.failures = 0
 				}
+				h.cause = c.Cause
+				h.failures++
 			}
 		}
 	}
@@ -219,7 +220,7 @@ func readDispatches(dir, step string) (dispatchHistory, error) {
 
 func (h dispatchHistory) retry(r projectRun) ([]string, string) {
 	switch h.cause {
-	case "exit_model_class":
+	case "exit_model_class", "model_hung":
 		candidates := r.Settings.Step[r.Step].Models
 		if candidates == nil {
 			candidates = r.Settings.Models
@@ -232,6 +233,11 @@ func (h dispatchHistory) retry(r projectRun) ([]string, string) {
 	case "ended_without_result":
 		if h.failures >= 3 {
 			return nil, "step " + r.Step + " ended without handoff 3 times: " + h.cause
+		}
+		return []string{"--resume", "--note", "The turn ended without `pf step handoff`. Please hand off."}, ""
+	case "step.overtime", "exit_other":
+		if h.failures == 2 {
+			return nil, r.Step + " twice: " + h.cause
 		}
 	}
 	return []string{"--resume"}, ""
@@ -260,6 +266,10 @@ func (d *driveEnv) sessionHandoff(act planAction) int {
 
 func (d *driveEnv) stepPrompt(act planAction) {
 	if act.Silent {
+		d.journal("silent", map[string]any{"step": act.ID, "spawn_n": d.spawnN, "pid": os.Getpid()})
+		if act.Noise != "" {
+			d.startNoise(act.Noise, act.NoiseMS)
+		}
 		return
 	}
 	if act.ErrorTurn != "" || act.EndTurn {
@@ -270,10 +280,16 @@ func (d *driveEnv) stepPrompt(act planAction) {
 	if act.ToolMS > 0 || act.ToolHang {
 		d.emitToolRun(act.ToolName, act.ToolMS, act.ToolHang)
 	}
-	if act.Park || act.OpenTurn {
+	if act.Park {
 		d.journal("park", map[string]any{"step": act.ID, "pid": os.Getpid(), "spawn_n": d.spawnN})
 		emitOpenTurn()
 		return
+	}
+	if act.OpenTurn {
+		d.beginOpenTurn("open_turn")
+	}
+	if act.Noise != "" {
+		d.startNoise(act.Noise, act.NoiseMS)
 	}
 	if act.MS > 0 {
 		sleepMS(act.MS)
