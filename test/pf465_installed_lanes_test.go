@@ -1,16 +1,7 @@
-// carries: packages/pf-core/src/workflow/installed.ts, packages/pf-core/src/workflow/lanepin.ts
-// carries: apps/station/src/engine/station.ts, packages/pf-engine/src/runtime/core/runtime.ts
+// carries: packages/workflow/src/*, packages/workitem/src/jobs/laneclaim.ts, apps/station/src/engine/connect.ts
+// carries: internal/aihub/server/registry.go, test/session_dispatch_test.go, test/fakepi/project.go
 
 package test
-
-// pf465_installed_lanes_test.go: a host's installed lanes. The station is launched over a Bundle's workflows dir (a
-// factory source: it carries _official.json); its start installs the factory lanes under <data-dir>/workflows and
-// the engine runs those. A work item filed without a pin is pinned at its first claim to the installed lane's content
-// hash; an installed lane edited on the host runs as edited; an upgrade replaces an untouched lane and keeps an edited
-// one, flagging the new factory version. The kill -9 case cuts the upgrade's sync between moving an old tree aside and
-// putting the new one in place; the next start converges.
-//
-// Run (targeted): GOWORK=off go test ./test/ -run '^TestPF465' -count=1 -v
 
 import (
 	"crypto/sha256"
@@ -18,22 +9,19 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"regexp"
+	"slices"
 	"sort"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-var twoSteps = []map[string]any{
-	{"do": "envelope", "id": "fix", "outcome": "completed"},
-	{"do": "envelope", "id": "review", "outcome": "completed"},
-}
-
-// dirLaneHash is pf-core's laneDirHash: every regular file under dir, sorted by slash path, each length-prefixed.
+// Hash the bytes on disk independently of the service that produced the pin.
 func dirLaneHash(t *testing.T, dir string) string {
 	t.Helper()
 	files := map[string][]byte{}
@@ -63,40 +51,6 @@ func dirLaneHash(t *testing.T, dir string) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-var contractLine = regexp.MustCompile(`(?m)^format:[ \t]*([0-9]+)`)
-
-// makeFactory makes root a Bundle's workflows dir for release: its official set names every lane by content hash,
-// history carrying the previous releases' hashes.
-func makeFactory(t *testing.T, root, release string, history []map[string]any) []map[string]any {
-	t.Helper()
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lanes := []map[string]any{}
-	for _, e := range entries {
-		if !e.IsDir() || strings.HasPrefix(e.Name(), "_") {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(root, e.Name(), "LANE.md"))
-		if err != nil {
-			continue
-		}
-		contract := 0
-		if m := contractLine.FindSubmatch(raw); m != nil {
-			fmt.Sscan(string(m[1]), &contract)
-		}
-		h := dirLaneHash(t, filepath.Join(root, e.Name()))
-		lanes = append(lanes, map[string]any{"name": e.Name(), "kind": "lane", "hash": h, "contract": contract})
-		history = append(history, map[string]any{"name": e.Name(), "hash": h, "release": release})
-	}
-	set, _ := json.Marshal(map[string]any{"version": 1, "release": release, "lanes": lanes, "history": history})
-	if err := os.WriteFile(filepath.Join(root, "_official.json"), set, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return history
-}
-
 func appendTo(t *testing.T, file, text string) {
 	t.Helper()
 	f, err := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0)
@@ -109,30 +63,11 @@ func appendTo(t *testing.T, file, text string) {
 	}
 }
 
-type installedRecord struct {
-	Release string `json:"release"`
-	Lanes   map[string]struct {
-		FactoryHash string `json:"factory_hash"`
-		Origin      string `json:"origin"`
-		Update      string `json:"update"`
-	} `json:"lanes"`
+func laneCapsule(d *v1Daemon, wi string) string {
+	return filepath.Join(d.dataDir, "cells", "default", "capsules", wi)
 }
 
-func readInstalledRecord(t *testing.T, local string) installedRecord {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(local, "_installed.json"))
-	if err != nil {
-		t.Fatalf("the installed lanes' record: %v", err)
-	}
-	var rec installedRecord
-	if err := json.Unmarshal(raw, &rec); err != nil {
-		t.Fatalf("the installed lanes' record %s: %v", raw, err)
-	}
-	return rec
-}
-
-// runToDone files a work item on lane through the station, submits it and waits for done; it answers its pin.
-func runToDone(t *testing.T, d *v1Daemon, goal, lane string) (string, *api.LanePin) {
+func fileLaneWork(t *testing.T, d *v1Daemon, goal, lane string, actions []map[string]any) string {
 	t.Helper()
 	out := d.pf(t, "--json", "file", "create", "--project", v1Project, "--goal", goal, "--bundle", lane, "--content", v1AcceptanceContent)
 	var wi struct {
@@ -141,124 +76,193 @@ func runToDone(t *testing.T, d *v1Daemon, goal, lane string) (string, *api.LaneP
 	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &wi); err != nil || wi.ID == "" {
 		t.Fatalf("file create answered %q: %v", out, err)
 	}
-	d.inst.setPlan(t, wi.ID, twoSteps)
+	d.inst.setPlan(t, wi.ID, actions)
+	prepareSessionPlan(t, d.inst, wi.ID)
 	d.inst.trackWI(wi.ID)
 	t.Cleanup(func() { killOrphans(wi.ID) })
 	w, err := d.inst.client.GetWorkItem(wi.ID)
-	if err != nil || w.LanePin != nil {
-		t.Fatalf("a filed work item carries no pin before its claim: %+v %v", w.LanePin, err)
-	}
-	d.pf(t, "submit", wi.ID)
-	d.inst.waitWIStatus(t, wi.ID, "done", 180*time.Second)
-	w, err = d.inst.client.GetWorkItem(wi.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return wi.ID, w.LanePin
+	if w.LanePin != nil {
+		t.Fatalf("a filed work item carries no pin before its claim: %+v", w.LanePin)
+	}
+	return wi.ID
 }
 
-// TestNewHostInstallsAndRunsTheFactoryLanes: install, run, edit, upgrade.
+func checkLaneRun(t *testing.T, d *v1Daemon, wi string, want api.LanePin, steps ...string) {
+	t.Helper()
+	w, err := d.inst.client.GetWorkItem(wi)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.LanePin == nil || *w.LanePin != want {
+		t.Fatalf("hub lane pin: %+v, want %+v", w.LanePin, want)
+	}
+	dir := laneCapsule(d, wi)
+	var run struct {
+		Status string
+		Lane   struct {
+			Pin api.LanePin `json:"lane_pin"`
+		}
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "run.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &run); err != nil || run.Status != "done" || run.Lane.Pin != want {
+		t.Fatalf("run status %q pin %+v, want done and %+v: %v", run.Status, run.Lane.Pin, want, err)
+	}
+	if got := dirLaneHash(t, filepath.Join(dir, "lane")); got != want.Hash {
+		t.Fatalf("capsule ran %s, want %s", got, want.Hash)
+	}
+	ledger, err := os.ReadFile(filepath.Join(dir, "ledger.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var started []string
+	for _, line := range strings.Split(strings.TrimSpace(string(ledger)), "\n") {
+		var event struct{ Change struct{ Kind, Step string } }
+		if err := json.Unmarshal([]byte(line), &event); err != nil {
+			t.Fatal(err)
+		}
+		if event.Change.Kind == "step.started" {
+			started = append(started, event.Change.Step)
+		}
+	}
+	if n := len(spawnJournal(t, dir)); n != len(steps) || !slices.Equal(started, steps) {
+		t.Fatalf("%d spawns and steps %v, want %v", n, started, steps)
+	}
+}
+
+// The factory fixture's directory also contains unreferenced shipped briefs.
+func showFactoryLane(t *testing.T, d *v1Daemon, lane string) api.LanePin {
+	t.Helper()
+	var shown struct {
+		Pin   api.LanePin
+		Files map[string]string
+	}
+	out := d.pf(t, "--json", "workflows", "show", lane)
+	if err := json.Unmarshal([]byte(out), &shown); err != nil {
+		t.Fatal(err)
+	}
+	if shown.Pin.Name != lane || shown.Pin.Source != "factory" || shown.Pin.Version != 1 || shown.Files["LANE.md"] == "" {
+		t.Fatalf("factory %s: %+v", lane, shown.Pin)
+	}
+	if lane == "develop" && shown.Files["_shared/steps/review.md"] == "" {
+		t.Fatal("the factory lane lost its shared review brief")
+	}
+	for name, body := range shown.Files {
+		base := d.inst.workflowsPath()
+		if !strings.HasPrefix(name, "_shared/") {
+			base = filepath.Join(base, lane)
+		}
+		raw, err := os.ReadFile(filepath.Join(base, name))
+		if err != nil || string(raw) != body {
+			t.Fatalf("factory %s/%s differs from the release: %v", lane, name, err)
+		}
+	}
+	return shown.Pin
+}
+
 func TestNewHostInstallsAndRunsTheFactoryLanes(t *testing.T) {
 	inst := newV1Install(t)
-	factory := inst.workflowsPath()
-	history := makeFactory(t, factory, "0.3.0-a", nil)
-	d := newV1Daemon(t, inst)
+	d := newSessionDaemon(t, inst)
 	d.start()
-	local := filepath.Join(d.dataDir, "workflows")
-	for _, lane := range []string{vehicleLane, "develop", "_shared"} {
-		if got, want := dirLaneHash(t, filepath.Join(local, lane)), dirLaneHash(t, filepath.Join(factory, lane)); got != want {
-			t.Fatalf("installed %s: %s, want the factory's %s", lane, got, want)
-		}
+	factory := inst.workflowsPath()
+	original := showFactoryLane(t, d, vehicleLane)
+	develop := showFactoryLane(t, d, "develop")
+	run := func(goal string, pin api.LanePin) string {
+		wi := fileLaneWork(t, d, goal, vehicleLane, envelopeMicro())
+		d.pf(t, "submit", wi)
+		inst.waitWIStatus(t, wi, "done", 180*time.Second)
+		checkLaneRun(t, d, wi, pin, "fix", "review")
+		return wi
 	}
-	if rec := readInstalledRecord(t, local); rec.Release != "0.3.0-a" || rec.Lanes[vehicleLane].Origin != "factory" {
-		t.Fatalf("the record after the first start: %+v", rec)
-	}
+	first := run("a new host's first work item", original)
 
-	wi, pin := runToDone(t, d, "a new host's first work item", vehicleLane)
-	hash := dirLaneHash(t, filepath.Join(local, vehicleLane))
-	if pin == nil || pin.Source != "installed" || pin.Name != vehicleLane || pin.Hash != hash || pin.Version != 0 {
-		t.Fatalf("the first claim's pin: %+v, want installed %s %s", pin, vehicleLane, hash)
+	// Use the same workflow service and loopback registry as the station's install face.
+	cmd := exec.Command("node", "--conditions=source", "--input-type=module", "-e", `
+		import { workflow, laneRegistry } from '@polyforge/workflow';
+		import { httpHub } from './test/ts/http-hub.mts';
+		import { readFileSync } from 'node:fs';
+		const [factory, workspace, server, project, name] = process.argv.slice(1);
+		const registry = laneRegistry(httpHub(server, readFileSync(0, 'utf8')), project);
+		const { lanes } = workflow({factory, workspace, version: 1, registry});
+		const release = await lanes.publish(name);
+		await lanes.install(name, release.version);
+	`, factory, d.workspace, inst.url, v1Project, vehicleLane)
+	cmd.Dir = v1Root(t)
+	cmd.Stdin = strings.NewReader(inst.adminKey)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("publish and install: %v: %s", err, out)
 	}
-	if got := dirLaneHash(t, filepath.Join(d.capsuleDir(wi), "workflows", vehicleLane)); got != hash {
-		t.Fatalf("the capsule ran %s, want the installed %s", got, hash)
+	local := filepath.Join(d.workspace, ".polyforge", "workflows", vehicleLane)
+	if got := dirLaneHash(t, local); got != original.Hash {
+		t.Fatalf("installed %s, want factory %s", got, original.Hash)
 	}
+	appendTo(t, filepath.Join(local, "LANE.md"), "# edited on this host\n")
+	edited := api.LanePin{Source: "workspace", Name: vehicleLane, Hash: dirLaneHash(t, local)}
+	run("a work item on the edited lane", edited)
 
-	appendTo(t, filepath.Join(local, vehicleLane, "LANE.md"), "# edited on this host\n")
-	edited := dirLaneHash(t, filepath.Join(local, vehicleLane))
-	if _, pin := runToDone(t, d, "a work item on the edited lane", vehicleLane); pin == nil || pin.Hash != edited {
-		t.Fatalf("the edited lane's pin: %+v, want %s", pin, edited)
-	}
-
-	// an upgrade: both lanes change in the release; the edited one stays, the untouched one follows
 	d.stop()
-	appendTo(t, filepath.Join(factory, vehicleLane, "LANE.md"), "# release b\n")
-	appendTo(t, filepath.Join(factory, "develop", "LANE.md"), "# release b\n")
-	makeFactory(t, factory, "0.3.0-b", history)
-	d2 := d.restarted()
-	d2.start()
-	if got := dirLaneHash(t, filepath.Join(local, vehicleLane)); got != edited {
-		t.Fatalf("the edited lane after the upgrade: %s, want the owner's %s", got, edited)
+	for _, lane := range []string{vehicleLane, "develop"} {
+		appendTo(t, filepath.Join(factory, lane, "LANE.md"), "# release b\n")
 	}
-	if got, want := dirLaneHash(t, filepath.Join(local, "develop")), dirLaneHash(t, filepath.Join(factory, "develop")); got != want {
-		t.Fatalf("the untouched lane after the upgrade: %s, want the release's %s", got, want)
+	d = restartSameDaemon(t, d, "upgraded.log")
+	if got := dirLaneHash(t, local); got != edited.Hash {
+		t.Fatalf("edited lane after upgrade: %s, want %s", got, edited.Hash)
 	}
-	rec := readInstalledRecord(t, local)
-	if rec.Release != "0.3.0-b" || rec.Lanes[vehicleLane].Update != dirLaneHash(t, filepath.Join(factory, vehicleLane)) || rec.Lanes["develop"].Update != "" {
-		t.Fatalf("the record after the upgrade: %+v", rec)
+	if showFactoryLane(t, d, "develop") == develop || showFactoryLane(t, d, vehicleLane) == original {
+		t.Fatal("the new factory release was not visible")
 	}
-	if _, pin := runToDone(t, d2, "a work item after the upgrade", vehicleLane); pin == nil || pin.Hash != edited {
-		t.Fatalf("after the upgrade the edited lane runs: %+v, want %s", pin, edited)
-	}
+	checkLaneRun(t, d, first, original, "fix", "review")
+	run("a work item after the upgrade", edited)
 }
 
-// TestKill9FactorySyncMidway (kill -9): the upgrade's sync is killed with an installed tree set aside and its
-// replacement not in place; the next start removes the leftovers, ends where a whole sync would and runs work.
 func TestKill9FactorySyncMidway(t *testing.T) {
 	inst := newV1Install(t)
-	factory := inst.workflowsPath()
-	history := makeFactory(t, factory, "0.3.0-a", nil)
-	d := newV1Daemon(t, inst)
+	d := newSessionDaemon(t, inst)
 	d.start()
+	before := showFactoryLane(t, d, "develop")
 	d.stop()
-	local := filepath.Join(d.dataDir, "workflows")
+	factory := inst.workflowsPath()
 	appendTo(t, filepath.Join(factory, vehicleLane, "LANE.md"), "# release b\n")
-	appendTo(t, filepath.Join(factory, "_shared", "principles.md"), "\n<!-- release b -->\n")
-	makeFactory(t, factory, "0.3.0-b", history)
-
-	d2 := armed(d.restarted(), "installed.lane-swapping")
-	d2.launch()
-	d2.waitCrashed(90 * time.Second)
-	entries, err := os.ReadDir(local)
-	if err != nil {
+	appendTo(t, filepath.Join(factory, "_shared", "steps", "review.md"), "\n<!-- release b -->\n")
+	d = restartSameDaemon(t, d, "upgraded.log")
+	want := showFactoryLane(t, d, vehicleLane)
+	wi := fileLaneWork(t, d, "a work item after the interrupted upgrade", vehicleLane, envelopeMicro())
+	dir := filepath.Join(laneCapsule(d, wi), "lane")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	var left []string
-	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ".tmp-") {
-			left = append(left, e.Name())
-		}
+	// Block the last write: the real snapshot has published its briefs but not the header or pin.
+	block := filepath.Join(dir, "LANE.md.tmp")
+	if err := syscall.Mkfifo(block, 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if len(left) == 0 {
-		t.Fatalf("the kill left no set-aside tree in %s: the crash point is not mid-swap", local)
+	d.pf(t, "submit", wi)
+	waitUntil(t, 90*time.Second, "factory briefs to reach the capsule", func() bool {
+		_, err := os.Stat(filepath.Join(dir, "review.md"))
+		return err == nil
+	})
+	if err := d.cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
 	}
-
-	d3 := d2.restarted()
-	d3.start()
-	entries, _ = os.ReadDir(local)
-	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ".tmp-") {
-			t.Fatalf("a leftover survived the next start: %s", e.Name())
-		}
+	d.waitCrashed(90 * time.Second)
+	if err := os.Remove(block); err != nil {
+		t.Fatal(err)
 	}
-	for _, lane := range []string{"_shared", vehicleLane, "develop"} {
-		if got, want := dirLaneHash(t, filepath.Join(local, lane)), dirLaneHash(t, filepath.Join(factory, lane)); got != want {
-			t.Fatalf("%s after the restart: %s, want the release's %s", lane, got, want)
-		}
+	if _, err := os.Stat(filepath.Join(dir, "LANE.md")); !os.IsNotExist(err) {
+		t.Fatalf("header published before the kill: %v", err)
 	}
-	if rec := readInstalledRecord(t, local); rec.Release != "0.3.0-b" {
-		t.Fatalf("the record after the restart: %+v", rec)
+	if w, err := inst.client.GetWorkItem(wi); err != nil || w.LanePin != nil || w.Status != "ready" {
+		t.Fatalf("interrupted snapshot must leave work ready and unpinned: %v", err)
 	}
-	if _, pin := runToDone(t, d3, "a work item after the interrupted upgrade", vehicleLane); pin == nil || pin.Hash != dirLaneHash(t, filepath.Join(local, vehicleLane)) {
-		t.Fatalf("the pin after the restart: %+v", pin)
+	d = restartSameDaemon(t, d, "recovered.log")
+	inst.waitWIStatus(t, wi, "done", 180*time.Second)
+	checkLaneRun(t, d, wi, want, "fix", "review")
+	if showFactoryLane(t, d, "develop") == before {
+		t.Fatal("the upgraded shared brief did not reach the factory lane after restart")
 	}
 }

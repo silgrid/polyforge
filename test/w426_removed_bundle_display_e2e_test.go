@@ -1,3 +1,5 @@
+// carries: apps/pf/src/verbs/queue/*, apps/pf/src/shared/lanes.ts, apps/station/src/engine/watch.ts
+// carries: test/session_dispatch_test.go, test/fakepi/project.go, test/pf465_installed_lanes_test.go
 package test
 
 // w426_removed_bundle_display_e2e_test.go: AC4 — a work
@@ -47,7 +49,7 @@ func w426Pf(t *testing.T, inst *v1Install, d *v1Daemon, args ...string) (string,
 // on a daemon that lacks the bundle).
 func w426NewWI(t *testing.T, inst *v1Install, goal, bundle string) string {
 	t.Helper()
-	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{Project: v1Project, Goal: goal, BundleName: strPtr(bundle)})
+	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{Project: v1Project, Goal: goal, Content: strPtr(v1AcceptanceContent), BundleName: strPtr(bundle)})
 	if err != nil {
 		t.Fatalf("create work item on %s: %v", bundle, err)
 	}
@@ -90,7 +92,8 @@ func w426QueueRow(t *testing.T, out, wi string) map[string]any {
 func TestTerminalWorkItemOnRemovedBundleStillDisplays(t *testing.T) {
 	inst, _ := newV1InstallTaskRepo(t)
 	ran := inst.newWI(t, "w426: ran on a lane the next release removes", envelopeMicro(), nil)
-	d := newV1Daemon(t, inst)
+	prepareSessionPlan(t, inst, ran)
+	d := newSessionDaemon(t, inst)
 	d.start()
 	if out := d.pf(t, "submit", ran); !strings.Contains(out, "accepted") {
 		t.Fatalf("submit answer: %q", out)
@@ -101,8 +104,7 @@ func TestTerminalWorkItemOnRemovedBundleStillDisplays(t *testing.T) {
 	// the next release: the daemon's workflows dir no longer installs the
 	// lane the work item ran on
 	inst.withoutLane, inst.strippedWF = vehicleLane, ""
-	d2 := newV1Daemon(t, inst)
-	d2.start()
+	d2 := restartSameDaemon(t, d, "removed.log")
 	for _, gone := range []string{vehicleLane, "autopilot", "bug-fix", "chore", "feature-full"} {
 		if _, err := os.Stat(filepath.Join(inst.workflowsPath(), gone, "LANE.md")); !os.IsNotExist(err) {
 			t.Fatalf("the restarted daemon must not install %s (stat: %v)", gone, err)
@@ -151,16 +153,19 @@ func TestTerminalWorkItemOnRemovedBundleStillDisplays(t *testing.T) {
 	queued := w426NewWI(t, inst, "w426: queued on a removed lane", "feature-full")
 	stdout, stderr, code := w426Pf(t, inst, d2, "submit", queued)
 	if code == 0 || !strings.Contains(stdout+stderr, "WFC-123 the work item's lane feature-full is not in this daemon's lane set") {
-		t.Fatalf("submit of a work item on a removed bundle: exit %d, want a refusal naming the bundle:\nstdout %s\nstderr %s", code, stdout, stderr)
+		t.Errorf("submit of a work item on a removed bundle: exit %d, want a refusal naming the bundle:\nstdout %s\nstderr %s", code, stdout, stderr)
 	}
 	if st := inst.wiStatus(t, queued); st != "ready" {
 		t.Fatalf("a refused submit must leave the work item queued, got %q", st)
 	}
-	// workflow contract 1 (AC8): the queue view lists the
-	// queued work item a claim refuses for its missing lane (WFC-123)
-	// under its table — never silently (the merged --json view's
-	// lanes_missing: internal/polyforge/cli's queue tests)
-	if out, _, code := w426Pf(t, inst, d2, "queue", "--project", v1Project); code != 0 || !strings.Contains(out, "WFC-123: ") || !strings.Contains(out, "(lane feature-full)") {
+	var missing struct {
+		Rows []struct{ ID, Bundle, Code string } `json:"lanes_missing"`
+	}
+	out := w113PfWant(t, inst, 0, w113Env{config: d2.configPath(), socket: d2.sock, json: true}, "queue")
+	if err := json.Unmarshal([]byte(out), &missing); err != nil || len(missing.Rows) != 1 || missing.Rows[0].ID != queued || missing.Rows[0].Bundle != "feature-full" || missing.Rows[0].Code != "WFC-123" {
+		t.Errorf("missing-lane rows for %s: %+v (%v)", queued, missing.Rows, err)
+	}
+	if out, _, code := w426Pf(t, inst, d2, "queue", "--project", v1Project); code != 0 || !strings.Contains(out, "WFC-123: ") || !strings.Contains(out, wiSlug(t, inst, queued)+" (lane feature-full)") {
 		t.Fatalf("pf queue does not list the item on the missing lane under its table: exit %d\n%s", code, out)
 	}
 }

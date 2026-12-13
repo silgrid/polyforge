@@ -1,14 +1,17 @@
 // carries: packages/workflow/src/*, docs/reference/workflow-contract.md
+// carries: test/session_dispatch_test.go, test/fakepi/project.go, test/pf465_installed_lanes_test.go
 package test
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/silgrid/polyforge/internal/common/api"
 )
 
 func referenceUserLane(t *testing.T) (string, map[string]string) {
@@ -17,46 +20,54 @@ func referenceUserLane(t *testing.T) (string, map[string]string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc := string(raw)
-	i := strings.Index(doc, "### A user lane, end to end")
-	if i < 0 {
+	_, section, ok := strings.Cut(string(raw), "### A user lane, end to end\n")
+	if !ok {
 		t.Fatal("docs/reference/workflow-contract.md has no \"A user lane, end to end\" section")
 	}
-	section := doc[i:]
-	if j := strings.Index(section[1:], "\n## "); j >= 0 {
-		section = section[:j+1]
-	}
-	var fences []string
-	var cur []string
-	in := false
-	for _, l := range strings.Split(section, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(l), "```") {
-			if in {
-				fences = append(fences, strings.Join(cur, "\n")+"\n")
-				cur = nil
+	files := map[string]string{}
+	var path string
+	var body strings.Builder
+	for _, line := range strings.Split(section, "\n") {
+		if path != "" {
+			if line == "```" {
+				files[path] = body.String()
+				body.Reset()
+				path = ""
+			} else {
+				body.WriteString(line + "\n")
 			}
-			in = !in
-			continue
-		}
-		if in {
-			cur = append(cur, l)
+		} else if strings.HasPrefix(line, "## ") || strings.HasPrefix(line, "### ") {
+			break
+		} else if strings.HasPrefix(line, "```") {
+			path, ok = strings.CutPrefix(line, "```markdown ")
+			if _, duplicate := files[path]; !ok || path == "" || duplicate {
+				t.Fatalf("unexpected or duplicate example fence %q", line)
+			}
 		}
 	}
-	if len(fences) != 3 {
-		t.Fatalf("want a LANE.md and two briefs; got %d blocks", len(fences))
+	if path != "" || len(files) != 3 || files["LANE.md"] == "" || files["steps/draft.md"] == "" || files["steps/check.md"] == "" {
+		t.Fatalf("want a complete LANE.md and two briefs, got %v, open fence %q", files, path)
 	}
-	m := regexp.MustCompile(`(?m)^lane:\s*([a-z][a-z0-9-]*)\s*$`).FindStringSubmatch(fences[0])
+	var headings []string
+	for _, line := range strings.Split(files["LANE.md"], "\n") {
+		if title, ok := strings.CutPrefix(line, "## "); ok {
+			headings = append(headings, title)
+		}
+	}
+	if !slices.Equal(headings, []string{"目标", "正常路径", "步骤", "何时问人", "硬底线", "返工与停票"}) {
+		t.Fatalf("reference lane sections: %v", headings)
+	}
+	m := regexp.MustCompile(`(?m)^lane:\s*([a-z][a-z0-9-]*)\s*$`).FindStringSubmatch(files["LANE.md"])
 	if m == nil {
 		t.Fatal("missing lane in the reference header")
 	}
-	return m[1], map[string]string{"LANE.md": fences[0], "steps/draft.md": fences[1], "steps/check.md": fences[2]}
-
+	return m[1], files
 }
 
 func TestUserLaneFromTheReferenceRunsToTheEnd(t *testing.T) {
 	lane, files := referenceUserLane(t)
 	inst, _ := newV1InstallTaskRepo(t)
-	d := newV1Daemon(t, inst)
+	d := newSessionDaemon(t, inst)
 	laneDir := filepath.Join(d.workspace, ".polyforge", "workflows", lane)
 	for rel, body := range files {
 		p := filepath.Join(laneDir, filepath.FromSlash(rel))
@@ -68,50 +79,15 @@ func TestUserLaneFromTheReferenceRunsToTheEnd(t *testing.T) {
 		}
 	}
 	validateLane(t, laneDir, "")
-	wi := newWIWithBundle(t, inst, "w433: a note on a user lane", lane, []map[string]any{
+	pin := api.LanePin{Name: lane, Source: "workspace", Hash: dirLaneHash(t, laneDir)}
+	d.start()
+	wi := fileLaneWork(t, d, "a note on a user lane", lane, []map[string]any{
 		{"do": "envelope", "id": "draft", "outcome": "completed", "output": map[string]any{"summary": "a short note"}},
 		{"do": "envelope", "id": "check", "outcome": "completed", "output": map[string]any{"notes": "the note matches"}},
 	})
-	d.start()
 	if out := d.pf(t, "submit", wi); !strings.Contains(out, "accepted") {
 		t.Fatalf("submit answer: %q", out)
 	}
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
-
-	capDir := d.capsuleDir(wi)
-	if x := readExecution(t, capDir); x.WorkflowStatus != "completed" {
-		t.Fatalf("the user lane's workflow did not complete: %q (%s)", x.WorkflowStatus, x.BlockedReason)
-	}
-	for _, step := range []string{"draft", "check"} {
-		if len(w222Steps(t, capDir, step)) == 0 {
-			t.Fatalf("step %s of the user lane was never dispatched", step)
-		}
-	}
-	raw, err := os.ReadFile(filepath.Join(capDir, "sync", "materialized.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var m struct {
-		BundleName  string   `json:"bundle_name"`
-		Source      string   `json:"source"`
-		ContentHash string   `json:"content_hash"`
-		Targets     []string `json:"targets"`
-	}
-	if err := json.Unmarshal(raw, &m); err != nil {
-		t.Fatal(err)
-	}
-	if m.BundleName != lane || m.Source != "workspace" || !strings.HasPrefix(m.ContentHash, "sha256:") {
-		t.Fatalf("the snapshot marker = %+v, want lane %s, source workspace and a content hash", m, lane)
-	}
-	want := map[string]bool{"workflows/" + lane + "/" + "LANE.md": false, "workflows/_shared/principles.md": false}
-	for _, rel := range m.Targets {
-		if _, ok := want[rel]; ok {
-			want[rel] = true
-		}
-	}
-	for rel, seen := range want {
-		if !seen {
-			t.Fatalf("the snapshot lacks %s (targets %v)", rel, m.Targets)
-		}
-	}
+	checkLaneRun(t, d, wi, pin, "draft", "check")
 }
