@@ -12,13 +12,9 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
 
 // engineDo sends one request to the engine at endpoint as the user face and
@@ -47,24 +43,10 @@ func engineDo(t *testing.T, endpoint, method, path, body string) (int, []byte) {
 
 func laneAnalysisWI(t *testing.T, inst *v1Install, goal string) string {
 	t.Helper()
-	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
-		Project: v1Project, Goal: goal, Content: strPtr(v1AcceptanceContent), BundleName: strPtr(vehicleLane),
-	})
-	if err != nil {
-		t.Fatalf("create work item: %v", err)
-	}
-	var item struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(raw, &item); err != nil {
-		t.Fatalf("create work item answer: %v (%s)", err, raw)
-	}
-	inst.setPlanFull(t, item.ID, []map[string]any{
+	return sessionDraft(t, inst, goal, []map[string]any{
 		{"do": "envelope", "id": "fix", "outcome": "completed"},
 		{"do": "envelope", "id": "review", "outcome": "completed"},
-	}, nil)
-	inst.trackWI(item.ID)
-	return item.ID
+	})
 }
 
 func TestLaneAnalysisSeesEveryHostsWorkItems(t *testing.T) {
@@ -77,8 +59,7 @@ func TestLaneAnalysisSeesEveryHostsWorkItems(t *testing.T) {
 	a.pf(t, "submit", first)
 	inst.waitWIStatus(t, first, "done", 120*time.Second)
 
-	commandPath := inst.binDir + string(os.PathListSeparator) + os.Getenv("PATH")
-	b := newV1Daemon(t, inst, optDaemonKeys("command_path = "+strconv.Quote(commandPath)), optHostChain(), optMachineID("m-e2e-b"))
+	b := newSessionDaemon(t, inst, optMachineID("m-e2e-b"))
 	b.start()
 	pf468Primary(t, inst, "m-e2e-b")
 	second := laneAnalysisWI(t, inst, "pf388: run on host B")

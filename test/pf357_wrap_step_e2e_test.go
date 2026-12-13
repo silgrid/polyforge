@@ -12,62 +12,43 @@ package test
 import (
 	"encoding/json"
 	"net/url"
-	"os"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
 
-// wrapStepScript builds artifacts/wrap/wrap.json from the run notes (a
-// notice becomes a follow-up, anything else waits for the owner) and runs
-// the wrap skill's line.
-const wrapStepScript = `"${PF_PYTHON:-python3}" - <<'PY'
-import json, os, subprocess
-notes = json.loads(subprocess.run(["pf", "--json", "step", "note", "list"], capture_output=True, check=True).stdout)["notes"]
-marks, fus = [], []
-for n in notes:
-    if n["state"] != "open":
+// Re-entry must use the original notes and summary, even on a different machine.
+const wrapStepCommands = `python3 - <<'PY'
+import json, subprocess
+notes = json.loads(subprocess.check_output(["pf", "--json", "step", "note", "list"]))["notes"]
+for note in notes:
+    if note["state"] != "open":
         continue
-    if n["kind"] == "notice":
-        marks.append({"note": n["id"], "as": "follow-up"})
-        fus.append({"title": n["title"], "note": n["id"], "area": "docs"})
-    else:
-        marks.append({"note": n["id"], "as": "handled", "reason": "the choice stands, written in the hand-off"})
-os.makedirs("artifacts/wrap", exist_ok=True)
-with open("artifacts/wrap/wrap.json", "w") as f:
-    json.dump({"schema": "pf-wrap/1", "conclusion": "pf357 e2e: fix and review passed",
-               "evidence": ["artifacts/handoff.md"], "marks": marks, "followups": fus,
-               "summary": {"title": "pf357 e2e: wrapped", "body": "做了什么：e2e 收尾\n"}}, f)
-PY
-"${PF_PYTHON:-python3}" "$PF_SHARED_DIR/scripts/wrap.py" --json --out artifacts/wrap/result.json`
+    notice = note["kind"] == "notice"
+    if notice:
+        subprocess.check_call(["pf", "step", "followup", "--title", note["title"], "--note", note["id"], "--area", "docs"])
+    subprocess.check_call(["pf", "step", "note", "mark", note["id"], "--as", "follow-up" if notice else "handled",
+                           "--reason", "reported for docs" if notice else "the choice stands, written in the hand-off"])
+PY`
+
+func wrapAction() map[string]any {
+	return map[string]any{"do": "envelope", "id": "wrap", "run": []string{
+		wrapStepCommands,
+		"pf step remember --type experience.wrap --title 'cache review' '做了什么：e2e 收尾'",
+	}, "output": map[string]any{"summary": "fix and review passed"}}
+}
 
 func wrapStepWI(t *testing.T, inst *v1Install, goal string) string {
 	t.Helper()
-	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
-		Project: v1Project, Goal: goal, Content: strPtr(v1AcceptanceContent), BundleName: strPtr(vehicleLane),
-	})
-	if err != nil {
-		t.Fatalf("create work item: %v", err)
-	}
-	var item struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(raw, &item); err != nil {
-		t.Fatalf("create work item answer: %v (%s)", err, raw)
-	}
-	inst.setPlanFull(t, item.ID, []map[string]any{
+	inst.keepWrap = true
+	return sessionDraft(t, inst, goal, []map[string]any{
 		{"do": "envelope", "id": "fix", "run": []string{
 			"pf step note --kind 自行决定 --title 'kept the old cache' 'the new one doubles the memory'",
 			"pf step note --kind notice --title 'the docs page of the cache is stale'",
 		}},
 		{"do": "envelope", "id": "review", "outcome": "completed"},
-		{"do": "envelope", "id": "wrap", "run": []string{wrapStepScript}},
-	}, nil)
-	inst.trackWI(item.ID)
-	return item.ID
+		wrapAction(),
+	})
 }
 
 type wrapStepItem struct {
@@ -154,10 +135,9 @@ func wrapStepChecks(t *testing.T, inst *v1Install, wi string) {
 
 func TestWrapStepRunsWhileWrapping(t *testing.T) {
 	inst := newV1Install(t)
-	inst.keepWrap = true
+	wi := wrapStepWI(t, inst, "the wrap step")
 	d := runNotesDaemon(t, inst)
 	d.start()
-	wi := wrapStepWI(t, inst, "pf357: the wrap step")
 	t.Cleanup(func() { killOrphans(wi) })
 	runNotesDump(t, d, wi)
 	d.pf(t, "submit", wi)
@@ -167,35 +147,19 @@ func TestWrapStepRunsWhileWrapping(t *testing.T) {
 	if !strings.Contains(ev, "session_wrapping") {
 		t.Fatalf("no wrapping before the close: %s", ev)
 	}
-	if got := spawnJournal(t, d.capsuleDir(wi)); len(got) != 3 {
-		t.Fatalf("spawn journal has %d dispatches, want 3 (fix, review, wrap)", len(got))
-	}
+	checkDispatches(t, d, wi, "fix,review,wrap")
 }
 
 func TestWrapStepKill9AfterItsHandOff(t *testing.T) {
 	inst := newV1Install(t)
-	inst.keepWrap = true
-	d := armed(runNotesDaemon(t, inst), "driver.collected:wrap")
-	d.start()
-	wi := wrapStepWI(t, inst, "pf357: kill -9 after the wrap step's hand-off")
-	t.Cleanup(func() { killOrphans(wi) })
-	runNotesDump(t, d, wi)
-	d.pfAnyExit("submit", wi)
-	d.waitCrashed(120 * time.Second)
+	wi := wrapStepWI(t, inst, "kill -9 after the wrap step's hand-off")
+	d := crashAfterRunWrite(t, inst, wi, "attrs")
 	if st := inst.wiStatus(t, wi); st != "wrapping" {
 		t.Fatalf("work item %s at the crash, want wrapping (the wrap step ran in it)", st)
 	}
-	d2 := d.restarted()
-	d2.start()
+	restartRunWriter(d)
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	wrapStepChecks(t, inst, wi)
-}
-
-// pf357TakeoverOpts answers the options of the host that takes over: the
-// same operator's second host, with auto on (a work item runs on its
-// executor's primary host, so the takeover moves that to it).
-func pf357TakeoverOpts() []daemonOpt {
-	return []daemonOpt{optMachineID("m-b"), optAuto()}
 }
 
 // TestWrapStepFinishedOnAnotherHost: host A is killed -9 in the wrap
@@ -207,17 +171,8 @@ func pf357TakeoverOpts() []daemonOpt {
 // one summary, the notes marked once.
 func TestWrapStepFinishedOnAnotherHost(t *testing.T) {
 	inst := newV1Install(t)
-	inst.keepWrap = true
-	optsB := pf357TakeoverOpts()
-	commandPath := inst.binDir + string(os.PathListSeparator) + os.Getenv("PATH")
-	hostKeys := optDaemonKeys("command_path = " + strconv.Quote(commandPath))
-	dA := armed(newV1Daemon(t, inst, hostKeys, optHostChain(), optMachineID("m-a")), "driver.collected:wrap")
-	dA.start()
-	wi := wrapStepWI(t, inst, "pf357: a host dies in the wrap step")
-	t.Cleanup(func() { killOrphans(wi) })
-	runNotesDump(t, dA, wi)
-	dA.pfAnyExit("submit", wi)
-	dA.waitCrashed(120 * time.Second)
+	wi := wrapStepWI(t, inst, "a host dies in the wrap step")
+	crashAfterRunWrite(t, inst, wi, "attrs", optMachineID("m-a"))
 	killOrphans(wi)
 	if st := inst.wiStatus(t, wi); st != "wrapping" {
 		t.Fatalf("work item %s at the crash, want wrapping", st)
@@ -226,10 +181,11 @@ func TestWrapStepFinishedOnAnotherHost(t *testing.T) {
 	plan := []map[string]any{
 		{"do": "envelope", "id": "fix", "outcome": "completed"},
 		{"do": "envelope", "id": "review", "outcome": "completed"},
-		{"do": "envelope", "id": "wrap", "run": []string{wrapStepScript}},
+		wrapAction(),
 	}
 	inst.setPlanFull(t, wi, append(plan, plan[2]), nil)
-	dB := newV1Daemon(t, inst, append(optsB, hostKeys, optHostChain())...)
+	prepareSessionPlan(t, inst, wi)
+	dB := newSessionDaemon(t, inst, optMachineID("m-b"))
 	dB.start()
 	pf468Primary(t, inst, "m-b")
 	runNotesDump(t, dB, wi)
