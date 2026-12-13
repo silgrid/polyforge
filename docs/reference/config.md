@@ -59,8 +59,9 @@ project table is replaced as a whole; preserve sibling projects. On conflict
 refresh and reapply the intended edit to the new values. Registration and
 binding are separate operations: refresh the workspace list after registering
 before binding. The service reloads affected connections. Check `pf watch --host`
-and `pf doctor` for pending, disabled or overridden settings. A change in
-project defaults does not rewrite an already claimed ticket.
+and `pf doctor` for pending, disabled or overridden settings. Project edits
+apply to newly claimed tickets. Changing a default does not rewrite the
+snapshot of an already claimed ticket.
 
 ### Host settings
 
@@ -159,10 +160,11 @@ A project uses the serving Cell's loaded config, not another hub's mapping.
 #### Models and parameters
 
 Candidates name the harness, model and optional effort (`<harness>:<model>[:<effort>]`).
-Keep the order and do not repeat candidates. A ticket overlay wins over the
-step's frozen list. A project-wide candidate list supplied at submission
-replaces project defaults for this run. A new dispatch uses the effective
-selection; resuming an existing conversation does not change its model.
+Keep the order and do not repeat candidates. A step uses its own `models`,
+otherwise the project's `models`, otherwise `host.default_models`.
+`pf submit --models` replaces the project and step lists for that ticket.
+A ticket's explicit `pf override` model list wins for the named step's
+next dispatch. It does not change the model of a running conversation.
 
 A step entry's keys are `models`, `skip`, `by` and `params`. Parameter
 precedence is lane default < project < work item. Keys start with

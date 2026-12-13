@@ -4,6 +4,10 @@ Read-only contract: this fragment points the user at where polyforge's
 extension points are documented and stops — it dispatches no verb,
 performs no wi-lifecycle action and edits no file.
 
+For `config.toml` changes, direct the owner to Settings on the intended
+host: AIHub for connections, Workspaces for bindings and project defaults.
+Never ask the owner to paste the file or a key into the conversation.
+
 Run `pf help extensions` and relay the output: one line per extension
 point (per-repo `AGENTS.md`, `docs/agents/` area notes, the
 `config.toml` sections for host, hubs and workspaces, custom workflow

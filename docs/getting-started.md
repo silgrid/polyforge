@@ -5,9 +5,9 @@ host start with its built-in AIHub, optionally add a Linux server as a remote
 host, bind a workspace to a project, and learn what a work item is and where
 it is created. The page explains; it does not walk a first work item
 through to the end — [the user guide](user-guide.md) does. It assumes an
-Apple silicon Mac and nothing else — the app downloads the host image
-(base, arm64) from its channel on first start; the image carries the
-station, the built-in AIHub and the workflows. Every mechanism it touches
+Apple silicon Mac and nothing else. The app installs the host Bundle,
+which includes the station, the built-in AIHub, the workflows and `pf`.
+There is no separate CLI installation. Every mechanism it touches
 has one owner under `docs/`; this page links there and never restates it. A Chinese version of this page is
 [docs/zh/getting-started.md](zh/getting-started.md).
 
@@ -69,8 +69,8 @@ same line upgrades an installed app in place; afterwards the app's own
 
 ## 2. The local host and its built-in AIHub
 
-The first open starts the **local host** on this Mac: the app imports the
-host image it carries, starts it and signs you in — no key to type. The
+The first open starts the **local host** on this Mac and signs you in —
+no key to type. The
 host page opens once it answers; the top bar's host menu shows it as the
 local host (this Mac) and is where every other host joins later.
 
@@ -125,11 +125,18 @@ Host › This host.
 
 ## 4. Bind a workspace to an AIHub project
 
-A workspace is a first-level folder of the host's `/workspace`; the work
-items of the projects bound to it run there. In the side panel's workspace
-list, press **+** (**Add workspace**): create a new folder or pick an
-existing one, then **Add**. The dialog's optional "link AIHub projects" list
-is empty on a fresh built-in AIHub — there is no project yet.
+In the side panel, choose **+** (**Add workspace**). Select an existing
+writable directory or enter its absolute path on the selected host, then
+choose **Register**. For a remote host, use the server's path, not your
+Mac's. Registration initializes the workspace layout; it does not bind
+projects. If initialization fails, correct the reported problem and retry
+initialization in Settings › Workspaces.
+
+Scan the directory with the owner and select only the projects they want
+to bind. Registration does not sync local folders to AIHub. If a project
+already exists there, select it rather than creating a duplicate. The
+[configuration reference](reference/config.md#project-settings) describes
+how the binding and model choices are stored.
 
 Then open Settings › Workspaces (the first-use prompt's
 **Go bind a workspace** button lands there) and select the workspace. Under
