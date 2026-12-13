@@ -39,7 +39,6 @@ import (
 	"time"
 
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
-	"github.com/silgrid/polyforge/conformance/go/oracle/harness"
 	"github.com/silgrid/polyforge/conformance/go/oracle/naming"
 	"github.com/silgrid/polyforge/conformance/go/oracle/pfstatus"
 	"github.com/silgrid/polyforge/conformance/go/oracle/protocol"
@@ -1911,114 +1910,6 @@ func httpStatusOf(method, url, user, secret string) (int, http.Header, string) {
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	return resp.StatusCode, resp.Header, string(body)
-}
-
-// ---------------------------------------------------------------------------
-// Driver/envelope test faces (polyforge#105). The migrated v1_s*/v1_t7
-// scenarios assert on the DRIVER's observable faces: execution.json
-// (steps / budget_consumed / version progression), the archived
-// artifacts/steps/<step>/s<n>/result.json envelopes, the ops status
-// QUESTION column, `pf answer` round-trips, the spawn journal and the
-// fakepi journal. The helpers below are those faces, once.
-
-// execStepView is the loose read shape of one execution.json step record
-// (a subset that keeps every unmarshal honest — the same discipline as
-// fakepi's own execStep).
-type execStepView struct {
-	Status string `json:"status"`
-	// Candidate is the `<harness>:<model>[:effort]` the step last ran
-	// (or will next run) on — the one model fact of a step record.
-	Candidate      string           `json:"candidate"`
-	StepStartedAt  string           `json:"step_started_at"`
-	Attempts       []map[string]any `json:"attempts"`
-	Answers        []map[string]any `json:"answers"`
-	BudgetConsumed map[string]any   `json:"budget_consumed"`
-	// Supervision is the driver-owned failure ledger and relaxed bounds
-	// (v2-converge 2.3/2.4).
-	Supervision map[string]any `json:"supervision"`
-	// Dispatch is the ordinal of the dispatch the step awaits (set by
-	// its step_start, cleared once settled).
-	Dispatch int64 `json:"dispatch"`
-}
-
-// model and effort answer the step's candidate parts ("" when none).
-func (st *execStepView) model() string {
-	c, _ := harness.ParseCandidate(st.Candidate)
-	return c.Model
-}
-
-func (st *execStepView) effort() string {
-	c, _ := harness.ParseCandidate(st.Candidate)
-	return c.Effort
-}
-
-// executionView is the loose read shape of runtime-state/execution.json.
-type executionView struct {
-	WorkflowStatus string                   `json:"workflow_status"`
-	BlockedReason  string                   `json:"blocked_reason"`
-	CurrentStep    string                   `json:"current_step"`
-	Version        int64                    `json:"version"`
-	BudgetConsumed map[string]any           `json:"budget_consumed"`
-	RewindStats    map[string]any           `json:"rewind_stats"`
-	Steps          map[string]*execStepView `json:"steps"`
-}
-
-// readExecutionFile reads and parses one capsule's execution.json; the
-// error is "the file is not there (yet)" or "torn" — callers decide.
-func readExecutionFile(capDir string) (*executionView, error) {
-	raw, err := os.ReadFile(filepath.Join(capDir, "runtime-state", "execution.json"))
-	if err != nil {
-		return nil, err
-	}
-	var x executionView
-	if err := json.Unmarshal(raw, &x); err != nil {
-		return nil, err
-	}
-	return &x, nil
-}
-
-// readExecution reads one capsule's execution.json, failing the test on
-// absence or a torn write past the bound (callers inside waitExecution
-// poll through both).
-func readExecution(t *testing.T, capDir string) *executionView {
-	t.Helper()
-	x, err := readExecutionFile(capDir)
-	if err != nil {
-		t.Fatalf("execution.json of %s: %v", capDir, err)
-	}
-	return x
-}
-
-// waitExecution polls the capsule's execution.json until cond holds (or
-// the bound expires with desc naming what never happened). Absent and
-// torn reads are retried, never fatal — the driver's writes are atomic
-// but the file may not exist yet.
-func waitExecution(t *testing.T, capDir string, bound time.Duration, desc string, cond func(*executionView) bool) {
-	t.Helper()
-	deadline := time.Now().Add(bound)
-	for {
-		if x, err := readExecutionFile(capDir); err == nil && cond(x) {
-			return
-		}
-		if time.Now().After(deadline) {
-			x, _ := readExecutionFile(capDir)
-			t.Fatalf("timeout (%v): %s (execution.json: %s)", bound, desc, execDigest(x))
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-}
-
-// execDigest is a one-line summary of an execution view for failure
-// messages.
-func execDigest(x *executionView) string {
-	if x == nil {
-		return "<absent>"
-	}
-	desc := fmt.Sprintf("status=%s version=%d", x.WorkflowStatus, x.Version)
-	for id, st := range x.Steps {
-		desc += fmt.Sprintf(" %s=%s", id, st.Status)
-	}
-	return desc
 }
 
 // statusQuiet polls the daemon status face without failing (nil on any

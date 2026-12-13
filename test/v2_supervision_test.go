@@ -152,11 +152,3 @@ func TestOkEndedTurnWithoutResultRetriesSameModel(t *testing.T) {
 		t.Fatalf("only the retry should receive feedback: %v", prompts)
 	}
 }
-
-func isModelClassCause(c string) bool {
-	switch c {
-	case "model_error", "model_hung", "step_timeout_slow_model", "exit_model_class":
-		return true
-	}
-	return false
-}

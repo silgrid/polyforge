@@ -102,23 +102,6 @@ func w159Argv(e map[string]any) string {
 	return strings.Join(parts, " ")
 }
 
-// spawnJournalEntries reads the capsule spawn journal loosely.
-func w159SpawnJournal(t *testing.T, capDir string) []map[string]any {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(capDir, "runtime-state", "spawn-journal.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out []map[string]any
-	for _, line := range strings.Split(string(raw), "\n") {
-		var m map[string]any
-		if json.Unmarshal([]byte(line), &m) == nil {
-			out = append(out, m)
-		}
-	}
-	return out
-}
-
 const w159Yaml = "steps:\n  e2e:\n    fix: { models: [claude:claude-opus-5-5, claude:claude-sonnet-5] }\n"
 
 func TestMixedHarnessWorkItem(t *testing.T) {
