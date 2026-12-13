@@ -173,7 +173,7 @@ func pf242Has(t *testing.T, out string, want ...string) {
 	}
 }
 
-func TestPF242ReviewFirstpassBlockingParse(t *testing.T) {
+func TestReviewFirstpassBlockingParse(t *testing.T) {
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Fatalf("python3 is a pf doctor prerequisite and runs this tool: %v", err)
 	}
@@ -221,7 +221,7 @@ func TestPF242ReviewFirstpassBlockingParse(t *testing.T) {
 	}
 }
 
-func TestPF242ReviewFirstpassBlockingParseHandoffFallback(t *testing.T) {
+func TestReviewFirstpassBlockingParseHandoffFallback(t *testing.T) {
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Fatalf("python3 is a pf doctor prerequisite and runs this tool: %v", err)
 	}
@@ -269,7 +269,7 @@ func pf242DetailCSV(t *testing.T, path string) []map[string]string {
 	return out
 }
 
-func TestPF242ReviewFirstpassBlockingDetail(t *testing.T) {
+func TestReviewFirstpassBlockingDetail(t *testing.T) {
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Fatalf("python3 is a pf doctor prerequisite and runs this tool: %v", err)
 	}

@@ -24,7 +24,7 @@ import (
 	"testing"
 )
 
-func TestW30FilingDeepeningContract(t *testing.T) {
+func TestFilingDeepeningContract(t *testing.T) {
 	root := v1Root(t)
 	cases := []struct {
 		rel  string

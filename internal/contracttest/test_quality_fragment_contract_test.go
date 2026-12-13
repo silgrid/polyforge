@@ -187,11 +187,11 @@ var w132ExampleLines = []string{
 // or tool identifier in the pair is a finding.
 var w132ExampleProjectNames = regexp.MustCompile(`(?i)polyforge|pi-web|spec-superflow|npm|playwright|github`)
 
-// TestW132SettleDutyPollsTheAssertedValue: the settle duty carries the
+// TestSettleDutyPollsTheAssertedValue: the settle duty carries the
 // bad/good example pair — poll A then one read of B against a direct
 // bounded poll of B — project-neutral, in the fragment alone, rendered
 // once per including step (polyforge#132, AC2).
-func TestW132SettleDutyPollsTheAssertedValue(t *testing.T) {
+func TestSettleDutyPollsTheAssertedValue(t *testing.T) {
 	flat := testQualityFlat(testQualityFragment(t))
 	for _, line := range w132ExampleLines {
 		if !strings.Contains(flat, line) {

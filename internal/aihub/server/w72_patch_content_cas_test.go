@@ -28,7 +28,7 @@ func w72Get(t *testing.T, e *srvEnv, id string) (updatedAt, content string) {
 	return wi.UpdatedAt, content
 }
 
-func TestW72PatchContentExpectedUpdatedAt(t *testing.T) {
+func TestPatchContentExpectedUpdatedAt(t *testing.T) {
 	e := newSrvEnv(t)
 	id := createExecWIOverHTTP(t, e, "w72 content cas")
 

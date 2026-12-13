@@ -30,7 +30,7 @@ func attrsReq(key, value string, ifs map[string]string) api.AttrsWriteRequest {
 	return req
 }
 
-func TestC5WriteAttrReplacesOneKeyOnAnyStatus(t *testing.T) {
+func TestWriteAttrReplacesOneKeyOnAnyStatus(t *testing.T) {
 	env, m := sessionEnv(t)
 	id := mustCreateExecWI(t, env, "attrs goal", map[string]any{"keep": "me", "integration": map[string]any{"state": "landed", "repos": []any{"app"}}}, "")
 	wi, err := env.WIs.WriteAttr(id, attrsReq("integration", `{"state":"merged"}`, nil), env.UserID, "m1")
@@ -66,7 +66,7 @@ func TestC5WriteAttrReplacesOneKeyOnAnyStatus(t *testing.T) {
 	}
 }
 
-func TestC5WriteAttrIfIsACompareAndSwap(t *testing.T) {
+func TestWriteAttrIfIsACompareAndSwap(t *testing.T) {
 	env := newEnv(t)
 	id := mustCreateExecWI(t, env, "cas goal", map[string]any{"integration": map[string]any{"state": "landed", "red_rounds": 1, "batch": map[string]any{"n": "p#9"}}}, "")
 	for _, c := range []struct {
@@ -106,10 +106,10 @@ func TestC5WriteAttrIfIsACompareAndSwap(t *testing.T) {
 	}
 }
 
-// TestC5WriteAttrConcurrentCASOneWins: writers racing on the same fence —
+// TestWriteAttrConcurrentCASOneWins: writers racing on the same fence —
 // each moving the record from landed — never both win: exactly one write
 // is made, every other is CORE-409, and the record is the winner's.
-func TestC5WriteAttrConcurrentCASOneWins(t *testing.T) {
+func TestWriteAttrConcurrentCASOneWins(t *testing.T) {
 	env := newEnv(t)
 	id := mustCreateExecWI(t, env, "race goal", map[string]any{"integration": map[string]any{"state": "landed"}}, "")
 	const n = 16
@@ -156,7 +156,7 @@ func TestC5WriteAttrConcurrentCASOneWins(t *testing.T) {
 	}
 }
 
-func TestC5WriteAttrRecordsTheWrite(t *testing.T) {
+func TestWriteAttrRecordsTheWrite(t *testing.T) {
 	env := newEnv(t)
 	id := mustCreateExecWI(t, env, "event goal", nil, "")
 	om := &api.OwnerMessage{Words: "清掉它。\n  原样。", By: "u_alice", At: "2026-11-11T10:00:00Z"}
@@ -193,7 +193,7 @@ func TestC5WriteAttrRecordsTheWrite(t *testing.T) {
 	}
 }
 
-func TestC5WriteAttrRefusals(t *testing.T) {
+func TestWriteAttrRefusals(t *testing.T) {
 	env := newEnv(t)
 	id := mustCreateExecWI(t, env, "refusal goal", nil, "")
 	for _, c := range []struct {
@@ -230,10 +230,10 @@ func TestC5WriteAttrRefusals(t *testing.T) {
 	}
 }
 
-// TestC5ListFiltersOnAttrsPaths: each filter narrows to the work items
+// TestListFiltersOnAttrsPaths: each filter narrows to the work items
 // whose attr at the path is the string; several filters all hold; a
 // number is no string; a path's segment may start with a digit.
-func TestC5ListFiltersOnAttrsPaths(t *testing.T) {
+func TestListFiltersOnAttrsPaths(t *testing.T) {
 	env := newEnv(t)
 	a := mustCreateExecWI(t, env, "a", map[string]any{"integration": map[string]any{"state": "landed", "batch": "p#9"}}, "")
 	b := mustCreateExecWI(t, env, "b", map[string]any{"integration": map[string]any{"state": "landed", "batch": "p#8"}}, "")
@@ -278,14 +278,14 @@ func TestC5ListFiltersOnAttrsPaths(t *testing.T) {
 	}
 }
 
-// TestC5WriteAttrWholeRecordFence: two writes built in one round from one
+// TestWriteAttrWholeRecordFence: two writes built in one round from one
 // read of a record — the integrate lane's scripts fence each on the whole
 // record as read (`if: {integration: <record>}`, pfstep/integration.py) —
 // never both land: the first replaces the record, the second meets a
 // record that is no longer the one it was built from and is CORE-409
 // ATTRS_IF_MISMATCH, writing nothing, so the first one's keys stand. A
 // fence on the state alone would have let the second replace the record.
-func TestC5WriteAttrWholeRecordFence(t *testing.T) {
+func TestWriteAttrWholeRecordFence(t *testing.T) {
 	env := newEnv(t)
 	read := `{"state":"landed","repos":[{"repo":"app","pr":"https://forge.invalid/pr/1"}],"merge_commits":{"app":["m1"]},"red_rounds":1,"fix_tickets":["p#9"]}`
 	var rec map[string]any

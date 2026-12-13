@@ -34,7 +34,7 @@ func w446Count(t *testing.T, env *testEnv) int {
 	return n
 }
 
-func TestW446ExclusiveCreate(t *testing.T) {
+func TestExclusiveWorkItemCreate(t *testing.T) {
 	env, sm := sessionEnv(t)
 	for _, name := range []string{"p", "q"} {
 		if _, err := env.Admin.CreateProject(CreateProjectRequest{Name: name}, env.UserID); err != nil {

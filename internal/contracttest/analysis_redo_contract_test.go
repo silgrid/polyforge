@@ -16,7 +16,7 @@ import (
 	"testing"
 )
 
-func TestPF233AnalysisRedoDocumentation(t *testing.T) {
+func TestAnalysisRedoDocumentation(t *testing.T) {
 	docs := map[string][]string{
 		filepath.Join("docs", "reference", "commands.md"): {
 			"pf file analysis redo <id>",

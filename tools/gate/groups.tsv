@@ -22,14 +22,14 @@ item	Q	kit-scripts	cmd	host	bash tools/gate/lib/kit-scripts.sh
 item	Q	release-suites	cmd	host	python3 -I tools/gate/release-suites.py --root .
 item	Q	comment-lint	cmd	host	GOWORK=off go run ./tools/commentlint "$GATE_BASE" HEAD
 item	Q	loc-report	cmd	host	GOWORK=off go run ./tools/locreport "$GATE_BASE" HEAD
-item	Q	docs-pins	cmd	host	GOWORK=off go test -count=1 -run '^(TestW254|TestPF123|TestUpgradeFragments|TestSuiteLists)' -skip '^TestW254InTreePointersFollowMoves$' ./test/
+item	Q	docs-pins	cmd	host	GOWORK=off go test -count=1 -run '^(TestDocSet|TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion|TestUpgradeFragments|TestSuiteLists)' -skip '^TestDocSetInTreePointersFollowMoves$' ./test/
 item	Q	diff-check	cmd	host	git diff --check "$GATE_BASE"
 item	Q	mypy	cmd	host	cd workflows/_shared/scripts && python3 -m mypy --strict --python-version 3.12 pfstep tests *.py
 item	Q	gate-selftest	cmd	host	node --test 'tools/gate/test/*.test.mjs'
 group	G0	tree	always
 item	G0	make-fast	cmd	host	make build vet fmt xrefs
 item	G0	go-units	cmd	host	GOWORK=off go test $(GOWORK=off go list ./... | grep -v '/test$') -count=1
-item	G0	fragments-composed	cmd	host	GOWORK=off go run ./tools/fragments composed -with webui/dist "GOWORK=off go test -count=1 ./internal/... && GOWORK=off go test -count=1 ./test -run '^(TestUpgradeFragments.*|TestPF123.*|TestPF49.*|TestW254Upgrade.*|TestW36DocsTeachTheThreeMergeRoutes)$'"
+item	G0	fragments-composed	cmd	host	GOWORK=off go run ./tools/fragments composed -with webui/dist "GOWORK=off go test -count=1 ./internal/... && GOWORK=off go test -count=1 ./test -run '^(TestUpgradeFragments.*|TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion|TestUpgradeAnalysisSection|TestDocSetUpgrade.*|TestDocsTeachTheThreeMergeRoutes)$'"
 item	G0	py-unit	cmd	host	python3 -B -m unittest discover -s workflows/_shared/scripts -t workflows/_shared/scripts
 group	AU	never	always
 item	AU	govulncheck-pin	cmd	host	bash tools/gate/lib/pin.sh govulncheck

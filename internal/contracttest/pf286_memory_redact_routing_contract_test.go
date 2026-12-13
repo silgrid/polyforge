@@ -22,7 +22,7 @@ var (
 	pf286RedactFragRel  = filepath.Join("skills", "polyforge", "verbs", "memory.md")
 )
 
-func TestPF286MemoryRedactRoutingContract(t *testing.T) {
+func TestMemoryRedactRoutingContract(t *testing.T) {
 	root := v1Root(t)
 	skillRaw, err := os.ReadFile(filepath.Join(root, pf286RedactSkillRel))
 	if err != nil {

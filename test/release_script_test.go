@@ -1526,7 +1526,7 @@ func TestReleaseScriptRefusesCommitsNotFromAMergedPR(t *testing.T) {
 			return sha
 		}, nil, "no merged PR has it as its merge commit"},
 		// a failing gh api is not this refusal: it is a retryable lookup
-		// failure (TestW372PROnlyLookupFailureIsRetryableNotAMissingPR).
+		// failure (TestPublishPROnlyLookupFailureIsRetryableNotAMissingPR).
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

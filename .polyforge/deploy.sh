@@ -2325,7 +2325,7 @@ done
 # else refuse, even with --force (write a new version dir instead).
 # A target tree without deploy/sql has nothing to compare: then (only) a
 # verified running image is enough and the running version's tag may be
-# absent here (TestW13ReuseNeedsNoLocalOldTag).
+# absent here (TestReuseNeedsNoLocalOldTag).
 # Server mode has no git: the release kit made this check when it cut the
 # package - its preflight and aihub step refuse a tree whose deploy/sql dirs
 # differ from any tag that shipped them (common.sh sql_frozen) - and step 0

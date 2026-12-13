@@ -496,11 +496,11 @@ func pf209CSV(t *testing.T, path string) map[string]map[string]string {
 	return rows
 }
 
-// TestPF209DeliveryTiers pins AC1: the delivery block's hand-derived
+// TestDeliveryTiers pins AC1: the delivery block's hand-derived
 // values on the ticket's fixture, its CSV columns, and the counterexamples
 // (owner wait deducted, only 503 text counted as 503, an absent session is
 // unknown, the size is taken before sync).
-func TestPF209DeliveryTiers(t *testing.T) {
+func TestDeliveryTiers(t *testing.T) {
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Fatalf("python3 is a pf doctor prerequisite and runs this tool: %v", err)
 	}
@@ -602,12 +602,12 @@ func pf209Manifest(t *testing.T, body string) string {
 	return p
 }
 
-// TestPF209DeliveryArms pins AC2: an `arms` manifest prints the same
+// TestDeliveryArms pins AC2: an `arms` manifest prints the same
 // metrics per trial arm (alphabetical arm order, manifest row order),
 // keeps the missing names in the honesty line, refuses a malformed arms
 // value with the named message, and without --events keeps the size and
 // first review while the event summary lines say n/a.
-func TestPF209DeliveryArms(t *testing.T) {
+func TestDeliveryArms(t *testing.T) {
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Fatalf("python3 is a pf doctor prerequisite and runs this tool: %v", err)
 	}
@@ -670,12 +670,12 @@ func TestPF209DeliveryArms(t *testing.T) {
 	}
 }
 
-// TestPF209EstimateParse pins AC3 on polyforge#213's shared sample file:
+// TestEstimateParse pins AC3 on the shared sample file:
 // each row is read inside `## 分析` -> `### 1.`, ok rows give N+M and
 // reject rows `none`; the sample file is the only sample set. The extra
 // cases carry the ticket's e4–e8 table under the owner's per-repository
 // ruling (a malformed line voids its own repository only).
-func TestPF209EstimateParse(t *testing.T) {
+func TestEstimateParse(t *testing.T) {
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Fatalf("python3 is a pf doctor prerequisite and runs this tool: %v", err)
 	}

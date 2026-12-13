@@ -28,7 +28,7 @@ import (
 	"testing"
 )
 
-func TestPF101SubagentBriefForensicsContract(t *testing.T) {
+func TestSubagentBriefForensicsContract(t *testing.T) {
 	root := v1Root(t)
 	raw, err := os.ReadFile(filepath.Join(root, "workflows", "_shared", "build_subagents.md"))
 	if err != nil {

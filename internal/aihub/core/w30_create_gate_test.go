@@ -18,11 +18,11 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// TestW30CreateRefusesDeactivatedProject: WIManager.Create itself refuses a
+// TestCreateRefusesDeactivatedProject: WIManager.Create itself refuses a
 // deactivated project from inside its transaction, with the same typed
 // PROJECT_DEACTIVATED answer the server face gives — no queued row is ever
 // inserted, and the check needs no server handler to hold.
-func TestW30CreateRefusesDeactivatedProject(t *testing.T) {
+func TestCreateRefusesDeactivatedProject(t *testing.T) {
 	env := w30StatusEnv(t)
 	if _, err := env.Admin.DeactivateProject("w30"); err != nil {
 		t.Fatalf("deactivate w30: %v", err)

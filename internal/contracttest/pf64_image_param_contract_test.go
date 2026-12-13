@@ -21,7 +21,7 @@ package test
 // Red on the base tree: neither lane declares the parameter and neither
 // skill names the mark — the first yaml assertion fails.
 //
-// Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestPF64ImageParamLanesAndSkills$' -count=1 -v
+// Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestImageParamLanesAndSkills$' -count=1 -v
 
 import (
 	"os"
@@ -58,7 +58,7 @@ func pf64StepParams(t *testing.T, rel, step string) map[string]string {
 	return nil
 }
 
-func TestPF64ImageParamLanesAndSkills(t *testing.T) {
+func TestImageParamLanesAndSkills(t *testing.T) {
 	t.Run("the lanes declare image, default empty", func(t *testing.T) {
 		for _, lane := range []struct{ name, rel, step string }{
 			{"develop", "workflows/develop/workflow.yaml", "verification"},

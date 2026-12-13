@@ -28,7 +28,7 @@ func pf101Read(t *testing.T, rel string) string {
 	return strings.Join(strings.Fields(string(b)), " ")
 }
 
-func TestPF101DocsSyncContract(t *testing.T) {
+func TestConciseRuleDocsStayInSync(t *testing.T) {
 	// the commands reference: the task prompt's structure names the rule
 	// between the list and # Task (review r1#2: the sentence was left on
 	// the list-then-Task shape). dev.29 deferred the harness-prompt doctor

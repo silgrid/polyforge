@@ -14,7 +14,7 @@ package test
 // (the real tree does, other tests read them): that a release never
 // touches them is the pin.
 //
-// Run (targeted): GOWORK=off go test -count=1 -run '^TestW405' ./test/
+// Run (targeted): GOWORK=off go test -count=1 -run '^Test(W405|ReleasePolicy)' ./test/
 
 import (
 	"os"
@@ -24,11 +24,11 @@ import (
 	"testing"
 )
 
-// TestW405ReleaseRunsNoTestGate: one plain release of the world's pinned
+// TestReleasePolicyReleaseRunsNoTestGate: one plain release of the world's pinned
 // head: no container is built, started or exec'd (no gate ran), the xrefs
 // gate and the dependency audit still run, and the published release passes
 // the script's own --verify.
-func TestW405ReleaseRunsNoTestGate(t *testing.T) {
+func TestReleasePolicyReleaseRunsNoTestGate(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
 	out, err := w.runPinned(nil)
 	if err != nil {
@@ -53,10 +53,10 @@ func TestW405ReleaseRunsNoTestGate(t *testing.T) {
 	}
 }
 
-// TestW405ReleaseScriptNamesNoGate: the script's executable lines name no
+// TestReleasePolicyReleaseScriptNamesNoGate: the script's executable lines name no
 // test gate — no gate.py, no green tag, no make test, no RELEASE_TEST_CMD —
 // and its usage declares the --pins convention the lane probes.
-func TestW405ReleaseScriptNamesNoGate(t *testing.T) {
+func TestReleasePolicyReleaseScriptNamesNoGate(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", ".polyforge", "release.sh"))
 	if err != nil {
 		t.Fatal(err)
@@ -82,12 +82,12 @@ func TestW405ReleaseScriptNamesNoGate(t *testing.T) {
 	}
 }
 
-// TestW405ReleasePreflightStillNeedsPython: the pins file is parsed with
+// TestReleasePolicyReleasePreflightStillNeedsPython: the pins file is parsed with
 // python3, so even a run whose xrefs and audit commands are both overridden
 // needs it on the host — an old interpreter is a preflight problem naming
 // the pins, before anything runs. With python3 3.8 the preflight refuses;
 // nothing is built, published or claimed.
-func TestW405ReleasePreflightStillNeedsPython(t *testing.T) {
+func TestReleasePolicyReleasePreflightStillNeedsPython(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
 	realPy, err := exec.LookPath("python3")
 	if err != nil {

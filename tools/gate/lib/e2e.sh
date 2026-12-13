@@ -10,7 +10,7 @@
 # knows the engine process by its last element, src.ts); station-env.mjs gives each station process a free port.
 set -uo pipefail
 : "${GATE_BIN:?}" "${GATE_OUT:?}" "${GATE_NODE:?}"
-net='^(TestW320E2EAC1|TestW320E2EAC6)$'
+net='^(TestDependencyAuditRequiresExemptionForFindings|TestDependencyAuditDistinguishesMissingToolFromUnreachableSource)$'
 mode=${1:-}
 env=(XDG_CACHE_HOME="$GATE_OUT/cache" PF_UNDER_TEST="$GATE_BIN/pf" FAKEPI_BIN="$GATE_BIN/fakepi" AIHUB_UNDER_TEST="$GATE_BIN/aihub" GOWORK=off)
 case $mode in

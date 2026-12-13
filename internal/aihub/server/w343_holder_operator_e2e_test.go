@@ -10,7 +10,7 @@ package server
 //
 // Run (targeted):
 //
-//	GOWORK=off go test ./internal/aihub/server -run '^TestW343' -count=1 -v
+//	GOWORK=off go test ./internal/aihub/server -run '^TestMachineRights' -count=1 -v
 //
 // The scenario document is artifacts/e2e-scenarios.md. Every scenario prints
 // one `PASS S<n>` marker line when it passes, so verification binds each
@@ -152,7 +152,7 @@ func w343Cancel(t *testing.T, e *srvEnv, id, key string) (int, []byte) {
 
 // S1 — the holder operator resumes a blocked work item: 200, queued,
 // waiting_on cleared, wi_resumed.actor is the caller.
-func TestW343HolderOperatorResumesBlocked(t *testing.T) {
+func TestMachineRightsHolderOperatorResumesBlocked(t *testing.T) {
 	e := newSrvEnv(t)
 	op, opKey := memberUser(t, e, "w343-s1-operator", "writer")
 	id := w343Held(t, e, "s1 holder resume", strings.Repeat("a1", 16), "m-s1", op, opKey, "")
@@ -174,7 +174,7 @@ func TestW343HolderOperatorResumesBlocked(t *testing.T) {
 
 // S2 — the holder operator clears a blocked seal with accept_lost_work: 200,
 // queued, seal cleared, parked_seal_abandoned records the head and machine.
-func TestW343HolderOperatorClearsSeal(t *testing.T) {
+func TestMachineRightsHolderOperatorClearsSeal(t *testing.T) {
 	e := newSrvEnv(t)
 	op, opKey := memberUser(t, e, "w343-s2-operator", "writer")
 	id := w343Held(t, e, "s2 holder accept_lost_work", strings.Repeat("a1", 16), "m-s2", op, opKey, "abc123")
@@ -201,7 +201,7 @@ func TestW343HolderOperatorClearsSeal(t *testing.T) {
 
 // S3 — a machine's new operator holds the right after an operator handover:
 // the previous operator gets 403, the new one 200 and the WI is queued.
-func TestW343OperatorHandoverMovesRight(t *testing.T) {
+func TestMachineRightsOperatorHandoverMovesRight(t *testing.T) {
 	e := newSrvEnv(t)
 	oldOp, oldKey := memberUser(t, e, "w343-s3-old", "writer")
 	newOp, newKey := memberUser(t, e, "w343-s3-new", "writer")
@@ -222,7 +222,7 @@ func TestW343OperatorHandoverMovesRight(t *testing.T) {
 
 // S4 — an offline machine's operator keeps the right: a long-silent holder
 // machine's operator still gets 200; no liveness state withdraws it.
-func TestW343OfflineMachineOperatorKeepsRight(t *testing.T) {
+func TestMachineRightsOfflineMachineOperatorKeepsRight(t *testing.T) {
 	e := newSrvEnv(t)
 	op, opKey := memberUser(t, e, "w343-s4-operator", "writer")
 	w343StaleMachine(t, e, "m-s4", op)
@@ -239,7 +239,7 @@ func TestW343OfflineMachineOperatorKeepsRight(t *testing.T) {
 
 // S5 — a later claim moves the holder: the earlier machine's operator gets
 // 403, the later machine's operator 200.
-func TestW343LaterClaimMovesHolder(t *testing.T) {
+func TestMachineRightsLaterClaimMovesHolder(t *testing.T) {
 	e := newSrvEnv(t)
 	opA, keyA := memberUser(t, e, "w343-s5-a", "writer")
 	opB, keyB := memberUser(t, e, "w343-s5-b", "writer")
@@ -275,7 +275,7 @@ func TestW343LaterClaimMovesHolder(t *testing.T) {
 
 // S6 — the holder operator cancels a blocked work item: 200, canceled, and
 // work_item_canceled.actor is the caller.
-func TestW343HolderOperatorCancelsBlocked(t *testing.T) {
+func TestMachineRightsHolderOperatorCancelsBlocked(t *testing.T) {
 	e := newSrvEnv(t)
 	op, opKey := memberUser(t, e, "w343-s6-operator", "writer")
 	id := w343Held(t, e, "s6 holder cancel", strings.Repeat("a1", 16), "m-s6", op, opKey, "")
@@ -293,7 +293,7 @@ func TestW343HolderOperatorCancelsBlocked(t *testing.T) {
 }
 
 // S7 — a holder-only resume records the basis and machine id on wi_resumed.
-func TestW343HolderOnlyResumeAudit(t *testing.T) {
+func TestMachineRightsHolderOnlyResumeAudit(t *testing.T) {
 	e := newSrvEnv(t)
 	op, opKey := memberUser(t, e, "w343-s7-operator", "writer")
 	id := w343Held(t, e, "s7 resume audit", strings.Repeat("a1", 16), "m-s7", op, opKey, "")
@@ -332,7 +332,7 @@ func TestW343HolderOnlyResumeAudit(t *testing.T) {
 
 // S8 — a holder-only cancel records the basis and machine id on
 // work_item_canceled.
-func TestW343HolderOnlyCancelAudit(t *testing.T) {
+func TestMachineRightsHolderOnlyCancelAudit(t *testing.T) {
 	e := newSrvEnv(t)
 	op, opKey := memberUser(t, e, "w343-s8-operator", "writer")
 	id := w343Held(t, e, "s8 cancel audit", strings.Repeat("a1", 16), "m-s8", op, opKey, "")
@@ -354,7 +354,7 @@ func TestW343HolderOnlyCancelAudit(t *testing.T) {
 // S9 — a refused member is told which machine holds the work item, on both
 // doors; the detail names the machine and its operator's right and never the
 // holder operator's user id.
-func TestW343RefusalNamesHoldingMachine(t *testing.T) {
+func TestMachineRightsRefusalNamesHoldingMachine(t *testing.T) {
 	e := newSrvEnv(t)
 	op, opKey := memberUser(t, e, "w343-s9-operator", "writer")
 	id := w343Held(t, e, "s9 refusal detail", strings.Repeat("a1", 16), "m-s9", op, opKey, "")

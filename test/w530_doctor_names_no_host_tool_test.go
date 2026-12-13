@@ -81,7 +81,7 @@ func w530DeclaredNames(t *testing.T) []string {
 	return names
 }
 
-func TestW530DoctorCodeNamesNoDeclaredHostTool(t *testing.T) {
+func TestDoctorCodeNamesNoDeclaredHostTool(t *testing.T) {
 	words := w530DeclaredNames(t)
 	if len(words) == 0 {
 		t.Fatalf("the engine reports no host_requires for this repository: .polyforge/verify-scope.conf must declare its host prerequisites (`host_requires=<name>|<probe>|<hint>`), and an empty word list would let this check pass by scanning for nothing")

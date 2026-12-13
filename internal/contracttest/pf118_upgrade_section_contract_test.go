@@ -4,7 +4,7 @@ package test
 
 // pf118_upgrade_section_contract_test.go (polyforge#118, AC3): the
 // epic-split change appends ONE section at the end of docs/upgrade.md —
-// append-only is TestW254UpgradeAppendOnly's own bar; this test pins the
+// append-only is TestDocSetUpgradeAppendOnly's own bar; this test pins the
 // section exists and comes after the one before it (polyforge#286 dev.31
 // dropped the list of sections beside the upgrade.md pin it was also
 // checked in).
@@ -14,8 +14,8 @@ import (
 	"testing"
 )
 
-// TestPF118UpgradeSectionContract pins the appended upgrade section.
-func TestPF118UpgradeSectionContract(t *testing.T) {
+// TestEpicSplitUpgradeSection pins the appended upgrade section.
+func TestEpicSplitUpgradeSection(t *testing.T) {
 	upgrade := w68Raw(t, "docs/upgrade.md")
 	heading := "## v0.2.3, the epic split filing procedure and the split metrics (polyforge#118)"
 	if !strings.Contains(upgrade, heading) {

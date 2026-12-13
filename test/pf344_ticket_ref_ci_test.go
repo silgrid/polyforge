@@ -26,7 +26,7 @@ const (
 	pf344Command  = `GOWORK=off go run ./tools/commentlint -ticket-ref HEAD "$PR_TITLE"`
 )
 
-func TestPF344TicketRefCIJob(t *testing.T) {
+func TestTicketRefCIJob(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(e2e344Root(t), ".github", "workflows", pf344Workflow))
 	if err != nil {
 		t.Fatalf("read workflow: %v", err)

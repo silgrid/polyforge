@@ -23,7 +23,7 @@ func w290Names(items []api.Project) []string {
 	return out
 }
 
-func TestW290ListProjectsReadableSet(t *testing.T) {
+func TestListProjectsReadableSet(t *testing.T) {
 	env := newEnv(t) // alpha
 	beta, err := env.Admin.CreateProject(CreateProjectRequest{Name: "beta"}, env.UserID)
 	if err != nil {

@@ -88,7 +88,7 @@ func w56Ack(t *testing.T, inst *v1Install, key string, args ...string) (string, 
 }
 
 // W56-S1: acknowledging moves the read cursor; own messages are never unread.
-func TestW56AckAdvancesTheReadCursorOnly(t *testing.T) {
+func TestAckAdvancesTheReadCursorOnly(t *testing.T) {
 	inst := newV1Install(t)
 	alice, aliceKey, bob, bobKey := w56Pair(t, inst)
 	own := w56Send(t, inst.url, aliceKey, bob, "w56 s1 own")
@@ -126,7 +126,7 @@ func TestW56AckAdvancesTheReadCursorOnly(t *testing.T) {
 }
 
 // W56-S2: an out-of-range, non-positive or unknown-conversation ack is refused.
-func TestW56AckRefusesOutOfRangeAndUnknownConversation(t *testing.T) {
+func TestAckRefusesOutOfRangeAndUnknownConversation(t *testing.T) {
 	inst := newV1Install(t)
 	alice, aliceKey, _, bobKey := w56Pair(t, inst)
 	first := w56Send(t, inst.url, bobKey, alice, "w56 s2 peer a")
@@ -171,7 +171,7 @@ func TestW56AckRefusesOutOfRangeAndUnknownConversation(t *testing.T) {
 
 // W56-S3: unread counts only the other participant after the read cursor, and
 // delivered-but-unacknowledged messages stay unread.
-func TestW56UnreadCountsOnlyTheOtherParticipant(t *testing.T) {
+func TestUnreadCountsOnlyTheOtherParticipant(t *testing.T) {
 	inst := newV1Install(t)
 	alice, aliceKey, bob, bobKey := w56Pair(t, inst)
 	own := w56Send(t, inst.url, aliceKey, bob, "w56 s3 own")
@@ -199,7 +199,7 @@ func TestW56UnreadCountsOnlyTheOtherParticipant(t *testing.T) {
 
 // W56-S4: `--before` pages backwards with no gap or duplicate; `--after` is
 // unchanged.
-func TestW56ListBeforePagesBackwards(t *testing.T) {
+func TestListBeforePagesBackwards(t *testing.T) {
 	inst := newV1Install(t)
 	carol, carolKey := w11MintKey(t, inst, "w56-carol")
 	dave, daveKey := w11MintKey(t, inst, "w56-dave")
@@ -257,7 +257,7 @@ func TestW56ListBeforePagesBackwards(t *testing.T) {
 
 // W56-S5: machine delivery advances a separate delivery cursor, the caller's
 // own only, and leaves read/unread untouched.
-func TestW56DeliveryAdvancesOnlyTheDeliveryCursor(t *testing.T) {
+func TestDeliveryAdvancesOnlyTheDeliveryCursor(t *testing.T) {
 	inst := newV1Install(t)
 	alice, aliceKey, _, bobKey := w56Pair(t, inst)
 	w56Send(t, inst.url, bobKey, alice, "w56 s5 peer a")

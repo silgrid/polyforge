@@ -14,7 +14,7 @@ import (
 	"testing"
 )
 
-func TestW36DocsTeachTheThreeMergeRoutes(t *testing.T) {
+func TestDocsTeachTheThreeMergeRoutes(t *testing.T) {
 	need := func(path, body string, needles ...string) {
 		t.Helper()
 		norm := w254Norm(body)

@@ -168,8 +168,8 @@ never conflict on the notes.
   a release assembles them: the file, then every fragment byte for byte,
   ordered by the leading number of their names, then the whole name. A
   test reads them the same way, through `docfrag.Compose`
-  (`internal/docfrag`); `TestW254UpgradeAppendOnly` and
-  `TestPF123UpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion`
+  (`internal/docfrag`); `TestDocSetUpgradeAppendOnly` and
+  `TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion`
   judge that assembled text.
 - `go run ./tools/fragments check` judges every fragment's shape and that,
   while any wait, `docs/upgrade.md` is byte for byte the latest tag's.

@@ -46,11 +46,11 @@ var pf127Sources = []string{
 // two, everything else proven per item before it joins).
 var pf127FirstBatch = []string{"pi-web/.next", "pi-web/node_modules"}
 
-// TestPf127CapsuleGcDeclarationAndNeutrality (AC5): the cleanup's
+// TestCapsuleGcDeclarationAndNeutrality (AC5): the cleanup's
 // sources carry no component name and no concrete rebuildable path, and
 // the repository's own declaration exists, parses by the shipped
 // parser, and is exactly the owner-approved first batch.
-func TestPf127CapsuleGcDeclarationAndNeutrality(t *testing.T) {
+func TestCapsuleGcDeclarationAndNeutrality(t *testing.T) {
 	root := v1Root(t)
 
 	t.Run("the cleanup's sources name no component or concrete path", func(t *testing.T) {

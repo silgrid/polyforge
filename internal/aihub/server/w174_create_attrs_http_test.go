@@ -11,9 +11,9 @@ import (
 	"testing"
 )
 
-// TestW174CreateRejectsFlatDottedAttrsOverHTTP: the wire keeps the one
+// TestCreateRejectsFlatDottedAttrsOverHTTP: the wire keeps the one
 // accepted shape; the nested path and a plain key keep creating.
-func TestW174CreateRejectsFlatDottedAttrsOverHTTP(t *testing.T) {
+func TestCreateRejectsFlatDottedAttrsOverHTTP(t *testing.T) {
 	e := newSrvEnv(t)
 
 	// the typed answer: the raw body is JSON-escaped, so the refusal is

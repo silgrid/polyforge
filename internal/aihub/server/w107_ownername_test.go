@@ -44,7 +44,7 @@ func w107FirstItem(t *testing.T, raw []byte) map[string]any {
 	return page.Items[0]
 }
 
-func TestW107OwnerName(t *testing.T) {
+func TestMemoryOwnerNameOverHTTP(t *testing.T) {
 	e := newSrvEnv(t)
 	// A second project member writes the memory, so the name checked is
 	// not the browsing admin's own.

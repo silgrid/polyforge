@@ -11,10 +11,10 @@ import (
 	"testing"
 )
 
-// TestW243ProbeReadFailureCarriesRawOutput: when the probe prints no
+// TestProbeReadFailureCarriesRawOutput: when the probe prints no
 // release tag, step 0 refuses before any server change and the error names
 // the attempt with its raw stdout.
-func TestW243ProbeReadFailureCarriesRawOutput(t *testing.T) {
+func TestProbeReadFailureCarriesRawOutput(t *testing.T) {
 	d := newDeployWorld(t, "v2.2.1")
 	d.setRunningLayout("junk")
 	d.release("v2.2.1", true, digOld, digOld)
@@ -40,9 +40,9 @@ func TestW243ProbeReadFailureCarriesRawOutput(t *testing.T) {
 	d.assertNothingMutated("v2.2.1")
 }
 
-// TestW243OldAihubLayoutPreflight: a running container with /aihub is read
+// TestOldAihubLayoutPreflight: a running container with /aihub is read
 // through `/aihub -version` and preflight completes.
-func TestW243OldAihubLayoutPreflight(t *testing.T) {
+func TestOldAihubLayoutPreflight(t *testing.T) {
 	d := newDeployWorld(t, "v2.2.1")
 	d.setRunningLayout("aihub")
 	d.release("v2.2.1", true, digOld, digOld)

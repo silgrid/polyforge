@@ -35,7 +35,7 @@ class VerifySkillTextTest(unittest.TestCase):
         # the hand-off names a flaky browser crash for what it is
         handoff = skill[skill.index("## 交接要写什么"):skill.index("## Never")]
         self.assertIn("a flaky `browser_crash` is a browser crash, never a flaky test of the change", handoff)
-        # the sentences TestW371TextContract pins stay
+        # the sentences TestDevelopVerifyTextContract pins stay
         self.assertIn("A red you cannot place: hand off `blocked --park approval` with the red checks, the log tails"
                       " and your reading", exit1)
         self.assertIn("run any other build, lint or test command, or re-run one check by hand; hand off `done` on a"

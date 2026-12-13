@@ -41,11 +41,11 @@ func w218Page(t *testing.T, rel string) (string, string) {
 	return body, norm
 }
 
-// TestW218ReadmePlatformMatrix: docs/install.md MUST state the platform
+// TestReadmePlatformMatrix: docs/install.md MUST state the platform
 // support matrix — the Mac app on Apple silicon (arm64), a Linux amd64
 // remote host with Docker Compose v2, no host-installed pf (dev.29), and
 // native Windows not supported.
-func TestW218ReadmePlatformMatrix(t *testing.T) {
+func TestReadmePlatformMatrix(t *testing.T) {
 	body, norm := w218Page(t, filepath.Join("docs", "install.md"))
 	var missing []string
 	for _, c := range []struct {

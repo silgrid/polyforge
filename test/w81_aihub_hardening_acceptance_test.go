@@ -222,9 +222,9 @@ func w81DeclaredOversizeGitPost(t *testing.T, inst *v1Install, wi, secret, endpo
 	return status, string(raw)
 }
 
-// TestW81S1SlowHeaderDeadline: a header dribbled slowly is cut off by the
+// TestSlowHeaderDeadline: a header dribbled slowly is cut off by the
 // server's header-read deadline; the request never reaches a handler.
-func TestW81S1SlowHeaderDeadline(t *testing.T) {
+func TestSlowHeaderDeadline(t *testing.T) {
 	inst := newV1Install(t)
 	conn, err := net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(inst.port), 5*time.Second)
 	if err != nil {
@@ -252,9 +252,9 @@ func TestW81S1SlowHeaderDeadline(t *testing.T) {
 	}
 }
 
-// TestW81S2OversizedHeaderRejected: a >64KiB request header is answered
+// TestOversizedHeaderRejected: a >64KiB request header is answered
 // 4xx, not served by a handler.
-func TestW81S2OversizedHeaderRejected(t *testing.T) {
+func TestOversizedHeaderRejected(t *testing.T) {
 	inst := newV1Install(t)
 	conn, err := net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(inst.port), 5*time.Second)
 	if err != nil {
@@ -278,9 +278,9 @@ func TestW81S2OversizedHeaderRejected(t *testing.T) {
 	}
 }
 
-// TestW81S3OverCapReceivePackRefused: a receive-pack declaring >1GiB is
+// TestOverCapReceivePackRefused: a receive-pack declaring >1GiB is
 // answered 4xx before its body is streamed, with refs unchanged.
-func TestW81S3OverCapReceivePackRefused(t *testing.T) {
+func TestOverCapReceivePackRefused(t *testing.T) {
 	inst := newV1Install(t)
 	wi := w81NewWI(t, inst, v1Project, "w81 s3: over-cap receive-pack")
 	secret := w81Claim(t, inst, wi)
@@ -296,8 +296,8 @@ func TestW81S3OverCapReceivePackRefused(t *testing.T) {
 	}
 }
 
-// TestW81S4OverCapUploadPackRefused: the same cap applies to upload-pack.
-func TestW81S4OverCapUploadPackRefused(t *testing.T) {
+// TestOverCapUploadPackRefused: the same cap applies to upload-pack.
+func TestOverCapUploadPackRefused(t *testing.T) {
 	inst := newV1Install(t)
 	wi := w81NewWI(t, inst, v1Project, "w81 s4: over-cap upload-pack")
 	secret := w81Claim(t, inst, wi)
@@ -310,10 +310,10 @@ func TestW81S4OverCapUploadPackRefused(t *testing.T) {
 	}
 }
 
-// TestW81S5BlobCheckFailureRejects: when the blob-check pipeline's
+// TestBlobCheckFailureRejects: when the blob-check pipeline's
 // cat-file fails, the push must be rejected and refs left untouched. The
 // old hook (set -u, no pipefail) reads an empty badblob and accepts it.
-func TestW81S5BlobCheckFailureRejects(t *testing.T) {
+func TestBlobCheckFailureRejects(t *testing.T) {
 	inst, trace := w81HookFailInstall(t, "cat-file --batch-check")
 	wi := w81NewWI(t, inst, v1Project, "w81 s5: blob pipeline failure")
 	secret := w81Claim(t, inst, wi)
@@ -330,10 +330,10 @@ func TestW81S5BlobCheckFailureRejects(t *testing.T) {
 	}
 }
 
-// TestW81S6GitlinkCheckFailureRejects: when the gitlink check's ls-tree
+// TestGitlinkCheckFailureRejects: when the gitlink check's ls-tree
 // fails, the push must be rejected and refs left untouched. The old hook
 // treats the failed grep as "no gitlink" and accepts the push.
-func TestW81S6GitlinkCheckFailureRejects(t *testing.T) {
+func TestGitlinkCheckFailureRejects(t *testing.T) {
 	inst, trace := w81HookFailInstall(t, "ls-tree -r")
 	wi := w81NewWI(t, inst, v1Project, "w81 s6: gitlink check failure")
 	secret := w81Claim(t, inst, wi)
@@ -365,11 +365,11 @@ func w81Memory(t *testing.T, inst *v1Install, project, content string) string {
 	return out.ID
 }
 
-// TestW81S7ScopedAdminSearchDoesNotLeak: a project-scoped admin key sees
+// TestScopedAdminSearchDoesNotLeak: a project-scoped admin key sees
 // only its scope's memories. The old search path returns every project's
 // matches to an admin (membership is skipped and the key scope is never
 // applied), so this is the spec's behaviour correction.
-func TestW81S7ScopedAdminSearchDoesNotLeak(t *testing.T) {
+func TestScopedAdminSearchDoesNotLeak(t *testing.T) {
 	inst := newV1Install(t)
 	if _, err := inst.client.CreateProject(aihubclient.ProjectCreateRequest{
 		Name: "w81other", Description: "w81 scope boundary",
@@ -416,11 +416,11 @@ func TestW81S7ScopedAdminSearchDoesNotLeak(t *testing.T) {
 	}
 }
 
-// TestW81S8ReadableListPageNotEmpty: a non-admin member with readable WIs
+// TestReadableListPageNotEmpty: a non-admin member with readable WIs
 // still gets them when newer unreadable WIs fill the unfiltered page. The
 // old list truncates first and filters row by row afterwards, so it
 // answers an empty page here.
-func TestW81S8ReadableListPageNotEmpty(t *testing.T) {
+func TestReadableListPageNotEmpty(t *testing.T) {
 	inst := newV1Install(t)
 	if _, err := inst.client.CreateProject(aihubclient.ProjectCreateRequest{
 		Name: "w81other", Description: "w81 foreign project",

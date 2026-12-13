@@ -101,7 +101,7 @@ func w241Section(t *testing.T, raw, kw string) string {
 	return w241Norm(strings.Join(sec, "\n"))
 }
 
-// TestW241GuideExistsForNewMember: docs/user-guide.md exists, in
+// TestUserGuideExistsForNewMember: docs/user-guide.md exists, in
 // English, written for a team member on an already-running aihub —
 // starting where that reader starts, at the Mac app mainline
 // (docs/getting-started.md; the workstation image until polyforge#293
@@ -109,7 +109,7 @@ func w241Section(t *testing.T, raw, kw string) string {
 // kept but labelled as the path for a machine joining an existing team
 // (polyforge#166 Q6: the newcomer entry starts the guide, not the install
 // one-liner).
-func TestW241GuideExistsForNewMember(t *testing.T) {
+func TestUserGuideExistsForNewMember(t *testing.T) {
 	body := w241ReadGuide(t)
 	nonASCII, total := 0, 0
 	for _, r := range body {
@@ -144,7 +144,7 @@ func TestW241GuideExistsForNewMember(t *testing.T) {
 	}
 }
 
-// TestW241GuideFlowRealOrder: the flow section teaches the order the
+// TestUserGuideFlowRealOrder: the flow section teaches the order the
 // system actually runs — pf file → pf submit → grill questions (which
 // arrive after submit) answered via pf answer → pf watch → the lane's
 // work steps → the workflow's own deliver step (PR/merge) — never "grill
@@ -153,7 +153,7 @@ func TestW241GuideExistsForNewMember(t *testing.T) {
 // passed on the same words landing anywhere before the section (review
 // round 1's vacuous-assertion finding; the scoped slice is the approved
 // fix).
-func TestW241GuideFlowRealOrder(t *testing.T) {
+func TestUserGuideFlowRealOrder(t *testing.T) {
 	sec := w241Section(t, w241ReadGuide(t), "flow")
 	at := 0
 	for _, step := range []struct{ label, re string }{
@@ -171,11 +171,11 @@ func TestW241GuideFlowRealOrder(t *testing.T) {
 	}
 }
 
-// TestW241GuideWrapHumanCloseVerb: pf wrap is taught as the human close
+// TestUserGuideWrapHumanCloseVerb: pf wrap is taught as the human close
 // verb — closing a bundle-less ticket (design/decision/tracking, with
 // --note / --fail) and recording the owner's fail verdict on a live run
 // — never as the workflow's completion step (that rides deliver).
-func TestW241GuideWrapHumanCloseVerb(t *testing.T) {
+func TestUserGuideWrapHumanCloseVerb(t *testing.T) {
 	norm := w241Norm(w241ReadGuide(t))
 	if !regexp.MustCompile(`(?i)\bpf\s+wrap\b`).MatchString(norm) {
 		t.Fatalf("the guide must teach pf wrap — the human close verb: closing a bundle-less ticket and recording the owner's fail verdict on a live run")
@@ -188,13 +188,13 @@ func TestW241GuideWrapHumanCloseVerb(t *testing.T) {
 	}
 }
 
-// TestW241GuideCoreConceptsNamed: every core concept — work item,
+// TestUserGuideCoreConceptsNamed: every core concept — work item,
 // bundle, lane, gate, rewind, capsule, decision feed (it replaced the
 // retired chat identity) — is defined in the
 // guide (exactly one plain-words definition plus a pointer to the
 // mechanism authority; the once-and-linked half is review's against the
 // same spec).
-func TestW241GuideCoreConceptsNamed(t *testing.T) {
+func TestUserGuideCoreConceptsNamed(t *testing.T) {
 	norm := w241Norm(w241ReadGuide(t))
 	var missing []string
 	for _, c := range []struct{ concept, re string }{
@@ -215,14 +215,14 @@ func TestW241GuideCoreConceptsNamed(t *testing.T) {
 	}
 }
 
-// TestW241GuideChatPathPrimary: the chat-agent path is the guide's
+// TestUserGuideChatPathPrimary: the chat-agent path is the guide's
 // primary path — ask in natural language in the harness (pi or Claude
 // Code) and let the routing skill map the words to the verb, with human
 // decisions handled in the host page's Work items panel (polyforge#286
 // dev.30: it replaced pi-web's Polyforge panel, which left with Pi Web,
 // as that panel had replaced the retired statusline progress face); the
 // terminal pf verbs are the reference form.
-func TestW241GuideChatPathPrimary(t *testing.T) {
+func TestUserGuideChatPathPrimary(t *testing.T) {
 	norm := w241Norm(w241ReadGuide(t))
 	for _, c := range []struct{ what, re string }{
 		{"asks in natural language", `(?i)natural\s+language`},
@@ -237,13 +237,13 @@ func TestW241GuideChatPathPrimary(t *testing.T) {
 	}
 }
 
-// TestW241GuideWorkedExampleDevelop: one worked example, zero to
+// TestUserGuideWorkedExampleDevelop: one worked example, zero to
 // delivered, explicitly labeled composed/illustrative (never a
 // transcript of a real run), walking the develop lane end to end
 // (build → review → verification → publish → merge) with real command
 // shapes, plus a sidebar naming what the micro lane trims. (It walked the
 // autopilot lane until removed it.)
-func TestW241GuideWorkedExampleDevelop(t *testing.T) {
+func TestUserGuideWorkedExampleDevelop(t *testing.T) {
 	norm := w241Norm(w241ReadGuide(t))
 	if !regexp.MustCompile(`(?i)\b(composed|illustrative)\b`).MatchString(norm) {
 		t.Fatalf("the worked example must be explicitly labeled composed/illustrative — never a transcript of a real run (step agents must not drive the daemon)")
@@ -276,12 +276,12 @@ func TestW241GuideWorkedExampleDevelop(t *testing.T) {
 	}
 }
 
-// TestW241GuideMemoryAndRecoveryMoves: memory is one of the three core
+// TestUserGuideMemoryAndRecoveryMoves: memory is one of the three core
 // pillars (pf recall before starting work, pf remember for durable
 // lessons) and the when-things-go-wrong moves are human (pf pause /
 // pf answer / pf cancel / the blocked state, pf doctor as the
 // diagnostic first stop); both have their own section.
-func TestW241GuideMemoryAndRecoveryMoves(t *testing.T) {
+func TestUserGuideMemoryAndRecoveryMoves(t *testing.T) {
 	norm := w241Norm(w241ReadGuide(t))
 	var missing []string
 	for _, v := range []struct{ move, re string }{
@@ -302,10 +302,10 @@ func TestW241GuideMemoryAndRecoveryMoves(t *testing.T) {
 	}
 }
 
-// TestW241GuideWhereToFindWhat: a where-to-find-what section maps each
+// TestUserGuideWhereToFindWhat: a where-to-find-what section maps each
 // kind of question (install detail, a verb's shapes, why it works that
 // way, upgrading) to the document that owns the answer.
-func TestW241GuideWhereToFindWhat(t *testing.T) {
+func TestUserGuideWhereToFindWhat(t *testing.T) {
 	norm := w241Norm(w241ReadGuide(t))
 	for _, c := range []struct{ what, re string }{
 		{"a where-to-find-what section", `(?i)where\s+to\s+find`},
@@ -318,21 +318,21 @@ func TestW241GuideWhereToFindWhat(t *testing.T) {
 	}
 }
 
-// TestW241GuideNoRestatedFlagTables: the guide is the layer above — it
+// TestUserGuideNoRestatedFlagTables: the guide is the layer above — it
 // restates no flag table (and no per-verb usage line or mechanism
 // detail); it links to the surface that owns them.
-func TestW241GuideNoRestatedFlagTables(t *testing.T) {
+func TestUserGuideNoRestatedFlagTables(t *testing.T) {
 	body := w241StripFences(w241ReadGuide(t))
 	if m := regexp.MustCompile(`(?m)^[ \t]*\|.*--[a-z][a-z-]*`).FindString(body); m != "" {
 		t.Fatalf("the guide restates no flag table — it links to the owning surface (README sections, skills/polyforge/verbs/*.md) — but a markdown table row carries a flag shape: %q", m)
 	}
 }
 
-// TestW241ReadmeLinksGuide: README.md gains exactly one addition — a
+// TestUserReadmeLinksGuide: README.md gains exactly one addition — a
 // link to docs/user-guide.md as the daily-use guide (the "touches
 // nothing else" half rides this work item's README diff, judged in
 // review).
-func TestW241ReadmeLinksGuide(t *testing.T) {
+func TestUserReadmeLinksGuide(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "README.md"))
 	if err != nil {
 		t.Fatalf("read README.md: %v", err)
@@ -343,10 +343,10 @@ func TestW241ReadmeLinksGuide(t *testing.T) {
 	}
 }
 
-// TestW241HelpExtensionsNamesGuide: a freshly-installed user exploring
+// TestUserHelpExtensionsNamesGuide: a freshly-installed user exploring
 // help meets the extensions topic, and it names the guide as the
 // daily-use guide — the discovery chain chat → skill → help → guide.
-func TestW241HelpExtensionsNamesGuide(t *testing.T) {
+func TestUserHelpExtensionsNamesGuide(t *testing.T) {
 	bins := v1Bins(t)
 	out, err := exec.Command(filepath.Join(bins, "pf"), "help", "extensions").Output()
 	if err != nil {
@@ -361,10 +361,10 @@ func TestW241HelpExtensionsNamesGuide(t *testing.T) {
 	}
 }
 
-// TestW241SkillHelpFragmentNamesGuide: the routing skill's help
+// TestUserSkillHelpFragmentNamesGuide: the routing skill's help
 // fragment — the other surface a freshly-installed user meets — names
 // the guide as the daily-use guide too.
-func TestW241SkillHelpFragmentNamesGuide(t *testing.T) {
+func TestUserSkillHelpFragmentNamesGuide(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "skills", "polyforge", "verbs", "help.md"))
 	if err != nil {
 		t.Fatalf("read skills/polyforge/verbs/help.md: %v", err)

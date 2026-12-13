@@ -12,7 +12,7 @@ package test
 // through --items-file, so every expected verdict is computed by hand from
 // the item's definition.
 //
-// Run (targeted): GOWORK=off go test ./test/ -run '^TestPF272StressRegressionsVerdicts$' -count=1 -v
+// Run (targeted): GOWORK=off go test ./test/ -run '^TestStressRegressionsVerdicts$' -count=1 -v
 
 import (
 	"fmt"
@@ -156,13 +156,13 @@ func (r pf272Run) String() string {
 	return fmt.Sprintf("exit %d\n--- stdout\n%s\n--- summary\n%s", r.exit, r.stdout, r.summary)
 }
 
-// TestPF272StressRegressionsVerdicts: before stops at the first round that
+// TestStressRegressionsVerdicts: before stops at the first round that
 // shows the target signature and counts no other failure as a
 // reproduction; after runs every round, J at a time in distinct workers,
 // and is green only when every round passed — a failed round or one with no
 // pass line is never offset; a count_lines_only item is judged by its target
 // lines alone; every round has its own HOME and TMPDIR under the output.
-func TestPF272StressRegressionsVerdicts(t *testing.T) {
+func TestStressRegressionsVerdicts(t *testing.T) {
 	// before, flaky: reproduced at round 3, no new round after the hit.
 	r := pf272Script(t, "before", 5, 2, "flaky")
 	if r.exit != 0 {

@@ -337,7 +337,7 @@ func TestLightHistoricalReplay(t *testing.T) {
 		}
 		violations, _, counts := w111lrJudge(c, r, doc.Baseline, atBaseline)
 		joined := strings.Join(violations, "\n")
-		for _, name := range []string{"TestToolchainPinsAgree", "TestW320BaselineCoverage"} {
+		for _, name := range []string{"TestToolchainPinsAgree", "TestAuditExemptionsCoverBaseline"} {
 			if !strings.Contains(joined, name) {
 				t.Fatalf("%s: every baseline-era test newly selected through a case path must be reported as a violation, all at once — %s missing from:\n%s", c.Id, name, joined)
 			}

@@ -38,7 +38,7 @@ func pf361Run(t *testing.T, args ...string) (string, int) {
 	return string(out), code
 }
 
-func TestPF361ReviewFirstpassMetricsBlock(t *testing.T) {
+func TestReviewFirstpassMetricsBlock(t *testing.T) {
 	root := t.TempDir()
 	run := filepath.Join(root, "run")
 	pf361Write(t, filepath.Join(run, "agents.tsv"),

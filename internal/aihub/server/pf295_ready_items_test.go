@@ -28,7 +28,7 @@ func pf295Keys(m map[string]json.RawMessage) string {
 	return strings.Join(keys, ",")
 }
 
-func TestPF295ReadyQueueItemsView(t *testing.T) {
+func TestReadyQueueItemsView(t *testing.T) {
 	e := newSrvEnv(t)
 	const marked = "## 验收\n\n- AC1 the queue answers\n\n## 分析\n\n<!-- pf:auto-analysis task_0123456789abcdef unconfirmed -->\nthe draft\n"
 	big := strings.Repeat("body ", 4000)
@@ -149,9 +149,9 @@ func TestPF295ReadyQueueItemsView(t *testing.T) {
 	}
 }
 
-// TestPF295ReadyQueueViewRefusals: an unknown view is CORE-400; the read
+// TestReadyQueueViewRefusals: an unknown view is CORE-400; the read
 // gate is the default answer's for every view (an outsider's 403/404 alike).
-func TestPF295ReadyQueueViewRefusals(t *testing.T) {
+func TestReadyQueueViewRefusals(t *testing.T) {
 	e := newSrvEnv(t)
 	for _, v := range []string{"summary", "ITEMS", "items,running"} {
 		code, raw := e.do(t, "GET", "/api/v1/projects/alpha/ready-queue?view="+v, e.key, nil, nil)

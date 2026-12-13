@@ -16,7 +16,7 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-func TestW346SourceIsTheStationsStamp(t *testing.T) {
+func TestSourceIsTheStationsStamp(t *testing.T) {
 	e := newSrvEnv(t)
 	var wi api.WorkItem
 	// unsigned: whatever the body says, human
@@ -74,7 +74,7 @@ func TestW346SourceIsTheStationsStamp(t *testing.T) {
 	}
 }
 
-func TestW346TransitionAndResumeParkedRoutes(t *testing.T) {
+func TestTransitionAndResumeParkedRoutes(t *testing.T) {
 	e := newSrvEnv(t)
 	var wi api.WorkItem
 	if code, raw := e.doRaw(t, "POST", "/api/v1/work-items", e.key,

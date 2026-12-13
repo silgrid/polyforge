@@ -21,7 +21,7 @@ import (
 	"testing"
 )
 
-func TestPF175RuntimePathsContract(t *testing.T) {
+func TestRuntimePathsContract(t *testing.T) {
 	// dev.29 removed `pf supervise`, `pf components` and the doctor's
 	// install-layout fix (plan-arch §4.2, cut-list D7; polyforge#286): the
 	// commands reference no longer carries their sections or rows.

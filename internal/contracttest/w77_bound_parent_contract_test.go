@@ -69,7 +69,7 @@ func w77Stale(t *testing.T, rel, text string, stale []string) {
 	}
 }
 
-func TestW77BoundParentContract(t *testing.T) {
+func TestBoundParentContract(t *testing.T) {
 	oldRule := []string{"PARENT_NOT_REGISTRY", "HAS_CHILDREN_NO_BUNDLE"}
 
 	// The interface contract (English, w256): §2–§4.

@@ -20,11 +20,11 @@ import (
 	"testing"
 )
 
-// TestPF123AgentsMDNamesTheNewSectionVersionRule: the coupled obligations
+// TestAgentsMDNamesTheNewSectionVersionRule: the coupled obligations
 // carry the new-section version rule and the unreleased-section
 // in-place-correction exception, and the guard test the rule names
 // exists and still pins the version rule.
-func TestPF123AgentsMDNamesTheNewSectionVersionRule(t *testing.T) {
+func TestAgentsMDNamesTheNewSectionVersionRule(t *testing.T) {
 	agents := w68Flat(t, "AGENTS.md")
 	at := strings.Index(agents, "**Coupled obligations.**")
 	if at < 0 {

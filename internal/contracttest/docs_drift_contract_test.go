@@ -482,14 +482,14 @@ func TestDocsConceptsCarriesSixteenTerms(t *testing.T) {
 	}
 }
 
-// TestW91GettingStartedDriftRedSide (polyforge#166 u4): the mainline page
+// TestGettingStartedRejectsDocumentationDrift: the mainline page
 // meets the same drift bar as every other doc-set page. The delivered page
 // passes; a planted revision naming a pf verb the CLI does not have fails
 // naming the drifted verb, and one carrying a relative link that resolves to
 // no file fails naming the dead link. docDriftCheck is the one
 // implementation (TestDocsSetNoDrift runs it over the real page), so no
 // throwaway tree copy is needed here.
-func TestW91GettingStartedDriftRedSide(t *testing.T) {
+func TestGettingStartedRejectsDocumentationDrift(t *testing.T) {
 	dir := filepath.Join(v1Root(t), "docs")
 	real, err := os.ReadFile(filepath.Join(dir, "getting-started.md"))
 	if err != nil {
@@ -525,7 +525,7 @@ func TestDocsSetCoversEveryDocsGuide(t *testing.T) {
 		listed[p] = true
 	}
 	// Pages deliberately outside the doc set: the append-only upgrade
-	// history (its frozen prefix pinned by TestW254UpgradeAppendOnly), the Chinese
+	// history (its frozen prefix pinned by TestDocSetUpgradeAppendOnly), the Chinese
 	// routing page (not an English page) and the user guide (its own drift
 	// check, TestUserGuideNoDrift).
 	excluded := map[string]bool{
@@ -670,7 +670,7 @@ func TestCountedFailureItemKeepsTheLatterNextToItsSubject(t *testing.T) {
 	}
 }
 
-func TestW371TextContract(t *testing.T) {
+func TestDevelopVerifyTextContract(t *testing.T) {
 	for rel, wants := range map[string][]string{
 		"workflows/develop/workflow.yaml": {
 			// (its heavy admission: internal/contracttest/w403_develop_grill_e2e_contract_test.go)

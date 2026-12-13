@@ -18,7 +18,7 @@ function sandbox(t) {
   return { git, run };
 }
 
-test('G5 runs the native host matrix and compat on every gate', () => {
+test('every gate runs the native host matrix and compat', () => {
   assert.match(groupsTsv, /^group\tG5\tnever\talways$/m);
   assert.match(groupsTsv, /^item\tG5\thost-native\tcmd\tnetns\tbash tools\/gate\/host-native$/m);
   assert.match(groupsTsv, /^item\tG5\tcompat\tcmd\tnetns\t"\$GATE_NODE" tools\/gate\/lib\/compat\.mjs$/m);

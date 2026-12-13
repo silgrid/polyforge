@@ -30,11 +30,11 @@ func w294Read(t *testing.T, rel string) string {
 	return strings.Join(strings.Fields(string(b)), " ")
 }
 
-func TestW294DoctorDocsTeachSVGGuidance(t *testing.T) {
+func TestDoctorDocsTeachSVGGuidance(t *testing.T) {
 	// polyforge#286 dev.29 defers the `harness diagram guidance` row and
 	// `--fix-harness-prompts` (cut-list Y3), so the TS doctor's page carries
 	// neither the row nor its block; the output-format skill keeps the rule
-	// (TestW294OutputFormatSkillSVGRule).
+	// (TestOutputFormatSkillSVGRule).
 	doctor := w294Read(t, filepath.Join("skills", "polyforge", "verbs", "doctor.md"))
 	for _, gone := range []string{"`harness diagram guidance`", "<!-- polyforge:diagram-guidance:svg:begin -->", "--fix-harness-prompts"} {
 		if strings.Contains(doctor, gone) {
@@ -47,7 +47,7 @@ func TestW294DoctorDocsTeachSVGGuidance(t *testing.T) {
 	// reference's doctor row no longer names them.
 }
 
-func TestW294OutputFormatSkillSVGRule(t *testing.T) {
+func TestOutputFormatSkillSVGRule(t *testing.T) {
 	skill := w294Read(t, filepath.Join("skills", "output-format", "SKILL.md"))
 	for _, want := range []string{
 		"## 图形输出（原生 SVG）",

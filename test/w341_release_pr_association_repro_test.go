@@ -18,7 +18,7 @@ package test
 // script picks. Two shapes are covered, as the work item requires: a PR merged
 // with a merge commit and a PR merged as a one-parent squash commit.
 //
-// Run (targeted): GOWORK=off go test ./test/ -run '^TestW341ReleasePROnlyReliableAssociation$' -count=1
+// Run (targeted): GOWORK=off go test ./test/ -run '^TestReleasePROnlyReliableAssociation$' -count=1
 
 import (
 	"fmt"
@@ -121,11 +121,11 @@ exec "$FAKE_GH/gh.base" "$@"
 `, 0o755)
 }
 
-// TestW341ReleasePROnlyReliableAssociation: a commit that is the
+// TestReleasePROnlyReliableAssociation: a commit that is the
 // merge_commit_sha of a merged PR must pass the PR-only gate even when the
 // commits/<sha>/pulls endpoint returns an empty list for it. Both the merge
 // commit and the squash commit shapes are pinned.
-func TestW341ReleasePROnlyReliableAssociation(t *testing.T) {
+func TestReleasePROnlyReliableAssociation(t *testing.T) {
 	const (
 		floor    = "v1.2.0"
 		released = "v1.2.1"

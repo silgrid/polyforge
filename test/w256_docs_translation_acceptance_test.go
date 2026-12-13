@@ -141,7 +141,7 @@ func w256Strip(body string) string {
 	return body
 }
 
-// TestW256HanBarOutsideAllowlist: the six docs are English in place —
+// TestTranslationHanBarOutsideAllowlist: the six docs are English in place —
 // after removing every allowlisted literal occurrence (Families 1–3),
 // no Han rune remains in any of the six docs. A Chinese original
 // retained beside the translation, an untranslated placeholder,
@@ -149,7 +149,7 @@ func w256Strip(body string) string {
 // line is a surviving Han rune and fails this bar. Red on the
 // pre-translation tree (the docs are full of non-allowlisted Han), green
 // only on the delivered translation.
-func TestW256HanBarOutsideAllowlist(t *testing.T) {
+func TestTranslationHanBarOutsideAllowlist(t *testing.T) {
 	const perDoc = 3 // cap the evidence lines per doc
 	var offenders []string
 	for _, name := range w256Docs {
@@ -174,13 +174,13 @@ func TestW256HanBarOutsideAllowlist(t *testing.T) {
 // w256DocLinkRe matches a Markdown link target into the docs set.
 var w256DocLinkRe = regexp.MustCompile(`\]\((docs/[^)\s]+)\)`)
 
-// TestW256ReadmeZhRoutingDriftBar: README's Documentation list opens
+// TestTranslationReadmeZhRoutingDriftBar: README's Documentation list opens
 // with the zh.md pointer, and every docs link the list carries —
 // including docs/zh.md itself, no self-exemption — also appears in
 // docs/zh.md. Red on the pre-change tree (the list opens with the
 // concepts pointer and docs/zh.md does not exist), green only on the
 // delivered routing page.
-func TestW256ReadmeZhRoutingDriftBar(t *testing.T) {
+func TestTranslationReadmeZhRoutingDriftBar(t *testing.T) {
 	// the Documentation section: from its '## ' heading to the next
 	// heading, every Markdown link target into docs/ collected in
 	// document order.

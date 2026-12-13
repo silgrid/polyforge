@@ -23,7 +23,7 @@ import (
 	"testing"
 )
 
-func TestW202SessionCloneSyncContract(t *testing.T) {
+func TestSessionCloneSyncContract(t *testing.T) {
 	root := v1Root(t)
 	read := func(rel string) string {
 		t.Helper()

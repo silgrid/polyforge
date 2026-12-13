@@ -13,7 +13,7 @@ import (
 	"github.com/silgrid/polyforge/internal/common/workflow"
 )
 
-func TestPF295ItemsOnlyIsTheFullQueuesItems(t *testing.T) {
+func TestItemsOnlyIsTheFullQueuesItems(t *testing.T) {
 	env := newEnv(t)
 	reposProject(t, env)
 	mk := func(project, goal string, bundle, parent *string, content string) string {

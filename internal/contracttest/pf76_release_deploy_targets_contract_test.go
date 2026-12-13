@@ -15,9 +15,9 @@ import (
 	"testing"
 )
 
-// TestPF76ReleaseDeployTargetsDocs: each text states the facts its reader
+// TestReleaseDeployTargetsDocs: each text states the facts its reader
 // needs, and none names a concrete host.
-func TestPF76ReleaseDeployTargetsDocs(t *testing.T) {
+func TestReleaseDeployTargetsDocs(t *testing.T) {
 	for file, wants := range map[string][]string{
 		"workflows/release/steps/deploy.md": {
 			"this step's tool window is 60 minutes",

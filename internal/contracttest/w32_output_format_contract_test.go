@@ -57,7 +57,7 @@ func w32Section(s, title string) string {
 	return rest
 }
 
-func TestW32OutputFormatSkillContract(t *testing.T) {
+func TestOutputFormatSkillRoutingContract(t *testing.T) {
 	root := v1Root(t)
 	rel := filepath.Join("skills", "output-format", "SKILL.md")
 	if strings.HasPrefix(rel, filepath.Join("skills", "polyforge")+string(os.PathSeparator)) {

@@ -256,9 +256,9 @@ func w149ColumnExists(t *testing.T, db *sql.DB, table, column string) bool {
 // C9 — the terminate-blocked entry is removed whole-chain.
 // ---------------------------------------------------------------------------
 
-// TestW149C9TerminateBlockedRemoved covers "Aihub refuses no blocked
+// TestBlockedTerminationRemoved covers "Aihub refuses no blocked
 // terminations" plus the kept recovery doors (continue / abandon).
-func TestW149C9TerminateBlockedRemoved(t *testing.T) {
+func TestBlockedTerminationRemoved(t *testing.T) {
 	const project = "w149-c9"
 	inst := w149Setup(t, project)
 
@@ -293,10 +293,10 @@ func TestW149C9TerminateBlockedRemoved(t *testing.T) {
 	}
 }
 
-// TestW149C9CLIWrapFailBlockedBranchRemoved covers "CLI blocked branch
+// TestBlockedCLIWrapFailKeepsWorkItem covers "CLI blocked branch
 // gone": `pf wrap --fail` must no longer terminate a parked WI at the
 // hub; the WI survives blocked and is recovered via cancel/resume only.
-func TestW149C9CLIWrapFailBlockedBranchRemoved(t *testing.T) {
+func TestBlockedCLIWrapFailKeepsWorkItem(t *testing.T) {
 	const project = "w149-c9-cli"
 	inst := w149Setup(t, project)
 
@@ -325,8 +325,8 @@ func TestW149C9CLIWrapFailBlockedBranchRemoved(t *testing.T) {
 // C12 — session_owner is removed.
 // ---------------------------------------------------------------------------
 
-// TestW149C12SessionOwnerRemoved covers "Sessions carry no owner field".
-func TestW149C12SessionOwnerRemoved(t *testing.T) {
+// TestSessionHasNoOwnerField covers "Sessions carry no owner field".
+func TestSessionHasNoOwnerField(t *testing.T) {
 	const project = "w149-c12"
 	inst := w149Setup(t, project)
 
@@ -366,11 +366,11 @@ func TestW149C12SessionOwnerRemoved(t *testing.T) {
 // B9 — the bundle digest chain is removed, bundle_name is retained.
 // ---------------------------------------------------------------------------
 
-// TestW149B9BundleDigestRemovedNameKept covers "Create binds a name with
+// TestBundleDigestRemovedNameKept covers "Create binds a name with
 // no digest", "PATCH carries only the bundle_name half", "PATCH with
 // bundle_digest is rejected" and (through the code face) "Runtime
 // materialize does no digest verification".
-func TestW149B9BundleDigestRemovedNameKept(t *testing.T) {
+func TestBundleDigestRemovedNameKept(t *testing.T) {
 	const project = "w149-b9"
 	inst := w149Setup(t, project)
 
@@ -447,9 +447,9 @@ func TestW149B9BundleDigestRemovedNameKept(t *testing.T) {
 // Dead schema and the dead X-API-Key header.
 // ---------------------------------------------------------------------------
 
-// TestW149DeadSchemaAbsentFromFreshDB covers "Fresh schema matches
+// TestDeadSchemaAbsentFromFreshDB covers "Fresh schema matches
 // reality".
-func TestW149DeadSchemaAbsentFromFreshDB(t *testing.T) {
+func TestDeadSchemaAbsentFromFreshDB(t *testing.T) {
 	const project = "w149-ddl"
 	inst := w149Setup(t, project)
 	// A real row in every live table the scenario talks about.
@@ -486,9 +486,9 @@ func TestW149DeadSchemaAbsentFromFreshDB(t *testing.T) {
 	}
 }
 
-// TestW149XAPIKeyNoLongerAuthenticates covers the dead-header half of
+// TestXAPIKeyNoLongerAuthenticates covers the dead-header half of
 // "Dead endpoints/headers/constants gone": Bearer is the only key face.
-func TestW149XAPIKeyNoLongerAuthenticates(t *testing.T) {
+func TestXAPIKeyNoLongerAuthenticates(t *testing.T) {
 	const project = "w149-dead"
 	inst := w149Setup(t, project)
 

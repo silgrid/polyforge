@@ -20,7 +20,7 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-func TestW79StepParamsReservedAtCreate(t *testing.T) {
+func TestStepParamsReservedAtCreate(t *testing.T) {
 	env := newEnv(t)
 	// a create cannot plant the key (the top level only: nested
 	// step_params under another key stays business data) — not even as an

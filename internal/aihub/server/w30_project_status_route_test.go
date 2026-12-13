@@ -96,13 +96,13 @@ func w30RouteStatus(t *testing.T, e *srvEnv, key string) string {
 	return p.Status
 }
 
-// TestW30ProjectDeactivateRouteAuthz: AC4 — the global admin and the
+// TestProjectDeactivateRouteAuthz: AC4 — the global admin and the
 // project's maintainer may deactivate and restore; a project writer, a
 // viewer, a non-member and a key scoped to another project are refused
 // AUTH-403; an unknown project answers CORE-404 from both doors. Every
 // case starts from the door's own entry state (the admin key resets
 // it), so one principal's success cannot answer for the next.
-func TestW30ProjectDeactivateRouteAuthz(t *testing.T) {
+func TestProjectDeactivateRouteAuthz(t *testing.T) {
 	e, users := w30RouteEnv(t)
 	type want struct {
 		who  string
@@ -145,12 +145,12 @@ func TestW30ProjectDeactivateRouteAuthz(t *testing.T) {
 	}
 }
 
-// TestW30ProjectDeactivateRouteConflictAndRoundTrip: a queued work
+// TestProjectDeactivateRouteConflictAndRoundTrip: a queued work
 // item blocks the door with the typed CORE-409 listing its slug and
 // deleting nothing (AC3); once terminal, deactivate → the reads keep
 // answering, restore → the project is active again and new work items
 // are accepted immediately (AC5).
-func TestW30ProjectDeactivateRouteConflictAndRoundTrip(t *testing.T) {
+func TestProjectDeactivateRouteConflictAndRoundTrip(t *testing.T) {
 	e, users := w30RouteEnv(t)
 	maint := users["w30-maintainer"].key
 	var created map[string]any

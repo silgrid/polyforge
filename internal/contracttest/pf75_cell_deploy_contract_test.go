@@ -19,9 +19,9 @@ import (
 	"testing"
 )
 
-// TestPF75DeployHandoffCopiesTarget: the deploy step's own text makes the
+// TestRepositoryDeployHandoffCopiesTarget: the deploy step's own text makes the
 // hand-off carry the deploy log's target as the log states it.
-func TestPF75DeployHandoffCopiesTarget(t *testing.T) {
+func TestRepositoryDeployHandoffCopiesTarget(t *testing.T) {
 	dep := w68Flat(t, "workflows/release/steps/deploy.md")
 	for _, want := range []string{
 		"every `target:` line and its last line copied verbatim", // polyforge#76: one per deploy target
@@ -33,11 +33,11 @@ func TestPF75DeployHandoffCopiesTarget(t *testing.T) {
 	}
 }
 
-// TestPF75CellDeployDocs: the shared texts state the deploy-configuration
+// TestCellDeployDocs: the shared texts state the deploy-configuration
 // rules the incident fixed — per file, the facts its reader needs — and
 // none of them names a concrete project, host or Cell (no IP literal; the
 // placeholders are `<profile>` and the like).
-func TestPF75CellDeployDocs(t *testing.T) {
+func TestCellDeployDocs(t *testing.T) {
 	for file, wants := range map[string][]string{
 		"workflows/release/README.md": {
 			"carries its Cell's facts (`PF_CELL`, `PF_CELL_SERVER`, `PF_DEPLOY_ENV`",

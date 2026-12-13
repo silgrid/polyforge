@@ -139,10 +139,10 @@ func w174TableExists(t *testing.T, db *sql.DB, table string) bool {
 	return rawTableExists(t, db, table)
 }
 
-// TestW174SplitAttrsMigration — AC2: the one-time move of the old flat
+// TestSplitAttrsMigration — AC2: the one-time move of the old flat
 // split keys to the nested dot paths, on the whole database, with the
 // original ids listable by the same query the split check runs.
-func TestW174SplitAttrsMigration(t *testing.T) {
+func TestSplitAttrsMigration(t *testing.T) {
 	env, raw, _ := w174Fixture(t)
 
 	// the aged rows: the flat pair with other attrs, a nested unit

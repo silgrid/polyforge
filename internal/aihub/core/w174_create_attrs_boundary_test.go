@@ -17,12 +17,12 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// TestW174CreateRefusesTopLevelDottedAttrKeys: a create's attrs accept
+// TestCreateRefusesTopLevelDottedAttrKeys: a create's attrs accept
 // one shape — the nested path a dotted key names; the flat key is
 // refused with the nested form spelled out, deterministically (the
 // lexicographically first dotted key named), and the kept faces
 // (nested paths, plain keys, the reserved-key refusals) stay.
-func TestW174CreateRefusesTopLevelDottedAttrKeys(t *testing.T) {
+func TestCreateRefusesTopLevelDottedAttrKeys(t *testing.T) {
 	env := newEnv(t)
 
 	// the flat dotted key the old CLI wrote is refused, with the nested

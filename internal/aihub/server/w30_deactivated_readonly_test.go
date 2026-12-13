@@ -117,11 +117,11 @@ func w30AssertDeactivated(t *testing.T, door string, code int, body []byte) {
 	}
 }
 
-// TestW30DeactivatedReadOnlyMatrix: every write door of a deactivated
+// TestDeactivatedReadOnlyMatrix: every write door of a deactivated
 // project answers the typed refusal and changes nothing; every read keeps
 // answering; restoring the project makes the same operations work
 // again at once (AC5).
-func TestW30DeactivatedReadOnlyMatrix(t *testing.T) {
+func TestDeactivatedReadOnlyMatrix(t *testing.T) {
 	e, queued, wrapped, memID := w30FrozenEnv(t)
 
 	type door struct {

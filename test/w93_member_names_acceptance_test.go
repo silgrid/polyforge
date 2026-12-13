@@ -87,7 +87,7 @@ func w93WantNames(t *testing.T, conversation w93Conversation, displayName map[st
 // W93-S1: a conversation's member_names is decided by membership alone, so an
 // admin who is not a member still reads the names and every caller sees the
 // same mapping (no admin-specific branch).
-func TestW93AdminSeesNamesForANonMemberConversation(t *testing.T) {
+func TestAdminSeesNamesForANonMemberConversation(t *testing.T) {
 	inst := newV1Install(t)
 	alice, aliceKey := w11MintKey(t, inst, "w93-alice")
 	bob, bobKey := w11MintKey(t, inst, "w93-bob")
@@ -131,7 +131,7 @@ func TestW93AdminSeesNamesForANonMemberConversation(t *testing.T) {
 
 // W93-S2: a non-admin who is not a member neither receives the conversation
 // nor any name from it, while their own conversation still carries names.
-func TestW93NonMemberGetsNeitherConversationNorNames(t *testing.T) {
+func TestNonMemberGetsNeitherConversationNorNames(t *testing.T) {
 	inst := newV1Install(t)
 	_, aliceKey := w11MintKey(t, inst, "w93-alice")
 	bob, _ := w11MintKey(t, inst, "w93-bob")
@@ -163,7 +163,7 @@ func TestW93NonMemberGetsNeitherConversationNorNames(t *testing.T) {
 
 // W93-S3: member_names' key set equals members exactly and a non-member's
 // display name never appears in any conversation list answer.
-func TestW93MemberNamesKeysEqualMembersAndNeverAWiderScope(t *testing.T) {
+func TestMemberNamesKeysEqualMembersAndNeverAWiderScope(t *testing.T) {
 	inst := newV1Install(t)
 	alice, aliceKey := w11MintKey(t, inst, "w93-alice")
 	bob, _ := w11MintKey(t, inst, "w93-bob")
@@ -196,7 +196,7 @@ func TestW93MemberNamesKeysEqualMembersAndNeverAWiderScope(t *testing.T) {
 
 // W93-S4: `pf msg list --json` exposes member_names exactly as aihub returned
 // it, and the messaging CLI surface gains no name verb.
-func TestW93PfListPassesMemberNamesThroughUnchanged(t *testing.T) {
+func TestPfListPassesMemberNamesThroughUnchanged(t *testing.T) {
 	inst := newV1Install(t)
 	alice, aliceKey := w11MintKey(t, inst, "w93-alice")
 	bob, _ := w11MintKey(t, inst, "w93-bob")

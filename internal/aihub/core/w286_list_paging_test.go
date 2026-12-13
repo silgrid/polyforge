@@ -60,7 +60,7 @@ func w286IDs(t *testing.T, env *testEnv, f ListFilters) []string {
 	return ids
 }
 
-func TestW286ListPagingEdges(t *testing.T) {
+func TestListPagingEdges(t *testing.T) {
 	env := newEnv(t)
 	items, next, err := env.WIs.List(ListFilters{Project: "alpha", Limit: 3})
 	if err != nil || len(items) != 0 || next != "" {
@@ -96,10 +96,10 @@ func TestW286ListPagingEdges(t *testing.T) {
 	}
 }
 
-// TestW286ListPagingConcurrentChanges: rows created, cancelled and edited
+// TestListPagingConcurrentChanges: rows created, cancelled and edited
 // between pages neither repeat nor drop any row of the walk's start; the
 // created ones sort before the cursor and lead the next walk.
-func TestW286ListPagingConcurrentChanges(t *testing.T) {
+func TestListPagingConcurrentChanges(t *testing.T) {
 	env := newEnv(t)
 	for i := 0; i < 7; i++ {
 		mustCreateWI(t, env, "start row", nil, "")
@@ -128,10 +128,10 @@ func TestW286ListPagingConcurrentChanges(t *testing.T) {
 	}
 }
 
-// TestW286ListPagingFilters: the status, bundle and attr filters hold on
+// TestListPagingFilters: the status, bundle and attr filters hold on
 // every page; a walk equals the filtered list; a created_at tie splits
 // across pages by id.
-func TestW286ListPagingFilters(t *testing.T) {
+func TestListPagingFilters(t *testing.T) {
 	env := newEnv(t)
 	develop := "develop"
 	for i := 0; i < 9; i++ {
@@ -182,7 +182,7 @@ func TestW286ListPagingFilters(t *testing.T) {
 	}
 }
 
-func TestW286ListPagingRefusesForeignCursors(t *testing.T) {
+func TestListPagingRefusesForeignCursors(t *testing.T) {
 	env := newEnv(t)
 	mustCreateWI(t, env, "row", nil, "")
 	enc := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }

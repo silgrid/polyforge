@@ -27,9 +27,9 @@ type w20Texts struct {
 	gone []string
 }
 
-// TestW20DoctorCellsTextsContract (AC7): the doctor skill, the docs and
+// TestDoctorCellsTextsContract (AC7): the doctor skill, the docs and
 // the CLI wordings teach the per-Cell world.
-func TestW20DoctorCellsTextsContract(t *testing.T) {
+func TestDoctorCellsTextsContract(t *testing.T) {
 	for _, c := range []w20Texts{
 		{
 			// the doctor skill: the per-Cell examination

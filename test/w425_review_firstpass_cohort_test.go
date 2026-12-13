@@ -112,14 +112,14 @@ func w425EnRewind(redo, count string) string {
 	return "---\n\n## Event · Rewind · 2026-11-05T10:00:00Z\n\n- Trigger: `review` Round 1 handed off `fail`\n- Reason: see that step's section body\n- Steps to redo (in order): " + redo + "\n- Rewinds: " + count + "\n- How to read: x\n"
 }
 
-// TestW425ReviewFirstpassCohort pins the cohort view: grouped first-pass
+// TestReviewFirstpassCohort pins the cohort view: grouped first-pass
 // by plan size — the control capsules read the old result.json shape
 // (the baseline cohort's history), the split children are current
 // protocol and read the hand-off stamps — the baseline echo, the
 // honesty lines (missing, window-filtered, quarantined), and the empty
 // split group's N/A. Every expected value below is hand-computed from
 // the fixture rows.
-func TestW425ReviewFirstpassCohort(t *testing.T) {
+func TestReviewFirstpassCohort(t *testing.T) {
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Fatalf("python3 is a pf doctor prerequisite and runs this tool: %v", err)
 	}
@@ -245,7 +245,7 @@ func TestW425ReviewFirstpassCohort(t *testing.T) {
 	}
 }
 
-// TestW425ReviewFirstpassCohortTime pins the cohort time metrics (AC2,
+// TestReviewFirstpassCohortTime pins the cohort time metrics (AC2,
 // the owner's Q3/Q4 calibers) and the rewind classification (#5): the
 // rework share (a rewind section's named steps' later rounds over all
 // stamped attempt time), counted and owner/uncounted rewinds told apart
@@ -255,7 +255,7 @@ func TestW425ReviewFirstpassCohort(t *testing.T) {
 // apart, the claim-to-merge proxy with the real endpoint N/A, and the
 // zero-denominator and not-merged honesty. Every expected value below
 // is hand-computed from the fixture sections.
-func TestW425ReviewFirstpassCohortTime(t *testing.T) {
+func TestReviewFirstpassCohortTime(t *testing.T) {
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Fatalf("python3 is a pf doctor prerequisite and runs this tool: %v", err)
 	}

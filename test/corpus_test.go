@@ -61,7 +61,7 @@ func corpusRoot(t *testing.T) string {
 // ---------------------------------------------------------------------------
 
 // The S13 report: a credential-looking first and last line, and a prompt
-// the list must keep off (TestW167ReportTailSameTextAsShow asserts on all
+// the list must keep off (TestReportTailSameTextAsShow asserts on all
 // three).
 const (
 	w167S13Prompt = "w167 prompt\nPROMPT-SECRET body"
@@ -70,7 +70,7 @@ const (
 )
 
 // w167LongTailLine is the S8 report's over-long last line
-// (TestW167ReportTailLongLine derives its expected tail from it).
+// (TestReportTailLongLine derives its expected tail from it).
 func w167LongTailLine() string {
 	return strings.Repeat("字", 210) + "TAIL-" + strings.Repeat("尾", 80)
 }
@@ -84,23 +84,23 @@ func corpusTasks() []task.Task {
 	}
 	const w123Model, w167Model = "pi:e2e/m", "pi:w167/m"
 	return []task.Task{
-		// TestW123TaskListPromptSummary (T1)
+		// TestTaskListPromptSummary (T1)
 		{ID: "task_1234123412341234", State: task.StateCompleted,
 			Spec:   spec(strings.Repeat("字", 130)+" TAIL-SECRET\nsecond line PROMPT-SECRET", w123Model),
 			Report: "REPORT-SECRET body\nreport end"},
-		// TestW123TaskListEmptyPromptSummary (T2)
+		// TestTaskListEmptyPromptSummary (T2)
 		{ID: "task_5678567856785678", State: task.StateFailed,
 			Spec: spec(" \n\t \n", w123Model)},
 		// TestW167ReporterMachineFallbacks (S3): a pre-field (legacy) record
 		{ID: "task_1670000000000001", State: task.StateCompleted,
 			Spec: spec("w167 legacy", w167Model), Report: "legacy report"},
-		// TestW167ReportTailShortLine (S7)
+		// TestReportTailShortLine (S7)
 		{ID: "task_1670000000000007", State: task.StateCompleted,
 			Spec: spec("w167 short tail", w167Model), Report: "first line\n  the last short line  \n\n"},
-		// TestW167ReportTailLongLine (S8)
+		// TestReportTailLongLine (S8)
 		{ID: "task_1670000000000008", State: task.StateCompleted,
 			Spec: spec("w167 long tail", w167Model), Report: "header\n" + w167LongTailLine()},
-		// TestW167ReportTailEmptyAndNoFallback (S9): running, empty, error, truncated
+		// TestReportTailEmptyAndNoFallback (S9): running, empty, error, truncated
 		{ID: "task_1670000000000009", State: task.StateRunning,
 			Spec: spec("w167 running", w167Model), Report: "running body"},
 		{ID: "task_1670000000000010", State: task.StateCompleted,
@@ -109,18 +109,18 @@ func corpusTasks() []task.Task {
 			Spec: spec("w167 error", w167Model)},
 		{ID: "task_1670000000000012", State: task.StateCapped, Truncated: true,
 			Spec: spec("w167 truncated", w167Model)},
-		// TestW167ReportTailMarkdownLine (S10)
+		// TestReportTailMarkdownLine (S10)
 		{ID: "task_1670000000000013", State: task.StateCompleted,
 			Spec: spec("w167 markdown", w167Model), Report: "intro\n```json\n"},
-		// TestW167TextTableUnchangedFieldsJSONOnly (S11)
+		// TestTextTableUnchangedFieldsJSONOnly (S11)
 		{ID: "task_1670000000000014", State: task.StateCompleted,
 			Spec: spec("w167 table", w167Model), Report: "table report line"},
-		// TestW167LargeReportRowBounded (S12): a 2 MiB report and a one-line one
+		// TestLargeReportRowBounded (S12): a 2 MiB report and a one-line one
 		{ID: "task_1670000000000015", State: task.StateCompleted,
 			Spec: spec("w167 big", w167Model), Report: strings.Repeat("x", 2<<20)},
 		{ID: "task_1670000000000016", State: task.StateCompleted,
 			Spec: spec("w167 small", w167Model), Report: "one line"},
-		// TestW167ReportTailSameTextAsShow (S13)
+		// TestReportTailSameTextAsShow (S13)
 		{ID: "task_1670000000000017", State: task.StateCompleted,
 			Spec: spec(w167S13Prompt, w167Model), Report: w167S13First + "\n" + w167S13Last},
 	}

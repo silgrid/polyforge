@@ -76,11 +76,11 @@ func w286Gunzip(t *testing.T, raw []byte) []byte {
 	return out
 }
 
-// TestW286SummaryListRows: the summary list answers the full list's rows
+// TestSummaryListRows: the summary list answers the full list's rows
 // (same ids, same order, the filters and the read gate applied alike),
 // each carrying exactly the summary keys — never content, attrs, labels
 // or comments — and content_facts matching the content.
-func TestW286SummaryListRows(t *testing.T) {
+func TestSummaryListRows(t *testing.T) {
 	e := newSrvEnv(t)
 	const marked = "## 验收\n\n- AC1 the list answers\n\n## 分析\n\n<!-- pf:auto-analysis task_0123456789abcdef unconfirmed -->\nthe draft\n"
 	blocker := w286CreateWI(t, e, map[string]any{"goal": "blocker", "bundle_name": "develop", "content": strings.Repeat("body ", 400)})
@@ -179,10 +179,10 @@ func TestW286SummaryListRows(t *testing.T) {
 	}
 }
 
-// TestW286SummaryChildCount: each summary row carries how many work items
+// TestSummaryChildCount: each summary row carries how many work items
 // name it their parent — of any status, a detached child no longer
 // counted — and a row without children carries 0, on every page.
-func TestW286SummaryChildCount(t *testing.T) {
+func TestSummaryChildCount(t *testing.T) {
 	e := newSrvEnv(t)
 	epic := w286CreateWI(t, e, map[string]any{"goal": "registration parent"})
 	bound := w286CreateWI(t, e, map[string]any{"goal": "bound parent", "bundle_name": "develop"})
@@ -225,12 +225,12 @@ func TestW286SummaryChildCount(t *testing.T) {
 	}
 }
 
-// TestW286GzipBusinessFace: a large /api/v1/ answer is gzip compressed for
+// TestGzipBusinessFace: a large /api/v1/ answer is gzip compressed for
 // a client that accepts gzip and plain otherwise, decompressing to the
 // same body; a small answer, a client refusing gzip (q=0) and the web
 // console stay plain; every business answer names Accept-Encoding in Vary;
 // the production client reads a compressed answer transparently.
-func TestW286GzipBusinessFace(t *testing.T) {
+func TestGzipBusinessFace(t *testing.T) {
 	e := newSrvEnv(t)
 	for i := 0; i < 4; i++ {
 		w286CreateWI(t, e, map[string]any{"goal": "big", "content": strings.Repeat("ticket body line\n", 200)})
@@ -305,12 +305,12 @@ func TestW286GzipBusinessFace(t *testing.T) {
 	}
 }
 
-// TestW286GzipWriterRules pins the wrapper's decisions on handlers of
+// TestGzipWriterRules pins the wrapper's decisions on handlers of
 // every shape: the inbox long-poll, a flushed stream, a non-text body and
 // an answer with its own encoding pass through plain; a large JSON answer
 // keeps its status compressed; a handler that writes nothing leaves
 // net/http's own answer.
-func TestW286GzipWriterRules(t *testing.T) {
+func TestGzipWriterRules(t *testing.T) {
 	big := []byte(`{"x":"` + strings.Repeat("a", 4096) + `"}`)
 	run := func(path string, h http.HandlerFunc) *httptest.ResponseRecorder {
 		t.Helper()
@@ -374,11 +374,11 @@ func TestW286GzipWriterRules(t *testing.T) {
 	}
 }
 
-// TestW286ListPagingOverHTTP: both list routes answer next_cursor on every
+// TestListPagingOverHTTP: both list routes answer next_cursor on every
 // page ("" on the last — its presence is how a client tells this AIHub
 // pages), ?after= continues the walk with the filters and the summary
 // rows alike, and a cursor the server did not issue is CORE-400.
-func TestW286ListPagingOverHTTP(t *testing.T) {
+func TestListPagingOverHTTP(t *testing.T) {
 	e := newSrvEnv(t)
 	type page struct {
 		Items []struct {
