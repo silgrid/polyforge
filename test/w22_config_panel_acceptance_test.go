@@ -1,494 +1,224 @@
+// carries: packages/settings/src/model/config-file.ts, packages/settings/src/store/config-file.ts, packages/hub/src/cells/reload.ts, apps/station/src/engine/status.ts
 package test
 
-// w22_config_panel_acceptance_test.go: end-to-end acceptance for
-// the polyforge half of the pi-web configuration panel — the five `pf config`
-// additions of artifacts/spec.md (reload class per key, validator-derived key
-// schema, expected-file-hash (CAS) writes with a key-level diff, live read and
-// validated byte-preserving write of a workspace's `.polyforge.yaml`
-// summarize keys, and the read of a workspace's declared `steps.<project>`
-// candidates) plus the read-only daemon fact (`queue.max_configured`) the
-// panel's stale-reason column needs.
-//
-// Authored against the SPEC (`artifacts/e2e-scenarios.md`), BEFORE the
-// implementation lands: every assertion is driven through the real pf binary,
-// a real daemon on its own socket and the real config files — never engine
-// internals. The scenarios are assertion-level reds at baseline (the new
-// subcommand/flags/fields are absent), never build reds: this file compiles
-// and vets against the tree as it stands.
-
 import (
+	"bytes"
 	"encoding/json"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/silgrid/polyforge/conformance/go/oracle/pfstatus"
 )
 
-// w22JSON decodes one CLI --json document (tolerating surrounding text).
-func w22JSON(t *testing.T, what, out string) map[string]any {
-	t.Helper()
-	var m map[string]any
-	if err := json.Unmarshal([]byte(w113JSONDocOf(out)), &m); err != nil {
-		t.Fatalf("%s: output is not a JSON document: %v (%q)", what, err, out)
-	}
-	return m
-}
-
-// w22Field walks a decoded document by key names.
-func w22Field(doc any, path ...string) (any, bool) {
-	cur := doc
-	for _, p := range path {
-		m, ok := cur.(map[string]any)
-		if !ok {
-			return nil, false
-		}
-		cur, ok = m[p]
-		if !ok {
-			return nil, false
-		}
-	}
-	return cur, true
-}
-
-// w22Str renders a decoded JSON value for comparison and messages.
-func w22Str(v any) string {
-	switch x := v.(type) {
-	case nil:
-		return ""
-	case string:
-		return x
-	case float64:
-		return strconv.FormatFloat(x, 'f', -1, 64)
-	case bool:
-		return strconv.FormatBool(x)
-	case []any:
-		parts := make([]string, len(x))
-		for i := range x {
-			parts[i] = w22Str(x[i])
-		}
-		return strings.Join(parts, ",")
-	}
-	raw, _ := json.Marshal(v)
-	return string(raw)
-}
-
-// w22Items indexes a `config list` document's items by key.
-func w22Items(t *testing.T, doc map[string]any) map[string]map[string]any {
-	t.Helper()
-	raw, ok := doc["items"].([]any)
-	if !ok {
-		t.Fatalf("config list document carries no items array: %v", doc)
-	}
-	out := map[string]map[string]any{}
-	for _, it := range raw {
-		if m, ok := it.(map[string]any); ok {
-			if k, ok := m["key"].(string); ok {
-				out[k] = m
-			}
-		}
-	}
-	return out
-}
-
-// w22Walk visits every decoded JSON value.
-func w22Walk(v any, visit func(map[string]any)) {
-	switch x := v.(type) {
-	case map[string]any:
-		visit(x)
-		for _, child := range x {
-			w22Walk(child, visit)
-		}
-	case []any:
-		for _, child := range x {
-			w22Walk(child, visit)
-		}
-	}
-}
-
-// w22Schemas collects every key→schema pair a document carries, however the
-// read nests it (an item's `schema`, a `schema` map keyed by key name, or a
-// per-key entry that carries its own kind).
-func w22Schemas(doc map[string]any) map[string]map[string]any {
-	out := map[string]map[string]any{}
-	w22Walk(doc, func(m map[string]any) {
-		if key, ok := m["key"].(string); ok {
-			if s, ok := m["schema"].(map[string]any); ok {
-				out[key] = s
-			}
-			if _, ok := m["kind"].(string); ok {
-				out[key] = m
-			}
-		}
-		if s, ok := m["schema"].(map[string]any); ok {
-			for name, val := range s {
-				if child, ok := val.(map[string]any); ok {
-					out[name] = child
-				}
-			}
-		}
-	})
-	for _, alias := range [][2]string{
-		{"interval_sec", "summarize.interval_sec"},
-		{"language", "summarize.language"},
-		{"models", "summarize.models"},
-	} {
-		if s, ok := out[alias[0]]; ok {
-			if _, seen := out[alias[1]]; !seen {
-				out[alias[1]] = s
-			}
-		}
-	}
-	return out
-}
-
-// w22WriteFile writes text at path (0644) and returns the path.
-func w22WriteFile(t *testing.T, path, text string) string {
-	t.Helper()
-	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-		t.Fatalf("write %s: %v", path, err)
-	}
-	return path
-}
-
-// w22Read reads a file or fails.
 func w22Read(t *testing.T, path string) []byte {
 	t.Helper()
-	raw, err := os.ReadFile(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return raw
+	return data
 }
 
-// w22ConfigWithDaemon writes a valid cli.toml (mapping + one [daemon] line)
-// and returns its path.
-func w22ConfigWithDaemon(t *testing.T, dir, maxJobs string, ws []w113WS) string {
+func w22Config(t *testing.T, ws string, maxJobs int) string {
 	t.Helper()
-	path := w113ConfigFile(t, filepath.Join(dir, "cli.toml"), "http://127.0.0.1:1", "w22key", "", ws)
-	return w22WriteFile(t, path, string(w22Read(t, path))+"\n[daemon]\nmax_concurrent_jobs = "+maxJobs+"\n")
+	return fixtureConfig(t, "", map[string]any{"max_jobs": maxJobs},
+		map[string]map[string]any{"default": fixtureHub("http://127.0.0.1:1", "w22-SENTINEL-KEY")},
+		map[string]map[string]any{ws: fixtureWorkspace("default", "e2e")})
 }
 
-// ---------------------------------------------------------------------------
-// Scenario 1 — the reload class per key.
-// ---------------------------------------------------------------------------
-
-// TestConfigListCarriesReloadClass pins the spec's "Class per key": every
-// item carries the class the one class table holds (the table the loader and
-// the reload path use), the workspace section is next-claim, the existing
-// value/source/set/section fields are unchanged, and the same read carries the
-// file hash the CAS scenarios need.
+// A reader cannot infer the reload class from a successful file write.
 func TestConfigListCarriesReloadClass(t *testing.T) {
 	ws := t.TempDir()
-	home := t.TempDir()
-	cfg := w22WriteFile(t, filepath.Join(home, "cli.toml"),
-		"server = \"http://127.0.0.1:1\"\napi_key = \"w22-SENTINEL-KEY\"\nuser_id = \"usr_root\"\n"+
-			"\n[daemon]\nmax_concurrent_jobs = 5\n"+
-			"\n[workspace.\""+ws+"\"]\nprojects = [\"e2e\"]\n")
-	out, code := w3PF(t, nil, w113Env{home: home, config: cfg, json: true}, "", "config", "list")
-	if code != 0 {
-		t.Fatalf("pf --json config list: exit %d (%q)", code, out)
-	}
-	doc := w22JSON(t, "config list", out)
-	items := w22Items(t, doc)
-
-	want := map[string]string{
-		"server":                   "restart-only",
-		"api_key":                  "restart-only",
-		"daemon_socket":            "restart-only",
-		"harness_root":             "restart-only",
-		"operator_agent_dir":       "restart-only",
-		"user_id":                  "cli-only",
-		"claude_bin":               "live",
-		"step_timeout":             "live",
-		"stall_window":             "live",
-		"max_concurrent_jobs":      "live",
-		`[workspace."` + ws + `"]`: "next-claim",
-	}
-	for key, class := range want {
-		it, ok := items[key]
-		if !ok {
-			t.Fatalf("config list has no item for %q (items: %d)", key, len(items))
-		}
-		if got, _ := it["class"].(string); got != class {
-			t.Fatalf("config list item %q class = %q, want %q (the class the loader/reload table holds)", key, got, class)
-		}
-	}
-	for key, it := range items {
-		if c, _ := it["class"].(string); c == "" {
-			t.Fatalf("config list item %q carries no reload class", key)
-		}
-	}
-
-	// The per-key value/source/set/section fields stay what they are today.
-	if it := items["max_concurrent_jobs"]; w22Str(it["value"]) != "5" || w22Str(it["source"]) != "file" {
-		t.Fatalf("max_concurrent_jobs must keep value=5 source=file; got value=%q source=%q", w22Str(it["value"]), w22Str(it["source"]))
-	}
-	if it := items["api_key"]; it["value"] != nil || it["set"] != true {
-		t.Fatalf("api_key must stay masked as set-only; got value=%v set=%v", it["value"], it["set"])
-	}
-	if it := items[`[workspace."`+ws+`"]`]; it["section"] != true {
-		t.Fatalf("a [workspace] item must stay flagged section=true; got %v", it)
-	}
-
-	sha, ok := w22Field(doc, "file", "sha256")
-	if !ok || w22Str(sha) != w3SHA(t, cfg) {
-		t.Fatalf("config list must report the file's sha256 (%s); got %v", w3SHA(t, cfg), sha)
-	}
-	if path, ok := w22Field(doc, "file", "path"); !ok || w22Str(path) != cfg {
-		t.Fatalf("config list must report the file path (%s); got %v", cfg, path)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Scenario 2 — the validator's constraints in machine-readable form.
-// ---------------------------------------------------------------------------
-
-// TestKeySchemaComesFromTheValidator pins the spec's "Constraints come from
-// the validator": every writable key reports its value kind plus exactly the
-// range/enum the existing validator enforces, and nothing it does not — above
-// all no `language` enum.
-func TestKeySchemaComesFromTheValidator(t *testing.T) {
-	ws := t.TempDir()
-	home := t.TempDir()
-	cfg := w22ConfigWithDaemon(t, home, "5", []w113WS{{key: ws, projects: []string{"e2e"}}})
-	w22WriteFile(t, cfg, string(w22Read(t, cfg))+
-		"\n# operator comment\n[summarize]\nmodels = [\"pi:b-model\", \"pi:a-model\"]\nlanguage = \"English\"\ninterval_sec = 30\n")
-
-	schemas := map[string]map[string]any{}
-	listOut, listCode := w3PF(t, nil, w113Env{home: home, config: cfg, json: true}, "", "config", "list")
-	if listCode != 0 {
-		t.Fatalf("pf --json config list: exit %d (%q)", listCode, listOut)
-	}
-	for k, s := range w22Schemas(w22JSON(t, "config list", listOut)) {
-		schemas[k] = s
-	}
-	// `pf config workspace` (the Go pf's only: cut TS-SPLIT K-2, allowed
-	// difference A-C4-5) adds its own schemas; every key below is a
-	// cli.toml key `config list` carries.
-	kind := func(key string) string {
-		k, _ := schemas[key]["kind"].(string)
-		return k
-	}
-	num := func(key, field string) (float64, bool) {
-		f, ok := schemas[key][field].(float64)
-		return f, ok
-	}
-
-	if got := kind("max_concurrent_jobs"); got != "int" {
-		t.Fatalf("max_concurrent_jobs schema kind = %q, want int (schemas: %v)", got, schemas)
-	}
-	if min, ok := num("max_concurrent_jobs", "min"); !ok || min != 1 {
-		t.Fatalf("max_concurrent_jobs schema must carry the validator's min=1; got %v", schemas["max_concurrent_jobs"])
-	}
-	if _, ok := num("max_concurrent_jobs", "max"); ok {
-		t.Fatalf("max_concurrent_jobs has no upper bound in the validator; the schema must not invent one: %v", schemas["max_concurrent_jobs"])
-	}
-	for _, key := range []string{"step_timeout", "stall_window"} {
-		if got := kind(key); got != "duration" {
-			t.Fatalf("%s schema kind = %q, want duration (schemas: %v)", key, got, schemas)
-		}
-	}
-	// the file's [summarize] table loads and is read as nothing (dev.30 D4): no summarize.* key, no schema
-	for key := range schemas {
-		if strings.HasPrefix(key, "summarize.") {
-			t.Fatalf("config list carries %s; the [summarize] table is accepted and never read (schemas: %v)", key, schemas)
-		}
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Scenario 3 — a stale expected hash is refused, the file keeps the hand edit.
-// ---------------------------------------------------------------------------
-
-// TestStaleHashRefusedWithKeyDiff pins the spec's "Concurrent hand edit": a
-// write carrying the hash the caller read, after a terminal edit, is refused
-// without touching the file, and the refusal carries a key-level difference
-// between the caller's expected state and the file's current state.
-func TestStaleHashRefusedWithKeyDiff(t *testing.T) {
-	ws := t.TempDir()
-	home := t.TempDir()
-	cfg := w22ConfigWithDaemon(t, home, "5", []w113WS{{key: ws, projects: []string{"e2e"}}})
-	env := w113Env{home: home, config: cfg}
-
-	readSHA := w3SHA(t, cfg)
-	raw := string(w22Read(t, cfg))
-	w22WriteFile(t, cfg, strings.Replace(raw, "max_concurrent_jobs = 5", "max_concurrent_jobs = 6", 1))
-	editedSHA := w3SHA(t, cfg)
-	if editedSHA == readSHA {
-		t.Fatal("fixture: the terminal edit did not change the file")
-	}
-
-	out, code := w3PF(t, nil, env, "", "config", "set", "max_concurrent_jobs", "7", "--expect-hash", readSHA)
-	if code == 0 {
-		t.Fatalf("a write with a stale expected hash succeeded: %q", out)
-	}
-	if got := w3SHA(t, cfg); got != editedSHA {
-		t.Fatalf("a refused write touched the file: sha256 %s, want the hand-edited %s", got, editedSHA)
-	}
-	if !strings.Contains(out, "max_concurrent_jobs") || !strings.Contains(out, "6") {
-		t.Fatalf("the refusal must carry a key-level diff naming the key and the file's current value (6); got %q", out)
-	}
-	if strings.Contains(string(w22Read(t, cfg)), "max_concurrent_jobs = 7") {
-		t.Fatalf("the refused value reached the file:\n%s", w22Read(t, cfg))
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Scenario 4 — nothing secret in the difference.
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Scenario 5 — the comparison happens inside the writer's lock.
-// ---------------------------------------------------------------------------
-
-// TestFirstWriterWinsInsideTheLock pins the spec's "Comparison inside the
-// lock": two writers carrying the same expected hash — the first wins and the
-// second is refused, so a caller cannot win by arriving a moment later.
-func TestFirstWriterWinsInsideTheLock(t *testing.T) {
-	ws := t.TempDir()
-	home := t.TempDir()
-	cfg := w22ConfigWithDaemon(t, home, "5", []w113WS{{key: ws, projects: []string{"e2e"}}})
-	readSHA := w3SHA(t, cfg)
-	pfPath := filepath.Join(v1Bins(t), "pf")
-	xdg := filepath.Join(home, ".config")
-	if err := os.MkdirAll(xdg, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	run := func(value string) *exec.Cmd {
-		cmd := exec.Command(pfPath, "--config", cfg, "config", "set", "max_concurrent_jobs", value, "--expect-hash", readSHA)
-		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + xdg}
-		return cmd
-	}
-	first, second := run("7"), run("8")
-	if err := first.Start(); err != nil {
-		t.Fatal(err)
-	}
-	if err := second.Start(); err != nil {
-		t.Fatal(err)
-	}
-	firstErr := first.Wait()
-	secondErr := second.Wait()
-	wins := 0
-	if firstErr == nil {
-		wins++
-	}
-	if secondErr == nil {
-		wins++
-	}
-	if wins != 1 {
-		t.Fatalf("with one expected hash exactly one writer must win, got %d (first=%v second=%v)", wins, firstErr, secondErr)
-	}
-	final := string(w22Read(t, cfg))
-	if strings.Contains(final, "max_concurrent_jobs = 7") && strings.Contains(final, "max_concurrent_jobs = 8") {
-		t.Fatalf("both writers landed:\n%s", final)
-	}
-	if !strings.Contains(final, "max_concurrent_jobs = 7") && !strings.Contains(final, "max_concurrent_jobs = 8") {
-		t.Fatalf("the winning write did not land:\n%s", final)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Scenario 6 — the summarize read (values, order, sources).
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Scenario 7 — the validated, byte-preserving summarize write.
-// ---------------------------------------------------------------------------
-
-// TestWorkspaceSummarizeWritePinned: the summarize keys are
-// gone — a write of one is refused as an unknown key with the file
-// byte-identical, the file's existing [summarize] table still loads, and the
-// read carries no summarize item.
-func TestWorkspaceSummarizeWritePinned(t *testing.T) {
-	ws := t.TempDir()
-	home := t.TempDir()
-	cfg := w22WriteFile(t, filepath.Join(home, "cli.toml"),
-		"server = \"http://127.0.0.1:1\"\nuser_id = \"usr_root\"\n"+
-			"\n[workspace.\""+ws+"\"]\nprojects = [\"e2e\"]\n"+
-			"\n# operator comment\n[summarize]\nmodels = [\"pi:zeta\", \"pi:alpha\"]\ninterval_sec = 30\n")
-	env := w113Env{home: home, config: cfg}
-	for _, key := range []string{"summarize.interval_sec", "summarize.language", "summarize.models"} {
-		before := w3SHA(t, cfg)
-		out, code := w3PF(t, nil, env, "", "config", "set", key, "10", "--expect-hash", before)
-		if code == 0 || !strings.Contains(out, "config: unknown key \""+key+"\"") {
-			t.Fatalf("config set %s must refuse it as an unknown key: exit %d (%q)", key, code, out)
-		}
-		if got := w3SHA(t, cfg); got != before {
-			t.Fatalf("the refused %s write touched the file: %s != %s", key, got, before)
-		}
-	}
-	readOut, readCode := w3PF(t, nil, w113Env{home: home, config: cfg, json: true}, "", "config", "list")
-	if readCode != 0 {
-		t.Fatalf("a file carrying [summarize] must still load: exit %d (%q)", readCode, readOut)
-	}
-	for key := range w22Items(t, w22JSON(t, "config list", readOut)) {
-		if strings.HasPrefix(key, "summarize.") {
-			t.Fatalf("config list carries %s; the [summarize] table is never read", key)
-		}
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Scenario 8 — declared step candidates only.
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Scenario 9 — the daemon's loaded cap beside the file value.
-// ---------------------------------------------------------------------------
-
-// TestDaemonMaxConfiguredFact pins the read-only status fact the panel's
-// stale-reason column needs: `queue.max_configured` is the daemon's last
-// applied cap, so a temporary `pf ops max` override is distinguishable from a
-// file value the daemon has not reloaded, and a reload moves both.
-func TestDaemonMaxConfiguredFact(t *testing.T) {
-	ws := t.TempDir()
-	cfg := w22ConfigWithDaemon(t, t.TempDir(), "6", []w113WS{{key: ws, projects: []string{"e2e"}}})
+	cfg := w22Config(t, ws, 5)
 	d := w113NewDaemon(t, nil, w113DOptConfig(cfg))
 	d.start()
-	env := w113Env{config: cfg, socket: d.sock, json: true}
+	defer d.stop()
+	host, cas := fixtureSection(t, cfg, "host")
+	if host["max_jobs"] != float64(5) || len(cas) != 64 {
+		t.Fatal("missing file capacity or section digest")
+	}
+	hub := map[string]string{"hub": "default"}
+	visible, _ := fixtureSection(t, cfg, hub)
+	if _, exposed := visible["api_key"]; exposed || !bytes.Contains(w22Read(t, cfg), []byte("w22-SENTINEL-KEY")) {
+		t.Fatal("expected a disk-only hub key")
+	}
+	operator := t.TempDir()
+	if err := os.WriteFile(filepath.Join(operator, "auth.json"), []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := fixtureUpdate(t, cfg, "host", map[string]any{
+		"max_jobs": 6, "step_timeout": "4h", "stall_window": "35m", "claude_bin": "/nonexistent/claude-next",
+		"socket": filepath.Join(t.TempDir(), "next.sock"), "harness_root": t.TempDir(), "operator_agent_dir": operator,
+	}, cas); err != nil {
+		t.Fatal(err)
+	}
+	w3Update(t, cfg, hub, map[string]any{"user_id": "usr_changed", "api_key": nil})
+	if err := fixtureProject(t, cfg, ws, "another", map[string]any{"hub": "default"}); err != nil {
+		t.Fatal(err)
+	}
+	raw := engineReloadOK(t, d.sock, "default")
+	if strings.Contains(raw, "w22-SENTINEL-KEY") {
+		t.Fatal("reload disclosed a key")
+	}
+	var reload pfstatus.ReloadStatus
+	if err := json.Unmarshal([]byte(raw), &reload); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"socket": "restart-only", "harness_root": "restart-only", "operator_agent_dir": "restart-only",
+		"user_id": "cli-only", "api_key": "connection-change", "claude_bin": "live", "step_timeout": "live",
+		"stall_window": "live", "host.max_jobs": "live", "[workspace]": "next-claim",
+	}
+	for _, row := range reload.Outcomes {
+		if row.Class == "" {
+			t.Fatalf("missing reload class for %s", row.Key)
+		}
+		if expected, ok := want[row.Key]; ok {
+			if row.Class != expected {
+				t.Fatalf("%s class %q, want %q", row.Key, row.Class, expected)
+			}
+			delete(want, row.Key)
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing reload outcomes: %v", want)
+	}
+	// Changing the default server in place must fail before any other edit takes effect.
+	w3Update(t, cfg, hub, map[string]any{"server": "http://127.0.0.1:2", "api_key": "w22-SENTINEL-KEY"})
+	w3Update(t, cfg, "host", map[string]any{"max_jobs": 8})
+	code, detail := engineReload(d.sock, "default")
+	if code != 409 || !strings.Contains(detail, "new profile") || strings.Contains(detail, "w22-SENTINEL-KEY") {
+		t.Fatalf("expected a masked connection-change refusal: HTTP %d", code)
+	}
+	w3Capacity(t, d.sock, 6)
+}
 
-	readCap := func() (max, configured float64) {
-		out, code := w3PF(t, nil, env, "", "ops", "status")
-		if code != 0 {
-			t.Fatalf("pf ops status: exit %d (%q)", code, out)
-		}
-		doc := w22JSON(t, "ops status", out)
-		m, ok := w22Field(doc, "queue", "max_concurrent")
-		if !ok {
-			t.Fatalf("ops status has no queue.max_concurrent: %v", doc)
-		}
-		c, ok := w22Field(doc, "queue", "max_configured")
-		if !ok {
-			t.Fatalf("ops status must report the additive, read-only queue.max_configured (the panel's stale reason needs it); got %v", doc)
-		}
-		mf, _ := m.(float64)
-		cf, _ := c.(float64)
-		return mf, cf
+func w22Reject(t *testing.T, cfg string, section any, patch map[string]any, key string) {
+	t.Helper()
+	_, cas := fixtureSection(t, cfg, section)
+	before := w3SHA(t, cfg)
+	err := fixtureUpdate(t, cfg, section, patch, cas)
+	if err == nil || !strings.Contains(err.Error(), key) {
+		t.Fatalf("expected refusal naming %s: %v", key, err)
 	}
+	if w3SHA(t, cfg) != before {
+		t.Fatalf("refused %s write changed the file", key)
+	}
+}
 
-	if max, configured := readCap(); max != 6 || configured != 6 {
-		t.Fatalf("at startup max_concurrent and max_configured must both be the file's 6; got %v/%v", max, configured)
+func TestKeySchemaComesFromTheValidator(t *testing.T) {
+	cfg := w22Config(t, t.TempDir(), 5)
+	for _, bad := range []any{0, -1, 1.5, "2"} {
+		w22Reject(t, cfg, "host", map[string]any{"max_jobs": bad}, "max_jobs")
 	}
-	if out, code := w3PF(t, nil, env, "", "ops", "max", "2"); code != 0 {
-		t.Fatalf("pf ops max 2: exit %d (%q)", code, out)
+	for _, value := range []int{1, 1 << 30} {
+		w3Update(t, cfg, "host", map[string]any{"max_jobs": value})
 	}
-	if max, configured := readCap(); max != 2 || configured != 6 {
-		t.Fatalf("a pf ops max override must leave max_configured at the configured 6; got max=%v configured=%v", max, configured)
+	for _, key := range []string{"step_timeout", "stall_window"} {
+		for _, bad := range []any{60, "1day", "0s"} {
+			w22Reject(t, cfg, "host", map[string]any{key: bad}, key)
+		}
+		w3Update(t, cfg, "host", map[string]any{key: "1h30m"})
 	}
-	raw := string(w22Read(t, cfg))
-	w22WriteFile(t, cfg, strings.Replace(raw, "max_concurrent_jobs = 6", "max_concurrent_jobs = 9", 1))
+	host, _ := fixtureSection(t, cfg, "host")
+	if host["max_jobs"] != float64(1<<30) || host["step_timeout"] != "1h30m" || host["stall_window"] != "1h30m" {
+		t.Fatalf("validator round trip: %v", host)
+	}
+}
+
+func TestStaleHashRefusedWithKeyDiff(t *testing.T) {
+	cfg := w22Config(t, t.TempDir(), 5)
+	before, cas := fixtureSection(t, cfg, "host")
+	raw := w22Read(t, cfg)
+	edited := bytes.Replace(raw, []byte("max_jobs = 5"), []byte("max_jobs = 6"), 1)
+	if bytes.Equal(raw, edited) {
+		t.Fatal("missing capacity to edit")
+	}
+	fixtureRawConfig(t, cfg, string(edited))
+	err := fixtureUpdate(t, cfg, "host", map[string]any{"max_jobs": 7}, cas)
+	if err == nil || !strings.Contains(err.Error(), "ConfigConflict") || strings.Contains(err.Error(), "w22-SENTINEL-KEY") {
+		t.Fatal("expected a secret-free conflict")
+	}
+	if !bytes.Equal(w22Read(t, cfg), edited) {
+		t.Fatal("stale write touched the hand edit")
+	}
+	// The settings conflict asks the caller to refresh the section.
+	after, current := fixtureSection(t, cfg, "host")
+	if current == cas || before["max_jobs"] != float64(5) || after["max_jobs"] != float64(6) {
+		t.Fatalf("expected max_jobs 5 -> 6, got %v -> %v", before, after)
+	}
+}
+
+func TestFirstWriterWinsInsideTheLock(t *testing.T) {
+	cfg := w22Config(t, t.TempDir(), 5)
+	_, cas := fixtureSection(t, cfg, "host")
+	var writers []*exec.Cmd
+	for _, value := range []int{7, 8} {
+		cmd := w3Writer(t, cfg, "", "host", map[string]any{"max_jobs": value}, cas)
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		writers = append(writers, cmd)
+	}
+	wins, winner := 0, 0
+	for i, cmd := range writers {
+		if err := cmd.Wait(); err == nil {
+			wins++
+			winner = i + 7
+		} else if !strings.Contains(cmd.Stderr.(*strings.Builder).String(), "ConfigConflict") {
+			t.Errorf("writer %d failed without a CAS conflict: %v", i, err)
+		}
+	}
+	if wins != 1 {
+		t.Fatalf("same CAS: %d writers won", wins)
+	}
+	host, next := fixtureSection(t, cfg, "host")
+	if next == cas || host["max_jobs"] != float64(winner) || bytes.Count(w22Read(t, cfg), []byte("max_jobs =")) != 1 {
+		t.Fatalf("expected only winner %d: %v", winner, host)
+	}
+}
+
+func TestWorkspaceSummarizeWritePinned(t *testing.T) {
+	ws := t.TempDir()
+	cfg := w22Config(t, ws, 5)
+	for _, key := range []string{"summarize.interval_sec", "summarize.language", "summarize.models"} {
+		w22Reject(t, cfg, map[string]string{"workspace": ws}, map[string]any{key: "10"}, key)
+	}
+}
+
+func TestDaemonMaxConfiguredFact(t *testing.T) {
+	cfg := w22Config(t, t.TempDir(), 6)
+	d := w113NewDaemon(t, nil, w113DOptConfig(cfg))
+	d.start()
+	defer d.stop()
 	pid := d.cmd.Process.Pid
-	// the engine's reload route (dev.29 drops `pf config reload`, cut-list M5)
-	if code, out := engineReload(d.sock, ""); code != http.StatusOK {
-		t.Fatalf("POST /config/reload after a hand edit: HTTP %d (%q)", code, out)
+	check := func(effective, configured int) {
+		t.Helper()
+		host := w3Status(t, d.sock)
+		code, out := w348UDS(t, d.sock, "GET", "/status", map[string]string{"X-PF-Profile": "default"}, "")
+		var cell pfstatus.StatusResponse
+		if code != 200 || json.Unmarshal([]byte(out), &cell) != nil {
+			t.Fatalf("hub status: HTTP %d", code)
+		}
+		if host.Queue.MaxConcurrent != configured || host.Queue.MaxConfigured != configured || cell.Queue.MaxConcurrent != effective || cell.Queue.MaxConfigured != configured {
+			t.Fatalf("host=%+v hub=%+v; want effective %d configured %d", host.Queue, cell.Queue, effective, configured)
+		}
 	}
+	check(6, 6)
+	// A hub ceiling constrains execution without changing the configured host cap.
+	hub := map[string]string{"hub": "default"}
+	w3Update(t, cfg, hub, map[string]any{"max_jobs": 2})
+	w3Outcome(t, d.sock, "max_jobs", "live", "applied")
+	check(2, 6)
+	w3Update(t, cfg, hub, map[string]any{"max_jobs": nil})
+	w3Update(t, cfg, "host", map[string]any{"max_jobs": 9})
+	check(2, 6)
+	w3Outcome(t, d.sock, "host.max_jobs", "live", "applied")
 	if d.cmd.Process.Pid != pid {
-		t.Fatalf("a reload must not restart the daemon (%d -> %d)", pid, d.cmd.Process.Pid)
+		t.Fatal("reload restarted the station")
 	}
-	if max, configured := readCap(); max != 9 || configured != 9 {
-		t.Fatalf("after the reload both the effective cap and max_configured must be the file's 9; got max=%v configured=%v", max, configured)
-	}
+	check(9, 9)
 }

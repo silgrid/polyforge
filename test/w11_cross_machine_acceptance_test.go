@@ -307,11 +307,17 @@ func TestMachineRekeyIsAdminOnly(t *testing.T) {
 	}
 
 	outText, code := w11PfAs(t, inst, inst.adminKey, "machines", "rekey", "w11-rk", "--public-key", pkOld)
-	if code != 0 {
-		t.Fatalf("pf machines rekey exit %d: %s", code, outText)
+	if code != 2 || !strings.Contains(outText, "machines") {
+		t.Fatalf("retired command: exit %d: %s", code, outText)
+	}
+	if got := w11MachineRows(t, inst.client)["w11-rk"]["public_key"]; got != pkNew {
+		t.Fatal("retired CLI changed the machine binding")
+	}
+	if err := inst.client.Do("POST", "/api/v1/machines/w11-rk/rekey", map[string]any{"public_key": pkOld}, &out); err != nil {
+		t.Fatalf("admin restore: %v", err)
 	}
 	if got := w11MachineRows(t, inst.client)["w11-rk"]["public_key"]; got != pkOld {
-		t.Fatalf("pf machines rekey did not rebind: got %v want %v", got, pkOld)
+		t.Fatalf("admin did not restore the original binding: got %v want %v", got, pkOld)
 	}
 }
 
