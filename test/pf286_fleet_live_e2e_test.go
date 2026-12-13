@@ -90,7 +90,7 @@ func fleetFollows(t *testing.T, inst *v1Install, what string, localBound time.Du
 	t.Fatalf("%s: not in the live view 10 s after the station showed it; last view: %s", what, b)
 }
 
-func TestPF286FleetLiveFollowsAJobWithinTenSeconds(t *testing.T) {
+func TestFleetLiveFollowsAJobWithinTenSeconds(t *testing.T) {
 	inst := newV1Install(t)
 	hold := t.TempDir()
 	plan := []map[string]any{

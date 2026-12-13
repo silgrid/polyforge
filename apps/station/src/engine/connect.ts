@@ -260,7 +260,12 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     });
   }
   function statusJobs(): cli.StatusJob[] {
-    return [...activityRows().map(job => ({ work_item_id: job.wi, status: job.state, candidate: job.model })),
+    return [...activityRows().map(job => {
+      const id = guard.get(job.wi).session;
+      const progress = id && sessions.progress(id);
+      return { work_item_id: job.wi, status: job.state, candidate: job.model,
+        ...(progress && { step_age_sec: progress.ageSec, last_work_ago_sec: progress.lastWorkAgoSec }) };
+    }),
       ...manual.list().map(row => ({ work_item_id: row.work_item_id, slug: row.slug, status: row.state === 'held' ? 'running' : row.state }))];
   }
   async function recheck() {
@@ -274,6 +279,12 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
   return { root, client, hub, guard, tools, manual, projects, claims, tasks, analysis, held, activityRows, statusJobs, verify,
     lanes, recover, reconcile, stop, catalogue, workspace, machine, settings,
     admission, submit, released: checks.released,
+    turnLimits() {
+      const { silenceWindowMs, toolWindowMs, modelErrorGraceMs } = cfg.supervision;
+      // The guard owns the lane budget, which can exceed the host timeout.
+      return { silenceWindowMs, toolWindowMs, modelErrorGraceMs, stepTimeoutMs: 0,
+        stallWindowMs: Number(c.live.getStallWindow()) / 1e6 || undefined };
+    },
     network() {
       const ids = machines.map(m => m.id);
       return { machine, machines: ids, client };

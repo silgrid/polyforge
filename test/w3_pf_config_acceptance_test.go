@@ -191,10 +191,10 @@ func w3TreeContains(t *testing.T, dir, needle string, skip ...string) string {
 // R1/R9 — the command family, effective value + source, whole-section edits.
 // ---------------------------------------------------------------------------
 
-// TestW3ConfigCommandFamilyAndSource pins R1: get/set/unset/list/validate
+// TestConfigCommandFamilyAndSource pins R1: get/set/unset/list/validate
 // exist, report the effective value with its source (flag|env|file|default),
 // edit a whole [workspace] section as one unit, and never emit api_key.
-func TestW3ConfigCommandFamilyAndSource(t *testing.T) {
+func TestConfigCommandFamilyAndSource(t *testing.T) {
 	ws1, ws2 := t.TempDir(), t.TempDir()
 	home := t.TempDir()
 	cfg := w3ConfigPath(t, home, "http://old", "SENTINELKEY", []w113WS{
@@ -265,9 +265,9 @@ func TestW3ConfigCommandFamilyAndSource(t *testing.T) {
 // R2 — byte preservation and validate-without-writing.
 // ---------------------------------------------------------------------------
 
-// TestW3ConfigWritePreservesBytes pins R2 (comments, blank lines and the
+// TestConfigWritePreservesBytes pins R2 (comments, blank lines and the
 // order of every other key survive a set) and R1's validate-without-writing.
-func TestW3ConfigWritePreservesBytes(t *testing.T) {
+func TestConfigWritePreservesBytes(t *testing.T) {
 	ws := t.TempDir()
 	home := t.TempDir()
 	cfg := filepath.Join(home, "cli.toml")
@@ -328,11 +328,11 @@ func TestW3ConfigWritePreservesBytes(t *testing.T) {
 // R3/O1 — crash atomicity and mode.
 // ---------------------------------------------------------------------------
 
-// TestW3ConfigCrashAtomicAndMode pins O1: killed at a crashpoint around the
+// TestConfigCrashAtomicAndMode pins O1: killed at a crashpoint around the
 // rename, the file's sha256 is exactly the old or the new bytes (never a
 // mix, never empty), an existing file keeps its mode, and a first write
 // creates the file 0600.
-func TestW3ConfigCrashAtomicAndMode(t *testing.T) {
+func TestConfigCrashAtomicAndMode(t *testing.T) {
 	ws := t.TempDir()
 	home := t.TempDir()
 	cfg := filepath.Join(home, "cli.toml")
@@ -403,10 +403,10 @@ func TestW3ConfigCrashAtomicAndMode(t *testing.T) {
 // R4 — concurrent writers serialize.
 // ---------------------------------------------------------------------------
 
-// TestW3ConfigConcurrentSetsSerialize pins R4: several concurrent `pf config
+// TestConfigConcurrentSetsSerialize pins R4: several concurrent `pf config
 // set` processes on the same file all land (a file lock serializes the
 // read-modify-write), and the final file still passes the shared validator.
-func TestW3ConfigConcurrentSetsSerialize(t *testing.T) {
+func TestConfigConcurrentSetsSerialize(t *testing.T) {
 	ws := t.TempDir()
 	home := t.TempDir()
 	cfg := w3ConfigPath(t, home, "http://old", "oldkey", []w113WS{{key: ws, projects: []string{"e2e"}}})
@@ -454,11 +454,11 @@ func TestW3ConfigConcurrentSetsSerialize(t *testing.T) {
 // R5/O2 — shared validation: refusal, untouched, repair, independent daemon.
 // ---------------------------------------------------------------------------
 
-// TestW3ConfigSharedValidationRefusalRepairAndDaemon pins O2: an edit the
+// TestConfigSharedValidationRefusalRepairAndDaemon pins O2: an edit the
 // shared validator refuses leaves the file's sha256 unchanged and names the
 // key; a hand-broken file is repairable through the same path; and every
 // pf-config-accepted file starts an independent daemon process.
-func TestW3ConfigSharedValidationRefusalRepairAndDaemon(t *testing.T) {
+func TestConfigSharedValidationRefusalRepairAndDaemon(t *testing.T) {
 	ws := t.TempDir()
 	home := t.TempDir()
 	cfg := filepath.Join(home, "cli.toml")
@@ -515,10 +515,10 @@ func TestW3ConfigSharedValidationRefusalRepairAndDaemon(t *testing.T) {
 // R6/O3 — api_key is write-only.
 // ---------------------------------------------------------------------------
 
-// TestW3ConfigAPIKeyWriteOnly pins O3: a non-tty stdin pipe is accepted with
+// TestConfigAPIKeyWriteOnly pins O3: a non-tty stdin pipe is accepted with
 // no prompt; a value on argv is refused; and the sentinel occurs nowhere but
 // cli.toml (stdout, stderr, --json, daemon log, events log, workspace).
-func TestW3ConfigAPIKeyWriteOnly(t *testing.T) {
+func TestConfigAPIKeyWriteOnly(t *testing.T) {
 	const sentinel = "w3sekretSENTINELvalue"
 	ws := t.TempDir()
 	d, cfg := w3NewDaemon(t, nil, []w113WS{{key: ws, projects: []string{"e2e"}}})
@@ -577,9 +577,9 @@ func TestW3ConfigAPIKeyWriteOnly(t *testing.T) {
 // R7 — step agents are refused the whole family.
 // ---------------------------------------------------------------------------
 
-// TestW3ConfigStepAgentRefused pins R7: a caller in a step agent's process
+// TestConfigStepAgentRefused pins R7: a caller in a step agent's process
 // tree is refused every pf config subcommand (DAEMON-403 convention).
-func TestW3ConfigStepAgentRefused(t *testing.T) {
+func TestConfigStepAgentRefused(t *testing.T) {
 	ws := t.TempDir()
 	cfg := w3ConfigPath(t, t.TempDir(), "http://127.0.0.1:1", "", []w113WS{{key: ws, projects: []string{"e2e"}}})
 	stepEnv := w113Env{config: cfg, extra: []string{"PF_WI_ID=wi_step", "PF_DAEMON_ID=daemon_step"}}
@@ -603,11 +603,11 @@ func TestW3ConfigStepAgentRefused(t *testing.T) {
 // R8/R9/R10/R15/O4a — live cap applies without restart; classes/outcomes.
 // ---------------------------------------------------------------------------
 
-// TestW3ConfigReloadLiveCapAndOutcomes pins O4a: a max_concurrent_jobs reload
+// TestConfigReloadLiveCapAndOutcomes pins O4a: a max_concurrent_jobs reload
 // is applied live (daemon PID unchanged, GET /status and `pf ops status`
 // show the new cap), the per-key outcome is rendered in text and --json, and
 // each reloadable key reports its class (live / next-claim / restart-only).
-func TestW3ConfigReloadLiveCapAndOutcomes(t *testing.T) {
+func TestConfigReloadLiveCapAndOutcomes(t *testing.T) {
 	ws := t.TempDir()
 	d, cfg := w3NewDaemon(t, nil, []w113WS{{key: ws, projects: []string{"e2e"}}})
 	d.start()
@@ -681,14 +681,14 @@ func w3JSONDocOf(s string) string {
 // R11/O4b — a mapping addition is live at the next claim (DAEMON-412 gone).
 // ---------------------------------------------------------------------------
 
-// TestW3ConfigReloadMappingAdditionWithoutRestart pins O4b: with the
+// TestConfigReloadMappingAdditionWithoutRestart pins O4b: with the
 // workspace yaml declaring a project the start-time mapping lacks, that
 // project's claim is refused DAEMON-412 while the mapped project's claim
 // dispatches (polyforge#291 D2: a yaml key of a project this Cell does not
 // map there governs nothing for it, it no longer refuses the claim); after
 // a reload adds the project's mapping, claims for both the existing and
 // the added project dispatch with the daemon PID unchanged.
-func TestW3ConfigReloadMappingAdditionWithoutRestart(t *testing.T) {
+func TestConfigReloadMappingAdditionWithoutRestart(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "w3new")
 	ws := t.TempDir()
@@ -743,10 +743,10 @@ func TestW3ConfigReloadMappingAdditionWithoutRestart(t *testing.T) {
 // R12 — removal/re-route with an in-flight job is refused.
 // ---------------------------------------------------------------------------
 
-// TestW3ConfigReloadRemovalInFlightRefused pins R12: re-routing a project
+// TestConfigReloadRemovalInFlightRefused pins R12: re-routing a project
 // that has an in-flight (held) job is refused, the file is untouched and the
 // affected work item is listed; a pure addition succeeds.
-func TestW3ConfigReloadRemovalInFlightRefused(t *testing.T) {
+func TestConfigReloadRemovalInFlightRefused(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	d, cfg := w3NewDaemon(t, inst, []w113WS{{key: ws, projects: []string{"e2e"}}})
@@ -779,11 +779,11 @@ func TestW3ConfigReloadRemovalInFlightRefused(t *testing.T) {
 	}
 }
 
-// TestW3ConfigReloadRemovalWithoutInFlight pins R12's second scenario: a
+// TestConfigReloadRemovalWithoutInFlight pins R12's second scenario: a
 // mapping removal with NO in-flight job succeeds, leaves the daemon
 // running, and takes effect at the next claim (a claim for the removed
 // project is refused DAEMON-412).
-func TestW3ConfigReloadRemovalWithoutInFlight(t *testing.T) {
+func TestConfigReloadRemovalWithoutInFlight(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "w3new")
 	ws := t.TempDir()
@@ -829,12 +829,12 @@ func TestW3ConfigReloadRemovalWithoutInFlight(t *testing.T) {
 // R13/O4c — restart-only keys are pending, then apply after a restart.
 // ---------------------------------------------------------------------------
 
-// TestW3ConfigReloadRestartOnlyPending pins O4c: a restart-only reload
+// TestConfigReloadRestartOnlyPending pins O4c: a restart-only reload
 // (harness_root — server became a connection-change key with the Cells)
 // leaves the running daemon (PID and effective value) unchanged and is
 // reported as pending restart in the per-key outcome and `pf ops status`; a
 // fresh daemon on the same file carries the new baseline (not pending).
-func TestW3ConfigReloadRestartOnlyPending(t *testing.T) {
+func TestConfigReloadRestartOnlyPending(t *testing.T) {
 	ws := t.TempDir()
 	d, cfg := w3NewDaemon(t, nil, []w113WS{{key: ws, projects: []string{"e2e"}}})
 	d.start()
@@ -877,10 +877,10 @@ func TestW3ConfigReloadRestartOnlyPending(t *testing.T) {
 // R14/O5 — a bad reload is inert and never stops the daemon.
 // ---------------------------------------------------------------------------
 
-// TestW3ConfigReloadBadFileInert pins O5: a hand-broken file reload reports
+// TestConfigReloadBadFileInert pins O5: a hand-broken file reload reports
 // an error, applies nothing, leaves the daemon PID and effective config
 // unchanged, and the daemon stays up.
-func TestW3ConfigReloadBadFileInert(t *testing.T) {
+func TestConfigReloadBadFileInert(t *testing.T) {
 	ws := t.TempDir()
 	d, cfg := w3NewDaemon(t, nil, []w113WS{{key: ws, projects: []string{"e2e"}}})
 	d.start()
@@ -922,11 +922,11 @@ func TestW3ConfigReloadBadFileInert(t *testing.T) {
 // R16 — flag override and pf ops max last-action-wins.
 // ---------------------------------------------------------------------------
 
-// TestW3ConfigReloadFlagOverrideAndOpsMax pins R16: a daemon started with an
+// TestConfigReloadFlagOverrideAndOpsMax pins R16: a daemon started with an
 // explicit --max-concurrent-jobs flag ignores a reloaded table value and
 // reports it overridden; with no flag, reload and `pf ops max` follow the
 // last action.
-func TestW3ConfigReloadFlagOverrideAndOpsMax(t *testing.T) {
+func TestConfigReloadFlagOverrideAndOpsMax(t *testing.T) {
 	wsA := t.TempDir()
 	d1, cfg1 := w3NewDaemon(t, nil, []w113WS{{key: wsA, projects: []string{"e2e"}}}, "--max-concurrent-jobs", "3")
 	d1.start()
@@ -975,11 +975,11 @@ func TestW3ConfigReloadFlagOverrideAndOpsMax(t *testing.T) {
 	}
 }
 
-// TestW3ConfigReloadFlagPinnedStepTimeout pins R16 for the supervision
+// TestConfigReloadFlagPinnedStepTimeout pins R16 for the supervision
 // bounds (finding 6a): a daemon started with an explicit --step-timeout
 // keeps that T through a step_timeout reload and through an unrelated
 // stall_window reload, and reports the pinned key overridden.
-func TestW3ConfigReloadFlagPinnedStepTimeout(t *testing.T) {
+func TestConfigReloadFlagPinnedStepTimeout(t *testing.T) {
 	ws := t.TempDir()
 	d, cfg := w3NewDaemon(t, nil, []w113WS{{key: ws, projects: []string{"e2e"}}}, "--step-timeout", "5m")
 	d.start()
@@ -1022,12 +1022,12 @@ func TestW3ConfigReloadFlagPinnedStepTimeout(t *testing.T) {
 // R8 — hand edits need an explicit reload; a write with no daemon reports next start.
 // ---------------------------------------------------------------------------
 
-// TestW3ConfigHandEditNeedsReload pins R8's hand-edit half: a hand edit to a
+// TestConfigHandEditNeedsReload pins R8's hand-edit half: a hand edit to a
 // live key alone leaves the running daemon's effective config unchanged, and
 // an explicit reload applies it (no watcher/polling). The reload is the
 // engine's POST /config/reload (engineReload): dev.29 drops the `pf config
 // reload` verb that drove it (cut-list M5).
-func TestW3ConfigHandEditNeedsReload(t *testing.T) {
+func TestConfigHandEditNeedsReload(t *testing.T) {
 	ws := t.TempDir()
 	d, cfg := w3NewDaemon(t, nil, []w113WS{{key: ws, projects: []string{"e2e"}}})
 	d.start()
@@ -1063,10 +1063,10 @@ func TestW3ConfigHandEditNeedsReload(t *testing.T) {
 	}
 }
 
-// TestW3ConfigWriteWithoutDaemonReportsNextStart pins R8's no-daemon half: a
+// TestConfigWriteWithoutDaemonReportsNextStart pins R8's no-daemon half: a
 // write still succeeds with no running daemon and reports that it takes effect
 // at the next daemon start.
-func TestW3ConfigWriteWithoutDaemonReportsNextStart(t *testing.T) {
+func TestConfigWriteWithoutDaemonReportsNextStart(t *testing.T) {
 	ws := t.TempDir()
 	home := t.TempDir()
 	cfg := w3ConfigPath(t, home, "http://127.0.0.1:1", "", []w113WS{{key: ws, projects: []string{"e2e"}}})
@@ -1094,10 +1094,10 @@ func TestW3ConfigWriteWithoutDaemonReportsNextStart(t *testing.T) {
 // tools/install.sh, polyforge#286 dev.29).
 // ---------------------------------------------------------------------------
 
-// TestW3DocsNamePFConfig pins R17's docs half: the docs/init skill name
+// TestDocsNamePFConfig pins R17's docs half: the docs/init skill name
 // `pf config` as the one recommended way while the old "edit the table,
 // then restart" instruction is deleted.
-func TestW3DocsNamePFConfig(t *testing.T) {
+func TestDocsNamePFConfig(t *testing.T) {
 	root := v1Root(t)
 
 	for _, rel := range []string{"docs/reference/config.md", "skills/polyforge/verbs/init.md"} {

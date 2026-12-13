@@ -55,11 +55,14 @@ test('fakepi round trip: prompt → turn → settle; an idle message starts a tu
   assert.equal(pi.turnRunning(), false);
   await pi.send({ id: 'pf-init', type: 'prompt', message: 'begin the step' });
   await until('the initial run never settled', () => types(seen.records).filter(x => x === 'agent_settled').length === 2);
-  assert.deepEqual(types(seen.records), ['agent_settled', 'response', 'message_start', 'agent_start', 'turn_start', 'message_start',
+  assert.deepEqual(types(seen.records), ['agent_settled', 'response', 'message_start', 'message_end', 'agent_start', 'turn_start', 'message_start',
     'message_update', 'message_update', 'message_update', 'message_update', 'message_end', 'turn_end', 'agent_end',
     'agent_settled']);
-  // agent_start (index 3) sets it for every record after it, agent_settled (index 13) included; agent_settled clears it
-  assert.deepEqual(running, [false, false, false, false, ...Array<boolean>(10).fill(true)]);
+  const message = { role: 'user', content: [{ type: 'text', text: 'begin the step' }] };
+  assert.deepEqual(seen.records[2]!.raw, { type: 'message_start', message });
+  assert.deepEqual(seen.records[3]!.raw, { type: 'message_end', message });
+  // The sink observes the state before agent_start (index 4) and before agent_settled (index 14) clears it.
+  assert.deepEqual(running, [false, false, false, false, false, ...Array<boolean>(10).fill(true)]);
   assert.equal(pi.turnRunning(), false);
   // the step's first owner message (Go pf-msg-<spawn_n>-<n>, the marker on its own line)
   const text = messageText({ key: '2026-11-10T12:00:00.000Z', text: 'owner: carry on\n' });

@@ -16,7 +16,7 @@ import (
 // skypilot, the production shape that motivated polyforge#157); the
 // ticket declares demo by name only. A real aihub, a real daemon, a
 // real submit: the capsule's repos/ holds demo and no skypilot.
-func TestW157ClaimClonesOnlyDeclaredRepos(t *testing.T) {
+func TestClaimClonesOnlyDeclaredRepos(t *testing.T) {
 	demo, skypilot := newTaskRemote(t), newTaskRemote(t)
 	inst := newV1InstallRepos(t, []api.ProjectRepo{
 		{Name: "demo", URL: demo.url},

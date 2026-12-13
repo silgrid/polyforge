@@ -26,7 +26,7 @@ func pf431Report(item1 string) string {
 		"### 7. 已定（原型验证）\n\n无\n\n### 8. 问人清单\n\n无\n\n### 9. 建议车道\n\n建议车道：develop\n\n改的是代码\n\n### 何时必须交回\n\n无\n"
 }
 
-func TestPF431AnalysisWritesTheReportedFacts(t *testing.T) {
+func TestAnalysisWritesTheReportedFacts(t *testing.T) {
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	if err := os.WriteFile(filepath.Join(d.workspace, ".polyforge.yaml"),

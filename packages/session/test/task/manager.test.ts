@@ -18,6 +18,19 @@ import { aborted, eventually, fakeRunner, newTestManager, scratchSection, sleep,
 
 const opts = { timeout: 30_000 };
 
+test('a task reserves and releases a station slot, respecting the shared limit', () => {
+  const held = new Set<string>();
+  const pool = new Slots({
+    max: () => 1, setMax: () => {},
+    tryAcquire: (_, key) => !held.size && !!held.add(key), release: (_, key) => { held.delete(key); },
+  });
+  assert.equal(pool.acquire(), true);
+  assert.equal(held.size, 1);
+  assert.equal(pool.acquire(), false);
+  pool.release();
+  assert.equal(held.size, 0);
+});
+
 test('TestManagerCompleted', opts, async (t) => {
   const { m, terms } = await newTestManager(t, fakeRunner(() => ({ report: 'all good', tokens: 7 })), ['pi:a/b']);
   const tk = await m.spawn({ project: 'p', prompt: 'hi' });

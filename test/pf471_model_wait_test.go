@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-func TestPF471ModelWaitSurvivesKill9(t *testing.T) {
+func TestModelWaitSurvivesKill9(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w33Yaml(t, ws, w33StepYaml("pi:mw-a, pi:mw-b"))

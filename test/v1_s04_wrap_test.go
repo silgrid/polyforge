@@ -15,7 +15,7 @@ import (
 // fix step's envelope action created with its own origin remote) and the
 // daemon pushes nothing to that origin — delivery is the workflows'
 // deliver step (polyforge#166), not a daemon bridge.
-func TestV1S04Wrap(t *testing.T) {
+func TestWrap(t *testing.T) {
 	inst := newV1Install(t)
 	// The inventory repo's origin: a real bare repo the test owns.
 	originDir := shortTmp(t, "pfv1origin")

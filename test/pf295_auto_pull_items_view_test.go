@@ -25,7 +25,7 @@ import (
 	"time"
 )
 
-func TestPF295AutoPullAsksForTheItemsView(t *testing.T) {
+func TestAutoPullAsksForTheItemsView(t *testing.T) {
 	inst := newV1Install(t)
 	target, err := url.Parse(inst.url)
 	if err != nil {

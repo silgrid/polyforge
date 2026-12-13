@@ -108,7 +108,7 @@ func pf246Create(t *testing.T, inst *v1Install, d *v1Daemon, goal, content strin
 	return created.ID, state, taskID
 }
 
-func TestPF246TwoStationsOneAnalysisRound(t *testing.T) {
+func TestTwoStationsOneAnalysisRound(t *testing.T) {
 	inst := newV1Install(t)
 	dA := newV1Daemon(t, inst, optMachineID("m-a"))
 	dB := newV1Daemon(t, inst, optMachineID("m-b"))

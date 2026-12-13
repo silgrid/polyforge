@@ -26,10 +26,10 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
 
-// TestV1S27GateFailVerdictInsideCompletedEnvelopeMustRewind runs the
+// TestGateFailVerdictInsideCompletedEnvelopeMustRewind runs the
 // vehicle lane (micro: fix → review) through the real daemon + driver
 // with fakepi step agents scripted to deliver envelopes.
-func TestV1S27GateFailVerdictInsideCompletedEnvelopeMustRewind(t *testing.T) {
+func TestGateFailVerdictInsideCompletedEnvelopeMustRewind(t *testing.T) {
 	inst, _ := newV1InstallTaskRepo(t)
 
 	// The vehicle lane, scripted per spawn ordinal (the Nth envelope

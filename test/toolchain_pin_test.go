@@ -5,7 +5,7 @@ package test
 //
 //   - .polyforge/Dockerfile.verify `FROM golang:<version>-bookworm AS go`:
 //     the toolchain the verification bar and the dependency-audit gate
-//     (workflows/_shared/scripts/audit-deps, govulncheck) run with — govulncheck reports the
+//     (tools/audit-deps, govulncheck) run with — govulncheck reports the
 //     standard-library advisories of exactly that release;
 //   - go.mod `toolchain go<version>`: with the default GOTOOLCHAIN=auto a host
 //     whose go is older switches to it, so the release binaries (`make

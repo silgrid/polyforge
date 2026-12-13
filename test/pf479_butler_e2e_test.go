@@ -10,7 +10,7 @@ package test
 // for a model, brain.mjs), the step agents played by fakepi. Nothing calls a
 // model.
 //
-//   - TestPF479ButlerMainLine (Pi) and TestPF479ButlerMainLineClaude: the
+//   - TestButlerMainLine (Pi) and TestButlerMainLineClaude: the
 //     host starts one butler session for its
 //     mapped project; its watcher (workflows/_butler/watch.mjs) pulls the
 //     ready ticket with `pf ops pull` — nobody submits it — and the model
@@ -23,9 +23,9 @@ package test
 //     after the backoff, the same generation. Under Claude the watcher also
 //     runs with its run limit (shortened for the test): each exit 75 is a turn
 //     that only starts it again — no item, no pf command.
-//   - TestPF479ButlerNoModelStartsNoSession: a project whose chain names no
+//   - TestButlerNoModelStartsNoSession: a project whose chain names no
 //     model this host runs gets no session, and its row says why.
-//   - TestPF479ButlerSourceSparesOnlyBatchRehearsalAndFixes: what the butler
+//   - TestButlerSourceSparesOnlyBatchRehearsalAndFixes: what the butler
 //     files is stamped butler; only the declared batch and rehearsal lanes
 //     are filed ready (once per key), and a fix a step files for a culprit
 //     runs without approval; any other ticket of the butler's waits for a
@@ -328,9 +328,9 @@ func (h *butlerHost) waitTurn(t *testing.T, kind string, n int, bound time.Durat
 // butlerWatch is the watcher's settings for a test: the same checks, seconds apart instead of minutes.
 const butlerWatch = `{"pullSeconds":1,"statusSeconds":1,"settleSeconds":1,"heartbeatSeconds":2}`
 
-func TestPF479ButlerMainLine(t *testing.T) { butlerMainLine(t, "pi") }
+func TestButlerMainLine(t *testing.T) { butlerMainLine(t, "pi") }
 
-func TestPF479ButlerMainLineClaude(t *testing.T) { butlerMainLine(t, "claude") }
+func TestButlerMainLineClaude(t *testing.T) { butlerMainLine(t, "claude") }
 
 // butlerLaunch is one start of the scripted Claude: --session-id for a new session, --resume for one it goes on with.
 type butlerLaunch struct {
@@ -586,7 +586,7 @@ func butlerMainLine(t *testing.T, harness string) {
 	fmt.Println("PASS B7 Claude: each run-limit exit (75) was a turn that only started the watcher again")
 }
 
-func TestPF479ButlerNoModelStartsNoSession(t *testing.T) {
+func TestButlerNoModelStartsNoSession(t *testing.T) {
 	inst := newV1Install(t)
 	h := newButlerHost(t, inst, "steps:\n  e2e:\n    default: { models: [pi:fixture/not-listed, claude:claude-opus-5-5] }\n", nil, false, nil)
 	var row butlerRow
@@ -633,7 +633,7 @@ func pfAs(t *testing.T, d *v1Daemon, env []string, args ...string) (int, string,
 	return code, stdout.String(), stderr.String()
 }
 
-func TestPF479ButlerSourceSparesOnlyBatchRehearsalAndFixes(t *testing.T) {
+func TestButlerSourceSparesOnlyBatchRehearsalAndFixes(t *testing.T) {
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	conf := filepath.Join(d.workspace, ".repo", "app", ".polyforge")

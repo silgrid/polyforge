@@ -1,8 +1,7 @@
-// Shared fixtures of the D1c gate tests (polyforge#286 dev.29; TS-SPLIT §4: G6 real environ, G3 reap after kill -9,
-// G2 precondition): a capsule with its runtime-state/ and a fakepi plan, the spawn-journal line the driver's adapter
-// writes (D2b) — the (pid, started_at) identity and the session FILE name `spawn_token`, never the dispatch token —
-// and a recursive scan for a secret.
-import { appendFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { createClaudeAdapter, createPiAdapter, sessions, type Harness, type StepAccess } from '@polyforge/session/service';
+import { TokenRegistry } from '@polyforge/identity';
+import { journalPIDs } from '../../src/runtime/proc/reap.ts';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { mkdirp, tempDir } from './helpers.ts';
@@ -24,20 +23,6 @@ export async function gateCapsule(t: TestContext, wi: string, plan: object = { a
   return { dir, wi, plans };
 }
 
-/** The journal callback the driver's adapter binds (spawnjournal.go's line shape). */
-export function journalTo(c: GateCapsule, step: string, spawnN: number, harness: string, harnessSession = '') {
-  return async (pid: number, startedAt: string): Promise<void> => {
-    const token = `fp${spawnN > 1 ? '#' + (spawnN - 1) : ''}`;
-    const line = {
-      at: new Date().toISOString(), work_item: c.wi, step_id: step, spawn_token: token, pid, started_at: startedAt,
-      session_handle: 'fp', spawn_n: spawnN, resume: false, transcript: join(c.dir, 'session', `session-${token}.jsonl`),
-      harness, ...(harnessSession ? { harness_session: harnessSession } : {}),
-    };
-    await mkdir(join(c.dir, 'runtime-state'), { recursive: true });
-    await appendFile(join(c.dir, 'runtime-state', 'spawn-journal.jsonl'), JSON.stringify(line) + '\n');
-  };
-}
-
 /** Every regular file under root (symlinks not followed) whose bytes contain needle. */
 export async function filesContaining(root: string, needle: string): Promise<string[]> {
   const hits: string[] = [];
@@ -50,4 +35,40 @@ export async function filesContaining(root: string, needle: string): Promise<str
   };
   await walk(root);
   return hits;
+}
+
+export const principal = { kind: 'butler' };
+export async function launchStep(dir: string, wi: string, state: string, daemon: string, harness: Harness = 'pi',
+  secrets: string[] = [], access?: StepAccess, record?: (line: string) => void, binary?: string) {
+  const select = () => binary ?? join(import.meta.dirname, '../fixtures/session-script.mjs');
+  const adapters = { pi: createPiAdapter(select), claude: createClaudeAdapter(select) };
+  const adapter = adapters[harness];
+  const tokens = new TokenRegistry();
+  const token = tokens.mint({ kind: 'step', wi, step: 'build', spawnN: 1, round: 1, cell: 'default' });
+  const exit = Promise.withResolvers<Error | undefined>();
+  const svc = sessions({ state, workspace: dir, adapters, stepAdapters: { [harness]: {
+    ...adapter, start: (input: import('@polyforge/session/service').RuntimeInput) => adapter.start({ ...input,
+      onRecord(line) { record?.(line); input.onRecord?.(line); },
+      onExit(error) { input.onExit(error); tokens.revokeDispatch(wi, 'build', 1); exit.resolve(error); },
+    }),
+  } } });
+  const { id } = await svc.start(principal, { harness, cwd: dir, profile: { kind: 'step', capsuleDir: dir, secrets, access,
+    env: { PF_STEP_TOKEN: token, PF_STEP: 'build', PF_ROUND: '1', PF_CAPSULE: dir, PF_WI_ID: wi, PF_DAEMON_ID: daemon, PF_DAEMON_SOCKET: join(state, 'daemon.sock') },
+  } });
+  try {
+    const input = { id, text: 'begin the step' };
+    if (daemon === 'm-g3' && harness === 'claude') {
+      const started = Promise.withResolvers<void>();
+      const unsubscribe = svc.subscribe(principal, input, event => {
+        if (event.type === 'tool_execution_start') started.resolve();
+      });
+      try {
+        await svc.deliver(principal, input);
+        await Promise.race([started.promise, exit.promise.then(() => { throw new Error('Claude exited before tool start'); })]);
+      } finally { unsubscribe(); }
+    } else await svc.turn(principal, input);
+  }
+  catch (error) { svc.stop(principal, { id }); throw error; }
+  const pid = (await journalPIDs(dir)).at(-1)!.pid;
+  return { id, pid, svc, tokens, exit: exit.promise, stop: () => svc.stop(principal, { id }) };
 }

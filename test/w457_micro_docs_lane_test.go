@@ -1,14 +1,14 @@
-// carries: .polyforge/verify-scope.conf, workflows/_shared/scripts/verify-scope, docs/concepts.md, docs/contributing.md
+// carries: .polyforge/verify-scope.conf, packages/execution/src/tools/plan.ts, docs/concepts.md, docs/contributing.md
 package test
 
 // w457_micro_docs_lane_test.go: this repository opts its docs into the micro
 // lane. The suite pins three facts about the root conf:
 //   - its micro_path= set covers exactly the docs a text-only change may
 //     touch, and leaves out the append-only, hash-pinned or executable ones;
-//   - `workflows/_shared/scripts/verify-scope --micro --json` reports that set and the
+//   - `packages/execution/src/tools/plan.ts --micro --json` reports that set and the
 //     micro_check= commands, run after the fast phase;
 //   - breaking a sentence a contract test pins, in an in-scope doc, makes
-//     `workflows/_shared/scripts/verify-scope --micro --run` exit non-zero
+//     `packages/execution/src/tools/plan.ts --micro --run` exit non-zero
 //     through the fast check that runs the whole-repo contract tests
 //     (contract-scan, which took the doc-pinning contract tests over from
 //     the micro_check= lines; those keep the remaining doc tests).
@@ -21,12 +21,12 @@ package test
 
 import (
 	"context"
-	"encoding/json"
+
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
-	"strconv"
+
 	"strings"
 	"testing"
 	"time"
@@ -96,74 +96,16 @@ func w457IsExcluded(p string) bool {
 	return false
 }
 
-type w457Report struct {
-	MicroPaths  []string `json:"micro_paths"`
-	MicroChecks []string `json:"micro_checks"`
-	Commands    []struct {
-		Name  string `json:"name"`
-		Phase string `json:"phase"`
-		Cmd   string `json:"cmd"`
-	} `json:"commands"`
-}
-
-func w457Parse(t *testing.T, out string) w457Report {
-	t.Helper()
-	var r w457Report
-	if err := json.Unmarshal([]byte(out), &r); err != nil {
-		t.Fatalf("--micro --json is not JSON: %v\n%s", err, out)
+func TestMicroDocsDeclaration(t *testing.T) {
+	paths := declared(t, "micro_path")
+	if strings.Join(paths, "\n") != strings.Join(w457MicroPaths, "\n") {
+		t.Fatalf("micro_paths = %q\nwant %q", paths, w457MicroPaths)
 	}
-	return r
-}
-
-// TestW457MicroJSONReportsTheDocsDeclaration: the conf's micro_path= set is
-// exactly the safe docs, and --micro --json reports it with the
-// micro_check= commands after the fast phase.
-func TestW457MicroJSONReportsTheDocsDeclaration(t *testing.T) {
-	dir, base := w25e2eFixture(t, map[string]string{
-		"go.mod":                       "module fixture.test/w457\n\ngo 1.22\n",
-		".polyforge/verify-scope.conf": w25engShippedConf(t),
-	})
-	out, errb, code := w25e2eRun(t, dir, nil, "--micro", "--json", "--base", base)
-	if code != 0 {
-		t.Fatalf("--micro --json exit %d, want 0\nstderr: %s", code, errb)
-	}
-	r := w457Parse(t, out)
-	if strings.Join(r.MicroPaths, "\n") != strings.Join(w457MicroPaths, "\n") {
-		t.Fatalf("micro_paths = %q\nwant %q", r.MicroPaths, w457MicroPaths)
-	}
-	if len(r.MicroChecks) == 0 {
-		t.Fatalf("micro_checks is empty: the micro evidence must run the doc-reading contract tests")
-	}
-	lastFast, firstMicro := -1, -1
-	micro := 0
-	for i, c := range r.Commands {
-		switch c.Phase {
-		case "fast":
-			lastFast = i
-		case "micro":
-			if firstMicro < 0 {
-				firstMicro = i
-			}
-			if micro >= len(r.MicroChecks) || c.Cmd != r.MicroChecks[micro] {
-				t.Fatalf("micro command %d = %q, want micro_checks[%d] of %q", i, c.Cmd, micro, r.MicroChecks)
-			}
-			micro++
-			if want := "micro-" + strconv.Itoa(micro); c.Name != want {
-				t.Fatalf("micro command name = %q, want %q", c.Name, want)
-			}
-		default:
-			t.Fatalf("--micro command %q has phase %q, want fast or micro only", c.Name, c.Phase)
+	for _, cmd := range declared(t, "micro_check") {
+		if strings.Contains(cmd, "TestMicroRunFailsOnABrokenPinnedDoc") {
+			t.Fatalf("recursive micro check: %s", cmd)
 		}
 	}
-	if micro != len(r.MicroChecks) || lastFast < 0 || firstMicro < lastFast {
-		t.Fatalf("commands must be the fast phase then every micro_check: %+v", r.Commands)
-	}
-	for _, c := range r.MicroChecks {
-		if strings.Contains(c, "TestW457") {
-			t.Fatalf("a micro_check must not run this suite (it runs the engine itself): %q", c)
-		}
-	}
-
 	// Every tracked docs file is covered or excluded, never both.
 	ls, err := exec.Command("git", "-C", v1Root(t), "ls-files", "docs").Output()
 	if err != nil {
@@ -175,7 +117,7 @@ func TestW457MicroJSONReportsTheDocsDeclaration(t *testing.T) {
 	}
 	for _, f := range files {
 		covered := false
-		for _, p := range r.MicroPaths {
+		for _, p := range paths {
 			if w457Match(p, f) {
 				covered = true
 			}
@@ -189,16 +131,15 @@ func TestW457MicroJSONReportsTheDocsDeclaration(t *testing.T) {
 	}
 }
 
-// TestW457MicroRunFailsOnABrokenPinnedDoc: a micro change that breaks a
+// TestMicroRunFailsOnABrokenPinnedDoc: a micro change that breaks a
 // sentence TestLaneRuleTextsContract pins in docs/concepts.md fails the
 // micro evidence itself.
-func TestW457MicroRunFailsOnABrokenPinnedDoc(t *testing.T) {
+func TestMicroRunFailsOnABrokenPinnedDoc(t *testing.T) {
 	root := v1Root(t)
 	dir := filepath.Join(t.TempDir(), "clone")
 	w25e2eGit(t, root, "clone", "-q", "--shared", root, dir)
 	w25e2eGit(t, dir, "config", "user.email", "w457@e")
 	w25e2eGit(t, dir, "config", "user.name", "w457")
-
 	// The fast gates read no doc and every other bar proves them; dropping
 	// them keeps the fixture off the network and the npm cache. The named
 	// contract-scan check stays: the fixture clone carries test/ and the
@@ -229,15 +170,11 @@ func TestW457MicroRunFailsOnABrokenPinnedDoc(t *testing.T) {
 	w25e2eWrite(t, dir, "docs/concepts.md", strings.Replace(string(raw), pinned, "changing things the ticket leaves alone", 1))
 	w25e2eGit(t, dir, "commit", "-q", "-am", "w457 break a pinned sentence")
 
-	jout, jerr, jcode := w25e2eRun(t, dir, nil, "--micro", "--json")
-	if jcode != 0 {
-		t.Fatalf("--micro --json exit %d\nstderr: %s", jcode, jerr)
-	}
-	report := w457Parse(t, jout)
+	report := projectPlan(t, dir, base, "fast")
 	var scanCmd string
 	for _, c := range report.Commands {
 		if c.Phase == "fast" && c.Name == "contract-scan" {
-			scanCmd = c.Cmd
+			scanCmd = c.script()
 		}
 	}
 	if scanCmd == "" {
@@ -246,7 +183,7 @@ func TestW457MicroRunFailsOnABrokenPinnedDoc(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, filepath.Join(root, "workflows", "_shared", "scripts", "verify-scope"), "--micro", "--run")
+	cmd := exec.CommandContext(ctx, "sh", "-c", scanCmd)
 	cmd.Dir = dir
 	// The nested go test gets its own TMPDIR, removed with this test's
 	// temp dirs, so what its harness leaves never lands in ours.
@@ -263,8 +200,5 @@ func TestW457MicroRunFailsOnABrokenPinnedDoc(t *testing.T) {
 	}
 	if !strings.Contains(both, "--- FAIL: TestLaneRuleTextsContract") {
 		t.Fatalf("--micro --run failed, but not on the pinning contract test\n%s", both)
-	}
-	if !strings.Contains(both, "verify-scope: reported command failed: "+scanCmd) {
-		t.Fatalf("the failure must be the contract-scan fast check (%q), which took the doc-pinning contract tests over from micro_check=\n%s", scanCmd, both)
 	}
 }

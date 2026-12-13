@@ -6,7 +6,10 @@ import {
   type HubConfig as FileHubConfig, type Config as FileConfig,
 } from '@polyforge/settings';
 import { AcceptedWorkMarker, MigrationDirName, hubDir, checkLayout, initLayout } from '@polyforge/workspace';
-import { HUBS_ROUTES, HubRegistry, hubStarted, machineIDConflict, registerHubs, reinstallHub } from '@polyforge/hub/host';
+import { HUBS_ROUTES, HubRegistry, hubStarted, machineIDConflict, reinstallHub, WorkItemsCreatePath } from '@polyforge/hub/host';
+import { checkButlerReady } from '../../../pf/src/verbs/file/butler.ts';
+import { PfError } from '@polyforge/kernel';
+import { CreateWorkItemRequest } from '@polyforge/hub';
 import { ANALYSIS_ROUTES, registerAnalysis, ENVS_ROUTES, deployForStep, recoverDeploys, registerEnvs, type EnvsContext } from '@polyforge/execution';
 import { TaskSlots } from '@polyforge/session/service';
 import { connect, activity, type Connection } from './connect.ts';
@@ -15,7 +18,7 @@ import type { StationServices } from '../services.ts';
 import { Router } from '@polyforge/identity';
 import { stampSessionWriter } from '@polyforge/execution';
 import { httpTransport } from './hub-transport.ts';
-import { type Hub, type RoutePattern } from '@polyforge/contract/host';
+import { decode, wistatus, type Hub, type RoutePattern, type RouteRequest } from '@polyforge/contract/host';
 import { listenStation, type StationServer } from '../faces/socket.ts';
 import { TokenRegistry } from '@polyforge/identity';
 import { defaultMaxConcurrentJobs } from '@polyforge/settings';
@@ -146,7 +149,13 @@ class Station implements EngineHost {
   /** Every module's rows on the one Router (STATION_ROUTES, in its order). */
   #register(): void {
     const r = this.router;
-    registerHubs(r, { registry: this.#registry, stampSessionWriter });
+    for (const row of HUBS_ROUTES) {
+      const serve = row.handler({ registry: this.#registry, stampSessionWriter });
+      r.registerRoute(row.method, row.path, row.scope, async req => {
+        if (req.method === 'POST' && '/' + req.params.path === WorkItemsCreatePath) await this.#checkCreate(req);
+        return serve(req);
+      });
+    }
     registerAnalysis(r, { face: c => this.#connection(c).analysis });
     for (const row of executionRoutes) r.registerRoute(row.method, row.path, row.scope, row.handler({
       services: this.#services, connection: c => this.#connection(c),
@@ -154,6 +163,27 @@ class Station implements EngineHost {
     registerEnvs(r, { context: (c) => this.#envsContext(c) });
     const view = this.#view();
     for (const row of ENGINE_ROUTES) r.registerRoute(row.method, row.path, row.scope, row.handler(view));
+  }
+
+  // The proxy keeps its own signing and forwarding path. Only the station knows which machine holds the project token.
+  async #checkCreate(req: RouteRequest) {
+    const actor = req.identity;
+    let input;
+    try { input = decode(CreateWorkItemRequest, Buffer.from(req.body).toString()); }
+    catch { throw new PfError('DAEMON-400', 'Invalid work item create body'); }
+    if (actor.kind !== 'butler') {
+      if (input?.source === wistatus.SourceButler || input?.status === wistatus.StatusReady) throw new PfError('DAEMON-403', 'Ready filing requires a project butler');
+      return;
+    }
+    const { cell, project } = actor.claims;
+    if (!project || input?.project !== project || input.source !== wistatus.SourceButler) throw new PfError('DAEMON-403', 'Expected the butler’s own project and source');
+    const connection = this.#connection(this.#registry.resolve(cell));
+    const row = connection.projects.rows.get(project);
+    if (!row) throw new PfError('DAEMON-403', 'Project butler is not active');
+    if (input.status !== wistatus.StatusReady) return;
+    const lane = input.bundle_name ?? '';
+    await checkButlerReady(connection.client, connection.machine, row.pair.workspace, project, lane, input.idempotency_key ?? '');
+    await row.source.lanes.read(lane);
   }
 
   /** What a Cell's environment deploys read (the routes behind `pf ops envs` and a step's env.deploy). */

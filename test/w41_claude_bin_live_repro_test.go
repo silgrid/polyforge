@@ -203,10 +203,10 @@ func (d *w41Daemon) stop() {
 	d.cmd = nil
 }
 
-// TestW41ReloadedClaudeBinIsWhatTheDaemonReports is F2: after a reload
+// TestReloadedClaudeBinIsWhatTheDaemonReports is F2: after a reload
 // reports claude_bin applied, the daemon's harness status must name the
 // reloaded binary, not the startup one.
-func TestW41ReloadedClaudeBinIsWhatTheDaemonReports(t *testing.T) {
+func TestReloadedClaudeBinIsWhatTheDaemonReports(t *testing.T) {
 	dir := t.TempDir()
 	binA := w41FakeClaude(t, dir, "claude-a")
 	binB := w41FakeClaude(t, dir, "claude-b")

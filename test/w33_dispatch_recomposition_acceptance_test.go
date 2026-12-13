@@ -17,7 +17,7 @@ package test
 // Scenario map (artifacts/e2e-scenarios.md carries the GIVEN/WHEN/THEN
 // forms, the criteria each scenario pins, and the baseline evidence):
 //
-//   - TestW33ConfigEditGovernsNextDispatch: AC1 (edit governs the next
+//   - TestConfigEditGovernsNextDispatch: AC1 (edit governs the next
 //     dispatch), AC4 (removed → new list head; the in-flight dispatch is
 //     never killed), AC12 (candidate_switched cause config_changed),
 //     AC3 (no claim-time snapshot is persisted).
@@ -28,22 +28,22 @@ package test
 //     (design #483 §7): the driver's TestClassStreak pins
 //     the ledger, TestEndedWithoutHandoffResumesThenBlocksAtThree the
 //     rule, and v2_supervision_test.go's
-//     TestV2OkEndedTurnWithoutResultRetriesSameModel is its e2e smoke.
-//   - TestW33InvalidYamlBlocksAndResumeContinues: AC5 (the DAEMON-414
+//     TestOkEndedTurnWithoutResultRetriesSameModel is its e2e smoke.
+//   - TestInvalidYamlBlocksAndResumeContinues: AC5 (the DAEMON-414
 //     dispatch block; fix + `pf resume` continues from the checkpoint).
 //   - AC10 and AC8's second half (the chain end blocked; resume kept the
 //     end model) left when the chain end became a model wait: see
 //     pf471_model_wait_test.go.
-//   - TestW33ManualModelsFrozenWithModelRotation: AC11 (manual --models
+//   - TestManualModelsFrozenWithModelRotation: AC11 (manual --models
 //     lists are not recomposed; the model-class switch moves within them).
 //   - TestW33SummarizeLaneReadsLive: AC2's summarize half (the lane
 //     reads its models live, not from a claim-time snapshot).
-//   - TestW33NoDocKeepsClaimTimeFreeze: AC13 (no named doc surface
+//   - TestNoDocKeepsClaimTimeFreeze: AC13 (no named doc surface
 //     keeps the claim-time freeze claim).
 //
 // AC2's chain half (both yaml and bundle frontmatter read at dispatch
 // through the claim-time precedence) is pinned by
-// TestW33ConfigEditGovernsNextDispatch (the yaml leg, live at dispatch)
+// TestConfigEditGovernsNextDispatch (the yaml leg, live at dispatch)
 // plus the existing w079/s12 precedence suites; AC9's kill -9 chaos
 // regression half is the existing v5 chaos matrix, not re-tested here.
 
@@ -256,7 +256,7 @@ func w33AssertNoSnapshotKeys(t *testing.T, dataDir string) {
 // work item (AC1, AC4, AC12, AC3).
 // ---------------------------------------------------------------------------
 
-// TestW33ConfigEditGovernsNextDispatch: GIVEN a work item mid-flight
+// TestConfigEditGovernsNextDispatch: GIVEN a work item mid-flight
 // whose candidate list was composed as [w33-a, w33-b] at claim time,
 // WHEN the owner edits `.polyforge.yaml` mid-dispatch to remove w33-a
 // (the emergency removal; the list becomes [w33-c, w33-b]), THEN the
@@ -265,7 +265,7 @@ func w33AssertNoSnapshotKeys(t *testing.T, dataDir string) {
 // yaml and takes the new list head w33-c, the switch is observable as
 // the existing candidate_switched event with cause config_changed, and
 // the daemon's persisted bookkeeping carries no claim-time snapshot.
-func TestW33ConfigEditGovernsNextDispatch(t *testing.T) {
+func TestConfigEditGovernsNextDispatch(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	const w33AB = "pi:w33-a, pi:w33-b"
@@ -341,14 +341,14 @@ func TestW33ConfigEditGovernsNextDispatch(t *testing.T) {
 // continues from the checkpoint (AC5).
 // ---------------------------------------------------------------------------
 
-// TestW33InvalidYamlBlocksAndResumeContinues: GIVEN a work item mid-run
+// TestInvalidYamlBlocksAndResumeContinues: GIVEN a work item mid-run
 // whose `.polyforge.yaml` is syntactically broken by a half-finished
 // edit, WHEN the daemon attempts the next dispatch, THEN the work item
 // blocks with the same DAEMON-414-class error an invalid yaml raises at
 // claim time, and WHEN the owner fixes the yaml and runs `pf resume`,
 // the dispatch continues from the preserved checkpoint — every step ran
 // exactly once, no progress lost.
-func TestW33InvalidYamlBlocksAndResumeContinues(t *testing.T) {
+func TestInvalidYamlBlocksAndResumeContinues(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w33Yaml(t, ws, w33StepYaml("pi:w33-a"))
@@ -399,12 +399,12 @@ func TestW33InvalidYamlBlocksAndResumeContinues(t *testing.T) {
 // moves within them (AC11).
 // ---------------------------------------------------------------------------
 
-// TestW33ManualModelsFrozenWithModelRotation: GIVEN a work item submitted
+// TestManualModelsFrozenWithModelRotation: GIVEN a work item submitted
 // with `pf submit --models pi:w33-m1,pi:w33-m2` whose yaml is edited
 // mid-run, WHEN a model-class death lands on w33-m1, THEN the dispatches
 // keep using the frozen manual list (the yaml edit never reaches them) and
 // the switch moves within it — the next manual candidate w33-m2.
-func TestW33ManualModelsFrozenWithModelRotation(t *testing.T) {
+func TestManualModelsFrozenWithModelRotation(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w33Yaml(t, ws, w33StepYaml("pi:w33-y1"))
@@ -459,14 +459,14 @@ func TestW33ManualModelsFrozenWithModelRotation(t *testing.T) {
 // Scenario 9 — no doc keeps the claim-time freeze (AC13).
 // ---------------------------------------------------------------------------
 
-// TestW33NoDocKeepsClaimTimeFreeze: GIVEN the doc surfaces that assert
+// TestNoDocKeepsClaimTimeFreeze: GIVEN the doc surfaces that assert
 // the claim-time candidate freeze, WHEN this change ships, THEN none of
 // them keeps the "an edit governs the next claim only" claim and the
 // .polyforge.yaml semantics are documented at dispatch time. (The
 // recover.go / compose.go comment updates ride the code units that
 // delete the paths they describe — a doc test does not read source
 // comments.)
-func TestW33NoDocKeepsClaimTimeFreeze(t *testing.T) {
+func TestNoDocKeepsClaimTimeFreeze(t *testing.T) {
 	root := v1Root(t)
 	for _, tc := range []struct {
 		path    string

@@ -52,7 +52,7 @@ func daemonEventCount(t *testing.T, d *v1Daemon, kind string) int {
 	return n
 }
 
-func TestV1S17AutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
+func TestAutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
 	inst := newV1Install(t)
 
 	// The daemon's machine identity: a dedicated machine user + key, so

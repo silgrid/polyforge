@@ -4,9 +4,7 @@
  *
  * The input is packages/session/src/access compilePiSession's PiPolicyConfig, handed over in PF_PI_POLICY (JSON; not a
  * credential). This tree cannot import that package at run time (pi loads it from the station's own directory), so
- * the config's shape is restated here and test/policy.test.ts holds the two to each other; the command matcher is not
- * restated: ./guard-rules.ts and ./match.ts are byte copies of the step guard's segmenter and harness's matcher
- * (test/policy-copies.test.ts).
+ * the command matcher lives here and the station imports it.
  *
  * Soft by design: a shell command can write anywhere and run anything indirectly (a script, `bash -c`). It prevents
  * accidents with the usual direct forms; it is not a security boundary.

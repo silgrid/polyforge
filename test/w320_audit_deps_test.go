@@ -1,7 +1,7 @@
 package test
 
 // w320_audit_deps_test.go: unit tests for the release-shipped dependency-audit
-// gate helper `workflows/_shared/scripts/audit-deps`, with no network. Stub `npm` and
+// gate helper `tools/audit-deps`, with no network. Stub `npm` and
 // `govulncheck` (test/testdata/audit/bin/) come first on PATH and replay the
 // recorded tool output next to them; every ledger is written into a temp
 // directory. The authored end-to-end scenarios (w320_audit_e2e_test.go) carry
@@ -48,7 +48,7 @@ type w320aRun struct {
 	args                           []string
 }
 
-// w320aExec runs `sh workflows/_shared/scripts/audit-deps` in dir and answers stderr, the exit
+// w320aExec runs `sh tools/audit-deps` in dir and answers stderr, the exit
 // status and the stub argument log.
 func w320aExec(t *testing.T, dir string, r w320aRun) (string, int, string) {
 	t.Helper()
@@ -77,7 +77,7 @@ func w320aExec(t *testing.T, dir string, r w320aRun) (string, int, string) {
 		}
 		env = append(env, kv)
 	}
-	cmd := exec.Command("/bin/sh", append([]string{filepath.Join(w320aRoot(t), "workflows", "_shared", "scripts", "audit-deps")}, r.args...)...)
+	cmd := exec.Command("/bin/sh", append([]string{filepath.Join(w320aRoot(t), "tools", "audit-deps")}, r.args...)...)
 	cmd.Dir = dir
 	cmd.Env = env
 	var errb strings.Builder
@@ -86,7 +86,7 @@ func w320aExec(t *testing.T, dir string, r w320aRun) (string, int, string) {
 	if err := cmd.Run(); err != nil {
 		ee, ok := err.(*exec.ExitError)
 		if !ok {
-			t.Fatalf("run workflows/_shared/scripts/audit-deps: %v", err)
+			t.Fatalf("run tools/audit-deps: %v", err)
 		}
 		code = ee.ExitCode()
 	}

@@ -1,6 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,10 +11,11 @@ import { piExtensionHandshake, type PiExtensionLaunch } from '../picompat/index.
 import { allowAll, compilePiSession, sameAccess } from '../access/index.ts';
 import { label, modelRef, piEfforts, sameModel, sessionCommands } from '../../../contract/src/index.ts';
 import type { HarnessPicks, RuntimeOptions, SessionCommand } from '../../../contract/src/index.ts';
+import { journalStep } from '../runtime/proc/reap.ts';
 import { launchEnvironment, piDispatch } from '../driver.ts';
 import { CallProgress } from './call-progress.ts';
 import { compactionNotice, DeliveryRefused } from './types.ts';
-import type { Adapter, HostToolsLaunch, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
+import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 import { readPi } from '@polyforge/settings/service';
 import { bundledPiExtensions, createPiExtensions, piAgentWorktree, piBackgroundTask, piForegroundAgent } from '../pi-extensions.ts';
 import { POLICY_EXTENSION, policyDigest } from '../pi-extensions/policy/index.ts';
@@ -57,7 +59,7 @@ const piMissing = '需要已安装的 Pi 1.x（不低于 1.4.0）。';
 // relative path holds them.
 const bundledExtensions = createPiExtensions({ root: fileURLToPath(new URL('../pi-extensions/', import.meta.url)) });
 // It also gets the host's session rules (session-rules.ts), with or without the extensions: Pi rebuilds its system
-// prompt for every run, so a compaction never drops them. A hosted session keeps its own fixed prompt.
+// prompt for every run, so a compaction never drops them.
 const nativeArgs = (extensions?: PiExtensionLaunch, builtins: readonly string[] = nativeTools) => [
   '--tools', [...builtins, ...(extensions?.tools ?? [])].join(','), '--append-system-prompt', SESSION_RULES, ...(extensions?.args ?? [])];
 // A soft point other than 全部放行 (auth-model §2.2) runs the native Pi under the access policy extension
@@ -67,12 +69,6 @@ const nativeArgs = (extensions?: PiExtensionLaunch, builtins: readonly string[] 
 const bundledPolicy = fileURLToPath(new URL('../pi-extensions/policy/index.ts', import.meta.url));
 /** A policy launch: the extension, the PF_PI_POLICY text, the nonce, the built-ins, and every tool the proof may name. */
 type PolicyLaunch = { extension: string; text: string; nonce: string; builtins: readonly string[]; tools: readonly string[] };
-// A hosted-tools session (HostToolsLaunch, the workflow-author session) keeps the operator's models and credentials
-// only: none of their skills, extensions, context files, prompt templates or themes, no built-in tool, and exactly
-// the one extension's tools under the launch's system prompt.
-const hostedArgs = (hosted: HostToolsLaunch) => ['--no-skills', '--no-extensions', '--no-context-files', '--no-themes', '--no-tools',
-  '--tools', hosted.tools.join(','), '--system-prompt', hosted.systemPrompt, '-e', hosted.extension];
-const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const rpcLineLimit = 32 * 1024 * 1024;
 
 type SaveImage = (image: RawImage) => HistoryImage;
@@ -172,8 +168,6 @@ class PiRuntime implements Runtime {
   private stop?: Promise<void>;
   private assistantError?: string;
   private observed: RuntimeOptions = {};
-  private readonly hosted?: HostToolsLaunch;
-  private hostedReady = false;
   private readonly policy?: PolicyLaunch;
   private policyReady = false;
   // Background commands and sub-agents of the Bundle extensions still running; they end with this Pi process.
@@ -185,9 +179,7 @@ class PiRuntime implements Runtime {
     policy?: PolicyLaunch, variables: Readonly<Record<string, string>> = {}) {
     this.input = input;
     if (input.saveImage) this.save = image => input.saveImage!(image);
-    const hosted = input.hosted;
-    this.hosted = hosted;
-    this.policy = hosted ? undefined : policy;
+    this.policy = policy;
     const native = this.policy ? [...nativeArgs(extensions, this.policy.builtins), '-e', this.policy.extension] : nativeArgs(extensions);
     const dispatch = input.dispatch && piDispatch(input.dispatch, input.cwd);
     const agents = bundledPiExtensions.find(extension => extension.id === 'subagents')!;
@@ -198,15 +190,15 @@ class PiRuntime implements Runtime {
     const launch = { command: binary, args: [
       '--mode', 'rpc', '--session-dir', stateDir, '--session-id', input.id,
       '--offline', '--no-approve', '--no-mcp', '--no-prompt-templates',
-      ...(dispatch ? restricted : hosted ? hostedArgs(hosted) : native),
+      ...(dispatch ? restricted : native),
     ] };
     const policyEnv = this.policy ? { [POLICY_ENV]: this.policy.text, [POLICY_NONCE_ENV]: this.policy.nonce } : {};
     // The owner's variables (设置 › Harness › 环境变量) go over the station's own; the launch's own protocol variables
     // over them, and last the session's marker, by which 端口 names this session for a server
     // its tools start.
-    this.child = spawn(launch.command, launch.args, { cwd: hosted?.cwd ?? input.cwd,
+    this.child = spawn(launch.command, launch.args, { cwd: input.cwd, detached: !!dispatch,
       env: dispatch ? launchEnvironment('pi', dispatch, process.env, variables)
-        : { ...childEnv(), ...variables, ...input.env, ...hosted?.env, ...policyEnv, [sessionMarker]: input.id }, stdio: 'pipe', windowsHide: true });
+        : { ...childEnv(), ...variables, ...input.env, ...policyEnv, [sessionMarker]: input.id }, stdio: 'pipe', windowsHide: true });
     this.child.once('exit', (code, signal) => { this.exitStatus = { code, signal }; });
     // The end of stderr is the exit's diagnostic.
     this.frames = attachPi(this.child, (record, line) => {
@@ -235,12 +227,13 @@ class PiRuntime implements Runtime {
     this.closing = true;
     this.clear(error ?? new Error('Pi RPC exited'));
     this.closed.resolve();
-    if (this.ready) this.input.onExit(error);
+    if (this.ready) this.input.onExit(error, this.input.dispatch ? diagnostic : undefined);
   }
 
   async initialize(stateDir: string) {
     const deadline = setTimeout(() => this.shutdown(new Error('Pi RPC startup timed out')), 25_000);
     try {
+      if (this.input.dispatch?.capsuleDir && this.child.pid) await journalStep(this.input.dispatch.capsuleDir, this.child.pid);
       const response = await this.request('get_state');
       const state = record(response.data);
       if (state?.sessionId !== this.input.id || typeof state.sessionFile !== 'string' ||
@@ -248,17 +241,13 @@ class PiRuntime implements Runtime {
         throw new Error('Pi RPC returned a different session or session directory');
       }
       this.observed = piRuntimeOptions(state);
-      if (this.hosted) {
-        const commands = record((await this.request('get_commands')).data)?.commands;
-        if (!this.hostedReady || !Array.isArray(commands) || commands.length) throw new Error('Pi did not confirm the session\'s only tools and commands.');
-      }
       // Pi runs session_start before it reads stdin: the policy's startup proof came before this first response.
       if (this.policy && !this.policyReady) throw new Error('Pi did not prove the session\'s access policy.');
       if (this.input.requested) await this.configure(this.input.requested);
       if (this.closing) throw new Error('Pi RPC closed during startup');
       this.ready = true;
     } catch (error) {
-      this.close();
+      await this.close();
       throw error;
     } finally {
       clearTimeout(deadline);
@@ -267,9 +256,8 @@ class PiRuntime implements Runtime {
 
   options(): RuntimeOptions { return { ...this.observed, busy: this.running || this.observed.busy }; }
 
-  /** The launch's point once it runs: a policy's once its startup proved it; none for a hosted session. */
   access() {
-    if (!this.ready || this.closing || this.hosted || (this.policy && !this.policyReady)) {
+    if (!this.ready || this.closing || (this.policy && !this.policyReady)) {
       return undefined;
     }
     return this.input.access ?? allowAll;
@@ -316,12 +304,7 @@ class PiRuntime implements Runtime {
     if (picks.model && !sameModel(picks.model, this.observed.model)) throw new Error('Pi did not report the selected model');
   }
 
-  private validatePrompt(text: string): void {
-    if (this.hosted && text.trimStart().startsWith('/')) throw new Error('Slash commands are disabled in hosted Pi.');
-  }
-
   async prompt(text: string, images?: readonly ImageAttachment[]): Promise<void> {
-    this.validatePrompt(text);
     if (this.closing) throw new Error('Pi RPC is closed');
     if (this.turn || this.running || this.stop) throw new Error('Pi session is busy');
     const turn: Turn = { accepted: false, cancelRequested: false };
@@ -359,7 +342,6 @@ class PiRuntime implements Runtime {
   }
 
   async deliver(text: string, mode: 'steer' | 'followUp', images?: readonly ImageAttachment[]): Promise<void> {
-    this.validatePrompt(text);
     if (this.closing) throw new Error('Pi RPC is closed');
     if (this.stop) throw new Error('Pi session is stopping');
     // Pi runs no agent turn while it compacts: a steer or follow-up would not be taken in. Nothing is written.
@@ -425,8 +407,9 @@ class PiRuntime implements Runtime {
     await sent;
   }
 
-  close(): void {
+  close(): Promise<void> {
     this.shutdown();
+    return this.closed.promise;
   }
 
   private shutdown(error?: Error) {
@@ -436,8 +419,11 @@ class PiRuntime implements Runtime {
     this.clear(error ?? new Error('Pi RPC closed'));
     // EOF requests disposal and gives Pi time to finish writing its session.
     this.frames.closeInput();
-    this.killTimer = setTimeout(() => this.child.kill('SIGKILL'), 3_000);
-    this.killTimer.unref();
+    this.killTimer = setTimeout(() => {
+      if (this.input.dispatch && this.child.pid) {
+        try { process.kill(-this.child.pid, 'SIGKILL'); } catch { /* already gone */ }
+      } else this.child.kill('SIGKILL');
+    }, 3_000);
   }
 
   /** Ends every command still waiting with `error`, and every open dialog. */
@@ -478,9 +464,7 @@ class PiRuntime implements Runtime {
 
   private receive(event: RecordValue) {
     if (event.type === 'extension_ui_request') {
-      if (this.hosted) {
-        if (this.hostedCall(event)) return;
-      } else if (this.policyProof(event) || piExtensionHandshake(event)) {
+      if (this.policyProof(event) || piExtensionHandshake(event)) {
         // The policy's startup proof, or a Bundle extension announcing itself (checked by pi-extensions.ts); not a
         // message for the page.
         return;
@@ -659,30 +643,6 @@ class PiRuntime implements Runtime {
     return true;
   }
 
-  /**
-   * A hosted-tools session's own requests (HostToolsLaunch): before it is ready, the extension's handshake, which must
-   * carry the launch's nonce and exactly its tools; then each tool call's bridge dialog, answered by the host. True when
-   * the event was one of them (the page never sees these); any other notify of the handshake phase is dropped too.
-   */
-  private hostedCall(event: RecordValue): boolean {
-    const hosted = this.hosted!;
-    if (event.method === 'notify') {
-      if (this.ready || typeof event.message !== 'string') return false;
-      let hello: RecordValue | undefined;
-      try { hello = record(JSON.parse(event.message)); } catch { /* not the handshake */ }
-      const tools = hello?.tools;
-      if (hello?.polyforgeExtension === hosted.id && hello.nonce === hosted.nonce && Array.isArray(tools) &&
-          tools.length === hosted.tools.length && hosted.tools.every(tool => tools.includes(tool))) this.hostedReady = true;
-      return true;
-    }
-    if (event.method !== 'input' || event.title !== hosted.bridge || typeof event.id !== 'string') return false;
-    const id = event.id;
-    const request = typeof event.placeholder === 'string' ? event.placeholder : '';
-    void hosted.call(request).then(value => value, () => JSON.stringify({ ok: false, error: 'The host could not answer the tool call.' }))
-      .then(value => { if (!this.closing) this.sendDialogResponse(id, { value }); });
-    return true;
-  }
-
   private sendDialogResponse(id: string, response: RecordValue): void {
     void this.write({ type: 'extension_ui_response', id, ...response }).catch((error: Error) => this.shutdown(error));
   }
@@ -729,7 +689,7 @@ export function createPiAdapter(select = executable as () => string | undefined,
       const binary = select();
       if (!binary) throw new Error('Pi executable not found.');
       const stateDir = resolve(input.stateDir);
-      if (input.hosted || input.dispatch) {
+      if (input.dispatch) {
         const runtime = new PiRuntime(input, stateDir, binary, undefined, undefined, variables());
         await runtime.initialize(stateDir);
         return runtime;

@@ -44,12 +44,12 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/pfstatus"
 )
 
-// TestW217DirectCancelStaleDaemonHold is the mechanical repro: the exact
+// TestDirectCancelStaleDaemonHold is the mechanical repro: the exact
 // operator sequence of the report, asserted against the goal's
 // contract. It fails today for the reported reason (the stale hold is
 // never released without a daemon restart) and passes once the fix
 // releases it — automatically or through the exercised doors.
-func TestW217DirectCancelStaleDaemonHold(t *testing.T) {
+func TestDirectCancelStaleDaemonHold(t *testing.T) {
 	inst := newV1Install(t)
 	// The fix step holds (one long tool call): the shape the operator
 	// pause lands on (the retention retains the record, the session row

@@ -18,6 +18,62 @@ test('stall resets on work, never on chatter, and closes with the turn', t => {
   assert.equal(events.length, 1);
 });
 
+test('UI chatter loses to silence before a simultaneous stall and timeout', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const events: string[] = [];
+  const watch = watchTurn('pi', { stallWindowMs: 5000, silenceWindowMs: 5000, stepTimeoutMs: 5000 },
+    (kind, cause) => events.push(`${kind}:${cause}`));
+  t.mock.timers.tick(4999);
+  watch.feed('{"type":"extension_ui_request"}');
+  assert.deepEqual(events, []);
+  t.mock.timers.tick(1);
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(events, ['step.ended:harness_silent']);
+});
+
+test('model deltas keep the turn alive, but a heartbeat cannot extend the model deadline', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const causes: unknown[] = [];
+  const watch = watchTurn('claude', { silenceWindowMs: 5000 }, (_, cause) => causes.push(cause));
+  watch.feed('{"type":"system","subtype":"init"}');
+  for (let i = 0; i < 4; i++) {
+    t.mock.timers.tick(4000);
+    watch.feed('{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta"}}}');
+  }
+  t.mock.timers.tick(4999);
+  watch.feed('{"type":"stream_event","event":{"type":"ping"}}');
+  assert.deepEqual(causes, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(causes, ['model_hung']);
+});
+
+test('a live tool gets its full window even when silence is shorter', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const causes: unknown[] = [];
+  const watch = watchTurn('pi', { silenceWindowMs: 1000, toolWindowMs: 30000 }, (_, cause) => causes.push(cause));
+  watch.feed('{"type":"turn_start"}');
+  watch.feed('{"type":"tool_execution_start","toolCallId":"t","toolName":"bash"}');
+  t.mock.timers.tick(29999);
+  watch.feed('{"type":"tool_execution_update","toolCallId":"t","toolName":"bash"}');
+  assert.deepEqual(causes, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(causes, ['tool_hung']);
+});
+
+test('an unacknowledged final turn observes the grace but a provider retry is not final', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const events: string[] = [];
+  const watch = watchTurn('pi', { modelErrorGraceMs: 750 }, (kind, cause) => events.push(`${kind}:${cause}`));
+  const messages = [{ role: 'assistant', stopReason: 'error', errorMessage: '429 Too Many Requests' }];
+  watch.feed(JSON.stringify({ type: 'agent_end', messages, willRetry: true }));
+  t.mock.timers.tick(1000);
+  watch.feed(JSON.stringify({ type: 'agent_end', messages, willRetry: false }));
+  t.mock.timers.tick(749);
+  assert.deepEqual(events, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(events, ['step.ended:model_error']);
+});
+
 test('a model waiting for quota gets one reminder after an hour', t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const events: string[] = [];

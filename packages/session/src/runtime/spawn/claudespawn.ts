@@ -1,47 +1,7 @@
-// claudespawn.ts — Go: internal/polyforge/runtime/claudespawn.go (polyforge#286 dev.29 D1c, TS-SPLIT F22): the
-// step spawner of the Claude Code harness (polyforge#159) and its isolation profile, shared with the task runner
-// (E8): one headless `claude -p` process per dispatch in interactive mode (stream-json in and out), alive across
-// turns, on the operator's ~/.claude (claudeConfigDir), never handed a credential.
-//
-//   <claude_bin> -p --safe-mode --setting-sources user
-//     --settings {"enabledPlugins":{"cc-plugin-agents-md@builtin":false}}
-//     --output-format stream-json --verbose --include-partial-messages
-//     --input-format stream-json
-//     --session-id <uuid> | --resume <uuid>
-//     [--model <claude id>] [--effort <level>]
-//     --tools <ClaudeStepTools> --allowedTools <ClaudeStepTools>
-//     --permission-mode dontAsk --permission-prompts none
-//     --strict-mcp-config --disable-slash-commands
-//
-// A step that declares access (Params.access, polyforge#286 dev.31) changes two values and nothing else: its compiled
-// rules join the `permissions` of the `--settings` JSON, and network open appends WebFetch,WebSearch to the tool list
-// (packages/session/src/access compileStep + applyClaudeStep). dontAsk refuses a denied call outright: nobody answers.
-//
-// The header of the Go file records what each flag and switch closes (measured on Claude Code 2.1.319–2.1.322).
-//
-// Not ported: ClaudeTokenMode (TS-SPLIT §9.1 E-5, summarize only), ClaudeBackgroundTools (E-8, a test-only list —
-// the TS test carries its own), claudeUserMessage and claudeLifecycleCompleted (HX2 frame/claude.ts).
-
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { applyClaudeStep, compileStep } from '../../access/index.ts';
-import { claudeStepEnv } from '../../adapters/claude-auth-env.ts';
-import { ClaudeStreamInputArgs, ClaudeStreamOutputArgs, attachClaude } from '../../frame/index.ts';
-import * as gostd from '@polyforge/pf-core/gostd';
-import { PfError, WrappedError } from '@polyforge/kernel';
-import * as harness from '../../harness/index.ts';
-import type { Params, Spawner } from '../../spawn/index.ts';
+import { PfError } from '@polyforge/kernel';
 import { fillDefaults } from '../../supervise/index.ts';
-import { EnvStepToken } from '../../../../identity/src/index.ts';
-import { fill, liveClaudeBin } from '../../../../pf-engine/src/runtime/core/index.ts';
-import { stepEnv, stepEnvAdditions, stepToolWindowMs } from '../proc/index.ts';
-import type { Config } from '../../../../pf-engine/src/runtime/state/index.ts';
-import {
-  PiSpawner, deriveStep, frameOptions, stepEnvParams, type HarnessCmd, type SpawnerOptions, type StepProc,
-} from './spawn.ts';
-import { EnvNodeCompileCache, claudeConfigDir, nodeCompileCacheDir } from './stepagentdir.ts';
-import { toolWindowEnv } from './toolwindow.ts';
-
 /**
  * Go: ClaudeStepTools — the step's whole tool surface, pre-approved; nothing else exists. Agent is the
  * fresh-context sub-agent (foreground only); WebFetch/WebSearch stay out (pi parity).
@@ -94,7 +54,7 @@ export async function readClaudeSettingsEnv(ccDir: string): Promise<Record<strin
     raw = await readFile(path, 'utf8');
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw new PfError('', `the claude settings.json is unreadable (${gostd.pathErrorText('open', path, err)})`);
+    throw new PfError('', `the claude settings.json is unreadable (${path}: ${(err as NodeJS.ErrnoException).code})`);
   }
   let doc: unknown;
   try {
@@ -169,137 +129,11 @@ export function claudeBashTimeoutEnv(
   const s = settings ?? {};
   const out: Record<string, string> = {};
   if (Object.hasOwn(s, envBashMaxTimeout)) {
-    const n = gostd.parseInt64(gostd.trimSpace(s[envBashMaxTimeout]!));
-    if (n !== null && n > 0n) defTimeout = Math.min(defTimeout, Number(n));
+    const raw = s[envBashMaxTimeout]!.trim();
+    if (/^\+?\d+$/.test(raw) && Number(raw) > 0) defTimeout = Math.min(defTimeout, Number(raw));
   } else {
     out[envBashMaxTimeout] = String(Math.trunc(maxTimeout));
   }
   if (!Object.hasOwn(s, envBashDefaultTimeout)) out[envBashDefaultTimeout] = String(Math.trunc(defTimeout));
   return out;
-}
-
-/** Go: claudeInitMessageID — the id of a dispatch's initial prompt message: `pf-init-<spawnN>`. */
-export function claudeInitMessageID(spawnN: number): string {
-  return 'pf-init-' + String(spawnN);
-}
-
-/** Go: claudeSpawner — derives Claude Code step processes; reads the shared Config at spawn time. */
-export class ClaudeSpawner implements Spawner {
-  readonly cfg: Config;
-  readonly opts: SpawnerOptions;
-
-  constructor(cfg: Config, opts: SpawnerOptions) {
-    this.cfg = cfg;
-    this.opts = opts;
-  }
-
-  /** Go: bin — the live claude binary (runtime/core liveClaudeBin), else "claude" (the --claude-bin injection point). */
-  bin(): string {
-    return liveClaudeBin(this.cfg) || 'claude';
-  }
-
-  /**
-   * Go: buildCmd — the argv above (the step's access compiled into its `--settings` and tools); env = stepEnv over
-   * the station's process.env with every inherited CLAUDECODE, CLAUDE_CODE_*, CLAUDE_CONFIG_DIR, ANTHROPIC_* and
-   * BASH_*_TIMEOUT_MS dropped, and the additions PF_WI_ID, PF_DAEMON_ID, claudeStepEnv, PF_DAEMON_SOCKET, the Bash
-   * timeouts, PF_TOOL_WINDOW_MS, the step env additions, NODE_COMPILE_CACHE (cfg.dataDir set) and PF_STEP_TOKEN =
-   * dispatchSecret. Rejects an invalid session id, an unreadable settings.json and an access the capsule path cannot
-   * carry.
-   */
-  async buildCmd(p: Params, dispatchSecret: string): Promise<HarnessCmd> {
-    const cfg = this.cfg;
-    const session = p.harnessSession ?? '';
-    if (!harness.validSessionID(session)) {
-      throw new PfError('', `runtime: claude spawn without a valid session id (${gostd.goQuote(session)})`);
-    }
-    let settings: Record<string, string> | null;
-    try {
-      settings = await readClaudeSettingsEnv(claudeConfigDir());
-    } catch (err) {
-      throw new WrappedError('runtime: claude spawn refused: ', err);
-    }
-    // the step's access: rules into the flag-level settings, web tools onto the surface (undeclared: both unchanged)
-    const surface = applyClaudeStep({ settings: claudeIsolationSettings, tools: ClaudeStepTools },
-      compileStep(p.access, 'claude', { capsuleDir: p.capsuleDir ?? '' }));
-    const bin = this.bin();
-    const args = ['-p', ...claudeIsolationArgs(surface.settings), ...ClaudeStreamOutputArgs, ...ClaudeStreamInputArgs];
-    if (p.resume) args.push('--resume', session);
-    else args.push('--session-id', session);
-    if (p.model) args.push('--model', p.model);
-    // polyforge#176: the candidate's effort rides --effort
-    if (p.effort) args.push(...(harness.effortArgs({ harness: harness.Claude, model: '', effort: p.effort }) ?? []));
-    args.push(...claudeToolArgs(surface.tools));
-    const additions: Record<string, string> = { PF_WI_ID: p.workItemID ?? '', PF_DAEMON_ID: cfg.machineID ?? '', ...claudeStepEnv() };
-    if (cfg.daemonSocket) additions.PF_DAEMON_SOCKET = cfg.daemonSocket;
-    // the Bash tool's timeouts follow the supervision tool window — the step's own when its lane declares one, then
-    // default = max — unless the settings.json env block carries the key
-    const window = stepToolWindowMs(cfg, stepEnvParams(p));
-    Object.assign(additions, claudeBashTimeoutEnv(settings, window, (p.toolWindowMs ?? 0) > 0));
-    // the harness-neutral tool window binding every step carries
-    Object.assign(additions, toolWindowEnv(window));
-    // the environment the station hands the runtime (~/.local/bin first on its PATH), else this process's
-    const inherited = cfg.baseEnv?.() ?? process.env;
-    Object.assign(additions, await stepEnvAdditions(cfg, stepEnvParams(p), bin, inherited.PATH));
-    if (cfg.dataDir) additions[EnvNodeCompileCache] = nodeCompileCacheDir(cfg.dataDir);
-    additions[EnvStepToken] = dispatchSecret;
-    // Zero credential injection (polyforge#171): the operator's ~/.claude (its settings.json env block or its OAuth
-    // login) is the credential. No inherited Claude Code marker or switch, CLAUDE_CONFIG_DIR (the step runs on
-    // $HOME/.claude, polyforge#292), ANTHROPIC_* or Bash timeout reaches the step — only the adapter's own; the
-    // station's allow-list (stepEnv) already keeps them out, this is Go's claude rule kept at its one home.
-    const base: Record<string, string | undefined> = {};
-    for (const [name, value] of Object.entries(inherited)) if (!claudeInheritedDropped(name)) base[name] = value;
-    return {
-      bin,
-      args,
-      cwd: p.capsuleDir ?? '',
-      env: stepEnv({ base, additions, secrets: cfg.envSecrets ?? [] }),
-    };
-  }
-
-  /** Go: Spawn — the token, the detached start with the journal, then the prompt as user message `pf-init-<spawnN>`. */
-  async spawn(signal: AbortSignal, p: Params): Promise<StepProc> {
-    void signal;
-    const prompt = p.initialPrompt ?? '';
-    if (prompt === '') throw new PfError('', 'runtime: spawn without an initial prompt');
-    return deriveStep(this.opts, p, (dispatchSecret) => this.buildCmd(p, dispatchSecret),
-      (child) => attachClaude(child, (_record, line) => p.onRecord?.(line), frameOptions(p)),
-      (frames) => frames.send(claudeInitMessageID(p.spawnN ?? 0), prompt));
-  }
-}
-
-/** The inherited names a claude step never gets (Go claudeSpawner.buildCmd's filter). */
-function claudeInheritedDropped(name: string): boolean {
-  return name === envBashDefaultTimeout || name === envBashMaxTimeout || name === 'CLAUDECODE' ||
-    name.startsWith('CLAUDE_CODE_') || name === 'CLAUDE_CONFIG_DIR' || name.startsWith('ANTHROPIC_');
-}
-
-/** Go: harnessSpawner — dispatches each derivation to its step harness's spawner (pi or claude). */
-export class HarnessSpawner implements Spawner {
-  readonly pi: PiSpawner;
-  readonly claude: ClaudeSpawner;
-
-  constructor(cfg: Config, opts: SpawnerOptions) {
-    this.pi = new PiSpawner(cfg, opts);
-    this.claude = new ClaudeSpawner(cfg, opts);
-  }
-
-  /** Go: Spawn — rejects an unknown harness ("runtime: unknown step harness %q"). */
-  async spawn(signal: AbortSignal, p: Params): Promise<StepProc> {
-    switch (harness.of(p.harness)) {
-      case harness.Pi:
-        return this.pi.spawn(signal, p);
-      case harness.Claude:
-        return this.claude.spawn(signal, p);
-    }
-    throw new PfError('', `runtime: unknown step harness ${gostd.goQuote(p.harness ?? '')}`);
-  }
-}
-
-/**
- * Go: DefaultSpawner (runtime.go:499) — the production step spawner (the F22 factory): fills cfg's documented
- * defaults in place (runtime/core fill), then a HarnessSpawner over it. E6 binds one per Cell runtime.
- */
-export function defaultSpawner(cfg: Config, opts: SpawnerOptions): HarnessSpawner {
-  fill(cfg);
-  return new HarnessSpawner(cfg, opts);
 }

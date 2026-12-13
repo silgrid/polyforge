@@ -7,9 +7,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { commitTrailer } from '../../src/runtime/proc/index.ts';
-import { PiSpawner } from '../../src/runtime/spawn/index.ts';
-import type { Params } from '../../src/spawn/index.ts';
-import { tempDir, tokenOpts } from './helpers.ts';
+import { launchEnvironment } from '../../src/driver.ts';
+import { stepEnvAdditions } from '../../src/runtime/proc/index.ts';
+import { tempDir } from './helpers.ts';
 
 const T = { timeout: 30_000 };
 
@@ -20,11 +20,9 @@ test('commitTrailer: the model without its provider, the harness, the fixed addr
 });
 
 test('pi step: PF_COMMIT_TRAILER names the dispatched candidate; a derivation that is no named step carries none', T, async () => {
-  const sp = new PiSpawner({ piBin: '/nonexistent-pi' }, tokenOpts());
-  const p: Params = { workItemID: 'wi_c', capsuleDir: '/data/caps/wi_c', stepID: 'build', spawnN: 2, model: 'prov-x/glm-5.3' };
-  const cmd = await sp.buildCmd(p, 'pfst_x');
+  const cmd = { env: await stepEnvAdditions({}, { stepID: 'build', spawnN: 2, model: 'prov-x/glm-5.3' }, '') };
   assert.equal(cmd.env['PF_COMMIT_TRAILER'], 'Co-Authored-By: glm-5.3 via pi <noreply@polyforge.invalid>');
-  const bare = await sp.buildCmd({ workItemID: 'wi_c', capsuleDir: '/data/caps/wi_c' }, 'pfst_x');
+  const bare = { env: await stepEnvAdditions({}, {}, '') };
   assert.equal('PF_COMMIT_TRAILER' in bare.env, false);
 });
 
@@ -47,8 +45,7 @@ test('a step commit takes the identity the HOME config gives for the remote, not
     GIT_AUTHOR_NAME: 'polyforge-daemon', GIT_AUTHOR_EMAIL: 'polyforge-daemon@localhost',
     GIT_COMMITTER_NAME: 'polyforge-daemon', GIT_COMMITTER_EMAIL: 'polyforge-daemon@localhost',
   };
-  const sp = new PiSpawner({ piBin: '/nonexistent-pi', baseEnv: () => base }, tokenOpts());
-  const cmd = await sp.buildCmd({ workItemID: 'wi_c', capsuleDir: repo, stepID: 'build', spawnN: 1, model: 'p/glm-5.3' }, 'pfst_x');
+  const cmd = { env: launchEnvironment('pi', { kind: 'step', env: { PF_COMMIT_TRAILER: commitTrailer('p/glm-5.3', 'pi') } }, base) };
   const env = { ...cmd.env, GIT_CONFIG_NOSYSTEM: '1' };
   await writeFile(join(repo, 'a.txt'), 'a\n');
   git(env, 'add', 'a.txt');

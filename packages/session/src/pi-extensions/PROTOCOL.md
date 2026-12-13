@@ -480,7 +480,7 @@ isolation: worktree                 # 可选；Claude Code 在 git worktree 里�
 
 - `PF_PI_POLICY`：`compilePiSession(access, {cwd, readOnlyTools}).policy`（`PiPolicyConfig`）的 JSON；
   `PF_PI_POLICY_NONCE`：本次启动的随机串。两者都不是凭据；扩展不开路由、套接字或文件，step agent 碰不到它们
-  （工作项步骤的 Pi 不加载本扩展，步骤的授权走 `PF_STEP_ACCESS` 与 guard）。
+  （工作项步骤由同一扩展读取 `PF_STEP_ACCESS`）。
 - 解析是整份校验（`policy.ts` 的 `parsePolicy`）：缺键、多键、版本不是 1、取值越界、`writeRoots` 与 `files` 对不上、
   `unknownTools` 不是 `deny`，都在加载时抛错。**加载失败 Pi 直接退出**，会话起不来；主机不得退回「不带扩展启动」。
 - 扩展只用 Pi 1.4.0 与 1.7.0 都声明的 API：`on('tool_call' | 'session_start')`、`getActiveTools()`；上下文的 `cwd`、
@@ -546,14 +546,7 @@ isolation: worktree                 # 可选；Claude Code 在 git worktree 里�
 
 ### 12.6 命令匹配与 Claude 规则的差异
 
-分段器与匹配器各只有一份，扩展用的是两份**提交入库的逐字节副本**（`test/policy-copies.test.ts` 守着）：
-
-| 副本 | 源文件 |
-|---|---|
-| `policy/guard-rules.ts` | `packages/session/stepagentassets/extensions/guard/rules.ts`（`parseCommandSegments`） |
-| `policy/match.ts` | `packages/session/src/access/match.ts`（`matchWith`） |
-
-源文件一改，这条测试就红，`cp <源> <副本>` 刷新。规则：命令按 `&& || ; | &` 与换行切段，去掉 `cd` 段、前缀赋值与
+分段器与匹配器各只有一份，站点直接引用 `policy/guard-rules.ts` 和 `policy/match.ts`。命令按 `&& || ; | &` 与换行切段，去掉 `cd` 段、前缀赋值与
 `command/builtin/exec/env/nice/sudo/timeout/nohup` 包装，每段的词以一个空格连起来，整段对每条 glob 匹配（`*` 是唯一通配符）。
 Claude 会话同一组 glob 编译成 `Bash(<glob>)`，由 Claude 自己匹配。两侧用同一份命令 fixture
 （`packages/session/test/fixtures/access-commands.json`）对拍；已知或未核实的差异：

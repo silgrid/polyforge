@@ -45,7 +45,7 @@ func runSummariesOf(t *testing.T, inst *v1Install, wi string) []runSummaryRow {
 	return out
 }
 
-func TestPF357RunSummaryKill9BeforeTheDoneEnd(t *testing.T) {
+func TestRunSummaryKill9BeforeTheDoneEnd(t *testing.T) {
 	inst := newV1Install(t)
 	d := armed(runNotesDaemon(t, inst), "seal.summary-written")
 	d.start()

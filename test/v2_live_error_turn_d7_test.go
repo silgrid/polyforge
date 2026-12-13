@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-func TestV2LiveErrorTurnGoesThroughD7(t *testing.T) {
+func TestLiveErrorTurnGoesThroughCandidateRotation(t *testing.T) {
 	// pi auto-retries a throttle twice before the final error turn
 	const errMsg = `429 {"type":"error","error":{"type":"rate_limit_error","message":"rate limit exceeded"}}`
 	inst := newV1Install(t)

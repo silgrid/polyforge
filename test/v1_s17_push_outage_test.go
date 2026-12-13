@@ -18,7 +18,7 @@ import (
 // reach the server-side bare repo) and a fresh published event lands. (The
 // backoff cap's degradation event is pinned in v1_s18 with a shrunk
 // ladder.)
-func TestV1S17PushOutageKeepsDriverAndCatchesUp(t *testing.T) {
+func TestPushOutageKeepsDriverAndCatchesUp(t *testing.T) {
 	inst := newV1Install(t)
 	// outageRounds: the outage needs >= 5 push_failed below; each released
 	// round writes several Versions (fix's result, review's start and its
