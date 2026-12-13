@@ -7,10 +7,9 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { sse } from '@polyforge/contract';
-import type { Adapter } from '@polyforge/session/service';
+import { journalBytes, journalEvents, type Adapter } from '@polyforge/session/service';
 import { readConfig } from '../../../packages/settings/index.ts';
 import { heartbeatMs, maxStreamWatches } from '../src/event-stream.ts';
-import { journalBytes, journalEvents } from '../../../packages/session/src/host.ts';
 import { createStation } from '../src/station.ts';
 import { createBus } from '@polyforge/events';
 

@@ -17,12 +17,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { gunzipSync } from 'node:zlib';
 import { agentEvent, sse, TurnRefused, WriteRefused } from '@polyforge/contract';
 import { PiWeb } from '../../desktop/src/shared/pi-web.ts';
-import type { Access, Adapter, RuntimeInput } from '@polyforge/session/service';
-import { allowAll, presets, sameAccess } from '../../../packages/session/src/access/index.ts';
-import { DeliveryRefused } from '../../../packages/session/src/adapters/types.ts';
+import {
+  allowAll, presets, sameAccess, DeliveryRefused, SessionStore, type Access, type Adapter, type RuntimeInput,
+} from '@polyforge/session/service';
 import { readConfig } from '../../../packages/settings/index.ts';
 import { createStation } from '../src/station.ts';
-import { SessionStore } from '../../../packages/session/src/store.ts';
 import { maxUploadBytes } from '../../../packages/files/src/index.ts';
 import { versionJSON } from '../../pf/src/kernel/index.ts';
 import { settingsStation } from './settings/settings-station.ts';

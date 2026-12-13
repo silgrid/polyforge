@@ -100,14 +100,9 @@ deep	apps/station/src/workflows.ts	packages/pf-core/src/workflow/index.ts
 deep	apps/station/src/workflows.ts	packages/session/src/adapters/types.ts
 deep	apps/station/test/engine/live.test.ts	packages/pf-station/src/watch/index.ts
 deep	apps/station/test/engine/live.test.ts	packages/session/src/observe/index.ts
-deep	apps/station/test/event-stream.test.ts	packages/session/src/host.ts
-deep	apps/station/test/fixtures/workspace-shell.ts	packages/session/src/store.ts
 deep	apps/station/test/guard/registry-unreachable.test.ts	packages/pf-engine/src/stepcall/index.ts
 deep	apps/station/test/routes/body.test.ts	packages/execution/test/analysis/fixtures.ts
 deep	apps/station/test/routes/body.test.ts	packages/pf-station/src/engine/status.ts
-deep	apps/station/test/station.test.ts	packages/session/src/access/index.ts
-deep	apps/station/test/station.test.ts	packages/session/src/adapters/types.ts
-deep	apps/station/test/station.test.ts	packages/session/src/store.ts
 deep	apps/station/test/workflows.test.ts	packages/pf-core/src/workflow/index.ts
 deep	apps/station/test/workflows.test.ts	packages/session/src/access/index.ts
 deep	apps/station/test/workflows.test.ts	packages/session/src/adapters/types.ts
