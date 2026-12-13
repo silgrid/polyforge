@@ -23,7 +23,7 @@ import { PfError, asPfError } from '@polyforge/kernel';
 import { planReviewMarker, replaceAnalysisSection, replacePlanReviewSection, sectionEndingLine } from '../index.ts';
 import { analysisUnconfirmed, autoAnalysisMarker, hasAnalysis } from '../../../contract/index.ts';
 import { ModePlanReview } from './prep.ts';
-import { StateRunning, type Task } from '../../../session/src/task/index.ts';
+import { StateRunning, type TaskRecord as Task } from '@polyforge/session/service';
 import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, type RouteRequest } from '@polyforge/contract/host';
 import { answerState, contentOf } from './analysis_queue.ts';

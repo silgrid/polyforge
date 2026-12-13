@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { ReportsDirName, StuckError } from '../../../session/src/task/index.ts';
+import { ReportsDirName, StuckError } from '@polyforge/session/service';
 import { T, World, waitFor } from './fixtures.ts';
 
 test('red-green: one enqueue spawns exactly one analysis task, and its completion lands in task-reports', T, async () => {
