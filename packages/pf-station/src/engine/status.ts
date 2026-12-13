@@ -1,5 +1,7 @@
 // The status read is available to agents; the Host's write routes are not.
 
+import { socket } from '@polyforge/contract';
+import { bindSocket } from '@polyforge/contract/host';
 import { contractRange, version } from '../../../../apps/pf/src/kernel/index.ts';
 import { formatDuration } from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, cli, go, marshal, type GoType } from '../../../contract/index.ts';
@@ -11,7 +13,7 @@ import { faceStatus, reloadStatusSnapshot, type HubRegistry } from '@polyforge/h
 import { decodeBody } from '../jobs/body.ts';
 import { ClaimPaused } from '../../../workitem/index.ts';
 import { ErrShuttingDown } from '../../../execution/src/resources/index.ts';
-import { answerError, answerErrorOf, answerJSON, type Route, type RouteHandler } from '../../../../apps/station/src/routes/index.ts';
+import { answerError, answerErrorOf, answerJSON, type Route, type RouteHandler } from '@polyforge/contract/host';
 import { commandPathNow, stepPathNow } from '../../../execution/src/step/index.ts';
 import type { HubEngine } from '@polyforge/hub/host';
 import type { HarnessCell } from '../../../../apps/station/src/engine/host.ts';
@@ -268,8 +270,8 @@ function hostPauseRoute(paused: boolean): (h: HostView) => RouteHandler {
 
 /** The engine's own rows, all at the Host layer. */
 export const ENGINE_ROUTES: readonly Route<HostView>[] = Object.freeze([
-  { scope: 'host', method: 'GET', path: '/status', handler: statusRoute },
-  { scope: 'host', method: 'POST', path: '/ops/config', handler: opsConfigRoute },
-  { scope: 'host', method: 'POST', path: '/ops/pause', userOnly: true, handler: hostPauseRoute(true) },
-  { scope: 'host', method: 'POST', path: '/ops/resume', userOnly: true, handler: hostPauseRoute(false) },
+  bindSocket<HostView>(socket.getStatus, 'host', statusRoute),
+  bindSocket<HostView>(socket.postOpsConfig, 'host', opsConfigRoute),
+  bindSocket<HostView>(socket.postOpsPause, 'host', hostPauseRoute(true)),
+  bindSocket<HostView>(socket.postOpsResume, 'host', hostPauseRoute(false)),
 ]);

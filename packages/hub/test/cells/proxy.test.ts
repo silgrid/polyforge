@@ -12,7 +12,7 @@ import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { decode, go } from '../../../contract/index.ts';
 import { laneDirs, userLanesRoot } from '@polyforge/pf-core/workflow';
 import { newProxyClient } from '../../../../apps/pf/src/transport/index.ts';
-import { Router } from '../../../../apps/station/src/routes/index.ts';
+import { Router } from '@polyforge/identity';
 import { exclusiveCreate, laneExclusive, registerHubs } from '../../src/cells/index.ts';
 import { Plan, configOf, realHub, tempDir, testHubContext, testHost, writeLane } from './harness.ts';
 import { cellsHost, deadHubURL, recordingHub, sessionStamp, stationSocket, udsCall } from './helpers-b.ts';

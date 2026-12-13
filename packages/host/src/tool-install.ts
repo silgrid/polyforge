@@ -4,8 +4,8 @@ import type { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
-import { stripVTControlCharacters } from 'node:util';
-import { errorText, parseProcStat } from '@polyforge/kernel';
+import { errorText, parseProcStat, redactedTail, urlCredentials, type Mask } from '@polyforge/kernel';
+export { redactedTail, urlCredentials, type Mask };
 
 // What the host's on-demand tool installs and long checks share (gh in github.ts, Pi and Claude Code in harnesses.ts,
 // pf doctor in host-health.ts): a failure with its page sentence
@@ -36,23 +36,6 @@ export const seconds = (ms: number) => ms >= 60_000 && ms % 60_000 === 0 ? `${ms
 export function linuxArch(platform: string, arch: string): string | undefined {
   if (platform !== 'linux') return;
   return arch === 'x64' ? 'amd64' : arch === 'arm64' ? 'arm64' : undefined;
-}
-
-/** A pattern to mask and its replacement. */
-export type Mask = readonly [RegExp, string];
-/** A URL's credentials (`//user:secret@`). */
-export const urlCredentials: Mask = [/(\/\/)[^/\s:@]+:[^/\s@]+@/g, '$1***@'];
-
-/**
- * A tool's output for a failure's detail: ANSI escapes gone (unless `ansi: false`), each path shortened to its label,
- * `masks` applied in order, its last 40 non-empty lines, at most 8000 characters.
- */
-export function redactedTail(text: string, masks: readonly Mask[], paths: readonly (readonly [string | undefined, string])[] = [],
-  { ansi = true } = {}): string {
-  let out = ansi ? stripVTControlCharacters(text) : text;
-  for (const [path, label] of paths) if (path && path.length > 1) out = out.replaceAll(path, label);
-  for (const [pattern, replacement] of masks) out = out.replace(pattern, replacement);
-  return out.split('\n').map(line => line.trimEnd()).filter(Boolean).slice(-40).join('\n').slice(-8000);
 }
 
 /** Where a download comes from, as its failures name it. */

@@ -28,7 +28,7 @@ import { analysisUnconfirmed } from '../../../contract/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { terminal } from '../../../session/src/task/index.ts';
 import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
-import { answerError, answerErrorOf, type RouteRequest } from '../../../../apps/station/src/routes/index.ts';
+import { answerError, answerErrorOf, type RouteRequest } from '@polyforge/contract/host';
 import { answerState, contentOf } from './analysis_queue.ts';
 import { decodeBody } from '../../../pf-station/src/jobs/body.ts';
 import type { AnalysisFace } from './face.ts';

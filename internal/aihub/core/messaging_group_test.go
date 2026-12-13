@@ -87,6 +87,42 @@ func TestGroupCreateRefusalsWriteNothing(t *testing.T) {
 	}
 }
 
+func TestAgentGroupRequiresTheProjectsOnlyHuman(t *testing.T) {
+	env := newEnv(t)
+	users := groupUsers(t, env, "solo", "other")
+	project, err := env.Admin.CreateProject(CreateProjectRequest{Name: "solo"}, users[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	machine, err := env.Admin.CreateUser("host", "host@example.com", "writer", "machine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Admin.AddMember(project.ID, machine.ID, "writer"); err != nil {
+		t.Fatal(err)
+	}
+	refuse := func(caller, name string) {
+		t.Helper()
+		if _, err := env.Admin.CreateGroup(caller, api.CreateGroup{Name: name}); !IsCode(err, api.ErrCoreBadInput) {
+			t.Fatalf("%s: got %v, want CORE-400", name, err)
+		}
+	}
+	refuse(users[0], "agents:missing")
+	refuse(users[1], "agents:solo")
+	refuse(users[0], "agents:")
+	group, err := env.Admin.CreateGroup(users[0], api.CreateGroup{Name: "agents:solo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(group.Members) != 1 || group.Members[0] != users[0] {
+		t.Fatalf("wrong members: %v", group.Members)
+	}
+	if err := env.Admin.AddMember(project.ID, users[1], "writer"); err != nil {
+		t.Fatal(err)
+	}
+	refuse(users[0], "agents:solo")
+}
+
 func TestGroupMembershipGatesEveryWrite(t *testing.T) {
 	env := newEnv(t)
 	u := groupUsers(t, env, "gm-alice", "gm-bob", "gm-carol", "gm-dave")
