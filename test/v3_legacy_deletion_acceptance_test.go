@@ -130,6 +130,12 @@ func v3StartDaemon(t *testing.T, inst *v1Install, sock, dataDir, workspace, mach
 		"--config", mappingConfigPath(t, d.workspace, []string{v1Project}),
 	}
 	cmd := underTest.command(inst.pfPath, args)
+	// The release entry's env argv overrides cmd.Env; sessions need the mapped workspace.
+	for i, arg := range cmd.Args {
+		if strings.HasPrefix(arg, "PF_STATION_WORKSPACE=") {
+			cmd.Args[i] = "PF_STATION_WORKSPACE=" + workspace
+		}
+	}
 	cmd.Dir = dataDir
 	cmd.Env = append(os.Environ(),
 		"PF_STATION_PI="+inst.fakepiPath,
