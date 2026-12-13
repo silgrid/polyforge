@@ -20,7 +20,7 @@ import (
 func TestBlockedResumeKeepsUncommittedTaskWork(t *testing.T) {
 	inst, remote := newV1InstallTaskRepo(t)
 	const authored = "package demo // authored by the fix step, never committed\n"
-	wi := inst.newWI(t, "wip: uncommitted task work survives blocked -> resume", crashReviewPlan(authored), nil)
+	wi := crashReviewWI(t, inst, "wip: uncommitted task work survives blocked -> resume", authored)
 	t.Cleanup(func() { killOrphans(wi) })
 
 	d := newSessionDaemon(t, inst)
@@ -36,12 +36,15 @@ func TestBlockedResumeKeepsUncommittedTaskWork(t *testing.T) {
 		t.Fatalf("setup: the dead session's task repo is not dirty: %q", st)
 	}
 	checkRecoveryRefs(t, inst, wi, codeHead)
+	round := recoveryRunAt(capA).Round
 	reclaimReview(t, d, wi, capA)
 	repoB := filepath.Join(capA, "repos", "demo-src")
-	waitUntil(t, 90*time.Second, "the re-claimed capsule never restored the task repo's uncommitted work", func() bool {
+	deadline := time.Now().Add(90 * time.Second)
+	waitUntil(t, time.Until(deadline), "the re-claimed capsule never restored the task repo's uncommitted work", func() bool {
 		b, err := os.ReadFile(filepath.Join(repoB, "e2e_wip_test.go"))
 		return err == nil && string(b) == authored
 	})
+	waitReclaimedReview(t, capA, round, time.Until(deadline))
 	if head := strings.TrimSpace(gitRun(t, repoB, "rev-parse", "HEAD")); head != codeHead {
 		t.Fatalf("re-claimed HEAD = %s, want the code head %s", head, codeHead)
 	}
