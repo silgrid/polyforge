@@ -36,7 +36,7 @@ export function idempotencyKey(wi: string, step: string, attempt: number): strin
   return `pf-step-memory:${wi}:${step}:${attempt}`;
 }
 
-// secretValueRes match credential VALUES, never key names (`the key lives in cli.toml`, `api_key=${PF_API_KEY}`
+// secretValueRes match credential VALUES, never key names (`the key lives in config.toml`, `api_key=${PF_API_KEY}`
 // pass).
 const secretValueRes: readonly RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,

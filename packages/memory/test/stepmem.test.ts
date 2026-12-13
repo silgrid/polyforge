@@ -6,7 +6,7 @@ test('TestSecretValueDefect', { timeout: 5_000 }, () => {
   for (const ok of [
     'TestShutdownLateBoundRecoveryStaysRecovering failed under load',
     'see internal/polyforge/daemon/TestStepRoutesResolveTheSpawnedStepAndRefusesForgedWorkItems',
-    'the key lives in ~/.config/polyforge/cli.toml (api_key=${PF_API_KEY})',
+    'the key lives in ~/.config/polyforge/config.toml (api_key=${PF_API_KEY})',
     'commit 4493407e2f0c9a1b5d6e7f8a9b0c1d2e3f4a5b6c and uuid 3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
     'secret: os.Getenv("PF_API_KEY")',
     'very_long_snake_case_identifier_that_is_still_not_a_secret_value',

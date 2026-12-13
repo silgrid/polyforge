@@ -3,14 +3,14 @@ import { ERROR_CODES } from '@polyforge/contract/host';
 import type { Run } from '../guard/index.ts';
 import { frozenLane } from './snapshot.ts';
 import { HubVerbs } from '../step/ops.ts';
-import type { ToolOptions, ToolPrincipal } from './index.ts';
+import type { ProjectSettings, ToolOptions, ToolPrincipal } from './index.ts';
 
 type Scope = { wi: string; project: string; step: string; round: number; session: string };
 type Args = Record<string, unknown>;
 type Service = (scope: Scope, verb: string, args: Args, signal?: AbortSignal) => Promise<unknown>;
 export type StepServices = Partial<Record<'unknown' | 'memory' | 'hub' | 'note' | 'followup' | 'env', Service>> & {
   flush?(run: Run): Promise<void>;
-  prepare?(wi: string, branch?: string): Promise<{ slug: string; memory: string }>;
+  prepare?(wi: string, branch?: string, policy?: ProjectSettings['memory_policy']): Promise<{ slug: string; memory: string }>;
 };
 
 function forbidden(reason: string): never {
