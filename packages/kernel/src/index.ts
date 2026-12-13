@@ -8,7 +8,7 @@ export * from './toml.ts';
 export * from './wait/index.ts';
 export * from './writelock.ts';
 export * from './yaml/index.ts';
-export { durationNanos } from './yaml/scalar.ts';
+export { durationNanos } from './duration.ts';
 export { mapTag, seqTag, strTag } from './yaml/resolve.ts';
 export {
   at as yamlAt, is_alpha, is_blank, is_blankz, is_bom, is_break, is_space, width,

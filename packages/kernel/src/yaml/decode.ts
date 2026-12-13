@@ -11,7 +11,8 @@
 // them with an explicit stack, so depth costs heap, not native stack. Read
 // `x = yield this.f(a)` as Go's `x = p.f(a)`.
 
-import { durationNanos, displayFloat } from './scalar.ts';
+import { durationNanos } from '../duration.ts';
+import { displayFloat } from './scalar.ts';
 import { failf, goPanic, idx } from './errors.ts';
 import { byteText, diagnosticString } from '../text.ts';
 import { GoTime } from './gotime.ts';
