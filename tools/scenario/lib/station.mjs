@@ -1,4 +1,4 @@
-import { fork } from 'node:child_process';
+import { fork, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { configFile } from '@polyforge/settings';
@@ -60,7 +60,14 @@ export async function supervise(worker, env, input, interrupt = [], stop) {
     child.send({ ...input, path: undefined, events: undefined, point, restarting: events.some(e => e.signal === 'SIGKILL') });
     const [code, signal] = await closed.finally(() => stop?.removeEventListener('abort', terminate));
     stop?.throwIfAborted();
-    writeFileSync(join(path, 'observations.json'), JSON.stringify({ tickets, responses, code, signal }, null, 2));
+    const summary = { phase: point ?? 'completion', complete: !!complete, responses, code, signal };
+    if (point === 'merge' && !reached && input.repo) {
+      // The restart fixture starts with no merges. Git can land before the barrier reports back.
+      const count = spawnSync('git', ['rev-list', '--count', '--first-parent', '--merges', 'main'],
+        { cwd: input.repo, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      if (count.status === 0) summary.merged = Number(count.stdout) > 0;
+    }
+    writeFileSync(join(path, 'observations.json'), JSON.stringify(summary, null, 2));
     if (error) throw Error(error);
     if (point && reached && signal === 'SIGKILL') events.push({ point, seq: reached, signal });
     else if (point || code !== 0 || !complete) throw Error(`Station stopped before ${point ?? 'completion'} (${signal ?? code})`);

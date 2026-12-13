@@ -17,9 +17,16 @@ export function observe(services, input, send, replyOwner) {
   const box = mailbox.for({ kind: 'user' }, scope);
   const address = butlerAddress(scope);
   const questions = new Map();
-  const subscriptions = [topics.mailbox('owner'), ...[...byId.keys()].map(id => topics.run(scope.hub, id))];
+  const subscriptions = [topics.mailbox('owner'), topics.butler(scope.hub, scope.project),
+    ...[...byId.keys()].map(id => topics.run(scope.hub, id))];
   bus.subscribe(subscriptions, { epoch: bus.epoch, seq: 0 }, ({ kind, data }) => {
-    if (kind === 'run.opened') event(kind, data.wi, { seq: data.seq });
+    if (kind === 'butler.wake') return send({ event: { kind } });
+    if (byId.has(data?.wi) && Number.isInteger(data.seq)) {
+      const { wi, seq } = data;
+      if (kind === 'run.decided') event(kind, wi, { seq, status: data.status });
+      else if (kind === 'tool.started' || kind === 'tool.done') event(kind, wi, { seq, merge: data.step === 'merge' });
+      else if (kind.startsWith('step.') || kind.startsWith('run.')) event(kind, wi, { seq });
+    }
     if (kind !== 'msg.received' || data.from !== address) return;
     const id = data.ref?.wi;
     if (!byId.has(id)) return;
