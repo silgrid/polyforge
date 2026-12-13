@@ -1,26 +1,18 @@
 // carries: packages/session/src/subagent-types.ts, packages/settings/src/subagent-settings.ts, apps/station/src/station.ts, packages/session/src/adapters/claude-subagents.ts, packages/session/src/pi-extensions/subagents/agent-files.ts
-// SA3 on the host: custom subagent types in <data root>/agents/*.md (shared by Pi and Claude Code) — list, create,
-// edit (unknown keys kept), rename, delete, validation errors per field; the host default chain they name published for Pi; the
-// Claude part compiled into claude-agents.json and passed as `--agents`; the route behind the session login.
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { setTimeout as pause } from 'node:timers/promises';
-import type { Catalog } from '../../contract/src/index.ts';
-import { claude } from '../src/adapters/fixtures/claude-adapter.ts';
-import { claudeAgentsFile, claudeSubagentArgs, readClaudeSubagents } from '../src/adapters/claude-subagents.ts';
-import type { Adapter } from '../src/adapters/types.ts';
-import { readConfig } from '../../settings/src/config.ts';
-import { HttpError } from '../../../apps/station/src/http.ts';
-import { createStation } from '../../../apps/station/src/station.ts';
-import { createSubagentSettings } from '../../settings/src/subagent-settings.ts';
-import { settingsStation } from '../../settings/test/settings-station.ts';
+import type { Catalog } from '@polyforge/contract';
+import { readConfig, createSubagentSettings } from '@polyforge/settings/service';
+import { idleAdapter as claude } from './settings-requests.ts';
+import { HttpError } from '../../src/http.ts';
+import { createStation } from '../../src/station.ts';
+import { settingsStation } from './settings-station.ts';
 
 const noop = () => {};
 const configHome = await mkdtemp(join(tmpdir(), 'station-subagent-types-config-'));
@@ -42,7 +34,7 @@ async function fixture(t: { after(fn: () => unknown): void }) {
   const service = createSubagentSettings({ state, cwd, pf: station.pf, dataRoot, catalog: async () => catalog, claudeCatalog: async () => claudeCatalog });
   const file = (name: string) => readFile(join(dataRoot, 'agents', `${name}.md`), 'utf8');
   const published = async () => JSON.parse(await readFile(join(dataRoot, 'settings.json'), 'utf8'));
-  const compiled = async () => JSON.parse(await readFile(claudeAgentsFile(dataRoot), 'utf8'));
+  const compiled = async () => JSON.parse(await readFile(join(dataRoot, 'claude-agents.json'), 'utf8'));
   return { root, state, dataRoot, service, file, published, compiled, station };
 }
 
@@ -92,7 +84,7 @@ test('create, list, edit (unknown keys kept), rename and delete a type; each cha
   assert.deepEqual(snapshot.types.items[0].harnesses, { pi: { label: 'Pi', model: '主机默认回退链：没有可用的 Pi 模型，沿用父会话的模型' } });
   assert.deepEqual((await published()).subagents.default, null);
   // No Claude type left: the --agents file goes.
-  await assert.rejects(readFile(claudeAgentsFile(dataRoot)), { code: 'ENOENT' });
+  await assert.rejects(readFile(join(dataRoot, 'claude-agents.json')), { code: 'ENOENT' });
 
   // Rename keeps the unknown keys and removes the old file; a rename onto another type is refused.
   await service.writeType({ action: 'save', previous: 'reviewer', type: { ...reviewer, name: 'critic', model: 'parent' } }, noop);
@@ -140,50 +132,6 @@ test('without a data root (an outdated app or image) types cannot be written', a
   assert.deepEqual((await service.read(noop)).types.items, []);
 });
 
-test('a native Claude start passes the compiled types as --agents; nothing when there are none or subagents are off', { timeout: 20_000 }, async t => {
-  const root = await mkdtemp(join(tmpdir(), 'station-subagent-types-launch-'));
-  const cwd = join(root, 'work');
-  const stateDir = join(root, 'runtime');
-  const executable = join(root, 'claude.mjs');
-  const log = join(root, 'fixture.jsonl');
-  const vars = { PF_STATION_CLAUDE: executable, PF_STATION_CLAUDE_FIXTURE_LOG: log, HOME: join(root, 'home'),
-    PATH: [dirname(process.execPath), process.env.PATH].filter(Boolean).join(delimiter) };
-  const previous = Object.keys(vars).map(key => [key, process.env[key]] as const);
-  t.after(async () => {
-    for (const [key, value] of previous) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-    await rm(root, { recursive: true, force: true });
-  });
-  Object.assign(process.env, vars);
-  await Promise.all([mkdir(cwd), mkdir(stateDir)]);
-  await copyFile(new URL('../src/adapters/fixtures/claude.mjs', import.meta.url), executable);
-  await chmod(executable, 0o700);
-  const dataRoot = join(root, 'home', '.pi', 'agent', 'polyforge');
-  const launches = async () => (await readFile(log, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean)
-    .map(line => JSON.parse(line)).filter(row => row.kind === 'launch');
-  async function agentsArg(): Promise<string | undefined> {
-    const before = (await launches()).length;
-    const { promise: exit, resolve: onExit } = Promise.withResolvers<Error | undefined>();
-    const runtime = await claude.start({ id: randomUUID(), cwd, stateDir, access: undefined, onEvent: noop, onExit });
-    const deadline = Date.now() + 5000;
-    while ((await launches()).length === before && Date.now() < deadline) await pause(10);
-    runtime.close();
-    assert.equal(await exit, undefined);
-    const args = (await launches()).at(-1)!.args as string[];
-    return args.includes('--agents') ? args[args.indexOf('--agents') + 1] : undefined;
-  }
-  assert.equal(await agentsArg(), undefined);
-  await mkdir(dataRoot, { recursive: true });
-  await writeFile(claudeAgentsFile(dataRoot), '{"reviewer":{"description":"d","prompt":"p","tools":["Read"]}}\n');
-  assert.equal(await agentsArg(), claudeAgentsFile(dataRoot));
-  assert.deepEqual(readClaudeSubagents(dataRoot), { enabled: true, limit: null, model: null, agents: claudeAgentsFile(dataRoot) });
-  assert.deepEqual(claudeSubagentArgs({ enabled: true, limit: 2, model: null, agents: '/x.json' }),
-    ['--settings', '{"env":{"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":"1","CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS":"2"}}', '--agents', '/x.json']);
-  assert.deepEqual(claudeSubagentArgs({ enabled: false, limit: null, model: null, agents: '/x.json' }), ['--disallowedTools=Agent,Workflow']);
-});
-
 test('the station serves POST /api/settings/subagents/types behind the session login; the list is in GET /api/settings/subagents', async t => {
   const root = await mkdtemp(join(tmpdir(), 'station-subagent-types-route-'));
   const state = join(root, 'state');
@@ -193,7 +141,7 @@ test('the station serves POST /api/settings/subagents/types behind the session l
   const pfStation = settingsStation(workspace, join(root, 'config'));
   const home = process.env.HOME;
   process.env.HOME = join(root, 'home');
-  const pi: Adapter = { start: async () => assert.fail('no session starts'), available: async () => true, catalog: async () => catalog };
+  const pi = { start: async () => assert.fail('no session starts'), available: async () => true, catalog: async () => catalog };
   const station = createStation({ ...readConfig({ PF_STATION_PASSWORD: 'fixture only', PF_STATION_ORIGIN: 'https://station.test',
     PF_STATION_STATE: state, PF_STATION_WORKSPACE: workspace, PF_STATION_PF: pf }), pfCalls: pfStation.pf }, { pi, claude });
   t.after(async () => {

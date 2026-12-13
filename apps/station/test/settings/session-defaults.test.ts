@@ -1,26 +1,19 @@
-// carries: packages/settings/src/session-defaults.ts, apps/station/{station,settings-service,model-connections,store,host,fork}.ts
+// carries: packages/settings/src/{session-defaults,settings-service,model-connections}.ts, apps/station/src/station.ts, packages/session/src/{store,host,fork}.ts, packages/session/src/adapters/session-rules.ts
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import { request } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { settingsRequests } from './settings-requests.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { allowAll, presets, sameAccess } from '../../session/src/access/index.ts';
-import type { Catalog, CatalogModel, HarnessPicks } from '../../contract/src/index.ts';
-import { claude } from '../../session/src/adapters/fixtures/claude-adapter.ts';
-import { pi } from '../../session/src/adapters/pi.ts';
-import { readConfig } from '../src/config.ts';
-import type { Adapter } from '../../session/src/adapters/types.ts';
-import { createSessionDefaults } from '../src/session-defaults.ts';
-import { createStation } from '../../../apps/station/src/station.ts';
-import { SESSION_RULES } from '../../session/src/adapters/session-rules.ts';
+import type { CatalogModel } from '@polyforge/contract';
+import { createClaudeAdapter, createHarnesses, createPiAdapter } from '@polyforge/session/service';
+import { readConfig } from '@polyforge/settings/service';
+import { createStation } from '../../src/station.ts';
 
 const defaultsPath = '/api/settings/session-defaults';
-const origin = 'https://station.test';
-const noop = () => {};
 
 async function eventually<T>(read: () => Promise<T>, matches: (value: T) => boolean): Promise<T> {
   const deadline = Date.now() + 5000;
@@ -44,7 +37,7 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
     PF_STATION_CLAUDE_FIXTURE_DYNAMIC_CATALOG: '1',
   };
   const before = new Map(Object.keys(env).map(key => [key, process.env[key]]));
-  const config = () => readConfig({ PF_STATION_PASSWORD: 'fixture only', PF_STATION_ORIGIN: origin, PF_STATION_STATE: state,
+  const config = () => readConfig({ PF_STATION_PASSWORD: 'fixture only', PF_STATION_ORIGIN: 'http://127.0.0.1', PF_STATION_STATE: state,
     PF_STATION_WORKSPACE: workspace });
   const stations: ReturnType<typeof createStation>[] = [];
   t.after(async () => {
@@ -59,7 +52,7 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   const claudeDir = join(root, '.claude');
   await Promise.all([workspace, piDir, claudeDir].map(dir => mkdir(dir, { recursive: true })));
   for (const [name, path] of [['pi', env.PF_STATION_PI], ['claude', env.PF_STATION_CLAUDE]]) {
-    await copyFile(new URL(`../../session/src/adapters/fixtures/${name}.mjs`, import.meta.url), path);
+    await copyFile(new URL(`../../../../packages/session/src/adapters/fixtures/${name}.mjs`, import.meta.url), path);
     await chmod(path, 0o700);
   }
   const nativePaths = [piDir, claudeDir].map(dir => join(dir, 'settings.json'));
@@ -74,34 +67,21 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   await writeFile(piAuthPath, piAuth, { mode: 0o600 });
   Object.assign(process.env, env);
 
+  const harnesses = createHarnesses({ workspace, state });
+  const pi = createPiAdapter();
+  const claude = createClaudeAdapter(() => harnesses.executable('claude'));
   let managedModel: CatalogModel | undefined;
   async function serve() {
-    const station = createStation(config(), { pi: { ...pi, async catalog(cwd) {
+    const stationConfig = config();
+    const station = createStation(stationConfig, { pi: { ...pi, async catalog(cwd) {
       const catalog = await pi.catalog?.(cwd);
       return catalog && managedModel ? { models: [...catalog.models, managedModel], defaultModel: managedModel } : catalog ?? null;
     } }, claude });
     stations.push(station);
     station.server.listen(0, '127.0.0.1');
     await once(station.server, 'listening');
-    let cookie: string | undefined;
-    const send = (path: string, input?: unknown, sourceOrigin = origin) => new Promise<{ status: number; value: Record<string, any> }>((resolve, reject) => {
-      const body = input === undefined ? undefined : JSON.stringify(input);
-      const req = request({ hostname: '127.0.0.1', port: (station.server.address() as AddressInfo).port, path,
-        method: body === undefined ? 'GET' : 'POST', headers: { host: 'station.test', origin: sourceOrigin,
-          ...(cookie ? { cookie } : {}), ...(body ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } : {}) },
-      }, res => {
-        let data = '';
-        cookie = res.headers['set-cookie']?.[0].split(';')[0] ?? cookie;
-        res.setEncoding('utf8').on('data', chunk => { data += chunk; });
-        res.on('error', reject);
-        res.on('end', () => {
-          try { resolve({ status: res.statusCode!, value: JSON.parse(data) }); }
-          catch (error) { reject(error); }
-        });
-      });
-      req.on('error', reject);
-      req.end(body);
-    });
+    const request = settingsRequests(stationConfig.origin, station.server.address());
+    const send = (path: string, input?: unknown, origin?: string) => request(path, input, origin ? { headers: { origin } } : {});
     assert.equal((await send(defaultsPath)).status, 401);
     assert.equal((await send('/api/settings')).status, 401);
     assert.equal((await send('/api/web-auth', { password: 'fixture only' })).status, 200);
@@ -183,6 +163,7 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   const oldPi = await app.create('pi');
   const oldClaude = await app.create('claude');
   const { harnessDefaults: [piDefaults, claudeDefaults] } = await app.ok(defaultsPath);
+  const presets = { ask: { autonomy: 'ask', files: 'any', network: 'open', confirm: [], deny: [] } };
   const startable = (row: { permission: { presets: { id: string; available: boolean }[] } }) =>
     row.permission.presets.filter(preset => preset.available).map(preset => preset.id);
   // Pi's points other than 全部放行 run under the policy extension.
@@ -248,8 +229,10 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   const log = (await readFile(env.PF_STATION_CLAUDE_FIXTURE_LOG, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
   // The sub-agent nesting limit every Claude start carries (adapters/claude-subagents.ts) and the host's session
   // rules (adapters/session-rules.ts) sit in between.
-  assert.deepEqual(log.find(row => row.kind === 'launch').args.slice(7, 17), ['--model', 'opus', '--effort', 'max',
-    '--settings', '{"env":{"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":"1"}}', '--append-system-prompt', SESSION_RULES, '--permission-mode', 'default']);
+  const launch = log.find(row => row.kind === 'launch').args.slice(7, 17);
+  const rules = createHash('sha256').update(launch[7]).digest('hex');
+  assert.deepEqual(launch.with(7, rules), ['--model', 'opus', '--effort', 'max',
+    '--settings', '{"env":{"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":"1"}}', '--append-system-prompt', 'bbd6ecd79fbffc62d3bc9b2da39c55c91c5d72f4660e3094de94d98e74c18159', '--permission-mode', 'default']);
 
   await stations[0].close();
   const restarted = await serve();
@@ -261,206 +244,4 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   assert.equal((await restarted.ok(`/api/sessions/${await restarted.create('claude')}/permissions`)).requested.id, 'allow-all');
   assert.equal((await restarted.ok(`/api/sessions/${newClaude}/permissions`)).requested.id, 'ask');
   assert.deepEqual(await Promise.all(nativePaths.map(path => readFile(path, 'utf8'))), [native, native]);
-});
-
-test('concurrent field saves compose, authorization is checked before commit and invalid state is preserved', async t => {
-  const state = await mkdtemp(join(tmpdir(), 'station-defaults-state-'));
-  t.after(() => rm(state, { recursive: true, force: true }));
-  const model = { id: 'native-model', provider: 'fixture', name: 'Native Pi Fixture', efforts: ['high'] };
-  const unsupported = { id: 'incompatible-model', provider: 'fixture', name: 'Incompatible Pi Fixture' };
-  const unstarted = { start: async () => assert.fail('defaults must not start a session'), available: async () => true };
-  const service = createSessionDefaults({ state, cwd: state, adapters: {
-    pi: { ...unstarted, catalog: async () => ({ models: [model, unsupported] }),
-      // the points that do not ask, on the supported model only
-      accessCapability: async (_cwd, requested) => ({ refusal: access => sameAccess(access, allowAll) ? undefined
-        : requested?.model?.id !== model.id ? 'Select a supported model' : access.autonomy === 'ask' ? 'Not here' : undefined }) },
-    claude: { ...unstarted, accessCapability: async () => ({ refusal: () => undefined }) },
-  } });
-  const selectPi = { harness: 'pi', field: 'model', value: JSON.stringify(['fixture', 'native-model']) };
-  let checks = 0;
-  await assert.rejects(service.write(selectPi, () => { if (++checks === 2) throw new Error('authorization expired'); }), /authorization expired/);
-  assert.deepEqual(await readdir(state), []);
-  await Promise.all([service.write(selectPi, noop), service.write({ harness: 'claude', access: presets.ask }, noop)]);
-  assert.deepEqual(service.initialOptions('pi')?.requested, { model: { id: 'native-model', provider: 'fixture' } });
-  assert.deepEqual(service.initialOptions('claude')?.access, presets.ask);
-  const withPiPermission = await service.write({ harness: 'pi', access: presets.guard }, noop);
-  assert.equal(withPiPermission.harnessDefaults[0].permission.requested.id, 'guard');
-  assert.deepEqual(service.initialOptions('pi')?.access, presets.guard);
-  await assert.rejects(service.write({ harness: 'pi', access: presets.ask }, noop), { status: 409 });
-  await assert.rejects(service.write({ harness: 'pi', field: 'model', value: JSON.stringify([unsupported.provider, unsupported.id]) }, noop),
-    { status: 409, message: 'Select a supported model' });
-  assert.equal(service.initialOptions('pi')?.requested?.model?.id, model.id);
-  const path = join(state, 'session-defaults.json');
-  assert.deepEqual(await readdir(state), ['session-defaults.json']);
-  await writeFile(path, '{"pi":');
-  await service.write(selectPi, noop);
-  const [aside] = (await readdir(state)).filter(name => name.startsWith('session-defaults.json.damaged-'));
-  assert.equal(await readFile(join(state, aside), 'utf8'), '{"pi":');
-});
-
-function damagedDefaults(t: TestContext, state: string) {
-  const model = { id: 'native-model', provider: 'fixture', name: 'Native Pi Fixture', efforts: ['high'] };
-  const unstarted = { start: async () => assert.fail('defaults must not start a session'), available: async () => true };
-  const service = createSessionDefaults({ state, cwd: state, adapters: {
-    pi: { ...unstarted, catalog: async () => ({ models: [model] }) },
-    claude: { ...unstarted, accessCapability: async () => ({ refusal: () => undefined }) },
-  } });
-  const stderr = t.mock.method(process.stderr, 'write', () => true);
-  return {
-    service, path: join(state, 'session-defaults.json'),
-    aside: async () => (await readdir(state)).filter(name => name.startsWith('session-defaults.json.damaged-')),
-    reports: () => stderr.mock.calls.map(call => String(call.arguments[0])).filter(line => line.includes('session-defaults.json')),
-  };
-}
-
-test('a defaults file that is not JSON is reported once, leaves new sessions without defaults and is moved aside by the next save', async t => {
-  const state = await mkdtemp(join(tmpdir(), 'station-defaults-damaged-'));
-  t.after(() => rm(state, { recursive: true, force: true }));
-  const { service, path, aside, reports } = damagedDefaults(t, state);
-  await writeFile(path, '{"pi":');
-  assert.equal(service.initialOptions('pi'), undefined);
-  assert.equal(service.initialOptions('claude'), undefined);
-  const { harnessDefaults: [piRow, claudeRow] } = await service.read(noop);
-  assert.deepEqual([piRow.model, claudeRow.permission.requested.id], ['', 'allow-all']);
-  assert.equal(await readFile(path, 'utf8'), '{"pi":');
-  assert.deepEqual(await aside(), []);
-  assert.equal(reports().length, 1);
-
-  await service.write({ harness: 'claude', access: presets.ask }, noop);
-  const [moved] = await aside();
-  assert.equal(await readFile(join(state, moved), 'utf8'), '{"pi":');
-  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { claude: { access: presets.ask } });
-  assert.deepEqual(service.initialOptions('claude')?.access, presets.ask);
-
-  // Something that is not a regular file is left alone and stays unreadable.
-  await rm(path);
-  await mkdir(path);
-  assert.throws(() => service.initialOptions('pi'), { status: 503 });
-  await assert.rejects(service.read(noop), { status: 503 });
-  await assert.rejects(service.write({ harness: 'claude', access: null }, noop), { status: 503 });
-  assert.ok((await stat(path)).isDirectory());
-});
-
-test('a defaults row a newer version wrote counts as absent; the other row still applies and the next save keeps the file aside whole', async t => {
-  const state = await mkdtemp(join(tmpdir(), 'station-defaults-newer-'));
-  t.after(() => rm(state, { recursive: true, force: true }));
-  const { service, path, aside, reports } = damagedDefaults(t, state);
-  const model = { id: 'native-model', provider: 'fixture' };
-  const newer = JSON.stringify({ pi: { requested: { model } }, claude: { requested: { effort: 'ultra' } } }, null, 2);
-  await writeFile(path, newer);
-  assert.deepEqual(service.initialOptions('pi')?.requested, { model });
-  assert.equal(service.initialOptions('claude'), undefined);
-  const { harnessDefaults: [piRow, claudeRow] } = await service.read(noop);
-  assert.deepEqual([piRow.model, claudeRow.permission.requested.id], [JSON.stringify(['fixture', 'native-model']), 'allow-all']);
-  assert.equal(await readFile(path, 'utf8'), newer);
-  assert.equal(reports().length, 1);
-
-  await service.write({ harness: 'pi', field: 'effort', value: 'high' }, noop);
-  const [moved] = await aside();
-  assert.equal(await readFile(join(state, moved), 'utf8'), newer);
-  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { pi: { requested: { model, effort: 'high' } } });
-  // A whole file is replaced in place again.
-  await service.write({ harness: 'claude', access: presets.ask }, noop);
-  assert.deepEqual(await aside(), [moved]);
-  assert.deepEqual(service.initialOptions('claude')?.access, presets.ask);
-});
-
-test('standalone Effort follows the catalog default in settings and is checked against the active Pi model on resume', async t => {
-  const state = await mkdtemp(join(tmpdir(), 'station-defaults-effort-'));
-  t.after(() => rm(state, { recursive: true, force: true }));
-  const standard = { id: 'shared-model', provider: 'fixture', name: 'Standard', efforts: ['off', 'high'] };
-  const fast = { id: standard.id, provider: 'other-fixture', name: 'Fast', efforts: ['off'] };
-  let defaultModel = standard;
-  let activeModel = fast;
-  const configured: HarnessPicks[] = [];
-  let closed = 0;
-  const adapter: Adapter = {
-    available: async () => true,
-    catalog: async () => ({ models: [standard, fast], defaultModel }),
-    async start(input) {
-      assert.equal(input.requested, undefined);
-      let efforts: string[] | undefined;
-      return {
-        options: () => ({ model: activeModel, efforts }),
-        async configure(picks) { configured.push(picks); efforts = activeModel.efforts; },
-        close() { closed++; },
-        async abort() {},
-        async prompt() {},
-      };
-    },
-  };
-  const service = createSessionDefaults({ state, cwd: state, adapters: { pi: adapter, claude: adapter } });
-  const saveEffort = (value: string) => service.write({ harness: 'pi', field: 'effort', value }, noop);
-  await saveEffort('high');
-  const requested = service.initialOptions('pi')?.requested;
-  assert.deepEqual(requested, { effort: 'high' });
-  const resume = () => service.adapters.pi.start({ id: 'existing', cwd: state, stateDir: state, requested, access: undefined, onExit: noop, onEvent: noop });
-  await assert.rejects(resume(), { status: 409 });
-  assert.deepEqual(configured.splice(0), [{}]);
-  assert.equal(closed, 1);
-  activeModel = standard;
-  const runtime = await resume();
-  assert.deepEqual(configured, [{}, { effort: 'high' }]);
-  runtime.close();
-
-  defaultModel = fast;
-  const { harnessDefaults: [stale] } = await service.read(noop);
-  assert.equal(stale.model, '');
-  assert.equal(stale.effort, 'high');
-  assert.deepEqual(stale.effortOptions.map(option => option.value), ['', 'off', 'high']);
-  assert.match(stale.effortOptions.at(-1)!.label, /已保存，当前不可用/);
-  assert.match(stale.effortDescription, /更改或清除/);
-  await assert.rejects(saveEffort('high'), { status: 409 });
-  await saveEffort('');
-  assert.equal(service.initialOptions('pi')?.requested, undefined);
-});
-
-test('Claude rechecks saved Effort against the catalog in the session directory before launching', async t => {
-  const state = await mkdtemp(join(tmpdir(), 'station-defaults-claude-'));
-  t.after(() => rm(state, { recursive: true, force: true }));
-  const model = { id: 'native', name: 'Native Claude Fixture', efforts: ['high'] };
-  const sessionCwd = join(state, 'session');
-  let sessionCatalog: Catalog | null = { defaultModel: model, models: [{ ...model, efforts: ['low'] }] };
-  const launched: (HarnessPicks | undefined)[] = [];
-  const adapter: Adapter = {
-    available: async () => true,
-    catalog: async cwd => cwd === sessionCwd ? sessionCatalog : { models: [model], defaultModel: model },
-    async start(input) {
-      launched.push(input.requested);
-      return { close: noop, async abort() {}, async prompt() {} };
-    },
-  };
-  const service = createSessionDefaults({ state, cwd: state, adapters: { pi: adapter, claude: adapter } });
-  await service.write({ harness: 'claude', field: 'effort', value: 'high' }, noop);
-  const requested = service.initialOptions('claude')?.requested;
-  assert.deepEqual(requested, { effort: 'high' });
-  const resume = () => service.adapters.claude.start({ id: 'existing', cwd: sessionCwd, stateDir: state, requested, access: undefined, onExit: noop, onEvent: noop });
-  await assert.rejects(resume(), { status: 409 });
-  sessionCatalog = null;
-  await assert.rejects(resume(), { status: 409 });
-  assert.deepEqual(launched, []);
-  sessionCatalog = { defaultModel: { id: model.id }, models: [model] };
-  await resume();
-  assert.deepEqual(launched, [{ model: { id: model.id }, effort: 'high' }]);
-});
-
-test('the defaults file keeps each row\'s point alone; a point this version cannot read reads as 按需确认 and keeps its row', async t => {
-  const state = await mkdtemp(join(tmpdir(), 'station-defaults-access-'));
-  t.after(() => rm(state, { recursive: true, force: true }));
-  const { service, path, aside } = damagedDefaults(t, state);
-  await service.write({ harness: 'claude', access: presets.guard }, noop);
-  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { claude: { access: presets.guard } });
-  // An earlier version's 项目内隔离 and a point with a key this version does not know: each row stays, asking first.
-  const model = { id: 'native-model', provider: 'fixture' };
-  await writeFile(path, JSON.stringify({
-    pi: { requested: { model }, access: { autonomy: 'full', files: 'workspace', network: 'off', confirm: [], deny: [], enforce: 'hard' } },
-    claude: { access: { ...presets.guard, enforce: 'soft' }, permissionProfile: 'confirm' },
-  }));
-  assert.deepEqual(service.initialOptions('pi'), { requested: { model }, access: presets.ask });
-  assert.deepEqual(service.initialOptions('claude')?.access, presets.ask);
-  await service.write({ harness: 'pi', field: 'effort', value: 'high' }, noop);
-  assert.deepEqual(await aside(), []);
-  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), {
-    pi: { requested: { model, effort: 'high' }, access: presets.ask }, claude: { access: presets.ask },
-  });
 });

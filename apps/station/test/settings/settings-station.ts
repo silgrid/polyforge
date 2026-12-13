@@ -16,9 +16,9 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { HostSet, withEnv } from '../src/config/index.ts';
-import { fakeStation, ok, prepareServer, refuse } from '../../../apps/station/test/station-fake.ts';
-import type { FakeStation } from '../../../apps/station/test/station-fake.ts';
+import { HostSet, withEnv } from '@polyforge/settings';
+import { fakeStation, ok, prepareServer, refuse } from '../station-fake.ts';
+import type { FakeStation } from '../station-fake.ts';
 
 /** The default Cell's file: the AIHub, the concurrency limit (0 = unset), the step timeouts, the tiers, its workspaces. */
 export type SettingsState = {

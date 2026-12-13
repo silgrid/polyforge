@@ -1,4 +1,4 @@
-// carries: packages/settings/src/settings-service.ts packages/hub/src/cells.ts apps/station/src/assemble.ts packages/settings/test/settings-station.ts
+// carries: packages/settings/src/settings-service.ts, packages/hub/src/cells.ts, apps/station/src/assemble.ts, apps/station/test/settings/settings-station.ts
 import assert from 'node:assert/strict';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { TestContext } from 'node:test';
-import { versionJSON } from '../../../apps/pf/src/kernel/index.ts';
-import { defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, hostResources } from '../src/config/index.ts';
-import { createSettingsService } from '../src/settings-service.ts';
+import { versionJSON } from '../../../pf/src/kernel/index.ts';
+import { defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, hostResources } from '@polyforge/settings';
+import { createSettingsService } from '@polyforge/settings/service';
 import { offlinePf, pfConcurrency } from '@polyforge/contract/host';
 import { settingsStation } from './settings-station.ts';
 
@@ -30,7 +30,7 @@ async function setup(context: TestContext) {
     if (previousHome === undefined) delete process.env.HOME;
     else process.env.HOME = previousHome;
   });
-  await copyFile(new URL('../../../apps/station/test/fixtures/pi-settings.mjs', import.meta.url), bin);
+  await copyFile(new URL('../fixtures/pi-settings.mjs', import.meta.url), bin);
   await chmod(bin, 0o700);
   const station = settingsStation(cwd, configHome);
   const service = createSettingsService({ pf: station.pf, cwd, selectPi: () => bin });
@@ -515,7 +515,7 @@ test('adds a just-removed Cell again under the same name; a listed Cell of that 
   await assert.rejects(service.write({ ...newCell, id: 'third' }, verify), { status: 409, message: /已在注册表中/ });
 });
 
-test('a write whose request ends while its pf write waits for a slot writes nothing (B9)', async context => {
+test('a write whose request ends while its pf write waits for a slot writes nothing', async context => {
   const { cwd, configDir, service, trace, station } = await setup(context);
   await service.write(newCell, verify);
   const file = join(configDir, 'cli-second.toml');

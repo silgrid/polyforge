@@ -1,3 +1,4 @@
+// carries: packages/settings/src/model-connections.ts, packages/settings/src/settings-service.ts, apps/station/src/station.ts, packages/session/src/harnesses.ts, packages/session/src/adapters/{pi,claude}.ts
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -9,17 +10,13 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { promisify } from 'node:util';
-import { presets } from '../../session/src/access/index.ts';
-import { createClaudeAdapter } from '../../session/src/adapters/claude.ts';
-import { pi } from '../../session/src/adapters/pi.ts';
-import { readConfig } from '../src/config.ts';
-import { createHarnesses } from '../../session/src/harnesses.ts';
-import { createModelConnections } from '../src/model-connections.ts';
-import type { ModelConnection } from '../src/model-connections.ts';
-import { HttpError } from '../../../apps/station/src/http.ts';
-import { createSettingsService } from '../src/settings-service.ts';
-import { createStation } from '../../../apps/station/src/station.ts';
+import { createClaudeAdapter, createHarnesses, createPiAdapter } from '@polyforge/session/service';
+import { createModelConnections, createSettingsService, readConfig, type ModelConnection } from '@polyforge/settings/service';
+import { HttpError } from '../../src/http.ts';
+import { createStation } from '../../src/station.ts';
 import { settingsStation } from './settings-station.ts';
+
+const pi = createPiAdapter();
 
 const chatModel = 'fixture/team-chat';
 const authDraft = { action: 'add', harness: 'pi', protocol: 'openai-completions', name: '团队网关',
@@ -1105,7 +1102,7 @@ test('a real Claude conversation uses the saved Bearer gateway on a loopback cus
   const stateDir = join(fx.state, 'runtime');
   await mkdir(stateDir);
   const done = Promise.withResolvers<void>();
-  const runtime = await createClaudeAdapter(() => fx.executable('claude')).start({ id: randomUUID(), cwd: fx.cwd, stateDir, requested: { model: { id: model } }, access: presets.ask,
+  const runtime = await createClaudeAdapter(() => fx.executable('claude')).start({ id: randomUUID(), cwd: fx.cwd, stateDir, requested: { model: { id: model } }, access: { autonomy: 'ask', files: 'any', network: 'open', confirm: [], deny: [] },
     onEvent: event => { events.push(event); if (event.type === 'agent_settled') done.resolve(); }, onExit: () => done.resolve() });
   t.after(() => runtime.close());
   await runtime.prompt('fixture text');
