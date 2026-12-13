@@ -12,7 +12,7 @@ package test
 // daemon's status document carries no tasks summary. This file compiles,
 // vets and gofmts against the tree as it stands today and drives only
 // surfaces that already exist: the real pf/aihub/fakepi binaries, the real
-// daemon UDS face and the workspace `.polyforge.yaml`. No implementation
+// daemon UDS face and its config.toml. No implementation
 // internal is read.
 //
 // Scenario map (artifacts/e2e-scenarios.md carries the GIVEN/WHEN/THEN
@@ -32,7 +32,7 @@ package test
 //     (`list`/`show`).
 //   - TestW40TaskZeroConfigDefaultFallback: AC27 (a default-only project
 //     resolves the default instead of refusing).
-//   - TestOpsStatusCarriesTasksSummary: AC24 (`pf ops status` one line)
+//   - TestOpsStatusCarriesTasksSummary: AC24 (`pf watch --host` one line)
 //     + the daemon status document.
 //
 // The token/wall budgets, the four terminal states, the two-slot limit,
@@ -49,30 +49,25 @@ import (
 	"time"
 )
 
-// w40Rig is one aihub install + one real daemon on its own socket, with an
-// optional workspace `.polyforge.yaml` written before the daemon starts.
+// Keep the hub and station isolated per task test.
 type w40Rig struct {
 	inst *v1Install
 	d    *v1Daemon
 }
 
 // w40Start boots the install + daemon and returns the rig.
-func w40Start(t *testing.T, yaml string) *w40Rig {
+func w40Start(t *testing.T) *w40Rig {
 	t.Helper()
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
-	if yaml != "" {
-		w33Yaml(t, d.workspace, yaml)
-	}
 	d.start()
 	return &w40Rig{inst: inst, d: d}
 }
 
 // TestOpsStatusCarriesTasksSummary: the daemon status document carries a
-// tasks summary and `pf ops status` renders exactly one task line. RED at
-// baseline: the status route has no tasks object.
+// tasks summary in JSON and in the human host view.
 func TestOpsStatusCarriesTasksSummary(t *testing.T) {
-	r := w40Start(t, "")
+	r := w40Start(t)
 
 	raw, err := engineStatusRaw(r.d.sock, 120*time.Second)
 	if err != nil {
@@ -82,8 +77,8 @@ func TestOpsStatusCarriesTasksSummary(t *testing.T) {
 		t.Fatalf("GET /status must carry a tasks summary; body: %s", raw)
 	}
 
-	out := r.d.pf(t, "ops", "status")
+	out := r.d.pf(t, "watch", "--host")
 	if !strings.Contains(strings.ToLower(out), "task") {
-		t.Fatalf("`pf ops status` must carry a tasks summary line; output:\n%s", out)
+		t.Fatalf("`pf watch --host` must carry a tasks summary line; output:\n%s", out)
 	}
 }

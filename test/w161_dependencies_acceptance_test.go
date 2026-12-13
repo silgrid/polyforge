@@ -39,7 +39,7 @@ func TestDependenciesEndToEnd(t *testing.T) {
 	inst := w140Setup(t, project)
 	home := t.TempDir()
 	ws := filepath.Join(home, "ws")
-	cfg := w113ConfigFile(t, filepath.Join(home, "cli.toml"), "", "", "", []w113WS{{key: ws, projects: []string{project}}})
+	cfg := w113ConfigFile(t, filepath.Join(home, "config.toml"), "", "", "", []w113WS{{key: ws, projects: []string{project}}})
 	env := w113Env{home: home, config: cfg}
 	jsonEnv := env
 	jsonEnv.json = true

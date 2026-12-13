@@ -113,10 +113,7 @@ func TestTwoStationsOneAnalysisRound(t *testing.T) {
 	dA := newV1Daemon(t, inst, optMachineID("m-a"))
 	dB := newV1Daemon(t, inst, optMachineID("m-b"))
 	for _, d := range []*v1Daemon{dA, dB} {
-		if err := os.WriteFile(filepath.Join(d.workspace, ".polyforge.yaml"),
-			[]byte("steps:\n  e2e:\n    task: { models: ["+w286AnalysisModel+"] }\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		setFixtureProject(t, d, taskModels(w286AnalysisModel))
 	}
 	tag := strconv.FormatInt(time.Now().UnixNano(), 36)
 	hold := filepath.Join(t.TempDir(), "release-the-analyses")

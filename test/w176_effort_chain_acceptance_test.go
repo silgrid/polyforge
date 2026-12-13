@@ -8,7 +8,7 @@ import (
 )
 
 func TestMixedEffortChain(t *testing.T) {
-	d, dir := failedClaudeHead(t, "steps:\n  e2e:\n    fix: { models: [claude:claude-opus-5-5:high, pi:example-gateway/model-a:low] }\n")
+	d, dir := failedClaudeHead(t, "claude:claude-opus-5-5:high", "pi:example-gateway/model-a:low")
 	pi := checkHarnessSwitch(t, d, dir, "claude:claude-opus-5-5:high", "pi:example-gateway/model-a:low")
 	cl := w159Spawns(t, dir, "fakeclaude.jsonl")
 	if len(cl) != 1 || cl[0]["model"] != "claude-opus-5-5" {

@@ -47,7 +47,7 @@ type w123Page struct {
 	NextCursor *string `json:"next_cursor"`
 }
 
-// w123Cfg writes the human-path cli.toml mapping the CLI needs for a
+// w123Cfg writes the human-path config.toml mapping the CLI needs for a
 // mapped project (the human path refuses an unmapped project locally).
 func w123Cfg(t *testing.T) string {
 	t.Helper()

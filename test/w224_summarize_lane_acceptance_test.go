@@ -11,23 +11,23 @@ import (
 	"time"
 )
 
-// Retired metadata must neither block a real claim nor become a doctor check.
+// Retired metadata outside config.toml must not influence a claim or create a doctor row.
 func TestSummarizeKeyValidates(t *testing.T) {
 	inst := newV1Install(t)
 	d := newSessionDaemon(t, inst)
-	cfgPath := filepath.Join(t.TempDir(), "config.toml")
+	cfgPath := d.configPath()
 	configure := func(enabled bool) {
 		t.Helper()
-		w113ConfigFile(t, cfgPath, inst.url, inst.adminKey, d.sock, []w113WS{{key: d.workspace, projects: []string{v1Project}}})
+		var body string
 		if enabled {
-			appendTo(t, cfgPath, "\n[summarize]\nmodels = [\"pi:e2e-good\"]\n")
+			body = "[summarize]\nmodels = [\"pi:e2e-good\"]\n"
 		}
+		fixtureRawConfig(t, filepath.Join(filepath.Dir(cfgPath), "cli.toml"), body)
 		if d.cmd != nil {
 			engineReloadOK(t, d.sock, "")
 		}
 	}
 	configure(true)
-	d.extraArgs = append(d.extraArgs, "--config", cfgPath)
 	d.start()
 
 	claim := func(goal string) {
@@ -55,12 +55,9 @@ func TestSummarizeKeyValidates(t *testing.T) {
 	if strings.Contains(docOut, "summarize") {
 		t.Fatalf("pf doctor reports the summarize key (a refusal or a new row): %s", docOut)
 	}
-	body := "steps:\n  e2e:\n    w224nope:\n      models: [pi:e2e-good]\n"
-	if err := os.WriteFile(filepath.Join(d.workspace, ".polyforge.yaml"), []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	setFixtureProject(t, d, stepModels("w224nope", "pi:e2e-good"))
 	docOut, _ = w113Pf(t, inst, w113Env{config: cfgPath}, "doctor")
-	if !strings.Contains(docOut, "steps.e2e.w224nope") || !strings.Contains(docOut, "stale key") {
+	if !strings.Contains(docOut, "project.e2e.step.w224nope") || !strings.Contains(docOut, "stale key") {
 		t.Fatalf("the doctor does not warn about the stale per-step id: %s", docOut)
 	}
 }

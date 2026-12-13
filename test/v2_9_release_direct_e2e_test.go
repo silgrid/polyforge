@@ -270,7 +270,7 @@ func TestReleaseLaneRunsTheProceduresItself(t *testing.T) {
 	// the daemon's command PATH: a directory of its own first, the rest of
 	// this process's PATH — every step process starts with it as its PATH
 	commandPath := t.TempDir() + string(os.PathListSeparator) + os.Getenv("PATH")
-	d := newSessionDaemon(t, inst, optSupervision(supBounds{tool: v29Global}), optDaemonKeys("command_path = "+strconv.Quote(commandPath)))
+	d := newSessionDaemon(t, inst, optSupervision(supBounds{tool: v29Global}), optHostConfig(map[string]any{"command_path": filepath.SplitList(commandPath)}))
 	capDir := submitSessionPlan(t, d, wi)
 	inst.waitWIStatus(t, wi, "done", 300*time.Second)
 	d.settleClose(wi)
@@ -360,7 +360,7 @@ func TestReleaseStepHoldsTheHeavyAdmission(t *testing.T) {
 	const hold = 6 * time.Second
 	first := newWIWithBundle(t, inst, "v2 change 9: the first release holds the slot", "release", v29ReleaseActions(hold, nil))
 	t.Cleanup(func() { killOrphans(first) })
-	d := newSessionDaemon(t, inst, optDaemonKeys("max_concurrent_bars = 1", "max_concurrent_jobs = 2"))
+	d := newSessionDaemon(t, inst, optHostConfig(map[string]any{"heavy_slots": 1, "max_jobs": 2}))
 	a := submitSessionPlan(t, d, first)
 	calls := "artifacts/fake-release-calls.log"
 	waitUntil(t, 60*time.Second, "first release not running", func() bool { return v1ReadString(filepath.Join(a, calls)) != "" })

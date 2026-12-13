@@ -13,7 +13,7 @@ package test
 //     --display-name smoke-machine --user-type machine`, no --role —
 //     whose global role is the CLI default writer, mints its API key
 //     (the daemon's and the single-machine install's credential:
-//     install.sh writes api_key = "<machine key>" into cli.toml) and
+//     the machine key is the default hub's key) and
 //     grants it the maintainer role on the project (the README's own
 //     grant: the heartbeat's first-registration gate admits an admin or
 //     a project maintainer);
@@ -42,7 +42,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -121,16 +120,12 @@ func TestDoctorProjectsWithTheMachineKey(t *testing.T) {
 	// Every Hub read of the doctor goes through the daemon's data-plane
 	// proxy over the Cell's connection — here the machine key — so a
 	// daemon runs over this config.
-	cfg := filepath.Join(t.TempDir(), "cli.toml")
-	d := w113NewDaemon(t, inst, w113DOptConfig(cfg), w113DOptArgs("--api-key", key.Plain))
-	body := "server = " + strconv.Quote(inst.url) + "\n" +
-		"api_key = " + strconv.Quote(key.Plain) + "\n" +
-		"daemon_socket = " + strconv.Quote(d.sock) + "\n\n" +
-		"[workspace." + strconv.Quote(ws) + "]\n" +
-		"projects = [" + strconv.Quote(v1Project) + "]\n"
-	if err := os.WriteFile(cfg, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	cfg := fixtureConfigPath(home)
+	d := w113NewDaemon(t, inst, w113DOptConfig(cfg), w113DOptHome(home))
+	hub := fixtureHub(inst.url, key.Plain)
+	hub["user_id"] = user.ID
+	fixtureConfig(t, cfg, map[string]any{"socket": d.sock}, map[string]map[string]any{"default": hub},
+		map[string]map[string]any{ws: fixtureWorkspace("default", v1Project)})
 	d.start()
 	defer d.stop()
 

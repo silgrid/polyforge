@@ -1,4 +1,4 @@
-// carries: packages/execution/src/tools/commands.ts, packages/settings/src/config/daemon.ts
+// carries: packages/execution/src/tools/commands.ts, packages/settings/src/model/config-file.ts
 
 package test
 
@@ -14,7 +14,7 @@ package test
 //
 // Knobs (defaults): PF_CAPACITY_DRILL_ITEMS (20), PF_CAPACITY_DRILL_THREADS (the CPUs the station counts),
 // PF_CAPACITY_DRILL_SECONDS (60), PF_CAPACITY_DRILL_TARGET (40), PF_CAPACITY_DRILL_ABORT_LOAD (60),
-// PF_CAPACITY_DRILL_CONFIG ([daemon] lines, `\n` for a newline; none = every capacity key at its resource default),
+// PF_CAPACITY_DRILL_CONFIG ([host] lines, `\n` for a newline; none = every capacity key at its resource default),
 // PF_CAPACITY_DRILL_OUT (where samples.csv, runs.csv and summary.json go; default a temporary directory).
 
 import (
@@ -165,9 +165,9 @@ func pf353CPUs() int {
 	return min(n, int(math.Ceil(quota/period)))
 }
 
-// pf353Gate is the load gate the station applies: the configured bar_load_threshold, else CPUs less 4 (at least 1).
+// pf353Gate is the load gate the station applies: the configured heavy_load_threshold, else CPUs less 4 (at least 1).
 func pf353Gate(config string) float64 {
-	if m := regexp.MustCompile(`(?m)^bar_load_threshold\s*=\s*([0-9.]+)\s*$`).FindStringSubmatch(config); m != nil {
+	if m := regexp.MustCompile(`(?m)^heavy_load_threshold\s*=\s*([0-9.]+)\s*$`).FindStringSubmatch(config); m != nil {
 		if f, err := strconv.ParseFloat(m[1], 64); err == nil {
 			return f
 		}
@@ -205,12 +205,11 @@ func TestCapacityDrill(t *testing.T) {
 	inst, _ := newV1InstallTaskRepo(t)
 	d := newV1Daemon(t, inst)
 	pf353WriteLane(t, d.workspace)
-	cfg := filepath.Join(t.TempDir(), "pf353-cli.toml")
-	body := "# pf353 capacity drill\n\n[daemon]\n" + extra + "\n\n[workspace.\"" + d.workspace + "\"]\nprojects = [\"" + v1Project + "\"]\n"
-	if err := os.WriteFile(cfg, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
+	if extra != "" {
+		path := fixtureRawConfig(t, "", "[host]\n"+extra+"\n")
+		host, _ := fixtureSection(t, path, "host")
+		optHostConfig(host)(d)
 	}
-	d.extraArgs = append(d.extraArgs, "--config", cfg)
 
 	wis := make([]string, items)
 	for i := range wis {
