@@ -46,31 +46,17 @@ func TestDocsTeachTheThreeMergeRoutes(t *testing.T) {
 		need(lane+" ("+route.mode+")", bullet, route.action, route.reach)
 	}
 
-	// the config reference: the by key, its class, the claim's freeze, the
-	// refusals, the per-lane reach
 	config := w254Read(t, "docs/reference/config.md")
-	need("docs/reference/config.md", config,
-		"steps.<project>.<step-id>.by",
-		"human",
-		"next-claim",
-		"`human_mergeable: true`",
-		"refuse",
-	)
-	bySec := w521Section(config, "`steps.<project>.<step-id>.by`")
-	if bySec == "" {
-		t.Fatalf("docs/reference/config.md has no `steps.<project>.<step-id>.by` section")
-	}
-	need("docs/reference/config.md (by section)", bySec,
-		"runtime-state/step-modes.json",
-		"micro",
-		"skip",
-	)
-	// AC8: the config reference names the three routes' integrate reach
-	// and the GitHub methods the person's merge may use (r1#3)
-	need("docs/reference/config.md (by section, the routes' reach)", bySec,
-		"landed", "integration", "published",
-		"Create a merge commit", "Rebase and merge", "Squash and merge",
+	need("docs/reference/config.md (project settings)", w521Section(config, "Project settings"),
+		"| `step.<id>.by` | `\"human\"` for a person's merge")
+	need("docs/reference/config.md (Merge and skip)", w521Section(config, "Merge and skip"),
+		"frozen on first claim", "The station refuses a step setting with both `skip` and `by`",
+		"In develop, the default is automatic merge of the verified head",
+		"`step.merge.by = \"human\"`, wait for **Create a merge commit**",
 		"only a merge commit lands a change",
+		"**Rebase and merge** and **Squash and merge** fail the verified second-parent check",
+		"A confirmed human merge, like an automatic one, is `landed` and enters the next integration batch",
+		"`published`; an open PR never enters an integration batch", "For micro and other lanes",
 	)
 	need("docs/concepts.md", w254Read(t, "docs/concepts.md"),
 		"Automatic merge lands the verified head and enters the next integration batch",
@@ -88,7 +74,10 @@ func TestDocsTeachTheThreeMergeRoutes(t *testing.T) {
 
 	commands := w254Read(t, "docs/reference/commands.md")
 	need("docs/reference/commands.md (pf run)", w521Section(commands, "`pf run`"),
-		"freeze its lane and project settings", "pf run merge <wi> [--heads JSON]", "The station returns JSON for these tools")
+		"freeze its lane and project settings", "pf run merge <wi> [--heads JSON]", "The station returns JSON for these tools",
+		"`step.merge.by = \"human\"`, merge returns `waiting` until the person merges",
+		"verified head as second parent on the target", "reports `merged` with the repository's `commit`",
+		"Otherwise merge the verified heads automatically", "`base-moved` sends the ticket back to sync and verification")
 	policy := w521Section(w254Read(t, "docs/reference/workflow-contract.md"), "Merge policy")
 	need("docs/reference/workflow-contract.md (Merge policy)", policy,
 		"`pf run merge <wi> --heads @file` with the verified head for each repo",
@@ -102,15 +91,16 @@ func TestDocsTeachTheThreeMergeRoutes(t *testing.T) {
 		`step.merge.by = "human"`,
 	)
 	need("skills/polyforge/SKILL.md", w254Read(t, "skills/polyforge/SKILL.md"),
-		"steps.<project>.merge.by: human",
-	)
+		"With `step.merge.by = \"human\"`, wait for a person to create the merge commit", "`verbs/ship.md`")
 	ship := w254Read(t, "skills/polyforge/verbs/ship.md")
 	if strings.Contains(w254Norm(ship), "The merge goes ahead unattended once publish passes") {
-		t.Errorf("skills/polyforge/verbs/ship.md still says the merge always goes ahead unattended (a project declaring steps.<project>.merge.by: human hands it to the person)")
+		t.Errorf("skills/polyforge/verbs/ship.md still says the merge always goes ahead unattended")
 	}
 	need("skills/polyforge/verbs/ship.md", ship,
-		"steps.<project>.merge.by: human",
-	)
+		"Automatic merge lands the verified head", "`step.merge.by = \"human\"`, the tool returns `waiting`",
+		"**Create a merge commit**, not **Rebase and merge** or **Squash and merge**",
+		"Both confirmed routes enter the next integration batch", "`step.merge.skip = true`",
+		"Report `published`, not `landed`", "The open PR does not enter an integration batch")
 
 	// the upgrade note names the new key, the mode and the record's shape
 	need("docs/upgrade.md", w254Read(t, "docs/upgrade.md"),
