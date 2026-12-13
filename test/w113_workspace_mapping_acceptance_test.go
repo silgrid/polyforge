@@ -234,6 +234,7 @@ type w113Daemon struct {
 	root      string
 	sock      string
 	dataDir   string
+	cwd       string
 	machineID string
 	apiKey    string
 	config    string // --config value; "" = the standard XDG location
@@ -283,6 +284,7 @@ func w113NewDaemon(t *testing.T, inst *v1Install, opts ...w113DOpt) *w113Daemon 
 	for _, o := range opts {
 		o(d)
 	}
+	d.cwd = d.dataDir
 	d.xdg = filepath.Join(d.home, ".config")
 	if err := os.MkdirAll(d.xdg, 0o755); err != nil {
 		t.Fatal(err)
@@ -362,7 +364,7 @@ func (d *w113Daemon) boot(bound time.Duration) (served bool, output string, code
 	args = append(args, d.extraArgs...)
 	cmd := underTest.command(d.pfPath, args)
 	cmd.Env = d.processEnv()
-	cmd.Dir = d.dataDir
+	cmd.Dir = d.cwd
 	cmd.Stdout, cmd.Stderr = logf, logf
 	ownGroup(cmd)
 	underTest.prepare(cmd)
@@ -465,6 +467,94 @@ func (d *w113Daemon) pfWant(inst *v1Install, wantExit int, args ...string) strin
 // Work items in arbitrary projects (the harness's newWI is pinned to
 // the e2e project; the mapping scenarios need more).
 // ---------------------------------------------------------------------------
+
+func w113SessionDaemon(t *testing.T, inst *v1Install, opts ...w113DOpt) *w113Daemon {
+	t.Helper()
+	d := w113NewDaemon(t, inst, opts...)
+	// Headless sessions authorize cwd descendants. All mapped workspaces are under this test's temp root.
+	d.cwd = filepath.Dir(t.TempDir())
+	d.extraEnv = append(d.extraEnv, "PF_STATION_PI="+inst.fakepiPath,
+		"PF_STATION_STATE="+filepath.Join(d.dataDir, "station"), "PF_STATION_WORKSPACE="+d.cwd)
+	return d
+}
+
+func w113RunDir(d *w113Daemon, wi string) string {
+	return filepath.Join(d.dataDir, "cells", "default", "capsules", wi)
+}
+
+func w113SessionWI(t *testing.T, inst *v1Install, project, goal string, actions []map[string]any) string {
+	t.Helper()
+	wi := w113NewWI(t, inst, project, goal, actions)
+	prepareSessionPlan(t, inst, wi)
+	return wi
+}
+
+func w113WaitRunDone(t *testing.T, dir string, bound time.Duration) {
+	t.Helper()
+	waitUntil(t, bound, "run never completed at "+dir, func() bool {
+		return boundaryStatus(t, dir) == "done"
+	})
+}
+
+func w113MappedPair(t *testing.T, inst *v1Install, d *w113Daemon, wiA, wiB, wsA, wsB string) {
+	t.Helper()
+	capA, capB := w113RunDir(d, wiA), w113RunDir(d, wiB)
+	w113WaitCapsule(t, capA, 60*time.Second)
+	w113WaitCapsule(t, capB, 60*time.Second)
+	w113WaitRunDone(t, capA, 120*time.Second)
+	w113WaitRunDone(t, capB, 120*time.Second)
+	inst.waitWIStatus(t, wiA, "done", 60*time.Second)
+	inst.waitWIStatus(t, wiB, "done", 60*time.Second)
+	w113CheckRoute(t, d, wiA, "e2e", wsA)
+	w113CheckRoute(t, d, wiB, "acme-ops", wsB)
+}
+
+// The run's project alone cannot prove which workspace actually received the wake.
+func w113CheckRoute(t *testing.T, d *w113Daemon, wi, project, ws string) {
+	t.Helper()
+	dir := w113RunDir(d, wi)
+	var run struct {
+		WI   string
+		Lane struct{ Project string }
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "run.json"))
+	if err != nil || json.Unmarshal(b, &run) != nil || run.WI != wi || run.Lane.Project != project {
+		t.Fatalf("run for %s/%s: %+v (%v)", project, wi, run, err)
+	}
+	lifecycleHandoffs(t, dir)
+	w113EmptyWorkspace(t, ws)
+	root := filepath.Join(d.dataDir, "station", "sessions")
+	found := false
+	for _, id := range w113TopLevel(t, root) {
+		var meta struct {
+			Cwd    string
+			Butler struct{ Cell, Project string }
+		}
+		b, err := os.ReadFile(filepath.Join(root, id, "meta.json"))
+		if err != nil || json.Unmarshal(b, &meta) != nil {
+			t.Fatalf("session %s metadata: %v", id, err)
+		}
+		if meta.Butler.Project == "" {
+			continue
+		}
+		b, err = os.ReadFile(filepath.Join(root, id, "history.jsonl"))
+		if os.IsNotExist(err) { // A mapped project can be idle.
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(b), "# "+wi+" — ") {
+			if meta.Butler.Project != project || meta.Butler.Cell != "default" || meta.Cwd != ws {
+				t.Fatalf("%s reached %+v, want default/%s at %s", wi, meta, project, ws)
+			}
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no %s butler wake for %s in %s", project, wi, ws)
+	}
+}
 
 // w113NewWI files one vehicle-lane (micro) execution ticket in the given project
 // and scripts its agent with the given plan actions.
@@ -618,13 +708,6 @@ func w113JSONDocOf(s string) string {
 // S01 — Mapping loads for CLI and daemon: ~ expanded, absolute keys.
 // ---------------------------------------------------------------------------
 
-// TestMappingTildeExpansionAndRouting pins acceptance criterion #1:
-// a cli.toml with two `[workspace."<path>"]` sections (one `~/…` key,
-// one absolute) loads for the daemon, `~` is expanded to the home
-// directory, the absolute key is used literally, and per-claim capsule
-// routing lands each project's work item in its own workspace. RED
-// pre-change: the daemon exits at startup on the (then unparsable)
-// mapping-bearing config.
 func TestMappingTildeExpansionAndRouting(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "acme-ops")
@@ -642,34 +725,16 @@ func TestMappingTildeExpansionAndRouting(t *testing.T) {
 			{key: absWS, projects: []string{"acme-ops"}},
 		})
 
-	d := w113NewDaemon(t, inst, w113DOptConfig(cfg), w113DOptHome(home))
+	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg), w113DOptHome(home))
 	d.start()
 	defer d.stop()
 
-	wiA := w113NewWI(t, inst, "e2e", "w113 tilde-keyed workspace claim",
-		envelopeMicro())
-	wiB := w113NewWI(t, inst, "acme-ops", "w113 absolute-keyed workspace claim",
-		envelopeMicro())
+	wiA := w113SessionWI(t, inst, "e2e", "w113 tilde-keyed workspace claim", envelopeMicro())
+	wiB := w113SessionWI(t, inst, "acme-ops", "w113 absolute-keyed workspace claim", envelopeMicro())
 	d.pfWant(inst, -1, "submit", wiA)
 	d.pfWant(inst, -1, "submit", wiB)
 
-	capA := w113Capsule(t, inst, tildeWS, wiA)
-	capB := w113Capsule(t, inst, absWS, wiB)
-	w113WaitCapsule(t, capA, 60*time.Second)
-	w113WaitCapsule(t, capB, 60*time.Second)
-	w113WaitCompleted(t, capA, 120*time.Second)
-	w113WaitCompleted(t, capB, 120*time.Second)
-	inst.waitWIStatus(t, wiA, "done", 60*time.Second)
-	inst.waitWIStatus(t, wiB, "done", 60*time.Second)
-
-	// The #103 contract, extended to N workspaces: the daemon writes
-	// only capsules/ inside each mapped workspace.
-	if got := w113TopLevel(t, tildeWS); len(got) != 1 || got[0] != "capsules" {
-		t.Fatalf("workspace %s top level = %v, want only [capsules]", tildeWS, got)
-	}
-	if got := w113TopLevel(t, absWS); len(got) != 1 || got[0] != "capsules" {
-		t.Fatalf("workspace %s top level = %v, want only [capsules]", absWS, got)
-	}
+	w113MappedPair(t, inst, d, wiA, wiB, tildeWS, absWS)
 }
 
 // ---------------------------------------------------------------------------
@@ -918,14 +983,16 @@ func TestDaemonDefaultConfigLocation(t *testing.T) {
 	w113ConfigFile(t, std, inst.url, inst.adminKey, "",
 		[]w113WS{{key: defaultWS, projects: []string{"e2e"}}})
 
-	wiA := w113NewWI(t, inst, "e2e", "w113 default-config-location claim", envelopeMicro())
-	d := w113NewDaemon(t, inst, w113DOptHome(home)) // NO --config
+	d := w113SessionDaemon(t, inst, w113DOptHome(home)) // NO --config
 	d.start()
-	defer d.stop()
-	d.pfWant(inst, -1, "submit", wiA)
-	capA := w113Capsule(t, inst, defaultWS, wiA)
+	wiA := w113SessionWI(t, inst, "e2e", "w113 default-config-location claim", envelopeMicro())
+	d.pfWant(inst, 0, "submit", wiA)
+	capA := w113RunDir(d, wiA)
 	w113WaitCapsule(t, capA, 60*time.Second)
-	w113WaitCompleted(t, capA, 120*time.Second)
+	w113WaitRunDone(t, capA, 120*time.Second)
+	inst.waitWIStatus(t, wiA, "done", 60*time.Second)
+	w113CheckRoute(t, d, wiA, "e2e", defaultWS)
+	d.stop()
 
 	// The override: an explicit --config with a different mapping wins
 	// over the standard location.
@@ -933,14 +1000,17 @@ func TestDaemonDefaultConfigLocation(t *testing.T) {
 	cfg2 := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
 		inst.url, inst.adminKey, "",
 		[]w113WS{{key: otherWS, projects: []string{"e2e"}}})
-	wiB := w113NewWI(t, inst, "e2e", "w113 explicit-config-override claim", envelopeMicro())
-	d2 := w113NewDaemon(t, inst, w113DOptConfig(cfg2))
+	d2 := w113SessionDaemon(t, inst, w113DOptHome(home), w113DOptConfig(cfg2),
+		w113DOptSock(d.sock), w113DOptDataDir(d.dataDir))
 	d2.start()
 	defer d2.stop()
-	d2.pfWant(inst, -1, "submit", wiB)
-	capB := w113Capsule(t, inst, otherWS, wiB)
+	wiB := w113SessionWI(t, inst, "e2e", "w113 explicit-config-override claim", envelopeMicro())
+	d2.pfWant(inst, 0, "submit", wiB)
+	capB := w113RunDir(d2, wiB)
 	w113WaitCapsule(t, capB, 60*time.Second)
-	w113WaitCompleted(t, capB, 120*time.Second)
+	w113WaitRunDone(t, capB, 120*time.Second)
+	inst.waitWIStatus(t, wiB, "done", 60*time.Second)
+	w113CheckRoute(t, d2, wiB, "e2e", otherWS)
 }
 
 // ---------------------------------------------------------------------------
@@ -1005,12 +1075,6 @@ func TestDaemonValidatesAllMappedWorkspaces(t *testing.T) {
 // the multi-workspace truth.
 // ---------------------------------------------------------------------------
 
-// TestCrossProjectClaimsRoutePerWorkspace: one daemon, workspace A mapping
-// `e2e` and workspace B mapping `acme-ops`, claims land the capsules at
-// A/capsules/<project>-<seq> and B/capsules/<project>-<seq>, each workspace's top level
-// holds only capsules/, `pf ops status` names BOTH workspaces, and the
-// WI-anchored `pf watch --once` works with no project anywhere (unchanged
-// face).
 func TestCrossProjectClaimsRoutePerWorkspace(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "acme-ops")
@@ -1027,32 +1091,16 @@ func TestCrossProjectClaimsRoutePerWorkspace(t *testing.T) {
 			{key: wsA, projects: []string{"e2e"}},
 			{key: wsB, projects: []string{"acme-ops"}},
 		})
-	d := w113NewDaemon(t, inst, w113DOptConfig(cfg))
+	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg))
 	d.start()
 	defer d.stop()
 
-	wiA := w113NewWI(t, inst, "e2e", "w113 neighborhood A claim", envelopeMicro())
-	wiB := w113NewWI(t, inst, "acme-ops", "w113 neighborhood B claim", envelopeMicro())
+	wiA := w113SessionWI(t, inst, "e2e", "w113 neighborhood A claim", envelopeMicro())
+	wiB := w113SessionWI(t, inst, "acme-ops", "w113 neighborhood B claim", envelopeMicro())
 	d.pfWant(inst, -1, "submit", wiA)
 	d.pfWant(inst, -1, "submit", wiB)
 
-	capA := w113Capsule(t, inst, wsA, wiA)
-	capB := w113Capsule(t, inst, wsB, wiB)
-	w113WaitCapsule(t, capA, 60*time.Second)
-	w113WaitCapsule(t, capB, 60*time.Second)
-	w113WaitCompleted(t, capA, 120*time.Second)
-	w113WaitCompleted(t, capB, 120*time.Second)
-	inst.waitWIStatus(t, wiA, "done", 60*time.Second)
-	inst.waitWIStatus(t, wiB, "done", 60*time.Second)
-
-	// The capsules live in their own neighborhoods, and each workspace
-	// holds ONLY the capsules/ the daemon created.
-	if got := w113TopLevel(t, wsA); len(got) != 1 || got[0] != "capsules" {
-		t.Fatalf("workspace A top level = %v, want only [capsules]", got)
-	}
-	if got := w113TopLevel(t, wsB); len(got) != 1 || got[0] != "capsules" {
-		t.Fatalf("workspace B top level = %v, want only [capsules]", got)
-	}
+	w113MappedPair(t, inst, d, wiA, wiB, wsA, wsB)
 
 	// Projections tell the multi-workspace truth: `pf ops status` names
 	// BOTH mapped workspaces — no single-workspace lie.
@@ -1107,9 +1155,10 @@ func TestUnmappedProjectClaimRefused(t *testing.T) {
 		}
 	}
 	// No capsule was created for the unmapped project anywhere.
-	if _, err := os.Stat(w113Capsule(t, inst, wsA, wi)); err == nil {
-		t.Fatalf("a capsule was created for unmapped project ghostproj at %s", w113Capsule(t, inst, wsA, wi))
+	if _, err := os.Stat(w113RunDir(d, wi)); !os.IsNotExist(err) {
+		t.Fatalf("expected no capsule for unmapped project ghostproj: %v", err)
 	}
+	w113EmptyWorkspace(t, wsA)
 	// The server-side claim state is unchanged.
 	if after := inst.wiStatus(t, wi); after != before {
 		t.Fatalf("aihub-side status of %s changed under the refused claim: %q -> %q", wi, before, after)
@@ -1120,11 +1169,65 @@ func TestUnmappedProjectClaimRefused(t *testing.T) {
 // S14 — in-flight capsules keep their homes across a crash-restart.
 // ---------------------------------------------------------------------------
 
-// TestInflightCapsulesKeepHomesAcrossRestart 's
-// cutover story: a mid-flight capsule under A/capsules/<project>-<seq> survives a
-// daemon crash and restart on the SAME mapping — the restarted daemon
-// reconciles in place (marker file intact, no second capsule anywhere)
-// and the work item wraps. No migration path is needed or shipped.
+func w113EmptyWorkspace(t *testing.T, ws string) {
+	t.Helper()
+	if got := w113TopLevel(t, ws); len(got) != 1 || got[0] != "capsules" {
+		t.Fatalf("workspace %s top level = %v, want only [capsules]", ws, got)
+	}
+	if got := w113TopLevel(t, filepath.Join(ws, "capsules")); len(got) != 0 {
+		t.Fatalf("run leaked into workspace %s: %v", ws, got)
+	}
+}
+
+func w113CrashFix(t *testing.T, inst *v1Install, d *w113Daemon, project, goal string) (string, int) {
+	t.Helper()
+	d.start()
+	wi := w113SessionWI(t, inst, project, goal, []map[string]any{
+		{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 4000},
+		{"do": "envelope", "id": "fix", "outcome": "completed"},
+		{"do": "envelope", "id": "review", "outcome": "completed"},
+	})
+	t.Cleanup(func() { killOrphans(wi) })
+	d.pfWant(inst, 0, "submit", wi)
+	dir := w113RunDir(d, wi)
+	w113WaitCapsule(t, dir, 60*time.Second)
+	waitUntil(t, 60*time.Second, "fix did not start a process", func() bool {
+		r := lifecycleState(t, dir)
+		return r.WI == wi && r.Step == "fix" && r.Status == "active" && r.Awaiting == "session" && r.Session != "" && len(lifecycleSpawns(t, dir)) > 0
+	})
+	pid := recoveryPID(t, dir, wi)
+	if err := os.WriteFile(filepath.Join(dir, "w113-marker.txt"), []byte("in flight\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !v26bAlive(pid) {
+		t.Fatalf("fix exited before crash (pid %d)", pid)
+	}
+	d.crash()
+	return wi, pid
+}
+
+func w113CheckHome(t *testing.T, dir, wi string, pid int) {
+	t.Helper()
+	if raw, err := os.ReadFile(filepath.Join(dir, "w113-marker.txt")); err != nil || string(raw) != "in flight\n" {
+		t.Fatalf("marker file lost or changed: %q, %v", raw, err)
+	}
+	if got := w113TopLevel(t, filepath.Dir(dir)); len(got) != 2 || got[0] != ".claims" || got[1] != filepath.Base(dir) {
+		t.Fatalf("capsules dir holds %v, want .claims and only %s", got, filepath.Base(dir))
+	}
+	if r := lifecycleState(t, dir); r.WI != wi {
+		t.Fatalf("wrong work item in %s: %+v", dir, r)
+	}
+	if v26bAlive(pid) {
+		t.Fatalf("orphan fix survived recovery (pid %d)", pid)
+	}
+	for _, row := range lifecycleLedger(t, dir) {
+		if row.Change.Kind == "step.ended" && row.Change.Cause == "station_restart" {
+			return
+		}
+	}
+	t.Fatal("missing interrupted step in ledger")
+}
+
 func TestInflightCapsulesKeepHomesAcrossRestart(t *testing.T) {
 	inst := newV1Install(t)
 	wsA := filepath.Join(t.TempDir(), "w113wsA")
@@ -1137,42 +1240,21 @@ func TestInflightCapsulesKeepHomesAcrossRestart(t *testing.T) {
 	sock := filepath.Join(shortTmp(t, "w113sock"), "d.sock")
 	dataDir := t.TempDir()
 
-	wi := inst.newWI(t, "w113 in-flight capsule keeps its home",
-		[]map[string]any{
-			{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 4000},
-			{"do": "envelope", "id": "fix", "outcome": "completed"},
-			{"do": "envelope", "id": "review", "outcome": "completed"},
-		}, nil)
-	d := w113NewDaemon(t, inst,
+	d := w113SessionDaemon(t, inst,
 		w113DOptConfig(cfg), w113DOptSock(sock), w113DOptDataDir(dataDir))
-	d.start()
-	d.pfWant(inst, -1, "submit", wi)
-
-	capDir := w113Capsule(t, inst, wsA, wi)
-	w113WaitCapsule(t, capDir, 60*time.Second)
-	w113StepStatus(t, capDir, "fix", "in_progress", 60*time.Second)
-	marker := filepath.Join(capDir, "w113-marker.txt")
-	if err := os.WriteFile(marker, []byte("in flight\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	d.crash()
+	wi, pid := w113CrashFix(t, inst, d, "e2e", "w113 in-flight capsule keeps its home")
+	capDir := w113RunDir(d, wi)
 
 	// Restart on the SAME socket/data/mapping/machine: recovery must
 	// find the capsule in place and finish the workflow.
-	d2 := w113NewDaemon(t, inst,
+	d2 := w113SessionDaemon(t, inst,
 		w113DOptConfig(cfg), w113DOptSock(sock), w113DOptDataDir(dataDir))
 	d2.start()
 	defer d2.stop()
-	w113WaitCompleted(t, capDir, 180*time.Second)
+	w113WaitRunDone(t, capDir, 180*time.Second)
 	inst.waitWIStatus(t, wi, "done", 60*time.Second)
-
-	// The capsule never moved and no second one appeared.
-	if raw, err := os.ReadFile(marker); err != nil || string(raw) != "in flight\n" {
-		t.Fatalf("marker file lost or changed: %q, %v", raw, err)
-	}
-	if got := w113TopLevel(t, filepath.Join(wsA, "capsules")); len(got) != 1 || got[0] != wiPathName(t, inst, wi) {
-		t.Fatalf("capsules dir of %s holds %v, want exactly [%s]", wsA, got, wi)
-	}
+	w113CheckHome(t, capDir, wi, pid)
+	w113CheckRoute(t, d2, wi, "e2e", wsA)
 }
 
 // ---------------------------------------------------------------------------
@@ -1180,13 +1262,6 @@ func TestInflightCapsulesKeepHomesAcrossRestart(t *testing.T) {
 // relocated.
 // ---------------------------------------------------------------------------
 
-// TestUnmappedMidflightWIBlocksThenResumes failure
-// posture: a mid-flight capsule for a workspace the operator failed to
-// re-add to the mapping does not stop the daemon — that work item alone is
-// set to the ordinary aihub `blocked` status with a reason naming the
-// project, nothing stays parked locally, and the capsule is NOT relocated to
-// another workspace. Once the mapping is restored, `pf resume` re-claims it
-// and the workflow finishes.
 func TestUnmappedMidflightWIBlocksThenResumes(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "acme-ops")
@@ -1206,49 +1281,47 @@ func TestUnmappedMidflightWIBlocksThenResumes(t *testing.T) {
 	sock := filepath.Join(shortTmp(t, "w113sock"), "d.sock")
 	dataDir := t.TempDir()
 
-	wi := w113NewWI(t, inst, "acme-ops", "w113 unmapped mid-flight work item",
-		[]map[string]any{
-			{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 4000},
-			{"do": "envelope", "id": "fix", "outcome": "completed"},
-			{"do": "envelope", "id": "review", "outcome": "completed"},
-		})
-	d := w113NewDaemon(t, inst,
+	d := w113SessionDaemon(t, inst,
 		w113DOptConfig(fullCfgPath), w113DOptSock(sock), w113DOptDataDir(dataDir))
-	d.start()
-	d.pfWant(inst, -1, "submit", wi)
-	capX := w113Capsule(t, inst, wsX, wi)
-	w113WaitCapsule(t, capX, 60*time.Second)
-	w113StepStatus(t, capX, "fix", "in_progress", 60*time.Second)
-	d.crash()
+	wi, pid := w113CrashFix(t, inst, d, "acme-ops", "w113 unmapped mid-flight work item")
+	capX := w113RunDir(d, wi)
 
 	// The operator rewrote the config WITHOUT wsX's mapping (the failed
 	// re-add): the daemon still starts and blocks that work item alone.
 	w113ConfigFile(t, fullCfgPath, inst.url, inst.adminKey, "",
 		[]w113WS{{key: wsA, projects: []string{"e2e"}}})
-	d2 := w113NewDaemon(t, inst,
+	d2 := w113SessionDaemon(t, inst,
 		w113DOptConfig(fullCfgPath), w113DOptSock(sock), w113DOptDataDir(dataDir))
 	served, output, _ := d2.boot(30 * time.Second)
 	if !served {
 		t.Fatalf("an unmapped mid-flight project must not stop the daemon: %s", output)
 	}
 	inst.waitWIStatus(t, wi, "parked", 60*time.Second)
-	if raw := wiRawWithEvents(t, inst, wi); !strings.Contains(raw, "acme-ops") || !strings.Contains(raw, "[workspace] mapping") {
-		t.Fatalf("the blocked reason does not name the project: %s", raw)
+	const reason = "Project acme-ops is not mapped on this machine"
+	if !strings.Contains(wiRawWithEvents(t, inst, wi), reason) {
+		t.Fatalf("park event missing mapping reason %q", reason)
 	}
-	slug := wiSlug(t, inst, wi) // ops status names the WI by its slug
 	waitUntil(t, 20*time.Second, "the unmapped WI is still held by the daemon", func() bool {
-		snap, _ := d2.pf(inst, "ops", "status")
-		return !strings.Contains(snap, slug)
+		st, _, err := engineStatus(d2.sock)
+		return err == nil && len(st.Jobs) == 0 && inst.sessionOf(t, wi).Fingerprint == "" && !v26bAlive(pid)
 	})
-
-	// No relocation: the capsule stays under wsX, nothing appears under
-	// any other workspace.
-	if _, err := os.Stat(capX); err != nil {
-		t.Fatalf("the original capsule disappeared from %s: %v", capX, err)
+	// Relinquishing the claim quarantines the old checkout beside the live path.
+	copies, err := filepath.Glob(capX + ".quarantined.*")
+	if err != nil || len(copies) != 1 {
+		t.Fatalf("quarantined runs: %v (%v)", copies, err)
 	}
-	if _, err := os.Stat(w113Capsule(t, inst, wsA, wi)); err == nil {
-		t.Fatalf("the mid-flight capsule was relocated to %s", w113Capsule(t, inst, wsA, wi))
+	parked := copies[0]
+	if r := lifecycleState(t, parked); r.Status != "needs_owner" || r.Session != "" {
+		t.Fatalf("unmapped run: %+v", r)
 	}
+	w113CheckHome(t, parked, wi, pid)
+	ledger := lifecycleLedger(t, parked)
+	last := ledger[len(ledger)-1].Change
+	if last.Kind != "decision" || last.Action != "park" || last.Why != reason {
+		t.Fatalf("unexpected park decision: %+v", last)
+	}
+	w113EmptyWorkspace(t, wsA)
+	w113EmptyWorkspace(t, wsX)
 
 	// The operator restores the mapping and the human resumes: the work
 	// item is re-claimed under its project's workspace and finishes.
@@ -1258,15 +1331,22 @@ func TestUnmappedMidflightWIBlocksThenResumes(t *testing.T) {
 			{key: wsA, projects: []string{"e2e"}},
 			{key: wsX, projects: []string{"acme-ops"}},
 		})
-	d3 := w113NewDaemon(t, inst,
+	d3 := w113SessionDaemon(t, inst,
 		w113DOptConfig(fullCfgPath), w113DOptSock(sock), w113DOptDataDir(dataDir))
 	d3.start()
 	defer d3.stop()
-	d3.pfWant(inst, 0, "answer", wi, "--text", "continue")
-	inst.waitWIStatus(t, wi, "done", 180*time.Second)
-	if _, err := os.Stat(w113Capsule(t, inst, wsA, wi)); err == nil {
-		t.Fatalf("the resumed work item was placed under %s", w113Capsule(t, inst, wsA, wi))
+	if out := d3.pfWant(inst, 0, "answer", wi, "--text", "continue"); !strings.Contains(out, "message") {
+		t.Fatalf("answer: %q", out)
 	}
+	inst.waitWIStatus(t, wi, "done", 180*time.Second)
+	if status := boundaryStatus(t, capX); status != "done" {
+		t.Fatalf("resumed run: %s", status)
+	}
+	if got := w113TopLevel(t, filepath.Dir(capX)); len(got) != 3 || got[0] != ".claims" || got[1] != wi || got[2] != filepath.Base(parked) {
+		t.Fatalf("unexpected checkouts after reclaim: %v", got)
+	}
+	w113EmptyWorkspace(t, wsA)
+	w113CheckRoute(t, d3, wi, "acme-ops", wsX)
 }
 
 // ---------------------------------------------------------------------------
@@ -1483,12 +1563,8 @@ func TestQueueNoMappingFailsLoudly(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// S23 — the auto-pull iterates all mapped projects.
+// One pull must drain all mapped ready queues without individual submits.
 // ---------------------------------------------------------------------------
-
-// TestDrainIteratesAllMappedProjects daemon
-// half: a daemon with auto on fetches the ready queue and iterates ALL
-// mapped projects — no daemon-level project scope exists anymore.
 func TestDrainIteratesAllMappedProjects(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "acme-ops")
@@ -1505,26 +1581,24 @@ func TestDrainIteratesAllMappedProjects(t *testing.T) {
 			{key: wsA, projects: []string{"e2e"}},
 			{key: wsB, projects: []string{"acme-ops"}},
 		})
-	wiA := w113NewWI(t, inst, "e2e", "w113 drain across workspaces alpha", envelopeMicro())
-	wiB := w113NewWI(t, inst, "acme-ops", "w113 drain across workspaces beta", envelopeMicro())
-
-	d := w113NewDaemon(t, inst, w113DOptConfig(cfg))
+	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg))
 	d.start()
 	defer d.stop()
 
-	// the butler's pull: one `pf ops pull` claims across both workspaces
-	capA := w113Capsule(t, inst, wsA, wiA)
-	capB := w113Capsule(t, inst, wsB, wiB)
+	// File after startup so its ready snapshot cannot stand in for the pull.
+	wiA := w113SessionWI(t, inst, "e2e", "w113 drain across workspaces alpha", envelopeMicro())
+	wiB := w113SessionWI(t, inst, "acme-ops", "w113 drain across workspaces beta", envelopeMicro())
+	capA, capB := w113RunDir(d, wiA), w113RunDir(d, wiB)
+	d.pfWant(inst, 0, "ops", "pull")
 	waitUntil(t, 90*time.Second, "one pull never claimed both workspaces' work items", func() bool {
-		d.pf(inst, "ops", "pull")
-		_, errA := os.Stat(capA)
-		_, errB := os.Stat(capB)
-		return errA == nil && errB == nil
+		return boundaryStatus(t, capA) != "" && boundaryStatus(t, capB) != ""
 	})
-	w113WaitCompleted(t, capA, 240*time.Second)
-	w113WaitCompleted(t, capB, 240*time.Second)
+	w113WaitRunDone(t, capA, 240*time.Second)
+	w113WaitRunDone(t, capB, 240*time.Second)
 	inst.waitWIStatus(t, wiA, "done", 90*time.Second)
 	inst.waitWIStatus(t, wiB, "done", 90*time.Second)
+	w113CheckRoute(t, d, wiA, "e2e", wsA)
+	w113CheckRoute(t, d, wiB, "acme-ops", wsB)
 }
 
 // ---------------------------------------------------------------------------
