@@ -9,7 +9,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
-	"strconv"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -76,6 +76,7 @@ func pf433WI(t *testing.T, inst *v1Install, goal string) string {
 		{"do": "envelope", "id": "fix", "outcome": "completed", "run": []string{"sleep 15"}},
 		{"do": "envelope", "id": "review", "outcome": "completed"},
 	}, nil)
+	prepareSessionPlan(t, inst, item.ID)
 	inst.trackWI(item.ID)
 	t.Cleanup(func() { killOrphans(item.ID) })
 	return item.ID
@@ -89,6 +90,17 @@ func TestTwoHostsClaimingConflictingWorkItemsStartOne(t *testing.T) {
 		"machine_id": "pf433-analyst", "public_key": pk, "launcher": "pi-web", "role": "runner", "live_wi_ids": []string{},
 	}, priv)
 
+	gates := []submitClaimBarrier{holdFirstClaim(t, inst), holdFirstClaim(t, inst)}
+	plans := []string{t.TempDir(), t.TempDir()}
+	station := func(i int, id string) *v1Daemon {
+		gates[i].arm()
+		d := newSessionDaemon(t, inst, optMachineID(id), optServerURL(gates[i].url), optEnv("FAKEPI_PLANS="+plans[i]))
+		d.start()
+		return d
+	}
+	a, b := station(0, "m-e2e"), station(1, "m-e2e-b")
+	defer gates[0].release()
+	defer gates[1].release()
 	x := pf433WI(t, inst, "pf433: x on the shared component")
 	y := pf433WI(t, inst, "pf433: y on the shared component")
 	z := pf433WI(t, inst, "pf433: z elsewhere")
@@ -96,15 +108,16 @@ func TestTwoHostsClaimingConflictingWorkItemsStartOne(t *testing.T) {
 	pf433Facts(t, facts, y, "demo:core")
 	pf433Facts(t, facts, z, "demo:docs")
 
-	a := runNotesDaemon(t, inst)
-	a.start()
-	commandPath := inst.binDir + string(os.PathListSeparator) + os.Getenv("PATH")
-	b := newV1Daemon(t, inst, optDaemonKeys("command_path = "+strconv.Quote(commandPath)), optHostChain(), optMachineID("m-e2e-b"))
-	b.start()
-	for _, wi := range []string{x, y, z} {
-		runNotesDump(t, a, wi)
-		runNotesDump(t, b, wi)
+	// Both project sessions discover the same ready set. Script each only
+	// for the ticket explicitly submitted to its own station.
+	plan := func(i int, wi string) {
+		name := wi + ".json"
+		if err := os.Link(filepath.Join(inst.planDir, name), filepath.Join(plans[i], name)); err != nil {
+			t.Fatal(err)
+		}
 	}
+	plan(0, x)
+	plan(1, y)
 	// all three machines are one user's: with no primary host either daemon
 	// may claim, leaving the component holds as the only refusals
 	waitUntil(t, 60*time.Second, "the two daemons never registered", func() bool {
@@ -137,34 +150,64 @@ func TestTwoHostsClaimingConflictingWorkItemsStartOne(t *testing.T) {
 	}
 	close(start)
 	wg.Wait()
-	won, lost := -1, -1
-	for i := range codes {
-		if codes[i] == 0 {
-			won = i
-		} else {
-			lost = i
+	hosts, ids := []*v1Daemon{a, b}, []string{x, y}
+	deadline := time.Now().Add(180 * time.Second)
+	for i, wi := range ids {
+		if codes[i] != 0 {
+			t.Fatalf("submit %s: exit %d: %s", wi, codes[i], outs[i])
+		}
+		assertQueuedTarget(t, hosts[i], wi, outs[i])
+		gates[i].wait(t, wi, deadline)
+		if got := inst.wiStatus(t, wi); got != "ready" {
+			t.Fatalf("before CAS: %s is %s", wi, got)
 		}
 	}
-	if won < 0 || lost < 0 {
-		t.Fatalf("two hosts submitting x and y: exits %v, want exactly one refused\nA: %s\nB: %s", codes, outs[0], outs[1])
+	for _, gate := range gates {
+		gate.release()
 	}
-	if !strings.Contains(outs[lost], "CLAIM_HELD") && !strings.Contains(outs[lost], "component demo:core is taken by") {
-		t.Fatalf("the refused submit does not say what holds it:\n%s", outs[lost])
-	}
-	winner, loser := []string{x, y}[won], []string{x, y}[lost]
+	won, lost := -1, -1
+	waitUntil(t, time.Until(deadline), "expected exactly one claim and one component refusal", func() bool {
+		for i, wi := range ids {
+			if got := pf468Claimer(t, inst, wi); got != "" {
+				if got != hosts[i].machineID || (won >= 0 && won != i) {
+					t.Fatalf("unexpected claim %s on %s", wi, got)
+				}
+				won = i
+			}
+			for _, row := range fakeJournal(t, hosts[i].workspace) {
+				if row["type"] != "project_error" || row["wi"] != wi {
+					continue
+				}
+				detail, _ := row["detail"].(string)
+				if !strings.Contains(detail, "run start:") || (!strings.Contains(detail, "CLAIM_HELD") && !strings.Contains(detail, "component demo:core is taken by")) {
+					t.Fatalf("unexpected refusal for %s: %s", wi, detail)
+				}
+				lost = i
+			}
+		}
+		return won >= 0 && lost >= 0 && lost != won
+	})
+	winner, loser := ids[won], ids[lost]
+	assertSubmitClaim(t, hosts[won], winner, deadline)
 	if got := inst.wiStatus(t, loser); got != "ready" {
 		t.Fatalf("the held work item is %s, want ready", got)
 	}
 
-	// another component is free: host B starts z beside the winner
-	if code, out := pf433Submit(t, b, z); code != 0 {
-		t.Fatalf("submit z on another component: exit %d\n%s", code, out)
+	// A known hold must also be refused by a fresh submit, without queuing.
+	code, out := pf433Submit(t, hosts[lost], loser)
+	if code != 1 || (!strings.Contains(out, "CLAIM_HELD") && !strings.Contains(out, "component demo:core is taken by")) || strings.Contains(out, "accepted") {
+		t.Fatalf("submit during component hold: exit %d: %s", code, out)
 	}
 
-	inst.waitWIStatus(t, winner, "done", 180*time.Second)
-	if code, out := pf433Submit(t, []*v1Daemon{a, b}[lost], loser); code != 0 {
-		t.Fatalf("submit the held work item after the winner is done: exit %d\n%s", code, out)
+	// another component is free: host B starts z beside the winner
+	plan(1, z)
+	assertQueuedTarget(t, b, z, b.pf(t, "submit", z))
+	assertSubmitClaim(t, b, z, deadline)
+	if inst.wiStatus(t, winner) != "running" || inst.wiStatus(t, z) != "running" {
+		t.Fatal("disjoint claims did not overlap")
 	}
-	inst.waitWIStatus(t, loser, "done", 180*time.Second)
+	inst.waitWIStatus(t, winner, "done", time.Until(deadline))
+	assertQueuedTarget(t, hosts[lost], loser, hosts[lost].pf(t, "submit", loser))
+	pf468WaitDoneOn(t, inst, loser, hosts[lost].machineID)
 	inst.waitWIStatus(t, z, "done", 180*time.Second)
 }

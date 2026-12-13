@@ -38,7 +38,6 @@ import (
 	"time"
 
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
-	"github.com/silgrid/polyforge/conformance/go/oracle/protocol"
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
@@ -85,30 +84,27 @@ func placementNewWI(t *testing.T, inst *v1Install, goal string, inventory json.R
 		t.Fatalf("placement: create work item answer: %v (%s)", err, raw)
 	}
 	inst.setPlan(t, wi.ID, envelopeMicro())
+	prepareSessionPlan(t, inst, wi.ID)
 	inst.trackWI(wi.ID)
 	return wi.ID
 }
 
-// placementSubmitAnswer is the minimum `pf submit --json` answer shape the
-// spec pins: the old {accepted, work_item_id} plus the placement
-// (machine_id, capsule_path — absent when unknown) and the missing-clone
-// warnings (missing_repos, each named repo, sorted).
-type placementSubmitAnswer struct {
-	Accepted     bool     `json:"accepted"`
-	WorkItemID   string   `json:"work_item_id"`
-	MachineID    string   `json:"machine_id"`
-	CapsulePath  string   `json:"capsule_path"`
-	MissingRepos []string `json:"missing_repos"`
+func placementStation(t *testing.T, inst *v1Install) *v1Daemon {
+	t.Helper()
+	return newSessionDaemon(t, inst, optMachineID(placementMachine))
 }
 
 // placementSubmitJSON runs `pf --json submit <wi>` against d (exit 0
 // asserted by the harness) and decodes the raw answer.
-func placementSubmitJSON(t *testing.T, d *v1Daemon, wi string) placementSubmitAnswer {
+func placementSubmitJSON(t *testing.T, d *v1Daemon, wi string) w503SubmitAnswer {
 	t.Helper()
 	out := d.pf(t, "--json", "submit", wi)
-	var a placementSubmitAnswer
+	var a w503SubmitAnswer
 	if err := json.Unmarshal([]byte(w113JSONDocOf(out)), &a); err != nil {
 		t.Fatalf("placement: submit --json answer undecodable: %v (%q)", err, out)
+	}
+	if a.State != "queued" || a.QueuedReason == "" || a.WorkItemID != wi || a.MachineID != d.machineID || a.CapsulePath != submitCapsule(d, wi) {
+		t.Fatalf("wrong queued placement for %s: %+v", wi, a)
 	}
 	return a
 }
@@ -153,7 +149,7 @@ func placementLog(t *testing.T, d *v1Daemon) string {
 // missing_repos (all clones present: no warning).
 func TestSubmitPlacementAcceptedSubmitStatesPlacementHumanAndJSON(t *testing.T) {
 	inst := placementInstall(t)
-	d := newV1Daemon(t, inst, optMachineID(placementMachine))
+	d := placementStation(t, inst)
 	d.start()
 	for _, name := range placementRepos {
 		w198Clone(t, d.workspace, name, "main")
@@ -164,7 +160,8 @@ func TestSubmitPlacementAcceptedSubmitStatesPlacementHumanAndJSON(t *testing.T) 
 	if !strings.Contains(out, placementMachine) {
 		t.Fatalf("human output must state the target machine %q alongside today's acceptance line (got %q)", placementMachine, out)
 	}
-	if capH := d.capsuleDir(wiH); !strings.Contains(out, capH) {
+	assertQueuedTarget(t, d, wiH, out)
+	if capH := submitCapsule(d, wiH); !strings.Contains(out, capH) {
 		t.Fatalf("human output must state the workspace / capsule landing path %q (got %q)", capH, out)
 	}
 
@@ -176,16 +173,15 @@ func TestSubmitPlacementAcceptedSubmitStatesPlacementHumanAndJSON(t *testing.T) 
 	if a.MachineID != placementMachine {
 		t.Fatalf("submit --json machine_id %q, want %q (the old {accepted, work_item_id}-only shape is replaced in place)", a.MachineID, placementMachine)
 	}
-	if capJ := d.capsuleDir(wiJ); a.CapsulePath != capJ {
+	if capJ := submitCapsule(d, wiJ); a.CapsulePath != capJ {
 		t.Fatalf("submit --json capsule_path %q, want the claim's own landing path %q", a.CapsulePath, capJ)
 	}
 	if len(a.MissingRepos) != 0 {
 		t.Fatalf("all clones present: missing_repos must be empty, got %v", a.MissingRepos)
 	}
 
-	// both submits were accepted claims, never refusals
 	for _, wi := range []string{wiH, wiJ} {
-		w113WaitCapsule(t, d.capsuleDir(wi), 90*time.Second)
+		assertSubmitClaim(t, d, wi, time.Now().Add(90*time.Second))
 	}
 }
 
@@ -199,7 +195,7 @@ func TestSubmitPlacementAcceptedSubmitStatesPlacementHumanAndJSON(t *testing.T) 
 // daemon MUST still accept (no refusal, no override flag).
 func TestSubmitPlacementMissingCloneWarnedByNameStillAccepted(t *testing.T) {
 	inst := placementInstall(t)
-	d := newV1Daemon(t, inst, optMachineID(placementMachine))
+	d := placementStation(t, inst)
 	d.start()
 	w198Clone(t, d.workspace, placementRepos[0], "main") // placerb missing
 
@@ -214,7 +210,8 @@ func TestSubmitPlacementMissingCloneWarnedByNameStillAccepted(t *testing.T) {
 	if strings.Contains(out, placementRepos[0]) {
 		t.Fatalf("the present clone %s must not be warned (got %q)", placementRepos[0], out)
 	}
-	w113WaitCapsule(t, d.capsuleDir(wi), 90*time.Second)
+	assertQueuedTarget(t, d, wi, out)
+	assertSubmitClaim(t, d, wi, time.Now().Add(90*time.Second))
 }
 
 // TestSubmitPlacementCloneSetDeclaredInventoryElseAllProjectRepos: the check set
@@ -223,7 +220,7 @@ func TestSubmitPlacementMissingCloneWarnedByNameStillAccepted(t *testing.T) {
 // repo of the project.
 func TestSubmitPlacementCloneSetDeclaredInventoryElseAllProjectRepos(t *testing.T) {
 	inst := placementInstall(t)
-	d := newV1Daemon(t, inst, optMachineID(placementMachine))
+	d := placementStation(t, inst)
 	d.start()
 	// the mapped workspace carries no clone at all
 
@@ -245,6 +242,10 @@ func TestSubmitPlacementCloneSetDeclaredInventoryElseAllProjectRepos(t *testing.
 	if !placementSameSet(b.MissingRepos, placementRepos[:]) {
 		t.Fatalf("no inventory: missing_repos %v, want every project repo %v", b.MissingRepos, placementRepos)
 	}
+	deadline := time.Now().Add(30 * time.Second)
+	for _, wi := range []string{wiInv, wiAll} {
+		assertSubmitClaim(t, d, wi, deadline)
+	}
 }
 
 // TestSubmitPlacementCrossMachineClaimWithoutLocalClonesAccepted: the pi#122
@@ -254,7 +255,7 @@ func TestSubmitPlacementCloneSetDeclaredInventoryElseAllProjectRepos(t *testing.
 // the claim runs to wrapped, never refused.
 func TestSubmitPlacementCrossMachineClaimWithoutLocalClonesAccepted(t *testing.T) {
 	inst := placementInstall(t)
-	d := newV1Daemon(t, inst, optMachineID(placementMachine))
+	d := placementStation(t, inst)
 	d.start()
 	// no clone under d.workspace/.repo — the cross-machine shape
 
@@ -265,7 +266,15 @@ func TestSubmitPlacementCrossMachineClaimWithoutLocalClonesAccepted(t *testing.T
 			t.Fatalf("cross-machine submit must be accepted WITH a warning naming %s (got %q)", name, out)
 		}
 	}
-	inst.waitWIStatus(t, wi, "done", 240*time.Second)
+	assertQueuedTarget(t, d, wi, out)
+	deadline := time.Now().Add(240 * time.Second)
+	assertSubmitClaim(t, d, wi, deadline)
+	inst.waitWIStatus(t, wi, "done", time.Until(deadline))
+	for _, name := range placementRepos {
+		if _, err := os.Stat(filepath.Join(submitCapsule(d, wi), "repos", name, ".git")); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -273,51 +282,51 @@ func TestSubmitPlacementCrossMachineClaimWithoutLocalClonesAccepted(t *testing.T
 // blocking and without a new event type.
 // ---------------------------------------------------------------------------
 
-// placementFinalEventKinds is d's ordered event-kind list for wi once d has
-// recorded the work item's terminal job_finished. The hub-side wrap lands
-// before the daemon appends job_finished locally (and waitWIStatus's
-// settleClose stops at job_stopped), so kinds read right after the work
-// item turns wrapped may lack it; two runs compared without this wait are
-// read at different stages. It polls with a bound, never a fixed sleep.
+// Compare complete ledgers: a decision to dispatch the next step isn't terminal.
 func placementFinalEventKinds(t *testing.T, d *v1Daemon, wi string, bound time.Duration) []string {
 	t.Helper()
 	var kinds []string
 	waitDeadline(t, bound,
 		func() string {
-			return fmt.Sprintf("daemon never recorded job_finished for %s (kinds %v)\nevents tail:\n%s", wi, kinds, eventsTail(v1CellStateDir(d.dataDir)))
+			return fmt.Sprintf("no terminal decision for %s (kinds %v)", wi, kinds)
 		},
 		func() bool {
-			kinds = d.eventKinds(t, wi)
-			return contains(kinds, "job_finished")
+			raw, err := os.ReadFile(filepath.Join(submitCapsule(d, wi), "ledger.jsonl"))
+			if os.IsNotExist(err) {
+				return false
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			kinds = nil
+			var done bool
+			for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+				var row struct{ Change struct{ Kind, Action string } }
+				if json.Unmarshal([]byte(line), &row) != nil {
+					return false
+				}
+				kinds = append(kinds, row.Change.Kind)
+				done = row.Change.Kind == "decision" && row.Change.Action == "done"
+			}
+			return done
 		})
 	return kinds
 }
 
-// TestPlacementFinalEventKindsWaitsForJobFinished pins the read the
-// missing-clone scenario compares at: the daemon appends job_finished
-// locally only after the hub-side wrap, so the kinds read right after the
-// work item turns wrapped may still lack it. The helper must wait until
-// job_finished is there, not return the kinds as they stand.
 func TestPlacementFinalEventKindsWaitsForJobFinished(t *testing.T) {
 	d := &v1Daemon{t: t, dataDir: t.TempDir()}
-	dir := filepath.Join(v1CellStateDir(d.dataDir), "events")
+	const wi = "wi_final_kinds"
+	dir := submitCapsule(d, wi)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	const wi = "wi_final_kinds"
-	path := filepath.Join(dir, wi+".jsonl")
-	line := func(seq int64, kind string) []byte {
-		raw, err := json.Marshal(protocol.EventEntry{At: time.Now().UTC().Format(time.RFC3339Nano), Kind: kind, WI: wi, Seq: seq})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return append(raw, '\n')
-	}
-	if err := os.WriteFile(path, append(line(1, "job_started"), line(2, "job_stopped")...), 0o644); err != nil {
+	path := filepath.Join(dir, "ledger.jsonl")
+	if err := os.WriteFile(path, []byte(`{"change":{"kind":"run.opened"}}
+{"change":{"kind":"decision","action":"next"}}
+`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// the terminal event lands later, as the daemon appends it after the wrap
-	late := line(3, "job_finished")
+	late := []byte(`{"change":{"kind":"decision","action":"done"}}` + "\n")
 	appended := make(chan error, 1)
 	time.AfterFunc(300*time.Millisecond, func() {
 		f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
@@ -331,15 +340,14 @@ func TestPlacementFinalEventKindsWaitsForJobFinished(t *testing.T) {
 	})
 	kinds := placementFinalEventKinds(t, d, wi, 10*time.Second)
 	if err := <-appended; err != nil {
-		t.Fatalf("appending the late job_finished: %v", err)
+		t.Fatalf("appending the late terminal decision: %v", err)
 	}
-	if got, want := strings.Join(kinds, " "), "job_started job_stopped job_finished"; got != want {
-		t.Fatalf("placementFinalEventKinds must wait for the terminal job_finished: got kinds [%s], want [%s]", got, want)
+	if got, want := strings.Join(kinds, " "), "run.opened decision decision"; got != want {
+		t.Fatalf("placementFinalEventKinds must wait for the terminal decision: got kinds [%s], want [%s]", got, want)
 	}
 }
 
-// TestSubmitPlacementAutoPullMissingClonesOneWarningNoNewEvent: with `pf ops pull`
-// asked, a pulled claim whose mapped workspace lacks the clones logs
+// On startup a ready ticket with no local clones must cause the station to log
 // exactly one warning naming each missing repo, is not blocked (the run
 // wraps) and emits no event kind a clones-present claim does not.
 func TestSubmitPlacementAutoPullMissingClonesOneWarningNoNewEvent(t *testing.T) {
@@ -347,12 +355,12 @@ func TestSubmitPlacementAutoPullMissingClonesOneWarningNoNewEvent(t *testing.T) 
 
 	// happy path: every clone present — no warning line, and the
 	// event-kind vocabulary a missing-clone claim must not exceed.
-	dA := newV1Daemon(t, inst, optAuto(), optMachineID(placementMachine))
-	dA.start()
+	dA := placementStation(t, inst)
 	for _, name := range placementRepos {
 		w198Clone(t, dA.workspace, name, "main")
 	}
 	wiA := placementNewWI(t, inst, "placement auto pull, all clones present", nil)
+	dA.start()
 	inst.waitWIStatus(t, wiA, "done", 240*time.Second)
 	if log := placementLog(t, dA); strings.Contains(log, placementRepos[0]) || strings.Contains(log, placementRepos[1]) {
 		t.Fatalf("clones present: the daemon log must carry no clone warning (log %q)", log)
@@ -362,9 +370,12 @@ func TestSubmitPlacementAutoPullMissingClonesOneWarningNoNewEvent(t *testing.T) 
 
 	// missing clones: the auto claim logs one warning per missing repo,
 	// is not blocked, and adds no event kind.
-	dB := newV1Daemon(t, inst, optAuto(), optMachineID(placementMachine))
-	dB.start()
+	// Keep this machine's state and vary only whether the workspace has clones.
+	if err := os.Rename(filepath.Join(dA.workspace, ".repo"), filepath.Join(t.TempDir(), "clones")); err != nil {
+		t.Fatal(err)
+	}
 	wiB := placementNewWI(t, inst, "placement auto pull, clones missing", nil)
+	dB := restartSameDaemon(t, dA, "missing-clones.log")
 	inst.waitWIStatus(t, wiB, "done", 240*time.Second)
 	log := placementLog(t, dB)
 	// The gitops carrier-push failure lines also name the repos and are not
