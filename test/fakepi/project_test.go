@@ -34,7 +34,7 @@ func TestOnlyHubOutageDefersSpecCheck(t *testing.T) {
 }
 
 func TestReplanNeedsChangedGoalOrAcceptanceAtHandoff(t *testing.T) {
-	t.Setenv("PF_PROJECT", "demo")
+	t.Setenv("PF_BUTLER_PROJECT", "demo")
 	wi := projectWake{WI: "wi_a"}
 	dir := t.TempDir()
 	write := func(name, text string) {

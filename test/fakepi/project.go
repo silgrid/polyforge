@@ -44,7 +44,7 @@ func (d *driveEnv) projectPrompt(message string) {
 			break
 		}
 	}
-	if batch.Project != os.Getenv("PF_PROJECT") || batch.Events == nil {
+	if batch.Project != os.Getenv("PF_BUTLER_PROJECT") || batch.Events == nil {
 		emitAssistantTurn(d, "", "missing project wake")
 		return
 	}
@@ -157,7 +157,7 @@ func (e projectWake) replanReason(dir string, data []byte) (string, error) {
 	if err := json.Unmarshal(data, &item); err != nil {
 		return "", err
 	}
-	if item.ID != e.WI || item.Project != os.Getenv("PF_PROJECT") || item.Goal == nil {
+	if item.ID != e.WI || item.Project != os.Getenv("PF_BUTLER_PROJECT") || item.Goal == nil {
 		return "", fmt.Errorf("expected project ticket %s with goal", e.WI)
 	}
 	if item.Status != "running" {

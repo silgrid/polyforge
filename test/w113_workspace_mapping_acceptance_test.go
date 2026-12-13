@@ -1965,7 +1965,17 @@ func TestDaemonSourcesNoRetiredEnvTokens(t *testing.T) {
 	root := v1Root(t)
 	tokens := []string{w113EnvProjectTok(), w113EnvWorkspaceTok()}
 	var hits []string
-	for _, dir := range []string{filepath.Join(root, "packages", "pf-station", "src"), filepath.Join(root, "packages", "pf-engine", "src")} {
+	sources := []string{filepath.Join(root, "apps", "station", "src")}
+	for _, pkg := range []string{"contract", "events", "execution", "files", "host", "hub", "identity", "kernel", "memory", "messaging", "session", "settings", "ui", "workflow", "workitem", "workspace"} {
+		base := filepath.Join(root, "packages", pkg)
+		sources = append(sources, filepath.Join(base, "src"))
+		entries, err := filepath.Glob(filepath.Join(base, "*.ts"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sources = append(sources, entries...)
+	}
+	for _, dir := range sources {
 		err := filepath.WalkDir(dir, func(path string, de os.DirEntry, err error) error {
 			if err != nil {
 				return err

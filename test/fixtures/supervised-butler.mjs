@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline';
 function play(message) {
   const lines = message.split('\n');
   const batch = JSON.parse(lines.find(line => line.startsWith('{') && line.includes('"events"')));
-  if (batch.project !== process.env.PF_PROJECT) throw Error('wrong project');
+  if (batch.project !== process.env.PF_BUTLER_PROJECT) throw Error('wrong project');
   for (const { wi, kind } of batch.events) {
     const run = (verb, ...args) => JSON.parse(execFileSync('pf', ['run', verb, wi, ...args], { encoding: 'utf8' }));
     if (kind === 'wi.ready' || kind === 'wi.submitted') run('start');

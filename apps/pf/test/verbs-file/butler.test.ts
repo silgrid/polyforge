@@ -73,7 +73,7 @@ test('the butler\'s ready create: a listed lane, a key, the primary host — els
   ] as const) {
     const st = await station(sc.dir, primary);
     try {
-      const r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', ...args], { ...butler, PF_PROFILE: 'default', PF_PROJECT: 'polyforge', PF_DAEMON_SOCKET: st.socket });
+      const r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', ...args], { ...butler, PF_PROFILE: 'default', PF_BUTLER_PROJECT: 'polyforge', PF_DAEMON_SOCKET: st.socket });
       assert.deepEqual(st.seen.map(s => s.path), ['/aihub/api/v1/work-items']);
       if (want === null) {
         assert.equal(r.code, 0, r.stderr);
@@ -125,7 +125,7 @@ test('the butler asks the project station to analyze drafts without reading host
   const st = await station(sc.dir, 'm-here');
   try {
     const r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', '--bundle', 'develop'],
-      { ...sc.env, PF_ACTOR: 'butler', PF_PROFILE: 'default', PF_PROJECT: 'polyforge', PF_BUTLER_TOKEN: 'test', PF_DAEMON_SOCKET: st.socket });
+      { ...sc.env, PF_ACTOR: 'butler', PF_PROFILE: 'default', PF_BUTLER_PROJECT: 'polyforge', PF_BUTLER_TOKEN: 'test', PF_DAEMON_SOCKET: st.socket });
     assert.equal(r.code, 0, r.stderr);
     assert.deepEqual(st.seen.map(s => s.path), ['/aihub/api/v1/work-items', '/analysis/enqueue']);
     assert.equal(createBody(st).source, 'butler');

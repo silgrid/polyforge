@@ -14,7 +14,7 @@ appendFileSync(log, JSON.stringify({ pid: process.pid }) + '\n');
 const say = frame => console.log(JSON.stringify(frame));
 appendFileSync('launches', JSON.stringify({ args, id, ambient: process.env.SESSION_TEST_ONLY,
   step: process.env.PF_STEP, owner: process.env.OWNER_SETTING, actor: process.env.PF_ACTOR, profile: process.env.PF_PROFILE,
-  project: process.env.PF_PROJECT, session: process.env.PF_SESSION_ID, hasToken: !!process.env.PF_BUTLER_TOKEN,
+  project: process.env.PF_BUTLER_PROJECT, session: process.env.PF_SESSION_ID, hasToken: !!process.env.PF_BUTLER_TOKEN,
   isolated: !!process.env.PI_CODING_AGENT_DIR, inbox: process.env.CLAUDE_CODE_HARBOR_KITE }) + '\n');
 if (args.includes('-p') && (args.includes('--no-session') || args.includes('--no-session-persistence'))) {
   let prompt = '';

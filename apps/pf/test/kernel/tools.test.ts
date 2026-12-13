@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { fakeStation, runPf } from '../verbs-step/station.ts';
 
 const step = { PF_WI_ID: 'w', PF_DAEMON_ID: 's', PF_STEP_TOKEN: 'step-test' };
-const butler = { PF_ACTOR: 'butler', PF_PROJECT: 'demo', PF_PROFILE: 'blue', PF_BUTLER_TOKEN: 'butler-test' };
+const butler = { PF_ACTOR: 'butler', PF_BUTLER_PROJECT: 'demo', PF_PROFILE: 'blue', PF_BUTLER_TOKEN: 'butler-test' };
 
 test('run tools carry the actor, project and decision cursor on the station socket', async t => {
   const st = await fakeStation(() => ({ body: '{"seq":4}' }));

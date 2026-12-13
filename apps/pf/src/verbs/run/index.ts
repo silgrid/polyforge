@@ -111,7 +111,7 @@ export async function dispatchTool(cli: CliContext, argv: string[], handoffBody?
     if ('wi' in input) cli.bindRef(input.wi);
     const raw = await stationClient(await cli.engine())(op, { body: input, signal });
     return raw.length ? JSON.parse(raw.toString()) : null;
-  }, undefined, cli.env.PF_PROJECT, handoffBody && { stderr: cli.stderr, read: handoffBody });
+  }, undefined, cli.env.PF_BUTLER_PROJECT, handoffBody && { stderr: cli.stderr, read: handoffBody });
   cli.stdout.write(JSON.stringify(value) + '\n');
   if (exit) throw new ExitStatus(exit);
 }

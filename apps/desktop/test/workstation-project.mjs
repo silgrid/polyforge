@@ -19,7 +19,7 @@ export function projectTurn(main, trace, wi, question, prompt) {
       pf('step', 'handoff', '--status', 'ask', '--body', '-');
       return;
     }
-    if (process.env.PF_ACTOR !== 'butler' || process.env.PF_PROJECT !== 'polyforge') return;
+    if (process.env.PF_ACTOR !== 'butler' || process.env.PF_BUTLER_PROJECT !== 'polyforge') return;
     const batch = prompt.split('\n').find(line => line.startsWith('{') && line.includes('"events":'));
     if (!batch) return;
     const events = JSON.parse(batch).events.filter(e => e.wi === wi).map(e => e.kind);

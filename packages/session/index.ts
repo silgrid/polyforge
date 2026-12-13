@@ -150,7 +150,7 @@ export function sessions(options: SessionOptions) {
     let exitCause: string | undefined;
     const driver: Adapter = { ...adapter, async start(input) {
       if (profile.kind === 'interactive') return adapter.start({ ...input, env: butler ? {
-        ...profile.env, PF_ACTOR: 'butler', PF_PROFILE: butler.cell, PF_PROJECT: butler.project, PF_SESSION_ID: id,
+        ...profile.env, PF_ACTOR: 'butler', PF_PROFILE: butler.cell, PF_BUTLER_PROJECT: butler.project, PF_SESSION_ID: id,
       } : profile.env });
       const env: Record<string, string> = { ...profile.env, NODE_COMPILE_CACHE: nodeCompileCacheDir(options.state) };
       if (env.PF_STEP) env.PF_COMMIT_TRAILER = commitTrailer(item.requested?.model?.id ?? '', item.harness);
