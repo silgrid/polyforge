@@ -8,6 +8,8 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "exports": {
+    ".": "./src/index.ts",
+    "./kit": "./src/kit/index.ts",
     "./session": "./src/session/index.ts",
     "./settings": "./src/settings/index.ts",
     "./workflow": "./src/workflow/index.ts"
@@ -19,6 +21,7 @@
     "react": "19.3.1"
   },
   "devDependencies": {
+    "@polyforge/events": "0.0.0",
     "@playwright/test": "1.61.1",
     "@types/react": "19.2.17",
     "@types/react-dom": "19.2.3",

@@ -12,6 +12,9 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -35,6 +38,29 @@ func groupPeers(t *testing.T, e *srvEnv, labels ...string) []groupPeer {
 		out[i] = groupPeer{u.ID, k.Plain}
 	}
 	return out
+}
+
+func TestSoloProjectMailboxRoundTrip(t *testing.T) {
+	e := newSrvEnv(t)
+	// Both stations belong to the fixture's single human. Keep identity inside the test server.
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Set("Authorization", "Bearer "+e.key)
+		e.srv.ServeHTTP(w, r)
+	}))
+	defer hub.Close()
+	fixture := filepath.Join("..", "..", "..", "packages", "messaging", "test", "solo-project.ts")
+	cmd := exec.CommandContext(t.Context(), "node", "--conditions=source", fixture, hub.URL, t.TempDir())
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("mailbox round trip: %v\n%s", err, out)
+	}
+	var list api.ConversationsAnswer
+	if code, _ := e.do(t, "GET", "/api/v1/conversations", e.key, nil, &list); code != http.StatusOK || len(list.Conversations) != 1 {
+		t.Fatalf("expected one conversation, got %d: %+v", code, list)
+	}
+	g := list.Conversations[0]
+	if g.Name != "agents:alpha" || g.Kind != api.ConversationKindGroup || len(g.Members) != 1 || g.Members[0] != e.adminID || g.LastSeq != 2 {
+		t.Fatalf("wrong mailbox conversation: %+v", g)
+	}
 }
 
 func TestGroupRoutes(t *testing.T) {
