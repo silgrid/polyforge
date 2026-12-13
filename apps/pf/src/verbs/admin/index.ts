@@ -1,5 +1,6 @@
 import type { Verb } from '../../kernel/index.ts';
-import { apiKeysVerb, backupVerb, machinesVerb, projectsVerb, usersVerb, whoamiVerb } from '@polyforge/hub/host';
+import { apiKeysVerb, backupVerb, machinesVerb, usersVerb, whoamiVerb } from './admin.ts';
+import { projectsVerb } from './projects.ts';
 
 export const verbs: Record<string, Verb> = {
   whoami: whoamiVerb,

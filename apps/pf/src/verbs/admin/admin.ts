@@ -8,16 +8,17 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { api, go, type GoType } from '../../../../contract/index.ts';
-import { dataDir } from '../../../../settings/src/index.ts';
-import { privateKeyFromSeed, publicKeyRaw } from '../../machinesign/index.ts';
-import { parseCommandArgs, subFlags, type Verb } from '../../../../../apps/pf/src/kernel/index.ts';
-import { goQuote, readFileError, trimSpace } from '@polyforge/pf-core/gostd';
-import { finish, finishAs, finishLine, finishOrRaw, itemList, printJSON } from '../../../../../apps/pf/src/render/index.ts';
+import { api, go, trimSpace, type GoType } from '@polyforge/contract/host';
+import { dataDir } from '@polyforge/settings';
+import { privateKeyFromSeed, publicKeyRaw } from '@polyforge/hub';
+import { parseCommandArgs, subFlags, type Verb } from '../../kernel/index.ts';
+import { diagnosticString as goQuote } from '@polyforge/kernel';
+import { readFileError } from './repos.ts';
+import { finish, finishAs, finishLine, finishOrRaw, itemList, printJSON } from '../../render/index.ts';
 import {
   apiKeysCreate, apiKeysList, apiKeysRevoke, backup, machinesList, machinesPrimary, machinesRekey, usersCreate, usersGet, usersList, usersPatch, usersSearch, whoami,
-} from './ops.ts';
-import { renderApiKeys, renderMachines, renderUsers, renderUserSearch, UserSummaryList } from '../../../../../apps/pf/src/verbs/admin/render.ts';
+} from '@polyforge/hub';
+import { renderApiKeys, renderMachines, renderUsers, renderUserSearch, UserSummaryList } from './render.ts';
 
 // ---- whoami (polyforge#286) ----------------------------------------------------
 

@@ -5,6 +5,3 @@ export * from './src/engine/cellconfig.ts';
 export * from './src/projects.ts';
 export * from './src/users.ts';
 export * from './src/host-aihub.ts';
-export * from './src/verbs/admin/admin.ts';
-export * from './src/verbs/admin/projects.ts';
-export * from './src/verbs/admin/repos.ts';
