@@ -3,6 +3,7 @@ import { claudeEfforts, isCandidateHarness as isHarness, object as record, piEff
 import type { Catalog, Harness, HarnessPicks, ModelRef } from '@polyforge/contract';
 import type { AccessCapability, Adapter } from '../../session/src/adapters/types.ts';
 import { HttpError } from '../../../apps/station/src/http.ts';
+import { PfError } from '@polyforge/kernel';
 import type { Data } from '../../../apps/station/src/http.ts';
 import { allowAll, sameAccess } from '../../session/src/access/index.ts';
 import type { Access } from '../../session/src/access/index.ts';
@@ -77,7 +78,7 @@ function readCatalog(adapter: Adapter, cwd: string): Promise<Catalog | null> {
 }
 
 function unsupportedEffort() {
-  return new HttpError(409, '主机未报告当前模型支持此 Effort。');
+  return new PfError('HTTP-409', '主机未报告当前模型支持此 Effort。');
 }
 
 function validateRuntimeEfforts(adapters: Record<Harness, Adapter>): Record<Harness, Adapter> {
