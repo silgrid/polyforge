@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { OPS, client, op, decode } from '../src/index.ts';
 import { expected } from './reach-rows.ts';
+
+test('the socket reference lists the production principals', () => {
+  execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/uds-routes.ts', import.meta.url)), '--check']);
+});
 
 test('the operation inventory preserves the independent production matrix', () => {
   assert.equal(OPS.length, expected.production.length);

@@ -17,7 +17,6 @@
 import { ERROR_CODES, api, decode, marshal, protocol, wistatus } from '../../../contract/index.ts';
 import { asPfError, PfError, errorText } from '@polyforge/kernel';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { stepOriginRefusal } from '@polyforge/identity';
 import { answerError, answerJSON, type RouteHandler } from '@polyforge/contract/host';
 import { contextOf, type WatchHubContext, type WatchCtx, type WatchDeps } from './deps.ts';
 import { readArtifact } from './query.ts';
@@ -178,9 +177,6 @@ const goQuote = gostd.goQuote;
 export function artifactRoute(deps: WatchDeps): RouteHandler {
   return async (req) => {
     const wi = req.params.wi!;
-    // The artifact face is never reachable from a step process.
-    const reason = stepOriginRefusal(req.method, `/jobs/${wi}/artifact`, req.identity);
-    if (reason !== '') return answerError(ERROR_CODES.ErrDaemonForbidden, reason);
     const rel = queryGet(queryValues(req.rawQuery), 'path');
     const ctx = contextOf(deps, req.hub);
     const { cell } = ctx;

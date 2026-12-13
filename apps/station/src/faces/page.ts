@@ -10,6 +10,7 @@ export interface PageCall {
   res: ServerResponse;
   url: URL;
   origin: URL;
+  home?: URL;
   token: string;
   verify(): void;
   admitWrite(): void;

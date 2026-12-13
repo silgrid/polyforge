@@ -28,4 +28,3 @@ const npmMasks = [
   [/((?:_authToken|_auth|_password|authToken|token|password|secret)\s*[=:]\s*)\S+/gi, '$1***'], urlCredentials,
   [/\bnpm_[A-Za-z0-9]{16,}\b/g, 'npm_***'], [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '$1 ***'],
 ] as const;
-

@@ -22,7 +22,6 @@ import { ERROR_CODES, GO_ZERO_TIME, decode, marshal, protocol, type api } from '
 import { PfError } from '@polyforge/kernel';
 import * as harness from '../../../session/src/harness/index.ts';
 import { timeline } from '../../../session/src/sessionjsonl/index.ts';
-import { stepOriginRefusal } from '@polyforge/identity';
 import { answerError, answerJSON, type RouteHandler } from '@polyforge/contract/host';
 import { contextOf, type WatchCtx, type WatchDeps } from './deps.ts';
 import { pidAlive, queryGet, queryValues, stepDispatchLive, wireInt } from './util.ts';
@@ -106,8 +105,6 @@ export function parseTranscriptQuery(v: Map<string, string[]>): [TranscriptQuery
 export function transcriptRoute(deps: WatchDeps): RouteHandler {
   return async (req) => {
     const wi = req.params.wi ?? '';
-    const reason = stepOriginRefusal(req.method, `/jobs/${wi}/transcript`, req.identity);
-    if (reason !== '') return answerError(ERROR_CODES.ErrDaemonForbidden, reason);
     const [q, qerr] = parseTranscriptQuery(queryValues(req.rawQuery));
     if (qerr !== null) return answerError(ERROR_CODES.ErrDaemonBadInput, 'transcript: ' + qerr.message);
     const ctx = contextOf(deps, req.hub);

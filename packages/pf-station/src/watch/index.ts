@@ -12,6 +12,8 @@
 //   - queryLoop: no local entry — it dials out on the Cell's signed machine face.
 // No route here hands out an AIHub credential: the relay and the hub reads run on the Cell's own client.
 
+import { socket } from '@polyforge/contract';
+import { bindSocket } from '@polyforge/contract/host';
 import type { Hub, Route, SocketRegistrar } from '@polyforge/contract/host';
 import type { WatchDeps } from './deps.ts';
 import { paramsViewRoute } from './paramsview.ts';
@@ -39,10 +41,10 @@ interface WatchRouteDeps extends WatchDeps {
 
 /** The watch face's four Cell rows (Go daemon.go routes() registrations). */
 export const WATCH_ROUTES: readonly Route<WatchRouteDeps>[] = Object.freeze([
-  { scope: 'cell', method: 'GET', path: '/jobs/{wi}/watch', handler: (deps) => watchSnapshotRoute(deps, deps.snapsOf) },
-  { scope: 'cell', method: 'GET', path: '/jobs/{wi}/params', handler: paramsViewRoute },
-  { scope: 'cell', method: 'GET', path: '/jobs/{wi}/artifact', handler: artifactRoute },
-  { scope: 'cell', method: 'GET', path: '/jobs/{wi}/transcript', handler: transcriptRoute },
+  bindSocket<WatchRouteDeps>(socket.getJobsWatch, 'cell', (deps) => watchSnapshotRoute(deps, deps.snapsOf)),
+  bindSocket<WatchRouteDeps>(socket.getJobsParams, 'cell', paramsViewRoute),
+  bindSocket<WatchRouteDeps>(socket.getJobsArtifact, 'cell', artifactRoute),
+  bindSocket<WatchRouteDeps>(socket.getJobsTranscript, 'cell', transcriptRoute),
 ]);
 
 /** Attaches the four watch rows (WATCH_ROUTES). */

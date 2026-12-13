@@ -1,3 +1,4 @@
+import type { Operation } from '../op.ts';
 import { PfError, asPfError, errorText } from '@polyforge/kernel';
 import { ERROR_CODES } from './gen/errors.ts';
 import { envelopeLine } from './envelope.ts';
@@ -111,6 +112,10 @@ export interface RoutePattern {
 /** One row of a station module's route table: its pattern and the handler the module's dependencies make. */
 export interface Route<D> extends RoutePattern {
   readonly handler: (deps: D) => RouteHandler;
+}
+
+export function bindSocket<D>(operation: Operation, scope: Scope, handler: Route<D>['handler']): Route<D> {
+  return { scope, method: operation.method === '*' ? '' : operation.method, path: operation.path, handler };
 }
 
 export interface SocketRegistrar {

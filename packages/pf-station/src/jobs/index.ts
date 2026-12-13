@@ -9,6 +9,8 @@
 //   - GET /jobs/{wi}/overrides is a read any caller may make, a step or task agent included (as Go's GET).
 // No route here gives a step agent an AIHub credential: the hub calls run on the Cell's own client.
 
+import { socket } from '@polyforge/contract';
+import { bindSocket } from '@polyforge/contract/host';
 import type { Route, SocketRegistrar } from '@polyforge/contract/host';
 import { answerRoute } from '../../../messaging/index.ts';
 import type { JobsDeps } from './deps.ts';
@@ -63,17 +65,17 @@ export {
 
 /** The job routes' Cell rows. */
 export const JOBS_ROUTES: readonly Route<JobsDeps>[] = Object.freeze([
-  { scope: 'cell', method: 'POST', path: '/jobs/{wi}/answer', handler: answerRoute },
-  { scope: 'cell', method: 'POST', path: '/jobs/{wi}/claim', handler: claimRoute },
-  { scope: 'cell', method: 'POST', path: '/jobs/{wi}/adopt', handler: adoptRoute },
-  { scope: 'cell', method: 'POST', path: '/jobs/{wi}/resume-paused', handler: resumePausedRoute },
-  { scope: 'cell', method: 'POST', path: '/jobs/{wi}/pause', handler: pauseRoute },
-  { scope: 'cell', method: 'POST', path: '/jobs/{wi}/wrap', handler: wrapRoute },
-  { scope: 'cell', method: 'POST', path: '/jobs/{wi}/session-claim', handler: sessionClaimRoute },
-  { scope: 'cell', method: 'POST', path: '/jobs/{wi}/session-note', handler: sessionNoteRoute },
-  { scope: 'cell', method: 'GET', path: '/jobs/{wi}/session-notes', handler: sessionNotesRoute },
-  { scope: 'cell', method: 'GET', path: '/jobs/{wi}/overrides', handler: overrideViewRoute },
-  { scope: 'cell', method: 'POST', path: '/jobs/{wi}/overrides', handler: overrideWriteRoute },
+  bindSocket<JobsDeps>(socket.postJobsAnswer, 'cell', answerRoute),
+  bindSocket<JobsDeps>(socket.postJobsClaim, 'cell', claimRoute),
+  bindSocket<JobsDeps>(socket.postJobsAdopt, 'cell', adoptRoute),
+  bindSocket<JobsDeps>(socket.postJobsResumePaused, 'cell', resumePausedRoute),
+  bindSocket<JobsDeps>(socket.postJobsPause, 'cell', pauseRoute),
+  bindSocket<JobsDeps>(socket.postJobsWrap, 'cell', wrapRoute),
+  bindSocket<JobsDeps>(socket.postJobsSessionClaim, 'cell', sessionClaimRoute),
+  bindSocket<JobsDeps>(socket.postJobsSessionNote, 'cell', sessionNoteRoute),
+  bindSocket<JobsDeps>(socket.getJobsSessionNotes, 'cell', sessionNotesRoute),
+  bindSocket<JobsDeps>(socket.getJobsOverrides, 'cell', overrideViewRoute),
+  bindSocket<JobsDeps>(socket.postJobsOverrides, 'cell', overrideWriteRoute),
 ]);
 
 /** Attaches the job rows (JOBS_ROUTES). */

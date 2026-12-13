@@ -2,6 +2,8 @@ import { OPS, decode, type Operation } from '@polyforge/contract';
 import { PfError } from '@polyforge/kernel';
 import { HttpError, record } from '../http.ts';
 
+import type { PageBindings } from './page.ts';
+
 const rows = OPS.filter(row => row.face !== 'socket').sort((a, b) => a.path.indexOf('{') - b.path.indexOf('{'));
 
 export function selectPage(face: 'http' | 'preview', method: string, path: string, native: boolean, reveal = false) {
@@ -21,6 +23,18 @@ export function selectPage(face: 'http' | 'preview', method: string, path: strin
 
 export function pageKey(operation: Operation): `${string} /${string}` {
   return `${operation.method} ${operation.path}` as `${string} /${string}`;
+}
+
+export function mountedPages(http: PageBindings, preview: PageBindings, upgrade: (...args: never[]) => void) {
+  const operations = rows.filter(row => row.method === 'UPGRADE' && upgrade);
+  for (const [face, bindings] of [['http', http], ['preview', preview]] as const) {
+    for (const key of Object.keys(bindings)) {
+      const matches = rows.filter(row => row.face === face && pageKey(row) === key);
+      if (!matches.length) throw new Error(`Undeclared ${face} binding: ${key}`);
+      operations.push(...matches);
+    }
+  }
+  return operations;
 }
 
 export function pageFailure(error: unknown) {

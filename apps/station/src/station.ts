@@ -52,7 +52,7 @@ import { accounts } from './faces/accounts.ts';
 import { host as hostPages } from './faces/host.ts';
 import { files } from './faces/files.ts';
 import { items } from './faces/items.ts';
-import { pageFailure, pageKey, selectPage } from './faces/http.ts';
+import { mountedPages, pageFailure, pageKey, selectPage } from './faces/http.ts';
 import { respond, type PageCall, type PageBindings } from './faces/page.ts';
 
 const maintenanceLeaseMs = 60_000;
@@ -72,7 +72,8 @@ function writeRoute(path: string): string {
   return ['/api', ...rest.slice(0, 2).map(part => /^[a-z][a-z0-9-]{0,31}$/.test(part) ? part : ':id')].join('/');
 }
 
-export function createStation(config: Config, nativeAdapters: Record<Harness, Adapter>, harnesses = createHarnesses(config)) {
+export function createStation(config: Config, nativeAdapters: Record<Harness, Adapter>, harnesses = createHarnesses(config),
+  resourceRoots?: { cgroup: string; proc: string }) {
   const startedAt = Date.now();
   const { state, workspace, web } = config;
   const { executable } = harnesses;
@@ -231,9 +232,9 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     return place && { cwd: place.path };
   };
   // An OOM kill in the host's cgroup tells every open page (host-memory.ts).
-  const hostMemory = watchHostMemory(frame => events.broadcast(frame));
+  const hostMemory = watchHostMemory(frame => events.broadcast(frame), resourceRoots);
   // The 主机资源 curves' history, from this start on (host-resource-history.ts).
-  const resourceSampler = startResourceSampler();
+  const resourceSampler = startResourceSampler(resourceRoots);
   const forks = new Set<Promise<Session>>();
   // A write sent again with its request ID after its answer was lost runs once (request-ids.ts).
   const requestIds = createRequestIds();
@@ -484,7 +485,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
    */
   function previewRefusal(req: IncomingMessage, origin: URL): 401 | 403 | undefined {
     if (!sameOrigin(req, origin) || embedded.has(String(req.headers['sec-fetch-dest']))) return 403;
-    if (!auth.authenticated(req)) return 401;
+
   }
 
   /**
@@ -499,14 +500,37 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       req.headers['sec-fetch-site'] === 'same-site' && req.headers['sec-fetch-mode'] === 'navigate' &&
       (dest === 'document' || (frame && dest === 'iframe'));
     if (!sameOrigin(req, origin) && !sameSite) return 403;
-    if (!auth.authenticated(req, home)) return 401;
+
   }
 
   const workflow = respond(workflows.handle);
   const analysis = respond(createLaneAnalysis({ pf, scope: workspaces.scope }).handle);
   const manage = respond(butler.handle);
   const image = respond(sessionImageRoute((id, name) => store.imagePath(id, name)));
+  const previewPages: PageBindings = {
+    'GET /frame/': previewOrigin,
+    'HEAD /frame/': previewOrigin,
+    'GET /frame/frame.js': previewOrigin,
+    'HEAD /frame/frame.js': previewOrigin,
+    'GET /files': previewOrigin,
+    'HEAD /files': previewOrigin,
+    'GET /files/{path...}': previewOrigin,
+    'HEAD /files/{path...}': previewOrigin,
+    '* /preview/{path...}': previewOrigin,
+  };
   const pages: PageBindings = {
+    'GET /': redirect,
+    'HEAD /': redirect,
+    'GET /app': app,
+    'HEAD /app': app,
+    'GET /app/{path...}': app,
+    'HEAD /app/{path...}': app,
+    'GET /files': redirectFiles,
+    'HEAD /files': redirectFiles,
+    'GET /files/{path...}': redirectFiles,
+    'HEAD /files/{path...}': redirectFiles,
+    '* /preview/{path...}': proxy,
+    'GET /api/version': ({ res }) => json(res, 200, config.native!.release),
     ...accounts(pf, workspace, aihub.defaultHub, workspaces, devices),
     ...items(pf, workspace, workspaces.scope, aihub.defaultHub),
     ...files(preview, readRoot, writeRoot, filePlace, fileReadOnly),
@@ -1158,17 +1182,29 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     return json(res, 200, { success: true });
   }
 
-  /** A preview origin answers dev pages and the 网页 tab's frame page alone (origins.ts): no API, no page, no login. */
-  function previewOrigin(req: IncomingMessage, res: ServerResponse, url: URL, origin: URL, home: URL): Promise<void> | void {
-    const path = url.pathname;
-    const frame = path.startsWith('/frame/');
-    const files = isFilesPath(path);
-    const match = selectPage('preview', req.method!, path, !!config.native);
-    if (!match) throw new HttpError(404, 'Not found.');
-    const refusal = previewOriginRefusal(req, origin, home, frame);
-    if (refusal) return files ? www.refusePage(res, refusal, home) : preview.refusePage(res, refusal);
-    if (files) return www.serve(req, res, url, home);
-    return frame ? serveFrame(req, res, url, home) : preview.serve(req, res, url, origin, home);
+  function redirect({ res, url }: PageCall) {
+    if (!web) throw new HttpError(404, 'Not found.');
+    res.writeHead(302, { location: `/app/${url.search}` }).end();
+  }
+
+  function app({ req, res, url, origin }: PageCall) {
+    if (!web) throw new HttpError(404, 'Not found.');
+    res.setHeader('content-security-policy', `frame-src ${origins.previewOf(origin)?.origin ?? "'none'"}`);
+    return serveApp(req, res, web, url);
+  }
+
+  function redirectFiles({ req, res, url, origin }: PageCall) {
+    return www.redirect(req, res, url, origins.previewOf(origin));
+  }
+
+  function proxy({ req, res, url, origin }: PageCall) {
+    return preview.serve(req, res, url, origin);
+  }
+
+  function previewOrigin({ req, res, url, origin, home }: PageCall) {
+    if (!home) throw new HttpError(404, 'Not found.');
+    if (isFilesPath(url.pathname)) return www.serve(req, res, url, home);
+    return url.pathname.startsWith('/frame/') ? serveFrame(req, res, url, home) : preview.serve(req, res, url, origin, home);
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -1179,50 +1215,31 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     const refused = (status: number, message: string, extra: Data = {}) =>
       new HttpError(status, message, write ? { ...extra, ok: false, outcome: 'refused' } : extra);
     const { origin, url, previewOf } = admit(req, refused);
-    if (previewOf) return previewOrigin(req, res, url, origin, previewOf);
     const path = url.pathname;
-    const match = selectPage('http', method!, path, !!config.native);
+    const face = previewOf ? 'preview' : 'http';
+    const api = !previewOf && path.startsWith('/api/');
+    if (api && !sameOrigin(req, origin)) throw refused(403, '请求来源不被允许。');
+    const token = auth.authenticated(req, previewOf) ?? '';
+    const principal = { kind: !token ? 'none' as const : devices.sessionDevice(token) ? 'device' as const : 'user' as const };
+    const match = selectPage(face, method!, path, !!config.native);
     if (!match) {
-      if (path.startsWith('/api/') && !auth.authenticated(req)) throw refused(401, loginRequired, { accepted: false });
+      if (api && !token) throw refused(401, loginRequired, { accepted: false });
       throw refused(404, 'Not found.');
     }
     const { operation, params } = match;
-    // A preview (preview.ts) writes nothing of the host's: no request IDs, no write admission, no maintenance refusal.
-    if (path === '/preview' || path.startsWith('/preview/')) {
-      if (config.native) throw refused(404, 'Not found.');
-      const refusal = previewRefusal(req, origin);
-      return refusal ? preview.refusePage(res, refusal) : preview.serve(req, res, url, origin);
-    }
-    // A static file opens on the preview origin, never as the host page's own origin (www.ts).
-    if (isFilesPath(path)) return www.redirect(req, res, url, origins.previewOf(origin));
-    if (web && (path === '/app' || path.startsWith('/app/'))) {
-      // The page frames its 网页 tabs from its preview origin and nothing else (renderer index.html leaves frame-src to this).
-      res.setHeader('content-security-policy', `frame-src ${origins.previewOf(origin)?.origin ?? "'none'"}`);
-      return serveApp(req, res, web, url);
-    }
-    // The bare host address (typed on a phone, say) opens the page rather than the API's 404.
-    if (web && path === '/' && (method === 'GET' || method === 'HEAD')) {
-      res.writeHead(302, { location: `/app/${url.search}` }).end();
-      return;
-    }
-    if (!path.startsWith('/api/')) throw new HttpError(404, 'Not found.');
-    if (!sameOrigin(req, origin)) throw refused(403, '请求来源不被允许。');
-
-    // Public on the page origin, including to a step agent; disclosure is limited to release compatibility.
-    if (path === '/api/version' && config.native) {
-      if (method !== 'GET') throw refused(405, 'Method not allowed.');
-      return json(res, 200, config.native.release);
-    }
-    const token = auth.authenticated(req) ?? '';
-    const principal = { kind: !token ? 'none' as const : devices.sessionDevice(token) ? 'device' as const : 'user' as const };
-    if (!authorize(principal, operation)) {
+    const handler = (previewOf ? previewPages : pages)[pageKey(operation)];
+    if (!handler) throw new HttpError(404, 'Not found.');
+    const allowed = authorize(principal, operation);
+    if (previewOf || handler === proxy) {
+      const reason = previewOf ? previewOriginRefusal(req, origin, previewOf, path.startsWith('/frame/')) : previewRefusal(req, origin);
+      const denial = reason ?? (allowed ? undefined : 401);
+      if (denial) return previewOf && isFilesPath(path) ? www.refusePage(res, denial, previewOf) : preview.refusePage(res, denial);
+    } else if (!allowed) {
       if (!token) throw refused(401, loginRequired, { accepted: false });
       if (path === '/api/devices/pairing') throw refused(403, '只有用主机密钥登录的页面能添加手机。', { code: 'pairing-needs-host-key' });
       throw new HttpError(403, 'AGENTS.md 请在电脑上编辑。');
     }
-    const handler = pages[pageKey(operation)];
-    if (!handler) throw new HttpError(404, 'Not found.');
-    const run = () => handler({ operation, principal, params, req, res, url, origin, token, verify: () => authorizeRequest(token), admitWrite });
+    const run = () => handler({ operation, principal, params, req, res, url, origin, home: previewOf, token, verify: () => authorizeRequest(token), admitWrite });
     let writing: { route: string; since: number } | undefined;
     function admitWrite() {
       try { authorizeRequest(token); } catch (error) {
@@ -1235,7 +1252,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       writing ??= { route: writeRoute(path), since: Date.now() };
       writes.add(writing);
     };
-    if (operation.allow.includes('none') || handler === maintenancePage) return run();
+    if (!api || operation.allow.includes('none') || handler === maintenancePage) return run();
     try {
       if (method !== 'GET' && method !== 'HEAD' && handler !== agent &&
           !(handler === streamAction && !path.endsWith('/shell'))) admitWrite();
@@ -1265,8 +1282,11 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     socket.on('error', () => socket.destroy());
     try {
       const { origin, url, previewOf } = admit(req, (status, message) => new HttpError(status, message));
-      if (config.native && !previewOf) return rawReply(socket, 404, 'Not found.');
-      const refusal = previewOf ? previewOriginRefusal(req, origin, previewOf, false) : previewRefusal(req, origin);
+      const match = selectPage(previewOf ? 'preview' : 'http', 'UPGRADE', url.pathname, !!config.native);
+      if (!match) return rawReply(socket, 404, 'Not found.');
+      const token = auth.authenticated(req, previewOf);
+      const allowed = authorize({ kind: !token ? 'none' : devices.sessionDevice(token) ? 'device' : 'user' }, match.operation);
+      const refusal = (previewOf ? previewOriginRefusal(req, origin, previewOf, false) : previewRefusal(req, origin)) ?? (allowed ? undefined : 401);
       if (refusal) return rawReply(socket, refusal, refusal === 401 ? loginRequired : '请求来源不被允许。');
       void preview.upgrade(req, socket, head, url, origin).catch(() => socket.destroy());
     } catch (error) {
@@ -1302,5 +1322,6 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   }
 
   void butler.reconcile();
-  return { server, previewServer, close, origins };
+  const operations = mountedPages(pages, previewPages, onUpgrade);
+  return { server, previewServer, close, origins, operations };
 }

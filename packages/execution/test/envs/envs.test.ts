@@ -19,7 +19,7 @@ import {
   ENVS_ROUTES, EnvDeployAttr, RunMarkerVar, deployEnv, listEnvs, readHostValues, readRecord, recoverDeploys, redact, setHostValue, showEnv,
   writeRecordSync, type EnvsContext,
 } from '../../src/envs/index.ts';
-import type { RouteRequest } from '@polyforge/contract/host';
+import { Router } from '@polyforge/identity';
 
 const T = { timeout: 60_000 };
 const TOKEN = 'tok-' + 'Zq81'.repeat(6);
@@ -278,12 +278,14 @@ test('redact: credential values (each line of a multi-line one), then secret sha
 });
 
 test('routes: an agent neither reads nor drives the environments', T, async () => {
-  for (const r of ENVS_ROUTES.filter((x) => x.method === 'GET')) {
-    const h = r.handler({ context: () => { throw new Error('not reached'); } });
-    const req = { method: 'GET', path: r.path, rawQuery: '', params: {}, headers: {}, body: new Uint8Array(), cell: null, signal: new AbortController().signal,
-      identity: { kind: 'step', claims: { cell: 'default', wi: 'wi_1', step: 'build', round: 1, spawnN: 1, kind: 'step' } } } as unknown as RouteRequest;
-    const res = await h(req);
-    assert.equal(res.status, 403);
+  const router = new Router({ hubs: { resolve() { throw new Error('not reached'); } } });
+  for (const r of ENVS_ROUTES) {
+    router.registerRoute(r.method, r.path, r.scope, r.handler({ context: () => { throw new Error('not reached'); } }));
+    for (const kind of ['step', 'task'] as const) {
+      const res = await router.dispatch({ method: r.method, path: r.path },
+        { kind, claims: { cell: 'default', wi: 'wi_1', step: 'build', round: 1, spawnN: 1, kind } });
+      assert.equal(res.status, 403);
+    }
   }
   assert.deepEqual(ENVS_ROUTES.map((r) => `${r.method} ${r.path}`), ['GET /ops/envs', 'GET /ops/envs/show', 'POST /ops/envs/set', 'POST /ops/envs/credential', 'POST /ops/envs/deploy']);
 });

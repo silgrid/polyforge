@@ -9,3 +9,5 @@ export function socketOperation(method: string, path: string) {
   if (!row) throw new Error(`undeclared station operation: ${method} ${path}`);
   return row;
 }
+
+export { socket } from './socket.ts';

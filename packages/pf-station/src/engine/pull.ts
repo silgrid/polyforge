@@ -6,6 +6,8 @@
 // Reach: the user face only — the guard refuses a step or task token DAEMON-403 before the handler: pulling work onto
 // this host is an operator's act (or the butler's, which runs as the user face).
 
+import { socket } from '@polyforge/contract';
+import { bindSocket } from '@polyforge/contract/host';
 import { go, marshal, type GoType } from '../../../contract/index.ts';
 import { decodeBody } from '../jobs/body.ts';
 import { answerErrorOf, answerJSON, type Route, type RouteHandler } from '@polyforge/contract/host';
@@ -46,4 +48,4 @@ function pullRoute(deps: PullRoutesDeps): RouteHandler {
   };
 }
 
-export const PULL_ROUTES: readonly Route<PullRoutesDeps>[] = Object.freeze([{ scope: 'cell', method: 'POST', path: '/ops/pull', handler: pullRoute }]);
+export const PULL_ROUTES: readonly Route<PullRoutesDeps>[] = Object.freeze([bindSocket<PullRoutesDeps>(socket.postOpsPull, 'cell', pullRoute)]);

@@ -16,7 +16,6 @@ import { conciseRule, taskProhibitedActions } from '../../../session/src/harness
 import { checkSuggestions, laneFindings, laneStats, laneVerdict, sampleCases, versionRows, type Finding, type LaneStats, type LaneStatsBlock, type RunSummary, type SampledCase, type Suggestion } from '../index.ts';
 import { ErrNotFound, StateCapped, StateCompleted, StateRunning, type Task } from '../../../session/src/task/index.ts';
 import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
-import { agentRefusal } from '@polyforge/identity';
 import { answerError, answerJSON, type RouteRequest } from '@polyforge/contract/host';
 import type { AnalysisFace } from './face.ts';
 import { LaneAnalysisPrompt } from './lane_analysis_prompt.ts';
@@ -215,11 +214,6 @@ async function settleLoaded(face: AnalysisFace, a: LaneAnalysis): Promise<LaneAn
   return next;
 }
 
-function userOnly(req: RouteRequest): EngineResponse | null {
-  const refusal = agentRefusal(req.method, req.path, req.identity);
-  return refusal === '' ? null : answerError(ERROR_CODES.ErrDaemonForbidden, refusal);
-}
-
 const answer = (status: number, v: unknown) => answerJSON(status, JSON.stringify(v) + '\n');
 
 /**
@@ -279,8 +273,6 @@ export async function laneAnalysisStartRoute(face: AnalysisFace, req: RouteReque
 
 /** GET /lane-analysis/{id}: the record, settled when its task has ended. */
 export async function laneAnalysisShowRoute(face: AnalysisFace, req: RouteRequest): Promise<EngineResponse> {
-  const refused = userOnly(req);
-  if (refused !== null) return refused;
   const id = req.params.id ?? '';
   const a = idPattern.test(id) ? await settle(face, id) : null;
   if (a === null) return answerError(ERROR_CODES.ErrDaemonNotFound, `lane analysis ${id} not found`);
@@ -289,8 +281,6 @@ export async function laneAnalysisShowRoute(face: AnalysisFace, req: RouteReques
 
 /** GET /lane-analysis?project=&lane=: this Cell's analyses of the lane, newest first, without their statistics. */
 export async function laneAnalysisListRoute(face: AnalysisFace, req: RouteRequest): Promise<EngineResponse> {
-  const refused = userOnly(req);
-  if (refused !== null) return refused;
   const q = new URLSearchParams(req.rawQuery);
   const project = q.get('project') ?? '';
   const lane = q.get('lane') ?? '';
