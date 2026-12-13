@@ -25,6 +25,7 @@ async function execute(args: string[], call: Call, signal?: AbortSignal) {
   if (positionals.length) throw new Error('Unexpected step run argument');
   const lease = await call('/step/run', { ...values, phase: 'begin', argv, cwd: process.cwd() }, signal) as { id: string; path: string; cwd: string };
   let exit = 127;
+  let value: unknown;
   let fd: number | undefined;
   try {
     fd = openSync(lease.path, 'w');
@@ -35,9 +36,9 @@ async function execute(args: string[], call: Call, signal?: AbortSignal) {
     });
   } finally {
     if (fd !== undefined) closeSync(fd);
-    if (fd === undefined) await call('/step/run', { phase: 'end', id: lease.id, exit });
+    value = await call('/step/run', { phase: 'end', id: lease.id, exit });
   }
-  return { exit, value: await call('/step/run', { phase: 'end', id: lease.id, exit }) };
+  return { exit, value };
 }
 
 export async function toolCommand(argv: string[], call: Call, signal?: AbortSignal, project?: string) {
@@ -92,6 +93,6 @@ export async function toolCommand(argv: string[], call: Call, signal?: AbortSign
     if (values.heads) return send({ wi, heads: JSON.parse(body(values.heads as string)) });
     return send({ wi, ...values });
   }
-  if (tail.length || !['/run/start', '/run/stop', '/run/show', '/run/wrap'].includes(path)) throw new Error('Unknown tool or argument');
+  if (tail.length || !['/run/start', '/run/stop', '/run/show', '/run/publish', '/run/wrap'].includes(path)) throw new Error('Unknown tool or argument');
   return send({ wi });
 }
