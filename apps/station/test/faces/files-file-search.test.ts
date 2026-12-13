@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { chmod, mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import type { IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -25,12 +25,12 @@ import { createStation } from '../../src/station.ts';
 
 const password = 'fixture only';
 const origin = 'https://station.test';
-const linux = { timeout: 30_000, skip: process.platform !== 'linux' };
+const fileTest = { timeout: 30_000 };
 const root = process.getuid?.() === 0;
 const idle: Adapter = { available: async () => true, start: async () => { throw new Error('No runtime in the search tests.'); } };
 
 async function tree(t: TestContext) {
-  const base = await mkdtemp(join(tmpdir(), 'pf-file-search-'));
+  const base = await mkdtemp(join(await realpath(tmpdir()), 'pf-file-search-'));
   t.after(async () => {
     // A test may leave a folder unreadable: make it removable again first.
     await chmod(join(base, 'work', 'project', 'locked'), 0o755).catch(() => {});
@@ -48,7 +48,7 @@ async function tree(t: TestContext) {
 
 const query = (path: string) => `?${new URLSearchParams({ path })}`;
 
-test('the search lists the files whose path ends with the given one, shallow ones first, by segment', linux, async t => {
+test('the search lists the files whose path ends with the given one, shallow ones first, by segment', fileTest, async t => {
   const { base, workspace, cwd, put } = await tree(t);
   await put('lib/kv_router/indexer/traits.rs');
   await put('indexer/traits.rs');
@@ -79,7 +79,7 @@ test('the search lists the files whose path ends with the given one, shallow one
   assert.deepEqual(await searchSessionFiles(workspace, cwd, query('routing_host.rs')), { path: 'routing_host.rs', matches: [], truncated: false });
 });
 
-test('the search stops at its match and scan caps and says the list is cut short', linux, async t => {
+test('the search stops at its match and scan caps and says the list is cut short', fileTest, async t => {
   const { workspace, cwd, put } = await tree(t);
   for (let index = 0; index < 6; index += 1) await put(`m${index}/config.ts`);
   await put('z/late/config.ts');
@@ -91,7 +91,7 @@ test('the search stops at its match and scan caps and says the list is cut short
   assert.deepEqual((await searchSessionFiles(workspace, cwd, query('late/config.ts'))).matches, ['z/late/config.ts']);
 });
 
-test('a path of several names is looked up below each folder named like its first, however deep the file lies', linux, async t => {
+test('a path of several names is looked up below each folder named like its first, however deep the file lies', fileTest, async t => {
   const { workspace, cwd, put } = await tree(t);
   await put('.repo/polyforge/apps/desktop/src/renderer/FileView.tsx');
   for (let index = 0; index < 10; index += 1) await put(`capsules/c${index}/repos/x/apps/desktop/src/renderer/FileView.tsx`);
@@ -108,7 +108,7 @@ test('a path of several names is looked up below each folder named like its firs
     ...Array.from({ length: 10 }, (_, index) => `capsules/c${index}/repos/x/apps/desktop/src/renderer/FileView.tsx`)]);
 });
 
-test('the search leaves out a folder it cannot read and goes on', linux, async t => {
+test('the search leaves out a folder it cannot read and goes on', fileTest, async t => {
   const { workspace, cwd, put } = await tree(t);
   await put('locked/inner/notes.md');
   await put('open/notes.md');
@@ -136,7 +136,7 @@ async function workspaces(t: TestContext) {
   return { ...found, osp, gmi, places, putIn: put };
 }
 
-test('the workspace search finds a relative path in the other registered workspaces, .repo too, each match with its workspace', linux, async t => {
+test('the workspace search finds a relative path in the other registered workspaces, .repo too, each match with its workspace', fileTest, async t => {
   const { workspace, cwd, osp, gmi, places, put, putIn } = await workspaces(t);
   await putIn(gmi, '.repo/ieops-datachain/kv-indexer/Cargo.toml');
   await putIn(osp, 'notes/Cargo.toml');
@@ -158,7 +158,7 @@ test('the workspace search finds a relative path in the other registered workspa
   }
 });
 
-test('the workspace search never leaves the registered workspaces: no symlink followed, an unreadable workspace left out', linux, async t => {
+test('the workspace search never leaves the registered workspaces: no symlink followed, an unreadable workspace left out', fileTest, async t => {
   const { base, workspace, cwd, osp, gmi, places, putIn } = await workspaces(t);
   await mkdir(join(base, 'outside', 'secret'), { recursive: true });
   await writeFile(join(base, 'outside', 'secret', 'keys.toml'), 'outside');
@@ -176,7 +176,7 @@ test('the workspace search never leaves the registered workspaces: no symlink fo
     [{ workspace: workspacePlaceId(gmi), name: 'gmi-ws', root: gmi, path: 'lib/main.rs' }]);
 });
 
-test('the workspace search shares its match cap and its time across the workspaces and says the list is cut short', linux, async t => {
+test('the workspace search shares its match cap and its time across the workspaces and says the list is cut short', fileTest, async t => {
   const { workspace, cwd, osp, gmi, places, putIn } = await workspaces(t);
   for (const folder of [osp, gmi]) for (let index = 0; index < 3; index += 1) await putIn(folder, `m${index}/config.ts`);
   const capped = await searchWorkspaces(workspace, places, query('config.ts'), cwd, { matches: 4, scanned: 1_000 });
@@ -188,7 +188,7 @@ test('the workspace search shares its match cap and its time across the workspac
     { path: 'config.ts', matches: [], truncated: true });
 });
 
-test('an absolute path names the innermost registered workspace holding it, its path below that folder', linux, async t => {
+test('an absolute path names the innermost registered workspace holding it, its path below that folder', fileTest, async t => {
   const { base, workspace, cwd, gmi, places } = await workspaces(t);
   const inner = join(gmi, '.repo', 'nested');
   const all = [...places, { id: workspacePlaceId(inner), name: 'nested', path: inner }];
@@ -242,7 +242,7 @@ async function station(t: TestContext, more: { path: string; name: string }[] = 
   return { base, workspace, cwd, put, id, cookie, fetchAll, search };
 }
 
-test('GET file-search answers the session\'s matches behind the host login, and refuses paths it does not take', linux, async t => {
+test('GET file-search answers the session\'s matches behind the host login, and refuses paths it does not take', fileTest, async t => {
   const { base, workspace, cwd, put, id, cookie, fetchAll, search } = await station(t);
   await put('src/indexer/traits.rs', 'fixture');
   const found = await search('indexer/traits.rs');
@@ -270,7 +270,7 @@ test('GET file-search answers the session\'s matches behind the host login, and 
   assert.doesNotMatch(moved.body, new RegExp(base));
 });
 
-test('GET workspace-search answers the other workspaces\' matches behind the host login; the file routes then read that folder', linux, async t => {
+test('GET workspace-search answers the other workspaces\' matches behind the host login; the file routes then read that folder', fileTest, async t => {
   const { workspace, put, id, cookie, fetchAll } = await station(t, [{ path: 'gmi-ws', name: 'gmi-ws' }]);
   const gmi = join(workspace, 'gmi-ws');
   await mkdir(join(gmi, '.repo', 'ieops-datachain', 'kv-indexer'), { recursive: true });
@@ -314,7 +314,7 @@ test('GET workspace-search answers the other workspaces\' matches behind the hos
 });
 
 // GET /api/sessions/<id>/file-index: the files the composer's 「@」 menu filters (files.ts indexSessionFiles), read inside the same boundary as the search.
-test('the index lists the files below the working directory, shallow ones first, inside the search\'s boundary', linux, async t => {
+test('the index lists the files below the working directory, shallow ones first, inside the search\'s boundary', fileTest, async t => {
   const { base, workspace, cwd, put } = await tree(t);
   await put('src/lib/file fuzzy.ts');
   await put('README.md');
@@ -342,7 +342,7 @@ test('the index lists the files below the working directory, shallow ones first,
 
 // SLASHFIX: in a git repository the index lists what git does (tracked, and untracked but not ignored), each file still
 // read through the same held folders; a repository nested untracked inside is listed whole, as git names it.
-test('in a git repository the index leaves out what .gitignore ignores', linux, async t => {
+test('in a git repository the index leaves out what .gitignore ignores', fileTest, async t => {
   const { base, workspace, cwd, put } = await tree(t);
   const git = (...args: string[]) => execFileSync('git', args, { cwd, env: { PATH: process.env.PATH, HOME: base, GIT_CONFIG_NOSYSTEM: '1' } });
   git('init', '-q');
@@ -363,7 +363,7 @@ test('in a git repository the index leaves out what .gitignore ignores', linux, 
   assert.deepEqual(await indexSessionFiles(workspace, join(cwd, 'src'), ''), { truncated: false, files: ['app.ts'] });
 });
 
-test('GET file-index answers the session\'s files behind the host login', linux, async t => {
+test('GET file-index answers the session\'s files behind the host login', fileTest, async t => {
   const { base, workspace, cwd, put, id, cookie, fetchAll } = await station(t);
   await put('src/indexer/traits.rs', 'fixture');
   await put('notes.md', 'fixture');

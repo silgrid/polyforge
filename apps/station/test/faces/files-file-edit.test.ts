@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import fs, { chmod, chown, link, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import fs, { chmod, chown, link, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { request } from 'node:http';
@@ -27,7 +27,7 @@ import { createStation } from '../../src/station.ts';
 
 const password = 'fixture only';
 const origin = 'https://station.test';
-const linux = { timeout: 30_000, skip: process.platform !== 'linux' };
+const fileTest = { timeout: 30_000 };
 const root = process.getuid?.() === 0;
 const maxBytes = 256 * 1024;
 const version = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
@@ -38,7 +38,7 @@ const idle: Adapter = { available: async () => true, start: async () => { throw 
 type Reply = { status: number; headers: IncomingHttpHeaders; body: Buffer; json: () => Record<string, unknown> };
 
 async function setup(t: TestContext, { deleted = false } = {}) {
-  const dir = await mkdtemp(join(tmpdir(), 'pf-file-edit-'));
+  const dir = await mkdtemp(join(await realpath(tmpdir()), 'pf-file-edit-'));
   t.after(async () => {
     // A user without privileges cannot empty the folders a test sealed (symlinks inside are not followed).
     if (!root) execFileSync('chmod', ['-R', 'u+rwX', dir]);
@@ -104,7 +104,7 @@ async function leftovers(dir: string, ...keep: string[]) {
   return (await readdir(dir)).filter(name => !keep.includes(name));
 }
 
-test('a preview of a whole file names its version and whether the host may replace it', linux, async t => {
+test('a preview of a whole file names its version and whether the host may replace it', fileTest, async t => {
   const { cwd, preview } = await setup(t);
   const text = '\uFEFF第一行\r\nsecond\tline\n';
   await writeFile(join(cwd, 'notes.md'), text);
@@ -131,7 +131,7 @@ test('a preview of a whole file names its version and whether the host may repla
   assert.equal((await preview('twin.txt')).json().writable, false);
 });
 
-test('a save replaces the file atomically with the new text, keeping its mode, and answers the new version', linux, async t => {
+test('a save replaces the file atomically with the new text, keeping its mode, and answers the new version', fileTest, async t => {
   const { cwd, preview, save } = await setup(t);
   const target = join(cwd, 'script.sh');
   await writeFile(target, '#!/bin/sh\necho old\n');
@@ -158,7 +158,7 @@ test('a save replaces the file atomically with the new text, keeping its mode, a
   assert.equal(await readFile(target, 'utf8'), '');
 });
 
-test('a save as root keeps the file\'s owner and group', { ...linux, skip: linux.skip || (!root && 'needs root to give a file to another user') }, async t => {
+test('a save as root keeps the file\'s owner and group', { ...fileTest, skip: !root && 'needs root to give a file to another user' }, async t => {
   const { cwd, preview, save } = await setup(t);
   const target = join(cwd, 'owned.txt');
   await writeFile(target, 'someone else\'s');
@@ -170,7 +170,7 @@ test('a save as root keeps the file\'s owner and group', { ...linux, skip: linux
   assert.deepEqual([after.uid, after.gid, after.mode & 0o7777], [1234, 2345, 0o640]);
 });
 
-test('a save against a version the file no longer has is refused with 412 and changes nothing; If-Match * overwrites', linux, async t => {
+test('a save against a version the file no longer has is refused with 412 and changes nothing; If-Match * overwrites', fileTest, async t => {
   const { cwd, preview, save } = await setup(t);
   const target = join(cwd, 'shared.txt');
   await writeFile(target, 'as the editor read it');
@@ -188,7 +188,7 @@ test('a save against a version the file no longer has is refused with 412 and ch
   assert.equal(await readFile(target, 'utf8'), 'the editor\'s text');
 });
 
-test('a save refuses a change that lands while it writes, and removes its temporary file', linux, async t => {
+test('a save refuses a change that lands while it writes, and removes its temporary file', fileTest, async t => {
   const { cwd, preview, save } = await setup(t);
   const target = join(cwd, 'racing.txt');
   await writeFile(target, 'before');
@@ -213,7 +213,7 @@ test('a save refuses a change that lands while it writes, and removes its tempor
   assert.deepEqual(await leftovers(cwd, 'racing.txt'), []);
 });
 
-test('a save refuses paths, files and bodies it may not write, and leaves the files as they were', linux, async t => {
+test('a save refuses paths, files and bodies it may not write, and leaves the files as they were', fileTest, async t => {
   const { dir, workspace, cwd, id, cookie, url, fetchAll, preview, save } = await setup(t);
   const outside = join(dir, 'outside');
   await mkdir(outside);
@@ -279,7 +279,7 @@ test('a save refuses paths, files and bodies it may not write, and leaves the fi
   assert.equal(await readFile(join(outside, 'file.txt'), 'utf8'), 'outside the session');
 });
 
-test('a save refuses a file the host may not replace as it was: no write permission, a sealed folder, a second name', linux, async t => {
+test('a save refuses a file the host may not replace as it was: no write permission, a sealed folder, a second name', fileTest, async t => {
   const { cwd, save } = await setup(t);
   await writeFile(join(cwd, 'locked.txt'), 'read only');
   await chmod(join(cwd, 'locked.txt'), 0o444);
@@ -307,7 +307,7 @@ test('a save refuses a file the host may not replace as it was: no write permiss
   assert.deepEqual(await leftovers(cwd, 'locked.txt', 'sealed', 'twin.txt', 'twin-link.txt'), []);
 });
 
-test('a save needs the host login and a same-origin request', linux, async t => {
+test('a save needs the host login and a same-origin request', fileTest, async t => {
   const { cwd, url, cookie, fetchAll } = await setup(t);
   await writeFile(join(cwd, 'file.txt'), 'fixture');
   const put = (headers: Record<string, string>) => fetchAll(url('file-text', 'file.txt'), { method: 'PUT', body: 'edited',
@@ -321,7 +321,7 @@ test('a save needs the host login and a same-origin request', linux, async t => 
   assert.equal((await put({ cookie, origin })).status, 200);
 });
 
-test('a session of a deleted workspace previews its files read-only and refuses a save', linux, async t => {
+test('a session of a deleted workspace previews its files read-only and refuses a save', fileTest, async t => {
   const { cwd, preview, save } = await setup(t, { deleted: true });
   await writeFile(join(cwd, 'file.txt'), 'history');
   assert.equal((await preview('file.txt')).json().writable, false);

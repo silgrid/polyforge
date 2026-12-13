@@ -100,7 +100,7 @@ function fakeAdapter({ available = true, onStart, isNativeBusy, exitOnClose = fa
 }
 
 async function setup(t: TestContext) {
-  const root = await mkdtemp(join(tmpdir(), 'pf-station-test-'));
+  const root = await mkdtemp(join(await fs.realpath(tmpdir()), 'pf-station-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const workspace = join(root, 'work');
   const web = join(root, 'web');
@@ -1215,7 +1215,7 @@ test('raw attachment writes recheck auth after opening the exclusive file', linu
   assert.equal((await stat(join(attachments, files[0]))).size, 0);
 });
 
-const linuxFiles = { timeout: 10_000, skip: process.platform !== 'linux' };
+const fileTest = { timeout: 10_000 };
 
 type SessionFileRoute = 'files' | 'file-preview' | 'file-image';
 
@@ -1223,7 +1223,7 @@ function sessionFilePath(id: string, route: SessionFileRoute, path?: string) {
   return `/api/sessions/${id}/${route}${path === undefined ? '' : `?path=${encodeURIComponent(path)}`}`;
 }
 
-test('session files list relative UTF-8 paths and omit unsafe names and non-regular entries', linuxFiles, async t => {
+test('session files list relative UTF-8 paths and omit unsafe names and non-regular entries', fileTest, async t => {
   const { config, workspace } = await setup(t);
   const cwd = join(workspace, 'project');
   const sibling = join(workspace, 'sibling');
@@ -1235,7 +1235,8 @@ test('session files list relative UTF-8 paths and omit unsafe names and non-regu
   await writeFile(join(cwd, folder, name), '\uFEFF你好\r\nhello\t!');
   await writeFile(join(cwd, 'empty.txt'), '');
   await writeFile(join(cwd, 'bad\\name.txt'), 'hidden');
-  await writeFile(Buffer.concat([Buffer.from(`${cwd}/`), Buffer.from([0xff])]), 'invalid UTF-8 name');
+  // APFS refuses invalid UTF-8 names at creation.
+  if (process.platform !== 'darwin') await writeFile(Buffer.concat([Buffer.from(`${cwd}/`), Buffer.from([0xff])]), 'invalid UTF-8 name');
   await symlink(sibling, join(cwd, 'directory-link'));
   await symlink(join(cwd, 'empty.txt'), join(cwd, 'file-link'));
   await symlink('/dev/null', join(cwd, 'device-link'));
@@ -1277,7 +1278,7 @@ test('session files list relative UTF-8 paths and omit unsafe names and non-regu
   assert.equal(calls.starts.length, 0);
 });
 
-test('session files enforce login, same origin, session cwd and strict query paths', linuxFiles, async t => {
+test('session files enforce login, same origin, session cwd and strict query paths', fileTest, async t => {
   const { config, root, workspace } = await setup(t);
   const cwd = join(workspace, 'project');
   const outside = join(root, 'outside');
@@ -1319,7 +1320,7 @@ test('session files enforce login, same origin, session cwd and strict query pat
   }
 });
 
-test('session files bound directory scans, listing size and UTF-8 preview bytes', linuxFiles, async t => {
+test('session files bound directory scans, listing size and UTF-8 preview bytes', fileTest, async t => {
   const { config, workspace } = await setup(t);
   const busy = join(workspace, 'busy');
   const filtered = join(workspace, 'filtered');
@@ -1361,7 +1362,7 @@ test('session files bound directory scans, listing size and UTF-8 preview bytes'
   }
 });
 
-test('session file images return PNG, JPEG, GIF and WebP bytes whose content matches the extension', linuxFiles, async t => {
+test('session file images return PNG, JPEG, GIF and WebP bytes whose content matches the extension', fileTest, async t => {
   const { config, workspace } = await setup(t);
   const maxBytes = 5 * 1024 * 1024;
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5xkAAAAASUVORK5CYII=', 'base64');
@@ -1413,7 +1414,7 @@ test('session file images return PNG, JPEG, GIF and WebP bytes whose content mat
   for (const path of ['folder.png', 'link.png', 'missing.png']) assert.equal((await get(path)).status, 404, path);
 });
 
-test('session files reject a preview if the named file changes during the read', linuxFiles, async t => {
+test('session files reject a preview if the named file changes during the read', fileTest, async t => {
   const { config, workspace } = await setup(t);
   const target = join(workspace, 'file.txt');
   await writeFile(target, 'original');
@@ -1426,7 +1427,7 @@ test('session files reject a preview if the named file changes during the read',
   let replaced = false;
   fs.open = async (...args: Parameters<typeof fs.open>) => {
     const file = await originalOpen(...args);
-    if (!replaced && /^\/proc\/self\/fd\/\d+$/.test(String(args[0])) && args[1] === constants.O_RDONLY) {
+    if (!replaced && args[0] === target && args[1] === constants.O_RDONLY) {
       replaced = true;
       try {
         await rename(target, join(workspace, 'original.txt'));
