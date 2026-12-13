@@ -19,6 +19,7 @@ export interface GuardOptions {
   bus: GuardBus;
   slots: Slots;
   stepTimeoutMs: number;
+  deadlineCause?(session: string, budgetMs: number): string | undefined;
   stop(wi: string, session: string): Promise<void>;
   message(id: string): Promise<{ from: string; wi: string } | undefined>;
   /** The hub queue deduplicates by ticket and ledgerSeq, including completed writes. */
@@ -224,17 +225,26 @@ export class Guard {
 
   #watch(run: Run, ms: number) {
     const { wi, session } = run;
-    const timer = setTimeout(() => {
-      void this.#turn(wi, async () => {
-        if (this.#timers.get(wi) !== timer) return;
-        await this.#options.stop(wi, session!);
-        this.#options.crashpoint?.('afterStop', wi, 'step.overtime');
-        await this.#commit(wi, { kind: 'step.overtime', session: session! });
-      }).catch(() => {
-        if (!this.#closed && this.#timers.get(wi) === timer) this.#watch(run, 1000);
-      });
-    }, ms).unref();
-    this.#timers.set(wi, timer);
+    let verdict: LedgerEntry['change'] | undefined;
+    const arm = (delay: number) => {
+      const timer = setTimeout(() => {
+        void this.#turn(wi, async () => {
+          if (this.#timers.get(wi) !== timer) return;
+          // Stopping clears the live supervision snapshot, including on a retry.
+          if (!verdict) {
+            const cause = this.#options.deadlineCause?.(session!, ms);
+            verdict = cause ? { kind: 'step.ended', session: session!, cause } : { kind: 'step.overtime', session: session! };
+          }
+          await this.#options.stop(wi, session!);
+          this.#options.crashpoint?.('afterStop', wi, verdict.kind);
+          await this.#commit(wi, verdict);
+        }).catch(() => {
+          if (!this.#closed && this.#timers.get(wi) === timer) arm(1000);
+        });
+      }, delay).unref();
+      this.#timers.set(wi, timer);
+    };
+    arm(ms);
   }
 
   #comment(prev: Run, { seq, change }: LedgerEntry) {

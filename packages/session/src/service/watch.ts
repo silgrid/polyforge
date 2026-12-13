@@ -75,6 +75,14 @@ export function watchTurn(harness: Harness, limits: TurnLimits, notify: (event: 
       const seconds = (at: Date) => Math.floor((now.getTime() - at.getTime()) / 1000);
       return { ageSec: seconds(startedAt), ...(lastWork && { lastWorkAgoSec: seconds(lastWork) }) };
     },
+    deadlineCause(budgetMs: number) {
+      const now = new Date();
+      const s = tracker.snapshot(now);
+      // The guard starts before delivery. Only dispatch age includes that gap, not model or tool waits.
+      s.startedAt = new Date(now.getTime() - budgetMs);
+      s.thresholds.stepTimeoutMs = 0;
+      return judge(s, now, modelErrorGraceMs)?.cause;
+    },
     failure: () => tracker.snapshot(new Date()).turnErrText,
     close,
   };

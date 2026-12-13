@@ -100,7 +100,7 @@ function settled(event: Record<string, unknown>) {
 export function sessions(options: SessionOptions) {
   const store = new SessionStore(options.state);
   const live = new Map<string, SessionHost>();
-  const stopping = new Map<string, Promise<void>>();
+  const stopping = new Map<string, { closed: Promise<void>; cause?: string }>();
   const watches = new Map<string, ReturnType<typeof watchTurn>>();
   const turns = new Map<string, (error?: string) => void>();
   function clearWatch(id: string) {
@@ -118,14 +118,21 @@ export function sessions(options: SessionOptions) {
     return host;
   }
   function stop(_principal: Principal, { id }: Ref): Promise<void> {
+    return close(id);
+  }
+  function close(id: string, cause?: string): Promise<void> {
     const host = live.get(id);
-    if (!host) return stopping.get(id) ?? Promise.resolve();
+    if (!host) return stopping.get(id)?.closed ?? Promise.resolve();
     live.delete(id);
     clearWatch(id);
     turns.get(id)?.('Session stopped.');
     const closed = host.close().finally(() => stopping.delete(id));
-    stopping.set(id, closed);
+    stopping.set(id, { closed, cause });
     return closed;
+  }
+  function supervisionCause(id: string, cause?: string) {
+    const error = watches.get(id)?.failure();
+    return cause === 'model_error' && error ? classifyExitFacts({ stderrTail: '', lastErrors: [error], turnError: true }) : cause;
   }
   function hostFor(item: Session, profile: EnvPolicy = { kind: 'interactive' }): SessionHost {
     const { id, butler } = item;
@@ -196,7 +203,7 @@ export function sessions(options: SessionOptions) {
   async function resume(principal: Principal, { id, profile }: Ref & { profile?: EnvPolicy }, signal?: AbortSignal) {
     signal?.throwIfAborted();
     const item = session(id);
-    if (stopping.has(id)) await stopping.get(id);
+    if (stopping.has(id)) await stopping.get(id)!.closed;
     const host = hostFor(item, profile);
     try {
       await host.resume();
@@ -228,10 +235,9 @@ export function sessions(options: SessionOptions) {
       const limits = typeof options.limits === 'function' ? options.limits(id) : options.limits;
       watches.set(id, watchTurn(item.harness, limits ?? {}, (event, cause) => {
         if (event === 'step.ended') {
-          const error = watches.get(id)?.failure();
-          if (cause === 'model_error' && error) cause = classifyExitFacts({ stderrTail: '', lastErrors: [error], turnError: true });
+          cause = supervisionCause(id, cause);
           turns.get(id)?.(cause);
-          void stop(_principal, { id });
+          void close(id, cause);
         }
         options.publish?.(`session/${id}`, event, { id, cause });
       }));
@@ -285,6 +291,7 @@ export function sessions(options: SessionOptions) {
   }
   return {
     start, stop, resume, history, turn, store, hosts: live, hostFor,
+    deadlineCause: (id: string, budgetMs: number) => stopping.get(id)?.cause ?? supervisionCause(id, watches.get(id)?.deadlineCause(budgetMs)),
     progress: (id: string) => watches.get(id)?.progress(),
     deliver: (...args: Parameters<typeof deliver>) => deliver(...args).catch(refusal),
     tasks: { run: (...args: Parameters<typeof run>) => run(...args).catch(refusal) },

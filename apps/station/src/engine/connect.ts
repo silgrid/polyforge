@@ -56,6 +56,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     capsule: { remoteBase: cfg.gitRemoteBase, sessionID: claims.sessionID, log,
       history: id => sessions.store.history(id, Infinity).messages },
     stepTimeoutMs: Number(c.live.getStepTimeout()) / 1e6 || 90 * 60_000,
+    deadlineCause: sessions.deadlineCause,
     landing: { client, branch: wi => (guard.get(wi).lane as Snapshot).repos[0]?.target ?? 'main' },
     pendingwrites: pendingwrites.decisionWrites(root, client),
     message: id => mailbox.ownerMessage(hub, id), stop: (_, id) => tools.close(id),
