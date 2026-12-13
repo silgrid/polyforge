@@ -14,7 +14,7 @@ import { taskModels, missingTaskModelsError, UnmappedError } from '@polyforge/se
 import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type TaskSlots } from '@polyforge/session/service';
 import { laneRegistry, workflow } from '@polyforge/workflow';
 import { SessionClaims, laneClaims } from '@polyforge/workitem';
-import { freezeSettings, isRepoClone, loadWorkspaceYAML, projectSettings, repoCloneDir } from '@polyforge/workspace';
+import { freezeSettings, isRepoClone, loadWorkspaceYAML, projectSettings, repoCloneDir, WorkspaceError } from '@polyforge/workspace';
 import { projectDrivers } from './projects.ts';
 import { completeRun, wrapsUp } from './completion.ts';
 import { queryLoop } from './watch.ts';
@@ -58,8 +58,13 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     }
   }
   const settings = (project: string) => {
-    const section = projectSettings(loadWorkspaceYAML(workspace(project)), project);
-    return { ...section, models: section.models ?? c.live.getStepTiers()?.get('default') };
+    try {
+      const section = projectSettings(loadWorkspaceYAML(workspace(project)), project);
+      return { ...section, models: section.models ?? c.live.getStepTiers()?.get('default') };
+    } catch (error) {
+      if (error instanceof WorkspaceError) throw new PfError('DAEMON-414', error.message);
+      throw error;
+    }
   };
   const lanes = (project: string, online = true) => workflow({ factory: cfg.workflowsDir, workspace: workspace(project), version: 1,
     registry: online ? laneRegistry(client, project) : undefined });
@@ -140,10 +145,12 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     if (item.waiting_for?.length) reject('DEPENDENCY_BLOCKED', 'work item has unfinished blockers');
     const row = (await client.readyItems(project, machine, contentFactsOf)).find(entry => entry.item.id === id);
     if (row?.claim.heldBy) reject('CLAIM_HELD', row.claim.heldBy);
+    const config = settings(project);
     const submitted = await claims.submit(id, models);
     const repositories = item.repo_inventory?.length ? item.repo_inventory : await projectRepos(project).catch(() => []);
     const missing = missingClones(cwd, repositories);
     admission(submitted.project);
+    await projects.ensure(project, cwd, config);
     awaitingButler.set(id, { project, at });
     station.sources.submitted(hub, submitted.project, id);
     const full = slots.snapshot().job >= slots.max('job') || held().length >= slots.hubMax(hub);
