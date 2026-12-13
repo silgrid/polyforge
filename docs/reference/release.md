@@ -4,9 +4,8 @@ How a release is cut, what the build and test surface is, and where each
 authority lives. The [concepts page](../concepts.md) defines the terms
 (bundle, lane, gate); the unattended-mode policy that releases never
 merge unattended is there too. Where this page says "the daemon", it means
-the station's execution engine — the part of a host's one resident process
-that claims and runs work items; the `[daemon]` config table keeps its
-name.
+the station, not a second process. The project butler coordinates the
+release sessions; repository procedures own the release and deployment.
 
 ## Polyforge release version order
 
@@ -49,10 +48,8 @@ Third-party comparisons are separate.
 
 ## Release flow
 
-The platform ships with zero release-specific code in its engine: a
-release is a work item filed against the project-agnostic `release`
-workflow bundle (`workflows/release/`), and the delivery lanes
-(`develop`, `micro`) never release or deploy. A release is its
+A release is a work item on the [release lane](../../workflows/release/LANE.md).
+Delivery lanes (`develop`, `micro`) never release or deploy. A release is its
 milestone's version ticket (`pf file release`, docs/reference/commands.md):
 the host files it and judges its gate, and a project maintainer's `pf file
 release confirm <id>` binds it to the release bundle and makes it ready —
@@ -61,113 +58,41 @@ nothing else binds that bundle (or ask the routing skill: "release" /
 is passed verbatim to the repo's procedure; otherwise the repo default
 applies.
 
-The bundle runs three gate steps — `release` (the latest finished
-integrate batch of the default branch, resolved by the lane's own command
-and taken only when it is green with no known red left unwaived — refused
-with named codes before any version is claimed otherwise, e.g.
-`PF-RELEASE-NO_GREEN_BATCH`, `PF-RELEASE-LATEST_NOT_GREEN`,
-`PF-RELEASE-KNOWN_RED`; the procedure runs as `.polyforge/release.sh
-[bump] --pins <file>`, after the deploy procedure's read-only
-`.polyforge/deploy.sh --preflight` when the project has one and, on a first
-run, a read of the README, install and upgrade docs against the changes since
-the previous release tag — a mismatch the work item's `## 已定` does not rule
-on 【照发】 stops the release, never an edit), an independent `verify`
-(`release.sh --verify <version>`; only a pass writes the version
-`deploy` reads) and `deploy` (`.polyforge/deploy.sh <version> --confirm
-<version>`; a project without `deploy.sh` releases without deploying).
-Anything that stops the lane before the version is claimed — a refusal, a
-preflight, a procedure that exits before its claim, a deploy refused before
-touching production — parks the work item (`blocked`), nothing published,
-and the same work item runs again once the cause is fixed. A failure after the claim terminates the work item: published tags, releases and images
-are immutable, so there is no rewind into a re-release. A claimed version
-is never burned, though: when the green batch's pinned commit already
-carries exactly one release tag `V` - an earlier attempt or work item that
-died after its claim, a release whose deploy failed, a hand release,
-whoever claimed it - the `release` step resumes `V` instead of refusing
-it. A complete `V` (`release.sh --verify V` passes) is adopted without
-running the procedure: the release record carries `resumed: true` and
-`notes=<location>` = the published release page URL, which `verify`
-checks, and `verify` audits it again. A partial `V` runs the procedure,
-which resumes it (`release.sh`: what is published is checked and kept,
-only what is missing is published - no second version of one pinned commit
-is ever cut). `verify` accepts `V` in the pre-release tag list only for a
-resumed release. Two release tags on the owner pin, a release tag that
-appeared on another commit after the pre-release list was recorded, a
-batch pin no longer on the default branch or a batch that names no commit
-for the owner repo refuse at the lane's own resolver, before the
-procedure runs - `PF-RELEASE-ALREADY_RELEASED`,
-`PF-RELEASE-PIN_OFF_DEFAULT`, `PF-RELEASE-UNPINNED_OWNER` - and a
-procedure that cannot resume ends `PF-RELEASE-INCOMPLETE`. A project whose
-procedure declares no `--pins` in its `--help` is refused
-`PF-RELEASE-PROCEDURE_CONTRACT` before it runs (see
-[upgrade](../upgrade.md)). Two halves take effect at
-different times, and the change carries its own transition: the procedure
-contract (`--pins`) acts from the merge on — a script that requires
-`--pins` refuses a run without it immediately — while the step text that
-HANDS the pins (the resolver, the pinned checkout, the refusals) reaches a
-host only with the workflows it runs (on a dev.29 host they ship in the
-host Bundle, and the station names its own workflows directory — there is
-no fallback to an installed release's copy). Between the merge and the
-first release cut with the new script, a daemon still running the old lane
-text calls the procedure
-without `--pins` — from the origin head, per its old text — and the new
-script refuses (`--pins <file> is required`), nothing built or published:
-the lane cannot cut that first version, by design (never a silent branch-head
-release). The release that ships the new convention is therefore cut by
-hand: take the project's most recent green integrate batch (its record's
-`main`, through the aihub), write the pins file
-`{"batch": "<id>", "repos": {"<repo>": "<sha>", ...}}`, sit the owner repo
-at its pinned commit and run
-`.polyforge/release.sh [patch] --pins <pins file>` yourself; once the
-daemon runs that release's lane text, the text runs the resolver and
-the lane releases on its own. The
-step-by-step checks and failure codes are in
-[workflows/release/README.md](../../workflows/release/README.md)
-and its steps.
+The butler uses `pf run release-object --project <project>` to resolve the
+latest finished integration batch on the default branch. Check `ok`, the
+branch, `batch`, the complete `main` pins and the known-red verdict. Pass
+those facts to the release session in its note. Never pick an older green
+batch or the current branch head. A batch red only for known failures
+needs `new_red: false` **and** each failure fixed or explicitly waived with
+permission still in effect. Keep the owner's actual words with any exception.
 
-How the lane runs the procedures: each
-step's own agent runs its procedure itself — in the owner repo, inside one
-tool call, under the daemon's command PATH (the step's own `PATH`: the
-`[daemon] command_path` the daemon's own in-process commands run under,
-the PATH the station hands its engine when unset), the output teed into the capsule
-(`artifacts/release.log`, `artifacts/deploy.log`); the step's report is
-what the procedure printed, and the next step
-re-derives everything from the remote. What an operator sees: the
-`release` step declares `resources: { admission: heavy }` and
-`budget: { wall_minutes: 135, tool_minutes: 120 }`, so its dispatch takes a
-heavy-run admission slot — the queue the daemon's verification runs wait
-in, `[daemon] max_concurrent_bars` — before its process starts and holds it
-until the process is gone: **a release waits for running verifications**
-(the work item shows `verify_queued`, "heavy-run slots full", like a queued
-verification) and no verification starts beside the procedure; and it runs
-under a 120-minute tool window (`PF_TOOL_WINDOW_MS`; a claude step's Bash
-default timeout equals it), sized for a procedure that builds, audits and
-publishes (the batch's own full-gate run is the test evidence; the
-procedure runs none), inside a 135-minute wall (T = 405 minutes across
-its dispatches).
-`deploy` likewise holds the heavy admission under a 60-minute window (one run may deploy several targets);
-`verify` declares a 30-minute wall and no resources. Downstream verifies
-upstream: `verify` first checks that `release-record.json` parses and names
-the version and its commit, `deploy` that `verified-version.json`'s version
-equals the one the release script's result file names (never a version
-copied out of a `handoff.md` body) — each skill's read-and-verify-first
-section says what to check, and a check that does not hold is the gate's
-FAIL. `deploy` hands off `done` (an earlier `defer`, for a project with
-no deploy procedure, is `done` with the reason in its body). `release`
-and `deploy`, like `verify`, run on their step key in the workspace yaml
-(`steps.<project>.<step-id>.models`), else the project default, else the
-host default chain ([config](config.md), `steps:`).
-No gate of the lane is waivable (`waivable: false`) and none declares
-`on_fail`: a FAIL ends the work item, and a `waive` hand-off is refused. A step process killed mid-procedure (kill -9, say) takes
-the procedure with it; the step's next dispatch reads what was published
-and resumes the claimed version.
+1. **Release.** Check the pinned checkout, procedure contract and deploy
+   preflight. Include, on a first run, a read of the README, install and
+   upgrade docs against the changes since the previous release tag.
+   Only an explicit 【照发】 naming the document and line in the ticket's
+   `## 已定` section settles a mismatch. Otherwise stop; do not edit
+   the documents in the release step. The agent runs the repository's
+   `.polyforge/release.sh [bump] --pins <file>` in its session, recording
+   `release` evidence with `pf step run --heavy`.
+2. **Verify.** An independent session checks the published version against
+   the pinned commits and complete asset set (`release.sh --verify <version>`).
+   Require `release-verify` evidence. A handoff alone is not proof.
+3. **Deploy.** Deploy only the verified version, using the project's own
+   procedure. Use a heavy slot for the deploy command within the step's
+   60-minute budget. Skip this step if the project has none. The shared AIHub
+   ships before the corresponding host Bundle; the built-in AIHub travels
+   in that Bundle, not through a server deployment.
+4. **Wrap.** Record the batch, version, verification and outcome for each
+   target. Each decision cites the underlying evidence on the ticket.
 
-A failed `deploy` ends the work item failed with production on the old
-version (rolled back, or refused before touching it). Redeploy the
-already-verified version by running `.polyforge/deploy.sh <version>
---confirm <version>` directly (a human or an agent), or file the release
-work item again: its `release` step adopts the complete release, `verify`
-audits it and `deploy` deploys it - no duplicate version is cut.
+Stop on failure. On recovery check the batch, published artifacts and deploy
+progress before repeating an action. A claimed version is never burned:
+when the pinned commit already carries exactly one release tag `V`,
+verify it. Adopt a complete release without republishing it. For an
+incomplete release, resume that version, keeping matching artifacts and
+publishing only the missing ones. Never cut another version of the same
+pinned commit or overwrite a published asset. A deploy retry must use the
+same verified version.
 
 Per-repo procedure contract (the repo owns the procedure; the bundle
 only dispatches):
@@ -177,9 +102,8 @@ only dispatches):
   batch's whole group, `{batch, repos: {<name>: <sha>}}`; the clone must
   sit at its repo's pin, and the pin must be on the origin default
   branch's history - a pinned commit the branch has moved past still
-  releases; its `--help` output declares `--pins`, and a script whose
-  `--help` does not is refused by the lane with
-  `PF-RELEASE-PROCEDURE_CONTRACT`), exits non-zero on any failure, and
+  releases; the lane requires `--help` to declare `--pins`), exits
+  non-zero on any failure, and
   prints `version=<tag>`, `commit=<sha>`, `notes=<location>` lines at the
   end.
 - `.polyforge/release.sh --verify <version>` is a read-only audit of a
@@ -235,16 +159,17 @@ left the release with `pi-web/` in polyforge#286 dev.30. The aihub image
 is published with the tag; `release.sh --verify` checks the exact asset
 set, `SHA256SUMS` and the manifest (a release that still carries the Pi Web
 tarball fails its asset-set check). Before
-anything is built, `release.sh` checks the workflow contract against the
-previous release: while `internal/common/workflow/contract-pending.md`
-registers an incompatible change and `ContractVersion` is still the
-previous release's, it refuses and names the bump to make; a bump releases
-only by one and with the list emptied; an empty list needs no bump and no
-drain ([workflow contract](workflow-contract.md), "Versions and the
-drain"). A previous release whose tree carries no workflow contract (no
-`internal/common/workflow/contract.go`, or one without a `ContractVersion`
-line) makes the release the first with one: it must declare
-`ContractVersion` 1 with an empty list, else it refuses. The release
+anything is built, `release.sh` checks the lane format in
+`packages/contract/src/lane.ts` against the previous release. Pending
+incompatible changes are sections in `packages/contract/lane-pending.md`.
+They block release at the old `LANE_FORMAT`. In one change, advance the
+format by one, update every factory lane's `format`, and clear the entries
+but keep the explanation. Write an [upgrade fragment](../contributing.md#upgrade-notes-fragments)
+covering each incompatibility and how to drain affected work before the
+switch. Release preparation appends it to `docs/upgrade.md`.
+If the previous release has no such declaration,
+start at format 1 with an empty list. The [workflow contract](workflow-contract.md)
+describes the current shape. The release
 publishes no `pf` binary (since dev.29; the v0.2.x releases published a
 linux and two macOS builds of the Go `pf` for the removed host installer):
 a host's `pf` CLI and its built-in AIHub ship inside the host Bundle
@@ -396,8 +321,8 @@ file is parsed with it), the node major against `.nvmrc`, and the
 `ghcr.io` push credential (docker logs in with gh's token when that token
 carries `write:packages`, replacing a stale stored login) — and reports
 every problem in one message. The tools cover the default dependency
-audit too (polyforge#113): python3 for the scope engine that reports the
-audit command, and go and govulncheck when the repository root carries a
+audit too: Node for the audit command and Go and govulncheck when the
+repository root carries a
 go.mod
 (the audit's `--go` surface runs on the release host, after the build) —
 so a missing tool is a preflight problem, never a red audit after the
@@ -564,8 +489,9 @@ covers the commit the release batch pins — it ran at that commit, or at a
 first-parent descendant with no release path changed in between
 ([workflow contract](workflow-contract.md#release-rehearsal)).
 
-A host installs its own release's lanes (the signed Bundle's
-`workflows/_official.json` names them): no step writes an AIHub's lanes.
+The host Bundle supplies read-only factory lanes. Publishing a lane to the
+AIHub workflow registry and installing a workspace copy are separate from
+shipping that Bundle.
 
 The Bundle channel carries the shared AIHub too, from rc.1
 (polyforge#302): the bundle and full runs build its image per
@@ -605,7 +531,7 @@ deploy configuration file), and when the plan would delete any, the plan —
 <name>,...` flag, and a real deploy refuses before any change until that
 flag names each one; step 5 then deletes only directories of that
 confirmed plan. For a target from v0.3.0-dev.30 on, the plan also names the
-AIHub's own snapshots under `<data>/backups` that its next `pf backup` would
+AIHub's own snapshots under `<data>/backups` that the next backup would
 remove (the AIHub keeps the newest `--backup-keep`, default 3); the deploy
 itself takes and removes none.
 
@@ -629,200 +555,34 @@ then retries only the refresh. Setup and boundaries:
 
 ## The test gate
 
-One gate definition serves both the integrate workflow's full verification
-and the release:
+Integration supplies the test evidence. The release procedure verifies the
+pins and audits dependencies; it neither runs a second full gate nor treats
+a green tag as proof that a different tree passed.
 
-- **What runs.** The scope-engine plan — the engine the gated tree
-  carries (`workflows/_shared/scripts/verify-scope`), else the lane's own
-  copy beside the gate script, mounted read-only beside the clone — asked
-  `--json --full --base HEAD`: the conf's fast gates, its full commands and
-  the engine-appended dependency audit, in that order — with every command,
-  the engine included, inside the container built from
-  `.polyforge/Dockerfile.verify` — or, when the step's `image` parameter
-  (a step dispatch's `PF_PARAM_IMAGE`, else `gate.py --image`, which wins
-  and is recorded as the value's source) names one, inside that prepared
-  image: **one image for every gated repo of the project**, resolved to
-  its local ID and started by it, never built, never pulled, Dockerfile
-  or not. The result records that local ID, where the value came from
-  (`flag` or `param`) and the image's RepoDigests; the plan's image half
-  and the gate id hash the ID alone. The workflow script runs it — the
-  release and an operator the tree's own, `python3
-  workflows/_shared/scripts/gate.py --isolation container` (`cmd/pf-gate`
-  before), the integrate lane its lane snapshot's — through the workflow scripts'
-  container executor (`pfstep.container`): the image tag
-  `pf-verify-<clone name>:<hash>` (an image a verification built is
-  reused), the clone mounted at its own canonical path (on that fallback, the
-  lane's engine directory mounted read-only beside it), the repository's
-  cache volume of the image's generation and the clone path —
-  `pf-verify-cache-<repo>-<image hash>-<clone path hash>`, so two clones
-  at different paths never share one volume's path-sensitive cache
-  contents while the same path reuses its own; the environment
-  allowlist, the
-  limits and the 20-minute
-  per-command timeout. The container is the only isolation a gate has: a
-  tree without `.polyforge/Dockerfile.verify` at HEAD — and no prepared
-  image named — is not judged (exit 2), never run on the host. A prepared
-  image the machine does not carry is not judged either (exit 2, the
-  fixed mark `pf-verify-image-missing` in the summary: the image is
-  prepared by a person, and any other trouble it has is the user's to
-  solve — the gate never pulls and never retries). The limits are the script's own flags
-  (`--cpus` / `--memory` / `--pids`), else its defaults 8 capped at the
-  host's core count / `16g` / 4096 — the machine's pf CLI config is no input
-  of the gate (design r2 D7); a malformed flag is refused (exit 2) before
-  any container starts. The gate passes only when
-  every planned command ran and exited 0: a declared prerequisite the image
-  lacks fails its command, nothing is retried, and a gate that cannot be
-  judged — no Dockerfile at HEAD, no docker engine, a failed image build, a container that does
-  not see the clone at its path (a nonce written into the clone's `.git`
-  must read back inside), no plan, its deadline, an interrupt (SIGINT /
-  SIGTERM), a container the gate itself removed while a command ran, a HEAD
-  that moved during the run — exits 2, never a pass and never a failure.
-  Nothing of the gate runs on the host, so a host-only difference no longer
-  splits the verdicts: on 2026-11-08 the release's host-run `make test`
-  failed `TestW348CellAddedAtRuntimeByReload` because the host had a docker
-  client the container does not, while the containerized full bar of the
-  same tree passed. `make test` stays a developer target; no release step
-  runs it.
-- **What a project provides.** A repository the integrate workflow gates
-  needs only `.polyforge/verify-scope.conf` and
-  `.polyforge/Dockerfile.verify`: the scope engine and the gate id each
-  come from the lane when the tree lacks its own (which served recorded
-  in the result and the green tag as
-  `engine_source` / `gate_id_source`, `tree` or `lane`). The image must
-  carry the gate's own needs — `python3` (≥ 3.12), `git`, `bash` and `sh` —
-  beside the repository's own toolchain; a Go repository also needs
-  `govulncheck` (the engine-appended dependency audit runs it), a
-  repository with an npm lockfile also `npm`, and the container must reach
-  the vulnerability databases. A tree without the Dockerfile at HEAD is
-  not judged: that one the lane cannot provide — unless the step's
-  `image` parameter names a prepared image, which then carries this list
-  itself and needs no Dockerfile (docs/concepts.md, the
-  verification-container section).
-- **Its container's life.** The gate removes its container when it ends,
-  at its deadline and on an interrupt. A gate killed outright (SIGKILL)
-  cannot, so the container carries its deadline (label
-  `pf.verify.expires`) and a keep-alive that ends the container — with
-  whatever command still runs there — five minutes after it, the engine
-  then removing it (`--rm`); and every gate's start removes its owner's
-  containers (`pf.verify.daemon=pf-gate`) whose recorded deadline has
-  passed.
-  One still within its deadline may belong to a running gate and is left
-  alone.
-- **Running it.** From a clone's root — its `.git` a directory inside it,
-  the docker engine seeing the clone at the same path (the container
-  bind-mounts it there):
-  `python3 workflows/_shared/scripts/gate.py --isolation container
-  [--keep-going] [--image <ref>] [--log-dir DIR]` (`--help` is its full
-  reference; `--image`, beside a step dispatch's `PF_PARAM_IMAGE`, is the
-  hand run's way to name a prepared image). Exit 0:
-  every command passed; 1: a command failed (its log tail is printed); 2:
-  not judged. It needs python3 (≥ 3.12) and no build. `--plan-only` runs no command
-  and prints the plan the gate would run — computed in the container as a
-  run computes it — with its digest and the runner identity, as JSON.
-- **The gate id.** `tools/gate-id [--show] [--image <digest>] [<rev>]`
-  prints the sha256 of the text
-  `polyforge-gate-id 1`, `dockerfile <sha256 of .polyforge/Dockerfile.verify>`
-  and the conf's gate lines — every line whose key is `stack`, `fast_gate`,
-  `full_command`, `check`, `check_requires_env`, `check_requires_cmd`,
-  `check_timeout` or `audit_prod_level` (polyforge#113: a declared level
-  moves the engine-appended audit command, so a green tag of one level is
-  never reused for another), leading whitespace removed, in file order — each line
-  ending in a newline, both files read from that commit (default `HEAD`);
-  `--show` prints the hashed text. With `--image <digest>` — the prepared
-  image's local ID, what `gate.py --image` passes after a run — an
-  `image <digest>` line follows the dockerfile one, and a tree without a
-  Dockerfile is allowed: the dockerfile line is left out; without
-  `--image` the id is exactly what it always was. Comments and every other key leave it
-  unchanged; the engine, the tests and the code are pinned by the commit a
-  green tag names, not by the id. A tree without `tools/gate-id` is served
-  by the lane's own copy (`pfstep/gateid.py`), byte-identical with this
-  one by a consistency test, which the gate uses for its green tag.
-  **The known limitation:** `tools/green-tag check` will never pass
-  `--image` — it computes the id of the tree alone — so a repository that
-  gates in a prepared image gets a green tag whose id it cannot reproduce
-  on its own: the image is a person's, and the host that checks may not
-  even carry it. Nothing changes for a repository that sets no `image`.
-  (The release shared this limitation once; since polyforge#154 it reads
-  no green tag at all.)
-- **The plan digest.** A gate run records the sha256 of the plan as
-  executed (its compact JSON encoding, the keys in the order below,
-  non-ASCII as UTF-8): the image's content hash
-  (the `<hash>` half of the tag — with a prepared image, its local ID),
-  the container's cpus / memory / pids and
-  every command in order with its name, phase, command line, declared
-  `requires_env` / `requires_cmd` and the timeout it runs under; a
-  repository that declares full-gate groups (polyforge#244) records each
-  bound command's group and the parallelism the gate ran at — the plan
-  digest moves with them, only when a group is declared, so a repository
-  that declares none keeps its digest (and the green tags it already
-  carries) byte for byte, and the gate id is untouched either way; the
-  clone's own path inside a command line (the engine's appended audit names
-  it) reads `<clone>`, so where a clone lives never changes the digest; on
-  the lane's engine the snapshot's engine directory (the appended audit
-  names it too) reads `<engine>`, so the same commit digests the same in
-  every batch capsule, and a tree's own engine names its directory inside
-  the clone — its digest byte for byte what it was.
-  The runner identity beside it is `gate.py` and its
-  `GATE_RUNNER_VERSION` (`2`; the Go runner's was `pf-gate` `1`, whose
-  digests were of another encoding: a green tag it wrote is never reused), bumped
-  whenever the verdict rules or the digest's input change.
-- **Green tags.** The releasable marker is an annotated tag
-  `green/<YYYYMMDD>-<n>` on the verified commit (the UTC date of
-  `verified_at`; `n` is one past the highest number of that day among
-  every name under `refs/tags/green/<YYYYMMDD>-` on the remote — a
-  lightweight or malformed one included), whose message is one line of
-  JSON:
-  `{"commit":"<sha>","gate_id":"<id>","runner":"gate.py","runner_version":"<v>","plan_digest":"<sha256>","engine_source":"<tree|lane>","gate_id_source":"<tree|lane>","verified_at":"<YYYY-MM-DDTHH:MM:SSZ>","summary":"<text>"}` —
-  a gate that ran in a prepared image adds `"image_digest":"<sha256:…>"`
-  (its local ID; the gate id and the plan digest already hash it).
-  Only the gate writes one: `gate.py --isolation container --mark-green
-  --summary <text> [--remote <r>]` refuses a dirty worktree, a missing committer identity or
-  an unreadable remote before it runs, and after a pass pushes the tag for
-  HEAD — the only ref it writes on the remote is `refs/tags/green/…`,
-  never a branch, never forced; a commit already carrying a tag of the same
-  record is not tagged again — the record includes the run's
-  `engine_source` and `gate_id_source`, so a tag another source wrote is
-  never reused, and a record written before the fields existed is the
-  tree's by construction; a pass whose tag could not be written exits 3.
-  `tools/green-tag` only reads: `tools/green-tag check <commit>` (the
-  commit must be HEAD, the worktree clean) exits 0, printing the tag, iff
-  the commit carries a green tag on the remote that records that commit,
-  HEAD's `tools/gate-id`, and the runner, runner version and plan digest
-  HEAD's own `gate.py --plan-only` computes for HEAD now (under the gate's
-  default limits; it is run only when the commit carries a green tag at
-  all) — exit 1 otherwise, 2 when it cannot tell.
-  So a result another runner produced (the daemon's verification, with
-  flaky re-runs and pre-existing proofs) or a gate whose plan, image or
-  limits differ is never reused. `tools/green-tag latest` prints `<tag>
-  <commit> <gate_id>` of the newest one. Only the remote counts: a
-  lightweight or local-only tag, a malformed message or one naming another
-  commit is never green. Release tags stay `vX.Y.Z` (`vX.Y.Z-<name>.N` with a
-  `.polyforge/release.conf`): the version
-  computation, the resume rule and the Makefile's default `VERSION` ignore
-  green tags.
-- **Who marks a commit green.** The integrate workflow: its
-  full-gate step runs the same gate with `--mark-green` on every gated
-  repo's pinned head (`gate.py --capsule --pins`, the tag's tagger the
-  lane's own identity), so a pass of the batch writes the tags. A human can
-  still run `gate.py --mark-green` from a clean clone of a commit to release.
-- **The residual risk.** A green tag proves its record matches HEAD's gate,
-  not who wrote it: anyone allowed to push tags to the remote can still
-  hand-write a tag of this shape, and the release would reuse it. Tag-push
-  rights on the remote are therefore release rights.
-- **In the release.** After the cross-reference check, `release.sh` runs
-  NO test gate of its own (polyforge#154): the green integrate batch's own
-  full-gate run - the run that made the batch green, on exactly the pinned
-  commits the script releases - is the test evidence, no green tag is read
-  and none is written (`tools/green-tag` stays, for the integrate
-  workflow). The release still checks its own pre-claim
-  preconditions: the pins' shape and the pinned commit's place on the
-  default branch, the design-doc cross-reference check, the PR-only check,
-  the workflow contract, the machine preflight. After the binaries build
-  it runs the dependency audit (polyforge#113): the scope engine's own
-  `audit` command, taken verbatim from `verify-scope --json --full` (a
-  declared `audit_prod_level` rides in it), over the same trees the
-  verification bar audits - never skipped by anything, for the advisory
-  feed moves and a green batch says nothing about today's advisories.
+- **Plan.** In the full-gate session use `pf step plan --tier full` at the
+  pinned heads. The planner reads `.polyforge/verify-scope.conf`, including
+  group declarations, and returns commands, working directories and
+  diagnostics. A group name is present only when a group is declared
+  (the repository's grouping convention, polyforge#244).
+- **Run.** Execute each command with `pf step run` and the lane's evidence
+  label. Take a heavy slot for heavy commands. A tracked
+  `.polyforge/Dockerfile.verify` adds explicit Docker build and run commands;
+  the planner does not run them, maintain cache volumes, reap expired
+  containers or set resource limits. A missing prerequisite or incomplete
+  run is not a pass. Host-only checks can differ from the container: for
+  example `TestCellAddedAtRuntimeByReload` once saw a Docker client only
+  on the host. `make test` remains a developer target.
+- **Judge.** Inspect every exit, log and head. Use the integration lane's
+  isolation and attribution rules for failures. Record known reds and their
+  settlement, not just a summary colour. The batch record, not a plan digest
+  or tag, identifies the verified commits. `tools/green-tag latest` and
+  `tools/gate-id` are read-only inspection tools.
+- **In the release.** Before claiming a version, check the pins and their
+  place on the default branch, design cross-references, PR policy, lane
+  format and machine prerequisites. After the build, run the dependency
+  audit again: advisories can change after a green batch. The command from
+  `node tools/gate/lib/audit.mjs` invokes `tools/audit-deps` for the
+  repository's dependency surfaces, including any production threshold.
   `RELEASE_AUDIT_CMD` (the fake-environment tests) replaces the whole
   audit gate. `release-manifest.json`, the assets and `release.sh
   --verify` are unchanged.
@@ -845,9 +605,8 @@ and the release:
 This classification covers every release-lane work item that
 ended failed in that window: 17 `failed_gate` and one deploy rollback (#71),
 from each work item's recorded step output and the capsules'
-`release.log`/`deploy.log`. `file:line` points at the code before the fix;
-every class has a regression test in `test/w372_release_lane_test.go` unless
-an earlier change already fixed it. polyforge#14 adds class H from outside
+`release.log`/`deploy.log`. The file, line and test references below
+identify the historical incidents and fixes, not current gate selectors. polyforge#14 adds class H from outside
 that window: a failure shape found in analysis and closed before it burned
 a version, recorded here so the table stays the map of release-lane failure
 classes.
@@ -859,7 +618,7 @@ classes.
 | C. wrong default repository | #120, #240 (first deploy attempt), #155 (first invocation) | `release.sh` once defaulted gh to the public mirror; the fail-loud fix (`release.sh:170,296`) then cost #155 an attempt; `deploy.sh` defaulted `GH_REPO` to the public mirror (fixed earlier: `deploy.sh:278`, 535ab3ee) | `release.sh` defaults to this repository's release repo and refuses, before any work, a gh repo that is not the one `origin`'s GitHub URL names | `TestPublishReleaseRefusesATagReleaseRepoSplit`, `TestReleaseGHRepoFailLoud`, `TestRepositoryDeployGHRepoDefault` |
 | D. machine prerequisite found mid-run | #144 (node major), #265 (stored ghcr.io login that cannot push), #283 (ssh BatchMode) | node checked only inside the test gate (`Makefile:21`); the ghcr.io login was skipped whenever docker's config named ghcr.io (`release.sh:581-586`); ssh checked only at deploy step 0 (`deploy.sh:1230`), after release and audit | `release.sh` preflight before the gates (tools, node major, ghcr.io login from gh's `write:packages` token), every problem in one message; `deploy.sh --preflight`, run by the release step before anything is published (`PF-RELEASE-PREFLIGHT`) | `TestPublishReleasePreflightReportsEveryMissingPrerequisiteFirst`, `TestPublishReleasePreflightRefreshesAStoredGhcrLogin`, `TestPublishDeployPreflightCatchesSSHBatchModeBeforeARelease`, `TestPublishReleaseStepRunsTheDeployPreflightFirst` |
 | E. PR-only gate logic | #118 (genuine owner-direct commits: the gate was right; allowlist added later), #340 (index-blind `commits/<sha>/pulls`, fixed earlier by 5c7ab5b3) | left over: a failed GitHub read was reported as "without a merged PR" (`release.sh:254,269`) | a failed lookup is "PR lookup failed ... retryable, not a missing PR" (fail closed, before the claim); a merge commit the list lacks is confirmed through the PR its GitHub merge subject names | `TestPublishPROnlyLookupFailureIsRetryableNotAMissingPR`, `TestPublishPROnlyConfirmsAMergeCommitThroughItsOwnPR`, `TestReleasePROnlyReliableAssociation` |
-| F. test gate red | #155 (`deploy_sql_test.go:174`, a test bug since fixed), #184 (`TestReportTailEmptyAndNoFallback`), #353 (`TestV5Kill9ChaosMatrix/quarantine_split`) | the gate ran before the claim but exited through `set -e` without a word (`release.sh:507`); the flaky tests are not fixed here | the gate refuses with "nothing built or published, no version claimed (V is still free)" or, on a resume, "V stays claimed and resumable" | `TestW372FailingTestGateConsumesNoVersion`, `TestW372FailingTestGateKeepsAResumedVersionResumable` (renamed by polyforge#154 to the audit-gate shapes below, the release running no test gate any more) |
+| F. test gate red | #155 (`deploy_sql_test.go:174`, a test bug since fixed), #184 (`TestReportTailEmptyAndNoFallback`), #353 (`TestV5Kill9ChaosMatrix/quarantine_split`) | the gate ran before the claim but exited through `set -e` without a word (`release.sh:507`); the flaky tests are not fixed here | the gate refuses with "nothing built or published, no version claimed (V is still free)" or, on a resume, "V stays claimed and resumable" | `TestPublishFailingAuditGateConsumesNoVersion`, `TestPublishFailingAuditGateKeepsAResumedVersionResumable` (the release runs the audit, not a second test gate) |
 | I. the release re-ran the batch's tests (polyforge#154) | — (closed in analysis, before it cost a release) | the release once re-gated the origin head itself: an integrate batch green, main moving on, meant either a second full gate (12 repos, about 64 minutes) or shipping a head nothing had tested as a batch | the release object is the most recent green integrate batch's pinned commits (passed with `--pins`); the batch's own full-gate run is the test evidence, and the script runs no test gate of its own | `TestReleaseScriptReleasesThePinnedCommitBehindTheHead`, `TestReleasePolicyReleaseRunsNoTestGate` |
 | G. deploy procedure logic (fixed earlier) | #71 (rollback: the row-count guard read the migration's intended row deletion as loss), #240 #242 (a failed `/pf` probe read as version "directory") | `deploy.sh` post-swap baseline guard; `probe_ctr`'s last-word parse | 75a86952 (`expected_deltas`); 303d5555 and 9a4e9590 | `TestDeployAcceptsDeclaredRowDelta`, `TestDeployRefusesUndeclaredRowLoss`, `TestProbeReadFailureCarriesRawOutput`, `TestOldAihubLayoutPreflight` |
 | H. release notes over GitHub's 125000-character body limit | #14 (found in analysis: a suffix line's first release once listed 3243 commits; closed before a release ran into it) | `git log $PREV..HEAD` listed the whole absorbed history on a suffix line's first release, and no length check existed anywhere, so `gh release create` would fail only after the tag was pushed and the image shipped | the suffix line's first release lists only the absorption's descendants (`--ancestry-path`); the generated list is cut to the newest commits within a byte budget (a 「还有 N 个提交」 notice and a compare link on the previous release's commit id); an overlong committed notes file refuses the release before the claim | `TestReleaseScriptSuffixVersion`, `TestReleaseScriptNotesTooLongAreTruncated`, `TestReleaseScriptNotesTooLongResume`, `TestReleaseScriptCommittedNotesTooLongRefused` |
@@ -869,7 +628,7 @@ classes.
 ```
 make check     # build + vet + fmt + xrefs + test, all packages
 make test      # unit packages, then the e2e suite in parallel (a developer subset)
-python3 workflows/_shared/scripts/gate.py --isolation container  # the full verification (the integrate gate; the release runs none)
+# In the integrate session: pf step plan --tier full, then pf step run for each command.
 make xrefs     # design-doc cross-references only
 go build ./...
 go test ./... -timeout 20m  # the same, e2e suite serial (over go's 10m default)

@@ -1,110 +1,59 @@
 # Extending — the extension points
 
-Everything a user can configure or extend without changing polyforge's
-code, one subsection per extension point. `pf help extensions` prints
-this list as a one-line-per-item index. Each config shape's single
-authority is the [config reference](reference/config.md) (every
-`cli.toml` and `.polyforge.yaml` key, each once, in one place); a
-custom workflow bundle is authored by the [bundle-authoring
-chapter](bundles.md). This page indexes the points and points at the
-authority; it restates no shape. The terms (workspace, repo mapping,
-bundle) are defined on the [concepts page](concepts.md).
+Use [Settings](reference/config.md) for host and workspace preferences.
+Change the repository's own rules in the repository. To change the way
+work flows between agents, edit a [workflow bundle](bundles.md).
 
 ### Per-repo rules
 
-A task repo's own `AGENTS.md` at its root (else its `CLAUDE.md`) carries
-the rules that hold only for that repo. A step reads it through the shared
-engineering principles (`workflows/_shared/principles.md`, rendered by a
-step definition's `{{principles}}` — most shipped steps; `grep -L
-'{{principles}}' workflows/*/steps/*.md workflows/_shared/steps/*.md` lists
-the exceptions), which open with "first read each `repos/<repo>/AGENTS.md`
-(else `CLAUDE.md`)": the repo's rules bind too and win any conflict with
-the generic principles (the step notes the conflict in its artifact). Polyforge's own rules are in this repository's
-[AGENTS.md](../AGENTS.md). Keep project-specific rules there, never in
-`workflows/` (which stays project-neutral).
+Put local constraints in the task repository's `AGENTS.md` (or `CLAUDE.md`).
+Read them before making a change. Keep those rules out of shared workflows;
+for example, [this repository's rules](../AGENTS.md) describe its gates and
+coupled documentation obligations.
 
 ### Area notes
 
-`docs/agents/` in a task repo holds area notes: one short note per area of
-the code (what it owns, its invariants, its traps), named after the area.
-This is a CONVENTION, not a mechanism: spec and review work reads the
-notes for the areas whose files it touches (as pi-web's `docs/agents/`
-did while this repository carried it). No
-polyforge code reads or enforces `docs/agents/` yet, and no shipped step
-definition names it; a repo that wants its notes read says so in its
-`AGENTS.md` ([Per-repo rules](#per-repo-rules)).
+A repository may keep a short note for each area in `docs/agents/`, naming
+its owner, invariants and pitfalls. This is a convention. Tell contributors
+where to look in the repository's own rules.
 
 ### Model candidates
 
-`steps:` in `.polyforge.yaml` — the per-project, per-step model candidate
-lists of a workspace root. The shape, the candidate syntax and the whole
-precedence chain are the config reference's one authority
-([`.polyforge.yaml` → `steps:`](reference/config.md#steps--model-candidates-per-project-and-step));
-the routing skill's fragments, `pf submit --models` and
-[upgrade.md](upgrade.md) point there.
+Use the project's step settings for model choices. `pf submit --models`
+selects candidates at submission. `pf override` changes an individual
+work item, not the workspace defaults.
 
 ### Host default chain
 
-The Host-only `[step_tiers]` `default` row of `cli.toml`
-(`step_tiers.default`, its ordered `<harness>:<model>[:<effort>]`
-candidates; written with `pf config set step_tiers.default … --host` or
-the host page's Settings › Harness › 默认值, read with `pf config list`)
-— a level of every step's model chain, below the step's own lists and
-the workspace yaml's, read live at every dispatch. There is no capability
-tier (polyforge#316): an older release's other `[step_tiers]` rows are
-never read, and `pf doctor` names them. The config reference's
-[`[step_tiers]` section](reference/config.md#step_tiers--the-host-default-chain).
+Select defaults in Settings when the project has no more specific list.
+See the [configuration reference](reference/config.md) for candidate syntax
+and precedence.
 
 ### Memory policy
 
-The path-keyed `[memory_policy."<workspace path>".<default|project>]`
-tables of `cli.toml` (`record` / `skip`; written with
-`pf config set memory_policy.<entry>.record|skip --workspace <path>` or by
-`pf init`, read with `pf config list`) — what the workflow's last step puts
-into the work item's wrap-summary memory, and the step agents' memory
-rules inside a step: the config reference's
-[`[memory_policy]` section](reference/config.md#memory_policy--the-wrap-summary-policy).
-A `.polyforge.yaml` still carrying `summarize:` or `memory_policy:` is
-refused whole; dev.29 carries no config migration — move them with
-dev.28's before the host moves to dev.29.
+Choose what a project records at wrap and what its step agents recall.
+The workspace and project settings own this policy, not the lane header.
 
 ### Workspace mapping
 
-The `[workspace."<path>"]` sections of `cli.toml` — the daemon's only
-workspace source (polyforge#113; the daemon is the station's execution
-engine): the config reference's
-[`[workspace]` section](reference/config.md#workspacepath--the-repo-mapping).
-A named Cell maps its own workspaces in its own `cli-<profile>.toml`
-(the config reference's
-[Host and Cells section](reference/config.md#host-and-cells--clitoml-and-cli-profiletoml));
-two Cells may map the same directory only with disjoint projects, and
-never a workspace strictly inside another Cell's.
+Register the directory, choose its AIHub and map the projects in Settings.
+The workspace section of `config.toml` records the mapping. A checkout by
+itself does not register a workspace.
 
 ### Daemon knobs
 
-The `[daemon]` table of `cli.toml` — the production knobs the daemon reads
-from its `--config` file: the config reference's
-[`[daemon]` section](reference/config.md#daemon--the-daemon-knobs).
-Each key is either Host-only (only `cli.toml` may carry it) or a Cell key
-(`cli.toml` for the default Cell, `cli-<profile>.toml` for a named Cell);
-the one partition (no Cell declares model credentials of its own: every Cell
-uses the Settings › Harness ones), is the config reference's
-[Host and Cells section](reference/config.md#host-and-cells--clitoml-and-cli-profiletoml).
+The station owns host concurrency and timeout defaults. Use the host
+settings; there is no separate workflow daemon to configure or launch.
 
 ### Claude binary
 
-`claude_bin` — a flat key of `cli.toml` naming the Claude Code binary of
-claude steps: the config reference's
-[`claude_bin` section](reference/config.md#claude_bin).
+Configure the Claude Code harness on the host, not in a lane brief. Check
+availability with `pf doctor`.
 
 ### Custom workflow bundles
 
-A workflow bundle is a directory under the daemon's workflows dir:
-`<bundle>/workflow.yaml` (with its `README.md`) plus `<bundle>/steps/<id>.md`, one step definition
-per step id, with the shared `_shared/steps/<id>.md` fallback. A work item
-runs the bundle it was filed with (`pf file create --bundle <name>`).
-Authoring detail — the layout, the lane keys and their JSON Schema, step definitions,
-vars, budgets, and a worked custom-bundle example validated by the real
-loader — is the [bundle-authoring chapter](bundles.md), including how a
-bundle ships (added under `workflows/` in this repository and released;
-nothing else installs with a release).
+Copy or install a lane in the Workflows page, or write `LANE.md` and its
+briefs in `.polyforge/workflows/<lane>/`. Check the [format and worked
+example](reference/workflow-contract.md) before filing an item with
+`pf file create --bundle <name>`. The editable copy belongs to this
+workspace; publication is a separate choice.
