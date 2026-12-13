@@ -113,8 +113,8 @@ build → review → sync → verify → publish → merge → wrap。review 判
 ### merge（工具）
 - 合并前再 `pf run check <票> verify`，并确认 sync 之后票的 head 没变。
 - `pf run merge <票>`：在落地锁内把 PR 按「验证过的 head」合入；结果是 `base-moved`（锁外有人推了目标分支）→ 回 sync（不算返工）。
-- 项目设了 `merge.by = "human"`：工具不合并，只等人合入后核对内容并登记；PR 被关或内容不符 → 问 owner。
-- 项目设了跳过 merge：publish 之后直接 wrap，票的结果是 `published`。
+- 项目设了 `merge.by = "human"`：工具不合并，只等人合入后核对内容并登记；只有合并提交才能落地：选择 Create a merge commit，拒绝 Rebase and merge 和 Squash and merge。合并提交须在目标分支历史中，第二父提交须为验证过的 head。确认落地后与自动合入一样进入下一集成批次。PR 被关或内容不符 → 问 owner。
+- 项目设了跳过 merge：publish 之后直接 wrap，票的结果是 `published`。未落地的 PR 不进入集成批次。
 
 ### wrap（会话）
 - 最后一步。会话写 `artifacts/wrap.md`（结论、跟进事项）；交接后 `pf run wrap <票>` 写收尾属性、跟进台账（同类事项第二次出现自动建「编码成检查」票）。

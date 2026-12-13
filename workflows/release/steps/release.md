@@ -6,8 +6,10 @@
 
 1. 逐仓确认 `.polyforge/release.sh` 的唯一归属，列出所有候选；无或多于一个均停。先确认规程支持 `--verify`，且 `--help` 声明 `--pins`。用 `pf step run --label release-check -- <命令>` 记录核对过程。
 2. 将批次依据存入 `artifacts/release-batch.json`；`artifacts/release-pins.json` 写 batch 和 repos（仓名到提交的完整映射）。逐仓确认固定提交仍在远端默认分支历史，记录当时默认分支头。发布仓必须在映射中，工作树干净并停在对应提交。
-3. 首次运行前用 `git ls-remote --tags origin` 保存远端完整标签列表到 `artifacts/pre-release-tags.txt`，包括剥离行，重入不覆盖。先查固定提交已认领的版本和远端产物：多个版本、标签移动或意外的新版本都停；已完整发布的版本直接采用，未完成只允许由原规程续同一版本，不能另发。
-4. 首发对照上次发布到该提交的变化检查 README、安装和升级说明。只有已定中指明文件和行的【照发】可例外，记录原话；其他不符项先报告，不在这里改文档。
+3. 若有 `.polyforge/deploy.sh`，先在所属仓用 `grep -q -- '--preflight' .polyforge/deploy.sh` 探测支持情况。支持时必须先运行 `.polyforge/deploy.sh --preflight`，只读预检，不执行部署。预检非零立即停止，以 `PF-RELEASE-PREFLIGHT` 交接 `ask`，附脱敏诊断和证据号，明确本次未发布、未认领版本。仅缺少该规程或确实不支持预检时跳过，说明依据。
+4. 首次运行前用 `git ls-remote --tags origin` 保存远端完整标签列表到 `artifacts/pre-release-tags.txt`，包括剥离行，重入不覆盖。先查固定提交已认领的版本和远端产物：多个版本、标签移动或意外的新版本都停；已完整发布的版本直接采用，未完成只允许由原规程续同一版本，不能另发。
+5. 首发对照上次发布到该提交的变化检查 README、安装和升级说明；续发跳过此项。获取远端标签后，用 `git describe --tags --abbrev=0 --match 'v*' <pin>` 确定上次发布标签 `<prev>`，读 `git log --first-parent --oneline <prev>..<pin>` 和该范围的差异。无上次发布标签时按当前树核对。记录 `<prev>`、范围和读过的文档。
+   文档须与变化一致，不得引用已删除的命令或配置键。只有已定中指明文件和行的【照发】可例外，记录原话。其他不符项在认领前停止，交接 `ask`，逐一列出文件、行号和冲突的变更，不在这里改文档。
 
 ## 执行与交接
 
