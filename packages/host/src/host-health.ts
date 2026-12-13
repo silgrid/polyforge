@@ -1,21 +1,17 @@
+import { object as record, type Principal } from '@polyforge/contract';
+import { PfError, GoRawJSON } from '@polyforge/kernel';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { HostResources } from '../../contract/src/index.ts';
-import { savedRegistry } from '../../session/src/harnesses.ts';
 import { readHostResources } from './host-resources.ts';
-import { HttpError, json, readJson, record } from '../../../apps/station/src/http.ts';
-import type { Data } from '../../../apps/station/src/http.ts';
 import { nativeLinuxHealth } from './native-health.ts';
 import type { NativeLinuxHealthOptions, NativeServices, TailscaleHealth } from './native-health.ts';
 import { messageOf, networkReason, reapRecorded, redactedTail, runLong, seconds, urlCredentials } from './tool-install.ts';
-import type { HarnessNodeView } from '../../session/src/harnesses.ts';
-import type { RouteHandler } from '../../workspace/src/index.ts';
 
 // Run doctor's synchronous filesystem walks off the page server. Native checks do not run prunes.
 // Only the signed-in host page can reach this route; POST also requires its Origin. Step agents lack the login cookie.
 
-export const hostHealthRoute = '/api/host/health';
 const pidFileName = 'host-health.pid';
 const statuses = new Set(['pass', 'fail', 'warn', 'skip']);
 const maxChecks = 500;
@@ -43,7 +39,7 @@ export type HealthRunView = {
   /** The station process's umask, four octal digits ("0022"). */
   umask?: string;
   /** The harnesses' Node (harnesses.ts nodeView): PATH's node and npm, what the installed harnesses ask for. */
-  harnessNode?: HarnessNodeView;
+  harnessNode?: unknown;
   error?: string; detail?: string;
 };
 
@@ -99,11 +95,6 @@ export function healthReportOf(value: unknown): HealthReport | undefined {
   return { ok: doc.ok, checks, ...(harnesses && Object.keys(harnesses).length ? { harnesses } : {}) };
 }
 
-/** The origins this host downloads from: npm (Harness) and GitHub. */
-export function hostOrigins(state: string): { id: OriginId; url: string }[] {
-  return [{ id: 'npm', url: savedRegistry(state) }, { id: 'github', url: 'https://github.com/' }];
-}
-
 export type HostHealthOptions = {
   /** The station's state directory: the running doctor's pid file and the npm registry. */
   state: string;
@@ -113,41 +104,15 @@ export type HostHealthOptions = {
   env: NodeJS.ProcessEnv;
   nativeLinux?: NativeLinuxHealthOptions;
   request?: typeof fetch;
-  origins?: () => { id: OriginId; url: string }[];
+  origins: () => Promise<{ id: OriginId; url: string }[]>;
   /** The host's resources (host-resources.ts, the one reader); tests give a fixture. */
   resources?: () => Promise<HostResources>;
+  resourceRoots?: { cgroup: string; proc: string };
   umask?: () => string | undefined;
   /** The harnesses' Node (station.ts: harnesses.nodeView). */
-  harnessNode?: () => Promise<HarnessNodeView>;
+  harnessNode?: () => Promise<unknown>;
   timeouts?: Partial<HealthTimeouts>;
 };
-
-/**
- * One host route's gates: no query; GET answers `get()` between two login checks; POST — a write, which station.ts
- * admits — needs the workstation's own Origin and a JSON body of at most `bodyBytes`, and `post` answers its status and
- * body; any other method is 405. `name` words the query refusal (`The <name> does not accept query parameters.`).
- */
-function hostRoute(path: string, name: string, bodyBytes: number, { get, post }: {
-  get: () => Data | Promise<Data>;
-  post: (input: Data, verify: () => void) => Promise<[number, Data]>;
-}): RouteHandler {
-  return async (req, res, url, { verify, origin }) => {
-    if (url.pathname !== path) return false;
-    if (url.search) throw new HttpError(400, `The ${name} does not accept query parameters.`);
-    if (req.method === 'GET') {
-      verify();
-      const answer = await get();
-      verify();
-      json(res, 200, answer);
-      return true;
-    }
-    if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed.');
-    if (req.headers.origin !== origin.origin) throw new HttpError(403, 'Workstation Origin required.');
-    const [status, answer] = await post(await readJson(req, bodyBytes), verify);
-    json(res, status, answer);
-    return true;
-  };
-}
 
 /** This process's umask from /proc/self/status (process.umask() without an argument is deprecated); undefined when unread. */
 export function processUmask(): string | undefined {
@@ -168,7 +133,7 @@ export function diskHolding(disks: HostResources['disks'], path: string): Health
   return { path: best.mount, totalBytes, usedBytes, availableBytes };
 }
 
-export function createHostHealth({ state, pf, env, nativeLinux, request = fetch, origins = () => hostOrigins(state), resources = () => readHostResources(), umask = processUmask, harnessNode, timeouts: overrides = {} }: HostHealthOptions) {
+export function createHostHealth({ state, pf, env, nativeLinux, request = fetch, origins, resourceRoots, resources = () => readHostResources(resourceRoots), umask = processUmask, harnessNode, timeouts: overrides = {} }: HostHealthOptions) {
   const timeouts = { ...defaultTimeouts, ...overrides };
   const pidFile = join(state, pidFileName);
   const closing = new AbortController();
@@ -231,7 +196,7 @@ export function createHostHealth({ state, pf, env, nativeLinux, request = fetch,
     const signal = AbortSignal.any([current.abort.signal, closing.signal]);
     const probes = (async () => {
       let list: { id: OriginId; url: string }[] = [];
-      try { list = origins(); } catch (error) { console.warn(`[health] 读不到下载源：${messageOf(error)}`); }
+      try { list = await origins(); } catch (error) { console.warn(`[health] 读不到下载源：${messageOf(error)}`); }
       current.origins = await Promise.all(list.map(item => probe(item, signal)));
     })();
     const disk = resources().then(read => {
@@ -272,13 +237,13 @@ export function createHostHealth({ state, pf, env, nativeLinux, request = fetch,
     return current;
   }
 
-  async function act(input: Data, verify: () => void): Promise<{ run?: HealthRunView }> {
+  async function act(input: Record<string, unknown>, verify: () => void): Promise<{ run?: HealthRunView }> {
     const { action, target } = input;
     const shape = action === 'prune' ? !nativeLinux && Object.keys(input).length === 2 && typeof target === 'string' && pruneTargets.has(target)
       : (action === 'run' || action === 'cancel') && Object.keys(input).length === 1;
-    if (!shape) throw new HttpError(400, nativeLinux ? 'Expected action run or cancel.' :
+    if (!shape) throw new PfError('HTTP-400', nativeLinux ? 'Expected action run or cancel.' :
       'Expected action run, cancel or prune {target: scratch|capsules|rebuildables}.');
-    if (closing.signal.aborted) throw new HttpError(503, '主机正在关闭，请稍后再试。');
+    if (closing.signal.aborted) throw new PfError('HTTP-503', '主机正在关闭，请稍后再试。');
     verify();
     if (action === 'run') {
       if (run?.state !== 'running') launch();
@@ -286,21 +251,25 @@ export function createHostHealth({ state, pf, env, nativeLinux, request = fetch,
     }
     if (action === 'prune') {
       // A prune deletes: never folded into a check already running, which would not prune.
-      if (run?.state === 'running') throw new HttpError(409, '正在检查，请等这次检查结束后再清理。', { code: 'busy' });
+      if (run?.state === 'running') throw new PfError('HTTP-409', '正在检查，请等这次检查结束后再清理。', new GoRawJSON(JSON.stringify({ code: 'busy' })));
       launch(target as PruneTarget);
       return view();
     }
-    if (run?.state !== 'running') throw new HttpError(409, '没有进行中的检查。', { code: 'no-run' });
+    if (run?.state !== 'running') throw new PfError('HTTP-409', '没有进行中的检查。', new GoRawJSON(JSON.stringify({ code: 'no-run' })));
     run.abort.abort();
     await run.done;
     return view();
   }
 
-  /** GET and POST `{action}` of /api/host/health. POST is a write (station.ts admits it). */
-  const handle = hostRoute(hostHealthRoute, 'health check route', 256, { get: () => view(), async post(input, verify) {
+  async function read(_principal: Principal, { verify }: { verify(): void }, _signal: AbortSignal) {
+    const answer = view();
     verify();
-    return [200, await act(input, verify)];
-  } });
+    return answer;
+  }
+
+  function change(_principal: Principal, { body, verify }: { body: Record<string, unknown>; verify(): void }, _signal: AbortSignal) {
+    return act(body, verify);
+  }
 
   async function close(): Promise<void> {
     closing.abort();
@@ -308,5 +277,5 @@ export function createHostHealth({ state, pf, env, nativeLinux, request = fetch,
     await run?.done;
   }
 
-  return { handle, view: async () => view(), act, close, get busy() { return run?.state === 'running'; } };
+  return { read, change, close, get busy() { return run?.state === 'running'; } };
 }
