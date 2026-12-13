@@ -52,12 +52,12 @@ func s24MachineKey(t *testing.T) (string, ed25519.PrivateKey) {
 	return base64.StdEncoding.EncodeToString(pub), priv
 }
 
-// TestV1S24MachinesListCLI walks the machines liveness face end to end:
+// TestMachinesListCLI walks the machines liveness face end to end:
 // register by one real wire heartbeat, pin the --json raw passthrough
 // and the human render's salient cells, force stale by backdate and
 // flip fresh with exactly one further heartbeat (both faces), and pin
 // the admin gate with one non-admin refusal.
-func TestV1S24MachinesListCLI(t *testing.T) {
+func TestMachinesListCLI(t *testing.T) {
 	inst := newV1Install(t)
 
 	// Registration baseline: ONE real signed wire heartbeat with NO

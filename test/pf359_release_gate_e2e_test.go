@@ -88,7 +88,7 @@ func pf359SetStatus(t *testing.T, inst *v1Install, id, status string) {
 	}
 }
 
-func TestPF359VersionTicketThroughTheGateToTheConfirmation(t *testing.T) {
+func TestVersionTicketThroughTheGateToTheConfirmation(t *testing.T) {
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	d.start()

@@ -51,7 +51,7 @@ func currentStepOf(t *testing.T, inst *v1Install, wi string) map[string]any {
 	return cs
 }
 
-func TestPF358SessionClaimToWrap(t *testing.T) {
+func TestSessionClaimToWrap(t *testing.T) {
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	d.start()
@@ -94,7 +94,7 @@ func TestPF358SessionClaimToWrap(t *testing.T) {
 	}
 }
 
-func TestPF358SessionClaimKill9BetweenWrappingAndDone(t *testing.T) {
+func TestSessionClaimKill9BetweenWrappingAndDone(t *testing.T) {
 	inst := newV1Install(t)
 	d := armed(newV1Daemon(t, inst), "session.wrapping")
 	d.start()

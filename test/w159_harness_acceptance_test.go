@@ -153,7 +153,7 @@ const w159Yaml = "steps:\n  e2e:\n    fix: { models: [claude:claude-opus-5-5, cl
 // ① One work item, two harnesses: review on pi, fix on Claude Code. The
 // result contract, the clean claude argv/env (only the bare model rides
 // --model, never the prefix) and the transcript copy.
-func TestW159MixedHarnessWorkItem(t *testing.T) {
+func TestMixedHarnessWorkItem(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w079Yaml(t, ws, w159Yaml)
@@ -326,7 +326,7 @@ func w159NoToken(t *testing.T, root string) {
 // ② D7 on claude output: a 429 retries the SAME model, a 401 switches to
 // the next candidate, a 5xx retries the same model; ③
 // ended_without_result after an ok result with no envelope.
-func TestW159ClaudeD7(t *testing.T) {
+func TestClaudeFailureAdvancesToTheNextCandidate(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w079Yaml(t, ws, w159Yaml)
@@ -385,7 +385,7 @@ func TestW159ClaudeD7(t *testing.T) {
 
 // Candidates exhausted on claude: an unknown model on every candidate of
 // a claude-only chain puts the step into its model wait.
-func TestW159ClaudeCandidatesExhaustedWaits(t *testing.T) {
+func TestClaudeCandidatesExhaustedWaits(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w079Yaml(t, ws, w159Yaml)
@@ -423,7 +423,7 @@ func TestW159ClaudeCandidatesExhaustedWaits(t *testing.T) {
 // chain passes doctor's claude check (the check runs because a resolved
 // candidate is claude:…) without ever showing the token, and a missing
 // claude binary fails it.
-func TestW159RetiredHarnessKeyRefusedAndDoctor(t *testing.T) {
+func TestRetiredHarnessKeyRefusedAndDoctor(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w079Yaml(t, ws, "steps:\n  e2e:\n    fix: { models: [claude-opus-5-5], harness: claude }\n")

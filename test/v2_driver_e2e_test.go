@@ -14,7 +14,7 @@ import (
 // polyforge#106), a scripted fakepi step agent
 // that writes result envelopes (not execution.json), the capsule chain,
 // and the completed workflow — driven entirely by the Go Driver.
-func TestV2DriverEndToEnd(t *testing.T) {
+func TestDriverEndToEnd(t *testing.T) {
 	inst, _ := newV1InstallTaskRepo(t)
 	// Script: each step writes a result envelope (v2 mode).
 	wi := inst.newWI(t, "v2 driver e2e: envelope-driven micro",

@@ -11,14 +11,14 @@ package test
 // manufactures the #113 wedge shape deterministically; nothing in
 // production imports fakepi):
 //
-//   - TestW114StepWedgeDetectedWithoutOperator: the first step parks
+//   - TestStepWedgeDetectedWithoutOperator: the first step parks
 //     silently with its turn open (waiting on a model that never
 //     answers). The supervisor judges rule 2 model_hung within the
 //     silence window and sends ONE step_dead verdict; the driver kills
 //     the process, records ONE failure, advances the model candidate
 //     (model-class cause) and re-dispatches — the workflow wraps WITHOUT
 //     operator intervention.
-//   - TestW114StepWedgeOperatorKillRecovers pins the OTHER half of the
+//   - TestStepWedgeOperatorKillRecovers pins the OTHER half of the
 //     report: the identical wedge, then the operator's kill (the #113
 //     intervention). A kill is an exit WITHOUT a result: the driver
 //     classifies it itself (no model-class sign: same-model retry, the
@@ -98,7 +98,7 @@ func w114WedgeDiagnostic(t *testing.T, d *v1Daemon, inst *v1Install, wi string) 
 		journalKinds, handoff, orphanPIDs(wi))
 }
 
-func TestW114StepWedgeDetectedWithoutOperator(t *testing.T) {
+func TestStepWedgeDetectedWithoutOperator(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "w114: step process parks silently mid-run (the #113 wedge)",
 		w114Plan(), nil)
@@ -174,7 +174,7 @@ func TestW114StepWedgeDetectedWithoutOperator(t *testing.T) {
 	}
 }
 
-func TestW114StepWedgeOperatorKillRecovers(t *testing.T) {
+func TestStepWedgeOperatorKillRecovers(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "w114 control: the #113 operator kill against the identical wedge",
 		w114Plan(), nil)

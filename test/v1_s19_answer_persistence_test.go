@@ -19,7 +19,7 @@ import (
 // Scenario C: the final outcome reached before a daemon crash is
 // replayed, never re-run.
 
-func TestV1S19FinalOutcomeReplayedAfterDaemonCrash(t *testing.T) {
+func TestFinalOutcomeReplayedAfterDaemonCrash(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "s19 C: the terminal outcome replayed after a crash",
 		envelopeMicro(), nil)

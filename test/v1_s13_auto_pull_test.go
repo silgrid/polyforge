@@ -14,7 +14,7 @@ import (
 // member a driver-pinned vehicle-lane (micro) workflow, completed and
 // sealed by the terminal wiring. An explicit `pf submit` stays legal, the
 // status says auto while pulls keep arriving, and `pf ops auto` is gone.
-func TestV1S13AutoPull(t *testing.T) {
+func TestAutoPull(t *testing.T) {
 	inst := newV1Install(t)
 	wiA := inst.newWI(t, "s13: pulled member A", envelopeMicro(), nil)
 	wiB := inst.newWI(t, "s13: pulled member B", envelopeMicro(), nil)

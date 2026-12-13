@@ -20,7 +20,7 @@ import (
 // exhausted: …`), nothing dispatched after it; the owner cancels it. Every
 // hand-off is on the call ledger, every rewind and archived attempt on
 // execution.json.
-func TestV1S07ProviderErrorStorm(t *testing.T) {
+func TestProviderErrorStorm(t *testing.T) {
 	inst := newV1Install(t)
 	inst.microMaxRewinds = 3 // test-local: three rewinds on review→fix
 	verdict := map[string]any{

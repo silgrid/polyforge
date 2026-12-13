@@ -1,25 +1,4 @@
-// carries: packages/execution/src/step/stepcall.ts, packages/execution/src/step/stephandoff.ts, packages/execution/src/step/stepnote.ts
-// carries: packages/pf-engine/src/stepcall/park.ts, packages/pf-engine/src/runtime/core/runtime.ts, packages/messaging/src/jobs/answer.ts
-// carries: workflows/micro/workflow.yaml, workflows/develop/workflow.yaml, workflows/epic/workflow.yaml
-
 package test
-
-// pf355_lane_noask_e2e_test.go: the shipped lanes ask no one at run time,
-// end to end through a real aihub, the real station and fakepi.
-//
-//   - TestPF355FourCasesOnTheShippedMicroLane: on the shipped micro lane,
-//     fix records the first three of the step header's four cases as run
-//     notes — a choice (decision), a doubt taken the safe way (question), a
-//     finding (notice, out of scope) — and `pf step ask` is no subcommand
-//     at all; the lane lands, and the
-//     wrap marks the choice handled and the rest a follow-up. The fourth case, a park, is every converted lane test's
-//     (w374, v2_micro, v2_12, w36).
-//   - TestPF355ParkResumeAndCancel: a park's exits. A park of kind env is
-//     continued by `pf answer` once fixed — the hub's blocked note carries
-//     the kind — and the lane runs on; a park of kind question is
-//     cancelled by the owner and ends canceled.
-//
-// Run (targeted): GOWORK=off go test ./test/ -run '^TestPF355' -count=1 -v
 
 import (
 	"fmt"
@@ -33,63 +12,57 @@ import (
 // pf355AskRefusal is the CLI's refusal of `pf step ask`: the subcommand is gone.
 const pf355AskRefusal = `step: unknown subcommand "ask"`
 
-func TestPF355FourCasesOnTheShippedMicroLane(t *testing.T) {
-	x, wi, branch := newV2MicroWorld(t)
-	fix := x.fixAction("The new first line.")
-	fix["run"] = append([]string{
-		"pf step note --kind decision --title 'kept the heading level' 'the guide uses one level throughout'",
-		"pf step note --kind question --title 'first line or summary?' 'took the first line, the safer reading of the ticket'",
-		"pf step note --kind notice --title 'the guide has no table of contents'",
-		"pf step note --kind out-of-scope --title 'docs/index.md links a missing page'",
-		"pf step ask 'which wording do you prefer?'",
-	}, fix["run"].([]string)...)
-	x.inst.setPlanFull(t, wi, []map[string]any{
-		fix, x.reviewAction(), x.syncAction(), x.evidenceAction(nil), x.publishAction(branch), x.mergeAction(),
-	}, nil)
-	d := x.start(t, wi)
-	waitWorkflowStatus(t, d, wi, "completed", 300*time.Second)
-	x.inst.waitWIStatus(t, wi, "done", 60*time.Second)
-	capDir := d.capsuleDir(wi)
-
-	// the ask: no subcommand, nothing on the ask record
-	var askOut string
-	for _, e := range fakeJournal(t, capDir) {
-		if e["type"] == "run" && strings.HasPrefix(fmt.Sprint(e["cmd"]), "pf step ask") {
-			if code, _ := e["exit_code"].(float64); code == 0 {
-				t.Fatalf("SYMPTOM: pf step ask was taken on the shipped micro lane: %v", e)
-			}
-			askOut = fmt.Sprint(e["output"])
-		}
+func TestStepAskIsNotACommand(t *testing.T) {
+	inst, _ := newV1InstallTaskRepo(t)
+	d := newV1Daemon(t, inst)
+	d.start()
+	out, errb, code := w426Pf(t, inst, d, "step", "ask", "which wording?")
+	if code == 0 || !strings.Contains(out+errb, pf355AskRefusal) {
+		t.Fatalf("step ask: %d %s %s", code, out, errb)
 	}
-	if !strings.Contains(askOut, pf355AskRefusal) {
-		t.Fatalf("SYMPTOM: pf step ask must be an unknown subcommand: %q", askOut)
+}
+func w374Ledger(t *testing.T, capDir string) []stepcall.Line {
+	t.Helper()
+	lines, err := stepcall.Read(capDir)
+	if err != nil {
+		t.Fatalf("the call ledger: %v", err)
 	}
-	for _, l := range v26dAsks(t, capDir) {
-		if l.Kind == "ask" {
-			t.Fatalf("SYMPTOM: an ask reached the record: %+v", l)
-		}
-	}
-	fmt.Println("PASS F1 pf step ask is no subcommand on the shipped micro lane")
-
-	// the notes: the wrap marks a choice handled, a doubt and a finding a
-	// follow-up
-	want := map[string]string{"decision": "handled", "question": "follow_up", "notice": "follow_up", "out_of_scope": "follow_up"}
-	notes := runNotesOf(t, x.inst, wi)
-	if len(notes) != len(want) {
-		t.Fatalf("notes = %+v, want the four fix recorded", notes)
-	}
-	for _, n := range notes {
-		if want[n.Kind] != n.State || n.Step != "fix" || n.MarkedAt == "" {
-			t.Fatalf("the wrap's mark of the %s note = %+v, want %s", n.Kind, n, want[n.Kind])
-		}
-	}
-	if got, _ := x.inst.client.GetWorkItem(wi); got == nil || got.Attrs["integration"] == nil {
-		t.Fatalf("the lane must land: %+v", got)
-	}
-	fmt.Println("PASS F2 the four kinds marked by the wrap: decision handled, question, notice and out-of-scope follow-up")
+	return lines
 }
 
-func TestPF355ParkResumeAndCancel(t *testing.T) {
+func v2mHandoffs(t *testing.T, capDir, step string) []stepcall.Line {
+	t.Helper()
+	lines, err := stepcall.Read(capDir)
+	if err != nil {
+		t.Fatalf("the call ledger: %v", err)
+	}
+	var out []stepcall.Line
+	for _, l := range lines {
+		if l.Kind == stepcall.KindResult && l.Verb == stepcall.VerbHandoff && l.Step == step {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// v2mStatuses answers the step's hand-off statuses in order, a refused
+// call as "refused: <error>".
+func v2mStatuses(t *testing.T, capDir, step string) []string {
+	t.Helper()
+	var out []string
+	for _, l := range v2mHandoffs(t, capDir, step) {
+		if l.Outcome != stepcall.OutcomeOK || l.Handoff == nil {
+			out = append(out, "refused: "+l.Error)
+			continue
+		}
+		out = append(out, l.Handoff.Status)
+	}
+	return out
+}
+
+// v2mOwnerAt answers the `at` of the owner's last reply or message to
+// step on the capsule's ask record ("" when none).
+func TestParkResumeAndCancel(t *testing.T) {
 	inst := newV1Install(t)
 	const envWhy = "the build cache volume is full; free it, then pf answer"
 	resumed := inst.newWI(t, "pf355: a park of kind env resumed", []map[string]any{

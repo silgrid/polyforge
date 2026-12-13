@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// TestV2BlockedResumeKeepsUncommittedTaskWork (polyforge#167): the code
+// TestBlockedResumeKeepsUncommittedTaskWork: the code
 // step commits its work but leaves more UNCOMMITTED in the task repo (an
 // edit of a tracked file and an untracked test file — the pi#102 shape
 // that lost an e2e test three times). The next step crash-loops into the
@@ -17,7 +17,7 @@ import (
 // re-claims a fresh capsule, restores the committed head from
 // refs/pf-task/demo-src and checks the WIP tree out on top of it: the
 // work is back in the working tree, uncommitted, HEAD unchanged.
-func TestV2BlockedResumeKeepsUncommittedTaskWork(t *testing.T) {
+func TestBlockedResumeKeepsUncommittedTaskWork(t *testing.T) {
 	inst, remote := newV1InstallTaskRepo(t)
 	const authored = "package demo // authored by the fix step, never committed\n"
 	wi := inst.newWI(t, "wip: uncommitted task work survives blocked -> resume",

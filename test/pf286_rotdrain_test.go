@@ -12,16 +12,16 @@ package test
 // test's AIHub (usr_root, as the built-in AIHub's administrator); the store replacement restarts that AIHub on its
 // port with an empty data dir (a fresh store bootstraps the same usr_root, as `pf aihub init --user-id` does).
 //
-//   - TestPF286RotDrainParkedJobSwitchesOnRejectedKey: the old key revoked, the new one bound by a reload while a
+//   - TestRotDrainParkedJobSwitchesOnRejectedKey: the old key revoked, the new one bound by a reload while a
 //     job waits on the owner: the Cell stops draining within seconds, the job is still parked, the answer completes
 //     it on the new key.
-//   - TestPF286RotDrainKill9RejectedKeyKeepsTheParkedJob: the rotation pending (both keys good), the Host killed
+//   - TestRotDrainKill9RejectedKeyKeepsTheParkedJob: the rotation pending (both keys good), the Host killed
 //     (SIGKILL), the old key revoked while it is down, restarted: the start switches before the reconciliation, so
 //     the parked job is restored parked (never blocked by the refused key), and the answer completes it.
-//   - TestPF286RotDrainReplacedStoreReleasesTheParkedJob: the AIHub's store replaced under a parked job, the Cell
+//   - TestRotDrainReplacedStoreReleasesTheParkedJob: the AIHub's store replaced under a parked job, the Cell
 //     bound to the new store's key: it switches, the job is released (gone from the Cell's list, its capsule
 //     quarantined), the Cell serves.
-//   - TestPF286RotDrainKill9ReplacedStoreConverges: the same, the Host killed right after the reload accepted the
+//   - TestRotDrainKill9ReplacedStoreConverges: the same, the Host killed right after the reload accepted the
 //     rotation and restarted: whatever point the kill hit, the job ends released and the Cell's record unmarked.
 //
 // Run (targeted): GOWORK=off go test ./test/ -run '^TestPF286RotDrain' -count=1 -v -timeout 20m
@@ -195,7 +195,7 @@ func (r *rotdrainRig) waitReleased(t *testing.T, bound time.Duration) {
 	}
 }
 
-func TestPF286RotDrainParkedJobSwitchesOnRejectedKey(t *testing.T) {
+func TestRotDrainParkedJobSwitchesOnRejectedKey(t *testing.T) {
 	hold := t.TempDir()
 	r := newRotdrainRig(t, w348HeldPlan(hold))
 	_, k2 := rotdrainKey(t, r.alpha, "rotdrain-k2")
@@ -216,7 +216,7 @@ func TestPF286RotDrainParkedJobSwitchesOnRejectedKey(t *testing.T) {
 	}
 }
 
-func TestPF286RotDrainKill9RejectedKeyKeepsTheParkedJob(t *testing.T) {
+func TestRotDrainKill9RejectedKeyKeepsTheParkedJob(t *testing.T) {
 	// the crash ends the holding process: fix's second dispatch holds again
 	before, after := t.TempDir(), t.TempDir()
 	r := newRotdrainRig(t, w348HoldPlan(before, after))
@@ -244,7 +244,7 @@ func TestPF286RotDrainKill9RejectedKeyKeepsTheParkedJob(t *testing.T) {
 	w348WaitTerminal(t, r.h, r.alpha, r.wi, 60*time.Second)
 }
 
-func TestPF286RotDrainReplacedStoreReleasesTheParkedJob(t *testing.T) {
+func TestRotDrainReplacedStoreReleasesTheParkedJob(t *testing.T) {
 	r := newRotdrainRig(t, w348HeldPlan(t.TempDir()))
 	r.replaceStore(t)
 	_, k2 := rotdrainKey(t, r.alpha, "rotdrain-k2")
@@ -253,7 +253,7 @@ func TestPF286RotDrainReplacedStoreReleasesTheParkedJob(t *testing.T) {
 	r.waitReleased(t, 30*time.Second)
 }
 
-func TestPF286RotDrainKill9ReplacedStoreConverges(t *testing.T) {
+func TestRotDrainKill9ReplacedStoreConverges(t *testing.T) {
 	r := newRotdrainRig(t, w348HoldPlan(t.TempDir(), t.TempDir()))
 	r.replaceStore(t)
 	_, k2 := rotdrainKey(t, r.alpha, "rotdrain-k2")

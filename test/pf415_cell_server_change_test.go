@@ -7,12 +7,12 @@ package test
 // the change goes the way the host page's cell set-server op does it: POST /profiles/alpha/prepare-server, the Cell
 // file's server rewritten, the Host's apply.
 //
-//   - TestPF415IdleCellMovesInOneStep: the idle Cell switches, keeps its mapping and settings, and serves a work item.
-//   - TestPF415OtherAihubOrUnreachableIsRefused: another AIHub (the key unknown there) and a closed port are refused;
+//   - TestIdleCellMovesInOneStep: the idle Cell switches, keeps its mapping and settings, and serves a work item.
+//   - TestOtherAihubOrUnreachableIsRefused: another AIHub (the key unknown there) and a closed port are refused;
 //     the file and the Cell stay on the old address.
-//   - TestPF415BusyCellDrainsThenSwitches: with a job running, new submits are refused DAEMON-409; the job runs to
+//   - TestBusyCellDrainsThenSwitches: with a job running, new submits are refused DAEMON-409; the job runs to
 //     done once, then the Cell switches by itself.
-//   - TestPF415Kill9AfterIdentityWrittenConverges / TestPF415Kill9BeforeApplyResumes (kill -9): the station killed
+//   - TestKill9AfterIdentityWrittenConverges / TestKill9BeforeApplyResumes (kill -9): the station killed
 //     right after the switch rewrote identity.json, or after the file took the address but before the apply; the
 //     restart serves on the new address.
 //
@@ -167,7 +167,7 @@ func (r *pf415Rig) runOne(t *testing.T, title string) {
 	}
 }
 
-func TestPF415IdleCellMovesInOneStep(t *testing.T) {
+func TestIdleCellMovesInOneStep(t *testing.T) {
 	r := newPF415Rig(t)
 	r.launch(t)
 	r.move(t, r.newURL)
@@ -178,7 +178,7 @@ func TestPF415IdleCellMovesInOneStep(t *testing.T) {
 	r.runOne(t, "pf415 after the move")
 }
 
-func TestPF415OtherAihubOrUnreachableIsRefused(t *testing.T) {
+func TestOtherAihubOrUnreachableIsRefused(t *testing.T) {
 	r := newPF415Rig(t)
 	other := newV1Install(t)
 	r.launch(t)
@@ -213,7 +213,7 @@ func TestPF415OtherAihubOrUnreachableIsRefused(t *testing.T) {
 	r.runOne(t, "pf415 after the refusals")
 }
 
-func TestPF415BusyCellDrainsThenSwitches(t *testing.T) {
+func TestBusyCellDrainsThenSwitches(t *testing.T) {
 	r := newPF415Rig(t)
 	hold := t.TempDir()
 	wi := r.alpha.newWI(t, "pf415 held job", w348HeldPlan(hold), nil)
@@ -246,7 +246,7 @@ func TestPF415BusyCellDrainsThenSwitches(t *testing.T) {
 	r.runOne(t, "pf415 after the drain")
 }
 
-func TestPF415Kill9AfterIdentityWrittenConverges(t *testing.T) {
+func TestKill9AfterIdentityWrittenConverges(t *testing.T) {
 	r := newPF415Rig(t)
 	r.h.stationEnv = []string{"PF_CRASH_AT=cell.server-switch.identity-written"}
 	r.launch(t)
@@ -276,7 +276,7 @@ func TestPF415Kill9AfterIdentityWrittenConverges(t *testing.T) {
 	r.runOne(t, "pf415 after the crash")
 }
 
-func TestPF415Kill9BeforeApplyResumes(t *testing.T) {
+func TestKill9BeforeApplyResumes(t *testing.T) {
 	r := newPF415Rig(t)
 	r.launch(t)
 	if code, out := r.prepare(t, r.newURL); code != http.StatusOK {

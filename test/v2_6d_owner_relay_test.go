@@ -242,7 +242,7 @@ func v26dCheckRecord(t *testing.T, dataDir, wi, capDir string, spawn int64, deli
 // queued) and hands it to the model after the running tool call (the
 // started lifecycle: the delivered line and event, confirmed_by
 // lifecycle_started); the turn goes on and its hand-off is dispatch 1's.
-func TestV26dClaudeInterjectionMidTurn(t *testing.T) {
+func TestClaudeInterjectionMidTurn(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w079Yaml(t, ws, w159Yaml)
@@ -288,7 +288,7 @@ func TestV26dClaudeInterjectionMidTurn(t *testing.T) {
 // Pi persona, an interjection mid-turn: pi queues the `prompt` (steer) and
 // hands it to the model at the turn's boundary (the user message carrying
 // the marker: delivered, confirmed_by user_message).
-func TestV26dPiInterjectionMidTurn(t *testing.T) {
+func TestPiInterjectionMidTurn(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "v2 6d pi interjection", v26dToolPlan(8000, 3000), nil)
 	t.Cleanup(func() { killOrphans(wi) })
@@ -341,7 +341,7 @@ func TestV26dPiInterjectionMidTurn(t *testing.T) {
 // in its prompt, marks it delivered exactly once (one delivered line, one
 // delivered event, the marker once in the prompt), and the resumed
 // dispatch's hand-off is accepted as spawn 2.
-func TestV26dPiCrashBetweenMessageAndDeliveryReplaysOnce(t *testing.T) {
+func TestPiCrashBetweenMessageAndDeliveryReplaysOnce(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "v2 6d pi crash replay", v26dCrashPlan(), nil)
 	t.Cleanup(func() { killOrphans(wi) })

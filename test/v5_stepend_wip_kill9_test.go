@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// TestV5StepEndWIPSurvivesKill9: the fix step commits its work and leaves
+// TestStepEndWIPSurvivesKill9: the fix step commits its work and leaves
 // more UNCOMMITTED in the task repo; the daemon is SIGKILLed while the
 // next step runs, so no close point (seal, pause, bounded-fail, shutdown)
 // ever snapshots it. The local capsule is lost too (the re-claim happens
@@ -19,7 +19,7 @@ import (
 // missing) and `pf resume` re-claims a fresh capsule. The WIP push at the
 // fix step's end already carried the uncommitted work to refs/pf-wip, so
 // the re-claimed task repo has it back — uncommitted, HEAD unchanged.
-func TestV5StepEndWIPSurvivesKill9(t *testing.T) {
+func TestStepEndWIPSurvivesKill9(t *testing.T) {
 	inst, remote := newV1InstallTaskRepo(t)
 	const authored = "package demo // left uncommitted by the fix step\n"
 	review := map[string]any{"do": "envelope", "id": "review", "outcome": "completed", "ms": 120000}

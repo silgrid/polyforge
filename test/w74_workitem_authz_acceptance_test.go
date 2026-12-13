@@ -190,7 +190,7 @@ func w74ErrCode(err error) string { return w11ErrCode(err) }
 // W74-S1: every work-item-addressed route conceals an existing work item from
 // a non-member exactly as a missing reference is answered.
 
-func TestW74NonMemberRouteMatrixConcealsWorkItem(t *testing.T) {
+func TestNonMemberRouteMatrixConcealsWorkItem(t *testing.T) {
 	inst := newV1Install(t)
 	wi := w74NewWI(t, inst, inst.client, v1Project, "w74 concealment matrix", strPtr("autopilot"))
 	w74Project(t, inst, "w74-other")
@@ -243,7 +243,7 @@ func TestW74NonMemberRouteMatrixConcealsWorkItem(t *testing.T) {
 // W74-S2: a non-member holding the correct live session secret still sees a
 // missing work item and cannot move it.
 
-func TestW74LeakedSessionSecretDoesNotHelpNonMember(t *testing.T) {
+func TestLeakedSessionSecretDoesNotHelpNonMember(t *testing.T) {
 	inst := newV1Install(t)
 	wi := w74NewWI(t, inst, inst.client, v1Project, "w74 leaked secret", strPtr("autopilot"))
 	w74Project(t, inst, "w74-other")
@@ -285,7 +285,7 @@ func TestW74LeakedSessionSecretDoesNotHelpNonMember(t *testing.T) {
 // W74-S3: an API key scoped to another project gets the missing-work-item
 // answer on work-item routes, while its own project routes stay unchanged.
 
-func TestW74ScopedKeyConcealsWorkItemsOnly(t *testing.T) {
+func TestScopedKeyConcealsWorkItemsOnly(t *testing.T) {
 	inst := newV1Install(t)
 	wi := w74NewWI(t, inst, inst.client, v1Project, "w74 scoped key", strPtr("autopilot"))
 	scopeID := w74Project(t, inst, "w74-scope")
@@ -325,7 +325,7 @@ func TestW74ScopedKeyConcealsWorkItemsOnly(t *testing.T) {
 // W74-S4: a reader verifies a live session but cannot attach, end, claim or
 // PATCH; the session and work item are unchanged.
 
-func TestW74ReaderVerifiesButCannotWriteSession(t *testing.T) {
+func TestReaderVerifiesButCannotWriteSession(t *testing.T) {
 	inst := newV1Install(t)
 	wi := w74NewWI(t, inst, inst.client, v1Project, "w74 reader role", strPtr("autopilot"))
 	_, writerKey := w74User(t, inst, "w74-role-writer", "", "writer")
@@ -377,7 +377,7 @@ func TestW74ReaderVerifiesButCannotWriteSession(t *testing.T) {
 // W74-S5: a holder whose membership is revoked sees a missing work item; the
 // work item stays running until a maintainer force-ends it.
 
-func TestW74DeMemberedHolderStaysRunningUntilForceEnd(t *testing.T) {
+func TestDeMemberedHolderStaysRunningUntilForceEnd(t *testing.T) {
 	inst := newV1Install(t)
 	wi := w74NewWI(t, inst, inst.client, v1Project, "w74 de-membered holder", strPtr("autopilot"))
 	holderID, holderKey := w74User(t, inst, "w74-holder", "", "writer")
@@ -424,7 +424,7 @@ func TestW74DeMemberedHolderStaysRunningUntilForceEnd(t *testing.T) {
 // AUTH-403 and --machine-id advice, but names no operator; the admin machine
 // inventory still maps the machine to its operator.
 
-func TestW74HeartbeatCollisionNamesNoOperator(t *testing.T) {
+func TestHeartbeatCollisionNamesNoOperator(t *testing.T) {
 	inst := newV1Install(t)
 	opID, _, opKey := w57User(t, inst, "w74-hb-owner", "", "maintainer")
 	_, _, otherKey := w57User(t, inst, "w74-hb-other", "", "writer")
@@ -457,7 +457,7 @@ func TestW74HeartbeatCollisionNamesNoOperator(t *testing.T) {
 // operator's machine is refused with AUTH-403 and no state change; an unknown
 // machine is recorded as NULL while the claim/attach succeeds.
 
-func TestW74MachineOwnershipOnClaimAndAttach(t *testing.T) {
+func TestMachineOwnershipOnClaimAndAttach(t *testing.T) {
 	inst := newV1Install(t)
 	ownerID, _, _ := w57User(t, inst, "w74-machine-owner", "", "writer")
 	_, _, callerKey := w57User(t, inst, "w74-machine-caller", "", "writer")

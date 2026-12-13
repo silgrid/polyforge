@@ -152,7 +152,7 @@ func wrapStepChecks(t *testing.T, inst *v1Install, wi string) {
 	}
 }
 
-func TestPF357WrapStepRunsWhileWrapping(t *testing.T) {
+func TestWrapStepRunsWhileWrapping(t *testing.T) {
 	inst := newV1Install(t)
 	inst.keepWrap = true
 	d := runNotesDaemon(t, inst)
@@ -172,7 +172,7 @@ func TestPF357WrapStepRunsWhileWrapping(t *testing.T) {
 	}
 }
 
-func TestPF357WrapStepKill9AfterItsHandOff(t *testing.T) {
+func TestWrapStepKill9AfterItsHandOff(t *testing.T) {
 	inst := newV1Install(t)
 	inst.keepWrap = true
 	d := armed(runNotesDaemon(t, inst), "driver.collected:wrap")
@@ -198,14 +198,14 @@ func pf357TakeoverOpts() []daemonOpt {
 	return []daemonOpt{optMachineID("m-b"), optAuto()}
 }
 
-// TestPF357WrapStepFinishedOnAnotherHost: host A is killed -9 in the wrap
+// TestWrapStepFinishedOnAnotherHost: host A is killed -9 in the wrap
 // step, after it wrote the ledger, the run note marks and the summary and
 // before the close; an admin's pf ops end-session returns the work item,
 // wrapping on a silent host, to ready, the operator names B its primary
 // host, B claims it, runs
 // the wrap step again from the chain and closes it done — one ledger item,
 // one summary, the notes marked once.
-func TestPF357WrapStepFinishedOnAnotherHost(t *testing.T) {
+func TestWrapStepFinishedOnAnotherHost(t *testing.T) {
 	inst := newV1Install(t)
 	inst.keepWrap = true
 	optsB := pf357TakeoverOpts()

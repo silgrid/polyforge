@@ -253,7 +253,7 @@ func s19AssertEventsLogClean(t *testing.T, dataDir string, wis []string) {
 	t.Logf("s19: events clean: %d lines, %d per-WI + %d daemon-scope, no duplicates", lines, lines-daemonScope, daemonScope)
 }
 
-func TestV1S19LongRunLeakProbe(t *testing.T) {
+func TestLongRunLeakProbe(t *testing.T) {
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	d.start()

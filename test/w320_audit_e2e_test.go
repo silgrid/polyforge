@@ -1,10 +1,10 @@
-// carries: workflows/_shared/scripts/audit-deps
+// carries: tools/audit-deps
 
 package test
 
 // w320_audit_e2e_test.go: the authored end-to-end scenarios for the inbound
 // dependency-vulnerability audit gate (the spec's AC1 and AC6). They drive the
-// release-shipped gate helper `workflows/_shared/scripts/audit-deps` only through its documented
+// release-shipped gate helper `tools/audit-deps` only through its documented
 // command line (D3: `[--go] [--npm <dir>]... [--ledger <path>]`) and the
 // tools' own real interfaces — the live npm registry, the public GHSA data it
 // serves, `govulncheck` against vuln.go.dev, and a closed loopback port for
@@ -53,16 +53,16 @@ type w320EEdge struct {
 // the repository's other authored acceptance suites.
 func w320EHelperPath(t *testing.T) string {
 	t.Helper()
-	p, err := filepath.Abs(filepath.Join("..", "workflows", "_shared", "scripts", "audit-deps"))
+	p, err := filepath.Abs(filepath.Join("..", "tools", "audit-deps"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(p)
 	if err != nil {
-		t.Fatalf("the release tree must ship the dependency-audit gate helper workflows/_shared/scripts/audit-deps (the pre-implementation tree has none): %v", err)
+		t.Fatalf("the release tree must ship the dependency-audit gate helper tools/audit-deps (the pre-implementation tree has none): %v", err)
 	}
 	if info.IsDir() {
-		t.Fatalf("workflows/_shared/scripts/audit-deps must be the gate helper file, not a directory")
+		t.Fatalf("tools/audit-deps must be the gate helper file, not a directory")
 	}
 	return p
 }
@@ -110,7 +110,7 @@ func w320EHelper(t *testing.T, dir string, env []string, args ...string) (string
 	if err := cmd.Run(); err != nil {
 		ee, ok := err.(*exec.ExitError)
 		if !ok {
-			t.Fatalf("run workflows/_shared/scripts/audit-deps %v in %s: %v", args, dir, err)
+			t.Fatalf("run tools/audit-deps %v in %s: %v", args, dir, err)
 		}
 		code = ee.ExitCode()
 	}

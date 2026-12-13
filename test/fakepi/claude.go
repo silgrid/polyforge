@@ -162,7 +162,28 @@ func emitClaude(rec map[string]any) {
 	emitRecord(rec)
 }
 
-// runClaude is the persona's main.
+func claudeControl(line string) bool {
+	var req struct {
+		Type    string
+		ID      string `json:"request_id"`
+		Request struct{ Subtype string }
+	}
+	if json.Unmarshal([]byte(line), &req) != nil || req.Type != "control_request" {
+		return false
+	}
+	response := map[string]any{"request_id": req.ID}
+	switch req.Request.Subtype {
+	case "initialize", "set_max_thinking_tokens":
+		response["subtype"] = "success"
+		response["response"] = map[string]any{}
+	default:
+		response["subtype"] = "error"
+		response["error"] = "unsupported request: " + req.Request.Subtype
+	}
+	emitRecord(map[string]any{"type": "control_response", "response": response})
+	return true
+}
+
 func runClaude() {
 	watchTestBinary()
 	resume := claudeArg("--resume")
@@ -183,14 +204,20 @@ func runClaude() {
 	sc := bufio.NewScanner(os.Stdin)
 	sc.Buffer(make([]byte, 1<<20), 16<<20)
 	var first string
-	if sc.Scan() {
-		first = sc.Text()
+	for sc.Scan() {
+		if !claudeControl(sc.Text()) {
+			first = sc.Text()
+			break
+		}
 	}
 	prompt, initUUID, streamJSON := parseClaudeUserMessage(first)
 	msgs := make(chan claudeUserMessage, 64)
 	go func() {
 		defer close(msgs)
 		for sc.Scan() {
+			if claudeControl(sc.Text()) {
+				continue
+			}
 			if text, id, ok := parseClaudeUserMessage(sc.Text()); ok {
 				// claude acknowledges a message `queued` the moment it reads
 				// it, turn running or not (2.1.322); `started` follows when
@@ -202,7 +229,7 @@ func runClaude() {
 			}
 		}
 	}()
-	entry, ok := spawnJournalSelf(wi)
+	entry, ok := sessionDispatch(wi)
 	settingsTokenSet, settingsBaseURLSet, settingsCfgDirSet := claudeSettingsEnvFacts()
 	argv := append([]string(nil), os.Args[1:]...)
 	clCfgDirCount, clAuthTokenCount, clNonessentialOff, clCfgDirVal := claudeEnvironFacts()
@@ -252,7 +279,7 @@ func runClaude() {
 		_ = os.WriteFile(filepath.Join("logs", "fakeclaude-prompt-"+strconv.Itoa(entry.SpawnN)+".txt"), []byte(prompt), 0o644)
 	}
 	if !ok || entry.SpawnN <= 0 || session == "" {
-		fmt.Fprintln(os.Stderr, "fakeclaude: no spawn-journal identity or session id; exiting")
+		fmt.Fprintln(os.Stderr, "fakeclaude: no dispatch identity or session id; exiting")
 		os.Exit(2)
 	}
 	pl, path := loadPlan(wi)

@@ -17,7 +17,7 @@ import (
 // some of its words (never all of them). The daemon sends the goal (no
 // content) to the any-term search (match=any); this pins it end to end: the relevant memory lands in
 // runtime-state/recalled-memories.json, an unrelated one does not.
-func TestW177ClaimRecallHitsRelevantMemory(t *testing.T) {
+func TestClaimRecallHitsRelevantMemory(t *testing.T) {
 	inst := newV1Install(t)
 	mkMem := func(content string) string {
 		t.Helper()

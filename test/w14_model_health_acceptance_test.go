@@ -18,10 +18,10 @@ import (
 	"time"
 )
 
-// TestW14EventCandidateIdentity pins the event self-description: the start
+// TestEventCandidateIdentity pins the event self-description: the start
 // and its failure carry the same dispatched candidate; step_dead keeps
 // today's body (no candidate). A real fakepi dispatch produces both.
-func TestW14EventCandidateIdentity(t *testing.T) {
+func TestEventCandidateIdentity(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "w14: candidate identity on start and failure",
 		plan([]map[string]any{
