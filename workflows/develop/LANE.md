@@ -79,7 +79,7 @@ build → review → sync → verify → publish → merge → wrap。review 判
 
 ### build（会话）
 - 开：认领后第一步；或任何一步把票退回 build 时。退回时 `pf run step <票> build --note "<退回原因，指向证据>"`。
-- 交接后：`pf run check <票> build`。全绿 → review。缺 `unit-red`/`unit-green`（某单元没有先红后绿的运行）→ 退回 build，写明缺哪个单元。
+- 交接后跑 `pf run check <票> build`。按 `units.json` 逐单元用 `pf run evidence <票> --head <提交>` 分别查测试提交的 `unit-red` 和后续实现提交的 `unit-green`，按硬底线 5 核对。产物齐全、逐单元核对通过且当前 head 的 `fast` 通过才进 review；否则退回 build，写明缺项。
 - 文档票（每条验收都是 doc、改动全在 `docs/` 或 `*.md`）：`units.json` 为 `[]`，不要求 unit-red/unit-green。
 
 ### review（会话，每轮新开）
@@ -91,7 +91,7 @@ build → review → sync → verify → publish → merge → wrap。review 判
 
 ### fixup（会话）
 - 只在 review 判 fixup 后开。每条阻断项都要有先红后绿的修复（`fixup-red`/`fixup-green`），且只改 review 指出的范围。
-- 交接后核对；不全 → 退回 build（fixup 只有一轮）。全 → sync。
+- 交接后跑 `pf run check <票> fixup`。逐项用 `pf run evidence <票> --head <提交>` 分别查测试提交的 `fixup-red` 和后续实现提交的 `fixup-green`，按硬底线 5 核对。全部符合且当前 head 的 `fast` 通过才进 sync；否则退回 build（fixup 只有一轮）。
 
 ### sync（工具）
 - `pf run sync <票>`：把目标分支合进票的分支，并拿住落地锁（到 merge 或停票时放）。
@@ -133,12 +133,13 @@ build → review → sync → verify → publish → merge → wrap。review 判
 
 （每条都要在 `pf run decide` 的 `--why` 里点名你依据的证据号）
 
-1. **只合并验证过的 head**：merge 前，verify 的计划命令在当前 head 上全部有记录且 exit 0；head 变了就回 sync。
+1. **只合并验证过的 head**：`fast`、`plan-*` 和最终验证都必须用各自检查时的当前 head，不能沿用历史结果。merge 前，verify 的计划命令在当前 head 上全部有记录且 exit 0；head 变了就回 sync。
 2. **红灯只有 owner 能放行**：接受任何红，`pf run decide` 必须带 `--per-owner <owner 消息号>`，并且那条消息说的就是这几个红。
 3. **偶发**：一个失败的检查在同一 head 上用同一命令重跑一次通过，才算偶发；两次运行的证据号都写进决定。
    同一张票同一个检查第二次偶发，当真红处理。
 4. **早就红**：只有在目标分支的基线 head 上用同一命令复现出同样的失败（有证据号），才算早就红；否则算本票的红。
-5. **先红后绿**：每个单元在测试提交上有 expect=fail 的运行、在实现提交上有 expect=pass 的运行；缺一个就退回 build。
+5. **先红后绿**：只认本票本轮、对应步骤和仓库的同一单元或修复项。核对提交顺序和实际测试命令：测试提交上 `expect=fail` 且退出码非零，后续实现提交上同一命令 `expect=pass` 且退出码为 0。
+   `run check` 按当前 head 判断，历史红绿记录可能显示 `stale`；须用 `run evidence --head` 按上述提交逐条核实，不要求实现头上再跑红。证据缺失、与本轮不符或无法核实都退回 build。
 6. 不替步骤补产物，不手工合并，不改写已有提交历史，不读凭据。
 
 ## 返工与停票
