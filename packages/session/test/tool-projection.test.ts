@@ -1,7 +1,7 @@
 // carries: packages/session/src/tool-projection.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { backgroundTask as pageTask } from '../../contract/src/wire/client/wire.ts';
+import { backgroundTask as pageTask } from '@polyforge/contract';
 import { argumentDiff, backgroundTask, toolDiff } from '../src/tool-projection.ts';
 
 const counts = (patch: string) => {

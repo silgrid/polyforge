@@ -281,7 +281,7 @@ test('xval: the task usage parser equals Go token for token and text for text', 
   compare('supports', supports, i => `supports ${supports[i]!.harness}`);
 });
 
-test('xval: the D7 canonical text equals Go byte for byte over the category × status × reason × message grid', opts, () => {
+test('the canonical text equals Go byte for byte over the category × status × reason × message grid', opts, () => {
   const categories = ['', 'rate_limit', ' RATE_LIMIT ', 'overloaded', 'overloaded_error', 'authentication_failed', 'oauth_org_not_allowed',
     'account_on_hold', 'cloud_credential_error', 'billing_error', 'model_not_found', 'server_error', 'invalid_request', ' Odd '];
   const statuses = [0, -1, 400, 401, 402, 403, 404, 429, 499, 500, 503, 529, 599, 600];

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setImmediate, setTimeout as delay } from 'node:timers/promises';
-import { agentEvent, historyTool, message } from '../../contract/src/wire/client/wire.ts';
+import { agentEvent, historyTool, message } from '@polyforge/contract';
 import type { Adapter, RuntimeInput } from '../src/adapters/types.ts';
 import { coalesceMs, SessionHost } from '../src/host.ts';
 import { SessionStore } from '../src/store.ts';

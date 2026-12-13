@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { agentEvent } from '../../../contract/src/wire/client/wire.ts';
+import { agentEvent } from '@polyforge/contract';
 
 // Pi stamps each native message; the rest of the projected event is compared exactly.
 function untimed(event: ReturnType<typeof agentEvent>) {

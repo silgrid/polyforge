@@ -66,7 +66,7 @@ test('TS writes, Go reads: the Go store lists the same values; Go prunes a TS st
   assert.deepEqual((await readdir(s.dir())).sort(), ['task_00000000000000d1.json', 'task_00000000000000d2.json']);
 });
 
-test('w72 analysis task on a fake claude: the TS task-reports record has the shape the Go manager writes', opts, async (t) => {
+test('analysis task on a fake claude: the TS task-reports record has the shape the Go manager writes', opts, async (t) => {
   const { chmod, writeFile } = await import('node:fs/promises');
   const { Manager, ExecRunner } = await import('../../src/task/index.ts');
   const { TokenRegistry } = await import('../../../identity/src/index.ts');
