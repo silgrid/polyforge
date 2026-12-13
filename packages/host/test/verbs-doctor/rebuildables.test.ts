@@ -15,7 +15,7 @@ import { dirname, join } from 'node:path';
 import { defaultBranch, parseDeclaration, probe, readCommitted, remove } from '../../src/verbs/doctor/capsulegc.ts';
 import { doctorChecks } from '../../src/verbs/doctor/ladder.ts';
 import { scratchSeams, ZeroTimeNs } from '../../../workspace/src/index.ts';
-import { doctorJSON, fakeStation, find, Temps } from './helpers.ts';
+import { doctorJSON, fakeStation, find, Temps, twoHubs } from './helpers.ts';
 import { age, exists, fixture, liveCapsule, OLD, touch, walk, type Fixture } from './capsulefix.ts';
 
 const t = new Temps();
@@ -357,9 +357,7 @@ async function w20Retention() {
       return { body: '{"items":[]}' };
     },
   });
-  const mem = (ws: string) => `\n[memory_policy."${ws}".default]\nrecord = ["r"]\n`;
-  writeFileSync(join(cfgDir, 'cli.toml'), `server = "http://d.invalid"\napi_key = "k"\ndaemon_socket = "${st.socket}"\n\n[workspace."${wsD}"]\nprojects = ["dproj"]\n${mem(wsD)}`);
-  writeFileSync(join(cfgDir, 'cli-alpha.toml'), `server = "http://a.invalid"\napi_key = "ka"\n\n[workspace."${wsA}"]\nprojects = ["aproj"]\n${mem(wsA)}`);
+  writeFileSync(join(cfgDir, 'config.toml'), twoHubs(st.socket, wsD, wsA));
   return { env: { XDG_CONFIG_HOME: join(root, 'xdg'), HOME: join(root, 'home'), POLYFORGE_DATA_DIR: join(root, 'data'), PATH: process.env.PATH ?? '' }, data: join(root, 'data'), reads, wsD, wsA };
 }
 

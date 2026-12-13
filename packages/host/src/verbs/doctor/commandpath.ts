@@ -85,7 +85,7 @@ export function daemonCommandPathCheck(daemonUp: boolean, path: string, goRepos:
   }
   if (missing.length > 0) {
     c.status = 'warn';
-    const fix = 'set `[daemon] command_path` (`pf config set command_path <dir:dir:...>`) to a PATH that holds them — the daemon puts its own pf\'s directory in front of it — or start the daemon with them on its PATH (docs/reference/config.md)';
+    const fix = 'set `[host] command_path` in config.toml to a list of directories that holds them — the daemon puts its own pf\'s directory in front of it — or start the daemon with them on its PATH (docs/reference/config.md)';
     c.detail = `${head}: ${missing.join('; ')} — a step's commands exit 127 (a missing tool of the engine's makes it fall back to the full tier); ${fix}`;
     if (found.length > 0) c.detail += '; resolves: ' + found.join(', ');
     c.items = items.map(({ unresolved, ...item }) => (unresolved ? { ...item, hint: fix } : item));

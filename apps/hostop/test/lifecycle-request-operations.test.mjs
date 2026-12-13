@@ -5,11 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { build } from 'esbuild';
+import { buildHostop } from '../build.mjs';
 import { claimHostOp, readHostOp } from '../state.ts';
 
 const id = 'op_request_fixture';
-const entry = fileURLToPath(new URL('../main.ts', import.meta.url));
 const linux = fileURLToPath(new URL('../linux.ts', import.meta.url));
 
 test('the versioned request CLI submits only to the same-account operation state', { skip: process.platform !== 'linux' }, async t => {
@@ -21,8 +20,7 @@ test('the versioned request CLI submits only to the same-account operation state
   mkdirSync(join(release, 'runtime/bin'), { recursive: true });
   copyFileSync(process.execPath, node, constants.COPYFILE_FICLONE);
   // Only account discovery is redirected; parser, state API and stdio are the shipped code.
-  await build({ entryPoints: [entry], outfile: script, bundle: true, platform: 'node', format: 'esm',
-    plugins: [{ name: 'fixture-paths', setup(builder) {
+  await buildHostop(script, [{ name: 'fixture-paths', setup(builder) {
       builder.onResolve({ filter: /^\.\/linux\.ts$/ }, () => ({ path: 'fixture', namespace: 'fixture' }));
       builder.onLoad({ filter: /./, namespace: 'fixture' }, () => ({ resolveDir: scratch, contents: `
         export * from ${JSON.stringify(linux)};
@@ -37,8 +35,7 @@ test('the versioned request CLI submits only to the same-account operation state
           if (!path.startsWith(${JSON.stringify(`${scratch}/`)})) throw Error('outside fixture');
         };
       ` }));
-    } }],
-  });
+    } }]);
   const cli = (args, env = {}, runtime = node) => {
     const child = spawnSync(runtime, [script, 'request', ...args], {
       encoding: 'utf8', timeout: 5_000, env: { ...env, HOME: scratch, PATH: '/usr/bin:/bin' },

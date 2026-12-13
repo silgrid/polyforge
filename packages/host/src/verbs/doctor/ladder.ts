@@ -2,9 +2,10 @@ import { healthChecks, type HealthCheck } from '@polyforge/contract';
 import { health } from '../../health.ts';
 import { statSync } from 'node:fs';
 import type { AihubClient } from '@polyforge/hub';
-import { DefaultProfile, resolvePath } from '@polyforge/settings';
-import { defaultConfigPath, HostSet, loadConfig, RetiredModelSourceReason, validateMappingForDaemon, type Config } from '../../../../settings/src/index.ts';
-import type { Plan } from '@polyforge/settings';
+import {
+  configFile, defaultConfigPath, DefaultProfile, resolveHost, resolvePath, validateWorkspaceRoot, workspacePlan,
+  type ConfigDocument, type Plan,
+} from '@polyforge/settings';
 import { cli, decode, ERROR_CODES } from '@polyforge/contract/host';
 import { asPfError, diagnosticString, errorText } from '@polyforge/kernel';
 import { capsuleRetentionCheck } from './gitdirs.ts';
@@ -23,7 +24,7 @@ import {
 } from './report.ts';
 import { seams } from './seams.ts';
 import { memoryPolicyCheck, scratchCheck, workspaceLayoutCheck } from './workspace.ts';
-import { workspaceYamlCheck } from './yaml.ts';
+import { projectSettingsCheck } from './project-settings.ts';
 
 const configName = healthChecks.doctor[0]!.name;
 
@@ -31,7 +32,6 @@ export interface DoctorPorts {
   env: Env;
   configPath: string;
   extensionsPointer: string;
-  dirProjects(set: HostSet): Map<string, string[]>;
   proxy(socket: string, profile: string, timeoutMs: number): AihubClient;
   status(socket: string, profile: string, timeoutMs: number, harnesses: boolean): Promise<Uint8Array>;
   laneHeaders(root: string, workspace: string): Promise<import('@polyforge/contract').LaneHeader[]>;
@@ -54,17 +54,12 @@ export interface Status {
 
 export const zeroStatus = (): Status => ({ machine_id: '', workflows_dir: '', step_path: '', jobs: [], reload: null, harnesses: null, execution_disabled: '' });
 
-/**
- * What one Cell's run loaded and probed once; the rows read it. cell is the
- * row label ("default" or the named profile); profile the X-PF-Profile of
- * this Cell's station reads ("" for the default Cell); cellPath the file
- * its keys live in.
- */
+/** The default hub is labelled "default" but sends no X-PF-Profile header. */
 export interface DoctorRun {
   cell: string;
   profile: string;
   hubPath: string;
-  cfg: Config;
+  cfg: { mapping: Plan; daemonSocket: string; document: ConfigDocument };
   /** mapped workspaces that exist as directories / do not */
   present: string[];
   missing: string[];
@@ -132,14 +127,6 @@ export function onceRow(run: RowFn): RowFn {
   };
 }
 
-/** Go yamlKeyDirs: the directory→projects union the yaml row judges project keys against, limited to the directories this Cell judges first. */
-export function yamlKeyDirs(r: DoctorRun): Map<string, string[]> | null {
-  if (r.dirs === null) return null;
-  const out = new Map<string, string[]>();
-  for (const [dir, ps] of r.dirs) if (r.firstCell?.get(dir) === r.cell) out.set(dir, ps);
-  return out;
-}
-
 type CheckSpec = HealthCheck & { run: RowFn };
 
 const homeDir = (r: DoctorRun): string => r.env.HOME ?? '';
@@ -175,17 +162,14 @@ export const doctorChecks: readonly CheckSpec[] = health.register(healthChecks.d
   'daemon socket': (r) => [passOrFail(r.sockOK), r.sockMsg],
   'config reload': reloadCheck,
   'daemon command path': commandPathCheck,
-  'workspace yaml': (r) => workspaceYamlCheck(r.cfg.mapping, yamlKeyDirs(r), r.cfg.stepTiers, r.status.workflows_dir, r.sockOK, r.ports.extensionsPointer, r.ports.laneHeaders),
+  'workspace yaml': projectSettingsCheck,
   'workflow lanes': r => r.ports.workflowLanes(r),
   'lanes available': r => r.ports.availableLanes(r),
   'aihub projects': projectsCheck,
   'auth': (r) => row(r.auth),
 });
 
-/**
- * Go reloadCheck: the warn-only cli.toml hot-reload row — a restart-only key
- * a reload left pending, and flag-overridden keys. It never fails.
- */
+/** A pending restart or flag override does not prevent a claim. */
 export function reloadCheck(r: DoctorRun): Row {
   if (!r.sockOK) return ['skip', 'not run: the daemon does not answer'];
   const rel = r.status.reload;
@@ -206,11 +190,11 @@ export function mappingCheck(r: DoctorRun): Row {
   if (r.cfg.mapping.isEmpty()) {
     return [
       'warn',
-      "unbound: no [workspace] mapping in this Cell — its reads are served, it executes no work item (its execution plane is closed); bind one with `pf config set '[workspace.\"<path>\"]' projects=...` to open it",
+      'unbound: no [workspace] mapping in this Cell — its reads are served, it executes no work item (its execution plane is closed); bind a project in Settings › Workspaces to open it',
     ];
   }
   try {
-    validateMappingForDaemon(r.cfg);
+    for (const ws of r.cfg.mapping.workspaces()) validateWorkspaceRoot(ws);
   } catch (e) {
     return ['fail', (e as Error).message + '; ' + r.ports.extensionsPointer];
   }
@@ -335,7 +319,7 @@ export async function probeCellStatus(sock: string, profile: string, ports: Doct
     const st = await stationStatus(sock, profile, ports, 5_000, false);
     return [true, `the daemon answers for the Cell ${profile} (daemon ${st.machine_id})`, st];
   } catch (err) {
-    return [false, `the daemon does not answer for the Cell ${profile} (its file exists but the Host has not loaded it, or the daemon is down): ${errorText(err)}`, zeroStatus()];
+    return [false, `the daemon does not answer for the Cell ${profile} (its section exists but the Host has not loaded it, or the daemon is down): ${errorText(err)}`, zeroStatus()];
   }
 }
 
@@ -383,100 +367,55 @@ export interface PruneFlags {
   rebuildables: boolean;
 }
 
-/** The config row of a file that loaded: a warn when it still carries the retired [model] table, which nothing reads. */
-export function configLoadedRow(path: string, c: Config): { status: string; detail: string } {
-  if (c.retiredModelLine === 0) return { status: 'pass', detail: 'loaded from ' + path };
-  return {
-    status: 'warn',
-    detail: `loaded from ${path}; line ${c.retiredModelLine}: ${RetiredModelSourceReason} — delete the [model] table (\`pf config unset model.source\` removes its row)`,
-  };
-}
-
-/**
- * Go runDoctorChecks: the config row, the Host-level rows and the default
- * Cell's ladder, then each named Cell's section, then every Cell's
- * structured harness facts.
- */
+/** The report and all probes use one public snapshot, including the socket shared by every hub. */
 export async function runDoctorChecks(ports: DoctorPorts, prune: PruneFlags): Promise<{ checks: DoctorCheck[]; sections: DoctorSection[]; cells: Record<string, DoctorCellHarnesses> | null }> {
   const { env, configPath } = ports;
-  const configFail = (err: unknown) => {
-    const checks: DoctorCheck[] = [{ name: configName, status: 'fail', detail: errorText(err) + ' — see the install docs for the migration steps' }];
-    for (const d of doctorChecks) checks.push({ name: d.name, status: 'skip', detail: 'config-dependent check not run: the config could not be loaded' });
-    return { checks, sections: [], cells: null };
-  };
-  let cfg: Config;
-  try {
-    cfg = loadConfig(configPath);
-  } catch (err) {
-    return configFail(err);
-  }
-  // the named Cells come from the disk set (no environment overlay); the
-  // Host-level probes keep the env-overlaid config (PF_DAEMON_SOCKET)
-  let set: HostSet;
-  try {
-    set = HostSet.load(configPath);
-  } catch (err) {
-    return configFail(err);
-  }
-  const where = configPath !== '' ? configPath : defaultConfigPath();
-  const checks: DoctorCheck[] = [{ name: configName, cell: DefaultProfile, ...configLoadedRow(where, cfg) }];
-  const dirs = ports.dirProjects(set);
-  const firstCell = new Map<string, string>();
-  const claimDirs = (profile: string, m: Plan) => {
-    for (const ws of m.workspaces()) {
-      const d = resolvePath(ws);
-      if ((firstCell.get(d) ?? '') === '') firstCell.set(d, profile);
-    }
-  };
-  claimDirs(DefaultProfile, cfg.mapping);
-  for (const cc of set.hubs) if (cc.invalid === '' && cc.cfg !== null) claimDirs(cc.profile, cc.cfg.mapping);
-
-  const base = (cell: string, profile: string, hubPath: string, c: Config): DoctorRun => ({
-    cell, profile, hubPath, cfg: c, ...splitPresent(c.mapping),
-    prune: prune.scratch, pruneCapsules: prune.capsules, pruneRebuildables: prune.rebuildables,
-    reachOK: false, sockOK: false, reachMsg: '', sockMsg: '', status: zeroStatus(),
-    auth: { name: '', status: '', detail: '' }, dirs, firstCell, env, ports,
-  });
-  const r = base(DefaultProfile, '', where, cfg);
-  [r.sockOK, r.sockMsg, r.status] = await probeDaemonSocket(cfg.daemonSocket, ports);
-  [r.reachOK, r.reachMsg] = await probeServerReach(r);
-  for (const d of doctorChecks) checks.push(checkOf(d.name, d.scope === 'cell' ? r.cell : undefined, await health.run(d, r)));
-
-  // each named Cell: its config row, then its Cell-level rows; an invalid
-  // Cell fails its config row and skips the rest
+  const path = configPath || defaultConfigPath(env);
+  const checks: DoctorCheck[] = [];
   const sections: DoctorSection[] = [];
-  for (const cc of set.hubs) {
-    const sec: DoctorSection = { profile: cc.profile, path: cc.path, checks: [] };
-    const cfgRow = (status: string, detail: string): DoctorCheck => ({ name: configName, cell: cc.profile, status, detail });
-    if (cc.invalid !== '' || cc.cfg === null) {
-      sec.checks.push(cfgRow('fail', cc.invalid + ' — see the install docs for the migration steps'));
-      for (const d of doctorChecks) {
-        if (d.scope !== 'cell') continue;
-        sec.checks.push({ name: d.name, cell: cc.profile, status: 'skip', detail: "config-dependent check not run: the Cell's config could not be loaded" });
+  const dirs = new Map<string, string[]>();
+  const firstCell = new Map<string, string>();
+  const runs: DoctorRun[] = [];
+  try {
+    const document = configFile(path).read();
+    const daemonSocket = env.PF_DAEMON_SOCKET || resolveHost(document.host, env).socket;
+    const named = Object.keys(document.hub).filter(name => name !== DefaultProfile).sort();
+    for (const cell of [DefaultProfile, ...named]) {
+      const mapping = workspacePlan(document, cell);
+      for (const ws of mapping.workspaces()) {
+        const dir = resolvePath(ws);
+        if (!firstCell.has(dir)) firstCell.set(dir, cell);
+        dirs.set(dir, [...(dirs.get(dir) ?? []), ...(mapping.projectsOf(ws) ?? [])]);
       }
-      sections.push(sec);
-      continue;
+      runs.push({
+        cell, profile: cell === DefaultProfile ? '' : cell, hubPath: path,
+        cfg: { mapping, daemonSocket, document }, ...splitPresent(mapping),
+        prune: prune.scratch, pruneCapsules: prune.capsules, pruneRebuildables: prune.rebuildables,
+        reachOK: false, sockOK: false, reachMsg: '', sockMsg: '', status: zeroStatus(),
+        auth: { name: '', status: '', detail: '' }, dirs, firstCell, env, ports,
+      });
     }
-    // every read of this Cell dials the socket the invocation resolved
-    const rr = base(cc.profile, cc.profile, cc.path, { ...cc.cfg, daemonSocket: cfg.daemonSocket });
-    [rr.sockOK, rr.sockMsg, rr.status] = await probeCellStatus(cfg.daemonSocket, cc.profile, ports);
-    [rr.reachOK, rr.reachMsg] = await probeServerReach(rr);
-    // the Cell's own probe says why it does not answer
-    if (!rr.sockOK) rr.reachMsg = rr.sockMsg;
-    const loaded = configLoadedRow(cc.path, cc.cfg);
-    sec.checks.push(cfgRow(loaded.status, loaded.detail));
+  } catch (err) {
+    checks.push({ name: configName, status: 'fail', detail: `${errorText(err)} — ${ports.extensionsPointer}` });
+    for (const d of doctorChecks) checks.push({ name: d.name, status: 'skip', detail: 'config-dependent check not run: the config could not be loaded' });
+    return { checks, sections, cells: null };
+  }
+  for (const r of runs) {
+    const { profile, cell, cfg } = r;
+    const rows: DoctorCheck[] = profile ? [] : checks;
+    if (profile) sections.push({ profile, path, checks: rows });
+    rows.push({ name: configName, cell, status: 'pass', detail: `loaded from ${path}` });
+    [r.sockOK, r.sockMsg, r.status] = profile
+      ? await probeCellStatus(cfg.daemonSocket, profile, ports)
+      : await probeDaemonSocket(cfg.daemonSocket, ports);
+    [r.reachOK, r.reachMsg] = await probeServerReach(r);
+    if (profile && !r.sockOK) r.reachMsg = r.sockMsg;
     for (const d of doctorChecks) {
-      if (d.scope !== 'cell') continue;
-      sec.checks.push(checkOf(d.name, cc.profile, await health.run(d, rr)));
+      if (profile && d.scope !== 'cell') continue;
+      rows.push(checkOf(d.name, d.scope === 'cell' ? cell : undefined, await health.run(d, r)));
     }
-    sections.push(sec);
   }
-
-  // every Cell's structured harnesses facts (85a2 AC2), probed the same way
   const cells: Record<string, DoctorCellHarnesses> = {};
-  cells[DefaultProfile] = await cellHarnessFacts(cfg.daemonSocket, '', ports);
-  for (const cc of set.hubs) {
-    cells[cc.profile] = cc.invalid !== '' || cc.cfg === null ? { probe_error: cc.invalid } : await cellHarnessFacts(cfg.daemonSocket, cc.profile, ports);
-  }
+  for (const r of runs) cells[r.cell] = await cellHarnessFacts(r.cfg.daemonSocket, r.profile, ports);
   return { checks, sections, cells };
 }

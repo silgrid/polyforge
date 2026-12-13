@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { configFile } from '@polyforge/settings';
 import { constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { build } from 'esbuild';
+import { buildHostop } from '../build.mjs';
 import { runAihubOp } from '../aihub.ts';
 import { parseCli } from '../cli.ts';
 import { linuxPlatform } from '../linux.ts';
@@ -123,19 +124,20 @@ test('the Linux store changes: delete moves data and snapshots into one entry fo
   const save = (path, text) => { mkdirSync(join(path, '..'), { recursive: true }); writeFileSync(path, text); };
   save(join(data, 'aihub.db'), 'old');
   save(join(aihub, 'snapshots/snap-1/manifest.json'), '{}');
-  const calls = [], sets = [];
+  const path = join(home, '.config/polyforge/config.toml');
+  const file = configFile(path), section = { hub: 'default' };
+  await file.update(section, { server: 'http://localhost', user_id: 'usr_kept', api_key: 'prior' }, file.read(section));
+  const other = { hub: 'remote' };
+  await file.update(other, { server: 'https://example.invalid', user_id: 'usr_other' }, file.read(other));
+  const calls = [];
   const cmd = async (file, args, _home, _timeout, input) => {
+    assert.equal(input, undefined);
     calls.push(args.slice(0, 2).join(' '));
     if (args[0] === 'aihub' && args[1] === 'init') {
       assert.equal(args[args.indexOf('--user-id') + 1], 'usr_kept');
       save(join(data, 'aihub.db'), 'new');
-      writeFileSync(args[args.indexOf('--key-out') + 1], 'key\n');
+      writeFileSync(args[args.indexOf('--key-out') + 1], `key-${calls.length}\n`);
       return { code: 0, stdout: 'created usr_kept\n', stderr: '' };
-    }
-    if (args.join(' ') === '--json config get user_id') return { code: 0, stdout: '{"key":"user_id","value":"usr_kept","source":"file"}\n', stderr: '' };
-    if (args[0] === 'config') {
-      sets.push(args.slice(2).join(' '));
-      return { code: input === undefined || args[2] === 'api_key' ? 0 : 1, stdout: '', stderr: '' };
     }
     if (args[0] === 'aihub' && args[1] === 'restore') {
       save(join(args[args.indexOf('--aside') + 1], 'aihub.db'), 'replaced');
@@ -146,6 +148,8 @@ test('the Linux store changes: delete moves data and snapshots into one entry fo
   };
   const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { kind: 'aihub-delete', id: 'op_hub', remote: false }, cmd);
   await p.deleteStore(version);
+  assert.deepEqual(file.read(section).value, { server: 'http://127.0.0.1:8420', user_id: 'usr_kept' });
+  assert.match(readFileSync(path, 'utf8'), /key-1/);
   const entry = join(aihub, 'quarantine/op_hub-deleted');
   assert.deepEqual(readdirSync(entry).sort(), ['data', 'snapshots']);
   assert.equal(readFileSync(join(entry, 'data/aihub.db'), 'utf8'), 'old');
@@ -154,8 +158,10 @@ test('the Linux store changes: delete moves data and snapshots into one entry fo
   await p.deleteStore(version);
   assert.equal(readFileSync(join(entry, 'data/aihub.db'), 'utf8'), 'old');
   assert.equal(calls.filter(call => call === 'aihub init').length, 2);
-  // The administrator stays: only the reissued key changes in cli.toml.
-  assert.deepEqual(sets.filter(set => !set.startsWith('api_key')), Array(2).fill(['server http://127.0.0.1:8420', 'user_id usr_kept']).flat());
+  assert.deepEqual(file.read(section).value, { server: 'http://127.0.0.1:8420', user_id: 'usr_kept' });
+  assert.deepEqual(file.read(other).value, { server: 'https://example.invalid', user_id: 'usr_other' });
+  assert.match(readFileSync(path, 'utf8'), /key-2/);
+  assert.doesNotMatch(readFileSync(path, 'utf8'), /prior|key-1/);
 
   const r = linuxPlatform({ name: 'fixture', uid: 1000, home }, { kind: 'aihub-restore', id: 'op_restore', remote: false }, cmd);
   await r.restoreSnapshot(version, 'snap-1');
@@ -227,8 +233,7 @@ test('the CLI lets a new install take over a stuck operation and runs an AIHub k
     created: [], startedAt: '2026-12-11T09:30:00Z', attempt: 1 }));
   writeFileSync(join(host, 'ops/op_stuck.jsonl'), `${JSON.stringify({ t: 'x', attempt: 1, step: 'undo-stop', ev: 'failed', code: 'disk' })}\n`);
   const source = name => fileURLToPath(new URL(`../${name}`, import.meta.url));
-  await build({ entryPoints: [source('main.ts')], outfile: script, bundle: true, platform: 'node', format: 'esm',
-    plugins: [{ name: 'fixture-only', setup(builder) {
+  await buildHostop(script, [{ name: 'fixture-only', setup(builder) {
       builder.onResolve({ filter: /^\.\/(linux|operations|aihub)\.ts$/ }, ({ path }) => ({ path, namespace: 'fixture' }));
       builder.onLoad({ filter: /./, namespace: 'fixture' }, ({ path }) => ({ resolveDir: scratch, contents: path === './linux.ts' ? `
         export * from ${JSON.stringify(source('linux.ts'))};
@@ -249,8 +254,7 @@ test('the CLI lets a new install take over a stuck operation and runs an AIHub k
           return 'committed';
         }
       ` }));
-    } }],
-  });
+    } }]);
   const cli = (...args) => spawnSync(node, [script, ...args, '--client', 'fixture'], { cwd: scratch, encoding: 'utf8', timeout: 8_000,
     env: { HOME: scratch, PATH: '/usr/bin:/bin' } });
   const installed = cli('install', '--op', 'op_new', '--to', version);

@@ -7,6 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { OpError, type HostPlatform, type RestorePurpose } from './operations.ts';
 import { adminDir, adminHelper, adminUninstallScript } from './admin-uninstall.ts';
 import type { AihubPlatform } from './aihub.ts';
+import { configFile } from '@polyforge/settings';
 import { releaseVersion } from '../../packages/contract/src/index.ts';
 
 const systemPath = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
@@ -25,8 +26,8 @@ const regular = (path: string) => node(path)?.isFile() === true;
 const json = (path: string) => parse(readFileSync(path, 'utf8'));
 
 interface Result { code: number; stdout: string; stderr: string }
-export type Command = (file: string, args: string[], home: string, timeout?: number, input?: string) => Promise<Result>;
-export const command: Command = (file, args, home, timeout = 20_000, input = '') => new Promise(resolve => {
+export type Command = (file: string, args: string[], home: string, timeout?: number) => Promise<Result>;
+export const command: Command = (file, args, home, timeout = 20_000) => new Promise(resolve => {
   const child = execFile(file, args, {
     env: { HOME: home, PATH: systemPath, LANG: 'C.UTF-8' }, cwd: '/', timeout, killSignal: 'SIGKILL', maxBuffer: 512 * 1024,
   }, (error, stdout, stderr) => {
@@ -34,7 +35,7 @@ export const command: Command = (file, args, home, timeout = 20_000, input = '')
     resolve({ code: !error ? 0 : typeof code === 'number' ? code : -1, stdout, stderr });
   });
   child.stdin?.on('error', () => {});
-  child.stdin?.end(input);
+  child.stdin?.end();
 });
 
 export interface Account { name: string; home: string; uid: number }
@@ -165,7 +166,7 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
   };
   const call = (file: string, args: string[], timeout?: number) => cmd(file, args, account.home, timeout);
   const release = (v: string) => versionName(v) ? join(install, 'releases', v) : denied('hostop-version-invalid');
-  const pf = (v: string, args: string[], timeout?: number, input?: string) => cmd(join(release(v), 'bin/pf'), args, account.home, timeout, input);
+  const pf = (v: string, args: string[], timeout?: number) => call(join(release(v), 'bin/pf'), args, timeout);
   const hub = (v: string, action: string, args: string[]) => pf(v, ['aihub', action, '--data-dir', data, ...args], 15 * 60_000);
   const check = (r: Result, error: string) => {
     if (r.code && /CORE-508|\bLOCK_HELD\b/.test(r.stderr)) denied('aihub-lock-held');
@@ -212,8 +213,12 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     if (!node(aside) || !regular(join(data, 'aihub.db'))) denied('aihub-restore-incomplete');
   };
   const quarantine = join(aihub, 'quarantine');
-  // `keep`: the administrator a new empty store must have, so the default Cell keeps its user; only the key is reissued.
-  const init = async (v: string, keep?: string) => {
+  const settings = configFile(join(account.home, '.config/polyforge/config.toml'));
+  const section = { hub: 'default' };
+  const identity = () => {
+    try { return settings.read(section); } catch { return denied('hostop-identity-failed'); }
+  };
+  const init = async (v: string, current = identity(), keep?: string) => {
     mkdirSync(aihub, { recursive: true, mode: 0o700 });
     const r = await hub(v, 'init', ['--key-out', initKey, ...keep ? ['--user-id', keep] : []]);
     if (r.stderr.includes('aihub-identity-mismatch')) denied('aihub-identity-mismatch');
@@ -221,10 +226,9 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     const user = /\busr_[A-Za-z0-9]{1,64}\b/.exec(r.stdout)?.[0];
     const key = regular(initKey) ? readFileSync(initKey, 'utf8').trim() : '';
     if (!user || !key || (keep && user !== keep)) return denied('aihub-init-failed');
-    // The default Cell signs in to the new built-in AIHub; pf config is the one cli.toml writer and takes the key on stdin only.
-    for (const [name, value, input] of [['server', [builtinServer]], ['api_key', [], `${key}\n`], ['user_id', [user]]] as const) {
-      if ((await pf(v, ['config', 'set', name, ...value], 20_000, input)).code) denied('hostop-identity-failed');
-    }
+    try {
+      await settings.update(section, { server: builtinServer, api_key: key, user_id: user }, current);
+    } catch { denied('hostop-identity-failed'); }
     rmSync(initKey, { force: true });
   };
   const remoteOrigins = async () => {
@@ -358,7 +362,7 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     },
     async socketReady(v) {
       const version = await pf(v, ['--json', 'version'], 2_000);
-      const status = await pf(v, ['--json', 'ops', 'status'], 2_000);
+      const status = await pf(v, ['--json', 'watch', '--host'], 2_000);
       const expected = obj(parse(version.stdout)).version, s = obj(parse(status.stdout));
       return version.code === 0 && status.code === 0 && typeof expected === 'string' && expected !== '' && s.version === expected &&
         s.shutting_down === false && Array.isArray(s.jobs) && Array.isArray(s.cells);
@@ -383,6 +387,9 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       await restore(v, name, 'manual');
     },
     async deleteStore(v) {
+      const current = identity();
+      const keep = current.value?.user_id;
+      if (keep && !/^usr_[A-Za-z0-9]{1,64}$/.test(keep)) denied('hostop-identity-failed');
       const entry = join(quarantine, `${id}-deleted`), partial = `${entry}.partial`;
       if (!node(entry)) {
         mkdirSync(partial, { recursive: true, mode: 0o700 });
@@ -393,13 +400,8 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
         renameSync(partial, entry);
         sync(quarantine);
       }
-      const current = await pf(v, ['--json', 'config', 'get', 'user_id']);
-      const keep = obj(parse(current.stdout)).value;
-      if (current.code || (keep !== undefined && keep !== null && keep !== '' && (typeof keep !== 'string' || !/^usr_[A-Za-z0-9]{1,64}$/.test(keep)))) {
-        denied('hostop-identity-failed');
-      }
       // A replay of init finds the same user and issues a fresh key.
-      await init(v, typeof keep === 'string' && keep ? keep : undefined);
+      await init(v, current, keep);
       if (!regular(join(data, 'aihub.db'))) denied('aihub-init-incomplete');
     },
     async clearQuarantine() { rmSync(quarantine, { recursive: true, force: true }); },
