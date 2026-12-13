@@ -1,4 +1,5 @@
 import { applyClaudeStep, compileClaudeStep, compilePiStep, EnvStepAccess, type StepAccess } from './access/index.ts';
+import { claudeIsolationArgs, claudeIsolationSettings, ClaudeStepTools, claudeToolArgs } from './runtime/spawn/claudespawn.ts';
 import { ownerEnv, stepEnv } from './runtime/proc/stepenv.ts';
 import type { Harness } from './store.ts';
 import { spawn } from 'node:child_process';
@@ -33,12 +34,9 @@ export function launchEnvironment(harness: Harness, profile: EnvPolicy | TaskPol
 export function claudeDispatch(profile: Dispatch, cwd: string) {
   const compiled = compileClaudeStep(profile.access, { capsuleDir: profile.capsuleDir ?? cwd });
   const { settings, tools } = applyClaudeStep({
-    settings: '{"enabledPlugins":{"cc-plugin-agents-md@builtin":false}}',
-    tools: 'Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Agent',
+    settings: claudeIsolationSettings, tools: ClaudeStepTools,
   }, compiled);
-  return ['--safe-mode', '--setting-sources', 'user', '--settings', settings,
-    '--tools', tools, '--allowedTools', tools, '--permission-mode', 'dontAsk', '--permission-prompts', 'none',
-    '--strict-mcp-config', '--disable-slash-commands'];
+  return [...claudeIsolationArgs(settings), ...claudeToolArgs(tools)];
 }
 
 export function piDispatch(profile: Dispatch, cwd: string) {

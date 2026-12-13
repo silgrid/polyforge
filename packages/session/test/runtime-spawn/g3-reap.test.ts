@@ -16,14 +16,14 @@ import { gateCapsule } from './gates.ts';
 const T = { timeout: 120_000 };
 const host = fileURLToPath(new URL('./g3-host.ts', import.meta.url));
 
-test('G3: after kill -9 of the station, the journal reaps the step and its old token resolves to nothing', T, async (t) => {
+for (const binary of ['script', 'fakepi']) test(`after kill -9 of the station, the journal reaps the ${binary} step and its old token resolves to nothing`, T, async (t) => {
   const wi = `wi_g3_${process.pid}`;
-  const c = await gateCapsule(t, wi);
+  const c = await gateCapsule(t, wi, { actions: [{ do: 'envelope', id: 'build', end_turn: true }] });
+  const args = binary === 'fakepi' ? [await fakepiWrapper(await tempDir(t), c.plans)] : [];
   const data = await tempDir(t, 'D1c-g3-data-');
-  const bin = await fakepiWrapper(await tempDir(t), c.plans);
   const env = { ...process.env };
   delete env.NODE_ENV;
-  const station = spawn(process.execPath, ['--conditions=source', host, c.dir, wi, bin, data, await tempDir(t)], {
+  const station = spawn(process.execPath, ['--conditions=source', host, c.dir, wi, data, ...args], {
     env, stdio: ['ignore', 'pipe', 'inherit'], detached: true,
   });
   killGroupAfter(t, () => station.pid ?? 0);

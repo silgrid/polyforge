@@ -83,6 +83,90 @@ for (const harness of ['pi', 'claude'] as const) {
   });
 }
 
+const butler = { cell: 'test', project: 'proj', generation: 1 };
+
+test('a separate step binary cannot select the butler adapter or inherit its credentials', { timeout }, async t => {
+  const { options, cwd, launches } = fixture(t);
+  const service = sessions({ ...options, stepAdapters: { pi: options.adapters.pi }, adapters: {
+    ...options.adapters, pi: createPiAdapter(select, undefined, undefined, () => ({ OWNER_SETTING: 'native' })),
+  } });
+  const chat = await service.start(principal, { harness: 'pi', cwd, butler,
+    profile: { kind: 'interactive', env: { PF_BUTLER_TOKEN: 'fixture' } } });
+  service.stop(principal, chat);
+  const step = await service.start(principal, { harness: 'pi', cwd, profile: { ...profile, capsuleDir: cwd } });
+  service.stop(principal, step);
+  assert.deepEqual(launches().map(l => [l.owner, l.hasToken]), [['native', true], ['explicit', false]]);
+  assert.ok(launches()[1].isolated);
+  assert.ok(!JSON.stringify(service.list(principal)).includes('fixture'));
+});
+for (const harness of ['pi', 'claude'] as const) {
+  test(`${harness} shares one page host and resumes the project generation until rotation`, { timeout }, async t => {
+    const { options, cwd, service, launches, events } = fixture(t);
+    const { id } = await service.start(principal, { harness, cwd, butler });
+    const next = sessions.bind(null, options);
+    try {
+      assert.deepEqual(service.list(principal)[0]?.butler, butler);
+      assert.equal(service.hostFor(service.store.sessions.get(id)!), service.hosts.get(id));
+      await service.turn(principal, { id, text: 'hello' });
+      assert.equal(service.history(principal, { id }).rows.at(-1)?.kind, 'message');
+      await assert.rejects(service.turn(principal, { id, text: 'interrupt' }), PfError);
+      assert.equal(service.hosts.has(id), false);
+    } finally { service.stop(principal, { id }); }
+    const resumed = next();
+    assert.deepEqual((await resumed.resume(principal, { id })).butler, butler);
+    try { await resumed.turn(principal, { id, text: 'continue' }); }
+    finally { resumed.stop(principal, { id }); }
+    const fresh = await resumed.start(principal, { harness, cwd, butler: { ...butler, generation: 2 } });
+    resumed.stop(principal, fresh);
+    assert.notEqual(fresh.id, id);
+    assert.deepEqual(resumed.list(principal).map(s => s.butler?.generation).sort(), [1, 2]);
+    assert.ok(launches().every(l => l.actor === 'butler' && l.profile === 'test' && l.project === 'proj' && l.session === l.id));
+    assert.ok(!events.some(e => e.endsWith(':step.ended')));
+  });
+
+  test(`${harness} admits a second delivery while a step is busy`, { timeout }, async t => {
+    const { service, cwd } = fixture(t);
+    const { id } = await service.start(principal, { harness, cwd, profile });
+    try {
+      const busy = Promise.withResolvers<void>();
+      service.subscribe(principal, { id }, event => {
+        if (event.type === 'message_end' && (event.message as { role: string }).role === (harness === 'pi' ? 'user' : 'assistant')) busy.resolve();
+      });
+      await service.deliver(principal, { id, text: 'hold' });
+      await busy.promise;
+      await service.deliver(principal, { id, text: 'next', sendId: 'inbox' });
+      assert.equal(service.list(principal).length, 1);
+    } finally { service.stop(principal, { id }); }
+  });
+
+  test(`${harness} notifies a step end once per turn including unexpected exit`, { timeout }, async t => {
+    const { service, cwd, events } = fixture(t);
+    const { id } = await service.start(principal, { harness, cwd, profile });
+    const count = () => events.filter(e => e === `session/${id}:step.ended`).length;
+    try {
+      await service.turn(principal, { id, text: 'hello' });
+      assert.equal(count(), 1);
+      await assert.rejects(service.turn(principal, { id, text: 'interrupt' }), PfError);
+      assert.equal(count(), 2);
+    } finally { service.stop(principal, { id }); }
+    assert.equal(count(), 2);
+  });
+}
+
+test('a failed model turn is not acknowledged and a stopped turn rejects even without a final frame', { timeout }, async t => {
+  const { service, cwd } = fixture(t);
+  const { id } = await service.start(principal, { harness: 'pi', cwd, butler });
+  try {
+    await assert.rejects(service.turn(principal, { id, text: 'error' }), /failed/);
+    const entered = Promise.withResolvers<void>();
+    service.subscribe(principal, { id }, event => { if (event.type === 'agent_start') entered.resolve(); });
+    const held = service.turn(principal, { id, text: 'hold' });
+    await entered.promise;
+    service.stop(principal, { id });
+    await assert.rejects(held, PfError);
+  } finally { service.stop(principal, { id }); }
+});
+
 function eventsForTask(rows: import('@polyforge/session/service').Row[]) {
   return rows.map(row => row.kind === 'message' && row.message.text).join(':');
 }

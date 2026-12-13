@@ -122,8 +122,7 @@ SOFTWARE.
   `polyforge.subagent-notification` 唤醒（通知写完整 `agentId`）；每会话最多 4 个（示例的 `MAX_CONCURRENCY`）；
 - 前台进度的 `details` 改为主机 `subagentProjection` 能校验的形状，并控制在 6 KiB 内。
 
-pf 的 `packages/session/stepagentassets/extensions/subagent/` 是同一示例的另一份 fork，
-本目录只参考了它的停止逻辑，不共用文件。
+交互和步骤使用此目录中的同一份扩展。
 
 许可证：上游以 **MIT** 发布：包的 `package.json` 声明 `"license": "MIT"`、
 `"author": "Mario Zechner"`。npm 包内**没有**随附独立的 LICENSE 文件；下面的正文是标准 MIT 文本，
@@ -159,6 +158,4 @@ SOFTWARE.
 `common.ts`、`PROTOCOL.md` 与 `test/` 的其余文件是本仓新写的，随本仓许可证（`LICENSE`、`NOTICE`）。
 
 `policy/index.ts`、`policy/policy.ts` 也是本仓新写的：思路（在 `tool_call` 上先问或拦下）参照 Pi 官方示例
-`examples/extensions/permission-gate.ts`，没有复制它的代码。`policy/guard-rules.ts` 与 `policy/match.ts` 是本仓
-`packages/session/stepagentassets/extensions/guard/rules.ts` 与 `packages/session/src/access/match.ts` 的逐字节副本
-（`test/policy-copies.test.ts`），不是上游代码。
+`examples/extensions/permission-gate.ts`，没有复制它的代码。`policy/guard-rules.ts` 与 `policy/match.ts` 是本仓代码。

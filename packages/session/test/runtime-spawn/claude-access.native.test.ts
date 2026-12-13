@@ -1,5 +1,5 @@
 // A Claude step's access on the real Claude Code CLI (polyforge#286 dev.31 AUTH-STEP-RUN; auth-model §2.3): the
-// production ClaudeSpawner derives the installed `claude` with a read-only access denying `cmd:git push *`, against a
+// production Claude adapter launches the installed `claude` with a read-only access denying `cmd:git push *`, against a
 // local fake Anthropic endpoint — no real model is called. The fake model reads a file under repos/, edits it, writes
 // under artifacts/ and runs `git push`; under the step's dontAsk the edit and the push come back as permission
 // denials (the result frame's permission_denials, the file untouched) while the read and the artifacts/ write go
@@ -13,8 +13,8 @@ import { once } from 'node:events';
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { createServer, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
-import { ClaudeSpawner } from '../../src/runtime/spawn/index.ts';
-import { cleanup, setEnv, tempDir, testSession, tokenOpts, until } from './helpers.ts';
+import { createClaudeAdapter, createPiAdapter, sessions } from '@polyforge/session/service';
+import { cleanup, setEnv, tempDir, until } from './helpers.ts';
 
 type Wire = Record<string, unknown>;
 
@@ -101,20 +101,18 @@ test('Claude CLI: a read-only step\'s Edit under repos/ and a denied git push ar
   setEnv(t, { HOME: home, XDG_CONFIG_HOME: join(root, 'config'), XDG_CACHE_HOME: join(root, 'cache'), XDG_DATA_HOME: join(root, 'data'), XDG_STATE_HOME: join(root, 'state') });
 
   const records: Wire[] = [];
-  const sp = new ClaudeSpawner({ claudeBin: bin, machineID: 'm-access' }, tokenOpts());
-  const h = await sp.spawn(new AbortController().signal, {
-    workItemID: 'wi_access', capsuleDir: cap, harnessSession: testSession, spawnN: 1, stepID: 'review', round: 1,
-    initialPrompt: 'review the change', journal: async () => {},
-    access: { files: 'read-only', deny: ['cmd:git push *'] },
-    onRecord: (line) => {
-      try {
-        records.push(JSON.parse(line) as Wire);
-      } catch {
-        // not a record
-      }
-    },
-  });
-  cleanup(t, () => h.terminate(5_000).catch(() => {}));
+  const adapter = createClaudeAdapter(() => bin);
+  const svc = sessions({ state: root, workspace: root, adapters: { pi: createPiAdapter(), claude: {
+    ...adapter, start: input => adapter.start({ ...input, onRecord: line => {
+      input.onRecord?.(line);
+      try { records.push(JSON.parse(line)); } catch { /* CLI notice */ }
+    } }),
+  } } });
+  const p = { kind: 'butler' };
+  const session = await svc.start(p, { harness: 'claude', cwd: cap, profile: { kind: 'step', capsuleDir: cap,
+    env: { PF_STEP: 'review', PF_WI_ID: 'wi_access' }, access: { files: 'read-only', deny: ['cmd:git push *'] } } });
+  cleanup(t, () => svc.stop(p, session));
+  await svc.turn(p, { id: session.id, text: 'review the change' });
   await until('the step\'s result frame', () => records.some((r) => r.type === 'result'), 120_000);
   const result = records.find((r) => r.type === 'result')!;
   const init = records.find((r) => r.type === 'system' && r.subtype === 'init');
