@@ -1,7 +1,7 @@
 import { socket, toolOps, type Operation } from '@polyforge/contract';
 import { answerJSON, bindSocket, type Hub, type RouteRequest, type protocol } from '@polyforge/contract/host';
 import type { ToolInputs, ToolPrincipal } from '@polyforge/execution';
-import { PfError } from '@polyforge/kernel';
+import { GoRawJSON, PfError } from '@polyforge/kernel';
 import { butlerAddress, type Address, type Content, type LocalAddress, type MailPrincipal } from '@polyforge/messaging';
 import { override, overrideView, paramsView } from '@polyforge/workspace';
 import { pollEvents } from '../events.ts';
@@ -30,15 +30,24 @@ function ticket(op: Operation, handle: (call: Call, wi: string) => Promise<unkno
   return route(op, async call => {
     const { c, req } = call;
     const ref = req.params.wi;
-    const local = c.guard.list().find(run => run.wi === ref);
+    const local = c.guard.list().find(run => run.wi === ref || run.lane.slug === ref);
     const manual = c.manual.list().find(row => row.work_item_id === ref || row.slug === ref);
-    if (op === socket.postJobsPause && ref.startsWith('wi_') && !local && !manual) {
-      throw new PfError('DAEMON-404', `No local run for ${ref}`);
-    }
+    const localOnly = op === socket.postJobsPause || op === socket.postJobsResumePaused || op === socket.postJobsWrap;
+    if (localOnly && ref.startsWith('wi_') && !local && !manual) throw new PfError('DAEMON-404', `No local run for ${ref}`);
     const item = local || manual ? undefined : await c.client.getWorkItem(ref);
     const project = local?.lane.project ?? manual?.project ?? item!.project;
     if (req.identity.kind === 'butler' && project !== req.identity.claims.project) throw new PfError('AUTH-403', 'Wrong project');
-    return handle(call, local?.wi ?? manual?.work_item_id ?? item!.id);
+    const wi = local?.wi ?? manual?.work_item_id ?? item!.id;
+    if (!local && !c.guard.list().some(run => run.wi === wi)) {
+      if (op === socket.postJobsAnswer) {
+        throw new PfError('DAEMON-409', `No step agent to wake for ${ref}`, new GoRawJSON(JSON.stringify({ reason: 'WAKE_BY_CLAIM' })));
+      }
+      if (localOnly && !manual) throw new PfError('DAEMON-404', `No local run for ${ref}`);
+      if (op === socket.getJobsOverrides || op === socket.postJobsOverrides || op === socket.getJobsParams || op === socket.getJobsArtifact) {
+        throw new PfError('CORE-404', `No local capsule for ${ref}`);
+      }
+    }
+    return handle(call, wi);
   });
 }
 async function tool({ req, c, body }: Call) {
@@ -110,14 +119,11 @@ export const executionRoutes = [
     const { wi, session } = req.identity.claims;
     return c.tools.stepCall({ kind: 'step', wi, session }, body as Parameters<typeof c.tools.stepCall>[1], req.signal);
   }),
-  route(socket.postJobsClaim, async ({ c, services, req, body }) => {
+  route(socket.postJobsClaim, async ({ c, req, body }) => {
     c.admission();
     if (body.models !== undefined && (!Array.isArray(body.models) || !body.models.every(m => typeof m === 'string'))) throw bad('Expected model candidates');
-    const ticket = await c.client.getWorkItem(req.params.wi);
-    c.admission(ticket.project);
-    const item = await c.claims.submit(ticket.id, body.models as string[] | undefined);
-    services.sources.submitted(c.hub, item.project, item.id);
-    return body.resume ? { resumed: true, work_item_id: item.id } : { accepted: true, work_item_id: item.id, state: 'queued' };
+    const result = await c.submit(req.params.wi, body.models as string[] | undefined);
+    return body.resume ? { resumed: true, work_item_id: result.work_item_id, deferred: true } : result;
   }),
   route(socket.postJobsAdopt, ({ c, req, body }) => c.claims.adopt(req.params.wi, String(body.bundle))),
   ticket(socket.postJobsAnswer, async ({ c, services, body }, wi) => {
@@ -140,8 +146,13 @@ export const executionRoutes = [
     return { work_item_id: wi, outcome: manual ? 'session_paused' : 'sealed', status: 'paused' };
   }),
   ticket(socket.postJobsResumePaused, async ({ c }, wi) => {
-    if (c.manual.holds(wi)) await c.manual.resume(wi); else await c.tools.resume(wi);
-    return { resumed: true, work_item_id: wi, outcome: 'session_attached' };
+    if (c.manual.holds(wi)) {
+      await c.manual.resume(wi);
+      return { resumed: true, work_item_id: wi, outcome: 'session_attached' };
+    }
+    const run = c.guard.get(wi);
+    if (run.status === 'needs_owner') await c.tools.resume(wi);
+    return { resumed: run.status === 'needs_owner', work_item_id: wi, outcome: run.status === 'active' ? 'already_live' : run.status === 'needs_owner' ? 'attached' : 'closed' };
   }),
   ticket(socket.postJobsWrap, async ({ c }, wi) => {
     if (c.manual.holds(wi)) {

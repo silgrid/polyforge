@@ -21,9 +21,12 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   git('init', '--quiet', '--bare', '--initial-branch=main', bare);
   const item = { id: 'wi_local', project: 'demo', slug: 'demo#1', bundle_name: 'sample', seq: 1, status: 'ready', goal: 'test' };
   const comment = Promise.withResolvers<string>();
+  let held = true;
   const hub = await recordingHub(t, ({ uri, body }) => {
     const json = (data: unknown, status = 200) => ({ status, body: JSON.stringify(data) });
     const req = body.length ? JSON.parse(body.toString()) : {};
+    if (uri.includes('/ready-queue')) return json({ items: [{ ...item, held_by: held ? 'component taken by another ticket' : '' }] });
+    if (uri.endsWith('/projects/demo')) return json({ repos: [{ name: 'present' }, { name: 'missing' }] });
     if (uri.endsWith('/claim')) return json({ claim: { repos: [] }, work_item: { ...item, lane_pin: req.lane_pin } });
     if (uri.endsWith('/session-end')) return json({});
     if (uri.endsWith('/session-verify')) return json({ matches: true, status: 'paused' });
@@ -58,7 +61,21 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
     assert.equal(res.status, status, `${path}: ${doc.detail ?? ''}`);
     return doc;
   }
-  assert.equal((await call('/jobs/demo%231/claim', {})).work_item_id, item.id);
+  const refused = await call('/jobs/demo%231/claim', {}, 409);
+  assert.equal(refused.extra.reason, 'CLAIM_HELD');
+  held = false;
+  await mkdir(join(root, '.repo/present/.git'), { recursive: true });
+  const queued = await call('/jobs/demo%231/claim', {});
+  assert.equal(queued.work_item_id, item.id);
+  assert.equal(queued.machine_id, 'fixture');
+  assert.equal(queued.capsule_path, join(root, 'data/cells/default/capsules', item.id));
+  assert.deepEqual(queued.missing_repos, ['missing']);
+  assert.equal(queued.state, 'queued');
+  assert.equal(hub.seen.some(r => r.uri.endsWith('/claim')), false);
+  await call('/jobs/wi_local/resume-paused', {}, 404);
+  await call('/jobs/wi_local/wrap', {}, 404);
+  await call('/jobs/wi_local/overrides', undefined, 404);
+  assert.equal((await call('/jobs/wi_local/answer', { answer_text: 'wait', answered_by: 'usr_root' }, 409)).extra.reason, 'WAKE_BY_CLAIM');
   const run = await call('/run/start', { wi: item.slug });
   const expect = { step: run.step, round: run.round };
   const parked = await call('/run/decide', { wi: item.id, expect, action: 'park', why: 'owner choice' });

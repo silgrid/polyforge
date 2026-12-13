@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { type api, type cli } from '@polyforge/contract/host';
@@ -9,12 +9,12 @@ import { AnalysisFace, Guard, candidatePicks, contentFactsOf, newTaskManager, pr
 import { pendingwrites } from '@polyforge/hub';
 import { drainRefusal, type HubEngine, type HostServices } from '@polyforge/hub/host';
 import { type TokenRegistry } from '@polyforge/identity';
-import { errorText, PfError } from '@polyforge/kernel';
-import { taskModels, missingTaskModelsError } from '@polyforge/settings';
+import { errorText, GoRawJSON, PfError } from '@polyforge/kernel';
+import { taskModels, missingTaskModelsError, UnmappedError } from '@polyforge/settings';
 import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type TaskSlots } from '@polyforge/session/service';
 import { laneRegistry, workflow } from '@polyforge/workflow';
 import { SessionClaims, laneClaims } from '@polyforge/workitem';
-import { freezeSettings, loadWorkspaceYAML, projectSettings } from '@polyforge/workspace';
+import { freezeSettings, isRepoClone, loadWorkspaceYAML, projectSettings, repoCloneDir } from '@polyforge/workspace';
 import { projectDrivers } from './projects.ts';
 import { queryLoop } from './watch.ts';
 import type { EngineOptions } from './host.ts';
@@ -29,7 +29,13 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
   const { bus, sessions, slots, mailbox, log } = station;
   const root = join(cfg.dataDir, 'capsules');
   const machine = cfg.machineID;
-  const workspace = (project: string) => c.plan().workspaceFor(project);
+  function workspace(project: string) {
+    try { return c.plan().workspaceFor(project); }
+    catch (error) {
+      if (error instanceof UnmappedError) throw new PfError('DAEMON-412', error.message);
+      throw error;
+    }
+  }
   const settings = (project: string) => {
     const section = projectSettings(loadWorkspaceYAML(workspace(project)), project);
     return { ...section, models: section.models ?? c.live.getStepTiers()?.get('default') };
@@ -73,6 +79,42 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     const doc = JSON.parse(String(await client.getProject(project)));
     return doc.repos ?? [];
   }
+  function missingClones(cwd: string, repositories: { name: string }[]) {
+    return repositories.map(r => r.name).filter(name => !isRepoClone(repoCloneDir(cwd, name))).sort();
+  }
+  async function submit(ref: string, models?: string[]) {
+    const raw = await client.getWorkItemRaw(ref);
+    if (!raw) throw new PfError('CORE-404', `Work item ${ref} not found`);
+    const item: api.WorkItem & { waiting_for?: api.WaitingBlocker[]; repo_inventory?: { name: string }[] } = JSON.parse(raw.toString());
+    const { id, project } = item;
+    const cwd = workspace(project);
+    admission(project);
+    function reject(reason: string, detail: string): never {
+      const at = new Date().toISOString();
+      const body = { code: 'CORE-409', error: detail, submitted_at: at, reason };
+      const event = { at, kind: 'submit_rejected', work_item: id, body };
+      const dir = join(cfg.dataDir, 'events');
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      appendFileSync(join(dir, `${id}.jsonl`), JSON.stringify(event) + '\n', { mode: 0o600, flush: true });
+      bus.publish(`wi/${hub}/${project}`, event.kind, { wi: id, ...body });
+      throw new PfError(body.code, detail, new GoRawJSON(JSON.stringify({ reason })));
+    }
+    if (item.waiting_for?.length) reject('DEPENDENCY_BLOCKED', 'work item has unfinished blockers');
+    const row = (await client.readyItems(project, machine, contentFactsOf)).find(entry => entry.item.id === id);
+    if (row?.claim.heldBy) reject('CLAIM_HELD', row.claim.heldBy);
+    const submitted = await claims.submit(id, models);
+    const repositories = item.repo_inventory?.length ? item.repo_inventory : await projectRepos(project).catch(() => []);
+    const missing = missingClones(cwd, repositories);
+    admission(submitted.project);
+    station.sources.submitted(hub, submitted.project, id);
+    return { accepted: true, work_item_id: id, state: 'queued', queued_reason: 'awaiting project butler',
+      machine_id: machine, capsule_path: join(root, id), missing_repos: missing };
+  }
+  function admission(project?: string) {
+    const refusal = paused() ?? c.execDisabledRefusal() ?? drainRefusal(c.core);
+    if (refusal) throw refusal;
+    if (project && station.disabled(workspace(project))) throw new PfError('DAEMON-409', 'Workspace is disabled');
+  }
   async function progress(run: Run) {
     const id = claims.sessionID(run.wi);
     if (!id) return;
@@ -91,7 +133,13 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     }
     station.sources.progress(hub, run.wi, { step: run.step, round: run.round, status: run.status });
   }
-  const tools = runTools({ root, hub, guard, sessions, mailbox, claim: claims.claim, snapshot: claims.snapshot, pin: claims.pin,
+  const tools = runTools({ root, hub, guard, sessions, mailbox, snapshot: claims.snapshot, pin: claims.pin,
+    async claim(wi, signal) {
+      const claim = await claims.claim(wi, signal);
+      const missing = missingClones(workspace(claim.project), claim.repos);
+      if (missing.length) log(`daemon: claim ${wi}: no local clone under .repo/ for repo(s) ${missing.join(', ')} — the claim clones fresh`);
+      return claim;
+    },
     progress, cancel: async wi => { await client.cancelWorkItem(wi); },
     stepServices: productionSteps({ root, guard, hub: client, apiKey: () => c.core.effectiveKey, message: (id, project) => mailbox.message({ hub, project }, id), envDeploy }),
     questions: wi => mailbox.questions({ hub, project: guard.get(wi).lane.project }, wi),
@@ -191,11 +239,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
   }
   return { root, client, hub, guard, tools, manual, projects, claims, tasks, analysis, held, activityRows, statusJobs, verify,
     lanes, recover, reconcile, stop, catalogue, workspace, machine, settings,
-    admission(project?: string) {
-      const refusal = paused() ?? c.execDisabledRefusal() ?? drainRefusal(c.core);
-      if (refusal) throw refusal;
-      if (project && station.disabled(workspace(project))) throw new PfError('DAEMON-409', 'Workspace is disabled');
-    },
+    admission, submit,
     network() {
       const ids = machines.map(m => m.id);
       return { machine, machines: ids, client };
