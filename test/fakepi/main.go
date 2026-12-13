@@ -79,6 +79,10 @@ var outMu sync.Mutex
 var drv *driveEnv
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "--offline" && os.Args[2] == "--version" {
+		fmt.Println("1.4.0")
+		return
+	}
 	// polyforge#159: the same binary is the fake `claude` (claude.go)
 	if len(os.Args) > 1 && os.Args[1] == "--version" {
 		fmt.Println(fakeClaudeVersion + " (Claude Code)")
@@ -103,6 +107,11 @@ func main() {
 		return
 	}
 	watchTestBinary()
+	if os.Getenv("PF_ACTOR") == "butler" || claudeHasFlag("--no-session") {
+		drv = &driveEnv{}
+		serveRPC()
+		return
+	}
 	if step := os.Getenv("FAKEPI_STEP"); step != "" {
 		var err error
 		drv, err = scenarioDrive(step)
@@ -161,7 +170,9 @@ func main() {
 		"argv":      os.Args,
 		"agent_dir": os.Getenv("PI_CODING_AGENT_DIR"),
 	})
-	go runDriveLoop(drv)
+	if !drv.plan.SessionTurn {
+		go runDriveLoop(drv)
+	}
 	serveRPC()
 	// The crash drills need the WI agent to survive its parent's death.
 	parkForever()
@@ -192,6 +203,8 @@ func serveRPC() {
 			continue
 		}
 		switch cmd.Type {
+		case "get_session_stats":
+			emitRecord(map[string]any{"type": "response", "command": cmd.Type, "success": true, "id": cmd.ID, "data": map[string]any{}})
 		case "get_state", "set_model", "set_thinking_level":
 			switch cmd.Type {
 			case "set_model":
@@ -304,6 +317,10 @@ func (drv *driveEnv) answerPrompt(id, message string) {
 		"id": id, "type": "response", "command": "prompt", "success": true,
 		"data": map[string]any{"disposition": "started"},
 	})
+	if os.Getenv("PF_ACTOR") == "butler" {
+		drv.projectPrompt(message)
+		return
+	}
 	drv.promptsSeen++
 	drv.journal("prompt", map[string]any{
 		"spawn_n": drv.spawnN,
@@ -343,6 +360,10 @@ func (drv *driveEnv) answerPrompt(id, message string) {
 	// the dispatch's initial prompt: a later message never overwrites it.
 	if drv.promptsSeen == 1 {
 		_ = os.WriteFile(filepath.Join("logs", "fakepi-prompt-"+strconv.Itoa(drv.spawnN)+".txt"), []byte(message), 0o644)
+	}
+	if drv.plan != nil && drv.plan.SessionTurn && drv.promptsSeen == 1 {
+		go drv.stepPrompt(*drv.currentAction())
+		return
 	}
 	if act := drv.promptTurnAction(); act != nil && !drv.promptTurnDone {
 		drv.promptTurnDone = true

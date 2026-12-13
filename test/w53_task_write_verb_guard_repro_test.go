@@ -241,7 +241,7 @@ func TestStepProcessRefusedAtDaemonFace(t *testing.T) {
 		t.Fatal(err)
 	}
 	inst := newV1Install(t)
-	d := newV1Daemon(t, inst)
+	d := newSessionDaemon(t, inst)
 	// the step's shell injects the token it was handed; the journal keeps
 	// this command line (unexpanded) and the probe's output, never a token
 	probe := "env " + w53ProbeSockEnv + "=" + shellQuote(d.sock) +
@@ -251,9 +251,7 @@ func TestStepProcessRefusedAtDaemonFace(t *testing.T) {
 		{"do": "envelope", "id": "fix", "outcome": "completed", "run": []string{probe}},
 		{"do": "envelope", "id": "review", "outcome": "completed"},
 	}, nil)
-	d.start()
-	d.pf(t, "submit", wi)
-	capDir := d.capsuleDir(wi)
+	capDir := submitSessionPlan(t, d, wi)
 	var run map[string]any
 	waitUntil(t, 120*time.Second, "the step's probe command never ran", func() bool {
 		for _, rec := range fakeJournal(t, capDir) {
