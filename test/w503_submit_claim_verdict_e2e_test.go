@@ -1,8 +1,4 @@
-// carries: internal/polyforge/cli/verbs_daemon.go, internal/polyforge/cli/daemon.go, internal/polyforge/daemon/routes.go, internal/polyforge/daemon/daemon.go, internal/polyforge/runtime/runtime.go, internal/polyforge/observe/events.go
-
-// w503_submit_claim_verdict_e2e_test.go: — `pf submit`
-// answers the claim's verdict on the spot. Every scenario drives the real
-// pf, aihub and fakepi binaries through the v1 harness.
+// carries: apps/pf/src/verbs/exec/verbs_daemon.ts, apps/station/src/engine/connect.ts, apps/station/src/engine/status.ts, packages/execution/src/tools/start.ts
 
 package test
 
@@ -30,72 +26,73 @@ type w503SubmitAnswer struct {
 	MissingRepos []string `json:"missing_repos"`
 }
 
-// w503AssertClaimHeld checks, with no wait, that aihub already holds the
-// claim of wi: the work item has left `queued`, and while it is not
-// past it (running) it carries the claiming session's fingerprint.
-func w503AssertClaimHeld(t *testing.T, inst *v1Install, wi, face string) {
+func assertSubmitClaim(t *testing.T, d *v1Daemon, wi string, deadline time.Time) {
 	t.Helper()
-	view := w140View(t, inst, wi)
-	status, _ := view["status"].(string)
-	if status == "" || status == "ready" {
-		t.Fatalf("%s: right after pf submit returned, aihub shows %s still %q: the claim line was printed before the claim (view %v)", face, wi, status, view)
-	}
-	if status != "running" {
-		return // already ran past its session; it was claimed
-	}
-	if fp, _ := view["session_fingerprint"].(string); fp == "" {
-		t.Fatalf("%s: right after pf submit returned, %s (status %q) carries no session fingerprint: aihub does not hold the claim (view %v)", face, wi, status, view)
+	waitUntil(t, time.Until(deadline), "no run on target machine for "+wi, func() bool {
+		_, err := os.Stat(filepath.Join(submitCapsule(d, wi), "run.json"))
+		return err == nil && pf468Claimer(t, d.inst, wi) == d.machineID
+	})
+	view := w140View(t, d.inst, wi)
+	switch view["status"] {
+	case "running":
+		if fp, _ := view["session_fingerprint"].(string); fp == "" || view["session_machine"] != d.machineID {
+			t.Fatalf("%s has no held session on %s", wi, d.machineID)
+		}
+	case "wrapping", "done":
+	default:
+		t.Fatalf("%s after claim: status %v", wi, view["status"])
 	}
 }
 
-// TestSubmitClaimLineOnlyAfterTheClaim (AC2): an unblocked submit with a
-// free slot succeeds as before, and what it says about the claim is true
-// when it is printed — the --json answer reads state "claimed" with the
-// placement, the human face prints the placement line, and aihub already
-// holds the claim at the moment pf returns.
+func assertQueuedTarget(t *testing.T, d *v1Daemon, wi, out string) {
+	t.Helper()
+	for _, want := range []string{"accepted", "queued for machine " + d.machineID, submitCapsule(d, wi), "queued:", "pf watch"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("queued submit lacks %q: %s", want, out)
+		}
+	}
+	if strings.Contains(out, "claimed by machine") || strings.Contains(out, "placement:") {
+		t.Errorf("queued submit announced a claim: %s", out)
+	}
+}
 func TestSubmitClaimLineOnlyAfterTheClaim(t *testing.T) {
 	inst := newV1Install(t)
-	d := newV1Daemon(t, inst)
+	gate := holdFirstClaim(t, inst)
+	gate.arm()
+	d := newSessionDaemon(t, inst, optServerURL(gate.url))
 	d.start()
-
-	// --json face
-	wiJ := inst.newWI(t, "w503 json claim", envelopeMicro(), nil)
+	defer gate.release()
+	wiJ := inst.newWI(t, "json claim", envelopeMicro(), nil)
+	prepareSessionPlan(t, inst, wiJ)
 	out := d.pf(t, "--json", "submit", wiJ)
 	var a w503SubmitAnswer
 	if err := json.Unmarshal([]byte(w113JSONDocOf(out)), &a); err != nil {
 		t.Fatalf("submit --json answer undecodable: %v (%q)", err, out)
 	}
-	if !a.Accepted || a.WorkItemID == "" {
+	if !a.Accepted || a.WorkItemID != wiJ {
 		t.Fatalf("submit --json must stay accepted: %+v", a)
 	}
-	if a.State != "claimed" {
-		t.Fatalf("submit --json state %q, want \"claimed\" (a free slot claims before the answer) — answer %q", a.State, out)
+	if a.State != "queued" || a.QueuedReason != "awaiting project butler" {
+		t.Fatalf("expected acceptance awaiting project butler, got %q", out)
 	}
-	w503AssertClaimHeld(t, inst, wiJ, "--json")
 	if a.MachineID != "m-e2e" {
 		t.Fatalf("submit --json machine_id %q, want m-e2e (answer %q)", a.MachineID, out)
 	}
-	if capJ := d.capsuleDir(wiJ); a.CapsulePath != capJ {
+	if capJ := submitCapsule(d, wiJ); a.CapsulePath != capJ {
 		t.Fatalf("submit --json capsule_path %q, want %q", a.CapsulePath, capJ)
 	}
-	if a.QueuedReason != "" {
-		t.Fatalf("a claimed submit carries no queued_reason, got %q", a.QueuedReason)
+	deadline := time.Now().Add(90 * time.Second)
+	gate.wait(t, wiJ, deadline)
+	if inst.wiStatus(t, wiJ) != "ready" || inst.sessionOf(t, wiJ).Fingerprint != "" {
+		t.Fatal("AIHub already holds a claim before the butler's request")
 	}
+	gate.release()
+	assertSubmitClaim(t, d, wiJ, deadline)
 
-	// human face
-	wiH := inst.newWI(t, "w503 human claim", envelopeMicro(), nil)
-	outH := d.pf(t, "submit", wiH)
-	w503AssertClaimHeld(t, inst, wiH, "human")
-	if !strings.Contains(outH, "placement: claimed by machine m-e2e") {
-		t.Fatalf("human output must print the placement line once claimed (got %q)", outH)
-	}
-	if !strings.Contains(outH, "accepted") {
-		t.Fatalf("human output keeps the acceptance line (got %q)", outH)
-	}
-
-	for _, wi := range []string{wiJ, wiH} {
-		w113WaitCapsule(t, d.capsuleDir(wi), 90*time.Second)
-	}
+	wiH := inst.newWI(t, "human claim", envelopeMicro(), nil)
+	prepareSessionPlan(t, inst, wiH)
+	assertQueuedTarget(t, d, wiH, d.pf(t, "submit", wiH))
+	assertSubmitClaim(t, d, wiH, time.Now().Add(90*time.Second))
 }
 
 // w503PfRun runs the real pf against d's socket and answers its stdout,
@@ -132,7 +129,7 @@ func w503PfRun(t *testing.T, d *v1Daemon, args ...string) (string, string, int) 
 // nothing left on the daemon's queue the moment pf returns.
 func TestSubmitRefusedByUnfinishedBlockerFailsOnTheSpot(t *testing.T) {
 	inst := newV1Install(t)
-	d := newV1Daemon(t, inst)
+	d := newSessionDaemon(t, inst)
 	d.start()
 
 	blocker := inst.newWI(t, "w503 blocker, never submitted", envelopeMicro(), nil)
@@ -157,22 +154,8 @@ func TestSubmitRefusedByUnfinishedBlockerFailsOnTheSpot(t *testing.T) {
 			t.Fatalf("a refused submit leaves no job row, got %+v", j)
 		}
 	}
-	if raw, err := os.ReadFile(filepath.Join(d.dataDir, "submit-queue.json")); err == nil {
-		var q struct {
-			Entries []struct {
-				WorkItemID string `json:"work_item_id"`
-			} `json:"entries"`
-		}
-		if err := json.Unmarshal(raw, &q); err != nil {
-			t.Fatalf("submit-queue.json undecodable: %v (%s)", err, raw)
-		}
-		for _, e := range q.Entries {
-			if e.WorkItemID == wi {
-				t.Fatalf("a refused submit leaves no persisted queue entry, got %s", raw)
-			}
-		}
-	} else if !os.IsNotExist(err) {
-		t.Fatalf("read submit-queue.json: %v", err)
+	if _, err := os.Stat(filepath.Join(filepath.Dir(submitCapsule(d, wi)), ".claims", wi)); !os.IsNotExist(err) {
+		t.Fatalf("expected no persisted claim intent after refusal: %v", err)
 	}
 	if status, _ := w140View(t, inst, wi)["status"].(string); status != "ready" {
 		t.Fatalf("a refused submit leaves the work item ready on aihub, got %q", status)
@@ -208,47 +191,56 @@ func TestSubmitRefusedByUnfinishedBlockerFailsOnTheSpot(t *testing.T) {
 // work item's submit_rejected event.
 func TestSubmitQueuedWhenSlotsFullAndLaterRefusalRecorded(t *testing.T) {
 	inst := newV1Install(t)
-	d := newV1Daemon(t, inst)
+	gate := holdFirstClaim(t, inst)
+	d := newSessionDaemon(t, inst, optServerURL(gate.url))
 	d.extraArgs = append(d.extraArgs, "--max-concurrent-jobs", "1")
 	d.start()
 
 	// the one slot is held by a work item parked in its first step
 	holder := inst.newWI(t, "w503 slot holder", []map[string]any{{"do": "envelope", "id": "fix", "park": true}}, nil)
 	t.Cleanup(func() { killOrphans(holder) })
+	prepareSessionPlan(t, inst, holder)
 	d.pf(t, "submit", holder)
-	waitSpawnCount(t, d, holder, 1, 30*time.Second)
+	waitUntil(t, 30*time.Second, "holder never occupied the only slot", func() bool {
+		for _, e := range fakeJournal(t, submitCapsule(d, holder)) {
+			if e["type"] == "park" && e["step"] == "fix" {
+				return d.status(t).Queue.Running == 1
+			}
+		}
+		return false
+	})
 
-	blocker := inst.newWI(t, "w503 blocker, never submitted", envelopeMicro(), nil)
-	wi := inst.newWI(t, "w503 queued submit", envelopeMicro(), nil)
-	if _, err := inst.client.AddDependency(blocker, wi, "blocks"); err != nil {
-		t.Fatalf("add blocks edge %s -> %s: %v", blocker, wi, err)
-	}
-
+	gate.arm()
+	defer gate.release()
+	wi := inst.newWI(t, "queued submit", envelopeMicro(), nil)
+	prepareSessionPlan(t, inst, wi)
 	out := d.pf(t, "submit", wi)
-	t.Logf("pf submit (slots full) output:\n%s", out)
-	if st := d.status(t); st.Queue.Pending != 1 {
-		t.Fatalf("with every slot held the submit waits on the queue: pending %d, want 1", st.Queue.Pending)
-	}
-	if !strings.Contains(out, "queued") {
-		t.Fatalf("a submit waiting for a slot says it is queued (output %q)", out)
-	}
+	assertQueuedTarget(t, d, wi, out)
 	if !strings.Contains(out, "waiting for a free execution slot") {
-		t.Fatalf("a submit waiting for a slot says why it is queued: waiting for a free execution slot (output %q)", out)
+		t.Errorf("missing reason for queuing with no free slot: %s", out)
 	}
-	if !strings.Contains(out, "pf watch") {
-		t.Fatalf("a queued submit points at pf watch for a later refusal (output %q)", out)
+	if st := d.status(t); st.Queue.Pending != 1 || st.Queue.Running != 1 {
+		t.Errorf("want one pending and one running, got %+v", st.Queue)
 	}
-	if strings.Contains(out, "claimed by machine") {
-		t.Fatalf("a queued submit says no machine claimed it (output %q)", out)
-	}
-	if strings.Contains(out, "placement:") {
-		t.Fatalf("a queued submit prints no placement line (output %q)", out)
+	if inst.wiStatus(t, wi) != "ready" || inst.sessionOf(t, wi).Fingerprint != "" {
+		t.Fatalf("queued %s was claimed without a slot", wi)
 	}
 
-	// a slot frees: the dispatcher takes the entry and aihub refuses it
+	select {
+	case path := <-gate.arrived:
+		t.Fatalf("claim attempted without a slot: %s", path)
+	default:
+	}
 	d.pf(t, "ops", "max", "2")
+	deadline := time.Now().Add(60 * time.Second)
+	gate.wait(t, wi, deadline)
+	// Introduce the blocker after discovery, before AIHub decides the claim.
+	if _, err := inst.client.AddDependency(holder, wi, "blocks"); err != nil {
+		t.Fatalf("add blocks edge %s -> %s: %v", holder, wi, err)
+	}
+	gate.release()
 	var rejected *protocol.EventEntry
-	waitDeadline(t, 60*time.Second, func() string {
+	waitDeadline(t, time.Until(deadline), func() string {
 		return fmt.Sprintf("no submit_rejected event for %s after the slot freed (kinds %v)", wi, d.eventKinds(t, wi))
 	}, func() bool {
 		for _, e := range d.eventsOf(t, wi) {
@@ -263,6 +255,9 @@ func TestSubmitQueuedWhenSlotsFullAndLaterRefusalRecorded(t *testing.T) {
 	if !strings.Contains(string(rejected.Body), "CORE-409") {
 		t.Fatalf("the later refusal's submit_rejected carries aihub's CORE-409, got %s", rejected.Body)
 	}
+	if d.status(t).Queue.Pending != 0 || inst.wiStatus(t, wi) != "ready" || pf468Claimer(t, inst, wi) != "" {
+		t.Fatal("later refusal left a pending or claimed ticket")
+	}
 }
 
 // TestRefusalHeardOnTheSpotStillRecordsSubmitRejected (review r1#1): a
@@ -271,7 +266,7 @@ func TestSubmitQueuedWhenSlotsFullAndLaterRefusalRecorded(t *testing.T) {
 // decision feed surfaces — carrying aihub's CORE-409.
 func TestRefusalHeardOnTheSpotStillRecordsSubmitRejected(t *testing.T) {
 	inst := newV1Install(t)
-	d := newV1Daemon(t, inst)
+	d := newSessionDaemon(t, inst)
 	d.start()
 
 	blocker := inst.newWI(t, "w503 blocker, never submitted", envelopeMicro(), nil)
