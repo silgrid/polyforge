@@ -49,6 +49,10 @@ project or lane value. The agent receives the effective `PF_PARAM_<NAME>`.
 
 ## Success
 
+If the run is waiting for the owner and has no session, the station keeps
+the change in a local pending record for the next claim. Report `pending`
+as deferred, not as a change already published to AIHub.
+
 Read back `pf override <id>` and report the selected step, value and source.
 A write does not restart a step. Record the operator using `--by <user>`
 where needed. Use `pf watch <id> --once` to confirm the active step.
@@ -56,9 +60,11 @@ where needed. Use `pf watch <id> --once` to confirm the active step.
 ## Failure branches
 
 - `DAEMON-400`: bad action, unknown step, unsupported step type or undeclared
-  parameter. Inspect the frozen lane and correct the request.
+  parameter. Inspect the frozen lane and correct the request. For a rejected
+  Pi candidate, check that the host lists the model in `step-agent/models.json`.
 - `DAEMON-409`: terminal ticket, running step's skip or parameter change,
   or an attempt to undo a project skip. Keep the refusal visible.
 - `DAEMON-403`: the caller cannot change this work item. Do not route
   around a refusal or treat a skip as permission to waive a gate.
-- `DAEMON-404`: no matching run on this host. Check placement and status.
+- `CORE-404`: no matching run on this host. Check placement and status.
+  Read or change the override on the host with the local capsule.

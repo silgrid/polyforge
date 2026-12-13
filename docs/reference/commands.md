@@ -219,6 +219,11 @@ a change. A write takes `--step <id>` and exactly one action:
 - `--param <name>=<value>` or `--clear-param <name>`: the lane must declare
   the name. Clearing reveals the frozen project value or lane default.
 
+The station needs a local capsule for reads and writes (`CORE-404` if
+absent). It rejects a Pi model missing from `step-agent/models.json`
+(`DAEMON-400`). If the run is waiting for the owner without a session,
+the station marks the change `pending` locally for the next claim.
+
 A terminal run refuses changes. Do not change a running step's skip or
 parameter. A ticket override does not update Settings or another ticket.
 See [project settings](config.md#project-settings).
@@ -302,7 +307,15 @@ decision the daemon writes the facts the report states — item 1's
 ticket's reserved attrs `components` and `foundational`
 (`PUT /work-items/{id}/analysis-facts`, on the round's machine-signed
 client); a report without both lines writes neither, and the daemon
-logs why. Before each candidate's run the daemon clones every repository
+logs why.
+
+The analysis prompt includes the component division of the ticket's repositories
+from `component` declarations in each workspace clone's `.polyforge/verify-scope.conf`.
+If a clone is missing or its component declarations are absent, unreadable or
+malformed, the component lookup answers one fallback line and the dispatch proceeds:
+the analyst counts modules by top-level directory.
+
+Before each candidate's run the daemon clones every repository
 of the ticket from the workspace's `.repo/<repo>` into the task's
 `scratch/tasks/<task id>/head/<repo>` (`git clone --shared`, detached at
 the clone's `origin/<default branch>`, else its HEAD) and names the clones

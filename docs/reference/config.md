@@ -172,6 +172,11 @@ up to 64 characters. Each value is one line of at most 256 bytes in UTF-8. Empty
 `pf override <wi> --step <id> --param <name>=<value>` to change one,
 `--clear-param <name>` to reveal the underlying value. Neither changes
 other tickets. The session receives the effective `PF_PARAM_<NAME>`.
+
+The top-level `step_params` attribute is reserved:
+`pf file create --attr step_params=…` is refused. To change a parameter
+for one ticket, use `pf override` on the host that holds its capsule.
+
 Only set a parameter the lane declares. For example, `audit` controls the
 planner's dependency audit where declared. Disabling it is the project
 owner's decision, not the repository's. With explicit approval,
@@ -302,6 +307,10 @@ with `pf step run`. A declaration alone is not evidence of execution.
 | `golden_path` | glob | Repeatable: a golden file; one a change modifies must be named by a row of the build's behavior-change table (`artifacts/build/reconcile.json`). |
 | `handoff_exempt` | glob | Repeatable: no added-line rule of the gate (no lint, no relaxed-gate pattern) applies to a matching file — for the gate's own test fixtures, which spell what it refuses. Adding one is itself a relaxed gate. |
 | `handoff_check` | `<name>\|<command>` | Repeatable: a project check the gate runs in the repository with `sh -c`, `PF_CHANGE_BASE` naming the change's base commit; any exit but 0 is a hit naming the check and its last output lines. Removing one is itself a relaxed gate. |
+
+For each `component`, `epic_components`, `epic_units` or `epic_files`
+declaration, the verification planner accepts the line without the unknown-key diagnostic.
+These keys do not select verification commands.
 
 Repository conventions for component grouping, base setup and review do not
 add steps or transition rules to the format 1 header. A component match uses
