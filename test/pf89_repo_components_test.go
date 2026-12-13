@@ -32,6 +32,7 @@ import (
 var pf89Declared = map[string][]string{
 	"host":            {"packages/host"},
 	"kernel":          {"packages/kernel"},
+	"events":          {"packages/events"},
 	"identity":        {"packages/identity"},
 	"memory":          {"packages/memory"},
 	"files":           {"packages/files"},
