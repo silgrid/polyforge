@@ -20,8 +20,6 @@ cycle	hub	packages/hub/test/cells/machine.test.ts	workspace	packages/workspace/s
 cycle	hub	packages/hub/test/host-aihub.test.ts	workspace	packages/workspace/src/workspaces.ts
 cycle	session	packages/session/src/adapters/claude.ts	files	packages/files/src/preview.ts
 cycle	session	packages/session/src/adapters/pi.ts	files	packages/files/src/preview.ts
-cycle	session	packages/session/src/harness/harness.ts	workitem	packages/workitem/src/workflow/candidate.ts
-cycle	session	packages/session/src/harness/index.ts	workitem	packages/workitem/src/workflow/candidate.ts
 cycle	session	packages/session/src/store.ts	files	packages/files/src/images.ts
 cycle	workflow	packages/pf-core/src/workflow/load.ts	workitem	packages/workitem/src/workflow/candidate.ts
 cycle	workflow	packages/pf-core/src/workflow/registry.ts	workitem	packages/workitem/src/workflow/candidate.ts
@@ -29,8 +27,6 @@ cycle	workflow	packages/pf-core/test/workflow-funcs.test.ts	workitem	packages/wo
 cycle	workitem	packages/workitem/src/jobs/sessionclaim.ts	workflow	packages/pf-core/src/workflow/index.ts
 cycle	workitem	packages/workitem/src/verbs/file/create.ts	workflow	packages/pf-core/src/workflow/index.ts
 cycle	workitem	packages/workitem/src/verbs/file/ops.ts	workflow	packages/pf-core/src/workflow/index.ts
-cycle	workitem	packages/workitem/test/candidate-readers.test.ts	session	packages/session/src/adapters/claude-subagents.ts
-cycle	workitem	packages/workitem/test/candidate-readers.test.ts	session	packages/session/src/pi-extensions/subagents/agent-files.ts
 cycle	workspace	packages/workspace/src/workspaces.ts	hub	packages/hub/src/cells.ts
 cycle	workspace	packages/workspace/src/workspaces.ts	hub	packages/hub/src/host-aihub.ts
 deep	apps/desktop/test/connection-resume.test.ts	packages/session/src/adapters/types.ts
@@ -1059,11 +1055,6 @@ deep	packages/workitem/src/verbs/file/release.ts	packages/pf-core/src/gostd/inde
 deep	packages/workitem/src/verbs/queue/ops.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/workitem/src/workflow/analysisfacts.ts	packages/pf-core/src/gostd/text.ts
 deep	packages/workitem/src/workflow/candidate.ts	packages/pf-core/src/gostd/text.ts
-deep	packages/workitem/test/candidate-readers.test.ts	packages/execution/src/butler.ts
-deep	packages/workitem/test/candidate-readers.test.ts	packages/session/src/adapters/claude-subagents.ts
-deep	packages/workitem/test/candidate-readers.test.ts	packages/session/src/pi-extensions/subagents/agent-files.ts
-deep	packages/workitem/test/candidate-readers.test.ts	packages/settings/src/claude-subagent-settings.ts
-deep	packages/workitem/test/candidate-readers.test.ts	packages/settings/src/subagent-settings.ts
 deep	packages/workspace/src/config/mapping.ts	packages/pf-core/src/gostd/filepath.ts
 deep	packages/workspace/src/config/mapping.ts	packages/pf-core/src/gostd/text.ts
 deep	packages/workspace/src/config/mapping.ts	packages/settings/src/config/env.ts
@@ -1178,7 +1169,6 @@ edge	execution	packages/execution/src/resources/hostslots.ts	gostd	packages/pf-c
 edge	execution	packages/execution/src/resources/landing.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/src/resources/landingcache.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/src/resources/modes.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	execution	packages/execution/src/run-view.ts	apps	apps/station/src/http.ts
 edge	execution	packages/execution/src/runtime/scene/adopt.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/src/runtime/scene/epicchildren.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/src/runtime/scene/goutil.ts	gostd	packages/pf-core/src/gostd/index.ts
@@ -1888,11 +1878,6 @@ edge	workitem	packages/workitem/src/verbs/queue/ops.ts	apps	apps/pf/src/verbs/qu
 edge	workitem	packages/workitem/src/verbs/queue/ops.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	workitem	packages/workitem/src/workflow/analysisfacts.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	workitem	packages/workitem/src/workflow/candidate.ts	gostd	packages/pf-core/src/gostd/text.ts
-edge	workitem	packages/workitem/test/candidate-readers.test.ts	execution	packages/execution/src/butler.ts
-edge	workitem	packages/workitem/test/candidate-readers.test.ts	session	packages/session/src/adapters/claude-subagents.ts
-edge	workitem	packages/workitem/test/candidate-readers.test.ts	session	packages/session/src/pi-extensions/subagents/agent-files.ts
-edge	workitem	packages/workitem/test/candidate-readers.test.ts	settings	packages/settings/src/claude-subagent-settings.ts
-edge	workitem	packages/workitem/test/candidate-readers.test.ts	settings	packages/settings/src/subagent-settings.ts
 edge	workspace	packages/workspace/src/config/mapping.ts	gostd	packages/pf-core/src/gostd/filepath.ts
 edge	workspace	packages/workspace/src/config/mapping.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	workspace	packages/workspace/src/config/wsyaml.ts	gostd	packages/pf-core/src/gostd/filepath.ts
