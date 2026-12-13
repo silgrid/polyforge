@@ -1,10 +1,5 @@
+// carries: packages/workitem/src/jobs/laneclaim.ts, packages/execution/src/tools/start.ts, apps/station/src/engine/connect.ts
 package test
-
-// s12_submit_models_test.go: `pf submit <wi> --models a,b,c` — the manual
-// per-work-item candidate list, the top of the five-level precedence
-// (manual > yaml step id > bundle step > yaml default > bundle defaults).
-// Observed through the real pf/aihub/fakepi binaries: the model pinned on
-// each step in execution.json and the capsule.json audit.
 
 import (
 	"encoding/json"
@@ -15,14 +10,10 @@ import (
 	"time"
 )
 
-// TestManualModelsBeatYamlAndAdvanceOnModelFailure: a WI submitted with
-// --models dispatches every step with the manual head (over the yaml and
-// the bundle), and a provider-class failure advances along the manual list.
 func TestManualModelsBeatYamlAndAdvanceOnModelFailure(t *testing.T) {
 	inst := newV1Install(t)
-	ws := t.TempDir()
-	w079Yaml(t, ws, "steps:\n  e2e:\n    default: { models: [pi:s12-yaml-def] }\n    fix: { models: [pi:s12-yaml-code] }\n")
-	d := w079Setup(t, inst, w113WS{key: ws, projects: []string{"e2e"}})
+	d := newSessionDaemon(t, inst)
+	w079Yaml(t, d.workspace, "steps:\n  e2e:\n    default: { models: [pi:fixture/s12-yaml-def] }\n    fix: { models: [pi:fixture/s12-yaml-code] }\n")
 
 	wi := w113NewWI(t, inst, "e2e", "s12 manual models",
 		[]map[string]any{
@@ -30,31 +21,21 @@ func TestManualModelsBeatYamlAndAdvanceOnModelFailure(t *testing.T) {
 			{"do": "envelope", "id": "fix", "outcome": "completed"},
 			{"do": "envelope", "id": "review", "outcome": "completed"},
 		})
-	d.pfWant(inst, -1, "submit", wi, "--models", "pi:s12-m1, pi:s12-m2,pi:s12-m3")
-	capDir := w079Capsule(t, inst, ws, wi)
-	w113WaitCapsule(t, capDir, 90*time.Second)
-	w113WaitCompleted(t, capDir, 300*time.Second)
+	d.start()
+	capDir := submitModelPlan(t, d, wi, "--models", "pi:fixture/s12-m1, pi:fixture/s12-m2,pi:fixture/s12-m3")
+	waitModelRun(t, capDir, "done", "", 300*time.Second)
 	inst.waitWIStatus(t, wi, "done", 90*time.Second)
-
-	for step, want := range map[string]string{"review": "s12-m1", "fix": "s12-m2"} {
-		if got := w079Model(t, capDir, step); got != want {
-			t.Fatalf("step %s model %q, want %q (manual list; fix advanced once on the provider failure)", step, got, want)
-		}
-	}
-	// capsule.json records NO candidate audit at all (the effective-candidates
-	// field was deleted with the audit's dead-code sweep; the manual list is
-	// the daemon-private Start note, the yaml governs dispatches directly).
-	// The models the steps dispatched under (above) are the behavior pin.
+	wantDispatchModels(t, d, wi, capDir, "fix=pi:fixture/s12-m1", "fix=pi:fixture/s12-m2", "review=pi:fixture/s12-m1")
 	if raw := w079CapsuleRaw(t, capDir); strings.Contains(raw, "manual_candidates") || strings.Contains(raw, "s12-yaml") || strings.Contains(raw, "effective_candidates") {
 		t.Fatalf("capsule.json must not carry a candidate audit (manual, yaml, or effective): %s", raw)
 	}
 
 	// an ordinary submit of another WI is unaffected: the yaml chain governs.
 	wi2 := w113NewWI(t, inst, "e2e", "s12 plain submit keeps yaml", envelopeMicro())
-	cap2 := w079Run(t, d, inst, ws, wi2)
-	if got := w079Model(t, cap2, "fix"); got != "s12-yaml-code" {
-		t.Fatalf("plain submit fix model %q, want the yaml step entry", got)
-	}
+	cap2 := submitModelPlan(t, d, wi2)
+	waitModelRun(t, cap2, "done", "", 240*time.Second)
+	inst.waitWIStatus(t, wi2, "done", 90*time.Second)
+	wantDispatchModels(t, d, wi2, cap2, "fix=pi:fixture/s12-yaml-code", "review=pi:fixture/s12-yaml-def")
 }
 
 // TestManualModelsBadInputRefused: the CLI refuses a malformed list
@@ -91,40 +72,24 @@ func TestManualModelsBadInputRefused(t *testing.T) {
 // the manual list (the capsule snapshot), even with the yaml edited.
 func TestManualModelsSurviveDaemonRestart(t *testing.T) {
 	inst := newV1Install(t)
-	ws := t.TempDir()
-	w079Yaml(t, ws, "steps:\n  e2e:\n    fix: { models: [pi:s12-y1, pi:s12-y2] }\n")
-	sock := filepath.Join(shortTmp(t, "s12sock"), "d.sock")
-	dataDir := t.TempDir()
-	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
-		inst.url, inst.adminKey, "",
-		[]w113WS{{key: ws, projects: []string{"e2e"}}})
+	d := newSessionDaemon(t, inst)
+	w079Yaml(t, d.workspace, "steps:\n  e2e:\n    fix: { models: [pi:fixture/s12-y1, pi:fixture/s12-y2] }\n")
 	wi := w113NewWI(t, inst, "e2e", "s12 restart keeps manual models",
 		[]map[string]any{
 			{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 8000},
 			{"do": "envelope", "id": "fix", "outcome": "completed"},
 			{"do": "envelope", "id": "review", "outcome": "completed"},
 		})
-	d := w113NewDaemon(t, inst, w113DOptConfig(cfg), w113DOptSock(sock), w113DOptDataDir(dataDir))
 	d.start()
-	d.pfWant(inst, -1, "submit", wi, "--models", "pi:s12-m1,pi:s12-m2")
-	capDir := w079Capsule(t, inst, ws, wi)
-	w113WaitCapsule(t, capDir, 90*time.Second)
-	w113StepStatus(t, capDir, "fix", "in_progress", 90*time.Second)
+	capDir := submitModelPlan(t, d, wi, "--models", "pi:fixture/s12-m1,pi:fixture/s12-m2")
+	waitModelRun(t, capDir, "active", "fix", 90*time.Second)
 	time.Sleep(2 * time.Second)
-
 	d.crash()
-	w079Yaml(t, ws, "steps:\n  e2e:\n    fix: { models: [pi:s12-n1] }\n")
-	d2 := w113NewDaemon(t, inst, w113DOptConfig(cfg), w113DOptSock(sock), w113DOptDataDir(dataDir))
-	d2.start()
-	defer d2.stop()
-	w113WaitCompleted(t, capDir, 300*time.Second)
+	w079Yaml(t, d.workspace, "steps:\n  e2e:\n    fix: { models: [pi:fixture/s12-n1] }\n")
+	d2 := restartSameDaemon(t, d, "daemon2.log")
+	waitModelRun(t, capDir, "done", "", 300*time.Second)
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
-
-	for _, step := range []string{"fix", "review"} {
-		if got := w079Model(t, capDir, step); got != "s12-m1" {
-			t.Fatalf("step %s model %q after the restart, want the manual head s12-m1", step, got)
-		}
-	}
+	wantDispatchModels(t, d2, wi, capDir, "fix=pi:fixture/s12-m1", "fix=pi:fixture/s12-m1", "review=pi:fixture/s12-m1")
 }
 
 // TestManualModelsSurviveReclaim: a blocked WI (capsule lost while the
