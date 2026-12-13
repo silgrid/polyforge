@@ -109,7 +109,8 @@ function dashboardItems(now) {
     created_at: `2026-11-30T10:${String(n % 60).padStart(2, '0')}:00Z`, updated_at: ago(5), ...more });
   const held = (machine, minutes) => ({ assignee: peer, session_machine: machine, session_started_at: ago(minutes) });
   return [
-    row(301, 'ready', '本机认领后搁置', { bundle_name: 'fixture-lane', reporter: owner, created_at: ago(1), updated_at: ago(1) }),
+    row(301, 'ready', '本机认领后暂停', { bundle_name: 'fixture-lane', reporter: owner, created_at: ago(1), updated_at: ago(1),
+      content: '# 修复运行侧栏\n大盘端到端的工单。\n\n## 验收\n- 暂停后释放执行槽，答复后继续修复。\n\n## 分析\n检查本机认领和恢复时的步骤状态。' }),
     ...Array.from({ length: 26 }, (_, index) => row(401 + index, 'running', `他机运行 ${index + 1}`,
       { ...held(remoteMachine, 60 + index), ...(index < 2 ? { reporter: owner } : {}) })),
     row(310, 'paused', '持有机器失联的暂停工单', { ...held(staleMachine, 600), updated_at: ago(300) }),
@@ -161,6 +162,10 @@ function hubAnswer(hubs, cell, method, path, query, body) {
   if (method === 'GET' && path === '/api/v1/me') {
     return [200, { id: owner, display_name: 'E2E', user_type: 'human', role: cell === 'default' ? 'admin' : 'member' }];
   }
+  if (method === 'GET' && (match = /^\/api\/v1\/projects\/([^/]+)\/ready-queue$/.exec(path))) {
+    const items = cell === 'default' ? hubs.items.filter(row => row.project === match[1] && row.status === 'ready') : [];
+    return [200, { items }];
+  }
   if (method === 'GET' && path === '/api/v1/projects') {
     return [200, { items: projects.map(({ members, ...row }) => ({ ...row, status: 'active' })), total: projects.length }];
   }
@@ -206,19 +211,32 @@ function hubAnswer(hubs, cell, method, path, query, body) {
     return [200, { items: full ? page : page.map(summary), total: found.length, next_cursor: rest.length > page.length ? hubCursor(page.at(-1).id) : '',
       ...(mine ? { mine } : {}) }];
   }
-  if (cell === 'default' && (match = /^\/api\/v1\/work-items\/([^/]+)(\/claim|\/session-verify|\/session-end|\/resume-parked|\/attrs)?$/.exec(path))) {
+  if (cell === 'default' && (match = /^\/api\/v1\/work-items\/([^/]+)(\/claim|\/session-verify|\/session-end|\/session-attach|\/attrs|\/comments)?$/.exec(path))) {
     const row = hubs.items.find(item => [item.id, encodeURIComponent(item.slug)].includes(match[1]));
     if (row && method === 'GET' && !match[2]) return [200, row];
-    // The engine's claim: the work item runs on its machine from now on (no repos to clone, no session fingerprint to compare).
-    if (row?.status === 'ready' && method === 'POST' && match[2] === '/claim') {
-      const { machine_id } = JSON.parse(body);
-      const at = new Date().toISOString();
-      Object.assign(row, { status: 'running', assignee: owner, session_machine: machine_id, session_started_at: at, updated_at: at });
-      return [200, { claim: { work_item_id: row.id, session_fingerprint: '', machine_id, bundle_name: row.bundle_name, claimed_at: at, repos: [] }, work_item: row }];
+    if (row && method === 'POST' && match[2] === '/comments') {
+      hubs.comments.push(JSON.parse(body).body);
+      return [200, {}];
     }
-    // The engine's check that the session it runs is still the work item's.
-    if (row?.status === 'running' && method === 'POST' && match[2] === '/session-verify') {
-      return [200, { work_item_id: row.id, matches: true, status: row.status, clean_pause: false }];
+    // A claim retry pins the same snapshot. A pause keeps the holder; only that session may attach again.
+    if (row && method === 'POST' && match[2]) {
+      const { session_id, machine_id, lane_pin, status } = JSON.parse(body);
+      const held = hubs.sessions.get(row.id);
+      const same = held && held.session === session_id;
+      const at = new Date().toISOString();
+      if (match[2] === '/claim' && row.status === 'ready' && !held && session_id && machine_id && lane_pin) {
+        hubs.sessions.set(row.id, { session: session_id, machine: machine_id });
+        Object.assign(row, { status: 'running', assignee: owner, session_machine: machine_id, session_started_at: at, updated_at: at, lane_pin });
+      } else if (match[2] === '/session-verify') {
+        return [200, { work_item_id: row.id, matches: Boolean(same), status: row.status, clean_pause: false }];
+      } else if (same && match[2] === '/session-end' && row.status === 'running') {
+        Object.assign(row, { status, updated_at: at });
+        return [200, row];
+      } else if (same && held.machine === machine_id && match[2] === '/session-attach' && row.status === 'paused') {
+        Object.assign(row, { status: 'running', updated_at: at });
+      } else if (!(same && held.machine === machine_id && match[2] === '/claim' && row.status === 'running' &&
+          JSON.stringify(lane_pin) === JSON.stringify(row.lane_pin))) return [409, { code: 'CORE-409', detail: 'holder conflict' }];
+      return [200, { claim: { work_item_id: row.id, machine_id, bundle_name: row.bundle_name, claimed_at: row.session_started_at, repos: [] }, work_item: row }];
     }
     // The step the work item is at, marked by the engine as each step starts.
     if (row && method === 'PATCH' && match[2] === '/attrs') {
@@ -226,28 +244,16 @@ function hubAnswer(hubs, cell, method, path, query, body) {
       row.attrs = { ...row.attrs, [key]: value };
       return [200, row];
     }
-    // The engine's end of the session: a park leaves the machine with its note; the work item waits for its owner.
-    if (row?.status === 'running' && method === 'POST' && match[2] === '/session-end') {
-      const { status, note = '' } = JSON.parse(body);
-      const at = new Date().toISOString();
-      Object.assign(row, { status, note, session_machine: null, session_started_at: null, updated_at: at });
-      return [200, row];
-    }
-    // A parked work item's exit: another round makes it ready for the claim that wakes it.
-    if (row?.status === 'parked' && method === 'POST' && match[2] === '/resume-parked') {
-      const { to = 'ready' } = JSON.parse(body || '{}');
-      Object.assign(row, { status: to === 'draft' ? 'draft' : 'ready', note: '', updated_at: new Date().toISOString() });
-      return [200, row];
-    }
   }
   // Machines, an admin's read: the Cell's station as its last heartbeat told it, and every other machine that holds a
   // work item — staleMachine's heartbeat stopped a quarter of an hour ago.
-  if (method === 'GET' && cell === 'default' && path === '/api/v1/machines') {
+  if (method === 'GET' && path === '/api/v1/machines') {
+    if (cell !== 'default') return [403, { code: 'AUTH-403', detail: 'admin only' }];
     const { machine_id: station, runtime_version, mode, launcher, role } = hubs.beats[cell];
     const machines = [...new Set([station, ...hubs.items.flatMap(row => row.session_machine ?? [])])].map(id => {
       const age = id === staleMachine ? 900 : id === station ? 5 : 20;
       return { id, operator_id: id === station ? owner : peer, ...(id === station ? { runtime_version, mode, launcher, role } : { runtime_version: 'dev', role: 'runner' }),
-        live_wi_ids: hubs.items.filter(row => row.session_machine === id).map(row => row.id),
+        live_wi_ids: id === station ? hubs.beats[cell].live_wi_ids : hubs.items.filter(row => row.session_machine === id).map(row => row.id),
         last_heartbeat_at: new Date(Date.now() - age * 1000).toISOString(), heartbeat_age_seconds: age, stale: id === staleMachine };
     });
     return [200, { machines, stale_after_seconds: 180, count: machines.length }];
@@ -283,7 +289,8 @@ function hubAnswer(hubs, cell, method, path, query, body) {
  * last live summary each Cell's station sent.
  */
 async function startHubs() {
-  const hubs = { urls: {}, servers: [], requests: [], keys: new Set(), sent: [], unexpected: [], items: [workRow], beats: {}, live: {} };
+  const hubs = { urls: {}, servers: [], requests: [], keys: new Set(), sent: [], unexpected: [], items: [workRow],
+    sessions: new Map(), comments: [], beats: {}, live: {} };
   for (const cell of Object.keys(hubProjects)) {
     const server = httpServer((req, res) => {
       let body = '';
@@ -324,6 +331,7 @@ async function writeCells(configDir, hubs, project) {
  * lane under the name fixture-lane, with the shared steps, skills and fragments it resolves (_shared).
  */
 async function prepareLanes(lanes) {
+  await cp(join(repoDir, 'workflows', '_butler'), join(lanes, '_butler'), { recursive: true });
   await cp(join(repoDir, 'workflows', '_shared'), join(lanes, '_shared'), { recursive: true });
   await cp(join(repoDir, 'workflows', 'micro'), join(lanes, 'fixture-lane'), { recursive: true });
   const lane = join(lanes, 'fixture-lane', 'LANE.md');
@@ -331,61 +339,6 @@ async function prepareLanes(lanes) {
   assert.match(source, /^lane: micro$/m, 'the micro lane names itself micro');
   await writeFile(lane, source.replace(/^lane: micro$/m, 'lane: fixture-lane'));
   return (source.match(/^  - id: /gm) ?? []).length;
-}
-
-/**
- * What the engine starts for a step in place of pi (--pi-bin; pi's RPC frames on stdio): at the step's first prompt it
- * parks the work item on stepQuestion — `pf step handoff --status blocked --park question`'s one call, POST /step/call
- * with the step's token — and ends its turn. The dispatch the owner's message wakes hands off nothing: it keeps its turn
- * open.
- */
-async function prepareStepHarness(root) {
-  const script = join(root, 'step-pi.mjs');
-  const bin = join(root, 'step-pi');
-  await writeFile(script, `import { existsSync, writeFileSync } from 'node:fs';
-import { request } from 'node:http';
-import { createInterface } from 'node:readline';
-const say = frame => process.stdout.write(JSON.stringify(frame) + '\\n');
-const started = id => say({ id, type: 'response', command: 'prompt', success: true, data: { disposition: 'started' } });
-const sections = ['回应上一轮', '结论', '这一步要回答什么', '做了什么', '关键决定和理由', '验证', '发现的问题和风险', '给下游与未决',
-  'Reply to the previous round', 'Conclusion', 'The question this step answers', 'What was done', 'Decisions and why', 'Verification',
-  'Problems and risks found', 'For downstream, and what is open'];
-function park(reason) {
-  return new Promise((resolve, reject) => {
-    const text = sections.map(name => '### ' + name + '\\n\\n' + reason + '\\n').join('\\n');
-    const body = JSON.stringify({ verb: 'handoff', args: { status: 'blocked', park: 'question', reason, body: text } });
-    const call = request({ socketPath: process.env.PF_DAEMON_SOCKET, path: '/step/call', method: 'POST', headers: { connection: 'close',
-      authorization: 'Bearer ' + process.env.PF_STEP_TOKEN, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, res => {
-      res.resume();
-      res.on('end', () => res.statusCode === 200 ? resolve() : reject(new Error('pf step handoff: HTTP ' + res.statusCode)));
-    });
-    call.on('error', reject);
-    call.end(body);
-  });
-}
-const lines = createInterface({ input: process.stdin });
-lines.on('line', async line => {
-  const command = JSON.parse(line);
-  if (command.type !== 'prompt') return;
-  if (command.streamingBehavior === 'steer') {
-    say({ type: 'agent_start' });
-    say({ type: 'message_start', message: { role: 'user', content: [{ type: 'text', text: command.message }] } });
-    started(command.id);
-    return;
-  }
-  started(command.id);
-  say({ type: 'agent_start' });
-  // the woken dispatch (a resumed session, or a fresh one after the park) parks nothing again
-  const parked = new URL('./step-pi.parked', import.meta.url);
-  if (process.argv.includes('--session') || existsSync(parked)) return;
-  writeFileSync(parked, '');
-  await park(${JSON.stringify(stepQuestion)});
-  say({ type: 'agent_end', messages: [] });
-});
-lines.on('close', () => process.exit(0));
-`);
-  await writeFile(bin, `#!/bin/sh\nexec '${process.execPath}' '${script}' "$@"\n`, { mode: 0o700 });
-  return bin;
 }
 
 async function prepareFixtures(root) {
@@ -397,7 +350,16 @@ async function prepareFixtures(root) {
   const source = await readFile(join(fixtures, 'pi.mjs'), 'utf8');
   const afterEcho = '      process.stdout.write(bytes.subarray(cut));';
   assert.equal(source.split(afterEcho).length, 2, 'Pi fixture must contain one echo insertion point');
+  const project = new URL('./workstation-project.mjs', import.meta.url).href;
+  const args = JSON.stringify([join(repoDir, 'apps/pf/src/main.ts'), join(root, 'turns.jsonl'), claimableItem, stepQuestion]);
   await writeFile(pi, source.replace(afterEcho, `${afterEcho}
+      if (process.env.PF_ACTOR === 'butler' || process.env.PF_STEP) {
+        const { projectTurn } = await import('${project}');
+        if (projectTurn(...${args}, command.message) === 'hold') {
+          respond({ disposition: 'started' });
+          break;
+        }
+      }
       const content = [{ type: 'text', text: 'Pi fixture 回复：' + command.message }];
       persistMessage('assistant', content);
       send({ type: 'message_end', message: { role: 'assistant', content } });`), { mode: 0o700 });
@@ -458,8 +420,9 @@ async function login(page, password, { checkRejection = false, restored = false 
 }
 
 async function send(page, id, prompt) {
-  await page.getByLabel('消息', { exact: true }).fill(prompt);
-  const click = () => page.getByRole('button', { name: '发送', exact: true }).click();
+  const center = page.locator('.shell-center');
+  await center.getByLabel('消息', { exact: true }).fill(prompt);
+  const click = () => center.getByRole('button', { name: '发送', exact: true }).click();
   assert.equal((await postResponse(page, `/api/agent/${id}`, 'prompt', click)).status(), 200);
 }
 
@@ -586,7 +549,16 @@ async function run() {
     hubs = await startHubs();
     await writeCells(configDir, hubs, project);
     const laneSteps = await prepareLanes(laneDir);
-    const stepHarness = await prepareStepHarness(root);
+    async function turns() {
+      const text = await readFile(join(root, 'turns.jsonl'), 'utf8').catch(error => {
+        if (error.code === 'ENOENT') return '';
+        throw error;
+      });
+      const events = text.trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
+      const failure = events.find(e => e.error);
+      if (failure) throw new Error(failure.error);
+      return events;
+    }
     // The engine runs git for a capsule: git alone joins the station's PATH, and the capsule's commits get an author.
     const git = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
     await mkdir(join(root, 'bin'));
@@ -632,7 +604,7 @@ async function run() {
     async function startService() {
       const child = spawn(process.execPath, ['--conditions=source', '--disable-warning=ExperimentalWarning', 'src.ts',
         '--config', join(configDir, 'cli.toml'), '--data-dir', data, '--workflows-dir', laneDir, '--git-remote-base', gitRemotes,
-        '--pi-bin', stepHarness], {
+        '--pi-bin', pi, '--heartbeat-every', '1s'], {
         cwd: serviceDir, stdio: ['ignore', 'pipe', 'pipe'], env: {
           // Node's directory, the fixtures', then the system's (python3, flock, sh beside a Node that is not /usr/bin's)
           PATH: `${dirname(process.execPath)}:${join(root, 'bin')}:/usr/bin:/bin`,
@@ -1308,12 +1280,12 @@ async function run() {
       // The fork's tab is open: edit its first prompt in place.
       await userMessage(exchange.prompt).hover();
       await userMessage(exchange.prompt).getByRole('button', { name: '从此处编辑', exact: true }).click();
-      const input = page.getByRole('textbox', { name: '消息', exact: true });
+      const input = page.locator('.shell-center').getByRole('textbox', { name: '消息', exact: true });
       await check(input).toHaveValue(exchange.prompt);
       const rewritten = `改写：${exchange.prompt}`;
       await input.fill(rewritten);
       const edited = await postResponse(page, `/api/agent/${sessionId}`, 'prompt',
-        () => page.getByRole('button', { name: '发送', exact: true }).click());
+        () => page.locator('.shell-center').getByRole('button', { name: '发送', exact: true }).click());
       assert.equal(edited.request().postDataJSON().editOf, child.context.entryIds[0]);
       if (exchange.harness === 'pi') {
         assert.equal(edited.status(), 200);
@@ -1340,20 +1312,34 @@ async function run() {
       }
     }
 
-    // The left rail's AIHub page against this station and its AIHub (design v1 §11 A10, v2 §15 B2). The work items are
-    // filed now; the station's own engine claims one (what `pf submit` sends: POST /jobs/<wi>/claim) and its fix step
-    // parks it on a question for the owner: the station ends its session at the AIHub, the work item parked with the
-    // question as its note, and the slot is free again.
+    // A10: submit wakes the project butler. Only its run start claims the item; fix asks, then the butler pauses it.
     const filed = dashboardItems(Date.now());
     const localItem = filed[0];
     hubs.items.push(...filed);
-    const claimed = await engineCall(socket, 'POST', `/jobs/${localItem.id}/claim`, {});
-    assert.deepEqual([claimed.status, claimed.json.state], [200, 'claimed'], JSON.stringify(claimed.json));
+    const queued = await engineCall(socket, 'POST', `/jobs/${localItem.id}/claim`, {});
+    assert.deepEqual([queued.status, queued.json.state, queued.json.accepted, queued.json.work_item_id],
+      [200, 'queued', true, localItem.id], JSON.stringify(queued.json));
     const engineJobs = async () => (await engineCall(socket, 'GET', '/status')).json.jobs.map(job => [job.work_item_id, job.status]);
-    await expect.poll(() => localItem.status, { timeout: 60_000 }).toBe('parked');
-    assert.ok(localItem.note.startsWith('parked:question: ') && localItem.note.includes(stepQuestion), localItem.note);
-    await expect.poll(engineJobs, { timeout: 30_000 }).toEqual([]);
+    const watch = async () => (await engineCall(socket, 'GET', `/jobs/${localItem.id}/watch`)).json;
+    await expect.poll(async () => {
+      const events = await turns();
+      return [events.find(e => e.started)?.started, localItem.status, hubs.comments.length];
+    }, { timeout: 60_000 }).toEqual([localItem.id, 'paused', 1]);
+    assert.equal(localItem.lane_pin.name, 'fixture-lane');
+    const paused = await watch();
+    assert.equal(paused.job.status, 'needs_owner');
+    assert.deepEqual(paused.events.map(e => e.kind), ['run.opened', 'step.started', 'step.handed_off', 'decision']);
+    const decision = paused.events.at(-1).body;
+    assert.deepEqual([decision.action, decision.why], ['park', stepQuestion]);
+    const question = (await turns()).find(e => e.sent);
+    assert.equal(question?.question, stepQuestion);
+    const inbox = await engineCall(socket, 'GET', '/msg/inbox?project=polyforge&for=owner&unread=true');
+    assert.deepEqual(inbox.json.map(m => [m.id, m.ref.wi, m.text]), [[question.sent, localItem.id, stepQuestion]]);
+    assert.match(hubs.comments[0], new RegExp(`ledgerSeq=${paused.last_seq}\\b`));
+    await expect.poll(async () => [await engineJobs(), hubs.live.default?.summary.slots.busy,
+      hubs.beats.default.live_wi_ids ?? []], { timeout: 30_000 }).toEqual([[], 0, []]);
     const stationMachine = (await engineCall(socket, 'GET', '/status')).json.machine_id;
+    assert.equal(localItem.session_machine, stationMachine);
 
     const dashReads = [];
     const noteDashRead = sent => {
@@ -1404,9 +1390,9 @@ async function run() {
     await check(attention.locator('.dash-row .dash-ref')).toHaveText(['#310', '#311', '#301']);
     await check(attention.locator('li').nth(0).locator('.dash-tag')).toHaveText(['持有机器已失联', '暂停']);
     await check(attention.locator('li').nth(1).locator('.dash-tag')).toHaveText(['搁置']);
-    await check(attention.locator('li').nth(2).locator('.dash-tag')).toHaveText(['搁置']);
+    await check(attention.locator('li').nth(2).locator('.dash-tag')).toHaveText(['暂停']);
     const byProject = dash.getByRole('region', { name: '项目分布', exact: true }).getByRole('row', { name: /^polyforge/ });
-    await check(byProject.getByRole('cell')).toHaveText(['27', '2', '2', '已绑定']);
+    await check(byProject.getByRole('cell')).toHaveText(['27', '2', '1', '已绑定']);
     await expectReadOnly();
 
     // 执行 at 运行中 (dev.31): every running work item at once — one read at the AIHub, no cursor —, the longest-running
@@ -1431,13 +1417,13 @@ async function run() {
     await check(dashRows).toHaveCount(25);
     await expectReadOnly();
     await dashStatus(/^暂停/).click();
-    await check(dashRows).toHaveCount(1);
-    await check(dashRows.locator('.dash-ref')).toHaveText(['#310']);
-    await check(dashRows.locator('td[data-label="机器"]')).toHaveText(staleMachine);
+    await check(dashRows).toHaveCount(2);
+    await check(dashRows.locator('.dash-ref')).toHaveText(['#310', '#301']);
+    await check(dashRows.locator('td[data-label="机器"]')).toHaveText([staleMachine, stationMachine]);
     await check(dashRows.locator('.dash-tag')).toHaveText(['失联']);
-    // 搁置: the work item this station's step parked — its session ended, no machine holds it — beside the other one.
+    // A paused session retains its machine; a parked ticket has no holder.
     await dashStatus(/^搁置/).click();
-    await check(dashRows.locator('.dash-ref')).toHaveText(['#301', '#311']);
+    await check(dashRows.locator('.dash-ref')).toHaveText(['#311']);
     await check(dashRows.first().locator('td[data-label="机器"]')).toHaveText('—');
     // The queue lists what can run, the longest wait first: the registered ticket #314 has no workflow.
     await dashStatus(/^就绪/).click();
@@ -1453,7 +1439,7 @@ async function run() {
     await check(machineRow(staleMachine).locator('td[data-label="心跳"]')).toHaveText(/^失联 /);
     await check(machineRow(remoteMachine).locator('td[data-label="正在执行"]')).toHaveText('26 张 ›');
     await expectReadOnly();
-    // 「N 张 ›」 shows 执行 narrowed to that machine: the other one holds 26, this station none since its step parked.
+    // 「N 张 ›」 filters running jobs by machine. The paused ticket no longer occupies a slot.
     await check(machineRow(stationMachine).getByRole('button', { name: /张 ›$/ })).toHaveCount(0);
     await machineRow(remoteMachine).getByRole('button', { name: '26 张 ›', exact: true }).click();
     await check(dashTab('执行')).toHaveAttribute('aria-current', 'page');
@@ -1491,19 +1477,19 @@ async function run() {
     await lens.getByRole('button', { name: '运维视角', exact: true }).click();
     await check(metric('运行中')).toHaveText('27');
 
-    // A10: 执行 › 搁置 → the work item's read-only detail (its question, the park's note at the AIHub).
+    // A10: the owner's question lives in the mailbox, not the read-only dashboard.
     await dashTab('执行').click();
-    await dashStatus(/^搁置/).click();
+    await dashStatus(/^暂停/).click();
     await dashList.getByRole('row', { name: /#301/ }).getByRole('button').click();
     const dashDetail = dash.getByRole('region', { name: '工单详情', exact: true });
-    await check(dashDetail.getByRole('heading', { level: 3 })).toHaveText('#301 本机认领后搁置');
-    await check(dashDetail.locator('.dash-detail-head .dash-tag')).toHaveText('搁置');
+    await check(dashDetail.getByRole('heading', { level: 3 })).toHaveText('#301 本机认领后暂停');
+    await check(dashDetail.locator('.dash-detail-head .dash-tag')).toHaveText('已暂停');
     await check(dashDetail).toContainText('大盘端到端的工单。');
     await check(dashDetail.locator('.dash-empty')).toHaveText('此工单当前不在执行，没有可读的步骤。');
     await check(dashDetail.locator('.dash-question')).toHaveCount(0);
     await expectReadOnly();
     // Up to here the page only read: every /api/dashboard* request was a GET, each route but a local job's progress (this
-    // station holds none once its step parked) was asked, and the station asked the AIHub for nothing but reads (its
+    // station has no running steps) was asked, and the station asked the AIHub for nothing but reads (its
     // engine's own heartbeat and session check aside).
     page.off('request', noteDashRead);
     assert.deepEqual([...new Set(dashReads)].sort(), ['GET /api/dashboard', 'GET /api/dashboard/active', 'GET /api/dashboard/item',
@@ -1511,10 +1497,9 @@ async function run() {
     assert.deepEqual(hubWrites(), []);
     console.log('PASS the AIHub page reads this station\'s AIHub: 运行态势, 执行 with the live view, 执行池, 项目, both lenses and 去设置, GET only');
 
-    // The owner's word wakes the parked work item: pf answer (the pages have no answer write) goes to this station's
-    // engine, which records it, opens the parked door and claims the work item again — the AIHub sees those and the
-    // current step's mark, nothing else — and the step's woken dispatch runs. Async: the AIHub fixture runs in this process.
+    // pf answer must reach the project mailbox, reattach the holder and resume the very same step session.
     const writesBefore = hubWrites().length;
+    const answerMark = hubs.requests.length;
     const replied = await promisify(execFile)(process.execPath, ['--conditions=source', '--disable-warning=ExperimentalWarning',
       '--input-type=module', '-e', `import { main } from ${JSON.stringify(join(repoDir, 'apps/pf/src/main.ts'))}; await main(process.argv.slice(1));`,
       '--', '--json', '--profile', 'default', 'answer', localItem.id, '--text=继续修复。'], { cwd: project, timeout: 60_000, env: {
@@ -1522,15 +1507,29 @@ async function run() {
       PF_DAEMON_SOCKET: socket } });
     const ack = JSON.parse(replied.stdout);
     assert.deepEqual([ack.disposition, ack.kind, ack.step], ['wake', 'message', 'fix'], JSON.stringify(ack));
-    await expect.poll(engineJobs, { timeout: 60_000 }).toEqual([[localItem.id, 'running']]);
+    // Each step, decision and resume consumes one round.
+    await expect.poll(async () => [await engineJobs(), (await turns()).filter(e => e.step).map(e => e.opening)],
+      { timeout: 60_000 }).toEqual([[[localItem.id, 'running']], [`${localItem.id} · fix@1`, `${localItem.id} · fix@4`]]);
+    const resumed = await watch();
+    assert.deepEqual(resumed.events.slice(paused.last_seq).map(e => e.kind), ['run.resumed', 'step.started']);
+    assert.ok(paused.events[1].body.session);
+    assert.equal(resumed.events.at(-1).body.session, paused.events[1].body.session);
+    const events = await turns();
+    const { reply } = events.find(e => e.reply);
+    assert.equal(events.findLast(e => e.step)?.note, '继续修复。');
+    assert.equal(ack.id, `reply:${question.sent}`);
+    assert.deepEqual([reply.id, reply.ref.wi, reply.by, reply.text], [ack.id, localItem.id, owner, '继续修复。']);
     assert.equal(localItem.status, 'running');
     assert.deepEqual(hubWrites().slice(writesBefore).map(line => line.split(' ').slice(1, 3).join(' ')), [
-      `POST /api/v1/work-items/${localItem.id}/resume-parked`, `POST /api/v1/work-items/${localItem.id}/claim`,
+      `POST /api/v1/work-items/${localItem.id}/session-attach`, `PATCH /api/v1/work-items/${localItem.id}/attrs`,
       `PATCH /api/v1/work-items/${localItem.id}/attrs`]);
+    const operations = hubs.requests.slice(answerMark).map(line => line.split(' ')[2]);
+    const ticketPath = `/api/v1/work-items/${localItem.id}`;
+    assert.ok(operations.slice(0, operations.indexOf(`${ticketPath}/session-attach`)).includes(`${ticketPath}/session-verify`));
     assert.equal(localItem.attrs.current_step.step, 'fix');
     await rail.getByRole('button', { name: new RegExp(`^${exchanges[1].prompt} `) }).first().click();
-    await check(page.getByRole('textbox', { name: '消息', exact: true })).toBeVisible();
-    console.log('PASS the owner\'s answer wakes the parked work item: the station claims it again and its step runs (A10)');
+    await check(page.locator('.shell-center').getByRole('textbox', { name: '消息', exact: true })).toBeVisible();
+    console.log('PASS project butler starts the submitted ticket, asks the owner, frees the slot and resumes fix on reply (A10)');
 
     await page.goto(`${origin}/app/`);
     // The reload reopens this workstation's last panes and tabs.

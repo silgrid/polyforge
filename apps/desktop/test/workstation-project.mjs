@@ -1,0 +1,46 @@
+// The model's decisions only. The station starts this Pi in the project's or step's ordinary dispatch environment;
+// every action, including the handoff and owner question, goes through the source checkout's pf.
+import { execFileSync } from 'node:child_process';
+import { appendFileSync } from 'node:fs';
+
+export function projectTurn(main, trace, wi, question, prompt) {
+  const record = event => appendFileSync(trace, JSON.stringify(event) + '\n');
+  function pf(...args) {
+    const script = `import { main } from ${JSON.stringify(main)}; await main(process.argv.slice(1));`;
+    const raw = execFileSync(process.execPath, ['--conditions=source', '--disable-warning=ExperimentalWarning',
+      '--input-type=module', '-e', script, '--', '--json', ...args], { encoding: 'utf8', input: args[0] === 'step' ? question : undefined });
+    return JSON.parse(raw);
+  }
+  const run = (verb, ...args) => pf('run', verb, wi, ...args);
+  try {
+    if (process.env.PF_STEP === 'fix' && process.env.PF_WI_ID === wi) {
+      record({ step: 'fix', opening: prompt.split('\n')[0], note: prompt.split('\n').at(-1) });
+      if (process.env.PF_ROUND !== '1') return 'hold';
+      pf('step', 'handoff', '--status', 'ask', '--body', '-');
+      return;
+    }
+    if (process.env.PF_ACTOR !== 'butler' || process.env.PF_PROJECT !== 'polyforge') return;
+    const batch = prompt.split('\n').find(line => line.startsWith('{') && line.includes('"events":'));
+    if (!batch) return;
+    const events = JSON.parse(batch).events.filter(e => e.wi === wi).map(e => e.kind);
+    if (events.includes('wi.submitted')) {
+      const started = run('start');
+      record({ started: started.wi, events });
+      run('step', 'fix');
+    } else if (events.includes('run.resumed')) {
+      const reply = pf('msg', 'inbox').find(m => m.from === 'owner' && m.ref?.wi === wi);
+      if (!reply) throw new Error('missing owner reply');
+      record({ reply });
+      run('step', 'fix', '--resume', '--note', reply.text);
+    } else if (events.includes('step.handed_off')) {
+      const { step, round, handoff } = run('show');
+      if (handoff?.status !== 'ask') throw new Error('missing question');
+      const sent = pf('msg', 'send', '--to', 'owner', '--about-wi', wi, '--title', handoff.body);
+      record({ sent: sent.id, question: handoff.body });
+      run('decide', '--park', '--expect', `${step}@${round}`, '--why', handoff.body);
+    }
+  } catch (error) {
+    record({ error: error.stderr?.toString() || error.message });
+    throw error;
+  }
+}
