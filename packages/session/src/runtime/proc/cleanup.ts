@@ -59,6 +59,7 @@ export interface CleanupTarget {
    * daemon's live step process.
    */
   daemonID?: string;
+  stepToken?: string;
   capsuleDir?: string;
 }
 
@@ -151,12 +152,14 @@ export async function cleanup(target: CleanupTarget, boundMs: number): Promise<C
   // L4 — env marker scan.
   if (t.wiID !== '') {
     rep.layers.push('l4-env-marker');
-    await sweepMarked(await scanEnvMarker(t.wiID, t.daemonID), rep, boundMs);
+    // A later dispatch can already own the same ticket when the previous host closes.
+    const scan = () => scanEnvMarker(t.wiID, t.daemonID, target.stepToken);
+    await sweepMarked(await scan(), rep, boundMs);
     // A marked process's TERM handler can leave a marked child behind (polyforge#200: a child born only after the
     // first scan). One bounded re-sweep collects it — identity-checked, like every layer-4 signal — before the
     // survivors are judged; only what still refuses to die after it is reported.
     for (let round = 0; round < 2; round++) {
-      const rest = await scanEnvMarker(t.wiID, t.daemonID);
+      const rest = await scan();
       if (rest.length === 0) break;
       if (round === 0) {
         rep.layers.push('l4-late-resweep');
@@ -468,7 +471,7 @@ export async function liveProcIDs(): Promise<Set<number> | null> {
  * process (and pid 1, outside procListAll). Unreadable environments (another uid, an exit race) are skipped:
  * not provably ours.
  */
-export async function scanEnvMarker(wi: string, daemonID: string): Promise<ProcIdent[]> {
+export async function scanEnvMarker(wi: string, daemonID: string, stepToken?: string): Promise<ProcIdent[]> {
   const self = process.pid;
   let pids: number[];
   try {
@@ -486,6 +489,7 @@ export async function scanEnvMarker(wi: string, daemonID: string): Promise<ProcI
     } catch {
       return null; // unreadable (permission/exit race): not provably ours
     }
+    if (stepToken !== undefined && !envs.includes(`PF_STEP_TOKEN=${stepToken}`)) return null;
     return envHasMarkers(envs, wi, daemonID) ? { pid, start: st.start } : null;
   });
   return found.filter((id): id is ProcIdent => id !== null);

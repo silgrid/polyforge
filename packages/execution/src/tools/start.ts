@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { command } from '../taskrepo/index.ts';
-import { conciseRule, type Dispatch, type Start, type StepAccess } from '@polyforge/session/service';
+import { cleanupDispatch, conciseRule, type Dispatch, type Start, type StepAccess } from '@polyforge/session/service';
 import { modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
 import type { ProjectSettings as Project } from '@polyforge/settings';
 import type { workflow } from '@polyforge/workflow';
@@ -16,7 +16,9 @@ export type Claim = {
   project: string; lane: string; slug?: string; pin?: LanePin; settings: ProjectSettings; seq?: number; content?: string;
   repos: { name: string; source: string; target: string; branch?: string; adopt?: string; wip?: string }[];
 };
-type Issued = { env: Record<string, string>; revoke(): void; bind?(session: string): void };
+type Issued = Pick<Dispatch, 'env' | 'stepAgent' | 'commandPath' | 'stationPath'> & {
+  language?: string; revoke(): void; bind?(session: string): void;
+};
 export type StartOptions = {
   claim?(wi: string, signal?: AbortSignal): Promise<Claim>;
   snapshot?: ReturnType<typeof workflow>['lanes']['snapshot'];
@@ -93,7 +95,7 @@ async function materialize(root: string, wi: string, claim: Claim, header: LaneH
 
 export function lifecycle(options: ToolOptions, cleanup: (session: string) => void) {
   const { root, hub, guard, sessions } = options;
-  const issued = new Map<string, Issued>();
+  const issued = new Map<string, { wi: string; dispatch: Issued }>();
   const jobs = new Map<string, Promise<Run & { lane: Snapshot }>>();
   const key = (wi: string) => `${hub}/${wi}`;
   const release = (wi: string) => guard.slots.release('job', key(wi));
@@ -146,9 +148,11 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
   }
   async function close(session: string) {
     cleanup(session);
-    issued.get(session)?.revoke();
+    const entry = issued.get(session);
     issued.delete(session);
-    await sessions?.stop({ kind: 'user' }, { id: session });
+    entry?.dispatch.revoke();
+    try { await sessions?.stop({ kind: 'user' }, { id: session }); }
+    finally { if (entry) await cleanupDispatch(entry.wi, entry.dispatch.env); }
   }
   async function ended(session: string, cause?: string) {
     const run = guard.list().find(r => r.session === session);
@@ -182,7 +186,8 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     const access = sessionAccess(spec.access);
     await guard.slots.acquire('job', key(wi), signal);
     const dispatch = options.dispatch(wi, step, run.round + 1, spec.hub ?? { verbs: [] });
-    const profile: Dispatch = { kind: 'step', access, capsuleDir: cwd, env: {
+    const { commandPath, stationPath, stepAgent, language } = dispatch;
+    const profile: Dispatch = { kind: 'step', access, capsuleDir: cwd, commandPath, stationPath, stepAgent, env: {
       ...dispatch.env, PF_WI_ID: wi, PF_CAPSULE: cwd, PF_LANE_DIR: lane, PF_STEP: step,
       PF_ROUND: String(run.round + 1), ...Object.fromEntries(params),
     } };
@@ -193,11 +198,13 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
         : await sessions.resume(p, { id: previous!, profile }, signal);
       id = session.id;
       dispatch.bind?.(id);
-      issued.set(id, dispatch);
+      issued.set(id, { wi, dispatch });
       const selected = resume && last?.kind === 'step.started' ? last.model : model ?? (settings?.models ?? (run.settings as ProjectSettings).models)?.[0];
       const active = await guard.apply(wi, { kind: 'step.started', step, session: id, ...(selected && { model: selected }) }, run);
       if (resume) await options.mailbox?.resume(id);
-      await sessions.deliver(p, { id, text }, signal);
+      // A resumed conversation already has its original language instruction.
+      const instruction = language === 'zh-CN' ? 'Language: Simplified Chinese (zh-CN).' : 'Language: English.';
+      await sessions.deliver(p, { id, text: resume || !language ? text : `${instruction}\n\n${text}` }, signal);
       return { session: id, step, round: active.round };
     } catch (error) {
       if (id && guard.get(wi).session === id) await ended(id, 'delivery failed');
