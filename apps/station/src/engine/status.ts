@@ -1,7 +1,7 @@
 import { socket } from '@polyforge/contract';
 import { bindSocket, answerError, answerErrorOf, answerJSON, ERROR_CODES, cli, go, marshal,
   type GoType, type Route, type RouteHandler } from '@polyforge/contract/host';
-import { contractRange, version } from '../../../pf/src/kernel/index.ts';
+import { contractRange, durationText, version } from '../../../pf/src/kernel/index.ts';
 import { PfError } from '@polyforge/kernel';
 import { faceStatus, reloadStatusSnapshot, type HubRegistry, type HubEngine } from '@polyforge/hub/host';
 import { decodeBody } from './body.ts';
@@ -29,7 +29,10 @@ const OpsConfigResponse: GoType<OpsConfigResponse> = go.struct('daemon.opsConfig
 ]);
 
 function supervisionStatus(c: HubEngine): cli.SupervisionStatus {
-  return { step_timeout: `${Number(c.live.getStepTimeout()) / 1e6 || 5400000}ms`, stall_window: `${Number(c.live.getStallWindow()) / 1e6 || 1800000}ms` };
+  return {
+    step_timeout: durationText(c.live.getStepTimeout() || 5_400_000_000_000n),
+    stall_window: durationText(c.live.getStallWindow() || 1_800_000_000_000n),
+  };
 }
 
 export function harnessCell(c: HubEngine): HarnessCell {
