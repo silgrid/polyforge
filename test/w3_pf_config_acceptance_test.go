@@ -681,33 +681,38 @@ func w3JSONDocOf(s string) string {
 // R11/O4b — a mapping addition is live at the next claim (DAEMON-412 gone).
 // ---------------------------------------------------------------------------
 
-// TestConfigReloadMappingAdditionWithoutRestart pins O4b: with the
-// workspace yaml declaring a project the start-time mapping lacks, that
-// project's claim is refused DAEMON-412 while the mapped project's claim
-// dispatches (polyforge#291 D2: a yaml key of a project this Cell does not
-// map there governs nothing for it, it no longer refuses the claim); after
-// a reload adds the project's mapping, claims for both the existing and
-// the added project dispatch with the daemon PID unchanged.
+func w3ReloadDaemon(t *testing.T, inst *v1Install, ws string) *w113Daemon {
+	t.Helper()
+	cfg := w3ConfigPath(t, t.TempDir(), inst.url, inst.adminKey, []w113WS{{key: ws, projects: []string{"e2e"}}})
+	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg))
+	d.start()
+	return d
+}
+
+// A workspace's model settings cannot grant project placement.
 func TestConfigReloadMappingAdditionWithoutRestart(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "w3new")
 	ws := t.TempDir()
 	w079Yaml(t, ws, "steps:\n"+
-		"  e2e:\n    default: { models: [pi:glm-5.3-flash] }\n"+
-		"  w3new:\n    default: { models: [pi:glm-5.3-flash] }\n")
-	d, cfg := w3NewDaemon(t, inst, []w113WS{{key: ws, projects: []string{"e2e"}}})
-	d.start()
+		"  e2e:\n    default: { models: ["+fixtureHostChain[0]+"] }\n"+
+		"  w3new:\n    default: { models: ["+fixtureHostChain[0]+"] }\n")
+	d := w3ReloadDaemon(t, inst, ws)
+	cfg := d.config
 	pid := d.cmd.Process.Pid
 
-	// Pre-reload: the yaml declares w3new, the startup mapping lacks it —
-	// the mapped project's claim is not refused for that key, w3new's is
-	// refused as unmapped.
-	pre := w113NewWI(t, inst, "e2e", "w3 o4b pre-reload", envelopeMicro())
-	d.pfWant(inst, -1, "submit", pre)
-	capPre := w113Capsule(t, inst, ws, pre)
-	w113WaitCapsule(t, capPre, 90*time.Second)
-	w113WaitCompleted(t, capPre, 120*time.Second)
-	preNew := w113NewWI(t, inst, "w3new", "w3 o4b pre-reload unmapped", envelopeMicro())
+	claim := func(project, goal string) {
+		t.Helper()
+		wi := w113SessionWI(t, inst, project, goal, envelopeMicro())
+		d.pfWant(inst, -1, "submit", wi)
+		dir := w113RunDir(d, wi)
+		waitUntil(t, 90*time.Second, "run never opened for "+wi, func() bool {
+			return boundaryStatus(t, dir) != ""
+		})
+		w113WaitRunDone(t, dir, 120*time.Second)
+	}
+	claim("e2e", "w3 o4b pre-reload")
+	preNew := w113SessionWI(t, inst, "w3new", "w3 o4b pre-reload unmapped", envelopeMicro())
 	preOut, preCode := w3PF(t, inst, w113Env{config: cfg, socket: d.sock}, "", "submit", preNew)
 	if preCode == 0 {
 		t.Fatalf("a claim of a project the mapping lacks was accepted: %q", preOut)
@@ -722,17 +727,8 @@ func TestConfigReloadMappingAdditionWithoutRestart(t *testing.T) {
 		t.Fatalf("config set mapping: exit %d (%q)", code, out)
 	}
 
-	wiA := w113NewWI(t, inst, "e2e", "w3 o4b e2e claim", envelopeMicro())
-	d.pfWant(inst, -1, "submit", wiA)
-	capA := w113Capsule(t, inst, ws, wiA)
-	w113WaitCapsule(t, capA, 90*time.Second)
-	w113WaitCompleted(t, capA, 120*time.Second)
-
-	wiB := w113NewWI(t, inst, "w3new", "w3 o4b added-project claim", envelopeMicro())
-	d.pfWant(inst, -1, "submit", wiB)
-	capB := w113Capsule(t, inst, ws, wiB)
-	w113WaitCapsule(t, capB, 90*time.Second)
-	w113WaitCompleted(t, capB, 120*time.Second)
+	claim("e2e", "w3 o4b e2e claim")
+	claim("w3new", "w3 o4b added-project claim")
 
 	if d.cmd.Process.Pid != pid {
 		t.Fatalf("the daemon restarted across the mapping reload (%d -> %d)", pid, d.cmd.Process.Pid)
@@ -749,13 +745,17 @@ func TestConfigReloadMappingAdditionWithoutRestart(t *testing.T) {
 func TestConfigReloadRemovalInFlightRefused(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
-	d, cfg := w3NewDaemon(t, inst, []w113WS{{key: ws, projects: []string{"e2e"}}})
-	d.start()
+	d := w3ReloadDaemon(t, inst, ws)
+	cfg := d.config
 
 	hold := t.TempDir()
-	wi := w113NewWI(t, inst, "e2e", "w3 r12 held job", []map[string]any{holdAction("fix", hold)})
+	wi := w113SessionWI(t, inst, "e2e", "w3 r12 held job", []map[string]any{holdAction("fix", hold)})
 	d.pfWant(inst, -1, "submit", wi)
 	waitHeld(t, hold, 90*time.Second)
+	defer releaseHold(t, hold)
+	if status := boundaryStatus(t, w113RunDir(d, wi)); status != "active" {
+		t.Fatalf("held run %s: got %q, want active", wi, status)
+	}
 
 	// A pure addition is always accepted.
 	if out, code := w3PF(t, inst, w113Env{config: cfg, socket: d.sock}, "",
