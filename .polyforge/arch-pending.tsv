@@ -738,7 +738,6 @@ deep	packages/session/test/task/dispatch.test.ts	packages/pf-engine/src/driver/l
 deep	packages/session/test/task/xval.test.ts	packages/pf-engine/test/frozengo.ts
 deep	packages/session/test/workflow-author.test.ts	packages/contract/src/wire/client/contract.ts
 deep	packages/session/test/workflow-author.test.ts	packages/settings/src/config.ts
-deep	packages/settings/src/claude-subagent-settings.ts	packages/session/src/adapters/claude-subagents.ts
 deep	packages/settings/src/config/compose.ts	packages/execution/src/capsule/overrides.ts
 deep	packages/settings/src/config/compose.ts	packages/pf-core/src/gostd/text.ts
 deep	packages/settings/src/config/compose.ts	packages/pf-core/src/workflow/index.ts
@@ -772,18 +771,10 @@ deep	packages/settings/src/config/tables.ts	packages/workitem/src/config/candida
 deep	packages/settings/src/config/tables.ts	packages/workspace/src/config/mapping.ts
 deep	packages/settings/src/harness-env.ts	packages/session/src/adapters/claude-auth-env.ts
 deep	packages/settings/src/harness-env.ts	packages/session/src/runtime/spawn/index.ts
-deep	packages/settings/src/model-connections.ts	packages/host/src/tool-install.ts
-deep	packages/settings/src/model-connections.ts	packages/session/src/harnesses.ts
-deep	packages/settings/src/session-defaults.ts	packages/session/src/access/index.ts
-deep	packages/settings/src/session-defaults.ts	packages/session/src/adapters/types.ts
-deep	packages/settings/src/session-defaults.ts	packages/session/src/permissions.ts
 deep	packages/settings/src/settings-service.ts	packages/execution/src/engine-state.ts
 deep	packages/settings/src/settings-service.ts	packages/hub/src/cells.ts
 deep	packages/settings/src/settings-service.ts	packages/hub/src/host-aihub.ts
 deep	packages/settings/src/settings-service.ts	packages/session/src/adapters/pi-options.ts
-deep	packages/settings/src/subagent-settings.ts	packages/hub/src/cells.ts
-deep	packages/settings/src/subagent-settings.ts	packages/session/src/pi-extensions/subagents/settings.ts
-deep	packages/settings/src/subagent-settings.ts	packages/session/src/subagent-types.ts
 deep	packages/settings/test/config-compose-xval.test.ts	packages/contract/scripts/gen-contract.ts
 deep	packages/settings/test/config-compose-xval.test.ts	packages/execution/src/capsule/overrides.ts
 deep	packages/settings/test/config-compose-xval.test.ts	packages/pf-core/src/workflow/index.ts
@@ -1163,7 +1154,6 @@ edge	session	packages/session/test/workflow-author.test.ts	apps	apps/station/src
 edge	session	packages/session/test/workflow-author.test.ts	apps	apps/station/src/workflows.ts
 edge	session	packages/session/test/workflow-author.test.ts	apps	apps/station/test/data-routes.ts
 edge	session	packages/session/test/workflow-author.test.ts	apps	apps/station/test/station-fake.ts
-edge	settings	packages/settings/src/claude-subagent-settings.ts	session	packages/session/src/adapters/claude-subagents.ts
 edge	settings	packages/settings/src/config/compose.ts	execution	packages/execution/src/capsule/overrides.ts
 edge	settings	packages/settings/src/config/compose.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	settings	packages/settings/src/config/compose.ts	workflow	packages/pf-core/src/workflow/index.ts
@@ -1198,13 +1188,6 @@ edge	settings	packages/settings/src/config/tables.ts	workspace	packages/workspac
 edge	settings	packages/settings/src/harness-env.ts	apps	apps/station/src/http.ts
 edge	settings	packages/settings/src/harness-env.ts	session	packages/session/src/adapters/claude-auth-env.ts
 edge	settings	packages/settings/src/harness-env.ts	session	packages/session/src/runtime/spawn/index.ts
-edge	settings	packages/settings/src/model-connections.ts	apps	apps/station/src/http.ts
-edge	settings	packages/settings/src/model-connections.ts	host	packages/host/src/tool-install.ts
-edge	settings	packages/settings/src/model-connections.ts	session	packages/session/src/harnesses.ts
-edge	settings	packages/settings/src/session-defaults.ts	apps	apps/station/src/http.ts
-edge	settings	packages/settings/src/session-defaults.ts	session	packages/session/src/access/index.ts
-edge	settings	packages/settings/src/session-defaults.ts	session	packages/session/src/adapters/types.ts
-edge	settings	packages/settings/src/session-defaults.ts	session	packages/session/src/permissions.ts
 edge	settings	packages/settings/src/settings-service.ts	apps	apps/pf/src/kernel/index.ts
 edge	settings	packages/settings/src/settings-service.ts	apps	apps/pf/src/verbs/config/index.ts
 edge	settings	packages/settings/src/settings-service.ts	apps	apps/pf/src/verbs/workflows/index.ts
@@ -1213,10 +1196,6 @@ edge	settings	packages/settings/src/settings-service.ts	execution	packages/execu
 edge	settings	packages/settings/src/settings-service.ts	hub	packages/hub/src/cells.ts
 edge	settings	packages/settings/src/settings-service.ts	hub	packages/hub/src/host-aihub.ts
 edge	settings	packages/settings/src/settings-service.ts	session	packages/session/src/adapters/pi-options.ts
-edge	settings	packages/settings/src/subagent-settings.ts	apps	apps/station/src/http.ts
-edge	settings	packages/settings/src/subagent-settings.ts	hub	packages/hub/src/cells.ts
-edge	settings	packages/settings/src/subagent-settings.ts	session	packages/session/src/pi-extensions/subagents/settings.ts
-edge	settings	packages/settings/src/subagent-settings.ts	session	packages/session/src/subagent-types.ts
 edge	settings	packages/settings/test/config-compose-xval.test.ts	execution	packages/execution/src/capsule/overrides.ts
 edge	settings	packages/settings/test/config-compose-xval.test.ts	workflow	packages/pf-core/src/workflow/index.ts
 edge	settings	packages/settings/test/config-compose-xval.test.ts	workspace	packages/workspace/src/config/wsyaml.ts
@@ -1226,7 +1205,6 @@ edge	settings	packages/settings/test/config-compose.test.ts	workspace	packages/w
 edge	settings	packages/settings/test/config-load.test.ts	gostd	packages/pf-core/src/gostd/duration.ts
 edge	settings	packages/settings/test/config-xval.test.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	settings	packages/settings/test/config-xval.test.ts	workspace	packages/workspace/src/config/wsyaml.ts
-edge	settings	packages/settings/test/harness-env.test.ts	apps	apps/station/src/http.ts
 edge	workflow	internal/common/workflow/analysis.go	apps	internal/common/api/
 edge	workflow	internal/common/workflow/load.go	apps	internal/common/harness/
 edge	workflow	internal/common/workflow/schema.go	apps	internal/common/harness/

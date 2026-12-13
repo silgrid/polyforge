@@ -1,11 +1,11 @@
-// carries: packages/settings/src/claude-subagent-settings.ts, packages/session/src/adapters/claude-subagents.ts, packages/session/src/adapters/claude.ts, packages/settings/src/subagent-settings.ts
+// carries: packages/settings/src/claude-subagent-settings.ts, packages/session/src/adapters/claude-subagents.ts, packages/session/src/adapters/claude.ts, packages/settings/src/subagent-model.ts, apps/station/src/settings/subagent-settings.ts
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import type { Catalog } from '@polyforge/contract';
-import { createSubagentSettings } from '@polyforge/settings/service';
+import { createSubagentSettings } from '../../src/settings/subagent-settings.ts';
 import { settingsStation } from './settings-station.ts';
 
 const noop = () => {};
