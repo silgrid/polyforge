@@ -28,7 +28,7 @@ func TestHangRecovery(t *testing.T) {
 	})
 	waitRecoveryExit(t, capDir)
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
-	checkRecoveryRounds(t, capDir, "fix", "exit")
+	checkRecoveryRounds(t, capDir, "fix", "exit_other")
 	waitUntil(t, 15*time.Second, "step processes survived the episode", func() bool {
 		return len(orphanPIDs(wi)) == 0
 	})

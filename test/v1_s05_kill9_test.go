@@ -32,7 +32,7 @@ func TestAgentKill9(t *testing.T) {
 			sessBefore.Fingerprint, sessAfter.Fingerprint)
 	}
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
-	checkRecoveryRounds(t, dir, "fix", "exit")
+	checkRecoveryRounds(t, dir, "fix", "exit_other")
 	if !inst.bareHasPath(t, wi, "ledger.jsonl") {
 		t.Fatal("sealed chain misses the dispatch ledger")
 	}

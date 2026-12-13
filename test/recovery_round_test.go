@@ -75,7 +75,7 @@ func waitRecoveryExit(t *testing.T, dir string) {
 	waitUntil(t, 60*time.Second, "fix never exited without handoff", func() bool {
 		for _, c := range recoveryRows(t, dir, "ledger.jsonl") {
 			if c.Kind == "step.ended" {
-				if c.Cause != "exit" {
+				if c.Cause != "exit_other" {
 					t.Fatalf("exit cause: %q", c.Cause)
 				}
 				return true
