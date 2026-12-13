@@ -173,6 +173,12 @@ export function projectDrivers(c: HubEngine, station: StationServices, guard: Gu
           harness: session?.harness, model: model?.provider ? `${model.provider}/${model.id}` : model?.id };
       } };
   }
+  async function ensure(project: string, cwd: string, config: Partial<ProjectSettings>) {
+    if (closed || rows.has(project)) return;
+    const row = create(project, cwd, config);
+    rows.set(project, row);
+    await row.start();
+  }
   async function reconcile() {
     if (closed) return;
     const wanted = new Set(c.executionDisabled() ? [] : c.plan().projects());
@@ -180,15 +186,18 @@ export function projectDrivers(c: HubEngine, station: StationServices, guard: Gu
       if (closed) break;
       const cwd = wanted.has(project) ? c.plan().workspaceFor(project) : '';
       const enabled = cwd && !station.disabled(cwd);
-      const config = enabled ? settings(project) : {};
       const old = rows.get(project);
+      let config: Partial<ProjectSettings>;
+      try { config = enabled ? settings(project) : {}; }
+      catch (error) {
+        if (!(error instanceof PfError && error.code === 'DAEMON-414')) throw error;
+        log(`${hub}/${project}: ${errorText(error)}`);
+        // A broken edit must not stop the butler serving already frozen runs.
+        continue;
+      }
       if (enabled && old?.key === JSON.stringify([cwd, config])) { await old.refresh(); continue; }
       await old?.stop(); rows.delete(project);
-      if (closed) break;
-      if (!enabled) continue;
-      const row = create(project, cwd, config);
-      rows.set(project, row);
-      await row.start();
+      if (enabled) await ensure(project, cwd, config);
     }
   }
   async function stop() {
@@ -198,5 +207,5 @@ export function projectDrivers(c: HubEngine, station: StationServices, guard: Gu
     await Promise.all(stopping);
   }
   const autoStart = () => [...rows.values()].some(row => row.autoStart);
-  return { rows, reconcile, stop, autoStart };
+  return { rows, reconcile, ensure, stop, autoStart };
 }
