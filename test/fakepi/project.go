@@ -1,0 +1,388 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+)
+
+type projectWake struct{ Kind, WI string }
+type projectRun struct {
+	Step, Status, Awaiting string
+	Round                  int
+	Handoff                struct {
+		Step, Status, Body, Session string
+		Header                      map[string]string
+		Round                       int
+	}
+	Settings struct {
+		Models []string
+		Step   map[string]struct {
+			Models []string
+			Skip   bool
+		}
+	}
+}
+
+// Admission may wait for a slot held by a ticket whose handoff wakes this same session.
+var ticketTurns sync.Map
+
+func (d *driveEnv) projectPrompt(message string) {
+	emitUserMessage(message)
+	var batch struct {
+		Project string
+		Events  []projectWake
+	}
+	for _, line := range strings.Split(message, "\n") {
+		if strings.HasPrefix(line, "{") && json.Unmarshal([]byte(line), &batch) == nil && batch.Events != nil {
+			break
+		}
+	}
+	if batch.Project != os.Getenv("PF_PROJECT") || batch.Events == nil {
+		emitAssistantTurn(d, "", "missing project wake")
+		return
+	}
+	for _, event := range batch.Events {
+		switch event.Kind {
+		case "wi.ready", "wi.submitted", "step.handed_off", "step.ended", "step.overtime", "run.recovered", "run.resumed":
+		default:
+			continue
+		}
+		// Wake prompts include the pinned lane path, even for a ticket not yet opened.
+		prefix := "# " + event.WI + " — "
+		var dir string
+		for _, line := range strings.Split(message, "\n") {
+			if path, ok := strings.CutPrefix(line, prefix); ok {
+				dir = filepath.Dir(filepath.Dir(strings.TrimPrefix(path, "开跑后读 ")))
+				break
+			}
+		}
+		if dir == "" {
+			emitAssistantTurn(d, "", "missing lane path")
+			return
+		}
+		lock, _ := ticketTurns.LoadOrStore(event.WI, &sync.Mutex{})
+		go func() {
+			m := lock.(*sync.Mutex)
+			m.Lock()
+			defer m.Unlock()
+			if err := event.play(dir); err != nil {
+				d.journal("project_error", map[string]any{"wi": event.WI, "event": event.Kind, "detail": err.Error()})
+			}
+		}()
+	}
+	emitAssistantTurn(d, "Project wake received.", "")
+}
+
+func (e projectWake) call(verb string, args ...string) ([]byte, error) {
+	cmd := exec.Command(harnessPf(), append([]string{"run", verb, e.WI}, args...)...)
+	out, err := cmd.Output()
+	if err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			return nil, fmt.Errorf("run %s: %w: %s", verb, err, ee.Stderr)
+		}
+		return nil, err
+	}
+	return out, nil
+}
+
+func (r projectRun) nextStep(steps []string, start int) string {
+	for _, name := range steps[start:] {
+		if !r.Settings.Step[name].Skip {
+			return name
+		}
+	}
+	return ""
+}
+
+func (r projectRun) reworkTarget(steps []string, current int) string {
+	target := r.Handoff.Header["back"]
+	if target == "" && current > 0 {
+		target = steps[current-1]
+	}
+	if !slices.Contains(steps[:current], target) || r.Settings.Step[target].Skip {
+		return ""
+	}
+	return target
+}
+
+func (e projectWake) play(dir string) error {
+	script, path := loadPlan(e.WI)
+	if script == nil {
+		return fmt.Errorf("no project plan at %s", path)
+	}
+	steps := script.ProjectSteps
+	if len(steps) == 0 {
+		steps = []string{"fix", "review"}
+	}
+	var newClaim bool
+	if e.Kind == "wi.submitted" || e.Kind == "wi.ready" {
+		_, err := os.Stat(filepath.Join(dir, "ledger.jsonl"))
+		newClaim = os.IsNotExist(err)
+		if _, err := e.call("start"); err != nil {
+			return err
+		}
+	}
+	raw, err := e.call("show")
+	if err != nil {
+		return err
+	}
+	var r projectRun
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return err
+	}
+	if r.Status != "active" || r.Awaiting != "butler" {
+		return nil
+	}
+	step := func(name string, flags ...string) error {
+		_, err := e.call("step", append([]string{name}, flags...)...)
+		return err
+	}
+	decide := func(why string, args ...string) error {
+		_, err := e.call("decide", append(args, "--expect", fmt.Sprintf("%s@%d", r.Step, r.Round), "--why", why)...)
+		return err
+	}
+	if r.Step == "" {
+		first := r.nextStep(steps, 0)
+		if first == "" {
+			return fmt.Errorf("no enabled step for %s", e.WI)
+		}
+		return step(first)
+	}
+	if r.Handoff.Round == r.Round && r.Handoff.Step == r.Step {
+		i := slices.Index(steps, r.Step)
+		if i < 0 {
+			return fmt.Errorf("unexpected handoff step %q", r.Step)
+		}
+		if r.Handoff.Status == "fail" {
+			target := r.reworkTarget(steps, i)
+			if target != "" {
+				if err := decide(r.Step+": "+r.Handoff.Body, "--rework", target); err != nil {
+					return err
+				}
+				// The guard may have exhausted its rework budget instead of advancing.
+				data, err := e.call("show")
+				if err != nil {
+					return err
+				}
+				var after projectRun
+				if err := json.Unmarshal(data, &after); err != nil {
+					return err
+				}
+				if after.Status == "needs_owner" {
+					return nil
+				}
+				if after.Status != "active" || after.Awaiting != "butler" || after.Step != target {
+					return fmt.Errorf("unexpected rework state for %s", e.WI)
+				}
+				return step(target)
+			}
+		}
+		if r.Handoff.Status != "done" {
+			return decide(r.Handoff.Body, "--park")
+		}
+		if next := r.nextStep(steps, i+1); next != "" {
+			if err := decide(r.Step+" handed off", "--next", next); err != nil {
+				return err
+			}
+			return step(next)
+		}
+		if r.Step == "wrap" {
+			if _, err := e.call("wrap"); err != nil {
+				return err
+			}
+		}
+		return decide(r.Step+" handed off", "--done")
+	}
+	// Only production observations can distinguish a crash from a model failure.
+	history, err := readDispatches(dir, r.Step)
+	if err != nil {
+		return err
+	}
+	if history.cause == "" {
+		return step(r.Step)
+	}
+	// A claim can bring another station's ledger, not its live session store.
+	// Use the accepted handoff and interrupted dispatch as references only.
+	if newClaim && history.cause == "station_restart" {
+		h := r.Handoff
+		if h.Session == "" || h.Session != history.handedOff || h.Status != "done" || h.Round >= r.Round || h.Body == "" || history.session == "" {
+			return fmt.Errorf("missing confirmed handoff or interrupted session for %s", e.WI)
+		}
+		note := fmt.Sprintf("Previous attempt (read-only reference): %s\nHandoff %s@%d (%s): %s", history.session, h.Step, h.Round, h.Session, h.Body)
+		return step(r.Step, "--note", note)
+	}
+	flags, park := history.retry(r)
+	if park != "" {
+		return decide(park, "--park")
+	}
+	return step(r.Step, flags...)
+}
+
+type dispatchHistory struct {
+	cause, model, session, handedOff string
+	failures, exits, overtime        int
+}
+
+func readDispatches(dir, step string) (dispatchHistory, error) {
+	var h dispatchHistory
+	raw, err := os.ReadFile(filepath.Join(dir, "ledger.jsonl"))
+	if err != nil {
+		return h, err
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		var row struct {
+			Change struct{ Kind, Step, Session, Cause, Model string }
+		}
+		if err := json.Unmarshal([]byte(line), &row); err != nil {
+			return h, err
+		}
+		c := row.Change
+		switch c.Kind {
+		case "decision", "run.resumed":
+			h = dispatchHistory{handedOff: h.handedOff}
+		case "step.handed_off":
+			h = dispatchHistory{handedOff: c.Session}
+		case "step.started":
+			if c.Step == step {
+				h.model = c.Model
+				h.session = c.Session
+			}
+		case "step.ended", "step.overtime":
+			if c.Session == h.session {
+				if c.Kind == "step.overtime" {
+					c.Cause = c.Kind
+				}
+				if h.cause != c.Cause {
+					h.failures, h.exits, h.overtime = 0, 0, 0
+				}
+				h.cause = c.Cause
+				switch h.cause {
+				case "ended_without_result":
+					h.failures++
+				case "exit_other":
+					h.exits++
+				case "step.overtime":
+					h.overtime++
+				}
+			}
+		}
+	}
+	return h, nil
+}
+
+func (h dispatchHistory) retry(r projectRun) ([]string, string) {
+	switch h.cause {
+	case "exit_model_class", "model_hung":
+		candidates := r.Settings.Step[r.Step].Models
+		if candidates == nil {
+			candidates = r.Settings.Models
+		}
+		i := slices.Index(candidates, h.model)
+		if i < 0 || i+1 >= len(candidates) {
+			return nil, "model_wait: " + h.cause
+		}
+		return []string{"--model", candidates[i+1], "--note", "Previous attempt (read-only reference): " + h.session}, ""
+	case "ended_without_result":
+		if h.failures >= 3 {
+			return nil, "step " + r.Step + " ended without handoff 3 times: " + h.cause
+		}
+		return []string{"--resume", "--note", "The turn ended without `pf step handoff`. Please hand off."}, ""
+	case "step.overtime", "exit_other":
+		if h.overtime >= 2 || h.exits >= 2 {
+			return nil, r.Step + " twice: " + h.cause
+		}
+	}
+	return []string{"--resume"}, ""
+}
+
+func sessionResult(act planAction) (string, string) {
+	status, body := act.Outcome, act.ID+" completed."
+	if (status == "completed" || status == "") && str(act.Output, "verdict") == "fail" {
+		status = "gate_failed"
+	}
+	switch status {
+	case "completed", "":
+		status = "done"
+	case "incomplete", "ask":
+		status = "ask"
+		body = str(act.Blocker, "reason")
+		if body == "" {
+			body = act.Question
+		}
+	case "gate_failed", "fail":
+		status = "fail"
+		body = str(act.Output, "fail_reason")
+		if body == "" {
+			body = act.ID + " failed review"
+		}
+		if back := str(act.Output, "back"); back != "" {
+			body = "---\nback: " + back + "\n---\n" + body
+		}
+	}
+	if summary := str(act.Output, "summary"); status == "done" && summary != "" {
+		body = summary
+	}
+	return status, body
+}
+
+func (d *driveEnv) sessionHandoff(act planAction) int {
+	if act.OutputFile != "" {
+		act.Output = d.scriptedFile(act.OutputFile, "output")
+		if act.Output == nil {
+			return 1
+		}
+	}
+	status, body := sessionResult(act)
+	return d.pfStepIn("handoff", body, "handoff", "--status", status, "--body", "-")
+}
+
+func (d *driveEnv) stepPrompt(act planAction) {
+	if act.Silent {
+		d.journal("silent", map[string]any{"step": act.ID, "spawn_n": d.spawnN, "pid": os.Getpid()})
+		if act.Noise != "" {
+			d.startNoise(act.Noise, act.NoiseMS)
+		}
+		return
+	}
+	if act.ErrorTurn != "" || act.EndTurn {
+		d.emitScriptedTurn(act)
+		return
+	}
+	d.runCommands(act.Run)
+	if act.ToolMS > 0 || act.ToolHang {
+		d.emitToolRun(act.ToolName, act.ToolMS, act.ToolHang)
+	}
+	if act.Park {
+		d.journal("park", map[string]any{"step": act.ID, "pid": os.Getpid(), "spawn_n": d.spawnN})
+		emitOpenTurn()
+		return
+	}
+	if act.OpenTurn {
+		d.beginOpenTurn("open_turn")
+	}
+	if act.Noise != "" {
+		d.startNoise(act.Noise, act.NoiseMS)
+	}
+	if act.MS > 0 {
+		sleepMS(act.MS)
+	}
+	if act.Crash == "before" {
+		d.journal("crash_before", map[string]any{"step": act.ID, "spawn_n": d.spawnN})
+		if act.CrashStderr != "" {
+			fmt.Fprintln(os.Stderr, act.CrashStderr)
+		}
+		os.Exit(101)
+	}
+	if d.sessionHandoff(act) != 0 {
+		emitAssistantTurn(d, "", "handoff failed")
+	}
+	if act.Crash == "after" {
+		os.Exit(101)
+	}
+}

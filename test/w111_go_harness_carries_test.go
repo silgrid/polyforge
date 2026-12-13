@@ -1,4 +1,4 @@
-// carries: workflows/_shared/scripts/verify-scope
+// carries: packages/execution/src/tools/plan.ts, packages/execution/src/tools/scope.ts
 
 package test
 
@@ -13,7 +13,7 @@ package test
 // like the npm carries layer. A repository without a declared go_harness
 // consumes none of it (test/ is an ordinary package there).
 //
-// Run (targeted): GOWORK=off go test ./test/ -run '^TestW111GoHarnessCarries$' -count=1 -v
+// Run (targeted): GOWORK=off go test ./test/ -run '^TestGoHarnessCarries$' -count=1 -v
 
 import (
 	"strings"
@@ -48,13 +48,13 @@ func w111HarnessCarried(t *testing.T, light bool) {
 	dir, base := w25e2eFixture(t, w111HarnessFiles())
 	w25e2eWrite(t, dir, "lib/lib.go", "package lib\n\nfunc Value() int { return 2 }\n")
 	w25e2eCommit(t, dir, "change lib")
-	args := []string{"--base", base}
+	tier := ""
 	if light {
-		args = append([]string{"--light"}, args...)
+		tier = "light"
 	}
-	r := w403Run(t, dir, args...)
-	if r.Mode != "scoped" {
-		t.Fatalf("a carried lib change must stay scoped (light=%v), got %q (diagnostics %v)", light, r.Mode, r.Diagnostics)
+	r := projectPlan(t, dir, base, tier)
+	if r.full() {
+		t.Fatalf("a carried lib change must stay scoped (light=%v), got %q (diagnostics %v)", light, r.phase(""), r.Diagnostics)
 	}
 	want := "E2E_RUN='^(TestCarriedAcceptance)$' sh test/harness.sh"
 	got := r.phase("scoped")
@@ -68,20 +68,20 @@ func w111HarnessCarried(t *testing.T, light bool) {
 	}
 }
 
-// TestW111GoHarnessCarries: the declared harness directory's carries
+// TestGoHarnessCarries: the declared harness directory's carries
 // declarations are consumed — on the light tier and on the default scoped
 // tier alike — and a documentation path matching a glob selects its
 // harness test the same way the npm carries layer would. The deep path pins
 // the glob's `*` crossing `/`: a path.Match reading (where `*` stops at a
 // separator) would leave docs/sub/page.md uncovered by docs/* and this red.
-func TestW111GoHarnessCarries(t *testing.T) {
+func TestGoHarnessCarries(t *testing.T) {
 	w111HarnessCarried(t, false)
 	w111HarnessCarried(t, true)
 
 	dir, base := w25e2eFixture(t, w111HarnessFiles())
 	w25e2eWrite(t, dir, "docs/sub/page.md", "# deep page\n")
 	w25e2eCommit(t, dir, "add a deep doc path")
-	r := w403Run(t, dir, "--light", "--base", base)
+	r := projectPlan(t, dir, base, "light")
 	if got := r.phase("scoped"); len(got) != 1 || got[0] != "E2E_RUN='^(TestCarriedOther)$' sh test/harness.sh" {
 		t.Fatalf("a changed path below a directory a harness test's carries glob names (docs/* covering docs/sub/page.md, `*` crossing `/`) must select it:\n got %v", got)
 	}
@@ -89,29 +89,29 @@ func TestW111GoHarnessCarries(t *testing.T) {
 	dir, base = w25e2eFixture(t, w111HarnessFiles())
 	w25e2eWrite(t, dir, "docs/guide.md", "# guide 2\n")
 	w25e2eCommit(t, dir, "change docs")
-	r = w403Run(t, dir, "--light", "--base", base)
+	r = projectPlan(t, dir, base, "light")
 	if got := r.phase("scoped"); len(got) != 1 || got[0] != "E2E_RUN='^(TestCarriedOther)$' sh test/harness.sh" {
 		t.Fatalf("a changed path matching a harness test's carries glob must select it (the npm carries layer's semantics):\n got %v", got)
 	}
 }
 
-// TestW111GoHarnessCarriesNeedAMatch: a changed path no glob covers selects
+// TestGoHarnessCarriesNeedAMatch: a changed path no glob covers selects
 // no harness test.
-func TestW111GoHarnessCarriesNeedAMatch(t *testing.T) {
+func TestGoHarnessCarriesNeedAMatch(t *testing.T) {
 	dir, base := w25e2eFixture(t, w111HarnessFiles())
 	w25e2eWrite(t, dir, "other/thing.txt", "y\n")
 	w25e2eCommit(t, dir, "change other")
-	r := w403Run(t, dir, "--light", "--base", base)
+	r := projectPlan(t, dir, base, "light")
 	if got := r.phase("scoped"); len(got) != 0 {
 		t.Fatalf("a path covered by no carries declaration and named by no test source must select nothing:\n%v", got)
 	}
 }
 
-// TestW111GoHarnessCarriesMalformedFailsClosed: a harness test file whose
+// TestGoHarnessCarriesMalformedFailsClosed: a harness test file whose
 // opening block carries a malformed declaration (an empty value, a carries
 // word without its colon) makes the declarations untrustworthy: the report
 // falls back to the full tier, diagnosed — the npm carries layer's rule.
-func TestW111GoHarnessCarriesMalformedFailsClosed(t *testing.T) {
+func TestGoHarnessCarriesMalformedFailsClosed(t *testing.T) {
 	for name, head := range map[string]string{
 		"empty value":        "// carries:\n",
 		"word without colon": "// carries lib/*\n",
@@ -120,9 +120,9 @@ func TestW111GoHarnessCarriesMalformedFailsClosed(t *testing.T) {
 			dir, base := w25e2eFixture(t, w111HarnessFiles())
 			w25e2eWrite(t, dir, "test/bad_test.go", head+"package e2e\n\nimport \"testing\"\n\nfunc TestBadCarries(t *testing.T) {}\n")
 			w25e2eCommit(t, dir, "add bad harness test")
-			r := w403Run(t, dir, "--light", "--base", base)
-			if r.Mode != "full" {
-				t.Fatalf("a malformed carries declaration in the harness directory must fail closed, got %q (diagnostics %v)", r.Mode, r.Diagnostics)
+			r := projectPlan(t, dir, base, "light")
+			if !r.full() {
+				t.Fatalf("a malformed carries declaration in the harness directory must fail closed, got %q (diagnostics %v)", r.phase(""), r.Diagnostics)
 			}
 			if !r.diag("carries", "test/bad_test.go", "malformed") {
 				t.Fatalf("the diagnostic must name the malformed harness test: %v", r.Diagnostics)
@@ -131,10 +131,10 @@ func TestW111GoHarnessCarriesMalformedFailsClosed(t *testing.T) {
 	}
 }
 
-// TestW111GoHarnessCarriesNeedAHarness: without a declared go_harness the
+// TestGoHarnessCarriesNeedAHarness: without a declared go_harness the
 // test directory is an ordinary package and carries declarations there are
 // consumed by nobody.
-func TestW111GoHarnessCarriesNeedAHarness(t *testing.T) {
+func TestGoHarnessCarriesNeedAHarness(t *testing.T) {
 	files := w111HarnessFiles()
 	delete(files, ".polyforge/verify-scope.conf")
 	delete(files, "test/harness.sh")
@@ -144,9 +144,9 @@ func TestW111GoHarnessCarriesNeedAHarness(t *testing.T) {
 	dir, base := w25e2eFixture(t, files)
 	w25e2eWrite(t, dir, "lib/lib.go", "package lib\n\nfunc Value() int { return 2 }\n")
 	w25e2eCommit(t, dir, "change lib")
-	r := w403Run(t, dir, "--light", "--base", base)
-	if r.Mode != "scoped" {
-		t.Fatalf("a repo without a declared harness must stay scoped, got %q (diagnostics %v)", r.Mode, r.Diagnostics)
+	r := projectPlan(t, dir, base, "light")
+	if r.full() {
+		t.Fatalf("a repo without a declared harness must stay scoped, got %q (diagnostics %v)", r.phase(""), r.Diagnostics)
 	}
 	joined := strings.Join(r.phase("scoped"), "\n")
 	if strings.Contains(joined, "E2E_RUN") || strings.Contains(joined, "TestCarriedAcceptance") {

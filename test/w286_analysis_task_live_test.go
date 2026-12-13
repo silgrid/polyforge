@@ -132,7 +132,7 @@ func w286TaskJournal(planDir string) string {
 	return string(raw)
 }
 
-func TestW286FileCreateRunsALiveAnalysisTask(t *testing.T) {
+func TestFileCreateRunsALiveAnalysisTask(t *testing.T) {
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	// the task lane's candidates: steps.e2e.task.models in the workspace yaml

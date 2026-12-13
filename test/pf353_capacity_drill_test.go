@@ -1,4 +1,4 @@
-// carries: packages/execution/src/resources/verifyqueue.ts, packages/settings/src/config/daemon.ts
+// carries: packages/execution/src/tools/commands.ts, packages/settings/src/config/daemon.ts
 
 package test
 
@@ -32,8 +32,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/silgrid/polyforge/internal/common/workflow"
 )
 
 const pf353Lane = "capdrill"
@@ -97,12 +95,11 @@ func pf353ReadLoad() (pf353Sample, error) {
 
 func pf353WriteLane(t *testing.T, workspace string) {
 	t.Helper()
-	dir := filepath.Join(workflow.UserLanesRoot(workspace), pf353Lane)
+	dir := filepath.Join(workspace, ".polyforge", "workflows", pf353Lane)
 	files := map[string]string{
-		"workflow.yaml": "contract: 1\nname: " + pf353Lane + "\ndescription: The capacity drill - the agent's own time, then a heavy run under the heavy-run admission.\n" +
-			"steps:\n  - id: work\n  - id: heavy\n    resources: { admission: heavy }\n",
-		"steps/work.md":  "---\nname: work\ndescription: The agent's own time.\n---\n\n# work\n\n{{principles}}\n\nWork on the ticket and hand off done.\n",
-		"steps/heavy.md": "---\nname: heavy\ndescription: A heavy run.\n---\n\n# heavy\n\n{{principles}}\n\nRun the heavy command and hand off done.\n",
+		"LANE.md":        "---\nformat: 1\nlane: " + pf353Lane + "\nsummary: Capacity drill\nsteps:\n  - {id: work, run: session, brief: steps/work.md}\n  - {id: heavy, run: session, brief: steps/heavy.md}\n---\nRun work, then heavy.\n",
+		"steps/work.md":  "Work on the ticket and hand off done.\n",
+		"steps/heavy.md": "Run the command with pf step run --heavy and hand off done.\n",
 	}
 	for rel, body := range files {
 		p := filepath.Join(dir, filepath.FromSlash(rel))
@@ -178,7 +175,7 @@ func pf353Gate(config string) float64 {
 	return math.Max(float64(pf353CPUs()-4), 1)
 }
 
-func TestPF353CapacityDrill(t *testing.T) {
+func TestCapacityDrill(t *testing.T) {
 	if os.Getenv("PF_CAPACITY_DRILL") != "1" {
 		t.Skip("the capacity drill loads the whole host: set PF_CAPACITY_DRILL=1 (docs: test/pf353_capacity_drill_test.go)")
 	}

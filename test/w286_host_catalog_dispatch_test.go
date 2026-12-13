@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-func TestW286HostCatalogGovernsDispatchAndReloadsLive(t *testing.T) {
+func TestHostCatalogGovernsDispatchAndReloadsLive(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	rig := w33RigAt(t, inst, ws)

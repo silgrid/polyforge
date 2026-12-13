@@ -189,7 +189,9 @@ type planAction struct {
 
 // plan is the whole scripted behavior of one derivation.
 type plan struct {
-	Actions []planAction `json:"actions"`
+	SessionTurn  bool         `json:"session_turn,omitempty"`
+	ProjectSteps []string     `json:"project_steps,omitempty"`
+	Actions      []planAction `json:"actions"`
 	// ResumeActions, when set, replace Actions for a RESUME derivation
 	// (the recovery engine re-derives with --session): a scenario scripts
 	// the crash and the continuation in one file, deterministically —
@@ -316,10 +318,10 @@ type driveEnv struct {
 // bounded wait — never a silent no-op).
 func newDriveEnv() *driveEnv {
 	wi := os.Getenv("PF_WI_ID")
-	entry, ok := spawnJournalSelf(wi)
+	entry, ok := sessionDispatch(wi)
 	spawnN := entry.SpawnN
 	if !ok || spawnN <= 0 {
-		fmt.Fprintln(os.Stderr, "fakepi: PF_WI_ID unset or the spawn journal carries no derivation for this process; parking")
+		fmt.Fprintln(os.Stderr, "fakepi: missing session dispatch identity; parking")
 		return nil
 	}
 	pl, path := loadPlan(wi)
@@ -334,6 +336,11 @@ func newDriveEnv() *driveEnv {
 		sessionArg: transcriptPathOf(entry),
 		resumed:    hasSessionArg(),
 		transcript: transcriptPathOf(entry),
+	}
+	// Pi reopens its native file by session id, without a resume switch.
+	if !d.resumed && claudeArg("--session-dir") != "" {
+		info, err := os.Stat(d.transcript)
+		d.resumed = err == nil && info.Mode().IsRegular() && info.Size() > 0
 	}
 	if pl.byStep() {
 		n := stepDispatchN(wi, entry)
@@ -934,7 +941,7 @@ func (d *driveEnv) writeEnvelope(act planAction) {
 	d.writeFastCheckProof(stepID)
 	args := []string{"handoff"}
 	reason := ""
-	if outcome == "completed" && str(output, "verdict") == "fail" && d.gate(stepID) {
+	if outcome == "completed" && str(output, "verdict") == "fail" {
 		outcome = "gate_failed"
 	}
 	switch outcome {
@@ -958,10 +965,7 @@ func (d *driveEnv) writeEnvelope(act planAction) {
 			reason = "scripted gate failure (fakepi)"
 		}
 	case "incomplete":
-		args = append(args, "--status", "blocked")
-		if park := str(act.Blocker, "park"); park != "" {
-			args = append(args, "--park", park)
-		}
+		args = append(args, "--status", "ask")
 		reason = str(act.Blocker, "reason")
 		if rf := str(act.Blocker, "reason_file"); rf != "" {
 			if raw, err := os.ReadFile(filepath.Join(d.capsuleRoot(), rf)); err == nil {
@@ -988,12 +992,7 @@ func (d *driveEnv) writeEnvelope(act planAction) {
 	for _, p := range act.Accepts {
 		args = append(args, "--accepts", p)
 	}
-	if reason = oneLineText(reason); reason != "" {
-		args = append(args, "--reason", reason)
-	}
-	if !act.KeepRecord {
-		d.writeRecordProof(stepID, args)
-	}
+	reason = oneLineText(reason)
 	summary := str(output, "summary")
 	if summary == "" {
 		summary = "envelope action"
@@ -1016,13 +1015,13 @@ func (d *driveEnv) writeEnvelope(act planAction) {
 		"### 验证\n\nnone\n\n" +
 		"### 发现的问题和风险\n\nnone\n\n" +
 		"### 给下游与未决\n\nnone\n"
-	// the body rides stdin (`--body -`): the daemon may end this process
-	// the moment it records the hand-off, so a temp file's cleanup could
-	// never run
-	args = append(args, "--body", "-")
+	if reason != "" {
+		body = reason + "\n\n" + body
+	}
+	args = append(args, "--body", body)
 	// journaled before the call: the daemon may end this process as soon as it records the hand-off
 	d.journal("envelope", map[string]any{"step": stepID, "outcome": outcome, "args": args, "crash": act.Crash})
-	code := d.pfStepIn("handoff", body, args...)
+	code := d.pfStepIn("handoff", "", args...)
 	if code != 0 && act.AskOnRefusal != "" {
 		d.pfStep("ask_on_refusal", "ask", oneLineText(act.AskOnRefusal))
 	}

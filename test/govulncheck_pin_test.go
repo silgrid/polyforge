@@ -10,7 +10,7 @@ package test
 //   - every `govulncheck@v<x.y.z>` / `golang.org/x/vuln@v<x.y.z>` in a tracked
 //     file: the install command pf doctor's `audit tools` row prints
 //     (packages/host/src/verbs/doctor/host.ts), the gate's tool-missing hint
-//     (workflows/_shared/scripts/audit-deps), docs/install.md, the skill's
+//     (tools/audit-deps), docs/install.md, the skill's
 //     doctor page and the tests asserting them.
 //
 // The places in mustName carry the pin today and must keep carrying it, so
@@ -38,7 +38,7 @@ var (
 		"packages/host/src/verbs/doctor/host.ts",
 		"packages/host/test/verbs-doctor/host.test.ts",
 		"skills/polyforge/verbs/doctor.md",
-		"workflows/_shared/scripts/audit-deps",
+		"tools/audit-deps",
 	}
 )
 

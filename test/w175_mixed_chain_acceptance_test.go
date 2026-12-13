@@ -47,7 +47,7 @@ func w175StepDispatches(t *testing.T, capDir, step string) (harnesses, transcrip
 // claude → pi: the yaml chain [claude:claude-opus-5-5, pi:w175/pi-b];
 // the claude model is unknown (404), so the step switches to the pi
 // candidate in a fresh session with the claude transcript as reference.
-func TestW175MixedChainClaudeToPi(t *testing.T) {
+func TestMixedChainClaudeToPi(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w079Yaml(t, ws, "steps:\n  e2e:\n    fix: { models: [claude:claude-opus-5-5, pi:w175/pi-b] }\n")
@@ -98,7 +98,7 @@ func TestW175MixedChainClaudeToPi(t *testing.T) {
 // pi → claude, the chain given by `pf submit --models` (every step): the
 // pi candidate dies with a provider error, the claude candidate runs in
 // a fresh session with the pi transcript as reference.
-func TestW175MixedChainPiToClaude(t *testing.T) {
+func TestMixedChainPiToClaude(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	d, _, _ := w159HarnessRoot(t, inst, ws, "")

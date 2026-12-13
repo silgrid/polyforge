@@ -48,12 +48,12 @@ func w503AssertClaimHeld(t *testing.T, inst *v1Install, wi, face string) {
 	}
 }
 
-// TestW503SubmitClaimLineOnlyAfterTheClaim (AC2): an unblocked submit with a
+// TestSubmitClaimLineOnlyAfterTheClaim (AC2): an unblocked submit with a
 // free slot succeeds as before, and what it says about the claim is true
 // when it is printed — the --json answer reads state "claimed" with the
 // placement, the human face prints the placement line, and aihub already
 // holds the claim at the moment pf returns.
-func TestW503SubmitClaimLineOnlyAfterTheClaim(t *testing.T) {
+func TestSubmitClaimLineOnlyAfterTheClaim(t *testing.T) {
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	d.start()
@@ -125,12 +125,12 @@ func w503PfRun(t *testing.T, d *v1Daemon, args ...string) (string, string, int) 
 	return stdout.String(), stderr.String(), code
 }
 
-// TestW503SubmitRefusedByUnfinishedBlockerFailsOnTheSpot (AC1): a submit
+// TestSubmitRefusedByUnfinishedBlockerFailsOnTheSpot (AC1): a submit
 // whose claim aihub refuses — the work item has an unmerged `blocks`
 // blocker — fails on the spot: exit 1, the refusal code, the blocker's
 // slug and status and what to do, no acceptance or placement line, and
 // nothing left on the daemon's queue the moment pf returns.
-func TestW503SubmitRefusedByUnfinishedBlockerFailsOnTheSpot(t *testing.T) {
+func TestSubmitRefusedByUnfinishedBlockerFailsOnTheSpot(t *testing.T) {
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	d.start()
@@ -201,12 +201,12 @@ func TestW503SubmitRefusedByUnfinishedBlockerFailsOnTheSpot(t *testing.T) {
 	}
 }
 
-// TestW503SubmitQueuedWhenSlotsFullAndLaterRefusalRecorded (AC3): with
+// TestSubmitQueuedWhenSlotsFullAndLaterRefusalRecorded (AC3): with
 // every execution slot held, a submit says it is queued waiting for a
 // slot — never that a machine claimed it — and points at `pf watch`;
 // once a slot frees and aihub refuses the claim, the refusal is still the
 // work item's submit_rejected event.
-func TestW503SubmitQueuedWhenSlotsFullAndLaterRefusalRecorded(t *testing.T) {
+func TestSubmitQueuedWhenSlotsFullAndLaterRefusalRecorded(t *testing.T) {
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	d.extraArgs = append(d.extraArgs, "--max-concurrent-jobs", "1")
@@ -265,11 +265,11 @@ func TestW503SubmitQueuedWhenSlotsFullAndLaterRefusalRecorded(t *testing.T) {
 	}
 }
 
-// TestW503RefusalHeardOnTheSpotStillRecordsSubmitRejected (review r1#1): a
+// TestRefusalHeardOnTheSpotStillRecordsSubmitRejected (review r1#1): a
 // refusal the submitting caller heard on the spot is still the work item's
 // durable submit_rejected event — what `pf watch` shows and the owner's
 // decision feed surfaces — carrying aihub's CORE-409.
-func TestW503RefusalHeardOnTheSpotStillRecordsSubmitRejected(t *testing.T) {
+func TestRefusalHeardOnTheSpotStillRecordsSubmitRejected(t *testing.T) {
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	d.start()

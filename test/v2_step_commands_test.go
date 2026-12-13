@@ -56,7 +56,7 @@ func v2RunLink(t *testing.T, bin, name, dir string, env []string, args ...string
 	return out.String(), errb.String(), code
 }
 
-func TestV2StepCommandsDispatchByArgv0(t *testing.T) {
+func TestStepCommandsDispatchByArgv0(t *testing.T) {
 	bin := v2PfBinDir(t)
 	capsule := t.TempDir()
 	pins := filepath.Join(capsule, "pins.json")

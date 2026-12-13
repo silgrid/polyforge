@@ -3,15 +3,15 @@
 package test
 
 // w520_release_contract_check_test.go: the release's
-// workflow-contract check. ContractVersion moves only on an incompatible
+// workflow-contract check. LANE_FORMAT moves only on an incompatible
 // change, at most once per release; an incompatible change is registered in
-// internal/common/workflow/contract-pending.md when it merges. The release
+// packages/contract/lane-pending.md when it merges. The release
 // (.polyforge/release.sh, before anything is built, tagged or published)
 // compares the version at HEAD with the previous release's and counts the
 // list's entries: a registered change with the version not bumped refuses
 // with the way out; an empty list needs no bump; a bump releases only with
 // the list emptied, and only by one. A previous release whose tree carries
-// no contract (no contract.go, or one without a ContractVersion line) makes
+// no contract (no lane.ts, or one without a LANE_FORMAT line) makes
 // this the first release with one: it releases only at contract 1 with an
 // empty list.
 
@@ -52,7 +52,7 @@ func w520Register(w *relWorld) {
 // list: nothing ran, no tag cut.
 func w520Refused(t *testing.T, w *relWorld, out string, err error, wants ...string) {
 	t.Helper()
-	w520RefusedNaming(t, w, out, err, append(wants, "contract-pending.md")...)
+	w520RefusedNaming(t, w, out, err, append(wants, "lane-pending.md")...)
 }
 
 // w520RefusedNaming asserts a refusal before any work whose message carries
@@ -76,7 +76,7 @@ func w520RefusedNaming(t *testing.T, w *relWorld, out string, err error, wants .
 }
 
 // w520PrevWithout re-cuts the world's only release, v1.2.0, on a commit
-// whose tree carries prevContract at contract.go ("" removes the file: a
+// whose tree carries prevContract at lane.ts ("" removes the file: a
 // release from before the workflow contract existed), landed through a
 // merged PR; then a merged PR restores the contract at version head with
 // the given pending list, so HEAD is one PR past the release.
@@ -84,9 +84,9 @@ func w520PrevWithout(w *relWorld, prevContract string, head int, pending string)
 	w.t.Helper()
 	relGit(w.t, w.work, "checkout", "-q", "-b", "topic-old")
 	if prevContract == "" {
-		relGit(w.t, w.work, "rm", "-q", relContractGo)
+		relGit(w.t, w.work, "rm", "-q", relLaneFormat)
 	} else {
-		relWrite(w.t, filepath.Join(w.work, filepath.FromSlash(relContractGo)), prevContract, 0o644)
+		relWrite(w.t, filepath.Join(w.work, filepath.FromSlash(relLaneFormat)), prevContract, 0o644)
 	}
 	relGit(w.t, w.work, "add", "-A")
 	relGit(w.t, w.work, "commit", "-q", "-m", "the tree before the workflow contract")
@@ -98,7 +98,7 @@ func w520PrevWithout(w *relWorld, prevContract string, head int, pending string)
 	relGit(w.t, w.work, "tag", "-a", "-m", "v1.2.0", "v1.2.0")
 	relGit(w.t, w.work, "push", "-q", "origin", "v1.2.0")
 	w520Land(w, "topic-contract", "the workflow contract", map[string]string{
-		relContractGo:      relContractGoAt(head),
+		relLaneFormat:      relLaneFormatAt(head),
 		relContractPending: pending,
 	})
 }
@@ -120,13 +120,13 @@ func w520Released(t *testing.T, w *relWorld, out string, err error, want string)
 	}
 }
 
-func TestW520ReleaseContractCheck(t *testing.T) {
+func TestReleaseContractCheck(t *testing.T) {
 	t.Run("registered change without a bump refuses with the way out", func(t *testing.T) {
 		w := newRelWorld(t, []string{"v1.2.0"}, nil)
 		w520Register(w)
 		out, err := w.runPinned(nil)
 		w520Refused(t, w, out, err,
-			"1 incompatible", "ContractVersion", "still 1", "to 2", "docs/upgrade.md", "empt")
+			"1 incompatible", "LANE_FORMAT", "still 1", "to 2", "docs/upgrade.md", "empt")
 	})
 
 	t.Run("empty list needs no bump and releases", func(t *testing.T) {
@@ -140,7 +140,7 @@ func TestW520ReleaseContractCheck(t *testing.T) {
 		w := newRelWorld(t, []string{"v1.2.0"}, nil)
 		w520Register(w)
 		w520Land(w, "topic-bump", "bump the contract version, empty the list", map[string]string{
-			relContractGo:      relContractGoAt(2),
+			relLaneFormat:      relLaneFormatAt(2),
 			relContractPending: relContractPendingEmpty,
 		})
 		out, err := w.runPinned(nil)
@@ -151,37 +151,37 @@ func TestW520ReleaseContractCheck(t *testing.T) {
 		w := newRelWorld(t, []string{"v1.2.0"}, nil)
 		w520Register(w)
 		w520Land(w, "topic-bump", "bump the contract version only", map[string]string{
-			relContractGo: relContractGoAt(2),
+			relLaneFormat: relLaneFormatAt(2),
 		})
 		out, err := w.runPinned(nil)
-		w520Refused(t, w, out, err, "ContractVersion", "2", "still holds 1", "empty")
+		w520Refused(t, w, out, err, "LANE_FORMAT", "2", "still holds 1", "empty")
 	})
 
 	t.Run("a bump by two refuses", func(t *testing.T) {
 		w := newRelWorld(t, []string{"v1.2.0"}, nil)
 		w520Register(w)
 		w520Land(w, "topic-bump", "bump the contract version twice", map[string]string{
-			relContractGo:      relContractGoAt(3),
+			relLaneFormat:      relLaneFormatAt(3),
 			relContractPending: relContractPendingEmpty,
 		})
 		out, err := w.runPinned(nil)
-		w520Refused(t, w, out, err, "ContractVersion", "3", "at most once")
+		w520Refused(t, w, out, err, "LANE_FORMAT", "3", "at most once")
 	})
 
 	// The first release with a workflow contract: its previous release
 	// predates the contract.
 	const first = "release: contract: 1 (the first release with a workflow contract; the previous release v1.2.0 has none), no incompatible change registered"
 
-	t.Run("previous release without contract.go: contract 1 releases", func(t *testing.T) {
+	t.Run("previous release without lane.ts: contract 1 releases", func(t *testing.T) {
 		w := newRelWorld(t, nil, nil)
 		w520PrevWithout(w, "", 1, relContractPendingEmpty)
 		out, err := w.runPinned(nil)
 		w520Released(t, w, out, err, first)
 	})
 
-	t.Run("previous release whose contract.go has no ContractVersion line: contract 1 releases", func(t *testing.T) {
+	t.Run("previous release whose lane.ts has no LANE_FORMAT line: contract 1 releases", func(t *testing.T) {
 		w := newRelWorld(t, nil, nil)
-		w520PrevWithout(w, "package workflow\n", 1, relContractPendingEmpty)
+		w520PrevWithout(w, "export {};\n", 1, relContractPendingEmpty)
 		out, err := w.runPinned(nil)
 		w520Released(t, w, out, err, first)
 	})
@@ -192,7 +192,7 @@ func TestW520ReleaseContractCheck(t *testing.T) {
 			w520PrevWithout(w, "", v, relContractPendingEmpty)
 			out, err := w.runPinned(nil)
 			w520RefusedNaming(t, w, out, err, "v1.2.0 carries no workflow contract", "first release with one", "starts at contract 1",
-				fmt.Sprintf("ContractVersion is %d", v), "set it to 1")
+				fmt.Sprintf("LANE_FORMAT is %d", v), "set it to 1")
 		}
 	})
 
@@ -203,10 +203,10 @@ func TestW520ReleaseContractCheck(t *testing.T) {
 		w520Refused(t, w, out, err, "first release with a workflow contract", "nothing pending", "holds 1 entry", "empty the list")
 	})
 
-	t.Run("a previous contract.go whose ContractVersion cannot be read still refuses", func(t *testing.T) {
+	t.Run("a previous lane.ts whose LANE_FORMAT cannot be read still refuses", func(t *testing.T) {
 		w := newRelWorld(t, nil, nil)
-		w520PrevWithout(w, "package workflow\n\nconst ContractVersion = 1\nconst ContractVersion = 2\n", 1, relContractPendingEmpty)
+		w520PrevWithout(w, "export const LANE_FORMAT = 1;\nexport const LANE_FORMAT = 2;\n", 1, relContractPendingEmpty)
 		out, err := w.runPinned(nil)
-		w520RefusedNaming(t, w, out, err, "cannot read ContractVersion of the previous release v1.2.0")
+		w520RefusedNaming(t, w, out, err, "cannot read LANE_FORMAT of the previous release v1.2.0")
 	})
 }

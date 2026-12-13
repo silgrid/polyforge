@@ -11,10 +11,10 @@ package test
 // shows the release's work_item_gone event. The real station (the entry under test), the real aihub binary and
 // fakepi run in temp dirs; nothing touches this machine's station.
 //
-//   - TestPF305ParkedJobGoneWithoutRotationIsReleasedAtStart: restored under a parked job, the Host restarted.
-//   - TestPF305PausedJobGoneIsReleasedByTheRevalidation: restored under a paused job, the Host left running: the
+//   - TestParkedJobGoneWithoutRotationIsReleasedAtStart: restored under a parked job, the Host restarted.
+//   - TestPausedJobGoneIsReleasedByTheRevalidation: restored under a paused job, the Host left running: the
 //     periodic session revalidation (30 s) releases it.
-//   - TestPF305Kill9WhileReleasingConverges: restored, the Host killed (SIGKILL), started and killed again during its
+//   - TestKill9WhileReleasingConverges: restored, the Host killed (SIGKILL), started and killed again during its
 //     reconciliation, started: the job ends released either way.
 //
 // Run (targeted): GOWORK=off go test ./test/ -run '^TestPF305' -count=1 -v -timeout 20m
@@ -145,7 +145,7 @@ func (r *goneRig) noPark(t *testing.T) {
 	}
 }
 
-func TestPF305ParkedJobGoneWithoutRotationIsReleasedAtStart(t *testing.T) {
+func TestParkedJobGoneWithoutRotationIsReleasedAtStart(t *testing.T) {
 	r := newGoneRig(t)
 	r.restore(t)
 	r.h.stop()
@@ -156,7 +156,7 @@ func TestPF305ParkedJobGoneWithoutRotationIsReleasedAtStart(t *testing.T) {
 	r.slotFrees(t)
 }
 
-func TestPF305PausedJobGoneIsReleasedByTheRevalidation(t *testing.T) {
+func TestPausedJobGoneIsReleasedByTheRevalidation(t *testing.T) {
 	r := newGoneRig(t)
 	if out, code := r.h.pf("", "--profile", "alpha", "pause", r.wi); code != 0 {
 		t.Fatalf("pause the parked job: exit %d (%q)", code, out)
@@ -168,7 +168,7 @@ func TestPF305PausedJobGoneIsReleasedByTheRevalidation(t *testing.T) {
 	r.slotFrees(t)
 }
 
-func TestPF305Kill9WhileReleasingConverges(t *testing.T) {
+func TestKill9WhileReleasingConverges(t *testing.T) {
 	r := newGoneRig(t)
 	r.restore(t)
 	w348Kill9(t, r.h)

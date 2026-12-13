@@ -86,41 +86,27 @@ none
 none
 `
 
-// writeLifecycleLane adds the one-step terminal lane to a copied
-// workflows tree.
 func writeLifecycleLane(t *testing.T, wfDir string) {
 	t.Helper()
 	dir := filepath.Join(wfDir, lifecycleLane)
-	for _, sub := range []string{"steps", "skills"} {
-		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.MkdirAll(filepath.Join(dir, "steps"), 0755); err != nil {
+		t.Fatal(err)
 	}
-	yaml := `# yaml-language-server: $schema=../_schema/workflow-2.schema.json
-contract: 2
-name: pflifecycle
-description: "Two agent steps - the production subagent lifecycle proof (polyforge#200): the first step calls the daemon-owned worker and hands off done, the second step runs long enough that the step-end sweep of the FIRST step is judged while the lane is still mid-flight (a residue that only the WI-end cleanup would collect is caught here)."
+	lane := `---
+format: 1
+lane: pflifecycle
+summary: Check worker lifetime across two sessions
 steps:
-  - id: solo
-    skill: solo-bounds
-    model_candidates: [pi:acme/m]
-  - id: second
-    skill: solo-bounds
-    model_candidates: [pi:acme/m]
+  - {id: solo, run: session, brief: steps/solo.md}
+  - {id: second, run: session, brief: steps/second.md}
+---
+Run solo, then second.
 `
-	if err := os.WriteFile(filepath.Join(dir, "workflow.yaml"), []byte(yaml), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	w25e2eWrite(t, dir, "LANE.md", lane)
 	for _, name := range []string{"solo", "second"} {
-		step := "---\nname: " + name + "\ndescription: Run the production subagent lifecycle proof and hand off done.\n---\n\n# " + name + "\n\nFollow the skill; the deterministic model service scripts the turn.\n"
-		if err := os.WriteFile(filepath.Join(dir, "steps", name+".md"), []byte(step), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		w25e2eWrite(t, dir, "steps/"+name+".md", "Run the scripted proof and hand off done.\n")
 	}
-	skill := "---\nname: solo-bounds\ndescription: The bounds of the lifecycle proof step.\ncommands: []\n---\n\n# solo-bounds\n\nThe step runs the scripted proof and hands off done.\n"
-	if err := os.WriteFile(filepath.Join(dir, "skills", "solo-bounds.md"), []byte(skill), 0o644); err != nil {
-		t.Fatal(err)
-	}
+
 }
 
 // lifecycleModelService is the local deterministic model service: an

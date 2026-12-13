@@ -216,7 +216,7 @@ func w11Sign(method, path string, body []byte, ts int64, machine string, key ed2
 // ---------------------------------------------------------------------------
 // W11-S1: identity binding, launcher/operator and supersession.
 
-func TestW11MachineRegistrationBindsIdentityAndSupersedes(t *testing.T) {
+func TestMachineRegistrationBindsIdentityAndSupersedes(t *testing.T) {
 	inst := newV1Install(t)
 	pkA, privA := w11Key(t, 0x11)
 	pkB, privB := w11Key(t, 0x22)
@@ -279,7 +279,7 @@ func TestW11MachineRegistrationBindsIdentityAndSupersedes(t *testing.T) {
 // ---------------------------------------------------------------------------
 // W11-S2: admin-only rekey.
 
-func TestW11MachineRekeyIsAdminOnly(t *testing.T) {
+func TestMachineRekeyIsAdminOnly(t *testing.T) {
 	inst := newV1Install(t)
 	pkOld, privOld := w11Key(t, 0x33)
 	pkNew, _ := w11Key(t, 0x44)
@@ -318,7 +318,7 @@ func TestW11MachineRekeyIsAdminOnly(t *testing.T) {
 // ---------------------------------------------------------------------------
 // W11-S3: signed machine face — accept, replay, stale, unsigned, mismatch.
 
-func TestW11SignedMachineFaceRejectsReplayAndStale(t *testing.T) {
+func TestSignedMachineFaceRejectsReplayAndStale(t *testing.T) {
 	inst := newV1Install(t)
 	pk, priv := w11Key(t, 0x55)
 	w11Heartbeat(t, inst.client, map[string]any{
@@ -376,7 +376,7 @@ func TestW11SignedMachineFaceRejectsReplayAndStale(t *testing.T) {
 // ---------------------------------------------------------------------------
 // W11-S4: remote progress query through the real relay.
 
-func TestW11RemoteProgressQueryRelaysSnapshot(t *testing.T) {
+func TestRemoteProgressQueryRelaysSnapshot(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "w11 remote progress", []map[string]any{
 		{"do": "envelope", "id": "fix", "park": true},
@@ -537,7 +537,7 @@ func w11ShapeMatches(path string, remote, local any) error {
 // ---------------------------------------------------------------------------
 // W11-S5: 1:1 conversation, permanent bounded paginated history.
 
-func TestW11MessagingConversationAndHistory(t *testing.T) {
+func TestMessagingConversationAndHistory(t *testing.T) {
 	inst := newV1Install(t)
 	uid1, key1 := w11MintKey(t, inst, "w11-u1")
 	uid2, key2 := w11MintKey(t, inst, "w11-u2")
@@ -612,7 +612,7 @@ func TestW11MessagingConversationAndHistory(t *testing.T) {
 // ---------------------------------------------------------------------------
 // W11-S6: guards (secret, visibility, addressing, bulk, flood) + CLI verbs.
 
-func TestW11MessagingGuardsAndCLI(t *testing.T) {
+func TestMessagingGuardsAndCLI(t *testing.T) {
 	inst := newV1Install(t)
 	_, key1 := w11MintKey(t, inst, "w11-g1")
 	uid2, _ := w11MintKey(t, inst, "w11-g2")

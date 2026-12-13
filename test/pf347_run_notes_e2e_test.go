@@ -114,7 +114,7 @@ func assertMarked(t *testing.T, notes []runNoteRow, wi, machine string) {
 	}
 }
 
-func TestPF347RunNotesEndToEnd(t *testing.T) {
+func TestRunNotesEndToEnd(t *testing.T) {
 	inst := newV1Install(t)
 	d := runNotesDaemon(t, inst)
 	d.start()
@@ -153,7 +153,7 @@ func TestPF347RunNotesEndToEnd(t *testing.T) {
 	}
 }
 
-func TestPF347RunNotesKill9BetweenMarksAndSessionEnd(t *testing.T) {
+func TestRunNotesKill9BetweenMarksAndSessionEnd(t *testing.T) {
 	inst := newV1Install(t)
 	d := armed(runNotesDaemon(t, inst), "seal.notes-marked")
 	d.start()

@@ -79,6 +79,10 @@ var outMu sync.Mutex
 var drv *driveEnv
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "--offline" && os.Args[2] == "--version" {
+		fmt.Println("1.4.0")
+		return
+	}
 	// polyforge#159: the same binary is the fake `claude` (claude.go)
 	if len(os.Args) > 1 && os.Args[1] == "--version" {
 		fmt.Println(fakeClaudeVersion + " (Claude Code)")
@@ -103,6 +107,11 @@ func main() {
 		return
 	}
 	watchTestBinary()
+	if os.Getenv("PF_ACTOR") == "butler" || claudeHasFlag("--no-session") {
+		drv = &driveEnv{}
+		serveRPC()
+		return
+	}
 	if step := os.Getenv("FAKEPI_STEP"); step != "" {
 		var err error
 		drv, err = scenarioDrive(step)
@@ -161,13 +170,20 @@ func main() {
 		"argv":      os.Args,
 		"agent_dir": os.Getenv("PI_CODING_AGENT_DIR"),
 	})
-	go runDriveLoop(drv)
+	if !drv.plan.SessionTurn {
+		go runDriveLoop(drv)
+	}
 	serveRPC()
 	// The crash drills need the WI agent to survive its parent's death.
 	parkForever()
 }
 
 func serveRPC() {
+	sessionID := claudeArg("--session-id")
+	if dir := claudeArg("--session-dir"); dir != "" && sessionID != "" {
+		drv.transcript = filepath.Join(dir, sessionID+".jsonl")
+	}
+	state := map[string]any{"sessionId": sessionID, "sessionFile": drv.transcript}
 	// RPC startup: the real harness emits agent_settled for the fresh
 	// session before any prompt arrives.
 	emitRecord(map[string]any{"type": "agent_settled"})
@@ -177,15 +193,31 @@ func serveRPC() {
 	sc.Buffer(make([]byte, 1<<20), 8<<20)
 	for sc.Scan() {
 		var cmd struct {
-			ID                string `json:"id"`
-			Type              string `json:"type"`
-			Message           string `json:"message"`
-			StreamingBehavior string `json:"streamingBehavior"`
+			ID                       string `json:"id"`
+			Type                     string `json:"type"`
+			Message                  string `json:"message"`
+			StreamingBehavior        string `json:"streamingBehavior"`
+			Provider, ModelID, Level string
 		}
 		if json.Unmarshal(sc.Bytes(), &cmd) != nil {
 			continue
 		}
 		switch cmd.Type {
+		case "get_available_thinking_levels":
+			levels := []string{"off", "minimal", "low", "medium", "high", "xhigh"}
+			emitRecord(map[string]any{"type": "response", "command": cmd.Type, "success": true, "id": cmd.ID, "data": map[string]any{"levels": levels}})
+		case "get_session_stats":
+			emitRecord(map[string]any{"type": "response", "command": cmd.Type, "success": true, "id": cmd.ID, "data": map[string]any{}})
+		case "get_state", "set_model", "set_thinking_level":
+			switch cmd.Type {
+			case "set_model":
+				state["model"] = map[string]string{"provider": cmd.Provider, "id": cmd.ModelID}
+				drv.journal(cmd.Type, map[string]any{"spawn_n": drv.spawnN, "provider": cmd.Provider, "modelId": cmd.ModelID})
+			case "set_thinking_level":
+				state["thinkingLevel"] = cmd.Level
+				drv.journal(cmd.Type, map[string]any{"spawn_n": drv.spawnN, "level": cmd.Level})
+			}
+			emitRecord(map[string]any{"type": "response", "command": cmd.Type, "success": true, "id": cmd.ID, "data": state})
 		case "prompt":
 			drv.handlePrompt(cmd.ID, cmd.Message, cmd.StreamingBehavior)
 		case "steer", "follow_up":
@@ -264,12 +296,13 @@ func (drv *driveEnv) drainSteers() {
 	}
 }
 
-// emitUserMessage emits the stream record of a user message handed to
-// the model (pi: message_start, role user, the text as one text block).
+// Session history records only completed messages.
 func emitUserMessage(text string) {
-	emitRecord(map[string]any{"type": "message_start", "message": map[string]any{
+	message := map[string]any{
 		"role": "user", "content": []any{map[string]any{"type": "text", "text": text}},
-	}})
+	}
+	emitRecord(map[string]any{"type": "message_start", "message": message})
+	emitRecord(map[string]any{"type": "message_end", "message": message})
 }
 
 // answerPrompt answers one prompt command the way pi does: the command
@@ -289,6 +322,10 @@ func (drv *driveEnv) answerPrompt(id, message string) {
 		"id": id, "type": "response", "command": "prompt", "success": true,
 		"data": map[string]any{"disposition": "started"},
 	})
+	if os.Getenv("PF_ACTOR") == "butler" {
+		drv.projectPrompt(message)
+		return
+	}
 	drv.promptsSeen++
 	drv.journal("prompt", map[string]any{
 		"spawn_n": drv.spawnN,
@@ -328,6 +365,10 @@ func (drv *driveEnv) answerPrompt(id, message string) {
 	// the dispatch's initial prompt: a later message never overwrites it.
 	if drv.promptsSeen == 1 {
 		_ = os.WriteFile(filepath.Join("logs", "fakepi-prompt-"+strconv.Itoa(drv.spawnN)+".txt"), []byte(message), 0o644)
+	}
+	if drv.plan != nil && drv.plan.SessionTurn && drv.promptsSeen == 1 {
+		go drv.stepPrompt(*drv.currentAction())
+		return
 	}
 	if act := drv.promptTurnAction(); act != nil && !drv.promptTurnDone {
 		drv.promptTurnDone = true
@@ -486,12 +527,6 @@ func parkForever() {
 
 func nowStamp() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 
-// capsule spawn journal (runtime-state/spawn-journal.jsonl) is the loose
-// identity source for the derivation: the entry the parent wrote for THIS
-// process (pid-matched, appended right after fork — before the initial
-// prompt) carries the session handle, the derivation counter and the
-// transcript path. The deleted PF_SESSION_HANDLE / PF_SPAWN_N env
-// injections are re-sourced from here.
 type spawnJournalEntry struct {
 	PID           int    `json:"pid"`
 	Step          string `json:"step_id"`
@@ -501,40 +536,26 @@ type spawnJournalEntry struct {
 	Transcript    string `json:"transcript"`
 }
 
-// spawnJournalSelf answers this process's spawn-journal entry: the last
-// line of the capsule journal whose pid is ours. The parent appends the
-// line right after fork, so a freshly started child can beat the append
-// by microseconds — bounded wait, then the last entry stands (the
-// derivation lanes are serialized per WI).
-func spawnJournalSelf(wi string) (spawnJournalEntry, bool) {
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		e, ok := lastSpawnEntry(wi)
-		if ok && (e.PID == os.Getpid() || time.Now().After(deadline)) {
-			return e, true
-		}
-		if time.Now().After(deadline) {
-			return e, ok
-		}
-		time.Sleep(5 * time.Millisecond)
+func sessionDispatch(wi string) (spawnJournalEntry, bool) {
+	step := os.Getenv("PF_STEP")
+	round, err := strconv.Atoi(os.Getenv("PF_ROUND"))
+	id := claudeArg("--session-id")
+	if resume := claudeArg("--resume"); resume != "" {
+		id = resume
 	}
-}
-
-// lastSpawnEntry reads the newest journal line (loose: unparsable lines
-// are skipped; a missing journal is not an error — the caller parks).
-func lastSpawnEntry(wi string) (spawnJournalEntry, bool) {
-	all := spawnEntries(wi)
-	if len(all) == 0 {
+	if err != nil || wi == "" || round < 1 || id == "" || step == "" {
 		return spawnJournalEntry{}, false
 	}
-	return all[len(all)-1], true
+	entry := spawnJournalEntry{PID: os.Getpid(), Step: step, WorkItem: wi, SessionHandle: id, SpawnN: round, Transcript: filepath.Join(claudeArg("--session-dir"), id+".jsonl")}
+	appendJournalLine(dispatchLog, map[string]any{"step_id": step, "spawn_n": round, "work_item": wi})
+	return entry, true
 }
 
-// spawnEntries reads the work item's spawn-journal lines in order (loose:
-// unparsable lines and other work items' lines are skipped; a missing
-// journal answers none).
+// Resuming the same round must not consume another by-step action.
+const dispatchLog = "logs/fake-dispatches.jsonl"
+
 func spawnEntries(wi string) []spawnJournalEntry {
-	path := filepath.Join("runtime-state", "spawn-journal.jsonl")
+	path := dispatchLog
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil

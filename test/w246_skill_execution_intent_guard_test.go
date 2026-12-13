@@ -66,12 +66,12 @@ var (
 	w246FragRel  = filepath.Join("skills", "polyforge", "verbs", "execute-intent.md")
 )
 
-// TestW246SkillExecutionIntentGuard is the mechanical repro of
+// TestSkillExecutionIntentGuard is the mechanical repro of
 // polyforge#246: the shipped routing skill's loading surface carries no
 // execution-intent routing — the description (the only text a session
 // loads unconditionally) advertises none, the fragment that would own
 // the procedure is absent, and the standing rules stop at six.
-func TestW246SkillExecutionIntentGuard(t *testing.T) {
+func TestSkillExecutionIntentGuard(t *testing.T) {
 	root := v1Root(t)
 
 	raw, err := os.ReadFile(filepath.Join(root, w246SkillRel))

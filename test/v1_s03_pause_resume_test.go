@@ -32,7 +32,7 @@ import (
 //     fires, the resumed driver dispatches the step again (a resume of the
 //     same session), and once it finishes the workflow completes — the
 //     terminal wiring wraps it.
-func TestV1S03PauseResume(t *testing.T) {
+func TestPauseResume(t *testing.T) {
 	inst := newV1Install(t)
 	// each dispatch of fix holds until released: the pause close interrupts
 	// the first two, the third finishes

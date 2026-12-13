@@ -15,10 +15,10 @@ import (
 	"time"
 )
 
-// TestS12ManualModelsBeatYamlAndAdvanceOnModelFailure: a WI submitted with
+// TestManualModelsBeatYamlAndAdvanceOnModelFailure: a WI submitted with
 // --models dispatches every step with the manual head (over the yaml and
 // the bundle), and a provider-class failure advances along the manual list.
-func TestS12ManualModelsBeatYamlAndAdvanceOnModelFailure(t *testing.T) {
+func TestManualModelsBeatYamlAndAdvanceOnModelFailure(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w079Yaml(t, ws, "steps:\n  e2e:\n    default: { models: [pi:s12-yaml-def] }\n    fix: { models: [pi:s12-yaml-code] }\n")
@@ -57,9 +57,9 @@ func TestS12ManualModelsBeatYamlAndAdvanceOnModelFailure(t *testing.T) {
 	}
 }
 
-// TestS12ManualModelsBadInputRefused: the CLI refuses a malformed list
+// TestManualModelsBadInputRefused: the CLI refuses a malformed list
 // before the daemon is involved.
-func TestS12ManualModelsBadInputRefused(t *testing.T) {
+func TestManualModelsBadInputRefused(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	d := w079Setup(t, inst, w113WS{key: ws, projects: []string{"e2e"}})
@@ -87,9 +87,9 @@ func TestS12ManualModelsBadInputRefused(t *testing.T) {
 	}
 }
 
-// TestS12ManualModelsSurviveDaemonRestart: a daemon crash mid-run keeps
+// TestManualModelsSurviveDaemonRestart: a daemon crash mid-run keeps
 // the manual list (the capsule snapshot), even with the yaml edited.
-func TestS12ManualModelsSurviveDaemonRestart(t *testing.T) {
+func TestManualModelsSurviveDaemonRestart(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w079Yaml(t, ws, "steps:\n  e2e:\n    fix: { models: [pi:s12-y1, pi:s12-y2] }\n")
@@ -127,11 +127,11 @@ func TestS12ManualModelsSurviveDaemonRestart(t *testing.T) {
 	}
 }
 
-// TestS12ManualModelsSurviveReclaim: a blocked WI (capsule lost while the
+// TestManualModelsSurviveReclaim: a blocked WI (capsule lost while the
 // daemon was down) is re-claimed by `pf resume` without any --models; the
 // list comes back from the daemon's own record (manual-models.json in its
 // data dir), never from the capsule chain.
-func TestS12ManualModelsSurviveReclaim(t *testing.T) {
+func TestManualModelsSurviveReclaim(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "s12 reclaim keeps manual models",
 		[]map[string]any{

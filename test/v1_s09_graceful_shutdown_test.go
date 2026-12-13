@@ -19,7 +19,7 @@ import (
 // of the legacy scenario are the WI-Agent RPC control channel — retired
 // (the driver-era teardown faces are the process
 // exit, the orphan scan and the session record).
-func TestV1S09GracefulShutdown(t *testing.T) {
+func TestGracefulShutdown(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "s09: graceful shutdown with a running job",
 		[]map[string]any{

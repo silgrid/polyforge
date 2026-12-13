@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
-	"github.com/silgrid/polyforge/internal/common/workflow"
 )
 
 // v1_s01: default-install smoke, driver/envelope edition. A real aihub,
@@ -25,7 +24,7 @@ import (
 // and the sealed chain carrying execution.json plus the session
 // transcripts — plus the no-orphan invariant over the driver's step
 // processes.
-func TestV1S01DefaultInstallSmoke(t *testing.T) {
+func TestDefaultInstallSmoke(t *testing.T) {
 	inst, remote := newV1InstallTaskRepo(t)
 	wi := inst.newWI(t, "s01: smoke the default install end to end",
 		[]map[string]any{
@@ -101,7 +100,7 @@ func TestV1S01DefaultInstallSmoke(t *testing.T) {
 		t.Fatal("capsule chain must not carry repos/ (gitignored, own .git)")
 	}
 	// The materialized bundle rides the capsule.
-	if _, err := os.Stat(filepath.Join(capDir, "workflows", vehicleLane, workflow.WorkflowFile)); err != nil {
+	if _, err := os.Stat(filepath.Join(capDir, "workflows", vehicleLane, "LANE.md")); err != nil {
 		t.Fatalf("materialized bundle missing: %v", err)
 	}
 

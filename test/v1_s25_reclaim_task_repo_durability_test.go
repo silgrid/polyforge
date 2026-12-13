@@ -27,7 +27,7 @@ import (
 // session left. Today it does not: the worktree is a bare re-clone of
 // the origin (no work.txt, HEAD == origin main), and the work survives
 // only inside the quarantined capsule.
-func TestV1S25ReclaimTaskRepoNotDurable(t *testing.T) {
+func TestReclaimTaskRepoNotDurable(t *testing.T) {
 	inst, remote := newV1InstallTaskRepo(t)
 	wi := inst.newWI(t, "s25: bounded-fail -> unblock -> re-claim loses the task-repo work",
 		[]map[string]any{

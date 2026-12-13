@@ -17,7 +17,7 @@ import (
 // driver resumes PAST every spawn ordinal the predecessor used (the spawn
 // journal is the fence's source of truth), finishing the work item inside
 // the SAME session (T4: the fingerprint never moves).
-func TestV1S08DaemonRestart(t *testing.T) {
+func TestDaemonRestart(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "s08: daemon crash mid-run",
 		[]map[string]any{

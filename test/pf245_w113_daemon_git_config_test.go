@@ -6,7 +6,7 @@ package test
 // only the test run's hermetic global git config rewrites back to the
 // local bare repository. The daemon's git must read that same config,
 // or its claim clone dials https://forge.invalid and the workflow never
-// starts (TestW079AbsentAndEmptyYamlRunExactlyAsHead's timeout).
+// starts (TestAbsentAndEmptyYamlRunExactlyAsHead's timeout).
 
 import (
 	"os"
@@ -18,9 +18,9 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// TestPF245W113DaemonGitSeesLeaseableURLs resolves a leaseable repo URL
+// TestDaemonGitSeesLeaseableURLs resolves a leaseable repo URL
 // with the w113 daemon's own process environment.
-func TestPF245W113DaemonGitSeesLeaseableURLs(t *testing.T) {
+func TestDaemonGitSeesLeaseableURLs(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}

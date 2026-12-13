@@ -1,4 +1,4 @@
-// carries: workflows/_shared/scripts/verify-scope
+// carries: packages/execution/src/tools/plan.ts, packages/execution/src/tools/scope.ts
 
 package test
 
@@ -50,9 +50,9 @@ func w465AssertAbsent(t *testing.T, dir, rel string) {
 	}
 }
 
-// TestW465EngineLightToleratesAMissingEmbedDir: a change to leaf, with web's
+// TestScopeEngineLightToleratesAMissingEmbedDir: a change to leaf, with web's
 // embed dir missing, answers a scoped plan on the light and the default tier.
-func TestW465EngineLightToleratesAMissingEmbedDir(t *testing.T) {
+func TestScopeEngineLightToleratesAMissingEmbedDir(t *testing.T) {
 	w465NeedGo(t)
 	dir, base := w25e2eFixture(t, w465EmbedFiles())
 	w465AssertAbsent(t, dir, "web/dist")
@@ -61,9 +61,9 @@ func TestW465EngineLightToleratesAMissingEmbedDir(t *testing.T) {
 
 	for _, tier := range [][]string{{"--light"}, nil} {
 		args := append(append([]string{}, tier...), "--base", base)
-		r := w403Run(t, dir, args...)
-		if r.Mode != "scoped" {
-			t.Fatalf("%v: a missing embed dir must not force the full tier: mode %q, diagnostics %q", args, r.Mode, r.Diagnostics)
+		r := projectPlan(t, dir, base, planTier(args))
+		if r.full() {
+			t.Fatalf("%v: a missing embed dir must not force the full tier: mode %q, diagnostics %q", args, r.phase(""), r.Diagnostics)
 		}
 		if r.diag("go list failed") {
 			t.Fatalf("%v: a tolerated embed error must add no go list diagnostic: %q", args, r.Diagnostics)
@@ -75,10 +75,10 @@ func TestW465EngineLightToleratesAMissingEmbedDir(t *testing.T) {
 	}
 }
 
-// TestW465EngineOtherPackageErrorsStillFallBack: an unresolvable import is a
+// TestScopeEngineOtherPackageErrorsStillFallBack: an unresolvable import is a
 // package error the engine still refuses: the light tier answers full and
 // names the go list failure.
-func TestW465EngineOtherPackageErrorsStillFallBack(t *testing.T) {
+func TestScopeEngineOtherPackageErrorsStillFallBack(t *testing.T) {
 	w465NeedGo(t)
 	files := w465EmbedFiles()
 	files["c/c.go"] = "package c\n\nimport _ \"fixture.test/w465/missing\"\n\nfunc C() int { return 1 }\n"
@@ -86,19 +86,19 @@ func TestW465EngineOtherPackageErrorsStillFallBack(t *testing.T) {
 	w25e2eWrite(t, dir, "c/c.go", "package c\n\nimport _ \"fixture.test/w465/missing\"\n\nfunc C() int { return 2 }\n")
 	w25e2eCommit(t, dir, "change c")
 
-	r := w403Run(t, dir, "--light", "--base", base)
-	if r.Mode != "full" {
-		t.Fatalf("an unresolvable import must still force the full tier: mode %q, diagnostics %q", r.Mode, r.Diagnostics)
+	r := projectPlan(t, dir, base, "light")
+	if !r.full() {
+		t.Fatalf("an unresolvable import must still force the full tier: mode %q, diagnostics %q", r.phase(""), r.Diagnostics)
 	}
 	if !r.diag("go list failed", "no required module provides package", "falling back to the full tier") {
 		t.Fatalf("the fallback must name the go list failure and its package error: %q", r.Diagnostics)
 	}
 }
 
-// TestW465EngineLightThisRepoFreshClone: a fresh clone of this repository
+// TestScopeEngineLightThisRepoFreshClone: a fresh clone of this repository
 // (no console build, so no webui/dist) answers a scoped light plan for a
 // change to one package.
-func TestW465EngineLightThisRepoFreshClone(t *testing.T) {
+func TestScopeEngineLightThisRepoFreshClone(t *testing.T) {
 	w465NeedGo(t)
 	src := w25e2eRoot(t)
 	dir := filepath.Join(t.TempDir(), "clone")
@@ -113,9 +113,9 @@ func TestW465EngineLightThisRepoFreshClone(t *testing.T) {
 	w25e2eWrite(t, dir, rel, string(body)+"\n// a fresh-clone change\n")
 	w25e2eGit(t, dir, "commit", "-q", "-am", "change one package")
 
-	r := w403Run(t, dir, "--light", "--base", base)
-	if r.Mode != "scoped" {
-		t.Fatalf("a fresh clone without webui/dist must get a scoped light plan: mode %q, diagnostics %q", r.Mode, r.Diagnostics)
+	r := projectPlan(t, dir, base, "light")
+	if r.full() {
+		t.Fatalf("a fresh clone without webui/dist must get a scoped light plan: mode %q, diagnostics %q", r.phase(""), r.Diagnostics)
 	}
 	if r.diag("go list failed") {
 		t.Fatalf("no go list failure may be diagnosed on a fresh clone: %q", r.Diagnostics)

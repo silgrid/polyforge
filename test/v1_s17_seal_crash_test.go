@@ -15,7 +15,7 @@ import (
 // liveness, so the crash after the write is teardown, never a death —
 // no recovery fires, no re-derivation happens, and the workflow advances
 // past the crashed process as if it had exited politely.
-func TestV1S17SealCrashResume(t *testing.T) {
+func TestSealCrashResume(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "s17: crash after the envelope write, collected exactly once",
 		[]map[string]any{

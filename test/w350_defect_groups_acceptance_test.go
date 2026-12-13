@@ -111,7 +111,7 @@ func w350QueuePending(t *testing.T, h *w348Host, profile string) int {
 // fails closed when that index is unreadable.
 // ---------------------------------------------------------------------------
 
-func TestW350D2EffectiveIndexSurvivesRemovedFile(t *testing.T) {
+func TestEffectiveIndexSurvivesRemovedFile(t *testing.T) {
 	def := newV1Install(t)
 	alpha := newV1Install(t)
 	if _, err := alpha.client.CreateProject(aihubclient.ProjectCreateRequest{Name: "alpha-only"}); err != nil {
@@ -139,7 +139,7 @@ func TestW350D2EffectiveIndexSurvivesRemovedFile(t *testing.T) {
 	fmt.Println("PASS S04")
 }
 
-func TestW350D2UnreadableIndexFailsClosed(t *testing.T) {
+func TestUnreadableIndexFailsClosed(t *testing.T) {
 	dir := shortTmp(t, "w350uds")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -190,7 +190,7 @@ func TestW350D2UnreadableIndexFailsClosed(t *testing.T) {
 // D3 — a reloaded Cell ceiling governs real admission.
 // ---------------------------------------------------------------------------
 
-func TestW350D3ReloadedCellLimitGovernsAdmission(t *testing.T) {
+func TestReloadedCellLimitGovernsAdmission(t *testing.T) {
 	def := newV1Install(t)
 	alpha := newV1Install(t)
 	beta := newV1Install(t)
@@ -284,7 +284,7 @@ func TestW350D3ReloadedCellLimitGovernsAdmission(t *testing.T) {
 // D5 — an execution-disabled Cell starts nothing, from a spawn or a resume.
 // ---------------------------------------------------------------------------
 
-func TestW350D5DisabledCellRefusesResume(t *testing.T) {
+func TestDisabledCellRefusesResume(t *testing.T) {
 	def := newV1Install(t)
 	alpha := newV1Install(t)
 	plans := t.TempDir()
@@ -369,7 +369,7 @@ func w350AssertStillPaused(t *testing.T, h *w348Host, inst *v1Install, wi, when 
 	}
 }
 
-func TestW350D5DisabledCellRefusesAnswer(t *testing.T) {
+func TestDisabledCellRefusesAnswer(t *testing.T) {
 	def := newV1Install(t)
 	alpha := newV1Install(t)
 	plans := t.TempDir()
@@ -426,7 +426,7 @@ func TestW350D5DisabledCellRefusesAnswer(t *testing.T) {
 // D6 — local repair verbs under an inherited connection environment.
 // ---------------------------------------------------------------------------
 
-func TestW350D6ConfigListSurvivesInheritedEnv(t *testing.T) {
+func TestConfigListSurvivesInheritedEnv(t *testing.T) {
 	home, xdg := t.TempDir(), t.TempDir()
 	w348WriteFile(t, filepath.Join(xdg, "polyforge", "cli.toml"),
 		"server = \"http://cell-hub.invalid\"\napi_key = \"cell-file-key\"\nuser_id = \"usr_root\"\n[workspace.\"/tmp/w350\"]\nprojects = [\"e2e\"]\n")
@@ -452,7 +452,7 @@ func TestW350D6ConfigListSurvivesInheritedEnv(t *testing.T) {
 	fmt.Println("PASS S11")
 }
 
-func TestW350D6WhitelistAndExplicitFlagBoundary(t *testing.T) {
+func TestWhitelistAndExplicitFlagBoundary(t *testing.T) {
 	home := t.TempDir()
 	xdg := filepath.Join(home, ".config")
 	dataDir := t.TempDir()
@@ -502,7 +502,7 @@ func TestW350D6WhitelistAndExplicitFlagBoundary(t *testing.T) {
 	fmt.Println("PASS S12")
 }
 
-func TestW350D6DoctorNeverDialsInheritedEnv(t *testing.T) {
+func TestDoctorNeverDialsInheritedEnv(t *testing.T) {
 	startSentinel := func() (string, *atomic.Int32, func()) {
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
