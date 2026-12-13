@@ -41,9 +41,9 @@ test('a service module\'s import.meta.url names its station/ place, import.meta.
 // build stamps that module, a workspace package, with bin/pf's own version and commit, as bin/pf's build stamps it.
 test('the stamp reaches pf\'s kernel version module, the one the station\'s /status reads', { timeout: 60_000 }, async t => {
   const kernel = fileURLToPath(new URL('../../pf/src/kernel/version.ts', import.meta.url));
-  const status = readFileSync(fileURLToPath(new URL('../../../packages/pf-station/src/engine/status.ts', import.meta.url)), 'utf8');
+  const status = readFileSync(fileURLToPath(new URL('../src/engine/status.ts', import.meta.url)), 'utf8');
   // status.ts takes `version` (and other names) from that module: whatever else it imports, the stamped binding is read
-  assert.match(status, /^import \{[^}]*\bversion\b[^}]*\} from '(?:\.\.\/){4}apps\/pf\/src\/kernel\/index\.ts';$/m);
+  assert.match(status, /^import \{[^}]*\bversion\b[^}]*\} from '(?:\.\.\/){3}pf\/src\/kernel\/index\.ts';$/m);
   const root = await tree(t, { 'svc/main.ts': `import { versionJSON } from ${JSON.stringify(kernel)};\nconsole.log(versionJSON());\n` });
   const out = join(root, 'out');
   await buildStation({ out, version: 'v0.3.0-dev.29', commit: 'abc123', root: join(root, 'svc'), entries: { 'main.mjs': 'main.ts' } });

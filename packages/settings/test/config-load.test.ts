@@ -17,7 +17,7 @@ import {
   resolveContainerEngine, validateConfigForDaemon, zeroDaemonSettings, type Config,
 } from '../src/config/index.ts';
 import { assertProjectPolicies } from '../../../conformance/memory-policy.mts';
-import { formatDuration } from '../../pf-core/src/gostd/duration.ts';
+
 
 const MIN = 60_000_000_000n;
 const SEC = 1_000_000_000n;
@@ -352,8 +352,8 @@ test('TestParseConfigBytesRoundTripsDurations', () => {
   clearEnv();
   const ws = tempDir();
   const cfg = parseConfigText('/tmp/cli.toml', `[workspace."${ws}"]\nprojects = ["e2e"]\n\n[daemon]\nstep_timeout = "45m"\nstall_window = "2m"\n`);
-  assert.equal(formatDuration(cfg.daemon.stepTimeout), '45m0s');
-  assert.equal(formatDuration(cfg.daemon.stallWindow), '2m0s');
+  assert.equal(cfg.daemon.stepTimeout, 45n * 60_000_000_000n);
+  assert.equal(cfg.daemon.stallWindow, 2n * 60_000_000_000n);
 });
 
 test('TestValidateConfigLeavesCellUnbound', () => {
