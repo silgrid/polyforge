@@ -1,5 +1,3 @@
-// The capacity defaults an unset [daemon] key takes: computed from the host's CPUs and memory.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { availableParallelism } from 'node:os';

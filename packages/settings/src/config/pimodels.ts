@@ -11,7 +11,6 @@ import { join } from 'node:path';
 import { decode } from '@polyforge/contract/host';
 import { go } from '@polyforge/contract/host';
 import { Pi, parseCandidate } from '@polyforge/contract/host';
-import { DefaultTierName, type Catalog } from './compose.ts';
 
 interface ModelsDocT {
   providers?: Record<string, { models?: ({ id?: string } | null)[] | null } | null> | null;
@@ -62,16 +61,16 @@ function runnable(list: readonly string[], accept: ReadonlySet<string>): string[
 
 /**
  * runnableChains: each step's composed chain narrowed to what this Cell can run. A chain the narrowing empties falls
- * back to the host default chain (step_tiers.default), narrowed the same way; when that is empty too the step is named
+ * back to the host default chain, narrowed the same way; when that is empty too the step is named
  * in `unrunnable` and keeps an empty chain, so its dispatch runs on the harness adapter's default model. A chain that
  * was empty before the narrowing (a present-empty list governs) stays as it was.
  */
 export function runnableChains(
   lists: ReadonlyMap<string, string[]>,
   accept: ReadonlySet<string>,
-  catalog: Catalog,
+  defaultModels?: readonly string[],
 ): { lists: Map<string, string[]>; unrunnable: string[] } {
-  const fallback = runnable(catalog?.get(DefaultTierName) ?? [], accept);
+  const fallback = runnable(defaultModels ?? [], accept);
   const out = new Map<string, string[]>();
   const unrunnable: string[] = [];
   for (const [step, list] of lists) {

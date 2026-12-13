@@ -1,205 +1,48 @@
-// cellcfg.ts — the pure model of a Host and its Cells (Go:
-// internal/polyforge/cellcfg profile.go, schema.go, load.go, conflict.go):
-// the profile-name syntax, the per-Cell file naming, the Host/Cell key
-// partition, Cell file discovery, the cwd→Cell resolution and the conflict
-// rules between Cells. It parses no TOML (toml.ts does) and starts nothing.
-//
-// One Host file (`cli.toml`) carries the Host keys and the `default` Cell's
-// keys; one `cli-<profile>.toml` per named Cell carries that Cell's keys.
-// The data-dir layout half of Go's cellcfg (layout-version, cells/<p>/) is
-// src/layout/datadir.ts; the one-time cell-layout migration (migrate.go) is
-// cut in dev.29 (cut-list D6) and the data-dir flock (hostlock.go) is
-// the station's own: flock(1) on <data-dir>/daemon.lock (pf-station
-// src/engine/datalock.ts).
-
-import { readdirSync, realpathSync, statSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { getSystemErrorMessage } from 'node:util';
+import { hubNamePattern } from '@polyforge/contract';
 import { trimSpace } from '@polyforge/contract/host';
-import { byteText, diagnosticString as goQuote } from '@polyforge/kernel';
+import { byteText, diagnosticString as goQuote, PfError } from '@polyforge/kernel';
+import type { Plan } from './mapping.ts';
 
 const compareGo = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b));
-
-// ---------------------------------------------------------------------------
-// profile.go
-
-/** The reserved name of the Cell the Host file defines. */
 export const DefaultProfile = 'default';
-/** The Host file's base name. */
-export const HostFileName = 'cli.toml';
-/** The retired multi-daemon configuration directory, refused by name. */
-export const InstancesDirName = 'instances';
+export const defaultServer = 'http://localhost:8420';
 
-const profileRE = /^[a-z0-9][a-z0-9-]{0,31}$/;
+export class ApiError extends PfError {
+  constructor(code: string, detail: string) {
+    super(code, detail);
+    this.name = 'ApiError';
+  }
+}
 
-/** ValidName: a profile name's syntax ("" = valid, else the refusal). */
 export function validName(name: string): string {
-  if (!profileRE.test(name)) {
+  if (!hubNamePattern.test(name)) {
     return `profile ${goQuote(name)} is not a valid name: it must match [a-z0-9][a-z0-9-]{0,31}`;
   }
   return '';
 }
 
-/** ValidNamedProfile: the syntax, and the reserved `default` ("" = valid). */
-export function validNamedProfile(name: string): string {
-  const err = validName(name);
-  if (err !== '') return err;
-  if (name === DefaultProfile) {
-    return `profile ${goQuote(name)} is reserved for the Host file ${HostFileName} (cli-${DefaultProfile}.toml is refused)`;
-  }
-  return '';
-}
-
-/** The file a profile's keys live in: cli.toml for default, cli-<profile>.toml otherwise. */
-export function hubFileName(profile: string): string {
-  if (profile === DefaultProfile || profile === '') return HostFileName;
-  return `cli-${profile}.toml`;
-}
-
-/** The deploy configuration file a profile's deploys read. */
 export function deployEnvFileName(profile: string): string {
   if (profile === DefaultProfile || profile === '') return 'deploy.env';
   return `deploy-${profile}.env`;
 }
 
-/** The one refusal text for a profile no Cell is configured under. */
-export function unknownProfileDetail(profile: string, cfgDir: string): string {
-  return `unknown profile ${goQuote(profile)}: no Cell is configured under that name — expected ${join(cfgDir, hubFileName(profile))} (add the Cell in the host page's 设置 › AIHub, which writes that file)`;
+export function unknownProfileDetail(profile: string, configDir: string): string {
+  return `unknown profile ${goQuote(profile)}: no AIHub connection is configured under that name — add it in 设置 › AIHub (${join(configDir, 'config.toml')})`;
 }
 
-/** The profile a base file name names (null: not a Cell file at all; an invalid name is still answered). */
-export function profileOfFile(base: string): string | null {
-  if (base === HostFileName) return DefaultProfile;
-  if (!base.startsWith('cli-') || !base.endsWith('.toml')) return null;
-  let p = base.slice('cli-'.length);
-  p = p.slice(0, p.length - '.toml'.length);
-  return p === '' ? null : p;
+export function mappedWorkspaces(m: Plan | null): WorkspaceProjects[] {
+  if (m === null) return [];
+  return m.workspaces().map((ws) => ({ path: ws, projects: m.projectsOf(ws) ?? [] }));
 }
 
-// ---------------------------------------------------------------------------
-// schema.go
-
-/** The one owner of a configuration key. */
-export type Scope = 'host' | 'cell';
-export const ScopeHost: Scope = 'host';
-export const ScopeHub: Scope = 'cell';
-
-/** How a running Host applies a changed value. */
-export type Class = 'live' | 'next-claim' | 'restart-only' | 'connection-change' | 'cli-only' | 'read-only';
-export const ClassLive: Class = 'live';
-export const ClassNextClaim: Class = 'next-claim';
-export const ClassRestartOnly: Class = 'restart-only';
-export const ClassConnection: Class = 'connection-change';
-export const ClassCLIOnly: Class = 'cli-only';
-export const ClassReadOnly: Class = 'read-only';
-
-/** One row of the Host/Cell partition. */
-export interface Key {
-  name: string;
-  section: string;
-  scope: Scope;
-  class: Class;
+/** IndexOf: one Cell's rows of the workspace index. */
+export function indexOf(profile: string, m: Plan | null): IndexEntry[] {
+  if (m === null) return [];
+  return m.workspaces().map((ws) => ({ profile, workspace: ws, projects: m.projectsOf(ws) ?? [] }));
 }
 
-const k = (name: string, section: string, scope: Scope, cls: Class): Key => ({ name, section, scope, class: cls });
-
-/** The one Host/Cell key table (docs/reference/config.md mirrors it). */
-export const Keys: readonly Key[] = Object.freeze([
-  k('daemon_socket', '', ScopeHost, ClassRestartOnly),
-  k('max_concurrent_jobs', 'daemon', ScopeHost, ClassLive),
-  k('max_concurrent_tasks', 'daemon', ScopeHost, ClassLive),
-  k('max_concurrent_bars', 'daemon', ScopeHost, ClassLive),
-  k('bar_load_threshold', 'daemon', ScopeHost, ClassLive),
-  k('step_tiers', 'step_tiers', ScopeHost, ClassLive),
-  k('transient_error_patterns', 'daemon', ScopeHost, ClassLive),
-  k('model_error_patterns', 'daemon', ScopeHost, ClassLive),
-  k('slow_model_median_latency', 'daemon', ScopeHost, ClassLive),
-  k('slow_model_p90_latency', 'daemon', ScopeHost, ClassLive),
-  k('harness_root', 'daemon', ScopeHost, ClassRestartOnly),
-  k('operator_agent_dir', 'daemon', ScopeHost, ClassRestartOnly),
-  k('python', 'daemon', ScopeHost, ClassRestartOnly),
-  k('container_engine', 'daemon', ScopeHost, ClassRestartOnly),
-  k('layout_version', '', ScopeHost, ClassReadOnly),
-  k('server', '', ScopeHub, ClassConnection),
-  k('api_key', '', ScopeHub, ClassConnection),
-  k('user_id', '', ScopeHub, ClassCLIOnly),
-  k('claude_bin', '', ScopeHub, ClassLive),
-  k('step_timeout', 'daemon', ScopeHub, ClassLive),
-  k('stall_window', 'daemon', ScopeHub, ClassLive),
-  k('command_path', 'daemon', ScopeHub, ClassLive),
-  k('cell_max_concurrent_jobs', 'daemon', ScopeHub, ClassLive),
-  k('machine_id', 'daemon', ScopeHub, ClassRestartOnly),
-  k('heartbeat_every', 'daemon', ScopeHub, ClassLive),
-  k('agent_language', 'daemon', ScopeHub, ClassLive),
-  k('workspace', 'workspace', ScopeHub, ClassNextClaim),
-  k('memory_policy', 'memory_policy', ScopeHub, ClassNextClaim),
-].map((x) => Object.freeze(x)));
-
-/** The row of (section, name); a [workspace], [memory_policy] or [step_tiers] row by its section alone. */
-export function lookup(section: string, name: string): Key | null {
-  for (const key of Keys) {
-    if (key.section !== section) continue;
-    if (key.name === name || section === 'workspace' || section === 'memory_policy' || section === 'step_tiers') return key;
-  }
-  return null;
-}
-
-/** Whether (section, name) is a Host-only key. */
-export function hostOnly(section: string, name: string): boolean {
-  const key = lookup(section, name);
-  return key !== null && key.scope === ScopeHost;
-}
-
-/** The Host-only key names, sorted (refusal texts). */
-export function hostOnlyKeyNames(): string[] {
-  return Keys.filter((x) => x.scope === ScopeHost && x.class !== ClassReadOnly).map((x) => x.name).sort(compareGo);
-}
-
-// ---------------------------------------------------------------------------
-// load.go
-
-/** One named Cell's file found next to the Host file (nameErr "" = a valid named profile). */
-export interface HubFile {
-  profile: string;
-  path: string;
-  nameErr: string;
-}
-
-/** The named Cell files in the Host file's directory, sorted by profile; a retired instances/ dir is refused. */
-export function discover(dir: string): HubFile[] {
-  const inst = join(dir, InstancesDirName);
-  let instIsDir = false;
-  try {
-    instIsDir = statSync(inst).isDirectory();
-  } catch {
-    // absent or unreadable: not the retired form
-  }
-  if (instIsDir) {
-    throw new Error(`${inst}: the ${InstancesDirName}/ directory is not a configuration form — move each instance into ${dir} as cli-<profile>.toml and remove the directory`);
-  }
-  let ents;
-  try {
-    ents = readdirSync(dir, { withFileTypes: true, encoding: 'buffer' });
-  } catch (err) {
-    const { code, errno } = err as NodeJS.ErrnoException;
-    if (code === 'ENOENT') return [];
-    if (!errno) throw err;
-    throw new Error(`open ${dir}: ${getSystemErrorMessage(errno)}`, { cause: err });
-  }
-  const named = ents.map((e) => ({ name: byteText(e.name), isDir: e.isDirectory() }));
-  const out: HubFile[] = [];
-  for (const e of named.sort((a, b) => compareGo(a.name, b.name))) {
-    if (e.isDir || e.name === HostFileName) continue;
-    const p = profileOfFile(e.name);
-    if (p === null) continue;
-    out.push({ profile: p, path: join(dir, e.name), nameErr: validNamedProfile(p) });
-  }
-  // sort.Slice is not stable, but profiles of distinct file names are distinct
-  out.sort((a, b) => compareGo(a.profile, b.profile));
-  return out;
-}
-
-/** One row of the effective workspace index. */
 export interface IndexEntry {
   profile: string;
   workspace: string;
@@ -291,9 +134,6 @@ export function matchCwd(index: readonly IndexEntry[], cwd: string, project: str
 function isUnder(p: string, root: string): boolean {
   return p !== root && p.startsWith(root === '/' ? '/' : root + '/');
 }
-
-// ---------------------------------------------------------------------------
-// conflict.go
 
 /** NormalizeServer: scheme://host:port, lowercase, default port explicit (throws the refusal). */
 export function normalizeServer(raw: string): string {
@@ -450,9 +290,4 @@ function clashesOf(a: readonly WorkspaceProjects[], b: readonly WorkspaceProject
 
 function sharedProjects(a: readonly string[], b: readonly string[]): string[] {
   return a.filter((p) => b.includes(p));
-}
-
-/** The comparable key of a Clash (Go compares the struct by value). */
-export function clashKey(c: Clash): string {
-  return c.path + '\u0000' + c.other + '\u0000' + c.project;
 }

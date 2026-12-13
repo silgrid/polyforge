@@ -27,11 +27,11 @@ test('runnableChains: drops pi candidates the Cell lacks, falls back to the narr
     ['empty', []],
     ['odd', ['not-a-candidate']],
   ]);
-  let r = runnableChains(lists, accept, new Map([['default', ['pi:p/nope', 'pi:p/ok']], ['cheap', ['claude:never-read']]]));
+  let r = runnableChains(lists, accept, ['pi:p/nope', 'pi:p/ok']);
   assert.deepEqual(Object.fromEntries(r.lists), { mixed: ['claude:c', 'pi:p/ok:high'], gone: ['pi:p/ok'], empty: [], odd: ['not-a-candidate'] });
   assert.deepEqual(r.unrunnable, []);
-  r = runnableChains(lists, accept, new Map([['default', ['pi:p/nope']]]));
+  r = runnableChains(lists, accept, ['pi:p/nope']);
   assert.deepEqual(r.lists.get('gone'), []);
   assert.deepEqual(r.unrunnable, ['gone']);
-  assert.deepEqual(runnableChains(lists, accept, null).unrunnable, ['gone']);
+  assert.deepEqual(runnableChains(lists, accept, undefined).unrunnable, ['gone']);
 });
