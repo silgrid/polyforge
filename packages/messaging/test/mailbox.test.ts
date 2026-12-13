@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -20,22 +20,62 @@ function fixture(t: TestContext) {
   const deliveries: string[] = [];
   const sources = new Map<string, (topic: string) => Promise<unknown>>();
   const offline = new Set<string>();
-  const start = () => createMailbox({ state,
-    bus: {
-      publish(topic, kind, data) { events.push({ topic, kind, data }); },
-      snapshotOf(prefix, read) { sources.set(prefix, read); },
-    },
-    projectOf: id => id === 'other' ? other : scope,
-    async deliver({ id, text }) {
-      if (offline.has(id)) throw new Error('Session is not running.');
-      deliveries.push(`${id}:${text}`);
-    },
-  });
+  const start = () => {
+    const service = createMailbox({ state,
+      bus: {
+        publish(topic, kind, data) { events.push({ topic, kind, data }); },
+        snapshotOf(prefix, read) { sources.set(prefix, read); },
+      },
+      projectOf: id => id === 'other' ? other : scope,
+      async deliver({ id, text, sendId }) {
+        if (offline.has(id)) throw new Error('Session is not running.');
+        deliveries.push(`${id}:${text}`);
+        service.sessionRow(id, userFrame(sendId));
+      },
+    });
+    return service;
+  };
   const service = start();
   return { state, service, start, events, deliveries, sources, offline, owner: service.for(user, scope), agent: service.for(butler, scope) };
 }
 
 const run = { wi: 'one', lane: { project: 'demo' }, step: 'build', round: 2, status: 'needs_owner' };
+
+const userFrame = (requestId: string) => ({ type: 'message_end', message: { role: 'user', requestId } });
+
+test('busy owner mail keeps its author and waits for the matching user echo, not admission', async t => {
+  const { state } = fixture(t);
+  const calls: string[] = [];
+  const start = () => createMailbox({ state, bus: { publish() {}, snapshotOf() {} }, projectOf: () => scope,
+    async deliver({ sendId }) { calls.push(sendId); return 'queued' as const; },
+  });
+  const service = start();
+  const live = { ...run, session: 'task', status: 'active' };
+  const receipt = await service.answer(scope, live, 'same words', 'writer');
+  assert.equal(receipt.disposition, 'queued');
+  assert.equal(receipt.delivered, false);
+  const { id } = receipt;
+  const second = await service.answer(scope, live, 'same words', 'another');
+  assert.deepEqual(calls, [id, second.id]);
+  const rows = () => readFileSync(join(state, 'mailbox', 'session%3Atask.jsonl'), 'utf8').trim().split('\n').map(s => JSON.parse(s));
+  assert.deepEqual(rows()[0], { id, at: receipt.at, hub: scope.hub, project: scope.project, from: 'owner', to: 'session:task',
+    by: 'writer', ref: { wi: live.wi, step: live.step }, text: 'same words', read: false });
+  service.sessionRow('other', userFrame(id));
+  service.sessionRow('task', { ...userFrame(id), type: 'message_start' });
+  service.sessionRow('task', { type: 'message_end', message: { role: 'assistant', requestId: id } });
+  service.sessionRow('task', userFrame('unrelated'));
+  assert.equal(rows().length, 2);
+  service.sessionRow('task', userFrame(second.id));
+  service.sessionRow('task', userFrame(second.id));
+  assert.deepEqual(rows().slice(2), [{ ack: second.id }]);
+  const restarted = start();
+  assert.equal((await restarted.message(scope, id))?.read, false);
+  assert.equal((await restarted.message(scope, second.id))?.by, 'another');
+  await restarted.resume('task');
+  assert.deepEqual(calls, [id, second.id, id]);
+  restarted.sessionRow('task', userFrame(id));
+  assert.deepEqual(rows().slice(2), [{ ack: second.id }, { ack: id }]);
+});
 
 test('only open questions for this ticket appear; an acknowledged reply remains readable by id after restart', async t => {
   const { agent, service, start } = fixture(t);
@@ -45,7 +85,7 @@ test('only open questions for this ticket appear; an acknowledged reply remains 
   await service.for(butler, other).send(peer, 'owner', { text: 'Different hub', ref });
   assert.deepEqual((await service.questions(scope, run.wi)).map(m => m.id), [question.id]);
   assert.equal(await service.ownerMessage(scope.hub, question.id), undefined);
-  const { id } = await service.answer(scope, run, '  literal answer\n');
+  const { id } = await service.answer(scope, run, '  literal answer\n', 'author');
   assert.deepEqual(await service.questions(scope, run.wi), []);
   assert.equal((await service.questions(other, run.wi)).length, 1);
   await agent.ack(me, id);
@@ -54,6 +94,7 @@ test('only open questions for this ticket appear; an acknowledged reply remains 
   assert.equal(reply?.text, '  literal answer\n');
   assert.deepEqual(reply?.ref, ref);
   assert.equal(reply?.read, true);
+  assert.equal(reply?.by, 'author');
   assert.deepEqual(await restarted.ownerMessage(scope.hub, id), { from: 'owner', wi: 'one' });
   assert.equal(await restarted.message(other, id), undefined);
   assert.equal(await restarted.message({ ...scope, project: 'different' }, id), undefined);
