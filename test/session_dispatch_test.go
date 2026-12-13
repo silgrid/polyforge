@@ -10,9 +10,9 @@ import (
 	"testing"
 )
 
-func newSessionDaemon(t *testing.T, inst *v1Install) *v1Daemon {
+func newSessionDaemon(t *testing.T, inst *v1Install, opts ...daemonOpt) *v1Daemon {
 	t.Helper()
-	d := newV1Daemon(t, inst)
+	d := newV1Daemon(t, inst, opts...)
 	// The production entry's interactive workspace must match its execution mapping.
 	if host, ok := d.host().(tsStationHost); ok {
 		// Headless sessions authorize paths under the station process's cwd.
@@ -30,7 +30,8 @@ func newSessionDaemon(t *testing.T, inst *v1Install) *v1Daemon {
 		}
 		d.entry = host
 	}
-	d.extraEnv = append(d.extraEnv, "PF_STATION_PI="+inst.fakepiPath, "PF_STATION_STATE="+filepath.Join(d.dataDir, "station"), "PF_STATION_WORKSPACE="+d.workspace)
+	d.sessionFixture = true
+	d.extraEnv = append(d.extraEnv, sessionEnvironment(d)...)
 	t.Cleanup(func() {
 		if t.Failed() {
 			for _, row := range fakeJournal(t, d.workspace) {
@@ -43,25 +44,65 @@ func newSessionDaemon(t *testing.T, inst *v1Install) *v1Daemon {
 	return d
 }
 
-func submitSessionPlan(t *testing.T, d *v1Daemon, wi string) string {
+func sessionEnvironment(d *v1Daemon) []string {
+	return []string{"PF_STATION_PI=" + d.inst.fakepiPath, "PF_STATION_STATE=" + filepath.Join(d.dataDir, "station"), "PF_STATION_WORKSPACE=" + d.workspace}
+}
+
+func prepareSessionPlan(t *testing.T, inst *v1Install, wi string, steps ...string) {
 	t.Helper()
-	path := filepath.Join(d.inst.planDir, wi+".json")
+	path := filepath.Join(inst.planDir, wi+".json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var plan struct {
-		Actions []map[string]any `json:"actions"`
-	}
+	var plan map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &plan); err != nil {
 		t.Fatal(err)
 	}
-	steps := map[string][]map[string]any{}
-	for _, action := range plan.Actions {
-		id := action["id"].(string)
-		steps[id] = append(steps[id], action)
+	if plan["by_step"] == nil {
+		var actions []struct{ ID string }
+		if err := json.Unmarshal(plan["actions"], &actions); err != nil {
+			t.Fatal(err)
+		}
+		var bodies []json.RawMessage
+		if err := json.Unmarshal(plan["actions"], &bodies); err != nil {
+			t.Fatal(err)
+		}
+		byStep := map[string][]json.RawMessage{}
+		infer := len(steps) == 0
+		for i, a := range actions {
+			if a.ID == "" {
+				t.Fatal("session action needs a step id")
+			}
+			if infer && len(byStep[a.ID]) == 0 {
+				steps = append(steps, a.ID)
+			}
+			byStep[a.ID] = append(byStep[a.ID], bodies[i])
+		}
+		plan["by_step"], err = json.Marshal(byStep)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
-	writePlanExtra(t, d.inst, wi, nil, nil, map[string]any{"session_turn": true, "by_step": steps})
+	if len(steps) > 0 {
+		plan["project_steps"], err = json.Marshal(steps)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	plan["session_turn"] = json.RawMessage(`true`)
+	raw, err = json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func submitSessionPlan(t *testing.T, d *v1Daemon, wi string) string {
+	t.Helper()
+	prepareSessionPlan(t, d.inst, wi)
 	d.start()
 	d.pf(t, "submit", wi)
 	dir := filepath.Join(d.dataDir, "cells", "default", "capsules", wi)
