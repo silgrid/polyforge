@@ -7,16 +7,10 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
 
-// w177: the claim-time recalled-memories snapshot actually recalls. A
-// real aihub, a real `pf daemon`: a work item whose goal + markdown
-// content is a realistic task description, and a project memory sharing
-// some of its words (never all of them). The daemon sends the goal (no
-// content) to the any-term search (match=any); this pins it end to end: the relevant memory lands in
-// runtime-state/recalled-memories.json, an unrelated one does not.
+// The goal shares only some terms with the relevant memory. Neither the
+// markdown body nor the acceptance criteria belong in the recall query.
 func TestClaimRecallHitsRelevantMemory(t *testing.T) {
 	inst := newV1Install(t)
 	mkMem := func(content string) string {
@@ -36,36 +30,11 @@ func TestClaimRecallHitsRelevantMemory(t *testing.T) {
 	unrelated := mkMem("CSS grid layout quirks in the dashboard sidebar.")
 
 	content := "## Context\nThe step agent hits a 429 from the provider and the retry ladder gives up after two attempts.\n\n- [ ] make the backoff exponential\n- [ ] log every attempt\n"
-	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
-		Project:    v1Project,
-		Goal:       "w177: fix the flaky provider retry ladder in the daemon",
-		Content:    &content,
-		BundleName: strPtr(vehicleLane),
-	})
-	if err != nil {
-		t.Fatalf("create work item: %v", err)
-	}
-	raw = handOver(t, inst.client, raw)
-	var item struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(raw, &item); err != nil {
-		t.Fatalf("create work item answer: %v (%s)", err, raw)
-	}
-	wi := item.ID
-	inst.setPlanFull(t, wi, []map[string]any{
-		{"do": "envelope", "id": "fix", "outcome": "completed"},
-		{"do": "envelope", "id": "review", "outcome": "completed"},
-	}, nil)
-	inst.trackWI(wi)
-
-	d := newV1Daemon(t, inst)
-	d.start()
-	if out := d.pf(t, "submit", wi); !strings.Contains(out, "accepted") {
-		t.Fatalf("submit answer: %q", out)
-	}
-
-	snapPath := filepath.Join(d.capsuleDir(wi), "runtime-state", "recalled-memories.json")
+	const goal = "w177: fix the flaky provider retry ladder in the daemon"
+	wi := inst.newWIContent(t, goal, content+"\n"+v1AcceptanceContent, nil, nil)
+	d := newSessionDaemon(t, inst)
+	dir := submitAcceptedSession(t, d, wi)
+	snapPath := filepath.Join(dir, "runtime-state", "recalled-memories.json")
 	var snap struct {
 		Query string `json:"query"`
 		Items []struct {
@@ -78,7 +47,7 @@ func TestClaimRecallHitsRelevantMemory(t *testing.T) {
 		b, err := os.ReadFile(snapPath)
 		return err == nil && json.Unmarshal(b, &snap) == nil
 	})
-	if snap.Query != "w177: fix the flaky provider retry ladder in the daemon" {
+	if snap.Query != goal {
 		t.Fatalf("snapshot query is not the goal: %q", snap.Query)
 	}
 	if len(snap.Items) != 1 || snap.Items[0].ID != relevant || !strings.Contains(snap.Items[0].Excerpt, "retry ladder") {
