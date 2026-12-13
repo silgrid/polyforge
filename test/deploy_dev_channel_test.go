@@ -7,7 +7,7 @@ package test
 // deploy/sql dir is a probe-judged candidate; a backup is deleted only when
 // --confirm-prune names it (BACKUP_KEEP=all keeps every one); the plan names
 // the AIHub snapshots a v0.3.0-dev.30+ AIHub would remove at its next
-// pf backup. Same world as deploy_image_test.go: nothing real is touched.
+// database backup. Same world as deploy_image_test.go: nothing real is touched.
 
 import (
 	"fmt"
@@ -298,7 +298,7 @@ func TestDeployBackupKeep(t *testing.T) {
 
 // TestDeployPlanNamesAIHubSnapshots: for a target from v0.3.0-dev.30 on,
 // the plan names the AIHub's own snapshots (<data>/backups/aihub-<time>.db)
-// its next pf backup would remove - beyond the newest --backup-keep, the
+// its next database backup would remove - beyond the newest --backup-keep, the
 // compose file's when it passes one, else 3 - and nothing else in that
 // directory; the deploy itself removes none. Older targets name none.
 func TestDeployPlanNamesAIHubSnapshots(t *testing.T) {
@@ -320,7 +320,7 @@ func TestDeployPlanNamesAIHubSnapshots(t *testing.T) {
 		if err != nil {
 			t.Fatalf("dry-run failed: %v\n%s", err, out)
 		}
-		want := "removes at its next pf backup (keeps the newest 3, the AIHub default; this deploy runs none): aihub-2026-10-22T02_00_00Z.db aihub-2026-10-22T01_00_00Z.db"
+		want := "removes at its next database backup (keeps the newest 3, the AIHub default; this deploy runs none): aihub-2026-10-22T02_00_00Z.db aihub-2026-10-22T01_00_00Z.db"
 		if !strings.Contains(out, want) {
 			t.Fatalf("plan lacks %q:\n%s", want, out)
 		}

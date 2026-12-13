@@ -109,7 +109,7 @@
 #     before any change unless --confirm-prune names each of them;
 #     BACKUP_KEEP=all keeps every backup and needs no confirmation. For a
 #     target from v0.3.0-dev.30 on the plan also names the AIHub's own
-#     database snapshots (<data>/backups) its next `pf backup` would remove
+#     database snapshots (<data>/backups) its next database backup would remove
 #     (the deploy runs none and removes none).
 #   * Server-side deploy lock (see "Deploy lock" below): two deploys can not
 #     mutate the server at once; held from step 2 through verification/rollback,
@@ -2498,11 +2498,10 @@ LC_ALL=C sort -u "$WORK/prune.srv" "$WORK/prune.local" >"$WORK/prune.plan"
 printf '%s' "$CONFIRM_PRUNE" | tr ',' '\n' | grep . >"$WORK/prune.confirmed" || true
 PRUNE_UNCONFIRMED="$(grep -vxF -f "$WORK/prune.confirmed" "$WORK/prune.plan" || true)"
 PRUNE_FLAG="--confirm-prune $(tr '\n' ',' <"$WORK/prune.plan" | sed 's/,$//')"
-# The AIHub's own database snapshots (<data>/backups/aihub-<time>.db, the
-# ones `pf backup` writes): from SNAPSHOT_RETENTION_FROM on, the AIHub
-# itself keeps only the newest --backup-keep of them (default 3) after
-# each new one. This deploy never takes such a snapshot, so it deletes
-# none - but the next `pf backup` on the new version does, and the plan
+# From SNAPSHOT_RETENTION_FROM on, each AIHub database backup keeps only
+# the newest --backup-keep snapshots (<data>/backups/aihub-<time>.db,
+# default 3). This deploy never takes such a snapshot, so it deletes
+# none - but the next database backup on the new version does, and the plan
 # names which (read-only listing; the keep is the aihub service's
 # --backup-keep when the compose file passes one, else the default).
 SNAPSHOT_RETENTION_FROM="v0.3.0-dev.30"
@@ -2515,7 +2514,7 @@ if [ "$(vcmp "$TAG" "$SNAPSHOT_RETENTION_FROM")" != "-1" ]; then
     | grep -E '^aihub-[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}_[0-9]{2}_[0-9]{2}(\.[0-9]+)?Z\.db$' \
     | awk '{ t = substr($0, 7, 19); f = substr($0, 26); sub(/Z\.db$/, "", f); sub(/^\./, "", f); if (f == "") f = 0; print t, "0." f, $0 }' \
     | LC_ALL=C sort -k1,1r -k2,2gr | awk -v k="$snap_keep" 'NR >= k { print $3 }' || true)"
-  SNAP_LINE="AIHub snapshots under $AIHUB_DATA/backups that $TAG removes at its next pf backup (keeps the newest $snap_keep, $snap_src; this deploy runs none): $(words "$snap_gone")"
+  SNAP_LINE="AIHub snapshots under $AIHUB_DATA/backups that $TAG removes at its next database backup (keeps the newest $snap_keep, $snap_src; this deploy runs none): $(words "$snap_gone")"
 fi
 OLDIMG="$IMAGE_REPO:$OLDVER"
 NEWIMG="$IMAGE_REPO:$TAG"

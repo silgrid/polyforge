@@ -83,7 +83,7 @@ test('projectsMembersSetRole: a non-member is refused before any write (the op c
   const st = await fakeStation(() => ({ body: project }));
   try {
     await assert.rejects(projectsMembersSetRole(opCtx(st), { project: 'alpha', user: 'usr_x', role: 'viewer' }), {
-      message: 'projects members set-role: usr_x is not a member of alpha (add them with `pf projects members add`)',
+      message: 'usr_x is not a member of alpha; add them in Settings → Projects before changing their role',
     });
     assert.deepEqual(st.hub.map((r) => r.method), ['GET']);
     await projectsMembersSetRole(opCtx(st), { project: 'alpha', user: 'usr_b', role: 'maintainer' });

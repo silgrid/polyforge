@@ -504,7 +504,7 @@ func (s *Server) refuseDeactivated(projectID string) error {
 	}
 	if status == api.ProjectStatusDeactivated {
 		return core.Fail(api.ErrCoreForbidden, "PROJECT_DEACTIVATED",
-			"project %s is deactivated: it is read-only, restore it first (pf projects restore %s)", name, name)
+			"project %s is deactivated: it is read-only until an admin or project maintainer restores it", name)
 	}
 	return nil
 }
