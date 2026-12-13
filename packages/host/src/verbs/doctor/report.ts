@@ -1,19 +1,3 @@
-// report.ts — `pf doctor`'s report shape (polyforge#286 dev.29 C8; Go:
-// internal/polyforge/cli/verbs_doctor.go doctorCheck/doctorReport/
-// doctorSection, doctor_harnesses.go doctorCellHarnesses, the row-name
-// constants of every doctor_*.go, doctor_workspace.go capRows and
-// doctor_gitdirs.go fmtSize).
-//
-// --json emits {"ok", "checks": [{"name", "status", "detail", "cell"?, "items"?}],
-// "cells"?: {<cell>: {"harnesses"?, "execution_disabled"?, "probe_error"?}}}
-// — field order and omitempty exactly Go's json.Marshal of doctorReport
-// (the descriptors below stand in for the Go struct tags; doctor has no
-// schema of its own). `items` (rc.1) is a row's parts, one entry each, for
-// a reader that acts on them one by one (a settings page); the human output
-// and `detail` stay whole. The rows the dev.29 cut-list deletes (D7, Y1, Y3,
-// plan-arch's bare-metal rows, the owner's 12-04 ruling on `harness
-// claude`) have no name here.
-
 import { cli, go, type GoType } from '../../../../contract/index.ts';
 
 /**
@@ -85,39 +69,6 @@ export interface DoctorSection {
 
 /** A row's verdict: [status, detail], and its items when it has any. */
 export type Row = [status: string, detail: string, items?: DoctorCheckItem[]];
-
-// The check names (stable faces; the details carry the specifics).
-export const docChConfig = 'config';
-export const docChMapping = 'workspace mapping';
-export const docChDirs = 'workspace dirs';
-export const docChYaml = 'workspace yaml';
-export const docChProjects = 'aihub projects';
-export const docChServer = 'server reach';
-export const docChSocket = 'daemon socket';
-/** the warn-only cli.toml hot-reload row */
-export const docChReload = 'config reload';
-export const docChAuth = 'auth';
-/** the workflow contract row (WFC-123) */
-export const docChLanes = 'workflow lanes';
-/** a mapped project with no lane to run work items on (no official lane installed yet) */
-export const docChLanesAvailable = 'lanes available';
-export const docChLayout = 'workspace layout';
-export const docChScratch = 'workspace scratch';
-export const docChMemPolicy = 'workspace memory policy';
-export const docChCapsuleRetention = 'capsule retention';
-export const docChRebuildables = 'rebuildable artifacts';
-export const docChDisk = 'disk watermark';
-export const docChRepoClones = 'workspace repo clones';
-export const docChLightFallbacks = 'light verification fallbacks';
-export const docChBuild = 'pf build';
-export const docChPython = 'python3';
-export const docChDevNull = 'null device';
-export const docChAuditTools = 'audit tools';
-export const docChHostRequires = 'host prerequisites';
-export const docChEnvs = 'environment declarations';
-export const docChCommandPath = 'daemon command path';
-/** the station HOME's git identity row (dev.30 GITID) */
-export const docChGitIdentity = 'git identity';
 
 /** The station remedy every row that once named `pf daemon ensure` names instead (dev.29: the daemon verb is gone; C0's DAEMON-410 wording). */
 export const startStation = 'start the station (the host\'s service manager runs it)';

@@ -17,14 +17,14 @@ import {
   ClaudeNotes, layoutBlock, layoutSection, layoutSectionText, notes, scratch, ScratchDir, strayEntries, FileName,
 } from '../../../../workspace/src/index.ts';
 import { goQuote } from '@polyforge/pf-core/gostd';
-import { capRows, docChLayout, docChMemPolicy, docChScratch, type DoctorCheck } from './report.ts';
+import { capRows, type DoctorCheck } from './report.ts';
 import { errorText } from '@polyforge/kernel';
 
 const trimNL = (s: string): string => (s.endsWith('\n') ? s.slice(0, -1) : s);
 
 /** Go workspaceLayoutCheck: warns about entries outside the convention. */
 export function workspaceLayoutCheck(wss: readonly string[]): DoctorCheck {
-  const c: DoctorCheck = { name: docChLayout, status: '', detail: '' };
+  const c: DoctorCheck = { name: 'workspace layout', status: '', detail: '' };
   const rows: string[] = [];
   const notesOut: string[] = [];
   const errs: string[] = [];
@@ -92,7 +92,7 @@ export function workspaceLayoutCheck(wss: readonly string[]): DoctorCheck {
 
 /** Go memoryPolicyCheck: warns about a mapped workspace path whose cli.toml declares no memory_policy block. */
 export function memoryPolicyCheck(cfg: Config, wss: readonly string[]): DoctorCheck {
-  const c: DoctorCheck = { name: docChMemPolicy, status: 'pass', detail: '' };
+  const c: DoctorCheck = { name: 'workspace memory policy', status: 'pass', detail: '' };
   const missing = wss.filter((ws) => (cfg.memoryPolicy?.get(ws)?.size ?? 0) === 0);
   if (missing.length === 0) {
     c.detail = `every mapped workspace path declares a [memory_policy."<path>".<entry>] block in cli.toml (${wss.length})`;
@@ -110,7 +110,7 @@ export const scratchRetention = 'raw/ 3 days, tasks/ 14 days, sessions/ 14 days'
 
 /** Go scratchCheck: reports — or, with prune, removes — every mapped workspace's stale scratch batches, and reports every stray. */
 export function scratchCheck(wss: readonly string[], now: Date, prune: boolean): DoctorCheck {
-  const c: DoctorCheck = { name: docChScratch, status: 'pass', detail: '' };
+  const c: DoctorCheck = { name: 'workspace scratch', status: 'pass', detail: '' };
   const stale: string[] = [];
   const stray: string[] = [];
   const errs: string[] = [];

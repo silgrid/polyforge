@@ -9,11 +9,10 @@
 // character classes (none of these words holds a letter with a non-ASCII
 // fold partner, k or s).
 
-import { ListItemRe } from '../../../contract/index.ts';
+import { ListItemRe } from './prep-report.ts';
 import { trimRightASCII } from '@polyforge/kernel';
-import { trimSpace } from '../request.ts';
+import { trimSpace } from '../whitespace.ts';
 
-export { AcceptanceNone, AcceptanceRequired } from '../../../pf-core/src/workflow/registry.ts';
 
 /** `(?i)^##\s+(?:acceptance\b|验收)` */
 const acceptanceHeadingRe = /^##[\t\n\f\r ]+(?:[aA][cC][cC][eE][pP][tT][aA][nN][cC][eE]\b|验收)/;

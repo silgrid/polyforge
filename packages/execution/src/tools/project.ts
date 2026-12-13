@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { fileEncodeCheck, EncodeCheckAt } from '../step/stepfollowup.ts';
-import { BatchAttr, KnownRedAttr, latestBatch, knownRedVerdict, type GateWorkItem } from '../workflow/releasegate.ts';
+import { BatchAttr, KnownRedAttr, latestBatch, knownRedVerdict, type GateWorkItem } from '@polyforge/contract/host';
 import { git } from './git.ts';
 import { text } from './scope.ts';
 import type { Repo, ToolInputs, ToolOptions } from './index.ts';

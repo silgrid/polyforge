@@ -16,7 +16,11 @@
 // install); their rows are gone with them.
 
 import { marshal } from '../../../../../packages/contract/index.ts';
-import type { Verb } from '../../kernel/command.ts';
+import { extensionsPointer, type Verb } from '../../kernel/command.ts';
+import { stationToken } from '../../kernel/stepctx.ts';
+import { dirProjects } from '../../shared/mapping.ts';
+import { callEngine, newProxyClient, udsTransport } from '../../transport/index.ts';
+import { lanesAvailableCheck, workflowLanesCheck } from '../../shared/lanes.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { type FlagSet } from '../../kernel/flag.ts';
 import { padRunes } from '@polyforge/pf-core/gostd';
@@ -69,7 +73,14 @@ export const doctorVerb: Verb = {
   async run(cli: CliContext, fs: FlagSet, pos: string[]) {
     if (pos.length !== 0) throw new Error(`doctor: unexpected arguments [${pos.join(' ')}]`);
     const flag = (name: string) => fs.lookup(name)?.value.string() === 'true';
-    const { checks, sections, cells } = await runDoctorChecks(cli, {
+    const token = stationToken(cli.env);
+    const { checks, sections, cells } = await runDoctorChecks({
+      configPath: cli.configPath, env: cli.env, extensionsPointer, dirProjects,
+      workflowLanes: workflowLanesCheck, availableLanes: lanesAvailableCheck,
+      proxy: (socket, profile, timeoutMs) => newProxyClient(socket, profile, { token, timeoutMs }),
+      status: (socket, profile, timeoutMs, harnesses) => callEngine(
+        udsTransport({ socket, profile, token, timeoutMs }), 'GET', '/status', harnesses ? { query: 'harnesses=1' } : {}),
+    }, {
       scratch: flag('prune-scratch'),
       capsules: flag('prune-capsules'),
       rebuildables: flag('prune-rebuildables'),

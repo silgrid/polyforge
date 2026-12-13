@@ -22,7 +22,7 @@ import type { AihubClient } from '@polyforge/hub';
 import { AmbiguousCwdError, candidates, hubFileName, DefaultProfile, HostFileName, matchCwd, unknownProfileDetail, validName, type CwdCandidate, type IndexEntry } from '@polyforge/hub';
 import { defaultConfigPath, HostSet, loadHubFile, loadFileConfig, type Config } from '../../../../packages/settings/src/index.ts';
 import { type Plan } from '../../../../packages/workspace/src/index.ts';
-import { cli, decode, ERROR_CODES } from '../../../../packages/contract/index.ts';
+import { projectOfRef, cli, decode, ERROR_CODES } from '../../../../packages/contract/index.ts';
 import { asPfError, PfError, WrappedError } from '@polyforge/kernel';
 import { stationClient, INDEX_TIMEOUT_MS, newProxyClient, udsTransport } from '../transport/index.ts';
 import type { Writer } from './flag.ts';
@@ -108,20 +108,6 @@ interface IndexRead {
 /** indexUnreadable (profile.go:165, the remedy reworded for dev.29): the Cell is unknown, nothing is sent (DAEMON-410). */
 export function indexUnreadable(cause: Error): PfError {
   return new PfError(ERROR_CODES.ErrDaemonGone, `the Host's effective workspace index could not be read (GET /profiles: ${cause.message}), so this command's Cell is unknown and nothing was sent — start or repair the station (the host's service manager runs it) and retry, or name the Cell with --profile; local commands (pf config, pf doctor, pf init) work without it`);
-}
-
-/** Go projectOfRef: the project of a <project>#<seq> or <project>-<seq> reference ("" for a wi_ id or any other shape). */
-export function projectOfRef(ref: string): string {
-  ref = ref.trim();
-  if (ref === '' || ref.startsWith('wi_')) return '';
-  for (const sep of ['#', '-']) {
-    const i = ref.lastIndexOf(sep);
-    if (i <= 0 || i === ref.length - 1) continue;
-    const tail = ref.slice(i + 1);
-    // strconv.ParseUint(tail, 10, 63)
-    if (/^[0-9]+$/.test(tail) && BigInt(tail) < 1n << 63n) return ref.slice(0, i);
-  }
-  return '';
 }
 
 /** One invocation (Go: cli.Context). */

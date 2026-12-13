@@ -20,7 +20,7 @@ import { GoRawJSON } from '../../../../../packages/kernel/src/index.ts';
 import { api, cli as cliT, decode, ERROR_CODES, go, marshal, protocol, wistatus, type GoType } from '../../../../../packages/contract/index.ts';
 import { asPfError, errorText, PfError, WrappedError } from '@polyforge/kernel';
 import { requiresAcceptance } from '@polyforge/pf-core/workflow';
-import { hasAcceptance } from '../../../../../packages/execution/src/index.ts';
+import { hasAcceptance } from '@polyforge/contract/host';
 import { hasAnalysis } from '../../../../../packages/contract/index.ts';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';

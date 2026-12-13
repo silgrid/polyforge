@@ -24,7 +24,7 @@ import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from '
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { parseReleasePayloadVersion } from '../../packages/contract/src/release-order.mjs';
+import { DEFAULT_UPDATE_CHANNEL, parseReleasePayloadVersion, UPDATE_CHANNELS } from '../../packages/contract/src/index.ts';
 import { EnvelopeError, keyIdFor, verifyEnvelope } from '../../tools/release/lib/envelope.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -41,8 +41,8 @@ const fail = message => { throw new BuildError(message); };
 
 // The page's channels in the order of its switch, most stable first; the primary one's section has the full grid and
 // the hero's buttons.
-export const CHANNELS = ['release', 'rc'];
-export const PRIMARY = 'rc';
+export const CHANNELS = UPDATE_CHANNELS;
+export const PRIMARY = DEFAULT_UPDATE_CHANNEL;
 const LABELS = { release: '正式版', rc: '预览版', test: '演练' };
 // Every public channel is signed by one key under the name dev; the kit's rehearsal channel test by a throwaway key named test.
 export const keyNameFor = primary => primary === 'test' ? 'test' : 'dev';

@@ -16,7 +16,7 @@ import { isPlaceholder, loadFileConfig, resolveSteps, type Catalog } from '../..
 import { loadWorkspaceYAML, type WorkspaceConfig } from '../../../../../packages/workspace/src/index.ts';
 import { go, GoTyped, type GoType } from '../../../../../packages/contract/index.ts';
 import { contractErrorText, ContractVersion, mappingNode, SkillsDir, SourceWorkspace, WorkflowFile, type Lane, type Step } from '@polyforge/pf-core/workflow';
-import { acceptanceCriteria } from '../../../../../packages/execution/src/index.ts';
+import { acceptanceCriteria } from '@polyforge/contract/host';
 import { relaxations } from '../../../../../packages/session/src/access/index.ts';
 import { parseCommandArgs, type CliContext, type FlagSet } from '../../kernel/index.ts';
 import {

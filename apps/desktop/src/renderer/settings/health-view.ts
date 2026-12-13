@@ -1,12 +1,4 @@
-// 设置 › 主机 › 健康检查's rows: pf doctor's rows as they are judged (packages/host/src/host-health.ts runs
-// `pf --json doctor`) with a Chinese title, one of 2 blocks (主机 or 工作空间, by what the check reads), one sentence and
-// the fix a row offers, plus what the check read itself (the host's services, Tailscale, the download origins, the state
-// and install disks, the host's umask), and the Linux app's own computer (the AppArmor profile its Chromium sandbox
-// needs where user namespaces are restricted). Nothing is judged again here: a row's status is the one doctor or the
-// check gave (the disk's 70% and 95% are this page's). A doctor row with items (its tools) lists them as parts, each
-// with its own fix: a command its hint names → 复制命令, any other its hint in the sentence. doctorTable holds every
-// check of doctor's report.ts (health-rows.test.ts reads them and fails on a drift). doctor's own English words stay
-// under 「原文」, `Cell` said as 连接.
+import { doctorPresentation } from '../../../../../packages/ui/index.ts';
 import { formatBytes } from '../format.ts';
 import { linuxSandboxCommand } from '../../shared/linux-sandbox.ts';
 import type { LinuxSandbox } from '../../shared/linux-sandbox.ts';
@@ -49,54 +41,13 @@ export type HealthInputs = {
   linuxSandbox?: LinuxSandbox;
 };
 
-type Entry = {
-  title: string; group: HealthGroup;
-  /** The sentence of a row that warns or fails (by status; `warn` stands for both when `fail` is absent). */
-  fix?: Partial<Record<'warn' | 'fail', string>>;
-  action?: HealthAction;
-};
-
 const open = (label: string, page: SettingsPage, target?: SettingsTarget): HealthAction =>
   ({ kind: 'open', label, page, ...(target ? { target } : {}) });
 const copy = (text: string): HealthAction => ({ kind: 'copy', label: '复制命令', text });
-const connections = open('打开连接', 'cells');
-const workspaces = open('打开工作空间', 'workspaces');
-
-/** pf doctor's rows by name (report.ts's check names); a row this table does not know keeps its own name, in 主机. */
-export const doctorTable: Record<string, Entry> = {
-  'pf build': { title: 'Polyforge 版本', group: 'host' },
-  'daemon socket': { title: '执行引擎', group: 'host', fix: { fail: '执行引擎没有回答，请检查主机服务。' } },
-  'config reload': { title: '配置热加载', group: 'host', fix: { warn: '配置文件的改动没有生效，见原文。' } },
-  config: { title: '主机配置文件', group: 'host', fix: { fail: '配置文件读不出来，依赖它的检查都跳过了，见原文。' } },
-  python3: { title: 'Python 3（步骤脚本用）', group: 'host', fix: { fail: '步骤脚本要 Python 3.12 或更新版本，修法见原文。' } },
-  'null device': { title: '/dev/null', group: 'host', fix: { fail: '/dev/null 不再是空设备，请在系统中检查设备，见原文。' } },
-  'audit tools': { title: '依赖审计工具', group: 'host', fix: { warn: '缺少依赖审计用的 npm 或 govulncheck，完整门禁的依赖审计会失败。' } },
-  'daemon command path': { title: '步骤的 PATH', group: 'host', fix: { warn: '步骤的 PATH 上找不到某些工具，修法（pf config 命令）见原文。' } },
-  'git identity': { title: 'Git 身份', group: 'host', fix: { warn: '提交用的 Git 身份没有配好。' }, action: open('去设置', 'github', { section: 'identity' }) },
-  'server reach': { title: '连得上 AIHub', group: 'host', fix: { fail: '连不上 AIHub，见原文。' }, action: connections },
-  auth: { title: 'AIHub 密钥', group: 'host', fix: { fail: 'AIHub 不接受这个连接的密钥。' }, action: connections },
-  'workspace mapping': { title: '工作空间映射', group: 'workspace',
-    fix: { warn: '有连接还没有映射工作空间：它只读数据，不执行工单。', fail: '工作空间映射有误，见原文。' }, action: workspaces },
-  'aihub projects': { title: '映射的项目', group: 'workspace', fix: { fail: '有映射的项目在 AIHub 上读不到。' }, action: workspaces },
-  'workspace dirs': { title: '工作空间目录', group: 'workspace', fix: { fail: '有映射的工作空间目录不存在。' } },
-  'workspace yaml': { title: '工作空间配置', group: 'workspace', fix: { warn: '工作空间配置（.polyforge.yaml）有需要注意的地方，见原文。',
-    fail: '工作空间配置（.polyforge.yaml）有错，领取工单会被拒绝，见原文。' } },
-  'workflow lanes': { title: '工作流', group: 'workspace', fix: { warn: '有工作流定义需要注意，见原文。', fail: '有内置工作流定义有错，见原文。' } },
-  'lanes available': { title: '可用的工作流', group: 'workspace',
-    fix: { warn: '有项目还没有可用的工作流：在「工作流」页新建一条，或在工作空间的 .polyforge/workflows/ 里加一条。' } },
-  'workspace layout': { title: '工作空间布局', group: 'workspace', fix: { warn: '工作空间根目录里有不该放的东西，去处见原文。' } },
-  'workspace memory policy': { title: '记忆策略', group: 'workspace',
-    fix: { warn: '有工作空间还没有记忆策略：在终端运行 pf init <工作空间> 写入默认策略。' } },
-  'workspace repo clones': { title: '仓库克隆', group: 'workspace', fix: { warn: '有仓库克隆里有未提交或未推送的改动，见原文。' } },
-  'light verification fallbacks': { title: '轻量验证回退', group: 'workspace' },
-  'host prerequisites': { title: '项目要求的主机工具', group: 'workspace',
-    fix: { fail: '有项目要求的工具在此主机上没装好，各项目给的安装提示见原文。', warn: '有项目的主机要求读不出来，见原文。' } },
-  'environment declarations': { title: '环境声明', group: 'workspace',
-    fix: { warn: '有仓库的环境声明里写了地址，见原文。', fail: '有仓库的环境声明不合格，不会部署它，逐个原因见原文。' } },
-  'workspace scratch': { title: '临时目录', group: 'host', fix: { warn: '临时目录里有过期或放错位置的内容。' } },
-  'capsule retention': { title: '胶囊保留', group: 'workspace', fix: { warn: '有可以精简的旧胶囊。' } },
-  'rebuildable artifacts': { title: '可重建产物', group: 'workspace', fix: { warn: '已结束的工单里有可以删掉的构建产物。' } },
-  'disk watermark': { title: '磁盘用量', group: 'host', fix: { warn: '磁盘用量超过 70%，或有目录读不出来，见原文。' } },
+const actions = {
+  connections: open('打开连接', 'cells'),
+  workspaces: open('打开工作空间', 'workspaces'),
+  identity: open('去设置', 'github', { section: 'identity' }),
 };
 
 const statusOrder: Record<HealthStatus, number> = { fail: 0, warn: 1, pass: 2, skip: 3 };
@@ -133,12 +84,9 @@ function commandPathPart(item: DoctorItem, index: number): HealthPart {
 
 function doctorRows(report: HealthReport, input: HealthInputs): HealthRow[] {
   return report.checks.map(check => {
-    const entry: Entry = doctorTable[check.name] ?? { title: check.name, group: 'host' };
-    const bad = check.status === 'fail' || check.status === 'warn';
-    let summary = check.status === 'skip' ? '未检查：前置条件不满足，见原文。'
-      : bad ? entry.fix?.[check.status as 'warn' | 'fail'] ?? entry.fix?.warn ?? entry.fix?.fail ?? '见原文。'
-        : check.name === 'pf build' ? check.detail : '正常';
-    let action = bad ? entry.action : undefined;
+    const entry = doctorPresentation(check.name, check.status, check.detail);
+    let summary = entry.summary;
+    let action = entry.action ? actions[entry.action] : undefined;
     let parts: HealthPart[] | undefined;
     if (check.items && (check.name === 'host prerequisites' || check.name === 'daemon command path')) {
       parts = check.items.map((item, index) => check.name === 'host prerequisites' ? prerequisitePart(item, index) : commandPathPart(item, index));

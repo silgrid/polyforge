@@ -199,10 +199,10 @@ export function udsHubTransport(opts: { socket: string; token?: string; refusal?
  * the token; refusal (the resolver's answer) refuses every call before any
  * dial; 120 s timeout.
  */
-export function newProxyClient(socket: string, profile: string, opts: { token?: string; refusal?: Error | null } = {}): AihubClient {
+export function newProxyClient(socket: string, profile: string, opts: { token?: string; refusal?: Error | null; timeoutMs?: number } = {}): AihubClient {
   return new AihubClient(proxyBase, '', {
     header: profile !== '' ? { 'X-PF-Profile': profile } : undefined,
-    timeoutMs: ENGINE_TIMEOUT_MS,
+    timeoutMs: opts.timeoutMs ?? ENGINE_TIMEOUT_MS,
     transport: udsHubTransport({ socket, token: opts.token, refusal: opts.refusal }),
   });
 }

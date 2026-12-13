@@ -1,14 +1,14 @@
-// carries: apps/desktop/src/renderer/settings/health-rows.ts, apps/desktop/src/renderer/settings/health-client.ts
+// carries: apps/desktop/src/renderer/settings/health-view.ts, apps/desktop/src/renderer/settings/health-client.ts
 // 健康检查's rows from doctor's report and the check's own reads: a Chinese title, one of 2 blocks (主机, 工作空间 —
-// every row's block pinned, doctorTable against doctor's check names), one sentence and the action a row offers; a
+// every row's block pinned against the health registry), one sentence and the action a row offers; a
 // row's parts (doctor's items) each with its own fix — a hint's command to copy, else the hint in the sentence; the
 // blocks in order, open where a row needs care; the phone's short list; the route's reader; no banned word anywhere.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { healthChecks, type HealthCheck } from '@polyforge/contract';
 import { test } from 'node:test';
 import { healthRunOf } from '../src/renderer/settings/health-client.ts';
-import { doctorTable, healthCounts, healthRows, healthSections, phoneRows } from '../src/renderer/settings/health-rows.ts';
-import type { HealthRow } from '../src/renderer/settings/health-rows.ts';
+import { healthCounts, healthRows, healthSections, phoneRows } from '../src/renderer/settings/health-view.ts';
+import type { HealthRow } from '../src/renderer/settings/health-view.ts';
 
 const banned = ['工作站', '客户端', '宿主机', 'Cell'];
 const doctor = {
@@ -118,11 +118,15 @@ test('every row is in exactly one of the 2 blocks, as the assignment list says',
   assert.equal(sections.reduce((sum, section) => sum + section.rows.length, 0), rows.length);
 });
 
-test('doctorTable names every check doctor\'s report.ts declares, and no other', () => {
-  const report = readFileSync(new URL('../../../packages/host/src/verbs/doctor/report.ts', import.meta.url), 'utf8');
-  const checks = [...report.matchAll(/^export const docCh\w+ = '([^']+)';$/gm)].map(match => match[1]!);
-  assert.ok(checks.length >= 27, `report.ts declares ${checks.length} check names`);
-  assert.deepEqual(Object.keys(doctorTable).sort(), [...checks].sort());
+test('every registered check has exactly one pinned block and a page title', () => {
+  const names = blocks.flatMap(([id]) => id.startsWith('doctor:') ? [id.slice('doctor:'.length, -1)] : []);
+  assert.ok(names.length >= 27);
+  assert.deepEqual(healthChecks.doctor.map(c => c.name).sort(), names.sort());
+  const checks = names.map(name => ({ name, status: 'pass' as const, detail: '' }));
+  for (const row of healthRows({ doctor: { ok: true, checks } })) {
+    if (row.id === 'doctor:null device:') assert.equal(row.title, '/dev/null');
+    else assert.match(row.title, /[\u4e00-\u9fff]/);
+  }
 });
 
 test('a project\'s tools, one part each: a hint\'s command is copied, any other says its hint', () => {
@@ -245,7 +249,7 @@ test('the Linux app row: the AppArmor install command where the system restricts
 
 test('every title, summary and label says no banned word', () => {
   const texts: string[] = [];
-  for (const entry of Object.values(doctorTable)) texts.push(entry.title, ...Object.values(entry.fix ?? {}));
+  for (const entry of healthChecks.doctor as readonly HealthCheck[]) texts.push(entry.title, ...Object.values(entry.fix ?? {}));
   const rows = healthRows({ doctor: { ok: false, checks: [...structuredClone(doctor).checks.filter(check => check.name !== 'host prerequisites'),
     structuredClone(prerequisites)] as never },
     disk: { totalBytes: 100, usedBytes: 99, availableBytes: 1 }, umask: '0077',

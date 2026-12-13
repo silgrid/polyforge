@@ -1,4 +1,4 @@
-// carries: packages/host/src/release/index.ts, packages/execution/src/workflow/releasegate.ts, packages/contract/src/contract/version-ticket.ts, apps/pf/src/verbs/file/release.ts, packages/workitem/src/verbs/file/release.ts, internal/aihub/server/release.go, internal/aihub/core/knownred.go
+// carries: packages/host/src/release/index.ts, packages/contract/src/contract/releasegate.ts, packages/contract/src/contract/version-ticket.ts, apps/pf/src/verbs/file/release.ts, packages/workitem/src/verbs/file/release.ts, internal/aihub/server/release.go, internal/aihub/core/knownred.go
 package test
 
 // pf359_release_gate_e2e_test.go: a milestone's version ticket through the

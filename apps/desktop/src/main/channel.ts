@@ -11,7 +11,7 @@ import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { maxEnvelopeBytes, newerRelease, openEnvelope as openSignedEnvelope, releaseVersion } from '../../../../packages/contract/src/index.ts';
 import type { ChannelPayload } from '../../../../packages/contract/src/index.ts';
-import { DEFAULT_UPDATE_CHANNEL, isUpdateChannel } from '../shared/client-app-bridge.ts';
+import { DEFAULT_UPDATE_CHANNEL, isUpdateChannel } from '@polyforge/contract';
 import type { UpdateChannel } from '../shared/client-app-bridge.ts';
 import { writePrivateAtomic } from './private-file.ts';
 
@@ -60,14 +60,6 @@ export function readChannelChoice(userData: string): UpdateChannel | undefined {
 /** The channel the app reads: the saved one, else the default. */
 export function effectiveChannel(saved: UpdateChannel | undefined): UpdateChannel {
   return saved ?? DEFAULT_UPDATE_CHANNEL;
-}
-
-/**
- * The channels a check of `name` reads: it and every steadier one, so a release published on a steadier channel after
- * the chosen one's newest is still offered. Their newest in the release order wins.
- */
-export function channelsFrom(name: UpdateChannel): UpdateChannel[] {
-  return name === 'rc' ? ['rc', 'release'] : ['release'];
 }
 
 export async function saveChannelChoice(userData: string, channel: UpdateChannel): Promise<void> {

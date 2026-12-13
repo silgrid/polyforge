@@ -7,7 +7,8 @@
 // relays /aihub/<path> to a fake hub handler, on a real unix socket.
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { HubHandler } from '../../../../conformance/doctor-station.mts';
+export { fakeStation, type HubHandler, type Seen, type Station, type StationOptions } from '../../../../conformance/doctor-station.mts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runPf } from '../../../../conformance/doctor-runner.mts';
@@ -16,13 +17,13 @@ export { runPf };
 /** Temp directories removed by cleanup(). */
 export class Temps {
   #dirs: string[] = [];
-  #servers: Server[] = [];
+  #servers: { close(done: () => void): void }[] = [];
   dir(prefix = 'c8-'): string {
     const d = mkdtempSync(join(tmpdir(), prefix));
     this.#dirs.push(d);
     return d;
   }
-  server(s: Server): void {
+  server(s: { close(done: () => void): void }): void {
     this.#servers.push(s);
   }
   async cleanup(): Promise<void> {
@@ -59,29 +60,6 @@ export function find(doc: DoctorDoc, name: string, cell?: string): { status: str
   return { status: c.status, detail: c.detail };
 }
 
-/** One request the fake station saw. */
-export interface Seen {
-  method: string;
-  path: string;
-  profile: string;
-}
-
-/** The fake hub: answers one /aihub request (path without the /aihub prefix). */
-export type HubHandler = (req: { method: string; path: string; query: URLSearchParams; profile: string; body: string }) => { status?: number; body: string; hijack?: boolean } | undefined;
-
-/** The fake station's options. */
-export interface StationOptions {
-  /** GET /status per profile ("" = the default Cell / Host route): the JSON body, or undefined for 404 */
-  status?: (profile: string, harnesses: boolean) => string | undefined;
-  hub?: HubHandler;
-}
-
-/** A fake station on a unix socket. */
-export interface Station {
-  socket: string;
-  seen: Seen[];
-}
-
 /** Go's fake daemon status document (liveDaemonSocketLanes): machine id, the step PATH (with a pf), the lane set. */
 export function statusDoc(machineID: string, opts: { workflowsDir?: string; stepPath?: string; jobs?: string[]; extra?: Record<string, unknown> } = {}): string {
   return JSON.stringify({
@@ -97,41 +75,6 @@ export function statusDoc(machineID: string, opts: { workflowsDir?: string; step
     reload: {},
     ...opts.extra,
   });
-}
-
-/** Starts a fake station (Go newFakeDaemon + cellFront): GET /status and /aihub/<path>. */
-export async function fakeStation(t: Temps, opts: StationOptions): Promise<Station> {
-  const dir = t.dir('c8-sock-');
-  const socket = join(dir, 's.sock');
-  const seen: Seen[] = [];
-  const server = createServer((req: IncomingMessage, res: ServerResponse) => {
-    const chunks: Buffer[] = [];
-    req.on('data', (c: Buffer) => chunks.push(c));
-    req.on('end', () => {
-      const url = new URL(req.url ?? '/', 'http://daemon');
-      const profile = String(req.headers['x-pf-profile'] ?? '');
-      seen.push({ method: req.method ?? '', path: url.pathname + url.search, profile });
-      const send = (status: number, body: string) => {
-        res.writeHead(status, { 'Content-Type': 'application/json' });
-        res.end(body);
-      };
-      if (url.pathname.startsWith('/aihub/')) {
-        const a = opts.hub?.({ method: req.method ?? '', path: url.pathname.slice('/aihub'.length), query: url.searchParams, profile, body: Buffer.concat(chunks).toString('utf8') });
-        if (a === undefined) return send(404, '{"code":"CORE-404","detail":"not found"}');
-        if (a.hijack) return void req.socket.destroy(); // a transport failure mid-exchange (Go: hijackClose)
-        return send(a.status ?? 200, a.body);
-      }
-      if (req.method === 'GET' && url.pathname === '/status') {
-        const body = opts.status?.(profile, url.searchParams.get('harnesses') === '1');
-        if (body === undefined) return send(404, '{"code":"DAEMON-404","detail":"no such Cell"}');
-        return send(200, body);
-      }
-      send(404, '404 page not found\n');
-    });
-  });
-  await new Promise<void>((res) => server.listen(socket, () => res()));
-  t.server(server);
-  return { socket, seen };
 }
 
 /** Go aiSever's hub: per-project GET /api/v1/projects/<name>/ready-queue (known → 200, else 404), `{}` for the rest. */

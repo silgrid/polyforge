@@ -8,9 +8,6 @@ deep	apps/desktop/test/github-auth.spec.ts	packages/host/test/github-fixture.ts
 deep	apps/desktop/test/host-cookie-ports.spec.ts	packages/session/src/adapters/types.ts
 deep	apps/desktop/test/model-connections.spec.ts	packages/session/src/harnesses.ts
 deep	apps/desktop/test/session-running-detail.test.ts	packages/session/src/pi-background.ts
-deep	apps/hostop/linux.ts	packages/contract/src/versions.ts
-deep	apps/hostop/state/platform.ts	packages/session/src/pi-extensions/common.ts
-deep	apps/hostop/test/state.test.mjs	packages/session/src/pi-extensions/common.ts
 deep	apps/pf/src/kernel/command.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/kernel/flag.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/kernel/run.ts	packages/pf-core/src/gostd/index.ts
@@ -63,10 +60,6 @@ deep	apps/pf/test/verbs-config/helpers.ts	packages/pf-core/src/workflow/index.ts
 deep	apps/pf/test/verbs-config/xval.test.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/test/verbs-workflows/access.test.ts	packages/pf-core/src/workflow/index.ts
 deep	apps/pf/test/verbs-workflows/contract-adapt.test.ts	packages/pf-core/src/workflow/index.ts
-deep	apps/site/build.mjs	packages/contract/src/release-order.mjs
-deep	apps/site/test/build.test.mjs	packages/contract/src/versions.ts
-deep	apps/station/bundle/native-layout.mjs	packages/contract/src/versions.ts
-deep	apps/station/bundle/native-package.mjs	packages/contract/src/versions.ts
 deep	apps/station/bundle/package.mjs	packages/pf-core/src/workflow/official.ts
 deep	apps/station/src/compile-cache.ts	packages/session/src/runtime/spawn/index.ts
 deep	apps/station/src/engine/launch.ts	packages/pf-core/src/gostd/index.ts
@@ -196,7 +189,6 @@ deep	packages/execution/src/step/stephandoff.ts	packages/pf-engine/src/stepcall/
 deep	packages/execution/src/step/stephub.ts	packages/pf-engine/src/stepcall/index.ts
 deep	packages/execution/src/step/types.ts	packages/pf-engine/src/driver/state/index.ts
 deep	packages/execution/src/step/types.ts	packages/pf-engine/src/seams/index.ts
-deep	packages/execution/src/workflow/acceptance.ts	packages/pf-core/src/workflow/registry.ts
 deep	packages/execution/src/workflow/rehearsal.ts	packages/pf-core/src/workflow/registry.ts
 deep	packages/execution/test/analysis/assembly.test.ts	packages/session/src/task/index.ts
 deep	packages/execution/test/analysis/fixtures.ts	packages/pf-core/src/workflow/index.ts
@@ -246,21 +238,17 @@ deep	packages/execution/test/step/stepenv.test.ts	packages/session/src/spawn/ind
 deep	packages/execution/test/step/w346-stamps.test.ts	packages/pf-engine/src/stepcall/index.ts
 deep	packages/execution/test/workflow-envdecl.test.ts	packages/contract/scripts/gen-contract.ts
 deep	packages/execution/test/workflow-releasegate.test.ts	packages/contract/scripts/gen-contract.ts
-deep	packages/host/src/release/index.ts	packages/execution/src/workflow/releasegate.ts
 deep	packages/host/src/verbs/doctor/capsulegc.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/host/src/verbs/doctor/commandpath.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/host/src/verbs/doctor/disk.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/host/src/verbs/doctor/envs.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/host/src/verbs/doctor/gitdirs.ts	packages/execution/src/capsule/index.ts
 deep	packages/host/src/verbs/doctor/gitdirs.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/host/src/verbs/doctor/gofs.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/host/src/verbs/doctor/host.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/host/src/verbs/doctor/hostrequires.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/host/src/verbs/doctor/ladder.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/host/src/verbs/doctor/lanes.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/host/src/verbs/doctor/lightfallbacks.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/host/src/verbs/doctor/proc.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/host/src/verbs/doctor/rebuildables.ts	packages/execution/src/capsule/index.ts
 deep	packages/host/src/verbs/doctor/rebuildables.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/host/src/verbs/doctor/repos.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/host/src/verbs/doctor/workspace.ts	packages/pf-core/src/gostd/index.ts
@@ -356,7 +344,6 @@ deep	packages/messaging/test/jobs/answer.test.ts	packages/pf-station/test/jobs/f
 deep	packages/pf-core/scripts/check-mutants.ts	packages/contract/scripts/gen-contract.ts
 deep	packages/pf-core/src/workflow/load.ts	packages/workitem/src/workflow/candidate.ts
 deep	packages/pf-core/src/workflow/registry.ts	packages/workitem/src/workflow/candidate.ts
-deep	packages/pf-core/test/workflow-funcs.test.ts	packages/execution/src/workflow/acceptance.ts
 deep	packages/pf-core/test/workflow-funcs.test.ts	packages/execution/src/workflow/analysis.ts
 deep	packages/pf-core/test/workflow-funcs.test.ts	packages/workitem/src/workflow/candidate.ts
 deep	packages/pf-engine/src/driver/interact/handoff.ts	packages/execution/src/capsule/index.ts
@@ -988,33 +975,20 @@ edge	execution	packages/pf-station/test/engine/step-path.test.ts	apps	apps/stati
 edge	execution	packages/pf-station/test/jobs/fakes.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/pf-station/test/watch/fixtures.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/pf-station/test/watch/progresslookup.test.ts	apps	apps/station/src/engine/station.ts
-edge	host	packages/host/src/release/index.ts	execution	packages/execution/src/workflow/releasegate.ts
 edge	host	packages/host/src/verbs/doctor/capsulegc.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	host	packages/host/src/verbs/doctor/commandpath.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	host	packages/host/src/verbs/doctor/disk.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	host	packages/host/src/verbs/doctor/envs.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	host	packages/host/src/verbs/doctor/gitdirs.ts	apps	apps/pf/src/kernel/context.ts
-edge	host	packages/host/src/verbs/doctor/gitdirs.ts	execution	packages/execution/src/capsule/index.ts
 edge	host	packages/host/src/verbs/doctor/gitdirs.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	host	packages/host/src/verbs/doctor/gofs.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	host	packages/host/src/verbs/doctor/host.ts	apps	apps/pf/src/kernel/version.ts
 edge	host	packages/host/src/verbs/doctor/host.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	host	packages/host/src/verbs/doctor/hostrequires.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	host	packages/host/src/verbs/doctor/ladder.ts	apps	apps/pf/src/kernel/command.ts
-edge	host	packages/host/src/verbs/doctor/ladder.ts	apps	apps/pf/src/kernel/context.ts
-edge	host	packages/host/src/verbs/doctor/ladder.ts	apps	apps/pf/src/kernel/stepctx.ts
-edge	host	packages/host/src/verbs/doctor/ladder.ts	apps	apps/pf/src/shared/mapping.ts
-edge	host	packages/host/src/verbs/doctor/ladder.ts	apps	apps/pf/src/transport/index.ts
 edge	host	packages/host/src/verbs/doctor/ladder.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	host	packages/host/src/verbs/doctor/lanes.ts	apps	apps/pf/src/shared/lanes.ts
-edge	host	packages/host/src/verbs/doctor/lanes.ts	workflow	packages/pf-core/src/workflow/index.ts
 edge	host	packages/host/src/verbs/doctor/lightfallbacks.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	host	packages/host/src/verbs/doctor/proc.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	host	packages/host/src/verbs/doctor/rebuildables.ts	execution	packages/execution/src/capsule/index.ts
 edge	host	packages/host/src/verbs/doctor/rebuildables.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	host	packages/host/src/verbs/doctor/repos.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	host	packages/host/src/verbs/doctor/workspace.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	host	packages/host/src/verbs/doctor/yaml.ts	apps	apps/pf/src/kernel/command.ts
 edge	host	packages/host/src/verbs/doctor/yaml.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	host	packages/host/src/verbs/doctor/yaml.ts	workflow	packages/pf-core/src/workflow/index.ts
 edge	host	packages/host/test/verbs-doctor/helpers.ts	workflow	packages/pf-core/src/workflow/index.ts
@@ -1291,7 +1265,6 @@ edge	workflow	packages/pf-core/src/workflow/snapshot.ts	gostd	packages/pf-core/s
 edge	workflow	packages/pf-core/src/workflow/workflow.ts	gostd	packages/pf-core/src/gostd/filepath.ts
 edge	workflow	packages/pf-core/src/workflow/workflow.ts	gostd	packages/pf-core/src/gostd/oserr.ts
 edge	workflow	packages/pf-core/src/workflow/workflow.ts	gostd	packages/pf-core/src/gostd/text.ts
-edge	workflow	packages/pf-core/test/workflow-funcs.test.ts	execution	packages/execution/src/workflow/acceptance.ts
 edge	workflow	packages/pf-core/test/workflow-funcs.test.ts	execution	packages/execution/src/workflow/analysis.ts
 edge	workflow	packages/pf-core/test/workflow-funcs.test.ts	gostd	packages/pf-core/src/gostd/filepath.ts
 edge	workflow	packages/pf-core/test/workflow-funcs.test.ts	gostd	packages/pf-core/src/gostd/text.ts
@@ -1362,7 +1335,6 @@ edge	workspace	packages/workspace/test/jobs/overrides.test.ts	execution	packages
 edge	workspace	packages/workspace/test/jobs/overrides.test.ts	execution	packages/pf-station/test/jobs/fakes.ts
 http	packages/execution/test/gitops/gitops.test.ts	node:http
 http	packages/execution/test/gitops/taskref.test.ts	node:http
-http	packages/host/test/verbs-doctor/helpers.ts	node:http
 http	packages/hub/src/aihub/client.ts	node:http
 http	packages/hub/src/aihub/client.ts	node:https
 http	packages/pf-station/test/engine/w72.test.ts	node:http

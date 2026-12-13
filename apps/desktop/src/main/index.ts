@@ -11,8 +11,9 @@ import {
   ADD_WORKSTATION, FORCE_QUIT, OPEN_WORKSTATION, QUIT_LAUNCHER_SEARCH, QUIT_STATUS, STATUS, THEME, WORKSTATIONS, WORKSTATIONS_CHANGED,
 } from '../launcher/bridge.ts';
 import type { LauncherWorkstation, QuitView } from '../launcher/bridge.ts';
-import { androidDownloadUrl, CLIENT_APP_UPDATE, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS, DEFAULT_UPDATE_CHANNEL,
-  githubDeviceUrl, isUpdateChannel, releasesUrl, UPDATE_CHANNELS } from '../shared/client-app-bridge.ts';
+import { androidDownloadUrl, CLIENT_APP_UPDATE, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS,
+  githubDeviceUrl, releasesUrl } from '../shared/client-app-bridge.ts';
+import { channelsFrom, DEFAULT_UPDATE_CHANNEL, isUpdateChannel, UPDATE_CHANNELS } from '@polyforge/contract';
 import type {
   ClientWorkstation, WorkstationChange, WorkstationDraft, WorkstationFailure, WorkstationId, WorkstationResult, WorkstationStatus,
 } from '../shared/client-app-bridge.ts';
@@ -25,7 +26,7 @@ import type { HostMode } from './app-quit.ts';
 import { readLoginItem } from './host-mode.ts';
 import { menuBarIcon } from './menu-bar.ts';
 import { createAppUpdate, watchAppUpdate } from './app-update.ts';
-import { appRelease, channelOf, channelsFrom, effectiveChannel, readChannelChoice, saveChannelChoice, webFetch } from './channel.ts';
+import { appRelease, channelOf, effectiveChannel, readChannelChoice, saveChannelChoice, webFetch } from './channel.ts';
 import { allowsHostDownload, createHostDownloads } from './host-downloads.ts';
 import { darwinHostPaths } from './darwin-host.ts';
 import { darwinLocalHost } from './darwin-host-app.ts';

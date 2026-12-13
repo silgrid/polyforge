@@ -71,11 +71,11 @@ test('TestDoctorWarnsOnAPlaceholderFirstCandidate', T, () => {
   writeLane(wf, 'autopilot', 'defaults:\n  model_candidates: [pi:example-claude/claude-opus-5]\nsteps:\n  - id: sync\n    model_candidates: [pi:example-gateway/model-a]\n  - id: work\n');
   const ws = t.dir();
   const plan = Plan.build([{ workspace: ws, projects: ['p'] }]);
-  let [st, detail] = workspaceYamlCheck(plan, null, null, wf, true);
+  let [st, detail] = workspaceYamlCheck(plan, null, null, wf, true, 'see extensions');
   assert.equal(st, 'warn');
   assert.ok(detail.includes('placeholder model') && detail.includes('p/autopilot/sync') && detail.includes('p/autopilot/work'), detail);
   writeFileSync(join(ws, '.polyforge.yaml'), 'steps:\n  p:\n    default: { models: [pi:prov/model-a] }\n');
-  [st, detail] = workspaceYamlCheck(plan, null, null, wf, true);
+  [st, detail] = workspaceYamlCheck(plan, null, null, wf, true, 'see extensions');
   assert.equal(st, 'pass', detail);
   assert.ok(!detail.includes('placeholder'));
 });

@@ -13,8 +13,9 @@
 // disagree about one release object.
 
 import { acceptanceCriteria } from './acceptance.ts';
-import { trimSpace } from '../request.ts';
-import { nonEmpty, objectAt, releasePlanOf, stampOf, wistatus, type BatchChoice, type GateItem, type GateResult, type RehearsalChoice, type ReleasePlan } from '../../../contract/index.ts';
+import { trimSpace } from '../whitespace.ts';
+import { nonEmpty, objectAt, releasePlanOf, stampOf, type BatchChoice, type GateItem, type GateResult, type RehearsalChoice, type ReleasePlan } from './version-ticket.ts';
+import * as wistatus from './wistatus.ts';
 
 /** The attrs key the gate writes its last answer under. */
 export const ReleaseGateAttr = 'release_gate';

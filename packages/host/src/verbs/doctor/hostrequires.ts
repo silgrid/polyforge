@@ -19,7 +19,7 @@ import { formatDuration } from '@polyforge/pf-core/gostd';
 import { readDir } from './gofs.ts';
 import type { DoctorRun } from './ladder.ts';
 import { runBounded } from './proc.ts';
-import { docChHostRequires, row, type DoctorCheck, type DoctorCheckItem, type Row } from './report.ts';
+import { row, type DoctorCheck, type DoctorCheckItem, type Row } from './report.ts';
 
 /** one probe's and one engine call's bound (a test seam) */
 export const hostRequiresSeams = { timeoutMs: 30_000 };
@@ -44,7 +44,7 @@ interface HostRequire {
 
 /** Go hostRequiresRow: probes every host prerequisite the .repo clones of the workspaces declare. */
 export async function hostRequiresRow(workspaces: readonly string[], engine: string, stepPath: string, timeoutMs: number, env: Readonly<Record<string, string | undefined>>): Promise<DoctorCheck> {
-  const c: DoctorCheck = { name: docChHostRequires, status: '', detail: '' };
+  const c: DoctorCheck = { name: 'host prerequisites', status: '', detail: '' };
   const met: string[] = [];
   const unmet: string[] = [];
   const notes: string[] = [];

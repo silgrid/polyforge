@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { healthChecks } from '../../packages/contract/src/index.ts';
 import type { HostOpRun } from './state.ts';
 
 export class OpError extends Error {}
@@ -88,7 +89,7 @@ export async function runLifecycle(run: HostOpRun, p: HostPlatform, opts: { roll
     while (p.now() <= deadline) {
       run.read();
       const before = await p.restartIdentity();
-      const probes = await Promise.all([p.pageReady(), p.authReady(), p.socketReady(version), p.hubReady()]);
+      const probes = await Promise.all(healthChecks.hostop.map(key => key === 'socketReady' ? p[key](version) : p[key]()));
       const after = await p.restartIdentity();
       run.read();
       const now = p.now();
