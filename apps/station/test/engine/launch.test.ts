@@ -6,7 +6,7 @@ import { EngineUsageError, defaultLaunch, parseEngineArgs } from '../../src/engi
 
 const T = { timeout: 5_000 };
 
-test('the R0 vocabulary parses into the launch (every flag a launcher passes)', T, () => {
+test('the station parses every flag its launcher passes', T, () => {
   const l = parseEngineArgs([
     '--socket', '/s/daemon.sock', '--server', 'http://127.0.0.1:9', '--api-key=k1', '--machine-id', 'm-a',
     '--data-dir', '/d', '--workflows-dir', '/w', '--pi-bin', '/b/fakepi', '--claude-bin', '/b/claude', '--config', '/c/cli.toml',

@@ -307,7 +307,7 @@ type tsFile struct {
 func TestTSSignedVectorsVerifyInGo(t *testing.T) {
 	raw, err := os.ReadFile(tsVecPath)
 	if err != nil {
-		t.Fatalf("%v (write it: node packages/pf-core/scripts/gen-b3-vectors.ts)", err)
+		t.Fatalf("%v (write it: node packages/hub/scripts/gen-b3-vectors.ts)", err)
 	}
 	var f tsFile
 	if err := json.Unmarshal(raw, &f); err != nil {

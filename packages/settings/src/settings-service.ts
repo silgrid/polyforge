@@ -10,10 +10,11 @@ import { hubNamePattern as profilePattern, nameProviders, object as record, read
 import { piCatalog } from '../../session/src/adapters/pi-options.ts';
 import { versionJSON } from '../../../apps/pf/src/kernel/index.ts';
 import { hubAdd, hubRemove, hubRotateKey, hubSetServer } from '../../../apps/pf/src/verbs/config/index.ts';
-import { workflowsList, WorkflowsDocT } from '../../../apps/pf/src/verbs/workflows/index.ts';
-import { hubRows, count, fileHash, readHubConfig, readHostConfig, readRegistry, registryTimeoutMs, serverUrl, writeConfig } from '../../hub/src/cells.ts';
-import { engineTextPrefix } from '../../execution/src/engine-state.ts';
-import { defaultHubFacts, defaultHubIdentity, readBuiltinRecord } from '../../hub/src/host-aihub.ts';
+import { workflow } from '@polyforge/workflow';
+import { loadWorkspaceYAML } from '@polyforge/workspace';
+import { hubRows, count, fileHash, readHubConfig, readHostConfig, readRegistry, registryTimeoutMs, serverUrl, writeConfig } from '@polyforge/hub/host';
+import { engineTextPrefix } from '@polyforge/execution';
+import { defaultHubFacts, defaultHubIdentity, readBuiltinRecord } from '@polyforge/hub/host';
 import { HttpError } from '../../../apps/station/src/http.ts';
 import type { Data } from '../../../apps/station/src/http.ts';
 import { failureReport, jsonOf, pfEnv, PfRefusal, pfStatus, readFailure, settled, wire } from '@polyforge/contract/host';
@@ -417,8 +418,18 @@ export function createSettingsService({ pf: pfCalls, cwd, selectPi, catalogClaud
   const registry = (fresh = false) => ready(() => readRegistry(pfCalls, cwd, fresh));
   const hostConfig = (fresh = false) => ready(() => readHostConfig(pfCalls, cwd, fresh));
   const hubConfig = (id: string, fresh = false) => ready(() => readHubConfig(pfCalls, cwd, id, fresh));
-  const lanes = () => ready(() => pfCalls.local('workflows', { cwd }, async cli => record(wire(WorkflowsDocT, await workflowsList(cli, cwd))) ?? {},
-    { timeoutMs: readTimeoutMs }));
+  const lanes = () => ready(async () => {
+    const source = workflow({ factory: join(cwd, 'workflows'), workspace: cwd, version: 1 });
+    const config = loadWorkspaceYAML(cwd);
+    const rows = await source.lanes.list();
+    const bundles = await Promise.all(rows.map(async ({ name, source: location }) => {
+      const { header } = await source.lanes.read(name);
+      return { name, source: location === 'factory' ? 'installed' : location,
+        steps: header.steps.map(({ id }) => ({ id, effective: Object.fromEntries([...(config?.models ?? [])].map(([project, models]) =>
+          [project, { models: models.get(id) ?? models.get('default') }])) })) };
+    }));
+    return { bundles, daemon_reachable: true };
+  });
   const pfVersion = () => ready(() => pfCalls.local('version', { cwd }, async () => record(JSON.parse(versionJSON())) ?? {}, { timeoutMs: readTimeoutMs }));
   /** A read's document, or undefined on any failure: pf's diagnostics stay private. */
   const orNone = (read: Promise<Data>) => read.catch(() => undefined);

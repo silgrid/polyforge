@@ -1,4 +1,4 @@
-// carries: packages/hub/src/host-aihub.ts packages/hub/src/projects.ts packages/workspace/src/workspaces.ts packages/settings/src/settings-service.ts apps/station/test/station-fake.ts apps/station/test/faces/accounts-projects-hub.ts apps/station/src/faces/accounts.ts
+// carries: packages/hub/src/host-aihub.ts packages/hub/src/projects.ts packages/workspace/src/workspaces.ts apps/station/src/settings/settings-service.ts apps/station/test/station-fake.ts apps/station/test/faces/accounts-projects-hub.ts apps/station/src/faces/accounts.ts
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { createHostAihub, defaultHubFacts, defaultHubIdentity, isBuiltinServer, readBuiltinRecord, type DefaultHub } from '@polyforge/hub/host';
 import type { HttpError } from '../../src/http.ts';
-import { createSettingsService } from '@polyforge/settings/service';
+import { createSettingsService } from '../../src/settings/settings-service.ts';
 import { createWorkspaces, hubPages, workspacePages } from '../../src/faces/accounts.ts';
 import { serveRoute } from '../data-routes.ts';
 import { signedIn } from './accounts-page.ts';

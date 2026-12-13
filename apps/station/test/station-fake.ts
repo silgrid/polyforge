@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { EngineResponse } from '../../pf/src/kernel/index.ts';
-import { normalizeServer } from '@polyforge/hub';
+import { normalizeServer } from '@polyforge/settings';
 import { HostSet, indexOf, withEnv } from '../../../packages/settings/src/index.ts';
 import { answerError, answerJSON } from '@polyforge/contract/host';
 import { Router } from '@polyforge/identity';
@@ -23,7 +23,7 @@ import type { Pf } from '@polyforge/contract/host';
  */
 export const builtinLanes = (() => {
   for (let dir = process.cwd(); ; dir = dirname(dir)) {
-    if (existsSync(join(dir, 'workflows', 'develop', 'workflow.yaml'))) return join(dir, 'workflows');
+    if (existsSync(join(dir, 'workflows', 'develop', 'LANE.md'))) return join(dir, 'workflows');
     if (dirname(dir) === dir) return '';
   }
 })();

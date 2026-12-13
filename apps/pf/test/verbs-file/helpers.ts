@@ -62,17 +62,17 @@ export interface Station {
 }
 
 /** Starts a fake station on a fresh unix socket under dir. */
-export async function startStation(dir: string, routes: Record<string, Answer | ((s: Seen) => Answer)>): Promise<Station> {
+export async function startStation(dir: string, routes: Record<string, Answer | ((s: Seen) => Answer | Promise<Answer>)>): Promise<Station> {
   const socket = join(dir, 'station.sock');
   const seen: Seen[] = [];
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
-    req.on('end', () => {
+    req.on('end', async () => {
       const s: Seen = { method: req.method ?? '', path: req.url ?? '', headers: req.headers, body: Buffer.concat(chunks).toString('utf8') };
       seen.push(s);
       const route = routes[`${s.method} ${s.path}`];
-      const a = typeof route === 'function' ? route(s) : (route ?? { status: 404, body: '404 page not found\n' });
+      const a = typeof route === 'function' ? await route(s) : (route ?? { status: 404, body: '404 page not found\n' });
       res.writeHead(a.status, { 'Content-Type': 'application/json' });
       res.end(a.body);
     });

@@ -11,6 +11,7 @@ import { createSubagentSettings } from '../../src/settings/subagent-settings.ts'
 import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../../src/station.ts';
 import { offlinePf } from '@polyforge/contract/host';
+import { withHubConfig } from '../../src/assemble.ts';
 import { settingsStation } from './settings-station.ts';
 import type { Pf } from '@polyforge/contract/host';
 
@@ -118,7 +119,7 @@ test('the host default chain resolves to its first Pi model the catalog lists; a
   await assert.rejects(service.write({ harness: 'pi', field: 'model', value: 'tier:strong' }, noop), { status: 400 });
   // Without a readable pf (no engine runs): the chain cannot be read, the choice falls back.
   await service.write({ harness: 'pi', field: 'model', value: 'default' }, noop);
-  const noPf = create({ pf: offlinePf() });
+  const noPf = create({ pf: withHubConfig(offlinePf()) });
   const read = await noPf.read(noop);
   assert.equal(read.harnesses.pi.model.chainIssue, '无法读取主机默认回退链。');
   assert.match((read.harnesses.pi.model.effective as any).reason, /无法读取主机默认回退链/);
