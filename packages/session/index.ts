@@ -4,7 +4,7 @@ import { claudeStepEnv } from '@polyforge/contract/host';
 import { claudeBashTimeoutEnv, readClaudeSettingsEnv, claudeConfigDir, nodeCompileCacheDir,
   refreshStepAgentDir, stepAgentDir, type StepAgentConfig } from './src/runtime/spawn/index.ts';
 import { PfError } from '@polyforge/kernel';
-import type { BackgroundTask } from '@polyforge/contract';
+import { object, type BackgroundTask } from '@polyforge/contract';
 import { SessionHost } from './src/host.ts';
 import { SessionStore, type Harness, type Session, type SessionInitialOptions } from './src/store.ts';
 import type { Adapter, ImageAttachment } from './src/adapters/types.ts';
@@ -48,7 +48,7 @@ export { type Defaults as TaskDefaults } from './src/supervise/index.ts';
 export { EnvCellTargets } from './src/spawn/index.ts';
 export { stepEnvVars, reapOrphans } from './src/runtime/proc/index.ts';
 export { claudeConfigDir, stepAgentDir, syncStepAgentDir } from './src/runtime/spawn/stepagentdir.ts';
-export { classifyExitFacts };
+export { classifyExitFacts, type TurnLimits };
 export { parseCandidate, conciseRule, taskProhibitedActions } from './src/harness/index.ts';
 export { stepEnv, stepPath, type HubTarget, type StepEnv } from './src/runtime/proc/stepenv.ts';
 export { journalBytes, journalEvents } from './src/host.ts';
@@ -75,11 +75,11 @@ export type SessionOptions = {
   adapters: Record<Harness, Adapter>;
   stepAdapters?: Partial<Record<Harness, Adapter>>;
   stepAgent?: StepAgentConfig;
-  limits?: TurnLimits;
+  limits?: TurnLimits | ((id: string) => TurnLimits);
   workspaceFor?(session: Session): string;
   onKilled?(): void;
   onBackground?(session: Session, task: BackgroundTask): void;
-  publish?(topic: `session/${string}`, kind: 'session.row' | 'step.ended' | WatchEvent, data: Record<string, unknown>): void;
+  publish?(topic: `session/${string}`, kind: 'session.row' | WatchEvent, data: Record<string, unknown>): void;
 };
 
 type Principal = { readonly kind: string };
@@ -153,6 +153,14 @@ export function sessions(options: SessionOptions) {
       } else Object.assign(env, claudeStepEnv(), claudeBashTimeoutEnv(await readClaudeSettingsEnv(claudeConfigDir()),
         Number(env.PF_TOOL_WINDOW_MS) || 0, false)); // A host limit is not a lane override of the default.
       return adapter.start({ ...input, dispatch: { ...profile, env }, onRecord: line => watches.get(id)?.feed(line),
+        onEvent(event) {
+          // A failed provider call can have no content blocks for history to keep.
+          const message = event.type === 'message_end' && item.dispatch === 'step' ? object(event.message) : undefined;
+          if (message?.role === 'assistant' && message.stopReason === 'error' && typeof message.errorMessage === 'string'
+            && Array.isArray(message.content) && !message.content.length) {
+            input.onEvent({ ...event, message: { ...message, content: [{ type: 'text', text: message.errorMessage.slice(0, 2000) }] } });
+          } else input.onEvent(event);
+        },
         onExit(error, diagnostic) {
           exitCause = classifyExitFacts({ stderrTail: diagnostic ?? '', lastErrors: [], turnError: false });
           input.onExit(error);
@@ -217,8 +225,16 @@ export function sessions(options: SessionOptions) {
     if (host.status().running) return host.deliver(input.text, input.mode ?? (item.harness === 'pi' ? 'followUp' : 'steer'), input.images ?? [], input.sendId);
     // An adapter may settle synchronously, before its prompt acknowledgement resolves.
     if (item.dispatch === 'step') {
-      watches.set(item.id, watchTurn(item.harness, options.limits ?? {}, (event, cause) => {
-        options.publish?.(`session/${item.id}`, event, { id: item.id, cause });
+      const { id } = item;
+      const limits = typeof options.limits === 'function' ? options.limits(id) : options.limits;
+      watches.set(id, watchTurn(item.harness, limits ?? {}, (event, cause) => {
+        if (event === 'step.ended') {
+          const error = watches.get(id)?.failure();
+          if (cause === 'model_error' && error) cause = classifyExitFacts({ stderrTail: '', lastErrors: [error], turnError: true });
+          turns.get(id)?.(cause);
+          void stop(_principal, { id });
+        }
+        options.publish?.(`session/${id}`, event, { id, cause });
       }));
     }
     try {
@@ -270,6 +286,7 @@ export function sessions(options: SessionOptions) {
   }
   return {
     start, stop, resume, history, turn, store, hosts: live, hostFor,
+    progress: (id: string) => watches.get(id)?.progress(),
     deliver: (...args: Parameters<typeof deliver>) => deliver(...args).catch(refusal),
     tasks: { run: (...args: Parameters<typeof run>) => run(...args).catch(refusal) },
     list: (_principal: Principal): Session[] => Array.from(store.sessions.values(), item => ({ ...item })),

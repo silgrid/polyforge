@@ -1,17 +1,21 @@
-import { newClaude, newPi } from '../parse/index.ts';
-import { Tracker, judge, fillDefaults } from '../supervise/index.ts';
+import { decodePi, newClaude, newPi } from '../parse/index.ts';
+import { clockStart, fillDefaults, judge, silenceFor, stalestTool, Tracker } from '../supervise/index.ts';
 import type { Harness } from '../store.ts';
 
-export type WatchEvent = 'step.stalled' | 'step.overtime' | 'step.model_wait';
-export type TurnLimits = { stallWindowMs?: number; stepTimeoutMs?: number };
+export type WatchEvent = 'step.stalled' | 'step.overtime' | 'step.model_wait' | 'step.ended';
+export type TurnLimits = {
+  stallWindowMs?: number; stepTimeoutMs?: number; silenceWindowMs?: number; toolWindowMs?: number; modelErrorGraceMs?: number;
+};
 
-// A verdict wakes the scheduler; the session does not decide the step outcome.
 export function watchTurn(harness: Harness, limits: TurnLimits, notify: (event: WatchEvent, cause?: string) => void) {
+  const defaults = fillDefaults({ silenceMs: limits.silenceWindowMs, toolMs: limits.toolWindowMs, modelErrorGraceMs: limits.modelErrorGraceMs });
+  const { toolMs, modelErrorGraceMs } = defaults;
+  const { stallWindowMs = 30 * 60_000, stepTimeoutMs = defaults.stepTimeoutMs } = limits;
+  let timer: NodeJS.Timeout | undefined;
+  let quota: NodeJS.Timeout | undefined;
+  let stalledAt = -1;
+  let closed = false;
   const tracker = new class extends Tracker {
-    override alive() { progress(); super.alive(); }
-    override toolStart(...args: Parameters<Tracker['toolStart']>) { progress(); super.toolStart(...args); }
-    override toolActive(id: string) { progress(); super.toolActive(id); }
-    override toolEnd(id: string, name: string) { progress(); super.toolEnd(id, name); }
     override errorSeen(text: string) {
       super.errorSeen(text);
       if (!quota && /rate.limit|quota|\b429\b/i.test(text)) quota = setTimeout(() => notify('step.model_wait'), 60 * 60_000);
@@ -19,27 +23,59 @@ export function watchTurn(harness: Harness, limits: TurnLimits, notify: (event: 
     override modelOutput(kind: Parameters<Tracker['modelOutput']>[0]) {
       clearTimeout(quota);
       quota = undefined;
-      progress();
       super.modelOutput(kind);
     }
   }(1);
   const translator = harness === 'pi' ? newPi(tracker) : newClaude(tracker);
-  const { stallWindowMs = 30 * 60_000, stepTimeoutMs = fillDefaults({}).stepTimeoutMs } = limits;
-  tracker.begin({ kind: 'step_started', step: '', spawnN: 1, harness, thresholds: { stepTimeoutMs } });
-  let stall: NodeJS.Timeout | undefined;
-  let quota: NodeJS.Timeout | undefined;
-  function progress() {
-    clearTimeout(stall);
-    if (stallWindowMs > 0) stall = setTimeout(() => notify('step.stalled'), stallWindowMs);
+  const silenceMs = silenceFor(defaults, translator.granularity());
+  tracker.begin({ kind: 'step_started', step: '', spawnN: 1, harness, thresholds: { silenceMs, toolMs, stepTimeoutMs } });
+
+  function close() {
+    closed = true;
+    clearTimeout(timer);
+    clearTimeout(quota);
   }
-  progress();
-  const overtime = stepTimeoutMs > 0 ? setTimeout(() => {
+  function check() {
     const now = new Date();
-    notify('step.overtime', judge(tracker.snapshot(now), now, 0)?.cause);
-  }, stepTimeoutMs) : undefined;
+    const s = tracker.snapshot(now);
+    const verdict = judge(s, now, modelErrorGraceMs);
+    if (verdict) {
+      close();
+      notify(verdict.cause.startsWith('step_timeout_') ? 'step.overtime' : 'step.ended', verdict.cause);
+      return;
+    }
+    const started = s.startedAt.getTime();
+    let next = stepTimeoutMs > 0 ? started + stepTimeoutMs : Infinity;
+    if (!s.workSignals) next = Math.min(next, started + silenceMs);
+    if (s.waiting) next = Math.min(next, Math.max(s.waitingSince!.getTime(), s.lastOutput?.getTime() ?? 0) + silenceMs);
+    if (s.turnEnded) next = Math.min(next, s.turnEndedAt!.getTime() + modelErrorGraceMs);
+    const tool = stalestTool(s);
+    if (tool) next = Math.min(next, clockStart(tool).getTime() + toolMs);
+    if (stallWindowMs > 0 && stalledAt !== s.workSignals) {
+      const stall = (s.lastWork ?? s.startedAt).getTime() + stallWindowMs;
+      if (stall <= now.getTime()) {
+        stalledAt = s.workSignals;
+        notify('step.stalled');
+      } else next = Math.min(next, stall);
+    }
+    if (!closed && Number.isFinite(next)) timer = setTimeout(check, next - now.getTime());
+  }
+  check();
   return {
-    feed: (line: string) => translator.feed(line),
+    feed(line: string) {
+      if (closed) return;
+      translator.feed(line);
+      if (harness === 'pi' && line.includes('willRetry') && decodePi(line)?.willRetry) tracker.waitingModel();
+      clearTimeout(timer);
+      check();
+    },
+    progress() {
+      const now = new Date();
+      const { startedAt, lastWork } = tracker.snapshot(now);
+      const seconds = (at: Date) => Math.floor((now.getTime() - at.getTime()) / 1000);
+      return { ageSec: seconds(startedAt), ...(lastWork && { lastWorkAgoSec: seconds(lastWork) }) };
+    },
     failure: () => tracker.snapshot(new Date()).turnErrText,
-    close() { clearTimeout(stall); clearTimeout(quota); clearTimeout(overtime); },
+    close,
   };
 }

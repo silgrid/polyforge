@@ -9,7 +9,7 @@ import { AnalysisFace, Guard, candidatePicks, contentFactsOf, newTaskManager, pr
 import { pendingwrites } from '@polyforge/hub';
 import { drainRefusal, type HubEngine, type HostServices } from '@polyforge/hub/host';
 import { type TokenRegistry } from '@polyforge/identity';
-import { errorText, GoRawJSON, PfError } from '@polyforge/kernel';
+import { asPfError, errorText, GoRawJSON, PfError } from '@polyforge/kernel';
 import { taskModels, missingTaskModelsError, UnmappedError } from '@polyforge/settings';
 import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type TaskSlots } from '@polyforge/session/service';
 import { laneRegistry, workflow } from '@polyforge/workflow';
@@ -49,7 +49,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
   const headers = new Map<string, LaneHeader[]>();
   let machines: api.MachineStatus[] = [];
   slots.setHubMax(hub, cfg.hubMaxConcurrentJobs);
-  const awaitingButler = new Set<string>();
+  const awaitingButler = new Map<string, { project: string; at: string }>();
   const claims = laneClaims({ root, hub: client, machineID: machine, contentFactsOf,
     lanes: project => lanes(project).lanes, settings: item => freezeSettings(settings(item.project)) });
   const guard: Guard = new Guard({ root, hub, slots, bus,
@@ -85,6 +85,15 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
   function missingClones(cwd: string, repositories: { name: string }[]) {
     return repositories.map(r => r.name).filter(name => !isRepoClone(repoCloneDir(cwd, name))).sort();
   }
+  function rejected(id: string, project: string, error: PfError, submittedAt: string) {
+    const reason = error.extra && JSON.parse(error.extra.text)?.reason;
+    const body = { code: error.code, error: error.detail, submitted_at: submittedAt, reason };
+    const event = { at: new Date().toISOString(), kind: 'submit_rejected', work_item: id, body };
+    const dir = join(cfg.dataDir, 'events');
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    appendFileSync(join(dir, `${id}.jsonl`), JSON.stringify(event) + '\n', { mode: 0o600, flush: true });
+    bus.publish(`wi/${hub}/${project}`, event.kind, { wi: id, ...body });
+  }
   async function submit(ref: string, models?: string[]) {
     const raw = await client.getWorkItemRaw(ref);
     if (!raw) throw new PfError('CORE-404', `Work item ${ref} not found`);
@@ -92,15 +101,11 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     const { id, project } = item;
     const cwd = workspace(project);
     admission(project);
+    const at = new Date().toISOString();
     function reject(reason: string, detail: string): never {
-      const at = new Date().toISOString();
-      const body = { code: 'CORE-409', error: detail, submitted_at: at, reason };
-      const event = { at, kind: 'submit_rejected', work_item: id, body };
-      const dir = join(cfg.dataDir, 'events');
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
-      appendFileSync(join(dir, `${id}.jsonl`), JSON.stringify(event) + '\n', { mode: 0o600, flush: true });
-      bus.publish(`wi/${hub}/${project}`, event.kind, { wi: id, ...body });
-      throw new PfError(body.code, detail, new GoRawJSON(JSON.stringify({ reason })));
+      const error = new PfError('CORE-409', detail, new GoRawJSON(JSON.stringify({ reason })));
+      rejected(id, project, error, at);
+      throw error;
     }
     if (item.waiting_for?.length) reject('DEPENDENCY_BLOCKED', 'work item has unfinished blockers');
     const row = (await client.readyItems(project, machine, contentFactsOf)).find(entry => entry.item.id === id);
@@ -109,9 +114,11 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     const repositories = item.repo_inventory?.length ? item.repo_inventory : await projectRepos(project).catch(() => []);
     const missing = missingClones(cwd, repositories);
     admission(submitted.project);
-    awaitingButler.add(id);
+    awaitingButler.set(id, { project, at });
     station.sources.submitted(hub, submitted.project, id);
-    return { accepted: true, work_item_id: id, state: 'queued', queued_reason: 'awaiting project butler',
+    const full = slots.snapshot().job >= slots.max('job') || held().length >= slots.hubMax(hub);
+    return { accepted: true, work_item_id: id, state: 'queued',
+      queued_reason: full ? 'waiting for a free execution slot' : 'awaiting project butler',
       machine_id: machine, capsule_path: join(root, id), missing_repos: missing };
   }
   function admission(project?: string, continuing = false) {
@@ -139,8 +146,13 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
   }
   const tools = runTools({ root, hub, guard, sessions, mailbox, snapshot: claims.snapshot, pin: claims.pin,
     async claim(wi, signal) {
+      const submission = awaitingButler.get(wi);
       awaitingButler.delete(wi);
-      const claim = await claims.claim(wi, signal);
+      const claim = await claims.claim(wi, signal).catch(error => {
+        const refusal = asPfError(error);
+        if (submission && refusal?.code === 'CORE-409') rejected(wi, submission.project, refusal, submission.at);
+        throw error;
+      });
       const missing = missingClones(workspace(claim.project), claim.repos);
       if (missing.length) log(`daemon: claim ${wi}: no local clone under .repo/ for repo(s) ${missing.join(', ')} — the claim clones fresh`);
       return claim;
@@ -253,7 +265,12 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     });
   }
   function statusJobs(): cli.StatusJob[] {
-    return [...activityRows().map(job => ({ work_item_id: job.wi, status: job.state, candidate: job.model })),
+    return [...activityRows().map(job => {
+      const id = guard.get(job.wi).session;
+      const progress = id && sessions.progress(id);
+      return { work_item_id: job.wi, status: job.state, candidate: job.model,
+        ...(progress && { step_age_sec: progress.ageSec, last_work_ago_sec: progress.lastWorkAgoSec }) };
+    }),
       ...manual.list().map(row => ({ work_item_id: row.work_item_id, slug: row.slug, status: row.state === 'held' ? 'running' : row.state }))];
   }
   async function recheck() {
@@ -267,6 +284,12 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
   return { root, client, hub, guard, tools, manual, projects, claims, tasks, analysis, held, activityRows, statusJobs, verify,
     lanes, recover, reconcile, stop, catalogue, workspace, machine, settings,
     admission, submit, released: checks.released,
+    turnLimits() {
+      const { silenceWindowMs, toolWindowMs, modelErrorGraceMs } = cfg.supervision;
+      // The guard owns the lane budget, which can exceed the host timeout.
+      return { silenceWindowMs, toolWindowMs, modelErrorGraceMs, stepTimeoutMs: 0,
+        stallWindowMs: Number(c.live.getStallWindow()) / 1e6 || undefined };
+    },
     network() {
       const ids = machines.map(m => m.id);
       return { machine, machines: ids, client };
