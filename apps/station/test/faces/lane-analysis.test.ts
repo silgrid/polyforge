@@ -1,13 +1,14 @@
-// carries: packages/execution/src/lane-analysis.ts apps/station/test/station-fake.ts
+// carries: apps/station/src/faces/lane-analysis.ts apps/station/test/station-fake.ts
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { createLaneAnalysis } from '../src/lane-analysis.ts';
-import { serveRoute, stubScope } from '../../../apps/station/test/data-routes.ts';
-import { fakeStation, ok, refuse } from '../../../apps/station/test/station-fake.ts';
+import { createLaneAnalysis } from '../../src/faces/lane-analysis.ts';
+import { signedIn } from './accounts-page.ts';
+import { serveRoute, stubScope } from '../data-routes.ts';
+import { fakeStation, ok, refuse } from '../station-fake.ts';
 
 const origin = 'https://station.test';
 
@@ -19,7 +20,7 @@ async function fixture(t: TestContext) {
   await mkdir(ws);
   const station = fakeStation({ root: join(root, 'station'), cells: { default: {}, 'cell-a': { server: 'http://cell-a.hub.invalid:1', workspaces: { [ws]: ['app'] } } } });
   const { scope } = stubScope([{ workspace: ws, profile: 'cell-a', project: 'app' }], [ws]);
-  const served = await serveRoute(t, createLaneAnalysis({ pf: station.pf, scope }).handle);
+  const served = await serveRoute(t, signedIn(createLaneAnalysis({ pf: station.pf, scope })));
   return { ws, station, served };
 }
 

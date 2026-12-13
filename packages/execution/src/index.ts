@@ -9,3 +9,4 @@ export * from './workflow/laneanalysis.ts';
 export { engineDownText, engineRetryMs } from './engine-state.ts';
 export { runView } from './run-view.ts';
 export * from './butler/index.ts';
+export { butlerPf, candidatePicks, createButler, installedButlerFiles, maxHandbookBytes, type ButlerDeps } from './butler.ts';

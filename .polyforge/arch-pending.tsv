@@ -73,8 +73,6 @@ deep	apps/station/src/src.ts	packages/execution/src/engine-state.ts
 deep	apps/station/src/src.ts	packages/session/src/adapters/claude.ts
 deep	apps/station/src/src.ts	packages/session/src/adapters/pi.ts
 deep	apps/station/src/src.ts	packages/session/src/harnesses.ts
-deep	apps/station/src/station.ts	packages/execution/src/butler.ts
-deep	apps/station/src/station.ts	packages/execution/src/lane-analysis.ts
 deep	apps/station/src/station.ts	packages/session/src/adapters/claude-fork.ts
 deep	apps/station/src/station.ts	packages/session/src/adapters/types.ts
 deep	apps/station/src/station.ts	packages/session/src/claude-account.ts
@@ -82,7 +80,6 @@ deep	apps/station/src/station.ts	packages/session/src/claude-background.ts
 deep	apps/station/src/station.ts	packages/session/src/fork.ts
 deep	apps/station/src/station.ts	packages/session/src/harness-instructions.ts
 deep	apps/station/src/station.ts	packages/session/src/harnesses.ts
-deep	apps/station/src/station.ts	packages/session/src/history-images.ts
 deep	apps/station/src/station.ts	packages/session/src/host.ts
 deep	apps/station/src/station.ts	packages/session/src/permissions.ts
 deep	apps/station/src/station.ts	packages/session/src/pi-background.ts
@@ -114,8 +111,6 @@ deep	packages/execution/src/analysis/prep.ts	packages/session/src/task/index.ts
 deep	packages/execution/src/analysis/workitems_route.ts	packages/pf-engine/src/runtime/core/index.ts
 deep	packages/execution/src/analysis/workitems_route.ts	packages/session/src/task/index.ts
 deep	packages/execution/src/butler.ts	packages/pf-core/src/workflow/index.ts
-deep	packages/execution/src/butler.ts	packages/session/src/host.ts
-deep	packages/execution/src/butler.ts	packages/session/src/store.ts
 deep	packages/execution/src/capsule/asks.ts	packages/pf-core/src/gostd/text.ts
 deep	packages/execution/src/capsule/overrides.ts	packages/pf-core/src/gostd/text.ts
 deep	packages/execution/src/capsule/spawnjournal.ts	packages/pf-core/src/gostd/text.ts
@@ -164,8 +159,6 @@ deep	packages/execution/test/analysis/fixtures.ts	packages/session/src/harness/i
 deep	packages/execution/test/analysis/fixtures.ts	packages/session/src/supervise/index.ts
 deep	packages/execution/test/analysis/fixtures.ts	packages/session/src/task/index.ts
 deep	packages/execution/test/butler.test.ts	packages/pf-core/src/workflow/index.ts
-deep	packages/execution/test/butler.test.ts	packages/session/src/host.ts
-deep	packages/execution/test/butler.test.ts	packages/session/src/store.ts
 deep	packages/execution/test/capsule.test.ts	packages/contract/scripts/gen-contract.ts
 deep	packages/execution/test/resources/driver.test.ts	packages/pf-engine/src/driver/interact/index.ts
 deep	packages/execution/test/resources/driver.test.ts	packages/pf-engine/src/driver/loop/index.ts
@@ -218,7 +211,6 @@ deep	packages/host/src/verbs/doctor/yaml.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/host/src/verbs/doctor/yaml.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/host/test/verbs-doctor/helpers.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/host/test/verbs-doctor/yaml.test.ts	packages/pf-core/src/workflow/index.ts
-deep	packages/hub/src/aihub/client.ts	packages/execution/src/workflow/analysis.ts
 deep	packages/hub/src/cells.ts	packages/execution/src/engine-state.ts
 deep	packages/hub/src/cells/core.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/hub/src/cells/heartbeat.ts	packages/pf-engine/src/runtime/state/index.ts
@@ -820,13 +812,10 @@ edge	execution	internal/common/capsule/overrides.go	apps	internal/common/atomicf
 edge	execution	packages/execution/src/analysis/analysis_queue.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/execution/src/analysis/analysis_redo.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/execution/src/analysis/workitems_route.ts	apps	apps/pf/src/kernel/index.ts
-edge	execution	packages/execution/src/butler.ts	apps	apps/station/src/http.ts
 edge	execution	packages/execution/src/capsule/asks.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	execution	packages/execution/src/capsule/overrides.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	execution	packages/execution/src/capsule/spawnjournal.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	execution	packages/execution/src/capsule/subagents.ts	gostd	packages/pf-core/src/gostd/filepath.ts
-edge	execution	packages/execution/src/lane-analysis.ts	apps	apps/pf/src/transport/index.ts
-edge	execution	packages/execution/src/lane-analysis.ts	apps	apps/station/src/http.ts
 edge	execution	packages/execution/src/resources/hostslots.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/src/resources/landing.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/src/resources/landingcache.ts	gostd	packages/pf-core/src/gostd/index.ts
@@ -844,8 +833,6 @@ edge	execution	packages/execution/src/step/stepheavy.ts	apps	apps/pf/src/kernel/
 edge	execution	packages/execution/src/step/stephub.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/execution/test/analysis/fixtures.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/execution/test/butler-scripts.test.ts	apps	apps/pf/src/kernel/index.ts
-edge	execution	packages/execution/test/lane-analysis.test.ts	apps	apps/station/test/data-routes.ts
-edge	execution	packages/execution/test/lane-analysis.test.ts	apps	apps/station/test/station-fake.ts
 edge	execution	packages/execution/test/step/fixtures.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/pf-engine/src/driver/interact/handoff.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/pf-engine/src/driver/interact/landing.ts	gostd	packages/pf-core/src/gostd/index.ts
@@ -926,7 +913,6 @@ edge	host	packages/host/src/verbs/doctor/yaml.ts	gostd	packages/pf-core/src/gost
 edge	host	packages/host/src/verbs/doctor/yaml.ts	workflow	packages/pf-core/src/workflow/index.ts
 edge	host	packages/host/test/verbs-doctor/helpers.ts	workflow	packages/pf-core/src/workflow/index.ts
 edge	host	packages/host/test/verbs-doctor/yaml.test.ts	workflow	packages/pf-core/src/workflow/index.ts
-edge	hub	packages/hub/src/aihub/client.ts	execution	packages/execution/src/workflow/analysis.ts
 edge	hub	packages/hub/src/cells.ts	apps	apps/pf/src/verbs/config/index.ts
 edge	hub	packages/hub/src/cells.ts	execution	packages/execution/src/engine-state.ts
 edge	hub	packages/hub/src/cells/core.ts	workflow	packages/pf-core/src/workflow/index.ts
@@ -1015,7 +1001,6 @@ edge	messaging	packages/messaging/test/jobs/answer-real.test.ts	workflow	package
 edge	messaging	packages/messaging/test/jobs/answer.test.ts	execution	packages/pf-engine/src/driver/interact/index.ts
 edge	messaging	packages/messaging/test/jobs/answer.test.ts	execution	packages/pf-engine/src/seams/index.ts
 edge	messaging	packages/messaging/test/jobs/answer.test.ts	execution	packages/pf-station/test/jobs/fakes.ts
-edge	session	packages/session/src/history-images.ts	apps	apps/station/src/http.ts
 edge	session	packages/session/src/observe/events.ts	execution	packages/pf-engine/src/seams/index.ts
 edge	session	packages/session/src/observe/monitor.ts	execution	packages/execution/src/capsule/index.ts
 edge	session	packages/session/src/observe/monitor.ts	execution	packages/execution/src/gitops/index.ts
@@ -1225,13 +1210,10 @@ edge	workspace	packages/workspace/test/jobs/overrides.test.ts	execution	packages
 edge	workspace	packages/workspace/test/jobs/overrides.test.ts	execution	packages/pf-station/test/jobs/fakes.ts
 http	packages/execution/test/gitops/gitops.test.ts	node:http
 http	packages/execution/test/gitops/taskref.test.ts	node:http
-http	packages/hub/src/aihub/client.ts	node:http
-http	packages/hub/src/aihub/client.ts	node:https
 http	packages/pf-station/test/engine/w72.test.ts	node:http
 http	packages/session/test/observe/terminal_auth_repro.test.ts	node:http
 http	packages/session/test/runtime-spawn/claude-access.native.test.ts	node:http
 http	packages/session/test/workflow-author.test.ts	node:http
-http	packages/workspace/src/workspace-index.ts	node:http
 name	apps/pf/test/verbs-config/go-repro.test.ts	"'TestConfigSetWritesPolicyTables (summarize.* are unknown keys, dev.30 D4)'"
 name	apps/pf/test/verbs-config/xval.test.ts	"'G4: `pf config set|unset` writes the recorded bytes and says the recorded text, step by step'"
 name	apps/pf/test/verbs-config/xval.test.ts	"'G4: `pf init` leaves the recorded workspace tree and Cell file, and says the recorded text'"

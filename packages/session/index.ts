@@ -8,7 +8,8 @@ import { runTask, taskArgs, taskEnvironment } from './src/task/dispatch.ts';
 import { recordPage } from './src/model/index.ts';
 
 export type { Adapter, ImageAttachment, RuntimeInput, Runtime } from './src/adapters/types.ts';
-export type { Harness, Session } from './src/store.ts';
+export type { Harness, Session, ButlerSessionKey } from './src/store.ts';
+export type { SessionHost };
 export type { Row, RecordPage } from './src/model/index.ts';
 export type { Dispatch, EnvPolicy } from './src/driver.ts';
 export type { StepAccess, Access } from './src/access/index.ts';
