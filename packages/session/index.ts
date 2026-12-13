@@ -17,6 +17,13 @@ export { createClaudeAdapter } from './src/adapters/claude.ts';
 export { ClaudeAccount } from './src/claude-account.ts';
 export { createHarnesses, savedRegistry, minimumHarnessVersions } from './src/harnesses.ts';
 export { DeliveryRefused } from './src/adapters/types.ts';
+export {
+  StateRunning, StateCompleted, StateCapped, ErrorTransientCapped, ErrLimit, ErrNotFound, ErrNotRunning,
+  Manager, ReporterMachine, promptSummary, reportTail, ReportsDirName, StuckError, Task as TaskRecord,
+  type RunOutcome, type RunSpec,
+} from './src/task/index.ts';
+export { conciseRule, taskProhibitedActions } from './src/harness/index.ts';
+export { stepEnv, stepPath, type HubTarget, type StepEnv } from './src/runtime/proc/stepenv.ts';
 export { journalBytes, journalEvents } from './src/host.ts';
 export { SessionStore } from './src/store.ts';
 export { allowAll, presets, sameAccess } from './src/access/index.ts';
