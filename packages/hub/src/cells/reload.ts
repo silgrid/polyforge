@@ -30,10 +30,13 @@ export function hubPlan(core: HubCore): Plan {
 
 /** Go reloadConfig: re-read and apply the Cell's file (serialized on core.applyLock); PfError on refusal. */
 export async function reloadConfig(core: HubCore): Promise<cli.ConfigReloadResponse> {
-  return core.applyLock.run(() => reloadLocked(core));
+  const { resp, mappingChanged } = await core.applyLock.run(() => reloadLocked(core));
+  // Starting project sessions can involve I/O; release the config lock before waiting for them.
+  if (mappingChanged) await core.ports.reconcileMapping();
+  return resp;
 }
 
-async function reloadLocked(core: HubCore): Promise<cli.ConfigReloadResponse> {
+async function reloadLocked(core: HubCore) {
   let next: Config;
   try {
     next = core.ports.loadFile();
@@ -139,7 +142,8 @@ async function reloadLocked(core: HubCore): Promise<cli.ConfigReloadResponse> {
     const plan = hubPlan(core);
     const unbinding = next.mapping.isEmpty() && !plan.isEmpty();
     const binding = !next.mapping.isEmpty() && plan.isEmpty();
-    if (!plan.equal(next.mapping)) {
+    const mappingChanged = !plan.equal(next.mapping);
+    if (mappingChanged) {
       let detail = '';
       if (unbinding) {
         detail =
@@ -155,20 +159,18 @@ async function reloadLocked(core: HubCore): Promise<cli.ConfigReloadResponse> {
       core.ports.live.setStepTiers(next.stepTiers);
       add(StepTiersLabel, ConfigLive, 'applied', '');
     }
-    const mappingChanged = !plan.equal(next.mapping);
     reopen = false; // applied: an unbinding reload's plane stays closed
     core.ports.live.setMapping(next.mapping);
     // the first mapping opens a plane closed only for want of a workspace
     if (!next.mapping.isEmpty()) setExecDisabled(core, ExecDisabledNoWorkspace, '');
     core.ports.live.setMemoryPolicy(next.memoryPolicy);
-    if (mappingChanged) core.ports.reportUserLanes();
     core.lastAppliedFile = next;
 
     pending.sort(compareNames);
     overridden.sort(compareNames);
     const resp: cli.ConfigReloadResponse = { outcomes, pending, overridden };
     core.reloadStatus = { pending, overridden, outcomes };
-    return resp;
+    return { resp, mappingChanged };
   } finally {
     if (reopen) setExecDisabled(core, ExecDisabledNoWorkspace, '');
   }

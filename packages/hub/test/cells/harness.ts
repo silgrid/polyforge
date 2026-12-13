@@ -92,7 +92,7 @@ export interface FakeRuntime {
   conflict: (p: Plan) => string;
   logs: string[];
   queriesStarted: number;
-  userLanesReported: number;
+  mappingReconciliations: number;
   /** the `<project> <lane>` keys laneExclusive answers true for */
   exclusive?: Set<string>;
   /** the live summary's jobs and slots the ports answer (FLEET); liveFail makes liveJobs reject */
@@ -146,8 +146,8 @@ export function fakePorts(hub: HubClient, live: LiveState, rt: FakeRuntime, newH
     hostPauseRefusal: () => rt.hostPauseRefusal,
     loadFile: () => rt.file(),
     crossHubConflict: (p) => rt.conflict(p),
-    reportUserLanes: () => {
-      rt.userLanesReported++;
+    reconcileMapping: async () => {
+      rt.mappingReconciliations++;
     },
     laneExclusive: async (project, lane) => rt.exclusive?.has(project + ' ' + lane) ?? false,
     startQueries: () => {
@@ -237,7 +237,7 @@ export function testHubContext(o: TestHubOptions): TestHubContext {
     conflict: () => '',
     logs: [],
     queriesStarted: 0,
-    userLanesReported: 0,
+    mappingReconciliations: 0,
     liveJobs: [],
     liveSlots: { max: 4, busy: 0, pending: 0, tasks_max: 2, tasks_busy: 0 },
     liveFail: null,
