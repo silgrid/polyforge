@@ -7,7 +7,6 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { lookPathSync, errorText } from '@polyforge/kernel';
 import type { cli } from '../../contract/index.ts';
-import { claudeConfigDir, claudeStepEnv, readClaudeSettingsEnv } from './runtime/spawn/index.ts';
 import { compareVersions, satisfiesRange } from '../../contract/src/index.ts';
 import { contains } from '../../settings/src/config.ts';
 import { record } from '../../../apps/station/src/http.ts';
@@ -500,6 +499,7 @@ async function claudeSettingsRules(path: string): Promise<{ rules?: Record<strin
  * permission rule counts are facts: under dontAsk a deny or ask rule refuses the step's matching tool call.
  */
 async function claudeConfigFacts(root: string, ccDir: string, cl: cli.HarnessStatus): Promise<void> {
+  const { claudeStepEnv, readClaudeSettingsEnv } = await import('./runtime/spawn/claudespawn.ts');
   cl.harness_dirs = {
     step_agent: dirFact(join(root, 'step-agent')),
     step_agent_sessions: dirFact(join(root, 'step-agent-sessions')),
@@ -899,6 +899,8 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
       base_url_env: setOrUnset(process.env.ANTHROPIC_BASE_URL),
       background_tasks: 'disabled by the adapter (CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1, --tools allowlist)',
     };
+    // Only the status report needs the step runtime, which itself imports the session entry point.
+    const { claudeConfigDir } = await import('./runtime/spawn/stepagentdir.ts');
     const ccDir = claudeConfigDir();
     await claudeConfigFacts(cell.harnessRoot, ccDir, cl);
     cl.config_root = ccDir;
