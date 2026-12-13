@@ -1,12 +1,12 @@
 # 场景回放：测试夹具
 
-只给测试装配使用。框架自测在仓库根目录运行，使用本地 Go 工具链、Node 内置模块、Git 和 Linux 的 loopback netns。先备好仓库的 Go 构建输入（包括 `make webui-build` 生成的嵌入文件）与模块缓存，再运行：
+框架自测在仓库根目录运行，使用本地 Go 工具链、Node、Git 和 Linux 的 loopback netns。先备好工作区依赖、Go 构建输入与模块缓存，再运行：
 
 ```sh
 GOWORK=off GOPROXY=off bash tools/netns-run.sh node --conditions=source --test tools/scenario/test/*.test.mjs tools/scenario/test/tools.test.ts
 ```
 
-不启 station，不调用模型。测试把 `./cmd/aihub`、`./test/fakepi` 构建到临时目录，剧本测试中 `pf` 只是记参数的临时程序。没有宿主配置或账号前置条件。
+自测不调用模型，不计入回放。测试覆盖临时 AIHub、生产配置写入与步骤 adapter、fakepi 派发和续开、RPC 传输与工具隔离、真实信箱、Git 合入与失败清理。不需要宿主配置或账号。
 
 ## 回放入口与门禁
 
@@ -17,13 +17,11 @@ node tools/scenario/run.mjs --scenario line --times 1
 
 `cases/` 子目录名即场景名。`linear` 顺序、`missing` 缺项补交、`back` 返工、`limit` 超限、`ask` 问人、`line` 红灯放行、`stuck` 无交接、`restart` 重启、`parallel` 同仓并发、`develop` 工厂正常路径。三轮中 limit、ask、line、restart 必须全过，其余至少两次；任何一组不足，进程退出 1。每次调用新建临时结果目录，逐轮打印路径，`result.json` 留退出码和错误，不用重试覆盖失败。
 
-正式回放只走隔离 station 的真实管家会话。以 `bash tools/netns-run.sh` 包裹上面的命令，先确保 Go 构建输入已备好。`stationRuntime(startStation)` 为整批构建测试 AIHub 和 fakepi；每次 `replay` 单独起停 AIHub、创建和清理夹具，调用 `startStation` 时交入本轮工作空间、胶囊根、仓库、测试 Hub、步骤派发和观察容器。`station.run` 只接收环境扰动（答复、中断），返回实际完成的管家响应次数；没有响应或没有可检查产物则失败。结束或失败均先 `station.stop`，再清轮次资源。`check.mjs` 在执行结束后单独检查产物。
+正式命令从 host 启动，**不要在外层断网**。先备好离线 Go 构建输入并导出 `GOCACHE`、`GOMODCACHE`。需 PATH 中有已登录、默认模型可用的 Pi。`lib/relay.mjs` 只在 host 拉起每个真实管家 Pi 子进程，透传 station 的 RPC 字节流。只有 Pi 自身使用 `PI_CODING_AGENT_DIR`（缺省为调用者的 Pi 目录），HOME、会话目录和 cwd 仍是本轮临时路径。禁用通用工具、自动扩展、上下文文件、技能、MCP 和模板；只加载 `lib/butler.mjs` 的 `pf` 工具，通过本轮 Unix socket 在隔离侧执行受限的生产 CLI argv 或读冻结车道，不给模型提供 shell、任意读文件或 `@文件`。不向 Pi 传入夹具计划、故障点、判卷、结果、站点身份或命令环境。
 
-`lib/tickets.mjs` 经仓库已有的 live-test 客户端在临时项目 `scenario` 创建真实工单；`W1`、`W2` 是本轮别名，`tickets[别名].id` 记录实际票号。`pendingwrites.decisionWrites` 使用本轮 `client`，检查时从 AIHub 重读评论，不信任内存副本。只有测试客户端接收临时文件路径；模型、步骤不接触它。`assemble` 挂场景授权表，返回工具、调用入口和与快照同源的 `handbook`，不注册生产路径。
+`lib/isolated.mjs` 在 loopback netns 内用 `stationRuntime(startStation)` 构建测试 AIHub、客户端和 fakepi。每次 `replay` 单独起停 Hub、创建工作空间和本地仓。`lib/tickets.mjs` 注册本地 file URL，在 `scenario` 项目创建 ready 工单，`W1`、`W2` 只是别名。临时 Hub 的引导文件只供测试客户端和生产配置写入器使用。`lib/worker.mjs` 在独立子进程调用生产 `production`，使用真实路由提交，等项目唤醒和 `sessions.turn` 成功完成。步骤经同一站点的步骤 adapter 启动 fakepi，调用生产 `pf step`；生产 Git 工具使用本轮仓和本地 PR 命令端，不连接外部 forge。
 
-当前分支尚无可接的隔离 station/session 启动器，命令逐轮报未执行、退出 1。自测和任何直接注入的 turn 都不算正式回放，不能用合成产物或外部代答放行。
-
-`lib/replay.mjs` 的 `prepare` 安装工作空间夹具、按实际派发计数选剧本；`assemble` 将工作空间快照服务、隔离 Git 和步骤派发环境注入工具。工具身份仍由调用方传入，不向生产挂路径。管家调用经 `call` 观察只读的 `run check` 结果与当时台账序号；`lib/inspect.mjs` 按 `run.json` 的仓库查真实 head，从 `ledger.jsonl` 的 `change`、`handoffs.jsonl`、`evidence.jsonl`、决定评论原文和观察记录生成断言输入。测试用 forge 只从本轮克隆取提交，在临时仓合入，不使用外部远端。
+`lib/observe.mjs` 观察实际检查结果、台账序号、锁和信箱。模拟用户仅在问人且停票后通过 `/msg/ack` 回复。重启场景在 fakepi 已进入活动轮和 Git 已合入但工具还未返回时分别 SIGKILL 站点，以同一状态重新装配，不代管家决定；并发场景推进本地基线。每轮按 `run.json`、台账、交接、证据、真实提交与重新读取的 AIHub 评论判卷。`observations.json` 和 `events.json` 留下过程记录。未装配、无响应、进程异常或缺产物都失败。`assemble` 的单测装配不参与正式回放。
 
 ## 每轮独立的仓库和 AIHub
 
