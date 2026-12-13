@@ -96,6 +96,11 @@ so a re-run files no duplicate.
 
 ### Workflow (lane)
 
+For a `LANE.md` lane, the **lane-authoring** skill is the shared guide for
+Claude and Pi. It helps you write the instructions, not execute them. A
+workspace copy takes precedence; changing it affects new claims, not a
+running work item's snapshot.
+
 The ordered set of steps a claimed work item runs, declared by its
 bundle's `workflow.yaml`. "Lane" is the informal word for one
 bundle's flow — people say "the develop lane" the way they say "the

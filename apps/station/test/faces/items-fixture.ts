@@ -4,7 +4,7 @@ import type { DefaultHub } from '@polyforge/hub/host';
 import { items } from '../../src/faces/items.ts';
 import { selectPage, pageKey, pageFailure } from '../../src/faces/http.ts';
 import { json } from '../../src/http.ts';
-import type { Pf } from '../../src/station-pf.ts';
+import type { Pf } from '@polyforge/contract/host';
 import { serveRoute } from '../data-routes.ts';
 
 export function serveItems(t: TestContext, pf: Pf, cwd: string, scope: WorkspaceScope,

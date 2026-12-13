@@ -15,7 +15,7 @@ import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
 import { DefaultProfile } from '../config/cellcfg.ts';
 import { cli, go, marshal, type GoType } from '../../../contract/index.ts';
 import { decodeBody } from '../../../pf-station/src/jobs/body.ts';
-import { answerJSON, type RouteHandler, type RouteRequest } from '../../../../apps/station/src/routes/index.ts';
+import { answerJSON, type RouteHandler, type RouteRequest } from '@polyforge/contract/host';
 import type { HubsDeps } from './index.ts';
 import { applyProfile, prepareHubServer, verifyHubKey } from './lifecycle.ts';
 import { profilesResponse } from './profiles.ts';

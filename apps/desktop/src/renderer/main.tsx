@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { TopicContext } from '@polyforge/ui';
 import { App } from './App.tsx';
 import { BootStatus } from './boot-status.tsx';
 import { signedIn } from './browser-pairing.ts';
@@ -37,7 +38,7 @@ function startApp() {
     return open ? <InstallGuide onClose={() => setOpen(false)} /> : null;
   }
   // <ConnectionBar>: the page's one notice of a lost connection to the host, and of too many pages on HTTP/1.1 (ConnectionBar.tsx).
-  root.render(<BootStatus><App transport={transport} /><LoginRenewal renewal={transport.renewal} /><ConnectionBar />
+  root.render(<BootStatus><TopicContext.Provider value={transport.subscribeTopic}><App transport={transport} /></TopicContext.Provider><LoginRenewal renewal={transport.renewal} /><ConnectionBar />
     <ToastHost /><Guide /></BootStatus>);
 }
 

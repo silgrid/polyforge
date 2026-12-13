@@ -18,7 +18,7 @@ import * as stepcall from '@polyforge/pf-engine/stepcall';
 import * as taskrepo from '../taskrepo/index.ts';
 import { premisesDue, type StepSpec } from '@polyforge/pf-engine/driver/state';
 import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
-import { answerError, answerJSON } from '../../../../apps/station/src/routes/index.ts';
+import { answerError, answerJSON } from '@polyforge/contract/host';
 import { decodeArgs } from './args.ts';
 import { stepRound, type StepCall } from './stepcall.ts';
 import type { StepHubContext } from './types.ts';

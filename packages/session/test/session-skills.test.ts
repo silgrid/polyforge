@@ -1,4 +1,4 @@
-// carries: packages/session/src/session-skills.ts
+// carries: packages/session/src/session-skills.ts, skills/lane-authoring/SKILL.md
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, readFile, readlink, readdir, rm, symlink, writeFile } from 'node:fs/promises';
@@ -47,6 +47,23 @@ test('the skill is linked for Claude and Pi at their user-level skill directorie
   assert.equal((await lstat(join(home, '.claude'))).mode & 0o777, 0o700);
   assert.deepEqual(await linkSessionSkills({ skill, home }), [{ target: claude, outcome: 'current' }, { target: pi, outcome: 'current' }]);
   assert.equal(skillIssue(await linkSessionSkills({ skill, home }), home), undefined);
+});
+
+test('Claude and Pi discover the same lane-authoring skill shipped by the Pi package', async t => {
+  const { home, release } = await setup(t);
+  const skill = await release('authoring');
+  const source = new URL('../../../skills/lane-authoring/SKILL.md', import.meta.url);
+  const dir = join(skill, '..', 'lane-authoring');
+  await mkdir(dir);
+  await writeFile(join(dir, 'SKILL.md'), await readFile(source));
+  await linkSessionSkills({ home, skill });
+  for (const base of ['.claude/skills', '.pi/agent/skills']) {
+    const target = join(home, base, 'lane-authoring');
+    assert.equal(await readlink(target), dir);
+    assert.match(await readFile(join(target, 'SKILL.md'), 'utf8'), /^---\nname: lane-authoring\ndescription: .+\n---\n/);
+  }
+  const manifest = JSON.parse(await readFile(new URL('../../../package.json', import.meta.url), 'utf8'));
+  assert.ok(manifest.pi.skills.includes('./skills/lane-authoring'));
 });
 
 test('a Bundle switch moves the links to the new release, also when the old one was pruned', async t => {

@@ -6,9 +6,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TokenRegistry, type Claims } from '../../../../packages/identity/src/index.ts';
 import { asPfError } from '@polyforge/kernel';
-import { agentRefusal, guardRefusal, identify, stepOriginRefusal, taskOriginRefusal } from '../../src/guard/index.ts';
+import { agentRefusal, guardRefusal, identify, stepOriginRefusal, taskOriginRefusal } from '@polyforge/identity';
 import { STATION_ROUTES } from '../../src/engine/station.ts';
-import { Router, answerJSON, type Identity, type StationRoute } from '../../src/routes/index.ts';
+import { Router, type StationRoute } from '@polyforge/identity';
+import { answerJSON, type Identity } from '@polyforge/contract/host';
 
 const disp: Claims = { cell: 'default', wi: 'wi_a', step: 's1', round: 1, spawnN: 1, kind: 'step' };
 const task: Claims = { cell: 'default', wi: 'wi_t', step: 'task_7', round: 0, spawnN: 1, kind: 'task' };
@@ -65,7 +66,7 @@ test('a token ignores X-PF-Profile: its Cell is its claims', T, () => {
   assert.equal('profile' in id, false);
 });
 
-test('a step token may GET anything and POST /step/call, nothing else (Go wording)', T, () => {
+test('a step token may read shared rows and POST /step/call, nothing else (Go wording)', T, () => {
   const reg = new TokenRegistry();
   const h = 'Bearer ' + reg.mint(disp);
   for (const [m, p] of [['GET', '/jobs/wi_x/watch'], ['HEAD', '/jobs/wi_x/watch'], ['GET', '/task/list'], ['POST', '/step/call']] as const) {

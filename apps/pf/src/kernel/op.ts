@@ -81,3 +81,10 @@ export interface OpContext {
 
 /** A verb's business: input in, result out (a RawJSON for a server body handed through, or a typed value). */
 export type Op<I, R> = (ctx: OpContext, input: I) => Promise<R>;
+
+declare module '@polyforge/contract/host' {
+  interface CallContexts {
+    hub: OpContext;
+    local: import('./context.ts').CliContext;
+  }
+}

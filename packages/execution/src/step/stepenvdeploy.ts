@@ -15,7 +15,7 @@ import { ERROR_CODES, go, marshal, type GoType } from '../../../contract/index.t
 import { command, env as gitEnv } from '../taskrepo/index.ts';
 import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
 import type { StepDeployAnswer } from '../envs/index.ts';
-import { answerError, answerJSON } from '../../../../apps/station/src/routes/index.ts';
+import { answerError, answerJSON } from '@polyforge/contract/host';
 import { decodeArgs } from './args.ts';
 import type { StepCall } from './stepcall.ts';
 

@@ -1,4 +1,4 @@
-// carries: packages/workitem/src/work-items.ts apps/station/src/faces/items.ts apps/station/test/faces/items-station.ts
+// carries: packages/workitem/src/work-items.ts apps/station/src/assemble.ts apps/station/src/faces/items.ts apps/station/test/faces/items-station.ts
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -8,7 +8,7 @@ import { after, test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { deflateRawSync } from 'node:zlib';
-import { offlinePf, pfConcurrency, type Pf } from '../../src/station-pf.ts';
+import { offlinePf, pfConcurrency, type Pf } from '@polyforge/contract/host';
 import type { Pair } from '@polyforge/workspace';
 import { stubScope, unregistered } from '../data-routes.ts';
 import { serveItems } from './items-fixture.ts';

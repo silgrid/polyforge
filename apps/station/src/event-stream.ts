@@ -1,3 +1,5 @@
+import type { Bus } from '@polyforge/events';
+import { selection } from './events.ts';
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Readable } from 'node:stream';
@@ -29,7 +31,7 @@ const maxShellBacklog = 256 * 1024;
 export const heartbeatMs = 2_000;
 const epochPattern = /^[a-f0-9-]{36}$/;
 
-type Channel = { session: string; unsubscribe: () => void } | { terminal: string; sink: ShellSink };
+type Channel = { unsubscribe: () => void } | { session: string; unsubscribe: () => void } | { terminal: string; sink: ShellSink };
 /** `openedAt`, `lastWriteAt`: the 调试 panel's times (debug()), assigned where the stream opens and writes. */
 type Stream = { token: string; res: ServerResponse; channels: Map<string, Channel>; openedAt: number; lastWriteAt: number };
 /** What debug() reads for the asking login; `watched`: the sessions its named stream watches (the rows' order, never sent). */
@@ -47,7 +49,8 @@ export type StreamsDebug = Omit<DebugStreams, 'max' | 'heartbeatMs' | 'maxQueued
  * login that opened it. When it closes, its watches end and its terminals are detached: they keep running for a while,
  * and a later stream of the same login may attach them again (workspace-shell.ts).
  */
-export function createEventStreams({ active, session, host, shells, backgrounds }: {
+export function createEventStreams({ bus, active, session, host, shells, backgrounds }: {
+  bus?: Bus;
   active(token: string): boolean;
   session(id: string): Session | undefined;
   host(session: Session): SessionHost;
@@ -83,7 +86,7 @@ export function createEventStreams({ active, session, host, shells, backgrounds 
     const channel = stream.channels.get(name);
     if (!channel) return;
     stream.channels.delete(name);
-    if ('session' in channel) channel.unsubscribe();
+    if ('unsubscribe' in channel) channel.unsubscribe();
     else if (closed) shells.stop(channel.terminal);
     else shells.detach(channel.terminal, channel.sink);
   }
@@ -117,6 +120,21 @@ export function createEventStreams({ active, session, host, shells, backgrounds 
    * watch and the page reads the history again.
    */
   function watch(res: ServerResponse, stream: Stream, name: string, body: Data): void {
+    if (bus && body.topics !== undefined) {
+      if (Object.keys(body).some(key => !['channel', 'topics', 'since'].includes(key))) {
+        throw new HttpError(400, 'Expected channel, topics and an optional cursor.');
+      }
+      const { topics, cursor } = selection(body.topics, body.since);
+      if (stream.channels.has(name)) throw new HttpError(409, 'The channel is already open.');
+      const unsubscribe = bus.subscribe(topics, cursor, event => {
+        write(stream, { channel: name, event });
+      }, () => {
+        drop(stream, name);
+        write(stream, { channel: name, end: true });
+      });
+      stream.channels.set(name, { unsubscribe });
+      return json(res, 200, { ok: true });
+    }
     const resume = body.epoch !== undefined || body.since !== undefined;
     if (Object.keys(body).length !== (resume ? 4 : 2) || typeof body.session !== 'string' || (resume &&
         (typeof body.epoch !== 'string' || !epochPattern.test(body.epoch) || !Number.isSafeInteger(body.since) || (body.since as number) < 0))) {
@@ -252,7 +270,7 @@ export function createEventStreams({ active, session, host, shells, backgrounds 
         const sessions = channels.flatMap(channel => 'session' in channel ? [channel.session] : []);
         if (id === self) watched = sessions;
         mine.push({ self: id === self, openedAt: stream.openedAt, lastWriteAt: stream.lastWriteAt, watches: sessions.length,
-          terminals: channels.length - sessions.length, queuedBytes: stream.res.writableLength });
+          terminals: channels.filter(channel => 'terminal' in channel).length, queuedBytes: stream.res.writableLength });
       }
       return { total: streams.size, others: streams.size - mine.length, opened, refused, cut, mine, watched };
     },

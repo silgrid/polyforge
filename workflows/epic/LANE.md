@@ -1,0 +1,62 @@
+---
+lane: epic
+format: 1
+summary: 子票全部落地后复核总体验收，合入默认分支。
+branch: epic/{seq}
+max_rework: 2
+steps:
+  - id: verify-children
+    run: session
+    brief: steps/verify-children.md
+    budget: 10m
+  - id: sync
+    run: tool:sync
+    brief: steps/sync.md
+    budget: 20m
+  - id: build
+    run: session
+    brief: steps/build.md
+    budget: 60m
+  - id: review
+    run: session
+    brief: steps/review.md
+    budget: 30m
+    back: [build]
+  - id: verify
+    run: session
+    brief: steps/verification.md
+    budget: 150m
+    back: [build]
+    owes: [{evidence: plan-full}]
+  - id: publish
+    run: tool:publish
+    back: [build]
+  - id: merge
+    run: tool:merge
+    back: [sync]
+  - id: wrap
+    run: session
+    brief: _shared/steps/wrap.md
+    budget: 20m
+    owes: [{file: artifacts/wrap.md}]
+---
+# epic
+
+## 目标
+以父票序号对应的子票分支为基础，统一验收并落地。
+
+## 正常路径
+verify-children → sync → review → verify → publish → merge → wrap。仅返工时插入 build。
+
+## 步骤
+verify-children 对照认领时子票清单和每张票的落地记录。sync 先汇入子票分支再同步目标，冲突开同名会话处理。build 沿用计划仅修接缝。review 看总体验收、落地记录、PR 正文和最终差异，不重审子票内部。
+verify 用 `pf step plan` 取全量计划，逐条 `pf step run` 留 plan-full 证据。核对后 publish、merge，落地记录附子票；wrap 写结论与跟进后收尾。
+
+## 何时问人
+子票清单改变、验收冲突或要跳过检查时停票问 owner。
+
+## 硬底线
+每步复查子票均完成且合入指定分支，未全部落地不得合并。只合全量验证过的 head；接受红灯必须引用 owner 针对该项的原话。
+
+## 返工与停票
+审查、验证、发布失败退 build。目标移动回 sync，重做后续核验，不算返工。恢复先重新同步，超限停票等 owner。

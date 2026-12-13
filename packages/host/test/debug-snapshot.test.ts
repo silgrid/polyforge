@@ -20,8 +20,8 @@ import { debugSnapshot } from '../src/debug-snapshot.ts';
 import type { DebugSources } from '../src/debug-snapshot.ts';
 import { createEventStreams } from '../../../apps/station/src/event-stream.ts';
 import { createStation } from '../../../apps/station/src/station.ts';
-import { offlinePf } from '../../../apps/station/src/station-pf.ts';
-import type { Pf } from '../../../apps/station/src/station-pf.ts';
+import { offlinePf } from '@polyforge/contract/host';
+import type { Pf } from '@polyforge/contract/host';
 import { WorkspaceShell } from '../../files/src/workspace-shell.ts';
 
 type Frame = { type?: string; id?: string; channel?: string; event?: Record<string, unknown> };

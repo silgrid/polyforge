@@ -7,7 +7,7 @@ import { chainIssue, claudeFields, claudePublished, claudeRefusals, claudeSnapsh
 import { HttpError, record } from '../../../apps/station/src/http.ts';
 import type { Data } from '../../../apps/station/src/http.ts';
 import { readHostConfig } from '../../hub/src/cells.ts';
-import type { Pf } from '../../../apps/station/src/station-pf.ts';
+import type { Pf } from '@polyforge/contract/host';
 import { SUBAGENT_LIMIT, isSubagentLimit, subagentSettingsFile } from '../../session/src/pi-extensions/subagents/settings.ts';
 import type { SubagentModel } from '../../session/src/pi-extensions/subagents/settings.ts';
 import { moveAside, readSmallFile, writeFileAtomic } from './state-file.ts';

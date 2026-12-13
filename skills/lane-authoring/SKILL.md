@@ -1,0 +1,255 @@
+---
+name: lane-authoring
+description: 在 Polyforge 工作空间新建、复制、修改、校验或恢复自定义工作流车道（workflow lane、LANE.md、步骤说明、交接和证据）。Claude 与 Pi 共用。
+---
+
+# 帮用户写一条车道
+
+在交互会话里用文件读写和 `pf workflows validate` 完成。你在写说明，
+不是在执行这张票。不要运行示例中的步骤命令，也不要代用户发布或合入。
+
+## 先确定改哪里
+
+1. 确认工作空间、车道名、交付目标。问清成功时交付什么，失败时退到哪里，
+   哪些决定必须交给人。用户只想调整一步时，不要重写整条车道。
+2. 先看 `<工作空间>/.polyforge/workflows/<lane>/`。**同名工作空间副本优先**。
+   有副本就先读 `LANE.md` 和它引用的文件，保留无关修改。
+3. 从零写：创建该目录，按下面的例子写 `LANE.md` 与 `steps/*.md`。
+   从工厂车道改：工厂文件在 Bundle 里，只读。用工作流页复制，或把车道和它
+   引用的说明一起复制到工作空间；引用共享文件时也要让副本内的相对路径成立。
+   想保留原车道可另起名，同时改目录名和头里的 `lane`。
+4. 从 AIHub 安装一个版本也会得到工作空间副本。改了就是自己的，不做上游合并。
+   发布到注册表是另一个动作，先把差异给用户看。
+
+## 头只写工具要读的事实
+
+`LANE.md` 第一行是 `---`，接 YAML，再单独一行 `---`，下面全是 Markdown。
+最少写 `format: 1`、`lane`、`summary`、`steps`。不要把决策写成脚本。
+
+- `format` 是数字，不是字符串；`lane` 与目录同名，不以 `.` 或 `_` 开头，
+  不含路径分隔符；`summary` 是一句非空说明。
+- `steps` 是非空列表。每项的 `id` 唯一，匹配 `[a-z][a-z0-9-]*`。
+  `run` 只选 `session`、`tool:sync`、`tool:publish`、`tool:merge`。
+- `session` 必须给 `brief`：相对车道目录、实际存在的文件，如 `steps/build.md`。
+  `tool:sync` 也可给 `brief`，供冲突时同名会话使用。
+- **列表顺序画主路径**。`back: [build]` 从本步画返工箭头到 build，
+  目标必须是已有 id。两者供展示和管家参考；`back` 不是跳转指令或守卫的许可表。
+  何时跳过、回退或停票由正文写明。
+
+用得到才加的车道选项：
+
+- `max_rework: 2`：最多返工几次，非负整数，默认 2。
+- `acceptance: required`（默认）；确实无需验收和准备分析才写 `none`。
+- `exclusive: true`：同项目同时只跑一张；`branch: "epic/{seq}"` 指定子票分支模板。
+- `fits: {conf_paths: "micro_path"}`：给准备分析的适用范围。
+- `params: {audit: "on"}`：参数默认值都用字符串，派发时供 `PF_PARAM_*` 使用。
+
+可选的步骤字段：
+
+- `budget: 30m`：墙钟时限，正时长，单位 `ms`、`s`、`m`、`h`，可连写如 `1h15m`。
+  不写用主机默认；超时不是交接成功。
+- `access`：`files`、`network` 是字符串，`deny` 是字符串列表。只写任务需要的权限。
+- `hub`：允许步骤通过 `pf step hub` 写入时才列 `verbs`，如 `{verbs: [file]}`；
+  可选 `attrs` 也是字符串列表。不要把账户凭据写进车道。
+- `owes`：每项只写一个键和非空值，也可写成 `"evidence:fast"` 这样的字符串。
+  `file` 指胶囊中的相对产物路径，`evidence` 指命令标签，`handoff` 指交接头字段名。
+  只列每次都要交的东西；条件性的要求写在正文里。
+
+## 六节正文写给管家，brief 写给步骤会话
+
+用下例的六个二级标题。目标写终点；正常路径写常态顺序和可跳过的步；
+步骤写开工条件、看什么证据、各结果去哪里；何时问人写问题和选项；
+硬底线写不可越过的条件；返工与停票写哪些计次、多少次停、断线后怎么续。
+把每一步的输入、范围、具体动作和交付文件放到对应 brief。
+
+### 步骤会话：留下可核对的证据
+
+`pf step plan` 只列命令，可用 `--tier fast|light|full`、`--repo`、`--check-carries`。
+让步骤会话在自己的环境中逐条用 `pf step run` 执行。比如一个用 npm 的项目，
+先提交一个会失败的测试，再提交实现，分别执行：
+
+```sh
+pf step run --label unit-red --unit parser --expect fail -- npm test
+pf step run --label unit-green --unit parser --expect pass -- npm test
+```
+
+多仓可指定 `--repo`，重命令加 `--heavy`。工具记入 `evidence.jsonl`，
+包括证据 `id`、步骤、轮次、会话、标签、单元、预期、`argv`、`cwd`、
+各仓 `heads[repo]` 的 `head` 和 `clean`、实际 `exit`、起止时间、
+日志位置 `artifacts/runs/<n>.log` 和 `sha256`。不要手写证据行。
+预期失败仍要看失败原因，不能把命令找不到当成测试先红。
+
+交接用 `pf step handoff --status done --body @handoff.md`；
+做不到用 `fail`，需要决定用 `ask`。文件是非空 Markdown，可在开头用
+两行 `---` 包住逐行的 `key: value`，字段不重复，值不空。比如 review：
+
+```text
+---
+verdict: fixup
+---
+阻断项 1：空输入会被当成有效记录。详见 artifacts/review.md。
+只需补边界测试并修复解析器；沿用本轮范围。
+```
+
+`verdict` 只取 `merge`、`fixup`、`redo`。它不是 `--status`。
+交接正文列明实际结果、产物路径、证据号和未解决项；不要让步骤自行决定下一步。
+需要上下文时可用 `pf step recall`、`remember`、`memory`；记录事项用 `note`、
+`followup`，向管家发消息用 `pf msg send --to butler`。这些都不替代正式交接。
+
+### 管家：核对后决定
+
+- `pf run start <票>` 认领；`show <票>` 看当前步骤、轮次和最近交接。
+  `pf run step <票> <步骤>` 开会话，退回说明用 `--note`，续开用 `--resume`。
+- `pf run check <票> <步骤>` 逐项看 `owes` 的 `ok`、`missing`、`stale`。
+  `pf run evidence <票>` 可按 `--step`、`--label`、`--head` 找记录。
+  在场不等于通过：还要对照正文查退出码、提交、单元和命令覆盖。
+- `pf run decide <票> --next review --expect build@1 --why "快检通过" --evidence <证据号>`
+  是一条决定的形状。用实际步骤和轮次；写清证据和理由，决定会记到工单。
+  返工用 `--rework <步骤>`，停票用 `--park`，结束用 `--done` 或 `--fail`。
+  `pf msg send --to owner` 只提问，不替代停票。引用放行原话用 `--per-owner <消息号>`。
+- 同步、发布、合入、收尾用 `pf run sync|publish|merge|wrap`，不是让步骤手工代做。
+  需要时用 `pf run stop` 停当前会话；集成或发版可查 `landings`、`known-red`、`release-object`。
+
+## develop 示例：一张票从实现到收尾
+
+这是可独立复制的教学版。每个代码块的文件名相对于 `develop/`。
+
+```markdown LANE.md
+---
+format: 1
+lane: develop
+summary: 实现并评审一张开发票，只合入验证过的提交。
+max_rework: 2
+steps:
+  - id: build
+    run: session
+    brief: steps/build.md
+    budget: 1h
+    owes:
+      - file: artifacts/plan.md
+      - evidence: fast
+  - id: review
+    run: session
+    brief: steps/review.md
+    back: [build]
+    owes:
+      - file: artifacts/review.md
+      - handoff: verdict
+  - id: fixup
+    run: session
+    brief: steps/fixup.md
+    back: [build]
+    owes: [evidence:fixup-red, evidence:fixup-green, evidence:fast]
+  - id: sync
+    run: tool:sync
+    brief: steps/sync.md
+  - id: verify
+    run: session
+    brief: steps/verify.md
+    budget: 150m
+    back: [build]
+    owes:
+      - file: artifacts/verify/report.md
+      - evidence: plan-light
+  - id: publish
+    run: tool:publish
+    back: [build]
+  - id: merge
+    run: tool:merge
+    back: [sync]
+  - id: wrap
+    run: session
+    brief: steps/wrap.md
+    owes: [file:artifacts/wrap.md]
+---
+# develop
+
+## 目标
+把满足验收条件的提交合入目标分支；若项目跳过合并，交付已发布的 PR。
+
+## 正常路径
+build → review → sync → verify → publish → merge → wrap。
+只有 review 要求小修时才在 sync 前插入一次 fixup。
+
+## 步骤
+每次会话交接后用 pf run check 核对本步。缺项退回补，过期先核对提交。
+- build：核对计划、每个行为改动的先红后绿和当前提交的快检，再开新 review。
+- review：看 verdict。merge 去 sync，fixup 去小修，redo 带阻断项编号退回 build。
+- fixup：只修阻断项，核对通过直接去 sync，否则退回 build。
+- sync：用 pf run sync 拿落地锁并同步。冲突时开 sync 会话，交接后用
+  pf run sync <票> --continue；解决不了就问人。同步完成再验证。
+- verify：核对计划中的每条命令和当前提交的结果。本票导致的红退回 build。
+- publish：验证通过后用 pf run publish；若项目跳过合并则直接去 wrap。
+- merge：再核对 verify 与提交，用 pf run merge；人工模式等人合入再核实。
+- wrap：会话交报告后用 pf run wrap 登记结果与跟进事项。
+
+## 何时问人
+红灯归因不清、验收有歧义、需要放宽检查或人工合入内容不符时，
+给 owner 发证据和选项，停票等回复。
+
+## 硬底线
+只合并验证过的 head。任何红灯只有 owner 对该项明确放行才可接受，
+决定附证据号与 --per-owner 消息号。不得替会话补产物或改写提交历史。
+
+## 返工与停票
+退回 build 用 --rework，超过两次停票。目标分支移动回 sync 重验，
+用 --next，不计返工。会话断线未交接，先查状态，续开一次；再失败就停票问人。
+```
+
+以下会话都用 `pf step handoff` 交接，附文件路径和实际证据号。
+
+```markdown steps/build.md
+读票和验收，在 artifacts/plan.md 列实现单元。每个行为改动先提交测试，
+用 pf step run 标 unit-red、单元 id 和 --expect fail；提交实现再用同一
+单元 id 标 unit-green、--expect pass。纯文档改动说明不涉及行为。
+按 pf step plan --tier fast 逐条运行，标 fast。交接列单元、提交和证据号。
+```
+
+```markdown steps/review.md
+逐项对照验收、差异和测试，把有编号的阻断项写到 artifacts/review.md。
+交接头写 verdict：无阻断 merge，局部可修 fixup，需要重做 redo。
+```
+
+```markdown steps/fixup.md
+只处理评审列出的阻断项。按项先红后绿，pf step run 分别标 fixup-red、
+fixup-green，带单元 id 和对应预期；重跑快检标 fast。交接按编号列结果。
+```
+
+```markdown steps/sync.md
+读冲突两侧的改动，保留双方意图，解决后跑受影响快检并交接。
+有歧义用 ask，交给管家继续同步。
+```
+
+```markdown steps/verify.md
+执行 pf step plan --tier light，按计划逐条用 pf step run --label plan-light
+留证据，重命令加 --heavy。把提交、证据号、退出码和失败分析写到
+artifacts/verify/report.md；有红如实报告。
+```
+
+```markdown steps/wrap.md
+核实合入或发布结果，在 artifacts/wrap.md 写交付内容、验收结论、遗留和跟进。
+交接时列出报告路径。
+```
+
+## 校验、交付与恢复
+
+在工作空间根目录执行（换成实际车道目录）：
+
+```sh
+pf workflows validate .polyforge/workflows/develop
+```
+
+按退出码报告结果；失败先修再跑。比如：
+
+- `format: 2` → 当前需要 `format: 1`，按版本 1 的字段检查整份头。
+- `review` 的 `back: [draft]` 但没有 draft 步 → 改为已有的 `[build]` 或删掉箭头。
+- `brief: steps/missing.md` → 补文件或改回正确相对路径，检查大小写。
+
+格式校验不读正文的含义，不证明顺序合理、返工可达或项目测试通过。
+另和用户走读一次成功路径、一次证据缺失、一次返工到上限；核对图和文字是否符合意图。
+给出改动路径、差异、校验结果和仍需用户确认的决定。
+
+工作流页也可编辑头与正文，保存时做格式校验。新认领的票使用当时的文件；
+已运行的票继续用认领时冻结的快照，改文件不会让它中途换流程。
+要恢复时先保留本地修改、确认用户意图：移除同名副本可重新使用工厂车道；
+注册表版本可重新安装。仅本地有的车道没有工厂回退，需从备份或版本库取回。

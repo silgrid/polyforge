@@ -6,7 +6,7 @@ import { count } from '@polyforge/hub/host';
 import { cellOutOfScope, cellsOf, isProfile, isProject, mapLimited, noPairs, pairOutOfScope, scopePairs, scopeUnavailable,
   workspaceParam, type Cell, type Pair, type WorkspaceScope } from '@polyforge/workspace';
 import { failure, refused, type Data, type ReadAt, type WorkReads } from './service.ts';
-import { failureReport, jsonOf, pfStatus, PfRefusal, readFailure, type ReadFailure } from '../../../apps/station/src/station-pf.ts';
+import { failureReport, jsonOf, pfStatus, PfRefusal, readFailure, type ReadFailure } from '@polyforge/contract/host';
 import { wistatus } from '../../contract/index.ts';
 import { parkedPredecessors, parsePrepReport, releasePlanOf, renderGateSection } from '../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';

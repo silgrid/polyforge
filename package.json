@@ -9,7 +9,8 @@
   "pi": {
     "skills": [
       "./skills/polyforge",
-      "./skills/output-format"
+      "./skills/output-format",
+      "./skills/lane-authoring"
     ]
   },
   "workspaces": [

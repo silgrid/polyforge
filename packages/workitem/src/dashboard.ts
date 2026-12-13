@@ -8,7 +8,7 @@ import type {
 } from '../../contract/src/index.ts';
 import { isProfile, isProject, scopePairs } from '../../workspace/src/index.ts';
 import { failure, type Data, type ReadAt, type WorkReads } from './service.ts';
-import { failureReport, pfStatus, PfRefusal, readFailure, type ReadFailure } from '../../../apps/station/src/station-pf.ts';
+import { failureReport, pfStatus, PfRefusal, readFailure, type ReadFailure } from '@polyforge/contract/host';
 import { cappedText, line, moment, slugProject, watchElsewhere, watchNote, watchStatus, workRow } from './work-items.ts';
 import type { Pair, WorkspaceScope } from '@polyforge/workspace';
 

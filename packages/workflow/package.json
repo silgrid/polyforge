@@ -1,0 +1,18 @@
+{
+  "name": "@polyforge/workflow",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:unit": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "exports": {
+    ".": "./index.ts",
+    "./model": "./src/index.ts"
+  },
+  "dependencies": {
+    "@polyforge/contract": "0.0.0",
+    "yaml": "2.9.1"
+  }
+}

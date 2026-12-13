@@ -1,0 +1,173 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { AihubClient, decodeAnswer } from '@polyforge/hub';
+import { defaultDaemonSocket, defaultServer, loadConfig, withEnv, zeroDaemonSettings } from '../../../packages/settings/src/index.ts';
+import { Plan } from '../../../packages/workspace/src/index.ts';
+import type { Config } from '../../../packages/settings/src/index.ts';
+import { asPfError } from '@polyforge/kernel';
+import { CliContext, exitCode } from '../../pf/src/kernel/index.ts';
+import type { EngineRequest, EngineResponse, EngineTransport, StationLink } from '../../pf/src/kernel/index.ts';
+import { ENGINE_TIMEOUT_MS, proxyBase, StationDownError } from '../../pf/src/transport/index.ts';
+import { ParkError } from '../../pf/src/verbs/exec/index.ts';
+import type { Identity } from '@polyforge/contract/host';
+import { engineDownText } from '@polyforge/execution';
+import { pfConcurrency, pfQueueLimit, pfBusy, pfTimedOut, PfRefusal, type Pf, type PfCallOptions } from '@polyforge/contract/host';
+import { record, type Data } from './http.ts';
+
+const maxDetail = 2000;
+
+function clean(text: string, secret?: string): string {
+  let value = text.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ' ').trim();
+  if (secret) value = value.replaceAll(secret, '[redacted]');
+  return value.length > maxDetail ? `${value.slice(0, maxDetail)}…` : value;
+}
+
+/** Any error of a pf function as its PfRefusal. */
+function refusalOf(op: string, error: unknown, secret?: string): PfRefusal {
+  if (error instanceof PfRefusal) return error;
+  // `pf answer` to a parked work item says which door it was before the refusal
+  const context = error instanceof ParkError ? clean(error.message, secret) : undefined;
+  const cause = error instanceof ParkError ? error.cause : error;
+  const typed = asPfError(cause);
+  let extra: Data | undefined;
+  try { extra = typed?.extra ? record(JSON.parse(typed.extra.text)) : undefined; } catch { extra = undefined; }
+  const detail = typed ? clean(typed.detail || typed.code, secret) : clean(cause instanceof Error ? cause.message : String(cause), secret);
+  return new PfRefusal(op, { code: typed?.code, detail, extra, context, declined: exitCode(cause) === 1 }, { cause: error });
+}
+
+/** The service-wide slots, the abort of a waiting call, the time limit: `task` runs once it holds a slot. */
+function slots() {
+  let running = 0;
+  const waiting: (() => void)[] = [];
+
+  function acquire(op: string, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
+    if (running < pfConcurrency) {
+      running++;
+      return Promise.resolve();
+    }
+    if (waiting.length >= pfQueueLimit) return Promise.reject(new PfRefusal(op, { detail: pfBusy, declined: true, busy: true }));
+    return new Promise((resolve, reject) => {
+      const turn = () => {
+        signal?.removeEventListener('abort', leave);
+        resolve();
+      };
+      const leave = () => {
+        waiting.splice(waiting.indexOf(turn), 1);
+        reject(signal!.reason);
+      };
+      waiting.push(turn);
+      signal?.addEventListener('abort', leave, { once: true });
+    });
+  }
+
+  /** Hands the slot to the next waiting call, or frees it. */
+  function release(): void {
+    const next = waiting.shift();
+    if (next) next();
+    else running--;
+  }
+
+  return async <R>(op: string, { timeoutMs = 10_000, signal, secret }: PfCallOptions, task: (deadline: AbortSignal) => Promise<R>): Promise<R> => {
+    await acquire(op, signal);
+    const deadline = new AbortController();
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        // answered first: whatever the call makes of its abort comes after
+        reject(new PfRefusal(op, { detail: pfTimedOut, declined: false, timedOut: true }));
+        deadline.abort(new Error(pfTimedOut));
+      }, timeoutMs);
+    });
+    try {
+      return await Promise.race([task(deadline.signal).catch(error => { throw refusalOf(op, error, secret?.trim() || undefined); }), late]);
+    } finally {
+      clearTimeout(timer);
+      release();
+    }
+  };
+}
+
+/** What the station's pf needs of the engine: its Router's dispatch. */
+export interface PfEngine {
+  dispatch(req: EngineRequest, identity: Identity): Promise<EngineResponse>;
+}
+
+/**
+ * `engine`: the running engine's Router, or null while it is not running (each call that needs it then refuses
+ * DAEMON-410 with the page's sentence, `down` its reason). `env`: the environment pf sees (pfEnv); every config path
+ * the library derives reads it (settings withEnv), never the process's.
+ */
+export type CallsOptions = {
+  engine: () => PfEngine | null; down?: () => string | undefined; env: Readonly<Record<string, string | undefined>>; now?: () => Date;
+};
+
+/** The context the station's own requests run in: outside any caller's env scope (the station reads its process env). */
+const stationScope = AsyncLocalStorage.snapshot();
+
+/** The config a local entry runs with (Go Run's zero Config for a NoConfigLoad verb): the defaults, the socket from the env. */
+function localConfig(): Config {
+  return {
+    server: defaultServer, apiKey: '', daemonSocket: defaultDaemonSocket(), userID: '', mapping: Plan.empty(), claudeBin: '',
+    daemon: zeroDaemonSettings(), memoryPolicy: null, retiredModelLine: 0, stepTiers: null,
+  };
+}
+
+const noInput = { readAll: () => Buffer.alloc(0) };
+const discard = { write() {} };
+
+/** The station's pf: every call in this process, through `opts.engine`. */
+export function assembleCalls(opts: CallsOptions): Pf {
+  const { env } = opts;
+  const now = opts.now ?? (() => new Date());
+  const slot = slots();
+  const engineDown = () => opts.engine() ? undefined : engineDownText(opts.down?.());
+  const notRunning = () => engineDownText(opts.down?.());
+
+  /** The in-process link of one call: each request through the Router, ended by the call's deadline. */
+  function link(deadline: AbortSignal): StationLink {
+    const face = (profile: string): EngineTransport => ({
+      request(req) {
+        const engine = opts.engine();
+        if (!engine) return Promise.reject(new StationDownError(notRunning()));
+        const signal = req.signal ? AbortSignal.any([req.signal, deadline]) : deadline;
+        return stationScope(() => engine.dispatch({ ...req, signal }, { kind: 'user', profile }));
+      },
+    });
+    const hub = (profile: string, refusal?: Error | null) => new AihubClient(proxyBase, '', {
+      timeoutMs: ENGINE_TIMEOUT_MS,
+      transport: {
+        async send(x) {
+          if (refusal) throw refusal;
+          const engine = opts.engine();
+          if (!engine) throw new StationDownError(notRunning());
+          const headers: Record<string, string> = {};
+          for (let i = 0; i + 1 < x.headers.length; i += 2) headers[x.headers[i]!.toLowerCase()] = x.headers[i + 1]!;
+          const signal = AbortSignal.any([x.signal, deadline]);
+          const res = await stationScope(() => engine.dispatch({ method: x.method, path: x.requestURI, headers, body: x.body, signal }, { kind: 'user', profile }));
+          const answerHeaders = Object.fromEntries(Object.entries(res.headers).map(([name, value]) => [name, [value]]));
+          return decodeAnswer(res.status, answerHeaders, Buffer.from(res.body.buffer, res.body.byteOffset, res.body.byteLength), x.gzip);
+        },
+      },
+    });
+    return {
+      engine: (profile, route) => route.refusal ? { request: () => Promise.reject(route.refusal) } : face(profile),
+      hub: (profile, route) => hub(profile, route.refusal),
+    };
+  }
+
+  function context(cfg: Config, profile: string, cwd: string, deadline: AbortSignal): CliContext {
+    return new CliContext({
+      cfg, json: true, stdout: discard, stderr: discard, stdin: noInput, configPath: '', flagServer: '', flagAPIKey: '', flagSocket: '',
+      flagUser: '', flagProfile: profile, env, cwd, now, link: link(deadline),
+    });
+  }
+
+  return {
+    hub: (op, at, body, options = {}) => slot(op, options, deadline => withEnv(env, async () => {
+      const cli = context(loadConfig(''), at.profile, at.cwd, deadline);
+      return body({ ...await cli.opContext(), signal: deadline }, cli);
+    })),
+    local: (op, at, body, options = {}) => slot(op, options, deadline => withEnv(env, () => body(context(localConfig(), at.profile ?? '', at.cwd, deadline)))),
+    engineDown,
+  };
+}

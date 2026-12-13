@@ -2,7 +2,7 @@
 // pf-station Router with fake handlers on the rows the pf library calls — the Cell registry (built from the sandbox's
 // files unless a test answers it), the station status, the Cell lifecycle routes, the engine rows (watch, transcript,
 // overrides, answer, tasks, analysis) — and a fake AIHub behind its /aihub proxy. The service's own Pf runs against it
-// (createStationPf), so a test drives the real pf library ops and checks the requests they made. Nothing reads this
+// (assembleCalls), so a test drives the real pf library ops and checks the requests they made. Nothing reads this
 // machine's HOME or config, and nothing listens on a socket.
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,10 +10,11 @@ import { dirname, join } from 'node:path';
 import type { EngineResponse } from '../../pf/src/kernel/index.ts';
 import { normalizeServer } from '@polyforge/hub';
 import { HostSet, indexOf, withEnv } from '../../../packages/settings/src/index.ts';
-import { answerError, answerJSON, Router } from '../src/routes/index.ts';
-import type { RouteRequest, Scope } from '../src/routes/index.ts';
-import { createStationPf } from '../src/station-pf.ts';
-import type { Pf } from '../src/station-pf.ts';
+import { answerError, answerJSON } from '@polyforge/contract/host';
+import { Router } from '@polyforge/identity';
+import type { RouteRequest, Scope } from '@polyforge/contract/host';
+import { assembleCalls } from '../src/assemble.ts';
+import type { Pf } from '@polyforge/contract/host';
 
 /**
  * The repository's built-in lanes, the station's workflows dir: the nearest workflows/ holding the develop lane above
@@ -216,7 +217,7 @@ export function fakeStation(options: { cells?: Record<string, FakeCell>; root?: 
   });
 
   return {
-    pf: createStationPf({ engine: () => running && (options.running?.() ?? true) ? router : null, down: () => reason, env }),
+    pf: assembleCalls({ engine: () => running && (options.running?.() ?? true) ? router : null, down: () => reason, env }),
     router, root, home, configDir, env, seen, unanswered,
     hub(method, path, answer) { hubAnswers.push({ method, path: pattern(path), answer }); },
     route(method, path, answer, scope) { rowAnswers.set(`${scope ? `${scope} ` : ''}${method} ${path}`, answer); },

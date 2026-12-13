@@ -287,9 +287,9 @@ func joinGroupTx(tx *sql.Tx, convID string, users []string, now string) error {
 // CreateGroup creates one named group conversation whose members are the
 // caller (its creator) and the listed human users, and answers its row.
 // The name is one trimmed line (blank or a control character: CORE-400;
-// over GroupNameMaxBytes: CORE-413; secret-shaped: CORE-422); the group
-// needs one member besides its creator (CORE-400) and holds at most
-// GroupMembersMax (CORE-413); a member that is no human user is CORE-404.
+// over GroupNameMaxBytes: CORE-413; secret-shaped: CORE-422). Ordinary
+// groups need another member (CORE-400). All groups hold at most
+// GroupMembersMax (CORE-413); a non-human invitee is CORE-404.
 // Nothing is written on a refusal.
 func (m *AdminManager) CreateGroup(callerID string, req api.CreateGroup) (*api.Conversation, error) {
 	if strings.TrimSpace(callerID) == "" {
@@ -313,7 +313,19 @@ func (m *AdminManager) CreateGroup(callerID string, req api.CreateGroup) (*api.C
 		return nil, err
 	}
 	if len(invitees) == 0 {
-		return nil, Fail(api.ErrCoreBadInput, "", "a group needs at least one member besides its creator")
+		// One human can run several stations without inviting anyone else to the project mailbox.
+		var solo bool
+		if project, ok := strings.CutPrefix(name, "agents:"); ok {
+			err := m.db.QueryRow(`SELECT count(*) = 1 AND min(u.id) = ?1
+				FROM projects p JOIN project_members pm ON pm.project_id=p.id
+				JOIN users u ON u.id=pm.user_id WHERE p.name=?2 AND u.kind='human'`, callerID, project).Scan(&solo)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if !solo {
+			return nil, Fail(api.ErrCoreBadInput, "", "a group needs at least one member besides its creator")
+		}
 	}
 	if len(invitees)+1 > api.GroupMembersMax {
 		return nil, Fail(api.ErrCoreTooLarge, "", "a group holds at most %d members (got %d)", api.GroupMembersMax, len(invitees)+1)
