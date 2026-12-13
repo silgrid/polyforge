@@ -370,7 +370,6 @@ deep	packages/hub/src/cells/files.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/hub/src/cells/heartbeat.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/hub/src/cells/heartbeat.ts	packages/pf-engine/src/runtime/state/index.ts
 deep	packages/hub/src/cells/lifecycle.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/hub/src/cells/proxy.ts	packages/execution/src/step/index.ts
 deep	packages/hub/src/cells/proxy.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/hub/src/cells/proxy.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/hub/src/cells/registry.ts	packages/pf-core/src/gostd/index.ts
@@ -1365,7 +1364,6 @@ edge	hub	packages/hub/src/cells/files.ts	gostd	packages/pf-core/src/gostd/index.
 edge	hub	packages/hub/src/cells/heartbeat.ts	execution	packages/pf-engine/src/runtime/state/index.ts
 edge	hub	packages/hub/src/cells/heartbeat.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	hub	packages/hub/src/cells/lifecycle.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	hub	packages/hub/src/cells/proxy.ts	execution	packages/execution/src/step/index.ts
 edge	hub	packages/hub/src/cells/proxy.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	hub	packages/hub/src/cells/proxy.ts	workflow	packages/pf-core/src/workflow/index.ts
 edge	hub	packages/hub/src/cells/registry.ts	gostd	packages/pf-core/src/gostd/index.ts

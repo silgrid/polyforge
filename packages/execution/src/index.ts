@@ -1,4 +1,5 @@
 export * from './guard/index.ts';
+export { stampSessionWriter } from './step/writerstamp.ts';
 export * as capsule from './capsule/index.ts';
 export {
   acceptanceCriteria, acceptanceItems, acceptanceSection, hasAcceptance, isAcceptanceHeading,

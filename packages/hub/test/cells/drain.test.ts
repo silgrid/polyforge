@@ -143,7 +143,7 @@ test('TestHeartbeatForAnotherUserIsolatesTheCell: a beat answered for another us
   noteHubOK(core); // a later success does not clear an identity mismatch
   assert.notEqual(identityConflict(core), '', 'the identity mismatch must be sticky');
   assert.notEqual(degradedReason(core), '');
-  const r = await refusal(serveProxy(core, proxyGet(), 'default', null));
+  const r = await refusal(serveProxy(core, proxyGet(), 'default', () => null));
   assert.equal(r.status, 409);
   assert.match(r.detail, /refuses AIHub business/);
 });
@@ -178,7 +178,7 @@ test('TestRemovedAPIKeyIsNeverShadowed: a removed api_key is decided (pending re
   assert.equal(row.state, 'degraded');
   assert.match(row.reason ?? '', /api_key is not set in \/etc\/cli\.toml/);
   assert.match(degradedReason(bare.core), /api_key is not set/, 'a Cell with no credential must stop its automatic claims');
-  const r = await refusal(serveProxy(bare.core, proxyGet(), 'default', null));
+  const r = await refusal(serveProxy(bare.core, proxyGet(), 'default', () => null));
   assert.equal(r.status, 409);
   assert.match(r.detail, /api_key is not set/);
   assert.match((await refusal(checkConnectionChange(bare.core, bare.url, 'k-other'))).detail, /another Hub user/);

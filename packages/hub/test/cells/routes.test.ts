@@ -11,6 +11,7 @@ import { Plan } from '../../../settings/src/index.ts';
 import { unknownProfileDetail } from '../../src/config/cellcfg.ts';
 import type { Claims } from '../../../identity/src/index.ts';
 import { Router } from '@polyforge/identity';
+import { PfError } from '@polyforge/kernel';
 import { answerJSON, type Identity } from '@polyforge/contract/host';
 import { HUBS_ROUTES, loadOrCreateMachineKey, registerHubs, setMachineKey, writeIdentity } from '../../src/cells/index.ts';
 import { configOf, coreOf, keyUserHub, realHub, testHubContext, testHost } from './harness.ts';
@@ -38,7 +39,7 @@ async function host(t: Parameters<typeof testHost>[0]) {
   h.reg.install({ profile: 'second', file: join(h.conf, 'cli-second.toml'), hub: second.hubRef, invalid: '', removed: false });
   h.reg.install({ profile: 'broken', file: join(h.conf, 'cli-broken.toml'), hub: null, invalid: 'load failure: bad file', removed: false });
   const router = new Router({ hubs: h.reg });
-  registerHubs(router, { registry: h.reg, stampSessionWriter: null });
+  registerHubs(router, { registry: h.reg, stampSessionWriter: () => null });
   router.registerRoute('GET', '/jobs/{wi}/overrides', 'cell', async (req) => answerJSON(200, JSON.stringify(req.hub!.profile)));
   const call = async (method: string, path: string, id: Identity, body?: unknown) => {
     const res = await router.dispatch({ method, path, body: body === undefined ? null : Buffer.from(JSON.stringify(body)) }, id);
@@ -50,11 +51,11 @@ async function host(t: Parameters<typeof testHost>[0]) {
 test('the seven rows are registered and nothing else', T, (t) => {
   const h = testHost(t);
   const router = new Router({ hubs: h.reg });
-  registerHubs(router, { registry: h.reg, stampSessionWriter: null });
+  registerHubs(router, { registry: h.reg, stampSessionWriter: () => null });
   const key = (r: { scope: string; method: string; path: string }) => `${r.scope} ${r.method} ${r.path}`;
   assert.deepEqual(router.routes().map(key), HUBS_ROUTES.map(key));
   assert.equal(HUBS_ROUTES.length, 7);
-  assert.throws(() => registerHubs(router, { registry: h.reg, stampSessionWriter: null }), /already has a handler/);
+  assert.throws(() => registerHubs(router, { registry: h.reg, stampSessionWriter: () => null }), /already has a handler/);
 });
 
 test('X-PF-Profile reaches the second Cell; a token routes by claims.cell; unknown and runtime-less Cells are DAEMON-404', T, async (t) => {
@@ -162,7 +163,7 @@ test('O-a: the cell op\'s Host sequence runs in-process — verify-key, then POS
   await writeIdentity(def.core.dataDir, { server: hubURL, user: 'usr_1' });
   def.core.ports.live.setMapping(Plan.empty());
   const router = new Router({ hubs: h.reg });
-  registerHubs(router, { registry: h.reg, stampSessionWriter: null });
+  registerHubs(router, { registry: h.reg, stampSessionWriter: () => null });
   const post = (path: string, body: unknown) => router.dispatch({ method: 'POST', path, body: Buffer.from(JSON.stringify(body)) }, user(''));
 
   const other = await post('/profiles/default/verify-key', { api_key: 'k-other' });
@@ -185,12 +186,19 @@ test('O-a: the cell op\'s Host sequence runs in-process — verify-key, then POS
   assert.equal(coreOf(def.hubRef).pendingKey, 'k-new');
 });
 
-test('the proxy stamps a session memory create with the routed Cell\'s writer by default', T, async (t) => {
+test('the proxy supplies the routed machine and profile to the writer before forwarding', T, async (t) => {
   const h = testHost(t);
   const router = new Router({ hubs: h.reg });
-  registerHubs(router, { registry: h.reg }); // the production wiring: no stamp handed in
+  const calls: unknown[][] = [];
+  registerHubs(router, { registry: h.reg, stampSessionWriter(machine, method, path, profile, body) {
+    calls.push([machine, method, path, profile, dec(body)]);
+    if (dec(body) === '[1]') throw new PfError('DAEMON-400', 'invalid memory');
+    return Buffer.from('{"type":"session","writer_kind":"session","writer_details":{"cell":"default","machine":"m-default"}}');
+  } });
   const res = await router.dispatch({ method: 'POST', path: '/aihub/api/v1/memories', headers: { 'content-type': 'application/json' }, body: Buffer.from('{"type":"session","writer_kind":"me"}') }, user(''));
   assert.equal(res.status, 200, dec(res.body));
+  assert.equal(typeof calls[0]?.[0], 'string');
+  assert.deepEqual(calls, [['m-default', 'POST', '/api/v1/memories', 'default', '{"type":"session","writer_kind":"me"}']]);
   assert.equal(h.def.hub.forwards.length, 1);
   assert.deepEqual(JSON.parse(h.def.hub.forwards[0]!.body), { type: 'session', writer_kind: 'session', writer_details: { cell: 'default', machine: 'm-default' } });
   const broken = await router.dispatch({ method: 'POST', path: '/aihub/api/v1/memories', body: Buffer.from('[1]') }, user(''));

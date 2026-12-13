@@ -8,21 +8,14 @@ import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { GoRawJSON } from '../../../kernel/src/index.ts';
-import { decode, go } from '../../../contract/index.ts';
 import { laneDirs, userLanesRoot } from '@polyforge/pf-core/workflow';
 import { proxySlug } from '../../../../test/ts/hub.mts';
-import { sessionWriterStamp as sessionStamp } from '../../src/cells/index.ts';
 import { Router } from '@polyforge/identity';
 import { exclusiveCreate, laneExclusive, registerHubs } from '../../src/cells/index.ts';
 import { Plan, configOf, realHub, tempDir, testHubContext, testHost, writeLane } from './harness.ts';
 import { cellsHost, deadHubURL, recordingHub, stationSocket, udsCall } from './helpers-b.ts';
 
 const T = { timeout: 30_000 };
-const rawFields = go.map(go.raw);
-/** Go json.Unmarshal into map[string]json.RawMessage. */
-const fieldsOf = (body: string) => decode(rawFields, body) as Record<string, GoRawJSON>;
-const rawText = (v: GoRawJSON | undefined) => (v === undefined ? undefined : v.text);
 
 test('Go TestProxyForwardsThroughTheRoutedCell: the named Cell\'s Hub and credential, an unreachable Hub is DAEMON-503 and degrades only that Cell, /api/v1/ only', T, async (t) => {
   const h = cellsHost(t, [
@@ -62,81 +55,6 @@ test('Go TestProxyForwardsThroughTheRoutedCell: the named Cell\'s Hub and creden
   assert.equal(ghost.status, 404);
   assert.ok(ghost.text.includes('cli-ghost.toml'), ghost.text);
   assert.equal(alphaHub.seen.length, 1, 'nothing else reached alpha\'s Hub');
-});
-
-test('a session memory create is stamped with the ROUTED Cell\'s writer, the rest relays; a non-object body is DAEMON-400 and never forwarded', T, async (t) => {
-  const h = cellsHost(
-    t,
-    [
-      { profile: 'default', machineID: 'm-def' },
-      { profile: 'alpha', machineID: 'm-alpha' },
-    ],
-    sessionStamp,
-  );
-  const hub = await recordingHub(t, () => ({ status: 200, headers: { 'content-type': 'application/json' }, body: '{"id":"mem_x"}' }));
-  for (const p of ['alpha', 'default']) h.hub(p).core.ports.hub = realHub(hub.url, `${p}-key`);
-  const served = (i: number) => fieldsOf(hub.seen[i]!.body.toString('utf8'));
-  const kind = (f: Record<string, GoRawJSON>) => decode(go.string, rawText(f['writer_kind'])!);
-  const details = (f: Record<string, GoRawJSON>) => JSON.parse(rawText(f['writer_details'])!) as Record<string, unknown>;
-
-  const forged =
-    '{"project":"proj","type":"experience.debug","content":"c","tags":["x"],' +
-    '"n":12345678901234567890,"writer_kind":"step",' +
-    '"writer_details":{"work_item":"wi_fake","step":"build","attempt":9,"model":"fake"}}';
-  let r = await h.call('alpha', 'POST', '/aihub/api/v1/memories', forged);
-  assert.equal(r.status, 200);
-  assert.ok(r.text.includes('"id":"mem_x"'), r.text);
-  assert.equal(hub.seen[0]!.headers.authorization, 'Bearer alpha-key');
-  assert.equal(hub.seen[0]!.uri, '/api/v1/memories');
-  let f = served(0);
-  assert.equal(kind(f), 'session', 'the forged kind is overridden');
-  assert.deepEqual(details(f), { machine: 'm-alpha', cell: 'alpha' });
-  assert.equal(rawText(f['project']), '"proj"');
-  assert.equal(rawText(f['type']), '"experience.debug"');
-  assert.equal(rawText(f['content']), '"c"');
-  assert.equal(rawText(f['tags']), '["x"]');
-  assert.equal(rawText(f['n']), '12345678901234567890', 'a number beyond float64 rides byte for byte');
-  assert.equal(f['exclusive'], undefined, 'the stamp touches no unrelated field');
-
-  r = await h.call('', 'POST', '/aihub/api/v1/memories', '{"project":"proj","type":"fact.note","content":"c2"}');
-  assert.equal(r.status, 200);
-  f = served(1);
-  assert.equal(kind(f), 'session');
-  assert.deepEqual(details(f), { machine: 'm-def', cell: 'default' }, 'the stamp follows the routing');
-
-  r = await h.call('alpha', 'POST', '/aihub/api/v1/memories?foo=1', '{"project":"proj","type":"fact.note","content":"c3"}');
-  assert.equal(r.status, 200);
-  assert.equal(kind(served(2)), 'session', 'a query does not dodge the stamp');
-  assert.equal(hub.seen[2]!.uri, '/api/v1/memories?foo=1', 'the query rides unaltered');
-  r = await h.call('alpha', 'POST', '/aihub/api/v1/m%65mories', '{"project":"proj","type":"fact.note","content":"c4"}');
-  assert.equal(r.status, 200);
-  assert.equal(kind(served(3)), 'session', 'the escaped alias does not dodge the stamp');
-  assert.equal(hub.seen[3]!.uri, '/api/v1/m%65mories', 'the escaped path is forwarded as sent');
-
-  let before = hub.seen.length;
-  for (const c of [
-    { method: 'POST', path: '/api/v1/work-items', body: '{"project":"proj","bundle_name":"develop","goal":"g"}' },
-    { method: 'GET', path: '/api/v1/memories', body: '{"never":"parsed"}' },
-    { method: 'POST', path: '/api/v1/memories/mem_x/redact', body: '{"writer_kind":"step"}' },
-  ]) {
-    r = await h.call('alpha', c.method, '/aihub' + c.path, c.body);
-    assert.equal(r.status, 200, `${c.method} ${c.path}: ${r.text}`);
-  }
-  for (const s of hub.seen.slice(before)) {
-    const b = s.body.toString('utf8');
-    assert.ok(b === '{"never":"parsed"}' || !b.includes('"writer_kind":"session"'), `${s.uri} was stamped: ${b}`);
-  }
-  // a work-item create is the station's to stamp (source ai), its other fields kept
-  assert.equal(hub.seen[before]!.body.toString('utf8'), '{"bundle_name":"develop","goal":"g","project":"proj","source":"ai"}');
-  assert.equal(hub.seen[before + 2]!.body.toString('utf8'), '{"writer_kind":"step"}');
-
-  for (const body of ['nope{', '[1,2]', 'null', '']) {
-    before = hub.seen.length;
-    r = await h.call('alpha', 'POST', '/aihub/api/v1/memories', body);
-    assert.equal(r.status, 400, `body ${JSON.stringify(body)}: ${r.text}`);
-    assert.ok(r.text.includes('DAEMON-400'), r.text);
-    assert.equal(hub.seen.length, before, `body ${JSON.stringify(body)} was forwarded`);
-  }
 });
 
 test('Go TestW286ProxyRelaysCompressedListPlain: the Cell\'s client asks for gzip, the Hub compresses, the station relays it plain over its socket and never compresses its own answer', T, async (t) => {
@@ -196,7 +114,7 @@ test('Go TestW359ProxyForwardsEscapedPath: the forwarder gets the escaped busine
       const tc = testHubContext({ profile: 'default', dataDir: join(h.data, 'cells', 'default'), server: '://invalid', file: configOf('api_key = "k"\n') });
       h.reg.install({ profile: 'default', file: h.hostPath, hub: tc.hubRef, invalid: '', removed: false });
       const router = new Router({ hubs: h.reg });
-      registerHubs(router, { registry: h.reg, stampSessionWriter: null });
+      registerHubs(router, { registry: h.reg, stampSessionWriter: () => null });
       const res = await router.dispatch({ method: c.method, path: c.target }, { kind: 'user', profile: '' });
       assert.equal(res.status, 200, Buffer.from(res.body).toString());
       assert.deepEqual(

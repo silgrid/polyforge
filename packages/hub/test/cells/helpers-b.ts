@@ -1,8 +1,3 @@
-// helpers-b.ts — fixtures of the Go-test reproductions (polyforge#286 dev.29 E5): a recording AIHub on 127.0.0.1, a
-// dead hub URL, a Host with several named Cells behind E0's Router, the station socket (listenStation) and a raw
-// client over it, and the E1 session-writer stamp as the station wires it. Go: daemon/helpers_test.go newTestHost,
-// fakeHub; proxy_test.go's httptest hubs.
-
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
@@ -10,7 +5,7 @@ import { TokenRegistry } from '../../../identity/src/index.ts';
 import { Router } from '@polyforge/identity';
 import { type Identity } from '@polyforge/contract/host';
 import { fixtureSocket } from '../../../../test/ts/station.mts';
-import { registerHubs, type HubCore, type SessionWriterStamp } from '../../src/cells/index.ts';
+import { registerHubs, type HubCore } from '../../src/cells/index.ts';
 import { configOf, tempDir, testHubContext, testHost, type TestHubContext } from './harness.ts';
 
 export { recordingHub, deadHubURL, udsCall, type HubSeen, type HubReply } from '../../../../test/ts/hub.mts';
@@ -24,7 +19,7 @@ export interface HostHubSpec {
 }
 
 /** Go newTestHost(hostCell…): a Host whose Cells (default first) serve behind E0's Router with the cells routes. */
-export function cellsHost(t: TestContext, specs: HostHubSpec[], stamp: SessionWriterStamp | null = null) {
+export function cellsHost(t: TestContext, specs: HostHubSpec[]) {
   const h = testHost(t);
   const hubs = new Map<string, TestHubContext>();
   for (const s of specs) {
@@ -49,7 +44,7 @@ export function cellsHost(t: TestContext, specs: HostHubSpec[], stamp: SessionWr
     hubs.set(s.profile, tc);
   }
   const router = new Router({ hubs: h.reg });
-  registerHubs(router, { registry: h.reg, stampSessionWriter: stamp });
+  registerHubs(router, { registry: h.reg, stampSessionWriter: () => null });
   const hub = (profile: string): TestHubContext => {
     const c = hubs.get(profile);
     if (c === undefined) throw new Error(`no test Cell ${profile}`);

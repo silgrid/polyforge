@@ -19,7 +19,7 @@ import { answerJSON, type RouteHandler, type RouteRequest } from '@polyforge/con
 import type { HubsDeps } from './index.ts';
 import { applyProfile, prepareHubServer, verifyHubKey } from './lifecycle.ts';
 import { profilesResponse } from './profiles.ts';
-import { serveProxy, sessionWriterStamp } from './proxy.ts';
+import { serveProxy } from './proxy.ts';
 import { checkMappingProposal, reloadConfig } from './reload.ts';
 
 const profileBody: GoType<{ profile?: string }> = go.struct('daemon.addProfileBody', () => [go.field('profile', go.string)]);
@@ -107,7 +107,7 @@ export function proxyRoute(deps: HubsDeps): RouteHandler {
         signal: req.signal,
       },
       profile,
-      deps.stampSessionWriter === undefined ? sessionWriterStamp : deps.stampSessionWriter,
+      deps.stampSessionWriter,
     );
   };
 }
