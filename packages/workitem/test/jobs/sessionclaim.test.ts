@@ -60,6 +60,7 @@ class FakeHub {
   }
   async sessionVerify(_wi: string, sid: string): Promise<any> {
     this.calls.push({ op: 'verify', arg: sid });
+    this.#maybeFail('verify');
     return { matches: this.held !== '' && this.held === sid };
   }
   async sessionEnd(wi: string, req: any): Promise<void> {
@@ -114,6 +115,38 @@ async function onDisk(dir: string): Promise<any[]> {
 }
 
 const settle = () => new Promise((r) => setImmediate(r));
+
+for (const paused of [false, true]) {
+  test(`a missing ${paused ? 'paused' : 'held'} session claim is recorded before it is forgotten`, T, async t => {
+    const { dir, hub, make } = await setup(t);
+    const s = make();
+    await s.claim('alpha#1');
+    if (paused) await s.pause('wi_1');
+    const seen: string[] = [];
+    const gone = (wi: string) => { seen.push(`${wi}:${s.holds(wi)}`); };
+    const missing = new AihubError('CORE-404', 'work item wi_1');
+    for (const failure of [new AihubTransportError('connection reset'), new AihubError('AUTH-401', 'unregistered'),
+      new AihubError('CORE-503', 'unavailable')]) {
+      hub.fail.set('verify', failure);
+      await s.reconcile(gone);
+      assert.equal(s.holds('wi_1'), true);
+    }
+    assert.deepEqual(seen, []);
+    hub.fail.set('verify', missing);
+    await s.reconcile(() => { throw new Error('watch write failed'); });
+    assert.equal((await onDisk(dir)).length, 1);
+    assert.equal(s.holds('wi_1'), true);
+    hub.calls = [];
+    hub.fail.set('verify', missing);
+    await s.reconcile(gone);
+    assert.deepEqual(seen, ['wi_1:true']);
+    assert.deepEqual(hub.ops(), ['verify']);
+    assert.equal(s.holds('wi_1'), false);
+    const restarted = make();
+    await restarted.load();
+    assert.deepEqual(restarted.list(), []);
+  });
+}
 
 test('a ready work item is claimed for the session: held here, the secret on disk 0600, the current step marked "session"', T, async (t) => {
   const { dir, hub, make } = await setup(t);
