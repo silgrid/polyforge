@@ -4,7 +4,7 @@ import { asError } from '@polyforge/kernel';
 import { ApiError, DaemonKeyError, TableKeyError } from '../packages/settings/src/index.ts';
 import { AmbiguityError, DuplicateError, KeyError, type Entry } from '../packages/workspace/src/index.ts';
 import { AmbiguousCwdError, type IndexEntry, type Party } from '@polyforge/hub';
-import { goQuote } from '@polyforge/pf-core/gostd';
+import { diagnosticString } from '@polyforge/kernel';
 import { tempDir } from '../packages/settings/test/config-helpers.ts';
 
 export type Answer = Record<string, unknown>;
@@ -56,7 +56,7 @@ export const norm = <V,>(v: V): V => swap(v, root, '<root>');
 /** A table input with <root> as this run's root. */
 export const expand = <V,>(v: V): V => swap(v, '<root>', root);
 
-export const q = goQuote;
+export const q = diagnosticString;
 
 function errTypes(err: unknown): string[] {
   const out: string[] = [];

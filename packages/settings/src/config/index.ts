@@ -1,4 +1,4 @@
-export * from '../../../workspace/src/config/mapping.ts';
+export { Plan, AmbiguityError, DuplicateError, KeyError, userHomeDir, type Entry } from '@polyforge/workspace';
 export * from './daemon.ts';
 export * from './python.ts';
 export * from './tables.ts';
@@ -6,6 +6,6 @@ export * from './keys.ts';
 export * from './load.ts';
 export * from './env.ts';
 export * from './edit.ts';
-export { Pi, parseCandidate } from '../../../workitem/src/config/candidate.ts';
+export { Pi, parseCandidate } from '@polyforge/contract/host';
 export * from './compose.ts';
 export * from './pimodels.ts';

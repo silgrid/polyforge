@@ -2670,12 +2670,12 @@ test('workspace routes sit behind login, refuse writes during maintenance and re
   assert.deepEqual((await jsonOf(await raw('/api/workspaces', { headers: { cookie } }))).workspaces.map((row: { name: string }) => row.name), ['project']);
 });
 
-test('the workflow list and the installed-lane routes need the host login, which a step agent never holds; no AIHub workflow route is left', { timeout: 20_000 }, async t => {
+test('the lane list and the editor need a host login, which a step agent never holds; retired AIHub workflow routes are absent', { timeout: 20_000 }, async t => {
   const { config, workspace } = await setup(t);
   const { raw } = await serve(t, config, fakeAdapter().adapter);
   const ws = `workspace=${encodeURIComponent(join(workspace, 'project'))}`;
-  const list = `/api/workflows?${ws}`;
-  const installed = [`/api/workflows/develop/factory?${ws}`];
+  const list = `/api/lanes?${ws}&project=`;
+  const installed = [`/api/lanes/read?${ws}&project=&name=develop`];
   for (const path of [list, ...installed]) {
     const anonymous = await raw(path);
     assert.equal(anonymous.status, 401, path);
@@ -2685,13 +2685,13 @@ test('the workflow list and the installed-lane routes need the host login, which
   const listed = await raw(list, { headers: { cookie } });
   assert.equal(listed.status, 200);
   const body = await jsonOf(listed);
-  assert.deepEqual([body.local, body.hubs, body.writable], [[], undefined, false]);
+  assert.deepEqual([body.lanes.filter((l: { source: string }) => l.source === 'workspace'), body.hubs], [[], undefined]);
+  assert.equal((await raw(`/api/lanes?${ws}&project=unknown`, { headers: { cookie } })).status, 403);
   for (const path of ['/api/public-workflows/notes?profile=cell-a', '/api/workflow-installs?profile=cell-a', `/api/workflow-migrations?${ws}&lane=notes&profile=cell-a`,
     '/api/workflow-confirmations?profile=cell-a&wi=wi_1', '/api/workflow-market']) {
     assert.equal((await raw(path, { headers: { cookie } })).status, 404, path);
   }
-  // A write on an installed lane is the page's alone: it needs the page's Origin too.
-  assert.equal((await raw(`/api/workflows/develop/factory?${ws}`, { method: 'POST', headers: { cookie } })).status, 403);
+  assert.equal((await raw(`/api/lanes/reset?${ws}&project=`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'develop' }) })).status, 403);
 });
 
 test('login cookies survive a restart in a 0600 file without the cookie or password, and a new password revokes them', { timeout: 10_000 }, async t => {

@@ -1,4 +1,4 @@
-// carries: packages/settings/src/model-connections.ts, packages/settings/src/settings-service.ts, apps/station/src/station.ts, packages/session/src/harnesses.ts, packages/session/src/adapters/{pi,claude}.ts
+// carries: packages/settings/src/model-connections.ts, apps/station/src/settings/settings-service.ts, apps/station/src/station.ts, packages/session/src/harnesses.ts, packages/session/src/adapters/{pi,claude}.ts
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -11,7 +11,8 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { promisify } from 'node:util';
 import { createClaudeAdapter, createHarnesses, createPiAdapter, minimumHarnessVersions } from '@polyforge/session/service';
-import { createModelConnections, createSettingsService, readConfig, type ModelConnection } from '@polyforge/settings/service';
+import { createModelConnections, readConfig, type ModelConnection } from '@polyforge/settings/service';
+import { createSettingsService } from '../../src/settings/settings-service.ts';
 import { PfError } from '@polyforge/kernel';
 import { createStation } from '../../src/station.ts';
 import { settingsStation } from './settings-station.ts';

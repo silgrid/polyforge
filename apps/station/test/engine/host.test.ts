@@ -150,13 +150,15 @@ test('usage errors exit 2; inside a workflow step the station refuses (exit 1)',
   }
 });
 
-test('an unreadable runtime state refuses the start for an operator (exit 78), the socket never bound', T, async () => {
+test('an unreadable guard ledger refuses the start for an operator (exit 78), the socket never bound', T, async () => {
   const w = await world();
   try {
     const cell = join(w.dataDir, 'cells', 'default');
     await mkdir(cell, { recursive: true });
     await writeFile(join(w.dataDir, 'layout-version'), 'cells-v1\n');
-    await writeFile(join(cell, 'runtime-state.json'), '{"jobs": [unparsable');
+    const run = join(cell, 'capsules', 'wi_x');
+    await mkdir(run, { recursive: true });
+    await writeFile(join(run, 'ledger.jsonl'), '{invalid\n');
     const r = station(w, flags(w));
     assert.equal(await r.exit, 78, r.stderr());
     assert.match(r.stderr(), /restart reconciliation failed/);

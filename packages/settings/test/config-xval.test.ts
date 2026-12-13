@@ -37,8 +37,8 @@ import { env, expand, norm, q, sub, table, tsAnswer, type Answer, type Step, typ
 import { HostSet, Plan, editConfigFile, initMemoryPolicy, loadFileConfig, parseConfigText, renderHubFile, validateConfigForDaemon, type Config } from '../src/config/index.ts';
 import { assertPolicyVector } from '../../../conformance/memory-policy.mts';
 import { editConfigText } from './config-edit-text.ts';
-import { decodeGoString, encodeGoString } from '../../pf-core/src/gostd/text.ts';
-import { WorkspaceError, loadWorkspaceYAMLBytes, projectKeys, type WorkspaceConfig } from '../../workspace/src/config/wsyaml.ts';
+import { byteText, pathBytes } from '@polyforge/kernel';
+import { WorkspaceError, loadWorkspaceYAMLBytes, projectKeys, type WorkspaceConfig } from '@polyforge/workspace';
 
 const T = { timeout: 120_000 };
 
@@ -71,7 +71,7 @@ function recordedPart(part: 'read' | 'write'): void {
 /** A file's bytes as a Go string (null: absent). */
 const readText = (p: string): string | null => {
   try {
-    return decodeGoString(readFileSync(p));
+    return byteText(readFileSync(p));
   } catch {
     return null;
   }
@@ -186,7 +186,7 @@ test('write: the TS editor writes the recorded bytes and refuses with the record
     const tsPath = join(dir, 'ts', 'cli.toml');
     mkdirSync(join(dir, 'go'));
     mkdirSync(join(dir, 'ts'));
-    if (name !== 'empty') writeFileSync(tsPath, encodeGoString(expand(base.text)), { mode: 0o600 });
+    if (name !== 'empty') writeFileSync(tsPath, pathBytes(expand(base.text)), { mode: 0o600 });
     for (const [i, s] of steps.entries()) {
       const go = base.runs[i]!;
       const label = `${name}: ${s.op} ${s.key}`;
@@ -206,7 +206,7 @@ test('write: the TS editor writes the recorded bytes and refuses with the record
     }
     // cross-read the final files: TS reads Go's, as Go read TS's
     const goFinal = base.runs[base.runs.length - 1]!.file;
-    if (goFinal !== null) writeFileSync(goPath, encodeGoString(expand(goFinal)), { mode: 0o600 });
+    if (goFinal !== null) writeFileSync(goPath, pathBytes(expand(goFinal)), { mode: 0o600 });
     const tsReadsGo = norm(tsAnswer(() => ({ ok: true, config: dumpConfig(loadFileConfig(goPath)) })));
     if (RECORD) golden.write.push({ base: name, runs, reads_go_final: tsReadsGo });
     else assert.deepEqual(tsReadsGo, want!.reads_go_final, `${name}: reading Go's final file`);
@@ -255,7 +255,7 @@ test('write: `pf cell add` and `pf init`\'s memory_policy block are the TS rende
   assert.equal(norm(readText(tsCopy)), init.go.file, 'pf init block');
   // the Host set built from Go's files (its config dir after these runs) reads as Go read it
   for (const [name, f] of Object.entries(table.cells.config_dir)) {
-    writeFileSync(join(cfgDir, name), encodeGoString(expand(f.text)));
+    writeFileSync(join(cfgDir, name), pathBytes(expand(f.text)));
     chmodSync(join(cfgDir, name), parseInt(f.mode, 8));
   }
   assert.deepEqual(norm(dumpHostSet(join(cfgDir, 'cli.toml'))), noSummarize(table.cells.hostset));
@@ -326,7 +326,7 @@ test('`.polyforge.yaml`: the TS loader reads one corpus as Go\'s workspace loade
   let failures = 0;
   let cut = 0;
   cases.forEach(({ text, go }, i) => {
-    const b = encodeGoString(text);
+    const b = pathBytes(text);
     const ts = tsAnswer(() => ({ ok: true, config: dumpWS(loadWorkspaceYAMLBytes(b, path)) }));
     if (ts.ok === false) {
       ts.types = [];

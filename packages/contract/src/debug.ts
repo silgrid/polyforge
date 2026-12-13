@@ -54,7 +54,7 @@ export type MaintenanceHold = { item: HostHold } | { item: 'session'; sessionId:
 export type DebugSessionRow = {
   id: string;
   harness: 'pi' | 'claude';
-  kind: 'chat' | 'workflow-author';
+  kind: 'chat';
   runtime: 'none' | 'starting' | 'ready' | 'retiring';
   /** When `runtime` took its value; null while `none`. */
   runtimeSince: number | null;

@@ -8,8 +8,8 @@ export const ownerInbox = {
 };
 
 export const laneOps = {
-  list: op('http', 'GET /api/lanes', ['user']),
-  read: op('http', 'GET /api/lanes/read', ['user']),
+  list: op('http', 'GET /api/lanes', ['user', 'device']),
+  read: op('http', 'GET /api/lanes/read', ['user', 'device']),
   write: op('http', 'POST /api/lanes/write', ['user']),
   copy: op('http', 'POST /api/lanes/copy', ['user']),
   reset: op('http', 'POST /api/lanes/reset', ['user']),

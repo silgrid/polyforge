@@ -65,9 +65,11 @@ test('registerRoute serves a row once; routes() lists the rows served, the Host\
   router.registerRoute('POST', '/jobs/{wi}/answer', 'cell', echo('answer'));
   assert.throws(() => router.registerRoute('POST', '/jobs/{wi}/answer', 'cell', echo('again')), /already has a handler/);
   router.registerRoute('POST', '/jobs/{wi}/answer', 'host', echo('host answer'));
+  router.registerRoute('GET', '/events', 'host', echo('events'));
   router.registerRoute('GET', '/status', 'host', echo('status'));
   assert.deepEqual(router.routes(), [
-    { scope: 'host', method: 'POST', path: '/jobs/{wi}/answer', userOnly: true },
+    { scope: 'host', method: 'POST', path: '/jobs/{wi}/answer', userOnly: false },
+    { scope: 'host', method: 'GET', path: '/events', userOnly: true },
     { scope: 'host', method: 'GET', path: '/status', userOnly: false },
     { scope: 'cell', method: 'POST', path: '/jobs/{wi}/answer', userOnly: false },
   ]);

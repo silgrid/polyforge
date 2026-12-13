@@ -268,12 +268,6 @@ type Operations = {
   history: [{ key: string; id: string; before?: string; tail?: number }, History];
   create: [{ key: string; harness: Harness; cwd: string }, Session];
   /**
-   * The workflow draft's workflow-author session (POST /api/sessions {kind: 'workflow-author', draftId}): the host's one
-   * session of that draft, made on the first call. The host leaves it out of the session list; the connection keeps the
-   * answer, so the session's actions (history, watch, send…) reach it.
-   */
-  authorSession: [{ key: string; draftId: string }, Session];
-  /**
    * A project's butler session as GET /api/butler names it: also left out of the session list, kept by the connection
    * the same way.
    */

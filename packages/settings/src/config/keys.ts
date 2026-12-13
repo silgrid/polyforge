@@ -1,10 +1,11 @@
+import { diagnosticString } from '@polyforge/kernel';
+import { trimSpace } from '@polyforge/contract/host';
 // keys.ts — the canonical key model `pf config` edits and the reload class
 // table (Go: internal/polyforge/cli/config_keys.go): the key name, how a
 // `pf config` argument addresses it, and its reload class. One fact, one
 // place: the argument parser, the rendered key lists and the reload outcomes
 // derive from configKeyDefs.
 
-import { goQuote, trimSpace } from '../../../pf-core/src/gostd/text.ts';
 import { parseSectionHeader, StepTiersSection } from '@polyforge/kernel';
 import { stepTierName } from './tables.ts';
 import { LangEN, LangZhCN } from './daemon.ts';
@@ -105,7 +106,7 @@ export function parseConfigKey(arg: string): ConfigKey {
     throw new Error('config: a key is required (a flat key, a [daemon] key or [workspace."<path>"]); see `pf help config`');
   }
   if (a.startsWith('[workspace.')) {
-    if (!a.endsWith(']')) throw new Error(`config: malformed workspace section key ${goQuote(raw)} (want [workspace."<path>"])`);
+    if (!a.endsWith(']')) throw new Error(`config: malformed workspace section key ${diagnosticString(raw)} (want [workspace."<path>"])`);
     let key: string;
     try {
       key = parseSectionHeader(a, 0);
@@ -124,14 +125,14 @@ export function parseConfigKey(arg: string): ConfigKey {
   if (a.startsWith('memory_policy.')) {
     const parts = a.split('.');
     if (parts.length !== 3 || parts[1] === '' || (parts[2] !== 'record' && parts[2] !== 'skip')) {
-      throw new Error(`config: malformed memory_policy key ${goQuote(raw)} (want memory_policy.<default|project>.record|skip)`);
+      throw new Error(`config: malformed memory_policy key ${diagnosticString(raw)} (want memory_policy.<default|project>.record|skip)`);
     }
     return { kind: 'policy', name: parts[1]!, list: parts[2]!, raw, cls: MemoryPolicyClass };
   }
   if (a.startsWith(StepTiersSection + '.')) {
     const tier = a.slice(StepTiersSection.length + 1);
     if (!stepTierName.test(tier)) {
-      throw new Error(`config: malformed step_tiers key ${goQuote(raw)} (want step_tiers.<tier>, a tier name ^[a-z][a-z0-9-]{0,39}$)`);
+      throw new Error(`config: malformed step_tiers key ${diagnosticString(raw)} (want step_tiers.<tier>, a tier name ^[a-z][a-z0-9-]{0,39}$)`);
     }
     return { kind: 'step_tiers', name: tier, list: '', raw, cls: StepTiersClass };
   }
@@ -148,7 +149,7 @@ function namesOfKind(kind: ConfigKeyKind): string[] {
 
 /** The unknown-key refusal listing every known key family. */
 export function unknownConfigKey(name: string): Error {
-  return new Error(`config: unknown key ${goQuote(name)} — the known keys are the flat keys (${namesOfKind('flat').join(', ')}), the [daemon] keys (${namesOfKind('daemon').join(', ')}), memory_policy.<default|project>.record|skip, step_tiers.<tier> and whole [workspace."<path>"] sections`);
+  return new Error(`config: unknown key ${diagnosticString(name)} — the known keys are the flat keys (${namesOfKind('flat').join(', ')}), the [daemon] keys (${namesOfKind('daemon').join(', ')}), memory_policy.<default|project>.record|skip, step_tiers.<tier> and whole [workspace."<path>"] sections`);
 }
 
 /** classOfKey: a key argument's class (workspace sections and memory_policy are next-claim). */

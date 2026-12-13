@@ -2,7 +2,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Auth as Sessions, createDevices as deviceService, createOrigins } from '@polyforge/identity/host';
 import { createWorkspaces as workspaceService } from '@polyforge/workspace';
 import { createProjects, createUsers, fileHash, hubRows, projectsGet, projectsList, readHubConfig, readRegistry,
-  resolvePath, writeConfig, type DefaultHub } from '@polyforge/hub/host';
+  writeConfig, type DefaultHub } from '@polyforge/hub/host';
+import { resolvePath } from '@polyforge/settings';
 import { jsonOf, wireDoc, type Pf } from '@polyforge/contract/host';
 import { GoRawJSON, PfError } from '@polyforge/kernel';
 import { initWorkspace } from '../../../pf/src/verbs/config/index.ts';

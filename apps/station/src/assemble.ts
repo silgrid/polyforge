@@ -1,15 +1,15 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { AihubClient, decodeAnswer } from '@polyforge/hub';
-import { defaultDaemonSocket, defaultServer, loadConfig, withEnv, zeroDaemonSettings } from '../../../packages/settings/src/index.ts';
-import { Plan } from '../../../packages/workspace/src/index.ts';
-import type { Config } from '../../../packages/settings/src/index.ts';
+import { defaultDaemonSocket, defaultServer, loadConfig, Plan, withEnv, zeroDaemonSettings, type Config } from '@polyforge/settings';
 import { asPfError } from '@polyforge/kernel';
 import { CliContext, exitCode } from '../../pf/src/kernel/index.ts';
 import type { EngineRequest, EngineResponse, EngineTransport, StationLink } from '../../pf/src/kernel/index.ts';
 import { ENGINE_TIMEOUT_MS, proxyBase, StationDownError } from '../../pf/src/transport/index.ts';
 import { ParkError } from '../../pf/src/verbs/exec/index.ts';
 import type { Identity } from '@polyforge/contract/host';
-import { engineDownText } from '@polyforge/execution';
+import { engineDownText, localRegistry } from '@polyforge/execution';
+import { bindHubConfig } from '@polyforge/hub/host';
+import { hubList, configScope, configList, configWrite, configWriteDoc } from '../../pf/src/verbs/config/index.ts';
 import { pfConcurrency, pfQueueLimit, pfBusy, pfTimedOut, PfRefusal, type Pf, type PfCallOptions } from '@polyforge/contract/host';
 import { record, type Data } from './http.ts';
 
@@ -162,12 +162,16 @@ export function assembleCalls(opts: CallsOptions): Pf {
     });
   }
 
-  return {
+  return withHubConfig({
     hub: (op, at, body, options = {}) => slot(op, options, deadline => withEnv(env, async () => {
       const cli = context(loadConfig(''), at.profile, at.cwd, deadline);
       return body({ ...await cli.opContext(), signal: deadline }, cli);
     })),
     local: (op, at, body, options = {}) => slot(op, options, deadline => withEnv(env, () => body(context(localConfig(), at.profile ?? '', at.cwd, deadline)))),
     engineDown,
-  };
+  });
+}
+
+export function withHubConfig(pf: Pf) {
+  return bindHubConfig(pf, { hubList, configScope, configList, configWrite, configWriteDoc, localRegistry });
 }
