@@ -1,10 +1,5 @@
 package server
 
-// A work item's lane pin over HTTP: an installed or a workspace lane by its
-// content hash, no version; the sources earlier releases wrote (builtin,
-// public) are refused on every write. The first claim backfills an empty
-// pin, which is frozen from then on.
-
 import (
 	"net/http"
 	"strings"
@@ -47,21 +42,31 @@ func TestLanePinShapesPatchFreezeAndBackfill(t *testing.T) {
 		bundle string
 		pin    api.LanePin
 	}{
+		{"an installed pin", "develop", api.LanePin{Source: "installed", Name: "develop", Hash: hash}},
+		{"a factory pin without a version", "develop", api.LanePin{Source: "factory", Name: "develop", Hash: hash}},
+		{"a registry pin without a version", "mine", api.LanePin{Source: "registry", Name: "mine", Hash: hash}},
+		{"a negative version", "mine", api.LanePin{Source: "registry", Name: "mine", Version: -1, Hash: hash}},
+		{"a versioned workspace", "mine", api.LanePin{Source: "workspace", Name: "mine", Version: 1, Hash: hash}},
+		{"a factory pin without a hash", "develop", api.LanePin{Source: "factory", Name: "develop", Version: 1}},
 		{"an installed pin without a hash", "develop", api.LanePin{Source: "installed", Name: "develop"}},
 		{"an installed pin with a version", "develop", api.LanePin{Source: "installed", Name: "develop", Version: 1, Hash: hash}},
 		{"a workspace pin without a hash", "mine", api.LanePin{Source: "workspace", Name: "mine"}},
 		{"a builtin pin (an earlier release's source)", "develop", api.LanePin{Source: "builtin", Name: "develop"}},
 		{"a public pin (an earlier release's source)", "demo", api.LanePin{Source: "public", Name: "demo", Version: 1, Hash: hash}},
 		{"an unknown source", "demo", api.LanePin{Source: "cloud", Name: "demo", Hash: hash}},
-		{"a pin naming another lane", "develop", api.LanePin{Source: "installed", Name: "integrate", Hash: hash}},
+		{"a pin naming another lane", "develop", api.LanePin{Source: "factory", Name: "integrate", Version: 1, Hash: hash}},
 	} {
 		code, body, _ := create(c.bundle, &c.pin)
 		wantErr(c.what, code, body, api.ErrCoreBadInput, http.StatusBadRequest)
 	}
 	code, body := e.do(t, "POST", "/api/v1/work-items", e.key,
-		map[string]any{"project": "alpha", "goal": "no bundle", "lane_pin": api.LanePin{Source: "installed", Name: "develop", Hash: hash}}, nil)
+		map[string]any{"project": "alpha", "goal": "no bundle", "lane_pin": api.LanePin{Source: "workspace", Name: "develop", Hash: hash}}, nil)
 	wantErr("a pin without a bundle", code, body, api.ErrCoreBadInput, http.StatusBadRequest)
-	for _, pin := range []api.LanePin{{Source: "installed", Name: "mine", Hash: hash}, {Source: "workspace", Name: "mine", Hash: hash}} {
+	for _, pin := range []api.LanePin{
+		{Source: "factory", Name: "mine", Version: 2, Hash: hash},
+		{Source: "registry", Name: "mine", Version: 3, Hash: hash},
+		{Source: "workspace", Name: "mine", Hash: hash},
+	} {
 		code, body, wi := create("mine", &pin)
 		if code != http.StatusCreated || wi.LanePin == nil || *wi.LanePin != pin {
 			t.Fatalf("a %s pin: %d %s", pin.Source, code, body)
@@ -75,7 +80,7 @@ func TestLanePinShapesPatchFreezeAndBackfill(t *testing.T) {
 		code, body := e.do(t, "PATCH", "/api/v1/work-items/"+wi.ID, e.key, fields, &out)
 		return code, body, out
 	}
-	code, body, got := patch(map[string]any{"bundle_name": "demo", "lane_pin": api.LanePin{Source: "installed", Name: "demo", Hash: hash}})
+	code, body, got := patch(map[string]any{"bundle_name": "demo", "lane_pin": api.LanePin{Source: "registry", Name: "demo", Version: 3, Hash: hash}})
 	if code != http.StatusOK || got.LanePin == nil || got.LanePin.Hash != hash {
 		t.Fatalf("rebind with a pin: %d %s", code, body)
 	}
@@ -85,7 +90,7 @@ func TestLanePinShapesPatchFreezeAndBackfill(t *testing.T) {
 	}
 	code, body, _ = patch(map[string]any{"lane_pin": api.LanePin{Source: "builtin", Name: "develop"}})
 	wantErr("a builtin pin on PATCH", code, body, api.ErrCoreBadInput, http.StatusBadRequest)
-	code, body, got = patch(map[string]any{"lane_pin": api.LanePin{Source: "installed", Name: "develop", Hash: hash}})
+	code, body, got = patch(map[string]any{"lane_pin": api.LanePin{Source: "factory", Name: "develop", Version: 1, Hash: hash}})
 	if code != http.StatusOK || got.LanePin == nil {
 		t.Fatalf("pin the current bundle: %d %s", code, body)
 	}
@@ -108,17 +113,28 @@ func TestLanePinShapesPatchFreezeAndBackfill(t *testing.T) {
 	if got := get(bare.ID); got.Status != api.StatusReady || got.LanePin != nil {
 		t.Fatalf("a refused claim wrote: %+v", got)
 	}
-	installed := &api.LanePin{Source: api.LaneSourceInstalled, Name: "demo", Hash: hash}
-	if code, body := claim(bare.ID, "s-bare", installed); code != http.StatusOK {
+	original := &api.LanePin{Source: "registry", Name: "demo", Version: 2, Hash: hash}
+	if code, body := claim(bare.ID, "s-bare", original); code != http.StatusOK {
 		t.Fatalf("a first claim with a pin: %d %s", code, body)
 	}
-	if got := get(bare.ID); got.LanePin == nil || *got.LanePin != *installed {
+	if got := get(bare.ID); got.LanePin == nil || *got.LanePin != *original {
 		t.Fatalf("the backfilled pin: %+v", got.LanePin)
 	}
 	code, body = e.do(t, "PATCH", "/api/v1/work-items/"+bare.ID, e.key, map[string]any{"lane_pin": nil}, nil)
 	wantErr("a pin after the first claim", code, body, api.ErrCoreBadInput, http.StatusBadRequest)
 	if !strings.Contains(string(body), "lane_pin") {
 		t.Fatalf("the frozen-pin refusal does not name lane_pin: %s", body)
+	}
+
+	if code, body := e.do(t, "POST", "/api/v1/work-items/"+bare.ID+"/force-end-session", e.key,
+		map[string]string{"reason": "switch machines"}, nil); code != http.StatusOK {
+		t.Fatalf("force-end: %d %s", code, body)
+	}
+	if code, body := claim(bare.ID, "s-next", original); code != http.StatusOK {
+		t.Fatalf("take over: %d %s", code, body)
+	}
+	if got := get(bare.ID); got.LanePin == nil || *got.LanePin != *original {
+		t.Fatalf("takeover changed the frozen pin: %+v", got.LanePin)
 	}
 
 	// a work item claimed first without a pin is never backfilled later
@@ -130,7 +146,7 @@ func TestLanePinShapesPatchFreezeAndBackfill(t *testing.T) {
 		map[string]string{"reason": "test"}, nil); code != http.StatusOK {
 		t.Fatalf("force-end: %d %s", code, body)
 	}
-	if code, body := claim(late.ID, "s-late-2", &api.LanePin{Source: api.LaneSourceInstalled, Name: "demo", Hash: other}); code != http.StatusOK {
+	if code, body := claim(late.ID, "s-late-2", &api.LanePin{Source: "factory", Name: "demo", Version: 1, Hash: other}); code != http.StatusOK {
 		t.Fatalf("re-claim: %d %s", code, body)
 	}
 	if got := get(late.ID); got.LanePin != nil {
