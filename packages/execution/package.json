@@ -9,7 +9,8 @@
   },
   "exports": "./src/index.ts",
   "devDependencies": {
-    "@polyforge/identity": "0.0.0"
+    "@polyforge/identity": "0.0.0",
+    "@polyforge/workflow": "0.0.0"
   },
   "dependencies": {
     "@polyforge/contract": "0.0.0",
@@ -22,7 +23,6 @@
     "@polyforge/pf-station": "0.0.0",
     "@polyforge/session": "0.0.0",
     "@polyforge/settings": "0.0.0",
-    "@polyforge/workflow": "0.0.0",
     "@polyforge/workitem": "0.0.0",
     "@polyforge/workspace": "0.0.0",
     "@polyforge/station": "0.3.0"
