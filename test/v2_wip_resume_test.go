@@ -13,38 +13,20 @@ import (
 // edit of a tracked file and an untracked test file — the pi#102 shape
 // that lost an e2e test three times). The next step crash-loops into the
 // bounded-fail verdict (blocked). The blocked close snapshots the
-// uncommitted work to refs/pf-wip/demo-src on the hub; `pf resume`
+// uncommitted work to refs/pf-wip/demo-src on the hub; `pf answer`
 // re-claims a fresh capsule, restores the committed head from
 // refs/pf-task/demo-src and checks the WIP tree out on top of it: the
 // work is back in the working tree, uncommitted, HEAD unchanged.
 func TestBlockedResumeKeepsUncommittedTaskWork(t *testing.T) {
 	inst, remote := newV1InstallTaskRepo(t)
 	const authored = "package demo // authored by the fix step, never committed\n"
-	wi := inst.newWI(t, "wip: uncommitted task work survives blocked -> resume",
-		[]map[string]any{
-			// the code step: a commit (work.txt), then uncommitted work on
-			// top — a tracked edit and an untracked file
-			{"do": "envelope", "id": "fix", "outcome": "completed",
-				"name": "demo-src", "origin": remote.url,
-				"files": map[string]string{
-					"repos/demo-src/work.txt":        "edited after the commit\n",
-					"repos/demo-src/e2e_wip_test.go": authored,
-				}},
-			// three rapid deaths: the bounded-fail verdict (blocked)
-			{"do": "envelope", "id": "review", "outcome": "completed", "crash": "before"},
-			{"do": "envelope", "id": "review", "outcome": "completed", "crash": "before"},
-			{"do": "envelope", "id": "review", "outcome": "completed", "crash": "before"},
-			// the post-resume dispatch stays in flight while the test looks
-			{"do": "envelope", "id": "review", "outcome": "completed", "ms": 120000},
-		}, nil)
+	wi := inst.newWI(t, "wip: uncommitted task work survives blocked -> resume", crashReviewPlan(authored), nil)
 	t.Cleanup(func() { killOrphans(wi) })
 
-	d := newV1Daemon(t, inst)
-	d.start()
-	d.pf(t, "submit", wi)
+	d := newSessionDaemon(t, inst)
+	capA := submitSessionPlan(t, d, wi)
 	inst.waitWIStatus(t, wi, "parked", 180*time.Second)
 
-	capA := d.capsuleDir(wi)
 	repoA := filepath.Join(capA, "repos", "demo-src")
 	codeHead := strings.TrimSpace(gitRun(t, repoA, "rev-parse", "HEAD"))
 	if codeHead == remote.head {
@@ -53,15 +35,9 @@ func TestBlockedResumeKeepsUncommittedTaskWork(t *testing.T) {
 	if st := gitRun(t, repoA, "status", "--porcelain"); !strings.Contains(st, "e2e_wip_test.go") || !strings.Contains(st, "work.txt") {
 		t.Fatalf("setup: the dead session's task repo is not dirty: %q", st)
 	}
-	wip := strings.TrimSpace(gitRun(t, inst.bareRepo(wi), "rev-parse", "--verify", "-q", "refs/pf-wip/demo-src"))
-	if parent := strings.TrimSpace(gitRun(t, inst.bareRepo(wi), "rev-parse", wip+"^")); parent != codeHead {
-		t.Fatalf("WIP %s parent = %s, want the code head %s", wip, parent, codeHead)
-	}
-
-	if out := d.pf(t, "answer", wi, "--text", "continue"); !strings.Contains(out, "message") {
-		t.Fatalf("answer: %q", out)
-	}
-	repoB := filepath.Join(d.capsuleDir(wi), "repos", "demo-src")
+	checkRecoveryRefs(t, inst, wi, codeHead)
+	reclaimReview(t, d, wi, capA)
+	repoB := filepath.Join(capA, "repos", "demo-src")
 	waitUntil(t, 90*time.Second, "the re-claimed capsule never restored the task repo's uncommitted work", func() bool {
 		b, err := os.ReadFile(filepath.Join(repoB, "e2e_wip_test.go"))
 		return err == nil && string(b) == authored
@@ -78,7 +54,7 @@ func TestBlockedResumeKeepsUncommittedTaskWork(t *testing.T) {
 	if st := gitRun(t, repoB, "status", "--porcelain"); !strings.Contains(st, "?? e2e_wip_test.go") || !strings.Contains(st, "M work.txt") {
 		t.Fatalf("re-claimed status %q, want the uncommitted edit and the untracked file", st)
 	}
-	if contains(d.eventKinds(t, wi), "task_wip_not_applied") {
-		t.Fatalf("a matching WIP raised task_wip_not_applied: %v", d.eventKinds(t, wi))
+	if recoveryEventCount(t, d, wi, "task_wip_not_applied") != 0 {
+		t.Fatal("a matching WIP raised task_wip_not_applied")
 	}
 }
