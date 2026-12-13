@@ -1,4 +1,5 @@
 import type { Principal } from '@polyforge/contract';
+import { sessionMarker } from '@polyforge/contract/host';
 import { readdir, readFile, readlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, relative, sep } from 'node:path';
@@ -79,12 +80,6 @@ export type Verdict = { ok: true; addresses: string[] } | { ok: false; status: 4
 export type PortOwner = { kind: 'session'; id: string } | { kind: 'terminal' } | { kind: 'work-item'; id: string };
 export type PreviewPort = { port: number; process: string | null; cwd: string | null; owner: PortOwner | null };
 
-/**
- * The environment variable naming the session (its id) or `terminal` in every process a native session or the terminal
- * starts (adapters/pi.ts, adapters/claude.ts, workspace-shell.ts): inherited, it survives a dev server going to the
- * background. Not a credential. pf's own PF_SESSION_ID is retired and stripped from steps, hence a name of the station's.
- */
-export const sessionMarker = 'PF_STATION_SESSION';
 const markerId = /^[A-Za-z0-9_-]{1,128}$/;
 
 export type PreviewOptions = {

@@ -8,7 +8,7 @@ import type { Readable, Writable } from 'node:stream';
 import { PfError } from '@polyforge/kernel';
 import { authorizedCwd, failure } from './access.ts';
 import { relativeNames } from './files.ts';
-import { sessionMarker } from './preview.ts';
+import { sessionMarker } from '@polyforge/contract/host';
 
 type Data = Record<string, unknown>;
 type Environment = (home: string, path: string) => { path: string; env: NodeJS.ProcessEnv };

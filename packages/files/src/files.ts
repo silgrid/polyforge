@@ -6,7 +6,7 @@ import { access, lstat, link, mkdir, open, opendir, realpath, rename, rmdir, unl
 import { extname, join, relative, sep } from 'node:path';
 import { PfError } from '@polyforge/kernel';
 import { authorizedCwd, failure } from './access.ts';
-import { matchesMime, type Mime } from './images.ts';
+import { matchesMime, type Mime } from '@polyforge/contract/host';
 import { matchWorkspace } from '../../contract/src/index.ts';
 
 const maxEntries = 200;

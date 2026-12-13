@@ -830,11 +830,9 @@ deep	packages/pf-station/test/watch/watchsnap.test.ts	packages/pf-engine/src/run
 deep	packages/pf-station/test/watch/watchsnap.test.ts	packages/pf-engine/src/seams/index.ts
 deep	packages/pf-station/test/watch/watchsnap.test.ts	packages/session/src/observe/index.ts
 deep	packages/session/src/adapters/claude.test.ts	packages/contract/src/wire/client/wire.ts
-deep	packages/session/src/adapters/claude.ts	packages/files/src/preview.ts
 deep	packages/session/src/adapters/claude.ts	packages/host/src/user-bin.ts
 deep	packages/session/src/adapters/pi.native.test.ts	packages/contract/src/wire/client/wire.ts
 deep	packages/session/src/adapters/pi.test.ts	packages/contract/src/wire/client/wire.ts
-deep	packages/session/src/adapters/pi.ts	packages/files/src/preview.ts
 deep	packages/session/src/adapters/pi.ts	packages/host/src/user-bin.ts
 deep	packages/session/src/adapters/pi.ts	packages/settings/src/settings-service.ts
 deep	packages/session/src/harness/harness.ts	packages/workitem/src/workflow/candidate.ts
@@ -874,7 +872,6 @@ deep	packages/session/src/sessionjsonl/goio.ts	packages/pf-core/src/gostd/index.
 deep	packages/session/src/sessionjsonl/sessionjsonl.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/session/src/sessionjsonl/timeline.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/session/src/spawn/spawn.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/session/src/store.ts	packages/files/src/images.ts
 deep	packages/session/src/subagent-types.ts	packages/settings/src/claude-subagent-settings.ts
 deep	packages/session/src/supervise/rules.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/session/src/supervise/tracker.ts	packages/pf-core/src/gostd/index.ts
@@ -1503,7 +1500,6 @@ edge	session	packages/session/src/adapters/claude-fork.ts	apps	apps/station/src/
 edge	session	packages/session/src/adapters/claude-options.ts	apps	apps/station/src/http.ts
 edge	session	packages/session/src/adapters/claude.ts	apps	apps/station/src/compile-cache.ts
 edge	session	packages/session/src/adapters/claude.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/src/adapters/claude.ts	files	packages/files/src/preview.ts
 edge	session	packages/session/src/adapters/claude.ts	host	packages/host/src/user-bin.ts
 edge	session	packages/session/src/adapters/pi-fork.ts	apps	apps/station/src/http.ts
 edge	session	packages/session/src/adapters/pi-options.ts	apps	apps/station/src/http.ts
@@ -1511,7 +1507,6 @@ edge	session	packages/session/src/adapters/pi.test.ts	apps	apps/station/src/stat
 edge	session	packages/session/src/adapters/pi.test.ts	apps	apps/station/test/fixtures/teardown.ts
 edge	session	packages/session/src/adapters/pi.ts	apps	apps/station/src/compile-cache.ts
 edge	session	packages/session/src/adapters/pi.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/src/adapters/pi.ts	files	packages/files/src/preview.ts
 edge	session	packages/session/src/adapters/pi.ts	host	packages/host/src/user-bin.ts
 edge	session	packages/session/src/claude-account.ts	apps	apps/station/src/http.ts
 edge	session	packages/session/src/claude-background.ts	apps	apps/station/src/http.ts
@@ -1567,7 +1562,6 @@ edge	session	packages/session/src/sessionjsonl/sessionjsonl.ts	gostd	packages/pf
 edge	session	packages/session/src/sessionjsonl/timeline.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	session	packages/session/src/spawn/spawn.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	session	packages/session/src/store.ts	apps	apps/station/src/http.ts
-edge	session	packages/session/src/store.ts	files	packages/files/src/images.ts
 edge	session	packages/session/src/subagent-types.ts	apps	apps/station/src/http.ts
 edge	session	packages/session/src/supervise/rules.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	session	packages/session/src/supervise/tracker.ts	gostd	packages/pf-core/src/gostd/index.ts
