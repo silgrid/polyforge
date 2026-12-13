@@ -6,6 +6,6 @@ export * from './workflow/analysis.ts';
 export * from './workflow/prep.ts';
 export * from './workflow/rehearsal.ts';
 export * from './workflow/laneanalysis.ts';
-export { engineDownText } from './engine-state.ts';
+export { engineDownText, engineRetryMs } from './engine-state.ts';
 export { runView } from './run-view.ts';
 export * from './butler/index.ts';

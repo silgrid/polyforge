@@ -100,19 +100,11 @@ deep	apps/station/src/workflows.ts	packages/pf-core/src/workflow/index.ts
 deep	apps/station/src/workflows.ts	packages/session/src/adapters/types.ts
 deep	apps/station/test/engine/live.test.ts	packages/pf-station/src/watch/index.ts
 deep	apps/station/test/engine/live.test.ts	packages/session/src/observe/index.ts
-deep	apps/station/test/event-stream.test.ts	packages/contract/src/wire/client/wire.ts
-deep	apps/station/test/event-stream.test.ts	packages/session/src/adapters/types.ts
 deep	apps/station/test/event-stream.test.ts	packages/session/src/host.ts
-deep	apps/station/test/fixtures/workspace-shell.ts	packages/session/src/adapters/types.ts
 deep	apps/station/test/fixtures/workspace-shell.ts	packages/session/src/store.ts
 deep	apps/station/test/guard/registry-unreachable.test.ts	packages/pf-engine/src/stepcall/index.ts
-deep	apps/station/test/maintenance-busy.test.ts	packages/session/src/adapters/types.ts
-deep	apps/station/test/request-ids.test.ts	packages/session/src/adapters/types.ts
 deep	apps/station/test/routes/body.test.ts	packages/execution/test/analysis/fixtures.ts
 deep	apps/station/test/routes/body.test.ts	packages/pf-station/src/engine/status.ts
-deep	apps/station/test/station-engine-down.test.ts	packages/execution/src/engine-state.ts
-deep	apps/station/test/station.test.ts	packages/contract/src/wire/client/contract.ts
-deep	apps/station/test/station.test.ts	packages/contract/src/wire/client/wire.ts
 deep	apps/station/test/station.test.ts	packages/session/src/access/index.ts
 deep	apps/station/test/station.test.ts	packages/session/src/adapters/types.ts
 deep	apps/station/test/station.test.ts	packages/session/src/store.ts
@@ -182,7 +174,6 @@ deep	packages/execution/src/step/stephandoff.ts	packages/pf-engine/src/driver/st
 deep	packages/execution/src/step/stephandoff.ts	packages/pf-engine/src/stepcall/index.ts
 deep	packages/execution/src/step/stephub.ts	packages/pf-engine/src/stepcall/index.ts
 deep	packages/execution/src/step/types.ts	packages/pf-engine/src/driver/state/index.ts
-deep	packages/execution/src/step/types.ts	packages/pf-engine/src/seams/index.ts
 deep	packages/execution/src/workflow/rehearsal.ts	packages/pf-core/src/workflow/registry.ts
 deep	packages/execution/test/analysis/assembly.test.ts	packages/session/src/task/index.ts
 deep	packages/execution/test/analysis/fixtures.ts	packages/pf-core/src/workflow/index.ts
@@ -306,7 +297,6 @@ deep	packages/hub/test/pendingwrites/fakesink.ts	packages/pf-engine/src/stepcall
 deep	packages/hub/test/pendingwrites/pendingwrites-xval.test.ts	packages/pf-engine/src/stepcall/index.ts
 deep	packages/hub/test/pendingwrites/pendingwrites-xval.test.ts	packages/pf-engine/test/stepcall/xvalkit.ts
 deep	packages/hub/test/pendingwrites/pendingwrites.test.ts	packages/pf-engine/src/stepcall/index.ts
-deep	packages/identity/src/token/index.ts	packages/pf-engine/src/seams/token.ts
 deep	packages/memory/src/runtime/state/memorypolicy.ts	packages/execution/src/capsule/index.ts
 deep	packages/memory/src/runtime/state/memorypolicy.ts	packages/pf-engine/src/runtime/state/core.ts
 deep	packages/memory/src/runtime/state/memorypolicy.ts	packages/pf-engine/src/runtime/state/info.ts
@@ -1049,7 +1039,6 @@ edge	hub	packages/hub/test/pendingwrites/fakesink.ts	execution	packages/pf-engin
 edge	hub	packages/hub/test/pendingwrites/pendingwrites-xval.test.ts	execution	packages/pf-engine/src/stepcall/index.ts
 edge	hub	packages/hub/test/pendingwrites/pendingwrites-xval.test.ts	execution	packages/pf-engine/test/stepcall/xvalkit.ts
 edge	hub	packages/hub/test/pendingwrites/pendingwrites.test.ts	execution	packages/pf-engine/src/stepcall/index.ts
-edge	identity	packages/identity/src/token/index.ts	execution	packages/pf-engine/src/seams/token.ts
 edge	memory	packages/memory/src/runtime/state/memorypolicy.ts	execution	packages/execution/src/capsule/index.ts
 edge	memory	packages/memory/src/runtime/state/memorypolicy.ts	execution	packages/pf-engine/src/runtime/state/core.ts
 edge	memory	packages/memory/src/runtime/state/memorypolicy.ts	execution	packages/pf-engine/src/runtime/state/info.ts
@@ -1346,12 +1335,6 @@ name	apps/pf/test/verbs-config/xval.test.ts	"'G4: `pf config set|unset` writes t
 name	apps/pf/test/verbs-config/xval.test.ts	"'G4: `pf init` leaves the recorded workspace tree and Cell file, and says the recorded text'"
 name	apps/pf/test/verbs-workflows/simulate.test.ts	"'G1: `pf --json workflows simulate workflows/<lane> --auto` of the five shipped lanes (5/5, 42 scenarios, 952 events)'"
 name	apps/station/test/engine/launch.test.ts	"'the R0 vocabulary parses into the launch (every flag a launcher passes)'"
-name	apps/station/test/guard/guard.test.ts	"'a step token answering keeps the #122 answer wording'"
-name	apps/station/test/server/server.test.ts	"'a client that half-closes after its request still gets a slow answer (A1 S1)'"
-name	apps/station/test/server/server.test.ts	"'a kill -9 leaves a stale socket; the next start removes it and serves (G3, A1 S4)'"
-name	apps/station/test/server/server.test.ts	"'one C0 udsTransport round trip (the CLI\\'s station client)'"
-name	apps/station/test/server/server.test.ts	"'the token guard over the socket: the route matrix (G6)'"
-name	apps/station/test/station-pf.test.ts	"'「复制详情」 names the in-process call, its AIHub and directory — no command line, no exit status (D12)'"
 name	conformance/go/b2gocompat/vectors_test.go	"TestB2GoCompatVectorsAreCurrent"
 name	conformance/go/c0xval/vectors_test.go	"TestC0FlagVectors"
 name	internal/aihub/core/c5_attrs_write_test.go	"TestC5ListFiltersOnAttrsPaths"

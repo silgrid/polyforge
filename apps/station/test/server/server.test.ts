@@ -145,7 +145,7 @@ test('a second station on a live socket refuses to start; the first keeps servin
   });
 });
 
-test('a kill -9 leaves a stale socket; the next start removes it and serves (G3, A1 S4)', T, async () => {
+test('a kill -9 leaves a stale socket; the next start removes it and serves', T, async () => {
   const { dir, sock } = await tempSocket();
   const fixture = fileURLToPath(new URL('./fixtures/listen.ts', import.meta.url));
   const child = spawn(process.execPath, ['--conditions=source', fixture, sock], { stdio: ['ignore', 'pipe', 'inherit'] });
@@ -183,7 +183,7 @@ test('a file at the socket path that is not a socket is left alone and the start
   }
 });
 
-test('a client that half-closes after its request still gets a slow answer (A1 S1)', T, async () => {
+test('a client that half-closes after its request still gets a slow answer', T, async () => {
   await withStation(async (s) => {
     const r = await exchange(s.socket, req('POST', '/jobs/wi_1/wrap?ms=300', { 'Content-Type': 'application/json' }, '{}'), { halfClose: true });
     assert.equal(r.status, 200);
@@ -217,7 +217,7 @@ test('an absolute-form request target is not served: 400 (dev.30 P4; every clien
   });
 });
 
-test('the token guard over the socket: the route matrix (G6)', T, async () => {
+test('the token guard enforces the route matrix over the socket', T, async () => {
   await withStation(async (s, tokens) => {
     const stepH = { Authorization: 'Bearer ' + tokens.mint(step) };
     const taskH = { Authorization: 'Bearer ' + tokens.mint(task) };
@@ -256,7 +256,7 @@ test('the token guard over the socket: the route matrix (G6)', T, async () => {
   });
 });
 
-test('one C0 udsTransport round trip (the CLI\'s station client)', T, async (t) => {
+test('the CLI station client makes a round trip through udsTransport', T, async (t) => {
   const transport = await import('../../../pf/src/transport/index.ts');
   await withStation(async (s, tokens) => {
     let engine;

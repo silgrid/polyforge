@@ -1,7 +1,7 @@
 import { lstatSync, mkdirSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { basename, join } from 'node:path';
-import type { Adapter } from '../../../../packages/session/src/adapters/types.ts';
+import type { Adapter } from '@polyforge/session/service';
 import { contains, readConfig } from '../../../../packages/settings/index.ts';
 import { createStation } from '../../src/station.ts';
 import { SessionStore } from '../../../../packages/session/src/store.ts';
