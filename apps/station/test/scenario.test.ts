@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { createBus, topics } from '@polyforge/events';
+import { createMailbox, butlerAddress } from '@polyforge/messaging';
+import { OPS, op } from '@polyforge/contract';
+import { scenario } from '../src/faces/scenario.ts';
+
+const scope = { hub: 'local', project: 'fixture' };
+const user = { kind: 'user' } as const;
+const step = { kind: 'step', session: 'session-one' } as const;
+const butler = { kind: 'butler' } as const;
+const device = { kind: 'device' } as const;
+const send = 'socket POST /msg/send';
+const inbox = 'http GET /api/inbox';
+const events = 'socket GET /events';
+
+test('mailbox delivery, owner reads and acknowledgements share the page event bus', async t => {
+  const state = await mkdtemp(join(tmpdir(), 'mail-reach-'));
+  t.after(() => rm(state, { recursive: true, force: true }));
+  const bus = createBus();
+  const service = createMailbox({ state, bus, projectOf: () => scope, deliver: async () => assert.fail('unexpected delivery') });
+  const face = scenario({ bus, mailbox: { service, scope } });
+  for (const row of face.operations) assert.ok(!OPS.some(op => op.face === row.face && op.path === row.path));
+  const to = butlerAddress(scope);
+  const question = { to, text: 'which lane?' };
+  await face.call(step, send, { body: question });
+  const [message] = await service.for(butler, scope).inbox(to);
+  assert.equal(message.from, 'session:session-one');
+  assert.equal(message.text, question.text);
+  await assert.rejects(face.call(step, send, { body: { ...question, to: 'owner' } }), { code: 'AUTH-403' });
+  await assert.rejects(face.call(step, send, { body: { ...question, to: 'butler:local/other' } }), { code: 'AUTH-403' });
+  await assert.rejects(face.call(step, send, { body: { ...question, from: 'owner' } }), { code: 'AUTH-403' });
+  await assert.rejects(face.call(butler, 'socket GET /msg/inbox', { query: new URLSearchParams('for=owner') }), { code: 'AUTH-403' });
+  const topic = topics.mailbox('owner');
+  const query = new URLSearchParams({ topics: topic, wait: '0s' });
+  const reset = await face.call(user, events, { query });
+  assert.deepEqual(reset, [{ reset: true, snapshot: { [topic]: [] }, epoch: bus.epoch, seq: 1 }]);
+  await face.call(butler, send, { body: { to: 'owner', text: 'approve?' } });
+  const [asked] = await service.for(user, scope).inbox('owner');
+  const owner = new URLSearchParams('for=owner');
+  assert.deepEqual(await face.call(device, inbox, { query: owner }), [asked]);
+  owner.set('since', asked.id);
+  assert.deepEqual(await face.call(user, inbox, { query: owner }), []);
+  await assert.rejects(face.call(device, inbox, { query: new URLSearchParams({ for: to }) }), { code: 'HTTP-400' });
+  await face.call(user, 'socket POST /msg/ack', { body: { id: asked.id, reply: 'yes' } });
+  assert.deepEqual(await service.for(user, scope).inbox('owner', { unread: true }), []);
+  assert.equal((await service.for(butler, scope).inbox(to)).at(-1)?.text, 'yes');
+  query.set('since', `${bus.epoch}:1`);
+  const changes = await face.call(user, events, { query });
+  assert.ok(Array.isArray(changes));
+  assert.deepEqual(changes.map(e => e.kind), ['msg.received', 'msg.ack']);
+  await assert.rejects(face.call(step, events, { query }), { code: 'DAEMON-403' });
+  await assert.rejects(face.call(user, events, { query: new URLSearchParams('wait=0s') }), { status: 400 });
+});
+
+test('only supplied tools are mounted and the step identity comes from the dispatch', async () => {
+  const toolOps = [op('socket', 'POST /run/show', ['user', 'butler']), op('socket', 'POST /step/handoff', ['step'])];
+  const tools = { paths: ['/step/handoff'], bindings: { '/step/handoff': async (caller: unknown) => caller } };
+  const face = scenario({ tools, toolOps });
+  assert.deepEqual(face.operations, [toolOps[1]]);
+  assert.equal(await face.call(step, 'socket POST /step/handoff', { body: { session: 'other' } }), step);
+  await assert.rejects(face.call(user, 'socket POST /run/show'), { code: 'DAEMON-404' });
+  assert.throws(() => scenario({ tools }), /Undeclared tool/);
+  assert.throws(() => scenario({ tools: { ...tools, bindings: {} }, toolOps }), /Missing tool binding/);
+});

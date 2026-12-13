@@ -17,12 +17,12 @@ import type { Adapter } from '../../session/src/adapters/types.ts';
 import { createPiExtensions } from '../../session/src/pi-extensions.ts';
 import { createSubagentSettings, resolvePiModel } from '../src/subagent-settings.ts';
 import { createStation } from '../../../apps/station/src/station.ts';
-import { offlinePf } from '../../../apps/station/src/station-pf.ts';
+import { offlinePf } from '@polyforge/contract/host';
 import { settingsStation } from './settings-station.ts';
-import type { Pf } from '../../../apps/station/src/station-pf.ts';
+import type { Pf } from '@polyforge/contract/host';
 
 const noop = () => {};
-// The settings fixture pf reads its CLI config under XDG_CONFIG_HOME (as station-pf.ts passes it on).
+// The settings fixture pf reads its CLI config under XDG_CONFIG_HOME (as assemble.ts passes it on).
 const configHome = await mkdtemp(join(tmpdir(), 'station-subagents-config-'));
 process.env.XDG_CONFIG_HOME ??= configHome;
 after(() => rm(configHome, { recursive: true, force: true }));

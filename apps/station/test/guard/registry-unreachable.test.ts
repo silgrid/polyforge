@@ -7,9 +7,10 @@ import assert from 'node:assert/strict';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
 import { TokenRegistry, type Claims } from '../../../../packages/identity/src/index.ts';
 import { asPfError } from '@polyforge/kernel';
-import { guardRefusal, identify } from '../../src/guard/index.ts';
+import { guardRefusal, identify } from '@polyforge/identity';
 import { STATION_ROUTES } from '../../src/engine/station.ts';
-import { Router, answerJSON, type Identity } from '../../src/routes/index.ts';
+import { Router } from '@polyforge/identity';
+import { answerJSON, type Identity } from '@polyforge/contract/host';
 
 const T = { timeout: 5_000 };
 const disp: Claims = { cell: 'default', wi: 'wi_a', step: 's1', round: 1, spawnN: 1, kind: 'step' };

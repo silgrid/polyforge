@@ -14,8 +14,8 @@ import {
   workflowsSimulateDoc, workflowsValidateFor,
 } from '../../pf/src/verbs/workflows/index.ts';
 import { writeFileAtomic } from '../../../packages/settings/src/index.ts';
-import { PfRefusal, settled, wire, wireDoc } from './station-pf.ts';
-import type { Pf } from './station-pf.ts';
+import { PfRefusal, settled, wire, wireDoc } from '@polyforge/contract/host';
+import type { Pf } from '@polyforge/contract/host';
 import type { RouteHandler, WorkspaceScope } from '../../../packages/workspace/src/index.ts';
 
 // 主机页「工作流」(lanes/D26-dist/WF/design.md; contract: lanes/D26-dist/WFS/interface.md). The host's installed lanes
@@ -209,7 +209,7 @@ function formatFinding(item: Finding): string {
 export function createWorkflows({ state, pf, registered, scope, broadcast, sessions, extension, factory }: {
   /** The station's data directory: everything of this module lives under <state>/workflows/. */
   state: string;
-  /** The station's pf (station-pf.ts). */
+  /** The station's pf (assemble.ts). */
   pf: Pf;
   /** The registered workspaces; undefined while the registry is damaged. */
   registered: () => readonly { path: string }[] | undefined;

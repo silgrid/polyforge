@@ -212,5 +212,11 @@ const http = [
 
 export const expected: Record<'production' | 'scenario', readonly Row[]> = {
   production: [...socket, ...http],
-  scenario: [],
+  scenario: [
+    ...rows('socket', host, ['GET /events']),
+    ...rows('socket', ['host', 'step', 'butler'], ['POST /msg/send']),
+    ...rows('socket', ['host', 'butler'], ['GET /msg/inbox', 'POST /msg/ack', 'POST /run/show']),
+    ...rows('socket', ['step'], ['POST /step/handoff']),
+    ...rows('http', login, ['GET /api/inbox']),
+  ],
 };

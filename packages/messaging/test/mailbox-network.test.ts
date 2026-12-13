@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { createMailbox, type Project, type MailNetwork } from '@polyforge/messaging';
+
+const project = { hub: 'red', project: 'demo' };
+const me = 'butler:red/demo';
+const human = { kind: 'user' } as const;
+const agent = { kind: 'butler' } as const;
+
+function world(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), 'agents-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const machines = ['east', 'west', 'third'];
+  const groups: { id: string; kind: string; name: string }[] = [];
+  const history: { text: string; seq: number }[] = [];
+  const afters: number[] = [];
+  const delivered: string[] = [];
+  let listings = 0;
+  const json = (value: unknown) => Buffer.from(JSON.stringify(value));
+  const push = (text: string) => history.push({ seq: history.length + 1, text });
+  const client: MailNetwork['client'] = {
+    async listConversations() { listings++; return json({ conversations: groups.map(g => ({ ...g, last_seq: history.length })) }); },
+    async projectContacts(name) {
+      assert.equal(name, 'demo');
+      return [{ id: 'member', display_name: 'Member' }];
+    },
+    async createGroup(input) {
+      assert.deepEqual(input, { name: 'agents:demo', members: ['member'] });
+      groups.push({ id: 'conv_agents', kind: 'group', name: input.name });
+      return json(groups.at(-1));
+    },
+    async sendMessage({ text, conversation_id }) {
+      assert.equal(conversation_id, 'conv_agents');
+      push(text);
+      return json({ seq: history.length });
+    },
+    async listMessages(id, after) {
+      assert.equal(id, 'conv_agents');
+      afters.push(after);
+      const messages = history.slice(after, after + 2);
+      return json({ messages, last_seq: messages.at(-1)?.seq ?? 0 });
+    },
+  };
+  const hosts = (scope: Project) => scope.hub === 'red' && scope.project === 'demo' ? machines : ['east'];
+  const host = (machine: string) => createMailbox({
+    state: join(dir, machine),
+    bus: { publish() {}, snapshotOf() {} },
+    network: scope => ({ machine, machines: hosts(scope), client }),
+    projectOf: id => id === 'task' ? project : undefined,
+    async deliver({ id, text }) { delivered.push(`${machine}:${id}:${text}`); },
+  });
+  return { host, machines, groups, history, afters, delivered, push, client, listings: () => listings };
+}
+
+test('one registration for this hub and project never starts a conversation poll', async t => {
+  const { host, listings, machines } = world(t);
+  const east = host('east');
+  await east.poll({ ...project, hub: 'blue' });
+  await east.poll({ ...project, project: 'different' });
+  machines.splice(1);
+  await east.poll(project);
+  await assert.rejects(east.for(human, project).send('owner', 'owner@west', { text: 'missing' }));
+  assert.equal(listings(), 0);
+});
+
+test('one project group carries owner choices and replies only to the named machines', async t => {
+  const { host, history, groups } = world(t);
+  const east = host('east');
+  const west = host('west');
+  const third = host('third');
+  const box = east.for(agent, project);
+  const owner = west.for(human, project);
+  await west.poll(project);
+  assert.equal(groups.length, 0);
+  const ref = { wi: 'demo#1' };
+  const { id } = await box.send(me, 'owner@west', { text: 'Confirm?', ref });
+  assert.equal(JSON.parse(history[0]!.text).to, 'owner@west');
+  for (const node of [east, west, third]) await node.poll(project);
+  for (const node of [east, third]) assert.deepEqual(await node.for(human, project).inbox('owner'), []);
+  const [message] = await owner.inbox('owner');
+  assert.equal(message?.id, id);
+  assert.equal(message?.from, `${me}@east`);
+  await owner.ack('owner', id, 'go');
+  await east.poll(project);
+  const [reply] = await box.inbox(me);
+  assert.equal(reply?.from, 'owner@west');
+  assert.deepEqual(reply?.ref, ref);
+  assert.equal(reply?.text, 'go');
+  assert.equal(groups.length, 1);
+});
+
+test('group history pages skip unrelated bodies and other scopes; reconnect never repeats delivery', async t => {
+  const { host, push, history, delivered, afters } = world(t);
+  const east = host('east');
+  const west = host('west');
+  const box = east.for(agent, project);
+  await box.send(me, 'session:task@west', { text: 'go' });
+  const wire = JSON.parse(history[0]!.text);
+  push('a team message');
+  for (const change of [{ hub: 'blue' }, { project: 'other' }, { to: 'butler:red/other@west' }]) {
+    push(JSON.stringify({ ...wire, id: crypto.randomUUID(), ...change }));
+  }
+  await west.poll(project);
+  assert.deepEqual(afters, [0, 2, 4]);
+  await west.poll(project);
+  assert.equal(afters.at(-1), 5);
+  await host('west').poll(project);
+  assert.deepEqual(delivered, ['west:task:go']);
+  assert.deepEqual(await west.for(human, project).inbox('butler:red/other'), []);
+  await assert.rejects(box.send(me, 'session:foreign@west', { text: 'wrong' }), { code: 'AUTH-403' });
+});

@@ -1,0 +1,28 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { Guard, Slots, runTools } from '@polyforge/execution';
+
+test('a stamped handoff wakes the butler; a decision consumes its round once', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'run-'));
+  t.after(() => rmSync(root, { recursive: true }));
+  const events: string[] = [];
+  const bus = { publish(_topic: string, kind: string) { events.push(kind); } };
+  const guard = new Guard({ root, hub: 'local', bus, slots: new Slots({ job: 1, task: 1, heavy: 1 }, bus),
+    stepTimeoutMs: 5000, async stop() {}, async message() { return undefined; }, pendingwrites: { async enqueue() {} } });
+  const wi = 'W1';
+  const tools = runTools({ root, hub: 'local', guard });
+  await guard.open(wi, { project: 'p', header: { lane: 'demo', steps: [{ id: 'inspect', run: 'session' }] }, repos: [] }, {});
+  const run = await guard.apply(wi, { kind: 'step.started', step: 'inspect', session: 's' });
+  const p = { kind: 'step' as const, wi, session: 's' };
+  await assert.rejects(tools.call(p, '/run/show', { wi }), /Forbidden/);
+  await assert.rejects(tools.call(p, '/step/handoff', { status: 'done', body: '---\nverdict: bogus\n---\ntext' }), /verdict/);
+  const receipt = await tools.call(p, '/step/handoff', { status: 'done', body: '---\nverdict: merge\n---\nOK' });
+  assert.equal(receipt.session, 's');
+  assert.equal(events.at(-1), 'step.handed_off');
+  const decide = () => tools.call({ kind: 'butler' }, '/run/decide', { wi, action: 'done', why: 'ok', expect: { step: run.step, round: run.round } });
+  assert.equal((await decide()).ledgerSeq, 4);
+  await assert.rejects(decide(), /Stale/);
+});

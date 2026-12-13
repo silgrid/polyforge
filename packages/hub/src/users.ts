@@ -5,8 +5,9 @@ import type { DefaultHub } from './host-aihub.ts';
 import { HttpError, json, readJson, record, writeError } from '../../../apps/station/src/http.ts';
 import type { Data } from '../../../apps/station/src/http.ts';
 import { readWhoami, userIdPattern, whoamiOf, whoamiUnsupported } from './projects.ts';
-import { jsonOf, pfHttpError, PfRefusal, settled } from '../../../apps/station/src/station-pf.ts';
-import type { Pf } from '../../../apps/station/src/station-pf.ts';
+import { jsonOf, PfRefusal, settled } from '@polyforge/contract/host';
+import { pfHttpError } from '../../../apps/station/src/http.ts';
+import type { Pf } from '@polyforge/contract/host';
 import type { RouteHandler } from '../../workspace/src/workspace-index.ts';
 
 // 设置 › AIHub › 用户 (polyforge#286 dev.30, owner W:859): who the host's key is on each AIHub (`pf whoami`, so the page

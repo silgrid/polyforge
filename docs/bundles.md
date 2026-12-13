@@ -1,5 +1,9 @@
 # Bundles — authoring a workflow bundle
 
+For `LANE.md`, ask Claude or Pi to use [lane-authoring](../skills/lane-authoring/SKILL.md).
+It includes a complete develop example, the step briefs and the command to
+validate the workspace copy. Review the decisions separately from validation.
+
 The bundle-authoring chapter: what a workflow bundle is, the format of
 its files, and a worked custom-bundle example whose every file
 is the real format — the acceptance test

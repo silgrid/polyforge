@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 import { unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import * as capsule from '../../src/capsule/index.ts';
-import { DEFAULT_PROFILE, Router } from '../../../../apps/station/src/routes/index.ts';
+import { DEFAULT_PROFILE } from '@polyforge/contract/host';
+import { Router } from '@polyforge/identity';
 import { recallSnapshot, registerStep } from '../../src/step/index.ts';
 import { FakeHub, Fixture, T, answerOf, type HubCall } from './fixtures.ts';
 

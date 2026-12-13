@@ -11,6 +11,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -35,6 +36,33 @@ func groupPeers(t *testing.T, e *srvEnv, labels ...string) []groupPeer {
 		out[i] = groupPeer{u.ID, k.Plain}
 	}
 	return out
+}
+
+func TestSoloProjectMailboxRoundTrip(t *testing.T) {
+	e := newSrvEnv(t)
+	var group api.Conversation
+	if code, raw := e.do(t, "POST", "/api/v1/conversations", e.key, api.CreateGroup{Name: "agents:alpha"}, &group); code != http.StatusOK {
+		t.Fatalf("create: %d %s", code, raw)
+	}
+	for i, text := range []string{`{"to":"owner@west","text":"Ready?"}`, `{"to":"butler:local/alpha@east","text":"Yes"}`} {
+		body := api.SendMessage{ConversationID: group.ID, Text: text}
+		if code, raw := e.do(t, "POST", "/api/v1/messages", e.key, body, nil); code != http.StatusOK {
+			t.Fatalf("send: %d %s", code, raw)
+		}
+		var page api.MessagePage
+		path := fmt.Sprintf("/api/v1/conversations/%s/messages?after=%d", group.ID, i)
+		if code, _ := e.do(t, "GET", path, e.key, nil, &page); code != http.StatusOK || len(page.Messages) != 1 || page.Messages[0].Text != text {
+			t.Fatalf("read: %d %+v", code, page)
+		}
+	}
+	var list api.ConversationsAnswer
+	if code, _ := e.do(t, "GET", "/api/v1/conversations", e.key, nil, &list); code != http.StatusOK || len(list.Conversations) != 1 {
+		t.Fatalf("expected one conversation, got %d: %+v", code, list)
+	}
+	g := list.Conversations[0]
+	if g.Name != "agents:alpha" || g.Kind != api.ConversationKindGroup || len(g.Members) != 1 || g.Members[0] != e.adminID || g.LastSeq != 2 {
+		t.Fatalf("wrong mailbox conversation: %+v", g)
+	}
 }
 
 func TestGroupRoutes(t *testing.T) {

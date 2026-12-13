@@ -7,8 +7,8 @@ import { connect } from 'node:net';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { TokenRegistry } from '../../../identity/src/index.ts';
-import { DEFAULT_PROFILE } from '../../../../apps/station/src/routes/index.ts';
-import { listenStation } from '../../../../apps/station/src/server/index.ts';
+import { DEFAULT_PROFILE } from '@polyforge/contract/host';
+import { fixtureSocket } from '../../../../test/ts/station.mts';
 import { T, World } from './fixtures.ts';
 
 /** One raw HTTP/1.1 exchange over the unix socket: write, no end; Connection: close (chunked answers decoded). */
@@ -50,8 +50,7 @@ test('G2 前置: enqueue from the user face, the draft from the task token, refu
   const w = await new World().start();
   t.after(() => w.dispose());
   const tokens = new TokenRegistry();
-  const server = await listenStation({ socket: join(w.root, 'daemon.sock'), router: w.router, tokens });
-  t.after(() => server.close());
+  const server = await fixtureSocket(t, { socket: join(w.root, 'daemon.sock'), router: w.router, tokens });
   w.hub.ticket('wi_sock', '## 背景\n\nthe body before the write\n\n## Acceptance\n\n- AC1 x — carried by build\n');
   let a = await rawExchange(server.socket, 'POST', '/analysis/enqueue', JSON.stringify({ work_item_id: 'wi_sock', project: 'proj' }), null);
   assert.equal(a.status, 200, a.body);

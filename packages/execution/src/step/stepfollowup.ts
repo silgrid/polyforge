@@ -20,7 +20,7 @@ import { type GoRawJSON } from '../../../kernel/src/index.ts';
 import { ERROR_CODES, api, go, marshal, wistatus, type GoType } from '../../../contract/index.ts';
 import { asPfError, PfError } from '@polyforge/kernel';
 import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
-import { answerError, answerJSON } from '../../../../apps/station/src/routes/index.ts';
+import { answerError, answerJSON } from '@polyforge/contract/host';
 import { decodeArgs } from './args.ts';
 import { capsuleLaneGraph } from './lanegraph.ts';
 import type { StepCall } from './stepcall.ts';

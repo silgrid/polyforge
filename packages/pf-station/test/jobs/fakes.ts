@@ -18,8 +18,9 @@ import { AihubError } from '@polyforge/hub';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import type { Wake } from '@polyforge/pf-engine/driver/interact';
 import { TokenRegistry, type Claims } from '../../../identity/src/index.ts';
-import { DEFAULT_PROFILE, Router, type Hub, type Identity } from '../../../../apps/station/src/routes/index.ts';
-import { identify } from '../../../../apps/station/src/guard/index.ts';
+import { DEFAULT_PROFILE, type Hub, type Identity } from '@polyforge/contract/host';
+import { Router } from '@polyforge/identity';
+import { identify } from '@polyforge/identity';
 import {
   registerJobs,
   type JobsHubContext,

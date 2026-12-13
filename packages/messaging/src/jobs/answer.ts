@@ -20,7 +20,7 @@ import { ResumeAttached } from '@polyforge/pf-engine/runtime/recover';
 import { StatePaused, StateSealing } from '@polyforge/pf-engine/runtime/state';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import { shuttingDownText } from '../../../execution/src/resources/index.ts';
-import { answerError, answerErrorOf, answerJSON, type RouteHandler } from '../../../../apps/station/src/routes/index.ts';
+import { answerError, answerErrorOf, answerJSON, type RouteHandler } from '@polyforge/contract/host';
 import { decodeStrict } from '../../../pf-station/src/jobs/body.ts';
 import { StatusParked, StatusPaused, isError, resolveWI, tapRuntimeEvent } from '../../../pf-station/src/jobs/daemon.ts';
 import { ctxOf, type JobsCtx, type JobsDeps } from '../../../pf-station/src/jobs/deps.ts';
