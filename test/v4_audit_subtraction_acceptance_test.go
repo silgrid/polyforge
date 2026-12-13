@@ -67,23 +67,16 @@ func v4ErrCode(t *testing.T, body string) (code, detail string) {
 	return e.Code, e.Detail
 }
 
-// TestAnswerRouteErrorsUseStandardEnvelope (D12): a failing POST
-// /jobs/{wi}/answer on a LIVE driver bridge answers the standard
-// top-level {code, detail} DAEMON-* envelope with the right HTTP status
-// for the two arms the daemon unit tests cannot reach with a real
-// bridge: an undecodable body (400) and a body naming the v1 answer's
-// question id, gone with workflow contract v2 change 19 (400). The
-// not-running (404), no-bridge (409) and relay-refusal arms are pinned
-// by internal/polyforge/daemon/answer_failfast_test.go.
+// Keep a real step running so neither malformed request can fail on a missing target.
 func TestAnswerRouteErrorsUseStandardEnvelope(t *testing.T) {
 	inst := newV1Install(t)
 	hold := t.TempDir()
 	wi := inst.newWI(t, "v4 d12: answer route standard error envelope",
 		[]map[string]any{holdAction("fix", hold), {"do": "envelope", "id": "review", "outcome": "completed"}}, nil)
 	t.Cleanup(func() { killOrphans(wi) })
-	d := newV1Daemon(t, inst)
-	d.start()
-	d.pf(t, "submit", wi)
+	d := newSessionDaemon(t, inst)
+	submitSessionPlan(t, d, wi)
+	defer releaseHold(t, hold)
 	waitHeld(t, hold, 60*time.Second)
 
 	// arm 1: an undecodable body — 400, DAEMON-* envelope
