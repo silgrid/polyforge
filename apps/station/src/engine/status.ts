@@ -61,7 +61,7 @@ export async function statusSnapshot(h: HostView, c: HubEngine, withHarnesses: b
     command_path: c.core.commandPath || c.host.env.PATH || '',
     step_path: c.core.commandPath || c.host.env.PATH || '',
     jobs,
-    queue: { pending: connection.claims.pending().length, running, max_concurrent: connection.max(), max_configured: c.core.maxConfigured },
+    queue: { pending: connection.pending(), running, max_concurrent: connection.max(), max_configured: c.core.maxConfigured },
     supervision: supervisionStatus(c),
     reload: reloadStatusSnapshot(c.core),
     machine_face: faceStatus(c.core),
@@ -119,7 +119,7 @@ export async function hostStatus(h: HostView, withHarnesses: boolean): Promise<c
     for (const j of jobs) j.profile = e.profile;
     agg.jobs.push(...jobs);
     agg.queue.running += running;
-    agg.queue.pending += connection.claims.pending().length;
+    agg.queue.pending += connection.pending();
     const s = await connection.tasks.summarize();
     tasks.running += s.running;
     tasks.completed += s.completed;
@@ -192,7 +192,7 @@ export function opsConfigRoute(h: HostView): RouteHandler {
 function busyHubs(h: HostView) {
   return h.registry.serving().filter(c => {
     const conn = h.connection(c);
-    return conn.held().length || conn.claims.pending().length || conn.analysis.tasksHeld() || conn.manual.list().some(s => s.state !== 'paused');
+    return conn.held().length || conn.pending() || conn.analysis.tasksHeld() || conn.manual.list().some(s => s.state !== 'paused');
   }).map(c => c.profile);
 }
 
