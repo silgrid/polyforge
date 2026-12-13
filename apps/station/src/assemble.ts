@@ -164,12 +164,16 @@ export function assembleCalls(opts: CallsOptions): Pf {
     });
   }
 
-  return bindHubConfig({
+  return withHubConfig({
     hub: (op, at, body, options = {}) => slot(op, options, deadline => withEnv(env, async () => {
       const cli = context(loadConfig(''), at.profile, at.cwd, deadline);
       return body({ ...await cli.opContext(), signal: deadline }, cli);
     })),
     local: (op, at, body, options = {}) => slot(op, options, deadline => withEnv(env, () => body(context(localConfig(), at.profile ?? '', at.cwd, deadline)))),
     engineDown,
-  }, { hubList, configScope, configList, configWrite, configWriteDoc, localRegistry });
+  });
+}
+
+export function withHubConfig(pf: Pf) {
+  return bindHubConfig(pf, { hubList, configScope, configList, configWrite, configWriteDoc, localRegistry });
 }

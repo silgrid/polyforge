@@ -153,14 +153,15 @@ test('native station boots from a version tree and keeps host admissions paused 
   assert.equal((await files()).status, 404);
   assert.ok((await stat(project)).isDirectory());
   assert.equal(await readFile(join(project, 'marker.txt'), 'utf8'), 'native fixture');
-  assert.deepEqual(cli('pause', '--host'), { paused: true, idle: true, busyCells: [] });
-  assert.deepEqual(cli('pause', '--host'), { paused: true, idle: true, busyCells: [] });
+  assert.deepEqual(cli('pause', '--host'), { paused: true, running: 0, idle: true, busyCells: [] });
+  assert.deepEqual(cli('pause', '--host'), { paused: true, running: 0, idle: true, busyCells: [] });
   assert.equal((await claim()).status, 409);
   await writeFile(join(state, 'host/host-op.json'), '');
   await end();
-  await writeFile(join(home, '.local/share/polyforge/cells/default/submit-queue.json'), JSON.stringify({
-    version: 1, entries: [{ work_item_id: 'wi_queued' }],
-  }));
+  const journal = join(home, '.local/share/polyforge/cells/default/capsules/.claims');
+  await mkdir(journal, { recursive: true });
+  await writeFile(join(journal, 'wi_queued'), JSON.stringify({ project: 'fixture', session: 'test', settings: {},
+    pin: { name: 'develop', version: 1, source: 'factory', hash: `sha256:${'0'.repeat(64)}` } }), { mode: 0o600 });
   end = await start();
   for (const resume of [false, true]) {
     const barred = await claim(resume);
@@ -168,7 +169,7 @@ test('native station boots from a version tree and keeps host admissions paused 
     assert.match(barred.body, /Host is paused/);
   }
   assert.equal(JSON.parse((await call(socket, '/status')).body).queue.pending, 1);
-  assert.deepEqual(cli('pause', '--host'), { paused: true, idle: false, busyCells: ['default'] });
+  assert.deepEqual(cli('pause', '--host'), { paused: true, running: 0, idle: false, busyCells: ['default'] });
   assert.deepEqual(cli('resume', '--host'), { paused: false });
   assert.deepEqual(cli('resume', '--host'), { paused: false });
   // A session claim reaches its Hub lookup after reopening; it cannot succeed against the fixture's dead Hub.

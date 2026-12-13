@@ -9,7 +9,9 @@ import type { TestContext } from 'node:test';
 import { versionJSON } from '../../../pf/src/kernel/index.ts';
 import { defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, hostResources } from '@polyforge/settings';
 import { createSettingsService } from '@polyforge/settings/service';
-import { offlinePf, pfConcurrency } from '@polyforge/contract/host';
+import { offlinePf as disconnected, pfConcurrency } from '@polyforge/contract/host';
+import { withHubConfig } from '../../src/assemble.ts';
+const offlinePf = () => withHubConfig(disconnected());
 import { settingsStation } from './settings-station.ts';
 
 async function setup(context: TestContext) {

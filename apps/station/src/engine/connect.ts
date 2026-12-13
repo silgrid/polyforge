@@ -75,11 +75,16 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     const id = claims.sessionID(run.wi);
     if (!id) return;
     if (run.status === 'active') {
-      await client.writeAttrs(run.wi, { key: 'current_step', value: { step: run.step, round: run.round, machine, since: new Date().toISOString() } });
+      if (guard.ledger(run.wi).at(-1)?.change.kind === 'run.resumed') {
+        const holder = await client.sessionVerify(run.wi, id);
+        if (holder.status === 'paused') await client.sessionAttach(run.wi, { work_item_id: run.wi, session_id: id, machine_id: machine });
+      }
+      if (run.step) await client.writeAttrs(run.wi, { key: 'current_step', value: { step: run.step, machine, since: new Date().toISOString() } })
+        .catch(error => log(`Current step of ${run.wi}: ${errorText(error)}`));
     } else {
       const status = run.status === 'needs_owner' ? 'paused' : run.status === 'done' ? 'done' : 'failed';
       if (status === 'done') await client.sessionEnd(run.wi, { session_id: id, status: 'wrapping' });
-      await client.sessionEnd(run.wi, { session_id: id, status, clean_pause: status === 'paused' });
+      await client.sessionEnd(run.wi, { session_id: id, status, clean_pause: false });
       if (status !== 'paused') await claims.forget(run.wi);
     }
     station.sources.progress(hub, run.wi, { step: run.step, round: run.round, status: run.status });
@@ -134,8 +139,8 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     await guard.recover();
     for (const wi of claims.pending()) {
       if (guard.list().some(run => run.wi === wi)) continue;
-      void tools.call({ kind: 'user' }, '/run/start', { wi }, controller.signal).then(run => {
-        projects.rows.get(run.lane.project)?.driver.watch(wi);
+      void tools.call({ kind: 'user' }, '/run/start', { wi }, controller.signal).then(() => {
+        projects.rows.get(guard.get(wi).lane.project)?.driver.watch(wi);
       }).catch(error => log(errorText(error)));
     }
     await manual.load();
@@ -207,10 +212,11 @@ export function activity(station: StationServices, tasks: TaskSlots, get: () => 
   const { slots } = station;
   const running = () => get()?.held().length ?? 0;
   const max = () => get()?.max() ?? slots.max('job');
+  const pending = () => get()?.claims.pending().length ?? 0;
   const runningTasks = () => get()?.analysis.tasksHeld() ?? 0;
   return {
     jobs: () => get()?.held().map(run => ({ workItem: run.wi, project: run.lane.project, state: 'running' })) ?? [],
-    queue: { idle: () => !running(), lenPending: () => 0, lenQueued: () => 0, maxConcurrent: max, setMaxConcurrent: n => get()?.setMax(n) },
+    queue: { idle: () => !running() && !pending(), lenPending: pending, lenQueued: pending, maxConcurrent: max, setMaxConcurrent: n => get()?.setMax(n) },
     runningSlots: running, runningTasks, tasksHeld: runningTasks, heartbeatMode: () => slots.snapshot().paused ? 'paused' : 'running',
     hostSlots: { max: () => slots.max('job'), setMax: n => slots.setMax('job', n), setTaskMax: n => tasks.setMax(n) },
     setVerifyLimits: n => slots.setMax('heavy', n),
@@ -218,7 +224,7 @@ export function activity(station: StationServices, tasks: TaskSlots, get: () => 
     reportUserLanes: () => { void get()?.catalogue().catch(error => station.log(errorText(error))); },
     laneExclusive: async (p, name) => !!(await get()?.lanes(p).lanes.read(name))?.header.exclusive,
     liveJobs: async () => get()?.activityRows() ?? [],
-    liveSlots: async () => ({ max: max(), busy: running(), pending: 0, tasks_max: tasks.max(), tasks_busy: runningTasks() }),
+    liveSlots: async () => ({ max: max(), busy: running(), pending: pending(), tasks_max: tasks.max(), tasks_busy: runningTasks() }),
     startQueries: () => get()?.startQueries(), reverifyHeld: async () => get()?.verify() ?? 0,
     publish: (topic, kind, data) => station.bus.publish(topic, kind, data),
   };

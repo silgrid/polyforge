@@ -192,7 +192,7 @@ test('the package carries pf, its Node, the station, the skills, the page and th
     const pi = { registerTool: tool => tools.push(tool.name), on() {}, sendMessage() {}, appendEntry() {} };
     (await import("./station/pi-extensions/bg-tasks/index.ts")).default(pi);
     (await import("./station/pi-extensions/subagents/index.ts")).default(pi);
-    process.stdout.write(tools.join(","));`], { cwd: extracted, encoding: 'utf8' }), 'bg_run,bg_status,bg_output,bg_stop,Agent,steer_subagent,get_subagent_result');
+    process.stdout.write(tools.join(","));`], { cwd: extracted, encoding: 'utf8', env: { HOME: home, PATH: process.env.PATH } }), 'bg_run,bg_status,bg_output,bg_stop,Agent,steer_subagent,get_subagent_result');
 });
 
 test('the stamp the station is built with is bin/pf\'s own --json version', async t => {

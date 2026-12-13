@@ -4,7 +4,11 @@
 // by content hash is the daemon's own (the Cell's credential), never a step's.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as stepcall from '@polyforge/execution';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { createBus } from '@polyforge/events';
+import { Guard, runTools, Slots } from '@polyforge/execution';
 import { TokenRegistry, type Claims } from '../../../../packages/identity/src/index.ts';
 import { asPfError } from '@polyforge/kernel';
 import { guardRefusal, identify } from '@polyforge/identity';
@@ -42,7 +46,9 @@ test('every registry route through /aihub refuses a step or task token DAEMON-40
   const r = new Router({ hubs: { resolve: (profile) => ({ profile }) } });
   for (const row of STATION_ROUTES) r.registerRoute(row.method, row.path, row.scope, async () => answerJSON(200, '{}'));
   const proxy = r.routes().find((x) => x.scope === 'host' && x.path === '/aihub/{path...}');
-  assert.ok(proxy?.userOnly, 'the /aihub proxy serves a human session only');
+  assert.ok(proxy && !proxy.userOnly);
+  const butler = { kind: 'butler', claims: { ...disp, kind: 'butler', project: 'project' } } as const;
+  assert.equal(guardRefusal('GET', '/aihub/api/v1/workflows', butler, proxy), '');
   for (const claims of [disp, task]) {
     const auth = 'Bearer ' + reg.mint(claims);
     for (const [method, path] of REGISTRY) {
@@ -62,6 +68,19 @@ test('every registry route through /aihub refuses a step or task token DAEMON-40
   assert.equal(guardRefusal('GET', '/aihub/api/v1/workflows', { kind: 'user', profile: '' }, proxy!), '');
 });
 
-test("a step's hub verbs (its one AIHub path) name no registry route", T, () => {
-  assert.deepEqual([...stepcall.HubVerbs], ['get', 'list', 'file', 'attrs', 'wrap-attrs', 'batch']);
+test("a step's hub verbs (its one AIHub path) name no registry route", T, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'step-verbs-'));
+  const hub = 'default', bus = createBus();
+  const guard = new Guard({ root, hub, bus, slots: new Slots({ job: 1, task: 1, heavy: 1 }), stepTimeoutMs: 60_000,
+    stop: async () => {}, message: async () => undefined, pendingwrites: { enqueue: async () => {} } });
+  t.after(async () => { await guard.close(); rmSync(root, { recursive: true, force: true }); });
+  const verbs = ['get', 'list', 'file', 'attrs', 'batch'];
+  const denied = ['wrap-attrs', 'workflows', 'workflow-archives', 'lane-installs', 'market', 'publish', 'install'];
+  const step = { id: 'work', run: 'session', hub: { verbs: [...verbs, ...denied], attrs: ['result'] } };
+  await guard.open('wi_a', { project: 'project', header: { lane: 'lane', steps: [step] } }, {});
+  await guard.apply('wi_a', { kind: 'step.started', step: 'work', session: 'session' });
+  const tools = runTools({ root, hub, guard, stepServices: { hub: async (_, verb) => verb } });
+  const call = (name: string) => tools.stepCall({ kind: 'step', wi: 'wi_a', session: 'session' }, { verb: `hub.${name}`, args: { ops: [], name: 'result' } });
+  for (const verb of verbs) assert.equal(await call(verb), `hub.${verb}`);
+  for (const verb of denied) await assert.rejects(call(verb), /Invalid hub verb/);
 });

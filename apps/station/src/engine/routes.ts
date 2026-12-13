@@ -31,10 +31,14 @@ function ticket(op: Operation, handle: (call: Call, wi: string) => Promise<unkno
     const { c, req } = call;
     const ref = req.params.wi;
     const local = c.guard.list().find(run => run.wi === ref);
-    const item = local ? undefined : await c.client.getWorkItem(ref);
-    const project = local?.lane.project ?? item!.project;
+    const manual = c.manual.list().find(row => row.work_item_id === ref || row.slug === ref);
+    if (op === socket.postJobsPause && ref.startsWith('wi_') && !local && !manual) {
+      throw new PfError('DAEMON-404', `No local run for ${ref}`);
+    }
+    const item = local || manual ? undefined : await c.client.getWorkItem(ref);
+    const project = local?.lane.project ?? manual?.project ?? item!.project;
     if (req.identity.kind === 'butler' && project !== req.identity.claims.project) throw new PfError('AUTH-403', 'Wrong project');
-    return handle(call, local?.wi ?? item!.id);
+    return handle(call, local?.wi ?? manual?.work_item_id ?? item!.id);
   });
 }
 async function tool({ req, c, body }: Call) {

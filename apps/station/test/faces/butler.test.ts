@@ -77,7 +77,7 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
   assert.match((await call('POST', '/api/butler/handbook/restore', at)).body.general.text, /通用规矩正文/);
   const header = { lane: 'sample', steps: [{ id: 'work', run: 'session' }] };
   for (const h of [a, b]) await h.guard.open('wi_1', { project: 'alpha', header }, {});
-  await a.guard.apply('wi_1', { kind: 'decision', action: 'park', why: 'test' });
+  await a.guard.apply('wi_1', { kind: 'decision', action: 'park', why: 'test' }, a.guard.get('wi_1'));
   assert.equal(b.guard.get('wi_1').status, 'active');
   assert.equal((await call('GET', '/api/polyforge/runs/wi_1?hub=default&project=alpha')).body.ledger.length, 2);
   assert.equal((await call('GET', '/api/polyforge/runs/wi_1?hub=default&project=beta')).status, 404);

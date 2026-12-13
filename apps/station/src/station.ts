@@ -27,6 +27,7 @@ import { sessionImageRoute } from './faces/history-images.ts';
 import { forkSession, rewindSession } from '@polyforge/session/service';
 import { createHarnesses } from '@polyforge/session/service';
 import { stationServices } from './services.ts';
+import { withHubConfig } from './assemble.ts';
 import type { EngineLaunch, EngineOptions } from './engine/index.ts';
 import { createHostAihub } from '@polyforge/hub/host';
 import { PfError } from '@polyforge/kernel';
@@ -91,7 +92,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // A workspace's deregistration is held by a running session or an open terminal in its folder, and keeps its sessions.
   const inside = (cwd: string, path: string) => matchWorkspace([{ path }], cwd) !== undefined;
   // The station's pf (assemble.ts): every pf call below runs in this process.
-  const pf = config.pfCalls ?? offlinePf();
+  const pf = config.pfCalls ?? withHubConfig(offlinePf());
   // The default Cell's identity the project and workspace routes share (host-aihub.ts).
   const aihub = createHostAihub({ state, pf, cwd: workspace });
   const workspaces = createWorkspaces({ pf, root: workspace, state, installRoot: config.native?.installRoot,
