@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, truncateSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, truncateSync } from 'node:fs';
 import { join } from 'node:path';
 import { write } from '@polyforge/kernel';
 import type { LedgerEntry, Run } from './model.ts';
@@ -41,6 +41,21 @@ export class Store {
     const dir = this.dir(wi);
     mkdirSync(dir, { recursive: true });
     appendFileSync(join(dir, 'ledger.jsonl'), JSON.stringify(entry) + '\n', { mode: 0o600, flush: true });
+  }
+
+  // The capsule is sealed and will be replaced by the next checkout.
+  pending(wi: string): { seq: number; steps: string[]; settings: Run['settings'] } | undefined {
+    const file = join(this.#root, '.overrides', wi);
+    if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8'));
+  }
+
+  defer(run: Run, steps: string[]) {
+    const { wi, seq, settings } = run;
+    write(join(this.#root, '.overrides', wi), Buffer.from(JSON.stringify({ seq, steps, settings })), 0o600);
+  }
+
+  clearPending(wi: string) {
+    rmSync(join(this.#root, '.overrides', wi), { force: true });
   }
 
   snapshot(run: Run) {
