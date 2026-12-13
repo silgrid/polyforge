@@ -7,7 +7,7 @@ import { goToSettings } from './settings-nav.ts';
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const cell = (id: string) => ({ id, name: id, state: 'serving', server: `https://${id}.example.test/`, limit: 0, effectiveLimit: 8,
-  stepTimeout: null, stallWindow: null, workspaces: [] });
+  workspaces: [] });
 
 async function open(page: Page, butler: Record<string, unknown> | true) {
   expect((await page.request.post('/__fixture/reset', { data: { butler, settings: { cells: [cell('default')], canAddCells: true, canWriteCells: true } } })).ok()).toBe(true);

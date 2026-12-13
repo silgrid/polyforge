@@ -17,7 +17,7 @@ import { createFixture } from './fixture.mjs';
 const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><div id="root"></div>' +
   '<script type="module" src="/test/settings-place-fixture.tsx"></script></html>';
 const cell = (id: string, server: string) => ({ id, name: id, state: 'serving', server, limit: 0, effectiveLimit: 8,
-  stepTimeout: null, stallWindow: null, workspaces: [] });
+  workspaces: [] });
 const settingsRead = { cells: [cell('default', 'https://hub.example.test/'), cell('team', 'https://team.example.test/')],
   canAddCells: true, canWriteCells: true };
 const project = (name: string) => ({ name, members: [['usr_me', 'maintainer']], repos: [] });

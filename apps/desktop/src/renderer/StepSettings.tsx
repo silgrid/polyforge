@@ -18,8 +18,8 @@ const harnessOptions = [{ id: 'pi', label: 'Pi' }, { id: 'claude', label: 'Claud
 export function sourceLabel(source: string | undefined): string {
   if (!source) return '—';
   if (source === 'step override') return '本票覆盖';
-  if (source.startsWith('step_tiers.')) return '主机默认链';
-  if (source.startsWith('steps.')) return '项目配置';
+  if (source === 'host.default_models') return '主机默认链';
+  if (source === 'project' || source === 'step') return '项目配置';
   if (/bundle|lane|workflow/.test(source)) return '车道默认';
   return source;
 }

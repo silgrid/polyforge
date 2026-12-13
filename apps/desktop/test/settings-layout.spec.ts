@@ -10,7 +10,7 @@ import { aihubTab, aihubTabs, goToSettings, settingsDialog as settings, settings
 // line; Harness and a workspace in tabs.
 
 const cell = (id: string, server: string) => ({ id, name: id, state: 'serving', server, limit: 0, effectiveLimit: 8,
-  stepTimeout: null, stallWindow: null, workspaces: [] });
+  workspaces: [] });
 const settingsRead = { cells: [cell('default', 'https://hub.example.test/'), cell('team', 'https://team.example.test/')],
   canAddCells: true, canWriteCells: true };
 const project = (name: string) => ({ name, members: [['usr_me', 'maintainer']], repos: [] });

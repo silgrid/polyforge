@@ -1,6 +1,6 @@
 // 设置 › AIHub › 用户: the host's /api/settings/users routes (packages/hub/src/users.ts). The shapes are that file's;
 // the Bundle ships the service alone, so the two are kept in step by hand and by the tests on each side. An AIHub admin
-// lists the AIHub's users, adds one (`pf users create`) and issues a user an AIHub key (`pf api-keys create --user`),
+// lists the AIHub's users, adds one and issues a user an AIHub key,
 // whose plaintext comes back in that one answer and nowhere else.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { hostJson } from '../host-login.ts';
@@ -8,7 +8,7 @@ import { object } from '@polyforge/contract';
 
 export type UserKind = 'human' | 'machine';
 export type UserRole = 'writer' | 'admin';
-/** Who the host's key is on one AIHub (`pf whoami`); only an admin's AIHub offers 用户. */
+/** Only an admin's AIHub offers 用户. */
 export type UsersCell = {
   profile: string; builtin?: true; server?: string;
   me?: { id: string; displayName: string; kind: UserKind; admin: boolean };

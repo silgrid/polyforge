@@ -20,7 +20,7 @@ export async function realHeight(page: Page, info: TestInfo) {
 }
 
 const cell = (id: string) => ({ id, name: id, state: 'serving', server: `https://${id}.example.test/`, limit: 0, effectiveLimit: 8,
-  stepTimeout: null, stallWindow: null, workspaces: [] });
+  workspaces: [] });
 export const phoneReset = {
   jobMode: 'ack',
   settings: { cells: [cell('default'), cell('team')], canAddCells: true, canWriteCells: true },

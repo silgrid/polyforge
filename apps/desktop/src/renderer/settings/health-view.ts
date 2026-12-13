@@ -58,8 +58,8 @@ const originTitles: Record<HealthOrigin['id'], string> = { npm: 'npm 源', githu
 const pageWords = (text: string) => text.replace(/\bCells?\b/g, '连接');
 
 /** The first command a hint names in backquotes (a repository's install hint, a doctor fix). */
-function hintCommand(hint: string | undefined, prefix = ''): string | undefined {
-  for (const [, command] of (hint ?? '').matchAll(/`([^`]+)`/g)) if (command!.startsWith(prefix) && !command!.startsWith('[')) return command;
+function hintCommand(hint: string | undefined): string | undefined {
+  for (const [, command] of (hint ?? '').matchAll(/`([^`]+)`/g)) if (!command!.startsWith('[')) return command;
 }
 
 /** A host prerequisite's part: its repo (the subject's name before its workspace), its sentence and its fix. */
@@ -74,12 +74,11 @@ function prerequisitePart(item: DoctorItem, index: number): HealthPart {
   return { ...base, summary: item.hint ? `${summary}提示：${item.hint}` : summary };
 }
 
-/** A step PATH tool's part: where it resolves, or that it does not and the command its fix names. */
+
 function commandPathPart(item: DoctorItem, index: number): HealthPart {
   const base = { id: `${item.name}:${index}`, title: item.name, status: item.status };
   if (item.status === 'pass') return { ...base, summary: item.detail ? `找得到：${item.detail}` : '找得到。' };
-  const command = hintCommand(item.hint, 'pf config ');
-  return { ...base, summary: `步骤的 PATH 上找不到 ${item.name}。`, ...(command ? { action: copy(command) } : {}) };
+  return { ...base, summary: `步骤的 PATH 上找不到 ${item.name}。`, action: open('设置命令路径', 'workstation', { section: 'capacity' }) };
 }
 
 function doctorRows(report: HealthReport, input: HealthInputs): HealthRow[] {

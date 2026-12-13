@@ -18,7 +18,7 @@ import type { WorkItemFocus } from './WorkItemsView.tsx';
 import { emptyComposer, forkUnknownText } from '@polyforge/ui/session/pane';
 import type { ComposerState, ForkAttempt } from '@polyforge/ui/session/pane';
 import { useWorkstationSettings } from './SettingsView.tsx';
-import { useWorkstationSessionDefaults } from '@polyforge/ui/kit/state';
+import { useWorkstationSessionDefaults } from '@polyforge/ui/settings/read';
 import { useUpdateNews } from './update-watch.ts';
 import { useUsersAccess } from '@polyforge/ui/kit/state';
 import { useWorkstationConnections } from '@polyforge/ui/settings/read';

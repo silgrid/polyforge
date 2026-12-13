@@ -14,7 +14,7 @@ import { useResolvedTheme } from '@polyforge/ui/kit/theme';
 import './settings-view.css';
 
 export type * from '@polyforge/ui/kit/state';
-export { useWorkstationSettings } from '@polyforge/ui/kit/state';
+export { useWorkstationSettings } from '@polyforge/ui/settings/read';
 
 /** A place as a key: the dialog opens again at a new one. */
 const placeKey = (place?: SettingsPlace) => place ? JSON.stringify(place) : '';

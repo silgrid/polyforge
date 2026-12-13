@@ -14,7 +14,7 @@ const banned = ['工作站', '客户端', '宿主机', 'Cell'];
 const doctor = {
   ok: false,
   checks: [
-    { name: 'config', status: 'pass', detail: 'loaded from /x/cli.toml', cell: 'default' },
+    { name: 'config', status: 'pass', detail: 'loaded from /x/config.toml', cell: 'default' },
     { name: 'pf build', status: 'pass', detail: '0.3.0-dev.31' },
     { name: 'host prerequisites', status: 'fail', detail: 'unmet: gcc', cell: 'default' },
     { name: 'git identity', status: 'warn', detail: 'no user.name' },
@@ -146,15 +146,15 @@ test('a project\'s tools, one part each: a hint\'s command is copied, any other 
   assert.equal(row.parts![4]!.summary, 'kv 要求的 buf 没装好。提示：see https://buf.build/docs/installation');
   assert.equal(row.parts![2]!.summary, 'ieops-datachain 要求的 golangci-lint 没装好。');
   assert.equal(row.parts![5]!.summary, '已装好：gcc (Ubuntu 13.3.0) 13.3.0');
-  // The step PATH's tools: a missing one copies the command its fix names.
+  // A missing tool opens the host section containing command_path.
   const path = byId(healthRows({ doctor: { ok: true, checks: [{ name: 'daemon command path', status: 'warn', detail: 'the PATH …', cell: 'default', items: [
     { name: 'pf', status: 'pass', detail: '/opt/pf/bin/pf' },
     { name: 'go', status: 'warn', detail: 'does not resolve: ~/.local/bin has `go`',
-      hint: "put its directory first in `[daemon] command_path`: `pf config set command_path '/h/.local/bin:/usr/bin'` (unset, …)" },
+      hint: 'put its directory first in `[host] command_path`' },
   ] }] } }), 'doctor:daemon command path:default')!;
   assert.deepEqual(path.parts?.map(part => [part.title, part.summary, part.action]), [
     ['pf', '找得到：/opt/pf/bin/pf', undefined],
-    ['go', '步骤的 PATH 上找不到 go。', { kind: 'copy', label: '复制命令', text: "pf config set command_path '/h/.local/bin:/usr/bin'" }],
+    ['go', '步骤的 PATH 上找不到 go。', { kind: 'open', label: '设置命令路径', page: 'workstation', target: { section: 'capacity' } }],
   ]);
 });
 

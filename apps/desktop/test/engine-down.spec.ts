@@ -43,10 +43,10 @@ test.beforeAll(async () => {
   const data = join(state, 'polyforge-data');
   const configDir = join(state, 'polyforge-config', 'polyforge');
   socket = join(data, 'daemon.sock');
-  config = join(configDir, 'cli.toml');
+  config = join(configDir, 'config.toml');
   for (const path of [home, workspace, configDir]) await mkdir(path, { recursive: true });
-  await writeFile(config, `server = "http://127.0.0.1:9"\napi_key = "k-engine-down"\nuser_id = "usr_owner"\n\n[workspace."${gone}"]\nprojects = ["demo"]\n`, { mode: 0o600 });
-  await writeFile(join(state, 'workspaces.json'), JSON.stringify({ version: 1, workspaces: [{ path: gone, name: 'demo', addedAt: '2026-12-04T00:00:00.000Z' }] }));
+  await writeFile(config, `[hub.default]\nserver = "http://127.0.0.1:9"\napi_key = "k-engine-down"\nuser_id = "usr_owner"\n\n` +
+    `[workspace."${gone}"]\nname = "demo"\n[workspace."${gone}".project.demo]\nhub = "default"\n`, { mode: 0o600 });
   await build({ configFile: 'vite.web.config.ts', logLevel: 'warn', build: { outDir: web, emptyOutDir: true } });
   const service = resolve('../station/src');
   station = spawn(process.execPath, ['--conditions=source', '--disable-warning=ExperimentalWarning', join(service, 'src.ts'),
@@ -118,7 +118,8 @@ test('an engine refused by its configuration: the page opens, Settings says why 
   expect(await detail.textContent()).not.toMatch(banned);
   await names.fill('');
   await names.press('Enter');
-  await expect.poll(async () => (await readFile(config, 'utf8')).includes('[workspace.'), { timeout: 10_000 }).toBe(false);
+  await expect.poll(async () => (await readFile(config, 'utf8')).includes('hub = "default"'), { timeout: 10_000 }).toBe(false);
+  expect(await readFile(config, 'utf8')).toContain('name = "demo"');
 
   // The engine starts again right after that write (no restart of the host).
   await expect.poll(status, { timeout: 30_000, message: said }).toBe(200);

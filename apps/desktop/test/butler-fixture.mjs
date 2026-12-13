@@ -26,12 +26,12 @@ export function butlerDefaults() {
     ],
     dispatch: {
       wi_run473: { wi: 'wi_run473', posture: 'running', steps: [
-        { id: 'build', status: 'done', skippable: false, canOverrideModels: true, effective: ['pi:zai/glm-5.3:medium'], source: 'step_tiers.default' },
+        { id: 'build', status: 'done', skippable: false, canOverrideModels: true, effective: ['pi:zai/glm-5.3:medium'], source: 'host.default_models' },
         { id: 'review', status: 'in_progress', skippable: false, canOverrideModels: true, effective: ['claude:claude-opus-5-5:high', 'pi:zai/glm-5.3:medium'], source: 'bundle develop' },
-        { id: 'fixup', status: 'pending', skippable: false, canOverrideModels: true, effective: ['pi:zai/glm-5.3'], source: 'step_tiers.default' },
-        { id: 'verification', status: 'pending', skippable: true, canOverrideModels: true, effective: ['pi:zai/glm-5.3:medium'], source: 'step_tiers.default' },
+        { id: 'fixup', status: 'pending', skippable: false, canOverrideModels: true, effective: ['pi:zai/glm-5.3'], source: 'host.default_models' },
+        { id: 'verification', status: 'pending', skippable: true, canOverrideModels: true, effective: ['pi:zai/glm-5.3:medium'], source: 'host.default_models' },
         { id: 'publish', status: 'pending', skippable: true, canOverrideModels: true, skip: true, models: ['pi:zai/glm-5.3'], effective: ['pi:zai/glm-5.3'], source: 'step override' },
-        { id: 'merge', status: 'pending', skippable: false, canOverrideModels: true, effective: ['pi:deepseek/deepseek-flash:off'], source: 'steps.polyforge.default.models' },
+        { id: 'merge', status: 'pending', skippable: false, canOverrideModels: true, effective: ['pi:deepseek/deepseek-flash:off'], source: 'project' },
       ] },
     },
     // Work items whose analysis waits for the owner (needs_owner), listed through the workspace that maps them.
