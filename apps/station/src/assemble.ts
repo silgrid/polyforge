@@ -1,15 +1,15 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { AihubClient, decodeAnswer } from '@polyforge/hub';
-import { defaultDaemonSocket, defaultServer, loadConfig, Plan, withEnv, zeroDaemonSettings, type Config } from '@polyforge/settings';
+import { dirname } from 'node:path';
+import { configFile, defaultConfigPath, defaultServer, indexOf, withEnv, workspacePlan, type ConfigDocument } from '@polyforge/settings';
 import { asPfError } from '@polyforge/kernel';
 import { CliContext, exitCode } from '../../pf/src/kernel/index.ts';
 import type { EngineRequest, EngineResponse, EngineTransport, StationLink } from '../../pf/src/kernel/index.ts';
-import { ENGINE_TIMEOUT_MS, proxyBase, StationDownError } from '../../pf/src/transport/index.ts';
+import { callEngine, ENGINE_TIMEOUT_MS, proxyBase, StationDownError } from '../../pf/src/transport/index.ts';
 import { ParkError } from '../../pf/src/verbs/exec/index.ts';
 import type { Identity } from '@polyforge/contract/host';
-import { engineDownText, localRegistry } from '@polyforge/execution';
-import { bindHubConfig } from '@polyforge/hub/host';
-import { hubList, configScope, configList, configWrite, configWriteDoc } from '../../pf/src/verbs/config/index.ts';
+import { engineDownText } from '@polyforge/execution';
+import { bindRegistry } from '@polyforge/hub/host';
 import { pfConcurrency, pfQueueLimit, pfBusy, pfTimedOut, PfRefusal, type Pf, type PfCallOptions } from '@polyforge/contract/host';
 import { record, type Data } from './http.ts';
 
@@ -99,17 +99,14 @@ export interface PfEngine {
  */
 export type CallsOptions = {
   engine: () => PfEngine | null; down?: () => string | undefined; env: Readonly<Record<string, string | undefined>>; now?: () => Date;
+  configPath?: string; retry?: () => void;
 };
 
 /** The context the station's own requests run in: outside any caller's env scope (the station reads its process env). */
 const stationScope = AsyncLocalStorage.snapshot();
 
-/** The config a local entry runs with (Go Run's zero Config for a NoConfigLoad verb): the defaults, the socket from the env. */
-function localConfig(): Config {
-  return {
-    server: defaultServer, apiKey: '', daemonSocket: defaultDaemonSocket(), userID: '', mapping: Plan.empty(), claudeBin: '',
-    daemon: zeroDaemonSettings(), memoryPolicy: null, retiredModelLine: 0, stepTiers: null,
-  };
+declare module '@polyforge/contract/host' {
+  interface Pf { configPath?: string; retry?: () => void }
 }
 
 const noInput = { readAll: () => Buffer.alloc(0) };
@@ -118,6 +115,7 @@ const discard = { write() {} };
 /** The station's pf: every call in this process, through `opts.engine`. */
 export function assembleCalls(opts: CallsOptions): Pf {
   const { env } = opts;
+  const path = opts.configPath || defaultConfigPath(env);
   const now = opts.now ?? (() => new Date());
   const slot = slots();
   const engineDown = () => opts.engine() ? undefined : engineDownText(opts.down?.());
@@ -155,23 +153,39 @@ export function assembleCalls(opts: CallsOptions): Pf {
     };
   }
 
-  function context(cfg: Config, profile: string, cwd: string, deadline: AbortSignal): CliContext {
+  function context(profile: string, cwd: string, deadline: AbortSignal, config?: ConfigDocument): CliContext {
     return new CliContext({
-      cfg, json: true, stdout: discard, stderr: discard, stdin: noInput, configPath: '', flagServer: '', flagAPIKey: '', flagSocket: '',
-      flagUser: '', flagProfile: profile, env, cwd, now, link: link(deadline),
+      config, json: true, stdout: discard, stderr: discard, stdin: noInput, configPath: opts.configPath ?? '',
+      flagProfile: profile, env, cwd, now, link: link(deadline),
     });
   }
 
-  return withHubConfig({
+  return withRegistry({
+    configPath: path, retry: opts.retry,
     hub: (op, at, body, options = {}) => slot(op, options, deadline => withEnv(env, async () => {
-      const cli = context(loadConfig(''), at.profile, at.cwd, deadline);
+      const cli = context(at.profile, at.cwd, deadline, configFile(path).routing());
       return body({ ...await cli.opContext(), signal: deadline }, cli);
     })),
-    local: (op, at, body, options = {}) => slot(op, options, deadline => withEnv(env, () => body(context(localConfig(), at.profile ?? '', at.cwd, deadline)))),
+    local: (op, at, body, options = {}) => slot(op, options, deadline => withEnv(env, () => body(context(at.profile ?? '', at.cwd, deadline)))),
     engineDown,
   });
 }
 
-export function withHubConfig(pf: Pf) {
-  return bindHubConfig(pf, { hubList, configScope, configList, configWrite, configWriteDoc, localRegistry });
+export function withRegistry(pf: Pf) {
+  return bindRegistry(pf, {
+    hubList: ctx => callEngine(ctx.engine, 'GET', '/profiles', { signal: ctx.signal }),
+    // Keep the repair page available when an inaccessible workspace prevents engine startup.
+    localRegistry(reason) {
+      const file = pf.configPath || defaultConfigPath();
+      const doc = configFile(file).routing();
+      const profiles = [...new Set(['default', ...Object.keys(doc.hub)])].map(profile => {
+        const plan = workspacePlan(doc, profile);
+        return { profile, file, state: 'degraded', valid: true, server: doc.hub[profile]?.server ?? defaultServer,
+          workspaces: plan.workspaces(), execution_disabled: reason, running: 0, pending: 0, pending_change: '',
+          cell_max_concurrent_jobs: doc.hub[profile]?.max_jobs ?? 0 };
+      });
+      const index = profiles.flatMap(({ profile }) => indexOf(profile, workspacePlan(doc, profile)));
+      return JSON.stringify({ dir: dirname(file), profiles, index });
+    },
+  });
 }

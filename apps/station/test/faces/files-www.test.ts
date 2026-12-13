@@ -13,6 +13,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { Adapter } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
+import { registeredFolders } from '../fixtures/workspaces.ts';
 import { createStation } from '../../src/station.ts';
 import { contentType } from '@polyforge/files';
 import { later } from '../../../../test/fixtures/teardown.ts';
@@ -61,10 +62,9 @@ async function station(t: TestContext, env: Record<string, string> = { PF_STATIO
   const other = join(workspace, 'other');
   await mkdir(other);
   await symlink(demo, join(other, 'www'));
-  await writeFile(join(state, 'workspaces.json'), JSON.stringify({ version: 1, workspaces: [
-    { path: demo, name: '演示', addedAt: '2026-12-08T00:00:00.000Z' }, { path: other, name: 'other', addedAt: '2026-12-08T00:00:00.000Z' }] }));
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: primary, PF_STATION_PORT: '30152',
     PF_STATION_STATE: state, PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf'), ...env });
+  config.pfCalls = await registeredFolders(state, [{ path: demo, name: '演示' }, other]);
   const served = createStation(config, { pi: adapter, claude: adapter });
   served.server.listen(0, '127.0.0.1');
   later(t, () => served.close());

@@ -469,8 +469,8 @@ void statuses;
 
 test('an AIHub that is not serving, or a built-in AIHub that is not running, reads nothing and says why', async t => {
   const f = await fixture(t, { me, projects: projects(), items: [wi('running')] });
-  // a second Cell on the default Cell's server is invalid in the registry
   f.s.cell('broken', {});
+  f.s.patch('broken', { valid: false, state: 'invalid' });
   const inactive = (await f.get('/api/dashboard?profile=broken')).body;
   assert.equal(inactive.issue.reason, 'inactive');
   assert.match(inactive.issue.error, /invalid/);

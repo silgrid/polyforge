@@ -1,17 +1,18 @@
-// carries: apps/station/src/assemble.ts apps/station/src/http.ts apps/pf/src/kernel/context.ts apps/pf/src/transport/index.ts apps/pf/src/verbs/config/cell.ts
+// carries: apps/station/src/assemble.ts apps/station/src/http.ts apps/pf/src/kernel/context.ts apps/pf/src/transport/index.ts apps/station/src/settings/settings-service.ts
 // The station's pf in its own process (assemble.ts): the service-wide slots and time limit, pf's refusals as one
 // PfRefusal, the engine that does not run, the route statuses of a refusal (U4), the read failures 「复制详情」 shows —
 // and every station request in process, never over a socket, even where the pf library hands the work to a copy of
 // the invocation routed to one Cell (forCell), as the lane listing does for a directory several Cells map.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { hubAdd, hubList, hubRemove, hubRotateKey, configScope, configWrite, configWriteDoc } from '../../pf/src/verbs/config/index.ts';
+import { createSettingsService } from '../src/settings/settings-service.ts';
+import { readRegistry } from '@polyforge/hub/host';
 import { answer, override } from '../../pf/src/verbs/exec/index.ts';
 import { readHostFacts, inspectLanes } from '../../pf/src/shared/lanes.ts';
 import { cwdWorkspace } from '../../pf/src/verbs/workflows/common.ts';
@@ -20,7 +21,7 @@ import { Router } from '@polyforge/identity';
 import { listenStation } from '../src/faces/socket.ts';
 import { requestAborted } from '../src/http.ts';
 import { assembleCalls } from '../src/assemble.ts';
-import { failureReport, jsonOf, offlinePf, pfBusy, pfConcurrency, pfEnv, pfQueueLimit, PfRefusal, pfStatus, pfTimedOut, readFailure, wireDoc } from '@polyforge/contract/host';
+import { failureReport, jsonOf, offlinePf, pfBusy, pfConcurrency, pfEnv, pfQueueLimit, PfRefusal, pfStatus, pfTimedOut, readFailure } from '@polyforge/contract/host';
 import { pfHttpError } from '../src/http.ts';
 import { builtinLanes, fakeStation, ok, refuse } from './station-fake.ts';
 import type { FakeCell } from './station-fake.ts';
@@ -146,11 +147,11 @@ test('pf\'s refusals become one PfRefusal: typed code, detail and extra; a local
   assert.equal(parked.code, 'CORE-403');
   assert.equal(parked.context, 'answer: wi_parked is parked; opening its door was refused, so nothing was recorded:');
   // a refusal never repeats the secret the call carried
-  const keyed = await refusal(s.pf.local('cell add', { cwd: s.root }, () => Promise.reject(new Error('rejected k-secret-1')), { secret: 'k-secret-1' }));
+  const keyed = await refusal(s.pf.local('POST /profiles', { cwd: s.root }, () => Promise.reject(new Error('rejected k-secret-1')), { secret: 'k-secret-1' }));
   assert.equal(keyed.detail, 'rejected [redacted]');
   // a broken Host file refuses every Cell call before any request
   s.reset();
-  s.cell('default', { toml: 'not toml at all [' });
+  writeFileSync(join(s.configDir, 'config.toml'), 'not toml at all [');
   const broken = await refusal(s.pf.hub('whoami', at, ctx => ctx.hub.me()));
   assert.equal(broken.declined, true);
   assert.deepEqual(s.seen, []);
@@ -158,35 +159,33 @@ test('pf\'s refusals become one PfRefusal: typed code, detail and extra; a local
 
 test('the Cell lifecycle through the Host face: list, add, rotate-key and remove, each request in process', T, async t => {
   const s = station(t, { default: { userId: 'usr_owner' }, lab: { server: 'http://lab.invalid:1', apiKey: 'fixture-key-lab' } });
-  const host = { cwd: s.root };
-  const listed = jsonOf(await s.pf.local('cell list', host, cli => hubList(cli.hostContext(), {}))) as { profiles: { profile: string }[] };
+  const service = createSettingsService({ pf: s.pf, cwd: s.root, selectPi: () => undefined });
+  const write = (input: Record<string, unknown>) => service.write(input, () => {});
+  const listed = await readRegistry(s.pf, s.root) as { profiles: { profile: string }[] };
   assert.deepEqual(listed.profiles.map(row => row.profile), ['default', 'lab']);
   s.reset();
-  const add = () => s.pf.local('cell add', host, cli => hubAdd(cli.hostContext(), { profile: 'second', server: 'https://hub-2.example.test',
-    apiKey: 'k-new' }), { secret: 'k-new' });
-  const added = await add();
-  assert.deepEqual(jsonOf(added.applied), { outcomes: [{ key: 'cell second', class: '', status: 'applied' }] });
-  assert.match(readFileSync(join(s.configDir, 'cli-second.toml'), 'utf8'), /api_key = "k-new"/);
-  assert.deepEqual(s.seen, ['|POST /profiles {"profile":"second"}']);
-  const twice = await refusal(add());
-  assert.ok(twice.declined && /already exists/.test(twice.detail) && !twice.detail.includes('k-new'), twice.detail);
+  const add = () => write({ kind: 'cell-add', id: 'second', server: 'https://hub-2.example.test', apiKey: 'k-new' });
+  assert.equal((await add()).kind, 'cell-add');
+  const read = () => readFileSync(join(s.configDir, 'config.toml'), 'utf8');
+  assert.match(read(), /api_key = "k-new"/);
+  assert.deepEqual(s.seen, ['|GET /profiles', '|POST /profiles {"profile":"second"}', '|GET /profiles']);
+  await assert.rejects(add(), { status: 409, message: /已在注册表中/ });
   s.reset();
-  const rotated = await s.pf.local('cell rotate-key', host, cli => hubRotateKey(cli.hostContext(), { profile: 'lab', apiKey: 'k-rotated' }));
-  assert.deepEqual([rotated.hub_user, rotated.status], ['usr_owner', 'unchanged']);
+  const rotate = (apiKey: string) => write({ kind: 'cell-rotate-key', id: 'lab', apiKey });
+  assert.deepEqual(await rotate('k-rotated'), { kind: 'cell-rotate-key', id: 'lab', status: 'unchanged', detail: '' });
   assert.deepEqual(s.seen, ['|POST /profiles/lab/verify-key {"api_key":"k-rotated"}', '|POST /profiles {"profile":"lab"}']);
   s.route('POST', '/profiles/{profile}/verify-key', refuse('DAEMON-409', 'the key answers for another AIHub user'));
-  const rejected = await refusal(s.pf.local('cell rotate-key', host, cli => hubRotateKey(cli.hostContext(), { profile: 'lab', apiKey: 'k-bad' })));
-  assert.deepEqual([rejected.code, rejected.detail], ['DAEMON-409', 'the key answers for another AIHub user']);
-  assert.match(readFileSync(join(s.configDir, 'cli-lab.toml'), 'utf8'), /k-rotated/);
-  const removed = await s.pf.local('cell remove', host, cli => hubRemove(cli.hostContext(), { profile: 'lab' }));
-  assert.deepEqual(jsonOf(removed.raw), { outcomes: [{ key: 'cell lab', class: '', status: 'removed' }] });
-  assert.equal(existsSync(join(s.configDir, 'cli-lab.toml')), false);
+  await assert.rejects(rotate('k-bad'), { status: 409, message: 'the key answers for another AIHub user' });
+  assert.match(read(), /k-rotated/);
+  assert.deepEqual(await write({ kind: 'cell-remove', id: 'lab' }), { kind: 'cell-remove', id: 'lab' });
+  assert.doesNotMatch(read(), /k-rotated|lab.invalid/);
+  assert.match(read(), /k-new/);
 });
 
-test('no engine: a Cell\'s engine face and its AIHub both refuse DAEMON-410 with the page\'s sentence (U6); cell add and a config write still save', T, async t => {
+test('no engine: a Cell\'s engine face and its AIHub both refuse DAEMON-410 with the page\'s sentence (U6); adding a connection and writing settings still save', T, async t => {
   const s = station(t, { default: {} });
-  s.down('default Cell (cli.toml): workspace /gone: stat /gone: no such file or directory');
-  const sentence = '执行引擎未运行：default AIHub (cli.toml): workspace /gone: stat /gone: no such file or directory。修正配置后会自动恢复。';
+  s.down('default Cell (config.toml): workspace /gone: stat /gone: no such file or directory');
+  const sentence = '执行引擎未运行：default AIHub (config.toml): workspace /gone: stat /gone: no such file or directory。修正配置后会自动恢复。';
   assert.equal(s.pf.engineDown(), sentence);
   const at = { profile: 'default', cwd: s.root };
   for (const call of [s.pf.hub('watch', at, ctx => ctx.engine.request({ method: 'GET', path: '/jobs/wi_1/watch' })),
@@ -194,21 +193,19 @@ test('no engine: a Cell\'s engine face and its AIHub both refuse DAEMON-410 with
     const down = await refusal(call);
     assert.deepEqual([down.code, down.detail, down.declined], ['DAEMON-410', sentence, true]);
   }
-  // cell add keeps its meaning: no engine answers, so the Cell is saved and applied at the next start
-  const added = await s.pf.local('cell add', { cwd: s.root }, cli => hubAdd(cli.hostContext(), { profile: 'second', server: 'https://hub-2.example.test',
-    apiKey: 'k-new' }));
-  assert.equal(added.applied, null);
-  assert.ok(existsSync(join(s.configDir, 'cli-second.toml')));
-  // a configuration write (what Settings fixes a refused start with) stands, and applies at the next start
-  const written = await s.pf.local('config set', { cwd: s.root }, async cli =>
-    configWrite(cli, await configScope(cli, { host: true }), { set: true, key: 'step_tiers.default', value: '["pi:fixture/strong"]' }));
-  assert.deepEqual((wireDoc(configWriteDoc(written!)) as { outcomes: { status: string }[] }).outcomes.map(o => o.status), ['not-running']);
-  assert.match(readFileSync(join(s.configDir, 'cli.toml'), 'utf8'), /pi:fixture\/strong/);
+  const service = createSettingsService({ pf: s.pf, cwd: s.root, selectPi: () => undefined });
+  await assert.rejects(service.write({ kind: 'cell-add', id: 'second', server: 'https://hub-2.example.test', apiKey: 'k-new' }, () => {}),
+    { status: 409, message: /已写入/ });
+  const file = join(s.configDir, 'config.toml');
+  assert.match(readFileSync(file, 'utf8'), /k-new/);
+  await assert.rejects(service.write({ kind: 'tier', id: 'default', candidates: ['pi:fixture/strong'], expected: null }, () => {}),
+    { status: 409, message: /已写入/ });
+  assert.match(readFileSync(file, 'utf8'), /pi:fixture\/strong/);
   assert.deepEqual(s.seen, []);
   s.up();
   assert.equal(s.pf.engineDown(), undefined);
   // an embedding without an engine: every call refuses, nothing runs
-  const offline = await refusal(offlinePf().local('cell list', { cwd: s.root }, async () => assert.fail('ran')));
+  const offline = await refusal(offlinePf().local('GET /profiles', { cwd: s.root }, async () => assert.fail('ran')));
   assert.deepEqual([offline.code, offline.detail], ['DAEMON-410', 'the station engine is not running']);
 });
 
@@ -285,8 +282,8 @@ test('「复制详情」 names the in-process call, its AIHub and directory — 
   assert.ok(!detail!.includes('命令：') && !detail!.includes('退出码') && !detail!.includes('pf --'), detail);
   const shape = readFailure('AIHub default', '读取运行状态', 'ops status', { profile: 'default', cwd: '/srv/ws' }, 10_000, { queue: 1 }, '运行队列');
   assert.match(failureReport([shape], 'test: ', 'test').detail!, /原因：pf 的输出缺少运行队列\n内容：顶层字段 queue/);
-  const host = readFailure('主机', '读取', 'cell list', { cwd: '/srv' }, 10_000, new PfRefusal('cell list', { detail: pfTimedOut, declined: false, timedOut: true }), '');
-  assert.match(failureReport([host], 'test: ', 'test').detail!, /调用：进程内调用 cell list（目录 \/srv）\n时限：10 秒\n原因：pf 未在 10 秒内返回/);
+  const host = readFailure('主机', '读取', 'GET /profiles', { cwd: '/srv' }, 10_000, new PfRefusal('GET /profiles', { detail: pfTimedOut, declined: false, timedOut: true }), '');
+  assert.match(failureReport([host], 'test: ', 'test').detail!, /调用：进程内调用 GET \/profiles（目录 \/srv）\n时限：10 秒\n原因：pf 未在 10 秒内返回/);
 });
 
 test('jsonOf reads a server body; an empty or broken one is none', T, () => {

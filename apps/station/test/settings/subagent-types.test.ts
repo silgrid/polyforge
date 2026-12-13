@@ -1,3 +1,4 @@
+import { configFile } from '@polyforge/settings';
 // carries: packages/session/src/subagent-types.ts, packages/settings/src/subagent-model.ts, apps/station/src/settings/subagent-settings.ts, apps/station/src/station.ts, packages/session/src/adapters/claude-subagents.ts, packages/session/src/pi-extensions/subagents/agent-files.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -33,7 +34,7 @@ async function fixture(t: { after(fn: () => unknown): void }) {
   const station = settingsStation(cwd, join(root, 'config'));
   // The host default chain: a Pi and a Claude candidate.
   station.state({ limit: 2, tiers: { default: ['pi:fixture/swift:high', 'claude:opus:high'] } });
-  const service = createSubagentSettings({ state, cwd, pf: station.pf, dataRoot, catalog: async () => catalog, claudeCatalog: async () => claudeCatalog });
+  const service = createSubagentSettings({ state, file: configFile(station.pf.configPath), dataRoot, catalog: async () => catalog, claudeCatalog: async () => claudeCatalog });
   const file = (name: string) => readFile(join(dataRoot, 'agents', `${name}.md`), 'utf8');
   const published = async () => JSON.parse(await readFile(join(dataRoot, 'settings.json'), 'utf8'));
   const compiled = async () => JSON.parse(await readFile(join(dataRoot, 'claude-agents.json'), 'utf8'));
@@ -130,7 +131,7 @@ test('validation errors come back per field; invalid files on disk are listed wi
 
 test('without a data root (an outdated app or image) types cannot be written', async t => {
   const { state, root } = await fixture(t);
-  const service = createSubagentSettings({ state, cwd: root, catalog: async () => null });
+  const service = createSubagentSettings({ state, catalog: async () => null });
   assert.equal((await refusal(service.writeType({ action: 'save', type: reviewer }, noop))).status, 409);
   assert.deepEqual((await service.read(noop)).types.items, []);
 });

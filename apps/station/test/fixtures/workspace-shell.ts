@@ -1,6 +1,7 @@
-import { lstatSync, mkdirSync, writeFileSync } from 'node:fs';
+import { registeredFolders } from './workspaces.ts';
+import { lstatSync, mkdirSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import { SessionStore, type Adapter } from '@polyforge/session/service';
 import { contains, readConfig } from '../../../../packages/settings/index.ts';
 import { createStation } from '../../src/station.ts';
@@ -19,8 +20,7 @@ export async function serveWorkspaceShellFixture(root: string, workspace: string
   const registered = [...new Set(sessions.values())].filter(cwd => cwd !== config.workspace && contains(config.workspace, cwd) &&
     lstatSync(cwd).isDirectory());
   mkdirSync(config.state, { recursive: true });
-  writeFileSync(join(config.state, 'workspaces.json'), JSON.stringify({ version: 1, workspaces: registered.map(path =>
-    ({ path, name: basename(path), addedAt: '2026-12-01T00:00:00.000Z' })) }), { mode: 0o600 });
+  config.pfCalls = await registeredFolders(config.state, registered);
   const store = new SessionStore(config.state);
   const ids = new Map([...sessions].map(([label, cwd]) => [label, store.create('pi', cwd).id]));
   const station = createStation(config, { pi: adapter, claude: adapter });

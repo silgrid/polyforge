@@ -1,5 +1,4 @@
-// The station the settings tests run against (test/station-fake.ts): the default Cell's file (its AIHub, a [daemon]
-// concurrency limit and the Host's [step_tiers] catalog), the repository's built-in lanes as the station's workflows dir,
+// The settings tests use a real config file and the repository's built-in lanes,
 // and the station rows the settings writes and reads go through — the Cell registry with the runtime facts a station
 // reports (machine id, heartbeat, running and pending work), the Cell lifecycle (add, rotate-key, remove) and the reload
 // after a configuration write. A file in `dir` steers a row as the tests ask, the way the old fixture pf did:
@@ -13,10 +12,10 @@
 // - `holds-work`: the Host refuses a Cell removal (DAEMON-409);
 // - `drains`: a Cell moved to another address keeps draining on its old one (it holds a running job).
 // A Cell moved to https://other.example.test is refused as another Hub user's AIHub.
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { HostSet, withEnv } from '@polyforge/settings';
+import { configFile, workspacePlan } from '@polyforge/settings';
 import { fakeStation, ok, prepareServer, refuse } from '../station-fake.ts';
 import type { FakeStation } from '../station-fake.ts';
 
@@ -33,13 +32,12 @@ export type SettingsStation = FakeStation & {
 };
 
 function hostToml(state: SettingsState): string {
-  const daemon = [
-    ...(state.limit ? [`cell_max_concurrent_jobs = ${state.limit}`] : []),
+  const host = [
+    ...(state.tiers?.default ? [`default_models = ${JSON.stringify(state.tiers.default)}`] : []),
     ...(state.stepTimeout ? [`step_timeout = ${JSON.stringify(state.stepTimeout)}`] : []),
     ...(state.stallWindow ? [`stall_window = ${JSON.stringify(state.stallWindow)}`] : []),
   ];
-  const tiers = Object.entries(state.tiers ?? {}).map(([name, list]) => `${name} = ${JSON.stringify(list)}`);
-  return [daemon.length ? `[daemon]\n${daemon.join('\n')}` : '', tiers.length ? `[step_tiers]\n${tiers.join('\n')}` : ''].filter(Boolean).join('\n\n');
+  return `[host]\n${host.join('\n')}`;
 }
 
 /**
@@ -48,7 +46,7 @@ function hostToml(state: SettingsState): string {
  */
 export function settingsStation(dir: string, configHome: string, initial: SettingsState = { limit: 2, tiers: { default: ['pi:fixture/swift:high'] } }): SettingsStation {
   const knob = (name: string) => existsSync(join(dir, name));
-  const write = (state: SettingsState) => s.cell('default', { server: 'https://hub.example.test:443', apiKey: 'fixture-key', toml: hostToml(state),
+  const write = (state: SettingsState) => s.cell('default', { server: 'https://hub.example.test:443', apiKey: 'fixture-key', host: hostToml(state), maxJobs: state.limit,
     workspaces: state.workspaces });
   const removed = new Map<string, string>();
   const overrides = new Map<string, Record<string, unknown>>();
@@ -59,21 +57,23 @@ export function settingsStation(dir: string, configHome: string, initial: Settin
   const s = fakeStation({ root: dir, configHome, cells: {}, running: () => !knob('saved-only') });
   write(initial);
 
-  const cells = () => withEnv(s.env, () => HostSet.load(''));
+  const file = join(s.configDir, 'config.toml');
+  const config = configFile(file);
   s.route('GET', '/profiles', () => {
     if (knob('no-daemon') || knob('denied')) return refuse('DAEMON-503', 'fixture-daemon-diagnostic');
-    const set = cells();
-    const limit = set.host.daemon.hubMaxConcurrentJobs;
+    const set = config.runtime();
+    const limit = set.hub.default.max_jobs ?? 0;
     const rows: Record<string, unknown>[] = [{
-      profile: 'default', file: set.hostPath, state: 'serving', valid: true, server: set.host.server, workspaces: set.host.mapping.workspaces(),
+      profile: 'default', file, state: 'serving', valid: true, server: set.hub.default.server, workspaces: workspacePlan(set, 'default').workspaces(),
       running: 1, pending: 2, machine_id: 'fixture-id', heartbeat: 'ok', cell_max_concurrent_jobs: limit, max_concurrent: limit || 8,
       api_key: 'fixture-secret',
     }];
-    for (const cell of set.hubs) {
-      known.add(cell.profile);
-      const key = cell.cfg?.apiKey ?? '';
+    for (const [profile, hub] of Object.entries(set.hub)) {
+      if (profile === 'default') continue;
+      known.add(profile);
+      const key = hub.api_key ?? '';
       const invalid = key.startsWith('fixture-invalid');
-      rows.push({ profile: cell.profile, file: cell.path, server: cell.cfg?.server, valid: true, workspaces: [], machine_id: 'fixture-new-id',
+      rows.push({ profile, file, server: hub.server, valid: true, workspaces: [], machine_id: 'fixture-new-id',
         heartbeat: invalid ? `unauthorized: ${key}` : 'ok', state: invalid ? 'degraded' : 'serving',
         execution_disabled: 'no workspace configured', api_key: key });
     }
@@ -87,20 +87,20 @@ export function settingsStation(dir: string, configHome: string, initial: Settin
       if (at >= 0) rows[at] = { profile, ...row };
       else rows.push({ profile, ...row });
     }
-    return ok({ dir: knob('other-config') ? dir : set.dir, profiles: rows, index: [] });
+    return ok({ dir: knob('other-config') ? dir : s.configDir, profiles: rows, index: [] });
   }, 'host');
-  s.route('POST', '/profiles', req => {
+  s.route('POST', '/profiles', async req => {
     const profile = String(req.json()?.profile ?? '');
     if (knob('holds-work')) {
       return refuse('DAEMON-409', `Cell "${profile}" still holds work (job wi_1 (running)) — finish, wrap or cancel it first; nothing was removed`);
     }
-    const file = join(s.configDir, profile === 'default' ? 'cli.toml' : `cli-${profile}.toml`);
+    const current = config.read({ hub: profile });
     if (knob('write-failed')) {
-      rmSync(file, { force: true });
+      await config.update({ hub: profile }, null, current);
       return refuse('DAEMON-500', 'fixture: the Cell could not be applied');
     }
-    if (existsSync(file)) {
-      const server = cells().hubs.find(cell => cell.profile === profile)?.cfg?.server ?? '';
+    if (current.value) {
+      const server = current.value.server;
       const before = served.get(profile);
       served.set(profile, server);
       if (known.has(profile) && before !== undefined && before !== server) {
@@ -128,7 +128,7 @@ export function settingsStation(dir: string, configHome: string, initial: Settin
     if (knob('write-failed')) return refuse('DAEMON-500', 'fixture: the reload failed');
     if (knob('slow-reload')) await delay(6000);
     const status = knob('pending') ? 'not-running' : 'applied';
-    return ok({ outcomes: ['[step_tiers]', 'cell_max_concurrent_jobs', 'step_timeout', 'stall_window', 'max_concurrent_jobs', 'max_concurrent_bars', 'bar_load_threshold'].map(key => ({ key, class: 'live', status })) });
+    return ok({ outcomes: ['default_models', 'max_jobs', 'step_timeout', 'stall_window', 'host.max_jobs', 'max_tasks', 'heavy_slots', 'heavy_load_threshold'].map(key => ({ key, class: 'live', status })) });
   };
   s.route('POST', '/config/reload', reload, 'host');
   s.route('POST', '/config/reload', reload, 'cell');

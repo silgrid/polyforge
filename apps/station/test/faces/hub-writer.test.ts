@@ -18,9 +18,18 @@ test('a session memory create is stamped with the ROUTED Cell\'s writer, the res
   const root = await mkdtemp(join(tmpdir(), 'writer-'));
   const workspace = join(root, 'workspace');
   await mkdir(workspace);
-  const config = join(root, 'cli.toml');
-  await writeFile(config, `[workspace."${workspace}"]\nprojects = ["fixture"]\n`, { mode: 0o600 });
-  await writeFile(join(root, 'cli-alpha.toml'), `server = "${hub.url}"\napi_key = "alpha-key"\n[daemon]\nmachine_id = "m-alpha"\n`, { mode: 0o600 });
+  const config = join(root, 'config.toml');
+  await writeFile(config, `[hub.default]
+server = "http://127.0.0.1:9"
+[hub.alpha]
+server = "${hub.url}"
+api_key = "alpha-key"
+machine_id = "m-alpha"
+[workspace."${workspace}"]
+name = "fixture"
+[workspace."${workspace}".project.fixture]
+hub = "default"
+`, { mode: 0o600 });
   const launch = parseEngineArgs(['--config', config, '--data-dir', join(root, 'data'), '--socket', join(root, 'station.sock'),
     '--server', hub.url, '--api-key', 'default-key', '--machine-id', 'm-def', '--heartbeat-every', '0',
     '--workflows-dir', join(import.meta.dirname, '../../../../workflows'), '--pi-bin', join(root, 'pi'), '--claude-bin', join(root, 'claude')]);

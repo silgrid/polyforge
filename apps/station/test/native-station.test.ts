@@ -65,7 +65,7 @@ test('native station boots from a version tree and keeps host admissions paused 
   await writeFile(join(state, 'host/host-key'), fixtureKey + '\n', { mode: 0o600 });
   const ws = join(home, 'workspace');
   await mkdir(ws);
-  await writeFile(join(config, 'cli.toml'), `server = "http://127.0.0.1:9"\napi_key = "fixture"\nuser_id = "usr_owner"\n[workspace."${ws}"]\nprojects = ["fixture"]\n`, { mode: 0o600 });
+  await writeFile(join(config, 'config.toml'), `[hub.default]\nserver = "http://127.0.0.1:9"\napi_key = "fixture"\nuser_id = "usr_owner"\n[workspace."${ws}"]\nname = "fixture"\n[workspace."${ws}".project.fixture]\nhub = "default"\n`, { mode: 0o600 });
   const env = { HOME: home, PATH: `${join(current, 'bin')}:${process.env.PATH ?? '/usr/bin:/bin'}`, PF_STATION_STATE: state,
     PF_STATION_ORIGIN: 'https://fixture.example.ts.net', PF_STATION_PREVIEW_ORIGIN: 'https://fixture.example.ts.net:8443', PF_STATION_PORT: String(await ports()) };
   execFileSync(process.execPath, [join(repo, 'apps/station/bundle/build-station.mjs'), '--out', join(release, 'station'), '--version', version]);
@@ -97,7 +97,7 @@ test('native station boots from a version tree and keeps host admissions paused 
   };
   const claim = (resume = false) => call(socket, '/jobs/wi_fixture/claim', 'POST', JSON.stringify({ resume }));
   let end = await start();
-  const readiness = cli('ops', 'status');
+  const readiness = cli('watch', '--host');
   assert.equal(readiness.version, cli('version').version);
   assert.equal(readiness.shutting_down, false);
   assert.ok(Array.isArray(readiness.jobs) && Array.isArray(readiness.cells));

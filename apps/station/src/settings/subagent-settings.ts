@@ -1,8 +1,7 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { isCandidateHarness as isHarness, object as record, type Catalog, type Harness } from '@polyforge/contract';
-import type { Pf } from '@polyforge/contract/host';
+import type { ConfigFile } from '@polyforge/settings';
 import { errorText, PfError } from '@polyforge/kernel';
-import { readHostConfig } from '@polyforge/hub/host';
 import { CLAUDE_SUBAGENT_LIMIT, claudeSubagentsFile, isClaudeModelId, isClaudeSubagentLimit,
   SUBAGENT_LIMIT, isSubagentLimit, subagentSettingsFile, compileClaudeAgents, publishClaudeAgents, readTypes,
   typesNameDefault, typesSnapshot, writeType } from '@polyforge/session/service';
@@ -49,23 +48,14 @@ function piValues(row: Data | undefined): PiSubagentValues {
   return { enabled: field('enabled', true), limit: field('limit', SUBAGENT_LIMIT.default), model: field<PiModelChoice>('model', 'parent') };
 }
 
-async function readDefaultChain(pf: Pf | undefined, cwd: string): Promise<string[] | undefined> {
-  if (!pf) return;
-  const items = (await readHostConfig(pf, cwd).catch(() => undefined))?.items;
-  if (!Array.isArray(items)) return;
-  for (const item of items) {
-    const row = record(item);
-    if (row?.key === 'step_tiers.default' && Array.isArray(row.value)) return row.value.filter((value): value is string => typeof value === 'string');
-  }
-  return [];
+function readDefaultChain(file?: ConfigFile) {
+  if (!file) return;
+  try { return file.read('host').value.default_models ?? []; }
+  catch { return undefined; }
 }
 
-/**
- * `dataRoot`: the Pi extensions' data root (`~/.pi/agent/polyforge`); none: nothing is published and changes are refused. `pf`: the
- * station's pf, whose Host config holds the default chain; `catalog`: Pi's model catalog (named connections).
- */
-export function createSubagentSettings({ state, dataRoot, pf, cwd, catalog, claudeCatalog }: {
-  state: string; dataRoot?: string; pf?: Pf; cwd: string; catalog: () => Promise<Catalog | null>;
+export function createSubagentSettings({ state, dataRoot, file, catalog, claudeCatalog }: {
+  state: string; dataRoot?: string; file?: ConfigFile; catalog: () => Promise<Catalog | null>;
   /** Claude Code's model catalog, read only when its subagent model (or a type's) is the host default chain. */
   claudeCatalog?: () => Promise<Catalog | null>;
 }) {
@@ -75,7 +65,7 @@ export function createSubagentSettings({ state, dataRoot, pf, cwd, catalog, clau
   async function context(choice: PiModelChoice, claude?: Data, types?: TypesListing) {
     const piTypes = types ? typesNameDefault(types, 'pi') : false;
     const claudeTypes = types ? typesNameDefault(types, 'claude') : false;
-    const [chain, models, claudeModels] = await Promise.all([readDefaultChain(pf, cwd), choice === 'parent' && !piTypes ? null : catalog().catch(() => null),
+    const [chain, models, claudeModels] = await Promise.all([readDefaultChain(file), choice === 'parent' && !piTypes ? null : catalog().catch(() => null),
       (needsClaudeCatalog(claude) || claudeTypes) && claudeCatalog ? claudeCatalog().catch(() => null) : null]);
     return { chain, models, claudeModels };
   }

@@ -4,6 +4,7 @@ import { createBus } from '@polyforge/events';
 import { engineDownText, engineRetryMs, engineRetrySoonMs } from '@polyforge/execution';
 import { errorText } from '@polyforge/kernel';
 import { pfEnv } from '@polyforge/contract/host';
+import { defaultConfigPath } from '@polyforge/settings';
 import { createClaudeAdapter, createHarnesses, createPiAdapter } from '@polyforge/session/service';
 import { piVariables, type Config } from '@polyforge/settings/service';
 import { assembleCalls } from './assemble.ts';
@@ -29,12 +30,9 @@ export function production(config: Config, launch: EngineLaunch | undefined, opt
   let retry: NodeJS.Timeout | undefined;
   let starting: Promise<void> | undefined;
   let closing: Promise<void> | undefined;
-  const direct = assembleCalls({ engine: () => current?.router ?? null, down: () => down, env: pfEnv() });
-  config.pfCalls = { ...direct, async local(op, at, body, options) {
-    const result = await direct.local(op, at, body, options);
-    if (!current && ['config set', 'config unset', 'init'].includes(op)) schedule(engineRetrySoonMs);
-    return result;
-  } };
+  const configPath = launch?.config || defaultConfigPath({ ...opts.env, HOME: opts.home });
+  config.pfCalls = assembleCalls({ engine: () => current?.router ?? null, down: () => down, env: pfEnv(), configPath,
+    retry: () => schedule(engineRetrySoonMs) });
   config.engineDown = () => current ? undefined : engineDownText(down);
   if (launch) config.factoryWorkflows = resolve(opts.cwd, launch.workflowsDir || 'workflows');
   const pages = createStation(config, adapters, harnesses, createBus(), undefined, undefined, { launch, log: opts.log });
