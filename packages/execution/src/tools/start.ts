@@ -5,7 +5,9 @@ import { conciseRule, type Dispatch, type Start, type StepAccess } from '@polyfo
 import { modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
 import type { ProjectSettings as Project } from '@polyforge/settings';
 import type { workflow } from '@polyforge/workflow';
-import type { Run } from '../guard/index.ts';
+import type { Guard, Run } from '../guard/index.ts';
+import { CapsuleJSON } from '../gitops/layout.ts';
+import { EventTaskWIPNotApplied } from '../gitops/index.ts';
 import { frozenLane, type Repo, type Snapshot } from './snapshot.ts';
 import type { ToolInputs, ToolOptions, ToolPrincipal } from './index.ts';
 
@@ -55,18 +57,23 @@ function sessionAccess(access: LaneStep['access']): StepAccess | undefined {
   return { files, network, deny };
 }
 
-async function materialize(root: string, wi: string, claim: Claim, header: LaneHeader, signal?: AbortSignal) {
+type Checkout = Awaited<ReturnType<Guard['checkout']>>;
+async function materialize(root: string, wi: string, claim: Claim, header: LaneHeader, checkout: Checkout, signal?: AbortSignal) {
   const repos: Repo[] = [];
   const git = async (cwd: string, ...args: string[]) => {
     const result = await command(signal ?? null, null, cwd, ...args).run();
     if (result.err) throw new Error(result.stderr || result.err.message);
     return result.stdout.trim();
   };
-  for (const { source, name, branch = `pf/${wi}`, target, adopt, wip } of claim.repos) {
+  for (const repo of claim.repos) {
+    const { source, name } = repo;
+    const frozen = checkout?.run && frozenLane(checkout.run.lane).repos.find(r => r.name === name);
+    const { branch = `pf/${wi}`, target } = frozen ?? repo;
     if (!name || name.includes('/') || name === '..' || name === '.') throw new Error('Invalid repository name');
     const dir = join(root, 'repos', name);
     if (!existsSync(join(dir, '.git'))) await git(root, 'clone', '--no-hardlinks', '--', source, dir);
-    const base = await git(dir, 'rev-parse', `refs/remotes/origin/${target}`);
+    const base = frozen?.base ?? await git(dir, 'rev-parse', `refs/remotes/origin/${target}`);
+    const { adopt, wip } = checkout?.run ? await checkout.restore(dir, name) : repo;
     if (!await git(dir, 'branch', '--list', branch)) {
       const remote = `refs/remotes/origin/${branch}`;
       const revision = adopt || (await git(dir, 'branch', '-r', '--list', `origin/${branch}`) ? remote : base);
@@ -74,8 +81,9 @@ async function materialize(root: string, wi: string, claim: Claim, header: LaneH
     } else await git(dir, 'switch', branch);
     if (wip) {
       const parent = await git(dir, 'rev-parse', `${wip}^`);
-      if (parent !== await git(dir, 'rev-parse', 'HEAD')) throw new Error(`WIP parent differs in ${name}`);
-      await git(dir, 'restore', '--source', wip, '--worktree', '--', '.');
+      if (parent === await git(dir, 'rev-parse', 'HEAD')) await git(dir, 'restore', '--source', wip, '--worktree', '--', '.');
+      else if (checkout?.run) checkout.warn(EventTaskWIPNotApplied, { repo: name, parent });
+      else throw new Error(`WIP parent differs in ${name}`);
     }
     repos.push({ name, dir, branch, target, base });
   }
@@ -101,18 +109,33 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
       mkdirSync(join(dir, 'artifacts'), { recursive: true });
       const file = join(dir, 'claim.json');
       let frozen: { lane: Snapshot; settings: ProjectSettings };
-      if (existsSync(file)) frozen = JSON.parse(readFileSync(file, 'utf8'));
-      else {
+      if (existsSync(file)) {
+        frozen = JSON.parse(readFileSync(file, 'utf8'));
+        await options.pin(wi, frozen.lane.lane_pin);
+      } else {
         const claim = await options.claim(wi, signal);
         const { header, pin } = await options.snapshot(claim.lane, join(dir, 'lane'), claim.pin);
         if (claim.content !== undefined) writeFileSync(join(dir, 'work-item.md'), claim.content);
-        const scene = await materialize(dir, wi, claim, header, signal);
-        const context = await options.stepServices?.prepare?.(wi, scene.childrenBranch);
-        frozen = { lane: { project: claim.project, header, lane_pin: pin, ...scene, ...context }, settings: claim.settings };
-        writeFileSync(file + '.tmp', JSON.stringify(frozen), { flush: true });
-        renameSync(file + '.tmp', file);
+        const checkout = await guard.checkout(wi, signal);
+        try {
+          const previous = checkout?.run && frozenLane(checkout.run.lane);
+          if (previous) {
+            await options.pin(wi, previous.lane_pin);
+            for (const { name } of previous.repos) {
+              if (!claim.repos.some(r => r.name === name)) throw new Error(`Missing claimed repository: ${name}`);
+            }
+          }
+          const scene = await materialize(dir, wi, claim, header, checkout, signal);
+          const context = previous ?? await options.stepServices?.prepare?.(wi, scene.childrenBranch);
+          frozen = { lane: { project: claim.project, header, lane_pin: pin, ...context, ...scene }, settings: checkout?.run?.settings ?? claim.settings };
+          await checkout?.install();
+          if (!previous) writeFileSync(join(dir, CapsuleJSON), JSON.stringify({ work_item_id: wi, project: claim.project,
+            bundle_name: claim.lane, created_at: new Date().toISOString(), repos: Object.fromEntries(scene.repos.map(r => [r.name, r.base])) }));
+          writeFileSync(file + '.tmp', JSON.stringify(frozen), { flush: true });
+          renameSync(file + '.tmp', file);
+          if (!previous) await options.pin(wi, pin);
+        } finally { await checkout?.cleanup(); }
       }
-      await options.pin(wi, frozen.lane.lane_pin);
       return await guard.open(wi, frozen.lane, frozen.settings) as Run & { lane: Snapshot };
     } catch (err) { release(wi); throw err; }
   }
