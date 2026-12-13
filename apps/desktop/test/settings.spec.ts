@@ -1734,7 +1734,7 @@ test('rotates a valid Cell\'s token in place, keeps a refused token for a retry,
   await page.route(`${origin}/api/settings`, async route => {
     const response = await route.fetch();
     const snapshot = await response.json();
-    await route.fulfill({ response, json: { ...snapshot, cells: [
+    await route.fulfill({ response, json: { ...snapshot, stepTimeout: undefined, stallWindow: undefined, cells: [
       { id: 'default', name: 'default', state: 'serving', server: 'https://hub.example.test/' }, { id: 'broken', name: 'broken', state: 'invalid' },
     ] } });
   });
@@ -1903,7 +1903,8 @@ test('removes a Cell only after confirmation and shows pf\'s refusal', async ({ 
   await confirm.getByRole('button', { name: '移除', exact: true }).click();
   await expect(confirm.getByRole('alert').locator('p')).toHaveText('无法移除 AIHub，未做更改。');
   await expect(confirm.getByRole('alert').locator('details')).toContainText('Cell "team-dev" still holds work (job wi_1 (running)) — finish, wrap or cancel it first; nothing was removed');
-  expect(configFile(file).read({ hub: 'team-dev' })).toEqual(before);
+  expect(configFile(file).read({ hub: 'team-dev' }).value).toEqual(before.value);
+  expect(hostFile().includes('fixture-team-key')).toBe(true);
 
   rmSync(join(dir, 'holds-work'));
   await confirm.getByRole('button', { name: '移除', exact: true }).click();

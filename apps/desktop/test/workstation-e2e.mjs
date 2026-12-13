@@ -316,7 +316,7 @@ async function startHubs() {
 }
 
 async function writeCells(file, hubs) {
-  await file.update('host', { default_models: ['pi:test-model'] }, file.read('host'));
+  await file.update('host', { default_models: ['pi:fixture/pi-standard'] }, file.read('host'));
   for (const [hub, key] of [['default', 'default'], ['memory-e2e', 'memory'], ['messages-e2e', 'messages']]) {
     await file.update({ hub }, { server: hubs.urls[hub], api_key: `fixture-key-${key}`, user_id: owner }, file.read({ hub }));
   }

@@ -350,9 +350,11 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
   const { current: load, loading, refresh, wrote } = useScopedRead(scope, active, readSettings, settingsFailure);
   const current = load && { snapshot: load.data, error: load.failure?.message, status: load.failure?.status };
   const error = loading ? undefined : current?.error;
-  const update = (project: (snapshot: SettingsSnapshot) => SettingsSnapshot) => {
-    wrote(project);
-    if (current?.snapshot?.config) refresh();
+  // Refresh the section versions before resolving the save, without disabling the control that takes focus back.
+  const update = async (project: (snapshot: SettingsSnapshot) => SettingsSnapshot) => {
+    const fresh = current?.snapshot?.config && await readSettings(new AbortController().signal).catch(() => undefined);
+    wrote(snapshot => ({ ...project(snapshot), config: fresh?.config }));
+    if (current?.snapshot?.config && !fresh) refresh();
   };
   const editSection = active && !loading && !error && current?.snapshot?.config ? async (input: SectionChange) => {
     try {
@@ -372,20 +374,20 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
     }
     // The host default chain is the one row listed (polyforge#316); emptied, it reads 未配置 again.
     const candidates = [...input.candidates];
-    update(snapshot => ({ ...snapshot,
+    await update(snapshot => ({ ...snapshot,
       tiers: (snapshot.tiers ?? []).map(item => item.id === input.id ? { ...item, candidates } : item) }));
   } : undefined;
   const onSetHostCapacity: SettingsViewProps['onSetHostCapacity'] = current?.snapshot?.canWriteCapacity ? async input => {
     const result = await request('/api/settings/config', undefined, 'POST', { kind: 'host-capacity', ...input });
     const capacity = result.kind === 'host-capacity' ? readCapacity(result.capacity) : undefined;
     if (!capacity || capacity.rows.find(row => row.key === input.key)?.value !== input.value) throw new Error('无法确认运行容量的写入结果。');
-    update(snapshot => ({ ...snapshot, capacity }));
+    await update(snapshot => ({ ...snapshot, capacity }));
   } : undefined;
   const onSetCellLimit: SettingsViewProps['onSetCellLimit'] = current?.snapshot?.canWriteCells ? async input => {
     const result = await request('/api/settings/config', undefined, 'POST', { kind: 'cell-limit', ...input });
     const cell = result.cell as SettingsCell | undefined;
     if (result.kind !== 'cell-limit' || cell?.id !== input.id || cell.limit !== input.limit) throw new Error('无法确认 AIHub 写入结果。');
-    update(snapshot => ({ ...snapshot, cells: snapshot.cells?.map(row => row.id === cell.id ? { ...row, ...cell } : row) }));
+    await update(snapshot => ({ ...snapshot, cells: snapshot.cells?.map(row => row.id === cell.id ? { ...row, ...cell } : row) }));
   } : undefined;
   const onSetHostTimeout: SettingsViewProps['onSetHostTimeout'] = current?.snapshot?.canWriteCapacity ? async input => {
     const result = await request('/api/settings/config', undefined, 'POST', { kind: 'host-timeout', ...input });
@@ -395,11 +397,11 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
         (value !== null && typeof value !== 'string') || (value === null) !== (input.value === null)) {
       throw new Error('无法确认主机超时设置写入结果。');
     }
-    update(snapshot => ({ ...snapshot, [field]: value }));
+    await update(snapshot => ({ ...snapshot, [field]: value }));
   } : undefined;
   const onAddCell: SettingsViewProps['onAddCell'] = active && !loading && !error && current?.snapshot?.canAddCells === true ? async input => {
     const cell = await addCell(input);
-    update(snapshot => ({ ...snapshot, cells: [...(snapshot.cells ?? []).filter(row => row.id !== cell.id), cell] }));
+    await update(snapshot => ({ ...snapshot, cells: [...(snapshot.cells ?? []).filter(row => row.id !== cell.id), cell] }));
   } : undefined;
   const onRotateCellKey: SettingsViewProps['onRotateCellKey'] = active && !loading && !error && current?.snapshot ? async input => {
     const result = await rotateCellKey(input);
