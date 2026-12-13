@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -29,7 +30,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -579,39 +579,15 @@ func (u *v1Install) restartAihub() {
 	}
 }
 
-// hermeticConfigPath writes an EMPTY scratch cli.toml and returns its
-// path: the harness hands it to every pf CLI invocation via --config so
-// no operator config file (~/.config/polyforge/cli.toml — this machine
-// is a live polyforge install) leaks into a run. The config surface is
-// contract under test, never ambient host state. HOME and the global git
-// config are the package TestMain's scratch ones (internal/testenv): no
-// operator git setting reaches a run — pushes go to the local aihub or
-// file:// remotes and gh is always a stub.
+// Explicitly empty config keeps independent CLI probes off the station's file.
 func hermeticConfigPath(t *testing.T) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "hermetic-cli.toml")
-	if err := os.WriteFile(path, []byte("# hermetic harness config: deliberately empty\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
+	return fixtureConfig(t, "", nil, nil, nil)
 }
 
-// mappingConfigPath writes the daemon's cli.toml (#113): one
-// [workspace."<path>"] section mapping workspace → projects. This file
-// is the daemon's ONLY workspace source; the connection settings ride
-// their flags. ws/paths are used literally (post-~expansion shape).
 func mappingConfigPath(t *testing.T, ws string, projects []string) string {
 	t.Helper()
-	quoted := make([]string, 0, len(projects))
-	for _, p := range projects {
-		quoted = append(quoted, strconv.Quote(p))
-	}
-	body := "# harness mapping config\n\n[workspace.\"" + ws + "\"]\nprojects = [" + strings.Join(quoted, ", ") + "]\n"
-	path := filepath.Join(t.TempDir(), "mapping-cli.toml")
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
+	return w113ConfigFile(t, "", "http://127.0.0.1:1", "", "", []w113WS{{key: ws, projects: projects}})
 }
 
 // pf runs the REAL pf CLI against this install (env overrides carry the
@@ -882,15 +858,15 @@ type v1Daemon struct {
 	apiKey     string // optional dedicated aihub key (optAPIKey); "" = bootstrap admin key
 	extraEnv   []string
 	extraArgs  []string // extra `pf daemon` flags appended to the argv
-	daemonKeys []string // `key = value` lines of the config's [daemon] table (optDaemonKeys)
-	hostChain  []string // the config's [step_tiers] default row, the host default chain (optHostChain)
+	config     string
+	hostConfig map[string]any
+	hostChain  []string
 	// up: the engine answered a status read since this launch (waitUp);
 	// every state read goes through the pf CLI (engine_host_test.go).
 	up             bool
 	waitedExit     chan error
-	serverURL      string // --server override (optServerURL)
-	pulls          bool   // `pf ops pull` every second while it runs (optAuto)
-	pullStop       chan struct{}
+	serverURL      string
+	autoStart      bool
 	entry          engineHost // the station this daemon runs instead of the run's underTest (optEntry)
 	sessionFixture bool
 }
@@ -914,15 +890,16 @@ func optAPIKey(key string) daemonOpt {
 	return func(d *v1Daemon) { d.apiKey = key }
 }
 
-// optDaemonKeys writes `key = value` lines into the daemon config's
-// [daemon] table (e.g. `command_path = "..."`).
-func optDaemonKeys(lines ...string) daemonOpt {
-	return func(d *v1Daemon) { d.daemonKeys = append(d.daemonKeys, lines...) }
+func optHostConfig(fields map[string]any) daemonOpt {
+	return func(d *v1Daemon) {
+		if d.hostConfig == nil {
+			d.hostConfig = map[string]any{}
+		}
+		maps.Copy(d.hostConfig, fields)
+	}
 }
 
-// optHostChain writes the host default chain (the config's [step_tiers]
-// default row): the shipped lanes name no models (polyforge#316), so a
-// scenario that needs its dispatches to carry candidates names them here.
+// Shipped lanes name no models; pin candidates only where dispatch needs them.
 func optHostChain(candidates ...string) daemonOpt {
 	if len(candidates) == 0 {
 		candidates = fixtureHostChain
@@ -964,47 +941,8 @@ func optSupervision(b supBounds) daemonOpt {
 	}
 }
 
-// optAuto has the daemon pulled as the butler pulls it: `pf ops pull`
-// every second while it runs (the station pulls nothing by itself).
 func optAuto() daemonOpt {
-	return func(d *v1Daemon) { d.pulls = true }
-}
-
-// startPulls runs the butler's pull loop against this launch until stop
-// or crash. A failed pull is the next second's to retry, as the butler's.
-func (d *v1Daemon) startPulls() {
-	d.t.Helper()
-	cmd := exec.Command(d.inst.pfPath, "--config", hermeticConfigPath(d.t), "ops", "pull")
-	cmd.Env = append(os.Environ(), "PF_SERVER="+d.inst.url, "PF_API_KEY="+d.inst.adminKey, "PF_USER_ID=usr_root")
-	cmd.Env = append(cmd.Env, underTest.cliEnv(d.sock)...)
-	v1BusinessCmd(d.t, cmd)
-	path, args, env := cmd.Path, cmd.Args, cmd.Env
-	stop := make(chan struct{})
-	d.pullStop = stop
-	go func() {
-		tick := time.NewTicker(time.Second)
-		defer tick.Stop()
-		for {
-			select {
-			case <-stop:
-				return
-			case <-tick.C:
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			c := exec.CommandContext(ctx, path)
-			c.Args, c.Env = args, env
-			_ = c.Run()
-			cancel()
-		}
-	}()
-}
-
-// stopPulls ends the pull loop, if one runs.
-func (d *v1Daemon) stopPulls() {
-	if d.pullStop != nil {
-		close(d.pullStop)
-		d.pullStop = nil
-	}
+	return func(d *v1Daemon) { d.autoStart = true }
 }
 
 // optEntry runs this daemon on the given station instead of the run's
@@ -1022,7 +960,7 @@ func (d *v1Daemon) host() engineHost {
 	return underTest
 }
 
-// optServerURL points the daemon's aihub API face (--server) at url
+// optServerURL points the daemon's AIHub API at url
 // instead of the install itself — the s17 hold-proxy front. In that
 // case git pushes are pinned DIRECT to the install via --git-remote-base
 // so the proxy only ever sees the API client's traffic. Without the opt
@@ -1031,33 +969,33 @@ func optServerURL(url string) daemonOpt {
 	return func(d *v1Daemon) { d.serverURL = url }
 }
 
-// configPath writes the daemon's cli.toml: the workspace mapping
-// (mappingConfigPath) and the [daemon] keys of optDaemonKeys.
+// CLI edits and restarts must refer to the same file, not re-seed its defaults.
 func (d *v1Daemon) configPath() string {
-	path := mappingConfigPath(d.t, d.workspace, []string{v1Project})
-	if len(d.daemonKeys) == 0 && len(d.hostChain) == 0 {
-		return path
+	d.t.Helper()
+	if d.config != "" {
+		return d.config
 	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
-		d.t.Fatal(err)
+	host := map[string]any{"socket": d.sock}
+	maps.Copy(host, d.hostConfig)
+	if len(d.hostChain) != 0 {
+		host["default_models"] = d.hostChain
 	}
-	defer f.Close()
-	var b strings.Builder
-	if len(d.daemonKeys) > 0 {
-		b.WriteString("\n[daemon]\n" + strings.Join(d.daemonKeys, "\n") + "\n")
+	server, key := d.inst.url, d.inst.adminKey
+	if d.serverURL != "" {
+		server = d.serverURL
 	}
-	if len(d.hostChain) > 0 {
-		quoted := make([]string, len(d.hostChain))
-		for i, c := range d.hostChain {
-			quoted[i] = strconv.Quote(c)
-		}
-		b.WriteString("\n[step_tiers]\ndefault = [" + strings.Join(quoted, ", ") + "]\n")
+	if d.apiKey != "" {
+		key = d.apiKey
 	}
-	if _, err := f.WriteString(b.String()); err != nil {
-		d.t.Fatal(err)
+	hub := fixtureHub(server, key)
+	hub["machine_id"] = d.machineID
+	project := map[string]any{"hub": "default"}
+	if d.autoStart {
+		project["butler"] = map[string]any{"auto_start": true}
 	}
-	return path
+	d.config = fixtureConfig(d.t, "", host, map[string]map[string]any{"default": hub},
+		map[string]map[string]any{d.workspace: {"project": map[string]any{v1Project: project}}})
+	return d.config
 }
 
 // shortTmp makes a short temp path (unix socket paths are bound to 107
@@ -1115,40 +1053,19 @@ func (d *v1Daemon) launch() {
 	if err != nil {
 		d.t.Fatal(err)
 	}
-	// --server: the install itself, or the test's hold-proxy front
-	// (optServerURL) — in the latter case git pushes are pinned direct
-	// to the install so only the API client is proxied.
-	serverURL := d.inst.url
-	gitRemoteBase := ""
-	if d.serverURL != "" {
-		serverURL = d.serverURL
-		gitRemoteBase = d.inst.url + "/git"
-	}
-	// optAPIKey: a dedicated aihub key (e.g. a machine user's key the
-	// scenario revokes mid-run) instead of the bootstrap admin key.
-	apiKey := d.apiKey
-	if apiKey == "" {
-		apiKey = d.inst.adminKey
-	}
-	// The retired executor prompt knob is gone (polyforge#106); the daemon
-	// argv carries no prompt flag and no prompt file selection.
 	args := []string{
 		"--socket", d.sock,
-		"--server", serverURL,
-		"--api-key", apiKey,
 		"--machine-id", d.machineID,
 		"--data-dir", d.dataDir,
 		"--workflows-dir", d.inst.workflowsPath(),
 		"--pi-bin", d.inst.fakepiPath,
 		// never the host's real claude (a test opts in with its own --claude-bin)
 		"--claude-bin", "/nonexistent/claude-test-guard",
-		// polyforge#113: the [workspace] mapping config is the ONLY
-		// workspace source (and it doubles as the config isolation file —
-		// the daemon never reads an operator config file).
 		"--config", d.configPath(),
 	}
-	if gitRemoteBase != "" {
-		args = append(args, "--git-remote-base", gitRemoteBase)
+	// A held API request must not block Git traffic to the install.
+	if d.serverURL != "" {
+		args = append(args, "--git-remote-base", d.inst.url+"/git")
 	}
 	args = append(args, d.extraArgs...)
 	cmd := d.host().command(d.inst.pfPath, args)
@@ -1195,7 +1112,7 @@ func (d *v1Daemon) launch() {
 // dial is not readiness: listenUDS binds the socket before startup
 // recovery runs (daemon.Run), so a test that returned on the dial and then
 // seeded the data dir could race Recover. One answered status read (`pf
-// --json ops status`, GET /status underneath) means the face is serving,
+// --json watch --host`, GET /status underneath) means the face is serving,
 // which happens only after recovery finished.
 func (d *v1Daemon) waitUp() {
 	d.t.Helper()
@@ -1208,14 +1125,11 @@ func (d *v1Daemon) waitUp() {
 		d.t.Fatalf("daemon UDS never answered on %s (log tail: %s)", d.sock, d.logTail())
 	}
 	d.up = true
-	if d.pulls && d.pullStop == nil {
-		d.startPulls()
-	}
 }
 
 // awaitAnsweredFace is the one readiness probe every daemon harness
 // shares (see waitUp for why a bare dial is not readiness): it polls one
-// status read through the pf CLI (`pf --json ops status` addressed at
+// status read through the pf CLI (`pf --json watch --host` addressed at
 // sock) every 25ms until one is answered, the process exit signal fires
 // (exited, with its Wait error) or deadline passes (neither). A probe's
 // own bound (a few seconds) bounds ONE read, never readiness — deadline
@@ -1253,7 +1167,6 @@ func (d *v1Daemon) logTail() string {
 // when the process is mid-run), group SIGKILL fallback, then a group kill
 // for any straggler left in the daemon's process group. Idempotent.
 func (d *v1Daemon) stop() {
-	d.stopPulls()
 	if d.cmd == nil || d.cmd.Process == nil {
 		return
 	}
@@ -1272,7 +1185,6 @@ func (d *v1Daemon) stop() {
 // scenarios need the agents to survive.
 func (d *v1Daemon) crash() {
 	d.t.Helper()
-	d.stopPulls()
 	if d.cmd == nil || d.cmd.Process == nil {
 		d.t.Fatal("crash: daemon not running")
 	}
@@ -1366,7 +1278,7 @@ func (d *v1Daemon) pf(t *testing.T, args ...string) string {
 	return d.inst.pfExit(t, -1, d.sock, args...)
 }
 
-// status reads the engine's status document (`pf --json ops status`).
+// The status probe must use the published CLI surface.
 func (d *v1Daemon) status(t *testing.T) pfstatus.StatusResponse {
 	t.Helper()
 	if !d.up {
@@ -1424,7 +1336,7 @@ func wiPathName(t *testing.T, inst *v1Install, wi string) string {
 }
 
 // wiSlug answers wi's "<project>#<seq>" slug — the name the human faces
-// (ops status, watch, wake-up lines) show (polyforge#144).
+// (host status, watch, wake-up lines) show.
 func wiSlug(t *testing.T, inst *v1Install, wi string) string {
 	t.Helper()
 	item, err := inst.client.GetWorkItem(wi)
@@ -2032,14 +1944,13 @@ func restartSameDaemon(t *testing.T, d *v1Daemon, logName string) *v1Daemon {
 	t.Helper()
 	d2 := &v1Daemon{
 		t: t, inst: d.inst, sock: d.sock, dataDir: d.dataDir, workspace: d.workspace,
-		machineID: d.machineID, extraArgs: d.extraArgs, pulls: d.pulls,
+		machineID: d.machineID, extraArgs: d.extraArgs, config: d.config, serverURL: d.serverURL,
 		logPath: filepath.Join(t.TempDir(), logName),
 	}
 	if d.sessionFixture {
 		d2.sessionFixture = true
 		d2.entry = d.entry
 		d2.extraEnv = sessionEnvironment(d2)
-		d2.daemonKeys, d2.hostChain = d.daemonKeys, d.hostChain
 	}
 	t.Cleanup(func() { d2.stop() })
 	d2.start()
@@ -2078,19 +1989,23 @@ func v1BusinessEnv(t *testing.T, env []string) []string {
 
 // v1BusinessCmd applies v1BusinessEnv to a prepared pf command; with no
 // PF_DAEMON_SOCKET in its env, the daemon the front relays to is the one
-// its --config file names (daemon_socket), when it names one.
+// its --config file names (host.socket), when it names one.
 func v1BusinessCmd(t *testing.T, cmd *exec.Cmd) {
 	t.Helper()
 	if cmd.Env == nil {
 		cmd.Env = os.Environ()
 	}
 	fileSock := ""
-	for i, a := range cmd.Args {
-		if a == "--config" && i+1 < len(cmd.Args) {
-			if raw, err := os.ReadFile(cmd.Args[i+1]); err == nil {
-				if m := regexp.MustCompile(`(?m)^\s*daemon_socket\s*=\s*"([^"]+)"`).FindSubmatch(raw); m != nil {
-					fileSock = string(m[1])
+	if i := slices.Index(cmd.Args, "--config"); i >= 0 && i+1 < len(cmd.Args) {
+		path := cmd.Args[i+1]
+		if info, err := os.Stat(path); err == nil && info.Size() > 0 {
+			// Invalid files are for the CLI itself to diagnose.
+			if raw, err := fixtureCall(t, path, map[string]any{"section": "host"}); err == nil {
+				var host struct{ Value struct{ Socket string } }
+				if err := json.Unmarshal(raw, &host); err != nil {
+					t.Fatal(err)
 				}
+				fileSock = host.Value.Socket
 			}
 		}
 	}

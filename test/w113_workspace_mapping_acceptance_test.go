@@ -22,7 +22,7 @@ package test
 //
 // Daemon argv discipline: every `pf daemon` this suite launches is
 // driven through the surviving flag surface only (--socket,
-// --api-key, --machine-id, --data-dir, --workflows-dir, --pi-bin,
+// --machine-id, --data-dir, --workflows-dir, --pi-bin,
 // --config) — never through the mapping-retired workspace/project
 // flags. The only `--project` bytes in this file are LIVE CLI surface
 // (queue / file create / remember / recall), which the
@@ -67,54 +67,43 @@ func w113EnvProjectTok() string { return w113Tok("PF_", "PROJECT") }
 func w113EnvWorkspaceTok() string { return w113Tok("POLYFORGE_", "WORKSPACE") }
 
 // ---------------------------------------------------------------------------
-// Config fixtures: the cli.toml shapes the spec pins.
+// Workspace fixtures.
 // ---------------------------------------------------------------------------
 
-// w113WS is one `[workspace."<key>"]` section of a cli.toml fixture.
+// Each project here belongs to the default hub.
 type w113WS struct {
 	key      string // section key exactly as written (~/… or absolute)
 	projects []string
 }
 
-// w113ConfigFile writes a cli.toml fixture: the flat connection keys
-// plus one section per workspace, and returns the path. Empty
-// server/apiKey/socket values skip their lines (dummies are fine —
-// the fixture is about the mapping, not the connection).
 func w113ConfigFile(t *testing.T, path, server, apiKey, socket string, ws []w113WS) string {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
+	if server == "" {
+		server = "http://127.0.0.1:1"
 	}
-	var b strings.Builder
-	if server != "" {
-		fmt.Fprintf(&b, "server = %q\n", server)
-	}
-	if apiKey != "" {
-		fmt.Fprintf(&b, "api_key = %q\n", apiKey)
-	}
+	var host map[string]any
 	if socket != "" {
-		fmt.Fprintf(&b, "daemon_socket = %q\n", socket)
+		host = map[string]any{"socket": socket}
 	}
-	b.WriteString("user_id = \"usr_root\"\n")
+	workspaces := map[string]map[string]any{}
 	for _, w := range ws {
-		fmt.Fprintf(&b, "\n[workspace.%q]\n", w.key)
-		// w113ProjectList renders the COMPLETE array (["a", "b"]) —
-		// the writer adds no brackets of its own.
-		fmt.Fprintf(&b, "projects = %s\n", w113ProjectList(w.projects))
+		workspaces[w.key] = fixtureWorkspace("default", w.projects...)
 	}
-	if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
+	return fixtureConfig(t, path, host, map[string]map[string]any{"default": fixtureHub(server, apiKey)}, workspaces)
 }
 
-// w113ProjectList renders the projects array body: ["a", "b"].
-func w113ProjectList(projects []string) string {
-	parts := make([]string, len(projects))
-	for i, p := range projects {
-		parts[i] = strconv.Quote(p)
+// Keep invalid path and duplicate table declarations intact for both real readers.
+func w113InvalidMapping(t *testing.T, workspaces ...w113WS) string {
+	t.Helper()
+	var b strings.Builder
+	b.WriteString("[hub.default]\nserver = \"http://127.0.0.1:1\"\napi_key = \"w113key\"\nuser_id = \"usr_root\"\n")
+	for i, ws := range workspaces {
+		fmt.Fprintf(&b, "[workspace.%q]\nname = \"fixture-%d\"\n", ws.key, i)
+		for _, project := range ws.projects {
+			fmt.Fprintf(&b, "[workspace.%q.project.%q]\nhub = \"default\"\n", ws.key, project)
+		}
 	}
-	return "[" + strings.Join(parts, ", ") + "]"
+	return fixtureRawConfig(t, "", b.String())
 }
 
 // ---------------------------------------------------------------------------
@@ -224,7 +213,7 @@ func w113PfWant(t *testing.T, inst *v1Install, wantExit int, e w113Env, args ...
 // ---------------------------------------------------------------------------
 
 // w113Daemon is one `pf daemon` process driven only through surviving
-// flags: --socket, --api-key, --machine-id, --data-dir,
+// flags: --socket, --machine-id, --data-dir,
 // --workflows-dir, --pi-bin and (optionally) --config. The aihub
 // server comes from the config file the spec makes the shared source.
 type w113Daemon struct {
@@ -237,7 +226,6 @@ type w113Daemon struct {
 	cwd       string
 	workspace string
 	machineID string
-	apiKey    string
 	config    string // --config value; "" = the standard XDG location
 	home      string
 	xdg       string
@@ -274,12 +262,10 @@ func w113NewDaemon(t *testing.T, inst *v1Install, opts ...w113DOpt) *w113Daemon 
 		sock:      filepath.Join(shortTmp(t, "w113sock"), "d.sock"),
 		dataDir:   t.TempDir(),
 		machineID: "m-w113",
-		apiKey:    "w113key",
 		home:      t.TempDir(),
 		logPath:   filepath.Join(t.TempDir(), "w113daemon.log"),
 	}
 	if inst != nil {
-		d.apiKey = inst.adminKey
 		d.planDir = inst.planDir
 	}
 	for _, o := range opts {
@@ -349,7 +335,6 @@ func (d *w113Daemon) boot(bound time.Duration) (served bool, output string, code
 	d.logFile = logf
 	args := []string{
 		"--socket", d.sock,
-		"--api-key", d.apiKey,
 		"--machine-id", d.machineID,
 		"--data-dir", d.dataDir,
 		"--workflows-dir", strippedWorkflowsDir(d.t, filepath.Join(d.root, "workflows")),
@@ -482,6 +467,7 @@ func w113SessionDaemon(t *testing.T, inst *v1Install, opts ...w113DOpt) *w113Dae
 	d := w113NewDaemon(t, inst, opts...)
 	// Headless sessions authorize cwd descendants. All mapped workspaces are under this test's temp root.
 	d.cwd = filepath.Dir(t.TempDir())
+	d.workspace = d.cwd
 	d.extraEnv = append(d.extraEnv, "PF_STATION_PI="+inst.fakepiPath,
 		"PF_STATION_STATE="+filepath.Join(d.dataDir, "station"), "PF_STATION_WORKSPACE="+d.cwd)
 	return d
@@ -702,7 +688,7 @@ func TestMappingTildeExpansionAndRouting(t *testing.T) {
 		t.Fatal(err)
 	}
 	absWS := t.TempDir()
-	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
+	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
 		inst.url, inst.adminKey, "",
 		[]w113WS{
 			{key: "~/w113home", projects: []string{"e2e"}},
@@ -744,12 +730,9 @@ func TestMappingInvalidKeysRejected(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
-				"http://127.0.0.1:1", "w113key", "",
-				[]w113WS{
-					{key: goodWS, projects: []string{"e2e"}},
-					{key: c.key, projects: []string{"acme-ops"}},
-				})
+			cfg := w113InvalidMapping(t,
+				w113WS{key: goodWS, projects: []string{"e2e"}},
+				w113WS{key: c.key, projects: []string{"acme-ops"}})
 			// CLI reader.
 			out, code := w113Pf(t, inst, w113Env{config: cfg, noConn: true}, "queue")
 			if code != 1 {
@@ -782,19 +765,17 @@ func TestMappingInvalidKeysRejected(t *testing.T) {
 // S03 — Old-shape config (flat project key) refused everywhere.
 // ---------------------------------------------------------------------------
 
+func w113FlatProject(t *testing.T, inst *v1Install) string {
+	t.Helper()
+	return fixtureRawConfig(t, "", "project = \"e2e\"\n[hub.default]\nserver = "+strconv.Quote(inst.url)+"\napi_key = \"w113key\"\nuser_id = \"usr_root\"\n")
+}
+
 // TestOldShapeConfigRefusedEverywhere pins criterion #2: a config
 // carrying the flat `project` key is refused by every pf command and
 // the daemon as an unknown top-level key (naming the key and the file).
 func TestOldShapeConfigRefusedEverywhere(t *testing.T) {
 	inst := newV1Install(t)
-	oldShape := "server = " + strconv.Quote(inst.url) + "\n" +
-		"api_key = \"w113key\"\n" +
-		"user_id = \"usr_root\"\n" +
-		"project = \"e2e\"\n"
-	cfgPath := filepath.Join(t.TempDir(), "cli.toml")
-	if err := os.WriteFile(cfgPath, []byte(oldShape), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	cfgPath := w113FlatProject(t, inst)
 	assertRefused := func(what, out string, code, want int) {
 		t.Helper()
 		if code != want {
@@ -838,12 +819,9 @@ func TestAmbiguousInverseRejected(t *testing.T) {
 	inst := &v1Install{pfPath: filepath.Join(v1Bins(t), "pf")}
 	wsA := filepath.Join(t.TempDir(), "w113dupA")
 	wsB := filepath.Join(t.TempDir(), "w113dupB")
-	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
-		"http://127.0.0.1:1", "w113key", "",
-		[]w113WS{
-			{key: wsA, projects: []string{"acme-ops"}},
-			{key: wsB, projects: []string{"acme-ops"}},
-		})
+	cfg := w113InvalidMapping(t,
+		w113WS{key: wsA, projects: []string{"acme-ops"}},
+		w113WS{key: wsB, projects: []string{"acme-ops"}})
 	out, code := w113Pf(t, inst, w113Env{config: cfg, noConn: true}, "queue")
 	if code != 1 {
 		t.Fatalf("pf queue on ambiguous inverse: exit %d, want 1 (output %q)", code, out)
@@ -870,19 +848,13 @@ func TestAmbiguousInverseRejected(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// S05 — Project duplicated within one workspace's list fails loading.
+// Duplicate project tables must not silently overwrite the first definition.
 // ---------------------------------------------------------------------------
 
-// TestDuplicateProjectInOneListRejected pins the second half of
-// criterion #3: a project twice in one workspace's projects array is a
-// load error naming the duplicate project and its workspace, for both
-// readers.
 func TestDuplicateProjectInOneListRejected(t *testing.T) {
 	inst := &v1Install{pfPath: filepath.Join(v1Bins(t), "pf")}
 	ws := filepath.Join(t.TempDir(), "w113dup")
-	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
-		"http://127.0.0.1:1", "w113key", "",
-		[]w113WS{{key: ws, projects: []string{"e2e", "e2e"}}})
+	cfg := w113InvalidMapping(t, w113WS{key: ws, projects: []string{"e2e", "e2e"}})
 	out, code := w113Pf(t, inst, w113Env{config: cfg, noConn: true}, "queue")
 	if code != 1 {
 		t.Fatalf("pf queue on duplicate project: exit %d, want 1 (output %q)", code, out)
@@ -920,7 +892,7 @@ func TestCLIIgnoresRetiredEnv(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "acme-ops")
 	ws := t.TempDir()
-	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
+	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
 		inst.url, inst.adminKey, "",
 		[]w113WS{{key: ws, projects: []string{"e2e", "acme-ops"}}})
 	w113NewWI(t, inst, "e2e", "w113 env-indifference alpha", nil)
@@ -947,12 +919,12 @@ func TestCLIIgnoresRetiredEnv(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
-// S09 — daemon --config default = standard cli.toml location; explicit
+// S09 — daemon --config default = standard config.toml location; explicit
 // --config overrides.
 // ---------------------------------------------------------------------------
 
 // TestDaemonDefaultConfigLocation pins criterion #6: the daemon
-// with no --config loads the mapping from the standard XDG cli.toml
+// with no --config loads the mapping from the standard XDG config.toml
 // location (and routes claims by it), and an explicit --config naming a
 // different mapping overrides the default.
 func TestDaemonDefaultConfigLocation(t *testing.T) {
@@ -962,8 +934,7 @@ func TestDaemonDefaultConfigLocation(t *testing.T) {
 	if err := os.MkdirAll(defaultWS, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// The standard location: $XDG_CONFIG_HOME/polyforge/cli.toml.
-	std := filepath.Join(home, ".config", "polyforge", "cli.toml")
+	std := fixtureConfigPath(home)
 	w113ConfigFile(t, std, inst.url, inst.adminKey, "",
 		[]w113WS{{key: defaultWS, projects: []string{"e2e"}}})
 
@@ -981,7 +952,7 @@ func TestDaemonDefaultConfigLocation(t *testing.T) {
 	// The override: an explicit --config with a different mapping wins
 	// over the standard location.
 	otherWS := t.TempDir()
-	cfg2 := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
+	cfg2 := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
 		inst.url, inst.adminKey, "",
 		[]w113WS{{key: otherWS, projects: []string{"e2e"}}})
 	d2 := w113SessionDaemon(t, inst, w113DOptHome(home), w113DOptConfig(cfg2),
@@ -1009,7 +980,7 @@ func TestDaemonDefaultConfigLocation(t *testing.T) {
 // data plane works, and its execution plane is closed with the reason on
 // GET /status (submits are refused naming it).
 func TestDaemonNoMappingRefusesStartup(t *testing.T) {
-	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
+	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
 		"http://127.0.0.1:1", "w113key", "", nil)
 	d := w113NewDaemon(t, nil, w113DOptConfig(cfg))
 	d.start()
@@ -1031,7 +1002,7 @@ func TestDaemonNoMappingRefusesStartup(t *testing.T) {
 func TestDaemonValidatesAllMappedWorkspaces(t *testing.T) {
 	existing := t.TempDir()
 	missing := filepath.Join(t.TempDir(), "w113gone")
-	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
+	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
 		"http://127.0.0.1:1", "w113key", "",
 		[]w113WS{
 			{key: existing, projects: []string{"e2e"}},
@@ -1069,7 +1040,7 @@ func TestCrossProjectClaimsRoutePerWorkspace(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
+	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
 		inst.url, inst.adminKey, "",
 		[]w113WS{
 			{key: wsA, projects: []string{"e2e"}},
@@ -1086,12 +1057,11 @@ func TestCrossProjectClaimsRoutePerWorkspace(t *testing.T) {
 
 	w113MappedPair(t, inst, d, wiA, wiB, wsA, wsB)
 
-	// Projections tell the multi-workspace truth: `pf ops status` names
-	// BOTH mapped workspaces — no single-workspace lie.
-	opsOut := d.pfWant(inst, -1, "ops", "status")
+	// The host projection must expose both mappings.
+	opsOut := d.pfWant(inst, -1, "watch", "--host")
 	for _, ws := range []string{wsA, wsB} {
 		if !strings.Contains(opsOut, ws) {
-			t.Fatalf("pf ops status names only one workspace (%s missing): %q", ws, opsOut)
+			t.Fatalf("pf watch --host names only one workspace (%s missing): %q", ws, opsOut)
 		}
 	}
 
@@ -1115,7 +1085,7 @@ func TestUnmappedProjectClaimRefused(t *testing.T) {
 	if err := os.MkdirAll(wsA, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
+	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
 		inst.url, inst.adminKey, "",
 		[]w113WS{{key: wsA, projects: []string{"e2e"}}})
 	d := w113NewDaemon(t, inst, w113DOptConfig(cfg))
@@ -1218,7 +1188,7 @@ func TestInflightCapsulesKeepHomesAcrossRestart(t *testing.T) {
 	if err := os.MkdirAll(wsA, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
+	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
 		inst.url, inst.adminKey, "",
 		[]w113WS{{key: wsA, projects: []string{"e2e"}}})
 	sock := filepath.Join(shortTmp(t, "w113sock"), "d.sock")
@@ -1258,7 +1228,7 @@ func TestUnmappedMidflightWIBlocksThenResumes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	fullCfgPath := filepath.Join(t.TempDir(), "cli.toml")
+	fullCfgPath := filepath.Join(t.TempDir(), "config.toml")
 	w113ConfigFile(t, fullCfgPath, inst.url, inst.adminKey, "",
 		[]w113WS{
 			{key: wsA, projects: []string{"e2e"}},
@@ -1274,8 +1244,11 @@ func TestUnmappedMidflightWIBlocksThenResumes(t *testing.T) {
 
 	// The operator rewrote the config WITHOUT wsX's mapping (the failed
 	// re-add): the daemon still starts and blocks that work item alone.
-	w113ConfigFile(t, fullCfgPath, inst.url, inst.adminKey, "",
-		[]w113WS{{key: wsA, projects: []string{"e2e"}}})
+	section := map[string]string{"workspace": wsX}
+	original, cas := fixtureSection(t, fullCfgPath, section)
+	if err := fixtureUpdate(t, fullCfgPath, section, nil, cas); err != nil {
+		t.Fatal(err)
+	}
 	d2 := w113SessionDaemon(t, inst,
 		w113DOptConfig(fullCfgPath), w113DOptSock(sock), w113DOptDataDir(dataDir))
 	served, output, _ := d2.boot(30 * time.Second)
@@ -1312,11 +1285,13 @@ func TestUnmappedMidflightWIBlocksThenResumes(t *testing.T) {
 	// The operator restores the mapping and the human resumes: the work
 	// item is re-claimed under its project's workspace and finishes.
 	d2.stop()
-	w113ConfigFile(t, fullCfgPath, inst.url, inst.adminKey, "",
-		[]w113WS{
-			{key: wsA, projects: []string{"e2e"}},
-			{key: wsX, projects: []string{"acme-ops"}},
-		})
+	absent, cas := fixtureSection(t, fullCfgPath, section)
+	if absent != nil {
+		t.Fatal("removed workspace still registered")
+	}
+	if err := fixtureUpdate(t, fullCfgPath, section, original, cas); err != nil {
+		t.Fatal(err)
+	}
 	d3 := w113SessionDaemon(t, inst,
 		w113DOptConfig(fullCfgPath), w113DOptSock(sock), w113DOptDataDir(dataDir))
 	d3.start()
@@ -1347,7 +1322,7 @@ func TestUnmappedMidflightWIBlocksThenResumes(t *testing.T) {
 func TestPlacementVerbsRequireProject(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
-	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
+	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
 		inst.url, inst.adminKey, "",
 		[]w113WS{{key: ws, projects: []string{"e2e"}}})
 	out, code := w113Pf(t, inst, w113Env{config: cfg}, "file", "create", "--goal", "w113 no project")
@@ -1386,7 +1361,7 @@ func TestPlacementVerbsRequireProject(t *testing.T) {
 func TestPlacementVerbsValidateProject(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
-	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
+	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
 		inst.url, inst.adminKey, "",
 		[]w113WS{{key: ws, projects: []string{"e2e"}}})
 
@@ -1438,7 +1413,7 @@ func TestQueueMergedAllMapped(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "acme-ops")
 	ws := t.TempDir()
-	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
+	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
 		inst.url, inst.adminKey, "",
 		[]w113WS{{key: ws, projects: []string{"e2e", "acme-ops"}}})
 	goalA := "w113 merged queue presentation alpha"
@@ -1519,7 +1494,7 @@ func TestQueueProjectPassThrough(t *testing.T) {
 	// New bar: with a mapping-bearing config, an unmapped --project
 	// still passes through unvalidated.
 	ws := t.TempDir()
-	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
+	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
 		inst.url, inst.adminKey, "",
 		[]w113WS{{key: ws, projects: []string{"e2e"}}})
 	out3 := w113PfWant(t, inst, -1, w113Env{config: cfg}, "queue", "--project", "extraproj")
@@ -1537,7 +1512,7 @@ func TestQueueProjectPassThrough(t *testing.T) {
 // a mapping or pass --project — it does not silently list nothing.
 func TestQueueNoMappingFailsLoudly(t *testing.T) {
 	inst := &v1Install{pfPath: filepath.Join(v1Bins(t), "pf")}
-	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
+	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
 		"http://127.0.0.1:1", "w113key", "", nil)
 	out, code := w113Pf(t, inst, w113Env{config: cfg, noConn: true}, "queue")
 	if code != 1 {
@@ -1549,7 +1524,7 @@ func TestQueueNoMappingFailsLoudly(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// One pull must drain all mapped ready queues without individual submits.
+// Project butlers must drain every mapped ready queue without individual submits.
 // ---------------------------------------------------------------------------
 func TestDrainIteratesAllMappedProjects(t *testing.T) {
 	inst := newV1Install(t)
@@ -1561,22 +1536,26 @@ func TestDrainIteratesAllMappedProjects(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
+	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
 		inst.url, inst.adminKey, "",
 		[]w113WS{
 			{key: wsA, projects: []string{"e2e"}},
 			{key: wsB, projects: []string{"acme-ops"}},
 		})
+	for ws, project := range map[string]string{wsA: "e2e", wsB: "acme-ops"} {
+		if err := fixtureProject(t, cfg, ws, project, map[string]any{"butler": map[string]any{"auto_start": true}}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg))
 	d.start()
 	defer d.stop()
 
-	// File after startup so its ready snapshot cannot stand in for the pull.
+	// File after startup so its ready snapshot cannot stand in for live discovery.
 	wiA := w113SessionWI(t, inst, "e2e", "w113 drain across workspaces alpha", envelopeMicro())
 	wiB := w113SessionWI(t, inst, "acme-ops", "w113 drain across workspaces beta", envelopeMicro())
 	capA, capB := w113RunDir(d, wiA), w113RunDir(d, wiB)
-	d.pfWant(inst, 0, "ops", "pull")
-	waitUntil(t, 90*time.Second, "one pull never claimed both workspaces' work items", func() bool {
+	waitUntil(t, 90*time.Second, "auto-start never claimed both workspaces' work items", func() bool {
 		return boundaryStatus(t, capA) != "" && boundaryStatus(t, capB) != ""
 	})
 	w113WaitRunDone(t, capA, 240*time.Second)
@@ -1603,30 +1582,13 @@ func TestDoctorHealthyMachine(t *testing.T) {
 	// `daemon command path` row checks
 	t.Setenv("PATH", filepath.Dir(inst.pfPath)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	ws := t.TempDir()
-	cfgPath := filepath.Join(t.TempDir(), "cli.toml")
+	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	d := w113NewDaemon(t, inst, w113DOptConfig(cfgPath))
-	w113ConfigFile(t, cfgPath, inst.url, inst.adminKey, d.sock,
-		[]w113WS{{key: ws, projects: []string{"e2e"}}})
-	// a healthy machine declares the workspace path's memory policy in
-	// cli.toml (a path without a block is the `pf init` warn)
-	raw, err := os.ReadFile(cfgPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(cfgPath, append(raw, "\n[memory_policy.\""+ws+"\".default]\nrecord = [\"r\"]\n"...), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	// a healthy machine declares its host default chain ([step_tiers]
-	// default; polyforge#316 kept only that row)
-	raw, err = os.ReadFile(cfgPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(cfgPath, append(raw, "\n[step_tiers]\ndefault = [\"pi:prov/model-a\"]\n"...), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	// a healthy machine's project default names a real model
-	w079Yaml(t, ws, "steps:\n  e2e:\n    default: { models: [pi:prov/model-a] }\n")
+	models := []string{fixtureHostChain[0]}
+	project := map[string]any{"hub": "default", "models": models, "memory_policy": map[string]any{"record": []string{"r"}}}
+	fixtureConfig(t, cfgPath, map[string]any{"socket": d.sock, "default_models": models},
+		map[string]map[string]any{"default": fixtureHub(inst.url, inst.adminKey)},
+		map[string]map[string]any{ws: {"project": map[string]any{"e2e": project}}})
 	d.start()
 	defer d.stop()
 
@@ -1733,14 +1695,19 @@ func TestDoctorMappingChecks(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			cfgPath := filepath.Join(t.TempDir(), "cli.toml")
+			cfgPath := filepath.Join(t.TempDir(), "config.toml")
 			sock := filepath.Join(t.TempDir(), "dead.sock")
 			var d *w113Daemon
 			if c.daemon {
 				d = w113NewDaemon(t, inst, w113DOptConfig(cfgPath))
 				sock = d.sock
 			}
-			cfg := w113ConfigFile(t, cfgPath, inst.url, inst.adminKey, sock, c.ws)
+			var cfg string
+			if c.name == "ambiguous inverse" {
+				cfg = w113InvalidMapping(t, c.ws...)
+			} else {
+				cfg = w113ConfigFile(t, cfgPath, inst.url, inst.adminKey, sock, c.ws)
+			}
 			if d != nil {
 				d.start()
 				defer d.stop()
@@ -1822,11 +1789,11 @@ func TestDoctorConnectivityChecks(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			cfgPath := filepath.Join(t.TempDir(), "cli.toml")
+			cfgPath := filepath.Join(t.TempDir(), "config.toml")
 			sock := c.socket
 			var d *w113Daemon
 			if c.daemon {
-				d = w113NewDaemon(t, inst, w113DOptConfig(cfgPath), w113DOptArgs("--api-key", c.apiKey))
+				d = w113NewDaemon(t, inst, w113DOptConfig(cfgPath))
 				sock = d.sock
 			}
 			cfg := w113ConfigFile(t, cfgPath,
@@ -1865,14 +1832,7 @@ func TestDoctorConnectivityChecks(t *testing.T) {
 // passing.
 func TestDoctorUnloadableConfig(t *testing.T) {
 	inst := newV1Install(t)
-	oldShape := "server = " + strconv.Quote(inst.url) + "\n" +
-		"api_key = \"w113key\"\n" +
-		"user_id = \"usr_root\"\n" +
-		"project = \"e2e\"\n"
-	cfgPath := filepath.Join(t.TempDir(), "cli.toml")
-	if err := os.WriteFile(cfgPath, []byte(oldShape), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	cfgPath := w113FlatProject(t, inst)
 	jout, code := w113Pf(t, inst, w113Env{config: cfgPath, json: true, noConn: true}, "doctor")
 	if code != 1 {
 		t.Fatalf("pf doctor (old-shape config): exit %d, want 1 (output %q)", code, jout)
@@ -1914,40 +1874,28 @@ func TestDoctorUsageErrors(t *testing.T) {
 // S29 — the legacy config fallback location is not read.
 // ---------------------------------------------------------------------------
 
-// TestLegacyConfigLocationDropped : with
-// ~/.polyforge/config.toml present and the XDG cli.toml absent, the
-// legacy file is not read — the command proceeds on the documented
-// default server (its diagnostics name the default, never the legacy
-// URL).
 func TestLegacyConfigLocationDropped(t *testing.T) {
-	inst := &v1Install{pfPath: filepath.Join(v1Bins(t), "pf")}
 	home := t.TempDir()
-	legacyDir := filepath.Join(home, ".polyforge")
-	if err := os.MkdirAll(legacyDir, 0o755); err != nil {
+	base := filepath.Dir(fixtureConfigPath(home))
+	legacy := "server = \"http://127.0.0.1:59999\"\napi_key = \"w113key\"\n"
+	fixtureRawConfig(t, filepath.Join(home, ".polyforge", "config.toml"), legacy+"project = \"e2e\"\n")
+	fixtureRawConfig(t, filepath.Join(base, "cli.toml"), legacy)
+	fixtureRawConfig(t, filepath.Join(base, "cli-extra.toml"), "server = \"http://127.0.0.1:59998\"\n")
+	d := w113NewDaemon(t, nil, w113DOptHome(home))
+	d.start()
+	defer d.stop()
+	out := w113PfWant(t, nil, 0, w113Env{home: home, socket: d.sock, noConn: true, json: true}, "watch", "--host")
+	var status struct {
+		Cells []struct{ Profile, Server string }
+	}
+	if err := json.Unmarshal([]byte(out), &status); err != nil {
 		t.Fatal(err)
 	}
-	legacy := "server = \"http://127.0.0.1:59999\"\n" +
-		"api_key = \"w113key\"\n" +
-		"project = \"e2e\"\n"
-	if err := os.WriteFile(filepath.Join(legacyDir, "config.toml"), []byte(legacy), 0o600); err != nil {
-		t.Fatal(err)
+	if len(status.Cells) != 1 || status.Cells[0].Profile != "default" || status.Cells[0].Server != "http://localhost:8420" {
+		t.Fatalf("expected only the documented default server, got %+v", status.Cells)
 	}
-	// The XDG config dir exists but carries NO polyforge/cli.toml.
-	if err := os.MkdirAll(filepath.Join(home, ".config"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	// the local config read (business goes through the daemon, which this
-	// scenario does not run) answers the documented default
-	out, code := w113Pf(t, inst, w113Env{home: home, noConn: true}, "config", "get", "server")
-	if code != 0 {
-		t.Fatalf("pf config get server: exit %d (output %q)", code, out)
-	}
-	if strings.Contains(out, "59999") {
-		t.Fatalf("the legacy config location was read: diagnostics name the legacy URL (output %q)", out)
-	}
-	if !strings.Contains(out, "8420") {
-		t.Fatalf("diagnostics do not name the documented default server (output %q)", out)
+	if strings.Contains(out, "59999") || strings.Contains(out, "59998") {
+		t.Fatal("host status disclosed a retired connection")
 	}
 }
 
