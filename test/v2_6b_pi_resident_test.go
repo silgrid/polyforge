@@ -1,17 +1,6 @@
-// carries: packages/pf-engine/src/driver/prompt/spawn.ts, packages/pf-engine/src/driver/loop/*.ts, packages/session/src/runtime/spawn/*.ts
+// carries: packages/execution/src/tools/start.ts, packages/session/src/adapters/pi.ts, packages/session/src/runtime/spawn/*.ts, packages/session/index.ts
 
 package test
-
-// v2 PR 6b on the station: a pi rpc step stays resident across turns
-// (design §5.2), so two of its lifecycle ends are the station's to make —
-// (iv) the step process is torn down once its hand-off is accepted, and
-// (ii) a process killed mid-turn is the C2 death the driver classifies.
-// The two scenarios judge them only on faces outside the engine: the
-// process table (kill 0 and the PF_WI_ID marker), the fake agent's own
-// records (logs/fakepi.jsonl: its pid per dispatch, the parked turn),
-// the station's durable event stream and the hub's work-item status.
-// (The gobox originals read the same conclusions through the Go
-// runtime's spawn handle; they went with the Go pf, polyforge#286 GS.)
 
 import (
 	"fmt"
@@ -72,12 +61,14 @@ func TestPiStepProcessTornDownAtResult(t *testing.T) {
 			{"do": "envelope", "id": "fix", "outcome": "completed"},
 			{"do": "envelope", "id": "review", "outcome": "completed", "ms": 8000},
 		}, nil)
-	d := newV1Daemon(t, inst)
-	d.start()
-	d.pf(t, "submit", wi)
-	capDir := d.capsuleDir(wi)
+	d := newSessionDaemon(t, inst)
+	capDir := submitSessionPlan(t, d, wi)
 	fix := v26bAgentPID(t, capDir, 1)
-	review := v26bAgentPID(t, capDir, 2)
+	// The decision to advance also consumes a round.
+	review := v26bAgentPID(t, capDir, 3)
+	if fix == review {
+		t.Fatalf("review reused fix pid %d", fix)
+	}
 	// fix gone is read before review alive: once review's process has
 	// ended (its own hand-off, then the wrap's teardown of whatever is
 	// left), a fix process gone now proves nothing about its hand-off
@@ -113,13 +104,17 @@ func TestPiKill9MidTurnIsExitOther(t *testing.T) {
 			{"do": "envelope", "id": "review", "outcome": "completed"},
 		}, nil)
 	t.Cleanup(func() { killOrphans(wi) })
-	d := newV1Daemon(t, inst)
-	d.start()
-	d.pf(t, "submit", wi)
-	capDir := d.capsuleDir(wi)
-	// the driver resumes only from a transcript that exists: a kill before
-	// the agent wrote it would turn the retry into a fresh dispatch
-	waitSpawnTranscript(t, d, wi, 1, 30*time.Second)
+	d := newSessionDaemon(t, inst)
+	capDir := submitSessionPlan(t, d, wi)
+	var transcript string
+	waitUntil(t, 30*time.Second, "first Pi transcript", func() bool {
+		spawns := w159Spawns(t, capDir, "fakepi.jsonl")
+		if len(spawns) == 0 {
+			return false
+		}
+		transcript, _ = spawns[0]["session"].(string)
+		return transcript != "" && len(committedRows[map[string]any](t, transcript)) > 0
+	})
 	pid := 0
 	waitUntil(t, 30*time.Second, "the turn never opened", func() bool {
 		for _, r := range fakeJournal(t, capDir) {
@@ -137,31 +132,33 @@ func TestPiKill9MidTurnIsExitOther(t *testing.T) {
 	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
 		t.Fatalf("kill -9 %d: %v", pid, err)
 	}
-	rec := waitForEvent(t, d, wi, "step_failed", 60*time.Second)
-	var body struct {
-		Step        string `json:"step"`
-		Cause       string `json:"cause"`
-		Disposition string `json:"disposition"`
-		Count       int    `json:"failure_count"`
-	}
-	eventBody(t, rec, &body)
-	if body.Step != "fix" || body.Cause != "exit_other" || body.Disposition != "retry_same_model" || body.Count != 1 {
-		t.Fatalf("step_failed = %+v, want fix exit_other/retry_same_model/1 for the process killed mid-turn", body)
+	waitUntil(t, 60*time.Second, "guard did not record the mid-turn death", func() bool { return len(boundaryFailures(t, capDir)) > 0 })
+	if got := boundaryFailures(t, capDir); len(got) != 1 || got[0] != "exit_other" {
+		t.Errorf("fix failure causes %v, want one exit_other", got)
 	}
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
-	if n := len(v26dKind(d.eventsOf(t, wi), "step_failed")); n != 1 {
-		t.Fatalf("%d step_failed events, want the one kill", n)
+	starts := boundaryStarts(t, capDir, "fix")
+	if len(boundaryFailures(t, capDir)) != 1 || len(starts) != 2 || starts[0].Session == "" || starts[0].Session != starts[1].Session || starts[0].Model != starts[1].Model {
+		t.Fatalf("want one death and a same-model resume: %+v", boundaryLedger(t, capDir))
 	}
-	var spawns []map[string]any
-	for _, r := range fakeJournal(t, capDir) {
-		if r["type"] == "spawn" {
-			spawns = append(spawns, r)
-		}
-	}
+	spawns := w159Spawns(t, capDir, "fakepi.jsonl")
 	if len(spawns) != 3 {
 		t.Fatalf("the fake agent saw %d dispatches, want fix, its retry and review: %v", len(spawns), spawns)
 	}
-	if spawns[1]["spawn_n"] != float64(2) || spawns[1]["resume"] != true {
-		t.Fatalf("the mid-turn kill's retry was not a resume under dispatch 2: %v", spawns[1])
+	if spawns[1]["spawn_n"] != float64(2) || spawns[1]["pid"] == spawns[0]["pid"] || spawns[1]["session"] != transcript || spawns[1]["handle"] != starts[0].Session || spawns[2]["handle"] == starts[0].Session {
+		t.Fatalf("the mid-turn kill's retry was not a resume under dispatch 2: %v", spawns)
+	}
+	// Pi reopens the same native file by session id, not by a --resume flag.
+	var rounds []int
+	for _, r := range committedRows[struct {
+		T     string
+		Round int `json:"spawn_n"`
+	}](t, transcript) {
+		if r.T == "spawn" {
+			rounds = append(rounds, r.Round)
+		}
+	}
+	if len(rounds) != 2 || rounds[0] != 1 || rounds[1] != 2 {
+		t.Fatalf("native transcript spawn rounds: %v", rounds)
 	}
 }
