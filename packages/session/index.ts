@@ -249,8 +249,8 @@ export function sessions(options: SessionOptions) {
       }));
     }
     try {
-      const admitted = host.prompt(input.text, input.images, undefined, input.sendId);
-      if (turns.has(item.id)) await admitted;
+      // A replayed message can start the turn. Its continuation must not race prompt admission.
+      await host.prompt(input.text, input.images, undefined, input.sendId);
     } catch (error) {
       clearWatch(item.id);
       throw error;
