@@ -20,7 +20,7 @@ import (
 // through the silent-but-live delay: no verdict, no driver stall.
 //
 // This scenario runs against the REAL `pf daemon` process.
-func TestV1S06HangRecovery(t *testing.T) {
+func TestHangRecovery(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "s06: step process dies without delivering (the delayed envelope never lands)",
 		[]map[string]any{

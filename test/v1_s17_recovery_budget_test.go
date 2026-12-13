@@ -22,7 +22,7 @@ import (
 // the REAL daemon, the real spawner and real step processes: it is the
 // "other exit" rule's one e2e smoke (the rule's detailed
 // test is the driver's TestOtherExitResumesOnceThenBlocks).
-func TestV1S17RecoveryBudgetBoundedFail(t *testing.T) {
+func TestRecoveryBudgetBoundedFail(t *testing.T) {
 	inst := newV1Install(t)
 	actions := []map[string]any{
 		// Ordinal 1 is the healthy original: it burns a 2.5s delay (the

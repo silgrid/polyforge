@@ -21,7 +21,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { GitignoreContent, MaxBlobBytes } from '../../src/capsule/index.ts';
+import { GitignoreContent, MaxBlobBytes } from '../../src/gitops/layout.ts';
 import { gitOut, mkHub, mustRun, repoRoot, tempDir } from './helpers.ts';
 import { CarrierAlerts, clone, commitPush, fetchTaskRef, head, type Opts } from '../../src/gitops/index.ts';
 

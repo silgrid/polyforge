@@ -7,9 +7,11 @@ import { paramValueProblem } from './param.ts';
 type Project = Pick<ProjectSettings, 'models' | 'step'>;
 type Overlay = { models?: string[]; models_by?: string; skip?: boolean; skip_by?: string; params?: Record<string, { value: string; by: string }> };
 type Settings = Project & { overrides?: Record<string, Overlay>; base?: Record<string, StepSettings> };
+type Step = { id: string; run: string; brief?: string };
+const sessionStep = (step: Step) => step.run === 'session' || (step.run === 'tool:sync' && !!step.brief);
 type Run = {
   wi: string; status: string; step: string; session?: string; settings: Record<string, unknown>;
-  lane: { header: { steps: readonly { id: string; run: string }[]; params?: Record<string, string> } };
+  lane: { header: { steps: readonly Step[]; params?: Record<string, string> } };
 };
 
 export function projectSettings(cfg: WorkspaceConfig | null, project: string): Project {
@@ -29,16 +31,16 @@ export function freezeSettings(project: Partial<ProjectSettings>, defaultModels?
 
 function terminal(run: Run) { return run.status === 'done' || run.status === 'fail'; }
 
-function row(run: Run, step: { id: string; run: string }): protocol.OverrideStepView {
+function row(run: Run, step: Step): protocol.OverrideStepView {
   const { id } = step;
   const settings: Settings = run.settings;
   const overlay = settings.overrides?.[id];
   const effective = settings.step?.[id]?.models ?? settings.models;
-  const session = step.run === 'session';
+  const session = sessionStep(step);
   const can = session && !terminal(run);
   return {
-    id, skippable: session, can_override_models: can,
-    ...(can ? { model_effect_scope: 'next_dispatch' } : { model_override_reason: session ? 'Run has ended' : 'Tool step' }),
+    id, skippable: step.run === 'session', can_override_models: can,
+    ...(can ? { model_effect_scope: 'next_dispatch' } : { model_override_reason: session ? `Run is ${run.status}` : 'Tool step' }),
     ...(session && effective && { effective: [...effective], source: overlay?.models ? 'step override' : settings.step?.[id]?.models ? 'step' : 'project' }),
     ...(overlay?.models && { models: [...overlay.models], models_by: overlay.models_by }),
     ...(overlay?.skip && { skip: true, skip_by: overlay.skip_by }),
@@ -65,16 +67,19 @@ export function paramsView(run: Run): protocol.ParamsView {
 function invalid(message: string): never { throw new PfError('DAEMON-400', message); }
 
 // The guard calls this in the ticket turn. Only the first change needs to save the original step for later clears.
-export function override(run: Run, request: protocol.OverrideWriteRequest): { settings: Settings; result: protocol.OverrideWriteResult } {
+export function override(run: Run, request: protocol.OverrideWriteRequest): { settings: Settings; result: Omit<protocol.OverrideWriteResult, 'published'> } {
   const { step: id, operator: by = '', models, clear_models, skip, param, clear_param } = request;
   const spec = run.lane.header.steps.find(s => s.id === id);
   if (!spec) invalid(`The lane declares no step ${id}`);
-  if (terminal(run)) throw new PfError('DAEMON-409', 'Run has ended.');
+  if (terminal(run)) throw new PfError('DAEMON-409', `Run is ${run.status}.`);
   if (Object.keys(request).some(key => !['step', 'operator', 'models', 'clear_models', 'skip', 'param', 'clear_param'].includes(key)) ||
       [models != null, clear_models === true, skip != null, param != null, !!clear_param].filter(Boolean).length !== 1) {
     invalid('Expected exactly one override action.');
   }
-  if (spec.run !== 'session' && !param && !clear_param) invalid('Expected a session step.');
+  if (skip != null && spec.run !== 'session') {
+    throw new PfError('DAEMON-409', `Step ${id} is not skippable. Use pf answer to waive a failed gate if the lane allows it.`);
+  }
+  if ((models || clear_models) && !sessionStep(spec)) invalid('Expected a session step.');
   if (run.session && run.step === id && !models && !clear_models) throw new PfError('DAEMON-409', 'Step is running.');
   const settings: Settings = structuredClone(run.settings);
   const original = settings.base?.[id] ?? settings.step?.[id] ?? {};
@@ -123,5 +128,5 @@ export function override(run: Run, request: protocol.OverrideWriteRequest): { se
     }
     (settings.step ??= {})[id] = step;
   }
-  return { settings, result: { work_item: run.wi, posture: run.status, changed, published: false, step: row({ ...run, settings }, spec) } };
+  return { settings, result: { work_item: run.wi, posture: run.status, changed, step: row({ ...run, settings }, spec) } };
 }

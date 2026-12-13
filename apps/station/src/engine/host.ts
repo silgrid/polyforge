@@ -1,14 +1,5 @@
-// host.ts — the engine host: createEngine assembles the whole station engine (every Cell's runtime, driver, observe,
-// gitops, token registry and routes behind one Router) and EngineHost starts, drains, reports and stops it
-// (polyforge#286 dev.29 E6, frozen point F20).
-//
-// One EngineHost per station process (E0 listenStation refuses a second one on the same socket). Every Cell is one
-// AIHub identity domain with its own engine; the default Cell is the baseline (its failure refuses the start), a
-// named Cell that cannot load is isolated. Crash equals shutdown: every state change is durable when it happens, so
-// shutdown() only stops the work (W72 order: refuse every new-work entry first, stop the analysis queue, wait for the
-// task manager's in-flight work — OnTerminal writes and requeues included —, then the runtime actors, then exit).
-
-import type { cli } from '../../../../packages/contract/index.ts';
+import type { StationServices } from '../services.ts';
+import type { cli } from '@polyforge/contract/host';
 import type { Router } from '@polyforge/identity';
 import type { EngineLaunch } from './launch.ts';
 
@@ -96,7 +87,9 @@ export interface EngineHost {
  * Assembles the station engine from a launch (Go daemon.Main up to NewHost): the Host file set, the data-dir layout
  * gate, each Cell's config, engine and routes. Nothing listens and no Cell runs yet (start()). Throws EngineRefusal.
  */
-export async function createEngine(launch: EngineLaunch, opts: EngineOptions): Promise<EngineHost> {
+export async function createEngine(launch: EngineLaunch, opts: EngineOptions, services?: StationServices): Promise<EngineHost> {
   const { assembleStation } = await import('./station.ts');
-  return assembleStation(launch, opts);
+  if (services) return assembleStation(launch, opts, services);
+  const { headless } = await import('../headless.ts');
+  return assembleStation(launch, opts, headless(launch, opts));
 }

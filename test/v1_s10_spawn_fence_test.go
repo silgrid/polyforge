@@ -33,7 +33,7 @@ import (
 // state is undisturbed while the live dispatch keeps working toward its
 // own), and the hand-off finally accepted for fix's dispatch 1 is the
 // dispatch's own — never the forged line.
-func TestV1S10LedgerSpawnFence(t *testing.T) {
+func TestLedgerSpawnFence(t *testing.T) {
 	inst := newV1Install(t)
 	hold := t.TempDir()
 	wi := inst.newWI(t, "s10: the ledger spawn fence",

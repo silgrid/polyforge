@@ -17,7 +17,11 @@ not a request. No new network operation is mounted here. Session refusals are
   acceptance, not completion. Subscribe before sending. The event sink receives
   `(session/<id>, 'session.row', frame)` and `step.ended` for a step turn end,
   including aborted and interrupted turns. The caller decides whether it got a handoff.
-- `stop(principal, {id})` closes a live session, never deletes its rows.
+- `turn(principal, {id,text}, signal?)` waits for the whole turn and rejects on prompt error, abort or exit. `deliver` only admits a prompt or queues a busy delivery.
+- `start` with `butler: {cell,project,generation}` persists the generation, not its launch variables. Resume with a freshly issued interactive `profile.env`. Rotate by stopping the old id and starting a new generation.
+- Page handlers share `store`, `hosts` and `hostFor` with the service. `stepAdapters` selects step binaries independently. Step Pi loads the shared subagents and policy extensions explicitly, never the operator extension tree.
+- `await stop(principal, {id})` waits for the harness to exit, including an already requested stop. Explicit shutdown does not publish a step outcome or delete the session's rows.
+- `step.ended` reports `ended_without_result` for a settled step without a handoff, `exit_other` for an unclassified process loss, or the provider failure class. Only the class, not native stderr, goes to subscribers.
   `await resume(principal, {id, profile}, signal?)` reopens it; supply fresh
   dispatch inputs for restricted profiles. Send the continuation separately.
 - `history(principal, {id, tail?, before?})` yields a `RecordPage` from

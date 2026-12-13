@@ -6,7 +6,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
-import * as stepcall from '@polyforge/pf-engine/stepcall';
 import { Fixture, T } from './fixtures.ts';
 
 const NOTE = (over: Record<string, unknown> = {}) =>
@@ -33,19 +32,19 @@ test('note.add: the own work item, the host stamp, the dispatch, a stable dedup;
   assert.equal(c.method, 'POST');
   assert.equal(c.path, '/api/v1/work-items/wi_n1/notes');
   const sent = JSON.parse(c.body);
-  const call = (await f.ledger()).find((l) => l.kind === stepcall.KindCall && l.verb === 'note.add')!;
+  const call = (await f.ledger()).find((l) => l.kind === 'call' && l.verb === 'note.add')!;
   assert.deepEqual(
     [sent.kind, sent.title, sent.body, sent.evidence, sent.step, sent.round, sent.spawn, sent.noted_at],
-    ['decision', 'chose the cache', 'cheaper', 'npm test → 0', 'build', 1, 2, call.at],
+    ['decision', 'chose the cache', 'cheaper', 'npm test → 0', 'build', 2, 2, call.at],
   );
   assert.match(sent.dedup, /^[0-9a-f]{64}$/);
   await f.call('note.add', { kind: 'decision', title: 'chose the cache', body: 'cheaper', evidence: 'npm test → 0' });
   assert.equal(JSON.parse(f.hub.calls.at(-1)!.body).dedup, sent.dedup, 'the same note, the same dedup');
   await f.call('note.add', { kind: 'decision', title: 'chose the cache', body: 'other reason', evidence: 'npm test → 0' });
   assert.notEqual(JSON.parse(f.hub.calls.at(-1)!.body).dedup, sent.dedup);
-  const result = (await f.ledger()).filter((l) => l.kind === stepcall.KindResult && l.verb === 'note.add');
+  const result = (await f.ledger()).filter((l) => l.kind === 'result' && l.verb === 'note.add');
   assert.equal(result.length, 3);
-  assert.ok(result.every((l) => l.outcome === stepcall.OutcomeOK && (l.pending ?? null) === null), 'made at once, nothing pending');
+  assert.ok(result.every((l) => l.outcome === 'ok' && (l.pending ?? null) === null), 'made at once, nothing pending');
 });
 
 test('note.add refuses a work item, a time, a bad kind or title before AIHub', T, async (t) => {

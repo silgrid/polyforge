@@ -14,8 +14,8 @@ import { check } from './check.ts';
 export type { Claim, ProjectSettings } from './start.ts';
 export type { CommandInput } from './commands.ts';
 import { join } from 'node:path';
-import type { Guard, Decision, Expect } from '../guard/index.ts';
-import { evidence, handoff, handoffs, type HandoffInput } from './records.ts';
+import type { Guard, Decision, Expect, Run } from '../guard/index.ts';
+import { evidence, handoff, handoffs, validateHandoff, type HandoffInput } from './records.ts';
 
 export type { Evidence, Handoff, HandoffInput, Heads } from './records.ts';
 export type ToolPrincipal = Principal & { wi?: string; session?: string };
@@ -23,6 +23,9 @@ export type ToolOptions = StartOptions & ProjectServices & {
   root: string; hub: string; guard: Guard; forge?: ToolForge; mergeRules?: string;
   questions?(wi: string): Promise<unknown[]>;
   stepServices?: StepServices;
+  cancel?(wi: string): Promise<void>;
+  progress?(run: Run): Promise<void> | void;
+  inject?(run: Run, step: string): Promise<string>;
 };
 type Ticket = { wi: string };
 export type ToolInputs = {
@@ -91,9 +94,11 @@ export function runTools(options: ToolOptions) {
     '/step/handoff': async (input: HandoffInput, p: ToolPrincipal) => {
       const run = guard.get(p.wi!);
       const current = await heads(run);
-      if (guard.get(run.wi).session !== run.session) throw new Error('Step ended');
-      const row = handoff(dir(run.wi), run, current, input);
-      await guard.apply(run.wi, { kind: 'step.handed_off', session: row.session });
+      const row = await guard.handoff(run.wi, p.session!, async active => {
+        const header = validateHandoff(input);
+        if (input.status === 'done') await options.stepServices?.flush?.(active);
+        return handoff(dir(run.wi), active, current, input, header);
+      });
       await life.close(row.session);
       return row;
     },
@@ -107,5 +112,20 @@ export function runTools(options: ToolOptions) {
     const handler = handlers[path] as unknown as (body: ToolInputs[K], p: ToolPrincipal, signal?: AbortSignal) => ReturnType<typeof handlers[K]>;
     return await handler(input, principal, signal);
   }
-  return { call, stepCall: stepServices(options), ended: life.ended, close: life.close, paths: Object.keys(handlers) as Path[] };
+  async function pause(wi: string) {
+    const run = await life.stop({ wi });
+    if (run.status === 'needs_owner') return run;
+    return (await handlers['/run/decide']({ wi, action: 'park', why: 'owner 暂停', expect: run })).run;
+  }
+  function resume(wi: string) { return guard.apply(wi, { kind: 'run.resumed' }); }
+  async function cancel(wi: string) {
+    if (!options.cancel) throw new Error('Cancel service unavailable');
+    const run = await life.stop({ wi });
+    if (run.status === 'fail') return run;
+    if (run.status === 'done' || run.tool) throw new Error('Cannot cancel this run');
+    await options.cancel(wi);
+    return (await handlers['/run/decide']({ wi, action: 'fail', why: 'owner 取消', expect: run })).run;
+  }
+  if (options.progress) guard.onProgress(options.progress);
+  return { call, stepCall: stepServices(options), pause, resume, cancel, ended: life.ended, close: life.close, paths: Object.keys(handlers) as Path[] };
 }

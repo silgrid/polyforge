@@ -123,12 +123,12 @@ func w29LaterRoundProcedure(t *testing.T, capDir string) string {
 	return item
 }
 
-// TestW29ReviewReentryTwoRound drives the vehicle lane through a review
+// TestReviewReentryTwoRound drives the vehicle lane through a review
 // FAIL and its fix pass, then a second review dispatch, and asserts the
 // re-entry inputs: what the first round left is readable at the second
 // round's dispatch, and the second dispatch is fresh and carries the
 // later-round procedure.
-func TestW29ReviewReentryTwoRound(t *testing.T) {
+func TestReviewReentryTwoRound(t *testing.T) {
 	plan := append(w222MicroHead(),
 		map[string]any{"do": "envelope", "id": "review", "outcome": "completed",
 			"files":  map[string]string{"artifacts/review.md": w29FirstFindings},
@@ -222,10 +222,10 @@ func TestW29ReviewReentryTwoRound(t *testing.T) {
 	}
 }
 
-// TestW29ReviewReentrySingleRound pins the first-round path: the lane
+// TestReviewReentrySingleRound pins the first-round path: the lane
 // completes exactly as before, and the only review round finds no earlier
 // review round in the hand-off document.
-func TestW29ReviewReentrySingleRound(t *testing.T) {
+func TestReviewReentrySingleRound(t *testing.T) {
 	plan := append(w222MicroHead(),
 		map[string]any{"do": "envelope", "id": "review", "outcome": "completed", "output": map[string]any{"verdict": "pass"}},
 	)

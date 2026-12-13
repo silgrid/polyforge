@@ -1,3 +1,8 @@
+import { diagnosticString } from '@polyforge/kernel';
+import { trimSpace } from '@polyforge/contract/host';
+import { readFileSync, mkdirSync } from 'node:fs';
+import { basename, dirname, isAbsolute as isAbs, join } from 'node:path';
+import { byteText, pathBytes, codeOf, fileError } from '@polyforge/kernel';
 // load.ts — reading a cli.toml into its resolved Config and loading the Host
 // set (Go: internal/polyforge/cli/config.go Config/HostSet/LoadCellFile/
 // mappingWriteConflict and config_validate.go LoadFileConfig/
@@ -8,17 +13,13 @@
 
 import { closeSync, openSync, rmSync, statSync } from 'node:fs';
 import { randomInt } from 'node:crypto';
-import { ERROR_CODES } from '../../../contract/index.ts';
+import { ERROR_CODES } from '@polyforge/contract/host';
 import { PfError, WrappedError, asError, parseConfigTOML, UnknownKeyError } from '@polyforge/kernel';
-import { fsPath, goQuote, readGoText, trimSpace } from '../../../pf-core/src/gostd/text.ts';
-import { base as basename, dir as dirname, isAbs, join } from '../../../pf-core/src/gostd/filepath.ts';
-import { isNotExist, pathError, readFileError } from '../../../pf-core/src/gostd/oserr.ts';
-import { mkdirAll } from '../../../pf-core/src/gostd/fs.ts';
 import {
   DefaultProfile, HostFileName, hubFileName, clashKey, clashReasons, conflicts, discover, normalizeServer,
   profileOfFile, workspaceClashes, type Clash, type IndexEntry, type Party, type WorkspaceProjects,
-} from '../../../hub/src/config/cellcfg.ts';
-import { AmbiguityError, Plan, userHomeDir, type Entry } from '../../../workspace/src/config/mapping.ts';
+} from '@polyforge/hub';
+import { AmbiguityError, Plan, userHomeDir, type Entry } from '@polyforge/workspace';
 import { configEnv, type Env } from './env.ts';
 import { parseDaemonTable, zeroDaemonSettings, type DaemonSettings } from './daemon.ts';
 import {
@@ -90,10 +91,10 @@ export function loadFileConfig(path: string): Config {
   const p = path === '' ? defaultConfigPath() : path;
   let text: string;
   try {
-    text = readGoText(p);
+    text = byteText(readFileSync(pathBytes(p)));
   } catch (err) {
-    if (isNotExist(err)) return cfg;
-    throw new Error(`config ${p}: ${readFileError(p, err).message}`);
+    if (codeOf(err) === 'ENOENT') return cfg;
+    throw new Error(`config ${p}: ${fileError('open', p, err).message}`);
   }
   applyConfigText(cfg, p, text);
   return cfg;
@@ -159,29 +160,29 @@ function wrapError(prefix: string, err: unknown): WrappedError {
 export function validateWorkspaceRoot(ws: string): void {
   let st;
   try {
-    st = statSync(fsPath(ws));
+    st = statSync(pathBytes(ws));
   } catch (err) {
-    throw new Error(`workspace ${ws}: ${pathError('stat', ws, err).message}`);
+    throw new Error(`workspace ${ws}: ${fileError('stat', ws, err).message}`);
   }
   if (!st.isDirectory()) throw new Error(`workspace ${ws} is not a directory`);
   const capsules = join(ws, 'capsules');
   try {
-    mkdirAll(capsules, 0o755);
+    mkdirSync(pathBytes(capsules), { recursive: true, mode: 0o755 });
   } catch (err) {
     throw new Error(`workspace ${ws}: capsules/ cannot be created: ${(err as Error).message}`);
   }
   const name = join(capsules, `.write-probe-${randomInt(0, 2 ** 32)}`);
   let fd: number;
   try {
-    fd = openSync(fsPath(name), 'wx', 0o600);
+    fd = openSync(pathBytes(name), 'wx', 0o600);
   } catch (err) {
-    throw new Error(`workspace ${ws}: capsules/ is not writable: ${pathError('open', name, err).message}`);
+    throw new Error(`workspace ${ws}: capsules/ is not writable: ${fileError('open', name, err).message}`);
   }
   closeSync(fd);
   try {
-    rmSync(fsPath(name));
+    rmSync(pathBytes(name));
   } catch (err) {
-    throw new Error(`workspace ${ws}: capsules/ write probe residue: ${pathError('remove', name, err).message}`);
+    throw new Error(`workspace ${ws}: capsules/ write probe residue: ${fileError('remove', name, err).message}`);
   }
 }
 
@@ -197,9 +198,9 @@ export function validateConfigForDaemon(cfg: Config): void {
   if (d !== '') {
     const auth = join(d, 'auth.json');
     try {
-      statSync(fsPath(auth));
+      statSync(pathBytes(auth));
     } catch (err) {
-      throw new Error(`operator_agent_dir ${d}: ${auth} is not readable: ${pathError('stat', auth, err).message}`);
+      throw new Error(`operator_agent_dir ${d}: ${auth} is not readable: ${fileError('stat', auth, err).message}`);
     }
   }
 }
@@ -218,9 +219,9 @@ export function loadHubFile(host: Config, path: string): Config {
   const cfg = emptyConfig('', host.daemonSocket);
   let text: string;
   try {
-    text = readGoText(path);
+    text = byteText(readFileSync(pathBytes(path)));
   } catch (err) {
-    throw new Error(`config ${path}: ${readFileError(path, err).message}`);
+    throw new Error(`config ${path}: ${fileError('open', path, err).message}`);
   }
   applyConfigText(cfg, path, text);
   cfg.daemonSocket = host.daemonSocket;
@@ -414,5 +415,5 @@ export function projectTakenError(path: string, workspaceKey: string | null, err
   let other = amb.workspaces[0]!;
   if (here === amb.workspaces[0]) other = amb.workspaces[1]!;
   else if (here !== amb.workspaces[1]) return err;
-  return new Error(`config ${path}: project ${goQuote(amb.project)} is already mapped to workspace ${other} in this Cell — a project maps to one workspace per Cell: unmap it from ${other} first, then map it to ${here}; nothing was written`);
+  return new Error(`config ${path}: project ${diagnosticString(amb.project)} is already mapped to workspace ${other} in this Cell — a project maps to one workspace per Cell: unmap it from ${other} first, then map it to ${here}; nothing was written`);
 }

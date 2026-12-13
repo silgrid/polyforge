@@ -8,8 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { join } from 'node:path';
-import * as capsule from '../../src/capsule/index.ts';
-import { Fixture, T, writeLane } from './fixtures.ts';
+import { Fixture, T } from './fixtures.ts';
 
 const item = (over: Record<string, unknown> = {}) => ({
   id: 'fu_1', project: 'proj', fp: 'x', title: 'retry budget is not logged', severity: 'unrated', state: 'unclaimed', occurrences: 1,
@@ -18,9 +17,7 @@ const item = (over: Record<string, unknown> = {}) => ({
 
 function wrapFixture(wi: string, step = 'wrap'): Fixture {
   const f = new Fixture(wi);
-  writeLane(join(f.capDir, capsule.DirWorkflows), 'develop', 'steps:\n  - id: build\n  - id: wrap\n    wrap: true\n');
   f.hub.client.setMachineIdentity('m1', generateKeyPairSync('ed25519').privateKey);
-  f.writeExec({ build: { status: capsule.StepDone, round: 1 }, wrap: { status: capsule.StepInProgress, round: 1 } });
   f.as(step, 1);
   return f;
 }

@@ -618,14 +618,14 @@ func w113JSONDocOf(s string) string {
 // S01 — Mapping loads for CLI and daemon: ~ expanded, absolute keys.
 // ---------------------------------------------------------------------------
 
-// TestW113MappingTildeExpansionAndRouting pins acceptance criterion #1:
+// TestMappingTildeExpansionAndRouting pins acceptance criterion #1:
 // a cli.toml with two `[workspace."<path>"]` sections (one `~/…` key,
 // one absolute) loads for the daemon, `~` is expanded to the home
 // directory, the absolute key is used literally, and per-claim capsule
 // routing lands each project's work item in its own workspace. RED
 // pre-change: the daemon exits at startup on the (then unparsable)
 // mapping-bearing config.
-func TestW113MappingTildeExpansionAndRouting(t *testing.T) {
+func TestMappingTildeExpansionAndRouting(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "acme-ops")
 
@@ -676,13 +676,13 @@ func TestW113MappingTildeExpansionAndRouting(t *testing.T) {
 // S02 — Relative and trailing-separator workspace keys are load errors.
 // ---------------------------------------------------------------------------
 
-// TestW113MappingInvalidKeysRejected pins the key-normalization half of
+// TestMappingInvalidKeysRejected pins the key-normalization half of
 // criterion #1 (relative keys and trailing path separators are load
 // errors, not silently normalized) for BOTH readers: the CLI and the
 // daemon. Each fixture carries one VALID section first so a pre-change
 // flat-parse error names the first section line, never the offending
 // key — the red is genuinely about the new key validation.
-func TestW113MappingInvalidKeysRejected(t *testing.T) {
+func TestMappingInvalidKeysRejected(t *testing.T) {
 	inst := &v1Install{pfPath: filepath.Join(v1Bins(t), "pf")}
 	goodWS := t.TempDir()
 	cases := []struct {
@@ -733,10 +733,10 @@ func TestW113MappingInvalidKeysRejected(t *testing.T) {
 // S03 — Old-shape config (flat project key) refused everywhere.
 // ---------------------------------------------------------------------------
 
-// TestW113OldShapeConfigRefusedEverywhere pins criterion #2: a config
+// TestOldShapeConfigRefusedEverywhere pins criterion #2: a config
 // carrying the flat `project` key is refused by every pf command and
 // the daemon as an unknown top-level key (naming the key and the file).
-func TestW113OldShapeConfigRefusedEverywhere(t *testing.T) {
+func TestOldShapeConfigRefusedEverywhere(t *testing.T) {
 	inst := newV1Install(t)
 	oldShape := "server = " + strconv.Quote(inst.url) + "\n" +
 		"api_key = \"w113key\"\n" +
@@ -782,10 +782,10 @@ func TestW113OldShapeConfigRefusedEverywhere(t *testing.T) {
 // S04 — Project listed under two workspaces fails loading naming both.
 // ---------------------------------------------------------------------------
 
-// TestW113AmbiguousInverseRejected pins the first half of criterion #3:
+// TestAmbiguousInverseRejected pins the first half of criterion #3:
 // a project in two workspace sections is a load error naming the
 // project and BOTH workspaces, for both readers.
-func TestW113AmbiguousInverseRejected(t *testing.T) {
+func TestAmbiguousInverseRejected(t *testing.T) {
 	inst := &v1Install{pfPath: filepath.Join(v1Bins(t), "pf")}
 	wsA := filepath.Join(t.TempDir(), "w113dupA")
 	wsB := filepath.Join(t.TempDir(), "w113dupB")
@@ -824,11 +824,11 @@ func TestW113AmbiguousInverseRejected(t *testing.T) {
 // S05 — Project duplicated within one workspace's list fails loading.
 // ---------------------------------------------------------------------------
 
-// TestW113DuplicateProjectInOneListRejected pins the second half of
+// TestDuplicateProjectInOneListRejected pins the second half of
 // criterion #3: a project twice in one workspace's projects array is a
 // load error naming the duplicate project and its workspace, for both
 // readers.
-func TestW113DuplicateProjectInOneListRejected(t *testing.T) {
+func TestDuplicateProjectInOneListRejected(t *testing.T) {
 	inst := &v1Install{pfPath: filepath.Join(v1Bins(t), "pf")}
 	ws := filepath.Join(t.TempDir(), "w113dup")
 	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
@@ -863,11 +863,11 @@ func TestW113DuplicateProjectInOneListRejected(t *testing.T) {
 // S07 — the retired default-project env var has no effect on the CLI.
 // ---------------------------------------------------------------------------
 
-// TestW113CLIIgnoresRetiredEnv pins the CLI half of criterion #4: with
+// TestCLIIgnoresRetiredEnv pins the CLI half of criterion #4: with
 // the retired env var set to an UNMAPPED project, `pf queue` without
 // --project behaves exactly as with the variable unset — both runs
 // exit 0 with byte-identical output covering all mapped projects.
-func TestW113CLIIgnoresRetiredEnv(t *testing.T) {
+func TestCLIIgnoresRetiredEnv(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "acme-ops")
 	ws := t.TempDir()
@@ -902,11 +902,11 @@ func TestW113CLIIgnoresRetiredEnv(t *testing.T) {
 // --config overrides.
 // ---------------------------------------------------------------------------
 
-// TestW113DaemonDefaultConfigLocation pins criterion #6: the daemon
+// TestDaemonDefaultConfigLocation pins criterion #6: the daemon
 // with no --config loads the mapping from the standard XDG cli.toml
 // location (and routes claims by it), and an explicit --config naming a
 // different mapping overrides the default.
-func TestW113DaemonDefaultConfigLocation(t *testing.T) {
+func TestDaemonDefaultConfigLocation(t *testing.T) {
 	inst := newV1Install(t)
 	home := t.TempDir()
 	defaultWS := filepath.Join(home, "w113default")
@@ -948,13 +948,13 @@ func TestW113DaemonDefaultConfigLocation(t *testing.T) {
 // guidance, before listening.
 // ---------------------------------------------------------------------------
 
-// TestW113DaemonNoMappingRefusesStartup (renamed in meaning by the
+// TestDaemonNoMappingRefusesStartup (renamed in meaning by the
 // single-host multi-AIHub work, spec requirement "A Cell with no workspace
 // MUST load"): a config with a complete connection and zero [workspace]
 // sections no longer refuses startup — the Host serves, the default Cell's
 // data plane works, and its execution plane is closed with the reason on
 // GET /status (submits are refused naming it).
-func TestW113DaemonNoMappingRefusesStartup(t *testing.T) {
+func TestDaemonNoMappingRefusesStartup(t *testing.T) {
 	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
 		"http://127.0.0.1:1", "w113key", "", nil)
 	d := w113NewDaemon(t, nil, w113DOptConfig(cfg))
@@ -970,11 +970,11 @@ func TestW113DaemonNoMappingRefusesStartup(t *testing.T) {
 // S11 — every mapped workspace validated at launch.
 // ---------------------------------------------------------------------------
 
-// TestW113DaemonValidatesAllMappedWorkspaces pins the first half of
+// TestDaemonValidatesAllMappedWorkspaces pins the first half of
 // criterion #8: startup fails naming a mapped workspace whose directory
 // is missing on disk. (The "daemon writes only capsules/ inside each"
 // half is asserted live in S01/S12 after real claims.)
-func TestW113DaemonValidatesAllMappedWorkspaces(t *testing.T) {
+func TestDaemonValidatesAllMappedWorkspaces(t *testing.T) {
 	existing := t.TempDir()
 	missing := filepath.Join(t.TempDir(), "w113gone")
 	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
@@ -1005,14 +1005,13 @@ func TestW113DaemonValidatesAllMappedWorkspaces(t *testing.T) {
 // the multi-workspace truth.
 // ---------------------------------------------------------------------------
 
-// TestW113CrossProjectClaimsRoutePerWorkspace pins criteria #9 and #12
-// (and the live halves of #8 and #14): one daemon, workspace A mapping
+// TestCrossProjectClaimsRoutePerWorkspace: one daemon, workspace A mapping
 // `e2e` and workspace B mapping `acme-ops`, claims land the capsules at
 // A/capsules/<project>-<seq> and B/capsules/<project>-<seq>, each workspace's top level
 // holds only capsules/, `pf ops status` names BOTH workspaces, and the
 // WI-anchored `pf watch --once` works with no project anywhere (unchanged
 // face).
-func TestW113CrossProjectClaimsRoutePerWorkspace(t *testing.T) {
+func TestCrossProjectClaimsRoutePerWorkspace(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "acme-ops")
 	wsA := filepath.Join(t.TempDir(), "w113wsA")
@@ -1073,11 +1072,11 @@ func TestW113CrossProjectClaimsRoutePerWorkspace(t *testing.T) {
 // S13 — unmapped project claim refused loudly, before any side effect.
 // ---------------------------------------------------------------------------
 
-// TestW113UnmappedProjectClaimRefused pins criterion #10: a claim for a work item whose project exists on aihub but is NOT in
+// TestUnmappedProjectClaimRefused : a claim for a work item whose project exists on aihub but is NOT in
 // the machine's mapping is rejected with an error naming the project
 // and pointing at the mapping / `pf doctor`, BEFORE any capsule is
 // created and before the aihub-side claim state changes.
-func TestW113UnmappedProjectClaimRefused(t *testing.T) {
+func TestUnmappedProjectClaimRefused(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "ghostproj") // exists on aihub, deliberately unmapped
 	wsA := filepath.Join(t.TempDir(), "w113wsA")
@@ -1121,12 +1120,12 @@ func TestW113UnmappedProjectClaimRefused(t *testing.T) {
 // S14 — in-flight capsules keep their homes across a crash-restart.
 // ---------------------------------------------------------------------------
 
-// TestW113InflightCapsulesKeepHomesAcrossRestart pins criterion #11's
+// TestInflightCapsulesKeepHomesAcrossRestart 's
 // cutover story: a mid-flight capsule under A/capsules/<project>-<seq> survives a
 // daemon crash and restart on the SAME mapping — the restarted daemon
 // reconciles in place (marker file intact, no second capsule anywhere)
 // and the work item wraps. No migration path is needed or shipped.
-func TestW113InflightCapsulesKeepHomesAcrossRestart(t *testing.T) {
+func TestInflightCapsulesKeepHomesAcrossRestart(t *testing.T) {
 	inst := newV1Install(t)
 	wsA := filepath.Join(t.TempDir(), "w113wsA")
 	if err := os.MkdirAll(wsA, 0o755); err != nil {
@@ -1181,14 +1180,14 @@ func TestW113InflightCapsulesKeepHomesAcrossRestart(t *testing.T) {
 // relocated.
 // ---------------------------------------------------------------------------
 
-// TestW113UnmappedMidflightWIBlocksThenResumes pins criterion #11's failure
+// TestUnmappedMidflightWIBlocksThenResumes failure
 // posture: a mid-flight capsule for a workspace the operator failed to
 // re-add to the mapping does not stop the daemon — that work item alone is
 // set to the ordinary aihub `blocked` status with a reason naming the
 // project, nothing stays parked locally, and the capsule is NOT relocated to
 // another workspace. Once the mapping is restored, `pf resume` re-claims it
 // and the workflow finishes.
-func TestW113UnmappedMidflightWIBlocksThenResumes(t *testing.T) {
+func TestUnmappedMidflightWIBlocksThenResumes(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "acme-ops")
 	wsA := filepath.Join(t.TempDir(), "w113wsA")
@@ -1274,12 +1273,12 @@ func TestW113UnmappedMidflightWIBlocksThenResumes(t *testing.T) {
 // S17 — placement verbs without --project fail with mapping guidance.
 // ---------------------------------------------------------------------------
 
-// TestW113PlacementVerbsRequireProject pins criterion #13: every
+// TestPlacementVerbsRequireProject : every
 // placement verb without --project fails stating --project is required.
 // `pf file create` also points at the mapping (`[workspace]` sections /
 // `pf doctor`); the remember / recall required-error carries no mapping
 // mention (the mapping check runs on a given --project, S18).
-func TestW113PlacementVerbsRequireProject(t *testing.T) {
+func TestPlacementVerbsRequireProject(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
@@ -1314,11 +1313,11 @@ func TestW113PlacementVerbsRequireProject(t *testing.T) {
 // WI-anchored verbs unchanged.
 // ---------------------------------------------------------------------------
 
-// TestW113PlacementVerbsValidateProject pins criterion #14: placement
+// TestPlacementVerbsValidateProject : placement
 // verbs with an unmapped --project fail with a naming error; with a
 // mapped --project they succeed. (The WI-anchored-verbs half lives in
 // S12's observe check.)
-func TestW113PlacementVerbsValidateProject(t *testing.T) {
+func TestPlacementVerbsValidateProject(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
@@ -1364,12 +1363,12 @@ func TestW113PlacementVerbsValidateProject(t *testing.T) {
 // project identity.
 // ---------------------------------------------------------------------------
 
-// TestW113QueueMergedAllMapped pins the first half of criterion #15:
+// TestQueueMergedAllMapped :
 // `pf queue` without --project lists work items from ALL mapped
 // projects in one merged presentation with each row's project
 // identifiable, and `pf --json queue` emits one merged items array in
 // which every record carries its project.
-func TestW113QueueMergedAllMapped(t *testing.T) {
+func TestQueueMergedAllMapped(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "acme-ops")
 	ws := t.TempDir()
@@ -1423,12 +1422,12 @@ func TestW113QueueMergedAllMapped(t *testing.T) {
 // S20 — queue --project passes through unvalidated.
 // ---------------------------------------------------------------------------
 
-// TestW113QueueProjectPassThrough pins the second half of criterion
+// TestQueueProjectPassThrough pins the second half of criterion
 // #15: `pf queue --project X` passes X to aihub unvalidated (mapped or
 // not) — the mapping governs placement, not knowledge. The flag-only
 // half (no config in play) is the kept face, green before AND after;
 // the config-bearing half is the new bar.
-func TestW113QueueProjectPassThrough(t *testing.T) {
+func TestQueueProjectPassThrough(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "extraproj")
 	goal := "w113 pass-through extraproj item"
@@ -1467,10 +1466,10 @@ func TestW113QueueProjectPassThrough(t *testing.T) {
 // S21 — queue without --project and without mapping fails loudly.
 // ---------------------------------------------------------------------------
 
-// TestW113QueueNoMappingFailsLoudly pins criterion #16: `pf queue`
+// TestQueueNoMappingFailsLoudly : `pf queue`
 // without --project and without any mapping fails with guidance to add
 // a mapping or pass --project — it does not silently list nothing.
-func TestW113QueueNoMappingFailsLoudly(t *testing.T) {
+func TestQueueNoMappingFailsLoudly(t *testing.T) {
 	inst := &v1Install{pfPath: filepath.Join(v1Bins(t), "pf")}
 	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
 		"http://127.0.0.1:1", "w113key", "", nil)
@@ -1487,10 +1486,10 @@ func TestW113QueueNoMappingFailsLoudly(t *testing.T) {
 // S23 — the auto-pull iterates all mapped projects.
 // ---------------------------------------------------------------------------
 
-// TestW113DrainIteratesAllMappedProjects pins criterion #17's daemon
+// TestDrainIteratesAllMappedProjects daemon
 // half: a daemon with auto on fetches the ready queue and iterates ALL
 // mapped projects — no daemon-level project scope exists anymore.
-func TestW113DrainIteratesAllMappedProjects(t *testing.T) {
+func TestDrainIteratesAllMappedProjects(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "acme-ops")
 	wsA := filepath.Join(t.TempDir(), "w113wsA")
@@ -1532,12 +1531,12 @@ func TestW113DrainIteratesAllMappedProjects(t *testing.T) {
 // S24 — doctor: healthy machine.
 // ---------------------------------------------------------------------------
 
-// TestW113DoctorHealthyMachine pins criteria #18/#19's healthy face:
+// TestDoctorHealthyMachine: healthy face:
 // with a valid invertible mapping, a reachable aihub, a responding
 // daemon socket and working auth, every check passes and the exit code
 // is 0 (human and --json; the JSON emits ok=true with no failing
 // check).
-func TestW113DoctorHealthyMachine(t *testing.T) {
+func TestDoctorHealthyMachine(t *testing.T) {
 	inst := newV1Install(t)
 	// pf is on the PATH the daemon and pf inherit (tools/install.sh's
 	// layout): a step's `pf step …` resolves under the step PATH, which the
@@ -1620,12 +1619,12 @@ func TestW113DoctorHealthyMachine(t *testing.T) {
 // S25 — doctor: the four mapping checks fail distinctly.
 // ---------------------------------------------------------------------------
 
-// TestW113DoctorMappingChecks pins criterion #18's mapping half: each
+// TestDoctorMappingChecks mapping half: each
 // of the four mapping failure shapes fails its check distinctly —
 // mapping absent (with guidance), workspace dir missing (named),
 // project unknown to aihub (named with its workspace), ambiguous
 // inverse (both workspaces named) — and the exit code is non-zero.
-func TestW113DoctorMappingChecks(t *testing.T) {
+func TestDoctorMappingChecks(t *testing.T) {
 	inst := newV1Install(t) // (c) needs a real aihub with its project set
 	unk := filepath.Join(t.TempDir(), "w113unk")
 	if err := os.Mkdir(unk, 0o755); err != nil {
@@ -1722,10 +1721,10 @@ func TestW113DoctorMappingChecks(t *testing.T) {
 // S26 — doctor: connectivity checks fail distinctly.
 // ---------------------------------------------------------------------------
 
-// TestW113DoctorConnectivityChecks pins criterion #18's connectivity
+// TestDoctorConnectivityChecks connectivity
 // half: server reach, daemon socket and auth each fail their check in
 // isolation, and the exit code is non-zero.
-func TestW113DoctorConnectivityChecks(t *testing.T) {
+func TestDoctorConnectivityChecks(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	cases := []struct {
@@ -1799,12 +1798,12 @@ func TestW113DoctorConnectivityChecks(t *testing.T) {
 // S27 — doctor on an unloadable config does not fake green.
 // ---------------------------------------------------------------------------
 
-// TestW113DoctorUnloadableConfig pins criterion #20: an old-shape
+// TestDoctorUnloadableConfig : an old-shape
 // (flat project key) config makes `pf doctor` report the config failure
 // and migration guidance (the retired key named), exit 1, and report
 // the config-dependent checks as not-run (skip) rather than silently
 // passing.
-func TestW113DoctorUnloadableConfig(t *testing.T) {
+func TestDoctorUnloadableConfig(t *testing.T) {
 	inst := newV1Install(t)
 	oldShape := "server = " + strconv.Quote(inst.url) + "\n" +
 		"api_key = \"w113key\"\n" +
@@ -1840,10 +1839,10 @@ func TestW113DoctorUnloadableConfig(t *testing.T) {
 // S28 — doctor usage errors exit 2.
 // ---------------------------------------------------------------------------
 
-// TestW113DoctorUsageErrors pins the usage-error half of criterion #19
+// TestDoctorUsageErrors: invalid invocations
 // (exit 2) — a kept face: an unknown verb exits 2 today, and an unknown
 // doctor flag exits 2 after the change. Green before and after.
-func TestW113DoctorUsageErrors(t *testing.T) {
+func TestDoctorUsageErrors(t *testing.T) {
 	inst := &v1Install{pfPath: filepath.Join(v1Bins(t), "pf")}
 	out, code := w113Pf(t, inst, w113Env{}, "doctor", "--bogus")
 	if code != 2 {
@@ -1855,12 +1854,12 @@ func TestW113DoctorUsageErrors(t *testing.T) {
 // S29 — the legacy config fallback location is not read.
 // ---------------------------------------------------------------------------
 
-// TestW113LegacyConfigLocationDropped pins criterion #21: with
+// TestLegacyConfigLocationDropped : with
 // ~/.polyforge/config.toml present and the XDG cli.toml absent, the
 // legacy file is not read — the command proceeds on the documented
 // default server (its diagnostics name the default, never the legacy
 // URL).
-func TestW113LegacyConfigLocationDropped(t *testing.T) {
+func TestLegacyConfigLocationDropped(t *testing.T) {
 	inst := &v1Install{pfPath: filepath.Join(v1Bins(t), "pf")}
 	home := t.TempDir()
 	legacyDir := filepath.Join(home, ".polyforge")
@@ -1897,13 +1896,13 @@ func TestW113LegacyConfigLocationDropped(t *testing.T) {
 // contract.
 // ---------------------------------------------------------------------------
 
-// TestW113DesignDocsTeachMappingContract pins criterion #25's automated
+// TestDesignDocsTeachMappingContract automated
 // floor: the live design docs — reference.md (the current-system
 // reference) and 08-capsule-base-migration.md — describe the
 // `[workspace."<path>"]` mapping shape. (The current-surface-vs-history
 // judgment is the manual document-only review in
 // artifacts/e2e-scenarios.md.)
-func TestW113DesignDocsTeachMappingContract(t *testing.T) {
+func TestDesignDocsTeachMappingContract(t *testing.T) {
 	root := v1Root(t)
 	docs := []string{
 		filepath.Join(root, "docs", "design", "polyforge-vnext", "reference.md"),
@@ -1924,12 +1923,12 @@ func TestW113DesignDocsTeachMappingContract(t *testing.T) {
 // S34 — SKILL.md and the five verb fragments teach the new contract.
 // ---------------------------------------------------------------------------
 
-// TestW113SkillsTeachMappingContract pins criterion #26's automated
+// TestSkillsTeachMappingContract automated
 // floor: SKILL.md's config-contract section and the file, queue,
 // remember and recall fragments all teach the
 // `[workspace` mapping shape. (The teaching-quality judgment is the
 // manual document-only review in artifacts/e2e-scenarios.md.)
-func TestW113SkillsTeachMappingContract(t *testing.T) {
+func TestSkillsTeachMappingContract(t *testing.T) {
 	root := v1Root(t)
 	files := []string{
 		filepath.Join(root, "skills", "polyforge", "SKILL.md"),
@@ -1957,12 +1956,12 @@ func TestW113SkillsTeachMappingContract(t *testing.T) {
 // S36 — greppable floor: daemon sources carry no retired env tokens.
 // ---------------------------------------------------------------------------
 
-// TestW113DaemonSourcesNoRetiredEnvTokens pins the zero-compat source
+// TestDaemonSourcesNoRetiredEnvTokens pins the zero-compat source
 // posture: neither retired env variable appears contiguously in the
 // daemon's source bytes — since polyforge#286 dev.29 the station's and
 // its engine's TS sources — the refusal copy names them at runtime only
 // (assembled from fragments, the #103/#106 greppable-floor convention).
-func TestW113DaemonSourcesNoRetiredEnvTokens(t *testing.T) {
+func TestDaemonSourcesNoRetiredEnvTokens(t *testing.T) {
 	root := v1Root(t)
 	tokens := []string{w113EnvProjectTok(), w113EnvWorkspaceTok()}
 	var hits []string

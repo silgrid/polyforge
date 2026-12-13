@@ -7,7 +7,7 @@
  * (dev.31 PREVIEW, owner 2026-12-05) makes a dev server's link one the page opens (client preview-link.ts): the server
  * under the base /preview/<port>/, which the station forwards (preview.ts), and the link as that bare path. The third
  * puts a static page in the workspace's www/, which the station serves at /files/ (www.ts). A step of a
- * work item never gets these rules: its prompt is the engine's (pf-engine stepagentassets).
+ * work item never gets these rules: it receives its lane brief instead.
  */
 export const SESSION_RULES = [
   'Session rules from the Polyforge host:',

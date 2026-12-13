@@ -1,8 +1,9 @@
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { fileEncodeCheck, EncodeCheckAt } from '../step/stepfollowup.ts';
-import { BatchAttr, KnownRedAttr, latestBatch, knownRedVerdict, type GateWorkItem } from '@polyforge/contract/host';
+import { BatchAttr, RehearsalAttr, LandingRecordAttr, KnownRedAttr, latestBatch, knownRedVerdict, type GateWorkItem } from '@polyforge/contract/host';
 import { git } from './git.ts';
+import { frozenLane } from './snapshot.ts';
 import { text } from './scope.ts';
 import type { Repo, ToolInputs, ToolOptions } from './index.ts';
 
@@ -96,6 +97,35 @@ export function projectTools(options: ToolOptions) {
     const summary = readFileSync(join(dir, 'wrap.md'), 'utf8').trim().slice(0, 2048);
     if (!summary || !options.attrs) throw new Error('Expected wrap summary and work item service');
     const report = JSON.parse(text(dir, 'wrap/wrap.json') || '{}');
+    const patch: Record<string, unknown> = {};
+    const lane = frozenLane(run.lane);
+    const record = report[BatchAttr];
+    if (record) {
+      if (record.result === 'green') {
+        const pins = Object.entries(record.main ?? {});
+        if (!pins.length) throw new Error('Missing green batch commits');
+        for (const [name, sha] of pins) {
+          const repo = lane.repos.find(r => r.name === name);
+          if (!repo || typeof sha !== 'string' || !/^[a-f0-9]{40}$/.test(sha)) throw new Error(`Invalid green batch commit: ${name}`);
+          const tags = await git(repo, 'tag', '--list', 'green/*', '--points-at', sha);
+          if (!/^green\/\d{8}-\d+$/m.test(tags)) throw new Error(`Missing green marker for ${name}@${sha}`);
+        }
+      }
+      patch[BatchAttr] = record;
+    }
+    if (report[RehearsalAttr]) patch[RehearsalAttr] = report[RehearsalAttr];
+    const changes = options.guard.ledger(wi).map(e => e.change);
+    const merged = changes.findLast(c => c.kind === 'tool.done' && c.tool === 'merge' && c.result);
+    if (merged?.kind === 'tool.done') {
+      const result = merged.result as { status: string; repos: { name: string; head: string; commit?: string }[] };
+      if (result.status === 'merged') {
+        const repos = result.repos.filter(r => r.commit).map(r => ({ repo: r.name, head: r.head, light_verified_head: r.head, merge_commit: r.commit }));
+        const children = text(join(options.root, wi), 'runtime-state/children.json');
+        patch[LandingRecordAttr] = { state: 'landed', repos,
+          merge_commits: Object.fromEntries(repos.map(r => [r.repo, [{ sha: r.merge_commit, merge: true }]])),
+          ...(children && { children: JSON.parse(children).children }) };
+      }
+    }
     const followups = new Set<string>();
     const checks = new Set<string>();
     const hub = options.followups;
@@ -116,7 +146,7 @@ export function projectTools(options: ToolOptions) {
       }
     }
     const result = { summary, followups: [...followups], encode_checks: [...checks] };
-    await options.attrs(wi, { wrap_report: result });
+    await options.attrs(wi, { ...patch, wrap_report: result });
     return result;
   }
   return { '/run/landings': landings, '/run/known-red': knownRed, '/run/release-object': releaseObject, '/run/wrap': wrap };

@@ -1,0 +1,185 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { sameModel } from '@polyforge/contract';
+import { candidatePicks, contentFactsOf, projectButler, type Guard } from '@polyforge/execution';
+import type { HubEngine } from '@polyforge/hub/host';
+import type { TokenRegistry } from '@polyforge/identity';
+import { errorText, PfError } from '@polyforge/kernel';
+import { butlerAddress } from '@polyforge/messaging';
+import { createHarnesses, piCatalog } from '@polyforge/session';
+import type { ProjectSettings } from '@polyforge/settings';
+import { readPi } from '@polyforge/settings/service';
+import type { workflow } from '@polyforge/workflow';
+import { readyLanes } from '../../../pf/src/verbs/file/butler.ts';
+import { owner, type StationServices } from '../services.ts';
+
+export function projectDrivers(c: HubEngine, station: StationServices, guard: Guard, tokens: TokenRegistry,
+  root: string, workflowFor: (project: string) => ReturnType<typeof workflow>, settings: (project: string) => Partial<ProjectSettings>) {
+  const { bus, mailbox, sessions, log } = station;
+  const { profile: hub, hub: client } = c;
+  const machine = c.cfg.machineID;
+  const rows = new Map<string, ReturnType<typeof create>>();
+  const primary = async () => JSON.parse(String(await client.me())).primary_machine_id;
+  let closed = false;
+  function create(project: string, cwd: string, config: Partial<ProjectSettings>) {
+    const scope = { hub, project };
+    const pair = { profile: hub, project, workspace: cwd };
+    const old = [...sessions.store.sessions.values()].filter(s => s.butler?.cell === hub && s.butler?.project === project)
+      .sort((a, b) => b.butler!.generation - a.butler!.generation)[0];
+    let generation = old?.butler?.generation ?? 0;
+    let id = old?.cwd === cwd ? old.id : undefined;
+    let token: string | undefined;
+    let state = 'starting', reason: string | undefined, lastHandoverAt: string | undefined;
+    let opening: Promise<string> | undefined, retry: NodeJS.Timeout | undefined;
+    let unwatch: (() => void) | undefined, failures = 0;
+    const source = workflowFor(project);
+    const abort = new AbortController();
+    function detach() {
+      unwatch?.();
+      unwatch = undefined;
+      const stopped = id ? sessions.stop(owner, { id }) : undefined;
+      if (token) tokens.revoke(token);
+      token = undefined;
+      return stopped;
+    }
+    async function select() {
+      if (!config.models?.length) return await station.available('pi') ? { harness: 'pi' as const, requested: undefined } : undefined;
+      let catalog: ReturnType<typeof piCatalog> | undefined;
+      for (const candidate of config.models) {
+        const pick = candidatePicks(candidate);
+        if (!pick || !await station.available(pick.harness).catch(() => false)) continue;
+        if (pick.harness === 'pi') {
+          if (catalog === undefined) catalog = piCatalog(await readPi(cwd, createHarnesses({ workspace: cwd }).executable('pi')));
+          const model = pick.requested.model!;
+          if (catalog && !catalog.models.some(m => m.id === model.id && (!model.provider || m.provider === model.provider))) continue;
+        }
+        return pick;
+      }
+    }
+    function failed(error: unknown) {
+      if (abort.signal.aborted || retry || state === 'stopped') return;
+      detach();
+      reason = errorText(error);
+      if (++failures >= 5) {
+        state = 'stopped';
+        reason = `连续 ${failures} 次没能拉起：${reason}`;
+        return;
+      }
+      state = 'restarting';
+      retry = setTimeout(() => { retry = undefined; void attach().catch(onError); }, 5000 * 2 ** (failures - 1));
+      retry.unref?.();
+    }
+    async function attach() {
+      if (retry || state === 'stopped') throw new Error(reason);
+      if (opening) return opening;
+      if (id && token && sessions.hosts.has(id)) return id;
+      opening = open().catch(error => {
+        if (state !== 'no-model') failed(error);
+        throw error;
+      }).finally(() => { opening = undefined; });
+      return opening;
+    }
+    async function open() {
+      await detach();
+      abort.signal.throwIfAborted();
+      const pick = await select();
+      abort.signal.throwIfAborted();
+      if (!pick) {
+        state = 'no-model';
+        reason = '项目的模型链里没有本机可用的模型';
+        throw new Error(reason);
+      }
+      if (state === 'no-model') state = 'starting';
+      const saved = id && sessions.store.sessions.get(id);
+      if (!saved || saved.harness !== pick.harness || !sameModel(saved.requested?.model, pick.requested?.model) ||
+          saved.requested?.effort !== pick.requested?.effort) id = undefined;
+      token = tokens.mint({ kind: 'butler', cell: hub, project, wi: '', step: '', spawnN: generation, round: 0 });
+      const profile = { kind: 'interactive' as const, env: { PF_BUTLER_TOKEN: token, PF_DAEMON_SOCKET: c.cfg.socketPath } };
+      const session = id ? await sessions.resume(owner, { id, profile }, abort.signal) :
+        await sessions.start(owner, { ...pick, cwd, profile, butler: { cell: hub, project, generation: generation + 1 } }, abort.signal);
+      id = session.id;
+      generation = session.butler!.generation;
+      tokens.bindSession(token, id);
+      unwatch = sessions.hosts.get(id)!.watchExit(() => failed(new Error('会话进程退出了')));
+      state = 'running';
+      reason = undefined;
+      return id;
+    }
+    function onError(error: unknown) {
+      log(`${hub}/${project}: ${errorText(error)}`);
+    }
+    const driver = projectButler({ ...scope, machine, root, bus, guard, settings: config.butler, handbook: source.handbook,
+      projectHandbook: async () => (await station.handbook?.read(pair))?.text,
+      mailbox: { address: butlerAddress(scope), box: mailbox.for({ kind: 'butler' }, scope) },
+      queue: { ready: (p, m) => client.readyItems(p, m, contentFactsOf) }, capabilities: () => c.capabilities.facts(cwd),
+      filing: { primary, count: async ([cmd, ...args]) => (await promisify(execFile)(cmd, args, { cwd, signal: abort.signal })).stdout,
+        async createReady({ project, lane, goal, idem }) {
+          if (!readyLanes(cwd).includes(lane) || await primary() !== machine) throw new PfError('AUTH-403', 'Cannot file ready');
+          await client.createWorkItemIdempotent({ project, goal, bundle_name: lane, status: 'ready', idempotency_key: idem }, 'butler');
+        } },
+      async turn({ prompt }) {
+        let current = await attach();
+        let runtime = sessions.hosts.get(current);
+        try {
+          await sessions.turn(owner, { id: current, text: prompt }, abort.signal);
+          const usage = sessions.contextUsage(owner, { id: current });
+          if (usage?.usedTokens && usage.usedTokens >= Math.min(station.threshold(), (usage.contextWindow || Infinity) * 0.8)) {
+            await sessions.turn(owner, { id: current, text: '请简要记录本轮交接、未决事项和下一步。' }, abort.signal);
+            const handover = sessions.history(owner, { id: current, tail: 8 });
+            await detach(); id = undefined;
+            current = await attach();
+            runtime = sessions.hosts.get(current);
+            await sessions.turn(owner, { id: current, text: `上一代管家交接：${JSON.stringify(handover)}` }, abort.signal);
+            lastHandoverAt = new Date().toISOString();
+          }
+          failures = 0;
+        } catch (error) {
+          if (runtime && sessions.hosts.get(current) === runtime) failed(error);
+          throw error;
+        }
+      }, onError });
+    return { pair, source, driver, key: JSON.stringify([cwd, config]),
+      async start() { await Promise.all([driver.start(), attach().catch(onError)]); },
+      async refresh() {
+        if (state === 'no-model') await attach().catch(onError);
+        await driver.refresh();
+      },
+      async restart() {
+        clearTimeout(retry); retry = undefined; failures = 0; state = 'starting';
+        await detach();
+        await attach(); await driver.refresh();
+      },
+      stop() { clearTimeout(retry); abort.abort(); driver.stop(); return detach(); },
+      view() {
+        const session = id && state !== 'no-model' ? sessions.store.sessions.get(id) : undefined;
+        const model = session?.requested?.model;
+        return { cell: hub, project, state, reason, generation, sessionId: session?.id, cwd, lastHandoverAt,
+          harness: session?.harness, model: model?.provider ? `${model.provider}/${model.id}` : model?.id };
+      } };
+  }
+  async function reconcile() {
+    if (closed) return;
+    const wanted = new Set(c.executionDisabled() ? [] : c.plan().projects());
+    for (const project of new Set([...wanted, ...rows.keys()])) {
+      if (closed) break;
+      const cwd = wanted.has(project) ? c.plan().workspaceFor(project) : '';
+      const enabled = cwd && !station.disabled(cwd);
+      const config = enabled ? settings(project) : {};
+      const old = rows.get(project);
+      if (enabled && old?.key === JSON.stringify([cwd, config])) { await old.refresh(); continue; }
+      await old?.stop(); rows.delete(project);
+      if (closed) break;
+      if (!enabled) continue;
+      const row = create(project, cwd, config);
+      rows.set(project, row);
+      await row.start();
+    }
+  }
+  async function stop() {
+    closed = true;
+    const stopping = Array.from(rows.values(), row => row.stop());
+    rows.clear();
+    await Promise.all(stopping);
+  }
+  return { rows, reconcile, stop };
+}

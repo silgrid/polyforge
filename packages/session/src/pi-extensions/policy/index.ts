@@ -77,6 +77,10 @@ export function registerPolicy(pi: PolicyPi, env: NodeJS.ProcessEnv = process.en
   const nonce = step ? 'step' : env[POLICY_NONCE_ENV];
   if (!nonce) throw new Error(`Invalid ${POLICY_NONCE_ENV}: missing`);
   const policy = step ? { ...JSON.parse(step), autonomy: 'full', confirm: [], readOnlyTools: ['read', 'grep', 'find', 'ls'] } : parsePolicy(text);
+  if (step && (policy?.version !== 1 || policy.actionsVersion !== 1 || !Array.isArray(policy.deny) ||
+    !Array.isArray(policy.readOnlyRoots) || !(policy.writeRoots === null || Array.isArray(policy.writeRoots)))) {
+    throw new Error('Invalid PF_STEP_ACCESS');
+  }
   const digest = policyDigest(text!);
   const subagent = env[SUBAGENT_ENV] === '1';
 

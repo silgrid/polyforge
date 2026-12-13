@@ -65,7 +65,7 @@ func v26bAlive(pid int) bool {
 // the workflow on — while review's process is still running (review holds
 // its hand-off for a few seconds), so the teardown is the hand-off's own,
 // not the wrap's — and no step process of the work item outlives the wrap.
-func TestV26bPiStepProcessTornDownAtResult(t *testing.T) {
+func TestPiStepProcessTornDownAtResult(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "6b: process torn down at the envelope",
 		[]map[string]any{
@@ -104,7 +104,7 @@ func TestV26bPiStepProcessTornDownAtResult(t *testing.T) {
 // (the park shape: agent_start, turn_start, message_start, then nothing)
 // is the C2 death — exit_other, a same-model retry in place as a resume
 // under the next dispatch — and the workflow completes.
-func TestV26bPiKill9MidTurnIsExitOther(t *testing.T) {
+func TestPiKill9MidTurnIsExitOther(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "6b: killed mid-turn",
 		[]map[string]any{

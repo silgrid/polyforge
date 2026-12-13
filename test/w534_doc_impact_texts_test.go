@@ -4,12 +4,12 @@ package test
 // documents a change affects, by judgment — no new step, script or
 // mechanical test. Whitespace-flattened, so a rewrap keeps them pinned.
 //
-//  1. TestW534ReviewChecksTheDocImpact — the shared review's one
+//  1. TestReviewChecksTheDocImpact — the shared review's one
 //     **Stale docs** item carries the doc-impact check: its condition, the
 //     documents, the blocking rule and its classes, and the record in
 //     artifacts/review.md; the review skill lists that record; the
 //     concepts page no longer calls such a document non-blocking.
-//  2. TestW534ReleaseChecksTheDocsSinceTheLastTag — the release step reads
+//  2. TestReleaseChecksTheDocsSinceTheLastTag — the release step reads
 //     the README, install and upgrade docs against the range since the
 //     previous release tag, after the already-released check and before the
 //     procedure, edits nothing and asks the owner on a mismatch.
@@ -19,7 +19,7 @@ import (
 	"testing"
 )
 
-func TestW534ReviewChecksTheDocImpact(t *testing.T) {
+func TestReviewChecksTheDocImpact(t *testing.T) {
 	step := w68Flat(t, "workflows/_shared/steps/review.md")
 	for _, want := range []string{
 		"The doc-impact check: when the change alters user-visible behaviour, a configuration key, a command or a step definition, the documents that describe it change in the same diff",
@@ -53,7 +53,7 @@ func TestW534ReviewChecksTheDocImpact(t *testing.T) {
 	}
 }
 
-func TestW534ReleaseChecksTheDocsSinceTheLastTag(t *testing.T) {
+func TestReleaseChecksTheDocsSinceTheLastTag(t *testing.T) {
 	rel := w68Flat(t, "workflows/release/steps/release.md")
 	const item = "**The docs against the changes since the last release** (a normal first run only: a resumed `V` was cut already, so skip this item)"
 	for _, want := range []string{

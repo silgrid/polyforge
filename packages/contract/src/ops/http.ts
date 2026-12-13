@@ -2,6 +2,7 @@ import { op } from '../op.ts';
 
 const user = ['user'] as const;
 const login = ['user', 'device'] as const;
+import { laneOps, ownerInbox } from './management.ts';
 const everyone = ['none', 'user', 'device', 'step', 'task', 'butler'] as const;
 
 export const httpOps = [
@@ -100,6 +101,8 @@ export const httpOps = [
   op('http', 'GET /api/polyforge/tasks/{id}', login),
   op('http', 'GET /api/polyforge/cards', login),
   op('http', 'GET /api/polyforge/running', login),
+  op('http', 'GET /api/polyforge/runs', login),
+  op('http', 'GET /api/polyforge/runs/{wi}', login),
   op('http', 'GET /api/polyforge/watch', login),
   op('http', 'GET /api/polyforge/run', login),
   op('http', 'POST /api/polyforge/prep', login),
@@ -109,28 +112,13 @@ export const httpOps = [
   op('http', 'GET /api/workflow-analyses', login),
   op('http', 'POST /api/workflow-analyses', login),
   op('http', 'GET /api/workflow-analyses/{id}', login),
-  op('http', 'GET /api/workflows', login),
-  op('http', 'GET /api/workflows/{lane}', login),
-  op('http', 'DELETE /api/workflows/{lane}', login),
-  op('http', 'GET /api/workflows/{lane}/factory', login),
-  op('http', 'POST /api/workflows/{lane}/factory', login),
-  op('http', 'POST /api/workflows/{lane}/keep', login),
-  op('http', 'POST /api/workflow-drafts', login),
-  op('http', 'GET /api/workflow-drafts/{id}', login),
-  op('http', 'DELETE /api/workflow-drafts/{id}', login),
-  op('http', 'POST /api/workflow-drafts/{id}/patch', login),
-  op('http', 'POST /api/workflow-drafts/{id}/validate', login),
-  op('http', 'POST /api/workflow-drafts/{id}/simulate', login),
-  op('http', 'GET /api/workflow-drafts/{id}/diff', login),
-  op('http', 'GET /api/workflow-drafts/{id}/save', login),
-  op('http', 'POST /api/workflow-drafts/{id}/save', login),
+  ...Object.values(laneOps), ...Object.values(ownerInbox),
   op('http', 'GET /api/butler', login),
   op('http', 'PUT /api/butler/settings', login),
   op('http', 'GET /api/butler/handbook', login),
   op('http', 'PUT /api/butler/handbook', login),
   op('http', 'POST /api/butler/handbook/restore', login),
   op('http', 'POST /api/butler/{profile}/{project}/restart', login),
-  op('http', 'POST /api/butler/{profile}/{project}/answer', login),
   op('http', 'GET /api/stream', login),
   op('http', 'POST /api/stream/{id}/watch', login),
   op('http', 'POST /api/stream/{id}/shell', login),
@@ -139,7 +127,6 @@ export const httpOps = [
   op('http', 'POST /api/agent/{id}', login),
   op('http', 'POST /api/agent/{id}/lease', login),
   op('http', 'GET /api/sessions', login),
-  op('http', 'POST /api/sessions', login),
   op('http', 'GET /api/sessions/{id}', login),
   op('http', 'PATCH /api/sessions/{id}', login),
   op('http', 'DELETE /api/sessions/{id}', login),

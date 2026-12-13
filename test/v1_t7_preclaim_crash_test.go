@@ -162,7 +162,7 @@ func claimingEntries(t *testing.T, dataDir string) map[string]map[string]any {
 	return cf.Items
 }
 
-func TestV1T7PreClaimCrashJournalReplay(t *testing.T) {
+func TestPreClaimCrashJournalReplay(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "t7: pre-claim crash, journal replay adopts",
 		[]map[string]any{

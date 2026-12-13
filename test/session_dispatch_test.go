@@ -1,0 +1,123 @@
+// carries: apps/station/src/engine/projects.ts, packages/execution/src/butler/*, test/fakepi/project.go
+
+package test
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func newSessionDaemon(t *testing.T, inst *v1Install, opts ...daemonOpt) *v1Daemon {
+	t.Helper()
+	d := newV1Daemon(t, inst, opts...)
+	// The production entry's interactive workspace must match its execution mapping.
+	if host, ok := d.host().(tsStationHost); ok {
+		// Headless sessions authorize paths under the station process's cwd.
+		if len(host.argv) == 0 {
+			d.workspace = filepath.Join(d.dataDir, "workspace")
+			if err := os.Mkdir(d.workspace, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		host.argv = append([]string(nil), host.argv...)
+		for i, arg := range host.argv {
+			if strings.HasPrefix(arg, "PF_STATION_WORKSPACE=") {
+				host.argv[i] = "PF_STATION_WORKSPACE=" + d.workspace
+			}
+		}
+		d.entry = host
+	}
+	d.sessionFixture = true
+	d.extraEnv = append(d.extraEnv, sessionEnvironment(d)...)
+	t.Cleanup(func() {
+		if t.Failed() {
+			for _, row := range fakeJournal(t, d.workspace) {
+				if row["type"] == "project_error" {
+					t.Logf("project session: %v", row["detail"])
+				}
+			}
+		}
+	})
+	return d
+}
+
+func sessionEnvironment(d *v1Daemon) []string {
+	return []string{"PF_STATION_PI=" + d.inst.fakepiPath, "PF_STATION_STATE=" + filepath.Join(d.dataDir, "station"), "PF_STATION_WORKSPACE=" + d.workspace}
+}
+
+func prepareSessionPlan(t *testing.T, inst *v1Install, wi string, steps ...string) {
+	t.Helper()
+	path := filepath.Join(inst.planDir, wi+".json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &plan); err != nil {
+		t.Fatal(err)
+	}
+	if plan["by_step"] == nil {
+		var actions []struct{ ID string }
+		if err := json.Unmarshal(plan["actions"], &actions); err != nil {
+			t.Fatal(err)
+		}
+		var bodies []json.RawMessage
+		if err := json.Unmarshal(plan["actions"], &bodies); err != nil {
+			t.Fatal(err)
+		}
+		byStep := map[string][]json.RawMessage{}
+		infer := len(steps) == 0
+		for i, a := range actions {
+			if a.ID == "" {
+				t.Fatal("session action needs a step id")
+			}
+			if infer && len(byStep[a.ID]) == 0 {
+				steps = append(steps, a.ID)
+			}
+			byStep[a.ID] = append(byStep[a.ID], bodies[i])
+		}
+		plan["by_step"], err = json.Marshal(byStep)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(steps) > 0 {
+		plan["project_steps"], err = json.Marshal(steps)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	plan["session_turn"] = json.RawMessage(`true`)
+	raw, err = json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func submitSessionPlan(t *testing.T, d *v1Daemon, wi string) string {
+	t.Helper()
+	prepareSessionPlan(t, d.inst, wi)
+	d.start()
+	d.pf(t, "submit", wi)
+	dir := filepath.Join(d.dataDir, "cells", "default", "capsules", wi)
+	t.Cleanup(func() {
+		if t.Failed() {
+			for _, e := range fakeJournal(t, dir) {
+				t.Logf("step round=%v event=%v exit=%v", e["spawn_n"], e["type"], e["exit_code"])
+				if e["type"] == "step_handoff_failed" {
+					t.Logf("handoff: %v", e["output"])
+				}
+			}
+			for _, e := range fakeJournal(t, d.workspace) {
+				t.Logf("butler event=%v", e["type"])
+			}
+		}
+	})
+	return dir
+}

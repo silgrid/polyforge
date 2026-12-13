@@ -30,7 +30,7 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-func TestPF451StepEnvDeployKeepsTheCredentialOutOfTheStep(t *testing.T) {
+func TestStepEnvDeployKeepsTheCredentialOutOfTheStep(t *testing.T) {
 	remote := pf450Remote(t)
 	inst := newV1InstallRepos(t, []api.ProjectRepo{{Name: "app", URL: remote.url}})
 	commandPath := inst.binDir + string(os.PathListSeparator) + os.Getenv("PATH")

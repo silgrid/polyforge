@@ -7,7 +7,7 @@ package test
 // daemon ends it — after the accepted hand-off, after the third dispatch
 // in a row whose turn ended without one (workflow contract 4: a refused
 // `pf step handoff` records nothing, so the turn ends without a hand-off),
-// after a rule-1b retry (TestW159ClaudeD7) — while a kill -9 mid-turn is
+// after a rule-1b retry (TestClaudeFailureAdvancesToTheNextCandidate) — while a kill -9 mid-turn is
 // still today's exit_other death. Against
 // the REAL `pf daemon` and the fakepi claude persona (test/fakepi/
 // claude.go), whose journal names why each process exited (stdin EOF or
@@ -54,7 +54,7 @@ func w159WaitSpawns(t *testing.T, capDir string, n int, bound time.Duration) []m
 // user message, the process idled after its turn, and the daemon ended it
 // (an exit line of the daemon's making: stdin EOF or SIGTERM); nothing of
 // the work item is alive afterwards.
-func TestV26aClaudeInteractiveDispatchEndsByTheDaemon(t *testing.T) {
+func TestClaudeInteractiveDispatchEndsByTheDaemon(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w079Yaml(t, ws, w159Yaml)
@@ -88,7 +88,7 @@ func TestV26aClaudeInteractiveDispatchEndsByTheDaemon(t *testing.T) {
 // ended_without_result — no ok turn, no clean exit), the step is retried
 // in place on the same model with its session resumed, and the work
 // item completes.
-func TestV26aClaudeKill9MidTurnStaysExitOther(t *testing.T) {
+func TestClaudeKill9MidTurnStaysExitOther(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w079Yaml(t, ws, w159Yaml)
@@ -140,7 +140,7 @@ func TestV26aClaudeKill9MidTurnStaysExitOther(t *testing.T) {
 // turn ends without a hand-off, the daemon tears its process down before
 // resuming the session with the reminder, the third in a row blocks the
 // work item, and no claude process outlives the block.
-func TestV26aClaudeRefusedEnvelopesTearEveryProcessDown(t *testing.T) {
+func TestClaudeRefusedEnvelopesTearEveryProcessDown(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w079Yaml(t, ws, w159Yaml)

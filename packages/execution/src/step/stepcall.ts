@@ -1,287 +1,134 @@
-// stepcall.ts — `pf step`, a step's one entry point (polyforge#286 dev.29 E1; Go:
-// internal/polyforge/daemon/stepcall.go). Every subcommand arrives as one call:
-//
-//	POST /step/call   {verb, args}
-//
-// verb: handoff | ask | recall | memory.show | remember | lock-check | hub.<verb> | heavy.<verb> | env.deploy | note.add | note.list |
-// note.mark | followup.add | followup.list.
-//
-// The call is appended to the capsule's call ledger (runtime-state/step-calls.jsonl, @polyforge/pf-engine/stepcall)
-// BEFORE it runs — a ledger that cannot be written runs nothing — and what it came to (ok, refused, failed; an
-// accepted hand-off's record; the hub writes recorded pending) is appended after it, before the answer leaves: the
-// ledger is the record of the step's calls, so a result it does not carry counts as not done. An accepted hand-off
-// ends its dispatch: its tokens are revoked once the result line is on the ledger.
-//
-// Reach (project rule: a step agent holds no AIHub credential): step agents only. The caller is the dispatch its
-// token names (req.identity.claims: Cell, work item, step, spawn), never anything the request or the caller's
-// environment says; the guard (E0) lets a step token through to this one write and refuses a task token, and this
-// route refuses the user face (no token) DAEMON-403. The calls reach AIHub only through the Cell's own client,
-// scoped to the calling step's project.
-
-import * as capsule from '../capsule/index.ts';
-import { diagnosticString as quoted } from '@polyforge/kernel';
-import { rawMembers, stepInput, trimSpace } from '../request.ts';
-import { hubFields } from './hub-data.ts';
-import { byteText, GoRawJSON } from '@polyforge/kernel';
-import { ERROR_CODES, encodeDocument, OrderedObject, parseOrdered } from '@polyforge/contract/host';
-import * as stepcall from '@polyforge/pf-engine/stepcall';
-import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
-import { STEP_CALL_PATH } from '@polyforge/identity';
-import { answerError, answerErrorOf, answerJSON, type RouteHandler, type RouteRequest } from '@polyforge/contract/host';
-import { readCapsuleExecution } from './lanegraph.ts';
-import { handoffVerb } from './stephandoff.ts';
-import { heavyVerb } from './stepheavy.ts';
+import { join } from 'node:path';
+import { writeAsync } from '@polyforge/kernel';
+import { stepInjection } from '@polyforge/memory';
+import { recallSnapshot } from './memface.ts';
+import type { AihubClient } from '@polyforge/hub';
+import { GoRawJSON, PfError } from '@polyforge/kernel';
+import { ERROR_CODES, LandingRecordAttr, type EngineResponse } from '@polyforge/contract/host';
+import type { Guard, Run } from '../guard/index.ts';
+import { stepInput, trimSpace } from '../request.ts';
+import { append, rows } from '../tools/records.ts';
+import { frozenLane } from '../tools/snapshot.ts';
+import type { StepServices } from '../tools/step.ts';
 import { envVerb } from './stepenvdeploy.ts';
-import { hubVerb } from './stephub.ts';
+import { hubVerb, stepFileSource, stepHubSink } from './stephub.ts';
 import { followupVerb } from './stepfollowup.ts';
 import { noteVerb } from './stepnote.ts';
-import { forwardMemoryRead, forwardMemorySearchQuery, stepCaller, stepRememberAs } from './stepmem.ts';
-import { defaultDriverReadings } from './driver.ts';
-import type { ResolvedStepDeps, StepHubContext, StepDeps, StepJob } from './types.ts';
+import { forwardMemoryRead, forwardMemorySearchQuery, stepRememberAs } from './stepmem.ts';
+import { resolveRefs, type Op } from './ops.ts';
+import type { StepHubContext, StepJob } from './types.ts';
 
-const VerbEnvPrefix = 'env.';
+export type ProductionSteps = StepHubContext & { root: string; guard: Guard; hub: AihubClient };
+type Line = { kind: 'call' | 'result'; seq: number; at: string; round: number; step: string; verb: string;
+  args?: string; outcome?: string; error?: string; code?: string; call?: number; pending?: Op[] | null };
+export type StepCall = {
+  cell: ProductionSteps; j: StepJob; started: string; call: Line;
+  grants: { verbs: string[]; attrs?: string[] }; previous: Op[]; pending?: Op[] | null;
+};
 
-/** maxStepCallBytes bounds one call's request. */
-export const maxStepCallBytes = 1 << 20;
-
-/** One `pf step` call (Go stepCallRequest). */
-interface StepCallRequest {
-  verb?: string;
-  args?: GoRawJSON;
+function log(dir: string) { return join(dir, 'step-calls.jsonl'); }
+export function calls(dir: string) {
+  const lines = rows<Line>(log(dir));
+  for (const line of lines) for (const op of line.pending ?? []) {
+    if (op.value) op.value = new GoRawJSON(op.value.text);
+  }
+  return lines;
+}
+function writes(lines: Line[], round: number) {
+  return lines.filter(l => l.round === round && l.outcome === 'ok').flatMap(l => l.pending ?? []);
 }
 
-function readCall(body: Uint8Array): StepCallRequest {
-  const call: StepCallRequest = {};
-  const text = byteText(body);
-  const doc = parseOrdered(text);
-  if (doc === null) return call;
-  if (!(doc instanceof OrderedObject)) {
-    const kind = Array.isArray(doc) ? 'array' : typeof doc === 'bigint' ? 'number' : typeof doc;
-    throw new Error(`json: cannot unmarshal ${kind} into Go value of kind struct (daemon.stepCallRequest)`);
-  }
-  for (const [key, raw] of rawMembers(text)) {
-    if (key.toLowerCase() === 'args') call.args = new GoRawJSON(raw);
-    if (key.toLowerCase() === 'verb') {
-      const verb: unknown = JSON.parse(raw);
-      if (verb === null) continue;
-      if (typeof verb !== 'string') {
-        throw new Error(`json: cannot unmarshal ${Array.isArray(verb) ? 'array' : typeof verb} into Go value of kind string`);
-      }
-      call.verb = verb;
+async function serve(sc: StepCall, verb: string, args: GoRawJSON): Promise<EngineResponse> {
+  switch (verb) {
+    case 'recall': return recallVerb(sc, args);
+    case 'memory.show': {
+      const { id } = stepInput(args, ['id']);
+      if (!id?.trim()) throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'memory show: the memory id is required');
+      return forwardMemoryRead(sc.cell, id, sc.j.project);
     }
-  }
-  return call;
-}
-
-/**
- * One call being served (Go stepCall): the caller's job, its ledger call line and the execution record read for
- * it, and what the verb leaves for the result line (set only on success).
- */
-export class StepCall {
-  readonly deps: ResolvedStepDeps;
-  readonly cell: StepHubContext;
-  readonly j: StepJob;
-  readonly call: stepcall.Line;
-  readonly ex: capsule.Execution | null;
-  readonly signal: AbortSignal;
-  /** an accepted hand-off's record */
-  handoff: stepcall.Handoff | null = null;
-  /** the hub writes recorded pending */
-  pending: stepcall.Op[] | null = null;
-
-  constructor(deps: ResolvedStepDeps, cell: StepHubContext, j: StepJob, call: stepcall.Line, ex: capsule.Execution | null, signal: AbortSignal) {
-    this.deps = deps;
-    this.cell = cell;
-    this.j = j;
-    this.call = call;
-    this.ex = ex;
-    this.signal = signal;
-  }
-
-  now(): Date {
-    return (this.deps.now ?? (() => new Date()))();
-  }
-
-  /** The step's record in the execution record (null = none). */
-  stepRecord(): capsule.Step | null {
-    return this.ex?.steps?.[this.j.step] ?? null;
+    case 'remember': return stepRememberAs(sc.cell, sc.j, stepInput(args, ['Type', 'Title', 'Content', 'Project', 'work_item'], { list: 'Tags', name: 'daemon.stepRememberRequest' }));
+    case 'env.deploy': return envVerb(sc, 'deploy', args);
+    case 'note.add': case 'note.mark': case 'note.list': return noteVerb(sc, verb, args);
+    case 'followup.add': case 'followup.list': return followupVerb(sc, verb, args);
+    default:
+      if (verb.startsWith('hub.')) return hubVerb(sc, verb.slice(4), args);
+      throw new PfError(ERROR_CODES.ErrDaemonBadInput, `no pf step verb "${verb}" (the verbs: handoff, recall, memory.show, remember, hub, env.deploy, note, followup)`);
   }
 }
 
-/** Go stepRound: step's round on the execution record (0 when none). */
-export function stepRound(ex: capsule.Execution | null, step: string): number {
-  const st = ex?.steps?.[step];
-  return st ? Number(st.round ?? 0) : 0;
-}
-
-/**
- * Go stepCallChecks: whether verb is a checking call — one that reads the capsule's record and then appends to it
- * (the route holds the capsule's step-call lock across it). The reads (recall, memory show, remember, hub get and
- * list) take no lock: a slow AIHub never holds a hand-off.
- */
-export function stepCallChecks(verb: string): boolean {
-  if (verb.startsWith(stepcall.VerbHubPrefix)) return stepcall.isHubWrite(verb.slice(stepcall.VerbHubPrefix.length));
-  return verb === stepcall.VerbHandoff;
-}
-
-/** A per-capsule FIFO lock (Go stepCallLocks: a sync.Map of mutexes). Held across that capsule's file I/O only. */
-class CapsuleLocks {
-  readonly #tails = new Map<string, Promise<void>>();
-  async lock(key: string): Promise<() => void> {
-    const prev = this.#tails.get(key) ?? Promise.resolve();
-    let release!: () => void;
-    const held = new Promise<void>((r) => (release = r));
-    const tail = prev.then(() => held);
-    this.#tails.set(key, tail);
-    await prev;
-    return () => {
-      release();
-      if (this.#tails.get(key) === tail) this.#tails.delete(key);
-    };
-  }
-}
-
-
-/**
- * The /step/call handler (Go Daemon.stepCallRoute): records, serves and settles one call. registerStep attaches
- * it to the station's ('POST', '/step/call', 'cell') row.
- */
-export function stepCallHandler(given: StepDeps): RouteHandler {
-  const deps: ResolvedStepDeps = { ...given, driver: { ...defaultDriverReadings(), ...given.driver } };
-  const locks = new CapsuleLocks();
-  return async (req: RouteRequest): Promise<EngineResponse> => {
-    const cell = req.hub === null ? null : deps.cell(req.hub);
-    const caller = stepCaller(STEP_CALL_PATH, req, cell);
-    if ('answer' in caller) return caller.answer;
-    const { j } = caller;
-    const c = cell!;
-    let reqErr = '';
-    let r: StepCallRequest = {};
-    if (req.body.length > maxStepCallBytes) {
-      reqErr = `the call is over the ${maxStepCallBytes}-byte bound: put the detail into files and name their paths`;
-    } else {
-      try {
-        r = readCall(req.body);
-      } catch (e) {
-        reqErr = `the call is not a valid {verb, args} JSON request: ${(e as Error).message}`;
+export function productionSteps(cell: ProductionSteps): StepServices {
+  const invoke: NonNullable<StepServices['memory']> = async (scope, verb, args, signal) => {
+    const { wi, project, step, round, session } = scope;
+    return cell.guard.withStep(wi, session, async run => {
+      signal?.throwIfAborted();
+      const capsuleDir = join(cell.root, wi);
+      const started = cell.guard.ledger(wi).findLast(e => e.change.kind === 'step.started');
+      if (started?.change.kind !== 'step.started' || started.change.session !== session || started.change.step !== step || run.round !== round) {
+        throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'The run ledger does not name the calling dispatch');
       }
-    }
-    const verb = (r.verb ?? '').toWellFormed();
-    // A checking call (a hand-off, an ask, a hub write) reads the record it then appends to: it holds the
-    // capsule's step-call lock from its call line through its result line, so a second call of the dispatch sees
-    // the first one's result (the once-only hand-off, the key a pending file holds, the writes refused after the
-    // hand-off).
-    const unlock = reqErr === '' && stepCallChecks(verb) ? await locks.lock(j.capsuleDir) : null;
-    try {
-      const ex = await readCapsuleExecution(j.capsuleDir);
-      const line: stepcall.LineInit = { kind: stepcall.KindCall, step: j.step, round: stepRound(ex, j.step), spawn: j.attempt, verb };
-      if (reqErr === '' && r.args !== undefined && r.args.text.length > 0) line.args = r.args;
-      const now = () => (deps.now ?? (() => new Date()))();
-      let call: stepcall.Line;
+      const raw = JSON.stringify(args);
+      let lines: Line[], call: Line;
       try {
-        call = await stepcall.append(j.capsuleDir, line, { now });
-      } catch (e) {
-        return answerError(ERROR_CODES.ErrDaemonInternal, 'the call was not run: it could not be recorded in the call ledger: ' + (e as Error).message);
+        lines = calls(capsuleDir);
+        call = { kind: 'call', seq: lines.length + 1, at: new Date().toISOString(), round, step, verb, args: raw };
+        append(log(capsuleDir), call);
+      } catch (error) {
+        throw new PfError(ERROR_CODES.ErrDaemonInternal, `Call was not run: ${error}`);
       }
-      const sc = new StepCall(deps, c, j, call, ex, req.signal);
-      let ans: EngineResponse;
-      if (reqErr !== '') ans = answerError(ERROR_CODES.ErrDaemonBadInput, reqErr);
-      else {
-        try {
-          ans = await serve(sc, verb, r.args);
-        } catch (e) {
-          ans = answerErrorOf(e);
+      const grants = frozenLane(run.lane).header.steps.find(s => s.id === step)?.hub ?? { verbs: [] };
+      const j = { wi, project, step, attempt: round, capsuleDir, slug: String(run.lane.slug ?? ''), model: started.change.model ?? '' };
+      const sc: StepCall = { j, cell, started: started.at, call, grants, previous: writes(lines, round) };
+      let outcome = 'failed', code: string | undefined, error: string | undefined;
+      try {
+        const answer = await serve(sc, verb, new GoRawJSON(raw));
+        const text = Buffer.from(answer.body).toString('utf8');
+        const value = text && JSON.parse(text);
+        if (answer.status >= 300) {
+          outcome = answer.status < 500 ? 'refused' : 'failed';
+          throw new PfError(value.code, value.detail);
         }
-      }
-      const res: stepcall.LineInit = { kind: stepcall.KindResult, step: call.step, round: call.round, spawn: call.spawn, verb: call.verb, call: call.seq };
-      if (ans.status < 300) {
-        res.outcome = stepcall.OutcomeOK;
-        res.handoff = sc.handoff;
-        res.pending = sc.pending;
-      } else {
-        res.outcome = ans.status < 500 ? stepcall.OutcomeRefused : stepcall.OutcomeFailed;
-        try {
-          const ae = hubFields(ans.body, ['code', 'detail']);
-          res.code = ae.code ?? '';
-          res.error = ae.detail ?? '';
-        } catch {
-          // not an envelope: the outcome alone
+        outcome = 'ok';
+        return value;
+      } catch (err) {
+        error = String(err);
+        if (err instanceof PfError) {
+          code = err.code;
+          if (err.httpStatus < 500) outcome = 'refused';
         }
+        throw err;
+      } finally {
+        append(log(capsuleDir), { kind: 'result', seq: call.seq + 1, call: call.seq, step, round, verb,
+          at: new Date().toISOString(), outcome, error, code, pending: sc.pending });
       }
-      try {
-        await stepcall.append(j.capsuleDir, res, { now });
-      } catch (e) {
-        return answerError(
-          ERROR_CODES.ErrDaemonInternal,
-          `call ${call.seq} ran, but what it came to could not be recorded in the call ledger, so it counts as not done: ${(e as Error).message}`,
-        );
-      }
-      // the accepted hand-off is on the ledger: the dispatch has ended, and its tokens with it
-      // (revoked by the claims the tokens were minted with, which name the dispatch exactly)
-      if (res.outcome === stepcall.OutcomeOK && sc.handoff !== null && req.identity.kind === 'step') {
-        const c = req.identity.claims;
-        deps.tokens.revokeDispatch(c.wi, c.step, c.spawnN);
-        cell?.heavy?.releaseDispatch(c.wi, c.step, c.spawnN);
-      }
-      return ans;
-    } finally {
-      unlock?.();
-    }
+    });
   };
-}
-
-/** Runs the call's verb (Go stepCall.serve). A thrown PfError is the verb's refusal. */
-async function serve(sc: StepCall, verb: string, args: GoRawJSON | undefined): Promise<EngineResponse> {
-  switch (true) {
-    case verb === stepcall.VerbHandoff:
-      return handoffVerb(sc, args);
-    case verb === stepcall.VerbRecall:
-      return recallVerb(sc, args);
-    case verb === stepcall.VerbMemoryShow: {
-      const a = stepInput(args, ['id']);
-      if (trimSpace(a.id ?? '') === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'memory show: the memory id is required');
-      return forwardMemoryRead(sc.cell, a.id!, sc.j.project);
+  async function flush(run: Run) {
+    const { wi, step, round } = run;
+    const pending = writes(calls(join(cell.root, wi)), round);
+    const grants = frozenLane(run.lane).header.steps.find(s => s.id === step)?.hub;
+    const sink = stepHubSink(cell.hub, () => stepFileSource(cell.hub!, wi, !!grants?.attrs?.includes('claim_for')));
+    const refs = new Map<string, string>();
+    for (const op of pending) {
+      const resolved = resolveRefs(op, refs);
+      if (op.verb === 'file') refs.set(op.key!, await sink.file(null, resolved, step));
+      else await sink.attrs(null, resolved);
     }
-    case verb === stepcall.VerbLockCheck:
-      return lockCheckVerb(sc, args);
-    case verb === stepcall.VerbRemember:
-      return stepRememberAs(sc.cell, sc.j, stepInput(args, ['Type', 'Title', 'Content', 'Project', 'work_item'], { list: 'Tags', name: 'daemon.stepRememberRequest' }));
-    case verb.startsWith(stepcall.VerbHubPrefix):
-      return hubVerb(sc, verb.slice(stepcall.VerbHubPrefix.length), args);
-    case verb.startsWith(stepcall.VerbHeavyPrefix):
-      return heavyVerb(sc, verb.slice(stepcall.VerbHeavyPrefix.length), args);
-    case verb.startsWith(VerbEnvPrefix):
-      return envVerb(sc, verb.slice(VerbEnvPrefix.length), args);
-    case verb === stepcall.VerbNoteAdd || verb === stepcall.VerbNoteList || verb === stepcall.VerbNoteMark:
-      return noteVerb(sc, verb, args);
-    case verb === stepcall.VerbFollowupAdd || verb === stepcall.VerbFollowupList:
-      return followupVerb(sc, verb, args);
   }
-  return answerError(
-    ERROR_CODES.ErrDaemonBadInput,
-    `no pf step verb ${quoted(verb)} (the verbs: handoff, recall, memory.show, remember, lock-check, hub.<verb>, heavy.<verb>, env.deploy, note.add, note.list, note.mark, followup.add, followup.list)`,
-  );
+  async function prepare(wi: string, branch?: string) {
+    const dir = join(cell.root, wi);
+    const item = await cell.hub.getWorkItem(wi);
+    if (branch) {
+      const items = await cell.hub.listChildren(wi);
+      const children = (items ?? []).sort((a,b) => a.seq - b.seq).map(({id, slug, status, attrs}) =>
+        ({ id, slug, status, landing: attrs?.[LandingRecordAttr] }));
+      await writeAsync(join(dir, 'runtime-state/children.json'), Buffer.from(JSON.stringify({ version: 1, children })), 0o644);
+    }
+    const memory = await stepInjection({ dir, item, recall: recallSnapshot(cell.hub) });
+    return { slug: item.slug, memory };
+  }
+  return { unknown: invoke, memory: invoke, hub: invoke, note: invoke, followup: invoke, env: invoke, flush, prepare };
 }
 
-
-/**
- * Go lockCheckVerb, `pf step lock-check --repo <claim repo name>`: the station renews the ticket's landing lease of
- * that repository and answers ok only while it still holds it. Every refusal — no lease, a lost lease, a token the
- * server rejects, a transport failure — means the caller must not merge. The answer carries no lease token.
- */
-async function lockCheckVerb(sc: StepCall, raw: GoRawJSON | undefined): Promise<EngineResponse> {
-  const a = stepInput(raw, ['repo']);
-  const repo = trimSpace(a.repo ?? '');
-  if (repo === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'lock-check: --repo <claim repo name> is required');
-  try {
-    await sc.cell.checkLease(sc.signal, sc.j.wi, repo);
-  } catch (e) {
-    return answerError(ERROR_CODES.ErrDaemonConflict, 'lock-check refused: ' + (e as Error).message);
-  }
-  return answerJSON(200, encodeDocument({ repo, status: 'held' }));
-}
-
-/** Go recallVerb, `pf step recall`: one search of the calling step's project (search only, the project fixed). */
 async function recallVerb(sc: StepCall, raw: GoRawJSON | undefined): Promise<EngineResponse> {
   const a = stepInput(raw, ['q', 'type', 'match'], { list: 'tags', limit: 'limit' });
   const q = new Map<string, string>([['q', a.q ?? '']]);

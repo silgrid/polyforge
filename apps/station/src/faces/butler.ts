@@ -1,34 +1,73 @@
-import { maxHandbookBytes, type createButler } from '@polyforge/execution';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { write } from '@polyforge/kernel';
+import { maxHandbookBytes } from '@polyforge/execution';
+import { owner, type StationServices } from '../services.ts';
 import { HttpError, json, readJson, type Data } from '../http.ts';
 import type { PageBindings, PageCall, PageHandler } from './page.ts';
 
-export function butlerPages(butler: ReturnType<typeof createButler>): PageBindings {
-  function reply({ verify, res }: PageCall, body: Data) {
-    verify();
-    json(res, 200, body);
-  }
-  const write = (limit: number, run: (input: Data, params: PageCall['params']) => Data | Promise<Data>): PageHandler => async call => {
-    if (call.req.headers.origin !== call.origin.origin) {
-      throw new HttpError(403, '需要主机页面发起的请求（Origin）。', { ok: false, outcome: 'refused' });
-    }
-    const input = await readJson(call.req, limit);
-    call.verify();
-    reply(call, await run(input, call.params));
+export function butlerPages(services: StationServices, state: string): PageBindings {
+  const file = join(state, 'butler', 'settings.json');
+  services.threshold = () => {
+    try { return JSON.parse(readFileSync(file, 'utf8')).handoverThreshold; }
+    catch { return 600_000; }
   };
+  const post = (run: (input: Data, params: PageCall['params']) => Promise<Data>): PageHandler => async call => {
+    if (call.req.headers.origin !== call.origin.origin) throw new HttpError(403, '需要主机页面发起的请求（Origin）。');
+    const input = await readJson(call.req, maxHandbookBytes + 1024);
+    call.verify();
+    json(call.res, 200, await run(input, call.params));
+  };
+  function row(cell: unknown, project: unknown) {
+    const driver = services.hubs.get(String(cell))?.projects.rows.get(String(project));
+    if (!driver) throw new HttpError(404, '这个项目在本机没有管家。');
+    return driver;
+  }
+  async function view(driver: ReturnType<typeof row>) {
+    const item = driver.view();
+    const pending = await services.mailbox.for(owner, { hub: item.cell, project: item.project }).inbox('owner', { unread: true });
+    const usage = item.sessionId && services.sessions.contextUsage(owner, { id: item.sessionId });
+    return { ...item, ...(usage && { context: { used: usage.usedTokens, threshold: services.threshold() } }),
+      pending: pending.filter(m => m.hub === item.cell && m.project === item.project).map(m => ({ ...m, title: m.text, slug: m.ref?.wi, step: m.ref?.step, options: m.options ?? [] })) };
+  }
+  async function book(driver: ReturnType<typeof row>) {
+    const project = await services.handbook?.read(driver.pair);
+    return { project: project ?? { text: '' }, general: { text: await driver.source.handbook.read(), modified: true, factoryUpdated: false } };
+  }
   return {
-    'GET /api/butler': call => {
+    'GET /api/butler': async call => {
+      const rows = await Promise.all([...services.hubs.values()].flatMap(h => [...h.projects.rows.values()].map(view)));
       call.verify();
-      reply(call, { handoverThreshold: butler.threshold(), rows: butler.view() });
+      json(call.res, 200, { handoverThreshold: services.threshold(), rows });
     },
-    'PUT /api/butler/settings': write(1024, butler.settings),
+    'PUT /api/butler/settings': post(async ({ handoverThreshold: value }) => {
+      if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 50_000 || value > 2_000_000) throw new HttpError(400, '交接阈值须是 50000 到 2000000 之间的整数。');
+      write(file, Buffer.from(JSON.stringify({ handoverThreshold: value })), 0o600);
+      return { handoverThreshold: value };
+    }),
     'GET /api/butler/handbook': async call => {
       const query = call.url.searchParams;
+      const value = await book(row(query.get('cell'), query.get('project')));
       call.verify();
-      reply(call, await butler.handbookOf(query.get('cell') ?? '', query.get('project') ?? ''));
+      json(call.res, 200, value);
     },
-    'PUT /api/butler/handbook': write(maxHandbookBytes + 1024, input => butler.editHandbook(input, false)),
-    'POST /api/butler/handbook/restore': write(maxHandbookBytes + 1024, input => butler.editHandbook(input, true)),
-    'POST /api/butler/{profile}/{project}/restart': write(16 * 1024, (input, { profile, project }) => butler.act(profile, project, input, 'restart')),
-    'POST /api/butler/{profile}/{project}/answer': write(16 * 1024, (input, { profile, project }) => butler.act(profile, project, input, 'answer')),
+    'PUT /api/butler/handbook': post(async ({ cell, project, text, part }) => {
+      const driver = row(cell, project);
+      if (typeof text !== 'string' || Buffer.byteLength(text) > maxHandbookBytes) throw new HttpError(400, '手册内容无效。');
+      if (part === 'general') await driver.source.handbook.write(text);
+      else if (part === 'project' && services.handbook) await services.handbook.write(driver.pair, text);
+      else throw new HttpError(400, '请选择通用或项目手册。');
+      return book(driver);
+    }),
+    'POST /api/butler/handbook/restore': post(async ({ cell, project }) => {
+      const driver = row(cell, project);
+      await driver.source.handbook.reset();
+      return book(driver);
+    }),
+    'POST /api/butler/{profile}/{project}/restart': post(async (_, { profile, project }) => {
+      const driver = row(profile, project);
+      await driver.restart();
+      return { row: await view(driver) };
+    }),
   };
 }

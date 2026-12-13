@@ -74,34 +74,18 @@ const (
 	relGateDockerfile = "FROM gate-image\n"
 )
 
-// relGateTree writes the gate definition and copies the real gate tools
-// (and the scope engine whose plan the gate runs) into dir.
 func relGateTree(t *testing.T, dir string) {
 	t.Helper()
 	relWrite(t, filepath.Join(dir, ".polyforge", "verify-scope.conf"), relGateConf, 0o644)
 	relWrite(t, filepath.Join(dir, ".polyforge", "Dockerfile.verify"), relGateDockerfile, 0o644)
-	for _, tool := range []string{"tools/gate-id", "tools/green-tag", "workflows/_shared/scripts/verify-scope", "workflows/_shared/scripts/audit-deps"} {
+	for _, tool := range []string{"tools/gate-id", "tools/green-tag", "tools/gate/lib/audit.mjs", "tools/audit-deps"} {
 		raw, err := os.ReadFile(filepath.Join("..", filepath.FromSlash(tool)))
 		if err != nil {
 			t.Fatal(err)
 		}
 		relWrite(t, filepath.Join(dir, filepath.FromSlash(tool)), string(raw), 0o755)
 	}
-	// the gate itself: the tree's workflow script and its library
-	// (workflows/_shared/scripts/gate.py, pfstep), as the release runs it
-	scripts := filepath.Join("..", "workflows", "_shared", "scripts")
-	files, err := filepath.Glob(filepath.Join(scripts, "pfstep", "*.py"))
-	if err != nil || len(files) == 0 {
-		t.Fatalf("the gate's library: %v %v", files, err)
-	}
-	for _, src := range append(files, filepath.Join(scripts, "gate.py")) {
-		raw, err := os.ReadFile(src)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rel, _ := filepath.Rel(filepath.Join("..", "workflows"), src)
-		relWrite(t, filepath.Join(dir, "workflows", rel), string(raw), 0o644)
-	}
+
 }
 
 // The fake world's workflow contract: the two files the
@@ -109,14 +93,14 @@ func relGateTree(t *testing.T, dir string) {
 // explanation as the real tree carries them (an empty list: no line starts
 // with a level-two heading).
 const (
-	relContractGo           = "internal/common/workflow/contract.go"
-	relContractPending      = "internal/common/workflow/contract-pending.md"
+	relLaneFormat           = "packages/contract/src/lane.ts"
+	relContractPending      = "packages/contract/lane-pending.md"
 	relContractPendingEmpty = "# Incompatible workflow-contract changes awaiting the next version bump\n\n" +
 		"Register an incompatible change below, one level-two heading per change.\n"
 )
 
-func relContractGoAt(version int) string {
-	return fmt.Sprintf("package workflow\n\nconst ContractVersion = %d\n", version)
+func relLaneFormatAt(version int) string {
+	return fmt.Sprintf("export const LANE_FORMAT = %d;\n", version)
 }
 
 func relGit(t *testing.T, dir string, args ...string) string {
@@ -161,7 +145,7 @@ func newRelWorld(t *testing.T, originTags, localTags []string) *relWorld {
 	// the workflow contract the release's contract check reads:
 	// a fixed version and an empty pending list, never the real files (the
 	// real list may hold entries one day and turn every release test red)
-	relWrite(t, filepath.Join(w.work, filepath.FromSlash(relContractGo)), relContractGoAt(1), 0o644)
+	relWrite(t, filepath.Join(w.work, filepath.FromSlash(relLaneFormat)), relLaneFormatAt(1), 0o644)
 	relWrite(t, filepath.Join(w.work, filepath.FromSlash(relContractPending)), relContractPendingEmpty, 0o644)
 	relGit(t, w.work, "add", "-A")
 	relGit(t, w.work, "commit", "-q", "-m", "first")
@@ -720,44 +704,20 @@ func TestReleaseScriptXrefsGateFailsBeforeTests(t *testing.T) {
 	}
 }
 
-// relAuditCmd answers the engine's own dependency-audit command for the
-// world's tree, the way release.sh takes its default: the command named
-// `audit` of workflows/_shared/scripts/verify-scope --json --full.
 func relAuditCmd(t *testing.T, w *relWorld) string {
 	t.Helper()
-	var out, errb strings.Builder
-	cmd := exec.Command("python3", filepath.Join("workflows", "_shared", "scripts", "verify-scope"), "--json", "--full")
+	cmd := exec.Command("node", "tools/gate/lib/audit.mjs")
 	cmd.Dir = w.work
-	cmd.Stdout = &out
-	cmd.Stderr = &errb
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("the scope engine could not report the world's audit command: %v\n%s", err, errb.String())
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("release audit command: %v", err)
 	}
-	var r struct {
-		Commands []struct {
-			Name string `json:"name"`
-			Cmd  string `json:"cmd"`
-		} `json:"commands"`
+	if strings.TrimSpace(string(out)) == "" {
+		t.Fatal("empty audit command")
 	}
-	if err := json.Unmarshal([]byte(out.String()), &r); err != nil {
-		t.Fatalf("the engine's --json report is not JSON: %v\n%s", err, out.String())
-	}
-	for _, c := range r.Commands {
-		if c.Name == "audit" {
-			return c.Cmd
-		}
-	}
-	t.Fatalf("the engine reports no audit command for the world's tree:\n%s", out.String())
-	return ""
+	return strings.TrimSpace(string(out))
 }
 
-// TestReleaseScriptAudit (polyforge#113): without RELEASE_AUDIT_CMD the
-// release's audit gate is the scope engine's own dependency-audit command,
-// verbatim - the invocation log names exactly the command the engine's
-// --json --full report names, declared production level included - and the
-// gate runs after the binary build, before anything is published, on a
-// tree with an auditable Go module and npm lockfile whose stub tools answer
-// green.
 func TestReleaseScriptAudit(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
 	// an auditable tree, like the real repository's: a Go module, a root

@@ -1,15 +1,16 @@
+import { diagnosticString } from '@polyforge/kernel';
+import { trimSpace } from '@polyforge/contract/host';
+import { basename } from 'node:path';
 // tables.ts — the cli.toml table families beside [daemon] (Go:
 // internal/polyforge/cli/config_tables.go [memory_policy."<path>".<entry>],
 // step_tiers.go [step_tiers],
 // config_validate.go checkFileRole). Every refusal names the
 // file, the line, the table and the key with Go's texts.
 
-import { base as basename } from '../../../pf-core/src/gostd/filepath.ts';
-import { goQuote, trimSpace } from '../../../pf-core/src/gostd/text.ts';
-import { normalizeCandidate } from '../../../workitem/src/config/candidate.ts';
-import { HostFileName, hostOnly, hostOnlyKeyNames, profileOfFile, validNamedProfile } from '../../../hub/src/config/cellcfg.ts';
-import type { Plan } from '../../../workspace/src/config/mapping.ts';
-import type { PolicyEntry } from '../../../memory/src/config/memorypolicy.ts';
+import { normalizeCandidate } from '@polyforge/contract/host';
+import { HostFileName, hostOnly, hostOnlyKeyNames, profileOfFile, validNamedProfile } from '@polyforge/hub';
+import type { Plan } from '@polyforge/workspace';
+import type { PolicyEntry } from '@polyforge/memory';
 import { DefaultKey, coreFlatKeys, parseQuotedArray, StepTiersSection, type ParsedConfig, type TableBlock, type WorkspaceSection } from '@polyforge/kernel';
 
 const policyEntryKeys = ['record', 'skip'];
@@ -46,7 +47,7 @@ export function normalizeCandidateList(items: readonly string[]): Checked<string
     } catch (err) {
       return { ok: false, reason: `item ${i}: ${(err as Error).message}` };
     }
-    if (seen.has(c)) return { ok: false, reason: `item ${i}: repeats ${goQuote(c)}` };
+    if (seen.has(c)) return { ok: false, reason: `item ${i}: repeats ${diagnosticString(c)}` };
     seen.add(c);
     out.push(c);
   }
@@ -71,14 +72,14 @@ export function parsePolicyTables(file: string, tables: readonly TableBlock[], s
   });
   const out: MemoryPolicyFamily = new Map();
   for (const t of tables) {
-    const table = `[memory_policy.${goQuote(t.path)}.${t.entry}]`;
+    const table = `[memory_policy.${diagnosticString(t.path)}.${t.entry}]`;
     const ws = resolve.get(t.path);
     if (ws === undefined) {
-      throw new TableKeyError(file, t.line, table, '', `${t.path} is not a mapped workspace — map it with a [workspace.${goQuote(t.path)}] section first (mapped: ${mapped.join(', ')})`);
+      throw new TableKeyError(file, t.line, table, '', `${t.path} is not a mapped workspace — map it with a [workspace.${diagnosticString(t.path)}] section first (mapped: ${mapped.join(', ')})`);
     }
     const projects = plan.projectsOf(ws) ?? [];
     if (t.entry !== DefaultKey && !projects.includes(t.entry)) {
-      throw new TableKeyError(file, t.line, table, '', `entry ${goQuote(t.entry)} is neither ${goQuote(DefaultKey)} nor a project of ${ws} (it maps: ${projects.join(', ')})`);
+      throw new TableKeyError(file, t.line, table, '', `entry ${diagnosticString(t.entry)} is neither ${diagnosticString(DefaultKey)} nor a project of ${ws} (it maps: ${projects.join(', ')})`);
     }
     const entry = parsePolicyEntry(file, table, t);
     if (out.get(ws)?.has(t.entry)) {
@@ -125,7 +126,7 @@ function checkPolicyList(items: readonly string[]): Checked<string[]> {
   for (let i = 0; i < items.length; i++) {
     const s = trimSpace(items[i]!);
     if (s === '') return { ok: false, reason: `item ${i} is empty` };
-    if (list.includes(s)) return { ok: false, reason: `item ${i} repeats ${goQuote(s)}` };
+    if (list.includes(s)) return { ok: false, reason: `item ${i} repeats ${diagnosticString(s)}` };
     list.push(s);
   }
   return { ok: true, value: list };
@@ -142,7 +143,7 @@ export function parseStepTiersTable(file: string, t: TableBlock | null): Map<str
   const seen = new Set<string>();
   for (const kv of t.rows) {
     const refuse = (reason: string) => new TableKeyError(file, kv.line, table, kv.key, reason);
-    if (!stepTierName.test(kv.key)) throw refuse(`${goQuote(kv.key)} is not a tier name (^[a-z][a-z0-9-]{0,39}$, the lane tier grammar)`);
+    if (!stepTierName.test(kv.key)) throw refuse(`${diagnosticString(kv.key)} is not a tier name (^[a-z][a-z0-9-]{0,39}$, the lane tier grammar)`);
     if (seen.has(kv.key)) throw refuse('duplicate key');
     seen.add(kv.key);
     let items: string[];

@@ -81,7 +81,11 @@ test('signed-in pages answer only the owner inbox and manage the selected worksp
   assert.equal((await post('/api/inbox/ack', { id: second.id, reply: 'yes' }, phone)).status, 200);
   assert.deepEqual((await manager.inbox(me)).map(m => m.text), ['continue', 'yes']);
   const selection = { workspace, project: scope.project };
-  assert.equal((await fetch(`${origin}/api/lanes?${new URLSearchParams(selection)}`, { headers: { cookie: phone } })).status, 403);
+  const mobile = (suffix: string) => fetch(`${origin}/api/lanes${suffix}?${new URLSearchParams({ ...selection, name: 'demo' })}`, { headers: { cookie: phone } });
+  assert.equal((await mobile('')).status, 200);
+  for (const action of ['write', 'copy', 'reset', 'publish', 'install']) {
+    assert.equal((await post(`/api/lanes/${action}?${new URLSearchParams(selection)}`, { name: 'demo' }, phone)).status, 403, action);
+  }
   const lanes = laneClient(transport, selection);
   const files = { 'LANE.md': formatLane({ format: 1, summary: 'test', lane: 'demo', steps: [
     { id: 'work', run: 'session', brief: 'do.md' },
@@ -89,6 +93,7 @@ test('signed-in pages answer only the owner inbox and manage the selected worksp
   assert.deepEqual(await lanes.list(), []);
   await lanes.write('demo', files);
   assert.deepEqual((await lanes.read('demo')).files, files);
+  assert.deepEqual((await (await mobile('/read')).json() as { files: LaneFiles }).files, files);
   await lanes.copy('demo', 'copy');
   assert.deepEqual(await lanes.publish('copy'), { name: 'copy', version: 1 });
   await lanes.reset('copy');

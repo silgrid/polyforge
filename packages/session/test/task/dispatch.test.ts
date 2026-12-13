@@ -23,7 +23,7 @@ import { TokenRegistry } from '../../../identity/src/index.ts';
 import {
   ExecRunner, RunFailure, StuckError, TaskClaudeTools, TaskPiTools, resolveBin, type ExecRunnerOptions, type RunExitFacts, type RunSpec,
 } from '../../src/task/index.ts';
-import { classifyExitFacts } from '../../../pf-engine/src/driver/loop/index.ts';
+import { classifyExitFacts } from '../../src/task/classify.ts';
 import { sleep, tempDir, type TestContext } from './helpers.ts';
 
 const opts = { timeout: 60_000 };
@@ -427,7 +427,7 @@ test('TestTaskAgentHasNoControllingTerminal (the station on a pty: `script` give
   // the probe's environment is minimal and its HOME a temp dir: nothing of this machine's own config is reachable
   const home = await tempDir(t);
   const r = spawnSync('script', ['-qec', `${process.execPath} --conditions=source ${probe}`, '/dev/null'], {
-    cwd: join(repoRoot, 'packages/pf-engine'), encoding: 'utf8', timeout: 30_000,
+    cwd: join(repoRoot, 'packages/session'), encoding: 'utf8', timeout: 30_000,
     env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: home, TMPDIR: home },
   });
   assert.equal(r.status, 0, r.stdout + r.stderr);

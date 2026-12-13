@@ -21,7 +21,6 @@ import (
 	"time"
 
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
-	"github.com/silgrid/polyforge/internal/common/workflow"
 )
 
 // w426Pf runs the real pf CLI against inst and d's socket and answers its
@@ -80,7 +79,7 @@ func w426QueueRow(t *testing.T, out, wi string) map[string]any {
 	return nil
 }
 
-// TestW426TerminalWorkItemOnRemovedBundleStillDisplays: a work item that
+// TestTerminalWorkItemOnRemovedBundleStillDisplays: a work item that
 // ran to its end on a bundle the next release no longer installs (it ran on
 // micro, then the daemon restarts on a tree without micro — the shape of
 // any lane removal), canceled work items bound to the four lanes
@@ -88,7 +87,7 @@ func w426QueueRow(t *testing.T, out, wi string) map[string]any {
 // control on the installed develop bundle all display through file show,
 // the JSON queue and watch --once, the same way; a queued one on a removed
 // bundle is refused at submit, naming it.
-func TestW426TerminalWorkItemOnRemovedBundleStillDisplays(t *testing.T) {
+func TestTerminalWorkItemOnRemovedBundleStillDisplays(t *testing.T) {
 	inst, _ := newV1InstallTaskRepo(t)
 	ran := inst.newWI(t, "w426: ran on a lane the next release removes", envelopeMicro(), nil)
 	d := newV1Daemon(t, inst)
@@ -105,7 +104,7 @@ func TestW426TerminalWorkItemOnRemovedBundleStillDisplays(t *testing.T) {
 	d2 := newV1Daemon(t, inst)
 	d2.start()
 	for _, gone := range []string{vehicleLane, "autopilot", "bug-fix", "chore", "feature-full"} {
-		if _, err := os.Stat(filepath.Join(inst.workflowsPath(), gone, workflow.WorkflowFile)); !os.IsNotExist(err) {
+		if _, err := os.Stat(filepath.Join(inst.workflowsPath(), gone, "LANE.md")); !os.IsNotExist(err) {
 			t.Fatalf("the restarted daemon must not install %s (stat: %v)", gone, err)
 		}
 	}
@@ -134,7 +133,7 @@ func TestW426TerminalWorkItemOnRemovedBundleStillDisplays(t *testing.T) {
 		if c.bundle == "develop" {
 			controlWatch = code
 		}
-		if strings.Contains(stdout+stderr, "workflow bundle") || strings.Contains(stdout+stderr, workflow.WorkflowFile) {
+		if strings.Contains(stdout+stderr, "workflow bundle") || strings.Contains(stdout+stderr, "LANE.md") {
 			t.Errorf("pf watch %s --once (bundle %s) answers through the installed bundle:\nstdout %s\nstderr %s", c.wi, c.bundle, stdout, stderr)
 		}
 		if c.wi == ran && (code != 0 || !strings.Contains(stdout, c.wi)) {

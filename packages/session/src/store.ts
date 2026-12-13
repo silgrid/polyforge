@@ -41,21 +41,12 @@ export type Session = {
   archived?: boolean;
   /** The latest message time (`lastMessageAt`) the owner has seen, epoch ms: a later message is unread. */
   seenAt?: number;
-  /**
-   * A workflow-author session (workflows.ts) edits the workflow draft `draftId` with only the wf_* tools; it is left out of
-   * the session list and lives on the workflow editor's page. A butler session (butler.ts) is one project's 管家 in
-   * one generation; it is left out of the list too and lives on the 运行态 panel. A session without `kind` is an
-   * ordinary one.
-   */
-  kind?: 'workflow-author' | 'butler';
-  draftId?: string;
+  kind?: 'butler';
   butler?: ButlerSessionKey;
 };
 /** The project a butler session looks after (its Cell and project) and its generation: a handover starts the next. */
 export type ButlerSessionKey = { cell: string; project: string; generation: number };
-/** A session's kind and draft or project, set once at creation (store.create). */
-export type SessionKind = { kind: 'workflow-author'; draftId: string } | { kind: 'butler'; butler: ButlerSessionKey };
-const draftIdPattern = /^[0-9a-f]{16}$/;
+export type SessionKind = { kind: 'butler'; butler: ButlerSessionKey };
 /** A butler session's key as meta.json keeps it: exactly the three fields. */
 export const validButlerKey = (value: unknown): value is ButlerSessionKey => {
   const key = record(value);
@@ -253,10 +244,7 @@ export class SessionStore {
           (value.requested !== undefined && !readPicks(value.requested, value.harness === 'pi')) ||
           (value.contextUsage !== undefined && (JSON.stringify(contextUsage(value.contextUsage)) !== JSON.stringify(value.contextUsage) ||
             record(value.contextUsage)?.stats !== undefined)) ||
-          (value.kind === undefined ? value.draftId !== undefined || value.butler !== undefined
-            : value.kind === 'butler' ? value.draftId !== undefined || !validButlerKey(value.butler)
-            : value.kind !== 'workflow-author' || value.harness !== 'pi' || typeof value.draftId !== 'string' || !draftIdPattern.test(value.draftId) ||
-              value.butler !== undefined)) {
+          (value.kind === undefined ? value.butler !== undefined : value.kind !== 'butler' || !validButlerKey(value.butler))) {
         skipped.push(entry.name);
         continue;
       }
@@ -290,7 +278,6 @@ export class SessionStore {
   stage(harness: Harness, cwd: string, options?: SessionInitialOptions, kind?: SessionKind, dispatch?: Session['dispatch']) {
     const session: Session = { id: randomUUID(), harness, cwd, createdAt: Date.now(), inFlight: false };
     if (dispatch) session.dispatch = dispatch;
-    if (kind?.kind === 'workflow-author') Object.assign(session, { kind: kind.kind, draftId: kind.draftId });
     if (kind?.kind === 'butler') Object.assign(session, { kind: kind.kind, butler: { ...kind.butler } });
     const { requested } = options ?? {};
     const access = keptAccess(options?.access);

@@ -147,9 +147,9 @@ test('the Host routes a step or task agent never reaches, read or write (agentRe
   const userOnly = ROWS.filter((r) => r.scope === 'host' && r.userOnly);
   assert.deepEqual(
     userOnly.map((r) => `${r.method} ${r.path}`).sort(),
-    [' /aihub/{path...}', 'GET /profiles', 'POST /config/reload', 'POST /ops/config', 'POST /ops/pause', 'POST /ops/resume', 'POST /profiles', 'POST /profiles/{profile}/prepare-server', 'POST /profiles/{profile}/verify-key'],
+    ['GET /events', 'GET /profiles', 'POST /config/reload', 'POST /ops/config', 'POST /ops/pause', 'POST /ops/resume', 'POST /profiles', 'POST /profiles/{profile}/prepare-server', 'POST /profiles/{profile}/verify-key'],
   );
-  assert.deepEqual(ROWS.filter((r) => r.scope === 'host' && !r.userOnly).map((r) => `${r.method} ${r.path}`), ['GET /status']);
+  assert.deepEqual(ROWS.filter((r) => r.scope === 'host' && !r.userOnly).map((r) => `${r.method} ${r.path}`).sort(), [' /aihub/{path...}', 'GET /status']);
   assert.equal(ROWS.some((r) => r.scope === 'cell' && r.userOnly), false);
   assert.equal(
     decide(reg, 'GET', '/profiles', step, hostRow('GET', '/profiles')),

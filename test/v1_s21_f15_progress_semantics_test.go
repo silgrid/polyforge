@@ -32,7 +32,7 @@ import (
 // completed the workflow. Every wait below is expressed in windows of it.
 const s21Window = 5 * time.Second
 
-func TestV1S21F15ProgressSemantics(t *testing.T) {
+func TestProgressSemantics(t *testing.T) {
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst, optSupervision(supBounds{
 		silence: s21Window, stall: s21Window, tool: 30 * time.Second,

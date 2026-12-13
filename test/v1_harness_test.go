@@ -888,12 +888,13 @@ type v1Daemon struct {
 	hostChain  []string // the config's [step_tiers] default row, the host default chain (optHostChain)
 	// up: the engine answered a status read since this launch (waitUp);
 	// every state read goes through the pf CLI (engine_host_test.go).
-	up         bool
-	waitedExit chan error
-	serverURL  string // --server override (optServerURL)
-	pulls      bool   // `pf ops pull` every second while it runs (optAuto)
-	pullStop   chan struct{}
-	entry      engineHost // the station this daemon runs instead of the run's underTest (optEntry)
+	up             bool
+	waitedExit     chan error
+	serverURL      string // --server override (optServerURL)
+	pulls          bool   // `pf ops pull` every second while it runs (optAuto)
+	pullStop       chan struct{}
+	entry          engineHost // the station this daemon runs instead of the run's underTest (optEntry)
+	sessionFixture bool
 }
 
 type daemonOpt func(*v1Daemon)
@@ -2335,6 +2336,12 @@ func restartSameDaemon(t *testing.T, d *v1Daemon, logName string) *v1Daemon {
 		t: t, inst: d.inst, sock: d.sock, dataDir: d.dataDir, workspace: d.workspace,
 		machineID: d.machineID, extraArgs: d.extraArgs, pulls: d.pulls,
 		logPath: filepath.Join(t.TempDir(), logName),
+	}
+	if d.sessionFixture {
+		d2.sessionFixture = true
+		d2.entry = d.entry
+		d2.extraEnv = sessionEnvironment(d2)
+		d2.daemonKeys, d2.hostChain = d.daemonKeys, d.hostChain
 	}
 	t.Cleanup(func() { d2.stop() })
 	d2.start()

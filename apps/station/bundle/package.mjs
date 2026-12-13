@@ -81,7 +81,7 @@ async function piExtensionEntries() {
 }
 
 /** The files the station's code opens by path beside itself (build-station.mjs header), all required. */
-const STATION_FILES = Object.freeze(['pi-extensions/bg-tasks/index.ts', 'pi-extensions/subagents/index.ts', 'pi-extensions/workflow-author/index.ts',
+const STATION_FILES = Object.freeze(['pi-extensions/bg-tasks/index.ts', 'pi-extensions/subagents/index.ts',
   'pi-extensions/policy/index.ts']);
 
 /**
@@ -145,12 +145,6 @@ async function checkImports(entries, names, what) {
   }
 }
 
-/**
- * The official set (pf-core workflow/official.ts) of the factory lanes the package carries: a host's start installs the
- * lanes and tells an untouched one from an edited one by it (workflow/installed.ts).
- */
-export const OFFICIAL_ENTRY = 'workflows/_official.json';
-
 export async function bundleInputs(o, built) {
   const artifact = await directory(resolve(o['pf-artifact']));
   const workflows = await directory(join(artifact, 'workflows'));
@@ -171,10 +165,9 @@ export async function bundleInputs(o, built) {
     throw new Error('Expected a built web index.html and JavaScript assets.');
   }
   const workflowEntries = await tree(workflows, 'workflows');
-  if (!workflowEntries.some(entry => /^workflows\/[^/]+\/workflow\.yaml$/.test(entry[1]))) {
-    throw new Error('Expected at least one workflows/<lane>/workflow.yaml file.');
+  if (!workflowEntries.some(entry => /^workflows\/[^/]+\/LANE\.md$/.test(entry[1]))) {
+    throw new Error('Expected at least one workflows/<lane>/LANE.md file.');
   }
-  if (workflowEntries.some(entry => entry[1] === OFFICIAL_ENTRY)) throw new Error(`${OFFICIAL_ENTRY} is written by the packer, not taken from the pf artifact.`);
   if (!workflowEntries.some(entry => entry[1].startsWith('workflows/_shared/'))) throw new Error('Expected workflows/_shared/, the tree every lane falls back on.');
   const skillEntries = [];
   for (const name of artifactSkills) {
@@ -190,21 +183,8 @@ export async function bundleInputs(o, built) {
     }
     skillEntries.push(...entries);
   }
-  const official = await officialEntry(workflows, o.version, o['official-history'], built);
   const wrapper = join(built, 'pf-wrapper');
   await writeFile(wrapper, PF_WRAPPER);
   return { artifact, web, runtime, stamp,
-    entries: [[wrapper, 'bin/pf', 0o755], pf, node, nodeLicense, aihub, webIndex, ...webEntries, ...workflowEntries, official, ...skillEntries] };
-}
-
-/**
- * The official set of the lanes under WORKFLOWS for VERSION, written under SCRATCH as the Bundle entry OFFICIAL_ENTRY;
- * HISTORY, the previous release's _official.json, carries its official hashes forward.
- */
-async function officialEntry(workflows, version, history, scratch) {
-  const { buildOfficialSet, parseOfficialSet } = await import('../../../packages/pf-core/src/workflow/official.ts');
-  const previous = history === undefined ? null : parseOfficialSet(await readFile(resolve(history), 'utf8'));
-  const file = join(scratch, '_official.json');
-  await writeFile(file, JSON.stringify(buildOfficialSet(workflows, version, previous), null, 2) + '\n');
-  return fileEntry(file, OFFICIAL_ENTRY, 0o644);
+    entries: [[wrapper, 'bin/pf', 0o755], pf, node, nodeLicense, aihub, webIndex, ...webEntries, ...workflowEntries, ...skillEntries] };
 }

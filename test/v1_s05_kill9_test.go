@@ -18,7 +18,7 @@ import (
 // fingerprint never moves). The kill never reaches the recovery engine:
 // the whole run fires exactly the completion signal, and the derivation
 // counters are asserted from the spawn journal.
-func TestV1S05AgentKill9(t *testing.T) {
+func TestAgentKill9(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "s05: agent killed mid-run",
 		[]map[string]any{

@@ -120,7 +120,7 @@ export class SessionClaims {
   }
 
   /** reconcile: what a crash left half done — a claim whose answer was lost, a wrap past wrapping, a claim ended elsewhere. */
-  async reconcile(): Promise<void> {
+  async reconcile(onGone?: (wi: string) => void): Promise<void> {
     for (const wi of [...this.#recs.keys()]) {
       await this.#turn(wi, async () => {
         const c = this.#recs.get(wi);
@@ -129,8 +129,12 @@ export class SessionClaims {
         try {
           matches = (await this.#o.hub.sessionVerify(wi, c.session_id)).matches;
         } catch (err) {
-          this.#o.log(`daemon: session claim ${c.slug || wi}: not checked at AIHub (kept; checked again at the next start): ${errorText(err)}`);
-          return;
+          if (asPfError(err)?.code !== 'CORE-404') {
+            this.#o.log(`daemon: session claim ${c.slug || wi}: not checked at AIHub (kept for retry): ${errorText(err)}`);
+            return;
+          }
+          onGone?.(wi);
+          matches = false;
         }
         if (!matches) {
           this.#recs.delete(wi);
