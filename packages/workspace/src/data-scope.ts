@@ -1,6 +1,6 @@
 import { isAbsolute } from 'node:path';
-import { hubNamePattern, projectNamePattern } from '../../contract/src/index.ts';
-import { HttpError } from '../../../apps/station/src/http.ts';
+import { hubNamePattern, projectNamePattern } from '@polyforge/contract';
+import { PfError } from '@polyforge/kernel';
 import type { Pair, WorkspaceScope } from './workspace-index.ts';
 
 // The (workspace, Cell, project) scope the data routes (memory, work items,
@@ -8,7 +8,7 @@ import type { Pair, WorkspaceScope } from './workspace-index.ts';
 // explicit --profile and runs in a workspace directory of that Cell.
 
 const controls = /[\x00-\x1f\x7f-\x9f]/;
-export { hubNamePattern as profileName, projectNamePattern as projectName } from '../../contract/src/index.ts';
+export { hubNamePattern as profileName, projectNamePattern as projectName };
 export const scopeUnavailable = '无法读取工作空间的 AIHub 配置。';
 export const noPairs = '工作空间未配置 AIHub · 项目。';
 export const cellOutOfScope = '该 AIHub 不属于此工作空间。';
@@ -32,7 +32,7 @@ function isPath(value: unknown): value is string {
 /** The optional ?workspace= of a data route: an absolute path, else 400. */
 export function workspaceParam(value: unknown): string | undefined {
   if (value === null || value === undefined) return;
-  if (!isPath(value)) throw new HttpError(400, '工作空间路径无效。');
+  if (!isPath(value)) throw new PfError('HTTP-400', '工作空间路径无效。');
   return value;
 }
 

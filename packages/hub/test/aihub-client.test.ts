@@ -15,7 +15,6 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, existsSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { repoRoot } from '../../contract/scripts/gen-contract.ts';
 import { GoRawJSON } from '../../kernel/src/index.ts';
 import { decode, go, marshal } from '../../contract/index.ts';
 import { AihubClient, AihubTransportError, LeaseJournal, LeaseJournalEntry } from '../src/aihub/index.ts';
@@ -23,7 +22,7 @@ import { canonical, privateKeyFromSeed, publicKeyRaw } from '../src/machinesign/
 import { createPublicKey, verify as edVerify } from 'node:crypto';
 import { invoke, notCarried, type Call } from './aihub-invoke.ts';
 
-const vectorText = readFileSync(join(repoRoot, 'conformance', 'tables', 'aihubclient-vectors.json'), 'utf8');
+const vectorText = readFileSync(join(import.meta.dirname, '../../../conformance/tables/aihubclient-vectors.json'), 'utf8');
 const file = JSON.parse(vectorText);
 // the calls again with each argument's exact text (JSON.parse rewrites number literals: 2.5e3, -0.0)
 const rawCalls = decode(

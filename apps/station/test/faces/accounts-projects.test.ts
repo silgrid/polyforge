@@ -1,4 +1,4 @@
-// carries: packages/hub/src/projects.ts apps/station/src/assemble.ts packages/hub/test/projects-hub.ts
+// carries: packages/hub/src/projects.ts apps/station/src/faces/accounts.ts apps/station/test/faces/accounts-projects-hub.ts
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,10 +6,11 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createProjectsRoute } from '../src/projects.ts';
+import { hubPages } from '../../src/faces/accounts.ts';
 import { offlinePf } from '@polyforge/contract/host';
-import { serveRoute } from '../../../apps/station/test/data-routes.ts';
-import { projectsHub } from './projects-hub.ts';
+import { serveRoute } from '../data-routes.ts';
+import { signedIn } from './accounts-page.ts';
+import { projectsHub } from './accounts-projects-hub.ts';
 
 const origin = new URL('https://station.test');
 const api = '/api/settings/projects';
@@ -43,7 +44,7 @@ async function fixture(t: TestContext, world: Record<string, any>) {
   await mkdir(root);
   await mkdir(tools);
   const hubs = projectsHub(tools, structuredClone(world));
-  const served = await serveRoute(t, createProjectsRoute({ pf: hubs.pf, cwd: root }));
+  const served = await serveRoute(t, signedIn(hubPages(hubs.pf, root)));
   /** The AIHub requests the station's pf made: each one's Cell, `<METHOD> <path>[?query]` and JSON body. */
   const calls = async () => hubs.calls();
   const state = async () => hubs.world;
@@ -342,7 +343,7 @@ test('an unreadable Cell list or a station whose engine is not running answers a
   const f = await fixture(t, { cells: [], hubs: {} });
   await f.change(world => { world.faults = { 'cell-list': { stderr: 'boom', exit: 2 } }; });
   assert.deepEqual((await f.get(api)).body, { cells: [], unavailable: '无法读取 AIHub 列表（boom）' });
-  const down = await serveRoute(t, createProjectsRoute({ pf: offlinePf(), cwd: f.root }));
+  const down = await serveRoute(t, signedIn(hubPages(offlinePf(), f.root)));
   const listed = await down.raw(api);
   assert.deepEqual(listed.body, { cells: [], unavailable: '无法读取 AIHub 列表（the station engine is not running）' });
   const write = await down.raw(api, { method: 'POST', body: { action: 'create', profile: 'public', name: 'demo' }, headers: { origin: 'https://station.test' } });

@@ -9,7 +9,7 @@ import type { DebugHolds, MaintenanceHold } from '../../../packages/contract/src
 import { createGitHub, createHostHealth, startResourceSampler, type DebugSources } from '../../../packages/host/index.ts';
 import { claudeTranscript } from '../../../packages/session/src/adapters/claude-fork.ts';
 import type { Adapter } from '../../../packages/session/src/adapters/types.ts';
-import { authorize, Auth, createDevices, createOrigins, sameOrigin } from '../../../packages/identity/index.ts';
+import { authorize } from '@polyforge/identity';
 import { ClaudeAccount, maxClaudeLoginRequestBytes } from '../../../packages/session/src/claude-account.ts';
 import {
   createClientState, maxClientStateRequestBytes, authorizedCwd, type Config, createHarnessEnv, maxHarnessEnvRequestBytes,
@@ -46,10 +46,9 @@ import type { Harness, Session } from '../../../packages/session/src/store.ts';
 import { createWorkflows } from './workflows.ts';
 import { butlerPf, createButler, installedButlerFiles } from '../../../packages/execution/src/butler.ts';
 import { createLaneAnalysis } from '../../../packages/execution/src/lane-analysis.ts';
-import { createWorkspaces } from '../../../packages/workspace/src/workspaces.ts';
 import { offlinePf, pfEnv } from '@polyforge/contract/host';
 
-import { accounts } from './faces/accounts.ts';
+import { accounts, Auth, createDevices, createOrigins, createWorkspaces, sameOrigin } from './faces/accounts.ts';
 import { host as hostPages } from './faces/host.ts';
 import { files, createPreview, rawReply, serveFrame, createWww, WorkspaceShell } from './faces/files.ts';
 import { items } from './faces/items.ts';

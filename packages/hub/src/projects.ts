@@ -1,52 +1,26 @@
-import type { OpContext } from '../../../apps/pf/src/kernel/index.ts';
 import { projectsCreate, projectsGet, projectsList, projectsMembersAdd, projectsMembersRemove, projectsMembersSetRole, projectsPatch, usersSearch,
   whoami as whoamiOp } from './verbs/admin/ops.ts';
-import { descriptionChars, newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '../../contract/src/index.ts';
+import { descriptionChars, newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '@polyforge/contract';
 import type {
   AihubState, ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsHub, ProjectsIssue, ProjectsMe,
-} from '../../contract/src/index.ts';
-import { hubRows, readRegistry, serverUrl } from './cells.ts';
-import { isProfile, isProject } from '../../workspace/src/data-scope.ts';
-import type { DefaultHub } from './host-aihub.ts';
-import { HttpError, json, readJson, record, writeError } from '../../../apps/station/src/http.ts';
-import type { Data } from '../../../apps/station/src/http.ts';
+} from '@polyforge/contract';
+import { hubRows, serverUrl } from './cells.ts';
+import { failure as problem, isProfile, record, profileOf, type Accounts, type Data, type ReadInput, type WriteInput as Change } from './service/accounts.ts';
+import type { Principal } from '@polyforge/contract';
 import { jsonOf, PfRefusal, settled } from '@polyforge/contract/host';
-import { pfHttpError } from '../../../apps/station/src/http.ts';
-import type { Pf } from '@polyforge/contract/host';
-import type { RouteHandler } from '../../workspace/src/workspace-index.ts';
-
-// 设置 → Polyforge → 项目 (polyforge#286): the AIHub projects, members and repos each of the host's Cells can see, read and
-// changed through pf only (`whoami`, `projects list|get|create`, `projects members add|set-role|remove`, `projects
-// patch`, `users search`), every call the pf library's op on its Cell in this process (assemble.ts pf.cell). Unlike
-// the data routes this face is per Cell, not per workspace: a project needs no workspace mapping to be managed. AIHub
-// decides every permission; the host only derives what the page may offer (canManage, canCreate) from `whoami` and the
-// member rows, and words pf's refusals.
-//
-// A project's repos are its task-repo inventory (AIHub projects.repos: name, url, description): a claim clones each
-// into the work item's capsule as repos/<name>. `projects patch` replaces the whole list with the one it is handed, so
-// a repo change reads the list afresh, changes one entry and writes every entry back as AIHub holds it (descriptions
-// included); a list pf would not write back as it is (it trims a name or an address, and refuses a blank one) is shown
-// read-only with the reason. An edit or a removal names the address the page showed (`was`), a description change the
-// description it showed too: one another client changed since is refused for a refresh, not overwritten.
+import type { OpContext } from './verbs/admin/ops.ts';
+import { isProject, rejected } from './service/accounts.ts';
+import { PfError, GoRawJSON } from '@polyforge/kernel';
 
 const listTimeoutMs = 30_000;
 const readTimeoutMs = 15_000;
 const writeTimeoutMs = 30_000;
-// A description change names the new text and the one the page showed (up to 2000 characters).
-const bodyBytes = 32 * 1024;
 const roles = new Set(['viewer', 'writer', 'maintainer'] as const);
 /** An AIHub user id as the pages pass it on (users.ts too). */
 export const userIdPattern = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const controls = /[\x00-\x1f\x7f-\x9f]/;
 const searchChars = 64;
 const shownChars = 2000;
-
-/**
- * The page's shapes are @polyforge/contract's (packages/contract/src/projects.ts). Transition: ProjectsIssue's `unsupported`
- * and everything that reads an old AIHub (unsupportedAnswer, the HTTP-404/405 refusals, the read-only rows and the 501)
- * keep an AIHub before polyforge#286/#290 readable. Delete them at the v0.3.0 release (v0.3.0 正式版发布时删除),
- * together with the other compat code of the v0.3.0 release list.
- */
 
 const projectsText = {
   lastMaintainer: '项目至少要保留一名维护者。',
@@ -55,7 +29,6 @@ const projectsText = {
   daemon: '无法连接 Polyforge 服务（pf daemon），请稍后重试。',
   busy: '此 AIHub 正有一项项目操作进行中，请稍后再试。',
   writeUnknown: '无法确认操作是否已生效，请刷新核对。',
-  originRequired: '请求须来自本主机页面。',
   registry: '无法读取 AIHub 列表',
   inactive: '此 AIHub 当前未运行，无法读取项目。',
   builtinStopped: '内置 AIHub 已停止，启动后可管理项目。',
@@ -101,7 +74,7 @@ function serverAddress(value: unknown): string | undefined {
 export const whoamiUnsupported = '这个 AIHub 版本不支持识别本人账号（缺 whoami），请升级 AIHub。';
 
 /** `pf whoami` in process: the answer's JSON, or pf's refusal. */
-export function readWhoami(pf: Pf, at: { profile: string; cwd: string }, timeoutMs: number): Promise<unknown> {
+export function readWhoami(pf: Accounts['pf'], at: { profile: string; cwd: string }, timeoutMs: number): Promise<unknown> {
   return settled(pf.hub('whoami', at, async ctx => jsonOf(await whoamiOp(ctx)), { timeoutMs }));
 }
 
@@ -260,23 +233,22 @@ function refusalText(action: Action, result: PfRefusal): string | undefined {
  * or pf declined with exit 1), `unknown` when pf may have written (a server-class exit 2, a time limit, unreadable
  * output).
  */
-function failure(action: Action, result: PfRefusal): HttpError {
+function failure(action: Action, result: PfRefusal) {
   const write = action === 'create' || action.startsWith('member-') || action.startsWith('repo-');
   const extra: Data = { detail: result.reason(), ...(typeof result.extra?.reason === 'string' ? { reason: result.extra.reason } : {}) };
   const text = refusalText(action, result);
   if (text === projectsText.unsupported) extra.unsupported = true;
   if (result.declined) {
-    return pfHttpError(result, text ?? `pf 拒绝了请求${result.code ? `（${result.code}）` : ''}。`,
+    return rejected(result, text ?? `pf 拒绝了请求${result.code ? `（${result.code}）` : ''}。`,
       { write, extra, ...(text === projectsText.unsupported ? { status: 501 } : {}) });
   }
-  return pfHttpError(result, write ? projectsText.writeUnknown : text ?? '无法读取项目信息。', { write, extra });
+  return rejected(result, write ? projectsText.writeUnknown : text ?? '无法读取项目信息。', { write, extra });
 }
 
 function issueOf(action: Action, result: PfRefusal): ProjectsIssue {
   const error = failure(action, result);
-  return { reason: error.extra.unsupported ? 'unsupported' : 'unavailable', error: error.message,
-    ...(typeof error.extra.code === 'string' ? { code: error.extra.code } : {}),
-    ...(typeof error.extra.detail === 'string' ? { detail: error.extra.detail } : {}) };
+  return { reason: error.detail === projectsText.unsupported ? 'unsupported' : 'unavailable', error: error.detail,
+    ...(result.code && { code: result.code }), detail: result.reason() };
 }
 
 function byStatusThenName(a: ProjectRow, b: ProjectRow): number {
@@ -302,8 +274,8 @@ type WriteInput =
 const isRepoWrite = (input: WriteInput): input is RepoWrite => input.action.startsWith('repo-');
 
 /** `field`: the request field the refusal is about, so the page shows it under that field. */
-function refusedInput(message: string, field?: 'name' | 'url' | 'description'): HttpError {
-  return new HttpError(400, message, { ok: false, outcome: 'refused', ...(field ? { field } : {}) });
+function refusedInput(message: string, field?: 'name' | 'url' | 'description') {
+  return problem(400, message, { ok: false, outcome: 'refused', ...(field ? { field } : {}) });
 }
 
 /** A repo address the claiming host can clone, on one line; credentials stay out of AIHub. */
@@ -405,20 +377,11 @@ function writeCall(input: Exclude<WriteInput, RepoWrite>): ProjectWrite {
 /** The search text pf takes as its one argument: trimmed, without the leading dashes pf would read as a flag. */
 function searchText(value: string | null): string {
   const text = (value ?? '').trim().replace(/^-+/, '').trim();
-  if (!text || text.length > searchChars || controls.test(text)) throw new HttpError(400, `请输入 1–${searchChars} 个字符的显示名。`);
+  if (!text || text.length > searchChars || controls.test(text)) throw problem(400, `请输入 1–${searchChars} 个字符的显示名。`);
   return text;
 }
 
-/**
- * /api/settings/projects[/detail|/users]: GET the Cells' projects, one project's members, or a user search;
- * POST a project write. `cwd` is where pf runs (the workstation root); every write must name the origin the request's
- * Host matched explicitly.
- */
-export function createProjectsRoute({ pf, cwd, builtin }: {
-  pf: Pf; cwd: string;
-  /** The default Cell's identity and the built-in AIHub's state (host-aihub.ts); without it the default Cell is any Cell. */
-  builtin?: () => Promise<DefaultHub>;
-}): RouteHandler {
+export function createProjects({ pf, cwd, registry: registryRead, builtin }: Accounts) {
   const writing = new Set<string>();
   /** One read of a Cell's AIHub: the answer's JSON, or pf's refusal. */
   const read = (op: string, profile: string, body: (ctx: OpContext) => Promise<Buffer | null>, timeoutMs = readTimeoutMs) =>
@@ -462,7 +425,7 @@ export function createProjectsRoute({ pf, cwd, builtin }: {
   }
 
   async function list(verify: Verify): Promise<Data> {
-    const [listed, defaultHub] = await Promise.all([settled(readRegistry(pf, cwd)), builtin?.()]);
+    const [listed, defaultHub] = await Promise.all([settled(registryRead()), builtin?.()]);
     verify();
     if (listed instanceof PfRefusal) {
       return { cells: [], unavailable: `${projectsText.registry}（${listed.detail}）` };
@@ -501,7 +464,7 @@ export function createProjectsRoute({ pf, cwd, builtin }: {
     verify();
     if (got instanceof PfRefusal) throw failure('detail', got);
     const answer = detailOf(profile, got, who);
-    if (!answer || answer.project.name !== project) throw new HttpError(502, '无法识别此 AIHub 返回的项目。');
+    if (!answer || answer.project.name !== project) throw problem(502, '无法识别此 AIHub 返回的项目。');
     return answer;
   }
 
@@ -510,7 +473,7 @@ export function createProjectsRoute({ pf, cwd, builtin }: {
     verify();
     if (result instanceof PfRefusal) throw failure('search', result);
     const doc = record(result);
-    if (!Array.isArray(doc?.items)) throw new HttpError(502, '无法识别此 AIHub 返回的用户列表。');
+    if (!Array.isArray(doc?.items)) throw problem(502, '无法识别此 AIHub 返回的用户列表。');
     const users = doc.items.flatMap(raw => {
       const row = record(raw);
       const id = row?.id;
@@ -532,25 +495,25 @@ export function createProjectsRoute({ pf, cwd, builtin }: {
     verify();
     if (got instanceof PfRefusal) throw failure('detail', got);
     const doc = record(got);
-    if (doc?.name !== input.project) throw new HttpError(502, '无法识别此 AIHub 返回的项目。');
+    if (doc?.name !== input.project) throw problem(502, '无法识别此 AIHub 返回的项目。');
     const { held, block } = reposOf(doc.repos);
-    if (block) throw new HttpError(409, block);
+    if (block) throw problem(409, block);
     let next: HeldRepo[];
     if (input.action === 'repo-add') {
-      if (held.some(repo => repo.name === input.name)) throw new HttpError(409, `此项目已有名为「${input.name}」的仓库。`, { field: 'name' });
+      if (held.some(repo => repo.name === input.name)) throw problem(409, `此项目已有名为「${input.name}」的仓库。`, { field: 'name' });
       next = [...held, { name: input.name, url: input.url, ...(input.description ? { description: input.description } : {}) }];
     } else {
       const named = held.filter(repo => repo.name === input.name);
-      if (!named.length) throw new HttpError(409, `仓库「${input.name}」已不在此项目中，请刷新后重试。`);
+      if (!named.length) throw problem(409, `仓库「${input.name}」已不在此项目中，请刷新后重试。`);
       const at = named.filter(repo => repo.url === input.was);
-      if (!at.length) throw new HttpError(409, `仓库「${input.name}」的地址已被他人修改，请刷新后重试。`);
-      if (at.length > 1) throw new HttpError(409, `此项目有多个名称和地址都相同的仓库「${input.name}」，无法确定要修改哪一个。`);
+      if (!at.length) throw problem(409, `仓库「${input.name}」的地址已被他人修改，请刷新后重试。`);
+      if (at.length > 1) throw problem(409, `此项目有多个名称和地址都相同的仓库「${input.name}」，无法确定要修改哪一个。`);
       const [target] = at;
       if (input.action === 'repo-remove') next = held.filter(repo => repo !== target);
       else {
         const { url, description } = input;
         if (description && shown(target.description) !== description.was) {
-          throw new HttpError(409, `仓库「${input.name}」的说明已被他人修改，请刷新后重试。`);
+          throw problem(409, `仓库「${input.name}」的说明已被他人修改，请刷新后重试。`);
         }
         const text = description ? description.text : target.description;
         next = held.map(repo => repo === target ? { name: repo.name, url: url ?? repo.url, ...(text ? { description: text } : {}) } : repo);
@@ -562,7 +525,7 @@ export function createProjectsRoute({ pf, cwd, builtin }: {
   }
 
   async function write(input: WriteInput, verify: Verify): Promise<Data> {
-    if (writing.has(input.profile)) throw new HttpError(409, projectsText.busy, { ok: false, outcome: 'refused' });
+    if (writing.has(input.profile)) throw problem(409, projectsText.busy, { ok: false, outcome: 'refused' });
     writing.add(input.profile);
     try {
       verify();
@@ -570,8 +533,10 @@ export function createProjectsRoute({ pf, cwd, builtin }: {
       // whoami runs beside the write: it changes nothing, and the answer derives the page's rights from it.
       const [result, who] = await Promise.all([read(call.op, input.profile, call.run, writeTimeoutMs), whoami(input.profile)]);
       try { verify(); } catch (error) {
-        if (!(error instanceof HttpError)) throw error;
-        throw new HttpError(error.status, error.message, { ...error.extra, ok: false, outcome: wroteNothing(result) ? 'refused' : 'unknown' });
+        if (!(error instanceof PfError)) throw error;
+        throw new PfError(error.code, error.detail, new GoRawJSON(JSON.stringify({
+          ...JSON.parse(error.extra?.text ?? '{}'), ok: false, outcome: wroteNothing(result) ? 'refused' : 'unknown',
+        })));
       }
       if (result instanceof PfRefusal) throw failure(input.action, result);
       const answer = detailOf(input.profile, result, who);
@@ -580,41 +545,15 @@ export function createProjectsRoute({ pf, cwd, builtin }: {
     } finally { writing.delete(input.profile); }
   }
 
-  return async (req, res, url, { verify, origin }) => {
-    const route = /^\/api\/settings\/projects(?:\/(detail|users))?$/.exec(url.pathname);
-    if (!route) return false;
-    const [, part] = route;
-    const query = url.searchParams;
-    if (req.method === 'POST' && !part) {
-      let answer: Data;
-      try {
-        if (req.headers.origin !== origin.origin) throw new HttpError(403, projectsText.originRequired);
-        if ([...query.keys()].length) throw refusedInput('查询参数无效。');
-        const input = writeInput(await readJson(req, bodyBytes));
-        answer = await write(input, verify);
-      } catch (error) { throw writeError(error); }
-      json(res, 200, answer);
-      return true;
-    }
-    if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
-    const allowed = part === 'detail' ? ['profile', 'project'] : part === 'users' ? ['profile', 'q'] : [];
-    for (const key of query.keys()) {
-      if (!allowed.includes(key) || query.getAll(key).length !== 1) throw new HttpError(400, '查询参数无效。');
-    }
-    verify();
-    if (!part) {
-      json(res, 200, await list(verify));
-      return true;
-    }
-    const profile = query.get('profile');
-    if (!isProfile(profile)) throw new HttpError(400, '请指定有效的 AIHub。');
-    if (part === 'users') {
-      json(res, 200, await search(profile, searchText(query.get('q')), verify));
-      return true;
-    }
-    const project = query.get('project');
-    if (!isProject(project)) throw new HttpError(400, '项目名称无效。');
-    json(res, 200, await detail(profile, project, verify));
-    return true;
+  return {
+    list: (_p: Principal, input: ReadInput, _signal: AbortSignal) => list(input.verify),
+    detail(_p: Principal, input: ReadInput & { project: string | null }, _signal: AbortSignal) {
+      const profile = profileOf(input);
+      if (!isProject(input.project)) throw problem(400, '项目名称无效。');
+      return detail(profile, input.project, input.verify);
+    },
+    search: (_p: Principal, input: ReadInput & { q: string | null }, _signal: AbortSignal) =>
+      search(profileOf(input), searchText(input.q), input.verify),
+    write: (_p: Principal, input: Change, _signal: AbortSignal) => write(writeInput(input.body), input.verify),
   };
 }

@@ -26,11 +26,7 @@ export * from './routes.ts';
 export interface HubsDeps {
   /** the Host's Cell registry (also the Router's HubResolver) */
   registry: HubRegistry;
-  /**
-   * the session-writer stamp of a proxied session memory create: undefined = E1's (sessionWriterStamp, the
-   * production wiring); null = none (a test's unstamped relay)
-   */
-  stampSessionWriter?: SessionWriterStamp | null;
+  stampSessionWriter: SessionWriterStamp;
 }
 
 /** The Cell face's rows: six Host rows and one Cell row. */

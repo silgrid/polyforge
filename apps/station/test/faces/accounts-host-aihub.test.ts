@@ -1,19 +1,18 @@
-// carries: packages/hub/src/host-aihub.ts packages/hub/src/projects.ts packages/workspace/src/workspaces.ts packages/settings/src/settings-service.ts apps/station/test/station-fake.ts packages/hub/test/projects-hub.ts
+// carries: packages/hub/src/host-aihub.ts packages/hub/src/projects.ts packages/workspace/src/workspaces.ts packages/settings/src/settings-service.ts apps/station/test/station-fake.ts apps/station/test/faces/accounts-projects-hub.ts apps/station/src/faces/accounts.ts
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { createHostAihub, defaultHubFacts, defaultHubIdentity, isBuiltinServer, readBuiltinRecord } from '../src/host-aihub.ts';
-import type { DefaultHub } from '../src/host-aihub.ts';
-import type { HttpError } from '../../../apps/station/src/http.ts';
-import { createProjectsRoute } from '../src/projects.ts';
-import { createSettingsService } from '../../settings/index.ts';
-import { createWorkspaces } from '../../workspace/src/workspaces.ts';
-import { serveRoute } from '../../../apps/station/test/data-routes.ts';
-import { projectsHub } from './projects-hub.ts';
-import { fakeStation, ok } from '../../../apps/station/test/station-fake.ts';
+import { createHostAihub, defaultHubFacts, defaultHubIdentity, isBuiltinServer, readBuiltinRecord, type DefaultHub } from '@polyforge/hub/host';
+import type { HttpError } from '../../src/http.ts';
+import { createSettingsService } from '@polyforge/settings/service';
+import { createWorkspaces, hubPages, workspacePages } from '../../src/faces/accounts.ts';
+import { serveRoute } from '../data-routes.ts';
+import { signedIn } from './accounts-page.ts';
+import { projectsHub } from './accounts-projects-hub.ts';
+import { fakeStation, ok } from '../station-fake.ts';
 
 const linux = { skip: process.platform !== 'linux', timeout: 30_000 };
 const admin = { userId: 'usr_owner', displayName: '张三', login: 'zhang' };
@@ -111,7 +110,7 @@ test('projects: the placeholder default is left out, the built-in AIHub comes fi
     hubs: { public: { me: 'usr_owner', users: owner, projects: [] }, default: { me: 'usr_owner', users: owner, projects: [] } },
   });
   let defaultHub: DefaultHub = { identity: 'placeholder', state: 'unsupported' };
-  const served = await serveRoute(t, createProjectsRoute({ pf: hub.pf, cwd: base, builtin: async () => defaultHub }));
+  const served = await serveRoute(t, signedIn(hubPages(hub.pf, base, async () => defaultHub)));
   /** Whether the default Cell's AIHub was asked anything. */
   const askedDefault = () => hub.calls().some(call => call.profile === 'default');
 
@@ -153,7 +152,7 @@ test('workspaces: the index marks the built-in AIHub and the placeholder; bindin
     hubs: { default: { me: 'usr_owner', users: owner, projects: projectRows(['alpha', 'beta']) } } });
   let defaultHub: DefaultHub = { identity: 'builtin', state: 'stopped' };
   const service = createWorkspaces({ pf: hub.pf, root, state, builtin: async () => defaultHub });
-  const served = await serveRoute(t, service.handle);
+  const served = await serveRoute(t, signedIn(workspacePages(service)));
   const index = async () => { service.invalidate(); return (await served.raw('/api/workspaces')).body; };
 
   assert.deepEqual((await index()).cells.map((row: Record<string, unknown>) => [row.profile, row.builtin, row.placeholder]),

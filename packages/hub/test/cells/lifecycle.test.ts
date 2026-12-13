@@ -122,7 +122,7 @@ test('TestNamedCellFileWithoutAPIKeyIsReportedNotShadowed: a reload of a named f
 test('TestVerifyKeyRouteRoutesAndRefuses: POST /profiles/{profile}/verify-key — an unknown Cell is DAEMON-404, an empty key DAEMON-400, the key never echoed', T, async (t) => {
   const h = hostWithAlpha(t);
   const router = new Router({ hubs: h.reg });
-  registerHubs(router, { registry: h.reg, stampSessionWriter: null });
+  registerHubs(router, { registry: h.reg, stampSessionWriter: () => null });
   const post = async (profile: string, body: string) => {
     const res = await router.dispatch({ method: 'POST', path: `/profiles/${profile}/verify-key`, body: Buffer.from(body) }, user(''));
     return { code: res.status, body: dec(res.body) };
@@ -145,7 +145,7 @@ test('TestProfilesRouteAnswersTheEffectiveIndex: GET /profiles names the default
   def.core.ports.live.setMapping(Plan.build([{ workspace: ws, projects: ['proj'] }]));
   h.reg.install({ profile: 'default', file: h.hostPath, hub: def.hubRef, invalid: '', removed: false });
   const router = new Router({ hubs: h.reg });
-  registerHubs(router, { registry: h.reg, stampSessionWriter: null });
+  registerHubs(router, { registry: h.reg, stampSessionWriter: () => null });
   const res = await router.dispatch({ method: 'GET', path: '/profiles', body: null }, user(''));
   assert.equal(res.status, 200);
   const body = dec(res.body);
@@ -162,7 +162,7 @@ test('TestProfilesRouteAnswersTheEffectiveIndex: GET /profiles names the default
 test('TestHostServesTwoCellsBehindOneSocket: each request reaches the Cell its profile names, headerless is default, an unknown profile is DAEMON-404 naming its file', T, async (t) => {
   const h = hostWithAlpha(t);
   const router = new Router({ hubs: h.reg });
-  registerHubs(router, { registry: h.reg, stampSessionWriter: null });
+  registerHubs(router, { registry: h.reg, stampSessionWriter: () => null });
   router.registerRoute('GET', '/jobs/{wi}/overrides', 'cell', async (req) => answerJSON(200, JSON.stringify(h.reg.coreOf(req.hub!).machineID)));
   const probe = async (profile: string) => {
     const res = await router.dispatch({ method: 'GET', path: '/jobs/wi_none/overrides', body: null }, user(profile));
@@ -210,7 +210,7 @@ test('TestW286UnboundCellServesPlacementVerbs: an unbound Cell (execution closed
       ? { status: 404, contentType: 'application/json', body: Buffer.from('{"code":"PROJECT-404","detail":"project w286ghost not found"}') }
       : { status: 201, contentType: 'application/json', body: Buffer.from('{"id":"mem_1"}') };
   const router = new Router({ hubs: h.reg });
-  registerHubs(router, { registry: h.reg, stampSessionWriter: null });
+  registerHubs(router, { registry: h.reg, stampSessionWriter: () => null });
   const post = async (path: string, body: unknown) => {
     const res = await router.dispatch({ method: 'POST', path, headers: { 'Content-Type': 'application/json' }, body: Buffer.from(JSON.stringify(body)) }, user(''));
     return { status: res.status, body: dec(res.body) };

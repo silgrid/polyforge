@@ -11,7 +11,7 @@
 // No handler hands an agent the Cell's AIHub key: verify-key takes a key in and never echoes it; the proxy forwards
 // on the Cell's own client inside the station.
 
-import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
+import type { EngineResponse } from '@polyforge/contract/host';
 import { DefaultProfile } from '../config/cellcfg.ts';
 import { cli, go, marshal, type GoType } from '../../../contract/index.ts';
 import { decodeBody } from '../../../pf-station/src/jobs/body.ts';
@@ -19,7 +19,7 @@ import { answerJSON, type RouteHandler, type RouteRequest } from '@polyforge/con
 import type { HubsDeps } from './index.ts';
 import { applyProfile, prepareHubServer, verifyHubKey } from './lifecycle.ts';
 import { profilesResponse } from './profiles.ts';
-import { serveProxy, sessionWriterStamp } from './proxy.ts';
+import { serveProxy } from './proxy.ts';
 import { checkMappingProposal, reloadConfig } from './reload.ts';
 
 const profileBody: GoType<{ profile?: string }> = go.struct('daemon.addProfileBody', () => [go.field('profile', go.string)]);
@@ -107,7 +107,7 @@ export function proxyRoute(deps: HubsDeps): RouteHandler {
         signal: req.signal,
       },
       profile,
-      deps.stampSessionWriter === undefined ? sessionWriterStamp : deps.stampSessionWriter,
+      deps.stampSessionWriter,
     );
   };
 }

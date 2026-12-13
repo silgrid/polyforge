@@ -9,10 +9,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { Adapter } from '../../session/src/adapters/types.ts';
-import { readConfig } from '../../settings/index.ts';
-import { createOrigins } from '../src/origins.ts';
-import { createStation } from '../../../apps/station/src/station.ts';
+import type { Adapter } from '@polyforge/session/service';
+import { readConfig } from '@polyforge/settings/service';
+import { createOrigins } from '../../src/faces/accounts.ts';
+import { createStation } from '../../src/station.ts';
 
 const password = 'origins-fixture';
 const tailnet = 'polyforge.tail1234.ts.net';

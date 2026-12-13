@@ -10,9 +10,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { Adapter } from '../../session/src/adapters/types.ts';
-import { readConfig } from '../../settings/index.ts';
-import { createStation } from '../../../apps/station/src/station.ts';
+import type { Adapter } from '@polyforge/session/service';
+import { readConfig } from '@polyforge/settings/service';
+import { createStation } from '../../src/station.ts';
 
 // A phone browser pairs as a device of its own (platform "web", the PWA lane, dev.27): the pairing QR opened in Safari or
 // Chrome claims the ticket and signs the browser in with a 30-day sliding device session, as an HttpOnly cookie only (the
@@ -257,7 +257,7 @@ test('the host serves the page\'s service worker at /app/sw.js: script type, no-
   assert.equal(manifest.headers['cache-control'], 'public, max-age=31536000, immutable');
 });
 
-test('a paired phone never gets a 环境变量 value: its page only says to edit them on a computer (polyforge#326)', async t => {
+test('a paired phone never gets a 环境变量 value: its page only says to edit them on a computer', async t => {
   const root = await stateDir(t);
   // The list also reads Claude's ~/.claude/settings.json: a HOME of the test's own.
   const home = process.env.HOME;
@@ -280,7 +280,7 @@ test('a paired phone never gets a 环境变量 value: its page only says to edit
   assert.deepEqual((await send('POST', '/api/settings/harness-env', page(origin, host), reveal)).body, { value });
 });
 
-test('a paired phone neither reads nor writes a Harness\'s AGENTS.md: its page only says to edit it on a computer (polyforge#334)', async t => {
+test('a paired phone neither reads nor writes a Harness\'s AGENTS.md: its page only says to edit it on a computer', async t => {
   const root = await stateDir(t);
   const home = process.env.HOME;
   process.env.HOME = join(root, 'home');

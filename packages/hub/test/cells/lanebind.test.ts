@@ -6,11 +6,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import * as stepcall from '@polyforge/pf-engine/stepcall';
+import { keyedFiling } from '../../../../test/ts/hub.mts';
 import { laneBind } from '../../src/cells/index.ts';
 import { laneOf } from '../../../pf-station/src/jobs/index.ts';
-import { stepHubSink } from '../../../execution/src/step/index.ts';
-import { FakeHub as StepFakeHub } from '../../../execution/test/step/fixtures.ts';
 import { FakeHub, Plan, tempDir, testHubContext } from './harness.ts';
 
 const T = { timeout: 30_000 };
@@ -39,14 +37,7 @@ test('a create on an exclusive lane gains "exclusive": true and no lane_pin; any
 });
 
 test("a step's keyed filing carries no lane_pin", T, async () => {
-  const hub = new StepFakeHub();
-  const created: Record<string, unknown>[] = [];
-  hub.handler = (c) => {
-    if (c.method === 'GET') return '{"items":[]}';
-    created.push(JSON.parse(c.body) as Record<string, unknown>);
-    return '{"id":"wi_fix","slug":"p#101"}';
-  };
-  await stepHubSink(hub.client).file(null, { verb: stepcall.HubFile, lane: 'micro', key: 'k1', project: 'p', goal: 'fix it', content: 'c' }, 'collect');
+  const created = await keyedFiling('micro');
   assert.equal(created[0]!['bundle_name'], 'micro');
   assert.equal(Object.hasOwn(created[0]!, 'lane_pin'), false);
 });

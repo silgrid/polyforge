@@ -1,4 +1,4 @@
-// carries: packages/hub/src/users.ts packages/hub/test/projects-hub.ts
+// carries: packages/hub/src/users.ts apps/station/test/faces/accounts-projects-hub.ts apps/station/src/faces/accounts.ts
 // 设置 › AIHub › 用户 (owner W:859): who each Cell's key is, an admin's list of the AIHub's users, a new user and a key
 // issued to one, through the station's in-process pf against the fake AIHubs of projects-hub.ts.
 import assert from 'node:assert/strict';
@@ -7,9 +7,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { createUsersRoute } from '../src/users.ts';
-import { serveRoute } from '../../../apps/station/test/data-routes.ts';
-import { projectsHub } from './projects-hub.ts';
+import { hubPages } from '../../src/faces/accounts.ts';
+import { serveRoute } from '../data-routes.ts';
+import { signedIn } from './accounts-page.ts';
+import { projectsHub } from './accounts-projects-hub.ts';
 
 const origin = new URL('https://station.test');
 const api = '/api/settings/users';
@@ -30,10 +31,30 @@ async function fixture(t: TestContext, world: Record<string, any>) {
   await mkdir(root);
   await mkdir(tools);
   const hubs = projectsHub(tools, structuredClone(world));
-  const served = await serveRoute(t, createUsersRoute({ pf: hubs.pf, cwd: root }));
+  const served = await serveRoute(t, signedIn(hubPages(hubs.pf, root)));
   const post = (body: unknown, headers: Record<string, string> = { origin: origin.origin }) => served.raw(api, { method: 'POST', body, headers });
   return { ...served, hubs, post, get: (path: string) => served.raw(path) };
 }
+
+test('management views keep metadata, enforce origin and pass through AIHub refusals', async t => {
+  const f = await fixture(t, { cells: registryRows(['team', 'serving'], ['public', 'serving']), hubs: {
+    team: hub('usr_admin', { primary: 'desktop' }), public: hub('usr_zhang'),
+  } });
+  const view = (name: string, profile = 'team') => f.get(`${api}/list?profile=${profile}&view=${name}`);
+  assert.deepEqual((await view('keys')).body.keys, [{ id: 'tok_a', user_id: 'usr_admin', project_id: null, revoked_at: null }]);
+  assert.deepEqual((await view('machines')).body, { primary_machine_id: 'desktop', machines: [{ id: 'laptop', operator_id: 'usr_admin', stale: false }] });
+  for (const [name, change] of [['keys', { action: 'revoke', id: 'tok_a' }], ['machines', { action: 'primary', machine: 'laptop' }]] as const) {
+    assert.equal((await view(name, 'public')).status, 403);
+    const before = f.hubs.calls().length;
+    assert.equal((await f.post({ profile: 'team', ...change }, {})).status, 403);
+    assert.equal(f.hubs.calls().length, before);
+    const denied = await f.post({ profile: 'public', ...change });
+    assert.deepEqual([denied.status, denied.body.outcome, denied.body.code], [403, 'refused', 'AUTH-403']);
+    assert.deepEqual((await f.post({ profile: 'team', ...change })).body, { ok: true });
+  }
+  assert.equal((await view('machines')).body.primary_machine_id, 'laptop');
+  assert.equal((await view('keys')).body.keys[0].revoked_at, '2026-01-02');
+});
 
 test('who the key is on each serving Cell: an admin, a writer, an old AIHub without whoami; a Cell not running is not asked', { timeout: 30_000 }, async t => {
   const f = await fixture(t, {

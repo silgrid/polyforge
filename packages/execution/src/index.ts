@@ -1,4 +1,5 @@
 export * from './guard/index.ts';
+export { stampSessionWriter } from './step/writerstamp.ts';
 export * from './tools/index.ts';
 export * as capsule from './capsule/index.ts';
 export {

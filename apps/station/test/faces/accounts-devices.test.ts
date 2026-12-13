@@ -10,9 +10,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { Adapter } from '../../session/src/adapters/types.ts';
-import { readConfig } from '../../settings/index.ts';
-import { createStation } from '../../../apps/station/src/station.ts';
+import type { Adapter } from '@polyforge/session/service';
+import { readConfig } from '@polyforge/settings/service';
+import { createStation } from '../../src/station.ts';
 
 // Phone pairing (plan-android §3, S1): a one-time ticket from a host-key session, a device credential the host keeps as
 // sha256 only, a 12 h cookie per device login, per-device revocation, and the transition to session file v2.
@@ -251,7 +251,7 @@ test('iPhones and Android phones share the 32-device limit and the per-origin fa
   assert.equal(limited.body.code, 'rate-limited');
 });
 
-test('only a host-key session creates a ticket (A4); a new ticket replaces the session\'s last one; at most 4 live; cancel drops it', async t => {
+test('only a host-key session creates a ticket; a new ticket replaces the session\'s last one; at most 4 live; cancel drops it', async t => {
   const root = await stateDir(t);
   const { send } = await station(t, root);
   const host = await hostLogin(send);
@@ -350,7 +350,7 @@ test('removing a device ends its sessions and streams at once, its credential st
   assert.equal((await send('GET', '/api/sessions', { cookie: host })).status, 200);
 });
 
-test('rotating the host key revokes every device (A3), also if the old key returns', async t => {
+test('rotating the host key revokes every device, also if the old key returns', async t => {
   const root = await stateDir(t);
   const first = await station(t, root);
   const host = await hostLogin(first.send);
