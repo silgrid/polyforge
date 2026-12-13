@@ -42,7 +42,10 @@ export function bindHubConfig<Scope, Result>(pf: Pf, ops: {
     reads: new Map(),
     async registry(cli) {
       const down = pf.engineDown();
-      return down === undefined ? jsonOf(await ops.hubList(cli.hostContext(), {})) : JSON.parse(ops.localRegistry(down));
+      if (down !== undefined) return JSON.parse(ops.localRegistry(down));
+      // Only the application build sees the concrete local call context.
+      const local = cli as { hostContext(): CallContexts['hub'] };
+      return jsonOf(await ops.hubList(local.hostContext(), {}));
     },
     async list(cli, host) {
       return wireDoc(ops.configList(cli, await ops.configScope(cli, host ? { host } : {})));
