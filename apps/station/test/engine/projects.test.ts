@@ -1,0 +1,143 @@
+import assert from 'node:assert/strict';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+import { Guard } from '@polyforge/execution';
+import type { HubEngine } from '@polyforge/hub/host';
+import { TokenRegistry } from '@polyforge/identity';
+import type { Adapter } from '@polyforge/session/service';
+import { workflow } from '@polyforge/workflow';
+import { projectDrivers } from '../../src/engine/projects.ts';
+import { stationServices } from '../../src/services.ts';
+
+async function setup(t: TestContext, models: string[], ready = false) {
+  const root = mkdtempSync(join(tmpdir(), 'projects-'));
+  const cwd = join(root, 'workspace');
+  mkdirSync(cwd);
+  mkdirSync(join(root, '_butler'));
+  writeFileSync(join(root, '_butler', 'handbook.md'), '项目手册');
+  const prompts: string[] = [], children: ChildProcess[] = [];
+  const bin = join(root, 'catalog.cjs');
+  writeFileSync(bin, `#!/usr/bin/env node
+require('node:fs').appendFileSync('probes', process.cwd() + '\\n');
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { type: command, id } = JSON.parse(line);
+  const data = command === 'get_available_models' ? { models: [{ provider: 'local', id: 'small' }] } : {};
+  console.log(JSON.stringify({ type: 'response', command, id, success: true, data }));
+});`, { mode: 0o700 });
+  const old = process.env.PF_STATION_PI;
+  process.env.PF_STATION_PI = bin;
+  t.after(() => { if (old === undefined) delete process.env.PF_STATION_PI; else process.env.PF_STATION_PI = old; });
+  const pi: Adapter = {
+    async available() { return true; },
+    async start(input) {
+      const child = spawn(process.execPath, ['-e', 'process.stdin.resume()'], { cwd, env: {} });
+      children.push(child);
+      child.on('exit', () => input.onExit());
+      await once(child, 'spawn');
+      return {
+        async prompt(text) {
+          prompts.push(text);
+          input.onEvent({ type: 'agent_start' });
+          if (prompts.length === 1) input.onEvent({ type: 'context_usage', usedTokens: 900, contextWindow: 1000 });
+          input.onEvent({ type: 'agent_settled' });
+        },
+        async abort() {}, close() { child.kill(); },
+      };
+    },
+  };
+  const station = stationServices({ state: root, workspace: cwd, adapters: { pi, claude: { ...pi, available: async () => false } } });
+  const guard = new Guard({ root, hub: 'local', bus: station.bus, slots: station.slots, stepTimeoutMs: 60_000,
+    async stop() {}, async message() { return undefined; }, pendingwrites: { async enqueue() {} } });
+  const c = { profile: 'local', cfg: { machineID: 'here', socketPath: join(root, 's') },
+    hub: { readyItems: async () => ready ? [{ item: { id: 'ticket', project: 'demo', bundle_name: 'lane', priority: 'normal' },
+      claim: { heldBy: '', capabilities: [] } }] : [] },
+    capabilities: { facts: () => ({ declared: new Set(), have: null }) }, executionDisabled: () => false,
+    plan: () => ({ projects: () => ['demo'], workspaceFor: () => cwd }) } as unknown as HubEngine;
+  const projects = projectDrivers(c, station, guard, new TokenRegistry(), root,
+    () => workflow({ factory: root, workspace: cwd, version: 1 }), () => ({ models, butler: { auto_start: true } }));
+  t.after(async () => {
+    projects.stop();
+    guard.close();
+    for (const child of children) if (child.exitCode === null && child.signalCode === null) {
+      child.kill();
+      await once(child, 'exit');
+    }
+    rmSync(root, { force: true, recursive: true });
+  });
+  await projects.reconcile();
+  const row = projects.rows.get('demo')!;
+  return { row, projects, station, guard, children, prompts, cwd };
+}
+
+test('project startup skips unavailable candidates and matches provider in the workspace catalog', async t => {
+  const { row, children, cwd } = await setup(t, ['claude:opus', 'pi:other/small', 'pi:local/small']);
+  assert.equal(row.view().model, 'local/small');
+  assert.equal(row.view().state, 'running');
+  assert.equal(readFileSync(join(cwd, 'probes'), 'utf8'), `${cwd}\n`);
+  assert.equal(children.length, 1);
+});
+
+test('a project without a runnable candidate reports why and starts no session', async t => {
+  const { row, station, children } = await setup(t, ['pi:local/missing', 'claude:opus']);
+  assert.equal(row.view().state, 'no-model');
+  assert.equal(row.view().reason, '项目的模型链里没有本机可用的模型');
+  assert.equal(row.view().sessionId, undefined);
+  assert.equal(station.sessions.store.sessions.size, 0);
+  assert.equal(children.length, 0);
+});
+
+test('an idle process killed between turns resumes the same generation after backoff; stopping cancels retry', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { row, projects, children, station } = await setup(t, ['pi:local/small']);
+  const before = row.view();
+  assert.ok(before.sessionId);
+  async function kill(child: ChildProcess) {
+    child.kill('SIGKILL');
+    assert.deepEqual(await once(child, 'exit'), [null, 'SIGKILL']);
+    assert.equal(row.view().state, 'restarting');
+    assert.equal(station.sessions.hosts.size, 0);
+  }
+  await kill(children[0]);
+  await projects.reconcile();
+  t.mock.timers.tick(4999);
+  await setImmediate();
+  assert.equal(children.length, 1);
+  t.mock.timers.tick(1);
+  await t.waitFor(() => assert.equal(row.view().state, 'running'));
+  assert.deepEqual(row.view(), before);
+  assert.equal(children.length, 2);
+  assert.notEqual(children[1].pid, children[0].pid);
+  await kill(children[1]);
+  projects.stop();
+  t.mock.timers.tick(60_000);
+  await setImmediate();
+  assert.equal(children.length, 2);
+});
+
+test('manual restart reopens the current conversation without a handover or model turn', async t => {
+  const { row, children, prompts } = await setup(t, ['pi:local/small']);
+  const before = row.view();
+  await row.restart();
+  assert.equal(children.length, 2);
+  assert.deepEqual(row.view(), before);
+  assert.deepEqual(prompts, []);
+});
+
+test('ready discovery passes auto_start to the project turn and records a completed handover', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { row, prompts, guard } = await setup(t, ['pi:local/small'], true);
+  assert.equal(prompts.length, 0);
+  t.mock.timers.tick(20_000);
+  await t.waitFor(() => assert.equal(prompts.length, 3));
+  assert.match(prompts[0], /"auto_start":true/);
+  assert.match(prompts[0], /"kind":"wi.ready","wi":"ticket"/);
+  assert.match(prompts[2], /上一代管家交接/);
+  assert.equal(row.view().generation, 2);
+  assert.ok(row.view().lastHandoverAt);
+  assert.deepEqual(guard.list(), []);
+});
