@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/PreviewDialog.tsx, apps/desktop/src/renderer/preview-dialog.css, apps/desktop/src/renderer/preview-link.ts, apps/desktop/src/renderer/SafeSessionMarkdown.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/WebTab.tsx, apps/desktop/src/renderer/web-tab.css, apps/desktop/src/renderer/web-tab-context.ts, apps/desktop/src/renderer/SessionPanes.tsx, apps/desktop/src/renderer/index.html, packages/files/src/preview-frame.ts
+// carries: apps/station/src/faces/files.ts, apps/desktop/src/renderer/PreviewDialog.tsx, apps/desktop/src/renderer/preview-dialog.css, apps/desktop/src/renderer/preview-link.ts, apps/desktop/src/renderer/SafeSessionMarkdown.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/WebTab.tsx, apps/desktop/src/renderer/web-tab.css, apps/desktop/src/renderer/web-tab-context.ts, apps/desktop/src/renderer/SessionPanes.tsx, apps/desktop/src/renderer/index.html, packages/files/src/preview-frame.ts
 // 端口: the rail's 「端口 N」 lists the ports a dev server listens on inside the host — command, folder and who started it — in a popover above it; a row
 // opens the port in a 网页 tab of the selected pane, 新窗口 in a new tab. The tab's iframe is the host's preview origin
 // (its name on another port): the frame page there (packages/files/src/preview-frame.ts, served here as the host serves
@@ -16,7 +16,7 @@ import type { Server } from 'node:http';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Frame, FrameLocator, Page } from '@playwright/test';
-import { serveFrame } from '../../../packages/files/src/index.ts';
+import { serveFrame } from '../../station/src/faces/files.ts';
 
 const ports = [
   { port: 5173, process: 'node vite --base /preview/5173/', cwd: 'work/app', owner: { kind: 'session', id: 'seed-pi' } },

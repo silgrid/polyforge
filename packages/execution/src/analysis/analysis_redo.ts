@@ -20,17 +20,16 @@
 // (the walk spawns nothing then; the restarted station replays it). Once the face closed it is refused DAEMON-410.
 
 import { randomBytes } from 'node:crypto';
-import { ERROR_CODES, formatTime, go, type GoType, type api, wistatus } from '../../../contract/index.ts';
+import { ERROR_CODES, formatTime, type api, wistatus } from '@polyforge/contract/host';
 import { asPfError } from '@polyforge/kernel';
 import { requiresAcceptance } from '@polyforge/pf-core/workflow';
 import { AnalysisRedoPrefix, analysisRedoRequestID, dropPlanReviewSection, prepareAnalysisRedo } from '../index.ts';
 import { analysisUnconfirmed } from '../../../contract/index.ts';
-import * as gostd from '@polyforge/pf-core/gostd';
+import { quoted, requestText, trimSpace } from '../request.ts';
 import { terminal } from '../../../session/src/task/index.ts';
 import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
 import { answerError, answerErrorOf, type RouteRequest } from '@polyforge/contract/host';
 import { answerState, contentOf } from './analysis_queue.ts';
-import { decodeBody } from '../../../pf-station/src/jobs/body.ts';
 import type { AnalysisFace } from './face.ts';
 import { ModeReplan, ModeUpdate, StatusDraft, preparedByAnalysis, suggestsLane } from './prep.ts';
 import { newAnalysisRoundID } from './rounds.ts';
@@ -66,7 +65,7 @@ export async function runningAnalysisTask(face: AnalysisFace, wi: string): Promi
  * over the marker or a terminal status abandons the round (owner ruling Q6=A).
  */
 export function redoEntryNeeds(item: api.WorkItem, requestID: string): boolean {
-  if (gostd.trimSpace(item.bundle_name ?? '') === '' && !suggestsLane(item)) return false;
+  if (trimSpace(item.bundle_name ?? '') === '' && !suggestsLane(item)) return false;
   if (!redoStatuses.includes(item.status)) return false;
   const content = contentOf(item);
   const { id, found } = analysisRedoRequestID(content);
@@ -81,7 +80,7 @@ export function analysisRedoRefusal(face: AnalysisFace, item: api.WorkItem, runn
   const name = displayName(item.slug, item.id);
   const conflict = ERROR_CODES.ErrDaemonConflict;
   const bundle = item.bundle_name ?? '';
-  if (gostd.trimSpace(bundle) === '' && !suggestsLane(item)) {
+  if (trimSpace(bundle) === '' && !suggestsLane(item)) {
     return [conflict, 'analysis redo: ' + name + ' is not an execution ticket (it carries no bundle, and its lane is not left to the analysis) — only an execution ticket in preparation or parked can have its analysis redone'];
   }
   if (!redoStatuses.includes(item.status)) {
@@ -118,11 +117,6 @@ export function analysisRedoBlocks(face: AnalysisFace, wi: string, snapshotStamp
   return snapshotStamp === '' || snapshotStamp === stale;
 }
 
-const RedoRequest: GoType<{ work_item_id?: string; project?: string; mode?: string }> = go.struct('', () => [
-  go.field('work_item_id', go.string),
-  go.field('project', go.string),
-  go.field('mode', go.string),
-]);
 
 /** Go time.Now().UTC().Format(time.RFC3339): seconds, no fraction. */
 function rfc3339(d: Date): string {
@@ -135,12 +129,12 @@ function rfc3339(d: Date): string {
  * the request and releases the round again.
  */
 export async function analysisRedoRoute(face: AnalysisFace, req: RouteRequest): Promise<EngineResponse> {
-  const body = decodeBody(RedoRequest, req.body);
+  const body = requestText(req.body, ['work_item_id', 'project', 'mode']);
   const wi = body.work_item_id ?? '';
-  if (gostd.trimSpace(wi) === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'analysis redo: work_item_id is required');
+  if (trimSpace(wi) === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'analysis redo: work_item_id is required');
   const mode = body.mode ?? '';
   if (mode === ModeUpdate) return analysisUpdateRoute(face, wi);
-  if (mode !== '' && mode !== ModeReplan) return answerError(ERROR_CODES.ErrDaemonBadInput, 'analysis redo: unknown mode ' + gostd.goQuote(mode) + ' (expected none, update or replan)');
+  if (mode !== '' && mode !== ModeReplan) return answerError(ERROR_CODES.ErrDaemonBadInput, 'analysis redo: unknown mode ' + quoted(mode) + ' (expected none, update or replan)');
   return startRedo(face, wi, mode);
 }
 

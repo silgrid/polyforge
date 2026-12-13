@@ -1,5 +1,4 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
-import { HttpError } from '../../../apps/station/src/http.ts';
+import { failure } from './access.ts';
 
 // The 网页 tab's frame page: /frame/?to=/preview/<port><path> on a preview origin (origins.ts), the iframe
 // the host page shows (renderer WebTab.tsx). It holds the dev page in a frame of its own origin, so it can read what the
@@ -12,24 +11,22 @@ import { HttpError } from '../../../apps/station/src/http.ts';
 // Step agents: no, as every path of a preview origin: it answers only behind the host login (station.ts).
 
 /** What /frame/ and /frame/frame.js answer; anything else under /frame/ is 404. */
-export function serveFrame(req: IncomingMessage, res: ServerResponse, url: URL, home: URL): void {
-  if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed.');
+export function frame(pathname: string, home: URL) {
   let type: string;
   let body: string;
   const headers: Record<string, string> = {};
-  if (url.pathname === '/frame/') {
+  if (pathname === '/frame/') {
     type = 'text/html; charset=utf-8';
     body = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="pf-frame-home" content="${home.origin}">
 <title>网页</title><script src="/frame/frame.js"></script></head><body></body></html>\n`;
     headers['content-security-policy'] = `default-src 'none'; script-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors ${home.origin}`;
-  } else if (url.pathname === '/frame/frame.js') {
+  } else if (pathname === '/frame/frame.js') {
     type = 'text/javascript; charset=utf-8';
     body = frameScript;
   } else {
-    throw new HttpError(404, 'Not found.');
+    throw failure(404, 'Not found.');
   }
-  res.writeHead(200, { ...headers, 'content-type': type, 'content-length': Buffer.byteLength(body) });
-  res.end(req.method === 'HEAD' ? undefined : body);
+  return { type, body, headers };
 }
 
 // Runs before <body> exists: everything waits for DOMContentLoaded. The messages it posts:

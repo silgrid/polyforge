@@ -19,22 +19,22 @@
 // scoped to the calling step's project.
 
 import * as capsule from '../capsule/index.ts';
-import * as gostd from '@polyforge/pf-core/gostd';
-import { type GoRawJSON } from '../../../kernel/src/index.ts';
-import { ERROR_CODES, decode, go, marshal, type GoType } from '../../../contract/index.ts';
+import { quoted, rawMembers, stepInput, trimSpace } from '../request.ts';
+import { hubFields } from './hub-data.ts';
+import { byteText, GoRawJSON } from '@polyforge/kernel';
+import { ERROR_CODES, encodeDocument, OrderedObject, parseOrdered } from '@polyforge/contract/host';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
 import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
 import { STEP_CALL_PATH } from '@polyforge/identity';
 import { answerError, answerErrorOf, answerJSON, type RouteHandler, type RouteRequest } from '@polyforge/contract/host';
 import { readCapsuleExecution } from './lanegraph.ts';
-import { decodeArgs } from './args.ts';
 import { handoffVerb } from './stephandoff.ts';
 import { heavyVerb } from './stepheavy.ts';
 import { envVerb } from './stepenvdeploy.ts';
 import { hubVerb } from './stephub.ts';
 import { followupVerb } from './stepfollowup.ts';
 import { noteVerb } from './stepnote.ts';
-import { forwardMemoryRead, forwardMemorySearchQuery, stepCaller, stepRememberAs, StepRememberRequest } from './stepmem.ts';
+import { forwardMemoryRead, forwardMemorySearchQuery, stepCaller, stepRememberAs } from './stepmem.ts';
 import { defaultDriverReadings } from './driver.ts';
 import type { ResolvedStepDeps, StepHubContext, StepDeps, StepJob } from './types.ts';
 
@@ -48,10 +48,29 @@ interface StepCallRequest {
   verb?: string;
   args?: GoRawJSON;
 }
-const StepCallRequest: GoType<StepCallRequest> = go.struct('daemon.stepCallRequest', () => [
-  go.field('verb', go.string),
-  go.field('args', go.raw),
-]);
+
+function readCall(body: Uint8Array): StepCallRequest {
+  const call: StepCallRequest = {};
+  const text = byteText(body);
+  const doc = parseOrdered(text);
+  if (doc === null) return call;
+  if (!(doc instanceof OrderedObject)) {
+    const kind = Array.isArray(doc) ? 'array' : typeof doc === 'bigint' ? 'number' : typeof doc;
+    throw new Error(`json: cannot unmarshal ${kind} into Go value of kind struct (daemon.stepCallRequest)`);
+  }
+  for (const [key, raw] of rawMembers(text)) {
+    if (key.toLowerCase() === 'args') call.args = new GoRawJSON(raw);
+    if (key.toLowerCase() === 'verb') {
+      const verb: unknown = JSON.parse(raw);
+      if (verb === null) continue;
+      if (typeof verb !== 'string') {
+        throw new Error(`json: cannot unmarshal ${Array.isArray(verb) ? 'array' : typeof verb} into Go value of kind string`);
+      }
+      call.verb = verb;
+    }
+  }
+  return call;
+}
 
 /**
  * One call being served (Go stepCall): the caller's job, its ledger call line and the execution record read for
@@ -121,11 +140,6 @@ class CapsuleLocks {
   }
 }
 
-/** The api.Error envelope of an answer's body ({code, detail}; empty when it is none). */
-const ApiError: GoType<{ code?: string; detail?: string }> = go.struct('api.Error', () => [
-  go.field('code', go.string),
-  go.field('detail', go.string, 'omitempty'),
-]);
 
 /**
  * The /step/call handler (Go Daemon.stepCallRoute): records, serves and settles one call. registerStep attaches
@@ -146,7 +160,7 @@ export function stepCallHandler(given: StepDeps): RouteHandler {
       reqErr = `the call is over the ${maxStepCallBytes}-byte bound: put the detail into files and name their paths`;
     } else {
       try {
-        r = decode(StepCallRequest, gostd.decodeGoString(req.body)) ?? {};
+        r = readCall(req.body);
       } catch (e) {
         reqErr = `the call is not a valid {verb, args} JSON request: ${(e as Error).message}`;
       }
@@ -186,7 +200,7 @@ export function stepCallHandler(given: StepDeps): RouteHandler {
       } else {
         res.outcome = ans.status < 500 ? stepcall.OutcomeRefused : stepcall.OutcomeFailed;
         try {
-          const ae = decode(ApiError, gostd.decodeGoString(ans.body)) ?? {};
+          const ae = hubFields(ans.body, ['code', 'detail']);
           res.code = ae.code ?? '';
           res.error = ae.detail ?? '';
         } catch {
@@ -223,14 +237,14 @@ async function serve(sc: StepCall, verb: string, args: GoRawJSON | undefined): P
     case verb === stepcall.VerbRecall:
       return recallVerb(sc, args);
     case verb === stepcall.VerbMemoryShow: {
-      const a = decodeArgs(MemoryShowArgs, args);
-      if (gostd.trimSpace(a.id ?? '') === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'memory show: the memory id is required');
+      const a = stepInput(args, ['id']);
+      if (trimSpace(a.id ?? '') === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'memory show: the memory id is required');
       return forwardMemoryRead(sc.cell, a.id!, sc.j.project);
     }
     case verb === stepcall.VerbLockCheck:
       return lockCheckVerb(sc, args);
     case verb === stepcall.VerbRemember:
-      return stepRememberAs(sc.cell, sc.j, decodeArgs(StepRememberRequest, args));
+      return stepRememberAs(sc.cell, sc.j, stepInput(args, ['Type', 'Title', 'Content', 'Project', 'work_item'], { list: 'Tags', name: 'daemon.stepRememberRequest' }));
     case verb.startsWith(stepcall.VerbHubPrefix):
       return hubVerb(sc, verb.slice(stepcall.VerbHubPrefix.length), args);
     case verb.startsWith(stepcall.VerbHeavyPrefix):
@@ -244,19 +258,10 @@ async function serve(sc: StepCall, verb: string, args: GoRawJSON | undefined): P
   }
   return answerError(
     ERROR_CODES.ErrDaemonBadInput,
-    `no pf step verb ${gostd.goQuote(verb)} (the verbs: handoff, recall, memory.show, remember, lock-check, hub.<verb>, heavy.<verb>, env.deploy, note.add, note.list, note.mark, followup.add, followup.list)`,
+    `no pf step verb ${quoted(verb)} (the verbs: handoff, recall, memory.show, remember, lock-check, hub.<verb>, heavy.<verb>, env.deploy, note.add, note.list, note.mark, followup.add, followup.list)`,
   );
 }
 
-const MemoryShowArgs: GoType<{ id?: string }> = go.struct('', () => [go.field('id', go.string)]);
-const LockCheckArgs: GoType<{ repo?: string }> = go.struct('', () => [go.field('repo', go.string)]);
-const RecallArgs: GoType<{ q?: string; type?: string; tags?: string[] | null; limit?: number | bigint; match?: string }> = go.struct('', () => [
-  go.field('q', go.string),
-  go.field('type', go.string),
-  go.field('tags', go.slice(go.string)),
-  go.field('limit', go.int),
-  go.field('match', go.string),
-]);
 
 /**
  * Go lockCheckVerb, `pf step lock-check --repo <claim repo name>`: the station renews the ticket's landing lease of
@@ -264,20 +269,20 @@ const RecallArgs: GoType<{ q?: string; type?: string; tags?: string[] | null; li
  * server rejects, a transport failure — means the caller must not merge. The answer carries no lease token.
  */
 async function lockCheckVerb(sc: StepCall, raw: GoRawJSON | undefined): Promise<EngineResponse> {
-  const a = decodeArgs(LockCheckArgs, raw);
-  const repo = gostd.trimSpace(a.repo ?? '');
+  const a = stepInput(raw, ['repo']);
+  const repo = trimSpace(a.repo ?? '');
   if (repo === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'lock-check: --repo <claim repo name> is required');
   try {
     await sc.cell.checkLease(sc.signal, sc.j.wi, repo);
   } catch (e) {
     return answerError(ERROR_CODES.ErrDaemonConflict, 'lock-check refused: ' + (e as Error).message);
   }
-  return answerJSON(200, marshal(go.any, { repo, status: 'held' }));
+  return answerJSON(200, encodeDocument({ repo, status: 'held' }));
 }
 
 /** Go recallVerb, `pf step recall`: one search of the calling step's project (search only, the project fixed). */
 async function recallVerb(sc: StepCall, raw: GoRawJSON | undefined): Promise<EngineResponse> {
-  const a = decodeArgs(RecallArgs, raw);
+  const a = stepInput(raw, ['q', 'type', 'match'], { list: 'tags', limit: 'limit' });
   const q = new Map<string, string>([['q', a.q ?? '']]);
   if (a.type) q.set('type', a.type);
   if ((a.tags?.length ?? 0) > 0) q.set('tags', a.tags!.join(','));

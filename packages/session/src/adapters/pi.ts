@@ -27,7 +27,7 @@ import { SESSION_RULES } from './session-rules.ts';
 import { argumentDiff, boundToolResult } from '../tool-projection.ts';
 import { keepImage, maxToolImages, toolImages } from '../history-images.ts';
 import type { HistoryImage, RawImage } from '../history-images.ts';
-import { sessionMarker } from '../../../files/src/preview.ts';
+import { sessionMarker } from '@polyforge/contract/host';
 
 type RecordValue = Record<string, unknown>;
 type Command = 'get_state' | 'set_model' | 'set_thinking_level' | 'get_available_thinking_levels' |
@@ -202,7 +202,7 @@ class PiRuntime implements Runtime {
     ] };
     const policyEnv = this.policy ? { [POLICY_ENV]: this.policy.text, [POLICY_NONCE_ENV]: this.policy.nonce } : {};
     // The owner's variables (设置 › Harness › 环境变量) go over the station's own; the launch's own protocol variables
-    // over them, and last the session's marker (preview.ts sessionMarker), by which 端口 names this session for a server
+    // over them, and last the session's marker, by which 端口 names this session for a server
     // its tools start.
     this.child = spawn(launch.command, launch.args, { cwd: hosted?.cwd ?? input.cwd,
       env: dispatch ? launchEnvironment('pi', dispatch, process.env, variables)

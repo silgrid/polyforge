@@ -15,7 +15,7 @@ export type { StepAccess, Access } from './src/access/index.ts';
 export { createPiAdapter } from './src/adapters/pi.ts';
 export { createClaudeAdapter } from './src/adapters/claude.ts';
 export { ClaudeAccount } from './src/claude-account.ts';
-export { createHarnesses } from './src/harnesses.ts';
+export { createHarnesses, savedRegistry } from './src/harnesses.ts';
 
 export type SessionOptions = {
   state: string;

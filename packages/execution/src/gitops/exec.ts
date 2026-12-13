@@ -4,7 +4,13 @@
 
 import { WrappedError, environ } from '@polyforge/kernel';
 import { command, ctxError, ExitError, isDeadline } from '../taskrepo/taskrepo.ts';
-import { formatDurationMs } from '@polyforge/pf-core/gostd';
+
+function timeoutLabel(ms: number): string {
+  if (ms < 1000) return `${ms}ms`;
+  const hours = Math.floor(ms / 3_600_000);
+  const minutes = Math.floor(ms / 60_000) % 60;
+  return (hours ? `${hours}h` : '') + (hours || minutes ? `${minutes}m` : '') + `${ms % 60_000 / 1000}s`;
+}
 
 export { ctxError, environ, isDeadline };
 
@@ -80,7 +86,7 @@ export async function runGitCtx(
   const r = await cmd.run();
   let err = r.err;
   if (err && sig?.aborted) {
-    err = isDeadline(sig) ? wrapError(`timed out after ${formatDurationMs(timeoutMs)}: `, err) : wrapError('canceled: ', err);
+    err = isDeadline(sig) ? wrapError(`timed out after ${timeoutLabel(timeoutMs)}: `, err) : wrapError('canceled: ', err);
   }
   if (err) {
     let msg = r.stderr.trim();

@@ -1,37 +1,11 @@
-// atomicfile — the one crash-safe "replace this file" primitive every
-// state writer uses (polyforge#286 dev.29 B2: a port of
-// internal/common/atomicfile). Synchronous node:fs, the same sequence as
-// Go: MkdirAll 0o755 of the parent, a temp `.<base>.<decimal uint32>.tmp`
-// beside the target (os.CreateTemp's `*`, O_EXCL 0600), chmod, write,
-// fsync, close, rename, then fsync of the parent directory. Every failure
-// before the rename removes the temp. Errors carry Go's wording.
-// writeAsync is the same sequence on fs/promises (capsule's async writers).
-
 import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
-import { pathError, pathErrorText } from '../../../pf-core/src/gostd/oserr.ts';
-import { base, dir } from '../../../pf-core/src/gostd/filepath.ts';
-import {
-  closeQuiet,
-  createTemp,
-  createTempAsync,
-  mkdirAll,
-  mkdirAllAsync,
-  removeQuiet,
-  removeQuietAsync,
-  rename,
-  renameAsync,
-  writeAll,
-  writeAllAsync,
-} from '../../../pf-core/src/gostd/fs.ts';
-import { fsPath } from '../../../pf-core/src/gostd/text.ts';
+import { randomInt } from 'node:crypto';
+import { basename, dirname, normalize } from 'node:path';
+import { codeOf, ensureParent, fileError } from '../file-errors.ts';
+import { pathBytes } from '../text.ts';
 
-/**
- * ErrDirSync marks a post-rename failure: the file was replaced but the
- * parent-directory fsync could not confirm the rename is durable. The
- * message is Go's `fmt.Errorf("%w: …", ErrDirSync)` text; `instanceof
- * ErrDirSync` is Go's `errors.Is(err, atomicfile.ErrDirSync)`.
- */
+// After rename the file is already replaced, even if durability is uncertain.
 export class ErrDirSync extends Error {
   static readonly text = 'atomicfile: rename committed but directory fsync failed';
   constructor(detail?: string) {
@@ -40,83 +14,64 @@ export class ErrDirSync extends Error {
   }
 }
 
-/**
- * write lands data at path: the parent directory is created (0o755), data
- * is written to a uniquely named temp file in that directory, fsynced,
- * chmodded to perm, renamed over path, and the parent directory is then
- * fsynced. A directory-fsync failure throws ErrDirSync: the file may
- * already be replaced, the on-disk state is uncertain, not unchanged.
- */
+function* tempNames(parent: string, path: string) {
+  const prefix = `${parent === '/' ? '' : parent}/.${basename(path)}.`;
+  for (let i = 0; i < 10_000; i++) yield `${prefix}${randomInt(2 ** 32)}.tmp`;
+  throw Object.assign(new Error(`createtemp ${prefix}*.tmp: file already exists`), { code: 'EEXIST' });
+}
+
 export function write(path: string, data: Uint8Array, perm: number): void {
   writeHooked(path, data, perm);
 }
 
-/**
- * writeHooked is write with two optional hooks around the rename:
- * beforeRename runs after the temp file is fsynced and closed but before
- * the rename; afterRename runs immediately after a successful rename
- * (before the directory fsync). They exist for the config writer's
- * deterministic crashpoints (PF_CRASH_AT); the sequence is unchanged.
- */
 export function writeHooked(path: string, data: Uint8Array, perm: number, beforeRename?: () => void, afterRename?: () => void): void {
-  const parent = dir(path);
-  mkdirAll(parent, 0o755);
-  const { fd, name: tmp } = createTemp(parent, '.' + base(path) + '.*.tmp');
-  const fail = (err: unknown): unknown => {
-    closeQuiet(fd);
-    removeQuiet(tmp);
-    return err;
-  };
-  try {
-    fs.fchmodSync(fd, perm);
-  } catch (err) {
-    throw fail(pathError('chmod', tmp, err));
+  const parent = normalize(dirname(path));
+  ensureParent(parent);
+  for (const tmp of tempNames(parent, path)) {
+    const name = pathBytes(tmp);
+    let fd: number;
+    try {
+      fd = fs.openSync(name, 'wx+', 0o600);
+    } catch (err) {
+      if (codeOf(err) === 'EEXIST') continue;
+      throw fileError('open', tmp, err);
+    }
+    let op = 'chmod';
+    try {
+      fs.fchmodSync(fd, perm);
+      op = 'write';
+      fs.writeFileSync(fd, data);
+      op = 'sync';
+      fs.fsyncSync(fd);
+      op = 'close';
+      fs.closeSync(fd);
+    } catch (err) {
+      if (op !== 'close') try { fs.closeSync(fd); } catch { /* preserve the write failure */ }
+      try { fs.unlinkSync(name); } catch { /* best effort */ }
+      throw fileError(op, tmp, err);
+    }
+    beforeRename?.();
+    try {
+      fs.renameSync(name, pathBytes(path));
+    } catch (err) {
+      try { fs.unlinkSync(name); } catch { /* preserve the rename failure */ }
+      throw fileError('rename', `${tmp} ${path}`, err);
+    }
+    afterRename?.();
+    break;
   }
+  let dir: number | undefined;
   try {
-    writeAll(fd, tmp, data);
+    dir = fs.openSync(pathBytes(parent), 'r');
+    fs.fsyncSync(dir);
   } catch (err) {
-    throw fail(err);
-  }
-  try {
-    fs.fsyncSync(fd);
-  } catch (err) {
-    throw fail(pathError('sync', tmp, err));
-  }
-  try {
-    fs.closeSync(fd);
-  } catch (err) {
-    removeQuiet(tmp);
-    throw pathError('close', tmp, err);
-  }
-  beforeRename?.();
-  try {
-    rename(tmp, path);
-  } catch (err) {
-    removeQuiet(tmp);
-    throw err;
-  }
-  afterRename?.();
-  let dfd: number;
-  try {
-    dfd = fs.openSync(fsPath(parent), fs.constants.O_RDONLY);
-  } catch (err) {
-    throw new ErrDirSync(`open dir: ${pathErrorText('open', parent, err)}`);
-  }
-  try {
-    fs.fsyncSync(dfd);
-  } catch (err) {
-    throw new ErrDirSync(pathErrorText('sync', parent, err));
+    throw new ErrDirSync(dir === undefined ? `open dir: ${fileError('open', parent, err).message}` : fileError('sync', parent, err).message);
   } finally {
-    closeQuiet(dfd);
+    if (dir !== undefined) try { fs.closeSync(dir); } catch { /* already synced */ }
   }
 }
 
-/**
- * writeAsync is writeHooked on fs/promises, for the station's async
- * writers (no synchronous fs on its event loop): the same steps in the same
- * order, the same temp name, the same errors and ErrDirSync. The hooks may
- * be async; each is awaited where writeHooked calls its own.
- */
+// Station writers must not block the event loop, including on cleanup.
 export async function writeAsync(
   path: string,
   data: Uint8Array,
@@ -124,67 +79,61 @@ export async function writeAsync(
   beforeRename?: () => void | Promise<void>,
   afterRename?: () => void | Promise<void>,
 ): Promise<void> {
-  const parent = dir(path);
-  await mkdirAllAsync(parent, 0o755);
-  const { fh, name: tmp } = await createTempAsync(parent, '.' + base(path) + '.*.tmp');
-  const fail = async (err: unknown): Promise<unknown> => {
-    await fh.close().catch(() => {});
-    await removeQuietAsync(tmp);
-    return err;
-  };
+  const parent = normalize(dirname(path));
   try {
-    await fh.chmod(perm);
+    await fsp.mkdir(pathBytes(parent), { recursive: true, mode: 0o755 });
   } catch (err) {
-    throw await fail(pathError('chmod', tmp, err));
+    let at = parent;
+    while (codeOf(err) === 'ENOTDIR' && dirname(at) !== at && !await fsp.stat(pathBytes(at)).catch(() => null)) at = dirname(at);
+    throw fileError('mkdir', at, codeOf(err) === 'EEXIST' ? { code: 'ENOTDIR' } : err);
   }
-  try {
-    await writeAllAsync(fh, tmp, data);
-  } catch (err) {
-    throw await fail(err);
+  for (const tmp of tempNames(parent, path)) {
+    const name = pathBytes(tmp);
+    let handle: fsp.FileHandle;
+    try {
+      handle = await fsp.open(name, 'wx+', 0o600);
+    } catch (err) {
+      if (codeOf(err) === 'EEXIST') continue;
+      throw fileError('open', tmp, err);
+    }
+    let op = 'chmod';
+    try {
+      await handle.chmod(perm);
+      op = 'write';
+      await handle.writeFile(data);
+      op = 'sync';
+      await handle.sync();
+      op = 'close';
+      await handle.close();
+    } catch (err) {
+      if (op !== 'close') await handle.close().catch(() => {});
+      await fsp.unlink(name).catch(() => {});
+      throw fileError(op, tmp, err);
+    }
+    await beforeRename?.();
+    try {
+      await fsp.rename(name, pathBytes(path));
+    } catch (err) {
+      await fsp.unlink(name).catch(() => {});
+      throw fileError('rename', `${tmp} ${path}`, err);
+    }
+    await afterRename?.();
+    break;
   }
+  let dir: fsp.FileHandle | undefined;
   try {
-    await fh.sync();
+    dir = await fsp.open(pathBytes(parent), 'r');
+    await dir.sync();
   } catch (err) {
-    throw await fail(pathError('sync', tmp, err));
-  }
-  try {
-    await fh.close();
-  } catch (err) {
-    await removeQuietAsync(tmp);
-    throw pathError('close', tmp, err);
-  }
-  await beforeRename?.();
-  try {
-    await renameAsync(tmp, path);
-  } catch (err) {
-    await removeQuietAsync(tmp);
-    throw err;
-  }
-  await afterRename?.();
-  let dh: fsp.FileHandle;
-  try {
-    dh = await fsp.open(fsPath(parent), fs.constants.O_RDONLY);
-  } catch (err) {
-    throw new ErrDirSync(`open dir: ${pathErrorText('open', parent, err)}`);
-  }
-  try {
-    await dh.sync();
-  } catch (err) {
-    throw new ErrDirSync(pathErrorText('sync', parent, err));
+    throw new ErrDirSync(dir === undefined ? `open dir: ${fileError('open', parent, err).message}` : fileError('sync', parent, err).message);
   } finally {
-    await dh.close().catch(() => {});
+    await dir?.close().catch(() => {});
   }
 }
 
-/**
- * readMode answers path's permission bits, or undefined when the file does
- * not exist or cannot be stat'ed (Go's `(mode, ok)`: ok=false is
- * undefined). Callers that must preserve an existing file's mode use it
- * before writeHooked: `readMode(p) ?? 0o600`.
- */
 export function readMode(path: string): number | undefined {
   try {
-    return fs.statSync(fsPath(path)).mode & 0o777;
+    return fs.statSync(pathBytes(path)).mode & 0o777;
   } catch {
     return undefined;
   }

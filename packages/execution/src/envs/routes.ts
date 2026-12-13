@@ -6,8 +6,8 @@
 
 import { socket } from '@polyforge/contract';
 import { bindSocket } from '@polyforge/contract/host';
-import { ERROR_CODES, go, type GoType } from '../../../contract/index.ts';
-import { decodeBody } from '../../../pf-station/src/jobs/body.ts';
+import { ERROR_CODES } from '@polyforge/contract/host';
+import { requestText } from '../request.ts';
 import { answerError, answerErrorOf, answerJSON, type Route, type RouteHandler, type RouteRequest } from '@polyforge/contract/host';
 import { deployEnv, listEnvs, projectOf, showEnv, type EnvsContext } from './deploy.ts';
 import { checkTarget, setHostValue } from './hostconfig.ts';
@@ -17,12 +17,6 @@ export interface EnvsRoutesDeps {
   context(cell: unknown): EnvsContext;
 }
 
-const ValueBody: GoType<{ project?: string; env?: string; name?: string; value?: string }> = go.struct('', () => [
-  go.field('project', go.string), go.field('env', go.string), go.field('name', go.string), go.field('value', go.string),
-]);
-const DeployBody: GoType<{ project?: string; env?: string; commit?: string; wi?: string }> = go.struct('', () => [
-  go.field('project', go.string), go.field('env', go.string), go.field('commit', go.string), go.field('wi', go.string),
-]);
 
 function query(req: RouteRequest, key: string): string {
   return new URLSearchParams(req.rawQuery).get(key) ?? '';
@@ -57,7 +51,7 @@ function showRoute(deps: EnvsRoutesDeps): RouteHandler {
 function valueRoute(deps: EnvsRoutesDeps, kind: 'vars' | 'credentials'): RouteHandler {
   return async (req) => {
     try {
-      const body = decodeBody(ValueBody, req.body);
+      const body = requestText(req.body, ['project', 'env', 'name', 'value']);
       const c = deps.context(req.hub);
       const project = projectOf(c, body.project ?? '');
       const env = body.env ?? '';
@@ -75,7 +69,7 @@ function valueRoute(deps: EnvsRoutesDeps, kind: 'vars' | 'credentials'): RouteHa
 function deployRoute(deps: EnvsRoutesDeps): RouteHandler {
   return async (req) => {
     try {
-      const body = decodeBody(DeployBody, req.body);
+      const body = requestText(req.body, ['project', 'env', 'commit', 'wi']);
       const ans = await deployEnv(deps.context(req.hub), { project: body.project ?? '', env: body.env ?? '', commit: body.commit ?? '', wi: body.wi ?? '' });
       return answerJSON(200, json(ans));
     } catch (err) {

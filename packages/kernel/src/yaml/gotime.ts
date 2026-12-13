@@ -1,11 +1,4 @@
-// gotime.ts — the time.Time values yaml.v3 v3.0.1 resolves timestamps to
-// (polyforge#286 dev.29 B1): resolve.go's parseTimestamp (Copyright (c)
-// 2011-2019 Canonical Ltd, Apache-2.0) over gostd's time.Parse for exactly
-// its four layouts, plus the two renderings anything downstream needs:
-// Format(time.RFC3339Nano) and GoString (%#v). Ported from Go's
-// src/time/format.go, format_rfc3339.go, zoneinfo.go; Copyright The Go
-// Authors, BSD-style license.
-//
+// YAML timestamps retain the written zone for rendering and map keys.
 // Zones: time.Parse gives time.UTC for "Z" and for a layout without a zone.
 // For a numeric offset it gives time.Local when Local has that offset at
 // that instant, else FixedZone("", offset). Known gap: TS cannot know the
@@ -14,8 +7,6 @@
 // offset → 'Fixed'. Only GoString ("time.Local" vs `time.Location("")`)
 // and map-key identity can tell; the instant, the wall clock and the
 // RFC 3339 text are the same either way.
-
-import { daysFromCivil, parseLayout, type Layout } from '../../../pf-core/src/gostd/time.ts';
 
 const LONG_MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -75,8 +66,10 @@ export class GoTime {
 
   /** Seconds since the Unix epoch of the instant. */
   unixSeconds(): number {
-    const days = daysFromCivil(this.year, this.month, this.day);
-    return days * 86400 + this.hour * 3600 + this.minute * 60 + this.second - this.offset;
+    const date = new Date(0);
+    date.setUTCFullYear(this.year, this.month - 1, this.day);
+    date.setUTCHours(this.hour, this.minute, this.second);
+    return date.getTime() / 1000 - this.offset;
   }
 
   /** t.Format(time.RFC3339Nano): Time.appendFormatRFC3339(b, true). */
@@ -130,53 +123,25 @@ function timeQuote(s: string): string {
   return out + '"';
 }
 
-// yaml.v3's allowedTimestampFormats, as time.nextStdChunk splits them.
-const LAYOUTS: Layout[] = [
-  // "2006-1-2T15:4:5.999999999Z07:00"
-  [
-    { prefix: '', std: 'year' }, { prefix: '-', std: 'month' }, { prefix: '-', std: 'day' },
-    { prefix: 'T', std: 'hour' }, { prefix: ':', std: 'minute' }, { prefix: ':', std: 'second' },
-    { prefix: '', std: 'frac9' }, { prefix: '', std: 'colonTZ' },
-  ],
-  // "2006-1-2t15:4:5.999999999Z07:00"
-  [
-    { prefix: '', std: 'year' }, { prefix: '-', std: 'month' }, { prefix: '-', std: 'day' },
-    { prefix: 't', std: 'hour' }, { prefix: ':', std: 'minute' }, { prefix: ':', std: 'second' },
-    { prefix: '', std: 'frac9' }, { prefix: '', std: 'colonTZ' },
-  ],
-  // "2006-1-2 15:4:5.999999999"
-  [
-    { prefix: '', std: 'year' }, { prefix: '-', std: 'month' }, { prefix: '-', std: 'day' },
-    { prefix: ' ', std: 'hour' }, { prefix: ':', std: 'minute' }, { prefix: ':', std: 'second' },
-    { prefix: '', std: 'frac9' },
-  ],
-  // "2006-1-2"
-  [{ prefix: '', std: 'year' }, { prefix: '-', std: 'month' }, { prefix: '-', std: 'day' }],
-];
+const timestamp = /^(\d{4})-(\d\d?)-(\d\d?)(?:([Tt]| +)(\d\d?):(\d\d?):(\d\d?)(?:[.,](\d+))?(Z|[+-]\d\d:\d\d)?)?$/;
 
-/** time.Parse(layout, value) as a GoTime; null = Parse failed. */
-function parseGoTime(layout: Layout, value: string): GoTime | null {
-  const t = parseLayout(layout, value);
-  if (t === null) return null;
-  const { year, month, day, hour, minute, second, nanosecond } = t;
-  if (t.utc || t.offset === null) return new GoTime(year, month, day, hour, minute, second, nanosecond, 0, 'UTC', '');
-  // Local is taken to be UTC (see the header): it matches offset 0 only.
-  if (t.offset === 0) return new GoTime(year, month, day, hour, minute, second, nanosecond, 0, 'Local', '');
-  return new GoTime(year, month, day, hour, minute, second, nanosecond, t.offset, 'Fixed', '');
-}
-
-/** yaml.v3 parseTimestamp: "YYYY-" then time.Parse with each allowed format. */
 export function parseTimestamp(s: string): GoTime | null {
-  // Quick check: all date formats start with YYYY-.
-  let i = 0;
-  for (; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    if (c < 0x30 || c > 0x39) break;
+  const m = timestamp.exec(s);
+  if (!m) return null;
+  const [, year, month, day, separator, hour = '0', minute = '0', second = '0', fraction = '', zone] = m;
+  if (Boolean(zone) !== (separator === 'T' || separator === 't')) return null;
+  const date = new Date(0);
+  date.setUTCFullYear(Number(year), Number(month) - 1, Number(day));
+  if (date.getUTCMonth() + 1 !== Number(month) || date.getUTCDate() !== Number(day)) return null;
+  if (+hour > 23 || +minute > 59 || +second > 59) return null;
+  const nanos = Number(fraction.slice(0, 9).padEnd(9, '0'));
+  let offset = 0;
+  const numeric = zone && zone !== 'Z';
+  if (zone && numeric) {
+    const h = Number(zone.slice(1, 3)), min = Number(zone.slice(4));
+    if (h > 24 || min > 60) return null;
+    offset = (zone[0] === '-' ? -60 : 60) * (h * 60 + min);
   }
-  if (i !== 4 || i === s.length || s[i] !== '-') return null;
-  for (const layout of LAYOUTS) {
-    const t = parseGoTime(layout, s);
-    if (t !== null) return t;
-  }
-  return null;
+  return new GoTime(Number(year), Number(month), Number(day), +hour, +minute, +second, nanos, offset,
+    offset ? 'Fixed' : numeric ? 'Local' : 'UTC', '');
 }

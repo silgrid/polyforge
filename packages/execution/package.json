@@ -9,13 +9,16 @@
   },
   "exports": "./src/index.ts",
   "devDependencies": {
-    "@polyforge/identity": "0.0.0"
+    "@polyforge/identity": "0.0.0",
+    "@polyforge/workflow": "0.0.0"
   },
   "dependencies": {
     "@polyforge/contract": "0.0.0",
+    "@polyforge/events": "0.0.0",
     "@polyforge/hub": "0.0.0",
     "@polyforge/kernel": "0.0.0",
     "@polyforge/memory": "0.0.0",
+    "@polyforge/messaging": "0.0.0",
     "@polyforge/pf-engine": "0.0.0",
     "@polyforge/pf": "0.0.0",
     "@polyforge/pf-core": "0.0.0",

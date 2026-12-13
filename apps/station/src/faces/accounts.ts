@@ -1,41 +1,227 @@
-import type { PageBindings } from './page.ts';
-import { respond } from './page.ts';
-import { createProjectsRoute, createUsersRoute } from '@polyforge/hub/host';
-import type { createDevices } from '../../../../packages/identity/index.ts';
-import type { Pf } from '@polyforge/contract/host';
-import type { RouteHandler } from '../../../../packages/workspace/src/index.ts';
-import { HttpError } from '../http.ts';
-import type { PageHandler } from './page.ts';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { Auth as Sessions, createDevices as deviceService, createOrigins } from '@polyforge/identity/host';
+import { createWorkspaces as workspaceService } from '@polyforge/workspace';
+import { createProjects, createUsers, fileHash, hubRows, projectsGet, projectsList, readHubConfig, readRegistry,
+  resolvePath, writeConfig, type DefaultHub } from '@polyforge/hub/host';
+import { jsonOf, wireDoc, type Pf } from '@polyforge/contract/host';
+import { GoRawJSON, PfError } from '@polyforge/kernel';
+import { initWorkspace } from '../../../pf/src/verbs/config/index.ts';
+import { HttpError, json, readJson, requestAborted, writeError, type Data } from '../http.ts';
+import { page, type PageBindings, type PageCall, type PageHandler } from './page.ts';
 
-export function accounts(pf: Pf, cwd: string, builtin: Parameters<typeof createProjectsRoute>[0]['builtin'],
-  workspaces: { handle: RouteHandler }, devices: ReturnType<typeof createDevices>): PageBindings {
-  const projects = respond(createProjectsRoute({ pf, cwd, builtin }));
-  const users = respond(createUsersRoute({ pf, cwd, builtin }));
-  const workspace = respond(workspaces.handle);
-  const device = respond(devices.handle);
-  const open: PageHandler = async ({ req, res, url, origin }) => {
-    if (!await devices.handleOpen(req, res, url.pathname, origin)) throw new HttpError(404, 'Not found.');
+export function sameOrigin(req: IncomingMessage, origin: URL): boolean {
+  const origins = req.headersDistinct.origin;
+  if (origins && (origins.length !== 1 || origins[0] !== origin.origin)) return false;
+  const site = req.headers['sec-fetch-site'];
+  if (site === undefined) return true;
+  return req.method === 'GET' || req.method === 'HEAD' ? site === 'same-origin' || site === 'none' : site === 'same-origin' && !!origins;
+}
+
+export { createOrigins };
+
+const plain = 'pi_web_session';
+function cookie(req: IncomingMessage, name: string) {
+  const matches = req.headers.cookie?.split(';').map(part => part.trim()).filter(part => part.startsWith(`${name}=`));
+  return matches?.length === 1 ? matches[0].slice(name.length + 1) : undefined;
+}
+
+// Native clients expect the plain cookie first. Browsers on one host need distinct names per port.
+function names(req: IncomingMessage, origin: URL) {
+  return origin.port && req.headers['sec-fetch-site'] !== undefined ? [plain, `${plain}_${origin.port}`] : [plain];
+}
+
+function presented(req: IncomingMessage, home?: URL) {
+  const port = home ? home.port : /:(\d{1,5})$/.exec(req.headers.host ?? '')?.[1];
+  return [...port ? [`${plain}_${port}`] : [], plain].flatMap(name => {
+    const token = cookie(req, name);
+    return token ? [{ name, token }] : [];
+  });
+}
+
+function setCookies(res: ServerResponse, origin: URL, keys: string[], { token, age }: { token: string; age: number }) {
+  const secure = origin.protocol === 'https:' ? '; Secure' : '';
+  res.setHeader('set-cookie', keys.map(name => `${name}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(age / 1000)}${secure}`));
+}
+
+function clear(req: IncomingMessage, res: ServerResponse, origin: URL, token?: string) {
+  const keys = names(req, origin);
+  const current = cookie(req, plain);
+  setCookies(res, origin, keys.filter(key => key !== plain || keys.length === 1 || (current !== undefined && current === token)), { token: '', age: 0 });
+}
+
+export class Auth {
+  readonly sessions: Sessions;
+  constructor(password: string, state: string) { this.sessions = new Sessions(password, state); }
+  active(token: string) { return this.sessions.active(token); }
+  retryAfter(origin: URL) { return this.sessions.retryAfter(origin); }
+  private current(req: IncomingMessage, home?: URL) {
+    return presented(req, home).find(({ token }) => this.active(token));
+  }
+  authenticated(req: IncomingMessage, home?: URL) { return this.current(req, home)?.token; }
+  login(req: IncomingMessage, res: ServerResponse, password: unknown, origin: URL) {
+    const session = this.sessions.login(password, origin, presented(req).map(row => row.token));
+    if (session) setCookies(res, origin, names(req, origin), session);
+    return !!session;
+  }
+  logout(req: IncomingMessage, res: ServerResponse, origin: URL) {
+    const token = this.authenticated(req);
+    this.sessions.logout(presented(req).map(row => row.token));
+    clear(req, res, origin, token);
+  }
+  adopt(req: IncomingMessage, res: ServerResponse, origin: URL) {
+    const keys = names(req, origin);
+    const current = this.current(req);
+    if (keys.length === 1 || current?.name !== plain || res.hasHeader('set-cookie')) return;
+    const age = this.sessions.remaining(current.token);
+    if (age >= 1000) setCookies(res, origin, keys, { token: current.token, age });
+  }
+}
+
+export function createDevices(options: Omit<Parameters<typeof deviceService>[0], 'auth'> & { auth: Auth }) {
+  const auth = options.auth.sessions;
+  const devices = deviceService({ ...options, auth });
+  return {
+    ...devices, auth,
+    refresh(req: IncomingMessage, token: string | undefined, res: ServerResponse, origin: URL) {
+      const age = devices.refresh(token);
+      if (age && token) setCookies(res, origin, names(req, origin), { token, age });
+    },
+  };
+}
+
+export function createWorkspaces(options: Omit<Parameters<typeof workspaceService>[0], 'source'> & { pf: Pf }) {
+  const { pf, root: cwd } = options;
+  const edit = { timeoutMs: 150_000 };
+  const read = { timeoutMs: 10_000 };
+  return workspaceService({ ...options, source: {
+    resolvePath,
+    registry: async fresh => hubRows(await readRegistry(pf, cwd, fresh)),
+    async config(profile, fresh) {
+      const doc = await readHubConfig(pf, cwd, profile, fresh);
+      return { doc, hash: fileHash(doc) };
+    },
+    write: (profile, input) => writeConfig(pf, { profile, cwd }, input, edit),
+    init: (path, profile) => pf.local('init', { ...(profile && { profile }), cwd: path },
+      async cli => wireDoc((await initWorkspace(cli, { dir: path })).doc), edit),
+    project: (profile, project) => pf.hub('projects get', { profile, cwd }, ctx => projectsGet(ctx, { project }), read),
+    projects: profile => pf.hub('projects list', { profile, cwd }, async ctx => jsonOf(await projectsList(ctx, {})), read),
+  } });
+}
+
+function check(call: PageCall) {
+  try { call.verify(); } catch (error) {
+    if (!(error instanceof HttpError)) throw error;
+    throw new PfError(`HTTP-${error.status}`, error.message, new GoRawJSON(JSON.stringify(error.extra)));
+  }
+}
+
+function query(call: PageCall, ...allowed: string[]) {
+  const params = call.url.searchParams;
+  for (const key of params.keys()) {
+    if (!allowed.includes(key) || params.getAll(key).length !== 1) throw new HttpError(400, '查询参数无效。');
+  }
+  return { profile: params.get('profile'), project: params.get('project'), q: params.get('q'), view: params.get('view'), verify: () => check(call) };
+}
+
+export function hubPages(pf: Pf, cwd: string, builtin?: () => Promise<DefaultHub>): PageBindings {
+  const deps = { pf, cwd, builtin, registry: () => readRegistry(pf, cwd) };
+  const projects = createProjects(deps);
+  const users = createUsers(deps);
+  const change = (operation: typeof projects.write, limit: number): PageHandler => async call => {
+    try {
+      if (call.req.headers.origin !== call.origin.origin) throw new HttpError(403, '请求须来自本主机页面。');
+      const { verify } = query(call);
+      const body = await readJson(call.req, limit);
+      const result = await operation(call.principal, { body, verify }, requestAborted(call.res));
+      json(call.res, 200, result);
+    } catch (error) {
+      if (error instanceof PfError) {
+        const extra = error.extra && JSON.parse(error.extra.text);
+        throw writeError(new HttpError(error.httpStatus, error.detail, extra));
+      }
+      throw writeError(error);
+    }
   };
   return {
-    'GET /api/settings/projects': projects,
-    'POST /api/settings/projects': projects,
-    'GET /api/settings/projects/detail': projects,
-    'GET /api/settings/projects/users': projects,
-    'GET /api/settings/users': users,
-    'POST /api/settings/users': users,
-    'GET /api/settings/users/list': users,
-    'GET /api/workspaces': workspace,
-    'PATCH /api/workspaces': workspace,
-    'POST /api/workspaces/register': workspace,
-    'POST /api/workspaces/deregister': workspace,
-    'POST /api/workspaces/init': workspace,
-    'GET /api/workspaces/projects': workspace,
-    'PUT /api/workspaces/binding': workspace,
-    'POST /api/devices/claim': open,
-    'POST /api/devices/login': open,
-    'POST /api/devices/pairing': device,
-    'GET /api/devices': device,
-    'DELETE /api/devices/pairing': device,
-    'DELETE /api/devices/{id}': device,
+    'GET /api/settings/projects': page(projects.list, call => query(call)),
+    'POST /api/settings/projects': change(projects.write, 32 * 1024),
+    'GET /api/settings/projects/detail': page(projects.detail, call => query(call, 'profile', 'project')),
+    'GET /api/settings/projects/users': page(projects.search, call => query(call, 'profile', 'q')),
+    'GET /api/settings/users': page(users.access, call => query(call)),
+    'POST /api/settings/users': change(users.write, 8 * 1024),
+    'GET /api/settings/users/list': page(users.list, call => query(call, 'profile', 'view')),
+  };
+}
+
+export function workspacePages(workspaces: ReturnType<typeof createWorkspaces>): PageBindings {
+  const operation = <T extends Data>(run: (p: PageCall['principal'], input: { body: Data; verify(): void }, signal: AbortSignal) => Promise<T>,
+    kb = 0): PageHandler => async call => {
+    if (call.url.search) throw new HttpError(400, '此接口不接受查询参数。');
+    const body = kb ? await readJson(call.req, kb * 1024) : {};
+    call.verify();
+    const result = await run(call.principal, { body, verify: () => check(call) }, requestAborted(call.res));
+    call.verify();
+    json(call.res, 200, result);
+  };
+  return {
+    'GET /api/workspaces': operation(workspaces.list),
+    'PATCH /api/workspaces': operation(workspaces.patch, 320),
+    'POST /api/workspaces/register': operation(workspaces.register, 16),
+    'POST /api/workspaces/deregister': operation(workspaces.deregister, 16),
+    'POST /api/workspaces/init': operation(workspaces.init, 16),
+    'GET /api/workspaces/projects': async call => {
+      const params = call.url.searchParams;
+      const profile = params.size === 1 ? params.get('profile') : null;
+      const result = await workspaces.projects(call.principal, { profile }, requestAborted(call.res));
+      call.verify();
+      json(call.res, 200, result);
+    },
+    'PUT /api/workspaces/binding': operation(workspaces.bind, 320),
+  };
+}
+
+async function deviceBody(req: IncomingMessage) {
+  try { return await readJson(req, 1024); } catch (error) {
+    if (!(error instanceof HttpError)) throw error;
+    throw new HttpError(error.status, error.message, { code: 'invalid-request', ok: false, outcome: 'refused' });
+  }
+}
+
+export function accounts(pf: Pf, cwd: string, builtin: () => Promise<DefaultHub>, workspaces: ReturnType<typeof createWorkspaces>,
+  devices: ReturnType<typeof createDevices>): PageBindings {
+  const signIn = (run: typeof devices.claim | typeof devices.login): PageHandler => async ({ req, res, origin, principal }) => {
+    try {
+      devices.checkLimit(origin);
+      const body = await deviceBody(req);
+      const previous = presented(req).map(row => row.token);
+      const { session, answer } = run(principal, { body, origin, previous }, requestAborted(res));
+      setCookies(res, origin, names(req, origin), session);
+      json(res, 200, answer);
+    } catch (error) {
+      if (error instanceof PfError && error.httpStatus === 429) res.setHeader('retry-after', devices.auth.retryAfter(origin));
+      throw error;
+    }
+  };
+  function session(call: PageCall) {
+    if (call.url.search) throw new HttpError(400, 'Device routes do not accept query parameters.');
+    return { token: call.token };
+  }
+  return {
+    ...hubPages(pf, cwd, builtin), ...workspacePages(workspaces),
+    'POST /api/devices/claim': signIn(devices.claim),
+    'POST /api/devices/login': signIn(devices.login),
+    'POST /api/devices/pairing': page(devices.pair, async call => ({ ...session(call), origin: call.origin, body: await deviceBody(call.req) })),
+    'GET /api/devices': page(devices.list, session),
+    'DELETE /api/devices/pairing': page(devices.cancel, session),
+    'DELETE /api/devices/{id}': call => {
+      const { token } = session(call);
+      const id = call.params.id;
+      if (!/^[a-f0-9]{16}$/.test(id)) throw new HttpError(404, 'Not found.');
+      call.verify();
+      const self = devices.auth.device(token) === id;
+      const result = devices.remove(call.principal, { id }, requestAborted(call.res));
+      if (self) clear(call.req, call.res, call.origin, token);
+      json(call.res, 200, result);
+    },
   };
 }

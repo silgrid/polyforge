@@ -45,7 +45,6 @@ import {
   type Credential,
   type Opts,
 } from './gitops.ts';
-import { fields } from '@polyforge/pf-core/gostd';
 import { escapeIgnore } from './oversize.ts';
 import { errorText } from '@polyforge/kernel';
 
@@ -314,7 +313,7 @@ async function planWIP(
   for (const rec of tree.out.split('\x00')) {
     const i = rec.indexOf('\t');
     if (i < 0) continue;
-    const f = fields(rec.slice(0, i)); // mode type sha size
+    const f = rec.slice(0, i).match(/\P{White_Space}+/gu) ?? []; // mode type sha size
     if (f.length !== 4 || (f[0] !== '100644' && f[0] !== '100755')) continue;
     const p = rec.slice(i + 1);
     const headSize = /^[0-9]+$/.test(f[3]!) ? Number(f[3]) : 0;

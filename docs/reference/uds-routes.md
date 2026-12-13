@@ -30,63 +30,6 @@ The refusals keep the wording of the process-tree guard they replace
 are defined on the [concepts page](../concepts.md); the failure codes of
 the recovery paths are the [failure-codes page](failure-codes.md).
 
-The production socket inventory is generated from `packages/contract/src/ops/socket.ts`
-by `node packages/contract/scripts/uds-routes.ts`. GET includes HEAD. The proxy's
-`*` covers all methods. Neither a device login nor a butler identity is a socket
-dispatch. Scenario bindings are separate and do not open this listener.
-
-<!-- socket-operations -->
-
-| Method | Socket path | Allowed principals |
-|---|---|---|
-| GET | `/profiles` | user |
-| POST | `/profiles` | user |
-| POST | `/profiles/{profile}/verify-key` | user |
-| POST | `/profiles/{profile}/prepare-server` | user |
-| POST | `/config/reload` | user |
-| POST | `/config/check` | user |
-| * | `/aihub/{path...}` | user |
-| POST | `/ops/config` | user |
-| POST | `/ops/pause` | user |
-| POST | `/ops/resume` | user |
-| POST | `/ops/pull` | user |
-| GET | `/ops/envs` | user |
-| GET | `/ops/envs/show` | user |
-| POST | `/ops/envs/set` | user |
-| POST | `/ops/envs/credential` | user |
-| POST | `/ops/envs/deploy` | user |
-| POST | `/jobs/{wi}/answer` | user |
-| POST | `/jobs/{wi}/claim` | user |
-| POST | `/jobs/{wi}/adopt` | user |
-| POST | `/jobs/{wi}/resume-paused` | user |
-| POST | `/jobs/{wi}/pause` | user |
-| POST | `/jobs/{wi}/wrap` | user |
-| POST | `/jobs/{wi}/session-claim` | user |
-| POST | `/jobs/{wi}/session-note` | user |
-| POST | `/jobs/{wi}/overrides` | user |
-| POST | `/task/cancel/{id}` | user |
-| POST | `/analysis/enqueue` | user |
-| POST | `/analysis/redo` | user |
-| GET | `/lane-analysis` | user |
-| POST | `/lane-analysis` | user |
-| GET | `/lane-analysis/{id}` | user |
-| GET | `/status` | user, step, task |
-| GET | `/jobs/{wi}/session-notes` | user, step, task |
-| GET | `/jobs/{wi}/overrides` | user, step, task |
-| GET | `/jobs/{wi}/watch` | user, step, task |
-| GET | `/jobs/{wi}/params` | user, step, task |
-| GET | `/task/list` | user, step, task |
-| GET | `/task/show/{id}` | user, step, task |
-| GET | `/jobs/{wi}/artifact` | user, task |
-| GET | `/jobs/{wi}/transcript` | user, task |
-| POST | `/step/call` | step |
-| GET | `/task/memories/search` | task |
-| GET | `/task/memories/{id}` | task |
-| GET | `/task/work-items` | task |
-| POST | `/task/analysis-write` | task |
-
-<!-- /socket-operations -->
-
 **Host and Cells.** One station (the Host) serves one or more Cells behind
 this one socket. Every route below is Cell-scoped unless marked Host-level:
 the Host routes a user-face request to the Cell its `X-PF-Profile` header
@@ -163,3 +106,62 @@ one Host row each where dev.28 had a Host row and a Cell row behind it. The desi
 (`docs/design/polyforge-vnext/reference.md` §6.1 — the [architecture
 page](../architecture.md) lists the design docs' reading order) keeps the
 dev.28 table with its process-tree guard as a design record.
+
+## Socket operation index
+
+The production socket inventory is generated from `packages/contract/src/ops/socket.ts`
+by `node packages/contract/scripts/uds-routes.ts`. GET includes HEAD. The proxy's
+`*` covers all methods. Neither a device login nor a butler identity is a socket
+dispatch. Scenario bindings are separate and do not open this listener.
+
+<!-- socket-operations -->
+
+| Socket operation | Allowed principals |
+|---|---|
+| `GET /profiles` | user |
+| `POST /profiles` | user |
+| `POST /profiles/{profile}/verify-key` | user |
+| `POST /profiles/{profile}/prepare-server` | user |
+| `POST /config/reload` | user |
+| `POST /config/check` | user |
+| `* /aihub/{path...}` | user |
+| `POST /ops/config` | user |
+| `POST /ops/pause` | user |
+| `POST /ops/resume` | user |
+| `POST /ops/pull` | user |
+| `GET /ops/envs` | user |
+| `GET /ops/envs/show` | user |
+| `POST /ops/envs/set` | user |
+| `POST /ops/envs/credential` | user |
+| `POST /ops/envs/deploy` | user |
+| `POST /jobs/{wi}/answer` | user |
+| `POST /jobs/{wi}/claim` | user |
+| `POST /jobs/{wi}/adopt` | user |
+| `POST /jobs/{wi}/resume-paused` | user |
+| `POST /jobs/{wi}/pause` | user |
+| `POST /jobs/{wi}/wrap` | user |
+| `POST /jobs/{wi}/session-claim` | user |
+| `POST /jobs/{wi}/session-note` | user |
+| `POST /jobs/{wi}/overrides` | user |
+| `POST /task/cancel/{id}` | user |
+| `POST /analysis/enqueue` | user |
+| `POST /analysis/redo` | user |
+| `GET /lane-analysis` | user |
+| `POST /lane-analysis` | user |
+| `GET /lane-analysis/{id}` | user |
+| `GET /status` | user, step, task |
+| `GET /jobs/{wi}/session-notes` | user, step, task |
+| `GET /jobs/{wi}/overrides` | user, step, task |
+| `GET /jobs/{wi}/watch` | user, step, task |
+| `GET /jobs/{wi}/params` | user, step, task |
+| `GET /task/list` | user, step, task |
+| `GET /task/show/{id}` | user, step, task |
+| `GET /jobs/{wi}/artifact` | user, task |
+| `GET /jobs/{wi}/transcript` | user, task |
+| `POST /step/call` | step |
+| `GET /task/memories/search` | task |
+| `GET /task/memories/{id}` | task |
+| `GET /task/work-items` | task |
+| `POST /task/analysis-write` | task |
+
+<!-- /socket-operations -->

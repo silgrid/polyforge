@@ -1,25 +1,11 @@
-// The yaml.v3 leaf modules src/yaml keeps against Go (polyforge#286 dev.29 B1):
-// resolve.go's resolve/parseTimestamp, Go strconv's ParseInt/ParseUint/
-// ParseFloat/FormatFloat('g', -1), base64.StdEncoding.DecodeString and
-// time.ParseDuration. Every expected value below is what Go 1.26.11 with
-// gopkg.in/yaml.v3 v3.0.1 printed for the same input (a throwaway Go
-// program; the differential run behind it compared ~157k generated inputs
-// with zero mismatches).
-//
-// Encodings: a resolve result is `<tag>=<value>` with the value as
-// i:<int> u:<uint64> f:<float64 bits, hex> s:<string> b:<bool> n (nil)
-// t:<RFC3339Nano>|<UTC|Local|Fixed>|<GoString>, or `E:<error>`; a
-// strconv result is `<value>|<syntax|range|>`; a base64 result is the
-// decoded bytes re-encoded unpadded and the length, or ERR.
-
+// Scalar vectors pin tags, numeric bits and refusal text.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { YAMLError } from '../src/yaml/errors.ts';
 import { GoTime, parseTimestamp } from '../src/yaml/gotime.ts';
 import { stdDecodeString } from '../src/yaml/decode.ts';
-import { parseDuration } from '../../pf-core/src/gostd/duration.ts';
+import { durationNanos, displayFloat } from '../src/yaml/scalar.ts';
 import { longTag, resolve, resolvableTag, shortTag } from '../src/yaml/resolve.ts';
-import { formatFloatG, parseFloat, parseInt, parseUint, underscoreOK } from '../../pf-core/src/gostd/strconv.ts';
 import { GoUint } from '../src/yaml/values.ts';
 
 const F64 = new DataView(new ArrayBuffer(8));
@@ -195,51 +181,6 @@ const RESOLVE: [string, string, string][] = [
   ["!!float", "1:20", "E:yaml: cannot decode !!str `1:20` as a !!float"],
 ];
 
-// [input, ParseInt(s,0,64), ParseUint(s,0,64), ParseInt(s,10,64), ParseFloat(s,64) bits]
-const STRCONV: [string, string, string, string, string][] = [
-  ["", "0|syntax", "0|syntax", "0|syntax", "0000000000000000|syntax"],
-  ["0", "0|", "0|", "0|", "0000000000000000|"],
-  ["-0", "0|", "0|syntax", "0|", "8000000000000000|"],
-  ["+5", "5|", "0|syntax", "5|", "4014000000000000|"],
-  ["0x", "0|syntax", "0|syntax", "0|syntax", "0000000000000000|syntax"],
-  ["0x1F", "31|", "31|", "0|syntax", "0000000000000000|syntax"],
-  ["0X1f", "31|", "31|", "0|syntax", "0000000000000000|syntax"],
-  ["0o17", "15|", "15|", "0|syntax", "0000000000000000|syntax"],
-  ["0b101", "5|", "5|", "0|syntax", "0000000000000000|syntax"],
-  ["017", "15|", "15|", "17|", "4031000000000000|"],
-  ["08", "0|syntax", "0|syntax", "8|", "4020000000000000|"],
-  ["1_000", "1000|", "1000|", "0|syntax", "408f400000000000|"],
-  ["0x_1F", "31|", "31|", "0|syntax", "0000000000000000|syntax"],
-  ["0_7", "7|", "7|", "0|syntax", "401c000000000000|"],
-  ["1__0", "0|syntax", "0|syntax", "0|syntax", "0000000000000000|syntax"],
-  ["9223372036854775807", "9223372036854775807|", "9223372036854775807|", "9223372036854775807|", "43e0000000000000|"],
-  ["9223372036854775808", "9223372036854775807|range", "9223372036854775808|", "9223372036854775807|range", "43e0000000000000|"],
-  ["-9223372036854775809", "-9223372036854775808|range", "0|syntax", "-9223372036854775808|range", "c3e0000000000000|"],
-  ["18446744073709551615", "9223372036854775807|range", "18446744073709551615|", "9223372036854775807|range", "43f0000000000000|"],
-  ["18446744073709551616", "9223372036854775807|range", "18446744073709551615|range", "9223372036854775807|range", "43f0000000000000|"],
-  ["99999999999999999999x", "9223372036854775807|range", "18446744073709551615|range", "9223372036854775807|range", "0000000000000000|syntax"],
-  ["inf", "0|syntax", "0|syntax", "0|syntax", "7ff0000000000000|"],
-  ["+Infinity", "0|syntax", "0|syntax", "0|syntax", "7ff0000000000000|"],
-  ["-infin", "0|syntax", "0|syntax", "0|syntax", "0000000000000000|syntax"],
-  ["nan", "0|syntax", "0|syntax", "0|syntax", "NaN|"],
-  ["+nan", "0|syntax", "0|syntax", "0|syntax", "0000000000000000|syntax"],
-  ["1e3", "0|syntax", "0|syntax", "0|syntax", "408f400000000000|"],
-  [".5e-3", "0|syntax", "0|syntax", "0|syntax", "3f40624dd2f1a9fc|"],
-  ["1_0.5", "0|syntax", "0|syntax", "0|syntax", "4025000000000000|"],
-  ["1e_3", "0|syntax", "0|syntax", "0|syntax", "0000000000000000|syntax"],
-  ["0x1p-2", "0|syntax", "0|syntax", "0|syntax", "3fd0000000000000|"],
-  ["0x1.8p1", "0|syntax", "0|syntax", "0|syntax", "4008000000000000|"],
-  ["0x1", "1|", "1|", "0|syntax", "0000000000000000|syntax"],
-  ["0x1p-1075", "0|syntax", "0|syntax", "0|syntax", "0000000000000000|"],
-  ["0x1p1024", "0|syntax", "0|syntax", "0|syntax", "7ff0000000000000|range"],
-  ["1e400", "0|syntax", "0|syntax", "0|syntax", "7ff0000000000000|range"],
-  ["4.9e-324", "0|syntax", "0|syntax", "0|syntax", "0000000000000001|"],
-  ["1.7976931348623159e308", "0|syntax", "0|syntax", "0|syntax", "7ff0000000000000|range"],
-  ["1.2.3", "0|syntax", "0|syntax", "0|syntax", "0000000000000000|syntax"],
-  [" 1", "0|syntax", "0|syntax", "0|syntax", "0000000000000000|syntax"],
-  ["é", "0|syntax", "0|syntax", "0|syntax", "0000000000000000|syntax"],
-];
-
 const FORMAT_G: [number, string][] = [
   [0, "0"],
   [-0, "-0"],
@@ -342,26 +283,8 @@ test('shortTag / longTag / resolvableTag', () => {
   for (const t of ['!!binary', '!!map', '!!seq', '!!merge', '!foo']) assert.equal(resolvableTag(t), false, t);
 });
 
-test('strconv: ParseInt / ParseUint (base 0 and 10), ParseFloat', () => {
-  for (const [s, i0, u0, i10, f] of STRCONV) {
-    const a = parseInt(s, 0, 64);
-    assert.equal(`${a.v}|${a.err ?? ''}`, i0, `ParseInt(${JSON.stringify(s)}, 0)`);
-    const b = parseUint(s, 0, 64);
-    assert.equal(`${b.v}|${b.err ?? ''}`, u0, `ParseUint(${JSON.stringify(s)}, 0)`);
-    const c = parseInt(s, 10, 64);
-    assert.equal(`${c.v}|${c.err ?? ''}`, i10, `ParseInt(${JSON.stringify(s)}, 10)`);
-    const d = parseFloat(s);
-    assert.equal(`${bits(d.v)}|${d.err ?? ''}`, f, `ParseFloat(${JSON.stringify(s)})`);
-  }
-  assert.equal(underscoreOK('1_000'), true);
-  assert.equal(underscoreOK('0x_1F'), true);
-  assert.equal(underscoreOK('_1'), false);
-  assert.equal(underscoreOK('1__0'), false);
-  assert.equal(underscoreOK('1_'), false);
-});
-
 test('strconv: FormatFloat(f, \'g\', -1, 64)', () => {
-  for (const [f, want] of FORMAT_G) assert.equal(formatFloatG(f), want, String(f));
+  for (const [f, want] of FORMAT_G) assert.equal(displayFloat(f), want, String(f));
 });
 
 test('base64.StdEncoding.DecodeString', () => {
@@ -374,7 +297,7 @@ test('base64.StdEncoding.DecodeString', () => {
 
 test('time.ParseDuration', () => {
   for (const [s, want] of DURATION) {
-    const d = parseDuration(s);
+    const d = durationNanos(s);
     assert.equal(d === null ? 'ERR' : d.toString(), want, JSON.stringify(s));
   }
 });

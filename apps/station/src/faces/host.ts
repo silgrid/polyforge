@@ -1,36 +1,174 @@
-import type { PageBindings } from './page.ts';
-import { respond } from './page.ts';
-import { createFeedbackRoute, createGitHub, createGitIdentity, createHostHealth, handleDebug, handleResources,
-  type DebugSources, type startResourceSampler } from '../../../../packages/host/index.ts';
-import { createTeamMessagesRoute, createAlertsRoute } from '../../../../packages/messaging/index.ts';
-import type { WorkspaceScope } from '../../../../packages/workspace/src/index.ts';
-import type { Pf } from '@polyforge/contract/host';
+import { api, jsonOf, PfRefusal, settled, wire, type Pf } from '@polyforge/contract/host';
+import { GoRawJSON, PfError } from '@polyforge/kernel';
+import { alertsList, msgAck, msgContacts, msgConversations, msgGroupCreate, msgGroupDelete, msgMessages, msgSend,
+  projectsGet, whoami } from '@polyforge/hub';
+import { hubRows, readRegistry, whoamiOf, whoamiUnsupported } from '@polyforge/hub/host';
+import { issue, preview } from '@polyforge/host';
+import { createFeedback, createGitIdentity, debug, resources, type createGitHub, type createHostHealth,
+  type DebugSources, type FeedbackOps, type startResourceSampler } from '@polyforge/host/station';
+import { createAlerts, createTeam, type TeamHub } from '@polyforge/messaging/station';
+import { cellOutOfScope, cellsOf, isProfile, scopePairs, scopeUnavailable, workspaceParam, type WorkspaceScope } from '../../../../packages/workspace/src/index.ts';
+import { maxWorkspaceShells } from '../../../../packages/files/src/index.ts';
+import { heartbeatMs, maxBufferedBytes, maxStreams } from '../event-stream.ts';
+import { HttpError, pfHttpError, readJson, writeError } from '../http.ts';
+import { page, type PageBindings, type PageCall, type PageHandler } from './page.ts';
+
+function teamHub(pf: Pf, profile: string): TeamHub {
+  function call({ cwd, signal }: Parameters<TeamHub['who']>[0], op: string, run: Parameters<Pf['hub']>[2], timeoutMs = 5000) {
+    return settled(pf.hub(op, { cwd, profile }, run, { timeoutMs, signal }));
+  }
+  return {
+    async who(target) {
+      const result = whoamiOf(await call(target, 'whoami', async ctx => jsonOf(await whoami(ctx))));
+      return 'me' in result ? { owner: result.me.id } : { reason: 'missing' in result ? whoamiUnsupported : undefined };
+    },
+    contacts: target => call(target, 'msg contacts', async (ctx, cli) =>
+      wire(api.ProjectMemberContacts, await msgContacts(ctx, { projects: (await cli.routedCellMapping()).plan.projects() }))),
+    conversations: target => call(target, 'msg list', async ctx => jsonOf(await msgConversations(ctx))),
+    project: (target, project) => call(target, 'projects get', async ctx => jsonOf(await projectsGet(ctx, { project }))),
+    history: (target, conversation, limit) => call(target, 'msg history', async ctx =>
+      jsonOf(await msgMessages(ctx, { conversation, before: 9223372036854775807n, limit })), limit === 1 ? 3000 : 5000),
+    ack: (target, conversation, seq) => call(target, 'msg ack', async ctx => jsonOf((await msgAck(ctx, { conversation, seq })).payload)),
+    send: (target, input) => call(target, 'msg send', async ctx => jsonOf(await msgSend(ctx, { ...input, about_wi: '', reply_to: '' })), 8000),
+    create: (target, input) => call(target, 'msg group create', async ctx => jsonOf(await msgGroupCreate(ctx, input)), 8000),
+    remove: (target, conversation) => call(target, 'msg group delete', async ctx => jsonOf(await msgGroupDelete(ctx, { conversation })), 8000),
+  };
+}
+
+export function teamPages(pf: Pf, scope: WorkspaceScope): PageBindings {
+  const team = createTeam(profile => teamHub(pf, profile));
+  function input({ url: { searchParams: query }, verify }: PageCall) {
+    for (const key of query.keys()) {
+      if ((key !== 'profile' && key !== 'workspace') || query.getAll(key).length !== 1) throw new HttpError(400, '查询参数无效。');
+    }
+    const profile = query.get('profile');
+    if (!isProfile(profile)) throw new HttpError(400, '请指定有效的 AIHub。');
+    const workspace = workspaceParam(query.get('workspace'));
+    return {
+      profile,
+      verify() {
+        try { verify(); } catch (error) {
+          if (error instanceof HttpError) throw new PfError(`HTTP-${error.status}`, error.message, new GoRawJSON(JSON.stringify(error.extra)));
+          throw error;
+        }
+      },
+      async resolve() {
+        const pairs = await scopePairs(scope, workspace);
+        if (!pairs) throw new PfError('HTTP-503', scopeUnavailable);
+        const cell = cellsOf(pairs).find(cell => cell.profile === profile);
+        if (!cell) throw new PfError('HTTP-403', cellOutOfScope);
+        return cell;
+      },
+    };
+  }
+  const conversation = (call: PageCall) => ({ ...input(call), id: call.params.id });
+  return {
+    'GET /api/team-messages': page(team.list, input),
+    'POST /api/team-messages': page(team.send, async call => ({ ...input(call), session: call.token,
+      key: call.req.headers['idempotency-key'] as string | undefined, body: await readJson(call.req, 32 * 1024) })),
+    'GET /api/team-messages/{id}': page(team.show, conversation),
+    'POST /api/team-messages/{id}/read': page(team.markRead, async call => ({ ...conversation(call), body: await readJson(call.req, 1024) })),
+    'POST /api/team-groups': page(team.createGroup, async call => ({ ...input(call), body: await readJson(call.req, 16 * 1024) })),
+    'DELETE /api/team-groups/{id}': page(team.deleteGroup, conversation),
+  };
+}
+
+export function alertPages(pf: Pf, cwd: string): PageBindings {
+  const alerts = createAlerts(async () => hubRows(await readRegistry(pf, cwd)) ?? [], async profile => {
+    const result = await settled(pf.hub('fleet alerts', { profile, cwd }, async ctx => (await alertsList(ctx, { all: false })).list,
+      { timeoutMs: 5000 }));
+    if (result instanceof PfRefusal) throw new PfError(result.code, result.detail);
+    return result.alerts ?? [];
+  });
+  return { 'GET /api/alerts': page(alerts.list, call => noQuery(call, '查询参数无效。')) };
+}
+
+function noQuery({ url, verify }: PageCall, message: string) {
+  if (url.search) throw new HttpError(400, message);
+  return { verify };
+}
+
+export function feedbackOps(pf: Pf, cwd: string): FeedbackOps {
+  return {
+    async preview(at, input) {
+      const options = { timeoutMs: 20_000 };
+      let draft = await settled(pf.hub('feedback preview', at, (ctx, cli) =>
+        preview(ctx, cli.cfg.daemon.containerEngine, input, cli.env, cli.cwd, null), options));
+      if (draft instanceof PfRefusal && !input.wi) {
+        const unreachable = new Error(draft.detail);
+        draft = await settled(pf.local('feedback preview', { cwd: at.cwd }, cli => preview(null, '', input, cli.env, cli.cwd, unreachable), options));
+      }
+      if (draft instanceof PfRefusal) throw pfHttpError(draft, '无法生成反馈预览。', { extra: { detail: draft.detail } });
+      return draft;
+    },
+    async issue(draft) {
+      const result = await settled(pf.local('feedback issue', { cwd }, async () => issue(draft), { timeoutMs: 10_000 }));
+      if (result instanceof PfRefusal) throw pfHttpError(result, '无法生成 GitHub 链接。', { extra: { detail: result.detail } });
+      return result;
+    },
+  };
+}
+
+export function feedbackPages(cwd: string, scope: WorkspaceScope, ops: FeedbackOps): PageBindings {
+  const feedback = createFeedback(cwd, scope, ops);
+  function submit(service: typeof feedback.preview | typeof feedback.issue): PageHandler {
+    const handle = page(service, async call => {
+      call.verify();
+      if (call.url.searchParams.size) throw new HttpError(400, '查询参数无效。');
+      return { verify: call.verify, body: await readJson(call.req, 512 * 1024) };
+    });
+    return async call => {
+      try { await handle(call); } catch (error) {
+        if (error instanceof PfError) throw writeError(new HttpError(error.httpStatus, error.detail,
+          error.extra ? JSON.parse(error.extra.text) : {}));
+        throw writeError(error);
+      }
+    };
+  }
+  return {
+    'POST /api/feedback/preview': submit(feedback.preview),
+    'POST /api/feedback/issue': submit(feedback.issue),
+  };
+}
+
+export function identityPages(identity: ReturnType<typeof createGitIdentity>): PageBindings {
+  const input = (call: PageCall) => noQuery(call, 'Settings routes do not accept query parameters.');
+  return {
+    'GET /api/settings/git-identity': page(identity.read, input),
+    'POST /api/settings/git-identity': page(identity.change, async call => ({ ...input(call), body: await readJson(call.req, 4096) })),
+  };
+}
+
+export function githubPages(github: ReturnType<typeof createGitHub>): PageBindings {
+  return {
+    'GET /api/settings/github': page(github.read, ({ url: { searchParams: query }, verify }) => {
+      const fresh = query.get('fresh');
+      if ([...query.keys()].some(key => key !== 'fresh') || (fresh !== null && fresh !== '1')) {
+        throw new HttpError(400, 'GitHub status accepts only fresh=1.');
+      }
+      return { fresh: fresh === '1', verify };
+    }),
+    'POST /api/settings/github': page(github.change, async call => ({
+      ...noQuery(call, 'GitHub actions do not accept query parameters.'), body: await readJson(call.req, 1024),
+    })),
+  };
+}
 
 export function host(pf: Pf, cwd: string, scope: WorkspaceScope, github: ReturnType<typeof createGitHub>,
-  health: ReturnType<typeof createHostHealth>, debug: DebugSources, sampler: ReturnType<typeof startResourceSampler>,
-  authorize: (token: string) => void): PageBindings {
-  const team = respond(createTeamMessagesRoute(pf, scope));
-  const feedback = respond(createFeedbackRoute({ pf, cwd, scope }));
-  const git = respond(createGitIdentity().handle);
-  const account = respond(github.handle);
-  const check = respond(health.handle);
+  health: ReturnType<typeof createHostHealth>, sources: DebugSources, sampler: ReturnType<typeof startResourceSampler>,
+  roots?: { proc: string; cgroup: string }): PageBindings {
+  const check = (call: PageCall) => noQuery(call, 'The health check route does not accept query parameters.');
+  const limits = { max: maxStreams, heartbeatMs, maxQueuedBytes: maxBufferedBytes, maxTerminals: maxWorkspaceShells };
   return {
-    'GET /api/alerts': respond(createAlertsRoute({ pf, cwd })),
-    'GET /api/workstation/debug': ({ req, res, url, token }) => handleDebug(req, res, url, token, debug, authorize),
-    'GET /api/workstation/resources': ({ req, res, url, token }) => handleResources(req, res, url, token, authorize, sampler.history),
-    'GET /api/team-messages': team,
-    'POST /api/team-messages': team,
-    'GET /api/team-messages/{id}': team,
-    'POST /api/team-messages/{id}/read': team,
-    'POST /api/team-groups': team,
-    'DELETE /api/team-groups/{id}': team,
-    'POST /api/feedback/preview': feedback,
-    'POST /api/feedback/issue': feedback,
-    'GET /api/settings/git-identity': git,
-    'POST /api/settings/git-identity': git,
-    'GET /api/settings/github': account,
-    'POST /api/settings/github': account,
-    'GET /api/host/health': check,
-    'POST /api/host/health': check,
+    ...teamPages(pf, scope), ...alertPages(pf, cwd), ...feedbackPages(cwd, scope, feedbackOps(pf, cwd)),
+    ...identityPages(createGitIdentity()), ...githubPages(github),
+    'GET /api/workstation/debug': page(debug, ({ url, token }) => ({ query: url.searchParams, sources, token, limits })),
+    'GET /api/workstation/resources': page(resources, ({ url }) => ({ query: url.searchParams, history: sampler.history, roots })),
+    'GET /api/host/health': page(health.read, check),
+    'POST /api/host/health': page(health.change, async call => {
+      const input = check(call);
+      if (call.req.headers.origin !== call.origin.origin) throw new HttpError(403, 'Workstation Origin required.');
+      return { ...input, body: await readJson(call.req, 256) };
+    }),
   };
 }

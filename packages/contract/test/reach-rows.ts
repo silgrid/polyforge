@@ -215,8 +215,17 @@ export const expected: Record<'production' | 'scenario', readonly Row[]> = {
   scenario: [
     ...rows('socket', host, ['GET /events']),
     ...rows('socket', ['host', 'step', 'butler'], ['POST /msg/send']),
-    ...rows('socket', ['host', 'butler'], ['GET /msg/inbox', 'POST /msg/ack', 'POST /run/show']),
-    ...rows('socket', ['step'], ['POST /step/handoff']),
-    ...rows('http', login, ['GET /api/inbox']),
+    ...rows('socket', ['host', 'butler'], [
+      'GET /msg/inbox', 'POST /msg/ack', 'POST /run/start', 'POST /run/step', 'POST /run/show',
+      'POST /run/evidence', 'POST /run/check', 'POST /run/decide', 'POST /run/sync', 'POST /run/publish',
+      'POST /run/merge', 'POST /run/stop', 'POST /run/wrap', 'POST /run/landings', 'POST /run/known-red',
+      'POST /run/release-object',
+    ]),
+    ...rows('socket', ['step'], ['POST /step/plan', 'POST /step/run', 'POST /step/handoff']),
+    ...rows('http', login, ['GET /api/inbox', 'POST /api/inbox/ack']),
+    ...rows('http', host, [
+      'GET /api/lanes', 'GET /api/lanes/read', 'POST /api/lanes/write', 'POST /api/lanes/copy',
+      'POST /api/lanes/reset', 'POST /api/lanes/publish', 'POST /api/lanes/install',
+    ]),
   ],
 };
