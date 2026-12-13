@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,11 +12,7 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// w157: a work item that declares a repo inventory clones ONLY the
-// declared repos. The project carries two task repos (demo and
-// skypilot, the production shape that motivated polyforge#157); the
-// ticket declares demo by name only. A real aihub, a real daemon, a
-// real submit: the capsule's repos/ holds demo and no skypilot.
+// The ticket names only one of the project's two repos, without repeating its URL.
 func TestClaimClonesOnlyDeclaredRepos(t *testing.T) {
 	demo, skypilot := newTaskRemote(t), newTaskRemote(t)
 	inst := newV1InstallRepos(t, []api.ProjectRepo{
@@ -24,7 +21,8 @@ func TestClaimClonesOnlyDeclaredRepos(t *testing.T) {
 	})
 	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
 		Project:       v1Project,
-		Goal:          "w157: only the declared repo is cloned",
+		Goal:          "only the declared repo is cloned",
+		Content:       strPtr(v1AcceptanceContent),
 		BundleName:    strPtr(vehicleLane),
 		RepoInventory: json.RawMessage(`[{"name":"demo"}]`),
 	})
@@ -45,14 +43,16 @@ func TestClaimClonesOnlyDeclaredRepos(t *testing.T) {
 		{"do": "envelope", "id": "review", "outcome": "completed"},
 	})
 
-	d := newV1Daemon(t, inst)
-	d.start()
-	d.pf(t, "submit", wi)
+	d := newSessionDaemon(t, inst)
+	dir := submitSessionPlan(t, d, wi)
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 
-	repos := filepath.Join(d.capsuleDir(wi), "repos")
+	repos := filepath.Join(dir, "repos")
 	if _, err := os.Stat(filepath.Join(repos, "demo", ".git")); err != nil {
 		t.Fatalf("the declared repo was not cloned: %v", err)
+	}
+	if head := strings.TrimSpace(gitRun(t, filepath.Join(repos, "demo"), "rev-parse", "HEAD")); head != demo.head {
+		t.Fatalf("demo HEAD = %s, want %s", head, demo.head)
 	}
 	if _, err := os.Stat(filepath.Join(repos, "skypilot")); !os.IsNotExist(err) {
 		t.Fatalf("an undeclared project repo was cloned (repos/skypilot: %v)", err)
