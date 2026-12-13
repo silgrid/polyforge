@@ -47,6 +47,24 @@ async function fixture(t: TestContext) {
   return { dir, events, exit: exit.promise, input };
 }
 
+test('a step reports a real Pi exit before the first command, not a failed spawn', async t => {
+  const { dir, input } = await fixture(t);
+  const binary = join(dir, 'fakepi');
+  const exits: string[] = [];
+  const adapter = createPiAdapter(() => binary);
+  const launch = () => adapter.start({ ...input, dispatch: {
+    kind: 'step', env: {}, onStartupExit: cause => exits.push(cause),
+  }, onExit: () => assert.fail('no ready runtime') });
+  await assert.rejects(launch());
+  assert.deepEqual(exits, []);
+  await writeFile(binary, '#!/bin/sh\nexit 7\n', { mode: 0o700 });
+  await assert.rejects(launch());
+  assert.deepEqual(exits, ['exit_other']);
+  await writeFile(binary, '#!/bin/sh\necho "rate limit" >&2\nexit 7\n');
+  await assert.rejects(launch());
+  assert.deepEqual(exits, ['exit_other', 'rate_limited']);
+});
+
 test('without a permission profile Pi runs natively: skills load, the shell tool is on, config directory variables stay out', { timeout: 5_000 }, async t => {
   const { dir, exit, input } = await fixture(t);
   const log = join(dir, 'args.jsonl');

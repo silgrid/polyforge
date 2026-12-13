@@ -38,6 +38,35 @@ test('the pinned workspace snapshot supplies the frozen header, brief and obliga
   assert.deepEqual(check, [{ owe: 'file:artifacts/one', status: 'ok' }, { owe: 'handoff:answer', status: 'missing' }]);
 });
 
+test('only a spawned retry that exits during startup consumes another dispatch', async t => {
+  const w = world(t, header);
+  const { wi, tools, owner, guard, calls } = w;
+  await w.start();
+  const model = 'pi:fixture/model';
+  await tools.call(owner, '/run/step', { wi, step: 'work', model });
+  await tools.ended('s', 'exit_other');
+  const retry = () => tools.call(owner, '/run/step', { wi, step: 'work', resume: true });
+  const failure = new Error('Could not start the session runtime.');
+  const before = guard.get(wi);
+  w.options.sessions!.resume = async () => { throw failure; };
+  await assert.rejects(retry(), failure);
+  assert.deepEqual(guard.get(wi), before);
+  assert.equal(calls.at(-1), 'revoke');
+  calls.length = 0;
+  w.options.sessions!.resume = async (_, { profile }) => {
+    profile.onStartupExit?.('exit_other');
+    throw failure;
+  };
+  await assert.rejects(retry(), failure);
+  assert.deepEqual(guard.ledger(wi).slice(-2).map(e => e.change), [
+    { kind: 'step.started', step: 'work', session: 's', model },
+    { kind: 'step.ended', session: 's', cause: 'exit_other' },
+  ]);
+  assert.equal(guard.get(wi).round, before.round + 1);
+  assert.equal(guard.get(wi).awaiting, 'butler');
+  assert.deepEqual(calls, ['revoke', 'stop']);
+});
+
 test('an invalid access value is refused before issuing a dispatch', async t => {
   const w = world(t, { ...header, steps: [{ ...header.steps[0], access: { files: 'invalid' } }] });
   await w.start();

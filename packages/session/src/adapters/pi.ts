@@ -12,6 +12,7 @@ import { allowAll, compilePiSession, sameAccess } from '../access/index.ts';
 import { label, modelRef, piEfforts, sameModel, sessionCommands } from '../../../contract/src/index.ts';
 import type { HarnessPicks, RuntimeOptions, SessionCommand } from '../../../contract/src/index.ts';
 import { journalStep } from '../runtime/proc/reap.ts';
+import { classifyExitFacts } from '../task/classify.ts';
 import { launchEnvironment, piDispatch } from '../driver.ts';
 import { CallProgress } from './call-progress.ts';
 import { compactionNotice, DeliveryRefused } from './types.ts';
@@ -228,6 +229,9 @@ class PiRuntime implements Runtime {
     this.clear(error ?? new Error('Pi RPC exited'));
     this.closed.resolve();
     if (this.ready) this.input.onExit(error, this.input.dispatch ? diagnostic : undefined);
+    // Frames also drain a failed spawn, but only a real child emits 'exit'.
+    else if (this.exitStatus) this.input.dispatch?.onStartupExit?.(
+      classifyExitFacts({ stderrTail: diagnostic, lastErrors: [], turnError: false }));
   }
 
   async initialize(stateDir: string) {
