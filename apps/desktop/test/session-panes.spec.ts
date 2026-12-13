@@ -232,10 +232,10 @@ test('distinct panes stream simultaneously while focusing and splitting retain l
     expect((await request.post('/__fixture/release', { data: { id } })).ok()).toBe(true);
   }
   for (const pane of [left, right]) await expect(pane.getByText('流式回答完成', { exact: true })).toHaveCount(1);
-  const trace = await (await request.get('/__fixture/trace')).json() as { pathname: string; session?: string }[];
+  const trace = await (await request.get('/__fixture/trace')).json() as { pathname: string; session?: string; topics?: string[] }[];
   // Both panes watch on the page's one event stream.
   expect(trace.filter(row => row.pathname === '/api/stream')).toHaveLength(1);
-  expect(trace.filter(row => row.pathname.endsWith('/watch')).map(row => row.session).sort()).toEqual(['seed-claude', 'seed-pi']);
+  expect(trace.filter(row => row.pathname.endsWith('/watch') && !row.topics).map(row => row.session).sort()).toEqual(['seed-claude', 'seed-pi']);
 });
 
 test('the pane minimum width preference decides when desktop splits scroll', async ({ page }) => {

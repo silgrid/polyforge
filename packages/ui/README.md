@@ -7,6 +7,6 @@
 - `files`、`memory` 为懒加载入口。`workitem` 提供正文、评论和运行记录，`messaging` 提供团队消息。
 - `host`、`hub` 的本地列表只需宿主传入地址列表与 `Bridge.shell`，不依赖桌面运行时。`packages/contract/bridge-vectors.json` 是本地页面桥调用样例；无返回值的结果写作 `null`。不修改在用的桌面预加载桥或手机应用。
 
-页面访问主机 API 时，`kit/requests` 的 `pageFetch` 用 `@polyforge/contract` 的 `OPS`、`decode` 和 `client` 展开 HTTP 操作，保留原查询顺序、超时、请求 ID 和流式响应。网页预览的第三方内容不属于主机 API。`TopicContext` 由桌面入口提供；`LiveRun`、步骤记录、`ProjectButlers`、`ButlerConversation`、`ProjectFeed` 和运行数沿单页流订阅。场景装配传入 `LaneClient` 工厂、运行及历史读口、管家会话读口。场景的 `sceneRequest` 用页面登录态发送契约客户端展开的 HTTP 请求；`ProjectButlers` 只通过 `ownerInbox.list/ack` 收取和答复消息。`WorkflowEditor` 与 `LaneGraph` 的应用出口为 `@polyforge/ui`。
+页面访问主机 API 时，`kit/requests` 的 `pageFetch` 用 `@polyforge/contract` 的 `OPS`、`decode` 和 `client` 展开 HTTP 操作，保留原查询顺序、超时、请求 ID 和流式响应。网页预览的第三方内容不属于主机 API。`TopicContext` 由桌面入口提供；`LiveRun`、步骤记录、`ProjectButlers`、`ButlerConversation`、`ProjectFeed` 和运行数沿单页流订阅。桌面页面按当前项目取 `LaneClient`，右侧栏按 `run.lane.header` 展示本次执行，按 `step.started.session` 读取历史。`sceneRequest` 用页面登录态发送契约客户端展开的 HTTP 请求；管家使用 `ownerInbox.list/ack` 收取和答复消息。`WorkflowEditor` 与 `LaneGraph` 的应用出口为 `@polyforge/ui`。
 
 `npm run test:unit -w packages/ui` 检查行和编辑器；`playwright test packages/ui/test` 测独立页面，`npm run test:browser` 测真实桌面壳与隔离夹具。

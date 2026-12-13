@@ -169,7 +169,7 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
   }
 
   /**
-   * Why this session takes no /compact — the host's `unavailable` (a workflow-author or butler session) — read now when the palette has not read the session's commands lately; undefined when it takes one or the
+   * Why this session takes no /compact — the host's `unavailable` (a butler session) — read now when the palette has not read the session's commands lately; undefined when it takes one or the
    * host could not say.
    */
   async function compactRefusal(): Promise<string | undefined> {

@@ -48,7 +48,7 @@ function sessionRow(value: unknown): DebugSessionRow | undefined {
   const { id, harness, kind, runtime, runtimeSince, starts, turn, turnSince, abortRequested, queued, tools, awaitingInput, background,
     watchers, busy, runtimeBusy, locked, journal, lastEvent, lastExit } = value;
   if (typeof id !== 'string' || !id || id.length > 128 || !oneOf(harness, ['pi', 'claude'] as const) ||
-    !oneOf(kind, ['chat', 'workflow-author'] as const) || !oneOf(runtime, ['none', 'starting', 'ready', 'retiring'] as const) ||
+    kind !== 'chat' || !oneOf(runtime, ['none', 'starting', 'ready', 'retiring'] as const) ||
     !timeOrNull(runtimeSince) || !isCount(starts) || !oneOf(turn, ['idle', 'waiting', 'running'] as const) || !timeOrNull(turnSince) ||
     !flag(abortRequested) || !isCount(queued) || !isCount(tools) || !isCount(awaitingInput) || !isCount(background) || !isCount(watchers) ||
     !isRecord(busy) || !flag(busy.dispatching) || !flag(busy.delivering) || !flag(busy.controlling) || !flag(busy.forking) ||

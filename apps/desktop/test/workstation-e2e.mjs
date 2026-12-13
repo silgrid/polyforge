@@ -172,7 +172,7 @@ function hubAnswer(hubs, cell, method, path, query, body) {
   // The workflow registry (dev.31): the station reads a project's installs when it claims a work item filed with no
   // lane pin and for the lane reads of its drain, the 工作流 page each mapped AIHub's catalog (the tombstones too) and
   // each mapped project's installs — this AIHub has the registry, no public workflow, and no project installs anything.
-  if (method === 'GET' && path === '/api/v1/workflows') return [200, { workflows: [] }];
+  if (method === 'GET' && path === '/api/v1/workflows') return [200, []];
   if (method === 'GET' && (match = /^\/api\/v1\/projects\/([^/]+)\/workflows$/.exec(path))) {
     return project(match[1]) ? [200, { installs: [] }] : missing(`project ${match[1]}`);
   }
@@ -326,10 +326,10 @@ async function writeCells(configDir, hubs, project) {
 async function prepareLanes(lanes) {
   await cp(join(repoDir, 'workflows', '_shared'), join(lanes, '_shared'), { recursive: true });
   await cp(join(repoDir, 'workflows', 'micro'), join(lanes, 'fixture-lane'), { recursive: true });
-  const lane = join(lanes, 'fixture-lane', 'workflow.yaml');
+  const lane = join(lanes, 'fixture-lane', 'LANE.md');
   const source = await readFile(lane, 'utf8');
-  assert.match(source, /^name: micro$/m, 'the micro lane names itself micro');
-  await writeFile(lane, source.replace(/^name: micro$/m, 'name: fixture-lane'));
+  assert.match(source, /^lane: micro$/m, 'the micro lane names itself micro');
+  await writeFile(lane, source.replace(/^lane: micro$/m, 'lane: fixture-lane'));
   return (source.match(/^  - id: /gm) ?? []).length;
 }
 
@@ -1048,10 +1048,15 @@ async function run() {
     assert.equal(Object.hasOwn(settingsState, 'workflows'), false);
     await sidebar.getByRole('button', { name: '工作流', exact: true }).click();
     await check(page.getByRole('navigation', { name: '工作流列表', exact: true }).getByRole('region', { name: '已安装', exact: true })
-      .locator('.wf-row strong')).toHaveText(['fixture-lane']);
-    const lanes = await page.request.get(`${origin}/api/workflows?${new URLSearchParams({ workspace: project })}`);
+      .getByRole('button')).toHaveText(['fixture-lane']);
+    const selection = new URLSearchParams({ workspace: project, project: 'polyforge' });
+    const lanes = await page.request.get(`${origin}/api/lanes?${selection}`);
     assert.equal(lanes.status(), 200);
-    assert.deepEqual((await lanes.json()).builtin.map(row => [row.name, row.steps, row.ok]), [['fixture-lane', laneSteps, true]]);
+    assert.deepEqual((await lanes.json()).lanes.map(row => [row.name, row.source]), [['fixture-lane', 'factory']]);
+    selection.set('name', 'fixture-lane');
+    const definition = await page.request.get(`${origin}/api/lanes/read?${selection}`);
+    assert.equal(definition.status(), 200);
+    assert.equal((await definition.json()).header.steps.length, laneSteps);
     await sidebar.getByRole('button', { name: / Claude Code$/ }).click();
     await check(composer).toBeVisible();
     console.log('PASS settings returns the engine\'s Cells, and the 工作流 page lists the lane set pf judges');

@@ -1,2 +1,2 @@
-export { LiveRun, ProjectButlers, ButlerConversation, ProjectFeed, useRunningJobs } from './LivePanels.tsx';
+export { LiveRun, ProjectButlers, ButlerConversation, ProjectFeed, useInboxRefresh, useRunningJobs } from './LivePanels.tsx';
 export { RunPane, ButlerPanel, OwnerCards, type Question } from './RunPane.tsx';

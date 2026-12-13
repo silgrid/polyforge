@@ -88,10 +88,11 @@ test('an up-pull during recovery shows the connection state without starting a s
   let operations = 0;
   page.on('request', req => { if (operation.test(req.url())) operations++; });
   await page.route(watch, async route => {
+    if (!route.request().postDataJSON().session) return route.continue();
     reached.resolve();
     await release.promise;
     await route.continue();
-  }, { times: 1 });
+  });
   try {
     await fixture(request, 'drop', { id: 'seed-pi' });
     await reached.promise;

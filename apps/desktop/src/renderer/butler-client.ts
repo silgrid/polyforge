@@ -5,18 +5,14 @@ import { hubNamePattern, projectNamePattern } from '../../../../packages/contrac
 import { record } from '../../../../packages/contract/src/index.ts';
 import { isoTime, validStep } from '../../../../packages/contract/src/index.ts';
 import { hostJson } from '@polyforge/ui/kit/browser';
-import type { DagStep } from './workflow-dag.tsx';
+import { client, ownerInbox } from '@polyforge/contract';
+import { sceneRequest } from '@polyforge/ui/kit/browser';
 
 /** `no-model`: no candidate of the project's model chain can run, so no session starts; `stopped`: restarts gave up. */
 export type ButlerState = 'running' | 'starting' | 'restarting' | 'stopped' | 'no-model';
 export type ButlerOption = { id: string; label: string; recommended?: boolean };
-/**
- * A question the butler holds for the owner (its local pending list): the context, its advice and the choices.
- * `answered`: answered while the butler's turn runs; the host sends it once that turn ends and the item goes.
- */
 export type ButlerPending = {
   id: string; at: string; title: string; body?: string; slug?: string; step?: string; options: ButlerOption[];
-  answered?: { reply: string; at: string };
 };
 export type ButlerRow = {
   cell: string; project: string; state: ButlerState; reason?: string;
@@ -36,35 +32,7 @@ export type Handbook = {
   general: { text: string; modified: boolean; factoryUpdated: boolean };
 };
 
-/** One lane step as `pf workflows show` prints it, with the fixup_only mark (a step that runs only after its gate's fixup). */
-export type RunLaneStep = DagStep & { fixup_only?: boolean };
-export type RunLane = {
-  name: string; max_rewinds: number; steps: RunLaneStep[];
-  landing_lock?: { enter: string; exit: string } | null;
-  /** The lane's uncounted rewind class (a moved base re-enters the landing lock), with its own cap. */
-  uncounted_rewinds?: { max: number } | null;
-};
-export type RunRoundStep = { step: string; status: string; durationMs?: number; reason?: string };
-/** Who set a step's per-work-item override, and when (`pf override`). */
 export type RunOverride = { by: string; at: string };
-/**
- * `GET /api/polyforge/run?wi&profile`: a running work item as its detail shows it — the lane, how often each step ran,
- * the rewinds taken, the rounds, tokens and the log tail.
- */
-export type RunView = {
-  wi: string; slug: string; profile: string; status: string; lane: RunLane; currentStep?: string;
-  goal?: string; project?: string; startedAt?: string; executor?: string; local?: boolean;
-  branch?: { name: string; commits?: number };
-  tokens?: { input?: number; cacheRead?: number; output?: number };
-  runs: Record<string, number>;
-  skipped: string[];
-  rewinds: { from: string; to: string; count: number }[];
-  counts: { rewinds: number; uncounted: number; fixups: number };
-  rounds: { round: number; steps: RunRoundStep[] }[];
-  overrides: Record<string, RunOverride>;
-  logTail: string[];
-};
-
 const text = (value: unknown) => typeof value === 'string' && value ? value : undefined;
 const count = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 const list = (value: unknown) => Array.isArray(value) ? value : [];
@@ -81,11 +49,9 @@ function pending(value: unknown): ButlerPending | undefined {
     const label = text(option.label);
     return key && label ? [{ id: key, label, ...(option.recommended === true ? { recommended: true } : {}) }] : [];
   });
-  const held = record(row.answered);
-  const reply = text(held.reply);
   return { id, at: row.at, title, options, ...(text(row.body) ? { body: text(row.body) } : {}),
     ...(text(row.slug) ? { slug: text(row.slug) } : {}), ...(validStep(row.step) ? { step: row.step } : {}),
-    ...(reply && isoTime(held.at) ? { answered: { reply, at: held.at } } : {}) };
+  };
 }
 
 export function butlerRow(value: unknown): ButlerRow | undefined {
@@ -112,66 +78,21 @@ export function butlerView(data: Record<string, unknown>): ButlerView {
   return { rows: list(data.rows).flatMap(row => butlerRow(row) ?? []), handoverThreshold: count(data.handoverThreshold) ?? 0 };
 }
 
-function laneStep(value: unknown): RunLaneStep | undefined {
-  const step = record(value);
-  if (!validStep(step.id)) return;
-  const flag = (key: string) => step[key] === true;
-  return { id: step.id, gate: flag('gate'), on_fail: validStep(step.on_fail) ? step.on_fail : '', rewind_only: flag('rewind_only'),
-    skippable: flag('skippable'), human_mergeable: flag('human_mergeable'), ...(flag('fixup_only') ? { fixup_only: true } : {}) };
-}
-
-export function runView(data: Record<string, unknown>, wi: string): RunView | null {
-  const run = record(data.run);
-  const lane = record(run.lane);
-  const steps = list(lane.steps).flatMap(step => laneStep(step) ?? []);
-  if (run.wi !== wi || !text(run.slug) || !text(run.profile) || !text(lane.name) || !steps.length) return null;
-  const lock = record(lane.landing_lock);
-  const uncounted = record(lane.uncounted_rewinds);
-  const counts = record(run.counts);
-  const tokens = record(run.tokens);
-  const branch = record(run.branch);
-  const runs = Object.fromEntries(Object.entries(record(run.runs)).flatMap(([step, n]) => validStep(step) && count(n) ? [[step, count(n)!]] : []));
-  const overrides = Object.fromEntries(Object.entries(record(run.overrides)).flatMap(([step, value]) => {
-    const row = record(value);
-    return validStep(step) && text(row.by) && isoTime(row.at) ? [[step, { by: text(row.by)!, at: row.at }]] : [];
-  }));
-  return {
-    wi, slug: text(run.slug)!, profile: text(run.profile)!, status: text(run.status) ?? 'running',
-    lane: { name: text(lane.name)!, max_rewinds: count(lane.max_rewinds) ?? 0, steps,
-      ...(validStep(lock.enter) && validStep(lock.exit) ? { landing_lock: { enter: lock.enter, exit: lock.exit } } : {}),
-      ...(count(uncounted.max) ? { uncounted_rewinds: { max: count(uncounted.max)! } } : {}) },
-    ...(validStep(run.currentStep) ? { currentStep: run.currentStep } : {}),
-    ...(text(run.goal) ? { goal: text(run.goal) } : {}), ...(text(run.project) ? { project: text(run.project) } : {}),
-    ...(isoTime(run.startedAt) ? { startedAt: run.startedAt } : {}), ...(text(run.executor) ? { executor: text(run.executor) } : {}),
-    ...(typeof run.local === 'boolean' ? { local: run.local } : {}),
-    ...(text(branch.name) ? { branch: { name: text(branch.name)!, ...(count(branch.commits) !== undefined ? { commits: count(branch.commits) } : {}) } } : {}),
-    ...(Object.keys(tokens).length ? { tokens: { input: count(tokens.input), cacheRead: count(tokens.cacheRead), output: count(tokens.output) } } : {}),
-    runs, skipped: list(run.skipped).filter(validStep),
-    rewinds: list(run.rewinds).flatMap(item => {
-      const edge = record(item);
-      return validStep(edge.from) && validStep(edge.to) && count(edge.count) ? [{ from: edge.from, to: edge.to, count: count(edge.count)! }] : [];
-    }),
-    counts: { rewinds: count(counts.rewinds) ?? 0, uncounted: count(counts.uncounted) ?? 0, fixups: count(counts.fixups) ?? 0 },
-    rounds: list(run.rounds).flatMap(item => {
-      const round = record(item);
-      const n = count(round.round);
-      if (!n) return [];
-      return [{ round: n, steps: list(round.steps).flatMap(value => {
-        const step = record(value);
-        return validStep(step.step) && text(step.status) ? [{ step: step.step, status: text(step.status)!,
-          ...(count(step.durationMs) !== undefined ? { durationMs: count(step.durationMs) } : {}),
-          ...(text(step.reason) ? { reason: text(step.reason) } : {}) }] : [];
-      }) }];
-    }),
-    overrides, logTail: list(run.logTail).filter((line): line is string => typeof line === 'string').slice(-40),
-  };
-}
-
 const path = (cell: string, project: string, action: string) =>
   `/api/butler/${encodeURIComponent(cell)}/${encodeURIComponent(project)}/${action}`;
 
 export async function readButlers(signal?: AbortSignal): Promise<ButlerView> {
-  return butlerView(await hostJson('/api/butler', { signal }));
+  const [view, inbox] = await Promise.all([
+    hostJson('/api/butler', { signal }), client(sceneRequest)(ownerInbox.list, { query: 'for=owner&unread=true', signal }),
+  ]);
+  const result = butlerView(view);
+  for (const row of result.rows) row.pending = list(inbox).flatMap(value => {
+    const item = record(value);
+    if (item.read || item.hub !== row.cell || item.project !== row.project) return [];
+    const ref = record(item.ref);
+    return pending({ ...item, title: item.text, slug: ref.wi, step: ref.step }) ?? [];
+  });
+  return result;
 }
 
 /** The answer comes back as the row after the write; a write that answered without one is read again by the caller. */
@@ -180,12 +101,7 @@ async function rowWrite(route: string, body: unknown): Promise<ButlerRow | undef
 }
 
 export const restartButler = (cell: string, project: string) => rowWrite(path(cell, project, 'restart'), {});
-/**
- * An answer to one pending question: the host hands it to that project's butler session as its next prompt, or, while
- * a turn runs that takes nothing in, keeps it on the item (`answered`) until the turn ends.
- */
-export const answerButler = (cell: string, project: string, id: string, answer: { option: string } | { text: string }) =>
-  rowWrite(path(cell, project, 'answer'), { id, ...answer });
+export const answerButler = (id: string, reply?: string) => client(sceneRequest)(ownerInbox.ack, { body: { id, reply } });
 
 export async function saveHandoverThreshold(handoverThreshold: number): Promise<number> {
   return count((await hostJson('/api/butler/settings', { method: 'PUT', body: { handoverThreshold } })).handoverThreshold) ?? handoverThreshold;
@@ -211,15 +127,20 @@ export async function restoreHandbook(cell: string, project: string): Promise<Ha
   return handbook(await hostJson('/api/butler/handbook/restore', { method: 'POST', body: { cell, project } }));
 }
 
-export async function readRun(wi: string, profile: string, signal?: AbortSignal): Promise<RunView> {
-  const view = runView(await hostJson(`/api/polyforge/run?${new URLSearchParams({ wi, profile })}`, { signal }), wi);
-  if (!view) throw new Error('主机返回了无效的运行详情。');
-  return view;
+export type RunSummary = { executor?: string; local?: boolean; overrides: Record<string, RunOverride> };
+
+export async function readRunSummary(wi: string, profile: string, signal: AbortSignal): Promise<RunSummary | undefined> {
+  const { run } = await hostJson(`/api/polyforge/run?${new URLSearchParams({ wi, profile })}`, { signal });
+  const summary = record(run);
+  if (summary.wi !== wi) return;
+  const overrides = Object.fromEntries(Object.entries(record(summary.overrides)).flatMap(([step, value]) => {
+    const row = record(value);
+    return validStep(step) && typeof row.by === 'string' && isoTime(row.at) ? [[step, { by: row.by, at: row.at }]] : [];
+  }));
+  return { executor: text(summary.executor), local: typeof summary.local === 'boolean' ? summary.local : undefined, overrides };
 }
 
-/** The 运行态 button's count: every question waiting for the owner, and each butler that is not running. */
-/** The questions still waiting for the owner: one answered mid-turn waits for the butler, not for them. */
-export const openQuestions = (row: ButlerRow) => row.pending.filter(item => !item.answered);
+export const openQuestions = (row: ButlerRow) => row.pending;
 export const butlerAttention = (rows: readonly ButlerRow[]) =>
   rows.reduce((sum, row) => sum + openQuestions(row).length + (row.state === 'stopped' || row.state === 'no-model' ? 1 : 0), 0);
 export const rowAttention = (row: ButlerRow) => butlerAttention([row]);

@@ -34,7 +34,7 @@ const scope = { workspace: scoped === 'none' ? undefined : scoped };
 function PaneFixture({ transport, connectionKey }: { transport: ReturnType<typeof workstationTransport>; connectionKey: string }) {
   const [focus, setFocus] = useState<WorkItemFocus>();
   const [open, setOpen] = useState(true);
-  const butlers = useButlers(true, open);
+  const butlers = useButlers(true);
   return <div className="app-shell" data-theme="light" style={{ '--shell-rail-width': '224px', '--shell-panel-width': '400px' } as React.CSSProperties}>
     <div className="shell-rail"><div className="shell-brand">Polyforge</div></div>
     <header className="shell-topbar"><span>本机</span>

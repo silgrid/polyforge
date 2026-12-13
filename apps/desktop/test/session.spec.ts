@@ -4,6 +4,14 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import { expectSettingsPage, goToSettings } from './settings-nav.ts';
 
 type TraceEntry = { type?: string; answer?: unknown };
+
+// Topic subscriptions share the page stream but an idle session must not acquire its own watch.
+const sessionWatch = (row: { pathname: string; topics?: string[] }) => row.pathname.endsWith('/watch') && !row.topics;
+function idleStream(trace: { pathname: string; topics?: string[] }[]) {
+  expect(trace.filter(row => row.pathname === '/api/stream')).toHaveLength(1);
+  expect(trace.filter(sessionWatch)).toHaveLength(0);
+  expect(trace.flatMap(row => row.topics ?? [])).toEqual(expect.arrayContaining(['host', 'mailbox/owner']));
+}
 async function commandTrace(request: APIRequestContext): Promise<TraceEntry[]> {
   return (await request.get('/__fixture/trace')).json();
 }
@@ -36,7 +44,7 @@ test('Cookie, both histories and a new Pi turn, reconciled once', async ({ page,
   await page.getByRole('button', { name: 'Claude 历史' }).click();
   await expect(page.getByText('Claude 历史回答')).toBeVisible();
   const beforeCreate = await (await request.get('/__fixture/trace')).json();
-  expect(beforeCreate.some((entry: { pathname: string }) => entry.pathname.startsWith('/api/stream'))).toBe(false);
+  idleStream(beforeCreate);
   // 「+」 opens the new session's tab at once, in the workspace of the session the pane shows.
   const created = page.waitForRequest(request => new URL(request.url()).pathname === '/api/agent/new');
   await page.getByRole('button', { name: '新建标签', exact: true }).click();
@@ -266,7 +274,7 @@ test('desktop session tabs open and close without starting idle runtimes', async
   await expect(tabs.getByRole('tab', { name: 'Claude 历史' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Claude 历史回答')).toBeVisible();
   const trace = await (await request.get('/__fixture/trace')).json();
-  expect(trace.some((entry: { pathname: string }) => entry.pathname.startsWith('/api/stream'))).toBe(false);
+  idleStream(trace);
 });
 
 test('a Claude turn recovers history and SSE without replaying the prompt', async ({ page, request }) => {
@@ -297,7 +305,7 @@ test('a Claude turn recovers history and SSE without replaying the prompt', asyn
   await expect(page.getByText('已暂停', { exact: true })).toBeVisible();
   const trace = await (await request.get('/__fixture/trace')).json();
   expect(trace.filter((entry: { type?: string }) => entry.type === 'prompt')).toHaveLength(1);
-  expect(trace.filter((entry: { pathname: string }) => entry.pathname.endsWith('/watch'))).toHaveLength(3);
+  expect(trace.filter(sessionWatch)).toHaveLength(3);
   expect(trace).toEqual(expect.arrayContaining([
     expect.objectContaining({ pathname: '/api/agent/new', type: 'ensure_session', harness: 'claude' }),
     expect.objectContaining({ pathname: '/api/agent/fixture-2', type: 'abort' }),
@@ -333,7 +341,7 @@ test('foreground retry stops after three failed attempts and allows manual recov
   // The bar shows 3 s after the drop, whatever the pane's own tries (300, 900 and 1800 ms after each refusal) have
   // reached by then: their count settles at three after the first watch, and no fourth try follows.
   const trace = async () => (await (await request.get('/__fixture/trace')).json()) as { pathname: string; type?: string }[];
-  const watches = async () => (await trace()).filter(entry => entry.pathname.endsWith('/watch')).length;
+  const watches = async () => (await trace()).filter(sessionWatch).length;
   await expect.poll(watches, { timeout: 15_000 }).toBe(4);
   await page.waitForTimeout(3_000);
   expect(await watches()).toBe(4);
@@ -372,7 +380,7 @@ test('idle history without SSE recovers after an API outage and retains its unse
   await expect(composer).toHaveValue('主机重启期间保留的草稿');
   await expect(send).toBeEnabled();
   await expect(page.getByRole('alert')).toHaveCount(0);
-  expect((await trace()).filter(entry => entry.type === 'prompt' || entry.pathname.startsWith('/api/stream'))).toHaveLength(0);
+  expect((await trace()).filter(entry => entry.type === 'prompt' || sessionWatch(entry))).toHaveLength(0);
 });
 
 test('unknown capabilities remain read-only and a failed send keeps its text under the reason', async ({ page, request }) => {
@@ -510,7 +518,8 @@ test('Pi pages older transcript entries as the top comes near, without starting 
   expect(trace.filter(entry => entry.pathname.endsWith('/context'))).toHaveLength(1);
   // The pull read the history again: one read on open, one on the pull.
   expect(trace.filter(entry => /\/api\/sessions\/seed-pi$/.test(entry.pathname))).toHaveLength(2);
-  expect(trace.filter(entry => entry.pathname.startsWith('/api/stream') || entry.type === 'prompt')).toHaveLength(0);
+  idleStream(trace);
+  expect(trace.filter(entry => entry.type === 'prompt')).toHaveLength(0);
 });
 
 // A scroll event and the rAF that saves the reading position both land within two frames.

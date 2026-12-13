@@ -1,19 +1,4 @@
-// The host's 管家 routes and a running work item's run view as the fake host answers them (src/renderer/butler-client.ts
-// names the shapes). `reset({ butler })` takes `{ rows, handoverThreshold, cards, runs, dispatch, transcript, handbook,
-// refuse }`; each butler row with a `sessionId` gets a session of kind 'butler' the session list leaves out, as the
-// host keeps it out (like a workflow-author session), seeded with `messages`. `turnRunning` names the projects whose
-// butler takes an answer as the host does while a Claude turn runs: kept on its item, marked answered.
-
 const minutes = n => new Date(Date.parse('2026-12-08T10:00:00Z') + n * 60_000).toISOString();
-
-export const butlerLane = {
-  name: 'develop', max_rewinds: 2, landing_lock: { enter: 'sync', exit: 'merge' }, uncounted_rewinds: { max: 2 },
-  steps: [
-    { id: 'build' }, { id: 'review', gate: true, on_fail: 'build' }, { id: 'fixup', gate: true, on_fail: 'build', fixup_only: true },
-    { id: 'sync' }, { id: 'verification', gate: true, on_fail: 'build' }, { id: 'publish', gate: true, on_fail: 'build', skippable: true },
-    { id: 'merge' }, { id: 'wrap' },
-  ],
-};
 
 export function butlerDefaults() {
   return {
@@ -27,7 +12,7 @@ export function butlerDefaults() {
             body: '步骤搁置并留言：方案里两种写法都提过。我的建议：用 pf ops pull。',
             options: [{ id: 'pull', label: 'pf ops pull', recommended: true }, { id: 'auto', label: '并进 pf ops auto' }] },
           { id: 'q2', at: minutes(5), title: 'pi:glm-5.3 连续 3 次「额度不足」', body: '引擎已换到下一个候选并在等待重试。',
-            options: [{ id: 'wait', label: '知道了，继续等', recommended: true }, { id: 'retry', label: '我已充值，立即重试' }] },
+            options: [] },
         ] },
       { cell: 'default', project: 'sandbox', state: 'no-model', reason: '项目的模型链里没有可用的模型', generation: 0, pending: [] },
     ],
@@ -39,22 +24,6 @@ export function butlerDefaults() {
       { job: { wi: 'wi_run88', slug: 'sandbox#88', profile: 'default', project: 'sandbox', status: 'running' },
         goal: '登录页修复', currentStep: 'verification' },
     ],
-    runs: {
-      wi_run473: {
-        wi: 'wi_run473', slug: 'polyforge#473', profile: 'default', project: 'polyforge', status: 'running', goal: '车道改到本地',
-        currentStep: 'review', startedAt: new Date(Date.now() - 41 * 60_000).toISOString(), executor: '你', local: true,
-        branch: { name: 'lane/473-lanes-local', commits: 3 }, tokens: { input: 182_000, cacheRead: 9_800_000, output: 21_000 },
-        lane: butlerLane, runs: { build: 2, review: 2 }, skipped: ['publish'], rewinds: [{ from: 'review', to: 'build', count: 1 }],
-        counts: { rewinds: 1, uncounted: 0, fixups: 0 },
-        rounds: [
-          { round: 1, steps: [{ step: 'build', status: 'done', durationMs: 26 * 60_000 },
-            { step: 'review', status: 'failed_gate', durationMs: 9 * 60_000, reason: '3 个阻断问题（缺回退测试、两处文档未联动）' }] },
-          { round: 2, steps: [{ step: 'build', status: 'done', durationMs: 14 * 60_000 }, { step: 'review', status: 'in_progress', durationMs: 6 * 60_000 }] },
-        ],
-        overrides: { publish: { by: '你', at: '2026-12-08T13:20:00Z' } },
-        logTail: ['[build] unit 2/5 red: installed.test.ts › keeps a modified copy (expected)', '[build] edit installed.ts (+38 −4)'],
-      },
-    },
     dispatch: {
       wi_run473: { wi: 'wi_run473', posture: 'running', steps: [
         { id: 'build', status: 'done', skippable: false, canOverrideModels: true, effective: ['pi:zai/glm-5.3:medium'], source: 'step_tiers.default' },
@@ -65,11 +34,6 @@ export function butlerDefaults() {
         { id: 'merge', status: 'pending', skippable: false, canOverrideModels: true, effective: ['pi:deepseek/deepseek-flash:off'], source: 'steps.polyforge.default.models' },
       ] },
     },
-    transcript: [
-      { seq: 1, spawn: 4, role: 'assistant', kind: 'thinking', text: '同步时要区分没改过的出厂车道和改过的。', at: minutes(30) },
-      { seq: 2, spawn: 4, role: 'assistant', kind: 'tool_call', tool: 'Read', input: '{"path":"installed.ts"}', at: minutes(31) },
-      { seq: 3, spawn: 4, role: 'assistant', kind: 'text', text: '正在写 syncFactory 的测试。', at: minutes(32) },
-    ],
     // Work items whose analysis waits for the owner (needs_owner), listed through the workspace that maps them.
     analyses: [
       { id: 'wi_ana480', slug: 'polyforge#480', project: 'polyforge', profile: 'default', status: 'needs_owner', bundle_name: 'develop',
@@ -87,6 +51,10 @@ const assistant = text => ({ role: 'assistant', content: [{ type: 'text', text }
 
 export function createButler(options, sessions) {
   const state = { ...butlerDefaults(), ...structuredClone(options ?? {}) };
+  sessions.set('step-review', { id:'step-review', kind:'step', harness:'pi', cwd:'/fixture/work',
+    context:[assistant('正在写 syncFactory 的测试。')], older:[assistant('上一页的检查记录')], running:false });
+  const messages = state.rows.flatMap(row => row.pending.map(item => ({ ...item, hub:row.cell, project:row.project,
+    from:`butler:${row.cell}/${row.project}`, text:item.title, ref:{wi:item.slug, step:item.step}, read:false })));
   const factory = state.handbook.general.text;
   const writes = [];
   for (const row of state.rows) {
@@ -107,8 +75,25 @@ export function createButler(options, sessions) {
       return send(response, { pfPresent: true, cards: state.cards });
     }
     if (pathname === '/api/polyforge/run' && method === 'GET') {
-      const run = state.runs[searchParams.get('wi')];
-      return run ? send(response, { run }) : send(response, { error: '本机没有此工单的运行记录。' }, 404);
+      return send(response, { run: { wi: searchParams.get('wi'), executor: '你', local: true,
+        overrides: { publish: { by: '你', at: minutes(5) } } } });
+    }
+    if (pathname === '/api/inbox' && method === 'GET' && searchParams.get('for') === 'owner') {
+      return send(response, messages.filter(item => !item.read));
+    }
+    if (pathname === '/api/inbox/ack' && method === 'POST') {
+      const question = messages.find(m => m.id === input.id);
+      if (!question) return send(response, {error:'unknown question'}, 404);
+      question.read = true;
+      writes.push({action:'ack', ...input});
+      return send(response, {ok:true});
+    }
+    if (pathname === '/api/polyforge/runs/wi_run473' && method === 'GET' && searchParams.get('hub') === 'default' && searchParams.get('project') === 'polyforge') {
+      const header = {format:1, lane:'develop', summary:'开发', steps:[{id:'build',run:'session'}, {id:'review',run:'session',back:['build']}]};
+      return send(response, {run:{wi:'wi_run473',step:'review',round:2,session:'step-review',lane:{header},status:'active',awaiting:'session'},ledger:[
+        {seq:1,at:minutes(0),change:{kind:'decision',action:'rework',target:'build',why:'3 个阻断问题',evidence:['review.md']}},
+        {seq:2,at:minutes(1),change:{kind:'step.started',session:'step-review',step:'review'}},
+      ]});
     }
     if (pathname === '/api/polyforge/override') {
       const wi = method === 'GET' ? searchParams.get('wi') : input?.wi;
@@ -126,13 +111,6 @@ export function createButler(options, sessions) {
       if (input.action === 'clear-models') delete step.models;
       step.source = 'step override';
       return send(response, { ok: true, result: { changed: true, posture: dispatch.posture, published: true, step } });
-    }
-    if (pathname === '/api/polyforge/transcript' && method === 'GET') {
-      const after = Number(searchParams.get('after') ?? 0);
-      const entries = state.transcript.filter(entry => entry.seq > after);
-      return send(response, { transcript: { work_item: searchParams.get('wi'), dispatches: [{ spawn: 4, step: 'review', harness: 'claude', round: 2,
-        started_at: minutes(29), running: true }], selection: { step: searchParams.get('step'), spawns: [4] }, entries,
-        total: state.transcript.length, next_after: state.transcript.at(-1)?.seq ?? 0, more: false } });
     }
     if (pathname === '/api/polyforge/work-items' && method === 'GET' && searchParams.get('status') === 'needs_owner') {
       return send(response, { pairs: [], items: state.analyses.filter(row => row.status === 'needs_owner').map(({ content, prepAsks, ...row }) => row) });
@@ -169,15 +147,11 @@ export function createButler(options, sessions) {
       Object.assign(state.handbook.general, { text: factory, modified: false });
       return send(response, state.handbook);
     }
-    const [, cell, project, action] = /^\/api\/butler\/([^/]+)\/([^/]+)\/(restart|answer)$/.exec(pathname) ?? [];
+    const [, cell, project, action] = /^\/api\/butler\/([^/]+)\/([^/]+)\/(restart)$/.exec(pathname) ?? [];
     const row = state.rows.find(item => item.cell === cell && item.project === project);
     if (!row || method !== 'POST') return send(response, { error: 'Not found.' }, 404);
     writes.push({ action, cell, project, ...input });
     if (action === 'restart') Object.assign(row, { state: 'starting', generation: row.generation });
-    if (action === 'answer' && state.turnRunning?.includes(row.project)) {
-      row.pending = row.pending.map(item => item.id !== input?.id ? item : { ...item, answered: {
-        reply: `选项 ${input.option}「${item.options.find(option => option.id === input.option)?.label ?? ''}」`, at: new Date().toISOString() } });
-    } else if (action === 'answer') row.pending = row.pending.filter(item => item.id !== input?.id);
     return send(response, { row: view(row) });
   }
   return { route, writes: () => writes };

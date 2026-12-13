@@ -175,7 +175,7 @@ export async function checkSlashPalette(page: Page, request: APIRequestContext, 
 }
 
 /**
- * A session whose Harness offers no commands (a workflow-author or butler session) lists the page's own but /compact,
+ * A session whose Harness offers no commands (a butler session) lists the page's own but /compact,
  * which its runtime refuses, and says why; /compact typed out is stopped in the page.
  */
 export async function checkCommandlessPalette(page: Page, request: APIRequestContext, kind: Kind) {

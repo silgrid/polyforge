@@ -17,23 +17,18 @@ import type { RunCard } from './RunFlyout.tsx';
 import { SidePanelTabs, sidePanelTabId } from '@polyforge/ui/kit/components';
 import { usePhone } from '@polyforge/ui/kit/browser';
 import { usePoll } from '@polyforge/ui/kit/browser';
-import { ProjectButlers, ProjectFeed, useRunningJobs } from '@polyforge/ui/execution';
-import type { RunClient } from './RunFlyout.tsx';
+import { ProjectFeed, useRunningJobs, useInboxRefresh } from '@polyforge/ui/execution';
 import { call } from '@polyforge/ui/kit/browser';
 import './jobs-pane.css';
 import './run-pane.css';
 
-/** How often the panel reads the running cards and the butlers while it shows; the top bar's count reads more slowly. */
-const openPollMs = 15_000;
-const closedPollMs = 60_000;
-
 export type ButlerRead = { view?: ButlerView; error?: string; reload: () => void; replace: (row: ButlerRow) => void };
 
 /** The butlers of this host, read while connected: the 运行态 button's count and the panel's tabs share one read. */
-export function useButlers(connected: boolean, open: boolean): ButlerRead {
+export function useButlers(connected: boolean): ButlerRead {
   const [read, setRead] = useState<{ view?: ButlerView; error?: string }>({});
   const [again, setAgain] = useState(0);
-  usePoll(async signal => {
+  useInboxRefresh(connected, async signal => {
     if (!connected) return;
     try {
       const view = await readButlers(signal);
@@ -41,7 +36,7 @@ export function useButlers(connected: boolean, open: boolean): ButlerRead {
     } catch (error) {
       if (!signal.aborted) setRead(current => ({ view: current.view, error: errorText(error) }));
     }
-  }, connected ? open ? openPollMs : closedPollMs : undefined, [connected, open, again]);
+  }, [connected, again]);
   const reload = useCallback(() => setAgain(value => value + 1), []);
   const replace = useCallback((row: ButlerRow) => setRead(current => current.view ? { ...current, view: { ...current.view,
     rows: current.view.rows.map(item => item.cell === row.cell && item.project === row.project ? row : item) } } : current), []);
@@ -60,7 +55,7 @@ const projectOf = (card: RunCard) => card.kind === 'job' ? card.row.project ?? c
 const cardLabel = (card: RunCard) => card.kind === 'task' ? `任务 ${card.row.id}` : card.kind === 'analysis' ? `分析 ${cardRef(card)}` : card.row.slug;
 
 /** The running work items and tasks this host reads while the panel shows. */
-function useCards(transport: Transport, connectionKey: string | undefined, open: boolean, revision: number, live: boolean) {
+function useCards(transport: Transport, connectionKey: string | undefined, open: boolean, revision: number) {
   const [jobs, setJobs] = useState<{ rows?: JobRow[]; error?: string; reason?: string; failure?: ListFailure; unconfigured?: boolean }>();
   const [tasks, setTasks] = useState<TaskRow[]>([]);
   const busy = Boolean(jobs?.rows?.length || tasks.length);
@@ -78,9 +73,16 @@ function useCards(transport: Transport, connectionKey: string | undefined, open:
     else setJobs({ error: errorText(jobRead.reason) });
     if (taskRead.status === 'fulfilled') setTasks((taskRead.value.tasks ?? []).filter(row => runningTask(row.status)));
   };
-  useRunningJobs(live && !!connectionKey && open, read, revision + outage.again);
-  usePoll(signal => !live && read(signal), undefined, [live, transport, connectionKey, open, revision, outage.again]);
-  usePoll(read, !live && open && connectionKey && busy ? openPollMs : undefined, [transport, connectionKey, open, revision], false);
+  useRunningJobs(!!connectionKey && open, read, revision + outage.again);
+  // Tasks without a topic need a timer. The topic hook already refreshes when the page becomes visible.
+  useEffect(() => {
+    if (!open || !connectionKey || !busy) return;
+    const controller = new AbortController();
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') void read(controller.signal);
+    }, 15_000);
+    return () => { clearInterval(timer); controller.abort(); };
+  }, [transport, connectionKey, open, revision, busy]);
   const cards = useMemo<RunCard[]>(() => [...(jobs?.rows ?? []).map(row => ({ kind: 'job' as const, row })),
     ...tasks.map(row => ({ kind: 'task' as const, row }))], [jobs?.rows, tasks]);
   return { cards, loading: !jobs, error: jobs?.error, reason: jobs?.reason, failure: jobs?.failure, unconfigured: jobs?.unconfigured };
@@ -109,26 +111,32 @@ function useAnalyses(workspaces: readonly string[], open: boolean, revision: num
   return rows;
 }
 
-/** The host's wording of a held answer (选项 id「label」 or 「text」) as the owner gave it. */
-const heldReply = (reply: string) => /^选项 \S+「([\s\S]*)」$/.exec(reply)?.[1] ?? /^「([\s\S]*)」$/.exec(reply)?.[1] ?? reply;
-
 function Pending({ item, answered, onAnswer, onSpeak }: {
   item: ButlerPending; answered?: string; onAnswer: (option: { id: string; label: string }) => Promise<void>; onSpeak: () => void;
 }) {
   const [state, setState] = useState<{ busy?: true; error?: string }>({});
+  const [text, draft] = useState('');
+  const submit = async (option: { id: string; label: string }) => {
+    setState({ busy: true });
+    try { await onAnswer(option); setState({}); } catch (error) { setState({ error: errorText(error) }); }
+  };
   const tag = ['待你确认', clockTime.format(new Date(item.at)), item.slug, item.step && `${stepLabel(item.step)} 步`].filter(Boolean).join(' · ');
-  const reply = answered ?? (item.answered && heldReply(item.answered.reply));
+  const reply = answered;
   return <article className="butler-ask" data-done={reply !== undefined || undefined} aria-label={`待你确认：${item.title}`}>
-    <small className="butler-tag">{item.answered ? '已答复，等管家这一轮结束后送达' : answered !== undefined ? `已回答 · ${clockTime.format(new Date(item.at))}` : tag}</small>
+    <small className="butler-tag">{answered !== undefined ? `已回答 · ${clockTime.format(new Date(item.at))}` : tag}</small>
     <h4>{item.title}</h4>
     {reply !== undefined ? <p>→ 你：{reply}</p> : <>
       {item.body && <p className="butler-ask-body">{item.body}</p>}
       <div className="butler-ask-options">
         {item.options.map(option => <button type="button" key={option.id} className="shell-button" data-recommended={option.recommended || undefined}
-          disabled={state.busy} onClick={async () => {
-            setState({ busy: true });
-            try { await onAnswer(option); setState({}); } catch (error) { setState({ error: errorText(error) }); }
-          }}>{option.recommended ? `按建议：${option.label}` : option.label}</button>)}
+          disabled={state.busy} onClick={() => void submit(option)}>{option.recommended ? `按建议：${option.label}` : option.label}</button>)}
+        {!item.options.length && <>
+          <textarea aria-label="答复" value={text} onChange={e => draft(e.target.value)} />
+          <button type="button" className="shell-button" disabled={!text.trim() || state.busy}
+            onClick={() => void submit({ id: text.trim(), label: text.trim() })}>答复</button>
+          <button type="button" className="shell-button" disabled={state.busy}
+            onClick={() => void submit({ id: '', label: '已读' })}>已读</button>
+        </>}
         <button type="button" className="shell-button" onClick={onSpeak}>我来说</button>
       </div>
       {state.error && <p className="run-error" role="alert">{state.error}</p>}
@@ -170,13 +178,7 @@ function ButlerChat({ transport, connectionKey, row, render }: {
   return render(read.session, row);
 }
 
-export type ExecutionClient = {
-  runs: RunClient;
-  butlers: React.ComponentProps<typeof ProjectButlers>;
-};
-
 type Props = {
-  execution?: ExecutionClient;
   connectionKey?: string;
   transport: Transport;
   open: boolean;
@@ -201,14 +203,14 @@ type Props = {
 /**
  * 「运行态」: the project tabs sit above the running cards and the selected butler's conversation.
  */
-export function RunPane({ connectionKey, transport, execution, open, onClose, butlers, focusRequest, onFocusDone, onOpenWorkItem, onOpenTask, modelScope,
+export function RunPane({ connectionKey, transport, open, onClose, butlers, focusRequest, onFocusDone, onOpenWorkItem, onOpenTask, modelScope,
   closeIcon, workspaceRevision = 0, onOpenAIHubSettings, workspaces = [], renderButler }: Props) {
   const phone = usePhone();
   const panelId = useId();
   const pane = useRef<HTMLElement>(null);
   const [revision, setRevision] = useState(0);
-  const { cards: running, loading, error, reason, failure, unconfigured } = useCards(transport, connectionKey, open, revision + workspaceRevision, !!execution);
-  const analyses = useAnalyses(workspaces, open && !execution, revision + workspaceRevision);
+  const { cards: running, loading, error, reason, failure, unconfigured } = useCards(transport, connectionKey, open, revision + workspaceRevision);
+  const analyses = useAnalyses(workspaces, open, revision + workspaceRevision);
   const cards = useMemo<RunCard[]>(() => [...running, ...analyses.map(({ row, workspace }) => ({ kind: 'analysis' as const, row, workspace }))],
     [running, analyses]);
   const [project, setProject] = useState('');
@@ -218,7 +220,7 @@ export function RunPane({ connectionKey, transport, execution, open, onClose, bu
   // Answered questions stay on screen greyed; the host's next read no longer lists them.
   const [answered, setAnswered] = useState<readonly { row: string; item: ButlerPending; label: string }[]>([]);
   const consumed = useRef<Props['focusRequest']>(undefined);
-  const shown = project ? cards.filter(card => projectOf(card) === project) : cards;
+  const shown = project ? cards.filter(card => `${card.row.profile}/${projectOf(card)}` === project) : cards;
   const card = cards.find(item => cardKey(item) === selected);
   const rows = useMemo(() => [...butlers.view?.rows ?? []].sort((a, b) => a.project.localeCompare(b.project) || a.cell.localeCompare(b.cell)), [butlers.view]);
   const ambiguous = (row: ButlerRow) => rows.filter(item => item.project === row.project).length > 1;
@@ -255,8 +257,8 @@ export function RunPane({ connectionKey, transport, execution, open, onClose, bu
                   return <button type="button" role="tab" key={rowKey(row)} aria-selected={row === active} className="run-butler-tab"
                     onClick={() => {
                       setTab(rowKey(row));
-                      setProject(row.project);
-                      if (card && projectOf(card) !== row.project) setSelected(undefined);
+                      setProject(rowKey(row));
+                      if (card && `${card.row.profile}/${projectOf(card)}` !== rowKey(row)) setSelected(undefined);
                     }} aria-label={`${row.project}${ambiguous(row) ? ` · ${row.cell}` : ''}${count ? `，${count} 件待处理` : ''}`}>
                     {row.project}{ambiguous(row) && <small> · {row.cell}</small>}
                     {count > 0 && <span className="run-badge" aria-hidden="true">{count}</span>}
@@ -293,11 +295,9 @@ export function RunPane({ connectionKey, transport, execution, open, onClose, bu
               </button></li>;
             })}</ul>}</>}
         </section>
-        {execution ? <>
-          {open && execution.butlers.projects.map(({ hub, project }) => <ProjectFeed key={`${hub}/${project}`} hub={hub} project={project}
-            read={async () => { setRevision(n => n + 1); }} />)}
-          <ProjectButlers {...execution.butlers} />
-        </> : <section className="run-butlers" aria-label="管家">
+        {rows.map(row => <ProjectFeed key={rowKey(row)} hub={row.cell} project={row.project}
+          read={async () => { setRevision(n => n + 1); }} refreshButler={butlers.reload} />)}
+        <section className="run-butlers" aria-label="管家">
           {butlers.error && !butlers.view ? <p className="run-error" role="alert">无法读取管家：{butlers.error}</p>
             : !butlers.view ? <p className="run-muted run-butler-note" role="status">正在读取管家…</p>
             : !rows.length ? <p className="run-muted run-butler-note">没有映射的项目，管家未启动。</p>
@@ -311,12 +311,9 @@ export function RunPane({ connectionKey, transport, execution, open, onClose, bu
                 {(active.pending.length > 0 || answered.some(entry => entry.row === rowKey(active))) && <div className="butler-asks">
                   {active.pending.map(item => <Pending key={item.id} item={item} onSpeak={speak}
                     onAnswer={async option => {
-                      const row = await answerButler(active.cell, active.project, item.id, { option: option.id });
-                      // Held on its item until the butler's turn ends: the host's row shows it so.
-                      if (row?.pending.some(other => other.id === item.id && other.answered)) return butlers.replace(row);
+                      await answerButler(item.id, option.id || undefined);
                       setAnswered(current => [...current, { row: rowKey(active), item, label: option.label }]);
-                      const after = row ?? active;
-                      butlers.replace({ ...after, pending: after.pending.filter(other => other.id !== item.id) });
+                      butlers.replace({ ...active, pending: active.pending.filter(other => other.id !== item.id) });
                     }} />)}
                   {answered.filter(entry => entry.row === rowKey(active)).map(entry => <Pending key={`done:${entry.item.id}`} item={entry.item}
                     answered={entry.label} onSpeak={speak} onAnswer={async () => undefined} />)}
@@ -329,10 +326,10 @@ export function RunPane({ connectionKey, transport, execution, open, onClose, bu
                 </div>
               </div>}
             </>}
-        </section>}
+        </section>
       </>}
     </div>
-    {open && card && <RunFlyout runs={execution?.runs} card={card} anchor={pane} phone={phone} modelScope={modelScope} onClose={() => setSelected(undefined)}
+    {open && card && <RunFlyout transport={transport} connectionKey={connectionKey!} card={card} anchor={pane} phone={phone} modelScope={modelScope} onClose={() => setSelected(undefined)}
       onDecided={() => setRevision(value => value + 1)}
       onOpenWorkItem={onOpenWorkItem} onOpenTask={onOpenTask} />}
     {handbook && <ButlerHandbook cell={handbook.cell} project={handbook.project} onClose={() => setHandbook(undefined)} />}

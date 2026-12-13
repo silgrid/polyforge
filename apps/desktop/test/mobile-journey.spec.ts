@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/WorkstationMenu.tsx, apps/desktop/src/renderer/SettingsView.tsx, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, apps/desktop/src/renderer/WorkspaceShell.tsx, packages/ui/src/session/ComposerMenus.tsx, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, apps/desktop/src/renderer/WorkflowsView.tsx, apps/desktop/src/renderer/dashboard/*, apps/desktop/src/shared/client-app-bridge.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt, apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift
+// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/WorkstationMenu.tsx, apps/desktop/src/renderer/SettingsView.tsx, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, apps/desktop/src/renderer/WorkspaceShell.tsx, packages/ui/src/session/ComposerMenus.tsx, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/workflow/**, apps/desktop/src/renderer/dashboard/*, apps/desktop/src/shared/client-app-bridge.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt, apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift
 // One walk through the whole host page in each phone app (dev.30 M-E2E), once per phone width (playwright.config.ts
 // phone-*): the page's features one after another in one page load, each left through the app's back, where the
 // mobile-*.spec.ts beside this one check a feature each. The bridge is the app's own document-start shim (Android's
@@ -112,48 +112,7 @@ async function fitsWidth(page: Page, where: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth), where).toBeLessThanOrEqual(page.viewportSize()!.width);
 }
 
-/** The host's workflow routes, read only: one built-in lane and one of the workspace's own. */
-async function routeWorkflows(page: Page) {
-  const step = (id: string, index: number) => ({
-    id, index, gate: false, on_fail: '', waivable: false, skippable: false, rewind_only: false, human_mergeable: false,
-    model_candidates: [], budget: { wall_minutes: 30, tool_minutes: 0 }, resources: { admission: '', locks: [] },
-    hub: { verbs: [], attrs: [], allowed: [] }, wrap_attrs: [], fast_check_proof: null, facts_proof: null, params: {}, vars: {},
-    definition: { file: `/release/workflows/_shared/steps/${id}.md`, from: 'shared' }, skill: null,
-    host_effective: { models: [], from: '' }, effective: {}, skip: {}, by: {}, param_values: {},
-  });
-  const lanes: Record<string, { source: string; description: string; steps: string[] }> = {
-    develop: { source: 'builtin', description: '普通开发：构建、审查、合并', steps: ['build', 'review', 'merge'] },
-    notes: { source: 'workspace', description: '起草并核对一篇笔记', steps: ['draft', 'check'] },
-  };
-  const row = (name: string) => ({ name, source: lanes[name].source, description: lanes[name].description, steps: lanes[name].steps.length,
-    stepIds: lanes[name].steps, ok: true, errors: 0, shadowed: false, version: lanes[name].source === 'workspace' ? 1 : null, drafts: [] });
-  const writes: string[] = [];
-  await page.route(/\/api\/(workflows|workflow-drafts)(\/|\?|$)/, route => {
-    const request = route.request();
-    const url = new URL(request.url());
-    const workspace = url.searchParams.get('workspace') ?? '';
-    if (request.method() !== 'GET') {
-      writes.push(`${request.method()} ${url.pathname}`);
-      return route.fulfill({ status: 405, json: { error: 'read only' } });
-    }
-    if (url.pathname === '/api/workflows') {
-      return route.fulfill({ json: { workspace, workflowsDir: '/release/workflows', builtin: [row('develop')], local: [row('notes')], drafts: [], places: [], writable: false } });
-    }
-    const [, name, history] = /^\/api\/workflows\/([a-z-]+)(\/history)?$/.exec(url.pathname) ?? [];
-    const lane = lanes[name];
-    if (!lane) return route.fulfill({ status: 404, json: { error: '工作流不存在。', code: 'not-found' } });
-    if (history) return route.fulfill({ json: { lane: name, workspace, versions: [] } });
-    return route.fulfill({ json: { workspace, version: lane.source === 'workspace' ? 1 : null, texts: {}, definitions: {}, skills: {}, show: {
-      contract: 1, workflows_dir: '/release/workflows', workspace, projects: ['polyforge'], reason: '', name, dir: `/x/${name}`, source: lane.source,
-      shared: '/release/workflows/_shared', ok: true, errors: [], description: lane.description, acceptance: 'required', exclusive: false, max_rewinds: 0,
-      uncounted_rewinds: null, landing_lock: null, epic: false, children_branch: '', resume_reset: '',
-      defaults: { model_candidates: [], effective: {} }, steps: lane.steps.map(step), files: [],
-    } } });
-  });
-  return writes;
-}
-
-/** 设置 shows `title` on the whole screen; `path` is the line under it (none on the list of pages). */
+import { routeWorkflows } from './phone-fixture.ts';
 async function settingsLevel(page: Page, title: string, path?: string) {
   await expect(settingsHead(page).getByRole('heading', { level: 2 })).toHaveText(title);
   if (path) await expect(settingsHead(page).locator('small')).toHaveText(path);
