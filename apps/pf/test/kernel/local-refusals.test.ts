@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { dirname } from 'node:path';
+import { writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fakeStation, runPf } from '../verbs-step/station.ts';
 
 test('handoff help lists the current flags without reading the report or contacting the station', async t => {
@@ -16,6 +17,30 @@ test('handoff help lists the current flags without reading the report or contact
     assert.deepEqual(await runPf(['step', 'handoff', flag], { PF_DAEMON_SOCKET: st.sock }), { code: 1, stdout: '', stderr });
   }
   assert.deepEqual(st.seen, []);
+});
+
+test('workflow listing keeps the mapped projects when the station cannot supply a lane root', async t => {
+  const st = await fakeStation(() => ({ body: '{}' }));
+  t.after(() => st.close());
+  const ws = dirname(st.sock);
+  const cfg = join(ws, 'host.toml');
+  writeFileSync(cfg, `[workspace."${ws}"]\nprojects = ["demo"]\n`);
+  for (const reachable of [true, false]) {
+    const env = { PF_DAEMON_SOCKET: reachable ? st.sock : join(ws, 'offline.sock'), PF_PROFILE: 'default' };
+    const r = await runPf(['--config', cfg, 'workflows', '--cwd', ws], env);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.stderr, '');
+    const listing = JSON.parse(r.stdout);
+    assert.equal(listing.daemon_reachable, reachable);
+    assert.match(listing.reason, reachable ? /no workflows dir/ : /not reachable/);
+    assert.equal(listing.format, 1);
+    assert.equal(listing.workspace, ws);
+    assert.deepEqual(listing.projects, ['demo']);
+    assert.deepEqual(listing.lanes, []);
+    const show = await runPf(['--config', cfg, 'workflows', 'show', 'demo'], env);
+    assert.equal(show.code, 1);
+    assert.match(show.stderr, /no lane set/);
+  }
 });
 
 test('workflow show rejects invalid directories and arguments before resolving any lane set', async t => {

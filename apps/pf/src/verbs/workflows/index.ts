@@ -4,14 +4,13 @@ import { LANE_FORMAT } from '@polyforge/contract';
 import { loadRehearsal } from '@polyforge/execution';
 import { errorText } from '@polyforge/kernel';
 import type { CliContext, Verb } from '../../kernel/index.ts';
-import { inspectLanes, lanesAt } from '../../shared/lanes.ts';
+import { inspectLanes, lanesAt, readHostFacts } from '../../shared/lanes.ts';
 import { cwdWorkspace, onlyFlags, stringFlag } from './common.ts';
 
 export { diffFiles, unifiedPatch, type FileDiff } from './diff.ts';
 
 async function rootOf(cli: CliContext, verb: string) {
   const root = await cli.workflowsDir();
-  if (!root && verb === 'workflows list') throw new Error(`${verb}: no lane set reported by the station at ${cli.hostSocket()}`);
   if (!root) throw new Error(`${verb}: no lane set — the station does not answer or names no workflows dir; start the station (the host's service manager runs it)`);
   return root;
 }
@@ -93,11 +92,19 @@ export const workflowsVerb: Verb = {
         if (!isDirectory(dir)) throw new Error(`workflows show: ${lane} is not a lane directory`);
         return emit(await readDir(dir));
       }
+      const factory = await rootOf(cli, 'workflows show');
+      const { workspace } = await cwdWorkspace(cli, cwd || cli.cwd);
+      return emit(await lanesAt(factory, workspace ?? '').read(paths[0]!));
     }
-    const factory = await rootOf(cli, `workflows ${sub}`);
+    const { reachable, workflowsDir } = await readHostFacts(cli);
     const { workspace, projects, projectCells } = await cwdWorkspace(cli, cwd || cli.cwd);
-    if (sub === 'show') return emit(await lanesAt(factory, workspace ?? '').read(paths[0]!));
-    emit({ format: LANE_FORMAT, workspace, projects, cells: projectCells && Object.fromEntries(projectCells), lanes: await inspectLanes(factory, workspace ?? '') });
+    const listing = { format: LANE_FORMAT, workspace, projects, cells: projectCells && Object.fromEntries(projectCells) };
+    if (!workflowsDir) {
+      const reason = reachable ? 'the daemon reports no workflows dir' :
+        "the daemon is not reachable, so its installed workflows dir is unknown; start the station (the host's service manager runs it)";
+      return emit({ ...listing, lanes: [], daemon_reachable: reachable, reason });
+    }
+    emit({ ...listing, lanes: await inspectLanes(workflowsDir, workspace ?? '') });
   },
 };
 
