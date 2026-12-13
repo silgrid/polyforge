@@ -75,10 +75,10 @@ test('TestWorkspaceForUnmappedTyped', () => {
   const p = Plan.build([{ workspace: tempDir(), projects: ['e2e'] }]);
   assert.throws(() => p.workspaceFor('ghostproj'), (err) => {
     assert.ok(err instanceof UnmappedError);
-    assert.equal(err.message, 'project "ghostproj" is not mapped on this machine — placement needs a home: add a [workspace."<path>"] section listing "ghostproj" in cli.toml (`pf doctor` checks the mapping)');
+    assert.equal(err.message, 'project "ghostproj" is not mapped on this machine — placement needs a home: add a [workspace."<path>".project."ghostproj"] section in config.toml (`pf doctor` checks the mapping)');
     return true;
   });
-  assert.equal(new UnmappedError('x', 'cli-a.toml').message.includes(' in cli-a.toml '), true);
+  assert.equal(new UnmappedError('x', '/test/config.toml').message.includes(' in /test/config.toml '), true);
 });
 
 test('TestNilPlanIsEmpty', () => {

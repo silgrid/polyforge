@@ -140,12 +140,12 @@ test('TestStrayEntries: entries outside the convention, sorted, with their desti
   for (const d of ['.repo/a', 'capsules/x', 'scratch', '.polyforge/repo-map', '.polyforge/watchers', '.polyforge/workflows/notes', '.polyforge/schedules/sweep', '.pi', '.claude', 'docs', 'clone/.git']) {
     fs.mkdirSync(path.join(ws, d), { recursive: true, mode: 0o755 });
   }
-  for (const f of ['.polyforge.yaml', 'CLAUDE.md', 'AGENTS.md', 'go.work', 'go.work.sum', '.gitignore', '.mcp.json', '.env.example',
-    '.polyforge.yaml.bak-v270', 'notes.md', 'run.log', '.polyforge/design.md', '.polyforge/state.json', '.polyforge/repo-map/x.md']) {
+  for (const f of ['.polyforge.local', 'CLAUDE.md', 'AGENTS.md', 'go.work', 'go.work.sum', '.gitignore', '.mcp.json', '.env.example',
+    '.polyforge.local.bak-copy', 'notes.md', 'run.log', '.polyforge/design.md', '.polyforge/state.json', '.polyforge/repo-map/x.md']) {
     writeFile(path.join(ws, f), 'x');
   }
   assert.deepEqual(strayEntries(ws), [
-    { path: '.polyforge.yaml.bak-v270', dest: DestScratch },
+    { path: '.polyforge.local.bak-copy', dest: DestScratch },
     { path: '.polyforge/design.md', dest: DestAihub },
     { path: '.polyforge/schedules', dest: DestDir },
     { path: '.polyforge/state.json', dest: DestScratch },

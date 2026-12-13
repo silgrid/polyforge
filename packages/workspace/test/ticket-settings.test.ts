@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { freezeSettings, loadWorkspaceYAMLBytes, override, overrideView, paramsView, projectSettings, staleKeys } from '@polyforge/workspace';
+import { freezeSettings, override, overrideView, paramsView, staleKeys, type ProjectSettings } from '@polyforge/workspace';
 
 const header = { lane: 'small', format: 1 as const, summary: 'test', params: { count: '1', audit: 'on' },
   steps: ['build', 'review'].map(id => ({ id, run: 'session' as const })) };
@@ -13,21 +13,21 @@ function fixture() {
 }
 
 test('freeze selects only the named project, copies step controls and defaults to host models', () => {
-  const cfg = loadWorkspaceYAMLBytes(`steps:
-  p:
-    default: { models: [pi:p/main] }
-    task: { models: [pi:p/task] }
-    build: { params: { count: '4' }, models: [pi:p/small] }
-    review: { skip: true }
-    merge: { by: human }
-  q:
-    build: { skip: true }
-`, 'settings');
-  assert.deepEqual(projectSettings(cfg, 'p'), { models: ['pi:p/main'], step: {
+  const cfg: Record<string, ProjectSettings> = {
+    p: { hub: 'demo', models: ['pi:p/main'], task: { models: ['pi:p/task'] }, step: {
+      build: { params: { count: '4' }, models: ['pi:p/small'] }, review: { skip: true }, merge: { by: 'human' },
+    } },
+    q: { hub: 'demo', step: { build: { skip: true } } },
+  };
+  assert.deepEqual(freezeSettings(cfg.p), { models: ['pi:p/main'], step: {
     build: { models: ['pi:p/small'], params: { count: '4' } }, review: { skip: true }, merge: { by: 'human' },
   } });
-  assert.deepEqual(freezeSettings(projectSettings(cfg, 'q'), ['pi:p/host']), { models: ['pi:p/host'], step: { build: { skip: true } } });
-  assert.deepEqual(staleKeys(cfg, [header]), ['steps.p.merge']);
+  assert.deepEqual(freezeSettings(cfg.q, ['pi:p/host']), { models: ['pi:p/host'], step: { build: { skip: true } } });
+  assert.deepEqual(staleKeys(cfg, [header]), ['project.p.step.merge']);
+  assert.deepEqual(staleKeys(cfg, []), ['project.p.step.build', 'project.p.step.merge', 'project.p.step.review', 'project.q.step.build']);
+  const second = { ...header, steps: [{ id: 'merge', run: 'tool:merge' as const }] };
+  assert.deepEqual(staleKeys(cfg, [header, second]), []);
+  assert.deepEqual(staleKeys(cfg, [{ ...header, params: {} }, second]), ['project.p.step.build.params.count']);
 });
 
 test('ticket overrides beat frozen step, project and lane defaults; clears reveal the original, not live config', () => {
