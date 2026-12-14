@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs on the VM as root, uploaded and started by vm/restore-from-mirror.sh (B6, dev.31): a new VM's channel from the
+# Runs on the VM as root, uploaded and started by vm/restore-from-mirror.sh (B6): a new VM's channel from the
 # mirror. Inputs (env): PUB_USER (the publishing account), MODE check | restore; restore reads a tar of the mirror's
 # dl/channels, dl/keys, site, pointers, latest and ledger.tsv on stdin.
 #  check    the VM is fresh (what vm/provision.sh leaves on a new machine): the ledger has its header only, dl/channels,

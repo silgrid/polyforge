@@ -1127,7 +1127,7 @@ ok 'knob-audit apk：未导出组件读的裸 extra 报「在包里，只经未�
 ok 'knob-audit apk：清单里没有的组件仍报「不在包里」' bash -c '[[ $1 == *"PASS apk: GoneActivity（debug）不在包里"* ]]' _ "$KAO"
 
 # ---------------------------------------------------------------- RELFLOW, RELFLOW2: environment outside the kit
-# The kit lives in the monorepo (dev.29): no private key path, VM host or account, mirror, origin or local path of this
+# The kit lives in the monorepo: no private key path, VM host or account, mirror, origin or local path of this
 # machine; they come from the release config (lib/config.sh). plan-repo §9 P2, every file (docs too, which use
 # placeholders): no root-home, workspace or ssh key path. Synthetic values exercise the fixed-string check below.
 p2_hits() {   # p2_hits KIT VALUE...: the P2 grep over KIT, the release config's values as fixed strings
@@ -1145,7 +1145,7 @@ ok 'P2：kit 里（文档也算）没有本机路径、ssh 密钥路径' p2_clea
 ok 'VM 的 pf-channel、pf-channel-ssh 注释里没有发布账号名与域名（中性占位）' bash -c '! grep -nE "pfpub|silgrid|polyforge\.[a-z]" "$@"' \
   _ "$VM_KIT/files/pf-channel" "$VM_KIT/files/pf-channel-ssh"
 
-# ---------------------------------------------------------------- B7: the VM's daily self-check (dev.31)
+# ---------------------------------------------------------------- B7: the VM's daily self-check
 # pf-vm-selfcheck against a temp channel root, in a network namespace of its own where a TLS server on 127.0.0.1:443
 # serves site.test with a certificate from a test CA (SSL_CERT_FILE: OpenSSL's own variable, honoured under -I); stub
 # systemctl (caddy active) and lsattr (the ledger append-only), as the VM would answer.
@@ -1265,7 +1265,7 @@ ok 'provision.sh：dig 查询失败（非 0 退出）→ 停下，不判 dl 不�
 ok 'provision.sh：dig 没有回答 → 停下，不判 dl 不可用' pv_stops 'exit 0' dl.example.test
 ok 'provision.sh：dig 答的不是 VM_IP → dl enabled: 0' pv_dl 'echo 203.0.113.9' 0
 ok 'provision.sh：dig 答 VM_IP（CNAME 之后的最后一行）→ dl enabled: 1' pv_dl 'echo edge.example.test.; echo 192.0.2.10' 1
-# ---------------------------------------------------------------- B6: rebuild a VM from the mirror (dev.31)
+# ---------------------------------------------------------------- B6: rebuild a VM from the mirror
 ok 'root-ssh.sh：root 的 ssh 只信钉住的主机公钥（自己的 known_hosts、不读用户 ssh 配置与 agent）' bash -c '
   grep -q -- "-F /dev/null" "$1" && grep -q "UserKnownHostsFile=\$VM_KNOWN_HOSTS" "$1" && grep -q "StrictHostKeyChecking=yes" "$1" &&
   grep -q "IdentityAgent=none" "$1" && grep -q "\[ \"\$got\" = \"\$VM_HOSTKEY\" \]" "$1"' _ "$VM_KIT/lib/root-ssh.sh"
@@ -1787,7 +1787,7 @@ sed -i 's/检查更新…//; $ a autoUpdater' "$VMS/out/main/index.js"
 VMS_OUT=$(python3 -I "$LIB/smoke/verify-mac.py" --static "$VMS/out" "$VMS/package.json" 2>&1)
 VMS_RC=$?
 ok 'verify-mac.py --static：缺一个标记、多一个已删的标记 → 失败，两处一次列出' bash -c '[[ $1 != 0 && $2 == *"检查更新…"* && $2 == *autoUpdater* ]]' _ "$VMS_RC" "$VMS_OUT"
-# dev.31 PREVIEW: a host's /preview/<port>/ in a BrowserWindow of its own (main/index.ts openPreview, the build's text
+# PREVIEW: a host's /preview/<port>/ in a BrowserWindow of its own (main/index.ts openPreview, the build's text
 # here): the host page's session, no preload, every navigation, redirect and new window kept to that origin's /preview/;
 # PORTS: where else it may go is previewExit's — the host's own page to its window (showHost), a new
 # window for another site to the system browser at most once a second. verify-mac lets that one window be a
@@ -2028,7 +2028,7 @@ ok 'deps（dry-run）：仓库根 npm ci（不跑安装脚本），client 的 no
   [[ $1 == *"(cd /w/source && flock "*" npm ci --include=dev --ignore-scripts --no-audit --no-fund) > /l/deps-npm-ci.log"* &&
      $1 == *"ln -s ../../../node_modules/electron /w/source/apps/desktop/node_modules/electron"* &&
      $1 == *"(cd /w/source/apps/desktop && node node_modules/electron/install.js)"* && $1 != *"npm --prefix"* ]]' _ "$DPD"
-# rc.1: a release shell's umask 077 left node_modules 0700/0600, and images' in-image tests (node, 1000:1000, the
+# A release shell's umask 077 would leave node_modules 0700/0600, and images' in-image tests (node, 1000:1000, the
 # snapshot's node_modules mounted) could not resolve @polyforge/session; a deps re-run kept the 0700 directory (npm ci
 # empties node_modules, it does not recreate it). The kit runs under umask 022 now (dev-release.sh, precheck.sh: the
 # entry cases below); snapshot_deps still starts from a clean tree. The stub npm ci writes as npm does (umask, an existing directory

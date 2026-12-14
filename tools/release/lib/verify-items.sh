@@ -88,8 +88,8 @@ verify_item() {
   local name=$1 src=$2 work=$3
   local apps=$src/apps client=$src/apps/desktop
   # The Chromium checks run in a network namespace with only lo: Docker starting and stopping containers on this host
-  # changes its interfaces, and Chromium then fails requests in flight with ERR_NETWORK_CHANGED, loopback ones too
-  # (dev.22). The local-HTTP ones run there too (their own headers ask for it).
+  # changes its interfaces, and Chromium then fails requests in flight with ERR_NETWORK_CHANGED, loopback ones too.
+  # The local-HTTP ones run there too (their own headers ask for it).
   local -a netns=(unshare -n sh -c 'ip link set lo up && exec "$@"' netns)
   case $name in
     # tsc over src/ and test/*.ts (tsconfig include): the unit and browser test files are its inputs, the .mjs smokes not
@@ -112,7 +112,7 @@ verify_item() {
         "${CLIENT_E2E[@]}" "${WS_SERVICE_TESTS[@]}" &&
       sub test-desktop "$work" bash "$LIB/run-desktop-smoke.sh" source "$client" "$work/desktop" ;;
     # The service runs its .ts files with Node 24's type stripping; its tsc (the root install's typescript and
-    # @types/node) also rejects what stripping cannot run (erasableSyntaxOnly; dev.22 crashed on a parameter property).
+    # @types/node) also rejects what stripping cannot run (erasableSyntaxOnly).
     # Both import @polyforge/* and the client's src/ (shared contract, wire, migration copy); the tests read workflows/.
     service-typecheck) inputs test/fixtures/teardown.ts test/ts/hub.mts 'apps/station/*' 'packages/*' 'apps/pf/*' 'apps/desktop/src/*' tsconfig.base.json &&
       sub service-typecheck "$apps/station" npm run typecheck ;;

@@ -101,7 +101,7 @@ sjson=$("${pub[@]}" status --json --verify 2>/dev/null)
 json_ok() { jq -e '.schema == 1' <<<"$sjson" >/dev/null 2>&1; }
 check "$PUB_USER status --json parses" json_ok
 if [ "$(jq '.incoming | length' <<<"$sjson" 2>/dev/null)" = 0 ]; then pass "incoming empty"; else warn "incoming holds runs: $(jq -c .incoming <<<"$sjson" 2>/dev/null)"; fi
-# The VM's daily self-check (B7, dev.31: pf-vm-check.timer runs pf-vm-selfcheck; vm/provision.sh installs it and runs it
+# The VM's daily self-check (B7: pf-vm-check.timer runs pf-vm-selfcheck; vm/provision.sh installs it and runs it
 # once): its last result as status --json reports it, ok and at most 26 hours old.
 if msg=$(selfcheck_verdict "$(jq -c '.selfcheck // empty' <<<"$sjson" 2>/dev/null)" "$(date +%s)"); then pass "$msg"; else fail "$msg"; fi
 unk=$(jq -r '[.channels[]?.unknown[]?] | length' <<<"$sjson" 2>/dev/null)

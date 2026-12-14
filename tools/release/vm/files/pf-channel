@@ -511,7 +511,7 @@ def site_files():
 
 
 # The VM's tools next to this file, installed byte for byte from the kit (status reports their sha256; the dev machine
-# compares them before every publish): this program, its forced command and the daily self-check (B7, dev.31).
+# compares them before every publish): this program, its forced command and the daily self-check (B7).
 HELPERS = ('pf-channel', 'pf-channel-ssh', 'pf-vm-selfcheck')
 
 
