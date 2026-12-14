@@ -72,17 +72,17 @@ func TestReplanNeedsChangedGoalOrAcceptanceAtHandoff(t *testing.T) {
 }
 
 func TestFailedReviewAndEffectiveSkip(t *testing.T) {
-	steps := []string{"fix", "review", "publish", "merge"}
+	steps := parseSteps([]string{"fix", "review", "publish", "merge"})
 	var r projectRun
 	if err := json.Unmarshal([]byte(`{"step":"review","settings":{"step":{"publish":{"skip":true},"merge":{"skip":true}}}}`), &r); err != nil {
 		t.Fatal(err)
 	}
-	if next := r.nextStep(steps, 2); next != "" {
-		t.Fatalf("skipped tail: %s", next)
+	if next := r.nextStep(steps, 2); next.name != "" {
+		t.Fatalf("skipped tail: %s", next.name)
 	}
 	delete(r.Settings.Step, "merge")
-	if next := r.nextStep(steps, 2); next != "merge" {
-		t.Fatalf("after skip: %s", next)
+	if next := r.nextStep(steps, 2); next.name != "merge" {
+		t.Fatalf("after skip: %s", next.name)
 	}
 	for _, outcome := range []string{"completed", "gate_failed"} {
 		act := planAction{ID: "review", Outcome: outcome, Output: map[string]any{"verdict": "fail", "fail_reason": "red check", "back": "fix"}}
