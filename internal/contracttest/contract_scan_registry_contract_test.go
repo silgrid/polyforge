@@ -2,7 +2,7 @@
 package test
 
 // contract_scan_registry_contract_test.go: the whole-repo contract
-// tests' one-place registration (polyforge#66). The contract tests that
+// tests' one-place registration. The contract tests that
 // scan repository files — they read only repository files, start no
 // process and need no built artifact — are selected by no package
 // analysis: a change to a file they read picks them nowhere, so only
@@ -26,7 +26,7 @@ package test
 // and the frozen seed run every test/*.go file's tests through the
 // acceptance harness (E2E_RUN), which compiles package test only, and a
 // contract test under test/ would turn a text-reference selection into
-// an E2E_RUN naming a test that package no longer defines; and the full
+// an E2E_RUN naming a test that package does not define; and the full
 // tier's unit command — `go test $(go list ./... | grep -v
 // '/test$')`, the one `make test` and the local gate's G0 run — carries
 // every package whose import path does not end in /test, so the

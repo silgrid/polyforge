@@ -2,14 +2,12 @@ package test
 
 // carries: docs/upgrade.md, internal/contracttest/w174_upgrade_section_contract_test.go
 
-// w174_upgrade_section_contract_test.go (polyforge#174, u5): the
+// w174_upgrade_section_contract_test.go: the
 // split-attrs change appends ONE section at the end of docs/upgrade.md
 // — append-only is TestDocSetUpgradeAppendOnly's own bar; this test pins
 // the section exists, heads with the batch's one version (v0.2.4, the
 // latest tag's next patch — pf123's own bar), comes after the one before
 // it and quotes the window SQL (TestDocsQuoteTheWindowSQL's own bar).
-// polyforge#286 dev.31 dropped the list of sections beside the upgrade.md
-// pin it was also checked in.
 
 import (
 	"strings"

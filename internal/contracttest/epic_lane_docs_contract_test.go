@@ -1,6 +1,6 @@
 package test
 
-// epic_lane_docs_contract_test.go (polyforge#117 u7, AC4): the epic
+// epic_lane_docs_contract_test.go: the epic
 // lane's documents say the same thing as its code — concepts names the
 // shipped lane and its flow, the workflow contract's target-branch
 // section states the epic's own record (the checkout key, no target),

@@ -1,6 +1,6 @@
 package test
 
-// w320_release_boundary_contract_test.go (polyforge#113, polyforge#154):
+// w320_release_boundary_contract_test.go:
 // one audit, one command — the release's dependency audit is the scope
 // engine's own gate. release.sh takes its default audit command from the
 // repository audit plan and runs it verbatim after the binaries

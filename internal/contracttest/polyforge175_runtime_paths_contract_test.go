@@ -3,17 +3,16 @@
 
 package test
 
-// polyforge175_runtime_paths_contract_test.go (polyforge#175, 84-components-B):
+// polyforge175_runtime_paths_contract_test.go:
 // the runtime-paths change's documents follow the code — the supervise
 // verb doc and the commands reference name the 75 semantics and the
 // components volume's current pf, the doctor verb doc's layout rows name
-// the image's components current (and the pre-#162 refusal), and
-// docs/upgrade.md's appended section comes after the component-seed one
-// (polyforge#286 dev.31 dropped the list of sections beside the upgrade.md
-// pin it was also checked in). polyforge#286 dev.29 deletes `pf supervise`,
-// the doctor's install-layout rows and `--fix-install-layout` (the
-// host's service manager keeps the station running; cut-list D7), so the
-// routing skill's supervise fragment and doctor layout rows are no longer
+// the image's components current (and the standing refusal), and
+// docs/upgrade.md's appended section comes after the component-seed one.
+// `pf supervise`, the doctor's install-layout
+// rows and `--fix-install-layout` are gone (the
+// host's service manager keeps the station running), so the
+// routing skill's supervise fragment and doctor layout rows are not
 // pinned here.
 
 import (
@@ -22,9 +21,9 @@ import (
 )
 
 func TestRuntimePathsContract(t *testing.T) {
-	// dev.29 removed `pf supervise`, `pf components` and the doctor's
-	// install-layout fix (plan-arch §4.2, cut-list D7; polyforge#286): the
-	// commands reference no longer carries their sections or rows.
+	// `pf supervise`, `pf components` and the doctor's
+	// install-layout fix are gone:
+	// the commands reference carries none of their sections or rows.
 	commands := pf101Read(t, "docs/reference/commands.md")
 	for _, gone := range []string{"## `pf supervise`", "## `pf components`", "--fix-install-layout"} {
 		if strings.Contains(commands, gone) {

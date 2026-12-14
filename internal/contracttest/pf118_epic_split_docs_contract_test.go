@@ -2,8 +2,8 @@ package test
 
 // carries: docs/concepts.md, docs/bundles.md, docs/reference/config.md, internal/contracttest/pf118_epic_split_docs_contract_test.go
 
-// pf118_epic_split_docs_contract_test.go (polyforge#118, AC3): the three
-// doc faces the ticket names — 车道 (bundles.md), 配置 (reference/config.md),
+// pf118_epic_split_docs_contract_test.go: the three
+// doc faces — 车道 (bundles.md), 配置 (reference/config.md),
 // 概念 (concepts.md) — each carries the epic split's own fact, the
 // procedure itself stays in the routing skill (one fact, one place), and
 // the added texts stay project-neutral.
@@ -44,7 +44,7 @@ func TestEpicSplitDocsContract(t *testing.T) {
 	}
 
 	// 配置 — reference/config.md: the epic thresholds' row says the
-	// analysis no longer reads them and where the confirmed procedure lives.
+	// analysis does not read them and where the confirmed procedure lives.
 	cfg := w68Flat(t, "docs/reference/config.md")
 	for _, want := range []string{
 		"the pre-submit analysis no longer reads it",

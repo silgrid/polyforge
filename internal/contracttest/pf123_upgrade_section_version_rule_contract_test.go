@@ -2,16 +2,16 @@ package test
 
 // carries: AGENTS.md, internal/contracttest/pf123_upgrade_section_version_rule_contract_test.go
 
-// pf123_upgrade_section_version_rule_contract_test.go (polyforge#123,
-// AC3): the repo's AGENTS.md names, in its coupled obligations, the rule a
+// pf123_upgrade_section_version_rule_contract_test.go: the
+// repo's AGENTS.md names, in its coupled obligations, the rule a
 // build follows when it appends a section to docs/upgrade.md — the
 // heading version is the next patch of the latest tag, unless the ticket
 // names the version — together with the exception that sanctions this very
 // change: a section the latest tag does not include (not yet released)
 // may be corrected in place, heading version included, while a released
 // section's bytes are never rewritten. Without the written rule a build
-// copies the file's newest heading, which is how the #121, #122 and #118
-// sections came to say v0.2.4. The rule points at the guard test, and
+// copies the file's newest heading, which is how unreleased sections
+// drift to the file's newest version. The rule points at the guard test, and
 // the guard must still carry what it points at — the shape w111's pin
 // check keeps for the append-only rule itself.
 

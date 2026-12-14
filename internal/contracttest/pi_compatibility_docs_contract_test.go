@@ -1,15 +1,15 @@
 package test
 
-// The pi sub-agent compatibility gate's documentation contract
-// (polyforge#227 AC4): the upgrade note states default-off, the on-only
+// The pi sub-agent compatibility gate's documentation contract:
+// the upgrade note states default-off, the on-only
 // full check, the refusal at that dispatch, the five classes, the one
 // 10-second budget, the in-memory cache, the absent version floor and
 // --no-approve; config.md states WHEN the switch refuses; the workflow
-// contract and the design note state the same gate. dev.29 (polyforge#286,
-// cut-list M3) replaced the capability probe with the Pi extension
+// contract and the design note state the same gate. The capability
+// probe is replaced by the Pi extension
 // self-check: config.md, the workflow contract and the design note state
-// the self-check and no longer name the probe's pi_flag class; the
-// released polyforge#227 upgrade section keeps its bytes. A released
+// the self-check and name no probe pi_flag class;
+// a released upgrade section keeps its bytes. A released
 // section's bytes are never asserted here — the append-only pin owns those.
 
 import (

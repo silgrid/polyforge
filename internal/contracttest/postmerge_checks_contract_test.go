@@ -1,6 +1,6 @@
 package test
 
-// The verification bar reaches the checks a merge used to skip: the page's
+// The verification bar reaches the checks a merge could skip: the page's
 // affected Playwright specs, the desktop smoke for every file it runs, and
 // the tests that pin the upgrade notes on the assembled tree.
 

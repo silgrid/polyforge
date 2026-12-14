@@ -2,27 +2,25 @@
 
 package test
 
-// pf101_task_forensics_contract_test.go (polyforge#122, AC1): the `pf
+// pf101_task_forensics_contract_test.go: the `pf
 // task` drafting list requires the session to write the task's output
 // constraints into the prompt it drafts — a task agent sees nothing of
 // the drafting session, so whatever the draft leaves out it cannot ask
 // about. The constraints are SKILL.md session rule 9's six duties bound
-// to the task's own directories (polyforge#121): raw material lands
+// to the task's own directories: raw material lands
 // complete in the task's own raw batch (the PF_SCRATCH_RAW_DIR the
-// prompt's closing # Scratch section names — the one #121 settled, the
-// reason this ticket waits on it), and the report back to the session
+// prompt's closing # Scratch section names),
+// and the report back to the session
 // carries only a summary and an evidence index (paths, line ranges or
-// JSON pointers, with hashes) the session can read on from — the
-// ticket's AC1 wording verbatim: 原始材料落盘到 #121 定的子目录、只回
-// 摘要和证据索引.
+// JSON pointers, with hashes) the session can read on from.
 //
 // The W59 contract (19 routing verbs, budgets, the read-only boundary,
 // reports never backfilled by the task itself) pins the fragment's
 // other halves; this test adds only the drafting item's tokens. Red on
 // the base tree: the drafting list carries no 输出约束 item there.
 //
-// polyforge#286 dev.29 deletes `pf task spawn` (cut-list D10): an errand
-// runs in the session's own sub-agent, so the drafting list moved to the
+// `pf task spawn` is gone: an errand
+// runs in the session's own sub-agent, so the drafting list lives in the
 // "Errands" section and binds the brief to the session's own directories
 // (SKILL.md session rule 2: the run directory's agents/<id>/ and the raw
 // batch under scratch/raw/), not to a task's PF_SCRATCH_RAW_DIR.
@@ -53,7 +51,7 @@ func TestTaskDraftingForensicsContract(t *testing.T) {
 	}
 
 	// The drafting item: the prompt states the output constraints —
-	// raw material into the task's own raw batch (the #121 directory,
+	// raw material into the task's own raw batch (the task's raw directory,
 	// delivered as PF_SCRATCH_RAW_DIR and named by the closing #
 	// Scratch section), the report back only a summary and an
 	// evidence index a reader can follow, the tool-return bound.

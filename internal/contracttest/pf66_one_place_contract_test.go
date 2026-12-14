@@ -2,14 +2,14 @@
 package test
 
 // pf66_one_place_contract_test.go: the one-place convention's own
-// example (polyforge#66). This file joined the contract-scan fast check
+// example. This file joined the contract-scan fast check
 // by landing in this package — no conf line, no frozen-seed byte, no
 // registration anywhere else changed for it — and what it pins keeps
 // that true for the next test: the conf's contract-scan command names
-// no test (a per-test -run list is the two-places maintenance this
-// change removed, so a new contract test never edits the conf), and the
+// no test (a per-test -run list is two-places maintenance,
+// so a new contract test never edits the conf), and the
 // frozen Go seed's verbatim copy of that command stays byte-identical
-// to the conf's (the polyforge#62 owner ruling: every verbatim copy
+// to the conf's (every verbatim copy
 // syncs — the seed drifted once and cost that lane a stop).
 //
 // Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestContractScanSelectsByPackageAndMatchesSeed$' -count=1
