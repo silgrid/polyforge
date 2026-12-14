@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/WorkspaceShell.tsx apps/desktop/src/renderer/workspace-shell.css packages/files/src/workspace-shell.ts apps/station/src/event-stream.ts apps/desktop/src/shared/page-stream.ts apps/desktop/src/renderer/settings/SettingsInterface.tsx packages/ui/src/kit/shell-preferences.ts packages/ui/src/kit/clipboard.ts packages/settings/src/client-state.ts packages/ui/src/kit/terminal-themes.ts apps/desktop/src/renderer/app-shell.css
+// carries: packages/ui/src/files/WorkspaceShell.tsx packages/ui/src/files/workspace-shell.css packages/files/src/workspace-shell.ts apps/station/src/event-stream.ts apps/desktop/src/shared/page-stream.ts apps/desktop/src/renderer/settings/SettingsInterface.tsx packages/ui/src/kit/shell-preferences.ts packages/ui/src/kit/clipboard.ts packages/settings/src/client-state.ts packages/ui/src/kit/terminal-themes.ts apps/desktop/src/renderer/app-shell.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';

@@ -23,11 +23,11 @@ import { SessionPanes } from '@polyforge/ui/session/pane';
 import { terminalPreferences } from '@polyforge/ui/kit/state';
 import { withFileTabs, withFileTree } from '@polyforge/ui/kit/state';
 import { WorkspaceDialog } from './pages/WorkspaceDialog.tsx';
-import { PreviewDialog } from './PreviewDialog.tsx';
+import { PreviewDialog } from '@polyforge/ui/files/shell';
 import { OpenWebTabContext, PreviewOriginContext } from '@polyforge/ui/kit/browser';
 import { WorkRefs } from '@polyforge/ui/kit/components';
 import { TeamMessages } from '@polyforge/ui/messaging';
-import { WorkspaceShell } from './WorkspaceShell.tsx';
+import { WorkspaceShell } from '@polyforge/ui/files/shell';
 import { lazyView, loadCopy, LoadDialog, LoadState } from './lazy-view.tsx';
 import { phoneShell } from '@polyforge/ui/kit/browser';
 import { Button, ConfirmActionDialog, Dialog, ErrorDetail, Field } from '@polyforge/ui/kit/components';
@@ -50,6 +50,8 @@ const FileExplorer = lazyView(() => import('@polyforge/ui/files').then(module =>
     <div className="lazy-panel-head"><Button kind="icon" size="small" aria-label="关闭文件栏" icon={<Icon name="close" />} onClick={onClose} /></div>
     <LoadState className="lazy-load-state" what="文件" failed={failed} />
   </aside>);
+/** The Shell panel's lazy view and its copy, passed to the panel (packages/ui/src/files): its xterm is a chunk of its own. */
+const shellLazy = { view: lazyView, copy: loadCopy };
 // The 调试 panel (desktop: the side panel's fifth; a phone: 设置 › 主机 › 调试), one mounted at a time. Its stand-in takes
 // the panel's place, so loading it moves nothing.
 const DebugPanel = lazyView(() => import('@polyforge/ui/host/debug').then(module => module.DebugPanel),
@@ -268,7 +270,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         <WorkspaceShell key={connection ? `shell:${connection.key}` : 'shell:disconnected'} hidden={!(panelOpen && panel === 'shell')}
           session={connection && session ? { id: session.id, cwd: session.cwd } : undefined}
           transport={transport} connection={connection?.key} station={station} onClose={closePanel} preferences={terminalPreferences(clientState)}
-          theme={shownTheme} request={terminalRequest} />
+          theme={shownTheme} request={terminalRequest} lazy={shellLazy} />
       </div>
     </div></OpenInFilesContext.Provider>
     {mobileNav && <button className="shell-nav-scrim" aria-label="关闭会话导航" onClick={closeMobileNav} />}
