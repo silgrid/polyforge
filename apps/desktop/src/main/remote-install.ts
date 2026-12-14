@@ -22,7 +22,6 @@ import {
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { isRecord, record } from '../../../../packages/contract/src/index.ts';
 import { AihubUpgrader } from './aihub-upgrade.ts';
-import { nativeIntentKey } from './native-ordinary-install.ts';
 import { nativeUIFlow } from './remote-install-native.ts';
 import type { NativeDesktop } from './remote-install-native.ts';
 import type { AppKey, SshStore } from './ssh-identity.ts';
@@ -86,7 +85,6 @@ function dropOnAbort(signal: AbortSignal, connection: SshConnection) {
 
 export class RemoteInstaller {
   private readonly sessions = new Map<string, Session>();
-  private readonly nativeBusy = new Set<string>();
   /** Logins still running, by the page's attempt id. */
   private readonly attempts = new Map<string, { owner: number; abort: AbortController }>();
   private store?: Promise<SshStore>;
@@ -277,9 +275,6 @@ export class RemoteInstaller {
     const password = typeof input.password === 'string' && input.password !== '' ? input.password : undefined;
     if (password !== undefined && (password.length > 1024 || /[\0\r\n]/.test(password))) return failure('remote-failed', { message: 'sudo 密码不能包含换行。' });
     return this.request(owner, id, session => this.withLogin(session, async connection => {
-      const key = nativeIntentKey(session.target, session.hostKey);
-      if (this.nativeBusy.has(key)) return failure('busy');
-      this.nativeBusy.add(key);
       try {
         const { remote } = await nativeUIFlow({ desktop, connection, userData: this.deps.userData, target: session.target, hostKey: session.hostKey, password,
           open: async (origin, name, key) => {
@@ -328,7 +323,7 @@ export class RemoteInstaller {
         return { ok: true as const };
       } catch (error) {
         return failure('remote-failed', { message: error instanceof NativeClientError ? error.message : '原生主机操作未收到确认；请重新连接并查看进度。' });
-      } finally { this.nativeBusy.delete(key); }
+      }
     }));
   }
 
@@ -344,9 +339,6 @@ export class RemoteInstaller {
     const key = await (await this.sshStore()).appKey();
     const login = await this.login(target, { privateKey: key.privateKey });
     if (!login.ok) return this.loginFailure(login, 'key');
-    const busy = nativeIntentKey(target, login.hostKey);
-    if (this.nativeBusy.has(busy)) { login.connection.end(); return failure('busy'); }
-    this.nativeBusy.add(busy);
     try {
       const { remote } = await nativeUIFlow({ desktop, connection: login.connection, userData: this.deps.userData, target, hostKey: login.hostKey,
         open: async () => { throw new NativeClientError('更新卡片不登录主机页面。'); } });
@@ -361,7 +353,6 @@ export class RemoteInstaller {
     } catch (error) {
       return failure('remote-failed', { message: error instanceof NativeClientError ? error.message : '原生主机操作未收到确认；请稍后再看进度。' });
     } finally {
-      this.nativeBusy.delete(busy);
       login.connection.end();
     }
   }
@@ -486,7 +477,6 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
           const from = host.quitting() ? undefined : sender(event);
           return from && (!shownOnly || from.shown);
         };
-        if (!allowed()) throw new Error(REFUSED);
         await host.ready;
         if (!allowed()) throw new Error(REFUSED);
         const contents = event.sender;

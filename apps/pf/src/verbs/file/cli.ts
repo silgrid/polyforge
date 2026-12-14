@@ -83,9 +83,7 @@ export const fileUsage =
   'reports an item for a work item you may decide on; claim ties it to a\n' +
   'work item of its project (a project writer); dismiss records why it will\n' +
   'not be done (a reporter of a source, a maintainer or an admin); a claim\n' +
-  'whose work item was canceled or failed reads as unclaimed again.\n' +
-  'import-memories copies the memory ledger (doc.track memories titled\n' +
-  '`follow-up ledger: …`) into the table once; running it again adds nothing.\n\n' +
+  'whose work item was canceled or failed reads as unclaimed again.\n\n' +
   'release keeps a milestone\'s version ticket. new files it (unbound, a\n' +
   'draft; the host files one by itself for a milestone an open work item\n' +
   'names, where a repository carries the release procedure); plan sets the\n' +

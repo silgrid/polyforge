@@ -1,20 +1,16 @@
 import { useEffect, useState } from 'react';
-import type { ClientAppBridge } from '../../shared/client-app-bridge.ts';
-import { errorText } from '../../../../../packages/contract/src/index.ts';
-import type { LinuxSandbox } from '../../shared/linux-sandbox.ts';
+import { errorText } from '@polyforge/contract';
 import { copyText } from '@polyforge/ui/kit/browser';
 import { formatDuration } from '@polyforge/ui/kit/browser';
 import { connectionLost, HostError } from '@polyforge/ui/kit/browser';
 import { usePhone } from '@polyforge/ui/kit/browser';
 import { usePoll } from '@polyforge/ui/kit/browser';
 import { ErrorDetail } from '@polyforge/ui/kit/components';
-import { navPage } from './nav.tsx';
 import { healthCall } from './health-client.ts';
 import type { HealthRun } from './health-client.ts';
 import { healthCounts, healthRows, healthSections, healthStatusText, phoneRows } from './health-view.ts';
-import type { HealthAction, HealthPart, HealthRow, HealthStatus } from './health-view.ts';
-import type { SettingsCell, SettingsPage, SettingsTarget } from '@polyforge/ui/settings';
-import { Button, Empty, failureDetail, Icon, PageHead, ReadState, Section, StatusBadge } from '@polyforge/ui/kit/components';
+import type { HealthAction, HealthPart, HealthRow, HealthStatus, LinuxSandboxHealth } from './health-view.ts';
+import type { SettingsCell, SettingsPage, SettingsTarget } from '@polyforge/ui/settings';import { Button, Empty, failureDetail, Icon, PageHead, ReadState, Section, StatusBadge } from '@polyforge/ui/kit/components';
 import type { BadgeTone } from '@polyforge/ui/kit/components';
 import './settings-health.css';
 import { useReadAgain } from '@polyforge/ui/kit/browser';
@@ -22,15 +18,18 @@ import { useReadAgain } from '@polyforge/ui/kit/browser';
 /*
  * 设置 › 主机 › 健康检查: 「开始检查」 has the shown host run `pf --json doctor`, read its services, Tailscale, download
  * origins, disks and umask (GET/POST /api/host/health, packages/host/src/host-health.ts), and in the Linux app its own
- * computer's AppArmor state (polyforgeClient.linuxSandbox). health-view.ts makes the rows; the page shows them in 2
- * blocks, 主机 and 工作空间, a block with something to do open, its 正常 and 未检查 rows folded to one line each. A row
- * says one sentence with its fix — a page to open or a command to copy — doctor's words under 「原文」, a row of tools one
- * part each with its own fix. A phone lists only 需要处理 and 提醒 with the pages to go to. The page never checks on its
- * own: the last check (kept by the host until it restarts) shows until the next one.
+ * computer's AppArmor state (the readLinuxSandbox prop, polyforgeClient.linuxSandbox). health-view.ts makes the rows; the
+ * page shows them in 2 blocks, 主机 and 工作空间, a block with something to do open, its 正常 and 未检查 rows folded to one
+ * line each. A row says one sentence with its fix — a page to open or a command to copy — doctor's words under 「原文」, a
+ * row of tools one part each with its own fix. A phone lists only 需要处理 and 提醒 with the pages to go to (a fix that
+ * opens a page the phone does not show is left out, by the desktopOnly prop). The page never checks on its own: the
+ * last check (kept by the host until it restarts) shows until the next one.
  */
 
 const tones: Record<HealthStatus, BadgeTone | undefined> = { fail: 'red', warn: 'amber', pass: 'green', skip: undefined };
 type Act = (action: HealthAction) => Promise<boolean | void>;
+/** Which pages a phone does not show, from the desktop's navigation (nav.tsx): a fix that opens one stays on the desktop. */
+export type DesktopOnly = (page: SettingsPage) => boolean;
 
 function RowDetail({ text }: { text: string }) {
   const [copied, setCopied] = useState<boolean>();
@@ -54,41 +53,41 @@ function RowAction({ action, onAct }: { action: HealthAction; onAct: Act }) {
 }
 
 /** A phone offers no way to a page it does not show (polyforge#318, nav.tsx desktopOnly). */
-const offered = (action: HealthAction | undefined, phone: boolean): action is HealthAction =>
-  action !== undefined && !(phone && action.kind === 'open' && navPage(action.page)?.desktopOnly);
+const offered = (action: HealthAction | undefined, phone: boolean, desktopOnly: DesktopOnly): action is HealthAction =>
+  action !== undefined && !(phone && action.kind === 'open' && desktopOnly(action.page));
 
-function PartItem({ part, phone, onAct }: { part: HealthPart; phone: boolean; onAct: Act }) {
+function PartItem({ part, phone, onAct, desktopOnly }: { part: HealthPart; phone: boolean; onAct: Act; desktopOnly: DesktopOnly }) {
   return <li className="pf-settings-health-part" role="group" aria-label={part.title} data-status={part.status}>
     <div className="pf-settings-health-head">
       <StatusBadge label={healthStatusText[part.status]} tone={tones[part.status]} />
       <span>{part.title}</span>
-      {offered(part.action, phone) && <RowAction action={part.action} onAct={onAct} />}
+      {offered(part.action, phone, desktopOnly) && <RowAction action={part.action} onAct={onAct} />}
     </div>
     <p>{part.summary}</p>
   </li>;
 }
 
-function HealthItem({ row, phone, onAct }: { row: HealthRow; phone: boolean; onAct: Act }) {
+function HealthItem({ row, phone, onAct, desktopOnly }: { row: HealthRow; phone: boolean; onAct: Act; desktopOnly: DesktopOnly }) {
   return <li className="pf-settings-card pf-settings-health-row" role="group" aria-label={row.title} data-status={row.status}>
     <div className="pf-settings-health-head">
       <StatusBadge label={healthStatusText[row.status]} tone={tones[row.status]} />
       <strong>{row.title}</strong>
       {row.connection && <span className="pf-settings-muted">{row.connection}</span>}
-      {offered(row.action, phone) && <RowAction action={row.action} onAct={onAct} />}
+      {offered(row.action, phone, desktopOnly) && <RowAction action={row.action} onAct={onAct} />}
     </div>
     <p>{row.summary}</p>
     {row.parts && row.parts.length > 0 && <ul className="pf-settings-health-parts" aria-label={`${row.title}：逐项`}>
-      {row.parts.map(part => <PartItem key={part.id} part={part} phone={phone} onAct={onAct} />)}
+      {row.parts.map(part => <PartItem key={part.id} part={part} phone={phone} onAct={onAct} desktopOnly={desktopOnly} />)}
     </ul>}
     {!phone && row.detail && row.detail !== row.summary && <RowDetail text={row.detail} />}
   </li>;
 }
 
 /** One block: its rows to look at, then its 正常 and 未检查 rows folded (shown as they are in a block with nothing to do). */
-function HealthClass({ title, rows, counts, open, onAct }: {
-  title: string; rows: HealthRow[]; counts: Record<HealthStatus, number>; open: boolean; onAct: Act;
+function HealthClass({ title, rows, counts, open, onAct, desktopOnly }: {
+  title: string; rows: HealthRow[]; counts: Record<HealthStatus, number>; open: boolean; onAct: Act; desktopOnly: DesktopOnly;
 }) {
-  const item = (row: HealthRow) => <HealthItem key={row.id} row={row} phone={false} onAct={onAct} />;
+  const item = (row: HealthRow) => <HealthItem key={row.id} row={row} phone={false} onAct={onAct} desktopOnly={desktopOnly} />;
   const shown = open ? rows.filter(row => row.status === 'fail' || row.status === 'warn') : rows.filter(row => row.status !== 'skip');
   const fold = (status: 'pass' | 'skip') => {
     const folded = rows.filter(row => row.status === status && !shown.includes(row));
@@ -106,8 +105,15 @@ function HealthClass({ title, rows, counts, open, onAct }: {
   </details>;
 }
 
-export function SettingsHealth({ connected, cells, navigate }: {
+export function SettingsHealth({ connected, cells, navigate, desktopOnly, readLinuxSandbox }: {
   connected: boolean; cells?: readonly SettingsCell[]; navigate: (page: SettingsPage, target?: SettingsTarget) => void;
+  /** Which pages a phone does not show (the desktop's nav.tsx): a fix that opens one stays on the desktop. */
+  desktopOnly: DesktopOnly;
+  /**
+   * The Linux app's own computer's sandbox state and the command that installs its AppArmor profile (the desktop's
+   * shared/linux-sandbox.ts), read once on mount; undefined without the app's bridge, and a failed read shows no row.
+   */
+  readLinuxSandbox?: () => Promise<LinuxSandboxHealth | undefined>;
 }) {
   const phone = usePhone();
   const [run, setRun] = useState<HealthRun>();
@@ -115,11 +121,8 @@ export function SettingsHealth({ connected, cells, navigate }: {
   const [readError, setReadError] = useState('');
   const [pending, setPending] = useState<string>();
   const [failure, setFailure] = useState<{ reason: string; detail?: string }>();
-  const [linuxSandbox, setLinuxSandbox] = useState<LinuxSandbox>();
-  useEffect(() => {
-    const app = (window as Window & { polyforgeClient?: Partial<ClientAppBridge> }).polyforgeClient;
-    void app?.linuxSandbox?.().then(setLinuxSandbox, () => undefined);
-  }, []);
+  const [linuxSandbox, setLinuxSandbox] = useState<LinuxSandboxHealth>();
+  useEffect(() => { void readLinuxSandbox?.().then(setLinuxSandbox, () => undefined); }, []);
   const running = run?.state === 'running';
 
   // No answer is the connection bar's to say: the page keeps reading, and reads again once the connection is back.
@@ -189,10 +192,10 @@ export function SettingsHealth({ connected, cells, navigate }: {
         {`${counts.fail} 项需要处理 · ${counts.warn} 项提醒 · ${counts.pass} 项正常 · ${counts.skip} 项未检查`}</p>}
       {phone && rows.length > 0 && (listed.length
         ? <ul className="pf-settings-health-list" aria-label="需要处理和提醒">
-          {listed.map(row => <HealthItem key={row.id} row={row} phone onAct={act} />)}</ul>
+          {listed.map(row => <HealthItem key={row.id} row={row} phone onAct={act} desktopOnly={desktopOnly} />)}</ul>
         : <Empty>没有需要处理或提醒的项。</Empty>)}
       {!phone && healthSections(rows).map(section => <HealthClass key={`${run?.id}:${section.group}`} title={section.title} rows={section.rows}
-        counts={section.counts} open={section.open} onAct={act} />)}
+        counts={section.counts} open={section.open} onAct={act} desktopOnly={desktopOnly} />)}
     </>}
   </section>;
 }

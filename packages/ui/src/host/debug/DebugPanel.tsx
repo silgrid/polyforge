@@ -7,14 +7,13 @@
 // own list).
 import { Component, useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { hostHolds } from '../../../../../packages/contract/src/index.ts';
-import type { DebugSessionRow, DebugSnapshot } from '../../../../../packages/contract/src/index.ts';
+import { hostHolds } from '@polyforge/contract';
+import type { DebugSessionRow, DebugSnapshot } from '@polyforge/contract';
 import { connectionSnapshot } from '@polyforge/ui/kit/browser';
-import { hostHoldLabels, sessionHoldLabels } from '../../shared/maintenance-holds.ts';
+import { hostHoldLabels, sessionHoldLabels } from './maintenance-holds.ts';
 import { readPageDebug, startVisibilityTracking } from '@polyforge/ui/kit/browser';
 import type { PageDebug, StreamEnd } from '@polyforge/ui/kit/browser';
 import { copyText } from '@polyforge/ui/kit/browser';
-import { http1Connections, protocolOf } from '../connection-bar-state.ts';
 import { formatBytes, formatDuration } from '@polyforge/ui/kit/browser';
 import { phoneShell } from '@polyforge/ui/kit/browser';
 import { pageFetch } from '@polyforge/ui/kit/requests';
@@ -26,7 +25,7 @@ import {
   parseDebugSnapshot, pollAnswered, pollCancelled, pollFailed, pollStarted, poolCount, roundTrips, routeLabel, sourceLabels, streamChannels,
   streamState,
 } from './debug-state.ts';
-import type { ConnectionView, DebugInput, PageEnv, ServerReading } from './debug-state.ts';
+import type { ConnectionView, DebugInput, DebugWiring, PageEnv, ServerReading } from './debug-state.ts';
 import './debug-panel.css';
 
 export type DebugPanelProps = {
@@ -38,6 +37,8 @@ export type DebugPanelProps = {
   titleOf: (id: string) => string | undefined;
   /** The versions the page has already read; nothing is requested for them. */
   versions: { client?: string; host?: string };
+  /** The page's own wiring (debug-state.ts DebugWiring): the shell's connection bar and event stream, which the panel reads but does not own. */
+  wiring: DebugWiring;
   onClose?: () => void;
   /** The side panel's 主机资源 card (a desktop's only). */
   resources?: boolean;
@@ -55,10 +56,10 @@ const shortId = (id: string) => id.length > 10 ? `${id.slice(0, 8)}…` : id;
 const shown = () => document.visibilityState === 'visible';
 
 /** The page's surroundings, fixed for its life: its shell, the protocol it loaded over, https or not, loopback or not. */
-function readEnv(): PageEnv {
+function readEnv(wiring: DebugWiring): PageEnv {
   const shell = phoneShell() ?? ((window as Window & { polyforgeClient?: unknown }).polyforgeClient ? 'mac-app' : 'browser');
   const navigation = performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined;
-  return { shell, protocol: protocolOf(navigation?.nextHopProtocol, location.protocol), scheme: location.protocol === 'https:' ? 'https' : 'http',
+  return { shell, protocol: wiring.protocolOf(navigation?.nextHopProtocol, location.protocol), scheme: location.protocol === 'https:' ? 'https' : 'http',
     loopback: loopbackHost(location.hostname) };
 }
 
@@ -87,8 +88,8 @@ export function DebugPanel(props: DebugPanelProps) {
   </section>;
 }
 
-function Panel({ variant, active, titleOf, versions, onClose, resources }: DebugPanelProps) {
-  const env = useMemo(readEnv, []);
+function Panel({ variant, active, titleOf, versions, wiring, onClose, resources }: DebugPanelProps) {
+  const env = useMemo(() => readEnv(wiring), [wiring]);
   const [visible, setVisible] = useState(shown);
   const [reading, setReading] = useState<{ page: PageDebug; connection: ConnectionView } | null>(null);
   const [server, setServer] = useState<ServerReading>(emptyServerReading);
@@ -147,7 +148,7 @@ function Panel({ variant, active, titleOf, versions, onClose, resources }: Debug
     return () => clearTimeout(timer);
   }, [copied]);
 
-  const input: DebugInput | null = reading && { page: reading.page, env, connection: reading.connection, server };
+  const input: DebugInput | null = reading && { page: reading.page, env, connection: reading.connection, server, wiring };
   const name = (id: string) => titleOf(id) ?? shortId(id);
   const issues = input ? debugIssues(input, name) : [];
   const verdict = debugVerdict(input, issues);
@@ -198,7 +199,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 const joinParts = (parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' · ');
 
 function PageSection({ input }: { input: DebugInput }) {
-  const { page, env, connection, server } = input;
+  const { page, env, connection, server, wiring } = input;
   const now = page.at;
   const inFlight = [...page.requests.inFlight].sort((a, b) => a.startedAt - b.startedAt);
   const trips = roundTrips(page.requests.samples);
@@ -206,7 +207,7 @@ function PageSection({ input }: { input: DebugInput }) {
   const last = server.samples.at(-1);
   return <Section title="本页面">
     <Row label="外壳">{shellLabels[env.shell]}</Row>
-    <Row label="协议" sub={env.protocol === 'http/1.1' ? `每个源 ${http1Connections} 个连接，所有标签页共用` : undefined}>{env.protocol ?? '未知'}</Row>
+    <Row label="协议" sub={env.protocol === 'http/1.1' ? `每个源 ${wiring.http1Connections} 个连接，所有标签页共用` : undefined}>{env.protocol ?? '未知'}</Row>
     <Row label="连接方式">{joinParts([env.scheme === 'https' ? 'HTTPS' : 'HTTP', env.loopback ? '本机回环' : '非回环'])}</Row>
     <Row label="可见性" sub={page.visibility.trackingSince !== null ? joinParts([`隐藏过 ${page.visibility.hiddenCount} 次`,
       page.visibility.lastHiddenAt !== null && `上次隐藏于 ${ago(now - page.visibility.lastHiddenAt)}`]) : undefined}>
@@ -242,7 +243,7 @@ function Spark({ samples }: { samples: ServerReading['samples'] }) {
 }
 
 function StreamSection({ input }: { input: DebugInput }) {
-  const { page, server } = input;
+  const { page, server, wiring } = input;
   const now = page.at;
   const state = streamState(page);
   const live = page.stream && !page.stream.ended ? page.stream : null;
@@ -278,9 +279,9 @@ function StreamSection({ input }: { input: DebugInput }) {
       </Row>
       <Row label="终端">{`运行 ${snapshot.terminals.running}/${snapshot.terminals.max} · 已分离 ${snapshot.terminals.detached}`}</Row>
     </>}
-    {pool && <Row label="连接表" tone={pool.total >= http1Connections ? 'error' : pool.total >= http1Connections - 1 ? 'warning' : undefined}
-      sub={`至少占用 ${Math.min(pool.total, http1Connections)}/${http1Connections}：事件流 ${pool.streams} · 本页请求 ${pool.requests} · 调试请求 ${pool.poll}（只计已等待 1 秒以上的请求）`}>
-      <span className="debug-pool" aria-hidden="true">{Array.from({ length: http1Connections }, (_, index) =>
+    {pool && <Row label="连接表" tone={pool.total >= wiring.http1Connections ? 'error' : pool.total >= wiring.http1Connections - 1 ? 'warning' : undefined}
+      sub={`至少占用 ${Math.min(pool.total, wiring.http1Connections)}/${wiring.http1Connections}：事件流 ${pool.streams} · 本页请求 ${pool.requests} · 调试请求 ${pool.poll}（只计已等待 1 秒以上的请求）`}>
+      <span className="debug-pool" aria-hidden="true">{Array.from({ length: wiring.http1Connections }, (_, index) =>
         <span key={index} data-kind={index < pool.streams ? 'stream' : index < pool.streams + pool.requests ? 'request'
           : index < pool.total ? 'poll' : 'free'} />)}</span>
     </Row>}

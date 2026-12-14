@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process';
 import { accessSync, constants, lstatSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { lookPathSync, errorText } from '@polyforge/kernel';
+import { lookPathSync, errorText, writeAsync } from '@polyforge/kernel';
 import type { cli } from '../../contract/index.ts';
 import { compareVersions, satisfiesRange } from '../../contract/src/index.ts';
 import { contains } from '@polyforge/settings/service';
@@ -306,12 +306,7 @@ export function savedRegistry(state?: string): string {
 
 /** Replaces harness-registry.json (0600, a new file renamed into place). */
 async function saveRegistry(state: string, url: string): Promise<void> {
-  const path = join(state, registryFile);
-  const pending = `${path}.${process.pid}-${Date.now()}`;
-  try {
-    await writeFile(pending, `${JSON.stringify({ registry: url })}\n`, { mode: 0o600, flag: 'wx' });
-    await rename(pending, path);
-  } finally { await rm(pending, { force: true }); }
+  await writeAsync(join(state, registryFile), Buffer.from(`${JSON.stringify({ registry: url })}\n`), 0o600);
 }
 
 // The per-Cell harness facts (polyforge#286 cut-list M4): Go's internal/polyforge/daemon/harnesses.go is merged here,

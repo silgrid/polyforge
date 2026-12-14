@@ -1,14 +1,10 @@
 import { join } from 'node:path';
+import {
+  currentOwner, isHostOpOwnerAlive, withHostOpLock, isHostOpTerminalEvent,
+  type HostOpEvent, type HostOpKind, type HostOpPhase, type HostOpRequest, type HostOpSource, type HostOpState,
+  type HostOpTerminalEvent,
+} from '@polyforge/host';
 import { appendJsonLine, completeLines, durableRename, ensureDirectory, readIfPresent, replaceJson, syncPath } from './state/files.ts';
-import { currentOwner, isHostOpOwnerAlive, withHostOpLock } from './state/platform.ts';
-import type { HostOpOwner } from './state/platform.ts';
-
-export { isHostOpOwnerAlive };
-export type { HostOpOwner };
-
-export type HostOpKind = 'install' | 'upgrade' | 'rollback' | 'uninstall' | 'aihub-restore' | 'aihub-delete' | 'aihub-clear';
-export type HostOpPhase = 'running' | 'rolling-back' | 'stuck';
-export type HostOpRequest = 'force' | 'cancel';
 
 interface NewHostOp {
   resume?: false;
@@ -18,22 +14,10 @@ interface NewHostOp {
   client: string;
   from?: string;
   to?: string;
-  source?: { type: 'channel' | 'dev'; sha256: string };
+  source?: HostOpSource;
 }
 
 export type HostOpClaim = NewHostOp | { resume: true; id: string };
-export interface HostOpState extends HostOpOwner, Omit<NewHostOp, 'resume'> {
-  v: 1;
-  phase: HostOpPhase;
-  step: string;
-  touched: boolean;
-  snapshot?: string;
-  created: string[];
-  startedAt: string;
-  attempt: number;
-  request?: HostOpRequest;
-  requestsClosed?: true;
-}
 
 const patchKeys = ['phase', 'step', 'touched', 'snapshot', 'created'] as const;
 export type HostOpPatch = Partial<Pick<HostOpState, (typeof patchKeys)[number]>>;
@@ -42,16 +26,15 @@ interface EventDetail {
   detail?: string;
   code?: string;
 }
+/** What a run's append takes: a progress event (step defaults to the current one). */
 export interface HostOpProgress extends EventDetail {
   ev: 'start' | 'skip' | 'done' | 'wait' | 'fail';
   step?: string;
 }
+/** What a run's finish takes: the operation is over. */
 export interface HostOpTerminal extends EventDetail {
   ev: 'committed' | 'rolled-back' | 'failed';
 }
-type EventCursor = { t: string; attempt: number; step: string };
-export type HostOpTerminalEvent = HostOpTerminal & EventCursor;
-export type HostOpEvent = (HostOpProgress & EventCursor) | HostOpTerminalEvent;
 
 export interface HostOpRun {
   read(): HostOpState;
@@ -94,13 +77,9 @@ export function readHostOpEvents(hostDir: string, id: string): HostOpEvent[] {
   return lines ? lines.slice(0, -1).split('\n').map((line) => JSON.parse(line)) : [];
 }
 
-function isTerminal(event: { ev: string }): event is HostOpTerminal {
-  return event.ev === 'committed' || event.ev === 'rolled-back' || event.ev === 'failed';
-}
-
 function terminalEvent(hostDir: string, id: string, attempt?: number): HostOpTerminalEvent | undefined {
   const last = readHostOpEvents(hostDir, id).at(-1);
-  if (last && (attempt === undefined || last.attempt === attempt) && isTerminal(last)) return last;
+  if (last && (attempt === undefined || last.attempt === attempt) && isHostOpTerminalEvent(last)) return last;
   return undefined;
 }
 
@@ -145,7 +124,7 @@ function getRun(hostDir: string, claimed: HostOpState): HostOpRun {
       return save(hostDir, { ...state, ...patch });
     }),
     append: (event) => mutate((state) => {
-      if (isTerminal(event)) throw new Error('Use finish for a terminal event');
+      if (isHostOpTerminalEvent(event)) throw new Error('Use finish for a terminal event');
       appendEvent(hostDir, state, event);
     }),
     closeRequests: (expected) => mutate((state) => {
@@ -155,7 +134,7 @@ function getRun(hostDir: string, claimed: HostOpState): HostOpRun {
       return true;
     }),
     finish: (terminal) => mutate((state) => {
-      if (!isTerminal(terminal)) throw new Error('Expected host operation terminal');
+      if (!isHostOpTerminalEvent(terminal)) throw new Error('Expected host operation terminal');
       appendEvent(hostDir, state, terminal);
       if (state.phase !== 'stuck' || terminal.ev !== 'failed') archive(hostDir);
     }),

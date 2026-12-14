@@ -12,9 +12,9 @@ import { phoneShell, usePhone } from '@polyforge/ui/kit/browser';
 import { ConfirmActionDialog, useConfirmAction } from '@polyforge/ui/kit/components';
 import { ErrorDetail } from '@polyforge/ui/kit/components';
 import { GroupField, GroupSecret, InlineField, InlineGroup, InlineRefusal, InlineSwitch, useInlineGroup } from '@polyforge/ui/kit/components';
-import { HostCapacity } from './SettingsCapacity.tsx';
-import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/settings';
-import { Button, DangerZone, Empty, Icon, PageHead, PageTabs, Row, Section, StatusBadge, usePageTab, useSettingsAction } from '@polyforge/ui/kit/components';
+import { HostCapacity } from '@polyforge/ui/settings/capacity';
+import { HostSection } from '../pages/ConfigSections.tsx';
+import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/settings';import { Button, DangerZone, Empty, Icon, PageHead, PageTabs, Row, Section, StatusBadge, usePageTab, useSettingsAction } from '@polyforge/ui/kit/components';
 import type { PageTab } from '@polyforge/ui/kit/components';
 
 const { settings: copy, dialog: dialogCopy, menu, err } = WORKSTATION_COPY;
@@ -106,7 +106,7 @@ function ShownHost({ props, target, navigate, hosts }: {
       </Row>}
       {refreshing.error && <ErrorDetail className="pf-settings-error" detail={refreshing.detail}>{refreshing.error}</ErrorDetail>}
     </Section>}
-    {workstation && <HostCapacity props={props} />}
+    {workstation && <HostCapacity props={props} hostSection={<HostSection />} />}
     </div>
     {/* A phone app signs in itself (owner Q1): its page has no 「退出此浏览器」. A browser has no tabs: it stays last. */}
     {connected && props.onSignOut && !phoneShell() && <SignOut onSignOut={props.onSignOut} />}

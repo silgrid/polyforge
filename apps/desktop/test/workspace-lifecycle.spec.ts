@@ -365,7 +365,8 @@ test('a proxy\'s 502 on the sidebar\'s workspace read (the host restarting, the 
   await expect(note).toHaveCount(0);
   await expect(group(page, '/fixture/work')).toBeVisible();
 
-  // One that outlasts the retries (1 s, 2 s, 4 s) is the connection bar's to say, not the sidebar's.
+  // One that lasts is the connection bar's to say, not the sidebar's: every time the page's connection comes back
+  // (another request answered, a probe), the sidebar reads again by itself.
   failures = Number.POSITIVE_INFINITY;
   failed = 0;
   served = 0;

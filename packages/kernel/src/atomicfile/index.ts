@@ -14,8 +14,10 @@ export class ErrDirSync extends Error {
   }
 }
 
-function* tempNames(parent: string, path: string) {
-  const prefix = `${parent === '/' ? '' : parent}/.${basename(path)}.`;
+function* tempNames(parent: string, path: string, tempName?: string) {
+  const base = `${parent === '/' ? '' : parent}/`;
+  if (tempName !== undefined) { yield `${base}${tempName}`; return; }
+  const prefix = `${base}.${basename(path)}.`;
   for (let i = 0; i < 10_000; i++) yield `${prefix}${randomInt(2 ** 32)}.tmp`;
   throw Object.assign(new Error(`createtemp ${prefix}*.tmp: file already exists`), { code: 'EEXIST' });
 }
@@ -24,16 +26,17 @@ export function write(path: string, data: Uint8Array, perm: number): void {
   writeHooked(path, data, perm);
 }
 
-export function writeHooked(path: string, data: Uint8Array, perm: number, beforeRename?: () => void, afterRename?: () => void): void {
+export function writeHooked(path: string, data: Uint8Array, perm: number, beforeRename?: () => void, afterRename?: () => void,
+  { tempName }: { tempName?: string } = {}): void {
   const parent = normalize(dirname(path));
   ensureParent(parent);
-  for (const tmp of tempNames(parent, path)) {
+  for (const tmp of tempNames(parent, path, tempName)) {
     const name = pathBytes(tmp);
     let fd: number;
     try {
       fd = fs.openSync(name, 'wx+', 0o600);
     } catch (err) {
-      if (codeOf(err) === 'EEXIST') continue;
+      if (codeOf(err) === 'EEXIST' && tempName === undefined) continue;
       throw fileError('open', tmp, err);
     }
     let op = 'chmod';
@@ -50,7 +53,12 @@ export function writeHooked(path: string, data: Uint8Array, perm: number, before
       try { fs.unlinkSync(name); } catch { /* best effort */ }
       throw fileError(op, tmp, err);
     }
-    beforeRename?.();
+    try {
+      beforeRename?.();
+    } catch (err) {
+      try { fs.unlinkSync(name); } catch { /* the hook's own failure is the one to report */ }
+      throw err;
+    }
     try {
       fs.renameSync(name, pathBytes(path));
     } catch (err) {
@@ -71,27 +79,40 @@ export function writeHooked(path: string, data: Uint8Array, perm: number, before
   }
 }
 
-// Station writers must not block the event loop, including on cleanup.
+/**
+ * Replaces `path` with `text`: a new 0600 file in the same directory, `.<file name>.<n>.tmp` unless `tempName` names
+ * it, is written, fsynced and renamed over `path`; `beforeRename` runs between the fsync and the rename, and its own
+ * failure removes the temporary file and is rethrown as it was. `mode` replaces 0600 exactly, whatever the umask.
+ */
+export function writeFileAtomic(path: string, text: string, { tempName, beforeRename, mode }: {
+  tempName?: string; beforeRename?: () => void; mode?: number;
+} = {}): void {
+  writeHooked(path, Buffer.from(text, 'utf8'), mode ?? 0o600, beforeRename, undefined, { tempName });
+}
+
+// Station writers must not block the event loop, including on cleanup. `fs` replaces the backend; the desktop's
+// private files pass a fault-injecting subset of fs/promises so their failure tests keep working.
 export async function writeAsync(
   path: string,
   data: Uint8Array,
   perm: number,
   beforeRename?: () => void | Promise<void>,
   afterRename?: () => void | Promise<void>,
+  fs: Pick<typeof fsp, 'mkdir' | 'stat' | 'open' | 'unlink' | 'rename'> = fsp,
 ): Promise<void> {
   const parent = normalize(dirname(path));
   try {
-    await fsp.mkdir(pathBytes(parent), { recursive: true, mode: 0o755 });
+    await fs.mkdir(pathBytes(parent), { recursive: true, mode: 0o755 });
   } catch (err) {
     let at = parent;
-    while (codeOf(err) === 'ENOTDIR' && dirname(at) !== at && !await fsp.stat(pathBytes(at)).catch(() => null)) at = dirname(at);
+    while (codeOf(err) === 'ENOTDIR' && dirname(at) !== at && !await fs.stat(pathBytes(at)).catch(() => null)) at = dirname(at);
     throw fileError('mkdir', at, codeOf(err) === 'EEXIST' ? { code: 'ENOTDIR' } : err);
   }
   for (const tmp of tempNames(parent, path)) {
     const name = pathBytes(tmp);
     let handle: fsp.FileHandle;
     try {
-      handle = await fsp.open(name, 'wx+', 0o600);
+      handle = await fs.open(name, 'wx+', 0o600);
     } catch (err) {
       if (codeOf(err) === 'EEXIST') continue;
       throw fileError('open', tmp, err);
@@ -107,14 +128,14 @@ export async function writeAsync(
       await handle.close();
     } catch (err) {
       if (op !== 'close') await handle.close().catch(() => {});
-      await fsp.unlink(name).catch(() => {});
+      await fs.unlink(name).catch(() => {});
       throw fileError(op, tmp, err);
     }
     await beforeRename?.();
     try {
-      await fsp.rename(name, pathBytes(path));
+      await fs.rename(name, pathBytes(path));
     } catch (err) {
-      await fsp.unlink(name).catch(() => {});
+      await fs.unlink(name).catch(() => {});
       throw fileError('rename', `${tmp} ${path}`, err);
     }
     await afterRename?.();
@@ -122,7 +143,7 @@ export async function writeAsync(
   }
   let dir: fsp.FileHandle | undefined;
   try {
-    dir = await fsp.open(pathBytes(parent), 'r');
+    dir = await fs.open(pathBytes(parent), 'r');
     await dir.sync();
   } catch (err) {
     throw new ErrDirSync(dir === undefined ? `open dir: ${fileError('open', parent, err).message}` : fileError('sync', parent, err).message);

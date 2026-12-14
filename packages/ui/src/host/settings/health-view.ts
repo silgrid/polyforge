@@ -1,7 +1,5 @@
-import { doctorPresentation } from '../../../../../packages/ui/index.ts';
+import { doctorPresentation } from './health.ts';
 import { formatBytes } from '@polyforge/ui/kit/browser';
-import { linuxSandboxCommand } from '../../shared/linux-sandbox.ts';
-import type { LinuxSandbox } from '../../shared/linux-sandbox.ts';
 import type { DoctorItem, DoctorStatus, HarnessNodeHealth, HealthDisk, HealthOrigin, HealthReport, NativeServices, TailscaleHealth, UnitHealth } from './health-client.ts';
 import type { SettingsPage, SettingsTarget } from '@polyforge/ui/settings';
 
@@ -37,8 +35,12 @@ export type HealthInputs = {
   connections?: ReadonlyMap<string, string>;
   /** The harnesses' Node (host-health.ts). */
   harnessNode?: HarnessNodeHealth;
-  /** The Linux app's own computer (polyforgeClient.linuxSandbox), whichever host the page belongs to. */
-  linuxSandbox?: LinuxSandbox;
+  /**
+   * The Linux app's own computer (polyforgeClient.linuxSandbox, the desktop's shared/linux-sandbox.ts): whether the
+   * system restricts user namespaces, whether the app's AppArmor profile is installed, and the command that installs
+   * it; injected by the desktop, absent without the app's bridge.
+   */
+  linuxSandbox?: LinuxSandboxHealth;
 };
 
 const open = (label: string, page: SettingsPage, target?: SettingsTarget): HealthAction =>
@@ -186,14 +188,16 @@ function umaskRow(umask: string): HealthRow {
 }
 
 /** The computer running the Linux app: without the profile on a restricting system the app's next start fails. */
-function linuxSandboxRow({ restricted, profile, template }: LinuxSandbox): HealthRow {
+function linuxSandboxRow({ restricted, profile, command }: LinuxSandboxHealth): HealthRow {
   const row = { id: 'linux-sandbox', group: 'host', title: '此电脑的应用沙盒' } as const;
   if (!restricted) return { ...row, status: 'pass', summary: '此电脑没有限制用户命名空间，Polyforge 应用的沙盒不需要额外配置。' };
   if (profile) return { ...row, status: 'pass', summary: '此电脑限制了用户命名空间，Polyforge 应用的 AppArmor 配置已安装。' };
-  const command = linuxSandboxCommand(template);
   return { ...row, status: 'warn', detail: command, action: copy(command),
     summary: '此电脑限制了用户命名空间，缺少 Polyforge 应用的 AppArmor 配置，应用下次会启动不了。请在终端执行复制的命令（需要 sudo）。' };
 }
+
+/** The Linux app's own computer as the health row needs it (shared/linux-sandbox.ts): the state and the command its fix copies. */
+export type LinuxSandboxHealth = { restricted: boolean; profile: boolean; command: string };
 
 /** Every row of a check, in the page's order: by block, then 需要处理, 提醒, 正常, 未检查, as given within each. */
 export function healthRows(input: HealthInputs): HealthRow[] {

@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText } from '../../../../../packages/contract/src/index.ts';
 import { ConfirmDialog } from '@polyforge/ui/kit/components';
-import { changeGitIdentity, conditionText, readGitIdentity } from '@polyforge/ui/host';
-import type { GitIdentityAction, GitIdentityRule, GitIdentityStatus } from '@polyforge/ui/host';
+import { changeGitIdentity, conditionText, readGitIdentity } from '@polyforge/ui/host/git-identity';
+import type { GitIdentityAction, GitIdentityRule, GitIdentityStatus } from '@polyforge/ui/host/git-identity';
 import { GroupField, InlineAdd, InlineGroup } from '@polyforge/ui/kit/components';
 import { usePhone } from '@polyforge/ui/kit/browser';
-import { Button, Empty, Help, Icon, LearnMore, PageNotices, ReadState, Section } from '@polyforge/ui/kit/components';
+import { Button, Empty, Help, Icon, LearnMore, PageHead, PageNotices, ReadState, Section } from '@polyforge/ui/kit/components';
+import { SettingsGitHub } from '@polyforge/ui/host';
 import './settings-git-identity.css';
 import { connectionLost } from '@polyforge/ui/kit/browser';
 import { useReadAgain } from '@polyforge/ui/kit/browser';
@@ -22,6 +23,20 @@ const nameProblem = (required: boolean) => (value: string) =>
 const emailProblem = (value: string) => /^[^\s<>@]+@[^\s<>@]+$/.test(value.trim()) ? undefined : '请填写有效的邮箱，例如 you@example.com。';
 const remoteProblem = (value: string) => remotePattern.test(value.trim()) ? undefined : '写成「主机」或「主机/组织」，例如 github.com/GMISWE。';
 const who = (user: { name?: string; email?: string }) => user.email ? `${user.name ? `${user.name} ` : ''}<${user.email}>` : user.name ?? '';
+
+/**
+ * 设置 › 主机 › Git 与 GitHub (owner 12-06, polyforge#314): one page of three sections — 提交身份 (identity, the host's
+ * git identity, this file), GitHub 账号 (account) and gh 命令行 (gh, @polyforge/ui/host SettingsGitHub), the ids
+ * openSettings('github', { section }) opens at. The identity section stays with the desktop while its read and change
+ * live in ui/settings (P28 moves that client into ui/host); until then the desktop assembles the page.
+ */
+export function SettingsGitPage({ connected }: { connected: boolean }) {
+  return <>
+    <PageHead title="Git 与 GitHub" description="提交用的身份、GitHub 登录和 gh，此主机上的工单、终端共用。" />
+    <GitIdentitySection connected={connected} />
+    <SettingsGitHub connected={connected} />
+  </>;
+}
 
 /**
  * 设置 › 主机 › Git 与 GitHub › 提交身份 (owner 12-06, polyforge#314: a section of its own on Git 与 GitHub, before the
