@@ -3,9 +3,9 @@ import { pageFetch, validId, hostUnavailableText, TimedOut, untouched, type Meth
 import { contextUsage, harnessChange, parseHarnessOptions, sessionCommands } from '@polyforge/contract';
 import type { InitResult, SessionCommands, WorkspaceIndex } from '@polyforge/contract';
 import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, TurnRefused, WriteRefused } from '@polyforge/contract';
-import type { Answer, Config, Harness, HarnessInstallation, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from '@polyforge/contract';
+import type { Answer, Config, Harness, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from '@polyforge/contract';
 import { jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal, runningCount, taskList } from '@polyforge/contract';
-import { backgroundOutput, backgroundTranscript, epochMs, historyNotice, historyTool, message, randomUuid, record, subagentWorktreeState } from '@polyforge/contract';
+import { backgroundOutput, backgroundTranscript, historyNotice, historyTool, message, randomUuid, record, subagentWorktreeState } from '@polyforge/contract';
 import type { BackgroundOutput, BackgroundTranscript, SubagentWorktreeState } from '@polyforge/contract';
 import type { BindingResult, ProjectCandidates, WorkspaceBinding } from '@polyforge/contract';
 import { bindingResult, initResult, projectCandidates, workspaceDeregistered, workspaceIndex, workspaceRegistered } from '@polyforge/contract';
@@ -17,40 +17,10 @@ const listReadTimeout = 100_000;
 
 /** `GET`/`POST /api/harnesses`: each harness's install (with why a failed one failed) and the chosen npm registry. */
 function harnessSnapshot(data: Record<string, unknown>): HarnessInstallations & { kind: 'snapshot' } {
-  const { harnesses } = data;
-  const invalid = () => new Error('主机未返回有效的 Harness 安装状态。');
-  if (!Array.isArray(harnesses)) throw invalid();
-  const seen = new Set<Harness>();
-  const rows = harnesses.map((item): HarnessInstallation => {
-    const { id, state, version, error, detail, updateStatus, startedAt } = record(item);
-    if ((id !== 'pi' && id !== 'claude') || seen.has(id) ||
-        (state !== 'missing' && state !== 'installing' && state !== 'ready' && state !== 'failed') ||
-        (updateStatus !== undefined && updateStatus !== 'updating' && updateStatus !== 'updated' &&
-          updateStatus !== 'up-to-date' && updateStatus !== 'failed')) throw invalid();
-    seen.add(id);
-    return { id, state, version: string(version).slice(0, 128) || undefined, error: string(error).slice(0, 2000) || undefined,
-      detail: string(detail).slice(0, 8000) || undefined, updateStatus,
-      ...(epochMs(startedAt) ? { startedAt } : {}) };
-  });
-  const { choice, url } = record(data.registry);
-  const registry = (choice === 'npmmirror' || choice === 'npmjs' || choice === 'custom') && /^https:\/\/\S{1,500}$/.test(string(url))
-    ? { choice, url: string(url) } as const : undefined;
-  // The Pi extensions' state; an unknown shape shows no state rather than a wrong one.
-  const extensions = record(data.piExtensions);
-  const reason = string(extensions.reason).slice(0, 2000);
-  const piExtensions = extensions.state === 'enabled' || extensions.state === 'pending' ? { state: extensions.state } as const
-    : extensions.state === 'degraded' && reason.trim() ? { state: 'degraded', reason } as const : undefined;
-  const found = record(data.node);
-  const node = data.node === undefined ? undefined
-    : { ...text(found, 'node', 1024), ...text(found, 'version', 64), ...text(found, 'npm', 1024), ...text(found, 'error', 2000) };
-  return { kind: 'snapshot', harnesses: rows, ...(registry ? { registry } : {}), ...(piExtensions ? { piExtensions } : {}), ...(node ? { node } : {}) };
+  // The page is served by this very host (main/index.ts), so its answer is the snapshot as the host wrote it.
+  const { harnesses, registry, piExtensions, node } = data as Omit<HarnessInstallations & { kind: 'snapshot' }, 'kind'>;
+  return { kind: 'snapshot', harnesses, ...(registry && { registry }), ...(piExtensions && { piExtensions }), ...(node && { node }) };
 }
-/** `key` of `doc` as a non-empty string of at most `max` characters, as a one-key object (none otherwise). */
-const text = (doc: Record<string, unknown>, key: string, max: number) => {
-  const value = string(doc[key]).slice(0, max);
-  return value ? { [key]: value } : {};
-};
-const ids = (value: unknown) => Array.isArray(value) ? value.filter(validId) : [];
 
 /** A steer the runtime refuses before writing anything, by the host's `reason` (adapters/types.ts DeliveryRefused). */
 const deliveryRefusals: Record<string, string> = {
@@ -314,26 +284,17 @@ export class PiWeb {
   }
 
   async list(): Promise<SessionList> {
-    const data = await this.json('/api/sessions');
-    if (!Array.isArray(data.sessions)) throw new Error('主机未返回会话列表。');
-    const sessions = data.sessions.map(record).filter(row => validId(row.id)).map((row): Session => ({
-      id: row.id as string,
-      title: string(row.name) || '未命名会话',
-      cwd: string(row.cwd),
-      harness: row.harness === 'pi' || row.harness === 'claude' ? row.harness : 'unknown',
-      archived: row.archived === true,
-      workspace: typeof row.workspace === 'string' && row.workspace ? row.workspace : null,
-      general: row.general === true,
-      ...(typeof row.deletedWorkspace === 'string' && row.deletedWorkspace ? { deletedWorkspace: row.deletedWorkspace.slice(0, 64) } : {}),
-      ...(typeof row.modified === 'number' && Number.isFinite(row.modified) ? { modified: row.modified } : {}),
-      ...(epochMs(row.lastMessageAt) ? { lastMessageAt: row.lastMessageAt } : {}),
-      ...(epochMs(row.seenAt) ? { seenAt: row.seenAt } : {}),
-    }));
-    const defaultCwd = string(data.defaultCwd);
-    return {
-      sessions, running: ids(data.runningSessionIds), awaiting: ids(data.awaitingSessionIds), background: ids(data.backgroundSessionIds),
-      ...(defaultCwd ? { defaultCwd } : {}),
-    };
+    // The host's own answer: rows as it wrote them, renamed and grouped as the page reads them.
+    const { sessions: rows, running, awaiting, background, defaultCwd } = await this.json('/api/sessions') as {
+      sessions: { id: string; name?: string; cwd: string; harness: Session['harness']; archived?: boolean; workspace?: string | null;
+        general?: boolean; deletedWorkspace?: string; modified?: number; lastMessageAt?: number; seenAt?: number }[];
+      running: string[]; awaiting: string[]; background: string[]; defaultCwd?: string };
+    const sessions = rows.map(({ id, name, cwd, harness, archived, workspace, general, deletedWorkspace, modified,
+      lastMessageAt, seenAt }): Session => ({ id, title: name || '未命名会话', cwd, harness, archived: archived === true,
+      workspace: workspace ?? null, general: general === true,
+      ...(deletedWorkspace && { deletedWorkspace }), ...(modified !== undefined && { modified }),
+      ...(lastMessageAt !== undefined && { lastMessageAt }), ...(seenAt !== undefined && { seenAt }) }));
+    return { sessions, running, awaiting, background, ...(defaultCwd && { defaultCwd }) };
   }
 
   // Workspaces (/api/workspaces…). A refusal shows the workstation's own text; for a pf failure that is pf's text.
