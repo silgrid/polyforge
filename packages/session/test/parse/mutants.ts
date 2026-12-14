@@ -1,4 +1,4 @@
-// mutants.ts — the parse half's mutation check (polyforge#286 dev.29 HX1). Not part of test:unit: run it by hand,
+// mutants.ts — the parse half's mutation check. Not part of test:unit: run it by hand,
 // `node --conditions=source packages/session/test/parse/mutants.ts`. Each mutant rewrites one spot of src/parse,
 // runs the parse tests, expects them to fail, and puts the file back; the exit code is 0 only when every mutant is
 // killed.

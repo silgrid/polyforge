@@ -1,4 +1,4 @@
-// Test helpers of the frame layer (polyforge#286 dev.29 HX2): the Go test double test/fakepi (the pi persona, and
+// Test helpers of the frame layer: the Go test double test/fakepi (the pi persona, and
 // the fake claude when argv[1] is -p) built once per test process with GOWORK=off, a capsule for it, and small
 // Node stand-ins for the shapes the Go double never produces. Every process a test starts leads its own process
 // group and is killed with it when the test ends; nothing else is ever signalled.

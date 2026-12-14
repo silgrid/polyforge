@@ -94,7 +94,7 @@ test('a save carrying a stale version is refused and overwrites nothing; so is o
   await writeFile(fx.piFile, 'created elsewhere');
   assert.throws(() => service.write({ harness: 'pi', content: 'x', version: first.pi.version }), status(409));
   assert.equal(await readFile(fx.piFile, 'utf8'), 'created elsewhere');
-  // An AGENTS.override.md appearing changes which file Pi reads: the old version no longer fits.
+  // An AGENTS.override.md appearing changes which file Pi reads: the old one stops being it.
   const pi = service.read().pi;
   await writeFile(join(fx.piDir, 'AGENTS.override.md'), 'created elsewhere');
   assert.throws(() => service.write({ harness: 'pi', content: 'x', version: pi.version }), status(409));

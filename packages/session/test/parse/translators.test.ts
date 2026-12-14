@@ -1,6 +1,5 @@
-// translators.test.ts — Go: internal/polyforge/supervise/{supervise,claude,subagent}_test.go, the translator half
-// (polyforge#286 dev.29 HX1). Each case names the Go Test it reproduces; the ones D3c split carry only their parse
-// half here (the signals the translator emits), the Tracker half is D3c's.
+// translators.test.ts — the translator half of the supervise cases: the signals the translator emits
+// (the Tracker half lives with the tracker's own tests).
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

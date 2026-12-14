@@ -1,5 +1,5 @@
-// Shared fixtures of the task tests (polyforge#286 dev.29 E8): Go manager_test.go's newTestManager / waitState /
-// fakeRunner, and w121's hand-written # Scratch section.
+// Shared fixtures of the task tests: newTestManager / waitState /
+// fakeRunner, and the hand-written # Scratch section.
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

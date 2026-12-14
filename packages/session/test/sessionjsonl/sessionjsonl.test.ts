@@ -1,7 +1,7 @@
-// The context fold of a one-shot task's stdout records (polyforge#286 dev.29 D3a/HX1): the Go
-// contextusage_test.go cases recast onto the stream shapes the task lane reads (a pi `message_end`, a
+// The context fold of a one-shot task's stdout records: the cases run onto
+// the stream shapes the task lane reads (a pi `message_end`, a
 // claude `assistant` / `system` record), with the same counts, models and stamps, plus the task's own
-// cases (Go task/context_test.go) over the same fold: which lines are consumed, and the five fields
+// cases over the same fold: which lines are consumed, and the five fields
 // (model/tokens/as_of/window/percent) the task card reads.
 
 import { test } from 'node:test';

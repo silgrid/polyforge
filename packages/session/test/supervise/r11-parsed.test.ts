@@ -1,4 +1,4 @@
-// R11 acceptance (polyforge#286 dev.29 D3c; Go: parsed_export_test.go): the six testdata/*.parsed.json
+// R11 acceptance: the six testdata/*.parsed.json
 // streams. For the five RPC / stream-json streams the recorded Go translator signals are fed into the TS
 // Tracker on Go's fixed clock and its countable facts must equal the file's `tracker` object; for the real
 // pi session stream the D15 mapping's signals, the per-record verdicts (none) and the positive control's

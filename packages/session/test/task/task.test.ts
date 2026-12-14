@@ -1,7 +1,7 @@
-// task.ts (polyforge#286 dev.29 E8): Go internal/polyforge/task/task_test.go reproduced — the states, the budgets,
+// task.ts: the states, the budgets,
 // the id, the list's bounded prompt and report lines and the record's JSON shape. TestSummary is not applicable
-// (Task.Summary served the decision feed only, cut-list D1); TestBudgets' ParseDuration/ParseTokens halves are not
-// applicable (their only callers were `pf task spawn` and POST /task/spawn, cut-list D10).
+// (Task.Summary served the decision feed only); TestBudgets' ParseDuration/ParseTokens halves are not
+// applicable (their only callers were `pf task spawn` and POST /task/spawn).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cli, decode, marshal } from '../../../contract/index.ts';

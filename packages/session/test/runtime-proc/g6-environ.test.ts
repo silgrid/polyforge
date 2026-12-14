@@ -1,4 +1,4 @@
-// Gate G6 (polyforge#286 dev.29 D1b, A1 H3): a REAL process started with stepEnv's answer, read back through
+// Gate G6: a REAL process started with stepEnv's answer, read back through
 // /proc/<pid>/environ. The station's environment is faked: its password, provider keys, aihub keys and a renamed
 // copy of a configured secret must not reach the step; the step token and the contract's names must.
 import { test } from 'node:test';

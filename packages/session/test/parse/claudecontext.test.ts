@@ -1,5 +1,4 @@
-// claudecontext.test.ts — the workstation's Claude context_usage fold, moved into the shared parse (polyforge#286
-// dev.29 HX1; V adapters/claude.ts reportModel/reportUsage/reportContextWindow/reportTotals/receiveContextUsage). The
+// claudecontext.test.ts — the workstation's Claude context_usage fold. The
 // cases state V's rules; vparity.test.ts checks the fold against V's adapter on its fixture CLI.
 
 import assert from 'node:assert/strict';

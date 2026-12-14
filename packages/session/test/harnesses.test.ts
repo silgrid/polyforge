@@ -102,7 +102,7 @@ test('a command at ~/.local/bin the workstation did not install is neither insta
   const home = join(root, 'home');
   const bin = join(home, '.local', 'bin');
   for (const dir of [workspace, bin]) await mkdir(dir, { recursive: true });
-  // An operator's own Pi script that no longer reports a supported version, and Claude Code's npm wrapper package
+  // An operator's own Pi script that does not report a supported version, and Claude Code's npm wrapper package
   // (not the native package the workstation links) whose target is gone.
   const pi = '#!/bin/sh\nprintf "broken\\n"\n';
   await writeFile(join(bin, 'pi'), pi, { mode: 0o700 });

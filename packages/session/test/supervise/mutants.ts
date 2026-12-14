@@ -1,12 +1,12 @@
-// mutants.ts — the red half of the supervise tests, reproducible (polyforge#286 dev.29 D3c). Each mutant is a
-// plausible wrong port of one Go rule; it is applied to the source in place, the supervise tests run, and at
+// mutants.ts — the red half of the supervise tests, reproducible. Each mutant is a
+// plausible wrong port of one rule; it is applied to the source in place, the supervise tests run, and at
 // least one must fail on an assertion. The unmutated source must pass. The file is restored after every
 // mutant (and refused if it has uncommitted changes, so an interrupted run is undone by
 // `git checkout -- packages/session/src/supervise`).
 //
 //   env -u NODE_ENV node packages/session/test/supervise/mutants.ts     exit 0 = every mutant killed
 //
-// A mutant whose source text is no longer found is an error (update it with the code it breaks).
+// A mutant whose source text is not found is an error (update it with the code it breaks).
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';

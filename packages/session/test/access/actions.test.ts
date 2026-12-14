@@ -1,6 +1,6 @@
-// The action classes' versioned table, the glob and the segment matcher, and the shared command fixture
-// (polyforge#286 dev.31 AUTH-CORE; auth-model §1.1, appendix A). test/fixtures/access-commands.json is the table the
-// Pi matcher and the Claude rules are both held to (AUTH-PI, AUTH-STEP-RUN reuse it).
+// The action classes' versioned table, the glob and the segment matcher, and the shared command fixture.
+// test/fixtures/access-commands.json is the table the
+// Pi matcher and the Claude rules are both held to (the policy extension and the step compilers reuse it).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';

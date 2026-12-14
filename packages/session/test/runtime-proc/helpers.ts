@@ -1,4 +1,4 @@
-// Shared fixtures of the process-layer tests (polyforge#286 dev.29 D1b). Every process a test starts is tracked and
+// Shared fixtures of the process-layer tests. Every process a test starts is tracked and
 // killed at the test's end: its own process group while node has not reaped it (each is started detached, its own
 // session) and every process carrying the test's unique markers — never anything else.
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';

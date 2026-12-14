@@ -100,8 +100,8 @@ test('Of: an absent harness is pi', { timeout: 5_000 }, () => {
   assert.equal(harness.of(Claude), Claude);
 });
 
-// The concise rule and the prohibited actions (polyforge#101, owner ruling 2026-11-10): the exact bytes every
-// surface carries — the same text as Go's concise.go and prohibited.go.
+// The concise rule and the prohibited actions: the exact bytes every
+// surface carries.
 const conciseRuleText =
   '## Output discipline (concise, plain speech)\n\n' +
   '- Lead with the outcome: the first line of a reply states the result or the next action — no preamble, no process retelling, no sign-off.\n' +

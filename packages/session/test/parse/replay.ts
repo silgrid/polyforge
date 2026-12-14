@@ -1,7 +1,5 @@
-// replay.ts — Go: internal/polyforge/supervise/replay_test.go replaySignal (polyforge#286 dev.29 HX1).
-//
-// The D15 replay's mapping of a real pi session's storage records (the session JSONL, not the RPC stream) to the
-// standard signals. Go keeps it test-only, and so does this port (no test seam enters product code, cut-list E-8).
+// replay.ts — the mapping of a real pi session's storage records (the session JSONL, not the RPC stream) to the
+// translators' standard signals. Test-only, on both sides of the port (no test seam enters product code).
 
 import type { Sink } from '../../src/parse/index.ts';
 import { OutputText } from '../../src/supervise/index.ts';
