@@ -122,19 +122,19 @@ export class RemoteWorkstations {
     }
   }
 
-  private writeAtomic(path: string, bytes: Buffer, directory: string) {
-    return writePrivateAtomic(this.fs, path, bytes, directory);
+  private writeAtomic(path: string, bytes: Buffer) {
+    return writePrivateAtomic(this.fs, path, bytes);
   }
 
   private async writeList(rows: RemoteRecord[]) {
     const doc = { schema: 1, workstations: rows };
-    await this.writeAtomic(this.listPath, Buffer.from(`${JSON.stringify(doc, null, 2)}\n`), join(this.listPath, '..'));
+    await this.writeAtomic(this.listPath, Buffer.from(`${JSON.stringify(doc, null, 2)}\n`));
     this.rows = rows;
   }
 
   private async writeKey(id: WorkstationId, key: string) {
     await this.keysDirectory(true);
-    await this.writeAtomic(join(this.keysDir, id), Buffer.concat([Buffer.from([0]), Buffer.from(key, 'utf8')]), this.keysDir);
+    await this.writeAtomic(join(this.keysDir, id), Buffer.concat([Buffer.from([0]), Buffer.from(key, 'utf8')]));
   }
 
   /** The saved key of `id`; throws when it is missing or its file is not a private key file. */
@@ -195,6 +195,6 @@ export class RemoteWorkstations {
 
   /** Records the host now shown, for the next start. */
   saveLast(id: WorkstationId): Promise<void> {
-    return this.serial(() => this.writeAtomic(this.lastPath, Buffer.from(`${id}\n`), join(this.lastPath, '..')));
+    return this.serial(() => this.writeAtomic(this.lastPath, Buffer.from(`${id}\n`)));
   }
 }

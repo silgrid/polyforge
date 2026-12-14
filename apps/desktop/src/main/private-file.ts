@@ -48,7 +48,7 @@ export async function privateDirectory(fs: PrivateFs, path: string, create: bool
 }
 
 /** Writes `bytes` to `path` (0600) through a temporary file and a rename, then syncs the file's directory. */
-export async function writePrivateAtomic(fs: PrivateFs, path: string, bytes: Uint8Array, directory = dirname(path)): Promise<void> {
+export async function writePrivateAtomic(fs: PrivateFs, path: string, bytes: Uint8Array): Promise<void> {
   await writeAsync(path, bytes, 0o600, undefined, undefined, { ...fs, stat: fs.lstat, unlink: name => fs.rm(name, { force: true }) });
 }
 
