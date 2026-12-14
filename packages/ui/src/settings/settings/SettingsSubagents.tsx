@@ -7,7 +7,8 @@ import { InlineField, InlineSelect, InlineSwitch } from '../../kit/settings/inli
 import { SubagentTypesSection, TypeRefusal, readSubagentTypes } from './SettingsSubagentTypes.tsx';
 import type { SubagentTypes } from './SettingsSubagentTypes.tsx';
 import { installationState } from './SettingsModels.tsx';
-import type { SettingsChoice, SettingsViewProps } from '../../kit/settings/types.ts';
+import type { SettingsChoice } from '../../kit/settings/inline.tsx';
+import type { SettingsViewProps } from '../../kit/settings/types.ts';
 import { usePhone } from '../../kit/mobile-shell.ts';
 import { Empty, Help, LearnMore, ReadState, Section } from '../../kit/settings/ui.tsx';
 import { object } from '@polyforge/contract';

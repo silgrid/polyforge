@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 import type { ITheme } from '@xterm/xterm';
-import type { SettingsPreferences } from './settings/types.ts';
+import type { SettingsPreferences } from './shell-preferences.ts';
 import { themeScheme } from './ui/theme.ts';
 import type { Theme } from './ui/theme.ts';
 

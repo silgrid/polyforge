@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { memoryText } from '@polyforge/ui/kit/state';
 import { InlineField } from '@polyforge/ui/kit/components';
-import type { SettingsCapacityKey, SettingsViewProps } from '@polyforge/ui/kit/state';
+import type { SettingsCapacityKey, SettingsViewProps } from '@polyforge/ui/settings';
 import { Help, ReadState, Row, Section } from '@polyforge/ui/kit/components';
 
 const fields: Record<SettingsCapacityKey, { label: string; hint: string; integer: boolean }> = {

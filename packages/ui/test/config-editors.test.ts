@@ -4,15 +4,20 @@ import { test } from 'node:test';
 import { buildSync } from 'esbuild';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type * as Settings from '../src/settings/index.ts';
+import type * as Settings from '../src/settings/config-editors.tsx';
+import type * as Workspace from '../src/workspace/workspace-editor.tsx';
 
-const source = buildSync({
-  entryPoints: [new URL('../src/settings/index.ts', import.meta.url).pathname],
+const bundle = (entry: string) => buildSync({
+  entryPoints: [entry],
   bundle: true, jsx: 'automatic', external: ['react'], format: 'cjs', write: false,
 }).outputFiles[0].text;
-const exports = { exports: {} };
-new Function('module', 'require', source)(exports, createRequire(import.meta.url));
-const { HostEditor, HubEditor, WorkspaceEditor } = exports.exports as typeof Settings;
+const exportsOf = (source: string) => {
+  const module = { exports: {} };
+  new Function('module', 'require', source)(module, createRequire(import.meta.url));
+  return module.exports as Record<string, unknown>;
+};
+const { HostEditor, HubEditor } = exportsOf(bundle(new URL('../src/settings/config-editors.tsx', import.meta.url).pathname)) as typeof Settings;
+const { WorkspaceEditor } = exportsOf(bundle(new URL('../src/workspace/workspace-editor.tsx', import.meta.url).pathname)) as typeof Workspace;
 
 test('host fields present the actual values including ordered model candidates and durations', () => {
   const html = renderToStaticMarkup(createElement(HostEditor, {
