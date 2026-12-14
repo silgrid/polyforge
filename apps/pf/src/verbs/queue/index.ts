@@ -21,7 +21,7 @@ import { errnoText } from '../../transport/uds.ts';
 import { laneResolver, type LaneMissing, missingLanesText, readHostFacts, type FactsReader } from '../../shared/lanes.ts';
 import { text, workItems } from '../../shared/response.ts';
 import { memoryShowWith } from '../../shared/memory.ts';
-import { checkPlacementProject, projectRequired, unboundProjectRequired } from '../../shared/placement.ts';
+import { checkPlacementProject, projectRequired, unboundProjectRequired } from '@polyforge/workspace';
 import { mappedItems, pageCursor, queue, queueFilter, type QueueInput } from '@polyforge/workitem';
 import {
   memoryRedact, readMemory, recall, recallCheck, recallProjectRequired, redactRefusal, remember, rememberCheck,
@@ -46,7 +46,6 @@ export {
   decodeMemoryMeta, memoryJSONWithContent, type MemoryMetaView, memoryShowWith, memoryWriterLine, recallTypeFilter, renderMemoryShow,
 } from '../../shared/memory.ts';
 export { laneResolver, type LaneMissing, missingLanes, missingLanesText, projectLaneSets, readDaemonFacts, type DaemonFacts, type FactsReader } from '../../shared/lanes.ts';
-export { projectRequired } from '../../shared/placement.ts';
 
 const str = (fs: FlagSet, name: string): string => (fs.lookup(name)!.value as unknown as Ref<string>).value;
 const bool = (fs: FlagSet, name: string): boolean => (fs.lookup(name)!.value as unknown as Ref<boolean>).value;

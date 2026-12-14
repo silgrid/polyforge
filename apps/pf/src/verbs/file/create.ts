@@ -14,7 +14,7 @@ import type { OpContext, RawJSON } from '../../kernel/op.ts';
 import { finishRead } from '../../render/index.ts';
 import { rawMembers } from '../../shared/response.ts';
 import { readStdin, readValueOrStdin } from '../../shared/input.ts';
-import { checkPlacementProject, unboundProjectRequired } from '../../shared/placement.ts';
+import { checkPlacementProject, unboundProjectRequired } from '@polyforge/workspace';
 import { analysisEnqueue, cutoffMilestone, fileCreate, fileToReady } from '@polyforge/workitem';
 import { isButler } from '../../kernel/stepctx.ts';
 import { renderWIDetail } from './render.ts';
