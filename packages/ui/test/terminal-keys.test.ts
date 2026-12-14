@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { comboLabel, keyBytes, withFirstKey } from '../src/renderer/terminal-keys.ts';
+import { comboLabel, keyBytes, withFirstKey } from '../src/files/terminal-keys.ts';
 
 const none = { ctrl: false, alt: false };
 const ctrl = { ctrl: true, alt: false };

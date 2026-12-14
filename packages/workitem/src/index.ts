@@ -6,3 +6,6 @@ export * from './verbs/file/note.ts';
 export * from './verbs/file/ops.ts';
 export * from './verbs/file/release.ts';
 export * from './verbs/queue/ops.ts';
+
+// polyforge#572 T2B: the submit business moved in from apps/pf (P16).
+export * from './verbs/submit/ops.ts';

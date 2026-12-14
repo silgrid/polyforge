@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/WorkspaceShell.tsx, apps/desktop/src/renderer/workspace-shell.css, apps/desktop/src/renderer/terminal-keys.ts, packages/ui/src/kit/SidePanelTabs.tsx, packages/ui/src/kit/side-panel-tabs.css, packages/ui/src/kit/terminal-themes.ts, apps/desktop/src/renderer/settings-view.css
+// carries: packages/ui/src/files/WorkspaceShell.tsx, packages/ui/src/files/workspace-shell.css, packages/ui/src/files/terminal-keys.ts, packages/ui/src/kit/SidePanelTabs.tsx, packages/ui/src/kit/side-panel-tabs.css, packages/ui/src/kit/terminal-themes.ts, apps/desktop/src/renderer/settings-view.css
 // The Shell panel on a phone: geometry runs at each width, keyboard and stream state at 390; mounted by itself
 // (workspace-shell-fixture.tsx) while the phone apps still hide its entry: the key bar and its sticky Ctrl and Alt,
 // none of whose buttons takes the keyboard from the terminal; the long-press menu and its 「选择文字」 (the buffer as text

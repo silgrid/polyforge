@@ -1,7 +1,7 @@
 {
-  "commit": "8f88e34f9da09f9cd6895ead7403054218c6dd3d",
-  "describe": "v0.3.0-rc.4.dev.5-975-g8f88e34f9",
+  "commit": "73198ce0c3d57f0320c20ac7fc2a7b2437bc7464",
+  "describe": "v0.3.0-rc.4.dev.5-1035-g73198ce0c",
   "pf_under_test": "this tree's pf",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestRunDecisionCursor,TestW286WorkflowsShowShippedLanes",
-  "recorded_at": "2026-12-14T04:24:33.564Z"
+  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestW286WorkflowsShowShippedLanes",
+  "recorded_at": "2026-12-14T07:03:46.299Z"
 }
