@@ -7,7 +7,7 @@
 
 import { socket as routes, type LaneHeader as Lane, type LanePin } from '@polyforge/contract';
 import { type api } from '@polyforge/contract/host';
-import { lanePin } from '@polyforge/workitem';
+import { lanePin } from '@polyforge/execution';
 import { laneOf as laneOfSet, requiresAcceptance } from '@polyforge/workflow';
 import type { CliContext } from '../kernel/context.ts';
 import type { EngineTransport } from '../kernel/op.ts';

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { type api, type cli } from '@polyforge/contract/host';
 import type { LaneHeader } from '@polyforge/contract';
-import { AnalysisFace, Guard, candidatePicks, contentFactsOf, gitops, newTaskManager, productionSteps, pullRequests,
+import { AnalysisFace, Guard, candidatePicks, contentFactsOf, gitops, laneClaims, newTaskManager, productionSteps, pullRequests,
   runTools, type Run, type Snapshot, type ToolPrincipal } from '@polyforge/execution';
 import { pendingwrites } from '@polyforge/hub';
 import { drainRefusal, type HubEngine, type HostServices } from '@polyforge/hub/host';
@@ -13,7 +13,7 @@ import { asPfError, errorText, GoRawJSON, PfError } from '@polyforge/kernel';
 import { configFile, UnmappedError } from '@polyforge/settings';
 import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type TaskSlots } from '@polyforge/session/service';
 import { laneRegistry, workflow } from '@polyforge/workflow';
-import { SessionClaims, laneClaims } from '@polyforge/workitem';
+import { SessionClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, repoCloneDir, taskModels } from '@polyforge/workspace';
 import { projectDrivers } from './projects.ts';
 import { completeRun, wrapsUp } from './completion.ts';
