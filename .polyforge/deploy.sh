@@ -1,5 +1,5 @@
 #!/bin/sh
-# polyforge's deploy face (polyforge#123): the project-owned counterpart to
+# polyforge's deploy face: the project-owned counterpart to
 # .polyforge/release.sh.
 #
 # Contract (the one sentence that matters):
@@ -14,8 +14,7 @@
 #     version, never by cutting a new release of the same commit.
 #
 # Scope: the aihub SERVICE HOST, the one thing this script deploys:
-# everything below describes it. (The --component flag that chose it left
-# with the pi-web component in polyforge#286 dev.30.)
+# everything below describes it.
 # Reach: the release workflow's deploy step and a human operator; both need
 # --confirm <version>.
 # Hosts are out of scope: a host's own AIHub and pf ship inside its Bundle
@@ -38,7 +37,7 @@
 # expected_deltas row-delta declaration, all fetched from the target git tag,
 # probe-guarded run-once, ONE transaction per script), and the new container
 # starts. Images are never built by compose,
-# so a recreate can no longer silently revert the binary to an older image.
+# so a recreate never silently reverts the binary to an older image.
 # A version that declares expected_deltas also gets two READ-ONLY counts of
 # just those tables inside the window (before and after its upgrade SQL); the
 # SQL itself and those counts are the whole in-window work.
@@ -103,14 +102,13 @@
 # Safety rails:
 #   * Confirmation is a mandatory flag, never a prompt: --confirm <version> must
 #     equal the positional version (refused BEFORE any network work otherwise).
-#   * A backup is deleted only by name (owner ruling 2026-12-05, polyforge#286
-#     dev.30): the plan - --dry-run included - lists every backup dir step 5
-#     would prune, and a real deploy whose plan prunes anything is REFUSED
-#     before any change unless --confirm-prune names each of them;
-#     BACKUP_KEEP=all keeps every backup and needs no confirmation. For a
-#     target from v0.3.0-dev.30 on the plan also names the AIHub's own
-#     database snapshots (<data>/backups) its next database backup would remove
-#     (the deploy runs none and removes none).
+#   * A backup is deleted only by name: the plan - --dry-run included - lists
+#     every backup dir step 5 would prune, and a real deploy whose plan prunes
+#     anything is REFUSED before any change unless --confirm-prune names each
+#     of them; BACKUP_KEEP=all keeps every backup and needs no confirmation.
+#     For a target whose AIHub keeps its own database snapshots the plan
+#     also names those snapshots (<data>/backups) its next database backup
+#     would remove (the deploy runs none and removes none).
 #   * Server-side deploy lock (see "Deploy lock" below): two deploys can not
 #     mutate the server at once; held from step 2 through verification/rollback,
 #     and the lock session is checked before every long step and before the swap.
@@ -128,7 +126,7 @@
 #   * The SQL plan reads the LOCAL git tags: the target tag must exist locally
 #     (refused in step 0 otherwise - `git fetch --tags`).
 #   * Server version probes: an AIHub image answers `/aihub -version`
-#     (an image from polyforge#286 dev.29 on; a running v0.2.x AIHub, whose
+#     (an image from dev.29 on; a running v0.2.x AIHub, whose
 #     image answers `/pf aihub -version`, is upgraded with a v0.3.0-dev.31
 #     checkout's deploy.sh first). A probe has read a version only when the
 #     last word it printed has the release-tag shape (tagshape); anything
@@ -171,7 +169,7 @@
 #   11  deploy failed AND the rollback failed: production state is uncertain;
 #       loud manual instructions are printed.  deployed=UNKNOWN previous=<old> attempted=<version>
 #
-# Several deploy targets (polyforge#76): a step
+# Several deploy targets: a step
 # process carries PF_CELL_TARGETS, one "<profile>\t<server>\t<deploy
 # configuration file>" line per serving Cell of this machine. Every Cell
 # whose deploy configuration file exists is one deploy target; with fewer
@@ -198,7 +196,7 @@
 # release (release.sh --channel dev) carries its tag, so it passes like any
 # release once the tags are fetched.
 #
-# Server mode (polyforge#302): `--on-server --package <dir>` runs ON the
+# Server mode: `--on-server --package <dir>` runs ON the
 # AIHub's server, from a deploy package the distribution channel publishes
 # beside the AIHub image archive (aihub/<arch>: deploy.sh, sql/<version>/,
 # docker-compose.yml) - the Mac app's Settings 「升级…」 downloads both,
@@ -306,9 +304,9 @@
 # --preflight: a READ-ONLY check of
 # this machine and the deploy target, run BEFORE a release is published (the
 # release workflow's release step runs it first), so a missing prerequisite
-# fails a release lane before a version is claimed instead of after it (#283:
-# the release and its audit passed, then the deploy died on "ssh ... failed
-# (BatchMode)"). It takes no version and needs no --confirm; it reads the same
+# fails a release lane before a version is claimed instead of after it
+# (a release and its audit can pass, and only the deploy step then die on a
+# missing ssh prerequisite). It takes no version and needs no --confirm; it reads the same
 # environment / deploy.env, and reports EVERY problem it finds in one message:
 # the required variables, the local tools, gh's login, ssh BatchMode
 # to AIHUB_HOST, the server tools, docker compose and the running container.
@@ -406,8 +404,8 @@ if [ -z "$DRY" ] && [ -z "$CONFIRM_SET" ] && [ -z "$PREFLIGHT" ]; then
 fi
 
 # tc_mismatch ("" = the target matches): the deploy target a step
-# process must reach is its work item's Cell's server - PF_CELL_SERVER
-# (polyforge#75). The target compared is the MERGED AIHUB_HOST (the
+# process must reach is its work item's Cell's server - PF_CELL_SERVER.
+# The target compared is the MERGED AIHUB_HOST (the
 # environment wins over the file, above) with its user part dropped, any
 # ssh alias resolved LOCALLY - ssh -G reads the configuration, never the
 # network. The answer is the full refusal text naming both sides.
@@ -419,7 +417,7 @@ _tc_mismatch() {
 }
 # _tc_differs <AIHUB_HOST> <server URL>: succeeds when the host does NOT
 # name that server, leaving both compared sides in _tc_resolved and
-# _tc_cell (the one comparison polyforge#75's check and polyforge#76's
+# _tc_cell (the one comparison the single-target check and the
 # per-target check share; each words its own refusal).
 _tc_differs() {
   _tc_host="${1#*@}"
@@ -430,13 +428,13 @@ _tc_differs() {
 }
 
 # ------------------------------------------------------------- the targets
-# (polyforge#76) One release work item deploys every target of this
+# One release work item deploys every target of this
 # machine at once. The daemon states every serving Cell's facts as
 # PF_CELL_TARGETS lines - "<profile>\t<server>\t<deploy configuration
 # file>" - and every Cell whose deploy configuration file EXISTS is one
 # deploy target (a Cell with no deploy configuration, a client only, is
 # not). With fewer than two targets this whole block is a no-op and the
-# run below is exactly polyforge#75's single-target path, unchanged (a
+# run below is exactly the single-target path, unchanged (a
 # work item whose own Cell has no deploy configuration still refuses
 # there, before any work). A multi-target run never sources a
 # configuration into itself: each target is ONE CLEAN SUBPROCESS of this
@@ -456,12 +454,12 @@ EOF
   _mt_n="$(printf '%s' "$_mt_rows" | grep -c . || true)"
   if [ "$_mt_n" -ge 2 ]; then
     printf 'deploy: targets (%s): %s\n' "$_mt_n" "$(printf '%s' "$_mt_rows" | awk '{printf "%s ", $1}')"
-    # (polyforge#76, AC2) The multi-target checks run BEFORE any network
+    # The multi-target checks run BEFORE any network
     # work - a real deploy, --dry-run and --preflight alike - and every
     # refusal names both sides. _mt_host answers a target's MERGED
     # AIHUB_HOST (the environment wins over the file, the rule the run
     # below applies), read in a subshell so nothing leaks into this
-    # process; the comparison is polyforge#75's own (_tc_mismatch, ssh -G
+    # process; the comparison is _tc_mismatch's own (ssh -G
     # resolving an alias locally - never a network call).
     _mt_host() { _mt_var "$1" AIHUB_HOST; }
     # _mt_var <file> <NAME>: NAME's merged value for that target
@@ -485,7 +483,7 @@ MTROWS
       exit 1
     fi
     # every target's deploy configuration must point at ITS OWN Cell's
-    # server - the #60 shape (one Cell's file naming another Cell's host)
+    # server - one Cell's file naming another Cell's host
     # is refused here, before the first child runs
     while read -r _mt_p _mt_s _mt_e; do
       [ -n "$_mt_p" ] || continue
@@ -501,7 +499,7 @@ MTROWS
     done <<MTROWS
 $_mt_rows
 MTROWS
-    # (polyforge#76, AC4) every target backs up into its own BACKUP_ROOT
+    # every target backs up into its own BACKUP_ROOT
     # (the merged value, the run's default included): two targets sharing
     # one would mix - and prune - each other's backups
     _mt_roots=""
@@ -518,7 +516,7 @@ MTROWS
       echo "deploy: REFUSED - the targets${_mt_dup#*:} share one BACKUP_ROOT (${_mt_dup%%:*}); every target needs its own backup directory. Nothing was touched." >&2
       exit 1
     fi
-    # (polyforge#76, AC3) One target after another: the work item's own
+    # One target after another: the work item's own
     # Cell first, the rest by name. Each target is one clean subprocess
     # (stdin closed, its output passed through as it runs); the first
     # target that fails stops the walk - every later one is
@@ -723,7 +721,7 @@ if [ -n "$PREFLIGHT" ]; then
   if [ -n "${COMPOSE_FILE:-}" ] && [ -n "${DEPLOY_LOCK_FILE:-}" ] && [ "$DEPLOY_LOCK_FILE" != "$(dirname "$COMPOSE_FILE")/.deploy.lock" ]; then
     pf_problem "DEPLOY_LOCK_FILE must be $(dirname "$COMPOSE_FILE")/.deploy.lock (got $DEPLOY_LOCK_FILE): the Mac app's upgrade (deploy.sh --on-server) locks that file"
   fi
-  # the Cell's target gate (polyforge#75): before the ssh probe below
+  # the Cell's target gate: before the ssh probe below
   # reaches the network, and as one reported problem among the rest
   if [ -z "${PF_CELL_SERVER:-}" ]; then
     echo "target check: skipped (no Cell stated)"
@@ -793,7 +791,7 @@ if [ -n "$AIHUB_DOMAIN" ]; then
     *) echo "deploy: AIHUB_PLAIN_PORT must be open or local (got \"$AIHUB_PLAIN_PORT\"). Nothing was touched." >&2; exit 2 ;;
   esac
 fi
-# the Cell's target gate (polyforge#75): after the variables are known,
+# the Cell's target gate: after the variables are known,
 # before any network work below (step 0 included) - the same check the
 # preflight reports; a mismatch REFUSES with both sides named
 target_check
@@ -2226,7 +2224,7 @@ c = json.load(sys.stdin)[0]
 print(((c.get("Config") or {}).get("Labels") or {}).get("com.docker.compose.project.config_files", ""))' 2>/dev/null || true)"
   [ "$cf_label" = "$COMPOSE_FILE" ] || die "COMPOSE_FILE is $COMPOSE_FILE, but the container $AIHUB_CONTAINER was started from ${cf_label:-<no compose label>} (its com.docker.compose.project.config_files): both deploy modes lock the .deploy.lock beside the container's compose file - point COMPOSE_FILE and DEPLOY_LOCK_FILE there (nothing was changed)"
 fi
-# (polyforge#76, AC4) a running version with a pre-release suffix this
+# a running version with a pre-release suffix this
 # repo has no tag for is a foreign version line (another fork's build):
 # its schema and its rollback path are unknown here - never deployed over
 # automatically, single target or one of several. A dev release from
@@ -2253,7 +2251,7 @@ fi
 esac
 cmp="$(vcmp "$TAG" "$OLDVER")"
 if [ "$TAG" = "$OLDVER" ] || [ "$cmp" = "0" ]; then
-  # (polyforge#76) a target of a multi-target run that already runs the
+  # a target of a multi-target run that already runs the
   # version is skipped, not failed: nothing was changed, the run goes on
   if [ -n "${PF_DEPLOY_ONE:-}" ] && [ -z "$FORCE" ]; then
     note "$OLDVER is already running on $AIHUB_HOST - this target is skipped (nothing was changed)"
@@ -2267,7 +2265,7 @@ elif [ "$cmp" = "-1" ]; then
   # deploy.sh runs rollback SQL only inside an auto-rollback; a downgrade
   # to a binary that does not carry a schema the running one may have
   # applied would start it on a store it cannot read. The two trees decide
-  # (polyforge#301): every deploy/sql dir of the running version's tree must
+  # every deploy/sql dir of the running version's tree must
   # be in the target's too - then the older binary embeds that schema.
   git -C "$SCRIPT_DIR" rev-parse -q --verify "refs/tags/$OLDVER^{commit}" >/dev/null \
     || die "tag $OLDVER (the running version) not in the local repo - git fetch --tags (needed to check the downgrade for schema changes)"
@@ -2288,7 +2286,7 @@ fi
 [ -n "$PKG" ] || git -C "$SCRIPT_DIR" rev-parse -q --verify "refs/tags/$TAG^{commit}" >/dev/null \
   || die "tag $TAG not in the local repo - git fetch --tags"
 
-# The schema the target carries (polyforge#301): every deploy/sql dir of the
+# The schema the target carries: every deploy/sql dir of the
 # target's own tree that sorts after the running version is a candidate,
 # read from the target's tree and judged by its probe like every other
 # (applied -> skipped, not applied -> run in the window and rolled back with
@@ -2317,7 +2315,7 @@ for v in $SQL_TREE; do
 done
 
 # A shipped deploy/sql dir is frozen from the first tag whose tree carries
-# it - a dev or rc tag included (polyforge#301 review): its probe is
+# it - a dev or rc tag included: its probe is
 # structural, so a store that took the old upgrade.sql would read an edited
 # one as applied and the new binary would run without the change. Every dir
 # the running version's tree and the target's tree share, and every
@@ -2358,7 +2356,7 @@ for v in $SQL_TREE; do
   }
 done
 
-# The upgrade-SQL plan (polyforge#154): which versions in (OLDVER, TAG] ship
+# The upgrade-SQL plan: which versions in (OLDVER, TAG] ship
 # a deploy/sql dir, and - outside dry-run - which of them the structural
 # probe reports as not yet applied (those run inside the switch window).
 # Read-only on the db; nothing of the service is touched.
@@ -2452,8 +2450,8 @@ BACKUP_NAME="aihub-backup-$OLDVER-$TS"
 # the timestamp suffix, and this run's backup is never pruned.
 # KEEP_BACKUPS comes from BACKUP_KEEP (environment or deploy configuration
 # file): a whole number >= 1 (default 3), or all - nothing is ever pruned.
-# A prune deletes for good, so it needs a person (owner ruling 2026-12-05,
-# polyforge#286 dev.30): the plan (dry-run included) lists every directory
+# A prune deletes for good, so it needs a person: the plan (dry-run
+# included) lists every directory
 # it would delete, and a real deploy whose plan deletes anything REFUSES
 # before any change unless --confirm-prune names every one of them (comma
 # separated; one list may cover several targets). Step 5 then deletes only
@@ -2718,7 +2716,7 @@ s.close()
 '
 rsync_pass() {
   check_lock
-  # also excluded: bootstrap-admin.key (a one-time handoff file; the key
+  # also excluded: bootstrap-admin.key (a one-time bootstrap file; the key
   # lives in the DB as a hash) and .verified (a restored data dir must not
   # hand a fresh backup a marker it never earned)
   rssh rsync -a --exclude=/aihub.db --exclude=/aihub.db-wal --exclude=/aihub.db-shm --exclude=/service.lock \
