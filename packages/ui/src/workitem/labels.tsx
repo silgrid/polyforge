@@ -1,11 +1,11 @@
-// The work-item display vocabulary the pages share: a step's and a status' one label, the status badge every page
-// shows the same, a candidate's model line, a relative time — and the dispatch settings' types. The step view itself
-// is the run ledger's (LiveRun); the per-step editor went with it (polyforge#572 ui#21).
-import { terminalWorkItemStatuses, workItemStatuses } from '../../../../packages/contract/src/index.ts';
+// The work-item display vocabulary the pages and the panels share: a step's and a status' one label, the status badge
+// every page shows the same, a candidate's model line, a relative time. The run panels (ui/execution) receive these as
+// props (WorkLabels) from the desktop's composition: the packages cannot import each other.
 import { candidateName, candidateText } from '@polyforge/ui/kit/state';
+import { relativeTime as formattedRelativeTime } from '../kit/session-time.ts';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
-import type { JobCandidate, JobDispatchChange, JobDispatchResult, JobDispatchView } from '../../../../packages/contract/src/index.ts';
-import './work-step-preview.css';
+import { terminalWorkItemStatuses, workItemStatuses } from '@polyforge/contract';
+import './labels.css';
 
 // Lane step ids are project-neutral; an id without a label shows as is.
 const stepLabels = new Map([
@@ -29,43 +29,13 @@ export const statusLabel = (status: string) => statuses.get(status) ?? (status |
 /** A work item that has ended: it runs no more. */
 export const endedStatus = (status: string) => terminalWorkItemStatuses.includes(status) || ['completed', 'cancelled'].includes(status);
 
-const relative = new Intl.RelativeTimeFormat('zh-CN', { numeric: 'auto' });
-const day = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' });
-
 /** `claude:claude-opus-5-5:high` → `claude-opus-5-5 · Claude Code · 思考 高`; with the host's catalogs, the model's name too. */
 export const candidateLabel = (value: string, catalogs?: SettingsHarnessCatalogs) => candidateText(candidateName(value, catalogs));
 
-export function relativeTime(at: string, now = Date.now()): string {
-  const seconds = (Date.parse(at) - now) / 1000;
-  const size = Math.abs(seconds);
-  if (size < 45) return '刚刚';
-  if (size < 3600) return relative.format(Math.round(seconds / 60), 'minute');
-  if (size < 86_400) return relative.format(Math.round(seconds / 3600), 'hour');
-  if (size < 30 * 86_400) return relative.format(Math.round(seconds / 86_400), 'day');
-  return day.format(new Date(at));
-}
+/** A work row's relative time: the one formatter's page style (kit/session-time), an ISO moment in, the row's words out. */
+export const relativeTime = (at: string, now = Date.now()) => formattedRelativeTime(Date.parse(at), now, 'page');
 
 /** A work item's, a step's or a task's status as its badge: one look and one set of colours on every page (dev.30 CU3). */
 export function WorkStatus({ value }: { value: string }) {
   return <span className="work-status" data-status={value}>{statusLabel(value)}</span>;
 }
-
-export type DispatchClient = {
-  /** Identity of the work item the client reads and writes. */
-  key: string;
-  view(signal: AbortSignal): Promise<JobDispatchView>;
-  save(step: string, change: JobDispatchChange): Promise<JobDispatchResult>;
-};
-
-/** One catalog model as the model part of a pf candidate, with the efforts the catalog reports for it. */
-type DispatchModel = { model: string; label: string; efforts: readonly string[] };
-export type DispatchModels = {
-  /** The catalog per harness, once read. */
-  models?: Partial<Record<JobCandidate['harness'], readonly DispatchModel[]>>;
-  /** The host's catalogs as read, which name a candidate's model (candidateLabel). */
-  catalogs?: SettingsHarnessCatalogs;
-  loading: boolean;
-  error?: string;
-  /** The first editor that can change models asks for the catalog. */
-  request: () => void;
-};

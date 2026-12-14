@@ -1,14 +1,14 @@
-import { terminalWorkItemStatuses, unfinishedWorkItemStatuses, workItemStatuses } from '../../../../packages/contract/src/index.ts';
+import { terminalWorkItemStatuses, unfinishedWorkItemStatuses, workItemStatuses } from '@polyforge/contract';
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { FeedbackContext } from '@polyforge/ui/kit/browser';
-import { errorText } from '../../../../packages/contract/src/index.ts';
-import { Note, WorkBody, WorkComments, WorkRunNotes } from '@polyforge/ui/workitem';
+import { errorText } from '@polyforge/contract';
+import { Note, WorkBody, WorkComments, WorkRunNotes } from './WorkDetails.tsx';
 import {
   runningTask, taskElapsed, validWorkItem, workListing, workRow,
-} from '../../../../packages/contract/src/index.ts';
-import type { WorkListing, WorkRow } from '../../../../packages/contract/src/index.ts';
+} from '@polyforge/contract';
+import type { WorkListing, WorkRow } from '@polyforge/contract';
 import { dateMinute, formatDuration } from '@polyforge/ui/kit/browser';
 import { CheckboxSelect, ChoiceSelect, ListSearch } from '@polyforge/ui/kit/components';
 import { ListEnd, usePagedRead } from '@polyforge/ui/kit/components';
@@ -20,16 +20,11 @@ import { usePhone } from '@polyforge/ui/kit/browser';
 import { WorkRefs } from '@polyforge/ui/kit/components';
 import type { DataScope, Scope, ScopeOption } from '@polyforge/ui/kit/components';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
-import type { Workspace } from '../../../../packages/contract/src/index.ts';
-import { candidateLabel, endedStatus, relativeTime, statusLabel, stepLabel, WorkStatus } from './WorkStepPreview.tsx';
+import type { LaneEntry, Workspace } from '@polyforge/contract';
+import { candidateLabel, endedStatus, relativeTime, statusLabel, stepLabel, WorkStatus } from './labels.tsx';
 import { connectionLost, HostError, hostJson, writeRefused } from '@polyforge/ui/kit/browser';
 import { useAfterOutage } from '@polyforge/ui/kit/browser';
 import { continueMarkdownLists } from '@polyforge/ui/kit/browser';
-import { availableLanes } from './lanes.ts';
-import { ReadyButton } from './PrepReady.tsx';
-import { PrepDecision } from './WorkItemParts.tsx';
-import type { LaneEntry } from '@polyforge/contract';
-import '@polyforge/ui/kit/components';
 import './work-items-view.css';
 
 type ConnectionAction = { label: string; run: () => void };
@@ -57,6 +52,13 @@ type Props = {
    * because the page's package cannot import the run view's. Undefined keeps 执行步骤 a plain note.
    */
   runView?: (item: WorkRow, workspace: string | undefined) => ReactNode;
+  /**
+   * A needs_owner item's decision (待人回答 or 确认发版, ui/execution's components), one render callback for the same
+   * reason; the callback picks by the item's own fields. Undefined shows no decision.
+   */
+  decide?: (item: WorkRow, workspace: string | undefined, onDecided: () => void) => ReactNode;
+  /** The lanes offered by 建工单's 工作流 field, injected: this host's own list (availableLanes). */
+  lanes?: (workspace: string, project: string, signal: AbortSignal) => Promise<LaneEntry[]>;
 };
 type Section = 'work-items' | 'tasks';
 export type WorkItemFocus = { wi: string } | { task: string; profile: string };
@@ -224,9 +226,9 @@ function rowMeta(row: WorkRow, task: boolean) {
   return [row.project, row.currentStep && stepLabel(row.currentStep), row.updatedAt && relativeTime(row.updatedAt)];
 }
 
-function ItemDetail({ section, row, workspace, onList, onOpenRunning, catalogs, runView }: {
+function ItemDetail({ section, row, workspace, onList, onOpenRunning, catalogs, runView, decide }: {
   section: Section; row: WorkRow; workspace?: string; onList: () => void; onOpenRunning?: Props['onOpenRunning'];
-  catalogs?: SettingsHarnessCatalogs; runView?: Props['runView'];
+  catalogs?: SettingsHarnessCatalogs; runView?: Props['runView']; decide?: Props['decide'];
 }) {
   // A phone's detail replaces the page's head: 「← #10 标题」 is its one title row (polyforge#318 W-B2).
   // Off a phone the detail beside the list has 关闭详情, one in the list's place (a narrow page) 返回列表; the stylesheet
@@ -268,11 +270,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, catalogs, 
         </dd></>}
       </dl>
       {report && <p className="work-callout work-prose">{report}</p>}
-      {!task && item.status === 'needs_owner' && item.version && watchable && read?.value &&
-        <ReleaseDecision wi={item.id} profile={profile} workspace={workspace} version={item.version} onDecided={retry} />}
-      {!task && item.status === 'needs_owner' && !item.version && (item.bundle || item.suggestLane) && watchable && read?.value &&
-        <PrepDecision wi={item.id} profile={profile} project={item.project} workspace={workspace} aiStarted={item.approval === true} onDecided={retry}
-          suggested={item.bundle ? undefined : item.suggestedLane ?? ''} asks={item.prepAsks} />}
+      {!task && item.status === 'needs_owner' && watchable && read?.value && decide?.(item, workspace, retry)}
       {!task && item.blockerParked && <p className="work-callout work-blocker-parked">
         <strong>前置被搁置</strong>前置工单 {item.blockerParked.join('、')} 停下来在等人处理；它恢复并完成之前，这张工单不会开始执行。</p>}
       {!read ? <Note kind="loading">正在读取{task ? '任务' : '工单'}详情…</Note> : read.error
@@ -300,22 +298,6 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, catalogs, 
   </>;
 }
 
-/**
- * A version ticket the release gate handed over (needs_owner): its confirmation is a maintainer's release
- * confirmation — the host judges the gate again, then binds the release lane and makes the ticket ready in one write.
- */
-function ReleaseDecision({ wi, profile, workspace, version, onDecided }: {
-  wi: string; profile: string; workspace?: string; version: string; onDecided: () => void;
-}) {
-  const target = { wi, profile, ...(workspace ? { workspace } : {}) };
-  return <div className="work-callout work-prep-decision" role="group" aria-label="确认发版">
-    <strong>版本 {version} 在等维护者确认发版</strong>
-    <p>发版门禁的第 1–5 项已经通过，结论写在正文的「发版门禁」一节。确认时主机会再查一遍，通过后绑定发版工作流、转为就绪，随后开始发版。只有项目维护者或管理员能确认。</p>
-    <div className="work-prep-actions">
-      <ReadyButton target={target} label="确认发版" sendingLabel="正在确认…" done={`已确认发版：版本 ${version} 转为就绪`} onReady={onDecided} />
-    </div>
-  </div>;
-}
 
 /**
  * The design's 建工单: the Cell·项目 of the workspace, title and goal, both required. The title is pf's one-line --goal
@@ -331,8 +313,8 @@ function ReleaseDecision({ wi, profile, workspace, version, onDecided }: {
 /** The 工作流 choice 「由分析建议」: no lane name starts with '@' (bundleName). */
 const suggestOption = '@suggest';
 
-function CreateWorkItem({ workspace, pairs, initial, onClose, onCreated, onUnknown, onFileInSession }: {
-  workspace: string; pairs: readonly ScopeOption[]; initial: string;
+function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, onClose, onCreated, onUnknown, onFileInSession }: {
+  workspace: string; pairs: readonly ScopeOption[]; initial: string; lanes?: Props['lanes'];
   onClose: (unknown: boolean) => void; onCreated: (item: WorkRow, closed: boolean) => void; onUnknown: () => void;
   onFileInSession?: Props['onFileInSession'];
 }) {
@@ -348,7 +330,7 @@ function CreateWorkItem({ workspace, pairs, initial, onClose, onCreated, onUnkno
   useEffect(() => {
     const controller = new AbortController();
     setLanes({});
-    availableLanes(workspace, pair?.project ?? '', controller.signal).then(value => { if (!controller.signal.aborted) setLanes({ value }); },
+    readLanes?.(workspace, pair?.project ?? '', controller.signal).then(value => { if (!controller.signal.aborted) setLanes({ value }); },
       error => { if (!controller.signal.aborted) setLanes({ error: errorText(error) }); });
     return () => controller.abort();
   }, [workspace, pairKey, lanesRead]);
@@ -472,7 +454,7 @@ function notFoundText(wi: string, range: Scope) {
     : `${where}中没有工单 ${wi}。`;
 }
 
-function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, onType, catalogs, runView, focus, onFocused, actions, onFileInSession }: {
+function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, onType, catalogs, runView, decide, lanes, focus, onFocused, actions, onFileInSession }: {
   section: Section; onOpenRunning?: Props['onOpenRunning']; range: Scope; onFileInSession?: Props['onFileInSession'];
   /** The title row's end, where 建工单 goes (the page's 「工单｜任务」 row is its title, UI-COPY R2). */
   actions: HTMLElement | null;
@@ -484,6 +466,10 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   catalogs?: SettingsHarnessCatalogs;
   /** The step view of a work item this host runs (ui#21): see Props. */
   runView?: Props['runView'];
+  /** A needs_owner item's decision (待人回答 or 确认发版): see Props. */
+  decide?: Props['decide'];
+  /** The lanes offered by 建工单's 工作流 field: see Props. */
+  lanes?: Props['lanes'];
   focus?: WorkItemFocus; onFocused: () => void;
 }) {
   const phone = usePhone();
@@ -601,7 +587,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       : <Button kind="primary" className="work-create-open"
         icon={<Icon name="plus" />} onClick={() => { setNotice(undefined); setCreating(range.option?.key ?? pairs[0].key); }}>建工单</Button>, actions)}
     {/* A phone files by the form only (it keeps the main things). */}
-    {creating && workspace && <CreateWorkItem workspace={workspace} pairs={pairs} initial={creating} onFileInSession={phone ? undefined : onFileInSession}
+    {creating && workspace && <CreateWorkItem workspace={workspace} pairs={pairs} initial={creating} lanes={lanes} onFileInSession={phone ? undefined : onFileInSession}
       onClose={unknown => {
       setCreating(undefined);
       if (unknown) unknownCreate();
@@ -667,7 +653,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       </div>
       <section className="work-detail" ref={detailRef} aria-label={`${label}详情`}>
         {selection ? <WorkRefs.Provider value={refs}><ItemDetail key={selection.id} row={selection} section={section} workspace={workspace}
-          onOpenRunning={onOpenRunning} catalogs={catalogs} runView={runView}
+          onOpenRunning={onOpenRunning} catalogs={catalogs} runView={runView} decide={decide}
           onList={() => { returnFocus.current = selection.id; setSelected(undefined); }} /></WorkRefs.Provider>
           : <div className="work-card work-detail-empty"><Note>{task ? '从左侧选择一项任务。' : '从左侧选择一张工单。'}</Note></div>}
       </section>
@@ -676,7 +662,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
 }
 
 export function WorkItemsView({ onOpenRunning, blocked, connectionAction, onAddWorkspace, focusRequest, onFocusDone, scope,
-  workspaceRevision, onFileInSession, catalogs, runView }: Props) {
+  workspaceRevision, onFileInSession, catalogs, runView, decide, lanes }: Props) {
   const [section, setSection] = useState<Section>('work-items');
   const range = useScope(scope, 'filter', !blocked, workspaceRevision);
   const { status } = range;
@@ -710,7 +696,7 @@ export function WorkItemsView({ onOpenRunning, blocked, connectionAction, onAddW
         {blocked}
       </EmptyState> : status.kind !== 'ready' ? <ScopeState scope={range} configure={connectionAction} addWorkspace={onAddWorkspace} />
         : <WorkSection key={section} section={section} onOpenRunning={onOpenRunning} range={range}
-          filter={filter} onFilter={setFilter} type={type} onType={setType} catalogs={catalogs} runView={runView}
+          filter={filter} onFilter={setFilter} type={type} onType={setType} catalogs={catalogs} runView={runView} decide={decide} lanes={lanes}
           focus={focusRequest} onFocused={() => onFocusDone?.()} actions={actions} onFileInSession={onFileInSession} />}
     </div>
   </main>;

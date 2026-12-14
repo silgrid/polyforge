@@ -3,7 +3,7 @@
 // my numbers and 我的执行.
 import type { ReactNode } from 'react';
 import type { AttentionRow, DashboardOverview, DashboardStatus, Row } from '../../../../../packages/contract/src/index.ts';
-import { statusLabel, stepLabel } from '../WorkStepPreview.tsx';
+import { statusLabel, stepLabel } from '@polyforge/ui';
 import { countText, later, laterLine, machineLabel, reasonLabels, sinceText, spanText, stepText } from '@polyforge/ui/kit/state';
 import type { ActiveTag, Later } from '@polyforge/ui/kit/state';
 import { ItemName, SettingsJump, Tag } from './parts.tsx';

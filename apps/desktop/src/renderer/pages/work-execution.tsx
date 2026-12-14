@@ -1,19 +1,25 @@
-// The desktop composition layer's wiring of the work page's step view (polyforge#572 ui#21): the run ledger (LiveRun)
-// and the per-step dispatch table (StepSettings), read and written through this host's clients. The packages cannot
-// import each other (arch.tsv: ui-workitem and ui-execution allow no edge), so the page receives this as a render
-// callback and the panel as its step-settings callback.
-import { useMemo } from 'react';
-import type { Transport } from '@polyforge/contract';
+// The desktop composition layer's wiring of the run views (polyforge#572 ui#21): the work page's step view and the
+// 运行态 flyout's per-step table read and write through this host's clients. The packages cannot import each other
+// (arch.tsv: ui-workitem, ui-execution and ui-workspace allow no edge between them), so the pages receive render
+// callbacks and the vocabulary as props.
+import { useMemo, useCallback, useState } from 'react';
+import type { JobRow, Transport } from '@polyforge/contract';
 import { HostError } from '@polyforge/ui/kit/browser';
-import { LiveRun } from '@polyforge/ui/execution';
-import { runClient } from '../run-client.ts';
-import { StepSettings } from '../StepSettings.tsx';
-import { dispatchClient } from '../WorkItemParts.tsx';
-import type { DispatchModels } from '../WorkStepPreview.tsx';
+import { LiveRun, runClient } from '@polyforge/ui/execution';
+import { StepSettings } from '@polyforge/ui/workspace';
+import type { StepModels } from '@polyforge/ui/workspace';
+import { dispatchClient, stepLabel } from '@polyforge/ui';
+import { SessionModelControls } from '@polyforge/ui/session/pane';
 import { useWorkstationSettings } from '@polyforge/ui/settings/read';
 import { harnessEfforts, isCandidateParts } from '@polyforge/contract';
 import { connectionName } from '@polyforge/ui/kit/state';
-import { useCallback, useState } from 'react';
+import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
+
+/** The connected models a dispatch editor offers (StepSettings' models), plus the host's read catalogs. */
+export type DispatchModels = StepModels & {
+  /** The host's catalogs as read, which name a candidate's model. */
+  catalogs?: SettingsHarnessCatalogs;
+};
 
 /**
  * The models connected on this page's workstation — the Pi and Claude catalogs its Settings show — read when a dispatch
@@ -33,7 +39,7 @@ export function useDispatchModels(scope: string | undefined): DispatchModels | u
   const request = useCallback(() => setWanted(true), []);
   const loading = !wanted || settings.settingsLoading;
   const error = settings.settingsError;
-  return useMemo(() => scope ? { models, catalogs, loading, error, request } : undefined, [scope, models, catalogs, loading, error, request]);
+  return useMemo(() => scope ? { models, loading, error, request } : undefined, [scope, models, loading, error, request]);
 }
 
 /**
@@ -43,7 +49,7 @@ export function useDispatchModels(scope: string | undefined): DispatchModels | u
  */
 export function WorkExecution({ transport, connectionKey, item, models, phone }: {
   transport: Transport; connectionKey: string;
-  /** The work item whose steps the view reads: its id, Cell, workspace and current step. */
+  /** The work item whose steps the view reads: its id, Cell, project, workspace and current step. */
   item: { id: string; profile: string; project: string; workspace?: string; currentStep?: string };
   models?: DispatchModels;
   phone: boolean;
@@ -58,6 +64,15 @@ export function WorkExecution({ transport, connectionKey, item, models, phone }:
   return <>
     <LiveRun hub={item.profile} wi={item.id} read={read} readHistory={runs.readHistory}
       absent="本机没有此工单的运行记录，没有可读的执行步骤。" />
-    <StepSettings client={client} models={models} current={item.currentStep} overrides={{}} readOnly={phone} refresh={0} />
+    <StepSettings client={client} models={models} current={item.currentStep} readOnly={phone} refresh={0}
+      controls={SessionModelControls} stepLabel={stepLabel} />
   </>;
+}
+
+/** The 运行态 flyout's per-step table of a job's detail: the composition injects it (RunPane's `stepSettings`). */
+export function stepSettingsView(models: DispatchModels | undefined) {
+  return (row: JobRow, phone: boolean) => <StepSettings
+    client={dispatchClient(row.wi, row.profile, undefined)}
+    models={models} current={row.currentStep} readOnly={phone} refresh={0}
+    controls={SessionModelControls} stepLabel={stepLabel} />;
 }

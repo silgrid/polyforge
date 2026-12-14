@@ -1,17 +1,18 @@
-import type { Workspace } from '../../../../packages/contract/src/index.ts';
+import type { WorkRow, Workspace } from '../../../../packages/contract/src/index.ts';
 import { harnessLabel } from '../../../../packages/contract/src/index.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import type { BrowserTransport } from './browser-transport.ts';
 import { WorkstationMenu } from './WorkstationMenu.tsx';
 import './lazy-styles.ts?of=./settings/WorkstationDialog.tsx';
 import './lazy-styles.ts?of=@polyforge/ui/files';
-import { RunPane } from './RunPane.tsx';
-import { candidateLabel, stepLabel, WorkStatus } from './WorkStepPreview.tsx';
-import { useDispatchModels, WorkExecution } from './pages/work-execution.tsx';
+import { PrepDecision, ReleaseDecision, RunPane } from '@polyforge/ui/execution';
+import { availableLanes } from './lanes.ts';
+import { candidateLabel, stepLabel, WorkStatus } from '@polyforge/ui';
+import { useDispatchModels, stepSettingsView, WorkExecution } from './pages/work-execution.tsx';
 import { HostMemoryNotice } from './HostMemoryNotice.tsx';
 import './lazy-styles.ts?of=./dashboard/DashboardView.tsx';
 import './lazy-styles.ts?of=@polyforge/ui/memory';
-import './lazy-styles.ts?of=./WorkItemsView.tsx';
+import './lazy-styles.ts?of=@polyforge/ui/workitem';
 import './lazy-styles.ts?of=./pages/WorkflowPage.tsx';
 import './lazy-styles.ts?of=./debug/DebugPanel.tsx';
 import { emptyComposer, SessionPanel, SessionView, toggleReference } from '@polyforge/ui/session/pane';
@@ -43,9 +44,20 @@ import { Icon } from './pages/ShellIcon.tsx';
 const pageState = (what: string) => (_props: unknown, failed: boolean) => <LoadState className="lazy-load-state" what={what} failed={failed} />;
 /** The work-item display vocabulary the panels receive (WorkLabels): ui/execution cannot import ui/workitem's. */
 const workLabels = { stepLabel, workStatus: WorkStatus, candidateLabel };
+/**
+ * A needs_owner item's decision, the work page's own conditions met: the release confirmation of a version ticket,
+ * else the preparation decision of a ticket a lane (or a suggestion) waits on. ui/execution's parts, injected into the
+ * work page (ui/workitem) by this composition.
+ */
+const workDecision = (item: WorkRow, workspace: string | undefined, onDecided: () => void) => item.version
+  ? <ReleaseDecision wi={item.id} profile={item.profile} workspace={workspace} version={item.version} onDecided={onDecided} />
+  : item.bundle || item.suggestLane
+    ? <PrepDecision project={item.project} wi={item.id} profile={item.profile} workspace={workspace} aiStarted={item.approval === true}
+      onDecided={onDecided} suggested={item.bundle ? undefined : item.suggestedLane ?? ''} asks={item.prepAsks} lanes={availableLanes} />
+    : undefined;
 const MemoryView = lazyView(() => import('@polyforge/ui/memory').then(module => module.MemoryView),
   (_props, failed) => <div className="shell-center-page"><LoadState className="lazy-load-state" what="记忆" failed={failed} /></div>);
-const WorkItemsView = lazyView(() => import('./WorkItemsView.tsx').then(module => module.WorkItemsView), pageState('工单'));
+const WorkItemsView = lazyView(() => import('@polyforge/ui/workitem').then(module => module.WorkItemsView), pageState('工单'));
 const WorkflowPage = lazyView(() => import('./pages/WorkflowPage.tsx').then(module => module.WorkflowPage), pageState('工作流'));
 const DashboardView = lazyView(() => import('./dashboard/DashboardView.tsx').then(module => module.DashboardView), pageState('AIHub 大盘'));
 const FileExplorer = lazyView(() => import('@polyforge/ui/files').then(module => module.FileExplorer),
@@ -76,6 +88,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const state = useDesktop({ transport });
   // The 工单 page reads its own workstation, so its step settings offer that workstation's connected models.
   const workModels = useDispatchModels(state.dataBlocked ? undefined : 'page');
+  // The 运行态 panel offers the shell's own workstation's models (its settings scope).
+  const panelModels = useDispatchModels(state.settingsScope);
   const { origin, hosts, appHosts, restoring, password, setPassword, layout, dispatchPanes, composers, teamUnread,
     creating, dialog, setDialog, nativeRemote, nativeSsh, nativeAvailable, workspaceRevision, erasure,
     erasingSession, erasing, removeWorktrees, setRemoveWorktrees, addPath, addedFromSettings, dialogPane, settings,
@@ -198,6 +212,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
             onFocusDone={() => setWorkItemFocus(undefined)} onFileInSession={canCreate ? (cwd, draft) => newSession(layout.selected, cwd, draft) : undefined}
             catalogs={workModels?.catalogs} runView={(item, workspace) => connection && <WorkExecution transport={transport} connectionKey={connection.key}
               item={{ id: item.id, profile: item.profile, project: item.project, currentStep: item.currentStep, workspace }} models={workModels} phone={phone} />}
+            decide={workDecision} lanes={availableLanes}
             onOpenRunning={wi => {
             setRunningJobFocus({ wi });
             setCenterPage('conversation');
@@ -222,7 +237,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           connectionKey={connection?.key} open={panelOpen && panel === 'jobs'} focusRequest={runningJobFocus}
           onFocusDone={() => setRunningJobFocus(undefined)} onClose={closePanel} butlers={butlers}
           workspaceRevision={workspaceRevision}
-          modelScope={settingsScope} labels={workLabels} onOpenAIHubSettings={() => openSettings('cells')}
+          catalogs={panelModels?.catalogs} stepSettings={stepSettingsView(panelModels)} labels={workLabels} onOpenAIHubSettings={() => openSettings('cells')}
           onOpenWorkItem={openWorkItem} onOpenTask={openTask} closeIcon={<Icon name="close" />} workspaces={runWorkspaces}
           renderButler={(butler, row) => connection && <SessionPanel transport={transport} connection={connection} sessionId={butler.id}
             label={`${row.project} 的管家会话`} showLocation={false} session={butler}

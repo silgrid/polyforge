@@ -1,18 +1,46 @@
 import { useEffect, useMemo, useState } from 'react';
-import { harnessEfforts } from '../../../../packages/contract/src/index.ts';
-import type { CatalogModel, HarnessPicks } from '../../../../packages/contract/src/index.ts';
-import { errorText } from '../../../../packages/contract/src/index.ts';
-import type { JobCandidate, JobDispatchStep, JobDispatchView } from '../../../../packages/contract/src/index.ts';
-import { parseCandidate } from '../../../../packages/contract/src/index.ts';
-import { dateMinute } from '@polyforge/ui/kit/browser';
+import type { ReactNode } from 'react';
+import { harnessEfforts } from '@polyforge/contract';
+import type { CatalogModel, HarnessOptions, HarnessPicks } from '@polyforge/contract';
+import { errorText } from '@polyforge/contract';
+import type { JobCandidate, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView } from '@polyforge/contract';
+import { parseCandidate } from '@polyforge/contract';
 import { writeRefused } from '@polyforge/ui/kit/browser';
-import { SessionModelControls } from '@polyforge/ui/session/pane';
-import type { ModelPickerSource } from '@polyforge/ui/session/pane';
-import type { DispatchClient, DispatchModels } from './WorkStepPreview.tsx';
-import { stepLabel } from './WorkStepPreview.tsx';
-import type { RunOverride } from '@polyforge/ui/execution';
+import './step-settings.css';
 
 const harnessOptions = [{ id: 'pi', label: 'Pi' }, { id: 'claude', label: 'Claude Code' }] as const;
+
+/** A work item's dispatch settings, read and written through the workstation: ui/workitem's dispatchClient is one. */
+export type StepClient = {
+  key: string;
+  view(signal: AbortSignal): Promise<JobDispatchView>;
+  save(step: string, change: JobDispatchChange): Promise<JobDispatchResult>;
+};
+
+/** One catalog model as the model part of a pf candidate, with the efforts the catalog reports for it. */
+export type StepModel = { model: string; label: string; efforts: readonly string[] };
+/** The connected-model catalogs a dispatch editor offers, read when the first editor needs them. */
+export type StepModels = {
+  models?: Partial<Record<JobCandidate['harness'], readonly StepModel[]>>;
+  loading: boolean;
+  error?: string;
+  /** The first editor that can change models asks for the catalog. */
+  request: () => void;
+};
+
+/**
+ * The session pane's model pickers (ui-session's SessionModelControls), injected by the desktop's composition:
+ * ui-workspace cannot depend on ui-session. The props are SessionModelControls' own shape.
+ */
+export type StepModelControls = (props: {
+  options: {
+    value?: Pick<HarnessOptions, 'requested' | 'runtime' | 'catalog'> & Partial<Pick<HarnessOptions, 'locked'>>;
+    saving: boolean; catalogLoading: boolean; noModels?: boolean;
+    loadCatalog: () => unknown; change: (picks: HarnessPicks) => unknown;
+  };
+  disabled: boolean; harness: string;
+  harnessChoice?: { current: 'pi' | 'claude'; options: readonly { id: 'pi' | 'claude'; label: string; blocked?: string }[]; busy?: boolean; choose: (id: 'pi' | 'claude') => void };
+}) => ReactNode;
 
 /** Where a step's next-dispatch chain comes from, as pf names it (config compose), in the page's words. */
 export function sourceLabel(source: string | undefined): string {
@@ -25,8 +53,8 @@ export function sourceLabel(source: string | undefined): string {
 }
 
 /** One candidate's pickers: the shared Harness → 模型 → Effort control over this harness's catalog. */
-function CandidatePicker({ candidate, models, disabled, onChange }: {
-  candidate: JobCandidate; models?: DispatchModels; disabled: boolean; onChange: (next: JobCandidate) => void;
+function CandidatePicker({ candidate, models, disabled, onChange, controls }: {
+  candidate: JobCandidate; models?: StepModels; disabled: boolean; onChange: (next: JobCandidate) => void; controls: StepModelControls;
 }) {
   const { harness, model, effort } = candidate;
   const catalog = useMemo(() => {
@@ -35,7 +63,7 @@ function CandidatePicker({ candidate, models, disabled, onChange }: {
     if (model && !rows.some(row => row.id === model)) rows.push({ id: model, name: `${model}（目录未报告）`, efforts: [...harnessEfforts[harness]] });
     return { models: rows };
   }, [models?.models, harness, model]);
-  const source: ModelPickerSource = {
+  const source = {
     value: { catalog: models?.models ? catalog : models?.loading ? undefined : null,
       requested: model ? { model: { id: model }, ...(effort ? { effort } : {}) } : {}, runtime: {} },
     saving: false, catalogLoading: Boolean(models?.loading),
@@ -47,17 +75,19 @@ function CandidatePicker({ candidate, models, disabled, onChange }: {
       } else if (picks.effort && model) onChange({ harness, model, effort: picks.effort });
     },
   };
-  return <SessionModelControls options={source} disabled={disabled} harness={harness === 'claude' ? 'Claude Code' : 'Pi'}
+  const Controls = controls;
+  return <Controls options={source} disabled={disabled} harness={harness === 'claude' ? 'Claude Code' : 'Pi'}
     harnessChoice={{ current: harness, options: harnessOptions, choose: id => onChange({ harness: id === 'claude' ? 'claude' : 'pi', model: '' }) }} />;
+
 }
 
 /**
  * One step's row: its candidate chain (the first, then each fallback), its skip switch and where the chain comes from.
  * A change is saved at once with `pf override` and takes effect from the step's next dispatch.
  */
-function StepRow({ row, current, posture, models, override, save, readOnly, onSaved }: {
-  row: JobDispatchStep; current: boolean; posture: string; models?: DispatchModels; override?: RunOverride;
-  save: DispatchClient['save']; readOnly: boolean; onSaved: () => void;
+function StepRow({ row, current, posture, models, save, readOnly, onSaved, controls, stepLabel }: {
+  row: JobDispatchStep; current: boolean; posture: string; models?: StepModels;
+  save: StepClient['save']; readOnly: boolean; onSaved: () => void; controls: StepModelControls; stepLabel: (name: string) => string;
 }) {
   const given = (row.models ?? []).flatMap(value => parseCandidate(value) ?? []);
   const shown = given.length ? given : (row.effective ?? []).slice(0, 1).flatMap(value => parseCandidate(value) ?? []);
@@ -71,7 +101,7 @@ function StepRow({ row, current, posture, models, override, save, readOnly, onSa
   const canSkip = !readOnly && !queued && row.skippable && (!row.status || row.status === 'pending') && !state.saving;
   useEffect(() => { if (canModels) models?.request(); }, [canModels, models]);
 
-  async function write(change: Parameters<DispatchClient['save']>[1], done: string) {
+  async function write(change: Parameters<StepClient['save']>[1], done: string) {
     setState({ saving: true });
     try {
       const result = await save(row.id, change);
@@ -101,7 +131,7 @@ function StepRow({ row, current, posture, models, override, save, readOnly, onSa
       <ol className="run-chain" aria-label={`${stepLabel(row.id)} 的模型`}>
         {chain.map((candidate, index) => <li key={index}>
           {chain.length > 1 && <small>{index ? `回退 ${index}` : '首选'}</small>}
-          <CandidatePicker candidate={candidate} models={models} disabled={!canModels} onChange={next => change(index, next)} />
+          <CandidatePicker candidate={candidate} models={models} disabled={!canModels} onChange={next => change(index, next)} controls={controls} />
           {index > 0 && canModels && <button type="button" className="run-link" aria-label={`删除回退 ${index}`} onClick={() => remove(index)}>×</button>}
         </li>)}
       </ol>
@@ -119,7 +149,6 @@ function StepRow({ row, current, posture, models, override, save, readOnly, onSa
         void write({ action: checked ? 'skip' : 'unskip' }, checked ? '已设为跳过' : '已取消跳过');
       }} /></td>
     <td className="run-muted" title={row.source}>{sourceLabel(row.source)}
-      {override && row.source === 'step override' && <> · {override.by} · {dateMinute(override.at)}</>}
       {row.effective && row.effective.length > 0 && <>
         <div>下次：</div>
         <ol className="run-chain-text" aria-label="下次派发">
@@ -131,11 +160,15 @@ function StepRow({ row, current, posture, models, override, save, readOnly, onSa
 }
 
 /** 「步骤设置」: every step's next-dispatch models and skip switch, read and written with `pf override`. */
-export function StepSettings({ client, models, current, overrides, readOnly, refresh }: {
-  client: DispatchClient; models?: DispatchModels; current?: string; overrides: Readonly<Record<string, RunOverride>>;
+export function StepSettings({ client, models, current, readOnly, refresh, controls, stepLabel }: {
+  client: StepClient; models?: StepModels; current?: string;
   /** A phone shows the settings without changing them, as the jobs panel's next-dispatch settings were. */
   readOnly: boolean;
   refresh: number;
+  /** The session pane's model pickers, injected: see StepModelControls. */
+  controls: StepModelControls;
+  /** A step's one label (ui/workitem's stepLabel), injected: ui-workspace cannot depend on ui-workitem. */
+  stepLabel: (name: string) => string;
 }) {
   const [read, setRead] = useState<{ key: string; value?: JobDispatchView; error?: string }>();
   const [again, setAgain] = useState(0);
@@ -154,7 +187,8 @@ export function StepSettings({ client, models, current, overrides, readOnly, ref
       : <div className="run-table-wrap"><table className="run-steps-table">
         <thead><tr><th scope="col">步骤</th><th scope="col">Harness · 模型 · 思考</th><th scope="col">跳过</th><th scope="col">来源</th></tr></thead>
         <tbody>{shown.value!.steps.map(row => <StepRow key={row.id} row={row} current={row.id === current} posture={shown.value!.posture}
-          models={models} override={overrides[row.id]} save={client.save} readOnly={readOnly} onSaved={() => setAgain(value => value + 1)} />)}</tbody>
+          models={models} save={client.save} readOnly={readOnly} onSaved={() => setAgain(value => value + 1)}
+          controls={controls} stepLabel={stepLabel} />)}</tbody>
       </table></div>}
   </section>;
 }

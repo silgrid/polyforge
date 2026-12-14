@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { errorText, runningTask, taskElapsed, workListing } from '../../../../packages/contract/src/index.ts';
-import type { JobRow, ListFailure, Session, TaskRow, Transport, WorkRow } from '../../../../packages/contract/src/index.ts';
+import { errorText, runningTask, taskElapsed, workListing } from '@polyforge/contract';
+import type { JobRow, ListFailure, Session, TaskRow, Transport, WorkRow } from '@polyforge/contract';
 import { useAfterOutage, connectionLost, hostJson, formatDuration, usePhone, usePoll, call } from '@polyforge/ui/kit/browser';
 import { ListNote, SidePanelTabs, sidePanelTabId } from '@polyforge/ui/kit/components';
-import {
-  answerButler, butlerAttention, ButlerAsk, clockTime, kilo, ProjectFeed, readButlers, restartButler, useInboxRefresh, useRunningJobs,
-  type ButlerPending, type ButlerRow, type ButlerState, type ButlerView, type WorkLabels,
-} from '@polyforge/ui/execution';
 import { ButlerHandbook } from './ButlerHandbook.tsx';
 import { cardKey, cardRef, RunFlyout } from './RunFlyout.tsx';
 import type { RunCard } from './RunFlyout.tsx';
+import { LiveRun, ProjectFeed, useInboxRefresh, useRunningJobs } from './LivePanels.tsx';
+import { answerButler, butlerAttention, kilo, readButlers, restartButler, type ButlerPending, type ButlerRow, type ButlerState, type ButlerView } from './butler-client.ts';
+import { ButlerAsk, clockTime, type WorkLabels } from './ButlerAsk.tsx';
+import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import './jobs-pane.css';
 import './run-pane.css';
 
@@ -147,8 +147,10 @@ type Props = {
   onFocusDone?: () => void;
   onOpenWorkItem?: (wi: string) => void;
   onOpenTask?: (task: TaskRow) => void;
-  /** The page's own workstation, whose model catalog the step settings offer. */
-  modelScope?: string;
+  /** The host's connected-model catalogs, which name a job's model in the flyout's detail. */
+  catalogs?: SettingsHarnessCatalogs;
+  /** The per-step dispatch table of a job's detail (ui/workspace's StepSettings), injected: ui-execution cannot depend on ui-workspace. */
+  stepSettings?: (row: JobRow, phone: boolean) => ReactNode;
   closeIcon: ReactNode;
   workspaceRevision?: number;
   onOpenAIHubSettings?: () => void;
@@ -163,7 +165,7 @@ type Props = {
 /**
  * 「运行态」: the project tabs sit above the running cards and the selected butler's conversation.
  */
-export function RunPane({ connectionKey, transport, open, onClose, butlers, focusRequest, onFocusDone, onOpenWorkItem, onOpenTask, modelScope,
+export function RunPane({ connectionKey, transport, open, onClose, butlers, focusRequest, onFocusDone, onOpenWorkItem, onOpenTask, catalogs, stepSettings,
   closeIcon, workspaceRevision = 0, onOpenAIHubSettings, workspaces = [], labels, renderButler }: Props) {
   const phone = usePhone();
   const panelId = useId();
@@ -289,7 +291,7 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
         </section>
       </>}
     </div>
-    {open && card && <RunFlyout transport={transport} connectionKey={connectionKey!} card={card} anchor={pane} phone={phone} modelScope={modelScope} onClose={() => setSelected(undefined)}
+    {open && card && <RunFlyout transport={transport} connectionKey={connectionKey!} card={card} anchor={pane} phone={phone} catalogs={catalogs} stepSettings={stepSettings} onClose={() => setSelected(undefined)}
       onDecided={() => setRevision(value => value + 1)}
       onOpenWorkItem={onOpenWorkItem} onOpenTask={onOpenTask} labels={labels}
       asks={card.kind === 'job'

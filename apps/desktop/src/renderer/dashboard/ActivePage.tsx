@@ -8,7 +8,7 @@
 // summary says why: its machine's version sends none, or the AIHub predates the view.
 import { useEffect } from 'react';
 import type { DashboardActive, DashboardLens, DashboardOverview, DashboardProject, DashboardStatus, Row } from '../../../../../packages/contract/src/index.ts';
-import { statusLabel, stepLabel } from '../WorkStepPreview.tsx';
+import { statusLabel, stepLabel } from '@polyforge/ui';
 import { Button } from '@polyforge/ui/kit/components';
 import { ItemDetail } from './ItemDetail.tsx';
 import {

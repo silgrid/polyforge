@@ -8,7 +8,7 @@ import type { DashboardItem, DashboardProject, Row } from '../../../../../packag
 import { jobDetail, listFailure, workflowSteps } from '../../../../../packages/contract/src/index.ts';
 import { dateMinute } from '@polyforge/ui/kit/browser';
 import { HostError } from '@polyforge/ui/kit/browser';
-import { statusLabel, stepLabel } from '../WorkStepPreview.tsx';
+import { statusLabel, stepLabel } from '@polyforge/ui';
 import { Button } from '@polyforge/ui/kit/components';
 import { BackIcon } from '@polyforge/ui/kit/components';
 import { itemNumber, itemTitle, machineLabel, modelText, sinceText, stepText, timeText, unreportedText } from '@polyforge/ui/kit/state';

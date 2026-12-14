@@ -1,27 +1,31 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { errorText } from '../../../../packages/contract/src/index.ts';
-import type { JobRow, TaskRow } from '../../../../packages/contract/src/index.ts';
-import type { WorkRow } from '../../../../packages/contract/src/index.ts';
-import { taskElapsed, workRow } from '../../../../packages/contract/src/index.ts';
+import { errorText } from '@polyforge/contract';
+import type { JobRow, TaskRow } from '@polyforge/contract';
+import type { WorkRow } from '@polyforge/contract';
+import { taskElapsed, workRow } from '@polyforge/contract';
 import { hostJson } from '@polyforge/ui/kit/browser';
 import { SafeSessionMarkdown } from '@polyforge/ui/kit/components';
 import { dateMinute, formatDuration } from '@polyforge/ui/kit/browser';
-import { StepSettings } from './StepSettings.tsx';
-import { useDispatchModels } from './pages/work-execution.tsx';
-import { dispatchClient, PrepDecision } from './WorkItemParts.tsx';
+import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
+import type { ReactNode } from 'react';
+import { PrepDecision } from './PrepReady.tsx';
 import { runClient } from './run-client.ts';
 import type { Transport } from '@polyforge/contract';
-import { LiveRun, readRunSummary, type ButlerPending, type RunSummary, type WorkLabels } from '@polyforge/ui/execution';
+import { LiveRun } from './LivePanels.tsx';
+import { readRunSummary, type RunSummary, type ButlerPending } from './butler-client.ts';
+import type { WorkLabels } from './ButlerAsk.tsx';
 
 /** `analysis`: a work item whose analysis waits for the owner (needs_owner), read through one workspace that maps it. */
 export type RunCard = { kind: 'job'; row: JobRow } | { kind: 'task'; row: TaskRow } | { kind: 'analysis'; row: WorkRow; workspace: string };
 export const cardKey = (card: RunCard) => card.kind === 'job' ? `job:${card.row.profile}:${card.row.wi}` : `${card.kind}:${card.row.profile}:${card.row.id}`;
 export const cardRef = (card: RunCard) => card.kind === 'job' ? card.row.slug : card.kind === 'analysis' ? card.row.slug ?? card.row.id : card.row.id;
 
-function JobDetail({ row, phone, modelScope, onOpenWorkItem, transport, connectionKey, labels, asks, answer }: {
-  row: JobRow; phone: boolean; modelScope?: string; onOpenWorkItem?: (wi: string) => void; transport: Transport; connectionKey: string;
+function JobDetail({ row, phone, catalogs, onOpenWorkItem, transport, connectionKey, labels, asks, answer, stepSettings }: {
+  row: JobRow; phone: boolean; catalogs?: SettingsHarnessCatalogs; onOpenWorkItem?: (wi: string) => void; transport: Transport; connectionKey: string;
   labels: WorkLabels; asks?: readonly ButlerPending[]; answer?: (id: string, reply?: string) => Promise<void>;
+  /** The per-step dispatch table (ui/workspace's StepSettings), injected: ui-execution cannot depend on ui-workspace. */
+  stepSettings?: (row: JobRow, phone: boolean) => ReactNode;
 }) {
   const [summary, setSummary] = useState<RunSummary>();
   useEffect(() => {
@@ -31,8 +35,6 @@ function JobDetail({ row, phone, modelScope, onOpenWorkItem, transport, connecti
     }, () => { /* The ledger and step settings load independently of the watch summary. */ });
     return () => controller.abort();
   }, [row.wi, row.profile, row.currentStep]);
-  const models = useDispatchModels(modelScope);
-  const dispatch = useMemo(() => dispatchClient(row.wi, row.profile, undefined), [row.wi, row.profile]);
   const project = row.project ?? row.slug.replace(/#\d+$/, '');
   const runs = useMemo(() => runClient(transport, connectionKey, project), [transport, connectionKey, project]);
   return <>
@@ -40,10 +42,10 @@ function JobDetail({ row, phone, modelScope, onOpenWorkItem, transport, connecti
       summary.local === undefined ? undefined : summary.local ? '本机' : '其他机器'].filter(Boolean).join(' · ')}</p>}
     <dl className="run-kv">
       <dt>当前步骤</dt><dd>{row.currentStep ? labels.stepLabel(row.currentStep) : '—'}</dd>
-      {row.model && <><dt>模型</dt><dd title={row.model}>{labels.candidateLabel(row.model, models?.catalogs)}</dd></>}
+      {row.model && <><dt>模型</dt><dd title={row.model}>{labels.candidateLabel(row.model, catalogs)}</dd></>}
     </dl>
     <LiveRun {...runs} hub={row.profile} wi={row.wi} asks={asks} answer={answer} stepLabel={labels.stepLabel} />
-    <StepSettings client={dispatch} models={models} current={row.currentStep} overrides={summary?.overrides ?? {}} readOnly={phone} refresh={0} />
+    {stepSettings?.(row, phone)}
     {onOpenWorkItem && <div className="run-actions"><button type="button" className="shell-button" onClick={() => onOpenWorkItem(row.wi)}>打开工单</button></div>}
   </>;
 }
@@ -109,9 +111,9 @@ function AnalysisDetail({ row, workspace, onDecided, onOpenWorkItem }: {
  * The detail of one running card, beside the 运行态 panel on its left (a desktop) or over the whole screen (a phone).
  * Not modal: the panel stays usable; Esc or 关闭 closes it.
  */
-export function RunFlyout({ card, anchor, phone, modelScope, onClose, onDecided, onOpenWorkItem, onOpenTask, transport, connectionKey, labels, asks, answer }: {
+export function RunFlyout({ card, anchor, phone, catalogs, onClose, onDecided, onOpenWorkItem, onOpenTask, transport, connectionKey, labels, asks, answer, stepSettings }: {
   transport: Transport; connectionKey: string;
-  card: RunCard; anchor: React.RefObject<HTMLElement | null>; phone: boolean; modelScope?: string; onClose: () => void;
+  card: RunCard; anchor: React.RefObject<HTMLElement | null>; phone: boolean; catalogs?: SettingsHarnessCatalogs; onClose: () => void;
   /** An analysis card was decided: the cards are read again. */
   onDecided: () => void;
   onOpenWorkItem?: (wi: string) => void; onOpenTask?: (task: TaskRow) => void;
@@ -120,6 +122,8 @@ export function RunFlyout({ card, anchor, phone, modelScope, onClose, onDecided,
   /** The owner's unanswered questions of this run, and how an answer goes: see LiveRun. */
   asks?: readonly ButlerPending[];
   answer?: (id: string, reply?: string) => Promise<void>;
+  /** The per-step dispatch table (ui/workspace's StepSettings), injected: see JobDetail. */
+  stepSettings?: (row: JobRow, phone: boolean) => ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const job = card.kind === 'job';
@@ -159,8 +163,8 @@ export function RunFlyout({ card, anchor, phone, modelScope, onClose, onDecided,
       {labels.workStatus({ value: card.row.status })}
       <button type="button" className="shell-button run-flyout-close" onClick={onClose} aria-label="关闭运行详情">✕ 关闭</button>
     </header>
-    {card.kind === 'job' ? <JobDetail key={key} row={card.row} phone={phone} modelScope={modelScope} onOpenWorkItem={onOpenWorkItem} transport={transport} connectionKey={connectionKey}
-      labels={labels} asks={asks} answer={answer} />
+    {card.kind === 'job' ? <JobDetail key={key} row={card.row} phone={phone} catalogs={catalogs} onOpenWorkItem={onOpenWorkItem} transport={transport} connectionKey={connectionKey}
+      labels={labels} asks={asks} answer={answer} stepSettings={stepSettings} />
       : card.kind === 'analysis' ? <AnalysisDetail key={cardKey(card)} row={card.row} workspace={card.workspace} onOpenWorkItem={onOpenWorkItem}
         onDecided={() => { onDecided(); onClose(); }} />
       : <TaskDetail row={card.row} onOpenTask={onOpenTask} labels={labels} />}

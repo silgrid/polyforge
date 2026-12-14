@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react';
 import type { LaneHeader, Transport } from '@polyforge/contract';
 import { call, hostJson } from '@polyforge/ui/kit/browser';
-import type { LiveRun } from '@polyforge/ui/execution';
+import type { LiveRun } from './LivePanels.tsx';
 
 /** One read of a work item's run ledger: its run, its entries and its lane header (LiveRun's read). */
 type Snapshot = NonNullable<Awaited<ReturnType<ComponentProps<typeof LiveRun>['read']>>>;

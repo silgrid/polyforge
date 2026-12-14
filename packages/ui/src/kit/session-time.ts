@@ -1,14 +1,25 @@
-// The sidebar's time line under each session title, after pi-web's formatRelativeTime (lib/i18n/format.ts): a
-// relative time in seconds, minutes, hours or days ("5分钟前", "45天前"; no weeks or months), the absolute time in its
-// tooltip. Under a minute, and a time slightly ahead of this clock (the host's clock may differ), read 「刚刚」.
+// The relative times the pages write, after pi-web's formatRelativeTime (lib/i18n/format.ts). The session rows' one
+// style ("5分钟前", "45天前"; no weeks or months), under a minute 「刚刚」; and the work rows' page style: a 45-second
+// 「刚刚」, 昨天 for a day, a plain date past 30 days — one formatter, each style's words unchanged.
 import { useSyncExternalStore } from 'react';
 
 const minute = 60_000;
 const hour = 60 * minute;
 const day = 24 * hour;
 const relative = new Intl.RelativeTimeFormat('zh-CN', { numeric: 'always' });
+const pageRelative = new Intl.RelativeTimeFormat('zh-CN', { numeric: 'auto' });
+const pageDay = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' });
 
-export function relativeTime(at: number, now: number): string {
+export function relativeTime(at: number, now: number, style: 'row' | 'page' = 'row'): string {
+  if (style === 'page') {
+    const ago = at - now;
+    const size = Math.abs(ago);
+    if (size < 45_000) return '刚刚';
+    if (size < hour) return pageRelative.format(Math.round(ago / minute), 'minute');
+    if (size < day) return pageRelative.format(Math.round(ago / hour), 'hour');
+    if (size < 30 * day) return pageRelative.format(Math.round(ago / day), 'day');
+    return pageDay.format(new Date(at));
+  }
   const ago = now - at;
   if (ago < minute) return '刚刚';
   const [unit, size] = ago < hour ? ['minute', minute] as const : ago < day ? ['hour', hour] as const : ['day', day] as const;
