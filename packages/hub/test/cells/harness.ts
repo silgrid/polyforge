@@ -45,7 +45,7 @@ export class FakeHub implements HubClient {
     machine_id: 'm-test',
     operator_id: 'usr_1',
   });
-  /** GET /api/v1/me with this client's key (ROTDRAIN's probe): resolves (the key works) or rejects as the AIHub refused */
+  /** GET /api/v1/me with this client's key (a candidate address's verification): resolves (the key works) or rejects as the AIHub refused */
   meAnswer: (key: string) => Promise<unknown> = async () => ({});
   forwardAnswer: (method: string, pathQuery: string, body: Uint8Array | null) => Promise<{ status: number; contentType: string; body: Buffer }> = async () => ({
     status: 200,
@@ -100,10 +100,6 @@ export interface FakeRuntime {
   liveSlots: api.MachineLiveSlots;
   liveFail: Error | null;
   liveReads: number;
-  /** the runtime's post-rotation checks (reverifyHeld): how many ran, what they answer, or the error they reject with */
-  reverifies: number;
-  reverifyReleased: number;
-  reverifyFail: Error | null;
   /** the other Cells' addresses serverHolder answers (normalized address → profile; absent: none) */
   serverHolders?: Map<string, string>;
   /** the causes the Cell asked the Host to restart it for */
@@ -163,11 +159,7 @@ export function fakePorts(hub: HubClient, live: LiveState, rt: FakeRuntime, newH
     },
     liveSlots: async () => ({ ...rt.liveSlots }),
     liveCapabilities: () => [],
-    reverifyHeld: async () => {
-      rt.reverifies++;
-      if (rt.reverifyFail !== null) throw rt.reverifyFail;
-      return rt.reverifyReleased;
-    },
+    reverifyHeld: async () => 0,
     serverHolder: (server) => rt.serverHolders?.get(server) ?? '',
     reinstall: (cause) => {
       (rt.reinstalls ??= []).push(cause);
@@ -190,7 +182,6 @@ export interface TestHubOptions {
   configPath?: string;
   server?: string;
   apiKey?: string;
-  pendingAPIKey?: string;
   fileAPIKey?: string;
   machineID?: string;
   launcher?: string;
@@ -243,9 +234,6 @@ export function testHubContext(o: TestHubOptions): TestHubContext {
     liveSlots: { max: 4, busy: 0, pending: 0, tasks_max: 2, tasks_busy: 0 },
     liveFail: null,
     liveReads: 0,
-    reverifies: 0,
-    reverifyReleased: 0,
-    reverifyFail: null,
   };
   const core = new HubCore({
     profile,
@@ -259,7 +247,6 @@ export function testHubContext(o: TestHubOptions): TestHubContext {
     flagPinned: new Set(o.flagPinned ?? []),
     startupFile: file,
     apiKey,
-    pendingAPIKey: o.pendingAPIKey ?? '',
     fileAPIKey: o.fileAPIKey ?? '',
     execDisabled: o.execDisabled ?? '',
     hubMaxConcurrentJobs: file.hub[profile]?.max_jobs ?? 0,

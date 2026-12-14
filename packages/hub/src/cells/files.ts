@@ -16,7 +16,7 @@ import { privateKeyFromSeed, publicKeyRaw } from '../machinesign/index.ts';
 
 /** Go identityFile: a Cell's AIHub identity domain, recorded in its state dir. */
 export const IdentityFile = 'identity.json';
-/** Go effectiveFile: the Cell's effective and pending credential (0600). */
+/** Go effectiveFile: the Cell's effective credential (0600). */
 export const EffectiveFile = 'effective-connection.json';
 /** Go daemonIDFile: THE machine id once written. */
 export const DaemonIDFile = 'daemon-id';
@@ -37,14 +37,11 @@ export interface HubIdentity {
 export interface EffectiveConnection {
   /** the credential the Cell's runtime uses */
   apiKey: string;
-  /** a verified same-identity rotation waiting for the Cell to go idle ("" = none; omitempty) */
-  pendingAPIKey: string;
   /**
-   * dev.31 ROTDRAIN: the Cell switched because the AIHub refused its old key, and the runtime's check of the held
-   * records (reverifyHeld) has not finished yet (omitempty: absent when false, so an unmarked record keeps its bytes;
-   * an older station's decoder ignores the field)
+   * the retired rotation's pending key: the conformance-frozen reader still reads the field, and a record an older
+   * station left is simply dropped (never written now — a rotation applies at once)
    */
-  reverifyHeld?: boolean;
+  pendingAPIKey?: string;
   /**
    * a verified change of the Cell's AIHub address (normalized) waiting for the Cell to go idle; registered before the
    * Cell's file names it, so a start finding the file on it resumes the drain instead of refusing the file (omitempty:
@@ -67,18 +64,16 @@ async function readIfExists(path: string): Promise<Buffer | null> {
 
 function readFields(raw: Uint8Array, keys: string[]) {
   const fields: Record<string, string> = {};
-  let held = false;
   try {
     const doc = parseOrdered(byteText(raw));
     if (!(doc instanceof OrderedObject)) return null;
     for (const [name, value] of doc.entries) {
       const key = name.toLowerCase();
       if (value === null || !keys.includes(key)) continue;
-      if (key === 'reverify_held' && typeof value === 'boolean') held = value;
-      else if (key !== 'reverify_held' && typeof value === 'string') fields[key] = value;
+      if (typeof value === 'string') fields[key] = value;
       else return null;
     }
-    return { fields, held };
+    return { fields };
   } catch {
     return null;
   }
@@ -126,13 +121,12 @@ export async function readEffective(dir: string): Promise<EffectiveConnection | 
   } catch {
     return null;
   }
-  const doc = readFields(raw, ['api_key', 'pending_api_key', 'reverify_held', 'pending_server']);
+  const doc = readFields(raw, ['api_key', 'pending_api_key', 'pending_server']);
   if (!doc?.fields.api_key) return null;
   const e = doc.fields;
   return {
     apiKey: doc.fields.api_key,
     pendingAPIKey: e.pending_api_key ?? '',
-    ...(doc.held && { reverifyHeld: true }),
     ...((e.pending_server ?? '') !== '' && { pendingServer: e.pending_server }),
   };
 }
@@ -140,8 +134,7 @@ export async function readEffective(dir: string): Promise<EffectiveConnection | 
 /** Go writeEffective: json.Marshal + "\n", 0600, atomically (dir created 0755). */
 export async function writeEffective(dir: string, e: EffectiveConnection): Promise<void> {
   const text = compact(JSON.stringify({
-    api_key: e.apiKey, pending_api_key: e.pendingAPIKey || undefined,
-    reverify_held: e.reverifyHeld || undefined, pending_server: e.pendingServer || undefined,
+    api_key: e.apiKey, pending_api_key: e.pendingAPIKey || undefined, pending_server: e.pendingServer || undefined,
   })) + '\n';
   await writeAsync(join(dir, EffectiveFile), Buffer.from(text), 0o600);
 }

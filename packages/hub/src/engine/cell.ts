@@ -7,7 +7,7 @@ import { DefaultProfile, normalizeServer } from '@polyforge/settings';
 import { LiveState } from '../config/liveconfig.ts';
 import {
   HubCore, HostCapabilities, ExecDisabledNoWorkspace, executionDisabled, heartbeatLoop, initialFace, loadOrCreateMachineKey,
-  maybeSwitchConnection, readChosenRole, rotationTick, setMachineKey, startRotation, type HubPorts,
+  maybeSwitchConnection, readChosenRole, setMachineKey, type HubPorts,
 } from '../cells/index.ts';
 import type { HubConfig } from './cellconfig.ts';
 
@@ -60,7 +60,7 @@ export class HubEngine implements Hub {
     this.cfg = cfg;
     this.host = host;
     const { profile, configPath, dataDir, server, machineID, launcher, heartbeatEveryMs, workflowsDir,
-      flagPinned, startupFile, apiKey, pendingAPIKey, pendingServer, fileAPIKey, hubMaxConcurrentJobs } = cfg;
+      flagPinned, startupFile, apiKey, pendingServer, fileAPIKey, hubMaxConcurrentJobs } = cfg;
     const log = (line: string) => host.log(line);
     const transport: HubTransport = {
       send: request => host.hubTransport.send({ ...request, signal: AbortSignal.any([request.signal, this.runCtl.signal]) }),
@@ -76,7 +76,7 @@ export class HubEngine implements Hub {
     this.live = live;
     this.core = new HubCore({
       profile, configPath, dataDir, server, machineID, launcher, heartbeatEveryMs, workflowsDir, flagPinned, startupFile,
-      apiKey, pendingAPIKey, pendingServer: pendingServer ?? '', fileAPIKey, hubMaxConcurrentJobs,
+      apiKey, pendingServer: pendingServer ?? '', fileAPIKey, hubMaxConcurrentJobs,
       defaultHeartbeatMs: cfg.defaultHeartbeatMs ?? heartbeatEveryMs,
       execDisabled: cfg.executionDisabled, maxConfigured: cfg.maxConcurrent, commandPath: startupFile.host.command_path?.join(':') ?? '',
       face: initialFace(chosenRole, launcher),
@@ -120,9 +120,6 @@ export class HubEngine implements Hub {
         throw new NeedsOperatorError(errorText(err), { cause: err });
       });
       setMachineKey(this.core, key);
-      // A forced rotation must precede recovery, but an idle switch must see the recovered work.
-      await startRotation(this.core);
-      if (signal.aborted) return;
       await recover();
       if (signal.aborted) return;
       this.#ready = true;
@@ -140,7 +137,7 @@ export class HubEngine implements Hub {
     while (!signal.aborted) {
       try {
         await sleep(200, undefined, { signal });
-        await Promise.all([rotationTick(this.core), maybeSwitchConnection(this.core)]);
+        await maybeSwitchConnection(this.core);
       } catch (err) {
         if (!signal.aborted) this.host.log(`daemon: connection change: ${errorText(err)}`);
       }
