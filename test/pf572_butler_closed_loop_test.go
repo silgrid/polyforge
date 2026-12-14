@@ -13,7 +13,7 @@ package test
 // Five scenarios, one top-level test each (e2e-parallel.sh runs one process
 // per test, so the suite's wall is the slowest scenario):
 //
-//	TestPF572ButlerMainChain     the whole chain: start → step → handoff
+//	TestPF572ButlerMainChain     the whole chain: start → step → hand-off
 //	                             (done and fail→rework) → wake → run check
 //	                             against the step's owes → the sync/publish/
 //	                             merge tools → decide --done → wrap-up
@@ -26,7 +26,7 @@ package test
 //	TestPF572ButlerReworkLimit  review fails back to fix past the lane's
 //	                             rework budget: the run parks in
 //	                             needs_owner and stops advancing
-//	TestPF572ButlerParkAnswer   the PASK shape: an ask handoff parks with
+//	TestPF572ButlerParkAnswer   the PASK shape: an ask hand-off parks with
 //	                             --question (one owner message in the same
 //	                             operation, the step's latest evidence
 //	                             auto-cited), the owner's ack resumes the
@@ -65,7 +65,7 @@ func t572Done(step string) map[string]any {
 	return map[string]any{"do": "envelope", "id": step, "outcome": "completed"}
 }
 
-// t572Fail is one failed review: its handoff carries the back header the
+// t572Fail is one failed review: its hand-off carries the back header the
 // butler's rework decision reads.
 func t572Fail(step, reason string) map[string]any {
 	return map[string]any{"do": "envelope", "id": step, "outcome": "fail",
@@ -697,7 +697,7 @@ func TestPF572ButlerParkAnswer(t *testing.T) {
 	d, dir := t572Start(t, inst, wi)
 
 	inst.waitWIStatus(t, wi, "paused", 180*time.Second)
-	// The parked fix: awaiting the owner, the ask handoff on record.
+	// The parked fix: awaiting the owner, the ask hand-off on record.
 	var parked struct {
 		Step, Status, Awaiting string
 		Handoff                struct{ Status, Body string }

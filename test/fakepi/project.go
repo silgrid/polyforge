@@ -325,7 +325,7 @@ func stepOwes(dir, step string) ([]any, error) {
 }
 
 // checkOwes is the butler's own check of what a step owes before its done
-// handoff advances the run: every declared owe must be ok (fresh at the
+// hand-off advances the run: every declared owe must be ok (fresh at the
 // current heads). A step that owes nothing checks nothing.
 func (e projectWake) checkOwes(d *driveEnv, dir, step string) error {
 	owed, err := stepOwes(dir, step)
@@ -397,7 +397,7 @@ func (e projectWake) play(d *driveEnv, dir string) error {
 		switch {
 		case toolDone != "":
 			// The tool step finished; the script advances from it. No
-			// handoff ever lands for a tool step, so the handoff branch
+			// hand-off ever lands for a tool step, so the hand-off branch
 			// below cannot see it.
 			next := r.nextStep(steps, stepIndex(steps, r.Step)+1)
 			toolDone = ""
@@ -425,7 +425,7 @@ func (e projectWake) play(d *driveEnv, dir string) error {
 				return fmt.Errorf("unexpected handoff step %q", r.Step)
 			}
 			live, err := exec.Command(harnessPf(), "--json", "file", "show", e.WI).Output()
-			// An unreachable hub defers the comparison to the next handoff, not local work.
+			// An unreachable hub defers the comparison to the next hand-off, not local work.
 			if err == nil {
 				why, err := e.replanReason(dir, live)
 				if err != nil {
@@ -473,7 +473,7 @@ func (e projectWake) play(d *driveEnv, dir string) error {
 			if r.Handoff.Status != "done" {
 				return decide(r.parkReason(), "--park", "--question", r.Handoff.Body)
 			}
-			// The step's declared owes are checked before its done handoff
+			// The step's declared owes are checked before its done hand-off
 			// advances the run: the check reads the evidence it cites.
 			if err := e.checkOwes(d, dir, r.Step); err != nil {
 				return err
@@ -504,7 +504,7 @@ func (e projectWake) play(d *driveEnv, dir string) error {
 				return step(r.Step)
 			}
 			// A claim can bring another station's ledger, not its live session store.
-			// Use the accepted handoff and interrupted dispatch as references only.
+			// Use the accepted hand-off and interrupted dispatch as references only.
 			if newClaim && history.cause == "station_restart" {
 				h := r.Handoff
 				if h.Session == "" || h.Session != history.handedOff || h.Status != "done" || h.Round >= r.Round || h.Body == "" || history.session == "" {
@@ -750,7 +750,7 @@ func (d *driveEnv) stepPrompt(act planAction) {
 		os.Exit(101)
 	}
 	if d.sessionHandoff(act) != 0 {
-		// A tool refusal ends this turn without a handoff, not with a provider error.
+		// A tool refusal ends this turn without a hand-off, not with a provider error.
 		emitAssistantTurn(d, "handoff failed", "")
 	}
 	if act.Crash == "after" {
