@@ -122,8 +122,9 @@ verify_item() {
       sub service-test "$apps/station" npm test ;;
     # Packaging (bundle/), install-mac.sh's downloader (site/segfetch.sh in dash and bash), the home page and
     # install-mac.sh (site/).
-    # bundle/ packages the service, pf (packages/), workflows/ and the skills: all of apps/station
-    bundle-test) inputs 'apps/station/bundle/*' 'apps/station/*' 'packages/*' 'apps/pf/*' 'workflows/*' 'skills/*' \
+    # bundle/ packages the service, pf (packages/), workflows/ and the skills: all of apps/station; the bundled
+    # third parties' alias and license banner (tools/third-party.mjs)
+    bundle-test) inputs 'apps/station/bundle/*' 'apps/station/*' 'packages/*' 'apps/pf/*' tools/third-party.mjs 'workflows/*' 'skills/*' \
         deploy/Dockerfile deploy/docker-compose.yml \
         "${GATE_STATION[@]}" "${GATE_NETNS[@]}" --not "${WS_SERVICE_TESTS[@]}" &&
       sub bundle-test "$apps" "${netns[@]}" bash -c 'node --test station/bundle/*.test.mjs' ;;

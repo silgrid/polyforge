@@ -1,4 +1,4 @@
-// carries: apps/station/bundle/build-station.mjs, apps/pf/scripts/third-party.mjs
+// carries: apps/station/bundle/build-station.mjs, tools/third-party.mjs
 // The station as one esbuild bundle (A1 H1, CONTRACT 附录 D): the files a module finds beside itself keep their places,
 // import.meta.main stays an entry's, the version is bin/pf's, and anything the bundle could not serve fails the build.
 import assert from 'node:assert/strict';

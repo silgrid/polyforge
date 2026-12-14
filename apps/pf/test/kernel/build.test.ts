@@ -74,6 +74,9 @@ test('build: a lane’s verb module is bundled and initialized only when its ver
   rmSync(join(copy, 'src', 'verbs'), { recursive: true, force: true });
   cpSync(join(pkg, 'scripts'), join(copy, 'scripts'), { recursive: true });
   cpSync(join(pkg, 'package.json'), join(copy, 'package.json'));
+  // scripts/build.mjs reaches the repo's tools/ for the bundled third parties' alias and banner
+  mkdirSync(join(dir, 'tools'), { recursive: true });
+  cpSync(join(pkg, '..', '..', 'tools', 'third-party.mjs'), join(dir, 'tools', 'third-party.mjs'));
   symlinkSync(join(pkg, '..', '..', 'node_modules'), join(dir, 'node_modules'));
   symlinkSync(join(pkg, '..', '..', 'packages'), join(dir, 'packages'));
   mkdirSync(join(copy, 'src', 'verbs', 'queue'), { recursive: true });
