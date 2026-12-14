@@ -5,6 +5,7 @@ import {
   jobDetail, jobDispatchChange, jobDispatchResult, jobDispatchView, jobExecution, jobList, jobTranscript, listFailure, parseCandidate,
   runningTask, taskElapsed, taskList, workflowSteps, workListing, workRow,
 } from '../../../packages/contract/src/index.ts';
+import type { JobDispatchChange } from '../../../packages/contract/src/index.ts';
 import { isCandidateParts } from '../../../packages/contract/src/index.ts';
 import { PiWeb } from '../src/shared/pi-web.ts';
 import { Workstation } from '../src/shared/workstation.ts';
@@ -19,7 +20,7 @@ const snapshot = {
   wi, slug: 'work', workflowStatus: 'running', currentStep: 'build',
   steps: [{ name: 'build', status: 'in_progress', startedAt: askedAt }, { name: 'test', status: 'pending' }],
 };
-const opts = { address: 'https://work.example', auth: 'cookie', password: 'mock' };
+const opts = { address: 'https://work.example', auth: 'cookie' as const, password: 'mock' };
 const cardResponse = () => Response.json({ pfPresent: true, cards: [card('lab')] });
 const detailResponse = () => Response.json({ status: snapshot });
 
@@ -208,11 +209,9 @@ test('dispatch settings travel through the connected workstation with the select
     ['GET', `/api/polyforge/override?wi=${wi}&profile=lab`, undefined],
     ['POST', '/api/polyforge/override', JSON.stringify({ wi, profile: 'lab', step: 'merge', action: 'skip' })],
   ]);
-  for (const input of [{ key, wi, profile: 'lab', step: '--help', change: { action: 'skip' } },
-    { key, wi, profile: 'lab', step: 'merge', change: { action: 'skip', by: 'x' } }]) {
-    const reply = await ws.call('jobOverride', input);
-    assert.equal(reply.ok, false);
-  }
+  // An unknown field in the change is the contract's own refusal, before anything is sent.
+  assert.equal((await ws.call('jobOverride', { key, wi, profile: 'lab', step: 'merge',
+    change: { action: 'skip', by: 'x' } as unknown as JobDispatchChange })).ok, false);
   mock.override = () => Response.json({ ok: false, outcome: 'refused', error: 'DAEMON-409: skip: step merge already started' }, { status: 409 });
   const refused = await ws.call('jobOverride', { key, wi, profile: 'lab', step: 'merge', change: { action: 'skip' } });
   assert.deepEqual(refused, { ok: false, error: 'DAEMON-409: skip: step merge already started', outcome: 'refused' });

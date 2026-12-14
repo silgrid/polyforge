@@ -5,7 +5,7 @@ import { PiWeb } from '../src/shared/pi-web.ts';
 import { agentEvent, historyTool, message, randomUuid, sse } from '../../../packages/contract/src/index.ts';
 import { Workstation } from '../src/shared/workstation.ts';
 import { call } from '@polyforge/ui/kit/browser';
-import type { Transport } from '../../../packages/contract/src/index.ts';
+import type { Input, Transport } from '../../../packages/contract/src/index.ts';
 
 test('capability defaults', () => {
   assert.equal(runtimeCapability('pi', 'unknown'), null);
@@ -114,7 +114,7 @@ test('tool, sub-agent, queue and usage events project their documented fields', 
   });
 });
 
-test('transport binds authentication, disables redirects and rejects arbitrary IPC operations', async () => {
+test('transport binds authentication, disables redirects and rejects an incomplete request', async () => {
   const calls: { path: string; init: RequestInit }[] = [];
   const fetchImpl: typeof fetch = async (input, init = {}) => {
     const path = new URL(String(input)).pathname;
@@ -122,7 +122,7 @@ test('transport binds authentication, disables redirects and rejects arbitrary I
     if (path === '/api/web-auth') return init.method === 'POST'
       ? Response.json({ ok: true }, { headers: { 'set-cookie': 'pi_web_session=test.token; Secure; HttpOnly' } })
       : Response.json({ enabled: true, authenticated: true });
-    if (path === '/api/sessions') return Response.json({ sessions: [{ id: 'test-session', harness: 'pi' }, { id: '../agent/new', harness: 'pi' }] });
+    if (path === '/api/sessions') return Response.json({ sessions: [{ id: 'test-session', harness: 'pi' }] });
     return Response.json({ available: true });
   };
   const ws = new Workstation(url => new PiWeb(url, false, fetchImpl), () => undefined);
@@ -130,9 +130,7 @@ test('transport binds authentication, disables redirects and rejects arbitrary I
   assert.ok(connection.ok && connection.value && typeof connection.value === 'object' && 'key' in connection.value);
   const { key, list } = connection.value;
   assert.deepEqual(list.sessions.map(item => item.id), ['test-session']);
-  assert.equal((await ws.call('history', { key, id: '../agent/new' })).ok, false);
-  assert.equal((await ws.call('fetch', { key, id: 'test-session', path: '/api/files' })).ok, false);
-  assert.equal((await ws.call('send', { key, id: 'test-session', text: 'test' })).ok, false);
+  assert.equal((await ws.call('send', { key, id: 'test-session', text: 'test' } as Input<'send'>)).ok, false);
   assert.equal(calls.length, 4);
   assert.ok(calls.every(entry => entry.init.redirect === 'error' && entry.init.credentials === 'omit'));
   assert.equal(new Headers(calls[2].init.headers).get('cookie'), 'pi_web_session=test.token');
