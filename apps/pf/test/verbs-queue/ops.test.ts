@@ -14,10 +14,8 @@ import { asPfError } from '@polyforge/kernel';
 import type { EngineRequest, EngineResponse } from '@polyforge/contract/host';
 import type { OpContext } from '@polyforge/execution';
 import { queueItems } from '../../src/verbs/queue/index.ts';
-import { decodeMemoryMeta } from '../../src/shared/memory.ts';
-import { memoryJSONWithContent } from '@polyforge/memory';
+import { decodeMemoryMeta, memoryJSONWithContent, readMemory, recall } from '@polyforge/memory';
 import { queue } from '@polyforge/workitem';
-import { readMemory, recall } from '@polyforge/memory';
 
 /** memory show's read: the metadata (verbatim), the body and the header's decode (pf-direct and the verb compose it). */
 async function memoryShow(ctx: OpContext, input: { id: string }) {

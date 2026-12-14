@@ -382,6 +382,45 @@ export function parseOrdered(text: string): unknown {
   return new Tree(text).top().value;
 }
 
+/**
+ * The top-level members of a JSON object as raw spans, one json.RawMessage
+ * per member: the replies that embed JSON which must not be re-encoded (the
+ * claim and memory replies). The parser validates the document and reads
+ * the names; only the value spans are needed. A null document has none
+ * ({}), a non-object is a loud failure.
+ */
+export function rawMembers(source: string): Record<string, GoRawJSON> {
+  const doc = parseOrdered(source);
+  if (doc === null) return {};
+  if (!(doc instanceof OrderedObject)) throw new Error('expected a JSON object');
+  const result: Record<string, GoRawJSON> = Object.create(null);
+  let depth = 0, start = 0, member = 0;
+  for (const { 0: token, index } of source.matchAll(/"(?:[^"\\]|\\.)*"|[{}[\],:]/g)) {
+    if (depth === 1 && token === ':') start = index + 1;
+    if (depth === 1 && (token === ',' || token === '}') && start) {
+      const [key] = doc.entries[member++]!;
+      result[key] = new GoRawJSON(source.slice(start, index).trim());
+    }
+    if (token === '[' || token === '{') depth++;
+    if (token === ']' || token === '}') depth--;
+  }
+  return result;
+}
+
+/** The lenient `_ = json.Unmarshal(raw, &s)` read of one member: the string, a null left out (undefined), another kind Go's unmarshal error. */
+export function replyString(value: unknown): string | undefined {
+  if (value == null) return undefined;
+  if (typeof value !== 'string') throw new Error('json: cannot unmarshal ' + (Array.isArray(value) ? 'array' : typeof value) + ' into Go value of kind string');
+  return value;
+}
+
+/** The lenient `_ = json.Unmarshal(raw, &n)` read of one int64 member: the integer, a null left out (undefined), anything else a loud failure. */
+export function replyCount(value: unknown): bigint | number | undefined {
+  if (value == null) return undefined;
+  if ((typeof value === 'bigint' || typeof value === 'number' && Number.isInteger(value)) && BigInt.asIntN(64, BigInt(value)) === BigInt(value)) return value;
+  throw new Error('expected a signed integer');
+}
+
 /** json.Unmarshal into a value of type t (see the file comment). */
 export function decode<T>(t: GoType<T>, text: string): T {
   const p = new Tree(text);

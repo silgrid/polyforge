@@ -12,7 +12,7 @@ import { diagnosticString } from '@polyforge/kernel';
 import { KVList, OptString, parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
 import type { OpContext, RawJSON } from '@polyforge/execution';
 import { finishRead } from '../../render/index.ts';
-import { rawMembers } from '../../shared/response.ts';
+import { rawMembers } from '@polyforge/contract/host';
 import { readStdin, readValueOrStdin } from '../../shared/input.ts';
 import { checkPlacementProject, unboundProjectRequired } from '@polyforge/workspace';
 import { cutoffMilestone, fileCreate, scheduleAnalysis } from '@polyforge/workitem';

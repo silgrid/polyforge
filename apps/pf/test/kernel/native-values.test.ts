@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { durationText, durationNs } from '../../src/kernel/duration.ts';
 import { reportJSON } from '../../src/verbs/doctor/verb.ts';
 import { watchQuery } from '../../src/transport/index.ts';
-import { decodeMemoryMeta, memoryWriterLine } from '../../src/shared/memory.ts';
+import { decodeMemoryMeta, memoryWriterLine } from '@polyforge/memory';
 
 test('durations keep signed nanoseconds, compound units, fractions and both micro signs', () => {
   for (const [value, expected] of [
