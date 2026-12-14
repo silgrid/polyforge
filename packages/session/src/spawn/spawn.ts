@@ -1,23 +1,3 @@
-import type { ExitInfo } from '../index.ts';
-/**
- * StderrIncompleteNote is the record of a stderr tail read before its copy caught up with the exit
- * (ExitInfo.stderrIncomplete), as the runtime and the driver render it into a failure's text. It names no failure
- * class: the classification never reads it as one.
- */
-export const StderrIncompleteNote = 'stderr tail incomplete: its copy had not caught up with the exit';
-
-/**
- * StdoutIncompleteNote is the record of an exit announced before the stdout reader caught up with it
- * (ExitInfo.stdoutIncomplete), as the driver renders it into a failure's text. It names no failure class: the
- * classification never reads it as one.
- */
-export const StdoutIncompleteNote = 'stdout records incomplete: its reader had not caught up with the exit';
-
-/** ExitReporter is the optional face of a Handle that can describe its process's exit once done() is true. */
-export interface ExitReporter {
-  exitInfo(): ExitInfo;
-}
-
 /**
  * EnvToolWindow is the environment variable through which the station threads its supervision tool window Y
  * (milliseconds) into every step process, whatever the harness. The step scripts derive their deadline from it

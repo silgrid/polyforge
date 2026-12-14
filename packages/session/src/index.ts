@@ -1,4 +1,4 @@
-export { type Delivery, type ExitInfo, DispositionStarted, DispositionQueued, DispositionHandled } from './frame/index.ts';
+export { type ExitInfo } from './frame/index.ts';
 export { LiveReply } from './live-reply.ts';
 export { readHistoryImage } from './history-images.ts';
 export { piCatalog } from './adapters/pi-options.ts';
