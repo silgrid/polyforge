@@ -94,7 +94,7 @@ export const watch: Verb = {
       return;
     }
     if (args.length === 1 && args[0] !== '') {
-      cli.bindRef(args[0]!); // a <project>#<seq> names its Cell in a shared directory 
+      cli.bindRef(args[0]!); // a <project>#<seq> names its Cell in a shared directory
       return watchOnceVerb(cli, fs, args[0]!);
     }
     if (args.length > 1) throw new Error('watch: expected one work item id (with --once)');

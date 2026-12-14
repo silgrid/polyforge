@@ -120,7 +120,7 @@ const queueVerb: Verb = {
     };
     // local checks ahead of any config resolution or wire call
     queueFilter(input);
-    cli.bindProject(project); // --project names its Cell in a shared directory 
+    cli.bindProject(project); // --project names its Cell in a shared directory
     // without --project and --readable: every mapped project, merged
     const merged = project === '' && input.readable !== true;
     if (merged) {
@@ -251,7 +251,7 @@ const cancelVerb: Verb = {
   setup() {},
   async run(cli, _fs, args) {
     if (args.length !== 1) throw new Error('cancel: expected exactly one work item id');
-    cli.bindRef(args[0]!); // a <project>#<seq> names its Cell in a shared directory 
+    cli.bindRef(args[0]!); // a <project>#<seq> names its Cell in a shared directory
     const raw = await stationClient(await cli.engine())(socket.postJobsCancel, { params: { wi: args[0]! } });
     finishRead(cli, raw, source => decode(api.WorkItem, source), (wi) => cli.stdout.write(`cancelled ${wi.slug ?? ''} (status ${wi.status ?? ''})\n`));
   },

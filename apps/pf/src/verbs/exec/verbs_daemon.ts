@@ -51,7 +51,7 @@ export const submitVerb: Verb = {
   async run(cli, fs, args) {
     if (args.length !== 1) throw new Error('submit: expected exactly one work item id');
     const id = args[0]!;
-    cli.bindRef(id); // a <project>#<seq> names its Cell in a shared directory 
+    cli.bindRef(id); // a <project>#<seq> names its Cell in a shared directory
     let models: string[] | null = null;
     if (str(fs, 'models') !== '') {
       try {
