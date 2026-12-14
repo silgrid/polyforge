@@ -9,7 +9,7 @@ const bridge = () => (window as Window & { polyforgeClient?: Bridge }).polyforge
  * The Mac app's inset title bar (window.polyforgeClient.windowChrome): marks <html data-titlebar="inset"> and gives
  * the traffic lights' width as --titlebar-inset (0 while the window is full screen, where macOS hides them), so the
  * toolbar row can move the window and leave room for them (app-shell.css). Full screen also marks <html data-fullscreen>:
- * with no lights the brand centres in its whole block (owner 12-06, polyforge#313). Without it — an older app, a
+ * with no lights the brand centres in its whole block . Without it — an older app, a
  * browser — the page is unchanged.
  */
 export function applyWindowChrome(root = document.documentElement) {

@@ -306,7 +306,7 @@ test('session permissions take a point or null, word each preset for the harness
   assert.equal((await raw(path(id))).status, 401);
   assert.equal((await get(raw, 'missing', cookie)).status, 404);
   assert.equal((await post(id, { access: presets.ask }, 'https://other.test')).status, 403);
-  // dev.30's body, a point that does not read, a second key: refused before anything is checked
+  // A body as an older page sends, a point that does not read, a second key: refused before anything is checked
   assert.equal((await post(id, { profile: 'confirm' })).status, 400);
   assert.equal((await post(id, { access: { ...presets.ask, autonomy: 'auto' } })).status, 400);
   assert.equal((await post(id, { access: { ...presets.ask, enforce: 'soft' } })).status, 400);
@@ -890,7 +890,7 @@ test('maintenance needs the workstation Origin (also HTTPS) and an active owner 
   const cookie = await stationCookie(raw);
   const other = await stationCookie(raw);
   assert.equal((await lease(cookie, 'enter', { origin: '' })).status, 403);
-  // The former fixed loopback origin no longer opens maintenance on an HTTPS workstation.
+  // The fixed loopback origin never opens maintenance on an HTTPS workstation.
   assert.equal((await lease(cookie, 'enter', { origin: maintenanceOrigin })).status, 403);
   assert.equal((await lease(cookie, 'enter', { host: 'other.station.test' })).status, 403);
   assert.equal((await raw(maintenancePath, { headers: { cookie, origin } })).status, 405);
@@ -1487,7 +1487,7 @@ test('The page client exercises both harnesses without starting one on create, l
   await claudeEvents.close();
 });
 
-// static.ts (WEBPERF, dev.28): assets compressed and kept for good; the page revalidated by ETag every time (304).
+// static.ts (WEBPERF): assets compressed and kept for good; the page revalidated by ETag every time (304).
 test('the page\'s content-hashed assets are cached for good and compressed; the page itself is revalidated every time', { timeout: 10_000 }, async t => {
   const { config, web } = await setup(t);
   await mkdir(join(web, 'assets'));
@@ -2241,7 +2241,7 @@ test('a start the service itself refuses keeps its status and reason: a saved Ef
   assert.equal((await save('model', 'fixture-model')).status, 200);
   assert.equal((await save('effort', 'high')).status, 200);
   const { id } = await api.create('claude', workspace);
-  // The model's catalog no longer offers the saved Effort.
+  // The model's catalog has dropped the saved Effort.
   efforts = ['low'];
   const response = await resume(raw, id, cookie);
   assert.equal(response.status, 409);
@@ -2424,7 +2424,7 @@ test('over plain HTTP the login cookie has no Secure flag, and Host and Origin a
   assert.equal((await login(raw, { origin: 'http://evil.test', 'sec-fetch-site': 'cross-site' })).status, 403);
   const res = await login(raw, browser);
   assert.equal(res.status, 200);
-  // A browser at an origin with an explicit port gets its port's cookie too (several hosts at one address, dev.31).
+  // A browser at an origin with an explicit port gets its port's cookie too (several hosts at one address).
   const [setCookie, portCookie] = res.headers.getSetCookie();
   assert.match(setCookie, /^pi_web_session=[^;]+; HttpOnly; SameSite=Strict; Path=\/; Max-Age=\d+$/);
   assert.equal(portCookie, setCookie.replace(/^pi_web_session=/, 'pi_web_session_30141='));

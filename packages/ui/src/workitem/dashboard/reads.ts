@@ -6,7 +6,7 @@ import type { DashboardLens, DashboardStatus } from '@polyforge/contract';
 import { HostError, hostJson, usePoll } from '@polyforge/ui/kit/browser';
 
 /**
- * Every page of the dashboard reads refreshes this often (v2 §12 dev.31): what comes from the live view — 运行态势's
+ * Every page of the dashboard reads refreshes this often (v2 §12): what comes from the live view — 运行态势's
  * 需要关注 and live numbers, 执行 at running, 模型与 harness — every 10 s (the host keeps one read 10 s); the other lists
  * 30 s, 执行池 30 s, a project 2 minutes.
  */

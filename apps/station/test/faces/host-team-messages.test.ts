@@ -390,7 +390,7 @@ test('the owner is who the Cell\'s AIHub key answers for (whoami): a Cell added 
 test('an AIHub without whoami says so, apart from an identity that cannot be read: its fix is an AIHub upgrade', async t => {
   const f = await fixture(t);
   const noWhoami = '这个 AIHub 版本不支持识别本人账号（缺 whoami），请升级 AIHub。';
-  // The router of an AIHub before polyforge#290 has no /api/v1/me: pf answers HTTP-404 "404 page not found".
+  // The router of an older AIHub has no /api/v1/me: pf answers HTTP-404 "404 page not found".
   await f.replies({ whoami: refuse('HTTP-404', '404 page not found') });
   assert.equal((await f.raw(at(api))).body.unavailable, noWhoami);
   for (const reply of [await f.raw(at(`${api}/${id}`)), await f.raw(at(api), { method: 'POST', body: { to: peer, text: 'hi' } }),
@@ -620,7 +620,7 @@ test('group messages name every sender, members who left through the contacts an
   assert.deepEqual(shown.body.messages.map(({ sender, senderName, mine }: Record<string, unknown>) => [sender, senderName, mine]), [
     [owner, 'Owner', true], [peer, '同行', false], ['left-member', '已退群的人', false], ['ghost', 'ghost', false]]);
   assert.equal(shown.body.newestSeq, 4);
-  // The contacts are read only because some sender is no longer a member.
+  // The contacts are read only because some sender has left the project.
   await f.replies({ list: json({ conversations: [{ ...group, last_seq: 4 }] }), history: json({ messages: [inGroup(peer, 2)] }) });
   const before = (await f.calls()).filter(args => args === contactsArgs('polyforge')).length;
   assert.equal((await f.raw(at(`${api}/${groupId}`))).body.messages[0].senderName, '同行');

@@ -151,7 +151,7 @@ export const readingPositions = new Map<string, ReadingPosition>();
 export type ToolEnd = { toolCallId: string; toolName: string; isError: boolean; output?: string };
 
 /**
- * The session component: its history stream, rows, tool rows, composer and controls (lanes/D26-dist/SESS/interface.md).
+ * The session component: its history stream, rows, tool rows, composer and controls.
  * The conversation page shows it as SessionView; another page embeds it by session id.
  */
 export type SessionPanelProps = {
@@ -557,7 +557,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
           replayRead = undefined;
           setBlocks({});
         }
-        // The live calls of earlier turns the read no longer holds go, as a refreshed page would not show them.
+        // The live calls of earlier turns the read does not hold go, as a refreshed page would not show them.
         dispatchTools({ type: 'history', keys: new Set(historyView.tools.map(tool => tool.key)), before: seen });
         // After a gap the durable snapshot can contain messages that never appeared in SSE.
         setLive(messages => recovering ? [] : remainingMessages(historyView, messages, arrivals.current, seen));
@@ -605,7 +605,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
 
     function failed(text: string) {
       // A watch that had connected may catch up from where it stood: the view keeps what it shows until the host says it
-      // no longer keeps what was missed.
+      // keeps none of what was missed.
       if (watcher && watcher.token === connectedToken) resumeToken = watcher.token;
       connectedToken = undefined;
       replayRead = undefined;
@@ -713,7 +713,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       retryInFlight = true;
       setRetrying(true);
       try {
-        // First the watch catches up from where it stood; only a host that no longer keeps what was missed (a gap too
+        // First the watch catches up from where it stood; only a host that keeps none of what was missed (a gap too
         // long, a restarted service) makes the view read the history again.
         let fresh = false;
         if (resumeToken) {
@@ -821,7 +821,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         case 'connected': {
           connectedAt = Date.now();
           connectedToken = event.resumable ? token : undefined;
-          // It asked to catch up and the host no longer keeps what it missed: what the view showed running may have ended.
+          // It asked to catch up and the host keeps none of what it missed: what the view showed running may have ended.
           const gap = resumeToken !== undefined && !event.resumed;
           resumeToken = undefined;
           streamFailed = false;
@@ -1564,7 +1564,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     el.scrollTo({ top: el.scrollHeight, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
   const messages = [...history.messages, ...live];
-  // A phone writes a message's time only ten minutes or more after the one before (polyforge#318).
+  // A phone writes a message's time only ten minutes or more after the one before.
   const quiet = phone ? quietTimes(messages) : undefined;
   const pendingText = pending?.text;
   const pendingMessage = useMemo<Message>(() => ({ role: 'user', text: pendingText ?? '' }), [pendingText]);

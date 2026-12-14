@@ -160,7 +160,7 @@ function AgentCard({ run, settled }: { run: ToolRun; settled: boolean }) {
   const description = argText(run.args, 'description');
   const kind = argText(run.args, 'subagent_type');
   const prompt = argText(run.args, 'prompt');
-  // `settled`: the live turn does not report on this call, so a running sub-agent can no longer report how it ended.
+  // `settled`: the live turn does not report on this call, so a running sub-agent cannot report how it ended.
   const unconfirmed = agent.status === 'running' && (settled || run.status === 'unknown');
   return <details className="session-tool" data-kind="agent" data-tool-key={run.key} data-state={unconfirmed ? 'unknown' : agentState[agent.status]}>
     <summary>
@@ -579,7 +579,7 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
     if (turn.kind === 'flat') {
       return [...renderRows(anchor ? [anchor] : []), head, ...renderRows(anchor ? turn.rows.slice(1) : turn.rows, turn)];
     }
-    // A wake or a compaction re-keys it too (#328: the reply shown of the round before is not counted in `messages`).
+    // A wake or a compaction re-keys it too: the reply shown of the round before is not counted in `messages`.
     const rounds = `${turn.woken ? `:${turn.woken}` : ''}${turn.compacted ? `:c${turn.compacted}` : ''}`;
     const id = `${foldKey}:${turn.anchor?.key ?? 'head'}:${turn.answered ? `answered:${turn.messages}${rounds}` : 'open'}`;
     const { final, shown, current, after } = turn;
@@ -593,8 +593,8 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
       <ProcessFold key={`process:${id}`} id={id} label={processLabel(turn)} defaultOpen={turn.open}
         reveal={reveal !== undefined && turn.process.some(row => row.run?.key === reveal)}
         // The head comes after the fold line and the open process, right over the answer, as pi-web's model label sits
-        // over its reply (owner 2026-12-03).
-        // Folded, the last reply of each earlier round shows after the head (#328), then the round in progress or the
+        // over its reply.
+        // Folded, the last reply of each earlier round shows after the head, then the round in progress or the
         // answer, and the calls after it of a turn that stopped on one; each shows its model when that is not the one
         // shown before it.
         after={open => [head,

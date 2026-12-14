@@ -6,7 +6,7 @@ import { ErrorDetail, failureDetail } from './ErrorDetail.tsx';
 import { toast } from './toast.tsx';
 
 /*
- * An action that asks first, the one way on every page (dev.30 CU8 (c), owner 12-03): the dialog says what goes and
+ * An action that asks first, the one way on every page : the dialog says what goes and
  * whether it comes back; its confirm key runs the action while the dialog stays, busy. A failure stays in the dialog in
  * one sentence, the host's words under 「详情」. Cancel, Esc and × close the dialog also while it works: the action goes
  * on, and a toast says how it ended.

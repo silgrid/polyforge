@@ -353,7 +353,7 @@ test('creates the default chain\'s row, unsets its last model with section CAS, 
   assert.deepEqual((await service.read(verify)).tiers, [{ id: 'default', name: 'default', candidates: [], builtin: true }]);
   assert.equal(reloads(trace()).length, 2);
   // An empty list with no row to remove is refused, and so is an expected empty row (pf stores none) and any row but
-  // default (polyforge#316: the capability tier is gone); pf is not asked.
+  // default; pf is not asked.
   const before = trace().length;
   await assert.rejects(service.write({ kind: 'tier', id: 'default', expected: null, candidates: [] }, verify),
     (error: { status?: number; message?: string }) => error.status === 400 && error.message === '主机默认回退链至少需要一个模型。');

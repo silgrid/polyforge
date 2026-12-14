@@ -1,5 +1,5 @@
-// flag.ts — Go's flag package as the pf CLI uses it (polyforge#286 dev.29
-// C0; Go: the standard library's flag, go1.26, ContinueOnError): `-x` and
+// flag.ts — Go's flag package as the pf CLI uses it
+// (Go: the standard library's flag, go1.26, ContinueOnError): `-x` and
 // `--x`, `-x=v`, `-x v` (a bool takes no separate value), `--` ends the
 // flags, parsing stops at the first positional; the same error lines
 // ("flag provided but not defined: -x", "flag needs an argument: -x",

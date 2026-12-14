@@ -1,6 +1,6 @@
-// 模型与 harness (design v2 §7, dev.31): 现在在跑 — per harness and model, how many jobs run it now and how many of them
+// 模型与 harness (design v2 §7): 现在在跑 — per harness and model, how many jobs run it now and how many of them
 // wait out a rate-limit backoff, from AIHub's live view (GET /api/dashboard/live, every 10 s).
-// A model's row opens 执行 at running filtered by it. The 24-hour and version tables need dispatch records (v0.4 M1).
+// A model's row opens 执行 at running filtered by it. The 24-hour and version tables need dispatch records, a later release.
 import type { DashboardLens, DashboardLive } from '@polyforge/contract';
 import { byModel, laterText, liveUnsupportedText } from './model.ts';
 import { HostError } from '@polyforge/ui/kit/browser';

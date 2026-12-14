@@ -44,7 +44,7 @@ export function SettingsPolyforge({ props, tab, target, navigate, workspacesTab,
   const [cell, selectCell] = useState(target.cell);
   const [project, selectProject] = useState(target.project);
   const [workspace, selectWorkspace] = useState(target.workspace);
-  // A desktop shows 连接, 项目 and 用户 as one page, the tabs of the AIHub picked (owner 12-05); a phone as three pages.
+  // A desktop shows 连接, 项目 and 用户 as one page, the tabs of the AIHub picked; a phone as three pages.
   const phone = usePhone();
   const merged = !phone && tab !== 'workspaces';
   const projects = useProjectList(Boolean(props.workstation?.connected) && merged);
@@ -60,7 +60,7 @@ export function SettingsPolyforge({ props, tab, target, navigate, workspacesTab,
 
 /**
  * 连接's notices atop the page: the pf engine down (F2), and the Cell list pf could not read (the page's sentence, then
- * pf's cause with 「复制详情」, owner Q8 #14). The Harness sessions' skill link is Harness's notice (nav.tsx, inventory b10).
+ * pf's cause with 「复制详情」). The Harness sessions' skill link is Harness's notice (nav.tsx, inventory b10).
  */
 export function cellsNotices(props: SettingsViewProps): (PageNotice | undefined)[] {
   const { issues, failures } = props;
@@ -98,8 +98,8 @@ function cellMappings(index: WorkspaceIndex | undefined, profile: string) {
 }
 
 /**
- * A desktop's AIHub page (owner 12-05): 连接, 项目 and 用户 as the tabs of the AIHub picked; its projects fold under its
- * row in the list (owner 12-05: the list's rows fold), a project picked there shows on 项目.
+ * A desktop's AIHub page: 连接, 项目 and 用户 as the tabs of the AIHub picked; its projects fold under its
+ * row in the list, a project picked there shows on 项目.
  */
 type Merged = { tab: PolyforgeTab; project?: string; selectProject: (project?: string) => void; projects: ProjectList; target: SettingsTarget };
 const aihubTabs: readonly PageTab<PolyforgeTab>[] = [{ id: 'cells', label: '详情' }, { id: 'projects', label: '项目' }, { id: 'users', label: '用户' }];
@@ -180,7 +180,7 @@ function Cells({ props, id, select, navigate, merged, versionSection, butler, hu
       </div>}
     </div>;
   };
-  // Adding an AIHub is a desktop's (polyforge#318): a phone lists, checks and re-keys them only.
+  // Adding an AIHub is a desktop's: a phone lists, checks and re-keys them only.
   const phone = usePhone();
   const cellAdd = (open?: boolean) => phone ? null : <CellAdd blocked={blocked} onAdd={onAddCell} onRefresh={onRefreshSettings} open={open}
     onOpen={() => setAdded(undefined)} onClose={() => setAdding(false)}
@@ -355,7 +355,7 @@ function CellDetails({ cell, index, navigate, admin, readOnly, onSave, host, rot
   /** Present for a connected workstation's Cell other than default that is not removed yet; run is missing while settings reload. */
   remove?: { run: SettingsViewProps['onRemoveCell']; onRemoved: () => void };
 } & Pick<PolyforgeExtras, 'versionSection' | 'butler'>) {
-  // A phone offers no way to 工作空间, a page it does not list (polyforge#318).
+  // A phone offers no way to 工作空间, a page it does not list.
   const phone = usePhone();
   const mappings = cellMappings(index, cell.id);
   // pf's directories for this Cell and the ones the workspace index maps to it, once each.

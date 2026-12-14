@@ -130,7 +130,7 @@ export function WorkspaceNav({ props, selected, hidden, onSelect }: {
 
 const unregisteredTitle = '未登记的映射';
 
-/** A desktop's tabs of a workspace (owner 12-05): its name and state, its project bindings, its upkeep. */
+/** A desktop's tabs of a workspace: its name and state, its project bindings, its upkeep. */
 const workspaceTabs = [
   { id: 'basics', label: '基本信息' }, { id: 'bindings', label: '项目绑定', sections: ['bindings'] },
   { id: 'upkeep', label: '维护', sections: ['maintenance'] },

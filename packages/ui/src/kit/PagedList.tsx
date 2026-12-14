@@ -19,7 +19,7 @@ export function ListEnd({ state, error, onLoad, noun, count, read }: {
   state: ListEndState; error?: string; onLoad: () => void;
   /** What the list holds, e.g. 工单, for the arrow's accessible name. */
   noun: string;
-  /** How many rows the list has read: new rows move the end, so where it was seen before no longer counts. */
+  /** How many rows the list has read: new rows move the end, so an earlier place is stale. */
   count: number;
   /**
    * The first-page read the rows come from: a new one (the scope read again, as many rows as before) reads on from an

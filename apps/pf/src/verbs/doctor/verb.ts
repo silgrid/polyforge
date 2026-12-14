@@ -1,16 +1,16 @@
-// verb.ts — `pf doctor`, the station's single health face (polyforge#286
-// dev.29 C8; Go: internal/polyforge/cli/verbs_doctor.go cmdDoctor,
+// verb.ts — `pf doctor`, the station's single health face
+// (Go: internal/polyforge/cli/verbs_doctor.go cmdDoctor,
 // countFails).
 //
 // Exit codes: 0 every check passes, 1 any check fails, 2 usage errors.
 // --json emits doctorReport (report.ts). The human output is the default
 // Cell's full report, then one section per named Cell under a header
 // naming the Cell and its file. `--profile` narrows nothing: the doctor
-// always examines every Cell (polyforge#20). The verb loads the config
+// always examines every Cell. The verb loads the config
 // itself (NoConfigLoad): an unloadable config is the subject of the
 // report, not an early exit. Credential values are never shown.
 //
-// dev.29 removes --harness (§9.1 K-1: no row of that projection is left),
+// Removed flags: --harness (§9.1 K-1: no row of that projection is left),
 // --prune-chat-state (D7), --fix-harness-prompts (Y3) and
 // --fix-install-layout (plan-arch: doctor_layout goes with the bare-metal
 // install); their rows are gone with them.

@@ -1,4 +1,4 @@
-// registry-unreachable (polyforge#286 dev.31 REG-HOST; workflow-design §5.2): a step or task agent reaches none of
+// registry-unreachable (workflow-design §5.2): a step or task agent reaches none of
 // the AIHub workflow registry's routes — the /aihub proxy refuses its token DAEMON-403 for every one of them
 // (read or write), and the step's hub verbs (its only AIHub path, stephub.ts) name none of them. The claim's fetch
 // by content hash is the daemon's own (the Cell's credential), never a step's.

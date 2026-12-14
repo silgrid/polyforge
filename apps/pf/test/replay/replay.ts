@@ -1,4 +1,4 @@
-// replay.ts — replays one recorded Go test's pf runs against a pf under test (polyforge#286 dev.29 CR).
+// replay.ts — replays one recorded Go test's pf runs against a pf under test.
 //
 // Per test: a base dir from mkdtemp holds everything — T (the private TMPDIR, <tmp>; a run's t.TempDir
 // <tmp>/<NNN> is T/s<k>/<NNN>, k numbering the Go (sub)test names), H (testenv.Main's process home), cwd (the
@@ -6,7 +6,7 @@
 // Per run, in order: restore the recorded config files, set the env the way runPf did (testenv.Main's
 // environment, clearEnv, a fresh HOME and XDG_CONFIG_HOME, then the recorded env), serve the run's recorded
 // requests on the socket the run names, run `<pf> <argv>` with an empty stdin, compare exit/stdout/stderr.
-// A run of the extended recording (dev.29 CREC: it carries a tree) starts instead from exactly its recorded
+// A run of the extended recording (it carries a tree) starts instead from exactly its recorded
 // tree (tree.ts: the test-built dirs synced to it, whatever an earlier run left), its recorded environ and
 // working directory, and each recorded socket — every one the tree holds, too — gets its own engine; after it,
 // the trees are read back and checked against the recorded tree after the run (the run's own writes).

@@ -26,11 +26,11 @@ export function relativeTime(at: number, now: number, style: 'row' | 'page' = 'r
   return relative.format(-Math.round(ago / size), unit);
 }
 
-/** How close to the message before it a phone's message says no time (polyforge#318, UI audit S-B1). */
+/** How close to the message before it a phone's message says no time. */
 export const quietTimeGap = 10 * minute;
 
 /**
- * The messages a phone writes no time under (polyforge#318): of those that write one — a prompt, a turn's answer (its last
+ * The messages a phone writes no time under : of those that write one — a prompt, a turn's answer (its last
  * reply before the next prompt) — each less than quietTimeGap after the last time written. A tap on one still shows it
  * with its actions (SessionMessage).
  */

@@ -30,7 +30,7 @@
 /* Focus: the gutter's edge turns blue and its numbers darker (the textarea draws no outline over the text). */
 .file-editor:focus-within .file-code-gutter { border-inline-end-color: var(--blue); color: var(--dim); }
 /* A window at the phone layout's width keeps 16px text in the editor (no zoom on focus in a touch browser), as the
-   other inputs do; a phone has no editor (polyforge#318). */
+   other inputs do; a phone has no editor. */
 @media (max-width: 700px) {
   .file-code.file-editor { font-size: calc(16px * var(--pf-ui-scale, 1)); line-height: 22px; }
   .file-editor .file-code-line-mark { top: calc(6px + var(--line) * 22px); height: 22px; }

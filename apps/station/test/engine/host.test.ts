@@ -1,4 +1,4 @@
-// host (polyforge#286 dev.29 E6, F20): a real station process — the dev entry under `node --conditions=source`, a
+// host: a real station process — the dev entry under `node --conditions=source`, a
 // hermetic environment (HOME, XDG_* and the data dir in a fresh temp dir; no process.env inherited), an AIHub
 // address nothing listens on — answers GET /status on its socket, refuses a second station on the same data dir,
 // and ends 0 on SIGTERM. Run it in a network namespace (tools/netns-run.sh).

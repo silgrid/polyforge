@@ -21,7 +21,7 @@ const user = (profile = ''): Identity => ({ kind: 'user', profile });
 const agent = (kind: 'step' | 'task', cell: string): Identity => ({ kind, claims: { cell, wi: 'wi_1', step: kind === 'task' ? 'tsk_1' : 'build', round: 1, spawnN: 1, kind } });
 
 /**
- * dev.29's table (the dev.28 Go mux as conformance/tables/uds-routes.json froze it — deleted in dev.30 — less its 17
+ * The table (the Go mux as conformance/tables/uds-routes.json froze it), less its 17
  * cut rows and the Host's "/" forward): 8 Host rows, 25 Cell rows, in that table's order.
  */
 const DEV29_ROWS = [
@@ -81,13 +81,13 @@ const ADDED_ROWS = [
   'cell GET /task/work-items',
 ];
 
-/** The Cell copies dev.30 merged into their Host rows: only the Host's forward reached them. */
+/** The Cell copies merged into their Host rows: only the Host's forward reached them. */
 const MERGED_ROWS = ['cell GET /status', 'cell POST /ops/config', 'cell POST /config/reload'];
 
 /** The rows deleted since that table: each meets the router's 404, as any unknown route. */
 const REMOVED_ROWS = ['host POST /ops/drain', 'host POST /ops/config', 'cell POST /ops/config'];
 
-/** The rows dev.29 cut (its CUT_ROUTES): each one meets the router's 404, as any unknown route. */
+/** The rows Go cut (its CUT_ROUTES): each one meets the router's 404, as any unknown route. */
 const CUT_ROWS: [string, string][] = [
   ['GET', '/ops/unclassified'], ['POST', '/ops/restart'], ['POST', '/shutdown'], ['GET', '/decisions'], ['POST', '/decisions/dismiss'],
   ['PATCH', '/profiles/alpha'], ['DELETE', '/profiles/alpha'], ['POST', '/profiles/alpha/cleanup'], ['GET', '/models'], ['POST', '/machine/role'],

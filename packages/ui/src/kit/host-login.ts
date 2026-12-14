@@ -48,7 +48,7 @@ export type LoginRenewal = {
   snapshot(): RenewalView;
   /** The browser's prompt: signs in with `key`; a wrong one keeps the prompt open with the reason. */
   submit(key: string): Promise<void>;
-  /** The prompt's 「稍后」, ×, Esc, also while it signs in: the sign-in only reads, so it is aborted (owner 12-03). */
+  /** The prompt's 「稍后」, ×, Esc, also while it signs in: the sign-in only reads, so it is aborted. */
   cancel(): void;
   /** 「重新登录」 after a cancelled prompt. */
   reopen(): void;

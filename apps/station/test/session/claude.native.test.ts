@@ -185,7 +185,7 @@ test('Claude CLI: a truncating resume continues the same native session from bef
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The authorization point on the real CLI (auth-model §2.1, dev.31 AUTH-SESSION): a local fake Messages endpoint asks
+// The authorization point on the real CLI (auth-model §2.1, AUTH-SESSION): a local fake Messages endpoint asks
 // for one tool call per scripted prompt; nothing reaches a real model.
 
 // A Messages stream whose one block is a tool call.

@@ -1,6 +1,6 @@
 // memory.ts — the memory show's CLI wiring and human face, what `pf memory
-// show` and `pf step memory show` share (polyforge#286 dev.29 C2 and C6,
-// one copy since CDEDUP; Go: internal/polyforge/cli/verbs_aihub.go
+// show` and `pf step memory show` share (one copy since
+// CDEDUP; Go: internal/polyforge/cli/verbs_aihub.go
 // memoryShowWith, the memory show header). The ops, the metadata decode,
 // the writer line, the body cap and the --json content composition are the
 // memory package's (@polyforge/memory); `pf step` loads this on every

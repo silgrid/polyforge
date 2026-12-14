@@ -1,4 +1,4 @@
-// context.ts — the CLI's own invocation context (polyforge#572 T2D): the base call context (the execution
+// context.ts — the CLI's own invocation context : the base call context (the execution
 // package's, which the station constructs with its in-process link) plus what only the CLI has — its stdio writers
 // and its socket link.
 

@@ -1,4 +1,4 @@
-// helpers.ts — the `pf file` tests' fixtures (polyforge#286 dev.29 C1): an
+// helpers.ts — the `pf file` tests' fixtures: an
 // in-process pf run (Go's runPf with a stdin), a fake station on a unix
 // socket recording every request, a scratch Host config mapping the project
 // "polyforge", and the develop lane of the Go carrier tests.

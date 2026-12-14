@@ -1,5 +1,5 @@
 // input.ts — how a verb reads a value that may come from stdin or a file
-// (polyforge#286 dev.29 C1 and C5, one copy since CDEDUP; Go:
+// (one copy since CDEDUP; Go:
 // internal/polyforge/cli/verbs_aihub.go readValueOrStdin over ctx.Stdin).
 
 import { readFileSync } from 'node:fs';

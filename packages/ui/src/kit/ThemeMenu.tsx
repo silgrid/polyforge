@@ -8,7 +8,7 @@ const choiceIcons = { system: 'auto', light: 'sun', mist: 'mist', dark: 'moon' }
 type ThemeIcon = ComponentType<{ name: (typeof choiceIcons)[ThemeChoice] | 'check' }>;
 
 /**
- * The top bar's theme menu (owner 12-06: a drop-down that shows an icon), on a desktop and a phone alike: the button
+ * The top bar's theme menu (a drop-down that shows an icon), on a desktop and a phone alike: the button
  * shows the current choice's icon; it opens below the button, its right edge at the button's, the four choices of
  * 设置 › 界面 › 外观 (ui/theme.ts themeChoices) with their icons and names, the current one checked. A pick applies and
  * is saved at once (App's setTheme); Esc, a click outside or the focus leaving close it. ↑ ↓ Home End move between the

@@ -1,4 +1,4 @@
-// verbs_watch.ts — `pf watch` (polyforge#286 dev.29 C6; Go:
+// verbs_watch.ts — `pf watch` (Go:
 // internal/polyforge/cli/verbs_watch.go and the watch routes of
 // cli/daemon.go):
 //
@@ -94,7 +94,7 @@ export const watch: Verb = {
       return;
     }
     if (args.length === 1 && args[0] !== '') {
-      cli.bindRef(args[0]!); // a <project>#<seq> names its Cell in a shared directory (polyforge#291)
+      cli.bindRef(args[0]!); // a <project>#<seq> names its Cell in a shared directory
       return watchOnceVerb(cli, fs, args[0]!);
     }
     if (args.length > 1) throw new Error('watch: expected one work item id (with --once)');

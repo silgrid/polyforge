@@ -1,4 +1,4 @@
-// guard (polyforge#286 dev.29 E0; plan-arch §3, G6): the token guard in front of every route. A1's spike
+// guard (plan-arch §3, G6): the token guard in front of every route. A1's spike
 // tokens.test.ts, its 7 cases rewritten for identify/guardRefusal over K0's TokenRegistry, plus the Host routes a
 // step or task agent never reaches and the Go wording (routes.go:1021-1093, profiles.go:24-38) with the caller
 // named by its dispatch instead of its pid.

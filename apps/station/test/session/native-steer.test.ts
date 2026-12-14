@@ -285,7 +285,7 @@ for (const bin of bins) {
     assert.match(noticeText, /The user steered this agent once while it ran \(it followed these instructions too\):\n- STEER-PAGE$/);
     assert.deepEqual(rpc.entries('polyforge.subagent-steer').map(entry => [entry.agentId, entry.by, entry.text]),
       [[agentId, 'model', 'STEER-MODEL'], [agentId, 'user', 'STEER-PAGE']]);
-    // The finished agent refuses steers: the route sees agent.json is no longer running.
+    // The finished agent refuses steers: the route sees agent.json is not running.
     await rpc.idle();
     await assert.rejects(steerPiSubagent(sessionId, agentId, 'too late'), { httpStatus: 409 });
 

@@ -1,4 +1,4 @@
-// tree.ts — a recorded run's directory trees (polyforge#286 dev.29 CREC; record_test.go recPre). The recording
+// tree.ts — a recorded run's directory trees (record_test.go recPre). The recording
 // carries, per run, the trees the Go test had built before the run — its t.TempDirs (<tmp>/<NNN>/...), the
 // /tmp dirs it registered (/tmp/<prefix>-<n>/...) and testenv's process home (/tmp/pf-test-home-<n>/...) — as
 // the whole tree on a test's first run and a delta (tree + tree_gone) on each later one. The replay folds the

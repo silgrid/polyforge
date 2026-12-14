@@ -1,4 +1,4 @@
-// The workspace index read and its retry (useDesktop.tsx until #572 T3E): one read per connection, reread after an
+// The workspace index read and its retry : one read per connection, reread after an
 // operation changed the workspaces or a Cell, and again once the page's connection is back after one read got no
 // answer. The views hear of a change through `revision`; the shell and its pages read the index itself.
 import { useCallback, useEffect, useRef, useState } from 'react';

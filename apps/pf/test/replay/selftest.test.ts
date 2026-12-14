@@ -1,4 +1,4 @@
-// selftest.test.ts — the replay's own tests (polyforge#286 dev.29 CR): normalization both ways, the output
+// selftest.test.ts — the replay's own tests: normalization both ways, the output
 // comparison, the fake engine, and a whole replay against fixtures/fake-pf.ts. Needs no Go and no TS pf.
 
 import assert from 'node:assert/strict';

@@ -1,4 +1,4 @@
-// The left rail's 「AIHub」 page (design v2, polyforge#286 dev.30; dev.31: what runs where comes from AIHub's live view):
+// The left rail's 「AIHub」 page (design v2; what runs where comes from AIHub's live view):
 // one AIHub of this host and everything the host's saved key for it may read, as 运行态势 / 执行 / 执行池 / 项目 /
 // 模型与 harness, seen 运维视角 or 只看我的. It only reads (GET
 // /api/dashboard*); every change is a jump — 「去设置 ›」, 「在「工单」中打开 ›」 (v2 §15 B2).
@@ -65,7 +65,7 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
   const profile = hub?.profile;
   const name = profile ? aihubName(cells, profile) : '';
   const problem = hub && cellProblem(hub, name);
-  // A phone (polyforge#318, owner 12-06): 运行态势 and 我的工单 (只看我的's 执行) only, its own choice for the visit — the
+  // A phone: 运行态势 and 我的工单 (只看我的's 执行) only, its own choice for the visit — the
   // desktop's saved page and lens stay as they are.
   const phone = usePhone();
   const [phoneTab, setPhoneTab] = useState<DashboardTab>('overview');
@@ -171,7 +171,7 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
       data-detail={phone && tab === 'active' && selected ? true : undefined}>
       <div className="dash-content">
         {/* The title, then the AIHub it shows: the picker names only the AIHub, 「AIHub」 being its accessible name (UI-COPY
-            R1, owner 12-06); the page says it only reads by having nothing that writes. */}
+            R1); the page says it only reads by having nothing that writes. */}
         <header className="dash-head">
           {/* a phone: the sub-pages take the title's place, the title read aloud only (one row above the content) */}
           <h1 id={label} className={phone ? 'shell-visually-hidden' : undefined}>AIHub</h1>

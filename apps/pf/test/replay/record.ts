@@ -1,5 +1,5 @@
-// record.ts — re-records the cli-unit recording from a pf under test (polyforge#286 dev.30 GATE30; the Go
-// recorder, internal/polyforge/cli/record_test.go, went with the Go pf).
+// record.ts — re-records the cli-unit recording from a pf under test (the Go
+// recorder, internal/polyforge/cli/record_test.go, was its origin).
 //
 //   node apps/pf/test/replay/record.ts --pf '<command>' [--golden DIR] [--only T[,T...]] [--match RE]
 //        [--drop FILE] [--label TEXT] [--jobs N] [--timeout MS] [--dry-run]

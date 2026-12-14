@@ -1,5 +1,5 @@
 // readable.test.ts — `pf queue --readable` in-process against a fake
-// station (polyforge#286 dev.30 DASHPF): one AIHub list query naming no
+// station: one AIHub list query naming no
 // project whatever the Cell maps, the list flags passed through, the
 // --project face's output; refused beside --project or --ready and inside
 // a step or a task, nothing sent.

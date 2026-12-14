@@ -1,5 +1,5 @@
 // carries: apps/station/src/static.ts apps/station/src/app-worker.ts
-// The page's files as the host serves them under /app/ (static.ts, WEBPERF dev.28): text files go out compressed as
+// The page's files as the host serves them under /app/ (static.ts, WEBPERF): text files go out compressed as
 // the browser accepts (brotli, else gzip) and decode to the bytes on disk; formats compressed already go out as they
 // are; content-hashed assets are cached for good, the page and its service worker are revalidated every time by
 // ETag (304 while unchanged, the new page at once after a Bundle update); a range request gets the whole file as before.
@@ -166,7 +166,7 @@ test('the page and its service worker are revalidated every time: no-cache with 
   assert.equal(unchanged.status, 304);
   assert.equal(unchanged.headers['cache-control'], 'no-cache');
 
-  // A Bundle update brings a new page: the old validators no longer match, the browser gets the new page and worker.
+  // A Bundle update brings a new page: the old validators stop matching, the browser gets the new page and worker.
   await writeFile(join(web, 'index.html'), page('two'));
   const next = await get('/app/', { ...gzip, 'if-none-match': tag! });
   assert.equal(next.status, 200);

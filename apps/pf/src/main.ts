@@ -1,4 +1,4 @@
-// main.ts — bin/pf's entry (polyforge#286 dev.29 C0; Go: cmd/pf/main.go).
+// main.ts — bin/pf's entry (Go: cmd/pf/main.go).
 // `pf aihub …` is handed to the built-in AIHub binary by process.execve
 // (same pid, CONTRACT D2) before anything else loads; everything else is
 // the CLI (kernel/run.ts). scripts/build.mjs bundles this file into bin/pf

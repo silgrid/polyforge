@@ -20,7 +20,7 @@ function contextMeter(usage?: ContextUsage) {
   return { ratio: Math.min(ratio ?? 0, 1), percent, tokens, hint: `上下文用量，${percent}，${tokens} tokens`, level: contextLevel(ratio) };
 }
 
-/** The usage ring; it opens the usage detail (design: index.html composer-context-meter, lanes/audit-context/plan.md §3). */
+/** The usage ring; it opens the usage detail (design: index.html composer-context-meter). */
 export function ContextMeter({ usage, harness }: { usage?: ContextUsage; harness: Session['harness'] }) {
   const meter = contextMeter(usage);
   const detailId = useId();

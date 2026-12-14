@@ -136,7 +136,7 @@ function WorkItemLink({ id, open, inline = false }: { id: string; open: (id: str
 }
 
 /**
- * 建群: a name and at least one member picked from the contacts. ×, Esc and 取消 close it at any time (owner 12-03); a
+ * 建群: a name and at least one member picked from the contacts. ×, Esc and 取消 close it at any time; a
  * create under way goes on, and a toast says how it ended (`closed` in onCreated; onUnknown when it may have made the group).
  */
 function CreateGroup({ params, contacts, onClose, onCreated, onUnknown }: {
@@ -200,7 +200,7 @@ function CreateGroup({ params, contacts, onClose, onCreated, onUnknown }: {
 /**
  * Team messages of one Cell: direct conversations and contacts, the Cell's projects with their members, and groups.
  * The panel picks the workspace and Cell; every request carries both. The picker opens the toolbar row, the inbox puts
- * its contact count and 刷新团队消息 after it (owner 12-05: one row); the inbox remounts per Cell, the picker stays.
+ * its contact count and 刷新团队消息 after it (one row); the inbox remounts per Cell, the picker stays.
  */
 export function TeamMessages({ scope, workspaceRevision, ...props }: Props) {
   const { open, blocked, icon: Icon, onClose, onUnread } = props;
@@ -243,7 +243,7 @@ function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, i
   const [notice, setNotice] = useState<string>();
   const [creating, setCreating] = useState(false);
   const [removal, setRemoval] = useState<{ id: string; phase: 'confirm' | 'sending' | 'failed'; error?: string; detail?: string }>();
-  // Whether the removal's confirmation is still on screen: closing it never waits for the delete (owner 12-03).
+  // Whether the removal's confirmation is still on screen: closing it never waits for the delete.
   const removalShown = useRef(removal);
   removalShown.current = removal;
   const closed = useClosed();
@@ -321,7 +321,7 @@ function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, i
     return () => controller.abort();
   }, [poll]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Reconcile a newly indexed direct conversation with a draft for a previously unstarted contact.
+  // Reconcile a newly indexed direct conversation with a draft for a contact with no conversation yet.
   useLayoutEffect(() => {
     if (!listing || listing.unavailable !== undefined) return;
     setBindings(current => {

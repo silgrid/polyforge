@@ -1,4 +1,4 @@
-// The 调试 panel's pure part (polyforge#286 dev.31; client README「调试面板」): the host's answer read field by field,
+// The 调试 panel's pure part (client README「调试面板」): the host's answer read field by field,
 // the poll's state, the issues and the verdict, the connection table and the copy. No DOM, no clock of its own: the
 // panel (DebugPanel.tsx) passes what it read and when. The page's own times are on the browser's clock; the host's are
 // read on the host's clock (its `now` plus the time since the answer came), never compared with the browser's.

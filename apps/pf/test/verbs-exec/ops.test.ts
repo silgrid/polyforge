@@ -2,7 +2,7 @@ import { contextWork } from '@polyforge/execution';
 import { checkVersionTicket, milestoneAfterCutoff } from '@polyforge/host';
 const workCalls = contextWork({ versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff });
 // ops.test.ts — the C5 ops and station routes over a fake EngineTransport and
-// a fake AIHub transport (polyforge#286 dev.29 C5): the request shapes the Go
+// a fake AIHub transport: the request shapes the Go
 // DaemonClient tests pin (daemon_test.go TestDaemonClientSubmitFamilyRoundtrip,
 // TestDaemonClientAnswerRoundtrip, TestDaemonClientStatusRoundtrip — run-0
 // recordings the replay cannot drive), the answer op's park door and wake,

@@ -1,5 +1,5 @@
 // The page's service worker, served at /app/sw.js (static.ts), so a phone browser can install the host's page as a web
-// app (Android Chrome's install prompt; iPhone's Home Screen web app, PWA lane dev.27). It exists for installability and
+// app (Android Chrome's install prompt; iPhone's Home Screen web app, PWA lane). It exists for installability and
 // a faster start only: it caches the app shell — index.html and its content-hashed /app/assets/ files — and nothing
 // else. It never answers outside /app/: the API, the event stream, logins and uploads always go to the host, and a
 // navigation goes to the host first (the cached shell only when the host cannot be reached, which then says so).

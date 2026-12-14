@@ -1,4 +1,4 @@
-// aihub.ts — `pf aihub` (polyforge#286 dev.29 C0; Go:
+// aihub.ts — `pf aihub` (Go:
 // internal/polyforge/cli/verbs_aihub_server.go and cmd/pf/main.go's
 // intercept). bin/pf hands `pf aihub <args>` to the built-in AIHub binary,
 // <bundle>/station/aihub/aihub, by process.execve before any CLI dispatch
@@ -7,8 +7,8 @@
 // verb table is the help-only face Go kept: `pf help aihub` and an
 // in-process run of the verb print the launch surface, rendered from the
 // server's flag definitions (internal/aihub/main.go DefineFlags and
-// SubcommandFlagSets: dev.28's, plus dev.30's --backup-keep and dev.31's
-// init --user-id and check), kept the same as the binary's.
+// SubcommandFlagSets, kept the same as the binary's: --backup-keep and
+// init --user-id and check included.
 
 import { accessSync, constants, realpathSync } from 'node:fs';
 import { errnoText } from '../transport/uds.ts';

@@ -517,7 +517,7 @@ test('a dropped stream leaves the terminal running: a new stream attaches it, ge
   assert.equal((await third.stream.shell({ channel: 'again', type: 'attach', terminal: third.terminal, since: third.received })).status, 200);
   assert.equal((await third.stream.shell({ channel: 'more', type: 'attach', terminal: third.terminal, since: 0 })).status, 200);
 
-  // Closing a terminal the page no longer holds (its tab was closed while reconnecting) stops it at once, for its own
+  // Closing a terminal the page has let go of (its tab was closed while reconnecting) stops it at once, for its own
   // login only.
   third.abort();
   await new Promise(resolve => setTimeout(resolve, 200));

@@ -1,4 +1,4 @@
-// The workstation connection (shared/workstation.ts until #572 T3E): the page's one connection to one host, the
+// The workstation connection : the page's one connection to one host, the
 // sessions it lists, the watches and terminals on the page's event stream, and the topic subscriptions — the Transport
 // the shell and its panels call. The transport adapter that binds it to the page's own host is the desktop's
 // (renderer/workstation-transport.ts).
@@ -651,7 +651,7 @@ export class Workstation {
 
   /**
    * A terminal is a channel too: the call ends once the host started it, or attached it (`attach`: its host id and the
-   * bytes the page has); `ready`, output and exit follow as packets. `'gone'`: the host no longer runs the terminal.
+   * bytes the page has); `ready`, output and exit follow as packets. `'gone'`: the host has stopped the terminal.
    */
   private async openTerminal(state: Active, session: Session | undefined, input: Record<string, unknown>): Promise<void | 'gone'> {
     const { terminal, cols, rows, attach } = input as { terminal: string; cols: number; rows: number; path?: string;

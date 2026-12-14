@@ -1,8 +1,8 @@
-// golden.ts — loads conformance/golden/cli-unit/<Test>.jsonl (polyforge#286 dev.29 CR, plan-test R2).
+// golden.ts — loads conformance/golden/cli-unit/<Test>.jsonl (plan-test R2).
 // The format is the Go recorder's (internal/polyforge/cli/record_test.go, file comment): one JSON object per
 // line, request lines ("daemon" | "hub") before the "run" line of the same run number; run 0 tags a request
 // made outside any pf run (a test driving a client directly), which no pf invocation can reproduce.
-// The dev.29 CREC recording adds what a run starts from (environ, cwd, the test-built trees as a delta per
+// The extended (CREC) recording adds what a run starts from (environ, cwd, the test-built trees as a delta per
 // run) and the socket each request reached; a recording without them still reads (the fields are optional).
 
 import { readFileSync, readdirSync } from 'node:fs';

@@ -20,13 +20,13 @@ export const WORKSTATION_COPY = {
     offline: '离线',
     /** A saved host answering as another host (WorkstationStatus 'host-mismatch'). */
     hostMismatch: '地址不符',
-    /** The end of a Mac app's row (owner 12-06, polyforge#314): that host's page in 设置. */
+    /** The end of a Mac app's row : that host's page in 设置. */
     manage: '管理…',
     manageRow: (name: string) => `管理 ${name}…`,
     add: `添加${TERM.remote}`,
     summary: (name: string) => `切换${TERM.host}，当前为 ${name}`,
     opening: (name: string) => `正在打开 ${name}…`,
-    /** A phone app's host switcher (owner 12-05 「乙」): adding happens in the app's own host list. */
+    /** A phone app's host switcher : adding happens in the app's own host list. */
     phoneAdd: `添加${TERM.host}…`,
     refused: '已拒绝',
     revoked: '已移除',
@@ -71,7 +71,7 @@ export const WORKSTATION_COPY = {
     tls: (name: string) => `无法验证 ${name} 的 HTTPS 证书。`,
     /**
      * A saved HTTP address whose port now answers TLS (main/remote-auth.ts): the installer moved the host to HTTPS on the
-     * same host and port (dev.31). The add dialog's SSH login reads its CA and moves the saved one (「直接连接」).
+     * same host and port . The add dialog's SSH login reads its CA and moves the saved one (「直接连接」).
      */
     movedToHttps: (name: string) =>
       `${name} 已改用 HTTPS（远程${TERM.host}升级镜像后只走 HTTPS）：用「添加${TERM.remote} › 新建 Docker ${TERM.host}」登录这台服务器，在已有${TERM.host}里选「直接连接」，会经 SSH 取回证书并改好保存的地址（不重装）。`,

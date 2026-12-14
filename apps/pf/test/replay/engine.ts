@@ -1,4 +1,4 @@
-// engine.ts — the fake engine a replayed run talks to (polyforge#286 dev.29 CR): one HTTP server on a unix
+// engine.ts — the fake engine a replayed run talks to : one HTTP server on a unix
 // socket (in the run's mkdtemp dir) answering the run's recorded daemon calls and Cell-front /aihub/<path>
 // calls. A request is matched by method, target and body (JSON semantically; the query as a multiset) against
 // the run's recorded requests not yet answered, in any order; each recorded request is answered exactly once.

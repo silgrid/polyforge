@@ -1,4 +1,4 @@
-// command.ts — the `pf <verb>` table (polyforge#286 dev.29 C0; Go:
+// command.ts — the `pf <verb>` table (Go:
 // internal/polyforge/cli/cli.go Command, commands, help groups, printUsage,
 // printCommandUsage, printExtensions).
 //

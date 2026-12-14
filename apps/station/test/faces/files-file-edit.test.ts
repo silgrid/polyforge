@@ -267,7 +267,7 @@ test('a save refuses paths, files and bodies it may not write, and leaves the fi
   assert.deepEqual((await readdir(cwd)).sort(), ['binary.bin', 'device-link', 'file.txt', 'folder', 'inner-link.txt', 'invalid.txt',
     'large.txt', 'outside-link', 'pipe', 'secret-link.txt']);
   assert.equal((await preview('file.txt')).json().version, current);
-  // The session's directory replaced by a symlink to elsewhere: no longer authorized.
+  // The session's directory replaced by a symlink to elsewhere: the request is refused.
   await rename(cwd, join(workspace, 'moved'));
   await symlink(outside, cwd);
   await writeFile(join(outside, 'file.txt'), 'outside the session');

@@ -115,7 +115,7 @@ export type ConfirmDialogProps = {
   danger?: boolean;
   onConfirm: () => void;
   /**
-   * Cancel, Esc and the close button, also while busy (owner 12-03): the confirmed action goes on, and the caller tells
+   * Cancel, Esc and the close button, also while busy: the confirmed action goes on, and the caller tells
    * how it ended in a toast once the dialog is gone.
    */
   onCancel: () => void;
