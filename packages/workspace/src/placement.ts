@@ -1,6 +1,5 @@
 // placement.ts — the placement rule of the project-taking verbs (file
-// create, recall, remember; polyforge#286 dev.29 C1 and C2, one copy since
-// CDEDUP; Go: internal/polyforge/cli/verbs_aihub.go unboundProjectRequired,
+// create, recall, remember; Go: internal/polyforge/cli/verbs_aihub.go unboundProjectRequired,
 // checkPlacementProject, projectRequired): a bound Cell refuses a project
 // it does not map, an unbound Cell leaves the judgement to AIHub.
 

@@ -10,7 +10,7 @@
 //	  capsules/<wi>/    work item workspaces (daemon-managed)
 //	  .polyforge/       polyforge-generated files only (no documents) —
 //	                    and workflows/<lane>/, the workspace's user lanes
-//	  scratch/          disposable output in fixed categories (polyforge#121):
+//	  scratch/          disposable output in fixed categories:
 //	                    raw/ (raw data, 3 days), tasks/ (background
 //	                    tasks, 14 days), sessions/ (sessions, 14 days);
 //	                    no loose file at its top level
@@ -45,7 +45,7 @@ export const AgentsNotes = 'AGENTS.md';
 export const ClaudeNotes = 'CLAUDE.md';
 
 // The scratch categories: scratch/'s fixed subdirectories, each named by
-// who writes into it and how long it keeps a batch (polyforge#121). A
+// who writes into it and how long it keeps a batch. A
 // category's immediate subdirectory is one batch — the unit doctor judges
 // and --prune-scratch removes. Everything else under scratch/ is only
 // ever reported, never removed.
@@ -91,7 +91,7 @@ const rootAllowed: ReadonlySet<string> = new Set([
 
 /**
  * generatedAllowed are the entries tolerated under .polyforge/: the user
- * lanes (workflows/) and legacy v1 artifacts nothing generates any more.
+ * lanes (workflows/) and the v1 artifacts nothing generates.
  */
 const generatedAllowed: ReadonlySet<string> = new Set(['workflows', 'repo-map', 'watchers']);
 

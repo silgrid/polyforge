@@ -145,7 +145,7 @@ export type WorkRow = {
   bundle?: string;
   summary?: string; content?: string; updatedAt?: string; currentStep?: string; model?: string; startedAt?: string; endedAt?: string;
   wallMs?: number;
-  /** How many work items name it their parent (the AIHub's summary row, polyforge#286); absent: none known. */
+  /** How many work items name it their parent (the AIHub's summary row); absent: none known. */
   childCount?: number;
   /** Who started it: human, ai or butler; absent: not sent. */
   source?: string;
@@ -382,7 +382,7 @@ export function jobRefusal(data: Record<string, unknown>): string | undefined {
   return data.ok === false && data.outcome === 'refused' && words(error, 2_000) ? error : undefined;
 }
 
-/** One dispatch of a work item's step agent, as `pf watch --transcript` indexes them (polyforge#287). */
+/** One dispatch of a work item's step agent, as `pf watch --transcript` indexes them. */
 type TranscriptDispatch = {
   spawn: number; step: string; harness: string;
   /** Absent on journal lines written before pf recorded rounds. */

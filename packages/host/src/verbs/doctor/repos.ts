@@ -1,5 +1,5 @@
 // repos.ts — `pf doctor`'s "workspace repo clones" row and its read-only
-// git probe layer (polyforge#286 dev.29 C8; Go: internal/polyforge/cli/
+// git probe layer (Go: internal/polyforge/cli/
 // doctor_repos.go). Every directory directly under a mapped workspace's
 // .repo/ carrying a .git is a scan unit (phase one), and so is each of its
 // linked worktrees (`git worktree list --porcelain`, phase two). Per unit:

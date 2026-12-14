@@ -72,5 +72,5 @@ test('the answer stays within 64 KiB at the most streams and rows', { timeout: 1
   t_log(`64 streams + 200 hosts: ${size} bytes, built in ${elapsed.toFixed(2)} ms`);
 });
 
-/** A measurement the handoff records (stdout of the test run), never asserted: the machine is shared. */
+/** A measurement the run's record collects (stdout of the test run), never asserted: the machine is shared. */
 function t_log(text: string) { process.stdout.write(`# debug-snapshot: ${text}\n`); }

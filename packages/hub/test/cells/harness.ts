@@ -1,4 +1,4 @@
-// harness.ts — the Cell face tests' fixtures (polyforge#286 dev.29 E5): temp dirs, a CellCore over fake runtime
+// harness.ts — the Cell face tests' fixtures: temp dirs, a CellCore over fake runtime
 // ports, a Cell registry with a scripted lifecycle, and a key-to-user AIHub on 127.0.0.1 (the suites run in a network
 // namespace: tools/netns-run.sh). Go: daemon/helpers_test.go newTestDaemon, drain_test.go keyUserHub.
 

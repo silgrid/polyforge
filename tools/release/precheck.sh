@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # precheck.sh (RELFLOW C, RELFLOW2): the release kit's own checks run against this checkout before the freeze (INTEG),
 # so a check or smoke gone stale against the product fails there, all at once, and not as a stop-fix-resume cycle in the
-# release run (dev.27: ui-check's renamed button and popover title, verify-mac's markers). Reads the product tree (the
+# release run. Reads the product tree (the
 # checkout's apps/, or --product-root); writes only --work. Every check runs whatever
 # the others did; one report, WORK/report.txt; exit 1 when any check failed. The local gate's G8 runs it on an archive
 # of HEAD (tools/gate/lib/g8.sh), beside the verify step's checks.

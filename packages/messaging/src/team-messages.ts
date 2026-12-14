@@ -359,7 +359,7 @@ function createTeamCell(hub: TeamHub) {
         if (!newest || message.seq > newest.seq) newest = message;
       }
       if (conversation.kind === 'group') {
-        // A member who left the group is no longer in member_names: fall back to the contacts, then to the id.
+        // A member who left the group is missing from member_names: fall back to the contacts, then to the id.
         const { memberNames } = conversation;
         const unnamed = messages.some(message => !Object.hasOwn(memberNames, message.from));
         const contacts = unnamed ? await readContacts(target, owner) : undefined;

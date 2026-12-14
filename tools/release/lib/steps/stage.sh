@@ -32,8 +32,8 @@
 #  2. The VM's site files (`status --json`) must equal the mirror's (an out-of-band page change stops the run).
 #  3. stage.mjs site: build.mjs builds the page from the mirror's live client envelopes (it verifies them with
 #     DIST_PUBKEY); only built files whose bytes differ from the mirror's site/ go up (W/channel/upload); plan.json
-#     says changed/added/unchanged/remove/liveOnly: remove = live files pf-channel published that the build no longer
-#     writes (deleted by this run, b8), liveOnly = the others (never deleted). site_only_guard (lib/common.sh) then
+#     says changed/added/unchanged/remove/liveOnly: remove = live files pf-channel published that the build does
+#     not write (deleted by this run), liveOnly = the others (never deleted). site_only_guard (lib/common.sh) then
 #     refuses anything but site/ files.
 #  4. W/channel/site.diff (diff -u live → built) is printed. Nothing changed: W/channel/noop, no upload, no run;
 #     dev-release.sh stops there.
@@ -210,5 +210,5 @@ printf '%s\n' "$run_name" > "$CW/run"
 tail -n 1 "$L/stage.log"
 jq -r '.pointers | keys[] | "pointer \(.)"' "$CW/plan.json"
 jq -r '.files | to_entries[] | "file    \(.key) \(.value.sha256) \(.value.size)"' "$CW/plan.json"
-# The page build's removals (b8): site files pf-channel published that this page no longer has; rehearse lists them again.
+# The page build's removals: site files pf-channel published that this build does not write; rehearse lists them again.
 jq -r '.site.remove // [] | .[] | "remove  site/\(.)（发布过、这次主页不再生成）"' "$CW/plan.json"

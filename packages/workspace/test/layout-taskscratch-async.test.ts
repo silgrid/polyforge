@@ -1,5 +1,5 @@
 // layout-taskscratch-async.test.ts — taskScratch runs on the engine side, where sync fs is not allowed (K0 F1
-// coding rule 1; polyforge#286 dev.29 CDEDUP item 11): it answers a Promise and makes no sync fs call. Its Go
+// coding rule 1): it answers a Promise and makes no sync fs call. Its Go
 // semantics and errors stay pinned by layout-xval.test.ts.
 
 import { test } from 'node:test';

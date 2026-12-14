@@ -1,5 +1,5 @@
 // analysis-notice.ts — the preparation rule of a ticket just bound to a lane
-// (polyforge#72): on a lane that requires no acceptance the draft moves to
+// on a lane that requires no acceptance the draft moves to
 // ready at once — the routed Cell's judgement is injected — and on one that
 // needs it the station's analysis task (or its decision) takes it. A butler
 // cannot read host status; its project station owns the lane facts and the

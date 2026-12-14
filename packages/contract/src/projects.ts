@@ -15,7 +15,7 @@ export type ProjectsMe = { id: string; displayName: string; kind: 'human' | 'mac
  * management (no /api/v1/me), `unavailable` pf or AIHub failed, `inactive` a Cell that is not serving, `stopped` the
  * host's built-in AIHub is not running.
  *
- * Transition: `unsupported` keeps an AIHub before polyforge#286/#290 readable (the host's projects.ts says what goes
+ * Transition: `unsupported` keeps an AIHub without project management readable (the host's projects.ts says what goes
  * with it). Delete it at the v0.3.0 release (v0.3.0 正式版发布时删除), together with the other compat code of the
  * v0.3.0 release list.
  */

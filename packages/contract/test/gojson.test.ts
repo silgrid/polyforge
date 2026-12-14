@@ -3,7 +3,7 @@
 // conformance/go/gojsonvec) for what the encoder keeps, replayed byte for
 // byte, plus the TS-only cases (Maps, OrderedObject, GoTyped, Date, lone
 // surrogates, errors) and the three things a bare JSON.stringify gets wrong
-// (int64 extremes, a Buffer, NaN). The vectors of what dev.30 COMPAT dropped
+// (int64 extremes, a Buffer, NaN). The vectors of the dropped Go-only cases
 // (float32, omitzero, `,string`, fixed arrays) are not replayed: no
 // descriptor uses them.
 

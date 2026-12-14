@@ -1,5 +1,4 @@
-// gitdirs.ts — the "capsule retention" row of `pf doctor` (polyforge#286
-// dev.29 C8; Go: internal/polyforge/cli/doctor_gitdirs.go). Run once per
+// gitdirs.ts — the "capsule retention" row of `pf doctor` (Go: internal/polyforge/cli/doctor_gitdirs.go). Run once per
 // Cell: it scans that Cell's external git dirs (<data-dir>/cells/<profile>/
 // git/<wi>.git and their .git.quarantined.<ts> scenes), the staged adopt
 // chains (<cell-dir>/adopt/<wi>.git) and the capsules, live and set aside,

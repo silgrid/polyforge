@@ -1,18 +1,18 @@
-// The AIHub 大盘's wire shapes (polyforge#286 dev.30, design v2 §13): what the host service's dashboard.ts answers and
+// The AIHub 大盘's wire shapes (design v2 §13): what the host service's dashboard.ts answers and
 // the page's dashboard/ reads. A field the host does not have yet is absent, never a made-up value: the page shows its
 // placeholder from its own table (v2 §4).
 import type { ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectsMe } from './projects.ts';
 
 /**
  * `ops` 运维视角: everything the key may read; `mine` 只看我的: reported by me ∪ assigned to me ∪ in a session on a machine I
- * operate — the AIHub's own filter (`pf queue --mine any`, dev.31).
+ * operate — the AIHub's own filter (`pf queue --mine any`).
  */
 export type DashboardLens = 'ops' | 'mine';
 /** The four unfinished statuses the dashboard lists; `queued` counts and lists only executable work items (with a lane). */
 export type DashboardStatus = 'running' | 'paused' | 'parked' | 'ready';
 
 /**
- * The live face of a work item a host runs, from that host's heartbeat summary (`pf fleet live`, dev.31): its step and
+ * The live face of a work item a host runs, from that host's heartbeat summary (`pf fleet live`): its step and
  * round (0 = none), harness and model ('' = unknown or the harness's default), since when the step's dispatch runs ('' =
  * unknown) and whether it waits out a rate-limit backoff.
  */
@@ -44,7 +44,7 @@ export type Row = {
   landingLock?: { state: string; positions: { repo: string; branch: string; position: number }[] };
   /** a work item with children is an epic */
   childCount?: number;
-  /** its host's live summary of it (dev.31, `pf fleet live`) */
+  /** its host's live summary of it (`pf fleet live`) */
   live?: RowLive;
   /**
    * running, but the machine holding it sends no live summary (a version before dev.31): its `version` when the key
@@ -127,7 +127,7 @@ export type DashboardOverview = DashboardGap & {
  * GET /api/dashboard/active?profile&status[&project][&bundle][&lens][&cursor]: 执行. Paused, blocked and ready: one page,
  * at most 25 rows in the AIHub's order (newest first), paged at the AIHub (lens=mine with its own filter); `nextCursor`:
  * the page after it, passed back as `cursor` unchanged; a queued page may hold fewer than 25 rows (registered work items,
- * without a lane, are left out). Running (dev.31): every running work item at once (up to 200, `capped` past that),
+ * without a lane, are left out). Running: every running work item at once (up to 200, `capped` past that),
  * each with its live summary — the page pages, filters and groups them itself; `live: 'unsupported'` when the AIHub
  * predates the live view.
  */
@@ -156,7 +156,7 @@ export type DashboardMachine = {
   id: string; operator?: string; role?: string; launcher?: string; version?: string; mode?: string;
   heartbeatAt?: string; heartbeatAgeSeconds?: number; stale: boolean; items: string[];
   /**
-   * its live summary (dev.31): its slots and drain (`upgrade`, `connection`, `remote`; '' = taking work); absent when it
+   * its live summary: its slots and drain (`upgrade`, `connection`, `remote`; '' = taking work); absent when it
    * sends none (a version before dev.31, or the AIHub predates the live view)
    */
   live?: { slots: DashboardSlots; drain: string };
@@ -180,7 +180,7 @@ export type DashboardLiveJob = RowLive & { wi: string; slug: string; project: st
 export type DashboardLiveMachine = { id: string; ageSeconds: number; stale: boolean; operator?: string; slots?: DashboardSlots; drain?: string };
 
 /**
- * GET /api/dashboard/live?profile[&project][&lens][&machine]: AIHub's live view of the fleet (`pf fleet live`, dev.31),
+ * GET /api/dashboard/live?profile[&project][&lens][&machine]: AIHub's live view of the fleet (`pf fleet live`),
  * the jobs of the work items the key may read and, for an admin's unscoped key, every machine reporting one. Read at
  * most once every 10 s, shared by every page. `unsupported`: the AIHub predates the view (nothing else is read).
  */

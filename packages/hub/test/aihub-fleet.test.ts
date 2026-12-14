@@ -1,5 +1,4 @@
-// AIHub client, the fleet's live view and ?mine= (polyforge#286 dev.31
-// FLEET-HUB): the request each call puts on the wire, and the answer it
+// AIHub client, the fleet's live view and ?mine=: the request each call puts on the wire, and the answer it
 // makes of AIHub's. A Go-client vector cannot carry these — the frozen Go
 // client predates them — so an in-process transport records the exchange.
 

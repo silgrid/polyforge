@@ -92,7 +92,7 @@ export function createDevices({ state, password, auth, revoked }: {
   }
 
   // A file bound to another key (or unreadable) is replaced at once, so its devices stay revoked; a session whose
-  // device the file no longer names ends.
+  // device the file has stopped naming ends.
   if (!stored) {
     try { save(); } catch { /* the next change writes it */ }
   }

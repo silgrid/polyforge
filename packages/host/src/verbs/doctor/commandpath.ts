@@ -1,5 +1,4 @@
-// commandpath.ts — `pf doctor`'s "daemon command path" row (polyforge#286
-// dev.29 C8; Go: internal/polyforge/cli/doctor_command_path.go). Every
+// commandpath.ts — `pf doctor`'s "daemon command path" row (Go: internal/polyforge/cli/doctor_command_path.go). Every
 // step process runs under the step PATH the station composes; the row
 // shows it as the station reports it (GET /status step_path) and resolves
 // under it `pf` and the engine's tools: git always, go when a mapped

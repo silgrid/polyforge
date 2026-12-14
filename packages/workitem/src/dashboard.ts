@@ -28,7 +28,7 @@ type DashboardInput = {
   verify: Verify;
 };
 
-// The left rail's AIHub page (AIHub 大盘, polyforge#286 dev.30, design v2 §13; README「AIHub 大盘」; shapes in
+// The left rail's AIHub page (AIHub 大盘, design v2 §13; README「AIHub 大盘」; shapes in
 // @polyforge/contract dashboard.ts): one AIHub — a Cell of the host's registry — and every project the host's key for it may read,
 // read only through the station's pf in process, in the workstation root. AIHub filters by the key; the workspace
 // mapping only names a project's bound workspaces. Every route is a GET and changes nothing. Each pf read is shared
@@ -587,7 +587,7 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
   }
 
   /**
-   * 执行 at running (dev.31): every running work item at once, up to wideLimit full rows (lens=mine: the AIHub's filter),
+   * 执行 at running: every running work item at once, up to wideLimit full rows (lens=mine: the AIHub's filter),
    * each with its live summary; the page pages, filters and groups them. A row whose machine sends no summary is
    * `unreported` (with the machine's version when the key may read the machine list).
    */

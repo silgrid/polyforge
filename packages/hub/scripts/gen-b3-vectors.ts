@@ -1,5 +1,5 @@
 // gen-b3-vectors.ts — the TS side of the machine signature's cross-language
-// vectors (polyforge#286 dev.29 B3): the TS port signs a fixed, generated
+// vectors: the TS port signs a fixed, generated
 // set of requests and writes conformance/tables/machinesign-ts-vectors.json;
 // conformance/go/machinesignvec verifies every entry with Go's machinesign
 // (TestTSSignedVectorsVerifyInGo), and packages/hub/test/machinesign.test.ts pins the

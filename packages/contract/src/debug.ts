@@ -1,4 +1,4 @@
-// The host page's 调试 panel's wire shape (polyforge#286 dev.31): what the host service's debug-snapshot.ts answers to
+// The host page's 调试 panel's wire shape: what the host service's debug-snapshot.ts answers to
 // GET /api/workstation/debug and the page's renderer/debug/ reads. States, counts and times only: never a prompt, a
 // message, a path, a configuration value, an address, a login token or a stream id. Both sides build it field by
 // field (the host from its readers, the page in parseDebugSnapshot), so a field an object gains later never rides along.

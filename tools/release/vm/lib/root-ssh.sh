@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# vm/lib/root-ssh.sh: sourced by vm/provision.sh and vm/restore-from-mirror.sh (dev.31). The release config (lib/config.sh;
+# vm/lib/root-ssh.sh: sourced by vm/provision.sh and vm/restore-from-mirror.sh. The release config (lib/config.sh;
 # env overrides win): VM_IP, VM_HOSTKEY, ROOT_KEY_FILE; then vm_root_ssh sets ssh_root, root's ssh to the VM that trusts
 # only the pinned host key: the key ssh-keyscan reads must have VM_HOSTKEY's fingerprint, and it goes into a known_hosts
 # file of this run (removed at exit); no user ssh config, no agent identity: the user's ~/.ssh is neither read nor

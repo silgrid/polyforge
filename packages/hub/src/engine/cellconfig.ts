@@ -1,7 +1,7 @@
 // cellconfig.ts — one Cell's assembled configuration (Go daemon.Config) and its assembly from the launch and the
 // Cell's file (Go daemon/main.go: the base Config of Main, cellConfig, hostMachineID).
-// The identity half of cellConfig (daemon id, identity domain, effective connection) is E5's assembleCellIdentity.
-// (polyforge#286 dev.29 E6)
+// The identity half of cellConfig (daemon id, identity domain, effective connection) is the identity assembly's
+// assembleCellIdentity.
 
 import { hostname } from 'node:os';
 import { join } from 'node:path';

@@ -170,9 +170,8 @@ export function sessionCommands(input: unknown, fallback: SessionCommandSource =
 }
 
 /**
- * The Claude Code commands the 「/」 palette never offers, each with its reason (pi-web's CLAUDE_COMMAND_EXCLUSIONS,
- * polyforge#71 AC3; SLASHFIX B3). The host leaves them out of what it lists (claudeCommands); one typed out still goes to
- * Claude as the text it is.
+ * The Claude Code commands the 「/」 palette never offers, each with its reason (pi-web's CLAUDE_COMMAND_EXCLUSIONS).
+ * The host leaves them out of what it lists (claudeCommands); one typed out still goes to Claude as the text it is.
  */
 export const claudeCommandExclusions: ReadonlyMap<string, string> = new Map([
   // Claude answers these with `<local-command-stdout>`, which the adapter hides: a listed command would visibly do nothing.
@@ -181,7 +180,7 @@ export const claudeCommandExclusions: ReadonlyMap<string, string> = new Map([
   ['context', 'its output is hidden bookkeeping; the context meter answers it'],
   ['usage', 'its output is hidden bookkeeping; the session\'s usage statistics answer it'],
   ['list-agents', 'its output is hidden bookkeeping; the session\'s sub-agent cards answer it'],
-  // These change state the host does not track, so its history and options would no longer match Claude's.
+  // These change state the host does not track, so its history and options would cease to match Claude's.
   ['clear', 'clears Claude\'s context in its own session: the history, 「从此处编辑」 and forks would no longer match it'],
   ['rename', 'renames Claude\'s own title: the session\'s name would no longer match it'],
   ['model', 'bypasses the guarded model change (set_harness_options) and the picker\'s state'],

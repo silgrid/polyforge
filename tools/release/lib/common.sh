@@ -107,7 +107,8 @@ utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 # Every check that can fail a release runs before publish-vm: a failed check stops the run with the VM and the mirror
 # untouched.
 # site: only the home page (SITEONLY): stage --site-only builds it from the channel's live envelopes, then the same
-# rehearse and publish-vm; no build, no signing, no envelope, no index, no handoff state.
+# rehearse and publish-vm; no build, no signing, no envelope, no index, no handoff state — provenance-ok: handoff
+# is the kit's own step name.
 # Release types: the host and the clients go out on their own rhythm, a full release ships both with one version.
 #   host    frequent: the native host Bundles (linux-amd64, linux-arm64, darwin-arm64) and the shared AIHub
 #           (server before client), smoked on a systemd host (host-smoke).
@@ -139,7 +140,8 @@ stage_kinds() {
 stages_kind() { [[ " $(stage_kinds "$1") " == *" $2 "* ]]; }   # stages_kind MODE KIND
 in_plan() { [[ " $(plan_for "$1") " == *" $2 "* ]]; }              # in_plan MODE STEP
 # rehearsal_plan MODE: a rehearsal's steps: MODE's plan through rehearse (nothing reaches the VM), then Docker back to
-# the baseline and the run's logs scanned. Never handoff: a rehearsal is no release and leaves the release state alone.
+# the baseline and the run's logs scanned. The handoff step never runs (provenance-ok: handoff is the kit's own
+# step name): a rehearsal is no release and leaves the release state alone.
 rehearsal_plan() {
   local s out=()
   for s in $(plan_for "$1"); do out+=("$s"); [[ $s != rehearse ]] || break; done
@@ -243,7 +245,7 @@ step_limits() {
   esac
 }
 
-# aihub_kit SRC OUT EPOCH VERSIONS: the shared AIHub's deploy package (polyforge#302) from the source tree SRC (the frozen commit,
+# aihub_kit SRC OUT EPOCH VERSIONS: the shared AIHub's deploy package from the source tree SRC (the frozen commit,
 # W/source) → OUT: deploy.sh (SRC/.polyforge/deploy.sh, mode 755), sql/<version>/ (SRC/deploy/sql's version
 # directories, which deploy.sh's on-server mode applies; embed.go stays out; sealed by sql/SHA256SUMS, one line per
 # file, which deploy.sh checks), docker-compose.yml (the production shape, for reference) and released-versions (the
@@ -288,7 +290,7 @@ released_versions() {
     [[ ! -f ${STATE_DIR:-}/releases.tsv ]] || awk -F '\t' '$1 ~ /^[0-9]+\.[0-9]+\.[0-9]+/ { print "v" $1 }' "$STATE_DIR/releases.tsv"
   } | LC_ALL=C sort -u
 }
-# sql_frozen REPO COMMIT REV...: the frozen rule (AGENTS.md "Release and deploy"; polyforge#301, #302) at release
+# sql_frozen REPO COMMIT REV...: the frozen rule (AGENTS.md "Release and deploy") at release
 # time: every deploy/sql/<v> of COMMIT's tree that a shipped revision REV also carries must be REV's, byte for byte
 # (the same git tree) - the retired internal v2.x line (v2.4.0 ... v2.20.x) excepted, as deploy.sh excepts it. A
 # server that took the old upgrade.sql reads an edited one as applied (its probe is structural) and never runs the
@@ -825,7 +827,7 @@ android_snapshot() {
 }
 # arm64_runs IMAGE: an arm64 container of IMAGE (local; preflight passes the recorded arm64 host image) runs `uname -m`
 # and says aarch64, i.e. the Docker host emulates arm64 for the images, drill and export steps (A2: binfmt's
-# qemu-aarch64 registration is lost when that host reboots; dev.29's release stalled on it). Says how to fix it.
+# qemu-aarch64 registration is lost when that host reboots). Says how to fix it.
 arm64_runs() {
   local got
   docker rm -f "${PFX}arm64-probe" > /dev/null 2>&1 || true

@@ -1,5 +1,4 @@
-// gotype.ts — descriptors of Go types, as encoding/json sees them
-// (polyforge#286 dev.29 A0). The Go-style encoder (gojson.ts) needs what a
+// gojson.ts — descriptors of Go types, as encoding/json sees them. The Go-style encoder (gojson.ts) needs what a
 // TS value cannot say on its own: a struct's field order, which fields are
 // omitempty, and whether a slot is a pointer, a slice, a map, a time.Time,
 // a json.RawMessage or an interface. The generated

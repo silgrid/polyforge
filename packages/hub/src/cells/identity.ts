@@ -1,4 +1,4 @@
-// identity.ts — a Cell's identity domain at assembly and at run time (polyforge#286 dev.29 E5). Go: main.go cellConfig
+// identity.ts — a Cell's identity domain at assembly and at run time. Go: main.go cellConfig
 // (:455-511, the machine id, the identity check and the effective connection — the rest of cellConfig is E6's
 // assembly) and lifecycle.go recordIdentity.
 
