@@ -4,13 +4,14 @@
 // input for any point other than allow-all — allow-all loads no policy extension, so its argv is the native one.
 //
 // A step: the PF_STEP_ACCESS value the step guard reads (an environment value, not a credential and not an entry
-// point); nothing when the step changes nothing. network open has no Pi form: recorded as degraded (OD-WD10).
+// point); nothing when the step changes nothing. network open has no Pi form: Pi has no web tool and its shell
+// reaches the network either way, so it changes nothing.
 
 import { posix } from 'node:path';
 import { actionsVersion, expandActions } from './actions.ts';
 import { absoluteDir, absolutePath } from './normalize.ts';
 import type {
-  Access, Degradation, PiPolicyConfig, PiSessionCompiled, PiSessionContext, PiStepCompiled, PiStepPolicy, StepAccess,
+  Access, PiPolicyConfig, PiSessionCompiled, PiSessionContext, PiStepCompiled, PiStepPolicy, StepAccess,
   StepContext,
 } from './types.ts';
 
@@ -49,13 +50,10 @@ export function compilePiSession(access: Access, ctx: PiSessionContext): PiSessi
 
 /** A step's access → the PF_STEP_ACCESS value. undefined or nothing to enforce: no variable. */
 export function compilePiStep(access: StepAccess | undefined, ctx: StepContext): PiStepCompiled {
-  const degraded: Degradation[] = [];
-  if (access === undefined) return { harness: 'pi', degraded };
-  // Pi has no web tool and its shell reaches the network either way: open changes nothing
-  if (access.network === 'open') degraded.push({ key: 'network', value: 'open', reason: 'step-pi-network-open' });
+  if (access === undefined) return { harness: 'pi' };
   const files = access.files ?? 'any';
   const deny = access.deny ?? [];
-  if (files === 'any' && deny.length === 0) return { harness: 'pi', degraded };
+  if (files === 'any' && deny.length === 0) return { harness: 'pi' };
   const capsule = files === 'any' ? '' : absoluteDir('capsuleDir', ctx.capsuleDir);
   const policy: PiStepPolicy = {
     version: 1,
@@ -66,5 +64,5 @@ export function compilePiStep(access: StepAccess | undefined, ctx: StepContext):
     readOnlyRoots: files === 'read-only' ? [posix.join(capsule, 'repos')] : [],
     deny: expandActions(deny),
   };
-  return { harness: 'pi', policy, env: JSON.stringify(policy), degraded };
+  return { harness: 'pi', policy, env: JSON.stringify(policy) };
 }

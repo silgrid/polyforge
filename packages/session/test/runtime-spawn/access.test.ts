@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { actionGlobs, compileStep } from '../../src/access/index.ts';
+import { actionGlobs, compilePiStep } from '../../src/access/index.ts';
 import { isStepEnvPfName, stepEnv } from '../../src/runtime/proc/index.ts';
 import { ClaudeStepTools, claudeIsolationSettings } from '../../src/runtime/spawn/index.ts';
 import { claudeDispatch, piDispatch, launchEnvironment, type Dispatch } from '../../src/driver.ts';
@@ -54,7 +54,7 @@ test('pi step: PF_STEP_ACCESS is the compiled policy; undeclared or nothing to e
   const access = { files: 'read-only', network: 'open', deny: ['cmd:git push *'] } as const;
   const cmd = launch({ ...p, access });
   assert.equal(cmd.kind, 'step');
-  assert.equal(cmd.env.PF_STEP_ACCESS, compileStep(access, 'pi', { capsuleDir: '/data/caps/wi_a' }).env);
+  assert.equal(cmd.env.PF_STEP_ACCESS, compilePiStep(access, { capsuleDir: '/data/caps/wi_a' }).env);
   assert.deepEqual(JSON.parse(cmd.env.PF_STEP_ACCESS!), {
     version: 1, actionsVersion: 1, files: 'read-only', writeRoots: null, readOnlyRoots: ['/data/caps/wi_a/repos'],
     deny: [{ action: 'cmd:git push *', globs: ['git push *'] }],

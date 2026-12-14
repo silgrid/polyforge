@@ -29,22 +29,16 @@ export type {
   ActionHit,
   ClaudePermissionMode,
   ClaudePermissionRules,
-  ClaudeEcho,
   ClaudeSessionCompiled,
   PiPolicyConfig,
   PiSessionContext,
   PiSessionCompiled,
   StepContext,
-  Degradation,
   ClaudeStepCompiled,
   PiStepPolicy,
   PiStepCompiled,
-  StepCompiled,
-  Relaxation,
-  StepRelaxations,
   CompileClaudeSession,
   CompilePiSession,
-  CompileStep,
 } from './types.ts';
 
 export { allowAll, presets, presetIds } from './presets.ts';
@@ -72,8 +66,6 @@ export { actionsVersion, actionGlobs, expandAction, expandActions, commandSegmen
 
 export { globMatches } from '../pi-extensions/policy/match.ts';
 
-export { compileClaudeSession, claudeEchoMismatches, compileClaudeStep, applyClaudeStep } from './claude.ts';
+export { compileClaudeSession, compileClaudeStep, applyClaudeStep } from './claude.ts';
 
 export { EnvStepAccess, piSessionTools, piReadOnlyTools, compilePiSession, compilePiStep } from './pi.ts';
-
-export { stepDefaults, compileStep, relaxations } from './step.ts';

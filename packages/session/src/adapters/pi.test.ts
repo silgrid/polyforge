@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
@@ -65,7 +66,7 @@ test('a step reports a real Pi exit before the first command, not a failed spawn
   assert.deepEqual(exits, ['exit_other', 'rate_limited']);
 });
 
-test('without a permission profile Pi runs natively: skills load, the shell tool is on, config directory variables stay out', { timeout: 5_000 }, async t => {
+test('without a permission profile Pi runs natively: skills load, the shell tool and the Bundle extensions are on, config directory variables stay out', { timeout: 5_000 }, async t => {
   const { dir, exit, input } = await fixture(t);
   const log = join(dir, 'args.jsonl');
   const env = { PF_STATION_PI_FIXTURE_ARGS: log, PI_CODING_AGENT_DIR: join(dir, 'stale agent'), CLAUDE_CONFIG_DIR: join(dir, 'stale claude') };
@@ -81,11 +82,14 @@ test('without a permission profile Pi runs natively: skills load, the shell tool
   runtime.close();
   assert.equal(await exit, undefined);
   const launches = (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
-  // The fixture cannot pass the Bundle extensions' self-check, so the session goes without them.
+  // The Bundle's extensions launch with the session; the fixture ignores them like Pi would load them.
+  const bundled = fileURLToPath(new URL('../pi-extensions/', import.meta.url));
   assert.deepEqual(launches, [{ args: ['--mode', 'rpc', '--session-dir', input.stateDir, '--session-id', input.id,
-    '--offline', '--no-approve', '--no-mcp', '--no-prompt-templates', '--tools', 'read,bash,grep,find,ls,edit,write,ask_question',
+    '--offline', '--no-approve', '--no-mcp', '--no-prompt-templates',
+    '--tools', `${baseTools},bg_run,bg_status,bg_output,bg_stop,Agent,steer_subagent,get_subagent_result`,
     // The host's session rules (session-rules.ts, FILELINK2): the one text Claude's native start appends too.
-    '--append-system-prompt', SESSION_RULES],
+    '--append-system-prompt', SESSION_RULES,
+    '-e', join(bundled, 'bg-tasks', 'index.ts'), '-e', join(bundled, 'subagents', 'index.ts')],
   configDirs: [] }]);
 });
 
@@ -142,7 +146,7 @@ const nativeArgs = (input: { id: string; stateDir: string }, tools: string, exte
   '--tools', tools, '--append-system-prompt', SESSION_RULES, ...extensions];
 const baseTools = 'read,bash,grep,find,ls,edit,write,ask_question';
 
-/** Extensions that passed their self-check; `startFailed` records what the adapter reports. */
+/** The extensions a native start launches; `startFailed` records what the adapter reports. */
 function checkedExtensions(failed: unknown[] = [], ours = true): PiExtensions {
   return {
     launch: async () => ({ args: extensionArgs, tools: ['bg_run', 'bg_status', 'bg_output', 'bg_stop', 'Agent'] }),
@@ -280,38 +284,27 @@ test('running background commands and sub-agents of the extensions hold the sess
 });
 
 const policyPath = '/bundle/station/pi-extensions/policy/index.ts';
-/**
- * A wrapped fixture whose policy extension (`-e policyPath`) proves itself from session_start as the real one does:
- * the nonce and policy it was given, the --tools it got (`tamper` changes one field first); it logs the policy env.
- */
-async function policyFixture(dir: string, tamper = '') {
+/** A wrapped fixture that runs with `-e policyPath` and logs the policy environment it was given. */
+async function policyFixture(dir: string) {
   const envLog = join(dir, 'policy-env.jsonl');
-  const launches = await wrappedFixture(dir, `import { createHash } from 'node:crypto';
-appendFileSync(${JSON.stringify(envLog)}, JSON.stringify({ policy: process.env.PF_PI_POLICY ?? null, nonce: process.env.PF_PI_POLICY_NONCE ?? null }) + '\\n');
-if (args.includes(${JSON.stringify(policyPath)})) {
-  const proof = { polyforgeExtension: 'policy', nonce: process.env.PF_PI_POLICY_NONCE,
-    digest: createHash('sha256').update(process.env.PF_PI_POLICY).digest('hex'), tools: args[args.indexOf('--tools') + 1].split(','), hasUI: true };
-  ${tamper}
-  process.stdout.write(JSON.stringify({ type: 'extension_ui_request', id: 'proof', method: 'notify', message: JSON.stringify(proof) }) + '\\n');
-}`);
-  const envs = async () => (await readFile(envLog, 'utf8')).trim().split('\n').map(line => JSON.parse(line) as { policy: string | null; nonce: string | null });
+  const launches = await wrappedFixture(dir, `appendFileSync(${JSON.stringify(envLog)},
+  JSON.stringify({ policy: process.env.PF_PI_POLICY ?? null }) + '\\n');`);
+  const envs = async () => (await readFile(envLog, 'utf8')).trim().split('\n').map(line => JSON.parse(line) as { policy: string | null });
   return { launches, envs };
 }
 
-test('a soft point runs the native Pi under the policy extension: compiled tools, -e policy last, the policy in its environment; the proof makes the point current', { timeout: 5_000 }, async t => {
+test('a soft point runs the native Pi under the policy extension: compiled tools, -e policy last, the policy in its environment', { timeout: 5_000 }, async t => {
   const { dir, events, exit, input } = await fixture(t);
   const { launches, envs } = await policyFixture(dir);
   const runtime = await createPiAdapter(undefined, checkedExtensions(), policyPath).start({ ...input, access: presets.guard });
   assert.deepEqual(runtime.access?.(), presets.guard);
   await runtime.prompt('hello');
-  // the proof is the host's, never the page's
   assert.deepEqual(events.map(event => event.type), ['agent_start', 'message_end', 'agent_end', 'agent_settled', 'prompt_done']);
   runtime.close();
   assert.equal(await exit, undefined);
   assert.deepEqual(await launches(), [nativeArgs(input, `${baseTools},bg_run,bg_status,bg_output,bg_stop,Agent`, [...extensionArgs, '-e', policyPath])]);
   const [env] = await envs();
   assert.equal(env!.policy, JSON.stringify(compilePiSession(presets.guard, { cwd: input.cwd, readOnlyTools: ['bg_status', 'bg_output'] }).policy));
-  assert.match(env!.nonce!, /^[0-9a-f-]{36}$/);
 });
 
 test('a soft point starts in a directory whose name holds parentheses or brackets: its write root is that path', { timeout: 5_000 }, async t => {
@@ -338,18 +331,6 @@ test('a read-only soft point leaves edit and write out of --tools; without the B
   assert.deepEqual(await launches(), [nativeArgs(input, 'read,bash,grep,find,ls,ask_question', ['-e', policyPath])]);
 });
 
-test('a soft start without the policy\'s proof, or with a wrong one, fails: no session runs unproven', { timeout: 10_000 }, async t => {
-  const { dir, input } = await fixture(t);
-  for (const tamper of ['proof.nonce = "other";', 'proof.digest = "0".repeat(64);', 'proof.tools.push("web_fetch");', 'proof.hasUI = false;',
-    'proof.polyforgeExtension = "bg-tasks";']) {
-    const { launches } = await policyFixture(dir, tamper);
-    const before = (await launches().catch(() => [])).length;
-    await assert.rejects(createPiAdapter(undefined, checkedExtensions(), policyPath).start({ ...input, access: presets.ask }),
-      /Pi did not prove the session's access policy/, tamper);
-    assert.equal((await launches()).length, before + 1, tamper);
-  }
-});
-
 test('a soft start that dies loading the policy or a Bundle extension is the session\'s failure: never a start without the policy', { timeout: 5_000 }, async t => {
   const { dir, input } = await fixture(t);
   const launches = await wrappedFixture(dir, `if (args.includes('-e')) {
@@ -367,19 +348,18 @@ test('a soft start that dies loading the policy or a Bundle extension is the ses
   assert.equal((await launches()).length, 2);
 });
 
-test('a policy in the station\'s own environment never reaches a Pi: only a soft launch sets it, with its own nonce', { timeout: 5_000 }, async t => {
+test('a policy in the station\'s own environment never reaches a Pi: only a soft launch sets it', { timeout: 5_000 }, async t => {
   const { dir, exit, input } = await fixture(t);
   const { envs } = await policyFixture(dir);
-  const old = [process.env.PF_PI_POLICY, process.env.PF_PI_POLICY_NONCE];
-  Object.assign(process.env, { PF_PI_POLICY: '{"stale":true}', PF_PI_POLICY_NONCE: 'stale' });
+  const old = process.env.PF_PI_POLICY;
+  Object.assign(process.env, { PF_PI_POLICY: '{"stale":true}' });
   later(t, () => {
-    if (old[0] === undefined) delete process.env.PF_PI_POLICY; else process.env.PF_PI_POLICY = old[0];
-    if (old[1] === undefined) delete process.env.PF_PI_POLICY_NONCE; else process.env.PF_PI_POLICY_NONCE = old[1];
+    if (old === undefined) delete process.env.PF_PI_POLICY; else process.env.PF_PI_POLICY = old;
   });
   const runtime = await createPiAdapter(undefined, checkedExtensions(), policyPath).start(input);
   runtime.close();
   assert.equal(await exit, undefined);
-  assert.deepEqual(await envs(), [{ policy: null, nonce: null }]);
+  assert.deepEqual(await envs(), [{ policy: null }]);
 });
 
 test('every point can start on this host, none without Pi but 全部放行', { timeout: 10_000 }, async t => {

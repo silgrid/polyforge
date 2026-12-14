@@ -153,7 +153,8 @@ test('native default launches with bypassPermissions; confirm uses the native de
   await live.event('agent_settled');
   await live.runtime.prompt('permission-drift');
   await live.event('agent_settled', live.events.findIndex(event => event.type === 'agent_settled') + 1);
-  assert.equal(live.runtime.access!(), undefined);
+  // The launch's receipt stands: a mode Claude reports for itself meanwhile does not unconfirm the point.
+  assert.equal(live.runtime.access!(), presets.ask);
   await live.close();
 
   const resumed = await h.launch(presets.ask);
@@ -221,16 +222,6 @@ for (const behavior of ['refuse', 'mismatch', 'no-echo', 'missing']) {
   });
 }
 
-/** Sets the fixture's init-frame fault (PF_STATION_CLAUDE_FIXTURE_ECHO) for this test. */
-function echoFault(t: TestContext, fault: 'tools' | 'mode') {
-  const previous = process.env.PF_STATION_CLAUDE_FIXTURE_ECHO;
-  process.env.PF_STATION_CLAUDE_FIXTURE_ECHO = fault;
-  t.after(() => {
-    if (previous === undefined) delete process.env.PF_STATION_CLAUDE_FIXTURE_ECHO;
-    else process.env.PF_STATION_CLAUDE_FIXTURE_ECHO = previous;
-  });
-}
-
 test('a soft point launches in its mode with the host prompt flags, its rules in the one --settings beside the subagent env, the mode echoed', testOptions, async t => {
   const h = await environment(t);
   const edits: Access = { ...allowAll, autonomy: 'edits', files: 'read-only', network: 'off' };
@@ -256,28 +247,6 @@ test('a soft point launches in its mode with the host prompt flags, its rules in
   assert.equal(guard.blockWritesOutsideWorkingDirectories, true);
   assert.ok(guard.ask?.includes('Bash(git push *)') && guard.ask.includes('Bash(rm -rf *)'));
   assert.deepEqual(compileClaudeSession(edits).permissions?.deny, ['Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch', 'mcp__*']);
-});
-
-test('a tool a deny removed, listed in an init frame, ends the session with the reason', testOptions, async t => {
-  const h = await environment(t);
-  echoFault(t, 'tools');
-  const live = await h.launch({ ...allowAll, files: 'read-only' });
-  await live.runtime.prompt('hello');
-  const error = await live.exit;
-  assert.match(error?.message ?? '', /Claude 未按下发的权限启动（Edit、Write、NotebookEdit）/);
-});
-
-test('another mode in the first init frame ends a soft point\'s session; 全部放行 is not checked', testOptions, async t => {
-  const h = await environment(t);
-  echoFault(t, 'mode');
-  const native = await h.launch();
-  await native.runtime.prompt('hello');
-  await native.event('agent_settled');
-  assert.equal(native.runtime.access!(), allowAll);
-  await native.close();
-  const guarded = await h.launch(presets.guard);
-  await guarded.runtime.prompt('hello');
-  assert.match((await guarded.exit)?.message ?? '', /Claude 未按下发的权限启动（permissionMode）/);
 });
 
 test('one stream-json process per live session, with native history loaded by --resume after restart', testOptions, async t => {

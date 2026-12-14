@@ -1,5 +1,5 @@
-// The session capability matrix and enforcement() (auth-model §2.1, §2.2, §2.5): structured strengths and reason
-// codes only — the host words them.
+// The session capability matrix and enforcement() (auth-model §2.1, §2.2, §2.5): structured strengths only — the
+// host words what they mean.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
@@ -50,23 +50,17 @@ test('the matrix: Claude enforces every soft value natively, Pi the confirmation
   });
 });
 
-test('enforcement: every preset on both harnesses, with its strengths and the caveats to show', T, () => {
+test('enforcement: every preset on both harnesses, with its strengths', T, () => {
   const want: Record<Harness, Record<PresetId, Enforcement>> = {
     claude: {
-      'allow-all': { notes: [],
-        strengths: { autonomy: 'native', files: 'native', network: 'native', confirm: 'native', deny: 'native' } },
-      ask: { notes: [],
-        strengths: { autonomy: 'native', files: 'native', network: 'native', confirm: 'native', deny: 'native' } },
-      guard: { notes: ['soft-not-shell', 'claude-block-writes-min-version', 'commands-direct-only'],
-        strengths: { autonomy: 'native', files: 'native', network: 'native', confirm: 'native', deny: 'native' } },
+      'allow-all': { strengths: { autonomy: 'native', files: 'native', network: 'native', confirm: 'native', deny: 'native' } },
+      ask: { strengths: { autonomy: 'native', files: 'native', network: 'native', confirm: 'native', deny: 'native' } },
+      guard: { strengths: { autonomy: 'native', files: 'native', network: 'native', confirm: 'native', deny: 'native' } },
     },
     pi: {
-      'allow-all': { notes: [],
-        strengths: { autonomy: 'native', files: 'native', network: 'native', confirm: 'native', deny: 'native' } },
-      ask: { notes: [],
-        strengths: { autonomy: 'extension', files: 'native', network: 'native', confirm: 'native', deny: 'native' } },
-      guard: { notes: ['soft-not-shell', 'commands-direct-only'],
-        strengths: { autonomy: 'native', files: 'extension', network: 'native', confirm: 'extension', deny: 'native' } },
+      'allow-all': { strengths: { autonomy: 'native', files: 'native', network: 'native', confirm: 'native', deny: 'native' } },
+      ask: { strengths: { autonomy: 'extension', files: 'native', network: 'native', confirm: 'native', deny: 'native' } },
+      guard: { strengths: { autonomy: 'native', files: 'extension', network: 'native', confirm: 'extension', deny: 'native' } },
     },
   };
   for (const harness of ['claude', 'pi'] as const) {
@@ -74,9 +68,8 @@ test('enforcement: every preset on both harnesses, with its strengths and the ca
   }
 });
 
-test('enforcement: a custom point gets the notes of every value it uses, once each, in dimension order', T, () => {
+test('enforcement: a custom point takes the strengths of every value it uses', T, () => {
   assert.deepEqual(enforcement('pi', normalize({ autonomy: 'edits', files: 'read-only', network: 'off', deny: ['push'] })), {
-    notes: ['soft-not-shell', 'pi-no-network-tools', 'commands-direct-only'],
     strengths: { autonomy: 'extension', files: 'extension', network: 'native', confirm: 'native', deny: 'extension' },
   });
 });

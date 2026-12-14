@@ -12,8 +12,8 @@ import { posix } from 'node:path';
 import { expandActions } from './actions.ts';
 import { absoluteDir } from './normalize.ts';
 import type {
-  Access, Action, ClaudeEcho, ClaudePermissionMode, ClaudePermissionRules, ClaudeSessionCompiled, ClaudeStepCompiled,
-  Degradation, StepAccess, StepContext,
+  Access, Action, ClaudePermissionMode, ClaudePermissionRules, ClaudeSessionCompiled, ClaudeStepCompiled,
+  StepAccess, StepContext,
 } from './types.ts';
 
 const modes: Readonly<Record<Access['autonomy'], ClaudePermissionMode>> = { full: 'bypassPermissions', edits: 'acceptEdits', ask: 'default' };
@@ -46,31 +46,12 @@ export function compileClaudeSession(access: Access): ClaudeSessionCompiled {
     permissionMode,
     ...(permissions ? { permissions } : {}),
     args: ['--permission-mode', permissionMode, ...promptArgs, ...(permissions ? ['--settings', JSON.stringify({ permissions })] : [])],
-    expect: { permissionMode, absentTools: removed },
   };
-}
-
-/**
- * What an init frame gets wrong against the compiled expectation: 'permissionMode' when the echoed mode differs, then
- * each listed tool a deny should have removed ('tools' when the frame lists none while some must be absent).
- */
-export function claudeEchoMismatches(expect: ClaudeEcho, init: { readonly permissionMode?: unknown; readonly tools?: unknown }): string[] {
-  const out: string[] = [];
-  if (init.permissionMode !== expect.permissionMode) out.push('permissionMode');
-  if (expect.absentTools.length === 0) return out;
-  if (!Array.isArray(init.tools)) return [...out, 'tools'];
-  const tools = init.tools.filter((t): t is string => typeof t === 'string');
-  for (const pattern of expect.absentTools) {
-    const hit = pattern.endsWith('*') ? (t: string) => t.startsWith(pattern.slice(0, -1)) : (t: string) => t === pattern;
-    out.push(...tools.filter(hit));
-  }
-  return out;
 }
 
 /** A step's access → the rules for its `--settings` and the tools for its surface. undefined or all-default: nothing. */
 export function compileClaudeStep(access: StepAccess | undefined, ctx: StepContext): ClaudeStepCompiled {
-  const degraded: Degradation[] = [];
-  if (access === undefined) return { harness: 'claude', addTools: [], degraded };
+  if (access === undefined) return { harness: 'claude', addTools: [] };
   const deny = [
     // read-only: repos/ under the capsule stays untouched; Write remains for artifacts/
     ...(access.files === 'read-only' ? [`Edit(/${posix.join(absoluteDir('capsuleDir', ctx.capsuleDir), 'repos')}/**)`] : []),
@@ -81,7 +62,6 @@ export function compileClaudeStep(access: StepAccess | undefined, ctx: StepConte
     harness: 'claude',
     ...(permissions ? { permissions } : {}),
     addTools: access.network === 'open' ? stepWebTools : [],
-    degraded,
   };
 }
 

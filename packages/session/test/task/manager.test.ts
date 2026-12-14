@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { candidateString, conciseRule, stepProhibitedActions, taskProhibitedActions } from '../../src/harness/index.ts';
+import { candidateString, conciseRule, taskProhibitedActions } from '../../src/harness/index.ts';
 import { ScratchDir, ScratchRawDir, ScratchTasksDir } from '../../../workspace/src/index.ts';
 import {
   DefaultLimit, ErrClosed, ErrLimit, ErrNotFound, ErrNotRunning, ErrorCancelled, ErrorTransientCapped, Manager, RunFailure,
@@ -390,14 +390,13 @@ test('TestW440TaskRunCarriesTheProhibitedActions', opts, async (t) => {
   assert.equal(promptSummary(done.spec.prompt!), 'Summarize the open questions.');
 });
 
-test('TestW440TaskListIsTheStepListWithTheTaskAsItsException', opts, () => {
+test('TestW440TaskProhibitedActionsIsTheOneSection', opts, () => {
   const dir = '/ws/demo';
-  const stepOpener = 'Unless your step definition explicitly requires it, never:';
   const taskOpener = 'Unless your task explicitly requires it, never:';
   const task = taskProhibitedActions(dir);
   assert.equal(task.split(taskOpener).length - 1, 1);
   assert.ok(!task.includes('this prompt'));
-  assert.equal(task.replace(taskOpener, stepOpener), stepProhibitedActions(dir));
+  assert.ok(task.includes(dir));
   assert.ok(Buffer.byteLength(task) <= 1024);
 });
 

@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { compileStep, matchCommand, expandActions, type Action } from "../../src/access/index.ts";
+import { compilePiStep, matchCommand, expandActions, type Action } from "../../src/access/index.ts";
 import { registerPolicy } from '../../src/pi-extensions/policy/index.ts';
 import { BLOCKED as ACCESS_BLOCKED } from '../../src/pi-extensions/policy/policy.ts';
 import { matchWith } from '../../src/pi-extensions/policy/match.ts';
@@ -35,7 +35,7 @@ const call = (h: Record<string, Handler>, toolName: string, input: Record<string
 	h["tool_call"]!({ toolName, input }, { cwd, hasUI: false }) as Promise<{ block: true; reason: string } | undefined>;
 
 function policyEnv(access: { files?: "any" | "workspace" | "read-only"; network?: "open" | "off"; deny?: Action[] }, capsuleDir: string) {
-	const env = compileStep(access, "pi", { capsuleDir }).env;
+	const env = compilePiStep(access, { capsuleDir }).env;
 	assert.ok(env, "precondition: the access has something to enforce on pi");
 	return { PF_STEP_ACCESS: env };
 }
@@ -130,7 +130,7 @@ test("black box: the live Pi step carries PF_STEP_ACCESS, and the guard over tha
   const step = await launchStep(c.dir, wi, state, 'm-access', 'pi', [], { files: 'read-only', deny: ['push'] });
   cleanup(t, step.stop);
   const environ = await procEnviron(step.pid);
-	assert.equal(environ.PF_STEP_ACCESS, compileStep({ files: "read-only", deny: ["push"] }, "pi", { capsuleDir: c.dir }).env);
+	assert.equal(environ.PF_STEP_ACCESS, compilePiStep({ files: "read-only", deny: ["push"] }, { capsuleDir: c.dir }).env);
 	const guard = loadGuard({ PF_STEP_ACCESS: environ.PF_STEP_ACCESS });
 	const write = await call(guard, "write", { path: "repos/app/x.ts" }, c.dir);
 	assert.ok(write?.block && write.reason.startsWith(ACCESS_BLOCKED), write?.reason);
