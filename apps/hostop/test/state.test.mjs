@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { parseProcStat } from '../../../packages/kernel/index.ts';
-import { claimHostOp, isHostOpOwnerAlive, readHostOp, readHostOpEvents, requestHostOp } from '../state.ts';
-import { currentOwner } from '../state/platform.ts';
+import { currentOwner, isHostOpOwnerAlive } from '@polyforge/host';
+import { claimHostOp, readHostOp, readHostOpEvents, requestHostOp } from '../state.ts';
 
 const id = 'op_fault';
 const begin = { id, kind: 'upgrade', cmd: ['node', 'hostop.mjs', 'upgrade', '--op', id], client: 'test' };

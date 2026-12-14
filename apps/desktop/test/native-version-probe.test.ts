@@ -86,16 +86,16 @@ function refuses(flow: NativeRemote, message: string | RegExp) {
   });
 }
 
-test('anonymous 401 refuses the connection and gives conditional manual cutover advice', async () => {
+test('anonymous 401 refuses the connection as an unconfirmable native host', async () => {
   for (const body of ['{"error":"主机登录已失效，请重新登录。","accepted":false}', 'Authentication required']) {
     const f = fixture({ status: 401, body });
-    await refuses(f.flow, /版本接口要求认证.*若这是旧容器主机.*手工切换到原生主机/);
+    await refuses(f.flow, /版本接口要求认证，无法确认这是原生主机。/);
     assert.deepEqual(f.requests, [f.expectedRequest]);
     assert.deepEqual(f.operations, ['tailscale status --json']);
   }
 });
 
-test('404 retains its migration advice; other HTTP failures are not treated as legacy', async () => {
+test('404 keeps its refusal; other HTTP failures are not treated as legacy', async () => {
   for (const [status, message] of [
     [404, '此 HTTPS 地址没有原生主机版本接口。'],
     [403, 'Tailscale HTTPS 已响应，但主机版本接口不可用。'],
