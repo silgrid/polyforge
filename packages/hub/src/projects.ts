@@ -63,7 +63,7 @@ function serverAddress(value: unknown): string | undefined {
 
 /**
  * Why the user a Cell's key answers for cannot be told: its AIHub has no whoami route (the router's own `404 page not
- * found`, pf's HTTP-404) — an AIHub before polyforge#290. The projects and team-messages pages both say so.
+ * found`, pf's HTTP-404). The projects and team-messages pages both say so.
  */
 export const whoamiUnsupported = '这个 AIHub 版本不支持识别本人账号（缺 whoami），请升级 AIHub。';
 
@@ -175,7 +175,7 @@ function createBlock(me: ProjectsMe | undefined, unsupported: boolean): string |
 }
 
 /**
- * An AIHub without polyforge#286 has no GET /api/v1/me (`HTTP-404`), and an old admin search reads `search` as a user id
+ * An AIHub without the projects face has no GET /api/v1/me (`HTTP-404`), and an old admin search reads `search` as a user id
  * (`CORE-404`). Transition: delete at the v0.3.0 release (see ProjectsIssue).
  */
 function unsupportedAnswer(result: unknown): result is PfRefusal {
@@ -402,7 +402,7 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
     const block = createBlock(who.me, unsupported);
     const hub: ProjectsHub = { ...base, ...(who.me ? { me: who.me } : {}), canCreate: !block, ...(block ? { createBlock: block } : {}) };
     if (listed instanceof PfRefusal) {
-      // An AIHub before polyforge#290 refuses a non-admin's project list (AUTH-403): with no /api/v1/me either, it is old.
+      // An old AIHub refuses a non-admin's project list (AUTH-403): with no /api/v1/me either, it is old.
       // Transition: delete at the v0.3.0 release (see ProjectsIssue).
       const issue = unsupported ? who.issue! : issueOf('list', listed);
       return { ...hub, issue };

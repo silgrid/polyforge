@@ -1,4 +1,4 @@
-// live.test.ts — the heartbeat's live summary (polyforge#286 dev.31 FLEET; ARCH-TELEMETRY §2.2, §6 dev.31 acceptance
+// live.test.ts — the heartbeat's live summary (ARCH-TELEMETRY §2.2, §6 acceptance
 // 4 and 5): negotiated by the receipt's telemetry_version (an AIHub without it never gets `live`), carried by every
 // beat once negotiated, brought forward by a change of a job's state, step or harness — debounced and never sooner
 // than the debounce after the previous beat — and never holding the liveness beat back. The Cell runs on fake ports
@@ -121,7 +121,7 @@ test('a harness reported after the running step brings the next heartbeat forwar
 });
 
 test('10 jobs switching all the time: beats stay at least the debounce apart — at most window/debounce + window/cadence + 1', T, async (t) => {
-  // ARCH §6 dev.31 acceptance 5, scaled: 600 s / 5 s + 10 cadence beats = 130 ⇒ here 1500 ms / 50 ms + 1500/500 + 1
+  // ARCH §6 acceptance 5, scaled: 600 s / 5 s + 10 cadence beats = 130 ⇒ here 1500 ms / 50 ms + 1500/500 + 1
   const debounce = 50;
   const every = 500;
   const c = liveHub(t, every, debounce, 2);

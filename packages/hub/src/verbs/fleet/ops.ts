@@ -1,4 +1,4 @@
-// ops.ts — the business of `pf fleet live` (polyforge#286 dev.31 FLEET; ARCH-TELEMETRY §4.3): one read of AIHub's
+// ops.ts — the business of `pf fleet live` (ARCH-TELEMETRY §4.3): one read of AIHub's
 // GET /api/v1/fleet/live through the routed Cell's connection, the answer raw for --json and decoded for the table;
 // and of `pf fleet alerts`: the alert records and the alert settings (api/alerts.go).
 // The workstation service calls fleetLive in process (its dashboard's running view), the CLI through the station's

@@ -1,4 +1,4 @@
-// profiles.ts — GET /profiles: the Host's Cell registry and its effective workspace index (polyforge#286 dev.29 E5).
+// profiles.ts — GET /profiles: the Host's Cell registry and its effective workspace index.
 // Go: internal/polyforge/daemon/profiles.go (profileInfo, cellMaxConcurrentJobs) and cells.go profilesRoute. The Cell
 // layer's own GET /profiles is not ported (TS-SPLIT §9.1 R-2: every Cell is Hosted, the Host answers it).
 

@@ -1,7 +1,7 @@
-// xval (polyforge#286 dev.29 E5, gate G4): the Cell face's state-dir files, texts and the exclusive create body,
-// TS against the dev.28 Go daemon, frozen. conformance/tables/e5-cell-xval-vectors.json holds what the daemon's own
+// xval (gate G4): the Cell face's state-dir files, texts and the exclusive create body,
+// TS against the Go daemon, frozen. conformance/tables/e5-cell-xval-vectors.json holds what the daemon's own
 // unexported writers, readers and refusals answered (conformance/go/e5xval, overlaid into internal/polyforge/daemon at
-// the table's frozen_from commit; deleted with the Go pf, polyforge#286 dev.29 GS): the files Go wrote, Go's reading
+// the table's frozen_from commit; deleted with the Go pf): the files Go wrote, Go's reading
 // of the files TS wrote then, its texts, the exclusive bodies over the table's two lanes, and verify-key's answers
 // against a key-to-user hub. TS must write Go's bytes, read Go's files back, still write the bytes Go read, and answer
 // every text alike (the red-green slice of the brief: verify-key against the same users).

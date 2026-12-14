@@ -1,5 +1,5 @@
 // machinesign — the one signing scheme of the cross-machine machine face
-// (polyforge#286 dev.29 B3; Go: internal/common/machinesign): Ed25519 over
+// (Go: internal/common/machinesign): Ed25519 over
 //
 //   METHOD\nPATH\nsha256hex(body)\nTIMESTAMP\nMACHINE_ID\nNONCE
 //

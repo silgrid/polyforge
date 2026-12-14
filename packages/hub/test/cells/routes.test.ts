@@ -1,4 +1,4 @@
-// routes (polyforge#286 dev.29 E5): the Cell face's six rows behind E0's Router, with CellRegistry as its
+// routes: the Cell face's six rows behind E0's Router, with CellRegistry as its
 // CellResolver. Gate G2 (multi-Cell): the user face's X-PF-Profile reaches the second Cell, a token's claims.cell
 // routes it. Gate G6: a step or task token never reaches a Host write row (or the /aihub proxy, or a Cell config
 // write) — DAEMON-403 before any handler runs. O-a: the cell op's Host sequence (verify-key, write, POST /profiles)

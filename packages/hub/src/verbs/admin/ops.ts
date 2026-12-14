@@ -1,5 +1,5 @@
 // ops.ts — the business of the management verbs
-// (polyforge#286 dev.29 C3; Go: internal/polyforge/cli/verbs_admin.go).
+// (Go: internal/polyforge/cli/verbs_admin.go).
 // Each op is `(ctx: OpContext, input) => Promise<result>`
 // (C0 interface.md §1.1): the CLI parses argv into the input and renders the
 // result, the station (F1) calls the same op with its own OpContext. A
@@ -54,7 +54,7 @@ export const projectsGet: Op<{ project: string }, Raw> = (ctx, i) => ctx.hub.get
 /**
  * The project PATCH for its task-repo inventory (Go `projects patch`):
  * repos undefined leaves it unchanged (an empty PATCH), a list — [] clears —
- * replaces it as a whole, each repo's description included (owner, dev.30:
+ * replaces it as a whole, each repo's description included (
  * the station's project page writes descriptions through this op). A repo
  * needs a non-blank name and url; nothing is sent otherwise.
  */

@@ -1,4 +1,4 @@
-// registry.ts — the Host's Cell registry (polyforge#286 dev.29 E5): E0's CellResolver. Go: cells.go — the cell entry,
+// registry.ts — the Host's Cell registry: the Cell resolver. Go: cells.go — the cell entry,
 // route/routeTo, sortedCells, machineIDs, cellPath, cellDataDir, mappingConflict, profileRow — and the lifecycle
 // serializer Host.lifeMu. The Host's assembly, Run, start and shutdown are E6's: it fills the registry (install) and
 // hands in CellLifecycle for the runtime add/repair the lifecycle routes do.

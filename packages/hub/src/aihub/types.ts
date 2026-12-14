@@ -1,5 +1,5 @@
-// types.ts — the AIHub client's own wire and journal types (polyforge#286
-// dev.29 B3; Go: internal/polyforge/aihubclient): the ones common/api does
+// types.ts — the AIHub client's own wire and journal types (Go:
+// internal/polyforge/aihubclient): the ones common/api does
 // not carry, with Go type descriptors (field order and omitempty as Go
 // declares them). The request bodies the client shares with AIHub are
 // @polyforge/contract/host's api types.
@@ -23,7 +23,7 @@ export interface CreateWorkItemRequest {
   after?: string[] | null;
   /** needs bundle_name: refuse the create while another of the project's work items on the bundle is unfinished */
   exclusive?: boolean;
-  /** the pinned lane (polyforge#286 dev.31): its name is bundle_name; a public pin must be the project's current install */
+  /** the pinned lane: its name is bundle_name; a public pin must be the project's current install */
   lane_pin?: api.LanePin | null;
   /** the status filed: absent (draft) or ready, which AIHub takes only from the butler's create */
   status?: string;
@@ -93,7 +93,7 @@ export interface WorkItemFilter {
   limit?: number | bigint;
   after?: string;
   /**
-   * the caller's own work items (polyforge#286 dev.31): reported, assigned,
+   * the caller's own work items: reported, assigned,
    * ran or any. The answer echoes it in its "mine" field; an AIHub before
    * it ignores the parameter and echoes nothing — the caller refuses then.
    */
@@ -116,7 +116,7 @@ export interface NoteFilter {
 }
 
 /**
- * A GET /api/v1/fleet/live query (polyforge#286 dev.31): empty fields are
+ * A GET /api/v1/fleet/live query: empty fields are
  * left off. project narrows the jobs to one project (name or id), mine to
  * the caller's own (as WorkItemFilter.mine, echoed alike), machine to one
  * machine id.
