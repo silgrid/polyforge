@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { errorText } from '../../../../packages/contract/src/index.ts';
 import type { TranscriptEntry, TranscriptPage, TranscriptRead } from '../../../../packages/contract/src/index.ts';
 import { whenShown } from '@polyforge/ui/kit/browser';
+import { timeText } from '@polyforge/ui/kit/state';
 import { SafeSessionMarkdown } from '@polyforge/ui/kit/components';
 import { Button, ErrorDetail } from '@polyforge/ui/kit/components';
 import './step-transcript.css';
@@ -37,7 +38,6 @@ type DispatchPick = { round: number; spawn?: never } | { spawn: number; round?: 
 const pickKey = (pick: DispatchPick) => pick.spawn !== undefined ? `spawn:${pick.spawn}` : `round:${pick.round}`;
 
 const roleLabels = { user: '用户', assistant: 'Agent', tool: '工具', system: '系统' } as const;
-const time = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 const running = (page: TranscriptPage | undefined) =>
   Boolean(page?.dispatches.some(row => row.running && page.selection.spawns.includes(row.spawn)));
 
@@ -52,7 +52,7 @@ function Cut({ entry }: { entry: TranscriptEntry }) {
 }
 
 function When({ at }: { at?: string }) {
-  return at ? <time dateTime={at} title={at}>{time.format(new Date(at))}</time> : null;
+  return at ? <time dateTime={at} title={at}>{timeText(at)}</time> : null;
 }
 
 function Entry({ entry }: { entry: TranscriptEntry }) {

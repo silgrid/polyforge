@@ -17,7 +17,8 @@ import {
 } from '@polyforge/ui/kit/state';
 import type { ActiveTag, Grouping, LiveFilter } from '@polyforge/ui/kit/state';
 import { GapNote, ItemName, Loading, ReadError, Tag } from './parts.tsx';
-import { DashboardReadError, dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
+import { HostError } from '@polyforge/ui/kit/browser';
+import { dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
 
 /** The host pages 执行 25 at a time (v2 §5). */
 export const perPage = 25;
@@ -102,7 +103,7 @@ export function ActivePage({ phone = false, profile, lens, project, overview, no
   const scope = running ? '' : '（本页）';
   const whyNoLive = (row: Row) => unreportedText(row) ?? (unsupported && row.status === 'running' ? '此 AIHub 版本不提供实时数据' : undefined);
   const body = !answer ? read.error ? <ReadError error={read.error} retry={read.refresh} what="无法读取执行列表" /> : <Loading what="执行列表" />
-    : answer.issue ? <ReadError error={new DashboardReadError(answer.issue.error, undefined, answer.issue.detail)} retry={read.refresh} />
+    : answer.issue ? <ReadError error={new HostError(answer.issue.error, { detail: answer.issue.detail })} retry={read.refresh} />
       : !answer.items ? <p className="dash-empty">没有读到这一页。</p>
         : !shown.length ? <p className="dash-empty">{view.tag || Object.values(view.filter).some(Boolean) ? `${running ? '' : '本页'}没有符合筛选的工单。`
           : `没有${{ running: '运行中', paused: '暂停', parked: '搁置', ready: '等待认领' }[view.status]}的工单。`}</p>

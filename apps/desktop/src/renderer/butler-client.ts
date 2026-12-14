@@ -1,7 +1,6 @@
 // The host's 管家 routes and a running work item's run view, read and written by the 运行态 panel and 设置 › AIHub.
 // Every route sits behind the host login like the other /api/polyforge routes: a step agent holds no host login, so it
 // reaches none of them.
-import { hubNamePattern, projectNamePattern } from '../../../../packages/contract/src/index.ts';
 import { record } from '../../../../packages/contract/src/index.ts';
 import { isoTime, validStep } from '../../../../packages/contract/src/index.ts';
 import { hostJson } from '@polyforge/ui/kit/browser';
@@ -36,8 +35,11 @@ export type RunOverride = { by: string; at: string };
 const text = (value: unknown) => typeof value === 'string' && value ? value : undefined;
 const count = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 const list = (value: unknown) => Array.isArray(value) ? value : [];
-const states: readonly ButlerState[] = ['running', 'starting', 'restarting', 'stopped', 'no-model'];
 
+/** A butler's context size in tokens, as the panels write it: 123k, a size below a thousand unchanged. */
+export const kilo = (value: number) => value >= 1000 ? `${Math.round(value / 1000)}k` : String(value);
+
+/** An owner-inbox question as the butler panels ask it: `title` the message's text, `slug` the work item it names. */
 function pending(value: unknown): ButlerPending | undefined {
   const row = record(value);
   const id = text(row.id);
@@ -54,30 +56,6 @@ function pending(value: unknown): ButlerPending | undefined {
   };
 }
 
-export function butlerRow(value: unknown): ButlerRow | undefined {
-  const row = record(value);
-  const cell = text(row.cell);
-  const project = text(row.project);
-  const state = states.find(item => item === row.state);
-  if (!cell || !project || !hubNamePattern.test(cell) || !projectNamePattern.test(project) || !state) return;
-  const context = record(row.context);
-  const used = count(context.used);
-  const threshold = count(context.threshold);
-  const harness = row.harness === 'pi' || row.harness === 'claude' ? row.harness : undefined;
-  return {
-    cell, project, state, generation: count(row.generation) ?? 0, pending: list(row.pending).flatMap(item => pending(item) ?? []),
-    ...(text(row.reason) ? { reason: text(row.reason) } : {}),
-    ...(text(row.sessionId) ? { sessionId: text(row.sessionId) } : {}),
-    ...(harness ? { harness } : {}), ...(text(row.model) ? { model: text(row.model) } : {}),
-    ...(used !== undefined && threshold ? { context: { used, threshold } } : {}),
-    ...(isoTime(row.lastHandoverAt) ? { lastHandoverAt: row.lastHandoverAt } : {}),
-  };
-}
-
-export function butlerView(data: Record<string, unknown>): ButlerView {
-  return { rows: list(data.rows).flatMap(row => butlerRow(row) ?? []), handoverThreshold: count(data.handoverThreshold) ?? 0 };
-}
-
 const path = (cell: string, project: string, action: string) =>
   `/api/butler/${encodeURIComponent(cell)}/${encodeURIComponent(project)}/${action}`;
 
@@ -85,7 +63,7 @@ export async function readButlers(signal?: AbortSignal): Promise<ButlerView> {
   const [view, inbox] = await Promise.all([
     hostJson('/api/butler', { signal }), client(sceneRequest)(ownerInbox.list, { query: 'for=owner&unread=true', signal }),
   ]);
-  const result = butlerView(view);
+  const result = view as ButlerView;
   for (const row of result.rows) row.pending = list(inbox).flatMap(value => {
     const item = record(value);
     if (item.read || item.hub !== row.cell || item.project !== row.project) return [];
@@ -97,7 +75,7 @@ export async function readButlers(signal?: AbortSignal): Promise<ButlerView> {
 
 /** The answer comes back as the row after the write; a write that answered without one is read again by the caller. */
 async function rowWrite(route: string, body: unknown): Promise<ButlerRow | undefined> {
-  return butlerRow((await hostJson(route, { method: 'POST', body })).row);
+  return (await hostJson(route, { method: 'POST', body })).row as ButlerRow | undefined;
 }
 
 export const restartButler = (cell: string, project: string) => rowWrite(path(cell, project, 'restart'), {});
@@ -107,40 +85,25 @@ export async function saveHandoverThreshold(handoverThreshold: number): Promise<
   return count((await hostJson('/api/butler/settings', { method: 'PUT', body: { handoverThreshold } })).handoverThreshold) ?? handoverThreshold;
 }
 
-function handbook(data: Record<string, unknown>): Handbook {
-  const project = record(data.project);
-  const general = record(data.general);
-  return {
-    project: { text: typeof project.text === 'string' ? project.text : '', ...(isoTime(project.updatedAt) ? { updatedAt: project.updatedAt } : {}) },
-    general: { text: typeof general.text === 'string' ? general.text : '', modified: general.modified === true, factoryUpdated: general.factoryUpdated === true },
-  };
-}
-
 export async function readHandbook(cell: string, project: string, signal?: AbortSignal): Promise<Handbook> {
-  return handbook(await hostJson(`/api/butler/handbook?${new URLSearchParams({ cell, project })}`, { signal }));
+  return await hostJson(`/api/butler/handbook?${new URLSearchParams({ cell, project })}`, { signal }) as Handbook;
 }
 export async function saveHandbook(cell: string, project: string, part: 'project' | 'general', body: string): Promise<Handbook> {
-  return handbook(await hostJson('/api/butler/handbook', { method: 'PUT', body: { cell, project, part, text: body } }));
+  return await hostJson('/api/butler/handbook', { method: 'PUT', body: { cell, project, part, text: body } }) as Handbook;
 }
 /** The general part back to the shipped copy. */
 export async function restoreHandbook(cell: string, project: string): Promise<Handbook> {
-  return handbook(await hostJson('/api/butler/handbook/restore', { method: 'POST', body: { cell, project } }));
+  return await hostJson('/api/butler/handbook/restore', { method: 'POST', body: { cell, project } }) as Handbook;
 }
 
 export type RunSummary = { executor?: string; local?: boolean; overrides: Record<string, RunOverride> };
 
 export async function readRunSummary(wi: string, profile: string, signal: AbortSignal): Promise<RunSummary | undefined> {
   const { run } = await hostJson(`/api/polyforge/run?${new URLSearchParams({ wi, profile })}`, { signal });
-  const summary = record(run);
-  if (summary.wi !== wi) return;
-  const overrides = Object.fromEntries(Object.entries(record(summary.overrides)).flatMap(([step, value]) => {
-    const row = record(value);
-    return validStep(step) && typeof row.by === 'string' && isoTime(row.at) ? [[step, { by: row.by, at: row.at }]] : [];
-  }));
-  return { executor: text(summary.executor), local: typeof summary.local === 'boolean' ? summary.local : undefined, overrides };
+  if (!run) return;
+  return run as RunSummary;
 }
 
-export const openQuestions = (row: ButlerRow) => row.pending;
+/** The 运行态 button's count: one for each pending question, and one for each butler that is not running. */
 export const butlerAttention = (rows: readonly ButlerRow[]) =>
-  rows.reduce((sum, row) => sum + openQuestions(row).length + (row.state === 'stopped' || row.state === 'no-model' ? 1 : 0), 0);
-export const rowAttention = (row: ButlerRow) => butlerAttention([row]);
+  rows.reduce((sum, row) => sum + row.pending.length + (row.state === 'stopped' || row.state === 'no-model' ? 1 : 0), 0);

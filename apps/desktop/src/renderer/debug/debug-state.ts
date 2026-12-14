@@ -216,7 +216,8 @@ export const sourceLabels: Record<ConnectionSource, string> = {
   stream: '事件流', request: '短请求', session: '会话', terminal: '终端', shell: '应用外壳', browser: '网络',
 };
 export const routeLabel = (route: string) => route === 'other' ? '其他路径' : route;
-const ago = (ms: number) => `${formatDuration(ms)}前`;
+/** A span of time before now, as the panel writes it: `formatDuration(ms)` + 前. */
+export const ago = (ms: number) => `${formatDuration(ms)}前`;
 
 /** Names joined: at most three, then how many more. */
 function joined(items: string[]): string {

@@ -3,13 +3,14 @@
 // A model's row opens 执行 at running filtered by it. The 24-hour and version tables need dispatch records (v0.4 M1).
 import type { DashboardLens, DashboardLive } from '../../../../../packages/contract/src/index.ts';
 import { byModel, laterText, liveUnsupportedText } from '@polyforge/ui/kit/state';
+import { HostError } from '@polyforge/ui/kit/browser';
 import { GapNote, Loading, ReadError } from './parts.tsx';
-import { DashboardReadError, dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
+import { dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
 
 /** GET /api/dashboard/live, checked for its two lists. */
 async function readLive(path: string, signal: AbortSignal): Promise<DashboardLive> {
   const data = await readDashboard(path, signal) as Partial<DashboardLive>;
-  if (!Array.isArray(data.jobs) || !Array.isArray(data.machines)) throw new DashboardReadError('主机返回了无效的实时数据。');
+  if (!Array.isArray(data.jobs) || !Array.isArray(data.machines)) throw new HostError('主机返回了无效的实时数据。');
   return data as DashboardLive;
 }
 
@@ -22,7 +23,7 @@ export function ModelsPage({ profile, lens, project, onModel, token }: {
   if (!answer) return <div className="dash-models">{read.error
     ? <ReadError error={read.error} retry={read.refresh} what="无法读取实时数据" /> : <Loading what="实时数据" />}{later}</div>;
   if (answer.issue) return <div className="dash-models">
-    <ReadError error={new DashboardReadError(answer.issue.error, undefined, answer.issue.detail)} retry={read.refresh} />{later}</div>;
+    <ReadError error={new HostError(answer.issue.error, { detail: answer.issue.detail })} retry={read.refresh} />{later}</div>;
   const rows = byModel(answer.jobs);
   return <div className="dash-models">
     <GapNote gap={answer} retry={read.refresh} />
