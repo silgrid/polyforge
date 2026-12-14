@@ -17,7 +17,7 @@ package test
 // Scenario map (artifacts/e2e-scenarios.md carries GIVEN/WHEN/THEN):
 //   S1  Caller id source: PF_USER_ID wins over the hub's user_id; config is the fallback
 //   S2  A human member of the task's project yields that member's display name
-//   S3  No id / unresolved / another project's member / machine member / legacy row => machine
+//   S3  No id / unresolved / another project's member / machine member / old row => machine
 //   S4  reporter is a spawn-time snapshot: rename and aihub outage leave it unchanged
 //   S5  aihub unavailable at spawn: spawn succeeds, reporter = machine
 //   S6  Include-caller resolves the daemon-key owner; the default member face still excludes the caller
@@ -76,9 +76,9 @@ func w167String(t *testing.T, row map[string]any, field string) string {
 	return v
 }
 
-// S3 (legacy half, polyforge#286 dev.29 T0: split from
+// S3 (the stored-record half, split from
 // TestW167ReporterMachineFallbacks, whose spawned half goes with `pf task
-// spawn`, cut-list D10): a pre-field (legacy) stored record — no caller_id,
+// spawn`): a pre-field stored record — no caller_id,
 // no reporter (corpus_test.go) — reads `machine`.
 func TestLegacyRecordReadsMachine(t *testing.T) {
 	r := w167Start(t)
@@ -89,9 +89,9 @@ func TestLegacyRecordReadsMachine(t *testing.T) {
 	}
 }
 
-// S4 (outage half, polyforge#286 dev.29 T0: the stored-record part of
-// TestW167ReporterSnapshotSurvivesRenameAndOutage without its spawn, cut-list
-// D10): with the AIHub down the station's task list still answers from its
+// S4 (the stored-record part of
+// TestW167ReporterSnapshotSurvivesRenameAndOutage without its spawn):
+// with the AIHub down the station's task list still answers from its
 // own store, the row's stored reporter unchanged.
 func TestTaskListAnswersWithAihubDown(t *testing.T) {
 	r := w167Start(t)
@@ -307,7 +307,7 @@ func TestCoupledDocsStateFieldsAndTrust(t *testing.T) {
 	if routeLine == "" {
 		t.Fatalf("docs/reference/uds-routes.md has no /task/list row")
 	}
-	// dev.29 (polyforge#286): the reach is stated by token — a step or task
+	// the reach is stated by token — a step or task
 	// token may read, like any user-face caller
 	for _, want := range []string{"reporter", "report_tail", "step and task tokens may read"} {
 		if !strings.Contains(routeLine, want) {

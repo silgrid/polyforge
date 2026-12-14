@@ -144,7 +144,7 @@ func w079CapsuleRaw(t *testing.T, capDir string) string {
 	return string(raw)
 }
 
-// w079Identity is the loose read of the capsule.json legacy fields the
+// w079Identity is the loose read of the capsule.json fields the
 // spec pins as unchanged (work_item_id / project / bundle_name / the
 // Repos name→SHA baselines).
 type w079Identity struct {
@@ -154,7 +154,7 @@ type w079Identity struct {
 	Repos      map[string]string `json:"repos"`
 }
 
-// w079IdentityOf decodes one capsule.json's legacy identity.
+// w079IdentityOf decodes one capsule.json's identity.
 func w079IdentityOf(t *testing.T, capDir string) *w079Identity {
 	t.Helper()
 	var id w079Identity
@@ -807,7 +807,7 @@ func TestMultiProjectWorkspaceAsksForProject(t *testing.T) {
 }
 
 // TestUnmatchedCwdRequiredProjectErrorStands: a cwd matching no
-// mapped workspace keeps the #113 required-project error.
+// mapped workspace keeps the required-project error.
 func TestUnmatchedCwdRequiredProjectErrorStands(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()

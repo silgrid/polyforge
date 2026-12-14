@@ -2,13 +2,13 @@ package test
 
 // carries: tools/review-firstpass, test/pf242_review_firstpass_blocking_test.go
 
-// pf242_review_firstpass_blocking_test.go (polyforge#242, AC1): the blocking
+// pf242_review_firstpass_blocking_test.go (AC1): the blocking
 // findings block tools/review-firstpass gains under --events — per blocker
 // the class and the outcome, chained across review rounds by the
 // `r<n>#<k>` reference and by the owner's asks.jsonl rulings, the suspected
 // false-positive rate by class and by model, and the unparsable FAIL
 // versions counted apart. Every expected number below is hand-derived from
-// the ticket's fixture table (polyforge#242, 分析 2) and never read out of
+// the spec's fixture table (分析 2) and never read out of
 // the tool.
 
 import (
@@ -63,7 +63,7 @@ func pf242Stamp(round int, model, status string) string {
 type pf242Cap struct {
 	name     string
 	versions []string // review.md versions, oldest first; empty = no review
-	stamps   []string // handoff.md review sections
+	stamps   []string // the hand-off document's review sections
 	asks     []string // runtime-state/asks.jsonl lines
 	git      bool
 }

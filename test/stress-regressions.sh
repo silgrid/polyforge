@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test/stress-regressions.sh (polyforge#272 AC2) — the test-only stress loop
+# test/stress-regressions.sh — the test-only stress loop
 # that reproduces the intermittent acceptance failures before their fix
 # (`before`) and runs the fixed tree N times (`after`).
 #
@@ -17,10 +17,9 @@
 #   --repo     the tree whose tests run (the baseline worktree for before,
 #              the fixed tree for after)
 #   --item     an item to run (repeatable). Without one the default is every
-#              built-in item: w348rr w348wait (w224 and f12 left with the
-#              Go engine, polyforge#286 dev.29: the summarize lane's test is
+#              built-in item: w348rr w348wait (the summarize lane's test is
 #              cut and f12 was the Go daemon package's own test; s12, a pi-web
-#              e2e suite, left with pi-web/ in dev.30).
+#              e2e suite, left with pi-web/).
 #   --items-file  a TSV of items replacing the built-in ones (the script's own
 #              self-test, test/pf272_stress_regressions_test.go): one item per
 #              line, tab-separated, every field non-empty —
@@ -84,7 +83,7 @@
 # `stress-regressions: <phase> ok` only when the phase passed, else
 # `stress-regressions: <phase> FAILED`).
 #
-# polyforge#272's evidence runs in the repository's verification image, with
+# The stress evidence runs in the repository's verification image, with
 # the same limits before and after (the owner's 6A ruling), the whole capsule
 # bind-mounted at its host path (worktree metadata holds host paths):
 #

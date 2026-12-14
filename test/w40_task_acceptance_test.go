@@ -1,9 +1,8 @@
 package test
 
 // w40_task_acceptance_test.go: the end-to-end acceptance for the
-// one-shot task agent, carried into (the re-established #40,
-// owner ruling 2026-10-26: the OS sandbox is deleted, the feature body and
-// the PF_TASK_ID write-verb guard stay). Authored against #40's spec
+// one-shot task agent (the OS sandbox is deleted; the feature body and
+// the PF_TASK_ID write-verb guard stay). Authored against the spec
 // ("## Acceptance criteria" + "#### Scenario" blocks) BEFORE `code` ran.
 //
 // Every bar below is RED on the pre-implementation tree at ASSERTION level
@@ -39,7 +38,7 @@ package test
 // retention, chat delivery and restart interruption are pinned at unit level
 // (internal/polyforge/task, internal/polyforge/daemon) and on the real CLI
 // face here; the write-verb guard has its own frozen reproduction
-// (test/w53_task_write_verb_guard_repro_test.go). #40's read-only-boundary
+// (test/w53_task_write_verb_guard_repro_test.go). The read-only-boundary
 // scenarios went with the sandbox: a task agent's filesystem/network trust
 // now equals a session agent's (owns platform-level isolation).
 

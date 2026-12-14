@@ -2,7 +2,7 @@
 
 package test
 
-// w111_scoped_command_test.go (polyforge#111 u2): the conf key
+// w111_scoped_command_test.go: the conf key
 // `scoped_command=<glob>|<command>` — the owner-confirmed conditional
 // command mapping (2026-11-17T20:55:26Z). A changed path an exclude= match
 // has not removed that matches the glob adds the declared command to the
@@ -78,8 +78,8 @@ func TestScopedCommandSelected(t *testing.T) {
 			t.Fatalf("the matched scoped_command follows, source conf: %+v", got)
 		}
 
-		// polyforge#85 fix build (verification r2#1): each fixture owns its
-		// --base. polyforge#238 u1: the fixture helper gives every fixture base
+		// Each fixture owns its
+		// --base. The fixture helper gives every fixture base
 		// its own commit second, so the docs fixture's base is a different SHA
 		// without a wall-clock wait — the scenario still proves the engine
 		// reads THIS fixture's --base, never a stale one from the previous
