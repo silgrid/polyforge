@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/connection.ts packages/ui/src/kit/browser/page-stream.ts packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts apps/station/src/event-stream.ts packages/session/src/host.ts apps/station/src/request-ids.ts
+// carries: packages/ui/src/session/connection/index.ts packages/ui/src/kit/browser/page-stream.ts packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts apps/station/src/event-stream.ts packages/session/src/host.ts apps/station/src/request-ids.ts
 // The page's connection to a real host service through a proxy that can cut it: a watch that lost its stream catches up
 // with exactly the events it missed, and a send whose answer was lost after the host ran it goes again with its request
 // ID without a second message.

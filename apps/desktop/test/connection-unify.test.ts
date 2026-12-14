@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/connection-status.ts, packages/ui/src/kit/host-login.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection.ts
+// carries: packages/ui/src/kit/connection-status.ts, packages/ui/src/kit/host-login.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts
 // A lost connection is said once, by the page's connection bar: a read that got no answer (no connection, its own time
 // running out, a proxy that could not reach the host) reports to it and tells the place that read to say nothing
 // (connectionLost); a refusal the host answered, a lost login and a write whose outcome is unknown stay in place.

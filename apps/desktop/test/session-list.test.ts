@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/session-time.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection.ts
+// carries: packages/ui/src/kit/session-time.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts
 // The sidebar's session list: its time line (pi-web's relative time) and the transport's rename, archive, seen and delete.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';

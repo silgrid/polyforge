@@ -1,4 +1,4 @@
-// carries: packages/contract/src/wire/client/workspace-wire.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection.ts, packages/ui/src/kit/transport.ts
+// carries: packages/contract/src/wire/client/workspace-wire.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/transport.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { HostUnavailable } from '../../../packages/contract/src/index.ts';
