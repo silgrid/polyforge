@@ -5,7 +5,7 @@
 -- Applied by .polyforge/deploy.sh INSIDE the switch window as ONE SQLite
 -- transaction (see docs/upgrade.md). machines.user_id goes FIRST: while
 -- that column exists it is a reference to the row's machine user and the
--- DELETE below could not remove the user the row no longer needs. The
+-- DELETE below could not remove the user the row does not need. The
 -- DELETE then removes only heartbeat-minted users (kind='machine' with an
 -- @machines.local email) that nothing else references; an
 -- administrator-created machine user (a different email) and every
