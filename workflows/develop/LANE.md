@@ -73,13 +73,14 @@ steps:
 ## 正常路径
 
 build → review → sync → verify → publish → merge → wrap。review 判 `fixup` 时在 review 和 sync 之间插一次 fixup。
-每一步开始前，先用 `pf run check <票> <上一步>` 核对上一步欠的产物与证据都在；缺什么就把上一步退回去补，不要自己补。
+每一步开始前，先用 `pf run check <票> <上一步>` 核对上一步欠的产物与证据都在；各步是否完成，以「步骤」一节写明的完成条件为准。缺什么就把上一步退回去补，不要自己补。
 
 ## 步骤
 
 ### build（会话）
 - 开：认领后第一步；或任何一步把票退回 build 时。退回时 `pf run step <票> build --note "<退回原因，指向证据>"`。
-- 交接后跑 `pf run check <票> build`。按 `units.json` 逐单元用 `pf run evidence <票> --head <提交>` 分别查测试提交的 `unit-red` 和后续实现提交的 `unit-green`，按硬底线 5 核对。产物齐全、逐单元核对通过且当前 head 的 `fast` 通过才进 review；否则退回 build，写明缺项。
+- 交接后跑 `pf run check <票> build`。按 `units.json` 逐单元用 `pf run evidence <票> --head <提交>` 分别查测试提交的 `unit-red` 和后续实现提交的 `unit-green`，按硬底线 5 核对；决定引用本轮 unit-red、unit-green 和 fast 的证据号（未给 `--evidence` 时工具自动引用该步最新一条）。
+- build 的完成条件就一句，照做：交接 status=done，且当前 head 上有 label=fast、exit=0 的证据，即进 review；不因其他理由返工 build。
 - 文档票（每条验收都是 doc、改动全在 `docs/` 或 `*.md`）：`units.json` 为 `[]`，不要求 unit-red/unit-green。
 
 ### review（会话，每轮新开）
@@ -121,7 +122,7 @@ build → review → sync → verify → publish → merge → wrap。review 判
 
 ## 何时问人
 
-（`pf msg send --to owner`，并 `pf run decide <票> --park`）
+（`pf run decide <票> --park --question '<一句话问题>'`，工具同一操作把问题发给 owner 并停票）
 
 - 红灯定位不到、又不是偶发或早就红；
 - 要削弱任何保证：跳过、删除、放宽测试或检查；
