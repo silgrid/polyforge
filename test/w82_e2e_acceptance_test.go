@@ -290,7 +290,7 @@ func TestConcurrentRegistrationKeepsOneRowAndOwner(t *testing.T) {
 	}
 }
 
-// W82-S4: concurrent claims of a legacy NULL-operator row leave exactly one
+// W82-S4: concurrent claims of a NULL-operator old-shape row leave exactly one
 // owner, the losers a 403 that rebinds nothing.
 func TestConcurrentLegacyClaimKeepsOneOwner(t *testing.T) {
 	inst := newV1Install(t)
@@ -307,7 +307,7 @@ func TestConcurrentLegacyClaimKeepsOneOwner(t *testing.T) {
 	}
 }
 
-// W82-S5, since polyforge#300 (#11 AC3): there is no version-gated unsigned
+// W82-S5 (AC3): there is no version-gated unsigned
 // transition. The operator's unsigned beat is 401 AUTH-401 and writes no
 // liveness, whatever version it claims or the row stores; a signed beat
 // still refreshes the row.

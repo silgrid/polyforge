@@ -1,7 +1,7 @@
 // carries: test/stress-regressions.sh, test/pf272_stress_regressions_test.go
 package test
 
-// pf272_stress_regressions_test.go (polyforge#272 U3, AC2): the stress
+// pf272_stress_regressions_test.go (AC2): the stress
 // script's phase verdicts. test/stress-regressions.sh runs each item's
 // rounds J at a time, each round a fresh process in its own HOME, TMPDIR
 // and worker directory; `before` stops dispatching an item once a round

@@ -2,7 +2,7 @@
 
 package test
 
-// pf209_review_firstpass_delivery_test.go (polyforge#209, AC1–AC3): the
+// pf209_review_firstpass_delivery_test.go (AC1–AC3): the
 // delivery block tools/review-firstpass gains with --events — wall clock,
 // p90, per-file delivery time, rework share, first pass, infra failures by
 // model and model-class candidate switches with the 503 subcount — the

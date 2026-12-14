@@ -2,7 +2,7 @@ package test
 
 // carries: tools/review-firstpass, test/w425_review_firstpass_test.go, test/w425_review_firstpass_cohort_test.go
 
-// w425_review_firstpass_cohort_test.go (polyforge#118, AC2): the metrics
+// w425_review_firstpass_cohort_test.go (AC2): the metrics
 // tool's --cohort view — an owner-confirmed cohort manifest groups the
 // runs (unsplit control / split children / the epic aggregation listed
 // apart), echoes the pinned #1 background baseline, keeps the plan-size
@@ -34,7 +34,7 @@ type w425CohortCap struct {
 	plan                string            // artifacts/plan.md; "" = none
 	units               string            // artifacts/build/units.json; "" = none
 	results             map[string]string // "<step>/s<n>" → result.json (old protocol)
-	handoff             string            // artifacts/handoff.md; "" = none
+	handoff             string            // the hand-off document; "" = none
 }
 
 // w425CohortWrite lays one fixture capsule into caps.

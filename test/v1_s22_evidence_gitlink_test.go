@@ -20,7 +20,7 @@ func TestLocalGitlinkPrecheckAndRetryBackoff(t *testing.T) {
 	t.Cleanup(func() { killOrphans(wi) })
 	dir := submitSessionPlan(t, d, wi)
 	// Two project wake windows would exceed the hold deadline. Use the
-	// public decision and step tools once the real fix handoff lands.
+	// public decision and step tools once the real fix's hand-off lands.
 	deadline := time.Now().Add(30 * time.Second)
 	waitUntil(t, time.Until(deadline), "fix handoff", func() bool {
 		r := recoveryRunAt(dir)

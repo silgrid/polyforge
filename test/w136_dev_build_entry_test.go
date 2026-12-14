@@ -1,6 +1,6 @@
 package test
 
-// w136_dev_build_entry_test.go (polyforge#136, polyforge#286 dev.29): the
+// w136_dev_build_entry_test.go: the
 // Makefile's `dev-build` target, the one build entry of a host Bundle's
 // built-in AIHub — the release kit's pf step (tools/release/lib/steps/
 // pf.sh) calls it once per architecture so the kit never rewrites build

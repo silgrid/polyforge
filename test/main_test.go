@@ -10,7 +10,7 @@ import (
 )
 
 // ambientAgentEnv are the entries a run must never inherit from the shell
-// that started it (polyforge#286 dev.29 T0): a station token or task id of
+// that started it: a station token or task id of
 // the session around the run would make every pf the run starts a step or
 // task agent of that session's station, and NODE_ENV=production (a Pi Web
 // session's environment) switches node libraries the TS pf and the TS

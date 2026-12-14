@@ -1,6 +1,6 @@
 package test
 
-// pf245_w113_daemon_git_config_test.go (polyforge#245, verification r1#1):
+// pf245_w113_daemon_git_config_test.go:
 // a w113 daemon runs under its own HOME, yet the project repos the
 // harness registers are forge-shaped URLs (leaseableProjectRepos) that
 // only the test run's hermetic global git config rewrites back to the
