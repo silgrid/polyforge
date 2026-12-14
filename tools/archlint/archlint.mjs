@@ -40,6 +40,11 @@ function checkEdge(file, path, go = false, spec = '') {
   if (!go && !uiEntry && root(from) !== root(to) && to.startsWith('packages/') && !/^packages\/[^/]+\/(?:src\/)?index\.[cm]?[jt]sx?$/.test(to)) {
     note('deep', from, to);
   }
+  // Apps assemble; they never import each other, and another package's src is
+  // reached through its name or its declared exports, never by a relative path.
+  if (from.startsWith('apps/') && to.startsWith('apps/') && root(from) !== root(to)) note('app', from, to);
+  if (spec.startsWith('.') && root(from) !== root(to)
+      && /^(?:apps|packages)\//.test(from) && /^packages\/[^/]+\/src\//.test(to)) note('relative', from, to);
   if (a === b) return;
   const { allowed, layer } = rules.get(a);
   const info = [a, from, b, to];

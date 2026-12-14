@@ -56,13 +56,19 @@ test('canonical source and destination identify each edge, including type import
     'packages/memory/test/read.test.ts': `test('PF321 reads', () => {}); it('M04 formats', f)`,
     'internal/aihub/h_test.go': `package aihub\nfunc TestW123Read(t *testing.T) {}`,
     'apps/a/a.ts': 'export const n=1;', 'apps/b/b.ts': 'export const n=1;',
+    'apps/b/src/main.ts': `import '../../a/src/w.ts';`,
+    'packages/hub/src/x.ts': `import '../../identity/src/index.ts';`,
+    'packages/ui/src/session/pane.ts': `import '../kit/pane.ts';`,
   });
   const rows = run(lint, '--list');
   for (const issue of [/model.*node:fs/, /model.*store\/s/, /store.*service\/s/, /http.*node:http/,
     /edge.*kernel.*contract/, /edge.*workspace.*identity/, /edge.*hub.*workspace/, /edge.*settings.*apps/,
     /deep.*apps\/pf.*contract/, /edge.*ui-execution.*ui-memory/, /edge.*internal\/hub.*execution/,
-    /name.*PF321/, /name.*M04/, /name.*TestW123Read/, /duplicate.*a\.ts.*b\.ts/]) assert.match(rows, issue);
+    /name.*PF321/, /name.*M04/, /name.*TestW123Read/, /duplicate.*a\.ts.*b\.ts/,
+    /app\tapps\/b\/src\/main\.ts\tapps\/a\/src\/w\.ts/,
+    /relative\tpackages\/hub\/src\/x\.ts\tpackages\/identity\/src\/index\.ts/]) assert.match(rows, issue);
   assert.doesNotMatch(rows, /edge.*workspace.*hub|edge.*ui-execution.*ui-session|deep.*session/);
+  assert.doesNotMatch(rows, /relative.*ui\/src\/session/);
 });
 
 test('exact workspace exports resolve to their tracked files without granting access to internals', t => {
@@ -95,6 +101,7 @@ test('exact workspace exports resolve to their tracked files without granting ac
     'deep\tapps/pf/src/main.ts\tpackages/session/src/private.ts',
     'deep\tapps/pf/src/other.ts\tpackages/session/src/service/index.ts',
     'edge\tkernel\tpackages/kernel/src/index.ts\tsession\tpackages/session/index.ts',
+    'relative\tapps/pf/src/other.ts\tpackages/session/src/service/index.ts',
   ]);
 });
 
@@ -122,6 +129,7 @@ test('desktop consumes UI through explicit workspace indexes only', t => {
     'deep\tapps/desktop/src/bad.ts\tpackages/ui/src/session/index.ts',
     'deep\tapps/desktop/src/main.ts\tpackages/ui/src/settings/index.ts',
     'deep\tapps/desktop/src/other.ts\tpackages/ui/src/session/index.ts',
+    'relative\tapps/desktop/src/other.ts\tpackages/ui/src/session/index.ts',
   ]);
 });
 
