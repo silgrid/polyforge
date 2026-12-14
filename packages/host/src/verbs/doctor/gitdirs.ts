@@ -276,7 +276,7 @@ export async function workItemStates(client: AihubClient, projects: readonly str
       if (states.size === owners.length) break;
       let raw: Buffer | null;
       try {
-        raw = await client.listWorkItemsRaw(p, '', gitDirListLimit);
+        raw = await client.listWorkItemsFilteredRaw({ project: p, limit: gitDirListLimit });
       } catch {
         continue; // its owners fall to the per-id read
       }

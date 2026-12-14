@@ -200,8 +200,8 @@ test('liveKey keys each job by (wi, state, step, harness) in a stable order; liv
   assert.equal(liveDrain(tc.core), '');
   tc.rt.hostPauseRefusal = new Error('this Host is paused');
   assert.equal(liveDrain(tc.core), 'upgrade');
-  tc.core.pendingKey = 'k-new';
-  assert.equal(liveDrain(tc.core), 'connection', 'a pending key rotation drains the Cell first');
+  tc.core.pendingServer = 'http://next:8420';
+  assert.equal(liveDrain(tc.core), 'connection', 'a pending connection change drains the Cell first');
 });
 
 test('rollback: a dev.30 host\'s receipt type (no telemetry_version) reads a dev.31 receipt — gojson drops the unknown field', T, () => {

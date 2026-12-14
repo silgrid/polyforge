@@ -154,7 +154,7 @@ export async function workflowLanesCheck(r: DoctorRun): Promise<Row> {
   for (const p of r.cfg.mapping.projects()) {
     try {
       for (const st of wistatus.PrepStatuses) {
-        const raw = await client.listWorkItemsRaw(p, st, 0);
+        const raw = await client.listWorkItemsFilteredRaw({ project: p, status: st });
         items.push(...workItems(raw?.toString('utf8') ?? 'null'));
       }
     } catch (err) {

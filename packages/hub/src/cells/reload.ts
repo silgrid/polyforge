@@ -6,7 +6,7 @@ import { PfError, asPfError, durationNanos, errorText } from '@polyforge/kernel'
 import { connection, validateHub } from '../config/connection.ts';
 import { projectsOf } from '../config/liveconfig.ts';
 import type { HubCore } from './core.ts';
-import { KeyAppliedOutcome, KeyRemovedOutcome, checkConnectionChange, checkServerChange } from './drain.ts';
+import { KeyRemovedOutcome, checkConnectionChange, checkServerChange } from './drain.ts';
 
 export const ExecDisabledNoWorkspace =
   'no workspace configured — add a [workspace."<path>".project.<name>] mapping to this Cell and reload';
@@ -83,7 +83,7 @@ async function reloadLocked(core: HubCore, file?: RuntimeConfig) {
       add('server', 'connection-change', 'pending-drain', serverOutcome);
     }
     if (changed('api_key', 'connection-change', hub.api_key, initialHub.api_key) && connOutcome) {
-      const status = connOutcome === KeyAppliedOutcome ? 'applied' : connOutcome === KeyRemovedOutcome ? 'pending-restart' : 'pending-drain';
+      const status = connOutcome === KeyRemovedOutcome ? 'pending-restart' : 'applied';
       add('api_key', 'connection-change', status, connOutcome);
     }
     if (hub.user_id !== initialHub.user_id) add('user_id', 'cli-only', 'cli-only');
@@ -199,7 +199,6 @@ export function heldWork(core: HubCore): string[] {
   const out: string[] = core.ports.jobs().map((ji) => `job ${ji.workItem} (${ji.state})`);
   const n = core.ports.queue.lenQueued();
   if (n > 0) out.push(`${n} queued submit(s)`);
-  if (core.admitting > 0) out.push(`${core.admitting} submit(s) being queued`);
   const t = core.ports.runningTasks();
   if (t > 0) out.push(`${t} running task(s)`);
   return out.sort(compareNames);

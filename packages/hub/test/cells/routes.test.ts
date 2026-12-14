@@ -12,7 +12,7 @@ import type { Claims } from '../../../identity/src/index.ts';
 import { Router } from '@polyforge/identity';
 import { PfError } from '@polyforge/kernel';
 import { answerJSON, type Identity } from '@polyforge/contract/host';
-import { HUBS_ROUTES, loadOrCreateMachineKey, registerHubs, setMachineKey, writeIdentity } from '../../src/cells/index.ts';
+import { HUBS_ROUTES, loadOrCreateMachineKey, readEffective, registerHubs, setMachineKey, writeIdentity } from '../../src/cells/index.ts';
 import { configOf, coreOf, keyUserHub, realHub, testHubContext, testHost } from './harness.ts';
 
 const T = { timeout: 20_000 };
@@ -162,7 +162,7 @@ test('GET /profiles lists every Cell, valid or not, and the serving Cells\' work
   assert.deepEqual(body.index, [{ profile: 'second', workspace: '/ws/b', projects: ['q', 'r'] }]);
 });
 
-test('O-a: the cell op\'s Host sequence runs in-process — verify-key, then POST /profiles applies the rotated key (pending drain)', T, async (t) => {
+test('O-a: the cell op\'s Host sequence runs in-process — verify-key, then POST /profiles applies the rotated key at once', T, async (t) => {
   const hubURL = await keyUserHub(t, { 'k-old': 'usr_1', 'k-new': 'usr_1', 'k-other': 'usr_2' });
   const hostToml = `[hub.default]\nserver = "${hubURL}"\napi_key = "k-old"\n`;
   const h = testHost(t, hostToml);
@@ -190,10 +190,12 @@ test('O-a: the cell op\'s Host sequence runs in-process — verify-key, then POS
   const applied = await post('/profiles', { profile: 'default' });
   assert.equal(applied.status, 200, dec(applied.body));
   const out = JSON.parse(dec(applied.body));
-  assert.deepEqual(out.pending, ['api_key']);
-  assert.equal(out.outcomes[0].status, 'pending-drain');
+  assert.deepEqual(out.pending ?? [], [], 'nothing is left pending: the rotated key was taken at once');
+  assert.equal(out.outcomes[0].status, 'applied');
   assert.doesNotMatch(dec(applied.body), /k-new|k-old/, 'no answer carries a key');
-  assert.equal(coreOf(def.hubRef).pendingKey, 'k-new');
+  assert.equal(coreOf(def.hubRef).effectiveKey, 'k-new', 'the rotated key was taken at once');
+  assert.equal(def.hub.key, 'k-new');
+  assert.equal((await readEffective(def.core.dataDir))?.apiKey, 'k-new', 'the taken key was persisted');
 });
 
 test('the proxy supplies the routed machine and profile to the writer before forwarding', T, async (t) => {

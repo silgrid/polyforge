@@ -1,5 +1,5 @@
 // core.ts — one Cell's own state as the Cell face keeps it (polyforge#286 dev.29 E5). Go: the *Daemon fields the
-// Cell-face files read and write — drain.go (effectiveKey, pendingKey, connNotice, keyCheck, admitting), heartbeat.go
+// Cell-face files read and write — drain.go (effectiveKey, connNotice, keyCheck), heartbeat.go
 // (hb), machineface.go (face), reload.go (lastAppliedFile, reloadStatus, execDisabled, maxConfigured,
 // CellMaxConcurrentJobs, commandPath) — and the runtime pieces they reach (d.rt, d.q, d.tasks, d.live, d.hub, …),
 // which the engine assembly (E6) owns and hands in as CellPorts.
@@ -29,7 +29,7 @@ export interface HubJob {
 /** The Cell's AIHub client as the Cell face uses it (AihubClient satisfies it). The key never leaves it. */
 export interface HubClient {
   heartbeat(req: api.MachineHeartbeat): Promise<api.MachineHeartbeatResult>;
-  /** GET /api/v1/me with this client's key (dev.31 ROTDRAIN's probe: does the AIHub take the key?) */
+  /** GET /api/v1/me with this client's key (a candidate AIHub address's verification) */
   me(): Promise<unknown>;
   forward(method: string, pathQuery: string, body: Uint8Array | null, contentType: string, opts?: CallOptions): Promise<Forwarded>;
   setAPIKey(key: string): void;
@@ -63,8 +63,8 @@ export interface HubPorts {
   /** Go d.hub: the Cell's own client (its effective key, its machine identity) */
   hub: HubClient;
   /**
-   * Go aihubclient.New(server, key): a one-off client for a candidate key's heartbeat (verifyKeyUser) or a key's
-   * probe (ROTDRAIN; timeoutMs bounds it, else the client's default)
+   * Go aihubclient.New(server, key): a one-off client for a candidate key's heartbeat (verifyKeyUser) or a candidate
+   * address's /me check (timeoutMs bounds it, else the client's default)
    */
   newHub(server: string, apiKey: string, timeoutMs?: number): HubClient;
   /** Go d.live */
@@ -108,7 +108,8 @@ export interface HubPorts {
   /** the daemon log (Go fmt.Fprintf(os.Stderr, …)); one line, no newline */
   log(line: string): void;
   /**
-   * After a forced rotation the host must recheck held work before the persisted mark clears.
+   * The runtime's one-shot check of the held records (the retired forced rotation's mark). The station still wires
+   * it into its ports; the hub itself no longer calls it since the rotation drain was removed.
    */
   reverifyHeld(): Promise<number>;
   /** the profile of another serving Cell of this Host whose AIHub address normalizes to server ("" = none) */
@@ -119,14 +120,6 @@ export interface HubPorts {
    * Returns at once; the Host runs it after the caller's turn
    */
   reinstall(cause: string): void;
-}
-
-/** The forced rotation's timing (drain.ts switchIfRejected / rotationTick; tests shorten it). */
-export interface RotationTiming {
-  /** while a rotation waits on held work, how often the tick asks the AIHub whether it still takes the old key */
-  probeEveryMs: number;
-  /** how long one probe waits for the AIHub */
-  timeoutMs: number;
 }
 
 /** Go keyCheckMemo: one successful identity check (the digest of server and key, never the key). */
@@ -185,8 +178,6 @@ export interface HubCoreOptions {
   startupFile: RuntimeConfig;
   /** Go cfg.APIKey after assembly: the effective credential */
   apiKey: string;
-  /** Go cfg.PendingAPIKey */
-  pendingAPIKey: string;
   /** a verified AIHub address change waiting for the Cell to go idle ("" = none; assembleCellIdentity) */
   pendingServer?: string;
   /** Go cfg.FileAPIKey: a file credential differing from the effective one ("" = none) */
@@ -224,8 +215,6 @@ export class HubCore {
   machineKey: MachineKey | null = null;
   /** Go d.effectiveKey */
   effectiveKey: string;
-  /** Go d.pendingKey */
-  pendingKey: string;
   /** the AIHub address (normalized) the Cell moves to once idle ("" = none) */
   pendingServer: string;
   /** the address change was written and the Host is restarting this Cell: admissions stay refused until it stops */
@@ -234,20 +223,10 @@ export class HubCore {
   connNotice = '';
   /** Go d.keyCheck */
   keyCheck: KeyCheckMemo | null = null;
-  /** Go d.admitting */
-  admitting = 0;
   /** Go d.hb */
   readonly hb: HeartbeatState = { last: '', operator: '', degraded: '', identity: '', telemetry: 0, liveKey: null };
   /** the live summary's early-beat timing (ARCH-TELEMETRY §2.2: 5 s; the key read every 2 s) */
   liveTiming: LiveTiming = { debounceMs: 5_000, watchEveryMs: 2_000 };
-  /** dev.31 ROTDRAIN: the persisted mark (effective-connection.json reverify_held) — a forced switch's check is due */
-  reverifyHeld = false;
-  /** the forced rotation's timing: a probe or a check at most every 10 s, each probe bounded by 10 s */
-  rotationTiming: RotationTiming = { probeEveryMs: 10_000, timeoutMs: 10_000 };
-  /** the earliest time (ms) the tick runs its next probe or check */
-  rotationNextAt = 0;
-  /** a probe or a check is under way (the tick never starts a second one) */
-  rotationBusy = false;
   /** Go d.face */
   face: MachineFaceState;
   /** Go d.execDisabled */
@@ -281,7 +260,6 @@ export class HubCore {
     this.ports = opts.ports;
     // Go daemon.go New :877-889
     this.effectiveKey = opts.apiKey;
-    this.pendingKey = opts.pendingAPIKey;
     this.pendingServer = opts.pendingServer ?? '';
     this.face = opts.face;
     this.execDisabled = opts.execDisabled;

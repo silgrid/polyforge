@@ -26,7 +26,7 @@ export interface HubIdentityInput {
   explicit: boolean;
 }
 
-/** What the identity half decides (Go cfg.MachineID, APIKey, PendingAPIKey, FileAPIKey). */
+/** What the identity half decides (Go cfg.MachineID, APIKey, FileAPIKey). */
 export interface HubIdentityResult {
   /** the server the Cell starts on: the input's, or the recorded one while an address change drains */
   server: string;
@@ -34,7 +34,6 @@ export interface HubIdentityResult {
   pendingServer: string;
   machineID: string;
   apiKey: string;
-  pendingAPIKey: string;
   fileAPIKey: string;
 }
 
@@ -54,7 +53,6 @@ export async function assembleHubIdentity(input: HubIdentityInput): Promise<HubI
   const why = await identityMismatch(profile, dataDir, server);
   if (why !== '') throw new Error(why);
   let apiKey = input.apiKey;
-  let pendingAPIKey = '';
   let fileAPIKey = '';
   if (named || flagAPIKey === '') {
     if (apiKey === '') {
@@ -67,19 +65,18 @@ export async function assembleHubIdentity(input: HubIdentityInput): Promise<HubI
     } else {
       const rec = await readEffective(dataDir);
       if (rec !== null) {
-        if (apiKey !== rec.apiKey && apiKey !== rec.pendingAPIKey) fileAPIKey = apiKey;
+        if (apiKey !== rec.apiKey) fileAPIKey = apiKey;
         apiKey = rec.apiKey;
-        pendingAPIKey = rec.pendingAPIKey;
       } else {
         try {
-          await writeEffective(dataDir, { apiKey, pendingAPIKey: '' });
+          await writeEffective(dataDir, { apiKey });
         } catch (err) {
           throw new Error(`persist the effective connection: ${(err as Error).message}`, { cause: err });
         }
       }
     }
   }
-  return { server, pendingServer, machineID, apiKey, pendingAPIKey, fileAPIKey };
+  return { server, pendingServer, machineID, apiKey, fileAPIKey };
 }
 
 /**
@@ -100,7 +97,7 @@ async function resumeServerChange(dataDir: string, fileServer: string): Promise<
   const id = await readIdentity(dataDir);
   if (id !== null && file === pending && id.server !== pending) return { server: id.server, pendingServer: pending };
   try {
-    await writeEffective(dataDir, { apiKey: rec.apiKey, pendingAPIKey: rec.pendingAPIKey, ...(rec.reverifyHeld === true && { reverifyHeld: true }) });
+    await writeEffective(dataDir, { apiKey: rec.apiKey });
   } catch (err) {
     throw new Error(`clear the finished AIHub address change: ${(err as Error).message}`, { cause: err });
   }

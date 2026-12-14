@@ -46,28 +46,16 @@ const LIVE = JSON.stringify({
   ],
 });
 
-test('fleetLive: GET /api/v1/fleet/live with the set query parameters, decoded as api.FleetLive', { timeout: 10_000 }, async () => {
-  const r = recorder(LIVE);
-  const c = new AihubClient('http://hub.invalid', 'k', { transport: r.transport });
-  const v = await c.fleetLive({ project: 'alpha', mine: 'any', machine: 'm-a' });
-  assert.equal(r.got[0]!.method, 'GET');
-  assert.equal(r.got[0]!.requestURI, '/api/v1/fleet/live?machine=m-a&mine=any&project=alpha');
-  assert.equal(v.mine, 'any');
-  assert.equal(v.admin_view, false);
-  const job = v.machines![0]!.jobs![0]!;
-  assert.deepEqual([job.slug, job.state, job.round, job.context_pct], ['alpha#3', 'running', 2, 41.2]);
-  assert.ok(!('question' in job), 'the retired question is not decoded');
-
-  await c.fleetLive({});
-  assert.equal(r.got[1]!.requestURI, '/api/v1/fleet/live', 'no parameter, no query');
-});
-
 test('fleetLiveRaw: the answer byte for byte (--json hands it through)', { timeout: 10_000 }, async () => {
   const r = recorder(LIVE);
   const c = new AihubClient('http://hub.invalid', 'k', { transport: r.transport });
-  const raw = await c.fleetLiveRaw({ mine: 'ran' });
-  assert.equal(r.got[0]!.requestURI, '/api/v1/fleet/live?mine=ran');
+  const raw = await c.fleetLiveRaw({ project: 'alpha', mine: 'any', machine: 'm-a' });
+  assert.equal(r.got[0]!.method, 'GET');
+  assert.equal(r.got[0]!.requestURI, '/api/v1/fleet/live?machine=m-a&mine=any&project=alpha');
   assert.equal(raw!.toString(), LIVE);
+
+  await c.fleetLiveRaw({});
+  assert.equal(r.got[1]!.requestURI, '/api/v1/fleet/live', 'no parameter, no query');
 });
 
 test('work-item lists: mine= rides the filter like the others; absent, it is left off', { timeout: 10_000 }, async () => {

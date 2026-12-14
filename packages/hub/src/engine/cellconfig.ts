@@ -49,7 +49,6 @@ export interface HubConfig {
   mapping: Plan | null;
   server: string;
   apiKey: string;
-  pendingAPIKey: string;
   /** an AIHub address change the Cell resumes draining (normalized; absent = none) */
   pendingServer?: string;
   fileAPIKey: string;
@@ -100,7 +99,7 @@ export function flagPinned(set: ReadonlySet<string>): Set<string> {
 }
 
 /** The Host-wide part every Cell's Config starts from (Go Main's `base`). */
-export type HubBase = Omit<HubConfig, 'profile' | 'configPath' | 'startupFile' | 'mapping' | 'server' | 'apiKey' | 'pendingAPIKey' | 'pendingServer' | 'fileAPIKey' |
+export type HubBase = Omit<HubConfig, 'profile' | 'configPath' | 'startupFile' | 'mapping' | 'server' | 'apiKey' | 'pendingServer' | 'fileAPIKey' |
   'dataDir' | 'harnessRoot' | 'gitRemoteBase' | 'machineID' | 'executionDisabled' | 'hubMaxConcurrentJobs' | 'claudeBin'>;
 
 /** Go cellConfig: one Cell's Config from the Host base and its file (throws the refusal; the identity half is E5's). */
@@ -143,7 +142,6 @@ export async function hubConfig(base: HubBase, inp: HubBuildInput): Promise<HubC
     mapping,
     server,
     apiKey: id.apiKey,
-    pendingAPIKey: id.pendingAPIKey,
     ...(id.pendingServer !== '' && { pendingServer: id.pendingServer }),
     fileAPIKey: id.fileAPIKey,
     claudeBin: inp.flagClaudeBin || resolveHost(inp.file.host).claude_bin,
