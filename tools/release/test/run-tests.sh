@@ -1967,8 +1967,8 @@ ok 'dev-release.sh 经看门狗跑每一步，失败时打印看门狗的原因'
 
 # ---------------------------------------------------------------- RELFLOW2: release a commit, reuse the gate, rerun failed checks
 # A fake checkout FR with this kit at tools/release (as in the monorepo): the real freeze, verify, precheck and
-# handoff on it, no network, no Docker; npm, node, unshare and xvfb-run are stubs (VS) that log, build a page, install
-# a node_modules and fail the checks VS/fail names. provenance-ok: handoff is the step's own name
+# handoff on it, no network, no Docker; npm, node, unshare and xvfb-run are stubs (VS) that log, build a page, install provenance-ok: handoff is the step's own name
+# a node_modules and fail the checks VS/fail names.
 FR=$T/frepo
 mkdir -p "$FR/tools" "$FR/apps/desktop/src" "$FR/apps/station" "$FR/apps/site/test" "$FR/workflows/release"
 mkdir -p "$FR/tools/release" && tar -C "$KIT" --exclude=./state --exclude=__pycache__ -cf - . | tar -x -C "$FR/tools/release"
