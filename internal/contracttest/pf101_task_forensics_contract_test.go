@@ -7,11 +7,11 @@ package test
 // constraints into the prompt it drafts — a task agent sees nothing of
 // the drafting session, so whatever the draft leaves out it cannot ask
 // about. The constraints are SKILL.md session rule 9's six duties bound
-// to the task's own directories: raw material lands
-// complete in the task's own raw batch (the PF_SCRATCH_RAW_DIR the
+// to the task's own directories: raw material lands complete in the
+// task's own raw batch (the PF_SCRATCH_RAW_DIR the
 // prompt's closing # Scratch section names),
-// and the report back to the session
-// carries only a summary and an evidence index (paths, line ranges or
+// and the report back to the session carries only a summary and an
+// evidence index (paths, line ranges or
 // JSON pointers, with hashes) the session can read on from.
 //
 // The W59 contract (19 routing verbs, budgets, the read-only boundary,

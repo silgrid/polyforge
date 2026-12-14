@@ -3,8 +3,8 @@ package test
 // pf286_memory_redact_routing_contract_test.go: a text contract. The
 // memory redact verb `pf memory redact <id>` is taught in
 // verbs/memory.md, and this test pins the routing skill's intent-table
-// row for it: the redact
-// intent (EN / 中文) routes to `verbs/memory.md` naming `pf memory redact`,
+// row for it: the redact intent (EN / 中文) routes to `verbs/memory.md`
+// naming `pf memory redact`,
 // with the same Chinese triggers the fragment lists, and the show row stays.
 // Without the row a session asked to take a memory
 // back would find no row to reach the verb from.
