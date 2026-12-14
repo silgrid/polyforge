@@ -283,8 +283,6 @@ func defaultClient() clientCfg {
 
 func vectors() []vector {
 	d := defaultClient()
-	bare := clientCfg{APIKey: "pfk_test_key"}
-	nokey := clientCfg{MachineID: "mach-1", SeedHex: seedHex("m1")}
 	v := func(name string, cl clientCfg, c Call, resps ...canned) vector {
 		return vector{Name: name, Client: cl, Calls: []Call{c}, Responses: resps}
 	}
@@ -346,7 +344,6 @@ func vectors() []vector {
 		v("cross-host redirect strips the credential", d, call("Do", "POST", "/api/v1/x", js(`{"a":1}`)), redirect(307, "{{origin_alt}}/elsewhere"), ok(`{}`)),
 		v("bad Location", d, call("Do", "GET", "/api/v1/x", nil), redirect(302, "%zz")),
 		v("304 is not followed", d, call("Do", "GET", "/api/v1/x", nil), canned{Status: 304, Headers: []pair{{"Location", "/elsewhere"}}}),
-		v("signed request redirected", d, call("SignedDo", "POST", "/api/v1/machines/x", js(`{"a":1}`)), redirect(302, "/next"), ok(`{}`)),
 
 		// error mapping
 		v("envelope", d, call("GetWorkItemRaw", "wi_404"), jsonResp(404, `{"code":"CORE-404","detail":"no such work item"}`)),
@@ -369,12 +366,6 @@ func vectors() []vector {
 		v("599 status", d, call("Me"), canned{Status: 599, Headers: []pair{{"Content-Type", "text/plain"}}, Body: text("x")}),
 
 		// the machine face
-		v("signed without identity", bare, call("SignedDo", "POST", "/api/v1/machines/x", js(`{}`))),
-		v("signed with a key but no machine id", clientCfg{APIKey: "k", SeedHex: seedHex("m1")}, call("SignedDo", "POST", "/api/v1/machines/x", js(`{}`))),
-		v("signed GET with a query", d, call("SignedDo", "GET", "/api/v1/machines/inbox?faces=q&wait=1s", nil), ok(`{"queries":[],"messages":null}`)),
-		v("signed without an api key", nokey, call("SignedDo", "POST", "/api/v1/machines/x", js(`{"a":"<"}`)), ok(`{}`)),
-		v("signed bad escape", d, call("SignedDo", "POST", "/api/v1/x/%zz", js(`{}`))),
-		v("signed refusal", d, call("SignedDo", "POST", "/api/v1/machines/x", js(`{}`)), jsonResp(401, `{"code":"AUTH-401","detail":"machine signature is missing, invalid, or out of the ±300 s window"}`)),
 		v("Heartbeat", d, call("Heartbeat", js(`{"machine_id":"mach-1","runtime_version":"0.3.0-dev.29","live_wi_ids":[],"public_key":"cGs=","role":"interactive","capability":{"methods":["progress_query"]}}`)), ok(`{"registered":true,"machine_id":"mach-1","operator_id":"usr_1","machine_face_version":2,"role":"interactive","extra":1}`)),
 		v("Heartbeat nil live ids", d, call("Heartbeat", js(`{"machine_id":"mach-1"}`)), ok(`{"registered":false}`)),
 		v("WriteAttrs slug", d, call("WriteAttrs", "p#1", js(`{"key":"landing","value":{ "pr" : "https://x/1" },"if":{"landing":null},"owner_message":{"words":"ok","by":"usr_1","at":"t"}}`)), ok(wiJSON)),
@@ -470,7 +461,6 @@ func vectors() []vector {
 		v("LeaveGroup", d, call("LeaveGroup", "conv_1"), ok(`{}`)),
 		v("DeleteGroup", d, call("DeleteGroup", "conv_1"), ok(`{}`)),
 		v("ProjectContacts", d, call("ProjectContacts", "p"), ok(`{"contacts":[{"user_id":"usr_2","display_name":"Ann"}]}`)),
-		v("ProjectContactsWithCaller", d, call("ProjectContactsWithCaller", "p"), ok(`{"contacts":null}`)),
 		v("ListMessages", d, call("ListMessages", "conv_1", 3, 9, 20), ok(`{"items":[]}`)),
 		v("ListMessages unbounded", d, call("ListMessages", "conv_1", 0, -1, 0), ok(`{"items":[]}`)),
 		v("GetMessage", d, call("GetMessage", "msg_1"), ok(`{}`)),

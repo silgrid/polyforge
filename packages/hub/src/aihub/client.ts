@@ -583,11 +583,11 @@ export class AihubClient {
    * AIHub takes the stamp (an unsigned create is filed human whatever it says).
    */
   createWorkItemStamped(req: CreateWorkItemRequest, source: string): Promise<Buffer | null> {
-    return this.signedDoRaw('POST', '/api/v1/work-items', new GoTypedBody(CreateWorkItemRequest, { ...req, source }));
+    return this.#signedDoRaw('POST', '/api/v1/work-items', new GoTypedBody(CreateWorkItemRequest, { ...req, source }));
   }
 
-  /** SignedDo with a raw out — Go's conformance door (conformance/aihub-invoke.mts SignedDo). */
-  async signedDoRaw(method: string, path: string, body?: unknown): Promise<Buffer | null> {
+  /** SignedDo with a raw out; private now that only the stamped create goes through it. */
+  async #signedDoRaw(method: string, path: string, body?: unknown): Promise<Buffer | null> {
     const data = await this.#signed(method, path, body);
     return data.length === 0 ? null : rawJSON(data);
   }
@@ -981,10 +981,6 @@ export class AihubClient {
   /** One project's member face: the caller's human co-members. */
   async projectContacts(project: string, opts?: CallOptions): Promise<api.ProjectMemberContact[] | null> {
     return (await this.#typed(api.ProjectMemberContacts, 'GET', '/api/v1/projects/' + p(project) + '/members', undefined, opts)).contacts ?? null;
-  }
-  /** The member face with the caller's own row kept — Go's conformance door (aihub-invoke.mts ProjectContactsWithCaller). */
-  async projectContactsWithCaller(project: string, opts?: CallOptions): Promise<api.ProjectMemberContact[] | null> {
-    return (await this.#typed(api.ProjectMemberContacts, 'GET', '/api/v1/projects/' + p(project) + '/members?include_caller=true', undefined, opts)).contacts ?? null;
   }
   /** One conversation's history (after/before/limit ≤ 0 are left off). */
   listMessages(convID: string, after: number, before: number, limit: number): Promise<Buffer | null> {

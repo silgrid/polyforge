@@ -3997,165 +3997,6 @@
    ]
   },
   {
-   "name": "signed request redirected",
-   "client": {
-    "api_key": "pfk_test_key",
-    "header": [
-     [
-      "X-PF-Profile",
-      "p1"
-     ]
-    ],
-    "machine_id": "mach-1",
-    "seed_hex": "b4e5441b651d666db55807efd86d1b2b48d4896c491512977e64151e48e978a0"
-   },
-   "calls": [
-    {
-     "call": "SignedDo",
-     "args": [
-      "POST",
-      "/api/v1/machines/x",
-      {
-       "a": 1
-      }
-     ]
-    }
-   ],
-   "responses": [
-    {
-     "status": 302,
-     "headers": [
-      [
-       "Location",
-       "/next"
-      ],
-      [
-       "Content-Type",
-       "text/html"
-      ]
-     ],
-     "body": {
-      "text": "moved"
-     }
-    },
-    {
-     "status": 200,
-     "headers": [
-      [
-       "Content-Type",
-       "application/json"
-      ]
-     ],
-     "body": {
-      "text": "{}"
-     }
-    }
-   ],
-   "requests": [
-    {
-     "method": "POST",
-     "uri": "/api/v1/machines/x",
-     "headers": [
-      [
-       "accept-encoding",
-       "gzip"
-      ],
-      [
-       "authorization",
-       "Bearer pfk_test_key"
-      ],
-      [
-       "content-length",
-       "7"
-      ],
-      [
-       "content-type",
-       "application/json"
-      ],
-      [
-       "host",
-       "{{host}}"
-      ],
-      [
-       "x-pf-machine-id",
-       "mach-1"
-      ],
-      [
-       "x-pf-nonce",
-       "75af332bc3bf285a94d9e0cc97fde595"
-      ],
-      [
-       "x-pf-profile",
-       "p1"
-      ],
-      [
-       "x-pf-signature",
-       "bf112f495948b6486ef2fd5be10f415669cb28ecc3771175192f559aa7a72770363f84a8206ad9f14e435d47a84870dfe106c49ec12b1d3e917439ec077dc80f"
-      ],
-      [
-       "x-pf-timestamp",
-       "1796736162"
-      ]
-     ],
-     "body": {
-      "text": "{\"a\":1}"
-     }
-    },
-    {
-     "method": "GET",
-     "uri": "/next",
-     "headers": [
-      [
-       "accept-encoding",
-       "gzip"
-      ],
-      [
-       "authorization",
-       "Bearer pfk_test_key"
-      ],
-      [
-       "host",
-       "{{host}}"
-      ],
-      [
-       "referer",
-       "{{origin}}/api/v1/machines/x"
-      ],
-      [
-       "x-pf-machine-id",
-       "mach-1"
-      ],
-      [
-       "x-pf-nonce",
-       "75af332bc3bf285a94d9e0cc97fde595"
-      ],
-      [
-       "x-pf-profile",
-       "p1"
-      ],
-      [
-       "x-pf-signature",
-       "bf112f495948b6486ef2fd5be10f415669cb28ecc3771175192f559aa7a72770363f84a8206ad9f14e435d47a84870dfe106c49ec12b1d3e917439ec077dc80f"
-      ],
-      [
-       "x-pf-timestamp",
-       "1796736162"
-      ]
-     ],
-     "body": {
-      "text": ""
-     }
-    }
-   ],
-   "results": [
-    {
-     "ok": {
-      "b64": "e30="
-     }
-    }
-   ]
-  },
-  {
    "name": "envelope",
    "client": {
     "api_key": "pfk_test_key",
@@ -5467,367 +5308,6 @@
    ]
   },
   {
-   "name": "signed without identity",
-   "client": {
-    "api_key": "pfk_test_key"
-   },
-   "calls": [
-    {
-     "call": "SignedDo",
-     "args": [
-      "POST",
-      "/api/v1/machines/x",
-      {}
-     ]
-    }
-   ],
-   "responses": null,
-   "requests": [],
-   "results": [
-    {
-     "err": {
-      "api": {
-       "code": "AUTH-401",
-       "detail": "machine identity is not loaded"
-      }
-     }
-    }
-   ]
-  },
-  {
-   "name": "signed with a key but no machine id",
-   "client": {
-    "api_key": "k",
-    "seed_hex": "b4e5441b651d666db55807efd86d1b2b48d4896c491512977e64151e48e978a0"
-   },
-   "calls": [
-    {
-     "call": "SignedDo",
-     "args": [
-      "POST",
-      "/api/v1/machines/x",
-      {}
-     ]
-    }
-   ],
-   "responses": null,
-   "requests": [],
-   "results": [
-    {
-     "err": {
-      "api": {
-       "code": "AUTH-401",
-       "detail": "machine identity is not loaded"
-      }
-     }
-    }
-   ]
-  },
-  {
-   "name": "signed GET with a query",
-   "client": {
-    "api_key": "pfk_test_key",
-    "header": [
-     [
-      "X-PF-Profile",
-      "p1"
-     ]
-    ],
-    "machine_id": "mach-1",
-    "seed_hex": "b4e5441b651d666db55807efd86d1b2b48d4896c491512977e64151e48e978a0"
-   },
-   "calls": [
-    {
-     "call": "SignedDo",
-     "args": [
-      "GET",
-      "/api/v1/machines/inbox?faces=q\u0026wait=1s",
-      null
-     ]
-    }
-   ],
-   "responses": [
-    {
-     "status": 200,
-     "headers": [
-      [
-       "Content-Type",
-       "application/json"
-      ]
-     ],
-     "body": {
-      "text": "{\"queries\":[],\"messages\":null}"
-     }
-    }
-   ],
-   "requests": [
-    {
-     "method": "GET",
-     "uri": "/api/v1/machines/inbox?faces=q\u0026wait=1s",
-     "headers": [
-      [
-       "accept-encoding",
-       "gzip"
-      ],
-      [
-       "authorization",
-       "Bearer pfk_test_key"
-      ],
-      [
-       "host",
-       "{{host}}"
-      ],
-      [
-       "x-pf-machine-id",
-       "mach-1"
-      ],
-      [
-       "x-pf-nonce",
-       "e009b76e5b9100e6a435a7ad9ca8fb32"
-      ],
-      [
-       "x-pf-profile",
-       "p1"
-      ],
-      [
-       "x-pf-signature",
-       "8f82e0ca493b5bbd8b4b83e137766c0495447a33657a0b7dddbc3daed7d0eb2329bbed179c55466571510ba6ea403eb7daa42a2f3db29989dddc9fa7261ef803"
-      ],
-      [
-       "x-pf-timestamp",
-       "1796736162"
-      ]
-     ],
-     "body": {
-      "text": ""
-     }
-    }
-   ],
-   "results": [
-    {
-     "ok": {
-      "b64": "eyJxdWVyaWVzIjpbXSwibWVzc2FnZXMiOm51bGx9"
-     }
-    }
-   ]
-  },
-  {
-   "name": "signed without an api key",
-   "client": {
-    "api_key": "",
-    "machine_id": "mach-1",
-    "seed_hex": "b4e5441b651d666db55807efd86d1b2b48d4896c491512977e64151e48e978a0"
-   },
-   "calls": [
-    {
-     "call": "SignedDo",
-     "args": [
-      "POST",
-      "/api/v1/machines/x",
-      {
-       "a": "\u003c"
-      }
-     ]
-    }
-   ],
-   "responses": [
-    {
-     "status": 200,
-     "headers": [
-      [
-       "Content-Type",
-       "application/json"
-      ]
-     ],
-     "body": {
-      "text": "{}"
-     }
-    }
-   ],
-   "requests": [
-    {
-     "method": "POST",
-     "uri": "/api/v1/machines/x",
-     "headers": [
-      [
-       "accept-encoding",
-       "gzip"
-      ],
-      [
-       "content-length",
-       "14"
-      ],
-      [
-       "content-type",
-       "application/json"
-      ],
-      [
-       "host",
-       "{{host}}"
-      ],
-      [
-       "x-pf-machine-id",
-       "mach-1"
-      ],
-      [
-       "x-pf-nonce",
-       "acafb0e6ff8d8ccf934addd89856085a"
-      ],
-      [
-       "x-pf-signature",
-       "8f2b4083c12bca2df376cbc5fb3439e19c4b43b83fef39720003f9245868cf528036ab391f0083a3bd66f1dbe834a99ae8669e986e167a95f0d8816650b02105"
-      ],
-      [
-       "x-pf-timestamp",
-       "1796736162"
-      ]
-     ],
-     "body": {
-      "text": "{\"a\":\"\\u003c\"}"
-     }
-    }
-   ],
-   "results": [
-    {
-     "ok": {
-      "b64": "e30="
-     }
-    }
-   ]
-  },
-  {
-   "name": "signed bad escape",
-   "client": {
-    "api_key": "pfk_test_key",
-    "header": [
-     [
-      "X-PF-Profile",
-      "p1"
-     ]
-    ],
-    "machine_id": "mach-1",
-    "seed_hex": "b4e5441b651d666db55807efd86d1b2b48d4896c491512977e64151e48e978a0"
-   },
-   "calls": [
-    {
-     "call": "SignedDo",
-     "args": [
-      "POST",
-      "/api/v1/x/%zz",
-      {}
-     ]
-    }
-   ],
-   "responses": null,
-   "requests": [],
-   "results": [
-    {
-     "err": {
-      "kind": "other"
-     }
-    }
-   ]
-  },
-  {
-   "name": "signed refusal",
-   "client": {
-    "api_key": "pfk_test_key",
-    "header": [
-     [
-      "X-PF-Profile",
-      "p1"
-     ]
-    ],
-    "machine_id": "mach-1",
-    "seed_hex": "b4e5441b651d666db55807efd86d1b2b48d4896c491512977e64151e48e978a0"
-   },
-   "calls": [
-    {
-     "call": "SignedDo",
-     "args": [
-      "POST",
-      "/api/v1/machines/x",
-      {}
-     ]
-    }
-   ],
-   "responses": [
-    {
-     "status": 401,
-     "headers": [
-      [
-       "Content-Type",
-       "application/json"
-      ]
-     ],
-     "body": {
-      "text": "{\"code\":\"AUTH-401\",\"detail\":\"machine signature is missing, invalid, or out of the ±300 s window\"}"
-     }
-    }
-   ],
-   "requests": [
-    {
-     "method": "POST",
-     "uri": "/api/v1/machines/x",
-     "headers": [
-      [
-       "accept-encoding",
-       "gzip"
-      ],
-      [
-       "authorization",
-       "Bearer pfk_test_key"
-      ],
-      [
-       "content-length",
-       "2"
-      ],
-      [
-       "content-type",
-       "application/json"
-      ],
-      [
-       "host",
-       "{{host}}"
-      ],
-      [
-       "x-pf-machine-id",
-       "mach-1"
-      ],
-      [
-       "x-pf-nonce",
-       "3720c4d494cc30f892a9e59e175562a3"
-      ],
-      [
-       "x-pf-profile",
-       "p1"
-      ],
-      [
-       "x-pf-signature",
-       "c7dd11fb28710360637b9125d47033b99418cb09a79be3603fab37c32cd8413d1ebf37aac8b4b345e05eca9af3348fade8767c604c65baf2fef38079a5bed204"
-      ],
-      [
-       "x-pf-timestamp",
-       "1796736162"
-      ]
-     ],
-     "body": {
-      "text": "{}"
-     }
-    }
-   ],
-   "results": [
-    {
-     "err": {
-      "api": {
-       "code": "AUTH-401",
-       "detail": "machine signature is missing, invalid, or out of the ±300 s window"
-      }
-     }
-    }
-   ]
-  },
-  {
    "name": "Heartbeat",
    "client": {
     "api_key": "pfk_test_key",
@@ -5904,7 +5384,7 @@
       ],
       [
        "x-pf-nonce",
-       "e2166bcb97d9c01df43a2f744d1307ad"
+       "ec3f2db72e8837a99ad0bb45b324b997"
       ],
       [
        "x-pf-profile",
@@ -5912,11 +5392,11 @@
       ],
       [
        "x-pf-signature",
-       "6f1186a366728f2342e20b3859c905622a5d1e8bf9d86c9aaf13a9fe2f71b9765c5bb3ab06f053ee999c3861e857a47fe47813e84cd9345779d42b688900de07"
+       "027762c7925895ce0f491b85b08e822a2bc1741392c37510365c604c7706480baec27c5e0987985a350fb51e66650fa50b19832e2a8ec8c9b28e1216fdbd9b08"
       ],
       [
        "x-pf-timestamp",
-       "1796736162"
+       "1797222659"
       ]
      ],
      "body": {
@@ -6000,7 +5480,7 @@
       ],
       [
        "x-pf-nonce",
-       "edbc79a37b293acc739acaabe1dbc19b"
+       "6307df138922928e1f85d82e3230edfb"
       ],
       [
        "x-pf-profile",
@@ -6008,11 +5488,11 @@
       ],
       [
        "x-pf-signature",
-       "173a1773f7656f03ad7d78201d86f433be64cd7a93b5399d6775bfafb75f79fde12e893d61d7d48eee4c8696e54d8d829e964361ad85a8c7d07935c214e68608"
+       "6d3c131219b0817e6b8fff0d63aeef867b78b6c5e7091daa2445d9736fd1dfcbdb91f8244df4e567c0795ffc0b9bbe3c59f37873bdd0974a69f5c3d59ba4220d"
       ],
       [
        "x-pf-timestamp",
-       "1796736162"
+       "1797222659"
       ]
      ],
      "body": {
@@ -6108,7 +5588,7 @@
       ],
       [
        "x-pf-nonce",
-       "a631c597553c5bbe294f458ebf2537dd"
+       "6ac69a9d4c8c330c068e35207794ffdb"
       ],
       [
        "x-pf-profile",
@@ -6116,11 +5596,11 @@
       ],
       [
        "x-pf-signature",
-       "e8cb199f5a4f2bf7834c5d4e7886e8175846d30623efb2ffb4ba5c4049aa59ae4e25ff18ef0583e41671ba894a8cc73f5778a42fc557dbe83cfe04b7eb561503"
+       "d923b1916a7523b13d91b684c75c955b08d6c72000221d47ae67e2d9c6c226c6850546ec5b189018a213fadc39d71fe6a06ea6564bb0c5a2648490c274632706"
       ],
       [
        "x-pf-timestamp",
-       "1796736162"
+       "1797222659"
       ]
      ],
      "body": {
@@ -6206,7 +5686,7 @@
       ],
       [
        "x-pf-nonce",
-       "297ffeae89055af3057f9b8077d1a064"
+       "2c929c0305e0b6d9591135e7d2560c90"
       ],
       [
        "x-pf-profile",
@@ -6214,11 +5694,11 @@
       ],
       [
        "x-pf-signature",
-       "9efca4bd8fd8383af8f6830ec7c8b256285cf3a37c43df952bf74e8f2340092c0082ac911b6a198d02dbb6d205eb501f536b4bd2d5a287154e24310e1bf2bc08"
+       "d6eec39e5635234609143137dc7144076c42b73e5ffd2d38fb20e8102f3bf051c889eeb9776206ed31fa3b969f22607e6ea5af03539d66b2bfe0672f637b7807"
       ],
       [
        "x-pf-timestamp",
-       "1796736162"
+       "1797222659"
       ]
      ],
      "body": {
@@ -6304,7 +5784,7 @@
       ],
       [
        "x-pf-nonce",
-       "9d9d54e98e6997fe45a39508baef02b1"
+       "814ef4c143cdcdd06df6fc953b101677"
       ],
       [
        "x-pf-profile",
@@ -6312,11 +5792,11 @@
       ],
       [
        "x-pf-signature",
-       "bd00e46e3e94c81d042a6fe0d59e1468768de101406a6e380cae594b88cb27666d65d1e2a2d19c230a8648c2de8e442498b3d6b2790c16fd8cb1d1d6883b0303"
+       "33daf315e673a1053eb759367dd7d0f1c0dea80c9b215c9d08f1ba64b5d8d714450c836f0b6710f215b39e5b7089c9c059ee3fdc74d12f0e04418fcdb24df50c"
       ],
       [
        "x-pf-timestamp",
-       "1796736162"
+       "1797222659"
       ]
      ],
      "body": {
@@ -6391,7 +5871,7 @@
       ],
       [
        "x-pf-nonce",
-       "39d6905d0a918482885fc00bab45ba7b"
+       "2689cba11b5ac1c92bef9521eecb4c59"
       ],
       [
        "x-pf-profile",
@@ -6399,11 +5879,11 @@
       ],
       [
        "x-pf-signature",
-       "c53eca332dbfebc8c1763599b1429bb5dde3ad2ff4801095ef4366123a81418b35e3cb43a6ba37eaaac9dc5c3d3738ebb807f7b6a76b617878db01f2e6081a04"
+       "bd62fb2ecbd2feef05e69b8cb2d90e1424336a638b9b94e14582a3b6fe3a56685e8de61105ba968e13c85065919dd0bc1c2716f00ca301e9678e968c882e7202"
       ],
       [
        "x-pf-timestamp",
-       "1796736162"
+       "1797222659"
       ]
      ],
      "body": {
@@ -6478,7 +5958,7 @@
       ],
       [
        "x-pf-nonce",
-       "f58bde9468edd9072b5bb7b6bfb22ef7"
+       "3534c54df19fafbfbdeeb90dc2162eed"
       ],
       [
        "x-pf-profile",
@@ -6486,11 +5966,11 @@
       ],
       [
        "x-pf-signature",
-       "e6e2e637ee53626ca8ef474a0e5ac316d98824821998d38d746924f69f0ccd4614f23d464ee5a0bedf6e392b4d4285216f8dfe73099abdad74e7555df2984a0c"
+       "ef7c5f901973eadbe2c07b472fdce29e21a838a0572541e84698feab092acdd0ae85fa77473abcae10b127f12d6c0ec70074aee36992c54bdb56f1dbe27c760b"
       ],
       [
        "x-pf-timestamp",
-       "1796736162"
+       "1797222659"
       ]
      ],
      "body": {
@@ -6565,7 +6045,7 @@
       ],
       [
        "x-pf-nonce",
-       "98fdc6f74198a59c771f78d2f367f208"
+       "37c2b9a3770c07562c29f8be4f50b348"
       ],
       [
        "x-pf-profile",
@@ -6573,11 +6053,11 @@
       ],
       [
        "x-pf-signature",
-       "1ca98bfce5257b022737c8d9b13c0fa279f94dfc0de6b360790c5d65d4a1432c15ad7f112c47cb18debdd0e196c403892904f2c0335f8ce347252f990d82f008"
+       "e124c74fb3edf276b8d5db91ecfe8aa3843e57c9501747d0574004b3fa7398e1128f550e122002c53a810284f56dc3db161fdab5f6833ca2b5e2500f9172a20a"
       ],
       [
        "x-pf-timestamp",
-       "1796736162"
+       "1797222659"
       ]
      ],
      "body": {
@@ -6652,7 +6132,7 @@
       ],
       [
        "x-pf-nonce",
-       "92ba7f2d7841dd816b764e9dacd194d0"
+       "f017f91f0db9c25247900fbfbff27fca"
       ],
       [
        "x-pf-profile",
@@ -6660,11 +6140,11 @@
       ],
       [
        "x-pf-signature",
-       "ecc2cfd54523ba205d0c524894bf9b8e037d62ced5a01979fa1525680a3495885b22836f01fae68c5d8b0b2392bb65f5acbdd309edaa589c1b00f0653242190b"
+       "d156816e4d06832ebae930257763a0ac2dba760d767ee90a8cef9c241cf793e621a758c1c25e98753a56c77c007a01cbd3f42d0fd42c4eb6c9c89d5b2dc3d807"
       ],
       [
        "x-pf-timestamp",
-       "1796736162"
+       "1797222659"
       ]
      ],
      "body": {
@@ -6748,7 +6228,7 @@
       ],
       [
        "x-pf-nonce",
-       "175fca03803a66e13aa19691350ca0c5"
+       "06543bdebffa6ca98a2fbdd7b2c67265"
       ],
       [
        "x-pf-profile",
@@ -6756,11 +6236,11 @@
       ],
       [
        "x-pf-signature",
-       "820c3d5a7e61453ab890a52589ea8373caa94068ca4fd15f738db113e0a202964438e5ebd24dcf88a2532edd11f8a52e6a9fe843d30d408f5eb48ba4db7c6f00"
+       "af62c2d174ea5634938cdee59b14aeaf828c942a8259346e3265470a92ac8801fa7ed943229aa2a14e0a91954b439b0cba83e3840d3cf24391b7028edf2a3e0b"
       ],
       [
        "x-pf-timestamp",
-       "1796736162"
+       "1797222659"
       ]
      ],
      "body": {
@@ -6841,7 +6321,7 @@
       ],
       [
        "x-pf-nonce",
-       "8b1b51629203f8d19ef69cecc19471c0"
+       "fad4b28fd5597cd5b595c040461b7191"
       ],
       [
        "x-pf-profile",
@@ -6849,11 +6329,11 @@
       ],
       [
        "x-pf-signature",
-       "7e6f7eeed960977fbc010173fb38406ef0b632443e8e53329f5bf611738a23aa0c9c2f34564e5a09eb714e036300efa03c9445f0edf448c8f23fce2e11a5c409"
+       "372e8c12cdb21a46b0f33f34197fd853568bde72f5679a3765bf73b59748d3747a26049cf629c30940fffeee5446a4433c9e048e5364875b50d10280c13c3701"
       ],
       [
        "x-pf-timestamp",
-       "1796736162"
+       "1797222659"
       ]
      ],
      "body": {
@@ -6936,7 +6416,7 @@
       ],
       [
        "x-pf-nonce",
-       "4585e620779a3b662812ec9b6b13c93f"
+       "18f12d0e446406e2c931109880b7669f"
       ],
       [
        "x-pf-profile",
@@ -6944,11 +6424,11 @@
       ],
       [
        "x-pf-signature",
-       "16eb736ecfaabf35c6d7decc107d137b04e6da544fb19e72cafb14b108fb2c9e06f22cb60fe512660f93d0df48afee97cd440d083c812671f5b77096c0cba20a"
+       "649e1fe5aaa7366c29e231ba12f075e58d635823c794c0e90b7918ea0ad56eef991aaa019437d6e17f330a1f4e63285f2ef6545f5debe6f9ceaea39824d1920b"
       ],
       [
        "x-pf-timestamp",
-       "1796736162"
+       "1797222659"
       ]
      ],
      "body": {
@@ -7037,7 +6517,7 @@
       ],
       [
        "x-pf-nonce",
-       "9a95c546983d1320f2d3bf0e068e5fd2"
+       "8606adb4e4496b3ebb0fae7d3038717a"
       ],
       [
        "x-pf-profile",
@@ -7045,15 +6525,15 @@
       ],
       [
        "x-pf-signature",
-       "1149497ce21d9c3b8ceca4888cec3bcc735a0fc0ccab01c4306131acfa360b2207b1ecda305c004bb173b2527ed0e5283829ccf14494cd7d0af26a0521aaa405"
+       "1b8b27aeaae39e220139963ebb7516201bd86344506aadb3458450228e0fcdf68cc620f254e40a68c73070450e14d166d5e19568b1a02fb2f5e80cbf33ee6908"
       ],
       [
        "x-pf-timestamp",
-       "1796736162"
+       "1797222659"
       ]
      ],
      "body": {
-      "text": "{\"repo\":\"polyforge\",\"branch\":\"main\",\"request_id\":\"req_1\",\"work_item\":\"wi_1\",\"nonce\":\"870654f50019b7ed7e401cb37498d713\"}"
+      "text": "{\"repo\":\"polyforge\",\"branch\":\"main\",\"request_id\":\"req_1\",\"work_item\":\"wi_1\",\"nonce\":\"c85e65107de208b906788a6c53459328\"}"
      }
     }
    ],
@@ -7137,7 +6617,7 @@
       ],
       [
        "x-pf-nonce",
-       "e0678cb78be892d5cfed11d5dfbaf646"
+       "ac123d9f3088fee3af56ce3ca8459146"
       ],
       [
        "x-pf-profile",
@@ -7145,15 +6625,15 @@
       ],
       [
        "x-pf-signature",
-       "03e822ce0f3f68b342f5aa11a1135db66a6861bd418cbb6ab32be01aca1dd07c6e4c7a1403cebaff74f9ac1ff9b31b7b8a0be6403d4dafd6c926701e0e652f0e"
+       "cddff110f36fe77e708c3ef9009138c6c1c18bd49ca5f331f799046536aa96b5177b491fe266baa4891b8a64f97c196d8a4c9005a9d076062d42ee13c3b96409"
       ],
       [
        "x-pf-timestamp",
-       "1796736162"
+       "1797222659"
       ]
      ],
      "body": {
-      "text": "{\"key\":\"k\",\"request_id\":\"req_1\",\"work_item\":\"wi_1\",\"token\":\"tok\",\"nonce\":\"28e2ae13782f5250319239f9de90e9dc\"}"
+      "text": "{\"key\":\"k\",\"request_id\":\"req_1\",\"work_item\":\"wi_1\",\"token\":\"tok\",\"nonce\":\"6c3ef038f4782937cd0d6727e0e0c373\"}"
      }
     }
    ],
@@ -7236,7 +6716,7 @@
       ],
       [
        "x-pf-nonce",
-       "2498877fada326dc41236bab70ebef19"
+       "43ee53fe69888e0119a5b729df936e69"
       ],
       [
        "x-pf-profile",
@@ -7244,15 +6724,15 @@
       ],
       [
        "x-pf-signature",
-       "9bf4d48d415f08228ac61631cc58043a04e165c72555805749dc8681de7315055994a7e952d55478a866d79ae2cde48da78456e9dfbb6a4ac80ce53e13383f03"
+       "6946de113c445865613c77d3f765ae6fc27f76e5b1965d5f151525c1ba91d45a32d614543f7abc5f213f13dd53757b38a7799128351b5af9cdcd58e439d1e904"
       ],
       [
        "x-pf-timestamp",
-       "1796736162"
+       "1797222659"
       ]
      ],
      "body": {
-      "text": "{\"key\":\"k\",\"request_id\":\"req_1\",\"work_item\":\"wi_1\",\"nonce\":\"53b7d30c0be4126ad4692563b54740a1\"}"
+      "text": "{\"key\":\"k\",\"request_id\":\"req_1\",\"work_item\":\"wi_1\",\"nonce\":\"737671c8f340991a2592efb755387de6\"}"
      }
     }
    ],
@@ -7323,7 +6803,7 @@
       ],
       [
        "x-pf-nonce",
-       "16a6f53327e28612cb952909cfd600ac"
+       "2147ec693ed26ffa80dcb587053ad579"
       ],
       [
        "x-pf-profile",
@@ -7331,11 +6811,11 @@
       ],
       [
        "x-pf-signature",
-       "23cf748e16fe07b4fccc396aa83f9cfd512f1d15d5d208530e98a36b567e2f348c598804d1217ea7c89067a686c20e71282c41e422651add71cda4baf02c5107"
+       "958a93dfb9648246f28b9c963a7da2109b59161b6b33d864cd338bafd8520017e926e17a13317dd2d0253e965ac166086482abada6a4f730f55bfd15660a4108"
       ],
       [
        "x-pf-timestamp",
-       "1796736162"
+       "1797222659"
       ]
      ],
      "body": {
@@ -13190,76 +12670,6 @@
     {
      "ok": {
       "json": "[{\"id\":\"\",\"display_name\":\"Ann\"}]"
-     }
-    }
-   ]
-  },
-  {
-   "name": "ProjectContactsWithCaller",
-   "client": {
-    "api_key": "pfk_test_key",
-    "header": [
-     [
-      "X-PF-Profile",
-      "p1"
-     ]
-    ],
-    "machine_id": "mach-1",
-    "seed_hex": "b4e5441b651d666db55807efd86d1b2b48d4896c491512977e64151e48e978a0"
-   },
-   "calls": [
-    {
-     "call": "ProjectContactsWithCaller",
-     "args": [
-      "p"
-     ]
-    }
-   ],
-   "responses": [
-    {
-     "status": 200,
-     "headers": [
-      [
-       "Content-Type",
-       "application/json"
-      ]
-     ],
-     "body": {
-      "text": "{\"contacts\":null}"
-     }
-    }
-   ],
-   "requests": [
-    {
-     "method": "GET",
-     "uri": "/api/v1/projects/p/members?include_caller=true",
-     "headers": [
-      [
-       "accept-encoding",
-       "gzip"
-      ],
-      [
-       "authorization",
-       "Bearer pfk_test_key"
-      ],
-      [
-       "host",
-       "{{host}}"
-      ],
-      [
-       "x-pf-profile",
-       "p1"
-      ]
-     ],
-     "body": {
-      "text": ""
-     }
-    }
-   ],
-   "results": [
-    {
-     "ok": {
-      "json": "null"
      }
     }
    ]
