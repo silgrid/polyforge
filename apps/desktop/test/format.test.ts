@@ -22,7 +22,7 @@ test('a moment within this year leaves the year out; another year keeps it', { t
 });
 
 test('a length of time counts whole seconds, then minutes, then hours', { timeout: 10_000 }, () => {
-  assert.deepEqual([0, -5, 14_999, 69_400, 185_000, 3_725_000].map(formatDuration),
+  assert.deepEqual([0, -5, 14_999, 69_400, 185_000, 3_725_000].map(ms => formatDuration(ms)),
     ['0 秒', '0 秒', '14 秒', '1 分 9 秒', '3 分 5 秒', '1 小时 2 分 5 秒']);
 });
 

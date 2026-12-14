@@ -1,4 +1,6 @@
-import { workCalls } from '@polyforge/execution';
+import { contextWork } from '@polyforge/execution';
+import { checkVersionTicket, milestoneAfterCutoff } from '@polyforge/host';
+const workCalls = contextWork({ versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff });
 // msg.test.ts — the msg ops and the msg face's dev.29 shape (polyforge#286
 // dev.29 C3): what the replay cannot judge (a peak of concurrent reads,
 // the op called the station's way) and the cut-list D2 change (msg analyze

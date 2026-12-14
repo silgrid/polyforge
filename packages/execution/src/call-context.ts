@@ -15,7 +15,6 @@ import {
   resolveHost, unknownProfileDetail, validName, workspacePlan, type ConfigDocument, type CwdCandidate,
   type IndexEntry, type Plan,
 } from '@polyforge/settings';
-import { version } from '@polyforge/host';
 import { INDEX_TIMEOUT_MS, stationClient, type StationLink, type StationRoute } from './engine-call.ts';
 import { isButler, stationToken } from './actor.ts';
 import type { OpContext, OpIdentity } from './op.ts';
@@ -35,6 +34,10 @@ export interface CallInit {
   now?: () => Date;
   /** the station's in-process link; the CLI's subclass supplies its socket link when none is given */
   link: StationLink;
+  /** the build's version string, as `pf version` reports it (the host package owns it; execution cannot see it) */
+  version: string;
+  /** the WorkContext's version gate and cutoff read (the host package's, injected for the same reason) */
+  work: Pick<WorkContext<AihubClient>, 'versionCheck' | 'cutoff'>;
 }
 
 export function indexUnreadable(cause: Error): PfError {
@@ -63,23 +66,21 @@ export function previewSource(ctx: OpContext | null) {
   };
 }
 
-/** The WorkContext the op contexts below carry: the station carrier over the engine, the host package's version gate. */
-export const workCalls = {
+/** The station carrier of the op contexts below: every engine operation over the routed Cell's own link. */
+const stationCarrier = {
   station(this: { engine: EngineTransport }, ...args: Parameters<WorkContext<AihubClient>['station']>) {
     return stationClient(this.engine)(...args);
   },
-  async versionCheck(hub: AihubClient, ref: string, now: number) {
-    const { checkVersionTicket } = await import('@polyforge/host');
-    return checkVersionTicket(hub, ref, now);
-  },
-  async cutoff(hub: AihubClient, project: string, milestone: string, now: number, keep: boolean) {
-    const { milestoneAfterCutoff } = await import('@polyforge/host');
-    return milestoneAfterCutoff(hub, project, milestone, now, keep);
-  },
-} satisfies Pick<WorkContext<AihubClient>, 'station' | 'versionCheck' | 'cutoff'>;
+} satisfies Pick<WorkContext<AihubClient>, 'station'>;
+
+/** An op context's work members: the station carrier plus the caller's version gate and cutoff read (the host
+ * package's pair, which execution cannot import — the apps and the tests wire them in). */
+export function contextWork(work: Pick<WorkContext<AihubClient>, 'versionCheck' | 'cutoff'>) {
+  return { ...stationCarrier, ...work };
+}
 
 export class CallContext<Init extends CallInit = CallInit> {
-  readonly version = version;
+  readonly version: string;
   readonly previewSource = previewSource;
   readonly configPath: string;
   readonly flagProfile: string;
@@ -101,6 +102,7 @@ export class CallContext<Init extends CallInit = CallInit> {
   constructor(init: Init) {
     this.#init = init;
     this.#config = init.config;
+    this.version = init.version;
     this.configPath = init.configPath || defaultConfigPath(init.env);
     this.flagProfile = init.flagProfile;
     this.env = init.env;
@@ -276,13 +278,13 @@ export class CallContext<Init extends CallInit = CallInit> {
 
   hostContext(): OpContext {
     const route = this.#route();
-    return { ...workCalls, hub: this.link.hub('', route), engine: this.link.engine('', route), profile: '', identity: this.identity(), env: this.env, cwd: this.cwd, now: this.now };
+    return { ...stationCarrier, ...this.#init.work, hub: this.link.hub('', route), engine: this.link.engine('', route), profile: '', identity: this.identity(), env: this.env, cwd: this.cwd, now: this.now };
   }
 
   async opContext(): Promise<OpContext> {
     const hub = await this.aihub();
     const engine = await this.engine();
     const profile = this.step || this.task ? '' : this.#profile ?? '';
-    return { ...workCalls, hub, engine, profile, identity: this.identity(), env: this.env, cwd: this.cwd, now: this.now };
+    return { ...stationCarrier, ...this.#init.work, hub, engine, profile, identity: this.identity(), env: this.env, cwd: this.cwd, now: this.now };
   }
 }

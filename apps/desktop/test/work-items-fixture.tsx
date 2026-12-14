@@ -1,10 +1,14 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PiWeb } from '../src/shared/pi-web.ts';
-import { RunPane, useButlers } from '../src/renderer/RunPane.tsx';
+import { RunPane, useButlers } from '@polyforge/ui/execution';
+import { candidateLabel, stepLabel, WorkStatus } from '@polyforge/ui';
 import { MemoryView } from '@polyforge/ui/memory';
-import { WorkItemsView } from '../src/renderer/WorkItemsView.tsx';
-import type { WorkItemFocus } from '../src/renderer/WorkItemsView.tsx';
+import { WorkItemsView, type WorkItemFocus } from '@polyforge/ui/workitem';
+import { PrepDecision, ReleaseDecision } from '@polyforge/ui/execution';
+import { availableLanes } from '../src/renderer/lanes.ts';
+import type { WorkRow } from '@polyforge/contract';
+import { useDispatchModels, stepSettingsView } from '../src/renderer/pages/work-execution.tsx';
 import { ToastHost } from '@polyforge/ui/kit/components';
 import { FeedbackContext } from '@polyforge/ui/kit/browser';
 import { call } from '@polyforge/ui/kit/browser';
@@ -31,18 +35,30 @@ const scoped = new URLSearchParams(location.search).get('scope') ?? '/workspace/
 const scope = { workspace: scoped === 'none' ? undefined : scoped };
 
 // The 运行态 pane on its own, connected through the browser transport, with the work page's focus wired the way App does.
+// The decisions App injects into the work page: ui/execution's parts over this host's lanes.
+const decide = (item: WorkRow, workspace: string | undefined, onDecided: () => void) => item.version
+  ? <ReleaseDecision wi={item.id} profile={item.profile} workspace={workspace} version={item.version} onDecided={onDecided} />
+  : item.bundle || item.suggestLane
+    ? <PrepDecision project={item.project} wi={item.id} profile={item.profile} workspace={workspace} aiStarted={item.approval === true}
+      onDecided={onDecided} suggested={item.bundle ? undefined : item.suggestedLane ?? ''} asks={item.prepAsks} lanes={availableLanes} />
+    : undefined;
+
 function PaneFixture({ transport, connectionKey }: { transport: ReturnType<typeof workstationTransport>; connectionKey: string }) {
   const [focus, setFocus] = useState<WorkItemFocus>();
   const [open, setOpen] = useState(true);
   const butlers = useButlers(true);
+  const stepSettings = stepSettingsView(useDispatchModels('fixture'));
   return <div className="app-shell" data-theme="light" style={{ '--shell-rail-width': '224px', '--shell-panel-width': '400px' } as React.CSSProperties}>
     <div className="shell-rail"><div className="shell-brand">Polyforge</div></div>
     <header className="shell-topbar"><span>本机</span>
       {!open && <button type="button" className="shell-button" onClick={() => setOpen(true)}>打开运行态</button>}</header>
     <div className="shell-main">
-      <div className="shell-center"><WorkItemsView scope={scope} focusRequest={focus} onFocusDone={() => setFocus(undefined)} /></div>
+      <div className="shell-center"><WorkItemsView scope={scope} focusRequest={focus} onFocusDone={() => setFocus(undefined)}
+        decide={decide} runView={undefined} lanes={availableLanes} /></div>
       <div className="shell-panel-slot">
-        <RunPane transport={transport} connectionKey={connectionKey} open={open} onClose={() => setOpen(false)} modelScope="fixture"
+        <RunPane transport={transport} connectionKey={connectionKey} open={open} onClose={() => setOpen(false)}
+          catalogs={undefined} stepSettings={stepSettings}
+          labels={{ stepLabel, workStatus: WorkStatus, candidateLabel }}
           butlers={butlers} renderButler={session => <p>{session.title}</p>}
           onOpenWorkItem={wi => setFocus({ wi })} onOpenTask={task => setFocus({ task: task.id, profile: task.profile })}
           closeIcon={<Icon name="back" />} />
@@ -74,7 +90,7 @@ function Fixture() {
     <header className="shell-topbar"><span>本机</span></header>
     <div className="shell-main"><div className="shell-center">
       {view === 'work' && <WorkItemsView onOpenRunning={setOpened} blocked={query.get('blocked') ?? undefined} scope={scope}
-        connectionAction={{ label: '设置 Polyforge', run: () => setOpened('settings') }} />}
+        connectionAction={{ label: '设置 Polyforge', run: () => setOpened('settings') }} decide={decide} lanes={availableLanes} />}
       {view === 'memory' && <MemoryView icon={Icon} target="当前会话" scope={scope} sessionWorkspace={scope.workspace}
         onToggleReference={() => undefined} />}
       {view === 'session' && <h1>会话</h1>}

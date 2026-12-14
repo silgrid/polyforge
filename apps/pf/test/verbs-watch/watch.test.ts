@@ -1,4 +1,6 @@
-import { workCalls } from '@polyforge/execution';
+import { contextWork } from '@polyforge/execution';
+import { checkVersionTicket, milestoneAfterCutoff } from '@polyforge/host';
+const workCalls = contextWork({ versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff });
 // watch.test.ts — `pf watch`'s ops over a fake EngineTransport, its human
 // faces the goldens do not reach (artifact, transcript paging), and what
 // dev.29 changed against the Go pf (the decision stream and --demand gone),

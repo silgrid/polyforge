@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { aihubRows, expectSettingsPage, goToSettings, settingsEntry, settingsList } from './settings-nav.ts';
-import type { SettingsHarnessDefaults } from '@polyforge/ui/kit/state';
+import type { SettingsHarnessDefaults } from '@polyforge/ui/settings';
 import { HttpError, readJson } from '../../station/src/http.ts';
 import {
   configFile, defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, hostResources,

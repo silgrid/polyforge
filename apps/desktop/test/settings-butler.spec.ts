@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/settings/SettingsButler.tsx, apps/desktop/src/renderer/settings/SettingsPolyforge.tsx, packages/ui/src/settings/settings/settings-aihub.css, apps/desktop/src/renderer/butler-client.ts, apps/desktop/test/butler-fixture.mjs
+// carries: packages/ui/src/execution/SettingsButler.tsx, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/hub/settings-aihub.css, packages/ui/src/execution/butler-client.ts, apps/desktop/test/butler-fixture.mjs
 // 设置 › AIHub › 自动运行: a status row per project of the AIHub shown (no switch: the host runs a butler for each mapped
 // project), a restart per row, and the host's handover threshold edited in place.
 import { expect, test } from '@playwright/test';

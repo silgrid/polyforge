@@ -15,7 +15,8 @@ import type { EditableConnection } from '../../kit/settings/connection-types.ts'
 import { GroupField, GroupSelect, InlineField, InlineGroup, InlineSecret, InlineSelect, InlineStatus, InlineSwitch, useInlineGroup,
   useInstant } from '../../kit/settings/inline.tsx';
 import { SETTINGS_TERMS } from '../../kit/settings/terms.ts';
-import type { SettingsCatalogModel, SettingsHarnessChange, SettingsHarnessDefaults, SettingsModel, SettingsModelConnection,
+import type { SettingsCatalogModel, SettingsModel } from '../../kit/model-label.ts';
+import type { SettingsHarnessChange, SettingsHarnessDefaults, SettingsModelConnection,
   SettingsModelMetadata, SettingsViewProps } from '../../kit/settings/types.ts';
 import { Button, Empty, Help, Icon, PageHead, PageTabs, Row, Section, StatusBadge, useDetailLevel, usePageTab, useSettingsAction } from '../../kit/settings/ui.tsx';
 import type { PageTab } from '../../kit/settings/ui.tsx';

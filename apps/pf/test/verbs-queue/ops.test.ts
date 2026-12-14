@@ -1,4 +1,6 @@
-import { workCalls } from '@polyforge/execution';
+import { contextWork } from '@polyforge/execution';
+import { checkVersionTicket, milestoneAfterCutoff } from '@polyforge/host';
+const workCalls = contextWork({ versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff });
 // ops.test.ts — the ops of verbs/queue called directly, as the station does
 // (polyforge#286 dev.29 C2, F1): queue, queueItems, recall, memoryShow over
 // a fake Cell AIHub and a fake station face, no CLI and no socket. The CLI

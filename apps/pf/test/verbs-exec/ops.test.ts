@@ -1,4 +1,6 @@
-import { workCalls } from '@polyforge/execution';
+import { contextWork } from '@polyforge/execution';
+import { checkVersionTicket, milestoneAfterCutoff } from '@polyforge/host';
+const workCalls = contextWork({ versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff });
 // ops.test.ts — the C5 ops and station routes over a fake EngineTransport and
 // a fake AIHub transport (polyforge#286 dev.29 C5): the request shapes the Go
 // DaemonClient tests pin (daemon_test.go TestDaemonClientSubmitFamilyRoundtrip,

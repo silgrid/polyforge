@@ -1,4 +1,6 @@
-import { workCalls } from '@polyforge/execution';
+import { contextWork } from '@polyforge/execution';
+import { checkVersionTicket, milestoneAfterCutoff } from '@polyforge/host';
+const workCalls = contextWork({ versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff });
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeStation, type HubReq } from './helpers.ts';

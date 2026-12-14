@@ -6,6 +6,7 @@ import { asPfError } from '@polyforge/kernel';
 import { exitCode } from '@polyforge/kernel';
 import type { EngineRequest, EngineResponse, EngineTransport } from '@polyforge/contract/host';
 import { callEngine, CallContext, ENGINE_TIMEOUT_MS, proxyBase, StationDownError, type StationLink } from '@polyforge/execution';
+import { checkVersionTicket, milestoneAfterCutoff, version } from '@polyforge/host';
 import { ParkError } from '@polyforge/execution';
 import type { Identity } from '@polyforge/contract/host';
 import { engineDownText } from '@polyforge/execution';
@@ -167,9 +168,12 @@ export function assembleCalls(opts: CallsOptions): Pf {
     };
   }
 
+  // The base context's injected bits: this build's version and the host package's version gate (execution cannot
+  // see the host package; the assembly wires them).
+  const work = { versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff };
   function context(profile: string, cwd: string, deadline: AbortSignal, config?: ConfigDocument): CallContext {
     return new CallContext({
-      config, configPath: opts.configPath ?? '', flagProfile: profile, env, cwd, now, link: link(deadline),
+      config, configPath: opts.configPath ?? '', flagProfile: profile, env, cwd, now, version, work, link: link(deadline),
     });
   }
 

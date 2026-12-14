@@ -6,14 +6,13 @@ import { desktopOnlyText, usePhone } from '@polyforge/ui/kit/browser';
 import './lazy-styles.ts?of=./settings/nav.tsx';
 import type { SettingsNavPage, SettingsNavRow } from './settings/nav.tsx';
 import { settingsPath } from '@polyforge/ui/kit/components';
-import type { SettingsPage, SettingsPlace, SettingsTarget, SettingsViewProps } from '@polyforge/ui/kit/state';
+import type { SettingsPage, SettingsPlace, SettingsTarget, SettingsViewProps } from '@polyforge/ui/settings';
 import { Button, DetailFrameProvider, FrameActions, FrameTitle, Icon, PageHead, PageNotices, PageScope, ReadState } from '@polyforge/ui/kit/components';
 import type { DetailFrame } from '@polyforge/ui/kit/components';
 import { EmptyState } from '@polyforge/ui/kit/components';
 import { useResolvedTheme } from '@polyforge/ui/kit/theme';
 import './settings-view.css';
 
-export type * from '@polyforge/ui/kit/state';
 export { useWorkstationSettings } from '@polyforge/ui/settings/read';
 
 /** A place as a key: the dialog opens again at a new one. */

@@ -1,4 +1,6 @@
-import { workCalls } from '@polyforge/execution';
+import { contextWork } from '@polyforge/execution';
+import { checkVersionTicket, milestoneAfterCutoff } from '@polyforge/host';
+const workCalls = contextWork({ versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff });
 // mine-live.test.ts — `pf queue --mine` (the queue op the CLI and the host
 // service share) against real Go AIHubs (polyforge#286 dev.31 DASHV2): an
 // AIHub of this tree filters by the key's user and echoes mine; an AIHub
