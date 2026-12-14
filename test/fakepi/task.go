@@ -1,8 +1,8 @@
 package main
 
-// task.go: the task-lane persona (polyforge#286 dev.29 T0FIX, R6) — the
+// task.go: the task-lane persona — the
 // one-shot harness an engine's task lane runs for a task, here the
-// pre-submit analysis task (polyforge#72): `pi -p --mode json --no-session
+// pre-submit analysis task: `pi -p --mode json --no-session
 // --tools … --model <m>` with the prompt on stdin and PF_TASK_ID in the
 // environment (Go internal/polyforge/task/dispatch.go innerArgv/taskEnv, TS
 // packages/session/src/task/dispatch.ts — the TS station adds the task

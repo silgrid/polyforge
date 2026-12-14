@@ -1,6 +1,6 @@
 // Command fakepi is the v1 e2e stand-in for the real `pi --mode rpc`
-// harness binary — envelope edition (polyforge#106: the WI-Agent RPC
-// lane is deleted; the Go driver spawns one process per step). The
+// harness binary — envelope edition (the Go driver spawns one process
+// per step). The
 // daemon derives it as the step process (--pi-bin); it speaks the REAL
 // v1 envelope pinned by internal/polyforge/runtime/spawn.go and the
 // record shapes frozen in internal/polyforge/observe/stream.go:
@@ -79,19 +79,19 @@ func main() {
 		fmt.Println("1.4.0")
 		return
 	}
-	// polyforge#159: the same binary is the fake `claude` (claude.go)
+	// the same binary is the fake `claude` (claude.go)
 	if len(os.Args) > 1 && os.Args[1] == "--version" {
 		fmt.Println(fakeClaudeVersion + " (Claude Code)")
 		return
 	}
 	if len(os.Args) > 1 && os.Args[1] == "-p" {
-		// polyforge#286 R6: an opted-in task dispatch (FAKEPI_PLANS/task.json,
+		// an opted-in task dispatch (FAKEPI_PLANS/task.json,
 		// PF_TASK_ID, pi's json mode) is the task persona (task.go)
 		if pl := taskDispatchPlan(); pl != nil {
 			runTask(pl)
 			return
 		}
-		// polyforge#224: a -p process with NO step identity (no PF_WI_ID;
+		// a -p process with NO step identity (no PF_WI_ID;
 		// a claude step spawn always carries --session-id/--resume) is the
 		// daemon's one-shot summarize dispatch — pi -p --model <m> /
 		// claude -p <ctx> --model <m>, the prompt on stdin.
@@ -331,14 +331,14 @@ func (drv *driveEnv) answerPrompt(id, message string) {
 		"n_in_session": drv.promptsSeen,
 		// the EWR feedback is the phrase shared by the
 		// full-prompt notice and the first same-session retry's short
-		// reminder (spawn.go, workflow contract 4: "ended without `pf
-		// step handoff`"); keep this in step with spawn.go.
+		// reminder (spawn.go, workflow contract 4: the hint text the
+		// Contains below matches); keep this in step with spawn.go.
 		"ended_without_result_hint": strings.Contains(message, "ended without `pf step handoff`"),
-		// polyforge#175: a fresh dispatch after a candidate switch
+		// a fresh dispatch after a candidate switch
 		// (possibly from another harness) carries the previous
 		// transcript as read-only reference
 		"prompt_has_reference": strings.Contains(message, "Previous attempt (read-only reference)"),
-		// the trace of what the agent was handed (polyforge#286 R11):
+		// the trace of what the agent was handed:
 		// size, digest and the level-1 headings (the prompt's parts) —
 		// the full text of the dispatch's initial prompt is beside the
 		// journal (fakepi-prompt-<N>.txt), every prompt in the transcript
@@ -354,7 +354,7 @@ func (drv *driveEnv) answerPrompt(id, message string) {
 	if !drv.silentThisSpawn() {
 		emitUserMessage(message)
 	}
-	// the full prompt lands beside the journal (polyforge#21: the
+	// the full prompt lands beside the journal (the
 	// retry-shape scenarios assert the dispatched prompt; the claude
 	// persona already persists fakeclaude-prompt-<N>.txt, this is the
 	// pi twin). Best effort: a write failure never affects the run. Only

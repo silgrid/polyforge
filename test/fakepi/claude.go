@@ -1,5 +1,5 @@
-// claude.go: the fake `claude` persona of this test binary
-// (polyforge#159). The daemon runs it as a claude step process
+// claude.go: the fake `claude` persona of this test binary.
+// The daemon runs it as a claude step process
 // (--claude-bin pointing at this same binary): argv[1] == "-p" selects
 // the persona, `--version` answers a version line. It speaks the
 // headless, interactive Claude Code surface the runtime's claude spawner
@@ -76,7 +76,7 @@ func claudeJournal(kind string, body map[string]any) {
 
 // claudeConfigRoot answers the config dir the fake resolves the way real
 // claude does: $CLAUDE_CONFIG_DIR when set, else $HOME/.claude — a step
-// carries no CLAUDE_CONFIG_DIR (polyforge#292), so it is the daemon's
+// carries no CLAUDE_CONFIG_DIR, so it is the daemon's
 // HOME's .claude.
 func claudeConfigRoot() string {
 	if root := os.Getenv("CLAUDE_CONFIG_DIR"); root != "" {
@@ -102,7 +102,7 @@ func claudeNativeSession(uuid string) string {
 	return filepath.Join(root, "projects", dashed, uuid+".jsonl")
 }
 
-// claudeEnvironFacts reads the RAW environ (polyforge#171 step-harness
+// claudeEnvironFacts reads the RAW environ (step-harness
 // acceptance evidence): how many entries carry a given name, so the test
 // can pin the zero-credential injection and the no-duplicate env
 // contract (os.Getenv only sees the first value; ordinary reads cannot
@@ -252,9 +252,9 @@ func runClaude() {
 		// the Bash tool timeouts the adapter derived (raw values)
 		"bash_default_timeout_ms": os.Getenv("BASH_DEFAULT_TIMEOUT_MS"),
 		"bash_max_timeout_ms":     os.Getenv("BASH_MAX_TIMEOUT_MS"),
-		// polyforge#171 acceptance evidence: raw-environ counts (no
-		// duplicates, no injected token; no CLAUDE_CONFIG_DIR at all since
-		// polyforge#292), the inherited config dir value if any,
+		// acceptance evidence: raw-environ counts (no
+		// duplicates, no injected token; no CLAUDE_CONFIG_DIR at all),
+		// the inherited config dir value if any,
 		// the NONESSENTIAL switch and what the settings.json authority
 		// layer carries (set/unset only)
 		"env_count_claude_config_dir": clCfgDirCount,
@@ -492,7 +492,7 @@ func (d *driveEnv) runClaudeAction(act planAction) {
 	}
 	// The delivery itself is the pf step call (below); the tool_use record
 	// mirrors how a real Claude Code step hands off: a Bash call of
-	// 'pf step handoff', with the body on stdin (--body -).
+	// the step hand-off, with the body on stdin (--body -).
 	claudeToolUse("toolu_handoff", "Bash", map[string]any{"command": "pf step handoff --body -"})
 	// journaled before the hand-off: the daemon may end this process as soon as it records it
 	claudeJournal("envelope", map[string]any{"step": act.ID, "outcome": act.Outcome, "spawn_n": d.spawnN})
@@ -516,7 +516,7 @@ func (d *driveEnv) runClaudeAction(act planAction) {
 }
 
 // runOneShotSummarize is the daemon's one-shot summarize dispatch
-// persona (polyforge#224): `pi -p --model <m>` / `claude -p <ctx> --model
+// persona: `pi -p --model <m>` / `claude -p <ctx> --model
 // <m>` with the prompt on stdin — argv[1] == "-p" with NO step identity
 // (no PF_WI_ID; a claude step spawn always carries --session-id/--resume)
 // selects it. The real harness answers ONE plain line on stdout; this

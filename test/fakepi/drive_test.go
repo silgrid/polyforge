@@ -1,9 +1,9 @@
 package main
 
-// w241 proof of the scripted agent's done-gate proof (polyforge#241): the
-// e2e fake agent must write the mechanical facts proof a real build writes
-// (artifacts/build/handoff-facts/<repo>.json) before it hands off done, or
-// every existing e2e times out on the new gate (polyforge#211's lesson).
+// The scripted agent's done-gate proof: the e2e fake agent must write
+// the mechanical facts proof a real build writes (the per-repo JSON
+// file under artifacts/build, writeProofs) before it hands off done, or
+// every existing e2e times out on the done gate.
 // The proof is one pf-step-result/1 document carrying verdict pass and each
 // task repo at its HEAD; the expected head comes from git, independently of
 // the writer.
