@@ -57,6 +57,8 @@ test('canonical source and destination identify each edge, including type import
     'internal/aihub/h_test.go': `package aihub\nfunc TestW123Read(t *testing.T) {}`,
     'apps/a/a.ts': 'export const n=1;', 'apps/b/b.ts': 'export const n=1;',
     'apps/b/src/main.ts': `import '../../a/src/w.ts';`,
+    'apps/b/test/harness.test.ts': `import '../../a/src/w.ts';`,
+    'apps/b/build.mjs': `import '../a/src/w.ts';`,
     'packages/hub/src/x.ts': `import '../../identity/src/index.ts';`,
     'packages/ui/src/session/pane.ts': `import '../kit/pane.ts';`,
   });
@@ -69,6 +71,9 @@ test('canonical source and destination identify each edge, including type import
     /relative\tpackages\/hub\/src\/x\.ts\tpackages\/identity\/src\/index\.ts/]) assert.match(rows, issue);
   assert.doesNotMatch(rows, /edge.*workspace.*hub|edge.*ui-execution.*ui-session|deep.*session/);
   assert.doesNotMatch(rows, /relative.*ui\/src\/session/);
+  // Only an application's production code (src) owes the no-other-app rule; a
+  // test harness or build script boots the apps it tests.
+  assert.doesNotMatch(rows, /app\tapps\/b\/(test|build)/);
 });
 
 test('exact workspace exports resolve to their tracked files without granting access to internals', t => {
