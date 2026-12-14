@@ -3,10 +3,18 @@ import { cleanup, cleanupBoundMs, commitTrailer, harnessDir, linkStepTMP, stepPa
 import { claudeStepEnv } from '@polyforge/contract/host';
 import { claudeBashTimeoutEnv, readClaudeSettingsEnv, claudeConfigDir, nodeCompileCacheDir,
   refreshStepAgentDir, stepAgentDir } from './src/runtime/spawn/index.ts';
-import { PfError } from '@polyforge/kernel';
-import { object, type BackgroundTask } from '@polyforge/contract';
+import { unlinkSync } from 'node:fs';
+import { GoRawJSON, PfError } from '@polyforge/kernel';
+import { backgroundId, matchWorkspace, object, type BackgroundTask } from '@polyforge/contract';
+import { authorizedCwd } from '@polyforge/settings/service';
 import { SessionHost } from './src/host.ts';
-import { SessionStore, type Harness, type Session, type SessionInitialOptions } from './src/store.ts';
+import { SessionStore, isHarness, maxSessionTitle, validId, validTitle, type Harness, type Session, type SessionInitialOptions } from './src/store.ts';
+import { claudeTranscript } from './src/adapters/claude-fork.ts';
+import { claudeBackgroundTranscript } from './src/claude-background.ts';
+import { piBackgroundOutput, piBackgroundTranscript, piOutputLimit, piTranscriptRows, removePiBackground, stopPiBackground } from './src/pi-background.ts';
+import { steerMessage, steerPiSubagent } from './src/pi-steer.ts';
+import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from './src/pi-worktree.ts';
+import { forkSession, rewindSession } from './src/fork.ts';
 import type { Adapter, ImageAttachment } from './src/adapters/types.ts';
 import type { Dispatch, EnvPolicy } from './src/driver.ts';
 import { watchTurn, type TurnLimits, type WatchEvent } from './src/service/watch.ts';
@@ -80,6 +88,23 @@ export type SessionOptions = {
   onKilled?(): void;
   onBackground?(session: Session, task: BackgroundTask): void;
   publish?(topic: `session/${string}`, kind: 'session.row' | WatchEvent, data: Record<string, unknown>): void;
+  /** The workspace registry facts the session routes check (placement P17; the station passes its registry). */
+  workspaces?: {
+    of(cwd: string): string | undefined;
+    protectedPath(root: string): boolean;
+    disabledAt(cwd: string): boolean | undefined;
+    deletedAt(cwd: string): string | undefined;
+  };
+  /** What else holds a workspace back besides its sessions (its open terminals); its count names them. */
+  busyOutside?(path: string): number;
+  /** A new session's saved defaults (the settings page's). */
+  initialOptions?(harness: Harness): SessionInitialOptions | undefined;
+  /** Whether a harness can start now; unavailable ones refuse the create. */
+  available?(harness: Harness): Promise<boolean>;
+  /** A session's streams end (the station's event streams). */
+  onEnd?(id: string): void;
+  /** A fork in flight, for whoever awaits outstanding work at close. */
+  onFork?(fork: Promise<Session>): void;
 };
 
 type Principal = { readonly kind: string };
@@ -303,6 +328,329 @@ export function sessions(options: SessionOptions) {
     if (err) return refusal(err);
     return { text: result.report, tokens: result.tokens, tokenCapped: result.tokenCapped, rows: rows ?? [] };
   }
+
+  // ---- the station's session routes (placement P17) ------------------------------------------------------------
+  // The workspace registry facts and the station-only hooks arrive as options. The refusals carry the page's exact
+  // shape ({ok, outcome} for the write routes, {accepted: false} for the agent commands) as PfError extras; the
+  // station's route maps them to its HTTP answers.
+
+  const workspaceRoot = () => (typeof options.workspace === 'function' ? options.workspace() : options.workspace);
+  const registry = options.workspaces;
+  const removedText = '工作空间已注销，此会话只读：可以查看、复制，或另起新会话继续。';
+
+  /** A refusal the page answers as is: its status, detail and extra envelope. */
+  function refused(status: number, detail: string, extra?: Record<string, unknown>): PfError {
+    return new PfError(`HTTP-${status}`, detail, extra === undefined ? undefined : new GoRawJSON(JSON.stringify(extra)));
+  }
+
+  /** Why a workspace cannot be deregistered now: a session of it still runs (its open terminals add the rest). */
+  function busyHolds(path: string): string[] {
+    const lines = [...store.sessions.values()].filter(session => matchWorkspace([{ path }], session.cwd) !== undefined).flatMap(session => {
+      const host = live.get(session.id);
+      const status = host?.status();
+      const title = Array.from(session.firstMessage ?? '新会话').slice(0, 40).join('');
+      return (status?.running || status?.awaitingInput || host?.held || host?.backgroundRunning)
+        ? [`会话「${title}」正在运行，请先停止。`] : [];
+    });
+    const terminals = options.busyOutside?.(path);
+    return terminals ? [...lines, `有 ${terminals} 个终端开在此目录，请先关闭。`] : lines;
+  }
+
+  /** A session the owner has not marked seen since this service began has no `seenAt`: the list reports its latest
+   * message time when this service first listed it, so only messages after that read as unread (nothing is written). */
+  const seenSince = new Map<string, number>();
+
+  /** Why session `id` cannot be archived or deleted now: a turn, an input request, a start, a fork or background work holds it. */
+  function sessionBusy(id: string): boolean {
+    const host = live.get(id);
+    const status = host?.status();
+    return Boolean(status?.running || status?.awaitingInput || host?.held || host?.backgroundRunning);
+  }
+
+  /** Drops a session the checks let go: its host (closing a runtime it still has), its streams and its seen mark. */
+  function drop(id: string): void {
+    live.get(id)?.close();
+    live.delete(id);
+    options.onEnd?.(id);
+    seenSince.delete(id);
+    store.remove(id);
+  }
+
+  /** The list the page reads: every row with its status flags, grouped by its workspace. */
+  function rows(_principal: Principal) {
+    const root = workspaceRoot();
+    const runningSessionIds: string[] = [];
+    const awaitingSessionIds: string[] = [];
+    const backgroundSessionIds: string[] = [];
+    const sessions = [...store.sessions.values()].filter(session => !session.kind).sort((a, b) => b.createdAt - a.createdAt).map(session => {
+      const status = live.get(session.id)?.status();
+      if (status?.running) runningSessionIds.push(session.id);
+      if (status?.awaitingInput) awaitingSessionIds.push(session.id);
+      if (status?.background) backgroundSessionIds.push(session.id);
+      const deleted = registry?.deletedAt(session.cwd);
+      const lastMessageAt = store.lastMessageAt(session);
+      if (session.seenAt === undefined && !seenSince.has(session.id)) seenSince.set(session.id, lastMessageAt);
+      return {
+        id: session.id, cwd: session.cwd, harness: session.harness, createdAt: session.createdAt, modified: store.modified(session),
+        name: session.title ?? session.firstMessage ?? '新会话', archived: session.archived === true,
+        lastMessageAt, seenAt: session.seenAt ?? seenSince.get(session.id), interrupted: status?.interrupted ?? session.inFlight,
+        // Grouping follows the registry only: a registered workspace, the root itself (general), or neither; outside
+        // them, a deleted workspace's name marks read-only history.
+        workspace: registry ? registry.of(session.cwd) ?? null : null, general: session.cwd === root,
+        ...(deleted && { deletedWorkspace: deleted }),
+      };
+    });
+    return { sessions, runningSessionIds, awaitingSessionIds, backgroundSessionIds, defaultCwd: root };
+  }
+
+  /** Whether a harness can start now. */
+  async function harnessAvailable(harness: Harness): Promise<boolean> {
+    if (options.available) return options.available(harness);
+    try { return await options.adapters[harness].available(); }
+    catch { return false; }
+  }
+
+  /** POST /api/agent/new (`ensure_session`): a session in the root or a registered workspace, on an available harness. */
+  async function ensure(_principal: Principal, input: Record<string, unknown>) {
+    if (!isHarness(input.harness)) throw refused(400, 'Expected ensure_session and a supported harness.');
+    const cwd = authorizedCwd('/', input.cwd);
+    if (!cwd) throw refused(403, 'Working directory must resolve inside the workstation workspace.');
+    const root = workspaceRoot();
+    if (cwd !== root && (!registry?.of(cwd) || registry.protectedPath(cwd))) {
+      throw refused(403, '会话只能建在工作空间或主机根目录。');
+    }
+    if (registry?.disabledAt(cwd)) throw refused(409, '工作空间已停用，请先在「设置 → 工作空间」启用。');
+    if (!await harnessAvailable(input.harness)) throw refused(503, 'Session harness is unavailable.');
+    const created = store.create(input.harness, cwd, options.initialOptions?.(input.harness));
+    return { success: true, sessionId: created.id, harness: created.harness, cwd };
+  }
+
+  /** DELETE /api/sessions/<id>: removes a session nobody used — no message, no history, nothing running. Its
+   * directory stays, and so does a terminal running there. */
+  function removeUnused(_principal: Principal, { id }: Ref) {
+    const item = store.sessions.get(id);
+    if (!item) throw refused(404, 'Session not found.', { ok: false, outcome: 'refused' });
+    const host = live.get(id);
+    const status = host?.status();
+    if (status?.running || status?.awaitingInput || host?.held) {
+      throw refused(409, '会话正在运行，不能删除。', { ok: false, outcome: 'refused' });
+    }
+    if (!store.unused(item)) throw refused(409, '会话已有消息，不能删除。', { ok: false, outcome: 'refused' });
+    drop(id);
+    return { ok: true, sessionId: id };
+  }
+
+  /** PATCH /api/sessions/<id>, with exactly one of: `{name}` renames it, `{archived}` archives or restores it (an
+   * archive refused while it runs), `{seenAt}` records the latest message time the owner has seen (it only moves
+   * forward and never past now). */
+  function patch(_principal: Principal, input: Record<string, unknown> & Ref) {
+    const keys = Object.keys(input).filter(key => key !== 'id');
+    if (keys.length !== 1 || !['name', 'archived', 'seenAt'].includes(keys[0]!)) {
+      throw refused(400, '请只修改会话名称、归档状态或已读位置中的一项。', { ok: false, outcome: 'refused' });
+    }
+    const item = store.sessions.get(input.id);
+    if (!item) throw refused(404, 'Session not found.', { ok: false, outcome: 'refused' });
+    const key = keys[0]!;
+    if (key === 'name') {
+      if (typeof input.name !== 'string') throw refused(400, '会话名称无效。', { ok: false, outcome: 'refused' });
+      const name = input.name.trim();
+      if (name && !validTitle(name)) throw refused(400, `会话名称须为一行文字，最多 ${maxSessionTitle} 个字符。`, { ok: false, outcome: 'refused' });
+      if ((name || undefined) !== item.title) store.update(item, { title: name || undefined });
+    } else if (key === 'archived') {
+      if (typeof input.archived !== 'boolean') throw refused(400, '归档状态无效。', { ok: false, outcome: 'refused' });
+      if (input.archived && sessionBusy(item.id)) throw refused(409, '会话正在运行，不能归档。', { ok: false, outcome: 'refused' });
+      if (input.archived !== (item.archived === true)) store.update(item, { archived: input.archived || undefined });
+    } else {
+      const at = input.seenAt;
+      if (typeof at !== 'number' || !Number.isSafeInteger(at) || at <= 0) throw refused(400, '已读位置无效。', { ok: false, outcome: 'refused' });
+      const seenAt = Math.min(at, Date.now());
+      if (seenAt > (item.seenAt ?? 0)) store.update(item, { seenAt });
+    }
+    return { ok: true, sessionId: item.id, name: item.title ?? item.firstMessage ?? '新会话', archived: item.archived === true,
+      ...(item.seenAt !== undefined && { seenAt: item.seenAt }) };
+  }
+
+  /** POST /api/sessions/<id>/delete: deletes a session for good — its `sessions/<uuid>/` directory (metadata, history
+   * projection and the runtime directory holding Pi's own session JSONL), for a Claude session Claude Code's own
+   * transcript, for a Pi session what the Bundle's extensions kept of its background work. The working directory is
+   * not touched. A runtime still there, running or idle, is stopped first and awaited (SessionHost.stopForDelete,
+   * at most 10 s); after that the checks and the removal run without awaiting, so a prompt that started meanwhile
+   * refuses the delete. */
+  async function erase(_principal: Principal, { id, removeWorktrees }: Ref & { removeWorktrees: boolean }) {
+    const item = store.sessions.get(id);
+    if (!item) throw refused(404, 'Session not found.', { ok: false, outcome: 'refused' });
+    await live.get(id)?.stopForDelete();
+    // Before anything of the session goes: its agent records are what makes a worktree trusted for removal.
+    if (removeWorktrees && item.harness === 'pi') {
+      for (const { agentId } of await piSessionWorktrees(id, workspaceRoot())) {
+        try { await removePiSubagentWorktree(id, agentId, workspaceRoot()); }
+        catch (error) {
+          if (error instanceof PfError) throw refused(409, `会话未删除：${error.detail}`, { ok: false, outcome: 'refused' });
+          throw error;
+        }
+      }
+    }
+    const transcript = item.harness === 'claude' ? (await claudeTranscript(id, claudeConfigDir()).catch(() => undefined))?.path : undefined;
+    if (store.sessions.get(id) !== item) throw refused(404, 'Session not found.', { ok: false, outcome: 'refused' });
+    if (sessionBusy(id)) throw refused(409, '会话又开始运行，未删除，请重试。', { ok: false, outcome: 'refused' });
+    if (transcript) {
+      try { unlinkSync(transcript); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw refused(500, '无法删除 Claude Code 的会话文件，会话未删除。', { ok: false, outcome: 'refused' });
+      }
+    }
+    drop(id);
+    // The session is gone either way; background work left behind is only disk space.
+    if (item.harness === 'pi') await removePiBackground(id).catch(() => undefined);
+    return { ok: true, sessionId: id };
+  }
+
+  /** The background task routes: `body` is read only where the branch reads one, after its checks passed. */
+  async function background(_principal: Principal, call: {
+    session: Session; task: string; part: string; method: string; tail?: string; maxBytes?: string; before?: string;
+    body?: () => Promise<unknown>; verify(): void;
+  }) {
+    const { session, task: taskId, part, method, verify, body } = call;
+    const { id } = session;
+    if (session.harness === 'claude' && (part === 'output' || part === 'transcript' || part === 'stop' || part === 'detach')) {
+      if (part === 'detach') {
+        if (method !== 'POST') throw refused(405, 'Method not allowed.');
+        verify();
+        if (!backgroundId(taskId)) throw refused(404, '找不到这个子 Agent。');
+        await hostFor(session).detachAgent(taskId);
+        return { ok: true };
+      }
+      if (part === 'stop') {
+        if (method !== 'POST') throw refused(405, 'Method not allowed.');
+        verify();
+        if (!backgroundId(taskId)) throw refused(404, '找不到这个后台任务。');
+        await hostFor(session).stopBackground(taskId);
+        return { ok: true };
+      }
+      if (method !== 'GET') throw refused(405, 'Method not allowed.');
+      const tail = call.tail;
+      if (tail !== undefined && (!/^\d{1,4}$/.test(tail) || Number(tail) > piTranscriptRows)) throw refused(400, 'Invalid tail.');
+      verify();
+      // A task id goes to Claude only as one of its own ids are written.
+      if (part === 'output' && !backgroundId(taskId)) throw refused(404, '找不到这个后台任务。');
+      // Claude serves only the tail of a command's output: `before` and `maxBytes` are taken and answered with it.
+      return part === 'output' ? await hostFor(session).backgroundOutput(taskId)
+        : await claudeBackgroundTranscript(id, taskId, Number(tail) || undefined);
+    }
+    if (session.harness !== 'pi' || part === 'detach') throw refused(404, 'Session not found.');
+    if (part === 'worktree') {
+      if (method !== 'GET' && method !== 'POST') throw refused(405, 'Method not allowed.');
+      if (method === 'GET') {
+        const view = await piSubagentWorktree(id, taskId, workspaceRoot());
+        verify();
+        return view;
+      }
+      verify();
+      const input = await body?.() as Record<string, unknown> | undefined;
+      if (input?.action !== 'remove' || Object.keys(input ?? {}).length !== 1) {
+        throw refused(400, 'Expected {"action": "remove"}.', { ok: false, outcome: 'refused' });
+      }
+      return { ok: true, ...await removePiSubagentWorktree(id, taskId, workspaceRoot()) };
+    }
+    if (part === 'steer') {
+      if (method !== 'POST') throw refused(405, 'Method not allowed.');
+      verify();
+      const message = steerMessage(await body?.() as Record<string, unknown>);
+      const task = live.get(id)?.runningBackground(taskId);
+      if (task?.kind !== 'agent' || task.steerable !== true) {
+        throw refused(409, '子 Agent 已经结束或不接受插话。', { ok: false, outcome: 'refused' });
+      }
+      return { ok: true, ...await steerPiSubagent(id, taskId, message) };
+    }
+    if (part === 'stop') {
+      if (method !== 'POST') throw refused(405, 'Method not allowed.');
+      verify();
+      const task = live.get(id)?.runningBackground(taskId);
+      if (task?.kind !== 'bash' && task?.kind !== 'agent') {
+        throw refused(409, '任务已经结束，无需停止。', { ok: false, outcome: 'refused' });
+      }
+      await stopPiBackground(id, taskId, task.kind);
+      return { ok: true };
+    }
+    if (method !== 'GET') throw refused(405, 'Method not allowed.');
+    const count = (name: 'maxBytes' | 'before' | 'tail', max: number) => {
+      const value = call[name];
+      const number = value === undefined ? undefined : Number(value);
+      if (number !== undefined && (!/^\d{1,12}$/.test(value!) || number > max)) throw refused(400, `Invalid ${name}.`);
+      return number;
+    };
+    const result = part === 'output'
+      ? await piBackgroundOutput(id, taskId, count('maxBytes', piOutputLimit) || piOutputLimit, count('before', Number.MAX_SAFE_INTEGER))
+      : await piBackgroundTranscript(id, taskId, count('tail', piTranscriptRows) || piTranscriptRows);
+    verify();
+    return result;
+  }
+
+  /** GET /api/sessions/<id>/worktrees: a Pi session's kept sub-agent worktrees. */
+  async function worktrees(_principal: Principal, { session }: { session: Session }, verify: () => void) {
+    const rows = session.harness === 'pi' ? await piSessionWorktrees(session.id, workspaceRoot()) : [];
+    verify();
+    return { worktrees: rows };
+  }
+
+  /** POST /api/agent/<id>: the session commands (the 「/」 palette, options, fork, prompt, resume, abort, a
+   * step's UI request). `verify` is the login recheck, `admitWrite` the maintenance gate. */
+  async function command(_principal: Principal, call: {
+    session: Session; input: Record<string, unknown> & { type?: unknown }; images: readonly ImageAttachment[];
+    sendId?: string; verify(): void; admitWrite(): void;
+  }) {
+    const { session, input, images, sendId, verify, admitWrite } = call;
+    const host = hostFor(session);
+    if (input.type === 'get_harness_options') {
+      return await host.harnessOptions(input.catalog === true, verify);
+    }
+    if (registry?.deletedAt(session.cwd)) throw refused(409, removedText, { accepted: false });
+    admitWrite();
+    switch (input.type) {
+      // The composer's 「/」 palette; a Pi session's own Pi answers, so it may start here as 恢复 starts it.
+      case 'get_commands':
+        if (Object.keys(input).length !== 1) throw refused(400, 'get_commands takes no other field.', { accepted: false });
+        return { ...await host.commands(verify) };
+      case 'set_harness_options':
+        return await host.configureHarness(input.change, verify);
+      case 'fork': {
+        const { entryId } = input;
+        if (!validId(entryId)) throw refused(400, 'Invalid fork point.', { accepted: false });
+        const pending = host.fork(forkVerify => forkSession(store, session, entryId as string, () => {
+          verify();
+          forkVerify();
+        }));
+        options.onFork?.(pending);
+        const child = await pending;
+        return { success: true, sessionId: child.id, harness: child.harness, cwd: child.cwd };
+      }
+      case 'prompt': {
+        const message = input.message;
+        // The page's request ID names the message it echoes (host.ts stamp); the route has checked it.
+        if (typeof message !== 'string' || message.length > 100_000 || message.includes('\0') ||
+            (!message.trim() && !images.length)) {
+          throw refused(400, 'Prompt is empty or invalid.', { accepted: false });
+        }
+        if (input.editOf !== undefined) {
+          if (!validId(input.editOf) || input.streamingBehavior !== undefined) throw refused(400, 'Invalid message to edit from.', { accepted: false });
+          const rowId = input.editOf;
+          await host.edit(message, images, rowId, () => rewindSession(store, session, rowId), verify, sendId);
+        } else if (input.streamingBehavior === undefined) host.prompt(message, images, undefined, sendId);
+        else if (input.streamingBehavior === 'steer' || input.streamingBehavior === 'followUp') {
+          await host.deliver(message, input.streamingBehavior, images, sendId);
+        } else throw refused(400, 'Invalid prompt delivery mode.', { accepted: false });
+        return { success: true };
+      }
+      case 'resume': await host.resume(); return { success: true };
+      case 'abort': await host.abort(); return { success: true };
+      case 'extension_ui_response':
+        if (!validId(input.id)) throw refused(400, 'Invalid input request ID.');
+        await host.answer(input.id as string, input);
+        return { success: true };
+      default: throw refused(400, 'Unsupported session command.', { accepted: false });
+    }
+  }
+
   return {
     start, stop, resume, history, turn, store, hosts: live, hostFor,
     deadlineCause: (id: string, budgetMs: number) => stopping.get(id)?.cause ?? supervisionCause(id, watches.get(id)?.deadlineCause(budgetMs)),
@@ -310,6 +658,7 @@ export function sessions(options: SessionOptions) {
     deliver: (...args: Parameters<typeof deliver>) => deliver(...args).catch(refusal),
     tasks: { run: (...args: Parameters<typeof run>) => run(...args).catch(refusal) },
     list: (_principal: Principal): Session[] => Array.from(store.sessions.values(), item => ({ ...item })),
+    busyHolds, rows, ensure, removeUnused, patch, erase, background, worktrees, command,
     contextUsage: (_principal: Principal, { id }: Ref) => session(id).contextUsage,
     subscribe: (_principal: Principal, { id }: Ref, listener: (event: Record<string, unknown>) => void) => active(id).subscribe(listener),
     probe: (_principal: Principal, { harness }: { harness: Harness }) => options.adapters[harness].available().catch(refusal),
