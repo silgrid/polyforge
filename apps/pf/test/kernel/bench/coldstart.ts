@@ -16,7 +16,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const STEP_PROBE = `import type { Verb } from '../../kernel/index.ts';
-import { callEngine } from '../../transport/index.ts';
+import { callEngine } from '@polyforge/execution';
 const step: Verb = {
   usage: 'pf step handoff',
   setup() {},
