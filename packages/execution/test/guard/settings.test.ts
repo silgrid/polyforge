@@ -10,7 +10,7 @@ test('concurrent overrides see the preceding turn and replay exactly the applied
   const root = await mkdtemp(join(tmpdir(), 'settings-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const options = { hub: 'one', root, slots: new Slots({ job: 1, heavy: 1, task: 1 }), stepTimeoutMs: 60000,
-    bus: { publish() {} }, pendingwrites: { async enqueue() {} }, async stop() {}, async message() { return undefined; } };
+    bus: { publish() {} }, pendingwrites: { async enqueue() {} }, async stop() {} };
   const guard = new Guard(options);
   const header = { lane: 'example', steps: [{ id: 'work', run: 'session' }], params: { count: '1' } };
   await guard.open('one', { project: 'p', header }, { models: ['pi:p/default'] });
@@ -40,7 +40,7 @@ test('released settings survive restart outside the seal and replay only on the 
   const root = await mkdtemp(join(tmpdir(), 'park-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const options = { hub: 'one', root, slots: new Slots({ job: 1, heavy: 1, task: 1 }), stepTimeoutMs: 0,
-    bus: { publish() {} }, pendingwrites: { async enqueue() {} }, async stop() {}, async message() { return undefined; } };
+    bus: { publish() {} }, pendingwrites: { async enqueue() {} }, async stop() {} };
   const guard = new Guard(options);
   const lane = { project: 'p', header: { lane: 'example', steps: [{ id: 'work', run: 'session' }, { id: 'tail', run: 'session' }] } };
   const opened = await guard.open('one', lane, { models: ['pi:p/default'] });

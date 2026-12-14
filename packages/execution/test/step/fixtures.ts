@@ -58,12 +58,11 @@ export class Fixture {
   readonly hub = new FakeHub();
   readonly wi: string;
   readonly capDir: string;
-  apiKey = '';
   readonly messages = new Map<string, { from: string; text: string; at: string; by: string; ref: {wi: string; step: string} }>();
   readonly guard = new Guard({ root: this.root, hub: 'default', stepTimeoutMs: 60000,
-    slots: new Slots({ job: 1, task: 1, heavy: 1 }), bus: { publish() {} }, async stop() {}, async message() { return undefined; },
+    slots: new Slots({ job: 1, task: 1, heavy: 1 }), bus: { publish() {} }, async stop() {},
     pendingwrites: { async enqueue() {} } });
-  readonly cell = { root: this.root, guard: this.guard, hub: this.hub.client, apiKey: () => this.apiKey,
+  readonly cell = { root: this.root, guard: this.guard, hub: this.hub.client,
     message: async (id: string) => this.messages.get(id) };
   readonly tools = runTools({ root: this.root, guard: this.guard, hub: 'default', stepServices: productionSteps(this.cell) });
   session = 's';

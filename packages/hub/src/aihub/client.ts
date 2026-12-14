@@ -782,6 +782,23 @@ export class AihubClient {
     return this.#raw('GET', '/api/v1/memories/search?' + query(v));
   }
 
+  /**
+   * The claim-time snapshot's memory search (Go's memface recall): the raw route's, not the client's keyword
+   * retrieval — an explicitly given excerpt bound, so the snapshot's excerpts run longer than a search answer's.
+   */
+  recallMemories(q: string, project: string, limit: number, excerptRunes: number): Promise<Buffer | null> {
+    const v = new URLSearchParams({ q, match: 'any' });
+    if (project !== '') v.set('project', project);
+    if (limit > 0) v.set('limit', String(limit));
+    v.set('excerpt', String(excerptRunes));
+    return this.#raw('GET', '/api/v1/memories/search?' + query(v));
+  }
+
+  /** Stores one memory: the body as the caller built it (the step's summary write), the server's answer byte for byte. */
+  createMemory(body: Record<string, unknown>): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/memories', body);
+  }
+
   /** One memory's metadata (no content). */
   getMemory(id: string): Promise<Buffer | null> {
     return this.#raw('GET', '/api/v1/memories/' + p(id));

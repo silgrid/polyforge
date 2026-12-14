@@ -15,7 +15,7 @@ test('session and guard state feed both in-process notifications and socket rese
   const slots = new Slots({ job: 1, task: 1, heavy: 1 }, bus);
   const guard = new Guard({
     hub: 'local', root, slots, stepTimeoutMs: 0, bus,
-    pendingwrites: { enqueue: async () => {} }, stop: async () => {}, message: async () => undefined,
+    pendingwrites: { enqueue: async () => {} }, stop: async () => {},
   });
   const adapter: Adapter = {
     available: async () => true,

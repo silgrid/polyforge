@@ -50,7 +50,7 @@ async function setup(t: TestContext) {
       events.push(`${topic}:${kind}`);
       if (kind === 'landing.lost') lost.resolve();
     } },
-    message: async () => undefined, pendingwrites: { enqueue: async () => {} }, stop: async () => {},
+    pendingwrites: { enqueue: async () => {} }, stop: async () => {},
   });
   const g = create();
   t.after(async () => {

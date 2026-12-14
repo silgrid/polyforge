@@ -86,7 +86,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
     deadlineCause: sessions.deadlineCause,
     landing: { client, branch: wi => (guard.get(wi).lane as Snapshot).repos[0]?.target ?? 'main' },
     pendingwrites: pendingwrites.decisionWrites(root, client),
-    message: id => mailbox.ownerMessage(hub, id), stop: (_, id) => tools.close(id),
+    stop: (_, id) => tools.close(id),
   });
   const held = () => guard.list().filter(active);
   const pausedFingerprints = new Map<string, string>();
@@ -229,7 +229,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
       // Cancel already revoked the session. The guard's fail decision is local.
       claims.forget(wi);
     },
-    stepServices: productionSteps({ root, guard, hub: client, apiKey: () => c.core.effectiveKey, message: (id, project) => mailbox.message({ hub, project }, id), envDeploy }),
+    stepServices: productionSteps({ root, guard, hub: client, message: (id, project) => mailbox.message({ hub, project }, id), envDeploy }),
     questions: wi => mailbox.questions({ hub, project: guard.get(wi).lane.project }, wi),
     dispatch(wi, step, round) {
       const token = tokens.mint({ cell: hub, kind: 'step', wi, step, round, spawnN: guard.get(wi).seq, project: guard.get(wi).lane.project });

@@ -5,12 +5,6 @@ import { AihubError, AihubTransportError } from '@polyforge/hub';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 
-// The hub signs the request target, including escape spelling and repeated parameter order.
-export function queryText(params: URLSearchParams): string {
-  params.sort();
-  return params.toString().replaceAll('*', '%2A').replaceAll('%7E', '~');
-}
-
 export function hubStrings<K extends string>(value: unknown, keys: readonly K[]): Partial<Record<K, string>> {
   const out: Partial<Record<K, string>> = {};
   if (value === null) return out;

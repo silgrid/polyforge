@@ -33,7 +33,7 @@ function setup(t: Parameters<typeof world>[0]) {
   const read = (file: string) => readFileSync(join(w.dir, file),'utf8');
   const restart = async () => {
     const guard = new Guard({root:w.options.root, hub:w.options.hub, slots:new Slots({job:1,heavy:1,task:1}),
-      stepTimeoutMs:5000, async stop() {}, async message() {return undefined;}, pendingwrites:{async enqueue() {}}, bus:{publish(){}}});
+      stepTimeoutMs:5000, async stop() {}, pendingwrites:{async enqueue() {}}, bus:{publish(){}}});
     const tools = runTools({...w.options, guard});
     await guard.recover();
     return {guard,tools};

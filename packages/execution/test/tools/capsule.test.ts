@@ -41,7 +41,7 @@ function fixture(t: TestContext) {
     const progress: string[] = [];
     const guard = new Guard({ root, hub: 'local', slots: new Slots({ job: 1, task: 1, heavy: 1 }), stepTimeoutMs: 60000,
       capsule: { remoteBase, sessionID: () => 'fixture-session', log: line => log.push(line), history: id => [{ text: `turn of ${id}` }] },
-      bus: { publish(_, kind) { events.push(kind); } }, async stop() {}, async message() { return undefined; },
+      bus: { publish(_, kind) { events.push(kind); } }, async stop() {},
       pendingwrites: { async enqueue() {} } });
     guards.push(guard);
     const lane = 'example';

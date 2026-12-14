@@ -34,7 +34,7 @@ export function world(t: { after(cleanup: () => void): void }, header: LaneHeade
   const events: string[] = [];
   const guard = new Guard({ root: join(root, 'runs'), hub,
     bus: { publish(_topic, kind) { events.push(kind); } }, slots: new Slots({ job: 2, task: 1, heavy: 1 }),
-    stepTimeoutMs: 5000, async stop() {}, async message() { return undefined; }, pendingwrites: { async enqueue() {} },
+    stepTimeoutMs: 5000, async stop() {}, pendingwrites: { async enqueue() {} },
     landing: { branch: () => 'main', client: {
       async acquireLease() { return { status: 'granted', key: 'repo', token: 'fixture' }; },
       async renewLease() {}, async releaseLease() {}, async lookupLease() { return null; },

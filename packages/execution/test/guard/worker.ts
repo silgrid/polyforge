@@ -31,7 +31,6 @@ const options: GuardOptions = {
     await once(process, 'message');
     appendFileSync('stops', `${wi}/${session}\n`);
   },
-  message: async () => undefined,
   pendingwrites: { enqueue: async (comment: DecisionComment) => {
     appendOnce('comments', `${comment.wi}-${comment.ledgerSeq}`, comment);
     cut('comment delivered');

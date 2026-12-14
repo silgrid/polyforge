@@ -65,7 +65,7 @@ test('the scoped session gets the current handbook, frozen lane and unread mail 
     const sink = pendingwrites.decisionWrites(root, client);
     const written = Promise.withResolvers<void>();
     const guard = new Guard({ root, bus, hub: scope.hub, slots: new Slots({ job: 1, task: 1, heavy: 1 }, bus),
-      async message() { return undefined; }, stepTimeoutMs: 60_000,
+      stepTimeoutMs: 60_000,
       async stop(_, session) { service.stop(principal, { id: session }); },
       pendingwrites: { async enqueue(input: DecisionComment) {
         try { await sink.enqueue(input); written.resolve(); }
