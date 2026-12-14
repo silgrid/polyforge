@@ -5,7 +5,7 @@ import { FailureReason } from '@polyforge/ui/kit/components';
 import { GroupField, GroupSecret, InlineAdd, InlineField, InlineSecret, useInlineGroup } from '@polyforge/ui/kit/components';
 import type {
   SettingsCell, SettingsHostTimeout, SettingsPage, SettingsRotateResult, SettingsRotateStatus, SettingsServerStatus, SettingsTarget, SettingsViewProps,
-} from '@polyforge/ui/settings';
+} from '../kit/settings/types.ts';
 import { Button, DangerZone, Empty, failureDetail, Help, Icon, PageHead, PageTabs, Row, Section, useDetailLevel } from '@polyforge/ui/kit/components';
 import type { BadgeTone, PageNotice, PageTab } from '@polyforge/ui/kit/components';
 import { ProjectsView, projectMeta, SettingsProjects, useProjectList } from './SettingsProjects.tsx';

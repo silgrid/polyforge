@@ -8,7 +8,7 @@ import { candidateEffort, candidateName, candidateText, connectedModels } from '
 import { ModelPicker } from './ModelPicker.tsx';
 import type { PickerModel } from './ModelPicker.tsx';
 import type { SettingsHarnessCatalogs } from '../../kit/model-label.ts';
-import type { SettingsViewProps } from '../types.ts';
+import type { SettingsViewProps } from '../../kit/settings/types.ts';
 import { Button, Empty, failureDetail, Help, LearnMore, Section, useSettingsAction } from '../../kit/settings/ui.tsx';
 
 /*

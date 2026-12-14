@@ -5,7 +5,7 @@
 import { hostJson } from '../kit/host-login.ts';
 import { useScopedRead } from '../kit/after-outage.ts';
 import { object } from '@polyforge/contract';
-import type { UserKind, UsersAccess, UsersAccessRead, UsersCell } from '../settings/types.ts';
+import type { UserKind, UsersAccess, UsersAccessRead, UsersCell } from '../kit/settings/types.ts';
 
 export type UserRole = 'writer' | 'admin';
 export type AihubUser = { id: string; displayName: string; email?: string; kind: UserKind; role: UserRole; keys: number };

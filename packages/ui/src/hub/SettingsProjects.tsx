@@ -9,7 +9,7 @@ import { ConfirmActionDialog, ErrorDetail, useConfirmAction } from '../kit/ui/in
 import { connectionLost, HostError } from '../kit/host-login.ts';
 import { GroupField, GroupSelect, InlineAdd, InlineField, InlineRefusal, InlineSelect, useInlineGroup } from '../kit/settings/inline.tsx';
 import { readProject, readProjects, searchUsers, writeProject } from './projects-client.ts';
-import type { SettingsPage, SettingsTarget, SettingsViewProps } from '../settings/types.ts';
+import type { SettingsPage, SettingsTarget, SettingsViewProps } from '../kit/settings/types.ts';
 import { Button, Empty, failureDetail, Help, Icon, LearnMore, PageHead, ReadState, Row, Section, useDetailLevel, useSettingsAction } from '../kit/settings/ui.tsx';
 import './settings-projects.css';
 import { useReadAgain } from '../kit/after-outage.ts';

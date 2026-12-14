@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import type { SettingsOnboardingStep, SettingsPage, SettingsSessionFilter, SettingsTarget, SettingsViewProps } from './types.ts';
+import type { SettingsOnboardingStep, SettingsPage, SettingsSessionFilter, SettingsTarget, SettingsViewProps } from '../kit/settings/types.ts';
 import type { SettingsPreferences } from '@polyforge/ui/kit/state';
 import { hideRules, maxRecentDays, recentDays } from '@polyforge/ui/kit/browser';
 import { defaultPreferences, fontStackProblem, rangePreferences, scrollbackProblem, scrollbackRange, terminalFonts, terminalFontSizes,

@@ -3,14 +3,14 @@ import type { ReactNode, RefObject } from 'react';
 import { errorText } from '@polyforge/contract';
 import { dateMinute } from '../../kit/format.ts';
 import { ConfirmDialog, ErrorDetail, toast, useClosed } from '../../kit/ui/index.ts';
-import { piKeyProviders, protocolLabels, protocols, providerLabel } from '../connection-types.ts';
+import { piKeyProviders, protocolLabels, protocols, providerLabel } from '../../kit/settings/connection-types.ts';
 import type { ConnectionDraft, ConnectionEdit, ConnectionHarness, ConnectionModelPick, ConnectionProtocol, EditableConnection, ModelProbe,
-  ModelProbeResult, SetModelsInput } from '../connection-types.ts';
+  ModelProbeResult, SetModelsInput } from '../../kit/settings/connection-types.ts';
 import { GroupField, GroupSecret, GroupSelect, InlineAdd, InlineGroup, useInlineGroup } from '../../kit/settings/inline.tsx';
 import type { InlinePhase } from '../../kit/settings/inline.tsx';
 import { ModelPicker, pickOf } from './ModelPicker.tsx';
 import type { ProbeState } from './ModelPicker.tsx';
-import type { SettingsPiAuthorization } from '../types.ts';
+import type { SettingsPiAuthorization } from '../../kit/settings/types.ts';
 import { Button } from '../../kit/settings/ui.tsx';
 import './connections.css';
 

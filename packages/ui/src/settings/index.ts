@@ -1,4 +1,4 @@
 export * from './config-editors.tsx';
 export * from './SettingsInterface.tsx';
-export * from './types.ts';
-export * from './useHarnessSetup.ts';
+export * from '../kit/settings/types.ts';
+export * from '../kit/useHarnessSetup.ts';
