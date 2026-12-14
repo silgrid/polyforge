@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/dashboard/*, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/kit/mobile-shell.ts
+// carries: packages/ui/src/workitem/dashboard/*, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/kit/mobile-shell.ts
 // The AIHub page on a phone (polyforge#318, owner 12-06; design v2 §11), once per phone width (playwright.config.ts
 // phone-*) and once at 375×812: the drawer's 「AIHub」 opens it, in the phone app and in a phone's browser. A phone keeps
 // 运行态势 and 我的工单, only mine, a visit's own choice that the host's client state never saves; one head row (the
