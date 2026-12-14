@@ -38,7 +38,7 @@ function setup(t: TestContext) {
     call.arguments[2]({ topic, kind, data, at: '', epoch: 'test', seq: 2 });
   }
   const guard = new Guard({ root, hub: scope.hub, bus, slots: new Slots({ job: 2, task: 2, heavy: 1 }),
-    stepTimeoutMs: 3600_000, async stop() {}, async message() { return undefined; }, pendingwrites: { async enqueue() {} } });
+    stepTimeoutMs: 3600_000, async stop() {}, pendingwrites: { async enqueue() {} } });
   async function open(wi: string) {
     await guard.open(wi, lane, {});
     mkdirSync(join(root, wi, 'lane'));

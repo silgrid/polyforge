@@ -13,14 +13,13 @@ export interface StepJob {
 
 export type StepHub = Pick<
   AihubClient,
-  'doRaw' | 'getMemory' | 'getMemoryContent' | 'getProject' | 'searchMemories' | 'writeAttrs' | 'getWorkItem' | 'getWorkItemRaw' |
+  'createMemory' | 'recallMemories' | 'getMemory' | 'getMemoryContent' | 'getProject' | 'searchMemories' | 'writeAttrs' | 'getWorkItem' | 'getWorkItemRaw' |
   'listWorkItems' | 'listWorkItemsFilteredRaw' |
   'createWorkItem' | 'addNote' | 'markNote' | 'workItemNotes' | 'stepAddFollowup' | 'followups' | 'createWorkItemStamped'
 >;
 
 export interface StepHubContext {
   hub: StepHub;
-  apiKey(): string;
   envDeploy?(req: StepDeployRequest): Promise<StepDeployAnswer>;
   message?(id: string, project: string): Promise<{from: string; at: string; text: string; ref?: {wi?: string; step?: string}; by?: string} | undefined>;
 }

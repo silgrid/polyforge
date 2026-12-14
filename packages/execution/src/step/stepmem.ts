@@ -131,7 +131,7 @@ export async function stepRememberAs(cell: StepHubContext, j: StepJob, req: Step
   const hub: StepHub = cell.hub;
   let stored: Buffer | null;
   try {
-    stored = await hub.doRaw('POST', '/api/v1/memories', body);
+    stored = await hub.createMemory(body);
   } catch (e) {
     if (asPfError(e) === null) {
       return answerError(ERROR_CODES.ErrDaemonHubUnavailable, 'aihub unreachable, the memory was not stored: ' + (e as Error).message);

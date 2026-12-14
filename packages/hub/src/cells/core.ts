@@ -107,11 +107,6 @@ export interface HubPorts {
   startQueries(): void;
   /** the daemon log (Go fmt.Fprintf(os.Stderr, …)); one line, no newline */
   log(line: string): void;
-  /**
-   * The runtime's one-shot check of the held records (the retired forced rotation's mark). The station still wires
-   * it into its ports; the hub itself no longer calls it since the rotation drain was removed.
-   */
-  reverifyHeld(): Promise<number>;
   /** the profile of another serving Cell of this Host whose AIHub address normalizes to server ("" = none) */
   serverHolder(server: string): string;
   /**

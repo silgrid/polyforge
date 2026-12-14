@@ -159,7 +159,6 @@ async function taskProject(face: AnalysisFace, req: RouteRequest, path: string):
 function memCell(face: AnalysisFace): StepHubContext {
   return {
     hub: face.ports.hub,
-    apiKey: () => '',
   };
 }
 

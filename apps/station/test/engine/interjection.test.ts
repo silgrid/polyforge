@@ -24,7 +24,7 @@ for (const harness of ['pi', 'claude'] as const) {
     const { sessions, mailbox, slots, bus } = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
     const scope = { hub: 'demo', project: 'sample' };
     const guard = new Guard({ root: join(state, 'tickets'), hub: scope.hub, bus, slots, stepTimeoutMs: 0,
-      stop: async () => {}, message: async () => undefined, pendingwrites: { enqueue: async () => {} } });
+      stop: async () => {}, pendingwrites: { enqueue: async () => {} } });
     const { id } = await sessions.start(owner, { cwd: state, harness, profile: { kind: 'step', env: {} } });
     t.after(async () => { sessions.stop(owner, { id }); await guard.close(); await rm(state, { recursive: true, force: true }); });
     await guard.open('wi_test', { project: scope.project, header: { lane: 'fixture', steps: [{ id: 'fix', run: 'session' }] } }, {});

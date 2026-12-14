@@ -40,7 +40,7 @@ function fixture(harnessRoot = '', status = 'active', pushed = true) {
 test('watch shows only skipped sessions left undispatched by a completed run', async t => {
   const root = await mkdtemp(join(tmpdir(), 'watch-'));
   const guard = new Guard({ root, slots: new Slots({ job: 1, task: 1, heavy: 1 }), hub: 'local', bus: createBus(), stepTimeoutMs: 0,
-    stop: async () => {}, message: async () => undefined, pendingwrites: { enqueue: async () => {} } });
+    stop: async () => {}, pendingwrites: { enqueue: async () => {} } });
   t.after(async () => { await guard.close(); await rm(root, { recursive: true, force: true }); });
   const header = { lane: 'lane', steps: [...steps, { id: 'tail', run: 'session' }, { id: 'other', run: 'session' }] };
   for (const action of ['done', 'fail'] as const) {

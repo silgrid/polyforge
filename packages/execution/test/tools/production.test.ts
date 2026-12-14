@@ -35,7 +35,7 @@ test('claim freezes children and recall once; wrap projects the checked-out fact
   t.after(() => rm(root, {recursive: true, force: true}));
   const hub = 'local', wi = 'w';
   const guard = new Guard({root, hub, slots: new Slots({job: 1, task: 1, heavy: 1}), stepTimeoutMs: 30000,
-    bus: {publish() {}}, async message() {return undefined;}, async stop() {}, pendingwrites: {async enqueue() {}}});
+    bus: {publish() {}}, async stop() {}, pendingwrites: {async enqueue() {}}});
   const client = new FakeHub();
   const child = { id: 'c', slug: 'p#1', status: 'done', attrs: {integration: {target: 'epic/2'}}, seq: 1, parent_id: wi };
   client.handler = ({path}) => {
@@ -54,7 +54,7 @@ test('claim freezes children and recall once; wrap projects the checked-out fact
     p: { hub, memory_policy: policy }, other: { hub, memory_policy: { skip: ['unrelated'] } },
   } }, ws.read(root));
   const patches: Record<string,unknown>[] = [];
-  const tools = runTools({root, hub, guard, stepServices:productionSteps({root, guard, hub:client.client, apiKey:()=>''}),
+  const tools = runTools({root, hub, guard, stepServices:productionSteps({root, guard, hub:client.client}),
     async claim() {
       const { memory_policy } = ws.read(root).value!.project![project];
       return { project, lane, settings: { memory_policy }, repos: [], seq: 2 };

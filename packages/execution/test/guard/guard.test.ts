@@ -21,7 +21,7 @@ async function fixture(t: TestContext, overrides: Partial<GuardOptions> = {}) {
     hub: 'local', root, slots: new Slots({ job: 2, task: 1, heavy: 1 }), stepTimeoutMs: 60000,
     bus: { publish: (_, kind) => events.push(kind) },
     pendingwrites: { enqueue: async () => {} }, stop: async () => {},
-    message: async () => undefined, ...overrides,
+    ...overrides,
   };
   return { g: new Guard(options), options, events, root };
 }

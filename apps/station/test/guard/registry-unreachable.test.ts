@@ -72,7 +72,7 @@ test("a step's hub verbs (its one AIHub path) name no registry route", T, async 
   const root = mkdtempSync(join(tmpdir(), 'step-verbs-'));
   const hub = 'default', bus = createBus();
   const guard = new Guard({ root, hub, bus, slots: new Slots({ job: 1, task: 1, heavy: 1 }), stepTimeoutMs: 60_000,
-    stop: async () => {}, message: async () => undefined, pendingwrites: { enqueue: async () => {} } });
+    stop: async () => {}, pendingwrites: { enqueue: async () => {} } });
   t.after(async () => { await guard.close(); rmSync(root, { recursive: true, force: true }); });
   const verbs = ['get', 'list', 'file', 'attrs', 'batch'];
   const denied = ['wrap-attrs', 'workflows', 'workflow-archives', 'lane-installs', 'market', 'publish', 'install'];

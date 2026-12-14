@@ -64,7 +64,6 @@ for (const scenario of cases) {
     let armed = false;
     const options: GuardOptions = {
       root, hub: 'h', stepTimeoutMs: 1000, slots: new Slots({ job: 1, task: 1, heavy: 1 }),
-      message: async () => undefined,
       stop: async (wi, session) => { stopped.add(`${wi}/${session}`); },
       pendingwrites: { enqueue: async comment => {
         if (comments.has(comment.ledgerSeq)) assert.deepEqual(comment, comments.get(comment.ledgerSeq));

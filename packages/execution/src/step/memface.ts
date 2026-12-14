@@ -7,7 +7,7 @@
 
 import { byteText } from '@polyforge/kernel';
 import { OrderedObject, parseOrdered } from '@polyforge/contract/host';
-import { hubStrings, queryText } from './hub-data.ts';
+import { hubStrings } from './hub-data.ts';
 import type { RecalledMemory } from '@polyforge/memory';
 import type { StepHub } from './types.ts';
 
@@ -20,13 +20,9 @@ const snapshotExcerptRunes = 1200;
  * degrades them to a noticed empty list. The search is the raw route's, not the client's keyword retrieval: the
  * snapshot's excerpts run longer than a search answer's.
  */
-export function recallSnapshot(hub: Pick<StepHub, 'doRaw'>): (query: string, project: string, topK: number) => Promise<RecalledMemory[]> {
+export function recallSnapshot(hub: Pick<StepHub, 'recallMemories'>): (query: string, project: string, topK: number) => Promise<RecalledMemory[]> {
   return async (query, project, topK) => {
-    const v = new URLSearchParams({ q: query, match: 'any' });
-    if (project !== '') v.set('project', project);
-    if (topK > 0) v.set('limit', String(topK));
-    v.set('excerpt', String(snapshotExcerptRunes));
-    const raw = await hub.doRaw('GET', '/api/v1/memories/search?' + queryText(v));
+    const raw = await hub.recallMemories(query, project, topK, snapshotExcerptRunes);
     if (raw === null) return [];
     const doc = parseOrdered(byteText(raw));
     if (doc === null) return [];

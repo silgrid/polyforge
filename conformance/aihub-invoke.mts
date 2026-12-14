@@ -84,8 +84,6 @@ export async function invoke(c: AihubClient, call: Call): Promise<Result> {
       case 'DoNoOut':
         await c.do(s(0), s(1), body(raw[2]));
         return { ok: null };
-      case 'SignedDo':
-        return okBytes(await c.signedDoRaw(s(0), s(1), body(raw[2])));
       case 'Forward': {
         const r = await c.forward(s(0), s(1), a[2] === null ? null : Buffer.from(a[2] as string, 'base64'), s(3));
         return { ok: { status: r.status, content_type: r.contentType, b64: r.body.toString('base64') } };
@@ -228,8 +226,6 @@ export async function invoke(c: AihubClient, call: Call): Promise<Result> {
         return okBytes(await c.deleteGroup(s(0)));
       case 'ProjectContacts':
         return okJSON(ProjectContacts, await c.projectContacts(s(0)));
-      case 'ProjectContactsWithCaller':
-        return okJSON(ProjectContacts, await c.projectContactsWithCaller(s(0)));
       case 'ListMessages':
         return okBytes(await c.listMessages(s(0), n(1), n(2), n(3)));
       case 'GetMessage':

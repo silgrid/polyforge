@@ -12,7 +12,7 @@ async function fixture(t: TestContext) {
   const root = join(dir, 'capsules');
   const slots = new Slots({ job: 1, task: 1, heavy: 1 });
   const guard = new Guard({ root, slots, hub: 'local', bus: { publish() {} }, stepTimeoutMs: 60000,
-    stop: async () => {}, message: async () => undefined, pendingwrites: { enqueue: async () => {} } });
+    stop: async () => {}, pendingwrites: { enqueue: async () => {} } });
   t.after(async () => { await guard.close(); rmSync(dir, { recursive: true, force: true }); });
   const claims = new Set<string>();
   const answers = new Map<string, boolean | Error | { matches: boolean; status: string }>();

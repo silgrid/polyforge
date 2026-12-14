@@ -11,7 +11,7 @@ test('a stamped handoff wakes the butler; a decision consumes its round once', a
   const events: string[] = [];
   const bus = { publish(_topic: string, kind: string) { events.push(kind); } };
   const guard = new Guard({ root, hub: 'local', bus, slots: new Slots({ job: 1, task: 1, heavy: 1 }, bus),
-    stepTimeoutMs: 5000, async stop() {}, async message() { return undefined; }, pendingwrites: { async enqueue() {} } });
+    stepTimeoutMs: 5000, async stop() {}, pendingwrites: { async enqueue() {} } });
   const wi = 'W1';
   const tools = runTools({ root, hub: 'local', guard });
   await guard.open(wi, { project: 'p', header: { lane: 'demo', steps: [{ id: 'inspect', run: 'session' }] }, repos: [] }, {});

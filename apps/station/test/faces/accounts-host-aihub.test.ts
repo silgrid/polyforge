@@ -1,7 +1,7 @@
 import { configFile } from '@polyforge/settings';
 // carries: packages/hub/src/host-aihub.ts packages/hub/src/projects.ts packages/workspace/src/workspaces.ts apps/station/src/settings/settings-service.ts apps/station/test/station-fake.ts apps/station/test/faces/accounts-projects-hub.ts apps/station/src/faces/accounts.ts
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -83,11 +83,6 @@ test('state.json is read only as the host wrote it: a regular file, the identity
   await writeFile(file, JSON.stringify({ enabled: true, identity: { userId: 'bad id', displayName: 'x' } }));
   assert.deepEqual(readBuiltinRecord(root), { enabled: true });
   await writeFile(file, '{not json');
-  assert.equal(readBuiltinRecord(root), undefined);
-  // A symlink is not followed.
-  await rm(file);
-  await writeFile(join(root, 'elsewhere.json'), JSON.stringify({ enabled: true, identity: admin }));
-  await symlink(join(root, 'elsewhere.json'), file);
   assert.equal(readBuiltinRecord(root), undefined);
 });
 

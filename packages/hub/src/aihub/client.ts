@@ -583,11 +583,11 @@ export class AihubClient {
    * AIHub takes the stamp (an unsigned create is filed human whatever it says).
    */
   createWorkItemStamped(req: CreateWorkItemRequest, source: string): Promise<Buffer | null> {
-    return this.signedDoRaw('POST', '/api/v1/work-items', new GoTypedBody(CreateWorkItemRequest, { ...req, source }));
+    return this.#signedDoRaw('POST', '/api/v1/work-items', new GoTypedBody(CreateWorkItemRequest, { ...req, source }));
   }
 
-  /** SignedDo with a raw out — Go's conformance door (conformance/aihub-invoke.mts SignedDo). */
-  async signedDoRaw(method: string, path: string, body?: unknown): Promise<Buffer | null> {
+  /** SignedDo with a raw out; private now that only the stamped create goes through it. */
+  async #signedDoRaw(method: string, path: string, body?: unknown): Promise<Buffer | null> {
     const data = await this.#signed(method, path, body);
     return data.length === 0 ? null : rawJSON(data);
   }
@@ -782,6 +782,23 @@ export class AihubClient {
     return this.#raw('GET', '/api/v1/memories/search?' + query(v));
   }
 
+  /**
+   * The claim-time snapshot's memory search (Go's memface recall): the raw route's, not the client's keyword
+   * retrieval — an explicitly given excerpt bound, so the snapshot's excerpts run longer than a search answer's.
+   */
+  recallMemories(q: string, project: string, limit: number, excerptRunes: number): Promise<Buffer | null> {
+    const v = new URLSearchParams({ q, match: 'any' });
+    if (project !== '') v.set('project', project);
+    if (limit > 0) v.set('limit', String(limit));
+    v.set('excerpt', String(excerptRunes));
+    return this.#raw('GET', '/api/v1/memories/search?' + query(v));
+  }
+
+  /** Stores one memory: the body as the caller built it (the step's summary write), the server's answer byte for byte. */
+  createMemory(body: Record<string, unknown>): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/memories', body);
+  }
+
   /** One memory's metadata (no content). */
   getMemory(id: string): Promise<Buffer | null> {
     return this.#raw('GET', '/api/v1/memories/' + p(id));
@@ -964,10 +981,6 @@ export class AihubClient {
   /** One project's member face: the caller's human co-members. */
   async projectContacts(project: string, opts?: CallOptions): Promise<api.ProjectMemberContact[] | null> {
     return (await this.#typed(api.ProjectMemberContacts, 'GET', '/api/v1/projects/' + p(project) + '/members', undefined, opts)).contacts ?? null;
-  }
-  /** The member face with the caller's own row kept — Go's conformance door (aihub-invoke.mts ProjectContactsWithCaller). */
-  async projectContactsWithCaller(project: string, opts?: CallOptions): Promise<api.ProjectMemberContact[] | null> {
-    return (await this.#typed(api.ProjectMemberContacts, 'GET', '/api/v1/projects/' + p(project) + '/members?include_caller=true', undefined, opts)).contacts ?? null;
   }
   /** One conversation's history (after/before/limit ≤ 0 are left off). */
   listMessages(convID: string, after: number, before: number, limit: number): Promise<Buffer | null> {

@@ -1414,7 +1414,7 @@ test('the run detail composes the work item, its watch snapshot and its lane; no
   const f = await fixture(t);
   const root = await mkdtemp(join(tmpdir(), 'run-view-'));
   const guard = new Guard({ root, slots: new Slots({ job: 1, task: 1, heavy: 1 }), hub: 'local', bus: createBus(), stepTimeoutMs: 60_000,
-    stop: async () => {}, message: async () => undefined, pendingwrites: { enqueue: async () => {} } });
+    stop: async () => {}, pendingwrites: { enqueue: async () => {} } });
   t.after(async () => { await guard.close(); await rm(root, { recursive: true, force: true }); });
   await guard.open(wi, { project, slug: row.slug, header: { lane: row.bundle_name, max_rework: 1, steps: [{ id: 'build', run: 'session' }] } }, {});
   await guard.apply(wi, { kind: 'step.started', step: 'build', session: 'first' });

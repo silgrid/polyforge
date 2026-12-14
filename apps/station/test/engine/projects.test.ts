@@ -63,7 +63,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   const station = stationServices({ state: root, workspace: cwd, adapters: { pi, claude: { ...pi, available: async () => false } } },
     undefined, line => logs.push(line));
   const guard = new Guard({ root, hub: 'local', bus: station.bus, slots: station.slots, stepTimeoutMs: 60_000,
-    async stop() {}, async message() { return undefined; }, pendingwrites: { async enqueue() {} } });
+    async stop() {}, pendingwrites: { async enqueue() {} } });
   const c = { profile: 'local', cfg: { machineID: 'here', socketPath: join(root, 's') },
     hub: { readyItems: async () => ready ? [{ item: { id: 'ticket', project: 'demo', bundle_name: 'lane', priority: 'normal' },
       claim: { heldBy: '', capabilities: [] } }] : [] },

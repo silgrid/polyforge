@@ -15,7 +15,7 @@ import type { HubConfig } from './cellconfig.ts';
 export type HubActivity = Pick<HubPorts,
   'jobs' | 'queue' | 'runningSlots' | 'runningTasks' | 'tasksHeld' | 'heartbeatMode' | 'hostSlots' |
   'setVerifyLimits' | 'hostPauseRefusal' | 'reconcileMapping' | 'laneExclusive' | 'liveJobs' | 'liveSlots' |
-  'startQueries' | 'reverifyHeld' | 'publish'>;
+  'startQueries' | 'publish'>;
 
 export interface HostServices {
   hubTransport: HubTransport;

@@ -21,7 +21,6 @@ export interface GuardOptions {
   stepTimeoutMs: number;
   deadlineCause?(session: string, budgetMs: number): string | undefined;
   stop(wi: string, session: string): Promise<void>;
-  message(id: string): Promise<{ from: string; wi: string } | undefined>;
   /** The hub queue deduplicates by ticket and ledgerSeq, including completed writes. */
   pendingwrites: { enqueue(comment: DecisionComment): Promise<void> };
   landing?: LandingOptions;
