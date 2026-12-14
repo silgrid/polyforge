@@ -36,12 +36,12 @@ def client_build_checks(out_dir, package_json):
     # One BaseWindow, the launcher and every host a WebContentsView, no BrowserWindow.
     for needle in ('BaseWindow(', 'WebContentsView('):
         need(needle in main, f'main has {needle!r}')
-    # No app window is a BrowserWindow. Two windows of their own are: dev.29 IMGZOOM's 「打开原图」, a page's blob image
+    # No app window is a BrowserWindow. Two windows of their own are: 「打开原图」, a page's blob image
     # opened through window.open with overrideBrowserWindowOptions, scriptless (javascript: false) and locked by
-    # lockImageWindow on did-create-window; and dev.31 PREVIEW's preview window (main/index.ts openPreview), a host's
+    # lockImageWindow on did-create-window; and the preview window (main/index.ts openPreview), a host's
     # /preview/<port>/ pages in a BrowserWindow of the host page's session with the isolated preferences and no preload,
     # opened only for a page isPreviewPage accepts (the host's name, /preview/<port>/), whose navigations, redirects and new
-    # windows stay on such pages and which attaches no webview; where else it may go is previewExit's (PORTS B3, rc.1):
+    # windows stay on such pages and which attaches no webview; where else it may go is previewExit's (PORTS B3):
     # the host's own page brings that host's window forward (showHost), a new window for another site opens in the system
     # browser at most once a second, a page navigating itself off the host stays. The word may appear there and nowhere
     # else.
@@ -121,13 +121,13 @@ def client_build_checks(out_dir, package_json):
     lights = (int(position.group(1)), (int(row.group(1)) - int(button.group(2))) // 2) if row and button and position else None
     need(lights == (12, 16), f'traffic lights at (12, 16): {lights}')
     need('trafficLightPosition: { ...TRAFFIC_LIGHT_POSITION }' in main, 'main has trafficLightPosition: { ...TRAFFIC_LIGHT_POSITION }')
-    # dev.24 (D24-N4): each host page's session allows the clipboard for its own origin only; the GitHub device-code page and
+    # Each host page's session allows the clipboard for its own origin only; the GitHub device-code page and
     # the release notes open in the system browser.
-    # dev.25 (D25-TS-D): 设置 → 对外访问's Tailscale login links too, only https on exactly login.tailscale.com at its default
+    # 设置 → 对外访问's Tailscale login links too, only https on exactly login.tailscale.com at its default
     # port without credentials (main/workstation-url.ts isTailscaleLoginPage).
     for needle in ('HOST_PAGE_PERMISSIONS = ["clipboard-sanitized-write", "clipboard-read"]', 'https://github.com/login/device',
-                   # dev.27 (IMGUPD): the old-channel banner and its homePageUrl entry are gone from the allowlist.
-                   # dev.30 (TAIL1): 「下载安卓 App」 opens the Android download page, matched exactly (androidDownloadUrl).
+                   # The old-channel banner and its homePageUrl entry are gone from the allowlist.
+                   # 「下载安卓 App」 opens the Android download page, matched exactly (androidDownloadUrl).
                    # 反馈 opens the repository's GitHub new-issue form and the user's own issues (isFeedbackIssuePage).
                    'url === releasesUrl || url === githubDeviceUrl || url === androidDownloadUrl || isTailscaleLoginPage(url) || isFeedbackIssuePage(url)) void electron.shell.openExternal(url)',
                    'feedbackIssueNewUrl = "https://github.com/silgrid/polyforge/issues/new"',
@@ -135,8 +135,8 @@ def client_build_checks(out_dir, package_json):
                    'url.protocol === "https:" && url.hostname === tailscaleLoginHost && !url.port && !url.username && !url.password'):
         need(needle in main, f'main has {needle!r}')
     need('homePageUrl' not in main, 'main has no homePageUrl (removed with the old-channel banner, dev.27 IMGUPD)')
-    # dev.25 (D25-cleanup): the Mac image switch (switch.mjs, update.mjs, update-config.json) and its deployment records
-    # (kiri-deployment/) are gone. 签名清单 is no longer a marker: dev.27's image upgrade error (shaMismatch) names the
+    # The Mac image switch (switch.mjs, update.mjs, update-config.json) and its deployment records
+    # (kiri-deployment/) are gone. 签名清单 is not a marker: the image upgrade error (shaMismatch) names the
     # channel's signed manifest.
     for gone in ('stageUpdate', 'update-config.json', 'kiri-deployment', '已恢复原镜像与卷'):
         need(gone not in main, f'main has no {gone!r}')
@@ -178,7 +178,7 @@ info = plistlib.load(open(f'{app}/Contents/Info.plist', 'rb'))
 assert info['CFBundleName'] == 'Polyforge' and info['CFBundleExecutable'] == 'Polyforge', info
 assert info.get('CFBundleDisplayName', 'Polyforge') == 'Polyforge', info.get('CFBundleDisplayName')
 assert info['CFBundleIdentifier'] == 'dev.polyforge.client' and info['CFBundleShortVersionString'] == '0.3.0', info
-assert info['LSMinimumSystemVersion'] == '14', info['LSMinimumSystemVersion']  # as in the dev.14 package
+assert info['LSMinimumSystemVersion'] == '14', info['LSMinimumSystemVersion']
 print(f'PASS one top-level Polyforge.app; Info.plist CFBundleName {info["CFBundleName"]}, executable {info["CFBundleExecutable"]}, '
       f'id {info["CFBundleIdentifier"]}, version {info["CFBundleShortVersionString"]}, macOS >= {info["LSMinimumSystemVersion"]}')
 release = json.load(open(f'{app}/Contents/Resources/release.json'))
@@ -210,8 +210,8 @@ zipped = subprocess.run(['unzip', '-Z1', zip_path], capture_output=True, text=Tr
 assert not [name for name in zipped if name.endswith('.node')]
 print(f'PASS SSH install in main; ssh2 in {chunks[0]} ({len(ssh)} bytes) with cpu-features external; '
       f'no .node file in the app, its asar or the ZIP ({len(zipped)} entries)')
-# Every entry other users may read, a directory also enter (as dev.31's): mac.sh packages under umask 022, a release
-# shell's 077 gave 0700 directories and 0600 files. Links are left out (their mode is not a permission).
+# Every entry other users may read, a directory also enter: mac.sh packages under umask 022 (a release
+# shell's 077 would give 0700 directories and 0600 files). Links are left out (their mode is not a permission).
 closed = []
 with zipfile.ZipFile(zip_path) as archive:
     for item in archive.infolist():

@@ -2,8 +2,8 @@
 # handoff: W/BUILD-INFO and W/handoff.md (Chinese): the commit, fingerprint, artifact sha256s, addresses, every step's
 # result (verify: whether its checks came from a gate record), and for a release with clients the real-device list
 # (apps/TESTING-real-devices.md). When every earlier step ended 0 it also records this release as the last one in the
-# kit's state (STATE_DIR), which the next run starts from.
-# Usage: handoff.sh [--partial]   (--partial: dev-release.sh after a failed step; the state is left alone)
+# kit's state (STATE_DIR), which the next run starts from. provenance-ok: this step's own name and output files
+# Usage: handoff.sh [--partial]   (--partial: dev-release.sh after a failed step; the state is left alone) provenance-ok: the script's own name
 # The state variables are written by name (env_write).
 # shellcheck disable=SC2034
 set -uo pipefail
@@ -173,6 +173,6 @@ install -d -m 0700 "$STATE_DIR"
 LAST_VERSION=$VERSION LAST_MODE=$MODE LAST_RUN=$W LAST_COMMIT=$commit LAST_CHANNEL=$DIST_CHANNEL
 env_write "$STATE_DIR/.last-release.env.tmp" LAST_VERSION LAST_MODE LAST_RUN LAST_COMMIT LAST_CHANNEL
 mv -T "$STATE_DIR/.last-release.env.tmp" "$STATE_DIR/last-release.env"
-# version, mode, time, W, fingerprint, commit (the sixth column from dev.29: earlier releases shipped no commit)
+# version, mode, time, W, fingerprint, commit (the sixth column is empty in the rows of releases that shipped no commit)
 printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$VERSION" "$MODE" "$(utc)" "$W" "$fingerprint" "$commit" >> "$STATE_DIR/releases.tsv"
 say "发布状态已更新：$STATE_DIR（下一次从 $VERSION 起）"

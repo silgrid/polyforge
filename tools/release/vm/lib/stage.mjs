@@ -30,7 +30,7 @@
 // stable ones, this upload's or the mirror's live one; the test channel's page shows only test) and every file it
 // writes but SHA256SUMS joins the upload as site/<path> (replaced last). One process, one signing: the page and
 // install-mac.sh pin the very envelope that goes up with them.
-// A site file pf-channel published (the mirror's ledger) that this build no longer writes is removed: PROMOTE.json
+// A site file pf-channel published (the mirror's ledger) that this build does not write is removed: PROMOTE.json
 // remove [site/<path>], plan.json site.remove [<path>] (managedSite below).
 // Output DIR: upload/PROMOTE.json + upload/files/<root-relative path>, payloads/, plan.json.
 //
@@ -39,7 +39,7 @@
 // every built file is compared with the mirror's live site/<path> and only the changed and new ones are uploaded. The
 // run's version is the live index's (pf-channel needs one; site files carry none and promote checks no version for
 // them). plan.json: {run, channel, version, siteOnly: true, noop, pointers: {site/<path>: sha256}, files: {},
-// site: {changed, added, unchanged, remove, liveOnly}}: of the live files the build no longer writes, remove are the
+// site: {changed, added, unchanged, remove, liveOnly}}: of the live files this build does not write, remove are the
 // ones pf-channel published (deleted by this run: PROMOTE.json remove), liveOnly the others (the provisioned
 // placeholder, a hand-placed file: never deleted). Nothing changed and nothing to remove: plan.json with noop true and no
 // upload/ (pf-channel refuses an empty run).
@@ -409,7 +409,7 @@ async function build(args) {
   }
   upload[`${c}/index.json`] = { bytes: envelopes[`${c}/index.json`] };
   for (const item of siteFiles) upload[`site/${item.path}`] = { source: item.file };
-  // A page build: the published site files it no longer writes go (managedSite).
+  // A page build: the published site files it does not write go (managedSite).
   const remove = o['site-builder'] ? Object.keys(managedSite(o.mirror)).filter(path => !(`site/${path}` in upload)).sort() : [];
 
   mkdirSync(join(o.out, 'payloads'), { recursive: true });

@@ -12,7 +12,7 @@
 #  4. the release APK (ARTIFACTS/android/<v>, when this release has one): prints its debug status (today a debug build:
 #     debuggable, debug-signed, BuildConfig.DEBUG hooks present) and fails only when a knob that bypasses a signature,
 #     sha256 or TLS-trust check is reachable by another app (class bypass, reach intent), or the APK trusts extra CAs
-#     or is not the arm64 build. Debug hooks other apps can trigger are WARN lines (AND4's list in the TESTA handoff).
+#     or is not the arm64 build. Debug hooks other apps can trigger are WARN lines.
 # full needs every artefact; host and client check what they produced. Report: W/knob-audit/report.txt.
 set -euo pipefail
 # shellcheck source=../common.sh

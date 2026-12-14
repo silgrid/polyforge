@@ -1,9 +1,9 @@
-// Web UI part of the release kit's online-upgrade smoke (lib/smoke/ui-check.mjs; from dev.22's ui-check22.mjs), on a host
+// Web UI part of the release kit's online-upgrade smoke (lib/smoke/ui-check.mjs), on a host
 // just upgraded online: sign in with the saved dark theme; the brand's version and its popover; the brand row 48px beside
 // the 42px toolbar; the sidebar's 工作空间/对话 level and fold; the seeded session and 复制; a file as a tab; terminals;
 // the add-workspace dialog; one event stream; without an AIHub · 项目 linked the 工单 panel's neutral empty state; Settings → Harness: Pi ready with 「子代理、后台任务 · 尚未检测（第一个 Pi 会话启动时检测）」, the npm registry npmmirror in the
 // install line (its address in the tooltip).
-// Feature checks are dev.24's (the brand's names dev.27's, IMGUPD): update them here when a feature changes.
+// Feature checks: update them here when a feature changes.
 // Keep-going (RELFLOW C): every check section runs through section() (keepgoing.mjs); with SMOKE_KEEP_GOING=1 a failed
 // section leaves failed-<N>.png (an INFO line names it) and the next sections still run; the run then fails once, naming them.
 // Usage: SMOKE_CLIENT_DIR=<client dir with node_modules> node ui-check.mjs <origin> <screenshot dir> <session id>
@@ -56,7 +56,7 @@ try {
   const brandButton = brand.getByRole('button', { name: `Bundle 版本 ${bundleVersion}`, exact: true });
   const panel = page.getByRole('dialog', { name: 'Polyforge', exact: true });
   const tools = page.getByRole('group', { name: '工作区工具' });
-  // dev.30 (M-TERM): the Shell tool and panel are called 终端.
+  // The Shell tool and panel are called 终端.
   const shell = page.getByRole('complementary', { name: '终端', exact: true });
   const tab = n => shell.getByRole('tab', { name: new RegExp(`^终端 ${n}\\b`) });
   const current = shell.locator('.workspace-shell-run:not([hidden])');
@@ -95,7 +95,7 @@ try {
     await page.screenshot({ path: join(shots, 'brand-version.png') });
     await page.keyboard.press('Escape');
     await panel.waitFor({ state: 'hidden' });
-    // dev.24 (D24-brand): the brand row is 48px (the Mac traffic lights centre in it, y 16), the toolbar beside it 42px.
+    // The brand row is 48px (the Mac traffic lights centre in it, y 16), the toolbar beside it 42px.
     const height = selector => page.locator(selector).first().evaluate(node => node.getBoundingClientRect().height);
     assert.equal(await height('.shell-brand'), 48);
     assert.equal(await height('.shell-topbar'), 42);
@@ -173,7 +173,7 @@ try {
   });
 
   await section('工单栏与 设置 → Harness', async () => {
-    // dev.22: the 工单 panel without an AIHub · 项目 linked: a neutral empty state, its button opens Settings → AIHub.
+    // The 工单 panel without an AIHub · 项目 linked: a neutral empty state, its button opens Settings → AIHub.
     const jobs = page.getByRole('complementary', { name: '工单', exact: true });
     if (!(await jobs.isVisible())) await page.getByRole('button', { name: '工单', exact: true }).click();
     await jobs.locator('.jobs-note').filter({ hasText: '尚未关联 AIHub · 项目' }).waitFor();
@@ -182,18 +182,18 @@ try {
     await page.screenshot({ path: join(shots, 'jobs-unconfigured.png') });
     await jobs.getByRole('button', { name: '打开 设置 → AIHub', exact: true }).click();
     const settings = page.getByRole('dialog', { name: '设置', exact: true });
-    // dev.31 (SETLAYOUT): the first column's 「AIHub」 row is the page shown (aria-current), on its 详情 tab.
+    // The first column's 「AIHub」 row is the page shown (aria-current), on its 详情 tab.
     const aihubRow = settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'AIHub', exact: true });
     await aihubRow.waitFor();
     assert.equal(await aihubRow.getAttribute('aria-current'), 'page');
-    // Settings → Harness: Pi installed on dev.22, its extensions not checked yet (no native Pi session ran), the npm
-    // registry npmmirror (dev.30 SETPAGE-HARNESS: the page has one 刷新 and no 「检查安装状态」 at all; dev.31: its first
+    // Settings → Harness: Pi installed (its extensions not checked yet: no native Pi session ran), the npm
+    // registry npmmirror (the page has one 刷新 and no 「检查安装状态」 at all; its first
     // tab, 安装与登录, shows first).
     await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
     const install = settings.getByRole('region', { name: '安装状态', exact: true });
     await install.getByRole('status').filter({ hasText: /^已安装 · 1\./ }).waitFor();
     await install.locator('.pf-settings-pi-extensions').filter({ hasText: '子代理、后台任务 · 尚未检测（第一个 Pi 会话启动时检测）' }).waitFor();
-    // dev.24 (D24-npm-row): the registry select sits in the install line, the address in use in its tooltip; no row of its own.
+    // The registry select sits in the install line, the address in use in its tooltip; no row of its own.
     const registry = install.locator('.pf-settings-harness-actions').getByRole('combobox', { name: 'npm 源', exact: true });
     assert.equal(await registry.inputValue(), 'npmmirror');
     assert.match(await registry.getAttribute('title'), /^当前：https:\/\/registry\.npmmirror\.com\/。两个 Harness 共用/);
