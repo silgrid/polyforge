@@ -183,10 +183,9 @@ ok '没有 lanes 步：每种模式的计划与演练都没有' bash -c '. "$1"
   [[ " $(rehearsal_plan full) " != *" lanes "* ]]' _ "$LIB/common.sh"
 LC=$T/lanes-cfg
 mkdir -p "$LC"
-ok '发布配置读开发者名单的三个可选键 PF_RELEASE_AIHUB_ORIGIN、PF_RELEASE_AIHUB_ADMIN_KEY、PF_RELEASE_VM_DEVLIST_KEY' bash -c '
-  cp "$PF_RELEASE_CONFIG" "$2/release.env" &&
-  printf "PF_RELEASE_AIHUB_ORIGIN=https://hub.example.org\nPF_RELEASE_AIHUB_ADMIN_KEY=%s/k\nPF_RELEASE_VM_DEVLIST_KEY=%s/d\n" "$2" "$2" >> "$2/release.env" &&
-  chmod 600 "$2/release.env" && PF_RELEASE_CONFIG=$2/release.env bash -c ". \"\$1\"; [[ \$PF_RELEASE_AIHUB_ORIGIN == https://hub.example.org && \$PF_RELEASE_AIHUB_ADMIN_KEY == \$2/k && \$PF_RELEASE_VM_DEVLIST_KEY == \$2/d ]]" _ "$1" "$2"' _ "$LIB/common.sh" "$LC"
+no '发布配置：开发者名单的键已删（未知键）' bash -c '
+  cp "$PF_RELEASE_CONFIG" "$2/release.env" && printf "PF_RELEASE_VM_DEVLIST_KEY=%s/d\n" "$2" >> "$2/release.env" &&
+  chmod 600 "$2/release.env" && PF_RELEASE_CONFIG=$2/release.env bash -c ". \"\$1\"" _ "$1"' _ "$LIB/common.sh" "$LC"
 # live_native / live_official: the channel's live native Bundle (package passes its official set as --official-history;
 # host-smoke and android-smoke read the tar).
 LO=$T/live-official
