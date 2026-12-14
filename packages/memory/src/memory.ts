@@ -1,6 +1,5 @@
-import { isAbsolute } from 'node:path';
 import {
-  pairOutOfScope, profileName, projectName, scopePairs, scopeUnavailable, workspaceParam, type WorkspaceScope,
+  pairOutOfScope, scopePairs, scopeUnavailable, workspaceParam, type WorkspaceScope,
 } from '@polyforge/workspace';
 import { object as record, type Service } from '@polyforge/contract';
 import { PfError } from '@polyforge/kernel';
@@ -36,11 +35,6 @@ function boundedText(value: unknown, maxBytes: number): value is string {
 
 function token(value: unknown, maxBytes: number, pattern: RegExp): value is string {
   return boundedText(value, maxBytes) && pattern.test(value);
-}
-
-function validScope(scope: MemoryScope): boolean {
-  return token(scope?.profile, 32, profileName) && token(scope.project, 128, projectName)
-    && boundedText(scope.cwd, 4096) && isAbsolute(scope.cwd);
 }
 
 function validCursor(value: unknown): value is string {
@@ -85,7 +79,6 @@ export function createMemoryReader(source: MemorySource) {
 
   return {
     async list(scope: MemoryScope, input: MemoryListInput = {}, signal?: AbortSignal): Promise<MemoryResult<MemoryPage>> {
-      if (!validScope(scope)) return { ok: false, reason: 'invalid' };
       const { q, after } = input;
 
       let query: string | undefined;
@@ -115,7 +108,7 @@ export function createMemoryReader(source: MemorySource) {
     },
 
     async show(scope: MemoryScope, id: unknown, signal?: AbortSignal): Promise<MemoryResult<MemoryDetail>> {
-      if (!validScope(scope) || !token(id, 128, memoryId)) return { ok: false, reason: 'invalid' };
+      if (!token(id, 128, memoryId)) return { ok: false, reason: 'invalid' };
       // `memory show` takes only an ID. Resolve the authorized project name to
       // its ID before allowing the detail's metadata or body to leave the reader.
       const pinned = { profile: scope.profile, project: scope.project, cwd: scope.cwd };

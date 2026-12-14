@@ -11,7 +11,8 @@ import { Plan } from '@polyforge/settings';
 import { asPfError } from '@polyforge/kernel';
 import type { EngineRequest, EngineResponse, OpContext } from '../../src/kernel/op.ts';
 import { decodeMemoryMeta, memoryJSONWithContent, queueItems } from '../../src/verbs/queue/index.ts';
-import { queue, readMemory, recall } from '@polyforge/workitem';
+import { queue } from '@polyforge/workitem';
+import { readMemory, recall } from '@polyforge/memory';
 
 /** memory show's read: the metadata (verbatim), the body and the header's decode (pf-direct and the verb compose it). */
 async function memoryShow(ctx: OpContext, input: { id: string }) {

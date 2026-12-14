@@ -22,16 +22,17 @@ import { laneResolver, type LaneMissing, missingLanesText, readHostFacts, type F
 import { text, workItems } from '../../shared/response.ts';
 import { memoryShowWith } from '../../shared/memory.ts';
 import { checkPlacementProject, projectRequired, unboundProjectRequired } from '../../shared/placement.ts';
+import { mappedItems, pageCursor, queue, queueFilter, type QueueInput } from '@polyforge/workitem';
 import {
-  memoryRedact, pageCursor, queue, queueFilter, mappedItems, readMemory, recall, recallCheck,
-  recallProjectRequired, redactRefusal, remember, rememberCheck, rememberProjectRequired, type QueueInput,
-} from '@polyforge/workitem';
+  memoryRedact, readMemory, recall, recallCheck, recallProjectRequired, redactRefusal, remember, rememberCheck,
+  rememberProjectRequired,
+} from '@polyforge/memory';
 import { markNeedsInteraction, renderMemoryPage, renderWITable, summaryRow, type WIView } from './render.ts';
 
 import { queueMissingLanes } from './lanes.ts';
 import type { OpContext } from '../../kernel/op.ts';
 
-export { readMemory, recall };
+export { readMemory, recall } from '@polyforge/memory';
 
 export async function queueItems(ctx: OpContext, plan: Plan, input: QueueInput, facts: FactsReader): Promise<WIView[]> {
   const items = await mappedItems(ctx, plan, input);

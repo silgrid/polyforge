@@ -1,5 +1,5 @@
 import { type api, parseOrdered } from '@polyforge/contract/host';
-import { answerStrings, pageItems } from '../answers.ts';
+import { answerStrings, pageItems } from '@polyforge/contract/host';
 import { errorText } from '@polyforge/kernel';
 import type { AihubClient } from '@polyforge/hub';
 

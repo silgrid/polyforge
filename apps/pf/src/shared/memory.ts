@@ -10,7 +10,7 @@ import { rawMembers, replyString, replyCount } from './response.ts';
 import { WrappedError } from '@polyforge/kernel';
 import type { CliContext } from '../kernel/context.ts';
 import { FlagSet, parseCommandArgs, type Writer } from '../kernel/flag.ts';
-import { recallTypeFilter } from '@polyforge/workitem';
+import { recallTypeFilter } from '@polyforge/memory';
 export { recallTypeFilter };
 import type { RawJSON } from '../kernel/op.ts';
 import { memoryAuthor, orDash, out } from '../render/index.ts';

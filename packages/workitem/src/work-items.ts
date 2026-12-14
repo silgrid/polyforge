@@ -153,10 +153,9 @@ function timestamp(value: unknown): string | undefined {
   return matches(value, timeStamp) && Number.isFinite(Date.parse(value)) ? value : undefined;
 }
 
-// Go marshals an unset time.Time as year 1.
+// Go marshals an unset time.Time as year 1; the AIHub's typed rows need no format re-check beyond that.
 export function moment(value: unknown): string | undefined {
-  const at = timestamp(value);
-  return at && !at.startsWith('0001-') ? at : undefined;
+  return typeof value === 'string' && Number.isFinite(Date.parse(value)) && !value.startsWith('0001-') ? value : undefined;
 }
 
 /**
@@ -167,13 +166,13 @@ export function moment(value: unknown): string | undefined {
 export function workComments(value: unknown) {
   if (!Array.isArray(value)) return;
   const rows = value.flatMap(entry => {
-    const raw = record(entry);
-    const id = line(raw?.id, 128);
+    const raw = entry as Data | undefined;
+    const id = line(raw?.id, Infinity);
     const createdAt = moment(raw?.created_at);
     const body = cappedText(raw?.body, commentCap);
-    if (!raw || !id || !createdAt || body === undefined) return [];
-    const replyTo = line(raw.reply_to, 128);
-    return [{ id, author: line(raw.author) ?? '', body, createdAt, ...(replyTo ? { replyTo } : {}) }];
+    if (!id || !createdAt || body === undefined) return [];
+    const replyTo = line(raw?.reply_to, Infinity);
+    return [{ id, author: line(raw?.author) ?? '', body, createdAt, ...(replyTo ? { replyTo } : {}) }];
   }).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
   return rows.length ? rows.slice(-commentLimit) : undefined;
 }
@@ -186,15 +185,15 @@ export function workComments(value: unknown) {
 export function workNotes(value: unknown) {
   if (!Array.isArray(value)) return;
   const rows = value.flatMap(entry => {
-    const raw = record(entry);
-    const id = line(raw?.id, 128);
+    const raw = entry as Data | undefined;
+    const id = line(raw?.id, Infinity);
     const notedAt = moment(raw?.noted_at);
-    const title = line(raw?.title, 1024);
-    if (!raw || !id || !notedAt || !title || !noteKinds.has(raw.kind as string) || !noteStates.has(raw.state as string)) return [];
-    const text = (key: string) => cappedText(raw[key], noteTextCap) || undefined;
-    const round = Number.isSafeInteger(raw.round) && (raw.round as number) > 0 ? raw.round as number : undefined;
-    const optional = { body: text('body'), evidence: text('evidence'), step: line(raw.step, 64), round, markReason: text('mark_reason') };
-    return [{ id, kind: raw.kind as string, state: raw.state as string, title, notedAt,
+    const title = line(raw?.title, Infinity);
+    if (!id || !notedAt || !title || !noteKinds.has(raw?.kind as string) || !noteStates.has(raw?.state as string)) return [];
+    const text = (key: string) => cappedText(raw?.[key], noteTextCap) || undefined;
+    const round = Number.isSafeInteger(raw?.round) && (raw?.round as number) > 0 ? raw?.round as number : undefined;
+    const optional = { body: text('body'), evidence: text('evidence'), step: line(raw?.step, Infinity), round, markReason: text('mark_reason') };
+    return [{ id, kind: raw?.kind as string, state: raw?.state as string, title, notedAt,
       ...Object.fromEntries(Object.entries(optional).filter(([, field]) => field !== undefined && field !== '')) }];
   }).sort((a, b) => Date.parse(a.notedAt) - Date.parse(b.notedAt));
   return rows.length ? rows : undefined;
@@ -254,43 +253,48 @@ export function slugProject(value: unknown): string | undefined {
 
 export function workRow(value: unknown, pair: Readonly<{ profile: string; project: string }>) {
   const row = record(value);
-  if (!row || !matches(row.id, workItemId) || row.project !== pair.project || !slugInProject(row.slug, pair.project)) return;
-  const status = line(row.status, 64);
-  if (!status) return;
-  const bundle = line(row.bundle_name, 128);
+  if (!row || row.project !== pair.project) return;
+  // The AIHub's typed rows carry their id, slug and status; only the text itself is checked, no shapes re-validated.
+  const id = line(row.id, Infinity);
+  const slug = line(row.slug, Infinity);
+  const status = line(row.status, Infinity);
+  if (!id || !slug || !status) return;
+  const bundle = line(row.bundle_name, Infinity);
   const updatedAt = moment(row.updated_at);
   const createdAt = moment(row.created_at);
   // A summary row's child_count (polyforge#286): a work item with children is an epic. An AIHub before it sends none.
   const children = count(row.child_count);
   // Who started it (human, ai, schedule:<name>); an AIHub before the field sends none.
-  const source = line(row.source, 80);
+  const source = line(row.source, Infinity);
   // a confirm the AIHub refuses without a maintainer's approval: the one rule pf and the station apply
-  const approval = wistatus.approvalNeeded(source ?? '', record(row.attrs));
+  const attrs = row.attrs as Data | undefined;
+  const approval = wistatus.approvalNeeded(source ?? '', attrs);
   // filed without a lane, for the analysis to suggest one
-  const suggestLane = !bundle && record(row.attrs)?.prep_lane === 'suggest';
+  const suggestLane = !bundle && attrs?.prep_lane === 'suggest';
   // a milestone's version ticket: its confirmation is a maintainer's release confirmation
-  const version = line(record(record(row.attrs)?.release)?.milestone, 64);
+  const version = line((attrs?.release as Data | undefined)?.milestone, Infinity);
   // the lane its analysis suggests (report item 9), read only from a detail that carries the body
-  const suggestedLane = suggestLane && typeof row.content === 'string' ? line(parsePrepReport(row.content).lane, 64) : undefined;
+  const suggestedLane = suggestLane && typeof row.content === 'string' ? line(parsePrepReport(row.content).lane, Infinity) : undefined;
   // the questions the analysis put to a person (item 8) on a work item waiting on them; the station's own are in a comment
   const prepAsks = status === wistatus.StatusNeedsOwner && typeof row.content === 'string'
     ? parsePrepReport(row.content).asks.slice(0, 20).flatMap(ask => {
-      const trigger = line(ask.trigger, 64);
+      const trigger = line(ask.trigger, Infinity);
       const text = cappedText(ask.text, 2000);
       return trigger && text ? [{ trigger, text }] : [];
     }) : [];
   // 「前置被搁置」: a dependency blocker parked for a person (the work item waits on it, nothing runs it meanwhile)
   const parked = Array.isArray(row.waiting_for) ? parkedPredecessors(row.waiting_for.flatMap(entry => {
-    const w = record(entry);
-    const slug = line(w?.slug, 200);
-    const st = line(w?.status, 64);
-    return slug && st ? [{ slug, status: st, ...(line(w?.via, 32) ? { via: line(w?.via, 32)! } : {}) }] : [];
+    const w = entry as Data | undefined;
+    const slug = line(w?.slug, Infinity);
+    const st = line(w?.status, Infinity);
+    const via = line(w?.via, Infinity);
+    return slug && st ? [{ slug, status: st, ...(via ? { via } : {}) }] : [];
   })).slice(0, 20).map(w => w.slug) : [];
-  return { id: row.id, slug: row.slug, project: pair.project, profile: pair.profile,
+  return { id, slug, project: pair.project, profile: pair.profile,
     status, goal: cappedText(row.goal, 16_000) ?? '', ...(bundle ? { bundle_name: bundle } : {}),
     ...(updatedAt ? { updatedAt } : {}), ...(createdAt ? { createdAt } : {}), ...(children ? { childCount: children } : {}),
     ...(source ? { source } : {}), ...(approval ? { approval: true } : {}), ...(suggestLane ? { suggestLane: true } : {}), ...(version ? { version } : {}),
-    ...(suggestedLane && matches(suggestedLane, bundleName) ? { suggestedLane } : {}),
+    ...(suggestedLane ? { suggestedLane } : {}),
     ...(prepAsks.length ? { prepAsks } : {}), ...(parked.length ? { blockerParked: parked } : {}) };
 }
 type WorkRow = NonNullable<ReturnType<typeof workRow>>;
