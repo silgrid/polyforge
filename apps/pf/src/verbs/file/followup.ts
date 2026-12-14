@@ -1,4 +1,3 @@
-import { importMemories } from '@polyforge/workitem';
 import { api, decode, marshal } from '@polyforge/contract/host';
 import { asPfError, PfError } from '@polyforge/kernel';
 import type { FollowupFilter } from '@polyforge/hub';
@@ -64,8 +63,7 @@ export const followupUsage =
   'pf file followup list --project P [--state unclaimed|claimed|dismissed|all] [--area A] [--source ID] [--limit N] [--after FU]\n' +
   'pf file followup add <id> --title T [--body TEXT] [--area A] [--severity S] [--note NOTE] [--recurs FU]\n' +
   'pf file followup claim <followup> --ticket <id>\n' +
-  'pf file followup dismiss <followup> --reason TEXT\n' +
-  'pf file followup import-memories --project P [--dry-run]';
+  'pf file followup dismiss <followup> --reason TEXT';
 
 async function runList(cli: CliContext, args: string[]): Promise<void> {
   const f = subFlags(cli, 'file followup list');
@@ -141,26 +139,6 @@ async function runDismiss(cli: CliContext, args: string[]): Promise<void> {
   finishOne(cli, await guarded('file followup dismiss', () => ctx.hub.dismissFollowup(rest[0]!, reason.value)));
 }
 
-async function runImport(cli: CliContext, args: string[]): Promise<void> {
-  const f = subFlags(cli, 'file followup import-memories');
-  const project = f.string('project', '', 'the project (name or id)');
-  const dry = f.bool('dry-run', false, 'read and count only');
-  const rest = parseCommandArgs(f, args);
-  if (rest.length !== 0) throw new Error(`file followup import-memories: unexpected arguments [${rest.join(' ')}]`);
-  if (project.value === '') throw new Error('file followup import-memories: --project is required');
-  cli.bindProject(project.value);
-  const ctx = await cli.opContext();
-  const rep = await guarded('file followup import-memories', () => importMemories(ctx.hub, project.value, dry.value));
-  if (cli.json) {
-    cli.stdout.write(JSON.stringify(rep) + '\n');
-  } else {
-    const verb = dry.value ? 'would import' : 'imported';
-    cli.stdout.write(`${verb} ${rep.ledgers} ledger(s), ${rep.items} item(s): ${rep.created} new, ${rep.sources} source(s) added, ${rep.claimed} claim(s), ${rep.dismissed} dismissal(s)\n`);
-  }
-  for (const line of rep.failures) cli.stderr.write(`not imported: ${line}\n`);
-  if (rep.failures.length > 0) throw new Error(`file followup import-memories: ${rep.failures.length} row(s) not imported (named above); fix them and run it again — what was imported stays`);
-}
-
 /** `pf file followup <action>`. */
 export async function runFollowup(cli: CliContext, args: string[]): Promise<void> {
   const [sub, ...rest] = args;
@@ -173,9 +151,7 @@ export async function runFollowup(cli: CliContext, args: string[]): Promise<void
       return runClaim(cli, rest);
     case 'dismiss':
       return runDismiss(cli, rest);
-    case 'import-memories':
-      return runImport(cli, rest);
     default:
-      throw new Error('file followup: expected list|add|claim|dismiss|import-memories (see `pf help file`)');
+      throw new Error('file followup: expected list|add|claim|dismiss (see `pf help file`)');
   }
 }

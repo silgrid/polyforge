@@ -4,7 +4,7 @@
 import { hostJson } from '@polyforge/ui/kit/browser';
 import type { FeedbackSeed } from '@polyforge/ui/kit/browser';
 
-export type FeedbackItem = { id: string; label: string; content: string; bytes?: number; keep?: boolean };
+export type FeedbackItem = { id: string; label: string; content: string; bytes?: number };
 export type FeedbackDraft = {
   kind?: string; summary: string; expected?: string; error_code?: string;
   versions?: Record<string, string>; items?: FeedbackItem[];
@@ -24,8 +24,9 @@ export async function readDraft(seed: FeedbackSeed, include: readonly ('chat' | 
       ...(clientVersion && { clientVersion }), include,
     },
   });
-  // The dialog asks what happened and what was expected itself: the draft starts both empty.
-  return { ...data.draft as FeedbackDraft, summary: '', expected: '' };
+  // The dialog keeps its own ticks: the host's `keep: true` marker on every item never rides the draft back out.
+  const draft = data.draft as FeedbackDraft;
+  return { ...draft, summary: '', expected: '', items: draft.items?.map(({ keep: _keep, ...item }) => item) };
 }
 
 export async function issueLink(draft: FeedbackDraft): Promise<FeedbackIssue> {
