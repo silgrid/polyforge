@@ -151,3 +151,4 @@ export function workflow({ factory, factoryAt, workspace, version, registry }: W
   };
   return { lanes: { list, read, write, copy, reset, install, publish, snapshot, frozen }, handbook };
 }
+export * from './lanes.ts';

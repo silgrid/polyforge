@@ -4,7 +4,8 @@ import { LANE_FORMAT } from '@polyforge/contract';
 import { loadRehearsal } from '@polyforge/execution';
 import { errorText } from '@polyforge/kernel';
 import type { CliContext, Verb } from '../../kernel/index.ts';
-import { inspectLanes, lanesAt, readHostFacts } from '../../shared/lanes.ts';
+import { inspectLanes, lanesAt } from '@polyforge/workflow';
+import { readHostFacts } from '../../shared/lanes.ts';
 import { cwdWorkspace, onlyFlags, stringFlag } from './common.ts';
 
 async function rootOf(cli: CliContext, verb: string) {

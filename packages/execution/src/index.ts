@@ -9,6 +9,7 @@ export { engineDownText, engineRetryMs, engineRetrySoonMs, engineTextPrefix, loc
 export { runView } from './run-view.ts';
 export * from './butler/index.ts';
 export { butlerPf, candidatePicks, maxHandbookBytes } from './butler.ts';
+export * from './watch/index.ts';
 export * from './analysis/index.ts';
 export * from './envs/index.ts';
 export * from './step/index.ts';

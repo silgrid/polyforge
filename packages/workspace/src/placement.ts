@@ -6,7 +6,18 @@
 
 import { UnmappedError, type Plan } from '@polyforge/settings';
 import { WrappedError } from '@polyforge/kernel';
-import type { CliContext } from '../kernel/context.ts';
+
+/** The Cell wiring the placement checks bind and route with (pf's CliContext satisfies this structurally). */
+export interface PlacementContext {
+  /** binds the project the verb names (it tells a shared directory's Cells apart) */
+  bindProject(project: string): void;
+  /** the routed Cell's mapping and its config file */
+  routedCellMapping(): Promise<{ plan: Plan; file: string }>;
+  /** the work item of the workflow step the call runs in ("" = not a step) */
+  step: string;
+  /** the task id of the one-shot task agent the call runs in ("" = not a task) */
+  task: string;
+}
 
 /** Go unboundProjectRequired: a project-taking verb without --project on an unbound Cell (nothing is sent). */
 export function unboundProjectRequired(verb: string, file: string): Error {
@@ -20,7 +31,7 @@ export function unboundProjectRequired(verb: string, file: string): Error {
  * map; an unbound Cell (no mapping) passes any project to AIHub. null =
  * the project may be placed.
  */
-export function placementError(plan: Plan, file: string, verb: string, project: string): Error | null {
+function placementError(plan: Plan, file: string, verb: string, project: string): Error | null {
   if (plan.isEmpty()) return null;
   try {
     plan.workspaceFor(project);
@@ -33,7 +44,7 @@ export function placementError(plan: Plan, file: string, verb: string, project: 
 }
 
 /** Go checkPlacementProject: binds the project (it tells a shared directory's Cells apart), then the routed Cell's placement rule. */
-export async function checkPlacementProject(cli: CliContext, verb: string, project: string): Promise<void> {
+export async function checkPlacementProject(cli: PlacementContext, verb: string, project: string): Promise<void> {
   cli.bindProject(project);
   let routed: { plan: Plan; file: string };
   try {
@@ -46,7 +57,7 @@ export async function checkPlacementProject(cli: CliContext, verb: string, proje
 }
 
 /** Go projectRequired: the unbound wording when a human invocation routes to an unbound Cell, else the verb's own required error. */
-export async function projectRequired(cli: CliContext, verb: string, required: Error): Promise<Error> {
+export async function projectRequired(cli: PlacementContext, verb: string, required: Error): Promise<Error> {
   if (cli.step === '' && cli.task === '') {
     try {
       const { plan, file } = await cli.routedCellMapping();
