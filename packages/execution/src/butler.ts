@@ -1,18 +1,33 @@
 import { object as record, readCandidate } from '@polyforge/contract';
-import type { HarnessPicks } from '@polyforge/contract';
+import type { HarnessPicks, ModelRef } from '@polyforge/contract';
 import type { Pair } from '@polyforge/workspace';
 import type { Harness } from '@polyforge/session/service';
 import { readMemory, recall, remember, type WorkContext } from '@polyforge/workitem';
 import { jsonOf, type PfCallOptions, type PfHub } from '@polyforge/contract/host';
 export const maxHandbookBytes = 256 * 1024;
+
+/** One parsed candidate's model reference: pi's provider/model split, or the bare model. */
+function candidateModelRef({ harness, model }: { harness: Harness; model: string }): { provider?: string; id: string } {
+  const slash = harness === 'pi' ? model.indexOf('/') : -1;
+  return slash < 0 ? { id: model } : { provider: model.slice(0, slash), id: model.slice(slash + 1) };
+}
+
+/**
+ * One parsed candidate's session picks: its model reference with its effort. The model reference's id empty is
+ * no picks (undefined): the one shared by the butler and a step's candidate (tools/start.ts).
+ */
+export function candidatePicksOf({ harness, model, effort }: { harness: Harness; model: string; effort: string }):
+  { harness: Harness; requested: { model: ModelRef; effort?: string } } | undefined {
+  const ref = candidateModelRef({ harness, model });
+  if (!ref.id) return;
+  return { harness, requested: { model: ref, ...(effort ? { effort } : {}) } };
+}
+
 export function candidatePicks(candidate: string): { harness: Harness; requested: HarnessPicks; model: string } | undefined {
   const read = readCandidate(candidate, { efforts: 'harness', strict: false });
   if (!read.ok) return;
-  const { harness, model, effort } = read;
-  const slash = harness === 'pi' ? model.indexOf('/') : -1;
-  const ref = slash > 0 ? { provider: model.slice(0, slash), id: model.slice(slash + 1) } : { id: model };
-  if (!ref.id) return;
-  return { harness, model, requested: { model: ref, ...(effort ? { effort } : {}) } };
+  const picks = candidatePicksOf(read);
+  return picks && { ...picks, model: read.model };
 }
 
 export const projectHandbookType = 'rule.butler';

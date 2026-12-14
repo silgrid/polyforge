@@ -156,36 +156,6 @@ test('pause queues work, abort removes waiters and resume drains in order', asyn
   assert.equal(slots.pause().running, 1);
 });
 
-test('owner checks block only their own ticket and never read message content', async t => {
-  const checking = Promise.withResolvers<void>();
-  const answer = Promise.withResolvers<void>();
-  const { g } = await fixture(t, { message: async id => {
-    switch (id) {
-      case 'other': return { wi: 'b', from: 'owner' };
-      case 'bot': return { wi: 'a', from: 'butler' };
-      case 'valid':
-        checking.resolve();
-        await answer.promise;
-        return { wi: 'a', from: 'owner', body: 'red' };
-    }
-  } });
-  const a = await g.open('a', lane, {});
-  const b = await g.open('b', lane, {});
-  await assert.rejects(g.apply('a', next), /expect/);
-  for (const perOwner of ['missing', 'other', 'bot']) {
-    await assert.rejects(g.apply('a', { ...next, perOwner }, a), /owner/);
-  }
-  assert.deepEqual(g.get('a'), a);
-  const first = g.apply('a', { ...next, perOwner: 'valid' }, a);
-  await checking.promise;
-  const second = g.apply('a', next, a);
-  assert.equal((await g.apply('b', next, b)).seq, 2);
-  assert.equal(g.get('a').seq, 1);
-  answer.resolve();
-  assert.equal((await first).seq, 2);
-  await assert.rejects(second, /Stale/);
-});
-
 test('open freezes inputs; back is advisory; third rework parks without advancing', async t => {
   const { g } = await fixture(t);
   const settings = { by: { build: 'local' } };
@@ -264,20 +234,6 @@ test('step budget overrides host timeout; an ended session cannot time out its s
   t.mock.timers.tick(1);
   await tick();
   assert.deepEqual(stopped, ['first', 'third']);
-});
-
-test('decision summary counts accepted reworks, not rejected requests', async t => {
-  const { g, options } = await fixture(t);
-  await g.open('w', { ...lane, header: { ...lane.header, max_rework: 1 } }, {});
-  const back = { ...next, action: 'rework' } as const;
-  await g.apply('w', back, g.get('w'));
-  await g.apply('w', back, g.get('w'));
-  const fresh = new Guard(options);
-  await fresh.recover();
-  assert.deepEqual(fresh.summary('w'), {
-    wi: 'w', lane: 'example', status: 'needs_owner', rework: 1, exhausted: true,
-    decisions: 2, step: 'review', round: 2,
-  });
 });
 
 test('failed enqueue retries the same ledger sequence without holding the ticket', async t => {

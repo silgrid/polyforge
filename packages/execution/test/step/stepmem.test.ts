@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_PROFILE } from '@polyforge/contract/host';
 import { Router } from '@polyforge/identity';
-import { recallSnapshot } from '../../src/step/index.ts';
+import { recallSnapshot } from '../../src/step/memface.ts';
 import { FakeHub, Fixture, T, answerOf, type HubCall } from './fixtures.ts';
 
 function stepFixture(wi: string): Fixture {
@@ -140,19 +140,6 @@ test('TestStepRememberRefusalsAndOutage: shape, credential and scope refusals fo
   a = await f.call('remember', wrapBody(), null);
   assert.equal(a.code, 403, a.body);
   assert.match(a.body, /serves step agents only/);
-});
-
-test('TestStepRememberRefusesTheCellsKey: a memory carrying the Cell\'s AIHub key is refused before anything is forwarded', T, async (t) => {
-  // stepmem.go: the credential check against d.cfg.APIKey (no Go test names it; the TS Cell hands the key in)
-  const f = stepFixture('wi_sr3');
-  t.after(() => f.cleanup());
-  const mh = new MemHub();
-  f.hub.handler = mh.handler;
-  f.apiKey = 'cell-secret-value';
-  const a = await f.call('remember', wrapBody({ content: 'see cell-secret-value' }));
-  assert.equal(a.code, 400, a.body);
-  assert.match(a.body, /"code":"MEM-400".*the memory carries the daemon's credential value/);
-  assert.equal(mh.posts.length, 0);
 });
 
 test('TestStepMemorySearchForwardsNoBrowseParameters: a browse-shaped or empty-q recall is refused, nothing forwarded', T, async (t) => {

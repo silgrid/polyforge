@@ -15,12 +15,8 @@ import { ERROR_CODES, compact } from '@polyforge/contract/host';
 import { command, env as gitEnv } from '../taskrepo/index.ts';
 import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, answerJSON } from '@polyforge/contract/host';
-import { stepInput } from '../request.ts';
+import { stepArgs } from '../request.ts';
 import type { StepCall } from './stepcall.ts';
-
-/** The step verb. */
-export const VerbEnvDeploy = 'env.deploy';
-
 
 /** The HEAD of every clone under the capsule's repos/, by repository name. */
 export async function capsuleCommits(capsuleDir: string): Promise<Record<string, string>> {
@@ -36,12 +32,11 @@ export async function capsuleCommits(capsuleDir: string): Promise<Record<string,
   return out;
 }
 
-/** envVerb serves env.<sub>. */
-export async function envVerb(sc: StepCall, sub: string, raw: GoRawJSON | undefined): Promise<EngineResponse> {
-  if (sub !== 'deploy') return answerError(ERROR_CODES.ErrDaemonBadInput, `no pf step verb env.${sub} (the env verb: env.deploy)`);
+/** envVerb serves the env verb (env.deploy). */
+export async function envVerb(sc: StepCall, raw: GoRawJSON | undefined): Promise<EngineResponse> {
   const deploy = sc.cell.envDeploy ?? null;
   if (deploy === null) return answerError(ERROR_CODES.ErrDaemonInternal, 'env deploy: this station has no environment deploys bound');
-  const env = (stepInput(raw, ['env']).env ?? '').trim();
+  const env = (stepArgs(raw, { env: 'string' }) as { env?: string }).env?.trim() ?? '';
   if (env === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'env deploy: the environment is required: pf step env deploy <env>');
   const ans = await deploy({ wi: sc.j.wi, env, commits: await capsuleCommits(sc.j.capsuleDir) });
   const { env: name, kind, repo, commit, result, step, exit, detail, log_tail, evidence } = ans;

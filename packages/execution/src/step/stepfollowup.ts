@@ -4,9 +4,9 @@
 //	followup.list {state?, area?, mine?}                              the project's items (mine: those this work item reported)
 //
 // Only the lane's wrap step reports (the ledger is written while the work item wraps up, the hub checks it too):
-// another step is refused. The work item is the one the step token names — an args key naming one is refused — and
-// the report reaches AIHub's signed route on the Cell's machine key, where AIHub checks this machine holds the
-// session. A report is made at once, not pending: the same report again is the same row.
+// another step is refused. The work item is the one the step token names — the args are decoded strictly, so a key
+// naming one is refused — and the report reaches AIHub's signed route on the Cell's machine key, where AIHub checks
+// this machine holds the session. A report is made at once, not pending: the same report again is the same row.
 //
 // An item reported a second time (a second work item, or the step judging it the same as an existing one with
 // recurs) is no longer a note but a check to write: the report files one work item for it, claiming the item in the
@@ -15,13 +15,13 @@
 // Reach: step agents only (stepcall.ts), and only their own work item.
 
 import { diagnosticString as quoted } from '@polyforge/kernel';
-import { stepInput, trimSpace } from '../request.ts';
-import { AihubError, AihubTransportError } from '@polyforge/hub';
+import { stepArgs, trimSpace } from '../request.ts';
 import { type GoRawJSON } from '@polyforge/kernel';
 import { ERROR_CODES, type api, compact, wistatus } from '@polyforge/contract/host';
-import { asPfError, PfError } from '@polyforge/kernel';
+import { asPfError } from '@polyforge/kernel';
 import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, answerJSON } from '@polyforge/contract/host';
+import { stepHubRefusal } from './hub-data.ts';
 import type { StepCall } from './stepcall.ts';
 import type { StepHub } from './types.ts';
 
@@ -45,45 +45,13 @@ export interface StepFollowupAnswer {
   encode_check?: string;
 }
 
-function followupRow(f: api.Followup): api.Followup {
-  const sources = f.sources?.map(s => ({
-    work_item_id: s.work_item_id ?? '', slug: s.slug ?? '', note_id: s.note_id || undefined,
-    step: s.step || undefined, machine_id: s.machine_id || undefined, created_at: s.created_at ?? '',
-  })) ?? null;
-  return {
-    id: f.id ?? '', project: f.project ?? '', fp: f.fp ?? '', title: f.title ?? '', body: f.body || undefined,
-    area: f.area || undefined, severity: f.severity ?? '', state: f.state ?? '', claim_wi: f.claim_wi || undefined,
-    claim_slug: f.claim_slug || undefined, reason: f.reason || undefined, occurrences: f.occurrences ?? 0, sources,
-    created_by: f.created_by ?? '', created_at: f.created_at ?? '', updated_at: f.updated_at ?? '',
-    resolved_by: f.resolved_by || undefined, resolved_at: f.resolved_at || undefined,
-  };
-}
-
-const hostOwned = ['wi', 'work_item', 'work_item_id', 'step', 'project'];
-
-function refuseHostOwned(raw: GoRawJSON | undefined): void {
-  let v: unknown;
-  try {
-    v = JSON.parse(raw?.text || '{}');
-  } catch {
-    return; // stepInput names the defect
-  }
-  if (v === null || typeof v !== 'object' || Array.isArray(v)) return;
-  for (const k of hostOwned) {
-    if (Object.hasOwn(v, k)) {
-      throw new PfError(ERROR_CODES.ErrDaemonBadInput, `followup: ${quoted(k)} is not yours to give — a follow-up is your own work item's, reported from your step`);
-    }
-  }
-}
-
+/** The refusal of an AIHub without the ledger routes, or one that does not answer (stepHubRefusal with the ledger's words). */
 function hubRefusal(err: unknown): never {
-  if (err instanceof AihubError && err.code === 'HTTP-404') {
-    throw new PfError(ERROR_CODES.ErrDaemonHubUnavailable, 'followup: the AIHub predates the follow-up ledger (it has no ledger routes); nothing was reported', undefined, { cause: err });
-  }
-  if (err instanceof AihubTransportError) {
-    throw new PfError(ERROR_CODES.ErrDaemonHubUnavailable, `followup: the AIHub did not answer (${err.message}); run the same command again later — the same report is one row`, undefined, { cause: err });
-  }
-  throw err;
+  stepHubRefusal(
+    'followup: the AIHub predates the follow-up ledger (it has no ledger routes); nothing was reported',
+    'the same report is one row',
+    err,
+  );
 }
 
 type FollowupHub = Pick<StepHub, 'stepAddFollowup' | 'followups' | 'createWorkItemStamped'>;
@@ -124,12 +92,12 @@ export async function fileEncodeCheck(hub: FollowupHub, project: string, wi: str
 }
 
 export async function followupVerb(sc: StepCall, verb: string, raw: GoRawJSON | undefined): Promise<EngineResponse> {
-  refuseHostOwned(raw);
-  if (sc.cell.hub === null) return answerError(ERROR_CODES.ErrDaemonHubUnavailable, 'followup: this Cell has no AIHub configured');
   const hub = sc.cell.hub;
   switch (verb) {
     case 'followup.add': {
-      const a: AddArgs = stepInput(raw, ['title', 'body', 'area', 'severity', 'note', 'recurs']);
+      const a: AddArgs = stepArgs(raw, {
+        title: 'string', body: 'string', area: 'string', severity: 'string', note: 'string', recurs: 'string',
+      }) as AddArgs;
       const title = trimSpace(a.title ?? '');
       if (title === '' || /[\r\n]/.test(title)) return answerError(ERROR_CODES.ErrDaemonBadInput, 'followup: --title is one non-empty line');
       const req: api.FollowupAdd = { title, step: sc.j.step };
@@ -145,15 +113,15 @@ export async function followupVerb(sc: StepCall, verb: string, raw: GoRawJSON | 
         answer.encode_check = await fileEncodeCheck(hub, sc.j.project, sc.j.wi, f).catch(hubRefusal);
       }
       return answerJSON(200, compact(JSON.stringify({
-        followup: followupRow(f), created: answer.created ?? false, linked: answer.linked ?? false,
+        followup: f, created: answer.created ?? false, linked: answer.linked ?? false,
         encode_check: answer.encode_check || undefined,
       })));
     }
     case 'followup.list': {
-      const a = stepInput(raw, ['state', 'area'], { mine: true });
+      const a = stepArgs(raw, { state: 'string', area: 'string', mine: 'bool' }) as { state?: string; area?: string; mine?: boolean };
       const l = await hub.followups(sc.j.project, { state: a.state || 'all', area: a.area ?? '', source: a.mine ? sc.j.wi : '' }).catch(hubRefusal);
       return answerJSON(200, compact(JSON.stringify({
-        followups: l.followups?.map(followupRow) ?? null, total: l.total ?? 0, next: l.next || undefined,
+        followups: l.followups ?? null, total: l.total ?? 0, next: l.next || undefined,
       })));
     }
   }

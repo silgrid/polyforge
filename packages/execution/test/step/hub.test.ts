@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { GoRawJSON } from '@polyforge/kernel';
 import * as stepcall from '../../src/step/ops.ts';
-import { stepHubSink, ticketKeyLine } from '../../src/step/index.ts';
+import { stepHubSink } from '../../src/step/index.ts';
+import { ticketKeyLine } from '../../src/step/keyedfile.ts';
 import { FakeHub, Fixture, T } from './fixtures.ts';
 
 test('keyed filing on done signs the named bundle without a lane pin, even after a lost response', T, async t => {
