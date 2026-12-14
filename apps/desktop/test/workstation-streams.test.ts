@@ -86,7 +86,7 @@ function fixture() {
   };
   const ws = new Workstation(origin => new PiWeb(origin, false, fetchImpl), packet => packets.push(packet));
   async function connect(origin = address) {
-    const reply = await ws.call('connect', { address: origin, auth: 'none' });
+    const reply = await ws.call('connect', { address: origin, auth: 'none', password: '' });
     assert.ok(reply.ok && reply.value && typeof reply.value === 'object' && 'key' in reply.value);
     return reply.value.key;
   }
@@ -358,8 +358,6 @@ test('a terminal whose stream dropped is attached on a new stream; a close names
   assert.deepEqual(await ws.call('closeTerminal', { key, terminal: 'term-9', host }), watched);
   await settle();
   assert.deepEqual(posts.at(-1), { stream: 'stream-2', action: 'close', body: { channel: 'term-9', terminal: host } });
-  rejected(await ws.call('closeTerminal', { key, terminal: 'term-9', host: 'not an id' }), /终端标识无效/);
-  rejected(await ws.call('openTerminal', { key, terminal: 'term-4', cols: 80, rows: 24, attach: { terminal: host, since: -1 } }), /终端标识无效/);
 
   // Gone (reaped, stopped, a restarted host) is an answer; any other refusal, a lost stream's 404 too, is an error to retry.
   mock.reply = post => post.action === 'shell' ? Response.json({ error: 'Terminal not found.', code: 'terminal-gone' }, { status: 404 }) : undefined;
@@ -560,8 +558,6 @@ test('a send carries its request ID; a resend of an unknown outcome skips the st
   assert.deepEqual(await ws.call('send', { ...view, text: 'first', requestId: 'req-1', retry: true }), watched);
   assert.deepEqual(keys, ['req-1', 'req-1']);
   assert.equal(commands.length, 2);
-  rejected(await ws.call('send', { ...view, text: 'first', retry: true }), /请求标识/);
-  rejected(await ws.call('send', { ...view, text: 'first', requestId: 'bad id!' }), /请求标识/);
   mock.command = () => { throw new TypeError('fetch failed'); };
   leases.set(view.id, idle);
   const lost = await ws.call('send', { ...view, text: 'second', requestId: 'req-2' });

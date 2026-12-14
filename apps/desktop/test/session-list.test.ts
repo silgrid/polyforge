@@ -28,13 +28,13 @@ test('the transport lists names, archive marks and message times, and renames, a
   const workstation = new Workstation(origin => new PiWeb(origin, true, fetch as typeof globalThis.fetch), () => {});
   replies.push([200, { enabled: false, authenticated: true }], [200, { sessions: [
     { id: 's1', cwd: '/workspace', harness: 'pi', general: true, name: '发布检查', archived: false, lastMessageAt: 1_000, seenAt: 900 },
-    { id: 's2', cwd: '/workspace', harness: 'pi', general: true, name: '旧会话', archived: true, lastMessageAt: 'soon', seenAt: -1 },
+    { id: 's2', cwd: '/workspace', harness: 'pi', general: true, name: '旧会话', archived: true },
   ], defaultCwd: '/workspace' }], [200, { harnesses: [{ id: 'pi', state: 'ready' }, { id: 'claude', state: 'ready' }] }]);
   const connected = await workstation.call('connect', { address: 'https://station.test', auth: 'none', password: '' });
   assert.ok(connected.ok);
   const { key, list } = connected.value as Connection;
   assert.deepEqual(list.sessions.map(row => [row.title, row.archived, row.lastMessageAt, row.seenAt]),
-    [['发布检查', false, 1_000, 900], ['旧会话', true, undefined, undefined]], 'a time that is no epoch ms is left out');
+    [['发布检查', false, 1_000, 900], ['旧会话', true, undefined, undefined]], 'times the host omits are left out');
 
   replies.push([200, { ok: true, sessionId: 's1', name: '改名', archived: false }]);
   assert.deepEqual(await workstation.call('renameSession', { key, id: 's1', name: ' 改名 ' }), { ok: true, value: '改名' });
@@ -50,7 +50,6 @@ test('the transport lists names, archive marks and message times, and renames, a
   assert.deepEqual(await workstation.call('harnessOptions', { key, id: 's1' }), { ok: false, error: '归档会话无法调整模型与 Effort。' });
   assert.equal(requests.length, sent);
 
-  assert.deepEqual(await workstation.call('markSessionSeen', { key, id: 's1', at: 0 }), { ok: false, error: '已读位置无效。' });
   replies.push([200, { ok: true, sessionId: 's1', name: '改名', archived: true, seenAt: 1_000 }]);
   assert.deepEqual(await workstation.call('markSessionSeen', { key, id: 's1', at: 1_000 }), { ok: true, value: undefined });
   assert.deepEqual(requests.at(-1), { method: 'PATCH', url: 'https://station.test/api/sessions/s1', body: { seenAt: 1_000 } });

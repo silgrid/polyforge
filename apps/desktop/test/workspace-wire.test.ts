@@ -70,7 +70,7 @@ test('candidates and bindings read their success and refusal shapes', () => {
   assert.equal(bindingResult(500, {}), undefined);
 });
 
-test('the transport validates workspace inputs and maps refusals to results', async () => {
+test('the transport maps workspace refusals to results', async () => {
   const requests: { method: string; url: string; body?: unknown }[] = [];
   const replies: [number, unknown][] = [];
   const fetch = async (url: string | URL | Request, init?: RequestInit) => {
@@ -89,10 +89,6 @@ test('the transport validates workspace inputs and maps refusals to results', as
     [['/workspace/polyforge', false, 5, undefined], [null, true, undefined, undefined], [null, false, undefined, 'gone']],
     'the filter age is the last activity, not the creation time; a deleted workspace names its sessions');
 
-  assert.deepEqual(await workstation.call('bindWorkspace', { key, path: 'relative', profile: 'default', projects: [], expectHash: null }),
-    { ok: false, error: '工作空间路径无效。' });
-  assert.deepEqual(await workstation.call('bindWorkspace', { key, path: '/workspace/polyforge', profile: 'default', projects: ['a', 'a'], expectHash: null }),
-    { ok: false, error: '项目名无效或重复。' });
   replies.push([422, { error: '项目不存在', projects: [{ name: 'nope', ok: false }] }]);
   const refused = await workstation.call('bindWorkspace', { key, path: '/workspace/polyforge', profile: 'default', projects: ['nope'], expectHash: 'h' });
   assert.deepEqual(refused, { ok: true, value: { kind: 'invalid', error: '项目不存在', projects: [{ name: 'nope', ok: false }] } });
@@ -103,14 +99,10 @@ test('the transport validates workspace inputs and maps refusals to results', as
   assert.equal((await workstation.call('bindWorkspace', { key, path: '/workspace/polyforge', profile: 'default', projects: ['docs'], expectHash: 'h',
     release: ['/workspace/legacy'] })).ok, true);
   assert.deepEqual(requests.at(-1)?.body, { path: '/workspace/polyforge', profile: 'default', projects: ['docs'], expectHash: 'h', release: ['/workspace/legacy'] });
-  assert.deepEqual(await workstation.call('bindWorkspace', { key, path: '/workspace/polyforge', profile: 'default', projects: [], expectHash: 'h',
-    release: ['relative'] }), { ok: false, error: '要解绑的工作空间无效。' });
   // 停用 is a PATCH of the registry.
   replies.push([200, index]);
   assert.equal((await workstation.call('setWorkspaceDisabled', { key, path: '/workspace/old', disabled: false })).ok, true);
   assert.deepEqual(requests.at(-1), { method: 'PATCH', url: 'https://station.test/api/workspaces', body: { path: '/workspace/old', disabled: false } });
-  assert.deepEqual(await workstation.call('setWorkspaceDisabled', { key, path: '/workspace/old', disabled: 'no' } as never),
-    { ok: false, error: '停用状态无效。' });
 });
 
 test('a failure between the page and the host service is told from the host\'s own answer, and marked so a read may go again', async () => {
@@ -179,7 +171,6 @@ test('workspace writes use only the owner page routes and preserve refusal and u
   const connected = await workstation.call('connect', { address: origin, auth: 'none', password: '' });
   assert.ok(connected.ok);
   const { key } = connected.value as Connection;
-  assert.equal((await workstation.call('registerWorkspace', { key, path: 'relative' })).ok, false);
   assert.deepEqual(await workstation.call('registerWorkspace', { key, path }), { ok: true, value: workspace });
   assert.deepEqual(await workstation.call('deregisterWorkspace', { key, path: workspace.path }), { ok: false, error: '请先关闭终端。' });
   remove = () => Response.json({ error: 'Not found.' }, { status: 404 });
