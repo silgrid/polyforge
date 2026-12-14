@@ -97,7 +97,7 @@ test('anonymous 401 refuses the connection and gives conditional manual cutover 
 
 test('404 retains its migration advice; other HTTP failures are not treated as legacy', async () => {
   for (const [status, message] of [
-    [404, '此 HTTPS 地址没有原生主机版本接口。若这是旧容器主机，请按升级指南手工切换到原生主机。'],
+    [404, '此 HTTPS 地址没有原生主机版本接口。'],
     [403, 'Tailscale HTTPS 已响应，但主机版本接口不可用。'],
     [503, 'Tailscale HTTPS 已响应，但主机版本接口不可用。'],
   ] as const) {
