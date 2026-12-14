@@ -273,7 +273,7 @@ jq --arg p "$evil_rel" 'del(.files[$p]) | .pointers["dl/channels/test/index.json
 rc_is 'site：plan.json 有非 site/ 指针 → 拒绝（rc 1）' 1 site_rel_in "$S4" --resume rehearse
 ok 'site：三次拒绝后 VM 仍未动' test "$tree_before" = "$(vm_tree)"
 
-# b8 (dev.31): the page stops writing favicon.svg (published by the first site run) → that run removes it from the VM
+# The page stops writing favicon.svg (published by the first site run) → that run removes it from the VM
 # and the mirror (promote's last action), the post-check sees 404, the handoff (provenance-ok: W/handoff.md is the kit's own artifact) says so; the run's snapshot brings it back.
 sed -i "/'favicon.svg': src('favicon.svg'),/d" "$SV/site/build.mjs"
 fav=$(sha256sum < "$VMROOT/site/favicon.svg" | cut -c1-64)
