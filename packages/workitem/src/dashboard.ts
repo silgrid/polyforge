@@ -143,24 +143,24 @@ function rowOf(value: unknown): Row | undefined {
   if (!raw || !isProject(project)) return;
   const base = workRow(raw, { profile: '', project });
   if (!base) return;
-  const priority = line(raw.priority, 32);
-  const reporter = line(raw.reporter, 128);
-  const assignee = line(raw.assignee, 128);
-  const machine = line(raw.session_machine, 128);
+  const priority = line(raw.priority, Infinity);
+  const reporter = line(raw.reporter, Infinity);
+  const assignee = line(raw.assignee, Infinity);
+  const machine = line(raw.session_machine, Infinity);
   const startedAt = moment(raw.session_started_at);
   const waitingFor = Array.isArray(raw.waiting_for) ? raw.waiting_for.slice(0, 50).flatMap(entry => {
-    const blocker = record(entry);
-    const slug = line(blocker?.slug, 200);
-    const status = line(blocker?.status, 64);
-    const via = line(blocker?.via, 32);
+    const blocker = entry as Record<string, unknown> | undefined;
+    const slug = line(blocker?.slug, Infinity);
+    const status = line(blocker?.status, Infinity);
+    const via = line(blocker?.via, Infinity);
     return slug && status ? [{ slug, status, ...(via ? { via } : {}) }] : [];
   }) : [];
-  const lock = record(raw.landing_lock);
-  const lockState = line(lock?.state, 64);
+  const lock = raw.landing_lock as Record<string, unknown> | undefined;
+  const lockState = line(lock?.state, Infinity);
   const positions = Array.isArray(lock?.keys) ? lock.keys.slice(0, 20).flatMap(entry => {
-    const key = record(entry);
-    const repo = line(key?.repo, 512);
-    const branch = line(key?.branch, 256);
+    const key = entry as Record<string, unknown> | undefined;
+    const repo = line(key?.repo, Infinity);
+    const branch = line(key?.branch, Infinity);
     const position = count(key?.position);
     return repo && branch && position ? [{ repo, branch, position }] : [];
   }) : [];
@@ -177,14 +177,14 @@ function rowOf(value: unknown): Row | undefined {
 function liveJobOf(value: api.FleetLiveJob, machine: string): DashboardLiveJob | undefined {
   const raw = record(value);
   const project = raw?.project;
-  const wi = raw?.wi;
-  const state = line(raw?.state, 32);
-  if (!raw || !matches(wi, workItemId) || !isProject(project) || !state) return;
-  const slug = line(raw.slug, 200) ?? wi;
+  const wi = line(raw?.wi, Infinity);
+  const state = line(raw?.state, Infinity);
+  if (!raw || !wi || !isProject(project) || !state) return;
+  const slug = line(raw.slug, Infinity) ?? wi;
   const round = count(raw.round) ?? 0;
-  const effort = line(raw.effort, 16);
-  return { wi, slug, project, machine, state, step: line(raw.step, 128) ?? '', round, harness: line(raw.harness, 32) ?? '',
-    model: line(raw.model, 128) ?? '', stepStartedAt: moment(raw.step_started_at) ?? '', throttled: raw.throttled === true,
+  const effort = line(raw.effort, Infinity);
+  return { wi, slug, project, machine, state, step: line(raw.step, Infinity) ?? '', round, harness: line(raw.harness, Infinity) ?? '',
+    model: line(raw.model, Infinity) ?? '', stepStartedAt: moment(raw.step_started_at) ?? '', throttled: raw.throttled === true,
     ...(effort ? { effort } : {}) };
 }
 
@@ -202,11 +202,11 @@ function liveOf(live: api.FleetLive): { machines: DashboardLiveMachine[]; jobs: 
   const jobs: DashboardLiveJob[] = [];
   for (const value of Array.isArray(live.machines) ? live.machines : []) {
     const raw = record(value);
-    const id = raw?.machine_id;
-    if (!raw || !matches(id, machineId)) continue;
-    const operator = line(raw.operator_id, 128);
+    const id = line(raw?.machine_id, Infinity);
+    if (!raw || !id) continue;
+    const operator = line(raw.operator_id, Infinity);
     const slots = slotsOf(raw.slots);
-    const drain = line(raw.drain, 32);
+    const drain = line(raw.drain, Infinity);
     machines.push({ id, ageSeconds: count(raw.age_seconds) ?? 0, stale: raw.stale === true, ...(operator ? { operator } : {}),
       ...(slots ? { slots } : {}), ...(slots ? { drain: drain ?? '' } : {}) });
     for (const job of Array.isArray(raw.jobs) ? raw.jobs : []) {
