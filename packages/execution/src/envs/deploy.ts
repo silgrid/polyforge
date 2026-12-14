@@ -25,7 +25,7 @@ import { checkEnvDecl, EnvDeclDir, envNameOf, type EnvDecl, type EnvStep } from 
 import { CheckEnvAllowlist } from '@polyforge/hub/host';
 import { readHostValues } from './hostconfig.ts';
 import { extraField } from '../analysis/rounds.ts';
-import { runGit } from '../tools/git.ts';
+import { runGit } from '../taskrepo/index.ts';
 import {
   ResultFailed, ResultOK, ResultRunning, ResultTimeout, RunMarkerVar, envsRoot, readRecord, runDir, writeRecord, writeRecordSync,
   type DeployRecord,

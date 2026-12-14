@@ -14,7 +14,7 @@ import { ERROR_CODES, wistatus, type api } from '../../../contract/index.ts';
 import { errorText } from '@polyforge/kernel';
 import { parsePrepReport, releasePlanOf } from '../../../contract/index.ts';
 import { StateRunning } from '@polyforge/session/service';
-import { runGit } from '../tools/git.ts';
+import { runGit } from '../taskrepo/index.ts';
 import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, answerJSON, type RouteRequest } from '@polyforge/contract/host';
 import type { AnalysisFace } from './face.ts';

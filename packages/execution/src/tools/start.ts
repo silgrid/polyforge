@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { gitStderr, runGit } from './git.ts';
+import { gitStderr, runGit } from '../taskrepo/index.ts';
 import { cleanupDispatch, conciseRule, type Dispatch, type Start, type StepAccess } from '@polyforge/session/service';
 import { modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
 import type { ProjectSettings as Project } from '@polyforge/settings';

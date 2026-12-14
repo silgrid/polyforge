@@ -8,7 +8,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { errorText } from '@polyforge/kernel';
 import { ScratchDir, ScratchTasksDir, isRepoClone, repoCloneDir } from '@polyforge/workspace';
-import { runGit } from '../tools/git.ts';
+import { runGit } from '../taskrepo/index.ts';
 import type { TaskRecord as Task } from '@polyforge/session/service';
 import type { AnalysisFace } from './face.ts';
 

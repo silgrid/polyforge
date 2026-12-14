@@ -1,4 +1,4 @@
-import { command, type CmdResult } from '../taskrepo/index.ts';
+import { gitStderr, runGit } from '../taskrepo/index.ts';
 import { existsSync, readFileSync, writeFileSync, rmSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { PATTERNS } from '@polyforge/kernel';
@@ -7,29 +7,6 @@ import { declarations, matches } from './scope.ts';
 import { frozenLane, type Repo } from './snapshot.ts';
 import type { ToolInputs, ToolOptions, ToolPrincipal, ProjectSettings } from './index.ts';
 import { evidence, handoffs } from './records.ts';
-
-/** The options of one hardened git run: its deadline (timeoutMs, or a signal the caller owns), its environment, extra arguments between the hardening flags and the caller's, its refusal wording, and whether its stdout is trimmed. */
-export interface GitRun {
-  timeoutMs?: number;
-  signal?: AbortSignal | null;
-  env?: string[] | null;
-  flags?: readonly string[];
-  error?: (r: CmdResult, args: readonly string[]) => Error;
-  trim?: boolean;
-}
-
-/** One hardened git command in dir, run to its end: its stdout, or a rejection as error words the failure; without error the raw result, for a caller that judges the failure itself. */
-export async function runGit(dir: string, options: GitRun & { error: (r: CmdResult, args: readonly string[]) => Error }, ...args: string[]): Promise<string>;
-export async function runGit(dir: string, options: GitRun, ...args: string[]): Promise<CmdResult>;
-export async function runGit(dir: string, options: GitRun, ...args: string[]): Promise<string | CmdResult> {
-  const cmd = command(options.timeoutMs !== undefined ? AbortSignal.timeout(options.timeoutMs) : options.signal ?? null, options.env ?? null, dir, ...(options.flags ?? []), ...args);
-  const r = await cmd.run();
-  if (r.err !== null && options.error !== undefined) throw options.error(r, args);
-  return options.error === undefined ? r : options.trim ? r.stdout.trim() : r.stdout;
-}
-
-/** The refusal the tools word alike: git's own stderr, else the failure's message. */
-export const gitStderr = (r: CmdResult): Error => new Error(r.stderr || r.err!.message);
 
 export type ForgeInput = { wi: string; repo: Repo; head: string; base: string };
 export type ToolForge = {
