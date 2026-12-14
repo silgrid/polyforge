@@ -1,6 +1,6 @@
 import type { AihubClient, CreateWorkItemRequest } from '@polyforge/hub';
 import { api, ERROR_CODES, parseOrdered, wistatus } from '@polyforge/contract/host';
-import { analysisAnswer, answerStrings } from '../answers.ts';
+import { analysisAnswer, answerStrings } from '@polyforge/contract/host';
 import { asPfError, PfError, WrappedError, errorText } from '@polyforge/kernel';
 import { appendDecided, confirmAnalysisSection, parsePrepReport, recommendationsAsDecided, releasePlanOf, SuggestLaneAttr, SuggestLaneValue } from '@polyforge/contract/host';
 import { afterDependenciesOf, trimSpace } from '@polyforge/contract/host';

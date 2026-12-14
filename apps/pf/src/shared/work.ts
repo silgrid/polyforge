@@ -1,9 +1,10 @@
 import type { EngineTransport } from '../kernel/op.ts';
 import { stationClient } from '../transport/index.ts';
-import type { WorkContext } from '@polyforge/workitem';
+import type { AihubClient } from '@polyforge/hub';
+import type { WorkContext } from '@polyforge/contract/host';
 
 export const workCalls = {
-  station(this: { engine: EngineTransport }, ...args: Parameters<WorkContext['station']>) {
+  station(this: { engine: EngineTransport }, ...args: Parameters<WorkContext<AihubClient>['station']>) {
     return stationClient(this.engine)(...args);
   },
   async versionCheck(hub, ref, now) {
@@ -14,4 +15,4 @@ export const workCalls = {
     const { milestoneAfterCutoff } = await import('@polyforge/host');
     return milestoneAfterCutoff(hub, project, milestone, now, keep);
   },
-} satisfies Pick<WorkContext, 'station' | 'versionCheck' | 'cutoff'>;
+} satisfies Pick<WorkContext<AihubClient>, 'station' | 'versionCheck' | 'cutoff'>;
