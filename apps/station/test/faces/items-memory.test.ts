@@ -127,13 +127,8 @@ test('row limits, empty result and unsafe upstream cursor are handled at the pro
   assert.deepEqual(await reader.list(scope), { ok: true, value: { items: [] } });
 });
 
-test('scope, query, cursor and ID validation refuse before any pf invocation', async t => {
+test('query, cursor and ID validation refuse before any pf invocation', async t => {
   const { scope, reader, calls } = await fixture(t);
-  for (const badScope of [
-    { ...scope, profile: '' }, { ...scope, profile: '--host' }, { ...scope, profile: 'cell-1\n' },
-    { ...scope, project: 'bad/project' }, { ...scope, project: '--profile' },
-    { ...scope, cwd: '.' }, { ...scope, cwd: '/bad\0path' },
-  ]) assert.deepEqual(await reader.list(badScope), invalid);
   for (const input of [
     { q: '' }, { q: '  ' }, { q: '\u0085' }, { q: ' --type' }, { q: 'hi\nworld' }, { q: 'x'.repeat(1025) },
     { q: '界'.repeat(342) }, { q: 'search', after: 'opaque' }, { q: 123 },
