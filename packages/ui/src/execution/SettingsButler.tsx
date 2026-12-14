@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
-import { errorText } from '../../../../../packages/contract/src/index.ts';
+import { errorText } from '@polyforge/contract';
 import { dateMinute } from '@polyforge/ui/kit/browser';
-import { kilo, readButlers, restartButler, saveHandoverThreshold } from '../butler-client.ts';
-import type { ButlerRow, ButlerState, ButlerView } from '../butler-client.ts';
+import { kilo, readButlers, restartButler, saveHandoverThreshold, type ButlerRow, type ButlerState, type ButlerView } from './butler-client.ts';
 import { InlineField } from '@polyforge/ui/kit/components';
 import { Button, Empty, Help, Row, Section } from '@polyforge/ui/kit/components';
 

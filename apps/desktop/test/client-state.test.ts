@@ -1,8 +1,7 @@
-// carries: packages/ui/src/kit/client-state.ts, packages/ui/src/kit/session-filter.ts, packages/ui/src/kit/dashboard/model.ts
+// carries: packages/ui/src/kit/client-state.ts, packages/ui/src/kit/session-filter.ts, packages/ui/src/kit/dashboard/model.ts (the tab ids)
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ClientStateStore, decodeClientState, defaultClientState, maxFileTabs, withFileTabs, withFileTree } from '@polyforge/ui/kit/state';
-import { shownLens } from '@polyforge/ui/kit/state';
 import { filterSessions, hideRules } from '@polyforge/ui/kit/browser';
 
 type Sent = { method: string; body?: Record<string, unknown>; keepalive?: boolean };
@@ -92,14 +91,8 @@ test('the AIHub page keeps its AIHub, sub-page and lens; unknown values are drop
   for (const key of ['dashboardAihub', 'dashboardTab', 'dashboardLens']) assert.equal(key in defaultClientState, false, key);
 });
 
-test('the lens: an admin opens on 运维视角, anyone else on 只看我的, until a choice is saved', { timeout: 10_000 }, async () => {
-  assert.equal(shownLens(undefined, true), 'ops');
-  assert.equal(shownLens(undefined, false), 'mine');
-  // Not known yet whether the key is an admin's: no lens, the page waits.
-  assert.equal(shownLens(undefined, undefined), undefined);
-  assert.equal(shownLens('mine', true), 'mine');
-  assert.equal(shownLens('ops', false), 'ops');
-  // A switch is saved in the host's UI state like every other choice, and read back after the next load.
+test("the lens: a choice is saved in the host's UI state like every other, and read back after the next load", { timeout: 10_000 }, async () => {
+  // (The lens itself resolves in the dashboard's model, beside its page: ui/workitem/dashboard/model.ts.)
   const host = workstation({ theme: 'dark' });
   const store = new ClientStateStore(host.request);
   await store.load();
@@ -108,7 +101,7 @@ test('the lens: an admin opens on 运维视角, anyone else on 只看我的, unt
   assert.deepEqual(host.patches(), [{ dashboardLens: 'mine' }]);
   const again = new ClientStateStore(workstation(host.saved()).request);
   await again.load();
-  assert.equal(shownLens(again.snapshot().dashboardLens, true), 'mine');
+  assert.equal(again.snapshot().dashboardLens, 'mine');
 });
 
 test('a load replaces the defaults, keeps changes made before it, and saves those', async () => {

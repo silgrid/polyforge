@@ -2,7 +2,7 @@
 // through the page's one host request (hostJson). A read polls while the page is visible and pauses while it is hidden,
 // reading at once when it shows again (v2 §12).
 import { useCallback, useState } from 'react';
-import type { DashboardLens, DashboardStatus } from '../../../../../packages/contract/src/index.ts';
+import type { DashboardLens, DashboardStatus } from '@polyforge/contract';
 import { HostError, hostJson, usePoll } from '@polyforge/ui/kit/browser';
 
 /**

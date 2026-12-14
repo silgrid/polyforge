@@ -91,12 +91,9 @@ export function runView(item: { id: string; slug: string; project: string; goal?
     log.push(`${at.slice(11, 19)} ${step ? `[${step}] ` : ''}${change.kind}${detail ? ` ${detail}` : ''}`);
   }
   if (last?.status === 'in_progress') last.durationMs = Math.max(0, now - last.since);
-  const counters = record(execution.rewinds);
-  const overrides = record(execution.overrides) ?? {};
-  const updated = time(execution.updated_at);
-  const skipped = Object.entries(overrides).flatMap(([step, value]) => record(value)?.skip === true ? [step] : []);
+  // The watch snapshot writes no execution.rewinds or execution.overrides, and the lane document no uncounted_rewinds:
+  // the run's own settings are the override record, read through the guard (not here), so this view carries none.
   const maxRewinds = run ? run.lane.header.max_rework ?? 2 : whole(show?.max_rewinds) ?? 0;
-  const uncountedMax = whole(counters?.max_uncounted_rewinds) ?? whole(record(show?.uncounted_rewinds)?.max);
   const lock = record(show?.landing_lock);
   const current = text(execution.current_step, 64);
   const lane = text(show?.name, 64) ?? item.bundle ?? '';
@@ -105,15 +102,12 @@ export function runView(item: { id: string; slug: string; project: string; goal?
     ...(item.goal ? { goal: item.goal } : {}), ...(current ? { currentStep: current } : {}), ...(startedAt ? { startedAt } : {}),
     ...(text(snapshot.holder_machine, 128) ? { executor: snapshot.holder_machine } : {}), local: true,
     lane: { name: lane, max_rewinds: maxRewinds, steps,
-      ...(typeof lock?.enter === 'string' && typeof lock.exit === 'string' ? { landing_lock: { enter: lock.enter, exit: lock.exit } } : {}),
-      ...(uncountedMax ? { uncounted_rewinds: { max: uncountedMax } } : {}) },
-    runs, skipped,
+      ...(typeof lock?.enter === 'string' && typeof lock.exit === 'string' ? { landing_lock: { enter: lock.enter, exit: lock.exit } } : {}) },
+    runs,
     rewinds: [...rewinds].map(([key, count]) => { const [from, to] = key.split('\0'); return { from, to, count }; }),
     counts: { rewinds: rounds.length - 1, uncounted: 0, fixups: runs.fixup ?? 0 },
     rounds: rounds.filter(round => round.steps.length).map(round => ({ round: round.round,
       steps: round.steps.map(({ since: _since, ...row }) => row) })),
-    // An override records no author or time of its own: the execution's last update stands for it.
-    overrides: Object.fromEntries(Object.keys(overrides).filter(step => stepId.test(step)).map(step => [step, { by: 'pf override', at: updated ?? new Date(now).toISOString() }])),
     logTail: log.slice(-40),
   };
 }

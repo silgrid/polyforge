@@ -1,16 +1,18 @@
-// carries: packages/ui/src/kit/dashboard/model.ts, apps/desktop/src/renderer/dashboard/reads.ts, apps/desktop/src/renderer/dashboard/*.tsx
+// carries: packages/ui/src/workitem/dashboard/model.ts, packages/ui/src/workitem/dashboard/reads.ts, packages/ui/src/workitem/dashboard/*.tsx
 // The AIHub 大盘's pure parts (design v2, polyforge#286 dev.30): its numbers' words, a page's order and groups, and the
 // copy rules every one of its sentences keeps (B11).
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import ts from 'typescript';
-import type { DashboardLiveJob, Row, RowLive } from '../../../packages/contract/src/index.ts';
+import type { DashboardLiveJob, Row, RowLive } from '@polyforge/contract';
 import {
-  byModel, countText, dashboardTabs, filtered, groupPage, groupValue, itemNumber, later, laterLine, laterText, modelText, rangeText, sinceText, sortPage, spanText,
+  byModel, countText, dashboardTabs, filtered, groupPage, groupValue, itemNumber, later, laterLine, laterText, modelText, rangeText, sinceText, sortPage,
   stepOverdue, stepOverdueMinutes, stepStartOf, stepText, tagged, unreportedText,
-} from '@polyforge/ui/kit/state';
-import { dashboardPaths } from '../src/renderer/dashboard/reads.ts';
+} from '../src/workitem/dashboard/model.ts';
+import { formatDuration } from '../src/kit/format.ts';
+import { shownLens } from '../src/workitem/dashboard/model.ts';
+import { dashboardPaths } from '../src/workitem/dashboard/reads.ts';
 
 /** The words no page of this product shows (design v1 §10; tools/release/lib/common.sh PAGE_FORBIDDEN and more). */
 const forbiddenWords = ['工作站', '客户端', '宿主机', 'Cell'];
@@ -18,6 +20,15 @@ const row = (id: string, extra: Partial<Row> = {}): Row => ({ id, slug: `polyfor
 
 test('the sub-pages with data: dev.30\'s four and dev.31\'s 模型与 harness', { timeout: 10_000 }, () => {
   assert.deepEqual(dashboardTabs.map(tab => tab.label), ['运行态势', '执行', '执行池', '项目', '模型与 harness']);
+});
+
+test('the lens: an admin opens on 运维视角, anyone else on 只看我的, until a choice is saved', { timeout: 10_000 }, () => {
+  assert.equal(shownLens(undefined, true), 'ops');
+  assert.equal(shownLens(undefined, false), 'mine');
+  // Not known yet whether the key is an admin's: no lens, the page waits.
+  assert.equal(shownLens(undefined, undefined), undefined);
+  assert.equal(shownLens('mine', true), 'mine');
+  assert.equal(shownLens('ops', false), 'ops');
 });
 
 test('a count reads — when unknown and 200+ when its read stopped at 200', { timeout: 10_000 }, () => {
@@ -29,11 +40,14 @@ test('a count reads — when unknown and 200+ when its read stopped at 200', { t
 });
 
 test('spans of time are coarse and Chinese', { timeout: 10_000 }, () => {
+  const spanText = (seconds: number) => formatDuration(seconds * 1000, true);
   assert.equal(spanText(45), '45 秒');
   assert.equal(spanText(39 * 60 + 5), '39 分钟');
   assert.equal(spanText(2 * 3600 + 34 * 60), '2 小时 34 分');
   assert.equal(spanText(3 * 86_400 + 2 * 3600), '3 天 2 小时');
   assert.equal(spanText(-5), '0 秒');
+  // The precise duration keeps its own words; both are the one formatter now.
+  assert.equal(formatDuration(3 * 60_000 + 5_000), '3 分 5 秒');
   assert.equal(sinceText('2026-12-05T10:00:00Z', Date.parse('2026-12-05T10:25:00Z')), '25 分钟');
   assert.equal(sinceText(undefined, 0), undefined);
 });
@@ -149,12 +163,11 @@ test('the host paths carry only the parameters given, the cursor as it came', { 
   assert.equal(dashboardPaths.machines('team'), '/api/dashboard/machines?profile=team');
 });
 
-const sources = (dir: URL) => [...readdirSync(dir).filter(name => /\.tsx?$/.test(name)),
-  '../../../../../packages/ui/src/kit/dashboard/model.ts'];
+const sources = (dir: URL) => readdirSync(dir).filter(name => /\.tsx?$/.test(name));
 
 /** Every string the dashboard's sources write (literals, template parts, JSX text), comments left out. */
 function sourceTexts() {
-  const dir = new URL('../src/renderer/dashboard/', import.meta.url);
+  const dir = new URL('../src/workitem/dashboard/', import.meta.url);
   const texts: { file: string; text: string }[] = [];
   for (const file of sources(dir)) {
     const source = ts.createSourceFile(file, readFileSync(new URL(file, dir), 'utf8'), ts.ScriptTarget.Latest, true,
@@ -178,7 +191,7 @@ test('no sentence of the dashboard says 工作站, 客户端, 宿主机 or Cell'
 });
 
 test('the dashboard only reads: no request of its own names a method, none bypasses hostJson', { timeout: 10_000 }, () => {
-  const dir = new URL('../src/renderer/dashboard/', import.meta.url);
+  const dir = new URL('../src/workitem/dashboard/', import.meta.url);
   for (const file of sources(dir)) {
     const text = readFileSync(new URL(file, dir), 'utf8');
     assert.doesNotMatch(text, /\bmethod\s*:/, file);

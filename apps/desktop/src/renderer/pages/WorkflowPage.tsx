@@ -5,7 +5,6 @@ import { Button, EmptyState, ScopePicker, ScopeState, useScope, type ScopeAction
 import { pageLanes } from '../lanes.ts';
 import { openingOf } from '../lane-analysis-client.ts';
 import { LaneAnalysisDialog } from '../workflow-analysis.tsx';
-import '../work-items-view.css';
 import '../workflow-view.css';
 
 export function WorkflowPage({ initialWorkspace, revision, blocked, onImprove, ...actions }: ScopeActions & {

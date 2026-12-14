@@ -17,7 +17,7 @@ import { AihubEmpty, BuiltinDetails, BuiltinRow, builtinName, builtinRowId } fro
 import { AihubVersionSection } from './AihubUpgrade.tsx';
 import { ConfirmActionDialog, useConfirmAction } from '@polyforge/ui/kit/components';
 import { HubSection } from '../pages/ConfigSections.tsx';
-import { SettingsButler } from './SettingsButler.tsx';
+import { SettingsButler } from '@polyforge/ui/execution';
 
 /** The AIHub pages (连接, 项目, 用户) and 工作空间: one mounted part while any of them shows (nav.tsx `mount`). */
 export type PolyforgeTab = 'cells' | 'projects' | 'users' | 'workspaces';
