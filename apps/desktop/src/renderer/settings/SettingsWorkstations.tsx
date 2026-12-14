@@ -13,7 +13,7 @@ import { ConfirmActionDialog, useConfirmAction } from '@polyforge/ui/kit/compone
 import { ErrorDetail } from '@polyforge/ui/kit/components';
 import { GroupField, GroupSecret, InlineField, InlineGroup, InlineRefusal, InlineSwitch, useInlineGroup } from '@polyforge/ui/kit/components';
 import { HostCapacity } from './SettingsCapacity.tsx';
-import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/kit/state';
+import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/settings';
 import { Button, DangerZone, Empty, Icon, PageHead, PageTabs, Row, Section, StatusBadge, usePageTab, useSettingsAction } from '@polyforge/ui/kit/components';
 import type { PageTab } from '@polyforge/ui/kit/components';
 

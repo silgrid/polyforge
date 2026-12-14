@@ -16,7 +16,7 @@ import { GroupField, InlineAdd, InlineChecks, InlineField, InlineSwitch } from '
 import { writeProject } from '@polyforge/ui/hub';
 import { suggestedProject } from '@polyforge/ui/hub';
 import { builtinBadge } from './SettingsAihub.tsx';
-import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/kit/state';
+import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/settings';
 import { Button, Empty, failureDetail, Help, Icon, PageHead, PageTabs, ReadState, Row, Section, SectionHead, StatusBadge, useDetailLevel,
   usePageTab, useSettingsAction } from '@polyforge/ui/kit/components';
 import type { PageTab } from '@polyforge/ui/kit/components';

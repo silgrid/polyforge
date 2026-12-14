@@ -1,6 +1,6 @@
 import { createContext, useContext, type ComponentProps, type ContextType, type ReactNode } from 'react';
 import { toast } from '@polyforge/ui/kit/components';
-import type { SettingsViewProps } from '@polyforge/ui/kit/state';
+import type { SettingsViewProps } from '@polyforge/ui/settings';
 import type { useWorkstationSettings } from '@polyforge/ui/settings/read';
 import { HostEditor, HubEditor } from '@polyforge/ui/settings';
 import { WorkspaceEditor } from '@polyforge/ui/workspace';

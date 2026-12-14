@@ -11,7 +11,7 @@ import { SettingsRemoteAccess } from './SettingsRemote.tsx';
 import { adminCells } from '@polyforge/ui/hub';
 import { SettingsWorkstations } from './SettingsWorkstations.tsx';
 import { onPhone } from '@polyforge/ui/kit/browser';
-import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/kit/state';
+import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/settings';
 import type { SettingsScope } from '@polyforge/ui/kit/components';
 import type { IconName, PageNotice } from '@polyforge/ui/kit/components';
 

@@ -5,7 +5,7 @@ import type { DashboardGap, Row } from '../../../../../packages/contract/src/ind
 import { usePhone } from '@polyforge/ui/kit/browser';
 import type { HostError } from '@polyforge/ui/kit/browser';
 import { FailureReason } from '@polyforge/ui/kit/components';
-import type { SettingsPage, SettingsTarget } from '@polyforge/ui/kit/state';
+import type { SettingsPage, SettingsTarget } from '@polyforge/ui/settings';
 import { Button, ErrorDetail } from '@polyforge/ui/kit/components';
 import { itemNumber, itemTitle } from '@polyforge/ui/kit/state';
 

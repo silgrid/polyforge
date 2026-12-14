@@ -10,7 +10,7 @@ import type { ClientState } from '@polyforge/ui/kit/state';
 import { menuClosing } from '@polyforge/ui/kit/browser';
 import { usePhone } from '@polyforge/ui/kit/browser';
 import { FailureReason } from '@polyforge/ui/kit/components';
-import type { SettingsPage, SettingsTarget } from '@polyforge/ui/kit/state';
+import type { SettingsPage, SettingsTarget } from '@polyforge/ui/settings';
 import { Button, EmptyState, ErrorDetail } from '@polyforge/ui/kit/components';
 import { ActivePage } from './ActivePage.tsx';
 import type { ActiveView } from './ActivePage.tsx';

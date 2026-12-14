@@ -7,7 +7,8 @@ import { InlineAdd, useInlineGroup } from '../../kit/settings/inline.tsx';
 import { candidateEffort, candidateName, candidateText, connectedModels } from '../../kit/model-label.ts';
 import { ModelPicker } from './ModelPicker.tsx';
 import type { PickerModel } from './ModelPicker.tsx';
-import type { SettingsHarnessCatalogs, SettingsViewProps } from '../../kit/settings/types.ts';
+import type { SettingsHarnessCatalogs } from '../../kit/model-label.ts';
+import type { SettingsViewProps } from '../types.ts';
 import { Button, Empty, failureDetail, Help, LearnMore, Section, useSettingsAction } from '../../kit/settings/ui.tsx';
 
 /*

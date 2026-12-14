@@ -2,20 +2,12 @@
 // the Bundle ships the service alone, so the two are kept in step by hand and by the tests on each side. An AIHub admin
 // lists the AIHub's users, adds one and issues a user an AIHub key,
 // whose plaintext comes back in that one answer and nowhere else.
-import { hostJson } from '../host-login.ts';
-import { useScopedRead } from '../after-outage.ts';
+import { hostJson } from '../kit/host-login.ts';
+import { useScopedRead } from '../kit/after-outage.ts';
 import { object } from '@polyforge/contract';
+import type { UserKind, UsersAccess, UsersAccessRead, UsersCell } from '../settings/types.ts';
 
-export type UserKind = 'human' | 'machine';
 export type UserRole = 'writer' | 'admin';
-/** Only an admin's AIHub offers 用户. */
-export type UsersCell = {
-  profile: string; builtin?: true; server?: string;
-  me?: { id: string; displayName: string; kind: UserKind; admin: boolean };
-  /** Why the host could not tell (the AIHub is down, refused the key, too old). */
-  issue?: { error: string; code?: string; detail?: string };
-};
-export type UsersAccess = { cells: UsersCell[] };
 export type AihubUser = { id: string; displayName: string; email?: string; kind: UserKind; role: UserRole; keys: number };
 export type UserCreate = { profile: string; displayName: string; email?: string; kind: UserKind; role: UserRole };
 /** A key just issued: `plain` is its only copy. */
@@ -94,11 +86,10 @@ export const emailProblem = (value: string, kind: string) => !value && kind === 
 
 /**
  * Who the host's key is on each AIHub, read while `active` (设置 open on a connected host): the navigation lists 用户
- * once one says admin. undefined until the first read; `refresh` reads again.
+ * once one says admin (UsersAccessRead, settings' types.ts). undefined until the first read; `refresh` reads again.
  */
-export function useUsersAccess(scope: string | undefined, active: boolean) {
+export function useUsersAccess(scope: string | undefined, active: boolean): UsersAccessRead {
   const { current, loading, refresh } = useScopedRead(scope, active, readAccess,
     failure => failure instanceof Error ? failure.message : String(failure));
   return { data: current?.data, loading, error: current?.failure, refresh };
 }
-export type UsersAccessRead = ReturnType<typeof useUsersAccess>;

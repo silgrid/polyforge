@@ -13,7 +13,7 @@ import { healthCall } from './health-client.ts';
 import type { HealthRun } from './health-client.ts';
 import { healthCounts, healthRows, healthSections, healthStatusText, phoneRows } from './health-view.ts';
 import type { HealthAction, HealthPart, HealthRow, HealthStatus } from './health-view.ts';
-import type { SettingsCell, SettingsPage, SettingsTarget } from '@polyforge/ui/kit/state';
+import type { SettingsCell, SettingsPage, SettingsTarget } from '@polyforge/ui/settings';
 import { Button, Empty, failureDetail, Icon, PageHead, ReadState, Section, StatusBadge } from '@polyforge/ui/kit/components';
 import type { BadgeTone } from '@polyforge/ui/kit/components';
 import './settings-health.css';
