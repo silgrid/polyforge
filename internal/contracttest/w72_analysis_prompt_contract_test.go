@@ -2,8 +2,7 @@
 
 package test
 
-// w72_analysis_prompt_contract_test.go (polyforge#72, u5 — AC7;
-// polyforge#89 AC3; polyforge#213 AC1): the
+// w72_analysis_prompt_contract_test.go: the
 // analysis task's prompt template — embedded into the daemon binary
 // with go:embed and read here from the repository source (the embedded
 // copy IS this file at compile time; the daemon package fails to build
@@ -103,7 +102,7 @@ func TestAnalysisPromptTemplateContract(t *testing.T) {
 		}
 	}
 
-	// polyforge#213 (AC1): the analysis's output requirements — the fixed
+	// The analysis's output requirements — the fixed
 	// estimate line (its own line, no list marker, no backticks), the
 	// decidability requirement, the per-acceptance test case and the
 	// hand-back section.
@@ -124,7 +123,7 @@ func TestAnalysisPromptTemplateContract(t *testing.T) {
 
 	// The test-case record sits in item 2's own line: the name and file,
 	// the input, the independently derived expected value and at least one
-	// counterexample (polyforge#213 AC1; scoped, so moving the words to
+	// counterexample (scoped, so moving the words to
 	// another item is red).
 	item2 := ""
 	for _, line := range strings.Split(doc, "\n") {
@@ -143,8 +142,7 @@ func TestAnalysisPromptTemplateContract(t *testing.T) {
 	}
 
 	// The hand-back section, scoped from its heading to the next level-2
-	// heading: the analysis's own heading and the three situations the
-	// ticket names (polyforge#213 AC1).
+	// heading: the analysis's own heading and the three situations it names.
 	handBack := strings.Join(strings.Fields(pf118Section(t, doc, "## 何时必须交回", "## ")), " ")
 	for _, want := range []string{
 		"### 何时必须交回",

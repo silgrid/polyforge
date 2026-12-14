@@ -1,5 +1,5 @@
 -- deploy/sql/v2.14.0/upgrade.sql — memory database-only cleanup and the
--- claim idempotency cache (polyforge#194).
+-- claim idempotency cache.
 --
 -- Applied by .polyforge/deploy.sh INSIDE the switch window as ONE SQLite
 -- transaction (see docs/upgrade.md).

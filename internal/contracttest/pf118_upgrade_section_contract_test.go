@@ -2,12 +2,10 @@ package test
 
 // carries: docs/upgrade.md, internal/contracttest/pf118_upgrade_section_contract_test.go
 
-// pf118_upgrade_section_contract_test.go (polyforge#118, AC3): the
+// pf118_upgrade_section_contract_test.go: the
 // epic-split change appends ONE section at the end of docs/upgrade.md —
 // append-only is TestDocSetUpgradeAppendOnly's own bar; this test pins the
-// section exists and comes after the one before it (polyforge#286 dev.31
-// dropped the list of sections beside the upgrade.md pin it was also
-// checked in).
+// section exists and comes after the one before it.
 
 import (
 	"strings"

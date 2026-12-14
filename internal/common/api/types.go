@@ -44,18 +44,18 @@ type WorkItem struct {
 	CreatedAt string  `json:"created_at"`
 	UpdatedAt string  `json:"updated_at"`
 	ClosedAt  *string `json:"closed_at"`
-	// LeaseProjection is the read-only landing-lock projection (polyforge#245
-	// epic 3/3): this ticket's own queue state only. Omitted when a reader
+	// LeaseProjection is the read-only landing-lock projection:
+	// this ticket's own queue state only. Omitted when a reader
 	// or a hub that predates it has no evidence; never a hub main status.
 	LeaseProjection *LeaseProjection `json:"landing_lock,omitempty"`
-	// LanePin is the work item's pinned lane (polyforge#286 dev.31, the
+	// LanePin is the work item's pinned lane (the
 	// workflow registry, workflows.go): omitted when none was written, and
 	// by an AIHub or a store that predates it.
 	LanePin *LanePin `json:"lane_pin,omitempty"`
 }
 
 // WorkItemSummary is one row of the work-item summary list (GET
-// /api/v1/work-items/summary, polyforge#286): the fields a work-item list
+// /api/v1/work-items/summary): the fields a work-item list
 // shows, without the bodies — no content, attrs, labels, comments or
 // repo inventory, which made polyforge's 292-item list 5.3 MB. The JSON
 // tags are WorkItem's own, so a reader of the full list reads a summary
@@ -70,7 +70,7 @@ type WorkItemSummary struct {
 	Status      string  `json:"status"`
 	Priority    string  `json:"priority"`
 	ParentID    *string `json:"parent_id"`
-	// Reporter and Assignee (polyforge#286 dev.31) say whose work item it
+	// Reporter and Assignee say whose work item it
 	// is — what ?mine= narrows by.
 	Reporter   string  `json:"reporter"`
 	Assignee   *string `json:"assignee"`
@@ -81,7 +81,7 @@ type WorkItemSummary struct {
 	ClosedAt   *string `json:"closed_at"`
 	// SessionFingerprint is the public handle of the work item's current
 	// session (omitted without one) — never the secret or its hash;
-	// SessionMachine and SessionStartedAt (dev.31) are where and since when
+	// SessionMachine and SessionStartedAt are where and since when
 	// that session runs.
 	SessionFingerprint string           `json:"session_fingerprint,omitempty"`
 	SessionMachine     string           `json:"session_machine,omitempty"`
@@ -92,7 +92,7 @@ type WorkItemSummary struct {
 	WaitingFor   []WaitingBlocker `json:"waiting_for,omitempty"`
 	ContentFacts ContentFacts     `json:"content_facts"`
 	// ChildCount is how many work items name this one their parent, of
-	// any status (a detached child no longer counts). A work item with
+	// any status (a detached child does not count). A work item with
 	// children is an epic (v2-converge §12, ruling 1: no kind column), so
 	// a list can show the type without reading every row's children.
 	ChildCount int `json:"child_count"`
@@ -236,7 +236,7 @@ const (
 )
 
 // StepParamsKey is the reserved top-level WI attrs key carrying a QUEUED
-// work item's per-ticket step params (polyforge#79): one entry object
+// work item's per-ticket step params: one entry object
 // per param, {"<step-id>": {"<param>": {"value": …, "at": <write time>}}}.
 // Any machine and any Cell that
 // claims the ticket sees them; the daemon's machine-signed attrs route is
@@ -244,7 +244,7 @@ const (
 // into the capsule and clears the key once that publish succeeded.
 const StepParamsKey = "step_params"
 
-// Project statuses (polyforge#30): the project's global state. A
+// Project statuses: the project's global state. A
 // deactivated project is read-only on the server and hidden from the
 // default lists; restore brings it back. Only the hard delete removes
 // data.
@@ -259,7 +259,7 @@ type Project struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	// Status is the project's global state: "active" (the only state a
-	// pre-v0.2.1 database ever had) or "deactivated" (polyforge#30: the
+	// pre-v0.2.1 database ever had) or "deactivated" (the
 	// whole project is read-only on the server and hidden from the default
 	// lists; restore brings it back — the hard delete stays the only way
 	// to lose data).
@@ -281,8 +281,8 @@ type ProjectRepo struct {
 }
 
 // ProjectMember is one membership row. Every project answer carries the
-// member's display name and user type, joined from its user row
-// (polyforge#286); a PATCH `members` entry names user_id and role only,
+// member's display name and user type, joined from its user row;
+// a PATCH `members` entry names user_id and role only,
 // and the server ignores the two answer fields there.
 type ProjectMember struct {
 	UserID      string `json:"user_id"`
@@ -291,7 +291,7 @@ type ProjectMember struct {
 	UserType    string `json:"user_type,omitempty"` // human|machine
 }
 
-// Me is the GET /api/v1/me answer (polyforge#286): the calling key's
+// Me is the GET /api/v1/me answer: the calling key's
 // user — id, display name, user type, global role — and the key's
 // project scope (the one project id it is limited to; absent for an
 // unscoped key).
@@ -307,7 +307,7 @@ type Me struct {
 }
 
 // UserSummary is one row of the user search (GET
-// /api/v1/users/search, polyforge#286): a human user's id, display
+// /api/v1/users/search): a human user's id, display
 // name and type — never the email, the global role or the keys.
 type UserSummary struct {
 	ID          string `json:"id"`
@@ -444,7 +444,7 @@ type MachineHeartbeat struct {
 	Role       string          `json:"role,omitempty"`
 	Force      bool            `json:"force,omitempty"`
 	Capability *CapabilityCard `json:"capability,omitempty"`
-	// Live is the station's live summary (fleet.go, polyforge#286 dev.31):
+	// Live is the station's live summary (fleet.go):
 	// sent only to an AIHub whose heartbeat answer carried
 	// TelemetryVersion; absent = this machine reports none.
 	Live *MachineLive `json:"live,omitempty"`
@@ -531,7 +531,7 @@ type SessionClaimRequest struct {
 	WorkItemID string `json:"work_item_id"`
 	SessionID  string `json:"session_id"`
 	MachineID  string `json:"machine_id"`
-	// LanePin (polyforge#286 dev.31) backfills the pin of a work item
+	// LanePin backfills the pin of a work item
 	// created without one: written inside the claim's own transaction
 	// only on its FIRST claim and only while the work item has no pin
 	// (validated as a create's pin); otherwise ignored.
@@ -699,7 +699,7 @@ type SessionEndRequest struct {
 	// revision-chain head the sealing daemon holds locally after its
 	// best-effort commit+push. aihub records it (with the session's
 	// machine) so a continue never starts from a clone whose head is not
-	// this one (the #116 stale-state hazard): the sealing daemon adopts it
+	// this one (the stale-state hazard): the sealing daemon adopts it
 	// from its quarantined scene, any other daemon refuses.
 	HeadSHA string `json:"head_sha,omitempty"`
 	// Attrs rides the done verdict only: business attrs

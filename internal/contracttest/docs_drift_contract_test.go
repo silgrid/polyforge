@@ -1,11 +1,8 @@
 package test
 
-// docs_drift_contract_test.go: the documentation drift checks that lived in
-// the Go pf's CLI and driver packages (user_guide_drift_test.go,
-// docs_drift_test.go, help_extensions_test.go, status_retry_docs_test.go,
-// w371_text_contract_test.go), moved here when the Go pf was deleted
-// (polyforge#286 dev.29 GS). They read only repository files; the pf
-// surface they compare against is the TS pf's, read from its sources:
+// docs_drift_contract_test.go: the documentation drift checks. They
+// read only repository files; the pf surface they compare against is
+// the TS pf's, read from its sources:
 //
 //   - the verbs: the rows of apps/pf/src/kernel/command.ts (the
 //     table `pf help` prints), plus help;
@@ -372,8 +369,8 @@ func TestUserGuideNoDrift(t *testing.T) {
 	}
 }
 
-// docsSetPages is the explicit page list: every page polyforge#254
-// added to or moved into docs/ (the plan's names, the spec's
+// docsSetPages is the explicit page list: every page of the doc set
+// in docs/ (the plan's names, the spec's
 // destinations). A page renamed or added without this list noticing is
 // a finding here waiting to happen — add it to the list.
 var docsSetPages = []string{
@@ -509,7 +506,7 @@ func TestGettingStartedRejectsDocumentationDrift(t *testing.T) {
 	}
 }
 
-// TestDocsSetCoversEveryDocsGuide (polyforge#166 u4, review r1#2): the
+// TestDocsSetCoversEveryDocsGuide: the
 // drift check's subject set is a promise about the real tree — every
 // top-level docs/*.md page is a page of the doc set, or one of the
 // exclusions that carries its own check. It reads the directory, not any
@@ -565,11 +562,11 @@ func extendingSubsections(t *testing.T) []string {
 	return subs
 }
 
-// TestHelpExtensionsIndexesTheExtendingSubsections (polyforge#229): `pf
+// TestHelpExtensionsIndexesTheExtendingSubsections: `pf
 // help extensions` — command.ts's extensionPoints and printExtensions —
 // indexes every docs/extending.md subsection once, in order, names the
-// memory policy key, and points at the daily-use guide. (dev.30 DEL took
-// the [summarize] keys and their subsection out: nine items now.)
+// memory policy key, and points at the daily-use guide. The [summarize]
+// keys and their subsection are gone: nine items.
 func TestHelpExtensionsIndexesTheExtendingSubsections(t *testing.T) {
 	src := w68Raw(t, pfCLISrc+"/kernel/command.ts")
 	block := regexp.MustCompile(`(?s)const extensionPoints: readonly \[string, string\]\[\] = \[(.*?)\n\];`).FindStringSubmatch(src)
@@ -601,7 +598,7 @@ func TestHelpExtensionsIndexesTheExtendingSubsections(t *testing.T) {
 }
 
 // statusJobSource is where StatusJob's wire fields are declared for the TS
-// pf (hand-maintained since dev.30).
+// pf (hand-maintained).
 const statusJobSource = "packages/contract/src/contract/cli.ts"
 
 // statusJobFields answers the JSON field names of the StatusJob type.
@@ -641,7 +638,7 @@ func TestStatusRetryFieldsDocumented(t *testing.T) {
 	// the retry fields are this change's own; the step-wait counters
 	// (wait_calls / wait_seconds) are pinned wherever StatusJob carries
 	// them (they land with the wait-call change); pause_settled is the
-	// upgrade drain's settled-pause marker (polyforge#286)
+	// upgrade drain's settled-pause marker
 	for _, f := range []struct {
 		tag      string
 		required bool

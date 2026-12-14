@@ -1,10 +1,10 @@
 package test
 
-// pf25_override_skill_contract_test.go: a text contract. Work item
-// polyforge#25 routes the `pf override` CLI face (the step-overlay verb)
+// pf25_override_skill_contract_test.go: a text contract. The
+// `pf override` CLI face (the step-overlay verb) is routed
 // into the routing skill: one intent-table row, a new verbs/override.md
 // fragment and the verb count in the SKILL.md description — the same
-// shape #59's `task` routing took. The change is skill text plus this
+// shape the `task` routing took. The change is skill text plus this
 // pin — no endpoint or protocol moves here — so the only mechanical
 // contract is the shipped text itself.
 //

@@ -2,8 +2,8 @@ package test
 
 // w32_output_format_contract_test.go: a text contract.
 //
-// Work item #32 ships a standalone output-format skill (skills/output-format/
-// SKILL.md): output discipline for the three owner-facing surfaces — the
+// The output-format skill (skills/output-format/
+// SKILL.md) is a standalone skill: output discipline for the three owner-facing surfaces — the
 // session face, the question-card envelope face, and the
 // panel face (the session agent's status restatement) — derived from
 // the five cognitive facts, with a Bad/Good pair per surface, a pre-send
@@ -16,8 +16,8 @@ package test
 // This test pins that text. It is red on the base tree (the file does not
 // exist) and green only once the skill shipped. The qualitative half — that
 // a real recent session fragment obeys the session-face rules — is walked
-// through in the capsule's code summary and observed on real WIs, the same
-// way and #30 handled their non-machine-verifiable residuals.
+// through in the capsule's code summary and observed on real WIs, the
+// standard way non-machine-verifiable residuals are handled.
 
 import (
 	"encoding/json"

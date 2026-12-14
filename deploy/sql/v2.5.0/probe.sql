@@ -1,5 +1,5 @@
 -- deploy/sql/v2.5.0/probe.sql — the structural applied-check of
--- upgrade.sql (polyforge#157).
+-- upgrade.sql.
 --
 -- deploy.sh executes this read-only against the live database BEFORE the
 -- switch window. The FINAL statement answers exactly one value:

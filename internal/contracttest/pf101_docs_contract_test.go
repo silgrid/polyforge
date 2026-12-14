@@ -2,13 +2,13 @@
 
 package test
 
-// pf101_docs_contract_test.go (polyforge#101, AC6): the linked documents
+// pf101_docs_contract_test.go: the linked documents
 // follow the change — the commands reference's doctor row names both
 // guidance blocks and the new row, the user guide's doctor paragraph
 // names both, the workflow contract's part 2 states the rule that rides
 // beside the prohibited actions, and docs/upgrade.md gains one appended
 // section (the AGENTS.md append rule). The doctor verb doc's own row and
-// section landed with the code (u2); this test pins them too, so a later
+// section landed with the code; this test pins them too, so a later
 // doc drift fails here.
 
 import (
@@ -30,10 +30,9 @@ func pf101Read(t *testing.T, rel string) string {
 
 func TestConciseRuleDocsStayInSync(t *testing.T) {
 	// the commands reference: the task prompt's structure names the rule
-	// between the list and # Task (review r1#2: the sentence was left on
-	// the list-then-Task shape). dev.29 deferred the harness-prompt doctor
-	// rows and their `--fix-harness-prompts` (cut-list Y3, polyforge#286),
-	// so the doctor row and the user guide no longer name the blocks.
+	// between the list and # Task. The harness-prompt doctor
+	// rows and their `--fix-harness-prompts` are deferred, so the doctor
+	// row and the user guide name neither block.
 	commands := pf101Read(t, filepath.Join("docs", "reference", "commands.md"))
 	for _, want := range []string{
 		"then the concise output-discipline rule (`harness.ConciseRule`, the same bytes every step dispatch carries), then `# Task` and the task's prompt",
@@ -54,10 +53,9 @@ func TestConciseRuleDocsStayInSync(t *testing.T) {
 		}
 	}
 
-	// the doctor verb doc: polyforge#286 dev.29 defers the prompt-hygiene
-	// rows and their fix flag (cut-list Y3: the host's session skills belong
-	// to the workstation), so the TS doctor's page names neither guidance row
-	// nor `--fix-harness-prompts`
+	// the doctor verb doc: the prompt-hygiene rows and their fix flag
+	// belong to the workstation's session skills, so the TS doctor's page
+	// names neither guidance row nor `--fix-harness-prompts`
 	doctor := pf101Read(t, filepath.Join("skills", "polyforge", "verbs", "doctor.md"))
 	for _, gone := range []string{
 		"`harness concise guidance`",

@@ -1,7 +1,7 @@
 // Package deploysql embeds the AIHub schema migrations — every
 // deploy/sql/<version>/ directory (probe.sql, upgrade.sql, rollback.sql
-// and the optional expected_deltas) — into the pf binary (polyforge#286,
-// the host's built-in AIHub, P0 G2).
+// and the optional expected_deltas) — into the pf binary (the host's
+// built-in AIHub).
 //
 // The directories have two executors and one source: .polyforge/deploy.sh
 // applies them to a deployed AIHub inside its switch window, and
@@ -11,7 +11,7 @@
 // the embedding sits here, beside the directories.
 //
 // A version directory at or above the built-in floor (v0.3.0) is never
-// deleted: a store records it, and a binary that no longer embeds it
+// deleted: a store records it, and a binary that does not embed it
 // reads that store as newer than itself (aihub-schema-newer) and refuses
 // to start on it. A new version line (v1.x) needs the executor taught
 // first: a directory name it cannot classify fails `pf aihub migrate` and

@@ -2,10 +2,10 @@ package test
 
 // carries: .polyforge/capsule-gc.conf, packages/host/src/verbs/doctor/capsulegc.ts, packages/host/src/verbs/doctor/rebuildables.ts
 
-// pf127_capsule_gc_contract_test.go (polyforge#127, AC5): the
+// pf127_capsule_gc_contract_test.go: the
 // rebuildable-artifacts cleanup is project-neutral. The cleanup's own
 // sources — the capsulegc module and the doctor row that drives it (the
-// TS pf's since polyforge#286 dev.29) —
+// TS pf's) —
 // name no project component and no concrete rebuildable path: the
 // declaration (.polyforge/capsule-gc.conf, one rebuild_dir= line per
 // repository-root-relative directory) is the only place a concrete

@@ -2,13 +2,13 @@
 
 package test
 
-// pf213_estimate_line_contract_test.go (polyforge#213, AC2): the analysis
-// prompt's estimate line and the parser the C1 retest tool (polyforge#209)
+// pf213_estimate_line_contract_test.go: the analysis
+// prompt's estimate line and the parser the C1 retest tool
 // will use are one format, pinned by one sample set. The regex below is
 // written from the format string by hand — a full-width colon after 估算,
 // full-width 、 between the fields, integer counts, the repository first,
 // then 新增, 修改 and 单元 in that order — and the sample file's verdicts
-// and expected N,M,K values are the ticket's hand-derived table, never an
+// and expected N,M,K values are a hand-derived table, never an
 // output of any implementation.
 
 import (

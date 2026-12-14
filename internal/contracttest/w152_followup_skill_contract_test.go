@@ -34,8 +34,9 @@ import (
 
 const w152Fragment = "skills/polyforge/verbs/followup.md"
 
-// w152PresentOnlyClause is the operative presentation clause that used to
-// be maintained twice (watch.md and wrap.md); the fragment owns it now.
+// w152PresentOnlyClause is the operative presentation clause, owned
+// by the fragment once (watch.md and wrap.md point at it, they do not
+// carry their own copy).
 const w152PresentOnlyClause = "leave deciding, claiming, filing, routing or dismissing any follow-up to the human"
 
 func w152Read(t *testing.T, rel string) string {
@@ -155,7 +156,7 @@ func TestFollowUpFragmentContract(t *testing.T) {
 		}
 	}
 
-	// watch/wrap point at the fragment and no longer carry the rules
+	// watch/wrap point at the fragment and carry none of the rules
 	total := strings.Count(frag, w152PresentOnlyClause)
 	for _, rel := range []string{"skills/polyforge/verbs/watch.md", "skills/polyforge/verbs/wrap.md"} {
 		s := w152Read(t, rel)

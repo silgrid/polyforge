@@ -1,7 +1,7 @@
 package api
 
-// lease.go: the wire contract of the generic lease base (polyforge#245,
-// 245-lease). The three signed machine routes —
+// lease.go: the wire contract of the generic lease base. The three signed
+// machine routes —
 // POST /api/v1/leases/{kind}/acquire|renew|release and
 // GET /api/v1/leases/requests/{rid} — carry these bodies and answer
 // LeaseGrant. `work_item` is the ticket whose current session the
@@ -17,7 +17,7 @@ type LeaseAcquire struct {
 	// declared URL or a declared name) and the target branch. The server
 	// normalizes them into the lease key, so two daemons spelling one
 	// repository differently share one lock. Kinds that carry their own
-	// opaque key (polyforge#246) set Key instead.
+	// opaque key set Key instead.
 	Repo      string `json:"repo,omitempty"`
 	Branch    string `json:"branch,omitempty"`
 	Key       string `json:"key,omitempty"`

@@ -2,12 +2,12 @@ package test
 
 // carries: skills/polyforge/verbs/file.md, skills/polyforge/verbs/queue.md, docs/reference/commands.md, docs/design/polyforge-vnext/reference.md, internal/contracttest/w174_attr_shape_docs_contract_test.go
 
-// w174_attr_shape_docs_contract_test.go (polyforge#174, AC4): the four
+// w174_attr_shape_docs_contract_test.go: the four
 // doc faces carry the ONE attrs shape this change settles — a dotted
 // `--attr` key nests as the path it names, the same dot path `pf queue
 // --attr` filters on, and a create never stores a flat dotted key. The
-// pins are scoped to the passages that state it (pf118 r1#2's lesson:
-// whole-file pins pass on base text), and the split section's
+// pins are scoped to the passages that state it (whole-file
+// pins pass on base text), and the split section's
 // pf118-pinned tokens must survive the edit (checked by the pf118
 // tests, run beside this one).
 

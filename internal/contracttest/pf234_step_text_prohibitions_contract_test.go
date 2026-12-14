@@ -18,13 +18,13 @@ type pf234Guard struct {
 	goal     string
 }
 
-// pf234Allow is the allowlist. #234 rephrased every prohibition in both
-// files into a positive sentence, so it is empty; a future hard guard
+// pf234Allow is the allowlist. Every prohibition in both
+// files is phrased as a positive sentence, so it is empty; a future hard guard
 // that genuinely cannot be stated positively is added here with its goal.
 var pf234Allow = []pf234Guard{}
 
-// pf234StepHeaderWords is the step header's pre-change `wc -w` count at
-// da82f499; the file stays strictly below it (AC2's decrease).
+// pf234StepHeaderWords is the step header's baseline `wc -w` count;
+// the file stays strictly below it (AC2's decrease).
 const pf234StepHeaderWords = 1752
 
 // pf234Sentences splits a whitespace-flattened paragraph at sentence ends;

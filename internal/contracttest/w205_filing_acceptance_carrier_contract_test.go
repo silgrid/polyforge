@@ -2,7 +2,7 @@ package test
 
 // w205_filing_acceptance_carrier_contract_test.go: a text contract.
 //
-// Work item #205 adds a fourth mandatory slot to the filing proposal,
+// The filing proposal's fourth mandatory slot:
 // `Acceptance carrier`: every acceptance criterion is written
 // "<criterion> — carried by <step id>", the step id taken from the chosen
 // lane's step table; a criterion no step carries either drops to the evidence
