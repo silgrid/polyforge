@@ -3,7 +3,7 @@
 // state and install disks and the host's umask). The shapes are that route's answers, kept in step by the tests on each
 // side (desktop/test/health-rows.test.ts and the spec).
 import { hostJson } from '@polyforge/ui/kit/browser';
-import { object } from '../../../../../packages/contract/src/index.ts';
+import { object } from '@polyforge/contract';
 
 export type DoctorStatus = 'pass' | 'fail' | 'warn' | 'skip';
 /** One part of a doctor row (pf doctor --json `items`): a tool it probed or resolved. */

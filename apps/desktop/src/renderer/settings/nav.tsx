@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
 import { ClaudeLogin } from './ClaudeLogin.tsx';
 import { AppearancePage, appearanceSummary, PreferencesPage, TerminalPage, terminalSummary } from './SettingsInterface.tsx';
-import { SettingsFeedback } from '@polyforge/ui/host';
+import { SettingsFeedback, SettingsHealth } from '@polyforge/ui/host';
 import { SettingsGitPage } from './SettingsGitIdentity.tsx';
-import { SettingsHealth } from './SettingsHealth.tsx';
+import type { ClientAppBridge } from '../../shared/client-app-bridge.ts';
+import { linuxSandboxCommand } from '../../shared/linux-sandbox.ts';
 import { harnessSummary, SettingsModels } from '@polyforge/ui/settings/models';
 import { cellsNotices, cellsRead, cellsSummary, SettingsPolyforge } from './SettingsPolyforge.tsx';
 import { SettingsRemoteAccess } from './SettingsRemote.tsx';
@@ -102,9 +103,17 @@ export const settingsNav: readonly SettingsNavGroup[] = [
     // owner 12-06, polyforge#314: no page 这台 Mac 保存的主机 any more).
     { id: 'workstation', label: '此主机', icon: 'computer', scope: 'host', read: props => props.polyforgeSettingsRead, summary: props => props.workstation?.name,
       render: ({ props, target, navigate }) => <SettingsWorkstations props={props} target={target} navigate={navigate} /> },
-    // 健康检查 (dev.31 HEALTH): the shown host's pf doctor and its components in one list, each with its fix.
+    // 健康检查 (dev.31 HEALTH): the shown host's pf doctor and its components in one list, each with its fix. The app's
+    // own computer (the Linux app's sandbox) and which pages a phone leaves out come from the desktop (the ui package
+    // reads neither the app bridge nor this navigation).
     { id: 'health', label: '健康检查', icon: 'check',
-      render: ({ props, navigate }) => <SettingsHealth connected={connected(props)} cells={props.cells} navigate={navigate} /> },
+      render: ({ props, navigate }) => <SettingsHealth connected={connected(props)} cells={props.cells} navigate={navigate}
+        desktopOnly={page => Boolean(navPage(page)?.desktopOnly)}
+        readLinuxSandbox={async () => {
+          const app = (window as Window & { polyforgeClient?: Partial<ClientAppBridge> }).polyforgeClient;
+          const state = await app?.linuxSandbox?.();
+          return state && { restricted: state.restricted, profile: state.profile, command: linuxSandboxCommand(state.template) };
+        }} /> },
     // Git 与 GitHub (owner 12-06, polyforge#314): sections 'identity' 提交身份, 'account' GitHub 账号, 'gh' gh 命令行.
     { id: 'github', label: 'Git 与 GitHub', icon: 'link', scope: 'host', render: ({ props }) => <SettingsGitPage connected={connected(props)} /> },
     // 对外访问: section 'devices' (手机; focus 'pair' its 添加手机).
