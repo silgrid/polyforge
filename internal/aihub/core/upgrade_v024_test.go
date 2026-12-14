@@ -1,9 +1,9 @@
 package core
 
-// carries: deploy/sql/v0.2.4/upgrade.sql, deploy/sql/v0.2.4/probe.sql, deploy/sql/v0.2.4/rollback.sql, internal/aihub/core/workitem.go, internal/aihub/core/upgrade_test.go, internal/aihub/core/upgrade_v024_test.go
+// carries: deploy/sql/<w174SQLVer>/upgrade.sql, deploy/sql/<w174SQLVer>/probe.sql, deploy/sql/<w174SQLVer>/rollback.sql, internal/aihub/core/workitem.go, internal/aihub/core/upgrade_test.go, internal/aihub/core/upgrade_v024_test.go
 
-// upgrade_v024_test.go — the deploy/sql/v0.2.4 window SQL (the split
-// attrs migration, polyforge#174). The fixture is a real CURRENT-shape
+// upgrade_v024_test.go — the split
+// attrs migration window SQL (deploy/sql, w174SQLVer). The fixture is a real CURRENT-shape
 // database with work items created through the live write path, then
 // aged to the pre-fix flat attrs shapes by raw UPDATE — the create
 // boundary now refuses a flat dotted key (u2), so the old rows are
@@ -28,7 +28,7 @@ import (
 	"testing"
 )
 
-// w174SQLVer is the release directory carrying polyforge#174's window
+// w174SQLVer is the release directory carrying the window
 // SQL. sqlVers does not know it yet (u5 registers it), so the fixture
 // reads the directory directly — the same discipline upgrade_v023_test
 // keeps its fixture below its own release.
@@ -239,9 +239,9 @@ func TestSplitAttrsMigration(t *testing.T) {
 	if w174TableExists(t, raw, w174BackupTable) {
 		t.Fatalf("the %s before-image table survives the rollback — it is this window's record only", w174BackupTable)
 	}
-	// The v0.2.4 probe sums both halves of the window: the four flat split
-	// rows AND the three lock tables the rollback dropped (polyforge#245;
-	// the pre-#247 assertion read 4 — only the split half).
+	// The window's probe sums both halves: the four flat split
+	// rows AND the three lock tables the rollback dropped — the split half
+	// alone is not the window's whole answer.
 	if v := w174ProbeValue(t, raw); v != 7 {
 		t.Fatalf("probe after the rollback = %d, want 7 (four flat rows + three missing lock tables)", v)
 	}

@@ -187,10 +187,9 @@ func browseFilter(projects []string, memType, writerKind string, tags []string) 
 // BrowseTotal answers how many entries a whole browse walk visits
 // the same narrowing as Browse (projects, type, tags)
 // with the visibility tiers applied, so an entry the caller cannot read
-// is never counted (the #103 rule: no leak through a count). It is one
+// is never counted (no leak through a count). It is one
 // statement over the narrowed candidates — O(matching rows), not
-// constant per page; owner ruling 2026-10-29 (memory volumes are in the
-// hundreds).
+// constant per page (memory volumes are in the hundreds).
 func (s *Store) BrowseTotal(projects []string, memType, writerKind string, tags []string, allowed func(*Entry) bool) (int, error) {
 	if memType == "*" {
 		memType = ""

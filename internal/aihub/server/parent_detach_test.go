@@ -2,7 +2,7 @@
 
 package server
 
-// parent_detach_test.go — polyforge#77 (AC5): detaching a child over the
+// parent_detach_test.go — detaching a child over the
 // PATCH door. parent_id may only be cleared; a running child is refused;
 // a detach records wi_detached and the parent stops waiting for it.
 

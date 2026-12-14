@@ -1,9 +1,10 @@
 package core
 
-// carries: deploy/sql/v0.3.3/upgrade.sql, deploy/sql/v0.3.3/probe.sql, deploy/sql/v0.3.3/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/alerts.go, internal/aihub/core/upgrade_v033_test.go
+// carries: deploy/sql/<sqlVer033>/upgrade.sql, deploy/sql/<sqlVer033>/probe.sql, deploy/sql/<sqlVer033>/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/alerts.go, internal/aihub/core/upgrade_v033_test.go
 
-// upgrade_v033_test.go — the deploy/sql/v0.3.3 window SQL (alert records
-// and settings) on a POPULATED database at the schema
+// upgrade_v033_test.go — the alert records
+// and settings window SQL (deploy/sql, sqlVer033) on a POPULATED database
+// at the schema
 // before it. Pinned: the probe's run-once answers; that the upgrade is
 // purely additive (every work item row survives); that its shape is the
 // Core DDL's; the rollback→upgrade round trip; and that a binary carrying
@@ -26,7 +27,7 @@ func v033Probe(t *testing.T, db *sql.DB) int {
 	return v
 }
 
-// v033Fixture answers a populated database at the schema before v0.3.3.
+// v033Fixture answers a populated database at the schema before the window.
 func v033Fixture(t *testing.T) (string, *sql.DB) {
 	t.Helper()
 	dataDir, raw := oldSchemaDB(t, true)

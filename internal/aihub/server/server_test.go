@@ -255,7 +255,7 @@ func TestClaimFlowOverHTTP(t *testing.T) {
 	// (only a caller-owned machine id is recorded).
 	seedSessionMachine(t, e, "m1", e.adminID)
 	// Create an EXECUTION ticket (bundle_name set): only execution tickets
-	// are claimable (#17).
+	// are claimable.
 	var wi struct {
 		ID string `json:"id"`
 	}
@@ -263,7 +263,7 @@ func TestClaimFlowOverHTTP(t *testing.T) {
 		map[string]any{"project": "alpha", "goal": "claim flow", "bundle_name": "demo-bundle"}, &wi); code != 201 || wi.ID == "" {
 		t.Fatalf("create: %d %s", code, raw)
 	}
-	// A REGISTRATION ticket answers CORE-409 NOT_CLAIMABLE (#17).
+	// A REGISTRATION ticket answers CORE-409 NOT_CLAIMABLE.
 	var reg struct {
 		ID string `json:"id"`
 	}
@@ -452,7 +452,7 @@ func TestMemoryOverHTTP(t *testing.T) {
 	if code, raw := e.do(t, "GET", "/api/v1/memories/search?q=brown+fox", e.key, nil, &search); code != 200 || search.Total != 1 {
 		t.Fatalf("search: %d %s", code, raw)
 	}
-	// Per-id read (polyforge#132, the faces `pf memory show` consumes):
+	// Per-id read (the faces `pf memory show` consume):
 	// the default face is metadata only (no body); ?format=content is the
 	// bare body as text/markdown (no front-matter; metadata lives on the
 	// JSON face).
@@ -535,7 +535,7 @@ func TestMemoryDBOnlyOverHTTP(t *testing.T) {
 	}
 }
 
-// TestMemoryWorkItemSlug (polyforge#155): the attributing work item of a
+// TestMemoryWorkItemSlug: the attributing work item of a
 // memory write accepts the "<project>#<seq>" slug the other faces accept
 // and stores the canonical id; an unknown id or slug answers a typed
 // CORE-404, never the insert's foreign-key failure as a 500.
@@ -656,7 +656,7 @@ func TestMemoryWorkItemSlug(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Management face over HTTP (#10): the six endpoints the CLI verbs call.
+// Management face over HTTP: the six endpoints the CLI verbs call.
 
 func TestAdminFaceEndpointsOverHTTP(t *testing.T) {
 	e := newSrvEnv(t)
@@ -764,7 +764,7 @@ func TestAdminFaceEndpointsOverHTTP(t *testing.T) {
 		t.Fatalf("unknown member user: %d", code)
 	}
 	// Explicit remove list. The project's only maintainer cannot leave it
-	// maintainer-less (polyforge#286: CORE-409 LAST_MAINTAINER, nothing
+	// maintainer-less (CORE-409 LAST_MAINTAINER, nothing
 	// written); with the admin made maintainer in the same request the
 	// removal goes through.
 	if code, raw := e.do(t, "PATCH", "/api/v1/projects/alpha", e.key,
@@ -816,7 +816,7 @@ func TestAdminFaceEndpointsOverHTTP(t *testing.T) {
 	}
 }
 
-// TestApiKeyScopeField pins #11: the CLI sends the scope as project_id and
+// TestApiKeyScopeField: the CLI sends the scope as project_id and
 // the key must actually be scoped (not minted GLOBAL).
 func TestApiKeyScopeField(t *testing.T) {
 	e := newSrvEnv(t)

@@ -1,6 +1,6 @@
 package server
 
-// fleet_test.go (polyforge#286 dev.31 FLEET-HUB): the summary rows' four
+// fleet_test.go (FLEET-HUB): the summary rows' four
 // ownership fields, the lists' ?mine=, the heartbeat's live summary and the
 // in-memory table it fills, and GET /api/v1/fleet/live's visibility.
 

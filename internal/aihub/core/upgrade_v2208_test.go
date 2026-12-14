@@ -1,17 +1,19 @@
 package core
 
-// upgrade_v2208_test.go — the deploy/sql/v2.20.8 window SQL (
+// upgrade_v2208_test.go — the heartbeat-permission window SQL
+// (deploy/sql, sqlVer2208:
 // the machine-heartbeat permission model). The fixture is a real
-// pre-heartbeat-shape database: the pre-#149 DDL with every earlier upgrade
-// applied explicitly (NOT applyLaterUpgrades — the appended v2.20.8 entry
+// pre-heartbeat-shape database: the preW149DDL with every earlier upgrade
+// applied explicitly (NOT applyLaterUpgrades — the appended window entry
 // turns that helper into the post-change shape this fixture must not be),
-// so it carries the v2.20.7 shape with `machines` still in its v2.20.6 form
+// so it carries the cursor-split shape with `machines` still in its
+// pre-heartbeat form
 // populated with the three machine-user classes the migration must tell
 // apart (an unreferenced heartbeat-minted one, a referenced one, an
 // administrator-created one) and machines rows that carry an operator.
 // Pinned: the probe's run-once answers, that only the unreferenced
 // heartbeat-minted user is deleted, that every machines row survives with
-// its operator, and that the rollback restores the v2.20.6 binary's
+// its operator, and that the rollback restores the pre-heartbeat binary's
 // user_id NOT NULL shape without resurrecting the deleted users.
 
 import (
@@ -32,8 +34,8 @@ const (
 
 // v2206SchemaDB answers a populated database in the shape the last release
 // before the heartbeat one ships (data dir + raw handle): every deploy/sql
-// dir before v2.20.8 applied, so the messaging cursors are already split
-// (v2.20.7) and `machines` still carries the v2.20.6 shape (`user_id`
+// dir before this window applied, so the messaging cursors are already split
+// (the cursor-split window) and `machines` still carries the pre-heartbeat shape (`user_id`
 // NOT NULL) that the migration changes. PRAGMA foreign_keys is ON, like the
 // repo's Open: the migration must be safe under the constraint the running
 // server enforces.
@@ -94,7 +96,7 @@ func v2206SchemaDB(t *testing.T) (string, *sql.DB) {
 	return dataDir, raw
 }
 
-// probe2208 executes v2.20.8's probe.sql final statement.
+// probe2208 executes this window's probe.sql final statement.
 func probe2208(t *testing.T, db *sql.DB) int {
 	t.Helper()
 	stmts := upgradeStatements(loadSQLFileOf(t, sqlVer2208, "probe.sql"))
@@ -160,7 +162,7 @@ func columnNotNull(t *testing.T, db *sql.DB, table, column string) (found, notNu
 	return false, false, sql.NullString{}
 }
 
-// TestUpgradeV2208ProbeRunOnce: apply on the v2.20.6 shape, skip once
+// TestUpgradeV2208ProbeRunOnce: apply on the pre-heartbeat shape, skip once
 // applied, the rollback restores the column so a retry upgrade is allowed,
 // and the retry works. The upgrade is deliberately not re-runnable (the
 // second DROP COLUMN fails): the probe carries the run-once guarantee.
@@ -236,7 +238,7 @@ func TestUpgradeV2208DeletesOnlyUnreferencedMintUsers(t *testing.T) {
 
 // TestUpgradeV2208RollbackRestoresV2206Shape: the rollback re-adds
 // user_id NOT NULL filled from operator_id (” when there is none), the
-// deleted users stay deleted, and the v2.20.6 binary's INSERT shape works.
+// deleted users stay deleted, and the pre-heartbeat binary's INSERT shape works.
 func TestUpgradeV2208RollbackRestoresV2206Shape(t *testing.T) {
 	_, raw := v2206SchemaDB(t)
 	applySQLText(t, raw, loadSQLFileOf(t, sqlVer2208, "upgrade.sql"))
@@ -278,7 +280,7 @@ func TestUpgradeV2208RollbackRestoresV2206Shape(t *testing.T) {
 	if seen != 4 {
 		t.Fatalf("machines rows after the rollback = %d, want 4", seen)
 	}
-	// The v2.20.6 registration shape (user_id NOT NULL named explicitly).
+	// The pre-heartbeat registration shape (user_id NOT NULL named explicitly).
 	now := Now()
 	if _, err := raw.Exec(`INSERT INTO machines(id,user_id,last_heartbeat_at,role,operator_id)
 		VALUES('m-v2208-oldshape',?1,?2,'runner',?1)`, v2208OperatorID, now); err != nil {
@@ -332,7 +334,7 @@ func machinesPragma(t *testing.T, db *sql.DB) []string {
 }
 
 // TestUpgradeV2208FreshAndMigratedSchemaAgree: a database the current Open
-// creates and one migrated from v2.20.6 end with the same machines schema —
+// creates and one migrated from the pre-heartbeat shape end with the same machines schema —
 // and neither carries user_id.
 func TestUpgradeV2208FreshAndMigratedSchemaAgree(t *testing.T) {
 	dataDir, raw := v2206SchemaDB(t)

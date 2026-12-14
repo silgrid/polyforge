@@ -1,11 +1,11 @@
 package core
 
-// upgrade_test.go — the polyforge#149 in-window-SQL upgrade pins.
-// The fixture is a REAL pre-#149 database: the literal old DDL (preW149DDL,
+// upgrade_test.go — the in-window-SQL upgrade pins.
+// The fixture is a REAL preW149DDL-shape database: the literal old DDL (preW149DDL,
 // copied verbatim from `git show 85cf926:internal/aihub/core/store.go`),
 // populated through raw SQL because the current code cannot write to it.
 // The upgrade/rollback/probe SQL is read DIRECTLY out of
-// deploy/sql/v2.4.0/ (the files deploy.sh executes inside the switch
+// deploy/sql/<sqlVer>/ (the files deploy.sh executes inside the switch
 // window — the single source of truth); docs/upgrade.md is pinned to quote
 // verbatim the upgrade files a database of the earlier public line needs.
 // After the SQL runs, the current server's write paths must succeed on the
@@ -26,8 +26,8 @@ import (
 	"github.com/silgrid/polyforge/internal/docfrag"
 )
 
-// preW149DDL is the Core schema exactly as shipped before polyforge#149
-// (85cf926). Do not edit: it is the shape real old databases have.
+// preW149DDL is the Core schema exactly as shipped before the
+// in-window-SQL model (commit 85cf926). Do not edit: it is the shape real old databases have.
 const preW149DDL = `
 CREATE TABLE IF NOT EXISTS core_meta (
   key   TEXT PRIMARY KEY,
@@ -286,25 +286,25 @@ func upgradeStatements(block string) []string {
 	return out
 }
 
-// sqlVer is the first in-window instance directory: the release tag that
-// ships polyforge#149's schema delta (the next release after v2.3.0).
-// sqlVer250 ships polyforge#157's (the repo inventory column);
+// sqlVer is the first in-window instance directory: the first release
+// tag that ships its schema delta as window SQL.
+// sqlVer250 ships the repo inventory column;
 // sqlVer2140 drops the memories freshness columns and claim_idempotency;
 // sqlVer2170 adds the project-delete audit table;
 // sqlVer2206 adds the machine identity columns and messaging tables;
 // sqlVer2207 splits the messaging read cursor into delivery and read cursors.
 // sqlVer2208 drops machines.user_id and deletes the unreferenced
 // heartbeat-minted machine users.
-// sqlVer021 adds the project deactivation status column (polyforge#30;
-// the first public-tagged window: a v0.2.0 database picks it up in the
-// v0.2.0 -> v0.2.1 deploy).
+// sqlVer021 adds the project deactivation status column
+// (the first public-tagged window: a first-public-release database
+// picks it up in that deploy).
 // sqlVer023 adds the memory writer columns and backfills the step
-// dispatch rows (polyforge#107; its rollback is a no-op — the columns
+// dispatch rows (its rollback is a no-op — the columns
 // are durable provenance and never dropped).
 // sqlVer024 moves the flat split attrs keys and adds the lease tables.
-// sqlVer030 rebuilds conversations for the group kind (polyforge#288).
+// sqlVer030 rebuilds conversations for the group kind.
 // sqlVer031 adds the workflow registry's tables and work_items.lane_pin
-// (polyforge#286 dev.31).
+// (the host's built-in hub's registry).
 // sqlVer032 rebuilds work_items and wi_dependencies for the work-item
 // main states, the source column and the fixes / follows_up kinds.
 // sqlVer033 adds the alert records and settings.
@@ -341,11 +341,12 @@ const (
 	sqlVer0316 = "v0.3.16"
 )
 
-// sqlVers lists every deploy/sql version in ascending order: a pre-#149
+// sqlVers lists every deploy/sql version in ascending order: a
+// preW149DDL-shape
 // database needs all of them before the current code runs on it.
 var sqlVers = []string{sqlVer, sqlVer250, sqlVer2140, sqlVer2170, sqlVer2206, sqlVer2207, sqlVer2208, sqlVer021, sqlVer023, sqlVer024, sqlVer030, sqlVer031, sqlVer032, sqlVer033, sqlVer034, sqlVer035, sqlVer036, sqlVer0311, sqlVer0313, sqlVer0314, sqlVer0315, sqlVer0316}
 
-// loadSQLFile reads one file of deploy/sql/v2.4.0/.
+// loadSQLFile reads one file of deploy/sql/<sqlVer>/.
 func loadSQLFile(t *testing.T, name string) string { return loadSQLFileOf(t, sqlVer, name) }
 
 // loadSQLFileOf reads one file of deploy/sql/<ver>/ — the SQL deploy.sh
@@ -363,7 +364,7 @@ func loadSQLFileOf(t *testing.T, ver, name string) string {
 	return string(raw)
 }
 
-// applyLaterUpgrades applies every deploy/sql version after v2.4.0 in
+// applyLaterUpgrades applies every deploy/sql version after sqlVer in
 // ascending order: the shape the current code needs.
 func applyLaterUpgrades(t *testing.T, db *sql.DB) {
 	t.Helper()
@@ -476,7 +477,7 @@ func rawColumnExists(t *testing.T, db *sql.DB, table, column string) bool {
 	return false
 }
 
-// oldSchemaDB builds a data dir holding a pre-#149 database (the literal
+// oldSchemaDB builds a data dir holding a preW149DDL-shape database (the literal
 // old DDL) and answers it with an open raw handle. populate fills every
 // affected table/column through raw SQL, including the four waiting_on
 // value classes (two dead, two live).
@@ -571,7 +572,8 @@ func applySQLText(t *testing.T, db *sql.DB, sqlText string) {
 // isMandatoryBlock answers whether one doc sql block is a window
 // upgrade: a DROP (the subtraction releases), a CREATE TABLE (the
 // admin_audit release — its upgrade carries no DROP) or an ALTER TABLE
-// (the additive releases; v0.2.1's project-status column is ALTER-only).
+// (the additive releases; the project-status column's window is
+// ALTER-only).
 func isMandatoryBlock(upper string) bool {
 	return strings.Contains(upper, "DROP") || strings.Contains(upper, "CREATE TABLE") ||
 		strings.Contains(upper, "ALTER TABLE")
@@ -580,7 +582,7 @@ func isMandatoryBlock(upper string) bool {
 // publicBaseSQL is the newest deploy/sql version a database written by the
 // earlier public v0.1.x line already carries (that line shipped the same
 // statements under another directory name), and publicMissingSQL the older
-// ones it lacks: docs/upgrade.md starts at the first public release, v0.2.0,
+// ones it lacks: docs/upgrade.md starts at the first public release,
 // and quotes only what a v0.1.x database needs on that move.
 const publicBaseSQL = sqlVer2208
 
@@ -799,8 +801,8 @@ func TestProbeRunOnceSemantics(t *testing.T) {
 	assertDeadGone(t, raw)
 }
 
-// TestUpgradeRollbackRoundTrip — the ticket's acceptance test 1: a real
-// pre-#149 database with data -> upgrade SQL -> the CURRENT (new-version)
+// TestUpgradeRollbackRoundTrip: a real
+// preW149DDL-shape database with data -> upgrade SQL -> the CURRENT (new-version)
 // code reads and writes, project creation included -> rollback SQL -> the
 // OLD-version code's write shape works again (INSERTs naming every dead
 // column, the rebuilt tables), with defaults on the rows the new version
@@ -865,7 +867,7 @@ func TestUpgradeRollbackRoundTrip(t *testing.T) {
 		t.Fatal("no new-version project row carries the re-added identifier_hash default ''")
 	}
 
-	// ---- old-version code writes (the pre-#149 INSERT shapes) --------
+	// ---- old-version code writes (the preW149DDL INSERT shapes) --------
 	now := "2026-10-14T00:00:00Z"
 	oldStmts := []string{
 		// old code always wrote identifier_hash (NOT NULL, no default)

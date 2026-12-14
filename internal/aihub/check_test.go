@@ -1,6 +1,6 @@
 package aihub
 
-// check_test.go — polyforge#286 dev.31: `pf aihub check`, the quick_check
+// check_test.go: `pf aihub check`, the quick_check
 // a host runs before it migrates or serves a built-in AIHub store
 // whose server did not stop cleanly. A sound store answers 0; a damaged one
 // 4 with aihub-integrity-failed on stderr; a held lock, a missing store and a

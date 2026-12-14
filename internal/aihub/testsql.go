@@ -2,7 +2,7 @@
 
 package aihub
 
-// testsql.go — the aihub_testsql build tag (polyforge#286, the built-in
+// testsql.go — the aihub_testsql build tag (the built-in
 // AIHub's data-safety acceptance). Built with the tag, cmd/aihub embeds
 // one deploy/sql version more than the same tree's default build: its
 // main package (cmd/aihub/testsql.go, the same tag) calls
@@ -32,8 +32,8 @@ import (
 
 // testSQLVersion is the test-only version: v0.<minor>.<patch>, so the
 // executor owns it (builtinVersionKey), and far above any real version, so
-// it is applied last. Not v0.99.0: tests write that one as a version no
-// build embeds.
+// it is applied last. Not v0.99.0 (provenance-ok: cross-file fixture
+// version): tests write that one as a version no build embeds.
 const testSQLVersion = "v0.999.0"
 
 // testSQLProbe answers 0 once the store carries the marker table.

@@ -1,9 +1,10 @@
 package core
 
-// carries: deploy/sql/v0.3.6/upgrade.sql, deploy/sql/v0.3.6/probe.sql, deploy/sql/v0.3.6/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/followups.go, internal/aihub/core/upgrade_v036_test.go
+// carries: deploy/sql/<sqlVer036>/upgrade.sql, deploy/sql/<sqlVer036>/probe.sql, deploy/sql/<sqlVer036>/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/followups.go, internal/aihub/core/upgrade_v036_test.go
 
-// upgrade_v036_test.go — the deploy/sql/v0.3.6 window SQL (the follow-up
-// ledger and the run summaries) on a POPULATED database at the schema before it. Pinned: the
+// upgrade_v036_test.go — the follow-up
+// ledger and the run summaries window SQL (deploy/sql, sqlVer036) on a
+// POPULATED database at the schema before it. Pinned: the
 // probe's run-once answers; that the upgrade is purely additive; that its
 // shape is the Core DDL's; that the rollback removes ledger rows written
 // after the upgrade and leaves a store whose foreign keys check clean;

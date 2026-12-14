@@ -1,7 +1,7 @@
 package core
 
-// repoidentity.go: repository identity normalization for the lease base
-// (polyforge#245 Q2/Q4). The lease key is the normalized repository
+// repoidentity.go: repository identity normalization for the lease base.
+// The lease key is the normalized repository
 // identity — forge host plus the stable repository path — so ssh, https,
 // a trailing `.git`, a port or a differently cased spelling of the same
 // repository all name one lock. The `repo_aliases` table carries the

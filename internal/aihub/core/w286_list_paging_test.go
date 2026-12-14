@@ -1,6 +1,6 @@
 package core
 
-// w286_list_paging_test.go (polyforge#286): the work-item list pages
+// w286_list_paging_test.go: the work-item list pages
 // behind an opaque cursor — a keyset walk on (created_at, id), both fixed
 // at create. The edges (an empty list, a page exactly full, the last page),
 // a walk while rows are created, cancelled and edited (every row that

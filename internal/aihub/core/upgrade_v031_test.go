@@ -1,15 +1,17 @@
 package core
 
-// carries: deploy/sql/v0.3.1/upgrade.sql, deploy/sql/v0.3.1/probe.sql, deploy/sql/v0.3.1/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/workflows.go, internal/aihub/core/workitem.go, internal/aihub/core/upgrade_v031_test.go
+// carries: deploy/sql/<sqlVer031>/upgrade.sql, deploy/sql/<sqlVer031>/probe.sql, deploy/sql/<sqlVer031>/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/workflows.go, internal/aihub/core/workitem.go, internal/aihub/core/upgrade_v031_test.go
 
-// upgrade_v031_test.go — the deploy/sql/v0.3.1 window SQL (the AIHub
-// workflow registry, polyforge#286 dev.31) on a POPULATED v0.3.0-shaped
-// database: every earlier deploy/sql version applied to the pre-#149
+// upgrade_v031_test.go — the AIHub
+// workflow registry window SQL (deploy/sql, sqlVer031) on a POPULATED
+// pre-window-shaped
+// database: every earlier deploy/sql version applied to the preW149DDL
 // fixture. Pinned: the probe's run-once answers; that the upgrade is
 // purely additive (every work item row survives, lane_pin NULL); and the
-// rollback→upgrade round trip. A current binary no longer runs on a
-// store without this version: v0.3.2 rebuilds work_items over lane_pin,
-// and the start gate refuses a store v0.3.2 has not reached.
+// rollback→upgrade round trip. A current binary does not run on a
+// store without this version: the next window rebuilds work_items over
+// lane_pin,
+// and the start gate refuses a store that window has not reached.
 
 import (
 	"database/sql"
@@ -28,7 +30,7 @@ func v031Probe(t *testing.T, db *sql.DB) int {
 	return v
 }
 
-// v031Fixture answers a populated v0.3.0-shaped database (data dir plus a
+// v031Fixture answers a populated pre-window-shaped database (data dir plus a
 // raw handle, foreign_keys OFF — the deploy runner's connection).
 func v031Fixture(t *testing.T) (string, *sql.DB) {
 	t.Helper()

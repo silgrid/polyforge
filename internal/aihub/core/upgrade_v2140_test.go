@@ -1,12 +1,16 @@
 package core
 
-// upgrade_v2140_test.go — the deploy/sql/v2.14.0 window SQL: the
+// upgrade_v2140_test.go — the freshness-drops window SQL (deploy/sql,
+// sqlVer2140): the
 // memories freshness columns (fs_mtime_ns / fs_size) and the
-// claim_idempotency table are dropped. The fixture is a real v2.13.x
-// database: the pre-#149 DDL with every earlier upgrade applied plus the
-// memories.content column v2.13.0 adds, carrying a memory row and a
+// claim_idempotency table are dropped. The fixture is a real
+// pre-window
+// database: the preW149DDL with every earlier upgrade applied plus the
+// memories.content column the pre-window release adds, carrying a memory
+// row and a
 // cached claim. Pinned: the probe's run-once answers, the current code
-// on the upgraded file, the rollback restoring the shape v2.13.0 writes
+// on the upgraded file, the rollback restoring the shape the pre-window
+// release writes
 // to, and a fresh database already being in the applied shape.
 
 import (
@@ -18,7 +22,7 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// v213SchemaDB answers a populated v2.13.x database (data dir + raw handle).
+// v213SchemaDB answers a populated pre-window database (data dir + raw handle).
 func v213SchemaDB(t *testing.T) (string, *sql.DB) {
 	t.Helper()
 	dataDir, raw := oldSchemaDB(t, true)
@@ -41,7 +45,7 @@ func v213SchemaDB(t *testing.T) (string, *sql.DB) {
 	return dataDir, raw
 }
 
-// probe2140 executes v2.14.0's probe.sql final statement.
+// probe2140 executes this window's probe.sql final statement.
 func probe2140(t *testing.T, db *sql.DB) int {
 	t.Helper()
 	stmts := upgradeStatements(loadSQLFileOf(t, sqlVer2140, "probe.sql"))
@@ -110,11 +114,11 @@ func TestUpgradeV2140ProbeRunOnce(t *testing.T) {
 	assertV2140Applied(t, raw)
 }
 
-// TestUpgradeV2140RoundTrip: v2.13.x data -> upgrade -> the memory row
+// TestUpgradeV2140RoundTrip: pre-window data -> upgrade -> the memory row
 // keeps its document and the current code claims (the current code needs
 // the whole chain, so the fixture applies every later deploy/sql version
-// before that leg) -> the chain rolled back, v2.14.0's own rollback
-// last -> the v2.13.x claim cache write and memory columns work again.
+// before that leg) -> the chain rolled back, this window's own rollback
+// last -> the pre-window claim cache write and memory columns work again.
 func TestUpgradeV2140RoundTrip(t *testing.T) {
 	dataDir, raw := v213SchemaDB(t)
 	applySQLText(t, raw, loadSQLFileOf(t, sqlVer2140, "upgrade.sql"))
@@ -129,8 +133,9 @@ func TestUpgradeV2140RoundTrip(t *testing.T) {
 		t.Fatalf("memory row after the upgrade: %q (%v), want its document", content, err)
 	}
 	id := mustCreateExecWI(t, env, "v2.14.0 smoke ticket", nil, "")
-	// No machine_id: this fixture stops at the v2.14.0 schema, whose
-	// machines table predates operator_id (deploy/sql/v2.20.6); the
+	// No machine_id: this fixture stops at the window's own schema, whose
+	// machines table predates operator_id (the heartbeat window adds it);
+	// the
 	// claim's machine-ownership read is not what this
 	// round-trip smokes.
 	if _, err := NewSessionManager(env.DB).Claim(id, api.SessionClaimRequest{

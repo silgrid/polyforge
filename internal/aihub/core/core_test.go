@@ -64,7 +64,7 @@ func newEnvAt(t *testing.T, dataDir string) *testEnv {
 }
 
 // mustCreateWI creates a queued REGISTRATION ticket in project alpha
-// (no workflow bundle: never claimable, #17).
+// (no workflow bundle: never claimable).
 func mustCreateWI(t *testing.T, env *testEnv, goal string, attrs map[string]any, priority string) string {
 	t.Helper()
 	if priority == "" {
@@ -216,7 +216,7 @@ func TestWorkItemCRUD(t *testing.T) {
 		t.Fatalf("attrs without a top-level parked_seal refused: %v", err)
 	}
 	// Execution ticket: bundle_name pins the workflow reference (the name
-	// is the reference — the digest chain is deleted, polyforge#149). The
+	// is the reference — no digest chain behind it). The
 	// reference freezes at FIRST CLAIM (the R2 window, w140): this ticket
 	// is queued and never claimed, so the PATCH renames the reference.
 	exec, err := env.WIs.Create(CreateRequest{
@@ -321,7 +321,7 @@ func TestTerminalTransitions(t *testing.T) {
 	}
 }
 
-// TestRegistrationTicketNeverQueued pins #17's queue half: a
+// TestRegistrationTicketNeverQueued pins the queue half: a
 // registration ticket (bundle_name IS NULL) never appears in the
 // queue's executable segments. (The claim-gate half — NOT_CLAIMABLE —
 // is pinned in session_test.go's TestSessionClaimGates.)

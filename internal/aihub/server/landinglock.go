@@ -1,7 +1,7 @@
 package server
 
-// landinglock.go: the signed machine face of the generic lease base
-// (polyforge#245, 245-lease). Four routes, all signed machine requests
+// landinglock.go: the signed machine face of the generic lease base.
+// Four routes, all signed machine requests
 // (the Bearer user must speak for the machine's operator):
 //
 //	POST /api/v1/leases/{kind}/acquire   acquire or poll (the waiter's own transaction grants)
@@ -339,7 +339,7 @@ func leaseBodyScope(_ *http.Request, body []byte) string {
 }
 
 // decorateLeaseProjections fills each work item's read-only landing-lock
-// projection (polyforge#245 epic 3/3, Q11) from one batch read. It runs on
+// projection from one batch read. It runs on
 // the read paths only, never on a write, and a row it cannot project keeps
 // no field (unknown) instead of failing the read.
 func (s *Server) decorateLeaseProjections(items []core.WIView) {

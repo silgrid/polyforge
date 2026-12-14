@@ -1,6 +1,6 @@
 package server
 
-// gzip.go: the business face's response compression (polyforge#286).
+// gzip.go: the business face's response compression.
 // polyforge's 292-item work-item list is 5.3 MB of JSON, nearly all of it
 // ticket bodies; the server answers in about 0.35 s and a slow link spent
 // the rest moving the bytes. An /api/v1/ answer is gzip-compressed when the

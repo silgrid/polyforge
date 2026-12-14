@@ -3,7 +3,8 @@ package memory
 // revision_order_test.go: a module map's current revision (latest
 // updated_at for its title key) ranks before its older revisions in
 // both keyword modes and the short-token scan, from row metadata only;
-// distinct keys, legacy titles and other types keep today's order;
+// distinct keys, unparseable titles and other types keep their
+// existing order;
 // browse's default sort already lists the current revision first; an
 // older revision stays readable and findable; doc.module-map keeps the
 // doc stability family.
@@ -139,7 +140,7 @@ func TestRevisionOrderCutsArePrefixes(t *testing.T) {
 	wantOrder(t, "ftsPage pages of 1", paged, entryIDs(full)...)
 }
 
-// Distinct keys keep relevance order; a legacy (unparseable) title and
+// Distinct keys keep relevance order; an unparseable title and
 // a module-shaped title on another type get no key and are not demoted.
 func TestRevisionOrderOnlyKeyedRowsMove(t *testing.T) {
 	e := newEnv(t)

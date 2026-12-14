@@ -1,6 +1,6 @@
 package core
 
-// w30_ready_queue_test.go — AC8 (polyforge#30): the ready queue's
+// w30_ready_queue_test.go — AC8: the ready queue's
 // executable segment is the daemon auto-claim's source, and a
 // deactivated project contributes NOTHING to it — the server-side
 // refusal comes first (the claim door answers PROJECT_DEACTIVATED in any
@@ -25,7 +25,7 @@ func TestReadyQueueExcludesDeactivated(t *testing.T) {
 	if _, err := env.Admin.DeactivateProject("w30"); err != nil {
 		t.Fatalf("deactivate w30: %v", err)
 	}
-	// The queued target the API can no longer create (AC3's 409 keeps it
+	// The queued target the API refuses to create (AC3's 409 keeps it
 	// out); seeded directly so the executable segment has a candidate.
 	projID := projectIDOfTest(t, env, "w30")
 	queued := "wi_w30_rqueue"

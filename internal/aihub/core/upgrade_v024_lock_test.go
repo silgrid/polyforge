@@ -1,13 +1,14 @@
 package core
 
-// carries: deploy/sql/v0.2.4/upgrade.sql, deploy/sql/v0.2.4/probe.sql, deploy/sql/v0.2.4/rollback.sql, internal/aihub/core/upgrade_v024_lock_test.go, docs/upgrade.md
+// carries: deploy/sql/<w174SQLVer>/upgrade.sql, deploy/sql/<w174SQLVer>/probe.sql, deploy/sql/<w174SQLVer>/rollback.sql, internal/aihub/core/upgrade_v024_lock_test.go, docs/upgrade.md
 
-// upgrade_v024_lock_test.go: the v0.2.4 window's second half — the
-// generic lease base's lock schema (polyforge#245 AC4). The window SQL
-// must cover five shapes: a new database (already applied), a v0.2.3
+// upgrade_v024_lock_test.go: the window's second half — the
+// generic lease base's lock schema. The window SQL
+// must cover five shapes: a new database (already applied), a pre-window
 // database (flat split keys, no lock tables), a database that already
-// ran the OLD v0.2.4 (split migrated, no lock tables — the probe must
-// answer apply, the case the old probe missed), a repeated run
+// ran the window's first half
+// (split migrated, no lock tables — the probe must
+// answer apply, the case the first half's probe missed), a repeated run
 // (idempotent), and the rollback (lock tables gone, split restored, a
 // retry applies again). The probe is the run-once guard, so every shape
 // is judged by its FINAL statement's scalar.
@@ -92,8 +93,9 @@ func TestLeaseMigrationV024(t *testing.T) {
 		if err := w174ApplyTx(t, raw, loadSQLFileOf(t, w174SQLVer, "upgrade.sql")); err != nil {
 			t.Fatalf("old v0.2.4 upgrade: %v", err)
 		}
-		// The old v0.2.4 ran the split migration and never created the lock
-		// schema: the state the old probe answered 0 on.
+		// The window's first half ran the split migration and never created
+		// the lock
+		// schema: the state that half's probe answered 0 on.
 		w247DropLeaseTables(t, raw)
 		pre := w174Attrs(t, raw, id)
 		if v := w174ProbeValue(t, raw); v != 3 {

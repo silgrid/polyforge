@@ -1,6 +1,6 @@
 package server
 
-// w286_project_selfservice_test.go — polyforge#286, project management
+// w286_project_selfservice_test.go — project management
 // phase one, the HTTP face, over six identities: a global admin, a
 // project maintainer, a writer, a viewer, a non-member and a machine
 // user's key (a writer member).

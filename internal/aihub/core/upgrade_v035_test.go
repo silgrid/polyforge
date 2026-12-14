@@ -1,9 +1,10 @@
 package core
 
-// carries: deploy/sql/v0.3.5/upgrade.sql, deploy/sql/v0.3.5/probe.sql, deploy/sql/v0.3.5/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/workflows.go, internal/aihub/core/upgrade_v035_test.go
+// carries: deploy/sql/<sqlVer035>/upgrade.sql, deploy/sql/<sqlVer035>/probe.sql, deploy/sql/<sqlVer035>/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/workflows.go, internal/aihub/core/upgrade_v035_test.go
 
-// upgrade_v035_test.go — the deploy/sql/v0.3.5 window SQL (schedules'
-// kind rows, the idempotent create's keys) on a POPULATED database at the
+// upgrade_v035_test.go — the schedules'
+// kind rows and the idempotent create's keys window SQL (deploy/sql,
+// sqlVer035) on a POPULATED database at the
 // schema before it. Pinned: the probe's run-once answers; that the upgrade
 // is purely additive; that its shape is the Core DDL's; that the rollback
 // takes every schedule out of the registry and leaves every lane; the

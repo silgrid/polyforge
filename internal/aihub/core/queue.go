@@ -29,7 +29,7 @@ type ReadyQueue struct {
 }
 
 // ReadyQueueViewItems is the ?view= value of the ready queue's items-only
-// answer (polyforge#295): the one a host's auto-pull asks for every few
+// answer: the one a host's auto-pull asks for every few
 // seconds, which reads nothing but the executable segment.
 const ReadyQueueViewItems = "items"
 
@@ -147,8 +147,8 @@ func queueLess(a, b *WIView) bool {
 // ReadyQueue builds the queue for a project (name or id). A WI is
 // executable when: status queued, waiting_on empty, no unfinished
 // blocker in waitEdgesSQL — a `blocks` dependency edge, or a child of a
-// bundle-bound parent (polyforge#77); only a wrapped blocker releases,
-// #161 — and every repo its inventory names is still
+// bundle-bound parent; only a wrapped blocker releases,
+// and every repo its inventory names is still
 // one of the project's repos (reference.md §2.1; else its claim would be refused
 // INVENTORY_REPO_GONE on every drain wave).
 func (m *WIManager) ReadyQueue(project string) (*ReadyQueue, error) {
@@ -157,7 +157,7 @@ func (m *WIManager) ReadyQueue(project string) (*ReadyQueue, error) {
 
 // ReadyQueueItems is ReadyQueue with only its executable segment filled:
 // the running and paused rows (and their ticket bodies) are never read
-// (the items view, polyforge#295).
+// (the items view).
 func (m *WIManager) ReadyQueueItems(project string) (*ReadyQueue, error) {
 	return m.readyQueue(project, true, nil)
 }
@@ -184,7 +184,7 @@ func (m *WIManager) readyQueue(project string, itemsOnly bool, forMachine *strin
 		Running: []WIView{},
 		Paused:  []WIView{},
 	}
-	// polyforge#30 (AC8): a deactivated project contributes NOTHING to
+	// A deactivated project contributes NOTHING to
 	// the auto-claim's source — the executable segment never proposes its
 	// work items, so the daemon's drain wave cannot pull one (the claim
 	// door answers the typed PROJECT_DEACTIVATED refusal in any case;
@@ -205,7 +205,7 @@ func (m *WIManager) readyQueue(project string, itemsOnly bool, forMachine *strin
 		inProject[pr.Name] = true
 	}
 	// One read of every candidate: the WorkItem, its public session block
-	// (m4), the unfinished blockers flag (#161, #77: unfinishedBlockers'
+	// (m4), the unfinished blockers flag (unfinishedBlockers'
 	// relation and predicate) and the frozen inventory (reference.md §2.1).
 	statuses := `('ready','running','paused','wrapping')`
 	if itemsOnly {
@@ -246,7 +246,7 @@ func (m *WIManager) readyQueue(project string, itemsOnly bool, forMachine *strin
 			q.Paused = append(q.Paused, c.view)
 		case api.StatusReady:
 			if c.view.BundleName == nil || *c.view.BundleName == "" {
-				continue // registration tickets never execute (#17)
+				continue // registration tickets never execute
 			}
 			if waiting || c.blocked {
 				continue // blocked-visible: not executable

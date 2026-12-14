@@ -1,7 +1,7 @@
 package server
 
-// messaging_group_test.go: the group conversation HTTP face
-// (polyforge#288). POST /api/v1/conversations creates a group, GET
+// messaging_group_test.go: the group conversation HTTP face.
+// POST /api/v1/conversations creates a group, GET
 // /api/v1/conversations/{id} reads one row, POST .../members adds (the
 // creator only), POST .../leave leaves, DELETE /api/v1/conversations/{id}
 // deletes a group (its creator only), and POST /api/v1/messages takes a
