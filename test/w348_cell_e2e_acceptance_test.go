@@ -1671,10 +1671,10 @@ func TestFollowUpUsesPFProfileNotTheCwd(t *testing.T) {
 	w348WaitTerminal(t, h, alpha, wi, 60*time.Second)
 }
 
-// TestKeyRotationDrainsAndSwitchesAfterIdle — AC5: a same-identity key
-// rotation is accepted pending, refuses new submits, and applies by itself
-// once the Cell is idle.
-func TestKeyRotationDrainsAndSwitchesAfterIdle(t *testing.T) {
+// TestKeyRotationAppliesAtOnceWhileAJobRuns — AC5 (owner ruling D18): a same-identity
+// key rotation applies at once: no draining state and no pending_change, new submits are
+// still accepted, and the running work is never killed.
+func TestKeyRotationAppliesAtOnceWhileAJobRuns(t *testing.T) {
 	def := newV1Install(t)
 	alpha := newV1Install(t)
 	plans := t.TempDir()
@@ -1683,7 +1683,7 @@ func TestKeyRotationDrainsAndSwitchesAfterIdle(t *testing.T) {
 		{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 12000},
 		{"do": "envelope", "id": "review", "outcome": "completed"},
 	}
-	wi := w348SessionWI(t, alpha, "w348 rotation drain", hold)
+	wi := w348SessionWI(t, alpha, "w348 rotation applies at once", hold)
 	wsAlpha := t.TempDir()
 	h := w348NewHost(t)
 	h.writeHost(def.url, def.adminKey, 3, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
@@ -1700,107 +1700,35 @@ func TestKeyRotationDrainsAndSwitchesAfterIdle(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("the same-identity rotation was not accepted: HTTP %d (%q)", code, out)
 	}
-	rows := w348WaitProfiles(t, h, "alpha draining", func(rows map[string]map[string]any) bool {
+	// D18: a verified same-identity key applies at once — never a drain window, never a pending_change.
+	w348WaitProfiles(t, h, "alpha not draining after the rotation", func(rows map[string]map[string]any) bool {
 		row := rows["alpha"]
 		if row == nil {
 			return false
 		}
 		draining, _ := row["draining"].(bool)
 		pending, _ := row["pending_change"].(string)
-		return draining || pending != ""
+		return !draining && pending == ""
 	}, 10*time.Second)
-	if pending, _ := rows["alpha"]["pending_change"].(string); pending == "" {
-		t.Logf("alpha reports draining without a pending_change name: %v", rows["alpha"])
-	}
 
+	// No drain refuses new work: a second submit is accepted while the first job still runs.
 	wi2 := w348SessionWI(t, alpha, "w348 rotation new submit", envelopeMicro())
-	out, code = h.pf("", "--profile", "alpha", "submit", wi2)
-	if code == 0 || !strings.Contains(out, "DAEMON-409") {
-		t.Fatalf("a new submit was accepted while the rotation drained: exit %d (%q)", code, out)
+	if out, code = h.pf("", "--profile", "alpha", "submit", wi2); code != 0 {
+		t.Fatalf("a new submit was refused although the rotation applied at once: exit %d (%q)", code, out)
 	}
-	// The running work is never killed: it reaches its terminal state.
+	// The running work is never killed: it reaches its terminal state on the rotated key.
 	w348WaitTerminal(t, h, alpha, wi, 60*time.Second)
-	w348WaitProfiles(t, h, "alpha idle after drain", func(rows map[string]map[string]any) bool {
-		row := rows["alpha"]
-		if row == nil {
-			return false
-		}
-		draining, _ := row["draining"].(bool)
-		return !draining
-	}, 30*time.Second)
 	if out, code := h.pf("", "--profile", "alpha", "--json", "queue", "--readable"); code != 0 {
 		t.Fatalf("alpha stopped serving after the rotation: exit %d (%q)", code, out)
 	}
 }
 
-// TestKill9DuringDrainRestoresEffectiveAndPending — AC5 (owner ruling
-// r2): kill -9 during a pending drain restores the held job and the effective
-// connection first; the pending change is not applied early.
-func TestKill9DuringDrainRestoresEffectiveAndPending(t *testing.T) {
-	def := newV1Install(t)
-	alpha := newV1Install(t)
-	plans := t.TempDir()
-	def.planDir, alpha.planDir = plans, plans
-	// the crash ends the holding process: fix's second dispatch holds again
-	before, after := t.TempDir(), t.TempDir()
-	wi := w348SessionWI(t, alpha, "w348 kill9 drain", w348HoldPlan(before, after))
-	wsAlpha := t.TempDir()
-	h := w348NewHost(t)
-	h.writeHost(def.url, def.adminKey, 3, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	h.writeCell("alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
-	w348LaunchWithPlans(t, h, plans, alpha.workflowsPath(), 30*time.Second)
-	if out, code := h.pf("", "--profile", "alpha", "submit", wi); code != 0 {
-		t.Fatalf("submit alpha job: exit %d (%q)", code, out)
-	}
-	w348WaitJobStatus(t, h, "alpha", wi, "running", 30*time.Second)
-	waitHeld(t, before, 30*time.Second)
-
-	rotated := w348RotatedKey(t, alpha, "w348-kill9-rotation")
-	h.patch(map[string]string{"hub": "alpha"}, map[string]any{"api_key": rotated})
-	if code, out := engineReload(h.sock, "alpha"); code != http.StatusOK {
-		t.Fatalf("rotation refused before the crash: HTTP %d (%q)", code, out)
-	}
-	w348WaitProfiles(t, h, "alpha draining", func(rows map[string]map[string]any) bool {
-		row := rows["alpha"]
-		draining, _ := row["draining"].(bool)
-		pending, _ := row["pending_change"].(string)
-		return row != nil && (draining || pending != "")
-	}, 10*time.Second)
-
-	w348Kill9(t, h)
-	w348LaunchWithPlans(t, h, plans, alpha.workflowsPath(), 30*time.Second)
-
-	// The held job is restored and the effective (old) connection still
-	// serves; the newer on-disk key stays pending, never applied early.
-	w348WaitJobStatus(t, h, "alpha", wi, "running", 30*time.Second)
-	waitHeld(t, after, 30*time.Second)
-	rows := w348ProfilesRows(t, func() string {
-		status, body := w348UDS(t, h.sock, "GET", "/profiles", nil, "")
-		if status != 200 {
-			t.Fatalf("GET /profiles after restart: %d (%s)", status, body)
-		}
-		return body
-	}())
-	row := rows["alpha"]
-	if row == nil {
-		t.Fatalf("alpha disappeared after the crash-restart")
-	}
-	draining, _ := row["draining"].(bool)
-	pending, _ := row["pending_change"].(string)
-	if !draining && pending == "" {
-		t.Fatalf("the pending rotation was applied early by the restart: %v", row)
-	}
-	if out, code := h.pf("", "--profile", "alpha", "--json", "queue", "--readable"); code != 0 {
-		t.Fatalf("the restored effective connection does not serve: exit %d (%q)", code, out)
-	}
-	// Held work still takes a message while the change waits (A1).
-	out, code := h.pf("", "--profile", "alpha", "answer", wi, "--text", "continue", "--by", "usr_root")
-	if code != 0 {
-		t.Fatalf("the restored held work takes no message: exit %d (%q)", code, out)
-	}
-	releaseHold(t, after)
-	w348WaitTerminal(t, h, alpha, wi, 60*time.Second)
-}
+// TestKill9DuringDrainRestoresEffectiveAndPending was deleted with the key
+// rotation's drain (owner ruling D18): a same-identity key applies at once, so
+// no pending rotation survives a crash to restore. The drain that remains — an
+// AIHub address change — keeps its kill -9 pair in pf415 (TestKill9BeforeApplyResumes,
+// TestKill9AfterIdentityWrittenConverges), and the at-once rotation's crash window
+// is covered by TestRotDrainKill9RejectedKeyKeepsTheParkedJob.
 
 // w348LongPlan is one long fix turn followed by a normal completion.
 func w348LongPlan(ms int) []map[string]any {
