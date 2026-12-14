@@ -5,9 +5,9 @@ import type { APIRequestContext, Page } from '@playwright/test';
 // D24: a round the agent runs with no user message — woken by background work that ended — continues the turn before
 // it. Its notice stays in place, no second 「harness · 模型」 head appears (a changed model shows 「改用 X」), its reply
 // becomes the turn's answer with 复制 and the time, and the answer before it becomes part of the process. While the wake
-// runs only its round is open: the round before it folds under 「已唤醒 1 次 · …」, its last reply still shown (#328);
+// runs only its round is open: the round before it folds under 「已唤醒 1 次 · …」, its last reply still shown;
 // once it ends the whole turn folds as one, the last reply of each round still shown. Live and read back, Pi and Claude.
-// The wake used to read as a turn of its own, with a head of its own.
+// The wake is not a turn of its own and has no head of its own.
 type Row = [string, Record<string, unknown>];
 const key = (n: number) => `00000000-0000-4000-8000-${String(800 + n).padStart(12, '0')}`;
 const at = (second: number) => Date.UTC(2026, 11, 2, 3, 0, 0) + second * 1000;
@@ -140,7 +140,7 @@ test('Pi live: a background-task wake continues the turn — the notice in place
   await expect(card.locator('.session-notice-title')).toHaveText('后台任务：sleep 30 && echo done');
   await expect(card.locator('.session-notice-state')).toHaveText('已完成');
   await expect(card.locator('.session-notice-time')).toHaveText('30 秒');
-  // The earlier answer is no longer the turn's answer while the wake runs.
+  // The earlier answer is not the turn's answer while the wake runs.
   await expect(article(page, '后台任务已经启动')).toHaveAttribute('data-intermediate', 'true');
 
   const done = reply(doneText, 'glm-5.3', 'zai', 36);

@@ -38,7 +38,7 @@ async function signIn(page: Page) {
 
 test.use({ viewport: { width: 1440, height: 980 } });
 test.beforeEach(async ({ page, request }) => {
-  // The panes' widths below are measured beside a right panel dragged to 389px (the default before owner 12-04 widened it).
+  // The panes' widths below are measured beside a right panel dragged to 389px (wider than the default).
   expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { rightSidebarWidth: 389 } } })).ok()).toBe(true);
   await page.goto('/');
   await signIn(page);
@@ -239,7 +239,7 @@ test('distinct panes stream simultaneously while focusing and splitting retain l
 });
 
 test('the pane minimum width preference decides when desktop splits scroll', async ({ page }) => {
-  // 600 px, the least it takes (owner 12-05: 600–1980): a window wide enough for two such panes beside the side bars.
+  // 600 px, the least it takes: a window wide enough for two such panes beside the side bars.
   await page.setViewportSize({ width: 2200, height: 900 });
   expect((await page.request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { paneMinWidth: '600', rightSidebarWidth: 389 } } })).ok()).toBe(true);
   // The browser login resumes on reload.
@@ -258,7 +258,7 @@ test('the pane minimum width preference decides when desktop splits scroll', asy
   expect(await widths()).toEqual([600, 600, 600]);
 });
 
-// 设置 › 外观 › 布局 › 窗格最小宽度 is a slider as pi-web's, 600–1980 px in 10 px steps (owner 12-05): a saved value ('700')
+// 设置 › 外观 › 布局 › 窗格最小宽度 is a slider as pi-web's, 600–1980 px in 10 px steps: a saved value ('700')
 // reads as its number.
 for (const width of [1280, 1440]) {
   test(`the pane minimum width slider drags and steps by keyboard, shows its px, and the saved value splits the panes (${width})`, async ({ page }) => {

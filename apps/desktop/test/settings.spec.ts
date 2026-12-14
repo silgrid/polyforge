@@ -367,8 +367,8 @@ test('the settings dialog is 88% of the window\'s width, 96.8% of its height, an
   for (const [width, height] of [[1280, 800], [1440, 900]]) {
     await page.setViewportSize({ width, height });
     await openSettings(page);
-    // 88% of the window's width less 40px a side (at most 1161.6) and 96.8% of its height (at most 851.84): dev.30's size
-    // 10% larger (owner 12-05), centred inside the window.
+    // 88% of the window's width less 40px a side (at most 1161.6) and 96.8% of its height (at most 851.84): the base size
+    // 10% larger, centred inside the window.
     const box = (await settings(page).boundingBox())!;
     const expected = { width: Math.min(1161.6, (width - 80) * .88), height: Math.min(851.84, (height - 80) * .968) };
     expect(Math.abs(box.width - expected.width)).toBeLessThan(1);
