@@ -480,7 +480,7 @@ export function activity(station: StationServices, tasks: TaskSlots, get: () => 
     laneExclusive: async (p, name) => !!(await get()?.lanes(p).lanes.read(name))?.header.exclusive,
     liveJobs: async () => get()?.activityRows() ?? [],
     liveSlots: async () => ({ max: max(), busy: running(), pending: pending(), tasks_max: tasks.max(), tasks_busy: runningTasks() }),
-    startQueries: () => get()?.startQueries(), reverifyHeld: async () => get()?.verify() ?? 0,
+    startQueries: () => get()?.startQueries(),
     publish: (topic, kind, data) => station.bus.publish(topic, kind, data),
   };
 }

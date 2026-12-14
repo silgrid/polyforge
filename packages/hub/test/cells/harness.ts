@@ -159,7 +159,6 @@ export function fakePorts(hub: HubClient, live: LiveState, rt: FakeRuntime, newH
     },
     liveSlots: async () => ({ ...rt.liveSlots }),
     liveCapabilities: () => [],
-    reverifyHeld: async () => 0,
     serverHolder: (server) => rt.serverHolders?.get(server) ?? '',
     reinstall: (cause) => {
       (rt.reinstalls ??= []).push(cause);
