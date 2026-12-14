@@ -1,7 +1,6 @@
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { accessSync, constants, lstatSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync } from 'node:fs';
-import { mkdir, mkdtemp, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -27,10 +26,8 @@ import { messageOf, readCapped, runFile, StepFailure } from '@polyforge/kernel';
 // whoever installed it: the workstation reports its version and never replaces it.
 // Initialize and update both install the newest supported release npm has; there is no pinned install version.
 // npm is the host's chosen registry (Settings → Harness → npm 源, kept in <state>/harness-registry.json): npmmirror by
-// default, the official registry, or an https address of the owner's. The service downloads the harness's own package
-// from it and checks the tarball against the official registry's dist.integrity before npm installs it (its
-// dependencies come from the chosen registry as they are); when the official registry cannot be reached it checks it
-// against the chosen registry's own integrity and says so in the log.
+// default, the official registry, or an https address of the owner's. npm installs the release's spec from the chosen
+// registry and verifies what it downloads against that registry's own integrity.
 const ids = ['pi', 'claude'] as const;
 const labels = { pi: 'Pi', claude: 'Claude Code' } as const;
 /**
@@ -40,7 +37,6 @@ const labels = { pi: 'Pi', claude: 'Claude Code' } as const;
 export const minimumHarnessVersions = { pi: '1.4.0', claude: '2.1.326' } as const;
 /** The registries Settings names; any other choice is an https address of the owner's. */
 export const npmRegistries = { npmmirror: 'https://registry.npmmirror.com/', npmjs: 'https://registry.npmjs.org/' } as const;
-const officialRegistry = npmRegistries.npmjs;
 const registryFile = 'harness-registry.json';
 type RegistryChoice = { choice: 'npmmirror' | 'npmjs' | 'custom'; url: string };
 const run = promisify(execFile);
@@ -95,7 +91,6 @@ const npmTimeoutMs = 600_000;
 // Pi's first start compiles its bundle (Node's compile cache lives in a TMPDIR the check makes afresh): 4–6 s on a slow
 // arm64 (QEMU), well under a second natively. The check allows 30 s.
 const probeTimeoutMs = 30_000;
-const tarballLimit = 2 * 1024 * 1024 * 1024;
 
 /**
  * The registry a choice names: `npmmirror`, `npmjs`, or an https address without credentials, normalized to its root
@@ -178,16 +173,13 @@ type UpdateResult = { updateStatus: 'up-to-date' | 'updated' | 'failed'; error?:
 /** The harnesses' Node as Settings and 健康检查 show it: PATH's node and npm, and what each installed harness asks for. */
 export type HarnessNodeView = HarnessNode & { requirements: { harness: Harness; range: string; ok?: boolean }[] };
 /**
- * Installs `spec` (`<name>@<version>`) from its verified `tarball` globally under `prefix` (npm's `--global --prefix`),
- * its dependencies from `registry`, using `scratch` for npm's cache and config, with PATH's `npm` on the harness PATH.
+ * Installs `spec` (`<name>@<version>`) from `registry` globally under `prefix` (npm's `--global --prefix`), using
+ * `scratch` for npm's cache and config, with PATH's `npm` on the harness PATH.
  */
-type Installer = (target: { spec: string; tarball: string; registry: string; npm: string; path: string }, prefix: string,
+type Installer = (target: { spec: string; registry: string; npm: string; path: string }, prefix: string,
   scratch: string, signal: AbortSignal) => Promise<void>;
-/**
- * A release on the chosen registry: its version and where its tarball is, with the integrity the registry gives and the
- * Node it asks for (engines.node).
- */
-type Release = { version: string; tarball: string; integrity?: string; engines?: string };
+/** A release on the chosen registry: its version and the Node it asks for (engines.node). */
+type Release = { version: string; engines?: string };
 
 /** A stable release of the harness's major version (Pi 1.x, Claude Code 2.x). */
 function releaseVersion(id: Harness, version: unknown): version is string {
@@ -217,59 +209,16 @@ async function packument(pkg: Package, registry: string, signal: AbortSignal, re
   return metadata?.name === pkg.name && versions ? { versions, latest: record(metadata['dist-tags'])?.latest } : undefined;
 }
 
-/** The newest supported release on `registry`, with its tarball; undefined when the registry cannot tell. */
+/** The newest supported release on `registry`; undefined when the registry cannot tell. */
 async function latestRelease(id: Harness, pkg: Package, registry: string, signal: AbortSignal, request: typeof fetch): Promise<Release | undefined> {
   const metadata = await packument(pkg, registry, signal, request);
   if (!metadata) return;
   const { versions, latest } = metadata;
   const version = supportedVersion(id, latest) && Object.hasOwn(versions, latest) ? latest
     : Object.keys(versions).filter(candidate => supportedVersion(id, candidate)).sort(compareVersions).at(-1);
-  const dist = version ? record(record(versions[version])?.dist) : undefined;
-  if (!version || typeof dist?.tarball !== 'string') return;
+  if (!version) return;
   const engines = record(record(versions[version])?.engines)?.node;
-  return { version, tarball: dist.tarball, ...(typeof dist.integrity === 'string' ? { integrity: dist.integrity } : {}),
-    ...(typeof engines === 'string' && engines.trim() ? { engines: engines.trim() } : {}) };
-}
-
-/**
- * The official registry's dist.integrity of `pkg@version`: `{ integrity }`, `{ missing }` when the official registry
- * answers without that release (or without its integrity), `{ unreachable }` when it cannot be asked.
- */
-async function officialIntegrity(pkg: Package, version: string, signal: AbortSignal, request: typeof fetch) {
-  let metadata;
-  try { metadata = await packument(pkg, officialRegistry, signal, request); }
-  catch (error) { return { unreachable: messageOf(error) }; }
-  const integrity = record(record(metadata?.versions[version])?.dist)?.integrity;
-  return typeof integrity === 'string' ? { integrity } : { missing: true as const };
-}
-
-/** The sha512 (or, for an old release, sha1) digests an SRI string names, as `algorithm-base64`. */
-function integrityDigests(integrity: string): string[] {
-  return integrity.split(/\s+/).filter(token => /^(sha512|sha1)-[A-Za-z0-9+/]+=*$/.test(token));
-}
-
-/** Downloads `url` (https, redirects allowed) to `file`, at most tarballLimit bytes; its sha512 and sha1 in SRI form. */
-async function downloadTarball(url: string, file: string, signal: AbortSignal, request: typeof fetch): Promise<string[]> {
-  if (new URL(url).protocol !== 'https:') fail(`主包的下载地址不是 https：${url.slice(0, 200)}`);
-  const response = await request(url, { redirect: 'follow', signal: AbortSignal.any([signal, AbortSignal.timeout(npmTimeoutMs)]) });
-  if (!response.ok || !response.body || new URL(response.url || url).protocol !== 'https:') {
-    await response.body?.cancel();
-    fail(`下载主包失败（HTTP ${response.status}）：${url.slice(0, 200)}`);
-  }
-  const sha512 = createHash('sha512');
-  const sha1 = createHash('sha1');
-  const out = await open(file, 'wx', 0o600);
-  let size = 0;
-  try {
-    for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-      size += chunk.byteLength;
-      if (size > tarballLimit) fail('主包超过 2 GiB，已停止下载。');
-      sha512.update(chunk);
-      sha1.update(chunk);
-      await out.write(chunk);
-    }
-  } finally { await out.close(); }
-  return [`sha512-${sha512.digest('base64')}`, `sha1-${sha1.digest('base64')}`];
+  return { version, ...(typeof engines === 'string' && engines.trim() ? { engines: engines.trim() } : {}) };
 }
 
 function executableFile(candidate: string): string | undefined {
@@ -279,19 +228,6 @@ function executableFile(candidate: string): string | undefined {
     accessSync(bin, constants.X_OK);
     return bin;
   } catch { return; }
-}
-
-/** `candidate`'s file when it and every directory up to / belong to root or this station's user and nobody else may change them. */
-function ownedExecutable(candidate: string): string | undefined {
-  const bin = executableFile(candidate);
-  if (!bin) return;
-  const owners = new Set([0, process.getuid?.() ?? 0]);
-  for (let path = bin; ; path = dirname(path)) {
-    const info = lstatSync(path);
-    // A sticky directory (/tmp) lets nobody else rename or remove what is ours inside it.
-    if (!owners.has(info.uid) || ((info.mode & 0o022) && !(info.isDirectory() && info.mode & 0o1000))) return;
-    if (path === '/') return bin;
-  }
 }
 
 /** PF_STATION_PI / PF_STATION_CLAUDE name a harness the workstation does not manage (tests, development). */
@@ -309,31 +245,14 @@ function toolPath(env: NodeJS.ProcessEnv = process.env): string {
   return harnessPath({ node: lookPathSync('node', env.PATH ?? '') ?? undefined });
 }
 
-async function installWithNpm({ tarball, registry, npm: candidate, path }: { tarball: string; registry: string; npm: string; path: string },
+async function installWithNpm({ spec, registry, npm, path }: { spec: string; registry: string; npm: string; path: string },
   prefix: string, scratch: string, signal: AbortSignal) {
-  const npm = ownedExecutable(candidate);
-  if (!npm) {
-    fail(`PATH 上的 npm（${candidate}）不能用：它和它上面的每一层目录都须属于 root 或主机自己的用户，且别人不可写。`,
-      `步骤：查找 npm\n${npmPathFacts(candidate)}`);
-  }
-  await run(candidate, ['install', '--global', '--prefix', prefix, '--cache', join(scratch, 'cache'),
+  await run(npm, ['install', '--global', '--prefix', prefix, '--cache', join(scratch, 'cache'),
     `--registry=${registry}`, `--userconfig=${join(scratch, 'user.npmrc')}`,
     `--globalconfig=${join(scratch, 'global.npmrc')}`,
-    '--ignore-scripts', '--no-audit', '--no-fund', '--no-update-notifier', '--omit=dev', '--fetch-retries=1', tarball], {
+    '--ignore-scripts', '--no-audit', '--no-fund', '--no-update-notifier', '--omit=dev', '--fetch-retries=1', spec], {
     cwd: scratch, env: cleanEnv(scratch, path), signal, timeout: npmTimeoutMs, killSignal: 'SIGKILL', maxBuffer: 128 * 1024,
   });
-}
-
-/** `uid mode path` of each directory from an npm candidate's target up to /, or why there is none. */
-function npmPathFacts(candidate: string): string {
-  try {
-    const facts: string[] = [];
-    for (let path = realpathSync(candidate); ; path = dirname(path)) {
-      const { mode, uid } = lstatSync(path);
-      facts.push(`${uid} ${(mode & 0o777).toString(8)} ${path}`);
-      if (path === '/') return facts.join('；');
-    }
-  } catch (error) { return messageOf(error); }
 }
 
 function cleanEnv(home: string, path = toolPath()): NodeJS.ProcessEnv {
@@ -467,27 +386,19 @@ function dirFact(path: string): cli.HarnessDir {
   return path ? { path, exists } : { exists };
 }
 
-/** A JSON object's field as Go's json.Unmarshal into a struct finds it: case-insensitively, the last match winning. */
-function goField(v: unknown, name: string): unknown {
-  if (typeof v !== 'object' || v === null || Array.isArray(v)) return;
-  let out: unknown;
-  for (const [key, value] of Object.entries(v)) if (key.toLowerCase() === name) out = value;
-  return out;
-}
-
 /**
- * Go: claudeSettingsRules — the settings' permission rule counts ({deny, ask}) and whether sandbox.enabled is true,
- * read leniently as Go's json.Unmarshal fills its struct: a key of another shape counts as absent. No counts when the
- * file is unreadable or no JSON object (the spawner's own read judges the file's usability).
+ * The settings' permission rule counts ({deny, ask}) and whether sandbox.enabled is true; a key of another shape
+ * counts as absent. No counts when the file is unreadable or no JSON object (the spawner's own read judges the
+ * file's usability).
  */
 async function claudeSettingsRules(path: string): Promise<{ rules?: Record<string, number>; sandbox: boolean }> {
   let doc: unknown;
   try { doc = JSON.parse(await readFile(path, 'utf8')); } catch { return { sandbox: false }; }
   if (doc !== null && (typeof doc !== 'object' || Array.isArray(doc))) return { sandbox: false };
-  const permissions = goField(doc, 'permissions');
+  const permissions = record(record(doc)?.permissions);
   const count = (rules: unknown) => Array.isArray(rules) ? rules.length : 0;
-  return { rules: { deny: count(goField(permissions, 'deny')), ask: count(goField(permissions, 'ask')) },
-    sandbox: goField(goField(doc, 'sandbox'), 'enabled') === true };
+  return { rules: { deny: count(permissions?.deny), ask: count(permissions?.ask) },
+    sandbox: record(record(doc)?.sandbox)?.enabled === true };
 }
 
 /**
@@ -574,7 +485,22 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
   const prefix = join(home, '.local');
   const jobs = new Map<Harness, { pending: Promise<void>; previousVersion?: string; startedAt: number }>();
   let registry = savedRegistry(state);
-  const probes = new Map<string, Promise<string | undefined>>();
+  // The version probes in flight and their answers, by the binary's identity: a probe started is shared by every
+  // caller while it runs, and a `keep`n answer is also answered to later callers (an unchanged binary is never probed
+  // twice, a replaced one is probed anew).
+  const probes = new Map<string, Promise<unknown>>();
+
+  function probe<T>(key: string, run: () => Promise<T>, keep = false): Promise<T> {
+    let pending = probes.get(key) as Promise<T> | undefined;
+    if (!pending) {
+      pending = run();
+      probes.set(key, pending);
+      if (!keep) void pending.finally(() => {
+        if (probes.get(key) === pending) probes.delete(key);
+      });
+    }
+    return pending;
+  }
   const failures = new Map<Harness, Failure>();
   const updates = new Map<Harness, UpdateResult>();
   const abort = new AbortController();
@@ -601,15 +527,9 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
   }
 
   function inspect(id: Harness, bin: string) {
-    const key = `${id}:${revision(id) ?? bin}`;
-    let pending = probes.get(key);
-    if (!pending) {
-      // The probe needs neither account state nor access to the real HOME.
-      pending = versionReply(id, bin, '/dev/null', abort.signal, probeTimeout, toolPath(env)).then(reply => replyVersion(id, reply))
-        .finally(() => probes.delete(key));
-      probes.set(key, pending);
-    }
-    return pending;
+    // The probe needs neither account state nor access to the real HOME.
+    return probe(`${id}:${revision(id) ?? bin}`,
+      () => versionReply(id, bin, '/dev/null', abort.signal, probeTimeout, toolPath(env)).then(reply => replyVersion(id, reply)));
   }
 
   async function detected(id: Harness): Promise<Row> {
@@ -658,12 +578,11 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
   }
 
   /**
-   * Installs `release` of the chosen registry `from` step by step: its verified tarball, npm, the link, the version
-   * check. A failed step throws a StepFailure that says which one and why (and when the official check was skipped).
+   * Installs `release` of the chosen registry `from` step by step: npm, the link, the version check. A failed step
+   * throws a StepFailure that says which one and why.
    */
   async function installVersion(id: Harness, pkg: Package, release: Release, from: string, signal: AbortSignal = abort.signal) {
     let scratch: string | undefined;
-    let note: string | undefined;
     const { version } = release;
     const spec = `${pkg.name}@${version}`;
     const paths = (): [string | undefined, string][] => [[scratch, '<临时目录>'], [home, '~']];
@@ -675,9 +594,7 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
       const refused = nodeRefusal(labels[id], release.engines, node);
       if (refused) fail(refused);
       scratch = await mkdtemp(join(tmpdir(), 'pf-harness-')).catch(error => fail(`无法创建临时目录：${messageOf(error)}`));
-      const tarball = join(scratch, 'package.tgz');
-      note = await verifiedTarball(id, pkg, release, from, tarball, paths(), signal);
-      await install({ spec, tarball, registry: from, npm: node.npm!, path: harnessPath(node) }, prefix, scratch, signal)
+      await install({ spec, registry: from, npm: node.npm!, path: harnessPath(node) }, prefix, scratch, signal)
         .catch(error => { throw raise(npmFailure(error, spec, paths())); });
       signal.throwIfAborted();
       try { link(id, pkg); } catch (error) { fail(`无法创建 ~/.local/bin/${id} 链接：${redactedTail(messageOf(error), paths())}`); }
@@ -685,45 +602,9 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
       if (!bin) fail(`装好后 ~/.local/bin/${id} 不是可执行文件。`, `步骤：查找命令\n链接：~/.local/bin/${id} -> ${linkTarget(pkg)}`);
       const reply = await versionReply(id, bin, scratch, signal, probeTimeout, harnessPath(node));
       if (replyVersion(id, reply) !== version) throw raise(probeFailure(id, version, reply, paths(), probeTimeout));
-    } catch (error) {
-      // A later step's failure also says the tarball was only checked against the chosen registry.
-      if (note && error instanceof StepFailure) throw raise({ error: error.message, detail: `${error.detail ?? ''}\n${note}`.trim() });
-      throw error;
     } finally {
       if (scratch) await rm(scratch, { recursive: true, force: true }).catch(() => {});
     }
-  }
-
-  /**
-   * Downloads the release's own tarball from the chosen registry `from` to `file` and checks it against the official
-   * registry's dist.integrity. When the official registry cannot be reached it checks it against `from`'s own integrity
-   * and returns the note that says so; a mismatch, or a release the official registry does not have, fails.
-   */
-  async function verifiedTarball(id: Harness, pkg: Package, release: Release, from: string, file: string,
-    paths: readonly [string | undefined, string][], signal: AbortSignal = abort.signal): Promise<string | undefined> {
-    const spec = `${pkg.name}@${release.version}`;
-    const official = from === officialRegistry && release.integrity ? { integrity: release.integrity }
-      : await officialIntegrity(pkg, release.version, signal, request);
-    if ('missing' in official) {
-      fail(`官方源 registry.npmjs.org 没有 ${spec} 的校验值，已拒绝安装。`, `步骤：核对官方源\n所选源：${from}`);
-    }
-    const note = 'unreachable' in official ? `未能与官方源核对（${official.unreachable}），按所选源 ${from} 的校验值核对。` : undefined;
-    const expected = 'integrity' in official ? official.integrity : release.integrity;
-    if (!expected || !integrityDigests(expected).length) {
-      fail(`所选源没有给出 ${spec} 的校验值${note ? '，且未能与官方源核对' : ''}，已拒绝安装。`, `步骤：核对主包\n所选源：${from}${note ? `\n${note}` : ''}`);
-    }
-    const digests = await downloadTarball(release.tarball, file, signal, request).catch((error: unknown) => {
-      if (error instanceof StepFailure) throw error;
-      const timedOut = error instanceof Error && error.name === 'TimeoutError';
-      return fail(timedOut ? `下载主包超过 ${npmTimeoutMs / 1000} 秒没有完成，已中止。` : `下载主包失败：${redactedTail(messageOf(error), paths)}`,
-        `步骤：下载主包 ${spec}\n地址：${release.tarball}\n错误：${redactedTail(messageOf(error), paths)}`);
-    });
-    if (!integrityDigests(expected).some(digest => digests.includes(digest))) {
-      fail(`${spec} 的主包与${note ? '所选源' : '官方源'}的校验值不一致，已拒绝安装。`,
-        `步骤：核对主包\n所选源：${from}\n地址：${release.tarball}\n期望：${expected}\n实际：${digests[0]}${note ? `\n${note}` : ''}`);
-    }
-    if (note) console.warn(`[harnesses] ${labels[id]} ${spec}：${note}`);
-    return note;
   }
 
   /** The failure of an install or update for Settings, also written to the host's log. */
@@ -861,22 +742,17 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     if (state) await saveRegistry(state, url);
     registry = url;
   }
-  // Go: claudeVersion's cache — one entry keyed by the binary's path + inode + mtime + ctime, holding the probe itself:
-  // concurrent reads share one `--version`, an unchanged binary is never probed twice, a replaced one is probed anew.
-  let claudeProbe: { key: string; reply: Promise<ClaudeVersion> } | undefined;
 
   /**
    * Go: claudeVersion — `<path> --version` (10 s), probed as the snapshot probes: in a clean environment, HOME
-   * /dev/null, no account state.
+   * /dev/null, no account state. Its answer is kept per binary (the path + inode + mtime + ctime): an unchanged
+   * binary is never probed twice, a replaced one is probed anew.
    */
   async function claudeVersion(path: string): Promise<ClaudeVersion> {
     let info;
     try { info = await stat(path, { bigint: true }); } catch (error) { return { version: '', error: messageOf(error) }; }
-    const key = `${path}\0${info.ino}\0${info.mtimeNs}\0${info.ctimeNs}`;
-    if (claudeProbe?.key !== key) {
-      claudeProbe = { key, reply: versionReply('claude', path, '/dev/null', abort.signal, claudeVersionTimeoutMs, toolPath(env)).then(claudeVersionOf) };
-    }
-    return claudeProbe.reply;
+    return probe(`claude\0${path}\0${info.ino}\0${info.mtimeNs}\0${info.ctimeNs}`,
+      () => versionReply('claude', path, '/dev/null', abort.signal, claudeVersionTimeoutMs, toolPath(env)).then(claudeVersionOf), true);
   }
 
   /**
@@ -919,7 +795,7 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
   async function close() {
     abort.abort();
     const pendingJobs = [...jobs.values()].map(job => job.pending);
-    await Promise.allSettled([...pendingJobs, ...probes.values(), ...claudeProbe ? [claudeProbe.reply] : []]);
+    await Promise.allSettled([...pendingJobs, ...probes.values()]);
   }
   /** `listener` runs when an install or update has ended, whatever its outcome. */
   const onSettled = (listener: () => void) => { settled.add(listener); };
