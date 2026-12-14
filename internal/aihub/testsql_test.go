@@ -3,7 +3,7 @@
 package aihub
 
 // testsql_test.go — the built-in AIHub's data-safety round trip with the
-// aihub_testsql tag (polyforge#286; run it with
+// aihub_testsql tag (run it with
 // `GOWORK=off go test -tags aihub_testsql ./internal/aihub/...`). Hub A is
 // cmd/aihub built without the tag, hub B the same tree built with it
 // (testsql.go: one version more). On a store A created, with data:

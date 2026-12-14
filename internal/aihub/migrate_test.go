@@ -1,10 +1,10 @@
 package aihub
 
-// migrate_test.go — polyforge#286 (the host's built-in AIHub, P0 G2):
-// `pf aihub migrate`, the store's schema.json and the start gate.
+// migrate_test.go: `pf aihub migrate`, the store's schema.json and the
+// start gate.
 //
 //   - a store `pf aihub init` created records exactly the embedded
-//     versions at or above v0.3.0; migrate --check answers it up to date
+//     versions at or above builtinSchemaFloor; migrate --check answers it up to date
 //     and the gate lets the server start;
 //   - a pending version: --check lists it (exit 3) and changes nothing,
 //     the gate refuses aihub-schema-pending, migrate applies and records
@@ -262,10 +262,10 @@ func TestAihubMigrate(t *testing.T) {
 	})
 
 	t.Run("killed after the commit, a re-run that fails before its probe keeps the mark", func(t *testing.T) {
-		// REVIEW-G: the failure branch took the version out of schema.json
-		// whatever failed — here an EXCLUSIVE lock another process holds
-		// fails the re-run's BEGIN before its probe, and the committed
-		// v0.9.1 went missing from the record ({"versions": [...]} without it)
+		// REVIEW-G: the failure branch may take a version out of schema.json
+		// only by what the run proved — here an EXCLUSIVE lock another process
+		// holds fails the re-run's BEGIN before its probe, and the committed
+		// version must stay in the record ({"versions": [...]} with it)
 		dir := initStore(t)
 		files := map[string]string{"probe.sql": testColumnProbe, "upgrade.sql": "ALTER TABLE users ADD COLUMN t_note TEXT;\n", "rollback.sql": "SELECT 1;\n"}
 		crashChild(t, crashMigrateCommitted, "migrate", dir, extraSQLDir(t, "v0.9.1", files))
@@ -371,7 +371,7 @@ func TestAihubMigrate(t *testing.T) {
 		if got := recordedSchema(t, dir); got[len(got)-1] != "v0.9.1" || !strings.Contains(string(intent), `"applying": "v0.9.1"`) {
 			t.Fatalf("the write-ahead record must hold v0.9.1 marked applying before upgrade.sql runs:\n%s", intent)
 		}
-		// a binary that does not embed v0.9.1 (the real tree alone)
+		// a binary that does not embed the version (the real tree alone)
 		if code, _, errb := migrateRun(t, "--data-dir", dir, "--check"); code != 1 || !strings.Contains(errb, "aihub-schema-newer") || !strings.Contains(errb, "v0.9.1") {
 			t.Fatalf("--check of a binary without v0.9.1: %d %q, want exit 1 aihub-schema-newer naming v0.9.1", code, errb)
 		}
@@ -409,9 +409,9 @@ func TestAihubMigrate(t *testing.T) {
 	})
 
 	t.Run("a pre-applying pf's reader sees the version in flight", func(t *testing.T) {
-		// dev.26/27 (af017292, 47681d10) parse schema.json into a struct
-		// with versions only (json.Unmarshal ignores applying): the
-		// version in flight must be among them, so such a pf answers
+		// a pre-applying pf parses schema.json into a struct with
+		// versions only (json.Unmarshal ignores applying): the version in
+		// flight must be among them, so such a pf answers
 		// aihub-schema-newer for a version it does not embed
 		dir := initStore(t)
 		withExtraVersions(t, map[string]map[string]string{"v0.9.1": {
@@ -502,10 +502,11 @@ func TestAihubMigrate(t *testing.T) {
 }
 
 // TestAihubUnknownVersionDirectoryFailsClosed: a deploy/sql directory
-// name the executor does not classify — neither a v0.x.y (owned from
-// v0.3.0 on, deploy.sh's below) nor the retired v2.x line — is an error
-// at every reader of the embedded set, never silently skipped: a skipped
-// v1.0.0 would be neither applied nor held at the start gate.
+// name the executor does not classify — neither a v0.x.y it owns
+// (builtinSchemaFloor and up, deploy.sh's below) nor the retired v2.x
+// line — is an error at every reader of the embedded set, never
+// silently skipped: a skipped directory would be neither applied nor
+// held at the start gate.
 func TestAihubUnknownVersionDirectoryFailsClosed(t *testing.T) {
 	if _, err := embeddedVersions(); err != nil {
 		t.Fatalf("the repo's own deploy/sql must classify: %v", err)

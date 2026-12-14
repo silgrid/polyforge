@@ -1,14 +1,13 @@
 package aihub
 
-// migrate.go — polyforge#286 (the host's built-in AIHub, P0 G2): the
-// embedded schema migrations, the store's recorded schema set
-// (<data-dir>/schema.json), the server's start gate, and
+// migrate.go: the embedded schema migrations, the store's recorded
+// schema set (<data-dir>/schema.json), the server's start gate, and
 // `pf aihub migrate --data-dir D [--check]`.
 //
 // The model. A store `pf aihub init` created records in schema.json the
 // SET of deploy/sql versions it carries; the binary embeds deploy/sql
 // (deploy/sql/embed.go). The versions this executor owns are the
-// embedded ones at or above builtinSchemaFloor (v0.3.0); the retired
+// embedded ones at or above builtinSchemaFloor; the retired
 // v2.x directories and the earlier v0.2.x ones stay deploy.sh's alone.
 // The store and the binary are compared as sets, never by a maximum:
 // a version the store records that the binary does not embed means the
@@ -27,14 +26,14 @@ package aihub
 // recorded and marked: this binary reads it pending (--check, the gate)
 // until a migrate's probe settles it, and a pf that does not embed the
 // version refuses the store as newer, so an applied version is never
-// missing from the record. A pf that predates the mark (an earlier
-// v0.3.0 dev build reads the versions alone) and embeds the marked version
-// reads it applied — reachable for v0.3.0 only, the one version those
-// builds embed; accepted 2026-12-03.
+// missing from the record. A pf that predates the mark (a dev build of
+// the floor's release reads the versions alone) and embeds the marked
+// version reads it applied — reachable for the floor version only, the
+// one version those builds embed.
 //
 // The gate is active only when schema.json exists: a deploy.sh-served
-// AIHub (no schema.json) and a store a first boot initialized before
-// v0.3.0 (it recorded none) start exactly as before.
+// AIHub (no schema.json) and a store a pre-record first boot initialized
+// (it recorded none) start exactly as before.
 //
 // Reach: `pf aihub migrate` is a host-boot process only. It refuses a
 // step or task environment (PF_WI_ID / PF_TASK_ID), holds the server's
@@ -65,7 +64,7 @@ import (
 const schemaFile = "schema.json"
 
 // builtinSchemaFloor is the first deploy/sql version the embedded
-// executor owns (v0.3.0: minor 3, patch 0 of major 0).
+// executor owns (minor 3, patch 0 of major 0).
 var builtinSchemaFloor = [2]int{3, 0}
 
 // builtinVersionRe is a deploy/sql directory name the executor owns:
@@ -74,7 +73,7 @@ var builtinSchemaFloor = [2]int{3, 0}
 var builtinVersionRe = regexp.MustCompile(`^v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 
 // retiredVersionRe is a deploy/sql directory of the retired internal
-// line (v2.4.0 … v2.20.x), deploy.sh's alone; the line takes no new one.
+// line, deploy.sh's alone; the line takes no new one.
 var retiredVersionRe = regexp.MustCompile(`^v2\.([4-9]|1[0-9]|20)\.(0|[1-9][0-9]*)$`)
 
 // schemaRecord is schema.json's shape.
@@ -230,7 +229,7 @@ func schemaDiff(record schemaRecord, embedded []string) (newer, pending []string
 // schemaGate is the start gate of every in-process opener of a store
 // (the server, `pf aihub init`), run under the single-active lock and
 // before the Core opens the database. No schema.json: no gate (a
-// deploy.sh-served AIHub, a store a pre-v0.3.0 first boot initialized).
+// deploy.sh-served AIHub, a store a pre-record first boot initialized).
 // Otherwise the
 // store must carry exactly the embedded versions: one it records that
 // this binary does not embed refuses aihub-schema-newer, one this binary

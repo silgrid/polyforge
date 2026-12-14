@@ -1,19 +1,17 @@
 package aihub
 
-// init_test.go — polyforge#176 (84-components-C): the local init entry
-// `pf aihub init` — the ticket's settled Q1 shape. TestAihubInit: the
-// plaintext lands in the 0600 --key-out file and matches the store's
+// init_test.go: the local init entry `pf aihub init`. TestAihubInit:
+// the plaintext lands in the 0600 --key-out file and matches the store's
 // unrevoked key; a step or task environment is refused; a retry
 // reissues (Q2) without duplicating the user; the bootstrap-admin key
 // file is neither read nor written; the entry refuses beside a live
 // server's lock; the plaintext never reaches stdout.
 //
-// TestAihubInitIdentityFlags — polyforge#286 (the host's built-in
-// AIHub, P0 G1): the defaults are exactly the dist workstation's
-// identity (writer, project workstation, the fixed key name); the
-// built-in hub's flags create an admin with no project, found again by
-// its email; every init records schema.json (one path: no caller opts
-// out).
+// TestAihubInitIdentityFlags: the defaults are exactly the dist
+// workstation's identity (writer, project workstation, the fixed key
+// name); the built-in hub's flags create an admin with no project,
+// found again by its email; every init records schema.json (one path:
+// no caller opts out).
 
 import (
 	"bytes"
@@ -294,7 +292,7 @@ func TestAihubInitIdentityFlags(t *testing.T) {
 		if projects != 0 {
 			t.Fatalf("an empty --project must create no project (found %d)", projects)
 		}
-		// the schema set: every embedded version from v0.3.0 on
+		// the schema set: every embedded version the binary carries
 		embedded, _ := embeddedVersions()
 		got, ok, err := readSchema(dir)
 		if err != nil || !ok || strings.Join(got, ",") != strings.Join(embedded, ",") {
@@ -375,8 +373,7 @@ func TestAihubInitIdentityFlags(t *testing.T) {
 	})
 }
 
-// TestAihubInitUserID — polyforge#286 dev.31 (the built-in AIHub's
-// delete): `--user-id` keeps the administrator's id across a new empty
+// TestAihubInitUserID — the built-in AIHub's delete: `--user-id` keeps the administrator's id across a new empty
 // store. Absent by its email, the user is created with exactly that id;
 // found with the same id, it is the plain re-run; found with another id
 // (or the id taken by another email), the init is refused
