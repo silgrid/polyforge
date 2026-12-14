@@ -1,20 +1,24 @@
-// Go: internal/polyforge/sessionjsonl/contextusage.go (polyforge#286 dev.29 D3a).
+// contextusage.ts — the context-window usage a one-shot task's harness stream shows
+// (Go: internal/polyforge/task/context.go's fold over sessionjsonl's, polyforge#286 dev.29 HX1/D3a; cut-list M1).
 //
-// The context-window usage a conversation shows, counted the way the chat
-// header counts an interactive session of the same harness (pi: getContextUsage;
-// claude: the last main-chain reply), folded from the records fed to it.
+// Counted the way the chat header counts an interactive session of the same harness — pi: the last valid
+// reply's usage plus a chars/4 estimate of every message after it; claude: the last main-chain reply's input +
+// cache creation + cache read + output — folded straight from the stdout records: a pi `message_end` carries
+// the message itself, a claude `assistant` / `system` record is the message's wrapper, and a record that
+// carries no timestamp of its own is stamped with the receive time. Everything else (turn markers, tool
+// events, pi's in-flight message_update) is not part of the conversation's fill. A malformed line is
+// skipped, never an error. The five fields the task card reads (model/tokens/as_of/window/percent) come
+// from contextUsage, unchanged.
 
-import { GoRawJSON } from '../../../kernel/src/index.ts';
-import { compact, quote, type protocol } from '@polyforge/contract/host';
-import { goTrimSpace, rawElements, rawMember } from '../parse/gojson.ts';
-import { byteText } from '@polyforge/kernel';
+import { type protocol } from '@polyforge/contract/host';
+import { goTrimSpace } from '../parse/gojson.ts';
 import { instantNanos } from '../record-time.ts';
-import { fixDecoded, goInt, int64, int64OfFloat, rawOf } from './goio.ts';
 
 type GoInt = number | bigint;
+type Obj = Record<string, unknown>;
 
 /**
- * The context-window usage a transcript shows: the tokens the conversation
+ * The context-window usage a conversation shows: the tokens the conversation
  * fills, the model and the timestamp of the record the count was taken
  * from. The zero value ({tokens: 0, tokensKnown: false, model: '', at: ''})
  * is "unknown".
@@ -22,7 +26,7 @@ type GoInt = number | bigint;
 export interface Context {
   /** the count; meaningful only when tokensKnown */
   tokens: GoInt;
-  /** false when the transcript shows nothing to count, or a compaction left the count unknown until the next reply */
+  /** false when the conversation shows nothing to count, or a compaction left the count unknown until the next reply */
   tokensKnown: boolean;
   /** the model id (pi: "<provider>/<model>"); "" when none or not a plain model id */
   model: string;
@@ -62,82 +66,50 @@ export function contextUsage(c: Context, windows: Windows | null | undefined): p
   return u;
 }
 
-// ---- json.RawMessage fields -------------------------------------------------
+// ---- the value reads ---------------------------------------------------------
 
-/** A decoded map[string]json.RawMessage (null = a nil map). */
-export type RawMap = { readonly [k: string]: GoRawJSON };
-
-function byteCount(text: string): number {
-  return Buffer.byteLength(text) - 2 * (text.match(/[\udc80-\udcff]/gu)?.length ?? 0);
+/** value when it is a string, else "" (absent, null or another type). */
+function str(v: unknown): string {
+  return typeof v === 'string' ? v : '';
 }
 
-/** One line as a JSON object of raw values; null for anything else. */
-export function recordOf(text: string): RawMap | null {
-  try {
-    const value: unknown = JSON.parse(text);
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-    return Object.fromEntries(Object.keys(value).map(k => [k, new GoRawJSON(rawMember(text, k)!)]));
-  } catch {
-    return null;
-  }
+/** rec's own member under key (never an inherited one). */
+function own(rec: Obj, key: string): unknown {
+  return Object.hasOwn(rec, key) ? rec[key] : undefined;
 }
 
-/** rec[key] as a string ("" when absent or of another type). */
-export function str(rec: RawMap | null | undefined, key: string): string {
-  const raw = rawOf(rec, key);
-  return raw?.text.startsWith('"') ? fixDecoded(JSON.parse(raw.text)) : '';
+/** int64(f) of a float64, as amd64's CVTTSD2SI answers it (out of range or NaN: math.MinInt64). */
+function int64OfFloat(f: number): bigint {
+  if (!Number.isFinite(f) || f >= 2 ** 63 || f < -(2 ** 63)) return -(2n ** 63n);
+  return BigInt(Math.trunc(f));
 }
 
-/** rec[key] as a bool (false when absent or of another type). */
-export function bool(rec: RawMap | null | undefined, key: string): boolean {
-  return rawOf(rec, key)?.text === 'true';
+/** int64 two's-complement wrap of an exact integer. */
+function int64(b: bigint): bigint {
+  return BigInt.asIntN(64, b);
 }
 
-/** rec[key] as a map[string]json.RawMessage: [m, ok]; null m is a nil map. */
-export function obj(rec: RawMap | null | undefined, key: string): [RawMap | null, boolean] {
-  const text = rawOf(rec, key)?.text;
-  const value = text ? recordOf(text) : null;
-  return [value, value !== null || text === 'null'];
+/** A Go integer as the TS value carries it: a number when it is safe, else the bigint. */
+function goInt(b: bigint): number | bigint {
+  const n = Number(b);
+  return Number.isSafeInteger(n) ? n : b;
 }
-
-/** rec[key] as a float64: [f, ok]. */
-function float(rec: RawMap | null | undefined, key: string): [number, boolean] {
-  const text = rawOf(rec, key)?.text;
-  if (text === 'null') return [0, true];
-  const f = Number(text);
-  return Number.isFinite(f) ? [f, true] : [0, false];
-}
-
-/** A non-negative token count: rec[key] as an int64 (0 when absent, negative or over MaxInt64/2). */
-function num(rec: RawMap | null | undefined, key: string): bigint {
-  const [f, ok] = float(rec, key);
-  if (!ok || Number.isNaN(f) || f < 0 || f > 4611686018427387904) return 0n;
-  return int64OfFloat(f);
-}
-
 
 /**
- * json.Unmarshal(raw, &bs) into []map[string]json.RawMessage with the error
- * ignored: Go decodes on past an element of another type (it stays a nil
- * map); anything but an array leaves bs nil.
+ * A non-negative token count: rec[key] as an int64 (0 when absent, null,
+ * negative, another type or over MaxInt64/2).
  */
-export function blockList(raw: GoRawJSON | undefined): RawMap[] {
-  return (rawElements(raw?.text) ?? []).map(text => recordOf(text) ?? {});
+function num(rec: Obj, key: string): bigint {
+  const v = own(rec, key);
+  if (v === null || typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 4611686018427387904) return 0n;
+  return int64OfFloat(v);
 }
 
-/** compactJSON: json.Compact of raw (escapeHTML off), raw itself when it does not compact; a Go string. */
-export function compactJSON(raw: GoRawJSON | undefined): string {
-  if (raw === undefined || raw.text.length === 0) return '';
-  try {
-    return compact(raw.text, false);
-  } catch {
-    return raw.text;
-  }
-}
-
-/** The UTF-16 length of a decoded string (pi's string length). */
-function utf16Len(s: string): number {
-  return s.length;
+/** [f, ok]: rec[key] as a float64 (null = 0). */
+function float(rec: Obj | null, key: string): [number, boolean] {
+  const v = rec !== null && Object.hasOwn(rec, key) ? rec[key] : undefined;
+  if (v === null) return [0, true];
+  return typeof v === 'number' && Number.isFinite(v) ? [v, true] : [0, false];
 }
 
 /** modelID keeps a plain model id (≤128 bytes of [A-Za-z0-9._:/@+-]); anything else is "". */
@@ -146,12 +118,30 @@ function modelID(s: string): string {
   return /^[A-Za-z0-9._:/@+-]+$/.test(s) ? s : '';
 }
 
-// ---- the folds --------------------------------------------------------------
-
-interface Fold {
-  add(rec: RawMap): void;
-  context(): Context;
+/** "<provider>/<model>" when both are present and plain. */
+function piModel(provider: string, model: string): string {
+  if (provider === '' || model === '') return '';
+  return modelID(provider + '/' + model);
 }
+
+/** The UTF-16 length of a decoded string (pi's string length). */
+function utf16Len(s: string): number {
+  return s.length;
+}
+
+/** The UTF-8 byte length of compact JSON text (every lone surrogate below counts as one byte, as Go's does). */
+function byteCount(text: string): number {
+  return Buffer.byteLength(text) - 2 * (text.match(/[\udc80-\udcff]/gu)?.length ?? 0);
+}
+
+/** json text of a compactly re-marshaled value: what a harness that writes JSON.stringify output carries. */
+function compactJSON(v: unknown): string {
+  return v === undefined ? '' : JSON.stringify(v);
+}
+
+const isObj = (v: unknown): v is Obj => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+// ---- pi's fold ---------------------------------------------------------------
 
 /** pi's estimate of n characters: ceil(n / 4). */
 function piEstimateChars(chars: number): bigint {
@@ -162,15 +152,16 @@ function piEstimateChars(chars: number): bigint {
 const piImageChars = 4800;
 
 /** A string content or the text and image blocks of a block list (UTF-16 code units, as pi counts). */
-function piContentChars(raw: GoRawJSON | undefined): number {
-  if (raw?.text.startsWith('"')) return utf16Len(fixDecoded(JSON.parse(raw.text)));
+function piContentChars(content: unknown): number {
+  if (typeof content === 'string') return utf16Len(content);
+  if (!Array.isArray(content)) return 0;
   let chars = 0;
-  for (const text of rawElements(raw?.text) ?? []) {
-    const b = recordOf(text);
-    if (!b && text !== 'null') return 0;
-    switch (str(b, 'type')) {
+  for (const b of content) {
+    if (b === null) continue;
+    if (!isObj(b)) return 0; // an element that is not a block spoils the estimate
+    switch (str(b.type)) {
       case 'text':
-        chars += utf16Len(str(b, 'text'));
+        chars += utf16Len(str(b.text));
         break;
       case 'image':
         chars += piImageChars;
@@ -180,63 +171,65 @@ function piContentChars(raw: GoRawJSON | undefined): number {
   return chars;
 }
 
+/** The blocks of a content value: only its block list (a plain string content has none); a non-block element reads as none. */
+function blocks(content: unknown): Obj[] {
+  if (!Array.isArray(content)) return [];
+  const out: Obj[] = [];
+  for (const b of content) out.push(isObj(b) ? b : {});
+  return out;
+}
+
 /** pi's chars/4 estimate of one message (estimateTokens). */
-function piEstimate(msg: RawMap | null): bigint {
+function piEstimate(msg: Obj): bigint {
   let chars = 0;
-  switch (str(msg, 'role')) {
+  switch (str(own(msg, 'role'))) {
     case 'system': {
-      chars = piContentChars(rawOf(msg, 'content'));
-      const [sections] = obj(msg, 'sections');
-      if (sections && Object.values(sections).every(s => s.text === 'null' || s.text.startsWith('"'))) {
-        for (const key of Object.keys(sections)) chars += utf16Len(str(sections, key));
+      chars = piContentChars(own(msg, 'content'));
+      const sections = own(msg, 'sections');
+      if (isObj(sections) && Object.values(sections).every(s => s === null || typeof s === 'string')) {
+        for (const key of Object.keys(sections)) chars += utf16Len(str(sections[key]));
       }
-      const added = rawOf(msg, 'toolsAdded');
-      if (added !== undefined && added.text !== 'null') chars += byteCount(compactJSON(added));
+      const added = own(msg, 'toolsAdded');
+      if (added !== undefined && added !== null) chars += byteCount(compactJSON(added));
       break;
     }
     case 'user':
     case 'custom':
     case 'toolResult':
-      chars = piContentChars(rawOf(msg, 'content'));
+      chars = piContentChars(own(msg, 'content'));
       break;
     case 'assistant':
-      for (const b of blockList(rawOf(msg, 'content'))) {
-        switch (str(b, 'type')) {
+      for (const b of blocks(own(msg, 'content'))) {
+        switch (str(own(b, 'type'))) {
           case 'text':
-            chars += utf16Len(str(b, 'text'));
+            chars += utf16Len(str(own(b, 'text')));
             break;
           case 'thinking':
-            chars += utf16Len(str(b, 'thinking'));
+            chars += utf16Len(str(own(b, 'thinking')));
             break;
           case 'toolCall':
-            chars += utf16Len(str(b, 'name')) + byteCount(compactJSON(rawOf(b, 'arguments')));
+            chars += utf16Len(str(own(b, 'name'))) + byteCount(compactJSON(own(b, 'arguments')));
             break;
         }
       }
       break;
     case 'bashExecution':
-      chars = utf16Len(str(msg, 'command')) + utf16Len(str(msg, 'output'));
+      chars = utf16Len(str(own(msg, 'command'))) + utf16Len(str(own(msg, 'output')));
       break;
     case 'branchSummary':
     case 'compactionSummary':
-      chars = utf16Len(str(msg, 'summary'));
+      chars = utf16Len(str(own(msg, 'summary')));
       break;
   }
   return piEstimateChars(chars);
 }
 
-/** "<provider>/<model>" when both are present and plain. */
-function piModel(provider: string, model: string): string {
-  if (provider === '' || model === '') return '';
-  return modelID(provider + '/' + model);
-}
-
 /** A reply's context tokens when its usage is valid. */
-function piUsage(msg: RawMap | null): [bigint, boolean] {
-  const stop = str(msg, 'stopReason');
+function piUsage(msg: Obj): [bigint, boolean] {
+  const stop = str(own(msg, 'stopReason'));
   if (stop === 'aborted' || stop === 'error') return [0n, false];
-  const [usage, ok] = obj(msg, 'usage');
-  if (!ok) return [0n, false];
+  const usage = own(msg, 'usage');
+  if (usage === undefined || !isObj(usage)) return [0n, false];
   let tokens = num(usage, 'totalTokens');
   if (tokens === 0n) tokens = int64(num(usage, 'input') + num(usage, 'output') + num(usage, 'cacheRead') + num(usage, 'cacheWrite'));
   return [tokens, tokens > 0n];
@@ -246,70 +239,44 @@ function piUsage(msg: RawMap | null): [bigint, boolean] {
  * pi's count (getContextUsage): the last valid reply's usage — stopReason
  * neither "aborted" nor "error", totalTokens or the sum of its parts above
  * zero — plus a chars/4 estimate of every message after it; the estimate of
- * every message while there is no reply yet; unknown after a compaction
- * until a valid reply follows it.
+ * every message while there is no reply yet.
  */
-class PiFold implements Fold {
+class PiFold {
   usage = 0n;
-  haveUsage = false;
   trailing = 0n;
   messages = false;
-  compacted = false;
   model = '';
   at = '';
-  add(rec: RawMap): void {
-    const at = str(rec, 'timestamp');
-    switch (str(rec, 'type')) {
-      case 'model_change': {
-        const m = piModel(str(rec, 'provider'), str(rec, 'modelId'));
-        if (m !== '') this.model = m;
-        break;
-      }
-      case 'compaction':
-        this.compacted = true;
-        this.haveUsage = false;
-        this.usage = 0n;
-        this.trailing = piEstimateChars(byteCount(str(rec, 'summary')));
+
+  add(message: Obj, at: string): void {
+    if (str(own(message, 'role')) === 'assistant') {
+      const m = piModel(str(own(message, 'provider')), str(own(message, 'model')));
+      if (m !== '') this.model = m;
+      const [tokens, valid] = piUsage(message);
+      if (valid) {
+        this.usage = tokens;
+        this.trailing = 0n;
+        this.messages = true;
         this.at = at;
-        break;
-      case 'branch_summary':
-        this.countMessage(piEstimateChars(byteCount(str(rec, 'summary'))), at);
-        break;
-      case 'custom_message':
-        this.countMessage(piEstimateChars(piContentChars(rawOf(rec, 'content'))), at);
-        break;
-      case 'message': {
-        const [msg, ok] = obj(rec, 'message');
-        if (!ok) return;
-        if (str(msg, 'role') === 'assistant') {
-          const m = piModel(str(msg, 'provider'), str(msg, 'model'));
-          if (m !== '') this.model = m;
-          const [tokens, valid] = piUsage(msg);
-          if (valid) {
-            this.usage = tokens;
-            this.haveUsage = true;
-            this.trailing = 0n;
-            this.compacted = false;
-            this.messages = true;
-            this.at = at;
-            return;
-          }
-        }
-        this.countMessage(piEstimate(msg), at);
-        break;
+        return;
       }
     }
+    this.countMessage(piEstimate(message), at);
   }
+
   countMessage(tokens: bigint, at: string): void {
     this.trailing = int64(this.trailing + tokens);
     this.messages = true;
     this.at = at;
   }
+
   context(): Context {
-    if (this.compacted || !this.messages) return { tokens: 0, tokensKnown: false, model: this.model, at: '' };
+    if (!this.messages) return { tokens: 0, tokensKnown: false, model: this.model, at: '' };
     return { tokens: goInt(int64(this.usage + this.trailing)), tokensKnown: true, model: this.model, at: this.at };
   }
 }
+
+// ---- claude's fold -----------------------------------------------------------
 
 /**
  * The chat header's count of a claude session: the last main-chain (not
@@ -318,19 +285,19 @@ class PiFold implements Fold {
  * it with its compactMetadata.postTokens, or leaves it unknown when it
  * reported none.
  */
-class ClaudeFold implements Fold {
+class ClaudeFold {
   tokens = 0n;
   known = false;
   model = '';
   at = '';
-  add(rec: RawMap): void {
-    if (bool(rec, 'isSidechain')) return;
-    const at = str(rec, 'timestamp');
-    switch (str(rec, 'type')) {
+
+  add(rec: Obj, at: string): void {
+    if (own(rec, 'isSidechain') === true) return;
+    switch (str(own(rec, 'type'))) {
       case 'system': {
-        if (str(rec, 'subtype') !== 'compact_boundary') return;
-        const [meta] = obj(rec, 'compactMetadata');
-        const [post, ok] = float(meta, 'postTokens');
+        if (str(own(rec, 'subtype')) !== 'compact_boundary') return;
+        const meta = own(rec, 'compactMetadata');
+        const [post, ok] = float(isObj(meta) ? meta : null, 'postTokens');
         this.known = ok && post >= 0 && Number.isFinite(post);
         this.tokens = 0n;
         this.at = at;
@@ -338,15 +305,15 @@ class ClaudeFold implements Fold {
         break;
       }
       case 'assistant': {
-        const [msg, ok] = obj(rec, 'message');
-        if (!ok) return;
-        let m = str(msg, 'model');
+        const msg = own(rec, 'message');
+        if (msg === undefined || (msg !== null && !isObj(msg))) return;
+        let m = str(own(isObj(msg) ? msg : {}, 'model'));
         if (m !== '<synthetic>') {
           m = modelID(m);
           if (m !== '') this.model = m;
         }
-        const [usage, uok] = obj(msg, 'usage');
-        if (!uok) return;
+        const usage = isObj(msg) ? own(msg, 'usage') : undefined;
+        if (usage === undefined || !isObj(usage)) return;
         const total = int64(num(usage, 'input_tokens') + num(usage, 'cache_creation_input_tokens') + num(usage, 'cache_read_input_tokens') + num(usage, 'output_tokens'));
         if (total > 0n) {
           this.tokens = total;
@@ -357,29 +324,68 @@ class ClaudeFold implements Fold {
       }
     }
   }
+
   context(): Context {
     if (!this.known) return { tokens: 0, tokensKnown: false, model: this.model, at: '' };
     return { tokens: goInt(this.tokens), tokensKnown: true, model: this.model, at: this.at };
   }
 }
 
+// ---- the fold of one task run's stdout ----------------------------------------
+
+/** Go `t.UTC().Format(time.RFC3339Nano)`: the fraction without trailing zeros, none when it is zero. */
+function rfc3339Nano(t: Date): string {
+  const iso = t.toISOString(); // YYYY-MM-DDTHH:MM:SS.mmmZ
+  const fraction = iso.slice(20, 23).replace(/0+$/, '');
+  return `${iso.slice(0, 19)}${fraction ? `.${fraction}` : ''}Z`;
+}
+
 /**
- * Folds the records fed to it into the context usage so far. feed and
- * context are synchronous; a malformed or torn line is skipped, never an
- * error.
+ * Folds one task attempt's stdout records into its context usage: one record
+ * per line, parsed directly. A pi `message_end` folds the message it carries
+ * (stamped with the receive time — the stream's records carry none); a
+ * claude `assistant` / `system` record folds its own message or compaction
+ * boundary, stamped with its own timestamp when it carries one and the
+ * receive time otherwise. Any other line — a turn marker, a tool event, a
+ * malformed record — is not consumed and answers null; feed answers the
+ * context as it stands after folding the line.
  */
 export class ContextReader {
-  readonly #harness: string;
-  #fold!: Fold;
+  readonly #claude: boolean;
+  #fold: PiFold | ClaudeFold;
+  readonly #now: () => Date;
 
-  /** A reader for the given harness: "claude", or pi's session format for anything else. */
-  constructor(harness: string) {
-    this.#harness = harness;
-    this.#fold = harness === 'claude' ? new ClaudeFold() : new PiFold();
+  /** A reader for the given harness: "claude", or pi's stream format for anything else. */
+  constructor(harness: string, now: () => Date = () => new Date()) {
+    this.#claude = harness === 'claude';
+    this.#fold = this.#claude ? new ClaudeFold() : new PiFold();
+    this.#now = now;
   }
 
-  feed(line: Uint8Array | string): Context {
-    this.#foldLine(line);
+  feed(line: string): Context | null {
+    const text = goTrimSpace(line);
+    if (text === '' || text[0] !== '{') return null;
+    let value: unknown;
+    try {
+      value = JSON.parse(text);
+    } catch {
+      return null;
+    }
+    if (!isObj(value)) return null;
+    const rec = value;
+    if (typeof own(rec, 'type') !== 'string') return null;
+    if (own(rec, 'timestamp') !== undefined && own(rec, 'timestamp') !== null && typeof own(rec, 'timestamp') !== 'string') return null;
+    if (this.#claude) {
+      const type = own(rec, 'type');
+      if (type !== 'assistant' && type !== 'system') return null;
+      const stamp = str(own(rec, 'timestamp'));
+      (this.#fold as ClaudeFold).add(rec, stamp !== '' ? stamp : rfc3339Nano(this.#now()));
+      return this.#fold.context();
+    }
+    if (own(rec, 'type') !== 'message_end') return null;
+    const message = own(rec, 'message');
+    if (message === undefined || message === null) return null;
+    if (isObj(message)) (this.#fold as PiFold).add(message, rfc3339Nano(this.#now()));
     return this.#fold.context();
   }
 
@@ -387,21 +393,4 @@ export class ContextReader {
   context(): Context {
     return this.#fold.context();
   }
-
-  #foldLine(line: Uint8Array | string): void {
-    const text = goTrimSpace(typeof line === 'string' ? line : byteText(line));
-    if (text === '' || text[0] !== '{') return;
-    const rec = recordOf(text);
-    if (rec) this.#fold.add(rec);
-  }
-}
-
-/** Go's NewContextReader. */
-export function newContextReader(harness: string): ContextReader {
-  return new ContextReader(harness);
-}
-
-/** marshal of a string as encoding/json writes it (a text block a plain string content becomes). */
-export function textBlock(s: string): RawMap {
-  return { type: new GoRawJSON('"text"'), text: new GoRawJSON(quote(s)) };
 }
