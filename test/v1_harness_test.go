@@ -262,7 +262,7 @@ type v1Install struct {
 	strippedWF string
 	// withoutLane makes the next workflows copy the shipped tree with this
 	// one lane left out (the scenario: a daemon whose release
-	// no longer installs a work item's bundle). Reset strippedWF when
+	// does not install a work item's bundle). Reset strippedWF when
 	// setting it mid-scenario.
 	withoutLane string
 	// stripWallBudgets removes every step-level `budget: { wall_minutes }`
@@ -639,7 +639,7 @@ const vehicleLane = "micro"
 // v1AcceptanceContent is the content the harness's creators give an
 // execution ticket: an acceptance section with one criterion and an
 // analysis section, so the daemon's auto-pull claims it (it skips a
-// ticket listing no criterion or carrying no analysis, polyforge#27)
+// ticket listing no criterion or carrying no analysis)
 // and `pf queue` shows it without the needs-interaction marks.
 const v1AcceptanceContent = "## Acceptance\n\n- AC1 the scenario's ticket runs — carried by build\n\n## 分析\n\n- fixture：免分析（2026-11-14）\n"
 
@@ -1046,8 +1046,8 @@ func (d *v1Daemon) start() {
 // launch starts the daemon process without waiting for its UDS face.
 func (d *v1Daemon) launch() {
 	d.t.Helper()
-	// polyforge#106: no engine selection exists — the daemon argv carries
-	// no engine flag because the driver IS the engine; the legacy-lane
+	// no engine selection exists — the daemon argv carries
+	// no engine flag because the driver IS the engine; the lane
 	// hatch and its guard are retired with the lane they gated.
 	logf, err := os.Create(d.logPath)
 	if err != nil {
@@ -1325,7 +1325,7 @@ func (d *v1Daemon) capsuleDir(wi string) string {
 }
 
 // wiPathName answers the capsule directory / delivery branch name of wi —
-// "<project>-<seq>" (polyforge#144) — from its aihub record.
+// "<project>-<seq>" — from its aihub record.
 func wiPathName(t *testing.T, inst *v1Install, wi string) string {
 	t.Helper()
 	item, err := inst.client.GetWorkItem(wi)
@@ -1875,9 +1875,8 @@ func envelopeMicro() []map[string]any {
 }
 
 // ---------------------------------------------------------------------------
-// Shared small helpers. These used to live in whichever scenario file
-// defined them first; the migration rewrites every scenario file, so the
-// cross-file ones moved here once (compile-neutral re-homing — the
+// Shared small helpers. The cross-file ones live here, one copy for
+// every scenario file (compile-neutral re-homing — the
 // users are unchanged).
 
 // contains reports whether list carries s.

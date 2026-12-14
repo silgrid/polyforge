@@ -1,6 +1,6 @@
 package test
 
-// w113_workspace_mapping_acceptance_test.go: the polyforge#113
+// w113_workspace_mapping_acceptance_test.go: the
 // acceptance suite — authored against the SPEC (the capsule's
 // artifacts/e2e-scenarios.md, which mirrors spec.md's Acceptance
 // criteria and Scenario blocks), BEFORE the implementation lands. It
@@ -311,7 +311,7 @@ func (d *w113Daemon) processEnv() []string {
 		// insteadOf lines that rewrite the harness's forge-shaped project
 		// repo URLs (leaseableProjectRepos) back to their local bare
 		// repositories — without it the daemon's claim clone dials
-		// https://forge.invalid (polyforge#245 verification r1#1)
+		// https://forge.invalid
 		"GIT_CONFIG_GLOBAL=" + os.Getenv("GIT_CONFIG_GLOBAL"),
 		"GIT_CONFIG_NOSYSTEM=1",
 	}
@@ -980,7 +980,7 @@ func TestDaemonDefaultConfigLocation(t *testing.T) {
 // TestDaemonNoMappingRefusesStartup (renamed in meaning by the
 // single-host multi-AIHub work, spec requirement "A Cell with no workspace
 // MUST load"): a config with a complete connection and zero [workspace]
-// sections no longer refuses startup — the Host serves, the default Cell's
+// sections does not refuse startup — the Host serves, the default Cell's
 // data plane works, and its execution plane is closed with the reason on
 // GET /status (submits are refused naming it).
 func TestDaemonNoMappingRefusesStartup(t *testing.T) {
@@ -1467,8 +1467,8 @@ func TestQueueMergedAllMapped(t *testing.T) {
 // S20 — queue --project passes through unvalidated.
 // ---------------------------------------------------------------------------
 
-// TestQueueProjectPassThrough pins the second half of criterion
-// #15: `pf queue --project X` passes X to aihub unvalidated (mapped or
+// TestQueueProjectPassThrough pins the second half of the criterion:
+// `pf queue --project X` passes X to aihub unvalidated (mapped or
 // not) — the mapping governs placement, not knowledge. The flag-only
 // half (no config in play) is the kept face, green before AND after;
 // the config-bearing half is the new bar.
@@ -1608,7 +1608,7 @@ func TestDoctorHealthyMachine(t *testing.T) {
 	if !doc.OK {
 		t.Fatalf("pf doctor --json (healthy): ok is false (checks %+v, output %q)", doc.Checks, jout)
 	}
-	// polyforge#316: the step tiers catalog row went with the capability tier
+	// the step tiers catalog row is retired (it went with the capability tier)
 	for _, c := range doc.Checks {
 		if c.Name == "step tiers catalog" {
 			t.Fatalf("pf doctor --json (healthy): the retired %q row is back (output %q)", c.Name, jout)
@@ -1618,11 +1618,11 @@ func TestDoctorHealthyMachine(t *testing.T) {
 		switch c.Name {
 		case "claude statusline", "pi package",
 			"claude install layout", "pi install layout", "v1 harness leftovers", "retired chat state":
-			continue // the harness family (polyforge#142, #174): no harness in the scratch HOME
+			continue // the harness family: no harness in the scratch HOME
 		case "harness diagram guidance", "harness concise guidance":
 			continue // skip when no harness is installed, as here
 		case "daemon supervision":
-			// polyforge#174: this test runs its daemon directly, not under
+			// this test runs its daemon directly, not under
 			// the tmux restart loop — a warn, never a fail
 			if c.Status == "fail" {
 				t.Fatalf("daemon supervision failed: %s", c.Detail)
@@ -1875,7 +1875,7 @@ func TestDoctorUsageErrors(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// S29 — the legacy config fallback location is not read.
+// S29 — the retired config fallback location is not read.
 // ---------------------------------------------------------------------------
 
 func TestLegacyConfigLocationDropped(t *testing.T) {
@@ -1970,9 +1970,9 @@ func TestSkillsTeachMappingContract(t *testing.T) {
 
 // TestDaemonSourcesNoRetiredEnvTokens pins the zero-compat source
 // posture: neither retired env variable appears contiguously in the
-// daemon's source bytes — since polyforge#286 dev.29 the station's and
+// daemon's source bytes — the station's and
 // its engine's TS sources — the refusal copy names them at runtime only
-// (assembled from fragments, the #103/#106 greppable-floor convention).
+// (assembled from fragments, the greppable-floor convention).
 func TestDaemonSourcesNoRetiredEnvTokens(t *testing.T) {
 	root := v1Root(t)
 	tokens := []string{w113EnvProjectTok(), w113EnvWorkspaceTok()}

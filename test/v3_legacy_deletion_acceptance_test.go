@@ -1,6 +1,6 @@
 package test
 
-// v3_legacy_deletion_acceptance_test.go: the polyforge#106 acceptance
+// v3_legacy_deletion_acceptance_test.go: the legacy-deletion acceptance
 // suite — authored against the SPEC (the capsule's artifacts/e2e-scenarios.md,
 // which mirrors spec.md's Acceptance criteria and Scenario blocks), BEFORE
 // the deletion lands. It pins the post-deletion contract through the
@@ -17,7 +17,7 @@ package test
 //     shape) are RED before the deletion
 //     — assertion-level reds, never build reds — and must go green after.
 //
-// Self-policing: the retired legacy-face terms this suite greps for are
+// Self-policing: the retired-face terms this suite greps for are
 // assembled at RUNTIME from fragments (v3Tok) so that THIS file never
 // carries any of the tokens it polices — the grep-clean scenario stays
 // honest about its own bytes.
@@ -38,7 +38,7 @@ import (
 // Retired-face tokens, assembled from fragments at runtime.
 // ---------------------------------------------------------------------------
 
-// v3Tok joins parts into one legacy-face token. The fragmentation is
+// v3Tok joins parts into one retired-face token. The fragmentation is
 // deliberate: the grep-clean scenario below scans every non-markdown
 // code/build file in the repo INCLUDING this one, so the tokens it
 // polices must never appear as contiguous bytes here.
@@ -56,7 +56,7 @@ func v3SpecFloorTerms() []string {
 	return []string{
 		v3Tok("use", "-", "driver"),                   // both dash spellings of the retired engine flag, and every pin of them
 		v3Tok("Use", "Driver"),                        // the engine Config plumbing (and its Explicit sibling)
-		v3Tok("spawn", "Agent"),                       // the legacy recover cascade's spawn entry
+		v3Tok("spawn", "Agent"),                       // the retired recover cascade's spawn entry
 		v3Tok("resume", "Source"),                     // the resume→fresh cascade discriminator
 		v3Tok("transcript", "Readable"),               // the cascade's transcript probe
 		v3Tok("build", "Prompt"),                      // the WI-Agent prompt assembly face
@@ -80,7 +80,7 @@ func v3SpecFloorTerms() []string {
 		v3Tok("jobs/{wi}/", "observe"),                // the retired observe route
 		v3Tok("Start", "Intent"),                      // the retired start-intent plumbing
 		v3Tok("sync", "Transcript", "Before", "Seal"), // the job-level seal-time transcript overwrite
-		v3Tok("pending", "-", "results"),              // the retired result-envelope drop directory (polyforge#12: hand-offs moved to the step-call ledger)
+		v3Tok("pending", "-", "results"),              // the retired result-envelope drop directory (its hand-offs live on the step-call ledger)
 	}
 }
 
@@ -125,7 +125,7 @@ func v3StartDaemon(t *testing.T, inst *v1Install, sock, dataDir, workspace, mach
 		"--workflows-dir", inst.workflowsPath(),
 		"--pi-bin", inst.fakepiPath,
 		"--claude-bin", "/nonexistent/claude-test-guard",
-		// polyforge#113: the mapping config is the only workspace source
+		// the mapping config is the only workspace source
 		// (and the config isolation file — never an operator's).
 		"--config", mappingConfigPath(t, d.workspace, []string{v1Project}),
 	}
@@ -274,7 +274,7 @@ func TestDriverLifecycleProductionArgv(t *testing.T) {
 	capDir := d.capsuleDir(wi)
 
 	// Claim→clone: the task repo lands in the capsule before the agent
-	// spawns (the #108 claim lane is a kept face).
+	// spawns (the claim lane is a kept face).
 	waitUntil(t, 30*time.Second, "task repo never cloned into the capsule", func() bool {
 		_, err := os.Stat(filepath.Join(capDir, "repos", "demo-src", "hello.txt"))
 		return err == nil
@@ -422,8 +422,8 @@ func TestGrepCleanDeletedFaces(t *testing.T) {
 }
 
 // v3D15ReplayFixture is the one collected data file the scan skips;
-// v3D15ReplayParsed is its parse exported as JSON (polyforge#286 R11,
-// supervise/parsed_export_test.go), which carries the same collected tool
+// v3D15ReplayParsed is its parse exported as JSON
+// (supervise/parsed_export_test.go), which carries the same collected tool
 // arguments and is skipped with it.
 const (
 	v3D15ReplayFixture = "conformance/corpus/dev28/go-testdata/supervise/testdata/pi-session-replay.jsonl"
