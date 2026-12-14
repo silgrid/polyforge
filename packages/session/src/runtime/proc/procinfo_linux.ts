@@ -1,8 +1,8 @@
-// procinfo_linux.ts — the /proc reads the cleanup layers and the orphan reap make (polyforge#286 dev.29 D1b).
+// procinfo_linux.ts — the /proc reads the cleanup sweep and the orphan reap make (polyforge#286 dev.29 D1b).
 // Go: internal/polyforge/runtime/procinfo_linux.go. Linux only: procinfo_darwin.go and its kern.procargs2
 // parser (procargs.go) are not ported. Every read is async (F1 convention 1).
 
-import { readFile, readdir, readlink, stat } from 'node:fs/promises';
+import { readFile, readdir, stat } from 'node:fs/promises';
 import { parseProcStat } from '@polyforge/kernel';
 
 /** The procfs mount. */
@@ -36,7 +36,7 @@ function parseInt64(s: string): number | null {
   return /^[+-]?\d+$/.test(s) ? Number(s) : null;
 }
 
-/** The btime of /proc/stat (seconds since the epoch), 0 when unreadable: the starttime comparisons' anchor. */
+/** The btime of /proc/stat (seconds since the epoch), 0 when unreadable: processStartStamp's wall-clock anchor. */
 export async function readBootTime(): Promise<number> {
   let raw: string;
   try {
@@ -51,8 +51,8 @@ export async function readBootTime(): Promise<number> {
 }
 
 /**
- * The pids (> 1) of every listed process: the walker behind the L1 snapshot, the L2 group proofs and the
- * L4/L5 sweeps. A read error rejects (the callers fail closed).
+ * The pids (> 1) of every listed process: the walker behind the group-empty proofs and the env-marker
+ * sweep. A read error rejects (the callers fail closed).
  *
  * Names only: the numeric entries of /proc are the process directories. With file types, an entry procfs lists
  * as DT_UNKNOWN (a process exiting while the list is read) makes Node lstat it, and the lstat of the vanished
@@ -75,11 +75,6 @@ export async function procListAll(): Promise<number[]> {
  */
 export async function procEnviron(pid: number): Promise<string[]> {
   return (await readFile(`${procRoot}/${pid}/environ`, 'utf8')).split('\0');
-}
-
-/** The process's working directory (the cwd readlink). */
-export async function procCwd(pid: number): Promise<string> {
-  return readlink(`${procRoot}/${pid}/cwd`);
 }
 
 /**

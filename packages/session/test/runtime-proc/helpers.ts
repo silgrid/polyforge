@@ -7,18 +7,12 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { formatTime } from '@polyforge/contract/host';
 import { procStat } from '../../src/runtime/proc/procinfo_linux.ts';
 import { scanEnvMarker } from '../../src/runtime/proc/cleanup.ts';
 
-/** A marker value unique to this test run (the L4 scan reads the whole host's /proc). */
+/** A marker value unique to this test run (the scan reads the whole host's /proc). */
 export function runMarker(base: string): string {
   return `${base}-${process.pid}-${randomBytes(4).toString('hex')}`;
-}
-
-/** time.Now().UTC().Format(time.RFC3339Nano) at millisecond precision. */
-export function nowStamp(): string {
-  return formatTime(new Date());
 }
 
 /** The processes one test owns, and its teardown. */
@@ -59,9 +53,9 @@ export class Owned {
       }
     }
     for (const [wi, d] of this.#markers) {
-      for (const id of await scanEnvMarker(wi, d)) {
+      for (const pid of await scanEnvMarker(wi, d)) {
         try {
-          process.kill(id.pid, 'SIGKILL');
+          process.kill(pid, 'SIGKILL');
         } catch { /* gone */ }
       }
     }
@@ -112,17 +106,16 @@ export async function until(cond: () => Promise<boolean>, boundMs = 5_000): Prom
 }
 
 /**
- * `sh -c "sleep 300 & exec sleep 300"` as its own session leader: a parent with one grandchild in the same group
- * (cleanup_test.go startTree). startedAt is the wall clock just before the fork, as Go's test stamps it.
+ * `sh -c "sleep 300 & exec sleep 300"` as its own session leader: a parent with one grandchild in the same
+ * group (cleanup_test.go startTree), both carrying the run's markers.
  */
-export async function startTree(o: Owned, wi: string, daemonID = ''): Promise<{ pid: number; startedAt: string }> {
-  const startedAt = nowStamp();
+export async function startTree(o: Owned, wi: string, daemonID = ''): Promise<{ pid: number }> {
   const c = o.start('sh', ['-c', 'sleep 300 & exec sleep 300'], wi === '' ? {} : { env: marked(wi, daemonID) });
   const pid = c.pid!;
   if (!await until(async () => (await groupMembers(pid)).length >= 2)) {
     throw new Error(`tree never grew a grandchild (members=${(await groupMembers(pid)).length})`);
   }
-  return { pid, startedAt };
+  return { pid };
 }
 
 /** Reads a pid a fixture wrote to file, waiting for it. */
