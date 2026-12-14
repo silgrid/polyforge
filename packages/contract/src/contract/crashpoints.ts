@@ -1,7 +1,6 @@
 // crashpoints.ts — the crash points of the kill -9 tests (kernel's at() arms one by name): every
 // point the Go pf named, with the package and file it lived in, and whether the TS rewrite keeps it under the same
-// name. Hand-maintained since dev.30 (polyforge#286 ROUTES); it was generated from the dev.28 Go pf's crash-point
-// registry until then.
+// name.
 
 export type CrashpointFamily =
   | "adopt.carriers"
@@ -81,7 +80,7 @@ export const CRASHPOINTS: readonly CrashpointInfo[] = [
   { point: "seal.pushed", family: "seal.pushed", package: "internal/polyforge/runtime", file: "internal/polyforge/runtime/runtime.go", ts: true },
   { point: "pause.persisted", family: "pause.persisted", package: "internal/polyforge/runtime", file: "internal/polyforge/runtime/runtime.go", ts: true },
   { point: "quarantine.between", family: "quarantine.between", package: "internal/polyforge/runtime", file: "internal/polyforge/runtime/scene.go", ts: true },
-  // rc.2 (TS only): a done close between its wrapping and its done session-end
+  // TS only: a done close between its wrapping and its done session-end
   { point: "seal.wrapping", family: "seal.wrapping", package: "packages/pf-engine/src/runtime", file: "packages/pf-engine/src/runtime/core/runtime.ts", ts: true },
   // TS only: the seal of a wrapped run gave the run notes left open their default mark, before the session ends
   { point: "seal.notes-marked", family: "seal.notes-marked", package: "packages/pf-engine/src/runtime/core", file: "packages/pf-engine/src/runtime/core/runtime.ts", ts: true },

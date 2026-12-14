@@ -1,4 +1,4 @@
-// The host's resources as the 调试 panel's 主机资源 card reads them (polyforge#315 MONITOR): what the host service's
+// The host's resources as the 调试 panel's 主机资源 card reads them: what the host service's
 // host-resources.ts answers to GET /api/workstation/resources and the page's renderer/debug/ reads. What the host
 // container may use (its cgroup v2 limits) and what it uses now, as limits and running counters: the page turns two
 // reads into rates. Both sides build it field by field (the host from its readers, the page in parseHostResources), so a

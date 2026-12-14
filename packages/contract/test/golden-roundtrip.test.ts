@@ -275,7 +275,7 @@ const analysisNotice = go.struct('cli.analysisNote', () => [
 ]);
 
 // The floor of typed verification on today's recordings (raise it with them). The doctor recordings' harness facts
-// still carry the retired source and source_kind fields, so they no longer fit cli.HarnessStatus; a doctor run is
+// still carry the retired source and source_kind fields, so they do not fit cli.HarnessStatus; a doctor run is
 // host-dependent and never re-recorded (replay/known.ts).
 const TYPED_FLOOR = 146;
 // At most this many passthrough fake bodies may be non-Go (11 today: the

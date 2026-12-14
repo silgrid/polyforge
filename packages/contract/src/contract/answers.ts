@@ -1,6 +1,6 @@
 // answers.ts — the decode of a pf op's answer: the ordered members the Go-style
 // JSON keeps (gojson's OrderedObject) read as the cli views pf answers (one
-// copy, polyforge#286 dev.29 CDEDUP; the ops that answer them: workitem's file
+// copy; the ops that answer them: workitem's file
 // and queue verbs, memory's recall and remember).
 
 import { parseOrdered } from './gojson.ts';

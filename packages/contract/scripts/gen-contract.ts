@@ -1,6 +1,6 @@
 // gen-contract.ts — generates packages/contract/src/contract/gen/*.ts, the part
 // of the contract that mirrors the Go AIHub, from its exported contract
-// (polyforge#286 dev.29 A0; dev.30 ROUTES: the rest — cli, protocol, crash
+// (the rest — cli, protocol, crash
 // points, PF_* names — is hand-maintained TS, the TS station its only
 // implementation):
 //

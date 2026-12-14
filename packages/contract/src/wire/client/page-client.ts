@@ -1,4 +1,4 @@
-// The page's online calls (shared/pi-web.ts until #572 T3E): every /api route the page reads or writes, as typed
+// The page's online calls (the former shared/pi-web.ts): every /api route the page reads or writes, as typed
 // methods over client(transport) (client.ts) and the page operations (ops/http.ts pageOps) — the transport that signs
 // in, renews a lost login and times each attempt is the page's own (ui/kit requests/page-transport.ts).
 import type { Operation } from '../../op.ts';
