@@ -1,5 +1,5 @@
 import type { Reply, Transport } from '@polyforge/contract';
-import { Workstation } from '../shared/workstation.ts';
+import { Workstation } from '@polyforge/ui/session/connection';
 
 export function workstationTransport(makeApi: ConstructorParameters<typeof Workstation>[0]): Transport & Pick<Workstation, 'subscribeTopic'> {
   const listeners = new Set<Parameters<Transport['onEvent']>[0]>();

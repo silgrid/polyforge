@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/ui/Dialog.tsx, apps/desktop/src/shared/workstation.ts, apps/desktop/src/shared/pi-web.ts
+// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/ui/Dialog.tsx, packages/ui/src/session/connection.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts
 // Owner 12-03: a dialog's ×, Esc and 取消 close it at any time, also while it works. A sign-in only reads, so closing
 // 主机设置 mid-way aborts it; nothing of it stays, and the next sign-in starts clean.
 import { expect, test } from '@playwright/test';

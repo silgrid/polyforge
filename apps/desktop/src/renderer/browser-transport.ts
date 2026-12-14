@@ -1,5 +1,5 @@
-import type { Connection, Transport } from '../../../../packages/contract/src/index.ts';
-import { PiWeb } from '../shared/pi-web.ts';
+import type { Connection, Transport } from '@polyforge/contract';
+import { PageTransport } from '@polyforge/ui/kit/requests';
 import { clientApp } from './client-workstations.ts';
 import { loginRenewal, setPageRelogin } from '@polyforge/ui/kit/browser';
 import type { LoginRenewal } from '@polyforge/ui/kit/browser';
@@ -26,7 +26,7 @@ export function browserTransport(): BrowserTransport & {
   const renewal = loginRenewal({
     app: clientApp,
     signIn: async (password, signal) => {
-      const api = new PiWeb(origin, 'browser');
+      const api = new PageTransport(origin, 'browser');
       const abort = () => api.close();
       signal.addEventListener('abort', abort, { once: true });
       try { await api.authenticate({ address: origin, auth: 'cookie', password }); }
@@ -39,7 +39,7 @@ export function browserTransport(): BrowserTransport & {
   });
   // The pages' own requests (fetchWithLogin) wait for the same renewal.
   setPageRelogin(() => renewal.renew());
-  const makeApi = () => new PiWeb(origin, 'browser', undefined, () => renewal.renew());
+  const makeApi = () => new PageTransport(origin, 'browser', undefined, () => renewal.renew());
   const transport = workstationTransport(address => {
     if (address.trim() !== origin && address.trim() !== `${origin}/`) throw new Error('主机地址必须等于当前页面的源地址。');
     return makeApi();

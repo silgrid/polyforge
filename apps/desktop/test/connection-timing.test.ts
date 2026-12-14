@@ -1,8 +1,8 @@
-// carries: apps/desktop/src/shared/page-stream.ts apps/station/src/event-stream.ts packages/ui/src/kit/request-links.ts apps/desktop/src/renderer/connection-bar-state.ts
+// carries: packages/ui/src/kit/browser/page-stream.ts apps/station/src/event-stream.ts packages/ui/src/kit/request-links.ts apps/desktop/src/renderer/connection-bar-state.ts
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { heartbeatMs } from '../../station/src/event-stream.ts';
-import { hostHeartbeatMs, idleTimeoutMs, openTimeoutMs, wakeStaleMs } from '../src/shared/page-stream.ts';
+import { hostHeartbeatMs, idleTimeoutMs, openTimeoutMs, wakeStaleMs } from '@polyforge/ui/kit/browser';
 import { probeMs, probeTimeoutMs } from '@polyforge/ui/kit/browser';
 import { requestShowAfterMs, restoredMs, showAfterMs } from '../src/renderer/connection-bar-state.ts';
 

@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/send-queue.ts, packages/ui/src/session/SendQueueList.tsx, apps/desktop/src/renderer/ConnectionBar.tsx, apps/desktop/src/shared/page-stream.ts, apps/desktop/src/shared/workstation.ts, apps/desktop/src/shared/pi-web.ts, apps/station/src/event-stream.ts, packages/session/src/host.ts, apps/station/src/request-ids.ts, apps/station/src/station.ts
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/send-queue.ts, packages/ui/src/session/SendQueueList.tsx, apps/desktop/src/renderer/ConnectionBar.tsx, packages/ui/src/kit/browser/page-stream.ts, packages/ui/src/session/connection.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, apps/station/src/event-stream.ts, packages/session/src/host.ts, apps/station/src/request-ids.ts, apps/station/src/station.ts
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { expect, test } from '@playwright/test';
@@ -259,7 +259,7 @@ test('a request whose time runs out is said by the connection bar alone, and the
   await expect(page.getByRole('button', { name: /^请求超时/ }).first()).toBeVisible();
   await control(page, 'stall', { on: true });
   const pane = await open(page, '请求超时');
-  // The page gives the pane's history read 25 s (shared/pi-web.ts): look once it has run out.
+  // The page gives the pane's history read 25 s (kit/requests page-transport.ts): look once it has run out.
   await page.clock.runFor(30_000);
   await expect(page.locator('.connection-bar')).toContainText('网络断开，正在重连…', { timeout: 45_000 });
   await expect(page.locator('.connection-bar')).toContainText('网络断开，正在重连…');

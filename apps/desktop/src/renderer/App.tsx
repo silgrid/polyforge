@@ -10,7 +10,7 @@ import { availableLanes } from './lanes.ts';
 import { candidateLabel, stepLabel, WorkStatus } from '@polyforge/ui';
 import { useDispatchModels, stepSettingsView, WorkExecution } from './pages/work-execution.tsx';
 import { HostMemoryNotice, FeedbackProvider } from '@polyforge/ui/host';
-import { hostHeartbeatMs, idleTimeoutMs, onHostNotice } from '../shared/page-stream.ts';
+import { hostHeartbeatMs, idleTimeoutMs, onHostNotice } from '@polyforge/ui/kit/browser';
 import { http1Connections, protocolOf, showAfterMs } from './connection-bar-state.ts';
 import './lazy-styles.ts?of=@polyforge/ui/workitem/dashboard';
 import './lazy-styles.ts?of=@polyforge/ui/memory';
@@ -86,7 +86,7 @@ const NativeHostUpdate = lazyView(() => import('./NativeHostUpdateCard.tsx').the
 const NativeRemoteDialog = lazyView(() => import('./settings/NativeRemoteDialog.tsx').then(module => module.NativeRemoteDialog),
   ({ onClose }, failed) => <LoadDialog view="远程 Linux 原生主机" failed={failed} onClose={onClose} />);
 
-/** The page's own wiring the 调试 panel reads (connection-bar-state.ts, shared/page-stream.ts), one object for the page's life. */
+/** The page's own wiring the 调试 panel reads (connection-bar-state.ts, kit/browser page-stream.ts), one object for the page's life. */
 const debugWiring = { http1Connections, linkDownAfterMs: showAfterMs, hostHeartbeatMs, idleTimeoutMs, protocolOf };
 
 /** The page's own host without the Mac app's list: 本机 for this Mac's own host only, else its host and port. */

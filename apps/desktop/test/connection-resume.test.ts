@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/shared/workstation.ts apps/desktop/src/shared/page-stream.ts apps/desktop/src/shared/pi-web.ts apps/station/src/event-stream.ts packages/session/src/host.ts apps/station/src/request-ids.ts
+// carries: packages/ui/src/session/connection.ts packages/ui/src/kit/browser/page-stream.ts packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts apps/station/src/event-stream.ts packages/session/src/host.ts apps/station/src/request-ids.ts
 // The page's connection to a real host service through a proxy that can cut it: a watch that lost its stream catches up
 // with exactly the events it missed, and a send whose answer was lost after the host ran it goes again with its request
 // ID without a second message.
@@ -16,8 +16,8 @@ import type { Adapter } from '@polyforge/session/service';
 import { readConfig } from '../../../packages/settings/index.ts';
 import { createStation } from '../../station/src/station.ts';
 import type { EventPacket } from '../../../packages/contract/src/index.ts';
-import { PiWeb } from '../src/shared/pi-web.ts';
-import { Workstation } from '../src/shared/workstation.ts';
+import { PageTransport } from '@polyforge/ui/kit/requests';
+import { Workstation } from '@polyforge/ui/session/connection';
 
 const password = 'connection-resume-fixture';
 
@@ -94,7 +94,7 @@ async function fixture(t: TestContext) {
   stationPort = (station.server.address() as { port: number }).port;
   const origin = `http://127.0.0.1:${proxy.port}`;
   const packets: EventPacket[] = [];
-  const ws = new Workstation(address => new PiWeb(address, false), packet => packets.push(packet));
+  const ws = new Workstation(address => new PageTransport(address, false), packet => packets.push(packet));
   t.after(async () => {
     ws.close();
     await station.close();

@@ -55,7 +55,7 @@ export function protocolOf(navigation: string | undefined, locationProtocol: str
 
 /**
  * The HTTP/1.1 hint (polyforge#286 dev.31, OD-DP6): `streams`, this login's event streams on the host as the page's own
- * stream's first frame counted them (shared/page-stream.ts loginStreams), at five or more leave this browser one of the
+ * stream's first frame counted them (kit/browser page-stream.ts loginStreams), at five or more leave this browser one of the
  * six connections at most; null on another protocol, an unknown one, or without a count.
  */
 export function poolHint(protocol: string | null, streams: number | null): string | null {

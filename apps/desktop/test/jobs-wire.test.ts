@@ -7,8 +7,8 @@ import {
 } from '../../../packages/contract/src/index.ts';
 import type { JobDispatchChange } from '../../../packages/contract/src/index.ts';
 import { isCandidateParts } from '../../../packages/contract/src/index.ts';
-import { PiWeb } from '../src/shared/pi-web.ts';
-import { Workstation } from '../src/shared/workstation.ts';
+import { PageTransport } from '@polyforge/ui/kit/requests';
+import { Workstation } from '@polyforge/ui/session/connection';
 
 const wi = 'wi_A1';
 const askedAt = '2026-11-10T10:00:00.000001Z';
@@ -52,7 +52,7 @@ function mockStation() {
       default: throw new Error('Unexpected mock path');
     }
   };
-  const ws = new Workstation(address => new PiWeb(address, false, fetchImpl), () => undefined);
+  const ws = new Workstation(address => new PageTransport(address, false, fetchImpl), () => undefined);
   const connect = async () => {
     const reply = await ws.call('connect', opts);
     assert.ok(reply.ok && reply.value && typeof reply.value === 'object' && 'key' in reply.value);

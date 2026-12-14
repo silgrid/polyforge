@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/request-links.ts, apps/desktop/src/renderer/connection-bar-state.ts, apps/desktop/src/shared/page-stream.ts, packages/ui/src/kit/page-debug.ts
+// carries: packages/ui/src/kit/request-links.ts, apps/desktop/src/renderer/connection-bar-state.ts, packages/ui/src/kit/browser/page-stream.ts, packages/ui/src/kit/page-debug.ts
 // A mobile link drops and comes back often: the page's short requests share one way back (an answer to any of them
 // clears them all), the bar waits longer while only short requests stall, a quiet stream ends when the page comes
 // back, and the 调试 copy keeps a log of the outages.
@@ -7,9 +7,9 @@ import test from 'node:test';
 import { ConnectionStatus } from '@polyforge/ui/kit/browser';
 import { probeMs, probeTimeoutMs, RequestLinks } from '@polyforge/ui/kit/browser';
 import { hiddenBar, nextBar, requestShowAfterMs, showAfterMs } from '../src/renderer/connection-bar-state.ts';
-import { PageStream, wakeStaleMs } from '../src/shared/page-stream.ts';
+import { PageStream, wakeStaleMs } from '@polyforge/ui/kit/browser';
 import { noteConnection, readPageDebug } from '@polyforge/ui/kit/browser';
-import type { PiWeb } from '../src/shared/pi-web.ts';
+import type { PageClient } from '@polyforge/contract';
 
 /** Timers the test runs by hand: `run()` fires the earliest one. */
 function manualTimers() {
@@ -89,7 +89,7 @@ test('coming back, a stream quiet for longer than one missed heartbeat ends as t
         return body;
       },
       streamCommand: async () => undefined,
-    } as unknown as PiWeb;
+    } as unknown as PageClient;
     const ended: (string | undefined)[] = [];
     const stream = new PageStream(api, { opened: () => undefined, ended: lost => { ended.push(lost); } });
     push.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ type: 'stream', id: 'page-1' })}\n\n`));
@@ -116,7 +116,7 @@ test('a stream still opening from the outage (no first frame for longer than one
       signal.addEventListener('abort', () => reject(signal.reason), { once: true });
     }),
     streamCommand: async () => undefined,
-  } as unknown as PiWeb;
+  } as unknown as PageClient;
   const ended: (string | undefined)[] = [];
   const stream = new PageStream(api, { opened: () => undefined, ended: lost => { ended.push(lost); } });
   const watch = stream.open('watch', 'w1', { session: 'a' }, { event: () => undefined, lost: () => undefined }).catch(() => undefined);

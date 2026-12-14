@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { PiWeb } from '../src/shared/pi-web.ts';
+import { PageTransport } from '@polyforge/ui/kit/requests';
 import { useClientState } from '@polyforge/ui/kit/state';
 import { ConnectionBar } from '../src/renderer/ConnectionBar.tsx';
 import { handleBack } from '@polyforge/ui/kit/browser';
@@ -16,7 +16,7 @@ import '../src/renderer/app-shell.css';
 import '@polyforge/ui/kit/components';
 
 // The page's transport, as App has it: every terminal is a channel of its one event stream.
-const transport = workstationTransport(() => new PiWeb(location.origin, 'browser'));
+const transport = workstationTransport(() => new PageTransport(location.origin, 'browser'));
 /** As App passes it (once for the page's life): a new lazy view each render would remount the panel's runs. */
 const shellLazy = { view: lazyView, copy: loadCopy };
 

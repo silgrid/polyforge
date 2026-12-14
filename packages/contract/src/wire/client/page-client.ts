@@ -119,13 +119,13 @@ export class PageClient {
   }
 
   /** One operation's request: the transport times each attempt (`timeoutMs`), carries a write's request ID and renews a lost login. */
-  private async raw(operation: Operation, input: PageCall = {}): Promise<Response> {
+  protected async raw(operation: Operation, input: PageCall = {}): Promise<Response> {
     const expand = client<Response>(request => this.send({ ...request, timeoutMs: input.timeoutMs, key: input.key, stream: input.stream }));
     return expand(operation, input);
   }
 
   /** One operation's JSON answer; a write carries its request ID (`key`, README「Request IDs」), the same on its repeat after a new login. */
-  private async json(operation: Operation, input: PageCall = {}) {
+  protected async json(operation: Operation, input: PageCall = {}) {
     const response = await this.raw(operation, { ...input, timeoutMs: input.timeoutMs ?? 25_000,
       ...(input.key === undefined && operation.method !== 'GET' && { key: randomUuid() }) });
     return record(await response.json());

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { PiWeb } from '../src/shared/pi-web.ts';
+import { PageTransport } from '@polyforge/ui/kit/requests';
 import { RunPane, useButlers } from '@polyforge/ui/execution';
 import { candidateLabel, stepLabel, WorkStatus } from '@polyforge/ui';
 import { MemoryView } from '@polyforge/ui/memory';
@@ -104,7 +104,7 @@ function Fixture() {
 async function renderFixture() {
   const root = createRoot(document.getElementById('root')!);
   if (new URLSearchParams(location.search).has('pane')) {
-    const transport = workstationTransport(() => new PiWeb(location.origin, 'browser'));
+    const transport = workstationTransport(() => new PageTransport(location.origin, 'browser'));
     const connection = await call(transport, 'connect', { address: location.origin, auth: 'none', password: '' });
     root.render(<PaneFixture transport={transport} connectionKey={connection.key} />);
     return;
@@ -115,7 +115,7 @@ async function renderFixture() {
   }
   const { App } = await import('../src/renderer/App.tsx');
   const origin = location.origin;
-  const transport = workstationTransport(() => new PiWeb(origin, 'browser'));
+  const transport = workstationTransport(() => new PageTransport(origin, 'browser'));
   root.render(<App transport={{
     ...transport, origin,
     resume: () => call(transport, 'connect', { address: origin, auth: 'none', password: '' }),

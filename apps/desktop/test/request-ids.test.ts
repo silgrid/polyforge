@@ -1,9 +1,9 @@
-// carries: apps/desktop/src/shared/pi-web.ts packages/ui/src/kit/connection-status.ts
+// carries: packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts packages/ui/src/kit/connection-status.ts
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AnswerLost, CommandOutcomeUnknown } from '../../../packages/contract/src/index.ts';
 import { connectionSnapshot, retryConnections } from '@polyforge/ui/kit/browser';
-import { PiWeb } from '../src/shared/pi-web.ts';
+import { PageTransport } from '@polyforge/ui/kit/requests';
 
 type Seen = { method: string; path: string; key: string | null };
 
@@ -22,7 +22,7 @@ test('every write carries its own Idempotency-Key, a read none; the repeat after
   const { seen, fetchImpl } = host((item, index) => index === 2
     ? Response.json({ error: 'login', accepted: false }, { status: 401 })
     : item.path === '/api/sessions' ? Response.json({ sessions: [] }) : Response.json({ success: true }));
-  const api = new PiWeb('https://station.example', false, fetchImpl, async () => { renewed++; });
+  const api = new PageTransport('https://station.example', false, fetchImpl, async () => { renewed++; });
   await api.list();
   await api.command('s1', { type: 'abort' });
   await api.command('s1', { type: 'abort' });
@@ -38,13 +38,13 @@ test('every write carries its own Idempotency-Key, a read none; the repeat after
 });
 
 test('a command whose answer never came is AnswerLost; a host failure answer stays a plain unknown outcome', async () => {
-  const lost = new PiWeb('https://station.example', false, async () => { throw new TypeError('fetch failed'); });
+  const lost = new PageTransport('https://station.example', false, async () => { throw new TypeError('fetch failed'); });
   await assert.rejects(lost.command('s1', { type: 'prompt', message: 'x' }), error => error instanceof AnswerLost);
   lost.close();
-  const proxy = new PiWeb('https://station.example', false, async () => new Response('bad gateway', { status: 502 }));
+  const proxy = new PageTransport('https://station.example', false, async () => new Response('bad gateway', { status: 502 }));
   await assert.rejects(proxy.command('s1', { type: 'prompt', message: 'x' }), error => error instanceof AnswerLost);
   proxy.close();
-  const failed = new PiWeb('https://station.example', false, async () => Response.json({ error: 'boom' }, { status: 500 }));
+  const failed = new PageTransport('https://station.example', false, async () => Response.json({ error: 'boom' }, { status: 500 }));
   await assert.rejects(failed.command('s1', { type: 'prompt', message: 'x' }),
     error => error instanceof CommandOutcomeUnknown && !(error instanceof AnswerLost));
   failed.close();
@@ -56,11 +56,11 @@ test('a request that gets no answer takes the request link down; any answer brin
     if (!online) throw new TypeError('fetch failed');
     return Response.json({ enabled: true, authenticated: true, sessions: [] });
   });
-  const api = new PiWeb('https://station.example', false, fetchImpl);
+  const api = new PageTransport('https://station.example', false, fetchImpl);
   await assert.rejects(api.list());
   assert.deepEqual(connectionSnapshot().sources, ['request']);
   // The caller's own abort is not the network.
-  const caller = new PiWeb('https://station.example', false, async (_input, init) => {
+  const caller = new PageTransport('https://station.example', false, async (_input, init) => {
     await new Promise((_resolve, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)));
     return new Response();
   });

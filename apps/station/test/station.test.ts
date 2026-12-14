@@ -1,4 +1,4 @@
-// carries: apps/station/*.ts apps/desktop/src/shared/pi-web.ts packages/contract/src/wire/client/wire.ts
+// carries: apps/station/*.ts packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts packages/contract/src/wire/client/wire.ts
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -16,7 +16,7 @@ import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { gunzipSync } from 'node:zlib';
 import { agentEvent, sse, TurnRefused, WriteRefused } from '@polyforge/contract';
-import { PiWeb } from '../../desktop/src/shared/pi-web.ts';
+import { PageTransport } from '@polyforge/ui/kit/requests';
 import {
   allowAll, presets, sameAccess, DeliveryRefused, SessionStore, type Access, type Adapter, type RuntimeInput,
 } from '@polyforge/session/service';
@@ -153,7 +153,7 @@ async function serve(t: TestContext, config: ReturnType<typeof readConfig>, adap
     req.on('error', reject);
     req.end(options?.body);
   });
-  const api = new PiWeb(stationOrigin, false, fetchImpl);
+  const api = new PageTransport(stationOrigin, false, fetchImpl);
   t.after(() => api.close());
   const raw = (url: string, options?: RequestInit) => fetchImpl(stationOrigin + url, options);
   return { api, raw, seen, server: station.server, close: station.close };
@@ -182,7 +182,7 @@ async function pageStream(raw: Awaited<ReturnType<typeof serve>>['raw'], cookie:
 }
 
 /** Watches one session on a page event stream of its own and reads that channel's events. */
-async function watch(api: PiWeb, id: string) {
+async function watch(api: PageTransport, id: string) {
   const controller = new AbortController();
   const stream = sse(await api.openStream(controller.signal));
   const first = await stream.next();
@@ -1440,7 +1440,7 @@ test('image prompts accept a valid image alone and reject invalid or oversized i
   } finally { await events.close(); }
 });
 
-test('PiWeb exercises both harnesses without starting one on create, list, history, lease or SSE', { timeout: 10_000 }, async t => {
+test('The page client exercises both harnesses without starting one on create, list, history, lease or SSE', { timeout: 10_000 }, async t => {
   const { config, workspace } = await setup(t);
   const pi = fakeAdapter();
   const claude = fakeAdapter();

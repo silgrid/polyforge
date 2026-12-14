@@ -1,4 +1,5 @@
 export { pageFetch } from './page-fetch.ts';
+export { PageTransport, type Relogin } from './page-transport.ts';
 export * from '../background-store.ts';
 export * from '../http-outcome.ts';
 export * from '../page-debug.ts';
