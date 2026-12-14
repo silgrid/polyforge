@@ -7,6 +7,7 @@ import ssh2Module from 'ssh2';
 import { createHash } from 'node:crypto';
 import type { EventEmitter } from 'node:events';
 import type { SshHostKey, SshTarget } from '../shared/client-app-bridge.ts';
+import { shellQuote } from '../shared/workstation-install.ts';
 
 /** An ssh2 key (utils.parseKey). */
 export type Ssh2Key = { type: string; comment: string; isPrivateKey(): boolean; getPublicSSH(): Buffer };
@@ -213,7 +214,7 @@ function lines(emit: (line: string) => void) {
   };
 }
 
-const execCommand = (argv: readonly string[]): string => `exec ${argv.map(arg => `'${arg.replaceAll("'", "'\\''")}'`).join(' ')}`;
+const execCommand = (argv: readonly string[]): string => `exec ${argv.map(shellQuote).join(' ')}`;
 
 export class SshConnection {
   private open = true;

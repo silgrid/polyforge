@@ -183,9 +183,10 @@ export class SshStore {
     return this.readTargetFile(TARGETS_FILE, isRemoteId);
   }
 
-  private writeTargets(targets: Record<WorkstationId, SshTarget>) {
+  /** One target file's `{schema: 1, targets}` (targets.json, aihub-targets.json). */
+  private writeTargetFile(file: string, targets: Record<string, SshTarget>): Promise<void> {
     const text = `${JSON.stringify({ schema: 1, targets }, null, 2)}\n`;
-    return writePrivateAtomic(this.fs, join(this.dir, TARGETS_FILE), Buffer.from(text, 'utf8'));
+    return writePrivateAtomic(this.fs, join(this.dir, file), Buffer.from(text, 'utf8'));
   }
 
   /** The SSH targets of hosts added over SSH, by host id; a damaged file reads as none (and is replaced at the next save). */
@@ -196,7 +197,7 @@ export class SshStore {
   saveTarget(id: WorkstationId, target: SshTarget): Promise<void> {
     return this.serial(async () => {
       const targets = await this.readTargets();
-      await this.writeTargets({ ...targets, [id]: { host: target.host, port: target.port, user: target.user } });
+      await this.writeTargetFile(TARGETS_FILE, { ...targets, [id]: { host: target.host, port: target.port, user: target.user } });
     });
   }
 
@@ -228,7 +229,7 @@ export class SshStore {
     return this.serial(async () => {
       const targets = await this.readTargetFile(AIHUB_TARGETS_FILE, id => aihubAddress(id) === id);
       targets[key] = { host: target.host, port: target.port, user: target.user };
-      await writePrivateAtomic(this.fs, join(this.dir, AIHUB_TARGETS_FILE), Buffer.from(`${JSON.stringify({ schema: 1, targets }, null, 2)}\n`, 'utf8'));
+      await this.writeTargetFile(AIHUB_TARGETS_FILE, targets);
     });
   }
 
@@ -239,7 +240,7 @@ export class SshStore {
       const targets = await this.readTargetFile(AIHUB_TARGETS_FILE, id => aihubAddress(id) === id);
       if (!key || !Object.hasOwn(targets, key)) return;
       delete targets[key];
-      await writePrivateAtomic(this.fs, join(this.dir, AIHUB_TARGETS_FILE), Buffer.from(`${JSON.stringify({ schema: 1, targets }, null, 2)}\n`, 'utf8'));
+      await this.writeTargetFile(AIHUB_TARGETS_FILE, targets);
     });
   }
 
@@ -249,7 +250,7 @@ export class SshStore {
       const targets = await this.readTargets();
       if (!Object.hasOwn(targets, id)) return;
       delete targets[id];
-      await this.writeTargets(targets);
+      await this.writeTargetFile(TARGETS_FILE, targets);
     });
   }
 }
