@@ -423,7 +423,7 @@ func (s *fullScan) report(c conf, w io.Writer) {
 	fmt.Fprintf(w, "rule\tlines\n")
 	seen := map[string]bool{}
 	for _, r := range c.rules {
-		if n, ok := s.rule[r.name]; ok {
+		if n, ok := s.rule[r.name]; ok && !seen[r.name] {
 			fmt.Fprintf(w, "%s\t%d\n", r.name, n)
 			seen[r.name] = true
 		}
