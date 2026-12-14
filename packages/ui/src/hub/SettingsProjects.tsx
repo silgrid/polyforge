@@ -5,14 +5,14 @@ import type {
   ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsHub, ProjectsList, ProjectUser, ProjectWrite,
 } from '@polyforge/contract';
 import { errorText } from '@polyforge/contract';
-import { ConfirmActionDialog, ErrorDetail, useConfirmAction } from '../../kit/ui/index.ts';
-import { connectionLost, HostError } from '../../kit/host-login.ts';
-import { GroupField, GroupSelect, InlineAdd, InlineField, InlineRefusal, InlineSelect, useInlineGroup } from '../../kit/settings/inline.tsx';
+import { ConfirmActionDialog, ErrorDetail, useConfirmAction } from '../kit/ui/index.ts';
+import { connectionLost, HostError } from '../kit/host-login.ts';
+import { GroupField, GroupSelect, InlineAdd, InlineField, InlineRefusal, InlineSelect, useInlineGroup } from '../kit/settings/inline.tsx';
 import { readProject, readProjects, searchUsers, writeProject } from './projects-client.ts';
-import type { SettingsPage, SettingsTarget, SettingsViewProps } from '../../kit/settings/types.ts';
-import { Button, Empty, failureDetail, Help, Icon, LearnMore, PageHead, ReadState, Row, Section, useDetailLevel, useSettingsAction } from '../../kit/settings/ui.tsx';
+import type { SettingsPage, SettingsTarget, SettingsViewProps } from '../kit/settings/types.ts';
+import { Button, Empty, failureDetail, Help, Icon, LearnMore, PageHead, ReadState, Row, Section, useDetailLevel, useSettingsAction } from '../kit/settings/ui.tsx';
 import './settings-projects.css';
-import { useReadAgain } from '../../kit/after-outage.ts';
+import { useReadAgain } from '../kit/after-outage.ts';
 
 // 设置 › AIHub › 项目: each AIHub's projects I can see on the left, one project's members and repos on
 // the right (lanes are installed for every project, on the 工作流 page). AIHub decides every permission; the page offers what the host derived (canManage, canCreate, reposBlock)

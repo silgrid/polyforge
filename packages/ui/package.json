@@ -17,6 +17,7 @@
     "./files": "./src/files/index.ts",
     "./files/model": "./src/files/model/index.ts",
     "./host": "./src/host/index.ts",
+    "./hub": "./src/hub/index.ts",
     "./kit/requests": "./src/kit/requests/index.ts",
     "./kit/browser": "./src/kit/browser/index.ts",
     "./kit/components": "./src/kit/components/index.ts",

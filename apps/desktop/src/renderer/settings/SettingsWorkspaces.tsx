@@ -13,8 +13,8 @@ import { WorkspaceSection } from '../pages/ConfigSections.tsx';
 import { InitResults, takenText } from '@polyforge/ui/workspace';
 import { Dialog, ErrorDetail, toast, useClosed } from '@polyforge/ui/kit/components';
 import { GroupField, InlineAdd, InlineChecks, InlineField, InlineSwitch } from '@polyforge/ui/kit/components';
-import { writeProject } from '@polyforge/ui/settings/models';
-import { suggestedProject } from '@polyforge/ui/settings/read';
+import { writeProject } from '@polyforge/ui/hub';
+import { suggestedProject } from '@polyforge/ui/hub';
 import { builtinBadge } from './SettingsAihub.tsx';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/kit/state';
 import { Button, Empty, failureDetail, Help, Icon, PageHead, PageTabs, ReadState, Row, Section, SectionHead, StatusBadge, useDetailLevel,

@@ -9,9 +9,9 @@ import type {
 import { Button, DangerZone, Empty, failureDetail, Help, Icon, PageHead, PageTabs, Row, Section, useDetailLevel } from '@polyforge/ui/kit/components';
 import type { BadgeTone, PageNotice, PageTab } from '@polyforge/ui/kit/components';
 import { WorkspacesTab } from './SettingsWorkspaces.tsx';
-import { ProjectsView, projectMeta, SettingsProjects, useProjectList } from '@polyforge/ui/settings/models';
-import type { ProjectList } from '@polyforge/ui/settings/models';
-import { adminCells, HubManagement, SettingsUsers } from '@polyforge/ui/settings/models';
+import { ProjectsView, projectMeta, SettingsProjects, useProjectList } from '@polyforge/ui/hub';
+import type { ProjectList } from '@polyforge/ui/hub';
+import { adminCells, HubManagement, SettingsUsers } from '@polyforge/ui/hub';
 import { usePhone } from '@polyforge/ui/kit/browser';
 import { AihubEmpty, BuiltinDetails, BuiltinRow, builtinName, builtinRowId } from './SettingsAihub.tsx';
 import { AihubVersionSection } from './AihubUpgrade.tsx';

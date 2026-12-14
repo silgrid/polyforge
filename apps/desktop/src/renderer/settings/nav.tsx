@@ -8,7 +8,7 @@ import { SettingsHealth } from './SettingsHealth.tsx';
 import { harnessSummary, SettingsModels } from '@polyforge/ui/settings/models';
 import { cellsNotices, cellsRead, cellsSummary, SettingsPolyforge } from './SettingsPolyforge.tsx';
 import { SettingsRemoteAccess } from './SettingsRemote.tsx';
-import { adminCells } from '@polyforge/ui/settings/models';
+import { adminCells } from '@polyforge/ui/hub';
 import { SettingsWorkstations } from './SettingsWorkstations.tsx';
 import { onPhone } from '@polyforge/ui/kit/browser';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/kit/state';

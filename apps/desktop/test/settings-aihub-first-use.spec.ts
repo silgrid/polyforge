@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/settings/aihub-intro.css, apps/desktop/src/renderer/settings/SettingsPolyforge.tsx, apps/desktop/src/renderer/settings/SettingsWorkspaces.tsx, packages/ui/src/settings/settings/SettingsProjects.tsx, apps/desktop/test/fixture.mjs
+// carries: apps/desktop/src/renderer/settings/aihub-intro.css, apps/desktop/src/renderer/settings/SettingsPolyforge.tsx, apps/desktop/src/renderer/settings/SettingsWorkspaces.tsx, packages/ui/src/hub/SettingsProjects.tsx, apps/desktop/test/fixture.mjs
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
 import { aihubRows, expectSettingsPage, goToSettings } from './settings-nav.ts';

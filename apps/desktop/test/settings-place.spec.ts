@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/kit/settings/types.ts, apps/desktop/src/renderer/settings/SettingsPolyforge.tsx, packages/ui/src/settings/settings/SettingsProjects.tsx, packages/ui/src/settings/settings/SettingsModels.tsx, apps/desktop/src/renderer/settings/SettingsWorkspaces.tsx, apps/desktop/src/renderer/settings/SettingsWorkstations.tsx, packages/ui/src/kit/settings/ui.tsx
+// carries: apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/kit/settings/types.ts, apps/desktop/src/renderer/settings/SettingsPolyforge.tsx, packages/ui/src/hub/SettingsProjects.tsx, packages/ui/src/settings/settings/SettingsModels.tsx, apps/desktop/src/renderer/settings/SettingsWorkspaces.tsx, apps/desktop/src/renderer/settings/SettingsWorkstations.tsx, packages/ui/src/kit/settings/ui.tsx
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';

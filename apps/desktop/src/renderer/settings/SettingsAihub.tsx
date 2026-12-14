@@ -6,7 +6,7 @@ import type { BuiltinState } from '../../../../../packages/contract/src/index.ts
 import { EmptyState } from '@polyforge/ui/kit/components';
 import { Button, Help, Icon, PageHead, Row, Section, StatusBadge } from '@polyforge/ui/kit/components';
 import type { BadgeTone } from '@polyforge/ui/kit/components';
-import '@polyforge/ui/settings/models';
+import '@polyforge/ui/hub';
 
 /** The list row's id: no Cell id can take it (Cell ids are [a-z0-9-]). */
 export const builtinRowId = ':builtin';
