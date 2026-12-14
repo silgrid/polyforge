@@ -12,7 +12,7 @@ import { offlinePf, pfConcurrency, type Pf } from '@polyforge/contract/host';
 import { createBus } from '@polyforge/events';
 import { Guard, Slots } from '@polyforge/execution';
 import type { Pair } from '@polyforge/workspace';
-import { snapshot as watchSnapshot } from '../../src/engine/watch.ts';
+import { snapshot as watchSnapshot } from '@polyforge/execution';
 import { stubScope, unregistered } from '../data-routes.ts';
 import { serveItems } from './items-fixture.ts';
 import { workItemsStation, type WorkReply } from './items-station.ts';

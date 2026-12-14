@@ -4,9 +4,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { cli } from '../../../../packages/contract/index.ts';
-import type { Activity } from '../../src/engine/live.ts';
-import { liveJob, type LiveRow } from '../../src/engine/live.ts';
-import type { ExecFace } from '../../src/engine/live.ts';
+import type { Activity } from '../../src/index.ts';
+import { liveJob, type LiveRow } from '../../src/index.ts';
+import type { ExecFace } from '../../src/index.ts';
 
 const T = { timeout: 10_000 };
 
@@ -25,8 +25,6 @@ const act = (o: Partial<Activity> = {}): Activity => ({
   inDispatch: true,
   candidate: 'claude:claude-opus-5-5:high',
   harness: 'claude',
-  waitCalls: 0,
-  waitSeconds: 0,
   context: null,
   ...o,
 });

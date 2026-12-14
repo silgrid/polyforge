@@ -16,9 +16,7 @@ import { laneRegistry, workflow } from '@polyforge/workflow';
 import { SessionClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, repoCloneDir, taskModels } from '@polyforge/workspace';
 import { projectDrivers } from './projects.ts';
-import { completeRun, wrapsUp } from './completion.ts';
-import { queryLoop } from './watch.ts';
-import { revalidation } from './revalidate.ts';
+import { completeRun, wrapsUp, queryLoop, revalidation } from '@polyforge/execution';
 import type { EngineOptions } from './host.ts';
 import type { StationServices } from '../services.ts';
 

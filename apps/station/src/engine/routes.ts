@@ -3,7 +3,8 @@ import { answerJSON, bindSocket, type Hub, type RouteRequest, type protocol } fr
 import { topics } from '@polyforge/events';
 import type { HubEngine } from '@polyforge/hub/host';
 import { readPiModels } from '@polyforge/settings';
-import { candidatePicks, type ToolInputs, type ToolPrincipal } from '@polyforge/execution';
+import { candidatePicks, readArtifact, remoteWatch, snapshot, transcript, type ToolInputs,
+  type ToolPrincipal } from '@polyforge/execution';
 import { GoRawJSON, PfError } from '@polyforge/kernel';
 import { butlerAddress, type Address, type Content, type LocalAddress, type MailPrincipal } from '@polyforge/messaging';
 import { override, overrideView, paramsView } from '@polyforge/workspace';
@@ -11,7 +12,6 @@ import { pollEvents } from '../events.ts';
 import { record, type Data } from '../http.ts';
 import type { StationServices } from '../services.ts';
 import { ownerPaused, type Connection } from './connect.ts';
-import { readArtifact, remoteWatch, snapshot, transcript } from './watch.ts';
 
 type Context = { services: StationServices; connection(c: Hub): Connection };
 type Call = { c: Connection; services: StationServices; body: Data; query: URLSearchParams; req: RouteRequest };
