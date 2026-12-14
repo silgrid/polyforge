@@ -3,15 +3,9 @@
 
 package test
 
-// w111_light_historical_replay_test.go (polyforge#111 u3): the historical
-// miss-replay corpus. Five real changes reached the develop lane's light
-// verification green and broke only at the integration full gate
-// (polyforge#87's five, each with its own fix ticket); one is replayed —
-// polyforge#20's and polyforge#74's targets went with the bare-metal
-// installer and the Go pf (polyforge#286), and their changes were Go pf
-// sources with no successor, so those two cases are retired; polyforge#51's
-// and polyforge#71's (with its covered counterpart) lived in the pi-web
-// nested root and went with pi-web/ (polyforge#286 dev.30). The case is
+// w111_light_historical_replay_test.go: the historical
+// miss-replay corpus: real changes that reached the develop lane's light
+// verification green and broke only at the integration full gate. The case is
 // replayed as its actual changed-path list — a synthetic commit on a clean
 // worktree of HEAD, the current tree's state and the current selection
 // rules — through the release-shipped engine's real --light report, at the
@@ -20,7 +14,7 @@ package test
 // records (the old set's measured counts plus the additions this change
 // allows): a selection rule that quietly regresses — or quietly balloons —
 // cannot land, the corpus reds. The judgment runs through the baseline commit
-// cases.json records (polyforge#126): a Test function the baseline commit
+// cases.json records: a Test function the baseline commit
 // does not define is named in the log as passed — the corpus judges the
 // tests the baseline already defines — and a baseline commit missing from
 // the clone fails loudly, never silently passes everything. The inputs and
@@ -271,7 +265,7 @@ func TestLightHistoricalReplay(t *testing.T) {
 				t.Fatalf("%s (%s): workflow CLI checks are not selected:\n%s", c.Id, c.Status, strings.Join(k.cmds, "\n"))
 			}
 			// The selection stays inside old ∪ allowed_new, item by item,
-			// through the baseline filter (polyforge#126): a Test function
+			// through the baseline filter: a Test function
 			// the baseline commit does not define is recorded as passed and
 			// named in the log, a baseline-era test newly selected is a
 			// violation, and every violation is reported — none is swallowed
@@ -334,7 +328,7 @@ func TestLightHistoricalReplay(t *testing.T) {
 
 	// A Test function added after the baseline commit and selected through
 	// a case path cannot red the case: the judge records it as passed, the
-	// log names it, and the caps do not count it (polyforge#126 AC2).
+	// log names it, and the caps do not count it (AC2).
 	t.Run("baseline-passes-a-test-added-after-it", func(t *testing.T) {
 		c := w111lrCaseById(doc, "polyforge-36")
 		harness := "test/conformance_workflows_test.go"
@@ -369,8 +363,7 @@ func TestLightHistoricalReplay(t *testing.T) {
 	// Baseline-era Test functions newly pulled in through a case path are
 	// still violations — two injections, so a judge that stops at the
 	// first violation cannot pass — the full list names them all at once,
-	// and both still count toward the caps (polyforge#126 AC3, the Q3/Q4
-	// rulings; review r1 #2).
+	// and both still count toward the caps (AC3).
 	t.Run("baseline-era-test-newly-selected-still-overruns", func(t *testing.T) {
 		c := w111lrCaseById(doc, "polyforge-36")
 		pull := "// w126: the literal workflows/_shared/scripts/revert.py pulls this file in\n"
@@ -449,7 +442,7 @@ func TestLightHistoricalReplay(t *testing.T) {
 		}
 		violationsJoined := strings.Join(violations, "\n")
 		// The malformed E2E item keeps its prefix-stripped shape (the
-		// suffix no longer matches), so its needle is the trailing text —
+		// suffix does not match), so its needle is the trailing text —
 		// the judged item, not the constructed command.
 		for _, bad := range []string{runTrailing, runUnparsed, "e2e-parallel.sh --extra", "not-an-identifier"} {
 			if strings.Contains(passedJoined, bad) {
@@ -484,8 +477,8 @@ func w111lrAllowedList(m map[string]bool) string {
 }
 
 // w111lrJudge compares one replayed selection against the case's recorded
-// old and allowed_new sets, through the corpus's baseline-commit filter
-// (polyforge#126): an item outside the sets that is a Test function the
+// old and allowed_new sets, through the corpus's baseline-commit filter:
+// an item outside the sets that is a Test function the
 // baseline commit does not define is answered as a pass-through record —
 // the corpus judges only the tests the baseline already defines — while
 // every other item outside the sets is a violation, and the answer carries
@@ -523,7 +516,7 @@ func w111lrJudge(c w111lrCase, r w111scReport, baseline string, atBaseline func(
 			}
 		case strings.Contains(c2.Cmd, "go test"):
 			measured["go_pkg_dirs"] = append(measured["go_pkg_dirs"], w111lrPkgDirs(c2.Cmd)...)
-			counts["pkg"]++ // the cap counts package commands, as #111 measured them
+			counts["pkg"]++ // the cap counts package commands, as the corpus measured them
 		}
 	}
 	allowed := map[string]map[string]bool{
@@ -593,7 +586,7 @@ func w111lrJudge(c w111lrCase, r w111scReport, baseline string, atBaseline func(
 	sort.Strings(violations)
 	sort.Strings(passed)
 	// The conf and suites caps' inputs are never Test functions and never
-	// pass through: counted whole, as #111 measured them.
+	// pass through: counted whole, as the corpus measured them.
 	counts["conf"] = len(measured["conf_cmds"])
 	counts["suites"] = len(measured["npm_suites"])
 	for _, n := range measured["e2e_run_names"] {

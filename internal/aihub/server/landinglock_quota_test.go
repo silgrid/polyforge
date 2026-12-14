@@ -2,8 +2,8 @@ package server
 
 // carries: internal/aihub/server/*, internal/aihub/core/*, internal/common/api/lease.go
 
-// landinglock_quota_test.go: the lease face's anti-replay quota isolation
-// (polyforge#245 AC3, decided Q12). Five waiting tickets and one holder:
+// landinglock_quota_test.go: the lease face's anti-replay quota isolation.
+// Five waiting tickets and one holder:
 // each ticket polls in its own (machine, lane, ticket) bucket, so a
 // waiting ticket that spends its whole poll quota cannot refuse the
 // holder's renew (its own lane and bucket) or another ticket's poll.

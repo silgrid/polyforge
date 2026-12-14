@@ -1,5 +1,5 @@
 // carries: packages/ui/src/host/debug/*, apps/desktop/src/renderer/App.tsx (its wiring), packages/host/src/host-resources*
-// The 调试 panel's 主机资源 card on a desktop (client README「调试面板」, polyforge#315): on top of the side panel, one
+// The 调试 panel's 主机资源 card on a desktop (client README「调试面板」): on top of the side panel, one
 // GET /api/workstation/resources every 5 s while it shows and the page is visible; a host's own limits, nothing
 // readable, a host without the route; the time choice beside the title, its history from the host on opening and on each
 // switch, remembered for the host, and the note when the window reaches back before the host started.
@@ -57,7 +57,7 @@ test('a Linux host in a browser: its own limits, curves after two reads, each di
   await expect(disks).toContainText('还有 /root/.pi');
   await expect(disks.getByRole('listitem').filter({ hasText: '/mnt/backup' })).toContainText('读不到');
   await expect(tile(page, '读写')).toContainText('整个容器合计');
-  // One column, as the whole panel (owner 12-06「上下排列」, the 13.png reference): each tile under the one before.
+  // One column, as the whole panel (「上下排列」): each tile under the one before.
   const tiles = await Promise.all(['CPU', '内存', '网络', '磁盘', '读写'].map(name => tile(page, name).boundingBox()));
   for (let i = 1; i < tiles.length; i++) expect(tiles[i]!.y, 'one column').toBeGreaterThan(tiles[i - 1]!.y + tiles[i - 1]!.height - 1);
   // The second read makes the first point: rates and curves.

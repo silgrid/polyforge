@@ -1,9 +1,10 @@
 package core
 
-// carries: deploy/sql/v0.3.16/upgrade.sql, deploy/sql/v0.3.16/probe.sql, deploy/sql/v0.3.16/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/upgrade_v0316_test.go
+// carries: deploy/sql/<sqlVer0316>/upgrade.sql, deploy/sql/<sqlVer0316>/probe.sql, deploy/sql/<sqlVer0316>/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/upgrade_v0316_test.go
 
-// upgrade_v0316_test.go — the deploy/sql/v0.3.16 window SQL (run notes
-// without a person's conclusion) on a POPULATED database at the schema
+// upgrade_v0316_test.go — the run notes
+// without a person's conclusion window SQL (deploy/sql, sqlVer0316) on a
+// POPULATED database at the schema
 // before it: the probe's run-once answers, every concluded note handled and
 // backed up, the rebuilt table's shape being the Core DDL's, and the
 // rollback giving every note its state and conclusion back.

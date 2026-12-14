@@ -1,4 +1,4 @@
-// The composer's 「@」 file menu (owner 2026-12-05, polyforge#286 dev.30), ported from pi-web (lib/file-fuzzy.ts), which
+// The composer's 「@」 file menu , which
 // mirrors Pi's TUI: @ starts a token at the start of the text or after whitespace, entries rank on the TUI's ladder, and
 // a chosen entry writes `@relative/path `.
 

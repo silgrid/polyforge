@@ -1,6 +1,6 @@
 package server
 
-// pf295_ready_items_test.go (polyforge#295 QUEUE-LOAD): the ready queue's
+// pf295_ready_items_test.go (QUEUE-LOAD): the ready queue's
 // ?view=items answer — the one a host's auto-pull asks for every few
 // seconds. It carries only the executable segment, each row without the
 // ticket's content and attrs but with the content_facts the drain checks

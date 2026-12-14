@@ -1,5 +1,4 @@
-// redo.test.ts — POST /analysis/redo (polyforge#286 dev.29 E7; Go: internal/polyforge/daemon/analysis_redo_test.go,
-// polyforge#233). The auto-pull wave itself is not this lane's (E4/E6): its half of the Go cases is pinned here through
+// redo.test.ts — POST /analysis/redo. The auto-pull wave's redo check is pinned here through
 // the face's redoBlocks, the one thing the wave asks.
 
 import assert from 'node:assert/strict';

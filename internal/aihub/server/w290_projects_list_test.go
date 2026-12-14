@@ -1,11 +1,11 @@
 package server
 
-// w290_projects_list_test.go — polyforge#290: GET /api/v1/projects is open
+// w290_projects_list_test.go — GET /api/v1/projects is open
 // to every key and answers the caller's readable projects — an unscoped
 // admin key every project, any other key the projects its user is a member
 // of (any role), a project-scoped key (an admin's too) at most its own
 // project, an outsider an empty page, no key AUTH-401. The deactivated
-// default (polyforge#30) and the whole-project row shape stay.
+// default and the whole-project row shape stay.
 
 import (
 	"net/http"

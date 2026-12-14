@@ -1,4 +1,4 @@
-// Acceptance driver for upgrading a shared AIHub from the Mac app (polyforge#302), run by hand against a TEST AIHub
+// Acceptance driver for upgrading a shared AIHub from the Mac app, run by hand against a TEST AIHub
 // (never a shared or public one): the main process's own AihubUpgrader, with a real SSH login (ssh2, the app-key
 // path) to the AIHub's server and the real server scripts, so the server downloads the channel files over HTTPS,
 // checks them and runs deploy.sh --on-server there. Only the channel pointer is local: a one-time channel key

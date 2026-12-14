@@ -39,7 +39,8 @@
 #   --rehearsal         full only: every step through rehearse on the test channel, signed with a key made for this run
 #                       (the release's private key is never read), the VM never asked; then Docker back to the baseline
 #                       and the logs scanned, the throwaway key deleted whatever the outcome. Release state and
-#                       artifacts are read through copies; no run summary. Runs are named <UTC>-286-rh-<tag>-<hex>, apart
+#                       artifacts are read through copies; no handoff (provenance-ok: handoff is the kit's own
+#                       step name). Runs are named <UTC>-286-rh-<tag>-<hex>, apart
 #                       from the release's, and never resume: a rehearsal starts over.
 # Env: RUN_DIR (with --resume: that run instead of the newest), PF_RELEASE_CONFIG (the release config, lib/config.sh;
 #      default ~/.config/polyforge-release/release.env), overrides RELEASE_STATE_DIR, RELEASE_GATE_RECORDS;
@@ -53,7 +54,7 @@ set -uo pipefail
 unset NODE_ENV
 # Files the kit writes get the modes the gates and the released packages assume: the umask the repository declares
 # (lib/env-settings.sh), whatever the caller's. What must stay private is made so explicitly, not by the umask: W and
-# L 0700 (below), the release state and the secret scan's cache 0700 (handoff.sh, gates.sh). provenance-ok: names the steps' own files
+# L 0700 (below), the release state and the secret scan's cache 0700 (handoff.sh, gates.sh) — provenance-ok: handoff.sh is the step script's own name.
 # shellcheck source=lib/env-settings.sh
 . "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib/env-settings.sh"
 KIT=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")
@@ -209,7 +210,8 @@ else
   L=$RAW/$name
   CREATED=$(utc)
   PUBLISHED=$CREATED   # every signed payload of this run (package.mjs, stage.mjs) carries it: reruns sign the same bytes
-  # The last release (any channel), as its run-summary step recorded it (README: 发布状态).
+  # The last release (any channel), as its handoff step recorded it (README: 发布状态) — provenance-ok: handoff
+# is the kit's own step name.
   [[ $MODE == site ]] || env_load "$STATE_DIR/last-release.env" || true
   if (( REHEARSAL )); then trap rehearsal_finish EXIT; fi
   if ! dry; then
@@ -238,7 +240,8 @@ say "提交：$head$( [[ -z $WANT_COMMIT ]] || printf '（= --commit）')；$REP
 say "W=$W"
 say "L=$L"
 dry && say '（dry-run：只打印命令和参数，不执行、不写任何文件）'
-# site runs: W/handoff.md is this summary (handoff.sh is for releases and updates the release state; a page is not one). provenance-ok: the kit's own step and output file
+# site runs: W/handoff.md is this summary — provenance-ok: handoff.md and handoff.sh are the kit's own
+# artifact and step names (the step is for releases and updates the release state; a page is not one).
 site_handoff() {   # site_handoff STATUS
   local cw=$W/channel run=- snap=-
   [[ -f $cw/run ]] && run=$(cat "$cw/run")

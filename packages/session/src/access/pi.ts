@@ -18,7 +18,7 @@ import type {
 /** The environment variable a Pi step's guard reads its compiled access from. */
 export const EnvStepAccess = 'PF_STEP_ACCESS';
 
-/** A native Pi session's built-in tools (dev.30 adapters/pi.ts nativeTools; the Bundle extensions' tools come on top). */
+/** A native Pi session's built-in tools (the Bundle extensions' tools come on top). */
 export const piSessionTools: readonly string[] = Object.freeze(['read', 'bash', 'grep', 'find', 'ls', 'edit', 'write', 'ask_question']);
 
 /** The built-in tools that never change a file or run a command: they pass the policy unchecked. */

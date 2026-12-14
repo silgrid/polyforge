@@ -1,4 +1,4 @@
-// The session access policy's judgement (polyforge#286 dev.31 AUTH-PI; design auth-model §2.2): the PF_PI_POLICY
+// The session access policy's judgement: the PF_PI_POLICY
 // reader against harness's compiler, each tool class's verdict, the write-root check on real paths, and the shared
 // command fixture matched through the extension's own copies of the segmenter and the matcher.
 import assert from 'node:assert/strict';

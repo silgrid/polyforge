@@ -240,9 +240,9 @@ pfc_at "$M" promote 20261202T000001Z-test-site-0-3-0-dev-26 --dry-run > "$T/s2-d
 ok 'site：pf-channel 接受这个 run（dry-run 只有 replace site/style.css）' bash -c '
   [[ $(jq -c "[.actions[] | [.action, .path]]" "$1") == "[[\"replace\",\"site/style.css\"]]" ]]' _ "$T/s2-dry.json"
 no 'site：输出目录已存在 → 拒绝' site_only "$T/s2"
-# A site file pf-channel published that this build does not write is removed (PROMOTE.json remove, the
+# A site file pf-channel published that the build does not write is removed (PROMOTE.json remove, the
 # plan's site.remove); one it never published (old/gone.html, put there by hand) stays live only, and so does an export
-# skill an older page build published (export-v02/<sha256>.tar: older hosts still name it). legacy.html and that kit provenance-ok: the fixture's own file name
+# skill an older page build published (export-v02/<sha256>.tar: older hosts still name it). legacy.html and that kit — provenance-ok: legacy.html is the fixture's own file name
 # are published through pf-channel first, as an older page build would have.
 OLD_KIT=export-v02/$(printf 'old kit\n' | sha256sum | cut -c1-64).tar
 mkdir -p "$M/incoming/20261202T000002Z-test-legacy/files/site/export-v02"

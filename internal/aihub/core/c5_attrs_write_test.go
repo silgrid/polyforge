@@ -282,7 +282,7 @@ func TestListFiltersOnAttrsPaths(t *testing.T) {
 // read of a record — the integrate lane's scripts fence each on the whole
 // record as read (`if: {integration: <record>}`, pfstep/integration.py) —
 // never both land: the first replaces the record, the second meets a
-// record that is no longer the one it was built from and is CORE-409
+// record that is not the one it was built from and is CORE-409
 // ATTRS_IF_MISMATCH, writing nothing, so the first one's keys stand. A
 // fence on the state alone would have let the second replace the record.
 func TestWriteAttrWholeRecordFence(t *testing.T) {

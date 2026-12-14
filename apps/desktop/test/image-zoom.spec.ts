@@ -2,8 +2,7 @@
 // A session image zooms (owner 2026-12-04), on a desktop at 1280 and 1440: a pasted image and a reply's pictures open
 // whole in the window; the wheel zooms around the pointer, a double click switches fit and the image's own pixels, a
 // drag pans without losing it; Esc, × and a click beside it close, focus back on the image; 「下载」 saves it under its
-// name and 「打开原图」 opens it in a new window. Screenshots go to PF_IMGZOOM_SHOTS when it is set
-// (lanes/D29/IMGZOOM/shots).
+// name and 「打开原图」 opens it in a new window. Screenshots go to PF_IMGZOOM_SHOTS when it is set.
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';

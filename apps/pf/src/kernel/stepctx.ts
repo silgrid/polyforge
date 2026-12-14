@@ -1,5 +1,5 @@
-// stepctx.ts — `pf` inside a workflow step or a task agent (polyforge#286
-// dev.29 C0; Go: internal/polyforge/cli/stepctx.go and cli.go:304-378).
+// stepctx.ts — `pf` inside a workflow step or a task agent
+// (Go: internal/polyforge/cli/stepctx.go and cli.go:304-378).
 // Step mode = PF_WI_ID and PF_DAEMON_ID both set; task mode = PF_TASK_ID
 // and PF_DAEMON_ID (a process carrying both families is a step). A step
 // cannot use data or management commands except to message its butler;

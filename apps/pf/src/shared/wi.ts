@@ -1,5 +1,5 @@
-// wi.ts — the work-item cells several verbs render (polyforge#286 dev.29
-// C1, C2, C5 and C6, one copy since CDEDUP; Go: internal/common/api
+// wi.ts — the work-item cells several verbs render (one copy since
+// CDEDUP; Go: internal/common/api
 // DisplayName, internal/polyforge/cli/render.go waitingText/waitingSplit,
 // internal/polyforge/watcher/render.go LeaseProjectionLine/LeaseKeysText):
 // the display name, the landing-lock wait and the waiting-for list.
@@ -13,7 +13,7 @@ export const LeaseWaiting = 'waiting';
 export const LeaseStale = 'stale';
 export const LeaseUnavailable = 'unavailable';
 
-/** watcher.LeaseProjectionLine: one ticket's landing-lock projection (polyforge#249 Q11); "" when it waits on no lock. */
+/** watcher.LeaseProjectionLine: one ticket's landing-lock projection (Q11); "" when it waits on no lock. */
 export function leaseProjectionLine(l: api.LeaseProjection | null | undefined): string {
   if (!l) return '';
   switch (l.state) {

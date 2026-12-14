@@ -1,6 +1,6 @@
 package core
 
-// Regression tests for the 2026-10-13 audit item B1 (polyforge#146):
+// Regression tests for the audit item B1:
 // a revoked API key records the revocation time in revoked_at.
 
 import (

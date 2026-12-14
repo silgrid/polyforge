@@ -924,7 +924,7 @@ ok 'stage（dry-run）：说明 android item 的来源' bash -c '
     bash "$1/steps/stage.sh" 2>&1 | grep -F "android/0.3.0-dev.26/android.json"' _ "$LIB" "$PUBKEY" "$T/test-private.pem"
 
 # ---------------------------------------------------------------- TESTA: Android cold-start smoke, test-knob audit
-# android-smoke runs the x86_64 build of the released APK's source on a fresh
+# TESTA: android-smoke runs the x86_64 build of the released APK's source on a fresh
 # Redroid; knob-audit proves every test knob registered (lib/knobs.tsv) and inert in the release artefacts.
 for s in android-smoke knob-audit; do
   ok "full 有 $s" test "$(idx "$s" "${FP[@]}")" -ge 0
@@ -942,7 +942,7 @@ if AP=$(plan_for app 2> /dev/null); then
 fi
 ok 'knob-audit.py 自检（扫描、env/启动参数、NSC/manifest 解析、发布包）' python3 -I "$LIB/knob-audit.py" --self-test
 ok 'android-smoke.py 自检（badging、证书、APK 条目比较、logcat 崩溃、界面查找、station 启动命令）' python3 -I "$LIB/smoke/android-smoke.py" --self-test
-# Bundles run station/station.mjs (station/src.ts is a placeholder): the smoke's host starts it the self-tested way.
+# dev.29 Bundles run station/station.mjs (station/src.ts is a placeholder): the smoke's host starts it the self-tested way.
 ok 'android-smoke：主机用 station_argv 启动（station.mjs），不再起 src.ts' bash -c '
   grep -q "subprocess.Popen(station_argv(self.a.station, state)," "$1" && ! grep -q "\"src.ts\")" "$1"' _ "$LIB/smoke/android-smoke.py"
 ok 'android-cdp.mjs 语法' node --check "$LIB/smoke/android-cdp.mjs"
@@ -1230,7 +1230,8 @@ ok 'can_hardlink：bind mount 造的另一挂载点（同 st_dev）→ 不链，
   . "$1"; mount --bind "$2/bind" "$2/bind" || exit 1
   [[ $(stat -c %d "$2/src") == "$(stat -c %d "$2/bind")" ]] && ! can_hardlink "$2/src" "$2/bind" && [[ -z $(ls -A "$2/bind") ]]' _ "$LIB/common.sh" "$HL"
 # provision's dl decision: only "dig answered and the answer is not VM_IP" turns dl off; no dig, a
-# failed query or no answer stops before anything reaches the VM. PATH is a copy of the system's without dig plus fakes: ssh-keyscan/ssh-keygen pass the host key pin,
+# failed query or no answer stops before anything reaches the VM (a new host had no dig: dl was silently dropped from
+# the Caddyfile). PATH is a copy of the system's without dig plus fakes: ssh-keyscan/ssh-keygen pass the host key pin,
 # ssh logs and fails (no case reaches a VM); dig, when a case puts one in, answers as told.
 PV=$T/provision
 mkdir -p "$PV/sys" "$PV/fake"
@@ -1786,7 +1787,7 @@ sed -i 's/检查更新…//; $ a autoUpdater' "$VMS/out/main/index.js"
 VMS_OUT=$(python3 -I "$LIB/smoke/verify-mac.py" --static "$VMS/out" "$VMS/package.json" 2>&1)
 VMS_RC=$?
 ok 'verify-mac.py --static：缺一个标记、多一个已删的标记 → 失败，两处一次列出' bash -c '[[ $1 != 0 && $2 == *"检查更新…"* && $2 == *autoUpdater* ]]' _ "$VMS_RC" "$VMS_OUT"
-# A host's /preview/<port>/ in a BrowserWindow of its own (main/index.ts openPreview, the build's text
+# PREVIEW: a host's /preview/<port>/ in a BrowserWindow of its own (main/index.ts openPreview, the build's text
 # here): the host page's session, no preload, every navigation, redirect and new window kept to that origin's /preview/;
 # PORTS: where else it may go is previewExit's — the host's own page to its window (showHost), a new
 # window for another site to the system browser at most once a second. verify-mac lets that one window be a
@@ -1967,7 +1968,7 @@ ok 'dev-release.sh 经看门狗跑每一步，失败时打印看门狗的原因'
 
 # ---------------------------------------------------------------- RELFLOW2: release a commit, reuse the gate, rerun failed checks
 # A fake checkout FR with this kit at tools/release (as in the monorepo): the real freeze, verify, precheck and
-# handoff on it, no network, no Docker; npm, node, unshare and xvfb-run are stubs (VS) that log, build a page, install provenance-ok: handoff is the step's own name
+# handoff on it (provenance-ok: handoff is the kit's own step name), no network, no Docker; npm, node, unshare and xvfb-run are stubs (VS) that log, build a page, install
 # a node_modules and fail the checks VS/fail names.
 FR=$T/frepo
 mkdir -p "$FR/tools" "$FR/apps/desktop/src" "$FR/apps/station" "$FR/apps/site/test" "$FR/workflows/release"
@@ -2028,9 +2029,9 @@ ok 'deps（dry-run）：仓库根 npm ci（不跑安装脚本），client 的 no
      $1 == *"ln -s ../../../node_modules/electron /w/source/apps/desktop/node_modules/electron"* &&
      $1 == *"(cd /w/source/apps/desktop && node node_modules/electron/install.js)"* && $1 != *"npm --prefix"* ]]' _ "$DPD"
 # A release shell's umask 077 would leave node_modules 0700/0600, and images' in-image tests (node, 1000:1000, the
-# snapshot's node_modules mounted) could not resolve @polyforge/session; a deps re-run keeps such a 0700 directory
-# (npm ci empties node_modules, it does not recreate it). The kit runs under umask 022 (dev-release.sh, precheck.sh:
-# the entry cases below); snapshot_deps still starts from a clean tree. The stub npm ci writes as npm does (umask, an existing directory
+# snapshot's node_modules mounted) could not resolve @polyforge/session; a deps re-run kept the 0700 directory (npm ci
+# empties node_modules, it does not recreate it). The kit runs under umask 022 now (dev-release.sh, precheck.sh: the
+# entry cases below); snapshot_deps still starts from a clean tree. The stub npm ci writes as npm does (umask, an existing directory
 # kept); the stub node is electron's install.js (the binary under the root's node_modules/electron, through the link).
 SD=$T/sdeps
 mkdir -p "$SD/bin" "$SD/src/apps/desktop" "$SD/src/packages/session"
@@ -2382,7 +2383,7 @@ VRF_OUT=$(vrf 2>&1)
 ok 'verify：门禁记录里 test-desktop 是 1 → 只重跑 test-desktop，其余 9 项复用' bash -c '
   [[ $2 == *"test-desktop"*"要跑"*"退出码是 1"* && $(grep -c "test:desktop" "$1") -ge 1 && $(grep -c "test:browser\|test:unit" "$1") == 0 &&
      $(wc -l < "$3/reused-from.txt") == 9 ]]' _ "$VS/calls" "$VRF_OUT" "$FW/l/verify"
-# handoff on FW: the commit in BUILD-INFO and handoff.md, releases.tsv's commit column, LAST_COMMIT for the next freeze. provenance-ok: the step's own name and output file
+# handoff on FW: the commit in BUILD-INFO and handoff.md, releases.tsv's commit column, LAST_COMMIT for the next freeze (provenance-ok: handoff is the kit's own step and artifact name)
 printf '# step\trc\tstarted\tended\tlog\n' > "$FW/w/steps.tsv"
 for s in $(plan_for host); do [[ $s == handoff ]] || steps_record "$FW/w/steps.tsv" "$s" 0 2026-12-04T00:00:00Z 2026-12-04T00:00:01Z "$FW/l/x.log"; done
 rec_write "$REC" && vrf > /dev/null 2>&1

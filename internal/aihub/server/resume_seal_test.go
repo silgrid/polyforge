@@ -188,7 +188,7 @@ func TestResumeBlockedAcceptLostWorkGate(t *testing.T) {
 	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+id, e.key, nil, &wi); code != 200 || wi.Status != api.StatusParked {
 		t.Fatalf("a refused override must leave the WI blocked: %d %s", code, raw)
 	}
-	// a WI no longer blocked: NOT_BLOCKED, as before.
+	// a WI not blocked: NOT_BLOCKED, as before.
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/resume-parked", e.key,
 		map[string]any{"to": "ready", "accept_lost_work": true}, nil); code != 200 {
 		t.Fatalf("owner override: %d %s", code, raw)

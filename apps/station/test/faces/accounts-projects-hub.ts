@@ -1,8 +1,8 @@
 // The AIHubs the project route tests run against (test/station-fake.ts): one world for every Cell — the registry rows
 // (`cells`) and, per Cell, an AIHub (`hubs[<profile>]`: who its key is, its users and projects) — answered the way AIHub
-// does after polyforge#286 (GET /api/v1/me, the user search, self-service project creation, display names on member
+// does now (GET /api/v1/me, the user search, self-service project creation, display names on member
 // rows, LAST_MAINTAINER, a project PATCH replacing the whole repo list, descriptions included), or, for a hub marked
-// `old`, the way an AIHub before it does (no /api/v1/me: its router's "404 page not found", admin-only lists and
+// `old`, the way an AIHub without it does (no /api/v1/me: its router's "404 page not found", admin-only lists and
 // creation, a search read as a user id). A refusal writes nothing. `faults["<profile>/<op>"]` (or `faults["<op>"]`)
 // replaces one op's answer — ops: cell-list, whoami, users-search, projects-list, projects-get, projects-create,
 // projects-patch, members-add (a member PATCH that adds or changes one), members-remove, users-list, users-create,

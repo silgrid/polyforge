@@ -1,4 +1,4 @@
-// lanes.ts — the WFC-123 rows pf queue appends (polyforge#286 dev.29 C2; Go:
+// lanes.ts — the WFC-123 rows pf queue appends (Go:
 // internal/polyforge/cli/verbs_aihub.go queueMissingLanes). The lane facts
 // themselves (readHostFacts, missingLanes, projectLaneSets …) are shared:
 // src/shared/lanes.ts and @polyforge/workflow.

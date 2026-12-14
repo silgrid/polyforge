@@ -1,6 +1,6 @@
 package aihub
 
-// snapshot_window_test.go — polyforge#286 review G-3: between restore's
+// snapshot_window_test.go: between restore's
 // two renames (D → Q, D.restore → D) the data dir D does not exist.
 //
 //   - an opener of D (the server, `pf aihub init`) that comes while D is

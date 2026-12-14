@@ -208,7 +208,7 @@ export type ClientAppBridge = PageBridge & {
    */
   onSettingsRequest(listener: () => void): () => void;
   /**
-   * The Mac app's own newer release (polyforge#313): the main process checks the channel's signed mac manifest every 6
+   * The Mac app's own newer release: the main process checks the channel's signed mac manifest every 6
    * hours, once for all its pages (main/app-update.ts watchAppUpdate), and every host page reads the answer here — a
    * remote host's page too, as it is this Mac's app. Absent in a Mac app before rc.1, a phone app and a browser.
    */
@@ -241,7 +241,7 @@ export type ClientAppBridge = PageBridge & {
   /** Phone apps of dev.30 and later: the system share sheet with `text`, or with a file read as saveFile reads one. */
   share?(input: { text: string } | { source: AppFileSource; name: string; mime: string }): Promise<AppFileResult>;
   /**
-   * Phone apps of dev.30 and later (owner 12-05 「乙」, the toolbar's host switcher): the hosts the app has saved, in its
+   * Phone apps (the toolbar's host switcher): the hosts the app has saved, in its
    * own list's order, `current` for this page's. Nothing new is stored: the app's host list and its last look at each
    * host (asking also starts a fresh look, at most every 30 s, for the next call). The page reaches these three through
    * app-hosts.ts; a Mac app has `workstations` instead (client-workstations.ts).
@@ -274,7 +274,7 @@ export type AppHost = {
 };
 
 /**
- * Why switchHost did not switch: 'not-found' (no longer saved), 'revoked' (the host removed this phone), 'tailscale'
+ * Why switchHost did not switch: 'not-found' (the host is not saved), 'revoked' (the host removed this phone), 'tailscale'
  * (the embedded Tailscale node is not connected: log in or wait for approval in the app), 'unreachable' (no answer, or
  * the host is reconnecting), 'refused' (the host or Tailscale refused the phone), 'failed' (anything else). `message` is
  * the app's sentence.

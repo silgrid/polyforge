@@ -1,7 +1,6 @@
 import { claudeIsolationEnv } from '@polyforge/contract/host';
-// dispatch.ts (polyforge#286 dev.29 E8): Go internal/polyforge/task dispatch_test.go, w72_stuck_test.go (the runner
-// half), w121_task_scratch_test.go TestW121TaskScratchEnv, w438_claude_task_tools_test.go and
-// agent_ctty_linux_test.go reproduced against fake harness scripts (never a real model), plus gate G6 (the task
+// dispatch.ts: the runner half of the dispatch cases, judged against fake harness scripts
+// (never a real model), plus gate G6 (the task
 // agent's real /proc environ) and the task token's claims.
 //
 // Not applicable: TestExecRunnerReadOnlyToolProfile's read-only half and the read-only rows of the w438 replay
@@ -290,7 +289,7 @@ function profile(cmd: { args: string[]; env: Record<string, string> }): { argv: 
   return { argv: ['claude', ...cmd.args], env };
 }
 
-/** Go claudeinit.ToolSurfaceDiff (Task is Agent's legacy init name). */
+/** ToolSurfaceDiff (the init frame names the Agent tool Task). */
 function toolSurfaceDiff(initTools: string[], declared: string): { missing: string[]; extra: string[] } {
   const got = new Map<string, number>();
   for (let n of initTools) {
@@ -339,7 +338,7 @@ test('TestClaudeTaskInitToolsEqualDeclared (the standard profile; the read-only 
     const r = runner({ claudeBin: () => 'claude', claudeConfigDir: ccDir, daemonID: 'd-1', baseEnv: () => ({ PATH: '/usr/bin:/bin', DISABLE_AUTOUPDATER: '0' }) });
     const spec: RunSpec = { ...await piSpec(t, 1), candidate: { harness: 'claude', model: 'claude-opus-5-5', effort: 'low' }, workDir: '/workspace', prompt: 'p' };
     const p = profile(await r.command(spec, 'pftk_x'));
-    // the flag added after the recordings (polyforge#72 ruling 14) streams token deltas only: matched without it
+    // the --include-partial-messages flag streams token deltas only: matched without it
     assert.equal(p.argv.filter((a) => a === '--include-partial-messages').length, 1, mode.name);
     const argv = p.argv.filter((a) => a !== '--include-partial-messages');
     const matched = recs.filter((rec) => JSON.stringify(rec.argv) === JSON.stringify(argv) && JSON.stringify(rec.env) === JSON.stringify(p.env));

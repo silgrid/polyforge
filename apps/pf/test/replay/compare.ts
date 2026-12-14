@@ -1,5 +1,5 @@
-// compare.ts — how a replayed run's output is judged against the recording (polyforge#286 dev.29 CR,
-// plan-test §2.1): exit exactly; stdout and stderr cut into JSON documents and text lines — a JSON document
+// compare.ts — how a replayed run's output is judged against the recording
+// (plan-test §2.1): exit exactly; stdout and stderr cut into JSON documents and text lines — a JSON document
 // compares semantically (key order, spacing and Go's < escapes do not matter; values, types, null and
 // array order do), a text line verbatim after normalization. A stderr envelope ({code, detail, extra}) is a
 // JSON document: code and extra exactly, detail verbatim (it is normalized before the comparison).

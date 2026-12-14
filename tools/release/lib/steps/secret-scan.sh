@@ -26,7 +26,7 @@ key_patterns() { key_body; echo 'PRIVATE KEY-----'; }
 # Unpacked copies of what ships are skipped like bundle/: station/ (android-smoke's copy of
 # the station component, byte for byte the Bundle's, whose code carries the PEM armor as a regex; the artifact pass
 # scans the component itself), and Playwright's raw trace resources (.playwright-artifacts-*: the page tests' fixture
-# passwords). Both appeared once android-smoke ran for real and a failed page test kept its trace.
+# passwords).
 exclude=(--exclude-dir=source --exclude-dir=web --exclude-dir=release --exclude-dir=node_modules --exclude-dir=bundle
   --exclude-dir=bundle-check --exclude-dir=pf-artifact --exclude-dir=pf-src --exclude-dir=aihub --exclude-dir=desktop
   --exclude-dir=desktop-mac --exclude-dir=mac-verify --exclude-dir=mac-verify-asar --exclude-dir=station

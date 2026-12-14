@@ -1,6 +1,6 @@
 // rebuildables.ts — the "rebuildable artifacts" row of `pf doctor`
-// (polyforge#286 dev.29 C8; Go: internal/polyforge/cli/
-// doctor_rebuildables.go, polyforge#127). Run once per Cell: it reports —
+// (Go: internal/polyforge/cli/
+// doctor_rebuildables.go). Run once per Cell: it reports —
 // and `--prune-rebuildables` removes — the directories a repository
 // declares (.polyforge/capsule-gc.conf, read from the mapped workspace's
 // .repo/<name> clone's committed default branch) where they sit inside the

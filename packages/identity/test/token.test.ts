@@ -1,6 +1,6 @@
-// token (polyforge#286 dev.29 K0 F4; plan-arch §3): the per-dispatch token registry. A1's spike
-// tokens.test.ts, its 7 cases rewritten for mint/resolve/revokeDispatch/revokeWI: the route scope moved to the
-// station's guard (E0); what stays here is the identity — a malformed, unknown or revoked token resolves to null,
+// token (plan-arch §3): the per-dispatch token registry. The 7 cases cover
+// mint/resolve/revokeDispatch/revokeWI: the route scope belongs to the
+// station's guard; what stays here is the identity — a malformed, unknown or revoked token resolves to null,
 // never to a face.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

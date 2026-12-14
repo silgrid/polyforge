@@ -1,6 +1,6 @@
 package test
 
-// w198_repo_clone_fence_acceptance_test.go: the polyforge#198 acceptance
+// w198_repo_clone_fence_acceptance_test.go: the acceptance
 // suite — authored against the SPEC (the capsule's
 // artifacts/e2e-scenarios.md mirrors spec.md's Acceptance criteria),
 // BEFORE the implementation lands. It drives only real surfaces: the

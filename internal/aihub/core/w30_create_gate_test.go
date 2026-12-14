@@ -1,6 +1,6 @@
 package core
 
-// w30_create_gate_test.go — polyforge#30, review round 1 finding #3: the
+// w30_create_gate_test.go — the
 // create door's deactivation gate must hold INSIDE WIManager.Create's own
 // transaction, not only in the server handler's pre-check. A deactivation
 // transaction that commits between the handler's check and the create

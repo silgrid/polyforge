@@ -1,6 +1,5 @@
-// write.test.ts — the narrow write path POST /task/analysis-write and its token gates (polyforge#286 dev.29 E7). Go:
-// internal/polyforge/daemon/w72_analysis_write_test.go, w72_analysis_draft_shape_test.go; gate G6 (TS-SPLIT §4): a
-// step token is refused 403, a task token never writes another ticket. Every request goes through the station's
+// write.test.ts — the narrow write path POST /task/analysis-write and its token gates:
+// a step token is refused 403, a task token never writes another ticket. Every request goes through the station's
 // router and its guard (E0), as the socket face hands it over.
 
 import assert from 'node:assert/strict';

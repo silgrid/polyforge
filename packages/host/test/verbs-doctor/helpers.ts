@@ -1,4 +1,4 @@
-// helpers.ts — the doctor tests' fixtures (polyforge#286 dev.29 C8; Go:
+// helpers.ts — the doctor tests' fixtures (Go:
 // internal/polyforge/cli helpers_test.go runPf/newFakeDaemon/cellFront/
 // newFakeAihub and verbs_doctor_test.go doctorStatus/doctorFind/
 // doctorServerConfig/liveDaemonSocket). The doctor runs in-process (the

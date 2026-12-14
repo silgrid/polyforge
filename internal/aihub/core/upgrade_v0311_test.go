@@ -1,12 +1,13 @@
 package core
 
-// carries: deploy/sql/v0.3.11/upgrade.sql, deploy/sql/v0.3.11/probe.sql, deploy/sql/v0.3.11/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/workflows.go, internal/aihub/core/upgrade_v0311_test.go
+// carries: deploy/sql/<sqlVer0311>/upgrade.sql, deploy/sql/<sqlVer0311>/probe.sql, deploy/sql/<sqlVer0311>/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/workflows.go, internal/aihub/core/upgrade_v0311_test.go
 
-// upgrade_v0311_test.go — the deploy/sql/v0.3.11 window SQL (AIHub-wide
-// lane installs, the market's switch) on a POPULATED database at the
+// upgrade_v0311_test.go — the AIHub-wide
+// lane installs and the market's switch window SQL (deploy/sql,
+// sqlVer0311) on a POPULATED database at the
 // schema before it. Pinned: the probe's run-once answers; that the
 // upgrade is purely additive (a project-scoped workflow and a project's
-// lane install stay as rows and are no longer read: the workflow is
+// lane install stay as rows and are never read: the workflow is
 // visible to every key and no lane is installed); that its shape is the
 // Core DDL's; the rollback→upgrade round trip; and that a binary carrying
 // the version that opened the store first leaves the window nothing to

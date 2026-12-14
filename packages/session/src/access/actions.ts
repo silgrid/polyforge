@@ -1,5 +1,4 @@
-// actions.ts — the built-in action classes and the command matcher (polyforge#286 dev.31 AUTH-CORE; auth-model §1.1,
-// appendix A). A class stands for a versioned list of command globs; `cmd:<glob>` for its one glob. On Claude a glob
+// actions.ts — the built-in action classes and the command matcher. A class stands for a versioned list of command globs; `cmd:<glob>` for its one glob. On Claude a glob
 // becomes a Bash(<glob>) rule (Claude matches it itself); on Pi a command is cut into segments and every segment's
 // words, joined by one space, are matched against each glob — `*` any run of characters, everything else literal
 // (match.ts, the import-free matcher this file binds to the segmenter).

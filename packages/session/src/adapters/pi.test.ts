@@ -701,7 +701,7 @@ for (const { prompt, error } of [
   });
 }
 
-// The composer's 「/」 palette (polyforge#286 dev.30 SLASHCMD).
+// The composer's 「/」 palette.
 test('a Pi session lists its extension commands and skills, never a prompt template', { timeout: 5_000 }, async t => {
   const { exit, input } = await fixture(t);
   const runtime = await pi.start(input);
@@ -728,7 +728,7 @@ test('/compact is Pi\'s manual compaction with the rest of the line as its instr
     }
     return events.slice(from).map(event => event.type);
   };
-  // A compaction that took place leaves a notice row in the history, where a round of the turn starts (#328).
+  // A compaction that took place leaves a notice row in the history, where a round of the turn starts.
   const compactedTurn = ['agent_start', 'compaction_start', 'compaction_end', 'message_end', 'prompt_done'];
   const first = events.length;
   assert.deepEqual(await turn('/compact'), compactedTurn);
@@ -772,7 +772,7 @@ test('a compaction refuses a steer or follow-up by its reason, and a stop cancel
   // Pi's stop clears its queues first (queue_update), then cancels the compaction.
   assert.deepEqual(events.map(event => event.type), ['agent_start', 'compaction_start', 'queue_update', 'compaction_end', 'prompt_done']);
   assert.equal(events.at(-1)?.aborted, true);
-  // Once it ended, a steer is refused as any steer between turns is, no longer as a compaction's.
+  // Once it ended, a steer is refused as any steer between turns is, not as a compaction's.
   await assert.rejects(runtime.deliver!('idle', 'steer'), (error: unknown) => !(error instanceof DeliveryRefused) && /not running/.test(String(error)));
   runtime.close();
   assert.equal(await exit, undefined);

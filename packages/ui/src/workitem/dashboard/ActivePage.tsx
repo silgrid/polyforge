@@ -1,4 +1,4 @@
-// 执行 (design v2 §5; dev.31: 只看我的 lists queued too, a step past 60 minutes is marked, running comes from the live view):
+// 执行 (design v2 §5; 只看我的 lists queued too, a step past 60 minutes is marked, running comes from the live view):
 // one status at a time and a work item's read-only detail beside the list (on a phone, instead of it). Paused, blocked
 // and ready: 25 work items a page from the host (its cursor passed back as is), filtered by project (the top bar) and
 // workflow at the AIHub, grouped within the page. Running: every running work item at once with its host's live
@@ -44,7 +44,7 @@ const filterKeys = [['step', '步骤', '全部步骤'], ['harness', 'harness', '
 
 type Props = {
   /**
-   * A phone (polyforge#318): 我的工单 — the statuses one row, no filter, no grouping; each work item a card of two lines
+   * A phone: 我的工单 — the statuses one row, no filter, no grouping; each work item a card of two lines
    * (its number and title with its marks; project, workflow, step and time) and its detail in the list's place.
    */
   phone?: boolean;
@@ -154,7 +154,7 @@ export function ActivePage({ phone = false, profile, lens, project, overview, no
           </table>;
   return <div className="dash-active" data-detail={selected ? true : undefined}>
     <div className="dash-list">
-      {/* The statuses, then the filters and the grouping, on one row as far as the width allows (owner 12-05). */}
+      {/* The statuses, then the filters and the grouping, on one row as far as the width allows. */}
       <div className="dash-toolbar">
         <div className="dash-status-tabs" role="group" aria-label="状态">{activeStatuses.map(status =>
           <button key={status.id} type="button" aria-pressed={view.status === status.id}

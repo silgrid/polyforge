@@ -1,4 +1,4 @@
-// heartbeat (polyforge#286 dev.29 E5): the Go liveness-loop tests reproduced against src/cells/heartbeat.ts. Go:
+// heartbeat: the Go liveness-loop tests reproduced against src/cells/heartbeat.ts. Go:
 // internal/polyforge/daemon/heartbeat_test.go. Go drove the loop through a real daemon Run (newTestDaemon); the TS
 // Cell face owns heartbeatLoop itself (E6's Run starts it), so the loop runs here on a test Cell over a scripted hub
 // with a short cadence, and an AbortSignal stands in for Shutdown.

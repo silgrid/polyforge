@@ -6,7 +6,7 @@ package core
 // shared ready order (conformance/tables/ready-order.json, which the
 // host's readyOrder holds to as well), and waited_by counts the
 // unfinished work items waiting on a work item, directly or not, each
-// once — a finished one no longer counts.
+// once — a finished one does not count.
 
 import (
 	"encoding/json"
@@ -101,7 +101,7 @@ func TestReadyQueueWaitedByAndRowAttrs(t *testing.T) {
 	if strings.Join(byID["root"].RequiredCapabilities, ",") != "gui" || strings.Join(byID["urgent"].RequiredCapabilities, ",") != MalformedCapability {
 		t.Fatalf("required_capabilities: %v / %v", byID["root"].RequiredCapabilities, byID["urgent"].RequiredCapabilities)
 	}
-	// a finished waiter no longer counts
+	// a finished waiter does not count
 	if _, err := env.DB.Exec(`UPDATE work_items SET status=?1 WHERE id IN (?2, ?3)`, api.StatusCanceled, other.ID, leaf.ID); err != nil {
 		t.Fatal(err)
 	}

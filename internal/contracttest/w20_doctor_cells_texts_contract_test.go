@@ -2,12 +2,12 @@ package test
 
 // carries: skills/polyforge/verbs/doctor.md, docs/reference/commands.md, docs/install.md, docs/user-guide.md, docs/concepts.md, docs/reference/config.md, packages/host/src/verbs/doctor/ladder.ts
 
-// w20_doctor_cells_texts_contract_test.go (polyforge#20, AC7): the
+// w20_doctor_cells_texts_contract_test.go: the
 // shipped texts state the per-Cell doctor and the machine-wide ensure
 // gate — doctor.md teaches the per-Cell examination (a section per named
 // Cell, the cell field, the Host/Cell row division, --profile narrowing
 // nothing, the per-Cell unbound mapping verdict, the per-Cell git root),
-// and since polyforge#286 (owner ruling 2026-12-01) every text says a
+// and every text says a
 // machine whose every Cell is unbound is legal — `pf daemon ensure` starts
 // its daemon, which serves reads and executes nothing — and none still
 // says ensure waits for a mapping in some Cell; the CLI's own wordings
@@ -20,7 +20,7 @@ import (
 )
 
 // w20Texts is one file's contract: the phrases it must carry and the
-// phrases it must no longer carry (whitespace collapsed in both).
+// phrases it must not carry (whitespace collapsed in both).
 type w20Texts struct {
 	rel  string
 	want []string
@@ -51,7 +51,7 @@ func TestDoctorCellsTextsContract(t *testing.T) {
 				// the mapping row's per-Cell unbound verdict
 				"execution plane is closed",
 				"a machine whose every Cell is unbound",
-				// polyforge#286 dev.29: no `pf daemon ensure`, the
+				// no `pf daemon ensure`: the
 				// host's service manager runs the station
 				"the station still starts",
 				// the retention row's per-Cell git root
@@ -63,7 +63,7 @@ func TestDoctorCellsTextsContract(t *testing.T) {
 				// the retired failure-branch wordings
 				"the daemon refuses to start without one",
 				"while the config has no real `[workspace]` mapping",
-				// the retired all-unbound failure (polyforge#286)
+				// the retired all-unbound failure
 				"starts the daemon only once at least one Cell",
 				"no Cell has a mapping",
 				"the daemon refuses to start until a real one exists",
@@ -76,14 +76,14 @@ func TestDoctorCellsTextsContract(t *testing.T) {
 			[]string{"the machine-wide mapping check still runs"},
 		},
 		{
-			// dev.29 (polyforge#286): no host-installed pf — the install page
-			// no longer teaches a daemon start at all
+			// no host-installed pf: the install page
+			// teaches no daemon start at all
 			"docs/install.md",
 			[]string{"Since 0.3.0-dev.29 there is no host-installed `pf` any more"},
 			[]string{"the daemon refuses to start", "does not start the daemon until at least one Cell"},
 		},
 		{
-			// dev.29 (polyforge#286): no `pf daemon` — the station runs and
+			// no `pf daemon`: the station runs and
 			// serves the reads of an all-unbound machine
 			"docs/user-guide.md",
 			[]string{"the station still serves the reads"},

@@ -1,5 +1,5 @@
 // packages/session/src/sessionjsonl — the context-usage fold of a harness's
-// streamed records (polyforge#286 dev.29 D3a; Go: internal/polyforge/sessionjsonl).
+// streamed records.
 
 export { ContextReader, contextUsage } from './contextusage.ts';
 export type { Context, Windows } from './contextusage.ts';

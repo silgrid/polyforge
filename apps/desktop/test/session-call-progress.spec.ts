@@ -43,7 +43,7 @@ test('a call whose arguments are being written shows within a second, with their
   expect(shownAt - started).toBeLessThan(1_000);
   await expect(line(page)).toContainText('8.8 KB');
   await expect(line(page)).toHaveAttribute('role', 'status');
-  // The call starts: the line no longer names it (a streaming reply has none of its own).
+  // The call starts: the line does not name it (a streaming reply has none of its own).
   expect((await request.post('/__fixture/emit', { data: { id: 'seed-pi', event: {
     type: 'tool_execution_start', toolCallId: 'call-write', toolName: 'Write', args: { file_path: 'big.md' } } } })).ok()).toBe(true);
   await expect(line(page)).toHaveCount(0);

@@ -724,7 +724,7 @@ test('a background Agent SendMessage wakes after it ended runs again as itself: 
   assert.deepEqual(s.events.filter(event => event.type === 'subagent_update' && event.toolCallId !== 'toolu_orig'), []);
   const updates = s.events.slice(sent).filter(event => event.type === 'subagent_update').map(event => event.agent);
   assert.equal(updates[0].status, 'running');
-  // Woken, it no longer shows the last words of its earlier run.
+  // Woken, it shows nothing of its earlier run.
   assert.equal(updates[0].result, undefined);
   // A frame of its turn naming the SendMessage call (with no agent id) is its own too.
   assert.ok(updates.some(update => update.status === 'running' && update.result === '再搜一下 TODO'));
@@ -867,7 +867,7 @@ test('only the main session\'s background work is reported; an agent waiting on 
   await s.event('agent_settled');
   const from = s.events.length;
   // Claude wakes the main agent for the wait: that turn notes no end, only where its round starts (a row the page does
-  // not show, #328), so the round before keeps its last reply in view.
+  // not show), so the round before keeps its last reply in view.
   const waited = await s.event('agent_start', from);
   const waitedEnd = await s.event('agent_settled', s.events.indexOf(waited));
   const marks = s.events.slice(s.events.indexOf(waited), s.events.indexOf(waitedEnd)).filter(event => event.type === 'message_end'
@@ -1214,7 +1214,7 @@ test('reports native result and process errors, rejects a missing binary', testO
   assert.equal((await s.exit)?.message, 'Claude exited (17)');
 });
 
-// The composer's 「/」 palette (polyforge#286 dev.30 SLASHCMD).
+// The composer's 「/」 palette.
 test('Claude\'s commands come from initialize before a session runs, and from the names each init frame lists once it does', testOptions, async t => {
   const h = await environment(t);
   // No session yet: a standalone initialize, as the model catalog's (descriptions cut to one line, no session started).

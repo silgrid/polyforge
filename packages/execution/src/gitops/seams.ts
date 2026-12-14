@@ -1,6 +1,6 @@
-// The gitops module's test seams (polyforge#286 dev.29 D3b): Go's package
+// The gitops module's test seams: the package
 // vars the tests replace (git, gitTimedCtx, carrierHealCut, the lane
-// timeouts and the WIP caps). Not part of the frozen surface (F10); the
+// timeouts and the WIP caps). Not part of the frozen surface; the
 // module reads them at call time.
 
 import { MaxTaskBlobBytes } from './layout.ts';

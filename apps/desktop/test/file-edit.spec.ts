@@ -1,5 +1,5 @@
 // carries: packages/ui/src/files/FileEditor.tsx, packages/ui/src/files/file-edit.ts, packages/ui/src/files/file-edit.css, packages/ui/src/files/file-view.css, packages/ui/src/files/FileView.tsx, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/kit/code-highlight.ts
-// The files panel edits a text file in place (owner 12-04, 「像 VS Code 那样」「能编辑」): highlighted, numbered, Tab
+// The files panel edits a text file in place (「像 VS Code 那样」「能编辑」): highlighted, numbered, Tab
 // indents, the browser's undo; Ctrl/⌘+S or 「保存」 saves against the version read, a file changed elsewhere offers
 // 重新载入 or 仍然覆盖; an unsaved edit is marked on its tab, survives the tab or the session going away, asks before
 // its tab closes, and leaving the page asks; other files say why they stay read-only. Desktop widths 1280 and 1440, each

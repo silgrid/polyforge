@@ -3,7 +3,7 @@
 package test
 
 // w426_removed_bundle_display_e2e_test.go: AC4 — a work
-// item bound to a bundle the daemon's release no longer installs (the four
+// item bound to a bundle the daemon's release does not install (the four
 // lanes removed, or any other name) keeps displaying in the
 // pf CLI: `pf file show`, the merged `pf --json queue` Pi Web's work-item
 // list reads, and `pf watch --once` answer it exactly as they answer a
@@ -82,7 +82,7 @@ func w426QueueRow(t *testing.T, out, wi string) map[string]any {
 }
 
 // TestTerminalWorkItemOnRemovedBundleStillDisplays: a work item that
-// ran to its end on a bundle the next release no longer installs (it ran on
+// ran to its end on a bundle the next release does not install (it ran on
 // micro, then the daemon restarts on a tree without micro — the shape of
 // any lane removal), canceled work items bound to the four lanes
 // removed and to a name no release ever installed, and a
@@ -101,7 +101,7 @@ func TestTerminalWorkItemOnRemovedBundleStillDisplays(t *testing.T) {
 	inst.waitWIStatus(t, ran, "done", 120*time.Second)
 	d.stop()
 
-	// the next release: the daemon's workflows dir no longer installs the
+	// the next release: the daemon's workflows dir omits the
 	// lane the work item ran on
 	inst.withoutLane, inst.strippedWF = vehicleLane, ""
 	d2 := restartSameDaemon(t, d, "removed.log")

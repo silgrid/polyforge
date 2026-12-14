@@ -1,4 +1,4 @@
-// gitident.test.ts — the doctor's "git identity" row (polyforge#286 dev.30 GITID). Every git is a real git child
+// gitident.test.ts — the doctor's "git identity" row. Every git is a real git child
 // process whose HOME is a temporary directory and which reads no system config (seams.identityEnv): nothing here
 // reads the machine's own ~/.gitconfig.
 

@@ -1,4 +1,4 @@
-// files.ts — a Cell's state-dir files (polyforge#286 dev.29 E5). Go: internal/polyforge/daemon/lifecycle.go
+// files.ts — a Cell's state-dir files. Go: internal/polyforge/daemon/lifecycle.go
 // (identity.json: readIdentity/writeIdentity/identityMismatch), drain.go (effective-connection.json),
 // identity.go (daemon-id: ResolveDaemonID), machinekey.go (machine-key) and machineface.go (machine-role.json,
 // read only: its one writer, POST /machine/role, is cut-list D3). The bytes are Go's (gate G4: the frozen

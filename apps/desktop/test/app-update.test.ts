@@ -192,7 +192,7 @@ test('the check answers its outcome (Settings → 主机 →「镜像版本」 s
   await first;
 });
 
-// The newer-version mark (polyforge#313): peek() is the check without any dialog, for the background watch.
+// The newer-version mark: peek() is the check without any dialog, for the background watch.
 test('peek finds a newer app without a dialog or notice, says null when none, and undefined when it cannot tell', { timeout: 10_000 }, async () => {
   const newer = fixture();
   assert.equal(await newer.update.peek(), '0.3.0-dev.27');

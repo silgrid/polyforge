@@ -1,15 +1,15 @@
 package test
 
 // w13_deploy_rollback_reuse_test.go: deploy.sh's rollback image for a
-// running version without a GHCR image (polyforge#13).
+// running version without a GHCR image.
 //
 // The running container's image is the rollback image that is wanted: it
 // is reused (docker tag <image ID> polyforge/aihub:<old>) when its probed
 // version equals the running version. An image whose probed version
 // differs from the running version is never tagged; with no GHCR image and
 // no verifying running image there is no rollback image, and the deploy
-// stops before it changes anything (the legacy fallback build from the
-// saved old binary left with the v0.2.x layouts in polyforge#300).
+// stops before it changes anything (no fallback build from a saved old
+// binary: the deploy script ships none).
 //
 // carries: .polyforge/deploy.sh
 

@@ -489,7 +489,7 @@ func (w *relWorld) recordPRPage2(sha string) { w.recordPRIn("pr-page2-merges", s
 func (w *relWorld) recordUnmergedPR(sha string) { w.recordPRIn("pr-unmerged", sha) }
 
 // recordClosedPRWithoutSha adds a closed PR row with a null merge_commit_sha
-// (real examples: #130, #64, #29); it still carries updated_at.
+// (a shape the real API yields); it still carries updated_at.
 func (w *relWorld) recordClosedPRWithoutSha() { w.recordPRIn("pr-nosha", "x") }
 
 func (w *relWorld) recordPRIn(list, sha string) {
@@ -623,8 +623,7 @@ func TestReleaseScriptHappyPathOrderAndAssets(t *testing.T) {
 	if got := w.originTags(); !strings.Contains(got, "v1.2.1") {
 		t.Fatalf("v1.2.1 not on origin: %q", got)
 	}
-	// no npm package is packed any more (the pi-web package left the
-	// release with pi-web/ in polyforge#286 dev.30)
+	// no npm package is packed (the release ships no pi-web package)
 	if relIndex(calls, "npm ") >= 0 {
 		t.Fatalf("the release must run no npm step: %v", calls)
 	}
@@ -948,7 +947,7 @@ func TestReleaseScriptPostFailTextIsAccurate(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected failure\n%s", out)
 	}
-	// a failure after the claim no longer burns the version -
+	// a failure after the claim does not burn the version -
 	// the text says so and how to resume it.
 	for _, want := range []string{"FAILED AFTER v1.2.1 WAS CLAIMED", "failing step: docker push", "NOT\nburned", "resumes it", "immutable", "local files that survive: artifacts/release-v1.2.1/aihub (the built\n    binary)", "staging directory"} {
 		if !strings.Contains(out, want) {
@@ -1023,7 +1022,7 @@ func TestReleaseScriptCommittedNotesUsedAsIs(t *testing.T) {
 	}
 	body, _ := os.ReadFile(filepath.Join(w.fakeRel, "v1.2.1", ".body"))
 	// the committed notes, byte for byte, then the integration batch's
-	// record - which stays the LAST section (#14 r1#5); the committed file
+	// record - which stays the LAST section; the committed file
 	// itself is not touched
 	if !strings.HasPrefix(string(body), "# hand written\n\n## Integration batch\n\n") || !strings.Contains(string(body), "green integrate batch `wi_b`") {
 		t.Fatalf("notes = %q", body)
@@ -1033,7 +1032,7 @@ func TestReleaseScriptCommittedNotesUsedAsIs(t *testing.T) {
 	}
 }
 
-// TestReleaseScriptCommittedNotesTooLongRefused (polyforge#14 AC3): a
+// TestReleaseScriptCommittedNotesTooLongRefused (AC3): a
 // committed docs/release-notes/<tag>.md over the limit refuses the release
 // BEFORE the version is claimed ("no version claimed"): no tag reaches
 // origin, no image is pushed and no release is created - a human's text is
@@ -1069,7 +1068,7 @@ func relLongNotesWorld(t *testing.T, prs, subjectLen int) *relWorld {
 	return w
 }
 
-// TestReleaseScriptNotesTooLongAreTruncated (polyforge#14 AC2): a plain
+// TestReleaseScriptNotesTooLongAreTruncated (AC2): a plain
 // line whose commit list is over the byte limit still releases: the
 // generated notes stay within 125000 bytes, keep the NEWEST commits, end
 // the list with a 「还有 N 个提交」notice whose count is exactly the dropped
@@ -1120,7 +1119,7 @@ func TestReleaseScriptNotesTooLongAreTruncated(t *testing.T) {
 	}
 }
 
-// TestReleaseScriptNotesTooLongResume (polyforge#14 AC4): in the overlong
+// TestReleaseScriptNotesTooLongResume (AC4): in the overlong
 // scenario a first run that fails at the release create leaves the version
 // claimed; the resume finishes it and publishes byte-identical notes, still
 // within the limit (the truncated list is generated the same way both
@@ -1216,8 +1215,7 @@ func TestReleaseScriptVerify(t *testing.T) {
 			mut: func(f map[string]string) { f["pf-linux-amd64"] = "P" }, fail: "asset set"},
 		{name: "missing image digest file", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
 			mut: func(f map[string]string) { delete(f, "aihub-image.digest") }, fail: "asset set"},
-		// the manifest is part of the set; the pi-web tarball of a release
-		// before polyforge#286 dev.30 is no asset any more
+		// the manifest is part of the set; a pi-web tarball is no asset
 		{name: "missing manifest", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
 			mut: func(f map[string]string) { delete(f, "release-manifest.json") }, fail: "asset set"},
 		{name: "pi-web tarball asset (a release before dev.30)", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
@@ -1291,7 +1289,7 @@ func TestReleaseScriptHelpMentionsVerify(t *testing.T) {
 	}
 }
 
-// ---- the green batch's pins (polyforge#154)
+// ---- the green batch's pins
 
 // TestReleaseScriptHelpMentionsPins: --help declares the --pins convention -
 // the lane probes it (an old script that does not is refused
@@ -1375,7 +1373,7 @@ func TestReleaseScriptRefusesAHeadNoPinNames(t *testing.T) {
 }
 
 // TestReleaseScriptRefusesAPinOffTheDefaultBranch: a pin the default branch
-// no longer carries (the lane's PF-RELEASE-PIN_OFF_DEFAULT, checked before
+// does not carry (the lane's PF-RELEASE-PIN_OFF_DEFAULT, checked before
 // the procedure runs) is the script's backstop refusal - the release object
 // must be on origin's default branch history, whatever file named it.
 func TestReleaseScriptRefusesAPinOffTheDefaultBranch(t *testing.T) {
@@ -1465,7 +1463,7 @@ func TestReleaseScriptPinsCarryTheWholeBatch(t *testing.T) {
 	}
 }
 
-// ---- PR-only check (polyforge#163)
+// ---- PR-only check
 
 // TestReleaseScriptRefusesCommitsNotFromAMergedPR: every first-parent commit
 // that entered main since the previous release tag must be the merge commit of
@@ -1539,7 +1537,7 @@ func TestReleaseScriptAcceptsAMergedPRSquashCommit(t *testing.T) {
 }
 
 // TestReleaseScriptPagesPastANullMergeCommitSha: a page whose last row has a
-// null merge_commit_sha (real examples: #130, #64, #29) must still yield that
+// null merge_commit_sha (a shape the real API yields) must still yield that
 // page's oldest updated_at, so paging continues and a legitimate merged PR on
 // page 2 is found. A "" sha would print an empty sha field, awk would read the
 // timestamp as field 1, and paging would stop early - refusing this release.
@@ -1654,11 +1652,11 @@ func TestReleaseScriptAllowsNamedCommitsForOneRun(t *testing.T) {
 	})
 }
 
-// ---- owner-direct allowlist (polyforge#240)
+// ---- owner-direct allowlist
 
 const (
 	ownerDirectEmail = "owner@example.com" // the one allowlisted author (the test sets OWNER_DIRECT_EMAILS)
-	agentEmail       = "agent@example.com" // workspace / step-agent identity: never allowlisted (#149)
+	agentEmail       = "agent@example.com" // workspace / step-agent identity: never allowlisted
 )
 
 // commitOnMainAs is commitOnMain with the given author email (the committer
@@ -1782,8 +1780,7 @@ func TestReleaseScriptVerifyOwnerDirectAllowlist(t *testing.T) {
 }
 
 // The version is the next patch of the highest semver tag on origin, plain
-// SemVer with no version-line exception (polyforge#300 deleted the
-// v2.20.x / v0.1.x -> v0.2.0 cutover, #11 AC5): a v0.1.x floor patch-bumps
+// SemVer with no version-line exception (AC5): a v0.1.x floor patch-bumps
 // inside v0.1, a v0.2.x floor inside v0.2, and --verify judges every tag
 // against all the others.
 func TestReleaseScriptPlainPatchBump(t *testing.T) {
@@ -1954,7 +1951,7 @@ func TestReleaseScriptSuffixVersion(t *testing.T) {
 			t.Fatalf("v0.2.0-fork.1 on origin points at %s, want HEAD %s", got, head)
 		}
 		w.assertOldTagsUntouched(out)
-		// polyforge#14 AC1: the first release of a suffixed line (its previous
+		// AC1: the first release of a suffixed line (its previous
 		// release the public base tag) lists only the absorption's descendants
 		// in its generated notes - never the internal history the replacement
 		// commit folded in before that point.
@@ -1994,7 +1991,7 @@ func TestReleaseScriptSuffixVersion(t *testing.T) {
 			t.Fatalf("want version v0.2.1-fork.1: %v\n%s", err, out)
 		}
 		w.assertOldTagsUntouched(out)
-		// polyforge#14 AC1: between the line's own versions the range stays
+		// AC1: between the line's own versions the range stays
 		// the whole v0.2.0-fork.4..HEAD - the absorption-point limit never
 		// applies inside the line (the absorbed public commit stays listed).
 		body, nerr := os.ReadFile(filepath.Join(w.fakeRel, "v0.2.1-fork.1", ".body"))

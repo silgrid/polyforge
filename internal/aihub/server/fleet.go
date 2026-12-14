@@ -1,6 +1,6 @@
 package server
 
-// fleet.go (polyforge#286 dev.31, ARCH-TELEMETRY §2.2, §4.1–4.2): the
+// fleet.go (ARCH-TELEMETRY §2.2, §4.1–4.2): the
 // fleet's live table — each machine's last heartbeat live summary, kept in
 // memory only (no table, no deploy/sql; an AIHub restart starts it empty and
 // the next heartbeats refill it within one 60 s period) — and GET

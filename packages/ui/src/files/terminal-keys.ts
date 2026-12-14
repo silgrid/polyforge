@@ -1,4 +1,4 @@
-// The phone terminal's key bar (WorkspaceShell.tsx, M-TERM of dev.30): what its keys send, and what the next key sends
+// The phone terminal's key bar (WorkspaceShell.tsx, M-TERM): what its keys send, and what the next key sends
 // after its sticky Ctrl or Alt. The bytes are the ones xterm sends for the same key with the modifier held
 // (@xterm/xterm src/common/input/Keyboard.ts), so a shell or an editor cannot tell the bar from a keyboard.
 

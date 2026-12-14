@@ -1,6 +1,6 @@
 package aihub
 
-// carries: internal/aihub/migrate.go, internal/aihub/main.go, deploy/sql/v0.3.2/probe.sql
+// carries: internal/aihub/migrate.go, internal/aihub/main.go, the state-model window's probe.sql (deploy/sql)
 
 import (
 	"io/fs"
@@ -10,8 +10,10 @@ import (
 	"github.com/silgrid/polyforge/internal/aihub/core"
 )
 
-// A store without schema.json starts only once deploy/sql/v0.3.2 is in:
-// no database yet and a current one pass, one rolled back to v0.3.1 is
+// A store without schema.json starts only once the state-model window
+// (stateModelVersion) is in:
+// no database yet and a current one pass, one rolled back below the window
+// is
 // refused aihub-schema-pending naming the version; a store with
 // schema.json is schemaGate's alone.
 func TestSharedStoreGateNeedsTheStateModel(t *testing.T) {

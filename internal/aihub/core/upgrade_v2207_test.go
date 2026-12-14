@@ -1,9 +1,9 @@
 package core
 
 // upgrade_v2207_test.go: the migration's own proof on a
-// POPULATED v2.20.6-shaped database (grill row 7). The fixture DDL is the
-// shipped v2.20.6 messaging shape copied verbatim; the real
-// deploy/sql/v2.20.7/*.sql files run against it. Assertions: the split
+// POPULATED pre-window-shaped database. The fixture DDL is the
+// shape the pre-window release shipped, copied verbatim; the real
+// window's *.sql files (deploy/sql) run against it. Assertions: the split
 // cursors are backfilled, the old column is gone, the live list's unread
 // excludes the caller's own messages, rollback restores the old shape from
 // the delivery position, and the probe answers before/after/after-rollback.
@@ -72,7 +72,7 @@ func v2207ColumnExists(t *testing.T, db *sql.DB, table, column string) bool {
 	return n > 0
 }
 
-// v2207Fixture builds the populated v2.20.6-shaped database and answers its
+// v2207Fixture builds the populated pre-window-shaped database and answers its
 // path plus the open raw handle.
 func v2207Fixture(t *testing.T) (string, *sql.DB) {
 	t.Helper()
@@ -143,7 +143,7 @@ func TestUpgradeV2207CursorSplitOnPopulatedDB(t *testing.T) {
 		}
 	}
 	// The current code reads the conversations shape of a later window
-	// (v0.3.0: the group kind); this fixture carries only the messaging
+	// (the group kind); this fixture carries only the messaging
 	// tables, so it applies that one window rather than the whole chain.
 	applySQLText(t, raw, loadSQLFileOf(t, sqlVer030, "upgrade.sql"))
 	if err := raw.Close(); err != nil {

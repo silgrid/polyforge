@@ -79,7 +79,7 @@ func gateRun(t *testing.T, dir string) gateState {
 	return r
 }
 
-// A process exit alone is not a handoff. Correlate the archived record,
+// A process exit alone is not a hand-off. Correlate the archived record,
 // the stamped document and the guard's completion with that exact session.
 func checkGateRun(t *testing.T, dir, status string, rework int, want ...string) []gateHandoff {
 	t.Helper()

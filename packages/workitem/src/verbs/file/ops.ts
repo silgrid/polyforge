@@ -118,7 +118,7 @@ export const fileCreate: Op<FileCreateInput, RawJSON> = async (ctx, { req, after
 
 /**
  * A draft on a lane that needs no preparation (the lane declares `acceptance: none`) moves to ready; a lane that needs
- * one leaves the move to the station's decision over the analysis. A ticket no longer in draft is left as it is.
+ * one leaves the move to the station's decision over the analysis. A ticket out of draft is left as it is.
  */
 export const fileToReady: Op<{ ref: string; status?: string }, void> = async (ctx, { ref, status }) => {
   const from = status ?? (await ctx.hub.getWorkItem(ref)).status ?? '';
@@ -386,7 +386,7 @@ export interface AnalysisEnqueueResult {
 /**
  * The analysis request `pf file create` makes for a fresh execution ticket
  * whose lane requires acceptance and whose body carries no analysis
- * (polyforge#72, POST /analysis/enqueue on the routed Cell). Never throws:
+ * (POST /analysis/enqueue on the routed Cell). Never throws:
  * an unreachable or refusing station is state "failed" with its reason.
  */
 export const analysisEnqueue: Op<{ wiID: string; project: string }, AnalysisEnqueueResult> = async (ctx, { wiID, project }) => {

@@ -1,5 +1,5 @@
 // carries: packages/ui/src/kit/session-time.ts
-// A phone's quiet times (polyforge#318): of the messages that write a time — a prompt, a turn's answer — each less than
+// A phone's quiet times: of the messages that write a time — a prompt, a turn's answer — each less than
 // ten minutes after the last time written goes without; a reply before the answer and a message without a time neither
 // write one nor move the last.
 import assert from 'node:assert/strict';

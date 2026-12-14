@@ -186,7 +186,7 @@ try {
     const aihubRow = settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'AIHub', exact: true });
     await aihubRow.waitFor();
     assert.equal(await aihubRow.getAttribute('aria-current'), 'page');
-    // Settings → Harness: Pi installed (its extensions not checked yet: no native Pi session ran), the npm
+    // Settings → Harness: Pi installed on dev.22, its extensions not checked yet (no native Pi session ran), the npm
     // registry npmmirror (the page has one 刷新 and no 「检查安装状态」 at all; its first
     // tab, 安装与登录, shows first).
     await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();

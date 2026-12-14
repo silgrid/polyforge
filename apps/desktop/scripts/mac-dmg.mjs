@@ -1,4 +1,4 @@
-// The Mac DMG (owner 12-03): volume `Polyforge` with the signed Polyforge.app and an `Applications` link beside it, for
+// The Mac DMG: volume `Polyforge` with the signed Polyforge.app and an `Applications` link beside it, for
 // the browser download (open, drag the app onto Applications). package-mac.mjs builds it from the very bundle it zips;
 // install-mac.sh and the in-app update keep using the zip. No .DS_Store (window size, icon positions, background): Finder
 // shows its default view. The DMG is not signed itself and does not change Gatekeeper: an ad-hoc app is blocked on first

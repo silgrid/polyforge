@@ -208,12 +208,12 @@ test('the published settings file: each missing, unreadable or invalid field has
       [{ limit: 5 }, { ...defaults, limit: 5 }], [{ limit: 32 }, { ...defaults, limit: 32 }], [{ limit: 33 }, defaults],
       [{ limit: 0 }, defaults], [{ limit: '5' }, defaults], [{ limit: 2.5 }, defaults],
       [{ enabled: false }, { ...defaults, enabled: false }], [{ enabled: 'no' }, defaults],
-      // An older release's `tier` field is not read (polyforge#316).
+      // An older release's `tier` field is not read.
       [{ model: { model: 'fixture/swift', thinking: 'high', tier: 'cheap' } }, { ...defaults, model: { model: 'fixture/swift', thinking: 'high' } }],
       [{ model: { model: 'swift', thinking: 'HIGH!' } }, { ...defaults, model: { model: 'swift' } }],
       [{ model: { model: '--evil' } }, defaults], [{ model: { model: 'a b' } }, defaults], [{ model: 'fixture/swift' }, defaults],
       // SA3: the host default chain for the custom types that name it; null (no usable Pi model) is kept, a bad one
-      // dropped; an older release's per-tier map is not read (polyforge#316).
+      // dropped; an older release's per-tier map is not read.
       [{ default: { model: 'fixture/swift', thinking: 'low' } }, { ...defaults, default: { model: 'fixture/swift', thinking: 'low' } }],
       [{ default: null }, { ...defaults, default: null }], [{ default: { model: '--x' } }, defaults], [{ default: 'fixture/swift' }, defaults],
       [{ tiers: { cheap: { model: 'fixture/swift' } } }, defaults],

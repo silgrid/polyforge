@@ -1,5 +1,5 @@
-// fleet.test.ts — `pf fleet live` in-process against a fake station (polyforge#286 dev.31 FLEET; ARCH-TELEMETRY §4.3,
-// §6 dev.31 acceptance 6): one GET /api/v1/fleet/live through the station's /aihub proxy with the filters passed, the
+// fleet.test.ts — `pf fleet live` in-process against a fake station (ARCH-TELEMETRY §4.3,
+// §6 acceptance 6): one GET /api/v1/fleet/live through the station's /aihub proxy with the filters passed, the
 // answer as is under --json, the admin and member tables; --mine refused locally when it is not one of the four values
 // and refused when the answer does not echo it (an older AIHub ignores it); an AIHub without the route is named; and
 // the verb is refused inside a workflow step and a task agent, nothing sent.

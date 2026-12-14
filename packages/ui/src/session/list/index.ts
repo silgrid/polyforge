@@ -1,4 +1,4 @@
-// The session list's own state (useDesktop.tsx until #572 T3E): the poll, a new session, the deletes with their
+// The session list's own state : the poll, a new session, the deletes with their
 // confirmation, archiving and the fork attempts — over the shell's connection and panes, which it reaches only
 // through the callbacks it is given.
 import { useEffect, useRef, useState } from 'react';
@@ -87,7 +87,7 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     try {
       const result = await call(transport, 'list', { key });
       if (signal?.aborted || request.current !== revision || currentConnectionKey.current !== key) return;
-      // The list reads again: a refresh's failure (the network, a host restarting) no longer stands.
+      // The list reads again: a refresh's failure (the network, a host restarting) is cleared.
       setListError('');
       if (JSON.stringify(result) !== JSON.stringify(latestList.current)) takeListRef.current(key, result);
     } catch { /* the next read or a refresh tries again */ }

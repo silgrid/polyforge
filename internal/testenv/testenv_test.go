@@ -129,7 +129,7 @@ const (
 
 // A step process always carries PF_CAPSULE, its capsule root, and the
 // verify-scope engine reads it to resolve the default diff base from the
-// capsule's runtime-state/target-branch.json (polyforge#216): a test that
+// capsule's runtime-state/target-branch.json: a test that
 // inherits it judges against a branch its synthetic repository never built
 // and falls back to full. Main must keep it away from the tests and the
 // processes they start. The parent binary is already isolated and passes

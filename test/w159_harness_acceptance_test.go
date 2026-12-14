@@ -344,7 +344,7 @@ func TestClaudeCandidatesExhaustedWaits(t *testing.T) {
 	inst.waitWIStatus(t, wi, "canceled", 60*time.Second)
 }
 
-// ⑥ polyforge#175: the retired `harness` key refuses the claim
+// ⑥ the retired `harness` key refuses the claim
 // (DAEMON-414, the WI stays queued) and doctor fails it; a prefixed
 // chain passes doctor's claude check (the check runs because a resolved
 // candidate is claude:…) without ever showing the token, and a missing

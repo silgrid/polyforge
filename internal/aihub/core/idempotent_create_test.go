@@ -98,7 +98,7 @@ func TestIdempotentCreateFilesOnce(t *testing.T) {
 // TestOpenMaxCountsAfterTheReplay: the butler's create with open_max replays
 // its key whatever the count (a rerun on another host or after a crash
 // finds its work item); a new key is refused OPEN_LIMIT at the bound and
-// writes nothing; a finished work item no longer counts; only the
+// writes nothing; a finished work item does not count; only the
 // butler's create takes the bound.
 func TestOpenMaxCountsAfterTheReplay(t *testing.T) {
 	env := newEnv(t)

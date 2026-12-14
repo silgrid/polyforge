@@ -39,7 +39,7 @@
 // every built file is compared with the mirror's live site/<path> and only the changed and new ones are uploaded. The
 // run's version is the live index's (pf-channel needs one; site files carry none and promote checks no version for
 // them). plan.json: {run, channel, version, siteOnly: true, noop, pointers: {site/<path>: sha256}, files: {},
-// site: {changed, added, unchanged, remove, liveOnly}}: of the live files this build does not write, remove are the
+// site: {changed, added, unchanged, remove, liveOnly}}: of the live files the build does not write, remove are the
 // ones pf-channel published (deleted by this run: PROMOTE.json remove), liveOnly the others (the provisioned
 // placeholder, a hand-placed file: never deleted). Nothing changed and nothing to remove: plan.json with noop true and no
 // upload/ (pf-channel refuses an empty run).

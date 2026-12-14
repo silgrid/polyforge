@@ -161,8 +161,8 @@ func DefineFlags(fs *flag.FlagSet) *Flags {
 // Main executes `pf aihub <flags>` and returns the process exit code.
 // Fatal start-up errors exit through log.Fatalf as before.
 func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	// The local store subcommands — `pf aihub init` (polyforge#176), and
-	// migrate, snapshot, restore and check (polyforge#286) — each with its own
+	// The local store subcommands — `pf aihub init`, and
+	// migrate, snapshot, restore and check — each with its own
 	// flag set, dispatched before the server's own flags so DefineFlags
 	// stays exactly the server's knobs (main_test.go pins that set).
 	if len(argv) > 0 {

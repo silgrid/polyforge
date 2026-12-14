@@ -1,5 +1,3 @@
-// Go: internal/polyforge/gitops/gitops.go (polyforge#286 dev.29 D3b).
-//
 // gitops is the shared capsule-git operations layer used by the runtime
 // (clone at start, dirty-commit at recover) and observe (async commit+push
 // on execution.json change). It keeps the v1 invariants that need a single
@@ -20,7 +18,7 @@
 //   - files over capsule.MaxBlobBytes are left out of every commit before
 //     it is created (oversize.ts); a blob the hub's pre-receive still refuses
 //     is resolved to its paths and commits (diagnoseOversize);
-//   - task-repo durability lane (polyforge#108): every publish also mirrors
+//   - task-repo durability: every publish also mirrors
 //     each repos/<name> worktree's HEAD into the WI's own bare repo as
 //     refs/pf-task/<name> (pushTaskRefsLocked). Best-effort-loud: a carrier
 //     failure never fails the execution-state publish.
@@ -485,9 +483,9 @@ async function pushLocked(signal: AbortSignal | null, o: Opts): Promise<{ pushed
 }
 
 // ---------------------------------------------------------------------------
-// The task-repo carrier lane (polyforge#108)
+// The task-repo carrier
 
-/** The carrier ref namespace inside the WI's bare repo (polyforge#108). */
+/** The carrier ref namespace inside the WI's bare repo. */
 export const TaskCarrierNamespace = 'refs/pf-task/';
 
 /** Answers the carrier ref for one task repo. */
@@ -634,7 +632,7 @@ export async function carrierSourceT(o: Opts, reposDir: string, name: string): P
   } catch (err) {
     return { objects: '', sha: '', reason: 'repos/' + name + ': ' + errorText(err) };
   }
-  // safe.directory: the repo may be owned by another uid (#135).
+  // safe.directory: the repo may be owned by another uid.
   const flags = [...carrierFlags, '-c', 'safe.directory=' + dir];
   let reason = await carrierLayoutRefusal(gitDir);
   if (reason === carrierAlternatesRefusal) {
@@ -669,7 +667,7 @@ async function lstatOrNull(p: string): Promise<import('node:fs').Stats | null> {
 /**
  * carrierSelfContainBorrowedStore makes a task repo that borrows its object
  * store from another local store own those objects, then drops the
- * objects/info/alternates reference (polyforge#264). Order: repack first,
+ * objects/info/alternates reference. Order: repack first,
  * then cut the borrow (rename aside), then `fsck --connectivity-only`; a
  * failed check puts the record back. Answers "" when the repo is (now)
  * self-contained, else carrierAlternatesRefusal.
@@ -725,7 +723,7 @@ async function carrierSelfContainBorrowedStore(o: Opts, dir: string, gitDir: str
  * carrierLayoutRefusal answers why the git dir at gitDir does not own its
  * storage outright ("" = it does): .git a real directory (not a gitfile —
  * `git worktree` writes one), no commondir (a linked worktree has one), and
- * no (http-)alternates or an interrupted heal's aside (#264).
+ * no (http-)alternates or an interrupted heal's aside.
  */
 export async function carrierLayoutRefusal(gitDir: string): Promise<string> {
   const st = await lstatOrNull(gitDir);
@@ -1225,7 +1223,7 @@ export async function clearIndexLocks(workItemID: string, gitDir: string, capsul
 /** The error event raised when a task repo's carrier and worktree diverged. */
 export const EventTaskRefDiverged = 'task_ref_diverged';
 
-/** The event raised when a task repo's carrier push fails (a human decision, polyforge#158). */
+/** The event raised when a task repo's carrier push fails — surfaced for a human decision. */
 export const EventCarrierPushFailed = 'carrier_push_failed';
 
 /**

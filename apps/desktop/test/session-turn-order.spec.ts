@@ -4,8 +4,7 @@ import type { APIRequestContext, Page } from '@playwright/test';
 
 // A turn reads as one reply: its harness and model head it once, its texts and tool calls follow in the order they
 // happened — live, after it ends and folds, and read back from the history — and a model switched mid-turn shows where
-// it changed. The model calls of a turn used to read as separate replies, each with its own head, all texts first and
-// all tool cards after them.
+// it changed.
 type Row = [string, Record<string, unknown>];
 const key = (n: number) => `00000000-0000-4000-8000-${String(500 + n).padStart(12, '0')}`;
 const user = (text: string) => ({ role: 'user', content: text });

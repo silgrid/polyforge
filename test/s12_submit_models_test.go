@@ -53,13 +53,13 @@ func TestManualModelsBadInputRefused(t *testing.T) {
 			t.Fatalf("--models %q: refusal output %q does not name the flag", bad, out)
 		}
 	}
-	// polyforge#175: an unprefixed candidate is refused up front, naming
+	// An unprefixed candidate is refused up front, naming
 	// it and the two prefixes
 	out := d.pfWant(inst, 1, "submit", wi, "--models", "pi:a/b,example-gateway/model-a")
 	if !strings.Contains(out, `submit: --models: "example-gateway/model-a" needs a harness prefix (pi:… or claude:…)`) {
 		t.Fatalf("unprefixed --models refusal: %q", out)
 	}
-	// polyforge#176: an effort the candidate's harness does not take is
+	// An effort the candidate's harness does not take is
 	// refused up front too
 	out = d.pfWant(inst, 1, "submit", wi, "--models", "pi:a/b:minimal,claude:claude-opus-5-5:minimal")
 	if !strings.Contains(out, `submit: --models: "claude:claude-opus-5-5:minimal": effort "minimal" is not accepted by claude (it accepts low|medium|high|xhigh|max)`) {

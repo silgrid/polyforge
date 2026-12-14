@@ -1,7 +1,7 @@
 // carries: packages/workitem/src/dashboard.ts packages/contract/src/dashboard.ts apps/station/src/assemble.ts packages/hub/src/verbs/fleet/ops.ts
 // The AIHub 大盘's host routes (design v2 §13/§15) on the in-process station (test/station-fake.ts) and a fake AIHub
 // that pages its work items the way AIHub does: created_at DESC, id DESC, past `after`, at most `limit`, summary rows
-// without the full row's body; `mine=` filters by the key's user and is echoed (dev.31), an `oldHub` ignores it.
+// without the full row's body; `mine=` filters by the key's user and is echoed, an `oldHub` ignores it.
 // The assertions read the AIHub requests the station's pf made.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -33,7 +33,7 @@ function wi(status: string, extra: Item = {}): Item {
     priority: 'normal', bundle_name: 'develop', reporter: 'usr_other', assignee: null, created_at: ago(500_000 - seq),
     updated_at: ago(600), content: '# 正文', labels: [], attrs: {}, comments: [], ...extra };
 }
-/** A summary row as a dev.31 AIHub answers it: no body, but reporter, assignee and the session's machine and start. */
+/** A summary row as AIHub answers it: no body, but reporter, assignee and the session's machine and start. */
 const summaryOf = ({ content: _c, attrs: _a, labels: _l, comments: _m, project_id: _p, ...kept }: Item) => ({ ...kept, child_count: 0, content_facts: {} });
 const cursorOf = (item: Item) => Buffer.from(`${item.created_at}|${item.id}`).toString('base64url');
 const before = (a: Item, b: Item) => a.created_at !== b.created_at ? a.created_at > b.created_at : a.id > b.id;
@@ -42,9 +42,9 @@ type World = {
   me: Item; projects: Item[]; items: Item[]; machines?: Item[]; jobs?: Item[]; watch?: Record<string, Item>;
   /** an AIHub request's answer replaced: `me`, `projects`, `project`, `item`, `machines`, `list:<status>`, `summary:<status>` */
   faults?: Record<string, FakeReply>;
-  /** an AIHub before dev.31: it ignores `mine=` and echoes nothing, and has no live view (`/fleet/live`) */
+  /** an older AIHub: it ignores `mine=` and echoes nothing, and has no live view (`/fleet/live`) */
   oldHub?: true;
-  /** AIHub's live view (dev.31): the reporting machines, each with its live summary's jobs (`project`, `slug` as AIHub adds them) */
+  /** AIHub's live view: the reporting machines, each with its live summary's jobs (`project`, `slug` as AIHub adds them) */
   fleet?: Item[];
 };
 
@@ -343,7 +343,7 @@ test('projects carry my role, counts and the workspaces that map them; reads are
   assert.deepEqual(f.hubCalls(), []);
   f.advance(2_000);
   await f.get('/api/dashboard?profile=public');
-  // the lists and the live view (dev.31) again
+  // the lists and the live view again
   assert.deepEqual(f.hubCalls().map(call => call.path).sort(), ['/api/v1/fleet/live', ...Array(4).fill('/api/v1/work-items/summary')]);
   f.advance(120_000);
   await f.get('/api/dashboard?profile=public');
@@ -396,7 +396,7 @@ test('执行池: an admin reads every machine; anyone else the machines that hol
   const body = (await f.get('/api/dashboard/machines?profile=public')).body;
   assert.equal(body.admin, true);
   assert.equal(body.staleAfter, 300);
-  // its live summary's slots and drain (dev.31); a machine that sends none has no live part
+  // its live summary's slots and drain; a machine that sends none has no live part
   assert.deepEqual(body.machines, [{ id: 'm-1', operator: 'usr_lin', role: 'interactive', launcher: 'station', version: '0.3.0-dev.30',
     heartbeatAt: ago(20), heartbeatAgeSeconds: 20, stale: false, items: [held.slug, 'wi_unreadable'],
     live: { slots: { busy: 4, max: 6, pending: 2, tasksBusy: 1, tasksMax: 2 }, drain: 'upgrade' } },

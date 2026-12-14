@@ -2,15 +2,14 @@
 
 package test
 
-// w461_acceptance_at_creation_skill_contract_test.go: text contract for
-// (AC2).
+// w461_acceptance_at_creation_skill_contract_test.go: a text contract.
 //
 // Filing a ticket whose requirement is very clear — what to do, its scope
 // and when it is done all settled, nothing the owner must decide, and when
 // unsure it is not clear — writes `## Acceptance` at creation (each item
 // verifiable, marked `— carried by build`), so the ticket passes the
 // submit-time acceptance check — it is submitted once it passes the
-// acceptance and the analysis checks (polyforge#49 AC3: the pre-submit
+// acceptance and the analysis checks (the pre-submit
 // analysis, verbs/submit.md, still stands before submit); otherwise it is filed without acceptance and the submit-time
 // check (verbs/submit.md) brings the interaction. A follow-up claim whose
 // completion standard can be settled from the wrap's evidence is that case.

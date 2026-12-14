@@ -1,4 +1,4 @@
-// pi.ts — Go: internal/polyforge/supervise/pi.go (polyforge#286 dev.29 HX1, F12).
+// pi.ts — the `pi --mode rpc` stdout parser.
 //
 // `pi --mode rpc` stdout: one JSON record per line. Two layers, both pure:
 //

@@ -2,9 +2,9 @@ package test
 
 // w30_filing_deepening_contract_test.go: a text contract.
 //
-// Work item #30 put the four-point "deepening check" (expert gap / raw
-// material / methods and tools / external oracle) into the filing skill and
-// gave the grill-family steps the standing to reject a non-oracle acceptance.
+// The four-point "deepening check" (expert gap / raw
+// material / methods and tools / external oracle) lives in the filing skill and
+// gives the grill-family steps the standing to reject a non-oracle acceptance.
 // The change is prompt material (skill fragments and workflow step bodies):
 // no endpoint, verb, flag or protocol moves, so the only mechanical contract
 // is the shipped text itself.

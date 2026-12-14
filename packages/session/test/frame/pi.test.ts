@@ -1,6 +1,6 @@
-// The pi RPC frames (polyforge#286 dev.29 HX2, F12b) against the Go test double test/fakepi — the pi persona the
-// Go e2e suites inject with --pi-bin — and small Node stand-ins for the shapes it never produces (silence, an
-// early exit). Go: runtime/spawn_message_test.go, spawn_test.go TestPiRPCInitialPrompt, TestSpawnOnRecordFeedsEveryStdoutRecord.
+// The pi RPC frames against the test double test/fakepi — the pi persona the Go e2e suites
+// injected with --pi-bin — and small Node stand-ins for the shapes it never produces (silence, an
+// early exit).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { attachPi, PiCommandError } from '../../src/frame/index.ts';

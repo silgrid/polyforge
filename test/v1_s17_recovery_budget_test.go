@@ -10,7 +10,7 @@ import (
 )
 
 // The first process has a transcript to resume. The retry must die at
-// birth, before it reads a prompt, not merely report a failed handoff.
+// birth, before it reads a prompt, not merely report a failed hand-off.
 func TestRecoveryBudgetBoundedFail(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "every retry fails at birth", nil, nil)

@@ -8,7 +8,7 @@ package test
 //     **Stale docs** item carries the doc-impact check: its condition, the
 //     documents, the blocking rule and its classes, and the record in
 //     artifacts/review.md; the review brief lists that record; the
-//     concepts page no longer calls such a document non-blocking.
+//     concepts page calls no such document non-blocking.
 //  2. TestReleaseChecksTheDocsSinceTheLastTag — the release step reads
 //     the README, install and upgrade docs against the range since the
 //     previous release tag, after the already-released check and before the

@@ -7,7 +7,7 @@
 // nothing. The module knows tickets and request ids only, never the queue, the task or a ticket status.
 //
 // The grant tokens live in memory only; the journal (<dataDir>/analysis-leases.json, 0600) keeps the request ids so a
-// restarted station can release by request id the rounds it can no longer renew. A round whose renewal finds it lost
+// restarted station can release by request id the rounds it cannot renew. A round whose renewal finds it lost
 // is forgotten: the next write of its task is refused here, the ticket unchanged.
 //
 // Reach: station code only. The AIHub lease routes are signed machine routes and the fence rides the station's own
@@ -69,7 +69,7 @@ export function extraField(err: unknown, name: string): string {
   }
 }
 
-/** Whether err is the AIHub's answer that a fenced write's round is no longer current. */
+/** Whether err is the AIHub's answer that a fenced write's round is not the current one. */
 export function roundLost(err: unknown): boolean {
   return asPfError(err)?.code === ERROR_CODES.ErrCoreConflict && extraField(err, 'reason') === 'LEASE_LOST';
 }
@@ -80,7 +80,7 @@ function refusedByHub(err: unknown): boolean {
   return ae !== null && ae.httpStatus >= 400 && ae.httpStatus < 500;
 }
 
-/** The refusal of a write whose round is not (or no longer) current. */
+/** The refusal of a write whose round is not the current one. */
 export function roundGoneError(wi: string): PfError {
   return new PfError(
     ERROR_CODES.ErrDaemonConflict,
@@ -150,7 +150,7 @@ export class AnalysisRounds {
     if (this.#hub === null) {
       throw new RoundRefused('analysis round of ' + wi + ': this station has no machine-signed AIHub client — analysis rounds need one');
     }
-    // a round of ours the station no longer uses (its task ended, its request was dropped) gives way first
+    // a stale round of ours (its task ended, its request was dropped) gives way first
     const stale = this.#rounds.get(wi);
     if (stale !== undefined && stale.requestID !== requestID) await this.release(wi, stale.requestID);
     if (this.#rounds.get(wi)?.requestID === requestID) return;

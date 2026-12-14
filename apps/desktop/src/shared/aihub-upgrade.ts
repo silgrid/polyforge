@@ -1,4 +1,4 @@
-// Upgrading a shared AIHub from the Mac app (polyforge#302): the remote scripts the main process runs over SSH and the
+// Upgrading a shared AIHub from the Mac app: the remote scripts the main process runs over SSH and the
 // parsing of what they print. The page sends an AIHub address and a version only; every command is built here from
 // values the main process checked (a signed channel envelope, a saved SSH target), so the page cannot run one of its own.
 //

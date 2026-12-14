@@ -1,4 +1,4 @@
-// machineface.ts — the Cell's cross-machine face state (polyforge#286 dev.29 E5). Go:
+// machineface.ts — the Cell's cross-machine face state. Go:
 // internal/polyforge/daemon/machineface.go. The heartbeat negotiates the role; the first heartbeat carrying
 // machine_face_version starts the query long-poll (E3 queryLoop, started by E6 through CellPorts.startQueries).
 // Not ported: requestDesiredRole/writeChosenRole (their one caller, POST /machine/role, is cut-list D3) and the message
@@ -60,7 +60,7 @@ export const MachineFaceVersion = 1;
 
 /**
  * The capability card the heartbeat carries: the machine-face methods this station answers (Go api.FullCapability
- * less message.deliver — the message face is not ported, dev.30 D7). AIHub checks progress.query and artifact.read
+ * less message.deliver — the message face is not ported, cut-list D7). AIHub checks progress.query and artifact.read
  * before it relays a query (internal/aihub/server/progress.go) and stores the card otherwise unread.
  */
 export function fullCapability(): api.CapabilityCard {

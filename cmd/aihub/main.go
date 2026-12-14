@@ -1,4 +1,4 @@
-// Command aihub is the AIHub server (polyforge#286 dev.29): the shared
+// Command aihub is the AIHub server: the shared
 // server's container entrypoint (deploy/Dockerfile) and, on a host, the
 // built-in AIHub the Bundle ships as station/aihub/aihub, which `pf aihub`
 // hands its arguments to unchanged. The flags and the local store

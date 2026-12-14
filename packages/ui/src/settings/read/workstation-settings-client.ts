@@ -172,7 +172,7 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
   } : undefined;
   const onSaveTier: SettingsViewProps['onSaveTier'] = current?.snapshot?.canWriteTiers ? async input => {
     await request('/api/settings/config', undefined, 'POST', { kind: 'tier', ...input });
-    // The host default chain is the one row listed (polyforge#316); emptied, it reads 未配置 again.
+    // The host default chain is the one row listed; emptied, it reads 未配置 again.
     const candidates = [...input.candidates];
     await update(snapshot => ({ ...snapshot,
       tiers: (snapshot.tiers ?? []).map(item => item.id === input.id ? { ...item, candidates } : item) }));

@@ -1,6 +1,6 @@
 package test
 
-// w149_audit_subtraction_acceptance_test.go: the polyforge#149
+// w149_audit_subtraction_acceptance_test.go: the
 // acceptance suite (audit subtraction C), driven through the real e2e
 // surfaces only — the real aihub binary on a loopback port, its HTTP API
 // (raw requests when a header or a route is the subject), the real `pf`
@@ -9,7 +9,7 @@ package test
 // `wrap --fail` branch are gone while continue/abandon recover a blocked
 // WI, sessions serve no owner field, the bundle digest is gone from the
 // wire while bundle_name binds/renames/unbinds, a fresh database carries
-// none of the dead shapes, and X-API-Key no longer authenticates. The
+// none of the dead shapes, and X-API-Key does not authenticate. The
 // upgrade SQL, the waiting_on domain, the rune goal limit and the
 // reporter gate are pinned in internal/aihub/{core,server}.
 
@@ -293,7 +293,7 @@ func TestBlockedTerminationRemoved(t *testing.T) {
 }
 
 // TestBlockedCLIWrapFailKeepsWorkItem covers "CLI blocked branch
-// gone": `pf wrap --fail` must no longer terminate a parked WI at the
+// gone": `pf wrap --fail` must not terminate a parked WI at the
 // hub; the WI survives blocked and is recovered via cancel/resume only.
 func TestBlockedCLIWrapFailKeepsWorkItem(t *testing.T) {
 	const project = "w149-c9-cli"

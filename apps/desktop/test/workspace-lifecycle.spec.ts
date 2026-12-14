@@ -344,7 +344,7 @@ test('the sidebar\'s 重新初始化 opens Settings at the workspace\'s 维护: 
 });
 
 test('a proxy\'s 502 on the sidebar\'s workspace read (the host restarting, the network) is read again by itself; one that lasts leaves the sidebar quiet and is read again once the host answers', async ({ page }) => {
-  // Caddy or tailscale serve in front of a host that is restarting answers 502 with no body (owner 12-04, dev.28).
+  // Caddy or tailscale serve in front of a host that is restarting answers 502 with no body.
   let failures = 2;
   let failed = 0;
   let served = 0;

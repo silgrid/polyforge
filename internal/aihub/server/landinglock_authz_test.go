@@ -3,7 +3,7 @@ package server
 // carries: internal/aihub/server/*, internal/aihub/core/*, internal/common/api/lease.go
 
 // landinglock_authz_test.go: the signed lease face's authorization
-// matrix (polyforge#245 AC3, decided Q10). The four refusals the ticket
+// matrix. The four refusals the face
 // names — an unrelated machine, a machine that lost the ticket's session
 // (force-ended or reclaimed), and a step/task direct call (Bearer only) —
 // plus expired and replayed signatures, and the split between withdrawing

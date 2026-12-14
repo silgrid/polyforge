@@ -6,7 +6,7 @@ import type { SubagentRecord } from './runtime.ts';
 /**
  * Reading what an ended subagent left on disk, for `Agent{resume}` (./resume.ts) and `get_subagent_result`
  * (./result.ts): its `agent.json` record and its session file (PROTOCOL.md §3, §9). Every run, foreground or
- * background, writes `agent.json` from dev.26 on; a v1 foreground run has a session file and no record.
+ * background, writes `agent.json`; a v1 foreground run has a session file and no record.
  */
 
 /** Why an agent id cannot be used from this session; the message is for the model. */

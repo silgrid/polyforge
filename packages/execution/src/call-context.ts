@@ -1,5 +1,4 @@
-// call-context.ts — one pf invocation's context (moved from the pf CLI's kernel/context.ts, polyforge#572 T2D;
-// Go: internal/polyforge/cli/cli.go and cellcfg.go's resolution): the configuration, the Cell a call routes to
+// call-context.ts — one pf invocation's context: the configuration, the Cell a call routes to
 // (the explicit profile, the workspace index over the engine face, the disk index without one), and the links
 // through which its AIHub and engine calls go. The CLI's own subclass in apps/pf adds the stdio writers, the socket
 // link and the butler preview; the station constructs this base with its in-process link (assemble.ts).

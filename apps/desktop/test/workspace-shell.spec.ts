@@ -135,7 +135,7 @@ test('a dropped stream: the terminal shows it is reconnecting, comes back with i
     await expect.poll(() => f.requests.filter(([action]) => action === 'close').at(-1)?.[1]).toMatchObject({ terminal: host });
     await expect.poll(() => page.evaluate(async () => (await (await fetch('/api/workstation/terminals')).json()).running)).toBe(0);
 
-    // A terminal the host no longer runs (a restarted host, or one detached more than 30 minutes) says so after a reload.
+    // A terminal the host does not run (a restarted host, or one detached more than 30 minutes) says so after a reload.
     await page.evaluate(() => sessionStorage.setItem('polyforge.workspace-shell.Fixture',
       JSON.stringify([{ n: 3, host: '00000000-0000-4000-8000-000000000000' }])));
     await page.reload();
@@ -417,7 +417,7 @@ test('「终端输入队列已满」 goes away once the queue has drained', asyn
     await expect(f.status).toHaveText('已连接');
     let open!: () => void;
     gate = new Promise(resolve => { open = resolve; });
-    // Two pastes under the cap each, held by the host: the second one no longer fits the queue.
+    // Two pastes under the cap each, held by the host: the second one does not fit the queue.
     await pasteText(f, `: ${'a'.repeat(40_000)}`);
     await pasteText(f, `: ${'b'.repeat(30_000)}`);
     const note = f.shell.locator('.workspace-shell-run:not([hidden])').getByRole('alert');

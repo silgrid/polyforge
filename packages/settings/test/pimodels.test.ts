@@ -1,4 +1,4 @@
-// pimodels.test.ts — the Cell's pi models and the dispatch-time narrowing of each step's chain (polyforge#316).
+// pimodels.test.ts — the Cell's pi models and the dispatch-time narrowing of each step's chain.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

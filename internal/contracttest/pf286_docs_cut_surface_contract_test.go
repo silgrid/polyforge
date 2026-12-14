@@ -2,7 +2,7 @@ package test
 
 // carries: docs/*.md, docs/reference/*.md, docs/zh/*.md
 //
-// The dev.29 cut surface (polyforge#286, the TS rewrite): the verbs,
+// The dev.29 cut surface: the verbs,
 // flags, routes and host mechanisms dev.29 deletes — plan-arch §4.2 (the
 // daemon process, `pf supervise`, tmux, darwin and the host-installed
 // pf), cut-list §1.3–§1.5 with the owner's O1–O6 rulings, TS-SPLIT §9.1

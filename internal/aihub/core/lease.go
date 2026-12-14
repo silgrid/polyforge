@@ -1,12 +1,12 @@
 package core
 
-// lease.go: the generic server-side lease base (polyforge#245's lease
-// unit, epic #245 · 245-lease). A lease is one holder per (kind, key)
+// lease.go: the generic server-side lease base — one lease
+// is one holder per (kind, key)
 // with a server-clock expiry, a FIFO queue of waiters, a token minted
 // per grant and stored only as its SHA-256 digest, and an idempotent
 // request id. The key and the holder are opaque strings the caller
 // supplies; the landing lock (`kind` "landing") is the first user, and
-// polyforge#246 reuses the same base under another kind.
+// the landing-lock quota reuses the same base under another kind.
 //
 // Time semantics: every expiry and liveness decision is the server's
 // clock. The request bodies carry no client time. A waiter is evicted
@@ -690,8 +690,8 @@ type leaseStmt interface {
 	QueryRow(query string, args ...any) *sql.Row
 }
 
-// LandingSnapshot answers one ticket's read-only landing-lock projection
-// (polyforge#245 epic 3/3, Q11). See LandingSnapshots for the batch read.
+// LandingSnapshot answers one ticket's read-only landing-lock projection.
+// See LandingSnapshots for the batch read.
 func (m *LeaseManager) LandingSnapshot(workItemID string) (*api.LeaseProjection, error) {
 	out, err := m.LandingSnapshots([]string{workItemID})
 	if err != nil {
@@ -704,7 +704,7 @@ func (m *LeaseManager) LandingSnapshot(workItemID string) (*api.LeaseProjection,
 }
 
 // LandingSnapshots answers many tickets' read-only projections in one
-// query (a list page never costs one query per row, polyforge#249): each
+// query (a list page never costs one query per row): each
 // ticket's live queue entries, each with its 1-based position among the
 // live waiters of that key. The holder is not a position and other tickets
 // never appear. The read only SELECTs: GET never cleans an expired waiter,

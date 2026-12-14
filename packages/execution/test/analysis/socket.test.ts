@@ -1,5 +1,5 @@
-// socket.test.ts — the analysis face over the station's real socket (polyforge#286 dev.29 E7; G2 前置 and G6 on the
-// wire): E0's listenStation, raw HTTP/1.1 requests over node:net (C0 F6's wire), the Authorization header carrying a
+// socket.test.ts — the analysis face over the station's real socket:
+// E0's listenStation, raw HTTP/1.1 requests over node:net (C0 F6's wire), the Authorization header carrying a
 // task or step token from the station's TokenRegistry (claims.step = the task id for a task token).
 
 import assert from 'node:assert/strict';

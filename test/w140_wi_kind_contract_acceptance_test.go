@@ -2,7 +2,7 @@
 
 package test
 
-// w140_wi_kind_contract_acceptance_test.go: the polyforge#140
+// w140_wi_kind_contract_acceptance_test.go: the
 // (split a: aihub side + design docs) acceptance suite — authored
 // against the SPEC (capsule artifacts/spec.md's Requirements /
 // Scenario / Acceptance-criteria blocks, mirrored 1:1 in
@@ -22,8 +22,9 @@ package test
 //     assertion. They go green when the change lands the spec.
 //   - Kept-face guards are green BOTH before and after the change
 //     (NOT_CLAIMABLE claim gate, old queue/CLI shape, race invariants
-//     that already hold). polyforge#77 (AC1) rewrote the symmetric-rules
-//     scenarios: the parent/bundle refusal gate is gone — a parent
+//     that already hold). The symmetric-rules
+//     scenarios state the current shape: the parent/bundle refusal
+//     gate is gone — a parent
 //     WITH children binds a bundle and a BOUND ticket accepts children —
 //     and the bind/create race scenario asserts both sides now land.
 //
@@ -244,7 +245,7 @@ func w140Pf(t *testing.T, inst *v1Install, args ...string) (string, int) {
 // ---------------------------------------------------------------------------
 
 // TestBundlePersistSharedPath: the bundle reference is the NAME only
-// (the digest chain is deleted, polyforge#149) on BOTH create and PATCH
+// (the digest chain is deleted) on BOTH create and PATCH
 // (shared path ⇒ same observable rule); a payload or PATCH body carrying
 // a digest field is simply not persisted / refused unpatchable; the R2
 // window allows NULL→X, X→Y and X→NULL (unbind clears the reference).
@@ -392,7 +393,7 @@ func TestWaitingOnNotRefused(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// AC 5 + 6 — rewritten by polyforge#77 (AC1): the symmetric parent/bundle
+// AC 5 + 6: the symmetric parent/bundle
 // gate is deleted.
 // ---------------------------------------------------------------------------
 
@@ -524,8 +525,8 @@ func TestRacePatchBundleVsClaim(t *testing.T) {
 }
 
 // TestBindBundleAndNewChildBothLand: PATCH bundle (NULL→X) and the
-// create of a child under the same ticket BOTH succeed now
-// (polyforge#77 AC1 deleted the symmetric gate) — the end state shows
+// create of a child under the same ticket BOTH succeed
+// (the symmetric gate is deleted) — the end state shows
 // children ∧ a non-empty bundle together.
 func TestBindBundleAndNewChildBothLand(t *testing.T) {
 	inst := w140Setup(t, "w140-race2")

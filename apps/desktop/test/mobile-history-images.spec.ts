@@ -1,7 +1,7 @@
 // carries: packages/ui/src/session/HistoryImages.tsx, packages/ui/src/session/history-images.ts, packages/ui/src/session/history-images.css, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/SessionTools.tsx
 // The history's pictures in the Android app, once per phone width (playwright.config.ts phone-*): a sent message's
 // picture and a tool result's open whole across the width on a tap, the app's back closes them; a row an older host
-// wrote keeps 「[图片]」. Screenshots go to PF_HISTIMG_SHOTS when it is set (lanes/D29/HISTIMG/shots).
+// wrote keeps 「[图片]」. Screenshots go to PF_HISTIMG_SHOTS when it is set.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';

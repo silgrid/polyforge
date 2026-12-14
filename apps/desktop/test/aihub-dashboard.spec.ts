@@ -46,7 +46,7 @@ async function expectReadOnly(page: Page) {
 }
 
 /**
- * The numbers of a later release (UI-COPY, owner 12-06, replacing design v2 B4's dashed cells): no cell of their own, one
+ * The numbers of a later release (UI-COPY): no cell of their own, one
  * small line under their block naming them all — 「v0.4 M1 起提供：A、B」.
  */
 async function expectLater(block: Locator, line: string, names: readonly string[]) {
@@ -61,7 +61,7 @@ test('the rail opens AIHub after 工作流; 运行态势 counts what it can and 
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   const requests = await openDashboard(page);
-  // The rail: 工作流, then AIHub (端口 sits at the rail's foot since rc.1, polyforge#313); the old bottom-left 「aihub」 link is gone.
+  // The rail: 工作流, then AIHub (端口 sits at the rail's foot); no bottom-left 「aihub」 link.
   const links = rail(page).locator('.shell-rail-links .shell-button');
   await expect(links).toHaveText(['工单', '记忆', '工作流', 'AIHub']);
   await expect(page.getByRole('link', { name: 'aihub' })).toHaveCount(0);

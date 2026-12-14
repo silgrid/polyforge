@@ -1,7 +1,6 @@
-// The w39 fixtures shared by the w39-*.test.ts files (polyforge#286 dev.29
-// D3b): w39Origin (Go: w39_carrier_upstream_oversize_repro_test.go) and
-// w39MoveUpstream (Go: w39_carrier_shallow_test.go), which the Go package
-// shares between its two test files.
+// The w39 fixtures shared by the w39-*.test.ts files:
+// w39Origin and
+// w39MoveUpstream.
 
 import { mustRun, run } from './helpers.ts';
 import assert from 'node:assert/strict';

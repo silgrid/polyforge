@@ -1,6 +1,4 @@
-// answer.ts — the answer business (polyforge#286 dev.29 C5; Go: internal/polyforge/cli/verbs_daemon.go answer,
-// continueByClaim, resumePausedHere, openParkDoor, parkedDoor, patchCleanPause, daemonExecutionDisabled and
-// render.go ownerMessageLine/wakeLine): `pf answer` calls it with the CLI's OpContext, the station with its own
+// answer.ts — the answer business: `pf answer` calls it with the CLI's OpContext, the station with its own
 // (a check the op makes cannot be bypassed by calling the station directly). The station's pf face is reached over
 // the WorkContext's `station` carrier, the AIHub client over `hub`, so the op sees no engine or CLI context.
 

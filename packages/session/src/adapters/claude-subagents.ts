@@ -18,7 +18,7 @@ import { polyforgeDataRoot } from '../pi-extensions/common.ts';
  * `limit` null and `model` null leave Claude's own behaviour (20 subagents at once; each subagent's model from the Agent
  * call, its definition, else the parent's). A missing, unreadable or invalid file (or field) means exactly that.
  *
- * What each value does, measured on Claude Code 2.1.326 and 2.1.329 (lanes/D26-dist/CSA/handoff.md §1):
+ * What each value does, measured on Claude Code 2.1.326 and 2.1.329:
  * - `enabled: false` → `--disallowedTools=Agent,Workflow`: no Agent tool in the session nor in its subagents, and no
  *   Workflow tool (a workflow script spawns subagents of its own even without the Agent tool).
  * - `limit` → `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`: a further Agent call while that many run is refused
@@ -26,13 +26,13 @@ import { polyforgeDataRoot } from '../pi-extensions/common.ts';
  * - `model: "inherit"` → `CLAUDE_CODE_SUBAGENT_MODEL=inherit` + `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`: every subagent
  *   (Agent and Workflow) runs on the parent's current model; the Agent call's `model` and a definition's `model` are ignored.
  * - `model: {model, effort?}` → `CLAUDE_CODE_SUBAGENT_MODEL=<model>` + `…_FORCE=1` (+ `CLAUDE_CODE_SUBAGENT_EFFORT`).
- * - always (subagents on) `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1`: subagents have no Agent tool (no nesting; owner 12-02).
+ * - always (subagents on) `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1`: subagents have no Agent tool (no nesting).
  * The environment goes in `--settings {"env":…}`: an `env` in the user's ~/.claude/settings.json overrides the process
  * environment, while `--settings` overrides that file and keeps its other keys (the gateway).
  *
  * SA3: the custom subagent types with `claude-tools` (subagent-types.ts, PROTOCOL.md §10) are compiled by the host into
  * `<data root>/claude-agents.json`; when that file is there (and subagents are on) it goes as `--agents <file>` (Claude
- * 2.1.326/2.1.329 take a file path; a name there wins over ~/.claude/agents — CSA handoff K16/K19).
+ * 2.1.326/2.1.329 take a file path; a name there wins over ~/.claude/agents).
  */
 export const CLAUDE_SUBAGENT_LIMIT = { min: 1, max: 32, native: 20 } as const;
 
@@ -105,8 +105,8 @@ export function readClaudeSubagents(root: string = polyforgeDataRoot()): ClaudeS
 export function claudeSubagentArgs(settings: ClaudeSubagentSettings): string[] {
   // The `=` form: the option is variadic and would take a following positional value as another tool name.
   if (!settings.enabled) return [`--disallowedTools=${claudeSubagentTools.join(',')}`];
-  // Owner 12-02: a subagent never starts subagents (Claude allows 3 levels by default; depth 1 removes the Agent tool
-  // from every subagent — CSA handoff K14, measured on 2.1.326/2.1.329), as Pi's subagents cannot.
+  // A subagent never starts subagents (Claude allows 3 levels by default; depth 1 removes the Agent tool
+  // from every subagent, measured on 2.1.326/2.1.329), as Pi's subagents cannot.
   const env: Record<string, string> = { CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: '1' };
   if (settings.limit !== null) env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS = String(settings.limit);
   if (settings.model === 'inherit') Object.assign(env, { CLAUDE_CODE_SUBAGENT_MODEL: 'inherit', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' });

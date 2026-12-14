@@ -2,13 +2,13 @@
 
 package test
 
-// w405_release_gate_test.go (polyforge#154): the release procedure runs NO
+// w405_release_gate_test.go: the release procedure runs NO
 // test gate — the green integrate batch's own full-gate run is the test
 // evidence, and the release's object is that batch's pinned commits
 // (workflows/_shared/scripts/release.py resolves them, .polyforge/release.sh
 // receives them with --pins). What is gone: the green-tag reuse, the tree's
 // gate.py in its container, RELEASE_TEST_CMD. What stays: the xrefs
-// doc-consistency gate, the dependency audit (polyforge#113's boundary) and
+// doc-consistency gate, the dependency audit (its boundary) and
 // the machine preflight — python3 included, for the pins file is parsed
 // with it. The fake world still carries the gate's definition and tools
 // (the real tree does, other tests read them): that a release never

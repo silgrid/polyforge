@@ -1,6 +1,5 @@
-// manager.ts (polyforge#286 dev.29 E8): Go internal/polyforge/task manager_test.go, slots_test.go, w74_limit_test.go,
-// w72_analysis_prompt_test.go, w72_stuck_test.go (the manager half), w440_task_prohibited_actions_test.go,
-// pf101_concise_rule_test.go and w121_task_scratch_test.go (the manager half) reproduced. Not applicable:
+// manager.ts: the manager's cases — the slots, the task lane's limit, the analysis prompt and stuck handling,
+// the prohibited actions, the concise rule and the scratch sections. Not applicable:
 // TestManagerWaitAnswersTheTerminalRecord, TestManagerWaitContextAndUnknownID (Wait's callers, the message analyzer
 // and prompter, are cut — D2), TestW121TaskScratchReadOnlyNone (the read-only profile, E-4).
 import { test } from 'node:test';
@@ -53,7 +52,7 @@ test('TestManagerDropsFinishedTasksFromMemory', opts, async (t) => {
   await eventually(() => terms.length === 4, 'four terminal notices');
   for (const id of ids) assert.equal((await m.show(id)).state, StateCompleted);
   assert.equal((await m.list()).length, ids.length);
-  // the store is the only home of a finished task: with its file gone, show no longer finds it
+  // the store is the only home of a finished task: with its file gone, show cannot find it
   await rm(join(m.cfg.store.dir(), ids[0] + '.json'));
   await assert.rejects(m.show(ids[0]!), ErrNotFound);
 });
@@ -594,7 +593,7 @@ test('close() racing spawn 100 times — no task after close, no write after it 
   assert.ok(startedTotal > 0 && refusedEarly > 0, `started ${startedTotal}, refused before commit ${refusedEarly}`);
 });
 
-// G9FIX (polyforge#286 dev.30, owner ruling 2026-12-05): a task walks its candidates by the step's rule — a
+// A task walks its candidates by the step's rule — a
 // transient failure retries the same candidate after the backoff and the third in a row moves on; a model-class
 // failure (and every other one) moves on at once; the last candidate keeps backing off until the wall budget ends.
 const transient = (cause = 'upstream_transient') => new RunFailure('pi failed: exit status 1: 503 Service Temporarily Unavailable', cause);

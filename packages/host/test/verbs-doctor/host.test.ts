@@ -1,4 +1,4 @@
-// host.test.ts — the doctor's probe rows (polyforge#286 dev.29 C8; ports
+// host.test.ts — the doctor's probe rows (ports
 // internal/polyforge/cli/doctor_devnull_test.go, doctor_disk_test.go,
 // doctor_audit_tools_test.go, doctor_light_fallbacks_test.go,
 // doctor_host_requires_test.go, w386_doctor_command_path_test.go and

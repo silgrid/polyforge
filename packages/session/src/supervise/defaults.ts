@@ -1,9 +1,6 @@
-// defaults.ts — Go: internal/polyforge/supervise/defaults.go (polyforge#286 dev.29 D3c).
-//
-// The global supervision bounds (daemon config / flags, v2-converge 2.4). The
+// defaults.ts — the global supervision bounds (daemon config / flags, v2-converge 2.4). The
 // only per-step override is workflow.yaml budget.wall_minutes (an estimate:
-// T = max(3 x wall_minutes, StepTimeout)); X and Y are global (polyforge#147
-// deleted silence_minutes/tool_minutes). Durations are milliseconds; every
+// T = max(3 x wall_minutes, StepTimeout)); X and Y are global. Durations are milliseconds; every
 // Duration constant below keeps its Go name and holds milliseconds.
 
 import { DefaultModelErrorGrace } from './rules.ts';
@@ -17,15 +14,15 @@ import { defaultSilence } from './translator.ts';
 export interface Defaults {
   /** X. 0 = by the harness's declared output granularity (defaultSilence); non-zero applies to every harness. */
   silenceMs?: number;
-  /** Y (default 30m, the #83 lesson). */
+  /** Y (default 30m). */
   toolMs?: number;
-  /** T, cumulative per step (default 90m, the #117 lesson). */
+  /** T, cumulative per step (default 90m). */
   stepTimeoutMs?: number;
   /** N: the driver between steps for longer than this is stalled (default 10m). */
   driverStallMs?: number;
   /** Rule 1's grace after an error-ended turn (default 1m). */
   modelErrorGraceMs?: number;
-  /** The slow-model judgement's single-call bounds (polyforge#51; 0 = the documented defaults). */
+  /** The slow-model judgement's single-call bounds (0 = the documented defaults). */
   slowModelMedianLatencyMs?: number;
   slowModelP90LatencyMs?: number;
 }
@@ -33,7 +30,7 @@ export interface Defaults {
 /** Defaults after fillDefaults: every key present; silenceMs may stay 0. */
 export type FilledDefaults = Required<Defaults>;
 
-/** Rule 4's single-call latency bounds (polyforge#51), the [daemon] keys' documented defaults. ms. */
+/** Rule 4's single-call latency bounds, the [daemon] keys' documented defaults. ms. */
 export const DefaultSlowModelMedianLatency = 60_000;
 export const DefaultSlowModelP90Latency = 180_000;
 

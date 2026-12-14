@@ -5,7 +5,7 @@
 // from ShellPolicy.kt, iPhone's from Bridge.swift) over a fake native side that keeps the app's saved hosts and its
 // clipboard: the host menu → 设置 and its pages → files (tree, a file read only) → the terminal's key bar and 粘贴
 // through the app → the composer's 「/」 and 「@」, the tabs' width, a turn marker's jump → 工作流,
-// read-only → the AIHub page's 「⋯ → 管理 AIHub 连接」 (polyforge#318: a phone keeps the main things).
+// read-only → the AIHub page's 「⋯ → 管理 AIHub 连接」 (a phone keeps the main things).
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { dashState, routeDashboard } from './aihub-dashboard-fixture.ts';

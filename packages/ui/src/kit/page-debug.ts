@@ -1,5 +1,5 @@
-// What this page knows about its own connections to its host, for the 调试 panel (renderer/debug/, polyforge#286
-// dev.31; client README「调试面板」): the requests it has under way and how the last ones went, its event stream and the
+// What this page knows about its own connections to its host, for the 调试 panel (renderer/debug/;
+// client README「调试面板」): the requests it has under way and how the last ones went, its event stream and the
 // Workstation's watches. Bookkeeping only: the transport assigns here on paths it already runs (pi-web.ts fetchImpl,
 // renderer/host-login.ts fetchWithLogin, page-stream.ts, workstation.ts); nothing here starts a timer, sends a request
 // or changes how a request or a stream goes, and every function catches its own failure. The panel reads it once a

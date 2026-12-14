@@ -1,6 +1,6 @@
 // home.test.ts — an in-process run() derives every path from the env it is
-// handed, never from the test process's own (polyforge#286 dev.29 CDEDUP
-// item 7, the E3 incident: a test calling run() with a temporary HOME read
+// handed, never from the test process's own (the E3 incident:
+// a test calling run() with a temporary HOME read
 // the machine's real configuration and reached its real station).
 //
 // The process environment points at a sentinel home (an unparseable

@@ -1,19 +1,18 @@
-// op.ts — the verb function shape shared by the CLI and the station (moved from the pf app's kernel, polyforge#572
-// T2D; polyforge#286 dev.29 C0, TS-SPLIT F5). A verb's business is an op: `(ctx: OpContext, input) => Promise<Result>`.
+// op.ts — the verb function shape shared by the CLI and the station. A verb's business is an op: `(ctx: OpContext, input) => Promise<Result>`.
 // The CLI parses argv into the input, builds the OpContext over the station socket and renders the result; the
 // station calls the same op with an in-process OpContext (its AIHub client for the Cell, its own dispatcher as the
 // engine), so a check the op makes cannot be bypassed by calling the station directly.
 //
 // Errors: an op throws; a typed refusal is a PfError (kernel: code/detail/extra), anything else a plain Error
-// ("pf: <message>", exit 1 on the CLI). Go: the verbs' `error` return.
+// ("pf: <message>", exit 1 on the CLI).
 
 import type { EngineTransport, WorkContext } from '@polyforge/contract/host';
 import type { AihubClient } from '@polyforge/hub';
 
 /**
- * json.RawMessage: a JSON value's bytes exactly as the server answered
- * them. An op answering a server body answers it raw so `--json` hands it
- * through byte for byte (A0 handoff §7); the human renderer decodes it.
+ * A JSON value's bytes exactly as the server answered them. An op
+ * answering a server body answers it raw so `--json` hands it
+ * through byte for byte; the human renderer decodes it.
  */
 export type RawJSON = Buffer;
 

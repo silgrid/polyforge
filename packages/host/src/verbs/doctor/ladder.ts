@@ -189,7 +189,7 @@ export function reloadCheck(r: DoctorRun): Row {
 
 /**
  * Go mappingCheck: the SHARED mapping/workspace validator. A Cell without a
- * mapping is unbound (polyforge#286) and warns — its reads are served, it
+ * mapping is unbound and warns — its reads are served, it
  * executes no work item.
  */
 export function mappingCheck(r: DoctorRun): Row {

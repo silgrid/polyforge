@@ -8,7 +8,7 @@ const panel = (page: Page, name: string) => page.getByRole('complementary', { na
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const height = (page: Page, selector: string) => page.locator(selector).first().evaluate(element => element.getBoundingClientRect().height);
 const headers = {
-  // The files panel opens in two columns at 1440 (owner 12-04): its tab header sits beside the tree's own header.
+  // The files panel opens in two columns at 1440: its tab header sits beside the tree's own header.
   jobs: '.jobs-pane > header', files: '.shell-files-panel header.side-tabs-head', messages: '.team-messages > header', shell: '.workspace-shell > header',
 } as const;
 const labels = { jobs: '运行态', files: '文件', messages: '团队消息', shell: '终端' } as const;
@@ -110,7 +110,7 @@ test('each category has its own row of tabs; Shell keeps its terminal across cat
   await shell.getByRole('button', { name: '关闭终端 1（结束其中的进程）', exact: true }).click();
   await expect.poll(() => closed).toContain(opened[0].channel);
   const start = shell.locator('.workspace-shell-empty').getByRole('button', { name: '新建终端', exact: true });
-  // Hovering keeps the button's own dark tint and light text (style.css's light hover used to win).
+  // Hovering keeps the button's own dark tint and light text (beating style.css's light hover).
   await start.hover();
   await expect(start).toHaveCSS('background-color', 'rgb(48, 62, 82)');
   await expect(start).toHaveCSS('color', 'rgb(226, 234, 247)');

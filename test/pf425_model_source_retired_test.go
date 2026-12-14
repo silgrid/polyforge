@@ -45,7 +45,7 @@ func modelSourceHost(t *testing.T) (*w348Host, *v1Install, string, string) {
 func finishModelProbe(t *testing.T, h *w348Host, alpha *v1Install, wi string) {
 	t.Helper()
 	// Run the first session through the operator surface; the project
-	// session must observe the handoff and complete the remaining work.
+	// session must observe the hand-off and complete the remaining work.
 	deadline := time.Now().Add(60 * time.Second)
 	for _, args := range [][]string{{"run", "start", wi}, {"run", "step", wi, "fix"}} {
 		if out, code := h.pf("", append([]string{"--profile", "alpha"}, args...)...); code != 0 {

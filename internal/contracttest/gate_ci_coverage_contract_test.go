@@ -2,8 +2,8 @@
 
 package test
 
-// gate_ci_coverage_contract_test.go: the local gate (tools/gate/) holds every
-// check the GitHub CI used to run, and the CI runs none of them any more.
+// gate_ci_coverage_contract_test.go: the local gate (tools/gate/) holds
+// every check; the GitHub CI runs none of them.
 //
 //   - tools/gate/ci-coverage.tsv: each former CI check names the gate item
 //     that runs it now (in groups.tsv, its command or the tools/gate/lib

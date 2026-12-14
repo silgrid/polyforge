@@ -78,10 +78,10 @@ func w53DaemonProbes() []w53DaemonProbe {
 		{"POST", "/profiles", `{"profile":"w53ghost"}`},
 		{"POST", "/msg/ack", `{"id":"msg_0000000000000000"}`},
 		{"POST", "/task/cancel/" + w53TaskID, `{}`},
-		// polyforge#72 (AC3, review r1#3): the analysis request a ticket's
+		// (AC3): the analysis request a ticket's
 		// filing makes is a write a task may not make either
 		{"POST", "/analysis/enqueue", `{"work_item_id":"wi_x","project":"e2e"}`},
-		// polyforge#233: the owner's redo request is a write a task may not
+		// The owner's redo request is a write a task may not
 		// make either; it sits behind the same step-origin guard.
 		{"POST", "/analysis/redo", `{"work_item_id":"wi_x","project":"e2e"}`},
 		// Only the running analysis task can write its own draft.
@@ -188,7 +188,7 @@ func TestTaskProcessRefusedAtDaemonFace(t *testing.T) {
 }
 
 // TestStepProcessRefusedAtDaemonFace is the step half of the face gate
-// (polyforge#286 dev.29 T0, plan-test §1.1: the step-identity assertion is
+// (the step-identity assertion is
 // kept, only how a process becomes a step changes): the probe runs INSIDE a
 // real dispatched step — a fakepi `run` command re-executes this test
 // binary as the probe helper and hands it the step's own token
@@ -277,7 +277,7 @@ func TestTaskProcessWriteVerbsRefusedByCLI(t *testing.T) {
 		{"step", "handoff", "--status", "done", "--body", "-"},
 		{"task", "cancel", w53TaskID},
 		{"memory", "redact", "mem_x"},
-		// polyforge#72 (AC3/AC6, review r1#3): an analysis task must never
+		// (AC3/AC6): an analysis task must never
 		// confirm its own draft past the owner's gate
 		{"file", "analysis", "confirm", "wi_x"},
 	}

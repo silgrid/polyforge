@@ -112,7 +112,7 @@ verify_item() {
         "${CLIENT_E2E[@]}" "${WS_SERVICE_TESTS[@]}" &&
       sub test-desktop "$work" bash "$LIB/run-desktop-smoke.sh" source "$client" "$work/desktop" ;;
     # The service runs its .ts files with Node 24's type stripping; its tsc (the root install's typescript and
-    # @types/node) also rejects what stripping cannot run (erasableSyntaxOnly: a parameter property crashes it).
+    # @types/node) also rejects what stripping cannot run (erasableSyntaxOnly).
     # Both import @polyforge/* and the client's src/ (shared contract, wire, migration copy); the tests read workflows/.
     service-typecheck) inputs test/fixtures/teardown.ts test/ts/hub.mts 'apps/station/*' 'packages/*' 'apps/pf/*' 'apps/desktop/src/*' tsconfig.base.json &&
       sub service-typecheck "$apps/station" npm run typecheck ;;

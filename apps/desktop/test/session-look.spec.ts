@@ -2,7 +2,7 @@
 // The session reads as pi-web does (owner 2026-12-03, final): messages across the whole session width, the prompt a
 // light teal block on the right, the reply without an avatar under a small 「harness/模型」 line, the process a plain
 // summary line, tool cards in pi-web's tone, pi-web's tables, and 复制 / 从此处编辑 / 新会话 on hover while the time
-// stays. Values: pi-web 0.2.4 measured (lanes/D26-dist/SESS/piweb-ref/measured.md), mist theme for the prompt block.
+// stays. Values: pi-web 0.2.4 measured, mist theme for the prompt block.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { fontSize, fontWeight, screens } from './screens.ts';

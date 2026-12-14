@@ -1,8 +1,8 @@
 package server
 
 // w30_project_status_route_test.go — the project deactivation doors
-// over real HTTP (POST /api/v1/projects/{id}/deactivate and /restore,
-// polyforge#30): the role matrix (global admin and the project's
+// over real HTTP (POST /api/v1/projects/{id}/deactivate and /restore):
+// the role matrix (global admin and the project's
 // maintainer may; a writer, a viewer, a non-member and a key scoped to
 // another project are refused; an unknown project answers CORE-404),
 // the typed refusal (CORE-409 NON_TERMINAL_WORK_ITEMS listing every

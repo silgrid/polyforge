@@ -162,7 +162,7 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, ph
 function PaneDivider({ node, length, origin, dispatch }: { node: Split; length: number; origin: number; dispatch: Dispatch<PaneAction> }) {
   const drag = useRef<{ pointer: number; offset: number }>(undefined);
   // The workspace a drag marks (session-panes.css): unmarked when the drag ends, or when the divider goes mid-drag (the
-  // window narrowed to one pane), whose lost capture this element no longer hears.
+  // window narrowed to one pane), whose lost capture this element does not hear.
   const marked = useRef<HTMLElement | null>(null);
   const unmark = () => {
     marked.current?.removeAttribute('data-resizing');

@@ -77,7 +77,7 @@ const ownCallMemory = 4096;
 /**
  * An agent that stopped with background work of its own still running: Claude reports it `completed`, its summary
  * saying it waits on that work (claude 2.1.x, `Agent "…" is waiting on its own background work`), and runs it again when
- * the work ends. It has not ended: its card stays running and nothing wakes the main session for it (#328).
+ * the work ends. It has not ended: its card stays running and nothing wakes the main session for it.
  */
 const waitsOnOwnWork = (raw: Record<string, unknown>) =>
   typeof raw.summary === 'string' && /\bis waiting on its own background work\.?$/.test(raw.summary.trim());
@@ -251,7 +251,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   if (!uuid.test(input.id)) throw new Error('Claude requires the workstation session UUID');
   // The session's point compiled (packages/session/src/access, auth-model §2.1): the permission mode with the host's prompt
   // flags, the rules for an inline --settings, what the init frame must echo.
-  // 全部放行 compiles to dev.30's flags and no rule: its launch is dev.30's byte for byte and nothing is checked.
+  // 全部放行 compiles to the flags and no rule: its launch is the unprivileged byte for byte and nothing is checked.
   const access = input.access ?? allowAll;
   const native = sameAccess(access, allowAll);
   const compiled = compileClaudeSession(access);
@@ -330,7 +330,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   const tools = new Map<string, ToolCall>();
   // The main session's own calls, kept across turns (the latest ownCallMemory): a background task is the session's only
   // when one of them started it. A sub-agent's background command reports at the top level too, naming the sub-agent's
-  // call (#328); that is the sub-agent's business, as its other frames are.
+  // call; that is the sub-agent's business, as its other frames are.
   const ownCalls = new Set<string>();
   const agents = new Map<string, Subagent>();
   const approvals = new Map<string, Approval>();
@@ -805,7 +805,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     if (turn || closing || !started) return;
     turn = { commands: new Map(), nativeActive: true, canSteer: false, steered: false, own: true };
     emit({ type: 'agent_start' });
-    // With no notice — an agent waiting on its own work, a reminder — a mark still starts the round on the page (#328).
+    // With no notice — an agent waiting on its own work, a reminder — a mark still starts the round on the page.
     for (const message of notices.length ? notices : [roundMark()]) emit({ type: 'message_end', message });
   }
 
@@ -905,7 +905,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       const uses = record(raw.usage).tool_uses;
       if (count(uses)) agent.toolCount = Math.max(agent.toolCount, uses);
       emitAgent(parentId);
-      // A background agent's run outlives its turn's sub-agents (settle); once ended, it is no longer followed.
+      // A background agent's run outlives its turn's sub-agents (settle); once ended, nothing follows it.
       if (agent.background) agents.delete(parentId);
     }
   }
@@ -1188,7 +1188,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       return;
     }
     if (raw.type === 'system' && raw.subtype === 'background_tasks_changed') taskLevel(raw);
-    // Claude compacted the context (its /compact, or automatically within a turn): a notice row marks it (#328).
+    // Claude compacted the context (its /compact, or automatically within a turn): a notice row marks it.
     if (raw.type === 'system' && raw.subtype === 'compact_boundary') emit({ type: 'message_end', message: compactionNotice() });
     if (raw.type === 'system' && typeof raw.task_id === 'string' && raw.task_id) {
       if (raw.subtype === 'task_started') nativeTasks.add(raw.task_id);
@@ -1327,7 +1327,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   }
 
   return {
-    // The launch's point once Claude confirmed it; 全部放行 is not checked (bypassPermissions, as dev.30).
+    // The launch's point once Claude confirmed it; 全部放行 is not checked (it runs as bypassPermissions).
     access: () => closing || exited ? undefined : native ? allowAll : verified ? access : undefined,
     permissionsBusy: () => nativeTasks.size > 0,
     commands: async () => closing || exited ? undefined : listed,

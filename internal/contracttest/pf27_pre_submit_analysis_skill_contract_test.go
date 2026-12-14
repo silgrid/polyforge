@@ -2,9 +2,9 @@
 
 package test
 
-// pf27_pre_submit_analysis_skill_contract_test.go (polyforge#27, AC4–AC8;
-// rewritten for polyforge#72's mechanism): a text contract. The
-// pre-submit analysis is a MECHANISM now (polyforge#72): `pf file create`
+// pf27_pre_submit_analysis_skill_contract_test.go: a
+// text contract. The
+// pre-submit analysis is a MECHANISM: `pf file create`
 // asks the local daemon to schedule one analysis task, the task writes
 // its draft itself through the ONE write a task may make
 // (`pf task analysis-write`), the section carries the unconfirmed marker
@@ -70,14 +70,14 @@ func TestPreSubmitAnalysisSkillContract(t *testing.T) {
 		"`## 分析` (or `## Analysis`)",
 		"免分析",
 		"--allow-no-analysis",
-		// the mechanism (polyforge#72): the daemon schedules, the task
+		// the mechanism: the daemon schedules, the task
 		// writes itself, the owner confirms
 		"`pf file create`",
 		"`pf task analysis-write`",
 		"`pf file analysis confirm`",
 		"分析待确认",
-		// the session-errand fallback (the session's own sub-agent since
-		// polyforge#286 dev.29 deleted `pf task spawn`, cut-list D10) and the
+		// the session-errand fallback (the session's own sub-agent; `pf
+		// task spawn` is gone) and the
 		// waiver stay named
 		"a read-only sub-agent of the session",
 		"`pf file edit`",
@@ -201,10 +201,10 @@ func TestPreSubmitAnalysisSkillContract(t *testing.T) {
 			t.Errorf("docs/reference/commands.md must carry %q — the reference documents the prechecks, the queue's interaction marks, the confirm command and the task's one write (AC7)", want)
 		}
 	}
-	// review r1#3: the guide's develop example and the bundles reference
+	// the guide's develop example and the bundles reference
 	// state the analysis check beside the acceptance check.
 	guide := pf27Flat(pf27Read(t, filepath.Join("docs", "user-guide.md")))
-	// dev.29 removed `pf task spawn` (cut-list D10, polyforge#286): the
+	// `pf task spawn` is gone: the
 	// session runs the analysis on its own sub-agents.
 	for _, want := range []string{"a `## 分析` section", "the session runs it instead with its own sub-agents", "--allow-no-analysis", "免分析", "the daemon schedules"} {
 		if !strings.Contains(guide, want) {

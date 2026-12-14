@@ -1,6 +1,6 @@
 package test
 
-// w246 (polyforge#246, bug-fix lane, step "repro"): the routing skill
+// w246 (bug-fix lane, step "repro"): the routing skill
 // never loads for an execution intent. Reported incident (2026-10-20,
 // ws-b): the owner directed code work in a pi session ("先升级 ops-lib
 // 库" — upgrade the ops-lib library, quic-go v0.59→v0.64.1); the session
@@ -66,8 +66,8 @@ var (
 	w246FragRel  = filepath.Join("skills", "polyforge", "verbs", "execute-intent.md")
 )
 
-// TestSkillExecutionIntentGuard is the mechanical repro of
-// polyforge#246: the shipped routing skill's loading surface carries no
+// TestSkillExecutionIntentGuard is the mechanical repro of the
+// incident: the shipped routing skill's loading surface carries no
 // execution-intent routing — the description (the only text a session
 // loads unconditionally) advertises none, the fragment that would own
 // the procedure is absent, and the standing rules stop at six.

@@ -132,7 +132,7 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
     'claude:claude-opus-5-5:high', 'pi:zai/glm-5.3:medium',
   ], { timeout: 1500 });
   await expect(review).toContainText('车道默认');
-  // The override's author and time went with the run view's unsupplied overrides key (polyforge#572 E6): the
+  // The override's author and time went with the run view's unsupplied overrides key: the
   // source column keeps only where the chain comes from.
   await expect(table.locator('tr[data-step="publish"]')).toContainText('本票覆盖');
   await expect(table.getByRole('checkbox', { name: '跳过 发布 PR' })).toBeChecked();

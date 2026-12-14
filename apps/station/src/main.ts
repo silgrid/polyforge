@@ -1,4 +1,4 @@
-// main.ts — the station's dev entry (polyforge#286 dev.29 E6, F20): `node --conditions=source
+// main.ts — the station's dev entry : `node --conditions=source
 // apps/station/src/main.ts <engine flags>` runs one station in this process (it holds the socket itself: R0's
 // engineHost judges the listener by pid, so never fork). The flags are R0's vocabulary (engine/launch.ts).
 // Go: internal/polyforge/daemon/main.go Main.

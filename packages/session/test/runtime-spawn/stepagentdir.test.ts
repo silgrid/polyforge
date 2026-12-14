@@ -191,7 +191,7 @@ test('TestStepAgentDirDefaultsAndSessionsAreSeparate: harness-root derivations, 
   assert.notEqual(operatorAgentDirDefault(), '', 'the source defaults to the operator agent dir');
   assert.equal(stepAgentDir(cfg), join(dataDir, StepAgentDirName), 'the dedicated dir must derive from the harness root');
   assert.ok(!relative(dataDir, stepAgentDir(cfg)).startsWith('..'), 'the dedicated dir is not under the data dir');
-  // polyforge#292: claude has no dir under the harness root — every claude process runs on the operator's
+  // claude has no dir under the harness root — every claude process runs on the operator's
   // $HOME/.claude, whatever the root (and an inherited CLAUDE_CONFIG_DIR does not move it: the spawners strip it)
   const home = await tempDir(t);
   setEnv(t, 'HOME', home);
@@ -210,7 +210,7 @@ test('TestStepAgentDirDefaultsAndSessionsAreSeparate: harness-root derivations, 
     assert.equal(claudeConfigDir(), join(account, '.claude'), 'claude config dir without HOME must be the account\'s');
     process.env.HOME = home;
   }
-  // an explicit harness-root override moves the whole tree, never just one dir (polyforge#171 unification)
+  // an explicit harness-root override moves the whole tree, never just one dir
   const over = { harnessRoot: await tempDir(t) };
   assert.notEqual(over.harnessRoot, dataDir);
   assert.equal(stepAgentDir(over), join(over.harnessRoot, StepAgentDirName), 'the harness-root override did not move the agent dir');

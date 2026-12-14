@@ -1,5 +1,5 @@
-// leasejournal.ts — the station-private lease request journal (polyforge#286
-// dev.29 B3; Go: internal/polyforge/aihubclient/landinglock.go
+// leasejournal.ts — the station-private lease request journal (Go:
+// internal/polyforge/aihubclient/landinglock.go
 // LeaseJournal): the request ids this station owns, so a restart can release
 // its grant by request id without ever keeping the plaintext token. It holds
 // no token and no credential; 0600, written atomically (kernel writeAsync:

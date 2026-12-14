@@ -1,26 +1,23 @@
 package aihub
 
-// init.go — polyforge#176 (84-components-C): the local initialization
-// entry, `pf aihub init`. This is the ticket's settled Q1 shape: a
-// subcommand of `pf aihub` that opens the core database IN PROCESS (no
-// network listener, no HTTP route), so a boot process can establish the
-// daily identity before the server starts — the server's own
-// fresh-install bootstrap (bootstrapAdmin, usr_root) never runs on an
-// init-initialized store, because the users table is no longer empty
-// when it starts.
+// init.go: the local initialization entry, `pf aihub init`. It opens the
+// core database IN PROCESS (no network listener, no HTTP route), so a
+// boot process can establish the daily identity before the server
+// starts — the server's own fresh-install bootstrap (bootstrapAdmin,
+// usr_root) never runs on an init-initialized store, because the users
+// table is not empty when it starts.
 //
-// polyforge#286 (the host's built-in AIHub, P0 G1): the identity is the
-// caller's — --email, --display-name, --role, --project and --key-name,
-// whose defaults are the retired dist workstation's constants below —
-// and every init records the store's schema set (schema.json,
-// migrate.go). v0.3.0 retired `pf first-boot`, the in-process caller;
-// the subcommand is the only entry.
+// The identity is the caller's — --email, --display-name, --role,
+// --project and --key-name, whose defaults are the retired dist
+// workstation's constants below — and every init records the store's
+// schema set (schema.json, migrate.go). The in-process caller `pf
+// first-boot` is retired; the subcommand is the only entry.
 //
-// polyforge#286 dev.31 (the built-in AIHub's delete): --user-id keeps the
-// user's id across a new empty store — absent by its email, the user is
-// created with exactly that id; found (or the id held) under another
-// identity, the init is refused aihub-identity-mismatch and nothing is
-// written (a Cell never changes its user in place).
+// --user-id keeps the user's id across a new empty store — absent by
+// its email, the user is created with exactly that id; found (or the
+// id held) under another identity, the init is refused
+// aihub-identity-mismatch and nothing is written (a Cell never changes
+// its user in place).
 //
 // Reach: a boot process only (the host's built-in hub's boot). The
 // entry refuses to run inside a step or task environment (PF_WI_ID /

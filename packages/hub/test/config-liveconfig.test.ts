@@ -54,7 +54,7 @@ test('failure-classification rules: each pattern is plain text, matched case-ins
   assert.ok(quota!.test('upstream says OVER QUOTA, retry later') && quota!.test('over quota'), 'case-insensitive both ways');
   assert.ok(!quota!.test('over the quota'), 'a substring, not a word set');
   assert.ok(word!.test('HTTP \\b402\\b') && !word!.test('HTTP 402 payment'), 'a backslash is a backslash');
-  // dev.29 let (a*)*b through the parse and threw "re2ToRegExp: unsupported" here; now it is the text itself
+  // (a*)*b parses as the text itself here, not as the nested repetition the regexp engine rejects
   assert.ok(nested!.test('saw (A*)*B here') && !nested!.test('aab'));
   assert.ok(paren!.test('call( failed') && !paren!.test('call failed'));
   s.setModelErrorPatterns(['(a+)+$']);

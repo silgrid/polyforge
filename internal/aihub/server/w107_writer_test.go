@@ -2,11 +2,12 @@ package server
 
 // carries: internal/aihub/memory/store.go, internal/aihub/memory/browse.go, internal/aihub/server/server.go, internal/aihub/server/w107_writer_test.go, docs/design/polyforge-vnext/06-memory-search.md
 
-// w107_writer_test.go — polyforge#107 AC2/AC3/AC5 at the HTTP face. The
-// server's writer wiring landed with the store's filter unit (its
-// signature and implementation commits forward the URL parameter on
-// both search modes and pass the body through), so these cases are a
-// regression pin green from birth, not a red-first unit: TestMemoryWriterDetailsOverHTTP
+// w107_writer_test.go — the store's writer filter at the HTTP face
+// (AC2/AC3/AC5). The
+// server's writer wiring rides the store's filter unit: the HTTP face
+// forwards the filter's URL parameter on both search modes and passes the
+// body through, so these cases pin the wiring end to end, not a red-first
+// unit: TestMemoryWriterDetailsOverHTTP
 // and TestMemoryWriterFilterOverHTTP pin the wire contract end to end, and
 // TestMemoryWriteWithoutWriterFieldsOverHTTP pins AC5's compatibility — an old-shape request (no
 // writer fields) must succeed before and after the change alike, so it

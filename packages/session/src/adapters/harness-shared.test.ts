@@ -1,7 +1,7 @@
 // carries: claude.ts pi.ts ../pi-extensions.ts
-// The adapters read and frame the harness stdio through the shared package (polyforge#286 dev.29 F3, R4; cut-list
-// M1–M3): no copy of the record decoding, the line splitting, Claude's usage fold or the Pi extension self-check is
-// left in the workstation. What each copy did is pinned by harness-parity.test.ts (the same events as before the move).
+// The adapters read and frame the harness stdio through the shared package:
+// no copy of the record decoding, the line splitting, Claude's usage fold or the Pi extension self-check is
+// left in the workstation. What each copy did is pinned by harness-parity.test.ts.
 
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';

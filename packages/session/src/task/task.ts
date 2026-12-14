@@ -1,14 +1,9 @@
-// task.ts — Go: internal/polyforge/task/task.go (polyforge#286 dev.29 E8, TS-SPLIT F21).
-//
-// The one-shot task agent's pure core: the states, the record and spec shapes (the task-reports document, Go's
+// task.ts — the one-shot task agent's pure core: the states, the record and spec shapes (the task-reports document,
 // encoding/json bytes through the descriptors below), the fixed budgets, id minting and the list's bounded prompt
-// and report lines. A task is spawned only by the station's own analysis queue (polyforge#72): `pf task spawn` and
-// POST /task/spawn are gone (cut-list D10), so is the read-only tool profile with its `read_only_tools` /
-// `synchronous` record keys (TS-SPLIT §9.1 E-4 — omitempty, so a reader rolled back to dev.31 sees false; a record
+// and report lines. A task is spawned only by the station's own analysis queue: `pf task spawn` and
+// POST /task/spawn are gone, so is the read-only tool profile with its `read_only_tools` /
+// `synchronous` record keys (omitempty, so a reader rolled back sees false; a record
 // that still carries them reads fine and is written back without them).
-//
-// Not ported (no caller left): ParseDuration/ParseTokens (the spawn verb and route, D10), Task.Summary and
-// SummaryTailChars (the decision feed, D1), Task.Age (the CLI's list renders its own, C5).
 
 import { randomBytes } from 'node:crypto';
 import { elapsed } from '../record-time.ts';
@@ -35,7 +30,7 @@ export function terminal(s: string): boolean {
  * shared bound outside the job slots; a spawn beyond it is refused, nothing is queued.
  */
 export const DefaultLimit = 2;
-/** The budgets a spawn without its own gets (polyforge#74: 40 minutes; the token default IS the ceiling). */
+/** The budgets a spawn without its own gets (40 minutes; the token default IS the ceiling). */
 export const DefaultMaxDurationMs = 40 * 60_000;
 export const DefaultMaxTokens = 1_000_000;
 /** The code-constant ceilings; a spawn above either is refused naming it. */
@@ -87,9 +82,9 @@ export interface Spec {
   caller_id?: string;
   /** the spawn-time display-name snapshot of caller_id ("" reads as ReporterMachine) */
   reporter?: string;
-  /** the work item a station-scheduled analysis task analyzes (polyforge#72); "" = an ordinary task */
+  /** the work item a station-scheduled analysis task analyzes ("" = an ordinary task) */
   analysis_of?: string;
-  /** how often a restarted station has re-queued this analysis (ruling 13's cap of 2) */
+  /** how often a restarted station has re-queued this analysis (the cap is 2) */
   analysis_retries?: number;
   /** what an analysis task of analysis_of does: "" a first analysis, update, replan, or plan_review (the independent review) */
   analysis_mode?: string;
@@ -116,7 +111,7 @@ export const Spec: GoType<Spec> = go.struct('task.Spec', () => [
 /** The task list's reporter of every task whose caller did not resolve to a human member of its project. */
 export const ReporterMachine = 'machine';
 
-/** Go Attempt: one candidate the stuck detection ended (polyforge#72 AC9): the candidate, the rule's cause, the evidence. */
+/** One candidate the stuck detection ended: the candidate, the rule's cause, the evidence. */
 export interface Attempt {
   candidate?: string;
   cause?: string;

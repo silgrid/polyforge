@@ -184,7 +184,7 @@ test('a download refuses traversal, directories, symlinks and special files, and
   }
   assert.equal((await download('file.txt')).body.toString(), 'fixture');
   assert.equal((await fetchAll(url('file.txt', 'missing'), { headers: { cookie } })).status, 404);
-  // The session's directory replaced by a symlink to elsewhere: no longer authorized.
+  // The session's directory replaced by a symlink to elsewhere: the request is refused.
   await rename(cwd, join(workspace, 'moved'));
   await symlink(outside, cwd);
   await writeFile(join(outside, 'file.txt'), 'outside the session');

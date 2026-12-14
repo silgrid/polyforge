@@ -305,7 +305,7 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     // 外观 holds the sizes and the layout (S3); a choice of a few short options is segments (C10).
     await settings.getByRole('slider', { name: '对话字号' }).fill('18');
     await settings.getByRole('group', { name: /^会话宽度/ }).getByRole('radio', { name: '窄', exact: true }).check();
-    // 600–1980 px (owner 12-05): at its widest, two panes take 1980 px each and the split scrolls.
+    // 600–1980 px: at its widest, two panes take 1980 px each and the split scrolls.
     await settings.getByRole('slider', { name: '窗格最小宽度' }).press('End');
     await settings.getByRole('switch', { name: '紧凑列表' }).check();
     await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
@@ -408,7 +408,7 @@ test('the chat font size slider steps by keyboard, sizes the conversation as it 
   await expect.poll(async () => (await savedState(page)).paneMinWidth).toBe('640');
 });
 
-// 设置 → 外观 → 界面字号 (owner 12-04): the sidebar title's size, 11–18 px; the rest of the interface text follows in
+// 设置 → 外观 → 界面字号: the sidebar title's size, 11–18 px; the rest of the interface text follows in
 // proportion, the conversation text does not. A 高清屏 (devicePixelRatio ≥ 1.5) keeps the design (12 px, the rows' 550);
 // a 普通屏 starts at 13 px, takes the regular weight for small text and nothing under 11 px; each keeps its own value.
 test('the UI font size scales the interface text but not the conversation, and each kind of screen keeps its own', async ({ page, browser, baseURL }) => {
@@ -419,7 +419,7 @@ test('the UI font size scales the interface text but not the conversation, and e
   const meta = rail(page).locator('.shell-session-meta').first();
   const body = (at: Page) => at.locator('.conversation-pane .session-message[data-role="assistant"] .session-message-body').first();
   // The current row's title (Pi 历史, opened above) is semibold where the screen allows it; its time line 11px regular
-  // at the design's 12 (owner 12-06, polyforge#313), so 11 × 13/12 here.
+  // at the design's 12, so 11 × 13/12 here.
   await expect.poll(() => type(title(page))).toBe('13px 400');
   await expect.poll(() => type(meta)).toBe('11.9167px 400');
   await expect.poll(() => type(body(page))).toBe('14px 400');
@@ -1038,7 +1038,7 @@ test('已注销的工作空间 sits at the foot of the session list and folds as
   const fold = gone.getByRole('button', { name: '已注销的工作空间', exact: true });
   const group = gone.getByRole('button', { name: /^gone/ });
   const note = rail(page).locator('.shell-filter-note');
-  // Owner 12-06 (polyforge#330): 「N 个会话早于 M 天未列出」, no 「另有」 and no comma.
+  // 「N 个会话早于 M 天未列出」, no 「另有」 and no comma.
   await expect(note).toHaveText('1 个会话早于 15 天未列出');
   await expect(fold).toHaveAttribute('aria-expanded', 'true');
   await expect(group).toBeVisible();
@@ -1156,7 +1156,7 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     for (const item of [rail(page).getByRole('button', { name: '工单入口' }), rail(page).getByRole('button', { name: '设置', exact: true })]) {
       expect(await type(item)).toMatchObject({ size: fontSize(screen, 12), weight: fontWeight(screen, 550, 12) });
     }
-    // A session row in the regular weight (owner 12-06, polyforge#313): its workspace's bold name stands above it.
+    // A session row in the regular weight: its workspace's bold name stands above it.
     expect(await type(row)).toMatchObject({ size: fontSize(screen, 12), weight: '400' });
     // 工作空间 and 对话 are one level of section title: both 12px/700 in the muted colour, each with
     // its chevron, the two chevrons and the two names in one column.
@@ -1180,7 +1180,7 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
   });
 });
 
-// A desktop window as narrow as a phone is not a phone (polyforge#318: a phone is the phone app, or a touch browser up to
+// A desktop window as narrow as a phone is not a phone (a phone is the phone app, or a touch browser up to
 // 700 px, mobile-shell.ts onPhone): the session tab bar, the theme menu and the drawer's workspace ⋯ stay.
 test('a desktop window at a phone\'s width keeps the desktop: the tab bar, the theme menu and the workspace ⋯', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

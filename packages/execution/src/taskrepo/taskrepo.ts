@@ -1,5 +1,3 @@
-// Go: internal/polyforge/taskrepo/taskrepo.go (polyforge#286 dev.29 D3b).
-//
 // taskrepo is polyforge's one way to start git (command) and reads a
 // capsule's task repos with it: the task repos under a repos/ directory
 // (names), one hardened read in one of them (git), and the shared run

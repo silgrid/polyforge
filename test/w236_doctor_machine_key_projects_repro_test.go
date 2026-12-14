@@ -1,6 +1,6 @@
 package test
 
-// w236 (polyforge#236, root-cause lane, step "repro"): the doctor
+// w236 (root-cause lane, step "repro"): the doctor
 // `aihub projects` + `auth` rows fail with the README flow's own machine
 // key.
 //
@@ -34,7 +34,7 @@ package test
 // project), doctor's `aihub projects` and `auth` rows must PASS. It
 // fails today at exactly the reported point — both rows answer the
 // AUTH-403 the report describes — and passes once the check's project
-// read no longer requires the global admin role (a non-admin project
+// read does not require the global admin role (a non-admin project
 // read, or project-scoped auth on the endpoint).
 
 import (

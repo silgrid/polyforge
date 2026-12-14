@@ -1,5 +1,4 @@
-// Ported from internal/polyforge/gitops/gitops_test.go (polyforge#286 dev.29
-// D3b, group A): REAL-git regressions for the capsule chain choke point —
+// REAL-git regressions for the capsule chain choke point —
 // init→commit→push against a local bare repo, the clean-tree path, the
 // (absent) push option, credential delivery over http via the one-shot
 // askpass helper (never argv), and stale-lock aging.

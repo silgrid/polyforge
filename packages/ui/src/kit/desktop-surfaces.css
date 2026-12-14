@@ -68,7 +68,7 @@
   padding: 6px 12px;
   background: var(--sub);
 }
-/* The title bar 10% lower than the footer (owner 12-05: 41 → 37px with its 28px ×); a phone keeps its height. */
+/* The title bar 10% lower than the footer (41 → 37px with its 28px ×); a phone keeps its height. */
 .desktop-dialog-head { justify-content: space-between; padding-block: 4px; border-bottom: 1px solid var(--line); }
 @media (max-width: 700px) and (pointer: coarse) { .desktop-dialog-head { padding-block: 6px; } }
 .desktop-dialog-head h2 { min-width: 0; margin: 0; font-size: calc(14px * var(--pf-ui-scale, 1)); line-height: 1.4; overflow-wrap: anywhere; }
@@ -96,7 +96,7 @@
    reaches the page. The window keeps a drag region under whatever is drawn over it unless that marks itself no-drag
    (-webkit-app-region is not inherited), and a tall dialog's head, × included, sits over those rows (12px from the top;
    the body starts below them). So a modal dialog's head band — these and Settings' (.pf-settings-head) — is no-drag.
-   Not the dialog itself: Electron then frees the whole window, and the rows beside a dialog no longer move it. */
+   Not the dialog itself: Electron then frees the whole window, and the rows beside a dialog do not move it. */
 dialog:modal > header { -webkit-app-region: no-drag; }
 
 /* Fields: 12px label, 30px controls, radius 5 (desktop-surfaces.css:67-73, index.html:18). */

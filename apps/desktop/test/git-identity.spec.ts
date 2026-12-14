@@ -132,7 +132,7 @@ test('the owner sample shows its hand-written includes read-only; rules are adde
   writeFileSync(join(home, '.gitconfig-gmicloud'), `[user]\n\temail = ${company}\n`);
   await openGitIdentity(page);
   const view = region(page);
-  // One page of three sections (owner 12-06, polyforge#314): 提交身份 first, then the GitHub account and gh.
+  // One page of three sections: 提交身份 first, then the GitHub account and gh.
   await expect(view.getByRole('heading', { level: 3 })).toHaveText([/^提交身份/, /^GitHub 账号/]);
   await expect(view.getByRole('heading', { level: 4 })).toHaveText(['默认身份', '按远程地址', '手工配置']);
   const defaults = view.getByRole('group', { name: '默认身份', exact: true });

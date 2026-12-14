@@ -1,5 +1,5 @@
 // shared.ts — the small Go pieces only the execution-plane verbs use
-// (polyforge#286 dev.29 C5): the lenient json.Unmarshal the verbs ignore
+// the lenient json.Unmarshal the verbs ignore
 // errors of, closeName, the Go time/fmt formatting the renderers need. What
 // other verbs share too (display name, waiting-for text, readValueOrStdin,
 // laneOf) is src/shared since CDEDUP.

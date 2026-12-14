@@ -1,4 +1,4 @@
-// A reply's preview links (polyforge#286 dev.31 PREVIEW, owner 2026-12-05): the host forwards /preview/<port>/ to a dev
+// A reply's preview links : the host forwards /preview/<port>/ to a dev
 // server inside it (packages/files/src/preview.ts), and the session rules ask an agent to give that bare path as the
 // link (service adapters/session-rules.ts). Such a path in a reply — in its text, its inline code or a link's href — and
 // the dev server's own local address under it (http://localhost:<port>/preview/<port>/…, as a dev server prints it)
@@ -8,11 +8,11 @@
 // it from that workspace's www/ on its preview origin (packages/files/src/www.ts) and has no 网页 tab for it.
 import type { Parent, PhrasingContent, Root, RootContent } from 'mdast';
 
-/** Who started a listener (端口, PORTS polyforge#308): a session by id, the host's terminal, a step by its work item. */
+/** Who started a listener (端口): a session by id, the host's terminal, a step by its work item. */
 export type PortOwner = { kind: 'session'; id: string } | { kind: 'terminal' } | { kind: 'work-item'; id: string };
 /**
  * One row of the 「端口」 list (GET /api/preview/ports): a port, the command and folder of its listener and who started
- * it (null: unknown, also from a dev.31 host, which names no owner).
+ * it (null: unknown, also from a host that names no owner).
  */
 export type PreviewPort = { port: number; process: string | null; cwd: string | null; owner: PortOwner | null };
 

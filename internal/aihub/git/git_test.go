@@ -187,8 +187,8 @@ func (e *gitEnv) claimSessionWI(t *testing.T, secret string) (wiID, fingerprint 
 	return wi.ID, claim.SessionFingerprint
 }
 
-// A work item's repo advertises no push options (polyforge#300): no daemon
-// sends one any more — the pre-v0.2 daemons that sent
+// A work item's repo advertises no push options: no daemon
+// sends one — the pre-v0.2 daemons that sent
 // --push-option=session-fingerprint=<fp> are gone — so git refuses an
 // option-carrying push and every option-less push lands as before.
 func TestRepoAdvertisesNoPushOptions(t *testing.T) {
@@ -595,7 +595,7 @@ func commitPlain(t *testing.T, dir, name, content string) {
 	mustGit(t, dir, "commit", "-m", "task work: "+name)
 }
 
-// TestTaskCarrierRefAccepted (polyforge#108): the refs/pf-task/<repo>
+// TestTaskCarrierRefAccepted: the refs/pf-task/<repo>
 // namespace is the task-repo durability lane — the daemon mirrors a task
 // repo's local head there so a bounded-fail re-claim can restore it. The
 // history is the TASK repo's own: submodules allowed. The hook must
@@ -670,7 +670,7 @@ func TestTaskCarrierRefRewindAcceptedDeletionFenced(t *testing.T) {
 	}
 }
 
-// TestTaskCarrierBlobLimit (polyforge#158): the carrier refs carry the
+// TestTaskCarrierBlobLimit: the carrier refs carry the
 // task repo's whole upstream history on their first push, so an upstream
 // asset above the capsule-chain limit (skypilot's 21 MB mp4 against the
 // 16 MiB chain limit) must not make the repo uncarriable. With the
@@ -737,7 +737,7 @@ func TestTaskCarrierBlobOverCarrierLimitRejected(t *testing.T) {
 	}
 }
 
-// TestTaskWIPRefScratch (polyforge#167): refs/pf-wip/<repo> carries a
+// TestTaskWIPRefScratch: refs/pf-wip/<repo> carries a
 // snapshot of a task repo's uncommitted work and is scratch — every close
 // supersedes it with a force push or deletes it. The hook accepts a
 // commit with gitlinks, a non-fast-forward replacement and

@@ -1,4 +1,4 @@
-// The Host data-dir layout port (polyforge#286 dev.29 B2) against
+// The Host data-dir layout port against
 // internal/polyforge/cellcfg/layout_test.go, plus TS-only cases pinning
 // the refusal texts byte for byte (layout.go's fmt.Errorf formats) and
 // initLayout's file. Fresh temp dirs only.

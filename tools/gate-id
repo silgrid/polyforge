@@ -24,7 +24,7 @@
 # check_requires_cmd, check_timeout or audit_prod_level: the keys that
 # decide which commands a --full plan on an empty diff runs, in which
 # order, under which prerequisites and timeouts (audit_prod_level moves
-# the engine-appended audit command's --npm-prod-level, polyforge#113).
+# the engine-appended audit command's --npm-prod-level).
 # They are kept in file order, byte for byte
 # otherwise. Every other key (forced_full, module_root, test_glob,
 # base_setup, the selection and micro keys, report=) and every
@@ -32,7 +32,7 @@
 # itself, the tests and the code are not hashed — a green tag names one
 # commit, whose tree pins them.
 #
-# --image names the prepared image a gate ran in (polyforge#64): the
+# --image names the prepared image a gate ran in: the
 # gate's own runner (gate.py --image) passes the image's local ID
 # (sha256:<64 hex>); the release's scripts never do (the known limitation
 # docs/reference/release.md names). With --image a tree without

@@ -1,5 +1,5 @@
 // carries: packages/ui/src/workitem/dashboard/model.ts, packages/ui/src/workitem/dashboard/reads.ts, packages/ui/src/workitem/dashboard/*.tsx
-// The AIHub 大盘's pure parts (design v2, polyforge#286 dev.30): its numbers' words, a page's order and groups, and the
+// The AIHub 大盘's pure parts (design v2): its numbers' words, a page's order and groups, and the
 // copy rules every one of its sentences keeps (B11).
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -54,7 +54,7 @@ test('spans of time are coarse and Chinese', { timeout: 10_000 }, () => {
 
 test('a placeholder names the release and the reason, and has no number of its own', { timeout: 10_000 }, () => {
   assert.equal(laterText(later.throughput), 'v0.4 M1 起提供 · 现有工单列表按创建时间排序，算不准近 1 小时完成数');
-  // dev.31's placeholders are gone: the slots, the fleet's questions and the rate-limited jobs come from the live view
+  // The slots, the fleet's questions and the rate-limited jobs come from the live view
   for (const name of ['slots', 'fleetAwaiting', 'throttled']) assert.equal(name in later, false, name);
   for (const [name, entry] of Object.entries(later)) assert.match(entry.since, /^v0\.4 M[1-4]$/, name);
 });

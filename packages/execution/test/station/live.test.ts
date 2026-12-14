@@ -1,4 +1,4 @@
-// live.test.ts — the live summary's job projection (polyforge#286 dev.31 FLEET; ARCH-TELEMETRY §2.2): one GET /status
+// live.test.ts — the live summary's job projection: one GET /status
 // row (its /status job, its run.json reading, its in-flight dispatch) onto api.MachineLiveJob — the step from the
 // execution file, the harness, model and effort from the dispatch's candidate, throttled from a rate-limit backoff.
 import { test } from 'node:test';

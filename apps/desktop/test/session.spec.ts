@@ -120,7 +120,7 @@ test.describe('composer facts', () => {
     await expect(meter).toHaveText('0.5%1,000 / 200,000');
   });
 
-  // Rows of the usage detail (lanes/audit-context/plan.md §3); the statistics come from the lease's usageStats.
+  // Rows of the usage detail; the statistics come from the lease's usageStats.
   const piStats = { model: 'stub/stub-model', autoCompact: 272_000 - 16_384,
     totals: { input: 200, output: 100, cacheRead: 6_000, cacheWrite: 4_000, cost: 0.0189 } };
   const claudeReport = { type: 'context_usage', usedTokens: 5_150, contextWindow: 200_000, stats: {
@@ -394,7 +394,7 @@ test('unknown capabilities remain read-only and a failed send keeps its text und
   await page.getByRole('button', { name: 'Pi 历史' }).click();
   await page.getByLabel('消息', { exact: true }).fill('请保留草稿');
   await page.getByRole('button', { name: '发送', exact: true }).click();
-  // The refused message stays at the end of the conversation with the reason; 改后重发 puts it back (polyforge#324).
+  // The refused message stays at the end of the conversation with the reason; 改后重发 puts it back.
   const sent = page.getByRole('region', { name: '会话历史' }).getByRole('article').filter({ hasText: '请保留草稿' });
   await expect(sent.getByRole('alert')).toContainText('Fixture rejected prompt');
   await expect(page.getByLabel('消息', { exact: true })).toHaveValue('');
@@ -439,7 +439,7 @@ test('Pi answers a native confirmation, pauses on stop, and resumes the same his
   ]);
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.getByRole('region', { name: '会话历史' }).getByText('恢复后手动发送', { exact: true })).toBeVisible();
-  // The message shows before the host has it (polyforge#324): the host's count is polled.
+  // The message shows before the host has it: the host's count is polled.
   await expect.poll(async () => (await trace()).filter(entry => entry.type === 'prompt').length).toBe(2);
 });
 
@@ -472,7 +472,7 @@ test('Claude replays a pending input and the desktop never repeats an answer wit
 });
 
 test('a prompt whose answer was lost after the host echoed it shows once, is not sent again and leaves the composer free', async ({ page, request }) => {
-  // The fixture host runs the prompt and echoes it, then its answer breaks off: the page saw that it went (polyforge#324).
+  // The fixture host runs the prompt and echoes it, then its answer breaks off: the page saw that it went.
   await request.post('/__fixture/reset', { data: { losePrompt: true } });
   await connect(page);
   await page.getByRole('button', { name: 'Pi 历史' }).click();
@@ -645,8 +645,8 @@ test('turn rail moves between markers with arrow keys and Esc returns from the t
 });
 
 test('at narrow and moderate widths the notices, the meta row and the composer share the message column, with no rule above them', async ({ page, request }) => {
-  // The widths below were chosen beside the jobs panel at its former default (27% of 1300 = 351px); owner 12-04 widened the
-  // default to 560px, so the panel is kept at 351px as if dragged there.
+  // The widths below were chosen beside the jobs panel at 351px (27% of a 1300px viewport, narrower than its default
+  // 560px), so the panel is kept at 351px as if dragged there.
   expect((await request.post('/__fixture/reset', { data: { clientState: { rightSidebarWidth: 351 } } })).ok()).toBe(true);
   await connect(page);
   await page.getByRole('button', { name: 'Pi 历史' }).click();

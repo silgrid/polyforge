@@ -1,6 +1,6 @@
 // claude.ts — the Claude Code compilers (auth-model §2.1, §2.3).
 //
-// A session: the permission mode, the host prompt flags dev.30 passes on every mode (an explicit ask rule prompts
+// A session: the permission mode, the host prompt flags passed on every mode (an explicit ask rule prompts
 // even under bypassPermissions, so 防误操作 needs them on full too), and one inline `--settings` JSON carrying the
 // rules — only when there is a rule, so allow-all's argv carries no rule at all. The rules join the user's own
 // ~/.claude rules at the CLI layer: polyforge only adds (a deny anywhere beats an allow anywhere).

@@ -1,6 +1,4 @@
-// Shared fixtures of the gitops tests (polyforge#286 dev.29 D3b), ported from
-// internal/polyforge/gitops/{main,gitops,gitops_taskref}_test.go and
-// internal/testenv: every test file imports this first, which isolates the
+// Shared fixtures of the gitops tests. Every test file imports this first, which isolates the
 // process the way testenv.Main does (a scratch HOME whose global git config
 // holds only the test identity, no system config, the XDG dirs and TMPDIR
 // moved, the ambient PF_* daemon facts dropped). Nothing here reads the

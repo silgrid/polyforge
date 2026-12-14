@@ -1,5 +1,5 @@
 // lightfallbacks.ts — `pf doctor`'s "light verification fallbacks" row
-// (polyforge#286 dev.29 C8; Go: internal/polyforge/cli/
+// (Go: internal/polyforge/cli/
 // doctor_light_fallbacks.go). It reads, never writes, the latest verify run
 // of every live capsule of the mapped workspaces and, when a light request
 // ran full, counts those capsules and names the fallback reasons by

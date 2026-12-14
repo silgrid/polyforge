@@ -2,7 +2,7 @@
 // On a phone (actions-chips.ts), picker geometry, quiet row height and hidden button hit position run at each width, in the browser and
 // in the Android and iPhone apps' shells: a message's actions are hidden as on the desktop; a tap on the message shows
 // them, a second tap or a tap elsewhere hides them, keyboard focus still shows them. A time within ten minutes of the
-// last one shown is quiet: its row takes no line at rest and the tap shows it (polyforge#318). The pickers carry no chevron.
+// last one shown is quiet: its row takes no line at rest and the tap shows it. The pickers carry no chevron.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { actions, body, buttons, checkPicker, expectKeyboardReach, expectShown, expectTimes, openNewSession, openThread, phoneApp,

@@ -1,7 +1,5 @@
-// prompt.test.ts — the analysis prompt and the face's route rows (polyforge#286 dev.29 E7). Go:
-// internal/polyforge/daemon/pf89_analysis_components_test.go, pf101_concise_rule_test.go (analysis_tier_test.go's
-// section went with the capability tier, polyforge#316);
-// the template module's twin of src/analysis/analysis_prompt.md (Go embedded it); the face's eight rows.
+// prompt.test.ts — the analysis prompt and the face's route rows:
+// the template module's twin of src/analysis/analysis_prompt.md; the face's eight rows.
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

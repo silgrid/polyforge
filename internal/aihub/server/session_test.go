@@ -212,13 +212,13 @@ func TestForceEndSessionOverHTTP(t *testing.T) {
 	if view.ID != id || view.Status != "ready" {
 		t.Fatalf("force-end response wrong: %+v", view)
 	}
-	// The old secret no longer verifies.
+	// The old secret does not verify.
 	var v api.SessionVerifyResponse
 	e.do(t, "POST", "/api/v1/work-items/"+id+"/session-verify", e.key, map[string]string{"session_id": oldSecret}, &v)
 	if v.Matches {
 		t.Fatalf("old secret still matches after force-end")
 	}
-	// The old secret can no longer end the WI (fenced).
+	// The old secret cannot end the WI (fenced).
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/session-end", e.key,
 		map[string]string{"session_id": oldSecret, "status": "done"}, nil); code != 403 {
 		t.Fatalf("old secret ended the WI after force-end: %d %s", code, raw)
@@ -240,7 +240,7 @@ func TestForceEndSessionOverHTTP(t *testing.T) {
 	if !found {
 		t.Fatalf("session_superseded event missing")
 	}
-	// A second force-end: the WI no longer holds a session -> 409 NOT_HELD.
+	// A second force-end: the WI holds no session -> 409 NOT_HELD.
 	if code, raw := e.do(t, "POST", path, e.key, map[string]string{"reason": "again"}, nil); code != 409 {
 		t.Fatalf("force-end of queued WI: %d %s", code, raw)
 	} else if c, r := errEnvelope(t, raw); c != "CORE-409" || r != "NOT_HELD" {
@@ -278,7 +278,7 @@ func TestForceEndSessionAuthorization(t *testing.T) {
 	}
 	// A machine identity created by an administrator (`pf users create
 	// --user-type machine` — the requirement-12 path, not a
-	// heartbeat mint, which no longer creates users) with writer membership
+	// heartbeat mint, which creates no users) with writer membership
 	// and an admin-issued key.
 	machineUser, err := e.admin.CreateUser("m-self machine", "m-self@example.com", "writer", "machine")
 	if err != nil {
@@ -426,7 +426,7 @@ func TestReadyQueueCarriesSessionBlock(t *testing.T) {
 // open to the work item's reporter, a project maintainer, an admin, or
 // the current operator of the machine that holds it. A
 // plain project member (writer) who is none of those is refused on EVERY
-// door — resume-parked used to check the key scope only.
+// door — resume-parked checks more than the key scope.
 func TestBlockedExitsUnifiedAuthorization(t *testing.T) {
 	e := newSrvEnv(t)
 	mk := func(name, role string) (string, string) {
@@ -627,7 +627,7 @@ func TestSessionClaimRequiresWriter(t *testing.T) {
 	}
 }
 
-// TestReporterGateContinueAbandonOnly (polyforge#149 D5, ruling B): the
+// TestReporterGateContinueAbandonOnly (D5, ruling B): the
 // task owner IS the work item's reporter. A non-maintainer/non-admin
 // REPORTER may continue a resume-parked WI and abandon (cancel) a
 // queued/paused/blocked WI; a project maintainer and a global admin may

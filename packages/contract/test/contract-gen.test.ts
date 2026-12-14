@@ -2,10 +2,9 @@
 // error codes) is exactly what scripts/gen-contract.ts makes of conformance/
 // today, and agrees with its sources: a schema, layout or error code changed in
 // conformance/ without regenerating is red here (conformance/schema and the
-// tables are frozen from the dev.28 Go export: their Go writers,
-// conformance/go/{schemagen,contracttables}, went with the Go pf, polyforge#286
-// GS). The hand-maintained rest (cli, protocol, crash points,
-// dev.30 ROUTES) is checked for its own consistency.
+// tables are frozen from the Go export: their Go writers,
+// conformance/go/{schemagen,contracttables}, went with the Go pf). The hand-maintained rest (cli, protocol, crash
+// points) is checked for its own consistency.
 
 import { GoRawJSON, PfError } from '../../kernel/src/index.ts';
 import { envelopeLine } from '../index.ts';

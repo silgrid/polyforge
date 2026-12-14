@@ -1,6 +1,5 @@
-// The one-shot frames of a task run (polyforge#286 dev.29 HX2): the prompt is the whole stdin, then EOF; the
-// records go to onLine; the stderr keeps its first 8 KiB. Go: task/dispatch_test.go TestExecRunnerCompletes and
-// TestExecRunnerNoUsageAndFailure (the framing half; the budget, the judge and the report are E8's), against the Go
+// The one-shot frames of a task run: the prompt is the whole stdin, then EOF; the
+// records go to onLine; the stderr keeps its first 8 KiB. Judged against the Go
 // test double's one-shot persona (`fakepi -p --model <m>`, the prompt on stdin).
 import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';

@@ -1,5 +1,5 @@
 // repos.test.ts — the "workspace repo clones" row and its read-only git
-// probe layer (polyforge#286 dev.29 C8; ports internal/polyforge/cli/
+// probe layer (ports internal/polyforge/cli/
 // doctor_repos_test.go test for test, same names). Real git repos built
 // inside the test's own temp dirs; the doctor runs in-process against a
 // fake station whose /aihub relay serves the project and work-item faces.
@@ -258,7 +258,7 @@ test('TestRepoClonesLinkedWorktreeScanned', T, async () => {
 
 test('TestRepoClonesWarnOnlyNotInHarness', T, async () => {
   // a warn leaves ok true and the exit code 0 (the --harness half of the Go
-  // test is not applicable: --harness is gone in dev.29, cut-list §9.1 K-1)
+  // test is not applicable: --harness is cut, cut-list §9.1 K-1)
   const ws = t.dir();
   reposDirty(reposClone(t, ws, 'cl-exit', 'release/v0.0.27'));
   const { code, doc } = await reposDoctor(reposHub(), ws, true);

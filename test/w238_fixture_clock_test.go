@@ -1,10 +1,10 @@
 package test
 
-// w238_fixture_clock_test.go (polyforge#238 AC2): the verify-scope e2e
+// w238_fixture_clock_test.go (AC2): the verify-scope e2e
 // fixtures must carry distinct base commits without leaning on the wall
 // clock.
 //
-// polyforge#85 fixed the w111 scenario to pass each fixture its OWN --base,
+// The w111 scenario was fixed to pass each fixture its OWN --base,
 // but forced the docs fixture into a later wall-clock second with a sleep so
 // a stale base would still be detectable. Two same-content fixtures built in
 // one second share their base SHA, so a scenario that reused the previous

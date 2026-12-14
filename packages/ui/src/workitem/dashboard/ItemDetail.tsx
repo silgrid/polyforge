@@ -1,4 +1,4 @@
-// A work item's read-only detail (design v1 §5.3, v2 §5): its AIHub row, its current step on any machine (dev.31: its
+// A work item's read-only detail (design v1 §5.3, v2 §5): its AIHub row, its current step on any machine (its
 // host's live summary — step, harness and model), and its steps — this host's own job read every
 // 30 s, another machine's read once when the owner asks (the AIHub relays it, with a quota). The only ways out are
 // jumps: 「在「工单」中打开 ›」, 「去设置 › 工作空间」.
@@ -57,7 +57,7 @@ function Steps({ progress }: { progress: Progress }) {
 const at = (value: string | undefined) => (value && dateMinute(value)) || '—';
 
 export function ItemDetail({ phone = false, profile, row, now, project, onBack, onOpenWorkItem }: {
-  /** A phone: 「← #317 标题」 is the detail's one title row, the page's head hidden (polyforge#318 H-B4). */
+  /** A phone: 「← #1 标题」 is the detail's one title row, the page's head hidden. */
   phone?: boolean;
   profile: string; row: Row; now: number; project?: DashboardProject;
   onBack: () => void; onOpenWorkItem?: (wi: string) => void;

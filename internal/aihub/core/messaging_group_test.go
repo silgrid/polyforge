@@ -1,6 +1,6 @@
 package core
 
-// messaging_group_test.go: group conversations (polyforge#288) — the
+// messaging_group_test.go: group conversations — the
 // create bounds, membership as the one read and write gate (an admin
 // reads and writes only the groups it is in), the creator as the one
 // member who adds and deletes, a newcomer's cursors, what leaving and a

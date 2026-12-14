@@ -1,7 +1,6 @@
 package aihub
 
-// snapshot.go — polyforge#286 (the host's built-in AIHub, P0 G3):
-// `pf aihub snapshot --data-dir D --out S` and
+// snapshot.go — `pf aihub snapshot --data-dir D --out S` and
 // `pf aihub restore --data-dir D --from S --aside Q`, the host runtime's
 // safety net around a schema migration (snapshot → migrate → start →
 // commit, or restore).
@@ -364,7 +363,7 @@ func Restore(dataDir, from, aside string) (string, error) {
 		}
 		return "", fmt.Errorf("--aside %s exists — name a new place for the current data dir (an aside is never overwritten)", aside)
 	}
-	// polyforge#286 dev.31: a snapshot this binary could not serve — its
+	// a snapshot this binary could not serve — its
 	// manifest records a schema version this binary does not embed — is
 	// refused before D is touched (the server's start gate would refuse
 	// the restored store anyway, with D already moved aside)

@@ -1,7 +1,6 @@
-// transcript.ts — the `--transcript` page's human rendering (polyforge#286 dev.29 C6; Go:
-// internal/polyforge/watcher/render.go): one line per entry — seq, time, role/kind, the tool,
+// transcript.ts — the `--transcript` page's human rendering: one line per entry — seq, time, role/kind, the tool,
 // the first line of its text or input — and the cursor of the next page. What the watch verb
-// and the butler preview share; moved from the pf CLI with the preview's source (polyforge#572 T2D).
+// and the butler preview share.
 
 import { protocol, trimSpace } from '@polyforge/contract/host';
 

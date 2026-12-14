@@ -1,6 +1,6 @@
 package test
 
-// polyforge#161 acceptance: WI dependencies are usable end to end with
+// w161 acceptance: WI dependencies are usable end to end with
 // the real pf binary against the real aihub — `pf file create --after`,
 // `pf file dep add|rm|list`, the waiting_for rendering, and the owner
 // ruling "only a wrapped blocker releases".

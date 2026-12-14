@@ -20,7 +20,7 @@ export const failureDetail = (failure: unknown) =>
 
 /**
  * A failure shown in a page or dialog: a short sentence, the raw reason collapsed beneath it with 「复制」, which copies
- * the sentence and the reason (what the owner sends when asking why; dev.30 C5, the one way a failure's detail shows).
+ * the sentence and the reason (what the owner sends when asking why; the one way a failure's detail shows).
  * Beside it 「反馈这个问题」 opens the feedback dialog with both, where the page mounts one.
  */
 export function ErrorDetail({ children, detail, role = 'alert', className }: ErrorDetailProps) {

@@ -1,7 +1,7 @@
-// drain (polyforge#286 dev.29 E5): Go daemon/drain_test.go reproduced against
+// drain: Go daemon/drain_test.go reproduced against
 // src/cells/drain.ts (+ identity.ts, heartbeat.ts, profiles.ts, proxy.ts where the Go test reaches them). The keys are
 // verified through the real pf-core client against a key-to-user hub on 127.0.0.1; the Cell's runtime (queue, jobs,
-// tasks) is the harness's fake ports. The key rotation's drain is gone (#572: the owner ruled the safe-idle wait
+// tasks) is the harness's fake ports. A key rotation carries no drain of its own (the safe-idle wait
 // protects nothing — the Cell's one client stamps the key per request): a reload's identity check that passes applies
 // the key at once, whatever the Cell holds, so these tests assert the applied switch where Go waited for the drain.
 import { test } from 'node:test';

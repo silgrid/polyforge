@@ -1,6 +1,6 @@
-// failover.ts — the one rule a step and a task walk their model candidate list by (owner ruling 2026-12-05,
-// polyforge#286 dev.30 G9FIX; it replaces polyforge#210's "a transient failure retries the same model, never
-// switches"). G9 showed the two lanes disagreeing on one outage: an analysis task switched models at the first 503
+// failover.ts — the one rule a step and a task walk their model candidate list by: a transient failure retries
+// the same model a bounded number of times before it switches, so an outage does not pin one dead model.
+// G9 showed the two lanes disagreeing on one outage: an analysis task switched models at the first 503
 // while the build step waited 43 minutes on the dead one.
 //
 //   - a model-class death or a stuck verdict: the next candidate now; none left → spent (the caller's own end: a

@@ -35,7 +35,7 @@ type Server struct {
 	Git      *git.Manager
 	DataDir  string
 
-	// Leases is the generic server-side lease base (polyforge#245): the
+	// Leases is the generic server-side lease base: the
 	// signed lease routes are its only network face.
 	Leases *core.LeaseManager
 	// Repos normalizes a landing repository through the trusted project
@@ -102,7 +102,7 @@ func (s *Server) routes() {
 	// Business face (reference.md §4.1; git replaces the chain).
 	m.HandleFunc("POST /api/v1/work-items", s.auth(s.hCreateWI))
 	m.HandleFunc("GET /api/v1/work-items", s.auth(s.hListWIs))
-	// polyforge#286: the same list without the bodies (hListWISummaries).
+	// The same list without the bodies (hListWISummaries).
 	// Reachability: a step agent cannot reach it — a step process holds
 	// no aihub key and the daemon's /aihub proxy refuses a step or task
 	// agent (DAEMON-403); `pf queue --summary` reaches it through the
@@ -141,7 +141,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/v1/work-items/{id}/comments", s.auth(s.hAddWIComment))
 	m.HandleFunc("GET /api/v1/projects/{project}/ready-queue", s.auth(s.hReadyQueue))
 	m.HandleFunc("POST /api/v1/machines/heartbeat", s.auth(s.hHeartbeat))
-	// polyforge#286 dev.31: the fleet's live view (fleet.go hFleetLive),
+	// The fleet's live view (fleet.go hFleetLive),
 	// any key, filtered by the caller's readable projects. Reachability: a
 	// step agent cannot reach it — a step process holds no aihub key and the
 	// station's /aihub proxy refuses a step or task agent.
@@ -200,7 +200,7 @@ func (s *Server) routes() {
 	// a step's (runsummaries.go).
 	m.HandleFunc("PUT /api/v1/work-items/{id}/run-summary", s.signedMachine(laneRunSummary, s.hWriteRunSummary))
 	m.HandleFunc("GET /api/v1/run-summaries", s.auth(s.hListRunSummaries))
-	// The generic lease base (polyforge#245). Signed machine routes only:
+	// The generic lease base. Signed machine routes only:
 	// the machine's operator must write the ticket's project, and a kind
 	// that requires it (landing) the machine must hold the ticket's
 	// current session; the analysis kind serves an unclaimed ticket
@@ -241,7 +241,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/v1/memories/{id}/redact", s.auth(s.hRedactMemory))
 
 	// Admin face.
-	// polyforge#286: the caller's own identity (any key) and the user
+	// The caller's own identity (any key) and the user
 	// picker's search (an admin or a human maintainer of an active
 	// project; hSearchUsers).
 	// Reachability: a step agent cannot reach either — `pf whoami` and
@@ -257,14 +257,14 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/v1/api-keys", s.authAdmin(s.hCreateAPIKey))
 	m.HandleFunc("GET /api/v1/api-keys", s.authAdmin(s.hListAPIKeys))
 	m.HandleFunc("DELETE /api/v1/api-keys/{id}", s.authAdmin(s.hRevokeAPIKey))
-	// polyforge#286: any human user's unscoped key, or an admin's, creates
+	// Any human user's unscoped key, or an admin's, creates
 	// a project and becomes its maintainer (the gate is in hCreateProject).
 	// Reachability: a step agent cannot reach it — `pf projects` is
 	// refused inside a workflow step (cli/stepctx.go), the daemon's /aihub
 	// proxy refuses a step or task agent (DAEMON-403), and a step process
 	// holds no aihub key.
 	m.HandleFunc("POST /api/v1/projects", s.auth(s.hCreateProject))
-	// polyforge#290: the project list answers the caller's readable
+	// The project list answers the caller's readable
 	// projects (every project for an unscoped admin, the caller's member
 	// projects otherwise — hListProjects). Reachability: a step agent
 	// cannot reach it — `pf projects` is refused inside a workflow step
@@ -487,7 +487,7 @@ func (s *Server) mustWrite(idn *identity, projectID string) error {
 }
 
 // refuseDeactivated answers the typed read-only refusal of a deactivated
-// project (polyforge#30, AC2): every write that does work on the project
+// project (AC2): every write that does work on the project
 // — creating or modifying work items, comments, submits and claims (the
 // auto-claim rides the same claim door), the terminal verdicts, resume
 // execution, dependency edges, the machine face's attrs write and memory
@@ -717,7 +717,8 @@ func (s *Server) hCreateWI(w http.ResponseWriter, r *http.Request, idn *identity
 	}
 	var body struct {
 		core.CreateRequest
-		// RepoInventoryBase is the removed pre-v2.5.0 second array:
+		// RepoInventoryBase is a removed request field (a second array
+		// before the inventory was unified):
 		// refused by name, never silently dropped (absent, null and []
 		// mean "no bases").
 		RepoInventoryBase json.RawMessage `json:"repo_inventory_base"`
@@ -817,9 +818,9 @@ func (s *Server) replyWI(w http.ResponseWriter, id string) error {
 
 // hListWIs serves GET /api/v1/work-items: one page of the list (listWIs).
 // total is the page's row count; next_cursor, always present, is the
-// next page's ?after= ("" on the last page — polyforge#286; its presence
+// next page's ?after= ("" on the last page; its presence
 // tells a client this AIHub pages); mine echoes the ?mine= applied
-// (dev.31; absent without one — a client that asked and finds none is
+// (absent without one — a client that asked and finds none is
 // talking to an AIHub that ignored it, and refuses).
 func (s *Server) hListWIs(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	items, next, err := s.listWIs(r, idn)
@@ -834,7 +835,7 @@ func (s *Server) hListWIs(w http.ResponseWriter, r *http.Request, idn *identity)
 	}{Items: items, Total: len(items), NextCursor: next, Mine: r.URL.Query().Get("mine")})
 }
 
-// hListWISummaries serves GET /api/v1/work-items/summary (polyforge#286):
+// hListWISummaries serves GET /api/v1/work-items/summary:
 // the page GET /work-items answers — the same filters, gate, order, limit,
 // cursor, mine echo and answer shape — each row cut to its api.WorkItemSummary with
 // its child count, so a list over a slow link moves the list and not
@@ -1353,7 +1354,7 @@ func (s *Server) hAddDep(w http.ResponseWriter, r *http.Request, idn *identity) 
 	if err := decodeBody(r, &req); err != nil {
 		return err
 	}
-	// The blocking side accepts an id or a slug, like the path (#161).
+	// The blocking side accepts an id or a slug, like the path.
 	blocking, err := s.visibleWI(idn, req.BlockingWIID)
 	if err != nil {
 		return err
@@ -1433,7 +1434,7 @@ func (s *Server) hReadyQueue(w http.ResponseWriter, r *http.Request, idn *identi
 			return core.Fail(api.ErrCoreBadInput, "", "machine is read only with view=%s", core.ReadyQueueViewItems)
 		}
 	case core.ReadyQueueViewItems:
-		// polyforge#295: the auto-pull's poll — the executable segment, its
+		// The auto-pull's poll — the executable segment, its
 		// rows without content/attrs but with content_facts, the view echoed.
 		// With machine, held_by answers as that machine would claim.
 		q, err := s.WIs.ReadyQueueItems(project)
@@ -1467,7 +1468,7 @@ const defaultMachinesStaleAfter = 5 * time.Minute
 
 // authorizeMachineRegistration gates the heartbeat path's two registration
 // acts (R1): a machine_id with no machines row, and the claim
-// of a legacy row that has no operator. Any project_members row qualifies —
+// of a row that has no operator. Any project_members row qualifies —
 // viewer, writer or maintainer, no role filter — and so does a global admin
 // outside every project. A refresh never calls it: membership gates
 // registration only (R5). Reachability: the heartbeat route is reached by a
@@ -1527,7 +1528,7 @@ func (s *Server) hHeartbeat(w http.ResponseWriter, r *http.Request, idn *identit
 	// core's heartbeat transaction the store's single connection is held,
 	// so the gate's membership query could never run. Core enforces the
 	// verdict only on the two registration acts; a refresh ignores it
-	// (R5), and the refusal order is unchanged (#74).
+	// (R5), and the refusal order stays as before.
 	gate := s.authorizeMachineRegistration(idn)
 	res, err := s.Admin.HeartbeatAuthorized(req, proof, gate)
 	if err != nil {
@@ -1535,7 +1536,7 @@ func (s *Server) hHeartbeat(w http.ResponseWriter, r *http.Request, idn *identit
 	}
 	// The beat committed: its live summary goes to the in-memory table
 	// (outside the store transaction), and the answer tells the station
-	// this AIHub keeps one (polyforge#286 dev.31).
+	// this AIHub keeps one.
 	if req.Live != nil {
 		s.live.put(req.MachineID, res.OperatorID, liveAsOf, *req.Live, s.machinesStaleAfter())
 	}
@@ -1745,7 +1746,7 @@ func (s *Server) hCreateMemory(w http.ResponseWriter, r *http.Request, idn *iden
 	// The attributing work item accepts every WI spelling the other faces
 	// do (id or "<project>#<seq>" slug) and is stored as the canonical
 	// id; an unknown or unreadable one is a typed CORE-404, never the
-	// foreign-key failure of the insert (polyforge#155). An empty one is
+	// foreign-key failure of the insert. An empty one is
 	// no attribution. Unreadable covers a non-member AND a key scoped to
 	// another project: both get the missing-work-item answer of the
 	// shared work-item grant, never the scope's AUTH-403, so the body
@@ -2092,7 +2093,7 @@ func (s *Server) hRevokeAPIKey(w http.ResponseWriter, r *http.Request, idn *iden
 	return reply(w, http.StatusOK, map[string]string{"status": "revoked"})
 }
 
-// hCreateProject serves POST /api/v1/projects (polyforge#286): a global
+// hCreateProject serves POST /api/v1/projects: a global
 // admin, or a human user calling with an unscoped key, creates a project
 // and becomes its first maintainer in the same transaction. A machine
 // user's key and a project-scoped key (neither an admin's) answer
@@ -2117,7 +2118,7 @@ func (s *Server) hCreateProject(w http.ResponseWriter, r *http.Request, idn *ide
 	return reply(w, http.StatusCreated, p)
 }
 
-// hMe serves GET /api/v1/me (polyforge#286): the calling key's user —
+// hMe serves GET /api/v1/me: the calling key's user —
 // id, display name, user type, global role — and the key's project
 // scope, for any key.
 func (s *Server) hMe(w http.ResponseWriter, r *http.Request, idn *identity) error {
@@ -2131,7 +2132,7 @@ func (s *Server) hMe(w http.ResponseWriter, r *http.Request, idn *identity) erro
 	return reply(w, http.StatusOK, me)
 }
 
-// hSearchUsers serves GET /api/v1/users/search?q=<text> (polyforge#286),
+// hSearchUsers serves GET /api/v1/users/search?q=<text>,
 // the member picker's search: human users whose display name contains q,
 // as id + display name + type only (core.SearchUsers; one page of 20,
 // total = every match). The caller must be one who staffs a working
@@ -2181,7 +2182,7 @@ func (s *Server) hListProjects(w http.ResponseWriter, r *http.Request, idn *iden
 	}
 	// one capped page (200, no cursor); total is the true count of the
 	// caller's readable projects. include_deactivated=1 adds the
-	// deactivated projects (polyforge#30); the default hides them.
+	// deactivated projects; the default hides them.
 	projects, total, err := s.Admin.ListProjects(r.URL.Query().Get("include_deactivated") == "1", readable)
 	if err != nil {
 		return err
@@ -2240,7 +2241,7 @@ func (s *Server) hListAPIKeys(w http.ResponseWriter, r *http.Request, idn *ident
 // visibility and membership. Authorization: global admin or a maintainer
 // of THAT project (02 M3); a project-scoped key may only touch its own.
 // A patch that would leave a project with no maintainer is CORE-409
-// LAST_MAINTAINER (core.PatchProject, polyforge#286).
+// LAST_MAINTAINER (core.PatchProject).
 func (s *Server) hPatchProject(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	projectID, err := s.projectIDOf(r.PathValue("id"))
 	if err != nil {
@@ -2267,7 +2268,7 @@ func (s *Server) hPatchProject(w http.ResponseWriter, r *http.Request, idn *iden
 }
 
 // requireProjectMaintainer is the shared authorization of the project
-// state doors (deactivate/restore, polyforge#30): a project-scoped key
+// state doors (deactivate/restore): a project-scoped key
 // may only touch its own project, then a global admin or a maintainer
 // of THAT project passes — every other caller answers AUTH-403 naming
 // the required role (AC4).
@@ -2285,8 +2286,8 @@ func (s *Server) requireProjectMaintainer(idn *identity, projectID, what string)
 	return nil
 }
 
-// hDeactivateProject serves POST /api/v1/projects/{id}/deactivate
-// (polyforge#30): the project moves to the deactivated state — the
+// hDeactivateProject serves POST /api/v1/projects/{id}/deactivate:
+// the project moves to the deactivated state — the
 // server refuses every write that does work on it from then on, its
 // reads keep answering, and nothing is deleted (the hard delete stays
 // the only way to lose data). A queued, running, paused or blocked work
@@ -2307,8 +2308,8 @@ func (s *Server) hDeactivateProject(w http.ResponseWriter, r *http.Request, idn 
 	return reply(w, http.StatusOK, p)
 }
 
-// hRestoreProject serves POST /api/v1/projects/{id}/restore
-// (polyforge#30): a deactivated project moves back to active and every
+// hRestoreProject serves POST /api/v1/projects/{id}/restore:
+// a deactivated project moves back to active and every
 // refused write is accepted again; an active project answers the typed
 // NOT_DEACTIVATED conflict. The 200 body is the whole project.
 func (s *Server) hRestoreProject(w http.ResponseWriter, r *http.Request, idn *identity) error {

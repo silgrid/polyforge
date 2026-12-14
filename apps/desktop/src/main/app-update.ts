@@ -118,7 +118,7 @@ async function newestApp(fetch: ChannelFetch, channels: Channel[]): Promise<{ pa
   return newest;
 }
 
-/** How often the background watch looks for a newer app (owner 12-06, polyforge#313), and again after a failed look. */
+/** How often the background watch looks for a newer app, and again after a failed look. */
 export const APP_UPDATE_PERIOD_MS = 6 * 60 * 60 * 1000;
 export const APP_UPDATE_RETRY_MS = 30 * 60 * 1000;
 const APP_UPDATE_FIRST_MS = 60_000;
@@ -126,7 +126,7 @@ const APP_UPDATE_FIRST_MS = 60_000;
 type Timers = { setTimeout(run: () => void, ms: number): unknown; clearTimeout(timer: unknown): void };
 
 /**
- * The newer-version mark's app half (polyforge#313): one watch in the main process for all host pages, so the channel is
+ * The newer-version mark's app half: one watch in the main process for all host pages, so the channel is
  * read once per period whatever the number of windows. A minute after start, then every 6 hours (30 minutes after a look
  * that could not tell), `peek` looks; each change of the answer — a newer release, or null for none or unknown — goes to
  * `publish` (index.ts sends it to every host page). `set` takes the menu's own check's answer. It only finds: installing

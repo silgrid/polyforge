@@ -2,10 +2,10 @@ package test
 
 // carries: skills/polyforge/SKILL.md, skills/polyforge/verbs/file.md, internal/contracttest/pf118_epic_split_skill_contract_test.go
 
-// pf118_epic_split_skill_contract_test.go (polyforge#118, AC1): the
+// pf118_epic_split_skill_contract_test.go: the
 // routing skill's file verb carries the owner-confirmed epic-split
 // filing procedure. Every pin below is scoped to the split section —
-// review round 1 (#2) showed the whole-file pins were vacuous
+// the whole-file pins are vacuous
 // (DEPENDENCY_BLOCKED, --after and PARENT_BUNDLE_FROZEN live elsewhere
 // in file.md at the base) — and the step order is pinned positionally
 // (#3): the first unit's child files BEFORE the original moves to the

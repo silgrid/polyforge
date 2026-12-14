@@ -1,4 +1,4 @@
-// proxy (polyforge#286 dev.29 E5): the Go data-plane proxy tests reproduced against src/cells/proxy.ts through E0's
+// proxy: the Go data-plane proxy tests reproduced against src/cells/proxy.ts through E0's
 // Router (and, where Go drove the real Host socket, through listenStation). Go: internal/polyforge/daemon/
 // proxy_test.go, w286_proxy_gzip_test.go, w359_proxy_escaped_test.go, w359_proxy_slug_repro_test.go,
 // c5_exclusive_create_test.go. Where Go hit an httptest hub through the real aihubclient, the Cell holds the real

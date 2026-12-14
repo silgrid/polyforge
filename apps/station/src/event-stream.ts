@@ -223,7 +223,7 @@ export function createEventStreams({ bus, active, session, host, shells, backgro
     if (!validId(name)) throw new HttpError(400, 'Expected a channel identifier.');
     if (action === 'watch') return watch(res, stream, name, body);
     if (action === 'shell') return shell(res, stream, token, name, body);
-    // `terminal` names a terminal of this login the page no longer holds on a channel (its stream dropped): it stops too.
+    // `terminal` names a terminal of this login on a channel the page has dropped (its stream dropped): it stops too.
     if (Object.keys(body).some(key => key !== 'channel' && key !== 'terminal') || (body.terminal !== undefined && !validId(body.terminal))) {
       throw new HttpError(400, 'Expected channel and an optional terminal.');
     }

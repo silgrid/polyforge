@@ -1,6 +1,6 @@
-// routes.ts — the Cell face's route handlers (polyforge#286 dev.29 E5). Go: cells.go profilesRoute, proxyRoute;
+// routes.ts — the Cell face's route handlers. Go: cells.go profilesRoute, proxyRoute;
 // lifecycle.go addProfileRoute, verifyKeyRoute, configReloadRoute; routes.go configReloadRoute, configCheckRoute
-// (dev.30 ROUTES: the Host's and the Cell's POST /config/reload are one Host row).
+// (the Host's and the Cell's POST /config/reload are one Host row).
 //
 // Reach (project rule: every entry states whether a step agent reaches it):
 //   - Host GET /profiles, POST /profiles, POST /profiles/{profile}/verify-key, POST /profiles/{profile}/prepare-server

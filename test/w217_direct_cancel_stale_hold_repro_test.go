@@ -1,10 +1,10 @@
 package test
 
-// w217 (polyforge#217, root-cause lane, step "repro"): the direct-cancel
+// w217 (root-cause lane, step "repro"): the direct-cancel
 // stale hold — a data-plane terminal state never releases the daemon
 // hold.
 //
-// The reported operator sequence (2026-10-19, #215), reproduced verbatim
+// The reported operator sequence (2026-10-19), reproduced verbatim
 // against the REAL binaries (aihub, pf daemon, pf CLI, fakepi — the v1
 // dogfood harness):
 //

@@ -32,14 +32,14 @@ const piEffortOrder = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'
 const imageOptions = [{ value: '', label: '未知' }, { value: 'true', label: '支持' }, { value: 'false', label: '不支持' }];
 
 /*
- * 设置 › Harness: Pi and Claude Code listed on the left, the one picked on the right (dev.29's layout, owner 12-05),
- * its sections in four tabs on a desktop (安装与登录 · 模型 · 默认值, owner 12-05; · 子代理, owner 12-06, polyforge#314),
+ * 设置 › Harness: Pi and Claude Code listed on the left, the one picked on the right ,
+ * its sections in four tabs on a desktop (安装与登录 · 模型 · 默认值; · 子代理),
  * each a Section of ui.tsx that openSettings('models', { harness, section }) can open at (its tab shows): 'install'
  * 安装状态, 'auth' 授权状态（登录）, 'models' 模型列表管理, 'defaults' 默认值, 'subagents' 子代理 and 'types' 可用类型
  * (SettingsSubagents.tsx, read while its tab shows; on a phone while a Harness shows). One 「刷新」 at the page's
  * head reads everything the page shows again (the installs, Claude Code's login, the host's settings with the catalogs,
  * the connections and the defaults): those are one read on the host, so no section has a refresh of its own. On a
- * phone (dev.31 PHONESET) Pi and Claude Code are a list, each row its install, and the one picked shows a level deeper
+ * phone Pi and Claude Code are a list, each row its install, and the one picked shows a level deeper
  * under its name; the page's head and its 「刷新」 are the list's.
  */
 
@@ -204,8 +204,8 @@ function InstallFailure({ reason, detail, alert }: { reason?: string; detail?: s
  * page's 「刷新」) reads its state again.
  */
 /**
- * A desktop's tabs of a Harness (owner 12-05): its install and login, its models, its defaults, its subagents (12-06), its
- * environment variables (polyforge#326), its global instructions file.
+ * A desktop's tabs of a Harness: its install and login, its models, its defaults, its subagents, its
+ * environment variables, its global instructions file.
  */
 const harnessTabs = [
   { id: 'setup', label: '安装与登录', sections: ['install', 'auth'] }, { id: 'models', label: '模型', sections: ['models'] },
@@ -325,7 +325,7 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
     {!level.detail && <PageHead title="Harness" description="改的是 Pi / Claude Code 自己的配置，直接使用它们时也生效。"
       actions={onRefreshSettings && <Button icon={<Icon name="refresh" />} disabled={disabled || refreshing}
         aria-busy={refreshing || undefined} onClick={refreshAll}>刷新</Button>} />}
-    {/* Pi and Claude Code listed on the left, the one picked on the right (dev.29's layout, owner 12-05). */}
+    {/* Pi and Claude Code listed on the left, the one picked on the right. */}
     <div className="pf-settings-split pf-settings-harness-split">
     <nav className="pf-settings-harness-list" aria-label="Harness 列表" hidden={level.detail}>
       {harnesses.map(id => {
@@ -333,7 +333,7 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
         const name = harnessLabel(id);
         // A phone's list says every install, 已安装 too; a desktop's list only what is not ready.
         const note = updating ? '更新中…' : status && (level.list || status !== 'ready') ? installationLabels[status] : undefined;
-        // A desktop's rows as dev.29's: a tile, the name with its note under it; a phone's a card row, the note at its right.
+        // A desktop's rows: a tile, the name with its note under it; a phone's a card row, the note at its right.
         return <button key={id} type="button" className={phone ? undefined : 'pf-settings-list-row'} aria-label={name} aria-controls={detailId}
           aria-pressed={harness === id} onClick={() => { selectHarness(id); level.open(); }}>
           {phone ? <>{name}{note && <small>{note}</small>}</> : <>
@@ -422,7 +422,7 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
             !sessionDefaultsRead?.loading && <Empty>默认值未加载</Empty>}
         </>}
       </Section>
-      {/* The host's, every Harness's (polyforge#316: where 设置 › 能力档 was). */}
+      {/* The host's, every Harness's. */}
       <DefaultChainSection props={props} onOpenConnections={() => {
         flushSync(() => setTab('setup'));
         page.current?.querySelector<HTMLElement>('[data-settings-section="auth"]')?.scrollIntoView({ block: 'start' });
@@ -582,7 +582,7 @@ const permissionCaption = (choice: PermissionChoice) => choice.tag ? `${choice.l
 /**
  * 新会话默认权限: the host's five presets for this harness, the same table as a session's chip (SessionPermissions.tsx),
  * worded by the host; a preset this host cannot start stays listed, not choosable, with the host's reason under the field.
- * A saved point that is no preset (dev.30's Pi 按需确认) shows as 自定义 until another is chosen.
+ * A saved point that is no preset (Pi 按需确认) shows as 自定义 until another is chosen.
  */
 function DefaultPermission({ harness, permission, disabled, onChange }: {
   harness: Harness;

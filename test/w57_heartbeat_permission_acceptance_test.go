@@ -14,7 +14,7 @@ package test
 //
 // Scenario document: artifacts/e2e-scenarios.md (W57-S1..W57-S12). Its
 // labelled guard (the operator's unsigned beat accepted) went with the
-// unsigned transition in polyforge#300: W57-S5 now pins the refusal.
+// unsigned transition: W57-S5 pins the refusal.
 
 import (
 	"bytes"
@@ -270,7 +270,7 @@ func w57Columns(t *testing.T, inst *v1Install, table string) []string {
 	return out
 }
 
-// w57SeedRow inserts a legacy (v2.20.6-shape) machines row: a heartbeat-
+// w57SeedRow inserts an old-shape (v2.20.6) machines row: a heartbeat-
 // minted mac_ user owns it, public_key / operator_id are NULL when the
 // argument is "". The user_id column is written only while the schema still
 // has it (this change drops it), so the helper seeds the same GIVEN on both
@@ -481,8 +481,8 @@ func TestNonOperatorBeatChangesNothing(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// W57-S5 (spec R4, since polyforge#300): the operator's unsigned beat was the
-// bounded transition; now it is refused AUTH-401 and touches nothing.
+// W57-S5 (spec R4): the operator's unsigned beat is refused AUTH-401 and
+// touches nothing.
 
 func TestUnsignedOperatorBeatIsRefused(t *testing.T) {
 	inst := newV1Install(t)
@@ -492,8 +492,8 @@ func TestUnsignedOperatorBeatIsRefused(t *testing.T) {
 	if ans := w57Register(t, inst, opKey, "w57-transition", priv, pub); ans.Status != http.StatusOK {
 		t.Fatalf("premise: register w57-transition: %s", ans)
 	}
-	// The row carries a pre-signing version, the one the bounded transition
-	// used to accept: since polyforge#300 nothing does.
+	// The row carries a pre-signing version, the very one the bounded
+	// transition covered: every version is refused.
 	db := w57DB(t, inst)
 	defer db.Close()
 	if _, err := db.Exec(`UPDATE machines SET runtime_version='v2.20.6' WHERE id='w57-transition'`); err != nil {
@@ -556,7 +556,7 @@ func TestSignedBeatReplayAndStaleAreRefused(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// W57-S7 (spec R5): a NULL-key legacy row binds only the key that signs the
+// W57-S7 (spec R5): a NULL-key old-shape row binds only the key that signs the
 // binding beat; an unsigned or wrongly signed beat leaves it unbound.
 
 func TestNullKeyRowBindsOnlyTheSigningKey(t *testing.T) {
@@ -587,7 +587,7 @@ func TestNullKeyRowBindsOnlyTheSigningKey(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// W57-S8 (spec R5): a NULL-operator legacy row is claimed only by a signed
+// W57-S8 (spec R5): a NULL-operator old-shape row is claimed only by a signed
 // beat that passes the registration gate.
 
 func TestNullOperatorRowOnlyASignedEligibleBeatClaimsIt(t *testing.T) {
@@ -727,7 +727,7 @@ func TestMachineIdentityIsOperatorIDNotUserID(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// W57-S12 (spec R6 schema): registering a machine no longer depends on a
+// W57-S12 (spec R6 schema): registering a machine does not depend on a
 // machine user — the fresh schema has no machines.user_id and a heartbeat
 // writes no users row.
 

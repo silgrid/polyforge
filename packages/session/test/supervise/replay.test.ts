@@ -1,4 +1,4 @@
-// The D15 replay (polyforge#286 dev.29 D3c; Go: replay_test.go): the real collected pi session record stream,
+// The replay: the real collected pi session record stream,
 // mapped to signals by the replay's own mapping (replaySignal), folded into a Tracker and judged tick by tick
 // at the records' own timestamps.
 

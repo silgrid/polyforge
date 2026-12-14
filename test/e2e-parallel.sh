@@ -14,7 +14,7 @@
 # slowest-first by the durations kept in
 # $XDG_CACHE_HOME/polyforge/e2e-durations (tests it does not know go first);
 # every run, narrowed or not, merges the durations it measured into it and
-# drops the names the package no longer has.
+# drops the names the package does not have.
 #
 #   E2E_JOBS   concurrent test processes (default: three quarters of the CPU
 #              count, at least 1, at most 24)

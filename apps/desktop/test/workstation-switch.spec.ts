@@ -84,7 +84,7 @@ async function openHostSettings(page: Page, name = '此主机') {
   await goToSettings(page, name);
 }
 
-/** 「管理…」 (⋯) at the end of a host's row in the top bar's menu (owner 12-06, polyforge#314): 设置 shows that host. */
+/** 「管理…」 (⋯) at the end of a host's row in the top bar's menu: 设置 shows that host. */
 async function manageHost(page: Page, name: string) {
   if (await settings(page).count()) await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
   await summary(page).click();
@@ -98,7 +98,7 @@ test('the host menu lists the hosts, opens one, says when it is offline and asks
   await openSignedIn(page, { rows: [localRow(), office, lab] });
   await expect(summary(page)).toHaveAccessibleName('切换主机，当前为 本机');
   await summary(page).click();
-  // Each row ends in 「管理…」 (⋯, owner 12-06): that host's page in 设置.
+  // Each row ends in 「管理…」 (⋯): that host's page in 设置.
   await expect(options(page).getByRole('button')).toHaveText([/^本机这台设备/, '', /^办公室 Linuxhttps:\/\/office\.example\.com:8443$/, '',
     /^实验室http:\/\/lab\.example\.com:30141离线$/, '', '添加远程主机']);
   await expect(options(page).getByRole('button', { name: /^管理 / })).toHaveText(['', '', '']);
@@ -131,7 +131,7 @@ test('the host menu lists the hosts, opens one, says when it is offline and asks
   await expect(summary(page)).toBeFocused();
   await expect(settings(page)).toHaveCount(0);
 
-  // A refused key opens that host's page in 设置 › 主机 › 此主机 (owner 12-06: no page of saved hosts) with the caret in
+  // A refused key opens that host's page in 设置 › 主机 › 此主机 (there is no page of saved hosts) with the caret in
   // its key field, which keeps the saved key until replaced; 「返回此主机」 above it.
   await setResults(page, { open: { [office.id]: { ok: false, code: 'key-rejected', field: 'key', message: '办公室 Linux 拒绝了密钥，请更新密钥。' } } });
   await summary(page).click();

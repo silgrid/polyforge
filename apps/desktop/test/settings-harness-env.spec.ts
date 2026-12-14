@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { secretLikeName } from '@polyforge/contract';
 
-// 设置 › Harness › Pi / Claude Code › 环境变量 (HarnessEnv.tsx, polyforge#326: a tab of each Harness, read once each time
+// 设置 › Harness › Pi / Claude Code › 环境变量 (HarnessEnv.tsx: a tab of each Harness, read once each time
 // it shows) against a scripted /api/settings/harness-env in the shapes of the host's harness-env.ts (its own test runs
 // them against a temporary HOME and state).
 

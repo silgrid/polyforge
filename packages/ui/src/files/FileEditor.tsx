@@ -26,7 +26,7 @@ function replace(textarea: HTMLTextAreaElement, change: Replacement) {
 const numbers = (from: number, to: number) => Array.from({ length: Math.max(0, to - from + 1) }, (_, index) => from + index).join('\n');
 
 /**
- * The files panel's text editor (owner 12-04, 「像 VS Code 那样」「能编辑」): a transparent textarea over the highlighted
+ * The files panel's text editor: a transparent textarea over the highlighted
  * text in the same metrics (pi-web FileEditorOverlay), so caret and selection sit on the highlighted glyphs, beside a
  * line-number gutter. Lines do not wrap; the file view's body scrolls both ways and the textarea is as large as the
  * text, so it never scrolls by itself. Undo and redo are the browser's own (Ctrl/⌘+Z, Shift+Ctrl/⌘+Z, Ctrl+Y). Tab and

@@ -3,7 +3,7 @@
 // download button and the open file's 「下载」 hand the file to the browser's downloads (its bytes checked by sha256),
 // a refusal reads in words, and a phone (390) taps the same button without hovering. With a phone app that saves files
 // (dev.30 M-BRIDGE) the same button hands the app the host route instead, its failure in the panel's words. Screenshots go to
-// PF_DLFILE_SHOTS when it is set (lanes/D26-dist/DLFILE/shots). The package was written an hour ago, as a host's files
+// PF_DLFILE_SHOTS when it is set. The package was written an hour ago, as a host's files
 // usually were, and each 「下载」 still asks the host, its one-byte read included: the fixture answers no-store as
 // station.ts answers every request. Without it a browser keeps the read's answer fresh for a tenth of the file's age
 // (heuristic freshness from last-modified) and a refusal after a first download would go unsaid.

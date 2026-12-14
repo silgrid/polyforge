@@ -1,4 +1,4 @@
-// helpers-a.ts — fixtures of the Go-test reproductions (polyforge#286 dev.29 E5): drain.test.ts, reload.test.ts,
+// helpers-a.ts — fixtures of the Go-test reproductions: drain.test.ts, reload.test.ts,
 // lifecycle.test.ts. Each names the Go helper it stands for (daemon/helpers_test.go newTestDaemon, drain_test.go,
 // cells.go LoadFile).
 

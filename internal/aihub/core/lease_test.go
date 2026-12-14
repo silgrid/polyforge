@@ -1,7 +1,7 @@
 package core
 
-// lease_test.go: the generic lease base (polyforge#245, 245-lease).
-// Every assertion pins the ticket's decided time semantics — server
+// lease_test.go: the generic lease base.
+// Every assertion pins the decided time semantics — server
 // clock, 300 s TTL and 60 s waiter liveness (the >= boundary on both),
 // FIFO by the server's first-seen sequence, one holder per (kind, key),
 // a token minted per grant and checked on renew/release, and request-id
@@ -190,7 +190,7 @@ func TestLeaseWaiterEviction(t *testing.T) {
 
 // TestLeaseExpiryHandover pins the 300 s lease: without renewal the
 // holder is out at exactly the TTL, the next waiter is granted on its own
-// poll with a new token, and the old token can no longer touch the lease.
+// poll with a new token, and the old token cannot touch the lease.
 func TestLeaseExpiryHandover(t *testing.T) {
 	m, _, clk := newLeaseEnv(t)
 	const key = "github.com/o/app\nmain"
@@ -369,7 +369,7 @@ func TestLeaseConcurrentAcquire(t *testing.T) {
 // TestLeaseLookupExpired pins the recovered daemon's read: a grant whose
 // TTL passed is not reported held. Before a new acquire takes the key, the
 // lookup answers CORE-409 LEASE_LOST; after that acquire the request id is
-// no longer a lease request at all (CORE-404).
+// not a lease request at all (CORE-404).
 func TestLeaseLookupExpired(t *testing.T) {
 	m, _, clk := newLeaseEnv(t)
 	const key = "github.com/o/app\nmain"

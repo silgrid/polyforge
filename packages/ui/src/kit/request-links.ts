@@ -12,7 +12,7 @@ export type Probe = () => Promise<boolean>;
 
 export const probeMs = [1_000, 2_000, 2_000];
 /**
- * A probe's own time: long enough for a slow mobile link, and no longer than the gap to the next probe, so at most one is
+ * A probe's own time: long enough for a slow mobile link, and never longer than the gap to the next probe, so at most one is
  * in flight and probes never fill HTTP/1.1's six connections to the host while it is down.
  */
 export const probeTimeoutMs = 2_000;
@@ -20,7 +20,7 @@ export const probeTimeoutMs = 2_000;
 export type RequestReporter = {
   /** No answer from the host (`detail`: the cause as it came, for diagnosis). */
   down(detail: string): void;
-  /** The reporter is gone (its transport closed): its link no longer counts. */
+  /** The reporter is gone (its transport closed): its link stops counting. */
   dispose(): void;
 };
 

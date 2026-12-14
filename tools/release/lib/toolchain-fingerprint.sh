@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# toolchain-fingerprint.sh ROOT: the toolchain a test result holds for, one "key<TAB>value" line each (defined here
-# only): lock (sha256 of ROOT/package-lock.json, the workspaces' one lockfile), node, npm, go (the versions
+# toolchain-fingerprint.sh ROOT: the toolchain a test result holds for, one "key<TAB>value" line each (defined
+# here only): lock (sha256 of ROOT/package-lock.json, the workspaces' one lockfile), node, npm, go (the versions
 # on PATH), playwright (ROOT/node_modules/playwright-core's version and the entries of PLAYWRIGHT_BROWSERS_PATH, default
 # ~/.cache/ms-playwright; the release kit points it at its deps/playwright). A missing part prints "-".
 # Then the environment: the env.* lines of tools/release/lib/env-fingerprint.sh (beside this kit) for ROOT's

@@ -1,5 +1,5 @@
 // gitdirs.test.ts — the "capsule retention" row and --prune-capsules
-// (polyforge#286 dev.29 C8; ports internal/polyforge/cli/
+// (ports internal/polyforge/cli/
 // doctor_gitdirs_test.go, same names): what is reclaimable, retired,
 // retained or unknown, what a prune slims or deletes, that the station down
 // prunes nothing, that the aihub reads stay bounded and only prune

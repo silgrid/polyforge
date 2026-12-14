@@ -1,5 +1,4 @@
-// wrap.ts — the wrap business for a work item with no bundle (polyforge#286 dev.29 C5; Go: internal/polyforge/cli/
-// verbs_daemon.go hubWrapNoBundle): a ticket with no bundle never has a station job, so aihub records the verdict.
+// wrap.ts — the wrap business for a work item with no bundle: a ticket with no bundle never has a station job, so aihub records the verdict.
 // `pf wrap` calls it when the station answers nothing; the rendering stays with the CLI.
 
 import { type AihubClient } from '@polyforge/hub';

@@ -513,7 +513,7 @@ def stamped_reviews(cap):
 
 
 # ---------------------------------------------------------------- blocking findings
-# polyforge#242: the blocking findings of every review round, their class and
+# The blocking findings of every review round, their class and
 # outcome, chained across rounds by the `r<n>#<k>` reference and by the owner's
 # asks.jsonl rulings, with the suspected false-positive rate by class and by
 # model. The review report is artifacts/review.md; every round's version is
@@ -1088,8 +1088,8 @@ def line(label, rs):
 
 
 # ---------------------------------------------------------------- time metrics
-# The owner's Q3/Q4 calibers (polyforge#118), over the capsule's own
-# durable record: the daemon-stamped sections of artifacts/handoff.md
+# The owner's Q3/Q4 calibers, over the capsule's own
+# durable record: the daemon-stamped sections of artifacts/handoff.md — provenance-ok: handoff.md is the daemon's own artifact, not a lane handover
 # (zh and EN labels alike — the daemon's own constants) and capsule.json
 # created_at (the earliest claim — the first claim creates the capsule).
 # A dispatch that ends in `pf step ask` is never stamped (no section), so
@@ -1100,8 +1100,8 @@ def line(label, rs):
 INFRA_CAUSES = ('rate_limited', 'model_error', 'step_timeout', 'upstream_transient')
 REWIND_TITLE = ('事件 · 回退', 'Event · Rewind')
 REDO_LABELS = ('要重做的步骤（按顺序）：', 'Steps to redo (in order): ')
-# per-owner rewinds carry their marker directly (driver/handoff.go,
-# language.go) — both languages
+# per-owner rewinds carry their marker directly (driver/handoff.go, provenance-ok: names the Go source that stamps
+# the marks; language.go) — both languages
 PEROWNER_MARKS = ('本次依据 owner 的话，不计次数', "; this one rests on the owner's word and is not counted")
 # the other two notes are CUMULATIVE counts: an event is of the class
 # only when its count moved since the previous rewind section (review
@@ -1248,7 +1248,7 @@ def time_group_line(metrics):
     return l1 + '\n' + l2
 
 # ---------------------------------------------------------------- delivery metrics
-# The delivery block (polyforge#209): the same fixed calibers over the
+# The delivery block: the same fixed calibers over the
 # daemon's event file — wall clock, owner-wait-adjusted effective time,
 # per-file delivery, rework, infra failures by model and the model-class
 # candidate switches with the 503 subcount. Everything below is a pure
@@ -1314,7 +1314,7 @@ def event_body(e):
     return e['body'] or {}
 
 
-# ---- landing lock (polyforge#245 epic 3/3, polyforge#249) ----
+# ---- landing lock ----
 
 def landing_lock_stats(events):
     """One run's landing-lock metrics from its merge_lock_* and rewind
@@ -1790,7 +1790,7 @@ def parse_estimate(cap):
         if text.startswith('## '):
             # `## 历次分析` archives the analyses a redo replaced; its own
             # `## 分析` heading rides inside a fenced block and is ignored
-            # above (polyforge#261).
+            # above.
             inside = text == '## 分析'
             subsection = False
             continue
@@ -2194,7 +2194,7 @@ def cohort_arms(manifest):
 
 
 # ---------------------------------------------------------------- cohort view
-# The owner-confirmed split comparison (polyforge#118): the manifest IS
+# The owner-confirmed split comparison: the manifest IS
 # the grouping; dates only filter. Every honesty rule below answers a
 # ruled decision of the work item (Q2: 未拆票作对照、子票作拆后组、epic 聚合
 # 另列；Q5: 缺样本如实标 N/A，不拿演示输出冒充真实比较)。

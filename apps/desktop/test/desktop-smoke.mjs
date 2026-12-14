@@ -490,7 +490,7 @@ try {
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.remoteInstall).sort()), ['aihubTargets', 'aihubUpgradeJob',
     'checkAihubUpgrade', 'close', 'connect', 'dismissAihubUpgrade', 'forgetAihubTarget', 'identity', 'listDirectories', 'onAihubUpgrade', 'saveAihubTarget',
     'startAihubUpgrade', 'targets']);
-  // A shared AIHub's SSH target and upgrade (polyforge#302) answer through the main process: none saved, so no job, and a
+  // A shared AIHub's SSH target and upgrade answer through the main process: none saved, so no job, and a
   // check or start is refused before any login; a session that is not this page's saves nothing.
   assert.deepEqual(await remote.evaluate(() => window.polyforgeClient.remoteInstall.aihubTargets()), {});
   assert.equal(await remote.evaluate(() => window.polyforgeClient.remoteInstall.aihubUpgradeJob('https://hub.example.test')), null);
@@ -500,7 +500,7 @@ try {
   assert.equal((await remote.evaluate(() => window.polyforgeClient.remoteInstall.saveAihubTarget('0123456789abcdef', 'https://hub.example.test'))).code, 'not-found');
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.workstations).sort()), ['abort', 'add', 'generateKey',
     'list', 'onChange', 'open', 'refresh', 'remove', 'signInAgain', 'test', 'update']);
-  // 测试 and 添加 that the page abandons (its add dialog closed, owner 12-03): the request to the host stops at once
+  // 测试 and 添加 that the page abandons (its add dialog closed): the request to the host stops at once
   // instead of after its 5 s probe wait, 添加 saves nothing, and an id another page or no call has changes nothing.
   const abandoned = await remote.evaluate(async origin => {
     const bridge = window.polyforgeClient.workstations;

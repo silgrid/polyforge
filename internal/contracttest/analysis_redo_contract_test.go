@@ -2,7 +2,7 @@
 
 package test
 
-// analysis_redo_contract_test.go (polyforge#233, u6 — AC4): the redo verb is
+// analysis_redo_contract_test.go: the redo verb is
 // documented where the owner finds it — the CLI reference, the filing and
 // submit skill fragments, the route table and the mechanism pages — with its
 // use cases (old format, stale base, changed scope), its eligible states
@@ -82,7 +82,7 @@ func TestAnalysisRedoDocumentation(t *testing.T) {
 	}
 
 	// `pf help file` is the fourth entry AC4 names: the one usage source
-	// (the TS pf's file verb, polyforge#286 dev.29) carries the same line.
+	// (the TS pf's file verb) carries the same line.
 	usage := pf27Flat(pf27Read(t, filepath.Join("apps", "pf", "src", "verbs", "file", "cli.ts")))
 	for _, want := range []string{
 		"pf file analysis redo <id>",

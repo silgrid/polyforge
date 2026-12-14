@@ -1,4 +1,4 @@
-// int64-xval.test.ts — the int64 flags against the Go pf (polyforge#286 dev.29 T0FIX item 5; F1 §4): Go's
+// int64-xval.test.ts — the int64 flags against the Go pf (F1 §4): Go's
 // `pf msg list --after/--before` and `pf msg ack --seq` are flag.Int64 (and `--limit` a 64-bit flag.Int), each
 // forwarded to the AIHub as typed. The Go pf's answers (cli.Run in conformance/go/b2configxval, run as a child
 // against this file's fake station) are frozen in conformance/tables/t0fix-int64-xval-vectors.json from that tool

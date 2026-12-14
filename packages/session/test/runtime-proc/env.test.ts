@@ -1,6 +1,4 @@
-// The step environment's allow-list (polyforge#286 dev.29 D1b). Go: internal/polyforge/supervisor/env_test.go
-// and git_lowspeed_allowlist_repro_test.go. Go's DaemonEnv built the ensure/supervise launch environment;
-// its TS successor is stage 1 of stepEnv, so the DaemonEnv cases run through `filtered` below — stepEnv
+// The step environment's allow-list. The DaemonEnv cases run through `filtered` below — stepEnv
 // with no additions and no secrets, which also strips POLYFORGE_* (stage 2): the one difference from
 // DaemonEnv's answer, asserted where a case carries such a name.
 import { test } from 'node:test';

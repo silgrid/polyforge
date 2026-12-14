@@ -1,12 +1,9 @@
-// cleanup.ts — the env-marker process sweep (polyforge#286 dev.29 D1b; converged in polyforge#572 S4). Go:
-// internal/polyforge/runtime/cleanup.go (reference.md §6.2). One WI's agent tree — the agent itself, its step
+// cleanup.ts — the env-marker process sweep. One WI's agent tree — the agent itself, its step
 // agents and their command children — is swept by the one layer both callers walk: every process whose
 // environ carries this WI's and this daemon's markers is signalled TERM → bounded wait → KILL, because a
-// surviving orphan keeps writing the capsule next to the re-derived agent (single-writer domain). The ppid
-// snapshot, the process-group signal, the (pid, starttime) identity re-kill and the warn-only cwd scan died
-// with their last caller, as did the spawn journal that named pids for the reap (#572 S4). The scan reads a
+// surviving orphan keeps writing the capsule next to the re-derived agent (single-writer domain). The scan reads a
 // LIVE process's environ, so the signals need no pid-reuse proof — the tiny window between the read and the
-// signal is the one #572 S4 accepted for terminate().
+// signal is the accepted one for terminate().
 
 import { performance } from 'node:perf_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -54,7 +51,7 @@ export interface CleanupResult {
 
 /**
  * Sweeps every process carrying the target's env markers. A marked process's TERM handler can leave a marked
- * child behind (polyforge#200: a child born only after the first scan); one bounded re-sweep collects it
+ * child behind (a child born only after the first scan); one bounded re-sweep collects it
  * before the survivors are judged — only what still refuses to die after it is reported.
  */
 export async function cleanup(target: CleanupTarget, boundMs: number): Promise<CleanupResult> {

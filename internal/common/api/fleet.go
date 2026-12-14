@@ -1,7 +1,7 @@
 package api
 
-// fleet.go: the fleet's live wire contract (polyforge#286 dev.31,
-// ARCH-TELEMETRY §2.2 and §4.1–4.2). A station adds its live summary to the
+// fleet.go: the fleet's live wire contract (ARCH-TELEMETRY §2.2 and
+// §4.1–4.2). A station adds its live summary to the
 // heartbeat it already sends; AIHub keeps the last one per machine in memory
 // only (no table, no deploy/sql) and serves it back, filtered by the
 // caller's readable projects, on GET /api/v1/fleet/live. The same ?mine=

@@ -2,10 +2,10 @@
 
 package test
 
-// w77_bound_parent_contract_test.go (polyforge#77, AC7): a text
-// contract — the acceptance is the documentation itself. polyforge#77
-// deleted the w140 symmetric rule (PARENT_NOT_REGISTRY at create,
-// HAS_CHILDREN_NO_BUNDLE at a PATCH bind): a bundle-bound ticket may be
+// w77_bound_parent_contract_test.go: a text
+// contract — the acceptance is the documentation itself. The w140
+// symmetric rule (PARENT_NOT_REGISTRY at create,
+// HAS_CHILDREN_NO_BUNDLE at a PATCH bind) is deleted: a bundle-bound ticket may be
 // a parent, and a ticket with children may bind a bundle. A bound parent
 // waits for every child to merge (only a done child releases; the
 // claim is refused DEPENDENCY_BLOCKED, waiting_for names the child with
@@ -141,7 +141,7 @@ func TestBoundParentContract(t *testing.T) {
 	}, "the detach flag, the bound-parent rule and its refusals")
 	w77Stale(t, fileRel, file, []string{"a registration ticket or an epic runs nothing", "a registration ticket or an epic |"})
 
-	// The wrap skill: an epic is no longer bundle-less by definition.
+	// The wrap skill: an epic is not bundle-less by definition.
 	const wrapRel = "skills/polyforge/verbs/wrap.md"
 	wrap := w68Flat(t, wrapRel)
 	w77Want(t, wrapRel, wrap, []string{

@@ -1,11 +1,12 @@
 package core
 
-// upgrade_v2170_test.go — the deploy/sql/v2.17.0 window SQL: the
+// upgrade_v2170_test.go — the project-delete audit window SQL (deploy/sql,
+// sqlVer2170): the
 // admin_audit table of the project hard delete. The
-// fixture is a real v2.16-shape database: the pre-#149 DDL with every
-// earlier upgrade applied (the current schema minus admin_audit — no
-// release before v2.17.0 creates it). Pinned: the probe's run-once
-// answers (apply on the v2.16 shape, skip once applied, apply again
+// fixture is a real pre-window database: the preW149DDL with every
+// earlier upgrade applied (the current schema minus admin_audit — the
+// window's upgrade alone creates it). Pinned: the probe's run-once
+// answers (apply on the pre-window shape, skip once applied, apply again
 // after the rollback), the upgraded file opening with the current Open,
 // the rollback removing the table, and a fresh database already being
 // in the applied shape.
@@ -15,8 +16,8 @@ import (
 	"testing"
 )
 
-// v216SchemaDB answers a populated v2.16-shape database (data dir + raw
-// handle): the pre-#149 DDL plus every upgrade before v2.17.0 — the
+// v216SchemaDB answers a populated pre-window database (data dir + raw
+// handle): the preW149DDL plus every upgrade before this window — the
 // current schema minus admin_audit.
 func v216SchemaDB(t *testing.T) (string, *sql.DB) {
 	t.Helper()
@@ -30,7 +31,7 @@ func v216SchemaDB(t *testing.T) (string, *sql.DB) {
 	return dataDir, raw
 }
 
-// probe2170 executes v2.17.0's probe.sql final statement.
+// probe2170 executes this window's probe.sql final statement.
 func probe2170(t *testing.T, db *sql.DB) int {
 	t.Helper()
 	stmts := upgradeStatements(loadSQLFileOf(t, sqlVer2170, "probe.sql"))
@@ -41,7 +42,7 @@ func probe2170(t *testing.T, db *sql.DB) int {
 	return v
 }
 
-// TestUpgradeV2170ProbeRunOnce: apply on the v2.16 shape (the table is
+// TestUpgradeV2170ProbeRunOnce: apply on the pre-window shape (the table is
 // absent), skip once applied, the rollback removes the table so a retry
 // upgrade is allowed, and the retry works.
 func TestUpgradeV2170ProbeRunOnce(t *testing.T) {

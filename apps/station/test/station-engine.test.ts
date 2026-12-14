@@ -1,5 +1,5 @@
 // carries: apps/station/src/src.ts apps/station/src/assemble.ts
-// The station as the launcher starts it (polyforge#286 dev.29 F1): one process — the pages and the engine — with E6's
+// The station as the launcher starts it: one process — the pages and the engine — with E6's
 // launch flags. Its socket answers GET /status (with the harness facts the station probes), its pages read pf in process over that engine (the Cell registry, the
 // Host file, the lanes, the version), and SIGTERM drains it to exit 0 with the socket gone. Hermetic: HOME, the config
 // and the data dir in a fresh temp dir, no process.env inherited, an AIHub address nothing listens on.

@@ -1,5 +1,4 @@
-// contract.ts — Go: internal/polyforge/supervise/contract.go (polyforge#286 dev.29 D3c).
-//
+// contract.ts — the supervisor's bounds and wake-up vocabulary.
 // The vocabulary the supervisor's judging rules speak: the causes a dispatch
 // is judged dead by, the per-dispatch metadata step_started carries, and the
 // verdict (StepDead) the rules answer. The harness translator folds native
@@ -22,7 +21,7 @@ export const CauseModelHung = 'model_hung'; // rule 2
 export const CauseToolHung = 'tool_hung'; // rule 3
 export const CauseStepTimeoutLongTask = 'step_timeout_long_task'; // rule 4a
 export const CauseStepTimeoutSlowModel = 'step_timeout_slow_model'; // rule 4b
-/** The provider's transient throttle, judged by the driver's exit classification (polyforge#147 D7). */
+/** The provider's transient throttle, judged by the driver's exit classification. */
 export const CauseRateLimited = 'rate_limited';
 
 /** How a dispatch ended, as reported by step_ended. */
@@ -50,7 +49,7 @@ export interface Thresholds {
   stepTimeoutFloorMs?: number;
   /** The step runtime already spent by earlier dispatches of the same step; T is judged against this + age. */
   priorRuntimeMs?: number;
-  /** Rule 4's single-call bounds (polyforge#51); 0 takes the documented default. */
+  /** Rule 4's single-call bounds; 0 takes the documented default. */
   slowModelMedianLatencyMs?: number;
   slowModelP90LatencyMs?: number;
 }
@@ -61,10 +60,10 @@ export interface StepStarted {
   step: string;
   spawnN: number;
   model?: string;
-  /** The candidate's thinking effort (polyforge#176; '' = the harness default). */
+  /** The candidate's thinking effort ('' = the harness default). */
   effort?: string;
   harness: string;
-  /** The harness-native session id of the dispatch (polyforge#159; '' for pi). */
+  /** The harness-native session id of the dispatch ('' for pi). */
   harnessSession?: string;
   pid?: number;
   transcriptPath?: string;

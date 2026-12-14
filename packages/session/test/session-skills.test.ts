@@ -74,7 +74,7 @@ test('a Bundle switch moves the links to the new release, also when the old one 
   assert.deepEqual(await linkSessionSkills({ skill: second, home }), [{ target: claude, outcome: 'linked' }, { target: pi, outcome: 'linked' }]);
   assert.equal(await readlink(claude), second);
   assert.equal(await readlink(pi), second);
-  // The runtime prunes releases it no longer keeps: a dangling link of this workstation still moves.
+  // The runtime prunes releases it does not keep: a dangling link of this workstation still moves.
   await rm(join(second, '..', '..', '..'), { recursive: true });
   const third = await release('33333333-3333-4333-8333-333333333333');
   assert.deepEqual((await linkSessionSkills({ skill: third, home })).map(link => link.outcome), ['linked', 'linked']);
@@ -148,7 +148,7 @@ test('the output-format skill is linked beside the routing skill, moves with a B
   assert.equal(await readlink(claudeFormat), secondFormat);
   assert.equal(await readlink(piFormat), secondFormat);
 
-  // A release that no longer ships it takes this workstation's links away, also dangling ones into a pruned release;
+  // A release that stops shipping it takes this workstation's links away, also dangling ones into a pruned release;
   // the routing skill's links move as before and nothing is left beside them.
   await rm(join(second, '..', '..', '..'), { recursive: true });
   const third = await release('33333333-3333-4333-8333-333333333333');

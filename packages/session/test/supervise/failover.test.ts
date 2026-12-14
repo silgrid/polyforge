@@ -1,4 +1,4 @@
-// failover.ts (polyforge#286 dev.30 G9FIX, owner ruling 2026-12-05): the one candidate-walk rule a step and a task
+// failover.ts: the one candidate-walk rule a step and a task
 // share — a model-class death moves on at once, a transient one after the third in a row on the same candidate,
 // and the last candidate keeps backing off on a transient death instead of spending the list.
 import { test } from 'node:test';

@@ -1,5 +1,4 @@
-// Port of internal/polyforge/gitops/wip_test.go (polyforge#286 dev.29 D3b):
-// the task-repo WIP lane (polyforge#167) against real git — pushTaskWIP
+// The task-repo WIP lane against real git — pushTaskWIP
 // snapshots uncommitted work to refs/pf-wip/<name> from a daemon-owned temp
 // repo without touching the agent's repo, deletes a stale WIP when the tree
 // is clean (or the close is wrapped), and never runs anything the

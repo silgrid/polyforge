@@ -78,14 +78,14 @@ const (
 	ErrDaemonBadInput  = "DAEMON-400"
 	ErrDaemonForbidden = "DAEMON-403"
 	ErrDaemonNotFound  = "DAEMON-404"
-	// ErrDaemonUnmappedProject is the #113 claim-time placement refusal:
+	// ErrDaemonUnmappedProject is the claim-time placement refusal:
 	// the work item's project is not in the machine's [workspace] mapping,
 	// so no capsule home exists for it. Raised BEFORE any capsule is
 	// created or server-side claim state changes (DAEMON-412: a
 	// precondition of placement is missing — remediation is config, not
 	// retry).
 	ErrDaemonUnmappedProject = "DAEMON-412"
-	// ErrDaemonWorkspaceYaml is the polyforge#79 pre-claim refusal: the
+	// ErrDaemonWorkspaceYaml is the pre-claim refusal: the
 	// workspace's .polyforge.yaml failed to parse or violated the strict
 	// schema. Raised BEFORE the aihub claim (like DAEMON-412): the work
 	// item stays queued so another machine may take it, no capsule

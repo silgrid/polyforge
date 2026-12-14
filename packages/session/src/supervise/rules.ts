@@ -1,6 +1,4 @@
-// rules.ts — Go: internal/polyforge/supervise/rules.go (polyforge#286 dev.29 D3c).
-//
-// The supervisor's judging rules (v2-converge 2.3). Pure: a snapshot, a clock
+// rules.ts — the supervisor's judging rules (v2-converge 2.3). Pure: a snapshot, a clock
 // reading and the bounds in, at most one verdict out. When several rules fire
 // at once the lowest-numbered one wins.
 //
@@ -128,8 +126,7 @@ export function judge(s: Snapshot, now: Date, graceMs: number): StepDead | null 
 }
 
 /**
- * Go: JudgeTask — the task lane's subset of the rules (polyforge#72, AC9 /
- * ruling 15): 0 (harness_silent), 2 (model_hung), 3 (tool_hung) only. Rules
+ * The task lane's subset of the rules: 0 (harness_silent), 2 (model_hung), 3 (tool_hung) only. Rules
  * 1/1b and 4 are step-only.
  */
 export function judgeTask(s: Snapshot, now: Date): StepDead | null {
@@ -189,7 +186,7 @@ function judgeRules23(s: Snapshot, now: Date, dead: Dead): StepDead | null {
 }
 
 /**
- * Go: slowModelOwnsTimeout — rule 4's attribution (D1 + polyforge#51): the
+ * Rule 4's attribution: the
  * dispatch running when the cumulative T runs out is the slow-model cause only
  * when it ran at least half of T itself AND its COMPLETED model calls were
  * individually slow (at least MinSlowModelCalls of them, the median over the

@@ -121,7 +121,7 @@ def client_build_checks(out_dir, package_json):
     lights = (int(position.group(1)), (int(row.group(1)) - int(button.group(2))) // 2) if row and button and position else None
     need(lights == (12, 16), f'traffic lights at (12, 16): {lights}')
     need('trafficLightPosition: { ...TRAFFIC_LIGHT_POSITION }' in main, 'main has trafficLightPosition: { ...TRAFFIC_LIGHT_POSITION }')
-    # Each host page's session allows the clipboard for its own origin only; the GitHub device-code page and
+    # dev.24 (D24-N4): each host page's session allows the clipboard for its own origin only; the GitHub device-code page and
     # the release notes open in the system browser.
     # 设置 → 对外访问's Tailscale login links too, only https on exactly login.tailscale.com at its default
     # port without credentials (main/workstation-url.ts isTailscaleLoginPage).
@@ -210,8 +210,8 @@ zipped = subprocess.run(['unzip', '-Z1', zip_path], capture_output=True, text=Tr
 assert not [name for name in zipped if name.endswith('.node')]
 print(f'PASS SSH install in main; ssh2 in {chunks[0]} ({len(ssh)} bytes) with cpu-features external; '
       f'no .node file in the app, its asar or the ZIP ({len(zipped)} entries)')
-# Every entry other users may read, a directory also enter: mac.sh packages under umask 022 (a release
-# shell's 077 would give 0700 directories and 0600 files). Links are left out (their mode is not a permission).
+# Every entry other users may read, a directory also enter: mac.sh packages under umask 022, a release
+# shell's 077 gave 0700 directories and 0600 files. Links are left out (their mode is not a permission).
 closed = []
 with zipfile.ZipFile(zip_path) as archive:
     for item in archive.infolist():

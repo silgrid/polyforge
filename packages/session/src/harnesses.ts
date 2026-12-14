@@ -309,15 +309,13 @@ async function saveRegistry(state: string, url: string): Promise<void> {
   await writeAsync(join(state, registryFile), Buffer.from(`${JSON.stringify({ registry: url })}\n`), 0o600);
 }
 
-// The per-Cell harness facts (polyforge#286 cut-list M4): Go's internal/polyforge/daemon/harnesses.go is merged here,
-// so this file is the one harness inventory. The station's `/status?harnesses=1` is answered by whoever assembles it
+// The per-Cell harness facts. This file is the one harness inventory. The station's `/status?harnesses=1` is answered by whoever assembles it
 // (E6/F1) with `statuses(cell)`; `cells.<cell>.harnesses` keeps its JSON shape, cli.HarnessStatus, unchanged. The
 // facts say what a Cell's steps will run on: whether each binary resolves on PATH, claude's version against the one
-// minimum (minimumHarnessVersions.claude — Go's minClaudeVersion 2.1.296 is gone), whether the credential variables
+// minimum (minimumHarnessVersions.claude), whether the credential variables
 // are SET, the harness dirs' existence, and the operator's ~/.claude/settings.json facts (its env block keys, its
 // permission rule counts) with their warnings. Values are read in memory only and never reported — set/unset,
 // present/absent and counts; no login is attempted, no model is called.
-// Not ported: Go's piModelsEnvRefs — it fed only the daemon env row `pf doctor` no longer has (C8: not applicable).
 
 /**
  * One Cell's current harness settings, read anew by every `statuses` call (a reloaded claude_bin is what the next

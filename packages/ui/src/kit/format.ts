@@ -1,9 +1,9 @@
-// The one way the pages write a size, a moment and a length of time (dev.30 CM11, CM12, CM2).
+// The one way the pages write a size, a moment and a length of time.
 
 const units = ['KB', 'MB', 'GB', 'TB'] as const;
 
 /**
- * Bytes as 「512 B」「3.4 KB」「6 MB」「1.2 GB」: 1024 to a unit, written KB/MB/GB (owner 12-04), one decimal under 100 (a
+ * Bytes as 「512 B」「3.4 KB」「6 MB」「1.2 GB」: 1024 to a unit, written KB/MB/GB, one decimal under 100 (a
  * 「.0」 left out), whole from 100 up. Not a number, or below zero, reads 0 B.
  */
 export function formatBytes(bytes: number): string {
@@ -17,8 +17,8 @@ export function formatBytes(bytes: number): string {
 const pad = (value: number) => String(value).padStart(2, '0');
 
 /**
- * A moment to the minute in local time: 「12-04 19:30」 within this year (`now`'s), 「2025-12-04 19:30」 in another
- * (owner 12-04). Empty for a value that is no time.
+ * A moment to the minute in local time: 「12-04 19:30」 within this year (`now`'s), 「2025-12-04 19:30」 in another.
+ * Empty for a value that is no time.
  */
 export function dateMinute(at: number | string | Date, now: number = Date.now()): string {
   const date = new Date(at);

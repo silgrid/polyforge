@@ -1,4 +1,4 @@
-// Port of internal/polyforge/gitops/reclaim_test.go (polyforge#286 dev.29 D3b).
+// Clone's refusal of a pre-existing target git-dir (a stale one from a previous session).
 
 import { mkBare, setIdentity, testOpts } from './helpers.ts';
 import { test } from 'node:test';

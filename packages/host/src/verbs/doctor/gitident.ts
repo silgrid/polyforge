@@ -1,5 +1,4 @@
-// gitident.ts — `pf doctor`'s "git identity" row (polyforge#286 dev.30 GITID; dev.29 G9: a station HOME with no git
-// identity failed every capsule commit and seal push, and no row said so). Host-level, warn-only. It warns when
+// gitident.ts — `pf doctor`'s "git identity" row. Host-level, warn-only. It warns when
 // ~/.gitconfig names no default user.name/user.email (the capsule's own commits, whose remote is the AIHub, take
 // it), when a git older than 2.36 meets includeIf "hasconfig:remote.*.url:…" rules it ignores, and when a clone
 // under any Cell's mapped workspace (.repo/<name>, each directory once) resolves no committer identity from its

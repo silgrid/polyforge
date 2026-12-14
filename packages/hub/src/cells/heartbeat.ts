@@ -1,8 +1,8 @@
-// heartbeat.ts — the Cell's liveness face (polyforge#286 dev.29 E5). Go: internal/polyforge/daemon/heartbeat.go.
+// heartbeat.ts — the Cell's liveness face. Go: internal/polyforge/daemon/heartbeat.go.
 // Every heartbeatEveryMs the Cell POSTs /api/v1/machines/heartbeat on its own signed client (the AIHub key stays in
 // the station process); failures are log-only with a bounded backoff; the first beat goes at once.
 //
-// The live summary (dev.31 FLEET, ARCH-TELEMETRY §2.2): once a receipt carried telemetry_version ≥ 1 every beat
+// The live summary (ARCH-TELEMETRY §2.2): once a receipt carries telemetry_version ≥ 1 every beat
 // carries `live` — this Cell's GET /status jobs projected (engine/live.ts), its slots and its drain; a receipt without
 // it (an AIHub that takes no live summary) stops it at the next beat. Between beats the loop reads the summary's key
 // every liveTiming.watchEveryMs; a change sends the next beat early,

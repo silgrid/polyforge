@@ -156,7 +156,7 @@ func run(m *testing.M, atExit []func() error) (int, error) {
 	if err := os.MkdirAll(runtimeDir, 0o700); err != nil {
 		return 0, err
 	}
-	// A private tmux server (polyforge#174): `pf daemon ensure` and the
+	// A private tmux server: `pf daemon ensure` and the
 	// doctor talk to the default tmux server, which is keyed by
 	// TMUX_TMPDIR once TMUX is unset — never the operator's live one.
 	tmuxDir := filepath.Join(home, "tmux")

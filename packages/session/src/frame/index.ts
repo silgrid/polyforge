@@ -1,9 +1,7 @@
-// packages/session/src/frame — Go: internal/polyforge/runtime/{spawn,claudespawn}.go framing and exit,
-// internal/polyforge/task/dispatch.go one-shot framing; V: packages/session/src/adapters/{pi,claude}.ts process
-// I/O (polyforge#286 dev.29 HX2, F12b; cut-list M2, O3).
+// packages/session/src/frame — the stdin framing and the exit report of a harness process the caller spawned,
+// what packages/session/src/adapters/{pi,claude}.ts process I/O runs on.
 //
-// The stdin framing and the exit report of a harness process the caller spawned — shared by the station's
-// step and task processes and the workstation's sessions. The caller owns the binary path (a test injects
+// Shared by the station's step and task processes and the workstation's sessions. The caller owns the binary path (a test injects
 // fakepi with --pi-bin/--claude-bin), argv beyond the transport flags, environment, setsid, journal and
 // teardown; the stdout records are decoded by packages/session/src/parse.
 

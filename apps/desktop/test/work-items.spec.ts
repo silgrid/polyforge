@@ -10,7 +10,7 @@ import { viteHarness } from './vite-harness.ts';
 // The host's list rows (packages/workitem/src/work-items.ts): the AIHub's status.
 type ListRow = { id: string; slug: string; project: string; goal: string; status: string; profile: string; bundle_name?: string;
   currentStep?: string; readonly updatedAt?: string;
-  /** The AIHub summary row's child_count (polyforge#286): a work item with children is an epic. */
+  /** The AIHub summary row's child_count: a work item with children is an epic. */
   childCount?: number };
 const items: ListRow[] = [
   { id: 'wi_286', slug: 'polyforge#286', project: 'polyforge', goal: '新 App 首期架构与最小闭环', status: 'running', profile: 'public', bundle_name: 'develop',
@@ -55,7 +55,7 @@ const index = {
 };
 const scoped = (values: Record<string, string> = {}) => `?${new URLSearchParams({ workspace: home, ...values })}`;
 const cell = (wi: string, profile = 'public') => `?${new URLSearchParams({ wi, profile, workspace: home })}`;
-// The review step's agent conversation, as `pf watch --transcript` answers it (polyforge#287).
+// The review step's agent conversation, as `pf watch --transcript` answers it.
 const reviewTranscript = [
   { seq: 1, spawn: 2, at: '2026-11-29T09:30:00Z', role: 'user', kind: 'text', text: '# 审查 polyforge#286', truncated: true, full_chars: 9120 },
   { seq: 2, spawn: 2, at: '2026-11-29T09:30:05Z', role: 'assistant', kind: 'thinking', text: '先核对构建交接。' },
@@ -386,8 +386,7 @@ test('任务报告、项目搜索和紧凑布局按设计切换列表详情', as
   expect(listRect.width).toBeCloseTo(374.64, 1);
   expect(detailRect.x).toBeCloseTo(637.64, 1);
   // The filter row heads the list column right under the page's title row (design work-tasks: 203 under its 44px toolbar,
-  // 201 under the 42px one since dev.23, 163 without 「返回会话」 since dev.25, 102 with 「工单｜任务」 as the title since
-  // UI-COPY, 106 since the title row keeps 建工单's 34px on 任务 too — polyforge#318: the page no longer moves when 建工单
+  // 106 with 「工单｜任务」 as the title and the title row keeping 建工单's 34px on 任务 too: the page does not move when 建工单
   // comes or goes, and 任务's filter row lines up with 工单's); the detail column starts level with it, the list under it.
   expect(toolbarRect.y).toBeCloseTo(106, 0);
   expect(toolbarRect.x).toBe(listRect.x);
