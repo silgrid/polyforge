@@ -1,11 +1,11 @@
 # Polyforge 页面组件
 
-桌面壳负责路由、登录和窗口桥。组件通过 `@polyforge/ui` 的显式子路径使用。依赖方向见 `.polyforge/arch.tsv`。`kit/requests` 不依赖 DOM，供主机测试也会导入的桌面传输使用；`kit/browser`、`kit/components`、`kit/theme` 和 `kit/state` 分别提供页面工具、控件、主题及共享页面状态。不要在主进程中加载 React 视图。
+桌面壳负责路由、登录和窗口桥。组件通过 `@polyforge/ui` 的显式子路径使用。依赖方向见 `.polyforge/arch.tsv`。`kit/requests` 不依赖 DOM，供主机测试也会导入的桌面传输使用，页面的 HTTP 传输（page-transport：登录 Cookie、一次续登、每请求时限与请求链路）也在其中，线上调用的类型方法在 `@polyforge/contract`（wire/client 的 PageClient，路径全部由它的 ops 展开）；`kit/browser`、`kit/components`、`kit/theme` 和 `kit/state` 分别提供页面工具、控件、主题及共享页面状态，页面的 SSE 事件流与其重连（page-stream）在 `kit/browser`。不要在主进程中加载 React 视图。
 
-- `session` 是记录行；`session/pane` 的交互会话保留流式消息、工具合并、子代理组和输入队列，`session/claude` 是 Claude 登录块。`execution` 从步骤会话读取同一记录页，按 `before` 向前翻页。`RunPane` 接受守卫运行状态与台账，取数由装配传入。
+- `session` 是记录行；`session/pane` 的交互会话保留流式消息、工具合并、子代理组和输入队列，`session/claude` 是 Claude 登录块，`session/connection` 是工作台连接（会话 watch、终端频道、topic 订阅），`session/list` 是会话列表状态（轮询、新建、删除、归档、fork 尝试）。`execution` 从步骤会话读取同一记录页，按 `before` 向前翻页。`RunPane` 接受守卫运行状态与台账，取数由装配传入。
 - `host` 是主机页：调试面板、主机资源曲线、健康检查、Git 与 GitHub、帮助与反馈和 OOM 提示；页面接线（连接栏、事件流）与桌面应用桥由装配经 props 注入。`host/debug` 为调试面板的懒加载入口，主机页也取 `@polyforge/ui/host` 的提交身份客户端。
 - `settings` 的主机、连接编辑器以分段快照和保存回调工作，界面页（外观、使用偏好、终端，Mac 应用的更新频道由装配注入）与 Harness 安装状态机也在其中。`settings/models` 包含模型及连接管理，`settings/capacity` 是「此主机」页的运行容量段（其主机配置编辑器由装配传入）。密钥列表只消费元数据。
-- `hub` 是 AIHub 的连接、项目、用户页面与取数（内置 AIHub 在内）；SSH 桥的版本段、butler 面板、配置编辑器段与工作空间页签由装配注入。`workspace` 通过注入的目录读取函数在桌面选择路径，工作空间页与工作空间编辑器也在其中。
+- `hub` 是 AIHub 的连接、项目、用户页面与取数（内置 AIHub 在内）；SSH 桥的版本段、butler 面板、配置编辑器段与工作空间页签由装配注入。`workspace` 通过注入的目录读取函数在桌面选择路径，工作空间页与工作空间编辑器也在其中，工作空间索引的读取与重试（workspace-read）也在其中。
 - `files`、`memory` 为懒加载入口；`files/shell` 的终端面板与端口预览由桌面壳静态挂载，xterm 仍按需分块。`workitem` 提供正文、评论和运行记录，`messaging` 提供团队消息。
 - `packages/contract/bridge-vectors.json` 是本地页面桥调用样例；无返回值的结果写作 `null`。不修改在用的桌面预加载桥或手机应用。
 
