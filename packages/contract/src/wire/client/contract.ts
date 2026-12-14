@@ -284,7 +284,7 @@ type Operations = {
    * worktrees its Pi sub-agents kept (`sessionWorktrees`) go first; WriteRefused, nothing deleted, when one cannot.
    */
   deleteSessionWithHistory: [{ key: string; id: string; removeWorktrees?: boolean }, void];
-  /** The worktrees a Pi session's sub-agents kept, still on the host, for its delete confirmation; [] on older hosts. */
+  /** The worktrees a Pi session's sub-agents kept, still on the host, for its delete confirmation. */
   sessionWorktrees: [{ key: string; id: string }, SubagentWorktreeState[]];
   fork: [{ key: string; id: string; entryId: string }, Session];
   status: [{ key: string; id: string }, Lease];

@@ -3,9 +3,6 @@
 // name. Hand-maintained since dev.30 (polyforge#286 ROUTES); it was generated from the dev.28 Go pf's crash-point
 // registry until then.
 
-/** The switch: PF_CRASH_AT=<point>: the process SIGKILLs itself on reaching the point (internal/polyforge/crashpoint); a computed suffix is written <name> */
-export const CRASH_ENV = 'PF_CRASH_AT';
-
 export type CrashpointFamily =
   | "adopt.carriers"
   | "adopt.published"

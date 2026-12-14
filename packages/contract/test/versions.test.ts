@@ -1,7 +1,7 @@
 // carries: packages/contract/src/versions.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compareHostVersions, compareVersions, localHostVersion, newerRelease, parseHostVersion, releaseVersion, satisfiesRange } from '../src/versions.ts';
+import { compareHostVersions, compareVersions, newerRelease, parseHostVersion, releaseVersion, satisfiesRange } from '../src/versions.ts';
 
 test('versions compare as numbers, a release after its pre-releases', { timeout: 10_000 }, () => {
   const order = ['0.2.9', '0.3.0-dev.2', '0.3.0-dev.10', '0.3.0-dev.26', '0.3.0-gmi.1', '0.3.0', '0.3.1-dev.1', '0.10.0', '1.99.9', '1.104.7',
@@ -75,12 +75,10 @@ test('host package versions: base first, a local build above its base, two local
 });
 
 test('a local build version names its base and a real UTC minute', { timeout: 10_000 }, () => {
-  assert.equal(localHostVersion('0.3.0-rc.5', new Date('2026-12-11T09:30:59.900Z')), '0.3.0-rc.5-local.20261211T0930');
   assert.deepEqual(parseHostVersion('0.3.0-rc.5-local.20261211T0930'), { base: '0.3.0-rc.5', local: '20261211T0930' });
   assert.deepEqual(parseHostVersion('0.3.0-rc.5'), { base: '0.3.0-rc.5', local: null });
   for (const bad of ['0.3.0-rc.5-local.20261311T0930', '0.3.0-rc.5-local.20260229T0930', '0.3.0-rc.5-local.20261211T2400',
     '0.3.0-rc.5-local.20261211T093015', '0.3.0-rc.5-local.20261211T0930-local.20261211T0931',
     'v0.3.0-rc.5', '0.3.0-beta.1-local.20261211T0930', '0.3.0-rc.5-local.x', '', 5]) assert.equal(parseHostVersion(bad), undefined, String(bad));
-  assert.throws(() => localHostVersion('0.3.0-beta.1', new Date()), TypeError);
   assert.throws(() => compareHostVersions('0.3.0-rc.5', 'nope'), TypeError);
 });
