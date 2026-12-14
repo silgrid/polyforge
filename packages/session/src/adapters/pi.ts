@@ -667,8 +667,12 @@ export function createPiAdapter(select = executable as () => string | undefined,
         try {
           return await native(launch);
         } catch (error) {
-          // Pi exits on an extension it cannot load: this installation goes without them, starting with this session.
-          if (!await extensions.startFailed(binary, error)) throw error;
+          // A start that died before ready may be a Pi that cannot run with the extensions at all (it may not
+          // even know `-e`, and need not say so in its own words): this session starts once more without them,
+          // as a failed check used to decide. startFailed still records the degraded state — but only when the
+          // failure names one of the entries, so a Pi that simply dies on the launch never turns them off for
+          // later starts of the same installation.
+          await extensions.startFailed(binary, error);
           return native();
         }
       }
