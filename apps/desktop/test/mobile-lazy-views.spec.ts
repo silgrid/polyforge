@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/lazy-view.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/WorkspaceShell.tsx, apps/desktop/src/renderer/app-shell.css
+// carries: apps/desktop/src/renderer/lazy-view.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/SettingsView.tsx, packages/ui/src/files/WorkspaceShell.tsx, apps/desktop/src/renderer/app-shell.css
 // On a phone, the views loaded on first use (lazy-view.tsx; lazy-views.spec.ts has every entry on a desktop): 设置 at
 // its list, the files page and the terminal each fetch their chunk when first opened and render; a chunk the host no
 // longer has shows 「无法加载…」 and 「重新加载」 where the view would be, on the whole screen as the view is.
