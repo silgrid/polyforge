@@ -188,7 +188,7 @@ test('a failed write leaves the previous file whole and no temporary file behind
   }
   // The new content was written to a separate file in the state directory, never into the target.
   assert.equal(targets.length, 1);
-  assert.match(targets[0], /\/\.client-state\.json\.[0-9a-f-]{36}$/);
+  assert.match(targets[0], /\/\.client-state\.json\.\d+\.tmp$/);
   assert.equal(await readFile(dirs.file, 'utf8'), before);
   assert.deepEqual((await readdir(dirs.state)).filter(name => name.includes('client-state')), ['client-state.json']);
   assert.deepEqual((await app.send(path)).body.state, { theme: 'dark', compact: true });
