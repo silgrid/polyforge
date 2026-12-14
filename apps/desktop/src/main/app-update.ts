@@ -10,6 +10,7 @@ import type { ChannelPayload } from '../../../../packages/contract/src/index.ts'
 import { newestOnChannels } from './channel.ts';
 import type { Channel, ChannelFetch } from './channel.ts';
 import type { AppUpdateCheck } from '../shared/local-workstation-bridge.ts';
+import { shellQuote } from '../shared/workstation-install.ts';
 
 export type AppUpdateOffer = { version: string; current: string; home: string; command: string };
 export type AppUpdateChoice = 'install' | 'copy' | 'home' | 'later';
@@ -30,15 +31,13 @@ export type AppUpdateHost = {
 
 const failed = '无法检查 Polyforge 更新。请检查网络后重试。';
 
-const shellWord = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
-
 /**
  * The home page's one-line install of `channel`'s app, for an app in `appDir` (it installs into /Applications by
  * default). The site serves install-mac-<channel>.sh per channel; its install-mac.sh follows whichever channel the page
  * currently leads with, so the app always names its channel.
  */
 export function installCommand(appDir: string, channel: Pick<Channel, 'home' | 'name'>): string {
-  const where = appDir === '/Applications' ? '' : `PF_APP_DIR=${shellWord(appDir)} `;
+  const where = appDir === '/Applications' ? '' : `PF_APP_DIR=${shellQuote(appDir)} `;
   return `curl -fsSL ${channel.home}/install-mac-${channel.name}.sh | ${where}sh`;
 }
 

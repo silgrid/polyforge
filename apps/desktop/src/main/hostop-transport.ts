@@ -1,8 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { posix } from 'node:path';
-import { checkHostOpId, hostOpPath, isHostOpId, isHostOpSource, isHostVersion, type HostOpSource } from './hostop-paths.ts';
-
-export type { HostOpSource } from './hostop-paths.ts';
+import { parseProcStat } from '@polyforge/kernel';
+import {
+  isHostOpId, isHostOpKind, isHostOpSource, isHostOpTerminalEvent,
+  type HostOpEvent, type HostOpSource, type HostOpState, type HostOpTerminalEvent,
+} from '@polyforge/host';
+import { checkHostOpId, hostOpPath, isHostVersion } from './hostop-paths.ts';
 
 // Only main-process administrators with an already trusted SSH login can reach this transport.
 export type ExecResult = { code: number; stdout: string; stderr: string };
@@ -11,7 +14,6 @@ export interface HostOpTransport {
 }
 
 export const rootInstall = '/opt/polyforge';
-type StateKind = 'install' | 'upgrade' | 'rollback' | 'uninstall' | 'aihub-restore' | 'aihub-delete' | 'aihub-clear';
 // The AIHub operations run the current release's script: `from` names it, as for an uninstall.
 export type HostOpRequest = Readonly<{
   id: string; releaseDir: string; releaseSource: HostOpSource; client: string;
@@ -19,14 +21,12 @@ export type HostOpRequest = Readonly<{
   { kind: 'rollback'; snapshot: string; targetSource: HostOpSource }) | { from: string } & ({ kind: 'uninstall'; deleteData?: true } |
   { kind: 'aihub-restore'; snapshot: string } | { kind: 'aihub-delete' | 'aihub-clear' }))>;
 
-const stateKind = (kind: unknown): kind is StateKind => kind === 'install' || kind === 'upgrade' || kind === 'rollback' || kind === 'uninstall' ||
-  kind === 'aihub-restore' || kind === 'aihub-delete' || kind === 'aihub-clear';
 const snapshotName = /^[A-Za-z0-9][A-Za-z0-9.+-]{0,199}$/;
 
 export function buildHostOpArgv(op: HostOpRequest): string[] {
   checkHostOpId(op.id);
   const dir = hostOpPath(op.releaseDir, 'release directory');
-  if (!stateKind(op.kind)) throw new Error('invalid host-op kind');
+  if (!isHostOpKind(op.kind)) throw new Error('invalid host-op kind');
   if (posix.basename(posix.dirname(dir)) !== 'releases' || !isHostVersion(posix.basename(dir))) throw new Error('invalid release directory');
   if ('from' in op ? !isHostVersion(op.from) || posix.basename(dir) !== op.from :
     !isHostVersion(op.to) || (op.kind !== 'rollback' && posix.basename(dir) !== op.to)) throw new Error('invalid target version');
@@ -102,21 +102,16 @@ export async function verifyRelease(transport: HostOpTransport, dir: string, ver
   }
 }
 
-export interface HostOpState {
-  v: 1; id: string; kind: StateKind; cmd: string[]; pid: number; pidStart: string; bootId: string; attempt: number;
-  phase: 'running' | 'rolling-back' | 'stuck'; step: string; client: string;
-  source?: HostOpSource; from?: string; to?: string;
-  request?: 'force' | 'cancel'; requestsClosed?: true;
-}
+export type HostOpFiles = { stateJson: string | null; eventJsonl: string };
+export type HostOpRecovery = { id: string; attempt: number; step: string; attempts: number };
+export type HostOpResume = { status: 'resume'; argv: string[]; recovery: HostOpRecovery; state: HostOpState; events: HostOpEvent[] };
+export type HostOpInspection =
+  | { status: 'terminal'; event: HostOpTerminalEvent; events: HostOpEvent[] }
+  | { status: 'waiting'; events: HostOpEvent[] }
+  | { status: 'busy' | 'stuck' | 'running' | 'pid-unknown' | 'needs-sudo' | 'retry-limit'; state: HostOpState; events: HostOpEvent[] }
+  | HostOpResume;
 
-type Terminal = 'committed' | 'rolled-back' | 'failed';
-export type HostOpEvent = { t: string; attempt: number; step: string; detail?: string; code?: string } &
-  ({ ev: 'start' | 'skip' | 'done' | 'wait' | 'fail' } | { ev: Terminal });
-type TerminalEvent = Extract<HostOpEvent, { ev: Terminal }>;
-const terminal = (e: HostOpEvent): e is TerminalEvent => e.ev === 'committed' || e.ev === 'rolled-back' || e.ev === 'failed';
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
-const ticks = /^\d{1,24}$/;
-const integer = (value: unknown, min: number): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= min;
 const matching = (value: unknown, pattern: RegExp): value is string => typeof value === 'string' && pattern.test(value) && !value.endsWith('\n');
 
 function record(text: string, label: string): Record<string, unknown> {
@@ -127,42 +122,20 @@ function record(text: string, label: string): Record<string, unknown> {
   throw new Error(`invalid host-op ${label}`);
 }
 
+/** The state record the runtime wrote; the same schema it saves, so only v and the id are checked. */
 export function parseHostOpState(text: string): HostOpState {
-  const { v, id, kind, cmd, pid, pidStart, bootId, attempt, phase, step, client, source, from, to, request, requestsClosed } = record(text, 'state');
-  if (v !== 1 || !isHostOpId(id) || !stateKind(kind) || !Array.isArray(cmd) || cmd.length === 0 ||
-      cmd.some(arg => typeof arg !== 'string' || arg.includes('\0')) || !integer(pid, 1) || pid > 0x7fffffff ||
-      !matching(pidStart, ticks) || !matching(bootId, uuid) || !integer(attempt, 1) ||
-      (phase !== 'running' && phase !== 'rolling-back' && phase !== 'stuck') || typeof step !== 'string' || typeof client !== 'string' ||
-      (source !== undefined && !isHostOpSource(source)) || (from !== undefined && typeof from !== 'string') ||
-      (to !== undefined && typeof to !== 'string') || (request !== undefined && request !== 'force' && request !== 'cancel') ||
-      (requestsClosed !== undefined && requestsClosed !== true)) {
-    throw new Error('invalid host-op state');
-  }
-  return { v, id, kind, cmd, pid, pidStart, bootId, attempt, phase, step, client, source, from, to,
-    ...(request && { request }), ...(requestsClosed && { requestsClosed }) };
+  let state: HostOpState;
+  try { state = JSON.parse(text) as HostOpState; } catch { throw new Error('invalid host-op state'); }
+  if (state?.v !== 1 || !isHostOpId(state.id)) throw new Error('invalid host-op state');
+  return state;
 }
 
+/** The event lines, one JSON record each; the last line may be a write still in flight. */
 export function parseHostOpEvents(text: string): HostOpEvent[] {
   return text.split('\n').slice(0, -1).map(line => {
-    const { t, attempt, step, ev, detail, code } = record(line, 'event');
-    if (typeof t !== 'string' || !integer(attempt, 0) || typeof step !== 'string' ||
-        (ev !== 'start' && ev !== 'skip' && ev !== 'done' && ev !== 'wait' && ev !== 'fail' &&
-          ev !== 'committed' && ev !== 'rolled-back' && ev !== 'failed') ||
-        (detail !== undefined && typeof detail !== 'string') || (code !== undefined && typeof code !== 'string')) {
-      throw new Error('invalid host-op event');
-    }
-    return { t, attempt, step, ev, ...(detail !== undefined && { detail }), ...(code !== undefined && { code }) };
+    try { return JSON.parse(line) as HostOpEvent; } catch { throw new Error('invalid host-op event'); }
   });
 }
-
-export type HostOpFiles = { stateJson: string | null; eventJsonl: string };
-export type HostOpRecovery = { id: string; attempt: number; step: string; attempts: number };
-export type HostOpResume = { status: 'resume'; argv: string[]; recovery: HostOpRecovery; state: HostOpState; events: HostOpEvent[] };
-export type HostOpInspection =
-  | { status: 'terminal'; event: TerminalEvent; events: HostOpEvent[] }
-  | { status: 'waiting'; events: HostOpEvent[] }
-  | { status: 'busy' | 'stuck' | 'running' | 'pid-unknown' | 'needs-sudo' | 'retry-limit'; state: HostOpState; events: HostOpEvent[] }
-  | HostOpResume;
 
 const readOptional = `[ -e "$1" ] || exit 44
 exec cat -- "$1"`;
@@ -191,19 +164,16 @@ async function probe(transport: HostOpTransport, state: HostOpState): Promise<'a
   const lines = /^([^\n]+)\n([\s\S]+)\n$/.exec(r.stdout);
   if (!lines || !matching(lines[1], uuid)) return 'unknown';
   if (lines[1] !== state.bootId || lines[2] === 'absent') return 'dead';
-  const stat = lines[2];
-  if (!stat.startsWith(`${state.pid} (`) || stat.lastIndexOf(') ') < 0) return 'unknown';
-  // comm is parenthesized but can itself contain spaces, newlines and parentheses.
-  const fields = stat.slice(stat.lastIndexOf(') ') + 2).split(' ');
-  if (!matching(fields[0], /^[A-Za-z]$/) || !matching(fields[19], ticks)) return 'unknown';
-  return fields[19] === state.pidStart && !/^[ZXx]$/.test(fields[0]) ? 'alive' : 'dead';
+  const fields = parseProcStat(lines[2]);
+  if (!fields) return 'unknown';
+  return fields.start === state.pidStart && !/^[ZX]$/.test(fields.state) ? 'alive' : 'dead';
 }
 
 function inspectSnapshot(op: HostOpRequest, files: HostOpFiles):
   HostOpInspection | { status: 'active'; state: HostOpState; events: HostOpEvent[] } {
   const events = parseHostOpEvents(files.eventJsonl);
   const last = events.at(-1);
-  const outcome = last && terminal(last) ? last : undefined;
+  const outcome = last && isHostOpTerminalEvent(last) ? last : undefined;
   const completed = outcome && outcome.ev !== 'failed';
   let state: HostOpState | null;
   try {

@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { DebugSessionRow, DebugSnapshot } from '../../../packages/contract/src/index.ts';
+import type { DebugSessionRow, DebugSnapshot } from '@polyforge/contract';
 import {
   copyJson, debugIssues, debugVerdict, emptyServerReading, hostNow, parseDebugSnapshot, pollAnswered, pollCancelled, pollFailed,
   pollStarted, streamState,
-} from '../src/renderer/debug/debug-state.ts';
-import type { DebugInput, DebugIssue, ServerReading } from '../src/renderer/debug/debug-state.ts';
+} from '../src/host/debug/debug-state.ts';
+import type { DebugInput, DebugIssue, DebugWiring, ServerReading } from '../src/host/debug/debug-state.ts';
 import type { PageDebug } from '@polyforge/ui/kit/browser';
 
-// The 调试 panel's judgments (renderer/debug/debug-state.ts; client README「调试面板」): each issue by its trigger, and
+// The 调试 panel's judgments (packages/ui/src/host/debug/debug-state.ts; client README「调试面板」): each issue by its trigger, and
 // quiet just short of it; errors before warnings; the verdict's order; the host's times on the host's clock; the
 // cross-checks only about what the page had before the request left; the copy carries ids, never titles.
 
@@ -62,8 +62,11 @@ function server(change: Partial<ServerReading> = {}, value = snapshot()): Server
 
 const quiet = (change: Partial<DebugInput> = {}): DebugInput => ({
   page: page(), env: { shell: 'browser', protocol: 'http/1.1', scheme: 'http', loopback: true },
-  connection: { down: false, since: 0, sources: [], pending: 0 }, server: server(), ...change,
+  connection: { down: false, since: 0, sources: [], pending: 0 }, server: server(), wiring, ...change,
 });
+/** The page's wiring as the desktop passes it (connection-bar-state.ts, shared/page-stream.ts). */
+const wiring: DebugWiring = { http1Connections: 6, linkDownAfterMs: 2_000, hostHeartbeatMs: 2_000, idleTimeoutMs: 6_000,
+  protocolOf: () => 'http/1.1' };
 const names = (id: string) => ({ s1: '修复登录', s2: '写文档' } as Record<string, string>)[id] ?? id.slice(0, 8);
 const ids = (input: DebugInput) => debugIssues(input, names).map(issue => issue.id);
 const issue = (input: DebugInput, id: string): DebugIssue | undefined => debugIssues(input, names).find(item => item.id === id);

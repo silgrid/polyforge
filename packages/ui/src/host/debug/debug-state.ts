@@ -2,13 +2,11 @@
 // the poll's state, the issues and the verdict, the connection table and the copy. No DOM, no clock of its own: the
 // panel (DebugPanel.tsx) passes what it read and when. The page's own times are on the browser's clock; the host's are
 // read on the host's clock (its `now` plus the time since the answer came), never compared with the browser's.
-import { debugSnapshotVersion, hostHolds } from '../../../../../packages/contract/src/index.ts';
-import type { DebugHolds, DebugSessionRow, DebugSnapshot, DebugStream } from '../../../../../packages/contract/src/index.ts';
+import { debugSnapshotVersion, hostHolds } from '@polyforge/contract';
+import type { DebugHolds, DebugSessionRow, DebugSnapshot, DebugStream } from '@polyforge/contract';
 import type { ConnectionSource } from '@polyforge/ui/kit/browser';
-import { http1Connections, showAfterMs } from '../connection-bar-state.ts';
 import type { PageDebug } from '@polyforge/ui/kit/browser';
-import { hostHeartbeatMs, idleTimeoutMs } from '../../shared/page-stream.ts';
-import { epochMs, isCount, isRecord } from '../../../../../packages/contract/src/index.ts';
+import { epochMs, isCount, isRecord } from '@polyforge/contract';
 import { formatBytes, formatDuration } from '@polyforge/ui/kit/browser';
 
 export const debugTickMs = 1_000;
@@ -18,10 +16,8 @@ export const debugPollTimeoutMs = 5_000;
 export const streamChannels = 4;
 const occupiedMs = 1_000;
 const stuckMs = 25_000;
-/** A drop is an issue once the connection bar shows it. */
-const linkDownMs = showAfterMs;
 /** Two heartbeats missed: one short of the watchdog that ends the stream. */
-const silentMs = 2 * hostHeartbeatMs;
+const silentMs = (wiring: DebugWiring) => 2 * wiring.hostHeartbeatMs;
 const backlogBytes = 1024 * 1024;
 const nearCap = 56;
 const slowStartMs = 30_000;
@@ -160,10 +156,25 @@ export type PageEnv = { shell: PageShell; protocol: string | null; scheme: 'http
 
 export const loopbackHost = (hostname: string) => ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(hostname);
 
+/**
+ * The page's wiring this panel reads against: HTTP/1.1's connections per origin, when the connection bar shows a drop,
+ * the event stream's heartbeat and idle timeout, and how the page's protocol is read — the desktop shell's own settings
+ * (connection-bar-state.ts, shared/page-stream.ts), injected by the composition that mounts the panel.
+ */
+export type DebugWiring = {
+  http1Connections: number;
+  /** The connection bar shows a drop after this long down. */
+  linkDownAfterMs: number;
+  hostHeartbeatMs: number;
+  idleTimeoutMs: number;
+  /** The protocol the page loaded over (connection-bar-state.ts). */
+  protocolOf: (navigation: string | undefined, locationProtocol: string) => string | null;
+};
+
 /** The connection bar's state, its start on the browser's epoch clock; its first cause's words are never read. */
 export type ConnectionView = { down: boolean; since: number; sources: ConnectionSource[]; pending: number };
 
-export type DebugInput = { page: PageDebug; env: PageEnv; connection: ConnectionView; server: ServerReading };
+export type DebugInput = { page: PageDebug; env: PageEnv; connection: ConnectionView; server: ServerReading; wiring: DebugWiring };
 
 export type StreamState = 'none' | 'connecting' | 'connected' | 'retrying';
 
@@ -230,7 +241,8 @@ function joined(items: string[]): string {
  * the screen, its id in the copy.
  */
 export function debugIssues(input: DebugInput, name: (id: string) => string): DebugIssue[] {
-  const { page, connection, server } = input;
+  const { page, connection, server, wiring } = input;
+  const http1Connections = wiring.http1Connections;
   const now = page.at;
   const issues: DebugIssue[] = [];
   const add = (id: IssueId, tone: DebugIssue['tone'], text: string) => { issues.push({ id, tone, text }); };
@@ -259,7 +271,7 @@ export function debugIssues(input: DebugInput, name: (id: string) => string): De
       `（最久 ${formatDuration(now - stuck[0].startedAt)}，${stuck[0].method} ${routeLabel(stuck[0].route)}）`);
   }
 
-  if (connection.down && now - connection.since >= linkDownMs) {
+  if (connection.down && now - connection.since >= wiring.linkDownAfterMs) {
     add('link-down', 'warning', `连接已断开 ${formatDuration(now - connection.since)}（${connection.sources.map(source => sourceLabels[source]).join('、')}）`);
   }
 
@@ -272,9 +284,9 @@ export function debugIssues(input: DebugInput, name: (id: string) => string): De
   }
 
   const live = connectedStream(page);
-  if (live && live.lastFrameAt !== null && now - live.lastFrameAt >= silentMs) {
+  if (live && live.lastFrameAt !== null && now - live.lastFrameAt >= silentMs(wiring)) {
     add('stream-silent', 'warning', `事件流 ${formatDuration(now - live.lastFrameAt)}没有收到数据` +
-      `（主机每 ${hostHeartbeatMs / 1000} 秒发一次心跳，${idleTimeoutMs / 1000} 秒无数据页面就会重连）`);
+      `（主机每 ${wiring.hostHeartbeatMs / 1000} 秒发一次心跳，${wiring.idleTimeoutMs / 1000} 秒无数据页面就会重连）`);
   }
 
   const snapshot = server.snapshot;
