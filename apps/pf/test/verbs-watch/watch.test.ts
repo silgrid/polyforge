@@ -9,7 +9,8 @@ import assert from 'node:assert/strict';
 import type { AihubClient } from '@polyforge/hub';
 import type { protocol } from '../../../../packages/contract/index.ts';
 import type { EngineRequest, OpContext } from '../../src/kernel/index.ts';
-import { renderTranscript, watchArtifact, watchOnce, watchTranscript } from '../../src/verbs/watch/index.ts';
+import { watchArtifact, watchOnce, watchTranscript } from '@polyforge/execution';
+import { renderTranscript } from '../../src/shared/transcript.ts';
 import { fakeStation, golden, runPf } from '../verbs-step/station.ts';
 
 const T = { timeout: 15_000 };

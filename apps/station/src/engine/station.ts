@@ -8,7 +8,7 @@ import {
 } from '@polyforge/settings';
 import { AcceptedWorkMarker, MigrationDirName, hubDir, checkLayout, initLayout } from '@polyforge/workspace';
 import { HUBS_ROUTES, HubRegistry, hubStarted, machineIDConflict, reinstallHub, WorkItemsCreatePath } from '@polyforge/hub/host';
-import { checkButlerReady } from '../../../pf/src/verbs/file/butler.ts';
+import { checkButlerReady } from '@polyforge/execution';
 import { PfError } from '@polyforge/kernel';
 import { CreateWorkItemRequest } from '@polyforge/hub';
 import { ANALYSIS_ROUTES, registerAnalysis, ENVS_ROUTES, deployForStep, recoverDeploys, registerEnvs, type EnvsContext } from '@polyforge/execution';

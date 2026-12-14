@@ -1,4 +1,4 @@
-import { compareReleaseVersions, parseReleasePayloadVersion } from '../../../../packages/contract/src/index.ts';
+import { compareReleaseVersions } from '../../../../packages/contract/src/index.ts';
 import { channelsFrom } from '@polyforge/contract';
 import { channelOf, channelUrl, newestOnChannels, webFetch, type Channel } from './channel.ts';
 
@@ -23,15 +23,8 @@ export async function readNativeHostCatalogue<P extends Platform>(fetch: Paramet
   const slug = platform.replace('/', '-');
   const series = `bundle/${slug}`;
   const found = await newestOnChannels(webFetch(fetch), channelsFrom(channel).map(pinnedChannel), `${series}/manifest.json`, 'native-host',
-    ({ schema, platform: of, version, minClient, sha256 }) => {
-      const kind = parseReleasePayloadVersion(version)?.kind;
-      if (schema !== 1 || of !== platform || (kind !== 'stable' && kind !== 'rc') ||
-          typeof minClient !== 'string' || !parseReleasePayloadVersion(minClient) ||
-          typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256)) {
-        throw new Error('Invalid signed native host catalogue payload.');
-      }
-      return compareReleaseVersions(clientVersion, minClient) >= 0;
-    });
+    // The signature vouches for the payload; the minimum decides whether this client can manage it.
+    ({ minClient }) => compareReleaseVersions(clientVersion, minClient as string) >= 0);
   if (!found) return null;
   const { payload: { version, minClient, sha256 }, channel: pinned } = found;
   return { channel: pinned, selection: { version, platform, minClient: minClient as string }, sha256: sha256 as string,

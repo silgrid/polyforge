@@ -2,10 +2,10 @@
 // through a temporary file and a rename, then the directory is synced; read without following a link and refused
 // unless it is a single-link regular file of this owner and mode. The remote host keys, the host list, the last host,
 // the SSH key and known_hosts, the update channel and a native host operation's intent all go through here.
-import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
 import type * as fsPromises from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { writeAsync } from '@polyforge/kernel';
 
 /** The file-system calls these helpers make; a test replaces one to make it fail. */
 export type PrivateFs = Pick<typeof fsPromises, 'open' | 'writeFile' | 'rename' | 'rm' | 'mkdir' | 'lstat'>;
@@ -47,14 +47,9 @@ export async function privateDirectory(fs: PrivateFs, path: string, create: bool
   return true;
 }
 
-/** Writes `bytes` to `path` (0600) through a temporary file and a rename, then syncs `directory`. */
-export async function writePrivateAtomic(fs: PrivateFs, path: string, bytes: Uint8Array, directory = dirname(path)): Promise<void> {
-  const pending = `${path}.${randomBytes(8).toString('hex')}`;
-  try {
-    await fs.writeFile(pending, bytes, { mode: 0o600, flag: 'wx', flush: true });
-    await fs.rename(pending, path);
-  } finally { await fs.rm(pending, { force: true }); }
-  await syncDirectory(fs, directory);
+/** Writes `bytes` to `path` (0600) through a temporary file and a rename, then syncs the file's directory. */
+export async function writePrivateAtomic(fs: PrivateFs, path: string, bytes: Uint8Array): Promise<void> {
+  await writeAsync(path, bytes, 0o600, undefined, undefined, { ...fs, stat: fs.lstat, unlink: name => fs.rm(name, { force: true }) });
 }
 
 /**

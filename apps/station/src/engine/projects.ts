@@ -12,7 +12,7 @@ import { createHarnesses, piCatalog } from '@polyforge/session';
 import type { ProjectSettings } from '@polyforge/settings';
 import { readPi } from '@polyforge/settings/service';
 import type { workflow } from '@polyforge/workflow';
-import { readyLanes } from '../../../pf/src/verbs/file/butler.ts';
+import { readyLanes } from '@polyforge/execution';
 import { owner, type StationServices } from '../services.ts';
 
 export function projectDrivers(c: HubEngine, station: StationServices, guard: Guard, tokens: TokenRegistry,

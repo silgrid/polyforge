@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react';
 import type { Session } from '../../../../../packages/contract/src/index.ts';
 import { BrandVersion, newsDescription } from '../BrandVersion.tsx';
 import { SettingsVersionPopover } from '../settings/SettingsVersionPopover.tsx';
-import { PortsButton, PortsPopover } from '../PreviewDialog.tsx';
+import { PortsButton, PortsPopover } from '@polyforge/ui/files/shell';
 import { RailMenu } from '@polyforge/ui/kit/components';
 import { SessionRow } from '@polyforge/ui/session/pane';
 import { RailFlyout } from '@polyforge/ui/kit/components';

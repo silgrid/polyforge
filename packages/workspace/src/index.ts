@@ -4,3 +4,4 @@ export * from './workspace-index.ts';
 export { createWorkspaces, type WorkspaceSource } from './workspaces.ts';
 export * from './service/workspace-settings.ts';
 export * from './service/ticket-settings.ts';
+export { checkPlacementProject, projectRequired, unboundProjectRequired, type PlacementContext } from './placement.ts';

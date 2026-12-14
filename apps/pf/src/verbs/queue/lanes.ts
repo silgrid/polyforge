@@ -1,10 +1,11 @@
 // lanes.ts — the WFC-123 rows pf queue appends (polyforge#286 dev.29 C2; Go:
 // internal/polyforge/cli/verbs_aihub.go queueMissingLanes). The lane facts
-// themselves (readDaemonFacts, laneResolver, missingLanes …) are shared:
-// src/shared/lanes.ts.
+// themselves (readHostFacts, missingLanes, projectLaneSets …) are shared:
+// src/shared/lanes.ts and @polyforge/workflow.
 
 import type { Plan } from '@polyforge/settings';
-import { missingLanes, projectLaneSets, type FactsReader, type LaneMissing } from '../../shared/lanes.ts';
+import { missingLanes, projectLaneSets, type LaneMissing } from '@polyforge/workflow';
+import type { FactsReader } from '../../shared/lanes.ts';
 import type { WIView } from './render.ts';
 
 /**

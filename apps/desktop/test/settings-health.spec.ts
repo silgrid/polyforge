@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/settings/SettingsHealth.tsx, apps/desktop/src/renderer/settings/health-view.ts, apps/desktop/src/renderer/settings/health-client.ts, apps/desktop/src/renderer/settings/nav.tsx, apps/desktop/src/renderer/settings/settings-health.css
+// carries: packages/ui/src/host/settings/SettingsHealth.tsx, packages/ui/src/host/settings/health-view.ts, packages/ui/src/host/settings/health-client.ts, apps/desktop/src/renderer/settings/nav.tsx (its injections), packages/ui/src/host/settings/settings-health.css
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { expectSettingsPage, goToSettings } from './settings-nav.ts';

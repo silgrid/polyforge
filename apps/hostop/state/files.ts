@@ -1,6 +1,7 @@
 import {
   closeSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync,
 } from 'node:fs';
+import { write } from '@polyforge/kernel';
 import { dirname } from 'node:path';
 
 export function readIfPresent(path: string): Buffer | undefined {
@@ -37,15 +38,7 @@ export function durableRename(from: string, to: string): void {
 }
 
 export function replaceJson(path: string, value: unknown): void {
-  const tmp = `${path}.tmp`;
-  const fd = openSync(tmp, 'w', 0o600);
-  try {
-    writeFileSync(fd, `${JSON.stringify(value)}\n`, 'utf8');
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-  durableRename(tmp, path);
+  write(path, Buffer.from(`${JSON.stringify(value)}\n`, 'utf8'), 0o600);
 }
 
 export function completeLines(data: Buffer): Buffer {

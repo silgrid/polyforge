@@ -9,12 +9,14 @@ import { PrepDecision, ReleaseDecision, RunPane } from '@polyforge/ui/execution'
 import { availableLanes } from './lanes.ts';
 import { candidateLabel, stepLabel, WorkStatus } from '@polyforge/ui';
 import { useDispatchModels, stepSettingsView, WorkExecution } from './pages/work-execution.tsx';
-import { HostMemoryNotice } from './HostMemoryNotice.tsx';
+import { HostMemoryNotice, FeedbackProvider } from '@polyforge/ui/host';
+import { hostHeartbeatMs, idleTimeoutMs, onHostNotice } from '../shared/page-stream.ts';
+import { http1Connections, protocolOf, showAfterMs } from './connection-bar-state.ts';
 import './lazy-styles.ts?of=@polyforge/ui/workitem/dashboard';
 import './lazy-styles.ts?of=@polyforge/ui/memory';
 import './lazy-styles.ts?of=@polyforge/ui/workitem';
 import './lazy-styles.ts?of=./pages/WorkflowPage.tsx';
-import './lazy-styles.ts?of=./debug/DebugPanel.tsx';
+import './lazy-styles.ts?of=@polyforge/ui/host/debug';
 import { emptyComposer, SessionPanel, SessionView, toggleReference } from '@polyforge/ui/session/pane';
 import { SidebarResize } from '@polyforge/ui/kit/components';
 import { rightSidebarMin } from '@polyforge/ui/kit/browser';
@@ -24,17 +26,16 @@ import { SessionPanes } from '@polyforge/ui/session/pane';
 import { terminalPreferences } from '@polyforge/ui/kit/state';
 import { withFileTabs, withFileTree } from '@polyforge/ui/kit/state';
 import { WorkspaceDialog } from './pages/WorkspaceDialog.tsx';
-import { PreviewDialog } from './PreviewDialog.tsx';
+import { PreviewDialog } from '@polyforge/ui/files/shell';
 import { OpenWebTabContext, PreviewOriginContext } from '@polyforge/ui/kit/browser';
 import { WorkRefs } from '@polyforge/ui/kit/components';
 import { TeamMessages } from '@polyforge/ui/messaging';
-import { WorkspaceShell } from './WorkspaceShell.tsx';
+import { WorkspaceShell } from '@polyforge/ui/files/shell';
 import { lazyView, loadCopy, LoadDialog, LoadState } from './lazy-view.tsx';
 import { phoneShell } from '@polyforge/ui/kit/browser';
 import { Button, ConfirmActionDialog, Dialog, ErrorDetail, Field } from '@polyforge/ui/kit/components';
 import { ThemeMenu } from '@polyforge/ui/kit/components';
 import './app-shell.css';
-import { FeedbackProvider } from './feedback/FeedbackDialog.tsx';
 import { SessionNavigation } from './pages/SessionNavigation.tsx';
 import { SettingsPageView } from './pages/SettingsPageView.tsx';
 import { useDesktop, deskTools, phoneTools, panelLabels, panelIcons, workspaceTags } from './useDesktop.tsx';
@@ -65,9 +66,11 @@ const FileExplorer = lazyView(() => import('@polyforge/ui/files').then(module =>
     <div className="lazy-panel-head"><Button kind="icon" size="small" aria-label="关闭文件栏" icon={<Icon name="close" />} onClick={onClose} /></div>
     <LoadState className="lazy-load-state" what="文件" failed={failed} />
   </aside>);
+/** The Shell panel's lazy view and its copy, passed to the panel (packages/ui/src/files): its xterm is a chunk of its own. */
+const shellLazy = { view: lazyView, copy: loadCopy };
 // The 调试 panel (desktop: the side panel's fifth; a phone: 设置 › 主机 › 调试), one mounted at a time. Its stand-in takes
 // the panel's place, so loading it moves nothing.
-const DebugPanel = lazyView(() => import('./debug/DebugPanel.tsx').then(module => module.DebugPanel),
+const DebugPanel = lazyView(() => import('@polyforge/ui/host/debug').then(module => module.DebugPanel),
   ({ variant, onClose }, failed) => variant === 'side'
     ? <aside className="shell-sidepanel lazy-panel" aria-label={loadCopy.name('调试', failed)}>
       <div className="lazy-panel-head"><Button kind="icon" size="small" aria-label="关闭调试栏" icon={<Icon name="close" />} onClick={onClose} /></div>
@@ -82,6 +85,9 @@ const NativeHostUpdate = lazyView(() => import('./NativeHostUpdateCard.tsx').the
   () => null);
 const NativeRemoteDialog = lazyView(() => import('./settings/NativeRemoteDialog.tsx').then(module => module.NativeRemoteDialog),
   ({ onClose }, failed) => <LoadDialog view="远程 Linux 原生主机" failed={failed} onClose={onClose} />);
+
+/** The page's own wiring the 调试 panel reads (connection-bar-state.ts, shared/page-stream.ts), one object for the page's life. */
+const debugWiring = { http1Connections, linkDownAfterMs: showAfterMs, hostHeartbeatMs, idleTimeoutMs, protocolOf };
 
 /** The page's own host without the Mac app's list: 本机 for this Mac's own host only, else its host and port. */
 export function App({ transport }: { transport: BrowserTransport }) {
@@ -280,18 +286,19 @@ export function App({ transport }: { transport: BrowserTransport }) {
           onClose={closePanel} onUnread={reportTeamUnread}
           contactsWidth={clientState.contactsWidth} onContactsWidth={width => clientStore.update({ contactsWidth: width })}
           quoteTarget={quoteTarget?.title} insertion={composers?.teamInsertion} onQuote={quoteTeamMessage} onOpenWorkItem={openWorkItem} />
-        {/* 调试 (debug/DebugPanel.tsx) reads only while it shows: another panel or a closed one unmounts it, its reads dropped. */}
-        {panelOpen && panel === 'debug' && <DebugPanel variant="side" active titleOf={sessionTitle} versions={debugVersions} onClose={closePanel}
-          resources />}
+        {/* 调试 (@polyforge/ui/host/debug) reads only while it shows: another panel or a closed one unmounts it, its reads dropped. */}
+        {panelOpen && panel === 'debug' && <DebugPanel variant="side" active titleOf={sessionTitle} versions={debugVersions} wiring={debugWiring}
+          onClose={closePanel} resources />}
         {/* Keyed by the connection only: another panel, a collapsed panel or another session leaves its terminal running. */}
         <WorkspaceShell key={connection ? `shell:${connection.key}` : 'shell:disconnected'} hidden={!(panelOpen && panel === 'shell')}
           session={connection && session ? { id: session.id, cwd: session.cwd } : undefined}
           transport={transport} connection={connection?.key} station={station} onClose={closePanel} preferences={terminalPreferences(clientState)}
-          theme={shownTheme} request={terminalRequest} />
+          theme={shownTheme} request={terminalRequest} lazy={shellLazy} />
       </div>
     </div></OpenInFilesContext.Provider>
     {mobileNav && <button className="shell-nav-scrim" aria-label="关闭会话导航" onClick={closeMobileNav} />}
-    <SettingsPageView state={state} debugPanel={active => <DebugPanel variant="page" active={active} titleOf={sessionTitle} versions={debugVersions} />} />
+    <SettingsPageView state={state} debugPanel={active => <DebugPanel variant="page" active={active} titleOf={sessionTitle} versions={debugVersions}
+      wiring={debugWiring} />} />
     {dialog === 'connect' && <Dialog title="主机设置" onClose={closeConnect}
       onSubmit={() => void configure()} footer={<Button kind="primary" type="submit" disabled={busy}>{busy ? '连接中…' : '连接'}</Button>}>
       <Field label="主机地址"><input name="address" readOnly value={origin} /></Field>
@@ -352,6 +359,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
           <p>勾选后其中未提交的改动会一并删除，分支上有提交时保留分支。不勾选时它们留在主机上，之后只能在终端里用 git worktree remove 移除。</p>
         </>}
       </>} />}
-    <HostMemoryNotice />
+    <HostMemoryNotice onHostNotice={onHostNotice} />
   </div></FeedbackProvider>;
 }
