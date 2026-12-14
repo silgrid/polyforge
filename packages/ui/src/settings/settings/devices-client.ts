@@ -30,7 +30,7 @@ export const devicesPath = '/api/devices';
 
 const time = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
 
-/** GET /api/devices, field by field; a host before dev.26 answers 404. */
+/** GET /api/devices, field by field; a host without it answers 404. */
 export async function readDevices(signal?: AbortSignal): Promise<DeviceList> {
   const body = await hostJson(devicesPath, { signal });
   if (!Array.isArray(body.devices)) throw new HostError('主机返回了无法识别的设备列表。');

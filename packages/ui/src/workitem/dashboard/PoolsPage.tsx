@@ -1,4 +1,4 @@
-// 执行池 (design v2 §6, dev.30 column; dev.31: slots and drain from the live view): no pools yet — an admin sees every
+// 执行池 (design v2 §6; slots and drain from the live view): no pools yet — an admin sees every
 // machine the AIHub knows, flat, with its slots and whether it takes work; anyone else the machines that run a work item
 // they may read. 「N 张 ›」 shows 执行 narrowed to that machine.
 import type { DashboardMachine, DashboardMachines } from '@polyforge/contract';

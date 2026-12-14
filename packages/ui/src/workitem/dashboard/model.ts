@@ -1,18 +1,18 @@
-// The AIHub 大盘's pure parts (design v2, polyforge#286 dev.30): its sub-pages, the lens it opens on, the numbers it
+// The AIHub 大盘's pure parts (design v2): its sub-pages, the lens it opens on, the numbers it
 // cannot have yet and when they come, and how a page of rows is counted, sorted and grouped. No React, no request —
 // the page's own module, moved with it from kit/dashboard (the tab ids the client state keeps stayed there).
 import type { AttentionReason, DashboardLens, DashboardLiveJob, DashboardStatus, Row, RowLive } from '@polyforge/contract';
 import { formatDuration } from '../../kit/format.ts';
 
 /**
- * The sub-pages shown (v2 §18-Q1: only those with data): dev.30's four, and 模型与 harness from dev.31 (its 现在在跑, from
- * the live view); 用量 and 操作记录 come with v0.4.
+ * The sub-pages shown (v2 §18-Q1: only those with data): 运行态势, 执行, 执行池, 项目 and 模型与 harness (its 现在在跑, from
+ * the live view); 用量 and 操作记录 are to come.
  */
 export const dashboardTabs = [
   { id: 'overview', label: '运行态势' }, { id: 'active', label: '执行' }, { id: 'pools', label: '执行池' }, { id: 'projects', label: '项目' },
   { id: 'models', label: '模型与 harness' },
 ] as const;
-/** A phone's two (polyforge#318): 运行态势, and 执行 as 我的工单 — the page reads 只看我的 there. */
+/** A phone's two: 运行态势, and 执行 as 我的工单 — the page reads 只看我的 there. */
 export const phoneTabs: readonly { id: (typeof dashboardTabs)[number]['id']; label: string }[] =
   [{ id: 'overview', label: '运行态势' }, { id: 'active', label: '我的工单' }];
 
@@ -46,7 +46,7 @@ export const later = {
 } as const satisfies Record<string, Later>;
 export const laterText = ({ since, why }: Later) => `${since} 起提供 · ${why}`;
 /**
- * The numbers of a block the dashboard does not have yet, as one small line under it (owner 12-06, replacing design v2
+ * The numbers of a block the dashboard does not have yet, as one small line under it (design v2
  * B4's dashed cells): 「v0.4 M1 起提供：A、B」, a release after another in the order first named; `reasons`, one line each,
  * for the line's title.
  */
@@ -124,7 +124,7 @@ export const unreportedText = (row: Pick<Row, 'unreported'>) =>
 /** Why no running row has a live face: the AIHub predates the live view. */
 export const liveUnsupportedText = '此 AIHub 版本不提供实时数据：步骤、模型与限流要 AIHub 升级后才有';
 
-/** A work item's number within its project (`polyforge#286` → `#286`). */
+/** A work item's number within its project (`acme#5` → `#5`). */
 export const itemNumber = (row: Pick<Row, 'slug' | 'project'>) =>
   row.slug.startsWith(`${row.project}#`) ? row.slug.slice(row.project.length) : row.slug;
 export const itemTitle = (row: Pick<Row, 'goal' | 'slug'>) => row.goal || row.slug;
@@ -133,7 +133,7 @@ export const itemTitle = (row: Pick<Row, 'goal' | 'slug'>) => row.goal || row.sl
 export const machineLabel = (row: Pick<Row, 'local' | 'machine'>) => row.local ? '本机' : row.machine;
 
 /**
- * One page of 执行 in the order v2 §5 gives it for dev.30: running, paused and blocked work items that have run the
+ * One page of 执行 in the order v2 §5 gives it: running, paused and blocked work items that have run the
  * longest first, queued ones that have waited the longest first (by updated_at, approximate). Within the page only: the
  * pages themselves keep the AIHub's order.
  */
@@ -192,7 +192,7 @@ export function tagged(rows: readonly Row[], tag: ActiveTag | undefined, stale: 
   return rows.filter(row => (row.machine !== undefined && stale?.machines.includes(row.machine)) || stale?.items.includes(row.id));
 }
 
-/** 执行's filters of running rows by their live faces and machine (dev.31): each one a value groupValue answers. */
+/** 执行's filters of running rows by their live faces and machine: each one a value groupValue answers. */
 export type LiveFilter = Partial<Record<'step' | 'harness' | 'model' | 'machine', string>>;
 export function filtered(rows: readonly Row[], filter: LiveFilter, label?: (step: string) => string): Row[] {
   const keys = Object.entries(filter).filter((entry): entry is [keyof LiveFilter, string] => Boolean(entry[1]));

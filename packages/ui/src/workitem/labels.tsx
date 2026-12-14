@@ -35,7 +35,7 @@ export const candidateLabel = (value: string, catalogs?: SettingsHarnessCatalogs
 /** A work row's relative time: the one formatter's page style (kit/session-time), an ISO moment in, the row's words out. */
 export const relativeTime = (at: string, now = Date.now()) => formattedRelativeTime(Date.parse(at), now, 'page');
 
-/** A work item's, a step's or a task's status as its badge: one look and one set of colours on every page (dev.30 CU3). */
+/** A work item's, a step's or a task's status as its badge: one look and one set of colours on every page. */
 export function WorkStatus({ value }: { value: string }) {
   return <span className="work-status" data-status={value}>{statusLabel(value)}</span>;
 }

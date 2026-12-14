@@ -12,7 +12,7 @@ import { itemNumber, itemTitle } from './model.ts';
 /** Where a 「去设置 ›」 goes (v1 §8, v2 §10): the selected AIHub's connection or key, a project, 工作空间, 用户. */
 export type Jump = { to: 'aihub' } | { to: 'key' } | { to: 'project'; project?: string } | { to: 'workspaces' } | { to: 'users' };
 
-/** What 「去设置 ›」 needs from the page: the AIHub it names and how to open 设置 (on a phone too, since dev.30). */
+/** What 「去设置 ›」 needs from the page: the AIHub it names and how to open 设置 (on a phone too). */
 export type SettingsJumps = {
   profile?: string;
   open: (page: SettingsPage, target?: SettingsTarget) => void;
@@ -34,7 +34,7 @@ function place(jump: Jump, profile: string | undefined): { label: string; page: 
 export function SettingsJump({ jump, label }: { jump: Jump; label?: string }) {
   const { profile, open } = useContext(SettingsJumpContext);
   const phone = usePhone();
-  // A phone keeps the AIHub's connection and key; 项目, 工作空间 and 用户 are a desktop's (polyforge#318).
+  // A phone keeps the AIHub's connection and key; 项目, 工作空间 and 用户 are a desktop's.
   if (phone && jump.to !== 'aihub' && jump.to !== 'key') return null;
   const where = place(jump, profile);
   return <button type="button" className="dash-link" onClick={() => open(where.page, where.target)}>{label ?? `去设置 › ${where.label}`}</button>;

@@ -12,7 +12,7 @@ import { NoProjects } from './ProjectsPage.tsx';
 
 type Props = {
   /**
-   * A phone (polyforge#318): 只看我的's numbers and 需要关注's first ten — no line of numbers to come, no 我的执行
+   * A phone: 只看我的's numbers and 需要关注's first ten — no line of numbers to come, no 我的执行
    * (我的工单 lists them).
    */
   phone?: boolean;

@@ -12,7 +12,7 @@ import './settings-harness-env.css';
 import { useReadAgain } from '../../kit/after-outage.ts';
 
 /*
- * 设置 › Harness › Pi / Claude Code › 环境变量 (polyforge#326): the variables every process of that harness the host starts
+ * 设置 › Harness › Pi / Claude Code › 环境变量: the variables every process of that harness the host starts
  * carries, for the whole host, from the host's /api/settings/harness-env (station/src/harness-env.ts; the shapes
  * are its answers as the page reads them, kept in step by desktop/test/settings-harness-env.spec.ts and the service's
  * harness-env.test.ts).
@@ -23,7 +23,7 @@ import { useReadAgain } from '../../kit/after-outage.ts';
  * name looks like a secret, secretLikeName) shows masked, 「显示」 reads it once, and leaving the tab masks it again; the
  * add form's value field follows the typed name by the same rule. A row the gateway (授权状态) owns, or a Claude sign-in the owner wrote by hand (授权状态 leaves that file to the
  * owner), has no button; a name polyforge sets that a hand edit put there may only be deleted. A phone only says where
- * to edit them (owner 12-06).
+ * to edit them.
  */
 
 type Managed = 'gateway' | 'signin' | 'reserved';

@@ -14,7 +14,7 @@ import { formatDuration } from '../kit/format.ts';
  * place, its reply becomes the turn's answer, and the answer before it becomes part of the process (owner ruling D24;
  * pi-web isMessageGroupAnchor starts a turn there instead).
  *
- * A notice row (a run of them: one wake) or a compaction row starts a round of the turn (#328). While the turn runs,
+ * A notice row (a run of them: one wake) or a compaction row starts a round of the turn. While the turn runs,
  * only its current round is open: the rounds before it fold under one line 「已唤醒 N 次 · …」, each still showing its last
  * reply (it is often written to the owner, as pi-web shows each wake's answer). Ended, the turn folds as one, the last
  * reply of each round shown before its answer.
@@ -50,7 +50,7 @@ type TurnHead = { model?: ModelRef };
 type Heading<T> = { head?: TurnHead; switched: ReadonlySet<T> };
 
 /**
- * `final`: the turn's answer — its last reply with text, once the turn is no longer in progress. Only the answer's
+ * `final`: the turn's answer — its last reply with text, once the turn has ended. Only the answer's
  * actions row holds 复制 and the time; the replies before it hold 复制 alone, under their text as well.
  */
 type TurnLayout<T> = Heading<T> & { final?: T } & (

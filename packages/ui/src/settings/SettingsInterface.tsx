@@ -97,7 +97,7 @@ export function AppearancePage({ props }: { props: SettingsViewProps }) {
       <InlineRange label="对话字号" {...range('chatFontSize')} />
     </Section>
     <Section title="布局" scope="host">
-      {/* A phone's session is the screen's width, and it has no split panes (polyforge#318). */}
+      {/* A phone's session is the screen's width, and it has no split panes. */}
       {!phone && <>
         <InlineRadio label="会话宽度" className="pf-settings-row" value={prefs?.chatContentWidth} options={widths}
           onChange={when('chatContentWidth', (value: string) => save!({ chatContentWidth: value as SettingsPreferences['chatContentWidth'] }))} />

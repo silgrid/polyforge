@@ -212,7 +212,7 @@ const steerLimit = 8 * 1024;
 /**
  * 「插话」 for a running Pi sub-agent (`task.steerable`): the text goes to the agent's queue and reaches it after its
  * current step — including a command it is running — before its next model call; nothing is interrupted. A steer leaves
- * the box at once and is listed as 「正在发送…」 (polyforge#324), 「已排队」 once the host confirms it and 「已送达」 once it
+ * the box at once and is listed as 「正在发送…」, 「已排队」 once the host confirms it and 「已送达」 once it
  * shows up among the agent's prompts in its session; the next one goes once it is queued. A refused one stays listed
  * with the reason, 「重试」 and 「改后重发」 (back into the box); one whose outcome is unknown offers 「改后重发」 only, and
  * reads as 「已送达」 if it shows up in the session after all. Enter sends, Shift+Enter breaks the line. The box is the

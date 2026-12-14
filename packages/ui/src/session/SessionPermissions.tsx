@@ -120,7 +120,7 @@ export function SessionPermissionPicker({ permissions, harness, running, blocked
   const menuId = useId();
   const title = `${harness} · 会话权限`;
   const shown = value ? caption(value.requested) : '权限 —';
-  // A point that is no preset (dev.30's Pi 按需确认, say) is listed as 自定义, checked, above the presets.
+  // A point that is no preset (Pi 按需确认, say) is listed as 自定义, checked, above the presets.
   const custom = value && !value.presets.some(preset => preset.id === value.requested.id) ? value.requested : undefined;
   const hasMenu = Boolean(value?.presets.length);
   const disabled = blocked || running || saving || !readable || !hasMenu;
