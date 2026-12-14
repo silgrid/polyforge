@@ -1,4 +1,4 @@
-import type { projectDrivers } from './engine/projects.ts';
+import type { projectDrivers } from '@polyforge/execution';
 import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
 import { Slots, type Guard, type runTools } from '@polyforge/execution';

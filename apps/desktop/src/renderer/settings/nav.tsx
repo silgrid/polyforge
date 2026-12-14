@@ -13,7 +13,7 @@ import { SettingsRemoteAccess } from './SettingsRemote.tsx';
 import { adminCells } from '@polyforge/ui/hub';
 import { SettingsWorkstations } from './SettingsWorkstations.tsx';
 import { AihubVersionSection } from './AihubUpgrade.tsx';
-import { SettingsButler } from './SettingsButler.tsx';
+import { SettingsButler } from '@polyforge/ui/execution';
 import { HubSection, WorkspaceSection } from '../pages/ConfigSections.tsx';
 import { onPhone } from '@polyforge/ui/kit/browser';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/settings';

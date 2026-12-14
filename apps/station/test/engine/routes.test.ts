@@ -9,7 +9,7 @@ import { createEngine, type EngineHost } from '../../src/engine/host.ts';
 import { parseEngineArgs } from '../../src/engine/launch.ts';
 import { headless } from '../../src/headless.ts';
 import { recordingHub } from '../../../../test/ts/hub.mts';
-import { releaseEvents } from '../../src/engine/watch.ts';
+import { releaseEvents } from '@polyforge/execution';
 import { STATION_ROUTES } from '../../src/engine/station.ts';
 import type { Identity } from '@polyforge/contract/host';
 import { configFile, type ConfigFile } from '@polyforge/settings';

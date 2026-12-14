@@ -8,7 +8,7 @@ import type { RouteRequest } from '@polyforge/contract/host';
 import { createBus, topics } from '@polyforge/events';
 import { Guard, Slots } from '@polyforge/execution';
 import { executionRoutes } from '../../src/engine/routes.ts';
-import { snapshot } from '../../src/engine/watch.ts';
+import { snapshot } from '@polyforge/execution';
 
 const route = executionRoutes.find(r => r.method === 'POST' && r.path === socket.postJobsOverrides.path)!;
 const steps = [{ id: 'build', run: 'session' }, { id: 'sync', run: 'tool:sync', brief: 'sync.md' }];

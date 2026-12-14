@@ -1,0 +1,51 @@
+import type { api, cli } from '@polyforge/contract/host';
+import * as harness from '@polyforge/contract/host';
+export type Activity = { step: string; spawnN: number; stepStartedAt: Date | null; inDispatch: boolean; candidate: string; harness: string; context: cli.StatusJob['context'] };
+const CauseRateLimited = 'rate_limited';
+export type ExecFace = { step: string; round: number; stepStartedAt?: string; candidate?: string; retryCause: string; retryInMs: number };
+
+/** One job as GET /status reads it: its /status row and the two readings the row came from. */
+export interface LiveRow {
+  /** the job's GET /status row */
+  status: cli.StatusJob;
+  /** its run.json reading (execFaces); null = not read (not running, no live driver, no capsule) */
+  face: ExecFace | null;
+  /** its in-flight dispatch (observe); null or inDispatch false = none */
+  act: Activity | null;
+}
+
+/** A candidate's harness, model and effort; an unparsable candidate gives none. */
+function candidateParts(candidate: string): harness.Candidate | null {
+  if (candidate === '') return null;
+  try {
+    return harness.parseCandidate(candidate);
+  } catch {
+    return null;
+  }
+}
+
+/** One /status row projected onto the live summary's job (ARCH §2.2; omitempty fields left out when unknown). */
+export function liveJob(r: LiveRow): api.MachineLiveJob {
+  const s = r.status;
+  const act = r.act !== null && r.act.inDispatch ? r.act : null;
+  const j: api.MachineLiveJob = { wi: s.work_item_id, state: s.status, throttled: (s.retry_cause ?? '') === CauseRateLimited };
+  const step = r.face?.step || act?.step || '';
+  if (step !== '') j.step = step;
+  if ((r.face?.round ?? 0) > 0) j.round = r.face!.round;
+  if ((s.spawn_n ?? 0) > 0) j.spawn_n = s.spawn_n;
+  // In a backoff no dispatch is in flight: the step's candidate is what the next one runs ("" = pi's default model, as
+  // the driver dispatches it), so a throttled job still names the model a rate-limit alert is about.
+  const backoff = act === null && r.face !== null && r.face.retryInMs > 0;
+  const c = candidateParts(act !== null ? act.candidate : backoff ? r.face!.candidate ?? '' : '');
+  const h = c?.harness || act?.harness || (backoff ? harness.Pi : '');
+  if (h !== '') j.harness = h;
+  if (c !== null) {
+    j.model = c.model;
+    if (c.effort !== '') j.effort = c.effort;
+  }
+  const started = act?.stepStartedAt?.toISOString() ?? r.face?.stepStartedAt ?? '';
+  if (started !== '') j.step_started_at = started;
+  const pct = s.context?.percent;
+  if (pct !== undefined && pct !== null) j.context_pct = pct;
+  return j;
+}

@@ -1,0 +1,514 @@
+import { execFile } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import type { LaneHeader } from '@polyforge/contract';
+import { type api, type cli } from '@polyforge/contract/host';
+import type { Bus } from '@polyforge/events';
+import { pendingwrites } from '@polyforge/hub';
+import { drainRefusal, type HubEngine, type HostServices } from '@polyforge/hub/host';
+import { type TokenRegistry } from '@polyforge/identity';
+import { asPfError, errorText, GoRawJSON, PfError } from '@polyforge/kernel';
+import type { createMailbox } from '@polyforge/messaging';
+import { configFile, UnmappedError } from '@polyforge/settings';
+import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type Sessions, type TaskSlots } from '@polyforge/session/service';
+import { laneRegistry, workflow } from '@polyforge/workflow';
+import { SessionClaims } from '@polyforge/workitem';
+import { freezeSettings, isRepoClone, repoCloneDir, taskModels } from '@polyforge/workspace';
+import { AnalysisFace, Guard, butlerPf, candidatePicks, contentFactsOf, gitops, newTaskManager, productionSteps, pullRequests,
+  runTools, type Run, type Slots, type Snapshot, type ToolPrincipal } from '../index.ts';
+import { laneClaims } from './laneclaim.ts';
+import { completeRun, wrapsUp } from './completion.ts';
+import { queryLoop } from './watch.ts';
+import { revalidation } from './revalidate.ts';
+import { projectDrivers } from './projects.ts';
+
+const exec = promisify(execFile);
+const active = (run: Run) => run.status === 'active';
+const unmapped = (project: string) => `Project ${project} is not mapped on this machine`;
+
+/** The station's process inputs the engine connection reads (apps/station's EngineOptions satisfies this shape). */
+export interface EngineInputs {
+  /** the station's environment a step and a task inherit (D1b whitelist) */
+  env: Readonly<Record<string, string | undefined>>;
+  /** the owner's Pi variables a pi step and task carry (设置 › Harness › 环境变量); null = none */
+  piEnv?: (() => Readonly<Record<string, string>>) | null;
+  /** the clock */
+  now?: () => Date;
+}
+
+/** What the station's services give one Cell's engine connection (apps/station/src/services.ts satisfies this shape). */
+export interface StationWiring {
+  bus: Bus;
+  sessions: Sessions;
+  slots: Slots;
+  mailbox: ReturnType<typeof createMailbox>;
+  log(line: string): void;
+  sources: {
+    submitted(hub: string, project: string, wi: string): unknown;
+    progress(hub: string, wi: string, data: unknown): unknown;
+  };
+  disabled(cwd: string): boolean;
+  available(harness: 'pi' | 'claude'): Promise<boolean>;
+  threshold(): number;
+  handbook: ReturnType<typeof butlerPf>['handbook'] | undefined;
+}
+
+// runTools.pause records a park; later settings edits must not hide the operator's decision.
+export function ownerPaused(guard: Guard, run: Run) {
+  if (run.status !== 'needs_owner') return false;
+  const change = guard.ledger(run.wi).findLast(entry => entry.change.kind === 'decision')?.change;
+  return change?.kind === 'decision' && change.action === 'park' && change.why === 'owner 暂停';
+}
+// An untyped wait keeps the session: the butler can send its question before or after deciding.
+function parkNote(guard: Guard, run: Run) {
+  const entries = guard.ledger(run.wi).filter(e => e.change.kind !== 'run.settings');
+  const decision = entries.at(-1)?.change;
+  if (decision?.kind !== 'decision' || decision.action !== 'park') return;
+  if (/^(env|question|human-gate|approval|engine): /.test(decision.why)) return `parked:${decision.why}`;
+  const end = entries.at(-2)?.change;
+  if (end?.kind === 'step.ended' && (end.cause === 'exit_other' || end.cause === 'ended_without_result')) {
+    return `parked:engine: ${decision.why}`;
+  }
+}
+export type Connection = ReturnType<typeof connect>;
+export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegistry, taskSlots: TaskSlots,
+  opts: EngineInputs, envDeploy: Parameters<typeof productionSteps>[0]['envDeploy']) {
+  const { cfg, hub: client, profile: hub } = c;
+  const { bus, sessions, slots, mailbox, log } = station;
+  const root = join(cfg.dataDir, 'capsules');
+  const machine = cfg.machineID;
+  function workspace(project: string) {
+    try { return c.plan().workspaceFor(project); }
+    catch (error) {
+      if (error instanceof UnmappedError) throw new PfError('DAEMON-412', error.message);
+      throw error;
+    }
+  }
+  const file = configFile(cfg.configPath);
+  const settings = (project: string) => {
+    const cwd = workspace(project);
+    // A hand edit can invalidate a project before the next mapping reload.
+    let ws;
+    try { ws = file.read({ workspace: cwd }).value; }
+    catch (error) { throw new PfError('DAEMON-414', errorText(error)); }
+    const section = ws?.project?.[project];
+    if (ws?.disabled || !section || section.hub !== hub) throw new PfError('DAEMON-412', unmapped(project));
+    return { ...section, models: section.models ?? c.live.getDefaultModels() };
+  };
+  const lanes = (project: string, online = true) => workflow({ factory: cfg.workflowsDir, workspace: workspace(project), version: 1,
+    registry: online ? laneRegistry(client, project) : undefined });
+  const manual = new SessionClaims({ dataDir: cfg.dataDir, hub: client, machineID: () => machine, log });
+  const controller = new AbortController();
+  const paused = () => slots.snapshot().paused ? new PfError('DAEMON-409', 'Host is paused') : null;
+  const headers = new Map<string, LaneHeader[]>();
+  let machines: api.MachineStatus[] = [];
+  slots.setHubMax(hub, cfg.hubMaxConcurrentJobs);
+  const awaitingButler = new Map<string, { project: string; at: string }>();
+  const claims = laneClaims({ root, hub: client, machineID: machine, contentFactsOf,
+    lanes: project => lanes(project).lanes, settings: item => freezeSettings(settings(item.project)) });
+  const guard: Guard = new Guard({ root, hub, slots, bus,
+    capsule: { remoteBase: cfg.gitRemoteBase, sessionID: claims.sessionID, log,
+      history: id => sessions.store.history(id, Infinity).messages },
+    get stepTimeoutMs() { return Number(c.live.getStepTimeout()) / 1e6; },
+    deadlineCause: sessions.deadlineCause,
+    landing: { client, branch: wi => (guard.get(wi).lane as Snapshot).repos[0]?.target ?? 'main' },
+    pendingwrites: pendingwrites.decisionWrites(root, client),
+    stop: (_, id) => tools.close(id),
+  });
+  const held = () => guard.list().filter(active);
+  const pausedFingerprints = new Map<string, string>();
+  async function verifyHolder(wi: string, id: string, pausing = false) {
+    const holder = await client.sessionVerify(wi, id);
+    if (holder.matches && holder.current_fingerprint && (pausing || holder.clean_pause)) {
+      pausedFingerprints.set(wi, holder.current_fingerprint);
+    } else pausedFingerprints.delete(wi);
+    return holder;
+  }
+  const checks = revalidation({ root, guard, claims, log, verify: verifyHolder });
+  const analysis = new AnalysisFace({ root, hub: client, dataDir: cfg.dataDir, slots: taskSlots, drainIntervalMs: 60_000,
+    shuttingDown: () => controller.signal.aborted, execDisabledRefusal: () => c.execDisabledRefusal(),
+    drainRefusal: () => paused() ?? drainRefusal(c.core), workspaceFor: workspace,
+    laneOf: (p, name) => headers.get(p)?.find(row => row.lane === name) ?? null,
+    lanesOf: p => headers.get(p) ?? [], claimRepoNames: async (_, project) => (await projectRepos(project)).map(repo => repo.name),
+    jobHeld: wi => held().some(run => run.wi === wi), log, roundHub: client });
+  const stepAgent = { harnessRoot: cfg.harnessRoot || cfg.dataDir,
+    operatorAgentDir: cfg.operatorAgentDir, operatorAgentDirExplicit: cfg.operatorAgentDirExplicit };
+  const tasks = newTaskManager(analysis, { store: new TaskStore(cfg.dataDir),
+    runner: new ExecRunner({ piBin: cfg.piBin, claudeBin: () => c.live.getClaudeBin(), claudeConfigDir: claudeConfigDir(),
+      piAgentDir: stepAgentDir(stepAgent), daemonID: machine, socketPath: cfg.socketPath, hub, tokens,
+      envSecrets: () => [c.core.effectiveKey], baseEnv: () => opts.env, piEnv: () => opts.piEnv?.() ?? {} }),
+    resolve: async project => {
+      const list = taskModels(settings(project));
+      if (!list?.length) throw new Error(`task model candidates for project ${project} are not configured: set task.models, project models or host.default_models in config.toml`);
+      return list;
+    }, now: opts.now });
+  async function projectRepos(project: string): Promise<api.ProjectRepo[]> {
+    const doc = JSON.parse(String(await client.getProject(project)));
+    return doc.repos ?? [];
+  }
+  function missingClones(cwd: string, repositories: { name: string }[]) {
+    return repositories.map(r => r.name).filter(name => !isRepoClone(repoCloneDir(cwd, name))).sort();
+  }
+  function rejected(id: string, project: string, error: PfError, submittedAt: string) {
+    const reason = error.extra && JSON.parse(error.extra.text)?.reason;
+    const body = { code: error.code, error: error.detail, submitted_at: submittedAt, reason };
+    const event = { at: new Date().toISOString(), kind: 'submit_rejected', work_item: id, body };
+    const dir = join(cfg.dataDir, 'events');
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    appendFileSync(join(dir, `${id}.jsonl`), JSON.stringify(event) + '\n', { mode: 0o600, flush: true });
+    bus.publish(`wi/${hub}/${project}`, event.kind, { wi: id, ...body });
+  }
+  async function submit(ref: string, models?: string[]) {
+    const raw = await client.getWorkItemRaw(ref);
+    if (!raw) throw new PfError('CORE-404', `Work item ${ref} not found`);
+    const item: api.WorkItem & { waiting_for?: api.WaitingBlocker[]; repo_inventory?: { name: string }[] } = JSON.parse(raw.toString());
+    const { id, project } = item;
+    const checked = workspace(project);
+    admission(project);
+    const at = new Date().toISOString();
+    function reject(reason: string, detail: string): never {
+      const error = new PfError('CORE-409', detail, new GoRawJSON(JSON.stringify({ reason })));
+      rejected(id, project, error, at);
+      throw error;
+    }
+    if (item.waiting_for?.length) reject('DEPENDENCY_BLOCKED', 'work item has unfinished blockers');
+    const row = (await client.readyItems(project, machine, contentFactsOf)).find(entry => entry.item.id === id);
+    if (row?.claim.heldBy) reject('CLAIM_HELD', row.claim.heldBy);
+    const config = settings(project);
+    const submitted = await claims.submit(id, models);
+    const repositories = item.repo_inventory?.length ? item.repo_inventory : await projectRepos(project).catch(() => []);
+    admission(submitted.project);
+    const cwd = workspace(project);
+    const missing = missingClones(cwd, repositories);
+    await projects.ensure(project, cwd, cwd === checked ? config : settings(project));
+    awaitingButler.set(id, { project, at });
+    station.sources.submitted(hub, submitted.project, id);
+    const full = slots.snapshot().job >= slots.max('job') || held().length >= slots.hubMax(hub);
+    return { accepted: true, work_item_id: id, state: 'queued',
+      queued_reason: full ? 'waiting for a free execution slot' : 'awaiting project butler',
+      machine_id: machine, capsule_path: join(root, id), missing_repos: missing };
+  }
+  function admission(project?: string, continuing = false) {
+    const refusal = paused() ?? c.execDisabledRefusal() ?? (continuing ? null : drainRefusal(c.core));
+    if (refusal) throw refusal;
+    if (project && station.disabled(workspace(project))) throw new PfError('DAEMON-409', 'Workspace is disabled');
+  }
+  async function mayAttach(wi: string) {
+    const id = claims.sessionID(wi);
+    if (!id) return false;
+    const holder = await client.sessionVerify(wi, id);
+    return holder.matches && holder.status === 'paused' && !holder.clean_pause;
+  }
+  async function progress(run: Run, draftReason?: string) {
+    const id = claims.sessionID(run.wi);
+    if (!id) return;
+    if (draftReason) {
+      await client.sessionEnd(run.wi, { session_id: id, status: 'draft', note: draftReason });
+      claims.forget(run.wi);
+    } else if (run.status === 'active') {
+      if (guard.ledger(run.wi).at(-1)?.change.kind === 'run.resumed') {
+        const holder = await verifyHolder(run.wi, id);
+        if (holder.status === 'paused') await client.sessionAttach(run.wi, { work_item_id: run.wi, session_id: id, machine_id: machine });
+      }
+      if (wrapsUp(run.step, (run.lane as Snapshot).header.steps)) {
+        await client.sessionEnd(run.wi, { session_id: id, status: 'wrapping' });
+      }
+      if (run.step) await client.writeAttrs(run.wi, { key: 'current_step', value: { step: run.step, machine, since: new Date().toISOString() } })
+        .catch(error => log(`Current step of ${run.wi}: ${errorText(error)}`));
+    } else if (run.status === 'needs_owner') {
+      const clean = ownerPaused(guard, run);
+      const note = !clean && parkNote(guard, run);
+      if (!clean && !c.plan().projects().includes(run.lane.project)) {
+        await client.sessionEnd(run.wi, { session_id: id, status: 'parked', note: unmapped(run.lane.project) });
+      } else if (note && !(await mailbox.questions({ hub, project: run.lane.project }, run.wi)).length) {
+        await client.sessionEnd(run.wi, { session_id: id, status: 'parked', note });
+        claims.forget(run.wi);
+      } else if (!clean || (await verifyHolder(run.wi, id, true)).status !== 'paused') {
+        await client.sessionEnd(run.wi, { session_id: id, status: 'paused', clean_pause: clean });
+      }
+    } else {
+      const status = run.status === 'done' ? 'done' : 'failed';
+      if (status === 'done') {
+        await client.sessionEnd(run.wi, { session_id: id, status: 'wrapping' });
+        await completeRun(client, machine, root, run, guard.ledger(run.wi));
+      }
+      await client.sessionEnd(run.wi, { session_id: id, status, clean_pause: false });
+      await claims.forget(run.wi);
+    }
+    station.sources.progress(hub, run.wi, { step: run.step, round: run.round, status: run.status });
+  }
+  const tools = runTools({ root, hub, guard, sessions, mailbox, snapshot: claims.snapshot, pin: claims.pin,
+    canReclaim: async wi => !claims.sessionID(wi) && (await client.getWorkItem(wi)).status === 'ready',
+    async claim(wi, signal) {
+      const submission = awaitingButler.get(wi);
+      awaitingButler.delete(wi);
+      const claim = await claims.claim(wi, signal).catch(error => {
+        const refusal = asPfError(error);
+        if (submission && refusal?.code === 'CORE-409') rejected(wi, submission.project, refusal, submission.at);
+        throw error;
+      });
+      const missing = missingClones(workspace(claim.project), claim.repos);
+      if (missing.length) log(`daemon: claim ${wi}: no local clone under .repo/ for repo(s) ${missing.join(', ')} — the claim clones fresh`);
+      return claim;
+    },
+    progress, async cancel(wi) {
+      await client.cancelWorkItem(wi);
+      // Cancel already revoked the session. The guard's fail decision is local.
+      claims.forget(wi);
+    },
+    stepServices: productionSteps({ root, guard, hub: client, message: (id, project) => mailbox.message({ hub, project }, id), envDeploy }),
+    questions: wi => mailbox.questions({ hub, project: guard.get(wi).lane.project }, wi),
+    dispatch(wi, step, round) {
+      const token = tokens.mint({ cell: hub, kind: 'step', wi, step, round, spawnN: guard.get(wi).seq, project: guard.get(wi).lane.project });
+      const window = cfg.supervision.toolWindowMs;
+      return { language: c.live.getAgentLanguage(), stepAgent, stationPath: opts.env.PATH, commandPath: c.core.commandPath,
+        env: { PF_DAEMON_ID: machine, PF_DAEMON_SOCKET: cfg.socketPath, PF_STEP_TOKEN: token,
+        ...(window > 0 && { PF_TOOL_WINDOW_MS: String(window) }) },
+        bind: id => tokens.bindSession(token, id), revoke: () => tokens.revoke(token) };
+    },
+    candidate(name) {
+      if (!name) return { harness: 'pi' };
+      const pick = candidatePicks(name);
+      if (!pick) throw new PfError('CORE-400', `Invalid candidate: ${name}`);
+      return pick;
+    },
+    attrs: async (wi, patch, previous) => {
+      for (const [key, value] of Object.entries(patch)) await client.writeAttrs(wi, { key, value, if: previous });
+    }, followups: client,
+    async project(project) {
+      const repos = (await projectRepos(project)).map(({ name }) => ({ name, dir: join(workspace(project), '.repo', name), branch: 'main', target: 'main', base: '' }));
+      return { repos, items: (await client.listWorkItems({ project }) ?? []).map(item => ({ ...item, content: item.content ?? undefined, attrs: item.attrs ?? undefined })), branch: repos[0]?.target ?? 'main' };
+    },
+    forge: pullRequests({ run: async (repo, cmd, args) => (await exec(cmd, args, { cwd: repo.dir })).stdout.trim(),
+      record: async input => { bus.publish(`wi/${hub}/${guard.get(input.wi).lane.project}`, 'landings.changed', { wi: input.wi }); } }),
+  });
+  async function reclaim(wi: string, principal: ToolPrincipal, signal: AbortSignal) {
+    if ((await client.getWorkItem(wi)).status !== 'ready') throw new PfError('DAEMON-409', 'The parked work item is not ready');
+    // Keep the sealed scene apart: start must check out the hub ledger and task refs, not reuse claim.json.
+    await guard.discard(wi, () => {
+      const dir = join(root, wi);
+      renameSync(dir, `${dir}.quarantined.${Date.now()}`);
+    });
+    await tools.call(principal, '/run/start', { wi }, signal);
+  }
+  const projects = projectDrivers(c, station, guard, tokens, root, lanes, settings);
+  async function catalogue() {
+    for (const project of c.plan().projects()) {
+      const source = lanes(project, false).lanes;
+      const valid: LaneHeader[] = [];
+      for (const { name } of await source.list()) {
+        try { valid.push((await source.read(name)).header); } catch (err) { log(errorText(err)); }
+      }
+      headers.set(project, valid);
+    }
+  }
+  let poll: NodeJS.Timeout | undefined;
+  let validation: NodeJS.Timeout | undefined;
+  let verifying: Promise<number> | undefined;
+  let queries: Promise<void> | undefined;
+  async function mail() {
+    machines = (await client.listMachines()).machines ?? [];
+    for (const project of c.plan().projects()) await mailbox.poll({ hub, project });
+  }
+  async function recover() {
+    const tickets: string[] = [];
+    if (existsSync(root)) for (const wi of readdirSync(root)) {
+      if (wi.includes('.quarantined.')) continue;
+      const capsuleDir = join(root, wi);
+      if (!existsSync(join(capsuleDir, 'ledger.jsonl'))) continue;
+      await reapOrphans({ wi, daemonID: machine, capsuleDir, clearIndexLocks: null });
+      tickets.push(wi);
+    }
+    // Recovery can publish and resume sessions. Check ownership before replaying the ledger.
+    await checks.verify(tickets, true);
+    const pending = new Set(claims.pending());
+    for (const wi of new Set([...tickets, ...pending])) {
+      const session = claims.sessionID(wi);
+      if (!session) continue;
+      const capsuleDir = join(root, wi);
+      // A crash after the rename can leave the claim journal one write behind.
+      if (!existsSync(capsuleDir) && checks.released(wi).known) {
+        pending.delete(wi);
+        claims.forget(wi);
+        continue;
+      }
+      const opened = guard.ledger(wi)[0]?.change;
+      const steps = opened?.kind === 'run.opened' ? opened.lane.header.steps : [];
+      const files = ['LANE.md', ...steps.flatMap(step => step.brief ? [step.brief] : [])];
+      const missing = files.map(file => join(capsuleDir, 'lane', file)).find(path => !existsSync(path));
+      if (!missing) continue;
+      pending.delete(wi);
+      if (!opened) await reapOrphans({ wi, daemonID: machine, capsuleDir, clearIndexLocks: null });
+      const quarantine = `${capsuleDir}.quarantined.${Date.now()}`;
+      const note = existsSync(capsuleDir) ? `lane snapshot missing: ${missing}` : `capsule missing: ${capsuleDir}`;
+      // Replay publishes the worktree. Keep a damaged copy out of both replay and the next checkout.
+      await guard.discard(wi, () => {
+        if (existsSync(capsuleDir)) renameSync(capsuleDir, quarantine);
+      });
+      // The local ledger and artifacts can be ahead of the last push at the time of the crash.
+      if (opened?.kind === 'run.opened') {
+        try {
+          const { project, lane_pin } = opened.lane as Snapshot;
+          await lanes(project).lanes.snapshot(lane_pin.name, join(quarantine, 'lane'), lane_pin);
+          const gitDir = join(cfg.dataDir, 'git', `${wi}.git`);
+          const remoteURL = `${cfg.gitRemoteBase.replace(/\/$/, '')}/${wi}.git`;
+          const opts = { workItemID: wi, username: wi, secret: session, gitDir, capsuleDir: quarantine, remoteURL };
+          await gitops.clearIndexLocks(wi, gitDir, quarantine);
+          const { err, pushed } = await gitops.commitPush(controller.signal, opts, `Checkpoint ${wi} before parking`);
+          if (err) throw err;
+          await gitops.pushTaskWIP(opts, true, pushed);
+        } catch (error) { log(`daemon: checkpoint ${wi} in ${quarantine}: ${errorText(error)}`); }
+      }
+      try {
+        await client.sessionEnd(wi, { session_id: session, status: 'parked', note });
+        claims.forget(wi);
+        bus.publish(`run/${hub}/${wi}`, 'capsule_missing', { wi, note });
+      } catch (error) {
+        const refusal = asPfError(error);
+        const stale = refusal?.code === 'CORE-403' && refusal.extra && JSON.parse(refusal.extra.text)?.reason === 'STALE_SESSION';
+        if (refusal?.code === 'CORE-404' || stale) claims.forget(wi);
+        log(`daemon: park ${wi}: ${errorText(error)}`);
+      }
+    }
+    await guard.recover();
+    for (const run of guard.list()) {
+      const { wi, lane: { project } } = run;
+      if (!c.plan().projects().includes(project)) {
+        if (active(run)) {
+          await guard.apply(wi, { kind: 'decision', action: 'park', why: unmapped(project) }, run);
+          await checks.verify([wi], true);
+        }
+      } else if (ownerPaused(guard, run) && !c.executionDisabled() && !station.disabled(workspace(project))) {
+        // Only the caller can clear the operator pause while the holder is down.
+        if (await mayAttach(wi).catch(error => { log(errorText(error)); return false; })) await tools.resume(wi);
+      }
+    }
+    for (const wi of pending) {
+      if (guard.list().some(run => run.wi === wi)) continue;
+      void tools.call({ kind: 'user' }, '/run/start', { wi }, controller.signal).then(() => {
+        const run = guard.get(wi);
+        const driver = projects.rows.get(run.lane.project)?.driver;
+        if (!driver || run.status !== 'active') return;
+        driver.watch(wi);
+        // This asynchronous claim may have missed the project's startup snapshot.
+        if (run.awaiting === 'butler') bus.publish(`run/${hub}/${wi}`, 'run.recovered', { wi, seq: run.seq });
+      }).catch(error => log(errorText(error)));
+    }
+    await manual.load();
+    await catalogue();
+    await syncStepAgentDir(stepAgent);
+    await analysis.load();
+    await tasks.recover();
+    await manual.reconcile(checks.manualGone);
+  }
+  // Page writes and hub reloads can overlap while a project session is starting.
+  let alignment = Promise.resolve();
+  function reconcile() {
+    alignment = alignment.then(align, align);
+    return alignment;
+  }
+  async function align() {
+    if (controller.signal.aborted) return;
+    await catalogue();
+    await projects.reconcile();
+    if (!poll) {
+      const run = () => void mail().catch(error => log(errorText(error)));
+      run();
+      poll = setInterval(run, 60_000);
+      validation = setInterval(() => void verify().catch(error => log(errorText(error))), 30_000);
+    }
+  }
+  async function stop() {
+    controller.abort();
+    clearInterval(poll);
+    clearInterval(validation);
+    await Promise.all([projects.stop(), verifying?.catch(error => log(errorText(error)))]);
+    await Promise.all([analysis.close(), guard.close(), queries]);
+  }
+  function activityRows() {
+    return guard.list().filter(run => active(run) || (run.awaiting === 'owner' && claims.sessionID(run.wi))).map(run => {
+      const session = run.session ? sessions.store.sessions.get(run.session) : undefined;
+      const model = session?.requested?.model;
+      const started = run.session && guard.ledger(run.wi).findLast(({ change }) =>
+        change.kind === 'step.started' && change.session === run.session)?.at;
+      return { wi: run.wi, state: active(run) ? 'running' : 'paused', step: run.step, round: run.round, harness: session?.harness, step_started_at: started,
+        model: model?.provider ? `${model.provider}/${model.id}` : model?.id, throttled: false };
+    });
+  }
+  function statusJobs(): cli.StatusJob[] {
+    // A butler waiting on a reply retains its session, not an execution job.
+    const jobs = activityRows().filter(job => job.state !== 'paused' || ownerPaused(guard, guard.get(job.wi)));
+    return [...jobs.map(job => {
+      const id = guard.get(job.wi).session;
+      const progress = id && sessions.progress(id);
+      return { work_item_id: job.wi, status: job.state, candidate: job.model,
+        session_fingerprint: job.state === 'paused' ? pausedFingerprints.get(job.wi) : undefined,
+        ...(progress && { step_age_sec: progress.ageSec, last_work_ago_sec: progress.lastWorkAgoSec }) };
+    }),
+      ...manual.list().map(row => ({ work_item_id: row.work_item_id, slug: row.slug, status: row.state === 'held' ? 'running' : row.state }))];
+  }
+  async function recheck() {
+    let released = 0;
+    await manual.reconcile(wi => { checks.manualGone(wi); released++; });
+    return released + await checks.verify(guard.list().map(run => run.wi));
+  }
+  function verify() {
+    return verifying ??= recheck().finally(() => { verifying = undefined; });
+  }
+  return { root, client, hub, guard, tools, manual, projects, claims, tasks, analysis, held, activityRows, statusJobs, verify,
+    lanes, recover, reconcile, stop, workspace, machine, settings,
+    admission, mayAttach, submit, reclaim, released: checks.released,
+    turnLimits() {
+      const { silenceWindowMs, toolWindowMs, modelErrorGraceMs } = cfg.supervision;
+      // The guard owns the lane budget, which can exceed the host timeout.
+      return { silenceWindowMs, toolWindowMs, modelErrorGraceMs, stepTimeoutMs: 0,
+        stallWindowMs: Number(c.live.getStallWindow()) / 1e6 || undefined };
+    },
+    network() {
+      const ids = machines.map(m => m.id);
+      return { machine, machines: ids, client };
+    },
+    projectOf(id: string, remote?: string) {
+      if (remote) return machines.some(m => m.id === remote) && c.plan().projects().length === 1 ? c.plan().projects()[0] : undefined;
+      const session = sessions.store.sessions.get(id);
+      if (session?.butler?.cell === hub) return session.butler.project;
+      for (const run of guard.list()) if (run.session === id || guard.ledger(run.wi).some(({ change }) => change.kind === 'step.started' && change.session === id)) return run.lane.project;
+      if (session) return c.plan().projectsOf(c.plan().matchWorkspace(session.cwd))?.[0];
+    },
+    max: () => slots.hubMax(hub), setMax(n: number) { slots.setHubMax(hub, n); },
+    pending() {
+      const ids = new Set([...slots.waitingJobs(hub), ...claims.pending()]);
+      // Only count submitted work still ready here, not tickets taken by another station.
+      if (awaitingButler.size) for (const { driver } of projects.rows.values()) {
+        for (const wi of driver.snapshot().ready) if (awaitingButler.has(wi)) ids.add(wi);
+      }
+      return ids.size;
+    },
+    startQueries() { queries ??= queryLoop(client, machine, root, guard, controller.signal, log); },
+  };
+}
+
+export function activity(station: StationWiring, tasks: TaskSlots, get: () => Connection | undefined): ReturnType<HostServices['ports']> {
+  const { slots } = station;
+  const running = () => get()?.held().length ?? 0;
+  const max = () => get()?.max() ?? slots.max('job');
+  const pending = () => get()?.pending() ?? 0;
+  const runningTasks = () => get()?.analysis.tasksHeld() ?? 0;
+  return {
+    jobs: () => get()?.held().map(run => ({ workItem: run.wi, project: run.lane.project, state: 'running' })) ?? [],
+    queue: { idle: () => !running() && !pending(), lenPending: pending, lenQueued: pending, maxConcurrent: max, setMaxConcurrent: n => get()?.setMax(n) },
+    runningSlots: running, runningTasks, tasksHeld: runningTasks, heartbeatMode: () => slots.snapshot().paused ? 'paused' : 'running',
+    hostSlots: { max: () => slots.max('job'), setMax: n => slots.setMax('job', n), setTaskMax: n => tasks.setMax(n) },
+    setVerifyLimits: n => slots.setMax('heavy', n),
+    hostPauseRefusal: () => slots.snapshot().paused ? new PfError('DAEMON-410', 'Host paused') : null,
+    async reconcileMapping() {
+      await get()?.reconcile().catch(error => station.log(errorText(error)));
+    },
+    laneExclusive: async (p, name) => !!(await get()?.lanes(p).lanes.read(name))?.header.exclusive,
+    liveJobs: async () => get()?.activityRows() ?? [],
+    liveSlots: async () => ({ max: max(), busy: running(), pending: pending(), tasks_max: tasks.max(), tasks_busy: runningTasks() }),
+    startQueries: () => get()?.startQueries(),
+    publish: (topic, kind, data) => station.bus.publish(topic, kind, data),
+  };
+}

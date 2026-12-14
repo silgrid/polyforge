@@ -3,15 +3,14 @@ import { answerJSON, bindSocket, type Hub, type RouteRequest, type protocol } fr
 import { topics } from '@polyforge/events';
 import type { HubEngine } from '@polyforge/hub/host';
 import { readPiModels } from '@polyforge/settings';
-import { candidatePicks, type ToolInputs, type ToolPrincipal } from '@polyforge/execution';
-import { GoRawJSON, PfError } from '@polyforge/kernel';
+import { candidatePicks, jobTicket, ownerPaused, ownerReply, readArtifact, remoteWatch, snapshot, toolCall,
+  transcript, type Connection } from '@polyforge/execution';
+import { PfError } from '@polyforge/kernel';
 import { butlerAddress, type Address, type Content, type LocalAddress, type MailPrincipal } from '@polyforge/messaging';
 import { override, overrideView, paramsView } from '@polyforge/workspace';
 import { pollEvents } from '../events.ts';
 import { record, type Data } from '../http.ts';
 import type { StationServices } from '../services.ts';
-import { ownerPaused, type Connection } from './connect.ts';
-import { readArtifact, remoteWatch, snapshot, transcript } from './watch.ts';
 
 type Context = { services: StationServices; connection(c: Hub): Connection };
 type Call = { c: Connection; services: StationServices; body: Data; query: URLSearchParams; req: RouteRequest };
@@ -29,60 +28,6 @@ function route(op: Operation, handle: (call: Call) => Promise<unknown> | unknown
   return bindSocket<Context>(op, 'cell', deps => async req => result(await handle({ c: deps.connection(req.hub!),
     services: deps.services, body: input(req.body), query: new URLSearchParams(req.rawQuery), req })));
 }
-function ticket(op: Operation, handle: (call: Call, wi: string) => Promise<unknown> | unknown) {
-  return route(op, async call => {
-    const { c, req } = call;
-    const ref = req.params.wi;
-    const local = c.guard.list().find(run => run.wi === ref || run.lane.slug === ref);
-    const manual = c.manual.list().find(row => row.work_item_id === ref || row.slug === ref);
-    const localOnly = op === socket.postJobsPause || op === socket.postJobsResumePaused || op === socket.postJobsWrap;
-    if (localOnly && ref.startsWith('wi_') && !local && !manual) throw new PfError('DAEMON-404', `No local run for ${ref}`);
-    const item = local || manual ? undefined : await c.client.getWorkItem(ref);
-    const project = local?.lane.project ?? manual?.project ?? item!.project;
-    if (req.identity.kind === 'butler' && project !== req.identity.claims.project) throw new PfError('AUTH-403', 'Wrong project');
-    if (op === socket.postJobsAnswer || op === socket.postJobsResumePaused) {
-      c.admission(project, local?.status === 'active');
-      if (local?.status === 'needs_owner' && local.awaiting === null) throw new PfError('DAEMON-409', 'A fresh claim is required after replanning');
-    }
-    const wi = local?.wi ?? manual?.work_item_id ?? item!.id;
-    if (!local && !c.guard.list().some(run => run.wi === wi)) {
-      if (op === socket.postJobsAnswer) {
-        throw new PfError('DAEMON-409', `No step agent to wake for ${ref}`, new GoRawJSON(JSON.stringify({ reason: 'WAKE_BY_CLAIM' })));
-      }
-      if (localOnly && !manual) throw new PfError('DAEMON-404', `No local run for ${ref}`);
-      if (op === socket.getJobsOverrides || op === socket.postJobsOverrides || op === socket.getJobsParams || op === socket.getJobsArtifact) {
-        throw new PfError('CORE-404', `No local capsule for ${ref}`);
-      }
-    }
-    return handle(call, wi);
-  });
-}
-async function tool({ req, c, body }: Call) {
-  const { identity } = req;
-  const path = req.path as keyof ToolInputs;
-  const principal: ToolPrincipal = identity.kind === 'user' ? { kind: 'user' } : { kind: identity.kind,
-    wi: identity.claims.wi, session: identity.claims.session };
-  if (path.startsWith('/run/')) {
-    let project = body.project;
-    if (typeof body.wi === 'string') {
-      const run = c.guard.list().find(run => run.wi === body.wi);
-      const item = run ? undefined : await c.client.getWorkItem(body.wi);
-      project = run?.lane.project ?? item!.project;
-      body.wi = run?.wi ?? item!.id;
-    }
-    if (path === '/run/start' || path === '/run/step') {
-      const continuing = path === '/run/step' && c.held().some(run => run.wi === body.wi);
-      c.admission(String(project), continuing);
-    }
-    if (identity.kind === 'butler' && project !== identity.claims.project) throw new PfError('AUTH-403', 'Wrong project');
-  }
-  const answer = await c.tools.call(principal, path, body as ToolInputs[keyof ToolInputs], req.signal);
-  if (path === '/run/start') {
-    const run = c.guard.get(String(body.wi));
-    c.projects.rows.get(run.lane.project)?.driver.watch(run.wi);
-  }
-  return answer;
-}
 function mail({ req, c, services, body, query }: Call) {
   const who = req.identity;
   const project = who.kind === 'user' ? String(body.project ?? query.get('project') ?? (c.projects.rows.size === 1 ? [...c.projects.rows.keys()][0] : '')) : who.claims.project;
@@ -93,19 +38,8 @@ function mail({ req, c, services, body, query }: Call) {
   const address: LocalAddress = principal.kind === 'step' ? `session:${principal.session}` : principal.kind === 'butler' ? butlerAddress(scope) : 'owner';
   return { address, box: services.mailbox.for(principal, scope), scope };
 }
-export async function reply(services: StationServices, scope: { hub: string; project: string }, id: string, text?: string) {
-  const mail = await services.mailbox.message(scope, id);
-  await services.mailbox.for({ kind: 'user' }, scope).ack('owner', id, text);
-  const wi = mail?.ref?.wi;
-  if (wi && text) {
-    const { guard, tools, activityRows } = services.hub(scope.hub);
-    const run = guard.list().find(run => run.wi === wi && run.lane.project === scope.project);
-    // A reply delivers the words but cannot reclaim a released ticket.
-    if (run?.awaiting === 'owner' && !ownerPaused(guard, run) && activityRows().some(row => row.wi === wi)) await tools.resume(wi);
-  }
-}
 export const executionRoutes = [
-  ...toolOps.map(op => route(op, tool)),
+  ...toolOps.map(op => route(op, toolCall)),
   bindSocket<Context>(socket.events, 'host', deps => async req => result(await pollEvents(deps.services.bus, new URLSearchParams(req.rawQuery), req.signal))),
   route(socket.msgSend, call => {
     const { address, box, scope } = mail(call);
@@ -124,7 +58,7 @@ export const executionRoutes = [
     const { scope, box, address } = mail(call);
     const { id, reply: text } = call.body;
     if (typeof id !== 'string' || (text !== undefined && typeof text !== 'string')) throw bad('Expected id and optional reply');
-    return address === 'owner' ? reply(call.services, scope, id, text) : box.ack(address, id, text);
+    return address === 'owner' ? ownerReply(call.services, scope, id, text) : box.ack(address, id, text);
   }),
   route(socket.postStepCall, ({ c, req, body }) => {
     if (req.identity.kind !== 'step') throw new PfError('AUTH-403', 'Expected a step');
@@ -138,7 +72,7 @@ export const executionRoutes = [
     return body.resume ? { resumed: true, work_item_id: result.work_item_id, deferred: true } : result;
   }),
   route(socket.postJobsAdopt, ({ c, req, body }) => c.claims.adopt(req.params.wi, String(body.bundle))),
-  ticket(socket.postJobsAnswer, async ({ c, services, body, req }, wi) => {
+  jobTicket(socket.postJobsAnswer, route, async ({ c, services, body, req }, wi) => {
     const run = c.guard.get(wi);
     if (typeof body.answer_text !== 'string' || Object.keys(body).some(k => !['answer_text', 'answered_by', 'wake', 'origin'].includes(k))) throw bad('Expected answer_text');
     if (typeof body.answered_by !== 'string' || !body.answered_by.trim()) throw bad('Expected answered_by');
@@ -155,17 +89,17 @@ export const executionRoutes = [
     if (run.status === 'needs_owner' && !released) await c.tools.resume(wi);
     return ack;
   }),
-  ticket(socket.postJobsCancel, async ({ c }, wi) => {
+  jobTicket(socket.postJobsCancel, route, async ({ c }, wi) => {
     if (c.guard.list().some(run => run.wi === wi)) await c.tools.cancel(wi);
     else await c.client.cancelWorkItem(wi);
     return c.client.getWorkItem(wi);
   }),
-  ticket(socket.postJobsPause, async ({ c }, wi) => {
+  jobTicket(socket.postJobsPause, route, async ({ c }, wi) => {
     const manual = c.manual.holds(wi);
     if (manual) await c.manual.pause(wi); else await c.tools.pause(wi);
     return { work_item_id: wi, outcome: manual ? 'session_paused' : 'sealed', status: 'paused' };
   }),
-  ticket(socket.postJobsResumePaused, async ({ c }, wi) => {
+  jobTicket(socket.postJobsResumePaused, route, async ({ c }, wi) => {
     if (c.manual.holds(wi)) {
       await c.manual.resume(wi);
       return { resumed: true, work_item_id: wi, outcome: 'session_attached' };
@@ -176,7 +110,7 @@ export const executionRoutes = [
     if (run.status === 'needs_owner') await c.tools.resume(wi);
     return { resumed: run.status === 'needs_owner', work_item_id: wi, outcome: run.status === 'active' ? 'already_live' : run.status === 'needs_owner' ? 'attached' : 'closed' };
   }),
-  ticket(socket.postJobsWrap, async ({ c }, wi) => {
+  jobTicket(socket.postJobsWrap, route, async ({ c }, wi) => {
     if (c.manual.holds(wi)) {
       const { slug } = await c.manual.wrap(wi);
       return { work_item_id: wi, slug, outcome: 'session_closed', status: 'done' };
@@ -191,9 +125,9 @@ export const executionRoutes = [
     const { work_item_id, slug, project, state, claimed_at } = await c.manual.claim(req.params.wi, body.approve === true);
     return { work_item_id, slug, project, state, claimed_at, machine_id: c.machine };
   }),
-  ticket(socket.postJobsSessionNote, ({ c, body }, wi) => c.manual.note(wi, body as Parameters<typeof c.manual.note>[1])),
-  ticket(socket.getJobsSessionNotes, ({ c }, wi) => c.manual.notes(wi)),
-  ticket(socket.postJobsOverrides, async ({ c, req, services, body }, wi) => {
+  jobTicket(socket.postJobsSessionNote, route, ({ c, body }, wi) => c.manual.note(wi, body as Parameters<typeof c.manual.note>[1])),
+  jobTicket(socket.getJobsSessionNotes, route, ({ c }, wi) => c.manual.notes(wi)),
+  jobTicket(socket.postJobsOverrides, route, async ({ c, req, services, body }, wi) => {
     const request = body as unknown as protocol.OverrideWriteRequest;
     const { cfg } = req.hub as HubEngine;
     const available = request.models && await readPiModels(cfg.harnessRoot || cfg.dataDir);
@@ -224,7 +158,7 @@ export const executionRoutes = [
       return { ...result, published };
     } finally { stop(); }
   }),
-  ticket(socket.getJobsOverrides, ({ c }, wi) => {
+  jobTicket(socket.getJobsOverrides, route, ({ c }, wi) => {
     const run = c.guard.get(wi);
     const pending = c.guard.pendingSettings(run);
     if (!pending) return overrideView(run);
@@ -232,7 +166,7 @@ export const executionRoutes = [
     for (const step of view.steps ?? []) if (pending.steps.includes(step.id)) step.pending = true;
     return view;
   }),
-  ticket(socket.getJobsParams, ({ c }, wi) => paramsView(c.guard.get(wi))),
+  jobTicket(socket.getJobsParams, route, ({ c }, wi) => paramsView(c.guard.get(wi))),
   route(socket.getJobsWatch, async ({ c, req, query }) => {
     const ref = req.params.wi;
     const item = ref.includes('#') ? await c.client.getWorkItem(ref) : undefined;
@@ -241,9 +175,9 @@ export const executionRoutes = [
     const local = c.released(wi, after);
     return local.known ? local : remoteWatch(c.client, req.identity, local, after, item);
   }),
-  ticket(socket.getJobsArtifact, async ({ c, query }, wi) => {
+  jobTicket(socket.getJobsArtifact, route, async ({ c, query }, wi) => {
     const a = await readArtifact(c.root, c.guard, wi, query.get('path') ?? '');
     return { ...a, content: Buffer.from(a.content ?? []).toString('base64') };
   }),
-  ticket(socket.getJobsTranscript, ({ c, services, query }, wi) => transcript(c.guard, services.sessions, wi, query)),
+  jobTicket(socket.getJobsTranscript, route, ({ c, services, query }, wi) => transcript(c.guard, services.sessions, wi, query)),
 ];

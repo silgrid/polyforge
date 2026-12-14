@@ -13,7 +13,7 @@ import { TokenRegistry } from '@polyforge/identity';
 import { PfError } from '@polyforge/kernel';
 import type { Adapter } from '@polyforge/session/service';
 import { workflow } from '@polyforge/workflow';
-import { projectDrivers } from '../../src/engine/projects.ts';
+import { projectDrivers } from '@polyforge/execution';
 import { stationServices } from '../../src/services.ts';
 
 async function setup(t: TestContext, models: string[], ready = false, butler = { auto_start: true }) {
