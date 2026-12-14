@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/debug/*, apps/desktop/src/shared/page-debug*, packages/host/src/debug-snapshot*
+// carries: packages/ui/src/host/debug/*, apps/desktop/src/renderer/App.tsx (its wiring), apps/desktop/src/shared/page-debug*, packages/host/src/debug-snapshot*
 // The host page's 调试 panel on a desktop (client README「调试面板」): the top bar's icon opens it as the right side
 // panel's fifth panel, one column, and it only reads — one GET /api/workstation/debug every 2 s while it shows and the
 // page is visible (主机资源's own read: host-resources.spec.ts), no write but the side panel's choice — says 正常 on a

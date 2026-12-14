@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePhone } from '@polyforge/ui/kit/browser';
-import { githubDeviceUrl } from '../../shared/client-app-bridge.ts';
-import { errorText } from '../../../../../packages/contract/src/index.ts';
+import { errorText } from '@polyforge/contract';
 import { copyText } from '@polyforge/ui/kit/browser';
 import { countdown, formatDuration } from '@polyforge/ui/kit/browser';
 import { ConfirmDialog, toast } from '@polyforge/ui/kit/components';
@@ -9,11 +8,10 @@ import { ErrorDetail } from '@polyforge/ui/kit/components';
 import { connectionLost, HostError } from '@polyforge/ui/kit/browser';
 import { usePoll } from '@polyforge/ui/kit/browser';
 import { useNow } from '@polyforge/ui/kit/browser';
-import { changeGitHub, readGitHub } from './github-client.ts';
+import { changeGitHub, githubDeviceUrl, readGitHub } from './github-client.ts';
 import type { GitHubAction, GitHubJob, GitHubStatus } from './github-client.ts';
 import { InlineStatus } from '@polyforge/ui/kit/components';
 import type { InlinePhase } from '@polyforge/ui/kit/components';
-import { GitIdentitySection } from './SettingsGitIdentity.tsx';
 import { Button, DownloadBar, Empty, Help, Icon, installStepText, PageHead, ReadState, Row, Section, StatusBadge } from '@polyforge/ui/kit/components';
 import type { BadgeTone } from '@polyforge/ui/kit/components';
 import './settings-github.css';
@@ -26,18 +24,6 @@ const installText = (job: GitHubJob) => installStepText('gh', job, '校验和');
 type Failure = { message: string; detail?: string; localOnly: boolean };
 /** 「退出 GitHub」 asked about: `localOnly` after GitHub could not revoke the token (sign out on this host only). */
 type Confirming = { localOnly: boolean; failure?: Failure };
-
-/**
- * 设置 › 主机 › Git 与 GitHub (owner 12-06, polyforge#314): one page of three sections — 提交身份 (identity, the host's
- * git identity), GitHub 账号 (account) and gh 命令行 (gh), the ids openSettings('github', { section }) opens at.
- */
-export function SettingsGitPage({ connected }: { connected: boolean }) {
-  return <>
-    <PageHead title="Git 与 GitHub" description="提交用的身份、GitHub 登录和 gh，此主机上的工单、终端共用。" />
-    <GitIdentitySection connected={connected} />
-    <SettingsGitHub connected={connected} />
-  </>;
-}
 
 /**
  * 设置 › 主机 › Git 与 GitHub › GitHub 账号 and gh 命令行: the shown host's github.com login (an outside account) and its
