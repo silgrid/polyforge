@@ -6,8 +6,7 @@
 // package's (@polyforge/memory); `pf step` loads this on every step's
 // hot path: it imports only what the kernel already loaded.
 
-import { parseOrdered } from '@polyforge/contract/host';
-import { rawMembers, replyString, replyCount } from './response.ts';
+import { parseOrdered, rawMembers, replyCount, replyString } from '@polyforge/contract/host';
 import { WrappedError } from '@polyforge/kernel';
 import type { CliContext } from '../kernel/context.ts';
 import { FlagSet, parseCommandArgs, type Writer } from '../kernel/flag.ts';
