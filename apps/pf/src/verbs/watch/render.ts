@@ -193,4 +193,3 @@ export function clean(s: string): string {
   for (const ch of s) if (!isControl(ch.codePointAt(0)!)) rs.push(ch);
   return rs.length > maxFieldWidth ? rs.slice(0, maxFieldWidth).join('') + '…' : rs.join('');
 }
-

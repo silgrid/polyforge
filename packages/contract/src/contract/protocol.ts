@@ -595,4 +595,3 @@ export const WatchVerifyQueue: GoType<WatchVerifyQueue> = go.struct("protocol.Wa
   go.field("reason", go.string),
   go.field("since", go.string),
 ]);
-
