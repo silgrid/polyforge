@@ -13,7 +13,7 @@ import { opsStatus, override, taskList, taskShow } from '../../../pf/src/verbs/e
 import { checkPlacementProject } from '@polyforge/workspace';
 import { memoryJSONWithContent, readMemory, recall } from '@polyforge/memory';
 import { watchOnce, watchTranscript } from '@polyforge/execution';
-import { lanesAt } from '../../../pf/src/shared/lanes.ts';
+import { lanesAt } from '@polyforge/workflow';
 import { cwdWorkspace } from '../../../pf/src/verbs/workflows/common.ts';
 import { HttpError, readJson, writeError } from '../http.ts';
 import { page, type PageBindings, type PageHandler } from './page.ts';

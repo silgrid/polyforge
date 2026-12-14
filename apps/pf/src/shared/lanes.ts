@@ -1,18 +1,26 @@
-import { statSync } from 'node:fs';
-import { join } from 'node:path';
-import { LANE_FORMAT, socket as routes, type LaneHeader as Lane } from '@polyforge/contract';
+// lanes.ts — the pf-side lane wiring: the daemon's lane facts over the
+// engine socket (GET /status), and the routed Cell's lane of one bound
+// ticket, its lane_pin normalized the claim's way (polyforge#286 dev.29
+// C2, one copy since CDEDUP). The lane reads and parsing themselves are
+// the workflow package's (@polyforge/workflow); the doctor rows that
+// judge them live with the host package's ladder.
+
+import { socket as routes, LANE_FORMAT, type LaneHeader as Lane, type LanePin } from '@polyforge/contract';
 import { type api, type cli as wire, wistatus } from '@polyforge/contract/host';
 import { proxyClient, type DoctorRun, type Row } from '@polyforge/host';
 import { errorText } from '@polyforge/kernel';
 import { lanePin } from '@polyforge/workitem';
-import { laneRegistry, workflow } from '@polyforge/workflow';
-import type { Plan } from '@polyforge/settings';
+import {
+  inspectLanes, laneHeaders, laneOf as laneOfSet, missingLanes, missingLanesText, projectLaneSets, requiresAcceptance, workspaceFor,
+} from '@polyforge/workflow';
 import type { CliContext } from '../kernel/context.ts';
 import type { EngineTransport } from '../kernel/op.ts';
 import { objectOf, stringField, workItems } from './response.ts';
 import { stationClient } from '../transport/index.ts';
 
+export { requiresAcceptance };
 export type { Lane };
+
 export interface DaemonFacts { reachable: boolean; workflowsDir: string }
 export type FactsReader = () => Promise<DaemonFacts>;
 
@@ -29,91 +37,22 @@ export function readHostFacts(cli: CliContext): Promise<DaemonFacts> {
   return readDaemonFacts(cli.engineFor(''));
 }
 
-export function lanesAt(factory: string, workspace = '') {
-  return workflow({ factory, workspace: workspace || factory, version: 1 }).lanes;
-}
-
-export async function inspectLanes(factory: string, workspace = '') {
-  statSync(factory);
-  const lanes = lanesAt(factory, workspace);
-  const entries = await lanes.list();
-  return Promise.all(entries.map(async ({ name, source }) => {
-    const dir = source === 'workspace' ? join(workspace, '.polyforge', 'workflows', name) : join(factory, name);
-    try {
-      return { name, source, dir, header: (await lanes.read(name)).header, errors: [] as string[] };
-    } catch (e) {
-      return { name, source, dir, header: null, errors: [`${join(dir, 'LANE.md')}: ${errorText(e)}`] };
-    }
-  }));
-}
-
-export async function laneHeaders(factory: string, workspace: string) {
-  return (await inspectLanes(factory, workspace)).flatMap(l => l.header ?? []);
-}
-
-function workspaceFor(plan: Plan, project: string) {
-  try { return plan.workspaceFor(project); } catch { return ''; }
-}
-
-export function projectLaneSets(root: string, plan: Plan) {
-  return (project: string) => lanesAt(root, workspaceFor(plan, project));
-}
-
-// Missing or unreadable lanes never exempt a work item from preparation.
-export function requiresAcceptance(lane: Lane | null) { return lane?.acceptance !== 'none'; }
-
-export function laneResolver(f: DaemonFacts, plan: Plan) {
-  const cache = new Map<string, Promise<Lane | null>>();
-  return (project: string, bundle: string) => {
-    const key = `${project}/${bundle}`;
-    if (!cache.has(key)) cache.set(key, laneFor(f.workflowsDir, plan, project, bundle));
-    return cache.get(key)!;
-  };
-}
-
-export async function laneFor(root: string, plan: Plan, project: string, bundle: string): Promise<Lane | null> {
-  if (!root) return null;
-  try { return (await projectLaneSets(root, plan)(project).read(bundle)).header; } catch { return null; }
-}
-
+/**
+ * pf's laneOf: the workflow package's lane of one bound ticket over the
+ * routed Cell — the ticket's lane_pin normalized (an invalid pin reads no
+ * lane, as the claim's own validation would refuse it).
+ */
 export async function laneOf(cli: CliContext, project: string, bundle: string, pin?: api.LanePin | null): Promise<Lane | null> {
-  const factory = await cli.workflowsDir();
-  if (!factory) return null;
+  let normalized: LanePin | undefined;
   try {
-    const { plan } = await cli.routedCellMapping();
-    if (!pin) return laneFor(factory, plan, project, bundle);
-    const workspace = workspaceFor(plan, project) || factory;
-    const registry = pin.source === 'registry' ? laneRegistry(await cli.aihub(), project) : undefined;
-    const lanes = workflow({ factory, workspace, version: 1, registry }).lanes;
-    return (await lanes.read(bundle, lanePin(pin))).header;
-  } catch { return null; }
+    normalized = pin ? lanePin(pin) : undefined;
+  } catch {
+    return null;
+  }
+  return laneOfSet(cli, project, bundle, normalized);
 }
 
 export const laneOfCreate = laneOf;
-
-export interface LaneMissing { id: string; slug?: string; bundle: string; code: string }
-
-export async function missingLanes(setOf: ReturnType<typeof projectLaneSets>, items: readonly Partial<wire.WIView>[]): Promise<LaneMissing[] | null> {
-  const out: LaneMissing[] = [];
-  const available = new Map<string, Set<string>>();
-  for (const it of items) {
-    const bundle = it.bundle_name;
-    const project = it.project ?? '';
-    if (!wistatus.PrepStatuses.includes(it.status ?? '') || !bundle) continue;
-    if (!available.has(project)) {
-      try { available.set(project, new Set((await setOf(project).list()).map(l => l.name))); }
-      catch { continue; }
-    }
-    if (!available.get(project)!.has(bundle)) out.push({ id: it.id ?? '', slug: it.slug ?? '', bundle, code: 'WFC-123' });
-  }
-  if (!out.length) return null;
-  return out.sort((a, b) => Buffer.compare(Buffer.from(a.id), Buffer.from(b.id)));
-}
-
-export function missingLanesText(rows: readonly LaneMissing[]): string {
-  const parts = rows.map((m) => `${m.slug || m.id} (lane ${m.bundle})`);
-  return `WFC-123: ${rows.length} queued work item(s) bound to a lane outside their workspace's lane set — a claim refuses them and they stay queued: ${parts.join(', ')}; re-bind each to a lane of the set (pf file edit <wi> --bundle <lane>) or cancel it`;
-}
 
 export async function workflowLanesCheck(r: DoctorRun): Promise<Row> {
   if (!r.sockOK) return ['skip', 'not run: the daemon does not answer, so its lane set is unknown (`pf workflows validate <lane-dir>` judges a lane directly)'];

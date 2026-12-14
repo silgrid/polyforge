@@ -18,7 +18,9 @@ import { emit, finishRead, finishLine, memoryHits, out, renderMemories } from '.
 import { stationClient } from '../../transport/index.ts';
 import { socket } from '@polyforge/contract';
 import { errnoText } from '../../transport/uds.ts';
-import { laneResolver, type LaneMissing, missingLanesText, readHostFacts, type FactsReader } from '../../shared/lanes.ts';
+import { laneResolver, type LaneMissing, missingLanesText } from '@polyforge/workflow';
+import { readHostFacts, type FactsReader } from '../../shared/lanes.ts';
+import { missingLanes, projectLaneSets } from '@polyforge/workflow';
 import { text, workItems } from '../../shared/response.ts';
 import { memoryShowWith } from '../../shared/memory.ts';
 import { checkPlacementProject, projectRequired, unboundProjectRequired } from '@polyforge/workspace';
@@ -41,11 +43,6 @@ export async function queueItems(ctx: OpContext, plan: Plan, input: QueueInput, 
 }
 
 export { markNeedsInteraction, renderMemoryPage, renderWITable, type WIView } from './render.ts';
-// the shared pieces the ops' callers render and check with (one copy: src/shared)
-export {
-  decodeMemoryMeta, type MemoryMetaView, memoryShowWith, memoryWriterLine, renderMemoryShow,
-} from '../../shared/memory.ts';
-export { laneResolver, type LaneMissing, missingLanes, missingLanesText, projectLaneSets, readDaemonFacts, type DaemonFacts, type FactsReader } from '../../shared/lanes.ts';
 
 const str = (fs: FlagSet, name: string): string => (fs.lookup(name)!.value as unknown as Ref<string>).value;
 const bool = (fs: FlagSet, name: string): boolean => (fs.lookup(name)!.value as unknown as Ref<boolean>).value;
