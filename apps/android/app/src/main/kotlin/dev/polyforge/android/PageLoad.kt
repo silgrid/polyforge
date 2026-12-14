@@ -185,7 +185,7 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
         return outcome
     }
 
-    /** A load in flight is no longer waited for (an error or a Tailscale gate is shown instead); other outcomes stay. */
+    /** A load in flight is not waited for (an error or a Tailscale gate is shown instead); other outcomes stay. */
     fun cancel() {
         if (outcome != Outcome.Loading) return
         record("cancel")

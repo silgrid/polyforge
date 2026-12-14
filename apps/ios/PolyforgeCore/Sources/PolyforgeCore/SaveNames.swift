@@ -1,6 +1,6 @@
 import Foundation
 
-/// File names for what the share sheet saves (M-BRIDGE, dev.30), as the Android app cleans them (SavePolicy.kt
+/// File names for what the share sheet saves (M-BRIDGE), as the Android app cleans them (SavePolicy.kt
 /// SaveNames): the last path part only, control and reserved characters as "_", runs of blanks as one space, no
 /// leading or trailing dot or blank, at most `max` characters with the extension kept; a name without an extension gets
 /// its type's; nothing left is "download". Each file goes into a directory of its own, so no two names meet.

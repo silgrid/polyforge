@@ -131,7 +131,7 @@ class ShellPolicyTest {
         assertEquals(false, c.down)
     }
 
-    /** dev.30 SHELLFIX: the system bars take the page's canvas; their icons are whichever of black and white reads better. */
+    /** SHELLFIX: the system bars take the page's canvas; their icons are whichever of black and white reads better. */
     @Test fun systemBarsFollowThePageCanvas() {
         assertEquals(0xFFECF3F0.toInt(), SystemBars.canvas("#ecf3f0"))
         assertEquals(0xFF1E1E20.toInt(), SystemBars.canvas("#1E1E20"))

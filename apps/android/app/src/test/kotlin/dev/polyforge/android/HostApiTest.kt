@@ -17,7 +17,7 @@ class HostApiTest {
     }
 
     @Test fun theManualScreenSaysWhereTheHostKeyShows() {
-        // The host's settings since polyforge#314: no 常规 group, the key is on 主机 › 此主机 (UI-COPY).
+        // The host's settings: no 常规 group, the key is on 主机 › 此主机 (UI-COPY).
         assertEquals("主机密钥在电脑上主机页「设置 › 主机 › 此主机」里。也可以改用扫码，更省事。", HOST_KEY_WHERE)
     }
 

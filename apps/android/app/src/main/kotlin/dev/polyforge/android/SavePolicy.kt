@@ -3,7 +3,7 @@ package dev.polyforge.android
 import org.json.JSONObject
 
 /**
- * The rules behind saveFile, share and readClipboard (M-BRIDGE, dev.30), pure for the JVM tests: file names for
+ * The rules behind saveFile, share and readClipboard (M-BRIDGE), pure for the JVM tests: file names for
  * 「下载」, the page → shell transfer (Transfers), and when the clipboard may be read (ClipboardGate). Saves.kt is the
  * Android half.
  */

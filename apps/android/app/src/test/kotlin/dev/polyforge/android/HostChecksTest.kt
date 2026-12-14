@@ -12,7 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * ANDSTATUS (owner 12-05, a real phone): the host list said 「离线 · 连不上主机（网络错误）」 for a host that opened fine,
+ * ANDSTATUS: the host list says 「离线 · 连不上主机（网络错误）」 for a host that opened fine,
  * with the embedded Tailscale connected. The host list's look at each host, on virtual time: a probe without an answer
  * right after the node's path came up is tried again instead of standing on the row; 「⋯ › 刷新状态」 looks at that one
  * host again; network changes while the list is shown look again once they settle.

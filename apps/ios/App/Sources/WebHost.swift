@@ -20,7 +20,7 @@ protocol WebHostEvents: AnyObject {
     func backToList()
     func openExternal(_ url: URL)
     func renderGoneTooOften(hostId: String)
-    /// The page's host switcher (owner 12-05 「乙」): the saved hosts, a switch (a login first), the app's own list.
+    /// The page's host switcher (「乙」): the saved hosts, a switch (a login first), the app's own list.
     func listHosts() -> [[String: Any]]
     func switchHost(_ id: String) async -> [String: Any]
     func openHostList()
@@ -91,7 +91,7 @@ final class BridgeHandler: NSObject, WKScriptMessageHandlerWithReply {
     }
 }
 
-/// saveFile, share and readClipboard's native side (M-BRIDGE, dev.30; owner Q3: one entry for saving and sharing, the
+/// saveFile, share and readClipboard's native side (M-BRIDGE: one entry for saving and sharing, the
 /// share sheet). A host route is read by WKDownload in the page's own data store (its cookie, its proxy); bytes arrive
 /// as base64 chunks into a file; either file, or a text, goes to UIActivityViewController (存储到"文件", 拷贝, other
 /// apps); the file's directory is removed once the sheet closes, and stale ones (over an hour) when the next starts.

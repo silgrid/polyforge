@@ -180,7 +180,7 @@ def overlay(ns):
 def sample(t0):
     ns = nodes()
     ov = overlay(ns)
-    busy = find(desc="web-busy", ns=ns) is not None  # the dev.27 shell's login spinner (baseline runs)
+    busy = find(desc="web-busy", ns=ns) is not None  # the shell's login spinner (baseline runs)
     err = find(desc="web-error", ns=ns)
     p = page()
     s = {"t": round(time.time() - t0, 1), "overlay": ov, "busy": busy, "error": (err.get("text") or "")[:120] if err is not None else None,

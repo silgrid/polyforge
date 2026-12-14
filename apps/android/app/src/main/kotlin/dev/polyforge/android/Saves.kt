@@ -27,7 +27,7 @@ import java.util.UUID
 import java.util.concurrent.Executors
 
 /**
- * The shell's half of saveFile and share (M-BRIDGE, dev.30; owner Q3): the page's transfers (Transfers, on one I/O
+ * The shell's half of saveFile and share (M-BRIDGE): the page's transfers (Transfers, on one I/O
  * thread in the order they came) end in 「下载」 — MediaStore Downloads from Android 10 (no permission), the public
  * Download directory with the storage permission on Android 8–9 — or in the share sheet (a file under cache/shared/
  * through the FileProvider, or a text). A save shows 「已存到「下载」 · <name>」 with 「打开」 (Ui.saved); its result goes

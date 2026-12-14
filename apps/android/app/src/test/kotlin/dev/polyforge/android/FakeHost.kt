@@ -11,9 +11,9 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * A host for JVM tests that answers the pairing and device API as AH handoff §3 specifies (codes, Set-Cookie
+ * A host for JVM tests that answers the pairing and device API as specified (codes, Set-Cookie
  * attributes, the shared 8-failures-a-minute limit, one session per device, 401 on an unknown session). Only what the
- * shell sends is modelled. `legacy = true` behaves as a dev.25 host (no device API: 401 before any route).
+ * shell sends is modelled. `legacy = true` behaves as a dev.25 host (no device API: 401 before any route). provenance-ok: the parameter's own name
  */
 class FakeHost(val password: String = "host-key", val legacy: Boolean = false) : AutoCloseable {
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)

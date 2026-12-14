@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The page's host switcher (owner 12-05 「乙」): the list it sees, what a switch does first, a failed switch's reason. */
+/** The page's host switcher (「乙」): the list it sees, what a switch does first, a failed switch's reason. */
 class HostSwitchTest {
     private fun host(id: String, name: String, origin: String, revoked: Boolean = false) =
         Host(id, name, origin, "d$id", "phone", addedAt = 1, revoked = revoked)
@@ -48,7 +48,7 @@ class HostSwitchTest {
         assertTrue(HostSwitch.ok().getBoolean("ok"))
     }
 
-    /** B21 (#307): a host whose own login is still in the WebView (DeviceAuth.holds) is shown without another login. */
+    /** A host whose own login is still in the WebView (DeviceAuth.holds) is shown without another login. */
     @Test fun aHostThatStillHoldsItsLoginIsShownWithoutOne() {
         val hosts = listOf(a, c, d)
         assertEquals(HostSwitch.Plan.Show(c), HostSwitch.plan(c.id, hosts, current = a.id) { it == c })

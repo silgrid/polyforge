@@ -82,7 +82,7 @@ data class TsView(
     val expiry: Tailnet.Expiry = Tailnet.Expiry.None,
     val nodeName: String = "",
     val control: String = "",
-    /** A node identity is stored (logged in once): the node name can no longer be changed here. */
+    /** A node identity is stored (logged in once): the node name cannot be changed here. */
     val hasNode: Boolean = false,
 )
 
@@ -198,7 +198,7 @@ interface Actions {
 /** The saved hint's line; `uri` (with `mime`) when 「打开」 opens a file, `serial` restarts its 8 s. */
 data class SavedHint(val text: String, val uri: android.net.Uri? = null, val mime: String = "", val serial: Long = System.nanoTime())
 
-/** Under the manual pairing's key field: where the key shows on the host's page (its 设置 › 主机 › 此主机 since polyforge#314). */
+/** Under the manual pairing's key field: where the key shows on the host's page (its 设置 › 主机 › 此主机). */
 const val HOST_KEY_WHERE = "主机密钥在电脑上主机页「设置 › 主机 › 此主机」里。也可以改用扫码，更省事。"
 const val CLEARTEXT_WARNING = "明文连接：主机密钥、设备凭据和登录 Cookie 在网络上可被看到，只在可信网络使用。"
 

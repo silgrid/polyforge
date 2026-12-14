@@ -67,12 +67,12 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
         fun pageEdge()
         fun chooseFiles(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean
         fun openExternal(url: String)
-        /** B4 (#307): a preview of the active host (Origins.isPreviewPage), opened in the app's preview screen. */
+        /** A preview of the active host (Origins.isPreviewPage), opened in the app's preview screen. */
         fun openPreview(url: String)
         fun renderGoneTooOften()
         /** M-BRIDGE: saveFile's and share's ends in the shell (the hint with 「打开」, the share sheet, a permission). */
         val saveUi: Saves.Ui
-        /** The page's host switcher (owner 12-05 「乙」): the saved hosts (HostSwitch.list). */
+        /** The page's host switcher (「乙」): the saved hosts (HostSwitch.list). */
         fun listHosts(): org.json.JSONArray
         /** Switches to saved host `id` (a login first; the page stays on a failure); `reply` exactly once, on the main thread. */
         fun switchHost(id: String, reply: (org.json.JSONObject) -> Unit)

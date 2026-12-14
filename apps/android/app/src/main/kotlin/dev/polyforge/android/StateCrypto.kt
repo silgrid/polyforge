@@ -7,7 +7,7 @@ import java.util.Base64
  * Encrypted key/value files for the tsnet state (plan-android §2.7.3): `box` (on the phone a non-exportable
  * AndroidKeyStore AES-256-GCM key, KeystoreBox) with AAD = package + key id, one file per key under `dir`
  * (noBackupFilesDir/tsstate). Tsbridge writes nothing secret elsewhere (Go test TestStateOnlyThroughHost). A value that
- * no longer decrypts (key lost, file corrupt, file moved to another key) is deleted and reads as absent, so the node
+ * fails to decrypt (key lost, file corrupt, file moved to another key) is deleted and reads as absent, so the node
  * falls back to a fresh login instead of failing. File names are unchanged since S0 (`s-<base64url(id)>.enc`).
  */
 class StateCrypto(private val dir: File, private val box: SecretBox, private val pkg: String) {

@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The page's host switcher (owner 12-05 「乙」, the bridge's listHosts / switchHost; M-NAV draws it), pure for the JVM
+ * The page's host switcher (「乙」, the bridge's listHosts / switchHost; M-NAV draws it), pure for the JVM
  * tests: the app's saved hosts as the page sees them (nothing new is stored: HostStore and the host list's probe
  * results), what a switch does before anything is loaded, and a failed switch's reason. MainActivity runs it.
  */
@@ -32,7 +32,7 @@ object HostSwitch {
 
     /**
      * What switchHost does before any request: nothing for the page's own host, a refusal, showing `host` at once when its
-     * own login is still in the WebView (`holds`, DeviceAuth.holds: B21, #307), or a login to `host` first.
+     * own login is still in the WebView (`holds`, DeviceAuth.holds), or a login to `host` first.
      */
     sealed class Plan {
         object Current : Plan()

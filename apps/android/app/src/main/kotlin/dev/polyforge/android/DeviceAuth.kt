@@ -23,10 +23,10 @@ interface CookieJar {
  * A login puts the new cookie into the WebView's store before it returns, so a page that waits for `reauth` can send
  * its request again at once. `api(origin)`: the client for a host.
  *
- * B21 (#307, MULTIHOST): WebView cookies ignore ports, so two hosts at one address on two ports overwrote each other's
- * pi_web_session and every switch between them logged in again. A login's cookie is therefore also stored under
+ * MULTIHOST: WebView cookies ignore ports, so two hosts at one address on two ports would overwrite each other's
+ * pi_web_session and every switch between them would log in again. A login's cookie is therefore also stored under
  * pi_web_session_<port> at an origin with an explicit port (HostApi.cookieNames), the name the host reads before
- * pi_web_session (dev.31 station auth.ts presented; an older host ignores it and the page's 401 reauth logs in as
+ * pi_web_session (station auth.ts reads it; an older host ignores it and the page's 401 reauth logs in as
  * before). `holds` says whether the host's own login from this run is still the one the WebView sends there.
  */
 class DeviceAuth(

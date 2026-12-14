@@ -55,7 +55,7 @@ p { margin: 0 0 0.9rem; }
 .eyebrow { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0.22rem 0.8rem; margin-bottom: 1.4rem; background: var(--card); }
 .dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
 h1 { font-size: clamp(2.1rem, 5.2vw, 3.6rem); letter-spacing: -0.03em; line-height: 1.12; margin-bottom: 1.3rem; }
-/* owner 12-05 headline 「一个人、一个团队，<br>或一支云端智能体军团」: the 10-character second line fits the hero column */
+/* headline 「一个人、一个团队，<br>或一支云端智能体军团」: the 10-character second line fits the hero column */
 .hero h1 { font-size: clamp(2rem, 4.4vw, 3.1rem); }
 .lead { font-size: 1.12rem; color: var(--muted); max-width: 38rem; margin-bottom: 1.8rem; }
 .lead strong { color: var(--fg); font-weight: 600; }
@@ -142,7 +142,7 @@ h2 { font-size: clamp(1.6rem, 3.4vw, 2.3rem); letter-spacing: -0.02em; margin-bo
 .pill.queue { background: var(--bg-alt); color: var(--muted); border: 1px solid var(--line); }
 .pill.done { background: var(--ok-soft); color: var(--ok-text); }
 
-/* three ways to use it (owner 12-05): icon and title in one row like the feature cards, one sentence, 「怎么开始」 links;
+/* three ways to use it: icon and title in one row like the feature cards, one sentence, 「怎么开始」 links;
    each card spans three rows of a subgrid so the titles, sentences and link blocks line up across a row of cards */
 .modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.25rem; }
 .mode { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 0; align-content: start; min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.6rem; }
