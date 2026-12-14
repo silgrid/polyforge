@@ -396,6 +396,26 @@ export class AihubClient {
     return h;
   }
 
+  /**
+   * Stamps the four X-PF-* machine-signature headers on h over the body as sent: the identity, a fresh timestamp and
+   * nonce, and the signature over the request path as the server decodes it (a slug escapes its '#' on the wire; a
+   * malformed escape is signed as written). The caller has checked the identity is loaded.
+   */
+  #signHeaders(h: Header, method: string, path: string, raw: Buffer): void {
+    const ts = Math.floor(this.#now() / 1000);
+    hset(h, HEADER_MACHINE_ID, this.machineID);
+    hset(h, HEADER_TIMESTAMP, String(ts));
+    const nonce = this.#nonce();
+    hset(h, HEADER_NONCE, nonce);
+    let signPath: Uint8Array = Buffer.from(path.split('?')[0]!, 'utf8');
+    try {
+      signPath = pathBytes(signPath);
+    } catch {
+      // a malformed escape is signed as written
+    }
+    hset(h, HEADER_SIGNATURE, sign(this.machineKey!, method, signPath, raw, ts, this.machineID, nonce));
+  }
+
   /** One request through Go's http.Client policy: redirects, the timeout, gzip, the answer bound. */
   async #roundTrip(method: string, path: string, body: Buffer | null, header: Header, signal?: AbortSignal): Promise<Answer> {
     const signals = [AbortSignal.timeout(this.#timeoutMs)];
@@ -535,18 +555,7 @@ export class AihubClient {
     if (contentType !== '') hset(h, 'Content-Type', contentType);
     const raw = body && body.length > 0 ? Buffer.from(body) : null;
     if (opts?.sign === true && this.machineKey && this.machineID !== '') {
-      const ts = Math.floor(this.#now() / 1000);
-      hset(h, HEADER_MACHINE_ID, this.machineID);
-      hset(h, HEADER_TIMESTAMP, String(ts));
-      const nonce = this.#nonce();
-      hset(h, HEADER_NONCE, nonce);
-      let signPath: Uint8Array = Buffer.from(pathQuery.split('?')[0]!, 'utf8');
-      try {
-        signPath = pathBytes(signPath);
-      } catch {
-        // a malformed escape is signed as written
-      }
-      hset(h, HEADER_SIGNATURE, sign(this.machineKey, method, signPath, raw ?? Buffer.alloc(0), ts, this.machineID, nonce));
+      this.#signHeaders(h, method, pathQuery, raw ?? Buffer.alloc(0));
     }
     const ans = await this.#roundTrip(method, pathQuery, raw, h, opts?.signal);
     return { status: ans.status, contentType: hget(ans.headers, 'content-type'), body: ans.body };
@@ -563,21 +572,9 @@ export class AihubClient {
   async #signedAnswer(method: string, path: string, body: unknown): Promise<Answer> {
     if (!this.machineKey || this.machineID === '') throw new AihubError(ERROR_CODES.ErrAuthUnauthorized, 'machine identity is not loaded');
     const raw = body !== undefined && body !== null ? Buffer.from(encodeDocument(body)) : Buffer.alloc(0);
-    const ts = Math.floor(this.#now() / 1000);
     const h = this.#stamp();
     if (body !== undefined && body !== null) hset(h, 'Content-Type', 'application/json');
-    hset(h, HEADER_MACHINE_ID, this.machineID);
-    hset(h, HEADER_TIMESTAMP, String(ts));
-    const nonce = this.#nonce();
-    hset(h, HEADER_NONCE, nonce);
-    // the server verifies the decoded request path: a slug escapes its '#' on the wire
-    let signPath: Uint8Array = Buffer.from(path.split('?')[0]!, 'utf8');
-    try {
-      signPath = pathBytes(signPath);
-    } catch {
-      // a malformed escape is signed as written
-    }
-    hset(h, HEADER_SIGNATURE, sign(this.machineKey, method, signPath, raw, ts, this.machineID, nonce));
+    this.#signHeaders(h, method, path, raw);
     return this.#roundTrip(method, path, raw, h);
   }
 
