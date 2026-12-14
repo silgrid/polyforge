@@ -1,5 +1,5 @@
-import type { EngineTransport } from '../kernel/op.ts';
-import { stationClient } from '../transport/index.ts';
+import type { EngineTransport } from '@polyforge/contract/host';
+import { stationClient } from '@polyforge/execution';
 import type { AihubClient } from '@polyforge/hub';
 import type { WorkContext } from '@polyforge/contract/host';
 

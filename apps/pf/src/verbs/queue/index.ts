@@ -15,7 +15,7 @@ import { FlagSet, parseCommandArgs, StringList, type Ref } from '../../kernel/fl
 import { diagnosticString } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
 import { emit, finishRead, finishLine, memoryHits, out, renderMemories } from '../../render/index.ts';
-import { stationClient } from '../../transport/index.ts';
+import { stationClient } from '@polyforge/execution';
 import { socket } from '@polyforge/contract';
 import { errnoText } from '../../transport/uds.ts';
 import { laneResolver, type LaneMissing, missingLanesText } from '@polyforge/workflow';

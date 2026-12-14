@@ -8,9 +8,11 @@ import {
   resolveHost, unknownProfileDetail, validName, workspacePlan, type ConfigDocument, type CwdCandidate,
   type IndexEntry, type Plan,
 } from '@polyforge/settings';
-import { stationClient, INDEX_TIMEOUT_MS, newProxyClient, udsTransport } from '../transport/index.ts';
+import { newProxyClient, udsTransport } from '../transport/index.ts';
+import { INDEX_TIMEOUT_MS, stationClient, type StationLink, type StationRoute } from '@polyforge/execution';
 import type { Writer } from './flag.ts';
-import type { EngineTransport, OpContext, OpIdentity } from './op.ts';
+import type { OpContext, OpIdentity } from './op.ts';
+import type { EngineTransport } from '@polyforge/contract/host';
 import { version } from './version.ts';
 import { renderTranscript } from '../shared/transcript.ts';
 import { workCalls } from '../shared/work.ts';
@@ -21,19 +23,7 @@ export interface Reader {
   fd?: number;
 }
 
-export interface StationRoute {
-  socket: string;
-  token: string;
-  /** A failed resolution must reject before sending anything. */
-  refusal?: Error | null;
-  timeoutMs?: number;
-}
-
-/** Station callers dispatch in process; CLI callers use the same operations over the socket. */
-export interface StationLink {
-  engine(profile: string, route: StationRoute): EngineTransport;
-  hub(profile: string, route: StationRoute): AihubClient;
-}
+// StationRoute and StationLink moved to the execution package (polyforge#572 T2D); the CLI's own socket link below.
 
 export const socketLink: StationLink = {
   engine: (profile, r) => udsTransport({ socket: r.socket, profile, token: r.token, refusal: r.refusal, timeoutMs: r.timeoutMs }),

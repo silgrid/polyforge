@@ -10,7 +10,7 @@
 // code/detail/extra), anything else is a plain Error ("pf: <message>",
 // exit 1 on the CLI). Go: the verbs' `error` return.
 
-import type { WorkContext } from '@polyforge/contract/host';
+import type { EngineTransport, WorkContext } from '@polyforge/contract/host';
 import type { AihubClient } from '@polyforge/hub';
 
 /**
@@ -39,16 +39,6 @@ export interface EngineResponse {
   status: number;
   headers: Record<string, string>;
   body: Uint8Array;
-}
-
-/**
- * The carrier of engine requests. CLI: the station socket (transport/,
- * F6), which stamps the routed Cell (X-PF-Profile) and the step/task token
- * (Authorization: Bearer). Station: its in-process dispatcher (E0, F14).
- * A rejection is a transport failure — the request did not complete.
- */
-export interface EngineTransport {
-  request(req: EngineRequest): Promise<EngineResponse>;
 }
 
 /** Who calls (Go: Context.Cfg.UserID, Context.Step, Context.Task). */

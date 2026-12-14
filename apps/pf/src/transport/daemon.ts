@@ -1,8 +1,9 @@
 import { socket as routes } from '@polyforge/contract';
 import { marshal, protocol } from '@polyforge/contract/host';
 import { GoRawJSON } from '@polyforge/kernel';
-import type { EngineTransport, RawJSON } from '../kernel/op.ts';
-import { stationClient } from './index.ts';
+import type { RawJSON } from '../kernel/op.ts';
+import type { EngineTransport } from '@polyforge/contract/host';
+import { stationClient } from '@polyforge/execution';
 
 /** Go withOrigin: the origin rides a submit-family body when the caller has a user id (Go: d.Origin, set from Cfg.UserID). */
 function withOrigin(body: Record<string, unknown>, user: string): Record<string, unknown> {

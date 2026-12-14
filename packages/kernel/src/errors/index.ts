@@ -69,6 +69,12 @@ export function failure(status: number, detail: string, extra?: Record<string, u
   return new PfError(`HTTP-${status}`, detail, extra && new GoRawJSON(JSON.stringify(extra)));
 }
 
+/** cli.go exitCode: 2 for a typed refusal whose code is 5xx, else 1. */
+export function exitCode(err: unknown): number {
+  const ae = asPfError(err);
+  return ae !== null && ae.httpStatus >= 500 ? 2 : 1;
+}
+
 /** A wrapped error that keeps the typed cause reachable (Go's %w). */
 export class WrappedError extends Error {
   readonly cause: unknown;

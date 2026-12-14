@@ -24,7 +24,7 @@ import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import type { FlagSet } from '../../kernel/flag.ts';
 import { socket } from '@polyforge/contract';
-import { stationClient } from '../../transport/index.ts';
+import { stationClient } from '@polyforge/execution';
 import { status } from '../../transport/daemon.ts';
 import { finishRead, out } from '../../render/index.ts';
 import { renderStatus } from '../exec/render.ts';

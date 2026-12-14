@@ -335,7 +335,6 @@ export const wrapVerb: Verb = {
   },
 };
 
-export const opsStatus: Op<void, RawJSON> = async (ctx) => d.status(ctx.engine);
 
 export const opsVerb: Verb = {
   usage: 'pf ops end-session <wi> --reason <text>  # admin/maintainer, or a project writer operating the holder\'s machine: force-end a stuck holder\'s session (WI -> ready; then `pf submit <wi>` anywhere)\n' +

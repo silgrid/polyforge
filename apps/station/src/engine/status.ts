@@ -1,6 +1,7 @@
 import { socket } from '@polyforge/contract';
 import { bindSocket, answerError, answerJSON, ERROR_CODES, cli, marshal, type Route, type RouteHandler } from '@polyforge/contract/host';
-import { contractRange, durationText, version } from '../../../pf/src/kernel/index.ts';
+import { version, contractRange } from '@polyforge/host';
+import { durationText } from '@polyforge/kernel';
 import { faceStatus, reloadStatusSnapshot, type HubRegistry, type HubEngine } from '@polyforge/hub/host';
 import type { HarnessCell } from './host.ts';
 import type { Connection } from '@polyforge/execution';

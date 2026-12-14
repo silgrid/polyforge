@@ -11,7 +11,8 @@ import assert from 'node:assert/strict';
 import { AihubClient, type HubExchange } from '@polyforge/hub';
 import { cli as cliT, decode } from '../../../../packages/contract/index.ts';
 import { asPfError, PfError } from '@polyforge/kernel';
-import type { EngineRequest, EngineResponse, EngineTransport, OpContext } from '../../src/kernel/op.ts';
+import type { EngineRequest, EngineResponse, EngineTransport } from '@polyforge/contract/host';
+import type { OpContext } from '../../src/kernel/op.ts';
 import { answer, opsStatus, override, overrideRequest, ParkError, taskList, taskShow } from '../../src/verbs/exec/index.ts';
 import * as d from '../../src/transport/daemon.ts';
 

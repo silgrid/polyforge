@@ -8,7 +8,7 @@
 
 import { withEnv } from '@polyforge/settings';
 import { envelopeLine } from '../../../../packages/contract/index.ts';
-import { asPfError, errorText } from '@polyforge/kernel';
+import { asPfError, errorText, exitCode } from '@polyforge/kernel';
 import { CliContext, type Reader } from './context.ts';
 import { commands, helpTopicExtensions, lookupCommand, printCommandUsage, printExtensions, printUsage, ExitStatus, VerbMissingError, type Command, type Verb } from './command.ts';
 import { FlagSet, parseCommandArgs, type Writer } from './flag.ts';
@@ -171,11 +171,6 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
   return 0;
 }
 
-/** cli.go exitCode: 2 for a PfError whose code is 5xx, else 1. */
-export function exitCode(err: unknown): number {
-  const ae = asPfError(err);
-  return ae !== null && ae.httpStatus >= 500 ? 2 : 1;
-}
 
 /** cli.go renderError: "pf: CODE: detail" / "pf: <message>"; under --json a PfError is its envelope line instead. */
 export function renderError(cli: Pick<CliContext, 'json' | 'stderr'>, err: unknown): void {

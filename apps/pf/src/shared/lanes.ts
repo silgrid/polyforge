@@ -10,9 +10,9 @@ import { type api } from '@polyforge/contract/host';
 import { lanePin } from '@polyforge/execution';
 import { laneOf as laneOfSet, requiresAcceptance } from '@polyforge/workflow';
 import type { CliContext } from '../kernel/context.ts';
-import type { EngineTransport } from '../kernel/op.ts';
+import type { EngineTransport } from '@polyforge/contract/host';
 import { objectOf, stringField } from './response.ts';
-import { stationClient } from '../transport/index.ts';
+import { stationClient } from '@polyforge/execution';
 
 export { requiresAcceptance };
 export type { Lane };

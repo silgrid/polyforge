@@ -7,7 +7,7 @@ export * from './proc/index.ts';
 export * from './secretpat/index.ts';
 export * from './wait/index.ts';
 export * from './writelock.ts';
-export { durationNanos } from './duration.ts';
+export { durationNanos, durationText } from './duration.ts';
 export { codeOf, fileError, ensureParent } from './file-errors.ts';
 export { pathBytes, byteText, diagnosticString, line, trimRightASCII } from './text.ts';
 export * from './redaction.ts';
