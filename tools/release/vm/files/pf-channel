@@ -632,7 +632,7 @@ def load_run(run):
         raise Refused(f'PROMOTE.json: channel {channel!r} not allowed')
     if not isinstance(version, str) or not VERSION_RE.match(version):
         raise Refused('PROMOTE.json: version invalid')
-    # remove (dev.31, b8): site files a page build no longer writes; plan_promote checks each is pf-channel's.
+    # remove: site files a page build does not write; plan_promote checks each is pf-channel's.
     remove = plan.get('remove', [])
     if not isinstance(remove, list) or len(remove) > 1000 or not all(isinstance(rel, str) for rel in remove) or len(set(remove)) != len(remove):
         raise Refused('PROMOTE.json: remove must be a list of distinct paths')

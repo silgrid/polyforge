@@ -421,7 +421,7 @@ ok 'host-smoke 的 Tailscale 替身：status 与 serve 往返' bash -c '
   "$1" serve --bg --https=443 off && "$1" serve status --json | jq -e ".TCP | length == 0" > /dev/null && ! "$1" up 2> /dev/null' _ "$LIB/smoke/host-smoke/tailscale" "$T"
 ok 'verify-mac.py：ZIP 每一项其他用户可读（目录可进），链接除外' bash -c '
   grep -qF "zipfile.ZipFile(zip_path)" "$1" && grep -qF "0o005 if item.is_dir() else 0o004" "$1" && grep -qF "stat.S_ISLNK(mode)" "$1"' _ "$LIB/smoke/verify-mac.py"
-# polyforge#302: the shared AIHub's channel files per arch, from pf's aihub and the snapshot's deploy/Dockerfile, built by
+# The shared AIHub's channel files per arch, from pf's aihub and the snapshot's deploy/Dockerfile, built by
 # BuildKit like the host images (loaded + its archive in one build, never docker save); the deploy package from the snapshot.
 AH=$(DRY=1 MODE=host VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l bash "$LIB/steps/aihub.sh" 2>&1)
 ok 'aihub（dry-run）：每架构 pf 的 aihub + 快照的 deploy/Dockerfile，自己的 builder，载入与存档同一次构建（层不压缩），不用 docker save' bash -c '
@@ -459,7 +459,7 @@ eq 'aihub_kit：包里条目按名排序（原始顺序，不靠目录读出的�
   bash -c '. "$1"; for f in z b 010 a 002; do printf "select 3;\n" > "$2/src/deploy/sql/v0.3.1/$f.sql"; done
     aihub_kit "$2/src" "$2/o.tar.gz" 1765000000 "$2/versions" && tar -tzf "$2/o.tar.gz" | tr "\n" " " | sed "s/ $//"
     rm -f "$2"/src/deploy/sql/v0.3.1/{z,b,010,a,002}.sql' _ "$LIB/common.sh" "$AK"
-# polyforge#302 deploy review 1: the package seals its sql/ (sql/SHA256SUMS, deploy.sh --on-server checks it) and
+# The package seals its sql/ (sql/SHA256SUMS, deploy.sh --on-server checks it) and
 # lists the versions a server may run (released-versions: a running pre-release must be one).
 ok 'aihub_kit：sql/SHA256SUMS 逐个文件封住 sql/（服务器模式核对），released-versions 是给的版本清单' bash -c '
   rm -rf "$2/x" && mkdir -p "$2/x" && tar -xzf "$2/a.tar.gz" -C "$2/x" || exit 1
@@ -524,7 +524,7 @@ eq 'aihub_items：两个 aihub 条目（存档、部署包、imageId、manifestD
     "$a" "$AK" "$a" "$AK" "$(printf 'a%.0s' {1..64})" "$(printf 'b%.0s' {1..64})" "$(printf 'c%.0s' {1..64})"; done)" \
   bash -c '. "$1"; aihub_items "$2/w" 0.3.0-dev.26' _ "$LIB/common.sh" "$AK"
 no 'aihub_items：描述的平台不是该架构 → 失败' bash -c '. "$1"; sed -i "s#linux/arm64#linux/amd64#" "$2/w/aihub/polyforge-aihub-0.3.0-dev.26-arm64.json"; aihub_items "$2/w" 0.3.0-dev.26' _ "$LIB/common.sh" "$AK"
-# polyforge#302 review 2 and 3: aihub.sh's checks of a built image, without Docker. aihub_image_ok ARCH VERSION TAR
+# aihub.sh's checks of a built image, without Docker. aihub_image_ok ARCH VERSION TAR
 # INSPECT WANT_SHA GOT_SHA GOT_VERSION HTTP_CODE prints the archive's manifest digest; each case below breaks one check.
 AI=$T/aihub-image
 AID=$(printf 'd%.0s' {1..64}) AMD=$(printf 'e%.0s' {1..64}) ASHA=$(printf 'f%.0s' {1..64})
@@ -924,7 +924,7 @@ ok 'stage（dry-run）：说明 android item 的来源' bash -c '
     bash "$1/steps/stage.sh" 2>&1 | grep -F "android/0.3.0-dev.26/android.json"' _ "$LIB" "$PUBKEY" "$T/test-private.pem"
 
 # ---------------------------------------------------------------- TESTA: Android cold-start smoke, test-knob audit
-# Lody items 1 and 6 (lanes/D26-dist/TESTA): android-smoke runs the x86_64 build of the released APK's source on a fresh
+# TESTA: android-smoke runs the x86_64 build of the released APK's source on a fresh
 # Redroid; knob-audit proves every test knob registered (lib/knobs.tsv) and inert in the release artefacts.
 for s in android-smoke knob-audit; do
   ok "full 有 $s" test "$(idx "$s" "${FP[@]}")" -ge 0
@@ -1218,7 +1218,7 @@ ok 'remote-provision.sh：装 pf-vm-selfcheck、按发布账号渲染 unit、写
   grep -q "install -m 0755 \"\$STAGE_DIR/pf-vm-selfcheck\" /usr/local/bin/pf-vm-selfcheck" "$1" && grep -q "s/__PUB_USER__/\$PUB_USER/" "$1" &&
   grep -q "/etc/pf-vm-check.env" "$1" && grep -q "systemctl enable --now pf-vm-check.timer" "$1" && grep -q "systemctl start pf-vm-check.service ||" "$1"' _ "$VM_KIT/files/remote-provision.sh"
 ok 'provision.sh：三个 helper（含 pf-vm-selfcheck）装好后与 kit 逐字节比对' grep -q '^for f in pf-channel pf-channel-ssh pf-vm-selfcheck; do' "$VM_KIT/provision.sh"
-# can_hardlink (rehearse's choice between cp -al and a full copy, polyforge#337, rc.1): a probe link, not st_dev; two
+# can_hardlink (rehearse's choice between cp -al and a full copy): a probe link, not st_dev; two
 # mounts of one filesystem (a bind mount) share st_dev and still refuse link() with EXDEV.
 HL=$T/hardlink
 mkdir -p "$HL/src/d" "$HL/dst" "$HL/empty" "$HL/bind"
@@ -1229,7 +1229,7 @@ no 'can_hardlink：源目录没有文件 → 不链（无从探测）' can_hardl
 ok 'can_hardlink：bind mount 造的另一挂载点（同 st_dev）→ 不链，目标目录不留探针' unshare -m bash -c '
   . "$1"; mount --bind "$2/bind" "$2/bind" || exit 1
   [[ $(stat -c %d "$2/src") == "$(stat -c %d "$2/bind")" ]] && ! can_hardlink "$2/src" "$2/bind" && [[ -z $(ls -A "$2/bind") ]]' _ "$LIB/common.sh" "$HL"
-# provision's dl decision (polyforge#337, rc.1): only "dig answered and the answer is not VM_IP" turns dl off; no dig, a
+# provision's dl decision: only "dig answered and the answer is not VM_IP" turns dl off; no dig, a
 # failed query or no answer stops before anything reaches the VM (a new host had no dig: dl was silently dropped from
 # the Caddyfile). PATH is a copy of the system's without dig plus fakes: ssh-keyscan/ssh-keygen pass the host key pin,
 # ssh logs and fails (no case reaches a VM); dig, when a case puts one in, answers as told.
@@ -1789,7 +1789,7 @@ VMS_RC=$?
 ok 'verify-mac.py --static：缺一个标记、多一个已删的标记 → 失败，两处一次列出' bash -c '[[ $1 != 0 && $2 == *"检查更新…"* && $2 == *autoUpdater* ]]' _ "$VMS_RC" "$VMS_OUT"
 # dev.31 PREVIEW: a host's /preview/<port>/ in a BrowserWindow of its own (main/index.ts openPreview, the build's text
 # here): the host page's session, no preload, every navigation, redirect and new window kept to that origin's /preview/;
-# PORTS (polyforge#308 B3): where else it may go is previewExit's — the host's own page to its window (showHost), a new
+# PORTS: where else it may go is previewExit's — the host's own page to its window (showHost), a new
 # window for another site to the system browser at most once a second. verify-mac lets that one window be a
 # BrowserWindow, locked so, and no other; and a subframe of a host page goes only to the 网页 tab's pages on the host's
 # preview origin (another origin than the page, whose window holds the app's bridges).
@@ -1969,6 +1969,7 @@ ok 'dev-release.sh 经看门狗跑每一步，失败时打印看门狗的原因'
 # ---------------------------------------------------------------- RELFLOW2: release a commit, reuse the gate, rerun failed checks
 # A fake checkout FR with this kit at tools/release (as in the monorepo): the real freeze, verify, precheck and
 # handoff on it, no network, no Docker; npm, node, unshare and xvfb-run are stubs (VS) that log, build a page, install
+# (provenance-ok: handoff is the kit's own step name)
 # a node_modules and fail the checks VS/fail names.
 FR=$T/frepo
 mkdir -p "$FR/tools" "$FR/apps/desktop/src" "$FR/apps/station" "$FR/apps/site/test" "$FR/workflows/release"
@@ -2132,7 +2133,7 @@ rec_write "$REC"
 ok 'gate_record_write（tools/gate）：每项一行 G8.<项>，带来源（run）' bash -c '[[ $(grep -c "^item	G8\.[a-z0-9-]*	0	.*	run$" "$1") == 10 ]]' _ "$REC"
 eq 'toolchain-fingerprint.sh：锁文件、Node、npm、Go、Playwright，再接环境（gate_fingerprint 在提交之后接它）' "lock node npm go playwright env.umask env.user env.home env.engine env.tool.bash" \
   bash -c 'bash "$1" "$2" | cut -f1 | tr "\n" " " | sed "s/ $//"' _ "$LIB/toolchain-fingerprint.sh" "$FW/w/source"
-# Per-check reuse (owner 12-05): what a changed path is an input of (lib/verify-items.sh)
+# Per-check reuse: what a changed path is an input of (lib/verify-items.sh)
 vh() { bash -c '. "$1"; . "$2"; verify_hits "$3"' _ "$LIB/common.sh" "$LIB/verify-items.sh" "$1"; }
 eq 'verify_hits：test-desktop 自己的测试文件只是 test-desktop 的输入' test-desktop vh apps/desktop/test/desktop-smoke.mjs
 eq 'verify_hits：别的客户端测试只属于各自的项（.test.ts 另算进 typecheck）' 'typecheck test-unit' vh apps/desktop/test/app-menu.test.ts
@@ -2384,6 +2385,7 @@ ok 'verify：门禁记录里 test-desktop 是 1 → 只重跑 test-desktop，其
   [[ $2 == *"test-desktop"*"要跑"*"退出码是 1"* && $(grep -c "test:desktop" "$1") -ge 1 && $(grep -c "test:browser\|test:unit" "$1") == 0 &&
      $(wc -l < "$3/reused-from.txt") == 9 ]]' _ "$VS/calls" "$VRF_OUT" "$FW/l/verify"
 # handoff on FW: the commit in BUILD-INFO and handoff.md, releases.tsv's commit column, LAST_COMMIT for the next freeze
+# (provenance-ok: handoff is the kit's own step and artifact name)
 printf '# step\trc\tstarted\tended\tlog\n' > "$FW/w/steps.tsv"
 for s in $(plan_for host); do [[ $s == handoff ]] || steps_record "$FW/w/steps.tsv" "$s" 0 2026-12-04T00:00:00Z 2026-12-04T00:00:01Z "$FW/l/x.log"; done
 rec_write "$REC" && vrf > /dev/null 2>&1

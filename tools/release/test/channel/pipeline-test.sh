@@ -142,7 +142,7 @@ ok 'drop-incoming 清掉恶意上传' pub_ssh drop-incoming "$evil"
 # A failed HTTPS post-check reverts the VM (exit 10); resuming the same run then publishes it.
 # v7's rehearse with the run directory on its own mount of the mirror's filesystem (a bind mount: one st_dev, two mounts,
 # like a host container's home and its workspace): link() across mounts is EXDEV, so rehearse must copy the mirror
-# (polyforge#337, rc.1). The case first proves the setup really is cross-mount and same st_dev.
+# The case first proves the setup really is cross-mount and same st_dev.
 ok 'v7：stage' release 7 stage
 ok 'v7：rehearse 跨挂载点（同 st_dev、硬链接被拒）→ 完整复制镜像目录，通过' in_w 7 unshare -m bash -c '
   mount --bind "$1" "$1" || exit 1
@@ -274,7 +274,7 @@ rc_is 'site：plan.json 有非 site/ 指针 → 拒绝（rc 1）' 1 site_rel_in 
 ok 'site：三次拒绝后 VM 仍未动' test "$tree_before" = "$(vm_tree)"
 
 # b8 (dev.31): the page stops writing favicon.svg (published by the first site run) → that run removes it from the VM
-# and the mirror (promote's last action), the post-check sees 404, the handoff says so; the run's snapshot brings it back.
+# and the mirror (promote's last action), the post-check sees 404, the handoff (provenance-ok: W/handoff.md is the kit's own artifact) says so; the run's snapshot brings it back.
 sed -i "/'favicon.svg': src('favicon.svg'),/d" "$SV/site/build.mjs"
 fav=$(sha256sum < "$VMROOT/site/favicon.svg" | cut -c1-64)
 ok 'site：主页不再生成 favicon.svg → 发布' site_rel

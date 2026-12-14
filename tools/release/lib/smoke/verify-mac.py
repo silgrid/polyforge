@@ -135,8 +135,8 @@ def client_build_checks(out_dir, package_json):
                    'url.protocol === "https:" && url.hostname === tailscaleLoginHost && !url.port && !url.username && !url.password'):
         need(needle in main, f'main has {needle!r}')
     need('homePageUrl' not in main, 'main has no homePageUrl (removed with the old-channel banner, dev.27 IMGUPD)')
-    # dev.25 (D25-cleanup): the Mac image switch (switch.mjs, update.mjs, update-config.json) and its deployment records
-    # (kiri-deployment/) are gone. 签名清单 is no longer a marker: dev.27's image upgrade error (shaMismatch) names the
+    # The Mac image switch (switch.mjs, update.mjs, update-config.json) and its deployment records
+    # (kiri-deployment/) are gone. 签名清单 is not a marker: the image upgrade error (shaMismatch) names the
     # channel's signed manifest.
     for gone in ('stageUpdate', 'update-config.json', 'kiri-deployment', '已恢复原镜像与卷'):
         need(gone not in main, f'main has no {gone!r}')

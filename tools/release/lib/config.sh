@@ -1,7 +1,6 @@
 # shellcheck shell=bash
-# lib/config.sh: this machine's release settings, read from one file outside every repository (owner 12-03: the kit
-# goes into the monorepo with dev.29; credentials and environment-specific values never live in its code, and the
-# private key never enters any repository). Sourced by lib/common.sh and by vm/provision.sh, vm/vm-check.sh.
+# lib/config.sh: this machine's release settings, read from one file outside every repository (credentials and
+# environment-specific values never live in its code, and the private key never enters any repository). Sourced by lib/common.sh and by vm/provision.sh, vm/vm-check.sh.
 #
 # File: $PF_RELEASE_CONFIG, default ${XDG_CONFIG_HOME:-~/.config}/polyforge-release/release.env (per user, outside
 # the workspace and every checkout, XDG's place for a tool's settings). Template with placeholders only:
@@ -16,8 +15,8 @@ RELEASE_CONFIG_REQUIRED=(PF_RELEASE_SIGNING_KEY PF_RELEASE_PUBLIC_KEY
 # Only some commands need these (vm/provision.sh; android-smoke): they check their own.
 RELEASE_CONFIG_OPTIONAL=(PF_RELEASE_VM_ROOT_KEY PF_RELEASE_VM_HOSTKEY PF_RELEASE_VM_SSH_ALLOW_FROM PF_RELEASE_ANDROID_ENV)
 # Accepted and skipped: no variable, no check. PF_RELEASE_LEGACY_ORIGIN named the retired old /bundle/dev* server
-# (polyforge#337); dev.31's kit still requires it in the same file. Transition for the rollback to dev.31: drop this
-# list once the dev.31 rollback window closes.
+; the kit still requires it in the same file. Transition: drop this
+# list once the old-server rollback window closes.
 RELEASE_CONFIG_IGNORED=(PF_RELEASE_LEGACY_ORIGIN)
 
 release_config_file() { printf '%s\n' "${PF_RELEASE_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/polyforge-release/release.env}"; }
