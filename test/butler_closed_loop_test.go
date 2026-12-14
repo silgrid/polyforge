@@ -1,36 +1,38 @@
 package test
 
-// pf572_butler_closed_loop_test.go: the deterministic butler closed loop
+// butler_closed_loop_test.go: the deterministic butler closed loop
 // — the e2e suite that replaced the real-model scenario replay in the
 // release gate. No model anywhere: the butler is a script that follows the
 // plan and calls the REAL `pf run …` verbs against a REAL station (the dev
 // entry) and a REAL aihub, so every dispatch and decision is observable as
 // artifacts, and each scenario judges those artifacts only: the guard
-// ledger (ledger.jsonl), run.json, handoffs.jsonl, evidence.jsonl, the
+// ledger (ledger.jsonl), run.json, hand-offs.jsonl, evidence.jsonl, the
 // work item's status and comment thread, and the git state of the landing
 // chain.
 //
 // Five scenarios, one top-level test each (e2e-parallel.sh runs one process
 // per test, so the suite's wall is the slowest scenario):
 //
-//	TestPF572ButlerMainChain     the whole chain: start → step → hand-off
-//	                             (done and fail→rework) → wake → run check
-//	                             against the step's owes → the sync/publish/
-//	                             merge tools → decide --done → wrap-up
-//	TestPF572ButlerTwoTickets   two tickets driven at once, two runs that
-//	                             never touch each other
-//	TestPF572ButlerKill9Restart the station SIGKILLed mid-step and
+//	TestButlerClosedLoopRunsStepsToLanding the whole chain: start → step →
+//	                             hand-off (done and fail→rework) → wake →
+//	                             run check against the step's owes → the
+//	                             sync/publish/merge tools → decide --done →
+//	                             wrap-up
+//	TestButlerClosedLoopRunsTwoTicketsConcurrently two tickets driven at
+//	                             once, two runs that never touch each other
+//	TestButlerClosedLoopRecoversAfterKill the station SIGKILLed mid-step and
 //	                             restarted on the same state: the orphan
 //	                             session ends, the recovery report lands in
 //	                             the ledger, the script goes on
-//	TestPF572ButlerReworkLimit  review fails back to fix past the lane's
-//	                             rework budget: the run parks in
+//	TestButlerClosedLoopParksAtReworkLimit review fails back to fix past the
+//	                             lane's rework budget: the run parks in
 //	                             needs_owner and stops advancing
-//	TestPF572ButlerParkAnswer   the PASK shape: an ask hand-off parks with
-//	                             --question (one owner message in the same
-//	                             operation, the step's latest evidence
-//	                             auto-cited), the owner's ack resumes the
-//	                             run and the reply rides the next dispatch
+//	TestButlerClosedLoopAsksAndAutoCites the PASK shape: an ask hand-off
+//	                             parks with --question (one owner message in
+//	                             the same operation, the step's latest
+//	                             evidence auto-cited), the owner's ack
+//	                             resumes the run and the reply rides the
+//	                             next dispatch
 
 import (
 	"encoding/json"
@@ -49,9 +51,9 @@ import (
 // names a tool step: `pf run <name>` instead of `pf run step`), the step
 // persona reads by_step (one action per dispatch of the step).
 
-// t572Plan writes the closed-loop plan: session steps scripted by_step,
+// butlerLoopPlan writes the closed-loop plan: session steps scripted by_step,
 // the butler's step list given verbatim.
-func t572Plan(t *testing.T, inst *v1Install, wi string, byStep map[string][]map[string]any, projectSteps ...string) {
+func butlerLoopPlan(t *testing.T, inst *v1Install, wi string, byStep map[string][]map[string]any, projectSteps ...string) {
 	t.Helper()
 	writePlanExtra(t, inst, wi, nil, nil, map[string]any{
 		"by_step":       byStep,
@@ -60,14 +62,14 @@ func t572Plan(t *testing.T, inst *v1Install, wi string, byStep map[string][]map[
 	})
 }
 
-// t572Done is one completed session-step dispatch.
-func t572Done(step string) map[string]any {
+// butlerLoopDone is one completed session-step dispatch.
+func butlerLoopDone(step string) map[string]any {
 	return map[string]any{"do": "envelope", "id": step, "outcome": "completed"}
 }
 
-// t572Fail is one failed review: its hand-off carries the back header the
+// butlerLoopFail is one failed review: its hand-off carries the back header the
 // butler's rework decision reads.
-func t572Fail(step, reason string) map[string]any {
+func butlerLoopFail(step, reason string) map[string]any {
 	return map[string]any{"do": "envelope", "id": step, "outcome": "fail",
 		"output": map[string]any{"back": "fix", "fail_reason": reason}}
 }
@@ -75,28 +77,28 @@ func t572Fail(step, reason string) map[string]any {
 // ---------------------------------------------------------------------------
 // Artifacts: the guard ledger, the run, the handoffs, the evidence.
 
-type t572Change struct {
+type butlerLoopChange struct {
 	Kind, Action, Step, Session, Cause, Why, Target, Tool string
 	Evidence                                              []string
 	Result                                                struct{ Status string }
 }
 
-type t572Entry struct {
+type butlerLoopEntry struct {
 	Seq    int
-	Change t572Change
+	Change butlerLoopChange
 }
 
-func t572Ledger(t *testing.T, dir string) []t572Entry {
+func butlerLoopLedger(t *testing.T, dir string) []butlerLoopEntry {
 	t.Helper()
-	return committedRows[t572Entry](t, filepath.Join(dir, "ledger.jsonl"))
+	return committedRows[butlerLoopEntry](t, filepath.Join(dir, "ledger.jsonl"))
 }
 
-// t572Moves renders the ledger as one compact move per line: the step
+// butlerLoopMoves renders the ledger as one compact move per line: the step
 // starts, the handoffs (the ledger's hand-off entries carry no step — the
 // run's current step is carried along), the decisions (with their
 // targets) and the tool rounds — the scenario scripts compare against
 // this sequence.
-func t572Moves(ledger []t572Entry) []string {
+func butlerLoopMoves(ledger []butlerLoopEntry) []string {
 	var out []string
 	step := ""
 	for _, e := range ledger {
@@ -128,56 +130,56 @@ func t572Moves(ledger []t572Entry) []string {
 	return out
 }
 
-func t572WantMoves(t *testing.T, got, want []string) {
+func butlerLoopWantMoves(t *testing.T, got, want []string) {
 	t.Helper()
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("ledger moves:\n got  %v\n want %v", got, want)
 	}
 }
 
-type t572Handoff struct {
+type butlerLoopHandoff struct {
 	Step, Status string
 	Round        int
 }
 
-func t572Handoffs(t *testing.T, dir string) []t572Handoff {
+func butlerLoopHandoffs(t *testing.T, dir string) []butlerLoopHandoff {
 	t.Helper()
-	return committedRows[t572Handoff](t, filepath.Join(dir, "handoffs.jsonl"))
+	return committedRows[butlerLoopHandoff](t, filepath.Join(dir, "handoffs.jsonl"))
 }
 
-type t572Evidence struct {
+type butlerLoopEvidence struct {
 	ID, Label, Step string
 	Exit            int
 	Heads           map[string]struct{ Head string }
 }
 
-func t572EvidenceRows(t *testing.T, dir string) []t572Evidence {
+func butlerLoopEvidenceRows(t *testing.T, dir string) []butlerLoopEvidence {
 	t.Helper()
-	return committedRows[t572Evidence](t, filepath.Join(dir, "evidence.jsonl"))
+	return committedRows[butlerLoopEvidence](t, filepath.Join(dir, "evidence.jsonl"))
 }
 
-type t572Run struct {
+type butlerLoopRun struct {
 	Status, Awaiting, Step string
 	Round, Rework          int
 }
 
-func t572RunState(t *testing.T, dir string) t572Run {
+func butlerLoopRunState(t *testing.T, dir string) butlerLoopRun {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(dir, "run.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var run t572Run
+	var run butlerLoopRun
 	if err := json.Unmarshal(raw, &run); err != nil {
 		t.Fatal(err)
 	}
 	return run
 }
 
-// t572Comments answers the work item's comment thread — where the guard's
+// butlerLoopComments answers the work item's comment thread — where the guard's
 // decision ledger is published ([ledgerSeq=N] step@round → action lines,
 // the cited evidence on the 证据 line).
-func t572Comments(t *testing.T, inst *v1Install, wi string) []string {
+func butlerLoopComments(t *testing.T, inst *v1Install, wi string) []string {
 	t.Helper()
 	raw, err := inst.client.GetWorkItemRaw(wi)
 	if err != nil {
@@ -196,8 +198,8 @@ func t572Comments(t *testing.T, inst *v1Install, wi string) []string {
 	return out
 }
 
-// t572OwnerBox reads the owner's mailbox through the CLI (msg inbox).
-func t572OwnerBox(t *testing.T, d *v1Daemon) []map[string]any {
+// butlerLoopOwnerBox reads the owner's mailbox through the CLI (msg inbox).
+func butlerLoopOwnerBox(t *testing.T, d *v1Daemon) []map[string]any {
 	t.Helper()
 	code, out, errText := pfAs(t, d, "--json", "msg", "inbox", "--project", v1Project)
 	if code != 0 {
@@ -215,7 +217,7 @@ func t572OwnerBox(t *testing.T, d *v1Daemon) []map[string]any {
 // list minus wrap — fix → review (back fix) → sync → evidence (owes the
 // loop-labeled evidence) → publish → merge.
 
-func t572LandingLane(t *testing.T, inst *v1Install) {
+func butlerLoopLandingLane(t *testing.T, inst *v1Install) {
 	t.Helper()
 	dir := copyWorkflowsTrees(t, nil, filepath.Join(inst.root, "workflows"))
 	body := `---
@@ -250,12 +252,12 @@ Run in order. Return to fix on review failure.
 	inst.strippedWF = dir
 }
 
-// t572FakeGH is the stand-in for GitHub's PR API in the run tools' forge
+// butlerLoopFakeGH is the stand-in for GitHub's PR API in the run tools' forge
 // dialect (packages/execution/src/tools/forge.ts): `pr list` answers the
 // one PR of the branch as the --json object the forge parses, `pr create`
 // files it, `pr merge --merge --match-head-commit` performs a real --no-ff
 // merge on the origin (a local bare repo) and records the merge commit.
-const t572FakeGH = `#!/bin/sh
+const butlerLoopFakeGH = `#!/bin/sh
 echo "gh $*" >> "$FAKE_GH_STATE/calls.log"
 origin=$(git remote get-url origin 2>/dev/null) || { echo "fake gh: not in a repo with an origin" >&2; exit 2; }
 S="$FAKE_GH_STATE/$(basename "$origin" .git)"; mkdir -p "$S/prs"
@@ -326,24 +328,24 @@ case "$sub" in
 esac
 `
 
-// t572Forge is one scenario's fake GitHub: a bin dir with the fake gh
+// butlerLoopForge is one scenario's fake GitHub: a bin dir with the fake gh
 // first on the station's PATH, its state dir, and the task repo's bare
 // origin (main seeded with a baseline).
-type t572Forge struct {
+type butlerLoopForge struct {
 	bin, state, bare string
 }
 
-func t572NewForge(t *testing.T, repo string) *t572Forge {
+func butlerLoopNewForge(t *testing.T, repo string) *butlerLoopForge {
 	t.Helper()
 	root := shortTmp(t, "pf572forge")
 	t.Cleanup(func() { os.RemoveAll(root) })
-	f := &t572Forge{bin: filepath.Join(root, "bin"), state: filepath.Join(root, "gh"), bare: filepath.Join(root, repo+".git")}
+	f := &butlerLoopForge{bin: filepath.Join(root, "bin"), state: filepath.Join(root, "gh"), bare: filepath.Join(root, repo+".git")}
 	for _, d := range []string{f.bin, f.state} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(f.bin, "gh"), []byte(t572FakeGH), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(f.bin, "gh"), []byte(butlerLoopFakeGH), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	gitRun(t, "", "init", "-q", "--bare", "-b", "main", f.bare)
@@ -360,13 +362,13 @@ func t572NewForge(t *testing.T, repo string) *t572Forge {
 
 // daemonEnv puts the fake gh first on the station's PATH (the forge's `gh`
 // calls resolve there) with its state beside it.
-func (f *t572Forge) daemonEnv() daemonOpt {
+func (f *butlerLoopForge) daemonEnv() daemonOpt {
 	sep := string(os.PathListSeparator)
 	return optEnv("PATH="+f.bin+sep+os.Getenv("PATH"), "FAKE_GH_STATE="+f.state)
 }
 
-// t572Git runs git against the bare origin (outside any worktree).
-func (f *t572Forge) git(t *testing.T, args ...string) string {
+// butlerLoopGit runs git against the bare origin (outside any worktree).
+func (f *butlerLoopForge) git(t *testing.T, args ...string) string {
 	t.Helper()
 	return gitRun(t, f.bare, args...)
 }
@@ -374,29 +376,29 @@ func (f *t572Forge) git(t *testing.T, args ...string) string {
 // ---------------------------------------------------------------------------
 // Scenario 1: the main chain.
 
-func TestPF572ButlerMainChain(t *testing.T) {
-	forge := t572NewForge(t, "demo-src")
+func TestButlerClosedLoopRunsStepsToLanding(t *testing.T) {
+	forge := butlerLoopNewForge(t, "demo-src")
 	inst := newV1InstallRepos(t, []api.ProjectRepo{{Name: "demo-src", URL: "file://" + forge.bare}})
-	t572LandingLane(t, inst)
+	butlerLoopLandingLane(t, inst)
 	commit := func(n string) string {
 		return "cd repos/demo-src && echo 'loop work " + n + "' >> work.txt && git add -A && " +
 			"git -c user.name=fake-agent -c user.email=fake-agent@invalid commit -q -m 'fix work " + n + "'"
 	}
 	wi := inst.newWI(t, "pf572: the butler drives a ticket to a landed close", nil, nil)
-	t572Plan(t, inst, wi, map[string][]map[string]any{
+	butlerLoopPlan(t, inst, wi, map[string][]map[string]any{
 		"fix":      {{"do": "envelope", "id": "fix", "outcome": "completed", "run": []string{commit("one")}}, {"do": "envelope", "id": "fix", "outcome": "completed", "run": []string{commit("two")}}},
-		"review":   {t572Fail("review", "the review found the first red"), t572Done("review")},
+		"review":   {butlerLoopFail("review", "the review found the first red"), butlerLoopDone("review")},
 		"evidence": {{"do": "envelope", "id": "evidence", "outcome": "completed", "run": []string{"pf step run --label loop -- git -C repos/demo-src rev-parse HEAD"}}},
 	}, "fix", "review", "sync:tool", "evidence", "publish:tool", "merge:tool")
 	t.Cleanup(func() { killOrphans(wi) })
-	d, dir := t572Start(t, inst, wi, forge.daemonEnv())
+	d, dir := butlerLoopStart(t, inst, wi, forge.daemonEnv())
 
 	inst.waitWIStatus(t, wi, "done", 240*time.Second)
 
 	// The ledger tells the whole chain: one charged rework, then the walk
 	// through sync and evidence into publish and merge, then done.
-	ledger := t572Ledger(t, dir)
-	t572WantMoves(t, t572Moves(ledger), []string{
+	ledger := butlerLoopLedger(t, dir)
+	butlerLoopWantMoves(t, butlerLoopMoves(ledger), []string{
 		"opened",
 		"start:fix", "hand:fix", "next:review", "start:review", "hand:review", "rework:fix",
 		"start:fix", "hand:fix", "next:review", "start:review", "hand:review", "next:sync",
@@ -406,22 +408,22 @@ func TestPF572ButlerMainChain(t *testing.T) {
 		"toolstart:merge", "tooldone:merge=merged",
 		"done:",
 	})
-	if run := t572RunState(t, dir); run.Status != "done" || run.Rework != 1 || run.Step != "merge" {
+	if run := butlerLoopRunState(t, dir); run.Status != "done" || run.Rework != 1 || run.Step != "merge" {
 		t.Fatalf("final run: %+v", run)
 	}
 	// The handoffs carry the three shapes the chain saw: done, fail (with
 	// the back header the rework read) and done again.
-	for i, want := range []t572Handoff{
+	for i, want := range []butlerLoopHandoff{
 		{"fix", "done", 1}, {"review", "fail", 3}, {"fix", "done", 5}, {"review", "done", 7}, {"evidence", "done", 11},
 	} {
-		got := t572Handoffs(t, dir)
+		got := butlerLoopHandoffs(t, dir)
 		if i >= len(got) || got[i] != want {
 			t.Fatalf("handoff %d: %+v, want %+v (all: %+v)", i, got[min(i, len(got)-1)], want, got)
 		}
 	}
 	// The evidence the lane's check reads: one loop-labeled row, exit 0,
 	// taken at the head the merge then landed.
-	rows := t572EvidenceRows(t, dir)
+	rows := butlerLoopEvidenceRows(t, dir)
 	if len(rows) != 1 || rows[0].Label != "loop" || rows[0].Step != "evidence" || rows[0].Exit != 0 {
 		t.Fatalf("evidence rows: %+v", rows)
 	}
@@ -455,7 +457,7 @@ func TestPF572ButlerMainChain(t *testing.T) {
 	}
 	// The decision ledger is published as the ticket's comment thread, the
 	// evidence-citing decisions carrying their citations.
-	comments := t572Comments(t, inst, wi)
+	comments := butlerLoopComments(t, inst, wi)
 	var cited int
 	for _, body := range comments {
 		if strings.Contains(body, "next publish") && strings.Contains(body, "证据：1") {
@@ -503,14 +505,14 @@ func TestPF572ButlerMainChain(t *testing.T) {
 // ---------------------------------------------------------------------------
 // Scenario 2: two tickets at once.
 
-func TestPF572ButlerTwoTickets(t *testing.T) {
+func TestButlerClosedLoopRunsTwoTicketsConcurrently(t *testing.T) {
 	inst := newV1Install(t)
 	first := inst.newWI(t, "pf572: the first concurrent ticket", nil, nil)
 	second := inst.newWI(t, "pf572: the second concurrent ticket", nil, nil)
 	for _, wi := range []string{first, second} {
-		t572Plan(t, inst, wi, map[string][]map[string]any{
-			"fix":    {t572Done("fix")},
-			"review": {t572Done("review")},
+		butlerLoopPlan(t, inst, wi, map[string][]map[string]any{
+			"fix":    {butlerLoopDone("fix")},
+			"review": {butlerLoopDone("review")},
 		}, "fix", "review")
 	}
 	t.Cleanup(func() { killOrphans(first); killOrphans(second) })
@@ -518,7 +520,7 @@ func TestPF572ButlerTwoTickets(t *testing.T) {
 	d.start()
 	caps := map[string]string{}
 	for _, wi := range []string{first, second} {
-		caps[wi] = t572Submit(t, d, wi)
+		caps[wi] = butlerLoopSubmit(t, d, wi)
 	}
 	for _, wi := range []string{first, second} {
 		inst.waitWIStatus(t, wi, "done", 180*time.Second)
@@ -527,8 +529,8 @@ func TestPF572ButlerTwoTickets(t *testing.T) {
 	// and nothing of the other ticket's in either ledger.
 	var sessions [2]map[string]bool
 	for i, wi := range []string{first, second} {
-		ledger := t572Ledger(t, caps[wi])
-		t572WantMoves(t, t572Moves(ledger), []string{
+		ledger := butlerLoopLedger(t, caps[wi])
+		butlerLoopWantMoves(t, butlerLoopMoves(ledger), []string{
 			"opened", "start:fix", "hand:fix", "next:review", "start:review", "hand:review", "done:",
 		})
 		sessions[i] = map[string]bool{}
@@ -544,7 +546,7 @@ func TestPF572ButlerTwoTickets(t *testing.T) {
 		}
 	}
 	for _, wi := range []string{first, second} {
-		for _, row := range t572Handoffs(t, caps[wi]) {
+		for _, row := range butlerLoopHandoffs(t, caps[wi]) {
 			if row.Round > 3 || (row.Step != "fix" && row.Step != "review") || row.Status != "done" {
 				t.Fatalf("%s: foreign handoff %+v", wi, row)
 			}
@@ -555,16 +557,16 @@ func TestPF572ButlerTwoTickets(t *testing.T) {
 // ---------------------------------------------------------------------------
 // Scenario 3: kill -9 the station mid-step, restart on the same state.
 
-func TestPF572ButlerKill9Restart(t *testing.T) {
+func TestButlerClosedLoopRecoversAfterKill(t *testing.T) {
 	inst := newV1Install(t)
 	hold := t.TempDir()
 	wi := inst.newWI(t, "pf572: the station dies mid-step", nil, nil)
-	t572Plan(t, inst, wi, map[string][]map[string]any{
-		"fix":    {holdAction("fix", hold), t572Done("fix")},
-		"review": {t572Done("review")},
+	butlerLoopPlan(t, inst, wi, map[string][]map[string]any{
+		"fix":    {holdAction("fix", hold), butlerLoopDone("fix")},
+		"review": {butlerLoopDone("review")},
 	}, "fix", "review")
 	t.Cleanup(func() { killOrphans(wi) })
-	d, dir := t572Start(t, inst, wi)
+	d, dir := butlerLoopStart(t, inst, wi)
 
 	// The first dispatch holds its tool call open: the run is mid-step.
 	waitHeld(t, hold, 60*time.Second)
@@ -572,10 +574,10 @@ func TestPF572ButlerKill9Restart(t *testing.T) {
 	if sessBefore.Fingerprint == "" {
 		t.Fatal("the running ticket carries no session")
 	}
-	interrupted := t572Ledger(t, dir)
+	interrupted := butlerLoopLedger(t, dir)
 	started := interrupted[len(interrupted)-1]
 	if started.Change.Kind != "step.started" || started.Change.Step != "fix" {
-		t.Fatalf("the run is not mid-fix: %+v", t572Moves(interrupted))
+		t.Fatalf("the run is not mid-fix: %+v", butlerLoopMoves(interrupted))
 	}
 
 	// kill -9: the held step process survives its station.
@@ -591,9 +593,9 @@ func TestPF572ButlerKill9Restart(t *testing.T) {
 		return len(orphanPIDs(wi)) == 0
 	})
 	waitDeadline(t, 30*time.Second, func() string {
-		return fmt.Sprintf("no recovery report in the ledger (moves: %v)", t572Moves(t572Ledger(t, dir)))
+		return fmt.Sprintf("no recovery report in the ledger (moves: %v)", butlerLoopMoves(butlerLoopLedger(t, dir)))
 	}, func() bool {
-		for _, e := range t572Ledger(t, dir) {
+		for _, e := range butlerLoopLedger(t, dir) {
 			if e.Change.Kind == "step.ended" && e.Change.Cause == "station_restart" && e.Change.Session == started.Change.Session {
 				return true
 			}
@@ -602,8 +604,8 @@ func TestPF572ButlerKill9Restart(t *testing.T) {
 	})
 
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)
-	ledger := t572Ledger(t, dir)
-	t572WantMoves(t, t572Moves(ledger), []string{
+	ledger := butlerLoopLedger(t, dir)
+	butlerLoopWantMoves(t, butlerLoopMoves(ledger), []string{
 		"opened",
 		"start:fix", "ended:station_restart", "start:fix", "hand:fix",
 		"next:review", "start:review", "hand:review", "done:",
@@ -619,7 +621,7 @@ func TestPF572ButlerKill9Restart(t *testing.T) {
 	if !resumed {
 		t.Fatalf("the interrupted fix was not resumed with session %s: %+v", started.Change.Session, ledger)
 	}
-	if run := t572RunState(t, dir); run.Status != "done" {
+	if run := butlerLoopRunState(t, dir); run.Status != "done" {
 		t.Fatalf("final run: %+v", run)
 	}
 }
@@ -627,50 +629,50 @@ func TestPF572ButlerKill9Restart(t *testing.T) {
 // ---------------------------------------------------------------------------
 // Scenario 4: rework to the limit parks the run.
 
-func TestPF572ButlerReworkLimit(t *testing.T) {
+func TestButlerClosedLoopParksAtReworkLimit(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "pf572: review keeps failing back to fix", nil, nil)
-	t572Plan(t, inst, wi, map[string][]map[string]any{
-		"fix":    {t572Done("fix"), t572Done("fix"), t572Done("fix")},
-		"review": {t572Fail("review", "red one"), t572Fail("review", "red two"), t572Fail("review", "red three")},
+	butlerLoopPlan(t, inst, wi, map[string][]map[string]any{
+		"fix":    {butlerLoopDone("fix"), butlerLoopDone("fix"), butlerLoopDone("fix")},
+		"review": {butlerLoopFail("review", "red one"), butlerLoopFail("review", "red two"), butlerLoopFail("review", "red three")},
 	}, "fix", "review")
 	t.Cleanup(func() { killOrphans(wi) })
-	_, dir := t572Start(t, inst, wi)
+	_, dir := butlerLoopStart(t, inst, wi)
 
 	// The lane's budget is two reworks; the third rework decision parks the
 	// run in needs_owner awaiting the owner.
 	inst.waitWIStatus(t, wi, "paused", 240*time.Second)
-	if run := t572RunState(t, dir); run.Status != "needs_owner" || run.Awaiting != "owner" || run.Rework != 2 || run.Step != "review" {
+	if run := butlerLoopRunState(t, dir); run.Status != "needs_owner" || run.Awaiting != "owner" || run.Rework != 2 || run.Step != "review" {
 		t.Fatalf("the parked run: %+v", run)
 	}
-	ledger := t572Ledger(t, dir)
-	t572WantMoves(t, t572Moves(ledger), []string{
+	ledger := butlerLoopLedger(t, dir)
+	butlerLoopWantMoves(t, butlerLoopMoves(ledger), []string{
 		"opened",
 		"start:fix", "hand:fix", "next:review", "start:review", "hand:review", "rework:fix",
 		"start:fix", "hand:fix", "next:review", "start:review", "hand:review", "rework:fix",
 		"start:fix", "hand:fix", "next:review", "start:review", "hand:review", "rework:fix",
 	})
-	if got := len(t572Handoffs(t, dir)); got != 6 {
+	if got := len(butlerLoopHandoffs(t, dir)); got != 6 {
 		t.Fatalf("handoffs: %d, want the six scripted rounds", got)
 	}
 	// The three rework decisions are on the ticket's comment thread.
 	var reworks int
-	for _, body := range t572Comments(t, inst, wi) {
+	for _, body := range butlerLoopComments(t, inst, wi) {
 		if strings.Contains(body, "→ rework fix") {
 			reworks++
 		}
 	}
 	if reworks != 3 {
-		t.Fatalf("rework comments: %d, want 3 (%v)", reworks, t572Comments(t, inst, wi))
+		t.Fatalf("rework comments: %d, want 3 (%v)", reworks, butlerLoopComments(t, inst, wi))
 	}
 	// Past the wake window nothing advances: no new dispatch, no new
 	// ledger entry — the parked run stays parked.
 	parked := len(ledger)
 	dispatches := len(spawnJournal(t, dir))
 	time.Sleep(25 * time.Second)
-	if again := t572Ledger(t, dir); len(again) != parked {
-		t.Fatalf("the parked run advanced: %v", t572Moves(again))
-	} else if run := t572RunState(t, dir); run.Status != "needs_owner" || run.Awaiting != "owner" {
+	if again := butlerLoopLedger(t, dir); len(again) != parked {
+		t.Fatalf("the parked run advanced: %v", butlerLoopMoves(again))
+	} else if run := butlerLoopRunState(t, dir); run.Status != "needs_owner" || run.Awaiting != "owner" {
 		t.Fatalf("the parked run changed: %+v", run)
 	} else if got := len(spawnJournal(t, dir)); got != dispatches {
 		t.Fatalf("the parked run dispatched again: %d → %d", dispatches, got)
@@ -680,21 +682,21 @@ func TestPF572ButlerReworkLimit(t *testing.T) {
 // ---------------------------------------------------------------------------
 // Scenario 5: park with a question (PASK), answer, resume.
 
-func TestPF572ButlerParkAnswer(t *testing.T) {
+func TestButlerClosedLoopAsksAndAutoCites(t *testing.T) {
 	inst := newV1Install(t)
 	question := "which wording should the final line take?"
 	answer := "照复核建议的措辞收尾"
 	wi := inst.newWI(t, "pf572: a step that asks its owner", nil, nil)
-	t572Plan(t, inst, wi, map[string][]map[string]any{
+	butlerLoopPlan(t, inst, wi, map[string][]map[string]any{
 		"fix": {
 			{"do": "envelope", "id": "fix", "outcome": "ask", "question": question,
 				"run": []string{"pf step run --label fixwork -- true"}},
-			t572Done("fix"),
+			butlerLoopDone("fix"),
 		},
-		"review": {t572Done("review")},
+		"review": {butlerLoopDone("review")},
 	}, "fix", "review")
 	t.Cleanup(func() { killOrphans(wi) })
-	d, dir := t572Start(t, inst, wi)
+	d, dir := butlerLoopStart(t, inst, wi)
 
 	inst.waitWIStatus(t, wi, "paused", 180*time.Second)
 	// The parked fix: awaiting the owner, the ask hand-off on record.
@@ -721,11 +723,11 @@ func TestPF572ButlerParkAnswer(t *testing.T) {
 	}
 	// The park and its question are one operation: exactly one owner
 	// message, and the decision cites the step's latest evidence.
-	rows := t572EvidenceRows(t, dir)
+	rows := butlerLoopEvidenceRows(t, dir)
 	if len(rows) != 1 || rows[0].Label != "fixwork" || rows[0].Step != "fix" {
 		t.Fatalf("evidence rows: %+v", rows)
 	}
-	box := t572OwnerBox(t, d)
+	box := butlerLoopOwnerBox(t, d)
 	if len(box) != 1 || box[0]["text"] != question || box[0]["from"] != "butler:default/"+v1Project {
 		t.Fatalf("the owner's box: %+v", box)
 	}
@@ -733,8 +735,8 @@ func TestPF572ButlerParkAnswer(t *testing.T) {
 	if box[0]["id"] != parked.Questions[len(parked.Questions)-1].ID || ref["wi"] != wi {
 		t.Fatalf("the question and the mailbox disagree: %+v %+v", parked.Questions, box)
 	}
-	var park *t572Entry
-	for _, e := range t572Ledger(t, dir) {
+	var park *butlerLoopEntry
+	for _, e := range butlerLoopLedger(t, dir) {
 		if e.Change.Kind == "decision" && e.Change.Action == "park" {
 			park = &e
 		}
@@ -743,13 +745,13 @@ func TestPF572ButlerParkAnswer(t *testing.T) {
 		t.Fatalf("the park decision's citations: %+v", park)
 	}
 	var cited bool
-	for _, body := range t572Comments(t, inst, wi) {
+	for _, body := range butlerLoopComments(t, inst, wi) {
 		if strings.Contains(body, "→ park") && strings.Contains(body, "证据："+rows[0].ID) {
 			cited = true
 		}
 	}
 	if !cited {
-		t.Fatalf("no park comment cites evidence %s (%v)", rows[0].ID, t572Comments(t, inst, wi))
+		t.Fatalf("no park comment cites evidence %s (%v)", rows[0].ID, butlerLoopComments(t, inst, wi))
 	}
 
 	// The owner answers: the ack resumes the run, and the reply rides the
@@ -759,8 +761,8 @@ func TestPF572ButlerParkAnswer(t *testing.T) {
 		t.Fatalf("msg ack: %d %s %s", code, out, errText)
 	}
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)
-	ledger := t572Ledger(t, dir)
-	t572WantMoves(t, t572Moves(ledger), []string{
+	ledger := butlerLoopLedger(t, dir)
+	butlerLoopWantMoves(t, butlerLoopMoves(ledger), []string{
 		"opened",
 		"start:fix", "hand:fix", "park:",
 		"resumed", "start:fix", "hand:fix",
@@ -790,26 +792,26 @@ func TestPF572ButlerParkAnswer(t *testing.T) {
 		t.Fatalf("the butler never played the owner's answer (journal: %+v)", fakeJournal(t, d.workspace))
 	}
 	// The answered question left the owner's unread box.
-	for _, row := range t572OwnerBox(t, d) {
+	for _, row := range butlerLoopOwnerBox(t, d) {
 		if read, _ := row["read"].(bool); !read {
 			t.Fatalf("the answered question is still unread: %+v", row)
 		}
 	}
 }
 
-// t572Start boots the session daemon with opts and submits wi (its plan
-// already written through t572Plan), answering its capsule dir.
-func t572Start(t *testing.T, inst *v1Install, wi string, opts ...daemonOpt) (*v1Daemon, string) {
+// butlerLoopStart boots the session daemon with opts and submits wi (its plan
+// already written through butlerLoopPlan), answering its capsule dir.
+func butlerLoopStart(t *testing.T, inst *v1Install, wi string, opts ...daemonOpt) (*v1Daemon, string) {
 	t.Helper()
 	d := newSessionDaemon(t, inst, opts...)
 	d.start()
-	return d, t572Submit(t, d, wi)
+	return d, butlerLoopSubmit(t, d, wi)
 }
 
-// t572Submit submits wi to a started daemon and answers its capsule dir
+// butlerLoopSubmit submits wi to a started daemon and answers its capsule dir
 // (submitSessionPlan's submit half — the daemon starts once per scenario,
 // however many tickets it drives).
-func t572Submit(t *testing.T, d *v1Daemon, wi string) string {
+func butlerLoopSubmit(t *testing.T, d *v1Daemon, wi string) string {
 	t.Helper()
 	d.pf(t, "submit", wi)
 	dir := filepath.Join(d.dataDir, "cells", "default", "capsules", wi)
