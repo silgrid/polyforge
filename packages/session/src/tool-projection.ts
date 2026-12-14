@@ -43,13 +43,14 @@ const toolResultLimit = 8 * 1024;
 
 /**
  * `text` as it is when its JSON encoding fits `limit` bytes, else its start with `suffix`, halved until the whole
- * fits. The two bounds differ in their callers: the tool result summary's 8 KiB English mark, the history's
- * tool-result text 4 KiB Chinese one.
+ * fits; `room` is the first cut's size (the whole text for a caller that assembles its own bounded preview). The
+ * two bounds differ in their callers: the tool result summary's 8 KiB English mark, the history's tool-result
+ * text 4 KiB Chinese one.
  */
-export function boundedText(text: string, limit: number, suffix: string): string {
+export function boundedText(text: string, limit: number, suffix: string, room = limit - suffix.length): string {
   if (Buffer.byteLength(JSON.stringify(text)) <= limit) return text;
   // A UTF-16 slice may land in the middle of a surrogate pair.
-  let preview = unpaired(text.slice(0, limit - suffix.length));
+  let preview = unpaired(text.slice(0, room));
   while (Buffer.byteLength(JSON.stringify(preview + suffix)) > limit) {
     preview = unpaired(preview.slice(0, Math.floor(preview.length / 2)));
   }
@@ -81,10 +82,12 @@ export function boundToolResult(result: unknown, texts: () => string[], omitted?
     preview += text.slice(0, toolResultLimit - preview.length);
     if (preview.length >= toolResultLimit) break;
   }
-  // The summary the page reads costs its JSON wrapper's bytes too; the omitted mark replaces an empty preview.
+  // The summary the page read costs its JSON wrapper's bytes too; the assembled preview is already bounded, so the
+  // first cut is the whole of it; the omitted mark replaces an empty preview.
+  const mark = '\n… [tool output truncated]';
   const overhead = Buffer.byteLength(JSON.stringify({ content: [{ type: 'text', text: '' }] })) - 2;
-  const text = preview ? boundedText(preview, toolResultLimit - overhead, '\n… [tool output truncated]')
-    : omitted ?? '\n… [tool output truncated]';
+  const text = preview ? boundedText(preview, toolResultLimit - overhead, mark, preview.length)
+    : omitted ?? mark;
   return { content: [{ type: 'text', text }] };
 }
 
