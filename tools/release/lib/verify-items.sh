@@ -36,7 +36,7 @@ VERIFY_ITEMS=(typecheck test-unit test-browser test-e2e-workstation test-desktop
 VERIFY_KIT_IN=(tools/release/lib/verify-items.sh tools/release/lib/common.sh package.json package-lock.json)
 # the client and what it builds and imports: @polyforge/* (packages/), the host service's modules its tests import
 # (apps/station/), the shared tsconfig; its fixtures and e2e also read the repo's workflows/ and skills/
-CLIENT_TS=('apps/desktop/*' 'packages/*' 'apps/pf/*' 'apps/station/*' 'apps/hostop/state/*' apps/station/bundle/native-layout.mjs tsconfig.base.json)
+CLIENT_TS=('apps/desktop/*' 'packages/*' 'apps/pf/*' 'apps/station/*' 'apps/hostop/state/*' tsconfig.base.json)
 CLIENT_IN=("${CLIENT_TS[@]}" 'workflows/*' 'skills/*')
 # the client's test files, each the one check's whose command runs it (no other file imports them)
 CLIENT_UNIT=('apps/desktop/test/*.test.ts')
@@ -46,11 +46,11 @@ CLIENT_SPECS=("${CLIENT_SPEC_FILES[@]}" apps/desktop/playwright.config.ts)
 CLIENT_E2E=(apps/desktop/test/workstation-e2e.mjs)
 CLIENT_DESKTOP=(apps/desktop/test/desktop-smoke.mjs)
 # what the client's tests read outside apps/desktop (test/inputs-reach.mjs keeps these lists whole): the unit tests the
-# brand icons, the Android launcher icon and the home page's favicon (brand-icon), the native host packer, its layout
-# and what it packs (native-local-build, native-ordinary-uninstall); the
+# brand icons, the Android launcher icon and the home page's favicon (brand-icon) and the hostop tree the native install
+# tests read (native-ordinary-install); the
 # browser specs the Android and iOS shells' sources their shims mirror (android-shim, ios-shim) and the brand mark
 CLIENT_UNIT_READS=('apps/brand/*' conformance/tables/candidate-vectors.json apps/android/app/src/main/res/values/ic_launcher.xml apps/site/src/favicon.svg
-  'apps/station/bundle/*' 'apps/hostop/*')
+  'apps/hostop/*')
 CLIENT_BROWSER_READS=(test/ts/github-fixture.mts 'apps/brand/*' apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt
   apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift)
 # the station checks' own test files (the globs their commands run)

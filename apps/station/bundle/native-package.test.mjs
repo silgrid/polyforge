@@ -45,7 +45,7 @@ function fixture(t) {
 
 test('both Linux architectures package a directly usable version root with stable metadata', { timeout: 120_000 }, async t => {
   const f = fixture(t);
-  const { readNativeRelease } = await import('./native-layout.mjs');
+  const { readNativeRelease } = await import('@polyforge/host');
   for (const arch of ['amd64', 'arm64']) {
     const [result, archive] = f.pack(arch);
     assert.equal(result.status, 0, result.stderr);
@@ -70,7 +70,7 @@ test('both Linux architectures package a directly usable version root with stabl
 
 test('Darwin arm64 packages pf-pty, and retention keeps three published dev pairs per system', { timeout: 120_000 }, async t => {
   const f = fixture(t);
-  const { readNativeRelease } = await import('./native-layout.mjs');
+  const { readNativeRelease } = await import('@polyforge/host');
   function older(os) {
     return ['0910', '0920', '0925'].flatMap(time => {
       const name = `polyforge-host-${version.replace('0930', time)}-${os}-arm64.tar`;

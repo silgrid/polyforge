@@ -37,13 +37,14 @@ test('a service module\'s import.meta.url names its station/ place, import.meta.
   assert.deepEqual(answer, { asset: pathToFileURL(join(out, 'assets/worker.py')).href, nested: false, main: true, version: 'v0.3.0-dev.29', commit: 'abc123' });
 });
 
-// The station's /status reports the version of pf's kernel/version.ts (pf-station engine/status.ts imports it): the
-// build stamps that module, a workspace package, with bin/pf's own version and commit, as bin/pf's build stamps it.
-test('the stamp reaches pf\'s kernel version module, the one the station\'s /status reads', { timeout: 60_000 }, async t => {
+// The station's /status reports the build version — @polyforge/host's version module, the one pf's kernel/version.ts
+// re-exports: the build stamps that module, a workspace package, with bin/pf's own version and commit, as bin/pf's build
+// stamps it.
+test('the stamp reaches the version module the station\'s /status reads', { timeout: 60_000 }, async t => {
   const kernel = fileURLToPath(new URL('../../pf/src/kernel/version.ts', import.meta.url));
   const status = readFileSync(fileURLToPath(new URL('../src/engine/status.ts', import.meta.url)), 'utf8');
   // status.ts takes `version` (and other names) from that module: whatever else it imports, the stamped binding is read
-  assert.match(status, /^import \{[^}]*\bversion\b[^}]*\} from '(?:\.\.\/){3}pf\/src\/kernel\/index\.ts';$/m);
+  assert.match(status, /^import \{[^}]*\bversion\b[^}]*\} from '@polyforge\/host';$/m);
   const root = await tree(t, { 'svc/main.ts': `import { versionJSON } from ${JSON.stringify(kernel)};\nconsole.log(versionJSON());\n` });
   const out = join(root, 'out');
   await buildStation({ out, version: 'v0.3.0-dev.29', commit: 'abc123', root: join(root, 'svc'), entries: { 'main.mjs': 'main.ts' } });

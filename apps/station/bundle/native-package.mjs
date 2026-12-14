@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { parseHostVersion, parseReleasePayloadVersion } from '@polyforge/contract';
 import { buildStation } from './build-station.mjs';
-import { nativeFilename, PTY_ENTRY, requiredFiles } from './native-layout.mjs';
+import { nativeFilename, PTY_ENTRY, requiredFiles } from '@polyforge/host';
 import { bundleInputs, stationEntries } from './package.mjs';
 
 const usage = 'Usage: node native-package.mjs --unsigned --version V --min-client V [--os linux|darwin] --arch amd64|arm64\n'
