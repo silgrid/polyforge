@@ -1,11 +1,8 @@
 // protocol.ts — @polyforge/contract/host's `protocol`: the wire types the runtime, the observer and the watch face
 // speak (each an interface and its Go type descriptor in the Go pf's field order and tag options; each field's
-// trailing comment names the dev.28 Go field and type), plus the common/protocol string constants (polyforge#286
-// dev.29 CDEDUP: one copy for D1d's runtime/core and D3d's observe; Go: internal/common/protocol/protocol.go:61-106,
-// pinned by conformance/tables/cdedup-protocol-consts.json, frozen from conformance/go/cdedupxval, deleted with the
-// Go pf; test/contract-protocol-consts.test.ts). Hand-maintained since dev.30 (polyforge#286 ROUTES): the TS
-// station and pf are its only implementation; the types were generated from the dev.28 Go pf's schema export until
-// then.
+// trailing comment names the dev.28 Go field and type; Go: internal/common/protocol/protocol.go). Hand-maintained
+// since dev.30 (polyforge#286 ROUTES): the TS station and pf are its only implementation; the types were generated
+// from the dev.28 Go pf's schema export until then.
 
 import { go, type GoType } from './gotype.ts';
 import * as api from './api.ts';

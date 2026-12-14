@@ -19,8 +19,6 @@ import * as wistatus from './wistatus.ts';
 
 /** The attrs key the gate writes its last answer under. */
 export const ReleaseGateAttr = 'release_gate';
-/** The section of a version ticket's content the gate rewrites on each change. */
-export const ReleaseGateHeading = '## 发版门禁';
 /** A batch's record and a fix ticket's known red: data-format names, read whatever lane wrote them. */
 export const BatchAttr = 'integration_batch';
 export const KnownRedAttr = 'known_red';
@@ -86,17 +84,6 @@ export function cutoffDecision(
     return { milestone: p.next ?? null, redirected: true, cutoff_at: p.cutoff_at };
   }
   return { milestone, redirected: false, cutoff_at: '' };
-}
-
-/** Whether a branch's mainline is frozen: an open version ticket whose gate once found its milestone finished. */
-export function frozenSince(versionTickets: readonly GateWorkItem[]): string {
-  let first = '';
-  for (const it of versionTickets) {
-    if (isTerminal(it.status)) continue;
-    const at = releasePlanOf(it.attrs).plan?.frozen_at ?? '';
-    if (at !== '' && (first === '' || (stampOf(at) ?? 0) < (stampOf(first) ?? 0))) first = at;
-  }
-  return first;
 }
 
 /**
@@ -503,21 +490,4 @@ export function evaluateReleaseGate(inp: GateInputs): GateResult {
   items.push({ id: '5', ok: d5.length === 0, title: '每个人工核对项都有记录', details: d5 });
 
   return { pass: items.every((i) => i.ok), items, blockers, batch, rehearsal, milestoneFinished };
-}
-
-/** content with its `## 发版门禁` section replaced by body (appended when absent). */
-export function replaceGateSection(content: string, body: string): string {
-  const lines = content.split('\n');
-  for (let i = 0; i < lines.length; i++) {
-    if (trimSpace(lines[i]!) !== ReleaseGateHeading) continue;
-    let j = i + 1;
-    while (j < lines.length && !/^#{1,2} /.test(trimSpace(lines[j]!))) j++;
-    const out = [...lines.slice(0, i + 1), '', ...trimSpace(body).split('\n')];
-    if (j < lines.length) out.push('', ...lines.slice(j));
-    else out.push('');
-    return out.join('\n');
-  }
-  let b = content.replace(/\n+$/, '');
-  if (b !== '') b += '\n\n';
-  return b + ReleaseGateHeading + '\n\n' + trimSpace(body) + '\n';
 }
