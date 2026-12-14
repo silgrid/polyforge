@@ -20,6 +20,8 @@
     "./kit/components": "./src/kit/components/index.ts",
     "./kit/state": "./src/kit/state/index.ts",
     "./kit/theme": "./src/kit/theme/index.ts",
+    "./host": "./src/host/index.ts",
+    "./host/debug": "./src/host/debug/index.ts",
     "./memory": "./src/memory/index.ts",
     "./messaging": "./src/messaging/index.ts",
     "./session/model": "./src/session/model/index.ts",
