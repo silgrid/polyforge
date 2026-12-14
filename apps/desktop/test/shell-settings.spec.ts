@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/* apps/desktop/src/renderer/SettingsView.tsx apps/desktop/src/renderer/settings/SettingsInterface.tsx apps/desktop/src/renderer/WorkspaceShell.tsx packages/ui/src/kit/shell-preferences.ts apps/desktop/src/renderer/index.html
+// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/* apps/desktop/src/renderer/SettingsView.tsx packages/ui/src/settings/SettingsInterface.tsx apps/desktop/src/renderer/WorkspaceShell.tsx packages/ui/src/kit/shell-preferences.ts apps/desktop/src/renderer/index.html
 import { expect, test } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';
 
