@@ -204,7 +204,7 @@ function errURL(u: URL): string {
 }
 
 /** Go's urlErrorOp: "Get", "Post", ... */
-function op(method: string): string {
+export function op(method: string): string {
   if (method === '') return 'Get';
   return method[0] + method.slice(1).toLowerCase();
 }

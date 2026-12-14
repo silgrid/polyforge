@@ -7,7 +7,7 @@
 // by Content-Length, chunked, or the server's close. The wire is
 // interface.md §2.
 
-import { AihubClient, decodeAnswer, type HubTransport } from '@polyforge/hub';
+import { AihubClient, decodeAnswer, op, query, type HubTransport } from '@polyforge/hub';
 import { diagnosticString, GoRawJSON, PfError } from '@polyforge/kernel';
 import { api, decode, encodeDocument, trimSpace } from '@polyforge/contract/host';
 import type { EngineTransport, RawJSON } from '../kernel/op.ts';
@@ -66,11 +66,6 @@ const binary = (s: string): string => Buffer.from(s, 'utf8').toString('latin1');
 function canonicalKey(k: string): string {
   if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(k)) return k;
   return k.toLowerCase().replace(/(^|-)([a-z])/g, (_m, p: string, c: string) => p + c.toUpperCase());
-}
-
-/** Go's urlErrorOp: "Get", "Post", … */
-function goOp(method: string): string {
-  return method === '' ? 'Get' : method[0] + method.slice(1).toLowerCase();
 }
 
 /** The CLI's EngineTransport over the station socket. */
@@ -133,7 +128,7 @@ export async function callEngine(engine: EngineTransport, method: string, path: 
     res = await engine.request({ method, path: target, headers, body: payload, signal: opts.signal });
   } catch (e) {
     if (e instanceof PfError) throw e;
-    throw new RequestError(`${goOp(method)} ${diagnosticString(`http://${engineHost}${target}`)}: ${(e as Error).message}`, { cause: e });
+    throw new RequestError(`${op(method)} ${diagnosticString(`http://${engineHost}${target}`)}: ${(e as Error).message}`, { cause: e });
   }
   if (res.status < 200 || res.status > 299) throw parseWireError(res.status, res.body);
   const b = res.body;
@@ -193,8 +188,7 @@ export function newProxyClient(socket: string, profile: string, opts: { token?: 
 }
 
 
+/** The socket calls' query string: the hub client's own encoder over a record of fields. */
 export function watchQuery(fields: Record<string, string>): string {
-  const query = new URLSearchParams(fields);
-  query.sort();
-  return query.toString().replaceAll('%7E', '~').replaceAll('*', '%2A');
+  return query(new URLSearchParams(fields));
 }
