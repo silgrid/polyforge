@@ -25,7 +25,7 @@ const maxQueuedBytes = 256 * 1024;
 export const terminalLifetimeMs = 12 * 60 * 60 * 1000;
 /**
  * How long a terminal no page holds keeps running for a page to attach it again (its stream dropped, the page reloaded, a
- * phone slept): 30 minutes, the same on a desktop and a phone (owner Q2, dev.30).
+ * phone slept): 30 minutes, the same on a desktop and a phone (owner Q2).
  */
 export const detachedGraceMs = 30 * 60 * 1000;
 /**

@@ -1,5 +1,5 @@
-// cwd.ts — the cwd a project-taking call runs in, resolved against the Cell index (moved from the pf CLI's
-// workflows verbs, polyforge#572 T2D; Go: verbs_workflows.go cwdWorkspace): the directory's candidate Cells, or the
+// cwd.ts — the cwd a project-taking call runs in, resolved against the Cell index (Go: verbs_workflows.go
+// cwdWorkspace): the directory's candidate Cells, or the
 // routed Cell's own plan. pf's CliContext satisfies the context interface structurally.
 
 import { resolve } from 'node:path';

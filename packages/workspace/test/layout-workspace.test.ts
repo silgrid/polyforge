@@ -1,4 +1,4 @@
-// The workspace layout port (polyforge#286 dev.29 B2) against
+// The workspace layout port against
 // internal/polyforge/workspace/layout_test.go, test for test and subtest
 // for subtest, plus TaskScratch's own cases (Go tests them from
 // internal/polyforge/task/w121_task_scratch_test.go) and TS-only cases

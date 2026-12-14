@@ -220,7 +220,7 @@ function piModelIds(value: unknown): string[] | undefined {
   const data = record(value);
   // Transition: dev.22 and earlier write and read the single `modelId`; reading it keeps their connections across a
   // rollback. Delete with a one-time marker migration before the v0.3.0 release, once rolling back to ≤0.3.0-dev.22 is
-  // no longer supported.
+  // past the supported rollback horizon.
   const ids = data && Object.hasOwn(data, 'modelIds') ? data.modelIds : [data?.modelId];
   if (Array.isArray(ids) && ids.every(validModelId) && new Set(ids).size === ids.length) return ids;
 }
@@ -595,7 +595,7 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
     }
   }
 
-  // pf dispatches the tiers' and lanes' pi candidates, and the daemon refuses a pi model Pi no longer lists.
+  // pf dispatches the tiers' and lanes' pi candidates, and the daemon refuses a pi model Pi has delisted.
   // One pf read answers for every model a write takes out.
   const unreadableReferences = () => conflict('无法读取主机默认回退链与工作流的模型引用，请稍后重试。');
   async function referencesOf(provider: string, modelIds: readonly string[]) {
@@ -802,7 +802,7 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
       const display = [auth.name, auth.address, ...modelIds, ...disabled.map(model => model.id as string)];
       if (exposesKey(display, current?.apiKey) || exposesKey(display, apiKey)) throw invalid('显示字段不能包含 API Key。');
       const authFields = authWrite ? { name, baseUrl: address, api: protocol, apiKey: apiKey ?? current?.apiKey } : {};
-      // Keep unrelated marker fields. The legacy single-model field is replaced by modelIds.
+      // Keep unrelated marker fields. The single-model field is replaced by modelIds.
       const { modelId: _legacy, disabledModels: _parked, ...extra } = record(current?.[markerKey]) ?? {};
       providers[key] = { ...current, ...authFields, models, [markerKey]: { ...extra, name: auth.name, address: auth.address, modelIds,
         ...(disabled.length ? { disabledModels: disabled } : {}) } };

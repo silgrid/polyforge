@@ -1,7 +1,7 @@
 // scratch.ts — scratch/'s category scan and prune, and the scratch
-// directories of one background task (polyforge#286 dev.29 B2: a port of
+// directories of one background task (a port of
 // internal/polyforge/workspace/layout.go's Scratch, scratch_task.go and
-// ctime_linux.go; polyforge#121).
+// ctime_linux.go).
 //
 // Times are Go time.Time values as Unix nanoseconds (bigint): mtimeNs and
 // ctimeNs of a bigint lstat. ZeroTimeNs is Go's zero time.Time.

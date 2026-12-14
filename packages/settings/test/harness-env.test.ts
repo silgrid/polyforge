@@ -65,7 +65,7 @@ test('Claude: a set or delete changes its one env entry and keeps every other ke
   assert.ok((await lstat(fx.settings)).isSymbolicLink());
   assert.equal((await stat(target)).mode & 0o777, 0o600);
 
-  // A hand-written entry is the owner's to change here too (owner 12-06 ⑦).
+  // A hand-written entry is the owner's to change here too.
   const edited = service.write({ action: 'set', harness: 'claude', name: 'OWN_SECRET', value: secretValue, version: set.claude.version });
   assert.ok('claude' in edited);
   assert.deepEqual(service.write({ action: 'reveal', harness: 'claude', name: 'OWN_SECRET' }), { value: secretValue });

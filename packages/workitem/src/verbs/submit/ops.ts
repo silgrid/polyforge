@@ -1,4 +1,4 @@
-// submit/ops.ts — the submit business every claim runs first (polyforge#286 dev.29 C5; Go: internal/polyforge/cli/
+// submit/ops.ts — the submit business every claim runs first (Go: internal/polyforge/cli/
 // verbs_daemon.go submitPrecheck/submitReady/submitRefusal/submitBlockedGuidance/submitAcceptanceCheck/
 // submitAnalysisCheck/wiHasReleaseProgress/wiDisplayName and render.go waitingText/waitingSplit): `pf submit`
 // and `pf submit --session` call them with the CLI's OpContext, the station with its own. The lane rule is injected
@@ -77,7 +77,7 @@ export async function submitRefusal(hub: AihubClient, name: string, err: unknown
   return new PfError(ae.code, detail, ae.extra);
 }
 
-/** Go submitBlockedGuidance: the unmerged blockers (the caller's read of waiting_for) and how to clear each kind (polyforge#77). */
+/** Go submitBlockedGuidance: the unmerged blockers (the caller's read of waiting_for) and how to clear each kind. */
 async function submitBlockedGuidance(hub: AihubClient, name: string): Promise<string> {
   let waiting = '';
   let edges: string[] = [];
@@ -101,7 +101,7 @@ async function submitBlockedGuidance(hub: AihubClient, name: string): Promise<st
 /** waiting_for's via for a child of a bundle-bound parent (render.go waitingViaChild). */
 export const waitingViaChild = 'child';
 
-/** render.go waitingText: "polyforge#3 (running), polyforge#5 (child, failed)". */
+/** render.go waitingText: "<ref> (running), <ref> (child, failed)". */
 export function waitingText(list: readonly api.WaitingBlocker[]): string {
   return list.map((b) => (b.via === waitingViaChild ? `${b.slug ?? ''} (child, ${b.status ?? ''})` : `${b.slug ?? ''} (${b.status ?? ''})`)).join(', ');
 }
@@ -132,7 +132,7 @@ export async function submitAcceptanceCheck(wi: api.WorkItem, name: string, lane
 /**
  * Go submitAnalysisCheck: an execution ticket with no `## 分析` content on
  * a lane that requires acceptance is refused — unless it already made
- * release progress (polyforge#47 AC6).
+ * release progress.
  */
 export async function submitAnalysisCheck(hub: AihubClient, wi: api.WorkItem, name: string, laneRequires: LaneRequires): Promise<void> {
   const bundle = bundleOf(wi);

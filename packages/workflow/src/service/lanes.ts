@@ -1,6 +1,6 @@
 // lanes.ts — the lane reads over one lane set: what pf's queue, workflows
 // and doctor verbs, the station's settings service and work-item pages
-// share (polyforge#286 dev.29 C2; Go: internal/polyforge/cli/
+// share (Go: internal/polyforge/cli/
 // verbs_aihub.go's lane helpers). Each function builds on workflow() over
 // one factory root (the daemon's installed set) and, where a Cell's mapping
 // resolves it, the workspace's own lanes; the Cell wiring (the daemon's
