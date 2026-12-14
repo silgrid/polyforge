@@ -278,7 +278,7 @@ test('a background task that ends after its turn keeps the card it belongs to an
   emit({ type: 'tool_execution_start', toolCallId: 'bash', toolName: 'Bash', args: { command: 'npm run build', run_in_background: true } });
   emit({ type: 'background_task', taskId: 'build', kind: 'bash', label: 'npm run build', status: 'running', toolCallId: 'bash', startedAt: 5 });
   const toolKey = events.find(event => event.type === 'tool_execution_start')!.toolKey;
-  // The turn ends; the task's call is no longer in it.
+  // The turn ends; the task's call has left it.
   emit({ type: 'agent_settled' });
   emit({ type: 'background_task', taskId: 'build', kind: 'bash', label: 'npm run build', status: 'completed', toolCallId: 'bash' });
   assert.deepEqual(events.at(-1), { type: 'background_task', taskId: 'build', kind: 'bash', label: 'npm run build', status: 'completed',

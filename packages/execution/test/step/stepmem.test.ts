@@ -1,4 +1,4 @@
-// stepmem (polyforge#286 dev.29 E1; Go: internal/polyforge/daemon/stepmem_test.go, memface_test.go): the step's
+// stepmem: the step's
 // memory face — recall scoped to its job's project with nothing browse-shaped forwarded, memory show of its own
 // project only, remember stored with the station-stamped step writer (the calling dispatch's model from the
 // execution record, never the request's), idempotent by its key and refusing a second summary; and the claim-time

@@ -1,5 +1,5 @@
-// prohibited.ts — Go: internal/common/harness/prohibited.go (polyforge#286 dev.29 D2b): the prohibited-actions
-// prompt section (owner ruling 2026-11-10) every task-lane run carries. Only the task's own prompt may require a
+// prohibited.ts — the prohibited-actions
+// prompt section every task-lane run carries. Only the task's own prompt may require a
 // listed action; the section names the directory the session works in.
 
 /** Go: TaskProhibitedActions — the section a task-lane run carries (only its own prompt may require one). */

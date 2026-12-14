@@ -1,4 +1,4 @@
-// The bounded stdout line reader (polyforge#286 dev.29 HX2): Go readBoundedLine's bound and carriage-return rule,
+// The bounded stdout line reader: the bound and the carriage-return rule,
 // and the same lines as V's LineSplitter for every chunking of input within the bound.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';

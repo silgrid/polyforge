@@ -1,6 +1,6 @@
-// once.ts — Go: internal/polyforge/task/dispatch.go ExecRunner.command (the prompt as the whole stdin) and Run's
-// stdout loop and exit, boundedBuf (polyforge#286 dev.29 HX2, F12b). The token budget, the stuck judge, the report
-// and the task's argv/environment stay with the task lane (E8).
+// once.ts — one-shot framing: the prompt as the whole stdin and the bounded
+// stdout loop and exit. The token budget, the stuck judge, the report
+// and the task's argv/environment stay with the task lane.
 //
 // A one-shot harness run (a task: `claude -p … --output-format stream-json`, `pi -p --mode json`): the prompt is
 // the whole stdin, then EOF; the stdout records go to onLine; the stderr keeps its first TaskStderrBytes for the

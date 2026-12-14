@@ -1,5 +1,4 @@
-// fixtures.ts — the analysis face tests' world (polyforge#286 dev.29 E7; Go: internal/polyforge/daemon
-// w72_analysis_queue_test.go w72World/w72Hub/w72Runner). One Cell: a data dir, a mapped workspace for project "proj",
+// fixtures.ts — the analysis face tests' world. One Cell: a data dir, a mapped workspace for project "proj",
 // a workflows dir with the develop lane (acceptance required), the analysis face over a fake AIHub (a real
 // AihubClient over a fake transport: the tickets, the content CAS, the comments, the memory reads) and a task manager
 // running the gate runner. The station's router (E0) carries the face's rows: requests go through registerAnalysis

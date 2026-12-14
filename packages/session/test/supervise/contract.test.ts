@@ -1,5 +1,4 @@
-// The supervisor's bounds and wake-up vocabulary (polyforge#286 dev.29 D3c). Ports of the Go tests
-// TestDefaultsFill (supervise_test.go), plus the WakeUp semantics that stand in for Go's
+// The supervisor's bounds and wake-up vocabulary, plus the WakeUp semantics that stand in for Go's
 // `chan struct{}` select.
 
 import { test } from 'node:test';

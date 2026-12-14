@@ -1,6 +1,4 @@
-// usage.ts — Go: internal/polyforge/task/usage.go (polyforge#286 dev.29 HX1, F12; cut-list M1).
-//
-// The token-usage accumulator and text capture of a one-shot task's harness stream. The budget counts FRESH tokens
+// usage.ts — the token-usage accumulator and text capture of a one-shot task's harness stream. The budget counts FRESH tokens
 // only — what a call newly adds to the conversation (uncached input, output, newly written cache); the re-sent prefix
 // the provider serves from its cache was paid for once already.
 //
@@ -105,7 +103,6 @@ export class StreamParser {
         const text = messageText(value.message);
         if (text !== undefined) this.#piTurns.push(text);
         // the finished call's own usage is authoritative: it replaces an in-flight message_update value
-        // (polyforge#230 AC5)
         const usage = piAssistantUsage(value.message);
         if (usage !== undefined) this.#turnMax = piFresh(usage);
         this.#flushPiTurn();
@@ -131,7 +128,7 @@ export class StreamParser {
         if (!goShapeFits(msg, claudeMessageShape)) return;
         const m = isObject(msg) ? msg : {};
         // One API message is emitted as several content-block records, each repeating the SAME usage; count it once
-        // per message id (polyforge#40 code review).
+        // per message id.
         const id = str(m.id);
         if (isObject(m.usage) && (id === '' || !this.#claudeSeen.has(id))) {
           this.#total += claudeFresh(m.usage);

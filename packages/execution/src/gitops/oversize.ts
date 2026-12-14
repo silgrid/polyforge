@@ -1,6 +1,4 @@
-// Go: internal/polyforge/gitops/oversize.go (polyforge#286 dev.29 D3b).
-//
-// The capsule chain's blob-size guard. The hub's pre-receive hook refuses
+// oversize.ts — the capsule chain's blob-size guard. The hub's pre-receive hook refuses
 // every chain push that carries a blob over capsule.MaxBlobBytes, so one such
 // file committed into the chain blocks every later push of the work item.
 //

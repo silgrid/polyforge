@@ -1,4 +1,4 @@
-// helpers.ts — the parse tests' recording sink and fixture readers (polyforge#286 dev.29 HX1).
+// helpers.ts — the parse tests' recording sink and fixture readers.
 //
 // RecSink is Go's supervise recSink (supervise_test.go:31-53): its signal vocabulary is the one the R11 parsed.json
 // files pin — alive, noise, waiting, output:<kind>, tool_start:<name>:<args>, tool_end:<name>, tool_active:<id>,
@@ -11,7 +11,7 @@ import type { ExitInfo, OutputKind, Sink } from '../../src/parse/index.ts';
 /** The repository root (packages/session/test/parse → four levels up). */
 export const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
 
-/** dev.28's Go supervise testdata (conformance/corpus/dev28/go-testdata): the R11 streams and their parsed.json. */
+/** Go supervise testdata (conformance/corpus/dev28/go-testdata): the R11 streams and their parsed.json. */
 export const superviseTestdata = `${repoRoot}conformance/corpus/dev28/go-testdata/supervise/testdata/`;
 
 /** Go recSink: every signal as one string. `ids` keeps the tool ids recSink drops (tool_start/tool_end). */

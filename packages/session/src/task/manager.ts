@@ -1,6 +1,4 @@
-// manager.ts — Go: internal/polyforge/task/manager.go (polyforge#286 dev.29 E8, TS-SPLIT F21).
-//
-// The in-memory task manager of one Cell: the task lane's concurrency bound (the Host's max_concurrent_tasks,
+// manager.ts — the in-memory task manager of one Cell: the task lane's concurrency bound (the Host's max_concurrent_tasks,
 // shared by every Cell's manager through one Slots; DefaultLimit when unset — outside the job slots), the spawn path
 // (live candidate resolution, the project's workspace, the task's scratch directories, the background run),
 // candidate rotation inside ONE shared wall/token budget — by the step's own walk (supervise/failover.ts, G9FIX): a
@@ -193,7 +191,7 @@ function dispatchedPrompt(prompt: string, dir: string): string {
   return taskProhibitedActions(dir) + '\n' + conciseRule() + '\n# Task\n\n' + prompt;
 }
 
-/** Go scratchNote: the # Scratch section every dispatched task prompt ends with (polyforge#121, owner ruling Q3). */
+/** scratchNote: the # Scratch section every dispatched task prompt ends with. */
 function scratchNote(taskDir: string, rawDir: string): string {
   return '\n# Scratch\n\n' +
     "This task's disposable output goes into its own scratch directories, both already created:\n\n" +
@@ -305,7 +303,7 @@ export class Manager {
       slots?.release();
       this.#done();
     };
-    // the scratch directories come after the admission and the bound (polyforge#121, owner ruling Q3): a broken
+    // the scratch directories come after the admission and the bound: a broken
     // scratch fails the spawn with no slot held and no directories behind an admission that never ran
     let scratch: { taskDir: string; rawDir: string };
     const now = this.#now();
@@ -395,7 +393,7 @@ export class Manager {
       if (signal.aborted) break;
       const cand = cands[i]!;
       const c = parseCandidate(cand);
-      // a run starts with no context of its own (polyforge#230 AC1)
+      // a run starts with no context of its own
       e.t.candidate = cand;
       delete e.t.context;
       const prompt = await promptOf();
@@ -492,7 +490,7 @@ export class Manager {
     if (report !== '') t.report = report;
     else delete t.report;
     t.tokens_consumed = tokens;
-    // a finished task carries no context usage (polyforge#230 AC1)
+    // a finished task carries no context usage
     delete t.context;
     t.ended_at = formatTime(now);
     const started = t.started_at ? parseRFC3339Nano(t.started_at) : null;
@@ -507,7 +505,7 @@ export class Manager {
     this.#done();
     e.t = t;
     this.#running--;
-    // the store is the ONLY home of a finished task (polyforge#40 review): the entry goes here
+    // the store is the ONLY home of a finished task: the entry goes here
     this.#tasks.delete(t.id);
     await this.#terminal(t);
   }

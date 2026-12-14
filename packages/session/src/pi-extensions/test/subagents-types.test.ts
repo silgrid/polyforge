@@ -110,7 +110,7 @@ test('format: every invalid case has a clear error and the file is never a usabl
     ['t1.md', head(['name: t1', 'description: d', 'claude-tools: Read, Task']), /claude-tools 不能包含 Task/],
     ['t1.md', head(['name: t1', 'description: d', 'claude-tools: "Read; rm"']), /无效的工具名/],
     ['t1.md', head([...ok, 'model: sonnet']), /model「sonnet」无效.*pi-model \/ claude-model/],
-    // An older release's tier is not converted: the file says how to fix it (polyforge#316).
+    // An older release's tier is not converted: the file says how to fix it.
     ['t1.md', head([...ok, 'model: tier:strong']), /model「tier:strong」无效：.*inherit、parent、default（主机默认回退链）/],
     ['t1.md', head([...ok, 'pi-model: --evil']), /pi-model「--evil」无效/],
     ['t1.md', head([...ok, 'pi-thinking: huge']), /pi-thinking 只能是/],

@@ -1,4 +1,4 @@
-// The frame seam at compile time (polyforge#286 dev.29 HX2, F12b): a node ChildProcess is a HarnessProcess.
+// The frame seam at compile time: a node ChildProcess is a HarnessProcess.
 import assert from 'node:assert/strict';
 import type { ChildProcess, ChildProcessWithoutNullStreams } from 'node:child_process';
 import { test } from 'node:test';

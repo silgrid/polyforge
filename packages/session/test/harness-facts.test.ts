@@ -1,7 +1,6 @@
 // carries: packages/session/src/harnesses.ts
-// harness-facts.test.ts: the per-Cell harness facts `statuses(cell)` answers for `/status?harnesses=1` — the Go
-// daemon's harnesses.go merged into harnesses.ts (polyforge#286 cut-list M4). Each test names the Go test it
-// reproduces (internal/polyforge/daemon/harnesses_test.go, w41_live_claude_bin_test.go): set/unset and
+// harness-facts.test.ts: the per-Cell harness facts `statuses(cell)` answers for `/status?harnesses=1` —
+// set/unset and
 // present/absent only, never a value; the operator's ~/.claude/settings.json facts and warnings; the one Claude
 // minimum; the claude version probed once per binary revision; the shape cli.HarnessStatus encodes without loss.
 import assert from 'node:assert/strict';

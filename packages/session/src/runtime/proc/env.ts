@@ -1,15 +1,11 @@
-// env.ts — the step environment's allow-list (polyforge#286 dev.29 D1b, TS-SPLIT F8).
-// Go: internal/polyforge/supervisor/env.go:26-172 (daemonEnvNames, daemonEnvPrefixes, envNameRe,
-// DaemonEnvAllowed, EnvNames, SuspectDaemonEnv). The supervisor package itself is not ported
-// (`pf daemon ensure` and `pf supervise` are gone); only this list moves, and it now filters the
-// station's own environment at the one place a step or task process's environment is built
-// (stepenv.ts stepEnv). DaemonEnv and DaemonLaunchEnv built the ensure/supervise launch
-// environment and have no TS caller.
+// env.ts — the step environment's allow-list.
+// It filters the station's own environment at the one place a step or task process's environment is built
+// (stepenv.ts stepEnv).
 //
 // Adding a variable is one line in daemonEnvNames (or daemonEnvPrefixes for a family). Never add
 // a credential: step harnesses take theirs from their own files (claude: the operator's ~/.claude;
 // pi: the step agent dir's auth.json), aihub's key stays inside the station. This list is the station's own
-// environment only: the owner's Pi variables (设置 › Harness › 环境变量, polyforge#326) are additions a pi step or task
+// environment only: the owner's Pi variables (设置 › Harness › 环境变量) are additions a pi step or task
 // carries by the operator's explicit choice, a secret included (stepenv.ts ownerEnv), as a claude step carries its
 // settings.json env block.
 

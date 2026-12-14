@@ -1,5 +1,3 @@
-// Port of internal/polyforge/gitops/w39_carrier_shallow_test.go (polyforge#286 dev.29 D3b).
-//
 // Fix: the carrier push is shallow. The shallow roots are the WI line's
 // upstream boundary (`rev-list --boundary <head> --not
 // --exclude=origin/polyforge/* --remotes=origin`), never the WI's first own

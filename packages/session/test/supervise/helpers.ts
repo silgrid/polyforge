@@ -1,7 +1,6 @@
-// Shared fixtures of the supervise tests (polyforge#286 dev.29 D3c) — the TS counterparts of the Go test
-// helpers in internal/polyforge/supervise/*_test.go: the fixed clock, newTrackerAt, recSink (the R11 signal
-// vocabulary), the signal replayer that feeds a parsed.json signal list into a Sink, and the D15 replay's
-// replaySignal (session-storage records to signals, a test-side mapping in Go too, not a translator).
+// Shared fixtures of the supervise tests: the fixed clock, newTrackerAt, recSink (the R11 signal
+// vocabulary), the signal replayer that feeds a parsed.json signal list into a Sink, and the replay of
+// replaySignal (session-storage records to signals, a test-side mapping, not a translator).
 
 import { readFileSync } from 'node:fs';
 import type { ExitInfo, OutputKind, Sink } from '../../src/parse/index.ts';
@@ -11,7 +10,7 @@ export const SEC = 1_000;
 export const MIN = 60 * SEC;
 export const HOUR = 60 * MIN;
 
-/** dev.28's Go supervise testdata (the R11 assets), kept under conformance/corpus/dev28/go-testdata. */
+/** Go supervise testdata (the R11 assets), kept under conformance/corpus/dev28/go-testdata. */
 export const testdata = new URL('../../../../conformance/corpus/dev28/go-testdata/supervise/testdata/', import.meta.url);
 
 export function unix(s: number): Date {

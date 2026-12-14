@@ -1,4 +1,4 @@
-// usage.test.ts — Go: internal/polyforge/task/usage_test.go (polyforge#286 dev.29 HX1): the task budget's fresh-token
+// usage.test.ts — the task budget's fresh-token
 // fold and text capture, case for case.
 
 import assert from 'node:assert/strict';

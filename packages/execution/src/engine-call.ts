@@ -1,5 +1,4 @@
-// engine-call.ts — the engine face's call client (moved from the pf CLI's transport, polyforge#572 T2D; Go:
-// internal/polyforge/cli/daemon.go DaemonClient/do and cli.go newProxyClient's base): one request over any
+// engine-call.ts — the engine face's call client: one request over any
 // EngineTransport — the station's in-process dispatcher or the CLI's socket — with its wire errors as typed PfErrors,
 // and the route client that carries the engine's operations. The CLI's socket dialer itself stays in the app
 // (apps/pf/src/transport/uds.ts); the call and its errors are the engine domain's.

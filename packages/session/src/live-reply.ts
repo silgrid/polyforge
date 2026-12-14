@@ -82,7 +82,7 @@ export class LiveReply {
  * What the model writes now that shows no text — a thinking block, a call's arguments (adapters/call-progress.ts) — each
  * as its latest frame, by content index. Kept by the turn, not the reply: Claude thinks and writes a call before any text
  * of its own starts a reply (adapters/claude.ts). A watch that joins gets these after the reply so far (host.ts
- * subscribe), so the page names them at once (#328). A frame's end, the end of an assistant message or of the run clears.
+ * subscribe), so the page names them at once. A frame's end, the end of an assistant message or of the run clears.
  */
 export class Writing {
   private readonly frames = new Map<number, Data>();

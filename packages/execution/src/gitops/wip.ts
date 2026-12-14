@@ -1,6 +1,4 @@
-// Go: internal/polyforge/gitops/wip.go (polyforge#286 dev.29 D3b).
-//
-// The uncommitted-work lane of the task-repo carrier (polyforge#167). The
+// wip.ts — the uncommitted-work lane of the task-repo carrier. The
 // carrier ref refs/pf-task/<name> records a task repo's HEAD only, so at the
 // close points where the step process is already gone (stopOp's seal,
 // pause, bounded-fail, graceful shutdown) pushTaskWIP snapshots a dirty task

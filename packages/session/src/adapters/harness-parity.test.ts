@@ -1,5 +1,5 @@
 // carries: claude.ts pi.ts fixtures/claude.mjs fixtures/pi.mjs fixtures/harness-parity.claude.json fixtures/harness-parity.pi.json
-// Parity of the adapters across their move onto the shared harness package (polyforge#286 dev.29 F3, R4: the stdout
+// Parity of the adapters across the shared harness package: the stdout
 // records decoded by packages/session/src/parse, the stdio framed by packages/session/src/frame, Claude's usage folded by
 // its ClaudeContextUsage). The same scripted sessions against the fixture CLIs give, event for event, what the adapters
 // gave before the move: the goldens were recorded from the adapters as they were (PF_HARNESS_PARITY_RECORD=1 rewrites

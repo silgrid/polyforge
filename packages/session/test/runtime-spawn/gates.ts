@@ -40,7 +40,7 @@ export async function filesContaining(root: string, needle: string): Promise<str
 export const principal = { kind: 'butler' };
 export async function launchStep(dir: string, wi: string, state: string, daemon: string, harness: Harness = 'pi',
   secrets: string[] = [], access?: StepAccess, record?: (line: string) => void, binary?: string) {
-  // #572 S4: no journal names the step — the pid is found the way the reap finds the process, by the markers
+  // No journal names the step — the pid is found the way the reap finds the process, by the markers
   // its environ carries. A previous step of the same WI may still be dying: only a pid NOT marked before this
   // launch is this derivation's.
   const before = new Set(await scanEnvMarker(wi, daemon));

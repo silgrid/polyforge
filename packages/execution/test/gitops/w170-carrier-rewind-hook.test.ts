@@ -1,5 +1,3 @@
-// Port of internal/polyforge/gitops/w170_carrier_rewind_hook_test.go (polyforge#286 dev.29 D3b).
-//
 // Against the REAL aihub pre-receive hook. The repro test pins the carrier
 // end state on a hub without hooks; this file pins that the production hook
 // accepts the daemon's lease-guarded replace of a same-line rewind, while
@@ -24,7 +22,7 @@ function w170RealHookHub(o: Opts, base: string): void {
   o.remoteURL = mkHub(path.join(base, 'hubdata'), o.workItemID);
 }
 
-// The #159 shape, on the production hook: publish, amend the carried work
+// The rewind shape, on the production hook: publish, amend the carried work
 // commit (same content, new SHA), publish again. The carrier must move to
 // the rewritten head and the successful reconcile must raise no event.
 test('TestW170CarrierRewindLandsThroughRealAihubHook', { timeout: 300_000 }, async (t) => {

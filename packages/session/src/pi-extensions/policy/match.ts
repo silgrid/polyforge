@@ -1,4 +1,4 @@
-// match.ts — the command matcher itself (polyforge#286 dev.31 AUTH-CORE; auth-model §1.1): glob matching and the
+// match.ts — the command matcher itself: glob matching and the
 // segment walk, given a segmenter. A leaf with no import at all, so a process that cannot reach this package (the Pi
 // policy extension, the step guard — both loaded by pi from their own directory) can be handed a generated copy of
 // this file next to a generated copy of the guard's rules.ts and match exactly as the station does; actions.ts binds

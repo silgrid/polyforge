@@ -1,7 +1,6 @@
-// w72close.test.ts — W72 (GATE-3C batch3c/report.md:22) on the analysis face, raced for real (polyforge#286 dev.29
-// E7). Go checked ShuttingDown once at the walk's entry and spawned later (analysis_queue.go:395 → :477); its Spawn
-// never refused, so a task could start after the shutdown began, and its terminal writes (the comment, the re-queue)
-// could land after Shutdown returned — beside the test's TempDir removal. Here, 100 rounds race enqueue requests,
+// w72close.test.ts — the analysis face's shutdown, raced for real: no analysis spawns once the
+// station's latch is set, and an interrupted task's terminal writes (the comment, the re-queue) never land after
+// close() returned. Here, 100 rounds race enqueue requests,
 // dispatch ticks and freed slots against the station's latch and the face's close() at random offsets (a seeded
 // PRNG; the seed is printed), and pin:
 //   1. no task is admitted once the latch is set;

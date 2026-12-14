@@ -1,5 +1,3 @@
-// Port of internal/polyforge/gitops/w39_carrier_upstream_oversize_repro_test.go (polyforge#286 dev.29 D3b).
-//
 // Repro: the carrier ref (refs/pf-task/<name>) carries the task repo's WHOLE
 // upstream history, so a large object that only the upstream history holds
 // (skypilot's 21 MB streamlit_app.mp4, added and later deleted upstream)
@@ -40,7 +38,7 @@ import { taskRefName } from '../../src/gitops/gitops.ts';
  * w39DeployedCarrierCap is the carrier blob cap of the aihub the WI reports
  * from the field (16 MiB: the event body is "aihub: blob exceeds the
  * 16777216-byte limit"). This tree's default carrier cap is larger
- * (capsule.MaxTaskBlobBytes, polyforge#158), so the test pins the deployed
+ * (capsule.MaxTaskBlobBytes), so the test pins the deployed
  * value to reproduce the reported refusal with the shipped hook.
  */
 const w39DeployedCarrierCap = 16 << 20;

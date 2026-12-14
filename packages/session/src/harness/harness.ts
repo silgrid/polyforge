@@ -1,4 +1,4 @@
-// harness.ts — Go: internal/common/harness/harness.go (polyforge#286 dev.29 D2b): the closed harness set's
+// harness.ts — the closed harness set's
 // normalization and a candidate's effort argv.
 
 import { Claude, Pi, type Candidate } from '@polyforge/contract/host';

@@ -1,6 +1,4 @@
-// queue.test.ts — the pending-analysis queue and its scheduler (polyforge#286 dev.29 E7). Go:
-// internal/polyforge/daemon/w72_analysis_queue_test.go, w72_analysis_queue_order_test.go,
-// w72_analysis_dispatch_reads_test.go, w72_analysis_failure_comment_test.go, w115_requeued_draft_analysis_test.go.
+// queue.test.ts — the pending-analysis queue and its scheduler.
 // POST /task/spawn is cut (D10): the fillers that hold the task bound are spawned on the manager directly.
 
 import assert from 'node:assert/strict';
@@ -480,7 +478,7 @@ test('a request for a ticket the walk is spawning right now never makes a second
   }
 });
 
-// G9FIX (polyforge#286 dev.30, owner ruling 2026-12-05): an analysis the wall budget ended while every attempt failed
+// An analysis the wall budget ended while every attempt failed
 // transiently (an upstream outage: ErrorTransientCapped) is re-queued once; a re-queued one capped the same way stops
 // for a person; a plain cap still re-queues nothing.
 test('an outage-capped analysis is re-queued once, then stops; a plain cap is not re-queued', T, async () => {

@@ -1,4 +1,4 @@
-// The compilers' goldens (polyforge#286 dev.31 AUTH-CORE; auth-model §2.1–§2.3, §4.2): every preset on both
+// The compilers' goldens: every preset on both
 // harnesses (argv, --settings JSON, the Pi policy extension's input), the step compilers on both harnesses, and the
 // byte-for-byte promise — allow-all and an undeclared step leave today's argv exactly as it is.
 import assert from 'node:assert/strict';
@@ -36,7 +36,7 @@ test('Claude session goldens: the presets', T, () => {
 
 test('Claude session: allow-all and dev.30 confirm keep dev.30\'s argv byte for byte', T, () => {
   assert.deepEqual(compileClaudeSession(presets['allow-all']).args, dev30ClaudeNoProfile);
-  // dev.30 Claude confirm migrates to the ask preset (auth-model §3.2 T1)
+  // Claude confirm migrates to the ask preset
   assert.deepEqual(compileClaudeSession(presets.ask).args, dev30ClaudeProfile);
 });
 

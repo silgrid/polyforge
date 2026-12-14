@@ -1,4 +1,4 @@
-// types.ts — the unified authorization model's types (polyforge#286 dev.31 AUTH-CORE; design auth-model §1–§2).
+// types.ts — the unified authorization model's types.
 //
 // One authorization point = autonomy × files × network × confirm/deny actions. A session stores the whole normalized
 // point (Access); a workflow step declares only files, network and deny (StepAccess). The compilers translate a point
@@ -147,7 +147,7 @@ export interface ClaudeSessionCompiled {
   readonly permissions?: ClaudePermissionRules;
   /**
    * The permission part of the argv, in order: `--permission-mode <mode> --permission-prompts host
-   * --permission-prompt-tool stdio` [`--settings <json>`] (the prompt flags on every mode, as dev.30 passes them).
+   * --permission-prompt-tool stdio` [`--settings <json>`] (the prompt flags on every mode).
    */
   readonly args: readonly string[];
 }
@@ -181,7 +181,7 @@ export interface PiSessionContext {
 export interface PiSessionCompiled {
   /** The built-in tools for `--tools` (the loaded extensions' tools are the adapter's to add). */
   readonly tools: readonly string[];
-  /** The policy extension's input; undefined: no policy extension (allow-all: the dev.30 argv). */
+  /** The policy extension's input; undefined: no policy extension (allow-all argv). */
   readonly policy?: PiPolicyConfig;
 }
 

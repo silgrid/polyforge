@@ -1,5 +1,5 @@
 /**
- * The session access policy's judgement (polyforge#286 dev.31 AUTH-PI; design auth-model §2.2): which tool call
+ * The session access policy's judgement: which tool call
  * passes, which one asks the user first and which one is blocked, with the fixed reason the model reads.
  *
  * The input is packages/session/src/access compilePiSession's PiPolicyConfig, handed over in PF_PI_POLICY (JSON; not a

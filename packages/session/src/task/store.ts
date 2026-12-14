@@ -1,6 +1,4 @@
-// store.ts — Go: internal/polyforge/task/store.go (polyforge#286 dev.29 E8, TS-SPLIT F21).
-//
-// The local, atomic, bounded report store: one task's metadata and report is one JSON document
+// store.ts — the local, atomic, bounded report store: one task's metadata and report is one JSON document
 // <dataDir>/task-reports/<id>.json (0600), written through the shared atomic primitive (temp file + fsync + rename),
 // so a reader sees no report or a complete one. Pruned oldest-first to the newest RetentionMaxEntries and the last
 // RetentionAgeMs. Nothing is uploaded. The bytes are Go's encoding/json of task.Task (task.ts descriptors).

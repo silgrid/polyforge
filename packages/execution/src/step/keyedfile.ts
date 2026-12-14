@@ -1,5 +1,4 @@
-// keyedfile.ts — the station's keyed filing, through the Cell's own credentials (polyforge#286 dev.29 E1; Go:
-// internal/polyforge/daemon/keyedfile.go): fileKeyed files a work item on a lane, not submitted, idempotent by the
+// keyedfile.ts — the station's keyed filing, through the Cell's own credentials: fileKeyed files a work item on a lane, not submitted, idempotent by the
 // ticket's key (a line of its body), looked up before filing — a step's pending `pf step hub file` (stepHubSink,
 // stephub.ts). Nothing here submits what it files.
 //

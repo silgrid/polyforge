@@ -1,5 +1,5 @@
-// memface.ts — the claim-time memory adapter: the station-side half of the recalled-memories snapshot
-// (polyforge#286 dev.29 E1; Go: internal/polyforge/daemon/memface.go). The AIHub call is made HERE, with the
+// memface.ts — the claim-time memory adapter: the station-side half of the recalled-memories snapshot.
+// The AIHub call is made HERE, with the
 // Cell's own credential: the spawned agents hold no AIHub credential, no AIHub URL and no direct server path. The
 // runtime's materialize (runtime Config.memoryRecall) writes the answer as the static snapshot.
 //
