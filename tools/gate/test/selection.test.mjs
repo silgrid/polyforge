@@ -43,20 +43,22 @@ function fixture(t) {
   return { cwd, put, commit, shell };
 }
 
-test('release requires replay and the normal gate also selects it on execution, handbook or scenario changes', t => {
-  assert.ok(requiredGroups(groupsTsv, true).includes('SC'));
+test('scenario replay is manual only: no gate round selects it, not even --release', t => {
   assert.ok(!requiredGroups(groupsTsv, false).includes('SC'));
-  assert.match(groupsTsv, /^group\tSC\tnever\trelease$/m);
+  assert.ok(!requiredGroups(groupsTsv, true).includes('SC'));
+  assert.match(groupsTsv, /^group\tSC\tnever\tmanual$/m);
   assert.match(groupsTsv, /^item\tSC\treplay\tcmd\thost\t"\$GATE_NODE" --conditions=source tools\/scenario\/run.mjs --scenario all --times 3$/m);
   const { shell, put, commit } = fixture(t);
   const selected = (group, release, base) => shell(`if gate_due ${group} ${release} ${base}; then echo yes; else echo no; fi`).trim();
   assert.equal(selected('SC', 0, 'HEAD'), 'no');
-  assert.equal(selected('SC', 1, 'HEAD'), 'yes');
+  assert.equal(selected('SC', 1, 'HEAD'), 'no');
   assert.equal(selected('Q', 0, 'HEAD'), 'yes');
-  for (const path of ['packages/execution/src/x.ts', '_butler/a', 'workflows/_butler/handbook.md', 'tools/scenario/lib/check.mjs', 'docs/general']) {
+  // changes to the replay inputs no longer trigger it either: SC never blocks a release
+  for (const path of ['packages/execution/src/x.ts', '_butler/a', 'workflows/_butler/handbook.md', 'tools/scenario/lib/check.mjs']) {
     put(path, 'test');
     commit();
-    assert.equal(selected('SC', 0, 'HEAD^'), path.startsWith('docs/') ? 'no' : 'yes', path);
+    assert.equal(selected('SC', 0, 'HEAD^'), 'no', path);
+    assert.equal(selected('SC', 1, 'HEAD^'), 'no', path);
   }
 });
 

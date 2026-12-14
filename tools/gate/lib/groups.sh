@@ -9,10 +9,12 @@ gate_groups() { awk -F '\t' '$1 == "group" { print $2 }' "$GATE_TABLE"; }
 gate_group_field() {
   awk -F '\t' -v g="$1" -v f="$2" '$1 == "group" && $2 == g { print (f == "reuse" ? $3 : $4) }' "$GATE_TABLE"
 }
+# gate_due GROUP RELEASE BASE: whether GROUP enters a gate round by itself (gate.sh --groups selects regardless):
+# always, or a release group with --release. A manual group (SC) never does.
 gate_due() {
-  [[ $2 == 1 || $(gate_group_field "$1" when) == always ]] && return 0
-  [[ $1 == SC ]] || return 1
-  ! git -C "$REPO" diff --quiet "$3" HEAD -- packages/execution _butler workflows/_butler tools/scenario
+  local when
+  when=$(gate_group_field "$1" when)
+  [[ $when == always || ($2 == 1 && $when == release) ]]
 }
 
 # gate_group_rows GROUP: the group's own rows (its definition, part of its fingerprint).

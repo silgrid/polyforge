@@ -32,7 +32,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 | G5 | 原生主机恢复矩阵（`host-native`，跑 `apps/hostop/test/`）、跨版本兼容（`lib/compat.mjs`） | 每次 |
 | G6 | 六身份可达性表和正式入口黑盒（`test/suites/entry.d/`） | 同 G3 |
 | G8 | `lib/g8.sh`：HEAD 归档成快照、照发布的 deps 步装依赖、快照里构建客户端，再跑 `precheck.sh`（第 1–7 项）和发版 verify 的 11 项（`tools/release/lib/verify-items.sh`，同一命令，按项复用；按它的 `VERIFY_LANES` 分路同时跑：Playwright、channel、其余 station 两项、其余各项）；另有全部 typecheck、按包单测（netns，`tools/test-unit.sh` 同时跑未命中包）、发布自测（临时配置） | 整棵树相同；否则 verify 和包单测各按项复用 |
-| SC | `node --conditions=source tools/scenario/run.mjs --scenario all --times 3`，`--release` 必跑；普通全门禁从 `--base` 到 HEAD 改了 `packages/execution/`、`_butler/`、`workflows/_butler/` 或 `tools/scenario/` 也跑。显式 `--groups` 仍只跑所选组 | 每次 |
+| SC | 真模型场景回放（`node --conditions=source tools/scenario/run.mjs --scenario all --times 3`）：手动参考，不进门禁。自动轮（普通全门禁与 `--release`）都不跑；手动跑 `tools/gate/gate.sh --groups SC`，红灯不拦发版 | 每次 |
 
 - 复用：一组的指纹 = 该组在 `groups.tsv` 的行 + HEAD 的已跟踪文件（减去该组排除的路径）+ 工具链与环境行（`tools/release/lib/toolchain-fingerprint.sh`）。本机以前某次记录里这组的指纹相同且各项全 0，就整组拿过来，记录写明来源；`--no-reuse` 全跑。`tools/gate/` 自己改了，指纹都变。
 - `G5.compat`：HEAD 可达的、不在 HEAD 上的 tag 里没有不低于 0.3.0-rc.5 的发布版（GA 或 RC）时，没有上一原生版可比，打印 `N/A compat: no prior native release (A4)`，退出 0；有则退出 78（跨版本矩阵尚未实现）。
@@ -40,7 +40,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 - `G8.unit-packages` 是展开入口。`lib/packages.mjs` 用 `.polyforge/arch.tsv` 的直接与间接依赖（含隐式底层、`ui-*`、`/model` 和尚未消除的越界边），哈希本包及闭包的 HEAD 路径、模式、对象和工具链环境。包外共享输入、未分类包保守计入，未分类的工作区看全树。只取指纹匹配且退出码为 0 的项；包清单与工作区由 `test/selection.test.mjs` 核对。
 - `packages/contract/test/reach.test.ts` 在 `G6.reach` 与 `G8.unit-contract` 运行；它枚举其他包的路由，指纹额外计入所有包的 `src/**/*.ts`。`G6.entry` 仍独立覆盖正式入口，`G3.kill9` 不由单测代替。
 - Playwright 在同一次 verify 内按领域拆为项目，共用 workers 和各自的夹具槽。单跑某领域：`npm run test:browser -- --project='*-ui-session'`。不传项目过滤即全跑，verify 的 `test-browser` 仍按整套记结果。
-- `SC.replay` 运行 `node --conditions=source tools/scenario/run.mjs --scenario all --times 3`，由场景入口核对十个场景的稳定性。缺入口或非零退出都是红灯，不得以夹具自测代替；红灯拦发版，例外须由 owner 原话放行，门禁不改写退出码。
+- `SC.replay` 运行 `node --conditions=source tools/scenario/run.mjs --scenario all --times 3`，由场景入口核对十个场景的稳定性，降级为手动参考（owner 12-14：真模型场景回放不再作发版门禁）：只在 `gate.sh --groups SC` 手动跑，缺入口或非零退出都只进日志，不拦发版。
 - 并行：组按顺序跑，组内按项顺序跑；`gate_run_item` 是一项的唯一入口。
 
 ## 记录与签名结果

@@ -4,7 +4,7 @@
 #     REUSE  never: runs every time; tree: an earlier passing run's result is taken when the tracked tree, this
 #            group's rows and the toolchain are the same; tree-except:<ERE>: the same, the paths the ERE matches left
 #            out of the tree (paths none of the group's tests read)
-#     WHEN   always, or release: required with gate.sh --release; SC also on changes to replay inputs (gate_due)
+#     WHEN   always, or release: required with gate.sh --release; manual never runs by itself (gate.sh --groups only)
 #   item   GROUP  NAME   KIND   ISOLATION   COMMAND
 #     KIND       cmd: one item, the command's exit code; items: the command writes its own items into $GATE_ITEMS
 #     ISOLATION  host, or netns (a network namespace with only lo); either way the signing key is unreadable
@@ -53,5 +53,5 @@ item	G8	verify	items	host	bash tools/gate/lib/g8.sh
 item	G8	typecheck-all	cmd	host	npm run typecheck
 item	G8	unit-packages	items	netns	node tools/gate/lib/packages.mjs bash tools/test-unit.sh packages/contract apps/pf packages/session packages/kernel packages/events packages/memory packages/identity packages/messaging packages/files packages/workitem packages/hub packages/settings packages/workspace packages/host packages/execution packages/ui packages/workflow
 item	G8	release-selftest	cmd	host	bash tools/release/test/run-tests.sh
-group	SC	never	release
+group	SC	never	manual
 item	SC	replay	cmd	host	"$GATE_NODE" --conditions=source tools/scenario/run.mjs --scenario all --times 3
