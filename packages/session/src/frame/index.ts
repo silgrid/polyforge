@@ -16,7 +16,6 @@ export {
   type HarnessProcess,
   type StdioOptions,
   type Stdio,
-  goSignalName,
   attachStdio,
 } from './process.ts';
 export { type PiCommand, PiCommandError, type PiFrames, attachPi } from './pi.ts';

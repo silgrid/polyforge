@@ -11,7 +11,6 @@
 //     with what the dead process left in its pipe (a descendant merely holding a pipe open costs nothing), then
 //     onExit runs, done() turns true and exited settles.
 
-import { constants } from 'node:os';
 import type { Readable, Writable } from 'node:stream';
 import { LineReader, MaxLineBytes } from './lines.ts';
 
@@ -106,27 +105,6 @@ export interface Stdio {
    * before the exit, code -1 and nothing else.
    */
   exitInfo(): ExitInfo;
-}
-
-// Go's syscall signal table on Linux (zerrors_linux_amd64.go): number → String().
-const goSignals = [
-  '', 'hangup', 'interrupt', 'quit', 'illegal instruction', 'trace/breakpoint trap', 'aborted', 'bus error',
-  'floating point exception', 'killed', 'user defined signal 1', 'segmentation fault', 'user defined signal 2',
-  'broken pipe', 'alarm clock', 'terminated', 'stack fault', 'child exited', 'continued', 'stopped (signal)', 'stopped',
-  'stopped (tty input)', 'stopped (tty output)', 'urgent I/O condition', 'CPU time limit exceeded',
-  'file size limit exceeded', 'virtual timer expired', 'profiling timer expired', 'window changed', 'I/O possible',
-  'power failure', 'bad system call',
-];
-
-/**
- * Go's syscall.Signal(n).String() on Linux for a node signal name ("SIGKILL" → "killed"); "" for null, "signal N"
- * for a number without a name in Go's table.
- */
-export function goSignalName(signal: NodeJS.Signals | string | null): string {
-  if (signal === null || signal === '') return '';
-  const n = (constants.signals as Record<string, number | undefined>)[signal] ?? (/^\d+$/.test(signal) ? Number(signal) : undefined);
-  if (n === undefined) return signal;
-  return goSignals[n] || `signal ${n}`;
 }
 
 // Go's unicode.IsSpace set (strings.TrimSpace; unlike String.prototype.trim it keeps U+FEFF).
@@ -331,7 +309,7 @@ export function attachStdio(proc: HarnessProcess, onLine: (line: string) => void
   function report(): ExitInfo {
     return {
       code: code ?? -1,
-      signal: goSignalName(signal),
+      signal: signal ?? '',
       stderrTail: kept.toString('utf8').replace(goTrim, ''),
       stderrIncomplete: !errPipe.caught,
       stdoutIncomplete: !out.caught,
@@ -343,7 +321,7 @@ export function attachStdio(proc: HarnessProcess, onLine: (line: string) => void
     reaped = true;
     code = c;
     signal = s;
-    const status = c !== null ? `exit status ${c}` : `signal: ${goSignalName(s)}`;
+    const status = c !== null ? `exit status ${c}` : `signal: ${s ?? ''}`;
     const outBound = o.stdoutDrainMs ?? StdoutDrainMs;
     const errBound = o.stderrDrainMs ?? StderrDrainMs;
     void Promise.all([catchUp(out, outBound), catchUp(errPipe, errBound)]).then(([outOK, errOK]) => {

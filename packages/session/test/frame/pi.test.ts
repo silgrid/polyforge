@@ -56,7 +56,7 @@ test('fakepi round trip: prompt → turn → settle; the process stays resident 
   process.kill(-child.pid!, 'SIGKILL');
   const exit = await pi.exited;
   assert.equal(exit.code, -1);
-  assert.equal(exit.signal, 'killed');
+  assert.equal(exit.signal, 'SIGKILL');
 });
 
 test('a bare prompt mid-run is refused with pi\'s words (Go TestPiSendMessageMidRunQueued)', T, async t => {

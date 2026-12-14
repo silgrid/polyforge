@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import type { ExitInfo } from '../../src/frame/index.ts';
-import { attachStdio, goSignalName, StderrTailBytes } from '../../src/frame/index.ts';
+import { attachStdio, StderrTailBytes } from '../../src/frame/index.ts';
 import { tmpdir } from 'node:os';
 import { logLines, node, start, until } from './helpers.ts';
 
@@ -67,17 +67,13 @@ test('onExit runs once, before done() turns true and exited settles', T, async t
   assert.equal(calls, 1);
 });
 
-test('a signal death reads as code -1 with Go\'s signal name', T, async t => {
+test('a signal death reads as code -1 with the process\'s signal name', T, async t => {
   const child = node(t, 'setInterval(() => {}, 1000); process.stdout.write("up\\n")');
   const lines: string[] = [];
   const stdio = attachStdio(child, line => lines.push(line));
   await until('the child never came up', () => lines.length === 1);
   process.kill(child.pid!, 'SIGTERM');
-  assert.deepEqual(await stdio.exited, { code: -1, signal: 'terminated', stderrTail: '', stderrIncomplete: false, stdoutIncomplete: false });
-  assert.equal(goSignalName('SIGKILL'), 'killed');
-  assert.equal(goSignalName('SIGSEGV'), 'segmentation fault');
-  assert.equal(goSignalName(null), '');
-  assert.equal(goSignalName('40'), 'signal 40');
+  assert.deepEqual(await stdio.exited, { code: -1, signal: 'SIGTERM', stderrTail: '', stderrIncomplete: false, stdoutIncomplete: false });
 });
 
 test('the stderr copy keeps its last bytes (or the first, head mode) and mirrors every chunk', T, async t => {
