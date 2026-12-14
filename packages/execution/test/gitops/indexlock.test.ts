@@ -23,7 +23,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { spawn } from 'node:child_process';
 import { mkBare, mkCapsule, setIdentity, testOpts, writeDirty, mustRun, bareRefSHA } from './helpers.ts';
-import { clearIndexLocks, commitPush, head, type Opts } from '../../src/gitops/index.ts';
+import { clearIndexLocks, commitPush, type Opts } from '../../src/gitops/index.ts';
 
 /** Go's staleLockAge (gitops.go:1570). */
 const staleLockAgeMs = 10 * 60 * 1000;
@@ -102,7 +102,7 @@ test('after reaping the writer, clearing a fresh index.lock allows publishing to
 
   // the chain published after the crash reads back and continues
   writeDirty(o, 'execution.json', '{"v":3}\n');
-  assert.equal(await head(o), r.sha);
+  assert.equal(mustRun('git', '--git-dir', o.gitDir, 'rev-parse', 'HEAD').trim(), r.sha);
   const next = await commitPush(null, o, 'observe: v3');
   assert.equal(next.err, null);
   assert.equal(next.pushed, true);

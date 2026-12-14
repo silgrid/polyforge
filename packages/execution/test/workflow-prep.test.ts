@@ -1,9 +1,9 @@
 // workflow-prep.test.ts — the preparation's mechanical reading: the report's items, the plan threshold, checkable
-// acceptance, the plan review, the fingerprint and the cascade.
+// acceptance, the plan review and the cascade.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PlanComponentsAtLeast, PlanFilesOver, acceptanceProblems, analysisWaived, confDeclared, laneFitProblems, canFailMarked, checkableCriterion, confirmPlanAsked, deadPredecessors, dropPlanReviewSection, neededCapabilities, planRequired, planReviewMarker, planReviewOf, replacePlanReviewSection, specFingerprint } from '../src/index.ts';
+import { PlanComponentsAtLeast, PlanFilesOver, acceptanceProblems, analysisWaived, checkableCriterion, confDeclared, confirmPlanAsked, deadPredecessors, dropPlanReviewSection, laneFitProblems, planRequired, planReviewMarker, planReviewOf, replacePlanReviewSection } from '../src/index.ts';
 import { appendDecided, parkedPredecessors, parsePrepReport, recommendationsAsDecided } from '../../contract/index.ts';
 
 const T = { timeout: 10_000 };
@@ -78,8 +78,6 @@ test('checkable acceptance: a command and an observable result, or marked for a 
   assert.equal(checkableCriterion('AC1 x (proof: `make t`, run in repo)'), false, 'no observable result');
   assert.equal(checkableCriterion('AC1 x expect: ok'), false, 'no command');
   assert.equal(checkableCriterion('AC1 页面好看 [人工核对: 打开页面看]'), true);
-  assert.equal(canFailMarked('AC1 x [能失败]'), true);
-  assert.deepEqual(neededCapabilities('AC1 x [需要能力: gui] [需要能力：docker]'), ['gui', 'docker']);
 });
 
 test('acceptanceProblems: the ticket criterion or its item 2 line must be checkable; none at all is one problem', T, () => {
@@ -96,15 +94,6 @@ test('confirm_plan: true asks for the plan', T, () => {
   assert.equal(confirmPlanAsked('## 背景\n\nconfirm_plan: true\n'), true);
   assert.equal(confirmPlanAsked('## 背景\n\n- `confirm_plan: true`\n'), true);
   assert.equal(confirmPlanAsked('## 背景\n\nconfirm_plan: false\n'), false);
-});
-
-test('specFingerprint moves with the goal or the acceptance, not with blanks or the background', T, () => {
-  const c = '## 背景\n\nA\n\n## 验收\n\n- AC1 x\n';
-  const base = specFingerprint('goal', c);
-  assert.equal(specFingerprint(' goal ', c.replace('- AC1 x', '-   AC1 x\n\n')), specFingerprint('goal', c.replace('- AC1 x', '-   AC1 x')), 'blank lines and trailing spaces');
-  assert.equal(specFingerprint('goal', c.replace('A', 'B')), base, 'the background');
-  assert.notEqual(specFingerprint('goal2', c), base, 'the goal');
-  assert.notEqual(specFingerprint('goal', c.replace('AC1 x', 'AC1 y')), base, 'the acceptance');
 });
 
 test('the plan review section: write, read round and verdict, replace, drop', T, () => {

@@ -23,17 +23,9 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { DirRepos } from '../../src/gitops/layout.ts';
-import {
-  CarrierAlerts,
-  EventCarrierPushFailed,
-  EventTaskWIPSkipped,
-  lock,
-  pushTaskWIP,
-  taskRefName,
-  taskWIPRefName,
-  type Opts,
-} from '../../src/gitops/index.ts';
-import { effectiveInfoFile } from '../../src/gitops/wip.ts';
+import { CarrierAlerts, pushTaskWIP, type Opts } from '../../src/gitops/index.ts';
+import { EventCarrierPushFailed, lock, taskRefName } from '../../src/gitops/gitops.ts';
+import { EventTaskWIPSkipped, effectiveInfoFile, taskWIPRefName } from '../../src/gitops/wip.ts';
 import { seams } from '../../src/gitops/seams.ts';
 
 type Events = ReturnType<typeof captureEvents>;

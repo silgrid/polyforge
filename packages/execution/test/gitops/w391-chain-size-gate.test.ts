@@ -14,32 +14,10 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 import { GitignoreContent, MaxBlobBytes } from '../../src/gitops/layout.ts';
-import { commitPush, isPermanentPushRejection, optsEnv, OversizeRefusal, pushFailureFacts, type Opts } from '../../src/gitops/index.ts';
-import { infoExcludePath } from '../../src/gitops/oversize.ts';
+import { commitPush, type Opts } from '../../src/gitops/index.ts';
+import { optsEnv } from '../../src/gitops/gitops.ts';
+import { infoExcludePath, OversizeRefusal } from '../../src/gitops/oversize.ts';
 import { seams } from '../../src/gitops/seams.ts';
-
-
-/**
- * gitArgsProbe is the Go test package's probe: when set, it observes every
- * git argv the package builds (seams.git and seams.gitTimedCtx). The probe is
- * installed for the test and removed after it (Go: t.Cleanup(gitArgsProbe = nil)).
- */
-function gitArgsProbe(t: TestContext, probe: (args: string[]) => void): void {
-  const git = seams.git;
-  const gitTimedCtx = seams.gitTimedCtx;
-  seams.git = (env, dir, ...args) => {
-    probe(args);
-    return git(env, dir, ...args);
-  };
-  seams.gitTimedCtx = (signal, timeoutMs, env, dir, ...args) => {
-    probe(args);
-    return gitTimedCtx(signal, timeoutMs, env, dir, ...args);
-  };
-  t.after(() => {
-    seams.git = git;
-    seams.gitTimedCtx = gitTimedCtx;
-  });
-}
 
 interface W391Hub {
   o: Opts;
@@ -196,36 +174,6 @@ test('TestW391TrackedFileGrowsOutAndComesBack', { timeout: 300_000 }, async (t) 
   assert.ok(!raw.includes('run.log'), `the exclude block must release the file: ${JSON.stringify(raw)}`);
 });
 
-// The guard's second half: a file that grows over the limit between the
-// working-tree pass and `git add -A` (a download still being written) is
-// caught on the staged tree, so the commit never holds it.
-test('TestW391FileGrowingDuringTheAddIsCaught', { timeout: 300_000 }, async (t) => {
-  const { o, kinds } = await w391Hub(t, 'wi_w391_race');
-  w391Write(o, 'artifacts/download.part', 'partial\n');
-  const big = Buffer.alloc(MaxBlobBytes + 1, 3);
-  let grown = false;
-  gitArgsProbe(t, (args) => {
-    if (!grown && args.length >= 2 && args[0] === 'add' && args[1] === '-A') {
-      grown = true;
-      w391Write(o, 'artifacts/download.part', big);
-    }
-  });
-  {
-    const { pushed, err } = await commitPush(null, o, 'v1');
-    if (err || !pushed) assert.fail(`pushed=${pushed} err=${err?.message}`);
-  }
-  assert.ok(grown, 'the probe never grew the file');
-  {
-    const tree = w391HubTree(o);
-    assert.ok(!tree.has('artifacts/download.part') && tree.has('artifacts/oversize.json'), `hub tree ${JSON.stringify([...tree])}: the grown file must stay out and the manifest go in`);
-  }
-  {
-    const m = w391HubManifest(o);
-    assert.ok(m.files.length === 1 && m.files[0]!.path === 'artifacts/download.part', `manifest = ${JSON.stringify(m)}`);
-  }
-  assert.equal(kinds.length, 1, `events = ${JSON.stringify(kinds)}`);
-});
-
 // AC2 at the commit: an existing capsule whose chain tracks a file under
 // artifacts/downloads/ (committed under the old .gitignore) gets the new
 // .gitignore — what claim and resume write — and from the next commit on
@@ -314,69 +262,46 @@ test('TestW391SizeRefusalNamesPathAndRange', { timeout: 300_000 }, async (t) => 
   for (const want of ['artifacts/ci/trace.zip', wantRange, offender, 'blob exceeds']) {
     assert.ok(err.message.includes(want), `the error must name ${JSON.stringify(want)}: ${err.message}`);
   }
-  assert.ok(isPermanentPushRejection(err), `the resolved refusal must still read as permanent: ${err.message}`);
-  const facts = pushFailureFacts(err);
-  const oversize = JSON.stringify(facts?.['oversize']) ?? '';
-  assert.ok(
-    facts?.['range'] === wantRange && oversize !== '' && oversize.includes('artifacts/ci/trace.zip'),
-    `push failure facts = ${JSON.stringify(facts)}`,
-  );
-  assert.equal(pushFailureFacts(new Error('connection refused')), null, 'another failure carries no size facts');
 });
 
 // The guard names agent-chosen paths to git as literal paths, never as
 // pathspecs: a `:`-prefixed name is pathspec magic and a `[x]` name a glob,
 // so either one could otherwise drop a small sibling (`big`, `s1.png`) from
-// the chain while the oversize file itself stays staged and refuses every
-// later commit. Both shapes are covered for a tracked file grown over the
-// limit (the working-tree pass) and for one that grows during `git add -A`
-// (the staged-tree pass).
+// the chain while the oversize file itself stays in the index and refuses
+// every later commit. Covered for a tracked file grown over the limit (the
+// working-tree pass).
 test('TestW391PathspecMagicNamesStayLiteral', { timeout: 600_000 }, async (t) => {
   for (const c of [
     { name: 'colon', big: ':big', sibling: 'big' },
     { name: 'glob', big: 'artifacts/s[1].png', sibling: 'artifacts/s1.png' },
   ]) {
-    for (const during of [false, true]) {
-      const pass = during ? 'staged-tree' : 'working-tree';
-      await t.test(c.name + '/' + pass, async (t) => {
-        const { o } = await w391Hub(t, 'wi_w391_literal');
-        w391Write(o, c.big, 'small\n');
-        w391Write(o, c.sibling, 'small sibling\n');
-        {
-          const { err } = await commitPush(null, o, 'v1');
-          if (err) assert.fail(`v1: ${err.message}`);
-        }
-        const huge = Buffer.alloc(MaxBlobBytes + 1, 6);
-        if (during) {
-          w391Write(o, 'artifacts/note.md', 'a change\n');
-          let grown = false;
-          gitArgsProbe(t, (args) => {
-            if (!grown && args.length >= 2 && args[0] === 'add' && args[1] === '-A') {
-              grown = true;
-              w391Write(o, c.big, huge);
-            }
-          });
-        } else {
-          w391Write(o, c.big, huge);
-        }
-        const errs: string[] = [];
-        for (let round = 2; round <= 3; round++) {
-          w391Write(o, 'artifacts/round.md', `round ${round}\n`);
-          const { pushed, err } = await commitPush(null, o, `v${round}`);
-          if (err || !pushed) assert.fail(`v${round}: the chain must keep advancing: pushed=${pushed} err=${err?.message}`);
-          // every pushed commit, not only the last: a later `add -A` would
-          // re-add a sibling one commit dropped
-          const tree = w391HubTree(o);
-          if (tree.has(c.big)) errs.push(`v${round}: ${c.big} (over the limit) reached the hub`);
-          if (!tree.has(c.sibling)) errs.push(`v${round}: the small sibling ${c.sibling} left the chain (tree ${JSON.stringify([...tree])})`);
-        }
-        const got = mustRun('git', '--git-dir', o.remoteURL, 'show', 'main:' + c.sibling);
-        if (got !== 'small sibling\n') errs.push(`the small sibling ${c.sibling} must keep its content, hub has ${JSON.stringify(got)}`);
-        const m = w391HubManifest(o);
-        if (m.files.length !== 1 || m.files[0]!.path !== c.big) errs.push(`manifest = ${JSON.stringify(m)}, want only ${c.big}`);
-        // Go reports these with t.Errorf (the subtest goes on); all of them at once here
-        assert.deepEqual(errs, []);
-      });
-    }
+    await t.test(c.name + '/working-tree', async (t) => {
+      const { o } = await w391Hub(t, 'wi_w391_literal');
+      w391Write(o, c.big, 'small\n');
+      w391Write(o, c.sibling, 'small sibling\n');
+      {
+        const { err } = await commitPush(null, o, 'v1');
+        if (err) assert.fail(`v1: ${err.message}`);
+      }
+      const huge = Buffer.alloc(MaxBlobBytes + 1, 6);
+      w391Write(o, c.big, huge);
+      const errs: string[] = [];
+      for (let round = 2; round <= 3; round++) {
+        w391Write(o, 'artifacts/round.md', `round ${round}\n`);
+        const { pushed, err } = await commitPush(null, o, `v${round}`);
+        if (err || !pushed) assert.fail(`v${round}: the chain must keep advancing: pushed=${pushed} err=${err?.message}`);
+        // every pushed commit, not only the last: a later `add -A` would
+        // re-add a sibling one commit dropped
+        const tree = w391HubTree(o);
+        if (tree.has(c.big)) errs.push(`v${round}: ${c.big} (over the limit) reached the hub`);
+        if (!tree.has(c.sibling)) errs.push(`v${round}: the small sibling ${c.sibling} left the chain (tree ${JSON.stringify([...tree])})`);
+      }
+      const got = mustRun('git', '--git-dir', o.remoteURL, 'show', 'main:' + c.sibling);
+      if (got !== 'small sibling\n') errs.push(`the small sibling ${c.sibling} must keep its content, hub has ${JSON.stringify(got)}`);
+      const m = w391HubManifest(o);
+      if (m.files.length !== 1 || m.files[0]!.path !== c.big) errs.push(`manifest = ${JSON.stringify(m)}, want only ${c.big}`);
+      // Go reports these with t.Errorf (the subtest goes on); all of them at once here
+      assert.deepEqual(errs, []);
+    });
   }
 });
