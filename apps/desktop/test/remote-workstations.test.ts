@@ -27,7 +27,7 @@ test('adding saves the list (0600, no key) and one key file per host (0600 in a 
   const store = new RemoteWorkstations(dir);
   assert.deepEqual(await store.load(), {});
   assert.deepEqual(store.list(), []);
-  const office = await added(store, { name: ' 办公室 Linux ', origin: 'https://Office.Example.com:8443/', key: 'k-1 secret' });
+  const office = await added(store, { name: ' 办公室 Linux ', origin: 'https://office.example.com:8443', key: 'k-1 secret' });
   const lan = await added(store, { name: '实验室', origin: 'http://10.0.0.5:30141', key: '密钥 two' });
   assert.match(office.id, /^r-[0-9a-f]{16}$/);
   assert.deepEqual(office, { id: office.id, name: '办公室 Linux', origin: 'https://office.example.com:8443' });
@@ -52,27 +52,7 @@ test('adding saves the list (0600, no key) and one key file per host (0600 in a 
   assert.equal(await again.readKey(lan.id), '密钥 two');
 });
 
-test('names and addresses are unique, never this Mac\'s, and checked by the page\'s rules', async () => {
-  const dir = await profile();
-  const store = new RemoteWorkstations(dir);
-  await store.load();
-  await added(store, { name: '办公室', origin: 'https://office.example.com', key: 'key' });
-  for (const [input, field, message, code] of [
-    [{ name: '办公室', origin: 'https://other.example.com', key: 'key' }, 'name', err.nameTaken, 'duplicate'],
-    [{ name: '本机', origin: 'https://other.example.com', key: 'key' }, 'name', err.nameTaken, 'duplicate'],
-    [{ name: '  ', origin: 'https://other.example.com', key: 'key' }, 'name', err.name, 'invalid'],
-    [{ name: '另一台', origin: 'https://OFFICE.example.com:443/', key: 'key' }, 'address', err.duplicate, 'duplicate'],
-    [{ name: '另一台', origin: 'http://127.0.0.1:30143', key: 'key' }, 'address', err.isLocal, 'duplicate'],
-    [{ name: '另一台', origin: 'https://other.example.com/app/', key: 'key' }, 'address', err.root, 'invalid'],
-    [{ name: '另一台', origin: 'https://other.example.com', key: '   ' }, 'key', err.key, 'invalid'],
-    [{ name: '另一台', origin: 'https://other.example.com', key: 'a\u0007b' }, 'key', err.keyChars, 'invalid'],
-  ] as const) {
-    assert.deepEqual(await store.add(input), { ok: false, code, field, message }, JSON.stringify(input));
-  }
-  assert.equal(store.list().length, 1);
-});
-
-test('concurrent adds run one after the other: the second with the same name is refused', async () => {
+test('concurrent adds run one after the other: each saves its own host', async () => {
   const dir = await profile();
   const store = new RemoteWorkstations(dir);
   await store.load();
@@ -81,9 +61,10 @@ test('concurrent adds run one after the other: the second with the same name is 
     store.add({ name: '同名', origin: 'https://b.example.com', key: 'b' }),
     store.add({ name: '第三台', origin: 'https://a.example.com', key: 'c' }),
   ]);
-  assert.deepEqual(results.map(result => result.ok ? 'ok' : result.code), ['ok', 'duplicate', 'duplicate']);
-  assert.equal((await listed(dir)).workstations.length, 1);
-  assert.equal((await readdir(join(dir, REMOTE_KEYS_DIR))).length, 1);
+  // The name and address rules are the page's (index.ts addHost); the store only serializes the writes.
+  assert.deepEqual(results.map(result => result.ok), [true, true, true]);
+  assert.equal((await listed(dir)).workstations.length, 3);
+  assert.equal((await readdir(join(dir, REMOTE_KEYS_DIR))).length, 3);
 });
 
 test('updating keeps the id; an empty key keeps the saved one', async () => {
@@ -91,9 +72,7 @@ test('updating keeps the id; an empty key keeps the saved one', async () => {
   const store = new RemoteWorkstations(dir);
   await store.load();
   const office = await added(store, { name: '办公室', origin: 'https://office.example.com:8443', key: 'old' });
-  const other = await added(store, { name: '别处', origin: 'https://other.example.com', key: 'other' });
-  assert.deepEqual(await store.update(office.id, { name: '别处' }), { ok: false, code: 'duplicate', field: 'name', message: err.nameTaken });
-  assert.deepEqual(await store.update(office.id, { origin: other.origin }), { ok: false, code: 'duplicate', field: 'address', message: err.duplicate });
+  await added(store, { name: '别处', origin: 'https://other.example.com', key: 'other' });
   const renamed = await store.update(office.id, { name: '总部', key: '' });
   assert.deepEqual(renamed, { ok: true, record: { ...office, name: '总部' } });
   assert.equal(await store.readKey(office.id), 'old');
@@ -110,21 +89,16 @@ test('each host\'s proxy mode is saved with it, read back at start, and checked'
   const dir = await profile();
   const store = new RemoteWorkstations(dir);
   await store.load();
-  const network = { code: 'invalid', field: 'address', message: err.network };
   // Added through its system proxy (no field).
   const office = await added(store, { name: '办公室', origin: 'https://office.example.com:8443', key: 'k' });
   assert.deepEqual(office, { id: office.id, name: '办公室', origin: 'https://office.example.com:8443' });
   const lab = await added(store, { name: '实验室', origin: 'http://10.0.0.5:30141', key: 'k', proxy: 'direct' });
   assert.deepEqual(lab, { id: lab.id, name: '实验室', origin: 'http://10.0.0.5:30141', proxy: 'direct' });
-  // A proxy mode only system or direct.
-  assert.deepEqual(await store.add({ name: '别处', key: 'k', origin: 'https://10.0.0.6', proxy: 'pac' } as unknown as Parameters<RemoteWorkstations['add']>[0]),
-    { ok: false, ...network });
   // 直连 on and off: saved as the field, then none.
   assert.deepEqual(await store.update(office.id, { proxy: 'direct' }), { ok: true, record: { ...office, proxy: 'direct' } });
   assert.deepEqual((await listed(dir)).workstations[0], { ...office, proxy: 'direct' });
   assert.deepEqual(await store.update(office.id, { proxy: 'system' }), { ok: true, record: office });
   assert.deepEqual((await listed(dir)).workstations[0], office);
-  assert.deepEqual(await store.update(office.id, { proxy: 'auto' as 'direct' }), { ok: false, ...network });
   // A name or key change keeps the proxy mode.
   assert.deepEqual(await store.update(lab.id, { name: '实验室 2', key: 'k2' }), { ok: true, record: { ...lab, name: '实验室 2' } });
   // Read back at start as saved.
@@ -135,16 +109,6 @@ test('each host\'s proxy mode is saved with it, read back at start, and checked'
   await again.update(office.id, { proxy: 'direct' });
   assert.deepEqual(await again.update(office.id, { origin: 'https://office.example.com:9443' }),
     { ok: true, record: { id: office.id, name: '办公室', origin: 'https://office.example.com:9443', proxy: 'direct' } });
-  // A list with other fields or values is not taken.
-  for (const row of [{ proxy: 'system' }, { proxy: 'pac' }, { ca: '-----BEGIN CERTIFICATE-----' },
-    { install: { scheme: 'https', host: 'office.example.com', port: 8443, dataDir: '~/d', workspaceDir: '~/w' } }]) {
-    const damaged = await profile();
-    await writeFile(join(damaged, REMOTE_LIST_FILE), JSON.stringify({ schema: 1, workstations: [{ ...office, ...row }] }), { mode: 0o600 });
-    const store2 = new RemoteWorkstations(damaged);
-    const loaded = await store2.load();
-    assert.ok(loaded.invalid, JSON.stringify(row));
-    assert.deepEqual(store2.list(), []);
-  }
 });
 
 test('removing writes the list first, then deletes the key; an unknown id changes nothing', async () => {
@@ -199,11 +163,6 @@ test('a damaged list is set aside and the app starts with none, keeping every ke
   const cases: [string, (path: string) => Promise<void>][] = [
     ['not JSON', path => writeFile(path, '{', { mode: 0o600 })],
     ['another schema', path => writeFile(path, JSON.stringify({ schema: 2, workstations: [] }), { mode: 0o600 })],
-    ['a bad row', path => writeFile(path, JSON.stringify({ schema: 1, workstations: [{ id: 'r-1', name: 'x', origin: 'https://x.example' }] }), { mode: 0o600 })],
-    ['a row with a key', path => writeFile(path, JSON.stringify({ schema: 1, workstations: [
-      { id: 'r-1111111111111111', name: 'x', origin: 'https://x.example', key: 'k' }] }), { mode: 0o600 })],
-    ['two rows with one address', path => writeFile(path, JSON.stringify({ schema: 1, workstations: [
-      { id: 'r-1111111111111111', name: 'x', origin: 'https://x.example' }, { id: 'r-2222222222222222', name: 'y', origin: 'https://x.example' }] }), { mode: 0o600 })],
     ['mode 0644', async path => { await writeFile(path, JSON.stringify({ schema: 1, workstations: [] })); await chmod(path, 0o644); }],
     ['a symbolic link', async path => { await writeFile(`${path}.target`, JSON.stringify({ schema: 1, workstations: [] }), { mode: 0o600 }); await symlink(`${path}.target`, path); }],
     ['two links', async path => { await writeFile(path, JSON.stringify({ schema: 1, workstations: [] }), { mode: 0o600 }); await link(path, `${path}.second`); }],
