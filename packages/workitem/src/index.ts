@@ -1,5 +1,4 @@
 export * from './workflow/analysisfacts.ts';
-export * from './jobs/laneclaim.ts';
 export * from './jobs/sessionclaim.ts';
 export type { WorkContext } from './verbs/context.ts';
 export * from './verbs/file/analysis-notice.ts';

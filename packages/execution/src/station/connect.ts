@@ -2,29 +2,57 @@ import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { type api, type cli } from '@polyforge/contract/host';
 import type { LaneHeader } from '@polyforge/contract';
-import { AnalysisFace, Guard, candidatePicks, contentFactsOf, gitops, newTaskManager, productionSteps, pullRequests,
-  runTools, type Run, type Snapshot, type ToolPrincipal } from '@polyforge/execution';
+import { type api, type cli } from '@polyforge/contract/host';
+import type { Bus } from '@polyforge/events';
 import { pendingwrites } from '@polyforge/hub';
 import { drainRefusal, type HubEngine, type HostServices } from '@polyforge/hub/host';
 import { type TokenRegistry } from '@polyforge/identity';
 import { asPfError, errorText, GoRawJSON, PfError } from '@polyforge/kernel';
+import type { createMailbox } from '@polyforge/messaging';
 import { configFile, UnmappedError } from '@polyforge/settings';
-import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type TaskSlots } from '@polyforge/session/service';
+import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type Sessions, type TaskSlots } from '@polyforge/session/service';
 import { laneRegistry, workflow } from '@polyforge/workflow';
-import { SessionClaims, laneClaims } from '@polyforge/workitem';
+import { SessionClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, repoCloneDir, taskModels } from '@polyforge/workspace';
-import { projectDrivers } from './projects.ts';
+import { AnalysisFace, Guard, butlerPf, candidatePicks, contentFactsOf, gitops, newTaskManager, productionSteps, pullRequests,
+  runTools, type Run, type Slots, type Snapshot, type ToolPrincipal } from '../index.ts';
+import { laneClaims } from './laneclaim.ts';
 import { completeRun, wrapsUp } from './completion.ts';
 import { queryLoop } from './watch.ts';
 import { revalidation } from './revalidate.ts';
-import type { EngineOptions } from './host.ts';
-import type { StationServices } from '../services.ts';
+import { projectDrivers } from './projects.ts';
 
 const exec = promisify(execFile);
 const active = (run: Run) => run.status === 'active';
 const unmapped = (project: string) => `Project ${project} is not mapped on this machine`;
+
+/** The station's process inputs the engine connection reads (apps/station's EngineOptions satisfies this shape). */
+export interface EngineInputs {
+  /** the station's environment a step and a task inherit (D1b whitelist) */
+  env: Readonly<Record<string, string | undefined>>;
+  /** the owner's Pi variables a pi step and task carry (设置 › Harness › 环境变量); null = none */
+  piEnv?: (() => Readonly<Record<string, string>>) | null;
+  /** the clock */
+  now?: () => Date;
+}
+
+/** What the station's services give one Cell's engine connection (apps/station/src/services.ts satisfies this shape). */
+export interface StationWiring {
+  bus: Bus;
+  sessions: Sessions;
+  slots: Slots;
+  mailbox: ReturnType<typeof createMailbox>;
+  log(line: string): void;
+  sources: {
+    submitted(hub: string, project: string, wi: string): unknown;
+    progress(hub: string, wi: string, data: unknown): unknown;
+  };
+  disabled(cwd: string): boolean;
+  available(harness: 'pi' | 'claude'): Promise<boolean>;
+  threshold(): number;
+  handbook: ReturnType<typeof butlerPf>['handbook'] | undefined;
+}
 
 // runTools.pause records a park; later settings edits must not hide the operator's decision.
 export function ownerPaused(guard: Guard, run: Run) {
@@ -44,8 +72,8 @@ function parkNote(guard: Guard, run: Run) {
   }
 }
 export type Connection = ReturnType<typeof connect>;
-export function connect(c: HubEngine, station: StationServices, tokens: TokenRegistry, taskSlots: TaskSlots,
-  opts: EngineOptions, envDeploy: Parameters<typeof productionSteps>[0]['envDeploy']) {
+export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegistry, taskSlots: TaskSlots,
+  opts: EngineInputs, envDeploy: Parameters<typeof productionSteps>[0]['envDeploy']) {
   const { cfg, hub: client, profile: hub } = c;
   const { bus, sessions, slots, mailbox, log } = station;
   const root = join(cfg.dataDir, 'capsules');
@@ -461,7 +489,7 @@ export function connect(c: HubEngine, station: StationServices, tokens: TokenReg
   };
 }
 
-export function activity(station: StationServices, tasks: TaskSlots, get: () => Connection | undefined): ReturnType<HostServices['ports']> {
+export function activity(station: StationWiring, tasks: TaskSlots, get: () => Connection | undefined): ReturnType<HostServices['ports']> {
   const { slots } = station;
   const running = () => get()?.held().length ?? 0;
   const max = () => get()?.max() ?? slots.max('job');

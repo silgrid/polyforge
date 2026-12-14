@@ -1,6 +1,6 @@
 import { useDeferredValue, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import type { ConnectionModelPick, GatewayModel } from '../connection-types.ts';
+import type { ConnectionModelPick, GatewayModel } from '../../kit/settings/connection-types.ts';
 import { ErrorDetail } from '../../kit/ui/index.ts';
 import { Button, Icon } from '../../kit/settings/ui.tsx';
 import { InlineStatus } from '../../kit/settings/inline.tsx';

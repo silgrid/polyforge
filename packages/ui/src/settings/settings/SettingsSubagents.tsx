@@ -8,7 +8,7 @@ import { SubagentTypesSection, TypeRefusal, readSubagentTypes } from './Settings
 import type { SubagentTypes } from './SettingsSubagentTypes.tsx';
 import { installationState } from './SettingsModels.tsx';
 import type { SettingsChoice } from '../../kit/settings/inline.tsx';
-import type { SettingsViewProps } from '../types.ts';
+import type { SettingsViewProps } from '../../kit/settings/types.ts';
 import { usePhone } from '../../kit/mobile-shell.ts';
 import { Empty, Help, LearnMore, ReadState, Section } from '../../kit/settings/ui.tsx';
 import { object } from '@polyforge/contract';

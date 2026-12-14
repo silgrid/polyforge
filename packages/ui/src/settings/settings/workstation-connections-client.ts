@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { isEditableConnection } from '../connection-types.ts';
+import { isEditableConnection } from '../../kit/settings/connection-types.ts';
 import type { ConnectionDraft, ConnectionEdit, ConnectionRef, EditableConnection, GatewayModel, ModelProbe, ModelProbeResult,
-  SetModelsInput } from '../connection-types.ts';
-import type { SettingsViewProps } from '../types.ts';
+  SetModelsInput } from '../../kit/settings/connection-types.ts';
+import type { SettingsViewProps } from '../../kit/settings/types.ts';
 import { hostJson } from '../../kit/host-login.ts';
 
 async function readConnections(signal: AbortSignal, body?: Record<string, unknown>): Promise<EditableConnection[]> {

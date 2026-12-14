@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type LaneHeader, type LanePin } from '@polyforge/contract';
 import { type api, analysisUnconfirmed, hasAnalysis, hasAcceptance } from '@polyforge/contract/host';
-import { laneClaims, type LaneClaimOptions } from '@polyforge/workitem';
+import { laneClaims, type LaneClaimOptions } from '../../src/index.ts';
 import { freezeSettings } from '@polyforge/workspace';
 
 const pin: LanePin = { name: 'demo', source: 'workspace', version: 0, hash: 'sha256:' + 'c'.repeat(64) };

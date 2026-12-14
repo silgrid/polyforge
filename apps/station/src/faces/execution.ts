@@ -1,9 +1,9 @@
 import { laneOps, ownerInbox, type LaneFiles, type Operation } from '@polyforge/contract';
+import { ownerReply } from '@polyforge/execution';
 import { workflow } from '@polyforge/workflow';
 import { pageKey } from './http.ts';
 import { HttpError, json, readJson, record, type Data } from '../http.ts';
 import { owner, type StationServices } from '../services.ts';
-import { reply } from '../engine/routes.ts';
 import type { PageBindings, PageCall } from './page.ts';
 
 export function executionPages(services: StationServices, factory: string, registered: (workspace: string) => boolean): PageBindings {
@@ -50,7 +50,7 @@ export function executionPages(services: StationServices, factory: string, regis
     if (typeof id !== 'string' || (text !== undefined && typeof text !== 'string')) throw new HttpError(400, 'Expected id and optional reply');
     for (const { pair } of all()) {
       const scope = { hub: pair.profile, project: pair.project };
-      if (await services.mailbox.message(scope, id)) return reply(services, scope, id, text);
+      if (await services.mailbox.message(scope, id)) return ownerReply(services, scope, id, text);
     }
     throw new HttpError(404, 'Message not found');
   });

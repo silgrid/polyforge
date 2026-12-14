@@ -3,13 +3,15 @@ import { lstat, readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, join, normalize } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { api, Identity, protocol } from '@polyforge/contract/host';
-import type { Guard } from '@polyforge/execution';
+import type { Guard } from '../index.ts';
 import { AihubTransportError, type AihubClient } from '@polyforge/hub';
 import { stepOriginRefusal } from '@polyforge/identity';
 import { asPfError, errorText, GoRawJSON, PfError, write } from '@polyforge/kernel';
 import type { Sessions } from '@polyforge/session/service';
 import type { ProjectSettings } from '@polyforge/settings';
-import { owner } from '../services.ts';
+
+// The owner the engine turns and reads history as (the app's services keep their own).
+const owner = { kind: 'user' } as const;
 
 // Keep the last event outside the capsule: watch must still answer after quarantine.
 export function releaseEvents(dataDir: string) {

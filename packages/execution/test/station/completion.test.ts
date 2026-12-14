@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { LaneStep } from '@polyforge/contract';
-import { wrapsUp } from '../../src/engine/completion.ts';
+import { wrapsUp } from '../../src/index.ts';
 
 test('only a declared close-out session needs the hub before the done decision', () => {
   const review: LaneStep = { id: 'review', run: 'session', back: ['fix'] };

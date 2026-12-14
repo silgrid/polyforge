@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { LaneStep } from '@polyforge/contract';
 import { CapsuleJSON, runnotes, type api, type CapsuleIdentity } from '@polyforge/contract/host';
-import { project, RunSummarySchema, type Handoff, type LedgerEntry, type Run, type RunSummary, type Snapshot } from '@polyforge/execution';
+import { project, RunSummarySchema, type Handoff, type LedgerEntry, type Run, type RunSummary, type Snapshot } from '../index.ts';
 import type { AihubClient } from '@polyforge/hub';
 
 // A final review can still request rework or pause; only close-out needs wrapping for follow-up writes.

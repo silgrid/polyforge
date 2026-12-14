@@ -3,9 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { Guard, Slots } from '@polyforge/execution';
+import { Guard, Slots, revalidation } from '../../src/index.ts';
 import { PfError } from '@polyforge/kernel';
-import { revalidation } from '../../src/engine/revalidate.ts';
 
 async function fixture(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'recheck-'));

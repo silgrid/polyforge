@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { errorText } from '@polyforge/contract';
 import type { Harness, HarnessInstallation, HarnessInstallations, HarnessNodeState, HarnessRegistry, PiExtensionsState, Transport } from '@polyforge/contract';
-import { whenShown } from '../kit/poll.ts';
-import { invalidateSessionOptions } from '../kit/useSessionOptions.ts';
+import { whenShown } from './poll.ts';
+import { invalidateSessionOptions } from './useSessionOptions.ts';
 
 const pollInterval = 1500;
 const canInstall = (row?: HarnessInstallation) => row?.state === 'missing' || row?.state === 'failed';

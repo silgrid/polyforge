@@ -5,16 +5,9 @@ import type { DashboardGap, Row } from '@polyforge/contract';
 import { usePhone } from '@polyforge/ui/kit/browser';
 import type { HostError } from '@polyforge/ui/kit/browser';
 import { FailureReason } from '@polyforge/ui/kit/components';
+import type { SettingsPage, SettingsTarget } from '@polyforge/ui/kit/state';
 import { Button, ErrorDetail } from '@polyforge/ui/kit/components';
 import { itemNumber, itemTitle } from './model.ts';
-
-/**
- * The 设置 pages and targets the dashboard's 「去设置 ›」 jumps name. ui-workitem cannot import ui/settings's
- * SettingsPage/SettingsTarget (arch.tsv); these mirror the members the jumps use, and the shell's own openSettings
- * (the wider ui/settings types) stays structurally assignable at its call site.
- */
-export type SettingsOpenPage = 'cells' | 'projects' | 'workspaces' | 'users';
-export type SettingsOpenTarget = { cell?: string; focus?: 'key'; project?: string };
 
 /** Where a 「去设置 ›」 goes (v1 §8, v2 §10): the selected AIHub's connection or key, a project, 工作空间, 用户. */
 export type Jump = { to: 'aihub' } | { to: 'key' } | { to: 'project'; project?: string } | { to: 'workspaces' } | { to: 'users' };
@@ -22,11 +15,11 @@ export type Jump = { to: 'aihub' } | { to: 'key' } | { to: 'project'; project?: 
 /** What 「去设置 ›」 needs from the page: the AIHub it names and how to open 设置 (on a phone too, since dev.30). */
 export type SettingsJumps = {
   profile?: string;
-  open: (page: SettingsOpenPage, target?: SettingsOpenTarget) => void;
+  open: (page: SettingsPage, target?: SettingsTarget) => void;
 };
 export const SettingsJumpContext = createContext<SettingsJumps>({ open: () => {} });
 
-function place(jump: Jump, profile: string | undefined): { label: string; page: SettingsOpenPage; target: SettingsOpenTarget } {
+function place(jump: Jump, profile: string | undefined): { label: string; page: SettingsPage; target: SettingsTarget } {
   const cell = profile ? { cell: profile } : {};
   switch (jump.to) {
     case 'aihub': return { label: 'AIHub', page: 'cells', target: cell };

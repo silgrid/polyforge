@@ -1,0 +1,99 @@
+import { socket, type Operation } from '@polyforge/contract';
+import type { api, RouteRequest } from '@polyforge/contract/host';
+import type { Bus } from '@polyforge/events';
+import { GoRawJSON, PfError } from '@polyforge/kernel';
+import type { createMailbox } from '@polyforge/messaging';
+import type { Sessions } from '@polyforge/session/service';
+import type { Guard, runTools, ToolInputs, ToolPrincipal } from '../index.ts';
+import { ownerPaused, type Connection } from './connect.ts';
+
+/** What the engine's socket rows read off the station's services (apps/station's StationServices satisfies this shape). */
+export interface EngineServices {
+  mailbox: ReturnType<typeof createMailbox>;
+  bus: Bus;
+  sessions: Sessions;
+  hub(profile: string): { guard: Guard; tools: ReturnType<typeof runTools>; activityRows(): api.MachineLiveJob[] };
+}
+
+/** What one engine route's handler reads: the Cell's connection, the decoded body and the request. */
+export interface EngineCall {
+  c: Connection;
+  services: EngineServices;
+  body: Record<string, unknown>;
+  query: URLSearchParams;
+  req: RouteRequest;
+}
+
+/** The thin HTTP face's row binder (apps/station/src/engine/routes.ts's route()); its call satisfies EngineCall. */
+export type EngineBind<R> = (op: Operation, handle: (call: EngineCall) => Promise<unknown> | unknown) => R;
+
+/** The job routes' shared admission: which run the addressed ticket is, the caller's reach into it, and the refusals. */
+export function jobTicket<R>(op: Operation, route: EngineBind<R>, handle: (call: EngineCall, wi: string) => Promise<unknown> | unknown) {
+  return route(op, async call => {
+    const { c, req } = call;
+    const ref = req.params.wi;
+    const local = c.guard.list().find(run => run.wi === ref || run.lane.slug === ref);
+    const manual = c.manual.list().find(row => row.work_item_id === ref || row.slug === ref);
+    const localOnly = op === socket.postJobsPause || op === socket.postJobsResumePaused || op === socket.postJobsWrap;
+    if (localOnly && ref.startsWith('wi_') && !local && !manual) throw new PfError('DAEMON-404', `No local run for ${ref}`);
+    const item = local || manual ? undefined : await c.client.getWorkItem(ref);
+    const project = local?.lane.project ?? manual?.project ?? item!.project;
+    if (req.identity.kind === 'butler' && project !== req.identity.claims.project) throw new PfError('AUTH-403', 'Wrong project');
+    if (op === socket.postJobsAnswer || op === socket.postJobsResumePaused) {
+      c.admission(project, local?.status === 'active');
+      if (local?.status === 'needs_owner' && local.awaiting === null) throw new PfError('DAEMON-409', 'A fresh claim is required after replanning');
+    }
+    const wi = local?.wi ?? manual?.work_item_id ?? item!.id;
+    if (!local && !c.guard.list().some(run => run.wi === wi)) {
+      if (op === socket.postJobsAnswer) {
+        throw new PfError('DAEMON-409', `No step agent to wake for ${ref}`, new GoRawJSON(JSON.stringify({ reason: 'WAKE_BY_CLAIM' })));
+      }
+      if (localOnly && !manual) throw new PfError('DAEMON-404', `No local run for ${ref}`);
+      if (op === socket.getJobsOverrides || op === socket.postJobsOverrides || op === socket.getJobsParams || op === socket.getJobsArtifact) {
+        throw new PfError('CORE-404', `No local capsule for ${ref}`);
+      }
+    }
+    return handle(call, wi);
+  });
+}
+
+/** The tool ops' admission: the caller's principal, the run ticket's project and the host's pause and drain refusals. */
+export async function toolCall({ req, c, body }: EngineCall): Promise<unknown> {
+  const { identity } = req;
+  const path = req.path as keyof ToolInputs;
+  const principal: ToolPrincipal = identity.kind === 'user' ? { kind: 'user' } : { kind: identity.kind,
+    wi: identity.claims.wi, session: identity.claims.session };
+  if (path.startsWith('/run/')) {
+    let project = body.project;
+    if (typeof body.wi === 'string') {
+      const run = c.guard.list().find(run => run.wi === body.wi);
+      const item = run ? undefined : await c.client.getWorkItem(body.wi);
+      project = run?.lane.project ?? item!.project;
+      body.wi = run?.wi ?? item!.id;
+    }
+    if (path === '/run/start' || path === '/run/step') {
+      const continuing = path === '/run/step' && c.held().some(run => run.wi === body.wi);
+      c.admission(String(project), continuing);
+    }
+    if (identity.kind === 'butler' && project !== identity.claims.project) throw new PfError('AUTH-403', 'Wrong project');
+  }
+  const answer = await c.tools.call(principal, path, body as ToolInputs[keyof ToolInputs], req.signal);
+  if (path === '/run/start') {
+    const run = c.guard.get(String(body.wi));
+    c.projects.rows.get(run.lane.project)?.driver.watch(run.wi);
+  }
+  return answer;
+}
+
+/** The owner's mail ack: deliver the reply and wake the run that is still waiting on its owner. */
+export async function ownerReply(services: EngineServices, scope: { hub: string; project: string }, id: string, text?: string) {
+  const mail = await services.mailbox.message(scope, id);
+  await services.mailbox.for({ kind: 'user' }, scope).ack('owner', id, text);
+  const wi = mail?.ref?.wi;
+  if (wi && text) {
+    const { guard, tools, activityRows } = services.hub(scope.hub);
+    const run = guard.list().find(run => run.wi === wi && run.lane.project === scope.project);
+    // A reply delivers the words but cannot reclaim a released ticket.
+    if (run?.awaiting === 'owner' && !ownerPaused(guard, run) && activityRows().some(row => row.wi === wi)) await tools.resume(wi);
+  }
+}

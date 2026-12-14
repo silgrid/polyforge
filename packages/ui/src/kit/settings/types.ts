@@ -2,11 +2,11 @@ import type { ReactNode } from 'react';
 import type { InitResult, WorkspaceIndex } from '@polyforge/contract';
 import type { AccessPoint, BindingResult, Harness, ListFailure, PermissionChoice, PermissionPreset, ProjectCandidates, WorkspaceBinding,
   WorkspaceDeregistered } from '@polyforge/contract';
-import type { HarnessSetup } from './useHarnessSetup.ts';
-import type { SettingsModel, SettingsHarnessCatalogs } from '../kit/model-label.ts';
-import type { SettingsPreferences } from '../kit/shell-preferences.ts';
+import type { HarnessSetup } from '../useHarnessSetup.ts';
+import type { SettingsModel, SettingsHarnessCatalogs } from '../model-label.ts';
+import type { SettingsPreferences } from '../shell-preferences.ts';
 import type { ConnectionDraft, ConnectionEdit, ConnectionRef, ModelProbe, ModelProbeResult, SetModelsInput } from './connection-types.ts';
-import type { SettingsChoice } from '../kit/settings/inline.tsx';
+import type { SettingsChoice } from './inline.tsx';
 
 /**
  * A 设置 page: a row of the navigation (nav.tsx). `users` is AIHub › 用户, listed only for an AIHub admin; an opening
