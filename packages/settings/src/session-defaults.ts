@@ -1,19 +1,20 @@
 import { join } from 'node:path';
 import { object as record, readPicks, type Harness, type HarnessPicks, type ModelRef } from '@polyforge/contract';
 import { PfError } from '@polyforge/kernel';
-import { moveAside, readSmallFile, writeFileAtomic } from './state-file.ts';
+import { readSmallFile, writeFileAtomic } from './state-file.ts';
 
 const harnesses = ['pi', 'claude'] as const;
 const fileName = 'session-defaults.json';
-const readFailure = '无法读取主机的会话默认值。';
 const saveFailure = '无法保存主机的会话默认值。';
 type SavedDefaults = Partial<Record<Harness, { requested?: HarnessPicks; access?: unknown }>>;
 
+/**
+ * Writes each harness's row over the file. `damaged` (the read's verdict that the file was not readable as a whole)
+ * is ignored: a file this version cannot read — one a newer version wrote, say — is overwritten, not kept.
+ */
 export function saveSessionDefaults(state: string, saved: SavedDefaults, damaged: boolean) {
-  const path = join(state, fileName);
   try {
-    if (damaged) moveAside(path);
-    writeFileAtomic(path, defaultsFile(saved));
+    writeFileAtomic(join(state, fileName), defaultsFile(saved));
   } catch { throw new PfError('HTTP-503', saveFailure); }
 }
 
@@ -23,34 +24,31 @@ function defaultsFile(saved: SavedDefaults): string {
   return `${JSON.stringify(rows, null, 2)}\n`;
 }
 
-// A file that is not valid as a whole is still read harness by harness: a row this version cannot read (one a newer
-// version wrote, say) counts as absent, and `damaged` asks the next write to move the file aside instead of overwriting it.
+/**
+ * The file the defaults read: each harness's row. The file is this version's own (the service writes it whole);
+ * a row it cannot read counts the whole file as absent, and the next save replaces it. `damaged` is always false —
+ * the station's caller still takes it, until its own half of this cleanup lands.
+ */
 export function loadSessionDefaults(state: string): { saved: SavedDefaults; damaged: boolean } {
-  const path = join(state, fileName);
-  const file = readSmallFile(path, 16 * 1024);
-  if (file.kind === 'missing') return { saved: {}, damaged: false };
-  if (file.kind === 'unopenable' || file.kind === 'not-file') throw new PfError('HTTP-503', readFailure);
+  const file = readSmallFile(join(state, fileName), 16 * 1024);
   let data: Record<string, unknown> | undefined;
   if (file.kind === 'file') {
     try { data = record(JSON.parse(file.bytes.toString('utf8'))); }
-    catch { /* unreadable JSON */ }
+    catch { /* unreadable JSON: read as absent */ }
   }
-  if (!data) return { saved: {}, damaged: true };
+  if (!data) return { saved: {}, damaged: false };
   const saved: SavedDefaults = {};
-  let damaged = false;
   for (const harness of harnesses) {
     if (!Object.hasOwn(data, harness)) continue;
     const row = record(data[harness]);
     const requested = row?.requested === undefined ? undefined : readPicks(row.requested, harness === 'pi');
-    if (!row || (row.requested !== undefined && !requested)) damaged = true;
-    else {
-      saved[harness] = { requested, access: row.access };
-    }
+    if (!row || (row.requested !== undefined && !requested)) return { saved: {}, damaged: false };
+    saved[harness] = { requested, access: row.access };
   }
-  return { saved, damaged };
+  return { saved, damaged: false };
 }
 
-/** The model saved as a harness's new-session default, if any. Throws when the defaults file cannot be read at all. */
+/** The model saved as a harness's new-session default, if any. */
 export function savedDefaultModel(state: string, harness: Harness): ModelRef | undefined {
   return loadSessionDefaults(state).saved[harness]?.requested?.model;
 }

@@ -267,35 +267,18 @@ export async function probeServerReach(r: DoctorRun): Promise<[boolean, string]>
   }
 }
 
-// One malformed group must not erase the other probes' readings.
-function statusGroup<K extends 'jobs' | 'reload' | 'harnesses'>(key: K, value: unknown): cli.StatusResponse[K] | undefined {
-  if (value == null) return undefined;
-  try {
-    return decode(cli.StatusResponse, JSON.stringify({ [key]: value }))[key];
-  } catch {
-    return undefined;
-  }
-}
-
 /** The GET /status facts the doctor reads (Go: json.Unmarshal into StatusResponse, errors ignored). */
 export function parseStatus(raw: Uint8Array): Status {
-  const st = zeroStatus();
-  let doc: unknown;
   try {
-    doc = JSON.parse(Buffer.from(raw).toString('utf8'));
+    const st = decode(cli.StatusResponse, Buffer.from(raw).toString('utf8'));
+    return {
+      machine_id: st.machine_id, workflows_dir: st.workflows_dir ?? '', step_path: st.step_path ?? '',
+      jobs: st.jobs?.map(j => ({ work_item_id: j.work_item_id })) ?? [], reload: st.reload ?? null,
+      harnesses: st.harnesses ?? null, execution_disabled: st.execution_disabled ?? '',
+    };
   } catch {
-    return st;
+    return zeroStatus();
   }
-  if (typeof doc !== 'object' || doc === null || Array.isArray(doc)) return st;
-  const d = doc as Record<string, unknown>;
-  for (const key of ['machine_id', 'workflows_dir', 'step_path', 'execution_disabled'] as const) {
-    if (typeof d[key] === 'string') st[key] = d[key];
-  }
-  const jobs = statusGroup('jobs', d.jobs);
-  st.jobs = (jobs ?? []).map(j => ({ work_item_id: j.work_item_id ?? '' }));
-  st.reload = statusGroup('reload', d.reload) ?? null;
-  st.harnesses = statusGroup('harnesses', d.harnesses) ?? null;
-  return st;
 }
 
 /** One GET /status (?harnesses=1) on the station socket, routed to profile ("" = no X-PF-Profile). */

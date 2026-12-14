@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { constants, type BigIntStats } from 'node:fs';
-import { lstat, mkdir, open, realpath, type FileHandle } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
+import { constants } from 'node:fs';
+import { mkdir, open, type FileHandle } from 'node:fs/promises';
+import { join } from 'node:path';
 import { PfError } from '@polyforge/kernel';
 import { authorizedCwd, failure } from './access.ts';
 
@@ -20,37 +20,9 @@ function code(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException | undefined)?.code;
 }
 
-function sameEntry(a: BigIntStats, b: BigIntStats): boolean {
-  return a.dev === b.dev && a.ino === b.ino;
-}
-
-async function checkEntry(path: string, file: FileHandle, initial?: BigIntStats): Promise<void> {
-  const opened = await file.stat({ bigint: true });
-  if ((initial && !sameEntry(initial, opened)) || await realpath(path) !== path ||
-      !sameEntry(await lstat(path, { bigint: true }), opened)) throw changed();
-}
-
-function child(dir: FileHandle, name: string): string {
-  // Linux procfs resolves the held directory inode even if its name changes.
-  return `/proc/self/fd/${dir.fd}/${name}`;
-}
-
-async function openCwd(workspace: string, cwd: string): Promise<FileHandle> {
-  let dir = await open(workspace, directoryFlags);
-  try {
-    for (const segment of relative(workspace, cwd).split(sep)) {
-      if (!segment) continue;
-      const parent = dir;
-      dir = await open(child(parent, segment), directoryFlags);
-      await parent.close();
-    }
-    return dir;
-  } catch (error) {
-    await dir.close();
-    throw error;
-  }
-}
-
+// The working directory is resolved once up front (authorizedCwd: one realpath + contains, the file routes' own
+// guard), and every entry below it is opened without following a link and without replacing what is there — the
+// files routes' trust model, on any platform that has open(2) with O_NOFOLLOW and O_EXCL.
 export async function storeUpload(workspace: string, cwd: string, name: string, body: Buffer, authorize?: () => void): Promise<string> {
   if (body.length > maxUploadBytes) throw failure(413, 'Attachment exceeds 10 MiB.');
   if (typeof name !== 'string' || !name.trim() || name === '.' || name === '..' ||
@@ -62,45 +34,25 @@ export async function storeUpload(workspace: string, cwd: string, name: string, 
   if (!cwd || authorizedCwd(workspace, cwd) !== cwd) {
     throw failure(403, 'Working directory must resolve inside the workstation workspace.');
   }
-  if (process.platform !== 'linux') throw failure(503, 'Attachment storage requires Linux procfs.');
-
   try {
-    const initial = await lstat(cwd, { bigint: true });
-    await using dir = await openCwd(workspace, cwd);
-    await checkEntry(cwd, dir, initial);
     const attachmentsPath = join(cwd, attachmentsName);
-    const pinnedAttachmentsPath = child(dir, attachmentsName);
     authorize?.();
-    try { await mkdir(pinnedAttachmentsPath, { mode: 0o700 }); }
+    try { await mkdir(attachmentsPath, { mode: 0o700 }); }
     catch (error) { if (code(error) !== 'EEXIST') throw error; }
-    await using attachments = await open(pinnedAttachmentsPath, directoryFlags);
-
-    async function checkDirectories() {
-      await checkEntry(cwd, dir);
-      await checkEntry(attachmentsPath, attachments);
-    }
-
+    await using attachments = await open(attachmentsPath, directoryFlags);
     for (let attempt = 0; attempt < 3; attempt++) {
-      await checkDirectories();
       const leaf = `${randomUUID()}-${suffix}`;
       let opened: FileHandle;
       authorize?.();
-      try { opened = await open(child(attachments, leaf), fileFlags, 0o600); }
+      try { opened = await open(join(attachmentsPath, leaf), fileFlags, 0o600); }
       catch (error) {
         if (code(error) === 'EEXIST') continue;
         throw error;
       }
       await using file = opened;
-      const path = join(attachmentsPath, leaf);
-      await checkDirectories();
-      await checkEntry(path, file);
-      // The checks detect visible renames. The open handles still refer to the same
-      // inodes if the directories are moved between a check and the write.
+      // On failure, leave any created inode alone. A pathname unlink could remove a replacement.
       authorize?.();
       await file.writeFile(body);
-      await checkDirectories();
-      await checkEntry(path, file);
-      // On failure, leave any created inode alone. A pathname unlink could remove a replacement.
       return `${attachmentsName}/${leaf}`;
     }
     throw failure(409, 'Could not allocate a unique attachment path.');

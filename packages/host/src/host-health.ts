@@ -14,9 +14,6 @@ import { networkReason, reapRecorded, redactedTail, runLong, seconds, urlCredent
 // Only the signed-in host page can reach this route; POST also requires its Origin. Step agents lack the login cookie.
 
 const pidFileName = 'host-health.pid';
-const statuses = new Set(['pass', 'fail', 'warn', 'skip']);
-const maxChecks = 500;
-const maxDetail = 20_000;
 
 export type HealthTimeouts = { doctorMs: number; originMs: number };
 const defaultTimeouts: HealthTimeouts = { doctorMs: 3 * 60_000, originMs: 5_000 };
@@ -24,8 +21,7 @@ const defaultTimeouts: HealthTimeouts = { doctorMs: 3 * 60_000, originMs: 5_000 
 export type DoctorItem = { subject?: string; name: string; status: 'pass' | 'fail' | 'warn'; detail?: string; hint?: string };
 export type DoctorRow = { name: string; status: 'pass' | 'fail' | 'warn' | 'skip'; detail: string; cell?: string; items?: DoctorItem[] };
 export type DoctorHarness = { found: boolean; version?: string; min_version?: string; version_error?: string };
-export type HealthReport = { ok: boolean; checks: DoctorRow[]; harnesses?: Record<string, DoctorHarness> };
-export type OriginId = 'npm' | 'github';
+export type HealthReport = { ok: boolean; checks: DoctorRow[]; harnesses?: Record<string, DoctorHarness> };export type OriginId = 'npm' | 'github';
 export type HealthOrigin = { id: OriginId; host: string; ok: boolean; message?: string };
 export type PruneTarget = 'scratch' | 'capsules' | 'rebuildables';
 const pruneTargets = new Set<string>(['scratch', 'capsules', 'rebuildables']);
@@ -46,54 +42,17 @@ export type HealthRunView = {
 
 type Run = Omit<HealthRunView, 'elapsedMs'> & { started: number; ended?: number; abort: AbortController; done: Promise<void> };
 
-const text = (value: unknown, max = maxDetail) => typeof value === 'string' ? value.slice(0, max) : undefined;
-
-/** One harness of doctor's `cells.<cell>.harnesses`, the fields the page reads. */
-function harnessOf(value: unknown): DoctorHarness | undefined {
-  const doc = record(value);
-  if (!doc || typeof doc.found !== 'boolean') return;
-  const optional = (key: string) => typeof doc[key] === 'string' && doc[key] ? { [key]: text(doc[key], 200) } : {};
-  return { found: doc.found, ...optional('version'), ...optional('min_version'), ...optional('version_error') };
-}
-
-const itemStatuses = new Set(['pass', 'fail', 'warn']);
-const maxItems = 200;
-
-/** A row's items (report.ts DoctorCheckItem), field by field; an entry that is not one is left out. */
-function itemsOf(value: unknown): DoctorItem[] | undefined {
-  if (!Array.isArray(value)) return;
-  const items = value.slice(0, maxItems).flatMap((entry): DoctorItem[] => {
-    const item = record(entry);
-    if (!item || typeof item.name !== 'string' || !item.name || typeof item.status !== 'string' || !itemStatuses.has(item.status)) return [];
-    const optional = (key: 'subject' | 'detail' | 'hint') => typeof item[key] === 'string' && item[key] ? { [key]: text(item[key], 2000) } : {};
-    return [{ ...optional('subject'), name: item.name.slice(0, 200), status: item.status as DoctorItem['status'], ...optional('detail'),
-      ...optional('hint') }];
-  });
-  return items.length ? items : undefined;
-}
-
-/** doctor's --json document (report.ts DoctorReport), field by field; undefined when it is not one. */
+/** doctor's --json report (report.ts DoctorReport): the parsed document as the Bundle wrote it — no field of the
+ * host's own output is re-checked — with the harnesses picked from its cells to the top level; undefined when the
+ * bytes are not a report at all. */
 export function healthReportOf(value: unknown): HealthReport | undefined {
   const doc = record(value);
   if (!doc || typeof doc.ok !== 'boolean' || !Array.isArray(doc.checks)) return;
-  const checks: DoctorRow[] = [];
-  for (const item of doc.checks.slice(0, maxChecks)) {
-    const row = record(item);
-    if (!row || typeof row.name !== 'string' || !row.name || typeof row.status !== 'string' || !statuses.has(row.status) ||
-        typeof row.detail !== 'string') return;
-    const items = itemsOf(row.items);
-    checks.push({ name: row.name.slice(0, 200), status: row.status as DoctorRow['status'], detail: row.detail.slice(0, maxDetail),
-      ...(typeof row.cell === 'string' && row.cell ? { cell: row.cell.slice(0, 200) } : {}), ...(items ? { items } : {}) });
-  }
   // The harnesses are the host's: the default Cell's facts, else the first Cell's that has them.
   const cells = record(doc.cells);
   const facts = cells && (record(record(cells.default)?.harnesses) ??
     Object.values(cells).map(cell => record(record(cell)?.harnesses)).find(Boolean));
-  const harnesses = facts ? Object.fromEntries(Object.entries(facts).flatMap(([name, value]) => {
-    const harness = harnessOf(value);
-    return harness && /^[a-z][a-z0-9-]{0,31}$/.test(name) ? [[name, harness]] : [];
-  })) : undefined;
-  return { ok: doc.ok, checks, ...(harnesses && Object.keys(harnesses).length ? { harnesses } : {}) };
+  return { ok: doc.ok, checks: doc.checks as DoctorRow[], ...(facts ? { harnesses: facts as Record<string, DoctorHarness> } : {}) };
 }
 
 export type HostHealthOptions = {

@@ -11,11 +11,11 @@
 // as Go spells them ("exit status 1", "signal: killed", `exec: "git":
 // executable file not found in $PATH`), since the rows quote them.
 
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { envObject, environ, lookPathSync, startErrorText } from '@polyforge/kernel';
+import { envObject, environ, lookPathSync, spawnGrouped, startErrorText, type GroupedRun } from '@polyforge/kernel';
 
 /** taskrepo hardening: every program a repository's config can name is pinned to none (or git's own default ssh). */
 export const hardening = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.sshCommand=ssh', '-c', 'diff.external='];
@@ -156,34 +156,19 @@ export function runBounded(argv: readonly string[], opts: { dir: string; env: re
     rmSync(tmp, { recursive: true, force: true });
     return { out, errOut, ...r };
   };
-  return new Promise((resolve) => {
-    let child;
-    try {
-      child = spawn(resolved, argv.slice(1), { cwd: opts.dir, env: envObject(opts.env), stdio: ['ignore', outFd, errFd], detached: true });
-    } catch (e) {
-      closeFds();
-      resolve(done({ err: startError(resolved, opts.dir, e as NodeJS.ErrnoException), exitCode: -1, timedOut: false, exited: false }));
-      return;
-    }
+  let run: GroupedRun;
+  try {
+    run = spawnGrouped(resolved, argv.slice(1), { cwd: opts.dir, env: envObject(opts.env), stdio: ['ignore', outFd, errFd], timeoutMs: opts.timeoutMs });
+  } catch (e) {
     closeFds();
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      try {
-        process.kill(-child.pid!, 'SIGKILL');
-      } catch {
-        // already gone
-      }
-    }, opts.timeoutMs);
-    child.on('error', (e) => {
-      clearTimeout(timer);
-      resolve(done({ err: startError(resolved, opts.dir, e as NodeJS.ErrnoException), exitCode: -1, timedOut: false, exited: false }));
-    });
-    child.on('exit', (code, signal) => {
-      clearTimeout(timer);
-      if (code === 0) return resolve(done({ err: '', exitCode: 0, timedOut, exited: false }));
-      if (code !== null) return resolve(done({ err: `exit status ${code}`, exitCode: code, timedOut, exited: true }));
-      resolve(done({ err: `signal: ${signal === 'SIGKILL' ? 'killed' : signal}`, exitCode: -1, timedOut, exited: true }));
-    });
-  });
+    return Promise.resolve(done({ err: startError(resolved, opts.dir, e as NodeJS.ErrnoException), exitCode: -1, timedOut: false, exited: false }));
+  }
+  closeFds();
+  return run.ended.then(end => done(end.error !== undefined
+    ? { err: startError(resolved, opts.dir, end.error), exitCode: -1, timedOut: false, exited: false }
+    : end.code === 0
+      ? { err: '', exitCode: 0, timedOut: run.timedOut, exited: false }
+      : end.code !== null
+        ? { err: `exit status ${end.code}`, exitCode: end.code, timedOut: run.timedOut, exited: true }
+        : { err: `signal: ${end.signal === 'SIGKILL' ? 'killed' : end.signal}`, exitCode: -1, timedOut: run.timedOut, exited: true }));
 }

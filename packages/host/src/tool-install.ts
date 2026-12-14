@@ -1,10 +1,8 @@
 import { object as record } from '@polyforge/contract';
-import { spawn } from 'node:child_process';
-import type { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
-import { StepFailure, readCapped, messageOf, parseProcStat, redactedTail, urlCredentials, type Mask } from '@polyforge/kernel';
+import { StepFailure, readCapped, messageOf, parseProcStat, redactedTail, urlCredentials, type Mask, spawnGrouped } from '@polyforge/kernel';
 export { redactedTail, urlCredentials, type Mask };
 
 // What the host's on-demand tool installs and long checks share (gh in github.ts, Pi and Claude Code in harnesses.ts,
@@ -150,45 +148,6 @@ export async function download(request: typeof fetch, url: string, file: string,
 }
 
 /**
- * Signals the child's process group (its own: spawned detached), else the child alone, while `open`: by default while the
- * child runs. Nothing after (its pid may be reused); a group outlives its leader only while a member is alive, which keeps the id.
- */
-export function signalGroup(child: ChildProcess, signal: NodeJS.Signals, open = child.exitCode === null && child.signalCode === null): void {
-  if (!child.pid || !open) return;
-  try { process.kill(-child.pid, signal); }
-  catch {
-    try { child.kill(signal); } catch { /* already gone */ }
-  }
-}
-
-/**
- * A stop for the process group of `child` (spawned detached): SIGTERM, SIGKILL `killMs` later, and a second after that its
- * stdout and stderr are closed. Signals go until close, not only the child's exit: what it left running in the group may still
- * hold the output open. Calling it again repeats SIGTERM and keeps the first deadline.
- */
-export function groupStopper(child: ChildProcess, killMs = 2000): () => void {
-  let closed = false;
-  let killTimer: NodeJS.Timeout | undefined;
-  let releaseTimer: NodeJS.Timeout | undefined;
-  child.once('close', () => {
-    closed = true;
-    clearTimeout(killTimer);
-    clearTimeout(releaseTimer);
-  });
-  return () => {
-    signalGroup(child, 'SIGTERM', !closed);
-    killTimer ??= setTimeout(() => {
-      signalGroup(child, 'SIGKILL', !closed);
-      // A process that left the group (setsid) is out of reach and may hold the pipes for as long as it lives.
-      releaseTimer = setTimeout(() => {
-        child.stdout?.destroy();
-        child.stderr?.destroy();
-      }, 1000).unref();
-    }, killMs).unref();
-  };
-}
-
-/**
  * A station that died without closing left the long command `pidFile` records (`{pid, start}`): kills its process
  * group (or it alone) when the pid still is that process, removes the file, and answers the pid it killed.
  */
@@ -235,41 +194,34 @@ export type LongOptions = {
 export async function runLong(file: string, args: string[], { env, signal, timeoutMs, maxOutput, pidFile, pidFileError, onOutput,
   cwd = '/' }: LongOptions): Promise<Long> {
   signal.throwIfAborted();
-  const child = spawn(file, args, { env, cwd, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
-  const exited = new Promise<{ code: number | null; signal?: string | null; error?: string }>(resolve => {
-    child.once('error', error => resolve({ code: null, error: messageOf(error) }));
-    child.once('close', (code, end) => resolve({ code, signal: end }));
-  });
-  const start = child.pid ? procStat(child.pid)?.start : undefined;
+  const run = spawnGrouped(file, args, { env, cwd, stdio: ['ignore', 'pipe', 'pipe'], timeoutMs, killMs: 2000 });
+  const start = run.child.pid ? procStat(run.child.pid)?.start : undefined;
   if (start) {
-    try { writeFileSync(pidFile, `${JSON.stringify({ pid: child.pid, start })}\n`, { mode: 0o600 }); }
+    try { writeFileSync(pidFile, `${JSON.stringify({ pid: run.child.pid, start })}\n`, { mode: 0o600 }); }
     catch (error) { console.warn(`${pidFileError}：${messageOf(error)}`); }
   }
   let stdout = '';
   let output = '';
   let overflow = false;
-  let timedOut = false;
-  const stop = groupStopper(child);
   const take = (out: boolean) => (chunk: string) => {
     if (output.length + chunk.length > maxOutput) {
       overflow = true;
-      stop();
+      run.stop();
       return;
     }
     output += chunk;
     if (out) stdout += chunk;
     onOutput(stdout, output);
   };
-  child.stdout!.setEncoding('utf8').on('data', take(true));
-  child.stderr!.setEncoding('utf8').on('data', take(false));
-  const limit = setTimeout(() => { timedOut = true; stop(); }, timeoutMs);
-  signal.addEventListener('abort', stop, { once: true });
+  run.child.stdout!.setEncoding('utf8').on('data', take(true));
+  run.child.stderr!.setEncoding('utf8').on('data', take(false));
+  signal.addEventListener('abort', run.stop, { once: true });
   try {
-    const end = await exited;
-    return { ...end, stdout, output, timedOut, overflow };
+    const end = await run.ended;
+    return { ...(end.error !== undefined ? { code: null, error: messageOf(end.error) } : { code: end.code, signal: end.signal }),
+      stdout, output, timedOut: run.timedOut, overflow };
   } finally {
-    clearTimeout(limit);
-    signal.removeEventListener('abort', stop);
+    signal.removeEventListener('abort', run.stop);
     rmSync(pidFile, { force: true });
   }
 }

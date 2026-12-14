@@ -5,10 +5,9 @@
 // read again in the background, so the pull wave never waits on a check; until a workspace's first round finished,
 // `have` is null and a work item needing capabilities is not claimed here.
 
-import { spawn } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { errorText } from '@polyforge/kernel';
+import { errorText, spawnGrouped } from '@polyforge/kernel';
 import { CapabilitiesFile, parseCapabilities, type Capability } from '../../../contract/index.ts';
 
 /** The variables a capability or deploy check inherits from the station (no AIHub key, no step or task token). */
@@ -128,49 +127,29 @@ interface CheckAnswer {
   overflow: boolean;
 }
 
-/** runCheck: the command under /bin/sh in its own process group, killed whole past the timeout. */
+/** runCheck: the command under /bin/sh in its own process group, killed whole past the timeout; a member that
+ * outlives the shell does not outlive the run. */
 export function runCheck(cmd: string, cwd: string, env: Record<string, string>, timeoutMs: number): Promise<CheckAnswer> {
-  return new Promise((resolve) => {
-    const p = spawn('/bin/sh', ['-c', cmd], { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    const out: Buffer[] = [];
-    let outBytes = 0;
-    let overflow = false;
-    let err = '';
-    let timedOut = false;
-    const kill = (): void => {
-      try {
-        if (p.pid !== undefined) process.kill(-p.pid, 'SIGKILL');
-      } catch {
-        // the group already ended
-      }
-    };
-    const timer = setTimeout(() => {
-      timedOut = true;
-      kill();
-    }, timeoutMs);
-    p.stdout.on('data', (c: Buffer) => {
-      if (outBytes + c.length > MaxCheckOutputBytes) {
-        overflow = true;
-        kill();
-        return;
-      }
-      out.push(c);
-      outBytes += c.length;
-    });
-    p.stderr.on('data', (c: Buffer) => {
-      err = (err + c.toString('utf8')).slice(-2000);
-    });
-    p.on('error', (e) => {
-      clearTimeout(timer);
-      resolve({ code: 127, stdout: '', stderr: e.message, overflow: false });
-    });
-    p.on('close', (code) => {
-      clearTimeout(timer);
-      // the group's other members end with their leader's run
-      kill();
-      resolve({ code: timedOut ? null : code, stdout: Buffer.concat(out).toString('utf8'), stderr: err, overflow });
-    });
+  const run = spawnGrouped('/bin/sh', ['-c', cmd], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], timeoutMs, reap: true });
+  const out: Buffer[] = [];
+  let outBytes = 0;
+  let overflow = false;
+  let stderr = '';
+  run.child.stdout!.on('data', (chunk: Buffer) => {
+    if (outBytes + chunk.length > MaxCheckOutputBytes) {
+      overflow = true;
+      run.stop();
+      return;
+    }
+    out.push(chunk);
+    outBytes += chunk.length;
   });
+  run.child.stderr!.on('data', (chunk: Buffer) => {
+    stderr = (stderr + chunk.toString('utf8')).slice(-2000);
+  });
+  return run.ended.then(end => end.error !== undefined
+    ? { code: 127, stdout: '', stderr: end.error.message, overflow: false }
+    : { code: run.timedOut ? null : end.code, stdout: Buffer.concat(out).toString('utf8'), stderr, overflow });
 }
 
 /** What a claim judgement reads. */
