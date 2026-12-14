@@ -42,7 +42,7 @@ check('CSP equals the Caddyfile site block', () => {
 
 const work = mkdtempSync(join(tmpdir(), 'pf-site-smoke-'));
 const key = makeKey();
-// The production shape from dev.28 on (owner 12-03): the mac envelope names the DMG beside the zip.
+// The production shape: the mac envelope names the DMG beside the zip.
 // The rc channel is the primary one; release has none yet.
 const mac = macPayload({ channel: 'rc', dmg: { file: 'Polyforge-0.3.0-dev.25-arm64.dmg', size: 320355699, sha256: 'd3'.repeat(32) } });
 const out = join(work, 'out');
@@ -215,7 +215,7 @@ try {
             const cols = new Set(modes.map(m => m.left)).size, rows = new Set(modes.map(m => m.top)).size;
             assert.deepEqual([cols, rows], device === 'mobile' ? [1, 3] : [3, 1]);
           });
-          // SITE6 (owner 12-03): six feature cards, 「工作流」 first; icon left of the title on one row, centred; 3×2 grid on desktop.
+          // SITE6: six feature cards, 「工作流」 first; icon left of the title on one row, centred; 3×2 grid on desktop.
           const feats = await page.evaluate(() => [...document.querySelectorAll('#features .feature')].map(c => {
             const i = c.querySelector('.f-icon').getBoundingClientRect(), h = c.querySelector('h3').getBoundingClientRect(), r = c.getBoundingClientRect();
             return { title: c.querySelector('h3').textContent, left: Math.round(r.left), top: Math.round(r.top), iconLeftOfTitle: i.right <= h.left,

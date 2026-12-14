@@ -94,7 +94,7 @@ class OriginsTest {
     }
 
     /**
-     * B4 (#307): a preview (dev.31 PREVIEW, station preview.ts) opens in the app's own preview screen with the host's login,
+     * A preview (station preview.ts) opens in the app's own preview screen with the host's login,
      * not in a Custom Tab: only the active host's /preview/<port>/ pages (the Mac app's isPreviewPage, workstation-url.ts).
      */
     @Test fun aPreviewIsTheActiveHostsOwnPreviewPage() {

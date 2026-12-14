@@ -29,7 +29,7 @@ data class DeviceCredential(val deviceId: String, val credential: String) {
 
 /**
  * One `cred-<hostId>.enc` per host under noBackupFilesDir (plan §3.3): the credential sealed with `box`, AAD =
- * `<package>:cred:<hostId>`, so a file moved to another host id does not open. A file that no longer opens (key gone
+ * `<package>:cred:<hostId>`, so a file moved to another host id does not open. A file that fails to open (key gone
  * after a restore, corrupt) is deleted and reads as absent: the host then needs a new scan.
  */
 class CredentialStore(private val dir: File, private val box: SecretBox, private val pkg: String) {

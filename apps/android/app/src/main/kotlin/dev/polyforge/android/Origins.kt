@@ -129,7 +129,7 @@ object Origins {
     }
 
     /**
-     * B4 (#307): a preview of the active host (dev.31 PREVIEW, station preview.ts), which the app opens in its own preview
+     * A preview of the active host (station preview.ts), which the app opens in its own preview
      * screen with the host's login (PreviewActivity) instead of a Custom Tab: that origin's /preview/<port>/ pages, http(s),
      * no user info, no encoded separator (the Mac app's isPreviewPage, desktop/src/main/workstation-url.ts).
      */

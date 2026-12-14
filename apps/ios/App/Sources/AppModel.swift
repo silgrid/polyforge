@@ -291,7 +291,7 @@ final class AppModel: ObservableObject, WebHostEvents {
 
     func backToList() { showHosts() }
 
-    // MARK: the page's host switcher (owner 12-05 「乙」)
+    // MARK: the page's host switcher (「乙」)
 
     private var hostsProbedAt = Date.distantPast
 

@@ -7,11 +7,11 @@ import Foundation
 /// (main frame, same origin). No credential ever crosses it: `reauth` answers only true or false. No `workstations.*`
 /// (AS3 §5 risk 1: the page detects the Mac bridge by all 11 methods).
 ///
-/// M-BRIDGE (dev.30, owner Q3): `saveFile` and `share` end in the share sheet (存储到"文件", 拷贝, other apps). A host
+/// M-BRIDGE: `saveFile` and `share` end in the share sheet (存储到"文件", 拷贝, other apps). A host
 /// route (only the active origin's /api/) goes to the app as its URL, which WKDownload reads in the page's own data
 /// store (its cookie, its proxy); bytes go as a `save`/`share` header, base64 `chunk`s of at most `chunkBytes` bytes,
 /// each answered before the next, and an `end` with their count. `readClipboard` asks the app for UIPasteboard's text
-/// (iOS may ask 「允许粘贴」 first). Host switching (owner 12-05 「乙」): `listHosts` (HostSwitch.list), `switchHost`
+/// (iOS may ask 「允许粘贴」 first). Host switching (「乙」): `listHosts` (HostSwitch.list), `switchHost`
 /// (a device login first; the page stays on a failure, with its reason), `openHostList` (the app's own list).
 public enum Bridge {
     public static let handlerName = "polyforgeIOS"

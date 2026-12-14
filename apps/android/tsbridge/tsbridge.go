@@ -306,7 +306,7 @@ func Logout() (err error) {
 	ctx, c := context.WithTimeout(context.Background(), 15*time.Second)
 	defer c()
 	logoutErr := lc.Logout(ctx)
-	// Restart either way: after a failed logout the backend no longer wants to run (it set that before asking the
+	// Restart either way: after a failed logout the backend refuses to run (it set that before asking the
 	// control server), and tsnet's Start brings the stored node back; after a good one it asks for a fresh login.
 	mu.Lock()
 	a := lastStart

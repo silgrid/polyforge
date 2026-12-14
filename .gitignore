@@ -17,10 +17,10 @@ packages/*/dist/
 # the shared library may; nothing under __pycache__ is ever tracked.
 __pycache__/
 
-# pi-web/ left the repository in polyforge#286 dev.30. An older checkout keeps
+# pi-web/ left the repository. An older checkout keeps
 # its ignored install and build output there (pi-web/node_modules, .next, a
 # core dump), which would otherwise turn up as untracked files; transition
-# line, deleted once no checkout from before dev.30 is in use.
+# line, deleted once no checkout that still carries pi-web/ is in use.
 /pi-web/
 
 # The release kit's state lives outside the repository (release.env PF_RELEASE_STATE_DIR); a stray

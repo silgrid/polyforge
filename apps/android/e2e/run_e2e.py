@@ -462,7 +462,7 @@ def steps(a, b):
     time.sleep(1)
     shot("11b-back-to-list")
 
-    # -- switching A ↔ B on one IP (B21, #307): each login is also kept under pi_web_session_<port>, the name the host
+    # -- switching A ↔ B on one IP: each login is also kept under pi_web_session_<port>, the name the host
     #    reads first, so neither host takes the other's login: the switches need no device login at all
     good = True
     mark = log_mark()
@@ -489,7 +489,7 @@ def steps(a, b):
     check("13 cold start opens the last host", st and st.get("authenticated"))
     shot("13-cold-start-a")
 
-    # -- a preview (B4, #307): the page's /preview/<port>/ link opens in the app's preview screen with A's login, not in a
+    # -- a preview: the page's /preview/<port>/ link opens in the app's preview screen with A's login, not in a
     #    Custom Tab; back returns to A's page as it was
     preview_step(a)
 

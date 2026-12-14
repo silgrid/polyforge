@@ -1,7 +1,7 @@
 import Foundation
 @testable import PolyforgeCore
 
-/// A host for tests that answers the pairing and device API as AH handoff §3 specifies (codes, Set-Cookie attributes,
+/// A host for tests that answers the pairing and device API as specified (codes, Set-Cookie attributes,
 /// the shared 8-failures-a-minute limit, one session per device, 401 on an unknown session), as an HTTPTransport (no
 /// sockets; the Go side's HTTP is tested in tsbridge). `mode`:
 ///  - .current: accepts platform "ios" (a host with plan-ios H1),

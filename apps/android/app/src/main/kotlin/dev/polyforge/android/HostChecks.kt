@@ -6,7 +6,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * The host list's look at each host (ANDSTATUS, owner 12-05 on a real phone: 「离线 · 连不上主机（网络错误）」 for a host that
+ * The host list's look at each host (ANDSTATUS: 「离线 · 连不上主机（网络错误）」 for a host that
  * opened fine, the embedded Tailscale connected). Pure for the JVM tests; MainActivity hands in the probe (HostApi.probe,
  * 5 s), the node's state and the row, and runs it in its lifecycle scope (main thread).
  *
