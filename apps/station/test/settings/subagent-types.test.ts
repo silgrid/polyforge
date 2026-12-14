@@ -1,5 +1,5 @@
 import { configFile } from '@polyforge/settings';
-// carries: packages/session/src/subagent-types.ts, packages/settings/src/subagent-model.ts, apps/station/src/settings/subagent-settings.ts, apps/station/src/station.ts, packages/session/src/adapters/claude-subagents.ts, packages/session/src/pi-extensions/subagents/agent-files.ts
+// carries: packages/session/src/subagent-types.ts, packages/settings/src/subagent-model.ts, packages/session/src/subagent-settings.ts, apps/station/src/station.ts, packages/session/src/adapters/claude-subagents.ts, packages/session/src/pi-extensions/subagents/agent-files.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import type { Catalog } from '@polyforge/contract';
-import { createSubagentSettings } from '../../src/settings/subagent-settings.ts';
+import { createSubagentSettings } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
 import { idleAdapter as claude } from './settings-requests.ts';
 import { PfError } from '@polyforge/kernel';

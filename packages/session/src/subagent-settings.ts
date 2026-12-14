@@ -1,15 +1,19 @@
+// subagent-settings.ts — the 设置 → Harness → 子代理 service: each harness's subagent switches and limit, and the
+// custom agent types, read from the settings package's files and published where the Pi extensions and Claude starts
+// read them. HttpError became PfError when this moved from the station (placement P7): the route maps by code.
+
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { isCandidateHarness as isHarness, object as record, type Catalog, type Harness } from '@polyforge/contract';
+import { isCandidateHarness as isHarness, type Catalog, type Harness } from '@polyforge/contract';
 import type { ConfigFile } from '@polyforge/settings';
-import { errorText, PfError } from '@polyforge/kernel';
-import { CLAUDE_SUBAGENT_LIMIT, claudeSubagentsFile, isClaudeModelId, isClaudeSubagentLimit,
-  SUBAGENT_LIMIT, isSubagentLimit, subagentSettingsFile, compileClaudeAgents, publishClaudeAgents, readTypes,
-  typesNameDefault, typesSnapshot, writeType } from '@polyforge/session/service';
 import { chainIssue, defaultChainOption, claudeSubagentSettings, resolvePiModel, publishedModel, loadSubagentSettings,
   saveSubagentSettings, type PiModelChoice, type PiSubagentValues } from '@polyforge/settings/service';
 import { writeFileAtomic } from '@polyforge/settings';
-import { HttpError, type Data } from '../http.ts';
+import { errorText, PfError } from '@polyforge/kernel';
+import { compileClaudeAgents, publishClaudeAgents, readTypes, typesNameDefault, typesSnapshot, writeType } from './subagent-types.ts';
+import { CLAUDE_SUBAGENT_LIMIT, claudeSubagentsFile, isClaudeModelId, isClaudeSubagentLimit } from './adapters/claude-subagents.ts';
+import { SUBAGENT_LIMIT, isSubagentLimit, subagentSettingsFile } from './pi-extensions/subagents/settings.ts';
 
+type Data = Record<string, unknown>;
 type Effective = ReturnType<typeof resolvePiModel>;
 type Stored = ReturnType<typeof loadSubagentSettings>;
 type SubagentModel = NonNullable<ReturnType<typeof publishedModel>>;
@@ -168,11 +172,11 @@ export function createSubagentSettings({ state, dataRoot, file, catalog, claudeC
     async write(input: Record<string, unknown>, verify: () => void) {
       const { harness, field, value } = input;
       if (Object.keys(input).length !== 3 || !isHarness(harness) || typeof field !== 'string' || !Object.hasOwn(FIELDS[harness], field) ||
-          typeof value !== 'string' || value.length > 64) throw new HttpError(400, '子代理设置请求无效。');
+          typeof value !== 'string' || value.length > 64) throw new PfError('HTTP-400', '子代理设置请求无效。');
       const parsed = FIELDS[harness][field].parse(value);
-      if (parsed === undefined) throw new HttpError(400, refusals[`${harness}.${field}`] ?? '子代理设置请求无效。');
+      if (parsed === undefined) throw new PfError('HTTP-400', refusals[`${harness}.${field}`] ?? '子代理设置请求无效。');
       verify();
-      if (!dataRoot) throw new HttpError(409, unsupported);
+      if (!dataRoot) throw new PfError('HTTP-409', unsupported);
       const result = writing.then(async () => {
         const { rows, damaged } = loadSubagentSettings(state);
         const next: Stored['rows'] = { ...rows, [harness]: { ...rows[harness], [field]: parsed } };
@@ -180,7 +184,7 @@ export function createSubagentSettings({ state, dataRoot, file, catalog, claudeC
         // Published first: a setting the extension (or a Claude start) cannot read is not reported as saved.
         try {
           publishAll();
-        } catch { throw new HttpError(503, saveFailure); }
+        } catch { throw new PfError('HTTP-503', saveFailure); }
         saveSubagentSettings(state, next, damaged);
         return { ...snapshot(next, chain, effective, claudeEffective, types), saved: { harness, field, value } };
       });
@@ -197,11 +201,11 @@ export function createSubagentSettings({ state, dataRoot, file, catalog, claudeC
           done = writeType(dataRoot, input);
         } catch (error) {
           if (error instanceof PfError) throw error;
-          throw new HttpError(503, '无法保存自定义类型。');
+          throw new PfError('HTTP-503', '无法保存自定义类型。');
         }
         const { rows } = loadSubagentSettings(state);
         const { chain, effective, claudeEffective, publishAll, types } = await resolveAndPublish(rows, {});
-        try { publishAll(); } catch { throw new HttpError(503, '自定义类型已写入，但无法发布给 Harness，请重新打开此页。'); }
+        try { publishAll(); } catch { throw new PfError('HTTP-503', '自定义类型已写入，但无法发布给 Harness，请重新打开此页。'); }
         return { ...snapshot(rows, chain, effective, claudeEffective, types), ...done };
       });
       writing = result.catch(() => undefined);

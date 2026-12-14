@@ -1,7 +1,7 @@
 import { allowAll, enforcement, normalize, presetIds, presetOf, presets, sameAccess } from './access/index.ts';
 import type { Access, AccessStrengths, Action, PresetId } from './access/index.ts';
 import type { AccessCapability } from './adapters/types.ts';
-import { failure } from './errors.ts';
+import { failure } from '@polyforge/kernel';
 
 type Harness = 'pi' | 'claude';
 

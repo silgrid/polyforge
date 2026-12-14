@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { backgroundId } from '../../contract/src/index.ts';
 import { claudeTranscript } from './adapters/claude-fork.ts';
 import { object as record } from '@polyforge/contract';
-import { failure } from './errors.ts';
+import { failure } from '@polyforge/kernel';
 import type { Data } from './errors.ts';
 import { piTranscriptRows } from './pi-background.ts';
 import { projectMessage } from './store.ts';

@@ -17,7 +17,8 @@ import { type FlagSet } from '../../kernel/flag.ts';
 import { diagnosticString } from '@polyforge/kernel';
 import { trimSpace } from '@polyforge/contract/host';
 import { durationText as formatDuration } from '../../kernel/duration.ts';
-import type { Op, RawJSON } from '../../kernel/op.ts';
+import { taskList, taskShow } from '@polyforge/execution';
+import type { Op, RawJSON } from '@polyforge/execution';
 import { finish, finishRead, printTable } from '../../render/index.ts';
 import { taskAnalysisWrite as analysisWriteRoute, taskCancel, taskListRoute, taskShowRoute, taskWorkItems } from '../../transport/daemon.ts';
 import { readValueOrStdin } from '../../shared/input.ts';
@@ -34,12 +35,6 @@ function taskPage(source: string): TaskListDoc {
   if (!Array.isArray(tasks)) throw new Error('json: cannot unmarshal ' + typeof tasks + ' into Go value of kind slice');
   return { tasks: tasks.map(task => decode(cliT.TaskTask, encodeDocument(task))) };
 }
-
-/** The taskList op: the routed Cell's tasks (GET /task/list), raw. */
-export const taskList: Op<void, RawJSON> = async (ctx) => taskListRoute(ctx.engine);
-
-/** The taskShow op: one task (GET /task/show/{id}), raw. */
-export const taskShow: Op<{ id: string }, RawJSON> = async (ctx, input) => taskShowRoute(ctx.engine, input.id);
 
 const str = (fs: FlagSet, name: string): string => fs.lookup(name)!.value.string();
 

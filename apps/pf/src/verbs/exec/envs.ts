@@ -8,7 +8,7 @@ import type { CliContext } from '../../kernel/context.ts';
 import { ExitStatus } from '../../kernel/command.ts';
 import { readOneLine, readSecretLine, termiosOK } from '../../kernel/tty.ts';
 import { readStdin } from '../../shared/input.ts';
-import { stationClient } from '../../transport/index.ts';
+import { stationClient } from '@polyforge/execution';
 import { finish } from '../../render/index.ts';
 
 export const envsUsage =

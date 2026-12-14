@@ -8,13 +8,15 @@ import { fileNoteList, fileShow, queue } from '@polyforge/workitem';
 import { createDashboardService, createWork, createWorkItemsService, prepareWork,
   type ReadAt, type WorkInput, type WorkReads, type WorkSource } from '../../../../packages/workitem/index.ts';
 import type { WorkspaceScope } from '@polyforge/workspace';
-import type { CliContext, OpContext } from '../../../pf/src/kernel/index.ts';
-import { opsStatus, override, taskList, taskShow } from '../../../pf/src/verbs/exec/index.ts';
+import type { WorkContext } from '@polyforge/contract/host';
+import type { AihubClient } from '@polyforge/hub';
+import { opsStatus, override, taskList, taskShow } from '@polyforge/execution';
+import type { CallContext } from '@polyforge/execution';
 import { checkPlacementProject } from '@polyforge/workspace';
 import { memoryJSONWithContent, readMemory, recall } from '@polyforge/memory';
 import { watchOnce, watchTranscript } from '@polyforge/execution';
 import { lanesAt } from '@polyforge/workflow';
-import { cwdWorkspace } from '../../../pf/src/verbs/workflows/common.ts';
+import { cwdWorkspace } from '@polyforge/workspace';
 import { HttpError, readJson, writeError } from '../http.ts';
 import { page, type PageBindings, type PageHandler } from './page.ts';
 
@@ -35,7 +37,7 @@ export function memorySource(pf: Pf): MemorySource {
 
 export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() => Promise<DefaultHub>) | undefined,
   { now, ...limits }: { now?: () => number; jobsShareMs?: number; listTimeoutMs?: number } = {}): PageBindings {
-  const call = <R>(op: string, { profile, cwd, timeoutMs, signal }: ReadAt, run: (ctx: OpContext, cli: CliContext) => Promise<R>) =>
+  const call = <R>(op: string, { profile, cwd, timeoutMs, signal }: ReadAt, run: (ctx: WorkContext<AihubClient>, cli: CallContext) => Promise<R>) =>
     settled(pf.hub(op, { profile, cwd }, run, { timeoutMs, signal }));
   const reads: WorkReads = {
     queue: (at, input) => call('queue', at, async ctx => jsonOf(await queue(ctx, input))),

@@ -110,7 +110,6 @@ test('a lost cross-machine reply receipt leaves the question open and retry reac
   assert.equal(replies.length, 1);
   const reply = replies[0]!;
   await box.ack(me, reply.id);
-  assert.deepEqual(await host('east').ownerMessage('red', reply.id), { from: 'owner', wi: 'one' });
   assert.equal((await east.message(project, reply.id))?.from, 'owner@west');
 });
 

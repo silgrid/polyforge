@@ -8,12 +8,13 @@
 
 import { withEnv } from '@polyforge/settings';
 import { envelopeLine } from '../../../../packages/contract/index.ts';
-import { asPfError, errorText } from '@polyforge/kernel';
+import { asPfError, errorText, exitCode } from '@polyforge/kernel';
 import { CliContext, type Reader } from './context.ts';
 import { commands, helpTopicExtensions, lookupCommand, printCommandUsage, printExtensions, printUsage, ExitStatus, VerbMissingError, type Command, type Verb } from './command.ts';
 import { FlagSet, parseCommandArgs, type Writer } from './flag.ts';
 import { diagnosticString } from '@polyforge/kernel';
-import { butlerRefusal, profileFlagRefusal, stepRefusal, stepWorkItem, taskProcessID, taskRefusal } from './stepctx.ts';
+import { butlerRefusal, profileFlagRefusal, stepRefusal, taskRefusal } from './stepctx.ts';
+import { stepWorkItem, taskProcessID } from '@polyforge/execution';
 import { version, versionJSON } from './version.ts';
 
 /** The process I/O and environment a run sees (the binary: fds 0/1/2, process.env, process.cwd()). */
@@ -171,11 +172,6 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
   return 0;
 }
 
-/** cli.go exitCode: 2 for a PfError whose code is 5xx, else 1. */
-export function exitCode(err: unknown): number {
-  const ae = asPfError(err);
-  return ae !== null && ae.httpStatus >= 500 ? 2 : 1;
-}
 
 /** cli.go renderError: "pf: CODE: detail" / "pf: <message>"; under --json a PfError is its envelope line instead. */
 export function renderError(cli: Pick<CliContext, 'json' | 'stderr'>, err: unknown): void {

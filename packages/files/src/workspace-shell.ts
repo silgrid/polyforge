@@ -5,8 +5,8 @@ import { closeSync, constants, existsSync, openSync, readlinkSync } from 'node:f
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
-import { PfError } from '@polyforge/kernel';
-import { authorizedCwd, failure } from './access.ts';
+import { PfError, failure } from '@polyforge/kernel';
+import { authorizedCwd } from './access.ts';
 import { relativeNames } from './files.ts';
 import { sessionMarker } from '@polyforge/contract/host';
 

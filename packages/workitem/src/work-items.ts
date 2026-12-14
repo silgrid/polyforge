@@ -5,11 +5,11 @@ import { candidateString, contextUsage as readContextUsage, isCandidateParts, ob
 import { count } from '@polyforge/hub/host';
 import { cellOutOfScope, cellsOf, isProfile, isProject, mapLimited, noPairs, pairOutOfScope, scopePairs, scopeUnavailable,
   workspaceParam, type Cell, type Pair, type WorkspaceScope } from '@polyforge/workspace';
-import { failure, refused, type Data, type ReadAt, type WorkReads } from './service.ts';
+import { refused, type Data, type ReadAt, type WorkReads } from './service.ts';
 import { failureReport, jsonOf, pfStatus, PfRefusal, readFailure, type ReadFailure } from '@polyforge/contract/host';
 import { wistatus } from '../../contract/index.ts';
 import { parkedPredecessors, parsePrepReport, releasePlanOf, renderGateSection } from '../../contract/index.ts';
-import { PfError } from '@polyforge/kernel';
+import { failure, line, PfError } from '@polyforge/kernel';
 import { analysisEnqueue, fileAnalysisAnswer, fileAnalysisConfirm, fileCreate, fileToReady } from './verbs/file/ops.ts';
 import { fileReleaseConfirm } from './verbs/file/release.ts';
 
@@ -143,10 +143,6 @@ function declined(result: Run): result is PfRefusal {
 
 function matches(value: unknown, pattern: RegExp): value is string {
   return typeof value === 'string' && !controls.test(value) && pattern.test(value);
-}
-
-export function line(value: unknown, max = 256): string | undefined {
-  return typeof value === 'string' && value.length <= max && value.isWellFormed() && value.trim() && !controls.test(value) ? value : undefined;
 }
 
 function timestamp(value: unknown): string | undefined {
@@ -283,13 +279,7 @@ export function workRow(value: unknown, pair: Readonly<{ profile: string; projec
       return trigger && text ? [{ trigger, text }] : [];
     }) : [];
   // 「前置被搁置」: a dependency blocker parked for a person (the work item waits on it, nothing runs it meanwhile)
-  const parked = Array.isArray(row.waiting_for) ? parkedPredecessors(row.waiting_for.flatMap(entry => {
-    const w = entry as Data | undefined;
-    const slug = line(w?.slug, Infinity);
-    const st = line(w?.status, Infinity);
-    const via = line(w?.via, Infinity);
-    return slug && st ? [{ slug, status: st, ...(via ? { via } : {}) }] : [];
-  })).slice(0, 20).map(w => w.slug) : [];
+  const parked = parkedPredecessors(waitingFor(row.waiting_for)).slice(0, 20).map(w => w.slug);
   return { id, slug, project: pair.project, profile: pair.profile,
     status, goal: cappedText(row.goal, 16_000) ?? '', ...(bundle ? { bundle_name: bundle } : {}),
     ...(updatedAt ? { updatedAt } : {}), ...(createdAt ? { createdAt } : {}), ...(children ? { childCount: children } : {}),
@@ -302,11 +292,22 @@ type WorkRow = NonNullable<ReturnType<typeof workRow>>;
 /** A row of a paged list: its creation time is its place in the AIHub's order. */
 type ListedRow = WorkRow & { createdAt: string };
 /** A list row's place: [created_at, id]. */
-type Place = readonly [string, string];
+export type Place = readonly [string, string];
 const placeOf = (row: ListedRow): Place => [row.createdAt, row.id];
 /** Whether a lists before b: the AIHub's created_at DESC, id DESC, both compared as strings. */
-function precedes(a: Place, b: Place): boolean {
+export function precedes(a: Place, b: Place): boolean {
   return a[0] !== b[0] ? a[0] > b[0] : a[1] > b[1];
+}
+
+/** A row's `waiting_for` as parsed: at most 50 blockers, each {slug, status, via?} with both slug and status usable. */
+export function waitingFor(rows: unknown): { slug: string; status: string; via?: string }[] {
+  return Array.isArray(rows) ? rows.slice(0, 50).flatMap(entry => {
+    const w = entry as Data | undefined;
+    const slug = line(w?.slug, Infinity);
+    const status = line(w?.status, Infinity);
+    const via = line(w?.via, Infinity);
+    return slug && status ? [{ slug, status, ...(via ? { via } : {}) }] : [];
+  }) : [];
 }
 
 /**

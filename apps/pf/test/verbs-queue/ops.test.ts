@@ -1,4 +1,4 @@
-import { workCalls } from '../../src/shared/work.ts';
+import { workCalls } from '@polyforge/execution';
 // ops.test.ts — the ops of verbs/queue called directly, as the station does
 // (polyforge#286 dev.29 C2, F1): queue, queueItems, recall, memoryShow over
 // a fake Cell AIHub and a fake station face, no CLI and no socket. The CLI
@@ -9,7 +9,8 @@ import assert from 'node:assert/strict';
 import { AihubClient, type HubAnswer, type HubExchange } from '@polyforge/hub';
 import { Plan } from '@polyforge/settings';
 import { asPfError } from '@polyforge/kernel';
-import type { EngineRequest, EngineResponse, OpContext } from '../../src/kernel/op.ts';
+import type { EngineRequest, EngineResponse } from '@polyforge/contract/host';
+import type { OpContext } from '@polyforge/execution';
 import { queueItems } from '../../src/verbs/queue/index.ts';
 import { decodeMemoryMeta, memoryJSONWithContent, readMemory, recall } from '@polyforge/memory';
 import { queue } from '@polyforge/workitem';

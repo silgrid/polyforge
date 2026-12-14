@@ -1,4 +1,4 @@
-import { callEngine } from '../../../pf/src/transport/index.ts';
+import { callEngine } from '@polyforge/execution';
 import { HttpError, json, readJson, pfHttpError, type Data } from '../http.ts';
 import { jsonOf, PfRefusal, type Pf } from '@polyforge/contract/host';
 import type { WorkspaceScope } from '@polyforge/workspace';

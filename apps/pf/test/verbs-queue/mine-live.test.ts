@@ -1,4 +1,4 @@
-import { workCalls } from '../../src/shared/work.ts';
+import { workCalls } from '@polyforge/execution';
 // mine-live.test.ts — `pf queue --mine` (the queue op the CLI and the host
 // service share) against real Go AIHubs (polyforge#286 dev.31 DASHV2): an
 // AIHub of this tree filters by the key's user and echoes mine; an AIHub
@@ -18,7 +18,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { httpHub } from '../../../../test/ts/http-hub.mts';
-import type { OpContext } from '../../src/kernel/op.ts';
+import type { OpContext } from '@polyforge/execution';
 import { queue } from '@polyforge/workitem';
 
 const NEW = process.env.PF_CLI_LIVE_AIHUB ?? '';

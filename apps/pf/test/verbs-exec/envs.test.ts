@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CliContext } from '../../src/kernel/context.ts';
 import { ExitStatus } from '../../src/kernel/command.ts';
-import type { EngineRequest, EngineResponse, EngineTransport } from '../../src/kernel/op.ts';
+import type { EngineRequest, EngineResponse, EngineTransport } from '@polyforge/contract/host';
 import { opsEnvs } from '../../src/verbs/exec/envs.ts';
 
 const T = { timeout: 10_000 };

@@ -13,6 +13,7 @@ import { resolvePath } from '@polyforge/settings';
 import { environ } from '@polyforge/kernel';
 import { isRepoClone } from '../../../../workspace/src/index.ts';
 import { readDir } from './gofs.ts';
+import { supportsHasconfig } from '../../git-identity.ts';
 import type { DoctorRun } from './ladder.ts';
 import { gitTimeoutMs, hardening, runProc, type ProcResult } from './proc.ts';
 import { capRows, type Row } from './report.ts';
@@ -20,15 +21,6 @@ import { seams } from './seams.ts';
 
 /** Where the owner sets the identity. */
 export const gitIdentityPage = '设置 › 主机 › Git 与 GitHub';
-const hasconfigMinimum = [2, 36] as const;
-
-/** `git version 2.43.0` → whether includeIf hasconfig:remote.*.url works (2.36+); an unreadable version counts as new enough. */
-export function supportsHasconfig(version: string): boolean {
-  const m = /(\d+)\.(\d+)/.exec(version);
-  if (!m) return true;
-  const [major, minor] = [Number(m[1]), Number(m[2])];
-  return major > hasconfigMinimum[0] || (major === hasconfigMinimum[0] && minor >= hasconfigMinimum[1]);
-}
 
 /** The probes' environment: the invocation's minus every GIT_* and LC_ALL, no prompt, LC_ALL=C. */
 function identityEnv(r: DoctorRun): string[] {

@@ -9,7 +9,7 @@
 import type { CliContext } from '../kernel/context.ts';
 import { FlagSet, parseCommandArgs, type Writer } from '../kernel/flag.ts';
 import { decodeMemoryMeta, defaultMemoryShowCap, type MemoryMetaView, memoryJSONWithContent, memoryWriterLine } from '@polyforge/memory';
-import type { RawJSON } from '../kernel/op.ts';
+import type { RawJSON } from '@polyforge/execution';
 import { memoryAuthor, orDash, out } from '../render/index.ts';
 
 /** The memory show human face: the metadata header, a blank line, the body capped at capBytes (0 = unlimited), the truncation notice. */

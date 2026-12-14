@@ -7,9 +7,10 @@ import type {
   DashboardSlots, DashboardStatus, ProjectsMe, Row, RowLive,
 } from '../../contract/src/index.ts';
 import { isProfile, isProject, scopePairs } from '../../workspace/src/index.ts';
-import { failure, type Data, type ReadAt, type WorkReads } from './service.ts';
+import { type Data, type ReadAt, type WorkReads } from './service.ts';
+import { failure, line } from '@polyforge/kernel';
 import { failureReport, pfStatus, PfRefusal, readFailure, type ReadFailure } from '@polyforge/contract/host';
-import { cappedText, line, moment, slugProject, watchElsewhere, watchNote, watchStatus, workRow } from './work-items.ts';
+import { cappedText, moment, precedes, slugProject, waitingFor as waitingForOf, watchElsewhere, watchNote, watchStatus, workRow } from './work-items.ts';
 import type { Pair, WorkspaceScope } from '@polyforge/workspace';
 
 export interface DashboardSource extends WorkReads {
@@ -148,13 +149,7 @@ function rowOf(value: unknown): Row | undefined {
   const assignee = line(raw.assignee, Infinity);
   const machine = line(raw.session_machine, Infinity);
   const startedAt = moment(raw.session_started_at);
-  const waitingFor = Array.isArray(raw.waiting_for) ? raw.waiting_for.slice(0, 50).flatMap(entry => {
-    const blocker = entry as Record<string, unknown> | undefined;
-    const slug = line(blocker?.slug, Infinity);
-    const status = line(blocker?.status, Infinity);
-    const via = line(blocker?.via, Infinity);
-    return slug && status ? [{ slug, status, ...(via ? { via } : {}) }] : [];
-  }) : [];
+  const waitingFor = waitingForOf(raw.waiting_for);
   const lock = raw.landing_lock as Record<string, unknown> | undefined;
   const lockState = line(lock?.state, Infinity);
   const positions = Array.isArray(lock?.keys) ? lock.keys.slice(0, 20).flatMap(entry => {
@@ -243,9 +238,6 @@ const withJobs = (local: Map<string, LocalJob>, live: LiveIndex | undefined) => 
 };
 
 /** AIHub's order: created_at DESC, id DESC. */
-function precedes(a: readonly [string, string], b: readonly [string, string]): boolean {
-  return a[0] !== b[0] ? a[0] > b[0] : a[1] > b[1];
-}
 const placeOf = (row: Row): [string, string] => [row.createdAt ?? '', row.id];
 
 /** p (0–1) of the values by nearest rank: the ⌈p·n⌉-th smallest. */

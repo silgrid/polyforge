@@ -8,75 +8,13 @@
 //
 // The override op is shared with the station (F1 calls it directly).
 
-import { normalizeModels } from '@polyforge/settings';
 import { decode, protocol } from '@polyforge/contract/host';
-import { WrappedError } from '@polyforge/kernel';
+import { diagnosticString } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
 import { type FlagSet, type Writer } from '../../kernel/flag.ts';
-import { diagnosticString } from '@polyforge/kernel';
 import { finishRead, out, padRunes } from '../../render/index.ts';
-import type { Op, RawJSON } from '../../kernel/op.ts';
-import { overrideView, overrideWrite, paramsView } from '../../transport/daemon.ts';
-
-/** One `pf override` call: the view (no action) or exactly one action on one step. */
-export interface OverrideInput {
-  /** the work item (an id or <project>#<seq>) */
-  wi: string;
-  /** the step the action applies to (required with an action) */
-  step?: string;
-  /** --models: the overlay model chain, comma-separated ("" = not given) */
-  models?: string;
-  clearModels?: boolean;
-  skip?: boolean;
-  unskip?: boolean;
-  /** --param: <name>=<value> ("" = not given) */
-  param?: string;
-  /** --clear-param: the param whose override is cleared ("" = not given) */
-  clearParam?: string;
-  /** the operator recorded on the change ("" = the caller, ctx.identity.user) */
-  by?: string;
-}
-
-/** The override's answer: the view, or one change's result and the change sent. */
-export type OverrideResult = { kind: 'view'; raw: RawJSON } | { kind: 'write'; raw: RawJSON; req: protocol.OverrideWriteRequest };
-
-/**
- * The local checks (Go: before ctx.daemon(), so a refusal sends nothing):
- * null for the view, else the one change to send.
- */
-export function overrideRequest(input: OverrideInput, user: string): protocol.OverrideWriteRequest | null {
-  const step = input.step ?? '';
-  const setModels = (input.models ?? '') !== '';
-  const param = input.param ?? '';
-  const clearParam = input.clearParam ?? '';
-  const actions = [setModels, !!input.clearModels, !!input.skip, !!input.unskip, param !== '', clearParam !== ''].filter(Boolean).length;
-  if (actions > 0 && step === '') throw new Error('override: --step is required for every action');
-  if (actions > 1) throw new Error('override: exactly one action per call (--models, --clear-models, --skip, --unskip, --param or --clear-param)');
-  if (actions === 0) return null;
-  const req: protocol.OverrideWriteRequest = { step, operator: input.by || user };
-  if (setModels) {
-    try {
-      req.models = normalizeModels(input.models!.split(','));
-    } catch (e) {
-      throw new WrappedError('override: --models: ', e);
-    }
-  } else if (input.clearModels) req.clear_models = true;
-  else if (input.skip) req.skip = true;
-  else if (input.unskip) req.skip = false;
-  else if (param !== '') {
-    const eq = param.indexOf('=');
-    if (eq <= 0) throw new Error(`override: --param takes <name>=<value>, got ${diagnosticString(param)}`);
-    req.param = { name: param.slice(0, eq), value: param.slice(eq + 1) };
-  } else req.clear_param = clearParam;
-  return req;
-}
-
-/** The override op: the view, or the one change (overrideRequest's checks first). */
-export const override: Op<OverrideInput, OverrideResult> = async (ctx, input) => {
-  const req = overrideRequest(input, ctx.identity.user);
-  if (req === null) return { kind: 'view', raw: await overrideView(ctx.engine, input.wi) };
-  return { kind: 'write', raw: await overrideWrite(ctx.engine, input.wi, req), req };
-};
+import { override, overrideRequest, type OverrideInput, type OverrideResult } from '@polyforge/execution';
+import { paramsView } from '../../transport/daemon.ts';
 
 const str = (fs: FlagSet, name: string): string => fs.lookup(name)!.value.string();
 const flagOn = (fs: FlagSet, name: string): boolean => fs.lookup(name)!.value.string() === 'true';

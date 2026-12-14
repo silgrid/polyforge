@@ -2,7 +2,7 @@ import { readFileSync, openSync, closeSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { toolOps } from '@polyforge/contract';
-import { stationClient } from '../../transport/index.ts';
+import { stationClient } from '@polyforge/execution';
 import { ExitStatus, parseCommandArgs, subFlags, type Writer, type Verb, type CliContext } from '../../kernel/index.ts';
 import type { ToolInputs } from '@polyforge/execution';
 

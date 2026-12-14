@@ -1,5 +1,5 @@
 import { matchesMime, type Mime } from '@polyforge/contract/host';
-import { failure } from './access.ts';
+import { failure } from '@polyforge/kernel';
 
 const maxImages = 4;
 const maxImageBytes = 2 * 1024 * 1024;
