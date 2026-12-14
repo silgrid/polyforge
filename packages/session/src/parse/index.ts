@@ -12,11 +12,10 @@ export {
   type ClaudeRecord,
   decodeClaude,
   ClaudeTranslator,
-  newClaude,
   claudeCanonicalError,
 } from './claude.ts';
 
-export { type PiMessage, type PiAssistantEvent, type PiRecord, decodePi, PiTranslator, newPi } from './pi.ts';
+export { type PiMessage, type PiAssistantEvent, type PiRecord, decodePi, PiTranslator } from './pi.ts';
 
 export { type UsageTotals, claudeReportedModel, ClaudeContextUsage } from './claudecontext.ts';
 

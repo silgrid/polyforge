@@ -7,7 +7,7 @@
 //     adapter (packages/session/src/adapters/claude.ts, the reference parser, cut-list O3) and the engine's
 //     supervision read, with V's tolerance: a field of the wrong JSON type reads as its zero value. The record's own
 //     object stays in `raw` for the fields this view does not lift (control requests, task_* records, …).
-//   - ClaudeTranslator (newClaude): the supervision Sink adapter on top of it, signal for signal Go's NewClaude,
+//   - ClaudeTranslator: the supervision Sink adapter on top of it, signal for signal Go's NewClaude,
 //     including the D7 rewrite of a structured failure into the canonical text (claudeCanonicalError).
 //
 // The record kinds (Go claude.go:5-19, V claude.ts frame()):
@@ -343,11 +343,6 @@ export class ClaudeTranslator implements Translator {
   exit(info: ExitInfo): void {
     this.#sink.processExit(info);
   }
-}
-
-/** Go NewClaude: a Claude Code translator feeding sink. */
-export function newClaude(sink: Sink): ClaudeTranslator {
-  return new ClaudeTranslator(sink);
 }
 
 /**

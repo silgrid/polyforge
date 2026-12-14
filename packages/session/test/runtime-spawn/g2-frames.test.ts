@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { newClaude, newPi } from '../../src/parse/index.ts';
+import { ClaudeTranslator, PiTranslator } from '../../src/parse/index.ts';
 import { Tracker } from '../../src/supervise/index.ts';
 import { claudeHome, cleanup, fakepiWrapper, tempDir, alive, waitGone } from './helpers.ts';
 import { gateCapsule, launchStep, principal } from './gates.ts';
@@ -17,7 +17,7 @@ for (const h of ['pi', 'claude'] as const) {
     const executable = binary === 'fakepi' ? await fakepiWrapper(await tempDir(t), c.plans, h) : undefined;
     const data = await tempDir(t, 'D1c-g2-data-');
     const tracker = new Tracker(1);
-    const translator = h === 'pi' ? newPi(tracker) : newClaude(tracker);
+    const translator = h === 'pi' ? new PiTranslator(tracker) : new ClaudeTranslator(tracker);
     const types: string[] = [];
     const step = await launchStep(c.dir, wi, data, 'm-g2', h, [], undefined, line => {
       types.push(JSON.parse(line).type);

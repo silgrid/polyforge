@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import { test } from 'node:test';
-import { newClaude, newPi } from '../../src/parse/index.ts';
+import { ClaudeTranslator, PiTranslator } from '../../src/parse/index.ts';
 import { type ExitInfo, type OutputKind, type Sink, type Translator } from '../../src/parse/index.ts';
 import { defaultSilence, fillDefaults, Tracker } from '../../src/supervise/index.ts';
 import { RecSink, readFixtureLines, readParsed, superviseTestdata, type ParsedLine } from './helpers.ts';
@@ -56,8 +56,8 @@ function recordedTracker(parsed: { tracker: unknown }): unknown {
 const streams = readdirSync(superviseTestdata).filter(name => name.endsWith('.jsonl') && name !== 'pi-session-replay.jsonl').sort();
 
 function translatorFor(name: string, sink: Sink): Translator {
-  if (name.startsWith('claude-')) return newClaude(sink);
-  if (name.startsWith('pi-')) return newPi(sink);
+  if (name.startsWith('claude-')) return new ClaudeTranslator(sink);
+  if (name.startsWith('pi-')) return new PiTranslator(sink);
   throw new Error(`testdata/${name}: no translator is known for it (claude-* or pi-*)`);
 }
 
@@ -70,7 +70,7 @@ test('the testdata holds the five harness streams and the session replay', opts,
 
 test('the first line of claude-stream-replay.jsonl is life and a model call', opts, () => {
   const rec = new RecSink();
-  newClaude(rec).feed(readFixtureLines('claude-stream-replay.jsonl')[0]!);
+  new ClaudeTranslator(rec).feed(readFixtureLines('claude-stream-replay.jsonl')[0]!);
   assert.deepEqual(rec.log, readParsed('claude-stream-replay.jsonl').lines[0]!.signals);
   assert.deepEqual(rec.log, ['alive', 'waiting']);
 });
