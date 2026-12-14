@@ -22,16 +22,6 @@ export interface ExitInfo {
   signal: string;
   /** the tail of the process's stderr (bounded), as it stands when the ExitInfo is read */
   stderrTail: string;
-  /**
-   * When the ExitInfo was read, the copy of the process's stderr had not yet caught up with what the process left
-   * in its pipe (its drain bound passed first), so stderrTail may lack the process's last words.
-   */
-  stderrIncomplete: boolean;
-  /**
-   * When the ExitInfo was read, the stdout reader had not yet caught up with what the process left in its pipe
-   * (its drain bound passed first), so the process's last records may not have reached onRecord yet.
-   */
-  stdoutIncomplete: boolean;
 }
 
 /** Go stdoutDrainBound: how long the exit report waits, after the reap, for the stdout reader to catch up. */
@@ -301,7 +291,7 @@ export function attachStdio(proc: HarnessProcess, onLine: (line: string) => void
   const { promise: exited, resolve: resolveExited } = Promise.withResolvers<ExitInfo>();
 
   function info(): ExitInfo {
-    if (!done) return { code: -1, signal: '', stderrTail: '', stderrIncomplete: false, stdoutIncomplete: false };
+    if (!done) return { code: -1, signal: '', stderrTail: '' };
     return report();
   }
 
@@ -311,8 +301,6 @@ export function attachStdio(proc: HarnessProcess, onLine: (line: string) => void
       code: code ?? -1,
       signal: signal ?? '',
       stderrTail: kept.toString('utf8').replace(goTrim, ''),
-      stderrIncomplete: !errPipe.caught,
-      stdoutIncomplete: !out.caught,
     };
   }
 
