@@ -347,10 +347,13 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
 
   /**
    * Reads the workspace index; `changed` after an operation that changed the workspaces or a Cell. A later read that
-   * supersedes this one still carries the change.
+   * supersedes this one still carries the change. A read that got no answer reads again once the page's connection is
+   * back (useAfterOutage), with the recovery count it began with.
    */
+  const workspaceOutage = useAfterOutage();
   const loadWorkspaces = useCallback(async (key: string, changed = false) => {
     const revision = ++workspaceRequest.current;
+    const before = workspaceOutage.count();
     if (changed) workspaceChanged.current = true;
     const keep = (current?: WorkspaceRead) => current?.key === key ? current.index : undefined;
     setWorkspaceRead(current => ({ key, index: keep(current), loading: true }));
@@ -362,17 +365,16 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     } catch (error) {
       if (workspaceRequest.current !== revision) return;
       const lost = connectionLost(error);
+      if (lost) workspaceOutage.lost(before);
       setWorkspaceRead(current => ({ key, index: keep(current), ...(lost ? { lost: true as const } : { error: errorText(error) }), loading: false }));
       takeWorkspaces(key, undefined, workspaceChanged.current);
     }
-  }, [transport, takeWorkspaces]);
+  }, [transport, takeWorkspaces, workspaceOutage.count, workspaceOutage.lost]);
 
   useEffect(() => {
     if (connected?.key) void loadWorkspaces(connected.key);
   }, [connected?.key, loadWorkspaces]);
   const workspacesLost = workspaceRead?.lost ? workspaceRead.key : undefined;
-  const workspaceOutage = useAfterOutage();
-  useEffect(() => { if (workspacesLost) workspaceOutage.lost(); }, [workspacesLost, workspaceOutage.lost]);
   useEffect(() => {
     if (workspacesLost && workspacesLost === connected?.key) void loadWorkspaces(workspacesLost);
   }, [workspaceOutage.again]);

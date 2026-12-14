@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/settings/health-view.ts, apps/desktop/src/renderer/settings/health-client.ts
+// carries: packages/ui/src/host/settings/health-view.ts, packages/ui/src/host/settings/health-client.ts
 // 健康检查's rows from doctor's report and the check's own reads: a Chinese title, one of 2 blocks (主机, 工作空间 —
 // every row's block pinned against the health registry), one sentence and the action a row offers; a
 // row's parts (doctor's items) each with its own fix — a hint's command to copy, else the hint in the sentence; the
@@ -6,9 +6,9 @@
 import assert from 'node:assert/strict';
 import { healthChecks, type HealthCheck } from '@polyforge/contract';
 import { test } from 'node:test';
-import { healthRunOf } from '../src/renderer/settings/health-client.ts';
-import { healthCounts, healthRows, healthSections, phoneRows } from '../src/renderer/settings/health-view.ts';
-import type { HealthRow } from '../src/renderer/settings/health-view.ts';
+import { healthRunOf } from '../src/host/settings/health-client.ts';
+import { healthCounts, healthRows, healthSections, phoneRows } from '../src/host/settings/health-view.ts';
+import type { HealthRow } from '../src/host/settings/health-view.ts';
 
 const banned = ['工作站', '客户端', '宿主机', 'Cell'];
 const doctor = {
@@ -103,7 +103,7 @@ test('every row is in exactly one of the 2 blocks, as the assignment list says',
     services: { aihub: unit, station: unit, hold: false, unfinished: false }, tailscale: 'serving',
     disk: { totalBytes: 100, usedBytes: 1, availableBytes: 99 }, installDisk: { totalBytes: 100, usedBytes: 1, availableBytes: 99 }, umask: '0022',
     origins: (['npm', 'github'] as const).map(id => ({ id, host: `${id}.example`, ok: true })),
-    linuxSandbox: { restricted: false, profile: false, template: '/t' },
+    linuxSandbox: { restricted: false, profile: false, command: "sudo install -m 644 '/t' /etc/apparmor.d/polyforge-client && sudo apparmor_parser -r /etc/apparmor.d/polyforge-client" },
   });
   assert.equal(new Set(rows.map(row => row.id)).size, rows.length);
   const sort = (list: [string, string][]) => [...list].sort(([a], [b]) => a.localeCompare(b));
@@ -227,12 +227,11 @@ test('download origins: npm and GitHub, each reachable or not', () => {
   assert.deepEqual([byId(rows, 'origin:github')!.status, byId(rows, 'origin:github')!.summary], ['warn', '连接 github.com 失败：连接超时。']);
 });
 
-test('the Linux app row: the AppArmor install command where the system restricts user namespaces and the profile is missing', () => {
-  const sandbox = (restricted: boolean, profile: boolean) =>
-    byId(healthRows({ linuxSandbox: { restricted, profile, template: '/home/u/.local/lib/polyforge-client/1.0.0/polyforge-client.apparmor' } }),
-      'linux-sandbox')!;
+test('the Linux app row: the AppArmor install command the desktop injects, shown where the system restricts user namespaces and the profile is missing', () => {
   const command = "sudo install -m 644 '/home/u/.local/lib/polyforge-client/1.0.0/polyforge-client.apparmor' /etc/apparmor.d/polyforge-client" +
     ' && sudo apparmor_parser -r /etc/apparmor.d/polyforge-client';
+  const sandbox = (restricted: boolean, profile: boolean) =>
+    byId(healthRows({ linuxSandbox: { restricted, profile, command } }), 'linux-sandbox')!;
   const missing = sandbox(true, false);
   assert.deepEqual([missing.title, missing.group, missing.status, missing.action, missing.detail],
     ['此电脑的应用沙盒', 'host', 'warn', { kind: 'copy', label: '复制命令', text: command }, command]);
@@ -249,7 +248,7 @@ test('every title, summary and label says no banned word', () => {
   const rows = healthRows({ doctor: { ok: false, checks: [...structuredClone(doctor).checks.filter(check => check.name !== 'host prerequisites'),
     structuredClone(prerequisites)] as never },
     disk: { totalBytes: 100, usedBytes: 99, availableBytes: 1 }, umask: '0077',
-    linuxSandbox: { restricted: true, profile: false, template: '/t' } });
+    linuxSandbox: { restricted: true, profile: false, command: "sudo install -m 644 '/t' /etc/apparmor.d/polyforge-client && sudo apparmor_parser -r /etc/apparmor.d/polyforge-client" } });
   for (const row of rows) {
     texts.push(row.title, row.summary, row.detail ?? '', row.connection ?? '', row.action?.label ?? '');
     for (const part of row.parts ?? []) texts.push(part.title, part.summary, part.action?.label ?? '');

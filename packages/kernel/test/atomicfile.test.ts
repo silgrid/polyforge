@@ -11,7 +11,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { Worker } from 'node:worker_threads';
-import { ErrDirSync, readMode, write, writeAsync, writeHooked } from '../src/atomicfile/index.ts';
+import { ErrDirSync, readMode, write, writeAsync, writeFileAtomic, writeHooked } from '../src/atomicfile/index.ts';
 
 function tempDir(t: TestContext): string {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-atomicfile-'));
@@ -190,6 +190,30 @@ test('TS: a rename over a directory is Go\'s "rename <tmp> <path>: file exists";
   assert.throws(() => write(path.join(dir, 'file', 'a', 'b'), Buffer.from('x'), 0o644), {
     message: `mkdir ${dir}/file: not a directory`,
   });
+});
+
+test('TS: writeFileAtomic keeps its callers\' options — 0600 by default, `mode` exact, `tempName`, a throwing `beforeRename` removes the temp', (t) => {
+  const dir = tempDir(t);
+  const p = path.join(dir, 'f.json');
+  writeFileAtomic(p, 'one\n');
+  assert.equal(fs.readFileSync(p, 'utf8'), 'one\n');
+  assert.equal(fs.statSync(p).mode & 0o777, 0o600);
+  writeFileAtomic(p, 'two\n', { mode: 0o640 });
+  assert.equal(fs.readFileSync(p, 'utf8'), 'two\n');
+  assert.equal(fs.statSync(p).mode & 0o777, 0o640);
+  assert.deepEqual(fs.readdirSync(dir), ['f.json'], 'leftover temp files');
+  const bomb = Object.assign(new Error('conflict'), { code: 'HTTP-409' });
+  assert.throws(() => writeFileAtomic(p, 'three\n', { tempName: 'staged.tmp', beforeRename: () => { throw bomb; } }), (err: Error) => err === bomb);
+  assert.equal(fs.readFileSync(p, 'utf8'), 'two\n');
+  assert.deepEqual(fs.readdirSync(dir), ['f.json'], 'the temp of a failed beforeRename is removed');
+  fs.writeFileSync(path.join(dir, 'staged.tmp'), 'kept');
+  assert.throws(() => writeFileAtomic(p, 'four\n', { tempName: 'staged.tmp' }), (err: Error) =>
+    err.message === `open ${path.join(dir, 'staged.tmp')}: file exists`);
+  assert.equal(fs.readFileSync(path.join(dir, 'staged.tmp'), 'utf8'), 'kept', 'a busy tempName is left alone');
+  fs.rmSync(path.join(dir, 'staged.tmp'));
+  writeFileAtomic(p, 'five\n', { tempName: 'staged.tmp', mode: 0o600 });
+  assert.equal(fs.readFileSync(p, 'utf8'), 'five\n');
+  assert.deepEqual(fs.readdirSync(dir), ['f.json'], 'the named temp is renamed into place');
 });
 
 test('TS: ErrDirSync carries Go\'s %w text and is instanceof-checkable', () => {

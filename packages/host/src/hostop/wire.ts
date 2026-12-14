@@ -1,0 +1,70 @@
+// The host-op wire schema: the state record (host-op.json) and the event lines (ops/<id>.jsonl) that the host
+// operation runtime (apps/hostop) writes and the desktop client reads over SSH. One schema, both sides import it.
+
+/** The operations a host-op release can run. The AIHub ones run the current release's script, as an uninstall does. */
+export type HostOpKind = 'install' | 'upgrade' | 'rollback' | 'uninstall' | 'aihub-restore' | 'aihub-delete' | 'aihub-clear';
+
+/** The phases of an operation that has not ended. */
+export type HostOpPhase = 'running' | 'rolling-back' | 'stuck';
+
+/** A page's request of a waiting operation. */
+export type HostOpRequest = 'force' | 'cancel';
+
+/** Where the release an operation runs came from. */
+export type HostOpSource = Readonly<{ type: 'channel' | 'dev'; sha256: string }>;
+
+export function isHostOpKind(kind: unknown): kind is HostOpKind {
+  return kind === 'install' || kind === 'upgrade' || kind === 'rollback' || kind === 'uninstall' ||
+    kind === 'aihub-restore' || kind === 'aihub-delete' || kind === 'aihub-clear';
+}
+
+export function isHostOpId(value: unknown): value is string {
+  return typeof value === 'string' && value.length >= 1 && value.length <= 96 && !/[^A-Za-z0-9_-]/.test(value);
+}
+
+export function isHostOpSource(value: unknown): value is HostOpSource {
+  if (!value || typeof value !== 'object') return false;
+  const { type, sha256 } = value as Record<string, unknown>;
+  return (type === 'channel' || type === 'dev') && typeof sha256 === 'string' && sha256.length === 64 && /^[0-9a-f]+$/.test(sha256);
+}
+
+/** The process that claimed the operation: alive means the operation is still running. */
+export interface HostOpOwner {
+  pid: number;
+  pidStart: string;
+  bootId: string;
+}
+
+/** The state record exactly as the runtime writes it (state.ts saves it whole). */
+export interface HostOpState extends HostOpOwner {
+  v: 1;
+  id: string;
+  kind: HostOpKind;
+  cmd: string[];
+  client: string;
+  from?: string;
+  to?: string;
+  source?: HostOpSource;
+  phase: HostOpPhase;
+  step: string;
+  touched: boolean;
+  snapshot?: string;
+  created: string[];
+  startedAt: string;
+  attempt: number;
+  request?: HostOpRequest;
+  requestsClosed?: true;
+}
+
+/** The terminal event names: once one is written the operation is over and its record is archived. */
+export type HostOpTerminalName = 'committed' | 'rolled-back' | 'failed';
+
+/** One event line of ops/<id>.jsonl, as the runtime's appendEvent writes it. */
+export type HostOpEvent = { t: string; attempt: number; step: string; detail?: string; code?: string } &
+  ({ ev: 'start' | 'skip' | 'done' | 'wait' | 'fail' } | { ev: HostOpTerminalName });
+
+export type HostOpTerminalEvent = Extract<HostOpEvent, { ev: HostOpTerminalName }>;
+
+export function isHostOpTerminalEvent(event: { ev: string }): event is HostOpTerminalEvent {
+  return event.ev === 'committed' || event.ev === 'rolled-back' || event.ev === 'failed';
+}

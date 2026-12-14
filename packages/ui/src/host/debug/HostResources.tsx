@@ -5,8 +5,8 @@
 // window is this host's choice (its origin's localStorage).
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { hostResourceWindowMs, hostResourceWindows } from '../../../../../packages/contract/src/index.ts';
-import type { HostDisk, HostResourceHistory, HostResources as Resources, HostResourceWindow } from '../../../../../packages/contract/src/index.ts';
+import { hostResourceWindowMs, hostResourceWindows } from '@polyforge/contract';
+import type { HostDisk, HostResourceHistory, HostResources as Resources, HostResourceWindow } from '@polyforge/contract';
 import { formatBytes } from '@polyforge/ui/kit/browser';
 import { pageFetch } from '@polyforge/ui/kit/requests';
 import { usePoll } from '@polyforge/ui/kit/browser';
