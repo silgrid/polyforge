@@ -42,6 +42,34 @@ function clip(value: unknown, text: number, items: number, depth: number): unkno
 const toolResultLimit = 8 * 1024;
 
 /**
+ * `text` as it is when its JSON encoding fits `limit` bytes, else its start with `suffix`, halved until the whole
+ * fits. The two bounds differ in their callers: the tool result summary's 8 KiB English mark, the history's
+ * tool-result text 4 KiB Chinese one.
+ */
+export function boundedText(text: string, limit: number, suffix: string): string {
+  if (Buffer.byteLength(JSON.stringify(text)) <= limit) return text;
+  // A UTF-16 slice may land in the middle of a surrogate pair.
+  let preview = unpaired(text.slice(0, limit - suffix.length));
+  while (Buffer.byteLength(JSON.stringify(preview + suffix)) > limit) {
+    preview = unpaired(preview.slice(0, Math.floor(preview.length / 2)));
+  }
+  return preview + suffix;
+}
+
+/** A tool result's text pieces: the result itself when it is a string, else its content array's text blocks (an
+ *  image block as its word, `images`). */
+export function toolTexts(result: unknown, images = false): string[] {
+  if (typeof result === 'string') return [result];
+  const content = record(result)?.content;
+  if (!Array.isArray(content)) return [];
+  return content.flatMap(item => {
+    const block = record(item);
+    return block?.type === 'text' && typeof block.text === 'string' && block.text ? [block.text]
+      : images && block?.type === 'image' ? ['[图片]'] : [];
+  });
+}
+
+/**
  * A runtime's tool result as the adapters hand it to the host: `result` when its JSON fits in 8 KiB, else one text block
  * holding the start of its `texts` (joined by newlines) and a mark that it was cut, or `omitted` when no text is left.
  */
@@ -53,14 +81,11 @@ export function boundToolResult(result: unknown, texts: () => string[], omitted?
     preview += text.slice(0, toolResultLimit - preview.length);
     if (preview.length >= toolResultLimit) break;
   }
-  const summary = { content: [{ type: 'text', text: '' }] };
-  do {
-    // A UTF-16 slice may land in the middle of a surrogate pair.
-    preview = unpaired(preview);
-    summary.content[0].text = preview || omitted === undefined ? `${preview}\n… [tool output truncated]` : omitted;
-    if (Buffer.byteLength(JSON.stringify(summary)) <= toolResultLimit) return summary;
-    preview = preview.slice(0, Math.floor(preview.length / 2));
-  } while (true);
+  // The summary the page reads costs its JSON wrapper's bytes too; the omitted mark replaces an empty preview.
+  const overhead = Buffer.byteLength(JSON.stringify({ content: [{ type: 'text', text: '' }] })) - 2;
+  const text = preview ? boundedText(preview, toolResultLimit - overhead, '\n… [tool output truncated]')
+    : omitted ?? '\n… [tool output truncated]';
+  return { content: [{ type: 'text', text }] };
 }
 
 export function toolArgs(input: unknown, budget = argsBudget): ToolArgs | undefined {

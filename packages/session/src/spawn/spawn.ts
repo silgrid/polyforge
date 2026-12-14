@@ -1,4 +1,4 @@
-import type { ExitInfo } from '../index.ts';
+import type { ExitInfo } from '../frame/index.ts';
 /**
  * StderrIncompleteNote is the record of a stderr tail read before its copy caught up with the exit
  * (ExitInfo.stderrIncomplete), as the runtime and the driver render it into a failure's text. It names no failure

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DispositionHandled, DispositionQueued, DispositionStarted } from '../src/index.ts';
+import { DispositionHandled, DispositionQueued, DispositionStarted } from '../src/frame/index.ts';
 import { EnvCapsule, EnvCell, EnvCellServer, EnvCellTargets, EnvContainerEngine, EnvDeployEnv, EnvLaneDir, envParamName, EnvParamPrefix, EnvPython, EnvRound, EnvSharedDir, EnvSpawn, EnvStep, EnvToolWindow, messageMarker, messageText, StderrIncompleteNote, StdoutIncompleteNote } from '../src/spawn/index.ts';
 
 test('environment names, notes and the param variable', { timeout: 5_000 }, () => {

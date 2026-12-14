@@ -4,7 +4,7 @@
 // replaySignal (session-storage records to signals, a test-side mapping in Go too, not a translator).
 
 import { readFileSync } from 'node:fs';
-import type { TranslatorExit as ExitInfo, OutputKind, Sink } from '../../src/index.ts';
+import type { ExitInfo, OutputKind, Sink } from '../../src/parse/index.ts';
 import { type Thresholds, Tracker, judge, type StepDead } from '../../src/supervise/index.ts';
 
 export const SEC = 1_000;

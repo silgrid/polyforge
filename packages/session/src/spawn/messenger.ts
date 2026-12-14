@@ -1,4 +1,4 @@
-import type { Delivery } from '../index.ts';
+import type { Delivery } from '../frame/index.ts';
 // messenger.ts — Go: internal/common/spawn/messenger.go (polyforge#286 dev.29 K0 F3). The owner-message face of
 // a resident step process (workflow contract v2, design §2.2 and §5.2). One harness process per step dispatch
 // lives across many turns: the initial prompt opens the first turn, and every later owner message reaches the SAME

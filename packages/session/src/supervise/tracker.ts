@@ -18,7 +18,7 @@ import { PiSubagentTool } from '../parse/index.ts';
 import { byteText } from '@polyforge/kernel';
 import { goTrimSpace } from '../parse/gojson.ts';
 import { WakeUp, type StepStarted, type Thresholds } from './contract.ts';
-import type { TranslatorExit as ExitInfo, OutputKind, Sink } from '../index.ts';
+import type { ExitInfo, OutputKind, Sink } from '../parse/index.ts';
 import {
   detectWaitBuiltinCall,
   detectWaitCall,

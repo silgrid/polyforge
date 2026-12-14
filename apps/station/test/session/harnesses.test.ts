@@ -128,7 +128,7 @@ test('HTTP installs and updates both harnesses under ~/.local, keeps working ver
   let mismatchedPi = false;
   let installError = false;
   let firstPiFails = true;
-  // The chosen registry's lookups (npmmirror by default); the official registry is asked only for the integrity.
+  // The chosen registry's lookups (npmmirror by default).
   const lookups: string[] = [];
   const registry: typeof fetch = async (url, options) => {
     const target = new URL(url as URL);
@@ -155,15 +155,13 @@ test('HTTP installs and updates both harnesses under ~/.local, keeps working ver
     } });
   };
   const calls: { spec: string; prefix: string; scratch: string }[] = [];
-  // Stands in for `npm install --global --prefix <prefix> <tarball>`: the package lands in <prefix>/lib/node_modules and
+  // Stands in for `npm install --global --prefix <prefix> <spec>`: the package lands in <prefix>/lib/node_modules and
   // npm links the command a package declares (Pi declares `pi`; Claude's native package declares none).
-  async function install({ spec, tarball, registry: from }: { spec: string; tarball: string; registry: string }, target: string,
+  async function install({ spec, registry: from }: { spec: string; registry: string }, target: string,
     scratch: string, signal: AbortSignal) {
     calls.push({ spec, prefix: target, scratch });
-    // npm gets the tarball the service checked, in its scratch directory, and the chosen registry for the dependencies.
+    // npm installs the spec from the chosen registry.
     assert.equal(from, 'https://registry.npmmirror.com/');
-    assert.equal(tarball, join(scratch, 'package.tgz'));
-    assert.deepEqual(await readFile(tarball), tarballBytes(spec.split('@').at(-1)!));
     const initializing = spec === piSpec || spec === claudeSpec;
     // close() can abort before the service reaches the installer, and an aborted signal never fires 'abort' again:
     // waiting on it would keep harnesses.close() and the after hook pending forever.

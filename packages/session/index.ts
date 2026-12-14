@@ -28,8 +28,7 @@ export { steerMessage } from './src/pi-steer.ts';
 export { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from './src/pi-worktree.ts';
 export { linkSessionSkills, skillIssue } from './src/session-skills.ts';
 export { polyforgeDataRoot } from './src/pi-extensions/common.ts';
-export type { Row, RecordPage } from './src/model/index.ts';
-export type { Dispatch, EnvPolicy } from './src/driver.ts';
+export type { Dispatch } from './src/driver.ts';
 export type { StepAccess, Access } from './src/access/index.ts';
 export { createPiAdapter } from './src/adapters/pi.ts';
 export { createClaudeAdapter } from './src/adapters/claude.ts';
@@ -40,7 +39,7 @@ export { DeliveryRefused } from './src/adapters/types.ts';
 export {
   StateRunning, StateCompleted, StateCapped, ErrorTransientCapped, ErrLimit, ErrNotFound, ErrNotRunning,
   Manager, ReporterMachine, promptSummary, reportTail, ReportsDirName, StuckError, Task as TaskRecord,
-  type RunOutcome, type RunSpec, type RunExitFacts, type ExecRunnerOptions, ExecRunner,
+  type RunOutcome, type RunSpec, ExecRunner,
   type Config as TaskConfig, Slots as TaskSlots, terminal, ErrClosed, ErrorCancelled, StateFailed, StateInterrupted,
   Store as TaskStore, type Runner as TaskRunner, type SpawnSpec as TaskSpawnSpec,
 } from './src/task/index.ts';
@@ -48,7 +47,7 @@ export { type Defaults as TaskDefaults } from './src/supervise/index.ts';
 export { EnvCellTargets } from './src/spawn/index.ts';
 export { stepEnvVars, reapOrphans } from './src/runtime/proc/index.ts';
 export { claudeConfigDir, stepAgentDir, syncStepAgentDir } from './src/runtime/spawn/stepagentdir.ts';
-export { classifyExitFacts, type TurnLimits };
+export { type TurnLimits };
 export { parseCandidate, conciseRule, taskProhibitedActions } from './src/harness/index.ts';
 export { stepEnv, stepPath, type HubTarget, type StepEnv } from './src/runtime/proc/stepenv.ts';
 export { journalBytes, journalEvents } from './src/host.ts';

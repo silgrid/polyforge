@@ -317,7 +317,7 @@ test('a failed model turn is not acknowledged and a stopped turn rejects even wi
   } finally { service.stop(principal, { id }); }
 });
 
-function eventsForTask(rows: import('@polyforge/session/service').Row[]) {
+function eventsForTask(rows: import('../src/model/index.ts').Row[]) {
   return rows.map(row => row.kind === 'message' && row.message.text).join(':');
 }
 

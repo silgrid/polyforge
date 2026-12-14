@@ -24,7 +24,7 @@ import { object as record } from '@polyforge/contract';
 import { withUserBin } from '@polyforge/kernel';
 import { nodeCompileCacheEnv } from '../compile-cache.ts';
 import { SESSION_RULES } from './session-rules.ts';
-import { argumentDiff, boundToolResult } from '../tool-projection.ts';
+import { argumentDiff, boundToolResult, toolTexts } from '../tool-projection.ts';
 import { keepImage, maxToolImages, toolImages } from '../history-images.ts';
 import type { HistoryImage, RawImage } from '../history-images.ts';
 import { sessionMarker } from '@polyforge/contract/host';
@@ -107,14 +107,7 @@ function liftImages(result: unknown, save?: SaveImage): { result: unknown; image
 }
 
 function boundedToolResult(result: unknown): unknown {
-  return boundToolResult(result, () => {
-    if (typeof result === 'string') return [result];
-    const content = record(result)?.content;
-    return Array.isArray(content) ? content.flatMap(item => {
-      const block = record(item);
-      return block?.type === 'text' && typeof block.text === 'string' && block.text ? [block.text] : [];
-    }) : [];
-  }, '[tool output omitted: exceeds 8 KiB]');
+  return boundToolResult(result, () => toolTexts(result), '[tool output omitted: exceeds 8 KiB]');
 }
 
 // Pi's run summaries and session entries repeat the turn's messages whole, tool results and images included, and so do
