@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { readdir, realpath } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PfError } from '@polyforge/kernel';
 import { failure, refused } from './errors.ts';
@@ -82,8 +82,7 @@ export async function piSessionWorktrees(sessionId: string, root: string): Promi
   if (!isPathSegment(sessionId)) return [];
   let names: string[];
   try {
-    const dir = join(await realpath(polyforgeDataRoot()), 'subagents', sessionId);
-    if (await realpath(dir) !== dir) return [];
+    const dir = join(polyforgeDataRoot(), 'subagents', sessionId);
     names = (await readdir(dir, { withFileTypes: true })).filter(entry => entry.isDirectory() && isPathSegment(entry.name)).map(entry => entry.name);
   } catch { return []; }
   const views: PiWorktreeView[] = [];
