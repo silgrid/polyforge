@@ -13,7 +13,7 @@ import { PfError } from '@polyforge/kernel';
 import { CreateWorkItemRequest } from '@polyforge/hub';
 import { ANALYSIS_ROUTES, registerAnalysis, ENVS_ROUTES, deployForStep, recoverDeploys, registerEnvs, type EnvsContext } from '@polyforge/execution';
 import { TaskSlots } from '@polyforge/session/service';
-import { connect, activity, type Connection } from './connect.ts';
+import { connect, activity, type Connection } from '@polyforge/execution';
 import { executionRoutes } from './routes.ts';
 import type { StationServices } from '../services.ts';
 import { Router } from '@polyforge/identity';

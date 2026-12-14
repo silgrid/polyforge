@@ -3,7 +3,7 @@ import { bindSocket, answerError, answerJSON, ERROR_CODES, cli, marshal, type Ro
 import { contractRange, durationText, version } from '../../../pf/src/kernel/index.ts';
 import { faceStatus, reloadStatusSnapshot, type HubRegistry, type HubEngine } from '@polyforge/hub/host';
 import type { HarnessCell } from './host.ts';
-import type { Connection } from './connect.ts';
+import type { Connection } from '@polyforge/execution';
 import type { Slots } from '@polyforge/execution';
 
 function supervisionStatus(c: HubEngine): cli.SupervisionStatus {

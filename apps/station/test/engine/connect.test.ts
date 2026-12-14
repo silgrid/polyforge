@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { formatLane } from '@polyforge/workflow';
 import { recordingHub } from '../../../../test/ts/hub.mts';
-import type { Connection } from '../../src/engine/connect.ts';
+import type { Connection } from '@polyforge/execution';
 import { createEngine, parseEngineArgs } from '../../src/engine/index.ts';
 import { headless } from '../../src/headless.ts';
 
