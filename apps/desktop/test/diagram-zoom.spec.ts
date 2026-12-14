@@ -3,7 +3,7 @@
 // picture opens it in the image zoom, the whole window wide however small it is; it is the sanitised SVG itself, drawn
 // again at every zoom (a vector edge stays one or two pixels wide), never a bitmap; the wheel zooms around the
 // pointer; Esc, × and a click beside it close, focus back on the picture. 「SVG」 in the card's head still saves it.
-// Screenshots go to PF_DIAGZOOM_SHOTS when it is set (lanes/DIAGZOOM/shots).
+// Screenshots go to PF_DIAGZOOM_SHOTS when it is set.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';

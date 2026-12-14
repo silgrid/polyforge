@@ -483,7 +483,7 @@ test('a managed model restores Pi\'s default thinking levels', async ({ page }) 
   });
 });
 
-// A saved connection can be deleted (owner 2026-12-02, Q8 #13), after a confirmation: the host takes it out of Pi's models.json.
+// A saved connection can be deleted, after a confirmation: the host takes it out of Pi's models.json.
 test('a saved connection is deleted after a confirmation, and leaves Pi\'s models.json', async ({ page }) => {
   await withFixture(async ({ origin, piDir }) => {
     const provider = 'polyforge-22222222-2222-4222-8222-222222222222';
@@ -594,7 +594,7 @@ test('a delete the host refuses while its confirmation is open: the reason stays
     await expect(confirm.getByRole('button', { name: '去默认值 ›' })).toHaveCount(0);
     // Not on the card under the confirmation.
     await expect(card.locator(':scope > [role="alert"]')).toHaveCount(0);
-    // Harness › 默认值 holds the host default chain (polyforge#316: where 能力档 was).
+    // Harness › 默认值 holds the host default chain.
     await confirm.getByRole('button', { name: '去主机默认回退链 ›', exact: true }).click();
     await expect(confirm).toHaveCount(0);
     await expect(settingsDialog(page).getByRole('region', { name: '主机默认回退链', exact: true })).toBeVisible();

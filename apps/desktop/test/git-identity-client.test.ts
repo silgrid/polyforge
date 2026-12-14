@@ -18,7 +18,7 @@ test('the page reads what the real route answers for the owner sample, field by 
   const answer = await identity.change({ kind: 'user' }, { verify() {}, body: {
     action: 'add', remote: 'gitlab.example.com/team', email: 't@example.com',
   } }, new AbortController().signal);
-  // The page reads the route's answer as it came (the client no longer re-decodes it).
+  // The page reads the route's answer as it came (the client does not re-decode it).
   const status = JSON.parse(JSON.stringify(answer));
   assert.deepEqual(status.default, { name: 'Owner', email: 'o@example.com' });
   assert.equal(status.rules.length, 1);

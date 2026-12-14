@@ -3,8 +3,8 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page, Request } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';
 
-// The fixture is plain HTTP/1.1: the browser opens at most six connections to it. Four watched panes and two terminals
-// used to take six long-lived requests and stall every other request; now each window holds one event stream.
+// The fixture is plain HTTP/1.1: the browser opens at most six connections to it, so four watched panes and two
+// terminals must not take six long-lived requests and stall every other request; each window holds one event stream.
 
 const panes = (page: Page) => page.locator('.conversation-pane');
 const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');

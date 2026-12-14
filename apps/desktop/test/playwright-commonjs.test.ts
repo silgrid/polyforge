@@ -1,6 +1,6 @@
 // Playwright compiles the specs and every module they reach (the station's service modules included, through the
 // specs' station fixtures) as CommonJS, where import.meta does not exist: one such module fails the collection of the
-// whole suite (`Cannot use 'import.meta' outside a module`; polyforge#323 once did, container-engine-install.ts). A
+// whole suite (`Cannot use 'import.meta' outside a module`). A
 // module that needs its own location takes it from its caller instead, as src.ts does for the station (config.skill,
 // config.workflowAuthorExtension, config.ociFixup).
 import assert from 'node:assert/strict';

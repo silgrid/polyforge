@@ -1,8 +1,8 @@
 // carries: apps/station/src/faces/files.ts, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, packages/ui/src/files/file-explorer.css, packages/ui/src/files/file-view.css, packages/ui/src/files/file-ide-layout.ts, packages/ui/src/kit/open-in-files.ts, packages/ui/src/kit/sidebar-width.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/client-state.ts, packages/files/src/files.ts
-// The files panel as an IDE (owner 12-04): a wide panel shows the tree on the left and the open file on the right, a
+// The files panel as an IDE: a wide panel shows the tree on the left and the open file on the right, a
 // draggable divider between and a tree that hides; a narrow panel and a phone keep one column (the tree a tab). The right
 // panel grows to 60% of the viewport while the conversations keep 340px. The page's 「在文件浏览器里打开」 entry
-// (open-in-files.ts, lanes/D29/FILEIDE/interface.md) opens a file, unfolds the tree to it and marks a line. Real file
+// (open-in-files.ts) opens a file, unfolds the tree to it and marks a line. Real file
 // routes over real files (packages/files/src/files.ts); screenshots go to PF_FILEIDE_SHOTS when it is set.
 import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -409,7 +409,7 @@ test.describe('phone 390', () => {
     expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'notes.txt', line: 40 })).toEqual({ ok: true, kind: 'file', path: 'notes.txt' });
     await expect(explorer(page)).toBeVisible();
     await expect(heading('notes.txt')).toBeVisible();
-    // Read only on a phone (polyforge#318), the line marked.
+    // Read only on a phone, the line marked.
     await expect(fileView(page).locator('mark.file-text-line')).toBeInViewport();
     await expect(explorer(page).getByRole('button', { name: '编辑', exact: true })).toHaveCount(0);
     await shoot(page, 'after-390-phone-open-in-files');

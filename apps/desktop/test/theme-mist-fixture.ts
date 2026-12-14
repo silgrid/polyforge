@@ -3,7 +3,7 @@
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
-/** pi-web's mist variables as this page's tokens (the mapping table in lanes/D29/THEME/handoff.md). */
+/** pi-web's mist variables as this page's tokens. */
 export const mistTokens = {
   '--canvas': '#ecf3f0', '--surface': '#f4f8f7', '--sub': '#e9f0ee', '--hover': '#e0eae7', '--nav-active': '#d7e4df',
   '--line': '#afc4ba', '--text': '#202e2b', '--dim': '#455f56', '--muted': '#52685f', '--blue': '#1e6559',

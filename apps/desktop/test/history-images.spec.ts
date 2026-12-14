@@ -1,8 +1,7 @@
 // carries: packages/ui/src/session/HistoryImages.tsx, packages/ui/src/session/history-images.ts, packages/ui/src/session/history-images.css, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/SessionTools.tsx, packages/contract/src/wire/client/wire.ts, packages/contract/src/wire/client/contract.ts
 // The history's pictures (owner 2026-12-04), on a desktop at 1280: an image sent with a message shows in the history
 // after a reload and zooms (ImageZoom.tsx); a tool result's picture shows in its card and zooms; a row an older host
-// wrote keeps 「[图片]」, and an image left out over a limit says why. Screenshots go to PF_HISTIMG_SHOTS when it is set
-// (lanes/D29/HISTIMG/shots).
+// wrote keeps 「[图片]」, and an image left out over a limit says why. Screenshots go to PF_HISTIMG_SHOTS when it is set.
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -115,7 +114,7 @@ test('a tool result\'s picture shows in its card and zooms; an older row keeps i
   await dialog.getByRole('button', { name: '关闭', exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(trigger).toBeFocused();
-  // An image the host no longer has (its session moved, say) falls back to the marker.
+  // An image the host does not have (its session moved, say) falls back to the marker.
   await page.route(/\/images\//, route => route.fulfill({ status: 404, json: { error: 'Image not found.' } }));
   await page.reload();
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();

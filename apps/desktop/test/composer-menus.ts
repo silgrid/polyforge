@@ -1,6 +1,6 @@
 // carries: packages/ui/src/session/ComposerMenus.tsx, packages/ui/src/session/composer-menu.css, packages/ui/src/session/slash-commands.ts, packages/ui/src/session/file-fuzzy.ts, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/kit/session-upload.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts
 // Shared by session-composer-menus.spec.ts (desktop) and mobile-composer-menus.spec.ts (phones): the composer's 「/」
-// command palette and 「@」 file menu (polyforge#286 dev.30 SLASHCMD), one popup over the message box. A keyboard walks
+// command palette and 「@」 file menu, one popup over the message box. A keyboard walks
 // it with ↑↓ and chooses with Tab or Enter; on a phone Enter breaks the line and a tap chooses.
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Locator, Page, Request, TestInfo } from '@playwright/test';

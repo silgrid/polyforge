@@ -10,7 +10,7 @@ import type { Page } from '@playwright/test';
 import { expectSettingsPage, goToSettings } from './settings-nav.ts';
 import { build } from 'vite';
 
-// dev.28's recoverability on the real station (polyforge#286 dev.29): the host service started as the launcher starts it
+// Recoverability on the real station: the host service started as the launcher starts it
 // (station/src/src.ts, the pf engine in its process), its configuration broken the way an owner breaks it — a
 // workspace mapped in the default AIHub whose folder was deleted — so the engine refuses to start. The page opens,
 // Settings says why without naming a Cell, the workspace's projects are cleared there, and the engine runs again.

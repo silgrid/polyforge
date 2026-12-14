@@ -55,7 +55,7 @@ test('only known, valid saved values are taken', () => {
     fileTabs: { s1: { paths: ['a.md', 'b.ts'], active: 'b.ts' }, s2: { paths: ['c.md'], active: '' } },
     dataWorkspace: '/workspace/polyforge', sessionHideRules: ['Execute', 'execute', 'Review'], showFilteredSessions: true, sessionRecentDays: 30,
   });
-  // 调试 is the side panel's fifth (polyforge#315); an older page drops it the way this one drops 'drawer'.
+  // 调试 is the side panel's fifth; an older page drops it the way this one drops 'drawer'.
   assert.deepEqual(decodeClientState({ conversationPanel: 'debug', memoryPanel: 'debug' }), { conversationPanel: 'debug', memoryPanel: 'debug' });
   // The removed general-conversation list is not read back; out-of-range or relative values keep their defaults.
   assert.deepEqual(decodeClientState({ dataWorkspace: 'relative', sessionRecentDays: 400, showFilteredSessions: 'yes' }), {});
@@ -166,7 +166,7 @@ test('a failed save is sent again with the newest values; a refused value is dro
   assert.deepEqual(station.patches().at(-1), { chatSendKey: 'modifier' });
 });
 
-// C3 (polyforge#286 SETFIX): 设置's ✓ follows the host's answer. A save goes out at once and settles with it; one the host
+// C3 (SETFIX): 设置's ✓ follows the host's answer. A save goes out at once and settles with it; one the host
 // did not store says why, and one it may store later stays pending for the next save or load.
 test('a save settles with the host\'s answer: stored, refused, not reached, or not sent before the saved state is known', async () => {
   const station = workstation();
