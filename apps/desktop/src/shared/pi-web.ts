@@ -472,13 +472,11 @@ export class PiWeb {
    * messages or a run (409) and a missing one (404), with `outcome: 'refused'`: nothing was deleted.
    */
   async deleteSession(id: string): Promise<void> {
-    let response: Record<string, unknown>;
     try {
-      response = await this.json(`/api/sessions/${id}`, 'DELETE', undefined, 15_000);
+      await this.json(`/api/sessions/${id}`, 'DELETE', undefined, 15_000);
     } catch (error) {
       throw writeFailure(error);
     }
-    if (response.ok !== true || response.sessionId !== id) throw new Error('主机未确认删除会话，请刷新列表核对。');
   }
 
   /**
@@ -492,7 +490,7 @@ export class PiWeb {
     } catch (error) {
       throw writeFailure(error);
     }
-    if (response.ok !== true || response.sessionId !== id || typeof response.name !== 'string') throw new Error('主机未确认会话的修改，请刷新列表核对。');
+    if (typeof response.name !== 'string') throw new Error('主机未确认会话的修改，请刷新列表核对。');
     return response.name;
   }
 
@@ -501,15 +499,13 @@ export class PiWeb {
    * and waits up to 10 s for it, so the request may take that long.
    */
   async deleteSessionWithHistory(id: string, removeWorktrees = false): Promise<void> {
-    let response: Record<string, unknown>;
     try {
       // Removing worktrees runs git for each (pi-worktree.ts): a large checkout takes a while.
-      response = removeWorktrees ? await this.json(`/api/sessions/${id}/delete?worktrees=remove`, 'POST', undefined, 180_000)
-        : await this.json(`/api/sessions/${id}/delete`, 'POST', undefined, 30_000);
+      await (removeWorktrees ? this.json(`/api/sessions/${id}/delete?worktrees=remove`, 'POST', undefined, 180_000)
+        : this.json(`/api/sessions/${id}/delete`, 'POST', undefined, 30_000));
     } catch (error) {
       throw writeFailure(error);
     }
-    if (response.ok !== true || response.sessionId !== id) throw new Error('主机未确认删除会话，请刷新列表核对。');
   }
 
   /** A new session holding the history before the user message of history row `entryId`. */
@@ -553,25 +549,20 @@ export class PiWeb {
 
   /** The host checks the task's process before it signals it; a task already ended is refused, nothing stopped. */
   async stopBackground(id: string, taskId: string): Promise<void> {
-    let response: Record<string, unknown>;
     try {
-      response = await this.json(this.backgroundPath(id, taskId, 'stop'), 'POST', undefined, 15_000);
+      await this.json(this.backgroundPath(id, taskId, 'stop'), 'POST', undefined, 15_000);
     } catch (error) {
       throw writeFailure(error, '停止结果未知，请稍后查看任务状态。');
     }
-    if (response.ok !== true) throw new CommandOutcomeUnknown('主机未确认停止请求，请稍后查看任务状态。');
   }
 
-  /** Claude answers whether it moved the sub-agent; a host without the route answers a Claude session's detach 404. */
+  /** Claude answers whether it moved the sub-agent to the background. */
   async detachAgent(id: string, taskId: string): Promise<void> {
-    let response: Record<string, unknown>;
     try {
-      response = await this.json(this.backgroundPath(id, taskId, 'detach'), 'POST', undefined, 15_000);
+      await this.json(this.backgroundPath(id, taskId, 'detach'), 'POST', undefined, 15_000);
     } catch (error) {
-      if (error instanceof HttpError && error.status === 404) throw new WriteRefused('此主机版本不能转话前台运行的子 Agent，请先升级主机。');
       throw writeFailure(error, '转到后台的结果未知，没有转话。');
     }
-    if (response.ok !== true) throw new CommandOutcomeUnknown('主机未确认转到后台，没有转话。');
   }
 
   /** The host hands the steer to the sub-agent's Pi and answers once it is queued (at most ~5 s). */
@@ -582,7 +573,7 @@ export class PiWeb {
     } catch (error) {
       throw writeFailure(error, '插话结果未知，请查看子会话记录核对。');
     }
-    if (response.ok !== true || response.disposition !== 'queued') throw new CommandOutcomeUnknown('主机未确认插话，请查看子会话记录核对。');
+    if (response.disposition !== 'queued') throw new CommandOutcomeUnknown('主机未确认插话，请查看子会话记录核对。');
   }
 
   async backgroundTranscript(id: string, taskId: string): Promise<BackgroundTranscript> {
@@ -591,14 +582,9 @@ export class PiWeb {
     return transcript;
   }
 
-  /** The worktrees a session's sub-agents kept (`GET /api/sessions/<id>/worktrees`); a host before dev.26 has none. */
+  /** The worktrees a session's sub-agents kept (`GET /api/sessions/<id>/worktrees`). */
   async sessionWorktrees(id: string): Promise<SubagentWorktreeState[]> {
-    let response: Record<string, unknown>;
-    try { response = await this.json(`/api/sessions/${id}/worktrees`, 'GET', undefined, 30_000); }
-    catch (error) {
-      if (error instanceof HttpError && error.status === 404) return [];
-      throw error;
-    }
+    const response = await this.json(`/api/sessions/${id}/worktrees`, 'GET', undefined, 30_000);
     const rows = Array.isArray(response.worktrees) ? response.worktrees.map(row => subagentWorktreeState(row, String(record(row).agentId))) : undefined;
     if (!rows || rows.some(row => !row)) throw new Error('主机未返回有效的子代理工作树列表。');
     return rows as SubagentWorktreeState[];
@@ -629,7 +615,7 @@ export class PiWeb {
     return parseHarnessOptions(response);
   }
 
-  /** The session's commands for the 「/」 palette (host.ts commands); a host before dev.30 has no such command. */
+  /** The session's commands for the 「/」 palette (host.ts commands). */
   async sessionCommands(id: string): Promise<SessionCommands> {
     const response = await this.json(`/api/agent/${id}`, 'POST', { type: 'get_commands' });
     if (!Array.isArray(response.commands)) throw new Error('主机未返回命令列表。');
@@ -682,7 +668,6 @@ export class PiWeb {
   /** A short request on the page's event stream: watch a session, a terminal command, or close a channel. */
   async streamCommand(stream: string, action: 'watch' | 'shell' | 'close', body: Record<string, unknown>) {
     if (!validId(stream)) throw new Error('事件流标识无效。');
-    const result = await this.json(`/api/stream/${stream}/${action}`, 'POST', body, 15_000);
-    if (result.ok !== true) throw new Error('主机未确认事件流请求。');
+    await this.json(`/api/stream/${stream}/${action}`, 'POST', body, 15_000);
   }
 }
