@@ -1036,15 +1036,6 @@ reported again after its claiming work item finished goes back to
   the item's source work items, a project maintainer or an admin; a claimed
   item is `CORE-409` `FOLLOWUP_CLAIMED`; a dismissed one answers as it
   stands.
-- `pf file followup import-memories --project P [--dry-run]` — copies the
-  memory ledger kept before the table (`doc.track` memories tagged
-  `followup`, titled `follow-up ledger: <project>#<seq>`; each title's
-  newest record) into the table: owning rows with their state, claim and
-  dismissal reason first, then pointer rows as one more source of the item
-  they point to. Running it again adds nothing; the memories are not
-  changed. A row it cannot write is named on stderr (`not imported: …`)
-  and the command exits 1 after writing the rest. It goes with the v0.3.0
-  release.
 
 A work item create may claim items in its own transaction
 (`claims_followups` in `POST /api/v1/work-items`): one that is not
