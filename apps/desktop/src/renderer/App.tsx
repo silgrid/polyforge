@@ -10,7 +10,7 @@ import { availableLanes } from './lanes.ts';
 import { candidateLabel, stepLabel, WorkStatus } from '@polyforge/ui';
 import { useDispatchModels, stepSettingsView, WorkExecution } from './pages/work-execution.tsx';
 import { HostMemoryNotice } from './HostMemoryNotice.tsx';
-import './lazy-styles.ts?of=./dashboard/DashboardView.tsx';
+import './lazy-styles.ts?of=@polyforge/ui/workitem/dashboard';
 import './lazy-styles.ts?of=@polyforge/ui/memory';
 import './lazy-styles.ts?of=@polyforge/ui/workitem';
 import './lazy-styles.ts?of=./pages/WorkflowPage.tsx';
@@ -59,7 +59,7 @@ const MemoryView = lazyView(() => import('@polyforge/ui/memory').then(module => 
   (_props, failed) => <div className="shell-center-page"><LoadState className="lazy-load-state" what="记忆" failed={failed} /></div>);
 const WorkItemsView = lazyView(() => import('@polyforge/ui/workitem').then(module => module.WorkItemsView), pageState('工单'));
 const WorkflowPage = lazyView(() => import('./pages/WorkflowPage.tsx').then(module => module.WorkflowPage), pageState('工作流'));
-const DashboardView = lazyView(() => import('./dashboard/DashboardView.tsx').then(module => module.DashboardView), pageState('AIHub 大盘'));
+const DashboardView = lazyView(() => import('@polyforge/ui/workitem/dashboard').then(module => module.DashboardView), pageState('AIHub 大盘'));
 const FileExplorer = lazyView(() => import('@polyforge/ui/files').then(module => module.FileExplorer),
   ({ hidden, onClose }, failed) => <aside className="shell-sidepanel lazy-panel" aria-label={loadCopy.name('文件', failed)} hidden={hidden}>
     <div className="lazy-panel-head"><Button kind="icon" size="small" aria-label="关闭文件栏" icon={<Icon name="close" />} onClick={onClose} /></div>

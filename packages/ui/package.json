@@ -27,7 +27,8 @@
     "./settings/models": "./src/settings/models/index.ts",
     "./settings/read": "./src/settings/read/index.ts",
     "./workspace": "./src/workspace/index.ts",
-    "./workitem": "./src/workitem/index.ts"
+    "./workitem": "./src/workitem/index.ts",
+    "./workitem/dashboard": "./src/workitem/dashboard/index.ts"
   },
   "dependencies": {
     "@polyforge/contract": "0.0.0",

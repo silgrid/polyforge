@@ -7,15 +7,15 @@
 // current step — when its live summary names its start — has run longer than stepOverdueMinutes. A row without a live
 // summary says why: its machine's version sends none, or the AIHub predates the view.
 import { useEffect } from 'react';
-import type { DashboardActive, DashboardLens, DashboardOverview, DashboardProject, DashboardStatus, Row } from '../../../../../packages/contract/src/index.ts';
-import { statusLabel, stepLabel } from '@polyforge/ui';
+import type { DashboardActive, DashboardLens, DashboardOverview, DashboardProject, DashboardStatus, Row } from '@polyforge/contract';
+import { statusLabel, stepLabel } from '../labels.tsx';
 import { Button } from '@polyforge/ui/kit/components';
 import { ItemDetail } from './ItemDetail.tsx';
 import {
   activeStatuses, countText, filtered, groupings, groupPage, groupValue, liveGroupings, liveUnsupportedText, machineLabel, modelText, rangeText, sinceText,
   sortPage, stepOverdue, stepOverdueMinutes, stepText, tagged, unreportedText,
-} from '@polyforge/ui/kit/state';
-import type { ActiveTag, Grouping, LiveFilter } from '@polyforge/ui/kit/state';
+} from './model.ts';
+import type { ActiveTag, Grouping, LiveFilter } from './model.ts';
 import { GapNote, ItemName, Loading, ReadError, Tag } from './parts.tsx';
 import { HostError } from '@polyforge/ui/kit/browser';
 import { dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';

@@ -27,11 +27,20 @@ export function dateMinute(at: number | string | Date, now: number = Date.now())
   return `${year}${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-/** A length of time in whole seconds: 14 秒, then 3 分 5 秒, then 1 小时 2 分 5 秒 (pi-web formatTurnDuration). */
-export function formatDuration(ms: number): string {
+/**
+ * A length of time in whole seconds: 14 秒, then 3 分 5 秒, then 1 小时 2 分 5 秒 (pi-web formatTurnDuration). `coarse`
+ * is the dashboard's span (45 秒, 39 分钟, 2 小时 34 分, 3 天 2 小时 — a minute's granularity, days past a day).
+ */
+export function formatDuration(ms: number, coarse = false): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   if (total < 60) return `${total} 秒`;
   const minutes = Math.floor(total / 60);
+  if (coarse) {
+    if (minutes < 60) return `${minutes} 分钟`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours} 小时 ${minutes % 60} 分`;
+    return `${Math.floor(hours / 24)} 天 ${hours % 24} 小时`;
+  }
   const seconds = total % 60;
   if (minutes < 60) return `${minutes} 分 ${seconds} 秒`;
   return `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分 ${seconds} 秒`;

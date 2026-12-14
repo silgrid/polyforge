@@ -1,8 +1,9 @@
 // 执行池 (design v2 §6, dev.30 column; dev.31: slots and drain from the live view): no pools yet — an admin sees every
 // machine the AIHub knows, flat, with its slots and whether it takes work; anyone else the machines that run a work item
 // they may read. 「N 张 ›」 shows 执行 narrowed to that machine.
-import type { DashboardMachine, DashboardMachines } from '../../../../../packages/contract/src/index.ts';
-import { laterText, liveUnsupportedText, spanText } from '@polyforge/ui/kit/state';
+import type { DashboardMachine, DashboardMachines } from '@polyforge/contract';
+import { laterText, liveUnsupportedText } from './model.ts';
+import { formatDuration } from '../../kit/format.ts';
 import { HostError } from '@polyforge/ui/kit/browser';
 import { GapNote, Loading, ReadError, SettingsJump } from './parts.tsx';
 import { dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
@@ -23,8 +24,8 @@ function slotsText(machine: DashboardMachine, unsupported: boolean) {
 
 function heartbeat(machine: DashboardMachine) {
   const age = machine.heartbeatAgeSeconds;
-  if (machine.stale) return age === undefined ? '失联' : `失联 ${spanText(age)}`;
-  return age === undefined ? '—' : `${spanText(age)}前`;
+  if (machine.stale) return age === undefined ? '失联' : `失联 ${formatDuration(age * 1000, true)}`;
+  return age === undefined ? '—' : `${formatDuration(age * 1000, true)}前`;
 }
 
 export function PoolsPage({ profile, onMachine, token }: { profile: string; onMachine: (machine: string) => void; token: number }) {
@@ -43,7 +44,7 @@ export function PoolsPage({ profile, onMachine, token }: { profile: string; onMa
     {answer.admin ? <>
       {answer.live === 'unsupported' && <p className="dash-banner" data-tone="note">{liveUnsupportedText}（槽位与摘下状态也是）。</p>}
       <p className="dash-summary">{answer.machines.length} 台机器 · 失联 {answer.machines.filter(machine => machine.stale).length} · 心跳超过
-        {` ${spanText(answer.staleAfter)} `}算失联{(() => {
+        {` ${formatDuration(answer.staleAfter * 1000, true)} `}算失联{(() => {
           const reporting = answer.machines.filter(machine => machine.live && !machine.stale);
           return reporting.length ? ` · 槽位 ${reporting.reduce((sum, machine) => sum + machine.live!.slots.busy, 0)}/${
             reporting.reduce((sum, machine) => sum + machine.live!.slots.max, 0)} · 已摘下 ${reporting.filter(machine => machine.live!.drain).length}` : '';

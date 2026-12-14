@@ -2,10 +2,11 @@
 // one small line under a block naming those it cannot yet (no dashed cell each), 异常汇总, 需要关注 (one row per work item, the host's order) and 项目分布 — or, 只看我的,
 // my numbers and 我的执行.
 import type { ReactNode } from 'react';
-import type { AttentionRow, DashboardOverview, DashboardStatus, Row } from '../../../../../packages/contract/src/index.ts';
-import { statusLabel, stepLabel } from '@polyforge/ui';
-import { countText, later, laterLine, machineLabel, reasonLabels, sinceText, spanText, stepText } from '@polyforge/ui/kit/state';
-import type { ActiveTag, Later } from '@polyforge/ui/kit/state';
+import type { AttentionRow, DashboardOverview, DashboardStatus, Row } from '@polyforge/contract';
+import { statusLabel, stepLabel } from '../labels.tsx';
+import { countText, later, laterLine, machineLabel, reasonLabels, sinceText, stepText } from './model.ts';
+import type { ActiveTag, Later } from './model.ts';
+import { formatDuration } from '../../kit/format.ts';
 import { ItemName, SettingsJump, Tag } from './parts.tsx';
 import { NoProjects } from './ProjectsPage.tsx';
 
@@ -144,8 +145,8 @@ export function OverviewPage({ phone = false, overview, aihub, now, onActive, on
         : `运行中的工单${unsupported ? `；槽位${liveMissing}` : ''}` : '运行中（你可读的项目）· 槽位仅 AIHub 管理员可见'}
         to={() => onActive('running')} />
       <Metric label="排队深度" value={countText(counts.ready, capped('ready'))} caption="可执行、等待认领" to={() => onActive('ready')} />
-      <Metric label="排队已等待" value={queueWait ? `p50 ${spanText(queueWait.p50)}` : '—'}
-        caption={queueWait ? `p95 ${spanText(queueWait.p95)} · 按进入排队的时间近似` : counts.ready === 0 ? '当前没有排队的工单' : undefined} />
+      <Metric label="排队已等待" value={queueWait ? `p50 ${formatDuration(queueWait.p50 * 1000, true)}` : '—'}
+        caption={queueWait ? `p95 ${formatDuration(queueWait.p95 * 1000, true)} · 按进入排队的时间近似` : counts.ready === 0 ? '当前没有排队的工单' : undefined} />
     </div>
     <LaterLine entries={[['每小时吞吐', later.throughput], ['成功率', later.successRate], ['今日 token', later.tokens], ['今日成本', later.cost]]} />
     <section className="dash-card dash-anomalies" aria-labelledby="dash-anomalies">
