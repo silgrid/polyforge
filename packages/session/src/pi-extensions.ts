@@ -1,19 +1,21 @@
-import { createPiSelfCheck } from './picompat/index.ts';
-import type { PiExtension, PiSelfCheck } from './picompat/index.ts';
 import { object as record } from '@polyforge/contract';
+import { basename, join } from 'node:path';
+import type { Frame } from './parse/index.ts';
 import { polyforgeDataRoot } from './pi-extensions/common.ts';
 import { readSubagentSettings } from './pi-extensions/subagents/settings.ts';
 
 // The Bundle ships two Pi extensions, `station/pi-extensions/<id>/index.ts`, and only a native workstation Pi
 // session loads them, with `-e`; nothing is installed into an agent directory, so terminal Pi and pf's step agents
-// never see them. Pi exits when any extension fails to load, so each Pi installation is self-checked against this
-// Bundle's copy before a native session uses them — the shared Pi extension self-check (packages/session/src/picompat,
-// cut-list M3; the station's pi steps check their own set with it): a Pi started with only these extensions must report
-// every handshake before it answers its first RPC command, and the verdict is kept per installation and the tree's
-// digest, so a changed extension file is checked again. A failed check, or a native start that dies on one of these
-// files, makes the sessions of that installation start without them; the Harness snapshot shows the state, and why,
-// as piExtensions (through Adapter.extensionStatus). adapters/pi.ts owns the one instance and gives it the Bundle's
-// directory.
+// never see them. A native start launches them (below); a start that dies loading one of these files makes the
+// sessions of that Pi start without them, and the Harness snapshot shows the state, and why, as piExtensions
+// (through Adapter.extensionStatus). adapters/pi.ts owns the one instance and gives it the Bundle's directory.
+
+export interface PiExtension {
+  /** Its id: the handshake's `polyforgeExtension`. */
+  id: string;
+  /** The tools it registers: what a launch's --tools allowlist names. */
+  tools: readonly string[];
+}
 
 export const bundledPiExtensions: readonly PiExtension[] = [
   { id: 'bg-tasks', tools: ['bg_run', 'bg_status', 'bg_output', 'bg_stop'] },
@@ -72,18 +74,81 @@ export function piAgentWorktree(toolName: unknown, result: unknown): Value | und
 
 /**
  * The extensions the owner turned off, read at each native start: subagents when 设置 → Harness → 子代理 → Pi →
- * 「启用子代理」 is off (published to the data root by subagent-settings.ts). They stay in the self-check, so turning
- * one on again needs no new check; a session started while it was off has neither its `-e` nor its tool names.
+ * 「启用子代理」 is off (published to the data root by subagent-settings.ts). They stay out of the launch; a session
+ * started while one was off has neither its `-e` nor its tool names.
  */
 function ownerDisabled(): readonly string[] {
   return readSubagentSettings(polyforgeDataRoot()).enabled ? [] : ['subagents'];
 }
 
-/** What a native Pi start asks of the extensions: their launch, a start that died on them, their state for Settings. */
-export type PiExtensions = Pick<PiSelfCheck, 'launch' | 'startFailed' | 'status'>;
+/** What a native Pi start asks of the extensions: `-e` for each of them, and the tools its --tools allowlist names. */
+export interface PiExtensionLaunch {
+  args: string[];
+  tools: string[];
+}
 
-/** The self-check of the Bundle's extensions; `root` is the Bundle's pi-extensions directory (`<id>/index.ts` each). */
-export function createPiExtensions({ root, timeoutMs, disabled = ownerDisabled }:
-  { root: string; timeoutMs?: number; disabled?: () => readonly string[] }): PiExtensions {
-  return createPiSelfCheck({ set: { root, extensions: bundledPiExtensions, label: 'Bundle 的 pi-extensions' }, timeoutMs, disabled });
+/** The extensions' state for one Pi (V Settings → Harness → piExtensions). */
+export type PiExtensionStatus = { state: 'enabled' | 'pending' } | { state: 'degraded'; reason: string };
+
+/**
+ * The handshake an extension sends from session_start: a notify whose text is `{polyforgeExtension, protocol, version, tools}`.
+ */
+export function piExtensionHandshake(event: Frame): { id: string; protocol: unknown; tools: unknown } | undefined {
+  if (event.type !== 'extension_ui_request' || event.method !== 'notify' || typeof event.message !== 'string') return;
+  let hello: Frame | undefined;
+  try {
+    hello = record(JSON.parse(event.message));
+  } catch {
+    return;
+  }
+  return typeof hello?.polyforgeExtension === 'string'
+    ? { id: hello.polyforgeExtension, protocol: hello.protocol, tools: hello.tools } : undefined;
+}
+
+/**
+ * What a native Pi start asks of the extensions: their launch, a start that died on them, their state for Settings.
+ * There is no check before a start — the first start is the check: Settings shows the state only after one ran.
+ */
+export interface PiExtensions {
+  /** The launch with the extensions the owner left on; undefined once a start died on them (that Pi goes without). */
+  launch(bin: string): Promise<PiExtensionLaunch | undefined>;
+  /** Whether a start died loading one of the set's entries (its error names the entry after "Failed to load
+   *  extension"); if so, that Pi goes without them from now on. */
+  startFailed(bin: string, error: unknown): Promise<boolean>;
+  /** The state for `bin`'s last start; pending before one. */
+  status(bin: string): Promise<PiExtensionStatus>;
+}
+
+/** The Bundle's extensions bound to their `root` directory (`<id>/index.ts` each); `disabled` reads the owner's toggle. */
+export function createPiExtensions({ root, disabled = ownerDisabled }: { root: string; disabled?: () => readonly string[] }): PiExtensions {
+  // How the last start of each Pi went; a Pi that died loading one of the entries goes without them from then on.
+  const starts = new Map<string, PiExtensionStatus>();
+  const entryOf = (extension: PiExtension) => join(root, extension.id, 'index.ts');
+  const launch = (): PiExtensionLaunch => {
+    const off = disabled();
+    const kept = bundledPiExtensions.filter(extension => !off.includes(extension.id));
+    return { args: kept.flatMap(extension => ['-e', entryOf(extension)]), tools: kept.flatMap(extension => [...extension.tools]) };
+  };
+  /** Pi's own words for a failed load, with the root shortened to its name. */
+  const diagnostic = (stderr: string): string => stderr.split('\n').map(line => line.trim()).filter(Boolean)
+    .find(text => text.includes('Failed to load extension'))?.replaceAll(`${root}/`, `${basename(root)}/`)
+    .replace(/^Error: /, '').slice(0, 300) ?? '';
+  return {
+    async launch(bin) {
+      if (starts.get(bin)?.state === 'degraded') return undefined;
+      starts.set(bin, { state: 'enabled' });
+      return launch();
+    },
+    async startFailed(bin, error) {
+      const message = error instanceof Error ? error.message : '';
+      if (!message.includes('Failed to load extension')) return false;
+      const entry = launch().args.find((arg, index) => index % 2 === 1 && message.includes(arg));
+      if (!entry) return false;
+      starts.set(bin, { state: 'degraded', reason: diagnostic(message.slice(message.indexOf('Failed to load extension'))) || message });
+      return true;
+    },
+    async status(bin) {
+      return starts.get(bin) ?? { state: 'pending' };
+    },
+  };
 }

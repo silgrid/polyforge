@@ -56,7 +56,7 @@ export { SessionStore } from './src/store.ts';
 export { allowAll, presets, sameAccess, normalize as normalizeAccess, compilePiSession } from './src/access/index.ts';
 export { createPiExtensions } from './src/pi-extensions.ts';
 export { reasons as policyReasons } from './src/pi-extensions/policy/policy.ts';
-export type { PiExtensionStatus } from './src/picompat/index.ts';
+export type { PiExtensionStatus } from './src/pi-extensions.ts';
 export { listPiForkAnchors, rewindPiSession } from './src/adapters/pi-fork.ts';
 export { claudeRewindPoint, listClaudeForkEntries } from './src/adapters/claude-fork.ts';
 export { SESSION_RULES } from './src/adapters/session-rules.ts';
