@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PiWeb } from '../src/shared/pi-web.ts';
 import { RunPane, useButlers } from '../src/renderer/RunPane.tsx';
+import { candidateLabel, stepLabel, WorkStatus } from '../src/renderer/WorkStepPreview.tsx';
 import { MemoryView } from '@polyforge/ui/memory';
 import { WorkItemsView } from '../src/renderer/WorkItemsView.tsx';
 import type { WorkItemFocus } from '../src/renderer/WorkItemsView.tsx';
@@ -43,6 +44,7 @@ function PaneFixture({ transport, connectionKey }: { transport: ReturnType<typeo
       <div className="shell-center"><WorkItemsView scope={scope} focusRequest={focus} onFocusDone={() => setFocus(undefined)} /></div>
       <div className="shell-panel-slot">
         <RunPane transport={transport} connectionKey={connectionKey} open={open} onClose={() => setOpen(false)} modelScope="fixture"
+          labels={{ stepLabel, workStatus: WorkStatus, candidateLabel }}
           butlers={butlers} renderButler={session => <p>{session.title}</p>}
           onOpenWorkItem={wi => setFocus({ wi })} onOpenTask={task => setFocus({ task: task.id, profile: task.profile })}
           closeIcon={<Icon name="back" />} />

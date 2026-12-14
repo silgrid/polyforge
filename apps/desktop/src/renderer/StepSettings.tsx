@@ -10,7 +10,7 @@ import { SessionModelControls } from '@polyforge/ui/session/pane';
 import type { ModelPickerSource } from '@polyforge/ui/session/pane';
 import type { DispatchClient, DispatchModels } from './WorkStepPreview.tsx';
 import { stepLabel } from './WorkStepPreview.tsx';
-import type { RunOverride } from './butler-client.ts';
+import type { RunOverride } from '@polyforge/ui/execution';
 
 const harnessOptions = [{ id: 'pi', label: 'Pi' }, { id: 'claude', label: 'Claude Code' }] as const;
 

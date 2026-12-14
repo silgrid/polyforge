@@ -1,8 +1,8 @@
 // The host's 管家 routes and a running work item's run view, read and written by the 运行态 panel and 设置 › AIHub.
 // Every route sits behind the host login like the other /api/polyforge routes: a step agent holds no host login, so it
 // reaches none of them.
-import { record } from '../../../../packages/contract/src/index.ts';
-import { isoTime, validStep } from '../../../../packages/contract/src/index.ts';
+import { record } from '@polyforge/contract';
+import { isoTime, validStep } from '@polyforge/contract';
 import { hostJson } from '@polyforge/ui/kit/browser';
 import { client, ownerInbox } from '@polyforge/contract';
 import { sceneRequest } from '@polyforge/ui/kit/browser';

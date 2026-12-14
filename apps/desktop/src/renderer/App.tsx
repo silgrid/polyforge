@@ -6,6 +6,8 @@ import { WorkstationMenu } from './WorkstationMenu.tsx';
 import './lazy-styles.ts?of=./settings/WorkstationDialog.tsx';
 import './lazy-styles.ts?of=@polyforge/ui/files';
 import { RunPane } from './RunPane.tsx';
+import { candidateLabel, stepLabel, WorkStatus } from './WorkStepPreview.tsx';
+import { useDispatchModels, WorkExecution } from './pages/work-execution.tsx';
 import { HostMemoryNotice } from './HostMemoryNotice.tsx';
 import './lazy-styles.ts?of=./dashboard/DashboardView.tsx';
 import './lazy-styles.ts?of=@polyforge/ui/memory';
@@ -39,6 +41,8 @@ import { Icon } from './pages/ShellIcon.tsx';
 // (lazy-view.tsx), its stand-in in its place meanwhile. The conversations, the composer and the session list stay in the
 // main script; so do the panels mounted with it (工单, 团队消息, the 终端's frame: its xterm is WorkspaceShell's own chunk).
 const pageState = (what: string) => (_props: unknown, failed: boolean) => <LoadState className="lazy-load-state" what={what} failed={failed} />;
+/** The work-item display vocabulary the panels receive (WorkLabels): ui/execution cannot import ui/workitem's. */
+const workLabels = { stepLabel, workStatus: WorkStatus, candidateLabel };
 const MemoryView = lazyView(() => import('@polyforge/ui/memory').then(module => module.MemoryView),
   (_props, failed) => <div className="shell-center-page"><LoadState className="lazy-load-state" what="记忆" failed={failed} /></div>);
 const WorkItemsView = lazyView(() => import('./WorkItemsView.tsx').then(module => module.WorkItemsView), pageState('工单'));
@@ -70,6 +74,8 @@ const NativeRemoteDialog = lazyView(() => import('./settings/NativeRemoteDialog.
 /** The page's own host without the Mac app's list: 本机 for this Mac's own host only, else its host and port. */
 export function App({ transport }: { transport: BrowserTransport }) {
   const state = useDesktop({ transport });
+  // The 工单 page reads its own workstation, so its step settings offer that workstation's connected models.
+  const workModels = useDispatchModels(state.dataBlocked ? undefined : 'page');
   const { origin, hosts, appHosts, restoring, password, setPassword, layout, dispatchPanes, composers, teamUnread,
     creating, dialog, setDialog, nativeRemote, nativeSsh, nativeAvailable, workspaceRevision, erasure,
     erasingSession, erasing, removeWorktrees, setRemoveWorktrees, addPath, addedFromSettings, dialogPane, settings,
@@ -190,6 +196,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
             workspaceRevision={workspaceRevision}
             connectionAction={dataConnectionAction} onAddWorkspace={addWorkspaceAction} focusRequest={workItemFocus}
             onFocusDone={() => setWorkItemFocus(undefined)} onFileInSession={canCreate ? (cwd, draft) => newSession(layout.selected, cwd, draft) : undefined}
+            catalogs={workModels?.catalogs} runView={(item, workspace) => connection && <WorkExecution transport={transport} connectionKey={connection.key}
+              item={{ id: item.id, profile: item.profile, project: item.project, currentStep: item.currentStep, workspace }} models={workModels} phone={phone} />}
             onOpenRunning={wi => {
             setRunningJobFocus({ wi });
             setCenterPage('conversation');
@@ -214,7 +222,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           connectionKey={connection?.key} open={panelOpen && panel === 'jobs'} focusRequest={runningJobFocus}
           onFocusDone={() => setRunningJobFocus(undefined)} onClose={closePanel} butlers={butlers}
           workspaceRevision={workspaceRevision}
-          modelScope={settingsScope} onOpenAIHubSettings={() => openSettings('cells')}
+          modelScope={settingsScope} labels={workLabels} onOpenAIHubSettings={() => openSettings('cells')}
           onOpenWorkItem={openWorkItem} onOpenTask={openTask} closeIcon={<Icon name="close" />} workspaces={runWorkspaces}
           renderButler={(butler, row) => connection && <SessionPanel transport={transport} connection={connection} sessionId={butler.id}
             label={`${row.project} 的管家会话`} showLocation={false} session={butler}

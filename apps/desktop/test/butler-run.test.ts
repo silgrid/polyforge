@@ -1,8 +1,7 @@
-// carries: apps/desktop/src/renderer/butler-client.ts
+// carries: packages/ui/src/execution/butler-client.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { butlerAttention } from '../src/renderer/butler-client.ts';
-import type { ButlerRow, ButlerPending } from '../src/renderer/butler-client.ts';
+import { butlerAttention, type ButlerRow, type ButlerPending } from '../../../packages/ui/src/execution/butler-client.ts';
 
 const question = (id: string): ButlerPending => ({ id, at: '2026-12-08T09:52:00Z', title: '选哪个？',
   options: [{ id: 'a', label: '按建议', recommended: true }] });

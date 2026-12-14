@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import { errorText } from '../../../../packages/contract/src/index.ts';
 import { dateMinute } from '@polyforge/ui/kit/browser';
-import { readHandbook, restoreHandbook, saveHandbook } from './butler-client.ts';
-import type { Handbook } from './butler-client.ts';
+import { readHandbook, restoreHandbook, saveHandbook, type Handbook } from '@polyforge/ui/execution';
 import { Button, Dialog } from '@polyforge/ui/kit/components';
 
 type Part = 'project' | 'general';

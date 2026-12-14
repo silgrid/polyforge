@@ -3,9 +3,10 @@ import { errorText, type LaneHeader } from '@polyforge/contract';
 import { LaneGraph } from '../workflow/index.ts';
 import { topics } from '@polyforge/events';
 import { useTopic } from '../kit/index.ts';
-import { RunPane } from './RunPane.tsx';
+import { RunDetail } from './RunDetail.tsx';
+import type { ButlerPending } from './butler-client.ts';
 
-type RunProps = ComponentProps<typeof RunPane>;
+export type RunProps = ComponentProps<typeof RunDetail>;
 type Snapshot = Pick<RunProps, 'run' | 'ledger'> & { header: LaneHeader };
 
 export function ProjectFeed({ hub, project, read, refreshButler }: {
@@ -17,23 +18,35 @@ export function ProjectFeed({ hub, project, read, refreshButler }: {
   return null;
 }
 
-export function LiveRun({ hub, wi, read, readHistory }: {
+export function LiveRun({ hub, wi, read, readHistory, asks, answer, stepLabel, absent }: {
   hub: string; wi: string; readHistory: RunProps['readHistory'];
-  read: (hub: string, wi: string, signal: AbortSignal) => Promise<Snapshot>;
+  read: (hub: string, wi: string, signal: AbortSignal) => Promise<Snapshot | undefined>;
+  /** The owner's unanswered questions of this run, and how an answer goes: see RunDetail. */
+  asks?: readonly ButlerPending[];
+  answer?: (id: string, reply?: string) => Promise<void>;
+  stepLabel?: (name: string) => string;
+  /** What to show when this host holds no run of the work item (undefined from `read`: the 工单 page's merged view). */
+  absent?: string;
 }) {
-  const [state, set] = useState<Snapshot>();
+  const [state, setState] = useState<{ snapshot?: Snapshot }>();
   const [error, report] = useState('');
+  const [known, setKnown] = useState(false);
   useTopic(topics.run(hub, wi), async signal => {
     try {
       const snapshot = await read(hub, wi, signal);
-      if (!signal.aborted) { set(snapshot); report(''); }
+      if (!signal.aborted) { setState(snapshot ? { snapshot } : undefined); setKnown(true); report(''); }
     } catch (reason) { if (!signal.aborted) report(errorText(reason)); }
   });
   if (error) return <p role="alert">{error}</p>;
-  return state?.run.wi === wi ? <>
-    <LaneGraph steps={state.header.steps} />
-    <RunPane run={state.run} ledger={state.ledger} readHistory={readHistory} />
-  </> : <p role="status">正在读取运行详情…</p>;
+  if (!known) return <p role="status">正在读取运行详情…</p>;
+  const snapshot = state?.snapshot;
+  return snapshot === undefined
+    ? <p role="status">{absent ?? '正在读取运行详情…'}</p>
+    : snapshot.run.wi === wi ? <>
+      <LaneGraph steps={snapshot.header.steps} />
+      <RunDetail run={snapshot.run} ledger={snapshot.ledger} readHistory={readHistory}
+        asks={asks} answer={answer} stepLabel={stepLabel} />
+    </> : <p role="status">正在读取运行详情…</p>;
 }
 
 export function useInboxRefresh(enabled: boolean, read: (signal: AbortSignal) => Promise<void>, deps: DependencyList) {

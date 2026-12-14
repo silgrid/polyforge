@@ -1,24 +1,16 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { errorText } from '../../../../packages/contract/src/index.ts';
-import type { JobRow, ListFailure, Session, TaskRow, Transport } from '../../../../packages/contract/src/index.ts';
-import { useAfterOutage } from '@polyforge/ui/kit/browser';
-import { connectionLost, hostJson } from '@polyforge/ui/kit/browser';
-import { ListNote } from '@polyforge/ui/kit/components';
-import { runningTask, taskElapsed, workListing } from '../../../../packages/contract/src/index.ts';
-import type { WorkRow } from '../../../../packages/contract/src/index.ts';
-import { clockTime, stepLabel, WorkStatus } from './WorkStepPreview.tsx';
-import { formatDuration } from '@polyforge/ui/kit/browser';
-import { answerButler, butlerAttention, kilo, readButlers, restartButler } from './butler-client.ts';
-import type { ButlerPending, ButlerRow, ButlerState, ButlerView } from './butler-client.ts';
+import { errorText, runningTask, taskElapsed, workListing } from '../../../../packages/contract/src/index.ts';
+import type { JobRow, ListFailure, Session, TaskRow, Transport, WorkRow } from '../../../../packages/contract/src/index.ts';
+import { useAfterOutage, connectionLost, hostJson, formatDuration, usePhone, usePoll, call } from '@polyforge/ui/kit/browser';
+import { ListNote, SidePanelTabs, sidePanelTabId } from '@polyforge/ui/kit/components';
+import {
+  answerButler, butlerAttention, ButlerAsk, clockTime, kilo, ProjectFeed, readButlers, restartButler, useInboxRefresh, useRunningJobs,
+  type ButlerPending, type ButlerRow, type ButlerState, type ButlerView, type WorkLabels,
+} from '@polyforge/ui/execution';
 import { ButlerHandbook } from './ButlerHandbook.tsx';
 import { cardKey, cardRef, RunFlyout } from './RunFlyout.tsx';
 import type { RunCard } from './RunFlyout.tsx';
-import { SidePanelTabs, sidePanelTabId } from '@polyforge/ui/kit/components';
-import { usePhone } from '@polyforge/ui/kit/browser';
-import { usePoll } from '@polyforge/ui/kit/browser';
-import { ProjectFeed, useRunningJobs, useInboxRefresh } from '@polyforge/ui/execution';
-import { call } from '@polyforge/ui/kit/browser';
 import './jobs-pane.css';
 import './run-pane.css';
 
@@ -110,39 +102,6 @@ function useAnalyses(workspaces: readonly string[], open: boolean, revision: num
   return rows;
 }
 
-function Pending({ item, answered, onAnswer, onSpeak }: {
-  item: ButlerPending; answered?: string; onAnswer: (option: { id: string; label: string }) => Promise<void>; onSpeak: () => void;
-}) {
-  const [state, setState] = useState<{ busy?: true; error?: string }>({});
-  const [text, draft] = useState('');
-  const submit = async (option: { id: string; label: string }) => {
-    setState({ busy: true });
-    try { await onAnswer(option); setState({}); } catch (error) { setState({ error: errorText(error) }); }
-  };
-  const tag = ['待你确认', clockTime.format(new Date(item.at)), item.slug, item.step && `${stepLabel(item.step)} 步`].filter(Boolean).join(' · ');
-  const reply = answered;
-  return <article className="butler-ask" data-done={reply !== undefined || undefined} aria-label={`待你确认：${item.title}`}>
-    <small className="butler-tag">{answered !== undefined ? `已回答 · ${clockTime.format(new Date(item.at))}` : tag}</small>
-    <h4>{item.title}</h4>
-    {reply !== undefined ? <p>→ 你：{reply}</p> : <>
-      {item.body && <p className="butler-ask-body">{item.body}</p>}
-      <div className="butler-ask-options">
-        {item.options.map(option => <button type="button" key={option.id} className="shell-button" data-recommended={option.recommended || undefined}
-          disabled={state.busy} onClick={() => void submit(option)}>{option.recommended ? `按建议：${option.label}` : option.label}</button>)}
-        {!item.options.length && <>
-          <textarea aria-label="答复" value={text} onChange={e => draft(e.target.value)} />
-          <button type="button" className="shell-button" disabled={!text.trim() || state.busy}
-            onClick={() => void submit({ id: text.trim(), label: text.trim() })}>答复</button>
-          <button type="button" className="shell-button" disabled={state.busy}
-            onClick={() => void submit({ id: '', label: '已读' })}>已读</button>
-        </>}
-        <button type="button" className="shell-button" onClick={onSpeak}>我来说</button>
-      </div>
-      {state.error && <p className="run-error" role="alert">{state.error}</p>}
-    </>}
-  </article>;
-}
-
 function ButlerStatus({ row, onRestart, onHandbook }: { row: ButlerRow; onRestart: () => Promise<void>; onHandbook: () => void }) {
   const [state, setState] = useState<{ busy?: true; error?: string }>({});
   return <div className="butler-status" role="status" data-state={row.state}>
@@ -195,6 +154,8 @@ type Props = {
   onOpenAIHubSettings?: () => void;
   /** The registered workspaces: their work items whose analysis waits for the owner show as 分析 cards. */
   workspaces?: readonly string[];
+  /** The work-item display vocabulary (ui/workitem's labels), injected by the shell: see WorkLabels. */
+  labels: WorkLabels;
   /** The butler's session in the shell's own session component (its composer kept by App, like a conversation tab's). */
   renderButler: (session: Session, row: ButlerRow) => ReactNode;
 };
@@ -203,7 +164,7 @@ type Props = {
  * 「运行态」: the project tabs sit above the running cards and the selected butler's conversation.
  */
 export function RunPane({ connectionKey, transport, open, onClose, butlers, focusRequest, onFocusDone, onOpenWorkItem, onOpenTask, modelScope,
-  closeIcon, workspaceRevision = 0, onOpenAIHubSettings, workspaces = [], renderButler }: Props) {
+  closeIcon, workspaceRevision = 0, onOpenAIHubSettings, workspaces = [], labels, renderButler }: Props) {
   const phone = usePhone();
   const panelId = useId();
   const pane = useRef<HTMLElement>(null);
@@ -276,7 +237,7 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
             : <ul className="run-strip">{shown.map(item => {
               const key = cardKey(item);
               const parked = item.row.status === 'parked' || item.row.status === 'blocked';
-              const step = item.kind === 'job' && item.row.currentStep ? stepLabel(item.row.currentStep) : undefined;
+              const step = item.kind === 'job' && item.row.currentStep ? labels.stepLabel(item.row.currentStep) : undefined;
               const elapsed = item.kind === 'task' ? taskElapsed(item.row) : undefined;
               return <li key={key}><button type="button" className="run-card" aria-pressed={key === selected} data-parked={parked || undefined}
                 aria-label={`${cardLabel(item)} ${title(item)}`.trim()} data-kind={item.kind}
@@ -287,7 +248,7 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
                 </span>
                 <span className="run-card-title">{title(item)}</span>
                 <span className="run-card-meta">
-                  <WorkStatus value={item.row.status} />
+                  {labels.workStatus({ value: item.row.status })}
                   {step && <small title={step}>{step}</small>}
                   {elapsed !== undefined && <small>{formatDuration(elapsed)}</small>}
                 </span>
@@ -308,14 +269,14 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
                     if (row) butlers.replace(row); else butlers.reload();
                   }} />
                 {(active.pending.length > 0 || answered.some(entry => entry.row === rowKey(active))) && <div className="butler-asks">
-                  {active.pending.map(item => <Pending key={item.id} item={item} onSpeak={speak}
+                  {active.pending.map(item => <ButlerAsk key={item.id} item={item} onSpeak={speak} stepLabel={labels.stepLabel}
                     onAnswer={async option => {
                       await answerButler(item.id, option.id || undefined);
                       setAnswered(current => [...current, { row: rowKey(active), item, label: option.label }]);
                       butlers.replace({ ...active, pending: active.pending.filter(other => other.id !== item.id) });
                     }} />)}
-                  {answered.filter(entry => entry.row === rowKey(active)).map(entry => <Pending key={`done:${entry.item.id}`} item={entry.item}
-                    answered={entry.label} onSpeak={speak} onAnswer={async () => undefined} />)}
+                  {answered.filter(entry => entry.row === rowKey(active)).map(entry => <ButlerAsk key={`done:${entry.item.id}`} item={entry.item}
+                    answered={entry.label} onSpeak={speak} stepLabel={labels.stepLabel} onAnswer={async () => undefined} />)}
                 </div>}
                 <div className="butler-session">
                   {active.sessionId && connectionKey ? <ButlerChat key={`${rowKey(active)}:${active.sessionId}`} transport={transport}
@@ -330,7 +291,15 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
     </div>
     {open && card && <RunFlyout transport={transport} connectionKey={connectionKey!} card={card} anchor={pane} phone={phone} modelScope={modelScope} onClose={() => setSelected(undefined)}
       onDecided={() => setRevision(value => value + 1)}
-      onOpenWorkItem={onOpenWorkItem} onOpenTask={onOpenTask} />}
+      onOpenWorkItem={onOpenWorkItem} onOpenTask={onOpenTask} labels={labels}
+      asks={card.kind === 'job'
+        ? butlers.view?.rows.find(row => row.cell === card.row.profile && row.project === projectOf(card))
+          ?.pending.filter(item => item.slug === card.row.wi)
+        : undefined}
+      answer={async (id, reply) => {
+        await answerButler(id, reply);
+        butlers.reload();
+      }} />}
     {handbook && <ButlerHandbook cell={handbook.cell} project={handbook.project} onClose={() => setHandbook(undefined)} />}
   </aside>;
 }

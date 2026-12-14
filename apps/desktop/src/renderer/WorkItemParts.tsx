@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
-import { jobDispatchResult, jobDispatchView, jobTranscript } from '../../../../packages/contract/src/index.ts';
+import { jobDispatchResult, jobDispatchView } from '../../../../packages/contract/src/index.ts';
 import { hostJson } from '@polyforge/ui/kit/browser';
 import { prepFailure, prepRequest, ReadyButton } from './PrepReady.tsx';
-import type { TranscriptSource } from './StepTranscript.tsx';
 import { Button, ErrorDetail, toast } from '@polyforge/ui/kit/components';
 import type { DispatchClient } from './WorkStepPreview.tsx';
 import { availableLanes } from './lanes.ts';
@@ -30,22 +29,6 @@ export function dispatchClient(wi: string, profile: string, workspace: string | 
       const result = jobDispatchResult(await request(`${api}/override`, { body: { ...query, step, ...change } }));
       if (!result) throw new Error('无法确认派发设置是否已保存，请刷新核对。');
       return result;
-    },
-  };
-}
-
-/** The step agents' conversation of one work item, read page by page. */
-export function transcriptSource(wi: string, profile: string, workspace: string | undefined): TranscriptSource {
-  return {
-    key: JSON.stringify([wi, profile, workspace]),
-    async read({ step, round, spawn, after }, signal) {
-      // A dispatch without a recorded round is named by its spawn alone; the workstation refuses it with a step or round.
-      const selection: Record<string, string> = spawn !== undefined ? { spawn: String(spawn) }
-        : { step, ...(round !== undefined ? { round: String(round) } : {}) };
-      const query = new URLSearchParams({ ...cellQuery(wi, profile, workspace), ...selection, ...(after ? { after: String(after) } : {}) });
-      const read = jobTranscript(await request(`${api}/transcript?${query}`, { signal }), wi);
-      if (!read) throw new Error('主机返回了无效的步骤对话。');
-      return read;
     },
   };
 }

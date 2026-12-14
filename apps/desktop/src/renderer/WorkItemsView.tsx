@@ -1,13 +1,14 @@
 import { terminalWorkItemStatuses, unfinishedWorkItemStatuses, workItemStatuses } from '../../../../packages/contract/src/index.ts';
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { FeedbackContext } from '@polyforge/ui/kit/browser';
 import { errorText } from '../../../../packages/contract/src/index.ts';
 import { Note, WorkBody, WorkComments, WorkRunNotes } from '@polyforge/ui/workitem';
 import {
-  jobExecution, runningTask, taskElapsed, validWorkItem, workflowSteps, workListing, workRow,
+  runningTask, taskElapsed, validWorkItem, workListing, workRow,
 } from '../../../../packages/contract/src/index.ts';
-import type { JobExecution, WorkListing, WorkRow } from '../../../../packages/contract/src/index.ts';
+import type { WorkListing, WorkRow } from '../../../../packages/contract/src/index.ts';
 import { dateMinute, formatDuration } from '@polyforge/ui/kit/browser';
 import { CheckboxSelect, ChoiceSelect, ListSearch } from '@polyforge/ui/kit/components';
 import { ListEnd, usePagedRead } from '@polyforge/ui/kit/components';
@@ -18,15 +19,15 @@ import { BackIcon, CloseIcon, NextIcon } from '@polyforge/ui/kit/components';
 import { usePhone } from '@polyforge/ui/kit/browser';
 import { WorkRefs } from '@polyforge/ui/kit/components';
 import type { DataScope, Scope, ScopeOption } from '@polyforge/ui/kit/components';
+import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import type { Workspace } from '../../../../packages/contract/src/index.ts';
-import { candidateLabel, endedStatus, relativeTime, statusLabel, stepLabel, StepProgress, useDispatchModels, WorkStatus } from './WorkStepPreview.tsx';
-import type { DispatchModels } from './WorkStepPreview.tsx';
+import { candidateLabel, endedStatus, relativeTime, statusLabel, stepLabel, WorkStatus } from './WorkStepPreview.tsx';
 import { connectionLost, HostError, hostJson, writeRefused } from '@polyforge/ui/kit/browser';
 import { useAfterOutage } from '@polyforge/ui/kit/browser';
 import { continueMarkdownLists } from '@polyforge/ui/kit/browser';
 import { availableLanes } from './lanes.ts';
 import { ReadyButton } from './PrepReady.tsx';
-import { cellQuery, dispatchClient, PrepDecision, transcriptSource } from './WorkItemParts.tsx';
+import { PrepDecision } from './WorkItemParts.tsx';
 import type { LaneEntry } from '@polyforge/contract';
 import '@polyforge/ui/kit/components';
 import './work-items-view.css';
@@ -49,6 +50,13 @@ type Props = {
   onFocusDone?: () => void;
   /** 在会话里建: opens a new session in `workspace` (a directory of this host) with `draft` in its message box. */
   onFileInSession?: (workspace: string, draft: string) => void;
+  /** The host's connected-model catalogs, which name a task's model in its detail (candidateLabel). */
+  catalogs?: SettingsHarnessCatalogs;
+  /**
+   * The step view of a work item this host runs (ui#21): the run ledger and the per-step settings, one render callback
+   * because the page's package cannot import the run view's. Undefined keeps 执行步骤 a plain note.
+   */
+  runView?: (item: WorkRow, workspace: string | undefined) => ReactNode;
 };
 type Section = 'work-items' | 'tasks';
 export type WorkItemFocus = { wi: string } | { task: string; profile: string };
@@ -157,18 +165,6 @@ async function lookupWork(ref: string, range: Scope, signal: AbortSignal): Promi
   }
 }
 
-/**
- * `GET /api/polyforge/watch?wi&profile[&workspace]`: `{ status }` the steps, `{ status: null, note }` why there are none
- * to show here, `{ status: null, error, reason, detail }` why the host could not read them.
- */
-async function readExecution(path: string, signal: AbortSignal): Promise<JobExecution> {
-  // The path names the work item and its Cell (cellQuery).
-  const params = new URLSearchParams(path.slice(path.indexOf('?') + 1));
-  const read = jobExecution(await request(path, { signal }), params.get('wi'), params.get('profile'));
-  if (!read) throw new Error('主机返回了无效的执行步骤。');
-  return read;
-}
-
 /** One read of `path`, again on retry and whenever `basis` (e.g. the scope's params) is a new object. */
 function useRead<T>(path: string | undefined, load: (path: string, signal: AbortSignal) => Promise<T>, basis?: object) {
   const [version, setVersion] = useState(0);
@@ -228,11 +224,10 @@ function rowMeta(row: WorkRow, task: boolean) {
   return [row.project, row.currentStep && stepLabel(row.currentStep), row.updatedAt && relativeTime(row.updatedAt)];
 }
 
-function ItemDetail({ section, row, workspace, onList, onOpenRunning, models }: {
+function ItemDetail({ section, row, workspace, onList, onOpenRunning, catalogs, runView }: {
   section: Section; row: WorkRow; workspace?: string; onList: () => void; onOpenRunning?: Props['onOpenRunning'];
-  models?: DispatchModels;
+  catalogs?: SettingsHarnessCatalogs; runView?: Props['runView'];
 }) {
-  const [selectedStep, setSelectedStep] = useState<string>();
   // A phone's detail replaces the page's head: 「← #10 标题」 is its one title row (polyforge#318 W-B2).
   // Off a phone the detail beside the list has 关闭详情, one in the list's place (a narrow page) 返回列表; the stylesheet
   // shows one of them.
@@ -243,24 +238,10 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, models }: 
   const profile = row.profile;
   const task = section === 'tasks';
   const watchable = !task && validWorkItem(item.id);
-  // Read the detail before any watch read: it proves the work item is in the selected scope.
-  const execution = useRead(watchable && read?.value ? `${api}/watch?${new URLSearchParams(cellQuery(item.id, profile, workspace))}` : undefined,
-    readExecution);
-  const executed = execution.read?.value;
-  const progress = executed?.watch;
-  const steps = progress ? workflowSteps(progress) : [];
-  const currentStep = steps.find(item => item.name === progress?.currentStep)?.name;
-  const step = steps.find(item => item.name === selectedStep)?.name ?? currentStep ?? steps[0]?.name;
   const status = item.status;
-  const canOpen = onOpenRunning && watchable && progress && activeStatus(progress.status);
+  const canOpen = onOpenRunning && watchable && activeStatus(status);
   const report = task ? item.content || item.summary || row.summary : undefined;
-  // pf keeps an overlay only for a work item that runs again.
-  const runsAgain = !endedStatus(item.status);
-  const dispatch = useMemo(() => watchable && runsAgain && read?.value ? dispatchClient(item.id, profile, workspace) : undefined,
-    [watchable, runsAgain, Boolean(read?.value), item.id, profile, workspace]); // eslint-disable-line react-hooks/exhaustive-deps
-  const transcript = useMemo(() => watchable && read?.value ? transcriptSource(item.id, profile, workspace) : undefined,
-    [watchable, Boolean(read?.value), item.id, profile, workspace]); // eslint-disable-line react-hooks/exhaustive-deps
-  const updatedAt = progress?.updatedAt ?? item.updatedAt ?? row.updatedAt;
+  const updatedAt = item.updatedAt ?? row.updatedAt;
   const elapsed = task ? taskElapsed(item) : undefined;
   const feedback = useContext(FeedbackContext);
   const feedbackOn = watchable && feedback ? (step?: string) => feedback({ wi: item.id, profile, ...(workspace && { workspace }), ...(step && { step }) })
@@ -279,9 +260,8 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, models }: 
         {profile && <><dt>AIHub</dt><dd>{profile}</dd></>}
         {!task && item.bundle && <><dt>工作流</dt><dd>{item.bundle}</dd></>}
         {!task && !item.bundle && item.suggestLane && <><dt>工作流</dt><dd>{item.suggestedLane ? `分析建议 ${item.suggestedLane}，待确认` : '待分析建议'}</dd></>}
-        {!task && progress?.currentStep && <><dt>当前步骤</dt><dd>{stepLabel(progress.currentStep)}</dd></>}
-        {!task && progress?.context?.stats?.model && <><dt>当前模型</dt><dd>{progress.context.stats.model}</dd></>}
-        {task && item.model && <><dt>模型</dt><dd title={item.model}>{candidateLabel(item.model, models?.catalogs)}</dd></>}
+        {!task && item.currentStep && <><dt>当前步骤</dt><dd>{stepLabel(item.currentStep)}</dd></>}
+        {task && item.model && <><dt>模型</dt><dd title={item.model}>{candidateLabel(item.model, catalogs)}</dd></>}
         {task && elapsed !== undefined && <><dt>用时</dt><dd>{formatDuration(elapsed)}{runningTask(item.status) && '（运行中）'}</dd></>}
         {!task && updatedAt && <><dt>最近更新</dt><dd>
           <time dateTime={updatedAt} title={dateMinute(updatedAt)}>{relativeTime(updatedAt)}</time>
@@ -303,25 +283,17 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, models }: 
     {!task && <section className="work-card work-execution" aria-label="执行步骤">
       <header><h2>执行步骤</h2>
         <div className="work-execution-actions">
-          {watchable && read?.value && <button type="button" className="shell-button work-link" onClick={execution.retry}
-            disabled={!execution.read} aria-label="刷新执行步骤">刷新</button>}
           {feedbackOn && <button type="button" className="shell-button work-link" onClick={() => feedbackOn()}>反馈</button>}
           {canOpen && <button type="button" className="shell-button work-link" onClick={() => onOpenRunning(item.id)}>
             <NextIcon />打开运行工单
           </button>}
         </div>
       </header>
+      {/* The run ledger's view (ui#21): one data source, live through the run topic; a work item this host holds no
+          run of says so inside the view. */}
       {!watchable ? <Note>暂无执行步骤</Note>
         : read?.error ? <Note>读取工单详情后才能查看执行步骤。</Note>
-          : !execution.read ? <Note kind="loading">正在读取执行步骤…</Note>
-            : execution.read.error ? <Note kind="error" retry={execution.retry}>{execution.read.error}</Note>
-              : executed?.failed ? <Note kind="error" retry={execution.retry} failure={executed.failure}>{executed.failed}</Note>
-              : executed?.note ? <Note>{executed.note}</Note>
-              : progress && steps.length ? <div className="work-execution-body">
-                <StepProgress detail={progress} selected={step} onSelect={setSelectedStep}
-                  dispatch={dispatch} models={models} transcript={transcript} refresh={execution.version} variant="page" shownStatus={status}
-                  onFeedback={feedbackOn} />
-              </div> : <Note>暂无执行步骤</Note>}
+          : runView ? <div className="work-execution-body">{runView(item, workspace)}</div> : <Note>暂无执行步骤</Note>}
     </section>}
     {!task && (item.notes || item.notesError) && <WorkRunNotes notes={item.notes} error={item.notesError} retry={retry} />}
     {!task && item.comments && <WorkComments comments={item.comments} />}
@@ -500,7 +472,7 @@ function notFoundText(wi: string, range: Scope) {
     : `${where}中没有工单 ${wi}。`;
 }
 
-function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, onType, models, focus, onFocused, actions, onFileInSession }: {
+function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, onType, catalogs, runView, focus, onFocused, actions, onFileInSession }: {
   section: Section; onOpenRunning?: Props['onOpenRunning']; range: Scope; onFileInSession?: Props['onFileInSession'];
   /** The title row's end, where 建工单 goes (the page's 「工单｜任务」 row is its title, UI-COPY R2). */
   actions: HTMLElement | null;
@@ -508,7 +480,10 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   filter: readonly string[]; onFilter: (value: readonly string[]) => void;
   /** The work-item type shown ('' every type; workType's labels). */
   type: string; onType: (value: string) => void;
-  models?: DispatchModels;
+  /** The host's connected-model catalogs, which name a task's model in its detail. */
+  catalogs?: SettingsHarnessCatalogs;
+  /** The step view of a work item this host runs (ui#21): see Props. */
+  runView?: Props['runView'];
   focus?: WorkItemFocus; onFocused: () => void;
 }) {
   const phone = usePhone();
@@ -692,7 +667,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       </div>
       <section className="work-detail" ref={detailRef} aria-label={`${label}详情`}>
         {selection ? <WorkRefs.Provider value={refs}><ItemDetail key={selection.id} row={selection} section={section} workspace={workspace}
-          onOpenRunning={onOpenRunning} models={models}
+          onOpenRunning={onOpenRunning} catalogs={catalogs} runView={runView}
           onList={() => { returnFocus.current = selection.id; setSelected(undefined); }} /></WorkRefs.Provider>
           : <div className="work-card work-detail-empty"><Note>{task ? '从左侧选择一项任务。' : '从左侧选择一张工单。'}</Note></div>}
       </section>
@@ -701,14 +676,12 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
 }
 
 export function WorkItemsView({ onOpenRunning, blocked, connectionAction, onAddWorkspace, focusRequest, onFocusDone, scope,
-  workspaceRevision, onFileInSession }: Props) {
+  workspaceRevision, onFileInSession, catalogs, runView }: Props) {
   const [section, setSection] = useState<Section>('work-items');
   const range = useScope(scope, 'filter', !blocked, workspaceRevision);
   const { status } = range;
   const [filter, setFilter] = useState<readonly string[]>(statusLabels);
   const [type, setType] = useState('');
-  // This page reads its own workstation, so the dispatch settings offer that workstation's connected models.
-  const models = useDispatchModels(blocked ? undefined : 'page');
   const page = useRef<HTMLElement | null>(null);
   const attach = useCallback((node: HTMLElement | null) => { page.current = node; }, []);
   const label = useId();
@@ -737,7 +710,7 @@ export function WorkItemsView({ onOpenRunning, blocked, connectionAction, onAddW
         {blocked}
       </EmptyState> : status.kind !== 'ready' ? <ScopeState scope={range} configure={connectionAction} addWorkspace={onAddWorkspace} />
         : <WorkSection key={section} section={section} onOpenRunning={onOpenRunning} range={range}
-          filter={filter} onFilter={setFilter} type={type} onType={setType} models={models}
+          filter={filter} onFilter={setFilter} type={type} onType={setType} catalogs={catalogs} runView={runView}
           focus={focusRequest} onFocused={() => onFocusDone?.()} actions={actions} onFileInSession={onFileInSession} />}
     </div>
   </main>;
