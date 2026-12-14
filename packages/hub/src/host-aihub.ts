@@ -1,4 +1,4 @@
-import { constants, fstatSync, openSync, readFileSync, closeSync } from 'node:fs';
+import { constants, openSync, readFileSync, closeSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AihubAdmin, AihubState, DefaultHubIdentity } from '@polyforge/contract';
 import type { ConfigFile } from '@polyforge/settings';
@@ -40,18 +40,27 @@ function adminOf(value: unknown): AihubAdmin | undefined {
 /** <state>/aihub/state.json, read only; undefined when absent or unreadable. */
 export function readBuiltinRecord(state: string | undefined): BuiltinRecord | undefined {
   if (!state) return;
-  let fd: number;
-  try { fd = openSync(join(state, 'aihub', 'state.json'), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
-  catch { return; }
+  let raw: Buffer;
   try {
-    const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.size > maxRecordBytes) return;
-    const doc = record(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(fd))));
+    const fd = openSync(join(state, 'aihub', 'state.json'), constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      raw = readFileSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return;
+  }
+  if (raw.length > maxRecordBytes) return;
+  try {
+    const doc = record(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw)));
     if (!doc) return;
     const admin = adminOf(doc.identity);
     const createdAt = line(record(doc.identity)?.createdAt, 64);
     return { enabled: doc.enabled === true, ...(admin ? { identity: { ...admin, ...(createdAt ? { createdAt } : {}) } } : {}) };
-  } catch { return; } finally { closeSync(fd); }
+  } catch {
+    return;
+  }
 }
 
 /** Whether a Cell server is the built-in AIHub's address (http://localhost:8420, with or without the root slash). */
