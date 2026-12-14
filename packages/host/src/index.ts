@@ -4,6 +4,7 @@ export { issue, preview, type IssueResult } from './verbs/feedback/ops.ts';
 export * as feedback from './feedback/index.ts';
 export { checkVersionTicket, milestoneAfterCutoff, openVersionTickets, type VersionCheck } from './release/index.ts';
 export { capabilities, commit, contractRange, version, versionJSON } from './version.ts';
+export { PTY_ENTRY, requiredFiles, nativeFilename, readNativeRelease } from './native-layout.ts';
 export { health } from './health.ts';
 export {
   type HostOpEvent, type HostOpKind, type HostOpOwner, type HostOpPhase, type HostOpRequest, type HostOpSource,

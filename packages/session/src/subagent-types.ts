@@ -10,7 +10,7 @@ import { AGENTS_DIR, PI_AGENT_TOOLS, PI_THINKING_LEVELS, RESERVED_TYPE_NAMES, li
 import type { AgentFile, AgentInput, AgentType } from './pi-extensions/subagents/agent-files.ts';
 import { BUILTIN_PROFILES } from './pi-extensions/subagents/profiles.ts';
 import type { SubagentModel } from './pi-extensions/subagents/settings.ts';
-import { writeFileAtomic } from '../../settings/src/index.ts';
+import { writeFileAtomic } from '@polyforge/settings';
 
 /**
  * 设置 → Harness → 子代理 → 自定义类型: the custom subagent types both harnesses share, one Markdown file each in

@@ -20,13 +20,13 @@ import { lstat, mkdir, readdir, readlink, rename, rm, stat, symlink } from 'node
 import { delimiter, dirname, join, resolve } from 'node:path';
 
 import { PfError, lookPath } from '@polyforge/kernel';
-import { EnvScratchDir, EnvScratchRawDir } from '../../../../workspace/src/index.ts';
+import { EnvScratchDir, EnvScratchRawDir } from '@polyforge/workspace';
 
 import {
   EnvCapsule, EnvCell, EnvCellServer, EnvCellTargets, EnvCommitTrailer, EnvContainerEngine, EnvDeployEnv, EnvLaneDir, EnvParamPrefix,
   EnvPython, EnvRound, EnvSharedDir, EnvSpawn, EnvStep, EnvStepAccess, EnvToolWindow, envParamName,
 } from '../../spawn/index.ts';
-import { EnvStepToken, EnvTaskToken } from '../../../../identity/src/index.ts';
+import { EnvStepToken, EnvTaskToken } from '@polyforge/identity';
 import { daemonEnvAllowed, envNameRe } from './env.ts';
 
 /**

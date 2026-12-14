@@ -3,7 +3,7 @@ import { PfError, GoRawJSON } from '@polyforge/kernel';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { HostResources } from '../../contract/src/index.ts';
+import type { HostResources } from '@polyforge/contract';
 import { readHostResources } from './host-resources.ts';
 import { nativeLinuxHealth } from './native-health.ts';
 import type { NativeLinuxHealthOptions, NativeServices, TailscaleHealth } from './native-health.ts';

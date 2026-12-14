@@ -12,7 +12,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { lookPathSync } from '@polyforge/kernel';
-import { GeneratedDir, isRepoClone, repoCloneDir, ReposDir } from '../../../../workspace/src/index.ts';
+import { GeneratedDir, isRepoClone, repoCloneDir, ReposDir } from '@polyforge/workspace';
 import { diagnosticString } from '@polyforge/kernel';
 import { readDir } from './gofs.ts';
 import type { DoctorRun } from './ladder.ts';

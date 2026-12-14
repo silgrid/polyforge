@@ -6,7 +6,7 @@
 // conformance/go/{schemagen,contracttables}, went with the Go pf). The hand-maintained rest (cli, protocol, crash
 // points) is checked for its own consistency.
 
-import { GoRawJSON, PfError } from '../../kernel/src/index.ts';
+import { GoRawJSON, PfError } from '@polyforge/kernel';
 import { envelopeLine } from '../index.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

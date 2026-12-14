@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { failure } from '@polyforge/kernel';
 import type { Data } from './errors.ts';
-import { readSmallFile, writeFileAtomic } from '../../settings/src/index.ts';
+import { readSmallFile, writeFileAtomic } from '@polyforge/settings';
 
 // 设置 › Harness › AGENTS.md: the global instructions file of each harness, the one its native sessions read at start
 // (and a `claude` or `pi` run in a terminal). Work-item steps and tasks never read it (Claude's --safe-mode, Pi's

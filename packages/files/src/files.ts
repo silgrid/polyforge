@@ -7,7 +7,7 @@ import { dirname, extname, isAbsolute, join } from 'node:path';
 import { PfError, failure } from '@polyforge/kernel';
 import { contains } from './access.ts';
 import { matchesMime, type Mime } from '@polyforge/contract/host';
-import { matchWorkspace } from '../../contract/src/index.ts';
+import { matchWorkspace } from '@polyforge/contract';
 
 const maxEntries = 200;
 const maxScannedEntries = 1_000;

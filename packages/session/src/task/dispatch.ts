@@ -5,7 +5,7 @@ import { realpath } from 'node:fs/promises';
 import type { protocol } from '../../../contract/index.ts';
 import { PfError, lookPath, startErrorText } from '@polyforge/kernel';
 import { candidateString, effortArgs, of as harnessOf, type Candidate } from '../harness/index.ts';
-import { EnvScratchDir, EnvScratchRawDir } from '../../../workspace/src/index.ts';
+import { EnvScratchDir, EnvScratchRawDir } from '@polyforge/workspace';
 import { attachOnce, type Stdio } from '../frame/index.ts';
 import { ClaudeTranslator, PiTranslator, StreamParser, supportsUsage } from '../parse/index.ts';
 import { launchEnvironment } from '../driver.ts';

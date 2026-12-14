@@ -29,7 +29,7 @@
 //   already there (struct, pointer target and slice elements merge, a map
 //   keeps its other entries).
 
-import { byteText, GoRawJSON } from '../../../kernel/src/index.ts';
+import { byteText, GoRawJSON } from '@polyforge/kernel';
 import { GoTyped, OrderedObject, type GoField, type GoType } from './gotype.ts';
 
 export interface GoEncodeOptions {

@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { hostFineSamples, hostMinuteSamples, hostResourceWindowMs } from '../../contract/src/index.ts';
+import { hostFineSamples, hostMinuteSamples, hostResourceWindowMs } from '@polyforge/contract';
 import { createResourceHistory, startResourceSampler } from '../src/host-resource-history.ts';
 import type { HostCounters } from '../src/host-resources.ts';
 

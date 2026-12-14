@@ -1,5 +1,5 @@
 import { durationNanos } from '@polyforge/kernel';
-import { candidateString, hubNamePattern, projectNamePattern, readCandidate } from '../../../contract/src/index.ts';
+import { candidateString, hubNamePattern, projectNamePattern, readCandidate } from '@polyforge/contract';
 
 export interface HostConfig {
   socket?: string;

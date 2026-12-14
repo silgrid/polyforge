@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
-import { compareVersions } from '../../contract/src/index.ts';
+import { compareVersions } from '@polyforge/contract';
 import { contains } from '../../settings/index.ts';
 import {
   download, fetchBytes, linuxArch, networkReason, passEnv, proxyKeys, reapRecorded, redactedTail, runLong, seconds,

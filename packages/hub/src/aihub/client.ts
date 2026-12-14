@@ -28,7 +28,7 @@
 // reaches AIHub only through the station.
 
 import type { KeyObject } from 'node:crypto';
-import { GoRawJSON } from '../../../kernel/src/index.ts';
+import { GoRawJSON } from '@polyforge/kernel';
 import { api, decode, GoTyped as GoTypedBody, marshal, ERROR_CODES, type GoType } from '@polyforge/contract/host';
 import { listValues, objectFields } from './fields.ts';
 import { encodeDocument, parseOrdered } from '@polyforge/contract/host';

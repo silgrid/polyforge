@@ -1,5 +1,5 @@
-import { backgroundId, subagentWorktree, waitingTaskLimit } from '../../contract/src/index.ts';
-import type { BackgroundTask, SubagentRun, SubagentTool, ToolArgs, ToolDiff, WaitingTask } from '../../contract/src/index.ts';
+import { backgroundId, subagentWorktree, waitingTaskLimit } from '@polyforge/contract';
+import type { BackgroundTask, SubagentRun, SubagentTool, ToolArgs, ToolDiff, WaitingTask } from '@polyforge/contract';
 import { object as record } from '@polyforge/contract';
 
 type Data = Record<string, unknown>;
