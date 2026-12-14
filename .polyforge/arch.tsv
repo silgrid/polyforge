@@ -21,8 +21,6 @@ ui-memory	packages/ui/src/memory/**	6	ui-kit memory/model
 ui-workflow	packages/ui/src/workflow/**	6	ui-kit workflow/model
 ui-workspace	packages/ui/src/workspace/**	6	ui-kit workspace/model
 ui-settings	packages/ui/src/settings/**	6	ui-kit settings/model
-ui-host	packages/ui/src/host/**	6	ui-kit ui-hub host/model
-ui-hub	packages/ui/src/hub/**	6	ui-kit hub/model
 ui-files	packages/ui/src/files/**	6	ui-kit files/model
 ui-messaging	packages/ui/src/messaging/**	6	ui-kit messaging/model
 ui-execution	packages/ui/src/execution/**	6	ui-kit ui-session ui-workflow execution/model

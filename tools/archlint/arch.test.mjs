@@ -51,7 +51,7 @@ test('canonical source and destination identify each edge, including type import
     'packages/hub/src/index.ts': `import '@polyforge/workspace';`,
     'packages/settings/src/index.ts': `import '../../../apps/pf/src/main.ts';`,
     'apps/pf/src/main.ts': `import '@polyforge/session'; import '@polyforge/contract/deep';`,
-    'packages/ui/src/execution/index.ts': `import '../session/index.ts'; import '../host/index.ts';`,
+    'packages/ui/src/execution/index.ts': `import '../session/index.ts'; import '../memory/index.ts';`,
     'internal/hub/h.go': `package hub\nimport (\n x "example/internal/execution"\n)`,
     'packages/memory/test/read.test.ts': `test('PF321 reads', () => {}); it('M04 formats', f)`,
     'internal/aihub/h_test.go': `package aihub\nfunc TestW123Read(t *testing.T) {}`,
@@ -60,7 +60,7 @@ test('canonical source and destination identify each edge, including type import
   const rows = run(lint, '--list');
   for (const issue of [/model.*node:fs/, /model.*store\/s/, /store.*service\/s/, /http.*node:http/,
     /edge.*kernel.*contract/, /edge.*workspace.*identity/, /edge.*hub.*workspace/, /edge.*settings.*apps/,
-    /deep.*apps\/pf.*contract/, /edge.*ui-execution.*ui-host/, /edge.*internal\/hub.*execution/,
+    /deep.*apps\/pf.*contract/, /edge.*ui-execution.*ui-memory/, /edge.*internal\/hub.*execution/,
     /name.*PF321/, /name.*M04/, /name.*TestW123Read/, /duplicate.*a\.ts.*b\.ts/]) assert.match(rows, issue);
   assert.doesNotMatch(rows, /edge.*workspace.*hub|edge.*ui-execution.*ui-session|deep.*session/);
 });
@@ -102,14 +102,14 @@ test('desktop consumes UI through explicit workspace indexes only', t => {
   const { run } = repo(t, {
     'packages/ui/package.json': JSON.stringify({ name: '@polyforge/ui', exports: {
       './session': './src/session/index.ts', './session/pane': './src/session/pane/index.ts',
-      './kit': './src/kit/missing.ts', './hub': './src/session/index.ts', './files': './src/files/private.ts',
+      './kit': './src/kit/missing.ts', './workspace': './src/session/index.ts', './files': './src/files/private.ts',
       './memory': './src/memory/internal/index.ts',
     } }),
     'packages/ui/src/session/pane/index.ts': 'export const pane = true;',
     'packages/ui/src/kit/index.ts': 'export const kit = true;',
     'packages/ui/src/files/private.ts': 'export const hidden = true;',
     'packages/ui/src/memory/internal/index.ts': 'export const internal = true;',
-    'apps/desktop/src/bad.ts': `import '@polyforge/ui/kit'; import '@polyforge/ui/hub'; import '@polyforge/ui/files'; import '@polyforge/ui/memory';`,
+    'apps/desktop/src/bad.ts': `import '@polyforge/ui/kit'; import '@polyforge/ui/workspace'; import '@polyforge/ui/files'; import '@polyforge/ui/memory';`,
     'packages/ui/src/session/index.ts': 'export const session = true;',
     'packages/ui/src/settings/index.ts': 'export const settings = true;',
     'apps/desktop/src/main.ts': `import '@polyforge/ui/session'; import '@polyforge/ui/session/pane'; import '@polyforge/ui/settings';`,

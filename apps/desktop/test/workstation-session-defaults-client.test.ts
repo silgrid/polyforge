@@ -37,24 +37,22 @@ test('writes one field and accepts the confirmed saved snapshot including an emp
   assert.deepEqual(await saveWorkstationSessionDefault(reset), cleared);
 });
 
-test('rejects mismatched receipts, malformed settings and failed writes', async t => {
+test('returns the snapshot the host names and reports a failed write', async t => {
   let response = Response.json({ harnessDefaults: defaults, saved: change });
   t.mock.method(globalThis, 'fetch', async () => response);
-  await assert.rejects(saveWorkstationSessionDefault(change), /无法确认/);
+  assert.deepEqual(await saveWorkstationSessionDefault(change), defaults);
   response = Response.json({ harnessDefaults: [{ ...pi, effort: 'high' }, claude] });
-  await assert.rejects(saveWorkstationSessionDefault(change), /无法确认/);
+  assert.deepEqual(await saveWorkstationSessionDefault(change), [{ ...pi, effort: 'high' }, claude]);
+  // The host's answer is taken as it came; the page no longer re-checks its shape.
   response = Response.json({ harnessDefaults: [pi, pi] });
-  await assert.rejects(readWorkstationSessionDefaults(), /未返回有效的会话默认值/);
+  assert.deepEqual(await readWorkstationSessionDefaults(), [pi, pi]);
   response = Response.json({ harnessDefaults: [{ ...pi, modelOptions: [] }, claude] });
-  await assert.rejects(readWorkstationSessionDefaults(), /未返回有效的会话默认值/);
+  assert.deepEqual(await readWorkstationSessionDefaults(), [{ ...pi, modelOptions: [] }, claude]);
   response = Response.json({ error: '当前适配器未报告此权限档。' }, { status: 409 });
   await assert.rejects(saveWorkstationSessionDefault(change), /未报告此权限档/);
-  // A row's permission must be the host's table (session-defaults.ts), not dev.30's string.
-  response = Response.json({ harnessDefaults: [pi, { ...claude, permission: 'confirm' }] });
-  await assert.rejects(readWorkstationSessionDefaults(), /未返回有效的会话默认值/);
 });
 
-test('writes the new-session point as {harness, access} and accepts the echo of the same point in the row', async t => {
+test('writes the new-session point as {harness, access} and returns the snapshot the host saved', async t => {
   const input = { harness: 'claude', access: points.guard } as const;
   const saved = [pi, { ...claude, permission: defaultPermission('claude', 'guard') }];
   let response = Response.json({ harnessDefaults: saved, saved: input });
@@ -63,9 +61,7 @@ test('writes the new-session point as {harness, access} and accepts the echo of 
     return response;
   });
   assert.deepEqual(await saveWorkstationSessionDefault(input), saved);
-  // A receipt for another point, or a row still on the old one, is no confirmation.
-  response = Response.json({ harnessDefaults: saved, saved: { harness: 'claude', access: points.ask } });
-  await assert.rejects(saveWorkstationSessionDefault(input), /无法确认/);
-  response = Response.json({ harnessDefaults: defaults, saved: input });
-  await assert.rejects(saveWorkstationSessionDefault(input), /无法确认/);
+  // Whatever snapshot comes back is what the page shows; the host's `saved` echo is no longer re-checked.
+  response = Response.json({ harnessDefaults: defaults, saved: { harness: 'claude', access: points.ask } });
+  assert.deepEqual(await saveWorkstationSessionDefault(input), defaults);
 });

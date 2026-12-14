@@ -1,10 +1,9 @@
-import { useState, type ComponentProps, type DependencyList, type ReactNode } from 'react';
-import { client, errorText, ownerInbox, type CallRequest, type LaneHeader, type Session } from '@polyforge/contract';
-import { sceneRequest } from '../kit/host-login.ts';
+import { useState, type ComponentProps, type DependencyList } from 'react';
+import { errorText, type LaneHeader } from '@polyforge/contract';
 import { LaneGraph } from '../workflow/index.ts';
 import { topics } from '@polyforge/events';
 import { useTopic } from '../kit/index.ts';
-import { ButlerPanel, RunPane, type Question } from './RunPane.tsx';
+import { RunPane } from './RunPane.tsx';
 
 type RunProps = ComponentProps<typeof RunPane>;
 type Snapshot = Pick<RunProps, 'run' | 'ledger'> & { header: LaneHeader };
@@ -37,50 +36,10 @@ export function LiveRun({ hub, wi, read, readHistory }: {
   </> : <p role="status">正在读取运行详情…</p>;
 }
 
-type ButlerProps = ComponentProps<typeof ButlerPanel>;
-type Project = ButlerProps['projects'][number];
-
-export function ButlerConversation({ scope, read, render }: {
-  scope: Project;
-  read: (scope: Project, signal: AbortSignal) => Promise<Session | undefined>;
-  render: (session: Session) => ReactNode;
-}) {
-  const [session, show] = useState<Session>();
-  const [failure, report] = useState('');
-  useTopic(topics.butler(scope.hub, scope.project), async signal => {
-    try {
-      const row = await read(scope, signal);
-      if (!signal.aborted) { show(row); report(''); }
-    } catch (reason) { if (!signal.aborted) report(errorText(reason)); }
-  });
-  if (failure) return <p role="alert">{failure}</p>;
-  return session ? render(session) : <p>管家会话尚未启动。</p>;
-}
-
 export function useInboxRefresh(enabled: boolean, read: (signal: AbortSignal) => Promise<void>, deps: DependencyList) {
   useTopic(enabled ? topics.mailbox('owner') : undefined, read, deps);
 }
 
 export function useRunningJobs(enabled: boolean, read: (signal: AbortSignal) => Promise<void>, revision: number) {
   useTopic(enabled ? topics.host : undefined, read, [revision]);
-}
-export function ProjectButlers({ send = sceneRequest, onCount, ...panel }: Omit<ButlerProps, 'messages' | 'ack'> & {
-  send?: (request: CallRequest) => Promise<unknown>; onCount?: (count: number) => void;
-}) {
-  const call = client(send);
-  const [messages, set] = useState<Question[]>([]);
-  const [error, report] = useState('');
-  const [revision, refresh] = useState(0);
-  useTopic(topics.mailbox('owner'), async signal => {
-    try {
-      const unread = await call(ownerInbox.list, { query: 'for=owner&unread=true', signal }) as Question[];
-      if (!signal.aborted) { set(unread); onCount?.(unread.filter(item => !item.read).length); report(''); }
-    } catch (reason) { if (!signal.aborted) report(errorText(reason)); }
-  }, [revision]);
-  return <>{error && <p role="alert">{error}</p>}
-    <ButlerPanel {...panel} messages={messages} ack={async (id, reply) => {
-      await call(ownerInbox.ack, { body: { id, reply } });
-      refresh(n => n + 1);
-    }} />
-  </>;
 }

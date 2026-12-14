@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createBus } from '@polyforge/events';
-import { butlerAddress, createMailbox } from '@polyforge/messaging';
+import { createMailbox } from '@polyforge/messaging';
 import { readConfig } from '@polyforge/settings/service';
 import { scenario } from '../../station/src/faces/scenario.ts';
 import { createStation } from '../../station/src/station.ts';
@@ -18,15 +18,13 @@ const script = (contents: string) => buildSync({
     ${contents}` },
 }).outputFiles[0].text;
 
-test('the signed-in scene saves and reopens a local lane and delivers the owner reply over HTTP', async ({ page }) => {
+test('the signed-in scene saves and reopens a local lane', async ({ page }) => {
   const dir = await mkdtemp(join(tmpdir(), 'scene-ui-'));
   const workspace = join(dir, 'workspace');
   await mkdir(workspace);
   const scope = { hub: 'team', project: 'lib' };
   const bus = createBus();
   const service = createMailbox({ state: dir, bus, projectOf: () => scope, deliver: async () => { throw Error('unexpected delivery'); } });
-  const manager = service.for({ kind: 'butler' }, scope);
-  const from = butlerAddress(scope);
   const face = scenario({ bus, mailbox: { service, scope }, workflow: {
     workspace, project: scope.project, factory: join(dir, 'factory'), version: 1,
     hub: { async doRaw(method, path) {
@@ -46,7 +44,6 @@ test('the signed-in scene saves and reopens a local lane and delivers the owner 
     const origin = config.origin.origin;
     const login = await page.request.post(origin + '/api/web-auth', { headers: { origin }, data: { password: 'fixture' } });
     expect(login.ok()).toBe(true);
-    await manager.send(from, 'owner', { text: '继续吗？', options: [{ id: 'continue', label: '继续' }] });
     await page.route(origin + '/', route => route.fulfill({ contentType: 'text/html', body: '<main></main>' }));
     await page.route(origin + '/api/workspaces', route => route.fulfill({ json: {
       root: dir, hostRoot: null, cells: [], unregistered: [], workspaces: [
@@ -56,13 +53,8 @@ test('the signed-in scene saves and reopens a local lane and delivers the owner 
     await page.goto(origin);
     await page.addScriptTag({ content: script(`
       import { WorkflowPage } from './src/renderer/pages/WorkflowPage.tsx';
-      import { ProjectButlers } from '@polyforge/ui/execution';
-      root.render(<><WorkflowPage />
-        <ProjectButlers projects={[{hub:'team',project:'lib'}]} conversation={() => null}/></>);
+      root.render(<WorkflowPage />);
     `) });
-    await page.getByRole('button', { name: '继续', exact: true }).click();
-    await expect(page.getByText('继续吗？')).toHaveCount(0);
-    expect((await manager.inbox(from)).map(m => m.text)).toEqual(['continue']);
     await page.getByLabel('新车道名').fill('check');
     await page.getByRole('button', { name: '新建', exact: true }).click();
     await page.getByLabel('说明 steps/start.md').fill('local brief');
@@ -121,41 +113,26 @@ test('workflow page selects the bound workspace and project and opens the lane e
   await expect(page.getByRole('img', { name: '主路径与返工' })).toBeVisible();
 });
 
-test('owner and run panes refresh from the shared topic source, and never send answers to a socket', async ({ page }) => {
-  await page.setContent('<main></main><output></output>');
+test('run panes refresh from the shared topic source', async ({ page }) => {
+  await page.setContent('<main></main>');
   await page.addScriptTag({ content: script(`
     import { TopicContext } from '@polyforge/ui';
-    import { LiveRun, ProjectButlers, ProjectFeed, ButlerConversation } from '@polyforge/ui/execution';
+    import { LiveRun, ProjectFeed } from '@polyforge/ui/execution';
     const listeners = new Map();
     const subscribe = (topic, read) => { listeners.set(topic, read); return () => listeners.delete(topic); };
     let rev = 0;
-    const send = async ({face, method, path, body}) => {
-      if (face !== 'http') throw Error('not a page operation');
-      if (method === 'POST' && path === '/api/inbox/ack') {
-        document.querySelector('output').textContent = body.id;
-        return {ok:true};
-      }
-      return [{from:'butler:demo/lib', id:'m', hub:'demo', project:'lib', text:path+' '+rev}];
-    };
     const read = async () => ({run:{wi:'w',step:'build',round:1,status:'active'},header:{steps:[{id:'build',run:'session'}]},ledger:[
       {seq:1,change:{kind:'decision',action:'next',why:'decision '+rev}}]});
     root.render(<TopicContext.Provider value={subscribe}>
-      <ProjectButlers projects={[{hub:'demo',project:'lib'}]} send={send} conversation={scope => <ButlerConversation scope={scope} read={async () => ({id:'butler-session-'+rev})} render={row => <p>{row.id}</p>} />} />
       <LiveRun hub="demo" wi="w" read={read} readHistory={async () => ({rows:[],hasMore:false})}/>
       <ProjectFeed hub="demo" project="lib" read={async () => {document.querySelector('#updated').textContent=String(rev)}}/>
       <span id="updated"/>
-      <button onClick={()=>{rev++;listeners.get('mailbox/owner')();listeners.get('run/demo/w')();listeners.get('wi/demo/lib')();listeners.get('butler/demo/lib')();}}>刷新</button>
+      <button onClick={()=>{rev++;listeners.get('run/demo/w')();listeners.get('wi/demo/lib')();}}>刷新</button>
     </TopicContext.Provider>);
   `) });
-  await expect(page.getByText('/api/inbox?for=owner&unread=true 0')).toBeVisible();
   await expect(page.getByText('decision 0')).toBeVisible();
-  await expect(page.getByText('butler-session-0')).toBeVisible();
   await expect(page.getByRole('img', { name: '主路径与返工' })).toBeVisible();
   await page.getByRole('button', { name: '刷新' }).click();
-  await expect(page.getByText('/api/inbox?for=owner&unread=true 1')).toBeVisible();
   await expect(page.getByText('decision 1')).toBeVisible();
-  await expect(page.getByText('butler-session-1')).toBeVisible();
   await expect(page.locator('#updated')).toHaveText('1');
-  await page.getByRole('button', { name: '已读' }).click();
-  await expect(page.locator('output')).toHaveText('m');
 });

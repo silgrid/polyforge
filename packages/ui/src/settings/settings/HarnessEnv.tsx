@@ -27,7 +27,6 @@ import { useReadAgain } from '../../kit/after-outage.ts';
  */
 
 type Managed = 'gateway' | 'signin' | 'reserved';
-const managedKinds: readonly unknown[] = ['gateway', 'signin', 'reserved'];
 type EnvRow = { name: string; managed?: Managed; value?: string };
 type EnvSide = { version: string; rows: EnvRow[]; error?: string };
 export type HarnessEnvSnapshot = Record<Harness, EnvSide>;
@@ -38,23 +37,17 @@ const maxValueBytes = 8 * 1024;
 const namePattern = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 class NotSupported extends Error {}
 
-function readSide(value: unknown): EnvSide | undefined {
-  const side = object(value);
-  if (!side || typeof side.version !== 'string' || !Array.isArray(side.rows)) return;
-  const rows = side.rows.map(object);
-  if (!rows.every(row => typeof row?.name === 'string' && (row.managed === undefined || managedKinds.includes(row.managed)) &&
-      (row.value === undefined || typeof row.value === 'string'))) return;
-  return { version: side.version, rows: rows.map(row => ({ name: row!.name as string, ...(row!.managed ? { managed: row!.managed as Managed } : {}),
-    ...(typeof row!.value === 'string' ? { value: row!.value } : {}) })),
-    ...(typeof side.error === 'string' ? { error: side.error } : {}) };
+function readSide(value: unknown): EnvSide {
+  const side = object(value) ?? {};
+  return { version: side.version as string, rows: (side.rows as EnvRow[]).map(row => {
+    const entry = object(row) ?? {};
+    return { name: entry.name as string, ...(entry.managed ? { managed: entry.managed as Managed } : {}),
+      ...(entry.value ? { value: entry.value as string } : {}) };
+  }), ...(side.error ? { error: side.error as string } : {}) };
 }
 
 export function readHarnessEnv(value: unknown): HarnessEnvSnapshot {
-  const data = object(value);
-  const claude = readSide(data?.claude);
-  const pi = readSide(data?.pi);
-  if (!claude || !pi) throw new Error('主机返回了无效的环境变量设置。');
-  return { claude, pi };
+  return { claude: readSide(object(value)?.claude), pi: readSide(object(value)?.pi) };
 }
 
 const nameProblem = (value: string) => !value.trim() ? '请输入变量名。'
@@ -129,7 +122,6 @@ export function HarnessEnv({ harness, active, disabled }: { harness: Harness; ac
     }
     try {
       const data = await post({ action: 'reveal', harness, name });
-      if (typeof data.value !== 'string') throw new Error('主机返回了无效的变量值。');
       setShown(previous => ({ ...previous, [name]: data.value as string }));
     } catch (error) { setRevealError(errorText(error)); }
   }

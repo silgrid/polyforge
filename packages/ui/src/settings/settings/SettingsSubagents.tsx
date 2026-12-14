@@ -56,70 +56,10 @@ const path = '/api/settings/subagents';
 const typesPath = '/api/settings/subagents/types';
 class NotSupported extends Error {}
 
-const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
-const integer = (value: unknown): value is number => Number.isSafeInteger(value);
-
-function readEffective(value: unknown): Effective | undefined {
-  const row = object(value);
-  if (row?.kind === 'parent') return { kind: 'parent' };
-  if (row?.kind === 'chain' && text(row.model) && text(row.label)) {
-    return { kind: 'chain', model: row.model, label: row.label, ...(text(row.thinking) ? { thinking: row.thinking } : {}) };
-  }
-  if (row?.kind === 'fallback' && text(row.reason)) return { kind: 'fallback', reason: row.reason };
-}
-
-function readPi(value: unknown): PiSubagents | undefined {
-  const row = object(value);
-  const limit = object(row?.limit);
-  const model = object(row?.model);
-  const effective = readEffective(model?.effective);
-  const options = Array.isArray(model?.options) ? model.options.map(object) : undefined;
-  if (!row || typeof row.enabled !== 'boolean' || !limit || ![limit.value, limit.min, limit.max, limit.default].every(integer) ||
-      (limit.min as number) < 1 || (limit.value as number) < (limit.min as number) || (limit.value as number) > (limit.max as number) ||
-      !model || !text(model.value) || !effective || !options?.every(option => text(option?.value) && text(option?.label))) return;
-  return {
-    enabled: row.enabled,
-    limit: { value: limit.value as number, min: limit.min as number, max: limit.max as number, default: limit.default as number },
-    model: { value: model.value, options: options.map(option => ({ value: option!.value as string, label: option!.label as string })), effective,
-      ...(text(model.chainIssue) ? { chainIssue: model.chainIssue } : {}) },
-  };
-}
-
-function readClaudeEffective(value: unknown): ClaudeEffective | undefined {
-  const row = object(value);
-  if (row?.kind === 'native' || row?.kind === 'parent') return { kind: row.kind };
-  if (row?.kind === 'chain' && text(row.model) && text(row.label)) {
-    return { kind: 'chain', model: row.model, label: row.label, ...(text(row.effort) ? { effort: row.effort } : {}) };
-  }
-  if (row?.kind === 'fallback' && text(row.reason)) return { kind: 'fallback', reason: row.reason };
-}
-
-function readClaude(value: unknown): ClaudeSubagents | undefined {
-  const row = object(value);
-  const limit = object(row?.limit);
-  const model = object(row?.model);
-  const effective = readClaudeEffective(model?.effective);
-  const options = Array.isArray(model?.options) ? model.options.map(object) : undefined;
-  if (!row || typeof row.enabled !== 'boolean' || !limit || ![limit.min, limit.max, limit.native].every(integer) ||
-      (limit.value !== null && (!integer(limit.value) || limit.value < (limit.min as number) || limit.value > (limit.max as number))) ||
-      !model || !text(model.value) || !effective || !options?.every(option => text(option?.value) && text(option?.label))) return;
-  return {
-    enabled: row.enabled,
-    limit: { value: limit.value as number | null, min: limit.min as number, max: limit.max as number, native: limit.native as number },
-    model: { value: model.value, options: options.map(option => ({ value: option!.value as string, label: option!.label as string })), effective,
-      ...(text(model.chainIssue) ? { chainIssue: model.chainIssue } : {}) },
-  };
-}
-
 export function readSubagentSnapshot(value: unknown): SubagentSnapshot {
   const row = object(value);
-  const harnesses = object(row?.harnesses);
-  const pi = harnesses?.pi === undefined ? undefined : readPi(harnesses.pi);
-  const claude = harnesses?.claude === undefined ? undefined : readClaude(harnesses.claude);
-  if (!harnesses || (harnesses.pi !== undefined && !pi) || (harnesses.claude !== undefined && !claude)) throw new Error('主机返回了无效的子代理设置。');
   const types = readSubagentTypes(row?.types);
-  return { ...(text(row?.issue) ? { issue: row.issue } : {}), harnesses: { ...(pi ? { pi } : {}), ...(claude ? { claude } : {}) },
-    ...(types ? { types } : {}) };
+  return { ...(row as SubagentSnapshot), ...(types ? { types } : {}) };
 }
 
 async function call(method: 'GET' | 'POST', body?: unknown, signal?: AbortSignal, to = path): Promise<Record<string, unknown>> {
