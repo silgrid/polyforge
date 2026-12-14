@@ -64,6 +64,11 @@ export function asPfError(err: unknown): PfError | null {
   return null;
 }
 
+/** An HTTP-status refusal: `HTTP-<status>` with its detail and, when given, the extra envelope. */
+export function failure(status: number, detail: string, extra?: Record<string, unknown>): PfError {
+  return new PfError(`HTTP-${status}`, detail, extra && new GoRawJSON(JSON.stringify(extra)));
+}
+
 /** A wrapped error that keeps the typed cause reachable (Go's %w). */
 export class WrappedError extends Error {
   readonly cause: unknown;

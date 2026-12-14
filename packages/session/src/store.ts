@@ -5,7 +5,7 @@ import { isAbsolute, join } from 'node:path';
 import { contextUsage, readPicks, usageStats } from '../../contract/src/index.ts';
 import type { ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats } from '../../contract/src/index.ts';
 import { object as record } from '@polyforge/contract';
-import { failure } from './errors.ts';
+import { failure } from '@polyforge/kernel';
 import { isProfile, isProject } from '../../workspace/src/index.ts';
 import type { Data } from './errors.ts';
 import { completeLength, lastLineStarting, linesBackward, linesWith, withFile } from './history-tail.ts';
@@ -353,7 +353,6 @@ export class SessionStore {
   }
 
   private historyFile(id: string): string { return join(this.root, id, 'history.jsonl'); }
-
 
   /** Appends a message or notice row under `entryId`; answers whether the history keeps anything of it. */
   append(id: string, input: unknown, entryId: string = randomUUID(), requestId?: string): boolean {

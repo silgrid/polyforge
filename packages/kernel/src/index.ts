@@ -9,7 +9,7 @@ export * from './wait/index.ts';
 export * from './writelock.ts';
 export { durationNanos } from './duration.ts';
 export { codeOf, fileError, ensureParent } from './file-errors.ts';
-export { pathBytes, byteText, diagnosticString, trimRightASCII } from './text.ts';
+export { pathBytes, byteText, diagnosticString, line, trimRightASCII } from './text.ts';
 export * from './redaction.ts';
 export * from './user-bin.ts';
 export * from './tool.ts';

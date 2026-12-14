@@ -1,4 +1,4 @@
-import { failure } from './access.ts';
+import { failure } from '@polyforge/kernel';
 
 // The 网页 tab's frame page: /frame/?to=/preview/<port><path> on a preview origin (origins.ts), the iframe
 // the host page shows (renderer WebTab.tsx). It holds the dev page in a frame of its own origin, so it can read what the
