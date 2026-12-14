@@ -2,7 +2,7 @@ package memory
 
 // carries: internal/aihub/memory/store.go, internal/aihub/memory/browse.go, internal/aihub/memory/w107_filter_test.go, docs/design/polyforge-vnext/06-memory-search.md
 
-// w107_filter_test.go — polyforge#107 AC3 (the store's half): the
+// w107_filter_test.go — AC3 (the store's half): the
 // writer_kind filter narrows both search modes — the keyword path's
 // post-load filter (the same layer as the type filter) and the browse
 // path's SQL narrowing (the page and the total share it, so the browse

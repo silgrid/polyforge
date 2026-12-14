@@ -1,14 +1,14 @@
 package memory
 
-// Repro test for polyforge#210 (memory type taxonomy drift).
+// Repro test for the memory type taxonomy drift.
 //
-// Observed in production aihub (2026-10-18): entries stored with invented
-// top-level types `polyforge-learnings` and `code-learnings`, written by a
-// credentialed caller outside step mode (the operator's chat agent via
-// `pf remember`); steps are already confined to experience.wrap by
-// stepmem.Check. aihub Create accepted them because it validates only that the
-// type is non-empty (store.go Create: `if req.Type == ""`); there is no
-// single type authority.
+// A credentialed caller outside step mode (the operator's chat agent via
+// `pf remember`) could store entries with invented
+// top-level types such as `polyforge-learnings` and `code-learnings`;
+// steps are confined to experience.wrap by
+// stepmem.Check. aihub Create accepted them because it validated only that
+// the type is non-empty (store.go Create: `if req.Type == ""`); there was
+// no single type authority.
 //
 // Intended behavior (the fix's contract, encoded here so verification can
 // run it mechanically): Create validates the type's namespace — the kind

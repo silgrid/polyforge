@@ -16,8 +16,8 @@ package git
 // Session fencing is the proxy's: only the work item's live session
 // secret authenticates a push (core.CheckSessionCredential).
 //
-// The refs/pf-task/<repo> namespace is the task-repo durability lane
-// (polyforge#108): the daemon's publish boundary mirrors each task
+// The refs/pf-task/<repo> namespace is the task-repo durability lane:
+// the daemon's publish boundary mirrors each task
 // repo's LOCAL head there so a bounded-fail re-claim on a fresh session
 // can restore it. The history under these refs is the TASK repo's own —
 // it may legitimately contain submodules — so the chain-only gitlink
@@ -28,7 +28,7 @@ package git
 // only when the stale tip's content is contained in the new head (its
 // lease-guarded replace is the gate, not this hook). Deletion and the blob
 // limit stay enforced for every ref; the carrier refs get the larger
-// task-repo blob limit (polyforge#158). The daemon normally pushes the carrier as a shallow
+// task-repo blob limit. The daemon normally pushes the carrier as a shallow
 // push rooted at the WI line's upstream boundary, which cuts a foreign
 // upstream asset (even one above the limit) out of the carrier's
 // reachable history so it cannot block the push. The cut
@@ -40,7 +40,7 @@ package git
 // refs, so the WI's work is already in origin and a re-claim loses
 // nothing.
 //
-// The refs/pf-wip/<repo> namespace (polyforge#167) carries a snapshot
+// The refs/pf-wip/<repo> namespace carries a snapshot
 // of a task repo's UNCOMMITTED work (one daemon-made commit on top of the
 // carried head) across a re-claim. It is scratch by design — every close
 // supersedes it with a force push or deletes it — so it is exempt from
