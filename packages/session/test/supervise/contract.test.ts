@@ -9,31 +9,10 @@ import {
   DefaultSlowModelMedianLatency,
   DefaultSlowModelP90Latency,
   MinSlowModelCalls,
-  WaitCallFloor,
-  WakeUp,
   fillDefaults,
   silenceFor,
 } from '../../src/supervise/index.ts';
 import { MIN, SEC } from './helpers.ts';
-
-test('WakeUp: a notify wakes every waiter; an aborted waiter withdraws and consumes nothing', { timeout: 5_000 }, async () => {
-  const w = new WakeUp();
-  const ac = new AbortController();
-  const aborted = w.wait(ac.signal);
-  ac.abort();
-  assert.equal(await aborted, false);
-  // a Promise.race loser left behind never swallows the next wake-up
-  const loser = w.wait();
-  const winner = w.wait();
-  w.notify();
-  assert.deepEqual(await Promise.all([loser, winner]), [true, true]);
-  assert.equal(w.tryWait(), false, 'waking waiters leaves nothing pending');
-  w.notify();
-  w.notify(); // at most one pending
-  assert.equal(await w.wait(), true);
-  assert.equal(w.tryWait(), false);
-  assert.equal(await w.wait(AbortSignal.abort()), false);
-});
 
 test('TestDefaultsFill', { timeout: 5_000 }, () => {
   const d = fillDefaults({});
@@ -54,5 +33,4 @@ test('Go default constants, in milliseconds', { timeout: 5_000 }, () => {
   assert.equal(DefaultSlowModelP90Latency, 180 * SEC);
   assert.equal(MinSlowModelCalls, 5);
   assert.equal(DefaultModelErrorGrace, MIN);
-  assert.equal(WaitCallFloor, 3 * SEC);
 });

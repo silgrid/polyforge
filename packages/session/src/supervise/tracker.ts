@@ -17,17 +17,8 @@
 import { PiSubagentTool } from '../parse/index.ts';
 import { byteText } from '@polyforge/kernel';
 import { goTrimSpace } from '../parse/gojson.ts';
-import { WakeUp, type StepStarted, type Thresholds } from './contract.ts';
+import type { StepStarted, Thresholds } from './contract.ts';
 import type { TranslatorExit as ExitInfo, OutputKind, Sink } from '../index.ts';
-import {
-  detectWaitBuiltinCall,
-  detectWaitCall,
-  durationSeconds,
-  maxPendingWaitCalls,
-  maxWaitSeconds,
-  WaitCallFloor,
-  type WaitCall,
-} from './wait.ts';
 
 // pi's subagent extension tool name (Go: pi.go piSubagentTool): spelled in harness, whose pi translator emits it.
 export { PiSubagentTool };
@@ -81,15 +72,6 @@ export interface Snapshot {
   turnErrText: string;
   turnErrAt?: Date;
 
-  /** The tools this dispatch started. */
-  toolCalls: number;
-  /** The last few paths edit/write tools touched (oldest first). */
-  recentFiles: string[];
-
-  /** The dispatch's wait calls (wait.ts) and their summed seconds; surfaced only, never judged. */
-  waitCalls: number;
-  waitSeconds: number;
-
   lastError: string;
   exit: ExitInfo | null;
 
@@ -105,8 +87,6 @@ interface Run {
   summary: string;
   since: number;
   lastActive: number | undefined;
-  /** The wait-form candidate (wait.ts) this call is, until its measured time is folded. */
-  waitCall: WaitCall | null;
 }
 
 /**
@@ -123,8 +103,6 @@ interface ClosedPhase {
 
 /** Bounds the pending list for a tracker whose monitor never ticks (unit tests). */
 const maxClosedSinceTick = 256;
-
-const maxRecentFiles = 5;
 
 /** The evidence cut of a tool's arguments, in UTF-8 bytes. */
 const maxArgsEvidenceBytes = 240;
@@ -171,16 +149,6 @@ export class Tracker implements Sink {
   #callLatencies: number[] = [];
 
   #tools = new Map<string, Run>();
-
-  // live progress (the watch face): how many tools ran, the last few files
-  #toolCalls = 0;
-  #recentFiles: string[] = [];
-
-  // wait calls (wait.ts): counted and surfaced, never judged
-  #waitCalls = 0;
-  #waitSecs = 0;
-  #waitPending: WaitCall[] = [];
-  readonly #waitNotify = new WakeUp();
 
   #contextWindows: Map<string, number> | null = null;
 
@@ -291,98 +259,24 @@ export class Tracker implements Sink {
     this.#workLocked();
     this.#closeModelLocked(now); // the reply is complete once a tool starts
     if (id === '') id = name;
-    const { summary, path } = summarizeTool(name, args);
+    const summary = summarizeTool(name, args);
     let evidence = args;
     const raw = Buffer.from(args);
     if (raw.length > maxArgsEvidenceBytes) {
       evidence = byteText(raw.subarray(0, maxArgsEvidenceBytes)) + '...';
     }
-    const run: Run = { id, name, args: evidence, summary, since: now, lastActive: undefined, waitCall: null };
+    const run: Run = { id, name, args: evidence, summary, since: now, lastActive: undefined };
     this.#tools.delete(id); // a restarted id is the newest start
     this.#tools.set(id, run);
-    this.#toolCalls++;
-    if (path !== '' && isFileWriteTool(name)) this.#noteFileLocked(path);
-    const at = new Date(now);
-    const sleep = detectWaitCall(id, name, summary, at);
-    if (sleep !== null) {
-      this.#noteWaitCallLocked(sleep);
-    } else {
-      const w = detectWaitBuiltinCall(id, name, summary, at);
-      if (w !== null) run.waitCall = w; // its seconds are the call's measured time
-    }
     this.#turnEnded = false;
     this.#turnErr = false;
-  }
-
-  /** Records a changed file path (most recent last, unique). */
-  #noteFileLocked(path: string): void {
-    const i = this.#recentFiles.indexOf(path);
-    if (i >= 0) this.#recentFiles.splice(i, 1);
-    this.#recentFiles.push(path);
-    if (this.#recentFiles.length > maxRecentFiles) {
-      this.#recentFiles = this.#recentFiles.slice(this.#recentFiles.length - maxRecentFiles);
-    }
-  }
-
-  /** Counts one wait call and queues it for the taker. */
-  #noteWaitCallLocked(w: WaitCall): void {
-    this.#waitCalls++;
-    this.#waitSecs += w.seconds;
-    const call: WaitCall = { ...w, waitCalls: this.#waitCalls, waitSeconds: this.#waitSecs };
-    if (this.#waitPending.length < maxPendingWaitCalls) this.#waitPending.push(call);
-    this.#waitNotify.notify();
-  }
-
-  /**
-   * Folds a run's wait-form candidate with the time the call has run until
-   * now: a wait call when that exceeds WaitCallFloor. The candidate is
-   * cleared, so a call is folded at most once.
-   */
-  #foldWaitFormLocked(run: Run, now: number): void {
-    const w = run.waitCall;
-    if (w === null) return;
-    run.waitCall = null;
-    const d = now - run.since;
-    if (d <= WaitCallFloor) return;
-    const secs = Math.min(durationSeconds(BigInt(Math.round(d * 1e6))), maxWaitSeconds);
-    this.#noteWaitCallLocked({ ...w, seconds: Math.round(secs) });
-  }
-
-  /**
-   * Go: FinishOpenWaitCalls — folds, oldest first, every wait-form call still
-   * running (a dispatch that ends, or is killed, while blocked in `wait` never
-   * reports its toolEnd) with the time it has run so far. A call folded here is
-   * not folded again. Equal start instants fold in start order (Go: map
-   * order, unspecified).
-   */
-  finishOpenWaitCalls(): void {
-    const now = this.#clock();
-    const open = [...this.#tools.values()].filter((r) => r.waitCall !== null);
-    open.sort((a, b) => a.since - b.since);
-    for (const run of open) this.#foldWaitFormLocked(run, now);
-  }
-
-  /** Go: `<-t.WaitCallNotify()` — true when a wait call was folded, false when signal aborted first. */
-  waitCallNotified(signal?: AbortSignal): Promise<boolean> {
-    return this.#waitNotify.wait(signal);
-  }
-
-  /** Go: TakeWaitCalls — the wait calls folded since the previous take, oldest first, each once. */
-  takeWaitCalls(): WaitCall[] {
-    const out = this.#waitPending;
-    this.#waitPending = [];
-    return out;
   }
 
   toolEnd(id: string, name: string): void {
     const now = this.#clock();
     this.#workLocked();
     if (id === '') id = name;
-    const run = this.#tools.get(id);
-    if (run !== undefined) {
-      this.#foldWaitFormLocked(run, now);
-      this.#tools.delete(id);
-    }
+    this.#tools.delete(id);
   }
 
   /**
@@ -494,12 +388,6 @@ export class Tracker implements Sink {
       turnErrText: this.#turnErrText,
       turnErrAt: toDate(this.#turnErrAt),
 
-      toolCalls: this.#toolCalls,
-      recentFiles: [...this.#recentFiles],
-
-      waitCalls: this.#waitCalls,
-      waitSeconds: this.#waitSecs,
-
       lastError: this.#lastError,
       exit: this.#exit === null ? null : { ...this.#exit },
 
@@ -535,8 +423,8 @@ function parseObject(args: string): Record<string, unknown> | null {
   }
 }
 
-/** Go: summarizeTool — the live-progress rendering of a tool call and the file path it names. */
-export function summarizeTool(name: string, args: string): { summary: string; path: string } {
+/** Go: summarizeTool — the live-progress rendering of a tool call: the command it runs, or the tool name plus its key argument. */
+export function summarizeTool(name: string, args: string): string {
   const m = parseObject(args);
   const get = (k: string): unknown => (m !== null && Object.hasOwn(m, k) ? m[k] : undefined);
   const str = (...keys: string[]): string => {
@@ -548,32 +436,14 @@ export function summarizeTool(name: string, args: string): { summary: string; pa
   };
   const path = str('path', 'file_path', 'filePath', 'file');
   const cmd = str('command', 'cmd');
-  if (cmd !== '') return { summary: cmd, path };
+  if (cmd !== '') return cmd;
   const argv = get('argv');
   if (Array.isArray(argv) && argv.length > 0) {
     const parts = argv.filter((a): a is string => typeof a === 'string');
-    if (parts.length > 0) return { summary: parts.join(' '), path };
+    if (parts.length > 0) return parts.join(' ');
   }
   let key = path;
   if (key === '') key = str('pattern', 'query', 'url', 'glob');
-  if (key === '') return { summary: name, path };
-  return { summary: name + ' ' + key, path };
-}
-
-const fileWriteTools = new Set([
-  'edit',
-  'write',
-  'multiedit',
-  'multi_edit',
-  'notebookedit',
-  'notebook_edit',
-  'str_replace',
-  'str_replace_editor',
-  'apply_patch',
-]);
-
-/** Go: isFileWriteTool — whether a tool changes the file it names. */
-export function isFileWriteTool(name: string): boolean {
-  // Simple case folding maps dotted capital I to one character.
-  return fileWriteTools.has(name.replaceAll('İ', 'i').toLowerCase());
+  if (key === '') return name;
+  return name + ' ' + key;
 }

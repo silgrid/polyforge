@@ -37,19 +37,20 @@ function fan(...sinks: Sink[]): Sink {
 /** Go parsed_export_test.go factsOf: the Tracker's countable facts, in the parsed.json shape. */
 function factsOf(tr: Tracker, at: Date): unknown {
   const s = tr.snapshot(at);
-  const waits = tr.takeWaitCalls();
   return {
     work_signals: s.workSignals, noise_count: s.noiseCount, waiting: s.waiting, model_calls_completed: s.modelCallLatenciesMs.length,
-    running_tools: s.tools.length ? s.tools.map(r => `${r.name}:${r.id}`) : null, tool_calls: s.toolCalls,
-    recent_files: s.recentFiles.length ? s.recentFiles : null, wait_calls: s.waitCalls, wait_seconds: s.waitSeconds,
-    wait_call_list: waits.length ? waits.map(w => ({
-      Form: w.form, Seconds: w.seconds, Argv: w.argv, ToolCallID: w.toolCallId, At: w.at.toISOString().replace('.000Z', 'Z'),
-      WaitCalls: w.waitCalls, WaitSeconds: w.waitSeconds,
-    })) : null,
+    running_tools: s.tools.length ? s.tools.map(r => `${r.name}:${r.id}`) : null,
     turn_ended: s.turnEnded, turn_error: s.turnError, turn_error_text: s.turnErrText, last_error: s.lastError,
     exit: s.exit && { code: s.exit.code, ...(s.exit.signal ? { signal: s.exit.signal } : {}), ...(s.exit.lastError ? { last_error: s.exit.lastError } : {}) },
     context_windows: s.contextWindows && Object.fromEntries(s.contextWindows),
   };
+}
+
+/** The parsed.json tracker facts with the retired wait-call and live-progress counters dropped. */
+function recordedTracker(parsed: { tracker: unknown }): unknown {
+  const { tool_calls, recent_files, wait_calls, wait_seconds, wait_call_list, ...rest } = parsed.tracker as Record<string, unknown>;
+  void tool_calls; void recent_files; void wait_calls; void wait_seconds; void wait_call_list;
+  return rest;
 }
 
 const streams = readdirSync(superviseTestdata).filter(name => name.endsWith('.jsonl') && name !== 'pi-session-replay.jsonl').sort();
@@ -97,7 +98,7 @@ for (const name of streams) {
     tl.exit({ code: 0 });
     assert.deepEqual(lines, want.lines);
     assert.deepEqual(rec.log.slice(before), want.exit_signals);
-    assert.deepEqual(factsOf(tr, clock), want.tracker);
+    assert.deepEqual(factsOf(tr, clock), recordedTracker(want));
   });
 }
 
