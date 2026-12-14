@@ -7,8 +7,8 @@
 import { probeTimeoutMs, requestAnswered, requestReporter } from './request-links.ts';
 import type { RequestReporter } from './request-links.ts';
 import type { ConnectionLink } from './connection-status.ts';
-import { CommandOutcomeUnknown, errorText, HostUnavailable, WriteRefused } from '@polyforge/contract';
-import { hostUnavailableText, TimedOut, untouched } from './http-outcome.ts';
+import { CommandOutcomeUnknown, errorText, HostUnavailable, TimedOut, WriteRefused } from '@polyforge/contract';
+import { hostUnavailableText, untouched } from './http-outcome.ts';
 import type { Method } from './http-outcome.ts';
 import { trackedFetch } from './page-debug.ts';
 import { pageFetch } from './requests/page-fetch.ts';

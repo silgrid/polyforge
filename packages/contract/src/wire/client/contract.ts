@@ -377,6 +377,8 @@ export class TurnRefused extends WriteRefused {}
  * again; whether a write took effect is unknown.
  */
 export class HostUnavailable extends Error {}
+/** The request's own time ran out: the host may not have answered because the network is gone. */
+export class TimedOut extends Error {}
 export interface Transport {
   /** `signal` stops a read that takes one (the workspace index and projects: their dialog closed). */
   call<A extends Action>(action: A, input: Input<A>, signal?: AbortSignal): Promise<Reply<Output<A>>>;
