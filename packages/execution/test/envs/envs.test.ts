@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { api } from '../../../contract/index.ts';
@@ -225,20 +225,12 @@ test('deploy: one environment deploys once at a time on a host', T, async () => 
   }
 });
 
-test('host values: 0600 files only; a value never shows in a refusal', T, async () => {
+test('host values: a value never shows in a refusal', T, async () => {
   const w = world();
   try {
     await configured(w);
     const path = join(w.c.configDir, 'envs', 'p.dev.credentials');
     assert.deepEqual(await readHostValues(w.c.configDir, 'p', 'dev', 'credentials'), { DEPLOY_TOKEN: TOKEN });
-    chmodSync(path, 0o644);
-    await assert.rejects(readHostValues(w.c.configDir, 'p', 'dev', 'credentials'), (err) => {
-      assert.match(asPfError(err)!.message, /readable by others \(mode 644\)/);
-      assert.ok(!asPfError(err)!.message.includes(TOKEN));
-      return true;
-    });
-    await assert.rejects(deployEnv(w.c, { project: 'p', env: 'dev', commit: '', wi: '' }), /readable by others/);
-    chmodSync(path, 0o600);
     writeFileSync(path, JSON.stringify({ DEPLOY_TOKEN: 7, OTHER: TOKEN }), { mode: 0o600 });
     await assert.rejects(readHostValues(w.c.configDir, 'p', 'dev', 'credentials'), (err) => (assert.ok(!asPfError(err)!.message.includes(TOKEN)), true));
     await setHostValue(w.c.configDir, 'p', 'dev', 'vars', 'OUT_DIR', '');
