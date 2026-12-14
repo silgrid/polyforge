@@ -1,7 +1,7 @@
 // carries: .polyforge/deploy.sh
 package test
 
-// deploy_targets_test.go (polyforge#76): one release work item deploys
+// deploy_targets_test.go: one release work item deploys
 // every target of this machine at once. The daemon states every serving
 // Cell's facts as PF_CELL_TARGETS lines (profile, server, deploy
 // configuration file); every Cell whose deploy configuration file EXISTS
@@ -9,8 +9,8 @@ package test
 // the work item's own Cell deploys first, the rest by name, each in a
 // clean subprocess of this script that reads only its own Cell's
 // configuration. With fewer than two targets nothing of this exists: the
-// run is exactly polyforge#75's single-target path, and a work item whose
-// Cell has no deploy configuration refuses before any work as #75 did.
+// run is exactly the single-target path, and a work item whose
+// Cell has no deploy configuration refuses before any work.
 // The per-target checks (the configuration must point at that Cell's own
 // server, the work item's Cell must be a target, the backup roots must
 // differ) all run before any network work.
@@ -97,7 +97,7 @@ func (d *deployWorld) defaultCellDeployEnv(t *testing.T) string {
 // injection: the deploy topology lives ONLY in the two Cells' deploy
 // configuration files - the ambient environment keeps no deploy variable,
 // so a multi-target child must read its own file and one target's values
-// can never reach another's (the polyforge#60 leak).
+// can never reach another's (the cross-target leak).
 func (d *deployWorld) twoTargetEnv(t *testing.T, cell, cellServer string) *deployWorld {
 	t.Helper()
 	return d.twoTargetEnvAt(t, cell, cellServer, "v2.2.1")
@@ -154,7 +154,7 @@ func (d *deployWorld) assertSecondUntouched(oldVer string) {
 	}
 }
 
-// TestDeployPreflightListsEveryTarget (polyforge#76, AC1): with more than
+// TestDeployPreflightListsEveryTarget (AC1): with more than
 // one Cell carrying a deploy configuration the preflight names every
 // deploy target up front - the list the run is about to walk - and checks
 // each target, one preflight OK line per target; the targets derive from
@@ -183,9 +183,9 @@ func TestDeployPreflightListsEveryTarget(t *testing.T) {
 
 // TestDeployTargetsSingleTargetBehavesAsPolyforge75 (AC1): only the work
 // item's Cell carries a deploy configuration (the other stated Cell is a
-// client only) - one target, and the run is exactly polyforge#75's
-// single-target path: no target list, the #75 preflight wording and the
-// #75 dry-run last line, unchanged.
+// client only) - one target, and the run is exactly the single-target
+// path: no target list, the single-target preflight wording and the
+// dry-run last line, unchanged.
 func TestDeployTargetsSingleTargetBehavesAsPolyforge75(t *testing.T) {
 	d := newReadyWorld(t)
 	pubEnv := d.secondTarget(t, "v2.2.1")
@@ -215,7 +215,7 @@ func TestDeployTargetsSingleTargetBehavesAsPolyforge75(t *testing.T) {
 }
 
 // TestDeployTargetsNoDeployEnvRefusesAsPolyforge75 (AC1): no stated Cell
-// has a deploy configuration - zero targets - and the polyforge#75
+// has a deploy configuration - zero targets - and the single-target
 // refusal stands: the work item's Cell never falls back to another
 // Cell's configuration, and nothing was touched.
 func TestDeployTargetsNoDeployEnvRefusesAsPolyforge75(t *testing.T) {
@@ -236,7 +236,7 @@ func TestDeployTargetsNoDeployEnvRefusesAsPolyforge75(t *testing.T) {
 	d.assertNothingMutated("v2.2.1")
 }
 
-// TestDeployTargetsCellNotInListRefused (polyforge#76, AC2): the work
+// TestDeployTargetsCellNotInListRefused (AC2): the work
 // item's own Cell must be one of the deploy targets - a release work item
 // never deploys targets its Cell does not own - and the refusal names the
 // Cell and every target, before any network work, in all three modes.
@@ -268,13 +268,13 @@ func TestDeployTargetsCellNotInListRefused(t *testing.T) {
 	}
 }
 
-// TestDeployTargetsWrongServerRefused (polyforge#76, AC2): every target's
-// deploy configuration must point at ITS OWN Cell's server - the #60
-// shape, one Cell's file naming another Cell's host, is refused naming
-// both values before ANY network work (a per-target child's own check
-// would refuse too, but only after the wrapper had started walking the
-// list: the preflight row shows the difference - no ssh, gh or docker
-// call happens at all).
+// TestDeployTargetsWrongServerRefused (AC2): every target's
+// deploy configuration must point at ITS OWN Cell's server - the
+// wrong-server shape, one Cell's file naming another Cell's host, is
+// refused naming both values before ANY network work (a per-target
+// child's own check would refuse too, but only after the wrapper had
+// started walking the list: the preflight row shows the difference - no
+// ssh, gh or docker call happens at all).
 func TestDeployTargetsWrongServerRefused(t *testing.T) {
 	for name, args := range map[string][]string{
 		"real deploy": {"v2.3.0", "--confirm", "v2.3.0"},
@@ -333,7 +333,7 @@ func (d *deployWorld) secondCompose() string {
 	return string(b)
 }
 
-// TestDeployTargetsSequentialTwoHosts (polyforge#76, AC3): two deploy
+// TestDeployTargetsSequentialTwoHosts (AC3): two deploy
 // targets, the work item's Cell (public) first, the rest by name; each
 // target is deployed by its own clean subprocess reading only its own
 // Cell's configuration (the second world's data, compose file and backup
@@ -377,7 +377,7 @@ func TestDeployTargetsSequentialTwoHosts(t *testing.T) {
 	}
 }
 
-// TestDeployTargetsFailureStopsAndMarksRest (polyforge#76, AC3): the
+// TestDeployTargetsFailureStopsAndMarksRest (AC3): the
 // first target (the work item's Cell, public) fails after its swap and
 // rolls back - the run stops there: default is not_attempted and its
 // server untouched, the summary names both, and the exit code is the
@@ -404,7 +404,7 @@ func TestDeployTargetsFailureStopsAndMarksRest(t *testing.T) {
 	}
 }
 
-// TestDeployTargetsSuccessNotRolledBackOnLaterFailure (polyforge#76, AC3):
+// TestDeployTargetsSuccessNotRolledBackOnLaterFailure (AC3):
 // the first target deploys, the second fails before its swap (exit 1) -
 // the first stays on the new version (no rollback of a target that
 // succeeded), the second is not_changed, the exit code is 1.
@@ -427,7 +427,7 @@ func TestDeployTargetsSuccessNotRolledBackOnLaterFailure(t *testing.T) {
 	}
 }
 
-// TestDeployTargetsAlreadyDeployedSkip (polyforge#76, AC3): in the
+// TestDeployTargetsAlreadyDeployedSkip (AC3): in the
 // multi-target mode a target already running the version is recorded
 // already_deployed and skipped - no failure, nothing changed on it.
 func TestDeployTargetsAlreadyDeployedSkip(t *testing.T) {
@@ -446,7 +446,7 @@ func TestDeployTargetsAlreadyDeployedSkip(t *testing.T) {
 	}
 }
 
-// TestDeployForeignVersionLineRefused (polyforge#76, AC4): a target whose
+// TestDeployForeignVersionLineRefused (AC4): a target whose
 // running version carries a pre-release suffix this repo has no tag for
 // runs a foreign version line (another fork's build): it is refused
 // before any change - a real deploy and a --dry-run alike, the single
@@ -477,7 +477,7 @@ func TestDeployForeignVersionLineRefused(t *testing.T) {
 	}
 }
 
-// TestDeployTargetsForeignLineMarksNotChanged (polyforge#76, AC4): in a
+// TestDeployTargetsForeignLineMarksNotChanged (AC4): in a
 // multi-target run the target on a foreign version line is not_changed -
 // the targets before it deployed as usual - and the run fails (exit 1).
 func TestDeployTargetsForeignLineMarksNotChanged(t *testing.T) {
@@ -496,7 +496,7 @@ func TestDeployTargetsForeignLineMarksNotChanged(t *testing.T) {
 	d.assertSecondUntouched("v2.2.1-gmi.1")
 }
 
-// TestDeployTargetsSameBackupRootRefused (polyforge#76, AC4): two targets
+// TestDeployTargetsSameBackupRootRefused (AC4): two targets
 // backing up into the same BACKUP_ROOT would mix (and prune) each other's
 // backups - refused before any network work in all three modes, naming
 // the directory and the targets that share it.
@@ -535,12 +535,12 @@ func TestDeployTargetsSameBackupRootRefused(t *testing.T) {
 	}
 }
 
-// TestDeployTargetsWrongServerRefusalNamesOwnCell (polyforge#76, AC2;
-// review r1#1): the multi-target refusal of a configuration pointing at
+// TestDeployTargetsWrongServerRefusalNamesOwnCell (AC2):
+// the multi-target refusal of a configuration pointing at
 // another Cell's host names the TARGET's own Cell and its PF_CELL_TARGETS
 // row - the side it was checked against - never "this work item's Cell
 // server" (here the work item's Cell is default, the misconfigured target
-// is public: the polyforge#75 single-target wording would name the wrong
+// is public: the single-target wording would name the wrong
 // side to the operator reading the refusal).
 func TestDeployTargetsWrongServerRefusalNamesOwnCell(t *testing.T) {
 	for name, args := range map[string][]string{
@@ -573,8 +573,8 @@ func TestDeployTargetsWrongServerRefusalNamesOwnCell(t *testing.T) {
 	}
 }
 
-// TestDeployTargetsMissingHostRefusedBeforeNetwork (polyforge#76, AC2;
-// review r1#2): a target whose merged configuration sets no AIHUB_HOST
+// TestDeployTargetsMissingHostRefusedBeforeNetwork (AC2):
+// a target whose merged configuration sets no AIHUB_HOST
 // does not point at its own Cell's server either - it is refused with
 // the other multi-target checks, before ANY network work in all three
 // modes, naming the target, the unset AIHUB_HOST and its Cell's server;

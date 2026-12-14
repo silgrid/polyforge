@@ -2,7 +2,7 @@
 package test
 
 // Fake-environment tests for .polyforge/deploy.sh and the dev channel
-// (polyforge#286 dev.30, D30-DEPLOYFIX): a running dev build is recognized
+// (D30-DEPLOYFIX): a running dev build is recognized
 // by its tag (one without a release record is refused); a dev target's core
 // deploy/sql dir is a probe-judged candidate; a backup is deleted only when
 // --confirm-prune names it (BACKUP_KEEP=all keeps every one); the plan names
