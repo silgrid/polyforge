@@ -259,7 +259,7 @@ test('GET file-search answers the session\'s matches behind the host login, and 
   assert.equal((await search('traits.rs', {})).status, 401);
   assert.equal((await fetchAll(`/api/sessions/${id}/file-search${query('traits.rs')}`,
     { method: 'POST', headers: { cookie, origin, 'sec-fetch-site': 'same-origin' } })).status, 405);
-  // The session's directory replaced by a symlink to elsewhere: no longer authorized.
+  // The session's directory replaced by a symlink to elsewhere: the request is refused.
   await mkdir(join(base, 'outside', 'src', 'indexer'), { recursive: true });
   await writeFile(join(base, 'outside', 'src', 'indexer', 'traits.rs'), 'outside the session');
   await rename(cwd, join(workspace, 'moved'));

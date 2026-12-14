@@ -1,4 +1,4 @@
-// launch (polyforge#286 dev.29 E6, F15/F20): the engine host's flag vocabulary is R0's (test/engine_host_test.go:30-37)
+// launch: the engine host's flag vocabulary is R0's (test/engine_host_test.go:30-37)
 // plus the rest of Go's DefineDaemonFlags, parsed with Go flag syntax; durations are Go duration strings.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

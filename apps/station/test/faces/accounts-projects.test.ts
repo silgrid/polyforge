@@ -90,8 +90,8 @@ test('lists each Cell\'s projects with my role, member count and rights; pf read
   assert.deepEqual(broken, { profile: 'broken', state: 'invalid', server: 'https://broken.example.com', canCreate: false,
     createBlock: '此 AIHub 当前未运行，无法读取项目。', issue: { reason: 'inactive', error: '此 AIHub 当前未运行，无法读取项目。' } });
 
-  // An AIHub without project management: no /api/v1/me, and a member's list is refused (before polyforge#290).
-  // Transition: deleted with projects.ts's old-AIHub reading at the v0.3.0 release. Its reason names the missing
+  // An AIHub without project management: no /api/v1/me, and a member's list is refused.
+  // Transition: to be deleted with projects.ts's old-AIHub reading. Its reason names the missing
   // whoami, as the team-messages page words it (projects.ts whoamiUnsupported).
   assert.equal(legacy.issue.reason, 'unsupported');
   assert.equal(legacy.issue.error, '这个 AIHub 版本不支持识别本人账号（缺 whoami），请升级 AIHub。');
@@ -248,7 +248,7 @@ test('adds a member, changes a role and removes one; only a maintainer or admin 
   const secret = (await f.state()).hubs.admin.projects.find((row: any) => row.name === 'secret');
   assert.deepEqual(secret.members, [{ user_id: 'usr_wang', role: 'maintainer' }]);
 
-  // pf's own refusal of a role change for someone no longer a member.
+  // pf's own refusal of a role change for someone who has left the project.
   const gone = await f.post({ action: 'member-role', profile: 'public', project: 'polyforge', user: 'usr_li', role: 'writer' });
   assert.deepEqual([gone.status, gone.body.error, gone.body.outcome], [409, '该用户已不是此项目的成员，请刷新后重试。', 'refused']);
   const unknown = await f.post({ action: 'member-add', profile: 'public', project: 'polyforge', user: 'usr_nobody', role: 'writer' });

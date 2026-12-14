@@ -1,4 +1,4 @@
-// fleet-live.test.ts (polyforge#286 dev.31 FLEET; ARCH-TELEMETRY §2.5, §6 dev.31 acceptance 6): `pf fleet live` reads
+// fleet-live.test.ts (ARCH-TELEMETRY §2.5, §6 acceptance 6): `pf fleet live` reads
 // AIHub's GET /api/v1/fleet/live through the station's /aihub proxy; a step or task agent's token is refused there,
 // before anything is forwarded — the guard's own refusal on the proxy row, and through the Router a DAEMON-403 that
 // never reaches the Cell's hub. A human session's request is forwarded as is.

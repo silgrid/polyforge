@@ -294,7 +294,7 @@ test('Pi set-models adds and removes in one write, reads a legacy marker and rej
   const bytes = await readFile(fx.models, 'utf8');
   const savedProvider = JSON.parse(bytes).providers[legacy.id];
   assert.deepEqual(savedProvider.models, [legacyModel, { id: addedId }]);
-  // The legacy single-model marker field is replaced by modelIds.
+  // The single-model marker field of older files is replaced by modelIds.
   assert.deepEqual(savedProvider.polyforgeConnection, { name: original.name, address: original.address, modelIds: [chatModel, addedId] });
   assert.equal(savedProvider.apiKey, draft.apiKey);
   // Adding a model already there, or removing one already gone, writes nothing.

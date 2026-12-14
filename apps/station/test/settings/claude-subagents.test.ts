@@ -109,7 +109,7 @@ test('the host default chain resolves to its first Claude model the catalog list
   await tiers({ default: ['pi:fixture/swift'], strong: ['claude:opus'] });
   assert.deepEqual((await service.read(noop)).harnesses.claude.model.effective,
     { kind: 'fallback', reason: '主机默认回退链里没有 Claude Code 模型，子代理沿用父会话的模型。' });
-  // An older release's tier choice is not converted: it reads as the default, Claude's own (polyforge#316).
+  // An older release's tier choice is not converted: it reads as the default, Claude's own.
   await writeFile(join(state, 'subagent-settings.json'), JSON.stringify({ claude: { model: 'tier:strong' } }));
   assert.deepEqual((await service.read(noop)).harnesses.claude.model.effective, { kind: 'native' });
   await assert.rejects(service.write({ harness: 'claude', field: 'model', value: 'tier:strong' }, noop), { httpStatus: 400 });

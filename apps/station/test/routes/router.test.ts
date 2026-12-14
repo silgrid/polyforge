@@ -1,4 +1,4 @@
-// routes (polyforge#286 dev.29 E0, F14; dev.30 ROUTES): the in-process dispatch over the station's rows
+// routes: the in-process dispatch over the station's rows
 // (STATION_ROUTES, test/engine/routes.test.ts pins the set) — Go's two layers (Host table, then the routed Cell's
 // table), ServeMux's 404/405, the Cell from the identity, writeErrOf at the handler boundary.
 import { test } from 'node:test';
@@ -110,8 +110,7 @@ test('ServeMux answers: 404 for no path, 405 with Allow for another method, HEAD
   assert.equal(m.text, 'Method Not Allowed\n');
   assert.equal(m.headers['allow'], 'POST');
   assert.equal((await call(router, 'DELETE', '/jobs/wi_1/overrides')).headers['allow'], 'GET, HEAD, POST');
-  // a Host row's other method goes to the Cell's table, then the Allow of both tables answers (dev.30 ROUTES: 405,
-  // dev.29 answered 404 for a path only the Host serves)
+  // a Host row's other method goes to the Cell's table, then the Allow of both tables answers 405.
   const d = await call(router, 'GET', '/ops/pause');
   assert.equal(d.status, 405);
   assert.equal(d.headers['allow'], 'POST');

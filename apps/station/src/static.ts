@@ -16,7 +16,7 @@ const types: Record<string, string> = {
   '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.webp': 'image/webp', '.jpg': 'image/jpeg',
 };
 
-// Compression (WEBPERF, dev.28): a phone on a link of tens of KB/s waited minutes for the page's 1.8 MB. A text file
+// Compression (WEBPERF): a phone on a link of tens of KB/s waited minutes for the page's 1.8 MB. A text file
 // goes out compressed as the browser accepts (brotli, else gzip), with Vary: Accept-Encoding; formats compressed
 // already (png, woff2, …) and files under 1 KiB go out as they are. The Bundle ships no .br/.gz files (package.mjs
 // webAsset), so each file is compressed here once and kept in memory, keyed by its identity on disk: gzip before its

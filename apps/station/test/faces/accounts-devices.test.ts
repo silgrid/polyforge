@@ -433,7 +433,7 @@ test('session file v2: a version 1 file is dropped once (every login ends), then
   await mkdir(state, { recursive: true });
   const salt = randomBytes(16);
   const token = randomBytes(32).toString('base64url');
-  // A login as dev.25's auth.ts wrote it: bound to this very key, not expired.
+  // A login as an older auth.ts wrote it: bound to this very key, not expired.
   await writeFile(join(state, 'auth-sessions.json'), JSON.stringify({ version: 1, salt: salt.toString('base64'),
     password: scryptSync(password, salt, 32).toString('base64'),
     sessions: [{ token: createHash('sha256').update(token).digest('hex'), expiresAt: Date.now() + 3600_000 }] }), { mode: 0o600 });

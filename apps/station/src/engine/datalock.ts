@@ -1,13 +1,12 @@
 // datalock.ts — the station's data-dir lock (Go daemon.go acquireDataDirLock + cellcfg/hostlock.go, M5): one engine
 // per Host data dir, so one owner per work item — taken BEFORE the socket probe, because the probe alone races (two
 // engines can both see a dead socket and both bind it). It is Go's own lock: an exclusive non-blocking flock on
-// <data-dir>/daemon.lock (created 0600), the pid stamped inside, so a dev.28 Go `pf daemon` and a TS station exclude
+// <data-dir>/daemon.lock (created 0600), the pid stamped inside, so a Go `pf daemon` and a TS station exclude
 // each other on one data dir in both directions (plan-test §3 G7; T1 G4).
 //
 // Node has no flock: util-linux flock(1) takes it (`flock -n <lock> …`, part of the base image) and a holder child
 // keeps it for the station's lifetime, blocked reading a pipe from the station. The station exiting or a kill -9
 // closes the pipe, the child exits and the kernel drops the lock — crash equals shutdown, nothing to take over.
-// (polyforge#286 dev.29 E6)
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { open, readFile, writeFile } from 'node:fs/promises';
