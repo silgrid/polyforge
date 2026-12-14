@@ -1,25 +1,28 @@
 package core
 
-// carries: deploy/sql/v0.2.3/upgrade.sql, deploy/sql/v0.2.3/probe.sql, deploy/sql/v0.2.3/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/upgrade_test.go, internal/aihub/core/upgrade_v023_test.go
+// carries: deploy/sql/<w107SQLVer>/upgrade.sql, deploy/sql/<w107SQLVer>/probe.sql, deploy/sql/<w107SQLVer>/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/upgrade_test.go, internal/aihub/core/upgrade_v023_test.go
 
-// upgrade_v023_test.go — the deploy/sql/v0.2.3 window SQL (the memory
-// writer columns, polyforge#107). The fixture is a real database of the
-// v0.2.2 shape: the pre-#149 DDL with every earlier deploy/sql version
-// applied (the loop breaks BEFORE v0.2.3, the same discipline
+// upgrade_v023_test.go — the memory
+// writer columns' window SQL (deploy/sql, w107SQLVer). The fixture is a real
+// database of the
+// pre-window shape: the preW149DDL with every earlier deploy/sql version
+// applied (the loop breaks BEFORE this window's upgrade, the same discipline
 // upgrade_v021_test.go keeps its fixture below its own release) plus the
-// memories.content column the v0.2.2 binary's startup content migration
+// memories.content column the pre-window binary's startup content
+// migration
 // adds, populated with the memory rows the backfill must and must not
 // touch. Pinned: a fresh database carries both columns (the DDL installs
-// them), the probe's run-once answers (nonzero on the v0.2.2 shape, 0
+// them), the probe's run-once answers (nonzero on the pre-window shape, 0
 // after the upgrade — and still 0 after the no-op rollback, because the
 // columns stay), that the upgrade adds the two columns and rewrites no
 // pre-existing row beyond them, that the backfill marks only
 // pf-step-memory:-keyed rows as step with the details parsed from the
-// key, that the v0.2.3 read shape (the users JOIN + the two new columns)
+// key, that the window's read shape (the users JOIN + the two new
+// columns)
 // fails on the un-migrated shape and works on the migrated one, that the
-// v0.2.2 write and read shapes keep working on the migrated database
+// pre-window write and read shapes keep working on the migrated database
 // (the old binary lists its columns by name), and that the rollback
-// keeps the columns (owner ruling, polyforge#107 Q7: the writer
+// keeps the columns (the writer
 // attribution is durable data, never dropped).
 
 import (
@@ -27,15 +30,15 @@ import (
 	"testing"
 )
 
-// w107SQLVer is the release directory carrying polyforge#107's window
+// w107SQLVer is the release directory carrying the window
 // SQL. It deliberately breaks the fixture loop before its own upgrade:
 // at the red commit sqlVers does not know it yet, and once it does the
-// fixture keeps its v0.2.2 shape either way.
+// fixture keeps its pre-window shape either way.
 const w107SQLVer = "v0.2.3"
 
-// w107V022ShapeDB answers a populated database in the v0.2.2 shape
-// (data dir + raw handle): every deploy/sql version before v0.2.3
-// applied, the memories.content column the v0.2.2 binary's startup
+// w107V022ShapeDB answers a populated database in the pre-window shape
+// (data dir + raw handle): every deploy/sql version before this window
+// applied, the memories.content column the pre-window binary's startup
 // content migration adds, and the three seeded memory rows the backfill
 // must sort — one keyed pf-step-memory: (the daemon's step write, its
 // key carrying the work item, step and attempt), one keyed anything
@@ -49,7 +52,7 @@ func w107V022ShapeDB(t *testing.T) (string, *sql.DB) {
 		}
 		applySQLText(t, raw, loadSQLFileOf(t, v, "upgrade.sql"))
 	}
-	// The content column the v0.2.2 binary serves with (memory/migrate.go
+	// The content column the pre-window binary serves with (memory/migrate.go
 	// adds it on start to a database from before it).
 	applySQLText(t, raw, `ALTER TABLE memories ADD COLUMN content TEXT`)
 	if rawColumnExists(t, raw, "memories", "writer_kind") {
@@ -74,7 +77,7 @@ func w107V022ShapeDB(t *testing.T) (string, *sql.DB) {
 	return dataDir, raw
 }
 
-// w107ProbeValue executes deploy/sql/v0.2.3/probe.sql's final statement
+// w107ProbeValue executes this window's probe.sql final statement
 // and answers its scalar (the deploy.sh contract: 0 = already applied,
 // nonzero = apply).
 func w107ProbeValue(t *testing.T, db *sql.DB) int {
@@ -131,15 +134,15 @@ func w107Writer(t *testing.T, db *sql.DB, id string) (sql.NullString, sql.NullSt
 }
 
 // TestMemoryWriterUpgradeSchema — AC4: the DDL installs the two writer columns on a
-// fresh database; on the v0.2.2 shape the probe decides the run-once,
+// fresh database; on the pre-window shape the probe decides the run-once,
 // the upgrade adds the columns without touching a pre-existing row, the
 // backfill marks only the pf-step-memory:-keyed row (its details parsed
 // from the key), the current read shape needs the SQL and works with it,
-// the v0.2.2 write/read shapes keep working on the migrated database,
+// the pre-window write/read shapes keep working on the migrated database,
 // and the rollback keeps the columns (the writer attribution is durable).
 func TestMemoryWriterUpgradeSchema(t *testing.T) {
 	// A fresh database carries both columns: the DDL installs them, so
-	// only a database from before v0.2.3 needs the window SQL.
+	// only a database from before this window needs the window SQL.
 	fresh, err := Open(t.TempDir())
 	if err != nil {
 		t.Fatalf("open fresh: %v", err)
@@ -154,7 +157,7 @@ func TestMemoryWriterUpgradeSchema(t *testing.T) {
 
 	_, raw := w107V022ShapeDB(t)
 
-	// The probe: apply on the v0.2.2 shape.
+	// The probe: apply on the pre-window shape.
 	if v := w107ProbeValue(t, raw); v == 0 {
 		t.Fatal("probe answers 0 (already applied) on a v0.2.2-shape database")
 	}
@@ -211,7 +214,7 @@ func TestMemoryWriterUpgradeSchema(t *testing.T) {
 	}
 
 	// The current read shape works on the migrated database, and the
-	// v0.2.2 binary's shapes keep working beside it: its INSERT and
+	// pre-window binary's shapes keep working beside it: its INSERT and
 	// SELECT name their columns, so the two added nullable columns are
 	// no obstacle (the old-binary pin of Q7).
 	if _, err := raw.Exec(`SELECT m.id, u.display_name, m.writer_kind, m.writer_details

@@ -1,33 +1,35 @@
 package core
 
-// upgrade_v021_test.go — the deploy/sql/v0.2.1 window SQL (the project
-// deactivation status column, polyforge#30). The fixture is a real
-// database of the FIRST PUBLIC SHAPE (v0.2.0): the pre-#149 DDL with
+// upgrade_v021_test.go — the project
+// deactivation status column's window SQL (deploy/sql, w30SQLVer). The
+// fixture is a real
+// database of the FIRST PUBLIC SHAPE: the preW149DDL with
 // every earlier deploy/sql version applied explicitly (the loop breaks
-// BEFORE v0.2.1, the same discipline upgrade_v2208_test.go keeps its
+// BEFORE this window's upgrade, the same discipline upgrade_v2208_test.go keeps its
 // fixture below its own release), populated with projects, work items
 // and memberships the migration must not touch. Pinned: the probe's
-// run-once answers (nonzero on the v0.2.0 shape, 0 after the upgrade,
+// run-once answers (nonzero on the first public shape, 0 after the
+// upgrade,
 // nonzero again after the rollback), that the upgrade adds
 // projects.status and leaves EVERY pre-existing row 'active' with no
 // row lost or rewritten (AC1), that the current code's project paths
-// FAIL on the un-migrated v0.2.0 shape and succeed on the migrated one,
-// and that the rollback restores the v0.2.0 binary's write shape.
+// FAIL on the un-migrated first public shape and succeed on the migrated one,
+// and that the rollback restores the first public binary's write shape.
 
 import (
 	"database/sql"
 	"testing"
 )
 
-// w30SQLVer is the release directory carrying polyforge#30's window SQL.
+// w30SQLVer is the release directory carrying the window SQL.
 // It deliberately breaks the fixture loop before its own upgrade: at the
 // red commit sqlVers does not know it yet, and once it does the fixture
-// keeps its v0.2.0 shape either way.
+// keeps the first public shape either way.
 const w30SQLVer = "v0.2.1"
 
 // w30V020ShapeDB answers a populated database in the first public release's
-// shape (data dir + raw handle): the pre-#149 DDL, every deploy/sql
-// version before v0.2.1 applied (so the messaging cursors are split and
+// shape (data dir + raw handle): the preW149DDL, every deploy/sql
+// version before this window applied (so the messaging cursors are split and
 // machines.user_id is gone), and the rows the migration must preserve —
 // two projects, their work items and memberships — seeded through raw SQL.
 func w30V020ShapeDB(t *testing.T) (string, *sql.DB) {
@@ -60,9 +62,9 @@ func w30V020ShapeDB(t *testing.T) (string, *sql.DB) {
 	return dataDir, raw
 }
 
-// w30ProbeValue executes deploy/sql/v0.2.1/probe.sql's final statement and
+// w30ProbeValue executes this window's probe.sql final statement and
 // answers its scalar: 0 = already applied (skip), nonzero = apply — the
-// deploy.sh contract, the same one probeValue pins for v2.4.0.
+// deploy.sh contract, the same one probeValue pins for sqlVer.
 func w30ProbeValue(t *testing.T, db *sql.DB) int {
 	t.Helper()
 	stmts := upgradeStatements(loadSQLFileOf(t, w30SQLVer, "probe.sql"))
@@ -112,11 +114,11 @@ func w30Counts(t *testing.T, db *sql.DB) (map[string]int, string) {
 // the upgrade adds projects.status with every existing row 'active' and
 // loses nothing; the current code needs the SQL (its project paths fail
 // on the un-migrated shape) and works on the migrated one; the rollback
-// restores the v0.2.0 binary's write shape and the probe's apply answer.
+// restores the first public binary's write shape and the probe's apply answer.
 func TestUpgradeV021ProjectsStatus(t *testing.T) {
 	dataDir, raw := w30V020ShapeDB(t)
 
-	// The probe: apply on the v0.2.0 shape.
+	// The probe: apply on the first public shape.
 	if v := w30ProbeValue(t, raw); v == 0 {
 		t.Fatal("probe answers 0 (already applied) on a v0.2.0-shape database")
 	}
@@ -203,7 +205,7 @@ func TestUpgradeV021ProjectsStatus(t *testing.T) {
 		t.Fatalf("post-upgrade CreateProject().Status = %q, want active", created.Status)
 	}
 
-	// The rollback: the v0.2.0 shape back, the probe allows a retry, and
+	// The rollback: the first public shape back, the probe allows a retry, and
 	// the old binary's write shape (no status column, no default needed)
 	// works again.
 	raw2, err := sql.Open("sqlite", "file:"+dataDir+"/aihub.db")
