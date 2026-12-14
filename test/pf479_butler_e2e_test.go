@@ -362,9 +362,9 @@ func butlerMainLine(t *testing.T, harness string) {
 		return len(row.Pending) == 1
 	})
 	q := row.Pending[0]
-	if q.ID != wake.ID || q.Slug != wi || q.From != "butler:"+butlerCell+"/"+v1Project || len(q.Options) != 2 ||
-		q.Options[0].Label != "照步骤的建议继续" || q.Options[1].Label != "停止" || !strings.Contains(q.Title, slug) || !strings.Contains(q.Title, question) {
-		t.Fatalf("the pending item: %+v, want %s on %s with two options", q, wake.ID, slug)
+	if q.ID != wake.ID || q.Slug != wi || q.From != "butler:"+butlerCell+"/"+v1Project || len(q.Options) != 0 ||
+		!strings.Contains(q.Title, question) {
+		t.Fatalf("the pending item: %+v, want the parked question %q on %s", q, question, wake.ID)
 	}
 	t.Log("The step handoff woke the butler; the owner question is on the host's row")
 
@@ -399,7 +399,7 @@ func butlerMainLine(t *testing.T, harness string) {
 	if claude {
 		h.waitTurn(t, "holding", 1, 30*time.Second)
 	}
-	reply := q.Options[0].Label
+	reply := "照步骤的建议继续"
 	if code, body := h.call(t, "POST", "/api/inbox/ack", map[string]any{"id": q.ID, "reply": reply}); code != 200 {
 		t.Fatalf("POST answer: %d %v", code, body)
 	}

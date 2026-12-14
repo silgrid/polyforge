@@ -90,9 +90,8 @@ export function createBrain({ sessionId: session, harness }) {
           if (status === 'ask') {
             const question = body.split('\n')[0];
             const slug = pf('file', 'show', wi).slug;
-            decide(question, '--park');
-            const { id } = pf('msg', 'send', '--to', 'owner', '--about-wi', wi, '--title', slug + ' ' + question,
-              '--option', '照步骤的建议继续', '--option', '停止');
+            decide(question, '--park', '--question', question);
+            const id = pf('run', 'show', wi).questions.at(-1).id;
             memory = [id, slug, question].join(' ');
             record('wake', { id, slug, wi, text: question });
             if (exists('hold')) {

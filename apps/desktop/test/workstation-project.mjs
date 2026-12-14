@@ -36,9 +36,9 @@ export function projectTurn(main, trace, wi, question, prompt) {
     } else if (events.includes('step.handed_off')) {
       const { step, round, handoff } = run('show');
       if (handoff?.status !== 'ask') throw new Error('missing question');
-      const sent = pf('msg', 'send', '--to', 'owner', '--about-wi', wi, '--title', handoff.body);
-      record({ sent: sent.id, question: handoff.body });
-      run('decide', '--park', '--expect', `${step}@${round}`, '--why', handoff.body);
+      run('decide', '--park', '--question', handoff.body, '--expect', `${step}@${round}`, '--why', handoff.body);
+      const sent = run('show').questions.at(-1).id;
+      record({ sent, question: handoff.body });
     }
   } catch (error) {
     record({ error: error.stderr?.toString() || error.message });
