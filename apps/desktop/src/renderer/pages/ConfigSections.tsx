@@ -2,7 +2,8 @@ import { createContext, useContext, type ComponentProps, type ContextType, type 
 import { toast } from '@polyforge/ui/kit/components';
 import type { SettingsViewProps } from '@polyforge/ui/kit/state';
 import type { useWorkstationSettings } from '@polyforge/ui/settings/read';
-import { HostEditor, HubEditor, WorkspaceEditor } from '@polyforge/ui/settings';
+import { HostEditor, HubEditor } from '@polyforge/ui/settings';
+import { WorkspaceEditor } from '@polyforge/ui/workspace';
 
 export const ConfigSections = createContext<{
   host?: ComponentProps<typeof HostEditor>;

@@ -2,7 +2,7 @@
 // identity, the per-remote rules the page manages and the includes written by hand. The Bundle ships only the service
 // directory, so these shapes are kept in step with git-identity.ts by hand and by desktop/test/git-identity.spec.ts,
 // which runs the page against the real route.
-import { hostJson } from '../../kit/host-login.ts';
+import { hostJson } from '../kit/host-login.ts';
 
 export type GitIdentityGit = { state: 'ready'; version: string; hasconfig: boolean } | { state: 'missing'; error: string };
 export type GitIdentityRule = { id: string; remote: string; name?: string; email?: string; patterns: string[] };

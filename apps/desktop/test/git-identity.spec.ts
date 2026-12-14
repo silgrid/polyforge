@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/settings/SettingsGitIdentity.tsx, packages/ui/src/settings/settings/git-identity-client.ts, apps/desktop/src/renderer/settings/settings-git-identity.css, apps/desktop/src/renderer/SettingsView.tsx, packages/host/src/git-identity.ts
+// carries: apps/desktop/src/renderer/settings/SettingsGitIdentity.tsx, packages/ui/src/host/git-identity-client.ts, apps/desktop/src/renderer/settings/settings-git-identity.css, apps/desktop/src/renderer/SettingsView.tsx, packages/host/src/git-identity.ts
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

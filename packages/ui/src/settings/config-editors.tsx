@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { HostConfig, HubSection, Patch, Snapshot, Version } from '@polyforge/settings';
-import { Field, lines, number } from './field.tsx';
+import { Field, lines, number } from '../kit/settings/field.tsx';
 
 export type Edit<T> = (patch: Patch<T>, version: Version) => Promise<unknown>;
 
