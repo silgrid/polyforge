@@ -1,7 +1,6 @@
 import { claudeDispatch, launchEnvironment, openClaude } from '../driver.ts';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { journalStep } from '../runtime/proc/reap.ts';
 import { attachClaude } from '../frame/index.ts';
 import { ClaudeContextUsage, claudeReportedModel } from '../parse/index.ts';
 import { claudeCommands, label, sessionCommands, usageStats } from '../../../contract/src/index.ts';
@@ -1286,10 +1285,6 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     if (started) input.onExit(error, input.dispatch ? diagnostic : undefined);
   }
   await once(child, 'spawn');
-  if (input.dispatch?.capsuleDir && child.pid) {
-    try { await journalStep(input.dispatch.capsuleDir, child.pid); }
-    catch (error) { close(); await frames.exited; throw error; }
-  }
   // A soft point (按需确认, 防误操作, …) takes effect once Claude confirms the mode it was launched in — the one
   // startup check (below); its rules are not echoed (the page says Claude enforces what was sent).
   if (!native) {

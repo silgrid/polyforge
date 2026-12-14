@@ -9,7 +9,6 @@ import type { PiRecord } from '../parse/index.ts';
 import { allowAll, compilePiSession, sameAccess } from '../access/index.ts';
 import { label, modelRef, piEfforts, sameModel, sessionCommands } from '../../../contract/src/index.ts';
 import type { HarnessPicks, RuntimeOptions, SessionCommand } from '../../../contract/src/index.ts';
-import { journalStep } from '../runtime/proc/reap.ts';
 import { classifyExitFacts } from '../task/classify.ts';
 import { launchEnvironment, piDispatch } from '../driver.ts';
 import { CallProgress } from './call-progress.ts';
@@ -226,7 +225,6 @@ class PiRuntime implements Runtime {
   async initialize(stateDir: string) {
     const deadline = setTimeout(() => this.shutdown(new Error('Pi RPC startup timed out')), 25_000);
     try {
-      if (this.input.dispatch?.capsuleDir && this.child.pid) await journalStep(this.input.dispatch.capsuleDir, this.child.pid);
       const response = await this.request('get_state');
       const state = record(response.data);
       if (state?.sessionId !== this.input.id || typeof state.sessionFile !== 'string' ||

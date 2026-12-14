@@ -36,20 +36,6 @@ function parseInt64(s: string): number | null {
   return /^[+-]?\d+$/.test(s) ? Number(s) : null;
 }
 
-/** The btime of /proc/stat (seconds since the epoch), 0 when unreadable: processStartStamp's wall-clock anchor. */
-export async function readBootTime(): Promise<number> {
-  let raw: string;
-  try {
-    raw = await readFile(`${procRoot}/stat`, 'latin1');
-  } catch {
-    return 0;
-  }
-  for (const line of raw.split('\n')) {
-    if (line.startsWith('btime ')) return parseInt64(line.slice('btime '.length).trim()) ?? 0;
-  }
-  return 0;
-}
-
 /**
  * The pids (> 1) of every listed process: the walker behind the group-empty proofs and the env-marker
  * sweep. A read error rejects (the callers fail closed).
