@@ -11,28 +11,14 @@
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 import { GroupData, GroupMgmt, type Command } from './command.ts';
+import { stepDaemonIDEnv, stepMarkerEnv, ActorButler, ActorEnv, isButler } from '@polyforge/execution';
 import { trimSpace } from '@polyforge/contract/host';
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-export const stepMarkerEnv = 'PF_WI_ID';
-export const stepDaemonIDEnv = 'PF_DAEMON_ID';
-
 const trim = (v: string | undefined): string => trimSpace(v ?? '');
 
-/** Go stepWorkItem: PF_WI_ID when both markers are set, else "". */
-export function stepWorkItem(env: Env): string {
-  const wi = trim(env[stepMarkerEnv]);
-  if (wi === '' || trim(env[stepDaemonIDEnv]) === '') return '';
-  return wi;
-}
-
-/** Go taskProcessID: PF_TASK_ID when PF_DAEMON_ID is set too, else "". */
-export function taskProcessID(env: Env): string {
-  const id = trim(env.PF_TASK_ID);
-  if (id === '' || trim(env[stepDaemonIDEnv]) === '') return '';
-  return id;
-}
+export { stepDaemonIDEnv, stepMarkerEnv };
 
 /** Go stepModeNote. */
 export function stepModeNote(env: Env): string {
@@ -61,15 +47,6 @@ export function taskRefusal(cmd: Command, args: readonly string[], env: Env): Pf
   return new PfError(ERROR_CODES.ErrDaemonForbidden, `pf ${args.join(' ')} refused inside a task agent: a task reads memories (\`pf recall\`, \`pf memory show\`), watch snapshots (\`pf watch <wi> --once\`), its project's work items (\`pf task queue\`) and, for a running analysis task, writes its own draft (\`pf task analysis-write\`) only (PF_TASK_ID=${env.PF_TASK_ID ?? ''} is set — unset it if this is not a task)`);
 }
 
-/** The variable the butler's session runs pf under; its value names the actor. */
-export const ActorEnv = 'PF_ACTOR';
-export const ActorButler = 'butler';
-
-/** Whether this pf runs as the butler. */
-export function isButler(env: Env): boolean {
-  return env[ActorEnv] === ActorButler;
-}
-
 /** DAEMON-403 for what the butler leaves to a person; null = allowed. args = the verb's tail. */
 export function butlerRefusal(cmd: Command, args: readonly string[], env: Env): PfError | null {
   if (!isButler(env)) return null;
@@ -85,9 +62,3 @@ export function profileFlagRefusal(profile: string): PfError {
   return new PfError(ERROR_CODES.ErrDaemonForbidden, `--profile ${profile} refused inside a workflow step or task: an agent acts only within its owning Cell, which the daemon resolves from its own records`);
 }
 
-/** A dispatched process never chooses a different actor's identity. */
-export function stationToken(env: Env): string {
-  if (stepWorkItem(env)) return trim(env.PF_STEP_TOKEN);
-  if (taskProcessID(env)) return trim(env.PF_TASK_TOKEN);
-  return isButler(env) ? trim(env.PF_BUTLER_TOKEN) : '';
-}

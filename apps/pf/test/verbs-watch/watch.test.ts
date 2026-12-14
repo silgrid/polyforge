@@ -1,4 +1,6 @@
-import { workCalls } from '../../src/shared/work.ts';
+import { contextWork } from '@polyforge/execution';
+import { checkVersionTicket, milestoneAfterCutoff } from '@polyforge/host';
+const workCalls = contextWork({ versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff });
 // watch.test.ts — `pf watch`'s ops over a fake EngineTransport, its human
 // faces the goldens do not reach (artifact, transcript paging), and what
 // dev.29 changed against the Go pf (the decision stream and --demand gone),
@@ -8,9 +10,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AihubClient } from '@polyforge/hub';
 import type { protocol } from '@polyforge/contract/host';
-import type { EngineRequest, OpContext } from '../../src/kernel/index.ts';
+import type { OpContext } from '@polyforge/execution';
+import type { EngineRequest } from '@polyforge/contract/host';
 import { watchArtifact, watchOnce, watchTranscript } from '@polyforge/execution';
-import { renderTranscript } from '../../src/shared/transcript.ts';
+import { renderTranscript } from '@polyforge/execution';
 import { fakeStation, golden, runPf } from '../verbs-step/station.ts';
 
 const T = { timeout: 15_000 };

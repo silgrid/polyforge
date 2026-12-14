@@ -17,7 +17,8 @@ import type { Adapter, Runtime } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
 import { createEventStreams } from '../../src/event-stream.ts';
 import { createStation } from '../../src/station.ts';
-import { offlinePf, type Pf } from '@polyforge/contract/host';
+import type { Pf } from '@polyforge/contract/host';
+import { offlinePf } from '../../src/assemble.ts';
 import { WorkspaceShell } from '@polyforge/files';
 
 type Frame = { type?: string; id?: string; channel?: string; event?: Record<string, unknown> };

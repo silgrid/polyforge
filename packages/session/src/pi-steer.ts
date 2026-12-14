@@ -3,7 +3,8 @@ import { realpath, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { object as record } from '@polyforge/contract';
-import { failure, refused } from './errors.ts';
+import { failure } from '@polyforge/kernel';
+import { refused } from './errors.ts';
 import { openRecordFile, piWorkDir, readPiRecord } from './pi-background.ts';
 import { procStartTime } from './pi-extensions/common.ts';
 

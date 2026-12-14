@@ -3,7 +3,8 @@ import { sessionMarker } from '@polyforge/contract/host';
 import { readdir, readFile, readlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, relative, sep } from 'node:path';
-import { contains, failure } from './access.ts';
+import { failure } from '@polyforge/kernel';
+import { contains } from './access.ts';
 
 /**
  * The launcher's container ingress (launcher/common.mjs ingressPort), the built-in AIHub (launcher/hub.mjs hubPort) and

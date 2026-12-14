@@ -5,7 +5,7 @@
 
 import type { Plan } from '@polyforge/settings';
 import { missingLanes, projectLaneSets, type LaneMissing } from '@polyforge/workflow';
-import type { FactsReader } from '../../shared/lanes.ts';
+import type { FactsReader } from '@polyforge/execution';
 import type { WIView } from './render.ts';
 
 /**

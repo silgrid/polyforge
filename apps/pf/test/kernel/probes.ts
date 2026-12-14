@@ -11,7 +11,7 @@ import { api } from '@polyforge/contract/host';
 import { escapeWorkItemRef } from '@polyforge/hub';
 import { commands, VerbMissingError, type Command, type Verb } from '../../src/kernel/index.ts';
 import { finishAs, finishLine } from '../../src/render/index.ts';
-import { callEngine } from '../../src/transport/index.ts';
+import { callEngine } from '@polyforge/execution';
 
 const cancel: Verb = {
   usage: 'pf cancel <id>',

@@ -1,7 +1,7 @@
 import { api, jsonOf, PfRefusal, settled, wire, type Pf } from '@polyforge/contract/host';
 import { GoRawJSON, PfError } from '@polyforge/kernel';
-import { alertsList, msgAck, msgContacts, msgConversations, msgGroupCreate, msgGroupDelete, msgMessages, msgSend,
-  projectsGet, whoami } from '@polyforge/hub';
+import { alertsList, projectsGet, whoami } from '@polyforge/hub';
+import { msgAck, msgContacts, msgConversations, msgGroupCreate, msgGroupDelete, msgMessages, msgSend } from '@polyforge/messaging';
 import { hubRows, readRegistry, whoamiOf, whoamiUnsupported } from '@polyforge/hub/host';
 import { issue, preview } from '@polyforge/host';
 import { resolveHost } from '@polyforge/settings';

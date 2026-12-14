@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { createBus } from '@polyforge/events';
 import { engineDownText, engineRetryMs, engineRetrySoonMs } from '@polyforge/execution';
 import { errorText } from '@polyforge/kernel';
-import { pfEnv } from '@polyforge/contract/host';
+import { pfEnv } from './assemble.ts';
 import { defaultConfigPath } from '@polyforge/settings';
 import { createClaudeAdapter, createHarnesses, createPiAdapter } from '@polyforge/session/service';
 import { piVariables, type Config } from '@polyforge/settings/service';

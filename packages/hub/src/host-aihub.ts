@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import type { AihubAdmin, AihubState, DefaultHubIdentity } from '@polyforge/contract';
 import type { ConfigFile } from '@polyforge/settings';
 import { record } from './service/accounts.ts';
+import { line } from '@polyforge/kernel';
+import { userIdPattern } from './projects.ts';
 
 // The host's built-in AIHub as the station sees it: [hub.default] (server
 // http://localhost:8420) and <state>/aihub/state.json, the record the host's AIHub operations write with its identity;
@@ -19,14 +21,8 @@ type BuiltinRecord = { enabled: boolean; identity?: AihubAdmin & { createdAt?: s
 /** The default Cell as projects.ts and workspaces.ts see it: its identity and, for the built-in AIHub, its state. */
 export type DefaultHub = { identity?: DefaultHubIdentity; state: AihubState | 'unknown' | 'unsupported' };
 
-const userIdPattern = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const maxRecordBytes = 64 * 1024;
 const cacheMs = 1_000;
-
-function line(value: unknown, max = 256): string | undefined {
-  if (typeof value !== 'string' || value.length > max || /[\x00-\x1f\x7f]/.test(value) || !value.isWellFormed()) return;
-  return value.trim() || undefined;
-}
 
 function adminOf(value: unknown): AihubAdmin | undefined {
   const doc = record(value);

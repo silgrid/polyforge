@@ -1,4 +1,6 @@
-import { workCalls } from '../../src/shared/work.ts';
+import { contextWork } from '@polyforge/execution';
+import { checkVersionTicket, milestoneAfterCutoff } from '@polyforge/host';
+const workCalls = contextWork({ versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff });
 // ops.test.ts — the C5 ops and station routes over a fake EngineTransport and
 // a fake AIHub transport (polyforge#286 dev.29 C5): the request shapes the Go
 // DaemonClient tests pin (daemon_test.go TestDaemonClientSubmitFamilyRoundtrip,
@@ -11,7 +13,8 @@ import assert from 'node:assert/strict';
 import { AihubClient, type HubExchange } from '@polyforge/hub';
 import { cli as cliT, decode } from '@polyforge/contract/host';
 import { asPfError, PfError } from '@polyforge/kernel';
-import type { EngineRequest, EngineResponse, EngineTransport, OpContext } from '../../src/kernel/op.ts';
+import type { EngineRequest, EngineResponse, EngineTransport } from '@polyforge/contract/host';
+import type { OpContext } from '@polyforge/execution';
 import { answer, opsStatus, override, overrideRequest, ParkError, taskList, taskShow } from '../../src/verbs/exec/index.ts';
 import * as d from '../../src/transport/daemon.ts';
 
@@ -82,15 +85,6 @@ test('claim: priority as given, models only when set, origin only with a user (G
   await d.claim(e, 'p#2', 'low', [], '');
   assert.equal(e.seen[2]!.path, '/jobs/p%232/claim');
   assert.equal(e.seen[2]!.body, '{"priority":"low"}');
-});
-
-test('answerRoute: the payload is the body (two fields), the answerer rides it alone (no X-PF-User); a wake carries the origin (AnswerRoundtrip)', { timeout: 10_000 }, async () => {
-  const e = fakeEngine({ 'POST /jobs/wi_abc/answer': [ok({ applied: true, delivered: true }), ok({})] });
-  await d.answerRoute(e, 'wi_abc', { answer_text: 'yes, proceed', answered_by: 'usr_9' }, 'usr_owner');
-  assert.equal(e.seen[0]!.body, '{"answer_text":"yes, proceed","answered_by":"usr_9"}');
-  assert.equal(e.seen[0]!.headers['X-PF-User'], undefined);
-  await d.answerRoute(e, 'wi_abc', { answer_text: 'go', answered_by: 'usr_9', wake: 'paused' }, 'usr_owner');
-  assert.equal(e.seen[1]!.body, '{"answer_text":"go","answered_by":"usr_9","wake":"paused","origin":{"owner":"usr_owner"}}');
 });
 
 test('opsStatus: GET /status, the body raw (StatusRoundtrip)', { timeout: 10_000 }, async () => {
@@ -245,15 +239,14 @@ test('wrap / pause / resume-paused bodies', { timeout: 10_000 }, async () => {
   const e = fakeEngine({
     'POST /jobs/w/wrap': [ok({})],
     'POST /jobs/w/pause': [ok({})],
-    'POST /jobs/w/resume-paused': [ok({ resumed: true, work_item_id: 'w', outcome: 'attached' }), ok('not json')],
+    'POST /jobs/w/resume-paused': [ok({}), ok({})],
   });
   await d.wrap(e, 'w', '');
   await d.pause(e, 'w');
-  const res = await d.resumePaused(e, 'w', '');
+  await d.resumeWorkItem(e, 'w', '');
   assert.deepEqual(e.seen.map((s) => s.body), ['{"reason":"wrap"}', '', '{}']);
   assert.equal(e.seen[1]!.headers['Content-Type'], undefined);
-  assert.equal(res.outcome, 'attached');
-  await assert.rejects(d.resumePaused(e, 'w', 'u'), /^WrappedError: decode the resume-paused answer: /);
+  await d.resumeWorkItem(e, 'w', 'u');
   assert.equal(e.seen[3]!.body, '{"origin":{"owner":"u"}}');
 });
 

@@ -1,7 +1,7 @@
 import { hubNamePattern, projectNamePattern } from '@polyforge/contract';
 export { object as record } from '@polyforge/contract';
 import { pfStatus, type PfRefusal } from '@polyforge/contract/host';
-import { GoRawJSON, PfError } from '@polyforge/kernel';
+import { failure, PfError } from '@polyforge/kernel';
 import type { DefaultHub } from '../host-aihub.ts';
 import type { OpContext } from '../verbs/admin/ops.ts';
 
@@ -22,10 +22,6 @@ export function rejected(result: PfRefusal, detail: string, options: { write: bo
     ...options.extra, ...(result.code && { code: result.code }),
     ...(options.write && { ok: false, outcome: result.declined ? 'refused' : 'unknown' }),
   });
-}
-
-export function failure(status: number, detail: string, extra?: Data) {
-  return new PfError(`HTTP-${status}`, detail, extra && new GoRawJSON(JSON.stringify(extra)));
 }
 
 export function isProfile(value: unknown): value is string {

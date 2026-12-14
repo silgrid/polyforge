@@ -38,3 +38,9 @@ export function trimRightASCII(s: string, cutset: string): string {
   while (end > 0 && cutset.includes(s[end - 1]!)) end--;
   return s.slice(0, end);
 }
+
+/** One line of a server answer: a well-formed string without control characters, at most `max` long, trimmed. */
+export function line(value: unknown, max = 256): string | undefined {
+  if (typeof value !== 'string' || value.length > max || !value.isWellFormed() || /[\x00-\x1f\x7f-\x9f]/.test(value)) return;
+  return value.trim() || undefined;
+}

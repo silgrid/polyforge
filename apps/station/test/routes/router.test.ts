@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PfError } from '@polyforge/kernel';
-import type { EngineResponse } from '../../../pf/src/kernel/index.ts';
+import type { EngineResponse } from '@polyforge/contract/host';
 import { STATION_ROUTES } from '../../src/engine/station.ts';
 import { DEFAULT_PROFILE, answerError, answerErrorOf, answerJSON, type Hub, type HubResolver, type Identity, type RouteRequest } from '@polyforge/contract/host';
 import { MAX_BODY_BYTES, Router } from '@polyforge/identity';

@@ -4,26 +4,10 @@
 // build (scripts/build.mjs) defines __PF_VERSION__/__PF_COMMIT__; from
 // source they are "dev" and "".
 
-import { encodeDocument, OrderedObject, type cli as cliTypes } from '@polyforge/contract/host';
-import { LANE_FORMAT } from '@polyforge/contract';
+import { capabilities, version, versionJSON } from '@polyforge/host';
 import type { Verb } from './command.ts';
 
-import { version, commit } from '@polyforge/host';
-export { version, commit };
-/** protocol.Capabilities (internal/common/protocol/protocol.go:172): the capability list `pf --json version` reports. */
-export const capabilities: readonly string[] = ['cells-v1', 'config-host-cell-v1'];
-
-/** The workflow contracts this build loads (`pf --json version`, GET /status). */
-export const contractRange: cliTypes.ContractRange = { min: LANE_FORMAT, max: LANE_FORMAT };
-
-
-/** `pf --json version`: {"version","commit"?,"capabilities","contract":{"min","max"}} (no newline). */
-export function versionJSON(): string {
-  return encodeDocument(new OrderedObject([
-    ['version', version], ['commit', commit || undefined], ['capabilities', capabilities],
-    ['contract', new OrderedObject([['min', contractRange.min], ['max', contractRange.max]])],
-  ]));
-}
+export { capabilities, commit, contractRange, version, versionJSON } from '@polyforge/host';
 
 /** `pf version` (verbs_version.go): NoConfigLoad, no flags, no face touched. */
 export const versionVerb: Verb = {

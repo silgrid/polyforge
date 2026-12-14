@@ -17,7 +17,8 @@ import { decode, go } from '@polyforge/contract/host';
 import { AihubClient } from '@polyforge/hub';
 import { asPfError, PfError } from '@polyforge/kernel';
 import { privateKeyFromSeed } from '@polyforge/hub';
-import { callEngine, DialError, newProxyClient, parseWireError, RequestError, udsHubTransport, udsTransport } from '../../src/transport/index.ts';
+import { DialError, newProxyClient, udsHubTransport, udsTransport } from '../../src/transport/index.ts';
+import { RequestError, callEngine, parseWireError } from '@polyforge/execution';
 // read-only: B3's language-neutral call runner, so the vectors are replayed exactly as pf-core's own test replays them
 import { invoke, notCarried, type Call } from '../../../../conformance/aihub-invoke.mts';
 

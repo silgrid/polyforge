@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
-import { failure } from './errors.ts';
+import { failure } from '@polyforge/kernel';
 import type { Data } from './errors.ts';
 import { readSmallFile, writeFileAtomic } from '../../settings/src/index.ts';
 

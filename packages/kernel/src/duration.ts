@@ -23,3 +23,24 @@ export function durationNanos(input: string): bigint | null {
   }
   return input.startsWith('-') ? -total : total === limit ? null : total;
 }
+
+/** The text of a signed 64-bit nanosecond duration: h/m parts and the first unit that fits, its fraction trimmed. */
+export function durationText(value: bigint): string {
+  const ns = BigInt.asIntN(64, value);
+  if (ns === 0n) return '0s';
+  if (ns < 0n) return '-' + positiveDuration(-ns);
+  return positiveDuration(ns);
+}
+
+const durationUnits: Record<string, bigint> = { ns: 1n, us: 1000n, 'µs': 1000n, ms: 1_000_000n, s: 1_000_000_000n };
+const hour = 3_600_000_000_000n, minute = 60_000_000_000n;
+
+function positiveDuration(ns: bigint): string {
+  const suffix = ns < 1000n ? 'ns' : ns < 1_000_000n ? 'µs' : ns < 1_000_000_000n ? 'ms' : 's';
+  const unit = durationUnits[suffix]!;
+  const hours = ns / hour;
+  const minutes = ns / minute % 60n;
+  const whole = ns % minute / unit;
+  const fraction = (unit + ns % unit).toString().slice(1).replace(/0+$/, '');
+  return `${hours ? `${hours}h` : ''}${hours || minutes ? `${minutes}m` : ''}${whole}${fraction ? '.' + fraction : ''}${suffix}`;
+}

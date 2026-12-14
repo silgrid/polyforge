@@ -3,5 +3,6 @@ export { createFeedback, type FeedbackOps } from './src/feedback.ts';
 export { createGitHub } from './src/github.ts';
 export { createGitIdentity } from './src/git-identity.ts';
 export { createHostHealth } from './src/host-health.ts';
+export { hostMemoryIntervalMs, memoryLimitMiB, oomKillCount, selfCgroupPath, watchHostMemory, type HostMemoryFrame } from './src/host-memory.ts';
 export { startResourceSampler } from './src/host-resource-history.ts';
 export { resources } from './src/host-resources.ts';

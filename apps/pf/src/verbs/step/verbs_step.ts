@@ -4,19 +4,20 @@ import { dispatchTool } from '../run/index.ts';
 import { readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { byteText, diagnosticString, GoRawJSON } from '@polyforge/kernel';
-import { compact, decode, api, trimSpace } from '@polyforge/contract/host';
+import { api, compact, decode, rawMembers, replyString, trimSpace } from '@polyforge/contract/host';
 import { readError } from '../../shared/input.ts';
-import { rawMembers, replyFields, replyString } from '../../shared/response.ts';
+import { replyFields } from '../../shared/response.ts';
 import { check as stepmemCheck } from '@polyforge/memory';
 import { ExitStatus, type Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
-import type { EngineTransport, RawJSON } from '../../kernel/op.ts';
+import type { RawJSON } from '@polyforge/execution';
+import type { EngineTransport } from '@polyforge/contract/host';
 import { stepDaemonIDEnv, stepMarkerEnv } from '../../kernel/stepctx.ts';
 import { finish, finishRead, memoryHits, out, renderMemories } from '../../render/index.ts';
 import { memoryShowWith } from '../../shared/memory.ts';
 import { recallTypeFilter } from '@polyforge/memory';
-import { stationClient } from '../../transport/index.ts';
+import { stationClient } from '@polyforge/execution';
 import * as d from '../../transport/daemon.ts';
 
 /** The /step/call op: one call to the station (Go: ctx.stepCall), the answer's body as is. */

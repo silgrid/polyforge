@@ -16,8 +16,7 @@ import {
 } from '@polyforge/settings/service';
 import { createSettingsService } from '../../station/src/settings/settings-service.ts';
 import { createHarnesses } from '@polyforge/session';
-import { offlinePf } from '@polyforge/contract/host';
-import { withRegistry } from '../../station/src/assemble.ts';
+import { offlinePf, withRegistry } from '../../station/src/assemble.ts';
 
 const route = '/api/settings/connections';
 const probeRoute = '/api/settings/connections/models';

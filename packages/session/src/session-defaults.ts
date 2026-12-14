@@ -1,22 +1,24 @@
-import { join } from 'node:path';
+// session-defaults.ts — the 设置 → 会话 defaults service: each harness's new-session model, effort and permission
+// point, read from and written to the settings package's session-defaults file, projected for the settings page.
+// HttpError became PfError when this moved from the station (placement P7): the route maps by code.
+
 import { claudeEfforts, isCandidateHarness as isHarness, piEfforts, providerLabel, sameModel } from '@polyforge/contract';
 import type { Catalog, Harness, HarnessPicks, ModelRef } from '@polyforge/contract';
-import { allowAll, sameAccess, permissionChoice, permissionPresets, permissionRefusal, postedAccess, storedAccess,
-  type Access, type Adapter } from '@polyforge/session/service';
 import { loadSessionDefaults, saveSessionDefaults } from '@polyforge/settings/service';
 import { PfError } from '@polyforge/kernel';
-import { HttpError } from '../http.ts';
+import { allowAll, sameAccess } from './access/index.ts';
+import type { Access } from './access/index.ts';
+import { permissionChoice, permissionPresets, permissionRefusal, postedAccess, storedAccess } from './permissions.ts';
+import type { Adapter } from './adapters/types.ts';
 
 type AccessCapability = Awaited<ReturnType<NonNullable<Adapter['accessCapability']>>>;
 const harnesses = ['pi', 'claude'] as const;
-const fileName = 'session-defaults.json';
 const nativeChoice = { value: '', label: '沿用原生默认值' };
 const effortLabels: Readonly<Record<string, string>> = {
   off: '关闭', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高',
 };
 type Defaults = { requested?: HarnessPicks; access?: Access };
 type SavedDefaults = Partial<Record<Harness, Defaults>>;
-type Stored = { saved: SavedDefaults; damaged: boolean };
 type Field = 'model' | 'effort';
 type Capability = { catalog: Catalog | null; access: AccessCapability | undefined };
 const permissionNote = '仅作为新会话的请求，以运行时实际生效为准。';
@@ -123,7 +125,7 @@ function changeDefaults(harness: Harness, field: Field, value: string, before: D
   const access = before?.access;
   if (field === 'model') {
     const model = value ? catalog?.models.find(row => modelValue(row) === value) : undefined;
-    if (value && !model) throw new HttpError(409, '主机的模型目录未报告此模型。');
+    if (value && !model) throw new PfError('HTTP-409', '主机的模型目录未报告此模型。');
     if (model) requested.model = { id: model.id, ...(model.provider ? { provider: model.provider } : {}) };
     else delete requested.model;
     if (requested.effort && !supportedEfforts(harness, catalog, requested.model).includes(requested.effort)) delete requested.effort;
@@ -141,7 +143,6 @@ export function createSessionDefaults({ state, cwd, adapters, readPiGatewayNames
   adapters: Record<Harness, Adapter>;
   readPiGatewayNames?: () => ReadonlyMap<string, string>;
 }) {
-  const path = join(state, fileName);
   let writing = Promise.resolve();
   async function permissionFor(harness: Harness, requested?: HarnessPicks): Promise<AccessCapability | undefined> {
     try { return await adapters[harness].accessCapability?.(cwd, requested); }
@@ -162,10 +163,9 @@ export function createSessionDefaults({ state, cwd, adapters, readPiGatewayNames
     catch { /* Connection metadata is optional for the defaults API. */ }
     return { harnessDefaults: harnesses.map((harness, i) => project(harness, saved[harness], caps[i], piGatewayNames)) };
   }
-  // A damaged file is reported once, not on each new session, until a read finds the file whole again.
-  let reported = false;
-  function current(): Stored {
-    const { saved: rows, damaged } = loadSessionDefaults(state);
+  // A file this version cannot read reads as empty here (the settings model's own rule); the next save replaces it.
+  function current(): SavedDefaults {
+    const rows = loadSessionDefaults(state);
     const saved: SavedDefaults = {};
     for (const harness of harnesses) {
       const row = rows[harness];
@@ -173,18 +173,13 @@ export function createSessionDefaults({ state, cwd, adapters, readPiGatewayNames
       const point = storedAccess(row.access);
       saved[harness] = { requested: row.requested, ...(point && !sameAccess(point, allowAll) ? { access: point } : {}) };
     }
-    const stored = { saved, damaged };
-    if (stored.damaged && !reported) {
-      process.stderr.write(`Skipped unreadable session defaults in ${path}; the next save moves the file aside.\n`);
-    }
-    reported = stored.damaged;
-    return stored;
+    return saved;
   }
   return {
     adapters: validateRuntimeEfforts(adapters),
     async read(verify: () => void) {
       verify();
-      const { saved } = current();
+      const saved = current();
       const caps = await capabilities(saved);
       verify();
       return snapshot(saved, caps);
@@ -197,18 +192,18 @@ export function createSessionDefaults({ state, cwd, adapters, readPiGatewayNames
       const { harness, field, value } = input;
       const point = isHarness(harness) && Object.hasOwn(input, 'access') ? postedAccess(input, ['harness', 'access']) : undefined;
       if (!point && (Object.keys(input).length !== 3 || !isHarness(harness) || (field !== 'model' && field !== 'effort') ||
-          typeof value !== 'string' || value.length > 2048)) throw new HttpError(400, '会话默认值请求无效。');
-      if (!isHarness(harness)) throw new HttpError(400, '会话默认值请求无效。');
+          typeof value !== 'string' || value.length > 2048)) throw new PfError('HTTP-400', '会话默认值请求无效。');
+      if (!isHarness(harness)) throw new PfError('HTTP-400', '会话默认值请求无效。');
       verify();
       const result = writing.then(async () => {
-        const { saved, damaged } = current();
+        const saved = current();
         const caps = await capabilities(saved);
         verify();
         const index = harnesses.indexOf(harness);
         let next: Defaults;
         if (point) {
           const refusal = permissionRefusal(point, caps[index].access);
-          if (refusal) throw new HttpError(409, refusal);
+          if (refusal) throw new PfError('HTTP-409', refusal);
           const { access: _old, ...rest } = saved[harness] ?? {};
           next = { ...rest, ...(sameAccess(point, allowAll) ? {} : { access: point }) };
         } else {
@@ -218,18 +213,18 @@ export function createSessionDefaults({ state, cwd, adapters, readPiGatewayNames
           const access = await permissionFor(harness, next.requested);
           verify();
           const refusal = permissionRefusal(next.access, access);
-          if (refusal) throw new HttpError(409, refusal);
+          if (refusal) throw new PfError('HTTP-409', refusal);
           caps[index] = { ...caps[index], access };
         }
         saved[harness] = next;
-        saveSessionDefaults(state, saved, damaged);
+        saveSessionDefaults(state, saved);
         return { ...snapshot(saved, caps), saved: point ? { harness, access: next.access ?? allowAll } : { harness, field, value } };
       });
       writing = result.then(() => {}, () => {});
       return result;
     },
     initialOptions(harness: Harness): Defaults | undefined {
-      return current().saved[harness];
+      return current()[harness];
     },
   };
 }

@@ -5,7 +5,7 @@ import { loadRehearsal } from '@polyforge/execution';
 import { errorText } from '@polyforge/kernel';
 import type { CliContext, Verb } from '../../kernel/index.ts';
 import { inspectLanes, lanesAt } from '@polyforge/workflow';
-import { readHostFacts } from '../../shared/lanes.ts';
+import { readHostFacts } from '@polyforge/execution';
 import { cwdWorkspace, onlyFlags, stringFlag } from './common.ts';
 
 async function rootOf(cli: CliContext, verb: string) {

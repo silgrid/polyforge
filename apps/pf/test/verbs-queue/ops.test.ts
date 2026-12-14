@@ -1,4 +1,6 @@
-import { workCalls } from '../../src/shared/work.ts';
+import { contextWork } from '@polyforge/execution';
+import { checkVersionTicket, milestoneAfterCutoff } from '@polyforge/host';
+const workCalls = contextWork({ versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff });
 // ops.test.ts — the ops of verbs/queue called directly, as the station does
 // (polyforge#286 dev.29 C2, F1): queue, queueItems, recall, memoryShow over
 // a fake Cell AIHub and a fake station face, no CLI and no socket. The CLI
@@ -9,12 +11,11 @@ import assert from 'node:assert/strict';
 import { AihubClient, type HubAnswer, type HubExchange } from '@polyforge/hub';
 import { Plan } from '@polyforge/settings';
 import { asPfError } from '@polyforge/kernel';
-import type { EngineRequest, EngineResponse, OpContext } from '../../src/kernel/op.ts';
+import type { EngineRequest, EngineResponse } from '@polyforge/contract/host';
+import type { OpContext } from '@polyforge/execution';
 import { queueItems } from '../../src/verbs/queue/index.ts';
-import { decodeMemoryMeta } from '../../src/shared/memory.ts';
-import { memoryJSONWithContent } from '@polyforge/memory';
+import { decodeMemoryMeta, memoryJSONWithContent, readMemory, recall } from '@polyforge/memory';
 import { queue } from '@polyforge/workitem';
-import { readMemory, recall } from '@polyforge/memory';
 
 /** memory show's read: the metadata (verbatim), the body and the header's decode (pf-direct and the verb compose it). */
 async function memoryShow(ctx: OpContext, input: { id: string }) {

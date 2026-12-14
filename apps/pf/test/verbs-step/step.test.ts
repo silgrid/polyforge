@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { memoryWriterLine } from '../../src/shared/memory.ts';
+import { memoryWriterLine } from '@polyforge/memory';
 import { GoRawJSON } from '@polyforge/kernel';
 import { fakeStation, runPf, type Answer, type Seen } from './station.ts';
 
