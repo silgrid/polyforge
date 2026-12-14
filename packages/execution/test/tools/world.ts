@@ -56,7 +56,12 @@ export function world(t: { after(cleanup: () => void): void }, header: LaneHeade
       async start(_, input) { calls.push(`start ${input.profile?.env?.PF_PARAM_X}`); return { id: 's' }; },
       async resume() { calls.push('resume'); return { id: 's' }; },
       async deliver(_, input) { calls.push(input.text); }, stop() { calls.push('stop'); },
-    }, mailbox: { async resume(id) { calls.push(`mail ${id}`); } },
+    }, mailbox: {
+      async resume(id) { calls.push(`mail ${id}`); },
+      for() {
+        return { async send(_from, to, content) { calls.push(`ask ${to} ${content.text} ${JSON.stringify(content.ref)}`); return { id: 'q' }; } };
+      },
+    },
     dispatch: () => ({ env: { PF_STEP_TOKEN: 'fixture' }, revoke() { calls.push('revoke'); } }),
     ...more };
   const tools = runTools(options);

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { gitStderr, runGit } from '../taskrepo/index.ts';
 import { cleanupDispatch, conciseRule, type Dispatch, type Start, type StepAccess } from '@polyforge/session/service';
 import { modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';import type { ProjectSettings as Project } from '@polyforge/settings';
+import type { Mailbox, MailPrincipal, Project as MailScope } from '@polyforge/messaging';
 import type { workflow } from '@polyforge/workflow';
 import { write } from '@polyforge/kernel';
 import { returnedToDraft, type Guard, type Run } from '../guard/index.ts';
@@ -30,7 +31,10 @@ export type StartOptions = {
     deliver(p: ToolPrincipal, input: { id: string; text: string }, signal?: AbortSignal): Promise<unknown>;
     stop(p: ToolPrincipal, input: { id: string }): void | Promise<void>;
   };
-  mailbox?: { resume(id: string): Promise<unknown> };
+  mailbox?: {
+    resume(id: string): Promise<unknown>;
+    for(principal: MailPrincipal, scope: MailScope): Mailbox;
+  };
   dispatch?(wi: string, step: string, round: number, hub: NonNullable<LaneStep['hub']>): Issued;
   candidate?(name: string | undefined, run: Run, step: string): Pick<Start, 'requested' | 'harness'>;
 };
