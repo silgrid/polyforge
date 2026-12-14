@@ -10,7 +10,7 @@ import { ERROR_CODES } from '@polyforge/contract/host';
 import { requestText } from '../request.ts';
 import { answerError, answerErrorOf, answerJSON, type Route, type RouteHandler, type RouteRequest } from '@polyforge/contract/host';
 import { deployEnv, listEnvs, projectOf, showEnv, type EnvsContext } from './deploy.ts';
-import { checkTarget, setHostValue } from './hostconfig.ts';
+import { setHostValue } from './hostconfig.ts';
 
 /** What the routes reach of the routed Cell. */
 export interface EnvsRoutesDeps {
@@ -56,7 +56,6 @@ function valueRoute(deps: EnvsRoutesDeps, kind: 'vars' | 'credentials'): RouteHa
       const project = projectOf(c, body.project ?? '');
       const env = body.env ?? '';
       const name = body.name ?? '';
-      checkTarget(project, env);
       await setHostValue(c.configDir, project, env, kind, name, body.value ?? '');
       const what = kind === 'vars' ? 'variable' : 'credential';
       return answerJSON(200, json({ project, env, name, kind, detail: `${what} ${name} of ${project}/${env} ${body.value ? 'set' : 'removed'} on this host` }));

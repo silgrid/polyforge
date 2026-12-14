@@ -11,7 +11,7 @@ export function runClient(transport: Transport, key: string, project: string): C
       const query = new URLSearchParams({ hub, project });
       const data = await hostJson(`/api/polyforge/runs/${encodeURIComponent(wi)}?${query}`, { signal });
       const { run, ledger } = data as Pick<Awaited<ReturnType<Client['read']>>, 'run' | 'ledger'>;
-      if (run?.wi !== wi || !Array.isArray(ledger)) throw new Error('主机返回了无效的运行详情。');
+      if (!Array.isArray(ledger)) throw new Error('主机返回了无效的运行详情。');
       return { run, ledger, header: run.lane.header as LaneHeader };
     },
     async readHistory(id, signal, before) {

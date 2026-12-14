@@ -2,8 +2,7 @@
 // identity, the per-remote rules the page manages and the includes written by hand. The Bundle ships only the service
 // directory, so these shapes are kept in step with git-identity.ts by hand and by desktop/test/git-identity.spec.ts,
 // which runs the page against the real route.
-import { fetchWithLogin } from '../../kit/host-login.ts';
-import { object } from '@polyforge/contract';
+import { hostJson } from '../../kit/host-login.ts';
 
 export type GitIdentityGit = { state: 'ready'; version: string; hasconfig: boolean } | { state: 'missing'; error: string };
 export type GitIdentityRule = { id: string; remote: string; name?: string; email?: string; patterns: string[] };
@@ -24,51 +23,9 @@ export type GitIdentityAction =
   | { action: 'remove'; id: string };
 
 const route = '/api/settings/git-identity';
-const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
-const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === 'string');
-const invalid = () => new Error('主机返回了无效的 Git 身份状态。');
-/** name and email when they are non-empty strings. */
-const user = (value: Record<string, unknown>) => ({ ...(text(value.name) && { name: value.name }), ...(text(value.email) && { email: value.email }) });
-
-function readGit(value: unknown): GitIdentityGit {
-  const git = object(value);
-  if (git?.state === 'ready' && text(git.version) && typeof git.hasconfig === 'boolean') return { state: 'ready', version: git.version, hasconfig: git.hasconfig };
-  if (git?.state === 'missing' && text(git.error)) return { state: 'missing', error: git.error };
-  throw invalid();
-}
-
-export function readGitIdentityStatus(value: unknown): GitIdentityStatus {
-  const status = object(value);
-  const defaults = object(status?.default);
-  if (!status || !defaults || !text(status.file) || !text(status.managedDir) || !Array.isArray(status.rules) || !Array.isArray(status.manual)) throw invalid();
-  const rules = status.rules.map((entry): GitIdentityRule => {
-    const rule = object(entry);
-    if (!rule || !text(rule.id) || typeof rule.remote !== 'string' || !strings(rule.patterns)) throw invalid();
-    return { id: rule.id, remote: rule.remote, patterns: rule.patterns, ...user(rule) };
-  });
-  const manual = status.manual.map((entry): GitIdentityManual => {
-    const include = object(entry);
-    if (!include || !text(include.path) || !strings(include.conditions)) throw invalid();
-    return { path: include.path, conditions: include.conditions, ...user(include), ...(include.unreadable === true && { unreadable: true }) };
-  });
-  return { git: readGit(status.git), file: status.file, managedDir: status.managedDir, default: user(defaults), rules, manual,
-    ...(text(status.issue) && { issue: status.issue }) };
-}
 
 async function request(body?: GitIdentityAction, signal?: AbortSignal): Promise<GitIdentityStatus> {
-  let response: Response;
-  try {
-    response = await fetchWithLogin(route, {
-      method: body ? 'POST' : 'GET', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal,
-      ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
-    });
-  } catch (failure) {
-    if (failure instanceof DOMException && failure.name === 'AbortError') throw failure;
-    throw new Error('无法连接主机，请重试。');
-  }
-  const data = object(await response.json().catch(() => undefined));
-  if (!response.ok) throw new Error(text(data?.error) ? data.error : `主机请求失败（HTTP ${response.status}）。`);
-  return readGitIdentityStatus(data);
+  return await hostJson(route, { method: body ? 'POST' : 'GET', body, signal }) as GitIdentityStatus;
 }
 
 export function readGitIdentity(signal?: AbortSignal): Promise<GitIdentityStatus> {

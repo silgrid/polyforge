@@ -36,8 +36,8 @@ test('followup.add: the wrap step reports its own work item on the machine key; 
   assert.equal(JSON.parse(a.body).encode_check, undefined);
 
   for (const [args, want] of [
-    [{ title: 't', wi: 'wi_other' }, /\\"wi\\" is not yours to give/],
-    [{ title: 't', step: 'build' }, /\\"step\\" is not yours to give/],
+    [{ title: 't', wi: 'wi_other' }, /unknown field \\"wi\\"/],
+    [{ title: 't', step: 'build' }, /unknown field \\"step\\"/],
     [{ title: 'a\nb' }, /one non-empty line/],
   ] as const) {
     const r = await f.call('followup.add', args);

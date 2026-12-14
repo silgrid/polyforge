@@ -4,17 +4,17 @@
 // conformance/ without regenerating is red here (conformance/schema and the
 // tables are frozen from the dev.28 Go export: their Go writers,
 // conformance/go/{schemagen,contracttables}, went with the Go pf, polyforge#286
-// GS). The hand-maintained rest (cli, protocol, crash points, PF_* names,
+// GS). The hand-maintained rest (cli, protocol, crash points,
 // dev.30 ROUTES) is checked for its own consistency.
 
-import { EnvVar, GoRawJSON, PfError } from '../../kernel/src/index.ts';
+import { GoRawJSON, PfError } from '../../kernel/src/index.ts';
 import { envelopeLine } from '../index.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  CRASHPOINTS, CRASH_ENV, ERROR_CODES, ERROR_CODE_TABLE, PF_ENV, PfEnv, api, cli, marshal, protocol,
+  CRASHPOINTS, ERROR_CODES, ERROR_CODE_TABLE, api, cli, marshal, protocol,
   type GoField, type GoType,
 } from '../src/contract/index.ts';
 import { generate, repoRoot, stale } from '../scripts/gen-contract.ts';
@@ -125,7 +125,6 @@ test('error codes: the 41 of error-codes.json, DAEMON-* included', () => {
 });
 
 test('crash points: the 31 the Go pf named, 21 the TS rewrite kept (plan-test §1.3, less the retired automatic reply), and the TS-only ones since', () => {
-  assert.equal(CRASH_ENV, 'PF_CRASH_AT');
   assert.equal(CRASHPOINTS.length, 35);
   assert.equal(new Set(CRASHPOINTS.map((p) => p.point)).size, 35, 'no point twice');
   // the TS-only points: seal.wrapping (the done close's two session ends), the run
@@ -137,17 +136,6 @@ test('crash points: the 31 the Go pf named, 21 the TS rewrite kept (plan-test §
   assert.equal(ts.length, 20);
   const by = (pre: string) => ts.filter((p) => p.package.endsWith(pre)).length;
   assert.deepEqual([by('/driver'), by('/runtime'), by('/daemon'), by('/cli'), by('/cellcfg')], [4, 11, 1, 2, 2]);
-});
-
-test('PF_* names: each once, as constants, with their dev.28 Go file:line sites', () => {
-  assert.equal(new Set(PF_ENV.map((v) => v.name)).size, PF_ENV.length);
-  assert.deepEqual(Object.keys(PfEnv), PF_ENV.map((v) => v.name));
-  for (const [k, v] of Object.entries(PfEnv)) assert.equal(k, v);
-  for (const v of PF_ENV) for (const s of v.sites) assert.match(s.site, /^(internal|cmd)\/.+:\d+$/);
-});
-
-test('EnvVar is the contract switch', { timeout: 5_000 }, () => {
-  assert.equal(EnvVar, CRASH_ENV);
 });
 
 test('wire error encoding preserves raw extra and omits absent fields', () => {

@@ -1,10 +1,10 @@
 import { createClaudeAdapter, createPiAdapter, sessions, type Harness, type StepAccess } from '@polyforge/session/service';
 import { TokenRegistry } from '@polyforge/identity';
-import { journalPIDs } from '../../src/runtime/proc/reap.ts';
+import { scanEnvMarker } from '../../src/runtime/proc/cleanup.ts';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
-import { mkdirp, tempDir } from './helpers.ts';
+import { mkdirp, tempDir, until } from './helpers.ts';
 
 export interface GateCapsule {
   dir: string;
@@ -40,6 +40,10 @@ export async function filesContaining(root: string, needle: string): Promise<str
 export const principal = { kind: 'butler' };
 export async function launchStep(dir: string, wi: string, state: string, daemon: string, harness: Harness = 'pi',
   secrets: string[] = [], access?: StepAccess, record?: (line: string) => void, binary?: string) {
+  // #572 S4: no journal names the step — the pid is found the way the reap finds the process, by the markers
+  // its environ carries. A previous step of the same WI may still be dying: only a pid NOT marked before this
+  // launch is this derivation's.
+  const before = new Set(await scanEnvMarker(wi, daemon));
   const select = () => binary ?? join(import.meta.dirname, '../fixtures/session-script.mjs');
   const adapters = { pi: createPiAdapter(select), claude: createClaudeAdapter(select) };
   const adapter = adapters[harness];
@@ -69,6 +73,10 @@ export async function launchStep(dir: string, wi: string, state: string, daemon:
     } else await svc.turn(principal, input);
   }
   catch (error) { svc.stop(principal, { id }); throw error; }
-  const pid = (await journalPIDs(dir)).at(-1)!.pid;
+  let pid = 0;
+  await until('the step process appeared', async () => {
+    pid = (await scanEnvMarker(wi, daemon)).find((p) => !before.has(p)) ?? 0;
+    return pid > 0;
+  });
   return { id, pid, svc, tokens, exit: exit.promise, stop: () => svc.stop(principal, { id }) };
 }

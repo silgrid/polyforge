@@ -19,7 +19,6 @@ export interface TokenResolver {
 export const EnvStepToken = 'PF_STEP_TOKEN';
 /** The task agent's token variable. */
 export const EnvTaskToken = 'PF_TASK_TOKEN';
-export const EnvButlerToken = 'PF_BUTLER_TOKEN';
 
 const PREFIX: Readonly<Record<TokenKind, string>> = { step: 'pfst_', task: 'pftk_', butler: 'pfbt_' };
 /** `Bearer ` + prefix + 43 base64url characters (32 bytes): exactly what mint answers, nothing looser. */

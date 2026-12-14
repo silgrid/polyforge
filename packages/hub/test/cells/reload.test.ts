@@ -42,7 +42,7 @@ test('only a changed, accepted workspace mapping reconciles projects', T, async 
   assert.equal(c.rt.mappingReconciliations, 1);
 });
 
-test('TestRefusedReloadRecordsNoKeyRotation: a reload refused for its mapping leaves no api_key rotation; the acceptable one records it pending-drain', T, async (t) => {
+test('TestRefusedReloadRecordsNoKeyRotation: a reload refused for its mapping applies no api_key change; the acceptable one applies the new key at once', T, async (t) => {
   const dir = tempDir(t);
   const ws = join(dir, 'ws');
   const other = join(dir, 'ws-other');
@@ -74,8 +74,10 @@ test('TestRefusedReloadRecordsNoKeyRotation: a reload refused for its mapping le
   write(mapping);
   const resp = await reloadConfig(c.core);
   const key = (resp.outcomes ?? []).find((o) => o.key === 'api_key');
-  assert.equal(key?.status, 'pending-drain');
-  assert.notEqual(pendingChange(c.core), '');
+  assert.equal(key?.status, 'applied');
+  assert.equal(pendingChange(c.core), '');
+  assert.equal(c.core.effectiveKey, 'k-new');
+  assert.equal(c.hub.key, 'k-new', 'the reload took the new key at once');
 });
 
 test('TestW501AgentLanguageReloadIsLive: [host] agent_language applies live; removing it restores "en"', T, async t => {

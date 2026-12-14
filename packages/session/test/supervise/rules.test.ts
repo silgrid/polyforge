@@ -30,7 +30,7 @@ function snap(p: Partial<Snapshot> & { startedAt: Date }): Snapshot {
     workSignals: 0, noiseCount: 0,
     waiting: false, modelCallLatenciesMs: [], tools: [],
     turnEnded: false, turnError: false, turnErrText: '',
-    toolCalls: 0, recentFiles: [], waitCalls: 0, waitSeconds: 0, lastError: '', exit: null, contextWindows: null,
+    lastError: '', exit: null, contextWindows: null,
     ...p,
   };
 }

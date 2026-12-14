@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, CSSProperties, FormEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { CommandOutcomeUnknown, errorText } from '@polyforge/contract';
-import { isCount, randomUuid, record } from '@polyforge/contract';
+import { isCount, randomUuid } from '@polyforge/contract';
 import { dateMinute } from '../kit/format.ts';
 import { ScopePicker, useScope } from '../kit/ScopePicker.tsx';
 import type { DataScope } from '../kit/ScopePicker.tsx';
@@ -62,29 +62,6 @@ type Props = {
 };
 
 const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
-const optionalString = (value: unknown) => value === undefined || typeof value === 'string';
-const isContact = (value: unknown): value is Contact => nonempty(record(value).id) && typeof record(value).name === 'string';
-function isPreview(value: unknown): value is Preview {
-  const { text, createdAt, mine } = record(value);
-  return typeof text === 'string' && typeof createdAt === 'string' && typeof mine === 'boolean';
-}
-function isConversation(value: unknown): value is Conversation {
-  const { kind, peer, unread, last, members, memberNames, createdBy } = record(value);
-  if (!isContact(value) || !isCount(unread) || (last !== undefined && !isPreview(last))) return false;
-  if (kind === 'direct') return nonempty(peer);
-  return kind === 'group' && nonempty(value.name) && peer === undefined && Array.isArray(members) && members.every(nonempty)
-    && (memberNames === undefined || Object.values(record(memberNames)).every(name => typeof name === 'string'))
-    && optionalString(createdBy);
-}
-function isProject(value: unknown): value is Project {
-  const { name, members } = record(value);
-  return nonempty(name) && Array.isArray(members) && members.every(nonempty);
-}
-function isMessage(value: unknown): value is Message {
-  const { id, text, createdAt, mine, aboutWi, sender, senderName } = record(value);
-  return nonempty(id) && typeof text === 'string' && typeof createdAt === 'string' && typeof mine === 'boolean' && optionalString(aboutWi)
-    && optionalString(sender) && optionalString(senderName);
-}
 const at = (path: string, params: Params) => `${path}?${new URLSearchParams(params)}`;
 
 /**
@@ -97,22 +74,13 @@ const request = (url: string, signal: AbortSignal, write?: { method: 'POST' | 'D
 async function readListing(params: Params, signal: AbortSignal): Promise<Listing> {
   // The workstation omits projects when the Cell's projects cannot be read at all.
   const { contacts, conversations, projects = [], projectsUnavailable, unavailable, owner } = await request(at(endpoint, params), signal);
-  if (!Array.isArray(contacts) || !contacts.every(isContact) || !Array.isArray(conversations)
-      || !conversations.every(isConversation) || !Array.isArray(projects) || !projects.every(isProject)
-      || (projectsUnavailable !== undefined && typeof projectsUnavailable !== 'string')
-      || (unavailable !== undefined && typeof unavailable !== 'string')
-      || (owner !== null && !optionalString(owner))) {
-    throw new Error('主机返回了无效的团队消息列表。');
-  }
-  return { contacts, conversations, projects, projectsUnavailable, unavailable, ...(nonempty(owner) ? { owner } : {}) };
+  return { contacts, conversations, projects, projectsUnavailable, unavailable, ...(nonempty(owner) ? { owner } : {}) } as Listing;
 }
 
 /** Reading a conversation has no side effects; `newestSeq` is the newest sequence it returned. */
 async function readThread(params: Params, id: string, signal: AbortSignal): Promise<Thread> {
   const { messages, unread, newestSeq } = await request(at(`${endpoint}/${encodeURIComponent(id)}`, params), signal);
-  if (!Array.isArray(messages) || !messages.every(isMessage) || !isCount(unread)
-      || (newestSeq !== undefined && (!isCount(newestSeq) || !newestSeq))) throw new Error('主机返回了无效的消息正文。');
-  return { messages, unread, newestSeq };
+  return { messages, unread, newestSeq } as Thread;
 }
 
 /** Marks a conversation the owner opened as read up to the sequence it showed; returns the server's remaining unread count. */
@@ -125,8 +93,9 @@ async function markRead(params: Params, id: string, seq: number, signal: AbortSi
 
 /** Sends to a contact (`to`) or into a group (`conversation`). */
 async function postMessage(params: Params, target: { to: string } | { conversation: string }, text: string, signal: AbortSignal) {
-  const { message, conversationId } = await request(at(endpoint, params), signal, { method: 'POST', body: { ...target, text }, requestId: randomUuid() });
-  if (!isMessage(message) || !message.mine || message.text !== text || !nonempty(conversationId)) {
+  const { message, conversationId } = await request(at(endpoint, params), signal,
+    { method: 'POST', body: { ...target, text }, requestId: randomUuid() }) as { message: Message; conversationId: string };
+  if (!message.mine || message.text !== text || !nonempty(conversationId)) {
     throw new CommandOutcomeUnknown('主机返回的发送回执不完整。');
   }
   return { message, conversationId };
@@ -192,8 +161,8 @@ function CreateGroup({ params, contacts, onClose, onCreated, onUnknown }: {
     setState({ sending: true });
     try {
       const { conversation } = await request(at(groupsEndpoint, params), new AbortController().signal,
-        { method: 'POST', body: { name: title, members } });
-      if (!isConversation(conversation) || conversation.kind !== 'group') {
+        { method: 'POST', body: { name: title, members } }) as { conversation: Conversation };
+      if (conversation.kind !== 'group') {
         if (closed.current) unknown();
         else setState({ error: '无法确认是否已建群，请关闭后刷新核对，勿重复建群。', unknown: true });
         return;

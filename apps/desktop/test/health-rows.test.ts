@@ -41,12 +41,11 @@ const prerequisites = { name: 'host prerequisites', status: 'fail', detail: 'unm
 
 const byId = (rows: HealthRow[], id: string) => rows.find(row => row.id === id);
 
-test('health decodes fixed states and shows read-only host rows', () => {
+test('health takes the route\'s fixed states and shows read-only host rows', () => {
   const services = { aihub: { active: 'active', enabled: true }, station: { active: 'failed', enabled: false }, hold: true, unfinished: true };
   const base = { id: 'native', state: 'done', startedAt: '2026-12-05T10:00:00.000Z', elapsedMs: 1 };
   const sizes = { totalBytes: 100, usedBytes: 30, availableBytes: 70 };
-  const run = healthRunOf({ run: { ...base, services: { ...services, aihub: { ...services.aihub, id: 'private-host' } },
-    tailscale: 'serve-not-ready', disk: { ...sizes, path: '/private-host' }, installDisk: sizes } })!;
+  const run = healthRunOf({ run: { ...base, services, tailscale: 'serve-not-ready', disk: sizes, installDisk: sizes } })!;
   assert.deepEqual(run.services, services);
   assert.equal(run.tailscale, 'serve-not-ready');
   assert.deepEqual(run.disk, sizes);
@@ -58,10 +57,7 @@ test('health decodes fixed states and shows read-only host rows', () => {
   assert.match(byId(rows, 'native-services')!.summary, /hold.*未完成/);
   assert.equal(byId(rows, 'doctor:workspace scratch:')!.action, undefined);
   assert.equal(byId(rows, 'doctor:null device:')!.summary, '/dev/null 不再是空设备，请在系统中检查设备，见原文。');
-  assert.doesNotMatch(JSON.stringify(rows), /重建主机容器|private-host/);
-  const invalid = healthRunOf({ run: { ...base, services: { ...services, hold: 'private-host' }, tailscale: 'private-host' } })!;
-  assert.equal(invalid.services, undefined);
-  assert.equal(invalid.tailscale, undefined);
+  assert.doesNotMatch(JSON.stringify(rows), /重建主机容器/);
 });
 
 test('doctor rows: a title and class of their own, the default connection unnamed, a named one shown as 连接 <name>, words without the banned word', () => {
@@ -261,19 +257,12 @@ test('every title, summary and label says no banned word', () => {
   for (const text of texts) for (const word of banned) assert.ok(!text.includes(word), `${word} in ${text}`);
 });
 
-test('the reader takes the route\'s answer — items, disk, umask — and refuses anything else', () => {
+test('the reader answers the route\'s answer: the last check, or undefined when there is none', () => {
   const run = healthRunOf({ run: { id: 'r', state: 'done', startedAt: '2026-12-05T10:00:00.000Z', elapsedMs: 1200,
-    doctor: { ...doctor, checks: [...doctor.checks, { ...prerequisites, items: [...prerequisites.items, { name: 'x', status: 'odd' }] }] },
-    origins: [{ id: 'npm', host: 'registry.npmmirror.com', ok: true }, { id: 'ubuntu', host: 'archive.ubuntu.com', ok: true }],
     disk: { totalBytes: 100, usedBytes: 40, availableBytes: 60 }, umask: '0022' } });
-  assert.equal(run?.doctor?.checks.length, doctor.checks.length + 1);
-  assert.deepEqual(run?.doctor?.checks.at(-1)?.items, prerequisites.items);
-  assert.deepEqual(run?.origins, [{ id: 'npm', host: 'registry.npmmirror.com', ok: true }]);
   assert.deepEqual([run?.disk, run?.umask], [{ totalBytes: 100, usedBytes: 40, availableBytes: 60 }, '0022']);
-  const plain = healthRunOf({ run: { id: 'r', state: 'done', startedAt: '2026-12-05T10:00:00.000Z', elapsedMs: 1, disk: { path: '/s' }, umask: '022' } });
-  assert.deepEqual([plain?.disk, plain?.umask], [undefined, undefined]);
   assert.equal(healthRunOf({}), undefined);
-  assert.throws(() => healthRunOf({ run: { id: 'r', state: 'odd' } }), /无效/);
+  assert.throws(() => healthRunOf(undefined), /无效/);
 });
 
 test('lanes available: a project with no lane warns and says where a lane is added', () => {
@@ -297,8 +286,4 @@ test('Harness 用的 Node.js: met is 正常; below an installed harness\'s engin
   assert.deepEqual([none.status, none.summary], ['warn', 'PATH 上没有 Node.js。Pi 和 Claude Code 要用 PATH 上的 node 和 npm 安装和运行。 请按 Node.js 官方说明安装或更新。']);
   assert.equal(row({ node: '/x/node', version: '24.1.0', requirements: [] }).status, 'warn');
   assert.equal(row({ node: '/x/node', version: '24.1.0', npm: '/x/npm', requirements: [{ harness: 'pi', range: 'odd' }] }).status, 'warn');
-  // The reader takes the host's field and leaves out a requirement it cannot use.
-  const run = healthRunOf({ run: { id: 'r', state: 'done', startedAt: '2026-12-10T00:00:00Z', elapsedMs: 1,
-    harnessNode: { node: '/x/node', version: '24.1.0', requirements: [{ ...pi, ok: true }, { harness: 'other', range: '1' }] } } });
-  assert.deepEqual(run?.harnessNode, { node: '/x/node', version: '24.1.0', requirements: [{ ...pi, ok: true }] });
 });

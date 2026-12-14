@@ -29,8 +29,6 @@ const MUTANTS: readonly Mutant[] = [
   { id: 'evidence-cut-utf16', file: 'tracker.ts', from: 'if (raw.length > maxArgsEvidenceBytes) {\n      evidence = byteText(raw.subarray(0, maxArgsEvidenceBytes)) + \'...\';', to: 'if (args.length > maxArgsEvidenceBytes) {\n      evidence = args.slice(0, maxArgsEvidenceBytes) + \'...\';' },
   { id: 'gap-keeps-latency', file: 'tracker.ts', from: 'this.#callLatencies[p.latIdx] = Math.max(this.#callLatencies[p.latIdx]! - shiftMs, 0);', to: 'void p;' },
   { id: 'stalest-by-start', file: 'tracker.ts', from: 'if (clockStart(r).getTime() < clockStart(best).getTime()) best = r;', to: 'if (r.since.getTime() < best.since.getTime()) best = r;' },
-  { id: 'sleep-trim-js', file: 'wait.ts', from: '  cmd = goTrimSpace(cmd);\n  if (!cmd.startsWith', to: '  cmd = cmd.trim();\n  if (!cmd.startsWith' },
-  { id: 'reset-keeps-verdicts', file: 'contract.ts', from: '    this.#endedMax = 0;\n    this.verdicts.drain();', to: '    this.#endedMax = 0;' },
   { id: 'fill-keeps-negative', file: 'defaults.ts', from: '(v !== undefined && v > 0 ? v : def)', to: '(v !== undefined && v !== 0 ? v : def)' },
   // the transient backoff is capped (moved from driver/state with the ladder, G9FIX)
   { id: 'backoff-uncapped', file: 'failover.ts', from: 'return Math.min(d, TransientBackoffMax);', to: 'return d;' },

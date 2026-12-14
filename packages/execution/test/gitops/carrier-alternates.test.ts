@@ -16,7 +16,8 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { DirRepos } from '../../src/gitops/layout.ts';
-import { commitPush, EventCarrierPushFailed, taskRefName, type Opts } from '../../src/gitops/index.ts';
+import { commitPush, type Opts } from '../../src/gitops/index.ts';
+import { EventCarrierPushFailed, taskRefName } from '../../src/gitops/gitops.ts';
 
 /**
  * mkBorrowedTaskRepo lays the shape polyforge#264 reported: a workspace clone

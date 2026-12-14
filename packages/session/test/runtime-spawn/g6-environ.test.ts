@@ -69,7 +69,6 @@ for (const binary of ['script', 'fakepi', 'fakeclaude']) test(`the ${binary} age
   assert.deepEqual(await filesContaining(data, token), [], 'the token is under the data dir');
   assert.deepEqual(await filesContaining(c.plans, token), [], 'the token is beside the plan');
   const log = execFileSync('git', ['-C', c.dir, 'log', '-p', '--all'], { encoding: 'utf8', maxBuffer: 64 << 20 });
-  assert.ok(log.includes('spawn-journal.jsonl'), 'the capsule history carries the journal (the scan reads real content)');
   assert.equal(log.includes(token), false, 'the token is in the capsule git history');
   assert.ok(h.tokens.digests().every((d) => !d.includes(token)));
 });

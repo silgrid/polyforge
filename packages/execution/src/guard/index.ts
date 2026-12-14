@@ -77,19 +77,6 @@ export class Guard {
 
   ledger(wi: string): LedgerEntry[] { return this.#store.ledger(wi); }
 
-  summary(wi: string) {
-    const run = this.get(wi);
-    let decisions = 0;
-    let requested = 0;
-    for (const { change } of this.ledger(wi)) {
-      if (change.kind !== 'decision') continue;
-      decisions++;
-      if (change.action === 'rework') requested++;
-    }
-    const { status, rework, step, round } = run;
-    return { wi, lane: run.lane.header.lane, status, rework, exhausted: requested > rework, decisions, step, round };
-  }
-
   #capsule(wi: string) {
     const { root, capsule } = this.#options;
     if (!capsule) return;
@@ -174,13 +161,7 @@ export class Guard {
     return this.#turn(wi, async () => {
       const run = this.get(wi);
       if (cas && (cas.step !== run.step || cas.round !== run.round)) throw new Error('Stale step@round');
-      if (input.kind === 'decision') {
-        if (!cas) throw new Error('Decision requires expect');
-        if (input.perOwner !== undefined) {
-          const msg = await this.#options.message(input.perOwner);
-          if (!msg || msg.from !== 'owner' || msg.wi !== wi) throw new Error('Expected owner message for this ticket');
-        }
-      }
+      if (input.kind === 'decision' && !cas) throw new Error('Decision requires expect');
       return this.#commit(wi, input);
     });
   }

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as harness from '../../src/harness/index.ts';
+import { CandidateError, Claude, Pi } from '@polyforge/contract/host';
 
 test('TestParseCandidate', { timeout: 5_000 }, () => {
   const ok: [string, string, string][] = [
@@ -36,8 +37,6 @@ test('TestParseCandidate', { timeout: 5_000 }, () => {
   for (const [inp, want] of bad) {
     assert.throws(() => harness.parseCandidate(inp), (e: Error) => e.message.includes(want), inp);
   }
-  assert.ok(harness.validHarness('pi') && harness.validHarness('claude'));
-  assert.ok(!harness.validHarness('') && !harness.validHarness('claude-code'));
 });
 
 test('TestParseCandidateEffort', { timeout: 5_000 }, () => {
@@ -70,42 +69,35 @@ test('TestParseCandidateEffort', { timeout: 5_000 }, () => {
   for (const [inp, want] of bad) {
     assert.throws(() => harness.parseCandidate(inp), (e: Error) => e.message.includes(want), inp);
   }
-  for (const e of harness.Efforts) {
-    assert.ok(harness.validEffort(e), e);
-    harness.parseCandidate('pi:m:' + e);
-  }
-  assert.ok(!harness.validEffort('') && !harness.validEffort('ultra'));
 });
 
 test('TestCandidateVectors: parseCandidate gives the Go parse and refusal of every shared case', { timeout: 5_000 }, () => {
   const doc = JSON.parse(readFileSync(new URL('../../../../conformance/tables/candidate-vectors.json', import.meta.url), 'utf8')) as {
-    efforts: { pi: string[] };
     cases: { input: string; pf: { harness: string; model: string; effort: string } | { error: string } }[];
   };
-  assert.deepEqual(harness.Efforts, doc.efforts.pi);
   assert.ok(doc.cases.length > 0);
   for (const { input, pf } of doc.cases) {
-    if ('error' in pf) assert.throws(() => harness.parseCandidate(input), (e: Error) => e instanceof harness.CandidateError && e.message === pf.error, input);
+    if ('error' in pf) assert.throws(() => harness.parseCandidate(input), (e: Error) => e instanceof CandidateError && e.message === pf.error, input);
     else assert.deepEqual({ ...harness.parseCandidate(input) }, pf, input);
   }
 });
 
 test('TestEffortArgs', { timeout: 5_000 }, () => {
   const cases: [harness.Candidate, string][] = [
-    [{ harness: harness.Pi, model: 'x/y', effort: 'high' }, '--thinking high'],
-    [{ harness: harness.Claude, model: 'm', effort: 'xhigh' }, '--effort xhigh'],
-    [{ harness: harness.Pi, model: 'x/y', effort: '' }, ''],
-    [{ harness: harness.Claude, model: 'm', effort: '' }, ''],
+    [{ harness: Pi, model: 'x/y', effort: 'high' }, '--thinking high'],
+    [{ harness: Claude, model: 'm', effort: 'xhigh' }, '--effort xhigh'],
+    [{ harness: Pi, model: 'x/y', effort: '' }, ''],
+    [{ harness: Claude, model: 'm', effort: '' }, ''],
   ];
   for (const [c, want] of cases) assert.equal((harness.effortArgs(c) ?? []).join(' '), want);
-  assert.equal(harness.effortArgs({ harness: harness.Pi, model: 'x', effort: '' }), null);
+  assert.equal(harness.effortArgs({ harness: Pi, model: 'x', effort: '' }), null);
   assert.equal(harness.effortArgs({ harness: 'codex', model: 'x', effort: 'high' }), null);
 });
 
 test('Of: an absent harness is pi', { timeout: 5_000 }, () => {
-  assert.equal(harness.of(''), harness.Pi);
-  assert.equal(harness.of(undefined), harness.Pi);
-  assert.equal(harness.of(harness.Claude), harness.Claude);
+  assert.equal(harness.of(''), Pi);
+  assert.equal(harness.of(undefined), Pi);
+  assert.equal(harness.of(Claude), Claude);
 });
 
 // The concise rule and the prohibited actions (polyforge#101, owner ruling 2026-11-10): the exact bytes every

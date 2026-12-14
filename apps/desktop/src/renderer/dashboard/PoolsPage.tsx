@@ -3,8 +3,9 @@
 // they may read. 「N 张 ›」 shows 执行 narrowed to that machine.
 import type { DashboardMachine, DashboardMachines } from '../../../../../packages/contract/src/index.ts';
 import { laterText, liveUnsupportedText, spanText } from '@polyforge/ui/kit/state';
+import { HostError } from '@polyforge/ui/kit/browser';
 import { GapNote, Loading, ReadError, SettingsJump } from './parts.tsx';
-import { DashboardReadError, dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
+import { dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
 
 const roles: Readonly<Record<string, string>> = { interactive: '收消息', runner: 'runner' };
 
@@ -34,7 +35,7 @@ export function PoolsPage({ profile, onMachine, token }: { profile: string; onMa
   if (!answer) return <div className="dash-pools">{note}{read.error
     ? <ReadError error={read.error} retry={read.refresh} what="无法读取机器列表" /> : <Loading what="机器列表" />}</div>;
   if (answer.issue) return <div className="dash-pools">{note}
-    <ReadError error={new DashboardReadError(answer.issue.error, undefined, answer.issue.detail)} retry={read.refresh} /></div>;
+    <ReadError error={new HostError(answer.issue.error, { detail: answer.issue.detail })} retry={read.refresh} /></div>;
   return <div className="dash-pools">
     {note}
     <GapNote gap={answer} retry={read.refresh} />

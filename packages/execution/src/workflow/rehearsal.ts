@@ -1,16 +1,8 @@
 // rehearsal.ts — the release rehearsal contract: a repository declares, in `.polyforge/rehearsal.json` on its default
-// branch, the procedure that rehearses its release (stopping before anything is published) and when a host should
-// run it. The rehearse lane runs it (workflows/_shared/scripts/rehearsal.py reads run and rerun, the same rules); the
-// rehearsal trigger reads the rest. One loader judges a declaration and collects every defect, each with an RHS-* code
-// and its JSON path.
-//
-// decideRehearsal is the trigger's whole rule, a pure function: a rehearsal fires once per new mainline commit a day,
-// at once when a landing touched a declared release path or a fix for a rehearsal's red landed, and whatever the
-// commits when the host's environment fingerprint changed (a new host, engine or base image is judged before it is
-// trusted). The idempotency key — the commit and the environment — never files the same rehearsal twice.
+// branch, the procedure that rehearses its release (stopping before anything is published). The rehearse lane runs it
+// (it reads run and rerun, the same rules). One loader judges a declaration and collects every defect, each with an
+// RHS-* code and its JSON path.
 
-import { posix } from 'node:path';
-import { encodeDocument, indent } from '@polyforge/contract/host';
 const idPatternSrc = '^[a-z][a-z0-9-]{0,39}$';
 type JSONSchema = Record<string, unknown>;
 type KeySpec = {type: string; required: boolean; schema: JSONSchema | null};
@@ -30,8 +22,6 @@ function object(keys: ReadonlyMap<string, KeySpec>) {
 export const RehearsalContract = 1;
 /** Where a repository declares its rehearsal, from the repository's root. */
 export const RehearsalRel = '.polyforge/rehearsal.json';
-/** The result a rehearsal's procedure writes (PF_REHEARSAL_OUT). */
-export const RehearsalResultSchema = 'pf-rehearsal-result/1';
 
 export const CodeRehContract = 'RHS-100';
 export const CodeRehContractVersion = 'RHS-101';
@@ -180,85 +170,4 @@ export function loadRehearsal(text: string): RehearsalLoad {
     else out.dailyAfter = daily;
   }
   return { rehearsal: errors.length === 0 ? out : null, errors };
-}
-
-/** The schema file name of the repository rehearsal contract. */
-export const RehearsalSchemaFile = `rehearsal-${RehearsalContract}.schema.json`;
-
-/** rehearsalSchema: the JSON Schema of a rehearsal.json, rendered from the key sets (an editor's aid; the loader judges). */
-export function rehearsalSchema(): string {
-  const s = object(rehearsalKeys);
-  s['$schema'] = 'http://json-schema.org/draft-07/schema#';
-  s['title'] = `.polyforge/rehearsal.json (rehearsal contract ${RehearsalContract})`;
-  s['description'] = `A repository's release rehearsal under rehearsal contract ${RehearsalContract}, generated from the rehearsal key sets. The loader (\`pf workflows validate\`) judges it; docs/reference/workflow-contract.md, "Release rehearsal".`;
-  return indent(encodeDocument(s, false), '', '  ') + '\n';
-}
-
-// ---------------------------------------------------------------- the trigger
-
-export const TriggerDaily = 'daily';
-export const TriggerReleasePaths = 'release_paths';
-export const TriggerEnvironment = 'environment';
-export const TriggerFixLanded = 'fix_landed';
-
-/** One landing on the default branch since the last rehearsal: its commit and the files it changed. */
-export interface RehearsalLanding {
-  sha: string;
-  files: readonly string[];
-}
-
-/** What the trigger reads on one host for one repository. */
-export interface RehearsalTriggerInput {
-  now: Date;
-  rehearsal: Rehearsal;
-  /** the default branch's head now */
-  head: string;
-  /** the landings after the last rehearsal's commit up to head, oldest first */
-  landings: readonly RehearsalLanding[];
-  /** the newest finished rehearsal of the repository: its commit, the environment fingerprint it ran under, when it was filed */
-  last: { commit: string; envFingerprint: string; at: Date } | null;
-  /** this host's environment fingerprint now */
-  envFingerprint: string;
-  /** a rehearsal of the project is not finished yet */
-  open: boolean;
-  /** a fix ticket of an active rehearsal known red landed after the last rehearsal */
-  fixLanded: boolean;
-}
-
-export interface RehearsalDecision {
-  fire: boolean;
-  /** daily | release_paths | environment | fix_landed ('' when it does not fire) */
-  trigger: string;
-  why: string;
-  /** the idempotency key: one rehearsal per commit and environment */
-  key: string;
-}
-
-/** dailySlot: the instant the day's rehearsal may fire from, for the UTC day of now. */
-export function dailySlot(now: Date, dailyAfter: string): Date {
-  const [h, m] = dailyAfter.split(':').map((x) => Number(x));
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), h, m));
-}
-
-/** releasePathHit: the first file of the landings a release path names ('' = none). */
-export function releasePathHit(landings: readonly RehearsalLanding[], globs: readonly string[]): string {
-  for (const l of landings) for (const f of l.files) if (globs.some((g) => posix.matchesGlob(f, g))) return f;
-  return '';
-}
-
-/** decideRehearsal: whether a rehearsal fires now, and why (the order is the precedence). */
-export function decideRehearsal(i: RehearsalTriggerInput): RehearsalDecision {
-  const key = `${i.head}:${i.envFingerprint.slice(0, 16)}`;
-  const no = (why: string): RehearsalDecision => ({ fire: false, trigger: '', why, key });
-  const yes = (trigger: string, why: string): RehearsalDecision => ({ fire: true, trigger, why, key });
-  if (i.open) return no('a rehearsal of the project is not finished');
-  if (i.last === null) return yes(TriggerEnvironment, 'no rehearsal ran here before');
-  if (i.last.envFingerprint !== i.envFingerprint) return yes(TriggerEnvironment, 'the host\'s environment changed since the last rehearsal');
-  if (i.head === i.last.commit) return no('nothing landed since the last rehearsal');
-  const hit = releasePathHit(i.landings, i.rehearsal.releasePaths);
-  if (hit !== '') return yes(TriggerReleasePaths, `a landing changed the release path ${hit}`);
-  if (i.fixLanded) return yes(TriggerFixLanded, 'a fix for a rehearsal\'s red landed');
-  const slot = dailySlot(i.now, i.rehearsal.dailyAfter);
-  if (i.now >= slot && i.last.at < slot) return yes(TriggerDaily, `the day's rehearsal (from ${i.rehearsal.dailyAfter} UTC)`);
-  return no(i.now < slot ? `the day's rehearsal waits for ${i.rehearsal.dailyAfter} UTC` : 'today\'s rehearsal ran');
 }

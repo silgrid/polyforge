@@ -1,7 +1,7 @@
 // packages/session/src/supervise — Go: internal/polyforge/supervise: the
-// driver <-> supervisor contract (facts, verdicts, the per-WI Link), the harness translator seam (Sink,
-// Translator, ExitInfo), the global bounds (Defaults), the per-dispatch Tracker, the judging rules and the
-// wait-call counter. The harness translators (Go claude.go, pi.go) live in the harness package (HX1).
+// supervisor's vocabulary (causes, verdicts, step_started), the harness translator seam (Sink,
+// Translator, ExitInfo), the global bounds (Defaults), the per-dispatch Tracker and the judging rules.
+// The harness translators (Go claude.go, pi.go) live in the harness package (HX1).
 // Durations are milliseconds; a Go zero time.Time is undefined (an optional field).
 
 export {
@@ -19,18 +19,7 @@ export {
   OutcomeExitedWithoutResult,
   type Thresholds,
   type StepStarted,
-  type StepQueued,
-  type StepEnded,
-  type StepRetryWait,
-  type ExecCommitted,
-  type Fact,
   type StepDead,
-  type DriverStalled,
-  type Verdict,
-  WakeUp,
-  Queue,
-  Link,
-  Registry,
 } from './contract.ts';
 
 export {
@@ -55,8 +44,6 @@ export {
 export { DefaultModelErrorGrace, judge, judgeTask } from './rules.ts';
 
 export { PiSubagentTool, type ToolRun, type Snapshot, Tracker, clockStart, stalestTool } from './tracker.ts';
-
-export { WaitCallFloor, WaitFormSleep, WaitFormWait, type WaitCall } from './wait.ts';
 
 export {
   type Failover,

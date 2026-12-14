@@ -62,30 +62,6 @@ export interface AnalysisEntry {
   round?: number;
 }
 
-function queueEntry(value: unknown): AnalysisEntry {
-  if (value === null) value = {};
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid analysis entry');
-  const fields = Object.fromEntries(Object.entries(value).map(([k, v]) => [k.toLowerCase(), v]));
-  const text = (key: string) => {
-    const s: unknown = fields[key] ?? '';
-    if (typeof s !== 'string') throw new Error(`invalid ${key}`);
-    return s;
-  };
-  const count = (key: string) => {
-    const n: unknown = fields[key] ?? 0;
-    if (typeof n !== 'number' || !Number.isInteger(n)) throw new Error(`invalid ${key}`);
-    return n;
-  };
-  const entry: AnalysisEntry = {
-    work_item_id: text('work_item_id'), project: text('project'), enqueued_at: text('enqueued_at'), retries: count('retries'),
-  };
-  const redo = text('redo_request_id'), mode = text('mode'), round = count('round');
-  if (redo) entry.redo_request_id = redo;
-  if (mode) entry.mode = mode;
-  if (round) entry.round = round;
-  return entry;
-}
-
 /** Refused once the face closed (W72: no queue write lands after the station's shutdown). */
 export class ErrQueueClosed extends Error {
   constructor() {
@@ -124,10 +100,9 @@ export class AnalysisQueue {
       return;
     }
     try {
-      const st = JSON.parse(raw.toString('utf8'));
+      const st = JSON.parse(raw.toString('utf8')) as { entries?: AnalysisEntry[] | null };
       if (typeof st !== 'object' || Array.isArray(st)) throw new Error('invalid analysis queue');
-      const key = Object.keys(st ?? {}).findLast(k => k.toLowerCase() === 'entries');
-      this.#entries = key ? st[key]?.map(queueEntry) ?? null : null;
+      this.#entries = st.entries ?? null;
     } catch (e) {
       await rename(this.path, this.path + '.corrupt').catch(() => {});
       this.#log(`daemon: ${analysisQueueFile} unparsable (set aside as .corrupt): ${(e as Error).message}`);
@@ -249,8 +224,7 @@ export class AnalysisQueue {
   /** Go persistLocked: the file rewritten atomically (0600), one write at a time; onFail runs inside the write's turn. */
   #persist(onFail?: () => void): Promise<void> {
     const run = async (): Promise<void> => {
-      const entries = this.#entries?.map(queueEntry) ?? null;
-      const blob = indent(compact(JSON.stringify({ version: 1, entries })), '', '  ');
+      const blob = indent(compact(JSON.stringify({ version: 1, entries: this.#entries })), '', '  ');
       try {
         await writeAsync(this.path, Buffer.from(blob), 0o600);
       } catch (err) {
@@ -468,13 +442,7 @@ export async function walkAnalysis(face: AnalysisFace): Promise<void> {
       }
       if (blocked) return;
       const err = await settle(spawnAnalysis(face, item, head.retries, head));
-      if (err === null) {
-        await q.drop(head, head.mode + ' dispatched');
-        continue;
-      }
-      if (analysisRetryable(err)) return;
-      log(`daemon: ${head.mode ?? ''} task of ${head.work_item_id} dropped: ${(err as Error).message}`);
-      await q.drop(head, 'dropped: ' + (err as Error).message);
+      if (await finishSpawn(face, head, err, { ok: head.mode + ' dispatched', kind: `${head.mode ?? ''} task` }) === 'retry') return;
       continue;
     }
     if (redoID !== '') {
@@ -493,13 +461,7 @@ export async function walkAnalysis(face: AnalysisFace): Promise<void> {
       if (round === 'retry') return;
       if (round === 'dropped') continue;
       const err = await settle(spawnAnalysis(face, item, head.retries, head));
-      if (err === null) {
-        await q.drop(head, 'redo dispatched');
-        continue;
-      }
-      if (analysisRetryable(err)) return;
-      log(`daemon: redo analysis of ${head.work_item_id} dropped: ${(err as Error).message}`);
-      await dropReleasing(face, head, 'dropped: ' + (err as Error).message);
+      if (await finishSpawn(face, head, err, { ok: 'redo dispatched', kind: 'redo analysis', release: true }) === 'retry') return;
       continue;
     }
     if (!analysisNeeds(face, item, head.retries)) {
@@ -511,15 +473,7 @@ export async function walkAnalysis(face: AnalysisFace): Promise<void> {
     if (round === 'retry') return;
     if (round === 'dropped') continue;
     const err = await settle(analysisSpawn(face, item, head.retries, head));
-    if (err === null || err instanceof ErrNotNeeded) {
-      // dispatched — or the ticket changed between the two reads: the head entry is gone either way
-      await q.drop(head, 'dispatched');
-      continue;
-    }
-    if (analysisRetryable(err)) return;
-    // anything else (an unmapped project, no task models declared) will not fix itself: dropped loudly, once
-    log(`daemon: analysis of ${head.work_item_id} dropped: ${(err as Error).message}`);
-    await dropReleasing(face, head, 'dropped: ' + (err as Error).message);
+    if (await finishSpawn(face, head, err, { ok: 'dispatched', kind: 'analysis', release: true }) === 'retry') return;
   }
 }
 
@@ -528,6 +482,24 @@ async function dropReleasing(face: AnalysisFace, head: AnalysisEntry, reason: st
   const round = face.rounds.requestID(head.work_item_id);
   await face.queue.drop(head, reason);
   if (round !== '' && !face.queue.has(head.work_item_id)) await face.rounds.release(head.work_item_id, round);
+}
+
+/**
+ * The walk's one spawn finishing: a spawn that succeeded — or found the ticket past its analysis (ErrNotNeeded) —
+ * drops the entry; one that may fix itself leaves it queued ('retry'); anything else (an unmapped project, no task
+ * models declared) will not fix itself, so it is logged once and dropped — releasing the round with it (release)
+ * when the entry held its round for its own spawn, as a create-time or redo entry does.
+ */
+async function finishSpawn(face: AnalysisFace, head: AnalysisEntry, err: unknown, opts: { ok: string; kind: string; release?: boolean }): Promise<'done' | 'retry'> {
+  if (err === null || err instanceof ErrNotNeeded) {
+    await face.queue.drop(head, opts.ok);
+    return 'done';
+  }
+  if (analysisRetryable(err)) return 'retry';
+  face.ports.log(`daemon: ${opts.kind} of ${head.work_item_id} dropped: ${(err as Error).message}`);
+  if (opts.release) await dropReleasing(face, head, 'dropped: ' + (err as Error).message);
+  else await face.queue.drop(head, 'dropped: ' + (err as Error).message);
+  return 'done';
 }
 
 /**

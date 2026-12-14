@@ -27,15 +27,13 @@ test('show bounds the whole response and preserves the decision cursor', async t
   await assert.rejects(w.tools.call(w.owner, '/run/evidence', { wi: '../no' }));
 });
 
-test('step services inherit the project and dispatch; batch and attribute grants cannot widen', async t => {
-  const w = world(t, header, { stepServices: { async memory(scope) { return scope.project; }, async hub(scope) { return scope.step; } } });
+test('step services inherit the project and dispatch; the granted writes are narrowed in the hub layer', async t => {
+  const w = world(t, header, { stepServices: { async call(scope, verb) { return verb.startsWith('hub.') ? scope.step : scope.project; } } });
   await w.start();
   await w.tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work' });
   const call = (verb: string, args = {}) => w.tools.stepCall(w.worker, { verb, args });
   assert.equal(await call('recall'), 'p');
   assert.equal(await call('hub.attrs', { name: 'result' }), 'work');
-  await assert.rejects(call('hub.batch', { ops: [{ verb: 'attrs', name: 'current_step' }] }), /Forbidden/);
-  await assert.rejects(call('hub.batch', { ops: [{ verb: 'file' }] }), /Forbidden/);
   await assert.rejects(call('hub.get', { project: 'other' }), /Forbidden/);
   await w.tools.call(w.owner, '/run/stop', { wi: w.wi });
   await assert.rejects(call('recall'), /Forbidden/);

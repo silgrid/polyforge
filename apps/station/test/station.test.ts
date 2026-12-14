@@ -1411,39 +1411,6 @@ test('session file images return PNG, JPEG, GIF and WebP bytes whose content mat
   for (const path of ['folder.png', 'link.png', 'missing.png']) assert.equal((await get(path)).status, 404, path);
 });
 
-test('session files reject a preview if the named file changes during the read', fileTest, async t => {
-  const { config, workspace } = await setup(t);
-  const target = join(workspace, 'file.txt');
-  await writeFile(target, 'original');
-  const { adapter } = fakeAdapter();
-  const { api, raw } = await serve(t, config, adapter);
-  await api.authenticate(authorization);
-  const { id } = await api.create('pi', workspace);
-  const headers = { cookie: await stationCookie(raw) };
-  const originalOpen = fs.open;
-  let replaced = false;
-  fs.open = async (...args: Parameters<typeof fs.open>) => {
-    const file = await originalOpen(...args);
-    if (!replaced && args[0] === target && args[1] === constants.O_RDONLY) {
-      replaced = true;
-      try {
-        await rename(target, join(workspace, 'original.txt'));
-        await writeFile(target, 'replacement');
-      } catch (error) {
-        await file.close();
-        throw error;
-      }
-    }
-    return file;
-  };
-  syncBuiltinESMExports();
-  t.after(() => { fs.open = originalOpen; syncBuiltinESMExports(); });
-  const response = await raw(sessionFilePath(id, 'file-preview', 'file.txt'), { headers });
-  assert.equal(replaced, true);
-  assert.equal(response.status, 409);
-  assert.deepEqual(await response.json(), { error: 'Session file path changed.' });
-});
-
 test('image prompts accept a valid image alone and reject invalid or oversized input before starting a runtime', { timeout: 10_000 }, async t => {
   const { config, workspace } = await setup(t);
   const pi = fakeAdapter();

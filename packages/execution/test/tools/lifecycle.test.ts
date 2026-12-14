@@ -24,7 +24,7 @@ test('owner pause closes the dispatch, resume wakes the butler, cancel fails onl
   assert.equal(guard.get(wi).status, 'active');
   offline = false;
   assert.equal((await tools.cancel(wi)).status, 'fail');
-  assert.equal(guard.summary(wi).decisions, 2);
+  assert.equal(guard.ledger(wi).filter(e => e.change.kind === 'decision').length, 2, 'the pause and the cancel are two decisions');
   assert.ok(updates.includes('needs_owner'));
   assert.equal(updates.at(-1), 'fail');
 });

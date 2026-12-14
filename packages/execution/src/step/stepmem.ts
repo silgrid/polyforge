@@ -1,19 +1,13 @@
 import { diagnosticString as quoted } from '@polyforge/kernel';
 import { trimSpace } from '../request.ts';
-import { hubFields, pathSegment, queryText } from './hub-data.ts';
+import { hubFields } from './hub-data.ts';
 import * as stepmem from '@polyforge/memory';
 import { byteText, GoRawJSON } from '@polyforge/kernel';
 import { ERROR_CODES, encodeDocument } from '@polyforge/contract/host';
 import { PfError, asPfError } from '@polyforge/kernel';
 import type { EngineResponse } from '@polyforge/contract/host';
-import { answerError, answerErrorOf, answerJSON, type RouteRequest } from '@polyforge/contract/host';
+import { answerError, answerErrorOf, answerJSON } from '@polyforge/contract/host';
 import type { StepHubContext, StepHub, StepJob } from './types.ts';
-
-/** Go's refusal of a caller that is no step (peerStepOrigin's notStep). */
-export function hubOf(cell: StepHubContext): StepHub {
-  if (cell.hub === null) throw new Error('this Cell has no AIHub client');
-  return cell.hub;
-}
 
 /** A query's reading (url.Values.Get: "" when absent); a Map or a URLSearchParams. */
 export interface QueryGet {
@@ -22,10 +16,9 @@ export interface QueryGet {
 
 /**
  * Go forwardMemorySearchQuery: one search scoped to project; who names the caller in the refusal of a
- * foreign-project ask. The forwarded shape is fixed: the job's project, q, and — when present — type/tags/limit/
- * match, plus the excerpt size. Nothing else rides: a browse-shaped request (a paging cursor or a sort value) is
- * answered as a keyword search of the q it carries, and an empty q is refused — a step agent never reaches AIHub's
- * browse mode. (E7's task memory search forwards through it too.)
+ * foreign-project ask. The search is the client's keyword retrieval — the job's project and q, plus type/tags/
+ * limit/match when present — so nothing browse-shaped rides: an empty q is refused — a step agent never reaches
+ * AIHub's browse mode. (E7's task memory search forwards through it too.)
  */
 export async function forwardMemorySearchQuery(cell: StepHubContext, q: QueryGet, project: string, who: string): Promise<EngineResponse> {
   const get = (k: string) => q.get(k) ?? '';
@@ -34,9 +27,16 @@ export async function forwardMemorySearchQuery(cell: StepHubContext, q: QueryGet
     return answerError(ERROR_CODES.ErrDaemonForbidden, `${who} reads project ${quoted(project)} only (asked for ${quoted(p)})`);
   }
   if (trimSpace(get('q')) === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'a query (q) is required');
-  const v = new URLSearchParams({ project, q: get('q'), excerpt: '120' });
-  for (const k of ['type', 'tags', 'limit', 'match']) if (get(k) !== '') v.set(k, get(k));
-  const raw: Uint8Array | null = await hubOf(cell).doRaw('GET', '/api/v1/memories/search?' + queryText(v));
+  const tags = get('tags');
+  const limit = Number(get('limit'));
+  const raw: Uint8Array | null = await cell.hub.searchMemories({
+    project,
+    q: get('q'),
+    type: get('type') || undefined,
+    ...(tags !== '' ? { tags: tags.split(',') } : {}),
+    ...(limit > 0 ? { limit } : {}),
+    match: get('match') || undefined,
+  });
   return answerRawJSON(raw);
 }
 
@@ -53,15 +53,15 @@ export async function forwardMemoryRead(cell: StepHubContext, id: string, projec
     if (ae !== null && ae.httpStatus < 500) return answerError(ERROR_CODES.ErrMemNotFound, 'memory ' + id + ' not found in project ' + project);
     return answerErrorOf(err);
   };
-  const hub: StepHub = hubOf(cell);
+  const hub: StepHub = cell.hub;
   let meta: Buffer | null;
   try {
-    meta = await hub.doRaw('GET', '/api/v1/memories/' + pathSegment(id));
+    meta = await hub.getMemory(id);
   } catch (e) {
     return fail(e);
   }
   const entry = parseIDs(meta);
-  const proj = parseIDs(await hub.doRaw('GET', '/api/v1/projects/' + pathSegment(project)), true);
+  const proj = parseIDs(await hub.getProject(project), true);
   if (!entry.project_id || entry.project_id !== (proj.id ?? '')) return fail(new PfError(ERROR_CODES.ErrMemNotFound, ''));
   let body: Buffer;
   try {
@@ -111,9 +111,7 @@ export async function stepRememberAs(cell: StepHubContext, j: StepJob, req: Step
   }
   const title = req.Title ?? '';
   const content = req.Content ?? '';
-  let why = stepmem.check(req.Type ?? '', title, req.Tags ?? null, content);
-  const key = cell.apiKey();
-  if (why === '' && key !== '' && (title + content).includes(key)) why = "the memory carries the daemon's credential value";
+  const why = stepmem.check(req.Type ?? '', title, req.Tags ?? null, content);
   if (why !== '') return answerError(ERROR_CODES.ErrMemBadInput, why);
   const model = j.model;
   const body = {
@@ -130,7 +128,7 @@ export async function stepRememberAs(cell: StepHubContext, j: StepJob, req: Step
     writer_kind: 'step',
     writer_details: { work_item: j.wi, step: j.step, attempt: j.attempt, model: model === '' ? null : model },
   };
-  const hub: StepHub = hubOf(cell);
+  const hub: StepHub = cell.hub;
   let stored: Buffer | null;
   try {
     stored = await hub.doRaw('POST', '/api/v1/memories', body);

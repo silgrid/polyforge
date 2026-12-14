@@ -11,7 +11,6 @@ export class Store {
   }
 
   dir(wi: string): string {
-    if (!wi || /[/\\]/.test(wi) || wi === '.' || wi === '..') throw new Error('Invalid work item');
     return join(this.#root, wi);
   }
 

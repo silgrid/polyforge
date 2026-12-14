@@ -204,7 +204,7 @@ function errURL(u: URL): string {
 }
 
 /** Go's urlErrorOp: "Get", "Post", ... */
-function op(method: string): string {
+export function op(method: string): string {
   if (method === '') return 'Get';
   return method[0] + method.slice(1).toLowerCase();
 }
@@ -396,6 +396,26 @@ export class AihubClient {
     return h;
   }
 
+  /**
+   * Stamps the four X-PF-* machine-signature headers on h over the body as sent: the identity, a fresh timestamp and
+   * nonce, and the signature over the request path as the server decodes it (a slug escapes its '#' on the wire; a
+   * malformed escape is signed as written). The caller has checked the identity is loaded.
+   */
+  #signHeaders(h: Header, method: string, path: string, raw: Buffer): void {
+    const ts = Math.floor(this.#now() / 1000);
+    hset(h, HEADER_MACHINE_ID, this.machineID);
+    hset(h, HEADER_TIMESTAMP, String(ts));
+    const nonce = this.#nonce();
+    hset(h, HEADER_NONCE, nonce);
+    let signPath: Uint8Array = Buffer.from(path.split('?')[0]!, 'utf8');
+    try {
+      signPath = pathBytes(signPath);
+    } catch {
+      // a malformed escape is signed as written
+    }
+    hset(h, HEADER_SIGNATURE, sign(this.machineKey!, method, signPath, raw, ts, this.machineID, nonce));
+  }
+
   /** One request through Go's http.Client policy: redirects, the timeout, gzip, the answer bound. */
   async #roundTrip(method: string, path: string, body: Buffer | null, header: Header, signal?: AbortSignal): Promise<Answer> {
     const signals = [AbortSignal.timeout(this.#timeoutMs)];
@@ -535,18 +555,7 @@ export class AihubClient {
     if (contentType !== '') hset(h, 'Content-Type', contentType);
     const raw = body && body.length > 0 ? Buffer.from(body) : null;
     if (opts?.sign === true && this.machineKey && this.machineID !== '') {
-      const ts = Math.floor(this.#now() / 1000);
-      hset(h, HEADER_MACHINE_ID, this.machineID);
-      hset(h, HEADER_TIMESTAMP, String(ts));
-      const nonce = this.#nonce();
-      hset(h, HEADER_NONCE, nonce);
-      let signPath: Uint8Array = Buffer.from(pathQuery.split('?')[0]!, 'utf8');
-      try {
-        signPath = pathBytes(signPath);
-      } catch {
-        // a malformed escape is signed as written
-      }
-      hset(h, HEADER_SIGNATURE, sign(this.machineKey, method, signPath, raw ?? Buffer.alloc(0), ts, this.machineID, nonce));
+      this.#signHeaders(h, method, pathQuery, raw ?? Buffer.alloc(0));
     }
     const ans = await this.#roundTrip(method, pathQuery, raw, h, opts?.signal);
     return { status: ans.status, contentType: hget(ans.headers, 'content-type'), body: ans.body };
@@ -563,21 +572,9 @@ export class AihubClient {
   async #signedAnswer(method: string, path: string, body: unknown): Promise<Answer> {
     if (!this.machineKey || this.machineID === '') throw new AihubError(ERROR_CODES.ErrAuthUnauthorized, 'machine identity is not loaded');
     const raw = body !== undefined && body !== null ? Buffer.from(encodeDocument(body)) : Buffer.alloc(0);
-    const ts = Math.floor(this.#now() / 1000);
     const h = this.#stamp();
     if (body !== undefined && body !== null) hset(h, 'Content-Type', 'application/json');
-    hset(h, HEADER_MACHINE_ID, this.machineID);
-    hset(h, HEADER_TIMESTAMP, String(ts));
-    const nonce = this.#nonce();
-    hset(h, HEADER_NONCE, nonce);
-    // the server verifies the decoded request path: a slug escapes its '#' on the wire
-    let signPath: Uint8Array = Buffer.from(path.split('?')[0]!, 'utf8');
-    try {
-      signPath = pathBytes(signPath);
-    } catch {
-      // a malformed escape is signed as written
-    }
-    hset(h, HEADER_SIGNATURE, sign(this.machineKey, method, signPath, raw, ts, this.machineID, nonce));
+    this.#signHeaders(h, method, path, raw);
     return this.#roundTrip(method, path, raw, h);
   }
 
@@ -589,7 +586,7 @@ export class AihubClient {
     return this.signedDoRaw('POST', '/api/v1/work-items', new GoTypedBody(CreateWorkItemRequest, { ...req, source }));
   }
 
-  /** SignedDo with a raw out. */
+  /** SignedDo with a raw out — Go's conformance door (conformance/aihub-invoke.mts SignedDo). */
   async signedDoRaw(method: string, path: string, body?: unknown): Promise<Buffer | null> {
     const data = await this.#signed(method, path, body);
     return data.length === 0 ? null : rawJSON(data);
@@ -717,7 +714,7 @@ export class AihubClient {
     return this.#raw('POST', '/api/v1/work-items/' + wi(id) + '/wrap', new GoTypedBody(api.WrapRequest, req));
   }
 
-  /** limit 0 = the server's default cap. */
+  /** limit 0 = the server's default cap — Go's conformance door (aihub-invoke.mts ListWorkItemsRaw); production reads go through listWorkItemsFilteredRaw. */
   listWorkItemsRaw(project: string, status: string, limit: number): Promise<Buffer | null> {
     return this.listWorkItemsFilteredRaw({ project, status, limit });
   }
@@ -869,14 +866,11 @@ export class AihubClient {
   }
 
   /**
-   * The fleet's live view (polyforge#286 dev.31): the machines whose last
-   * heartbeat summary AIHub keeps, each with the jobs the caller may read
-   * (an AIHub before it answers CORE-404 — the caller's, never a fallback).
+   * The fleet's live view (polyforge#286 dev.31), its answer byte for byte
+   * (`--json`): the machines whose last heartbeat summary AIHub keeps, each with
+   * the jobs the caller may read (an AIHub before it answers CORE-404 — the
+   * caller's, never a fallback).
    */
-  fleetLive(q: FleetLiveQuery): Promise<api.FleetLive> {
-    return this.#typed(api.FleetLive, 'GET', fleetLivePath(q));
-  }
-  /** fleetLive's answer byte for byte (`--json`). */
   fleetLiveRaw(q: FleetLiveQuery): Promise<Buffer | null> {
     return this.#raw('GET', fleetLivePath(q));
   }
@@ -971,7 +965,7 @@ export class AihubClient {
   async projectContacts(project: string, opts?: CallOptions): Promise<api.ProjectMemberContact[] | null> {
     return (await this.#typed(api.ProjectMemberContacts, 'GET', '/api/v1/projects/' + p(project) + '/members', undefined, opts)).contacts ?? null;
   }
-  /** The member face with the caller's own row kept (the spawn-time reporter resolution). */
+  /** The member face with the caller's own row kept — Go's conformance door (aihub-invoke.mts ProjectContactsWithCaller). */
   async projectContactsWithCaller(project: string, opts?: CallOptions): Promise<api.ProjectMemberContact[] | null> {
     return (await this.#typed(api.ProjectMemberContacts, 'GET', '/api/v1/projects/' + p(project) + '/members?include_caller=true', undefined, opts)).contacts ?? null;
   }
@@ -1003,17 +997,6 @@ export class AihubClient {
   /** The open alert records (all: the cleared ones kept too), newest first. */
   alertsRaw(all: boolean): Promise<Buffer | null> {
     return this.#raw('GET', '/api/v1/alerts' + (all ? '?state=all' : ''));
-  }
-  alerts(all: boolean): Promise<api.AlertsList> {
-    return this.#typed(api.AlertsList, 'GET', '/api/v1/alerts' + (all ? '?state=all' : ''));
-  }
-  /** Opens the record of req's key unless one is open (changed tells which). */
-  openAlert(req: api.AlertOpen): Promise<api.AlertChange> {
-    return this.#typed(api.AlertChange, 'POST', '/api/v1/alerts', new GoTypedBody(api.AlertOpen, req));
-  }
-  /** Clears an open record (changed false: it was cleared already). */
-  clearAlert(id: string, req: api.AlertClear): Promise<api.AlertChange> {
-    return this.#typed(api.AlertChange, 'POST', '/api/v1/alerts/' + p(id) + '/clear', new GoTypedBody(api.AlertClear, req));
   }
   alertSettings(): Promise<api.AlertSettings> {
     return this.#typed(api.AlertSettings, 'GET', '/api/v1/alerts/settings');
@@ -1051,9 +1034,6 @@ export class AihubClient {
     for (const k of Object.keys(set).sort()) if (set[k]) q.set(k, set[k]!);
     const s = q.toString();
     return this.#raw('GET', '/api/v1/notes' + (s ? '?' + s : ''));
-  }
-  note(noteID: string): Promise<api.RunNote> {
-    return this.#typed(api.RunNote, 'GET', '/api/v1/notes/' + p(noteID));
   }
 
   // ---- run summaries (api/runsummaries.go) ----------------------------------

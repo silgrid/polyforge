@@ -325,7 +325,7 @@ for (const harness of ['pi', 'claude'] as const) {
   test(`${harness} task exits mid-turn without a settlement frame`, { timeout }, async t => {
     const { cwd, service } = fixture(t);
     await assert.rejects(service.tasks.run(principal, { harness, cwd, env: { PF_TASK_ID: 'local' }, text: 'interrupt' }),
-      (error: unknown) => error instanceof PfError && /signal: killed/.test(error.message));
+      (error: unknown) => error instanceof PfError && /signal: SIGKILL/.test(error.message));
     assert.deepEqual(service.list(principal), []);
   });
 }

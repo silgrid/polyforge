@@ -6,7 +6,7 @@ import type { AihubClient } from '@polyforge/hub';
 import { GoRawJSON, PfError } from '@polyforge/kernel';
 import { ERROR_CODES, LandingRecordAttr, type EngineResponse } from '@polyforge/contract/host';
 import type { Guard, Run } from '../guard/index.ts';
-import { stepInput, trimSpace } from '../request.ts';
+import { stepArgs } from '../request.ts';
 import { append, rows } from '../tools/records.ts';
 import { frozenLane } from '../tools/snapshot.ts';
 import type { ProjectSettings } from '../tools/index.ts';
@@ -15,7 +15,7 @@ import { envVerb } from './stepenvdeploy.ts';
 import { hubVerb, stepFileSource, stepHubSink } from './stephub.ts';
 import { followupVerb } from './stepfollowup.ts';
 import { noteVerb } from './stepnote.ts';
-import { forwardMemoryRead, forwardMemorySearchQuery, stepRememberAs } from './stepmem.ts';
+import { forwardMemoryRead, forwardMemorySearchQuery, stepRememberAs, type StepRememberRequest } from './stepmem.ts';
 import { resolveRefs, type Op } from './ops.ts';
 import type { StepHubContext, StepJob } from './types.ts';
 
@@ -43,12 +43,14 @@ async function serve(sc: StepCall, verb: string, args: GoRawJSON): Promise<Engin
   switch (verb) {
     case 'recall': return recallVerb(sc, args);
     case 'memory.show': {
-      const { id } = stepInput(args, ['id']);
+      const { id } = stepArgs(args, { id: 'string' }) as { id?: string };
       if (!id?.trim()) throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'memory show: the memory id is required');
       return forwardMemoryRead(sc.cell, id, sc.j.project);
     }
-    case 'remember': return stepRememberAs(sc.cell, sc.j, stepInput(args, ['Type', 'Title', 'Content', 'Project', 'work_item'], { list: 'Tags', name: 'daemon.stepRememberRequest' }));
-    case 'env.deploy': return envVerb(sc, 'deploy', args);
+    case 'remember': return stepRememberAs(sc.cell, sc.j, stepArgs(args, {
+      Type: 'string', Title: 'string', Content: 'string', Project: 'string', Tags: 'strings', work_item: 'string',
+    }) as StepRememberRequest);
+    case 'env.deploy': return envVerb(sc, args);
     case 'note.add': case 'note.mark': case 'note.list': return noteVerb(sc, verb, args);
     case 'followup.add': case 'followup.list': return followupVerb(sc, verb, args);
     default:
@@ -58,7 +60,7 @@ async function serve(sc: StepCall, verb: string, args: GoRawJSON): Promise<Engin
 }
 
 export function productionSteps(cell: ProductionSteps): StepServices {
-  const invoke: NonNullable<StepServices['memory']> = async (scope, verb, args, signal) => {
+  const invoke: NonNullable<StepServices['call']> = async (scope, verb, args, signal) => {
     const { wi, project, step, round, session } = scope;
     return cell.guard.withStep(wi, session, async run => {
       signal?.throwIfAborted();
@@ -127,11 +129,13 @@ export function productionSteps(cell: ProductionSteps): StepServices {
     const memory = await stepInjection({ dir, item, policy, recall: recallSnapshot(cell.hub) });
     return { slug: item.slug, memory };
   }
-  return { unknown: invoke, memory: invoke, hub: invoke, note: invoke, followup: invoke, env: invoke, flush, prepare };
+  return { call: invoke, flush, prepare };
 }
 
 async function recallVerb(sc: StepCall, raw: GoRawJSON | undefined): Promise<EngineResponse> {
-  const a = stepInput(raw, ['q', 'type', 'match'], { list: 'tags', limit: 'limit' });
+  const a = stepArgs(raw, { q: 'string', type: 'string', match: 'string', tags: 'strings', limit: 'int' }) as {
+    q?: string; type?: string; match?: string; tags?: string[] | null; limit?: number | bigint;
+  };
   const q = new Map<string, string>([['q', a.q ?? '']]);
   if (a.type) q.set('type', a.type);
   if ((a.tags?.length ?? 0) > 0) q.set('tags', a.tags!.join(','));

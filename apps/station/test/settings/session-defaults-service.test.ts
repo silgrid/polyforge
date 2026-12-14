@@ -46,12 +46,13 @@ test('concurrent field saves compose, authorization is checked before commit and
   const path = join(state, 'session-defaults.json');
   assert.deepEqual(await readdir(state), ['session-defaults.json']);
   await writeFile(path, '{"pi":');
+  // A file this version cannot read is overwritten by the next save, not kept aside.
   await service.write(selectPi, noop);
-  const [aside] = (await readdir(state)).filter(name => name.startsWith('session-defaults.json.damaged-'));
-  assert.equal(await readFile(join(state, aside), 'utf8'), '{"pi":');
+  assert.deepEqual(await readdir(state), ['session-defaults.json']);
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { pi: { requested: { model: { id: 'native-model', provider: 'fixture' } } } });
 });
 
-function damagedDefaults(t: TestContext, state: string) {
+function notedService(t: TestContext, state: string) {
   const model = { id: 'native-model', provider: 'fixture', name: 'Native Pi Fixture', efforts: ['high'] };
   const unstarted = { start: async () => assert.fail('defaults must not start a session'), available: async () => true };
   const service = createSessionDefaults({ state, cwd: state, adapters: {
@@ -66,10 +67,10 @@ function damagedDefaults(t: TestContext, state: string) {
   };
 }
 
-test('a defaults file that is not JSON is reported once, leaves new sessions without defaults and is moved aside by the next save', async t => {
+test('a defaults file that is not JSON reads as absent, without a note, and is overwritten by the next save', async t => {
   const state = await mkdtemp(join(tmpdir(), 'station-defaults-damaged-'));
   t.after(() => rm(state, { recursive: true, force: true }));
-  const { service, path, aside, reports } = damagedDefaults(t, state);
+  const { service, path, aside, reports } = notedService(t, state);
   await writeFile(path, '{"pi":');
   assert.equal(service.initialOptions('pi'), undefined);
   assert.equal(service.initialOptions('claude'), undefined);
@@ -77,45 +78,39 @@ test('a defaults file that is not JSON is reported once, leaves new sessions wit
   assert.deepEqual([piRow.model, claudeRow.permission.requested.id], ['', 'allow-all']);
   assert.equal(await readFile(path, 'utf8'), '{"pi":');
   assert.deepEqual(await aside(), []);
-  assert.equal(reports().length, 1);
+  assert.equal(reports().length, 0);
 
   await service.write({ harness: 'claude', access: presets.ask }, noop);
-  const [moved] = await aside();
-  assert.equal(await readFile(join(state, moved), 'utf8'), '{"pi":');
+  assert.deepEqual(await aside(), []);
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { claude: { access: presets.ask } });
   assert.deepEqual(service.initialOptions('claude')?.access, presets.ask);
 
-  // Something that is not a regular file is left alone and stays unreadable.
+  // Something that is not a regular file reads as absent; a save over it still fails.
   await rm(path);
   await mkdir(path);
-  assert.throws(() => service.initialOptions('pi'), { httpStatus: 503 });
-  await assert.rejects(service.read(noop), { httpStatus: 503 });
+  assert.equal(service.initialOptions('pi'), undefined);
   await assert.rejects(service.write({ harness: 'claude', access: null }, noop), { httpStatus: 503 });
   assert.ok((await stat(path)).isDirectory());
 });
 
-test('a defaults row a newer version wrote counts as absent; the other row still applies and the next save keeps the file aside whole', async t => {
+test('a defaults row a newer version wrote makes the whole file read as absent, and the next save replaces it', async t => {
   const state = await mkdtemp(join(tmpdir(), 'station-defaults-newer-'));
   t.after(() => rm(state, { recursive: true, force: true }));
-  const { service, path, aside, reports } = damagedDefaults(t, state);
+  const { service, path, aside, reports } = notedService(t, state);
   const model = { id: 'native-model', provider: 'fixture' };
   const newer = JSON.stringify({ pi: { requested: { model } }, claude: { requested: { effort: 'ultra' } } }, null, 2);
   await writeFile(path, newer);
-  assert.deepEqual(service.initialOptions('pi')?.requested, { model });
+  assert.equal(service.initialOptions('pi'), undefined);
   assert.equal(service.initialOptions('claude'), undefined);
   const { harnessDefaults: [piRow, claudeRow] } = await service.read(noop);
-  assert.deepEqual([piRow.model, claudeRow.permission.requested.id], [JSON.stringify(['fixture', 'native-model']), 'allow-all']);
+  assert.deepEqual([piRow.model, claudeRow.permission.requested.id], ['', 'allow-all']);
   assert.equal(await readFile(path, 'utf8'), newer);
-  assert.equal(reports().length, 1);
+  assert.equal(reports().length, 0);
 
-  await service.write({ harness: 'pi', field: 'effort', value: 'high' }, noop);
-  const [moved] = await aside();
-  assert.equal(await readFile(join(state, moved), 'utf8'), newer);
-  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { pi: { requested: { model, effort: 'high' } } });
-  // A whole file is replaced in place again.
-  await service.write({ harness: 'claude', access: presets.ask }, noop);
-  assert.deepEqual(await aside(), [moved]);
-  assert.deepEqual(service.initialOptions('claude')?.access, presets.ask);
+  await service.write({ harness: 'pi', field: 'model', value: JSON.stringify(['fixture', 'native-model']) }, noop);
+  assert.deepEqual(await aside(), []);
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { pi: { requested: { model } } });
+  assert.deepEqual(service.initialOptions('pi')?.requested, { model });
 });
 
 test('standalone Effort follows the catalog default in settings and is checked against the active Pi model on resume', async t => {
@@ -200,7 +195,7 @@ test('Claude rechecks saved Effort against the catalog in the session directory 
 test('the defaults file keeps each row\'s point alone; a point this version cannot read reads as 按需确认 and keeps its row', async t => {
   const state = await mkdtemp(join(tmpdir(), 'station-defaults-access-'));
   t.after(() => rm(state, { recursive: true, force: true }));
-  const { service, path, aside } = damagedDefaults(t, state);
+  const { service, path, aside } = notedService(t, state);
   await service.write({ harness: 'claude', access: presets.guard }, noop);
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { claude: { access: presets.guard } });
   // An earlier version's 项目内隔离 and a point with a key this version does not know: each row stays, asking first.

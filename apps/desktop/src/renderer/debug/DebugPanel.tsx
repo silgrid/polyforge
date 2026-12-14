@@ -22,7 +22,7 @@ import { usePoll } from '@polyforge/ui/kit/browser';
 import { Button } from '@polyforge/ui/kit/components';
 import { HostResources } from './HostResources.tsx';
 import {
-  copyJson, debugIssues, debugPollMs, debugPollTimeoutMs, debugTickMs, debugVerdict, emptyServerReading, hostNow, loopbackHost,
+  ago, copyJson, debugIssues, debugPollMs, debugPollTimeoutMs, debugTickMs, debugVerdict, emptyServerReading, hostNow, loopbackHost,
   parseDebugSnapshot, pollAnswered, pollCancelled, pollFailed, pollStarted, poolCount, roundTrips, routeLabel, sourceLabels, streamChannels,
   streamState,
 } from './debug-state.ts';
@@ -52,7 +52,6 @@ const busyLabels: Record<keyof DebugSessionRow['busy'], string> = {
   forking: sessionHoldLabels.forking,
 };
 const shortId = (id: string) => id.length > 10 ? `${id.slice(0, 8)}…` : id;
-const ago = (ms: number) => `${formatDuration(ms)}前`;
 const shown = () => document.visibilityState === 'visible';
 
 /** The page's surroundings, fixed for its life: its shell, the protocol it loaded over, https or not, loopback or not. */

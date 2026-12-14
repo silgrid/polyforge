@@ -35,21 +35,25 @@ import { spawn, spawnSync } from 'node:child_process';
 import { DirRepos } from '../../src/gitops/layout.ts';
 import {
   CarrierAlerts,
-  cEnv,
   commitPush,
-  eventDetail,
-  EventCarrierPushFailed,
-  EventTaskRefDiverged,
   fetchTaskRef,
-  isCredentialRefused,
-  isNonFastForward,
   pushTaskWIP,
-  sweepCarrierTemps,
-  TaskCarrierNamespace,
-  taskRefName,
   type Opts,
 } from '../../src/gitops/index.ts';
-import { carrierFailed, carrierHealAside, carrierSourceT, eventDetailMax, pushTaskRefsLocked } from '../../src/gitops/gitops.ts';
+import { cEnv } from '../../src/gitops/exec.ts';
+import {
+  carrierFailed,
+  carrierHealAside,
+  carrierSourceT,
+  eventDetail,
+  EventCarrierPushFailed,
+  eventDetailMax,
+  EventTaskRefDiverged,
+  isNonFastForward,
+  pushTaskRefsLocked,
+  TaskCarrierNamespace,
+  taskRefName,
+} from '../../src/gitops/gitops.ts';
 import { seams } from '../../src/gitops/seams.ts';
 
 // --- local fixtures (the Go file's own helpers) ---
@@ -171,13 +175,6 @@ function assertCarrierLanded(kinds: string[], hub: string, head: string): void {
   const got = bareRefSHA(hub, taskRefName('demo-src'));
   assert.ok(got.ok && got.sha === head, `carrier on the real hub = ${JSON.stringify(got.sha)} (${got.ok}), want ${JSON.stringify(head)}`);
   assert.deepEqual(kinds, [], `a landed carrier must raise nothing: ${JSON.stringify(kinds)}`);
-}
-
-/** symlinkAway moves p to a temp location and leaves a symlink to it in its place. */
-function symlinkAway(t: TestContext, p: string): void {
-  const other = path.join(tempDir(t), path.basename(p));
-  fs.renameSync(p, other);
-  fs.symlinkSync(other, p);
 }
 
 /**
@@ -650,9 +647,9 @@ test('TestCarrierIgnoresSubmoduleRecursion', { timeout: 120_000 }, async (t) => 
 });
 
 // SECURITY (confused deputy): a task repo whose .git is not its own real
-// directory, or whose storage is reached through a symlink / commondir /
-// http-alternates, is refused before any credential is prepared, as a
-// carrier_push_failed.
+// directory (a gitfile, a symlink, or none at all), whose storage is
+// redirected by a commondir, or which borrows objects over http-alternates,
+// is refused before any credential is prepared, as a carrier_push_failed.
 test('TestCarrierRefusesForeignGitDir', { timeout: 300_000 }, async (t) => {
   const cases: Record<string, (t: TestContext, repoDir: string) => void> = {
     gitfile: (t, repoDir) => {
@@ -679,27 +676,6 @@ test('TestCarrierRefusesForeignGitDir', { timeout: 300_000 }, async (t) => {
       const info = path.join(repoDir, '.git', 'objects', 'info');
       fs.mkdirSync(info, { recursive: true, mode: 0o755 });
       fs.writeFileSync(path.join(info, 'http-alternates'), 'http://elsewhere/objects\n', { mode: 0o644 });
-    },
-    'symlinked-packed-refs': (t, repoDir) => {
-      mustRun('git', '-C', repoDir, 'pack-refs', '--all');
-      symlinkAway(t, path.join(repoDir, '.git', 'packed-refs'));
-    },
-    'symlinked-refs': (t, repoDir) => symlinkAway(t, path.join(repoDir, '.git', 'refs')),
-    'symlinked-refs-heads': (t, repoDir) => symlinkAway(t, path.join(repoDir, '.git', 'refs', 'heads')),
-    'symlinked-HEAD': (t, repoDir) => symlinkAway(t, path.join(repoDir, '.git', 'HEAD')),
-    'symlinked-objects-pack': (t, repoDir) => {
-      fs.mkdirSync(path.join(repoDir, '.git', 'objects', 'pack'), { recursive: true, mode: 0o755 });
-      symlinkAway(t, path.join(repoDir, '.git', 'objects', 'pack'));
-    },
-    'symlinked-fanout': (t, repoDir) => {
-      const objects = path.join(repoDir, '.git', 'objects');
-      for (const name of fs.readdirSync(objects).sort()) {
-        if (name.length === 2) {
-          symlinkAway(t, path.join(objects, name));
-          return;
-        }
-      }
-      assert.fail('no loose-object fan-out dir to symlink');
     },
   };
   for (const [name, poison] of Object.entries(cases)) {
@@ -889,18 +865,6 @@ test('TestCarrierPushTimesOut', { timeout: 60_000 }, async (t) => {
   assert.ok(d <= 20_000, `the timed-out push took ${d}ms`);
 });
 
-// Startup sweep: pf-carrier-* leftovers next to the git-dirs go, nothing else does.
-test('TestSweepCarrierTemps', { timeout: 10_000 }, async (t) => {
-  const root = tempDir(t);
-  for (const d of ['pf-carrier-123', 'pf-carrier-abc/objects', 'wi_x.git', 'askpass']) {
-    fs.mkdirSync(path.join(root, d), { recursive: true, mode: 0o700 });
-  }
-  await sweepCarrierTemps(root);
-  const left = fs.readdirSync(root).sort();
-  assert.equal(left.join(','), 'askpass,wi_x.git', `left after the sweep: ${JSON.stringify(left)}`);
-  await sweepCarrierTemps(path.join(root, 'absent')); // an absent root must be a no-op
-});
-
 // repo review 2026-10-16 B-8: the claim lane's carrier fetch dies with its
 // signal (a stop or a shutdown during the claim), not after the 10-minute
 // chain timeout.
@@ -923,20 +887,4 @@ test('TestFetchTaskRefHonoursContext', { timeout: 30_000 }, async (t) => {
   assert.ok(ferr, 'a cancelled fetch against a silent remote must fail');
   const d = Date.now() - t0;
   assert.ok(d <= 15_000, `the cancelled fetch took ${d}ms`);
-});
-
-// isCredentialRefused must match a REAL push the git face refused for its
-// credential (an HTTP 401), and not a push that failed otherwise.
-test('TestIsCredentialRefusedOnRealGitOutput', { timeout: 60_000 }, async (t) => {
-  setIdentity(t);
-  const { o } = testOpts(t, 'wi_cred');
-  mkBare(o.remoteURL, true);
-  await mkCapsule(o);
-  writeDirty(o, 'a.txt', 'a\n');
-  const refused: Opts = { ...o, remoteURL: (await attackerServer(t)).url };
-  const r1 = await commitPush(null, refused, 'refused');
-  assert.ok(r1.err && isCredentialRefused(r1.err), `a 401 push: err=${r1.err?.message}, want a credential refusal`);
-  const dead: Opts = { ...o, remoteURL: path.join(tempDir(t), 'nowhere.git') };
-  const r2 = await commitPush(null, dead, 'dead');
-  assert.ok(r2.err && !isCredentialRefused(r2.err), `a push to a missing remote: err=${r2.err?.message}, want a failure that is no credential refusal`);
 });

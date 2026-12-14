@@ -2,8 +2,10 @@
 //
 // taskrepo is polyforge's one way to start git (command) and reads a
 // capsule's task repos with it: the task repos under a repos/ directory
-// (names) and one hardened read in one of them (git). A task repo is
-// agent-controlled, so no git polyforge runs starts a program the
+// (names), one hardened read in one of them (git), and the shared run
+// wrapper every local git caller uses (runGit: command's hardening plus
+// the caller's own deadline, environment, extra flags, refusal wording
+// and trimmed stdout). A task repo is agent-controlled, so no git polyforge runs starts a program the
 // repository's own config names: fsmonitor, hooks, ssh command and external
 // diff are pinned on the command line, which outranks every config file.
 // git() adds the read's own rules: system config ignored, inherited GIT_*
@@ -270,16 +272,33 @@ async function resolveGit(envList: readonly string[]): Promise<string | Error> {
   return found ?? new Error('exec: "git": executable file not found in $PATH');
 }
 
+/** The options of one hardened git run: its deadline (timeoutMs, or a signal the caller owns), its environment, extra arguments between the hardening flags and the caller's, its refusal wording, and whether its stdout is trimmed. */
+export interface GitRun {
+  timeoutMs?: number;
+  signal?: AbortSignal | null;
+  env?: string[] | null;
+  flags?: readonly string[];
+  error?: (r: CmdResult, args: readonly string[]) => Error;
+  trim?: boolean;
+}
+
+/** One hardened git command in dir, run to its end: its stdout, or a rejection as error words the failure; without error the raw result, for a caller that judges the failure itself. */
+export async function runGit(dir: string, options: GitRun & { error: (r: CmdResult, args: readonly string[]) => Error }, ...args: string[]): Promise<string>;
+export async function runGit(dir: string, options: GitRun, ...args: string[]): Promise<CmdResult>;
+export async function runGit(dir: string, options: GitRun, ...args: string[]): Promise<string | CmdResult> {
+  const cmd = command(options.timeoutMs !== undefined ? AbortSignal.timeout(options.timeoutMs) : options.signal ?? null, options.env ?? null, dir, ...(options.flags ?? []), ...args);
+  const r = await cmd.run();
+  if (r.err !== null && options.error !== undefined) throw options.error(r, args);
+  return options.error === undefined ? r : options.trim ? r.stdout.trim() : r.stdout;
+}
+
+/** The refusal the tools word alike: git's own stderr, else the failure's message. */
+export const gitStderr = (r: CmdResult): Error => new Error(r.stderr || r.err!.message);
+
 /** Runs one hardened git read in dir and answers its stdout (rejecting with an error naming git's stderr when it fails). */
 export async function git(dir: string, ...args: string[]): Promise<string> {
-  const cmd = command(AbortSignal.timeout(readTimeoutMs), null, dir, '--no-optional-locks', '--literal-pathspecs', ...args);
-  const r = await cmd.run();
-  if (r.err) {
-    let msg = r.stderr.trim();
-    if (msg === '') msg = r.err.message;
-    throw new Error(`git ${args.join(' ')}: ${msg}`, { cause: r.err });
-  }
-  return r.stdout;
+  return runGit(dir, { timeoutMs: readTimeoutMs, flags: ['--no-optional-locks', '--literal-pathspecs'],
+    error: (r, a) => new Error(`git ${a.join(' ')}: ${r.stderr.trim() || r.err!.message}`, { cause: r.err }) }, ...args);
 }
 
 /** Answers the task repos under reposDir (sorted): every directory not starting with a dot; [] when it cannot be read. */

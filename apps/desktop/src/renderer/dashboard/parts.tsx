@@ -3,11 +3,11 @@ import { createContext, useContext } from 'react';
 import type { ReactNode } from 'react';
 import type { DashboardGap, Row } from '../../../../../packages/contract/src/index.ts';
 import { usePhone } from '@polyforge/ui/kit/browser';
+import type { HostError } from '@polyforge/ui/kit/browser';
 import { FailureReason } from '@polyforge/ui/kit/components';
 import type { SettingsPage, SettingsTarget } from '@polyforge/ui/kit/state';
 import { Button, ErrorDetail } from '@polyforge/ui/kit/components';
 import { itemNumber, itemTitle } from '@polyforge/ui/kit/state';
-import type { DashboardReadError } from './reads.ts';
 
 /** Where a 「去设置 ›」 goes (v1 §8, v2 §10): the selected AIHub's connection or key, a project, 工作空间, 用户. */
 export type Jump = { to: 'aihub' } | { to: 'key' } | { to: 'project'; project?: string } | { to: 'workspaces' } | { to: 'users' };
@@ -51,7 +51,7 @@ export function GapNote({ gap, retry }: { gap: DashboardGap; retry?: () => void 
 }
 
 /** A read that failed outright: the host's sentence (its longer words under 「详情」) and 「重试」. */
-export function ReadError({ error, retry, what }: { error: DashboardReadError; retry?: () => void; what?: string }) {
+export function ReadError({ error, retry, what }: { error: HostError; retry?: () => void; what?: string }) {
   return <div className="dash-note" data-tone="error">
     <ErrorDetail detail={error.detail}>{what ? `${what}：${error.message}` : error.message}</ErrorDetail>
     {retry && <Button size="small" onClick={retry}>重试</Button>}

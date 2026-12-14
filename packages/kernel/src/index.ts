@@ -2,6 +2,7 @@ export * from './atomicfile/index.ts';
 export * from './crashpoint/index.ts';
 export * from './errors/index.ts';
 export * from './exec/index.ts';
+export * from './exec/group.ts';
 export * from './proc/index.ts';
 export * from './secretpat/index.ts';
 export * from './wait/index.ts';

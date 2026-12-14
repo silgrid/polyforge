@@ -352,8 +352,8 @@ test('aihub client: two identical signed requests in one second carry their own 
   const key = privateKeyFromSeed(Buffer.alloc(32, 7));
   const c = new AihubClient('http://hub.invalid', 'k', { transport, now: () => 1_764_800_000_250 });
   c.setMachineIdentity('m1', key);
-  await c.signedDoRaw('POST', '/api/v1/work-items', { goal: 'same' });
-  await c.signedDoRaw('POST', '/api/v1/work-items', { goal: 'same' });
+  await c.createWorkItemStamped({ goal: 'same' }, 'butler');
+  await c.createWorkItemStamped({ goal: 'same' }, 'butler');
   await c.forward('POST', '/api/v1/work-items?x=1', Buffer.from('{"goal":"same"}'), 'application/json', { sign: true });
   await c.forward('POST', '/api/v1/work-items?x=1', Buffer.from('{"goal":"same"}'), 'application/json', { sign: true });
   assert.equal(sent.length, 4);

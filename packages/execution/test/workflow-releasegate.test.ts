@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { cutoffDecision, evaluateReleaseGate, frozenLandings, frozenSince, knownRedVerdict, latestBatch, manualChecksOf, rehearsalCoverage, replaceGateSection, rulingsProblems, unbatchedLandings, type GateInputs, type GateNote, type GateWorkItem } from '@polyforge/contract/host';
+import { cutoffDecision, evaluateReleaseGate, frozenLandings, knownRedVerdict, latestBatch, manualChecksOf, rehearsalCoverage, rulingsProblems, unbatchedLandings, type GateInputs, type GateNote, type GateWorkItem } from '@polyforge/contract/host';
 import { releasePlanOf, releaseTicketDraft, renderGateSection, setPlanEntries, stampOf } from '../../contract/index.ts';
 
 interface Vectors {
@@ -97,12 +97,6 @@ test('release gate: the cutoff sends late tickets to the next version', { timeou
   assert.deepEqual(cutoffDecision('v4', plans, now, false), { milestone: null, redirected: true, cutoff_at: '2026-12-07T11:00:00Z' });
   assert.deepEqual(cutoffDecision('v5', plans, now, false), { milestone: 'v5', redirected: false, cutoff_at: '' });
   assert.deepEqual(cutoffDecision('v9', plans, now, false), { milestone: 'v9', redirected: false, cutoff_at: '' });
-});
-
-test('release gate: frozen from the earliest open version ticket that found its milestone finished', { timeout: 10_000 }, () => {
-  const v = (id: string, status: string, frozen?: string): GateWorkItem => ({ id, status, attrs: { release: { milestone: id, ...(frozen ? { frozen_at: frozen } : {}) } } });
-  assert.equal(frozenSince([v('a', 'draft')]), '');
-  assert.equal(frozenSince([v('a', 'done', '2026-12-01T00:00:00Z'), v('b', 'needs_owner', '2026-12-07T00:00:00Z'), v('c', 'draft', '2026-12-06T00:00:00Z')]), '2026-12-06T00:00:00Z');
 });
 
 test('release gate: rulings are landed, deferred or released as is', { timeout: 10_000 }, () => {
@@ -218,17 +212,12 @@ test('release gate 2e: a branch that rehearses releases only a commit its latest
   assert.equal(evaluateReleaseGate(world({ batches: [] })).rehearsal, null);
 });
 
-test('release gate: the section reads as a report and replaces itself in place', { timeout: 10_000 }, () => {
+test('release gate: the section reads as a report', { timeout: 10_000 }, () => {
   const r = evaluateReleaseGate(world({ knownReds: [{ id: 'wi_f', slug: 'p#9', status: 'done', attrs: { known_red: { branch: 'main', state: 'open' } } }] }));
   const body = renderGateSection(r, '2026-12-07T12:00:00Z');
   assert.match(body, /^检查于 2026-12-07T12:00:00Z。/);
   assert.match(body, /\n- 不通过 2\. main 最新一批是绿的/);
   assert.match(body, /\n  - PF-RELEASE-KNOWN_RED：p#9（not fixed and not waived）/);
-  const once = replaceGateSection('## 范围\n\nx\n\n## 已定\n\n- a【照发】\n', body);
-  assert.match(once, /\n## 已定\n\n- a【照发】\n\n## 发版门禁\n\n检查于/);
-  const twice = replaceGateSection(once, 'new');
-  assert.equal(twice, '## 范围\n\nx\n\n## 已定\n\n- a【照发】\n\n## 发版门禁\n\nnew\n');
-  assert.equal(replaceGateSection('## 发版门禁\n\nold\n\n## 后记\n\ny\n', 'new'), '## 发版门禁\n\nnew\n\n## 后记\n\ny\n');
 });
 
 test('release gate 2c: a landed ticket of the milestone must be in a finished batch of the branch', { timeout: 10_000 }, () => {

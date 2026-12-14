@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { connectionLost } from './host-login.ts';
 import { connectionRecoveries, subscribeConnection } from './connection-status.ts';
 
 /**
@@ -35,4 +36,46 @@ export function useReadAgain(reload: () => void): () => void {
     latest.current();
   }, [again]);
   return lost;
+}
+
+/** A scope's reads and writes: `epoch` counts its writes, so a read that started before one is not shown. */
+type ReadScope = { epoch: number };
+type ScopedLoad<T, F> = { scope: ReadScope; revision: number; data?: T; failure?: F };
+
+/**
+ * One host read kept per scope (pass a changed scope on reconnect), read while `active` and again on refresh(). A
+ * write (`wrote`) ends the reads already running: an answer from before it is dropped and read again, so it never
+ * shows over the write; `project` updates what is shown meanwhile. A failed read keeps what this scope read before.
+ */
+export function useScopedRead<T, F>(scope: string | undefined, active: boolean, read: (signal: AbortSignal) => Promise<T>,
+  failed: (error: unknown) => F) {
+  const generation = useMemo<ReadScope | undefined>(() => scope ? { epoch: 0 } : undefined, [scope]);
+  const [load, setLoad] = useState<ScopedLoad<T, F>>();
+  const [revision, setRevision] = useState(0);
+  const refresh = useCallback(() => setRevision(value => value + 1), []);
+  // No answer leaves the read running as far as the page shows (the connection bar says why); it goes again once back.
+  const lost = useReadAgain(refresh);
+  useEffect(() => {
+    if (!generation) { setLoad(undefined); return; }
+    if (!active) return;
+    const controller = new AbortController();
+    const epoch = generation.epoch;
+    function finish(commit: () => void) {
+      if (controller.signal.aborted) return;
+      if (epoch !== generation!.epoch) refresh();
+      else commit();
+    }
+    read(controller.signal).then(data => finish(() => setLoad({ scope: generation, revision, data })),
+      error => finish(() => connectionLost(error) ? lost() : setLoad(previous => ({ scope: generation, revision,
+        data: previous?.scope === generation ? previous.data : undefined, failure: failed(error) }))));
+    return () => controller.abort();
+  }, [generation, active, revision, refresh, read, failed, lost]);
+  const current = generation && load?.scope === generation ? load : undefined;
+  const loading = Boolean(active && generation && current?.revision !== revision);
+  function wrote(project?: (data: T) => T) {
+    if (!generation) return;
+    generation.epoch++;
+    if (project) setLoad(previous => previous?.scope === generation && previous.data ? { ...previous, data: project(previous.data) } : previous);
+  }
+  return { current, loading, refresh, wrote };
 }

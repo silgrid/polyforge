@@ -22,9 +22,10 @@ import { GoRawJSON } from '@polyforge/kernel';
 import { ERROR_CODES, encodeDocument, type api } from '@polyforge/contract/host';
 import { PfError, asPfError, errorText, mask, writeAsync } from '@polyforge/kernel';
 import { checkEnvDecl, EnvDeclDir, envNameOf, type EnvDecl, type EnvStep } from '../../../contract/index.ts';
-import { command, env as gitEnv } from '../taskrepo/index.ts';
 import { CheckEnvAllowlist } from '@polyforge/hub/host';
-import { checkTarget, readHostValues } from './hostconfig.ts';
+import { readHostValues } from './hostconfig.ts';
+import { extraField } from '../analysis/rounds.ts';
+import { runGit } from '../taskrepo/index.ts';
 import {
   ResultFailed, ResultOK, ResultRunning, ResultTimeout, RunMarkerVar, envsRoot, readRecord, runDir, writeRecord, writeRecordSync,
   type DeployRecord,
@@ -77,12 +78,7 @@ interface RepoCopy {
 }
 
 async function git(dir: string, ...args: string[]): Promise<string> {
-  const r = await command(AbortSignal.timeout(EnvGitTimeoutMs), gitEnv(null), dir, ...args).run();
-  if (r.err) {
-    const msg = r.stderr.trim();
-    throw new Error(`git ${args[0] ?? ''}: ${msg !== '' ? msg : r.err.message}`, { cause: r.err });
-  }
-  return r.stdout;
+  return runGit(dir, { timeoutMs: EnvGitTimeoutMs, error: (r, a) => new Error(`git ${a[0] ?? ''}: ${r.stderr.trim() || r.err!.message}`, { cause: r.err }) }, ...args);
 }
 
 const safeRepo = (name: string): boolean => /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(name) && !name.endsWith('.git');
@@ -188,7 +184,6 @@ async function rowOf(c: EnvsContext, project: string, name: string, f: FoundDecl
 
 /** Every environment the project's repositories declare on their default branches. */
 export async function listEnvs(c: EnvsContext, project: string): Promise<EnvRow[]> {
-  checkTarget(project, 'x');
   const rows: EnvRow[] = [];
   for (const r of await syncRepos(c, project)) {
     if (r.head === '') continue;
@@ -206,7 +201,6 @@ export async function listEnvs(c: EnvsContext, project: string): Promise<EnvRow[
 
 /** One environment in detail. */
 export async function showEnv(c: EnvsContext, project: string, env: string): Promise<EnvRow & { deploy: string; health: string }> {
-  checkTarget(project, env);
   const f = await findDecl(c, project, env, '');
   return { ...(await rowOf(c, project, env, f)), deploy: f.decl?.deploy.run ?? '', health: f.decl?.health?.run ?? '' };
 }
@@ -313,7 +307,6 @@ export async function deployEnv(c: EnvsContext, req: DeployRequest): Promise<Dep
     wi = it.id;
   }
   project = projectOf(c, project);
-  checkTarget(project, req.env);
   const key = `${project}/${req.env}`;
   if (inflight.has(key)) throw new PfError(ERROR_CODES.ErrDaemonConflict, `env ${req.env} (${project}) is being deployed on this host already`);
   inflight.add(key);
@@ -363,22 +356,10 @@ export interface StepDeployAnswer {
 export const ResultSkipped = 'skipped';
 export const ResultBusy = 'busy';
 
-function leaseExtra(err: unknown, key: string): string {
-  const pe = asPfError(err);
-  if (pe === null || pe.extra === undefined) return '';
-  try {
-    const v = (JSON.parse(pe.extra.text) as Record<string, unknown>)[key];
-    return typeof v === 'string' ? v : '';
-  } catch {
-    return '';
-  }
-}
-
 /** deployForStep: one deploy a step asked for its own work item (a refusal throws a PfError before anything ran). */
 export async function deployForStep(c: EnvsContext, req: StepDeployRequest): Promise<StepDeployAnswer> {
   const it = await c.hub.getWorkItem(req.wi);
   const project = it.project;
-  checkTarget(project, req.env);
   const key = `${project}/${req.env}`;
   if (inflight.has(key)) throw new PfError(ERROR_CODES.ErrDaemonConflict, `env ${req.env} (${project}) is being deployed on this host already`);
   inflight.add(key);
@@ -423,7 +404,7 @@ async function takeEnvLease(c: EnvsContext, project: string, env: string): Promi
   try {
     token = (await hub.acquireLease(EnvLeaseKind, req)).token ?? '';
   } catch (err) {
-    if (leaseExtra(err, 'reason') === 'LEASE_HELD') return { busy: `env ${env} (${project}) is held by machine ${leaseExtra(err, 'machine_id') || '?'} until ${leaseExtra(err, 'expires_at') || '?'}` };
+    if (extraField(err, 'reason') === 'LEASE_HELD') return { busy: `env ${env} (${project}) is held by machine ${extraField(err, 'machine_id') || '?'} until ${extraField(err, 'expires_at') || '?'}` };
     throw new PfError(ERROR_CODES.ErrDaemonConflict, `env ${env} is shared and its lease (kind ${EnvLeaseKind}) could not be taken: ${errorText(err)}`);
   }
   const held = { ...req, token } as api.LeaseAcquire;

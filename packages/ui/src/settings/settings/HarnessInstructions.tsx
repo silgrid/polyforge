@@ -26,20 +26,8 @@ type Draft = { text: string; version: string };
 const path = '/api/settings/harness-instructions';
 const maxBytes = 256 * 1024;
 
-function readSide(value: unknown): Side | undefined {
-  const side = object(value);
-  if (!side || typeof side.file !== 'string' || typeof side.exists !== 'boolean' || typeof side.content !== 'string' ||
-      typeof side.version !== 'string' || (side.error !== undefined && typeof side.error !== 'string')) return;
-  return { file: side.file, exists: side.exists, content: side.content, version: side.version,
-    ...(typeof side.error === 'string' ? { error: side.error } : {}) };
-}
-
 function readSnapshot(value: unknown): Snapshot {
-  const data = object(value);
-  const claude = readSide(data?.claude);
-  const pi = readSide(data?.pi);
-  if (!claude || !pi) throw new Error('主机返回了无效的 AGENTS.md 设置。');
-  return { claude, pi };
+  return object(value) as Snapshot;
 }
 
 /** A Harness's AGENTS.md tab: one read each time it shows (a desktop's), then the file in a text area and 「保存」. */

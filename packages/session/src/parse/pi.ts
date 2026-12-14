@@ -5,7 +5,7 @@
 //   - decodePi: one line in, one normalized record out (PiRecord), reading the fields the workstation's adapter
 //     (packages/session/src/adapters/pi.ts, the reference parser, cut-list O3) and the engine read, with V's
 //     tolerance (a field of the wrong JSON type reads as its zero value); the record object stays in `raw`.
-//   - PiTranslator (newPi): the supervision Sink adapter, signal for signal Go's NewPi.
+//   - PiTranslator: the supervision Sink adapter, signal for signal Go's NewPi.
 //
 // The record shapes (Go pi.go:5-26):
 //
@@ -199,11 +199,6 @@ export class PiTranslator implements Translator {
   exit(info: ExitInfo): void {
     this.#sink.processExit(info);
   }
-}
-
-/** Go NewPi: a pi translator feeding sink. */
-export function newPi(sink: Sink): PiTranslator {
-  return new PiTranslator(sink);
 }
 
 const zeroMessage: PiMessage = piMessage(undefined);

@@ -27,28 +27,10 @@ export type WorkspaceIndex = {
   unavailable?: string;
 };
 /**
- * A first-level folder of the root the add dialog offers (GET /api/workspaces/folders): `readonly` the workstation
- * cannot write it, `contains` a workspace or pf mapping lies below it. Hidden and registered folders are not listed.
- */
-export type WorkspaceFolder = { name: string; state: 'free' | 'readonly' | 'contains' };
-export type WorkspaceFolders = { folders: WorkspaceFolder[]; truncated: boolean };
-/** POST /api/workspaces: a first-level folder of the root, made first when `create`, with the Cell projects to map. */
-export type WorkspaceAddRequest = { name: string; create: boolean; bindings: Binding[] };
-/** A binding the add could not write (pf's own text); the workspace stays registered. */
-export type BindingError = { profile: string; error: string; code?: string };
-/**
  * A project a binding asks for that the same Cell already maps to another directory (pf maps a project to one
  * workspace per Cell). `name`: the registered workspace there, null for a directory the workstation has not registered.
  */
 export type BindingConflict = { profile: string; project: string; path: string; name: string | null };
-/**
- * GET /api/workspaces/delete?path=: what deleting a workspace would do. `bindings` and `expect` (binding revisions)
- * name the mappings that go; `sessions` stay as read-only history, `capsules` (pruned ones) go with the folder.
- * `blockers` says why it cannot be deleted now; empty when it can.
- */
-export type WorkspaceDeletePlan = {
-  path: string; name: string; bindings: Binding[]; expect: Record<string, string>; sessions: number; capsules: number; blockers: string[];
-};
 /** Registration keeps the workspace even when initializing its layout fails. */
 export type InitResult =
   | { ok: true; profile: string | null; notesFile: string; memoryPolicy: 'inserted' | 'unchanged' | 'unmapped' }

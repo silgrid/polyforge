@@ -52,8 +52,8 @@ test('note.add refuses a work item, a time, a bad kind or title before AIHub', T
   t.after(() => f.cleanup());
   f.hub.handler = () => NOTE();
   for (const [args, want] of [
-    [{ kind: 'risk', title: 't', wi: 'wi_other' }, /\\"wi\\" is not yours to give/],
-    [{ kind: 'risk', title: 't', noted_at: '2020-01-01T00:00:00Z' }, /\\"noted_at\\" is not yours to give/],
+    [{ kind: 'risk', title: 't', wi: 'wi_other' }, /unknown field \\"wi\\"/],
+    [{ kind: 'risk', title: 't', noted_at: '2020-01-01T00:00:00Z' }, /unknown field \\"noted_at\\"/],
     [{ kind: 'guess', title: 't' }, /is none of decision, question, notice, out_of_scope, risk/],
     [{ kind: 'risk', title: 'a\nb' }, /one non-empty line/],
     [{ kind: 'risk', title: 't', extra: 1 }, /unknown field/],

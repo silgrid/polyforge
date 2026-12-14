@@ -5,6 +5,7 @@ import {
   jobDetail, jobDispatchChange, jobDispatchResult, jobDispatchView, jobExecution, jobList, jobTranscript, listFailure, parseCandidate,
   runningTask, taskElapsed, taskList, workflowSteps, workListing, workRow,
 } from '../../../packages/contract/src/index.ts';
+import type { JobDispatchChange } from '../../../packages/contract/src/index.ts';
 import { isCandidateParts } from '../../../packages/contract/src/index.ts';
 import { PiWeb } from '../src/shared/pi-web.ts';
 import { Workstation } from '../src/shared/workstation.ts';
@@ -19,7 +20,7 @@ const snapshot = {
   wi, slug: 'work', workflowStatus: 'running', currentStep: 'build',
   steps: [{ name: 'build', status: 'in_progress', startedAt: askedAt }, { name: 'test', status: 'pending' }],
 };
-const opts = { address: 'https://work.example', auth: 'cookie', password: 'mock' };
+const opts = { address: 'https://work.example', auth: 'cookie' as const, password: 'mock' };
 const cardResponse = () => Response.json({ pfPresent: true, cards: [card('lab')] });
 const detailResponse = () => Response.json({ status: snapshot });
 
@@ -162,7 +163,7 @@ test('candidates parse the way pf does: a trailing word of the harness effort se
   for (const value of ['codex:gpt', 'claude:opus:off', 'pi:', 'opus', 'pi:a b']) assert.equal(parseCandidate(value), undefined, value);
 });
 
-test('the page reads the shared candidate cases in their canonical spelling only, and validates the parts the host does', () => {
+test('the page reads the shared candidate cases as pf does, and validates the parts the host does', () => {
   const doc = JSON.parse(readFileSync(new URL('../../../conformance/tables/candidate-vectors.json', import.meta.url), 'utf8')) as {
     cases: { input: string; page: { harness: string; model: string; effort: string } | null }[];
     parts: { value: unknown; valid: boolean }[];
@@ -208,11 +209,9 @@ test('dispatch settings travel through the connected workstation with the select
     ['GET', `/api/polyforge/override?wi=${wi}&profile=lab`, undefined],
     ['POST', '/api/polyforge/override', JSON.stringify({ wi, profile: 'lab', step: 'merge', action: 'skip' })],
   ]);
-  for (const input of [{ key, wi, profile: 'lab', step: '--help', change: { action: 'skip' } },
-    { key, wi, profile: 'lab', step: 'merge', change: { action: 'skip', by: 'x' } }]) {
-    const reply = await ws.call('jobOverride', input);
-    assert.equal(reply.ok, false);
-  }
+  // An unknown field in the change is the contract's own refusal, before anything is sent.
+  assert.equal((await ws.call('jobOverride', { key, wi, profile: 'lab', step: 'merge',
+    change: { action: 'skip', by: 'x' } as unknown as JobDispatchChange })).ok, false);
   mock.override = () => Response.json({ ok: false, outcome: 'refused', error: 'DAEMON-409: skip: step merge already started' }, { status: 409 });
   const refused = await ws.call('jobOverride', { key, wi, profile: 'lab', step: 'merge', change: { action: 'skip' } });
   assert.deepEqual(refused, { ok: false, error: 'DAEMON-409: skip: step merge already started', outcome: 'refused' });

@@ -2,23 +2,21 @@
 // dev.29 B3; Go: internal/polyforge/aihubclient/landinglock.go
 // LeaseJournal): the request ids this station owns, so a restart can release
 // its grant by request id without ever keeping the plaintext token. It holds
-// no token and no credential; 0600, written atomically (temp file, fsync,
-// rename). Reachability: station code only — a step agent holds neither an
-// AIHub key nor the machine key.
+// no token and no credential; 0600, written atomically (kernel writeAsync:
+// temp file, fsync, rename). Reachability: station code only — a step agent
+// holds neither an AIHub key nor the machine key.
 
-import { randomBytes } from 'node:crypto';
-import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { compact, indent, OrderedObject, parseOrdered } from '@polyforge/contract/host';
-import { WrappedError } from '@polyforge/kernel';
+import { readFile } from 'node:fs/promises';
+import { compact, indent } from '@polyforge/contract/host';
+import { WrappedError, writeAsync } from '@polyforge/kernel';
 import { responseText } from './target.ts';
 import type { LeaseJournalEntry } from './types.ts';
 
 function readEntry(value: unknown): LeaseJournalEntry {
   if (value === null) return {};
-  if (!(value instanceof OrderedObject)) throw new Error('expected a lease journal entry');
+  if (typeof value !== 'object' || Array.isArray(value)) throw new Error('expected a lease journal entry');
   const entry: LeaseJournalEntry = {};
-  for (const [key, v] of value.entries) {
+  for (const [key, v] of Object.entries(value)) {
     const name = key.toLowerCase();
     if (name !== 'request_id' && name !== 'kind' && name !== 'key' && name !== 'work_item' && name !== 'cycle') continue;
     if (v === null) continue;
@@ -78,7 +76,8 @@ export class LeaseJournal {
     const text = responseText(raw);
     if (!/\P{White_Space}/u.test(text)) return [];
     try {
-      const rows = parseOrdered(text) ?? [];
+      const rows = JSON.parse(text);
+      if (rows === null) return [];
       if (!Array.isArray(rows)) throw new Error('expected a lease journal array');
       return rows.map(readEntry);
     } catch (e) {
@@ -90,20 +89,6 @@ export class LeaseJournal {
     const rows = entries.map(({ request_id = '', kind = '', key = '', work_item = '', cycle }) =>
       ({ request_id, kind, key, work_item, cycle: cycle || undefined }));
     const raw = Buffer.from(indent(compact(JSON.stringify(rows)), '', '  ') + '\n');
-    const dir = dirname(this.path);
-    await mkdir(dir, { recursive: true, mode: 0o700 });
-    const tmp = join(dir, `.lease-journal-${randomBytes(6).toString('hex')}`);
-    const f = await open(tmp, 'wx', 0o600);
-    try {
-      await f.chmod(0o600);
-      await f.write(raw);
-      await f.sync();
-      await f.close();
-      await rename(tmp, this.path);
-    } catch (e) {
-      await f.close().catch(() => {});
-      await rm(tmp, { force: true });
-      throw e;
-    }
+    await writeAsync(this.path, raw, 0o600);
   }
 }

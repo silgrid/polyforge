@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import type { Event } from '@polyforge/contract';
+import { formatBytes } from '../kit/format.ts';
 
 /** A part of the reply that shows no text while the model writes it (contract.ts `activity`). */
 export type ActivityItem = { kind: 'thinking'; since: number } | { kind: 'toolcall'; toolName: string; id?: string; bytes: number };
@@ -59,11 +60,6 @@ export class TurnActivity {
   }
 }
 
-/** A size as the at-work line shows it. */
-export function shownSize(bytes: number) {
-  return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
-}
-
 // How long the model may stay silent after the host took a prompt before the line says it is slow (still waited for).
 const slowAfterMs = 20_000;
 
@@ -96,7 +92,7 @@ export function WorkingLine({ activity, working, waitingSince }: { activity?: Tu
     : !item ? '正在处理' : item.kind === 'thinking' ? '思考中' : `正在写 ${item.toolName} 参数`;
   const seconds = item?.kind === 'thinking' ? Math.floor((now - item.since) / 1_000) : 0;
   const detail = waiting ? `${waited} 秒` : item?.kind === 'thinking' ? seconds >= 1 ? `${seconds} 秒` : ''
-    : item && item.bytes > 0 ? shownSize(item.bytes) : '';
+    : item && item.bytes > 0 ? formatBytes(item.bytes) : '';
   return <div className="session-working" role="status" data-activity={item?.kind ?? (waiting ? 'waiting' : undefined)}>
     <span>{label}</span>
     {detail && <span className="session-working-detail" aria-hidden="true">{detail}</span>}

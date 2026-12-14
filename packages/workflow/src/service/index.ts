@@ -90,15 +90,15 @@ export function workflow({ factory, factoryAt, workspace, version, registry }: W
       case 'registry': files = await connected().archive(name, revision); break;
       default: throw new Error('lane_pin source 不匹配');
     }
-    return checked(files, { name, source, version: revision, hash: pin ? pin.hash : contentHash(files) });
+    return checked(files, { name, source, version: revision }, pin);
   }
-  function checked(files: LaneFiles, pin: LanePin) {
-    const header = validateHeader(files['LANE.md'], Object.keys(files), pin.name);
-    if (pin.hash !== contentHash(files)) throw new Error(`lane_pin hash 不匹配：${pin.name}`);
-    return { files, header, pin };
+  function checked(files: LaneFiles, meta: Omit<LanePin, 'hash'>, pin?: LanePin) {
+    const header = validateHeader(files['LANE.md'], Object.keys(files), meta.name);
+    if (pin && pin.hash !== contentHash(files)) throw new Error(`lane_pin hash 不匹配：${meta.name}`);
+    return { files, header, pin: { ...meta, hash: pin ? pin.hash : contentHash(files) } };
   }
   async function frozen(dir: string, pin: LanePin) {
-    return checked(await load(dir, pin.name), pin);
+    return checked(await load(dir, pin.name), pin, pin);
   }
   async function snapshot(name: string, destination: string, pinned?: LanePin) {
     const { files, header, pin } = await read(name, pinned);
@@ -137,7 +137,6 @@ export function workflow({ factory, factoryAt, workspace, version, registry }: W
   async function install(name: string, revision: number) {
     const hub = connected();
     const files = await hub.archive(laneName(name), revision);
-    validateHeader(files['LANE.md'], Object.keys(files), name);
     await hub.install(name, revision);
     await write(name, files);
   }

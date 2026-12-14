@@ -21,7 +21,8 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { DirRepos } from '../../src/gitops/layout.ts';
-import { commitPush, fetchTaskRef, taskRefName, type Opts } from '../../src/gitops/index.ts';
+import { commitPush, fetchTaskRef, type Opts } from '../../src/gitops/index.ts';
+import { taskRefName } from '../../src/gitops/gitops.ts';
 
 
 /** w39ShallowAssetBlob answers the blob of the upstream-only asset the origin's history holds (added, then deleted by the next upstream commit). */

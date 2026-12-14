@@ -32,7 +32,6 @@ type Loaded =
   | { kind: 'oversized'; size?: number }
   | { kind: 'error'; message: string };
 
-const imageMimes = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const byteCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
 /** One read of `file-preview` (text) or `file-image` (base64 bytes); a refusal the panel explains is not an error. */
@@ -42,16 +41,10 @@ async function readFile(sessionId: string, path: string, image: boolean, signal:
   if (status === 415) return { kind: 'binary', size };
   if (status === 413) return { kind: 'oversized', size };
   if (!ok) return { kind: 'error', message: sessionRouteFailure(status, '文件') };
-  if (body.path === path && size !== undefined) {
-    if (image && typeof body.mime === 'string' && imageMimes.has(body.mime) && typeof body.data === 'string') {
-      return { kind: 'image', mime: body.mime, data: body.data, size };
-    }
-    if (!image && typeof body.text === 'string' && typeof body.truncated === 'boolean') {
-      return { kind: 'text', text: body.text, truncated: body.truncated, size,
-        version: typeof body.version === 'string' ? body.version : undefined, writable: body.writable === true };
-    }
-  }
-  return { kind: 'error', message: '主机返回了无效的文件数据。' };
+  if (size === undefined) return { kind: 'error', message: '主机返回了无效的文件数据。' };
+  if (image) return { kind: 'image', mime: body.mime as string, data: body.data as string, size };
+  return { kind: 'text', text: body.text as string, truncated: body.truncated as boolean, size,
+    version: body.version as string | undefined, writable: body.writable === true };
 }
 
 /** A line to scroll to and mark (open-in-files.ts); a new `serial` scrolls to it again. */

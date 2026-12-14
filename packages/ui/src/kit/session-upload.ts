@@ -1,7 +1,6 @@
 import { answered, fetchWithLogin, unanswered } from './host-login.ts';
 import { hostUnavailableText } from './http-outcome.ts';
 
-const attachmentPath = /^\.polyforge-attachments\/[\p{L}\p{M}\p{N}._-]{1,260}$/u;
 // A sent message names each uploaded file as `@.polyforge-attachments/<uuid>-<sanitized name>`.
 const attachmentReference = /(^|\s)@(\.polyforge-attachments\/[\p{L}\p{M}\p{N}._-]{1,260})(?=\s|$)/gu;
 const uploadPrefix = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}-/;
@@ -20,10 +19,7 @@ export async function uploadSessionFile(sessionId: string, file: File): Promise<
   const body: unknown = await response.json().catch(() => null);
   const result = body && typeof body === 'object' ? body as Record<string, unknown> : {};
   if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : '主机未确认文件上传。');
-  if (typeof result.path !== 'string' || !attachmentPath.test(result.path)) {
-    throw new Error('主机未返回可用的文件引用。');
-  }
-  return result.path;
+  return result.path as string;
 }
 
 export type SentAttachment = { path: string; name: string };
@@ -87,10 +83,8 @@ export async function previewSessionFile(sessionId: string, path: string, signal
   const { status, ok, body } = await readSessionRoute(sessionId, 'file-preview', path, signal);
   if (status === 415) throw new Error('此附件不是 UTF-8 文本，无法预览。');
   if (status === 404) throw new Error('工作目录中已找不到此附件。');
-  if (!ok || typeof body.text !== 'string' || typeof body.truncated !== 'boolean') {
-    throw new Error(typeof body.error === 'string' ? body.error : '主机未返回附件预览。');
-  }
-  return { text: body.text, truncated: body.truncated };
+  if (!ok) throw new Error(typeof body.error === 'string' ? body.error : '主机未返回附件预览。');
+  return { text: body.text as string, truncated: body.truncated as boolean };
 }
 
 /**
@@ -103,7 +97,5 @@ export async function readSessionFileIndex(sessionId: string, signal: AbortSigna
   });
   const body: Record<string, unknown> = await response.json().then(value => value && typeof value === 'object' ? value : {}, () => ({}));
   if (!response.ok) throw new Error(sessionRouteFailure(response.status, '目录'));
-  const { files, truncated } = body;
-  if (!Array.isArray(files) || !files.every(file => typeof file === 'string')) throw new Error('主机返回了无效的文件列表。');
-  return { files, truncated: truncated === true };
+  return { files: body.files as string[], truncated: body.truncated === true };
 }
