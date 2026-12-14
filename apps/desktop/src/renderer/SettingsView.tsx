@@ -105,7 +105,7 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
   // until it is listed, landingPage gives the page standing in for it.
   const [at, setAt] = useState<At>(() => {
     const { page: remembered, ...target } = props.place ?? {};
-    // A page the navigation no longer has (App passes the client state's) opens the first page.
+    // A page the navigation does not have (App passes the client state's) opens the first page.
     const page = remembered === undefined ? undefined : settingsPageOf(remembered) ?? landingPage(undefined, groups).id;
     return { page: page ?? landingPage(undefined, groups).id, target, visits: {}, list: page === undefined,
       detail: page !== undefined && Boolean(landingPage(page, groups).detail?.(target)) };
@@ -126,7 +126,7 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
   const shownIn = useRef<Record<string, SettingsPage>>({});
   const row = landingPage(at.page, groups);
   const listing = phone && at.list;
-  // A desktop's page a phone was sent to (a link, a jump): it says so in its place, under ← (polyforge#318).
+  // A desktop's page a phone was sent to (a link, a jump): it says so in its place, under ←.
   const asked = navPage(at.page);
   const desktopOnly = phone && !listing && asked?.desktopOnly ? asked : undefined;
   const deeper = phone && !at.list && !desktopOnly && at.detail && object !== undefined;
@@ -299,7 +299,7 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
     </header>}
     <div className="pf-settings-layout">
       <nav className="pf-settings-categories" aria-label="设置分类" ref={categories} hidden={phone && !listing}>
-        {/* A desktop's first level (owner 12-05: dev.29's layout): one row a category, its pages beside the page or its tabs. */}
+        {/* A desktop's first level: one row a category, its pages beside the page or its tabs. */}
         {desktop && desktop.map(item => <button key={item.id} type="button" data-settings-page={item.id}
           aria-current={item === category ? 'page' : undefined} onClick={() => navigate(lastIn(item))}>
           <Icon name={item.icon} />{item.label}</button>)}

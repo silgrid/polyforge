@@ -1,4 +1,4 @@
-// 「版本与升级」 on a shared AIHub's details page (polyforge#302): only in the Mac app (its SSH bridge), and only for an
+// 「版本与升级」 on a shared AIHub's details page: only in the Mac app (its SSH bridge), and only for an
 // AIHub whose key is an admin's. 「设置 SSH 登录…」 logs in to the AIHub's server as root (the app key, or a one-time
 // password that puts the app key there) and saves that login by AIHub address in the Mac app; a host's SSH login saved
 // for the same server fills the form in. 「检查」 reads the AIHub's version on the server and the channel's newest;

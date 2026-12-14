@@ -274,7 +274,7 @@ const appUpdate = createAppUpdate(release, dirname(dirname(dirname(dirname(app.g
   },
   changed() { refreshUpdateMenu(); },
 }, currentChannels);
-// The newer-version mark's app half (polyforge#313): one background watch for every host page, started when the app is
+// The newer-version mark's app half: one background watch for every host page, started when the app is
 // ready (an app without a release has no check and no watch). The menu's 「检查更新…」 answers it too.
 let appNews: ReturnType<typeof watchAppUpdate> | undefined;
 async function checkApp() {
@@ -1153,7 +1153,7 @@ ipcMain.on(WINDOW_FULL_SCREEN, event => {
   const window = stage?.window;
   event.returnValue = allHosts().some(host => host.contents === event.sender) && alive(window) && window.isFullScreen();
 });
-// polyforgeClient.appUpdate (polyforge#313): any host page — a remote host's too, it is this Mac's app — reads the watch's
+// polyforgeClient.appUpdate: any host page — a remote host's too, it is this Mac's app — reads the watch's
 // answer and may run the menu's 「检查更新…」 (its own native dialog asks before anything is installed). Electron IPC of
 // the Mac app, not a host or AIHub route: a step agent cannot reach it.
 ipcMain.handle(CLIENT_APP_UPDATE.state, event => senderHost(event) ? appNews?.version ?? null : null);

@@ -4,7 +4,7 @@
   /* The session tab bar and every side panel's header: 35 × .9 rounded to whole pixels, 42 on touch (below). */
   --shell-tabs-height: 32px;
   /* The sidebar's brand block: the toolbar and the session tab bar together, so its bottom line continues the tab bar's
-     (owner 12-05, as pi-web); it follows both where they change on touch, and a phone's drawer has its own (below). */
+     (as pi-web); it follows both where they change on touch, and a phone's drawer has its own (below). */
   --shell-brand-height: calc(var(--shell-toolbar-height) + var(--shell-tabs-height));
   /* The Mac traffic lights' row at the window's top (main/window-chrome.ts TRAFFIC_LIGHT_ROW_HEIGHT): with the inset title
      bar the brand's mark and name centre in it, not in the whole block. */
@@ -33,8 +33,8 @@
 :root[data-titlebar='inset']:has(.pf-version:popover-open) :is(.shell-topbar, .shell-brand) { -webkit-app-region: no-drag; }
 /* Windowed, the mark and name centre in the whole block, beside the traffic lights rather than in their row. */
 :root[data-titlebar='inset'] .shell-brand { padding-inline-start: max(12px, var(--titlebar-inset)); }
-/* Full screen hides the traffic lights: the mark and name centre in the whole block (owner 12-06, polyforge#313); the
-   window keeps the lights' row (only full screen was off, owner's choice). */
+/* Full screen hides the traffic lights: the mark and name centre in the whole block; the
+   window keeps the lights' row (only full screen turns it off). */
 :root[data-titlebar='inset'][data-fullscreen] .shell-brand { padding-bottom: 0; }
 /* Until the workstation returns the saved theme, show nothing rather than the default theme. */
 .app-shell[data-state-pending] { visibility: hidden; }
@@ -86,7 +86,7 @@
   letter-spacing: -.02em;
   cursor: default;
 }
-/* The app icon (App.tsx): it draws its own rounded square, 30 px (owner 12-05: 25 px and 20% more), centred on the name
+/* The app icon (App.tsx): it draws its own rounded square, 30 px, centred on the name
    and version lines together by the row's align-items. */
 .shell-brand-mark { display: block; flex: none; width: 30px; height: 30px; }
 /* A desktop's is 15% larger; a phone's drawer keeps its own. */
@@ -95,7 +95,7 @@
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The name and the version line take what the brand row leaves and no more; the line is cut, never the row. */
 .shell-brand-text { min-width: 0; }
-/* A newer release (BrandVersion.tsx, polyforge#313): 「· B ↑」 in amber after the installed version, as the design's
+/* A newer release (BrandVersion.tsx): 「· B ↑」 in amber after the installed version, as the design's
    client-version; 「↑」 alone on a narrow rail. */
 .shell-brand-news { color: var(--amber); }
 /* Connected, the mark and name open the host's version popover; the bar around it stays a title-bar drag region. */
@@ -119,7 +119,7 @@
 .shell-rail-links { display: grid; gap: 2px; padding-bottom: 8px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
 .shell-rail-links .shell-button, .shell-rail-footer { color: var(--muted); }
 /* The design's navigation weight (index.html .nav-btn 550): the links and the footer. A session row is in the regular
-   weight (owner 12-06, polyforge#313: told apart from its workspace's bold name). */
+   weight (told apart from its workspace's bold name). */
 .shell-rail-links .shell-button, .shell-rail-footer .shell-button { font-weight: var(--pf-ui-medium, 550); }
 .shell-rail-links .shell-button[aria-current='page'] { color: var(--text); background: var(--nav-active); }
 .shell-projects-heading { display: flex; align-items: center; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold, 700); min-height: 20px; }
@@ -149,7 +149,7 @@
 /* The list clips what lies outside it: a focus ring there is drawn inside its control. */
 .shell-session-list :focus-visible { outline-offset: -2px; }
 /* The rows in one block as before; 已注销的工作空间 and the filter note after them sit on the list's last line while the
-   list is shorter than the rail, and simply follow the rows once it scrolls (owner 12-06, polyforge#330). */
+   list is shorter than the rail, and simply follow the rows once it scrolls. */
 .shell-list-main { flex: none; min-width: 0; }
 .shell-list-foot { flex: none; min-width: 0; margin-top: auto; }
 .shell-directory { min-width: 0; margin-block: 1px; }
@@ -178,11 +178,11 @@
 .shell-session-item[data-current] { background: var(--nav-active); }
 .shell-session-row { flex: 1 1 auto; width: 100%; min-width: 0; align-items: flex-start; gap: 6px; color: var(--muted); font-weight: 400; }
 .shell-session-row[aria-current] { color: var(--text); }
-/* The title in the text colour, the current one semibold; its time line stays muted (owner 12-06, polyforge#313). */
+/* The title in the text colour, the current one semibold; its time line stays muted. */
 .shell-session-title { color: var(--text); }
 .shell-session-row[aria-current] .shell-session-title { font-weight: var(--pf-ui-medium, 600); }
 .shell-session-text { display: grid; flex: 1; min-width: 0; gap: 1px; line-height: 1.3; }
-/* The time line: 11px in the row's regular weight (owner 12-06, polyforge#313, after pi-web). */
+/* The time line: 11px in the row's regular weight (after pi-web). */
 .shell-session-meta { overflow: hidden; color: var(--muted); font-size: max(var(--pf-ui-min-font, 0px), calc(11px * var(--pf-ui-scale, 1))); text-overflow: ellipsis; white-space: nowrap; }
 /* The status slot (pi-web's RunningSessionIndicator / UnreadSessionIndicator): the icon, a spinner, amber, a green dot. */
 .shell-session-status { display: grid; place-items: center; flex: none; width: 12px; height: 12px; margin-top: 2px; }
@@ -218,8 +218,8 @@
 /* Workspace groups: name over its Cell·project labels, a menu, and the uninitialized directories below the general group. */
 .shell-workspace .shell-directory-toggle { padding-block: 3px; }
 .shell-workspace-label { display: grid; flex: 1; min-width: 0; line-height: 1.2; text-align: start; }
-/* The workspace's name: bold, 13px and always in the text colour, a level above its sessions' titles (owner 12-06,
-   polyforge#313); its folder 14px. */
+/* The workspace's name: bold, 13px and always in the text colour, a level above its sessions' titles;
+   its folder 14px. */
 .shell-workspace-name { color: var(--text); font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold, 700); }
 .shell-workspace .shell-directory-toggle .shell-icon { width: 14px; height: 14px; }
 .shell-directory-toggle .shell-workspace-tags { margin: 0; color: var(--muted); font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1))); font-weight: 400;
@@ -273,8 +273,8 @@
 .shell-inline-action { display: inline-flex; min-height: 0; margin-inline-start: 4px; padding: 0 4px; color: var(--blue); text-decoration: underline; }
 /* 紧凑列表 preference: shorter rows in the navigation lists; a phone's drawer only down to its touch targets (the phone
    block at the end). Without it a desktop's
-   session row is 44 px, 2 px apart, and a workspace row 36 px (owner 12-06, polyforge#313, after pi-web; was about 40
-   and 32); a phone's drawer has its touch sizes (the phone block at the end). */
+   session row is 44 px, 2 px apart, and a workspace row 36 px (after pi-web);
+   a phone's drawer has its touch sizes (the phone block at the end). */
 @media (min-width: 701px) {
   .shell-directory-rows { gap: 2px; }
   .shell-session-row { min-height: 44px; padding-block: 5px; }
@@ -525,9 +525,9 @@
 /* Without hover the sidebar's search toggle shows at rest, as its other buttons do. */
 @media (hover: none) { .shell-filter-toggle:not(:focus-visible):not([aria-expanded='true']) { opacity: 1; } }
 /* A finger's targets (44 px, plan-android §2.4) on a phone's touch screen. The top bar and the tab headers are 85% of
-   their old height there (owner 2026-12-03): the bar 48 → 41 px, its buttons 44 → 37, the session tab bar and every
+   their old height there: the bar 48 → 41 px, its buttons 44 → 37, the session tab bar and every
    side panel's header 42 → 36 (session-panes.css shrinks the tab bar's buttons); the safe areas stay outside them.
-   The drawer's rows are a finger's targets (owner 2026-12-06, polyforge#313, overturning 12-05's tighter drawer): a
+   The drawer's rows are a finger's targets: a
    session row 48 px with no gap, a workspace row and every one-line row 44 px; a workspace's name 14 px, a session's
    title 13 px. The brand block stays 52 px — not the toolbar and the tab bar together, which the drawer covers anyway —
    with less blank around the dividing lines. A row stays a target across its whole width and an icon button in it is

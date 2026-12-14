@@ -1,4 +1,4 @@
-// 「升级…」 of a shared AIHub (polyforge#302): a job of the Mac main process, one per AIHub address. Over SSH with the
+// 「升级…」 of a shared AIHub: a job of the Mac main process, one per AIHub address. Over SSH with the
 // app key to the target saved for that address, it reads the channel's signed aihub pointer for the server's arch,
 // then runs deploy.sh on the server (shared/aihub-upgrade.ts: downloaded and checked there, started detached). A drill
 // (deploy.sh --dry-run, read only on the server) comes first; the upgrade is taken only for the version and container
