@@ -24,7 +24,7 @@ export const maxBufferedBytes = 4 * 1024 * 1024;
 // A terminal's output waits while this much of its stream is still unsent.
 const maxShellBacklog = 256 * 1024;
 /**
- * The page counts a stream silent for 3 heartbeats as dropped (desktop/src/shared/page-stream.ts hostHeartbeatMs, kept equal
+ * The page counts a stream silent for 3 heartbeats as dropped (the page stream's hostHeartbeatMs, packages/ui/src/kit/browser/page-stream.ts, kept equal
  * to this by connection-timing.test.ts). Short, so a stream a mobile network let die silently is noticed in seconds and a
  * carrier NAT's idle mapping stays warm.
  */
