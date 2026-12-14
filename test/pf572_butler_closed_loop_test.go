@@ -1,0 +1,830 @@
+package test
+
+// pf572_butler_closed_loop_test.go: the deterministic butler closed loop
+// — the e2e suite that replaced the real-model scenario replay in the
+// release gate. No model anywhere: the butler is a script that follows the
+// plan and calls the REAL `pf run …` verbs against a REAL station (the dev
+// entry) and a REAL aihub, so every dispatch and decision is observable as
+// artifacts, and each scenario judges those artifacts only: the guard
+// ledger (ledger.jsonl), run.json, handoffs.jsonl, evidence.jsonl, the
+// work item's status and comment thread, and the git state of the landing
+// chain.
+//
+// Five scenarios, one top-level test each (e2e-parallel.sh runs one process
+// per test, so the suite's wall is the slowest scenario):
+//
+//	TestPF572ButlerMainChain     the whole chain: start → step → hand-off
+//	                             (done and fail→rework) → wake → run check
+//	                             against the step's owes → the sync/publish/
+//	                             merge tools → decide --done → wrap-up
+//	TestPF572ButlerTwoTickets   two tickets driven at once, two runs that
+//	                             never touch each other
+//	TestPF572ButlerKill9Restart the station SIGKILLed mid-step and
+//	                             restarted on the same state: the orphan
+//	                             session ends, the recovery report lands in
+//	                             the ledger, the script goes on
+//	TestPF572ButlerReworkLimit  review fails back to fix past the lane's
+//	                             rework budget: the run parks in
+//	                             needs_owner and stops advancing
+//	TestPF572ButlerParkAnswer   the PASK shape: an ask hand-off parks with
+//	                             --question (one owner message in the same
+//	                             operation, the step's latest evidence
+//	                             auto-cited), the owner's ack resumes the
+//	                             run and the reply rides the next dispatch
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/silgrid/polyforge/internal/common/api"
+)
+
+// ---------------------------------------------------------------------------
+// Scripted plans: the butler persona reads project_steps (a `:tool` suffix
+// names a tool step: `pf run <name>` instead of `pf run step`), the step
+// persona reads by_step (one action per dispatch of the step).
+
+// t572Plan writes the closed-loop plan: session steps scripted by_step,
+// the butler's step list given verbatim.
+func t572Plan(t *testing.T, inst *v1Install, wi string, byStep map[string][]map[string]any, projectSteps ...string) {
+	t.Helper()
+	writePlanExtra(t, inst, wi, nil, nil, map[string]any{
+		"by_step":       byStep,
+		"project_steps": projectSteps,
+		"session_turn":  true,
+	})
+}
+
+// t572Done is one completed session-step dispatch.
+func t572Done(step string) map[string]any {
+	return map[string]any{"do": "envelope", "id": step, "outcome": "completed"}
+}
+
+// t572Fail is one failed review: its hand-off carries the back header the
+// butler's rework decision reads.
+func t572Fail(step, reason string) map[string]any {
+	return map[string]any{"do": "envelope", "id": step, "outcome": "fail",
+		"output": map[string]any{"back": "fix", "fail_reason": reason}}
+}
+
+// ---------------------------------------------------------------------------
+// Artifacts: the guard ledger, the run, the handoffs, the evidence.
+
+type t572Change struct {
+	Kind, Action, Step, Session, Cause, Why, Target, Tool string
+	Evidence                                              []string
+	Result                                                struct{ Status string }
+}
+
+type t572Entry struct {
+	Seq    int
+	Change t572Change
+}
+
+func t572Ledger(t *testing.T, dir string) []t572Entry {
+	t.Helper()
+	return committedRows[t572Entry](t, filepath.Join(dir, "ledger.jsonl"))
+}
+
+// t572Moves renders the ledger as one compact move per line: the step
+// starts, the handoffs (the ledger's hand-off entries carry no step — the
+// run's current step is carried along), the decisions (with their
+// targets) and the tool rounds — the scenario scripts compare against
+// this sequence.
+func t572Moves(ledger []t572Entry) []string {
+	var out []string
+	step := ""
+	for _, e := range ledger {
+		c := e.Change
+		switch c.Kind {
+		case "run.opened":
+			out = append(out, "opened")
+		case "run.resumed":
+			out = append(out, "resumed")
+		case "step.started":
+			step = c.Step
+			out = append(out, "start:"+c.Step)
+		case "step.handed_off":
+			out = append(out, "hand:"+step)
+		case "step.ended":
+			out = append(out, "ended:"+c.Cause)
+		case "decision":
+			if c.Action == "next" || c.Action == "rework" {
+				step = c.Target
+			}
+			out = append(out, c.Action+":"+c.Target)
+		case "tool.started":
+			step = c.Step
+			out = append(out, "toolstart:"+c.Step)
+		case "tool.done":
+			out = append(out, "tooldone:"+c.Tool+"="+c.Result.Status)
+		}
+	}
+	return out
+}
+
+func t572WantMoves(t *testing.T, got, want []string) {
+	t.Helper()
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("ledger moves:\n got  %v\n want %v", got, want)
+	}
+}
+
+type t572Handoff struct {
+	Step, Status string
+	Round        int
+}
+
+func t572Handoffs(t *testing.T, dir string) []t572Handoff {
+	t.Helper()
+	return committedRows[t572Handoff](t, filepath.Join(dir, "handoffs.jsonl"))
+}
+
+type t572Evidence struct {
+	ID, Label, Step string
+	Exit            int
+	Heads           map[string]struct{ Head string }
+}
+
+func t572EvidenceRows(t *testing.T, dir string) []t572Evidence {
+	t.Helper()
+	return committedRows[t572Evidence](t, filepath.Join(dir, "evidence.jsonl"))
+}
+
+type t572Run struct {
+	Status, Awaiting, Step string
+	Round, Rework          int
+}
+
+func t572RunState(t *testing.T, dir string) t572Run {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, "run.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var run t572Run
+	if err := json.Unmarshal(raw, &run); err != nil {
+		t.Fatal(err)
+	}
+	return run
+}
+
+// t572Comments answers the work item's comment thread — where the guard's
+// decision ledger is published ([ledgerSeq=N] step@round → action lines,
+// the cited evidence on the 证据 line).
+func t572Comments(t *testing.T, inst *v1Install, wi string) []string {
+	t.Helper()
+	raw, err := inst.client.GetWorkItemRaw(wi)
+	if err != nil {
+		t.Fatalf("get work item %s: %v", wi, err)
+	}
+	var item struct {
+		Comments []struct{ Body string } `json:"comments"`
+	}
+	if err := json.Unmarshal(raw, &item); err != nil {
+		t.Fatalf("work item %s undecodable: %v (%s)", wi, err, raw)
+	}
+	var out []string
+	for _, c := range item.Comments {
+		out = append(out, c.Body)
+	}
+	return out
+}
+
+// t572OwnerBox reads the owner's mailbox through the CLI (msg inbox).
+func t572OwnerBox(t *testing.T, d *v1Daemon) []map[string]any {
+	t.Helper()
+	code, out, errText := pfAs(t, d, "--json", "msg", "inbox", "--project", v1Project)
+	if code != 0 {
+		t.Fatalf("msg inbox: %d %s %s", code, out, errText)
+	}
+	var rows []map[string]any
+	if err := json.Unmarshal([]byte(out), &rows); err != nil {
+		t.Fatalf("msg inbox undecodable: %v (%s)", err, out)
+	}
+	return rows
+}
+
+// ---------------------------------------------------------------------------
+// The landing lane (the main chain): micro rewritten to its shipped step
+// list minus wrap — fix → review (back fix) → sync → evidence (owes the
+// loop-labeled evidence) → publish → merge.
+
+func t572LandingLane(t *testing.T, inst *v1Install) {
+	t.Helper()
+	dir := copyWorkflowsTrees(t, nil, filepath.Join(inst.root, "workflows"))
+	body := `---
+format: 1
+lane: micro
+summary: The butler-loop landing vehicle.
+max_rework: 2
+steps:
+  - id: fix
+    run: session
+    brief: steps/fix.md
+  - id: review
+    run: session
+    brief: steps/review.md
+    back: [fix]
+  - id: sync
+    run: tool:sync
+  - id: evidence
+    run: session
+    brief: steps/evidence.md
+    owes: [{evidence: loop}]
+  - id: publish
+    run: tool:publish
+  - id: merge
+    run: tool:merge
+---
+Run in order. Return to fix on review failure.
+`
+	if err := os.WriteFile(filepath.Join(dir, vehicleLane, "LANE.md"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	inst.strippedWF = dir
+}
+
+// t572FakeGH is the stand-in for GitHub's PR API in the run tools' forge
+// dialect (packages/execution/src/tools/forge.ts): `pr list` answers the
+// one PR of the branch as the --json object the forge parses, `pr create`
+// files it, `pr merge --merge --match-head-commit` performs a real --no-ff
+// merge on the origin (a local bare repo) and records the merge commit.
+const t572FakeGH = `#!/bin/sh
+echo "gh $*" >> "$FAKE_GH_STATE/calls.log"
+origin=$(git remote get-url origin 2>/dev/null) || { echo "fake gh: not in a repo with an origin" >&2; exit 2; }
+S="$FAKE_GH_STATE/$(basename "$origin" .git)"; mkdir -p "$S/prs"
+[ "$1" = pr ] || { echo "fake gh: unsupported: $*" >&2; exit 2; }
+sub=$2; shift 2
+head=""; base=main; state=all; match=""; method=""; target=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --head) head=$2; shift 2 ;;
+    --base) base=$2; shift 2 ;;
+    --state) state=$2; shift 2 ;;
+    --limit|--title|--body) shift 2 ;;
+    --match-head-commit) match=$2; shift 2 ;;
+    --merge|--squash|--rebase) method=$1; shift ;;
+    -*) shift ;;
+    *) target=$1; shift ;;
+  esac
+done
+find_pr() {
+  for d in "$S"/prs/*; do
+    [ -d "$d" ] && [ "$(cat "$d/head")" = "$head" ] || continue
+    PR=$d; return 0
+  done
+  return 1
+}
+emit() {
+  mc=null; [ -s "$1/merge" ] && mc="{\"oid\":\"$(cat "$1/merge")\"}"
+  printf '[{"number":%s,"url":"%s","state":"%s","headRefOid":"%s","mergeCommit":%s}]\n' \
+    "$(basename "$1")" "$(cat "$1/url")" "$(cat "$1/state")" "$(cat "$1/oid")" "$mc"
+}
+case "$sub" in
+  list)
+    if find_pr; then
+      st=$(cat "$PR/state")
+      case "$state" in
+        open) [ "$st" = OPEN ] || { echo "[]"; exit 0; } ;;
+        merged) [ "$st" = MERGED ] || { echo "[]"; exit 0; } ;;
+      esac
+      emit "$PR"
+    else
+      echo "[]"
+    fi ;;
+  create)
+    for d in "$S"/prs/*; do
+      if [ -d "$d" ] && [ "$(cat "$d/head")" = "$head" ] && [ "$(cat "$d/state")" = OPEN ]; then
+        echo "a pull request for branch \"$head\" already exists" >&2; exit 1
+      fi
+    done
+    n=$(( $(ls "$S/prs" | wc -l) + 1 )); d="$S/prs/$n"; mkdir -p "$d"
+    oid=$(git ls-remote "$origin" "refs/heads/$head" | cut -f1)
+    [ -n "$oid" ] || { echo "fake gh: branch $head is not on the origin" >&2; exit 1; }
+    echo "$head" > "$d/head"; echo "$oid" > "$d/oid"; echo "$base" > "$d/base"; echo OPEN > "$d/state"
+    echo "https://github.com/fake/$(basename "$S")/pull/$n" > "$d/url"; cat "$d/url" ;;
+  merge)
+    d="$S/prs/$target"
+    [ "$method" = --merge ] || { echo "fake gh: refusing merge method '$method'" >&2; exit 1; }
+    [ "$(cat "$d/state")" = OPEN ] || { echo "fake gh: PR not open" >&2; exit 1; }
+    if [ -n "$match" ] && [ "$(git ls-remote "$origin" "refs/heads/$(cat "$d/head")" | cut -f1)" != "$match" ]; then
+      echo "fake gh: the PR's head is not $match" >&2; exit 1
+    fi
+    w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
+    git clone -q "$origin" "$w/c" || exit 1
+    ( cd "$w/c" && git checkout -q "$(cat "$d/base")" &&
+      git merge -q --no-ff -m "Merge pull request #${target} from $(cat "$d/head")" "origin/$(cat "$d/head")" &&
+      git push -q origin "HEAD:refs/heads/$(cat "$d/base")" ) || exit 1
+    git --git-dir "$w/c/.git" rev-parse HEAD > "$d/merge"
+    echo MERGED > "$d/state" ;;
+esac
+`
+
+// t572Forge is one scenario's fake GitHub: a bin dir with the fake gh
+// first on the station's PATH, its state dir, and the task repo's bare
+// origin (main seeded with a baseline).
+type t572Forge struct {
+	bin, state, bare string
+}
+
+func t572NewForge(t *testing.T, repo string) *t572Forge {
+	t.Helper()
+	root := shortTmp(t, "pf572forge")
+	t.Cleanup(func() { os.RemoveAll(root) })
+	f := &t572Forge{bin: filepath.Join(root, "bin"), state: filepath.Join(root, "gh"), bare: filepath.Join(root, repo+".git")}
+	for _, d := range []string{f.bin, f.state} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(f.bin, "gh"), []byte(t572FakeGH), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, "", "init", "-q", "--bare", "-b", "main", f.bare)
+	seed := filepath.Join(root, "seed-"+repo)
+	gitRun(t, "", "clone", "-q", f.bare, seed)
+	if err := os.WriteFile(filepath.Join(seed, "README"), []byte(repo+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, seed, "add", "-A")
+	gitRun(t, seed, "commit", "-q", "-m", "baseline")
+	gitRun(t, seed, "push", "-q", "origin", "HEAD:refs/heads/main")
+	return f
+}
+
+// daemonEnv puts the fake gh first on the station's PATH (the forge's `gh`
+// calls resolve there) with its state beside it.
+func (f *t572Forge) daemonEnv() daemonOpt {
+	sep := string(os.PathListSeparator)
+	return optEnv("PATH="+f.bin+sep+os.Getenv("PATH"), "FAKE_GH_STATE="+f.state)
+}
+
+// t572Git runs git against the bare origin (outside any worktree).
+func (f *t572Forge) git(t *testing.T, args ...string) string {
+	t.Helper()
+	return gitRun(t, f.bare, args...)
+}
+
+// ---------------------------------------------------------------------------
+// Scenario 1: the main chain.
+
+func TestPF572ButlerMainChain(t *testing.T) {
+	forge := t572NewForge(t, "demo-src")
+	inst := newV1InstallRepos(t, []api.ProjectRepo{{Name: "demo-src", URL: "file://" + forge.bare}})
+	t572LandingLane(t, inst)
+	commit := func(n string) string {
+		return "cd repos/demo-src && echo 'loop work " + n + "' >> work.txt && git add -A && " +
+			"git -c user.name=fake-agent -c user.email=fake-agent@invalid commit -q -m 'fix work " + n + "'"
+	}
+	wi := inst.newWI(t, "pf572: the butler drives a ticket to a landed close", nil, nil)
+	t572Plan(t, inst, wi, map[string][]map[string]any{
+		"fix":      {{"do": "envelope", "id": "fix", "outcome": "completed", "run": []string{commit("one")}}, {"do": "envelope", "id": "fix", "outcome": "completed", "run": []string{commit("two")}}},
+		"review":   {t572Fail("review", "the review found the first red"), t572Done("review")},
+		"evidence": {{"do": "envelope", "id": "evidence", "outcome": "completed", "run": []string{"pf step run --label loop -- git -C repos/demo-src rev-parse HEAD"}}},
+	}, "fix", "review", "sync:tool", "evidence", "publish:tool", "merge:tool")
+	t.Cleanup(func() { killOrphans(wi) })
+	d, dir := t572Start(t, inst, wi, forge.daemonEnv())
+
+	inst.waitWIStatus(t, wi, "done", 240*time.Second)
+
+	// The ledger tells the whole chain: one charged rework, then the walk
+	// through sync and evidence into publish and merge, then done.
+	ledger := t572Ledger(t, dir)
+	t572WantMoves(t, t572Moves(ledger), []string{
+		"opened",
+		"start:fix", "hand:fix", "next:review", "start:review", "hand:review", "rework:fix",
+		"start:fix", "hand:fix", "next:review", "start:review", "hand:review", "next:sync",
+		"toolstart:sync", "tooldone:sync=ff", "next:evidence",
+		"start:evidence", "hand:evidence", "next:publish",
+		"toolstart:publish", "tooldone:publish=published", "next:merge",
+		"toolstart:merge", "tooldone:merge=merged",
+		"done:",
+	})
+	if run := t572RunState(t, dir); run.Status != "done" || run.Rework != 1 || run.Step != "merge" {
+		t.Fatalf("final run: %+v", run)
+	}
+	// The handoffs carry the three shapes the chain saw: done, fail (with
+	// the back header the rework read) and done again.
+	for i, want := range []t572Handoff{
+		{"fix", "done", 1}, {"review", "fail", 3}, {"fix", "done", 5}, {"review", "done", 7}, {"evidence", "done", 11},
+	} {
+		got := t572Handoffs(t, dir)
+		if i >= len(got) || got[i] != want {
+			t.Fatalf("handoff %d: %+v, want %+v (all: %+v)", i, got[min(i, len(got)-1)], want, got)
+		}
+	}
+	// The evidence the lane's check reads: one loop-labeled row, exit 0,
+	// taken at the head the merge then landed.
+	rows := t572EvidenceRows(t, dir)
+	if len(rows) != 1 || rows[0].Label != "loop" || rows[0].Step != "evidence" || rows[0].Exit != 0 {
+		t.Fatalf("evidence rows: %+v", rows)
+	}
+	// The butler checked the owes itself (its journal), and the public
+	// check agrees: the evidence is fresh at the current heads.
+	butler := fakeJournal(t, d.workspace)
+	checked := false
+	for _, row := range butler {
+		if row["type"] == "check" && row["step"] == "evidence" {
+			checked = true
+		}
+	}
+	if !checked {
+		t.Fatalf("the butler never checked the evidence step's owes (journal: %+v)", butler)
+	}
+	code, out, errText := pfAs(t, d, "--json", "run", "check", wi, "evidence")
+	var owes []struct{ Owe, Status string }
+	if code != 0 || json.Unmarshal([]byte(out), &owes) != nil || len(owes) != 1 || owes[0].Owe != "evidence:loop" || owes[0].Status != "ok" {
+		t.Fatalf("run check: %d %s %s → %+v", code, out, errText, owes)
+	}
+	// The landing: origin/main carries the merge commit with the verified
+	// head as its second parent, and the ticket's branch is gone.
+	parents := strings.Fields(forge.git(t, "log", "--format=%P", "-1", "main"))
+	second := strings.TrimSpace(forge.git(t, "rev-parse", "main^2"))
+	verified := rows[0].Heads["demo-src"].Head
+	if len(parents) != 2 || second != verified || second == parents[0] {
+		t.Fatalf("the merge commit's parents %v (verified head %s)", parents, verified)
+	}
+	if out := forge.git(t, "branch", "--list", "pf/"+wi); strings.TrimSpace(out) != "" {
+		t.Fatalf("the landed branch survived on origin: %q", out)
+	}
+	// The decision ledger is published as the ticket's comment thread, the
+	// evidence-citing decisions carrying their citations.
+	comments := t572Comments(t, inst, wi)
+	var cited int
+	for _, body := range comments {
+		if strings.Contains(body, "next publish") && strings.Contains(body, "证据：1") {
+			cited++
+		}
+	}
+	if cited != 1 || len(comments) < 8 {
+		t.Fatalf("decision comments: %d cited, %d total (%v)", cited, len(comments), comments)
+	}
+	// The wrap-up: one run summary for the lane, its outcome done.
+	var summaries struct {
+		Items []struct {
+			WorkItemID string          `json:"work_item_id"`
+			Summary    json.RawMessage `json:"summary"`
+		} `json:"items"`
+	}
+	if err := inst.client.Do("GET", "/api/v1/run-summaries?lane=micro&project="+v1Project, nil, &summaries); err != nil {
+		t.Fatalf("run summaries: %v", err)
+	}
+	found := false
+	for _, row := range summaries.Items {
+		if row.WorkItemID != wi {
+			continue
+		}
+		found = true
+		var summary struct {
+			Outcome struct{ Status, Reason string }
+			Steps   []struct{ Step, Status string }
+		}
+		if err := json.Unmarshal(row.Summary, &summary); err != nil {
+			t.Fatalf("the run summary of %s undecodable: %v (%s)", wi, err, row.Summary)
+		}
+		if summary.Outcome.Status != "done" || len(summary.Steps) != 5 {
+			t.Fatalf("the run summary of %s: outcome %+v, %d steps (%s)", wi, summary.Outcome, len(summary.Steps), row.Summary)
+		}
+	}
+	if !found {
+		t.Fatalf("no run summary for %s: %+v", wi, summaries.Items)
+	}
+	if sess := inst.sessionOf(t, wi); sess.Fingerprint != "" {
+		t.Fatalf("the wrapped ticket still names a session: %+v", sess)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Scenario 2: two tickets at once.
+
+func TestPF572ButlerTwoTickets(t *testing.T) {
+	inst := newV1Install(t)
+	first := inst.newWI(t, "pf572: the first concurrent ticket", nil, nil)
+	second := inst.newWI(t, "pf572: the second concurrent ticket", nil, nil)
+	for _, wi := range []string{first, second} {
+		t572Plan(t, inst, wi, map[string][]map[string]any{
+			"fix":    {t572Done("fix")},
+			"review": {t572Done("review")},
+		}, "fix", "review")
+	}
+	t.Cleanup(func() { killOrphans(first); killOrphans(second) })
+	d := newSessionDaemon(t, inst, optHostConfig(map[string]any{"max_jobs": 2}))
+	d.start()
+	caps := map[string]string{}
+	for _, wi := range []string{first, second} {
+		caps[wi] = t572Submit(t, d, wi)
+	}
+	for _, wi := range []string{first, second} {
+		inst.waitWIStatus(t, wi, "done", 180*time.Second)
+	}
+	// Each run walked its own chain: its own opening, its own two sessions,
+	// and nothing of the other ticket's in either ledger.
+	var sessions [2]map[string]bool
+	for i, wi := range []string{first, second} {
+		ledger := t572Ledger(t, caps[wi])
+		t572WantMoves(t, t572Moves(ledger), []string{
+			"opened", "start:fix", "hand:fix", "next:review", "start:review", "hand:review", "done:",
+		})
+		sessions[i] = map[string]bool{}
+		for _, e := range ledger {
+			if e.Change.Session != "" {
+				sessions[i][e.Change.Session] = true
+			}
+		}
+	}
+	for s := range sessions[0] {
+		if sessions[1][s] {
+			t.Fatalf("the runs share session %s", s)
+		}
+	}
+	for _, wi := range []string{first, second} {
+		for _, row := range t572Handoffs(t, caps[wi]) {
+			if row.Round > 3 || (row.Step != "fix" && row.Step != "review") || row.Status != "done" {
+				t.Fatalf("%s: foreign handoff %+v", wi, row)
+			}
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Scenario 3: kill -9 the station mid-step, restart on the same state.
+
+func TestPF572ButlerKill9Restart(t *testing.T) {
+	inst := newV1Install(t)
+	hold := t.TempDir()
+	wi := inst.newWI(t, "pf572: the station dies mid-step", nil, nil)
+	t572Plan(t, inst, wi, map[string][]map[string]any{
+		"fix":    {holdAction("fix", hold), t572Done("fix")},
+		"review": {t572Done("review")},
+	}, "fix", "review")
+	t.Cleanup(func() { killOrphans(wi) })
+	d, dir := t572Start(t, inst, wi)
+
+	// The first dispatch holds its tool call open: the run is mid-step.
+	waitHeld(t, hold, 60*time.Second)
+	sessBefore := inst.sessionOf(t, wi)
+	if sessBefore.Fingerprint == "" {
+		t.Fatal("the running ticket carries no session")
+	}
+	interrupted := t572Ledger(t, dir)
+	started := interrupted[len(interrupted)-1]
+	if started.Change.Kind != "step.started" || started.Change.Step != "fix" {
+		t.Fatalf("the run is not mid-fix: %+v", t572Moves(interrupted))
+	}
+
+	// kill -9: the held step process survives its station.
+	d.crash()
+	if len(orphanPIDs(wi)) == 0 {
+		t.Fatal("the step process did not survive the station's kill")
+	}
+
+	// The same state again: the orphan session ends, the recovery report
+	// enters the ledger, and the script resumes the interrupted step.
+	d = restartSameDaemon(t, d, "pf572-restart.log")
+	waitUntil(t, 15*time.Second, "the orphan step process outlived the restart", func() bool {
+		return len(orphanPIDs(wi)) == 0
+	})
+	waitDeadline(t, 30*time.Second, func() string {
+		return fmt.Sprintf("no recovery report in the ledger (moves: %v)", t572Moves(t572Ledger(t, dir)))
+	}, func() bool {
+		for _, e := range t572Ledger(t, dir) {
+			if e.Change.Kind == "step.ended" && e.Change.Cause == "station_restart" && e.Change.Session == started.Change.Session {
+				return true
+			}
+		}
+		return false
+	})
+
+	inst.waitWIStatus(t, wi, "done", 180*time.Second)
+	ledger := t572Ledger(t, dir)
+	t572WantMoves(t, t572Moves(ledger), []string{
+		"opened",
+		"start:fix", "ended:station_restart", "start:fix", "hand:fix",
+		"next:review", "start:review", "hand:review", "done:",
+	})
+	// The resume kept the interrupted step's session: the run recovered, not
+	// restarted from scratch.
+	resumed := false
+	for _, e := range ledger {
+		if e.Change.Kind == "step.started" && e.Change.Step == "fix" && e.Change.Session == started.Change.Session && e.Seq > started.Seq {
+			resumed = true
+		}
+	}
+	if !resumed {
+		t.Fatalf("the interrupted fix was not resumed with session %s: %+v", started.Change.Session, ledger)
+	}
+	if run := t572RunState(t, dir); run.Status != "done" {
+		t.Fatalf("final run: %+v", run)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Scenario 4: rework to the limit parks the run.
+
+func TestPF572ButlerReworkLimit(t *testing.T) {
+	inst := newV1Install(t)
+	wi := inst.newWI(t, "pf572: review keeps failing back to fix", nil, nil)
+	t572Plan(t, inst, wi, map[string][]map[string]any{
+		"fix":    {t572Done("fix"), t572Done("fix"), t572Done("fix")},
+		"review": {t572Fail("review", "red one"), t572Fail("review", "red two"), t572Fail("review", "red three")},
+	}, "fix", "review")
+	t.Cleanup(func() { killOrphans(wi) })
+	_, dir := t572Start(t, inst, wi)
+
+	// The lane's budget is two reworks; the third rework decision parks the
+	// run in needs_owner awaiting the owner.
+	inst.waitWIStatus(t, wi, "paused", 240*time.Second)
+	if run := t572RunState(t, dir); run.Status != "needs_owner" || run.Awaiting != "owner" || run.Rework != 2 || run.Step != "review" {
+		t.Fatalf("the parked run: %+v", run)
+	}
+	ledger := t572Ledger(t, dir)
+	t572WantMoves(t, t572Moves(ledger), []string{
+		"opened",
+		"start:fix", "hand:fix", "next:review", "start:review", "hand:review", "rework:fix",
+		"start:fix", "hand:fix", "next:review", "start:review", "hand:review", "rework:fix",
+		"start:fix", "hand:fix", "next:review", "start:review", "hand:review", "rework:fix",
+	})
+	if got := len(t572Handoffs(t, dir)); got != 6 {
+		t.Fatalf("handoffs: %d, want the six scripted rounds", got)
+	}
+	// The three rework decisions are on the ticket's comment thread.
+	var reworks int
+	for _, body := range t572Comments(t, inst, wi) {
+		if strings.Contains(body, "→ rework fix") {
+			reworks++
+		}
+	}
+	if reworks != 3 {
+		t.Fatalf("rework comments: %d, want 3 (%v)", reworks, t572Comments(t, inst, wi))
+	}
+	// Past the wake window nothing advances: no new dispatch, no new
+	// ledger entry — the parked run stays parked.
+	parked := len(ledger)
+	dispatches := len(spawnJournal(t, dir))
+	time.Sleep(25 * time.Second)
+	if again := t572Ledger(t, dir); len(again) != parked {
+		t.Fatalf("the parked run advanced: %v", t572Moves(again))
+	} else if run := t572RunState(t, dir); run.Status != "needs_owner" || run.Awaiting != "owner" {
+		t.Fatalf("the parked run changed: %+v", run)
+	} else if got := len(spawnJournal(t, dir)); got != dispatches {
+		t.Fatalf("the parked run dispatched again: %d → %d", dispatches, got)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Scenario 5: park with a question (PASK), answer, resume.
+
+func TestPF572ButlerParkAnswer(t *testing.T) {
+	inst := newV1Install(t)
+	question := "which wording should the final line take?"
+	answer := "照复核建议的措辞收尾"
+	wi := inst.newWI(t, "pf572: a step that asks its owner", nil, nil)
+	t572Plan(t, inst, wi, map[string][]map[string]any{
+		"fix": {
+			{"do": "envelope", "id": "fix", "outcome": "ask", "question": question,
+				"run": []string{"pf step run --label fixwork -- true"}},
+			t572Done("fix"),
+		},
+		"review": {t572Done("review")},
+	}, "fix", "review")
+	t.Cleanup(func() { killOrphans(wi) })
+	d, dir := t572Start(t, inst, wi)
+
+	inst.waitWIStatus(t, wi, "paused", 180*time.Second)
+	// The parked fix: awaiting the owner, the ask hand-off on record.
+	var parked struct {
+		Step, Status, Awaiting string
+		Handoff                struct{ Status, Body string }
+		Questions              []struct{ ID, Text string }
+	}
+	code, out, errText := pfAs(t, d, "--json", "run", "show", wi)
+	if code != 0 || json.Unmarshal([]byte(out), &parked) != nil ||
+		parked.Step != "fix" || parked.Status != "needs_owner" || parked.Awaiting != "owner" ||
+		parked.Handoff.Status != "ask" || !strings.Contains(parked.Handoff.Body, question) {
+		t.Fatalf("parked run: %d %s %s → %+v", code, out, errText, parked)
+	}
+	// PASK's CLI gate: a park without --question is refused, and a
+	// --question on another decision is refused — no ledger entry either way.
+	code, out, errText = pfAs(t, d, "--json", "run", "decide", wi, "--park", "--why", "probe", "--expect", "fix@2")
+	if code == 0 || !strings.Contains(errText+out, "Expected --question") {
+		t.Fatalf("a park without --question: %d %s %s", code, out, errText)
+	}
+	code, out, errText = pfAs(t, d, "--json", "run", "decide", wi, "--next", "review", "--why", "probe", "--expect", "fix@2", "--question", "x")
+	if code == 0 || !strings.Contains(errText+out, "Unexpected --question") {
+		t.Fatalf("a --question on --next: %d %s %s", code, out, errText)
+	}
+	// The park and its question are one operation: exactly one owner
+	// message, and the decision cites the step's latest evidence.
+	rows := t572EvidenceRows(t, dir)
+	if len(rows) != 1 || rows[0].Label != "fixwork" || rows[0].Step != "fix" {
+		t.Fatalf("evidence rows: %+v", rows)
+	}
+	box := t572OwnerBox(t, d)
+	if len(box) != 1 || box[0]["text"] != question || box[0]["from"] != "butler:default/"+v1Project {
+		t.Fatalf("the owner's box: %+v", box)
+	}
+	ref, _ := box[0]["ref"].(map[string]any)
+	if box[0]["id"] != parked.Questions[len(parked.Questions)-1].ID || ref["wi"] != wi {
+		t.Fatalf("the question and the mailbox disagree: %+v %+v", parked.Questions, box)
+	}
+	var park *t572Entry
+	for _, e := range t572Ledger(t, dir) {
+		if e.Change.Kind == "decision" && e.Change.Action == "park" {
+			park = &e
+		}
+	}
+	if park == nil || len(park.Change.Evidence) != 1 || park.Change.Evidence[0] != rows[0].ID {
+		t.Fatalf("the park decision's citations: %+v", park)
+	}
+	var cited bool
+	for _, body := range t572Comments(t, inst, wi) {
+		if strings.Contains(body, "→ park") && strings.Contains(body, "证据："+rows[0].ID) {
+			cited = true
+		}
+	}
+	if !cited {
+		t.Fatalf("no park comment cites evidence %s (%v)", rows[0].ID, t572Comments(t, inst, wi))
+	}
+
+	// The owner answers: the ack resumes the run, and the reply rides the
+	// next dispatch of the parked step as its note.
+	code, out, errText = pfAs(t, d, "--json", "msg", "ack", "--id", fmt.Sprint(box[0]["id"]), "--reply", answer, "--project", v1Project)
+	if code != 0 {
+		t.Fatalf("msg ack: %d %s %s", code, out, errText)
+	}
+	inst.waitWIStatus(t, wi, "done", 180*time.Second)
+	ledger := t572Ledger(t, dir)
+	t572WantMoves(t, t572Moves(ledger), []string{
+		"opened",
+		"start:fix", "hand:fix", "park:",
+		"resumed", "start:fix", "hand:fix",
+		"next:review", "start:review", "hand:review", "done:",
+	})
+	// The owner's answer rode the resumed dispatch as its note: the second
+	// fix dispatch's prompt (its round is the spawn ordinal the prompt file
+	// is named by) ends with the reply.
+	promptN := 0
+	for _, row := range fakeJournal(t, dir) {
+		if row["type"] == "by_step" && row["step"] == "fix" && row["step_n"] == float64(2) {
+			n, _ := row["spawn_n"].(float64)
+			promptN = int(n)
+		}
+	}
+	prompt, err := os.ReadFile(filepath.Join(dir, "logs", fmt.Sprintf("fakepi-prompt-%d.txt", promptN)))
+	if promptN == 0 || err != nil || !strings.HasSuffix(strings.TrimSpace(string(prompt)), answer) {
+		t.Fatalf("the owner's answer is not the resumed fix's note (prompt %d): %v (%s)", promptN, err, string(prompt))
+	}
+	var answered bool
+	for _, row := range fakeJournal(t, d.workspace) {
+		if row["type"] == "owner_answer" && row["text"] == answer {
+			answered = true
+		}
+	}
+	if !answered {
+		t.Fatalf("the butler never played the owner's answer (journal: %+v)", fakeJournal(t, d.workspace))
+	}
+	// The answered question left the owner's unread box.
+	for _, row := range t572OwnerBox(t, d) {
+		if read, _ := row["read"].(bool); !read {
+			t.Fatalf("the answered question is still unread: %+v", row)
+		}
+	}
+}
+
+// t572Start boots the session daemon with opts and submits wi (its plan
+// already written through t572Plan), answering its capsule dir.
+func t572Start(t *testing.T, inst *v1Install, wi string, opts ...daemonOpt) (*v1Daemon, string) {
+	t.Helper()
+	d := newSessionDaemon(t, inst, opts...)
+	d.start()
+	return d, t572Submit(t, d, wi)
+}
+
+// t572Submit submits wi to a started daemon and answers its capsule dir
+// (submitSessionPlan's submit half — the daemon starts once per scenario,
+// however many tickets it drives).
+func t572Submit(t *testing.T, d *v1Daemon, wi string) string {
+	t.Helper()
+	d.pf(t, "submit", wi)
+	dir := filepath.Join(d.dataDir, "cells", "default", "capsules", wi)
+	t.Cleanup(func() {
+		if t.Failed() {
+			for _, e := range fakeJournal(t, dir) {
+				t.Logf("step round=%v event=%v exit=%v", e["spawn_n"], e["type"], e["exit_code"])
+				if e["type"] == "step_handoff_failed" {
+					t.Logf("handoff: %v", e["output"])
+				}
+			}
+			for _, e := range fakeJournal(t, d.workspace) {
+				t.Logf("butler event=%v %v", e["type"], e["detail"])
+			}
+		}
+	})
+	return dir
+}
