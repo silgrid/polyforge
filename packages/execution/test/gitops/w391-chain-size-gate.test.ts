@@ -1,9 +1,7 @@
-// Port of internal/polyforge/gitops/w391_chain_size_gate_test.go (polyforge#286 dev.29 D3b).
-//
 // The capsule chain's blob-size guard, against the production aihub
-// pre-receive hook at its shipped limit (capsule.MaxBlobBytes). The field
-// failure: a step put a 30 MB trace under artifacts/, the observe commit took
-// it in, and the hook refused every chain push after that. The manifest path
+// pre-receive hook at its shipped limit (capsule.MaxBlobBytes). The guarded
+// failure: a 30 MB trace under artifacts/ taken in by the observe commit
+// makes the hook refuse every chain push after that. The manifest path
 // and the event kind are spelled as literals on purpose: they are the
 // contract the agents and the watch face read.
 

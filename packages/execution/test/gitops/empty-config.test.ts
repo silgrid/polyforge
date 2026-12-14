@@ -1,5 +1,3 @@
-// Port of internal/polyforge/gitops/empty_config_test.go (polyforge#286 dev.29 D3b).
-//
 // The daemon's hub and carrier git calls read their global config from a
 // daemon-owned empty file next to the external git-dirs, never from the
 // null device. A null device replaced by a regular file holding text makes

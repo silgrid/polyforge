@@ -1,7 +1,6 @@
-// Gate G3 for capsule git (polyforge#286 dev.29 D3b; A1 S3): a git killed
+// Gate G3 for capsule git: a git killed
 // with SIGKILL in the middle of a commit leaves the capsule's index.lock
-// behind, and the chain must still publish afterwards — exactly as Go's
-// gitops does it:
+// behind, and the chain must still publish afterwards:
 //
 //   - a YOUNG lock is never removed by the publish (git's index.lock holds
 //     no PID, so its age is the only safe signal while step processes may

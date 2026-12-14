@@ -1,7 +1,5 @@
-// Port of internal/polyforge/gitops/gitops_carrier_alternates_test.go (polyforge#286 dev.29 D3b).
-//
 // A task repo that a step agent cloned under repos/ from a workspace clone
-// (`git clone --shared`, polyforge#264) keeps its ancestor objects in a
+// (`git clone --shared`) keeps its ancestor objects in a
 // borrowed store: its object store is listed in .git/objects/info/alternates
 // and it owns no pack of its own. That is a RECOVERABLE carrier state — every
 // object the carrier needs can be pulled into the task repo — so the carrier
@@ -20,7 +18,7 @@ import { commitPush, type Opts } from '../../src/gitops/index.ts';
 import { EventCarrierPushFailed, taskRefName } from '../../src/gitops/gitops.ts';
 
 /**
- * mkBorrowedTaskRepo lays the shape polyforge#264 reported: a workspace clone
+ * mkBorrowedTaskRepo lays the borrowed-store shape: a workspace clone
  * next to the capsule (the object source a step agent borrows from) and a
  * task clone under repos/<name> made from it with --shared, so the task repo
  * owns no objects of its own and reads every ancestor object through

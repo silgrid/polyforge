@@ -37,7 +37,7 @@ export interface AnalysisPorts {
   /** Go d.plan().WorkspaceFor: the project's mapped workspace; throws for an unmapped project */
   workspaceFor(project: string): string;
   /** Go d.laneOf: the lane bundle of project's lane set; null when there is no workflows dir or it does not load */
-  /** the lane of project's work item on bundle — by its pin when it has one (dev.31 REG-HOST) */
+  /** the lane of project's work item on bundle — by its pin when it has one */
   laneOf(project: string, bundle: string, pin?: api.LanePin | null): LaneHeader | null;
   /** the lanes a work item of project may be bound to (the analysis suggests one of them); absent = none listed */
   lanesOf?(project: string): LaneHeader[];

@@ -1,5 +1,4 @@
-// Port of internal/polyforge/gitops/gitops_taskref_test.go (polyforge#286
-// dev.29 D3b): the task-repo durability lane (polyforge#108) against REAL
+// The task-repo carrier lane against REAL
 // git — every publish mirrors each repos/<name> HEAD into the WI's bare repo
 // as refs/pf-task/<name>, best-effort (a rejected carrier never fails the
 // chain publish), and fetchTaskRef reads the carrier back for the claim-time
@@ -417,7 +416,7 @@ test('TestIsNonFastForwardOnRealGitOutput', { timeout: 60_000 }, async (t) => {
   assert.equal(await fetchTaskRef(null, o, b, 'nothing'), '', 'absent carrier under a foreign locale');
 });
 
-// polyforge#158: a failed carrier push is raised as carrier_push_failed ONCE
+// A failed carrier push is raised as carrier_push_failed ONCE
 // per repo per job until a carrier push of that repo succeeds again; a later
 // failure then alerts again. The body keeps the git error as detail.
 test('TestCarrierPushFailureAlertsOnceUntilSuccess', { timeout: 60_000 }, async (t) => {
@@ -806,7 +805,7 @@ test('TestCarrierHealsAfterInterruptedHeal', { timeout: 60_000 }, async (t) => {
   }
 });
 
-// The in-task-repo reads carry -c safe.directory=<repo> (#135).
+// The in-task-repo reads carry -c safe.directory=<repo>: the repo may be owned by another uid.
 test('TestCarrierChecksCarrySafeDirectory', { timeout: 60_000 }, async (t) => {
   setIdentity(t);
   const { o, base } = taskOpts(t, 'wi_task10');

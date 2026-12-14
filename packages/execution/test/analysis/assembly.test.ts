@@ -1,7 +1,5 @@
 // assembly.test.ts — the analysis face over E8's task manager as the station assembles it (newTaskManager: the
-// face's hooks, the Host Slots, the real task-reports Store; polyforge#286 dev.29 E7). Go:
-// internal/polyforge/daemon/w72_task_supervision_wiring_test.go (TestW72TaskSupervisionLimitsAndShowAttempts),
-// tasks_test.go (TestTaskListShowContextLifecycle), and the lane's red-green slice: one enqueue spawns exactly one
+// face's hooks, the Host Slots, the real task-reports Store): one enqueue spawns exactly one
 // analysis task, whose finished record lands in task-reports.
 
 import assert from 'node:assert/strict';

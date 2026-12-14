@@ -1,5 +1,4 @@
-// hub (polyforge#286 dev.29 E1; Go: internal/polyforge/daemon/w404_keyedfile_test.go, w432_integration_lane_test.go,
-// c4_integrate_bridge_test.go): the hub writes' station side — the sink files a ticket once per key on its named
+// hub: the hub writes' station side — the sink files a ticket once per key on its named
 // lane and treats its own repeated attrs write as no failure; an empty batch is a recorded no-op; an attrs write on
 // the owner's word carries that owner message verbatim, which the executor sends to AIHub with the write.
 import { test } from 'node:test';
