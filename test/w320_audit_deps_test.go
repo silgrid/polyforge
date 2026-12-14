@@ -167,7 +167,7 @@ func TestAuditNpmThreshold(t *testing.T) {
 // TestAuditDeclaredLevel: with --npm-prod-level moderate the gate runs
 // a second, production-only audit per npm surface and a moderate advisory on
 // a production dependency is a red finding that names the surface, the
-// package and the advisory — the polyforge#113 fixture: next 16.4.4,
+// package and the advisory — the pinned fixture: next 16.4.4,
 // GHSA-mfr8-8qww-v76h (npm advisory 1247486), the advisory that shipped with
 // v0.2.2. The fixed tree (16.4.6) passes; a moderate confined to dev
 // dependencies is not a finding (dev stays at the high threshold); without
@@ -399,7 +399,7 @@ func TestAuditGoReachability(t *testing.T) {
 // its advisory data was fetched (UTC) and from what source — the npm
 // registry the surface's npm is configured against (npm config get
 // registry), https://vuln.go.dev for the Go surface — before its summary
-// line (polyforge#113 AC4). A surface that was not audited prints none.
+// line (AC4). A surface that was not audited prints none.
 func TestAuditFetchLine(t *testing.T) {
 	dir := w320aTree(t)
 	errb, code, _ := w320aExec(t, dir, w320aRun{npmOut: w320aFixture(t, "npm-moderate.json"), args: []string{"--npm", "web"}})

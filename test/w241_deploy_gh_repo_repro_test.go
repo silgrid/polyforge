@@ -2,7 +2,7 @@ package test
 
 // w241_deploy_gh_repo_repro_test.go: a bug repro.
 //
-// Reported failure (#240): the release lane's deploy step runs
+// Reported failure: the release lane's deploy step runs
 // `.polyforge/deploy.sh <TAG> --confirm <TAG>` with no GH_REPO, and the
 // script's documented default was still the public mirror silgrid/polyforge,
 // so step 0 died with `gh release download <TAG> -R silgrid/polyforge ->

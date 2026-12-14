@@ -2,7 +2,7 @@
 
 package test
 
-// w272_selection_fixture_test.go (polyforge#272 U1/U2): the light tier's
+// w272_selection_fixture_test.go: the light tier's
 // selection for the asks record and the other capsule persistent formats,
 // judged against the repository's real carries declarations and conf. Kept
 // apart from w111_go_harness_carries_test.go on purpose: this file spells
@@ -25,7 +25,7 @@ import (
 	"testing"
 )
 
-// The repository files the polyforge#272 fixtures copy their declarations
+// The repository files the fixtures copy their declarations
 // from. They are spelled as repository-relative paths on purpose: the
 // engine's literal-reference rule then selects this file's tests whenever
 // one of them changes, so a change to the 6d header or to the conf is
@@ -270,8 +270,8 @@ func TestGoHarnessAskPathsSelectConsumers(t *testing.T) {
 	}
 
 	// Default tier: the record and its readers and writers stay scoped with
-	// all of them — the conf forces no driver or daemon path to the full tier any
-	// more (those were the Go engine's, deleted in polyforge#286 dev.29).
+	// all of them — the conf forces no driver or daemon path to the full
+	// tier (the Go engine's are deleted).
 	for _, rel := range []string{
 		"internal/common/capsule/asks.go",
 		"internal/polyforge/driver/relay.go",
@@ -284,7 +284,7 @@ func TestGoHarnessAskPathsSelectConsumers(t *testing.T) {
 
 	// Negative cases: an unrelated doc selects none of them; runtime.go
 	// (the owner's 2B ruling: not declared) selects no 6d test; and without
-	// 6d's asks declaration the record no longer reaches 6d — the positive
+	// 6d's asks declaration the record does not reach 6d — the positive
 	// cases rest on the declaration itself.
 	mustNotSelect(w111ChangeOne(t, files, "docs/x.md", true), "light docs/x.md", want)
 	mustNotSelect(w111ChangeOne(t, files, "internal/polyforge/runtime/runtime.go", true), "light internal/polyforge/runtime/runtime.go", sixD)
@@ -293,7 +293,7 @@ func TestGoHarnessAskPathsSelectConsumers(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// polyforge#272 U2: common/capsule's other persisted formats select the
+// common/capsule's other persisted formats select the
 // harness suites that accept them.
 // ---------------------------------------------------------------------------
 

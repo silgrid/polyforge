@@ -443,7 +443,7 @@ func TestSubmitPlacementSkillDocsPrecheckAndRelay(t *testing.T) {
 			t.Fatalf("verbs/submit.md must document the missing-clone warning (token %q missing)", tok)
 		}
 	}
-	// the --json line no longer teaches the replaced shape, and names
+	// the --json line teaches no replaced shape, and names
 	// the new answer fields.
 	if strings.Contains(submit, "{accepted, work_item_id}") {
 		t.Fatalf("verbs/submit.md still teaches the replaced --json shape {accepted, work_item_id}")

@@ -1,6 +1,6 @@
 package test
 
-// w254_docs_set_acceptance_test.go — polyforge#254 e2e acceptance
+// w254_docs_set_acceptance_test.go — e2e acceptance
 // scenarios for the AI-first documentation set (artifacts/spec.md,
 // "## Requirements" / "## Acceptance criteria"): the README becomes a
 // landing page; the moved content lives under docs/ (concepts, install,
@@ -24,7 +24,7 @@ package test
 // shows in the scenario shape: the project's real interfaces here are
 // the doc files themselves and the `pf help` surface that points into
 // them — no daemon, no aihub, no harness is spawned. Two guarantees
-// live in their packages instead (polyforge#255, one fact one place):
+// live in their packages instead (one fact one place):
 // the sixteen glossary terms in internal/polyforge/cli
 // (TestDocsConceptsCarriesSixteenTerms) and the bundle chapter's worked
 // example through the real loader in internal/polyforge/driver
@@ -68,7 +68,7 @@ var w254Pages = []string{
 // by design: operator-facing pages that quote none of the zh workflow
 // vocabulary (the reference pages legitimately carry it — 「过目通过」,
 // `## 分析` — and stay under the 25% bar above). For these the bar is
-// total: no CJK codepoint anywhere (polyforge#163, Q3 A: #176's Chinese
+// total: no CJK codepoint anywhere (Chinese
 // passages passed the 25% ratio at 1.2%, so the ratio alone never
 // catches a stray insert).
 var w254PureEnglishPages = []string{
@@ -78,7 +78,7 @@ var w254PureEnglishPages = []string{
 // w254CJKRe matches any CJK codepoint: the CJK blocks (radicals
 // through Yi, the CJK punctuation 「」、。 among them), the
 // compatibility ideographs and the fullwidth/halfwidth forms (the
-// passages #176 left used （） ，；：). An em dash (U+2014) is not
+// CJK passages use （） ，；：). An em dash (U+2014) is not
 // CJK and stays legal.
 var w254CJKRe = regexp.MustCompile(`[\x{2e80}-\x{9fff}\x{f900}-\x{faff}\x{ff00}-\x{ffef}]`)
 
@@ -405,8 +405,7 @@ func TestDocSetArchitectureOverview(t *testing.T) {
 // TestDocSetQuickstartsMovedIntact: the developer Quickstart lives under
 // docs/ and README keeps a pointer to it — the from-source run (its pinned
 // markers are the survival evidence, the full intactness is review's diff
-// judgment). The macOS page that recorded the removed native path left in
-// polyforge#300.
+// judgment). The macOS page records the removed native path.
 func TestDocSetQuickstartsMovedIntact(t *testing.T) {
 	dev := w254Norm(w254Page(t, "docs/quickstart-developers.md"))
 	var missing []string
@@ -430,7 +429,7 @@ func TestDocSetQuickstartsMovedIntact(t *testing.T) {
 }
 
 // w254UpgradePrefixLen and w254UpgradePrefixSHA256 pin docs/upgrade.md's
-// frozen prefix: its first bytes, the whole file as polyforge#286 dev.31
+// frozen prefix: its first bytes, the whole file as dev.31
 // began (every section through the dev.30 one closing the dev.28
 // rollback window). An append never moves them. They move only when a
 // section inside the prefix that no tag includes yet is corrected in place
@@ -486,9 +485,7 @@ func w254UpgradeAppendOnly(raw []byte) string {
 // TestDocSetUpgradeAppendOnly: docs/upgrade.md — per-version upgrade
 // records, append-only history — keeps its frozen prefix byte-identical
 // and grows only by whole sections at its end, so appending a section
-// changes nothing here (polyforge#286 dev.31 replaced the whole file's
-// sha256 pin, which every append moved, and the comment list of sections
-// beside it). The file starts at the first public release, v0.2.0: it was
+// changes nothing here. The file starts at the first public release, v0.2.0: it was
 // replaced once, by owner ruling, when the public line began, and has
 // been append-only from that section on. The file is only routed to, from
 // the install ops page and the README landing page.

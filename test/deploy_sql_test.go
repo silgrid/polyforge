@@ -1,7 +1,7 @@
 package test
 
-// deploy_sql_test.go — the in-window upgrade SQL of .polyforge/deploy.sh
-// (polyforge#154 / wi_xKcIlUlXhPSX): the switch-window step order (old
+// deploy_sql_test.go — the in-window upgrade SQL of .polyforge/deploy.sh:
+// the switch-window step order (old
 // container stop → transactional SQL → new container up → HTTP poll), the
 // SQL-failure and post-swap-failure rollback paths (the latter must run the
 // rollback SQL BEFORE the old image starts), the run-once probe skip, and
@@ -17,7 +17,7 @@ package test
 //     on a real file, through the exact code path production uses.
 //   - The "old schema" shape is simulated by ALTER TABLE ADD COLUMN
 //     identifier_hash on the fixture's projects table (the column the
-//     pre-#149 schema carried, the probe looks for, and the window's
+//     old schema carried, the probe looks for, and the window's
 //     upgrade.sql drops); the test rollback.sql re-adds it with a default,
 //     exactly like the real v2.4.0 files.
 //   - The deployer-side git repo is a throwaway repo (newDeployWorld; newSQLWorld adds the SQL): deploy.sh
@@ -47,7 +47,7 @@ import (
 )
 
 // The test instance of deploy/sql/v2.3.0/ — one column stands in for the
-// whole #149 dead-shape set (the real v2.4.0 files are pinned by the core
+// whole dead-shape set (the real v2.4.0 files are pinned by the core
 // suite in internal/aihub/core/upgrade_test.go).
 const (
 	testProbeSQL = `SELECT COUNT(*) FROM pragma_table_info('projects') WHERE name = 'identifier_hash';
@@ -63,7 +63,7 @@ type sqlVer struct{ ver, upgrade, rollback, probe string }
 
 // newSQLWorld builds the deploy world whose deployer repo carries a tagged
 // deploy/sql/v2.3.0 (removed from the working tree afterwards: git-tag
-// sourcing). oldShape adds the pre-#149 column to the fixture db so the
+// sourcing). oldShape adds the old-schema column to the fixture db so the
 // probe reports "not yet applied"; without it the probe skips.
 func newSQLWorld(t *testing.T, upgradeSQL string, oldShape bool) *deployWorld {
 	t.Helper()
@@ -95,7 +95,7 @@ func newSQLWorldVers(t *testing.T, oldVer string, releases []string, vers []sqlV
 	for _, r := range releases {
 		d.release(r, true, digNew, digNew)
 	}
-	// the working tree no longer carries the SQL: only the tags do
+	// the working tree carries no SQL: only the tags do
 	if err := os.RemoveAll(filepath.Join(d.repo, "deploy", "sql")); err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func (d *deployWorld) dbPath() string {
 	return filepath.Join(d.w, "srv", "data", "aihub", "aihub.db")
 }
 
-// dbHasColumn: does the fixture db still carry the simulated pre-#149
+// dbHasColumn: does the fixture db still carry the simulated old-schema
 // column (i.e. is the schema in the old shape)?
 func dbHasColumn(t *testing.T, dbPath string) bool {
 	t.Helper()
@@ -503,7 +503,7 @@ func TestDeployRefusesDowngradeAcrossSQLVersion(t *testing.T) {
 	}, nil)
 	// v2.9.0 was released before v2.10.0's dir was written (a dir is written
 	// once, with its release): its tree lacks deploy/sql/v2.10.0, which is
-	// what the downgrade check compares (polyforge#301)
+	// what the downgrade check compares
 	d.git("tag", "-f", "v2.9.0", "HEAD~1")
 	out, err := d.run("", "v2.9.0", "--confirm", "v2.9.0", "--force")
 	if exitCode(err) != 1 || !strings.Contains(out, "REFUSED: the downgrade v2.10.0 -> v2.9.0 crosses the schema change of v2.10.0") {
@@ -514,11 +514,11 @@ func TestDeployRefusesDowngradeAcrossSQLVersion(t *testing.T) {
 
 // ---- tables an applied upgrade.sql drops on purpose (v2.4.1 incident) ----
 //
-// The v2.4.0 upgrade.sql drops wi_ship_ledger and core_meta; step 7 used to
-// compare EVERY baseline table against the post-swap counts, reported the
-// dropped tables "missing" and auto-rolled back a good deploy. A table a
-// DROP TABLE of an applied upgrade.sql names is now left out of the check;
-// every other table still must hold its rows.
+// The v2.4.0 upgrade.sql drops wi_ship_ledger and core_meta; step 7
+// leaves a table a DROP TABLE of an applied upgrade.sql names out of the
+// check; every other table still must hold its rows (a naive comparison of
+// EVERY baseline table would report the dropped tables "missing" and
+// auto-roll back a good deploy).
 
 // seedTable creates table name in the fixture db and inserts rows rows.
 func seedTable(t *testing.T, dbPath, name string, rows int) {
@@ -676,9 +676,9 @@ func TestDeployVerifyChecksRebuiltTables(t *testing.T) {
 	})
 }
 
-// ---- the real v2.5.0 window SQL (polyforge#157) through deploy.sh ----
+// ---- the real v2.5.0 window SQL through deploy.sh ----
 //
-// The deploy drill the ticket asks for: the repo's own deploy/sql/v2.5.0
+// The deploy drill: the repo's own deploy/sql/v2.5.0
 // files run on a fixture holding an (empty, as in production)
 // wi_repo_inventory. The good deploy passes the post-swap check with the
 // table exempted as dropped; a failed deploy runs the rollback SQL and the
@@ -901,10 +901,8 @@ func TestRealSQLTreeFixtureIsRc1sTree(t *testing.T) {
 
 // TestDeployV2208HeartbeatSQLSelected: the heartbeat migration lives in
 // deploy/sql/v2.20.8 and a v2.20.6 -> v2.20.8 deploy selects it, in order
-// with the v2.20.7 migration #56 added (both tags cut, as a consecutive
-// double release does — skipping v2.20.7 would drop #56's SQL). Before the
-// fix the dir was v2.21.0: the first assertion found v2.21.0 and the dry-run
-// reported no SQL candidate. Both fail on the old tree.
+// with the v2.20.7 migration (both tags cut, as a consecutive
+// double release does — skipping v2.20.7 would drop its SQL).
 func TestDeployV2208HeartbeatSQLSelected(t *testing.T) {
 	if got := realHeartbeatSQLDirs(t); len(got) != 1 || got[0] != "v2.20.8" {
 		t.Fatalf("the machines.user_id migration must live in exactly one deploy/sql dir named v2.20.8 (the patch tag that carries it), found %v", got)
@@ -925,7 +923,7 @@ func TestDeployV2208HeartbeatSQLSelected(t *testing.T) {
 	}
 }
 
-// ---- the workflow registry dir (deploy/sql/v0.3.1, polyforge#286 dev.31) ----
+// ---- the workflow registry dir (deploy/sql/v0.3.1) ----
 //
 // The registry's tables and work_items.lane_pin ship as deploy/sql/v0.3.1,
 // applied to a shared AIHub only by the v0.3.1 tag's deploy: a dev-channel
@@ -1021,9 +1019,9 @@ func TestDeployV031RegistrySQL(t *testing.T) {
 	})
 }
 
-// TestDeployVersionOrderIsPlainSemVer (polyforge#300, #11 AC2): deploy.sh
+// TestDeployVersionOrderIsPlainSemVer (AC2): deploy.sh
 // orders versions by plain SemVer precedence — no version-line mapping
-// ranks v0.2 and later above the retired v2.20.x line any more — so a
+// ranks v0.2 and later above the retired v2.20.x line — so a
 // running v2.20.22 replaced by v0.3.0 is a downgrade and needs --force;
 // nothing is changed without it.
 func TestDeployVersionOrderIsPlainSemVer(t *testing.T) {

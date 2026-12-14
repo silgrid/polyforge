@@ -5,17 +5,14 @@ package test
 // w91_newcomer_docs_test.go — the newcomer mainline documentation: one
 // English page that walks a reader from nothing to a workspace bound to an
 // AIHub project and explains work items, with every other entry pointing at it and the other install paths
-// labelled for who they serve. Written for polyforge#166 (epic #91, unit
-// 91-docs), whose mainline was the single-container workstation image;
-// rewritten for polyforge#293, which retired that image from the mainline
-// (the image left the repository in v0.3.0) and replaced it with the v0.3
+// labelled for who they serve. The mainline is the v0.3
 // path: install the Mac app → the local host starts with its built-in
 // AIHub → optionally add a Linux remote host through the app's wizard →
 // bind a workspace to an AIHub project (one-click create) → what a work
 // item is and where it is created → optional extras. The page carries no
 // delivery placeholder (the release ships real URLs) and has a Chinese
-// counterpart, docs/zh/getting-started.md, kept in step with it. Owner
-// decision 2026-12-03 (polyforge#293 follow-up): the page only explains —
+// counterpart, docs/zh/getting-started.md, kept in step with it. The
+// page only explains —
 // its work-item step names where a work item is created and what running
 // one needs, and links the user guide and the commands reference, never
 // walking the reader through filing and running one in the terminal.
@@ -101,7 +98,7 @@ func w91Section(t *testing.T, body, kw string) string {
 }
 
 // w91InstallLine is the Mac app's install line, as the release notes and
-// the home page publish it (polyforge#293).
+// the home page publish it.
 const w91InstallLine = "curl -fsSL https://polyforge.silgrid.ai/install-mac.sh | sh"
 
 // w91HomePage is the product's home page, where the app and the Android
@@ -174,7 +171,7 @@ func TestGettingStartedNewcomerMainline(t *testing.T) {
 	if !regexp.MustCompile(`(?i)\bon your Mac\b`).MatchString(norm) || !regexp.MustCompile(`(?i)\bin the host's terminal\b`).MatchString(norm) {
 		t.Fatalf("the mainline says whether each command runs on the Mac or in the host's terminal — it never names both boundaries")
 	}
-	// The retired single-container steps are gone (polyforge#293): no image
+	// The retired single-container steps are gone: no image
 	// pull, no compose, no image variable, no first boot of the image.
 	for _, stale := range []string{`(?i)docker\s+pull`, `(?i)docker\s+compose`, `WORKSTATION_IMAGE`, `PI_WEB_PASSWORD`, `(?i)first\s+boot`, `seccomp`} {
 		if m := regexp.MustCompile(stale).FindString(norm); m != "" {
@@ -187,7 +184,7 @@ func TestGettingStartedNewcomerMainline(t *testing.T) {
 // app is verified on Apple silicon (arm64), a remote host is Linux amd64
 // with Docker and Compose v2, Windows is not verified and not promised, the
 // hosts' install page and the record of the removed native macOS path are
-// linked (dev.29, polyforge#286, removed the host-installed pf), and the
+// linked (the native macOS host install is removed), and the
 // retired v0.2.x image is named as retired.
 func TestGettingStartedSupportedPlatforms(t *testing.T) {
 	body := w91Read(t, "docs/getting-started.md")
@@ -250,7 +247,7 @@ func TestGettingStartedBuiltinAihubAndBinding(t *testing.T) {
 }
 
 // TestGettingStartedWorkItemsExplained: the work-item step explains and links, it
-// does not walk (owner decision 2026-12-03, polyforge#293 follow-up). It
+// does not walk. It
 // says what a work item is (a ticket in an AIHub project whose lane runs
 // on the host), where the app creates one (Work items › New work item),
 // and what execution needs — a project with registered repositories and a
@@ -322,7 +319,7 @@ func w91PfSpans(body string) []string {
 }
 
 // TestGettingStartedChineseCounterpart: docs/zh/getting-started.md is the mainline's
-// Chinese version (polyforge#293 "中文版同步"): it links back to the
+// Chinese version: it links back to the
 // English page, has the same '## ' sections, carries the same install line
 // and exactly the same pf commands, uses the product names, and every
 // relative link it carries resolves.
@@ -386,8 +383,8 @@ func TestGettingStartedEntryPointersAndModes(t *testing.T) {
 	if !strings.Contains(norm, "docs/getting-started.md") {
 		t.Fatalf("README's Try it section must point at the mainline page (docs/getting-started.md):\n%s", norm)
 	}
-	// The from-zero tutorial moved to the mainline page; the README no longer
-	// restates it.
+	// The from-zero tutorial lives on the mainline page; the README does not
+	// restate it.
 	if regexp.MustCompile(`pf\s+file\s+create`).MatchString(norm) {
 		t.Fatalf("README's Try it section must not restate the from-zero tutorial (pf file create belongs on the mainline page):\n%s", norm)
 	}
@@ -433,9 +430,9 @@ func TestGettingStartedEntryPointersAndModes(t *testing.T) {
 
 // TestGettingStartedUserGuideStart: the user guide starts where the new reader starts —
 // its opening paragraph names the Mac app and links the mainline
-// (polyforge#293; it named the workstation image before) — while the
+// — while the
 // Install section is labelled as the host installation for a machine
-// joining an existing team (polyforge#166 Q6).
+// joining an existing team (Q6).
 func TestGettingStartedUserGuideStart(t *testing.T) {
 	body := w91Read(t, "docs/user-guide.md")
 	open := w91Norm(w91BeforeFirstH2(body))

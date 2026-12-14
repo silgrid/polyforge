@@ -1,7 +1,7 @@
 package test
 
 // v4_audit_subtraction_acceptance_test.go: the e2e acceptance checks of
-// the audit-subtraction passes (polyforge#147 pass A, polyforge#148 pass
+// the audit-subtraction passes (pass A, pass
 // B) that no unit or other e2e test already covers, driven through the
 // real pf/aihub/fakepi binaries. The rest of both contracts is pinned
 // by the package-level tests (driver, supervise, runtime, daemon, cli,

@@ -19,7 +19,7 @@ import (
 // concepts:
 //
 //  1. an admin/maintainer force-ENDS the stale session (WI -> queued; the
-//     old holder is fenced because its secret no longer matches), and
+//     old holder is fenced because its secret does not match), and
 //  2. any daemon claims it normally; the claim restores progress from the
 //     aihub capsule revision chain (prepareCapsule clone + the
 //     refs/pf-task carrier lane for task repos) and the project resumes
@@ -40,7 +40,7 @@ import (
 //     (GIT-401 naming the new holder), a real git push, and the
 //     session-fenced session-end verdict;
 //   - A restarting later neither resurrects nor double-runs the WI: its
-//     restart session verify sees the session is no longer its own and
+//     restart session verify sees the session is not its own and
 //     releases (kill tree, quarantine, session_released, no hub change).
 func TestEndSessionRecovery(t *testing.T) {
 	inst, remote := newV1InstallTaskRepo(t)
@@ -80,7 +80,7 @@ func TestEndSessionRecovery(t *testing.T) {
 	}
 
 	// The takeover can recover only what the hub holds: both the task
-	// carrier and A's complete run, dispatch and handoff records.
+	// carrier and A's complete run, dispatch and hand-off records.
 	waitUntil(t, 60*time.Second, "A's work never fully reached aihub", func() bool {
 		ref := exec.Command("git", "--git-dir", inst.bareRepo(wi), "rev-parse", "--verify", "-q", "refs/pf-task/demo-src")
 		out, err := ref.Output()
@@ -302,7 +302,7 @@ func endSession(t *testing.T, inst *v1Install, wi, reason string) {
 	}
 }
 
-// assertStaleWritesRejected proves the old secret can no longer write:
+// assertStaleWritesRejected proves the old secret cannot write:
 // the git proxy refuses it GIT-401 (naming holderFP when one exists), a
 // real git push fails authentication, and the session-fenced end verdict
 // is refused without touching the work item.

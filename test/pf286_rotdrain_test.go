@@ -108,7 +108,7 @@ func (r *rotdrainRig) replaceStore(t *testing.T) {
 	r.alpha.client = aihubclient.New(r.alpha.url, r.alpha.adminKey)
 }
 
-// waitSwitched waits until alpha no longer drains, its record names key as the effective one with no rotation
+// waitSwitched waits until alpha's drain is over, its record names key as the effective one with no rotation
 // pending and no check due (reverify_held gone).
 func (r *rotdrainRig) waitSwitched(t *testing.T, key string, bound time.Duration) {
 	t.Helper()

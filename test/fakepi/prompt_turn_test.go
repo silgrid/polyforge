@@ -2,10 +2,10 @@ package main
 
 // prompt_turn_test.go: a spawn scripted with an error_turn or end_turn
 // answers its prompt with that turn ITSELF — one turn, the way pi answers
-// a prompt — and never with a greeting turn first. The greeting used to
-// end normally ahead of the scripted turn, which the drive loop emitted
-// only after its boot settle and a journal write; under load that gap ate
-// the supervisor's rule-1 grace and the greeting was judged
+// a prompt — and never with a greeting turn first: a greeting ending
+// normally ahead of the scripted turn, which the drive loop emits
+// only after its boot settle and a journal write, can under load eat
+// the supervisor's rule-1 grace and leave the greeting judged
 // ended_without_result instead of the scripted error being judged
 // model_error.
 

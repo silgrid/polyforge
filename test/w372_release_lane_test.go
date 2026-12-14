@@ -40,8 +40,8 @@ func w372NameOrigin(t *testing.T, w *relWorld, githubURL string) {
 	}
 }
 
-// ---- class C: wrong default repository (#120 release, #240 deploy, #155's
-// first invocation). The default is the internal repo; a tag/release split
+// ---- class C: wrong default repository. The default is the internal
+// repo; a tag/release split
 // is refused before any work. The other repository is the neutral
 // example-org/polyforge, never a real repository name: every copy of these
 // tests must keep the two repositories distinct.
@@ -108,9 +108,8 @@ func TestPublishReleaseRefusesATagReleaseRepoSplit(t *testing.T) {
 	})
 }
 
-// ---- class E: PR-only gate logic (#118 genuine owner-direct commits, the
-// gate was right; #340 an index-blind lookup, fixed by 5c7ab5b3). What was
-// left: a failed GitHub read was reported as "commits entered main without a
+// ---- class E: PR-only gate logic. The remaining
+// defect: a failed GitHub read was reported as "commits entered main without a
 // merged PR", the same words as a commit that bypassed review.
 
 // w372MergeAsPR lands file on main the way GitHub's merge button does: a
@@ -240,10 +239,8 @@ func TestPublishPROnlyConfirmsAMergeCommitThroughItsOwnPR(t *testing.T) {
 	}
 }
 
-// ---- class D: a machine prerequisite found in the middle of the run (#144
-// node major in the test gate, #265 a stored ghcr.io login that could not
-// push - found only after the tag push, #283 ssh BatchMode to the aihub host -
-// found at the deploy step, after the release was published and audited).
+// ---- class D: a machine prerequisite found in the middle of the run -
+// found at the deploy step, after the release was published and audited.
 
 // w372EmptyDockerConfig points DOCKER_CONFIG at a config without a ghcr.io
 // login.
@@ -293,13 +290,13 @@ func TestPublishReleasePreflightReportsEveryMissingPrerequisiteFirst(t *testing.
 // everything the release and the fake world's own stubs use before and
 // besides the audit's own tools (node and sha256sum are prerequisites
 // the preflight itself checks; jq is the fake gh's --jq filter). tar is
-// not among them: the preflight stopped requiring it when the pi-web
-// tarball left the release (polyforge#286 dev.30), so a PATH without it
+// not among them: the release ships no pi-web tarball, so a
+// PATH without it
 // must not be a preflight problem.
 var w113HostTools = []string{"node", "sha256sum", "sh", "tr", "sed", "cut", "grep", "head", "tail", "wc", "cat", "rm", "mkdir", "cp", "mv", "mktemp", "date", "sort", "awk", "basename", "dirname", "env", "jq"}
 
 // TestPublishReleasePreflightReportsTheAuditTools: the default dependency audit
-// (the scope engine's own audit command, polyforge#113) puts machine
+// (the scope engine's own audit command) puts machine
 // prerequisites on the release host: python3 for the engine, go and
 // govulncheck for the Go surface a root go.mod gives the audit command. A
 // missing one is a preflight problem - reported with every other before any
@@ -364,7 +361,7 @@ func TestPublishReleasePreflightReportsTheAuditTools(t *testing.T) {
 	t.Run("python3 absent refuses before the preflight", func(t *testing.T) {
 		w := newRelWorld(t, []string{"v1.2.0"}, nil)
 		// no go.mod, no lockfile, and no python3 at all: the green batch's
-		// pins file is parsed with python3 (polyforge#154), so a machine
+		// pins file is parsed with python3, so a machine
 		// without it refuses at step 1, before the preflight could collect
 		// its one-message report - the refusal names the tool, and nothing
 		// runs, nothing is published, no version claimed
@@ -478,7 +475,7 @@ func TestPublishReleasePreflightPassesAReadyMachine(t *testing.T) {
 
 // TestPublishDeployPreflightCatchesSSHBatchModeBeforeARelease: deploy.sh
 // --preflight is a read-only check the release step runs before the release
-// procedure. #283's "ssh ... failed (BatchMode)" - together with any other
+// procedure. An "ssh ... failed (BatchMode)" - together with any other
 // problem - is reported in one message with nothing touched. Red on
 // origin/main: --preflight was an unknown flag (exit 2).
 func TestPublishDeployPreflightCatchesSSHBatchModeBeforeARelease(t *testing.T) {
@@ -552,11 +549,11 @@ func TestPublishReleaseStepRunsTheDeployPreflightFirst(t *testing.T) {
 }
 
 // ---- classes A and B: a re-run after a partial or finished release.
-// A: #267 #268 #285 #305 #306 #308 ended PF-RELEASE-ALREADY_RELEASED - a
+// A: a finished release ended PF-RELEASE-ALREADY_RELEASED - a
 // continuation work item (a new capsule) could never pass a head that
-// already carried its tag. B: #120 (gh release create failed after the tag
-// push) and #265 (docker push denied after the tag push) burned v2.20.10 and
-// v2.20.18, because a re-run refused the tagged head. Both are now a resume.
+// already carried its tag. B: a publish failing after the tag push
+// burned the version, because a re-run refused the tagged head. Both
+// are a resume.
 
 // w372ResetCalls empties the call log between two runs of one world.
 func w372ResetCalls(t *testing.T, w *relWorld) {
@@ -605,8 +602,8 @@ func w372AssertResumedOnce(t *testing.T, w *relWorld, out string) {
 }
 
 // TestPublishReleaseResumesAfterAFailureAfterTheClaim (class B): the first run
-// claims v1.2.1 and dies - docker push denied (#265) or gh release create
-// failing (#120). The next run from the same head resumes v1.2.1: no second
+// claims v1.2.1 and dies - docker push denied or gh release create
+// failing. The next run from the same head resumes v1.2.1: no second
 // version, no tag push, only the missing parts published, and the result
 // passes --verify. Red on origin/main: the second run refused "HEAD is already
 // released as v1.2.1" and the version stayed burned.
@@ -658,8 +655,8 @@ func TestPublishReleaseResumesAfterAFailureAfterTheClaim(t *testing.T) {
 }
 
 // TestPublishReleaseAdoptsACompleteRelease (class A): a release lane filed again
-// for a head whose release is already complete - a deploy continuation (#285)
-// or a re-filed release (#305 #306 #308) - passes without running anything:
+// for a head whose release is already complete - a deploy continuation
+// or a re-filed release - passes without running anything:
 // no gate, build, push or upload, and it reports the version, the commit and
 // the release page. Red on origin/main: "HEAD ... is already released".
 func TestPublishReleaseAdoptsACompleteRelease(t *testing.T) {
@@ -822,7 +819,7 @@ func TestPublishReleaseResumeRefusesContradictions(t *testing.T) {
 	})
 }
 
-// ---- class F (polyforge#154): the release runs no test gate any more —
+// ---- class F: the release runs no test gate —
 // the green integrate batch's own full-gate run is the test evidence. The
 // class's guarantees — a red pre-claim check consumes no version, and a red
 // check on a resume keeps the claimed version resumable — are pinned on the
@@ -883,7 +880,7 @@ func TestPublishFailingAuditGateKeepsAResumedVersionResumable(t *testing.T) {
 	}
 }
 
-// ---- review follow-up (PR #825): a resume holds no exclusive claim, so it
+// ---- review follow-up: a resume holds no exclusive claim, so it
 // must not publish from the picture it took before its gates ran.
 
 // TestPublishResumeRereadsBeforeEachPublishAction: another run publishes V while

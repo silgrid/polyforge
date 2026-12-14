@@ -1,7 +1,7 @@
-// drive.go: the fake agent's scripted executor (polyforge#106: the Go
+// drive.go: the fake agent's scripted executor (the Go
 // driver spawns one process per step and this executor performs the
 // matching "envelope" action — under workflow contract 4 the step's wrap
-// attrs and its one `pf step handoff`, writeEnvelope). The plan file is a
+// attrs and its one step hand-off, writeEnvelope). The plan file is a
 // JSON document describing what each derivation does on the capsule side —
 // run commands, emit record bursts, hand off, park or die. Every action is
 // journaled to logs/fakepi.jsonl inside the capsule, which the scenarios
@@ -30,10 +30,10 @@ type planAction struct {
 	Name     string `json:"name"`     // repo: the repos/ subdirectory
 	Origin   string `json:"origin"`   // repo: the origin remote URL
 	// Envelope mode (v2 Driver): the outcome the envelope action hands
-	// off (writeEnvelope translates it into `pf step handoff`).
+	// off (writeEnvelope translates it into the step hand-off).
 	Outcome string `json:"outcome,omitempty"` // envelope: completed|needs_input|gate_failed|incomplete|intent
 
-	// --- envelope-mode extensions (polyforge#105, confined to fakepi) ---
+	// --- envelope-mode extensions (confined to fakepi) ---
 
 	// QuestionID/Question are the needs_input question text, copied
 	// onto the result envelope VERBATIM (the driver refuses a
@@ -59,7 +59,7 @@ type planAction struct {
 	// releases (`--accepts`); a done hand-off then cites the message the
 	// intent file's reply_at names (`--per-owner`).
 	Accepts []string `json:"accepts,omitempty"`
-	// Park is the #113 wedge shape: open a turn, emit nothing further,
+	// Park is the silent-live wedge shape: open a turn, emit nothing further,
 	// never write the envelope, never exit — the process sits alive at
 	// zero activity while the driver's stepRun.Wait watches a drop path
 	// that never changes (repro scaffolding for the step-wedge detection
@@ -117,7 +117,7 @@ type planAction struct {
 
 	// --- supervision shapes (v2-converge 2.3 incident replays) ---
 
-	// Silent is the zero-signal harness (rule 0, #114): the dispatch
+	// Silent is the zero-signal harness (rule 0): the dispatch
 	// emits NO work record at all — not even the boot greeting turn — and
 	// parks alive. Combined with Noise "ui" it is the F15 shape (UI
 	// chatter only).
@@ -140,17 +140,17 @@ type planAction struct {
 	EndTurn bool `json:"end_turn,omitempty"`
 	// ToolMS runs one tool execution of this length (tool_execution_start,
 	// then tool_execution_end after the delay) before the envelope write:
-	// the #83 long-tool shape. ToolHang never ends it (rule 3's shape).
+	// the long-tool shape. ToolHang never ends it (rule 3's shape).
 	ToolMS   int    `json:"tool_ms,omitempty"`
 	ToolName string `json:"tool_name,omitempty"`
 	ToolHang bool   `json:"tool_hang,omitempty"`
-	// PoisonGitlink / UnpoisonGitlink run the #48 poison shape (lay or
+	// PoisonGitlink / UnpoisonGitlink run the poison shape (lay or
 	// clean an embedded git repository) before the envelope write; the
 	// version bump inside arms the observe push round.
 	PoisonGitlink   bool `json:"poison_gitlink,omitempty"`
 	UnpoisonGitlink bool `json:"unpoison_gitlink,omitempty"`
 
-	// --- claude persona shapes (polyforge#159, claude.go) ---
+	// --- claude persona shapes (claude.go) ---
 
 	// ClaudeError / ClaudeStatus / ClaudeTerminal / ClaudeMessage end the
 	// dispatch on a structured Claude Code API failure: an assistant
@@ -177,7 +177,7 @@ type planAction struct {
 	OnMessage *planAction `json:"on_message,omitempty"`
 
 	// AskOnRefusal is the question the agent asks the owner (`pf step
-	// ask`) when the daemon refuses its `pf step handoff` — a gate's fail
+	// ask`) when the daemon refuses its step hand-off — a gate's fail
 	// once the rewind budget is spent, which the command refuses without
 	// the owner's word — before its turn ends with no hand-off: the way
 	// the step skills tell a real agent to go on after that refusal.
@@ -412,9 +412,7 @@ func runDriveLoop(d *driveEnv) {
 	// runtime finishes its RECOVERING→RUNNING transition, both of which
 	// lag a just-spawned process by microseconds).
 	sleepMS(250)
-	// polyforge#106: envelope mode IS the mode. The WI-Agent RPC lane
-	// this loop used to interpret (the scripted step/ask/wrap/repo
-	// action vocabulary of the deleted engine) is gone: each step spawn
+	// Envelope mode IS the mode: each step spawn
 	// executes ONLY the envelope action matching its PF_SPAWN_N
 	// (the Driver spawns each step as a separate process; all share this
 	// plan file). The Nth envelope action in the plan fires for spawn N —
@@ -440,7 +438,7 @@ func sleepMS(n int) {
 // runEnvelopeAction performs one envelope action in full: the optional
 // pre-write side effects (turn/noise records, repo, poison shapes, the
 // ms delay), the crash shapes, and the envelope write itself (the wrap
-// attrs and the one `pf step handoff`, writeEnvelope).
+// attrs and the one step hand-off, writeEnvelope).
 func (d *driveEnv) runEnvelopeAction(act planAction) {
 	// Scripted commands run first, whatever the action does afterwards
 	// (park, crash, envelope) — except for a scripted turn (end_turn /
@@ -470,7 +468,7 @@ func (d *driveEnv) runEnvelopeAction(act planAction) {
 		d.emitToolRun(act.ToolName, act.ToolMS, act.ToolHang)
 	}
 	if act.Park {
-		// The silent-live wedge (polyforge#113's e2e-author shape): a
+		// The silent-live wedge (the e2e-author shape): a
 		// real harness whose provider call for the next turn never
 		// returns. Open the turn (the in-flight silence the hang
 		// watchdog discriminates on), then sit: no envelope write, no
@@ -533,9 +531,9 @@ func (d *driveEnv) runEnvelopeAction(act planAction) {
 		// The crash lands on cue, never pre-empted by the teardown: the
 		// driver tears the process down (stdin closed, then SIGTERM to its
 		// group) the moment its ledger poll finds the recorded hand-off,
-		// which can come before this process is back from `pf step
-		// handoff` to journal and die by itself (the v0.2.9 release
-		// gate's red S17). Caught, the SIGTERM waits for the exit below.
+		// which can come before this process is back from the step
+		// hand-off to journal and die by itself (the release gate's red
+		// S17). Caught, the SIGTERM waits for the exit below.
 		signal.Notify(make(chan os.Signal, 1), syscall.SIGTERM)
 	}
 	d.writeEnvelope(act)
@@ -716,13 +714,12 @@ func (d *driveEnv) emitToolRun(name string, ms int, hang bool) {
 // recovery engine's resume discriminator reads this file (exists,
 // non-empty, first line parses as a JSON record).
 //
-// polyforge#224 (owner ruling (a) chain, refined by the review verdict):
 // a FRESH dispatch's line ALSO lands in the harness session store — a
 // per-process file under $PI_CODING_AGENT_SESSION_DIR — mirroring the
 // real pi, which writes its sessions flat into that dir when no
 // --session resume path was passed (the store the daemon's
-// live-transcript locator scans; the fake used to write ONLY the
-// capsule session copy, so the store stayed empty and no live
+// live-transcript locator scans: a fake that wrote ONLY the capsule
+// session copy would leave the store empty, and no live
 // transcript could ever be located for a fake-driven dispatch). A
 // RESUMED dispatch mirrors the real pi the other way: pi's
 // SessionManager.open appends to the --session path (the capsule
@@ -863,7 +860,7 @@ func errString(err error) string {
 
 // makeRepo lays a real git worktree under repos/<name> with an origin
 // remote — a scenario's inventory repo (the daemon never pushes it;
-// delivery is the workflows' deliver step, polyforge#166).
+// delivery is the workflows' deliver step).
 // When an origin carries a main baseline, the worktree descends from it
 // (the real-agent shape: clone the repo, work on top) so the origin's
 // history and the delivered branch share a root — github's PR API refuses
@@ -906,7 +903,7 @@ func (d *driveEnv) makeRepo(name, origin string) {
 
 // writeEnvelope performs the action's result the way a workflow
 // contract 4 step does: the wrap attrs it registers (`pf step hub
-// wrap-attrs`), then one `pf step handoff` — the daemon checks and records
+// wrap-attrs`), then one step hand-off — the daemon checks and records
 // it on the call ledger, which is the only result the driver reads. The
 // action keeps its envelope-era script (the plan files' `outcome`,
 // `intent_file`, `blocker`, `output`, `output_file`), translated:
@@ -1036,8 +1033,8 @@ func (d *driveEnv) writeEnvelope(act planAction) {
 
 // writeProofs writes a passing pf-step-result/1 proof of every task
 // repo's HEAD under dir (capsule relative) — the shape the daemon's done
-// gate reads for `fast_check_proof` and `facts_proof` (polyforge#211,
-// #241). A lane that declares no such proof ignores the files.
+// gate reads for `fast_check_proof` and `facts_proof`.
+// A lane that declares no such proof ignores the files.
 func writeProofs(root, dir string) error {
 	ents, err := os.ReadDir(filepath.Join(root, "repos"))
 	if err != nil {
@@ -1077,7 +1074,7 @@ func writeProofs(root, dir string) error {
 // under a lane declaring them: the scripted agent is no repository's
 // checker, but it must satisfy the daemon's gates the way a real step's own
 // checks do — a pass at each task repo's HEAD. build also writes the
-// mechanical facts proof its `facts_proof` names (polyforge#241).
+// mechanical facts proof its `facts_proof` names.
 func (d *driveEnv) writeFastCheckProof(stepID string) {
 	root := d.capsuleRoot()
 	var dir string
@@ -1167,9 +1164,8 @@ func (d *driveEnv) scriptedFile(file, field string) map[string]any {
 // runCommands executes an action's Run commands (see planAction.Run).
 func (d *driveEnv) runCommands(cmds []string) {
 	for i, c := range cmds {
-		// polyforge#224 (the fixture-fidelity fix, the owner ruling (a)
-		// chain): each scripted command is a TOOL EXECUTION in the record
-		// stream — the real agent's bash tool emits
+		// Fixture fidelity: each scripted command is a TOOL EXECUTION in
+		// the record stream — the real agent's bash tool emits
 		// tool_execution_start/end around every command it runs, and the
 		// supervision's ended_without_result grace (60 s after the last
 		// turn end) would otherwise kill a dispatch whose scripted command

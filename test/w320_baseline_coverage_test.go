@@ -4,7 +4,7 @@ package test
 // repository's recorded baseline readings has a valid row in the committed
 // exemption ledger (.polyforge/audit-exemptions.conf). It is a subset check:
 // a later owner-ruled row for a new advisory, or a row removed after its fix
-// (with the recording then no longer carrying the finding), never turns it
+// (with the recording carrying no finding then), never turns it
 // red, so the ledger's recovery path needs no edit of the recordings. The
 // readings are the tools' own output, recorded under
 // test/testdata/audit/baseline/:

@@ -1,6 +1,6 @@
 package test
 
-// w241_user_guide_test.go — polyforge#241 e2e acceptance scenarios for
+// w241_user_guide_test.go — e2e acceptance scenarios for
 // the user guide (artifacts/spec.md, "## Requirements" / "## Acceptance
 // criteria"): docs/user-guide.md — the daily-use guide for a team member
 // joining an already-running aihub — its three discovery pointers
@@ -104,10 +104,9 @@ func w241Section(t *testing.T, raw, kw string) string {
 // TestUserGuideExistsForNewMember: docs/user-guide.md exists, in
 // English, written for a team member on an already-running aihub —
 // starting where that reader starts, at the Mac app mainline
-// (docs/getting-started.md; the workstation image until polyforge#293
-// retired it from the mainline) for a newcomer, with the host one-liner
+// (docs/getting-started.md) for a newcomer, with the host one-liner
 // kept but labelled as the path for a machine joining an existing team
-// (polyforge#166 Q6: the newcomer entry starts the guide, not the install
+// (Q6: the newcomer entry starts the guide, not the install
 // one-liner).
 func TestUserGuideExistsForNewMember(t *testing.T) {
 	body := w241ReadGuide(t)
@@ -138,7 +137,7 @@ func TestUserGuideExistsForNewMember(t *testing.T) {
 		t.Fatalf("the guide's opening names the Mac app as the newcomer's entry — it never says Mac app:\n%s", open)
 	}
 	// the host install one-liner stays in the guide, but not at its start
-	// (polyforge#166 Q6): the opening carries no install command.
+	// (Q6): the opening carries no install command.
 	if regexp.MustCompile(`tools/install\.sh|curl\s+-`).MatchString(open) {
 		t.Fatalf("the guide's opening must not be the host install one-liner (polyforge#166 Q6: the newcomer entry starts the guide); the one-liner stays under the host installation section:\n%s", open)
 	}
@@ -218,9 +217,7 @@ func TestUserGuideCoreConceptsNamed(t *testing.T) {
 // TestUserGuideChatPathPrimary: the chat-agent path is the guide's
 // primary path — ask in natural language in the harness (pi or Claude
 // Code) and let the routing skill map the words to the verb, with human
-// decisions handled in the host page's Work items panel (polyforge#286
-// dev.30: it replaced pi-web's Polyforge panel, which left with Pi Web,
-// as that panel had replaced the retired statusline progress face); the
+// decisions handled in the host page's Work items panel; the
 // terminal pf verbs are the reference form.
 func TestUserGuideChatPathPrimary(t *testing.T) {
 	norm := w241Norm(w241ReadGuide(t))

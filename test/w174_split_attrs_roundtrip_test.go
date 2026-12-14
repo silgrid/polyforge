@@ -2,7 +2,7 @@
 
 package test
 
-// w174_split_attrs_roundtrip_test.go (polyforge#174, AC1+AC3): the
+// w174_split_attrs_roundtrip_test.go (AC1+AC3): the
 // round trip the split flow depends on — a ticket filed by the real
 // `pf file create --attr split.origin=… --attr split.unit=…` is listed
 // by the real `pf queue` filtered on the SAME attr pair (both must

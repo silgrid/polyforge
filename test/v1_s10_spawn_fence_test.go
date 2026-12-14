@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// A done handoff from another round cannot settle the live step.
+// A done hand-off from another round cannot settle the live step.
 func TestLedgerSpawnFence(t *testing.T) {
 	inst := newV1Install(t)
 	hold := t.TempDir()
@@ -20,7 +20,7 @@ func TestLedgerSpawnFence(t *testing.T) {
 	checkLiveRound(t, capDir, "fix", 1)
 	live := recoveryRows(t, capDir, "run.json")[0]
 
-	// Keep the session identical: only the round distinguishes the stale handoff.
+	// Keep the session identical: only the round distinguishes the stale hand-off.
 	file := filepath.Join(capDir, "handoffs.jsonl")
 	forged, err := json.Marshal(map[string]any{
 		"step": "fix", "session": live.Session, "round": 999, "status": "done", "body": "stale",

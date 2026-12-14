@@ -96,9 +96,9 @@ func TestDeployConfirmMissingOrMismatchRefusedBeforeAnyWork(t *testing.T) {
 	}
 }
 
-// TestDeployComponentFlagGone (polyforge#286 dev.30): the aihub service
-// host is the only thing deploy.sh deploys, so the --component flag that
-// once chose between it and the retired pi-web component is gone - any
+// TestDeployComponentFlagGone: the aihub service
+// host is the only thing deploy.sh deploys, so the --component flag is
+// gone - any
 // spelling of it is an unknown flag (exit 2) refused before any work, and
 // the preflight's verdict line names no component.
 func TestDeployComponentFlagGone(t *testing.T) {
@@ -138,7 +138,7 @@ func TestDeployDryRunNeedsNoConfirmAndTakesNoLock(t *testing.T) {
 	}
 }
 
-// TestDeployDryRunPlanNamesTheProbe (#243 N1): the dry-run plan describes
+// TestDeployDryRunPlanNamesTheProbe: the dry-run plan describes
 // the version probe as it runs - `/aihub -version` - on the rollback image
 // (step 2), the pulled image (step 6) and the new container (step 7).
 func TestDeployDryRunPlanNamesTheProbe(t *testing.T) {
@@ -681,7 +681,7 @@ type nullRow struct {
 }
 
 // TestDeployConsistencyDBOnlyMemories: on a database with
-// memories.content, step 4 no longer counts files (a stray file does not
+// memories.content, step 4 does not count files (a stray file does not
 // block); rows without content pass when the backup holds their file
 // (a rollback to an older aihub wrote them; the new one fills them) or
 // when they are redacted (never served); an active row with neither stops
@@ -723,7 +723,7 @@ func TestDeployConsistencyDBOnlyMemories(t *testing.T) {
 }
 
 // deployRequiredVars are the five variables deploy.sh has no default for
-// (polyforge#212: the deployment's topology is operator-owned, not in the repo).
+// (the deployment's topology is operator-owned, not in the repo).
 var deployRequiredVars = []string{"AIHUB_HOST", "AIHUB_DATA", "COMPOSE_FILE", "COMPOSE_PROJECT", "DEPLOY_LOCK_FILE"}
 
 // withoutEnv answers env minus every entry setting one of names.
@@ -754,11 +754,11 @@ func envValue(env []string, name string) string {
 	return v
 }
 
-// TestDeployRefusesMissingRequiredVars (polyforge#212): with any of the five
+// TestDeployRefusesMissingRequiredVars: with any of the five
 // required variables unset (no env, no deploy.env), a real run AND a dry-run
 // are a usage error (exit 2) naming exactly the missing variables - never a
-// value - before any ssh / gh / docker work. Before #212 they had built-in
-// defaults (the private production topology) and the run went ahead.
+// value - before any ssh / gh / docker work. There are no built-in
+// defaults to fall back on (the topology is operator-owned).
 func TestDeployRefusesMissingRequiredVars(t *testing.T) {
 	cases := map[string]struct {
 		args    []string
@@ -800,7 +800,7 @@ func TestDeployRefusesMissingRequiredVars(t *testing.T) {
 	}
 }
 
-// TestDeployEnvFileReadEnvWins (polyforge#212): deploy.sh reads
+// TestDeployEnvFileReadEnvWins: deploy.sh reads
 // $HOME/.config/polyforge/deploy.env when it exists, and a variable the
 // environment already set wins over the file. The file supplies four of the
 // five required values and a WRONG COMPOSE_FILE; the environment supplies
@@ -829,7 +829,7 @@ func TestDeployEnvFileReadEnvWins(t *testing.T) {
 	d.assertNothingMutated("v2.2.1")
 }
 
-// TestDeployEnvFileFollowsPFDeployEnv (polyforge#75): with PF_DEPLOY_ENV
+// TestDeployEnvFileFollowsPFDeployEnv: with PF_DEPLOY_ENV
 // set, deploy.sh reads the deploy configuration from the file it names
 // (the one the work item's Cell selects) — four of the five required
 // values come from that file, the environment keeps only COMPOSE_FILE and
@@ -860,7 +860,7 @@ func TestDeployEnvFileFollowsPFDeployEnv(t *testing.T) {
 	d.assertNothingMutated("v2.2.1")
 }
 
-// TestDeployEnvFileMissingRefused (polyforge#75): PF_DEPLOY_ENV pointing
+// TestDeployEnvFileMissingRefused: PF_DEPLOY_ENV pointing
 // at a file that does not exist is a REFUSED deploy (exit 1) — before any
 // network or tool work, --dry-run and --preflight included: a Cell never
 // falls back to another Cell's deploy

@@ -2,7 +2,7 @@ package test
 
 // carries: packages/hub/src/cells/proxy.ts, packages/execution/src/step/stepmem.ts, packages/execution/src/step/writerstamp.ts, apps/pf/src/verbs/step/verbs_step.ts
 
-// w119_writer_e2e_test.go — polyforge#119 AC4, the end-to-end proof the
+// w119_writer_e2e_test.go — the end-to-end proof the
 // unit faces cannot give: a real aihub and a real `pf daemon`, one
 // project, one shared keyword, two writes — a human session's
 // `pf remember` (through the daemon's /aihub proxy) and a step agent's
@@ -39,7 +39,7 @@ func TestDaemonCLIWriterStampE2E(t *testing.T) {
 	d.start()
 
 	// The human CLI's config: the daemon's workspace mapped to the
-	// project (the placement verbs' mapping check, #113).
+	// project (the placement verbs' mapping check).
 	cliCfg := d.configPath()
 	pfHuman := func(args ...string) string {
 		t.Helper()
@@ -162,7 +162,7 @@ func TestDaemonCLIWriterStampE2E(t *testing.T) {
 
 	// The step row: kind step, the calling dispatch's identity. The model
 	// and attempt are checked against the start event and the completed
-	// session's handoff, both independent of the memory write.
+	// session's hand-off, both independent of the memory write.
 	if stepRow.WriterKind == nil || *stepRow.WriterKind != "step" {
 		t.Fatalf("step row writer_kind = %v, want step", stepRow.WriterKind)
 	}

@@ -1,6 +1,6 @@
 package test
 
-// w256_docs_translation_acceptance_test.go — polyforge#256 e2e
+// w256_docs_translation_acceptance_test.go — e2e
 // acceptance scenarios for the in-place English translation of the six
 // live Chinese design docs and the new docs/zh.md routing page
 // (artifacts/spec.md, "## Requirements" / "## Acceptance criteria"):

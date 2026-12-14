@@ -2,7 +2,7 @@
 
 package test
 
-// Fake-environment tests for .polyforge/deploy.sh's server mode (polyforge#302):
+// Fake-environment tests for .polyforge/deploy.sh's server mode:
 // `deploy.sh v<version> --on-server --package <dir>`, run ON the AIHub's server
 // (by the Mac app's 「升级…」, from the unpacked deploy package). Nothing is
 // reached over ssh: the deploy's configuration comes from the running aihub

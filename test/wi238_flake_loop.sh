@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# test/wi238_flake_loop.sh (polyforge#238 AC1) — the test-only loop harness
+# test/wi238_flake_loop.sh — the test-only loop harness
 # that reproduces the repaired flaky-test defects and re-runs the
-# repaired tree N times (the third, the pi-web override watch test, went
-# with pi-web/ in polyforge#286 dev.30).
+# repaired tree N times.
 #
 # It is a helper, not a product entry point: it runs the repository's own
 # targeted test commands (never a second copy of their assertions), records
@@ -12,10 +11,10 @@
 #
 # Cases (targeted, one defect each):
 #   step-agent     the in-process rig / bare-Config tests must not write
-#                  test/step-agent into the checkout (polyforge#84/#85 defect 1)
+#                  test/step-agent into the checkout (defect 1)
 #   fixture-clock  the verify-scope e2e fixtures carry distinct base commits
 #                  without a wall-clock wait, and w111 passes its own --base
-#                  (polyforge#85 defect 2)
+#                  (defect 2)
 #
 # Usage:
 #   bash test/wi238_flake_loop.sh [--case step-agent|fixture-clock|all]
@@ -29,7 +28,7 @@
 #   reuse (the fixed fixture overrides that clock with its own).
 #   --expect fail is the before-fix reproduction: every run must be red.
 #
-# Evidence for polyforge#238 is the pair of runs — `--ref <pre-fix>` red and
+# Evidence is the pair of runs — `--ref <pre-fix>` red and
 # `--ref HEAD` N times green — with these logs.
 
 set -u

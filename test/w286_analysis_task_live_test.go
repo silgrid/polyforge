@@ -2,7 +2,7 @@
 
 package test
 
-// w286_analysis_task_live_test.go (polyforge#286 dev.29 T0FIX, R6): the one
+// w286_analysis_task_live_test.go: the one
 // scenario of the suite in which a LIVE analysis task runs. Every other
 // fixture carries `## 分析 免分析` and so never reaches the analysis queue;
 // with `pf task spawn` cut (D10) the analysis queue is the only source of a
