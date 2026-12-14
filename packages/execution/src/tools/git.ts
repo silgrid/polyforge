@@ -1,4 +1,4 @@
-import { command } from '../taskrepo/index.ts';
+import { gitStderr, runGit } from '../taskrepo/index.ts';
 import { existsSync, readFileSync, writeFileSync, rmSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { PATTERNS } from '@polyforge/kernel';
@@ -19,9 +19,7 @@ export type ToolForge = {
   clean(input: ForgeInput): Promise<void>;
 };
 export async function git(repo: Repo, ...args: string[]) {
-  const result = await command(null, null, repo.dir, ...args).run();
-  if (result.err) throw new Error(result.stderr || result.err.message);
-  return result.stdout;
+  return runGit(repo.dir, { error: gitStderr }, ...args);
 }
 async function ref(repo: Repo, rev = 'HEAD') { return (await git(repo, 'rev-parse', '--verify', rev)).trim(); }
 async function ancestor(repo: Repo, a: string, b: string) {
@@ -32,8 +30,7 @@ async function file(repo: Repo, revision: string, path: string) {
   try { return await git(repo, 'show', `${revision}:${path}`); } catch { return ''; }
 }
 async function fetchBase(repo: Repo, signal?: AbortSignal) {
-  const result = await command(signal ?? null, null, repo.dir, 'fetch', '--no-tags', 'origin', `refs/heads/${repo.target}`).run();
-  if (result.err) throw new Error(result.stderr || result.err.message);
+  await runGit(repo.dir, { signal, error: gitStderr }, 'fetch', '--no-tags', 'origin', `refs/heads/${repo.target}`);
   return ref(repo, 'FETCH_HEAD');
 }
 type Conflict = { head: string; base: string; files: string[]; regen: string[] };

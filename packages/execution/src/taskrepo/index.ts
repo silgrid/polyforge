@@ -1,1 +1,1 @@
-export { Cmd, ExitError, command, env, git, names, type CmdResult } from './taskrepo.ts';
+export { Cmd, ExitError, command, env, git, gitStderr, names, runGit, type CmdResult, type GitRun } from './taskrepo.ts';

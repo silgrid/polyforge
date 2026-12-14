@@ -8,7 +8,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { errorText } from '@polyforge/kernel';
 import { ScratchDir, ScratchTasksDir, isRepoClone, repoCloneDir } from '@polyforge/workspace';
-import { command } from '../taskrepo/index.ts';
+import { runGit } from '../taskrepo/index.ts';
 import type { TaskRecord as Task } from '@polyforge/session/service';
 import type { AnalysisFace } from './face.ts';
 
@@ -28,11 +28,8 @@ export function headCloneRoot(ws: string, taskID: string): string {
   return join(ws, ScratchDir, ScratchTasksDir, taskID, 'head');
 }
 
-async function git(dir: string, ...args: string[]): Promise<string> {
-  const r = await command(AbortSignal.timeout(gitTimeoutMs), null, dir, ...args).run();
-  if (r.err !== null) throw new Error(`git ${args.join(' ')}: ${r.err.message}: ${r.stderr.trim()}`);
-  return r.stdout.trim();
-}
+const git = (dir: string, ...args: string[]) => runGit(dir, { timeoutMs: gitTimeoutMs, trim: true,
+  error: (r, a) => new Error(`git ${a.join(' ')}: ${r.err!.message}: ${r.stderr.trim()}`) }, ...args);
 
 /**
  * The clones of t's ticket's repositories at their default branch's head, made once per task (a later call finds

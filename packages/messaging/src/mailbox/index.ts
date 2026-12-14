@@ -86,13 +86,13 @@ export function createMailbox({ state, bus, projectOf, deliver, network }: Mailb
   }
 
   async function send(scope: Project, from: LocalAddress, address: Address, body: Content,
-    id: string = crypto.randomUUID(), by?: string, at = new Date().toISOString()) {
+    id: string = crypto.randomUUID(), by?: string, at = new Date().toISOString(), route?: Project) {
     const { dest: to, machine } = split(address);
     const { text, ref, options } = body;
     if (typeof text !== 'string' || !text.trim() || text.includes('\0')) throw new PfError('CORE-400', 'Invalid message text.');
     let { hub, project } = scope;
     if (to.startsWith('session:')) {
-      ({ hub, project } = projectOf(to.slice('session:'.length), machine) ?? scope);
+      ({ hub, project } = route ?? projectOf(to.slice('session:'.length), machine) ?? scope);
     } else if (to.startsWith('butler:')) {
       const slash = to.indexOf('/');
       hub = to.slice('butler:'.length, slash);
@@ -172,7 +172,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network }: Mailb
       const target = projectOf(run.session);
       if (target && !sameProject(scope, target)) deny();
       const address = `session:${run.session}` as const;
-      const sent = await send(scope, 'owner', address, { text, ref }, undefined, by, at);
+      const sent = await send(scope, 'owner', address, { text, ref }, undefined, by, at, target);
       id = sent.id;
       disposition = sent.admission || (store.get(address, id)?.read ? 'delivered' : 'pending');
     } else {
