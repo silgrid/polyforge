@@ -125,6 +125,7 @@ test('ordinary manual operations reuse account paths and require the selected ar
   const state = `${account.home}/.local/state/polyforge/station`;
   const exec = f.deps.exec;
   let snapshot = true;
+  let snapshotVanished = false;
   f.deps.exec = async (argv, stdin) => {
     assert.equal(stdin, null);
     assert(!argv.includes('sudo') && !argv.includes('/usr/bin/sudo') && !argv.includes('systemd-run'));
@@ -133,6 +134,11 @@ test('ordinary manual operations reuse account paths and require the selected ar
     if (argv[0] === 'df') return exec(['df', '-Pk', '--', '/opt', '/var/lib'], stdin);
     if (argv[0] === '/usr/bin/busctl') return { code: 0, stdout: 'b false', stderr: '' };
     if (argv[0] === 'cat' && argv.at(-1) === `${install}/releases/${previous.version}/.release.json`) {
+      // Once: the snapshot vanishes after the rollback read it, so the last check before launch refuses it.
+      if (!snapshotVanished) {
+        snapshotVanished = true;
+        snapshot = false;
+      }
       return { code: 0, stdout: JSON.stringify({ version: previous.version, minClient: '0.3.0-rc.4', source: { type: 'dev', sha256 } }), stderr: '' };
     }
     if (argv[0] === 'test' && !snapshot) return { code: 1, stdout: '', stderr: '' };
@@ -149,15 +155,15 @@ test('ordinary manual operations reuse account paths and require the selected ar
   assert.deepEqual((await flow.preflight()).versions, [version]);
   await assert.rejects(flow.start({ kind: 'install', version }));
   await assert.rejects(flow.start({ kind: 'upgrade', version: previous.version }), /更新的版本/);
-  assert.equal(await flow.start({ kind: 'upgrade', version }, async () => false), false);
   assert.deepEqual(f.order, []);
-  await flow.start({ kind: 'upgrade', version }, async () => true);
+  await flow.start({ kind: 'upgrade', version });
   assert.equal(f.intent?.op.releaseDir, `${install}/releases/${version}`);
   f.deps.poll = async dir => { assert.equal(dir, `${state}/host`); return { status: 'committed', events: [] }; };
   snapshot = false;
   await assert.rejects(flow.start({ kind: 'rollback', previous }), /快照/);
   snapshot = true;
-  await assert.rejects(flow.start({ kind: 'rollback', previous }, async () => { snapshot = false; return true; }), /快照/);
+  // The rollback above is the one whose snapshot vanishes mid-flight (the cat hook above): its last check refuses it.
+  await assert.rejects(flow.start({ kind: 'rollback', previous }), /快照/);
   snapshot = true;
   await flow.start({ kind: 'rollback', previous });
   assert.equal(f.intent?.op.releaseDir, `${install}/releases/${previous.current}`);

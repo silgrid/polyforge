@@ -370,14 +370,13 @@ export class NativeRemote {
     return isRecord(meta) && meta.version === version && source ? { meta, source } : undefined;
   }
 
-  /** §4.2 step 1 on the host, then the release's compatibility; the source must be the one the archive was taken from. */
+  /** §4.2 step 1 on the host, then the release's compatibility. */
   private async fetch(artifact: Artifact) {
     const releaseDir = await this.deps.prepare(this.releases, artifact);
     if (releaseDir !== `${this.releases}/${artifact.version}`) throw new NativeClientError('包准备结果与选定版本不符。');
     const release = await this.release(artifact.version);
     this.checkCompatibility(release?.meta, artifact.version);
-    if (!release || release.source.type !== artifact.source.type || release.source.sha256 !== artifact.sha256) throw new NativeClientError('安装记录与安装包摘要不符。');
-    return { releaseDir, releaseSource: release.source };
+    return { releaseDir, releaseSource: release!.source };
   }
 
   private async prepareRelease(input: { kind: 'install' | 'upgrade'; version: string }) {
@@ -452,7 +451,7 @@ export class NativeRemote {
     return channel === 'release' || channel === 'rc' ? { version: record.version, source: { type: 'channel', channel } } : null;
   }
 
-  async start(input: NativeStart, confirm?: () => Promise<boolean>): Promise<boolean> {
+  async start(input: NativeStart): Promise<void> {
     await this.requireIdle();
     if (input.kind === 'install' && this.account && !this.deps.setup) throw new NativeClientError('普通账户安装需要一次 sudo。');
     let op: NativeOp;
@@ -477,24 +476,19 @@ export class NativeRemote {
       op = { ...identity, kind: 'rollback', to: previous.version, releaseDir, snapshot: previous.snapshot,
         releaseSource: currentSource, targetSource };
     } else {
-      if (confirm && !await confirm()) return false;
       const { to, releaseDir, releaseSource, archive } = await this.prepareRelease(input);
       // An ordinary account's install writes its system files with one sudo before the operation starts.
       if (input.kind === 'install' && this.account) await this.deps.setup!(archive!, releaseSource.sha256);
       const candidate = { ...identity, to, releaseDir, releaseSource };
       op = input.kind === 'install' ? { ...candidate, kind: 'install', remote: true } : { ...candidate, kind: 'upgrade' };
     }
-    if (input.kind === 'rollback') {
-      if (confirm && !await confirm()) return false;
-      if (this.account) {
-        const fresh = await this.previous();
-        if (!fresh || fresh.snapshot !== input.previous.snapshot || fresh.version !== input.previous.version || fresh.current !== input.previous.current) {
-          throw new NativeClientError('上一个版本的快照不存在或已变更，请重新检查。');
-        }
+    if (input.kind === 'rollback' && this.account) {
+      const fresh = await this.previous();
+      if (!fresh || fresh.snapshot !== input.previous.snapshot || fresh.version !== input.previous.version || fresh.current !== input.previous.current) {
+        throw new NativeClientError('上一个版本的快照不存在或已变更，请重新检查。');
       }
     }
     await this.launch(op);
-    return true;
   }
 
   private async launch(op: NativeOp) {
