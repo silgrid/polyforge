@@ -21,7 +21,7 @@ import { SessionPanes } from '@polyforge/ui/session/pane';
 import { terminalPreferences } from '@polyforge/ui/kit/state';
 import { withFileTabs, withFileTree } from '@polyforge/ui/kit/state';
 import { WorkspaceDialog } from './pages/WorkspaceDialog.tsx';
-import { PreviewDialog } from './PreviewDialog.tsx';
+import { PreviewDialog } from '@polyforge/ui/files/shell';
 import { OpenWebTabContext, PreviewOriginContext } from '@polyforge/ui/kit/browser';
 import { WorkRefs } from '@polyforge/ui/kit/components';
 import { TeamMessages } from '@polyforge/ui/messaging';

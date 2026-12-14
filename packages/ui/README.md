@@ -4,7 +4,7 @@
 
 - `session` 是记录行；`session/pane` 的交互会话保留流式消息、工具合并、子代理组和输入队列。`execution` 从步骤会话读取同一记录页，按 `before` 向前翻页。`RunPane` 接受守卫运行状态与台账，取数由装配传入。
 - `settings` 的主机、连接、工作空间编辑器以分段快照和保存回调工作，项目沿用工作空间版本。`settings/models` 包含用户、项目、模型及连接管理。密钥列表只消费元数据。`workspace` 通过注入的目录读取函数在桌面选择路径。
-- `files`、`memory` 为懒加载入口。`workitem` 提供正文、评论和运行记录，`messaging` 提供团队消息。
+- `files`、`memory` 为懒加载入口；`files/shell` 的终端面板与端口预览由桌面壳静态挂载，xterm 仍按需分块。`workitem` 提供正文、评论和运行记录，`messaging` 提供团队消息。
 - `packages/contract/bridge-vectors.json` 是本地页面桥调用样例；无返回值的结果写作 `null`。不修改在用的桌面预加载桥或手机应用。
 
 页面访问主机 API 时，`kit/requests` 的 `pageFetch` 用 `@polyforge/contract` 的 `OPS`、`decode` 和 `client` 展开 HTTP 操作，保留原查询顺序、超时、请求 ID 和流式响应。网页预览的第三方内容不属于主机 API。`TopicContext` 由桌面入口提供；`LiveRun`、步骤记录、`ProjectFeed` 和运行数沿单页流订阅。桌面页面按当前项目取 `LaneClient`，右侧栏按 `run.lane.header` 展示本次执行，按 `step.started.session` 读取历史。`sceneRequest` 用页面登录态发送契约客户端展开的 HTTP 请求。`WorkflowEditor` 与 `LaneGraph` 的应用出口为 `@polyforge/ui`。
