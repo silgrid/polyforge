@@ -1,43 +1,12 @@
 export {
   type EventSink,
   type Opts,
-  type PushTimings,
-  type CommitPushResult,
-  lock,
-  optsEnv,
-  cEnv,
-  ErrEmptyHistory,
   isLocalGitlink,
   commitPush,
-  head,
-  push,
-  TaskCarrierNamespace,
-  taskRefName,
-  eventDetail,
   fetchTaskRef,
   clone,
-  hasCommit,
-  adoptCommit,
-  sweepAskpass,
-  sweepCarrierTemps,
   clearIndexLocks,
-  EventTaskRefDiverged,
-  EventCarrierPushFailed,
   CarrierAlerts,
-  isPermanentPushRejection,
-  isTransientRemoteFailure,
-  isCredentialRefused,
-  isNonFastForward,
 } from './gitops.ts';
-export {
-  TaskWIPNamespace,
-  taskWIPRefName,
-  EventTaskWIPNotApplied,
-  EventTaskWIPSkipped,
-  type SnapshotResult,
-  pushTaskWIP,
-  snapshotTaskRepos,
-  fetchTaskWIP,
-} from './wip.ts';
-export { EventChainOversizeLeftOut, type OversizeFile, RefusedBlob, OversizeRefusal, pushFailureFacts } from './oversize.ts';
-export { pushStoreRefs } from './adoptstore.ts';
+export { EventTaskWIPNotApplied, pushTaskWIP, fetchTaskWIP } from './wip.ts';
+export { RefusedBlob } from './oversize.ts';

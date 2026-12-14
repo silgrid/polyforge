@@ -87,12 +87,6 @@ async function mergeInProgress(reposDir: string, name: string): Promise<boolean>
 /** wipSkippedFilters are the clean/smudge filters whose files the snapshot leaves out. */
 const wipSkippedFilters = new Set(['lfs', 'git-crypt']);
 
-/** SnapshotTaskRepos' answer: what should have been carried and what was not written. */
-export interface SnapshotResult {
-  want: string[];
-  failed: string[];
-}
-
 /**
  * Runs the WIP lane at a close point where the step process has already
  * exited: mirrors every task-repo HEAD to its carrier ref, then per task
@@ -102,30 +96,17 @@ export interface SnapshotResult {
  * per-WI lock.
  */
 export async function pushTaskWIP(o: Opts, keep: boolean, chainOK: boolean): Promise<void> {
-  await pushTaskWIP0(o, keep, chainOK);
-}
-
-/** Runs the WIP lane (keep) and answers what it should have carried and the repos whose carrier or WIP snapshot was not written. */
-export function snapshotTaskRepos(o: Opts): Promise<SnapshotResult> {
-  return pushTaskWIP0(o, true, false);
-}
-
-/** pushTaskWIP0 is pushTaskWIP answering snapshotTaskRepos' lists. */
-async function pushTaskWIP0(o: Opts, keep: boolean, chainOK: boolean): Promise<SnapshotResult> {
-  if (o.remoteURL === '') return { want: [], failed: [] };
+  if (o.remoteURL === '') return;
   const release = await lock(o.workItemID);
   try {
-    const { reposDir, srcs, failed } = await pushTaskRefsLocked(o, chainOK);
-    const want = [...failed];
-    for (const s of srcs) want.push(s.name);
-    if (srcs.length === 0) return { want, failed };
+    const { reposDir, srcs } = await pushTaskRefsLocked(o, chainOK);
+    if (srcs.length === 0) return;
     let cred: Credential;
     try {
       cred = await credentialEnv(o);
     } catch (err) {
       process.stderr.write(`gitops: ${o.workItemID}: task WIP lane skipped (credential prep failed): ${errorText(err)}\n`);
-      for (const s of srcs) failed.push(s.name);
-      return { want, failed };
+      return;
     }
     try {
       let env: string[];
@@ -133,8 +114,7 @@ async function pushTaskWIP0(o: Opts, keep: boolean, chainOK: boolean): Promise<S
         env = await carrierEnv(o, reposDir);
       } catch (err) {
         process.stderr.write(`gitops: ${o.workItemID}: task WIP lane skipped: ${errorText(err)}\n`);
-        for (const s of srcs) failed.push(s.name);
-        return { want, failed };
+        return;
       }
       for (const s of srcs) {
         const ref = taskWIPRefName(s.name);
@@ -142,7 +122,6 @@ async function pushTaskWIP0(o: Opts, keep: boolean, chainOK: boolean): Promise<S
           process.stderr.write(`gitops: ${o.workItemID}: repo ${s.name}: WIP lane skipped: ${ended(o)}\n`);
           if (keep) {
             carrierRefFailed(o, s.name, ref, chainOK, ended(o) + " before the WIP snapshot (the hub's WIP ref, if any, predates this close)");
-            failed.push(s.name);
           }
           continue;
         }
@@ -164,7 +143,6 @@ async function pushTaskWIP0(o: Opts, keep: boolean, chainOK: boolean): Promise<S
             if (expired(o)) detail = ended(o) + ': ' + detail;
             process.stderr.write(`gitops: ${o.workItemID}: WIP push for repo ${s.name} failed (its uncommitted work may not survive a re-claim; the hub's WIP ref, if any, predates this close): ${detail}: ${r.out.trim()}\n`);
             carrierRefFailed(o, s.name, ref, chainOK, detail + " (the hub's WIP ref, if any, predates this close)");
-            failed.push(s.name);
             continue;
           }
           if (r.wip !== '') {
@@ -175,7 +153,6 @@ async function pushTaskWIP0(o: Opts, keep: boolean, chainOK: boolean): Promise<S
         }
         await dropWIPRef(o, env, ref, cred.additions);
       }
-      return { want, failed };
     } finally {
       await cred.cleanup();
     }

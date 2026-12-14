@@ -1,6 +1,5 @@
-import { createHash } from 'node:crypto';
 import { trimSpace } from '../request.ts';
-import { acceptanceCriteria, acceptanceSection } from '@polyforge/contract/host';
+import { acceptanceCriteria } from '@polyforge/contract/host';
 import { analysisText, sectionSpan, type PrepReport, type WaitingEntry } from '../../../contract/index.ts';
 
 /** The reasons the station adds to the question list on its own reading of the ticket. */
@@ -102,18 +101,6 @@ export function checkableCriterion(line: string): boolean {
   return proof && expect;
 }
 
-/** Whether a criterion says it changes behaviour, so its check must be able to fail before the change. */
-export function canFailMarked(line: string): boolean {
-  return /\[能失败\]/.test(line);
-}
-
-/** The capabilities a criterion says its check needs (`[需要能力: X]`). */
-export function neededCapabilities(line: string): string[] {
-  const out: string[] = [];
-  for (const m of line.matchAll(/\[需要能力[:：][\t ]*([^\]]+)\]/g)) out.push(trimSpace(m[1]!));
-  return out;
-}
-
 /**
  * AcceptanceProblems: the ticket's criteria that are not checkable — neither the criterion itself nor the report's
  * item 2 line for it names a command and an observable result (or marks it for a person). A ticket without a
@@ -143,13 +130,6 @@ export const ReplanReasonPrefix = 'replan: ';
 /** Whether a blocked workflow's reason is a replan. */
 export function isReplanBlock(reason: string | null | undefined): boolean {
   return (reason ?? '').startsWith(ReplanReasonPrefix);
-}
-
-/** SpecFingerprint: what a running work item is compared against — its goal and its acceptance section, blank-insensitive. */
-export function specFingerprint(goal: string, content: string): string {
-  const norm = (s: string): string => s.split('\n').map((l) => trimSpace(l)).filter((l) => l !== '').join('\n');
-  const acc = acceptanceSection(content).text;
-  return createHash('sha256').update(norm(goal) + '\n\u0000\n' + norm(acc)).digest('hex');
 }
 
 /** The section the independent plan review writes. */

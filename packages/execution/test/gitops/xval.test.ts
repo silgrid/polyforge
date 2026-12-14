@@ -23,7 +23,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { GitignoreContent, MaxBlobBytes } from '../../src/gitops/layout.ts';
 import { gitOut, mkHub, mustRun, repoRoot, tempDir } from './helpers.ts';
-import { CarrierAlerts, clone, commitPush, fetchTaskRef, head, type Opts } from '../../src/gitops/index.ts';
+import { CarrierAlerts, clone, commitPush, fetchTaskRef, type Opts } from '../../src/gitops/index.ts';
 
 const pinned = {
   GIT_AUTHOR_NAME: 'pf-test',
@@ -124,7 +124,7 @@ async function scenario(root: string, variant: string): Promise<Snapshot> {
   answers.push({ v2: await stepCommitPush(o, 'observe: execution v2') });
   // a clean tree: no commit, the standing HEAD is pushed again
   answers.push({ clean: await stepCommitPush(o, 'observe: execution v3') });
-  answers.push({ head: await head(o) });
+  answers.push({ head: mustRun('git', '--git-dir', o.gitDir, 'rev-parse', 'HEAD').trim() });
   // the claim side: restore the task carrier into a fresh clone of the origin
   const restored = path.join(base, 'restored', 'demo');
   gitPinned('clone', '-q', origin, restored);

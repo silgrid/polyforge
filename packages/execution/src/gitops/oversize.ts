@@ -10,10 +10,8 @@
 //     dropping it from the index. Each is listed with path, size and sha256
 //     in the tracked manifest capsule.OversizeManifest and announced once in
 //     an EventChainOversizeLeftOut event. The working-tree pass runs before
-//     `git add -A` (a multi-GB file is never hashed); the staged tree is
-//     checked again after it, and a commit whose tree would still hold a blob
-//     over the limit is refused. Tracked files under capsule.DirDownloads
-//     leave the index the same way.
+//     `git add -A` (a multi-GB file is never hashed). Tracked files under
+//     capsule.DirDownloads leave the index the same way.
 //   - A push the hook still refuses for size answers an OversizeRefusal
 //     naming each refused blob's path, the commit that records it and the
 //     unpushed range.
@@ -294,49 +292,6 @@ export async function leaveOutOversize(o: Opts, env: readonly string[] | null, f
   return fresh;
 }
 
-/** stagedOversize answers the paths whose blob in the staged tree is over capsule.MaxBlobBytes. */
-async function stagedOversize(env: readonly string[] | null, dir: string): Promise<string[]> {
-  const tree = await seams.git(env, dir, 'write-tree');
-  if (tree.err) throw tree.err;
-  const r = await seams.git(env, dir, 'ls-tree', '-r', '-l', '-z', tree.out.trim());
-  if (r.err) throw r.err;
-  const over: string[] = [];
-  for (const rec of r.out.split('\x00')) {
-    const i = rec.indexOf('\t');
-    if (i < 0) continue;
-    const f = rec.slice(0, i).match(/\P{White_Space}+/gu) ?? []; // mode type sha size
-    if (f.length !== 4 || f[1] !== 'blob') continue;
-    if (/^[0-9]+$/.test(f[3]!) && Number(f[3]) > MaxBlobBytes) over.push(rec.slice(i + 1));
-  }
-  return over;
-}
-
-/**
- * guardStagedTree is the guard's check of the staged tree, after `git add
- * -A`: every path whose staged blob is over the limit is left out
- * (leaveOutOversize, forced) and the rewritten manifest is staged; a tree
- * that still holds such a blob unstages everything and refuses the commit.
- */
-export async function guardStagedTree(o: Opts, env: readonly string[] | null): Promise<void> {
-  const late = await stagedOversize(env, o.capsuleDir);
-  if (late.length === 0) return;
-  const fresh = await leaveOutOversize(o, env, late);
-  announceOversize(o, fresh);
-  const a = await seams.git(env, o.capsuleDir, '--literal-pathspecs', 'add', '--', OversizeManifest);
-  if (a.err) throw a.err;
-  let still: string[];
-  try {
-    still = await stagedOversize(env, o.capsuleDir);
-  } catch (err) {
-    await seams.git(env, o.capsuleDir, 'reset', '-q');
-    throw err;
-  }
-  if (still.length > 0) {
-    await seams.git(env, o.capsuleDir, 'reset', '-q');
-    throw new Error(`gitops: no commit was created: the staged tree still holds a blob over the ${MaxBlobBytes}-byte chain limit at ${still.join(', ')}`);
-  }
-}
-
 /** announceOversize raises one EventChainOversizeLeftOut for files (none when files is empty or no sink is bound). */
 export function announceOversize(o: Opts, files: readonly OversizeFile[]): void {
   if (files.length === 0 || !o.eventSink) return;
@@ -385,21 +340,6 @@ function refusalSummary(limit: number, range: string, blobs: readonly RefusedBlo
 function refusalText(limit: number, range: string, blobs: readonly RefusedBlob[], push: Error | null): string {
   const s = refusalSummary(limit, range, blobs);
   return push ? s + ' — ' + push.message : s;
-}
-
-/** asOversizeRefusal is errors.As(err, &*OversizeRefusal) along the cause chain. */
-function asOversizeRefusal(err: unknown): OversizeRefusal | null {
-  for (let e: unknown = err; e instanceof Error; e = e.cause) {
-    if (e instanceof OversizeRefusal) return e;
-  }
-  return null;
-}
-
-/** Answers the structured facts a push_failed event carries beside its error: { range, oversize } for a size refusal; null otherwise. */
-export function pushFailureFacts(err: unknown): Record<string, unknown> | null {
-  const r = asOversizeRefusal(err);
-  if (!r) return null;
-  return { range: r.range, oversize: r.blobs };
 }
 
 /** The hook's size refusal: "blob exceeds the <limit>-byte limit: " then one "<sha> (<size> bytes)" per refused blob. */

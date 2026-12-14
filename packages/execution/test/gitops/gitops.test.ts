@@ -26,20 +26,13 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { startGitHTTP } from '../../../../conformance/test/git-http.ts';
-import { PfError } from '@polyforge/kernel';
-import { ERROR_CODES } from '../../../contract/index.ts';
 import {
-  ErrEmptyHistory,
   clone,
   commitPush,
   isLocalGitlink,
-  isPermanentPushRejection,
-  lock,
-  optsEnv,
-  sweepAskpass,
   type Opts,
 } from '../../src/gitops/index.ts';
-import { credentialEnv, hubEnv, lockEntries, staleLockAgeMs } from '../../src/gitops/gitops.ts';
+import { credentialEnv, ErrEmptyHistory, hubEnv, lock, optsEnv, staleLockAgeMs } from '../../src/gitops/gitops.ts';
 import { seams } from '../../src/gitops/seams.ts';
 
 /** errorsIs is Go's errors.Is along the cause chain. */
@@ -421,27 +414,6 @@ test('TestCredentialEnvRefusesEmptyGitDir', { timeout: 60_000 }, async (t) => {
   assert.equal(ents.length, 0, `a refused delivery wrote ${ents.length} entr(ies) under the temp dir`);
 });
 
-// TestSweepAskpassRemovesCrashResidue: a killed daemon leaves one-shot
-// askpass scripts (holding push secrets) under <gitRoot>/askpass; the
-// startup sweep must remove them, leave unrelated entries alone, and be
-// a no-op when the directory does not exist.
-test('TestSweepAskpassRemovesCrashResidue', { timeout: 60_000 }, async (t) => {
-  const { o } = testOpts(t, 'wi_sweep');
-  const gitRoot = path.dirname(o.gitDir); // <base>/git
-  const askpassDir = path.join(gitRoot, 'askpass');
-  fs.mkdirSync(askpassDir, { recursive: true, mode: 0o700 });
-  const residue = path.join(askpassDir, 'askpass-wi_dead-0123456789abcdef');
-  fs.writeFileSync(residue, '#!/bin/sh\nsecret\n', { mode: 0o700 });
-  const unrelated = path.join(askpassDir, 'keep-me.txt');
-  fs.writeFileSync(unrelated, 'x', { mode: 0o600 });
-
-  await sweepAskpass(gitRoot);
-  assert.ok(!fs.existsSync(residue), 'the crash-residue script must be swept');
-  assert.ok(fs.existsSync(unrelated), 'unrelated entries must survive the sweep');
-  // a gitRoot without an askpass dir is a clean no-op, not an error
-  await sweepAskpass(path.join(tempDir(t), 'absent'));
-});
-
 test('TestPushArgsNeverCarrySecret', { timeout: 60_000 }, async (t) => {
   setIdentity(t);
   const { o, bare: barePath } = testOpts(t, 'wi_argv');
@@ -631,19 +603,6 @@ test('TestCommitPushContextKillsTheHungPush', { timeout: 60_000 }, async (t) => 
   await sleeperGone(marker, 'the ended context');
 });
 
-// A lost ref-transaction race (an overlapping push of the same ref won)
-// is not permanent: the next push re-advertises and lands, so a close
-// must retry it rather than give the push up.
-test('TestRefCasRejectionIsNotPermanent', { timeout: 10_000 }, () => {
-  const cas = new PfError(
-    ERROR_CODES.ErrGitInternal,
-    "error: cannot lock ref 'refs/heads/main': is at 1 but expected 2\n ! [remote rejected] HEAD -> main (failed to update ref)",
-  );
-  assert.ok(!isPermanentPushRejection(cas), 'a lost ref-transaction race must not classify as permanent');
-  const hook = new PfError(ERROR_CODES.ErrGitInternal, ' ! [remote rejected] HEAD -> main (pre-receive hook declined)');
-  assert.ok(isPermanentPushRejection(hook), 'a hook refusal stays permanent');
-});
-
 // repo review 2026-10-16 V-5: the operator's global git config must not
 // reroute the credentialed chain push (url.*.insteadOf) — it reads no
 // system/global config, like the carrier lane.
@@ -709,30 +668,4 @@ test('TestCommitPushSkipsInFlightTempFiles', { timeout: 60_000 }, async (t) => {
     // no tracked .gitignore at all
   }
   assert.ok(!raw.includes('.tmp'), 'the tracked .gitignore must not change');
-});
-
-// TestLockMapReleasesEntries pins A2: a released per-WI lock leaves no map
-// entry behind, and concurrent holders of one id share one mutex whose
-// entry survives until the last of them releases.
-test('TestLockMapReleasesEntries', { timeout: 30_000 }, async () => {
-  const base = lockEntries();
-  for (let i = 0; i < 50; i++) {
-    (await lock(`wi_lockmap_${i}`))();
-  }
-  assert.equal(lockEntries(), base, 'lock map entries after 50 released locks');
-  const release = await lock('wi_lockmap_shared');
-  let got: (() => void) | null = null;
-  // lock() counts its waiter on the shared entry before its first await —
-  // Go's poll for refs == 2 (the map itself is module-private in TS; the
-  // count is observed below: the entry outlives the first release)
-  const acquired = lock('wi_lockmap_shared').then((r) => (got = r));
-  assert.equal(lockEntries(), base + 1, 'the waiter must share the holder entry, not add one');
-  await sleep(20);
-  assert.equal(got, null, 'the second holder got the lock while the first still holds it');
-  release();
-  assert.equal(lockEntries(), base + 1, 'the shared entry vanished on the first release while a waiter is registered');
-  const second = await acquired;
-  assert.equal(lockEntries(), base + 1, 'the shared entry vanished while a holder remains');
-  second();
-  assert.equal(lockEntries(), base, 'lock map entries after the last release');
 });

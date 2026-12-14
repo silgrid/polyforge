@@ -25,7 +25,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { clone, commitPush, taskRefName } from '../../src/gitops/index.ts';
+import { clone, commitPush } from '../../src/gitops/index.ts';
+import { taskRefName } from '../../src/gitops/gitops.ts';
 
 const brokenNullText = 'bash: line 1: x: command not found\n';
 
