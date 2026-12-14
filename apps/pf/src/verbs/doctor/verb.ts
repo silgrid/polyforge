@@ -20,8 +20,8 @@ import { GoRawJSON } from '@polyforge/kernel';
 import { extensionsPointer, type Verb } from '../../kernel/command.ts';
 import { stationToken } from '../../kernel/stepctx.ts';
 import { callEngine, newProxyClient, udsTransport } from '../../transport/index.ts';
-import { laneHeaders } from '@polyforge/workflow';
-import { lanesAvailableCheck, workflowLanesCheck } from '../../shared/lanes.ts';
+import { inspectLanes, laneHeaders, missingLanes, missingLanesText, projectLaneSets } from '@polyforge/workflow';
+import { workItems } from '../../shared/response.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { type FlagSet } from '../../kernel/flag.ts';
 import { out, padRunes } from '../../render/index.ts';
@@ -98,7 +98,13 @@ export const doctorVerb: Verb = {
     const token = stationToken(cli.env);
     const { checks, sections, cells } = await runDoctorChecks({
       configPath: cli.configPath, env: cli.env, extensionsPointer,
-      laneHeaders, workflowLanes: workflowLanesCheck, availableLanes: lanesAvailableCheck,
+      laneInspect: inspectLanes,
+      laneHeaders,
+      laneMissingText: async (root, mapping, items) => {
+        const rows = await missingLanes(projectLaneSets(root, mapping), items);
+        return rows === null ? null : missingLanesText(rows);
+      },
+      workItems,
       proxy: (socket, profile, timeoutMs) => newProxyClient(socket, profile, { token, timeoutMs }),
       status: (socket, profile, timeoutMs, harnesses) => callEngine(
         udsTransport({ socket, profile, token, timeoutMs }), 'GET', '/status', harnesses ? { query: 'harnesses=1' } : {}),
