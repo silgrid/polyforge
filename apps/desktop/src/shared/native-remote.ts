@@ -4,7 +4,6 @@ import { isRecord } from '../../../../packages/contract/src/index.ts';
 
 const installDir = '/opt/polyforge';
 const stateDir = '/var/lib/polyforge/station';
-const releases = `${installDir}/releases`;
 export const NATIVE_MIN_HOST = '0.3.0-rc.5';
 const snapshotName = /^[a-zA-Z0-9][a-zA-Z0-9.+-]{0,199}$/;
 export class NativeClientError extends Error {}

@@ -6,9 +6,8 @@ import type { Action, Answer, Config, Dialog, Event, EventPacket, Harness, Harne
 import { jobDispatchChange } from '../../../../packages/contract/src/index.ts';
 import { onHostNotice, PageStream, terminalEvent } from './page-stream.ts';
 import type { ChannelListener } from './page-stream.ts';
-import { PiWeb, refusedAtLogin } from './pi-web.ts';
+import { PiWeb } from './pi-web.ts';
 import { agentEvent, randomUuid, record } from '../../../../packages/contract/src/index.ts';
-import { validNativeWorkspacePath, validProjectName, validWorkspacePath } from '../../../../packages/contract/src/index.ts';
 
 
 const maxWatches = 4;
@@ -512,8 +511,8 @@ export class Workstation {
 
   private async connect(input: Record<string, unknown>) {
     const config = input as Config;
-    const address = required(config.address, 2048, '主机地址');
-    const password = config.auth === 'none' ? '' : required(config.password, 4096, '密码');
+    required(config.address, 2048, '主机地址');
+    if (config.auth === 'cookie') required(config.password, 4096, '密码');
     const api = this.makeApi(config.address);
     this.close();
     this.pending = api;
