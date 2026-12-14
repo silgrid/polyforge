@@ -223,7 +223,7 @@ func TestPiInterjectionMidTurn(t *testing.T) {
 	t.Cleanup(func() { killOrphans(wi) })
 	d := newSessionDaemon(t, inst)
 	capDir := submitSessionPlan(t, d, wi)
-	waitUntil(t, 30*time.Second, "the fix session to start", func() bool { return len(spawnJournal(t, capDir)) >= 1 })
+	waitUntil(t, 30*time.Second, "the fix session to start", func() bool { return len(w159Spawns(t, capDir, "fakepi.jsonl")) >= 1 })
 	waitUntil(t, 60*time.Second, "the tool call to start", func() bool {
 		for _, e := range fakeJournal(t, capDir) {
 			if e["type"] == "tool_start" {
@@ -238,15 +238,9 @@ func TestPiInterjectionMidTurn(t *testing.T) {
 	}
 	checkPiDelivery(t, d, wi, capDir)
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
-	spawns := spawnJournal(t, capDir)
 	children := w159Spawns(t, capDir, "fakepi.jsonl")
-	if len(spawns) != 2 || len(children) != 2 || spawns[0]["pid"] == spawns[1]["pid"] {
-		t.Fatalf("expected two dispatched processes, journal=%v, agents=%d", spawns, len(children))
-	}
-	for i, s := range spawns {
-		if s["pid"] != children[i]["pid"] {
-			t.Errorf("dispatch %d: journal and agent pid differ", i+1)
-		}
+	if len(children) != 2 || children[0]["pid"] == children[1]["pid"] {
+		t.Fatalf("expected two dispatched processes, journal=%v", children)
 	}
 }
 

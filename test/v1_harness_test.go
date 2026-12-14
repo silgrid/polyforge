@@ -1682,30 +1682,6 @@ func fakeJournal(t *testing.T, capsuleDir string) []map[string]any {
 	return out
 }
 
-// spawnJournal parses runtime-state/spawn-journal.jsonl of one capsule.
-func spawnJournal(t *testing.T, capsuleDir string) []map[string]any {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(capsuleDir, "runtime-state", "spawn-journal.jsonl"))
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		t.Fatalf("spawn journal: %v", err)
-	}
-	var out []map[string]any
-	for _, line := range strings.Split(string(raw), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		var m map[string]any
-		if json.Unmarshal([]byte(line), &m) == nil {
-			out = append(out, m)
-		}
-	}
-	return out
-}
-
 // ---------------------------------------------------------------------------
 // Orphan scan: no process may survive carrying a work item's identity.
 

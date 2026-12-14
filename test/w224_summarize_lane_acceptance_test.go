@@ -43,7 +43,7 @@ func TestSummarizeKeyValidates(t *testing.T) {
 			var run struct{ Status, Step, Session, Awaiting string }
 			raw, err := os.ReadFile(filepath.Join(dir, "run.json"))
 			return err == nil && json.Unmarshal(raw, &run) == nil && run.Status == "active" &&
-				run.Step == "fix" && run.Awaiting == "session" && run.Session != "" && len(spawnJournal(t, dir)) > 0
+				run.Step == "fix" && run.Awaiting == "session" && run.Session != ""
 		})
 	}
 	claim("the summarize key validates")

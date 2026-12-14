@@ -130,7 +130,7 @@ func checkLaneRun(t *testing.T, d *v1Daemon, wi string, want api.LanePin, steps 
 			started = append(started, event.Change.Step)
 		}
 	}
-	if n := len(spawnJournal(t, dir)); n != len(steps) || !slices.Equal(started, steps) {
+	if n := len(w159Spawns(t, dir, "fakepi.jsonl")); n != len(steps) || !slices.Equal(started, steps) {
 		t.Fatalf("%d spawns and steps %v, want %v", n, started, steps)
 	}
 }
