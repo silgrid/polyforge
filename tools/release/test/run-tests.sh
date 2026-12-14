@@ -1968,8 +1968,7 @@ ok 'dev-release.sh 经看门狗跑每一步，失败时打印看门狗的原因'
 
 # ---------------------------------------------------------------- RELFLOW2: release a commit, reuse the gate, rerun failed checks
 # A fake checkout FR with this kit at tools/release (as in the monorepo): the real freeze, verify, precheck and
-# handoff on it, no network, no Docker; npm, node, unshare and xvfb-run are stubs (VS) that log, build a page, install
-# (provenance-ok: handoff is the kit's own step name)
+# handoff on it (provenance-ok: handoff is the kit's own step name), no network, no Docker; npm, node, unshare and xvfb-run are stubs (VS) that log, build a page, install
 # a node_modules and fail the checks VS/fail names.
 FR=$T/frepo
 mkdir -p "$FR/tools" "$FR/apps/desktop/src" "$FR/apps/station" "$FR/apps/site/test" "$FR/workflows/release"
@@ -2384,8 +2383,7 @@ VRF_OUT=$(vrf 2>&1)
 ok 'verify：门禁记录里 test-desktop 是 1 → 只重跑 test-desktop，其余 9 项复用' bash -c '
   [[ $2 == *"test-desktop"*"要跑"*"退出码是 1"* && $(grep -c "test:desktop" "$1") -ge 1 && $(grep -c "test:browser\|test:unit" "$1") == 0 &&
      $(wc -l < "$3/reused-from.txt") == 9 ]]' _ "$VS/calls" "$VRF_OUT" "$FW/l/verify"
-# handoff on FW: the commit in BUILD-INFO and handoff.md, releases.tsv's commit column, LAST_COMMIT for the next freeze
-# (provenance-ok: handoff is the kit's own step and artifact name)
+# handoff on FW: the commit in BUILD-INFO and handoff.md, releases.tsv's commit column, LAST_COMMIT for the next freeze (provenance-ok: handoff is the kit's own step and artifact name)
 printf '# step\trc\tstarted\tended\tlog\n' > "$FW/w/steps.tsv"
 for s in $(plan_for host); do [[ $s == handoff ]] || steps_record "$FW/w/steps.tsv" "$s" 0 2026-12-04T00:00:00Z 2026-12-04T00:00:01Z "$FW/l/x.log"; done
 rec_write "$REC" && vrf > /dev/null 2>&1

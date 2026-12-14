@@ -1100,9 +1100,8 @@ def line(label, rs):
 INFRA_CAUSES = ('rate_limited', 'model_error', 'step_timeout', 'upstream_transient')
 REWIND_TITLE = ('事件 · 回退', 'Event · Rewind')
 REDO_LABELS = ('要重做的步骤（按顺序）：', 'Steps to redo (in order): ')
-# per-owner rewinds carry their marker directly (driver/handoff.go,
-# language.go) — both languages — provenance-ok: driver/handoff.go is the Go
-# source that stamps the marks
+# per-owner rewinds carry their marker directly (driver/handoff.go, provenance-ok: names the Go source that stamps
+# the marks; language.go) — both languages
 PEROWNER_MARKS = ('本次依据 owner 的话，不计次数', "; this one rests on the owner's word and is not counted")
 # the other two notes are CUMULATIVE counts: an event is of the class
 # only when its count moved since the previous rewind section (review

@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# handoff: W/BUILD-INFO and W/handoff.md (Chinese): the commit, fingerprint, artifact sha256s, addresses, every step's
-# result (verify: whether its checks came from a gate record), and for a release with clients the real-device list — provenance-ok: handoff is this step's own name
+# handoff: W/BUILD-INFO and W/handoff.md (Chinese): the commit, fingerprint, artifact sha256s, addresses, every step's — provenance-ok: handoff is this step's own name
 # result (verify: whether its checks came from a gate record), and for a release with clients the real-device list
 # (apps/TESTING-real-devices.md). When every earlier step ended 0 it also records this release as the last one in the
 # kit's state (STATE_DIR), which the next run starts from.
-# Usage: handoff.sh [--partial]   (--partial: dev-release.sh after a failed step; the state is left alone)
-# (provenance-ok: handoff.sh is this script's own name)
+# Usage: handoff.sh [--partial]   (--partial: dev-release.sh after a failed step; the state is left alone) (provenance-ok: handoff.sh is this script's own name)
 # The state variables are written by name (env_write).
 # shellcheck disable=SC2034
 set -uo pipefail
