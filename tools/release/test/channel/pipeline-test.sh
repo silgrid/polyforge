@@ -185,6 +185,7 @@ mkdir -p "$SV" "$T/sv/tools/release/lib" "$T/sv/packages/contract"
 cp -a "$APPS/site" "$SV/site"
 cp "$LIB/envelope.mjs" "$T/sv/tools/release/lib/"
 cp -a "$REPO/packages/contract/src" "$T/sv/packages/contract/"
+cp "$REPO/packages/contract/package.json" "$T/sv/packages/contract/"
 mkdir -p "$T/sessions" "$T/raw"
 site_rel() {   # site_rel ARGS...: dev-release.sh site --channel test ARGS with the test's sessions, lock, sources, no key
   env -u ENVELOPE_MJS -u W -u L -u VERSION RELEASE_SESSIONS="$T/sessions" RELEASE_RAW="$T/raw" RELEASE_RUN_LOCK="$T/run.lock" \
