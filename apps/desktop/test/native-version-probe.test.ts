@@ -127,7 +127,7 @@ test('public metadata still reaches the existing compatibility decision unchange
   assert.deepEqual(await valid.version(origin), meta);
   assert.deepEqual(valid.requests, [valid.expectedRequest]);
   const legacy = fixture({ status: 200, body: '{"version":"0.3.0-rc.4.dev.5"}' });
-  await assert.rejects(legacy.flow.connect('待检查的主机'), /这是旧容器主机.*手工切换/);
+  await assert.rejects(legacy.flow.connect('待检查的主机'), /无法确认原生主机的版本声明/);
   assert.deepEqual(legacy.operations, ['tailscale status --json']);
   const invalid = fixture({ status: 200, body: '<html>' });
   await assert.rejects(invalid.flow.connect('待检查的主机'), /没有返回有效的声明/);

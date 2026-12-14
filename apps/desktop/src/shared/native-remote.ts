@@ -6,7 +6,6 @@ const installDir = '/opt/polyforge';
 const stateDir = '/var/lib/polyforge/station';
 const releases = `${installDir}/releases`;
 export const NATIVE_MIN_HOST = '0.3.0-rc.5';
-const containerLast = '0.3.0-rc.4.dev.5';
 const snapshotName = /^[a-zA-Z0-9][a-zA-Z0-9.+-]{0,199}$/;
 export class NativeClientError extends Error {}
 
@@ -510,10 +509,6 @@ export class NativeRemote {
   }
 
   private checkCompatibility(info: unknown, expected?: string): string {
-    if (!expected && isRecord(info) && typeof info.version === 'string' && parseHostVersion(info.version) &&
-        !Object.hasOwn(info, 'minClient') && compareHostVersions(info.version, containerLast) <= 0) {
-      throw new NativeClientError('这是旧容器主机，请按升级指南的手工切换步骤迁到原生主机后再连接。');
-    }
     if (!isRecord(info) || typeof info.version !== 'string' || !parseHostVersion(info.version) ||
         typeof info.minClient !== 'string' || !parseHostVersion(info.minClient) || expected && info.version !== expected) {
       throw new NativeClientError('无法确认原生主机的版本声明。');

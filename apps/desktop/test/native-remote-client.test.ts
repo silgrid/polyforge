@@ -302,10 +302,10 @@ test('HTTPS rejects invalid certificate domains, TLS and incompatibility before 
   await assert.rejects(flow.connect('fixture'), /Tailscale/);
 });
 
-test('a container-era version response without minClient directs the user to manual migration and never signs in', async () => {
+test('a version answer without a client minimum is refused as unconfirmable and never signs in', async () => {
   const f = fixture();
   f.deps.version = async () => ({ version: '0.3.0-rc.4.dev.5' });
-  await assert.rejects(new NativeRemote(f.deps).connect('fixture'), /旧容器主机.*切换.*原生/);
+  await assert.rejects(new NativeRemote(f.deps).connect('fixture'), /无法确认原生主机的版本声明/);
   assert.equal(f.calls.some(argv => argv.at(-1)?.endsWith('/host-key')), false);
   assert.deepEqual(f.order, []);
 });
