@@ -15,15 +15,6 @@ export interface CallContexts extends Record<string, unknown> {}
 export const pfTimedOut = 'pf 未在时限内返回。';
 /** Where pf finds config.toml, its data dir and its daemon socket; the browser terminal gets them too. */
 export const pfConfigEnvironment = ['XDG_CONFIG_HOME', 'POLYFORGE_DATA_DIR', 'PF_DAEMON_SOCKET'] as const;
-/**
- * The only environment pf sees: its config, data dir and daemon socket — never a service secret, nor PF_USER_ID or
- * PF_PROFILE: a page's call names its connection, and its user is that hub section's user_id.
- */
-const pfEnvironment = ['PATH', 'HOME', ...pfConfigEnvironment] as const;
-
-export function pfEnv(): NodeJS.ProcessEnv {
-  return Object.fromEntries(pfEnvironment.flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]]]));
-}
 
 /**
  * `timeoutMs` (default 10 s): past it the call rejects `timedOut` and its requests are aborted. `signal`: while the
@@ -94,14 +85,6 @@ export const pfConcurrency = 8;
 export const pfQueueLimit = 128;
 /** The detail of a call refused because the queue was full. */
 export const pfBusy = `主机正忙：已有 ${pfQueueLimit} 个 pf 调用在排队，请稍后重试。`;
-/** The refusal of every call while no engine runs in this process (an embedding without one: tests, tools). */
-export const engineNotRunning = 'the station engine is not running';
-
-/** A Pf whose every call refuses DAEMON-410 (engineNotRunning) and touches nothing. */
-export function offlinePf(): Pf {
-  const refuse = (op: string) => Promise.reject(new PfRefusal(op, { code: 'DAEMON-410', detail: engineNotRunning, declined: true }));
-  return { hub: refuse, local: refuse, engineDown: () => engineNotRunning };
-}
 
 /** A call's value or its refusal, for a read that reports its failure beside others; any other rejection (an abort) passes. */
 export function settled<R>(call: Promise<R>): Promise<R | PfRefusal> {

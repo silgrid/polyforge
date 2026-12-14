@@ -17,14 +17,14 @@
 // side calls directly (F1); the verb parses argv, calls them and renders.
 
 import { watchArtifact, watchOnce, watchTranscript } from '@polyforge/execution';
-import { renderTranscript } from '../../shared/transcript.ts';
+import { renderTranscript } from '@polyforge/execution';
 import { api, cli as cliTypes, decode, ERROR_CODES, marshal, protocol } from '../../../../../packages/contract/index.ts';
 import { PfError, WrappedError } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import type { FlagSet } from '../../kernel/flag.ts';
 import { socket } from '@polyforge/contract';
-import { stationClient } from '../../transport/index.ts';
+import { stationClient } from '@polyforge/execution';
 import { status } from '../../transport/daemon.ts';
 import { finishRead, out } from '../../render/index.ts';
 import { renderStatus } from '../exec/render.ts';

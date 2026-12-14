@@ -1,6 +1,6 @@
 import { jsonOf, type Pf } from '@polyforge/contract/host';
 import { object } from '@polyforge/contract';
-import { callEngine } from '../../../pf/src/transport/index.ts';
+import { callEngine } from '@polyforge/execution';
 
 export function post(pf: Pf, cwd: string, profile: string, path: string, body: Record<string, string>, signal?: AbortSignal, secret = body.api_key) {
   return pf.local(path, { cwd, profile }, async cli => {

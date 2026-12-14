@@ -1,4 +1,6 @@
-import { workCalls } from '../../src/shared/work.ts';
+import { contextWork } from '@polyforge/execution';
+import { checkVersionTicket, milestoneAfterCutoff } from '@polyforge/host';
+const workCalls = contextWork({ versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff });
 // file.test.ts — `pf file` paths the cli-unit replay cannot drive
 // (polyforge#286 dev.29 C1): the replay feeds every run an empty stdin, so
 // --stdin, `-` and `@file` operands, and the ops called without a
@@ -12,7 +14,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { go, marshal } from '../../../../packages/contract/index.ts';
-import type { OpContext } from '../../src/kernel/index.ts';
+import type { OpContext } from '@polyforge/execution';
 import { newProxyClient, udsTransport } from '../../src/transport/index.ts';
 import { analysisEnqueue, fileShow } from '@polyforge/workitem';
 import { attrsFromFlags } from '../../src/verbs/file/create.ts';

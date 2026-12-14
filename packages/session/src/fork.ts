@@ -2,8 +2,8 @@ import { readFile, rm } from 'node:fs/promises';
 import { ClaudeForkError, claudeRewindPoint, forkClaudeSession, listClaudeForkEntries } from './adapters/claude-fork.ts';
 import { PiForkError, forkPiSession, forkPreview, listPiForkAnchors, rewindPiSession } from './adapters/pi-fork.ts';
 import { object as record } from '@polyforge/contract';
-import { PfError } from '@polyforge/kernel';
-import { failure } from './errors.ts';
+import { PfError, failure } from '@polyforge/kernel';
+
 import { projectMessage, spoken } from './store.ts';
 import type { MessageProjection, Session, SessionStore } from './store.ts';
 

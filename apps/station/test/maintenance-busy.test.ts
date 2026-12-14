@@ -16,7 +16,7 @@ import type { Adapter, RuntimeInput } from '@polyforge/session/service';
 import { readConfig } from '../../../packages/settings/index.ts';
 import { registeredFolders } from './fixtures/workspaces.ts';
 import { createStation } from '../src/station.ts';
-import { offlinePf } from '@polyforge/contract/host';
+import { offlinePf } from '../src/assemble.ts';
 
 const password = 'maintenance-busy-fixture';
 

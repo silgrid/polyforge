@@ -152,11 +152,6 @@ export function createMailbox({ state, bus, projectOf, deliver, network }: Mailb
     return store.find(id, scope.hub, scope.project);
   }
 
-  async function ownerMessage(hub: string, id: string, project?: string) {
-    const msg = store.find(id, hub, project);
-    if (msg?.ref?.wi && split(msg.from).dest === 'owner') return { from: 'owner', wi: msg.ref.wi };
-  }
-
   async function questions(scope: Project, wi: string) {
     return store.inbox('owner', { unread: true }).filter(m => sameProject(scope, m) && m.ref?.wi === wi);
   }
@@ -184,6 +179,6 @@ export function createMailbox({ state, bus, projectOf, deliver, network }: Mailb
       delivered: disposition === 'delivered', disposition };
   }
 
-  return { for: bind, resume, sessionRow, message, ownerMessage, questions, answer,
+  return { for: bind, resume, sessionRow, message, questions, answer,
     poll: (scope: Project) => remote.poll(scope, async msg => { await receive(msg); }) };
 }

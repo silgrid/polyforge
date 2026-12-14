@@ -1,4 +1,4 @@
-// carries: packages/settings/src/session-defaults.ts, apps/station/src/settings/session-defaults.ts
+// carries: packages/settings/src/session-defaults.ts, packages/session/src/session-defaults.ts
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { isDeepStrictEqual as sameAccess } from 'node:util';
 import type { Catalog, HarnessPicks } from '@polyforge/contract';
-import { createSessionDefaults } from '../../src/settings/session-defaults.ts';
+import { createSessionDefaults } from '@polyforge/session/service';
 
 const allowAll = { autonomy: 'full', files: 'any', network: 'open', confirm: [], deny: [] };
 const presets = {
@@ -39,9 +39,9 @@ test('concurrent field saves compose, authorization is checked before commit and
   const withPiPermission = await service.write({ harness: 'pi', access: presets.guard }, noop);
   assert.equal(withPiPermission.harnessDefaults[0].permission.requested.id, 'guard');
   assert.deepEqual(service.initialOptions('pi')?.access, presets.guard);
-  await assert.rejects(service.write({ harness: 'pi', access: presets.ask }, noop), { status: 409 });
+  await assert.rejects(service.write({ harness: 'pi', access: presets.ask }, noop), { httpStatus: 409 });
   await assert.rejects(service.write({ harness: 'pi', field: 'model', value: JSON.stringify([unsupported.provider, unsupported.id]) }, noop),
-    { status: 409, message: 'Select a supported model' });
+    { httpStatus: 409, detail: 'Select a supported model' });
   assert.equal(service.initialOptions('pi')?.requested?.model?.id, model.id);
   const path = join(state, 'session-defaults.json');
   assert.deepEqual(await readdir(state), ['session-defaults.json']);

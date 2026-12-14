@@ -11,7 +11,7 @@ import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { OptString, parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
 import { diagnosticString } from '@polyforge/kernel';
-import type { RawJSON } from '../../kernel/op.ts';
+import type { RawJSON } from '@polyforge/execution';
 import { finishRead } from '../../render/index.ts';
 import {
   cutoffMilestone, fileAnalysisAnswer, fileAnalysisConfirm, fileAnalysisRedo, fileComment, fileDepAdd, fileDepList,

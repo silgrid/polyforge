@@ -1,10 +1,10 @@
-// carries: packages/settings/src/subagent-model.ts, apps/station/src/settings/subagent-settings.ts, packages/settings/src/claude-subagent-settings.ts
+// carries: packages/settings/src/subagent-model.ts, packages/session/src/subagent-settings.ts, packages/settings/src/claude-subagent-settings.ts
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { claudeEfforts } from '@polyforge/contract';
 import { piCandidate } from '@polyforge/settings/service';
-import { claudeSettings } from '../../src/settings/subagent-settings.ts';
+import { claudeSettings } from '@polyforge/session/service';
 const { claudeCandidate } = claudeSettings;
 
 type Parts = { harness: string; model: string; effort: string } | null;

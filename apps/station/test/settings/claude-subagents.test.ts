@@ -1,12 +1,12 @@
 import { configFile } from '@polyforge/settings';
-// carries: packages/settings/src/claude-subagent-settings.ts, packages/session/src/adapters/claude-subagents.ts, packages/session/src/adapters/claude.ts, packages/settings/src/subagent-model.ts, apps/station/src/settings/subagent-settings.ts
+// carries: packages/settings/src/claude-subagent-settings.ts, packages/session/src/adapters/claude-subagents.ts, packages/session/src/adapters/claude.ts, packages/settings/src/subagent-model.ts, packages/session/src/subagent-settings.ts
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import type { Catalog } from '@polyforge/contract';
-import { createSubagentSettings } from '../../src/settings/subagent-settings.ts';
+import { createSubagentSettings } from '@polyforge/session/service';
 import { settingsStation } from './settings-station.ts';
 
 const noop = () => {};
@@ -84,9 +84,9 @@ test('each Claude save is kept under the claude key and published before it is r
     { harness: 'claude', field: 'limit', value: '2.5' }, { harness: 'claude', field: 'enabled', value: '1' },
     { harness: 'claude', field: 'model', value: 'opus' }, { harness: 'claude', field: 'model', value: 'tier:default' },
     { harness: 'claude', field: 'nope', value: '1' },
-  ]) await assert.rejects(service.write(input, noop), { status: 400 }, JSON.stringify(input));
+  ]) await assert.rejects(service.write(input, noop), { httpStatus: 400 }, JSON.stringify(input));
   await assert.rejects(service.write({ harness: 'claude', field: 'limit', value: '99' }, noop),
-    { status: 400, message: '子代理数量须为 1–32 之间的整数，或留空沿用 Claude 默认值。' });
+    { httpStatus: 400, detail: '子代理数量须为 1–32 之间的整数，或留空沿用 Claude 默认值。' });
 });
 
 test('the host default chain resolves to its first Claude model the catalog lists, with its effort; otherwise it follows the parent and says why', async t => {
@@ -112,7 +112,7 @@ test('the host default chain resolves to its first Claude model the catalog list
   // An older release's tier choice is not converted: it reads as the default, Claude's own (polyforge#316).
   await writeFile(join(state, 'subagent-settings.json'), JSON.stringify({ claude: { model: 'tier:strong' } }));
   assert.deepEqual((await service.read(noop)).harnesses.claude.model.effective, { kind: 'native' });
-  await assert.rejects(service.write({ harness: 'claude', field: 'model', value: 'tier:strong' }, noop), { status: 400 });
+  await assert.rejects(service.write({ harness: 'claude', field: 'model', value: 'tier:strong' }, noop), { httpStatus: 400 });
   // Without Claude's catalog the first Claude candidate goes.
   await service.write({ harness: 'claude', field: 'model', value: 'default' }, noop);
   const noCatalog = create({ models: null });
@@ -127,8 +127,8 @@ test('the host default chain resolves to its first Claude model the catalog list
 test('without a data root nothing is published and Claude changes are refused', async t => {
   const { create, dataRoot } = await fixture(t);
   const offHome = create({ dataRoot: null });
-  await assert.rejects(offHome.write({ harness: 'claude', field: 'enabled', value: 'false' }, noop), { status: 409 });
+  await assert.rejects(offHome.write({ harness: 'claude', field: 'enabled', value: 'false' }, noop), { httpStatus: 409 });
   await assert.rejects(readdir(dataRoot), { code: 'ENOENT' });
   await mkdir(join(dataRoot, 'claude-subagents.json'), { recursive: true });
-  await assert.rejects(create().write({ harness: 'claude', field: 'enabled', value: 'false' }, noop), { status: 503 });
+  await assert.rejects(create().write({ harness: 'claude', field: 'enabled', value: 'false' }, noop), { httpStatus: 503 });
 });

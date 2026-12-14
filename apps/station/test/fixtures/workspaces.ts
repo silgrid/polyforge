@@ -1,5 +1,5 @@
 import { basename, join } from 'node:path';
-import { offlinePf } from '@polyforge/contract/host';
+import { offlinePf } from '../../src/assemble.ts';
 import { configFile, type WorkspaceSection } from '@polyforge/settings';
 import { withRegistry } from '../../src/assemble.ts';
 import { createWorkspaces } from '../../src/faces/accounts.ts';

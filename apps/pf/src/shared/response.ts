@@ -6,7 +6,7 @@
 
 import { cli, decode, encodeDocument, OrderedObject, parseOrdered } from '@polyforge/contract/host';
 import { GoRawJSON } from '@polyforge/kernel';
-import type { RawJSON } from '../kernel/op.ts';
+import type { RawJSON } from '@polyforge/execution';
 import { displayName } from './wi.ts';
 
 /** The text of a raw body (empty for none). */

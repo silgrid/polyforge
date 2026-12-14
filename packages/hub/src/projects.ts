@@ -5,12 +5,12 @@ import type {
   AihubState, ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsHub, ProjectsIssue, ProjectsMe,
 } from '@polyforge/contract';
 import { hubRows, serverUrl } from './cells.ts';
-import { failure as problem, isProfile, record, profileOf, type Accounts, type Data, type ReadInput, type WriteInput as Change } from './service/accounts.ts';
+import { isProfile, record, profileOf, type Accounts, type Data, type ReadInput, type WriteInput as Change } from './service/accounts.ts';
 import type { Principal } from '@polyforge/contract';
 import { jsonOf, PfRefusal, settled } from '@polyforge/contract/host';
 import type { OpContext } from './verbs/admin/ops.ts';
 import { isProject, rejected } from './service/accounts.ts';
-import { PfError, GoRawJSON } from '@polyforge/kernel';
+import { failure as problem, PfError, GoRawJSON, line } from '@polyforge/kernel';
 
 const listTimeoutMs = 30_000;
 const readTimeoutMs = 15_000;
@@ -47,12 +47,6 @@ const builtinDown: Partial<Record<AihubState, string>> = {
 type Action = 'whoami' | 'list' | 'detail' | 'search' | 'create' | 'member-add' | 'member-role' | 'member-remove'
   | 'repo-add' | 'repo-edit' | 'repo-remove';
 type Verify = () => void;
-
-function line(value: unknown, max = 256): string | undefined {
-  if (typeof value !== 'string' || value.length > max || controls.test(value)) return;
-  const trimmed = value.trim();
-  return trimmed || undefined;
-}
 
 function isRole(value: unknown): value is ProjectRole {
   return typeof value === 'string' && roles.has(value as ProjectRole);

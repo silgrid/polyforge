@@ -18,8 +18,9 @@
 import { cli as wire, encodeDocument, marshal, OrderedObject } from '@polyforge/contract/host';
 import { GoRawJSON } from '@polyforge/kernel';
 import { extensionsPointer, type Verb } from '../../kernel/command.ts';
-import { stationToken } from '../../kernel/stepctx.ts';
-import { callEngine, newProxyClient, udsTransport } from '../../transport/index.ts';
+import { stationToken } from '@polyforge/execution';
+import { newProxyClient, udsTransport } from '../../transport/index.ts';
+import { callEngine } from '@polyforge/execution';
 import { inspectLanes, laneHeaders, missingLanes, missingLanesText, projectLaneSets } from '@polyforge/workflow';
 import { workItems } from '../../shared/response.ts';
 import type { CliContext } from '../../kernel/context.ts';

@@ -1,9 +1,10 @@
 import { apiKeysCreate, usersCreate, usersList } from './verbs/admin/ops.ts';
 import { hubRows } from './cells.ts';
-import { failure as problem, isProfile, record, profileOf, type Accounts, type Data, type ReadInput, type WriteInput as Change } from './service/accounts.ts';
+import { isProfile, record, profileOf, type Accounts, type Data, type ReadInput, type WriteInput as Change } from './service/accounts.ts';
 import type { Principal } from '@polyforge/contract';
 import { jsonOf, PfRefusal, settled } from '@polyforge/contract/host';
 import { rejected } from './service/accounts.ts';
+import { failure as problem, line } from '@polyforge/kernel';
 import { readWhoami, userIdPattern, whoamiOf, whoamiUnsupported } from './projects.ts';
 import { apiKeysList, apiKeysRevoke, machinesList, machinesPrimary } from './verbs/admin/ops.ts';
 
@@ -27,11 +28,6 @@ type Write =
   | { action: 'key'; profile: string; user: string }
   | { action: 'revoke'; profile: string; id: string }
   | { action: 'primary'; profile: string; machine: string };
-
-function line(value: unknown, max = 256): string | undefined {
-  if (typeof value !== 'string' || value.length > max || controls.test(value)) return;
-  return value.trim() || undefined;
-}
 
 /** One `api.User` as the page reads it; undefined for a row of another shape. */
 function userOf(value: unknown): UserRow | undefined {

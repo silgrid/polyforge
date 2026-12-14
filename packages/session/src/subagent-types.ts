@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { claudeAgentsFile } from './adapters/claude-subagents.ts';
 import type { ClaudeEffective } from '@polyforge/settings/service';
 import { object as record } from '@polyforge/contract';
-import { failure } from './errors.ts';
+import { failure } from '@polyforge/kernel';
 import type { Data } from './errors.ts';
 import { AGENTS_DIR, PI_AGENT_TOOLS, PI_THINKING_LEVELS, RESERVED_TYPE_NAMES, listAgentFiles, parseAgentFile, serializeAgent, validateAgent }
   from './pi-extensions/subagents/agent-files.ts';

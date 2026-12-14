@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { PfError } from '@polyforge/kernel';
-import { failure, refused } from './errors.ts';
+import { PfError, failure } from '@polyforge/kernel';
+import { refused } from './errors.ts';
 import { piWorkDir, readPiRecord } from './pi-background.ts';
 import { isPathSegment, polyforgeDataRoot, procStartTime } from './pi-extensions/common.ts';
 import {
@@ -25,7 +25,6 @@ export type PiWorktreeView = {
   state: 'active' | 'kept' | 'removed';
   changes?: WorktreeChanges;
 };
-
 
 async function load(sessionId: string, agentId: string, root: string) {
   const dir = await piWorkDir('subagents', sessionId, agentId);

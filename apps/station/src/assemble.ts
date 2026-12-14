@@ -3,17 +3,35 @@ import { AihubClient, decodeAnswer } from '@polyforge/hub';
 import { dirname } from 'node:path';
 import { configFile, defaultConfigPath, defaultServer, indexOf, withEnv, workspacePlan, type ConfigDocument } from '@polyforge/settings';
 import { asPfError } from '@polyforge/kernel';
-import { CliContext, exitCode } from '../../pf/src/kernel/index.ts';
-import type { EngineRequest, EngineResponse, EngineTransport, StationLink } from '../../pf/src/kernel/index.ts';
-import { callEngine, ENGINE_TIMEOUT_MS, proxyBase, StationDownError } from '../../pf/src/transport/index.ts';
-import { ParkError } from '../../pf/src/verbs/exec/index.ts';
+import { exitCode } from '@polyforge/kernel';
+import type { EngineRequest, EngineResponse, EngineTransport } from '@polyforge/contract/host';
+import { callEngine, CallContext, ENGINE_TIMEOUT_MS, proxyBase, StationDownError, type StationLink } from '@polyforge/execution';
+import { checkVersionTicket, milestoneAfterCutoff, version } from '@polyforge/host';
+import { ParkError } from '@polyforge/execution';
 import type { Identity } from '@polyforge/contract/host';
 import { engineDownText } from '@polyforge/execution';
 import { bindRegistry } from '@polyforge/hub/host';
-import { pfConcurrency, pfQueueLimit, pfBusy, pfTimedOut, PfRefusal, type Pf, type PfCallOptions } from '@polyforge/contract/host';
+import { pfConfigEnvironment, pfConcurrency, pfQueueLimit, pfBusy, pfTimedOut, PfRefusal, type Pf, type PfCallOptions } from '@polyforge/contract/host';
 import { record, type Data } from './http.ts';
 
 const maxDetail = 2000;
+
+/** The only environment pf sees: its config, data dir and daemon socket — never a service secret, nor PF_USER_ID or
+ * PF_PROFILE: a page's call names its connection, and its user is that hub section's user_id. */
+const pfEnvironment = ['PATH', 'HOME', ...pfConfigEnvironment] as const;
+
+export function pfEnv(): NodeJS.ProcessEnv {
+  return Object.fromEntries(pfEnvironment.flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]]]));
+}
+
+/** The refusal of every call while no engine runs in this process (an embedding without one: tests, tools). */
+const engineNotRunning = 'the station engine is not running';
+
+/** A Pf whose every call refuses DAEMON-410 (engineNotRunning) and touches nothing. */
+export function offlinePf(): Pf {
+  const refuse = (op: string) => Promise.reject(new PfRefusal(op, { code: 'DAEMON-410', detail: engineNotRunning, declined: true }));
+  return { hub: refuse, local: refuse, engineDown: () => engineNotRunning };
+}
 
 function clean(text: string, secret?: string): string {
   let value = text.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ' ').trim();
@@ -109,9 +127,6 @@ declare module '@polyforge/contract/host' {
   interface Pf { configPath?: string; retry?: () => void }
 }
 
-const noInput = { readAll: () => Buffer.alloc(0) };
-const discard = { write() {} };
-
 /** The station's pf: every call in this process, through `opts.engine`. */
 export function assembleCalls(opts: CallsOptions): Pf {
   const { env } = opts;
@@ -153,10 +168,12 @@ export function assembleCalls(opts: CallsOptions): Pf {
     };
   }
 
-  function context(profile: string, cwd: string, deadline: AbortSignal, config?: ConfigDocument): CliContext {
-    return new CliContext({
-      config, json: true, stdout: discard, stderr: discard, stdin: noInput, configPath: opts.configPath ?? '',
-      flagProfile: profile, env, cwd, now, link: link(deadline),
+  // The base context's injected bits: this build's version and the host package's version gate (execution cannot
+  // see the host package; the assembly wires them).
+  const work = { versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff };
+  function context(profile: string, cwd: string, deadline: AbortSignal, config?: ConfigDocument): CallContext {
+    return new CallContext({
+      config, configPath: opts.configPath ?? '', flagProfile: profile, env, cwd, now, version, work, link: link(deadline),
     });
   }
 

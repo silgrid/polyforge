@@ -1,11 +1,9 @@
 // @polyforge/pf/kernel:
-// the verb function shape shared with the station (op.ts, F5), Go flag
-// semantics (flag.ts), the verb table (command.ts), one invocation's
-// context and Cell resolver (context.ts), step/task mode (stepctx.ts) and
-// Run (run.ts). Verb lanes import from here; the station imports op.ts's
-// types.
+// Go flag semantics (flag.ts), the verb table (command.ts), one
+// invocation's context and Cell resolver (context.ts — the base lives in
+// the execution package, which also owns the op shape), step/task mode
+// (stepctx.ts) and Run (run.ts). Verb lanes import from here.
 
-export * from './op.ts';
 export * from './flag.ts';
 export { durationText } from './duration.ts';
 export * from './command.ts';

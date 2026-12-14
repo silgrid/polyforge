@@ -33,19 +33,4 @@ export function durationNs(input: string): bigint | null {
   return total < 1n << 63n ? total : null;
 }
 
-export function durationText(value: bigint): string {
-  const ns = BigInt.asIntN(64, value);
-  if (ns === 0n) return '0s';
-  if (ns < 0n) return '-' + positive(-ns);
-  return positive(ns);
-}
-
-function positive(ns: bigint): string {
-  const suffix = ns < 1000n ? 'ns' : ns < 1_000_000n ? 'µs' : ns < 1_000_000_000n ? 'ms' : 's';
-  const unit = units.get(suffix)!;
-  const hours = ns / units.get('h')!;
-  const minutes = ns / units.get('m')! % 60n;
-  const whole = ns % units.get('m')! / unit;
-  const fraction = (unit + ns % unit).toString().slice(1).replace(/0+$/, '');
-  return `${hours ? `${hours}h` : ''}${hours || minutes ? `${minutes}m` : ''}${whole}${fraction ? '.' + fraction : ''}${suffix}`;
-}
+export { durationText } from '@polyforge/kernel';

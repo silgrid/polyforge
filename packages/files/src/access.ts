@@ -1,10 +1,6 @@
 import { realpathSync, statSync } from 'node:fs';
 import { isAbsolute, relative, sep } from 'node:path';
-import { GoRawJSON, PfError } from '@polyforge/kernel';
-
-export function failure(status: number, detail: string, extra?: Record<string, unknown>) {
-  return new PfError(`HTTP-${status}`, detail, extra && new GoRawJSON(JSON.stringify(extra)));
-}
+import { failure, PfError } from '@polyforge/kernel';
 
 export function contains(root: string, path: string): boolean {
   const name = relative(root, path);

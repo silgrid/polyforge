@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { stripVTControlCharacters } from 'node:util';
 import { object as record } from '@polyforge/contract';
-import { failure } from './errors.ts';
+import { failure } from '@polyforge/kernel';
 import type { Data } from './errors.ts';
 
 export const maxClaudeLoginRequestBytes = 4 * 1024;

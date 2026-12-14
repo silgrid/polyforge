@@ -37,6 +37,15 @@ export interface EngineResponse {
   body: Uint8Array;
 }
 
+/**
+ * The carrier of engine requests. CLI: the station socket (the pf app's transport), which stamps the routed Cell
+ * (X-PF-Profile) and the step/task token (Authorization: Bearer). Station: its in-process dispatcher. A rejection is
+ * a transport failure — the request did not complete.
+ */
+export interface EngineTransport {
+  request(req: EngineRequest): Promise<EngineResponse>;
+}
+
 /** The layer a route is served at: the Host's own table, or the routed Cell's (a request no Host row serves). */
 export type Scope = 'host' | 'cell';
 

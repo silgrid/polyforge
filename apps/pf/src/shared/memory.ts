@@ -12,7 +12,7 @@ import { WrappedError } from '@polyforge/kernel';
 import type { CliContext } from '../kernel/context.ts';
 import { FlagSet, parseCommandArgs, type Writer } from '../kernel/flag.ts';
 import { memoryJSONWithContent } from '@polyforge/memory';
-import type { RawJSON } from '../kernel/op.ts';
+import type { RawJSON } from '@polyforge/execution';
 import { memoryAuthor, orDash, out } from '../render/index.ts';
 
 /** memoryMetaView: the show header's decode of the memory metadata (unknown fields ignored). */

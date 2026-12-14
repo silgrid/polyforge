@@ -8,7 +8,7 @@ export * from './output.ts';
 export { finishAs, finishOrRaw, itemList } from './management.ts';
 import { trimSpace } from '@polyforge/contract/host';
 import type { Writer } from '../kernel/flag.ts';
-import type { RawJSON } from '../kernel/op.ts';
+import type { RawJSON } from '@polyforge/execution';
 
 /** Go printTable: aligned columns, a dash rule under the header, no trailing whitespace. Widths count bytes, as Go's len does. */
 export function printTable(w: Writer, headers: readonly string[], rows: readonly (readonly string[])[]): void {

@@ -19,8 +19,7 @@ export const verbs: Record<string, Verb> = {
   task: taskVerb,
 };
 
-export { answer, answerCheck, ownerMessageLine, ParkError, type AnswerInput, type AnswerResult } from '@polyforge/execution';
-export { opsStatus } from './verbs_daemon.ts';
-export { override, overrideRequest, renderOverrideView, renderOverrideWrite, type OverrideInput, type OverrideResult } from './verbs_override.ts';
-export { taskList, taskShow } from './verbs_task.ts';
+export { answer, answerCheck, ownerMessageLine, opsStatus, override, overrideRequest, taskList, taskShow, ParkError,
+  type AnswerInput, type AnswerResult, type OverrideInput, type OverrideResult } from '@polyforge/execution';
+export { renderOverrideView, renderOverrideWrite } from './verbs_override.ts';
 export { renderStatus } from './render.ts';
