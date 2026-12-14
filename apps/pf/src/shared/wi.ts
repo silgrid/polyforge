@@ -52,18 +52,5 @@ export function leaseKeysText(l: api.LeaseProjection | null | undefined): string
     .join(', ');
 }
 
-/** waiting_for's via for a child of a bundle-bound parent (render.go waitingViaChild). */
-export const waitingViaChild = 'child';
-
-/** render.go waitingText: "polyforge#3 (running), polyforge#5 (child, failed)". */
-export function waitingText(list: readonly api.WaitingBlocker[]): string {
-  return list.map((b) => (b.via === waitingViaChild ? `${b.slug ?? ''} (child, ${b.status ?? ''})` : `${b.slug ?? ''} (${b.status ?? ''})`)).join(', ');
-}
-
-/** render.go waitingSplit: the slugs of the `blocks` blockers and of the children, each in list order. */
-export function waitingSplit(list: readonly api.WaitingBlocker[]): { edges: string[]; children: string[] } {
-  const edges: string[] = [];
-  const children: string[] = [];
-  for (const b of list) (b.via === waitingViaChild ? children : edges).push(b.slug ?? '');
-  return { edges, children };
-}
+/** waiting_for's via, the waiting-for text and its split: moved to @polyforge/workitem with the submit checks (one copy). */
+export { waitingSplit, waitingText, waitingViaChild } from '@polyforge/workitem';

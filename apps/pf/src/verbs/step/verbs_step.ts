@@ -14,7 +14,8 @@ import { parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
 import type { EngineTransport, RawJSON } from '../../kernel/op.ts';
 import { stepDaemonIDEnv, stepMarkerEnv } from '../../kernel/stepctx.ts';
 import { finish, finishRead, memoryHits, out, renderMemories } from '../../render/index.ts';
-import { memoryShowWith, recallTypeFilter } from '../../shared/memory.ts';
+import { memoryShowWith } from '../../shared/memory.ts';
+import { recallTypeFilter } from '@polyforge/memory';
 import { stationClient } from '../../transport/index.ts';
 import * as d from '../../transport/daemon.ts';
 

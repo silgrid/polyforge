@@ -23,7 +23,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 | 组 | 跑什么 | 复用 |
 |---|---|---|
 | prep | 根 `npm ci`、构建 pf / aihub / fakepi | 每次 |
-| Q | 快检：[模块边界与测试名](../archlint/README.md)及搬迁工具自测、ui-literals、knob-audit、发布工具脚本语法与扫描器自测、发版测试盘点（`release-suites.py` 对 `release-suites.tsv`）、comment-lint、loc-report（只记录）、文档钉值、`git diff --check`、门禁自己的测试 | 每次 |
+| Q | 快检：[模块边界与测试名](../archlint/README.md)及搬迁工具自测、ui-literals、knob-audit、发布工具脚本语法与扫描器自测、发版测试盘点（`release-suites.py` 对 `release-suites.tsv`）、comment-lint（增量判）、comment-lint-all（全树计数，只记录；注释清理完成后把该行换成 `-all-check` 判失败）、loc-report（只记录）、文档钉值、`git diff --check`、门禁自己的测试 | 每次 |
 | G0 | `make build vet fmt xrefs`、Go 单元包（conf 的第一条 `full_command=`）、fragments-composed | 整棵树相同 |
 | AU | govulncheck 版本对钉值、`tools/audit-deps` 依赖审计（要联网，结果随公告变） | 每次 |
 | G1 | CLI 金样回放（`apps/pf/test/replay/run.ts`）、Go `TestAihubClientVectorsAreCurrent`（跑到 0 个算失败） | 每次 |

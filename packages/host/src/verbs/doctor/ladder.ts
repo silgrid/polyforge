@@ -25,6 +25,7 @@ import {
 import { seams } from './seams.ts';
 import { memoryPolicyCheck, scratchCheck, workspaceLayoutCheck } from './workspace.ts';
 import { projectSettingsCheck } from './project-settings.ts';
+import { lanesAvailableCheck, workflowLanesCheck } from './lanes.ts';
 
 const configName = healthChecks.doctor[0]!.name;
 
@@ -34,9 +35,14 @@ export interface DoctorPorts {
   extensionsPointer: string;
   proxy(socket: string, profile: string, timeoutMs: number): AihubClient;
   status(socket: string, profile: string, timeoutMs: number, harnesses: boolean): Promise<Uint8Array>;
+  /** One lane set's entries with each lane's header or its contract errors (the workflow package's inspectLanes). */
+  laneInspect(root: string, workspace?: string): Promise<readonly { source: string; header: import('@polyforge/contract').LaneHeader | null; errors: string[] }[]>;
+  /** The headers of every lane of one set that loads (the workflow package's laneHeaders). */
   laneHeaders(root: string, workspace: string): Promise<import('@polyforge/contract').LaneHeader[]>;
-  workflowLanes: RowFn;
-  availableLanes: RowFn;
+  /** The queued work items in preparation on a lane outside their workspace's set: the WFC-123 text (null = none). */
+  laneMissingText(root: string, mapping: Plan, items: readonly Partial<cli.WIView>[]): Promise<string | null>;
+  /** The AIHub's work-item list rows as the CLI decodes them (a row that does not decode is a loud failure). */
+  workItems(source: string): cli.WIView[];
 }
 
 export type Env = Readonly<Record<string, string | undefined>>;
@@ -163,8 +169,8 @@ export const doctorChecks: readonly CheckSpec[] = health.register(healthChecks.d
   'config reload': reloadCheck,
   'daemon command path': commandPathCheck,
   'workspace yaml': projectSettingsCheck,
-  'workflow lanes': r => r.ports.workflowLanes(r),
-  'lanes available': r => r.ports.availableLanes(r),
+  'workflow lanes': workflowLanesCheck,
+  'lanes available': lanesAvailableCheck,
   'aihub projects': projectsCheck,
   'auth': (r) => row(r.auth),
 });

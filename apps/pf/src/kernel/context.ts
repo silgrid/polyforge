@@ -1,6 +1,6 @@
 import { basename, dirname } from 'node:path';
 import { socket as routes } from '@polyforge/contract';
-import { cli, decode, ERROR_CODES, projectOfRef } from '@polyforge/contract/host';
+import { cli, decode, ERROR_CODES, projectOfRef, protocol } from '@polyforge/contract/host';
 import type { AihubClient } from '@polyforge/hub';
 import { PfError, WrappedError } from '@polyforge/kernel';
 import {
@@ -12,7 +12,7 @@ import { stationClient, INDEX_TIMEOUT_MS, newProxyClient, udsTransport } from '.
 import type { Writer } from './flag.ts';
 import type { EngineTransport, OpContext, OpIdentity } from './op.ts';
 import { version } from './version.ts';
-import { previewSource } from '../shared/watch.ts';
+import { renderTranscript } from '../shared/transcript.ts';
 import { workCalls } from '../shared/work.ts';
 import { isButler, stationToken } from './stepctx.ts';
 
@@ -58,6 +58,28 @@ export interface CliInit {
 
 export function indexUnreadable(cause: Error): PfError {
   return new PfError(ERROR_CODES.ErrDaemonGone, `the Host's effective workspace index could not be read (GET /profiles: ${cause.message}), so this command's Cell is unknown and nothing was sent — start or repair the station (the host's service manager runs it) and retry, or name the Cell with --profile; pf doctor works without it`);
+}
+
+/**
+ * The butler preview's source over the step's context (null = none): the
+ * snapshot, and a step's chat rendered as the transcript page. The watch
+ * ops are the execution package's, loaded only when the preview asks for
+ * them — the kernel itself stays light on the step's hot path.
+ */
+export function previewSource(ctx: OpContext | null) {
+  if (!ctx) return null;
+  return {
+    station: ctx.station.bind(ctx),
+    async snapshot(wi: string) {
+      return (await import('@polyforge/execution')).watchOnce(ctx, { wi, after: 0 });
+    },
+    async chat(wi: string, step: string) {
+      const { watchTranscript } = await import('@polyforge/execution');
+      const raw = await watchTranscript(ctx, { wi, step, limit: 200 });
+      const answer = decode(protocol.TranscriptAnswer, raw.toString('utf8')) ?? ({} as protocol.TranscriptAnswer);
+      return renderTranscript(wi, answer);
+    },
+  };
 }
 
 export class CliContext {

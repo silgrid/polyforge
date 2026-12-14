@@ -14,8 +14,8 @@ import type { OpContext, RawJSON } from '../../kernel/op.ts';
 import { finishRead } from '../../render/index.ts';
 import { rawMembers } from '../../shared/response.ts';
 import { readStdin, readValueOrStdin } from '../../shared/input.ts';
-import { checkPlacementProject, unboundProjectRequired } from '../../shared/placement.ts';
-import { analysisEnqueue, cutoffMilestone, fileCreate, fileToReady } from '@polyforge/workitem';
+import { checkPlacementProject, unboundProjectRequired } from '@polyforge/workspace';
+import { cutoffMilestone, fileCreate, scheduleAnalysis } from '@polyforge/workitem';
 import { isButler } from '../../kernel/stepctx.ts';
 import { renderWIDetail } from './render.ts';
 
@@ -158,29 +158,36 @@ export function carrierAdvisory(bundle: string, lane: Awaited<ReturnType<typeof 
 /**
  * The preparation of a ticket just bound to a lane: on a lane that requires acceptance the routed Cell's station
  * analyzes (or decides) it, and stderr says what came of it; on one that needs none the draft moves to ready (warn
- * only, either way).
+ * only, either way). The rule itself is the workitem package's (scheduleAnalysis); this renders its result.
  */
 export async function scheduleAnalysisNotice(cli: CliContext, ctx: OpContext, req: CreateWorkItemRequest, wiID: string, status: string, verb = 'file create'): Promise<void> {
   const suggest = (req.attrs as Record<string, unknown> | undefined)?.[SuggestLaneAttr] === SuggestLaneValue;
-  if (wiID === '' || (!req.bundle_name && !suggest)) return;
-  // A butler cannot read host status. Its project station owns the lane facts and analysis gate.
-  if (isButler(cli.env) && status === wistatus.StatusReady) return;
-  if (!isButler(cli.env) && req.bundle_name && !await cli.needsAnalysis(req.project ?? '', req.bundle_name)) {
-    try {
-      await fileToReady(ctx, { ref: wiID, status });
-    } catch (err) {
-      cli.stderr.write(`${verb}: the work item stays draft — moving it to ready failed (\`pf submit\` still runs it): ${(err as Error).message}\n`);
-    }
-    return;
+  const project = req.project ?? '';
+  const bundle = req.bundle_name ?? '';
+  const r = await scheduleAnalysis({
+    ctx, wiID, status,
+    project,
+    bundle,
+    suggest,
+    butler: isButler(cli.env),
+    needsAnalysis: () => cli.needsAnalysis(project, bundle),
+  });
+  switch (r.kind) {
+    case 'none':
+    case 'readied':
+      return;
+    case 'ready_failed':
+      cli.stderr.write(`${verb}: the work item stays draft — moving it to ready failed (\`pf submit\` still runs it): ${r.error}\n`);
+      return;
   }
-  const r = await analysisEnqueue(ctx, { wiID, project: req.project ?? '' });
-  let detail = r.detail;
-  switch (r.state) {
+  const res = r.result;
+  let detail = res.detail;
+  switch (res.state) {
     case 'scheduled':
-      cli.stderr.write(`${verb}: 分析已安排：${r.taskID}（daemon 的分析任务；结束后主机自动判定：就绪，或待人回答）\n`);
+      cli.stderr.write(`${verb}: 分析已安排：${res.taskID}（daemon 的分析任务；结束后主机自动判定：就绪，或待人回答）\n`);
       break;
     case 'decided':
-      cli.stderr.write(`${verb}: 票里已有分析，主机判定：${decidedText(r.outcome ?? '')}\n`);
+      cli.stderr.write(`${verb}: 票里已有分析，主机判定：${decidedText(res.outcome ?? '')}\n`);
       break;
     case 'queued':
       cli.stderr.write(`${verb}: 分析已排队（任务槽满或执行暂停中），daemon 会在有空位时自动派出\n`);
@@ -192,7 +199,7 @@ export async function scheduleAnalysisNotice(cli: CliContext, ctx: OpContext, re
       cli.stderr.write(`${verb}: 未安排分析：${detail}\n`);
   }
   if (cli.json) {
-    const analysis = new OrderedObject([['state', r.state], ['task_id', r.taskID || undefined], ['detail', detail || undefined]]);
+    const analysis = new OrderedObject([['state', res.state], ['task_id', res.taskID || undefined], ['detail', detail || undefined]]);
     cli.stderr.write(encodeDocument({ analysis }) + '\n');
   }
 }

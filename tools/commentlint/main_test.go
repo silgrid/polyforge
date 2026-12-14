@@ -69,6 +69,8 @@ func TestGlob(t *testing.T) {
 const testConf = `# rules
 fail=ticket|proj#[0-9]+
 fail=ruling|\bowner [0-9]{1,2}-[0-9]{1,2}\b
+fail=history|\b(previously|legacy)\b|\bno longer\b|\bused to\b|以前|原来|曾经|不再|改为
+fail=handover|\bhandoff\b|\blanes/[A-Za-z0-9_-]
 warn=version|\bv[0-9]+\.[0-9]+\.[0-9]+\b
 allow=https?://\S+
 exclude=docs/**
@@ -198,8 +200,70 @@ func TestAllCountsTheWholeTree(t *testing.T) {
 	if rc != 0 {
 		t.Fatalf("-all only reports: rc %d\n%s", rc, out)
 	}
-	if !strings.Contains(out, "ticket\t2") || !strings.Contains(out, "version\t1") || !strings.Contains(out, "a.go\t2") {
-		t.Fatalf("-all counts comment lines per rule and per file:\n%s", out)
+	for _, want := range []string{"ticket\t2", "version\t1", "dir\tfailing\twarning", ".\t2\t1", "a.go\t1\t1", "b.sh\t1\t0"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("-all counts comment lines per rule and per area, failing split from warning:\n%s", out)
+		}
+	}
+}
+
+// The whole-tree forms judge old comments and new ones alike, with the
+// change mode's verdict: a suppression with a reason counts nowhere, a
+// warning lands in the backlog only, and -all-check fails on every line
+// a fail rule hits — the two new rule classes included.
+func TestFullTreeCountsAndChecks(t *testing.T) {
+	dir := repo(t)
+	head := commit(t, dir, map[string]string{
+		".polyforge/comment-lint.conf": testConf,
+		"apps/desktop/a.ts": "// the tree is walked whole, so guard its size\n" +
+			"// previously each render read the whole tree\n" +
+			"// the mapping comes from lanes/D29/THEME/handoff.md\n" +
+			"// the pin stays: v1.0.0\n" +
+			"// proj#5 names the upstream id provenance-ok: the id is the protocol's\n",
+		"b.go":      "package b\n// 原来这里直接读文件，改为经适配层\n// proj#9 provenance-ok:\n",
+		"docs/c.md": "previously proj#1\n",
+	})
+	rc, out := lint(t, dir, "-all", head)
+	if rc != 0 {
+		t.Fatalf("-all only reports: rc %d\n%s", rc, out)
+	}
+	for _, want := range []string{
+		"5 comment line(s) in 2 file(s) carry provenance",
+		"history\t2", "handover\t1", "version\t1", "suppression without a reason\t1",
+		"dir\tfailing\twarning", "apps/desktop\t2\t1", ".\t2\t0",
+		"apps/desktop/a.ts\t2\t1", "b.go\t2\t0",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("want %q in the count:\n%s", want, out)
+		}
+	}
+	rc, out = lint(t, dir, "-all-check", head)
+	if rc != 1 {
+		t.Fatalf("-all-check fails on a fail rule's hit: rc %d\n%s", rc, out)
+	}
+	for _, want := range []string{
+		"4 failing and 1 warning comment line(s) among 5 line(s) in 2 file(s)",
+		"apps/desktop/a.ts:2: comment provenance (history)",
+		"apps/desktop/a.ts:3: comment provenance (handover)",
+		"b.go:2: comment provenance (history)",
+		"b.go:3: comment provenance (suppression without a reason)",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("want %q in the check:\n%s", want, out)
+		}
+	}
+	for _, not := range []string{"a.ts:4:", "a.ts:5:", "docs/c.md"} {
+		if strings.Contains(out, not) {
+			t.Errorf("%q must not be reported (a warning, a suppressed line, an excluded path):\n%s", not, out)
+		}
+	}
+	clean := commit(t, dir, map[string]string{
+		"apps/desktop/a.ts": "// the pin stays: v1.0.0\n",
+		"b.go":              "package b\n",
+	})
+	rc, out = lint(t, dir, "-all-check", clean)
+	if rc != 0 || !strings.Contains(out, "0 failing and 1 warning comment line(s)") {
+		t.Fatalf("a warning alone does not fail the whole-tree check: rc %d\n%s", rc, out)
 	}
 }
 
@@ -212,6 +276,18 @@ func TestUsageErrors(t *testing.T) {
 	commit(t, dir, map[string]string{".polyforge/comment-lint.conf": "fail=broken\n", "a.go": "package a\n"})
 	if rc, out := lint(t, dir, "-all", "HEAD"); rc != 2 || !strings.Contains(out, "<name>|<regexp>") {
 		t.Fatalf("a malformed rule is a usage error: rc %d\n%s", rc, out)
+	}
+	if rc, out := lint(t, dir, "-all-check", "HEAD"); rc != 2 || !strings.Contains(out, "<name>|<regexp>") {
+		t.Fatalf("a malformed rule is a usage error for the whole-tree check too: rc %d\n%s", rc, out)
+	}
+	if rc, out := lint(t, dir, "-all-check"); rc != 2 {
+		t.Fatalf("the whole-tree check without a revision: rc %d\n%s", rc, out)
+	}
+	if rc, out := lint(t, dir, "-all", "-all-check", "HEAD"); rc != 2 {
+		t.Fatalf("two modes at once: rc %d\n%s", rc, out)
+	}
+	if rc, out := lint(t, dir, "-all-check", "no-such-rev"); rc != 2 {
+		t.Fatalf("an unreadable revision: rc %d\n%s", rc, out)
 	}
 }
 
