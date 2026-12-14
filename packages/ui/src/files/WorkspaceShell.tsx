@@ -1,6 +1,6 @@
 import type { FitAddon } from '@xterm/addon-fit';
 import type { ITerminalOptions, ITheme, Terminal } from '@xterm/xterm';
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type {
   ComponentType, CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject,
   SyntheticEvent,
@@ -890,14 +890,17 @@ const loadXterm = () => Promise.all([import('@xterm/xterm'), import('@xterm/addo
   return (props: RunProps) => <TerminalRun xterm={xterm} {...props} />;
 });
 
+/** The runs' lazy view, one per `lazy` (the app passes one for the page's life): a new one per run would restart its load. */
+const runViews = new WeakMap<Lazy, ComponentType<RunProps>>();
+
 function LazyRun({ lazy, ...props }: RunProps & { lazy: Lazy }) {
-  // Made once for the panel's life: a new lazy view each render would restart its load and remount its runs.
-  const View = useMemo(() => lazy.view(loadXterm, ({ active }, failed) => <div className="workspace-shell-run" hidden={!active}>
+  let View = runViews.get(lazy);
+  if (!View) runViews.set(lazy, View = lazy.view(loadXterm, ({ active }, failed) => <div className="workspace-shell-run" hidden={!active}>
     {failed ? <div className="workspace-shell-empty">
       <p role="alert">{lazy.copy.failed('终端')}：{lazy.copy.why}</p>
       <button type="button" onClick={() => location.reload()}>{lazy.copy.reload}</button>
     </div> : <p className="workspace-shell-info" role="status">{lazy.copy.loading('终端')}</p>}
-  </div>), [lazy]);
+  </div>));
   return <View {...props} />;
 }
 
