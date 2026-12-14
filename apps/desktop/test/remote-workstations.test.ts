@@ -135,12 +135,12 @@ test('a failed rename leaves the previous list and no temporary file; a failed l
   const office = await added(store, { name: '办公室', origin: 'https://office.example.com', key: 'k' });
   const before = await readFile(join(dir, REMOTE_LIST_FILE), 'utf8');
   failRenames = true;
-  await assert.rejects(store.add({ name: '第二台', origin: 'https://second.example.com', key: 'k2' }), /disk full/);
+  await assert.rejects(store.add({ name: '第二台', origin: 'https://second.example.com', key: 'k2' }), /no space left on device/);
   assert.equal(await readFile(join(dir, REMOTE_LIST_FILE), 'utf8'), before);
   assert.deepEqual(store.list(), [office]);
   assert.deepEqual(await readdir(join(dir, REMOTE_KEYS_DIR)), [office.id]);
   assert.deepEqual((await readdir(dir)).sort(), [REMOTE_KEYS_DIR, REMOTE_LIST_FILE]);
-  await assert.rejects(store.remove(office.id), /disk full/);
+  await assert.rejects(store.remove(office.id), /no space left on device/);
   assert.deepEqual(store.list(), [office]);
   assert.equal(await store.readKey(office.id), 'k');
   // The queue keeps working after a failure.
