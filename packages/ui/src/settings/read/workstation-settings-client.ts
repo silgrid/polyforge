@@ -6,8 +6,6 @@ import type { SettingsCapacity, SettingsCell, SettingsCellInput, SettingsHarness
 import { HostError, hostJson, hostText } from '../../kit/host-login.ts';
 import { useScopedRead } from '../../kit/after-outage.ts';
 import type { Method } from '../../kit/http-outcome.ts';
-import type { PermissionChoice, PermissionPreset } from '@polyforge/contract';
-import { object } from '@polyforge/contract';
 
 type SectionChange = { cas: string } & (
   | { kind: 'host'; patch: Patch<HostConfig> }
@@ -115,62 +113,14 @@ async function removeCell({ id }: { id: string }): Promise<void> {
 }
 
 const sessionDefaultsPath = '/api/settings/session-defaults';
-const defaultFields = ['model', 'effort'] as const;
-
-const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
-function isChoice(value: unknown): value is PermissionChoice {
-  const row = object(value);
-  return Boolean(row) && isText(row!.id) && isText(row!.label) && (row!.tag === undefined || isText(row!.tag)) &&
-    typeof row!.description === 'string' && Boolean(object(row!.access));
-}
-/** A row's new-session point (session-defaults.ts): the requested point and the preset table; absent on an older host. */
-function validPermission(value: unknown): boolean {
-  const row = object(value);
-  if (value === undefined) return true;
-  return Boolean(row) && isChoice(row!.requested) && (row!.description === undefined || typeof row!.description === 'string') &&
-    Array.isArray(row!.presets) && row!.presets.every(preset => isChoice(preset) && typeof (preset as PermissionPreset).available === 'boolean');
-}
-
-function sessionDefaultsFrom(value: unknown): SettingsHarnessDefaults[] {
-  const validChoice = (candidate: unknown): candidate is { value: string; label: string } => {
-    if (!candidate || typeof candidate !== 'object') return false;
-    return 'value' in candidate && typeof candidate.value === 'string' &&
-      'label' in candidate && typeof candidate.label === 'string' && Boolean(candidate.label);
-  };
-  const validRow = (candidate: unknown): candidate is SettingsHarnessDefaults => {
-    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return false;
-    const row = candidate as Record<string, unknown>;
-    return (row.harness === 'pi' || row.harness === 'claude') && validPermission(row.permission) &&
-      (row.effortDescription === undefined || typeof row.effortDescription === 'string') && defaultFields.every(field => {
-        const selected = row[field];
-        const options = row[`${field}Options`];
-        return typeof selected === 'string' && Array.isArray(options) && options.every(validChoice) &&
-          new Set(options.map(option => option.value)).size === options.length &&
-          (selected === '' || options.some(option => option.value === selected));
-      });
-  };
-  if (!Array.isArray(value) || value.length !== 2 || !value.every(validRow) || value[0].harness === value[1].harness) {
-    throw new Error('主机未返回有效的会话默认值。');
-  }
-  return value;
-}
 
 export async function readWorkstationSessionDefaults(signal?: AbortSignal): Promise<SettingsHarnessDefaults[]> {
-  return sessionDefaultsFrom((await request(sessionDefaultsPath, signal)).harnessDefaults);
+  return (await request(sessionDefaultsPath, signal)).harnessDefaults as SettingsHarnessDefaults[];
 }
 
 export async function saveWorkstationSessionDefault(input: SettingsHarnessChange): Promise<SettingsHarnessDefaults[]> {
   const result = await request(sessionDefaultsPath, undefined, 'POST', input);
-  const rows = sessionDefaultsFrom(result.harnessDefaults);
-  const saved = object(result.saved);
-  const row = rows.find(candidate => candidate.harness === input.harness);
-  // The host echoes what it saved: the field's value, or the point (compared as the host's JSON of it).
-  const confirmed = 'access' in input
-    ? saved?.harness === input.harness && JSON.stringify(saved.access) === JSON.stringify(input.access) &&
-      JSON.stringify(row?.permission?.requested.access) === JSON.stringify(input.access)
-    : saved?.harness === input.harness && saved.field === input.field && saved.value === input.value && row?.[input.field] === input.value;
-  if (!confirmed) throw new Error('无法确认会话默认值保存结果。');
-  return rows;
+  return result.harnessDefaults as SettingsHarnessDefaults[];
 }
 
 const sessionDefaultsFailure = (error: unknown) => error instanceof Error ? error.message : '当前无法读取会话默认值。';

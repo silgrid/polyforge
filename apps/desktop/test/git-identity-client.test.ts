@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { conditionText, readGitIdentityStatus } from '@polyforge/ui/settings/read';
+import { conditionText } from '@polyforge/ui/settings/read';
 import { createGitIdentity } from '../../../packages/host/index.ts';
 
 test('the page reads what the real route answers for the owner sample, field by field', { timeout: 60_000 }, async t => {
@@ -18,7 +18,8 @@ test('the page reads what the real route answers for the owner sample, field by 
   const answer = await identity.change({ kind: 'user' }, { verify() {}, body: {
     action: 'add', remote: 'gitlab.example.com/team', email: 't@example.com',
   } }, new AbortController().signal);
-  const status = readGitIdentityStatus(JSON.parse(JSON.stringify(answer)));
+  // The page reads the route's answer as it came (the client no longer re-decodes it).
+  const status = JSON.parse(JSON.stringify(answer));
   assert.deepEqual(status.default, { name: 'Owner', email: 'o@example.com' });
   assert.equal(status.rules.length, 1);
   assert.equal(status.rules[0].remote, 'gitlab.example.com/team');
@@ -33,14 +34,7 @@ test('the page reads what the real route answers for the owner sample, field by 
   assert.equal(status.managedDir, '~/.config/polyforge/git-identity/');
 });
 
-test('an answer the page cannot read is refused', () => {
-  const good = { git: { state: 'ready', version: '2.43.0', hasconfig: true }, file: '~/.gitconfig', managedDir: '~/.config/polyforge/git-identity/', default: {}, rules: [], manual: [] };
-  assert.deepEqual(readGitIdentityStatus(good), good);
-  assert.deepEqual(readGitIdentityStatus({ ...good, issue: '需要更新主机镜像。' }).issue, '需要更新主机镜像。');
-  for (const bad of [null, {}, { ...good, git: { state: 'ready' } }, { ...good, rules: [{ id: 'x', remote: 'h' }] }, { ...good, manual: [{ path: '' , conditions: [] }] },
-    { ...good, default: null }]) {
-    assert.throws(() => readGitIdentityStatus(bad), /无效的 Git 身份状态/, JSON.stringify(bad));
-  }
+test('an include\'s condition as the page shows it', () => {
   assert.equal(conditionText(''), '总是');
   assert.equal(conditionText('hasconfig:remote.*.url:git@github.com:GMISWE/**'), '远程地址 git@github.com:GMISWE/**');
   assert.equal(conditionText('gitdir:~/work/'), 'gitdir:~/work/');
