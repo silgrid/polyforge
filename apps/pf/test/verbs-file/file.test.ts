@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { go, marshal } from '../../../../packages/contract/index.ts';
+import { go, marshal } from '@polyforge/contract/host';
 import type { OpContext } from '../../src/kernel/index.ts';
 import { newProxyClient, udsTransport } from '../../src/transport/index.ts';
 import { analysisEnqueue, fileShow } from '@polyforge/workitem';

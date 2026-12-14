@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { Adapter } from '@polyforge/session/service';
-import { readConfig } from '../../../packages/settings/index.ts';
+import { readConfig } from '@polyforge/settings/service';
 import { json } from '../src/http.ts';
 import { createRequestIds, maxKeptAnswers, maxKeptBytes } from '../src/request-ids.ts';
 import { createStation } from '../src/station.ts';

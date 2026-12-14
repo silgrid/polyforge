@@ -20,9 +20,9 @@ import { PageTransport } from '@polyforge/ui/kit/requests';
 import {
   allowAll, presets, sameAccess, DeliveryRefused, SessionStore, type Access, type Adapter, type RuntimeInput,
 } from '@polyforge/session/service';
-import { readConfig } from '../../../packages/settings/index.ts';
+import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../src/station.ts';
-import { maxUploadBytes } from '../../../packages/files/src/index.ts';
+import { maxUploadBytes } from '@polyforge/files';
 import { versionJSON } from '../../pf/src/kernel/index.ts';
 import { settingsStation } from './settings/settings-station.ts';
 import { fakeStation } from './station-fake.ts';

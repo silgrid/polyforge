@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import type { EventPacket } from '../../../packages/contract/src/index.ts';
+import type { EventPacket } from '@polyforge/contract';
 import { connectionSnapshot, retryConnections } from '@polyforge/ui/kit/browser';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import { Workstation } from '@polyforge/ui/session/connection';

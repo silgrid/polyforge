@@ -8,10 +8,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { Adapter } from '../../../../packages/session/index.ts';
-import { readConfig } from '../../../../packages/settings/index.ts';
+import type { Adapter } from '@polyforge/session/service';
+import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../../src/station.ts';
-import type { createGitIdentity } from '../../../../packages/host/index.ts';
+import type { createGitIdentity } from '@polyforge/host/station';
 
 type GitIdentityStatus = Awaited<ReturnType<ReturnType<typeof createGitIdentity>['read']>>;
 const T = { timeout: 60_000 };

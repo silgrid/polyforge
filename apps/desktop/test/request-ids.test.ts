@@ -1,7 +1,7 @@
 // carries: packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts packages/ui/src/kit/connection-status.ts
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { AnswerLost, CommandOutcomeUnknown } from '../../../packages/contract/src/index.ts';
+import { AnswerLost, CommandOutcomeUnknown } from '@polyforge/contract';
 import { connectionSnapshot, retryConnections } from '@polyforge/ui/kit/browser';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 

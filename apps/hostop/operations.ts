@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { healthChecks } from '../../packages/contract/src/index.ts';
+import { healthChecks } from '@polyforge/contract';
 import type { HostOpRun } from './state.ts';
 
 export class OpError extends Error {}

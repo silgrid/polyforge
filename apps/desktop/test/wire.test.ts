@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { effectiveClaude, runtimeCapability, TurnRefused, WriteRefused } from '../../../packages/contract/src/index.ts';
+import { effectiveClaude, runtimeCapability, TurnRefused, WriteRefused } from '@polyforge/contract';
 import { PageTransport } from '@polyforge/ui/kit/requests';
-import { agentEvent, historyTool, message, randomUuid, sse } from '../../../packages/contract/src/index.ts';
+import { agentEvent, historyTool, message, randomUuid, sse } from '@polyforge/contract';
 import { Workstation } from '@polyforge/ui/session/connection';
 import { call } from '@polyforge/ui/kit/browser';
-import type { Input, Transport } from '../../../packages/contract/src/index.ts';
+import type { Input, Transport } from '@polyforge/contract';
 
 test('capability defaults', () => {
   assert.equal(runtimeCapability('pi', 'unknown'), null);

@@ -5,8 +5,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ConnectionStatus } from '@polyforge/ui/kit/browser';
-import { CommandOutcomeUnknown, HostUnavailable, WriteRefused } from '../../../packages/contract/src/index.ts';
-import type { Connection } from '../../../packages/contract/src/index.ts';
+import { CommandOutcomeUnknown, HostUnavailable, WriteRefused } from '@polyforge/contract';
+import type { Connection } from '@polyforge/contract';
 import { TimedOut } from '@polyforge/contract';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import { Workstation } from '@polyforge/ui/session/connection';

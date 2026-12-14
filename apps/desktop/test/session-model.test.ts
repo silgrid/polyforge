@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { claudeModelName, modelDisplay } from '@polyforge/ui/kit/state';
-import { agentEvent, backgroundTask, historyNotice, message } from '../../../packages/contract/src/index.ts';
+import { agentEvent, backgroundTask, historyNotice, message } from '@polyforge/contract';
 
 test('a reply keeps the model and provider that wrote it; a prompt has none, and odd values are dropped', () => {
   assert.deepEqual(message({ role: 'assistant', content: 'hi', model: 'glm-5.3', provider: 'zai', timestamp: 5 }),

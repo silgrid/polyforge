@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';
-import { createGitHub } from '../../../packages/host/index.ts';
+import { createGitHub } from '@polyforge/host/station';
 import { githubPages } from '../../station/src/faces/host.ts';
 import { signedIn } from '../../station/test/faces/host-pages.ts';
 import { HttpError } from '../../station/src/http.ts';

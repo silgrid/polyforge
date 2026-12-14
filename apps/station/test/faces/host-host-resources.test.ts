@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { hostResourcesVersion } from '@polyforge/contract';
 import type { HostResources } from '@polyforge/contract';
-import { readConfig } from '../../../../packages/settings/index.ts';
+import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../../src/station.ts';
 import { offlinePf } from '@polyforge/contract/host';
 async function scratch(t: TestContext) {

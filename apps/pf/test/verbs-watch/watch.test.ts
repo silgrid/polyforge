@@ -7,7 +7,7 @@ import { workCalls } from '../../src/shared/work.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AihubClient } from '@polyforge/hub';
-import type { protocol } from '../../../../packages/contract/index.ts';
+import type { protocol } from '@polyforge/contract/host';
 import type { EngineRequest, OpContext } from '../../src/kernel/index.ts';
 import { watchArtifact, watchOnce, watchTranscript } from '@polyforge/execution';
 import { renderTranscript } from '../../src/shared/transcript.ts';

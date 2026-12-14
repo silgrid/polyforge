@@ -1,7 +1,7 @@
 // carries: packages/ui/src/session/session-history.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { History, HistoryNotice, HistoryTool, Message } from '../../../packages/contract/src/index.ts';
+import type { History, HistoryNotice, HistoryTool, Message } from '@polyforge/contract';
 import { historyBefore, keepLoadedHistory } from '@polyforge/ui/session/model';
 
 const message = (entryId: string | undefined, text = entryId ?? 'live'): Message =>

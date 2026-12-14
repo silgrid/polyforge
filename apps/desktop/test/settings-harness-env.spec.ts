@@ -1,7 +1,7 @@
 // carries: packages/ui/src/settings/settings/HarnessEnv.tsx packages/ui/src/settings/settings/SettingsModels.tsx packages/settings/src/harness-env.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { secretLikeName } from '../../../packages/contract/src/index.ts';
+import { secretLikeName } from '@polyforge/contract';
 
 // 设置 › Harness › Pi / Claude Code › 环境变量 (HarnessEnv.tsx, polyforge#326: a tab of each Harness, read once each time
 // it shows) against a scripted /api/settings/harness-env in the shapes of the host's harness-env.ts (its own test runs

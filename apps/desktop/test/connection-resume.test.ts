@@ -13,9 +13,9 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Adapter } from '@polyforge/session/service';
-import { readConfig } from '../../../packages/settings/index.ts';
+import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../../station/src/station.ts';
-import type { EventPacket } from '../../../packages/contract/src/index.ts';
+import type { EventPacket } from '@polyforge/contract';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import { Workstation } from '@polyforge/ui/session/connection';
 

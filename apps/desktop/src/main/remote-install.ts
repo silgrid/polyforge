@@ -20,7 +20,7 @@ import {
   authorizedKeyCommand, parseRemoteMarker, parseSshTarget, remoteIssueFailure, ROOT_AUTHORIZED_KEYS, sshAuthIssue,
 } from '../shared/workstation-install.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
-import { isRecord, record } from '../../../../packages/contract/src/index.ts';
+import { isRecord, record } from '@polyforge/contract';
 import { AihubUpgrader } from './aihub-upgrade.ts';
 import { nativeUIFlow } from './remote-install-native.ts';
 import type { NativeDesktop } from './remote-install-native.ts';

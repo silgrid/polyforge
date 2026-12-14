@@ -2,7 +2,7 @@
 // sees the draft first; issue prints a prefilled new-issue link the user opens and submits with their own account.
 
 import { readFileSync } from 'node:fs';
-import { feedback, issue, preview, type IssueResult } from '../../../../../packages/host/src/index.ts';
+import { feedback, issue, preview, type IssueResult } from '@polyforge/host';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import type { FlagSet } from '../../kernel/flag.ts';

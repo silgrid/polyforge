@@ -1,7 +1,7 @@
 // carries: apps/desktop/src/main/native-host-catalogue.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { maxEnvelopeBytes } from '../../../packages/contract/src/index.ts';
+import { maxEnvelopeBytes } from '@polyforge/contract';
 import { readNativeHostCatalogue } from '../src/main/native-host-catalogue.ts';
 import type { Channel } from '../src/main/channel.ts';
 import { testChannel } from './fixtures/channel-keys.ts';

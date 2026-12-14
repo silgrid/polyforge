@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { readSessionFiles } from '../../../packages/files/src/index.ts';
+import { readSessionFiles } from '@polyforge/files';
 import { download as transfer } from '../../station/src/faces/files.ts';
 import { pageFailure } from '../../station/src/faces/http.ts';
 import { HttpError } from '../../station/src/http.ts';

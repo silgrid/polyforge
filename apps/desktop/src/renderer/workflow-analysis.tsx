@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { errorText } from '../../../../packages/contract/src/index.ts';
+import { errorText } from '@polyforge/contract';
 import { connectionLost } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, ErrorDetail, Field } from '@polyforge/ui/kit/components';
 import { listAnalyses, readAnalysis, startAnalysis } from './lane-analysis-client.ts';

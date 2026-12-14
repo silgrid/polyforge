@@ -4,9 +4,9 @@ import test from 'node:test';
 import {
   jobDetail, jobDispatchChange, jobDispatchResult, jobDispatchView, jobExecution, jobList, jobTranscript, listFailure, parseCandidate,
   runningTask, taskElapsed, taskList, workflowSteps, workListing, workRow,
-} from '../../../packages/contract/src/index.ts';
-import type { JobDispatchChange } from '../../../packages/contract/src/index.ts';
-import { isCandidateParts } from '../../../packages/contract/src/index.ts';
+} from '@polyforge/contract';
+import type { JobDispatchChange } from '@polyforge/contract';
+import { isCandidateParts } from '@polyforge/contract';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import { Workstation } from '@polyforge/ui/session/connection';
 

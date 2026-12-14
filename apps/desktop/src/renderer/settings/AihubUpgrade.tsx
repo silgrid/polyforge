@@ -7,7 +7,7 @@
 // rollback button). Drill and upgrade are jobs of the Mac main process (main/aihub-upgrade.ts) and their run is detached
 // on the server: closing the dialog or Settings, or quitting the app, leaves it going; 「检查」 finds it again.
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
-import { compareReleaseVersions, parseReleasePayloadVersion } from '../../../../../packages/contract/src/index.ts';
+import { compareReleaseVersions, parseReleasePayloadVersion } from '@polyforge/contract';
 import { aihubAddress, planPrune } from '../../shared/aihub-upgrade.ts';
 import type { AihubCheck, AihubContainer, AihubUpgradeJob, AihubUpgradePhase } from '../../shared/aihub-upgrade.ts';
 import { AIHUB_UPGRADE_COPY } from '../../shared/aihub-upgrade-copy.ts';

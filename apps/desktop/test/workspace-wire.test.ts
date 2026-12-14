@@ -1,12 +1,12 @@
 // carries: packages/contract/src/wire/client/workspace-wire.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/transport.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HostUnavailable } from '../../../packages/contract/src/index.ts';
-import type { Connection } from '../../../packages/contract/src/index.ts';
+import { HostUnavailable } from '@polyforge/contract';
+import type { Connection } from '@polyforge/contract';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import { call } from '@polyforge/ui/kit/browser';
 import { workstationTransport } from '../src/renderer/workstation-transport.ts';
-import { bindingResult, initResult, projectCandidates, workspaceIndex } from '../../../packages/contract/src/index.ts';
+import { bindingResult, initResult, projectCandidates, workspaceIndex } from '@polyforge/contract';
 import { Workstation } from '@polyforge/ui/session/connection';
 
 const index = {

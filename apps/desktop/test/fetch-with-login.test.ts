@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { WriteRefused } from '../../../packages/contract/src/index.ts';
+import { WriteRefused } from '@polyforge/contract';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import { loginFetch, loginRenewal, renewalText } from '@polyforge/ui/kit/browser';
 

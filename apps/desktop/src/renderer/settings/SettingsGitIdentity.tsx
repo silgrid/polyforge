@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { errorText } from '../../../../../packages/contract/src/index.ts';
+import { errorText } from '@polyforge/contract';
 import { ConfirmDialog } from '@polyforge/ui/kit/components';
 import { changeGitIdentity, conditionText, readGitIdentity } from '@polyforge/ui/host/git-identity';
 import type { GitIdentityAction, GitIdentityRule, GitIdentityStatus } from '@polyforge/ui/host/git-identity';

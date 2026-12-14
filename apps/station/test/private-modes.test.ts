@@ -8,8 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { writePrivate } from '../../../packages/settings/index.ts';
-import { writeFileAtomic } from '../../../packages/settings/src/index.ts';
+import { writePrivate } from '@polyforge/settings/service';
+import { writeFileAtomic } from '@polyforge/settings';
 
 const mode = async (path: string) => (await stat(path)).mode & 0o777;
 

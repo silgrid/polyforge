@@ -1,6 +1,6 @@
-import { compareHostVersions, parseHostVersion } from '../../../../packages/contract/src/index.ts';
+import { compareHostVersions, parseHostVersion } from '@polyforge/contract';
 import { keyIssue, nameIssue } from './workstation-install.ts';
-import { isRecord } from '../../../../packages/contract/src/index.ts';
+import { isRecord } from '@polyforge/contract';
 
 const installDir = '/opt/polyforge';
 const stateDir = '/var/lib/polyforge/station';

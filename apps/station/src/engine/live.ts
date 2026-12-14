@@ -1,4 +1,4 @@
-import type { api, cli } from '../../../../packages/contract/index.ts';
+import type { api, cli } from '@polyforge/contract/host';
 import * as harness from '@polyforge/contract/host';
 export type Activity = { step: string; spawnN: number; stepStartedAt: Date | null; inDispatch: boolean; candidate: string; harness: string; waitCalls: number; waitSeconds: number; context: cli.StatusJob['context'] };
 const CauseRateLimited = 'rate_limited';

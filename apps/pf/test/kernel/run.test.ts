@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { envelopeLine } from '../../../../packages/contract/index.ts';
+import { envelopeLine } from '@polyforge/contract/host';
 import { commands, versionJSON, VerbMissingError } from '../../src/kernel/index.ts';
 import { probeTable } from './probes.ts';
 import { readFileSync } from 'node:fs';

@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { historyImageLabel, historyImageName, historyImageUrl } from '@polyforge/ui/session/model';
-import { agentEvent, historyTool, message } from '../../../packages/contract/src/index.ts';
+import { agentEvent, historyTool, message } from '@polyforge/contract';
 
 const sha256 = 'ab'.repeat(32);
 const block = { type: 'image', sha256, mimeType: 'image/png', size: 70, width: 1, height: 1 };

@@ -4,7 +4,7 @@
 // build (scripts/build.mjs) defines __PF_VERSION__/__PF_COMMIT__; from
 // source they are "dev" and "".
 
-import { encodeDocument, OrderedObject, type cli as cliTypes } from '../../../../packages/contract/index.ts';
+import { encodeDocument, OrderedObject, type cli as cliTypes } from '@polyforge/contract/host';
 import { LANE_FORMAT } from '@polyforge/contract';
 import type { Verb } from './command.ts';
 

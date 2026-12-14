@@ -13,12 +13,12 @@ import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { DebugSnapshot } from '@polyforge/contract';
 import { sse } from '@polyforge/contract';
-import type { Adapter, Runtime } from '../../../../packages/session/index.ts';
-import { readConfig } from '../../../../packages/settings/index.ts';
+import type { Adapter, Runtime } from '@polyforge/session/service';
+import { readConfig } from '@polyforge/settings/service';
 import { createEventStreams } from '../../src/event-stream.ts';
 import { createStation } from '../../src/station.ts';
 import { offlinePf, type Pf } from '@polyforge/contract/host';
-import { WorkspaceShell } from '../../../../packages/files/src/index.ts';
+import { WorkspaceShell } from '@polyforge/files';
 
 type Frame = { type?: string; id?: string; channel?: string; event?: Record<string, unknown> };
 const password = 'debug-snapshot-fixture';

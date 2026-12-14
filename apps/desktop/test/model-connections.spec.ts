@@ -13,7 +13,7 @@ import { json, readJson } from '../../station/src/http.ts';
 import { pageFailure } from '../../station/src/faces/http.ts';
 import {
   createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes,
-} from '../../../packages/settings/index.ts';
+} from '@polyforge/settings/service';
 import { createSettingsService } from '../../station/src/settings/settings-service.ts';
 import { createHarnesses } from '@polyforge/session';
 import { offlinePf } from '@polyforge/contract/host';

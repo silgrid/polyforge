@@ -1,7 +1,7 @@
 // carries: packages/ui/src/session/session-running.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { BackgroundTask } from '../../../packages/contract/src/index.ts';
+import type { BackgroundTask } from '@polyforge/contract';
 import { elapsed, runningWork } from '@polyforge/ui/session/model';
 
 type Run = { key: string; name: string; args?: Record<string, unknown>; agent?: { status: string; startedAt?: number }; startedAt?: number };

@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import { releaseVersion } from '../../../../packages/contract/src/index.ts';
+import { releaseVersion } from '@polyforge/contract';
 import { isHostOpId } from '@polyforge/host';
 
 export function hostOpPath(path: string, label: string): string {

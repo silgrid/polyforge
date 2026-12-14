@@ -18,7 +18,7 @@
 
 import { watchArtifact, watchOnce, watchTranscript } from '@polyforge/execution';
 import { renderTranscript } from '../../shared/transcript.ts';
-import { api, cli as cliTypes, decode, ERROR_CODES, marshal, protocol } from '../../../../../packages/contract/index.ts';
+import { api, cli as cliTypes, decode, ERROR_CODES, marshal, protocol } from '@polyforge/contract/host';
 import { PfError, WrappedError } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';

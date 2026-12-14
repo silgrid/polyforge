@@ -1,5 +1,5 @@
-import type { WorkRow, Workspace } from '../../../../packages/contract/src/index.ts';
-import { harnessLabel } from '../../../../packages/contract/src/index.ts';
+import type { WorkRow, Workspace } from '@polyforge/contract';
+import { harnessLabel } from '@polyforge/contract';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import type { BrowserTransport } from './browser-transport.ts';
 import { WorkstationMenu } from './WorkstationMenu.tsx';

@@ -11,7 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { pfConcurrency } from '@polyforge/contract/host';
 import { teamPages } from '../../src/faces/host.ts';
 import { signedIn } from './host-pages.ts';
-import type { Pair } from '../../../../packages/workspace/src/index.ts';
+import type { Pair } from '@polyforge/workspace';
 import { serveRoute, stubScope, unregistered } from '../data-routes.ts';
 import { fakeStation, ok, refuse as refusal } from '../station-fake.ts';
 import type { FakeReply, FakeRequest } from '../station-fake.ts';

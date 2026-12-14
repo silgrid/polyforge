@@ -9,7 +9,7 @@
 // /ParseTokens served spawn only. The ops taskList and taskShow are shared
 // with the station (F1 calls them directly).
 
-import { cli as cliT, decode, encodeDocument, marshal, quote } from '../../../../../packages/contract/index.ts';
+import { cli as cliT, decode, encodeDocument, marshal, quote } from '@polyforge/contract/host';
 import { WrappedError } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';

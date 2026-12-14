@@ -3,7 +3,7 @@ import { lstatSync, mkdirSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { SessionStore, type Adapter } from '@polyforge/session/service';
-import { contains, readConfig } from '../../../../packages/settings/index.ts';
+import { contains, readConfig } from '@polyforge/settings/service';
 import { createStation } from '../../src/station.ts';
 
 export const fixturePassword = 'shell-fixture-password';

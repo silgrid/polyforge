@@ -3,14 +3,14 @@ import { selection } from './events.ts';
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Readable } from 'node:stream';
-import type { BackgroundTask, DebugStreams } from '../../../packages/contract/src/index.ts';
+import type { BackgroundTask, DebugStreams } from '@polyforge/contract';
 import type { SessionHost } from '@polyforge/session/service';
 import { HttpError, json, readJson } from './http.ts';
 import type { Data } from './http.ts';
 import { validId } from '@polyforge/session/service';
 import type { Session } from '@polyforge/session/service';
-import { maxShellRequestBytes, shellSize } from '../../../packages/files/src/index.ts';
-import type { ShellSink, WorkspaceShell } from '../../../packages/files/src/index.ts';
+import { maxShellRequestBytes, shellSize } from '@polyforge/files';
+import type { ShellSink, WorkspaceShell } from '@polyforge/files';
 
 /** The short requests on one page's event stream: `POST /api/stream/<id>/{watch,shell,close}`. */
 export const streamRoute = /^\/api\/stream\/([a-f0-9-]{36})\/(watch|shell|close)$/;

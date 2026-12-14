@@ -5,8 +5,8 @@
 // reduced to a safe charset.
 
 import { trimSpace } from '@polyforge/contract/host';
-import { GoRawJSON } from '../../../../../packages/kernel/src/index.ts';
-import type { api, protocol } from '../../../../../packages/contract/index.ts';
+import { GoRawJSON } from '@polyforge/kernel';
+import type { api, protocol } from '@polyforge/contract/host';
 import { leaseKeysText, leaseProjectionLine } from '../../shared/wi.ts';
 import { safeID, statusClass } from './decision.ts';
 

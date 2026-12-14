@@ -1,4 +1,4 @@
-import type { cli, protocol } from '../../../../../packages/contract/index.ts';
+import type { cli, protocol } from '@polyforge/contract/host';
 import type { Writer } from '../../kernel/flag.ts';
 import { orDash, printTable } from '../../render/index.ts';
 import { displayName } from '../../shared/wi.ts';

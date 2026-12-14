@@ -2,7 +2,7 @@
 // The sidebar's session list: its time line (pi-web's relative time) and the transport's rename, archive, seen and delete.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Connection } from '../../../packages/contract/src/index.ts';
+import type { Connection } from '@polyforge/contract';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import { Workstation } from '@polyforge/ui/session/connection';
 import { absoluteTime, relativeTime } from '@polyforge/ui/kit/browser';

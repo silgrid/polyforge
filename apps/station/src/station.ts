@@ -4,9 +4,9 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { backgroundId, matchWorkspace, nameProviders } from '../../../packages/contract/src/index.ts';
-import type { DebugHolds, MaintenanceHold } from '../../../packages/contract/src/index.ts';
-import { createGitHub, createHostHealth, startResourceSampler, type DebugSources } from '../../../packages/host/index.ts';
+import { backgroundId, matchWorkspace, nameProviders } from '@polyforge/contract';
+import type { DebugHolds, MaintenanceHold } from '@polyforge/contract';
+import { createGitHub, createHostHealth, startResourceSampler, type DebugSources } from '@polyforge/host/station';
 import { claudeTranscript } from '@polyforge/session/service';
 import type { Adapter } from '@polyforge/session/service';
 import { authorize } from '@polyforge/identity';
@@ -23,7 +23,7 @@ import {
   readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, workspacePlaceId, type WorkspacePlace, maxSessionCommandBytes, readImages,
   hostPorts, isPreviewTarget, isFilesPath,
   maxUploadBytes, storeUpload,
-} from '../../../packages/files/src/index.ts';
+} from '@polyforge/files';
 import { sessionImageRoute } from './faces/history-images.ts';
 import { forkSession, rewindSession } from '@polyforge/session/service';
 import { createHarnesses } from '@polyforge/session/service';
@@ -35,7 +35,7 @@ import { createHostAihub } from '@polyforge/hub/host';
 import { PfError } from '@polyforge/kernel';
 import { compressedJson, HttpError, json, readJson, refused, requestAborted } from './http.ts';
 import type { Data } from './http.ts';
-import { watchHostMemory } from '../../../packages/memory/index.ts';
+import { watchHostMemory } from '@polyforge/memory/host';
 import { createHarnessInstructions, maxInstructionsRequestBytes } from '@polyforge/session/service';
 import { postedAccess } from '@polyforge/session/service';
 import { claudeBackgroundTranscript } from '@polyforge/session/service';

@@ -3,7 +3,7 @@
 // its first sentence), the search, the latest used first and a deleted workspace's history last.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Session } from '../../../packages/contract/src/index.ts';
+import type { Session } from '@polyforge/contract';
 import { pickerRows, readableTitle } from '@polyforge/ui/session/model';
 
 test('a first message reads as its first sentence without Markdown, links or paths', { timeout: 5_000 }, () => {
