@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/debug/*, apps/desktop/src/shared/page-debug*, apps/desktop/src/renderer/settings/nav.tsx
+// carries: packages/ui/src/host/debug/*, apps/desktop/src/renderer/App.tsx (its wiring), apps/desktop/src/shared/page-debug*, apps/desktop/src/renderer/settings/nav.tsx
 // The 调试 panel on a phone: its column geometry runs at each width, the state-only saved-panel case at 390. No icon in the top bar; 设置 › 主机 › 调试 shows the same panel in one
 // column, without 主机资源 (a desktop's only), and going there writes no client state (it is not remembered as the page
 // to open on); a desktop's saved 调试 side panel is no panel at a phone's width.

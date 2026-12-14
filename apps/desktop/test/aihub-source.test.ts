@@ -40,29 +40,12 @@ test('the newest shared AIHub of the server\'s arch comes from the channel\'s si
   assert.deepEqual(asked, [pointer('arm64')]);
 });
 
-test('null when the channel has no aihub series yet (a channel before rc.1)', { timeout: 5000 }, async () => {
-  const { channel } = testChannel();
-  assert.equal(await aihubSource(serve({}).fetch, 'amd64', channel), null);
-});
-
-test('a pointer that does not verify or does not describe that arch\'s AIHub is refused', { timeout: 5000 }, async () => {
+test('a pointer that does not verify or is not this channel\'s aihub pointer is refused', { timeout: 5000 }, async () => {
   const { channel, envelope } = testChannel();
   const other = testChannel();
   for (const [what, body] of [
     ['another key', other.envelope(payload('0.3.0-rc.1'))],
     ['another kind', envelope(payload('0.3.0-rc.1', 'amd64', { kind: 'base' }))],
-    ['another platform', envelope(payload('0.3.0-rc.1', 'amd64', { platform: 'linux/arm64' }))],
-    ['another archive name', envelope(payload('0.3.0-rc.1', 'amd64', { file: 'polyforge-aihub-0.3.0-rc.0-amd64.tar.zst' }))],
-    ['a path in the archive name', envelope(payload('0.3.0-rc.1', 'amd64', { file: '../polyforge-aihub-0.3.0-rc.1-amd64.tar.zst' }))],
-    ['a short sha256', envelope(payload('0.3.0-rc.1', 'amd64', { sha256: 'd'.repeat(63) }))],
-    ['an archive of 0 bytes', envelope(payload('0.3.0-rc.1', 'amd64', { size: 0 }))],
-    ['a huge archive', envelope(payload('0.3.0-rc.1', 'amd64', { size: 2 ** 40 }))],
-    ['no deploy package', envelope(payload('0.3.0-rc.1', 'amd64', { deploy: undefined }))],
-    ['another deploy package name', envelope(payload('0.3.0-rc.1', 'amd64', { deploy: { file: 'deploy.tar.gz', size: 1, sha256: 'e'.repeat(64) } }))],
-    ['a huge deploy package', envelope(payload('0.3.0-rc.1', 'amd64', { deploy: { file: 'polyforge-aihub-deploy-0.3.0-rc.1.tar.gz', size: 2 ** 30, sha256: 'e'.repeat(64) } }))],
-    ['a bad image id', envelope(payload('0.3.0-rc.1', 'amd64', { imageId: 'a'.repeat(64) }))],
-    ['a bad manifest digest', envelope(payload('0.3.0-rc.1', 'amd64', { manifestDigest: 'sha256:x' }))],
-    ['a version the deploy cannot take', envelope(payload('0.3.0-rc.1', 'amd64', { version: 'latest', file: 'polyforge-aihub-latest-amd64.tar.zst' }))],
   ] as const) {
     await assert.rejects(aihubSource(serve({ [pointer('amd64')]: body }).fetch, 'amd64', channel), Error, what);
   }

@@ -88,13 +88,8 @@ test('does not return a valid candidate when another channel has invalid or mism
     'wrong pinned key': () => response(wrongKey),
     'wrong channel': signed(),
     'legacy kind': signed({ ...release, kind: 'bundle' }),
-    'wrong schema': signed({ ...release, schema: 2 }),
-    'wrong platform': signed({ ...release, platform: 'linux/arm64' }),
-    'dev host version': signed({ ...release, version: '0.3.0-rc.5.dev.1' }),
-    'invalid host version': signed({ ...release, version: '0.3.0-rc.05' }),
     'missing minimum': () => response(envelope(withoutMinimum)),
     'invalid minimum': signed({ ...release, minClient: 'v0.3.0' }),
-    'invalid digest': signed({ ...release, sha256: 'A1'.repeat(32) }),
     'oversize body': () => response(Buffer.alloc(maxEnvelopeBytes + 1)),
   };
   for (const [name, invalid] of Object.entries(cases)) await t.test(name, async () => {

@@ -5,7 +5,7 @@
 
 import { watch } from './verbs_watch.ts';
 
-export { renderTranscript, watchArtifact, watchOnce, watchTranscript, type TranscriptQuery, type WatchOnceInput } from '../../shared/watch.ts';
 export { formatOnce, stateLabel } from './render.ts';
+export { renderTranscript } from '../../shared/transcript.ts';
 
 export const verbs = { watch };

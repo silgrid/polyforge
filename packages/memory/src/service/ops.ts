@@ -3,7 +3,7 @@
 // with the CLI's OpContext, the station and the butler with their own. The checks run before any request (Go's order),
 // so a refusal sends nothing.
 
-import { ERROR_CODES, parseOrdered, trimSpace, answerStrings, pageItems, type Op, type WorkContext } from '@polyforge/contract/host';
+import { ERROR_CODES, parseOrdered, quote, trimSpace, answerStrings, pageItems, type Op, type WorkContext } from '@polyforge/contract/host';
 import { diagnosticString, PfError, WrappedError } from '@polyforge/kernel';
 import { socket } from '@polyforge/contract';
 import type { AihubClient } from '@polyforge/hub';
@@ -239,6 +239,21 @@ export async function readMemory(ctx: WorkContext<AihubClient>, id: string): Pro
     // A broken document and a missing meta field have the same refusal.
   }
   throw new Error("memory show: the daemon's answer is unreadable");
+}
+
+/**
+ * memoryJSONWithContent: the server's metadata JSON, verbatim, with one
+ * CLI-added top-level "content" string (the full body) inserted before its
+ * closing brace; a non-object metadata body is a loud contract failure.
+ */
+export function memoryJSONWithContent(metaRaw: Uint8Array | null, content: Uint8Array): Buffer {
+  const esc = quote(content);
+  let end = metaRaw?.length ?? 0;
+  while (end > 0 && ' \t\r\n'.includes(String.fromCharCode(metaRaw![end - 1]!))) end--;
+  if (end > 0 && metaRaw![end - 1] === 0x7d) {
+    return Buffer.concat([Buffer.from(metaRaw!.subarray(0, end - 1)), Buffer.from(',"content":' + esc + '}', 'utf8')]);
+  }
+  throw new Error('memory show: metadata is not a JSON object (unexpected server response)');
 }
 
 /** memory redact inside a task agent: DAEMON-403 (a task reads memories only). */

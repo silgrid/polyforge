@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { HostOpResume, HostOpState } from '../src/main/hostop-transport.ts';
+import type { HostOpResume } from '../src/main/hostop-transport.ts';
+import type { HostOpState } from '@polyforge/host';
 import { nativeProgress } from '../src/main/remote-install-native.ts';
 import { NativeRemote, nativeStart, type NativeDeps, type NativeIntent } from '../src/shared/native-remote.ts';
 
@@ -313,7 +314,8 @@ test('a version answer without a client minimum is refused as unconfirmable and 
 test('the desktop adapter preserves transport recovery decisions', async () => {
   const recovery = { id: 'fixture', attempt: 1, step: 'migrate', attempts: 2 };
   const state: HostOpState = { v: 1, id: recovery.id, kind: 'upgrade', cmd: ['fixture'], pid: 42, pidStart: '10',
-    bootId: '10000000-2000-3000-4000-500000000000', attempt: recovery.attempt, phase: 'running', step: recovery.step, client: 'desktop' };
+    bootId: '10000000-2000-3000-4000-500000000000', attempt: recovery.attempt, phase: 'running', step: recovery.step, client: 'desktop',
+    touched: false, created: [], startedAt: '2026-12-11T09:30:00Z' };
   const decision: HostOpResume = { status: 'resume', state, events: [], recovery, argv: ['fixture', '--resume'] };
   const calls: Pick<HostOpResume, 'state'>[] = [];
   const resume = async (input: Pick<HostOpResume, 'state'>) => { calls.push(input); };

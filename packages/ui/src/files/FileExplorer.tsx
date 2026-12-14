@@ -65,6 +65,20 @@ function DownloadIcon() {
     strokeLinejoin="round" aria-hidden="true"><path d="M8 2v8.5m-3.5-3.5L8 10.5 11.5 7M2.5 13.5h11" /></svg>;
 }
 
+function isEntry(value: unknown): value is Entry {
+  return Boolean(value && typeof value === 'object' && 'name' in value && typeof value.name === 'string' &&
+    'path' in value && typeof value.path === 'string' && 'kind' in value && (value.kind === 'directory' || value.kind === 'file'));
+}
+
+/** A listing that is not the host's shape shows as the tree's own error, not a crash of the whole page. */
+function decodeListing(body: unknown): Listing | undefined {
+  if (body && typeof body === 'object' && 'path' in body && typeof body.path === 'string' &&
+      'entries' in body && Array.isArray(body.entries) && body.entries.every(isEntry) &&
+      'truncated' in body && typeof body.truncated === 'boolean') {
+    return { path: body.path, entries: body.entries, truncated: body.truncated };
+  }
+}
+
 /** A directory's listing, read again on each new `revision` (the panel's 「刷新文件」); the last one stays meanwhile. */
 function useListing(sessionId: string, path: string, revision: number) {
   const [resource, setResource] = useState<Resource<Listing>>();
@@ -75,7 +89,9 @@ function useListing(sessionId: string, path: string, revision: number) {
     async function load() {
       const { ok, status, body } = await readSessionRoute(sessionId, 'files', path, controller.signal);
       if (!ok) throw new Error(sessionRouteFailure(status, '目录'));
-      if (!controller.signal.aborted) setResource({ value: body as Listing });
+      const value = decodeListing(body);
+      if (!value) throw new Error('主机返回了无效的文件数据。');
+      if (!controller.signal.aborted) setResource({ value });
     }
     void load().catch(error => {
       if (controller.signal.aborted) return;

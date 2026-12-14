@@ -4,10 +4,10 @@ import { connectionRecoveries, subscribeConnection } from './connection-status.t
 
 /**
  * For a place whose read got no answer (host-login.ts connectionLost): it shows nothing of it, as the page's connection
- * bar says it, and calls `lost()`; `again` moves on once every link is up again, so the read's effect, which lists it
- * among its dependencies, reads once more. Nothing moves while no read is waiting.
+ * bar says it, and calls `lost()` with `count()` as the failed read began; `again` moves on once every link is up again,
+ * so the read's effect, which lists it among its dependencies, reads once more. Nothing moves while no read is waiting.
  */
-export function useAfterOutage(): { again: number; lost: () => void } {
+export function useAfterOutage(): { again: number; lost: (before?: number) => void; count: () => number } {
   const recoveries = useSyncExternalStore(subscribeConnection, connectionRecoveries);
   // The recovery count when the read failed: the next one is the way back.
   const [waiting, setWaiting] = useState<number>();
@@ -17,8 +17,11 @@ export function useAfterOutage(): { again: number; lost: () => void } {
     setWaiting(undefined);
     setAgain(value => value + 1);
   }, [recoveries, waiting]);
-  const lost = useCallback(() => setWaiting(current => current ?? connectionRecoveries()), []);
-  return { again, lost };
+  // `before`: the count when the read began — a recovery that lands while the read is still failing must still be the
+  // way back, not a count the read can never pass.
+  const lost = useCallback((before?: number) => setWaiting(current => current ?? before ?? connectionRecoveries()), []);
+  const count = useCallback(() => connectionRecoveries(), []);
+  return { again, lost, count };
 }
 
 /**

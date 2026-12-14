@@ -16,7 +16,8 @@
 // The ops (watchOnce, watchTranscript, watchArtifact) are what the station
 // side calls directly (F1); the verb parses argv, calls them and renders.
 
-import { renderTranscript, watchOnce, watchTranscript, watchArtifact } from '../../shared/watch.ts';
+import { watchArtifact, watchOnce, watchTranscript } from '@polyforge/execution';
+import { renderTranscript } from '../../shared/transcript.ts';
 import { api, cli as cliTypes, decode, ERROR_CODES, marshal, protocol } from '../../../../../packages/contract/index.ts';
 import { PfError, WrappedError } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
