@@ -2,11 +2,11 @@
 
 package test
 
-// w111_go_harness_carries_test.go (polyforge#111 u1): the Go analyzer
+// w111_go_harness_carries_test.go: the Go analyzer
 // consumes the carries: declarations of the declared go_harness directory's
 // *_test.go files — the declarations test/ has carried as comments all
 // along (w348's `internal/polyforge/daemon/*` was the light tier's blind
-// spot that sent #74 to the full gate). A changed path matching a harness
+// spot that sent a full-gate run). A changed path matching a harness
 // test's carries glob adds that file's test names to the same E2E_RUN
 // command the literal-reference rule builds; a harness test without a
 // declaration is unaffected; a malformed declaration fails closed, exactly

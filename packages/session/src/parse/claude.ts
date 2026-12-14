@@ -1,4 +1,4 @@
-// claude.ts — Go: internal/polyforge/supervise/claude.go (polyforge#286 dev.29 HX1, F12).
+// claude.ts — Claude Code's headless stream parser.
 //
 // Claude Code's headless stream (`claude -p --input-format stream-json --output-format stream-json --verbose
 // --include-partial-messages`): one JSON record per line. Two layers, both pure:

@@ -1,4 +1,4 @@
-// The 调试 panel's 主机资源 card, its pure part (polyforge#315; client README「调试面板」): the host's answer to
+// The 调试 panel's 主机资源 card, its pure part (client README「调试面板」): the host's answer to
 // GET /api/workstation/resources read field by field, the host's history for the chosen window, the rates two reads
 // make after it, and the words. No DOM, no clock of its own: the card (HostResources.tsx) passes what it read. Times and
 // rates are on the host's clock (its `now`).

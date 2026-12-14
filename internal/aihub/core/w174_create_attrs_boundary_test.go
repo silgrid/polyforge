@@ -1,14 +1,14 @@
 package core
 
-// w174_create_attrs_boundary_test.go (polyforge#174 u2): the create
+// w174_create_attrs_boundary_test.go: the create
 // boundary accepts one new-write shape only — a top-level attrs key
 // that carries a dot is CORE-400 with a detail showing the nested path
 // it names (every reader — the list filter's json_extract, WriteAttr's
 // `if` — walks dot paths, so a flat dotted key is a value no query
-// reaches; the old flat rows move with the v0.2.4 migration). The
+// reaches; the old flat rows move with the attrs-path migration). The
 // refusal is create-only: the reserved-key rules keep their own shape.
 // Authored red on the create that stored flat dotted keys — the defect
-// this ticket's queue filter never matched.
+// a queue filter built on them never matched.
 
 import (
 	"strings"

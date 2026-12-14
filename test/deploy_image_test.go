@@ -424,7 +424,7 @@ c.commit()`
 	d.git("commit", "-q", "-m", "deployer")
 	d.script = filepath.Join(d.repo, ".polyforge", "deploy.sh")
 	// the step env's Cell facts never leak from the test process into a
-	// deploy world (polyforge#75): a case sets them itself when it means
+	// deploy world: a case sets them itself when it means
 	// them, and the manual path stays hermetic
 	d.env = append(withoutEnv(os.Environ(), "PF_CELL", "PF_CELL_SERVER", "PF_DEPLOY_ENV"),
 		"PATH="+d.path, "FAKE_W="+w, "TMPDIR="+w,

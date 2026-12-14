@@ -1,8 +1,7 @@
 /* Scoped to SettingsView so the workspace and its other dialogs keep their own styles. Colors, radius, shadow and
    scrim are the client's tokens (style.css, desktop-surfaces.css); light and dark follow the root's data-theme. */
 .pf-settings {
-  /* 80% of the earlier size (owner, dev.18), then 10% taller (owner, dev.19), then 10% larger both ways with the type
-     kept (owner 12-05): of the window less 40px a side, at most 1161.6 (1056 × 1.1) wide and 851.84 (774.4 × 1.1) high,
+  /* 10% larger both ways with the type kept: of the window less 40px a side, at most 1161.6 (1056 × 1.1) wide and 851.84 (774.4 × 1.1) high,
      88% (.8 × 1.1) of the width and 96.8% (.88 × 1.1) of the height; in a short window never lower than at the app's
      minimum window (460px high, 12px margins). Its columns scroll each on its own. */
   width: min(1161.6px, calc((100% - 80px) * .88));
@@ -56,7 +55,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  /* 42 → 38: every dialog's title bar 10% lower (owner 12-05; desktop-surfaces.css .desktop-dialog-head). */
+  /* 42 → 38: every dialog's title bar 10% lower (desktop-surfaces.css .desktop-dialog-head). */
   min-height: 38px;
   padding: 4px 14px;
   background: var(--sub);
@@ -102,7 +101,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-error { color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings-error, .pf-settings-claude > p:not(:empty) { margin-block: 4px; }
 /* A page's title 19/500, an object's beside its list 16/500, a section's the body's size at the UI's medium weight
-   (dev.29, owner 12-05). Headings over 13px keep their weight on a 普通屏 too (style.css --pf-ui-medium). */
+   (style.css --pf-ui-medium). Headings over 13px keep their weight on a 普通屏 too. */
 .pf-settings-page-head { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 6px 12px; margin-bottom: 12px; }
 .pf-settings-page-head h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
   font-size: calc(19px * var(--pf-ui-scale, 1)); font-weight: 500; line-height: 1.45; }
@@ -143,7 +142,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-list-row + .pf-settings-list-row { margin-top: 4px; }
 .pf-settings-grow { flex: 1; min-width: 0; }
 .pf-settings-grow > small { display: block; margin-top: 1px; }
-/* The one row (ui.tsx Row, inline.tsx's row layout) as dev.29 drew it (owner 12-05): the label on the left with its help
+/* The one row (ui.tsx Row, inline.tsx's row layout): the label on the left with its help
    under it, the control at the row's right end, a line between two such rows; an error runs under them across the row.
    A text field takes min(360px, 60%) of the row. A row of facts only (no control) is a compact line: a grey label in a
    column as wide on every such row, the value beside it, no line (dev.29's .pf-settings-info). */
@@ -178,7 +177,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   margin-top: 0; padding-top: 0; border-top: 0;
 }
 .pf-settings-group > .pf-settings-section-head { margin-bottom: 4px; }
-/* A part of a section under its own small title (提交身份's 默认身份 and 按远程地址, 手机's 已添加的手机; polyforge#314). */
+/* A part of a section under its own small title (提交身份's 默认身份 and 按远程地址, 手机's 已添加的手机). */
 .pf-settings-subhead { margin: 16px 0 4px; font-size: inherit; font-weight: var(--pf-ui-medium, 500); }
 /* The two boxes (rule 6): a card holds one object of a list; a panel a flow in progress (progress, a QR code, a log). */
 .pf-settings-card { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
@@ -333,7 +332,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-learn-more p + p { margin-top: 4px; }
 .pf-settings-cell-url { display: block; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 
-/* A page's tabs (ui.tsx PageTabs, owner 12-05): dev.29's segmented choice (its Polyforge tabs), above the details. */
+/* A page's tabs (ui.tsx PageTabs): the segmented choice (its Polyforge tabs), above the details. */
 .pf-settings-tabs { display: flex; flex-wrap: wrap; gap: 2px; width: fit-content; max-width: 100%; margin: 0 0 12px; padding: 2px;
   border: 1px solid var(--line); border-radius: 6px; background: var(--sub); }
 .pf-settings-tabs [role='tab'] { display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 3px 10px; border: 1px solid transparent;
@@ -344,7 +343,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 /* 界面 and 主机 (SettingsView, dev.29's layout): their pages listed on the left, the icons grey. */
 .pf-settings-general > .pf-settings-split > nav { user-select: none; }
 .pf-settings-general > .pf-settings-split > nav .pf-settings-icon { color: var(--muted); }
-/* Each column scrolls on its own (owner 12-05, as 工单 and 记忆): on a page that lists objects beside one (界面, 主机,
+/* Each column scrolls on its own (as 工单 and 记忆): on a page that lists objects beside one (界面, 主机,
    Harness, AIHub, 工作空间 …) the title stays, the list and the details each scroll; the navigation scrolls alone too. */
 .pf-settings:not([data-phone]) .pf-settings-content:has(> .pf-settings-general, > .pf-settings-page:not([hidden]) > .pf-settings-split) {
   display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0;
@@ -401,7 +400,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings[data-phone] .pf-settings-head-title { display: grid; min-width: 0; }
 .pf-settings[data-phone] .pf-settings-head h2 { display: block; font-size: calc(19px * var(--pf-ui-scale, 1)); font-weight: 500; line-height: 1.3; }
 .pf-settings[data-phone] .pf-settings-head small { font-size: calc(12px * var(--pf-ui-scale, 1)); line-height: 1.4; }
-/* The page's actions (「刷新」) at the head's right, icons only (polyforge#318 ST-B1); their names stay theirs. */
+/* The page's actions (「刷新」) at the head's right, icons only; their names stay theirs. */
 .pf-settings[data-phone] .pf-settings-head-actions { display: flex; flex: none; margin-inline-start: auto; }
 .pf-settings[data-phone] .pf-settings-head-actions .pf-settings-actions { gap: 0; }
 .pf-settings[data-phone] .pf-settings-head-actions .desktop-button { padding-inline: 10px; white-space: nowrap; }

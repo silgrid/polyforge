@@ -136,9 +136,9 @@ class DeviceAuthTest {
     }
 
     /**
-     * B21 (#307): two hosts at one address on two ports (MULTIHOST). Each login keeps its cookie under
-     * pi_web_session_<port> too, the name the host reads first (dev.31 auth.ts presented), so another host's login at the
-     * same address no longer takes it: switching back finds the host's own login (holds) and needs none.
+     * Two hosts at one address on two ports (MULTIHOST). Each login keeps its cookie under
+     * pi_web_session_<port> too, the name the host reads first (auth.ts reads it), so another host's login at the
+     * same address cannot take it: switching back finds the host's own login (holds) and needs none.
      */
     @Test fun twoHostsAtOneAddressEachHoldTheirOwnLogin() = runBlocking {
         FakeHost().use { ha -> FakeHost().use { hb ->
@@ -174,7 +174,7 @@ class DeviceAuthTest {
 
     /**
      * Revoking or removing a host clears the cookies at its address, the host name's pi_web_session too: a host without
-     * a port at that name (whose place that is) no longer holds its login there, its next open logs in.
+     * a port at that name (whose place that is) does not hold its login there anymore, its next open logs in.
      */
     @Test fun clearingAHostsCookiesEndsWhatTheyHeldForAnotherHostAtTheName() = runBlocking {
         FakeHost().use { h ->

@@ -1,5 +1,5 @@
 // render.ts — the human form of one `pf watch <wi> --once` snapshot
-// (polyforge#286 dev.29 C6; Go: internal/polyforge/watcher/render.go):
+// (Go: internal/polyforge/watcher/render.go):
 // the state, the current step and its age, the last work signal and the
 // latest events. Agent-authored text is stripped of control characters; ids are
 // reduced to a safe charset.
@@ -119,7 +119,7 @@ export function formatNotes(list: api.RunNotesList | undefined, failure: string)
 }
 
 
-/** overrideEventSuffix: an overlay event's inline summary (polyforge#25) — operator, step, new value; "" for any other kind or an empty body. */
+/** overrideEventSuffix: an overlay event's inline summary — operator, step, new value; "" for any other kind or an empty body. */
 export function overrideEventSuffix(e: protocol.EventEntry): string {
   if (e.kind !== 'override_set' && e.kind !== 'override_clear') return '';
   if (!(e.body instanceof GoRawJSON)) return '';

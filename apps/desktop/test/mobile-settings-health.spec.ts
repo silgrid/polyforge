@@ -10,7 +10,7 @@ import type { Page } from '@playwright/test';
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const nav = (page: Page) => settings(page).getByRole('navigation', { name: '设置分类', exact: true });
 const healthPage = (page: Page) => settings(page).getByRole('region', { name: '健康检查', exact: true });
-/** A page's actions sit in the phone's head, beside its title (polyforge#318 ST-B1). */
+/** A page's actions sit in the phone's head, beside its title (ST-B1). */
 const headAction = (page: Page, name: string) => settings(page).locator('.pf-settings-head').getByRole('button', { name, exact: true });
 const report = { ok: false, checks: [
   { name: 'host prerequisites', status: 'fail', detail: 'repo ieops: gcc — exited 127 — a long line of doctor words that has to wrap on a narrow screen without overflowing it', cell: 'default',

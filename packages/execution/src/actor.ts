@@ -1,5 +1,4 @@
-// actor.ts — who a pf process acts as, from its environment (moved from the pf CLI's stepctx, polyforge#572 T2D; Go:
-// internal/polyforge/cli/stepctx.go and cli.go:304-378): the step/task/butler markers, the step's and task's work
+// actor.ts — who a pf process acts as, from its environment: the step/task/butler markers, the step's and task's work
 // item, and the station token a dispatched process presents. The CLI's refusal guards built on these stay in the app.
 
 import { trimSpace } from '@polyforge/contract/host';

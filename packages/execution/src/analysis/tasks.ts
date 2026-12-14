@@ -1,8 +1,6 @@
-// tasks.ts — the one-shot task agent's station face (polyforge#286 dev.29 E7). Go: internal/polyforge/daemon/tasks.go:
-// the task manager's assembly (newTaskManager, taskWorkDir, admitTask/taskDone, taskTerminal), the wire answers of
-// the manager's errors (taskErr) and the routes GET /task/list, GET /task/show/{id}, POST /task/cancel/{id}, GET
-// /task/memories/search, GET /task/memories/{id}. POST /task/spawn is gone (cut-list D10); so are the spawn-time
-// reporter resolution (its one caller) and the decision feed's record of a finished task (cut-list D1).
+// tasks.ts — the one-shot task agent's station face: the task manager's assembly (newTaskManager, taskWorkDir,
+// admitTask/taskDone, taskTerminal), the wire answers of the manager's errors (taskErr) and the routes GET /task/list,
+// GET /task/show/{id}, POST /task/cancel/{id}, GET /task/memories/search, GET /task/memories/{id}.
 //
 // Reach (project rule: every new entry states whether a step agent reaches it):
 //   - POST /task/cancel/{id}: the user face only — the guard (E0) refuses a step token and a task token DAEMON-403;

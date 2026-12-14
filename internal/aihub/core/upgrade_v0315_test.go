@@ -1,9 +1,10 @@
 package core
 
-// carries: deploy/sql/v0.3.15/upgrade.sql, deploy/sql/v0.3.15/probe.sql, deploy/sql/v0.3.15/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/upgrade_v0315_test.go
+// carries: deploy/sql/<sqlVer0315>/upgrade.sql, deploy/sql/<sqlVer0315>/probe.sql, deploy/sql/<sqlVer0315>/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/upgrade_v0315_test.go
 
-// upgrade_v0315_test.go — the deploy/sql/v0.3.15 window SQL (the butler
-// source) on a POPULATED database at the schema before it: the probe's
+// upgrade_v0315_test.go — the butler
+// source window SQL (deploy/sql, sqlVer0315) on a POPULATED database at
+// the schema before it: the probe's
 // run-once answers, the rows kept byte for byte, the CHECK being the Core
 // DDL's, the rollback's documented loss and the round trip.
 

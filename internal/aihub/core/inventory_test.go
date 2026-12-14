@@ -245,7 +245,7 @@ func TestClaimRefusesInventoryRepoGone(t *testing.T) {
 }
 
 // TestReadyQueueSkipsInventoryRepoGone: a queued WI whose inventory
-// names a repo the project no longer has leaves the executable segment
+// names a repo the project does not have leaves the executable segment
 // (its claim would only be refused INVENTORY_REPO_GONE) and comes back
 // when the repo is restored; a WI without an inventory is unaffected.
 func TestReadyQueueSkipsInventoryRepoGone(t *testing.T) {

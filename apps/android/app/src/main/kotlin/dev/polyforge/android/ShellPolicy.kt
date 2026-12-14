@@ -10,7 +10,7 @@ import com.google.zxing.common.HybridBinarizer
 import org.json.JSONObject
 
 /**
- * The system bars over the host page (dev.30 SHELLFIX): edge to edge, so the colour behind them shows — the page's canvas
+ * The system bars over the host page (SHELLFIX): edge to edge, so the colour behind them shows — the page's canvas
  * while the page itself shows and it gave one (a palette it picked, 雾青 among them), the shell's own canvas otherwise.
  */
 object SystemBars {
@@ -109,7 +109,7 @@ object QrImage {
  * to the host reaches the page's one connection bar (`onConnection`, the last value replayed to a new listener), and
  * the bar's 「立即重试」 comes back as `retryConnection`.
  *
- * M-BRIDGE (dev.30): `saveFile` and `share` move a file's bytes to the shell as a `save`/`share` header, ArrayBuffer
+ * M-BRIDGE: `saveFile` and `share` move a file's bytes to the shell as a `save`/`share` header, ArrayBuffer
  * messages of at most CHUNK bytes and an `end` with the count, one transfer at a time (Transfers). A host route is read
  * by the page itself — its own login, its own way to the host (the embedded node's proxy for a tailnet host) — so the
  * shell never sends a request with the page's cookie; only the active origin's /api/ is taken. `readClipboard` is a
@@ -118,7 +118,7 @@ object QrImage {
  * page) is read by the page the same way. Without ArrayBuffer messages (`binary` false) saveFile and share are left
  * out, so the page keeps its <a download>.
  *
- * Host switching (owner 12-05 「乙」): `listHosts` answers the app's saved hosts (HostSwitch.list), `switchHost` logs
+ * Host switching (「乙」): `listHosts` answers the app's saved hosts (HostSwitch.list), `switchHost` logs
  * the device in to another one first and only then replaces the page (a failure leaves the page as it is, with its
  * reason), `openHostList` goes back to the app's own list (adding a host stays there).
  *

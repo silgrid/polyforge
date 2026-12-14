@@ -1,4 +1,4 @@
-// The atomicfile port (polyforge#286 dev.29 B2) against
+// The atomicfile port against
 // internal/common/atomicfile/atomicfile_test.go, test for test — for the
 // synchronous write and for writeAsync, the same sequence on fs/promises
 // the station's async writers (capsule) use — plus the TS-only cases of

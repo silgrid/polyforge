@@ -2,13 +2,13 @@ package core
 
 // carries: internal/aihub/core/sqlmigrate.go, deploy/sql/embed.go, deploy/sql/*/probe.sql, deploy/sql/*/upgrade.sql, internal/aihub/core/sqlmigrate_test.go
 
-// sqlmigrate_test.go — polyforge#286 (the host's built-in AIHub, P0 G2):
+// sqlmigrate_test.go:
 // the Go executor of deploy/sql, the in-process twin of deploy.sh's
 // python runner.
 //
 //   - the contract: EVERY embedded deploy/sql version passes the Go
 //     executor on a database at the schema before it — the populated
-//     pre-#149 fixture, each earlier version applied by the executor
+//     preW149DDL fixture, each earlier version applied by the executor
 //     itself — its probe answering 0 afterwards, and a second pass over
 //     the migrated store applies nothing (run-once);
 //   - a store the Core DDL creates answers 0 to every probe (the store

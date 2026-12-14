@@ -1,5 +1,5 @@
-// drain.ts — a Cell's connection rules and an AIHub address change's drain (polyforge#286 dev.29 E5; the
-// same-identity key rotation's own drain is gone — a rotation whose identity check passes switches at once).
+// drain.ts — a Cell's connection rules and an AIHub address change's drain (a same-identity
+// key rotation switches at once).
 // Go: internal/polyforge/daemon/drain.go. Identity never changes in place: another server is refused with the
 // new-profile route, another Hub user's key is refused, an unverifiable key is never taken.
 //
@@ -380,7 +380,7 @@ export async function maybeSwitchConnection(core: HubCore): Promise<void> {
 /**
  * The address switch of an idle Cell (the caller holds applyLock): identity.json first — from then on a start runs on
  * the new address — then the record without the change, then the Host's restart of the Cell. Admissions stay refused
- * until the old runtime stopped. A file no longer naming the address drops the change.
+ * until the old runtime stops. A file that stops naming the address drops the change.
  */
 async function switchServer(core: HubCore): Promise<void> {
   const next = core.pendingServer;

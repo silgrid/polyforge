@@ -1,4 +1,4 @@
-// 「在文件浏览器里打开」: one entry for the whole page (frozen interface, lanes/D29/FILEIDE/interface.md). The App provides
+// 「在文件浏览器里打开」: one entry for the whole page. The App provides
 // it (OpenInFilesContext) around the conversations and the side panel; a caller hands it a session, a path and maybe a
 // line, and the files panel opens there: the tree unfolded down to the file, its tab shown, the line scrolled to and
 // marked. Nothing changes on screen until the host confirmed the path; a failure only comes back, in words the caller

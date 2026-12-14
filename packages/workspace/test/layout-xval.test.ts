@@ -1,5 +1,5 @@
-// The layout ports against the Go code's frozen answers (polyforge#286
-// dev.29 B2). conformance/tables/b2-layout-xval-vectors.json was frozen from
+// The layout ports against the Go code's frozen answers.
+// conformance/tables/b2-layout-xval-vectors.json was frozen from
 // conformance/go/b2layoutxval at ac290ede (the tool is deleted with the Go
 // pf): the Go functions (workspace, cellcfg, atomicfile) ran on the fixtures
 // this test builds, its clock pinned to the table's "now", and the table

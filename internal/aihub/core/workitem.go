@@ -57,7 +57,7 @@ type CreateRequest struct {
 	// served by the claim (URLs resolved from the project then) in place
 	// of the project's full repo list.
 	RepoInventory RepoInventoryInput `json:"repo_inventory"`
-	// After (polyforge#161) names the work items (id or slug) this one
+	// After names the work items (id or slug) this one
 	// runs after: one `blocks` edge per entry, written INSIDE the create
 	// transaction under the AddDependency rules (same project, blocker
 	// must be an execution ticket). Any bad entry refuses the whole
@@ -179,18 +179,18 @@ func checkAttrs(attrs map[string]any) error {
 
 // checkCreateAttrs is checkAttrs for the create path: it also refuses the
 // daemon-written reserved key a create must not plant — `step_params`, a
-// queued work item's per-ticket step params (polyforge#79). The daemon's
+// queued work item's per-work-item step params. The daemon's
 // machine-signed attrs route is its one writer (validating the params
 // against a lane before they ride the key); a filer planting them at
 // create would hand a lane values no lane ever judged.
 //
-// It also refuses a top-level attrs key that carries a dot (polyforge#174):
+// It also refuses a top-level attrs key that carries a dot:
 // every reader — the list filter's json_extract, WriteAttr's `if` — walks
 // dot paths, and the CLI writes a dotted --attr key as the nested path it
 // names, so a flat dotted key is a value no query can ever reach (the
 // defect that kept the epic split's duplicate check from ever matching).
 // The one accepted new-write shape is the nested path; the old flat rows
-// move with the v0.2.4 migration. Create-only: WriteAttr's key pattern
+// move with the attrs-path migration. Create-only: WriteAttr's key pattern
 // admits no dot, and the list filter's path shape is its own rule.
 func checkCreateAttrs(attrs map[string]any) error {
 	if err := checkAttrs(attrs); err != nil {
@@ -310,7 +310,7 @@ func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	// polyforge#30 (review r1#3): the deactivation gate holds INSIDE the
+	// The deactivation gate holds INSIDE the
 	// create transaction — a deactivation committing between the server
 	// handler's pre-check and this transaction would otherwise insert a
 	// queued work item a deactivated project can neither claim nor cancel
@@ -373,7 +373,7 @@ func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 		if parentProject.String != projectID {
 			return nil, false, Fail(api.ErrCoreBadInput, "PARENT_PROJECT_MISMATCH", "parent belongs to another project")
 		}
-		// polyforge#77 deleted PARENT_NOT_REGISTRY: a bundle-bound ticket may
+		// A bundle-bound ticket may
 		// be a parent (it executes its own workflow and, once bound, waits
 		// for its children to merge before it is claimable).
 		//
@@ -388,7 +388,7 @@ func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 		req.ParentID = nil
 	}
 
-	// Create-time blockers (polyforge#161): resolved and validated before
+	// Create-time blockers: resolved and validated before
 	// anything is written.
 	if len(req.After) > maxAfter {
 		return nil, false, Fail(api.ErrCoreBadInput, "", "too many after entries (max %d)", maxAfter)
@@ -403,7 +403,7 @@ func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 		if err := checkBlockerTx(tx, bid, ref, projectID); err != nil {
 			return nil, false, err
 		}
-		// polyforge#77: the new work item gains an outgoing wait toward a
+		// The new work item gains an outgoing wait toward a
 		// bundle-bound parent (waitEdgesSQL), so a blocker its parent
 		// reaches — or the parent itself — would close a cycle.
 		if parentID != "" {
@@ -461,10 +461,9 @@ func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 		return nil, false, err
 	}
 
-	// Display seq: PER-PROJECT monotonic (<project>#<seq>). The legacy
-	// library numbers WIs per project (aiterm#1 and defswitch#1 both
-	// exist) and slugs resolve by (project, seq); the owner ruling makes
-	// the numbering match — MAX(seq) scoped to this
+	// Display seq: PER-PROJECT monotonic (<project>#<seq>): WIs are
+	// numbered per project (aiterm#1 and defswitch#1 both
+	// exist) and slugs resolve by (project, seq) — MAX(seq) scoped to this
 	// project, not the whole table.
 	var maxSeq sql.NullInt64
 	if err := tx.QueryRow(`SELECT MAX(seq) FROM work_items WHERE project_id=?1`, projectID).Scan(&maxSeq); err != nil {
@@ -475,8 +474,8 @@ func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 	// Bundle reference (wi-kind-contract.md §1): a non-empty bundle_name makes an
 	// execution ticket. The name resolves through the ONE shared persist
 	// path (bundleRef — the same helper the PATCH entry uses): a nil/empty
-	// name resolves to NULL. Full §4.5 fixation is deleted with the digest
-	// chain (polyforge#149): the reference is the name, and the bundle's
+	// name resolves to NULL. The reference is the name (no digest
+	// fixation): the bundle's
 	// truth is the materialized checkout.
 	bundleName := bundleRef(req.BundleName)
 	if req.Exclusive {
@@ -550,14 +549,13 @@ func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 	return wi, true, err
 }
 
-// checkBlockerTx enforces the blocker-side rules of a `blocks` edge
-// (polyforge#161): the blocker exists, lives in projectID (dependency
+// checkBlockerTx enforces the blocker-side rules of a `blocks` edge:
+// the blocker exists, lives in projectID (dependency
 // edges never cross projects) and is an execution ticket — a ticket with
 // no bundle runs nothing: it closes only when someone runs `pf wrap` on
 // it once done (a parent only after its children are terminal), so
 // nothing would release the edge on its own. A bundle-bound parent is
-// an ordinary execution ticket here (polyforge#77 deleted the
-// registry-only parent rule); its waiting on children is the shared
+// an ordinary execution ticket here; its waiting on children is the shared
 // unfinished-blockers judgment, not this check.
 // ref is the caller's spelling for errors.
 func checkBlockerTx(q queryRower, blockingID, ref, projectID string) error {
@@ -641,7 +639,7 @@ type GetOptions struct {
 
 // Get loads one work item view (id or slug): the work item, its public
 // session audit block, its frozen repo inventory (§4.6) and its derived
-// waiting_for list (polyforge#161).
+// waiting_for list.
 func (m *WIManager) Get(idOrSlug string, opts GetOptions) (*WIView, error) {
 	id, err := m.Resolve(idOrSlug)
 	if err != nil {
@@ -795,7 +793,7 @@ func bundleRef(name *string) (bundleName any) {
 }
 
 // patchableFields (reference.md §4.1). Workflow refs are immutable;
-// parent_id may only be cleared (polyforge#77, parseDetachPatch: a child
+// parent_id may only be cleared (parseDetachPatch: a child
 // is detached from its parent, never re-parented).
 // clean_pause rides the whitelist per the session-end paused verdict
 // (reference.md §3.3): `pf resume` clears the flag via WI PATCH — the
@@ -803,7 +801,7 @@ func bundleRef(name *string) (bundleName any) {
 //
 // bundle_name rides the R2 window (w140): it is patchable exactly
 // while the WI is in preparation and never claimed — the window gate below
-// refuses it everywhere else. lane_pin (polyforge#286 dev.31) rides the
+// refuses it everywhere else. lane_pin rides the
 // same window through the same gate; on a store without the registry's
 // schema it is not patchable at all, as on an older AIHub.
 var patchableFields = map[string]bool{
@@ -818,7 +816,7 @@ var patchableFields = map[string]bool{
 	"transition": true,
 }
 
-// parseDetachPatch reads a PATCH parent_id field (polyforge#77): absent →
+// parseDetachPatch reads a PATCH parent_id field: absent →
 // false; null or "" → true (detach); any other value is refused — the
 // field only clears.
 func parseDetachPatch(fields map[string]json.RawMessage) (bool, error) {
@@ -913,8 +911,8 @@ func diagnoseR2Window(q queryRower, wiID string) error {
 
 // refuseParentBundleFrozenTx refuses changing the bundle of a
 // bundle-bound parent once any of its children has been claimed
-// (polyforge#77): the children started work against the parent's lane,
-// so the lane may no longer move. "Claimed" is the R2 judgment on the
+// — the children started work against the parent's lane,
+// so the lane may not move. "Claimed" is the R2 judgment on the
 // children — a session_claimed event, which outlives the session. An
 // unbound parent (no bundle yet) is not under this rule.
 func refuseParentBundleFrozenTx(q queryRower, wiID string) error {
@@ -933,7 +931,7 @@ func refuseParentBundleFrozenTx(q queryRower, wiID string) error {
 }
 
 // refuseUnbindWhileBlockingTx refuses unbinding the bundle of a work item
-// that is still the blocker of a `blocks` edge (polyforge#161): without a
+// that is still the blocker of a `blocks` edge: without a
 // bundle it runs nothing and closes only by a hand `pf wrap`, so its
 // dependents would wait on no run.
 // Rebinding to another bundle stays allowed.
@@ -973,9 +971,9 @@ func refuseUnbindWhileBlockingTx(tx *sql.Tx, wiID string) error {
 // historical events are not backfilled).
 //
 // expected_updated_at (optional, not a field): the `updated_at` the
-// writer read — a value that no longer matches the row is refused
+// writer read — a value that does not match the row is refused
 // CORE-409 CONTENT_STALE, the one concurrency check a content write
-// carries (polyforge#72 AC4: the daemon's analysis write re-reads and
+// carries (the daemon's analysis write re-reads and
 // rewrites only its section, so an owner edit elsewhere never gets
 // overwritten). Without the key the write behaves exactly as before.
 //
@@ -1070,7 +1068,7 @@ func (m *WIManager) PatchJudged(idOrSlug string, fields map[string]json.RawMessa
 		return nil, err
 	}
 	// A detach alone passes a terminal child: a failed or canceled child
-	// holds its bundle-bound parent until it is detached (polyforge#77).
+	// holds its bundle-bound parent until it is detached.
 	if isTerminal(status) && !(detach && len(fields) == 1) {
 		return nil, Fail(api.ErrCoreGone, "TERMINAL_STATE", "work item is in terminal state %s", status)
 	}
@@ -1183,8 +1181,8 @@ func (m *WIManager) PatchJudged(idOrSlug string, fields map[string]json.RawMessa
 	if bp != nil || pinPatched {
 		// R2 window, judged on this transaction's snapshot; the store has a
 		// single connection (Open: SetMaxOpenConns(1)), so no claim or child
-		// create interleaves before the write below. polyforge#77 deleted the
-		// symmetric child rule: a parent with children may bind a bundle.
+		// create interleaves before the write below. A parent with children
+		// may bind a bundle.
 		// The lane pin freezes with the bundle: the same gate.
 		if err := diagnoseR2Window(tx, id); err != nil {
 			return nil, err
@@ -1199,7 +1197,7 @@ func (m *WIManager) PatchJudged(idOrSlug string, fields map[string]json.RawMessa
 	}
 	if bp != nil {
 		if !bp.binding() {
-			// polyforge#161: an unbound blocker runs nothing to release its dependents.
+			// an unbound blocker runs nothing to release its dependents.
 			if err := refuseUnbindWhileBlockingTx(tx, id); err != nil {
 				return nil, err
 			}
@@ -1275,7 +1273,7 @@ func w72SameVersion(expected, updatedAt string) bool {
 
 // validWaitingOn accepts the two LIVE values (the rewind-fix retention:
 // 'owner' and 'dependency:<slug>') plus the empty clear. The dead
-// branches ('gate' and 'runtime:*') are deleted (polyforge#149).
+// branches ('gate' and 'runtime:*') are refused.
 func validWaitingOn(wo string) bool {
 	switch {
 	case wo == "" || wo == "owner":
@@ -1687,14 +1685,14 @@ type ListFilters struct {
 	Bundle string
 	Attrs  []AttrMatch
 	// Parent narrows the page to one parent's children ("" = any;
-	// polyforge#117: the epic lane's daemon lists an epic's children
+	// the epic lane's daemon lists an epic's children
 	// through GET /work-items?parent=<id>).
 	Parent string
 	// Limit caps the page. 0 = the production default (500, the queue
 	// views). Explicit values are clamped to maxListLimit.
 	Limit int
 	// After continues the list strictly after the row a previous page's
-	// next cursor names ("" = from the newest; polyforge#286). The cursor
+	// next cursor names ("" = from the newest). The cursor
 	// is opaque: encodeListCursor's, anything else CORE-400.
 	After string
 	// ReadableProjects narrows the page to the caller's readable
@@ -1702,8 +1700,8 @@ type ListFilters struct {
 	// narrowing (a global admin); a non-nil EMPTY set = nothing readable
 	// anywhere, answered as an empty page without a query.
 	ReadableProjects []string
-	// Mine narrows the page to Me's own work items (?mine=, polyforge#286
-	// dev.31; api.Mine*): reported (reporter = Me), assigned (assignee =
+	// Mine narrows the page to Me's own work items (?mine=,
+	// api.Mine*): reported (reporter = Me), assigned (assignee =
 	// Me), ran (the current session's machine is one Me operates) or any
 	// of the three; "" = no narrowing, anything else CORE-400 (CheckMine).
 	Mine string
@@ -1737,7 +1735,7 @@ const defaultListLimit = 500
 // a caller with readable items never gets an empty page because newer
 // unreadable rows filled the limit window first.
 //
-// Paging (polyforge#286) is a keyset walk on (created_at, id), both
+// Paging is a keyset walk on (created_at, id), both
 // fixed at create: the order is created_at DESC (the list's order since
 // v0.1 — a string comparison of the stored RFC3339Nano stamps) with the
 // id as the tie-break, and a page continues strictly after the previous
@@ -1991,7 +1989,7 @@ func (m *WIManager) Owners(ids []string) (map[string]WIOwner, error) {
 }
 
 // SummaryOf answers the summary-list row of v (GET
-// /api/v1/work-items/summary, polyforge#286): its list fields, the facts
+// /api/v1/work-items/summary): its list fields, the facts
 // its content carries in place of the content itself, and its number of
 // children (ChildCounts).
 func SummaryOf(v WIView, children int) api.WorkItemSummary {
@@ -2020,8 +2018,8 @@ type Deps struct {
 }
 
 // Edge is one dependency edge seen from one side: the OTHER work item's
-// id plus (additive, polyforge#161) its slug and current status, so a
-// client renders "blocked by polyforge#164 (running)" without a second
+// id plus (additive) its slug and current status, so a
+// client renders "blocked by <slug> (running)" without a second
 // read.
 type Edge struct {
 	WI     string `json:"wi_id"`
@@ -2062,8 +2060,8 @@ func (m *WIManager) Dependencies(wiID string) (*Deps, error) {
 // same-project hard boundary, no self edge, cycle detection for
 // blocks/supersedes (related, fixes and follows_up are records: no cycle
 // check, the other side may be of any status) (a `blocks` cycle may run through a child's implicit
-// wait on its bundle-bound parent, polyforge#77 — reachesTx); a `blocks`
-// blocker must be an execution ticket (polyforge#161). Adding an
+// wait on its bundle-bound parent — reachesTx); a `blocks`
+// blocker must be an execution ticket. Adding an
 // existing edge is idempotent.
 func (m *WIManager) AddDependency(blocking, blocked, kind string) error {
 	if kind == "" {
@@ -2138,9 +2136,9 @@ func (m *WIManager) RemoveDependency(blocking, blocked, kind string) error {
 
 // reachesTx reports whether src can reach dst over kind edges, walking
 // from blocker to blocked. For `blocks` the walk follows waitEdgesSQL
-// (polyforge#77): explicit edges in any status, plus the implicit wait of
-// an unfinished child on its bundle-bound parent (a done child no
-// longer holds its parent, so it can close no deadlock).
+// (explicit edges in any status, plus the implicit wait of
+// an unfinished child on its bundle-bound parent (a done child does
+// not hold its parent, so it can close no deadlock).
 func reachesTx(tx *sql.Tx, src, dst, kind string) (bool, error) {
 	next, extra := `SELECT blocked_wi_id FROM wi_dependencies WHERE blocking_wi_id=?1 AND kind=?2`, []any{kind}
 	if kind == "blocks" {

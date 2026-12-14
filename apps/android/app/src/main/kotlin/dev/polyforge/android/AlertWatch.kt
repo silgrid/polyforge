@@ -40,8 +40,8 @@ object AlertWatch {
 
     /**
      * What one read of `hostId` changes, given the keys the shade shows: each open record not shown is posted (none
-     * while muted: once the mute ends the next read posts what is still open), each shown one a read Cell no longer
-     * lists recovered. A Cell that said nothing, or is not in the answer, keeps what it shows.
+     * while muted: once the mute ends the next read posts what is still open), each shown one a read Cell does not
+     * list anymore is posted recovered. A Cell that said nothing, or is not in the answer, keeps what it shows.
      */
     fun plan(hostId: String, hostName: String, cells: List<Cell>, shown: Set<String>, muted: Boolean): Plan {
         val read = cells.filter { it.alerts != null }

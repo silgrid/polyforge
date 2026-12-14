@@ -37,7 +37,7 @@ export interface QueueInput {
   /** continue after this cursor (a previous page's next_cursor; needs a project or readable) */
   after?: string;
   /**
-   * only the caller's own work items (polyforge#286 dev.31; undefined = all): any, reported, assigned or ran —
+   * only the caller's own work items (undefined = all): any, reported, assigned or ran —
    * AIHub's ?mine=, which the answer must echo (MINE_VALUES)
    */
   mine?: string;

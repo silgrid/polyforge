@@ -2,16 +2,16 @@
 
 package test
 
-// pf232_followup_promise_skill_contract_test.go (polyforge#232, AC1–AC3): a
+// pf232_followup_promise_skill_contract_test.go: a
 // text contract. The routing skill gains one session rule: when a session
 // promises the owner to do something once work finishes, it chooses one of
 // two and says which — start the host's own background monitor (which wakes
 // the session on completion or a terminal, and may only run a
 // mechanical action the owner already approved for that exact case), or tell
 // the owner where the result shows and promise no session-side follow-up
-// (polyforge#286 dev.29 deletes the decision feed, cut-list D1: the result
-// shows in the host page's work item view; dev.30 names the page, not the
-// retired "workstation"). A one-shot sub-agent must never start a
+// (no decision feed exists: the result
+// shows in the host page's work item view, named as the page,
+// not the retired "workstation"). A one-shot sub-agent must never start a
 // monitor; the rule fires only on a promise. The "Human decisions" section
 // stops claiming there is no watcher to start, and file.md, submit.md and
 // watch.md point at the same rule from the places a promise is made.
@@ -150,7 +150,7 @@ func TestFollowupPromiseSkillContract(t *testing.T) {
 }
 
 // TestHumanDecisionsAndCrossReferences pins AC2: the "Human decisions"
-// section no longer contradicts the new rule, and the three fragments point
+// section agrees with the new rule, and the three fragments point
 // at that same rule from the place a follow-up promise is made.
 func TestHumanDecisionsAndCrossReferences(t *testing.T) {
 	skill := w68Flat(t, pf232Skill)

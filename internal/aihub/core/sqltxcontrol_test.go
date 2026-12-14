@@ -2,11 +2,11 @@ package core
 
 // carries: deploy/sql/*/upgrade.sql, internal/aihub/core/sqltxcontrol_test.go
 
-// sqltxcontrol_test.go — owner 12-05 (polyforge#286 dev.30): no deploy/sql upgrade.sql carries its own transaction
+// sqltxcontrol_test.go: no deploy/sql upgrade.sql carries its own transaction
 // control. Both executors run a version's whole upgrade.sql inside ONE transaction they open themselves
 // (MigrateVersion's BEGIN IMMEDIATE here, deploy.sh's python runner there) and check the probe and expected_deltas
 // before they commit. A COMMIT (or BEGIN, END, ROLLBACK, SAVEPOINT, RELEASE) in the script would land part of it
-// outside that transaction, so a failure after it no longer means "nothing applied, the version is absent".
+// outside that transaction, so a failure after it means more than "nothing applied, the version is absent".
 
 import (
 	"fmt"

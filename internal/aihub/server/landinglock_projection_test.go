@@ -3,7 +3,7 @@ package server
 // carries: internal/aihub/server/*, internal/aihub/core/lease.go, internal/common/api/landing_lock.go
 
 // landinglock_projection_test.go: the read-only landing-lock projection on
-// the work-item read paths (polyforge#245 epic 3/3, Q11). One holder and
+// the work-item read paths. One holder and
 // five live waiters share one key; each waiting ticket sees its own 1-based
 // position, the holder and other tickets never appear, and GET leaves the
 // lease tables untouched.

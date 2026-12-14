@@ -1,4 +1,4 @@
-// The composer's two menus (owner 2026-12-03 and 12-05, polyforge#286 dev.30), ported from pi-web's ChatInput: 「/」 at the
+// The composer's two menus : 「/」 at the
 // start of the message lists the commands (the page's own, then the session's from the host), 「@」 after whitespace lists
 // the files below the session's working directory. One popup over the message box serves both: ↑↓ move, Tab and Enter
 // choose, Esc closes it until the token changes; a touch chooses by tapping.

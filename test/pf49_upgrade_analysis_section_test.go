@@ -3,15 +3,15 @@ package test
 // carries: docs/upgrade.md, test/w254_docs_set_acceptance_test.go, test/pf49_upgrade_analysis_section_test.go
 
 // pf49_upgrade_analysis_section_test.go: docs/upgrade.md's appended
-// second v0.2.1 section (polyforge#49, AC4). The file is append-only
+// second v0.2.1 section (AC4). The file is append-only
 // (test/w254_docs_set_acceptance_test.go pins its frozen prefix), so the
 // section landed at the file's end and rewrote no
 // earlier byte. A later change may append newer sections after it
-// (polyforge#50 appended the scope engine's Python rewrite of the same
+// (the scope engine's Python rewrite appended its own section to the same
 // v0.2.1 release), so the section is located by its heading, never
 // assumed to be the file's last; the file's last `## ` section still has
 // to name the release it belongs to. It states the pre-submit analysis check's upgrade impact
-// and operation (polyforge#27: an execution ticket on develop or micro
+// and operation (an execution ticket on develop or micro
 // needs `## 分析` content before `pf submit` takes it or the auto-claim
 // pulls it — older queued tickets have none), and corrects the first
 // v0.2.1 section's migration claim: the server runs no startup check for

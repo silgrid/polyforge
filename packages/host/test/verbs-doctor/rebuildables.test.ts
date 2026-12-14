@@ -1,6 +1,6 @@
 // rebuildables.test.ts — the "rebuildable artifacts" row, --prune-
 // rebuildables and the capsulegc layer, plus the adopt-store, W145 and
-// per-Cell retention cases of the capsule rows (polyforge#286 dev.29 C8;
+// per-Cell retention cases of the capsule rows (ports
 // ports internal/polyforge/capsulegc/capsulegc_test.go and
 // internal/polyforge/cli/doctor_rebuildables_test.go,
 // doctor_adopt_store_test.go, w145_prune_unmerged_repro_test.go,

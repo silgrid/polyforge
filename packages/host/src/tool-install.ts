@@ -173,7 +173,7 @@ export type LongOptions = {
   env: NodeJS.ProcessEnv;
   /**
    * Cancels the command: SIGTERM to its group, SIGKILL two seconds later, whether or not its first process still runs; a second
-   * after that it no longer waits for its output to close.
+   * after that it does not wait for its output to close.
    */
   signal: AbortSignal;
   timeoutMs: number;

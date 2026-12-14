@@ -1,6 +1,6 @@
 package server
 
-// w174_create_attrs_http_test.go (polyforge#174 u2): the raw API face
+// w174_create_attrs_http_test.go (u2): the raw API face
 // of the create boundary — POST /api/v1/work-items with a flat dotted
 // attrs key (the `--stdin` body path, an old CLI, any API client) is
 // CORE-400 naming the nested form, so no new flat dotted row can

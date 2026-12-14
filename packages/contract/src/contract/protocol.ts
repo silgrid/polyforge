@@ -1,8 +1,7 @@
 // protocol.ts — @polyforge/contract/host's `protocol`: the wire types the runtime, the observer and the watch face
 // speak (each an interface and its Go type descriptor in the Go pf's field order and tag options; each field's
-// trailing comment names the dev.28 Go field and type; Go: internal/common/protocol/protocol.go). Hand-maintained
-// since dev.30 (polyforge#286 ROUTES): the TS station and pf are its only implementation; the types were generated
-// from the dev.28 Go pf's schema export until then.
+// trailing comment names the Go field and type; Go: internal/common/protocol/protocol.go). The TS station and pf
+// are its only implementation.
 
 import { go, type GoType } from './gotype.ts';
 import * as api from './api.ts';

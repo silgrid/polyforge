@@ -1,4 +1,4 @@
-// seams.ts — the doctor's test seams (polyforge#286 dev.29 C8; Go: the
+// seams.ts — the doctor's test seams (Go: the
 // package variables the doctor tests swap — diskStat, measureEntry,
 // exec.LookPath passed into the rows, os.DevNull, time.Now).
 // Production code reads them through this one object; a test overrides a

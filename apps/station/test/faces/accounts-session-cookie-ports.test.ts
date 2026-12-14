@@ -13,7 +13,7 @@ import type { Adapter } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../../src/station.ts';
 
-// Several hosts on one server (dev.31): a browser keeps cookies by host name, not port, so a login at an origin with an
+// Several hosts on one server : a browser keeps cookies by host name, not port, so a login at an origin with an
 // explicit port also goes under pi_web_session_<port>, read first; native clients keep pi_web_session alone, as before
 // (apps/desktop/test/host-cookie-ports.spec.ts shows it in a real browser, two host services at one address).
 
@@ -85,7 +85,7 @@ test('the port\'s cookie is read first: another host\'s pi_web_session at the sa
   assert.equal((await send('GET', '/api/sessions', { cookie: both })).status, 200);
   // Another port's cookie is never this host's login.
   assert.equal((await send('GET', '/api/web-auth', { cookie: `pi_web_session_30283=${token}` })).body.authenticated, false);
-  // pi_web_session alone still signs in (a login from before dev.31, a native client's).
+  // pi_web_session alone still signs in (an older login, a native client's).
   assert.equal((await send('GET', '/api/web-auth', { cookie: `pi_web_session=${token}` })).body.authenticated, true);
 });
 
@@ -113,7 +113,7 @@ test('a phone browser\'s 30-day web device session renews under both names; one 
   const host = pair((await send('POST', '/api/web-auth', {}, { password })).cookies[0]);
   const ticketUrl = (await send('POST', '/api/devices/pairing', { cookie: host }, {})).body.url as string;
   const ticket = /#v1\.([A-Za-z0-9_-]{43})$/.exec(ticketUrl)![1];
-  // Claimed the dev.30 way: pi_web_session, 30 days.
+  // Claimed the old way: pi_web_session, 30 days.
   const claimed = await send('POST', '/api/devices/claim', {}, { ticket, name: 'iPhone · Safari', platform: 'web' });
   assert.equal(claimed.cookies.length, 1);
   const old = pair(claimed.cookies[0]);

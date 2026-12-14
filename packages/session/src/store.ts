@@ -133,7 +133,7 @@ export function projectMessage(input: unknown): MessageProjection | undefined {
 
 // The Pi extensions' wake-up messages (pi-extensions/PROTOCOL.md §6), by customType; the Claude adapter words its own so.
 // Both adapters mark a compaction of the context the same way (adapters/types.ts compactionNotice), where a round of the
-// turn starts on the page (#328); Claude marks a round it began with nothing to note (roundMark), which the page does not
+// turn starts on the page; Claude marks a round it began with nothing to note (roundMark), which the page does not
 // show.
 const noticeSources = new Map<unknown, NoticeProjection['source']>([
   ['polyforge.bg-task-notification', 'background_task'], ['polyforge.subagent-notification', 'subagent'],

@@ -3,7 +3,7 @@
 // - a message's actions (复制 · 从此处编辑 · 新会话 under a prompt, 复制 under a reply) show as on the desktop: hidden until
 //   the message is hovered or a button has keyboard focus; a phone has no hover, so a tap on the message shows them and a
 //   second tap, or a tap elsewhere, hides them. The time always shows on a desktop; a phone's shows ten minutes or more
-//   after the last one shown, a closer one with the actions a tap shows (polyforge#318, session-time.ts quietTimes).
+//   after the last one shown, a closer one with the actions a tap shows (session-time.ts quietTimes).
 // - the composer's Harness, model and Effort pickers are their text only, without the chevron after it.
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Locator, Page, TestInfo } from '@playwright/test';

@@ -2,7 +2,7 @@
 
 package core
 
-// parent_waiting_test.go — polyforge#77: a bundle-bound parent waits for
+// parent_waiting_test.go: a bundle-bound parent waits for
 // its children. The "unfinished blocker" judgment is one relation —
 // `blocks` edges ∪ the children of a bundle-bound parent (not wrapped) —
 // read by the claim gate, the ready queue and waiting_for alike.
@@ -105,7 +105,7 @@ func pwWantWaiting(t *testing.T, label string, got []map[string]string, want map
 	}
 }
 
-// TestBoundParentWaitsForChildren (polyforge#77, AC2): a bundle-bound
+// TestBoundParentWaitsForChildren (AC2): a bundle-bound
 // parent is not claimable (DEPENDENCY_BLOCKED) and stays out of the ready
 // queue while any child is not wrapped — a failed or canceled child keeps
 // it waiting too; waiting_for lists the children with via "child"; a
@@ -203,7 +203,7 @@ func TestBoundParentWaitsForChildren(t *testing.T) {
 	}
 }
 
-// TestChildParentDependencyCycle (polyforge#77, AC3): cycle detection
+// TestChildParentDependencyCycle (AC3): cycle detection
 // walks the child → bound-parent wait too. Refused CORE-409
 // DEPENDENCY_CYCLE, nothing written: the parent ordered before its own
 // child (AddDependency and create --after), a child filed after a work
@@ -311,10 +311,10 @@ func pwParent(t *testing.T, env *testEnv, id string) string {
 	return *wi.ParentID
 }
 
-// TestDetachChildFromParent (polyforge#77, AC5): PATCH parent_id may only
+// TestDetachChildFromParent (AC5): PATCH parent_id may only
 // clear it (null or ""); re-parenting is refused; a running child is
 // refused; a detach records one wi_detached event naming the old parent;
-// once detached the parent no longer waits for it. A terminal (failed)
+// once detached the parent does not wait for it. A terminal (failed)
 // child can be detached — the way out of a parent held by a failed child.
 func TestDetachChildFromParent(t *testing.T) {
 	env, m := sessionEnv(t)
@@ -400,9 +400,9 @@ func TestDetachChildFromParent(t *testing.T) {
 	mustSessionClaim(t, m, env, p, "d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2")
 }
 
-// TestParentBundleFrozenAfterChildClaim (polyforge#77, AC6): once any
+// TestParentBundleFrozenAfterChildClaim (AC6): once any
 // child of a bundle-bound parent has been claimed, the parent's bundle
-// can no longer change — rename and unbind are refused CORE-400
+// may not change — rename and unbind are refused CORE-400
 // PARENT_BUNDLE_FROZEN and nothing is written, even after that child
 // wrapped. Before any child claim the parent's own R2 window still
 // allows the change, and an unbound parent (registration ticket) may

@@ -222,7 +222,7 @@ export class ExecRunner implements Runner {
     const additions: Record<string, string> = { PF_TASK_ID: spec.taskID, PF_DAEMON_ID: o.daemonID };
     if (o.socketPath !== '') additions.PF_DAEMON_SOCKET = o.socketPath;
     if (o.piAgentDir !== '') additions.PI_CODING_AGENT_DIR = o.piAgentDir;
-    // the station-determined scratch directories (polyforge#121): an inherited copy never passes stepEnv
+    // the station-determined scratch directories: an inherited copy never passes stepEnv
     if (spec.scratchTaskDir !== '') additions[EnvScratchDir] = spec.scratchTaskDir;
     if (spec.scratchRawDir !== '') additions[EnvScratchRawDir] = spec.scratchRawDir;
     additions[EnvTaskToken] = dispatchSecret;

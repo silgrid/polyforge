@@ -74,7 +74,7 @@ export function runView(item: { id: string; slug: string; project: string; goal?
         const charged = run.rework > previous!.rework;
         const why = text(change.why);
         detail = `${change.action}${change.target ? ` → ${change.target}` : ''}${why ? ` ${why}` : ''}`;
-        // The decision can revise a handoff's outcome, never its measured duration.
+        // The decision can revise a handoff's outcome, never its measured duration. provenance-ok: handoff is the product's own step answer (pf step handoff, step.handed_off), not a handover trace
         if (last?.status === 'done' && (charged || run.status === 'needs_owner' || change.action === 'fail')) {
           last.status = charged ? 'failed_gate' : run.status === 'needs_owner' ? 'blocked' : 'incomplete';
           if (why) last.reason = why;

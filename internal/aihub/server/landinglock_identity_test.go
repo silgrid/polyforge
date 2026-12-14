@@ -2,8 +2,8 @@ package server
 
 // carries: internal/aihub/server/*, internal/aihub/core/*, internal/common/api/lease.go
 
-// landinglock_identity_test.go: the landing kind's server-side key
-// (polyforge#245 已定 Q2, review r1#2). The daemon names the repository
+// landinglock_identity_test.go: the landing kind's server-side key.
+// The daemon names the repository
 // and the target branch; the server normalizes the repository through
 // the trusted project declaration and the explicit alias table, so two
 // daemons spelling one repository differently (ssh / https / a name)

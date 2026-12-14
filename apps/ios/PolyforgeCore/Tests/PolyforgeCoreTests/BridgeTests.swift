@@ -50,7 +50,7 @@ final class BridgeTests: XCTestCase {
         XCTAssertNil(Bridge.parse(["t": "hosts", "x": 1]))
     }
 
-    /// The page's host switcher (owner 12-05 「乙」): the list it sees, what a switch does first, a failed switch's reason.
+    /// The page's host switcher (「乙」): the list it sees, what a switch does first, a failed switch's reason.
     func testHostSwitch() {
         let a = PairedHost(id: "aaaaaaaaaaaaaaaa", name: "家里", origin: "http://192.168.1.5:30190", deviceId: "d1", deviceName: "iPhone", addedAt: 1)
         let b = PairedHost(id: "bbbbbbbbbbbbbbbb", name: "pf.tail1.ts.net", origin: "https://pf.tail1.ts.net", deviceId: "d2", deviceName: "iPhone", addedAt: 1)
@@ -189,7 +189,7 @@ final class BridgeTests: XCTestCase {
     }
     #endif
 
-    /// No fixed wait after a load judges the host page (dev.30 SHELLFIX, as Android in dev.28 ANDLOAD): a page still
+    /// No fixed wait after a load judges the host page (SHELLFIX, as Android in ANDLOAD): a page still
     /// downloading 5 s after its load began is slow, not old. The host's version gate is the device API at pairing and
     /// login (HostFailure.tooOld). The app layer builds only on a Mac, so its sources are read here.
     func testNoTimedPageCheck() throws {

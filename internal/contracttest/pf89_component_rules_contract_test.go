@@ -74,8 +74,8 @@ func TestComponentRulesTextsContract(t *testing.T) {
 
 	// One value set where the defaults are named: the config reference
 	// states 3 / 8 / 30 (the tool's behaviour values are pinned to the same
-	// numbers by the workflow's own tests); the analysis prompt no longer
-	// reads them — its plan rule is fixed.
+	// numbers by the workflow's own tests); the analysis prompt does not
+	// read them — its plan rule is fixed.
 	if strings.Contains(promptMD, "3 / 8 / 30") {
 		t.Errorf("packages/execution/src/analysis/analysis_prompt.md still names the epic-rule defaults — size calls for a reviewed plan on a fixed rule")
 	}

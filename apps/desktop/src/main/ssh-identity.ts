@@ -1,7 +1,7 @@
 // The app's SSH files in userData/ssh/ (0700): one ed25519 key for every server (id_ed25519, OpenSSH format without a
 // passphrase, and id_ed25519.pub; both 0600), the servers' keys the user confirmed (known_hosts, OpenSSH's own format,
 // never ~/.ssh/known_hosts), the SSH targets of the hosts installed or connected over SSH (targets.json) and those of the
-// shared AIHubs this Mac upgrades (aihub-targets.json, by AIHub address; polyforge#302). The same trust boundary as the
+// shared AIHubs this Mac upgrades (aihub-targets.json, by AIHub address). The same trust boundary as the
 // remote host keys: no keychain, no safeStorage. Writes go through one promise queue.
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import * as fsPromises from 'node:fs/promises';

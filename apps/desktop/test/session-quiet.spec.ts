@@ -5,7 +5,7 @@ import { emit, emitRow, endedLabel, endedOrder, endTurn, fold, hostReplay, joinL
   routeHistory, runningLabel, runningOrder, stoppedReadBackOrder, thread } from './session-quiet.ts';
 import type { Row } from './session-quiet.ts';
 
-// #328: a turn the agent was woken in many times by background work does not fill the page. While it runs only the
+// A turn the agent was woken in many times by background work does not fill the page. While it runs only the
 // round since the last wake is open; the rounds before fold under one line 「已唤醒 N 次 · …」, each still showing its last
 // reply. Ended, the turn folds as one with those replies shown. The live page and the page read back after a reload
 // read the same, at a desktop's width and a phone's (mobile-session-quiet.spec.ts on the phones). The replayed turn is a
@@ -58,7 +58,7 @@ test('the calls of earlier turns the history read no longer holds do not pile up
   expect((await request.post('/__fixture/release', { data: { id: 'seed-claude', reply: { ...say('早先的回答'), entryId: 'a0' } } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
 
-  // Much later: the history's tail no longer reaches that turn. A wake runs a turn of two calls and ends.
+  // Much later: the history's tail has moved past that turn. A wake runs a turn of two calls and ends.
   rows = [['u1', { role: 'user', content: '后来的问题' }], ['a1', say('后来的第一句')], ['n1', { role: 'notice', source: 'background_task',
     content: [{ type: 'text', text: 'Background task `task-1` completed\ncommand: echo 1' }] }]];
   hasMore = true;
@@ -114,7 +114,7 @@ test('stopped in its last round before an answer, the turn reads as it ran — t
   await expect.poll(() => order(page)).toEqual(lastRoundOrder(hostReplay));
   await expect(fold(page)).toHaveAccessibleName(runningLabel);
   await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
-  // A reload no longer knows of the stop: the turn ended on a call, folded under its last reply (pi-web).
+  // A reload does not know of the stop: the turn ended on a call, folded under its last reply (pi-web).
   await reopen(page);
   await expect.poll(() => order(page)).toEqual(stoppedReadBackOrder(hostReplay));
   await expect(fold(page)).toHaveAccessibleName(/^过程详情：\s*已唤醒 27 次 · 4 条消息 · 117 次工具调用 · 耗时 37 分 6 秒$/);

@@ -37,7 +37,7 @@ export const EnvSharedDir = 'PF_SHARED_DIR';
 export const EnvPython = 'PF_PYTHON';
 
 /**
- * EnvContainerEngine (polyforge#159, 84-engine) is the container backend a verification container runs on: the
+ * EnvContainerEngine is the container backend a verification container runs on: the
  * station-resolved [daemon] container_engine — "docker" or "podman" — of every step process; the step's scripts
  * pick their container backend by it (an unset variable is their docker default, so the value is never injected
  * empty). A step's own copy never reaches it (the step environment drops inherited PF_* names).
@@ -45,13 +45,13 @@ export const EnvPython = 'PF_PYTHON';
 export const EnvContainerEngine = 'PF_CONTAINER_ENGINE';
 
 /*
- * The Cell facts a step process carries (polyforge#75): the Cell its work item belongs to (PF_CELL: "default"
+ * The Cell facts a step process carries: the Cell its work item belongs to (PF_CELL: "default"
  * for the Host's own Cell, else the named Cell's profile), that Cell's AIHub base URL as configured
  * (PF_CELL_SERVER — the deploy target a deploy procedure must reach) and the deploy configuration file that Cell's
  * deploys read (PF_DEPLOY_ENV, an absolute path named by the Host configuration directory: deploy.env for the
  * default Cell, deploy-<profile>.env for a named one). The station is the one source of all three.
  *
- * PF_CELL_TARGETS (polyforge#76) extends the same ownership to the whole machine: every serving Cell's target
+ * PF_CELL_TARGETS extends the same ownership to the whole machine: every serving Cell's target
  * facts, one line per Cell — "<profile>\t<server>\t<deploy-env-path>" — from which a deploy procedure derives its
  * deploy targets (every Cell whose deploy configuration file exists is one) and checks each target against its own
  * row. A step's own copy of any of them never reaches it (the step environment drops inherited PF_* names).
@@ -62,13 +62,13 @@ export const EnvDeployEnv = 'PF_DEPLOY_ENV';
 export const EnvCellTargets = 'PF_CELL_TARGETS';
 
 /**
- * EnvStepAccess (polyforge#286 dev.31) carries a pi step's compiled access (Params.access, JSON) to the step guard,
+ * EnvStepAccess carries a pi step's compiled access (Params.access, JSON) to the step guard,
  * set only when the access has something to enforce. It is neither a credential nor an entry point: the guard reads
  * it to block the file writes and commands the step's lane denies. One name, packages/session/src/access's.
  */
 export { EnvStepAccess } from '../access/index.ts';
 
-/** EnvParamPrefix starts the name a step param reaches the step process under (polyforge#78): envParamName. */
+/** EnvParamPrefix starts the name a step param reaches the step process under: envParamName. */
 export const EnvParamPrefix = 'PF_PARAM_';
 
 /**

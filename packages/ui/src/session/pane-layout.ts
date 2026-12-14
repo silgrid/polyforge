@@ -6,7 +6,7 @@ export const minPaneHeight = 230;
 
 export type Axis = 'columns' | 'rows';
 /**
- * A 网页 tab (端口, PORTS polyforge#308; desktop only): a dev server's page in an iframe of the host page through
+ * A 网页 tab (端口; desktop only): a dev server's page in an iframe of the host page through
  * /preview/<port><path> (WebTab.tsx). One per port; its id `web:<port>` never names a session (session ids are
  * [A-Za-z0-9_-]). `path` is the page's place under /preview/<port>, `title` its document's title or 「端口 <port>」.
  */
@@ -228,7 +228,7 @@ export function savePaneLayout({ tree, selected, nextId }: PaneLayout): SavedPan
 
 const validId = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 
-/** Rebuilds a stored layout. Sessions that no longer exist are skipped; malformed input yields undefined. */
+/** Rebuilds a stored layout. Sessions missing from `rows` are skipped; malformed input yields undefined. */
 export function restorePaneLayout(saved: unknown, rows: Map<string, Session>): PaneLayout | undefined {
   if (!saved || typeof saved !== 'object') return undefined;
   const { tree, selected, nextId } = saved as Record<string, unknown>;

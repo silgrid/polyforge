@@ -14,7 +14,7 @@ import type { Adapter } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../../src/station.ts';
 
-// A phone browser pairs as a device of its own (platform "web", the PWA lane, dev.27): the pairing QR opened in Safari or
+// A phone browser pairs as a device of its own (platform "web", the PWA lane): the pairing QR opened in Safari or
 // Chrome claims the ticket and signs the browser in with a 30-day sliding device session, as an HttpOnly cookie only (the
 // page never sees a credential). Same tickets, limits and revocation as the phone apps; refused over cleartext HTTP
 // outside loopback and the tailnet. The host also serves the page's service worker at /app/sw.js.

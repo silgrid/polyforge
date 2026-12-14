@@ -8,7 +8,7 @@ import './subagent-types.css';
 import { object } from '@polyforge/contract';
 
 /*
- * 设置 › Harness › Pi / Claude Code › 子代理 › 可用类型 (SA3; a tab of each Harness since polyforge#314): the custom
+ * 设置 › Harness › Pi / Claude Code › 子代理 › 可用类型 (SA3; a tab of each Harness): the custom
  * subagent types Pi and Claude Code share, one Markdown file each in
  * the host's `<data root>/agents/` (packages/session/src/subagent-types.ts; format: pi-extensions/PROTOCOL.md §10).
  * The list comes with GET /api/settings/subagents (`types`); POST /api/settings/subagents/types saves
@@ -94,7 +94,7 @@ export function SubagentTypesSection({ types, harness, save }: {
   const tools = newTypeTools[harness].filter(tool => types.tools[harness].includes(tool));
   const [editing, setEditing] = useState<{ previous?: string; fields: TypeFields }>();
   const [deleting, setDeleting] = useState<{ name: string; busy?: boolean; error?: string }>();
-  // Whether the delete confirmation is still on screen: closing it never waits for the delete (owner 12-03).
+  // Whether the delete confirmation is still on screen: closing it never waits for the delete.
   const deletingShown = useRef(deleting);
   deletingShown.current = deleting;
   const closed = useClosed();
@@ -160,7 +160,7 @@ export function SubagentTypesSection({ types, harness, save }: {
 }
 
 /**
- * 新建 / 编辑 a type. ×, Esc and 取消 close it at any time (owner 12-03): a save under way goes on, and a toast says how
+ * 新建 / 编辑 a type. ×, Esc and 取消 close it at any time: a save under way goes on, and a toast says how
  * it ended; a save that ends with the editor open closes it.
  */
 function TypeEditor({ initial, previous, types, onClose, save }: {

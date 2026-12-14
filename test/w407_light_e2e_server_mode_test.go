@@ -39,7 +39,7 @@ func w50PrefixFiles(suites int, prefix string) map[string]string {
 }
 
 // TestEndToEndStartPrefixKey pins the light-tier prefix as a declared key
-// (polyforge#50 AC5): the value the engine puts before the e2e_runner=
+// (AC5): the value the engine puts before the e2e_runner=
 // command when the selection exceeds e2e_start_threshold is the conf's
 // e2e_start_prefix= declaration — a repository declaring no key gets no
 // prefix — so no engine text names a repository's own environment

@@ -117,7 +117,7 @@ func TestCascadeMovesReadyDependentsInTheClosingTransaction(t *testing.T) {
 	}
 }
 
-// A work item moved into ready while a blocker can no longer finish goes
+// A work item moved into ready while a blocker cannot finish goes
 // straight back to needs_owner; removing the edge first lets it stay.
 func TestCascadeOnEnteringReady(t *testing.T) {
 	env := newEnv(t)

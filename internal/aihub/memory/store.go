@@ -20,16 +20,16 @@ import (
 
 // Entry is the memories row as served. ContentSHA and ContentLen
 // describe the stored document (frontmatter + body). WriterKind and
-// WriterDetails are the daemon-stamped writer attribution
-// (polyforge#107): nil (null on the wire) on rows written before v0.2.3
-// and by callers that send none. The writer is server-side metadata —
+// WriterDetails are the daemon-stamped writer attribution:
+// nil (null on the wire) on rows written before the writer columns
+// were added and by callers that send none. The writer is server-side metadata —
 // the stored document's frontmatter never carries it.
 type Entry struct {
 	ID          string `json:"id"`
 	ProjectID   string `json:"project_id"`
 	OwnerUserID string `json:"owner_user_id"`
 	// OwnerDisplayName is the owner's display name joined live from the
-	// users table (polyforge#107, Q3): an admin rename shows on the next
+	// users table: an admin rename shows on the next
 	// read — no snapshot is stored. owner_user_id is NOT NULL with a
 	// users reference and no users row is ever deleted, so the join
 	// always finds its row.
@@ -67,7 +67,7 @@ func NewStore(db *core.DB, dataDir string) *Store {
 }
 
 // CreateRequest is the POST /api/v1/memories body. The writer fields
-// (polyforge#107) are optional: the daemon stamps them (a session write
+// are optional: the daemon stamps them (a session write
 // kind=session, a step write kind=step with its details); a caller that
 // sends none stores NULL.
 type CreateRequest struct {
@@ -85,8 +85,8 @@ type CreateRequest struct {
 }
 
 // writerKinds is the closed writer-kind enum: the writer classes that
-// exist today — a session's pf remember and a step's pf step remember,
-// both stamped by the daemon (the stamping itself is ②, polyforge#119).
+// exist — a session's pf remember and a step's pf step remember,
+// both stamped by the daemon.
 var writerKinds = map[string]bool{"session": true, "step": true}
 
 // maxWriterDetailsBytes bounds the writer detail object a create

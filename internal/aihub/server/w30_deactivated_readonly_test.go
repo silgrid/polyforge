@@ -1,6 +1,6 @@
 package server
 
-// w30_deactivated_readonly_test.go — AC2/AC5 (polyforge#30): a
+// w30_deactivated_readonly_test.go — AC2/AC5: a
 // deactivated project is READ-ONLY on the server. Every write that does
 // work on it — creating or modifying work items, comments, submits and
 // claims (the auto-claim rides the same claim door), resume execution,

@@ -16,7 +16,7 @@ func TestDaemonRestart(t *testing.T) {
 	d := newSessionDaemon(t, inst)
 	capDir := submitSessionPlan(t, d, wi)
 	// Start the first step through the public tools. The project session owns
-	// the handoff, the next dispatch and recovery, with the normal wake window.
+	// the hand-off, the next dispatch and recovery, with the normal wake window.
 	deadline := time.Now().Add(30 * time.Second)
 	d.pf(t, "run", "start", wi)
 	d.pf(t, "run", "step", wi, "fix")

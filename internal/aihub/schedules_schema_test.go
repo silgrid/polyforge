@@ -1,9 +1,10 @@
 package aihub
 
-// schedules_schema_test.go — deploy/sql/v0.3.5 (schedules in the registry, the idempotent create)
+// schedules_schema_test.go — the schedules in the registry and the
+// idempotent create window (deploy/sql)
 // through the built-in AIHub's executor: a store from
 // before it migrates with `pf aihub migrate`, and a store that records it
-// is refused as aihub-schema-newer by a pf that does not embed it (rc.1's)
+// is refused as aihub-schema-newer by a pf that does not embed it
 // — the signal a host rollback reads before it restores the
 // snapshot taken before the upgrade.
 

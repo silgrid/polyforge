@@ -1,5 +1,4 @@
-// analysis_queue.ts — the pending-analysis queue and the scheduler behind POST /analysis/enqueue (polyforge#286 dev.29
-// E7; Go: internal/polyforge/daemon/analysis_queue.go, polyforge#72 AC2). `pf file create` (a human session's CLI)
+// analysis_queue.ts — the pending-analysis queue and the scheduler behind POST /analysis/enqueue. `pf file create` (a human session's CLI)
 // asks THIS station to schedule one analysis task for a fresh execution ticket whose lane requires acceptance and
 // whose body carries no `## 分析` section (ruling 2). When the task lane cannot take it — the Host's task bound is
 // full, this Cell's execution plane is disabled, or a connection rotation is draining (ruling 12) — the request is
@@ -12,7 +11,7 @@
 // the only reader), its candidates are resolved by the manager, its budgets are the task lane's defaults (ruling 4).
 //
 // Rounds: a create-time analysis registers the ticket's round at the AIHub (rounds.ts) before it spawns or queues, and
-// a replayed entry whose round this station no longer holds registers again at dispatch; a ticket another machine is
+// a replayed entry whose round this station does not hold registers again at dispatch; a ticket another machine is
 // analyzing is not scheduled (the answer names that machine and round). An entry dropped without a spawn releases
 // its round.
 //
@@ -47,7 +46,7 @@ export const analysisQueueFile = 'analysis-queue.json';
 
 /**
  * Go analysisEntry: one queued analysis request. retries counts how often a stopped station re-queued an interrupted
- * analysis of this ticket (ruling 13's cap of 2); redo_request_id marks an explicit redo round (polyforge#233) — the
+ * analysis of this ticket (the cap is 2); redo_request_id marks an explicit redo round — the
  * request id its pending marker carries until the task's first write replaces it.
  */
 export interface AnalysisEntry {
@@ -205,7 +204,7 @@ export class AnalysisQueue {
     }
   }
 
-  /** Marks e as being spawned by a walk (on: true) or no longer (on: false). */
+  /** Marks e as being spawned by a walk (on: true) or not (on: false). */
   markDispatching(e: AnalysisEntry, on: boolean): void {
     if (on) this.#dispatching.add(e);
     else this.#dispatching.delete(e);
@@ -277,8 +276,8 @@ export function contentOf(item: api.WorkItem): string {
 
 /**
  * Go analysisNeeds: whether the ticket's CURRENT record needs an analysis — an execution ticket (a bundle) on a lane
- * that requires acceptance, not terminal, whose body carries no analysis section; a re-queued entry (retries > 0,
- * polyforge#115) also when the section is the unconfirmed draft an interrupted analysis left behind.
+ * that requires acceptance, not terminal, whose body carries no analysis section; a re-queued entry (retries > 0)
+ * also when the section is the unconfirmed draft an interrupted analysis left behind.
  */
 export function analysisNeeds(face: AnalysisFace, item: api.WorkItem, retries: number): boolean {
   if (wistatus.isTerminal(item.status)) return false;
@@ -718,7 +717,7 @@ async function decideHandWritten(face: AnalysisFace, item: api.WorkItem): Promis
   return answerState({ state: 'decided', outcome: out.kind, ...(out.kind === 'skipped' ? { detail: out.why } : {}) });
 }
 
-/** The answer of an analysis route the closed face no longer takes (W72; Go writeAdmissionErr's DAEMON-410). */
+/** The answer of an analysis route the closed face stops taking (DAEMON-410). */
 export function closedAnswer(path: string): EngineResponse {
   if (path === '/analysis/enqueue') return answerState({ state: 'failed', detail: shuttingDownText });
   return answerError(ERROR_CODES.ErrDaemonGone, shuttingDownText);

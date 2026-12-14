@@ -1,5 +1,4 @@
-// store.ts (polyforge#286 dev.29 E8): Go internal/polyforge/task/store_test.go reproduced (4/4) — the atomic
-// round trip, caller/reporter keys, list order and retention.
+// store.ts: the atomic round trip, caller/reporter keys, list order and retention.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';

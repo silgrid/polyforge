@@ -1,6 +1,6 @@
 package test
 
-// pf76_release_deploy_targets_contract_test.go (polyforge#76): one release
+// pf76_release_deploy_targets_contract_test.go: one release
 // work item deploys every deploy target of the machine - one per Cell
 // whose deploy configuration file exists - one after another. The release
 // lane's deploy step copies every target's `target:` line and the run's

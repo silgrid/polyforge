@@ -84,7 +84,7 @@ func TestDocsTeachTheProjectSkip(t *testing.T) {
 	need("docs/bundles.md", w254Read(t, "docs/bundles.md"),
 		"For a publish-only result set `step.merge.skip = true`", "from publish to wrap and record `published`, not a landing", "frozen at first claim, not written into the lane file")
 
-	// The routing skill and the doctor verb no longer say a step entry has
+	// The routing skill and the doctor verb say no step entry has
 	// one key.
 	for _, p := range []string{"skills/polyforge/SKILL.md", "skills/polyforge/verbs/doctor.md"} {
 		body := w254Read(t, p)

@@ -84,7 +84,7 @@ func waitReclaimedReview(t *testing.T, dir string, round int, bound time.Duratio
 }
 
 // The tool runs as a direct child of the review harness. Kill that
-// process before handoff, leaving the station alive to count the exit.
+// process before the hand-off, leaving the station alive to count the exit.
 func crashReviewWI(t *testing.T, inst *v1Install, title, authored string) string {
 	t.Helper()
 	wi := inst.newWI(t, title, nil, nil)

@@ -79,7 +79,7 @@ export class RemoteWorkstations {
   /**
    * Reads the list once at start. A damaged list (not JSON of schema 1, the wrong mode or owner, a link) is renamed
    * to remote-workstations.json.invalid-<time> and the app starts with none; `invalid` names that file, and orphan
-   * keys are kept for a manual repair. With a readable list, key files of hosts no longer listed are removed: they
+   * keys are kept for a manual repair. With a readable list, key files of hosts absent from the list are removed: they
    * are left by a crash between the two writes of an add or a remove.
    */
   load(): Promise<{ invalid?: string }> {

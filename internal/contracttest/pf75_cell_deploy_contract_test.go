@@ -1,6 +1,6 @@
 package test
 
-// pf75_cell_deploy_contract_test.go (polyforge#75): a deploy that reached
+// pf75_cell_deploy_contract_test.go: a deploy that reached
 // the wrong target once read exactly like a success — the hand-off
 // described the log's target from inference and named another host than
 // the one the deploy had reached. The release lane's deploy step now

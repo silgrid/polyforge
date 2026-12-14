@@ -1,5 +1,3 @@
-// Port of internal/polyforge/gitops/w170_carrier_rewind_repro_test.go (polyforge#286 dev.29 D3b).
-//
 // Repro. After a rewind re-executes the work and rewrites the task repo's
 // commits, the carrier ref on the hub still names the superseded tip. The
 // next publish must reconcile this work item's own carrier (move it to the
@@ -16,7 +14,7 @@ import { taskRefName } from '../../src/gitops/gitops.ts';
 
 // The fixture is the shape: a task repo whose head was carried once, then a
 // rewind rewrote that commit (same work content, new SHA), so the hub's
-// carrier tip is no longer an ancestor of the head the worktree now
+// carrier tip is not an ancestor of the head the worktree now
 // publishes. The carrier must end at the rewritten head.
 test('TestW170CarrierSelfHealsRewrittenTipAfterRewind', { timeout: 120_000 }, async (t) => {
   setIdentity(t);
@@ -38,7 +36,7 @@ test('TestW170CarrierSelfHealsRewrittenTipAfterRewind', { timeout: 120_000 }, as
   // The rewind: the step re-executes and rewrites the work commit. The
   // content is preserved (only the commit message changes here), so the
   // hub's old tip and the new head carry the same work; only the history
-  // shape differs — the old tip is no longer an ancestor of the new head.
+  // shape differs — the old tip is not an ancestor of the new head.
   mustRun('git', '-C', repoDir, 'commit', '-q', '--amend', '-m', 'repo work (rewind rewrite)');
   const rewrittenHead = mustRun('git', '-C', repoDir, 'rev-parse', 'HEAD').trim();
   assert.notEqual(rewrittenHead, publishedHead, 'fixture: the rewind must rewrite the commit SHA');

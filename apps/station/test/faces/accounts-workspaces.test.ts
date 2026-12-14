@@ -452,7 +452,7 @@ test('project candidates come from projects list; a refused or failed list is un
   const listed = await call('GET', '/api/workspaces/projects?profile=default');
   assert.deepEqual(listed.body, { candidates: [{ name: 'alpha', description: 'the alpha line' }, { name: 'beta' }] });
   assert.equal(f.seen().at(-1), 'default|GET /aihub/api/v1/projects');
-  // AUTH-403: a key AIHub no longer accepts for the list.
+  // AUTH-403: a key AIHub has stopped accepting for the list.
   f.world.projectsList = 'forbidden';
   assert.deepEqual((await call('GET', '/api/workspaces/projects?profile=default')).body, { candidates: null, reason: 'unavailable' });
   // No engine runs: the list refuses DAEMON-410.
@@ -601,7 +601,7 @@ test('「从 A 解绑后绑到这里」 releases the project from A first (A kee
   assert.equal(all.status, 200, JSON.stringify(all.body));
   assert.deepEqual(f.mappings('default'), { [b]: ['alpha', 'beta'] });
   assert.deepEqual(f.policy('default'), { [b]: ['alpha', 'beta'] });
-  // A release naming a directory that no longer conflicts is a no-op: a retry after a lost answer is safe.
+  // A release naming a directory clear of conflicts is a no-op: a retry after a lost answer is safe.
   const again = await call('PUT', '/api/workspaces/binding', { path: b, profile: 'default', projects: ['alpha', 'beta'], expectHash: await hashOf(call), release: [a] });
   assert.equal(again.status, 200, JSON.stringify(again.body));
   for (const release of [[], ['relative'], 'x']) {

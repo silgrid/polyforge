@@ -1,4 +1,4 @@
-// datadir.ts — the Host data-dir layout (polyforge#286 dev.29 B2: a port
+// datadir.ts — the Host data-dir layout (a port
 // of internal/polyforge/cellcfg/layout.go; docs/reference/config.md,
 // "Data layout"): the Host root keeps the Host state; every Cell's state
 // lives under <data-dir>/cells/<profile>/; layout-version gates the
@@ -6,12 +6,12 @@
 //
 // Not ported here: cellcfg/hostlock.go (the data dir's flock'd
 // daemon.lock). The station takes that same lock — one engine per data
-// dir, so one owner per work item, a dev.28 Go daemon included — in
+// dir, so one owner per work item, a Go daemon included — in
 // pf-station src/engine/datalock.ts (flock(1) on <data-dir>/daemon.lock,
 // held by a child for the station's lifetime).
 //
 // The refusal texts are kept verbatim, including the ones naming
-// `pf migrate cell-layout`, a verb dev.29 deletes: the texts are part of
+// `pf migrate cell-layout`, a verb the migration drops: the texts are part of
 // the byte-for-byte contract until the lane that drops the verb rewrites
 // them.
 

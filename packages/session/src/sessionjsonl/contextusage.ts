@@ -1,5 +1,4 @@
-// contextusage.ts — the context-window usage a one-shot task's harness stream shows
-// (Go: internal/polyforge/task/context.go's fold over sessionjsonl's, polyforge#286 dev.29 HX1/D3a; cut-list M1).
+// contextusage.ts — the context-window usage a one-shot task's harness stream shows.
 //
 // Counted the way the chat header counts an interactive session of the same harness — pi: the last valid
 // reply's usage plus a chars/4 estimate of every message after it; claude: the last main-chain reply's input +
@@ -389,7 +388,7 @@ export class ContextReader {
     return this.#fold.context();
   }
 
-  /** What has been folded so far: the zero value when nothing has (polyforge#230). */
+  /** What has been folded so far: the zero value when nothing has. */
   context(): Context {
     return this.#fold.context();
   }

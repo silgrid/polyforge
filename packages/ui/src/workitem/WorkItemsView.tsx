@@ -230,7 +230,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, catalogs, 
   section: Section; row: WorkRow; workspace?: string; onList: () => void; onOpenRunning?: Props['onOpenRunning'];
   catalogs?: SettingsHarnessCatalogs; runView?: Props['runView']; decide?: Props['decide'];
 }) {
-  // A phone's detail replaces the page's head: 「← #10 标题」 is its one title row (polyforge#318 W-B2).
+  // A phone's detail replaces the page's head: 「← #1 标题」 is its one title row.
   // Off a phone the detail beside the list has 关闭详情, one in the list's place (a narrow page) 返回列表; the stylesheet
   // shows one of them.
   const phone = usePhone();
@@ -307,7 +307,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, catalogs, 
  * installed (the host pins the installed version when it files the work item; one whose author deleted it is not
  * offered), then the workspace's local lanes — only a host mapping this workspace runs those, which the field's hint
  * says. None at all points at 初始化车道.
- * ×, Esc and 取消 close it at any time (owner 12-03); a create under way goes on, and a toast says how it ended
+ * ×, Esc and 取消 close it at any time; a create under way goes on, and a toast says how it ended
  * (`closed` in onCreated; onUnknown when it may have made the work item).
  */
 /** The 工作流 choice 「由分析建议」: no lane name starts with '@' (bundleName). */
@@ -537,7 +537,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
     const focus = request;
     const onFocused = handled;
     if (!focus || task !== 'task' in focus || !listing) return;
-    // Team messages may name a work item by its slug (polyforge#286) instead of its wi_ ID.
+    // Team messages may name a work item by its slug instead of its wi_ ID.
     const found = 'task' in focus ? rows.find(row => row.id === focus.task && row.profile === focus.profile)
       : rows.find(row => row.id === focus.wi || row.slug === focus.wi);
     if (found) {
@@ -580,7 +580,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   const refs = useMemo(() => project === undefined ? undefined : { project, open: (wi: string) => setReferenced({ wi }) }, [project]);
 
   return <>
-    {/* A phone's is the title row's 「＋」 (polyforge#318 W-B1), named 建工单 as the desktop's button reads. */}
+    {/* A phone's is the title row's 「＋」, named 建工单 as the desktop's button reads. */}
     {actions && !task && listing && workspace && pairs.length > 0 && createPortal(phone
       ? <Button kind="icon" className="work-create-open" aria-label="建工单" title="建工单" icon={<Icon name="plus" />}
         onClick={() => { setNotice(undefined); setCreating(range.option?.key ?? pairs[0].key); }} />

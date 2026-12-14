@@ -1,6 +1,6 @@
 package core
 
-// w30_project_status_test.go — polyforge#30's project deactivation
+// w30_project_status_test.go — project deactivation
 // core: AdminManager.DeactivateProject / RestoreProject. The refusal
 // (CORE-409 NON_TERMINAL_WORK_ITEMS listing EVERY blocking slug, the
 // same rule the hard delete keeps), the state machine (deactivate →

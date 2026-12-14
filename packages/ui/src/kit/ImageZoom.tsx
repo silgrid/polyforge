@@ -3,8 +3,8 @@
 // pointer, a double click or tap switches between the fit and a closer look, a drag pans the zoomed image without
 // losing it, and Esc, × or a click beside the image closes it, focus back on the image. 「打开原图」 shows the image in a
 // window of its own and 「下载」 saves it under its name. The phone apps have no such window, and save through their own
-// saveFile (save-file.ts, dev.30): there the one action is 「保存」, shown only where the app offers saveFile.
-// A ```svg or ```mermaid picture and an .svg file (MarkdownDiagram.tsx, owner 2026-12-05) zoom the same way as the
+// saveFile (save-file.ts): there the one action is 「保存」, shown only where the app offers saveFile.
+// A ```svg or ```mermaid picture and an .svg file (MarkdownDiagram.tsx) zoom the same way as the
 // sanitised SVG itself, never a bitmap of it: as wide as the window, sharp at any zoom; their card's 「SVG」 saves them.
 // After pi-web's ImagePreview (pi-web/components/ImagePreview.tsx): a <dialog> shown modal, the close button focused.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';

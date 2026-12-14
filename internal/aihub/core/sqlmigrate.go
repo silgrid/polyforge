@@ -1,6 +1,6 @@
 package core
 
-// sqlmigrate.go — polyforge#286 (the host's built-in AIHub, P0 G2): the Go
+// sqlmigrate.go: the Go
 // executor of one deploy/sql/<version>/ directory, the in-process twin of
 // .polyforge/deploy.sh's python runner (PYRUNSQL / PYPROBE / the
 // expected_deltas check). The same files, the same semantics:

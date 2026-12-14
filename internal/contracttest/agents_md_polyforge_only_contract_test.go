@@ -3,8 +3,7 @@ package test
 // agents_md_polyforge_only_contract_test.go: the rules only polyforge
 // itself follows stay out of the shipped workflows (they are generic
 // tools) and live in the repository's AGENTS.md, which CLAUDE.md imports.
-// It moved here from the Go driver's principles_test.go when the Go pf
-// was deleted (polyforge#286 dev.29): it only ever read repository files.
+// The test reads only repository files.
 
 import (
 	"io/fs"

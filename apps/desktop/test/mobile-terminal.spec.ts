@@ -3,7 +3,7 @@
 // (workspace-shell-fixture.tsx) while the phone apps still hide its entry: the key bar and its sticky Ctrl and Alt,
 // none of whose buttons takes the keyboard from the terminal; the long-press menu and its 「选择文字」 (the buffer as text
 // a finger selects); 粘贴 through the app's readClipboard; A−/A+ in the 44 px tab bar; the 30-minute banner; a
-// double-tapped word that no longer eats the next composed word (M-SPIKE defect A) and a selection that outlives the
+// double-tapped word that does not eat the next composed word and a selection that outlives the
 // keyboard opening and closing (defect B); 设置 › 终端 › 主题's previews and a tap on one.
 // workspace-shell.spec.ts: the desktop, unchanged.
 import { writeFile } from 'node:fs/promises';

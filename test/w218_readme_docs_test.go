@@ -1,13 +1,12 @@
 package test
 
-// polyforge#218 e2e, as polyforge#286 (dev.29) left it: the platform
-// support matrix of docs/install.md. dev.29 removed the host-installed pf —
+// The e2e on the platform
+// support matrix of docs/install.md: the host-installed pf is removed —
 // the darwin builds, the native macOS run and the macOS Quickstart's
-// machine registration (B6) with it (plan-arch §4.2) — so the matrix now
+// machine registration (B6) with it — so the matrix
 // states the Mac app on Apple silicon (arm64), a Linux amd64 remote host
 // with Docker Compose v2, that no host-installed `pf` remains, and that
-// native Windows is not supported (the macOS Quickstart that recorded the
-// removed path left in polyforge#300).
+// native Windows is not supported.
 //
 // The assertions are on the statements, not the wording: any line pairing
 // the platform with its verdict matches.
@@ -28,8 +27,8 @@ var (
 )
 
 // w218Page answers one doc-set page's body and its
-// whitespace-normalized form (polyforge#254 moved the platform matrix
-// into docs/install.md; the assertions follow the content).
+// whitespace-normalized form (the platform matrix lives in
+// docs/install.md; the assertions follow the content).
 func w218Page(t *testing.T, rel string) (string, string) {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("..", rel))

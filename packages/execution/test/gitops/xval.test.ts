@@ -1,13 +1,13 @@
-// Gate G4 for capsule git (polyforge#286 dev.29 D3b): the TS capsule chain
-// is the Go implementation's on the same input.
+// Gate G4 for capsule git: the TS capsule chain
+// matches the frozen Go cross-validation snapshot on the same input.
 //
 // One scenario — clone an empty hub (aihub's own Manager: the production
 // pre-receive hook), lay the capsule (.gitignore, execution.json, a file over
 // the chain's blob limit, a task repo with agent work under repos/), publish
 // v1, edit both, publish v2, publish a clean tree, read the head and restore
 // the task carrier into a fresh clone — ran with every step on the Go side
-// (GGG, conformance/go/d3bgitxval) before the Go pf was deleted; its snapshot
-// is frozen in conformance/tables/d3b-chain-vectors.json. The TS side runs it
+// (GGG, conformance/go/d3bgitxval), its snapshot
+// frozen in conformance/tables/d3b-chain-vectors.json. The TS side runs it
 // now (TTT).
 //
 // Commit dates and identity are pinned, so TTT must leave a hub with

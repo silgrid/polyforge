@@ -1,7 +1,7 @@
 package git
 
-// Direct unit tests for the git janitor (polyforge#286 dev.30
-// AIHUBMAINT): a pass gives a repo whose last full gc is a week old — or
+// Direct unit tests for the git janitor
+// (AIHUBMAINT): a pass gives a repo whose last full gc is a week old — or
 // never ran — one full `git gc` (not --auto: a work item's small repo
 // never reaches gc.auto's loose-object threshold), records its time in
 // the repo's marker file and logs the size before and after; a repo gc'd

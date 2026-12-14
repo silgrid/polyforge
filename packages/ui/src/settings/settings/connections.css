@@ -10,7 +10,7 @@
 .pf-settings .pf-settings-harness-list button[aria-pressed='true'] { background: var(--blue-bg); color: var(--blue); }
 .pf-settings .pf-settings-harness-list button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .pf-settings-harness-list small { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-/* A desktop lists Pi and Claude Code on the left of the Harness shown (dev.29's layout, owner 12-05); a phone keeps its
+/* A desktop lists Pi and Claude Code on the left of the Harness shown; a phone keeps its
    card of rows (settings-view.css). */
 .pf-settings:not([data-phone]) .pf-settings-harness-split > .pf-settings-harness-list { display: block; width: auto; max-width: none; margin: 0;
   border: 0; border-radius: 0; }

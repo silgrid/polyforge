@@ -4,7 +4,7 @@ package test
 
 // w121_release_gh_repo_repro_test.go: a bug repro.
 //
-// Reported failure (#120): with RELEASE_GH_REPO unset, .polyforge/release.sh
+// Reported failure: with RELEASE_GH_REPO unset, .polyforge/release.sh
 // silently falls back to the public mirror silgrid/polyforge, so a release
 // aimed at the internal repo publishes/verifies against the wrong repo — the
 // v2.20.10 tag was pushed to the internal repo but `gh release create`
@@ -26,7 +26,7 @@ package test
 // default to silgrid/polyforge on the public side), and the tag/release split
 // that burned v2.20.10 is refused by comparing GH_REPO with REMOTE's GitHub URL
 // (test/w372_release_lane_test.go). The fail-loud cost a release attempt of its
-// own (#155's first invocation refused). This file keeps the half that still
+// own. This file keeps the half that still
 // holds: an unset RELEASE_GH_REPO never reaches the public repo.
 
 import (

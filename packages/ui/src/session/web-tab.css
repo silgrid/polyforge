@@ -1,4 +1,4 @@
-/* 网页 tab (WebTab.tsx, PORTS polyforge#308): a toolbar row over a dev server's page, filling the pane's content. */
+/* 网页 tab (WebTab.tsx): a toolbar row over a dev server's page, filling the pane's content. */
 .web-tab { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .web-tab[hidden] { display: none; }
 .web-tab-toolbar { display: flex; flex: none; align-items: center; gap: 2px; padding: 4px 6px; border-bottom: 1px solid var(--line); }

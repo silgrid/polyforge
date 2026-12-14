@@ -1,5 +1,5 @@
 // A scripted project session for the two gate fixtures. The guard never
-// interprets verdicts; read the accepted handoff, not the step's script.
+// interprets verdicts; read the accepted hand-off, not the step's script.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 

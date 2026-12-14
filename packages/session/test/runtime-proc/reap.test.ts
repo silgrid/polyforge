@@ -1,4 +1,4 @@
-// Crash-orphan reaping (polyforge#286 dev.29 D1b; converged in polyforge#572 S4). Go: internal/polyforge/runtime/reap_test.go
+// Crash-orphan reaping
 // — the sweep needs no recorded pid, so no journal is written or read. Every process is this test's own, every
 // marker unique to the run.
 import { test } from 'node:test';

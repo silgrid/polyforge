@@ -1,4 +1,4 @@
-// secretpat — the one secret-shape scanner (polyforge#286 dev.29 B3; Go:
+// secretpat — the one secret-shape scanner (Go:
 // internal/common/secretpat). scan answers the first matching pattern name,
 // mask replaces every credential-shaped substring. AIHub (Go) enforces the
 // same list before a message row is stored (CORE-422); the TS pf masks a

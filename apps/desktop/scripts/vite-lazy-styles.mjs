@@ -1,7 +1,7 @@
 // Keeps a lazily loaded view's stylesheets in the page's one stylesheet, where a static import of the view would have
-// put them (BUNDLESPLIT, dev.30; src/renderer/lazy-view.tsx). A view split into its own chunk would otherwise bring its
-// CSS as a stylesheet of its own, added after the page's when it loads: rules of equal specificity then win where they
-// used to lose (a hidden panel shown, a disabled button's cursor). So the importer marks the view's old import place:
+// put them (BUNDLESPLIT; src/renderer/lazy-view.tsx). A view split into its own chunk would otherwise bring its
+// CSS as a stylesheet of its own, added after the page's when it loads: rules of equal specificity then win where a
+// static import would have them lose (a hidden panel shown, a disabled button's cursor). So the importer marks the view's old import place:
 //
 //   import './lazy-styles.ts?of=@polyforge/ui/memory';
 //

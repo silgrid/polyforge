@@ -1,8 +1,8 @@
 import { contextWork } from '@polyforge/execution';
 import { checkVersionTicket, milestoneAfterCutoff } from '@polyforge/host';
 const workCalls = contextWork({ versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff });
-// ops.test.ts — the ops of verbs/queue called directly, as the station does
-// (polyforge#286 dev.29 C2, F1): queue, queueItems, recall, memoryShow over
+// ops.test.ts — the ops of verbs/queue called directly, as the station does:
+// queue, queueItems, recall, memoryShow over
 // a fake Cell AIHub and a fake station face, no CLI and no socket. The CLI
 // faces of the same ops are judged by golden.test.ts (the Go goldens).
 
@@ -126,7 +126,7 @@ test('queueItems: every mapped project, a deactivated one skipped, rows marked t
   assert.equal(items[0]!.analysis_missing, false);
 });
 
-// --mine (polyforge#286 dev.31): AIHub filters the list by the key's user and echoes the value it applied
+// --mine: AIHub filters the list by the key's user and echoes the value it applied
 const minePage = (mine: string | null) => page.slice(0, -1) + (mine === null ? '' : `,"mine":"${mine}"`) + '}';
 
 test('queue --mine: each of any, reported, assigned and ran goes to AIHub as ?mine=, the echoed page byte for byte', { timeout: 10_000 }, async () => {

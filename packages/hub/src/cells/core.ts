@@ -1,4 +1,4 @@
-// core.ts — one Cell's own state as the Cell face keeps it (polyforge#286 dev.29 E5). Go: the *Daemon fields the
+// core.ts — one Cell's own state as the Cell face keeps it. Go: the *Daemon fields the
 // Cell-face files read and write — drain.go (effectiveKey, connNotice, keyCheck), heartbeat.go
 // (hb), machineface.go (face), reload.go (lastAppliedFile, reloadStatus, execDisabled, maxConfigured,
 // CellMaxConcurrentJobs, commandPath) — and the runtime pieces they reach (d.rt, d.q, d.tasks, d.live, d.hub, …),
@@ -97,7 +97,7 @@ export interface HubPorts {
    * it does not resolve). A bind writes no pin: the first claim pins the lane on the host that runs it.
    */
   laneExclusive(project: string, lane: string): Promise<boolean>;
-  /** the heartbeat's live jobs (FLEET, dev.31): this Cell's GET /status rows projected (engine/live.ts) */
+  /** the heartbeat's live jobs: this Cell's GET /status rows projected (engine/live.ts) */
   liveJobs(): Promise<api.MachineLiveJob[]>;
   /** the heartbeat's live slots: this Cell's job ceiling, held and pending slots, its task limit and running tasks */
   liveSlots(): Promise<api.MachineLiveSlots>;

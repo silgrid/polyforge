@@ -188,7 +188,7 @@ test('a refused edit puts the history back; 改后重发 brings back the draft a
   await actions(page, '历史提问').getByRole('button', { name: '从此处编辑' }).click();
   await composer(page).fill('改过的提问');
   await page.getByRole('button', { name: '发送', exact: true }).click();
-  // The refusal is the sent message's, under it at the end of the conversation (polyforge#324).
+  // The refusal is the sent message's, under it at the end of the conversation.
   const sent = thread(page).locator('article[data-pending]').filter({ hasText: '改过的提问' });
   await expect(sent.getByRole('alert')).toContainText('请用「新会话」');
   await expect(thread(page).getByText('Pi 历史回答', { exact: true })).toBeVisible();

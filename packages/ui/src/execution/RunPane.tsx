@@ -179,7 +179,7 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
   const [selected, setSelected] = useState<string>();
   const [tab, setTab] = useState<string>();
   const [handbook, setHandbook] = useState<ButlerRow>();
-  // Answered questions stay on screen greyed; the host's next read no longer lists them.
+  // Answered questions stay on screen greyed; the host's next read omits them.
   const [answered, setAnswered] = useState<readonly { row: string; item: ButlerPending; label: string }[]>([]);
   const consumed = useRef<Props['focusRequest']>(undefined);
   const shown = project ? cards.filter(card => `${card.row.profile}/${projectOf(card)}` === project) : cards;

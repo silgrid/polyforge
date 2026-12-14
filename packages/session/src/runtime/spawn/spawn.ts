@@ -15,7 +15,7 @@ export interface Derivation<F extends Stdio> {
   /**
    * Go: proc.Terminate — closes stdin first (the harness's orderly shutdown request), then kills the whole
    * group TERM → bounded wait → KILL — directly, also after node reaped the child (its pid, and so its pgid,
-   * may by then carry a stranger: the tiny reuse window #572 S4 accepted); rejects (PfError) when the group
+   * may by then carry a stranger: the accepted tiny reuse window); rejects (PfError) when the group
    * survives boundMs.
    */
   terminate(boundMs: number): Promise<void>;

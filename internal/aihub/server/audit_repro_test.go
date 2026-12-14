@@ -1,7 +1,7 @@
 package server
 
-// Regression tests for the 2026-10-13 audit items B5 / B11 / B12
-// (polyforge#146): memory search honors project=, non-member memory
+// Regression tests for the audit items B5 / B11 / B12:
+// memory search honors project=, non-member memory
 // reads answer 404, and dependency reads surface DB errors as 5xx.
 
 import (

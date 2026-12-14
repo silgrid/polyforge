@@ -1,6 +1,6 @@
 // capsulegc.ts — the rebuildable-build-products layer behind `pf doctor`'s
-// "rebuildable artifacts" row (polyforge#286 dev.29 C8; Go:
-// internal/polyforge/capsulegc/capsulegc.go, polyforge#127). A repository
+// "rebuildable artifacts" row (Go:
+// internal/polyforge/capsulegc/capsulegc.go). A repository
 // declares at its root the directories holding only rebuildable build
 // products (`rebuild_dir=<dir>` lines in .polyforge/capsule-gc.conf); this
 // layer parses the declaration, reads it from a committed ref, probes a
@@ -14,7 +14,7 @@
 // declared directory from the clone's root (a symlink or non-directory
 // refuses) immediately before an rm that never follows a symlink — the
 // same refusal, with the check-then-act window Go's os.Root closes
-// (a difference from Go since dev.29).
+// (a difference from Go).
 
 import { lstatSync, rmSync } from 'node:fs';
 import { posix } from 'node:path';

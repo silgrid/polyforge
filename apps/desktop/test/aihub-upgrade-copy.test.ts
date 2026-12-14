@@ -1,4 +1,4 @@
-// The words of a shared AIHub's 「版本与升级」 and 「升级…」 (shared/aihub-upgrade-copy.ts, polyforge#302): the page never
+// The words of a shared AIHub's 「版本与升级」 and 「升级…」 (shared/aihub-upgrade-copy.ts): the page never
 // says 工作站, 客户端, 宿主机 or Cell (the release's bundle check refuses a page that does); every phase has its words.
 import assert from 'node:assert/strict';
 import test from 'node:test';

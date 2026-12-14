@@ -1,4 +1,4 @@
-// helpers.ts — the admin verbs' test bench (polyforge#286 dev.29 C3): an
+// helpers.ts — the admin verbs' test bench: an
 // in-process pf run (Go's runPf/runDelete/runProjects: the whole CLI with an
 // explicit stdin) against a fake station on a unix socket — GET /profiles
 // answers an empty index (the default Cell), /aihub/<path> goes to the

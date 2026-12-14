@@ -1,4 +1,4 @@
-// The desktop composition layer's wiring of the run views (polyforge#572 ui#21): the work page's step view and the
+// The desktop composition layer's wiring of the run views: the work page's step view and the
 // 运行态 flyout's per-step table read and write through this host's clients. The packages cannot import each other
 // (arch.tsv: ui-workitem, ui-execution and ui-workspace allow no edge between them), so the pages receive render
 // callbacks and the vocabulary as props.

@@ -2,7 +2,7 @@ package server
 
 // carries: internal/aihub/memory/store.go, internal/aihub/memory/browse.go, internal/aihub/server/w107_ownername_test.go, docs/design/polyforge-vnext/06-memory-search.md
 
-// w107_ownername_test.go — polyforge#107 AC1: every read face (by id,
+// w107_ownername_test.go — every read face (by id,
 // keyword with an excerpt, browse) serves the owner's display name, read
 // live from the users table — an admin rename shows on the next read,
 // because no snapshot is stored. The assertions work on the served JSON,

@@ -43,7 +43,7 @@ test('returns the snapshot the host names and reports a failed write', async t =
   assert.deepEqual(await saveWorkstationSessionDefault(change), defaults);
   response = Response.json({ harnessDefaults: [{ ...pi, effort: 'high' }, claude] });
   assert.deepEqual(await saveWorkstationSessionDefault(change), [{ ...pi, effort: 'high' }, claude]);
-  // The host's answer is taken as it came; the page no longer re-checks its shape.
+  // The host's answer is taken as it came; the page does not re-check its shape.
   response = Response.json({ harnessDefaults: [pi, pi] });
   assert.deepEqual(await readWorkstationSessionDefaults(), [pi, pi]);
   response = Response.json({ harnessDefaults: [{ ...pi, modelOptions: [] }, claude] });
@@ -61,7 +61,7 @@ test('writes the new-session point as {harness, access} and returns the snapshot
     return response;
   });
   assert.deepEqual(await saveWorkstationSessionDefault(input), saved);
-  // Whatever snapshot comes back is what the page shows; the host's `saved` echo is no longer re-checked.
+  // Whatever snapshot comes back is what the page shows; the host's `saved` echo is not re-checked.
   response = Response.json({ harnessDefaults: defaults, saved: { harness: 'claude', access: points.ask } });
   assert.deepEqual(await saveWorkstationSessionDefault(input), defaults);
 });

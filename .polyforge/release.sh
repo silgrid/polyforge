@@ -17,7 +17,7 @@
 # sit at it (HEAD is one of the pins' shas) and it must be on the origin default branch's
 # history (an ancestor-or-equal of origin/$BRANCH) - a pinned commit the
 # default branch has moved PAST still releases, exactly the shape the
-# origin-head release could not; one the branch no longer carries refuses.
+# origin-head release could not; one the branch does not carry refuses.
 # A run without --pins, or a pins file that is not that shape, refuses with
 # nothing built or published: the release object is never a branch head
 # and never guessed. An old script whose --help does not declare --pins is
@@ -26,8 +26,7 @@
 # Version scheme: vX.Y.Z semver. The floor is the highest semver among the tags
 # on ORIGIN (git ls-remote; local tags are ignored, and a failing ls-remote is
 # fatal - there is no silent fallback); the bump is applied to it. Versions
-# compare by plain SemVer precedence, with no version-line exception (the
-# v2.20.x / v0.1.x -> v0.2.0 cutover was deleted in polyforge#300); --verify
+# compare by plain SemVer precedence, with no version-line exception; --verify
 # judges a tag against every other one.
 # Suffixed versions: a repository that carries the optional
 # .polyforge/release.conf - lines `suffix=<name>` (one alphanumeric identifier
@@ -128,7 +127,7 @@
 #   2. design-doc cross-reference gate (docs/design/polyforge-vnext/tools/
 #      check-xrefs.py, the Makefile's `xrefs` check; python3 is REQUIRED here -
 #      unlike `make xrefs`, a release never skips it). The release runs NO
-#      test gate of its own (polyforge#154): the green integrate batch's
+#      test gate of its own: the green integrate batch's
 #      own full-gate run - the run that made the batch green, on exactly
 #      the pinned commits this script releases - is the test evidence, and
 #      the release notes name the batch (see "The green batch's pins"
@@ -137,8 +136,7 @@
 #   3. build the binary (GOWORK=off make release VERSION=<tag>) -> the
 #      AIHub server's one binary, cmd/aihub for linux-amd64; build the image
 #      from it (the image stays linux/amd64-only, entrypoint `/aihub`)
-#      tagged ghcr.io/silgrid/polyforge-aihub:<tag> (the pi-web package
-#      left the release with pi-web/ in polyforge#286 dev.30);
+#      tagged ghcr.io/silgrid/polyforge-aihub:<tag>;
 #   4. git tag <tag> + git push origin <tag> (NO force): the atomic claim of the
 #      version. If the tag exists on origin the run stops, nothing published;
 #   5. docker push; write aihub-image.digest (the bare image digest
@@ -166,8 +164,8 @@
 #      Bundle (tools/release).
 # Last lines on stdout: version=<tag>, commit=<sha>, notes=<release url>.
 #
-# The green batch's pins: the release object and the test evidence
-# (polyforge#154). The lane resolves the project's most recent green
+# The green batch's pins: the release object and the test evidence.
+# The lane resolves the project's most recent green
 # integrate batch (pf run release-object: its record's main
 # is every judged repo's green head) and hands the whole group to this
 # script. This repo's own pin is released - the tag, the image, the
@@ -194,15 +192,15 @@
 # origin); the PR-only check over previous-tag..tag, owner-direct allowlist
 # included (needs the commits locally: git fetch origin first); release exists
 # with EXACTLY the 1 payload asset + SHA256SUMS + release-manifest.json
-# (a release made before polyforge#286 dev.30, which still carries the
-# pi-web tarball, fails this check: it audits the current asset set only);
+# (a release that still carries the
+# pi-web tarball fails this check: it audits the current asset set only);
 # sha256sum -c SHA256SUMS on the downloaded assets; release-manifest.json is
 # exactly what manifest_of derives from the tag, its commit and SHA256SUMS;
 # aihub-image.digest is exactly sha256:<64 hex> and the registry digest of
 # ghcr.io/silgrid/polyforge-aihub:<tag> equals it.
 # Exit 0 iff all pass.
 #
-# PR-only check (polyforge#163): main's FIRST-PARENT history from the previous
+# PR-only check: main's FIRST-PARENT history from the previous
 # release tag to the released commit must consist only of commits GitHub records
 # as the merge commit of a merged PR - `gh api
 # repos/<repo>/pulls?state=closed&sort=updated&direction=desc`, the merged PR
@@ -212,7 +210,7 @@
 # commit->PR index (`commits/<sha>/pulls`, GraphQL associatedPullRequests, PR
 # search) is deliberately NOT consulted: GitHub's index can be empty even for a
 # merged PR's own merge commit, so an empty index answer must never be read as
-# "no PR" (the v2.20.22 release was refused exactly that way).
+# "no PR".
 # Only rows GitHub reports as merged (merged_at set) are associations: a closed,
 # unmerged PR still carries its test-merge merge_commit_sha, which is not a
 # merged PR and must not pass. The merged-PR list is paged newest-updated first
@@ -237,8 +235,8 @@
 # pushed with the pre-push hook's PF_ALLOW_MAIN_PUSH override) passes only if
 # GitHub records that very commit as the PR's merge commit; otherwise it is
 # refused - merge with gh pr merge --merge.
-# The one exception is the owner-direct allowlist (OWNER_DIRECT_EMAILS below,
-# polyforge#240): a first-parent commit whose git AUTHOR EMAIL exactly equals an
+# The one exception is the owner-direct allowlist (OWNER_DIRECT_EMAILS
+# below): a first-parent commit whose git AUTHOR EMAIL exactly equals an
 # allowlisted email passes whatever its shape, and each one prints an audit line
 # `PASS pr-only: owner-direct: <sha> <author email>` (release mode and --verify
 # alike). Author email only - name and committer are not consulted, and the
@@ -246,11 +244,12 @@
 # line is the record). It does not launder anything: every other commit in the
 # range is still checked and any refusal blocks the release. The workspace /
 # step-agent identity (the workspace git user.email - the same identity every
-# step agent commits with) is deliberately NOT allowlisted:
-# polyforge#149 was an agent pushing straight to main, and this gate must keep
-# refusing that. The allowlist is read from the environment (OWNER_DIRECT_EMAILS,
+# step agent commits with) is deliberately NOT allowlisted: an agent
+# pushing straight to main is exactly what this gate must keep
+# refusing. The allowlist is read from the environment (OWNER_DIRECT_EMAILS,
 # empty by default; a fork may also carry its own value in this file). It is
-# a legacy bridge for the owner's pre-existing direct commits on main: delete
+# a bridge for the owner's direct commits on main that predate the PR-only
+# rule: delete
 # it (and this paragraph) once every change goes through the standard
 # PR-review-merge route (the open-source route).
 # The second exception names commits, for one run: RELEASE_ALLOW_COMMITS lists
@@ -292,14 +291,14 @@
 #     it re-reads the release and the registry right before each publish
 #     action (docker push, the release create/upload) and refuses, with
 #     nothing more pushed, when either changed since it first read them or
-#     can no longer be read.
+#     is unreadable.
 # Contradictions refuse with nothing published, for a human: V not the
 # highest tag of its line, assets this script never publishes, published
 # SHA256SUMS/release-manifest.json next to a missing payload (the sums name
 # bytes no rebuild reproduces), published assets that fail their SHA256SUMS,
 # a published digest the registry does not hold. An unreadable GitHub release
 # or registry is a retryable refusal, never read as "missing". A tag whose
-# commit is no longer origin/main's head cannot be resumed here.
+# commit is not origin/main's head cannot be resumed here.
 #
 # Environment overrides (mainly for the fake-env tests):
 #   RELEASE_XREFS_CMD   xrefs gate command        (default: python3 -I
@@ -353,7 +352,7 @@ SUFFIX=""; UPSTREAM=""; ULS=""; TAG_RE="$SEMVER_RE"
 # human's to shorten (see notes_commit_list and the notes step below).
 NOTES_MAX=125000
 NOTES_LIST_BUDGET=120000
-# Owner-direct allowlist (polyforge#240; see the PR-only check above): author
+# Owner-direct allowlist (see the PR-only check above): author
 # emails, space-separated, whose direct commits pass the PR-only check. Empty
 # by default - every change goes through PR-review-merge. Forks carrying
 # owner-direct history set OWNER_DIRECT_EMAILS in the environment (or their
@@ -945,8 +944,8 @@ if [ -n "$DEV" ]; then
 else
 # A commit that already carries its release tag on origin is never released as
 # a second version: that release is RESUMED. An earlier run may
-# have died after the claim (#120, #265), or a later lane may carry it on to
-# deploy (#285); before, every such run was refused and the version burned.
+# have died after the claim, or a later lane may carry it on to
+# deploy; refusing such a run burns the version for nothing.
 HEADTAGS=$(tags_at "$LS" "$COMMIT")
 case "$(printf '%s\n' "$HEADTAGS" | grep -c . || true)" in
   0)
@@ -1001,7 +1000,7 @@ NEED_IMAGE=1; DIGEST=""
 # second lane, a hand run, an orphaned earlier run): unlike a fresh release it
 # holds no exclusive claim. So it snapshots what is published when it reads
 # it, and re-reads both right before each publish action (resume_recheck):
-# any change, or a state that can no longer be read, refuses with nothing
+# any change, or an unreadable state, refuses with nothing
 # more pushed - it never publishes from a stale picture.
 REL_SNAP=""; REG_SNAP=""; PUSHED_BY_RUN=""
 rel_snap_of() {   # <exists> <draft> <asset names>: one comparable line
@@ -1095,11 +1094,10 @@ fi
 
 # 1b'''. preflight: every machine prerequisite of the rest of
 # the run is checked HERE, before the gates, the build and the claim, and
-# every problem is reported in ONE message. Before it, a missing prerequisite
-# surfaced in the middle of the run: the node major at the build (#144),
-# the ghcr.io push credential only AFTER the tag was pushed (#265: the login
-# was skipped because docker's config already named ghcr.io, with a
-# credential that could not push).
+# every problem is reported in ONE message. Without it a missing
+# prerequisite surfaces only in the middle of the run: the node major at
+# the build, the ghcr.io push credential (docker's config naming ghcr.io
+# is no proof the stored credential can push) - after the tag is claimed.
 #   - tools: git gh docker npm node sha256sum, plus make and go for the
 #     default build, and python3 always (the green batch's pins file is
 #     parsed with it; the default xrefs gate and the default dependency
@@ -1107,7 +1105,7 @@ fi
 #     preflight problem, never a gate verdict), and, for the default
 #     dependency audit's Go surface (a root go.mod gives the engine's audit
 #     command its --go flag: govulncheck loads every Go package), go and
-#     govulncheck (polyforge#113: the audit runs on the release host after
+#     govulncheck (the audit runs on the release host after
 #     the build);
 #   - node: its major must equal the repo-root .nvmrc's (when present) - for
 #     the build on this host;
@@ -1124,7 +1122,7 @@ pf_problem() { PF_PROBLEMS="$PF_PROBLEMS
   - $*"; }
 _need="git gh docker npm node sha256sum python3"
 [ -n "${RELEASE_BUILD_CMD:-}" ] || _need="$_need make go"
-# the default dependency audit's Go surface (polyforge#113): a root go.mod
+# the default dependency audit's Go surface: a root go.mod
 # gives the engine's audit command --go, whose govulncheck loads every Go
 # package - so the release host needs go and govulncheck, checked HERE
 if [ -z "${RELEASE_AUDIT_CMD:-}" ] && [ -f go.mod ]; then
@@ -1232,7 +1230,7 @@ fi
 # one stays claimed, resumable).
 if [ -n "$RESUME" ]; then NOCLAIM="$TAG stays claimed and resumable"; else NOCLAIM="no version claimed ($TAG is still free)"; fi
 
-# polyforge#14: a committed notes file is published as it is, so it must
+# A committed notes file is published as it is, so it must
 # respect GitHub's release-notes limit itself; refusing here, before the
 # gates and the build, costs no test-gate run. Over the limit the release
 # refuses - never truncated: a human's text is the human's to shorten. A
@@ -1380,7 +1378,7 @@ fi
 NOTES="docs/release-notes/$TAG.md"
 if [ -z "$REL_EXISTS" ]; then
   if [ -s "$NOTES" ]; then
-    # polyforge#14: over the limit the file already refused before the
+    # Over the limit the file already refused before the
     # gates (nothing built or published); here it only rides along.
     cp "$NOTES" "$WORK/notes.md"
   else
@@ -1418,7 +1416,7 @@ if [ -z "$REL_EXISTS" ]; then
       for _a in $ALLOW_COMMITS; do printf -- '- %s %s\n' "$_a" "$(git log -1 --format=%s "$_a")"; done
     } >>"$WORK/notes.md"
   fi
-  # polyforge#14: the assembled notes (list or committed file plus the
+  # The assembled notes (list or committed file plus the
   # sections above) must respect the limit too - a release never dies on
   # it after the claim (the generated list is cut by its budget; this
   # catches a committed file that only the appended sections push over).

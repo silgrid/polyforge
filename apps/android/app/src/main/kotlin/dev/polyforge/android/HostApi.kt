@@ -12,7 +12,7 @@ import java.net.UnknownHostException
 import javax.net.ssl.SSLException
 
 /**
- * The native client of one host's pairing and device API (AH handoff §3). Only these fixed paths on hosts the user
+ * The native client of one host's pairing and device API. Only these fixed paths on hosts the user
  * added; no `Origin` or `Sec-Fetch-*` header (a native client, AH §3); never follows redirects; branches on the
  * reply's `code`, never on its text. Tickets, credentials, keys and cookie values never reach a log or a message.
  *
@@ -215,8 +215,8 @@ class HostApi(
     companion object {
         const val COOKIE = "pi_web_session"
         /**
-         * The names a login's cookie is kept under in the WebView for `origin` (B21, #307): pi_web_session, and at an origin
-         * with an explicit port also pi_web_session_<port>, which the host reads first (dev.31 station auth.ts).
+         * The names a login's cookie is kept under in the WebView for `origin`: pi_web_session, and at an origin
+         * with an explicit port also pi_web_session_<port>, which the host reads first (station auth.ts).
          */
         fun cookieNames(origin: String): List<String> {
             val port = try { java.net.URI(origin).port } catch (_: Exception) { -1 }

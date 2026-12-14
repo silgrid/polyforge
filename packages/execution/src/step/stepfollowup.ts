@@ -9,7 +9,7 @@
 // this machine holds the session. A report is made at once, not pending: the same report again is the same row.
 //
 // An item reported a second time (a second work item, or the step judging it the same as an existing one with
-// recurs) is no longer a note but a check to write: the report files one work item for it, claiming the item in the
+// recurs) is not a note but a check to write: the report files one work item for it, claiming the item in the
 // same AIHub transaction, so a third report files none. Its source is ai, so it waits for a maintainer's approval.
 //
 // Reach: step agents only (stepcall.ts), and only their own work item.

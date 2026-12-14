@@ -25,7 +25,7 @@ const remoteProblem = (value: string) => remotePattern.test(value.trim()) ? unde
 const who = (user: { name?: string; email?: string }) => user.email ? `${user.name ? `${user.name} ` : ''}<${user.email}>` : user.name ?? '';
 
 /**
- * 设置 › 主机 › Git 与 GitHub (owner 12-06, polyforge#314): one page of three sections — 提交身份 (identity, the host's
+ * 设置 › 主机 › Git 与 GitHub: one page of three sections — 提交身份 (identity, the host's
  * git identity, this file), GitHub 账号 (account) and gh 命令行 (gh, @polyforge/ui/host SettingsGitHub), the ids
  * openSettings('github', { section }) opens at. The identity section stays with the desktop while its read and change
  * live in ui/settings (P28 moves that client into ui/host); until then the desktop assembles the page.
@@ -39,7 +39,7 @@ export function SettingsGitPage({ connected }: { connected: boolean }) {
 }
 
 /**
- * 设置 › 主机 › Git 与 GitHub › 提交身份 (owner 12-06, polyforge#314: a section of its own on Git 与 GitHub, before the
+ * 设置 › 主机 › Git 与 GitHub › 提交身份 (a section of its own on Git 与 GitHub, before the
  * GitHub account and gh): who the commits on the shown host are by (packages/host/src/git-identity.ts) — the default
  * identity, the per-remote rules this section manages, and the includes written by hand in ~/.gitconfig, shown
  * read-only. Each group saves in place (its ✓); removing a rule asks first. A phone shows the default identity only:

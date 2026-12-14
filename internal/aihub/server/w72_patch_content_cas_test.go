@@ -1,6 +1,6 @@
 package server
 
-// w72_patch_content_cas_test.go (polyforge#72, u2 — AC4): PATCH
+// w72_patch_content_cas_test.go (u2 — AC4): PATCH
 // /work-items/{id} carries an optional `expected_updated_at` — the
 // `updated_at` the writer read. A version that changed in between is
 // refused CORE-409 CONTENT_STALE and the row is untouched; a fresh one

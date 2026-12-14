@@ -1,5 +1,5 @@
 // carries: apps/desktop/src/renderer/style.css, packages/ui/src/kit/screen-density.ts, packages/ui/src/kit/shell-preferences.ts, apps/desktop/src/renderer/**/*.css, apps/desktop/src/renderer/fonts/**
-// The interface type on a 普通屏 (owner 12-04: small medium-weight text blurred on a 2K screen at 1x). Every visible text
+// The interface type on a 普通屏 (small medium-weight text blurs on a 2K screen at 1x). Every visible text
 // outside the conversation's, in the shell, its side panels, its pages and every 设置 page, is read twice on one page:
 // at device scale 2 (a 高清屏: the design) and 1 (a 普通屏), with 界面字号 at the design's 12 on both. On the 普通屏 a
 // text of 13px or less drawn at 500–650 takes 400, one at 700 or more takes 600, larger text keeps its weight, and no
@@ -99,7 +99,7 @@ test('on a 普通屏 small interface text takes the regular weight, its bold tit
   expect(problems).toEqual([]);
 });
 
-// Fonts as pi-web's (owner 12-04): the system's UI font first for the interface and the conversation, and code in the
+// Fonts as pi-web's: the system's UI font first for the interface and the conversation, and code in the
 // bundled Noto Sans Mono, which the page loads from its own assets (it works offline, in the app and in a browser).
 test('the interface and the conversation use the system font first, code the bundled Noto Sans Mono from the page', async ({ page, request }) => {
   const fonts: string[] = [];

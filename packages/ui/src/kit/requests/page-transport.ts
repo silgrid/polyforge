@@ -1,4 +1,4 @@
-// The page transport (shared/pi-web.ts until #572 T3E): the workstation connection's own HTTP mechanics — the login
+// The page transport : the workstation connection's own HTTP mechanics — the login
 // cookie or the browser session, a lost login renewed once, the request's own time, the page's request link and the
 // tracked fetch — under the typed calls (contract's PageClient), which name every route.
 import { pageFetch } from './page-fetch.ts';

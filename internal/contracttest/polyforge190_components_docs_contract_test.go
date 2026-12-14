@@ -1,7 +1,7 @@
 // carries: docs/upgrade.md
 //
-// polyforge#286 dev.29 deletes `pf components` (the launcher switches the
-// Bundle), so the routing skill's components fragment is gone and not
+// `pf components` is gone (the launcher switches the
+// Bundle), so the routing skill's components fragment is not
 // pinned here.
 package test
 
@@ -13,10 +13,9 @@ import (
 )
 
 func TestComponentsUpgradeDocs(t *testing.T) {
-	// dev.29 removed `pf components` (plan-arch §4.2, polyforge#286): the
-	// commands reference no longer carries its section; upgrade.md's
-	// history keeps the record (the v0.2.x image's page left in
-	// polyforge#300).
+	// `pf components` is gone: the
+	// commands reference carries none of its section; upgrade.md's
+	// history keeps the record.
 	root := filepath.Join("..", "..")
 	checks := map[string][]string{
 		"docs/upgrade.md": {"polyforge#190", "SHA256SUMS", "harness", "Podman", "previous"},

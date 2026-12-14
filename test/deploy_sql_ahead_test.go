@@ -1,7 +1,7 @@
 package test
 
 // deploy_sql_ahead_test.go — deploy.sh applies the schema its target
-// carries (polyforge#301 REG-SCOPE, rule 甲, owner 12-06): every
+// carries: every
 // deploy/sql/<v> directory of the target's own tree that sorts after the
 // target (and after the running version) on the target's major line is an
 // upgrade candidate its probe judges, as `pf aihub migrate` compares the
@@ -49,7 +49,7 @@ func TestDeployTargetCarriesItsAheadSchema(t *testing.T) {
 	for _, c := range []struct{ name, running, target, want string }{
 		// the shared AIHubs today: dev.31 running, the beta's rc target
 		{"an rc target over dev.31", "v0.3.0-dev.31", "v0.3.0-rc.1", "v0.3.0 v0.3.1"},
-		// a dev target likewise (dev.31 used to leave v0.3.1 out)
+		// a dev target likewise (must not leave v0.3.1 out)
 		{"a dev target over a dev build", "v0.3.0-dev.30", "v0.3.0-dev.31", "v0.3.0 v0.3.1"},
 		// the formal release after the beta: its own tag's dir and the one ahead
 		{"the formal release over the rc", "v0.3.0-rc.1", "v0.3.0", "v0.3.0 v0.3.1"},

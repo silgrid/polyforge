@@ -1,6 +1,6 @@
 import Foundation
 
-/// The page's host switcher (owner 12-05 「乙」, the bridge's listHosts / switchHost; M-NAV draws it), as the Android
+/// The page's host switcher (「乙」, the bridge's listHosts / switchHost; M-NAV draws it), as the Android
 /// app's HostSwitch.kt: the saved hosts as the page sees them (nothing new is stored: the host list and its probe
 /// results), what a switch does before anything is loaded, and a failed switch's reason. AppModel runs it.
 public enum HostSwitch {
@@ -31,7 +31,7 @@ public enum HostSwitch {
 
     public static let notFound = "这台主机已不在 App 的主机列表里。"
 
-    /// Nothing for the page's own host, a refusal (no longer saved, revoked), or a login to the host first.
+    /// Nothing for the page's own host, a refusal (unsaved, revoked), or a login to the host first.
     public static func plan(id: String, hosts: [PairedHost], current: String?) -> Plan {
         guard let host = hosts.first(where: { $0.id == id }) else { return .refuse(code: "not-found", message: notFound) }
         if host.id == current { return .current }

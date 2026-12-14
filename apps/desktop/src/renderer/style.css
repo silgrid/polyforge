@@ -4,7 +4,7 @@
 @import './fonts/noto-sans-mono.css';
 :root {
   color-scheme: light;
-  /* The fonts as pi-web's (owner 12-04): the system's UI font, Chinese after it; code in the bundled Noto Sans Mono
+  /* The fonts as pi-web's: the system's UI font, Chinese after it; code in the bundled Noto Sans Mono
      (fonts/noto-sans-mono.css), then pi-web's fallbacks. Every stylesheet takes its fonts from these two. */
   --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   --pf-font-mono: 'Noto Sans Mono', 'JetBrains Mono', 'Fira Code', 'Consolas', ui-monospace, 'PingFang SC', 'Microsoft YaHei', monospace;
@@ -56,7 +56,7 @@
    written calc(N * var(--pf-ui-scale, 1)), 界面字号 over its design size of 12, and so are the fixed heights of the
    form controls (inputs, selects, text areas, .desktop-button) outside the touch layouts, so a control keeps its text's
    proportions and its neighbours' height. On a 普通屏 (screen-density.ts) small
-   medium-weight Chinese text runs its strokes together (owner 12-04, a 2K screen at 1x), so there text of 13px and less
+   medium-weight Chinese text runs its strokes together on a 2K screen at 1x, so there text of 13px and less
    takes the regular weight (--pf-ui-medium, written where its weight was 500–650), its bold titles semibold
    (--pf-ui-bold, where it was 700 or more), and nothing goes under 11px (--pf-ui-min-font, on sizes under 11px). */
 /* The one turn every spinner makes (app-shell, paged-list, settings/inline). */

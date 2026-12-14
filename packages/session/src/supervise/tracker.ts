@@ -1,11 +1,9 @@
-// tracker.ts — Go: internal/polyforge/supervise/tracker.go (polyforge#286 dev.29 D3c).
-//
-// The per-dispatch harness state. The translator folds the native record
+// tracker.ts — the per-dispatch harness state. The translator folds the native record
 // stream into it (merge, never queue: only the latest state is kept), and the
 // supervisor reads a snapshot each tick to apply the rules of rules.ts. One
 // Tracker exists per dispatch; it is created by whichever of step_started /
 // first harness record arrives first and dropped on step_ended
-// (Link.release), which is what roots out the #124 "turn state survives into
+// (Link.release), which is what roots out the "turn state survives into
 // the next step" kill.
 //
 // Production code obtains a tracker through Link.tracker(n); the constructor
@@ -61,7 +59,7 @@ export interface Snapshot {
   waiting: boolean;
   waitingSince?: Date;
   lastOutput?: Date;
-  /** The COMPLETED model calls' durations in close order (polyforge#51), ms. */
+  /** The COMPLETED model calls' durations in close order, ms. */
   modelCallLatenciesMs: number[];
   /** Running tools, oldest first. */
   tools: ToolRun[];
@@ -145,7 +143,7 @@ export class Tracker implements Sink {
   #waiting = false;
   #waitingSince: number | undefined;
   #lastOutput: number | undefined;
-  // the COMPLETED model calls' durations (ms), in close order (polyforge#51)
+  // the COMPLETED model calls' durations (ms), in close order
   #callLatencies: number[] = [];
 
   #tools = new Map<string, Run>();

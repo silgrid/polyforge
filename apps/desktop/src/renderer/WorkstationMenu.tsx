@@ -20,7 +20,7 @@ export type WorkstationMenuProps = {
   /** The Mac app's hosts; without them (an older app, a browser) the menu lists the page's own host only. */
   hosts?: ClientHosts;
   /**
-   * A phone app's saved hosts (app-hosts.ts, owner 12-05 「乙」) in place of the Mac app's: read each time the menu opens,
+   * A phone app's saved hosts (app-hosts.ts) in place of the Mac app's: read each time the menu opens,
    * a row switches through the app, and 「添加主机…」 goes back to the app's own host list, where hosts are added.
    */
   phone?: PhoneHosts;
@@ -38,7 +38,7 @@ export type WorkstationMenuProps = {
   /** `row` refused its saved key: ask for its address and key again. */
   onKeyRejected(row: ClientWorkstation): void;
   /**
-   * 「管理…」 at the end of a Mac app's row (owner 12-06, polyforge#314): that host's page in 设置 (此主机, or another saved
+   * 「管理…」 at the end of a Mac app's row: that host's page in 设置 (此主机, or another saved
    * host's own page there), where a host that does not open is mended or removed.
    */
   onManage?(row: ClientWorkstation): void;
@@ -82,7 +82,7 @@ export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, 
   const rows = listed?.length ? listed : undefined;
   const opening = phone ? phoneOpening : hosts?.opening;
   const waiting = Boolean(disabled || opening || hosts?.signingIn);
-  // The shown host's state as a dot after its icon, where a phone's button is the icon alone (owner Q26 ①, polyforge#318):
+  // The shown host's state as a dot after its icon, where a phone's button is the icon alone:
   // the page's connection down (ConnectionBar's same source), or the host the menu last listed marked offline or refused.
   const link = useSyncExternalStore(subscribeConnection, connectionSnapshot);
   const badge = rows?.find(row => row.current)?.badge;

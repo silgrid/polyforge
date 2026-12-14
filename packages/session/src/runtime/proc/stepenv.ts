@@ -1,6 +1,5 @@
-// stepenv.ts — the environment of every step and task process (polyforge#286 dev.29 D1b,
-// TS-SPLIT F8). Go: internal/polyforge/runtime/stepenv.go (the daemon-owned step env, StepPath,
-// stepEnvAdditions, stepToolWindow) and the sanitize point of runtime/spawn.go:105-160
+// stepenv.ts — the environment of every step and task process: the daemon-owned
+// step env and the sanitize point
 // (envSanitizer.childEnv), joined with supervisor/env.go's allow-list (env.ts).
 //
 // stepEnv is the ONE place a step or task process's environment is built, in this order:
@@ -35,9 +34,9 @@ import { daemonEnvAllowed, envNameRe } from './env.ts';
  * - docs/reference/workflow-contract.md "The step interface" → Environment and "Scripts":
  *   PF_WI_ID … PF_CONTAINER_ENGINE (PF_PARAM_<NAME> is EnvParamPrefix + the upper-cased name);
  * - the task agent's identity PF_TASK_ID (docs/reference/uds-routes.md:8, task/dispatch.go taskEnv) and its scratch
- *   pair PF_SCRATCH_DIR / PF_SCRATCH_RAW_DIR (task/dispatch.go:247-252, polyforge#121; added by E8);
+ *   pair PF_SCRATCH_DIR / PF_SCRATCH_RAW_DIR (task/dispatch.go taskEnv);
  * - the dispatch tokens PF_STEP_TOKEN / PF_TASK_TOKEN (plan-arch §3, TS-SPLIT F4);
- * - a pi step's compiled access PF_STEP_ACCESS (polyforge#286 dev.31; workflow-contract.md "Environment"): the step
+ * - a pi step's compiled access PF_STEP_ACCESS (workflow-contract.md "Environment"): the step
  *   guard's input, not a credential.
  * - a step's commit signature line PF_COMMIT_TRAILER (workflow-contract.md "Environment"): the model's name, not a
  *   credential.
@@ -73,7 +72,7 @@ function isPolyforgeName(name: string): boolean {
 }
 
 /**
- * The owner's Pi variables a pi step or task carries (设置 › Harness › 环境变量, polyforge#326: the station's piEnv):
+ * The owner's Pi variables a pi step or task carries (设置 › Harness › 环境变量, the station's piEnv):
  * each shell-safe name that is not polyforge's own (PF_*, POLYFORGE_*), as additions under the ones the station sets
  * itself — a caller spreads them first. The allow-list's rule against credentials is the station's own environment's;
  * these are the operator's explicit choice for every Pi it starts, a secret included.

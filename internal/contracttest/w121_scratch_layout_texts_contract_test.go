@@ -2,7 +2,7 @@ package test
 
 // carries: skills/polyforge/SKILL.md, skills/polyforge/verbs/doctor.md, skills/polyforge/verbs/task.md, skills/polyforge/verbs/file.md, skills/polyforge/verbs/remember.md, skills/polyforge/verbs/followup.md, docs/concepts.md, docs/reference/commands.md, docs/upgrade.md, packages/workspace/src/layout/workspace.ts, packages/workspace/src/layout/scratch.ts
 
-// w121_scratch_layout_texts_contract_test.go (polyforge#121, AC3/AC4):
+// w121_scratch_layout_texts_contract_test.go:
 // the shipped texts teach the scratch layout — the fixed categories
 // (raw/ 3 days, tasks/ and sessions/ 14 days), one directory per run,
 // no loose file at the top level, the prune rule (only stale batches
@@ -23,7 +23,7 @@ import (
 )
 
 // w121Texts is one file's contract: the phrases it must carry and the
-// phrases it must no longer carry (whitespace collapsed in both).
+// phrases it must not carry (whitespace collapsed in both).
 type w121Texts struct {
 	rel  string
 	want []string
@@ -131,7 +131,6 @@ func TestScratchLayoutTextsContract(t *testing.T) {
 				"a closing `# Scratch` section naming the task's own scratch directories",
 				"`PF_SCRATCH_DIR` and `PF_SCRATCH_RAW_DIR`",
 				"creates `scratch/tasks/<task id>/` and the task's own raw batch `scratch/raw/<yyyy-mm-dd-hhmmss>-<task id>-<unique suffix>/` (UTC) before the dispatch",
-				// dev.29 dropped the read-only errand (TS-SPLIT §9.1 E-4, polyforge#286):
 				// every task gets both directories.
 			},
 			[]string{"removes stale `scratch/` entries"},
@@ -161,8 +160,7 @@ func TestScratchLayoutTextsContract(t *testing.T) {
 }
 
 // w121LayoutSource is the one source of the layout block, its category
-// retentions and env names: the shared TS library's layout module (the Go
-// workspace package's until polyforge#286 dev.29).
+// retentions and env names: the shared TS library's layout module.
 const w121LayoutSource = "packages/workspace/src/layout/workspace.ts"
 
 // w121LayoutBlock answers the layout block as w121LayoutSource writes it:

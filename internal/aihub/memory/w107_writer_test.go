@@ -2,7 +2,7 @@ package memory
 
 // carries: internal/aihub/memory/store.go, internal/aihub/memory/w107_writer_test.go, docs/design/polyforge-vnext/06-memory-search.md
 
-// w107_writer_test.go — polyforge#107 AC2 (the store's half): creation
+// w107_writer_test.go — AC2 (the store's half): creation
 // accepts the writer (kind + details) and the read faces serve it back;
 // a kind outside the enum is MEM-400, details without a kind are
 // MEM-400, details that are not a JSON object are MEM-400, and a request

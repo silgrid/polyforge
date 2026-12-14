@@ -1,5 +1,5 @@
-// client.ts — the shared HTTP client for the AIHub server (polyforge#286
-// dev.29 B3; Go: internal/polyforge/aihubclient, frozen as the conformance
+// client.ts — the shared HTTP client for the AIHub server (Go:
+// internal/polyforge/aihubclient, frozen as the conformance
 // oracle conformance/go/oracle/aihubclient). The station's engine (session
 // claim/attach/end, the machine face, leases), its data-plane proxy
 // (forward) and the CLI verbs use it.
@@ -629,7 +629,7 @@ export class AihubClient {
   }
 
   /**
-   * The auto-pull's read of the ready queue (polyforge#295): ?view=items — the
+   * The auto-pull's read of the ready queue: ?view=items — the
    * executable segment alone, its rows without content but with AIHub's
    * content_facts. An AIHub that does not know the view answers the full
    * queue with no echo; its rows' facts are then read off their content
@@ -883,7 +883,7 @@ export class AihubClient {
   }
 
   /**
-   * The fleet's live view (polyforge#286 dev.31), its answer byte for byte
+   * The fleet's live view, its answer byte for byte
    * (`--json`): the machines whose last heartbeat summary AIHub keeps, each with
    * the jobs the caller may read (an AIHub before it answers CORE-404 — the
    * caller's, never a fallback).

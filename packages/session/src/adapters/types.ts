@@ -117,7 +117,7 @@ export const compactionNotice = () => ({
 /**
  * The row where a round starts that a runtime began by itself with nothing ended to note — Claude woke for an agent
  * waiting on its own background work, or for a reminder (adapters/claude.ts wake()). The page only starts a round there
- * and shows nothing (session-turns.ts); an older page leaves the row out (#328).
+ * and shows nothing (session-turns.ts); an older page leaves the row out.
  */
 export const roundMark = () => ({
   role: 'custom', customType: 'polyforge.wake-notification', content: [{ type: 'text', text: '自行开始的一轮' }], display: false,

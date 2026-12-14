@@ -4,11 +4,11 @@ package test
 
 // w341_release_pr_association_repro_test.go: a bug repro.
 //
-// Reported failure (#340): `.polyforge/release.sh` proves that every first-parent
+// Reported failure: `.polyforge/release.sh` proves that every first-parent
 // commit entering main since the previous release came through a merged PR by
 // asking GitHub `commits/<sha>/pulls`. For some merge commits that endpoint
 // returns `[]` even though the commit is the PR's `merge_commit_sha` (observed
-// for b47fc6c9, the merge commit of PR #797), so the gate deterministically
+// for real merge commits), so the gate deterministically
 // refuses a legitimate release: "no merged PR has it as its merge commit".
 //
 // The fixture below models that unreliability explicitly: the commit->pulls

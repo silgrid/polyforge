@@ -1,4 +1,4 @@
-// version.ts — the build version (polyforge#286 dev.29 C0; Go:
+// version.ts — the build version (Go:
 // internal/version Version/Commit set by -ldflags -X, and
 // internal/polyforge/cli/verbs_version.go cmdVersion/versionJSON). bin/pf's
 // build (scripts/build.mjs) defines __PF_VERSION__/__PF_COMMIT__; from

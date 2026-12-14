@@ -73,7 +73,7 @@ function engineCall(socketPath, method, path, body) {
   });
 }
 
-// The station runs its engine in process (polyforge#286 dev.29 F1): every pf call of the pages is the real TS pf over
+// The station runs its engine in process: every pf call of the pages is the real TS pf over
 // the real engine's Router, and each Cell's AIHub business reaches a fake AIHub here. Each Cell has its own AIHub (the
 // engine refuses two Cells on one AIHub server, and one directory's project in two Cells) with its own projects:
 // default runs polyforge's work items (its key is an AIHub admin's), memory-e2e keeps sandbox's memory, messages-e2e
@@ -1316,7 +1316,7 @@ async function run() {
         // Claude keeps the conversation up to an entry before the prompt; a first prompt has none.
         assert.equal(edited.status(), 409);
         assert.equal((await edited.json()).accepted, false);
-        // The refused message stays where it went with the reason, 重试 and 改后重发 (polyforge#324); 改后重发 puts the
+        // The refused message stays where it went with the reason, 重试 and 改后重发; 改后重发 puts the
         // draft and its staged edit back in the composer.
         const refused = transcript.locator('article[data-pending]').filter({ hasText: rewritten });
         await check(refused.getByRole('alert').filter({ hasText: '新会话' })).toBeVisible();
@@ -1443,7 +1443,7 @@ async function run() {
     await dashStatus(/^搁置/).click();
     await check(dashRows.locator('.dash-ref')).toHaveText(['#311']);
     await check(dashRows.first().locator('td[data-label="机器"]')).toHaveText('—');
-    // The queue lists what can run, the longest wait first: the registered ticket #314 has no workflow.
+    // The queue lists what can run, the longest wait first: the registered ticket #314 has no workflow. provenance-ok: #314 is this suite's fixture work item in its fake AIHub, not a work item reference.
     await dashStatus(/^就绪/).click();
     await check(dashStatus(/^就绪/)).toHaveText('就绪（可执行） 2');
     await check(dashRows.locator('.dash-ref')).toHaveText(['#313', '#312']);
@@ -1457,7 +1457,7 @@ async function run() {
     await check(machineRow(staleMachine).locator('td[data-label="心跳"]')).toHaveText(/^失联 /);
     await check(machineRow(remoteMachine).locator('td[data-label="正在执行"]')).toHaveText('26 张 ›');
     await expectReadOnly();
-    // 「N 张 ›」 filters running jobs by machine. The paused ticket no longer occupies a slot.
+    // 「N 张 ›」 filters running jobs by machine. A paused ticket occupies no slot.
     await check(machineRow(stationMachine).getByRole('button', { name: /张 ›$/ })).toHaveCount(0);
     await machineRow(remoteMachine).getByRole('button', { name: '26 张 ›', exact: true }).click();
     await check(dashTab('执行')).toHaveAttribute('aria-current', 'page');
@@ -1484,7 +1484,7 @@ async function run() {
     await dashSettings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
     // 只看我的 (the AIHub's mine=any): what the key's user filed, was assigned or runs on this station — the claimed work
-    // item and two of the other machine's running, #312 waiting in the queue.
+    // item and two of the other machine's running, #312 waiting in the queue. provenance-ok: #312 is this suite's fixture work item in its fake AIHub, not a work item reference.
     await dashTab('运行态势').click();
     await lens.getByRole('button', { name: '只看我的', exact: true }).click();
     await check(lens.getByRole('button', { name: '只看我的', exact: true })).toHaveAccessibleDescription('我提的、指派给我的、在我的机器上跑的。');

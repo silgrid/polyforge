@@ -117,7 +117,7 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
 
   await navButton(page).click();
   await expect(rail(page)).toBeVisible();
-  // The drawer: 工单, 记忆, 工作流 and AIHub at its top, 设置 at its foot (dev.30 M-NAV); no 数据迁移 (owner 12-05). AIHub is
+  // The drawer: 工单, 记忆, 工作流 and AIHub at its top, 设置 at its foot (M-NAV); no 数据迁移. AIHub is
   // a rail page on a phone too (design v1 §14-3); the old 「aihub」 link is gone (dev.30 DASH-UI).
   for (const name of ['工单入口', '记忆', '工作流', 'AIHub']) await expect(rail(page).getByRole('button', { name, exact: true })).toBeVisible();
   await expect(rail(page).getByRole('link', { name: 'aihub' })).toHaveCount(0);
@@ -157,7 +157,7 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await shot(page, info, '05-answer');
   await choice.click();
   await expect(page.getByText('选择发布渠道')).toHaveCount(0);
-  // The composer's own buttons as tall as the textarea's row, the box at its height (owner 12-06, polyforge#330): 停止
+  // The composer's own buttons as tall as the textarea's row, the box at its height: 停止
   // 44 px (composer-layout.ts; mobile-composer-compact.spec.ts checks the whole composer area).
   await checkCompactBox(page, 'touch', ['停止']);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
@@ -279,7 +279,7 @@ test('a new session with no Harness in the Android shell says so and opens 设�
 
 // Every way into 设置 opens it in the app (M-NAV batch 3): the drawer's 设置 on its list, an entry that names a place
 // straight at its page — the data pages' 「设置 Polyforge」 — and back goes up a level. The drawer manages no workspace
-// on a phone (polyforge#318): no 「⋯」 on a workspace.
+// on a phone: no 「⋯」 on a workspace.
 test('in the Android shell 设置 opens: the drawer\'s on its list, 设置 Polyforge at its page @phone-390-only', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', workspaces: {
     list: [{ path: '/fixture/work', name: 'work', bindings: [] }], cells: [{ profile: 'public', state: 'serving', configHash: 'sha-1' }],
@@ -349,7 +349,7 @@ test('the Android shell\'s top bar holds five 36 px tools, the theme menu last; 
     await expect(page.getByText('Pi 历史回答')).toBeVisible();
   });
 
-// The app's saved hosts in the top bar (owner 12-05 「乙」): the desktop's host menu at the left, its rows the app's
+// The app's saved hosts in the top bar: the desktop's host menu at the left, its rows the app's
 // listHosts; a row switches through switchHost, a failure leaves the page and says the app's reason; 「添加主机…」 goes
 // back to the app's own host list, where hosts are added.
 test('the Android app switches hosts from the top bar: its saved hosts, a failure stays and says why, 添加主机… opens its list',

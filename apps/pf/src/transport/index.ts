@@ -1,5 +1,5 @@
 // @polyforge/pf/transport — the CLI's station socket client
-// (polyforge#286 dev.29 C0, TS-SPLIT F6; Go: internal/polyforge/cli/
+// (Go: internal/polyforge/cli/
 // daemon.go DaemonClient/do/parseWireError and cli.go newProxyClient/
 // daemonDownTransport). HTTP/1.1 written by hand over node:net (bin/pf
 // never loads node:http — A1 H2): one request per connection, written whole
@@ -14,7 +14,7 @@ import type { EngineTransport } from '@polyforge/contract/host';
 import { DialError, udsExchange } from './uds.ts';
 
 export { DialError, ExchangeAbortedError, errnoText, udsExchange, type UdsAnswer, type UdsExchange } from './uds.ts';
-// The call over any engine transport and its wire errors moved to the execution package (polyforge#572 T2D);
+// The call over any engine transport and its wire errors live in the execution package;
 // this file keeps only the CLI's own socket dialer and the AIHub proxy over it.
 
 /** The station transport's options. */

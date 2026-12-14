@@ -2,7 +2,7 @@ package test
 
 // w47_lane_downgrade_contract_test.go: a text contract.
 //
-// Work item #47 adds a down-lane mechanism: the filing skill judges a ticket on
+// A down-lane mechanism: the filing skill judges a ticket on
 // two axes (expected diff size and lane risk surface) and prefers the lighter
 // lane for a small, low-risk ticket (today develop → micro; the grill of the
 // lanes removed also answered a per-round Lane proposal). Work on
@@ -16,8 +16,8 @@ package test
 // green only once the down-lane mechanism shipped. The qualitative half — that a
 // real filing proposal records a down-lane judgment and a real grill round asks
 // the owner to re-file or waive — cannot be machine-verified from text and is
-// observed on real WIs, recorded in the capsule's code summary, the same way
-// and #44 handled their non-machine-verifiable residual.
+// observed on real WIs, recorded in the capsule's code summary, the standard way
+// non-machine-verifiable residuals are handled.
 
 import (
 	"os"

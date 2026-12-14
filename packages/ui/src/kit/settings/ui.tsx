@@ -9,7 +9,7 @@ import { settingsScopeText } from './terms.ts';
 import type { SettingsScope } from './terms.ts';
 
 /*
- * 设置's shared parts (dev.30 SETFRAME; layout rules: dev30 settings-inventory §1.3, its interface.md in the lane).
+ * 设置's shared parts (layout rules: settings-inventory §1.3).
  *
  * A page: PageHead (19/500, the object's name and its status badge), then Sections (15/600, 24px above and a rule), each
  * a run of Rows: 「label | control」, the controls' left edges on one line, no lines between rows; a row's help sits under
@@ -88,7 +88,7 @@ export const FrameTitle = ({ value, children }: { value?: string; children: Reac
   <frameTitle.Provider value={value}>{children}</frameTitle.Provider>;
 
 /**
- * A phone's head keeps the page's actions (「刷新」) at its right (polyforge#318, UI audit ST-B1: no row of its own under
+ * A phone's head keeps the page's actions (「刷新」) at its right (no row of its own under
  * the page's description): PageHead puts them there while the head says its title.
  */
 const frameActions = createContext<HTMLElement | null>(null);
@@ -96,7 +96,7 @@ export const FrameActions = ({ value, children }: { value: HTMLElement | null; c
   <frameActions.Provider value={value}>{children}</frameActions.Provider>;
 
 /**
- * Where the page around writes unless a section says otherwise (nav.tsx's `scope`; owner 12-06, UI-COPY A22): its
+ * Where the page around writes unless a section says otherwise (nav.tsx's `scope`): its
  * PageHead says it once beside the title, and a section's head says its own only where it differs.
  */
 const pageScope = createContext<SettingsScope | undefined>(undefined);
@@ -105,7 +105,7 @@ export const PageScope = ({ value, children }: { value?: SettingsScope; children
 
 /**
  * A page that lists objects beside the one it shows (Harness, AIHub › 连接 and 项目, 工作空间) on a phone (SettingsView,
- * dev.31 PHONESET): its list, or one object on the whole screen a level deeper, the object's name in the head over its
+ * SettingsView): its list, or one object on the whole screen a level deeper, the object's name in the head over its
  * path (设置 › Harness). A desktop shows the two side by side: both flags are false there and `open` does nothing.
  */
 export type DetailLevel = {
@@ -307,7 +307,7 @@ export function usePageTab<T extends string>(tabs: readonly PageTab<T>[], sectio
 }
 
 /**
- * A page's tabs (owner 12-05: a page with much on it splits into tabs): above its details, each showing a part of it
+ * A page's tabs (a page with much on it splits into tabs): above its details, each showing a part of it
  * (its panel: `hidden` on the others). A phone shows every part in one run, so a page leaves them out there.
  */
 export function PageTabs<T extends string>({ label, tabs, value, onChange }: {

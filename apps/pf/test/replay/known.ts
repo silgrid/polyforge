@@ -1,9 +1,9 @@
-// known.ts — what the replay knows ahead about runs it cannot replay (polyforge#286 dev.29 CR, CREC).
+// known.ts — what the replay knows ahead about runs it cannot replay (CR, CREC).
 // Each entry names why: the recording (record_test.go) keeps argv, the environment the run saw, its working
 // directory, the trees the test built (t.TempDirs, registered /tmp dirs, the process home) and the exchanges
 // with every fake socket — a run that also depended on anything else cannot be reproduced from it. Rules cover
 // what the recording itself shows; the table names the rest, found by replaying the Go pf the recording came
-// from (lanes/D29/CR/handoff.md, lanes/D29/CREC/handoff.md). A run lands here for the recording's gap, never
+// from. A run lands here for the recording's gap, never
 // for the pf under test.
 
 import type { RunRec } from './golden.ts';

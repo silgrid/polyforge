@@ -1,5 +1,5 @@
 // carries: apps/desktop/src/main/aihub-upgrade.ts
-// The shared AIHub's 「升级…」 job of the Mac main process (polyforge#302): its connection is a fake whose run() executes
+// The shared AIHub's 「升级…」 job of the Mac main process: its connection is a fake whose run() executes
 // the real remote scripts in sh against a temp work directory (fixtures/aihub-server.ts: fake curl and docker, a fake
 // deploy.sh in the package). Drill first, then the upgrade of that drill; the job follows the detached run's log
 // through dropped connections and an app restart, and maps deploy.sh's exit codes to its outcome.

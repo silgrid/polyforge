@@ -1,5 +1,5 @@
-// The history's pictures (owner 2026-12-04): a sent message's or a tool result's images as thumbnails that zoom on a
-// click (ImageZoom.tsx); an image the host left out over a limit names why, one that no longer loads is 「[图片]」.
+// The history's pictures : a sent message's or a tool result's images as thumbnails that zoom on a
+// click (ImageZoom.tsx); an image the host left out over a limit names why, one that fails to load is 「[图片]」.
 import { createContext, useContext, useState } from 'react';
 import type { HistoryImage } from '@polyforge/contract';
 import { ImageZoom } from '../kit/ImageZoom.tsx';

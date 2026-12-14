@@ -1,4 +1,4 @@
-// wait.ts — what the frames' bounded waits share (polyforge#286 dev.29 HX2): an abort's reason as Go's ctx.Err()
+// wait.ts — what the frames' bounded waits share: an abort's reason as Go's ctx.Err()
 // text, and the JSON object view of a record field.
 
 import type { Frame } from '../parse/index.ts';

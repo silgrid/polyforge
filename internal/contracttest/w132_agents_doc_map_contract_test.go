@@ -2,16 +2,16 @@ package test
 
 // carries: AGENTS.md, internal/contracttest/w132_agents_doc_map_contract_test.go
 
-// w132_agents_doc_map_contract_test.go (polyforge#132, AC3): the repo's
+// w132_agents_doc_map_contract_test.go: the repo's
 // AGENTS.md names, in its coupled obligations, the change→document map —
 // what a change alters maps to the documents that describe it, checked
 // one document at a time: a document the change affects is modified in
 // the same commit, one it does not gets an explicit none with the reason
-// (the owner's Q2 ruling: a mandatory per-document check, never a
+// (a mandatory per-document check, never a
 // blanket byte change nor a loose "have a look"). The three rows name the
 // pf subcommands/flags/error codes, the conf and config keys, and the step
-// and skill behavior (the pi-web files-and-routes row went with pi-web/ in
-// polyforge#286 dev.30); each points at a real path in this repository — the w111 shape: a rule that names its
+// and skill behavior (pi-web/ and its files-and-routes row are gone from
+// the repository); each points at a real path in this repository — the w111 shape: a rule that names its
 // pin keeps it. The upgrade-history sentences stay as w111 and pf123
 // pin them (their own tests keep those).
 

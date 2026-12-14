@@ -1,6 +1,6 @@
 // acceptance.ts — the one definition of a work item's acceptance section
 // and whether a lane requires one (port of
-// internal/common/workflow/acceptance.go, polyforge#286 dev.29 B1): its
+// internal/common/workflow/acceptance.go): its
 // heading, its criteria (with the step each names as its carrier, the
 // `<criterion> — carried by <step id>` form) and its text.
 //

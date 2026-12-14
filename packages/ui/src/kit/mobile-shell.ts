@@ -27,7 +27,7 @@ export function shellPlatform(app: Bridge | undefined, userAgent: string): Shell
 let platform: ShellPlatform | undefined;
 /**
  * Which phone app this page runs in, undefined in a Mac app or a browser; fixed once installMobileShell ran. The host
- * menu lists the app's saved hosts (app-hosts.ts, none in an app before dev.30), and the side panel is chosen for the
+ * menu lists the app's saved hosts (app-hosts.ts), and the side panel is chosen for the
  * visit only (App.tsx).
  */
 export const phoneShell = () => platform;
@@ -53,14 +53,14 @@ function watchPhone(change: () => void) {
 export const usePhone = () => useSyncExternalStore(watchPhone, () => onPhone(), () => false);
 
 /*
- * A phone keeps the main things (polyforge#318, owner 12-06: 「移动端把主要的功能应用上就可以了」): sessions, the work
+ * A phone keeps the main things (「移动端把主要的功能应用上就可以了」): sessions, the work
  * items and answering, team messages, hosts, memory, the terminal; files, 工作流 and AIHub (只看我的) read only. What
  * only a desktop has is not rendered on a phone at all — the drawer's workspace management, the panes' split, a
  * file's editor, 「下次派发设置」, AIHub's ops view and its management, and 设置's desktop pages (settings/nav.tsx
  * desktopOnly) and rows. A link that still lands on one says this instead.
  */
 export const desktopOnlyText = '请在电脑或平板上操作。';
-/** Where a phone, which adds no workspace (polyforge#318), sends a page that needs one. */
+/** Where a phone, which adds no workspace , sends a page that needs one. */
 export const addWorkspaceElsewhere = '请在电脑或平板上添加工作空间。';
 
 // ---- The back gesture's overlay stack ----

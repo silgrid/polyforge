@@ -83,7 +83,7 @@ const pageSize = 50;
 const pageReads = 3;
 /** pf queue's largest --limit: one page of the short lists read whole (the cards' goals). */
 const wideLimit = 200;
-/** pf's next_cursor (base64url, polyforge#286; never a leading dash, so it cannot read as a flag) and this host's own. */
+/** pf's next_cursor (base64url; never a leading dash, so it cannot read as a flag) and this host's own. */
 const pfCursor = /^[A-Za-z0-9_][A-Za-z0-9_=-]{0,511}$/;
 const listCursor = /^[A-Za-z0-9_-]{1,16384}$/;
 const cursorRefused = '翻页位置无效，请刷新列表。';
@@ -258,7 +258,7 @@ export function workRow(value: unknown, pair: Readonly<{ profile: string; projec
   const bundle = line(row.bundle_name, Infinity);
   const updatedAt = moment(row.updated_at);
   const createdAt = moment(row.created_at);
-  // A summary row's child_count (polyforge#286): a work item with children is an epic. An AIHub before it sends none.
+  // A summary row's child_count: a work item with children is an epic. An AIHub before the field sends none.
   const children = count(row.child_count);
   // Who started it (human, ai, schedule:<name>); an AIHub before the field sends none.
   const source = line(row.source, Infinity);
@@ -452,7 +452,7 @@ export function watchStatus(raw: Data | undefined, item: NonNullable<ReturnType<
 /**
  * Why a well-formed `pf watch <wi> --once` answer carries no steps to show, in the owner's words: the daemon holds no job
  * or capsule of the work item (`known: false`; the AIHub status says why), it was claimed but its driver wrote no step
- * yet, or the machine running it did not answer (a lock-only relay, polyforge#249 Q3). undefined for an answer of another
+ * yet, or the machine running it did not answer (a lock-only relay). undefined for an answer of another
  * shape: the caller reports that as a failure.
  */
 export function watchNote(raw: Data | undefined, item: WorkRow): string | undefined {
@@ -600,7 +600,7 @@ function transcriptText(value: unknown): string | undefined {
   return byteCapped(value, transcriptFieldCap);
 }
 
-/** One `pf watch <wi> --transcript --json` answer (polyforge#287), its fields kept by name and checked by shape. */
+/** One `pf watch <wi> --transcript --json` answer, its fields kept by name and checked by shape. */
 function transcriptPage(raw: Data | undefined, wi: string) {
   const selection = record(raw?.selection);
   const total = count(raw?.total);
@@ -670,7 +670,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
   const watch = (target: Target, wi: string) => source.watch(at(target), wi);
 
   /**
-   * One page of a pair's summary list (`pf queue --summary`, polyforge#286): its rows in one status ('' every status),
+   * One page of a pair's summary list (`pf queue --summary`): its rows in one status ('' every status),
    * from pf's cursor `after` ('' the start), and the cursor of the page after it ('' none). A pf or an AIHub that
    * predates the summary list fails the read; it is never read whole instead.
    */

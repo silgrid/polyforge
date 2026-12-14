@@ -2,7 +2,7 @@ package test
 
 // carries: docs/upgrade.md, docs/upgrade.d/*, test/w254_docs_set_acceptance_test.go, test/pf123_upgrade_section_version_test.go, internal/contracttest/pf101_forensics_skill_contract_test.go, internal/contracttest/pf118_upgrade_section_contract_test.go
 
-// pf123_upgrade_section_version_test.go (polyforge#123, AC4): every
+// pf123_upgrade_section_version_test.go (AC4): every
 // section appended to docs/upgrade.md after the latest tag shares one
 // heading version, and that version is the latest tag's next patch —
 // unless the explicit constant below names another version for the
@@ -10,10 +10,9 @@ package test
 // default, and the batch stays uniform). The latest tag and the file
 // bytes it carries are read from git at run time, so the guard never
 // goes stale after a release: once v0.2.3 ships, the sections it covers
-// leave the check and the next append must say v0.2.4 (the #121, #122
-// and #118 sections were mislabeled v0.2.4 exactly because a build
-// copied the file's newest heading instead of deriving the next tag's
-// patch). A clone without tags, a tag without the file, a rewritten
+// leave the check and the next append must say v0.2.4 (a build that
+// copies the file's newest heading instead of deriving the next tag's
+// patch mislabels the batch). A clone without tags, a tag without the file, a rewritten
 // released byte (the tagged bytes stop being the file's prefix) and an
 // appended `## ` heading without a vX.Y.Z version all fail loudly —
 // the guard never silently skips.
@@ -30,11 +29,11 @@ import (
 )
 
 // pf123WantNextVersion overrides the expected heading version for the
-// WHOLE batch of sections appended after the latest tag (polyforge#123,
-// settled Q1/Q3): empty means the default — the latest tag's next
+// WHOLE batch of sections appended after the latest tag: empty means
+// the default — the latest tag's next
 // patch. A ticket that names its release version sets it here, and the
-// batch must still be uniform. polyforge#286: the owner named v0.3.0
-// for the batch after v0.2.4 (the #288, #291, #292 and #286 sections); reset
+// batch must still be uniform. The current batch declares v0.3.0
+// for the sections after v0.2.4; reset
 // to "" once the v0.3.0 tag is cut.
 const pf123WantNextVersion = "v0.3.0"
 
@@ -73,7 +72,7 @@ func pf123Less(a, b [3]int) bool {
 // sections appended after the latest tag all carry one same heading
 // version, the tag's next patch (or the explicit override). Authored
 // BEFORE the fix: on the tree this change starts from, four appended
-// sections (the #121, #122 and both #118 ones) say v0.2.4 while the
+// sections say v0.2.4 while the
 // latest tag v0.2.2 expects v0.2.3, and the version-mismatch assertions
 // below are the red — the tag reads and the prefix check pass there.
 func TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion(t *testing.T) {

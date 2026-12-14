@@ -99,7 +99,7 @@ export class SessionHost {
   private readonly journal: { seq: number; event: Data; size: number }[] = [];
   private journalSize = 0;
   private readonly dialogs = new Map<string, Dialog>();
-  // The runtime's background work still running, by task id. It lives no longer than the runtime that runs it.
+  // The runtime's background work still running, by task id. It lives at most as long as the runtime that runs it.
   private readonly background = new Map<string, BackgroundTask>();
   // The calls of this runtime's sub-agents that can report after their turn, by tool call id: a background one still
   // running (Claude's run after its launch receipt ended the turn) and one the runtime named (`agent.agentId`), which

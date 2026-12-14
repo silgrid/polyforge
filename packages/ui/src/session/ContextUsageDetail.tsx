@@ -36,7 +36,7 @@ function Categories({ rows, contextWindow, titleId }: { rows: UsageCategory[]; c
 }
 
 /**
- * The usage popover's content (design: lanes/audit-context/plan.md §3): used / window with the auto-compaction mark,
+ * The usage popover's content : used / window with the auto-compaction mark,
  * the room left before auto-compaction, Claude's estimated breakdown and the session's running totals. A part the
  * workstation did not report is left out, never shown as unknown.
  */

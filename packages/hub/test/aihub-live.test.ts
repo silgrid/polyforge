@@ -1,4 +1,4 @@
-// The live AIHub comparison (polyforge#286 dev.29 B3 acceptance): two real
+// The live AIHub comparison: two real
 // Go AIHubs (the AIHub server binary, cmd/aihub, each on its own fresh
 // temporary data directory, 127.0.0.1 only), one call list — reads and writes, the signed machine face
 // included — run through the frozen Go client (conformance/go/aihubcall/

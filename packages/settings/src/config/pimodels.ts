@@ -1,5 +1,5 @@
 // pimodels.ts — the pi models a Cell's step agent can run, and each step's
-// chain narrowed to them at dispatch (polyforge#316). The ids come from
+// chain narrowed to them at dispatch. The ids come from
 // <harnessRoot>/step-agent/models.json (`<provider>/<id>`, and the bare id
 // when exactly one provider declares it): the same file `pf override
 // --models` checks a pi candidate against (station jobs/overrides.ts, Go

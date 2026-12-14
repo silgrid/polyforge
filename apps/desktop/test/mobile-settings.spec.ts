@@ -72,7 +72,7 @@ test.describe('in the page, a phone browser', () => {
     const { width, height } = page.viewportSize()!;
     expect(await box(settings(page))).toEqual({ x: 0, y: 0, width, height });
     await level(page, '设置', undefined, '关闭设置');
-    // 界面, 主机 and AIHub under their titles, Harness untitled; no desktop page (polyforge#318: 工作空间 is a computer's).
+    // 界面, 主机 and AIHub under their titles, Harness untitled; no desktop page (工作空间 is a computer's).
     await expect(nav(page).locator('.pf-settings-nav-title')).toHaveText(['界面', '主机', 'AIHub']);
     const phoneList = await listed(page);
     expect(phoneList.map(([title, first]) => [title, first])).toEqual([['界面', '外观'], ['主机', '此主机'], ['', 'Harness'], ['AIHub', '连接'], ['', '帮助与反馈']]);
@@ -240,7 +240,7 @@ test.describe('in the page, a phone browser', () => {
     await expect(types).toContainText('在电脑上编辑自定义类型。');
     await expect(types.getByRole('button', { name: '新建类型' })).toHaveCount(0);
     await expect(types.getByRole('button', { name: '编辑' })).toHaveCount(0);
-    // No page of its own (owner 12-06): 子代理 is in each Harness.
+    // No page of its own: 子代理 is in each Harness.
     await head(page).getByRole('button', { name: '返回 Harness', exact: true }).click();
     await head(page).getByRole('button', { name: '返回设置列表', exact: true }).click();
     await expect(nav(page).getByRole('button', { name: '子代理', exact: true })).toHaveCount(0);
@@ -459,7 +459,7 @@ test.describe('opened at a place, the phone app', () => {
 
   test('opened at a desktop page it says where to do that, and back returns to the list; opened at no page it shows the list', async ({ page }) => {
     test.setTimeout(90_000);
-    // A page a phone does not list (polyforge#318), opened from elsewhere: its name, one line, ← to the list.
+    // A page a phone does not list, opened from elsewhere: its name, one line, ← to the list.
     await openAt(page, { page: 'preferences' });
     await level(page, '使用偏好', '设置 › 界面', '返回设置列表');
     await expect(settings(page).getByText('请在电脑或平板上操作。', { exact: true })).toBeVisible();

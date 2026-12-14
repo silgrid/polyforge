@@ -58,8 +58,7 @@ const blueBg = 'rgb(237, 242, 252)';
 const blue = 'rgb(36, 91, 206)';
 
 /**
- * A Harness's tab (dev.31 SETLAYOUT): 安装与登录 (安装状态, 授权状态), 模型 (模型列表管理), 默认值, 子代理 (polyforge#314), 环境变量
- * (polyforge#326), AGENTS.md.
+ * A Harness's tab (SETLAYOUT): 安装与登录 (安装状态, 授权状态), 模型 (模型列表管理), 默认值, 子代理, 环境变量, AGENTS.md.
  */
 const harnessTab = (page: Page, name: '安装与登录' | '模型' | '默认值' | '子代理' | '环境变量' | 'AGENTS.md') => harnessDetail(page).getByRole('tab', { name, exact: true });
 
@@ -205,7 +204,7 @@ test('opens the general, Harness and version surfaces with honest availability',
   await signIn(page);
   await openSettings(page);
   // 88% of the 1440x980 viewport's width less 40px a side, at most 1161.6; 96.8% of its height less 40px, at most 851.84
-  // (dev.30's 1056 × 774.4, 10% larger: owner 12-05).
+  // (1056 × 774.4, 10% larger).
   const expectBox = async (box: [number, number, number, number]) => {
     const dimensions = (await settings(page).boundingBox())!;
     for (const [actual, expected] of [[dimensions.x, box[0]], [dimensions.y, box[1]], [dimensions.width, box[2]], [dimensions.height, box[3]]]) {
@@ -367,8 +366,8 @@ test('the settings dialog is 88% of the window\'s width, 96.8% of its height, an
   for (const [width, height] of [[1280, 800], [1440, 900]]) {
     await page.setViewportSize({ width, height });
     await openSettings(page);
-    // 88% of the window's width less 40px a side (at most 1161.6) and 96.8% of its height (at most 851.84): dev.30's size
-    // 10% larger (owner 12-05), centred inside the window.
+    // 88% of the window's width less 40px a side (at most 1161.6) and 96.8% of its height (at most 851.84): the base size
+    // 10% larger, centred inside the window.
     const box = (await settings(page).boundingBox())!;
     const expected = { width: Math.min(1161.6, (width - 80) * .88), height: Math.min(851.84, (height - 80) * .968) };
     expect(Math.abs(box.width - expected.width)).toBeLessThan(1);
@@ -1258,7 +1257,7 @@ test('主机默认回退链 reads 未配置, adds models in the order checked, a
     { kind: 'tier', id: 'default', candidates: ['pi:gateway-fixture/swift', 'pi:fixture/swift'], expected: null },
     { kind: 'tier', id: 'default', candidates: ['pi:fixture/swift', 'pi:gateway-fixture/swift'], expected: ['pi:gateway-fixture/swift', 'pi:fixture/swift'] },
   ]);
-  // There is no 能力档 page any more (polyforge#316).
+  // There is no 能力档 page.
   await expect(settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '能力档' })).toHaveCount(0);
 });
 
@@ -1563,7 +1562,7 @@ test('shows disconnected, denied and unavailable settings with a usable read ret
   await expect(add).toBeEnabled();
 });
 
-// A settings read pf did not answer (owner 2026-12-02, Q8 #14): the page's sentence, then pf's cause with 「复制详情」, as the
+// A settings read pf did not answer: the page's sentence, then pf's cause with 「复制详情」, as the
 // work items page shows a list it could not read.
 test('a settings area pf could not read names pf\'s cause and copies the details', async ({ page, context }, info) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -1922,7 +1921,7 @@ test('removes a Cell only after confirmation and shows pf\'s refusal', async ({ 
   await expect(details.getByRole('region', { name: '危险操作' })).toHaveCount(0);
 });
 
-// SETFIX C1, owner Q5 (dev.30), as owner 12-06 changed it (UI-COPY A22): where a page's changes are written is said once,
+// SETFIX C1 (UI-COPY A22): where a page's changes are written is said once,
 // beside the page's title, in one of four ways; a section says it only where it writes somewhere else.
 test('a page says once where its changes are written; a section only where it writes elsewhere', async ({ page }) => {
   await signIn(page);

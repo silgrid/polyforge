@@ -4,7 +4,7 @@
 // in the page's words. Then the two apps' own shims, read from their sources as the apps inject them, over a fake
 // native side: Android sends a header, ArrayBuffer chunks and an end (a host route read by the page itself, only the
 // host's /api/), iPhone a host route as its URL and bytes as base64 chunks; both read the clipboard through the app
-// and list and switch the app's saved hosts (owner 12-05 「乙」).
+// and list and switch the app's saved hosts.
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';

@@ -1,4 +1,4 @@
-// server (polyforge#286 dev.29 E0; C0 interface §2 F6, A1 S1/S4, G3, G6): the station's socket face — one station
+// server: the station's socket face — one station
 // per socket, born 0600, a kill -9's stale socket cleaned at the next start; the wire as a raw node:net client sees
 // it (Content-Length, chunked and close-delimited answers, a half-closed client's slow answer); the token guard over
 // the real socket. Run it in a network namespace (tools/netns-run.sh); every socket lives in a fresh temp dir.

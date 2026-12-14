@@ -1,5 +1,5 @@
 // render.ts — the human and --json faces of queue, recall and memory
-// (polyforge#286 dev.29 C2; Go: internal/polyforge/cli/render.go WIView
+// (Go: internal/polyforge/cli/render.go WIView
 // marks, wiRow, renderWITable, queueSummaryRow, memoryPage). The memory
 // show face, the landing-lock and waiting-for cells are src/shared.
 

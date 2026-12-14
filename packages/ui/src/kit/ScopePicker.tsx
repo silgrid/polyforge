@@ -251,7 +251,7 @@ export function ScopeState({ scope, configure, addWorkspace }: { scope: Scope } 
   const workspace = status.need === 'workspace';
   const action = workspace ? addWorkspace && <Button kind="primary" onClick={addWorkspace}>添加工作空间</Button>
     : configure && <Button onClick={configure.run}>{configure.label}</Button>;
-  // A phone adds no workspace: it says where to (polyforge#318).
+  // A phone adds no workspace: it says where to.
   return <EmptyState icon={workspace ? <WorkspaceIcon /> : undefined} actions={action || undefined}>
     {status.message}{workspace && phone && <><br /><span>{addWorkspaceElsewhere}</span></>}
   </EmptyState>;

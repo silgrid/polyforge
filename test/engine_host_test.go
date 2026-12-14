@@ -1,13 +1,13 @@
 package test
 
 // engine_host_test.go: the seam between the black-box suite and the
-// implementation under test (polyforge#286 dev.28, PFTS plan-test R0). The
+// implementation under test (PFTS plan-test R0). The
 // suite drives pf, the engine and the AIHub only as processes, reads the
 // engine's state only through the pf CLI, and judges disk and wire shapes
 // with the frozen oracle (conformance/go/oracle); this file is the one place
 // that knows which binaries those processes are and how the engine starts.
 //
-// The implementation under test is the TS rewrite (polyforge#286 dev.29):
+// The implementation under test is the TS rewrite:
 // the TS pf CLI and the TS station, with the Go AIHub (cmd/aihub). Switches
 // (unset = this tree's own build):
 //
@@ -100,7 +100,7 @@ var underTest = selectEngineHost(os.Getenv("ENGINE_UNDER_TEST"))
 // selectEngineHost answers the engine host a switch value names: unset or
 // `ts` is the TS station's dev entry, `ts <argv>` that station argv. Any
 // other value panics at package start: the Go engine it once named is
-// deleted (polyforge#286 dev.29), and a run must not silently test
+// deleted, and a run must not silently test
 // something else.
 func selectEngineHost(v string) engineHost {
 	f := strings.Fields(v)
@@ -113,10 +113,10 @@ func selectEngineHost(v string) engineHost {
 	return tsStationHost{argv: f[1:]}
 }
 
-// tsStationHost is the TS station (polyforge#286 dev.29 E6, F20): one
+// tsStationHost is the TS station: one
 // node process serving the station's unix socket. Its dev entry takes the
-// engine flag vocabulary above unchanged (apps/station/src/main.ts;
-// lanes/D29/E6/interface.md §2), the pf CLI addresses it by
+// engine flag vocabulary above unchanged (apps/station/src/main.ts),
+// the pf CLI addresses it by
 // PF_DAEMON_SOCKET, the UDS routes and their JSON are dev.28's (owner
 // 12-03: "CLI→引擎仍走工作站监听的 UDS、路由与 JSON 不变"), so cliEnv and
 // front speak dev.28's face. A step or task process is known by the
@@ -475,7 +475,7 @@ func engineStatus(endpoint string) (*pfstatus.StatusResponse, json.RawMessage, e
 // of the default Cell: GET /status?harnesses=1 on the engine's socket (the
 // read `pf --json doctor`'s cells.default.harnesses relays). It is read
 // here directly, not through the doctor, so the suite's harness facts do not
-// hang on the doctor's report (polyforge#286 owner ruling 12-04: the doctor's
+// hang on the doctor's report (the doctor's
 // `harness claude` row joins the workstation's harness list). A non-2xx
 // answer or an undecodable body is an error.
 func engineHarnesses(endpoint string) (map[string]pfstatus.HarnessStatus, error) {
@@ -511,7 +511,7 @@ func engineHarnesses(endpoint string) (map[string]pfstatus.HarnessStatus, error)
 }
 
 // errAwaitsReleaseEntry: the TS station's dev entry injects no harness
-// list (lanes/D29/E6 F20: the release entry, the workstation service,
+// list (the release entry, the workstation service,
 // injects it), so a harness read against `ENGINE_UNDER_TEST=ts` has
 // nothing to judge. Main-session ruling 12-04: such a case is not a
 // failure under the dev entry; it is listed apart ("等发布入口") and rerun
@@ -536,8 +536,8 @@ func skipAwaitsReleaseEntry(t *testing.T, err error) {
 // /config/reload, with X-PF-Profile naming a Cell other than the default
 // one (the Host applies that Cell's file: adds an absent Cell, repairs an
 // invalid one, reloads a serving one). It is the station interface the
-// deleted `pf [--profile P] config reload` drove (polyforge#286 dev.29:
-// cut-list M5 drops the verb, the route stays). It answers the HTTP
+// deleted `pf [--profile P] config reload` drove (the verb is gone,
+// the route stays). It answers the HTTP
 // status and the body; a transport failure is status 0 with the error as
 // the body.
 func engineReload(endpoint, profile string) (int, string) {

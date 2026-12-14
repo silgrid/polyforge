@@ -1,4 +1,4 @@
-// vparity.test.ts — parity with the workstation's adapters, the reference parser (polyforge#286 dev.29 HX1, R4/O3).
+// vparity.test.ts — parity with the workstation's adapters, the reference parser.
 //
 // The workstation's own Claude and Pi adapters (packages/session/src/adapters/{claude,pi}.ts, imported read-only)
 // run against their own fixture CLIs (adapters/fixtures/claude.mjs, pi.mjs) through a capture wrapper that keeps the

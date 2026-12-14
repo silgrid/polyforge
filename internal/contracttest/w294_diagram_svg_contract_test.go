@@ -2,8 +2,8 @@ package test
 
 // w294_diagram_svg_contract_test.go: a text contract.
 //
-// Work item #294 moves the diagram guidance to native SVG: the `harness
-// diagram guidance` doctor row passes only the SVG block, warns legacy
+// The diagram guidance is native SVG: the `harness
+// diagram guidance` doctor row passes only the SVG block, warns on
 // mermaid-only guidance, and --fix-harness-prompts appends the SVG block;
 // the output-format skill carries the same rule. The block itself and the
 // detection are pinned by the cli unit tests; this test pins the shipped
@@ -31,8 +31,8 @@ func w294Read(t *testing.T, rel string) string {
 }
 
 func TestDoctorDocsTeachSVGGuidance(t *testing.T) {
-	// polyforge#286 dev.29 defers the `harness diagram guidance` row and
-	// `--fix-harness-prompts` (cut-list Y3), so the TS doctor's page carries
+	// The `harness diagram guidance` row and
+	// `--fix-harness-prompts` are deferred, so the TS doctor's page carries
 	// neither the row nor its block; the output-format skill keeps the rule
 	// (TestOutputFormatSkillSVGRule).
 	doctor := w294Read(t, filepath.Join("skills", "polyforge", "verbs", "doctor.md"))
@@ -42,9 +42,9 @@ func TestDoctorDocsTeachSVGGuidance(t *testing.T) {
 		}
 	}
 
-	// dev.29 deferred the harness-prompt doctor rows and their
-	// `--fix-harness-prompts` (cut-list Y3, polyforge#286): the commands
-	// reference's doctor row no longer names them.
+	// The harness-prompt doctor rows and their
+	// `--fix-harness-prompts` are deferred: the commands
+	// reference's doctor row names none of them.
 }
 
 func TestOutputFormatSkillSVGRule(t *testing.T) {

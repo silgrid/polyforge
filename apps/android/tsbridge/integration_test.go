@@ -427,7 +427,7 @@ func TestLoginStateMachine(t *testing.T) {
 	}
 
 	// Logout: the control server drops the node key, the state goes back to NeedsLogin with a fresh login URL at the
-	// same (custom) control server, the account is gone, the stored profile no longer holds the node key.
+	// same (custom) control server, the account is gone, and the stored profile does not hold the node key anymore.
 	if err := Logout(); err != nil {
 		t.Fatalf("Logout: %v", err)
 	}
@@ -669,7 +669,7 @@ func TestNetworkChangedFromKotlin(t *testing.T) {
 	}
 }
 
-// S0 crash regression (AND handoff §3): an Android app process has no HOME, no XDG dirs and no writable TMPDIR; before
+// S0 crash regression: an Android app process has no HOME, no XDG dirs and no writable TMPDIR; before
 // appDirs, tsnet's logpolicy.LogsDir panicked ("no safe place found to store log state"). The child process below runs
 // as nobody with exactly that environment (cwd "/", /var/lib/tailscale not creatable) and must reach Running.
 func TestStartWithoutHomeOrTmpdir(t *testing.T) {

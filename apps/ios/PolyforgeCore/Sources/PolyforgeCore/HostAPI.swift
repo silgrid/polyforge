@@ -48,7 +48,7 @@ public enum HostFailure: Error, Equatable, Sendable {
     }
 }
 
-/// The native client of one host's pairing and device API (AH handoff §3) with `platform: "ios"`. Only fixed paths on
+/// The native client of one host's pairing and device API with `platform: "ios"`. Only fixed paths on
 /// hosts the user added; no `Origin` or `Sec-Fetch-*` header (a native client); never follows redirects (the Go
 /// transport does not); branches on the reply's `code`, never on its text. Tickets, credentials, keys and cookie values
 /// never reach a log or a message.

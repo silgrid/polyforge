@@ -1,7 +1,6 @@
 package aihub
 
-// snapshot_test.go — polyforge#286 (the host's built-in AIHub, P0 G3):
-// `pf aihub snapshot` and `pf aihub restore`.
+// snapshot_test.go: `pf aihub snapshot` and `pf aihub restore`.
 //
 //   - a snapshot of a killed server's store carries the WAL's committed
 //     frames that were never checkpointed;

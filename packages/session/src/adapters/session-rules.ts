@@ -1,10 +1,10 @@
 /**
- * The session rules (polyforge#286 dev.30 FILELINK2, owner 2026-12-05): what the host tells every session it starts
+ * The session rules: what the host tells every session it starts
  * with full file access, appended to the system prompt with `--append-system-prompt` — Pi's native launch
  * (adapters/pi.ts) and Claude Code's (adapters/claude.ts) both take this one text. It is not part of the polyforge
  * skill. The first rule makes a path the page can open (client file-link.ts): a file outside the session's workspace
  * named by its absolute path, which the files panel finds in whichever registered workspace holds it. The second
- * (dev.31 PREVIEW, owner 2026-12-05) makes a dev server's link one the page opens (client preview-link.ts): the server
+ * makes a dev server's link one the page opens (client preview-link.ts): the server
  * under the base /preview/<port>/, which the station forwards (preview.ts), and the link as that bare path. The third
  * puts a static page in the workspace's www/, which the station serves at /files/ (www.ts). A step of a
  * work item never gets these rules: it receives its lane brief instead.

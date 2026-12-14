@@ -7,7 +7,7 @@ package server
 // round with no session; the round is keyed by the ticket, whatever key
 // the body names; a second machine is refused at once and hears the
 // holder's machine and round; a machine without write access hears no
-// holder; a PATCH fenced by a round that is no longer current changes
+// holder; a PATCH fenced by a round that is not current changes
 // nothing.
 
 import (

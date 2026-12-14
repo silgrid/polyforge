@@ -4,7 +4,7 @@ import { expect } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { runningButton, runningCount, runningList } from './running-popover.ts';
 
-// #328's replay (session-quiet.spec.ts, mobile-session-quiet.spec.ts): one turn of a real integrator session — a user
+// The replay (session-quiet.spec.ts, mobile-session-quiet.spec.ts): one turn of a real integrator session — a user
 // message, then 27 wakes over 40 minutes — desensitized (fixtures/session-quiet-replay.json: structure, roles, tool
 // names and timing kept, every text, argument and key replaced).
 

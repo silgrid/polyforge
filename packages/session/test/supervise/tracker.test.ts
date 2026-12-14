@@ -1,5 +1,4 @@
-// The per-dispatch Tracker (polyforge#286 dev.29 D3c). Ports of the Go tracker tests of supervise_test.go and
-// subagent_test.go, and the Tracker half of claude_test.go's context-window test. Where the Go test drove a
+// The per-dispatch Tracker. Where a case once drove a
 // translator, the TS test drives the Tracker with the signals that translator produced: recorded in the R11
 // parsed.json for a fixture stream, or, for an inline record, the signals claude.go / pi.go map it to (named
 // beside each). The translator half of those tests is HX1's.

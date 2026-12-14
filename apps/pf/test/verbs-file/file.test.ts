@@ -2,7 +2,7 @@ import { contextWork } from '@polyforge/execution';
 import { checkVersionTicket, milestoneAfterCutoff } from '@polyforge/host';
 const workCalls = contextWork({ versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff });
 // file.test.ts — `pf file` paths the cli-unit replay cannot drive
-// (polyforge#286 dev.29 C1): the replay feeds every run an empty stdin, so
+// The replay feeds every run an empty stdin, so
 // --stdin, `-` and `@file` operands, and the ops called without a
 // CliContext (the station's direct call) are judged here against a fake
 // station. Go: file_create_acceptance_carrier_test.go

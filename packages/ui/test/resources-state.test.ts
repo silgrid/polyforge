@@ -5,7 +5,7 @@ import {
   addHistory, addReading, emptySeries, formatClock, limitNote, linePath, parseHostResources, readFailed, resourcesCopy, sinceNote,
 } from '../src/host/debug/resources-state.ts';
 
-// The 主机资源 card's pure part (packages/ui/src/host/debug/resources-state.ts; client README「调试面板」, polyforge#315): the host's
+// The 主机资源 card's pure part (packages/ui/src/host/debug/resources-state.ts; client README「调试面板」): the host's
 // answer read field by field, rates from two reads on the host's clock, the window's history and the points the window
 // keeps, a counter that went back is a gap, and the words for a limit, the time axis and the browser's command.
 

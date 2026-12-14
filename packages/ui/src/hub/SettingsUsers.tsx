@@ -29,7 +29,7 @@ const cellName = (cell: UsersCell) => cell.builtin ? '内置 AIHub' : `AIHub ${c
 export const adminCells = (props: SettingsViewProps) => props.usersAccess?.data?.cells.filter(cell => cell.me?.admin) ?? [];
 
 /**
- * `only`: the 用户 tab of one AIHub's page (a desktop's AIHub, owner 12-05): that AIHub's users alone, no title and no
+ * `only`: the 用户 tab of one AIHub's page (a desktop's AIHub): that AIHub's users alone, no title and no
  * choice of AIHub.
  */
 export function SettingsUsers({ props, target, only }: { props: SettingsViewProps; target: SettingsTarget; only?: string }) {

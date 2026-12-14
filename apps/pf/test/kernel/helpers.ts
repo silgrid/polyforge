@@ -1,4 +1,4 @@
-// helpers.ts — shared bits of the kernel tests (polyforge#286 dev.29 C0).
+// helpers.ts — shared bits of the kernel tests.
 
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

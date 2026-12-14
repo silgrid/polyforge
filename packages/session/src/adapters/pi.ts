@@ -520,7 +520,7 @@ class PiRuntime implements Runtime {
     const out = event.type === 'agent_end' ? { type: 'agent_end' } : event.type === 'message_update' ? this.callUpdate(event)
       : projectMessageEvent(event, this.save);
     if (out && !unread(event)) this.input.onEvent(out);
-    // A compaction that took place (not cancelled, not refused as needless) leaves a notice row, as Claude's does (#328).
+    // A compaction that took place (not cancelled, not refused as needless) leaves a notice row, as Claude's does.
     if (event.type === 'compaction_end' && event.aborted !== true && record(event.result)) {
       this.input.onEvent({ type: 'message_end', message: compactionNotice() });
     }
@@ -669,7 +669,7 @@ export function createPiAdapter(select = executable as () => string | undefined,
         } catch (error) {
           // A start that died before ready may be a Pi that cannot run with the extensions at all (it may not
           // even know `-e`, and need not say so in its own words): this session starts once more without them,
-          // as a failed check used to decide. startFailed still records the degraded state — but only when the
+          // as a failed check decides. startFailed still records the degraded state — but only when the
           // failure names one of the entries, so a Pi that simply dies on the launch never turns them off for
           // later starts of the same installation.
           await extensions.startFailed(binary, error);

@@ -1,6 +1,6 @@
 package test
 
-// v1_wi110_shutdown_attribution_repro_test.go: the polyforge#110 REPRO
+// v1_wi110_shutdown_attribution_repro_test.go: the REPRO
 // artifact, authored by the repro step of work item wi_C3cH6eRg6OEv
 // (unattributed graceful shutdown of the production daemon during the
 // 2026-10-09 unattended run).

@@ -3,7 +3,7 @@ import { checkVersionTicket, milestoneAfterCutoff } from '@polyforge/host';
 const workCalls = contextWork({ versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff });
 // watch.test.ts — `pf watch`'s ops over a fake EngineTransport, its human
 // faces the goldens do not reach (artifact, transcript paging), and what
-// dev.29 changed against the Go pf (the decision stream and --demand gone),
+// what differs from the Go pf (no decision stream, no --demand),
 // pinned exactly.
 
 import { test } from 'node:test';
@@ -128,7 +128,7 @@ test('renderTranscript: no dispatch; the missing/running labels; the next page b
   assert.ok(renderTranscript('p#1', a).endsWith("more: pf watch 'p#1' --transcript --spawn 2 --after 8\n"));
 });
 
-// ---- what dev.29 changed against the Go pf, pinned ----------------------------
+// ---- what differs from the Go pf, pinned -------------------------------------
 
 /** A recorded run's argv, stderr and exit (the cli-unit recording, re-recorded from the TS pf). */
 function recorded(test: string, run: number): { argv: string[]; stderr: string; exit: number } {

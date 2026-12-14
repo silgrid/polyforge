@@ -1,8 +1,7 @@
 // verb.test.ts — `pf doctor`'s report shape, exit codes, each check's
-// distinct failure and the not-faked-green contract (polyforge#286 dev.29
-// C8; ports internal/polyforge/cli/verbs_doctor_test.go, same names).
+// distinct failure and the not-faked-green contract (ports internal/polyforge/cli/verbs_doctor_test.go, same names).
 //
-// Not applicable (the rows are cut, dev.29 cut-list): TestRetiredEnvCheck,
+// Not applicable (the rows are cut, the cut-list): TestRetiredEnvCheck,
 // TestDaemonEnvCheck, TestDaemonEnvCheckPiModelsRefs (D7: retired env /
 // daemon env), TestPrerequisitesCheck, TestDoctorPrerequisitesRow
 // (doctor_layout.go, plan-arch's bare-metal rows).
@@ -171,7 +170,7 @@ test('TestDoctorUsageErrorExit2', T, async () => {
   assert.equal(bogus.code, 2);
   assert.ok(bogus.stderr.startsWith('flag provided but not defined: -bogus\nUsage of pf doctor:\n  -prune-capsules\n'), bogus.stderr);
   assert.equal((await runPf(['doctor', '--prune-git-dirs'], {})).code, 2, 'renamed to --prune-capsules, no alias');
-  // the cut flags are gone (dev.29: K-1, D7, Y3, doctor_layout)
+  // the cut flags are gone (cut-list: K-1, D7, Y3, doctor_layout)
   for (const f of ['--harness', '--prune-chat-state', '--fix-harness-prompts', '--fix-install-layout']) assert.equal((await runPf(['doctor', f], {})).code, 2, f);
   const extra = await runPf(['doctor', 'x', 'y'], {});
   assert.deepEqual(extra, { code: 1, stdout: '', stderr: 'pf: doctor: unexpected arguments [x y]\n' });

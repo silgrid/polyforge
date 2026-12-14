@@ -84,7 +84,7 @@ func TestQueryRegistryAddressedHolderTakesOnlyItsQuery(t *testing.T) {
 // TestQueryAnswerAfterExpiryNoticeDoesNotBlock forces the post-race state:
 // the registry still knows the query (deadline in the future) but its
 // 1-slot waiter already holds the expiry notice an expiring take sent
-// after the holder's get — exactly where the answer path used to block
+// after the holder's get — where a naive answer path would block
 // forever at p.Waiter <- res. The answer must return promptly with 200
 // (the holder's own HTTP answer), and the waiter must still hold exactly
 // the one result it already had (first wins).

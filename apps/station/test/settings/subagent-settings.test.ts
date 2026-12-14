@@ -113,7 +113,7 @@ test('the host default chain resolves to its first Pi model the catalog lists; a
   await tiers({ default: ['pi:gone/model'] });
   assert.match(((await service.read(noop)).harnesses.pi.model.effective as any).reason, /都不在 Pi 的模型目录里/);
   assert.equal((await published()).subagents.model, null);
-  // An older release's tier choice is not converted: it reads as the default, the parent (polyforge#316).
+  // An older release's tier choice is not converted: it reads as the default, the parent.
   await writeFile(join(state, 'subagent-settings.json'), JSON.stringify({ pi: { model: 'tier:strong' } }));
   assert.deepEqual((await service.read(noop)).harnesses.pi.model.effective, { kind: 'parent' });
   await assert.rejects(service.write({ harness: 'pi', field: 'model', value: 'tier:strong' }, noop), { httpStatus: 400 });

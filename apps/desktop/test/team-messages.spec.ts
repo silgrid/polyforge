@@ -819,7 +819,7 @@ async function setVisibility(page: Page, state: 'hidden' | 'visible') {
   }, state);
 }
 
-// CU10 (owner 12-04): a hidden page polls nothing; shown again, it reads at once instead of waiting for the next 15 s.
+// CU10: a hidden page polls nothing; shown again, it reads at once instead of waiting for the next 15 s.
 test('a hidden page does not read the inbox; shown again, it reads at once', async ({ page }) => {
   await page.clock.install();
   await page.reload();

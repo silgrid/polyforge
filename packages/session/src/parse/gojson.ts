@@ -1,4 +1,4 @@
-// gojson.ts — the Go text and encoding/json behaviors the parse half reproduces (polyforge#286 dev.29 HX1). Internal:
+// gojson.ts — the Go text and encoding/json behaviors the parse half reproduces. Internal:
 // not exported from packages/session/src/parse.
 //
 //   - goTrimSpace: Go strings/bytes.TrimSpace (unicode.IsSpace; unlike String.prototype.trim it keeps U+FEFF).
@@ -16,7 +16,7 @@ export function goTrimSpace(s: string): string {
   return s.replace(goSpace, '');
 }
 
-/** Go `s[:n]` over UTF-8 bytes (s unchanged when it is no longer), with a split character's bytes as U+FFFD each. */
+/** Go `s[:n]` over UTF-8 bytes (s unchanged when it still fits), with a split character's bytes as U+FFFD each. */
 export function goTruncateBytes(s: string, n: number): string {
   const bytes = Buffer.from(s, 'utf8');
   if (bytes.length <= n) return s;

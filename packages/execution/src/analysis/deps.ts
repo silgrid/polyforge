@@ -1,7 +1,5 @@
-// deps.ts — what the analysis face and the task routes are handed (polyforge#286 dev.29 E7). TS-only: Go reads these
-// off its *Daemon (d.hub, d.tasks, d.cfg.DataDir/WorkflowsDir/DrainInterval, d.taskSlots(), d.modes, d.execDisabledRefusal,
-// d.drainRefusal, d.plan(), d.laneOf, d.claimRepoNames, d.q); the station hands them in once per
-// Cell (AnalysisPorts), where Go has one Daemon per Cell. The engine assembly (E6) builds one AnalysisFace per Cell and
+// deps.ts — what the analysis face and the task routes are handed: the station hands them in once per Cell
+// (AnalysisPorts). The engine assembly builds one AnalysisFace per Cell and
 // its task manager through newTaskManager (tasks.ts), which binds the analysis hooks.
 
 import type { LaneHeader } from '@polyforge/contract';
@@ -39,7 +37,7 @@ export interface AnalysisPorts {
   /** Go d.plan().WorkspaceFor: the project's mapped workspace; throws for an unmapped project */
   workspaceFor(project: string): string;
   /** Go d.laneOf: the lane bundle of project's lane set; null when there is no workflows dir or it does not load */
-  /** the lane of project's work item on bundle — by its pin when it has one (dev.31 REG-HOST) */
+  /** the lane of project's work item on bundle — by its pin when it has one */
   laneOf(project: string, bundle: string, pin?: api.LanePin | null): LaneHeader | null;
   /** the lanes a work item of project may be bound to (the analysis suggests one of them); absent = none listed */
   lanesOf?(project: string): LaneHeader[];

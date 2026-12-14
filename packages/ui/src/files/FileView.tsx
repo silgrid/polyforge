@@ -184,7 +184,7 @@ function TextView({ path, text, truncated, size, mode, target, onEdit }: {
  * away; Ctrl/⌘+S or 「保存」 saves it; a file changed elsewhere offers 重新载入 or 仍然覆盖); any other says why it is
  * read-only.
  *
- * On a phone's files page (`phone`, FileExplorer.tsx; design client-phone-file-view) the file is only read (polyforge#318:
+ * On a phone's files page (`phone`, FileExplorer.tsx; design client-phone-file-view) the file is only read (
  * editing is a computer's or a tablet's), under its own header: 返回 to the tree, its name over its path, and ⋯ (the
  * other view, 下载, 插入到草稿, 复制路径).
  */
@@ -221,8 +221,8 @@ export function FileView({ sessionId, path, revision, onInsert, referenceRoot, d
     void readFile(sessionId, path, kind === 'image', controller.signal).then(
       value => {
         if (controller.signal.aborted) return;
-        // With the read, in one render: an editable file's edit starts (or an unsaved one stays); a file no longer
-        // editable drops a clean edit.
+        // With the read, in one render: an editable file's edit starts (or an unsaved one stays); a read-only file
+        // drops a clean edit.
         const base = value.kind === 'text' ? editBase(value) : undefined;
         if (base && !('readOnly' in base)) fileEdits.load(sessionId, path, base);
         else if (!isDirty(fileEdits.get(sessionId, path))) fileEdits.discard(sessionId, path);

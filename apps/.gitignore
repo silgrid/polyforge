@@ -1,5 +1,5 @@
-# Build, install and test output of the v0.3.0 apps; none of it is tracked
-# (polyforge#286). client/ carries its own list as well.
+# Build, install and test output of the apps; none of it is tracked.
+# client/ carries its own list as well.
 node_modules/
 .cache/
 test-results/

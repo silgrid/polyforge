@@ -769,10 +769,8 @@ func TestHostScopeIgnoresProfileAndShutdownIsHostLevel(t *testing.T) {
 		t.Fatalf("pf --profile alpha watch --host: exit %d (%q)", code, out)
 	}
 	// Shutdown is Host-level: the one shutdown is the Host process's
-	// graceful path (SIGTERM, how the launcher stops it). polyforge#286
-	// dev.29 deletes `pf ops shutdown` and POST /shutdown (BRIEF R2, allowed
-	// difference C5-1), and with them the per-Cell shutdown request this
-	// once refused: no Cell-scoped stop exists to refuse.
+	// graceful path (SIGTERM, how the launcher stops it): no per-Cell
+	// shutdown request exists to refuse.
 	if !h.alive() {
 		t.Fatalf("the Host stopped before its shutdown")
 	}
@@ -1086,7 +1084,7 @@ func TestOldLayoutIsRefusedAtStartup(t *testing.T) {
 
 // ---------------------------------------------------------------------------
 // Scenario 16 — plan writes nothing; apply migrates and preserves identity
-// (the retired chat-subs.json is no longer annotated).
+// (the retired chat-subs.json carries no annotation).
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
@@ -1837,7 +1835,7 @@ func TestWaitingJobFreesItsSlot(t *testing.T) {
 		t.Fatalf("submit queued job: exit %d (%q)", code, out)
 	}
 	// Exercise slot admission immediately. The project session takes the
-	// handoff and finishes the job on the normal twenty-second wake cycle.
+	// hand-off and finishes the job on the normal twenty-second wake cycle.
 	deadline := time.Now().Add(60 * time.Second)
 	for _, args := range [][]string{{"run", "start", next}, {"run", "step", next, "fix"}} {
 		if out, code := h.pf("", args...); code != 0 {
@@ -2154,7 +2152,7 @@ func TestDaemonArgvMatchesOnlyTheDaemon(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Appended amendment (polyforge#291): one directory may be a workspace of
+// Appended amendment: one directory may be a workspace of
 // several Cells when the projects they map there are disjoint. A capsule is
 // named <project>-<seq>, so the Cells never collide in it, and the CLI tells
 // them apart by the project the invocation names.
@@ -2514,7 +2512,7 @@ func TestSharedDirectorySameProjectInvalidatesTheNamedCell(t *testing.T) {
 
 // TestVerifyKeyRouteRefusesAnotherUser: the
 // verify half of TestW348RotateKeyVerifiesBeforeWriting without the `pf
-// cell rotate-key` shell dev.29 drops (owner 12-04 O-a) — the Host's POST /profiles/{p}/verify-key, the station interface
+// cell rotate-key` shell — the Host's POST /profiles/{p}/verify-key, the station interface
 // the launcher's rotation calls. Another user's key and a key the Hub does
 // not know are refused DAEMON-409, the Cell's file stays byte for byte, and
 // no answer echoes a key; the Cell's own user's key verifies.

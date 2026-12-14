@@ -1,7 +1,5 @@
-// The harness-neutral stdio core (polyforge#286 dev.29 HX2): stdout lines, the stderr copy, the stdin channel and
-// the exit report with its catch-ups. Go: runtime/spawn_test.go TestSpawnOnRecordFeedsEveryStdoutRecord,
-// TestSpawnExitInfoCarriesCodeStderrAndTailRecords; spawn_exit_watch_test.go
-// TestExitWatcherReportsExitWhileGrandchildHoldsPipes; spawn_message_test.go TestPiCloseStdinIsOrderlyShutdown.
+// The harness-neutral stdio core: stdout lines, the stderr copy, the stdin channel and
+// the exit report with its catch-ups.
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';

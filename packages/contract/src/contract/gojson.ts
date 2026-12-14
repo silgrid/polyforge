@@ -1,5 +1,5 @@
 // gojson.ts — JSON as Go's encoding/json (v1) writes and reads it, over the
-// native JSON (polyforge#286 dev.29 A0; dev.30 COMPAT: JSON.stringify and
+// native JSON (JSON.stringify and
 // JSON.parse underneath). The descriptor (gotype.ts) says what a JS value
 // cannot: struct field order, omitempty, nil against empty, time.Time,
 // []byte, json.RawMessage and interface{}.

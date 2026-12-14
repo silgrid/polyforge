@@ -2,27 +2,27 @@
 
 package test
 
-// pf101_forensics_skill_contract_test.go (polyforge#122, AC2): the
+// pf101_forensics_skill_contract_test.go: the
 // routing skill carries a ninth standing rule — the forensics
 // discipline, six duties — beside the eight rules that predate it, and
-// the Session rules lead-in counts nine. The six duties are the ones
-// the ticket names (owner 2026-11-17, polyforge#101's 补充范围):
+// the Session rules lead-in counts nine. The six duties:
 // raw data lands on disk first and the conversation carries counts,
 // differences and excerpts only; history is located first and then
-// read by range; every tool return is bounded (the plan's Q1 value,
-// 8 KiB of visible text) and states its truncation; already-read
+// read by range; every tool return is bounded (8 KiB of visible
+// text) and states its truncation; already-read
 // material is referenced instead of reloaded while a redirected
 // command's exit code is kept; a report filed where it belongs is
 // later referenced by conclusions and pointers only; and a task
 // prompt or sub-agent brief passes the same constraints downstream,
 // naming its raw directory.
 //
-// The rule's text is project-neutral (the owner's wording decision:
+// The rule's text is project-neutral (the fixed wording:
 // 「工作区临时目录的专门子目录」, each surface binding its concrete
 // directory in its own section — the task verb its raw batch, a step
 // its downloads/): no project or component name, no ticket reference
-// inside the rule 9 block. The count pin is W202's (updated in the
-// same unit); this test pins the six duties, the neutrality and the
+// inside the rule 9 block. The count pin is
+// w202_session_clone_sync_contract_test.go's; this test pins the six
+// duties, the neutrality and the
 // rule's position after rule 8.
 //
 // Red on the base tree: the rule 9 block does not exist there. The

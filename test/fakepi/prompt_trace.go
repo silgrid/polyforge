@@ -1,7 +1,7 @@
 package main
 
 // prompt_trace.go: the prompt facts fakepi and the claude persona journal
-// for every prompt they are handed (polyforge#286 R11) — a trace an engine
+// for every prompt they are handed — a trace an engine
 // under test is compared on without its prompt text being byte-equal
 // (paths and stamps differ): the sha256 within one run, the level-1
 // headings (the prompt's fixed parts, in order) across implementations.

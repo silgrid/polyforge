@@ -1,5 +1,4 @@
-// status.ts — the routed Cell's status, task and overlay business (moved from the pf CLI's exec verbs, polyforge#572
-// T2D; Go: internal/polyforge/cli/verbs_daemon.go ops status and verbs_task.go/verbs_override.go): `pf ops`/`pf task`
+// status.ts — the routed Cell's status, task and overlay business: `pf ops`/`pf task`
 // call them with the CLI's WorkContext, the station's pages with their own — a check the op makes cannot be bypassed
 // by calling the station directly. The reads go over the WorkContext's `station` carrier, the overlay write too.
 

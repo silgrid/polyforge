@@ -1,4 +1,4 @@
-// lifecycle (polyforge#286 dev.29 E5): Go daemon/lifecycle_test.go, profiles_test.go and the registry half of
+// lifecycle: Go daemon/lifecycle_test.go, profiles_test.go and the registry half of
 // cells_test.go reproduced against src/cells/{lifecycle,registry,profiles}.ts. Go's newTestHost runs real Cells behind
 // one UDS; here the Host is the harness's CellRegistry with a scripted lifecycle (E6 owns assembly, Run and the
 // socket), and requests go through E0's Router where the Go test used the socket. Go's GET /status, shutdown and the

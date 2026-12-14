@@ -1,7 +1,7 @@
-// Gate G3 (polyforge#286 dev.29 D1c; TS-SPLIT §4, A1 S5; converged in #572 S4): kill -9 the station while its
+// Gate G3: kill -9 the station while its
 // step runs. The step lives on (setsid; a quiet agent survives its parent), the station that comes back sweeps
 // it by its env markers — no journal, no recorded pid; the token the orphan holds is dead (a new registry:
-// tokens are memory-only, so a restart invalidates them all, Go's crash semantics).
+// tokens are memory-only, so a restart invalidates them all).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';

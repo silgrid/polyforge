@@ -2,9 +2,9 @@ package test
 
 // corpus_test.go: the dev.28 on-disk corpus (PFTS plan-test §1.1). A few
 // black-box acceptance tests need state on disk that no CLI verb writes —
-// a stored task report, a forged step-call ledger hand-off. They used to
-// write it at run time with the dev.28 Go writers (task.Store.Save,
-// stepcall.Append); against a reimplemented engine that would test the
+// a stored task report, a forged step-call ledger hand-off. Writing it
+// at run time with the dev.28 Go writers (task.Store.Save,
+// stepcall.Append) would test the
 // engine with its own format. Instead the dev.28 writers wrote the bytes
 // ONCE into conformance/corpus/dev28/ and the tests copy those frozen
 // bytes in:
@@ -91,7 +91,7 @@ func corpusTasks() []task.Task {
 		// TestTaskListEmptyPromptSummary (T2)
 		{ID: "task_5678567856785678", State: task.StateFailed,
 			Spec: spec(" \n\t \n", w123Model)},
-		// TestW167ReporterMachineFallbacks (S3): a pre-field (legacy) record
+		// TestW167ReporterMachineFallbacks (S3): a pre-field record
 		{ID: "task_1670000000000001", State: task.StateCompleted,
 			Spec: spec("w167 legacy", w167Model), Report: "legacy report"},
 		// TestReportTailShortLine (S7)
@@ -193,8 +193,7 @@ func corpusCommitted(t *testing.T) map[string][]byte {
 		}
 		if e.IsDir() {
 			// go-testdata/ is not this corpus: it holds the dev.28 Go
-			// packages' own testdata the TS unit tests read (moved there
-			// when the Go pf was deleted, polyforge#286 dev.29 GS)
+			// packages' own testdata the TS unit tests read.
 			if p == filepath.Join(root, "go-testdata") {
 				return filepath.SkipDir
 			}

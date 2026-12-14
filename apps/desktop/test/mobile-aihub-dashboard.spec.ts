@@ -1,5 +1,5 @@
 // carries: packages/ui/src/workitem/dashboard/*, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/kit/mobile-shell.ts
-// The AIHub page on a phone (polyforge#318, owner 12-06; design v2 §11), once per phone width (playwright.config.ts
+// The AIHub page on a phone, once per phone width (playwright.config.ts
 // phone-*) and once at 375×812: the drawer's 「AIHub」 opens it, in the phone app and in a phone's browser. A phone keeps
 // 运行态势 and 我的工单, only mine, a visit's own choice that the host's client state never saves; one head row (the
 // sub-pages, the AIHub, 「⋯」 with 刷新, 管理 AIHub 连接, who reads and when); 我的工单 is the statuses' row over cards
@@ -236,7 +236,7 @@ test('in a phone\'s browser the drawer\'s AIHub opens 只看我的, and 「⋯ �
   await expect(dash(page).getByRole('region', { name: '我的运行中', exact: true })).toBeVisible();
 });
 
-// The host's client state is shared with the computers (polyforge#318 Q26-4): a phone's sub-page and lens are its visit's
+// The host's client state is shared with the computers: a phone's sub-page and lens are its visit's
 // own, never written; a computer's saved choice does not move a phone off 运行态势 or 只看我的.
 test('a phone saves neither its sub-page nor its lens, and a computer\'s saved ones do not move it @phone-390-only', async ({ page }) => {
   test.setTimeout(60_000);

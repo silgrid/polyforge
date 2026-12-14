@@ -1,6 +1,6 @@
-// The judging rules (polyforge#286 dev.29 D3c). Ports of the Go tests TestJudgeRuleTable,
-// TestJudgeStepTimeoutBlamesOnlyTheDyingDispatch (supervise_test.go), the w72 rule-subset and priority tests,
-// the w51 slow-model tests and model_hung_cadence_test.go (its pi records as the signals pi.go maps them to).
+// The judging rules: the rule table, the step-timeout
+// attribution, the task lane's rule subset and priority, the slow-model attribution and the pi
+// model_hung cadence (its pi records as the signals pi.go maps them to).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -214,7 +214,7 @@ test('TestJudgeStepTimeoutBlamesOnlyTheDyingDispatch', { timeout: 5_000 }, () =>
   );
 });
 
-// --- w72: the task lane's subset (polyforge#72) and the step lane's priority ---
+// --- the task lane's subset and the step lane's priority ---
 
 function w72Snapshot(t: Thresholds, p: Partial<Snapshot> = {}): Snapshot {
   return snap({ begun: true, startedAt: new Date(), thresholds: t, ...p });
@@ -261,9 +261,9 @@ test('TestW72JudgeLowestRuleWins', { timeout: 5_000 }, () => {
   assert.equal(judgeTask(s, now)?.cause, CauseToolHung, 'a task keeps its subset');
 });
 
-// --- w51: the slow-model attribution reads single-call latency (polyforge#51) ---
+// --- the slow-model attribution reads single-call latency ---
 
-/** polyforge#25's dying dispatch: 652 calls, median 6s, p90 15s, longest 120s. */
+/** A dying dispatch from the field: 652 calls, median 6s, p90 15s, longest 120s. */
 function w51P25(): number[] {
   return [...repeat(560, 6 * SEC), ...repeat(90, 15 * SEC), 120 * SEC, 90 * SEC];
 }

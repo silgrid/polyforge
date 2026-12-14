@@ -103,7 +103,7 @@ func TestConcurrentTwoWI(t *testing.T) {
 			if _, exists := row["session_id"]; exists {
 				t.Fatal("the capsule must not carry a session_id in the spawn journal")
 			}
-			// The session in the handoff must have received this ticket's step brief.
+			// The session in the hand-off must have received this ticket's step brief.
 			prompt, err := os.ReadFile(filepath.Join(hostCapsule(d, wi), "logs", fmt.Sprintf("fakepi-prompt-%.0f.txt", row["spawn_n"])))
 			prefix := fmt.Sprintf("Language: English.\n\n%s · %s@%.0f\n\n", wi, sessions[handle], row["spawn_n"])
 			if err != nil || !strings.HasPrefix(string(prompt), prefix) || strings.Contains(string(prompt), peer) {

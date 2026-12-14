@@ -1,4 +1,4 @@
-// tty.ts — the terminal facts a verb asks (polyforge#286 dev.29 C0; Go:
+// tty.ts — the terminal facts a verb asks (Go:
 // internal/polyforge/cli/isatty_linux.go termiosOK, secret_linux.go
 // readSecretLine, config_write.go readOneLine) and the whole-stdin read.
 

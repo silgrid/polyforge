@@ -2,8 +2,8 @@ package test
 
 // w59_task_skill_contract_test.go: a text contract.
 //
-// Work item #59 routes the `pf task` CLI face (shipped earlier,
-// PR #706) into the routing skill: one intent-table row, a new
+// The `pf task` CLI face is routed
+// into the routing skill: one intent-table row, a new
 // verbs/task.md fragment and the verb count in the SKILL.md description.
 // The change is skill text plus this pin — no endpoint, verb, flag or
 // protocol moves — so the only mechanical contract is the shipped text
@@ -18,7 +18,7 @@ package test
 //
 // Red on the base tree: neither verbs/task.md nor the description row
 // exists there. Green only once the routing text shipped. The fragment
-// marker set is pinned to the surface facts #53 actually emits (no `--wi`:
+// marker set is pinned to the surface facts the CLI actually emits (no `--wi`:
 // that flag does not exist, so it must never reappear here).
 
 import (
@@ -70,9 +70,9 @@ func TestTaskSkillContract(t *testing.T) {
 
 	// 3. The fragment exists and carries the shipped surface's facts: the
 	// command shapes, the id shape, the write-verb guard, the four terminal
-	// states, retention and the presentation discipline. polyforge#286
-	// dev.29 deletes `pf task spawn` with its budgets and refusals (cut-list
-	// D10, O4): an errand runs in the session's own sub-agent, and `pf task`
+	// states, retention and the presentation discipline. `pf task
+	// spawn` is gone with its budgets and refusals:
+	// an errand runs in the session's own sub-agent, and `pf task`
 	// reads and cancels the daemon's own tasks.
 	fragRaw, err := os.ReadFile(filepath.Join(root, w59FragRel))
 	if err != nil {

@@ -45,7 +45,7 @@ test('sessionCommands keeps rows a 「/」 can name, once each, with a one-line 
   assert.equal(sessionCommands(Array.from({ length: 600 }, (_, index) => `c${index}`)).length, 500);
 });
 
-// SLASHFIX B3, pi-web's claudeSlashCommands (polyforge#71 AC3): the commands a Claude session's 「/」 palette offers.
+// The commands a Claude session's 「/」 palette offers (pi-web's claudeSlashCommands).
 test('Claude\'s commands leave out the exclusion table, compact and the names only a terminal runs', { timeout: 10_000 }, () => {
   // pi-web's fifteen, each with its reason.
   assert.deepEqual([...claudeCommandExclusions.keys()].sort(), ['__remote-workflow', 'agents', 'autocompact', 'clear', 'config', 'context',

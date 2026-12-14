@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// build-station.mjs — the station component's code as one esbuild bundle (polyforge#286 dev.29, A1 H1, CONTRACT
-// 附录 D): the station runs from station/station.mjs, its engine and every workspace package inside it, instead of
+// build-station.mjs — the station component's code as one esbuild bundle:
+// the station runs from station/station.mjs, its engine and every workspace package inside it, instead of
 // service/*.ts by type stripping (26 MB more RSS and twice the start time, A1 §2) and without node_modules (a Bundle
 // has none, and Node refuses to strip types under node_modules). One entry, an ESM file with node:* external:
 //   station.mjs   src/src.ts: the station process.

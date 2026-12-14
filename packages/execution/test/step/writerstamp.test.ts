@@ -1,5 +1,4 @@
-// writerstamp (polyforge#286 dev.29 E1; Go: internal/polyforge/daemon/proxy_test.go TestW107SessionWriterStamp, the
-// stamp's own half — the routing, the decoded-path match and the forwarding are the /aihub proxy's, E5): a session
+// writerstamp, the stamp's own half — the routing, the decoded-path match and the forwarding are the /aihub proxy's: a session
 // memory create is stamped writer_kind "session" with the routed Cell's machine and profile over any forged
 // writer, every other field relayed byte for byte (a number beyond float64 kept); nothing else is stamped; a body
 // that is no complete JSON object is refused DAEMON-400.

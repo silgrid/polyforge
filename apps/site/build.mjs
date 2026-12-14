@@ -30,7 +30,7 @@ import { EnvelopeError, keyIdFor, verifyEnvelope } from '../../tools/release/lib
 const here = dirname(fileURLToPath(import.meta.url));
 const GiB = 1024 ** 3;
 export const GITHUB = 'https://github.com/silgrid/polyforge';
-// The docs/ tree the home page's 「三种用法」 cards link (owner 12-05). The public main still carries v0.2.4; the 0.3 docs
+// The docs/ tree the home page's 「三种用法」 cards link. The public main still carries v0.2.4; the 0.3 docs
 // are on the public polyforge/polyforge-286 branch. Point this at blob/main once 0.3 lands on main.
 export const DOCS = `${GITHUB}/blob/polyforge/polyforge-286/docs`;
 // GitHub mark (Octicons mark-github, 16 px grid).
@@ -84,7 +84,7 @@ export function readMacEnvelope(text, keys, channel) {
   want(typeof p.sha256 === 'string' && /^[0-9a-f]{64}$/.test(p.sha256), 'sha256');
   want(typeof p.minMacOS === 'string' && /^\d+(\.\d+){0,2}$/.test(p.minMacOS), 'minMacOS');
   want(p.signing === 'adhoc' || p.signing === 'developer-id', 'signing');
-  // Optional (owner 12-03): the DMG of the same app beside the zip in <dl>/channels/<channel>/mac/. Envelopes up to
+  // Optional: the DMG of the same app beside the zip in <dl>/channels/<channel>/mac/. Envelopes up to
   // dev.27 have none: the page then offers the zip only. That zip-only page is transition code for a site-only rebuild
   // or a revert while such an envelope is live; make dmg required once no channel can go
   // live on a mac envelope without one (dev.27 and older pruned).
@@ -314,7 +314,7 @@ export function build({ channels, primary = PRIMARY, publicKeyPem, out, dl = 'ht
   const installerSha = installerShas[primary];
   const macBase = `${dl}/channels/${mac.channel}/mac`;
   const adhoc = mac.signing === 'adhoc';
-  // With a DMG (owner 12-03) the browser download is the DMG (open, drag onto Applications) at its own stable URL
+  // With a DMG the browser download is the DMG (open, drag onto Applications) at its own stable URL
   // <mac>/latest.dmg; the zip (install-mac.sh, the in-app update) stays one link away.
   const dmg = mac.dmg;
   const copySha = (id, sha) => `<code id="${id}">${sha}</code> <button type="button" class="copy" data-copy="${id}" aria-live="polite">复制</button>`;

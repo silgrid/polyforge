@@ -11,7 +11,7 @@
 #  - else each check whose earlier result still holds is taken from a gate record (GATE_RECORDS/*.txt: the local
 #    gate, tools/gate/gate.sh): same toolchain and environment (lib/toolchain-fingerprint.sh), exit code 0 there, and no file changed
 #    since that record's commit is one of the check's inputs (lib/verify-items.sh verify_plan; L/verify/plan.tsv, its
-#    「复用自 <提交>」 lines; L/verify/reused-from.txt "name commit record" per reused check, the handoff names them);
+#    「复用自 <提交>」 lines; L/verify/reused-from.txt "name commit record" per reused check, the handoff (provenance-ok: W/handoff.md is the kit's own artifact) names them);
 #    the others run (lib/verify-items.sh verify_items_run: test-browser in a lane of its own beside the rest unless the
 #    machine is loaded). A failed check, a changed input, another toolchain or a change that cannot be judged: it runs.
 set -uo pipefail

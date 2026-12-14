@@ -1,4 +1,4 @@
-// lock.ts — an async mutex with TryLock (polyforge#286 dev.29 E5): Go's sync.Mutex where the holder awaits I/O
+// lock.ts — an async mutex with TryLock: Go's sync.Mutex where the holder awaits I/O
 // (Host.lifeMu, Daemon.reloadApplyMu). FIFO; not reentrant.
 
 /** A FIFO async mutex. */

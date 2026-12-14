@@ -58,7 +58,7 @@ import java.io.File
 /**
  * The shell (plan §2.2, S5/S6/S9): native Compose screens (hosts, adding, settings, licenses) over one WebView that shows
  * the active host's page. A host switch logs the device in first unless the host's own login of this run is still in the
- * WebView (DeviceAuth.holds: B21, a port's own cookie, #307; a 401 meanwhile is the page's reauth). Tailnet hosts
+ * WebView (DeviceAuth.holds: a port's own cookie; a 401 meanwhile is the page's reauth). Tailnet hosts
  * go through the embedded Tailscale node in the 「内置」 mode (EmbeddedTs): the node must be Running (login, device
  * approval handled here) before a page or a device login goes out. AND4: the page is never reloaded to reconnect; the
  * ConnectionWatch (Reconnect.kt) decides from debounced network callbacks, node restarts and main-frame failures whether
@@ -695,7 +695,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         }
     }
 
-    // ---------------------------------------------------------------- the page's host switcher (owner 12-05 「乙」)
+    // ---------------------------------------------------------------- the page's host switcher (「乙」)
 
     private var hostsProbedAt = 0L
 

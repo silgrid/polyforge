@@ -52,7 +52,7 @@ func w25e2eGitEnv(t *testing.T, dir string, extra []string, args ...string) stri
 // w25e2eFixtureSeq numbers every fixture so its base commit carries its own
 // second. Two same-content fixtures then never share a base SHA, so a scenario
 // can tell a stale --base from its own without waiting for the wall clock to
-// turn (polyforge#238 u1: the w111 scenario used a sleep for exactly that,
+// turn (the w111 scenario once used a sleep for exactly that,
 // which made the run depend on the host clock). The epoch is fixed, so the
 // same tree produces the same SHAs on every run.
 var w25e2eFixtureSeq atomic.Int64

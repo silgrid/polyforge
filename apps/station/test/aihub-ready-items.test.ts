@@ -1,4 +1,4 @@
-// AIHub client, the auto-pull's ready-queue read (polyforge#295 QUEUE-LOAD):
+// AIHub client, the auto-pull's ready-queue read :
 // readyItems asks for ?view=items and answers each executable row with the
 // content facts the drain checks read — AIHub's content_facts when it
 // echoes the view, else (an AIHub that does not know the parameter answers
@@ -57,7 +57,7 @@ test('readyItems: GET ready-queue?view=items, rows with AIHub\'s content_facts',
 });
 
 test('readyItems: an AIHub that ignores view= (no echo) answers full rows; the facts come from their content', { timeout: 10_000 }, async () => {
-  // dev.31's answer: three segments, full rows, no view echo
+  // The answer: three segments, full rows, no view echo
   const body = JSON.stringify({
     project: 'alpha',
     items: [row('wi_1', { content: MARKED, attrs: { split: { origin: 'x' } } }), row('wi_2', { content: null, attrs: null })],

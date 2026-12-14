@@ -1,4 +1,4 @@
-// machine (polyforge#286 dev.29 E5): the Go machine-identity tests reproduced against src/cells/{machineface,files,
+// machine: the Go machine-identity tests reproduced against src/cells/{machineface,files,
 // identity,heartbeat,profiles}.ts. Go: internal/polyforge/daemon/machineface_test.go, machinekey_test.go,
 // identity_test.go. The message face (messaging.go: messageLoop, messageFaceWanted) is not ported (machineface.ts
 // header), so its assertions have no TS counterpart; the query face's start is CellPorts.startQueries (E6 runs E3's

@@ -92,7 +92,7 @@ export function SettingsProjects({ props, target = {}, navigate }: {
 }
 
 /**
- * One AIHub's projects as the 项目 tab of its page (a desktop's AIHub, owner 12-05): the project picked in the AIHub
+ * One AIHub's projects as the 项目 tab of its page (a desktop's AIHub): the project picked in the AIHub
  * list on the left (`project`), or, none picked, that AIHub's projects with 「新建项目」; `onSelect` picks one.
  */
 export type ProjectsPane = { profile: string; project?: string; onSelect: (project: string) => void;

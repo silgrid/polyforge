@@ -3,11 +3,11 @@ package test
 // carries: skills/polyforge/SKILL.md, skills/polyforge/verbs/file.md, AGENTS.md, internal/contracttest/pf49_skill_project_routing_contract_test.go
 
 // pf49_skill_project_routing_contract_test.go: the routing skill and the
-// filing verb hardcode no specific project's routing (polyforge#49, AC7).
+// filing verb hardcode no specific project's routing.
 // Which project a filing goes to is stated by the workspace's or the
 // repository's AGENTS.md — the skill routes by intent only. The
 // repository's own team rule lives on, in AGENTS.md's Scope: the rule
-// moved out of the skill, not away (owner ruling 2026-11-15: the rule
+// moved out of the skill, not away (the rule
 // itself is unchanged).
 
 import (
@@ -36,9 +36,9 @@ func pf49Flat(t *testing.T, rel string) string {
 
 func TestSkillProjectRoutingContract(t *testing.T) {
 	// no hardcoded filing target: neither surface names a concrete
-	// project as where work files to — the pre-#49 text sent team work
+	// project as where work files to — a skill never sends team work
 	// and external contributions to "the **public project**
-	// (`polyforge`), the development mainline" and named an internal
+	// (`polyforge`), the development mainline" or names an internal
 	// project. A skill is project-independent; a concrete routing rule
 	// belongs to the workspace's or the repository's AGENTS.md.
 	for _, rel := range pf49SkillRel {

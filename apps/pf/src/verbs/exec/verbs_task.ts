@@ -1,7 +1,7 @@
-// verbs_task.ts — `pf task` (polyforge#286 dev.29 C5; Go:
+// verbs_task.ts — `pf task` (Go:
 // internal/polyforge/cli/verbs_task.go): the one-shot task agents on the
 // station — list, show, cancel, and the running analysis task's one write
-// (`pf task analysis-write`, polyforge#72).
+// (`pf task analysis-write`).
 // A running task's one project read: `pf task queue`.
 //
 // Not ported: `task spawn` and its six flags (cut-list D10, TS-SPLIT §9.1
@@ -45,7 +45,7 @@ export const taskVerb: Verb = {
     '       pf task analysis-write --content <text|@file|->   (a running analysis task only)\n' +
     '       pf task queue [--q <keyword>] [--json]   (a running task only)',
   setup(fs) {
-    // the analysis task's one write (polyforge#72): the current draft of its ticket's `## 分析` section
+    // the analysis task's one write: the current draft of its ticket's `## 分析` section
     fs.string('content', '', "analysis-write: the current draft of the analyzed ticket's `## 分析` section (<text|@file|->; each write replaces the section with the latest draft)");
     fs.string('q', '', 'queue: search the work items finished before the listed window for this keyword instead');
     // --json also works after the verb (`pf task show <id> --json`): mirrored into the invocation before dispatch
@@ -78,7 +78,7 @@ export const taskVerb: Verb = {
 };
 
 /**
- * Go taskAnalysisWrite (polyforge#72 AC3): the running analysis task's one
+ * Go taskAnalysisWrite: the running analysis task's one
  * write — its current draft of the analyzed ticket's `## 分析` section; the
  * station binds the ticket from the task's own record.
  */
@@ -145,7 +145,7 @@ function ageText(createdAt: string | Date | undefined, now: Date): string {
   return formatDuration(BigInt(Math.floor((now.getTime() - created) / 1000)) * 1_000_000_000n);
 }
 
-/** Go taskList: the routed Cell's tasks; in a directory several Cells map, every candidate Cell's (polyforge#291). */
+/** Go taskList: the routed Cell's tasks; in a directory several Cells map, every candidate Cell's. */
 async function taskListVerb(cli: CliContext): Promise<void> {
   const cells = await cli.candidateCells();
   if (cells !== null && cells.length > 1) return taskListAcrossCells(cli, cells);
@@ -206,7 +206,7 @@ async function taskShowVerb(cli: CliContext, id: string): Promise<void> {
     b += `tokens: ${String(t.tokens_consumed ?? 0)} of ${String(t.spec?.max_tokens ?? 0)}\n`;
     if (t.candidate) b += `candidate: ${t.candidate}\n`;
     if (t.error) b += `error: ${t.error}\n`;
-    // the candidates the stuck detection ended (polyforge#72 AC9) and the runs a transient failure ended (G9FIX)
+    // the candidates the stuck detection ended and the runs a transient failure ended (G9FIX)
     for (const a of t.attempts ?? []) {
       const label = stuckCauses.has(a.cause ?? '') ? 'stuck' : 'failed';
       b += `${label}: ${a.candidate ?? ''} (${a.cause ?? ''}): ${a.evidence ?? ''}\n`;

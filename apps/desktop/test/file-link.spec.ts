@@ -1,5 +1,5 @@
 // carries: apps/station/src/faces/files.ts, packages/ui/src/kit/FileLinks.tsx, packages/ui/src/kit/preview-link.ts, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/files/file-explorer.css, packages/ui/src/kit/file-link.ts, packages/ui/src/kit/SafeSessionMarkdown.tsx, packages/ui/src/kit/session-markdown.css, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/session-upload.ts, packages/ui/src/kit/open-in-files.ts, packages/files/src/files.ts
-// A reply's file paths open in the files panel (owner 12-04): inline code that reads as a path and a Markdown link to a
+// A reply's file paths open in the files panel: inline code that reads as a path and a Markdown link to a
 // local file are links named 「在文件浏览器中打开 X」; a click finds the file (the session directory, else the host's search
 // by suffix) and opens it there at its line; several matches are offered, a miss and a path outside the workspace are
 // said; web links stay web links. A path the session's workspace lacks is looked up in the host's other registered

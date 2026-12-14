@@ -45,7 +45,7 @@ var visibilities = map[string]bool{"admin": true, "private": true, "project": tr
 
 // typeKinds is the memory type namespace: a type is kind or kind.name,
 // its kind (before the first dot) one of these. This var is the one
-// authority (polyforge#210); docs that list the kinds mirror it and
+// authority; docs that list the kinds mirror it and
 // change with it.
 var typeKinds = []string{"experience", "fact", "doc", "rule", "methodology"}
 

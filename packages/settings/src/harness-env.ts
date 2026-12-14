@@ -9,7 +9,7 @@ import { PfError } from '@polyforge/kernel';
 import { configObject, markerKey, readNative, writePrivate } from './model-connections.ts';
 import type { NativeFile } from './model-connections.ts';
 
-// 设置 › Harness › 环境变量 (polyforge#326): the variables every process of one harness the host starts carries, for the
+// 设置 › Harness › 环境变量: the variables every process of one harness the host starts carries, for the
 // whole host (every workspace shares the station's HOME).
 // - Claude Code: the `env` block of its own ~/.claude/settings.json, which Claude Code applies over its process
 //   environment — the sessions, the steps (claudespawn.ts reads the same file) and a `claude` run in a terminal alike.

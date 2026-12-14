@@ -1,5 +1,5 @@
 #!/bin/bash
-# Rebuild a new distribution VM's channel from the mirror (B6, dev.31; plan v1 §9.2 `--restore-from-mirror`). The
+# Rebuild a new distribution VM's channel from the mirror (B6; plan v1 §9.2 `--restore-from-mirror`). The
 # mirror (the release config's PF_RELEASE_MIRROR/root, the same pf-channel root the VM serves) equals the VM after
 # every publish, so a lost VM comes back from it: a new machine, vm/provision.sh, this script, vm/vm-check.sh, then
 # the DNS records (PROVISION.md: Rebuild from the mirror).

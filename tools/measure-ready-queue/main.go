@@ -1,11 +1,11 @@
 // Command measure-ready-queue measures what a fleet's auto-pull costs the
-// AIHub (polyforge#295 QUEUE-LOAD): every host polls every project's ready
+// AIHub: every host polls every project's ready
 // queue every few seconds, and the answer's size and the server's work
 // grow with the tickets ready, running and paused. It seeds a throwaway
 // AIHub database in a temporary directory with the given scale (the ticket
 // bodies random words, about as compressible as prose), serves it with the
 // real server in this process, and for each view — the default
-// three-segment answer (what a host older than #295 asks for) and
+// three-segment answer (what a host predating the view asks for) and
 // ?view=items (what a newer host asks for) — reports the answer's raw and
 // gzip bytes, the latency of sequential requests, and the CPU this process
 // spent per request (the server's work plus a client that only discards
@@ -17,7 +17,7 @@
 //	GOWORK=off go run ./tools/measure-ready-queue                      # ARCH scale
 //	GOWORK=off go run ./tools/measure-ready-queue -ready 12 -running 0 -paused 0
 //
-// Defaults are the ARCH scale of dev.31's measurement: 10 hosts × 3
+// Defaults are the ARCH measurement's scale: 10 hosts × 3
 // projects polled every 5 s (6 requests/s), each project 50 ready,
 // 100 running and 10 paused tickets of 18 KB.
 //

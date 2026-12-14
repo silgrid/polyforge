@@ -1,7 +1,7 @@
 package test
 
 // proc_hygiene_test.go: process-leak discipline for the acceptance
-// harness (polyforge#168). Every aihub / engine the harness starts leads
+// harness (process-leak discipline). Every aihub / engine the harness starts leads
 // its own process group (Setpgid) and carries Pdeathsig=SIGKILL, its
 // teardown ends the whole group and waits, and fakepi agents (which the
 // engine detaches into their own groups by design: they must outlive an
@@ -17,7 +17,7 @@ package test
 //     and the bin dir is removed.
 //
 // "A process of this run" is judged by its environment, never by its
-// executable (polyforge#286 dev.29 T0: the TS pf and the TS station run
+// executable (the TS pf and the TS station run
 // under node, whose /proc/<pid>/exe is the interpreter, and AIHUB_UNDER_TEST
 // may name a binary outside the bin dir): it carries this run's marker
 // (sweepMarkerEnv: set by TestMain, inherited by every process the run
@@ -242,7 +242,7 @@ func binDirAtExit() error {
 }
 
 // TestSweepMatchesRunProcessesByMarkerNotExecutable pins the sweep's rule
-// (polyforge#286 dev.29 T0): a process is this run's by its environment —
+// (the sweep's rule): a process is this run's by its environment —
 // this run's marker, or this test binary's pid as fakepiTestPIDEnv (what
 // an engine hands its agents) — wherever its executable lies; the same
 // executable carrying another run's marks, or none, is left alone.

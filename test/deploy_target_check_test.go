@@ -1,7 +1,7 @@
 // carries: .polyforge/deploy.sh
 package test
 
-// deploy_target_check_test.go (polyforge#75): a deploy a step process
+// deploy_target_check_test.go: a deploy a step process
 // started reaches the AIHub of the work item's Cell — the deploy target
 // (the merged AIHUB_HOST, its user part dropped, any ssh alias resolved
 // LOCALLY through ssh -G) must be that Cell's server (PF_CELL_SERVER), or
@@ -95,11 +95,11 @@ func TestDeployCellTargetCheckPreflight(t *testing.T) {
 	}
 }
 
-// TestDeployCellTargetCheckFileSourcedTarget (review r1#3): the target a
+// TestDeployCellTargetCheckFileSourcedTarget: the target a
 // step-driven deploy of a named Cell reaches comes from that Cell's own
 // deploy configuration - the PF_DEPLOY_ENV file's AIHUB_HOST - while the
 // daemon states the server (PF_CELL_SERVER): the check compares THAT
-// value (the #60 path: the configuration file carried the wrong host),
+// value (a configuration file may carry the wrong host),
 // and the environment still wins over the file, so the comparison is on
 // the merged value.
 func TestDeployCellTargetCheckFileSourcedTarget(t *testing.T) {

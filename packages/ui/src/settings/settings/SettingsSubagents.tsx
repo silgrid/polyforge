@@ -15,19 +15,19 @@ import { object } from '@polyforge/contract';
 import { useReadAgain } from '../../kit/after-outage.ts';
 
 /*
- * 设置 › Harness › Pi / Claude Code › 子代理 (owner 12-06, polyforge#314: a tab of each Harness, no page of its own): the
+ * 设置 › Harness › Pi / Claude Code › 子代理 (a tab of each Harness, no page of its own): the
  * owner's subagent settings of that harness and the types it can use, read from and saved to the host's
  * /api/settings/subagents (station/src/subagent-settings.ts; the shapes are its answers as the page reads them,
  * kept in step by desktop/test/settings-subagents.spec.ts and the service's subagent-settings.test.ts).
  *
  * GET → { issue?, harnesses: { pi?: PiSubagents, claude?: … } }; POST { harness, field, value: string } → the same
- * snapshot plus `saved`. A host from before dev.26 answers 404: the page says it has none.
+ * snapshot plus `saved`. A host without the service answers 404: the page says it has none.
  *
  * Pi: 启用子代理 (enabled), 子代理数量 (limit), 子代理模型 (model: 'parent' or 'default', the host default chain, with
  * what it resolves to).
  * 可用类型 (SA3, SettingsSubagentTypes.tsx): `types` in the same snapshot; a custom type is one file both harnesses share,
  * each tab lists those its harness can use, and only a desktop edits them.
- * Claude Code (claude-subagent-settings.ts, CSA handoff §4): 启用子代理, 子代理数量 (empty: Claude's own 20), 子代理模型 ('native',
+ * Claude Code (claude-subagent-settings.ts): 启用子代理, 子代理数量 (empty: Claude's own 20), 子代理模型 ('native',
  * 'parent' or 'default'; the last two are strict: Claude ignores the call's and the definition's model). A Claude subagent
  * never starts subagents (the host always passes CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1).
  */
@@ -88,9 +88,9 @@ export async function saveSubagentType(input: Record<string, unknown>): Promise<
 }
 
 /**
- * A Harness's 子代理 tab (owner 12-06): one read of the host's subagent settings each time it shows, then this harness's
+ * A Harness's 子代理 tab: one read of the host's subagent settings each time it shows, then this harness's
  * 启用、数量、模型 (section 'subagents') and the types it can use (section 'types'; a phone lists them and says to edit
- * them on a computer). A host from before dev.26 has none: the tab says so. Not installed, the harness's section says
+ * them on a computer). A host that answers 404 has none: the tab says so. Not installed, the harness's section says
  * so. `onOpenDefaultChain`: Harness › 默认值 › 主机默认回退链 (「去主机默认回退链 ›」 under a 子代理模型 on it).
  */
 export function HarnessSubagents({ props, harness, active, onOpenDefaultChain }: {

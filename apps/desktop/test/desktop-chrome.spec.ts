@@ -57,7 +57,7 @@ test('a browser or an older app keeps the plain title area', async ({ page }) =>
   expect(await style(page, '.shell-topbar', '-webkit-app-region')).toBe('none');
 });
 
-// A desktop's session list (owner 12-06, polyforge#313, after pi-web): a session row 44 px with 2 px between rows, a
+// A desktop's session list (after pi-web): a session row 44 px with 2 px between rows, a
 // workspace row 36 px; the workspace's name bold and always in the text colour, a session's title in the regular weight
 // and the text colour (600 when it is the current one), its time line 11 px. The phone's drawer has its own (touch)
 // sizes (mobile-chrome-height.spec.ts).
@@ -249,7 +249,7 @@ test('the Mac app\'s inset title bar: Settings\' × over the toolbar row of the 
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   // The app's minimum window height (main/index.ts minHeight 460): Settings is 436px high, its head 12px from the top,
   // over the 42px toolbar row that moves the window; wide, the × is clear of the toolbar's own buttons. A press there
-  // never reached the page (owner 12-03).
+  // never reached the page.
   await page.setViewportSize({ width: 1920, height: 460 });
   const close = settings.getByRole('button', { name: '关闭设置' });
   const point = await centre(close);

@@ -1,11 +1,11 @@
--- deploy/sql/v2.4.0/upgrade.sql — polyforge#149 (audit subtraction C).
+-- deploy/sql/v2.4.0/upgrade.sql — the audit subtraction.
 --
 -- Applied by .polyforge/deploy.sh INSIDE the seconds-level switch window
 -- (old container exited, new container not yet started), as ONE SQLite
 -- transaction: a failure rolls the whole script back and the deploy
 -- auto-rolls-back to the old image.
 --
--- The whole schema delta of polyforge#149: the delivery ledger, the dead
+-- The whole schema delta: the delivery ledger, the dead
 -- tables and columns are gone. The optional `waiting_on` cleanup is NOT
 -- here — it stays optional and manual (docs/upgrade.md).
 DROP TABLE IF EXISTS wi_ship_ledger;

@@ -44,7 +44,7 @@ test('a reply\'s blocks are counted together, each from its own last count', { t
   assert.equal(estimate.count({}), 0);
   assert.equal(estimate.count({ 0: '你好' }), 2);
   assert.equal(estimate.count({ 0: '你好。世界', 2: 'abcd' }), 5 + 1);
-  // 。 (U+3002) is CJK; a full-width ， (U+FF0C) is not. The same text again adds nothing; a block the reply no longer
+  // 。 (U+3002) is CJK; a full-width ， (U+FF0C) is not. The same text again adds nothing; a block past what the reply
   // holds counts no more.
   assert.equal(estimate.count({ 0: '你好。世界', 2: 'abcd' }), 6);
   assert.equal(estimate.count({ 2: 'abcdabcd' }), 2);

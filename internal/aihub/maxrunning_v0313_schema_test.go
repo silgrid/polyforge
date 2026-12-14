@@ -1,9 +1,10 @@
 package aihub
 
-// maxrunning_v0313_schema_test.go — deploy/sql/v0.3.13 (the project's
-// max_running) through the built-in AIHub's executor: a store from before
+// maxrunning_v0313_schema_test.go — the project's
+// max_running window (deploy/sql) through the built-in AIHub's executor: a
+// store from before
 // it migrates with `pf aihub migrate`, and a store that records it is
-// refused as aihub-schema-newer by a pf that does not embed it (rc.2's) —
+// refused as aihub-schema-newer by a pf that does not embed it —
 // the signal a host rollback reads before it restores the snapshot
 // taken before the upgrade.
 

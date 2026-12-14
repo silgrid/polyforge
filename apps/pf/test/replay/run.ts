@@ -1,9 +1,9 @@
-// run.ts — the cli-unit replay's command line (polyforge#286 dev.29 CR, plan-test R2 → G1).
+// run.ts — the cli-unit replay's command line (plan-test R2 → G1).
 //
 //   node apps/pf/test/replay/run.ts --pf '<command>' [--only T[,T...]] [--group G[,G...]] [--match RE] [--report FILE]
 //        [--golden DIR] [--jobs N] [--timeout MS] [--restore chain|post] [--all] [--keep] [--verbose]
 //
-// Every run is held to the recording strictly (since dev.30 the recording is the TS pf's own: record.ts); a run
+// Every run is held to the recording strictly (the recording is the TS pf's own: record.ts); a run
 // the replay cannot reproduce (known.ts) is skipped with its reason, --all replays those too.
 //
 // <command> is a shell command the recorded argv is appended to (`sh -c '<command> "$@"'`), e.g. a pf bundle

@@ -2,7 +2,7 @@
 
 package test
 
-// pf101_output_format_contract_test.go (polyforge#101, AC5): the
+// pf101_output_format_contract_test.go: the
 // output-format skill's outdated mechanism claims are gone and the
 // current ones are in — reverse pins (every absence paired with a
 // positive marker in the same file, so none passes vacuously):
@@ -17,14 +17,14 @@ package test
 //     goes;
 //   - "the skill loads again at the next session start": there is no
 //     auto-reload; what persists across sessions and compaction is what
-//     the harness context file carries (polyforge#286 dev.29: the doctor's
-//     prompt-hygiene rows and `--fix-harness-prompts` are deferred, cut-list
-//     Y3, so the skill no longer names that flag);
+//     the harness context file carries (the doctor's
+//     prompt-hygiene rows and `--fix-harness-prompts` are deferred, so
+//     the skill names neither);
 //   - the envelope face is the question card of a park on a question
 //     (the retired v1 needs_input and the step ask are gone);
 //   - the retired summarize lane is gone from the panel face; so is Pi
-//     Web's 200-character panel cap (polyforge#286 dev.30: Pi Web left the
-//     repository) — the host page's work-item views show a status on their
+//     Web's 200-character panel cap
+//     — the host page's work-item views show a status on their
 //     own, outside this skill.
 //   - diagrams: the ```svg fence is drawn by the host page, not pi-web.
 

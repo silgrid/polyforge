@@ -1,6 +1,5 @@
-// procinfo_linux.ts — the /proc reads the cleanup sweep and the orphan reap make (polyforge#286 dev.29 D1b).
-// Go: internal/polyforge/runtime/procinfo_linux.go. Linux only: procinfo_darwin.go and its kern.procargs2
-// parser (procargs.go) are not ported. Every read is async (F1 convention 1).
+// procinfo_linux.ts — the /proc reads the cleanup sweep and the orphan reap make.
+// Linux only: no darwin counterpart is ported. Every read is async (F1 convention 1).
 
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { parseProcStat } from '@polyforge/kernel';

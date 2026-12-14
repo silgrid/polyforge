@@ -1,4 +1,4 @@
-// tasks.test.ts — the task routes (polyforge#286 dev.29 E7; Go: internal/polyforge/daemon/tasks_test.go): list / show
+// tasks.test.ts — the task routes: list / show
 // / cancel, the bounded list rows, the task token's read face (memories scoped to its project) and its refusals. POST
 // /task/spawn is cut (D10): tasks are spawned on the manager directly.
 

@@ -1,6 +1,6 @@
 // carries: skills/output-format/SKILL.md
 //
-// polyforge#286 dev.29 UIFIX (owner 2026-12-04): a session's reply names a
+// A session's reply names a
 // file of the local workspace as inline code holding its workspace-relative
 // path, optionally with `:line` — the session page opens such a path in its
 // files panel — never as a web link to a code host. The rule lives in the

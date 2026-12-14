@@ -1,4 +1,4 @@
-// A reply's file paths (polyforge#286 dev.29 FILELINK, dev.30 FILELINK2): which of its Markdown links and inline code
+// A reply's file paths : which of its Markdown links and inline code
 // name a file, and how a click finds that file — in any registered workspace of the host — before the files panel
 // opens it (open-in-files.ts). As pi-web's MarkdownBody, a link whose href is a local path opens in the app rather than
 // a new tab; unlike it, inline code that reads as a path is a link too (owner 2026-12-04: the paths a reply names should

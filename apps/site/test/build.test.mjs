@@ -287,7 +287,7 @@ test('home page: structure, concise copy (owner 12-03), secondary download detai
     assert.ok(items.length <= 3, `list of ${items.length}`);
     for (const item of items) assert.ok(item.length <= 18, `bullet ${item.length}: ${item}`);
   }
-  // Feature cards (owner 12-03, SITE6): six, 「工作流」 first; icon and title side by side in one .f-head row; one description
+  // Feature cards (SITE6): six, 「工作流」 first; icon and title side by side in one .f-head row; one description
   // of one to two lines (≤ 40 characters: two lines in a 3-column card at 1100–1440 px; smoke.mjs measures it).
   const cards = [...index.matchAll(/<article class="feature">([\s\S]*?)<\/article>/g)].map(m => m[1]);
   assert.equal(cards.length, 6);
@@ -371,7 +371,7 @@ test('no page says 工作站, 客户端, 宿主机 or Cell (the app pages\' bann
   rmSync(dir, { recursive: true });
 });
 
-// Step width in Chinese characters (owner 12-03, SITE4): CJK counts 1, ASCII letters/digits ½; spaces, punctuation, arrows
+// Step width in Chinese characters (SITE4): CJK counts 1, ASCII letters/digits ½; spaces, punctuation, arrows
 // and <code> spans (commands, file names) do not count.
 const stepWidth = html => {
   let w = 0;
@@ -415,7 +415,7 @@ test('procedures are numbered steps, notes are one short line, facts are a key/v
   assert.equal(steps.android[0].length, 6);
   assert.ok(cards.android.includes('<li>在主机「设置 → 对外访问 → 手机」点「添加手机」</li>') && cards.android.includes('「安装未知应用」'));
   assert.ok(cards.android.includes('<p class="note">debug 签名：正式签名版需先卸载此版再装</p>'));
-  // iPhone (SITE6, owner 12-03): browser pairing of the PWA lane (dev.27 hosts), labels as in the host page UI
+  // iPhone (SITE6): browser pairing of the PWA lane (dev.27 hosts), labels as in the host page UI
   // (SettingsRemote, SettingsDevices 「添加手机」, PairLanding 「登录此浏览器」, InstallGuide 「添加到主屏幕」), one fallback line.
   assert.deepEqual(steps.iphone, [[
     '主机开启「设置 → 主机 → 对外访问」',

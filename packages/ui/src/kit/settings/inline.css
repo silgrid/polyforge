@@ -4,7 +4,7 @@
 .pf-inline:focus { outline: none; }
 .pf-inline-group { display: grid; gap: 8px; padding: 8px 0; }
 /* A group whose fields are rows (layout="row") is a run of settings rows: no gap or padding of its own, and on a desktop
-   the line between two rows also falls between its rows and a row or row group beside it (dev.29). */
+   the line between two rows also falls between its rows and a row or row group beside it. */
 .pf-inline-group:has(> .pf-inline-row) { gap: 0; padding: 0; }
 .pf-settings:not([data-phone]) :is(.pf-settings-row, .pf-inline-group:has(> .pf-inline-row)) + .pf-inline-group > .pf-inline-row:first-child,
 .pf-settings:not([data-phone]) .pf-inline-group:has(> .pf-inline-row) + .pf-settings-row { border-top: 1px solid var(--line); }

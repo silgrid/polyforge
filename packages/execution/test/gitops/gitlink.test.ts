@@ -1,11 +1,7 @@
-// Port of internal/polyforge/gitops/gitops_gitlink_test.go (polyforge#286 dev.29 D3b).
-//
 // The LOCAL gitlink precheck (V8 repair) — an embedded git repository
 // (nested .git) staged by `git add -A` must be refused with the typed GIT-412
 // LOCAL_GITLINK_DETECTED error BEFORE any commit is created, so the poison
-// can never enter local history (the pilot's #48 chain was a gitlink that DID
-// get committed: every later push of the standing HEAD was rejected by
-// aihub's pre-receive 185 times). The refusal must name the polluted path,
+// never enters local history. The refusal must name the polluted path,
 // leave no commit, and the documented cleanup must genuinely unblock the next
 // commitPush.
 
@@ -21,7 +17,7 @@ import { refuseGitlink } from '../../src/gitops/gitops.ts';
 
 /**
  * mkEmbedded lays a real nested git repository with one commit under the
- * capsule (the #48 poison shape: a directory whose .git makes `git add -A`
+ * capsule (the poison shape: a directory whose .git makes `git add -A`
  * stage a mode-160000 gitlink entry).
  */
 function mkEmbedded(capsuleDir: string, name: string): string {

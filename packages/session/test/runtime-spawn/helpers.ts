@@ -1,5 +1,5 @@
-// Test helpers of the step spawners (polyforge#286 dev.29 D1c): temp dirs, process.env overrides restored after
-// each case, /bin/sh and node stand-ins for the harness binary (Go's standIn and TestHelperProcess), the Go test
+// Test helpers of the step spawners: temp dirs, process.env overrides restored after
+// each case, /bin/sh and node stand-ins for the harness binary, the Go test
 // double test/fakepi built once per test process with GOWORK=off, and process probes. Every process a test starts
 // leads its own group (the spawners start them detached) and is killed with it when the test ends; nothing else is
 // ever signalled. Teardowns run through cleanup(), last in first out like Go's t.Cleanup.

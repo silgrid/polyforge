@@ -1,6 +1,6 @@
-// Go: internal/polyforge/gitops/gitops.go — the git runner (CEnv, gitError,
-// exitCode, runGit, runGitCtx) and the module's error helpers
-// (polyforge#286 dev.29 D3b). Internal to the gitops module.
+// exec.ts — the git runner (CEnv, gitError,
+// exitCode, runGit, runGitCtx) and the module's error helpers.
+// Internal to the gitops module.
 
 import { WrappedError, environ } from '@polyforge/kernel';
 import { command, ctxError, ExitError, isDeadline } from '../taskrepo/taskrepo.ts';

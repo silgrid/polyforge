@@ -167,7 +167,7 @@ test('the background reaches the window and every page, attached or not, and a p
   assert.deepEqual([fake.window.background, a.background, b.background], ['#1e1e20', '#1e1e20', '#1e1e20']);
   stage.stage(asView(c));
   assert.equal(c.background, '#1e1e20');
-  // A closed page is no longer coloured.
+  // A closed page carries no colour.
   stage.close(asView(a));
   stage.setBackground('#f7f7f8');
   assert.deepEqual([a.background, b.background, c.background], ['#1e1e20', '#f7f7f8', '#f7f7f8']);

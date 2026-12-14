@@ -1248,7 +1248,7 @@ test('rows filed while paging may push the last row shown past its re-read page:
 test('an AIHub without the summary list fails the read with its reason, never falls back to the whole list', async t => {
   const logged = t.mock.method(console, 'error', () => {});
   const f = await fixture(t);
-  // An AIHub before polyforge#286.
+  // An older AIHub.
   await f.replies({ queue: onExit('CORE-404', 'queue --summary: this AIHub has no work-item summary list (GET /api/v1/work-items/summary answered "not found": the AIHub predates it) — upgrade the AIHub, or run pf queue without --summary') });
   const oldHub = (await f.raw(`${prefix}/work-items?status=all`)).body;
   assert.match(oldHub.reason, /^fixture-cell·polyforge：AIHub 版本过旧，不支持工单摘要列表，请升级 AIHub（pf 返回 CORE-404：queue --summary: this AIHub/);

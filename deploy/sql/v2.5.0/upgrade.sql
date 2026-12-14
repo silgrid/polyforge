@@ -1,4 +1,4 @@
--- deploy/sql/v2.5.0/upgrade.sql — polyforge#157.
+-- deploy/sql/v2.5.0/upgrade.sql — the per-WI repo inventory folded into a work_items JSON column.
 --
 -- Applied by .polyforge/deploy.sh INSIDE the switch window as ONE SQLite
 -- transaction (see docs/upgrade.md).

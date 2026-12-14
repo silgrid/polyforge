@@ -1,5 +1,4 @@
-// writerstamp.ts — the station's writer attribution of a session memory create (polyforge#286 dev.29 E1; Go:
-// internal/polyforge/daemon/writerstamp.go). The one writer of a session memory is the station that relays it:
+// writerstamp.ts — the station's writer attribution of a session memory create. The one writer of a session memory is the station that relays it:
 // POST /api/v1/memories through the data-plane proxy goes to the Hub with writer_kind "session" and writer_details
 // {machine, cell} of the ROUTED Cell, whatever the request body carried — a caller cannot self-report a writer. A
 // stamping failure refuses (DAEMON-400): there is no path where a body too broken to stamp still writes a memory

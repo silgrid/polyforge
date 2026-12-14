@@ -62,7 +62,7 @@ export function isWebTabFrame(origin: string, address: string): boolean {
 
 /**
  * Whether `address` is a web page off the host at `origin`, which the Mac app hands to the system browser from a preview
- * window (PORTS polyforge#308 B3, previewExit): http(s) of another origin, no credentials. Another scheme stays refused.
+ * window (previewExit): http(s) of another origin, no credentials. Another scheme stays refused.
  */
 export function isExternalWebPage(origin: string, address: string): boolean {
   const url = URL.parse(address);
@@ -71,7 +71,7 @@ export function isExternalWebPage(origin: string, address: string): boolean {
 }
 
 /**
- * Where a preview window's page may go (index.ts openPreview; PORTS polyforge#308 B3): another preview of the host
+ * Where a preview window's page may go (index.ts openPreview): another preview of the host
  * (`preview`, in the window, or a new one for a new window), the host's own page (`host`: the 401 page's 「打开主机页面」
  * brings that host's app window forward, where the login is renewed), and another site's page only for a new window the
  * page asks for (`browser`: a target=_blank link, the system browser) — a page that navigates itself there (a script, an

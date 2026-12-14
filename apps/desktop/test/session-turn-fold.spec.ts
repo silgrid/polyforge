@@ -122,7 +122,7 @@ test('the turn in progress stays flat and folds once its answer is read back; a 
   await promptRows(request, ['u3']);
   await page.getByLabel('消息', { exact: true }).fill('检查配置');
   await page.getByRole('button', { name: '发送', exact: true }).click();
-  // The state is the sent message's, under it (polyforge#324).
+  // The state is the sent message's, under it.
   await expect(message(page, '检查配置').getByRole('status')).toHaveText('正在发送…');
   await page.waitForTimeout(300);
   await expect(earlier).toHaveAttribute('aria-expanded', 'false');

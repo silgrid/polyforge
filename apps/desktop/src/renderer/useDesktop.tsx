@@ -505,7 +505,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const dataScope = useMemo(() => ({ workspace: sessionWorkspace }), [sessionWorkspace]);
   const settingsScope = connection?.key;
   // One settings snapshot per connection, read on connecting: the brand's host version and the settings dialog share it
-  // (the dialog no longer reads again when it opens); writes, a version check and the dialog's refresh buttons renew it.
+  // (the dialog reads it again only when opened after a write); writes, a version check and the dialog's refresh buttons renew it.
   const workstationSettings = useWorkstationSettings(settingsScope, Boolean(connection));
   // The brand's newer-version mark (update-watch.ts): in the Mac app, the app's own newer release.
   const updateNews = useUpdateNews();
@@ -538,7 +538,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   // What the files panel reads: the session's directory, or that workspace's folder by its place id.
   const filesPlace = filesWorkspace?.id ?? session?.id;
   const filesKey = JSON.stringify([connection?.key, layout.selected, session?.id, session?.cwd, filesWorkspace?.id]);
-  // 「在文件浏览器里打开」 (open-in-files.ts, lanes/D29/FILEIDE/interface.md): the page's one entry, the same function for
+  // 「在文件浏览器里打开」 (open-in-files.ts): the page's one entry, the same function for
   // the App's life (a link renderer may keep it); it reads the panes of the latest render.
   const openInFilesPlace = useRef<{ connected: boolean; selected: number; panes: typeof panes; showFiles: () => void }>(undefined);
   openInFilesPlace.current = {

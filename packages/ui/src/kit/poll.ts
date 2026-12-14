@@ -1,4 +1,4 @@
-// How the page polls (CU10, owner 12-04): reads repeat while the page is visible; a hidden page reads nothing and reads
+// How the page polls (CU10): reads repeat while the page is visible; a hidden page reads nothing and reads
 // at once when it shows again.
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { DependencyList } from 'react';

@@ -1,7 +1,6 @@
-// The step environment (polyforge#286 dev.29 D1b, TS-SPLIT F8). Go: internal/polyforge/runtime/stepenv_test.go,
-// w159_stepenv_container_engine_test.go and spawn_test.go TestEnvSanitizerUnit. Go's cases drive the two harness
-// adapters' buildCmd (D1c); their harness-neutral half — stepEnvAdditions composed through stepEnv, the sanitize
-// point — runs here for each harness binary name. The H3 cases (A1) are new: a PF_* glob would pass the station's
+// The step environment. The two harness
+// adapters' buildCmd drive their cases; their harness-neutral half — stepEnvAdditions composed through stepEnv, the sanitize
+// point — runs here for each harness binary name. The H3 cases are the station's own: a PF_* glob would pass the station's
 // PF_STATION_PASSWORD.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

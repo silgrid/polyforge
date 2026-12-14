@@ -1,8 +1,8 @@
 // golden.test.ts — G1 for the whole CLI through CR's cli-unit replay (test/replay): every recorded test of
 // conformance/golden/cli-unit, replayed against a bin/pf built from this tree. The recording is the TS pf's own
-// (re-recorded in dev.30, test/replay/record.ts), so every run must pass as recorded, whatever verb it runs; a test
+// (test/replay/record.ts re-records it), so every run must pass as recorded, whatever verb it runs; a test
 // or run the replay cannot reproduce (known.ts) is skipped. One replay of the whole recording, built once, judges
-// what dev.29's seven per-lane replays (kernel, admin, config, exec, queue, watch, workflows) judged in subsets.
+// what the seven per-lane replays (kernel, admin, config, exec, queue, watch, workflows) judged in subsets.
 // PF_G1_GOLDEN_REPORT=<file> writes the counts.
 
 import { test } from 'node:test';

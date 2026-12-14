@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { aihubTab, aihubTabs, goToSettings, settingsDialog as settings, settingsList, settingsNav as nav } from './settings-nav.ts';
 
-// 设置 in dev.29's layout with the owner's 12-05 improvements (dev.31 SETLAYOUT): a narrow first column of one-line rows
+// 设置 in the desktop's layout (SETLAYOUT): a narrow first column of one-line rows
 // (界面, 主机, Harness, AIHub, 工作空间), 界面's and 主机's pages listed beside the page, each column
 // scrolling on its own; the dialog 10% larger with its type kept and every dialog's title bar 10% lower (not on a
 // phone); dev.29's rows; AIHub's projects folding under each AIHub, 项目 and 用户 the tabs of the AIHub picked, a user a
@@ -165,7 +165,7 @@ test('Harness lists Pi and Claude Code on the left and shows the one picked in f
   const detail = settings(page).getByRole('region', { name: 'Harness 详情', exact: true });
   expect((await box(detail)).x).toBeGreaterThan((await box(pi)).x + 200);
   const tabs = detail.getByRole('tablist', { name: 'Pi 设置', exact: true });
-  // 子代理 is each Harness's fourth tab (owner 12-06, polyforge#314).
+  // 子代理 is each Harness's fourth tab.
   await expect(tabs.getByRole('tab')).toHaveText(['安装与登录', '模型', '默认值', '子代理', '环境变量', 'AGENTS.md']);
   await expect(tabs.getByRole('tab', { name: '安装与登录' })).toHaveAttribute('aria-selected', 'true');
   await expect(detail.getByRole('heading', { name: '安装状态', level: 3 })).toBeVisible();

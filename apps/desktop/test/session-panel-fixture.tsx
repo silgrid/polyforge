@@ -6,7 +6,7 @@ import { call } from '@polyforge/ui/kit/browser';
 import { SessionPanel } from '@polyforge/ui/session/pane';
 import '../src/renderer/style.css';
 
-// SessionPanel embedded the way the workflow editor hosts its chat (lanes/D26-dist/SESS/interface.md): inside the
+// SessionPanel embedded the way the workflow editor hosts its chat: inside the
 // page's own <main>, beside the page's other content, in a fixed-height cell, by session id, without the
 // 「工作空间 · 主机」 line and with the composer state kept by the panel.
 const query = new URLSearchParams(location.search);

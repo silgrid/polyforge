@@ -1,5 +1,5 @@
 // @polyforge/pf/render — the rendering helpers several verbs share
-// (polyforge#286 dev.29 C0; Go: internal/polyforge/cli/render.go). Rules:
+// (Go: internal/polyforge/cli/render.go). Rules:
 // --json emits the server's body as is (raw passthrough); the human form
 // is a per-verb renderer, falling back to pretty-printed JSON; errors are
 // the kernel's (run.ts renderError).

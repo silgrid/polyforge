@@ -7,7 +7,7 @@ import (
 
 // v1_s21: the F15 progress-semantics regression, v2 supervisor edition (v2-converge 2.3 "real
 // output": only work-class harness signals count as life). The pilot's
-// double-blind wedge (#46) was a turn stuck on an in-flight model call
+// double-blind wedge was a turn stuck on an in-flight model call
 // while an extension's UI chatter kept streaming records — under the old
 // "any record refreshes the heartbeat" rule the stream looked forever
 // fresh. Two shapes on the driver's step processes, whose stdout reaches

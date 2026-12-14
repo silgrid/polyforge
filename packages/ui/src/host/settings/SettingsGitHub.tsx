@@ -240,7 +240,7 @@ export function SettingsGitHub({ connected }: { connected: boolean }) {
           已登录 GitHub{account.git ? '，git 推送已配置' : ''}。</p>}
       </Section>
 
-      {/* gh is a desktop's (polyforge#318, owner Q26): a phone sees whether it works in 健康检查. */}
+      {/* gh is a desktop's: a phone sees whether it works in 健康检查. */}
       {!phone && <Section id="gh" title="gh 命令行" scope="host">
         <div role="group" aria-label="gh 命令行"><Row label="gh" help={gh?.state === 'ready' ? `gh ${gh.version} · ${status.location}` : gh?.state === 'outdated' ? `gh ${gh.version} 低于所需的 ${gh.minimum}，请更新。`
           : gh?.state === 'broken' ? gh.error : `用到时从 GitHub 官方下载到 ${status.location}，并核对校验和。`}>

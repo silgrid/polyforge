@@ -1,6 +1,5 @@
-// The env-marker sweep regressions (polyforge#286 dev.29 D1b; converged in polyforge#572 S4). Go:
-// internal/polyforge/runtime/cleanup_test.go, against REAL child processes: a marked step tree, the
-// step-token scoping and the TERM-spawned late child (polyforge#200). Every process is this test's own
+// The env-marker sweep regressions, against REAL child processes: a marked step tree, the
+// step-token scoping and the TERM-spawned late child. Every process is this test's own
 // (helpers.ts Owned), every marker unique to the run.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -45,7 +44,7 @@ test('closing a dispatch leaves another dispatch of the same ticket running', ()
   assert.equal(await alive(next), true);
 }));
 
-// polyforge#200: a marked process's TERM handler leaves a marked child behind, born only AFTER the first scan.
+// A marked process's TERM handler leaves a marked child behind, born only AFTER the first scan.
 // The sweep must collect it with one bounded re-sweep and report nothing incomplete. The fixtures are node
 // processes that start no transient children: Go's version (cleanup_test.go:220) runs `sleep` loops whose
 // marked sleeps, orphaned when late.sh dies, race the re-sweep's scan (GATE-3C A) — nothing here can.

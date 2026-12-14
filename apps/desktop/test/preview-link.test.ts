@@ -1,5 +1,5 @@
 // carries: packages/ui/src/kit/preview-link.ts
-// A reply's preview links (preview-link.ts, polyforge#286 dev.31 PREVIEW): the bare /preview/<port>/ path the session
+// A reply's preview links (preview-link.ts): the bare /preview/<port>/ path the session
 // rules ask for, and the dev server's own local address under it, become the host's /preview/<port>/ link; the port list
 // the 「预览」 dialog reads is checked before it is shown.
 import assert from 'node:assert/strict';

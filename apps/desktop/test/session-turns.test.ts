@@ -162,7 +162,7 @@ test('a wake-up continues the turn before it: its notice in place, its reply the
   assert.deepEqual(shape(rows), [
     { anchor: 'u', process: ['bg_run', 'a1', 'n', 'bg_output'], final: 'b1', messages: 0, tools: 2, durationMs: 36_000, answered: true },
   ]);
-  // Folded, the round before the wake still shows its last reply (#328): it is often written to the owner.
+  // Folded, the round before the wake still shows its last reply: it is often written to the owner.
   assert.deepEqual(rounds(rows), [{ shown: ['a1'], current: [], woken: 1, compacted: 0, open: false }]);
   // The turn after it still starts at its user message.
   assert.deepEqual(shape([...rows, user('u2'), reply('c')]).map(turn => 'anchor' in turn ? turn.anchor : turn.flat?.[0]), ['u', 'u2']);
@@ -190,7 +190,7 @@ test('while the wake-up runs only its round is open, the rounds before folded un
     { anchor: 'u', process: ['bg_run', 'a1', 'n', 'bg_output'], final: 'b1', messages: 0, tools: 2, durationMs: undefined, answered: true },
   ]);
   // A wake-up that ends on a call, or was stopped, has no answer: it reads as while it ran — the rounds before folded,
-  // the last one open after the fold — read back as live (#328).
+  // the last one open after the fold — read back as live.
   assert.deepEqual(shape(rows), [
     { anchor: 'u', process: ['bg_run', 'a1'], final: undefined, messages: 0, tools: 1, durationMs: undefined, answered: false },
   ]);
@@ -271,7 +271,7 @@ test('a turn that ended names its answer, flat or folded, ending on a call too; 
     ['a', undefined]);
 });
 
-// #328: a turn the agent was woken in many times shows, while it runs, only the round since the last wake; the rounds
+// A turn the agent was woken in many times shows, while it runs, only the round since the last wake; the rounds
 // before fold under one line 「已唤醒 N 次 · …」, each still showing its last reply. A compaction starts a round too.
 const compaction = (id: string): Row => ({ id, role: 'notice', compaction: true });
 

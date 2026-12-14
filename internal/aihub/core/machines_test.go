@@ -5,7 +5,7 @@ package core
 // server's (it verifies the signature, the ±300 s window and the replay
 // cache), so these tests construct proofs directly: a signed proof carries
 // the authenticated caller and the key the server verified, an unsigned one
-// only the caller (always refused since polyforge#300).
+// only the caller (always refused).
 
 import (
 	"strconv"
@@ -35,8 +35,8 @@ func registerMachine(t *testing.T, env *testEnv, machineID, operatorID, keyB64 s
 	return res
 }
 
-// seedMachineRow inserts a legacy machines row by raw SQL (a v2.20.6 shape
-// carries no user_id any more): operator and public key are NULL when their
+// seedMachineRow inserts a machines row by raw SQL (a shape without
+// user_id): operator and public key are NULL when their
 // argument is "".
 func seedMachineRow(t *testing.T, env *testEnv, machineID, operatorID, publicKey string) {
 	t.Helper()
@@ -261,8 +261,8 @@ func TestHeartbeatOnlyTheOperatorHasEffect(t *testing.T) {
 	registerMachine(t, env, "m-op", op1, "pk-A")
 
 	// A different authenticated user → AUTH-403 saying another operator
-	// and suggesting --machine-id, but naming no one (changed
-	// this: the collision refusal no longer discloses the operator's id).
+	// and suggesting --machine-id, but naming no one (the
+	// collision refusal never discloses the operator's id).
 	_, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{
 		MachineID: "m-op", Role: "interactive", Force: true, Launcher: "claude",
 	}, signedProof(op2, "pk-B"), nil)
@@ -298,7 +298,7 @@ func TestHeartbeatOnlyTheOperatorHasEffect(t *testing.T) {
 	}
 }
 
-// TestHeartbeatNullKeyRowBindsOnlyTheSigningKey pins R8: a legacy row with
+// TestHeartbeatNullKeyRowBindsOnlyTheSigningKey pins R8: a row with
 // no bound key binds the key that signed the binding beat; an unsigned or
 // wrongly signed beat leaves it unbound.
 func TestHeartbeatNullKeyRowBindsOnlyTheSigningKey(t *testing.T) {
@@ -331,7 +331,7 @@ func TestHeartbeatNullKeyRowBindsOnlyTheSigningKey(t *testing.T) {
 }
 
 // TestHeartbeatNullOperatorRowNeedsGateAndSignature pins R8's second half:
-// claiming a legacy row without an operator is a registration act — the gate
+// claiming a row without an operator is a registration act — the gate
 // admits the claimer and the beat must be signed by the key it presents.
 func TestHeartbeatNullOperatorRowNeedsGateAndSignature(t *testing.T) {
 	env := newEnv(t)
@@ -503,9 +503,9 @@ func TestHeartbeatConcurrentDifferentOperatorRegistration(t *testing.T) {
 }
 
 // TestHeartbeatConcurrentLegacyClaimKeepsOneOwner: four operators race the
-// claim of one NULL-operator legacy row — exactly one 200 owns it, the
+// claim of one NULL-operator row — exactly one 200 owns it, the
 // losers get the collision 403, and the row keeps the winner's operator_id
-// and public_key (the old code answered several 200s and rebound the row).
+// and public_key (a loser never rewrites the winner's row).
 func TestHeartbeatConcurrentLegacyClaimKeepsOneOwner(t *testing.T) {
 	env := newEnv(t)
 	ops := []string{env.UserID, env.UserIDB}
@@ -587,11 +587,11 @@ func TestHeartbeatSequentialLostClaimAnd409Backstop(t *testing.T) {
 	}
 }
 
-// TestHeartbeatUnsignedAlwaysRefused pins polyforge#300 (#11 AC3): there
-// is no version-gated unsigned heartbeat any more. An unsigned beat from the
+// TestHeartbeatUnsignedAlwaysRefused: there
+// is no unsigned heartbeat path. An unsigned beat from the
 // row's own operator is refused AUTH-401 and writes nothing, whatever
-// version it claims or the row stores — a pre-signing one (v2.20.6,
-// v2.20.7), the v0.2 line, a suffixed build, dev or none. A non-operator's
+// version it claims or the row stores — a pre-signing one, a
+// v0.2-line one, a suffixed build, dev or none. A non-operator's
 // unsigned beat stays the collision refusal (AUTH-403).
 func TestHeartbeatUnsignedAlwaysRefused(t *testing.T) {
 	env := newEnv(t)

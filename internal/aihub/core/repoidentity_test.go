@@ -1,7 +1,7 @@
 package core
 
 // repoidentity_test.go: the repository identity the lease key is built
-// from (polyforge#245 Q2/Q4): ssh/https/SCP spellings, a port, a trailing
+// from: ssh/https/SCP spellings, a port, a trailing
 // slash and a `.git` suffix normalize to one key; a different host or
 // path stays a different key; the explicit alias table maps an observed
 // spelling to another key; and an alias naming more than one key is

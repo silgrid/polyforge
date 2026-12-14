@@ -1,5 +1,5 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/pending-send.ts, packages/ui/src/session/session-view.css, packages/ui/src/session/send-queue.ts
-// On a phone (owner 2026-12-06, polyforge#324), once per phone width (playwright.config.ts phone-*): 发送 empties the
+// On a phone, once per phone width (playwright.config.ts phone-*): 发送 empties the
 // composer at once and the message stands at the end of the conversation with 正在发送… under it, inside the screen,
 // until the host takes it. A message sent into a turn Claude started by itself waits in the send queue, its 编辑 and
 // 撤销 in view, and goes once when that turn ends. A message the history holds before the page's stream does shows once.

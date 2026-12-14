@@ -53,7 +53,7 @@ function RowAction({ action, onAct }: { action: HealthAction; onAct: Act }) {
   </span>;
 }
 
-/** A phone offers no way to a page it does not show (polyforge#318, nav.tsx desktopOnly). */
+/** A phone offers no way to a page it does not show (nav.tsx desktopOnly). */
 const offered = (action: HealthAction | undefined, phone: boolean, desktopOnly: DesktopOnly): action is HealthAction =>
   action !== undefined && !(phone && action.kind === 'open' && desktopOnly(action.page));
 

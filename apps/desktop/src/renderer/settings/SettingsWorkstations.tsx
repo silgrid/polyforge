@@ -27,8 +27,7 @@ type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
  * app: its name, address and key in place), its version with a pointer to Harness, its capacity, its network on this
  * Mac, and a browser's 「退出此浏览器」. `target` `{ host, focus: 'key' }` (the shown host refused its saved key) puts the
  * caret in its key field.
- * `target.host` naming another of this Mac's hosts (the host menu's 「管理…」, a refused key on opening it; owner 12-06,
- * polyforge#314, in place of dev.30's page 这台 Mac 保存的主机) shows that host's own page here (HostDetail), with
+ * `target.host` naming another of this Mac's hosts (the host menu's 「管理…」, a refused key on opening it) shows that host's own page here (HostDetail), with
  * 「返回此主机」: what a host that does not open needs (its key, its certificate, its limits, its removal).
  */
 /**

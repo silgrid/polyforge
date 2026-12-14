@@ -1,5 +1,5 @@
-// render.ts — the work-item faces `pf file` prints (polyforge#286 dev.29 C1;
-// Go: internal/polyforge/cli/render.go renderWIDetail, renderDeps,
+// render.ts — the work-item faces `pf file` prints 
+// (Go: internal/polyforge/cli/render.go renderWIDetail, renderDeps,
 // renderComment, depsView; the landing-lock and waiting-for cells are
 // src/shared/wi.ts).
 // A decoded field the body left out is undefined here where Go has its zero

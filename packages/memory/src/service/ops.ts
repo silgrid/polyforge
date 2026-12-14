@@ -1,4 +1,4 @@
-// ops.ts — memory's cross-verb ops (polyforge#286 dev.29 C2; Go: internal/polyforge/cli/verbs_aihub.go's recall,
+// ops.ts — memory's cross-verb ops (Go: internal/polyforge/cli/verbs_aihub.go's recall,
 // remember, memory show and redact): `pf recall`, `pf remember`, `pf memory show` and `pf memory redact` call them
 // with the CLI's OpContext, the station and the butler with their own. The checks run before any request (Go's order),
 // so a refusal sends nothing.

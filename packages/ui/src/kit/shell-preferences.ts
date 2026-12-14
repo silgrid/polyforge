@@ -45,7 +45,7 @@ export const terminalFontSizes = { min: 11, max: 20 } as const;
 /**
  * The preferences set with a slider in 设置 › 界面 (InlineRange), kept as their digits: whole px from min in steps.
  * 对话字号 is pi-web's (12–24, step 1); 界面字号 is the sidebar title's size (11–18), one for each kind of screen;
- * 窗格最小宽度 is 600–1980 px (owner 12-05; it was 280–640, a stored value outside the range reads as the default) in
+ * 窗格最小宽度 is 600–1980 px (a stored value outside the range reads as the default) in
  * pi-web's 10 px steps.
  */
 export const rangePreferences = {
@@ -68,7 +68,7 @@ export const terminalFonts: Record<Exclude<TerminalFont, 'custom'>, readonly [st
 };
 
 // The defaults match the rendering before these preferences existed (the terminal's colours are the palette 默认), except
-// the terminal history (owner: 10 000 lines) and 界面字号 on a 普通屏, one px over the design's 12 (owner 12-04: its small
+// the terminal history (owner: 10 000 lines) and 界面字号 on a 普通屏, one px over the design's 12 (its small
 // text read as blurred on a 1x screen).
 export const defaultPreferences: ShellPreferences = {
   chatFontSize: '14', uiFontSizeStandard: '13', uiFontSizeHighDpi: '12',

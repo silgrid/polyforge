@@ -1,6 +1,6 @@
 // carries: apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/kit/settings/ui.tsx, apps/desktop/src/renderer/settings-view.css, packages/ui/src/settings/settings/connections.css, packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/hub/SettingsProjects.tsx, packages/ui/src/workspace/SettingsWorkspaces.tsx, packages/ui/src/settings/settings/SettingsDefaultChain.tsx, packages/ui/src/settings/SettingsInterface.tsx, apps/desktop/test/settings-place-fixture.tsx
 // 设置 on a phone, one level deeper (dev.31 PHONESET, the M-DESIGN phone screens): a page that lists objects — Harness,
-// AIHub › 连接 (项目 and 工作空间 are a computer's, polyforge#318) — shows its list; a row goes in to its object on the whole screen, its name in the
+// AIHub › 连接 (项目 and 工作空间 are a computer's) — shows its list; a row goes in to its object on the whole screen, its name in the
 // head over its path (设置 › Harness), and ←, Esc and the phone app's back go up one level at a time. Opened at an object
 // (openSettings' target), it shows that object. The first level's rows say their page's value at their right (浅色,
 // 2 个), from what 设置 has read already; a desktop's navigation says none.

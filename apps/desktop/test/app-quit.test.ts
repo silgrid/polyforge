@@ -1,4 +1,4 @@
-// Closing and quitting the Mac app (main/app-quit.ts, CLOSE-QUIT polyforge#332): the red button, ⌘W and ⌘Q are one quit
+// Closing and quitting the Mac app (main/app-quit.ts): the red button, ⌘W and ⌘Q are one quit
 // that stops this Mac's host (kept, not removed) behind 「正在保存本机现场…」 and then quits; a remote host's page only
 // disconnects; a slow or failed stop says so and offers 「强制退出」. The fake app below does what Electron's does: quit()
 // emits before-quit to every listener, and only when none prevented it closes each window, whose 'close' may prevent it
@@ -258,7 +258,7 @@ test('the mode that applies is read at each close: a host that is not running (o
   mode = 'background';
   h.closeWindow();
   assert.equal(h.calls.hide, 1);
-  // Opened again (index.ts makes a new window); the host is no longer in the background mode's settled state.
+  // Opened again (index.ts makes a new window); the host is not in the background mode's settled state.
   h.state.windowOpen = true;
   mode = 'foreground';
   h.closeWindow();

@@ -1,4 +1,4 @@
-// The page's online calls (shared/pi-web.ts until #572 T3E): every /api route the page reads or writes, as typed
+// The page's online calls (the former shared/pi-web.ts): every /api route the page reads or writes, as typed
 // methods over client(transport) (client.ts) and the page operations (ops/http.ts pageOps) — the transport that signs
 // in, renews a lost login and times each attempt is the page's own (ui/kit requests/page-transport.ts).
 import type { Operation } from '../../op.ts';
@@ -165,7 +165,9 @@ export class PageClient {
       runningSessionIds?: readonly string[]; awaitingSessionIds?: readonly string[]; backgroundSessionIds?: readonly string[];
       defaultCwd?: string };
     const sessions = rows.map(({ id, name, cwd, harness, archived, workspace, general, deletedWorkspace, modified,
-      lastMessageAt, seenAt }): Session => ({ id, title: name || '未命名会话', cwd, harness, archived: archived === true,
+      lastMessageAt, seenAt }): Session => ({ id, title: name || '未命名会话', cwd,
+      // The host names its own harnesses; anything else it may name is an unknown one, read only (M12's rule).
+      harness: harness === 'pi' || harness === 'claude' ? harness : 'unknown', archived: archived === true,
       workspace: workspace ?? null, general: general === true,
       ...(deletedWorkspace && { deletedWorkspace }), ...(modified !== undefined && { modified }),
       ...(lastMessageAt !== undefined && { lastMessageAt }), ...(seenAt !== undefined && { seenAt }) }));
@@ -428,11 +430,13 @@ export class PageClient {
     }
   }
 
-  /** Claude answers whether it moved the sub-agent to the background. */
+  /** Claude answers whether it moved the sub-agent to the background; a host without the route answers 404. */
   async detachAgent(id: string, taskId: string): Promise<void> {
     try {
       await this.json(pageSessions.detachAgent, { params: { id, task: taskId }, timeoutMs: 15_000 });
     } catch (error) {
+      // A host before the move had no route for it: nothing moved, the text stays to send again.
+      if (error instanceof HttpError && error.status === 404) throw new WriteRefused('此主机版本不能转话前台运行的子 Agent，请先升级主机。');
       throw writeFailure(error, '转到后台的结果未知，没有转话。');
     }
   }
