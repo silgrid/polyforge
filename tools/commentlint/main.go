@@ -367,15 +367,19 @@ type fullHit struct {
 	rule, text string
 }
 
+// areaCount splits one area's comment lines carrying provenance into the
+// ones a fail rule hits and the ones only a warning does.
+type areaCount struct{ fails, warns int }
+
 // fullScan is one revision's whole tree judged comment line by comment
 // line, with the change mode's verdict: hits counts the lines carrying
-// provenance (per rule, per file and per directory); fails and failing
-// collect the lines a fail rule hits, the count the checking form fails
+// provenance; rule counts per rule, file and dir per area, and failing
+// collects the lines a fail rule hits, the count the checking form fails
 // on. A line marked "provenance-ok: <reason>" counts nowhere, the marker
 // without a reason as a failure.
 type fullScan struct {
 	rule               map[string]int
-	file, dir          map[string]int
+	file, dir          map[string]areaCount
 	hits, fails, warns int
 	failing            []fullHit
 }
@@ -417,8 +421,8 @@ func trunc(s string) string {
 
 // report writes the backlog's tables: rules in the conf's order (a
 // synthetic failure, the suppression marker without a reason, after them),
-// then the directories (a lane's worth of work) and the files, both by hit
-// count.
+// then the directories (a lane's worth of work) and the files, each by
+// failing lines first, warning ones second.
 func (s *fullScan) report(c conf, w io.Writer) {
 	fmt.Fprintf(w, "rule\tlines\n")
 	seen := map[string]bool{}
@@ -438,18 +442,18 @@ func (s *fullScan) report(c conf, w io.Writer) {
 	for _, name := range extra {
 		fmt.Fprintf(w, "%s\t%d\n", name, s.rule[name])
 	}
-	fmt.Fprintf(w, "dir\tlines\n")
-	for _, d := range sortedDirs(s.dir) {
-		fmt.Fprintf(w, "%s\t%d\n", d, s.dir[d])
+	fmt.Fprintf(w, "dir\tfailing\twarning\n")
+	for _, d := range sortedAreas(s.dir) {
+		fmt.Fprintf(w, "%s\t%d\t%d\n", d, s.dir[d].fails, s.dir[d].warns)
 	}
-	fmt.Fprintf(w, "file\tlines\n")
-	files := sortedDirs(s.file)
+	fmt.Fprintf(w, "file\tfailing\twarning\n")
+	files := sortedAreas(s.file)
 	for i, f := range files {
 		if i == 40 {
 			fmt.Fprintf(w, "… %d more file(s)\n", len(files)-40)
 			break
 		}
-		fmt.Fprintf(w, "%s\t%d\n", f, s.file[f])
+		fmt.Fprintf(w, "%s\t%d\t%d\n", f, s.file[f].fails, s.file[f].warns)
 	}
 }
 
@@ -470,7 +474,7 @@ func scanAll(c conf, rev string) (*fullScan, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &fullScan{rule: map[string]int{}, file: map[string]int{}, dir: map[string]int{}}
+	s := &fullScan{rule: map[string]int{}, file: map[string]areaCount{}, dir: map[string]areaCount{}}
 	for _, p := range paths {
 		cm := comments(p, blobs[p])
 		var lines []int
@@ -483,9 +487,6 @@ func scanAll(c conf, rev string) (*fullScan, error) {
 			if len(hs) == 0 {
 				continue
 			}
-			s.hits++
-			s.file[p]++
-			s.dir[dirOf(p)]++
 			var fr rule
 			for _, r := range hs {
 				s.rule[r.name]++
@@ -493,12 +494,16 @@ func scanAll(c conf, rev string) (*fullScan, error) {
 					fr = r
 				}
 			}
-			if fr.name == "" {
+			s.hits++
+			fail := fr.name != ""
+			if fail {
+				s.fails++
+				s.failing = append(s.failing, fullHit{p, n, fr.name, strings.TrimSpace(cm[n])})
+			} else {
 				s.warns++
-				continue
 			}
-			s.fails++
-			s.failing = append(s.failing, fullHit{p, n, fr.name, strings.TrimSpace(cm[n])})
+			bump(s.file, p, fail)
+			bump(s.dir, dirOf(p), fail)
 		}
 	}
 	sort.Slice(s.failing, func(i, j int) bool {
@@ -523,15 +528,32 @@ func dirOf(p string) string {
 	return d
 }
 
-// sortedDirs answers the keys by count, the biggest first, then by name.
-func sortedDirs(counts map[string]int) []string {
+// bump adds one comment line to an area's count, on the failing or the
+// warning side.
+func bump(areas map[string]areaCount, k string, fail bool) {
+	a := areas[k]
+	if fail {
+		a.fails++
+	} else {
+		a.warns++
+	}
+	areas[k] = a
+}
+
+// sortedAreas answers the keys by failing lines first, warning ones
+// second, then by name.
+func sortedAreas(counts map[string]areaCount) []string {
 	keys := make([]string, 0, len(counts))
 	for k := range counts {
 		keys = append(keys, k)
 	}
 	sort.Slice(keys, func(i, j int) bool {
-		if counts[keys[i]] != counts[keys[j]] {
-			return counts[keys[i]] > counts[keys[j]]
+		a, b := counts[keys[i]], counts[keys[j]]
+		if a.fails != b.fails {
+			return a.fails > b.fails
+		}
+		if a.warns != b.warns {
+			return a.warns > b.warns
 		}
 		return keys[i] < keys[j]
 	})

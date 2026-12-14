@@ -200,8 +200,10 @@ func TestAllCountsTheWholeTree(t *testing.T) {
 	if rc != 0 {
 		t.Fatalf("-all only reports: rc %d\n%s", rc, out)
 	}
-	if !strings.Contains(out, "ticket\t2") || !strings.Contains(out, "version\t1") || !strings.Contains(out, "a.go\t2") {
-		t.Fatalf("-all counts comment lines per rule and per file:\n%s", out)
+	for _, want := range []string{"ticket\t2", "version\t1", "dir\tfailing\twarning", ".\t2\t1", "a.go\t1\t1", "b.sh\t1\t0"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("-all counts comment lines per rule and per area, failing split from warning:\n%s", out)
+		}
 	}
 }
 
@@ -228,8 +230,8 @@ func TestFullTreeCountsAndChecks(t *testing.T) {
 	for _, want := range []string{
 		"5 comment line(s) in 2 file(s) carry provenance",
 		"history\t2", "handover\t1", "version\t1", "suppression without a reason\t1",
-		"dir\tlines", "apps/desktop\t3", ".\t2",
-		"apps/desktop/a.ts\t3", "b.go\t2",
+		"dir\tfailing\twarning", "apps/desktop\t2\t1", ".\t2\t0",
+		"apps/desktop/a.ts\t2\t1", "b.go\t2\t0",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("want %q in the count:\n%s", want, out)
