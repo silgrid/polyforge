@@ -4,9 +4,11 @@
 import { hostJson } from '@polyforge/ui/kit/browser';
 import type { FeedbackSeed } from '@polyforge/ui/kit/browser';
 
-export type FeedbackItem = { id: string; label: string; content: string; bytes?: number };
-/** The host's answer marks every item `keep: true`; the page strips the marker and keeps its own ticks. */
-type HostItem = FeedbackItem & { keep?: boolean };
+export type FeedbackItem = {
+  id: string; label: string; content: string; bytes?: number;
+  /** The host's answer marks every item with it; readDraft strips it before the draft goes back out. */
+  keep?: boolean;
+};
 export type FeedbackDraft = {
   kind?: string; summary: string; expected?: string; error_code?: string;
   versions?: Record<string, string>; items?: FeedbackItem[];
@@ -27,7 +29,7 @@ export async function readDraft(seed: FeedbackSeed, include: readonly ('chat' | 
     },
   });
   // The dialog keeps its own ticks: the host's `keep: true` marker on every item never rides the draft back out.
-  const draft = data.draft as Omit<FeedbackDraft, 'items'> & { items?: HostItem[] };
+  const draft = data.draft as FeedbackDraft;
   return { ...draft, summary: '', expected: '', items: draft.items?.map(({ keep: _keep, ...item }) => item) };
 }
 
