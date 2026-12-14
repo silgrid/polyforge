@@ -285,16 +285,18 @@ export class PiWeb {
 
   async list(): Promise<SessionList> {
     // The host's own answer: rows as it wrote them, renamed and grouped as the page reads them.
-    const { sessions: rows, running, awaiting, background, defaultCwd } = await this.json('/api/sessions') as {
+    const { sessions: rows, runningSessionIds, awaitingSessionIds, backgroundSessionIds, defaultCwd } = await this.json('/api/sessions') as {
       sessions: { id: string; name?: string; cwd: string; harness: Session['harness']; archived?: boolean; workspace?: string | null;
         general?: boolean; deletedWorkspace?: string; modified?: number; lastMessageAt?: number; seenAt?: number }[];
-      running: string[]; awaiting: string[]; background: string[]; defaultCwd?: string };
+      runningSessionIds?: readonly string[]; awaitingSessionIds?: readonly string[]; backgroundSessionIds?: readonly string[];
+      defaultCwd?: string };
     const sessions = rows.map(({ id, name, cwd, harness, archived, workspace, general, deletedWorkspace, modified,
       lastMessageAt, seenAt }): Session => ({ id, title: name || '未命名会话', cwd, harness, archived: archived === true,
       workspace: workspace ?? null, general: general === true,
       ...(deletedWorkspace && { deletedWorkspace }), ...(modified !== undefined && { modified }),
       ...(lastMessageAt !== undefined && { lastMessageAt }), ...(seenAt !== undefined && { seenAt }) }));
-    return { sessions, running, awaiting, background, ...(defaultCwd && { defaultCwd }) };
+    return { sessions, running: [...runningSessionIds ?? []], awaiting: [...awaitingSessionIds ?? []],
+      background: [...backgroundSessionIds ?? []], ...(defaultCwd && { defaultCwd }) };
   }
 
   // Workspaces (/api/workspaces…). A refusal shows the workstation's own text; for a pf failure that is pf's text.
