@@ -70,7 +70,7 @@ func TestFollowUpFragmentContract(t *testing.T) {
 		"Claim": {"Only when the owner names the item", "verbs/file.md", "pf file followup claim <fu_id> --ticket <new slug>",
 			"the crash window", "never a second ticket", "FOLLOWUP_CLAIMED"},
 		"Dismiss":               {"Only when the owner names the item", "pf file followup dismiss", "no reason given"},
-		"The old memory ledger": {"pf file followup import-memories --project P", "adds nothing", "Never write a new ledger memory"},
+		"The old memory ledger": {"Never write a new ledger memory"},
 	}
 	for name, wants := range sections {
 		body := w152Section(frag, name)

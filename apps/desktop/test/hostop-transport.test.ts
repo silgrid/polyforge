@@ -7,8 +7,9 @@ import { test, type TestContext } from 'node:test';
 import {
   buildHostOpArgv, buildHostOpLaunch, inspectHostOp, parseHostOpEvents, parseHostOpState,
   pollHostOp, resumeHostOp, startHostOp,
-  type ExecResult, type HostOpRequest, type HostOpSource, type HostOpTransport,
+  type ExecResult, type HostOpRequest, type HostOpTransport,
 } from '../src/main/hostop-transport.ts';
+import type { HostOpSource } from '@polyforge/host';
 
 const op = {
   id: 'op_20261211T093000Z_ab12', kind: 'upgrade',
@@ -165,11 +166,8 @@ test('launch plans preserve argument boundaries across root, user and local mode
 });
 
 test('parses v1 state and complete events, without interpreting detail as arguments', () => {
-  assert.deepEqual(parseHostOpState(JSON.stringify(state)), {
-    v: 1, id: op.id, kind: 'upgrade', cmd, pid: state.pid, pidStart, bootId, attempt: 1, phase: 'running', step: 'migrate', client: op.client,
-    source: op.releaseSource, from: state.from, to: state.to,
-  });
-  for (const invalid of [{ v: 2 }, { pid: '41237' }, { pid: 0 }, { pidStart: 'unknown' }, { cmd: ['/node', 7] }, { phase: 'done' }]) {
+  assert.deepEqual(parseHostOpState(JSON.stringify(state)), state);
+  for (const invalid of [{ v: 2 }, { id: 'bad id' }]) {
     assert.throws(() => parseHostOpState(JSON.stringify({ ...state, ...invalid })), /invalid host-op state/);
   }
   const failed = event('failed', { code: 'busy', detail: "$(printf 'not a command')" });

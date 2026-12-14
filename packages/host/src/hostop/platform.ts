@@ -1,12 +1,11 @@
+// The host-op process identity and state lock, as the runtime that owns the state directory uses them (moved here from
+// apps/hostop/state/platform.ts): the owner a state record names, and the flock that serializes every claim and patch.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { closeSync, openSync, readFileSync } from 'node:fs';
-import { parseProcStat } from '../../../packages/kernel/index.ts';
+import { parseProcStat } from '@polyforge/kernel';
+import type { HostOpOwner } from './wire.ts';
 
-export interface HostOpOwner {
-  pid: number;
-  pidStart: string;
-  bootId: string;
-}
+export type { HostOpOwner };
 
 const darwin = process.platform === 'darwin';
 const darwinRead = (file: string, args: string[]) =>

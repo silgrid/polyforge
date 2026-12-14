@@ -1,7 +1,7 @@
 {
-  "commit": "bdfe59aad844ef3e3712853585841b6b1a6259f5",
-  "describe": "v0.3.0-rc.2-365-gbdfe59aad",
+  "commit": "cacb6cac36e956211c01c5e977dd2c874bbd88d0",
+  "describe": "v0.3.0-rc.4.dev.5-1029-gcacb6cac3",
   "pf_under_test": "this tree's pf",
   "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestPF233HelpFileNamesRedo",
-  "recorded_at": "2026-12-08T13:45:17.870Z"
+  "recorded_at": "2026-12-14T06:45:16.152Z"
 }

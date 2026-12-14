@@ -151,6 +151,67 @@ the same way, and the planner consumes them the same; a
 Go test file outside the harness directory is not a suite — its carries
 comments stay comments.
 
+## Architecture
+
+The system picture — processes, trust boundaries, the execution model —
+lives in [docs/architecture.md](docs/architecture.md); this section is
+the working map for placing code. The exact dependency edges are
+[the module table](.polyforge/arch.tsv)'s, enforced by `Q.arch-lint`:
+apps → UI components → kit and domain models → domain services → kernel /
+contract / events. Only apps assemble packages, and a UI domain depends
+on `ui/src/kit`, the contract and its own domain's model.
+
+The twelve domains under `packages/`, one line each:
+
+- `settings` — schema, locked configuration updates, defaults, model selection.
+- `identity` — principals, origin checks, dispatch tokens.
+- `hub` — AIHub connections, routing, signing, machine heartbeat, connection rotation, pending writes and administration.
+- `workspace` — registration, layout, project mapping, ticket overrides.
+- `workitem` — ticket operations, preparation requirements, submission, claims.
+- `memory` — policy, recall, injection, shared memories.
+- `workflow` — format validation, workspace copies, registry versions, pins, snapshots.
+- `files` — workspace files, uploads, preview access.
+- `session` — harness driver, profiles, transcripts, task agents, session lifecycle.
+- `messaging` — agent mailbox, owner answers, team conversations, cross-machine delivery.
+- `execution` — preparation analysis, project butler, guard, step services, run tools.
+- `host` — health and resource probes, doctor, installation, release checks.
+
+Cross-cutting: `kernel` supplies atomic writes, exec and process groups,
+waits and redaction; `contract` defines the operation, lane and wire types
+with their pure parsing; `events` supplies topic streams; `ui` shares
+presentation components across clients. The assemblies — `apps/station`
+assembles the services, mounts the faces and serves the pages; `apps/pf`
+parses arguments and renders responses; `apps/desktop` hosts the client;
+`apps/hostop` owns host operations — only start, wire, mount and integrate
+the platform; they hold no business rules, and no app imports another.
+
+Where code goes:
+
+| The code | Its home |
+| --- | --- |
+| A business rule | the owning domain's service |
+| A screen or control | `packages/ui/src/<domain>`; a component two domains share, `packages/ui/src/kit` |
+| An interface type or pure parsing | `packages/contract` |
+| A base utility no domain owns | `packages/kernel` |
+| Startup, wiring, route mounting, platform integration | the assembly app |
+
+Every utility below already has one source; use it, do not grow a second:
+
+- Atomic file writes: `packages/kernel/src/atomicfile`.
+- Process groups and /proc liveness: `packages/kernel/src/exec/group.ts`, `packages/kernel/src/proc/index.ts`.
+- The bounded download with its stall timer: `packages/host/src/tool-install.ts`.
+- A size, a moment or a length of time on a page: `packages/ui/src/kit/format.ts`.
+- An AIHub call: `packages/hub/src/aihub/client.ts`, the one HTTP client for the hub.
+- TOML, read or written: `packages/settings/src/store/config-toml.ts`.
+
+The station serves the pages (`apps/station/src/static.ts`), so a page is
+always the same version as the host behind it: a page-side client only
+projects the contract types; it does not validate a host response field
+by field or reread a write to confirm it, and what `pf` or a service hands
+over in-process gets the same trust. The Go station and Go `pf` are gone —
+only the AIHub is still Go (`cmd/aihub`, `internal/aihub`) — so take no
+behavior, field order or error text from the retired Go code.
+
 ## Rule → enforcement
 
 What keeps each rule above. A row says "review" where no check exists
@@ -171,9 +232,17 @@ keeps one row per rule and every path and test a row names real.
 | Module boundaries | lint, test | `tools/archlint/archlint.mjs` checks `.polyforge/arch.tsv` and the file map `tools/archmove/files.tsv` in `Q.arch-lint`; `tools/archlint/arch.test.mjs` exercises the checks and the move tool |
 | Test names | lint, review | `tools/archlint/archlint.mjs` checks IDs; behavior: review |
 | Comments | lint, review | `tools/commentlint` with `.polyforge/comment-lint.conf`, the local gate's `Q.comment-lint` item (`tools/gate/groups.tsv`): a work item number or ruling date fails, a version warns |
-| Hand-kept lists | test | `packages/workflow/test/reference.test.ts` (lane header and step keys against the workflow reference); `packages/contract/test/reach.test.ts` (station operation rows against mounted socket and page bindings and the separate scenario assembly; `packages/contract/test/ops.test.ts` checks the generated socket reference); `TestSuiteListsNameExistingTests` (`test/suites/`); `tools/release/test/inputs-reach.mjs` (the per-check inputs); `tools/release/test/run-tests.sh` (the `release_check=` lines of `.polyforge/verify-scope.conf` against the release verify's checks and their inputs); `internal/contracttest/gate_ci_coverage_contract_test.go` (`tools/gate/ci-coverage.tsv` against the gate's items and the CI); `tools/gate/test/selection.test.mjs` (package unit workspaces); `apps/desktop/test/phone-widths.test.ts` (Playwright shards and phone widths); `tools/gate/release-suites.py` (`tools/gate/release-suites.tsv` against the release kit's suites); `apps/desktop/test/health-rows.test.ts` (every row's block against `packages/contract/src/health.ts`; `packages/host/test/health-registry.test.ts` checks probe bindings and readiness order); `apps/desktop/test/host-page-bridge.test.ts` (the functions a supported host page calls against the Mac app's page bridge); `packages/contract/test/bridge.test.ts` (local page vectors against the typed bridge) |
+| Hand-kept lists | test | `packages/workflow/test/reference.test.ts` (lane header and step keys against the workflow reference); `packages/contract/test/reach.test.ts` (station operation rows against mounted socket and page bindings and the separate scenario assembly; `packages/contract/test/ops.test.ts` checks the generated socket reference); `TestSuiteListsNameExistingTests` (`test/suites/`); `tools/release/test/inputs-reach.mjs` (the per-check inputs); `tools/release/test/run-tests.sh` (the `release_check=` lines of `.polyforge/verify-scope.conf` against the release verify's checks and their inputs); `internal/contracttest/gate_ci_coverage_contract_test.go` (`tools/gate/ci-coverage.tsv` against the gate's items and the CI); `tools/gate/test/selection.test.mjs` (package unit workspaces); `apps/desktop/test/phone-widths.test.ts` (Playwright shards and phone widths); `tools/gate/release-suites.py` (`tools/gate/release-suites.tsv` against the release kit's suites); `packages/ui/test/health-rows.test.ts` (every row's block against `packages/contract/src/health.ts`; `packages/host/test/health-registry.test.ts` checks probe bindings and readiness order); `apps/desktop/test/host-page-bridge.test.ts` (the functions a supported host page calls against the Mac app's page bridge); `packages/contract/test/bridge.test.ts` (local page vectors against the typed bridge) |
 | Second occurrence | the wrap step, review | an item the follow-up ledger already holds, reported again by a lane's wrap step, files a work item to encode it as a check (the wrap tool in `packages/execution/src/tools/project.ts`, its test `packages/execution/test/tools/project.test.ts`); turning a review finding into a check: review |
 | Coupled obligations | review; the upgrade notes by test | `TestDocSetUpgradeAppendOnly`, `TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion`, `TestUpgradeFragmentsWaitBesideTheReleasedFile`; the release kit's freeze (`tools/release/lib/steps/freeze.sh`) |
 | Carries | planner, test | `packages/execution/src/tools/scope.ts`, `packages/execution/test/tools/plan.test.ts`: malformed declarations fail closed (docs/contributing.md, "Carries") |
+
+## Commands
+
+Package unit tests: a workspace's `test:unit` script (root:
+`npm run test:unit`); the local gate: `tools/gate/gate.sh`; the lint
+entry points: `node tools/archlint/archlint.mjs` and
+`go run ./tools/commentlint`. The command tiers and their declarations:
+[Verification tiers](docs/contributing.md#verification-tiers).
 
 Contributor guide (filing work items, change coverage): docs/contributing.md.

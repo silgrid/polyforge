@@ -7,9 +7,8 @@ import { randomBytes } from 'node:crypto';
 import * as fsPromises from 'node:fs/promises';
 import { join } from 'node:path';
 import type { WorkstationId } from '../shared/client-app-bridge.ts';
-import { keyIssue, MAX_KEY_BYTES, nameIssue, parseOrigin } from '../shared/workstation-install.ts';
+import { keyIssue, MAX_KEY_BYTES } from '../shared/workstation-install.ts';
 import type { WorkstationIssue } from '../shared/workstation-install.ts';
-import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import type { ProxyMode } from './host-proxy.ts';
 import { privateDirectory, readPrivateFile, serialQueue, writePrivateAtomic } from './private-file.ts';
@@ -34,22 +33,15 @@ export function isRemoteId(id: unknown): id is WorkstationId {
   return typeof id === 'string' && remoteId.test(id);
 }
 
-/** A saved row exactly as this module writes it, or undefined. */
-function record(value: unknown): RemoteRecord | undefined {
+/** A saved row as this module writes it; the list is this module's own private file, so the fields are taken as read. */
+function record(value: unknown): RemoteRecord {
   const row = value as Record<string, unknown>;
-  if (!row || typeof row !== 'object') return undefined;
-  const keys = Object.keys(row);
-  if (!isRemoteId(row.id) || typeof row.name !== 'string' || row.name !== row.name.trim() || nameIssue(row.name, [])) return undefined;
-  const address = parseOrigin(row.origin);
-  if (!address.ok || address.origin !== row.origin || address.origin === LOCAL_ORIGIN) return undefined;
-  if (row.proxy !== undefined && row.proxy !== 'direct') return undefined;
-  if (keys.length !== (row.proxy === undefined ? 3 : 4)) return undefined;
-  return { id: row.id, name: row.name, origin: row.origin, ...(row.proxy === 'direct' && { proxy: 'direct' as const }) };
+  return { id: row.id as WorkstationId, name: row.name as string, origin: row.origin as string,
+    ...(row.proxy === 'direct' && { proxy: 'direct' as const }) };
 }
 
 /** The network field of a row: `proxy` only when direct. */
-function network(change: Network): Pick<RemoteRecord, 'proxy'> | undefined {
-  if (change.proxy !== undefined && change.proxy !== 'system' && change.proxy !== 'direct') return undefined;
+function network(change: Network): Pick<RemoteRecord, 'proxy'> {
   return change.proxy === 'direct' ? { proxy: 'direct' } : {};
 }
 
@@ -113,14 +105,9 @@ export class RemoteWorkstations {
     const bytes = await readPrivateFile(this.fs, this.listPath, maxListBytes, 'Invalid remote host list.')
       .catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; });
     if (!bytes) return [];
-    const doc = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-    if (doc?.schema !== 1 || !Array.isArray(doc.workstations) || Object.keys(doc).length !== 2) invalidList();
-    const rows = (doc.workstations as unknown[]).map(record);
-    if (rows.some(row => !row)) invalidList();
-    const valid = rows as RemoteRecord[];
-    const unique = (values: string[]) => new Set(values).size === values.length;
-    if (!unique(valid.map(row => row.id)) || !unique(valid.map(row => row.name)) || !unique(valid.map(row => row.origin))) invalidList();
-    return valid;
+    const doc = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as { schema?: unknown; workstations?: unknown };
+    if (doc?.schema !== 1 || !Array.isArray(doc.workstations)) invalidList();
+    return (doc.workstations as unknown[]).map(record);
   }
 
   private keysDirectory(create: boolean): Promise<boolean> {
@@ -135,19 +122,19 @@ export class RemoteWorkstations {
     }
   }
 
-  private writeAtomic(path: string, bytes: Buffer, directory: string) {
-    return writePrivateAtomic(this.fs, path, bytes, directory);
+  private writeAtomic(path: string, bytes: Buffer) {
+    return writePrivateAtomic(this.fs, path, bytes);
   }
 
   private async writeList(rows: RemoteRecord[]) {
     const doc = { schema: 1, workstations: rows };
-    await this.writeAtomic(this.listPath, Buffer.from(`${JSON.stringify(doc, null, 2)}\n`), join(this.listPath, '..'));
+    await this.writeAtomic(this.listPath, Buffer.from(`${JSON.stringify(doc, null, 2)}\n`));
     this.rows = rows;
   }
 
   private async writeKey(id: WorkstationId, key: string) {
     await this.keysDirectory(true);
-    await this.writeAtomic(join(this.keysDir, id), Buffer.concat([Buffer.from([0]), Buffer.from(key, 'utf8')]), this.keysDir);
+    await this.writeAtomic(join(this.keysDir, id), Buffer.concat([Buffer.from([0]), Buffer.from(key, 'utf8')]));
   }
 
   /** The saved key of `id`; throws when it is missing or its file is not a private key file. */
@@ -160,33 +147,10 @@ export class RemoteWorkstations {
     return key;
   }
 
-  /** Checks a name and an origin against the other saved hosts; `except` is the host being changed. */
-  private issue(name: string | undefined, origin: string | undefined, except?: WorkstationId): WorkstationIssue | undefined {
-    const others = this.rows.filter(row => row.id !== except);
-    if (name !== undefined) {
-      const found = nameIssue(name, others.map(row => row.name));
-      if (found) return found;
-    }
-    if (origin !== undefined) {
-      const address = parseOrigin(origin);
-      if (!address.ok) return address;
-      if (address.origin === LOCAL_ORIGIN) return { ok: false, code: 'duplicate', field: 'address', message: WORKSTATION_COPY.err.isLocal };
-      if (others.some(row => row.origin === address.origin)) {
-        return { ok: false, code: 'duplicate', field: 'address', message: WORKSTATION_COPY.err.duplicate };
-      }
-    }
-  }
-
   /** Saves a new host: its key first, then the list; a failed list write removes the key again. */
   add(input: { name: string; origin: string; key: string } & Network): Promise<StoreResult<{ record: RemoteRecord }>> {
     return this.serial(async () => {
-      const found = this.issue(input.name, input.origin) ?? keyIssue(input.key);
-      if (found) return found;
-      const address = parseOrigin(input.origin);
-      if (!address.ok) return address;
-      const settings = network(input);
-      if (!settings) return { ok: false, code: 'invalid', field: 'address', message: WORKSTATION_COPY.err.network } as const;
-      const row: RemoteRecord = { id: `r-${randomBytes(8).toString('hex')}`, name: input.name.trim(), origin: address.origin, ...settings };
+      const row: RemoteRecord = { id: `r-${randomBytes(8).toString('hex')}`, name: input.name.trim(), origin: input.origin, ...network(input) };
       await this.writeKey(row.id, input.key);
       try {
         await this.writeList([...this.rows, row]);
@@ -203,14 +167,10 @@ export class RemoteWorkstations {
     return this.serial(async () => {
       const index = this.rows.findIndex(row => row.id === id);
       if (index < 0) return { ok: false, code: 'invalid', field: 'name', message: WORKSTATION_COPY.fail.notFound } as const;
-      const found = this.issue(change.name, change.origin, id) ?? (change.key ? keyIssue(change.key) : undefined);
-      if (found) return found;
-      const current = this.rows[index];
-      const origin = change.origin === undefined ? current.origin : (parseOrigin(change.origin) as { origin: string }).origin;
-      const settings = network({ proxy: change.proxy ?? current.proxy ?? 'system' });
-      if (!settings) return { ok: false, code: 'invalid', field: 'address', message: WORKSTATION_COPY.err.network } as const;
+      const current = this.rows[index]!;
       const { proxy: _proxy, ...rest } = current;
-      const row: RemoteRecord = { ...rest, ...(change.name !== undefined && { name: change.name.trim() }), origin, ...settings };
+      const row: RemoteRecord = { ...rest, ...(change.name !== undefined && { name: change.name.trim() }),
+        origin: change.origin ?? current.origin, ...network({ proxy: change.proxy ?? current.proxy ?? 'system' }) };
       if (change.key) await this.writeKey(id, change.key);
       if (JSON.stringify(row) !== JSON.stringify(current)) await this.writeList(this.rows.map(other => other.id === id ? row : other));
       return { ok: true, record: { ...row } };
@@ -235,6 +195,6 @@ export class RemoteWorkstations {
 
   /** Records the host now shown, for the next start. */
   saveLast(id: WorkstationId): Promise<void> {
-    return this.serial(() => this.writeAtomic(this.lastPath, Buffer.from(`${id}\n`), join(this.lastPath, '..')));
+    return this.serial(() => this.writeAtomic(this.lastPath, Buffer.from(`${id}\n`)));
   }
 }

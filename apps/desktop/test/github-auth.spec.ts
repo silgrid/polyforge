@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/settings/SettingsGitHub.tsx, apps/desktop/src/renderer/settings/github-client.ts, apps/desktop/src/renderer/settings/settings-github.css, apps/desktop/src/renderer/SettingsView.tsx, packages/host/src/github.ts
+// carries: packages/ui/src/host/settings/SettingsGitHub.tsx, packages/ui/src/host/settings/github-client.ts, packages/ui/src/host/settings/settings-github.css, apps/desktop/src/renderer/settings/SettingsGitIdentity.tsx (the page), apps/desktop/src/renderer/SettingsView.tsx, packages/host/src/github.ts
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
