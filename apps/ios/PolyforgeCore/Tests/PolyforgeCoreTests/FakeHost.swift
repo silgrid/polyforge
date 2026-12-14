@@ -6,7 +6,7 @@ import Foundation
 /// sockets; the Go side's HTTP is tested in tsbridge). `mode`:
 ///  - .current: accepts platform "ios" (a host with plan-ios H1),
 ///  - .androidOnly: dev.26 (`platform` must be "android", devices.ts:128 → 400 invalid-request),
-///  - .legacy: dev.25 (no device API: 401 before any route).
+///  - .legacy: dev.25 (no device API: 401 before any route). provenance-ok: the enum case's own name
 final class FakeHost: HTTPTransport, @unchecked Sendable {
     enum Mode { case current, androidOnly, legacy }
     let origin: String
