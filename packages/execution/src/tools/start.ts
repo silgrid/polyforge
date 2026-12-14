@@ -2,14 +2,14 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join } from 'node:path';
 import { command } from '../taskrepo/index.ts';
 import { cleanupDispatch, conciseRule, type Dispatch, type Start, type StepAccess } from '@polyforge/session/service';
-import { modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
-import type { ProjectSettings as Project } from '@polyforge/settings';
+import { modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';import type { ProjectSettings as Project } from '@polyforge/settings';
 import type { workflow } from '@polyforge/workflow';
 import { write } from '@polyforge/kernel';
 import { returnedToDraft, type Guard, type Run } from '../guard/index.ts';
 import { CapsuleJSON } from '../gitops/layout.ts';
 import { EventTaskWIPNotApplied } from '../gitops/index.ts';
 import { frozenLane, type Repo, type Snapshot } from './snapshot.ts';
+import { candidatePicksOf } from '../butler.ts';
 import type { ToolInputs, ToolOptions, ToolPrincipal } from './index.ts';
 
 export type ProjectSettings = Pick<Project, 'models' | 'step' | 'memory_policy'>;
@@ -41,13 +41,11 @@ function stepCandidate(options: StartOptions, run: Run, step: string, explicit?:
   if (typeof name !== 'string') throw new Error('Expected a model candidate');
   const candidate = readCandidate(name);
   if (!candidate.ok) throw new Error(`Invalid model candidate: ${candidate.refusal}`);
-  const { harness, model, effort } = candidate;
-  const slash = harness === 'pi' ? model.indexOf('/') : -1;
-  const ref = slash < 0 ? { id: model } : { provider: model.slice(0, slash), id: model.slice(slash + 1) };
-  if (!modelRef(ref)) throw new Error('Invalid session model candidate');
+  const picks = candidatePicksOf(candidate);
+  if (picks === undefined || !modelRef(picks.requested.model)) throw new Error('Invalid session model candidate');
   if (options.candidate) return options.candidate(name, run, step);
-  if (harness === 'pi' && slash < 0) throw new Error('Pi candidate requires provider/model');
-  return { harness, requested: { model: ref, ...(effort && { effort }) } };
+  if (candidate.harness === 'pi' && picks.requested.model.provider === undefined) throw new Error('Pi candidate requires provider/model');
+  return picks;
 }
 
 function sessionAccess(access: LaneStep['access']): StepAccess | undefined {

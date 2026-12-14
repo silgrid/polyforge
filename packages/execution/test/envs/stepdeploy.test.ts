@@ -15,7 +15,7 @@ import { GoRawJSON } from '@polyforge/kernel';
 import { type api } from '../../../contract/index.ts';
 import { PfError, asPfError } from '@polyforge/kernel';
 import { EnvDeployAttr, EnvLeaseKind, deployForStep, setHostValue, type EnvsContext } from '../../src/envs/index.ts';
-import { capsuleCommits, envVerb } from '../../src/step/index.ts';
+import { capsuleCommits, envVerb } from '../../src/step/stepenvdeploy.ts';
 import type { StepCall } from '../../src/step/index.ts';
 
 const T = { timeout: 60_000 };
@@ -180,7 +180,7 @@ test('step deploy: a shared environment another run holds answers busy, naming t
   }
 });
 
-test("the step verb: the caller's work item and the capsule clones' HEADs; another env verb is refused", T, async () => {
+test("the step verb: the caller's work item and the capsule clones' HEADs", T, async () => {
   const w = world(decl('personal'));
   try {
     const capsule = join(w.root, 'capsule');
@@ -193,12 +193,11 @@ test("the step verb: the caller's work item and the capsule clones' HEADs; anoth
       j: { wi: 'wi_token', capsuleDir: capsule },
       cell: { envDeploy: async (req: unknown) => (asked.push(req), { env: 'dev', kind: 'personal', repo: 'app', commit: w.topic, result: 'ok', step: 'deploy', exit: 0, detail: 'deploy passed', log_tail: '', evidence: '' }) },
     } as unknown as StepCall;
-    const ans = await envVerb(sc, 'deploy', new GoRawJSON(JSON.stringify({ env: 'dev' })));
+    const ans = await envVerb(sc, new GoRawJSON(JSON.stringify({ env: 'dev' })));
     assert.equal(ans.status, 200);
     assert.deepEqual(asked, [{ wi: 'wi_token', env: 'dev', commits: { app: w.topic } }]);
     assert.equal(JSON.parse(ans.body.toString()).result, 'ok');
-    assert.equal((await envVerb(sc, 'list', undefined)).status, 400);
-    await assert.rejects(envVerb(sc, 'deploy', new GoRawJSON(JSON.stringify({ wi: 'other', env: 'dev' }))), /unknown field "wi"/, "the work item is never the request's");
+    await assert.rejects(envVerb(sc, new GoRawJSON(JSON.stringify({ wi: 'other', env: 'dev' }))), /unknown field "wi"/, "the work item is never the request's");
   } finally {
     w.cleanup();
   }

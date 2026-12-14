@@ -1,17 +1,15 @@
 import { diagnosticString as quoted } from '@polyforge/kernel';
-import { stepInput } from '../request.ts';
+import { stepArgs, type ArgSpec } from '../request.ts';
 import { hubFields } from './hub-data.ts';
 import { type AihubClient } from '@polyforge/hub';
 import { GoRawJSON } from '@polyforge/kernel';
-import { ERROR_CODES, encodeDocument, go, type api, wistatus } from '@polyforge/contract/host';
+import { ERROR_CODES, encodeDocument, type api, wistatus } from '@polyforge/contract/host';
 import { WrappedError, asPfError } from '@polyforge/kernel';
 
 import * as stepcall from './ops.ts';
 import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, answerErrorOf, answerJSON } from '@polyforge/contract/host';
-import { decodeArgs } from './args.ts';
 import { fileKeyed } from './keyedfile.ts';
-import { hubOf } from './stepmem.ts';
 import type { StepCall } from './stepcall.ts';
 import type { StepHub } from './types.ts';
 
@@ -39,7 +37,13 @@ function keyList(keys: ReadonlySet<string>): string {
   return out.length === 0 ? 'none' : sprintList(out);
 }
 
-const BatchArgs = go.struct<{ ops?: stepcall.Op[] | null }>('', () => [go.field('ops', go.slice(stepcall.Op))]);
+/** The fields one hub op's args may carry (stepcall.Op's keys); a value keeps its member's raw bytes. */
+const OpArgs: ArgSpec = {
+  verb: 'string', key: 'string', project: 'string', lane: 'string', goal: 'string', content: 'string',
+  priority: 'string', labels: 'strings', relations: 'any', target: 'string', if: 'any',
+  per_owner: 'string', owner_message: 'any', name: 'string', value: 'raw',
+};
+const BatchArgs: ArgSpec = { ops: { list: OpArgs } };
 
 /** Go hubVerb: serves one `pf step hub` call. */
 export async function hubVerb(sc: StepCall, verb: string, raw: GoRawJSON | undefined): Promise<EngineResponse> {
@@ -58,10 +62,12 @@ export async function hubVerb(sc: StepCall, verb: string, raw: GoRawJSON | undef
       return hubGet(sc, raw);
     case stepcall.HubList:
       return hubList(sc, raw);
-    case stepcall.HubBatch:
-      return recordWrites(sc, decodeArgs(BatchArgs, raw).ops ?? [], allowed); // none: a recorded no-op
+    case stepcall.HubBatch: {
+      const ops = (stepArgs(raw, BatchArgs).ops ?? []) as stepcall.Op[];
+      return recordWrites(sc, ops, allowed); // none: a recorded no-op
+    }
   }
-  const op = decodeArgs(stepcall.Op, raw);
+  const op = stepArgs(raw, OpArgs) as unknown as stepcall.Op;
   op.verb = verb;
   return recordWrites(sc, [op], allowed);
 }
@@ -74,12 +80,12 @@ function answerHubErr(err: unknown): EngineResponse {
 
 /** Go hubGet: one work item of the calling step's project (another project's answers not found, whatever AIHub said). */
 async function hubGet(sc: StepCall, raw: GoRawJSON | undefined): Promise<EngineResponse> {
-  const a = stepInput(raw, ['wi']);
+  const a = stepArgs(raw, { wi: 'string' }) as { wi?: string };
   const wi = a.wi ?? '';
   if (wi === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'get: the work item is required');
   let item: Buffer | null;
   try {
-    item = await hubOf(sc.cell).getWorkItemRaw(wi);
+    item = await sc.cell.hub.getWorkItemRaw(wi);
   } catch (e) {
     return answerHubErr(e);
   }
@@ -100,7 +106,9 @@ async function hubGet(sc: StepCall, raw: GoRawJSON | undefined): Promise<EngineR
  * passed on as AIHub's attr=<path>:<value> (AIHub judges the path).
  */
 async function hubList(sc: StepCall, raw: GoRawJSON | undefined): Promise<EngineResponse> {
-  const a = stepInput(raw, ['project', 'status', 'bundle'], { list: 'attrs', limit: 'limit' });
+  const a = stepArgs(raw, { project: 'string', status: 'string', bundle: 'string', attrs: 'strings', limit: 'int' }) as {
+    project?: string; status?: string; bundle?: string; attrs?: string[] | null; limit?: number | bigint;
+  };
   const project = a.project ?? '';
   if (project !== '' && project !== sc.j.project) {
     return answerError(
@@ -117,7 +125,7 @@ async function hubList(sc: StepCall, raw: GoRawJSON | undefined): Promise<Engine
   }
   let page: Buffer | null;
   try {
-    page = await hubOf(sc.cell).listWorkItemsFilteredRaw({ project: sc.j.project, status: a.status, bundle: a.bundle, attrs, limit: a.limit });
+    page = await sc.cell.hub.listWorkItemsFilteredRaw({ project: sc.j.project, status: a.status, bundle: a.bundle, attrs, limit: a.limit });
   } catch (e) {
     return answerHubErr(e);
   }
@@ -248,11 +256,8 @@ export async function stepFileSource(hub: Pick<AihubClient, 'getWorkItem'>, wi: 
  * work item filed idempotently by its key's body line (fileKeyed), and the signed attrs write, tolerating its own
  * repeat.
  */
-export function stepHubSink(hub: SinkHub | StepHub | null, sourceOf: ((step: string) => Promise<string>) | null = null) {
-  const client = (): SinkHub => {
-    if (hub === null) throw new Error("this daemon's aihub client cannot make a step's hub writes");
-    return hub;
-  };
+export function stepHubSink(hub: SinkHub | StepHub, sourceOf: ((step: string) => Promise<string>) | null = null) {
+  const client = (): SinkHub => hub;
   return {
     async file(_signal: AbortSignal | null, op: stepcall.Op, step: string) {
       const source = sourceOf === null ? '' : await sourceOf(step);

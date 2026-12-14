@@ -1,6 +1,6 @@
 import { GoRawJSON, diagnosticString as goQuote, WrappedError } from '@polyforge/kernel';
-import { go, marshal, type GoType, api, wistatus } from '@polyforge/contract/host';
-import { Relation } from '@polyforge/hub';
+import { go, marshal, api, wistatus } from '@polyforge/contract/host';
+import { type Relation } from '@polyforge/hub';
 import { trimSpace } from '../request.ts';
 
 export const HubGet = 'get';
@@ -41,24 +41,6 @@ export interface Op {
   name?: string;
   value?: GoRawJSON;
 }
-export const Op: GoType<Op> = go.struct('stepcall.Op', () => [
-  go.field('id', go.string, 'omitempty'),
-  go.field('verb', go.string),
-  go.field('key', go.string, 'omitempty'),
-  go.field('project', go.string, 'omitempty'),
-  go.field('lane', go.string, 'omitempty'),
-  go.field('goal', go.string, 'omitempty'),
-  go.field('content', go.string, 'omitempty'),
-  go.field('priority', go.string, 'omitempty'),
-  go.field('labels', go.slice(go.string), 'omitempty'),
-  go.field('relations', go.slice(Relation), 'omitempty'),
-  go.field('target', go.string, 'omitempty'),
-  go.field('if', go.map(go.any), 'omitempty'),
-  go.field('per_owner', go.string, 'omitempty'),
-  go.field('owner_message', go.ptr(api.OwnerMessage), 'omitempty'),
-  go.field('name', go.string, 'omitempty'),
-  go.field('value', go.raw, 'omitempty'),
-]);
 
 const attrNameRe = /^[a-z][a-z0-9_]{0,63}$/;
 const attrNameSrc = '^[a-z][a-z0-9_]{0,63}$';

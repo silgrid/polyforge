@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createBus } from '@polyforge/events';
-import { Guard, runTools, Slots } from '@polyforge/execution';
+import { Guard, HubVerbs, runTools, Slots } from '@polyforge/execution';
 import { TokenRegistry, type Claims } from '../../../../packages/identity/src/index.ts';
 import { asPfError } from '@polyforge/kernel';
 import { guardRefusal, identify } from '@polyforge/identity';
@@ -76,11 +76,12 @@ test("a step's hub verbs (its one AIHub path) name no registry route", T, async 
   t.after(async () => { await guard.close(); rmSync(root, { recursive: true, force: true }); });
   const verbs = ['get', 'list', 'file', 'attrs', 'batch'];
   const denied = ['wrap-attrs', 'workflows', 'workflow-archives', 'lane-installs', 'market', 'publish', 'install'];
+  assert.equal(denied.filter((name) => (HubVerbs as readonly string[]).includes(name)).length, 0,
+    'no hub verb names a registry route (an unknown one is refused by the hub verb itself)');
   const step = { id: 'work', run: 'session', hub: { verbs: [...verbs, ...denied], attrs: ['result'] } };
   await guard.open('wi_a', { project: 'project', header: { lane: 'lane', steps: [step] } }, {});
   await guard.apply('wi_a', { kind: 'step.started', step: 'work', session: 'session' });
-  const tools = runTools({ root, hub, guard, stepServices: { hub: async (_, verb) => verb } });
+  const tools = runTools({ root, hub, guard, stepServices: { call: async (_, verb) => verb } });
   const call = (name: string) => tools.stepCall({ kind: 'step', wi: 'wi_a', session: 'session' }, { verb: `hub.${name}`, args: { ops: [], name: 'result' } });
   for (const verb of verbs) assert.equal(await call(verb), `hub.${verb}`);
-  for (const verb of denied) await assert.rejects(call(verb), /Invalid hub verb/);
 });

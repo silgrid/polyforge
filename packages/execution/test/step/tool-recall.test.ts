@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { world } from '../tools/world.ts';
 import { Fixture } from './fixtures.ts';
 import { forwardMemorySearchQuery } from '../../src/step/index.ts';
-import { stepInput } from '../../src/request.ts';
+import { stepArgs } from '../../src/request.ts';
 import { GoRawJSON } from '@polyforge/kernel';
 
 test('a dispatched recall uses the frozen project and the memory search wire format', async t => {
@@ -11,9 +11,9 @@ test('a dispatched recall uses the frozen project and the memory search wire for
   t.after(() => f.cleanup());
   f.hub.handler = () => '{"items":[]}';
   const w = world(t, { format: 1, lane: 'custom', summary: 'Recall', steps: [{ id: 'work', run: 'session', brief: 'step.md' }] }, {
-    stepServices: { async memory(scope, verb, args) {
+    stepServices: { async call(scope, verb, args) {
       assert.equal(verb, 'recall');
-      const { q, type } = stepInput(new GoRawJSON(JSON.stringify(args)), ['q', 'type']);
+      const { q, type } = stepArgs(new GoRawJSON(JSON.stringify(args)), { q: 'string', type: 'string' }) as { q?: string; type?: string };
       const answer = await forwardMemorySearchQuery(f.cell, new URLSearchParams({ q: q!, type: type! }), scope.project, scope.wi);
       return answer.status;
     } },

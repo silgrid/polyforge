@@ -13,7 +13,7 @@ import { ERROR_CODES, encodeDocument } from '@polyforge/contract/host';
 import { byteText, GoRawJSON, PfError } from '@polyforge/kernel';
 
 /** Go proxyPrefix + "memories": the DECODED business path of the memory create the proxy stamps. */
-export const memoryCreateBizPath = '/api/v1/memories';
+const memoryCreateBizPath = '/api/v1/memories';
 
 /**
  * Go stampSessionWriter: the body a memory create forwards — the station's session writer identity stamped over
