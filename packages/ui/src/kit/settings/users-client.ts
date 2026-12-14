@@ -2,8 +2,8 @@
 // the Bundle ships the service alone, so the two are kept in step by hand and by the tests on each side. An AIHub admin
 // lists the AIHub's users, adds one and issues a user an AIHub key,
 // whose plaintext comes back in that one answer and nowhere else.
-import { useCallback, useEffect, useRef, useState } from 'react';
 import { hostJson } from '../host-login.ts';
+import { useScopedRead } from '../after-outage.ts';
 import { object } from '@polyforge/contract';
 
 export type UserKind = 'human' | 'machine';
@@ -23,14 +23,13 @@ export type IssuedKey = { id: string; name: string; plain: string };
 
 const api = '/api/settings/users';
 
-const text = (value: unknown) => typeof value === 'string' ? value : undefined;
 // A refusal is a HostError in the host's words, pf's own under `detail` (the 「详情」 fold).
 
-function userOf(value: unknown): AihubUser | undefined {
-  const row = object(value);
-  if (!row || typeof row.id !== 'string') return;
+function userOf(value: unknown): AihubUser {
+  const row = object(value) ?? {};
   return {
-    id: row.id, displayName: text(row.displayName) || row.id, ...(text(row.email) ? { email: text(row.email) } : {}),
+    id: row.id as string, displayName: (row.displayName as string) || (row.id as string),
+    ...(row.email ? { email: row.email as string } : {}),
     kind: row.kind === 'machine' ? 'machine' : 'human', role: row.role === 'admin' ? 'admin' : 'writer',
     keys: typeof row.keys === 'number' && Number.isSafeInteger(row.keys) && row.keys >= 0 ? row.keys : 0,
   };
@@ -38,26 +37,24 @@ function userOf(value: unknown): AihubUser | undefined {
 
 export async function readAccess(signal?: AbortSignal): Promise<UsersAccess> {
   const body = await hostJson(api, { signal });
-  if (!Array.isArray(body.cells)) throw new Error('主机返回了无法识别的 AIHub 列表。');
-  return { cells: body.cells.flatMap((raw): UsersCell[] => {
-    const cell = object(raw);
-    if (!cell || typeof cell.profile !== 'string') return [];
+  return { cells: (body.cells as UsersCell[]).map((raw): UsersCell => {
+    const cell = object(raw) ?? {};
     const me = object(cell.me);
     const issue = object(cell.issue);
-    return [{
-      profile: cell.profile, ...(cell.builtin === true ? { builtin: true as const } : {}), ...(text(cell.server) ? { server: text(cell.server) } : {}),
-      ...(me && typeof me.id === 'string' ? { me: { id: me.id, displayName: text(me.displayName) || me.id,
+    return {
+      profile: cell.profile as string, ...(cell.builtin === true ? { builtin: true as const } : {}),
+      ...(cell.server ? { server: cell.server as string } : {}),
+      ...(me && me.id ? { me: { id: me.id as string, displayName: (me.displayName as string) || (me.id as string),
         kind: me.kind === 'machine' ? 'machine' as const : 'human' as const, admin: me.admin === true } } : {}),
-      ...(issue && typeof issue.error === 'string' ? { issue: { error: issue.error, ...(text(issue.code) ? { code: text(issue.code) } : {}),
-        ...(text(issue.detail) ? { detail: text(issue.detail) } : {}) } } : {}),
-    }];
+      ...(issue && issue.error ? { issue: { error: issue.error as string, ...(issue.code ? { code: issue.code as string } : {}),
+        ...(issue.detail ? { detail: issue.detail as string } : {}) } } : {}),
+    };
   }) };
 }
 
 export async function readUsers(profile: string, signal?: AbortSignal): Promise<AihubUser[]> {
   const body = await hostJson(`${api}/list?${new URLSearchParams({ profile })}`, { signal });
-  if (!Array.isArray(body.users)) throw new Error('主机返回了无法识别的用户列表。');
-  return body.users.flatMap(row => userOf(row) ?? []);
+  return (body.users as unknown[]).map(userOf);
 }
 
 const post = (body: unknown) => hostJson(api, { method: 'POST', body });
@@ -81,15 +78,12 @@ export const revokeKey = (profile: string, id: string) => post({ profile, action
 export const setPrimary = (profile: string, machine: string) => post({ profile, action: 'primary', machine });
 
 export async function createUser(input: UserCreate): Promise<AihubUser> {
-  const user = userOf((await post({ action: 'create', ...input })).user);
-  if (!user) throw new Error('主机返回了无法识别的用户。');
-  return user;
+  return userOf((await post({ action: 'create', ...input })).user);
 }
 
 export async function issueKey(profile: string, user: string): Promise<IssuedKey> {
-  const key = object((await post({ action: 'key', profile, user })).key);
-  if (!key || typeof key.id !== 'string' || typeof key.plain !== 'string' || !key.plain) throw new Error('主机返回了无法识别的密钥。');
-  return { id: key.id, name: text(key.name) ?? '', plain: key.plain };
+  const key = object((await post({ action: 'key', profile, user })).key) ?? {};
+  return { id: key.id as string, name: (key.name as string) ?? '', plain: key.plain as string };
 }
 
 /** The input rules AIHub holds a new user to, checked before sending. */
@@ -103,22 +97,8 @@ export const emailProblem = (value: string, kind: string) => !value && kind === 
  * once one says admin. undefined until the first read; `refresh` reads again.
  */
 export function useUsersAccess(scope: string | undefined, active: boolean) {
-  const [read, setRead] = useState<{ scope?: string; loading: boolean; data?: UsersAccess; error?: string }>({ loading: false });
-  const abort = useRef<AbortController>(undefined);
-  const load = useCallback(() => {
-    abort.current?.abort();
-    const controller = new AbortController();
-    abort.current = controller;
-    setRead(previous => ({ ...previous.scope === scope ? previous : {}, scope, loading: true, error: undefined }));
-    readAccess(controller.signal).then(data => { if (!controller.signal.aborted) setRead({ scope, loading: false, data }); },
-      failure => { if (!controller.signal.aborted) setRead(previous => ({ ...previous, loading: false, error: failure instanceof Error ? failure.message : String(failure) })); });
-  }, [scope]);
-  useEffect(() => {
-    if (!active || !scope) return;
-    load();
-    return () => abort.current?.abort();
-  }, [active, scope, load]);
-  const current = read.scope === scope ? read : { loading: false };
-  return { ...current, refresh: load };
+  const { current, loading, refresh } = useScopedRead(scope, active, readAccess,
+    failure => failure instanceof Error ? failure.message : String(failure));
+  return { data: current?.data, loading, error: current?.failure, refresh };
 }
 export type UsersAccessRead = ReturnType<typeof useUsersAccess>;

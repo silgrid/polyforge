@@ -2,7 +2,7 @@
 // identity, the per-remote rules the page manages and the includes written by hand. The Bundle ships only the service
 // directory, so these shapes are kept in step with git-identity.ts by hand and by desktop/test/git-identity.spec.ts,
 // which runs the page against the real route.
-import { fetchWithLogin } from '../../kit/host-login.ts';
+import { hostJson } from '../../kit/host-login.ts';
 import { object } from '@polyforge/contract';
 
 export type GitIdentityGit = { state: 'ready'; version: string; hasconfig: boolean } | { state: 'missing'; error: string };
@@ -56,18 +56,7 @@ export function readGitIdentityStatus(value: unknown): GitIdentityStatus {
 }
 
 async function request(body?: GitIdentityAction, signal?: AbortSignal): Promise<GitIdentityStatus> {
-  let response: Response;
-  try {
-    response = await fetchWithLogin(route, {
-      method: body ? 'POST' : 'GET', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal,
-      ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
-    });
-  } catch (failure) {
-    if (failure instanceof DOMException && failure.name === 'AbortError') throw failure;
-    throw new Error('无法连接主机，请重试。');
-  }
-  const data = object(await response.json().catch(() => undefined));
-  if (!response.ok) throw new Error(text(data?.error) ? data.error : `主机请求失败（HTTP ${response.status}）。`);
+  const data = await hostJson(route, { method: body ? 'POST' : 'GET', body, signal });
   return readGitIdentityStatus(data);
 }
 

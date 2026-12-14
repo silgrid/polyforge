@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { parseHostVersion } from '@polyforge/contract';
 import type { HostConfig, HubSection, Patch, ProjectSettings, Snapshot, WorkspaceSection } from '@polyforge/settings';
-import type { SettingsCapacity, SettingsCatalogModel, SettingsCell, SettingsCellInput, SettingsHarnessChange, SettingsHarnessDefaults,
-  SettingsFailures, SettingsHarnessCatalogs, SettingsPiAuthorization, SettingsRotateResult, SettingsRotateStatus, SettingsServerStatus, SettingsTier,
-  SettingsViewProps } from '../../kit/settings/types.ts';
-import { connectionLost, HostError, hostJson, hostText } from '../../kit/host-login.ts';
-import { useReadAgain } from '../../kit/after-outage.ts';
+import type { SettingsCapacity, SettingsCell, SettingsCellInput, SettingsHarnessChange, SettingsHarnessDefaults,
+  SettingsRotateResult, SettingsRotateStatus, SettingsServerStatus, SettingsViewProps } from '../../kit/settings/types.ts';
+import { HostError, hostJson, hostText } from '../../kit/host-login.ts';
+import { useScopedRead } from '../../kit/after-outage.ts';
 import type { Method } from '../../kit/http-outcome.ts';
 import type { PermissionChoice, PermissionPreset } from '@polyforge/contract';
 import { object } from '@polyforge/contract';
@@ -30,71 +29,6 @@ type SettingsSnapshot = Pick<SettingsViewProps, 'cells' | 'canAddCells' | 'tiers
 const request = (path: string, signal?: AbortSignal, method: Method = 'GET', body?: unknown) => hostJson(path, { signal, method, body });
 
 
-function nonempty(value: unknown): value is string {
-  return typeof value === 'string' && Boolean(value.trim());
-}
-
-function nonnegativeNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
-}
-
-function readHarnessCatalogs(value: unknown): SettingsHarnessCatalogs | undefined {
-  if (value === undefined) return;
-  const catalogs = object(value);
-  if (!catalogs) throw new Error('主机返回了无效的 Harness 模型目录。');
-  const result: SettingsHarnessCatalogs = {};
-  for (const harness of ['pi', 'claude'] as const) {
-    const rows = catalogs[harness];
-    if (rows === undefined) continue;
-    if (!Array.isArray(rows)) throw new Error('主机返回了无效的 Harness 模型目录。');
-    result[harness] = rows.map((item: unknown): SettingsCatalogModel => {
-      const { id, name, provider, providerName, reasoning, efforts, contextTokens, imageInput, inputPrice, outputPrice } = object(item) ?? {};
-      if (!nonempty(id) || !nonempty(name) || (provider !== undefined && !nonempty(provider)) || (providerName !== undefined && !nonempty(providerName))) {
-        throw new Error('主机返回了无效的 Harness 模型目录。');
-      }
-      return {
-        id, name, provider,
-        ...(providerName !== undefined && { providerName }),
-        ...(typeof reasoning === 'boolean' && { reasoning }),
-        ...(Array.isArray(efforts) && efforts.every(nonempty) && { efforts: [...new Set(efforts)] }),
-        ...(nonnegativeNumber(contextTokens) && { contextTokens }),
-        ...(typeof imageInput === 'boolean' && { imageInput }),
-        ...(nonnegativeNumber(inputPrice) && { inputPrice }),
-        ...(nonnegativeNumber(outputPrice) && { outputPrice }),
-      };
-    });
-  }
-  return result;
-}
-
-function readPiAuthorizations(value: unknown): SettingsPiAuthorization[] | undefined {
-  if (value === undefined) return;
-  if (!Array.isArray(value)) throw new Error('主机返回了无效的 Pi 授权状态。');
-  return value.map((item: unknown) => {
-    const { provider, method } = object(item) ?? {};
-    if (!nonempty(provider) || (method !== 'api-key' && method !== 'oauth' && method !== 'unknown')) {
-      throw new Error('主机返回了无效的 Pi 授权状态。');
-    }
-    return { provider, method };
-  });
-}
-
-const capacityKeys = new Set<unknown>(['max_jobs', 'max_tasks', 'heavy_slots', 'heavy_load_threshold']);
-const positive = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
-
-/** The Host capacity as the page shows it; undefined when the host sent none or an unreadable one (the section says so). */
-function readCapacity(value: unknown): SettingsCapacity | undefined {
-  const { cpus, memoryMiB, rows } = object(value) ?? {};
-  if (!positive(cpus) || !positive(memoryMiB) || !Array.isArray(rows)) return;
-  const read = rows.map((item: unknown) => {
-    const { key, value: set, default: fallback } = object(item) ?? {};
-    return capacityKeys.has(key) && (set === null || positive(set)) && positive(fallback)
-      ? { key: key as SettingsCapacity['rows'][number]['key'], value: set as number | null, default: fallback } : undefined;
-  });
-  if (read.some(row => !row) || new Set(read.map(row => row!.key)).size !== capacityKeys.size || read.length !== capacityKeys.size) return;
-  return { cpus, memoryMiB, rows: read as SettingsCapacity['rows'] };
-}
-
 /** The host's release (`/api/version`): the Bundle version the brand and 此主机 show; undefined when the host names none. */
 async function bundleVersion(signal: AbortSignal): Promise<string | undefined> {
   const release = await request('/api/version', signal).catch(() => undefined);
@@ -107,26 +41,11 @@ async function readSettings(signal: AbortSignal): Promise<SettingsSnapshot> {
   for (const field of lists) {
     if (row[field] !== undefined && !Array.isArray(row[field])) throw new Error('主机返回了无效的设置列表。');
   }
-  const harnessCatalogs = readHarnessCatalogs(row.harnessCatalogs);
-  const piAuthorizations = readPiAuthorizations(row.piAuthorizations);
-  if (!lists.some(field => Object.hasOwn(row, field)) && !harnessCatalogs && !piAuthorizations && !row.issues && !row.version) {
+  if (!lists.some(field => Object.hasOwn(row, field)) && !row.harnessCatalogs && !row.piAuthorizations && !row.issues && !row.version) {
     throw new Error('主机未返回设置数据。');
   }
   if (row.canAddCells !== undefined && typeof row.canAddCells !== 'boolean') throw new Error('主机返回了无效的添加 AIHub 权限。');
-  const capacity = readCapacity(row.capacity);
-  return { ...row as SettingsSnapshot, ...(version && { bundleVersion: version }), capacity, canWriteCapacity: Boolean(capacity && row.canWriteCapacity === true), harnessCatalogs,
-    piAuthorizations, failures: readFailures(row.failures) };
-}
-
-const failureAreas = new Set(['cells', 'tiers', 'version']);
-
-/** Each area's failure with pf's cause; anything else is left out. */
-function readFailures(value: unknown): SettingsFailures | undefined {
-  const entries = Object.entries(object(value) ?? {}).flatMap(([area, item]) => {
-    const { reason, detail } = object(item) ?? {};
-    return failureAreas.has(area) && nonempty(reason) ? [[area, { reason, ...(nonempty(detail) ? { detail } : {}) }] as const] : [];
-  });
-  return entries.length ? Object.fromEntries(entries) : undefined;
+  return { ...row as SettingsSnapshot, ...(version && { bundleVersion: version }) };
 }
 
 function cellAddFailure(status: number) {
@@ -137,27 +56,16 @@ function cellAddFailure(status: number) {
 }
 
 async function addCell({ id, server, apiKey }: SettingsCellInput): Promise<SettingsCell> {
-  let result: Record<string, unknown>;
   try {
-    result = await request('/api/settings/config', undefined, 'POST', { kind: 'cell-add', id, server, apiKey });
+    const result = await request('/api/settings/config', undefined, 'POST', { kind: 'cell-add', id, server, apiKey });
+    return result.cell as SettingsCell;
   } catch (error) {
     // This request carries a credential. Never render the route's error text or a fetch exception; a lost login says the
     // renewal's reason (the login check answers before the route runs).
     const status = error instanceof HostError && error.outcome !== 'unknown' ? error.status : undefined;
     throw new Error(status === undefined ? hostText.unknown : status === 401 ? (error as HostError).message : cellAddFailure(status));
   }
-  const cell = result.cell as SettingsCell | undefined;
-  if (result.kind !== 'cell-add' || cell?.id !== id || typeof cell.name !== 'string' || !cell.name) {
-    throw new Error('无法确认是否已添加 AIHub，请刷新列表核对。');
-  }
-  // Keep only the public projection, even if the receipt contains extra fields.
-  const { name, state, server: address, description, configPath, workspaces, machineId, running, pending, limit,
-    effectiveLimit, draining, executionDisabled, executionDisabledReason, heartbeat } = cell;
-  return { id, name, state, server: address, description, configPath, workspaces, machineId, running, pending, limit,
-    effectiveLimit, draining, executionDisabled, executionDisabledReason, heartbeat };
 }
-
-const rotateStatuses = new Set<unknown>(['pending-drain', 'applied', 'unchanged', 'saved', 'overridden'] satisfies SettingsRotateStatus[]);
 
 /** No answer, or a lost login: its own sentence. pf never echoes the key; a reply that does is not shown. */
 function rotateFailure(error: unknown, apiKey: string) {
@@ -178,14 +86,9 @@ async function rotateCellKey({ id, apiKey }: { id: string; apiKey: string }): Pr
   } catch (error) {
     throw rotateFailure(error, apiKey);
   }
-  if (result.kind !== 'cell-rotate-key' || result.id !== id || !rotateStatuses.has(result.status)) {
-    throw new Error('无法确认密钥是否已更换，请刷新列表核对。');
-  }
   const detail = typeof result.detail === 'string' && !result.detail.includes(apiKey) ? result.detail.slice(0, 500) : '';
   return { status: result.status as SettingsRotateStatus, ...(detail ? { detail } : {}) };
 }
-
-const serverStatuses = new Set<unknown>(['switched', 'pending', 'unchanged', 'saved'] satisfies SettingsServerStatus[]);
 
 
 async function setCellServer({ id, server }: { id: string; server: string }): Promise<{ status: SettingsServerStatus }> {
@@ -197,23 +100,18 @@ async function setCellServer({ id, server }: { id: string; server: string }): Pr
     throw error instanceof HostError && error.outcome !== 'unknown' && error.status === 409
       ? error.reworded('新地址未通过校验，未做更改。', error.message) : error;
   }
-  if (result.kind !== 'cell-server' || result.id !== id || !serverStatuses.has(result.status)) {
-    throw new Error('无法确认地址是否已修改，请刷新列表核对。');
-  }
   return { status: result.status as SettingsServerStatus };
 }
 
 
 async function removeCell({ id }: { id: string }): Promise<void> {
-  let result: Record<string, unknown>;
   try {
-    result = await request('/api/settings/config', undefined, 'POST', { kind: 'cell-remove', id });
+    await request('/api/settings/config', undefined, 'POST', { kind: 'cell-remove', id });
   } catch (error) {
     // pf's own refusal reads as its detail under the page's sentence.
     throw error instanceof HostError && error.outcome !== 'unknown' && error.body.source === 'pf'
       ? error.reworded('无法移除 AIHub，未做更改。', error.message) : error;
   }
-  if (result.kind !== 'cell-remove' || result.id !== id) throw new Error('无法确认 AIHub 是否已移除，请刷新列表核对。');
 }
 
 const sessionDefaultsPath = '/api/settings/session-defaults';
@@ -275,48 +173,6 @@ export async function saveWorkstationSessionDefault(input: SettingsHarnessChange
   return rows;
 }
 
-/** A scope's reads and writes: `epoch` counts its writes, so a read that started before one is not shown. */
-type ReadScope = { epoch: number };
-type ScopedLoad<T, F> = { scope: ReadScope; revision: number; data?: T; failure?: F };
-
-/**
- * One host read kept per scope (pass a changed scope on reconnect), read while `active` and again on refresh(). A
- * write (`wrote`) ends the reads already running: an answer from before it is dropped and read again, so it never
- * shows over the write; `project` updates what is shown meanwhile. A failed read keeps what this scope read before.
- */
-function useScopedRead<T, F>(scope: string | undefined, active: boolean, read: (signal: AbortSignal) => Promise<T>,
-  failed: (error: unknown) => F) {
-  const generation = useMemo<ReadScope | undefined>(() => scope ? { epoch: 0 } : undefined, [scope]);
-  const [load, setLoad] = useState<ScopedLoad<T, F>>();
-  const [revision, setRevision] = useState(0);
-  const refresh = useCallback(() => setRevision(value => value + 1), []);
-  // No answer leaves the read running as far as the page shows (the connection bar says why); it goes again once back.
-  const lost = useReadAgain(refresh);
-  useEffect(() => {
-    if (!generation) { setLoad(undefined); return; }
-    if (!active) return;
-    const controller = new AbortController();
-    const epoch = generation.epoch;
-    function finish(commit: () => void) {
-      if (controller.signal.aborted) return;
-      if (epoch !== generation!.epoch) refresh();
-      else commit();
-    }
-    read(controller.signal).then(data => finish(() => setLoad({ scope: generation, revision, data })),
-      error => finish(() => connectionLost(error) ? lost() : setLoad(previous => ({ scope: generation, revision,
-        data: previous?.scope === generation ? previous.data : undefined, failure: failed(error) }))));
-    return () => controller.abort();
-  }, [generation, active, revision, refresh, read, failed, lost]);
-  const current = generation && load?.scope === generation ? load : undefined;
-  const loading = Boolean(active && generation && current?.revision !== revision);
-  function wrote(project?: (data: T) => T) {
-    if (!generation) return;
-    generation.epoch++;
-    if (project) setLoad(previous => previous?.scope === generation && previous.data ? { ...previous, data: project(previous.data) } : previous);
-  }
-  return { current, loading, refresh, wrote };
-}
-
 const sessionDefaultsFailure = (error: unknown) => error instanceof Error ? error.message : '当前无法读取会话默认值。';
 const settingsFailure = (error: unknown) => ({ message: error instanceof Error ? error.message : '当前无法读取主机设置。',
   status: error instanceof HostError ? error.status : undefined });
@@ -358,20 +214,14 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
   };
   const editSection = active && !loading && !error && current?.snapshot?.config ? async (input: SectionChange) => {
     try {
-      const result = await request('/api/settings/config', undefined, 'POST', input);
-      if (result.kind !== input.kind) throw new Error('无法确认配置的写入结果。');
+      await request('/api/settings/config', undefined, 'POST', input);
       wrote();
     } finally {
       refresh();
     }
   } : undefined;
   const onSaveTier: SettingsViewProps['onSaveTier'] = current?.snapshot?.canWriteTiers ? async input => {
-    const result = await request('/api/settings/config', undefined, 'POST', { kind: 'tier', ...input });
-    const tier = result.tier as SettingsTier | undefined;
-    if (result.kind !== 'tier' || tier?.id !== input.id || !Array.isArray(tier.candidates) ||
-        tier.candidates.length !== input.candidates.length || tier.candidates.some((item, index) => item !== input.candidates[index])) {
-      throw new Error('无法确认主机默认回退链的写入结果。');
-    }
+    await request('/api/settings/config', undefined, 'POST', { kind: 'tier', ...input });
     // The host default chain is the one row listed (polyforge#316); emptied, it reads 未配置 again.
     const candidates = [...input.candidates];
     await update(snapshot => ({ ...snapshot,
@@ -379,25 +229,17 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
   } : undefined;
   const onSetHostCapacity: SettingsViewProps['onSetHostCapacity'] = current?.snapshot?.canWriteCapacity ? async input => {
     const result = await request('/api/settings/config', undefined, 'POST', { kind: 'host-capacity', ...input });
-    const capacity = result.kind === 'host-capacity' ? readCapacity(result.capacity) : undefined;
-    if (!capacity || capacity.rows.find(row => row.key === input.key)?.value !== input.value) throw new Error('无法确认运行容量的写入结果。');
-    await update(snapshot => ({ ...snapshot, capacity }));
+    await update(snapshot => ({ ...snapshot, capacity: result.capacity as SettingsCapacity }));
   } : undefined;
   const onSetCellLimit: SettingsViewProps['onSetCellLimit'] = current?.snapshot?.canWriteCells ? async input => {
     const result = await request('/api/settings/config', undefined, 'POST', { kind: 'cell-limit', ...input });
-    const cell = result.cell as SettingsCell | undefined;
-    if (result.kind !== 'cell-limit' || cell?.id !== input.id || cell.limit !== input.limit) throw new Error('无法确认 AIHub 写入结果。');
+    const cell = result.cell as SettingsCell;
     await update(snapshot => ({ ...snapshot, cells: snapshot.cells?.map(row => row.id === cell.id ? { ...row, ...cell } : row) }));
   } : undefined;
   const onSetHostTimeout: SettingsViewProps['onSetHostTimeout'] = current?.snapshot?.canWriteCapacity ? async input => {
     const result = await request('/api/settings/config', undefined, 'POST', { kind: 'host-timeout', ...input });
     const field = input.key === 'step_timeout' ? 'stepTimeout' : 'stallWindow';
-    const value = result.value;
-    if (result.kind !== 'host-timeout' || result.key !== input.key ||
-        (value !== null && typeof value !== 'string') || (value === null) !== (input.value === null)) {
-      throw new Error('无法确认主机超时设置写入结果。');
-    }
-    await update(snapshot => ({ ...snapshot, [field]: value }));
+    await update(snapshot => ({ ...snapshot, [field]: result.value as string | null }));
   } : undefined;
   const onAddCell: SettingsViewProps['onAddCell'] = active && !loading && !error && current?.snapshot?.canAddCells === true ? async input => {
     const cell = await addCell(input);

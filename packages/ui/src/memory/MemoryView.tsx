@@ -103,12 +103,8 @@ async function readListing(path: string, cursor: string | undefined, signal: Abo
   if (query.has('q') && !cursor) await delay(180, signal);
   if (cursor) query.set('cursor', cursor);
   // The answer also names the Pair it read and the Pairs in scope; the picker already holds both.
-  const { items, nextCursor, unavailable } = await getMemory(`/api/memory?${query}`, signal);
-  if (!Array.isArray(items) || !items.every(isMemoryItem)
-      || (nextCursor !== undefined && typeof nextCursor !== 'string')
-      || (unavailable !== undefined && typeof unavailable !== 'string')) {
-    throw new Error('主机返回了无效的记忆列表。');
-  }
+  const { items, nextCursor, unavailable } = await getMemory(`/api/memory?${query}`, signal) as {
+    items: MemoryItem[]; nextCursor?: string; unavailable?: string };
   if (items.some(item => item.project !== query.get('project'))) throw new Error('主机返回了其他项目的记忆。');
   // A later page the host could not read is no page: the rows read so far stay, its reason shows at the list's end.
   if (cursor && unavailable !== undefined) throw new Error(`无法读取更多记忆${unavailable ? `：${unavailable}` : '。'}`);

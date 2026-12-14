@@ -9,8 +9,6 @@
   },
   "exports": {
     "./execution": "./src/execution/index.ts",
-    "./host": "./src/host/index.ts",
-    "./hub": "./src/hub/index.ts",
     ".": "./src/index.ts",
     "./kit": "./src/kit/index.ts",
     "./session": "./src/session/index.ts",

@@ -36,11 +36,7 @@ async function searchFiles(sessionId: string, path: string, signal: AbortSignal)
   const { ok, status, body } = await readSessionRoute(sessionId, 'file-search', path, signal);
   if (status === 404) return { error: '主机上已没有这个会话。' };
   if (!ok) return { error: sessionRouteFailure(status, '目录') };
-  const { matches, truncated } = body;
-  if (Array.isArray(matches) && matches.every(match => typeof match === 'string') && typeof truncated === 'boolean') {
-    return { matches, truncated };
-  }
-  return { error: '主机返回了无效的查找结果。' };
+  return { matches: body.matches as string[], truncated: body.truncated as boolean };
 }
 
 /**
@@ -51,15 +47,9 @@ async function searchWorkspaces(sessionId: string, path: string, signal: AbortSi
   const { ok, status, body } = await readSessionRoute(sessionId, 'workspace-search', path, signal);
   if (status === 404) return { error: '主机上已没有这个会话。' };
   if (!ok) return { error: sessionRouteFailure(status, '目录') };
-  const { matches, truncated } = body;
-  const text = (value: unknown): value is string => typeof value === 'string';
-  if (!Array.isArray(matches) || typeof truncated !== 'boolean') return { error: '主机返回了无效的查找结果。' };
-  const found: Required<FileMatch>[] = [];
-  for (const match of matches as Record<string, unknown>[]) {
-    if (!text(match?.path) || !text(match.workspace) || !text(match.name) || !text(match.root)) return { error: '主机返回了无效的查找结果。' };
-    found.push({ path: match.path, workspace: { id: match.workspace, name: match.name, path: match.root } });
-  }
-  return { matches: found, truncated };
+  const matches = (body.matches as Record<string, unknown>[]).map((match): Required<FileMatch> => ({
+    path: match.path as string, workspace: { id: match.workspace as string, name: match.name as string, path: match.root as string } }));
+  return { matches, truncated: body.truncated as boolean };
 }
 
 type Notice =
