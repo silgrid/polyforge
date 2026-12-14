@@ -394,9 +394,24 @@ test('a native start that dies loading a Bundle extension starts the same sessio
   assert.equal(failed.length, 1);
   assert.match((failed[0] as Error).message, /^Pi RPC exited \(1\): Error: Failed to load extension "\/bundle\/station\/pi-extensions\/bg-tasks\/index\.ts": boom$/);
 
-  // A failure that is not the extensions' stays the start's failure.
-  await assert.rejects(createPiAdapter(undefined, checkedExtensions([], false)).start(input), /Failed to load extension/);
-  assert.equal((await launches()).length, 3);
+  // A Pi that dies on the -e launch without naming an extension (it may not even know -e) still starts,
+  // once more without them; a death that names none of our entries leaves the extensions' state alone.
+  const unowned: unknown[] = [];
+  const silent = await createPiAdapter(undefined, checkedExtensions(unowned, false)).start(input);
+  silent.close();
+  assert.equal(await exit, undefined);
+  assert.equal(unowned.length, 1);
+  assert.deepEqual((await launches()).slice(2), [nativeArgs(input, `${baseTools},bg_run,bg_status,bg_output,bg_stop,Agent`, extensionArgs),
+    nativeArgs(input, baseTools)]);
+});
+
+test('a native start that dies without the extensions too stays the session\'s failure', { timeout: 5_000 }, async t => {
+  const { dir, input } = await fixture(t);
+  const launches = await wrappedFixture(dir, `appendFileSync(log, JSON.stringify({ args }) + '\\n');
+process.exit(7);`);
+  await assert.rejects(createPiAdapter(undefined, checkedExtensions()).start(input), /Pi RPC exited \(7\)/);
+  // one try with the extensions, one without: both die, and the session refuses to start.
+  assert.equal((await launches()).length, 2);
 });
 
 test('accepts a split UTF-8/CRLF stream, ignores unmatched responses, and settles a fast prompt once', { timeout: 5_000 }, async t => {
