@@ -43,7 +43,7 @@ export async function queueItems(ctx: OpContext, plan: Plan, input: QueueInput, 
 export { markNeedsInteraction, renderMemoryPage, renderWITable, type WIView } from './render.ts';
 // the shared pieces the ops' callers render and check with (one copy: src/shared)
 export {
-  decodeMemoryMeta, memoryJSONWithContent, type MemoryMetaView, memoryShowWith, memoryWriterLine, recallTypeFilter, renderMemoryShow,
+  decodeMemoryMeta, type MemoryMetaView, memoryShowWith, memoryWriterLine, renderMemoryShow,
 } from '../../shared/memory.ts';
 export { laneResolver, type LaneMissing, missingLanes, missingLanesText, projectLaneSets, readDaemonFacts, type DaemonFacts, type FactsReader } from '../../shared/lanes.ts';
 
