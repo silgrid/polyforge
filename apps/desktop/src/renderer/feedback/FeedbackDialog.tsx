@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button, Dialog, Field } from '@polyforge/ui/kit/components';
-import { FeedbackContext } from '@polyforge/ui/kit/browser';
+import { FeedbackContext, HostError, copyText } from '@polyforge/ui/kit/browser';
 import type { FeedbackSeed } from '@polyforge/ui/kit/browser';
-import { copyText } from '@polyforge/ui/kit/browser';
-import { FeedbackError, issueLink, readDraft } from './feedback-client.ts';
+import { issueLink, readDraft } from './feedback-client.ts';
 import type { FeedbackDraft, FeedbackIssue, FeedbackItem } from './feedback-client.ts';
 import './feedback.css';
 
@@ -21,7 +20,7 @@ const bytesOf = (text: string) => new TextEncoder().encode(text).length;
 type Phase = { kind: 'loading' } | { kind: 'ready' } | { kind: 'sending' } | { kind: 'done'; issue: FeedbackIssue; copied: boolean };
 
 function refusalText(error: unknown): string {
-  if (error instanceof FeedbackError) {
+  if (error instanceof HostError) {
     if (error.code === 'CORE-422') return `有一项内容像是密钥或令牌，没有生成链接：${error.detail ?? error.message}。删掉或改掉那一项后再试。`;
     return error.detail ? `${error.message}${error.detail}` : error.message;
   }

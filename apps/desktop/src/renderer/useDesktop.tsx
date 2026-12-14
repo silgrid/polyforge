@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import type { CSSProperties } from 'react';
 import { matchWorkspace } from '../../../../packages/contract/src/index.ts';
 import type { Workspace, WorkspaceIndex } from '../../../../packages/contract/src/index.ts';
-import { CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, HostUnavailable, runtimeCapability } from '../../../../packages/contract/src/index.ts';
+import { CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, runtimeCapability } from '../../../../packages/contract/src/index.ts';
 import type { Connection, Harness, Session, SessionList, SubagentWorktreeState, TaskRow } from '../../../../packages/contract/src/index.ts';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
@@ -47,11 +47,6 @@ import { sendQueue } from '@polyforge/ui/session/model';
 const autoSignInKey = 'polyforge.signInAgain';
 /** How often the sidebar reads the session list while the page is visible. */
 const listPollMs = 5_000;
-/**
- * The sidebar's workspace read goes again after these waits when it got no answer from the host service (HostUnavailable:
- * a proxy's 502 while the host restarts, a dropped connection), and says so only after the last.
- */
-const workspaceRetryMs = [1_000, 2_000, 4_000];
 
 type CenterPage = 'conversation' | 'memory' | 'work-items' | 'workflows' | 'aihub';
 type ShellDialog = 'connect' | 'choose' | 'workstation' | 'native-remote' | 'workspace-add' | 'preview';
@@ -359,26 +354,16 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     if (changed) workspaceChanged.current = true;
     const keep = (current?: WorkspaceRead) => current?.key === key ? current.index : undefined;
     setWorkspaceRead(current => ({ key, index: keep(current), loading: true }));
-    for (let attempt = 0; ; attempt++) {
-      try {
-        const index = await call(transport, 'workspaces', { key });
-        if (workspaceRequest.current !== revision) return;
-        setWorkspaceRead({ key, index, loading: false });
-        takeWorkspaces(key, index, workspaceChanged.current);
-        return;
-      } catch (error) {
-        if (workspaceRequest.current !== revision) return;
-        if (error instanceof HostUnavailable && attempt < workspaceRetryMs.length) {
-          // A newer read or another connection (clearConnection) moves the revision on and ends this one.
-          await new Promise(resolve => window.setTimeout(resolve, workspaceRetryMs[attempt]));
-          if (workspaceRequest.current !== revision) return;
-          continue;
-        }
-        const lost = connectionLost(error);
-        setWorkspaceRead(current => ({ key, index: keep(current), ...(lost ? { lost: true as const } : { error: errorText(error) }), loading: false }));
-        takeWorkspaces(key, undefined, workspaceChanged.current);
-        return;
-      }
+    try {
+      const index = await call(transport, 'workspaces', { key });
+      if (workspaceRequest.current !== revision) return;
+      setWorkspaceRead({ key, index, loading: false });
+      takeWorkspaces(key, index, workspaceChanged.current);
+    } catch (error) {
+      if (workspaceRequest.current !== revision) return;
+      const lost = connectionLost(error);
+      setWorkspaceRead(current => ({ key, index: keep(current), ...(lost ? { lost: true as const } : { error: errorText(error) }), loading: false }));
+      takeWorkspaces(key, undefined, workspaceChanged.current);
     }
   }, [transport, takeWorkspaces]);
 

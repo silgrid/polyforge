@@ -9,7 +9,7 @@ import { runningTask, taskElapsed, workListing } from '../../../../packages/cont
 import type { WorkRow } from '../../../../packages/contract/src/index.ts';
 import { clockTime, stepLabel, WorkStatus } from './WorkStepPreview.tsx';
 import { formatDuration } from '@polyforge/ui/kit/browser';
-import { answerButler, butlerAttention, readButlers, restartButler, rowAttention } from './butler-client.ts';
+import { answerButler, butlerAttention, kilo, readButlers, restartButler } from './butler-client.ts';
 import type { ButlerPending, ButlerRow, ButlerState, ButlerView } from './butler-client.ts';
 import { ButlerHandbook } from './ButlerHandbook.tsx';
 import { cardKey, cardRef, RunFlyout } from './RunFlyout.tsx';
@@ -47,7 +47,6 @@ export const butlerCount = (read: ButlerRead) => read.view ? butlerAttention(rea
 const stateLabels: Record<ButlerState, string> = {
   running: '管家运行中', starting: '管家启动中', restarting: '管家重启中', stopped: '管家已停止', 'no-model': '没有可用模型',
 };
-const kilo = (value: number) => value >= 1000 ? `${Math.round(value / 1000)}k` : String(value);
 const rowKey = (row: Pick<ButlerRow, 'cell' | 'project'>) => `${row.cell}/${row.project}`;
 const title = (card: RunCard) => card.kind === 'task' ? card.row.goal.split('\n').map(line => line.trim()).find(Boolean) ?? card.row.id : card.row.goal ?? '';
 const ref = (card: RunCard) => card.kind === 'task' ? '任务' : (card.kind === 'job' ? card.row.slug : card.row.slug ?? card.row.id).replace(/^.*(#\d+)$/, '$1');
@@ -253,7 +252,7 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
               <button type="button" className="run-butler-tab" aria-pressed={!project} onClick={() => setProject('')}>全部卡片</button>
               {rows.length > 0 && <div className="run-butler-tabs" role="tablist" aria-label="项目管家">
                 {rows.map(row => {
-                  const count = rowAttention(row);
+                  const count = butlerAttention([row]);
                   return <button type="button" role="tab" key={rowKey(row)} aria-selected={row === active} className="run-butler-tab"
                     onClick={() => {
                       setTab(rowKey(row));

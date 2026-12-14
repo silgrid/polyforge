@@ -59,9 +59,6 @@ const api = '/api/polyforge';
 
 /** The statuses of running and of waiting work, by their label (statusLabel's). */
 const runningStatuses = ['running', 'in_progress'];
-type Row = WorkRow;
-type Listing = WorkListing;
-type Execution = JobExecution;
 /**
  * The status filter's choices, by the label a row shows (statusLabel), each with the AIHub statuses (work-items.ts) the
  * host reads for it.
@@ -72,10 +69,9 @@ const statusChoices: readonly { label: string; reads: readonly string[] }[] = [
 ];
 /** The AIHub's work-item statuses in the host's order: the unfinished ones first. */
 const aihubStatuses = workItemStatuses.map(s => s.value as string);
-const unfinishedStatuses = unfinishedWorkItemStatuses;
 const statusLabels = statusChoices.map(choice => choice.label);
 /** 进行中: the unfinished work items, as the host's active view lists them. */
-const activeLabels = statusLabels.slice(0, unfinishedStatuses.length);
+const activeLabels = statusLabels.slice(0, unfinishedWorkItemStatuses.length);
 const statusPresets = [{ label: '全部', values: statusLabels }, { label: '进行中', values: activeLabels }];
 /**
  * A work item's type. The AIHub stores no kind (v2-converge §12, ruling 1): a work item with children, or on the epic
@@ -85,7 +81,7 @@ const statusPresets = [{ label: '全部', values: statusLabels }, { label: '进�
 const laneTypes = new Map([['develop', '普通'], ['integrate', '集成'], ['release', '发布'], ['micro', '微改']]);
 const plainType = '普通';
 const types = [plainType, 'Epic', '集成', '发布', '微改', '登记'];
-function workType(row: Row): string {
+function workType(row: WorkRow): string {
   if (row.childCount || row.bundle === 'epic') return 'Epic';
   if (!row.bundle) return '登记';
   return laneTypes.get(row.bundle) ?? row.bundle;
@@ -101,7 +97,7 @@ function hostView(labels: readonly string[]): string {
   if (allSelected(labels)) return 'all';
   const reads = new Set<string>(statusChoices.filter(choice => labels.includes(choice.label)).flatMap(choice => choice.reads));
   const statuses = aihubStatuses.filter(status => reads.has(status));
-  return statuses.length === unfinishedStatuses.length && unfinishedStatuses.every(status => reads.has(status)) ? 'active' : statuses.join(',');
+  return statuses.length === unfinishedWorkItemStatuses.length && unfinishedWorkItemStatuses.every(status => reads.has(status)) ? 'active' : statuses.join(',');
 }
 /** The status dropdown's closed face (owner 2026-12-02): 状态 when all are selected, 进行中, the one label, or how many. */
 function statusSummary(labels: readonly string[]) {
@@ -109,8 +105,6 @@ function statusSummary(labels: readonly string[]) {
   if (labels.length === activeLabels.length && activeLabels.every(label => labels.includes(label))) return '进行中';
   return labels.length === 1 ? labels[0] : `${labels.length} 项`;
 }
-/** The status a list row shows: the AIHub's. */
-const rowStatus = (row: Row) => row.status;
 
 
 /**
@@ -128,22 +122,17 @@ const sectionOf = (path: string) => new URL(path, location.origin).pathname.slic
  * Cell·项目 pairs, the page after `cursor` (a previous page's `nextCursor`). A later page no list could read is no page:
  * it fails with the host's reason, so reading it again retries.
  */
-async function readListing(path: string, cursor: string | undefined, signal: AbortSignal): Promise<Listing> {
+async function readListing(path: string, cursor: string | undefined, signal: AbortSignal): Promise<WorkListing> {
   const data = await request(cursor ? `${path}${path.includes('?') ? '&' : '?'}${new URLSearchParams({ cursor })}` : path, { signal });
   return workListing(data, sectionOf(path) === 'tasks', cursor);
 }
-const rowKey = (row: Row) => JSON.stringify([row.profile, row.id]);
+const rowKey = (row: WorkRow) => JSON.stringify([row.profile, row.id]);
 
-async function readDetail(path: string, signal: AbortSignal): Promise<Row> {
+async function readDetail(path: string, signal: AbortSignal): Promise<WorkRow> {
   const data = await request(path, { signal });
   const task = sectionOf(path).startsWith('tasks/');
   if (data.error !== undefined) throw new Error(`无法读取${task ? '任务' : '工单'}详情。`);
-  const row = workRow(task ? data.task : data.item, task);
-  const { pathname, searchParams } = new URL(path, location.origin);
-  if (pathname !== `${api}/${task ? 'tasks' : 'work-items'}/${encodeURIComponent(row.id)}` || row.profile !== searchParams.get('profile')) {
-    throw new Error('主机返回的详情与所选记录不符。');
-  }
-  return row;
+  return workRow(task ? data.task : data.item, task);
 }
 
 /**
@@ -151,7 +140,7 @@ async function readDetail(path: string, signal: AbortSignal): Promise<Row> {
  * ended: read by its wi_ ID or slug through each Cell of the scope that could hold it (a slug names its project). None
  * found: undefined; a Cell that cannot be read fails the lookup with the host's words.
  */
-async function lookupWork(ref: string, range: Scope, signal: AbortSignal): Promise<Row | undefined> {
+async function lookupWork(ref: string, range: Scope, signal: AbortSignal): Promise<WorkRow | undefined> {
   const owner = ref.match(/^(.+)#\d+$/)?.[1];
   const workspace = range.workspace?.path;
   const profiles = [...new Set(range.options.filter(option => option.project !== undefined && (!owner || option.project === owner))
@@ -164,9 +153,7 @@ async function lookupWork(ref: string, range: Scope, signal: AbortSignal): Promi
       if (error instanceof HostError && (error.status === 404 || error.status === 403)) continue;
       throw error;
     }
-    const row = workRow(data.item, false);
-    if ((row.id !== ref && row.slug !== ref) || row.profile !== profile) throw new Error('主机返回的详情与所选记录不符。');
-    return row;
+    return workRow(data.item, false);
   }
 }
 
@@ -174,7 +161,7 @@ async function lookupWork(ref: string, range: Scope, signal: AbortSignal): Promi
  * `GET /api/polyforge/watch?wi&profile[&workspace]`: `{ status }` the steps, `{ status: null, note }` why there are none
  * to show here, `{ status: null, error, reason, detail }` why the host could not read them.
  */
-async function readExecution(path: string, signal: AbortSignal): Promise<Execution> {
+async function readExecution(path: string, signal: AbortSignal): Promise<JobExecution> {
   // The path names the work item and its Cell (cellQuery).
   const params = new URLSearchParams(path.slice(path.indexOf('?') + 1));
   const read = jobExecution(await request(path, { signal }), params.get('wi'), params.get('profile'));
@@ -224,16 +211,16 @@ function Icon({ name }: { name: 'search' | 'terminal' | 'plus' }) {
 
 
 /** The row's type tag beside its title: none for the default 普通. */
-function TypeTag({ row }: { row: Row }) {
+function TypeTag({ row }: { row: WorkRow }) {
   const type = workType(row);
   return <>{type !== plainType && <span className="work-type">{type}</span>}
     {row.blockerParked && <span className="work-type work-flag" title={`前置工单 ${row.blockerParked.join('、')} 在等人处理`}>前置被搁置</span>}</>;
 }
 
-const displayRef = (row: Row) => row.slug?.match(/#\d+$/)?.[0] ?? row.slug ?? row.id;
-const titleOf = (row: Row) => row.goal || row.slug || row.id;
+const displayRef = (row: WorkRow) => row.slug?.match(/#\d+$/)?.[0] ?? row.slug ?? row.id;
+const titleOf = (row: WorkRow) => row.goal || row.slug || row.id;
 
-function rowMeta(row: Row, task: boolean) {
+function rowMeta(row: WorkRow, task: boolean) {
   if (task) {
     const elapsed = taskElapsed(row);
     return [row.project, row.profile, elapsed !== undefined ? formatDuration(elapsed) : undefined];
@@ -242,7 +229,7 @@ function rowMeta(row: Row, task: boolean) {
 }
 
 function ItemDetail({ section, row, workspace, onList, onOpenRunning, models }: {
-  section: Section; row: Row; workspace?: string; onList: () => void; onOpenRunning?: Props['onOpenRunning'];
+  section: Section; row: WorkRow; workspace?: string; onList: () => void; onOpenRunning?: Props['onOpenRunning'];
   models?: DispatchModels;
 }) {
   const [selectedStep, setSelectedStep] = useState<string>();
@@ -374,7 +361,7 @@ const suggestOption = '@suggest';
 
 function CreateWorkItem({ workspace, pairs, initial, onClose, onCreated, onUnknown, onFileInSession }: {
   workspace: string; pairs: readonly ScopeOption[]; initial: string;
-  onClose: (unknown: boolean) => void; onCreated: (item: Row, closed: boolean) => void; onUnknown: () => void;
+  onClose: (unknown: boolean) => void; onCreated: (item: WorkRow, closed: boolean) => void; onUnknown: () => void;
   onFileInSession?: Props['onFileInSession'];
 }) {
   const closed = useClosed();
@@ -453,7 +440,7 @@ function CreateWorkItem({ workspace, pairs, initial, onClose, onCreated, onUnkno
       }
       return;
     }
-    let item: Row;
+    let item: WorkRow;
     try { item = workRow(data.item, false); }
     catch {
       // pf answered with a record this page cannot read: the work item may exist all the same.
@@ -528,7 +515,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string>();
   /** A work item a link named that the loaded pages do not list, read on its own. */
-  const [linked, setLinked] = useState<Row>();
+  const [linked, setLinked] = useState<WorkRow>();
   const [creating, setCreating] = useState<string>();
   const [notice, setNotice] = useState<Notice>();
   /** A work item a reference in the shown detail opened (WorkRefs): handled as a link's focus request. */
@@ -555,7 +542,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   // The type, like the search, filters the pages read so far: the list's end stays in view and reads on (ListEnd) until
   // the list fills or 「已全部加载」. The AIHub's list filters one lane exactly and cannot select 登记 (no lane) or an
   // epic (children), so the host does not filter by type.
-  const visible = rows.filter(row => (task || every || filter.includes(statusLabel(rowStatus(row)))) &&
+  const visible = rows.filter(row => (task || every || filter.includes(statusLabel(row.status))) &&
     (task || !type || workType(row) === type) &&
     [row.id, row.slug, row.goal, row.project].some(value => value?.toLocaleLowerCase().includes(search)));
   // The types to pick: the known ones, then any other lane the rows read so far run (a workspace's own lane).
@@ -692,7 +679,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
                 : <span className="work-ref" title={row.slug}>{displayRef(row)}</span>}
               <span className="work-row-text"><strong className="work-row-title" title={titleOf(row)}>{!task && <TypeTag row={row} />}{titleOf(row)}</strong>
                 <small>{rowMeta(row, task).filter(Boolean).join(' · ')}</small></span>
-              <WorkStatus value={rowStatus(row)} />
+              <WorkStatus value={row.status} />
             </button>
           </li>)}</ul> : read?.error ? <Note kind="error" retry={retry}>{read.error}</Note> : !listing ? <Note kind="loading">正在读取{label}…</Note>
             : <Note>{query || range.option || (!task && (!every || type)) ? `没有匹配的${label}`

@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CellRef } from '../../../../../packages/contract/src/index.ts';
 import type { DashboardLens, DashboardOverview, DashboardStatus, Row } from '../../../../../packages/contract/src/index.ts';
-import { aihubName, cellLabel } from '@polyforge/ui/kit/browser';
+import { aihubName, cellLabel, HostError } from '@polyforge/ui/kit/browser';
 import type { ClientState } from '@polyforge/ui/kit/state';
 import { menuClosing } from '@polyforge/ui/kit/browser';
 import { usePhone } from '@polyforge/ui/kit/browser';
@@ -22,7 +22,7 @@ import { GapNote, Loading, ReadError, SettingsJump, SettingsJumpContext } from '
 import type { SettingsJumps } from './parts.tsx';
 import { PoolsPage } from './PoolsPage.tsx';
 import { ProjectsPage } from './ProjectsPage.tsx';
-import { DashboardReadError, dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
+import { dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
 import './dashboard.css';
 
 type Props = {
@@ -50,7 +50,7 @@ function cellProblem(cell: CellRef, name: string) {
 async function readOverview(path: string, signal: AbortSignal): Promise<DashboardOverview> {
   const data = await readDashboard(path, signal) as Partial<DashboardOverview>;
   if (!data.issue && (!data.counts || typeof data.counts !== 'object' || !Array.isArray(data.attention) || !data.byProject)) {
-    throw new DashboardReadError('主机返回了无效的大盘数据。');
+    throw new HostError('主机返回了无效的大盘数据。');
   }
   return data as DashboardOverview;
 }

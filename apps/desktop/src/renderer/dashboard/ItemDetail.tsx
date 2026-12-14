@@ -7,12 +7,13 @@ import type { JobDetail } from '../../../../../packages/contract/src/index.ts';
 import type { DashboardItem, DashboardProject, Row } from '../../../../../packages/contract/src/index.ts';
 import { jobDetail, listFailure, workflowSteps } from '../../../../../packages/contract/src/index.ts';
 import { dateMinute } from '@polyforge/ui/kit/browser';
+import { HostError } from '@polyforge/ui/kit/browser';
 import { statusLabel, stepLabel } from '../WorkStepPreview.tsx';
 import { Button } from '@polyforge/ui/kit/components';
 import { BackIcon } from '@polyforge/ui/kit/components';
 import { itemNumber, itemTitle, machineLabel, modelText, sinceText, stepText, timeText, unreportedText } from '@polyforge/ui/kit/state';
 import { Loading, ReadError, SettingsJump, Tag } from './parts.tsx';
-import { DashboardReadError, dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
+import { dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
 
 /** What a progress read found: the steps, or the host's note why there are none here. */
 type Progress = { note: string } | (JobDetail & { steps: JobDetail['steps'] });
@@ -24,20 +25,19 @@ async function readProgress(path: string, signal: AbortSignal): Promise<Progress
   if (data.status === null) {
     if (typeof data.error === 'string' && data.error.trim()) {
       const failure = listFailure(data);
-      throw new DashboardReadError(data.error.slice(0, 2000), undefined, failure ? [failure.reason, failure.detail].filter(Boolean).join('\n') : undefined);
+      throw new HostError(data.error.slice(0, 2000), { detail: failure ? [failure.reason, failure.detail].filter(Boolean).join('\n') : undefined });
     }
     return { note: typeof data.note === 'string' && data.note.trim() ? data.note.slice(0, 2000) : '暂无执行步骤' };
   }
   const detail = jobDetail(data, asked.get('wi') ?? '', asked.get('profile') ?? '');
-  if (!detail) throw new DashboardReadError('主机返回的执行状态与所选工单不符。');
+  if (!detail) throw new HostError('主机返回的执行状态与所选工单不符。');
   return { ...detail, steps: workflowSteps(detail) };
 }
 
-/** GET /api/dashboard/item, checked against the row it was opened from. */
+/** GET /api/dashboard/item, the row the panel was opened from. */
 async function readItem(path: string, signal: AbortSignal): Promise<DashboardItem> {
   const data = await readDashboard(path, signal) as Partial<DashboardItem>;
-  const asked = new URL(path, 'http://dashboard.invalid').searchParams;
-  if (!data.item || data.item.id !== asked.get('wi')) throw new DashboardReadError('主机返回的详情与所选工单不符。');
+  if (!data.item) throw new HostError('主机返回的详情与所选工单不符。');
   return data as DashboardItem;
 }
 
@@ -69,7 +69,7 @@ export function ItemDetail({ phone = false, profile, row, now, project, onBack, 
   const relayed = !local && Boolean(shown.machine) && (shown.status === 'running' || shown.status === 'parked');
   const progress = usePolledRead(local ? dashboardPaths.progress(profile, row.id) : undefined, readProgress, refreshMs.progress);
   // Another machine's steps: one read per press, never again by itself (the relay's quota is shared with `pf watch`).
-  const [once, setOnce] = useState<{ at: number; value?: Progress; error?: DashboardReadError; reading?: true }>();
+  const [once, setOnce] = useState<{ at: number; value?: Progress; error?: HostError; reading?: true }>();
   const abort = useRef<AbortController>(undefined);
   useEffect(() => () => abort.current?.abort(), []);
   async function readOnce() {
@@ -81,7 +81,7 @@ export function ItemDetail({ phone = false, profile, row, now, project, onBack, 
       const value = await readProgress(dashboardPaths.progress(profile, row.id), controller.signal);
       if (!controller.signal.aborted) setOnce({ at: Date.now(), value });
     } catch (error) {
-      if (!controller.signal.aborted) setOnce({ at: Date.now(), error: error instanceof DashboardReadError ? error : new DashboardReadError('无法读取进度。') });
+      if (!controller.signal.aborted) setOnce({ at: Date.now(), error: error instanceof HostError ? error : new HostError('无法读取进度。') });
     }
   }
   const bound = Boolean(project?.bound.length);
