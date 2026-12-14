@@ -600,20 +600,3 @@ export const WatchVerifyQueue: GoType<WatchVerifyQueue> = go.struct("protocol.Wa
   go.field("since", go.string),
 ]);
 
-/** RTMsgKind (protocol.go:61-63): the Runtime→Observe lifecycle kinds. */
-export const RTStarted = 'wi_started';
-export const RTRecovered = 'wi_recovered';
-export const RTFinished = 'wi_finished';
-/** OBMsgKind (protocol.go:69,74): the Observe→Runtime kinds. */
-export const OBNeedsRecovery = 'wi_needs_recovery';
-export const OBSuperseded = 'wi_superseded';
-/** The recovery causes WINeedsRecovery carries (protocol.go:84,88). */
-export const RecoverDeath = 'agent_death';
-export const RecoverDriverStalled = 'driver_stalled';
-/** The terminal close verdicts (protocol.go:93-95). */
-export const FinishWrapped = 'wrapped';
-export const FinishFailed = 'failed';
-export const FinishBlocked = 'blocked';
-/** The non-terminal observe releases (protocol.go:105-106). */
-export const FinishPaused = 'paused';
-export const FinishSuperseded = 'superseded';

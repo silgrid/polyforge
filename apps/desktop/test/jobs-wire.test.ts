@@ -162,7 +162,7 @@ test('candidates parse the way pf does: a trailing word of the harness effort se
   for (const value of ['codex:gpt', 'claude:opus:off', 'pi:', 'opus', 'pi:a b']) assert.equal(parseCandidate(value), undefined, value);
 });
 
-test('the page reads the shared candidate cases in their canonical spelling only, and validates the parts the host does', () => {
+test('the page reads the shared candidate cases as pf does, and validates the parts the host does', () => {
   const doc = JSON.parse(readFileSync(new URL('../../../conformance/tables/candidate-vectors.json', import.meta.url), 'utf8')) as {
     cases: { input: string; page: { harness: string; model: string; effort: string } | null }[];
     parts: { value: unknown; valid: boolean }[];

@@ -69,13 +69,6 @@ export function parseHostVersion(value: unknown): { base: string; local: string 
 
 const localStamp = (at: Date) => at.toISOString().replace(/[-:]/g, '').slice(0, 13);
 
-/** The version of a local build of the release `base` made at `at`. */
-export function localHostVersion(base: string, at: Date): string {
-  const version = `${base}-local.${localStamp(at)}`;
-  if (!parseHostVersion(version)) throw new TypeError('Expected a Polyforge release version and a four-digit UTC year');
-  return version;
-}
-
 /**
  * The order of two host package versions: the bases first by the release order; with the same base a local build is
  * newer than the release, and of two local builds the later one. SemVer would rank a local build above the next RC

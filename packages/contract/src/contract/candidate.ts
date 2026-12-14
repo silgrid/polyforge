@@ -1,8 +1,7 @@
 // candidate.ts — a model candidate `<harness>:<model>[:<effort>]`, read by @polyforge/contract's readCandidate (the
 // one reading pf, the host service and the page share); this module gives pf's names and the Go refusal texts.
 
-import { candidateString, harnessEfforts, isCandidateHarness, isEffort, readCandidate, type CandidateHarness, type CandidateRead } from '../candidate.ts';
-import { piEfforts } from '../harness-options.ts';
+import { candidateString, harnessEfforts, readCandidate, type CandidateHarness, type CandidateRead } from '../candidate.ts';
 import { diagnosticString } from '@polyforge/kernel';
 
 export { candidateString };
@@ -10,15 +9,6 @@ export { candidateString };
 /** The closed harness set. */
 export const Pi = 'pi';
 export const Claude = 'claude';
-
-/** Valid: whether name is a harness of the closed set. */
-export const validHarness = (name: string): boolean => isCandidateHarness(name);
-
-/** Efforts: the closed thinking-effort set. */
-export const Efforts: readonly string[] = piEfforts;
-
-/** ValidEffort: whether e is a word of the closed effort set. */
-export const validEffort = (e: string): boolean => isEffort(e);
 
 /** One parsed model candidate. */
 export interface Candidate {

@@ -1,4 +1,4 @@
-import { candidateString, contextUsage, isCandidateParts, readCandidate } from '../../index.ts';
+import { contextUsage, isCandidateParts, readCandidate } from '../../index.ts';
 import type {
   JobCandidate, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView,
   JobRow, ListFailure, NoteKind, Output, TaskRow,
@@ -16,15 +16,12 @@ export const isoTime = (value: unknown): value is string => typeof value === 'st
   /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(value) && Number.isFinite(Date.parse(value));
 export const validStep = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(value);
 
-/**
- * A candidate as pf reads it, in pf's own spelling only (pf writes every chain it reports that way), as parts the page
- * may send back.
- */
+/** A candidate as pf reads it, as parts the page may send back. */
 export function parseCandidate(value: string): JobCandidate | undefined {
   const read = readCandidate(value.trim());
   if (!read.ok) return;
   const candidate = { harness: read.harness, model: read.model, ...(read.effort ? { effort: read.effort } : {}) };
-  return isCandidateParts(candidate) && candidateString(candidate) === value.trim() ? candidate : undefined;
+  return isCandidateParts(candidate) ? candidate : undefined;
 }
 
 /** The lane's declared steps in order, each with its recorded status (`pending` before it starts). */

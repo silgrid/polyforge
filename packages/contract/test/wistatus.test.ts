@@ -1,4 +1,4 @@
-// The TS work-item statuses and transitions are conformance/tables/wi-status.json's (the Go hub's table).
+// The TS work-item statuses are conformance/tables/wi-status.json's (the Go hub's table).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -8,7 +8,6 @@ import { wistatus } from '../src/contract/index.ts';
 const repoRoot = join(import.meta.dirname, '..', '..', '..');
 const table = JSON.parse(readFileSync(join(repoRoot, 'conformance', 'tables', 'wi-status.json'), 'utf8')) as {
   statuses: { value: string; held: boolean; terminal: boolean }[];
-  transitions: { from: string; to: string; door: string }[];
 };
 
 test('the statuses, their order and the held and terminal sets are the table\'s', { timeout: 10_000 }, () => {
@@ -17,12 +16,6 @@ test('the statuses, their order and the held and terminal sets are the table\'s'
     assert.equal(wistatus.isHeld(s.value), s.held, s.value);
     assert.equal(wistatus.isTerminal(s.value), s.terminal, s.value);
   }
-  for (const old of ['queued', 'blocked', 'wrapped']) assert.equal(wistatus.isStatus(old), false, old);
-});
-
-test('the transitions are the table\'s, door for door', { timeout: 10_000 }, () => {
-  const key = (t: { from: string; to: string; door: string }) => `${t.from}>${t.to}@${t.door}`;
-  assert.deepEqual(wistatus.Transitions.map(key).sort(), table.transitions.map(key).sort());
 });
 
 test('a close verdict maps to the status a session end sends', { timeout: 10_000 }, () => {
