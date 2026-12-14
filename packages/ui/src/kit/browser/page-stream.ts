@@ -1,4 +1,4 @@
-// The page's one event stream and its channels (shared/page-stream.ts until #572 T3E): every watched session and every
+// The page's one event stream and its channels : every watched session and every
 // terminal is a channel on one SSE stream, ended and opened again by the connection bar's links, the page coming back
 // and the network changing.
 import { connectionSnapshot, retryConnections, subscribeConnection } from '../connection-status.ts';

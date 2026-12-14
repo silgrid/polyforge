@@ -1,7 +1,7 @@
 // The page's one way to save a file: the files panel's 「下载」, an image's 「下载」 and a
 // diagram's 「SVG」 all come here. In a phone app that offers saveFile the app saves it (Android:
 // 「下载」 and its 「打开」; iPhone: the share sheet); everywhere else — a browser, a Mac app (its save panel,
-// main/host-downloads.ts), a phone app before dev.30 — an <a download> hands it to the browser's downloads as before.
+// main/host-downloads.ts), a phone app without it — an <a download> hands it to the browser's downloads as before.
 // Also the clipboard read behind the terminal's 「粘贴」: the phone app's readClipboard, else the browser's own.
 import type { AppFileResult, AppFileSource, PageBridge } from './page-bridge.ts';
 

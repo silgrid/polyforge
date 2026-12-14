@@ -8,7 +8,7 @@ export type SettingsChoice = { value: string; label: string; disabled?: boolean 
 import './inline.css';
 
 /*
- * In-place editing for 设置 (owner, dev.23): a value is edited where it shows, with no edit, save or cancel buttons.
+ * In-place editing for 设置 : a value is edited where it shows, with no edit, save or cancel buttons.
  * - A text value: a click puts the caret in it. Enter saves (a spinner, then a check that fades); an invalid value is not
  *   saved and its reason shows in red under it. A change shows × at its end; × or Esc reverts it.
  * - Focus leaving the field, or its group, cancels; moving between a group's fields does not. A window switch keeps it.

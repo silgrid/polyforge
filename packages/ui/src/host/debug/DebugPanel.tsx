@@ -1,4 +1,4 @@
-// The host page's 调试 panel (polyforge#286 dev.31, #315; client README「调试面板」): a read-only view of this page's
+// The host page's 调试 panel (client README「调试面板」): a read-only view of this page's
 // connections to its host and of what the host holds — on a desktop the right side panel's fifth panel, one column,
 // 主机资源 on top (HostResources.tsx); on a phone 设置 › 主机 › 调试, without 主机资源. Opening it only reads: once a second
 // this page's own bookkeeping (shared/page-debug.ts, no request), and while it is shown and the page visible one

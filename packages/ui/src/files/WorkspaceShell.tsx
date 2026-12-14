@@ -66,7 +66,7 @@ const mac = /Mac|iP(hone|ad|od)/.test(navigator.platform);
 const copyKeys = mac ? '⌘C' : 'Ctrl+C';
 const pasteKeys = mac ? '⌘V' : 'Ctrl+V';
 
-// ---- On a phone (usePhone; M-TERM of dev.30) ----
+// ---- On a phone (usePhone; M-TERM) ----
 /** A−/A+ in the tab bar: this panel's text size only (设置's 字号 is not changed), within these. */
 const phoneFontSizes = { min: 10, max: 20 } as const;
 /** A finger held this long, moving at most `longPressSlop` px, opens the terminal menu (WebKit fires no contextmenu). */
@@ -189,8 +189,8 @@ function exitLabel(event: Extract<Event, { type: 'terminal-exit' }>): string {
  * On a phone (`phone`) it adds what a touch screen lacks: a key bar under the terminal (KeyBar) with sticky Ctrl and Alt,
  * a status line above it, a long press for the menu, 「复制全部可见内容」 and 「选择文字」 (a finger cannot drag xterm's
  * selection: TextSnapshot shows the buffer as text the system selects), 粘贴 through the app, a banner with
- * 「重新连接」 while the stream is down, and two fixes for the soft keyboard: a word selected by a double tap no longer
- * eats the next composed word, and a selection outlives the keyboard opening. None of its buttons takes the focus from
+ * 「重新连接」 while the stream is down, and two fixes for the soft keyboard: a word selected by a double tap spares
+ * the next composed word, and a selection outlives the keyboard opening. None of its buttons takes the focus from
  * the terminal, so the keyboard stays where it is. `fontSize`: A−/A+'s size; `colors`: the palette's (terminal-themes.ts),
  * a constant per palette, so a new one is a new object.
  */
@@ -455,7 +455,7 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
       if (event.type === 'terminal-ready' && !ready) {
         ready = true;
         clearTimeout(readyTimer);
-        // Output the host no longer kept (more than its buffer while detached, or before a reload) is said, not shown.
+        // Output the host has discarded (beyond its buffer while detached, or before a reload) is said, not shown.
         if (event.offset !== undefined && event.offset > received) {
           terminal.write(`${received ? '\r\n' : ''}\x1b[2m[更早的输出超出主机缓冲，未能恢复]\x1b[0m\r\n`);
         }
@@ -481,7 +481,7 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
         ended = true;
         finish(event.reason === 'failed' ? 'error' : 'exited', exitLabel(event));
       } else if (event.type === 'lost') {
-        // A host that names no terminal (before 0.3.0-dev.26) stopped it with the stream.
+        // A host that names no terminal ends the session with the stream.
         if (host) return reconnect();
         ended = true;
         finish('exited', '终端连接已断开。');
@@ -656,8 +656,8 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
     setSnapshot(undefined);
   }
   // Reading the clipboard needs a secure context and the browser's permission; ⌘V / Ctrl+V need neither. 粘贴 reads
-  // first and names the keys only when the read is refused (a browser that asks and is told no, a Mac app up to
-  // 0.3.0-dev.22, whose host sessions refuse every permission). A phone app reads it for the page (readClipboard; the
+  // first and names the keys only when the read is refused (a browser that asks and is told no, a Mac app
+  // whose host sessions refuse every permission). A phone app reads it for the page (readClipboard; the
   // Android app refuses the page's own read, M-SPIKE §2); a phone without it, and without the browser's read, has no
   // keys to name: the soft keyboard's own clipboard pastes.
   const readable = clipboardReadable();

@@ -1,4 +1,4 @@
-// The 调试 panel's 主机资源 card (polyforge#315; client README「调试面板」), a desktop's only: what this host's container
+// The 调试 panel's 主机资源 card (client README「调试面板」), a desktop's only: what this host's container
 // may use and uses — CPU against its limit, memory used and cached, the network, each disk and the container's reads
 // and writes — from GET /api/workstation/resources every 5 s while it shows and the page is visible. The
 // curves cover the chosen window: one read with `?window=` brings the host's history, the reads after it append. The

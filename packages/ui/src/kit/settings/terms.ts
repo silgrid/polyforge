@@ -1,4 +1,4 @@
-// 设置's words (dev.30 C14, settings-inventory §5): one name for one thing, used by every settings page. A page that
+// 设置's words : one name for one thing, used by every settings page. A page that
 // names one of these things takes it from here; renaming it here renames it everywhere. The host's own names (主机,
 // 本机, 远程主机) are shared/workstation-copy.ts TERM, an AIHub's name is aihub-label.ts aihubName; both are repeated
 // below only as the rule they follow.
@@ -20,7 +20,7 @@ export const SETTINGS_TERMS = {
   /** The first entry of a settings path; a path names every level, 设置 › 主机 › GitHub. */
   settings: '设置',
   /**
-   * On a phone, the point a confirm dialog adds when its action cuts this phone off the host (owner Q1, dev.30: 关闭对外
+   * On a phone, the point a confirm dialog adds when its action cuts this phone off the host (关闭对外
    * 访问, 退出 Tailscale, 移除这台手机): the phone may do it, and is told so first.
    */
   phoneCutOff: '这台手机会断开。',

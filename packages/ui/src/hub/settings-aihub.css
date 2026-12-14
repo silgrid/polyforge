@@ -1,6 +1,6 @@
 /* 设置 › AIHub (a phone's AIHub › 连接): the built-in AIHub's row, log and empty state (SettingsAihub.tsx). */
 .pf-aihub-row .pf-settings-badge { flex: none; }
-/* dev.31: the quarantine line with 知道了 / 清理…, the way back under a data fault, the snapshot choice of a restore. */
+/* The quarantine line with 知道了 / 清理…, the way back under a data fault, the snapshot choice of a restore. */
 .pf-aihub-empty { display: grid; gap: 10px; padding: 24px 0; }
 .pf-aihub-empty .desktop-empty { min-height: 220px; }
 .pf-settings-binding[data-builtin-down] .pf-inline-checks { opacity: .55; }
@@ -12,7 +12,7 @@
 .pf-users-hubs [aria-pressed='true'] { border-color: var(--line); background: var(--surface); color: var(--text); }
 .pf-users-list { margin: 0; padding: 0; list-style: none; }
 .pf-users-row + .pf-users-row { border-top: 1px solid var(--line); }
-/* One line a user (owner 12-05): the name, then its id, type, role, keys and e-mail on the same line, cut short when long. */
+/* One line a user: the name, then its id, type, role, keys and e-mail on the same line, cut short when long. */
 .pf-settings:not([data-phone]) .pf-users-row .pf-settings-harness-line { flex-wrap: nowrap; padding-block: 3px; }
 .pf-settings:not([data-phone]) .pf-users-row .pf-settings-grow { display: flex; align-items: baseline; gap: 8px; overflow: hidden; white-space: nowrap; }
 .pf-settings:not([data-phone]) .pf-users-row .pf-settings-grow small { display: inline; margin: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -23,7 +23,7 @@
 .pf-settings-binding + .pf-settings-binding { margin-top: 8px; }
 .pf-settings-binding-head { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: 600; }
 .pf-settings .pf-settings-workspace-add { margin-top: 6px; }
-/* A desktop's AIHub page (SettingsPolyforge.tsx, owner 12-05): each AIHub's projects fold under its row, a chevron at
+/* A desktop's AIHub page (SettingsPolyforge.tsx): each AIHub's projects fold under its row, a chevron at
    its left; a project row is indented under it. */
 .pf-aihub-tree-item + .pf-aihub-tree-item { margin-top: 4px; }
 .pf-aihub-tree-head { display: flex; align-items: center; gap: 2px; }

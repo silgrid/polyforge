@@ -1,6 +1,6 @@
-// 「端口」 (polyforge#286 dev.31 PREVIEW, named 预览 until rc.1; PORTS polyforge#308): the ports a dev server listens on
+// 「端口」: the ports a dev server listens on
 // inside the host (packages/files/src/preview.ts, GET /api/preview/ports), each with its command, folder and who
-// started it. On a desktop the rail's 「端口 N」 at its foot, beside 「设置」 (polyforge#313), opens a small popover above
+// started it. On a desktop the rail's 「端口 N」 at its foot, beside 「设置」, opens a small popover above
 // it: a row opens the port in a 网页 tab of the selected pane (WebTab.tsx), 新窗口 in a page of its own, 复制地址 copies
 // the address — the host's preview origin's when it names one; without one a row opens a page of its own.
 // On a phone (the drawer's 「端口」, the same icon and count) the same list is a dialog and a row opens a page of its own.
@@ -122,7 +122,7 @@ export function PortsButton({ disabled, onClick, icon }: { disabled: boolean; on
 /**
  * The desktop rail's 端口 icon, the listening ports' count on its corner, and its popover above it. `onOpen` opens a row
  * in a 网页 tab; without it (a host that names no preview origin) a row opens a page of its own (the Mac app's preview
- * window). `onOrigin` hears the host's preview origin with every read, and undefined once this popover no longer reads
+ * window). `onOrigin` hears the host's preview origin with every read, and undefined while this popover is not reading
  * (another host, no connection).
  */
 export function PortsPopover({ disabled, sessionTitle, onOpen, onOrigin, icon }: {

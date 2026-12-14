@@ -412,7 +412,7 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   const current = useRef(session);
   current.current = session;
   useEffect(() => {
-    // A tab of an unsaved edit that client state no longer lists (its tabs were dropped meanwhile) comes back.
+    // A tab of an unsaved edit missing from client state (its tabs were dropped meanwhile) comes back.
     const missing = session ? fileEdits.dirtyPaths(session.id).filter(path => !open.paths.includes(path)) : [];
     if (missing.length && open.paths.length + missing.length <= maxFileTabs) onTabsChange({ paths: [...open.paths, ...missing], active: open.active });
     // The App mounts another panel for another session (or pane, or host): an unsaved edit left behind stays in the page.
