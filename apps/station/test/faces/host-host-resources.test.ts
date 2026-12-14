@@ -9,7 +9,7 @@ import { hostResourcesVersion } from '@polyforge/contract';
 import type { HostResources } from '@polyforge/contract';
 import { readConfig } from '../../../../packages/settings/index.ts';
 import { createStation } from '../../src/station.ts';
-import { offlinePf } from '@polyforge/contract/host';
+import { offlinePf } from '../../src/assemble.ts';
 async function scratch(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'host-resources-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));

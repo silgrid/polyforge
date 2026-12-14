@@ -28,7 +28,7 @@ import { sessionImageRoute } from './faces/history-images.ts';
 import { forkSession, rewindSession } from '@polyforge/session/service';
 import { createHarnesses } from '@polyforge/session/service';
 import { stationServices } from './services.ts';
-import { withRegistry } from './assemble.ts';
+import { offlinePf, pfEnv, withRegistry } from './assemble.ts';
 import { configFile } from '@polyforge/settings';
 import type { EngineLaunch, EngineOptions } from './engine/index.ts';
 import { createHostAihub } from '@polyforge/hub/host';
@@ -54,7 +54,6 @@ import { executionPages } from './faces/execution.ts';
 import { butlerPf } from '@polyforge/execution';
 import { butlerPages } from './faces/butler.ts';
 import { createLaneAnalysis } from './faces/lane-analysis.ts';
-import { offlinePf, pfEnv } from '@polyforge/contract/host';
 
 import { accounts, Auth, createDevices, createOrigins, createWorkspaces, sameOrigin } from './faces/accounts.ts';
 import { host as hostPages } from './faces/host.ts';

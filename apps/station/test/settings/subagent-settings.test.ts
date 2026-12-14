@@ -11,7 +11,7 @@ import type { Catalog } from '@polyforge/contract';
 import { createSubagentSettings } from '../../src/settings/subagent-settings.ts';
 import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../../src/station.ts';
-import { offlinePf } from '@polyforge/contract/host';
+import { offlinePf } from '../../src/assemble.ts';
 import { withRegistry } from '../../src/assemble.ts';
 import { settingsStation } from './settings-station.ts';
 import type { Pf } from '@polyforge/contract/host';

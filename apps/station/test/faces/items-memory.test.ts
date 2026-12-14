@@ -11,7 +11,8 @@ import { createMemoryReader } from '@polyforge/memory/host';
 import { memorySource } from '../../src/faces/items.ts';
 import { serveItems } from './items-fixture.ts';
 import { stubScope, unregistered } from '../data-routes.ts';
-import { offlinePf, pfConcurrency } from '@polyforge/contract/host';
+import { pfConcurrency } from '@polyforge/contract/host';
+import { offlinePf } from '../../src/assemble.ts';
 import { fakeStation, ok, refuse, type FakeReply, type FakeRequest } from '../station-fake.ts';
 
 const invalid = { ok: false, reason: 'invalid' };
