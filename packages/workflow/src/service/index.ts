@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { readFile, readdir, rm } from 'node:fs/promises';
 import type { LaneEntry, LaneVersion } from '@polyforge/contract';
-import { dirname, join } from 'node:path';
+import { writeAsync } from '@polyforge/kernel';
+import { join } from 'node:path';
 import { formatLane, splitLane, laneName, parseHeader, relativeFile, validateHeader, type LaneFiles, type LanePin } from '../model/header.ts';
 
 export type WorkflowOptions = {
@@ -64,9 +65,7 @@ async function save(dir: string, files: LaneFiles) {
   // Publish the header only after all the briefs it names exist.
   for (const path of Object.keys(files).sort((a, b) => Number(a === 'LANE.md') - Number(b === 'LANE.md'))) {
     const file = join(dir, path);
-    await mkdir(dirname(file), { recursive: true });
-    await writeFile(file + '.tmp', files[path]);
-    await rename(file + '.tmp', file);
+    await writeAsync(file, Buffer.from(files[path]), 0o644);
   }
 }
 
