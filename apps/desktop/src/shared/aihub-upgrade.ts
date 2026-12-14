@@ -15,6 +15,7 @@
 // plan as `@plan<TAB><key><TAB><value>` lines, a refusal as `deploy: FAILED at step N: <reason>`, and the last line
 // `deployed=<version> previous=<old>` (exit 0), `deployed=ROLLED_BACK …` (10) or `deployed=UNKNOWN …` (11).
 import type { SshResult } from './client-app-bridge.ts';
+import { releaseVersion } from '../../../../packages/contract/src/index.ts';
 import { REMOTE_MARKER, shellQuote } from './workstation-install.ts';
 
 /** The server directory of the upgrade's downloads, unpacked packages, run logs and the current run. */
@@ -26,8 +27,8 @@ const arches: Record<string, AihubArch> = { x86_64: 'amd64', amd64: 'amd64', aar
 /** The channel series for the server's `uname -m`; undefined for a machine no AIHub image is built for. */
 export const aihubArch = (machine: string | undefined): AihubArch | undefined => machine ? arches[machine] : undefined;
 
-/** A version the channel publishes (SemVer without the v), and the tag deploy.sh takes for it. */
-export const AIHUB_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/;
+/** A version the channel publishes (SemVer without the v), and the tag deploy.sh takes for it: contract's `releaseVersion`. */
+export const AIHUB_VERSION = releaseVersion;
 
 /**
  * The key a shared AIHub's saved SSH target goes under: its address's origin (scheme, lower-case host, port when not
