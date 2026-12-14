@@ -16,9 +16,7 @@ import {
   createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes,
 } from '@polyforge/settings/service';
 import { createSettingsService } from './settings/settings-service.ts';
-import { createSessionDefaults } from './settings/session-defaults.ts';
-import { createSubagentSettings } from './settings/subagent-settings.ts';
-import { createPiAdapter, createClaudeAdapter, minimumHarnessVersions } from '@polyforge/session/service';
+import { createPiAdapter, createClaudeAdapter, createSessionDefaults, createSubagentSettings, minimumHarnessVersions } from '@polyforge/session/service';
 import {
   readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, workspacePlaceId, type WorkspacePlace, maxSessionCommandBytes, readImages,
   hostPorts, isPreviewTarget, isFilesPath,

@@ -1,5 +1,5 @@
 import { configFile } from '@polyforge/settings';
-// carries: packages/settings/src/subagent-model.ts, apps/station/src/settings/subagent-settings.ts, apps/station/src/station.ts, packages/session/src/pi-extensions/subagents/settings.ts
+// carries: packages/settings/src/subagent-model.ts, packages/session/src/subagent-settings.ts, apps/station/src/station.ts, packages/session/src/pi-extensions/subagents/settings.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import type { Catalog } from '@polyforge/contract';
-import { createSubagentSettings } from '../../src/settings/subagent-settings.ts';
+import { createSubagentSettings } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../../src/station.ts';
 import { offlinePf } from '../../src/assemble.ts';
@@ -82,7 +82,7 @@ test('each save is kept per harness in the state directory and published to the 
     { harness: 'pi', field: 'enabled', value: 'yes' }, { harness: 'pi', field: 'model', value: 'tier:default' },
     { harness: 'pi', field: 'model', value: 'fixture/swift' }, { harness: 'claude', field: 'limit', value: '33' },
     { harness: 'pi', field: 'nope', value: '1' }, { harness: 'pi', field: 'limit', value: 3 }, { harness: 'pi', field: 'limit' },
-  ]) await assert.rejects(service.write(input, noop), { status: 400 }, JSON.stringify(input));
+  ]) await assert.rejects(service.write(input, noop), { httpStatus: 400 }, JSON.stringify(input));
   // A file that is not an object is moved aside by the next save.
   await writeFile(join(state, 'subagent-settings.json'), '{"pi":');
   assert.equal((await service.read(noop)).harnesses.pi.limit.value, 20);
@@ -116,7 +116,7 @@ test('the host default chain resolves to its first Pi model the catalog lists; a
   // An older release's tier choice is not converted: it reads as the default, the parent (polyforge#316).
   await writeFile(join(state, 'subagent-settings.json'), JSON.stringify({ pi: { model: 'tier:strong' } }));
   assert.deepEqual((await service.read(noop)).harnesses.pi.model.effective, { kind: 'parent' });
-  await assert.rejects(service.write({ harness: 'pi', field: 'model', value: 'tier:strong' }, noop), { status: 400 });
+  await assert.rejects(service.write({ harness: 'pi', field: 'model', value: 'tier:strong' }, noop), { httpStatus: 400 });
   // Without a readable pf (no engine runs): the chain cannot be read, the choice falls back.
   await service.write({ harness: 'pi', field: 'model', value: 'default' }, noop);
   const noPf = create({ pf: withRegistry(offlinePf()) });
@@ -132,10 +132,10 @@ test('without a data root (an outdated app or image) nothing is published and ch
   const { create, dataRoot, saved, state } = await fixture(t);
   const offHome = create({ dataRoot: null });
   assert.match((await offHome.read(noop)).issue ?? '', /当前主机版本不支持修改子代理设置/);
-  await assert.rejects(offHome.write({ harness: 'pi', field: 'limit', value: '3' }, noop), { status: 409 });
+  await assert.rejects(offHome.write({ harness: 'pi', field: 'limit', value: '3' }, noop), { httpStatus: 409 });
   await assert.rejects(readdir(dataRoot), { code: 'ENOENT' });
   await mkdir(join(dataRoot, 'settings.json'), { recursive: true });
-  await assert.rejects(create().write({ harness: 'pi', field: 'limit', value: '3' }, noop), { status: 503 });
+  await assert.rejects(create().write({ harness: 'pi', field: 'limit', value: '3' }, noop), { httpStatus: 503 });
   await assert.rejects(saved(), { code: 'ENOENT' });
   assert.deepEqual(await readdir(state), []);
 });
