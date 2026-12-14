@@ -1,4 +1,4 @@
-import { constants, openSync, readFileSync, closeSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AihubAdmin, AihubState, DefaultHubIdentity } from '@polyforge/contract';
 import type { ConfigFile } from '@polyforge/settings';
@@ -42,12 +42,7 @@ export function readBuiltinRecord(state: string | undefined): BuiltinRecord | un
   if (!state) return;
   let raw: Buffer;
   try {
-    const fd = openSync(join(state, 'aihub', 'state.json'), constants.O_RDONLY | constants.O_NOFOLLOW);
-    try {
-      raw = readFileSync(fd);
-    } finally {
-      closeSync(fd);
-    }
+    raw = readFileSync(join(state, 'aihub', 'state.json'));
   } catch {
     return;
   }
