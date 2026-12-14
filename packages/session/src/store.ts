@@ -15,6 +15,7 @@ import { matchesMime } from '@polyforge/contract/host';
 import { allowAll, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
 import { storedAccess } from './permissions.ts';
+import { boundedText, toolTexts } from './tool-projection.ts';
 
 export type Harness = 'pi' | 'claude';
 export type Session = {
@@ -157,26 +158,11 @@ export const modelLabel = (value: unknown): value is string =>
 
 export function toolResultText(result: unknown): string | undefined {
   const content = typeof result === 'string' ? result : record(result)?.content;
-  const limit = 4_096; // Byte budget for the JSON-encoded preview.
-  let text = '';
-  if (typeof content === 'string') text = content.slice(0, limit + 1);
-  else if (Array.isArray(content)) {
-    for (const item of content) {
-      const block = record(item);
-      const part = block?.type === 'text' && typeof block.text === 'string' ? block.text : block?.type === 'image' ? '[图片]' : '';
-      if (!part) continue;
-      if (text) text += '\n';
-      text += part.slice(0, limit + 1 - text.length);
-      if (text.length > limit) break;
-    }
-  } else return;
-  if (Buffer.byteLength(JSON.stringify(text)) <= limit) return text;
-  const suffix = '\n…（输出已截断）';
-  let preview = text.slice(0, limit - suffix.length).replace(/[\uD800-\uDBFF]$/u, '');
-  while (Buffer.byteLength(JSON.stringify(preview + suffix)) > limit) {
-    preview = preview.slice(0, Math.floor(preview.length / 2)).replace(/[\uD800-\uDBFF]$/u, '');
-  }
-  return preview + suffix;
+  const pieces = typeof content === 'string' ? [content]
+    : Array.isArray(content) ? toolTexts({ content }, true) : undefined;
+  if (!pieces) return;
+  // 4 KiB, the history's byte budget for a tool result's JSON-encoded text preview.
+  return boundedText(pieces.join('\n'), 4_096, '\n…（输出已截断）');
 }
 
 export const validId = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);

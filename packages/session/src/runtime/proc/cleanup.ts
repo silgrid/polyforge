@@ -10,9 +10,8 @@
 
 import { performance } from 'node:perf_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { formatTime } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
-import { procEnviron, procListAll, procStat, procStillListed, readBootTime, type ProcStat } from './procinfo_linux.ts';
+import { procEnviron, procListAll, procStat, procStillListed, type ProcStat } from './procinfo_linux.ts';
 
 /**
  * The inter-poll pause of the bounded waits: each poll re-reads process state (a group-empty proof walks the
@@ -87,31 +86,6 @@ export async function cleanup(target: CleanupTarget, boundMs: number): Promise<C
 async function procExists(pid: number): Promise<boolean> {
   const st = await procStat(pid);
   return st !== null && st.state !== 'Z';
-}
-
-let bootOnce: Promise<number> | null = null;
-
-/** The boot time, read once: it never changes while the machine is up (Go's bootOnce). */
-function bootTime(): Promise<number> {
-  bootOnce ??= readBootTime();
-  return bootOnce;
-}
-
-/** time.Now().UTC().Format(time.RFC3339Nano) (state.go nowStamp), at the millisecond the JS clock has. */
-function nowStamp(): string {
-  return formatTime(new Date());
-}
-
-/**
- * The identity stamp of a freshly started process: its birth as the kernel records it (starttime, ticks since
- * boot), converted to wall-clock time. Fallback when the starttime or the boot time is unreadable: the current
- * wall clock. #572 S4: the spawn journal's writer (reap.ts journalStep) is the stamp's one reader left.
- */
-export async function processStartStamp(pid: number): Promise<string> {
-  const st = await procStat(pid);
-  const bt = await bootTime();
-  if (st === null || bt === 0) return nowStamp();
-  return formatTime(new Date(Number(bt) * 1000 + Number(st.start) * 10));
 }
 
 /** Maps fn over items with at most `limit` calls in flight, answers in item order. */

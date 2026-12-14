@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import {
   closeSync, constants, fstatSync, linkSync, mkdtempSync, openSync, readSync, readdirSync,
-  realpathSync, rmSync, writeFileSync, writeSync,
+  rmSync, writeFileSync, writeSync,
 } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { object as record } from '@polyforge/contract';
@@ -79,7 +79,7 @@ const timed = (value: Record<string, unknown>) => typeof value.timestamp === 'st
 function readTranscript(path: string): string {
   // SessionManager.open can migrate/repair files. Read through a read-only fd
   // and reject non-regular files and changes observed during the read.
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     const before = fstatSync(fd, { bigint: true });
     if (!before.isFile() || before.size > maxTranscriptBytes) throw incompatible();
@@ -100,7 +100,7 @@ function readTranscript(path: string): string {
 
 function loadBranch(source: PiForkSource): Branch | undefined {
   const dir = resolve(source.stateDir);
-  if (!workstationId.test(source.id) || !isAbsolute(source.cwd) || realpathSync(dir) !== dir) throw incompatible();
+  if (!workstationId.test(source.id) || !isAbsolute(source.cwd)) throw incompatible();
   // The workstation gives each session a dedicated runtime directory. Refuse
   // ambiguity rather than choosing a file by mtime, a prefix match, or cwd alone.
   const files = readdirSync(dir, { withFileTypes: true }).filter(file => file.name.endsWith('.jsonl'));
@@ -185,7 +185,7 @@ export function forkPiSession(source: PiForkSource, destination: PiForkDestinati
   const history = prefix.flatMap(entry => projectMessage(entry) ?? []);
   const dir = resolve(destination.stateDir);
   if (!workstationId.test(destination.id) || destination.id === source.id || dir === resolve(source.stateDir) ||
-      realpathSync(dir) !== dir || readdirSync(dir).some(name => name.endsWith('.jsonl'))) throw conflict();
+      readdirSync(dir).some(name => name.endsWith('.jsonl'))) throw conflict();
 
   const header = { type: 'session', version: sessionVersion, id: destination.id, timestamp: new Date().toISOString(),
     cwd: source.cwd, parentSession: branch.sessionFile };
@@ -222,7 +222,7 @@ export function rewindPiSession(source: PiForkSource, entryId: string): void {
   do id = randomBytes(4).toString('hex'); while (branch.ids.has(id));
   const line = JSON.stringify({ type: 'custom', id, parentId: entry.parentId, timestamp: new Date().toISOString(),
     customType: 'polyforge.rewind', data: { before: entryId } });
-  const fd = openSync(branch.sessionFile, constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW);
+  const fd = openSync(branch.sessionFile, constants.O_WRONLY | constants.O_APPEND);
   try { writeSync(fd, `${branch.terminated ? '' : '\n'}${line}\n`); }
   finally { closeSync(fd); }
 }

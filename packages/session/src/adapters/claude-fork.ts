@@ -1,7 +1,7 @@
 import { constants } from 'node:fs';
 import { link, lstat, mkdtemp, open, readdir, realpath, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { object as record } from '@polyforge/contract';
 import type { RuntimeInput } from './types.ts';
 
@@ -67,43 +67,22 @@ async function lstatIfPresent(path: string) {
 
 const validNativeCwd = (value: unknown, source: ClaudeForkSource): boolean => value === source.cwd;
 
-async function requireProtectedDirectory(path: string): Promise<void> {
-  const uid = process.getuid?.();
-  if (uid === undefined || await realpath(path) !== path) throw invalid('Claude transcript directory must have a canonical, protected path.');
-  for (let dir = path; ; dir = dirname(dir)) {
-    const info = await lstat(dir);
-    const sharedStickyParent = dir !== path && info.uid === 0 && (info.mode & 0o1000) !== 0;
-    if (!info.isDirectory() || (info.uid !== uid && info.uid !== 0) || ((info.mode & 0o022) !== 0 && !sharedStickyParent)) {
-      throw invalid('Claude transcript directory has an untrusted owner or writable ancestor.');
-    }
-    if (dir === dirname(dir)) return;
-  }
-}
-
-async function locate(source: ClaudeForkSource, destinationId?: string, protectedConfig?: string) {
+async function locate(source: ClaudeForkSource, destinationId?: string) {
   if (!isUuid(source.id) || !isAbsolute(source.cwd)) {
     throw new ClaudeForkError('invalid-input', 'Claude fork needs a session UUID and an absolute cwd.');
   }
   // Match claude.start(). stateDir belongs to the workstation, while Claude owns this config.
-  const config = protectedConfig ?? join(homedir(), '.claude');
-  const canonicalConfig = await realpath(config).catch((error: unknown) => {
+  const config = await realpath(join(homedir(), '.claude')).catch((error: unknown) => {
     if (errno(error) !== 'ENOENT') throw error;
     return undefined;
   });
-  if (!canonicalConfig) return;
-  const projects = join(canonicalConfig, 'projects');
-  const projectsInfo = await lstatIfPresent(projects);
-  if (!projectsInfo) return;
-  if (!projectsInfo.isDirectory()) throw invalid('Claude projects must be a native directory.');
-  if (protectedConfig) {
-    if (protectedConfig !== canonicalConfig) throw invalid('Claude config must have a canonical path.');
-    await requireProtectedDirectory(projects);
-  }
+  if (!config) return;
+  const projects = join(config, 'projects');
+  if (!(await lstatIfPresent(projects))) return;
 
   let project: string | undefined;
   // Claude project names are opaque. Search only ordinary child directories, as claude.start() does.
   for (const dir of await readdir(projects, { withFileTypes: true })) {
-    if (protectedConfig && dir.isSymbolicLink()) throw invalid('Claude projects must not contain symbolic links.');
     if (!dir.isDirectory()) continue;
     const candidate = join(projects, dir.name);
     if (destinationId !== undefined && (await lstatIfPresent(join(candidate, `${destinationId}.jsonl`)) ||
@@ -111,31 +90,22 @@ async function locate(source: ClaudeForkSource, destinationId?: string, protecte
     const info = await lstatIfPresent(join(candidate, `${source.id}.jsonl`));
     if (!info) continue;
     if (!info.isFile() || project) throw invalid('Claude source transcript is not a unique regular file.');
-    if (protectedConfig) await requireProtectedDirectory(candidate);
     project = candidate;
   }
   return project;
 }
 
-async function readTranscript(path: string, forResume = false) {
-  const file = await open(path, (forResume ? constants.O_RDWR : constants.O_RDONLY) | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+async function readTranscript(path: string) {
+  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     const before = await file.stat({ bigint: true });
-    if (!before.isFile() || before.nlink !== 1n) throw invalid('Claude source transcript must be a single-link regular file.');
-    if (forResume && (before.uid !== BigInt(process.getuid!()) || (before.mode & 0o022n) !== 0n || before.size === 0n || before.size > 64n * 1024n * 1024n)) {
-      throw invalid('Claude transcript has an unsupported owner, mode or size.');
-    }
+    if (!before.isFile()) throw invalid('Claude source transcript is not a regular file.');
     const bytes = await file.readFile();
     const after = await file.stat({ bigint: true });
+    // Claude may still be writing while a rewind reads: a change during the read is a real race, not paranoia.
     if (BigInt(bytes.length) !== before.size || before.size !== after.size ||
         before.mtimeNs !== after.mtimeNs || before.ctimeNs !== after.ctimeNs) {
       throw invalid('Claude source transcript changed while it was being read.');
-    }
-    if (forResume) {
-      const name = await lstat(path, { bigint: true });
-      if (name.dev !== before.dev || name.ino !== before.ino || name.ctimeNs !== before.ctimeNs || name.nlink !== 1n) {
-        throw invalid('Claude transcript path changed while being verified.');
-      }
     }
     try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
     catch { throw invalid('Claude source transcript is not UTF-8.'); }

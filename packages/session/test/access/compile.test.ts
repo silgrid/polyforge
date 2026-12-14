@@ -1,10 +1,10 @@
 // The compilers' goldens (polyforge#286 dev.31 AUTH-CORE; auth-model §2.1–§2.3, §4.2): every preset on both
-// harnesses (argv, --settings JSON, the Pi policy extension's input), the step compiler on both harnesses, and the
+// harnesses (argv, --settings JSON, the Pi policy extension's input), the step compilers on both harnesses, and the
 // byte-for-byte promise — allow-all and an undeclared step leave today's argv exactly as it is.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  AccessError, actionGlobs, applyClaudeStep, claudeEchoMismatches, compileClaudeSession, compilePiSession, compileStep,
+  AccessError, actionGlobs, applyClaudeStep, compileClaudeSession, compileClaudeStep, compilePiSession, compilePiStep,
   normalize, piSessionTools, presets,
   type Access, type ClaudeSessionCompiled, type PiSessionCompiled, type PresetId,
 } from '../../src/access/index.ts';
@@ -25,13 +25,11 @@ const guardSettings = JSON.stringify({ permissions: { blockWritesOutsideWorkingD
 
 test('Claude session goldens: the presets', T, () => {
   const want: Record<PresetId, ClaudeSessionCompiled> = {
-    'allow-all': { permissionMode: 'bypassPermissions', args: dev30ClaudeNoProfile,
-      expect: { permissionMode: 'bypassPermissions', absentTools: [] } },
-    ask: { permissionMode: 'default', args: dev30ClaudeProfile, expect: { permissionMode: 'default', absentTools: [] } },
+    'allow-all': { permissionMode: 'bypassPermissions', args: dev30ClaudeNoProfile },
+    ask: { permissionMode: 'default', args: dev30ClaudeProfile },
     guard: { permissionMode: 'bypassPermissions',
       permissions: { blockWritesOutsideWorkingDirectories: true, ask: guardAsk },
-      args: [...dev30ClaudeNoProfile, '--settings', guardSettings],
-      expect: { permissionMode: 'bypassPermissions', absentTools: [] } },
+      args: [...dev30ClaudeNoProfile, '--settings', guardSettings] },
   };
   for (const [id, golden] of Object.entries(want)) assert.deepEqual(compileClaudeSession(presets[id as PresetId]), golden, id);
 });
@@ -44,8 +42,7 @@ test('Claude session: allow-all and dev.30 confirm keep dev.30\'s argv byte for 
 
 test('Claude session: each soft value lands where auth-model §2.1 puts it', T, () => {
   const cases: [string, Access, Omit<ClaudeSessionCompiled, 'args'>][] = [
-    ['edits', normalize({ autonomy: 'edits' }),
-      { permissionMode: 'acceptEdits', expect: { permissionMode: 'acceptEdits', absentTools: [] } }],
+    ['edits', normalize({ autonomy: 'edits' }), { permissionMode: 'acceptEdits' }],
     ['read-only, network off, deny and confirm', normalize({
       autonomy: 'ask', files: 'read-only', network: 'off', confirm: ['install', 'cmd:make deploy *'], deny: ['push'],
     }), {
@@ -54,12 +51,10 @@ test('Claude session: each soft value lands where auth-model §2.1 puts it', T, 
         deny: ['Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch', 'mcp__*', ...bash(actionGlobs.push)],
         ask: [...bash(actionGlobs.install), 'Bash(make deploy *)'],
       },
-      expect: { permissionMode: 'default', absentTools: ['Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch', 'mcp__*'] },
     }],
     ['an action both confirmed and denied is denied only', normalize({ confirm: ['push', 'install'], deny: ['push'] }), {
       permissionMode: 'bypassPermissions',
       permissions: { deny: bash(actionGlobs.push), ask: bash(actionGlobs.install) },
-      expect: { permissionMode: 'bypassPermissions', absentTools: [] },
     }],
   ];
   for (const [name, access, want] of cases) {
@@ -69,15 +64,6 @@ test('Claude session: each soft value lands where auth-model §2.1 puts it', T, 
     const settings = want.permissions ? ['--settings', JSON.stringify({ permissions: want.permissions })] : [];
     assert.deepEqual(args, ['--permission-mode', want.permissionMode, ...prompts, ...settings], name);
   }
-});
-
-test('claudeEchoMismatches: the init frame must echo the mode and lack every removed tool', T, () => {
-  const expect = compileClaudeSession(normalize({ autonomy: 'edits', files: 'read-only', network: 'off' })).expect;
-  assert.deepEqual(claudeEchoMismatches(expect, { permissionMode: 'acceptEdits', tools: ['Bash', 'Read', 'Glob'] }), []);
-  assert.deepEqual(claudeEchoMismatches(expect, { permissionMode: 'default', tools: ['Bash', 'Edit', 'mcp__srv__x', 'WebFetch'] }),
-    ['permissionMode', 'Edit', 'WebFetch', 'mcp__srv__x']);
-  assert.deepEqual(claudeEchoMismatches(expect, { permissionMode: 'acceptEdits' }), ['tools']);
-  assert.deepEqual(claudeEchoMismatches(compileClaudeSession(presets['allow-all']).expect, { permissionMode: 'bypassPermissions' }), []);
 });
 
 test('Pi session goldens: the presets', T, () => {
@@ -122,35 +108,35 @@ test('Pi session: the write root is the cwd as a plain absolute path, metacharac
   assert.throws(() => compilePiSession(presets.guard, { cwd: 'demo (2)' }), AccessError);
   assert.throws(() => compilePiSession(presets.guard, { cwd: '/w/a\u0000b' }), AccessError);
   // Claude's path rules keep refusing them: there they would read as pattern syntax
-  assert.throws(() => compileStep({ files: 'read-only' }, 'claude', { capsuleDir: '/data/caps/a(b)' }), AccessError);
+  assert.throws(() => compileClaudeStep({ files: 'read-only' }, { capsuleDir: '/data/caps/a(b)' }), AccessError);
 });
 
-test('compileStep(undefined) and an all-default declaration leave today\'s step argv byte for byte (claudespawn.ts)', T, () => {
+test('compileClaudeStep(undefined) and an all-default declaration leave today\'s step argv byte for byte (claudespawn.ts)', T, () => {
   const base = { settings: claudeIsolationSettings, tools: ClaudeStepTools };
   for (const access of [undefined, {}, { files: 'any', network: 'off', deny: [] }] as const) {
-    const claude = compileStep(access, 'claude', { capsuleDir: '/data/caps/wi-1' });
-    assert.deepEqual(claude, { harness: 'claude', addTools: [], degraded: [] }, JSON.stringify(access));
+    const claude = compileClaudeStep(access, { capsuleDir: '/data/caps/wi-1' });
+    assert.deepEqual(claude, { harness: 'claude', addTools: [] }, JSON.stringify(access));
     const applied = applyClaudeStep(base, claude);
     assert.equal(applied.settings, claudeIsolationSettings);
     assert.equal(applied.tools, ClaudeStepTools);
     assert.deepEqual(claudeToolArgs(applied.tools), claudeToolArgs(ClaudeStepTools));
-    assert.deepEqual(compileStep(access, 'pi', { capsuleDir: '/data/caps/wi-1' }), { harness: 'pi', degraded: [] }, JSON.stringify(access));
+    assert.deepEqual(compilePiStep(access, { capsuleDir: '/data/caps/wi-1' }), { harness: 'pi' }, JSON.stringify(access));
   }
 });
 
-test('compileStep on Claude: read-only, workspace, network open and deny (auth-model §2.3)', T, () => {
+test('compileClaudeStep: read-only, workspace, network open and deny (auth-model §2.3)', T, () => {
   const ctx = { capsuleDir: '/data/caps/wi-1/' };
   const base = { settings: claudeIsolationSettings, tools: ClaudeStepTools };
-  const ro = compileStep({ files: 'read-only', deny: ['push'] }, 'claude', ctx);
-  assert.deepEqual(ro, { harness: 'claude', addTools: [], degraded: [],
+  const ro = compileClaudeStep({ files: 'read-only', deny: ['push'] }, ctx);
+  assert.deepEqual(ro, { harness: 'claude', addTools: [],
     permissions: { deny: ['Edit(//data/caps/wi-1/repos/**)', ...bash(actionGlobs.push)] } });
   assert.deepEqual(applyClaudeStep(base, ro), {
     tools: ClaudeStepTools,
     settings: JSON.stringify({ enabledPlugins: { 'cc-plugin-agents-md@builtin': false },
       permissions: { deny: ['Edit(//data/caps/wi-1/repos/**)', ...bash(actionGlobs.push)] } }),
   });
-  const ws = compileStep({ files: 'workspace', network: 'open' }, 'claude', ctx);
-  assert.deepEqual(ws, { harness: 'claude', addTools: ['WebFetch', 'WebSearch'], degraded: [],
+  const ws = compileClaudeStep({ files: 'workspace', network: 'open' }, ctx);
+  assert.deepEqual(ws, { harness: 'claude', addTools: ['WebFetch', 'WebSearch'],
     permissions: { blockWritesOutsideWorkingDirectories: true } });
   assert.deepEqual(applyClaudeStep(base, ws), {
     tools: 'Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Agent,WebFetch,WebSearch',
@@ -158,27 +144,25 @@ test('compileStep on Claude: read-only, workspace, network open and deny (auth-m
   });
   // merged into a settings JSON that already carries permissions: lists joined without repeats
   assert.deepEqual(applyClaudeStep({ settings: '{"permissions":{"deny":["Bash(x)"]}}', tools: 'Bash' },
-    compileStep({ deny: ['cmd:x', 'cmd:y'] }, 'claude', ctx)),
+    compileClaudeStep({ deny: ['cmd:x', 'cmd:y'] }, ctx)),
   { settings: '{"permissions":{"deny":["Bash(x)","Bash(y)"]}}', tools: 'Bash' });
   for (const capsuleDir of ['data/caps/wi-1', '/data/caps/*', '/data/caps/a(b)']) {
-    assert.throws(() => compileStep({ files: 'read-only' }, 'claude', { capsuleDir }), AccessError, capsuleDir);
+    assert.throws(() => compileClaudeStep({ files: 'read-only' }, { capsuleDir }), AccessError, capsuleDir);
   }
 });
 
-test('compileStep on Pi: PF_STEP_ACCESS for files and deny; network open is degraded and recorded (OD-WD10)', T, () => {
+test('compilePiStep: PF_STEP_ACCESS for files and deny; network open changes nothing (no web tool, the shell reaches out)', T, () => {
   const ctx = { capsuleDir: '/data/caps/wi-1' };
-  const open = compileStep({ network: 'open' }, 'pi', ctx);
-  assert.deepEqual(open, { harness: 'pi', degraded: [{ key: 'network', value: 'open', reason: 'step-pi-network-open' }] });
-  const ro = compileStep({ files: 'read-only', network: 'open', deny: ['push'] }, 'pi', ctx);
+  assert.deepEqual(compilePiStep({ network: 'open' }, ctx), { harness: 'pi' });
+  const ro = compilePiStep({ files: 'read-only', network: 'open', deny: ['push'] }, ctx);
   const roPolicy = { version: 1, actionsVersion: 1, files: 'read-only', writeRoots: null, readOnlyRoots: ['/data/caps/wi-1/repos'],
     deny: [{ action: 'push', globs: actionGlobs.push }] };
-  assert.deepEqual(ro, { harness: 'pi', policy: roPolicy, env: JSON.stringify(roPolicy),
-    degraded: [{ key: 'network', value: 'open', reason: 'step-pi-network-open' }] });
-  const ws = compileStep({ files: 'workspace' }, 'pi', ctx);
+  assert.deepEqual(ro, { harness: 'pi', policy: roPolicy, env: JSON.stringify(roPolicy) });
+  const ws = compilePiStep({ files: 'workspace' }, ctx);
   const wsPolicy = { version: 1, actionsVersion: 1, files: 'workspace', writeRoots: ['/data/caps/wi-1'], readOnlyRoots: [], deny: [] };
-  assert.deepEqual(ws, { harness: 'pi', policy: wsPolicy, env: JSON.stringify(wsPolicy), degraded: [] });
-  const deny = compileStep({ deny: ['cmd:docker push *'] }, 'pi', ctx);
+  assert.deepEqual(ws, { harness: 'pi', policy: wsPolicy, env: JSON.stringify(wsPolicy) });
+  const deny = compilePiStep({ deny: ['cmd:docker push *'] }, ctx);
   assert.equal(deny.env, JSON.stringify({ version: 1, actionsVersion: 1, files: 'any', writeRoots: null, readOnlyRoots: [],
     deny: [{ action: 'cmd:docker push *', globs: ['docker push *'] }] }));
-  assert.throws(() => compileStep({ files: 'workspace' }, 'pi', { capsuleDir: 'rel' }), AccessError);
+  assert.throws(() => compilePiStep({ files: 'workspace' }, { capsuleDir: 'rel' }), AccessError);
 });

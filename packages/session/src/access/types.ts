@@ -106,11 +106,9 @@ export interface AccessStrengths {
   readonly deny: Strength;
 }
 
-/** enforcement(harness, access): how the point would be enforced there, and what to say about it. */
+/** enforcement(harness, access): how the point would be enforced there. */
 export interface Enforcement {
   readonly strengths: AccessStrengths;
-  /** Caveats worth showing next to the point (soft-not-shell, commands-direct-only, …). */
-  readonly notes: readonly ReasonCode[];
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -142,13 +140,6 @@ export interface ClaudePermissionRules {
   readonly ask?: readonly string[];
 }
 
-/** What the init frame must echo for a compiled Claude session. */
-export interface ClaudeEcho {
-  readonly permissionMode: ClaudePermissionMode;
-  /** Tools a deny removed: an entry ending in `*` is a name prefix (`mcp__*`). */
-  readonly absentTools: readonly string[];
-}
-
 /** compileClaudeSession's result. */
 export interface ClaudeSessionCompiled {
   readonly permissionMode: ClaudePermissionMode;
@@ -159,7 +150,6 @@ export interface ClaudeSessionCompiled {
    * --permission-prompt-tool stdio` [`--settings <json>`] (the prompt flags on every mode, as dev.30 passes them).
    */
   readonly args: readonly string[];
-  readonly expect: ClaudeEcho;
 }
 
 /**
@@ -196,28 +186,20 @@ export interface PiSessionCompiled {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// the step compiler
+// the step compilers
 
-/** compileStep's context: the capsule directory (absolute). */
+/** compileClaudeStep's context: the capsule directory (absolute). */
 export interface StepContext {
   readonly capsuleDir: string;
 }
 
-/** A value a harness cannot carry for a step: kept, recorded, not refused (OD-WD10 "降级并记录"). */
-export interface Degradation {
-  readonly key: keyof StepAccess;
-  readonly value: string;
-  readonly reason: ReasonCode;
-}
-
-/** compileStep on Claude: what joins the step's `--settings` and tool surface. Nothing set = today's argv. */
+/** compileClaudeStep's result: what joins the step's `--settings` and tool surface. Nothing set = today's argv. */
 export interface ClaudeStepCompiled {
   readonly harness: 'claude';
   /** Rules merged into the step's `--settings` JSON; undefined: the settings stay as they are. */
   readonly permissions?: ClaudePermissionRules;
   /** Tools appended to `--tools` and `--allowedTools`. */
   readonly addTools: readonly string[];
-  readonly degraded: readonly Degradation[];
 }
 
 /**
@@ -233,27 +215,12 @@ export interface PiStepPolicy {
   readonly deny: readonly ExpandedAction[];
 }
 
-/** compileStep on Pi. Nothing set = today's environment. */
+/** compilePiStep's result. Nothing set = today's environment. */
 export interface PiStepCompiled {
   readonly harness: 'pi';
   readonly policy?: PiStepPolicy;
   /** The PF_STEP_ACCESS value (JSON of policy); undefined: the variable is not set. */
   readonly env?: string;
-  readonly degraded: readonly Degradation[];
-}
-
-export type StepCompiled = ClaudeStepCompiled | PiStepCompiled;
-
-// ---------------------------------------------------------------------------------------------------------------
-// relaxations
-
-/** A step key against the built-in default: tighter, the default, or looser (today only network open). */
-export type Relaxation = 'tighter' | 'default' | 'looser';
-
-export interface StepRelaxations {
-  readonly files: Relaxation;
-  readonly network: Relaxation;
-  readonly deny: Relaxation;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -261,8 +228,3 @@ export interface StepRelaxations {
 
 export type CompileClaudeSession = (access: Access) => ClaudeSessionCompiled;
 export type CompilePiSession = (access: Access, ctx: PiSessionContext) => PiSessionCompiled;
-export interface CompileStep {
-  (access: StepAccess | undefined, harness: 'claude', ctx: StepContext): ClaudeStepCompiled;
-  (access: StepAccess | undefined, harness: 'pi', ctx: StepContext): PiStepCompiled;
-  (access: StepAccess | undefined, harness: Harness, ctx: StepContext): StepCompiled;
-}

@@ -1,20 +1,18 @@
 // The policy extension as Pi drives it (polyforge#286 dev.31 AUTH-PI; design auth-model §2.2), with a fake `pi`: the
 // load refuses a missing or invalid policy, a confirmation goes through ctx.ui.confirm (RPC: extension_ui_request),
-// no UI or a subagent blocks instead of asking, the startup proof carries the nonce, the digest and the tools, and a
-// subagent loads the same policy (its own worktree as its write root).
+// no UI or a subagent blocks instead of asking, and a subagent loads the same policy (its own worktree as its write
+// root).
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { compilePiSession, normalize, presets, type Access } from '../../access/index.ts';
-import { POLICY_EXTENSION, registerPolicy, type PolicyBlock, type PolicyContext, type PolicyPi } from '../policy/index.ts';
-import { POLICY_ENV, POLICY_NONCE_ENV, SUBAGENT_ENV, reasons } from '../policy/policy.ts';
+import { registerPolicy, type PolicyBlock, type PolicyContext, type PolicyPi } from '../policy/index.ts';
+import { POLICY_ENV, SUBAGENT_ENV, reasons } from '../policy/policy.ts';
 import { POLICY_EXTENSION_PATH, childArgs, childEnv } from '../subagents/runtime.ts';
 import { BUILTIN_PROFILES } from '../subagents/profiles.ts';
 
 const T = { timeout: 10_000 };
 const cwd = '/work/repo';
-const nonce = 'nonce-0123456789abcdef';
 
 type Handler = (event: any, ctx: PolicyContext) => unknown;
 
@@ -22,11 +20,10 @@ function policyText(access: Partial<Access>): string {
   return JSON.stringify(compilePiSession(normalize({ ...presets['allow-all'], ...access }), { cwd }).policy);
 }
 
-function load(env: NodeJS.ProcessEnv, tools = ['read', 'bash', 'edit', 'write']) {
+function load(env: NodeJS.ProcessEnv) {
   const handlers = new Map<string, Handler>();
   const pi: PolicyPi = {
     on: ((event: string, handler: Handler) => { handlers.set(event, handler); }) as PolicyPi['on'],
-    getActiveTools: () => [...tools],
   };
   registerPolicy(pi, env, '/home/u');
   const asked: { title: string; message: string; signal?: AbortSignal }[] = [];
@@ -44,16 +41,15 @@ function load(env: NodeJS.ProcessEnv, tools = ['read', 'bash', 'edit', 'write'])
   return { handlers, asked, notes, ctx, call };
 }
 
-test('the load throws without a valid policy or nonce, so Pi refuses to start', T, () => {
+test('the load throws without a valid policy, so Pi refuses to start', T, () => {
   const text = policyText(presets.guard);
-  assert.throws(() => load({ [POLICY_NONCE_ENV]: nonce }), /Invalid PF_PI_POLICY: missing/);
-  assert.throws(() => load({ [POLICY_ENV]: text }), /Invalid PF_PI_POLICY_NONCE: missing/);
-  assert.throws(() => load({ [POLICY_ENV]: '{"version":1}', [POLICY_NONCE_ENV]: nonce }), /Invalid PF_PI_POLICY/);
-  assert.doesNotThrow(() => load({ [POLICY_ENV]: text, [POLICY_NONCE_ENV]: nonce }));
+  assert.throws(() => load({}), /Invalid PF_PI_POLICY: missing/);
+  assert.throws(() => load({ [POLICY_ENV]: '{"version":1}' }), /Invalid PF_PI_POLICY/);
+  assert.doesNotThrow(() => load({ [POLICY_ENV]: text }));
 });
 
 test('a confirmation goes to ctx.ui.confirm with the run\'s signal: allowed runs, declined is blocked', T, async () => {
-  const { asked, ctx, call } = load({ [POLICY_ENV]: policyText(presets.guard), [POLICY_NONCE_ENV]: nonce });
+  const { asked, ctx, call } = load({ [POLICY_ENV]: policyText(presets.guard) });
   const signal = new AbortController().signal;
   assert.equal(await call('bash', { command: 'git push' }, ctx(true, { signal })), undefined);
   assert.deepEqual(asked, [{ title: 'pi 请求使用 bash', message: 'git push\n需确认的动作：push（git push）', signal }]);
@@ -67,7 +63,7 @@ test('a confirmation goes to ctx.ui.confirm with the run\'s signal: allowed runs
 });
 
 test('without a dialog-capable UI, a call that needs a confirmation is blocked and nothing is asked', T, async () => {
-  const { asked, ctx, call } = load({ [POLICY_ENV]: policyText(presets.ask), [POLICY_NONCE_ENV]: nonce });
+  const { asked, ctx, call } = load({ [POLICY_ENV]: policyText(presets.ask) });
   assert.deepEqual(await call('bash', { command: 'ls' }, ctx(true, { hasUI: false })), { block: true, reason: reasons.noUi('bash') });
   assert.deepEqual(await call('edit', { path: 'a', edits: [] }, ctx(true, { hasUI: false })), { block: true, reason: reasons.noUi('edit') });
   assert.equal(await call('read', { path: 'a' }, ctx(true, { hasUI: false })), undefined);
@@ -75,27 +71,13 @@ test('without a dialog-capable UI, a call that needs a confirmation is blocked a
 });
 
 test('in a subagent no one answers a dialog: a call that needs one is blocked with the go-back reason', T, async () => {
-  const { asked, ctx, call } = load({ [POLICY_ENV]: policyText(presets.guard), [POLICY_NONCE_ENV]: nonce, [SUBAGENT_ENV]: '1' });
+  const { asked, ctx, call } = load({ [POLICY_ENV]: policyText(presets.guard), [SUBAGENT_ENV]: '1' });
   const result = await call('bash', { command: 'git push origin main' }, ctx(true));
   assert.deepEqual(result, { block: true, reason: reasons.subagent('bash') });
   assert.match(result!.reason, /subagent cannot ask for/);
   assert.match(result!.reason, /main session/);
   assert.equal(await call('bash', { command: 'npm test' }, ctx(true)), undefined);
   assert.deepEqual(asked, []);
-});
-
-test('the startup proof: one notify in RPC mode with the nonce, the policy\'s SHA-256, the active tools and hasUI', T, async () => {
-  const text = policyText({ autonomy: 'edits', deny: ['push'] });
-  const tools = ['read', 'bash', 'grep', 'find', 'ls', 'edit', 'write', 'ask_question', 'bg_run'];
-  const { handlers, notes, ctx } = load({ [POLICY_ENV]: text, [POLICY_NONCE_ENV]: nonce }, tools);
-  await handlers.get('session_start')!({ type: 'session_start' }, ctx(true));
-  assert.equal(notes.length, 1);
-  assert.deepEqual(JSON.parse(notes[0]!), {
-    polyforgeExtension: POLICY_EXTENSION, nonce, digest: createHash('sha256').update(text).digest('hex'), tools, hasUI: true,
-  });
-  // outside RPC (a terminal pi) nothing is announced
-  await handlers.get('session_start')!({ type: 'session_start' }, ctx(true, { mode: 'tui' }));
-  assert.equal(notes.length, 1);
 });
 
 test('a subagent of a session under a policy loads it too (-e) with the same policy; without one its argv stays as it was', T, () => {
@@ -108,8 +90,8 @@ test('a subagent of a session under a policy loads it too (-e) with the same pol
   assert.ok(governed.includes('--no-extensions'), 'an explicit -e still loads under --no-extensions');
   assert.equal(POLICY_EXTENSION_PATH, fileURLToPath(new URL('../policy/index.ts', import.meta.url)));
   const text = policyText(presets.guard);
-  assert.deepEqual(childEnv({ PATH: '/bin', [POLICY_ENV]: text, [POLICY_NONCE_ENV]: nonce }),
-    { PATH: '/bin', [POLICY_ENV]: text, [POLICY_NONCE_ENV]: nonce, [SUBAGENT_ENV]: '1' });
+  assert.deepEqual(childEnv({ PATH: '/bin', [POLICY_ENV]: text }),
+    { PATH: '/bin', [POLICY_ENV]: text, [SUBAGENT_ENV]: '1' });
 });
 
 test('a subagent in its own worktree may write there instead of the parent\'s directory; read-only and anywhere stay as they are', T, () => {

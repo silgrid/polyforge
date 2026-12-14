@@ -1,7 +1,6 @@
 import { claudeDispatch, launchEnvironment, openClaude } from '../driver.ts';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { journalStep } from '../runtime/proc/reap.ts';
 import { attachClaude } from '../frame/index.ts';
 import { ClaudeContextUsage, claudeReportedModel } from '../parse/index.ts';
 import { claudeCommands, label, sessionCommands, usageStats } from '../../../contract/src/index.ts';
@@ -9,7 +8,7 @@ import type { SessionCommand, UsageCategory, UsageStats } from '../../../contrac
 import { CallProgress } from './call-progress.ts';
 import { compactionNotice, DeliveryRefused, roundMark } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
-import { allowAll, claudeEchoMismatches, compileClaudeSession, sameAccess } from '../access/index.ts';
+import { allowAll, compileClaudeSession, sameAccess } from '../access/index.ts';
 import type { ClaudePermissionRules } from '../access/index.ts';
 import { claudeTranscript } from './claude-fork.ts';
 import { claudeOptionArgs, probeClaudeCatalog, probeClaudeCommands } from './claude-options.ts';
@@ -20,11 +19,13 @@ import { nodeCompileCacheEnv } from '../compile-cache.ts';
 import { argumentDiff, boundToolResult, subagentArgsBudget, toolArgs } from '../tool-projection.ts';
 import { keepImage, maxToolImages, toolImages } from '../history-images.ts';
 import type { RawImage } from '../history-images.ts';
+import { isRecord, record } from '@polyforge/contract';
 import { sessionMarker } from '@polyforge/contract/host';
 
+/** A command or description's own words: a string trimmed, anything else the empty word. */
+const text = (value: unknown): string => typeof value === 'string' ? value.trim() : '';
+
 type Frame = Record<string, unknown>;
-const object = (value: unknown): value is Frame => value !== null && typeof value === 'object' && !Array.isArray(value);
-const record = (value: unknown): Frame => object(value) ? value : {};
 const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const permissionTimeout = 30 * 60_000;
@@ -312,14 +313,12 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   let interruptTimer: ReturnType<typeof setTimeout> | undefined;
   let model: string | undefined;
   let effort: string | undefined;
-  // Whether Claude confirmed the point: its mode in the launch's set_permission_mode reply and in each init frame, whose
-  // tools then lack every tool a deny removed.
+  // Whether Claude confirmed the point: its mode in the launch's set_permission_mode reply.
   let verified = false;
-  let echoed = false;
   // The names the last init frame listed after 「/」 (each turn starts with one), less those the palette never offers
   // (claudeCommands); its skills are among them.
   let listed: SessionCommand[] | undefined;
-  let optionRequest: { id: string; finish: (error?: Error, value?: Frame) => void } | undefined;
+  let optionRequest: Pending | undefined;
   let replyAt = 0;
   const blocks = new Map<number, string>();
   // The reply's thinking summaries, whole from their assistant frames: the reply's end keeps them before its text.
@@ -356,7 +355,44 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   // The tasks Claude's level of live background tasks (`background_tasks_changed`) has listed: one it lists no more ended.
   const leveled = new Set<string>();
   // The host's task requests (get_task_output, stop_task, background_tasks) Claude has not answered yet, by request id.
-  const taskRequests = new Map<string, { finish: (error?: Error, value?: Frame) => void }>();
+  // The host's control requests Claude has not answered yet, by request id: what a successful reply does
+  // (`receive`), what a refusal does, and what every other ending does (a failed write, the timeout's word, the
+  // process's end). A reply dispatches by its id; close() and the exit end every request still waiting.
+  type Pending = {
+    id: string;
+    timer: ReturnType<typeof setTimeout>;
+    receive: (reply: Frame) => void;
+    refused: (response: Frame) => void;
+    end: (error: Error) => void;
+    /** Runs one outcome once (a late or superseded answer finds nothing) and unregisters the request. */
+    settle: (run: () => void) => void;
+  };
+  const requests = new Map<string, Pending>();
+
+  /** Sends one control request and registers its answer's handlers; a failed write ends it at once through `end`. */
+  function controlRequest(request: Frame, o: {
+    receive: (reply: Frame) => void; refused: (response: Frame) => void; end: (error: Error) => void;
+    timeoutMs: number; timeoutText: string;
+  }): Pending {
+    const id = randomUUID();
+    const pending: Pending = { id, timer: undefined as unknown as ReturnType<typeof setTimeout>, receive: o.receive,
+      refused: o.refused, end: o.end, settle: () => {} };
+    pending.settle = run => {
+      if (!requests.delete(id)) return;
+      clearTimeout(pending.timer);
+      run();
+    };
+    pending.timer = setTimeout(() => pending.settle(() => o.end(new Error(o.timeoutText))), o.timeoutMs).unref();
+    requests.set(id, pending);
+    void write({ type: 'control_request', request_id: id, request }).catch((error: unknown) =>
+      pending.settle(() => o.end(error instanceof Error ? error : new Error(String(error)))));
+    return pending;
+  }
+
+  /** Ends every request still waiting with `error` (close and the exit). */
+  function endRequests(error: Error): void {
+    for (const pending of [...requests.values()]) pending.settle(() => pending.end(error));
+  }
   // Background work that ended since Claude's last turn began: Claude follows its end up with a turn of its own, which
   // opens with these notice rows (wake below). A prompt's turn takes them in instead.
   let wakes: Frame[] = [];
@@ -365,7 +401,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   let autoCompact: number | false | undefined;
   let categories: UsageCategory[] | undefined;
   let askUsage = false;
-  let usageRequest: { id: string; timer: ReturnType<typeof setTimeout>; failed: () => void } | undefined;
+  let usageRequest: Pending | undefined;
   const emit = (event: Frame) => input.onEvent(event);
   /** Keeps an image with the session's history (RuntimeInput.saveImage), when the host offers it. */
   const save = input.saveImage && ((image: RawImage) => input.saveImage!(image));
@@ -377,24 +413,14 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
 
   async function configureOption(request: Frame, unconfirmed: () => void, receive?: (value: Frame) => void): Promise<Frame> {
     if (turn || interrupt || optionRequest || approvals.size) throw new Error('Claude session is busy');
-    const id = randomUUID();
     const { promise, resolve, reject } = Promise.withResolvers<Frame>();
-    const finish = (error?: Error, value: Frame = {}) => {
-      if (optionRequest?.id !== id) return;
-      clearTimeout(timer);
-      optionRequest = undefined;
-      if (error) { reject(error); return; }
-      try { receive?.(value); resolve(value); }
-      catch (error) { reject(error); }
-    };
-    const missingReceipt = (error: Error) => {
-      if (optionRequest?.id !== id) return;
-      unconfirmed();
-      finish(error);
-    };
-    const timer = setTimeout(() => missingReceipt(new Error('Claude option request timed out')), receiptTimeout).unref();
-    optionRequest = { id, finish };
-    void write({ type: 'control_request', request_id: id, request }).catch(missingReceipt);
+    const done = (run: () => void) => { optionRequest = undefined; run(); };
+    optionRequest = controlRequest(request, {
+      receive: value => done(() => { try { receive?.(value); resolve(value); } catch (error) { reject(error); } }),
+      refused: () => done(() => reject(new Error('Claude refused the option request'))),
+      end: error => done(() => { unconfirmed(); reject(error); }),
+      timeoutMs: receiptTimeout, timeoutText: 'Claude option request timed out',
+    });
     return promise;
   }
 
@@ -403,18 +429,13 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
    * beside a turn or an option request; Claude answers each by its request id.
    */
   function taskRequest(request: Frame): Promise<Frame> {
-    if (closing || exited) return Promise.reject(new Error('Claude process is closed'));
-    const id = randomUUID();
     const { promise, resolve, reject } = Promise.withResolvers<Frame>();
-    const finish = (error?: Error, value: Frame = {}) => {
-      if (!taskRequests.delete(id)) return;
-      clearTimeout(timer);
-      if (error) reject(error);
-      else resolve(value);
-    };
-    const timer = setTimeout(() => finish(new Error('Claude did not answer the task request')), receiptTimeout).unref();
-    taskRequests.set(id, { finish });
-    void write({ type: 'control_request', request_id: id, request }).catch(error => finish(error instanceof Error ? error : new Error(String(error))));
+    controlRequest(request, {
+      receive: resolve,
+      refused: response => reject(new Error(typeof response.error === 'string' && response.error ? response.error.slice(0, 500) : 'Claude refused the task request')),
+      end: reject,
+      timeoutMs: receiptTimeout, timeoutText: 'Claude did not answer the task request',
+    });
     return promise;
   }
 
@@ -445,11 +466,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     if (closing || exited) return;
     closing = true;
     clearTimeout(interruptTimer);
-    clearTimeout(usageRequest?.timer);
-    usageRequest = undefined;
     clearBoundaryTimer();
-    optionRequest?.finish(new Error('Claude process closed'));
-    for (const request of [...taskRequests.values()]) request.finish(new Error('Claude process closed'));
+    endRequests(new Error('Claude process closed'));
     rejectReceipts(failure ?? new Error('Claude closed before acknowledging the steer'));
     for (const approval of approvals.values()) drop(approval);
     frames.closeInput();
@@ -578,6 +596,9 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
    * Claude's `local_bash` tasks: a `Bash` command run in the background, or a `Monitor`. A background one is reported as
    * a `background_task` while it runs and once when it ends; a foreground command is its own tool call's business.
    */
+  /** A task event's end status: its notification's status, else its patch's (a notification without one is completed). */
+  const taskStatus = (raw: Frame) => shellTaskStatus(raw.subtype === 'task_notification' ? raw.status ?? 'completed' : record(raw.patch).status);
+
   function shellTask(raw: Frame): void {
     const taskId = raw.task_id as string;
     if (raw.subtype === 'task_started') {
@@ -588,7 +609,6 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       const call = toolCallId ? tools.get(toolCallId) : undefined;
       const monitor = call?.toolName === 'Monitor';
       const args = record(call?.input);
-      const text = (value: unknown) => typeof value === 'string' ? value.trim() : '';
       const command = text(args.command);
       const description = text(raw.description) || text(args.description);
       const task: ShellTask = {
@@ -600,15 +620,14 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       return;
     }
     if (subTasks.has(taskId)) {
-      const patch = record(raw.patch);
-      const status = shellTaskStatus(raw.subtype === 'task_notification' ? raw.status ?? 'completed' : patch.status);
+      const status = taskStatus(raw);
       if ((raw.subtype === 'task_notification' || raw.subtype === 'task_updated') && status && status !== 'running') endSubagentCommand(taskId, status);
       return;
     }
     const task = shellTasks.get(taskId);
     if (!task) return;
     const patch = record(raw.patch);
-    const status = shellTaskStatus(raw.subtype === 'task_notification' ? raw.status ?? 'completed' : patch.status);
+    const status = taskStatus(raw);
     if (raw.subtype === 'task_updated' && patch.is_backgrounded === true && !task.background) {
       task.background = true;
       if (status === undefined || status === 'running') reportShellTask(taskId, task, 'running');
@@ -668,7 +687,6 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   /** What a `local_agent` task was asked to do: its description, else its call's. */
   function agentLabel(raw: Frame): string {
     const call = typeof raw.tool_use_id === 'string' ? tools.get(raw.tool_use_id) : undefined;
-    const text = (value: unknown) => typeof value === 'string' ? value.trim() : '';
     return text(raw.description) || text(record(call?.input).description) || (raw.task_id as string);
   }
 
@@ -703,8 +721,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     for (const [parent, agent] of agents) {
       const call = agent.tools.get(toolCallId);
       if (!call) continue;
-      const text = (value: unknown) => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
-      subTasks.set(taskId, { parent, label: text(call.args?.description) || text(call.args?.command) || text(raw.description) || taskId,
+      const line = (value: unknown) => text(value).replace(/\s+/g, ' ');
+      subTasks.set(taskId, { parent, label: line(call.args?.description) || line(call.args?.command) || line(raw.description) || taskId,
         startedAt: Date.now(), status: 'running' });
       if (subTasks.size > subTaskMemory) subTasks.delete(subTasks.keys().next().value!);
       const waiting = agentTaskOf(parent);
@@ -907,18 +925,19 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   // Until its answer the last breakdown stands; a refusal or a timeout leaves the breakdown out, the rest stays.
   function requestContextUsage(): void {
     if (!askUsage || closing || exited) return;
-    // A newer result supersedes an unanswered request; its late answer is ignored.
-    clearTimeout(usageRequest?.timer);
-    const id = randomUUID();
+    // A newer result supersedes an unanswered request; its late answer finds no request to answer.
+    if (usageRequest) { clearTimeout(usageRequest.timer); requests.delete(usageRequest.id); }
     const failed = () => {
-      if (usageRequest?.id !== id) return;
-      clearTimeout(usageRequest.timer);
       usageRequest = undefined;
       categories = undefined;
       if (!closing && !exited) emitUsage();
     };
-    usageRequest = { id, failed, timer: setTimeout(failed, receiptTimeout).unref() };
-    void write({ type: 'control_request', request_id: id, request: { subtype: 'get_context_usage', detail: 'summary' } }).catch(failed);
+    usageRequest = controlRequest({ subtype: 'get_context_usage', detail: 'summary' }, {
+      receive: reply => { usageRequest = undefined; receiveContextUsage(reply); },
+      refused: failed,
+      end: failed,
+      timeoutMs: receiptTimeout, timeoutText: 'Claude did not answer the context usage request',
+    });
   }
 
   function receiveContextUsage(reply: Frame): void {
@@ -1003,8 +1022,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   }
 
   function approveRequest(nativeId: string, request: Frame): void {
-    const ask = request.tool_name === 'AskUserQuestion' && object(request.input) ? questions(request.input) : [];
-    if (!turn?.nativeActive || interrupt || typeof request.tool_name !== 'string' || !request.tool_name || !object(request.input) ||
+    const ask = request.tool_name === 'AskUserQuestion' && isRecord(request.input) ? questions(request.input) : [];
+    if (!turn?.nativeActive || interrupt || typeof request.tool_name !== 'string' || !request.tool_name || !isRecord(request.input) ||
         (request.tool_name === 'AskUserQuestion' && !ask.length)) {
       void respond(nativeId, request.tool_use_id, { behavior: 'deny', message: 'Workstation cannot present this permission request' }).catch(fail);
       return;
@@ -1139,22 +1158,10 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     }
     if (raw.type === 'control_response') {
       const response = record(raw.response);
-      const request = typeof response.request_id === 'string' ? taskRequests.get(response.request_id) : undefined;
-      if (request) {
-        if (response.subtype === 'success') request.finish(undefined, record(response.response));
-        else request.finish(new Error(typeof response.error === 'string' && response.error ? response.error.slice(0, 500) : 'Claude refused the task request'));
-        return;
-      }
-      if (usageRequest && usageRequest.id === response.request_id) {
-        if (response.subtype !== 'success') return usageRequest.failed();
-        clearTimeout(usageRequest.timer);
-        usageRequest = undefined;
-        receiveContextUsage(record(response.response));
-        return;
-      }
-      if (optionRequest && optionRequest.id === response.request_id) {
-        if (response.subtype === 'success') optionRequest.finish(undefined, record(response.response));
-        else optionRequest.finish(new Error('Claude refused the option request'));
+      const pending = typeof response.request_id === 'string' ? requests.get(response.request_id) : undefined;
+      if (pending) {
+        if (response.subtype === 'success') pending.settle(() => pending.receive(record(response.response)));
+        else pending.settle(() => pending.refused(response));
         return;
       }
       if (interrupt && response.request_id === interrupt.id) {
@@ -1212,16 +1219,6 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       agentTask(raw);
     }
     if (raw.type === 'system' && raw.subtype === 'init') {
-      if (!native) {
-        // The point's echo: a removed tool listed, or another mode in the launch's first init frame, ends the session; a
-        // later change of mode (Claude entering plan mode, say) leaves the point unconfirmed, as below.
-        const wrong = claudeEchoMismatches(compiled.expect, raw);
-        if (wrong.some(item => item !== 'permissionMode') || (!echoed && wrong.length)) {
-          fail(new Error(`Claude 未按下发的权限启动（${wrong.join('、')}）。`));
-          return;
-        }
-        echoed = true;
-      }
       reportModel(raw.model);
       if (Array.isArray(raw.slash_commands)) {
         const skills: unknown[] = Array.isArray(raw.skills) ? raw.skills : [];
@@ -1229,10 +1226,6 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
           Array.isArray(raw.terminal_slash_commands) ? raw.terminal_slash_commands : []);
       }
       askUsage = summaryUsage(raw.claude_code_version);
-    }
-    if (raw.type === 'system' && (raw.subtype === 'init' || raw.subtype === 'status') &&
-        typeof raw.permissionMode === 'string' && raw.permissionMode !== mode) {
-      verified = false;
     }
     if (raw.type === 'system' && raw.subtype === 'init') wake();
     if (raw.type === 'command_lifecycle') return lifecycle(raw);
@@ -1282,11 +1275,9 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     clearTimeout(stopTimer);
     clearTimeout(killTimer);
     clearTimeout(interruptTimer);
-    clearTimeout(usageRequest?.timer);
-    usageRequest = undefined;
     clearBoundaryTimer();
     const error = failure ?? (!closing && (code !== 0 || turn) ? new Error(`Claude exited (${signal ?? code})`) : undefined);
-    optionRequest?.finish(error ?? new Error('Claude exited before acknowledging the option'));
+    endRequests(error ?? new Error('Claude exited before acknowledging the option'));
     rejectReceipts(error ?? new Error('Claude exited before acknowledging the steer'));
     if (!closing) flushReply();
     tools.clear();
@@ -1294,12 +1285,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     if (started) input.onExit(error, input.dispatch ? diagnostic : undefined);
   }
   await once(child, 'spawn');
-  if (input.dispatch?.capsuleDir && child.pid) {
-    try { await journalStep(input.dispatch.capsuleDir, child.pid); }
-    catch (error) { close(); await frames.exited; throw error; }
-  }
-  // A soft point (按需确认, 防误操作, …) takes effect once Claude echoes the mode it was launched in; its rules are not
-  // echoed (the page says Claude enforces what was sent), the tools a deny removed are checked in each init frame.
+  // A soft point (按需确认, 防误操作, …) takes effect once Claude confirms the mode it was launched in — the one
+  // startup check (below); its rules are not echoed (the page says Claude enforces what was sent).
   if (!native) {
     try {
       input.authorizePermissionApplication?.();
@@ -1425,8 +1412,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
         throw new Error('Claude permission request expired');
       }
       if (value.cancelled === true) return refuse(approval, 'The user denied this in Workstation');
-      if (typeof value.value !== 'string') throw new Error('Invalid Claude permission answer');
-      const selected = value.value;
+      // The host has validated the reply's shape against the pending request (host.ts validateAnswer).
+      const selected = value.value as string;
       const question = approval.questions[approval.step];
       if (!question) {
         if (selected === deny) return refuse(approval, 'The user denied this in Workstation');

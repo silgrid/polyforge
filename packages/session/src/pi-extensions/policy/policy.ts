@@ -20,8 +20,6 @@ import { matchWith } from './match.ts';
 
 /** The environment variable carrying the policy (JSON of PolicyConfig). */
 export const POLICY_ENV = 'PF_PI_POLICY';
-/** The environment variable carrying the launch's nonce, echoed by the startup proof. */
-export const POLICY_NONCE_ENV = 'PF_PI_POLICY_NONCE';
 /** Set in a subagent's environment (subagents/runtime.ts SUBAGENT_ENV): no one answers its confirmations. */
 export const SUBAGENT_ENV = 'POLYFORGE_SUBAGENT';
 

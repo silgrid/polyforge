@@ -7,7 +7,7 @@
 // Duration constant below keeps its Go name and holds milliseconds.
 
 import { DefaultModelErrorGrace } from './rules.ts';
-import type { Granularity } from '../index.ts';
+import type { Granularity } from '../parse/index.ts';
 import { defaultSilence } from './translator.ts';
 
 /**

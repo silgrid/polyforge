@@ -285,7 +285,6 @@ export class SessionHost {
       catch { throw failure(502, '运行时没有报告命令列表。', { accepted: false }); }
     }
     verify();
-    this.authorizeCommand();
     return { commands };
   }
 
@@ -298,7 +297,6 @@ export class SessionHost {
     this.authorizeCommand();
     const capability = await this.permissionCapability();
     verify();
-    this.authorizeCommand();
     return this.permissionsSnapshot(capability);
   }
 
@@ -363,7 +361,6 @@ export class SessionHost {
     this.authorizeCommand();
     const catalog = includeCatalog ? await this.catalog() : undefined;
     verify();
-    this.authorizeCommand();
     return { ...this.optionsSnapshot(), catalog };
   }
 
@@ -374,7 +371,6 @@ export class SessionHost {
     if (listing) {
       await listing.catch(() => undefined);
       verify();
-      this.authorizeCommand();
     }
     if (this.optionsSnapshot().locked) throw this.busy();
     const change = selection(input, this.session.harness === 'pi');

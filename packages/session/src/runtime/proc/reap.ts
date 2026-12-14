@@ -11,21 +11,7 @@
 // The daemon id is the machine id persisted per Cell (cells/<p>/daemon-id, daemon/identity.go:29), so it survives
 // the restart the markers are read after.
 
-import { appendFile, mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
-import { cleanup, cleanupBoundMs, processStartStamp } from './cleanup.ts';
-
-const journal = (dir: string) => join(dir, 'runtime-state', 'spawn-journal.jsonl');
-
-/**
- * One { pid, started_at } line per derivation of the capsule spawn journal. #572 S4 removed its reader; the
- * two adapter call sites leave with the adapters' lane, and this writer goes with them.
- */
-export async function journalStep(dir: string, pid: number) {
-  const started_at = await processStartStamp(pid);
-  await mkdir(join(dir, 'runtime-state'), { recursive: true });
-  await appendFile(journal(dir), JSON.stringify({ pid, started_at }) + '\n');
-}
+import { cleanup, cleanupBoundMs } from './cleanup.ts';
 
 /** What reapOrphans works on (Go: the Runtime's MachineID bound by the caller). */
 export interface ReapOptions {

@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { open, readdir, realpath, rm } from 'node:fs/promises';
+import { open, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { object as record } from '@polyforge/contract';
 import { failure, refused } from './errors.ts';
@@ -11,7 +11,7 @@ import { toolArgs } from './tool-projection.ts';
 // The details of a Pi session's background work, read from what the Bundle's Pi extensions keep under the station's
 // HOME (pi-extensions/PROTOCOL.md §3, §7): a command's log, a background sub-agent's own session, and the record of
 // the process to stop. The routes name the work by the session and the extension's id; every path is rebuilt from
-// them and must resolve to itself, so nothing outside `~/.pi/agent/polyforge/<kind>/<session>/<id>/` is read.
+// them, so nothing outside `~/.pi/agent/polyforge/<kind>/<session>/<id>/` is named.
 
 export const piOutputLimit = 8 * 1024;
 const recordLimit = 64 * 1024;
@@ -22,19 +22,15 @@ const notFound = () => failure(404, '找不到这个后台任务。');
 
 async function workDir(kind: 'bg-tasks' | 'subagents', sessionId: string, taskId: string): Promise<string> {
   if (!isPathSegment(sessionId) || !isPathSegment(taskId)) throw notFound();
-  const root = polyforgeDataRoot();
-  try {
-    const base = await realpath(root);
-    const dir = join(base, kind, sessionId, taskId);
-    if (await realpath(join(root, kind, sessionId, taskId)) === dir) return dir;
-  } catch { /* missing */ }
-  throw notFound();
+  const dir = join(polyforgeDataRoot(), kind, sessionId, taskId);
+  await readdir(dir).catch(() => { throw notFound(); });
+  return dir;
 }
 
-/** A regular file opened without following a link, or undefined when there is none. */
+/** A regular file, or undefined when there is none. */
 async function openFile(path: string) {
   let handle;
-  try { handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
+  try { handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK); }
   catch { return; }
   const info = await handle.stat();
   if (info.isFile()) return { handle, size: info.size };
@@ -104,18 +100,13 @@ export async function stopPiBackground(sessionId: string, taskId: string, kind: 
  * Removes what the extensions keep for a deleted session: its commands' logs and records (`bg-tasks/<session>/`) and
  * its background sub-agents' sessions (`subagents/<session>/`). Call it once the session's Pi has exited, since its
  * session_shutdown may still write. Missing directories are fine; an id that is no path segment names nothing the
- * extensions wrote, so nothing is removed. A directory that does not resolve to itself under the data root (a link
- * on the way) is left alone; links inside are removed, not followed. Rejects only when a removal itself fails.
+ * extensions wrote, so nothing is removed. Rejects only when a removal itself fails.
  */
 export async function removePiBackground(sessionId: string): Promise<void> {
   if (!isPathSegment(sessionId)) return;
-  let base: string;
-  try { base = await realpath(polyforgeDataRoot()); } catch { return; }
-  await Promise.all((['bg-tasks', 'subagents'] as const).map(async kind => {
-    const dir = join(base, kind, sessionId);
-    try { if (await realpath(dir) !== dir) return; } catch { return; }
-    await rm(dir, { recursive: true, force: true });
-  }));
+  const root = polyforgeDataRoot();
+  await Promise.all((['bg-tasks', 'subagents'] as const).map(kind =>
+    rm(join(root, kind, sessionId), { recursive: true, force: true }).catch(() => {})));
 }
 
 /**

@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { open, realpath } from 'node:fs/promises';
+import { open, readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { backgroundId } from '../../contract/src/index.ts';
@@ -14,8 +14,7 @@ import { toolArgs } from './tool-projection.ts';
 // A Claude sub-agent's own session, read from the sidecar Claude writes beside the session's transcript:
 // `<config>/projects/<project>/<session>/subagents/agent-<agentId>.jsonl` and its `.meta.json` (the agent's type). The
 // agent id is Claude's task id (task_started / background_tasks_changed), which the adapter reports as the background
-// task's id and the card's `agent.agentId`. Read only; the path is rebuilt from the session and the id and must resolve
-// to itself, so nothing outside the session's `subagents/` directory is read.
+// task's id and the card's `agent.agentId`. Read only; the path is rebuilt from the session and the id.
 
 const transcriptLimit = 16 * 1024 * 1024;
 const metaLimit = 64 * 1024;
@@ -24,22 +23,20 @@ const notFound = () => failure(404, '找不到这个子 Agent 的记录。');
 
 async function openFile(path: string) {
   let handle;
-  try { handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
+  try { handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK); }
   catch { return; }
   const info = await handle.stat();
   if (info.isFile()) return { handle, size: info.size };
   await handle.close();
 }
 
-/** The session's `subagents/` directory, when it is a directory reached with no link on the way. */
+/** The session's `subagents/` directory. */
 async function sidecarDir(sessionId: string, config: string): Promise<string> {
   const transcript = await claudeTranscript(sessionId, config).catch(() => undefined);
   if (!transcript) throw notFound();
   const dir = join(dirname(transcript.path), sessionId, 'subagents');
-  try {
-    if (await realpath(dir) === join(await realpath(dirname(transcript.path)), sessionId, 'subagents')) return dir;
-  } catch { /* missing */ }
-  throw notFound();
+  await readdir(dir).catch(() => { throw notFound(); });
+  return dir;
 }
 
 const text = (content: unknown): string => typeof content === 'string' ? content

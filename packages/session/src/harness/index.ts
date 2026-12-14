@@ -7,16 +7,8 @@ export {
   normalizeCandidate,
 } from '@polyforge/contract/host';
 
-export {
-  of,
-  effortArgs,
-  newSessionID,
-  validSessionID,
-  claudeProjectDirName,
-  locateClaudeSession,
-  claudeSubagentFiles,
-} from './harness.ts';
+export { of, effortArgs } from './harness.ts';
 
 export { conciseRule } from './concise.ts';
 
-export { stepProhibitedActions, taskProhibitedActions } from './prohibited.ts';
+export { taskProhibitedActions } from './prohibited.ts';

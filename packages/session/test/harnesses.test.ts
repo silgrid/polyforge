@@ -12,29 +12,21 @@ const piPackage = '@earendil-works/pi-coding-agent';
 const checkFailed = (label: string, minimum: string, host = 'registry.npmmirror.com') =>
   `无法从 npm 源 ${host} 查询 ${label} 的最新受支持版本（不低于 ${minimum}），请检查主机网络或换一个 npm 源后重试。`;
 const foreignInstall = (id: string) => `~/.local/bin/${id} 不是主机安装的，请按原方式更新，或移走后由主机安装。`;
-/** A fixture tarball's bytes, and their SRI as a registry's dist.integrity names them. */
-const tarballBytes = (version: string) => Buffer.from(`fixture tarball ${version}`);
-const integrityOf = (bytes: Buffer) => `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
 
 /**
- * A registry stand-in for `fetch`: `answer(name, origin)` gives the latest tag and the versions a registry lists, or an
- * HTTP status to answer with; each listed version carries a dist as a real one does, its tarball served from the same
- * origin (through `tamper`). `seen` collects `<host> <package>` for each metadata lookup.
+ * A registry stand-in for `fetch`: `answer(name, origin)` gives the latest tag and the versions a registry lists, or
+ * an HTTP status to answer with. `seen` collects `<host> <package>` for each metadata lookup.
  */
 function fakeRegistry(answer: (name: string, origin: string) => { latest: string; versions: string[]; engines?: string } | number,
-  seen: string[] = [], tamper = (bytes: Buffer, _origin: string) => bytes): typeof fetch {
+  seen: string[] = []): typeof fetch {
   return async url => {
     const target = new URL(String(url));
-    if (target.pathname.includes('/-/')) {
-      return new Response(tamper(tarballBytes(decodeURIComponent(target.pathname.split('/-/')[1])), target.origin));
-    }
     const name = decodeURIComponent(target.pathname.split('/').at(-1)!);
     seen.push(`${target.host} ${name}`);
     const answered = answer(name, target.origin);
     if (typeof answered === 'number') return new Response('', { status: answered });
     return Response.json({ name, 'dist-tags': { latest: answered.latest }, versions: Object.fromEntries(answered.versions.map(version =>
-      [version, { dist: { tarball: `${target.origin}${target.pathname}/-/${version}`, integrity: integrityOf(tarballBytes(version)) },
-        ...(answered.engines ? { engines: { node: answered.engines } } : {}) }])) });
+      [version, { ...(answered.engines ? { engines: { node: answered.engines } } : {}) }])) });
   };
 }
 const noLookup: typeof fetch = async () => assert.fail('a harness the workstation does not manage is never looked up on npm');
@@ -181,8 +173,8 @@ test('the first install takes the newest supported release from npm, never a pin
   npm = 'current';
   assert.deepEqual(await initialize(), { id: 'pi', state: 'ready', version: '1.7.0' });
   assert.deepEqual(specs, [`${piPackage}@1.7.0`]);
-  // Three lookups on the chosen registry (npmmirror by default); the official registry only for the install's integrity.
-  assert.deepEqual(lookups, [...Array(3).fill(`registry.npmmirror.com ${piPackage}`), `registry.npmjs.org ${piPackage}`]);
+  // Three lookups, all on the chosen registry (npmmirror by default): the failed ones and the successful one.
+  assert.deepEqual(lookups, [...Array(3).fill(`registry.npmmirror.com ${piPackage}`)]);
 });
 
 test('an installed command that does not answer its version check in time fails the install and says so', { timeout: 30_000 }, async t => {
@@ -212,7 +204,7 @@ test('an installed command that does not answer its version check in time fails 
   assert.match(row.detail ?? '', /^步骤：版本检查（期望 1\.7\.0）\n命令：~\/\.local\/bin\/pi --offline --version\n错误：/);
 });
 
-test('installs from the chosen npm registry, checks the tarball against the official one, and says why it refused', { timeout: 30_000 }, async t => {
+test('installs from the chosen npm registry, keeps a custom https registry in the state directory, and says why npm failed', { timeout: 30_000 }, async t => {
   const { npmRegistries, registryUrl } = await import('../src/harnesses.ts');
   const root = await mkdtemp(join(tmpdir(), 'station-harness-registry-'));
   const restore = restoreEnv(['PF_STATION_PI', 'PF_STATION_CLAUDE']);
@@ -220,7 +212,6 @@ test('installs from the chosen npm registry, checks the tarball against the offi
   delete process.env.PF_STATION_PI;
   delete process.env.PF_STATION_CLAUDE;
   t.mock.method(console, 'error', () => {});
-  const warned = t.mock.method(console, 'warn', () => {});
   const workspace = join(root, 'workspace');
   const state = join(root, 'state');
   await mkdir(workspace, { recursive: true });
@@ -235,19 +226,12 @@ test('installs from the chosen npm registry, checks the tarball against the offi
     assert.equal(registryUrl(refused), undefined, String(refused));
   }
 
-  let officialDown = false;
-  let officialLists = true;
-  let tamper: 'none' | 'mirror' | 'custom' = 'none';
   const seen: string[] = [];
-  const request = fakeRegistry((_name, origin) => {
-    if (origin === 'https://registry.npmjs.org' && officialDown) throw new TypeError('fetch failed');
-    return { latest: '1.7.0', versions: origin === 'https://registry.npmjs.org' && !officialLists ? ['1.6.0'] : ['1.7.0'] };
-  }, seen, (bytes, origin) => tamper !== 'none' && origin !== 'https://registry.npmjs.org' ? Buffer.from('tampered') : bytes);
+  const request = fakeRegistry(() => ({ latest: '1.7.0', versions: ['1.7.0'] }), seen);
   const installs: { spec: string; registry: string }[] = [];
   let npmTimesOut = false;
-  const install = async ({ spec, tarball, registry }: { spec: string; tarball: string; registry: string }, prefix: string) => {
+  const install = async ({ spec, registry }: { spec: string; registry: string }, prefix: string) => {
     installs.push({ spec, registry });
-    assert.deepEqual(await readFile(tarball), tarballBytes('1.7.0'));
     // execFile's error when its 10 min timeout killed npm.
     if (npmTimesOut) throw Object.assign(new Error('Command failed: npm install'), { killed: true, signal: 'SIGKILL', code: null, stderr: '' });
     const bin = join(prefix, 'lib/node_modules', piPackage, 'dist/bundle/cli.js');
@@ -268,40 +252,12 @@ test('installs from the chosen npm registry, checks the tarball against the offi
     return harnesses;
   };
 
-  // By default npmmirror: its metadata and tarball, the official registry's integrity, npm with the mirror for the rest.
+  // By default npmmirror: its metadata, npm installing the spec from the mirror.
   const first = fresh();
   assert.deepEqual((await first.snapshot()).registry, { choice: 'npmmirror', url: npmRegistries.npmmirror });
   assert.deepEqual(await attempt(first), { id: 'pi', state: 'ready', version: '1.7.0' });
-  assert.deepEqual(seen.splice(0), [`registry.npmmirror.com ${piPackage}`, `registry.npmjs.org ${piPackage}`]);
+  assert.deepEqual(seen.splice(0), [`registry.npmmirror.com ${piPackage}`]);
   assert.deepEqual(installs.splice(0), [{ spec: `${piPackage}@1.7.0`, registry: npmRegistries.npmmirror }]);
-
-  // A tarball that is not the official one is refused before npm runs.
-  tamper = 'mirror';
-  const tampered = await attempt(fresh());
-  assert.equal(tampered.error, `${piPackage}@1.7.0 的主包与官方源的校验值不一致，已拒绝安装。`);
-  assert.match(tampered.detail ?? '', /^步骤：核对主包\n所选源：https:\/\/registry\.npmmirror\.com\/\n地址：.*\n期望：sha512-.*\n实际：sha512-/);
-  assert.deepEqual<typeof installs>(installs, []);
-  // A release the official registry does not list is refused too.
-  tamper = 'none';
-  officialLists = false;
-  assert.equal((await attempt(fresh())).error, `官方源 registry.npmjs.org 没有 ${piPackage}@1.7.0 的校验值，已拒绝安装。`);
-  assert.deepEqual<typeof installs>(installs, []);
-  officialLists = true;
-
-  // The official registry unreachable: the chosen registry's own integrity checks it, and the log says so.
-  officialDown = true;
-  seen.length = 0;
-  assert.equal((await attempt(fresh())).state, 'ready');
-  assert.deepEqual(installs.splice(0).map(row => row.registry), [npmRegistries.npmmirror]);
-  assert.ok(warned.mock.calls.some(call => /^\[harnesses\] Pi .*未能与官方源核对（fetch failed），按所选源 https:\/\/registry\.npmmirror\.com\/ 的校验值核对。$/
-    .test(String(call.arguments[0]))));
-  // …and a mismatch then names the chosen registry and that the official check did not happen.
-  tamper = 'mirror';
-  const unverified = await attempt(fresh());
-  assert.equal(unverified.error, `${piPackage}@1.7.0 的主包与所选源的校验值不一致，已拒绝安装。`);
-  assert.match(unverified.detail ?? '', /未能与官方源核对（fetch failed）/);
-  tamper = 'none';
-  officialDown = false;
 
   // npm killed by its 10 min limit: the reason says so.
   npmTimesOut = true;
@@ -309,7 +265,7 @@ test('installs from the chosen npm registry, checks the tarball against the offi
   installs.length = 0;
   npmTimesOut = false;
 
-  // A custom https registry is kept in the state directory, and every later lookup, download and npm run uses it.
+  // A custom https registry is kept in the state directory, and every later lookup and npm run uses it.
   const custom = fresh();
   assert.equal(await custom.setRegistry('http://npm.example.test/', () => {}), '请填写 https 开头的 npm 源地址（不含用户名和密码）。');
   assert.equal(await custom.setRegistry('https://npm.example.test/repo?x=1', () => {}), undefined);
@@ -319,8 +275,8 @@ test('installs from the chosen npm registry, checks the tarball against the offi
   const reopened = fresh();
   assert.deepEqual((await reopened.snapshot()).registry, { choice: 'custom', url: 'https://npm.example.test/repo/' });
   seen.length = 0;
-  assert.equal((await attempt(reopened)).state, 'ready');
-  assert.deepEqual(seen, [`npm.example.test ${piPackage}`, `registry.npmjs.org ${piPackage}`]);
+  assert.equal(((await attempt(reopened))).state, 'ready');
+  assert.deepEqual(seen, [`npm.example.test ${piPackage}`]);
   assert.deepEqual(installs.splice(0), [{ spec: `${piPackage}@1.7.0`, registry: 'https://npm.example.test/repo/' }]);
   // An unauthorized choice changes nothing.
   await assert.rejects(reopened.setRegistry('npmjs', () => { throw new Error('signed out'); }), /signed out/);

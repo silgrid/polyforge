@@ -39,18 +39,15 @@ export const capabilities: CapabilityMatrix = Object.freeze({
   }),
 });
 
-/** How each dimension of a point would be enforced on a harness, and what to say about it. */
+/** How each dimension of a point would be enforced on a harness. */
 export function enforcement(harness: Harness, access: Access): Enforcement {
   const row = capabilities[harness];
-  const used: Capability[] = [row.autonomy[access.autonomy], row.files[access.files], row.network[access.network],
-    ...(access.confirm.length > 0 ? [row.confirm] : []), ...(access.deny.length > 0 ? [row.deny] : [])];
-  const strengths: AccessStrengths = {
+  return { strengths: {
     autonomy: row.autonomy[access.autonomy].strength,
     files: row.files[access.files].strength,
     network: row.network[access.network].strength,
     // an empty list has nothing to enforce
     confirm: access.confirm.length > 0 ? row.confirm.strength : 'native',
     deny: access.deny.length > 0 ? row.deny.strength : 'native',
-  };
-  return { strengths, notes: [...new Set(used.flatMap(c => c.reasons))] };
+  } };
 }

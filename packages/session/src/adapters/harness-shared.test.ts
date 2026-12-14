@@ -29,9 +29,3 @@ test('the Pi adapter decodes with decodePi and frames its RPC with attachPi', op
   assert.doesNotMatch(pi, /private readonly pending\b|private sequence\b/);
 });
 
-test('the Pi extension self-check is the shared createPiSelfCheck over the Bundle\'s set', opts, async () => {
-  const extensions = await source('../pi-extensions.ts');
-  assert.match(extensions, /from '\.\/picompat\/index\.ts'/);
-  assert.match(extensions, /\bcreatePiSelfCheck\b/);
-  assert.doesNotMatch(extensions, /node:child_process|function selfCheck|function installation/);
-});

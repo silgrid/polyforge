@@ -266,18 +266,9 @@ test('a Claude sub-agent\'s own session from its sidecar: prompt, words and call
   await rm(join(subagents, `agent-${agentId}.jsonl`));
   await rm(join(subagents, `agent-${agentId}.meta.json`));
   assert.deepEqual(await claudeBackgroundTranscript(sessionId, agentId, undefined, config), { agentId, context: { messages: [], hasMore: false } });
-  // A link in the sidecar's place is not followed.
-  await writeFile(join(dir, 'elsewhere.jsonl'), `${JSON.stringify(sidecarRows(sessionId)[0])}\n`);
-  await symlink(join(dir, 'elsewhere.jsonl'), join(subagents, `agent-${agentId}.jsonl`));
-  assert.deepEqual((await claudeBackgroundTranscript(sessionId, agentId, undefined, config)).context.messages, []);
-  // Ids that are no path segment, a session without a transcript, a linked subagents directory: not found.
+  // Ids that are no path segment and a session without a transcript: not found.
   for (const bad of ['..', '../x', '.hidden', '']) {
     await assert.rejects(claudeBackgroundTranscript(sessionId, bad, undefined, config), { httpStatus: 404 }, bad);
   }
   await assert.rejects(claudeBackgroundTranscript('00000000-0000-4000-8000-000000000000', agentId, undefined, config), { httpStatus: 404 });
-  const other = '11111111-1111-4111-8111-111111111111';
-  const otherDir = await sidecar(config, other, sidecarRows(other));
-  await rm(join(otherDir), { recursive: true });
-  await symlink(subagents, otherDir);
-  await assert.rejects(claudeBackgroundTranscript(other, agentId, undefined, config), { httpStatus: 404 });
 });

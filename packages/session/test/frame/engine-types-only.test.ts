@@ -58,7 +58,7 @@ function engineReferences(file: string, text: string): string[] {
 async function harnessSources(): Promise<string[]> {
   // The engine-facing harness stays independent of the step driver that consumes it.
   const files = [join(src, 'index.ts')];
-  for (const dir of ['access', 'frame', 'parse', 'picompat']) files.push(...await sources(join(src, dir)));
+  for (const dir of ['access', 'frame', 'parse']) files.push(...await sources(join(src, dir)));
   return files;
 }
 
