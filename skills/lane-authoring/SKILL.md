@@ -105,8 +105,8 @@ verdict: fixup
   在场不等于通过：还要对照正文查退出码、提交、单元和命令覆盖。
 - `pf run decide <票> --next review --expect build@1 --why "快检通过" --evidence <证据号>`
   是一条决定的形状。用实际步骤和轮次；写清证据和理由，决定会记到工单。
-  返工用 `--rework <步骤>`，停票用 `--park`，结束用 `--done` 或 `--fail`。
-  `pf msg send --to owner` 只提问，不替代停票。引用放行原话用 `--per-owner <消息号>`。
+  返工用 `--rework <步骤>`，停票用 `--park --question '<一句话问题>'`（停票与提问是同一操作，工具把这句话作为唯一一条消息发到 owner 信箱），结束用 `--done` 或 `--fail`。
+  `pf msg send --to owner` 只提问，不替代停票；停票等答复用 decide 的 `--park --question` 一步完成。引用放行原话用 `--per-owner <消息号>`。
 - 同步、发布、合入、收尾用 `pf run sync|publish|merge|wrap`，不是让步骤手工代做。
   需要时用 `pf run stop` 停当前会话；集成或发版可查 `landings`、`known-red`、`release-object`。
 

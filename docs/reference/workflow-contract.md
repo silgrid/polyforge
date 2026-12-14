@@ -179,16 +179,19 @@ session asynchronously. On wake, reread the run and check the handoff.
 
 Record one decision with `pf run decide <wi> --expect <step>@<round>
 --why TEXT` and exactly one of `--next ID`, `--rework ID`, `--park`,
-`--done`, `--fail`. Cite evidence with `--evidence ID` (repeatable).
-A stale expectation is refused: reread before acting. Only `--rework`
-spends the rework allowance. Decisions go in the ledger and on the work
-item; retry pending comments after a disconnect.
+`--done`, `--fail`. Cite evidence with repeated `--evidence ID`; a
+decision that cites none automatically references the step's latest
+recorded evidence. A stale expectation is refused: reread before acting.
+Only `--rework` spends the rework allowance. Decisions go in the ledger
+and on the work item; retry pending comments after a disconnect.
 
-An owner question sent with `pf msg send --to owner` does not park the
-item. Park separately. When acting on permission, `--per-owner MESSAGE_ID`
-identifies the owner's message on this item. The guard checks the reference,
-not whether the words waive these particular failures. The butler must
-read them. Cancellation requires owner consent.
+`--park` requires `--question TEXT` and sends that question to the
+owner's inbox in the same operation — exactly one message per park,
+never a separate send. An owner question sent with `pf msg send --to
+owner` does not park the item. When acting on permission, `--per-owner
+MESSAGE_ID` identifies the owner's message on this item. The guard checks
+the reference, not whether the words waive these particular failures.
+The butler must read them. Cancellation requires owner consent.
 
 `pf run sync` takes the landing lock; after a conflict use the brief and
 `--continue`. `pf run publish` pushes forward and opens or updates the PR.

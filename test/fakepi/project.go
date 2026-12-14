@@ -249,7 +249,7 @@ func (e projectWake) play(dir string) error {
 				return err
 			}
 			if why != "" {
-				return decide(why, "--park")
+				return decide(why, "--park", "--question", "Replan the ticket for the changed goal?")
 			}
 		} else if !hubUnavailable(err) {
 			return fmt.Errorf("file show %s: %w", e.WI, err)
@@ -288,7 +288,7 @@ func (e projectWake) play(dir string) error {
 			}
 		}
 		if r.Handoff.Status != "done" {
-			return decide(r.parkReason(), "--park")
+			return decide(r.parkReason(), "--park", "--question", r.Handoff.Body)
 		}
 		if next := r.nextStep(steps, i+1); next != "" {
 			if err := decide(r.Step+" handed off", "--next", next); err != nil {
@@ -327,7 +327,7 @@ func (e projectWake) play(dir string) error {
 	history.exitLimit = script.ProjectExitLimit
 	flags, park := history.retry(r)
 	if park != "" {
-		return decide(park, "--park")
+		return decide(park, "--park", "--question", "How should this stuck step proceed?")
 	}
 	return step(r.Step, flags...)
 }

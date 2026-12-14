@@ -14,6 +14,7 @@ import { check } from './check.ts';
 export type { Claim, ProjectSettings } from './start.ts';
 export type { CommandInput } from './commands.ts';
 import { join } from 'node:path';
+import { butlerAddress } from '@polyforge/messaging';
 import { returnedToDraft, type Guard, type Decision, type Expect, type Run, type LedgerEntry } from '../guard/index.ts';
 import { isReplanBlock, ReplanReasonPrefix } from '../workflow/prep.ts';
 import { evidence, handoff, handoffs, validateHandoff, type HandoffInput } from './records.ts';
@@ -36,7 +37,7 @@ export type ToolInputs = {
   '/run/show': Ticket;
   '/run/check': Ticket & { step: string };
   '/run/evidence': Ticket & { step?: string; label?: string; head?: string };
-  '/run/decide': Ticket & Omit<Decision, 'kind'> & { expect: Expect };
+  '/run/decide': Ticket & Omit<Decision, 'kind'> & { expect: Expect; question?: string };
   '/run/stop': Ticket;
   '/run/sync': Ticket & { continue?: boolean };
   '/run/publish': Ticket;
@@ -93,7 +94,7 @@ export function runTools(options: ToolOptions) {
       guard.get(wi);
       return evidence(dir(wi), filter);
     },
-    '/run/decide': async ({ wi, expect, ...decision }: ToolInputs['/run/decide']) => {
+    '/run/decide': async ({ wi, expect, question, ...decision }: ToolInputs['/run/decide']) => {
       if (decision.action === 'park') {
         delete decision.target;
         if (isReplanBlock(decision.why)) {
@@ -101,8 +102,20 @@ export function runTools(options: ToolOptions) {
           decision.target = guard.get(wi).lane.header.steps[0].id;
         }
       }
+      // A decision without citations speaks for the step it decides on: its latest evidence.
+      if (!decision.evidence?.length) {
+        const latest = evidence(dir(wi)).findLast(e => e.step === guard.get(wi).step);
+        if (latest) decision.evidence = [latest.id];
+      }
       try {
         const run = await guard.apply(wi, { ...decision, kind: 'decision' }, expect);
+        // The park and its question are one operation: exactly one owner message per recorded park.
+        if (question !== undefined) {
+          if (!options.mailbox) throw new Error('Mailbox service unavailable');
+          const scope = { hub: options.hub, project: run.lane.project };
+          await options.mailbox.for({ kind: 'butler' }, scope)
+            .send(butlerAddress(scope), 'owner', { text: question, ref: { wi } });
+        }
         return { run, ledgerSeq: run.seq };
       } finally {
         if (guard.get(wi).status !== 'active') life.release(wi);

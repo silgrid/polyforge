@@ -274,7 +274,7 @@ func TestInvalidYamlBlocksAndResumeContinues(t *testing.T) {
 		return r.Step == "fix" && r.Awaiting == "butler" && r.Session == ""
 	})
 	d.pf(t, "run", "decide", wi, "--next", "review", "--why", "fix handed off", "--expect", "fix@1")
-	d.pf(t, "run", "decide", wi, "--park", "--why", "Workspace repair: "+msg, "--expect", "review@2")
+	d.pf(t, "run", "decide", wi, "--park", "--question", "Repair the workspace configuration and continue?", "--why", "Workspace repair: "+msg, "--expect", "review@2")
 	inst.waitWIStatus(t, wi, "paused", 60*time.Second)
 	if r := gateRun(t, dir); r.Status != "needs_owner" || r.Step != "review" {
 		t.Fatalf("lost review checkpoint: %+v", r)

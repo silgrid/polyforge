@@ -175,7 +175,7 @@ The station returns JSON for these tools.
 | `pf run step <wi> <step> [--resume] [--model MODEL] [--note TEXT]` | Start or resume a step session. Its result arrives separately. |
 | `pf run evidence <wi> [--step ID] [--label LABEL] [--head HEAD]` | Read recorded evidence, optionally filtered. |
 | `pf run check <wi> <step>` | Check what the step owes against current repository heads. |
-| `pf run decide <wi> --expect STEP@ROUND --why TEXT ACTION` | Record one decision for that step and round. |
+| `pf run decide <wi> --expect STEP@ROUND --why TEXT ACTION` | Record one decision for that step and round. `--park` requires `--question TEXT`. |
 | `pf run sync <wi> [--continue]` | Synchronize the working branches, or continue after resolving conflicts. |
 | `pf run publish <wi>` / `pf run merge <wi> [--heads JSON]` | Publish or merge the specified work. |
 | `pf run wrap <wi>` | Write the wrap report and follow-ups. |
@@ -183,10 +183,13 @@ The station returns JSON for these tools.
 | `pf run landings`, `pf run known-red [list\|open\|close]`, `pf run release-object` | Read project landings, manage known failures or select the release object. Supply `--project NAME` outside the project butler. |
 
 A decision takes exactly one action: `--next STEP`, `--rework STEP`,
-`--park`, `--done` or `--fail`. Cite evidence with repeated `--evidence ID`.
-Use `--per-owner MESSAGE_ID` only for an explicit owner instruction on the
-item. If the expected step or round has changed, read the run again before
-deciding. For example:
+`--park`, `--done` or `--fail`. Cite evidence with repeated `--evidence ID`;
+a decision that cites none automatically references the step's latest
+recorded evidence. `--park` requires `--question TEXT` and sends that
+question to the owner's inbox in the same operation — exactly one message
+per park, never a separate send. Use `--per-owner MESSAGE_ID` only for an
+explicit owner instruction on the item. If the expected step or round has
+changed, read the run again before deciding. For example:
 
 ```sh
 pf run show demo#7
@@ -1462,8 +1465,9 @@ The step never needs an AIHub key.
   `pf file note` (below); nobody concludes one.
 
 A step can message its own butler with `pf msg send --to butler --text TEXT`.
-A question does not itself park the ticket. The butler can ask the owner
-and use `pf run decide` to park it. A session ending without a handoff
+A question does not itself park the ticket. The butler parks and asks in
+one call: `pf run decide --park --question TEXT` sends the question to the
+owner's inbox in the same operation. A session ending without a handoff
 also wakes the butler; it is not evidence of success.
 
 ## `pf watch <wi> --transcript` — a step agent's conversation

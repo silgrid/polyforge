@@ -21,7 +21,7 @@ function play(message) {
       if (r.handoff.status === 'fail') {
         decide(`${r.step}: ${r.handoff.body}`, '--rework', 'fix');
         if (run('show').status === 'active') step('fix');
-      } else if (r.handoff.status !== 'done') decide(r.handoff.body, '--park');
+      } else if (r.handoff.status !== 'done') decide(r.handoff.body, '--park', '--question', r.handoff.body);
       else if (r.step === 'fix') {
         decide('Fix handed off', '--next', 'review');
         step('review');
@@ -33,7 +33,7 @@ function play(message) {
       const changes = readFileSync(ledger, 'utf8').trim().split('\n').map(line => JSON.parse(line).change);
       const last = changes.at(-1);
       if (last.kind === 'step.overtime') {
-        if (changes.filter(c => c.kind === last.kind).length > 1) decide(`${r.step} timed out again`, '--park');
+        if (changes.filter(c => c.kind === last.kind).length > 1) decide(`${r.step} timed out again`, '--park', '--question', `How should ${r.step} proceed after timing out again?`);
         else step(r.step, '--resume');
       } else if (last.cause === 'model_hung') {
         const models = r.settings.step?.[r.step]?.models ?? r.settings.models;

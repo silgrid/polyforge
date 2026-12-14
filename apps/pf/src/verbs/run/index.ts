@@ -78,13 +78,17 @@ export async function toolCommand(argv: string[], call: Call, signal?: AbortSign
   const [wi, ...tail] = args;
   if (!wi || wi.startsWith('--')) throw new Error('Expected work item');
   if (path === '/run/decide') {
-    const { values, positionals, required } = parse(tail, ['--next', '--rework', '--why', '--expect', '--evidence', '--per-owner'], ['--done', '--park', '--fail']);
+    const { values, positionals, required } = parse(tail, ['--next', '--rework', '--why', '--expect', '--evidence', '--per-owner', '--question'], ['--done', '--park', '--fail']);
     const expect = /^(.*)@(\d+)$/.exec(required('expect'));
     if (!expect) throw new Error('Expected step@round');
     const actions = (['next', 'rework', 'done', 'park', 'fail'] as const).filter(a => values[a]);
     if (actions.length !== 1 || (positionals.length && !values.evidence)) throw new Error('Expected one decision');
     const [action] = actions;
+    if (action === 'park' ? values.question === undefined : values.question !== undefined) {
+      throw new Error(action === 'park' ? 'Expected --question' : 'Unexpected --question');
+    }
     return send({ wi, action, why: required('why'), expect: { step: expect[1], round: Number(expect[2]) },
+      ...(action === 'park' && { question: required('question') }),
       ...(['next', 'rework'].includes(action) && { target: required(action) }),
       ...(values.evidence && { evidence: [...values.evidence as string[], ...positionals] }),
       ...(values['per-owner'] && { perOwner: required('per-owner') }) });
@@ -122,7 +126,7 @@ export const verbs: Record<string, Verb> = {
       '       pf run step <wi> <step> [--resume] [--model MODEL] [--note TEXT]\n' +
       '       pf run evidence <wi> [--step ID] [--label LABEL] [--head HEAD]\n' +
       '       pf run check <wi> <step>\n' +
-      '       pf run decide <wi> (--next STEP|--rework STEP|--park|--done|--fail) --why TEXT --expect STEP@ROUND [--evidence ID]... [--per-owner ID]\n' +
+      '       pf run decide <wi> (--next STEP|--rework STEP|--park --question TEXT|--done|--fail) --why TEXT --expect STEP@ROUND [--evidence ID]... [--per-owner ID]\n' +
       '       pf run sync <wi> [--continue] | pf run merge <wi> [--heads JSON]\n' +
       '       pf run landings | release-object [--project NAME] [--from REF] [--to REF]\n' +
       '       pf run known-red [list|open|close] [--project NAME] [--data JSON]',
