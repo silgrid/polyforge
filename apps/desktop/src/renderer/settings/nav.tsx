@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ClaudeLogin } from './ClaudeLogin.tsx';
+import { ClaudeLogin } from '@polyforge/ui/session';
 import { AppearancePage, appearanceSummary, PreferencesPage, TerminalPage, terminalSummary } from './SettingsInterface.tsx';
 import { SettingsFeedback } from './SettingsFeedback.tsx';
 import { SettingsGitPage } from './SettingsGitHub.tsx';

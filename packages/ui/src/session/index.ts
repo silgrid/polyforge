@@ -1,6 +1,8 @@
 import { createElement, Fragment, type ReactNode } from 'react';
 import type { HistoryTool, HistoryNotice, Message } from '@polyforge/contract';
 
+export { ClaudeLogin } from './ClaudeLogin.tsx';
+
 export type RowRenderers = {
   message(value: Message & { entryId: string }): ReactNode;
   tool(value: HistoryTool): ReactNode;
