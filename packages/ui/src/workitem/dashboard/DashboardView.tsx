@@ -10,7 +10,7 @@ import type { ClientState } from '@polyforge/ui/kit/state';
 import { menuClosing } from '@polyforge/ui/kit/browser';
 import { usePhone } from '@polyforge/ui/kit/browser';
 import { FailureReason } from '@polyforge/ui/kit/components';
-import type { SettingsPage, SettingsTarget } from '@polyforge/ui/settings';
+import type { SettingsOpenPage, SettingsOpenTarget } from './parts.tsx';
 import { Button, EmptyState, ErrorDetail } from '@polyforge/ui/kit/components';
 import { ActivePage } from './ActivePage.tsx';
 import type { ActiveView } from './ActivePage.tsx';
@@ -31,7 +31,7 @@ type Props = {
   blocked?: string; connectionAction?: { label: string; run: () => void };
   /** This host's AIHubs (the workspace index's Cells); undefined while that read runs. */
   cells?: readonly CellRef[]; cellsError?: string;
-  openSettings: (page: SettingsPage, target?: SettingsTarget) => void;
+  openSettings: (page: SettingsOpenPage, target?: SettingsOpenTarget) => void;
   /** 「在「工单」中打开 ›」, for a work item of a project this host maps. */
   onOpenWorkItem?: (wi: string) => void;
   /** The page's saved choices, from the shell's one UI-state store, and how to change them. */
