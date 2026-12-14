@@ -1,10 +1,10 @@
 import { matchWorkspace, type LaneHeader } from '@polyforge/contract';
 import { ConfigConflict, resolvePath } from '@polyforge/settings';
 import type {
-  ConfigFile, Patch, ProjectSettings, StepSettings, Version, WorkspaceSection,
+  ConfigFile, Patch, ProjectSettings, Snapshot, StepSettings, Version, WorkspaceSection,
 } from '@polyforge/settings';
 
-export type { ProjectSettings, StepSettings };
+export type { Patch, ProjectSettings, Snapshot, StepSettings, Version, WorkspaceSection };
 export interface Workspace {
   path: string;
   name: string;
