@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/terminal-themes.ts, apps/desktop/src/renderer/workspace-shell.css, apps/desktop/src/renderer/app-shell.css
+// carries: packages/ui/src/kit/terminal-themes.ts, packages/ui/src/files/workspace-shell.css, apps/desktop/src/renderer/app-shell.css
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -84,7 +84,8 @@ test('a palette without panel colours has them mixed from its text into its back
 });
 
 test('the panel takes the palette\'s colours: no terminal colour is written in its styles', { timeout: 10_000 }, () => {
-  const sheet = (name: string) => readFileSync(new URL(`../src/renderer/${name}`, import.meta.url), 'utf8');
+  const sheets: Record<string, string> = { 'workspace-shell.css': '../../../packages/ui/src/files/workspace-shell.css', 'app-shell.css': '../src/renderer/app-shell.css' };
+  const sheet = (name: string) => readFileSync(new URL(sheets[name], import.meta.url), 'utf8');
   const old = /#(171c24|dce0e6|8bbaff|394f73|323b49|bbc6d6|4e5c71|232c39|e2eaf7|303e52)\b/i;
   for (const name of ['workspace-shell.css', 'app-shell.css']) {
     const lines = sheet(name).split('\n').flatMap((line, index) => old.test(line) ? [`${name}:${index + 1}`] : []);

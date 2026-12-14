@@ -8,7 +8,8 @@ import { mergePreferences, terminalPreferences } from '@polyforge/ui/kit/state';
 import { SettingsView } from '../src/renderer/SettingsView.tsx';
 import { call } from '@polyforge/ui/kit/browser';
 import { workstationTransport } from '../src/renderer/workstation-transport.ts';
-import { WorkspaceShell } from '../src/renderer/WorkspaceShell.tsx';
+import { lazyView, loadCopy } from '../src/renderer/lazy-view.tsx';
+import { WorkspaceShell } from '@polyforge/ui/files/shell';
 import { useDocumentTheme } from '@polyforge/ui/kit/theme';
 import '../src/renderer/style.css';
 import '../src/renderer/app-shell.css';
@@ -42,7 +43,7 @@ function Fixture() {
       {/* As App mounts it: once per connection, hidden while collapsed, so its terminals keep running. */}
       <WorkspaceShell key={key ?? 'disconnected'} hidden={!open} session={{ id: ids[session], cwd: `/fixture/${session}` }}
         transport={transport} connection={key} station="Fixture" onClose={() => setOpen(false)} preferences={terminalPreferences(state)}
-        theme={theme} />
+        theme={theme} lazy={{ view: lazyView, copy: loadCopy }} />
     </div>
     <SettingsView open={settings} onClose={() => setSettings(false)} place={{ page: 'terminal' }} preferences={state}
       onChangePreferences={patch => store.update({ ...mergePreferences(state, patch), ...(patch.theme && { theme: patch.theme }) })} />

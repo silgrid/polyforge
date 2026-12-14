@@ -1,17 +1,16 @@
 import type { FitAddon } from '@xterm/addon-fit';
 import type { ITerminalOptions, ITheme, Terminal } from '@xterm/xterm';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {
-  CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject,
+  ComponentType, CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject,
   SyntheticEvent,
 } from 'react';
 import { connectionLink, retryConnections } from '@polyforge/ui/kit/browser';
-import { errorText } from '../../../../packages/contract/src/index.ts';
-import type { Event, TerminalCommand, Transport } from '../../../../packages/contract/src/index.ts';
-import { randomUuid } from '../../../../packages/contract/src/index.ts';
+import { errorText } from '@polyforge/contract';
+import type { Event, TerminalCommand, Transport } from '@polyforge/contract';
+import { randomUuid } from '@polyforge/contract';
 import { copyText } from '@polyforge/ui/kit/browser';
 import { menuClosing } from '@polyforge/ui/kit/browser';
-import { lazyView, loadCopy } from './lazy-view.tsx';
 import { useBackLayer, usePhone } from '@polyforge/ui/kit/browser';
 import { clipboardReadable, readClipboardText } from '@polyforge/ui/kit/browser';
 import { terminalFontFamily } from '@polyforge/ui/kit/state';
@@ -24,6 +23,16 @@ import { call } from '@polyforge/ui/kit/browser';
 import type { Theme } from '@polyforge/ui/kit/theme';
 import '@xterm/xterm/css/xterm.css';
 import './workspace-shell.css';
+
+/**
+ * A view fetched when first shown, its stand-in meanwhile and on a fetch failure: the app's own lazy view (desktop's
+ * lazy-view.tsx), which the app passes in — the panel lives here, its chunking with the app.
+ */
+type Lazy = {
+  view: <P extends object>(load: () => Promise<ComponentType<P>>, standin: (props: P, failed: boolean) => ReactNode) => ComponentType<P>;
+  /** The stand-in's words: what it is loading, and a failure's title, sentence and action. */
+  copy: { loading: (what: string) => string; failed: (what: string) => string; why: string; reload: string };
+};
 
 /** A stored session, and `path` a folder below its directory the terminal starts in instead (`cwd` names that folder then). */
 type Session = { id: string; cwd: string; path?: string };
@@ -873,18 +882,24 @@ const chevronIcon = <svg className="shell-icon" viewBox="0 0 16 16" fill="none" 
   strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></svg>;
 
 /**
- * A terminal run once xterm is there: xterm is a chunk of its own (lazy-view.tsx), fetched when the first terminal
- * starts — the panel opened, or a reloaded page attaching its kept terminals. Meanwhile the shown run says so.
+ * A terminal run once xterm is there: xterm is a chunk of its own (the app's lazy view), fetched when the first
+ * terminal starts — the panel opened, or a reloaded page attaching its kept terminals. Meanwhile the shown run says so.
  */
-const LazyRun = lazyView(() => Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit')]).then(([{ Terminal }, { FitAddon }]) => {
+const loadXterm = () => Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit')]).then(([{ Terminal }, { FitAddon }]) => {
   const xterm = { Terminal, FitAddon };
   return (props: RunProps) => <TerminalRun xterm={xterm} {...props} />;
-}), ({ active }, failed) => <div className="workspace-shell-run" hidden={!active}>
-  {failed ? <div className="workspace-shell-empty">
-    <p role="alert">{loadCopy.failed('终端')}：{loadCopy.why}</p>
-    <button type="button" onClick={() => location.reload()}>{loadCopy.reload}</button>
-  </div> : <p className="workspace-shell-info" role="status">{loadCopy.loading('终端')}</p>}
-</div>);
+});
+
+function LazyRun({ lazy, ...props }: RunProps & { lazy: Lazy }) {
+  // Made once for the panel's life: a new lazy view each render would restart its load and remount its runs.
+  const View = useMemo(() => lazy.view(loadXterm, ({ active }, failed) => <div className="workspace-shell-run" hidden={!active}>
+    {failed ? <div className="workspace-shell-empty">
+      <p role="alert">{lazy.copy.failed('终端')}：{lazy.copy.why}</p>
+      <button type="button" onClick={() => location.reload()}>{lazy.copy.reload}</button>
+    </div> : <p className="workspace-shell-info" role="status">{lazy.copy.loading('终端')}</p>}
+  </div>), [lazy]);
+  return <View {...props} />;
+}
 
 /** The tabs a reloaded page attaches again, per host name, in the tab's own sessionStorage (a new window starts none). */
 const storageKey = (station: string) => `polyforge.workspace-shell.${station}`;
@@ -923,13 +938,15 @@ function keepTabs(station: string, tabs: Tab[]) {
  * is 44 px high and carries A−/A+, which size this panel's text only (TerminalRun has the rest of the phone's terminal).
  * The panel and its terminals take the palette 设置 names; 跟随界面 picks one by `theme`, the page's theme shown.
  */
-export function WorkspaceShell({ session, transport, connection, station, onClose, hidden, preferences, theme, request }: {
+export function WorkspaceShell({ session, transport, connection, station, onClose, hidden, preferences, theme, request, lazy }: {
   session?: Session; transport: Transport; connection?: string; station: string; onClose: () => void; hidden: boolean;
   /** 「在终端打开」 (the file tree): a new terminal in this place, once per `serial`. */
   request?: { at: Session; serial: number };
   /** 设置 › 界面 › 终端; a change applies to the running terminals at once. */
   preferences: TerminalPreferences;
   theme: Theme;
+  /** The app's lazy view: xterm loads as a chunk of its own, once for the page's life. */
+  lazy: Lazy;
 }) {
   const panelId = useId();
   const [tabs, setTabs] = useState<Tab[]>(() => connection ? keptTabs(station) : []);
@@ -1021,7 +1038,7 @@ export function WorkspaceShell({ session, transport, connection, station, onClos
       actions={actions} closeIcon={closeIcon} collapseLabel="关闭终端栏" onCollapse={onClose} />
     <div id={panelId} className="workspace-shell-panel" role="tabpanel"
       {...(shown >= 0 ? { 'aria-labelledby': sidePanelTabId(panelId, shown) } : { 'aria-label': '终端' })}>
-      {connection && tabs.map(tab => <LazyRun key={tab.run} tab={tab} active={tab.n === active} shown={!hidden && tab.n === active}
+      {connection && tabs.map(tab => <LazyRun key={tab.run} lazy={lazy} tab={tab} active={tab.n === active} shown={!hidden && tab.n === active}
         phone={phone} fontSize={phone ? fontSize : undefined} preferences={preferences} colors={palette.colors} transport={transport}
         connection={connection} onStatus={report} onHost={attached}
         onRestart={() => restart(tab.n)} />)}

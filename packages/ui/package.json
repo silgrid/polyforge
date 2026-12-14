@@ -15,6 +15,7 @@
     "./settings": "./src/settings/index.ts",
     "./files": "./src/files/index.ts",
     "./files/model": "./src/files/model/index.ts",
+    "./files/shell": "./src/files/shell/index.ts",
     "./kit/requests": "./src/kit/requests/index.ts",
     "./kit/browser": "./src/kit/browser/index.ts",
     "./kit/components": "./src/kit/components/index.ts",
