@@ -28,6 +28,7 @@
     "./session/pane": "./src/session/pane/index.ts",
     "./settings/models": "./src/settings/models/index.ts",
     "./settings/read": "./src/settings/read/index.ts",
+    "./settings/capacity": "./src/settings/capacity/index.ts",
     "./workspace": "./src/workspace/index.ts",
     "./workitem": "./src/workitem/index.ts"
   },

@@ -1,4 +1,4 @@
-import { HostSection } from '../pages/ConfigSections.tsx';
+import type { ReactNode } from 'react';
 import { memoryText } from '@polyforge/ui/kit/state';
 import { InlineField } from '@polyforge/ui/kit/components';
 import type { SettingsCapacityKey, SettingsViewProps } from '@polyforge/ui/kit/state';
@@ -13,9 +13,10 @@ const fields: Record<SettingsCapacityKey, { label: string; hint: string; integer
 
 /**
  * 设置 › 此主机 › 资源与安装 ›「运行容量」: the Host's job cap, heavy-run slots and load gate, edited in place and written
- * to the Host file; a blank field unsets its key, so the default computed from the host's CPUs and memory applies.
+ * to the Host file; a blank field unsets its key, so the default computed from the host's CPUs and memory applies. The
+ * host config editor under the fields (the desktop's ConfigSections HostSection) is passed by the composition.
  */
-export function HostCapacity({ props }: { props: SettingsViewProps }) {
+export function HostCapacity({ props, hostSection }: { props: SettingsViewProps; hostSection: ReactNode }) {
   const { capacity, onSetHostCapacity } = props;
   return <Section title="运行容量" scope="host" id="capacity">
     {!capacity ? props.settingsLoading ? <ReadState loading what="运行容量" />
@@ -34,7 +35,7 @@ export function HostCapacity({ props }: { props: SettingsViewProps }) {
       })}
       {!onSetHostCapacity && <Help>当前无法修改运行容量。</Help>}
     </>}
-    <HostSection />
+    {hostSection}
   </Section>;
 }
 
