@@ -7,7 +7,7 @@ import { PfError, lookPath, startErrorText } from '@polyforge/kernel';
 import { candidateString, effortArgs, of as harnessOf, type Candidate } from '../harness/index.ts';
 import { EnvScratchDir, EnvScratchRawDir } from '../../../workspace/src/index.ts';
 import { attachOnce, type Stdio } from '../frame/index.ts';
-import { newClaude, newPi, newStreamParser, supportsUsage } from '../parse/index.ts';
+import { newClaude, newPi, StreamParser, supportsUsage } from '../parse/index.ts';
 import { launchEnvironment } from '../driver.ts';
 import { recordPage, type Row } from '../model/index.ts';
 import {
@@ -281,7 +281,7 @@ export async function runTask(signal: AbortSignal, spec: Attempt, cmd: HarnessCm
   progress?: ((tokens: number) => void) | null, classify?: ExecRunnerOptions['classify']): Promise<RunOutcome> {
     const c = spec.candidate;
     const h = harnessOf(c.harness);
-    const parser = newStreamParser(h);
+    const parser = new StreamParser(h);
     const contexts = new ContextReader(h);
     // the stuck detection: the tracker the step lane's translator feeds, judged beside the run
     const limits = fillDefaults(spec.limits);

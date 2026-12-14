@@ -20,7 +20,7 @@ export { type PiMessage, type PiAssistantEvent, type PiRecord, decodePi, PiTrans
 
 export { type UsageTotals, claudeReportedModel, ClaudeContextUsage } from './claudecontext.ts';
 
-export { supportsUsage, StreamParser, newStreamParser } from './usage.ts';
+export { supportsUsage, StreamParser } from './usage.ts';
 
 export { GranularityToken, GranularityMessage, OutputThinking, OutputText, OutputToolCall, PiSubagentTool } from './supervise.ts';
 export type { Granularity, OutputKind, ExitInfo, Sink, Translator } from './supervise.ts';
