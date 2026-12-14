@@ -66,14 +66,6 @@ async function openRegular(path: string) {
   return open(path, constants.O_RDONLY);
 }
 
-async function checkEntry(handle: FileHandle, path: string): Promise<void> {
-  const opened = await handle.stat({ bigint: true });
-  const named = await lstat(path, { bigint: true });
-  if (opened.dev !== named.dev || opened.ino !== named.ino) {
-    throw failure(409, 'Session file path changed.');
-  }
-}
-
 async function listDirectory(directory: string, path: string, depth: number) {
   const entries: Entry[] = [];
   let truncated = false;
@@ -156,12 +148,10 @@ async function readFile(location: string, path: string, image: boolean, readOnly
     if (!mime) throw failure(415, 'Image preview requires a PNG, JPEG, GIF or WebP file.', { size });
     if (size > maxImageBytes) throw failure(413, 'Image preview is limited to 5 MiB.', { size });
     const bytes = await readBytes(file, size);
-    await checkEntry(file, location);
     if (!matchesMime(bytes, mime)) throw failure(415, 'Image content does not match its file extension.', { size });
     return { path, mime, data: bytes.toString('base64'), size };
   }
   const bytes = await readBytes(file, maxPreviewBytes + 1);
-  await checkEntry(file, location);
   const truncated = bytes.length > maxPreviewBytes;
   const text = textOf(bytes.subarray(0, maxPreviewBytes), truncated);
   if (text === undefined) throw failure(415, 'Preview requires UTF-8 text.', { size });
@@ -459,7 +449,6 @@ async function download(_principal: Principal, input: Download, signal: AbortSig
     const named = join(directory, leaf);
     await using file = await openRegular(named);
     const { dev, ino, size: bytes, mtimeNs, mtimeMs } = await file.stat({ bigint: true });
-    await checkEntry(file, named);
     verify();
     const size = Number(bytes);
     const etag = `"${createHash('sha256').update(`${dev}:${ino}:${bytes}:${mtimeNs}`).digest('hex').slice(0, 32)}"`;
@@ -521,7 +510,6 @@ async function writeSessionText(workspace: string, cwd: string, query: string, m
       } finally {
         await created.close();
       }
-      await checkEntry(file, named);
       await unchanged();
       verify();
       await rename(temporary, named);
