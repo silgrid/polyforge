@@ -110,9 +110,9 @@ test('a check runs pf --json doctor with the station pf\'s environment, keeps th
   assert.equal(started.run?.state, 'running');
   const run = await until(() => health.view(), ended);
   assert.equal(run.state, 'done', JSON.stringify(run));
-  // doctor's exit 1 (a failing row) is a report like any other.
+  // doctor's exit 1 (a failing row) is a report like any other; the harnesses are its cells' facts as they came.
   assert.deepEqual(run.doctor, { ok: false, checks: report.checks,
-    harnesses: { pi: { found: true, version: '0.70.0' }, claude: { found: false } } });
+    harnesses: { pi: { bin: 'pi', found: true, version: '0.70.0' }, claude: { bin: 'claude', found: false } } });
   const [argv, ...names] = fake.seen().trim().split('\n');
   assert.equal(argv, '--json doctor');
   for (const name of names) {
@@ -147,8 +147,9 @@ test('a check keeps the rows\' items', unix, async t => {
   fake.mode('report');
   await health.act({ action: 'run' }, verify);
   const run = await until(() => health.view(), ended);
+  // The report is the Bundle's own: its rows and their items are kept as they came, not re-checked.
   assert.deepEqual(run.doctor?.checks, [{ name: 'host prerequisites', status: 'fail', detail: 'unmet', cell: 'default', items },
-    { name: 'pf build', status: 'pass', detail: 'v' }]);
+    { name: 'pf build', status: 'pass', detail: 'v', items: [{ name: 7 }] }]);
 });
 
 test('native health uses fixed queries and reports unit, marker, Tailscale and disk states', unix, async t => {
