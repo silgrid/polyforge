@@ -50,7 +50,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { compareReleaseVersions, parseReleasePayloadVersion } from '../../../../packages/contract/src/release-order.mjs';
-import { nativeFilename } from '../../../../apps/station/bundle/native-layout.mjs';
+import { nativeFilename } from '@polyforge/host';
 
 export const KEEP_VERSIONS = 5;
 // The channels a release may publish: the public ones and the kit's rehearsal channel (pf-channel CHANNELS agrees).

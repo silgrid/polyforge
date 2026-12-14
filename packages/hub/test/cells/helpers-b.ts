@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
-import { TokenRegistry } from '../../../identity/src/index.ts';
+import { TokenRegistry } from '@polyforge/identity';
 import { Router } from '@polyforge/identity';
 import { type Identity } from '@polyforge/contract/host';
 import { fixtureSocket } from '../../../../test/ts/station.mts';

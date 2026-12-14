@@ -27,7 +27,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { alias, notice } from '../../pf/scripts/third-party.mjs';
+import { alias, notice } from '../../../tools/third-party.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** The repository root: esbuild's working directory, so the bundle's module comments name sources relative to it. */
@@ -109,7 +109,7 @@ export async function buildStation({ out, version = 'dev', commit = '', metafile
     target: 'node24',
     conditions: ['source'],
     alias,
-    // the license notice of the third-party code bundled (apps/pf/scripts/third-party.mjs)
+    // the license notice of the third-party code bundled (tools/third-party.mjs)
     banner: { js: notice() },
     define: { __PF_VERSION__: JSON.stringify(version), __PF_COMMIT__: JSON.stringify(commit) },
     legalComments: 'none',

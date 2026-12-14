@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { presets } from '../src/access/index.ts';
-import type { SessionCommand } from '../../contract/src/index.ts';
+import type { SessionCommand } from '@polyforge/contract';
 import type { Adapter, RuntimeInput } from '../src/adapters/types.ts';
 import { PfError } from '@polyforge/kernel';
 import { SessionHost } from '../src/host.ts';

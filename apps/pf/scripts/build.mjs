@@ -19,7 +19,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync 
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { alias, notice } from './third-party.mjs';
+import { alias, notice } from '../../../tools/third-party.mjs';
 
 const pkg = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const { values } = parseArgs({

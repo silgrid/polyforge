@@ -14,7 +14,7 @@ import { lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSy
 import { dirname, join } from 'node:path';
 import { defaultBranch, parseDeclaration, probe, readCommitted, remove } from '../../src/verbs/doctor/capsulegc.ts';
 import { doctorChecks } from '../../src/verbs/doctor/ladder.ts';
-import { scratchSeams, ZeroTimeNs } from '../../../workspace/src/index.ts';
+import { scratchSeams, ZeroTimeNs } from '@polyforge/workspace';
 import { doctorJSON, fakeStation, find, Temps, twoHubs } from './helpers.ts';
 import { age, exists, fixture, liveCapsule, OLD, touch, walk, type Fixture } from './capsulefix.ts';
 

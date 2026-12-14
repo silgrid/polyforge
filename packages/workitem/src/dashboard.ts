@@ -5,8 +5,8 @@ import type {
   AttentionReason, AttentionRow, DashboardActive, DashboardGap, DashboardIssue, DashboardItem, DashboardLens, DashboardLive, DashboardLiveJob,
   DashboardLiveMachine, DashboardMachine, DashboardMachines, DashboardOverview, DashboardProject, DashboardProjectCounts, DashboardProjectDetail,
   DashboardSlots, DashboardStatus, ProjectsMe, Row, RowLive,
-} from '../../contract/src/index.ts';
-import { isProfile, isProject, scopePairs } from '../../workspace/src/index.ts';
+} from '@polyforge/contract';
+import { isProfile, isProject, scopePairs } from '@polyforge/workspace';
 import { type Data, type ReadAt, type WorkReads } from './service.ts';
 import { failure, line } from '@polyforge/kernel';
 import { failureReport, pfStatus, PfRefusal, readFailure, type ReadFailure } from '@polyforge/contract/host';

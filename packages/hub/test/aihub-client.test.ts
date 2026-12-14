@@ -15,7 +15,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, existsSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { GoRawJSON } from '../../kernel/src/index.ts';
+import { GoRawJSON } from '@polyforge/kernel';
 import { compact } from '@polyforge/contract/host';
 import { listValues, objectFields } from '../src/aihub/fields.ts';
 import { httpHub } from '../../../test/ts/http-hub.mts';

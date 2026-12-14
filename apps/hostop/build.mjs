@@ -1,7 +1,7 @@
 import { build } from 'esbuild';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { alias, notice } from '../pf/scripts/third-party.mjs';
+import { alias, notice } from '../../tools/third-party.mjs';
 
 export function buildHostop(outfile, plugins = []) {
   return build({ entryPoints: [fileURLToPath(new URL('./main.ts', import.meta.url))], outfile: resolve(outfile),

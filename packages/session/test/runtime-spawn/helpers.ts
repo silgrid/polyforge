@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { TestContext } from 'node:test';
-import { TokenRegistry } from '../../../identity/src/index.ts';
+import { TokenRegistry } from '@polyforge/identity';
 
 export const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
 

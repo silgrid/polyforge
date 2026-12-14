@@ -12,7 +12,7 @@
 
 import { wistatus } from '../../../../contract/index.ts';
 import { join, normalize } from 'node:path';
-import { isRepoClone } from '../../../../workspace/src/index.ts';
+import { isRepoClone } from '@polyforge/workspace';
 import { asPfError, errorText } from '@polyforge/kernel';
 import type { AihubClient } from '@polyforge/hub';
 import { missing, readDir } from './gofs.ts';

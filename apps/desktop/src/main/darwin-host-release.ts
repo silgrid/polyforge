@@ -7,11 +7,9 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { compareHostVersions, parseHostVersion } from '@polyforge/contract';
-// @ts-expect-error -- The packer's JavaScript verifier has no declarations.
-import { readNativeRelease } from '../../../station/bundle/native-layout.mjs';
 import { spawnDetached, MAC_HOST_PORT, type DarwinHostPaths } from './darwin-host.ts';
 import { buildHostOpArgv, buildHostOpLaunch, parseHostOpEvents, parseHostOpState } from './hostop-transport.ts';
-import type { HostOpSource } from '@polyforge/host';
+import { readNativeRelease, type HostOpSource } from '@polyforge/host';
 
 const platform = 'darwin/arm64';
 const tarName = (version: string) => `polyforge-host-${version}-darwin-arm64.tar`;
@@ -61,7 +59,7 @@ export async function prepareDarwinRelease(paths: DarwinHostPaths, artifact: Dar
       await pipeline(Readable.fromWeb(response.body as import('node:stream/web').ReadableStream), createWriteStream(partial, { mode: 0o600 }));
     }
     try {
-      const release = readNativeRelease(partial, sha256) as { version: string; platform: string };
+      const release = readNativeRelease(partial, sha256);
       if (release.version !== version || release.platform !== platform) throw new Error('mismatch');
     } catch {
       await rm(partial, { force: true });

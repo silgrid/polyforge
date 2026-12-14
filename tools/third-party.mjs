@@ -1,5 +1,5 @@
-// third-party.mjs — the npm packages the pf and station bundles carry: yaml, the only
-// one, and what both builds (scripts/build.mjs, apps/station/bundle/build-station.mjs) do for them:
+// third-party.mjs — the npm packages the pf and station bundles carry (yaml, the only one) and what the builds that
+// bundle them (apps/pf/scripts/build.mjs, apps/station/bundle/build-station.mjs, apps/hostop/build.mjs) do for them:
 //
 //   - alias: npm yaml's ES module build. Its CommonJS build, the one Node picks, requires node builtins, and an ESM
 //     bundle cannot serve a require(); the ES module build is the same code.

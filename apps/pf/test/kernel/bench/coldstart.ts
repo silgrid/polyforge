@@ -46,13 +46,17 @@ function sh(args: string[], cwd: string): string {
   return r.stdout.trim();
 }
 
-// the package bundle, and a copy with the step probe
+// the package bundle, and a copy with the step probe (at the repo's apps/pf depth, so the build's
+// relative reach into tools/ resolves inside the scratch tree)
 const plain = join(dir, 'plain', 'pf');
 sh([join(pkg, 'scripts', 'build.mjs'), '--outfile', plain], pkg);
-const copy = join(dir, 'pkg');
+const copy = join(dir, 'apps', 'pf');
 cpSync(join(pkg, 'src'), join(copy, 'src'), { recursive: true });
 cpSync(join(pkg, 'scripts'), join(copy, 'scripts'), { recursive: true });
 cpSync(join(pkg, 'package.json'), join(copy, 'package.json'));
+// scripts/build.mjs reaches the repo's tools/ for the bundled third parties' alias and banner
+mkdirSync(join(dir, 'tools'), { recursive: true });
+cpSync(join(pkg, '..', '..', 'tools', 'third-party.mjs'), join(dir, 'tools', 'third-party.mjs'));
 symlinkSync(join(pkg, '..', '..', 'node_modules'), join(dir, 'node_modules'));
 mkdirSync(join(copy, 'src', 'verbs', 'step'), { recursive: true });
 writeFileSync(join(copy, 'src', 'verbs', 'step', 'index.ts'), STEP_PROBE);

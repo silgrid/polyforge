@@ -8,8 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { hostResourcesVersion } from '../../contract/src/index.ts';
-import type { HostResources } from '../../contract/src/index.ts';
+import { hostResourcesVersion } from '@polyforge/contract';
+import type { HostResources } from '@polyforge/contract';
 import { cpusetCount, mountPoints, networkTotals, readHostResources } from '../src/host-resources.ts';
 
 async function scratch(t: TestContext) {

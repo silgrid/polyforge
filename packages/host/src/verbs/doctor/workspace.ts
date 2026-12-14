@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import type { DoctorRun } from './ladder.ts';
 import {
   ClaudeNotes, layoutBlock, layoutSection, layoutSectionText, notes, scratch, ScratchDir, strayEntries,
-} from '../../../../workspace/src/index.ts';
+} from '@polyforge/workspace';
 import { diagnosticString } from '@polyforge/kernel';
 import { capRows, type DoctorCheck } from './report.ts';
 import { errorText } from '@polyforge/kernel';

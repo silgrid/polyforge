@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { subagentWorktree } from '../../contract/src/index.ts';
+import { subagentWorktree } from '@polyforge/contract';
 import { agentEvent, backgroundTask as pageTask, historyTool, subagentWorktreeState } from '@polyforge/contract';
 import type { Adapter, RuntimeInput } from '../src/adapters/types.ts';
 import { SessionHost } from '../src/host.ts';
