@@ -1,7 +1,7 @@
 package api
 
-// landing_lock.go: the read-only landing-lock projection (polyforge#245
-// epic 3/3, 245-observe). A ticket that waits for the server landing lock
+// landing_lock.go: the read-only landing-lock projection. A ticket that
+// waits for the server landing lock
 // exposes only its own queue state: a state word, the source observation
 // times and one entry per lock key it has actually queued on. The holder,
 // the request id, the machine and the token never cross this boundary

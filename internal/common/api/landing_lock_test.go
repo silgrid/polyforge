@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// TestLeaseProjectionOldReader is the compatibility pin of the projection
-// (polyforge#249 AC1): a reader struct that predates the field decodes a
+// TestLeaseProjectionOldReader is the compatibility pin of the projection:
+// a reader struct that predates the field decodes a
 // document carrying landing_lock and keeps every old field byte for byte,
 // so an old CLI or panel never changes what it shows.
 func TestLandingLockOldReader(t *testing.T) {
