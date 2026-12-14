@@ -1,7 +1,8 @@
 // An owner's own Node under `<dir>` (bin/node, bin/npm), laid out as nodejs.org's tarball unpacks: bin/node answers
 // `--version` with the release and otherwise runs this test's own Node (PF_TEST_NODE set to the release), and npm
-// records its arguments and environment's names in <dir>/npm-args.json and installs Pi as npm would from a fixture
-// tarball (`fixture tarball <version>`): a command that prints its version only when it runs on this Node.
+// records its arguments and environment's names in <dir>/npm-args.json and installs Pi as npm would from the release's
+// spec (`npm install @earendil-works/pi-coding-agent@1.8.0`): a command that prints its version only when it runs on
+// this Node.
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -10,7 +11,7 @@ const fs = require('fs'), path = require('path');
 const args = process.argv.slice(2);
 const prefix = args[args.indexOf('--prefix') + 1];
 fs.writeFileSync(path.join(__dirname, '../../../../npm-args.json'), JSON.stringify({ args, env: Object.keys(process.env).sort() }));
-const pi = fs.readFileSync(args.at(-1), 'utf8').split(' ').pop();
+const pi = args.at(-1).split('@').at(-1);
 const pkg = path.join(prefix, 'lib/node_modules/@earendil-works/pi-coding-agent');
 fs.mkdirSync(path.join(pkg, 'dist/bundle'), { recursive: true });
 fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ engines: { node: '>=22.19.0' } }));

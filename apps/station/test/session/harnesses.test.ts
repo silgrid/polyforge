@@ -95,9 +95,10 @@ test('HTTP installs and updates both harnesses under ~/.local, keeps working ver
   const claudeConfig = join(home, '.claude');
   const env = { HOME: home, PF_STATION_CLAUDE_FIXTURE_LOG: nativeLog,
     PF_CLAUDE_ACCOUNT_FIXTURE_MODE: 'signed-out', PF_CLAUDE_ACCOUNT_FIXTURE_PID: join(root, 'login.pid'), ...credentials };
-  // A developer shell's Claude credentials or a harness override would change what is asserted below: an override
-  // bypasses the managed installation.
-  const ambient = Object.keys(process.env).filter(key => /^(ANTHROPIC_|CLAUDE_CODE_)|^PF_STATION_(PI|CLAUDE)$/.test(key));
+  // A developer shell's Claude credentials, a harness override or its own PI_OFFLINE would change what is asserted
+  // below: an override bypasses the managed installation, and the fixture pi takes an ambient PI_OFFLINE for the
+  // harness probe's clean environment (harnesses.ts cleanEnv sets its own).
+  const ambient = Object.keys(process.env).filter(key => /^(ANTHROPIC_|CLAUDE_CODE_)|^PF_STATION_(PI|CLAUDE)$|^PI_OFFLINE$/.test(key));
   const restore = restoreEnv([...Object.keys(env), ...ambient]);
   // A failed install or update is written to the host's log (console.error); other errors still print.
   const print = console.error.bind(console);
