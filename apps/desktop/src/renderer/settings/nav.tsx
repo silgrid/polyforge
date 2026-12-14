@@ -1,17 +1,22 @@
 import type { ReactNode } from 'react';
-import { ClaudeLogin } from './ClaudeLogin.tsx';
-import { AppearancePage, appearanceSummary, PreferencesPage, TerminalPage, terminalSummary } from './SettingsInterface.tsx';
+import { ClaudeLogin } from '@polyforge/ui/session/claude';
+import { AppearancePage, appearanceSummary, PreferencesPage, TerminalPage, terminalSummary } from '@polyforge/ui/settings';
+import { SettingsUpdateChannel } from './SettingsUpdateChannel.tsx';
 import { SettingsFeedback, SettingsHealth } from '@polyforge/ui/host';
 import { SettingsGitPage } from './SettingsGitIdentity.tsx';
 import type { ClientAppBridge } from '../../shared/client-app-bridge.ts';
 import { linuxSandboxCommand } from '../../shared/linux-sandbox.ts';
 import { harnessSummary, SettingsModels } from '@polyforge/ui/settings/models';
-import { cellsNotices, cellsRead, cellsSummary, SettingsPolyforge } from './SettingsPolyforge.tsx';
+import { cellsNotices, cellsRead, cellsSummary, SettingsPolyforge, writeProject } from '@polyforge/ui/hub';
+import { WorkspacesTab } from '@polyforge/ui/workspace';
 import { SettingsRemoteAccess } from './SettingsRemote.tsx';
-import { adminCells } from '@polyforge/ui/settings/models';
+import { adminCells } from '@polyforge/ui/hub';
 import { SettingsWorkstations } from './SettingsWorkstations.tsx';
+import { AihubVersionSection } from './AihubUpgrade.tsx';
+import { SettingsButler } from './SettingsButler.tsx';
+import { HubSection, WorkspaceSection } from '../pages/ConfigSections.tsx';
 import { onPhone } from '@polyforge/ui/kit/browser';
-import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/kit/state';
+import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/settings';
 import type { SettingsScope } from '@polyforge/ui/kit/components';
 import type { IconName, PageNotice } from '@polyforge/ui/kit/components';
 
@@ -36,6 +41,24 @@ export type SettingsPageContext = {
   target: SettingsTarget;
   /** Goes to another page, at `target` there. */
   navigate: (page: SettingsPage, target?: SettingsTarget) => void;
+};
+
+/*
+ * The AIHub page's cross-domain parts, injected here: its 「版本与升级」 (the desktop's SSH bridge, AihubUpgrade.tsx), a
+ * Cell's butler panel (the desktop's butler client), its config editor section (ConfigSections' context) and the 工作空间
+ * tab it hosts (ui/workspace's page, which shares the AIHub mount).
+ */
+const polyforgeExtras = {
+  versionSection: ({ server, admin }: { server: string | undefined; admin: boolean }) =>
+    <AihubVersionSection server={server} admin={admin} />,
+  butler: ({ cell }: { cell: string }) => <SettingsButler cell={cell} />,
+  hubSection: ({ profile, writable }: { profile: string; writable: boolean }) => <HubSection profile={profile} writable={writable} />,
+  workspacesTab: ({ props, selected, onSelect, navigate, section }: {
+    props: SettingsViewProps; selected?: string; onSelect: (selection: string | undefined) => void;
+    navigate: (page: SettingsPage, target?: SettingsTarget) => void; section?: string;
+  }) => <WorkspacesTab props={props} selected={selected} onSelect={onSelect} navigate={navigate} section={section}
+    workspaceSection={path => <WorkspaceSection path={path} />}
+    createProject={(profile, name) => writeProject({ action: 'create', profile, name })} />,
 };
 
 export type SettingsNavPage = {
@@ -95,7 +118,8 @@ const engine = (props: SettingsViewProps) => [props.issues?.engine ? { id: 'engi
 export const settingsNav: readonly SettingsNavGroup[] = [
   { id: 'interface', title: '界面', category: { id: 'interface', label: '界面', icon: 'moon', kind: 'list' }, pages: [
     { id: 'appearance', label: '外观', icon: 'moon', scope: 'host', summary: appearanceSummary, render: ({ props }) => <AppearancePage props={props} /> },
-    { id: 'preferences', label: '使用偏好', icon: 'settings', desktopOnly: true, scope: 'host', render: ({ props, navigate }) => <PreferencesPage props={props} navigate={navigate} /> },
+    { id: 'preferences', label: '使用偏好', icon: 'settings', desktopOnly: true, scope: 'host', render: ({ props, navigate }) =>
+      <PreferencesPage props={props} navigate={navigate} updateChannel={<SettingsUpdateChannel />} /> },
     { id: 'terminal', label: '终端', icon: 'terminal', scope: 'host', summary: terminalSummary, render: ({ props }) => <TerminalPage props={props} /> },
   ] },
   { id: 'host', title: '主机', category: { id: 'host', label: '主机', icon: 'computer', kind: 'list' }, pages: [
@@ -139,16 +163,16 @@ export const settingsNav: readonly SettingsNavGroup[] = [
   { id: 'aihub', title: 'AIHub', category: { id: 'aihub', label: 'AIHub', icon: 'grid', kind: 'tabs' }, pages: [
     { id: 'cells', label: '连接', icon: 'grid', mount: 'aihub', scope: 'host', read: cellsRead, notices: cellsNotices, summary: cellsSummary,
       detail: target => Boolean(target.cell),
-      render: ({ props, target, navigate }) => <SettingsPolyforge props={props} tab="cells" target={target} navigate={navigate} /> },
+      render: ({ props, target, navigate }) => <SettingsPolyforge {...polyforgeExtras} props={props} tab="cells" target={target} navigate={navigate} /> },
     { id: 'projects', label: '项目', icon: 'person', mount: 'aihub', desktopOnly: true, notices: engine,
-      render: ({ props, target, navigate }) => <SettingsPolyforge props={props} tab="projects" target={target} navigate={navigate} /> },
+      render: ({ props, target, navigate }) => <SettingsPolyforge {...polyforgeExtras} props={props} tab="projects" target={target} navigate={navigate} /> },
     // An AIHub admin's page only (owner W:859): listed once the host's key reads admin on some AIHub.
     { id: 'users', label: '用户', icon: 'key', mount: 'aihub', desktopOnly: true, notices: engine, shown: props => adminCells(props).length > 0,
-      render: ({ props, target, navigate }) => <SettingsPolyforge props={props} tab="users" target={target} navigate={navigate} /> },
+      render: ({ props, target, navigate }) => <SettingsPolyforge {...polyforgeExtras} props={props} tab="users" target={target} navigate={navigate} /> },
   ] },
   { id: 'workspaces', pages: [
     { id: 'workspaces', label: '工作空间', icon: 'folder', mount: 'aihub', desktopOnly: true, scope: 'host', notices: engine,
-      render: ({ props, target, navigate }) => <SettingsPolyforge props={props} tab="workspaces" target={target} navigate={navigate} /> },
+      render: ({ props, target, navigate }) => <SettingsPolyforge {...polyforgeExtras} props={props} tab="workspaces" target={target} navigate={navigate} /> },
   ] },
   { id: 'help', pages: [
     // 帮助与反馈: a report to the maintainers and 「我的反馈」, the user's GitHub issues (SettingsFeedback.tsx); a phone has it too.

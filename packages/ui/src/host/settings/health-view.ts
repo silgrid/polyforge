@@ -1,7 +1,7 @@
 import { doctorPresentation } from './health.ts';
 import { formatBytes } from '@polyforge/ui/kit/browser';
 import type { DoctorItem, DoctorStatus, HarnessNodeHealth, HealthDisk, HealthOrigin, HealthReport, NativeServices, TailscaleHealth, UnitHealth } from './health-client.ts';
-import type { SettingsPage, SettingsTarget } from '@polyforge/ui/kit/state';
+import type { SettingsPage, SettingsTarget } from '@polyforge/ui/settings';
 
 export type HealthStatus = DoctorStatus;
 /** The 2 blocks, in the page's order. */

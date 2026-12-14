@@ -3,8 +3,8 @@ import { ConfigSections } from '../src/renderer/pages/ConfigSections.tsx';
 import { createRoot } from 'react-dom/client';
 import { installMobileShell } from '@polyforge/ui/kit/browser';
 import { SettingsView, useWorkstationSettings } from '../src/renderer/SettingsView.tsx';
-import type { SettingsPlace } from '../src/renderer/SettingsView.tsx';
-import { useUsersAccess } from '@polyforge/ui/kit/state';
+import type { SettingsPlace } from '@polyforge/ui/settings';
+import { useUsersAccess } from '@polyforge/ui/hub';
 import '../src/renderer/style.css';
 
 // 设置 opened at a place, as App opens it with openSettings(page, target): the place is the page's `place` query (JSON),

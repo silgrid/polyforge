@@ -1,4 +1,4 @@
-// carries: packages/ui/src/settings/settings/SettingsUsers.tsx, packages/ui/src/kit/settings/users-client.ts, apps/desktop/src/renderer/settings/nav.tsx
+// carries: packages/ui/src/hub/SettingsUsers.tsx, packages/ui/src/hub/users-client.ts, apps/desktop/src/renderer/settings/nav.tsx
 // 设置 › AIHub › 用户 (owner W:859): listed only while the host's key is an AIHub admin's; the admin lists the AIHub's users,
 // adds one and issues a user an AIHub key, shown this once. The fixture answers /api/settings/users as the host does
 // (test/fixture.mjs usersRoute) from the same users and Cells as 项目.

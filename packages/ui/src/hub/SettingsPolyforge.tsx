@@ -1,35 +1,45 @@
 import { useState } from 'react';
 import type { FocusEvent, ReactNode } from 'react';
-import type { WorkspaceIndex } from '../../../../../packages/contract/src/index.ts';
+import type { WorkspaceIndex } from '@polyforge/contract';
 import { FailureReason } from '@polyforge/ui/kit/components';
 import { GroupField, GroupSecret, InlineAdd, InlineField, InlineSecret, useInlineGroup } from '@polyforge/ui/kit/components';
 import type {
   SettingsCell, SettingsHostTimeout, SettingsPage, SettingsRotateResult, SettingsRotateStatus, SettingsServerStatus, SettingsTarget, SettingsViewProps,
-} from '@polyforge/ui/kit/state';
+} from '@polyforge/ui/settings';
 import { Button, DangerZone, Empty, failureDetail, Help, Icon, PageHead, PageTabs, Row, Section, useDetailLevel } from '@polyforge/ui/kit/components';
 import type { BadgeTone, PageNotice, PageTab } from '@polyforge/ui/kit/components';
-import { WorkspacesTab } from './SettingsWorkspaces.tsx';
-import { ProjectsView, projectMeta, SettingsProjects, useProjectList } from '@polyforge/ui/settings/models';
-import type { ProjectList } from '@polyforge/ui/settings/models';
-import { adminCells, HubManagement, SettingsUsers } from '@polyforge/ui/settings/models';
+import { ProjectsView, projectMeta, SettingsProjects, useProjectList } from './SettingsProjects.tsx';
+import type { ProjectList } from './SettingsProjects.tsx';
+import { adminCells, SettingsUsers } from './SettingsUsers.tsx';
+import { HubManagement } from './HubManagement.tsx';
 import { usePhone } from '@polyforge/ui/kit/browser';
 import { AihubEmpty, BuiltinDetails, BuiltinRow, builtinName, builtinRowId } from './SettingsAihub.tsx';
-import { AihubVersionSection } from './AihubUpgrade.tsx';
 import { ConfirmActionDialog, useConfirmAction } from '@polyforge/ui/kit/components';
-import { HubSection } from '../pages/ConfigSections.tsx';
-import { SettingsButler } from './SettingsButler.tsx';
 
 /** The AIHub pages (连接, 项目, 用户) and 工作空间: one mounted part while any of them shows (nav.tsx `mount`). */
 export type PolyforgeTab = 'cells' | 'projects' | 'users' | 'workspaces';
 type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
 
-export function SettingsPolyforge({ props, tab, target, navigate }: {
+/** The page's cross-domain parts, injected by the composition that renders it (nav.tsx). */
+export type PolyforgeExtras = {
+  /** The 工作空间 tab this page hosts while it shows (ui/workspace's, cross-domain here). */
+  workspacesTab?: (input: { props: SettingsViewProps; selected?: string; onSelect: (selection: string | undefined) => void; navigate: Navigate;
+    section?: string }) => ReactNode;
+  /** 「版本与升级」 under an AIHub's details (the desktop's SSH bridge, AihubUpgrade.tsx). */
+  versionSection?: (input: { server: string | undefined; admin: boolean }) => ReactNode;
+  /** A Cell's butler panel under its details (the desktop's butler-client). */
+  butler?: (input: { cell: string }) => ReactNode;
+  /** The AIHub's config editor section under its details (the composition's ConfigSections). */
+  hubSection?: (input: { profile: string; writable: boolean }) => ReactNode;
+};
+
+export function SettingsPolyforge({ props, tab, target, navigate, workspacesTab, versionSection, butler, hubSection }: {
   props: SettingsViewProps;
   tab: PolyforgeTab;
   /** Where 设置 opened: the AIHub (`cell`), its project and the workspace these pages start on. */
   target: SettingsTarget;
   navigate: Navigate;
-}) {
+} & PolyforgeExtras) {
   // The selections outlive a switch between these pages.
   const [cell, selectCell] = useState(target.cell);
   const [project, selectProject] = useState(target.project);
@@ -41,10 +51,10 @@ export function SettingsPolyforge({ props, tab, target, navigate }: {
   return <>
     {tab === 'projects' && !merged ? <SettingsProjects props={props} target={target} navigate={navigate} />
       : tab === 'users' && !merged ? <SettingsUsers props={props} target={target} />
-      : tab === 'workspaces' ? <WorkspacesTab props={props} selected={workspace} onSelect={selectWorkspace} navigate={navigate}
-        section={target.section} />
+      : tab === 'workspaces' ? workspacesTab?.({ props, selected: workspace, onSelect: selectWorkspace, navigate, section: target.section })
       : <Cells props={props} id={cell} select={selectCell} navigate={navigate}
-        merged={merged ? { tab, project, selectProject, projects, target } : undefined} />}
+        merged={merged ? { tab, project, selectProject, projects, target } : undefined}
+        versionSection={versionSection} butler={butler} hubSection={hubSection} />}
   </>;
 }
 
@@ -94,9 +104,9 @@ function cellMappings(index: WorkspaceIndex | undefined, profile: string) {
 type Merged = { tab: PolyforgeTab; project?: string; selectProject: (project?: string) => void; projects: ProjectList; target: SettingsTarget };
 const aihubTabs: readonly PageTab<PolyforgeTab>[] = [{ id: 'cells', label: '详情' }, { id: 'projects', label: '项目' }, { id: 'users', label: '用户' }];
 
-function Cells({ props, id, select, navigate, merged }: {
+function Cells({ props, id, select, navigate, merged, versionSection, butler, hubSection }: {
   props: SettingsViewProps; id?: string; select: (id?: string) => void; navigate: Navigate; merged?: Merged;
-}) {
+} & Pick<PolyforgeExtras, 'versionSection' | 'butler' | 'hubSection'>) {
   const [added, setAdded] = useState<string>();
   const [adding, setAdding] = useState(false);
   // Counts the page's 「刷新」: the project shown on 项目 is read again with the rest.
@@ -233,8 +243,9 @@ function Cells({ props, id, select, navigate, merged }: {
             ? { run: props.onSetCellServer } : undefined}
           remove={connected && selected.id !== 'default' && selected.state !== 'removed' ? {
             run: props.onRemoveCell, onRemoved: () => { select(undefined); level.close(); },
-          } : undefined} />}
-        {profile && (!merged || tab === 'cells') && <HubSection profile={profile} writable={builtinSelected ? builtinWritable : writable} />}
+          } : undefined}
+          versionSection={versionSection} butler={butler} />}
+        {hubSection && profile && (!merged || tab === 'cells') && hubSection({ profile, writable: builtinSelected ? builtinWritable : writable })}
         {connected && profile && (!merged || tab === 'cells') && <HubManagement key={`machines:${profile}`} profile={profile} />}
       </section>
     </div>
@@ -330,7 +341,7 @@ function executionHelp(cell: SettingsCell): string | undefined {
   if (cell.executionDisabledReason === 'engine-down') return '按页顶原因修正后，执行引擎会自动恢复。';
 }
 
-function CellDetails({ cell, index, navigate, admin, readOnly, onSave, host, rotate, move, remove }: {
+function CellDetails({ cell, index, navigate, admin, readOnly, onSave, host, rotate, move, remove, versionSection, butler }: {
   cell: SettingsCell; index?: WorkspaceIndex; navigate: Navigate;
   /** Its key is an admin's: in the Mac app, 「版本与升级」 shows (AihubUpgrade.tsx). */
   admin: boolean;
@@ -343,7 +354,7 @@ function CellDetails({ cell, index, navigate, admin, readOnly, onSave, host, rot
   move?: { run: SettingsViewProps['onSetCellServer'] };
   /** Present for a connected workstation's Cell other than default that is not removed yet; run is missing while settings reload. */
   remove?: { run: SettingsViewProps['onRemoveCell']; onRemoved: () => void };
-}) {
+} & Pick<PolyforgeExtras, 'versionSection' | 'butler'>) {
   // A phone offers no way to 工作空间, a page it does not list (polyforge#318).
   const phone = usePhone();
   const mappings = cellMappings(index, cell.id);
@@ -364,9 +375,9 @@ function CellDetails({ cell, index, navigate, admin, readOnly, onSave, host, rot
       {cell.configPath && <Row label="配置文件"><code className="pf-settings-path">{cell.configPath}</code></Row>}
       {rotate && <RotateKey cell={cell} run={rotate.run} />}
     </Section>
-    <AihubVersionSection server={cell.server} admin={admin} />
+    {versionSection?.({ server: cell.server, admin })}
     <CellConfig cell={cell} readOnly={readOnly} onSave={onSave} host={host} />
-    <SettingsButler cell={cell.id} />
+    {butler?.({ cell: cell.id })}
     <Section title="工作空间映射">
       {paths?.length ? paths.map(path => {
         const projects = mappings?.get(path);

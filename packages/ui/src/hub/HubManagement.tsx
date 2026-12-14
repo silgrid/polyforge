@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { errorText } from '@polyforge/contract';
-import { listKeys, listMachines, revokeKey, setPrimary } from '../kit/settings/users-client.ts';
+import { listKeys, listMachines, revokeKey, setPrimary } from './users-client.ts';
 import { Button, Empty, useSettingsAction } from '../kit/settings/ui.tsx';
 import { ErrorDetail } from '../kit/ui/index.ts';
 

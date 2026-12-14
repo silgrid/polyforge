@@ -1,5 +1,33 @@
-import type { SettingsPreferences } from './settings/types.ts';
+import type { ThemeChoice } from './ui/theme.ts';
 import { terminalThemeChoices } from './terminal-themes.ts';
+
+export type SettingsPreferences = {
+  /** `system` follows the operating system's light or dark setting. */
+  theme?: ThemeChoice;
+  /** Whole px (rangePreferences below), kept as its digits as the presets were. */
+  chatFontSize?: `${number}`;
+  /** 界面字号: the sidebar title's whole px, kept apart for a 普通屏 and a 高清屏 (uiFontSizeKey below). */
+  uiFontSizeStandard?: `${number}`;
+  uiFontSizeHighDpi?: `${number}`;
+  chatContentWidth?: 'narrow' | 'moderate' | 'tiled';
+  chatSendKey?: 'enter' | 'modifier';
+  /** Whole px in 10 px steps (rangePreferences below), kept as its digits as the presets were. */
+  paneMinWidth?: `${number}`;
+  compact?: boolean;
+  /** 显示思考过程: a reply's thinking summary above its text; off, only 「思考中」 while the model thinks. */
+  chatShowThinking?: boolean;
+  /** The Shell panel's terminals (terminal-themes.ts): lines each keeps, its cursor, its font and its colours. */
+  terminalScrollback?: number;
+  terminalCursorStyle?: 'block' | 'bar' | 'underline';
+  terminalCursorBlink?: boolean;
+  /** A preset font, or `custom`: terminalFontCustom's font stack. */
+  terminalFont?: 'system' | 'menlo' | 'sf-mono' | 'jetbrains-mono' | 'fira-code' | 'cascadia-code' | 'custom';
+  terminalFontCustom?: string;
+  terminalFontSize?: number;
+  /** The terminals' colours (terminal-themes.ts): a palette, or `follow`, which takes one by the page's theme. */
+  terminalTheme?: 'default' | 'follow' | 'one-dark' | 'dracula' | 'nord' | 'solarized-dark' | 'solarized-light' | 'gruvbox-dark'
+    | 'tokyo-night' | 'github-light';
+};
 
 type TerminalKey = 'terminalScrollback' | 'terminalCursorStyle' | 'terminalCursorBlink' | 'terminalFont' | 'terminalFontCustom' | 'terminalFontSize'
   | 'terminalTheme';

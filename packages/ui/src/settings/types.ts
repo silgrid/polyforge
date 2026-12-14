@@ -2,10 +2,11 @@ import type { ReactNode } from 'react';
 import type { InitResult, WorkspaceIndex } from '@polyforge/contract';
 import type { AccessPoint, BindingResult, Harness, ListFailure, PermissionChoice, PermissionPreset, ProjectCandidates, WorkspaceBinding,
   WorkspaceDeregistered } from '@polyforge/contract';
-import type { HarnessSetup } from '../useHarnessSetup.ts';
-import type { ThemeChoice } from '../ui/theme.ts';
+import type { HarnessSetup } from './useHarnessSetup.ts';
+import type { SettingsModel, SettingsHarnessCatalogs } from '../kit/model-label.ts';
+import type { SettingsPreferences } from '../kit/shell-preferences.ts';
 import type { ConnectionDraft, ConnectionEdit, ConnectionRef, ModelProbe, ModelProbeResult, SetModelsInput } from './connection-types.ts';
-import type { UsersAccessRead } from './users-client.ts';
+import type { SettingsChoice } from '../kit/settings/inline.tsx';
 
 /**
  * A 设置 page: a row of the navigation (nav.tsx). `users` is AIHub › 用户, listed only for an AIHub admin; an opening
@@ -44,8 +45,6 @@ export type SettingsPlace = SettingsTarget & { page?: SettingsPage };
 export type SettingsAction<T = void> = (input: T) => void | Promise<void>;
 /** 使用偏好 › 入门's steps: a host to work on, a model connection, a first session. */
 export type SettingsOnboardingStep = 'workstation' | 'connection' | 'session';
-/** A select's choice; `disabled` lists it without letting it be picked (a preset this host cannot start). */
-export type SettingsChoice = { value: string; label: string; disabled?: boolean };
 
 export type SettingsWorkstation = {
   id: string;
@@ -55,54 +54,11 @@ export type SettingsWorkstation = {
   local?: boolean;
 };
 
-export type SettingsPreferences = {
-  /** `system` follows the operating system's light or dark setting. */
-  theme?: ThemeChoice;
-  /** Whole px (../shell-preferences.ts rangePreferences), kept as its digits as the presets were. */
-  chatFontSize?: `${number}`;
-  /** 界面字号: the sidebar title's whole px, kept apart for a 普通屏 and a 高清屏 (../shell-preferences.ts uiFontSizeKey). */
-  uiFontSizeStandard?: `${number}`;
-  uiFontSizeHighDpi?: `${number}`;
-  chatContentWidth?: 'narrow' | 'moderate' | 'tiled';
-  chatSendKey?: 'enter' | 'modifier';
-  /** Whole px in 10 px steps (../shell-preferences.ts rangePreferences), kept as its digits as the presets were. */
-  paneMinWidth?: `${number}`;
-  compact?: boolean;
-  /** 显示思考过程: a reply's thinking summary above its text; off, only 「思考中」 while the model thinks. */
-  chatShowThinking?: boolean;
-  /** The Shell panel's terminals (../shell-preferences.ts): lines each keeps, its cursor, its font and its colours. */
-  terminalScrollback?: number;
-  terminalCursorStyle?: 'block' | 'bar' | 'underline';
-  terminalCursorBlink?: boolean;
-  /** A preset font, or `custom`: terminalFontCustom's font stack. */
-  terminalFont?: 'system' | 'menlo' | 'sf-mono' | 'jetbrains-mono' | 'fira-code' | 'cascadia-code' | 'custom';
-  terminalFontCustom?: string;
-  terminalFontSize?: number;
-  /** The terminals' colours (../terminal-themes.ts): a palette, or `follow`, which takes one by the page's theme. */
-  terminalTheme?: 'default' | 'follow' | 'one-dark' | 'dracula' | 'nord' | 'solarized-dark' | 'solarized-light' | 'gruvbox-dark'
-    | 'tokyo-night' | 'github-light';
-};
-
-export type SettingsModel = {
-  id: string;
-  name: string;
-  enabled?: boolean;
-  contextTokens?: number;
-  imageInput?: boolean;
-  inputPrice?: number;
-  outputPrice?: number;
-  efforts?: readonly string[];
-  reasoning?: boolean;
-};
-
-/** providerName: what a managed connection's provider key reads as, its name in 设置 (the host sets it). */
-export type SettingsCatalogModel = Omit<SettingsModel, 'enabled'> & { provider?: string; providerName?: string };
 /** Pi models.json fields of one managed model. null restores Pi's default; an empty efforts list means no reasoning. */
 export type SettingsModelMetadata = Partial<{
   contextTokens: number | null; imageInput: boolean | null; efforts: readonly string[] | null;
   inputPrice: number | null; outputPrice: number | null;
 }>;
-export type SettingsHarnessCatalogs = Partial<Record<Harness, readonly SettingsCatalogModel[]>>;
 export type SettingsPiAuthorization = { provider: string; method: 'api-key' | 'oauth' | 'unknown' };
 
 export type SettingsModelConnection = {
@@ -184,6 +140,20 @@ export type SettingsCapacity = {
 export type SettingsIssues = Partial<Record<'cells' | 'cellAdd' | 'tiers' | 'capacity' | 'version' | 'models' | 'claudeModels' | 'skill' | 'engine', string>>;
 /** A settings area pf did not answer: pf's cause on one line and what 「复制详情」 copies, as a list read's failure. */
 export type SettingsFailures = Partial<Record<'cells' | 'tiers' | 'version', ListFailure>>;
+
+// 设置 › AIHub › 用户 (ui/hub users-client.ts): who the host's key is on each AIHub.
+
+export type UserKind = 'human' | 'machine';
+/** Only an admin's AIHub offers 用户. */
+export type UsersCell = {
+  profile: string; builtin?: true; server?: string;
+  me?: { id: string; displayName: string; kind: UserKind; admin: boolean };
+  /** Why the host could not tell (the AIHub is down, refused the key, too old). */
+  issue?: { error: string; code?: string; detail?: string };
+};
+export type UsersAccess = { cells: UsersCell[] };
+/** useUsersAccess' read: undefined until the first read, its failure in `error`; `refresh` reads again. */
+export type UsersAccessRead = { data?: UsersAccess; loading: boolean; error?: string; refresh: () => void };
 
 /**
  * App owns data, persistence and network actions. Publish confirmed data via props.

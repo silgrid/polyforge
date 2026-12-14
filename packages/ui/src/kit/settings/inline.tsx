@@ -1,8 +1,10 @@
 import { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
 import type { FocusEvent, HTMLAttributes, KeyboardEvent, ReactNode } from 'react';
 import { errorText } from '@polyforge/contract';
-import type { SettingsChoice } from './types.ts';
 import { Icon } from './ui.tsx';
+
+/** A select's choice; `disabled` lists it without letting it be picked (a preset this host cannot start). */
+export type SettingsChoice = { value: string; label: string; disabled?: boolean };
 import './inline.css';
 
 /*

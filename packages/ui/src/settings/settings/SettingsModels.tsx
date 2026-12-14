@@ -3,20 +3,21 @@ import { flushSync } from 'react-dom';
 import type { ReactNode } from 'react';
 import { useNow } from '../../kit/session-time.ts';
 import { ErrorDetail } from '../../kit/ui/index.ts';
-import { installationLabels } from '../../kit/useHarnessSetup.ts';
+import { installationLabels } from '../useHarnessSetup.ts';
 import { internalProvider } from '../../kit/model-label.ts';
 import { errorText, harnessLabel } from '@polyforge/contract';
 import { effortLabel } from '@polyforge/contract';
 import type { Harness, PermissionChoice, PiExtensionsState } from '@polyforge/contract';
 import { AddConnection, AddProviderKey, ConnectionCard, ConnectionModelPicker } from './ConnectionForm.tsx';
 import { DefaultChainSection } from './SettingsDefaultChain.tsx';
-import { isEditableConnection, providerLabel } from '../../kit/settings/connection-types.ts';
-import type { EditableConnection } from '../../kit/settings/connection-types.ts';
+import { isEditableConnection, providerLabel } from '../connection-types.ts';
+import type { EditableConnection } from '../connection-types.ts';
 import { GroupField, GroupSelect, InlineField, InlineGroup, InlineSecret, InlineSelect, InlineStatus, InlineSwitch, useInlineGroup,
   useInstant } from '../../kit/settings/inline.tsx';
 import { SETTINGS_TERMS } from '../../kit/settings/terms.ts';
-import type { SettingsCatalogModel, SettingsHarnessChange, SettingsHarnessDefaults, SettingsModel, SettingsModelConnection,
-  SettingsModelMetadata, SettingsViewProps } from '../../kit/settings/types.ts';
+import type { SettingsCatalogModel, SettingsModel } from '../../kit/model-label.ts';
+import type { SettingsHarnessChange, SettingsHarnessDefaults, SettingsModelConnection,
+  SettingsModelMetadata, SettingsViewProps } from '../types.ts';
 import { Button, Empty, Help, Icon, PageHead, PageTabs, Row, Section, StatusBadge, useDetailLevel, usePageTab, useSettingsAction } from '../../kit/settings/ui.tsx';
 import type { PageTab } from '../../kit/settings/ui.tsx';
 import { invalidateSessionOptions } from '../../kit/useSessionOptions.ts';

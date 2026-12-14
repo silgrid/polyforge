@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
-import type { CSSProperties } from 'react';
-import type { SettingsOnboardingStep, SettingsPreferences, SettingsSessionFilter, SettingsViewProps } from '@polyforge/ui/kit/state';
-import type { SettingsPageContext } from './nav.tsx';
+import type { CSSProperties, ReactNode } from 'react';
+import type { SettingsOnboardingStep, SettingsPage, SettingsSessionFilter, SettingsTarget, SettingsViewProps } from './types.ts';
+import type { SettingsPreferences } from '@polyforge/ui/kit/state';
 import { hideRules, maxRecentDays, recentDays } from '@polyforge/ui/kit/browser';
 import { defaultPreferences, fontStackProblem, rangePreferences, scrollbackProblem, scrollbackRange, terminalFonts, terminalFontSizes,
   uiFontSizeKey } from '@polyforge/ui/kit/state';
@@ -14,11 +14,12 @@ import { themeChoices, useResolvedTheme } from '@polyforge/ui/kit/theme';
 import type { Theme } from '@polyforge/ui/kit/theme';
 import { InlineField, InlineRadio, InlineRange, InlineSelect, InlineStatus, InlineSwitch, useInstant } from '@polyforge/ui/kit/components';
 import { Button, choices, Icon, PageHead, Row, Section, StatusBadge } from '@polyforge/ui/kit/components';
-import { SettingsUpdateChannel } from './SettingsUpdateChannel.tsx';
 
 // 设置 › 界面: 外观, 使用偏好 and 终端. Their values are the shown host's client state (client-state.ts: every device
 // opening this host shares them, another host keeps its own), so each section says 此主机. Choices of up to four short
 // options are segments, font sizes and widths are sliders, a long list (fonts) a drop-down (inventory C10).
+
+type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
 
 const daysProblem = (value: string) =>
   /^\d+$/.test(value) && recentDays(Number(value)) !== undefined ? undefined : `请填写 0–${maxRecentDays} 的整数天数。`;
@@ -120,7 +121,7 @@ const onboardingSteps = [
  * 入门 (inventory S2): the three steps to a first session (then 初始化车道 on a connected host, LanesStep), each a row with its state and its way there. The first two
  * go to their page in 设置; the last closes 设置 and starts a session. A step App knows is done says 已完成.
  */
-function Onboarding({ props, navigate }: { props: SettingsViewProps; navigate: SettingsPageContext['navigate'] }) {
+function Onboarding({ props, navigate }: { props: SettingsViewProps; navigate: Navigate }) {
   const { onboarding: done, onNewSession } = props;
   const go: Record<SettingsOnboardingStep, (() => void) | undefined> = {
     workstation: () => navigate('workstation'), connection: () => navigate('models', { section: 'auth' }),
@@ -136,7 +137,9 @@ function Onboarding({ props, navigate }: { props: SettingsViewProps; navigate: S
   </Section>;
 }
 
-export function PreferencesPage({ props, navigate }: { props: SettingsViewProps; navigate: SettingsPageContext['navigate'] }) {
+export function PreferencesPage({ props, navigate, updateChannel }: {
+  props: SettingsViewProps; navigate: Navigate; updateChannel?: ReactNode;
+}) {
   const { prefs, save, when } = usePreferences(props);
   return <>
     <PageHead title="使用偏好" />
@@ -151,7 +154,7 @@ export function PreferencesPage({ props, navigate }: { props: SettingsViewProps;
     {props.sessionFilter && <Section title="侧栏" scope="host">
       <SessionFilterRows filter={props.sessionFilter} onChange={props.onChangeSessionFilter} />
     </Section>}
-    <SettingsUpdateChannel />
+    {updateChannel}
     <Onboarding props={props} navigate={navigate} />
   </>;
 }

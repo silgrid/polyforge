@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText } from '@polyforge/contract';
-import { copyText } from '../../kit/clipboard.ts';
-import { ErrorDetail } from '../../kit/ui/index.ts';
-import { GroupField, GroupSelect, InlineAdd, useInlineGroup } from '../../kit/settings/inline.tsx';
-import { createUser, displayNameProblem, emailProblem, issueKey, readUsers } from '../../kit/settings/users-client.ts';
-import type { AihubUser, IssuedKey, UserKind, UserRole, UsersCell } from '../../kit/settings/users-client.ts';
-import type { SettingsTarget, SettingsViewProps } from '../../kit/settings/types.ts';
-import { Button, Empty, failureDetail, Help, Icon, PageHead, ReadState, Section, useSettingsAction } from '../../kit/settings/ui.tsx';
+import { copyText } from '../kit/clipboard.ts';
+import { ErrorDetail } from '../kit/ui/index.ts';
+import { GroupField, GroupSelect, InlineAdd, useInlineGroup } from '../kit/settings/inline.tsx';
+import { createUser, displayNameProblem, emailProblem, issueKey, readUsers } from './users-client.ts';
+import type { AihubUser, IssuedKey, UserRole } from './users-client.ts';
+import type { UserKind, UsersCell } from '../settings/types.ts';
+import type { SettingsTarget, SettingsViewProps } from '../settings/types.ts';
+import { Button, Empty, failureDetail, Help, Icon, PageHead, ReadState, Section, useSettingsAction } from '../kit/settings/ui.tsx';
 import './settings-aihub.css';
-import { HubManagement } from '../HubManagement.tsx';
-import { connectionLost } from '../../kit/host-login.ts';
-import { useReadAgain } from '../../kit/after-outage.ts';
+import { HubManagement } from './HubManagement.tsx';
+import { connectionLost } from '../kit/host-login.ts';
+import { useReadAgain } from '../kit/after-outage.ts';
 
 // 设置 › AIHub › 用户 (owner W:859): an AIHub admin lists the AIHub's users, adds one and issues a user an AIHub key, shown
 // once. The navigation lists the page only while the host's key is an admin on some AIHub (useUsersAccess); each such
