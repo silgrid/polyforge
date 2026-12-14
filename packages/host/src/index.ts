@@ -5,3 +5,9 @@ export * as feedback from './feedback/index.ts';
 export { checkVersionTicket, milestoneAfterCutoff, openVersionTickets, type VersionCheck } from './release/index.ts';
 export { version, commit } from './version.ts';
 export { health } from './health.ts';
+export {
+  type HostOpEvent, type HostOpKind, type HostOpOwner, type HostOpPhase, type HostOpRequest, type HostOpSource,
+  type HostOpState, type HostOpTerminalEvent, type HostOpTerminalName, isHostOpId, isHostOpKind, isHostOpSource,
+  isHostOpTerminalEvent,
+} from './hostop/wire.ts';
+export { currentOwner, isHostOpOwnerAlive, withHostOpLock } from './hostop/platform.ts';
