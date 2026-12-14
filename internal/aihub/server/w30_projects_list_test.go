@@ -1,7 +1,7 @@
 package server
 
 // w30_projects_list_test.go — the admin project list's deactivation
-// default (polyforge#30, AC6): GET /api/v1/projects lists only active
+// default (AC6): GET /api/v1/projects lists only active
 // projects, ?include_deactivated=1 adds the deactivated ones (each row
 // carrying its status), and the total stays the true project count —
 // the same page semantics a capped list already has.

@@ -1,6 +1,6 @@
 package server
 
-// w286_summary_gzip_test.go (polyforge#286): a work-item list over a slow
+// w286_summary_gzip_test.go: a work-item list over a slow
 // link. GET /api/v1/work-items/summary answers the list's own rows — the
 // same filters, gate, order and limit — cut to api.WorkItemSummary, with
 // content_facts in place of the content; every /api/v1/ answer is gzip
@@ -179,8 +179,8 @@ func TestSummaryListRows(t *testing.T) {
 }
 
 // TestSummaryChildCount: each summary row carries how many work items
-// name it their parent — of any status, a detached child no longer
-// counted — and a row without children carries 0, on every page.
+// name it their parent — of any status, a detached child uncounted
+// — and a row without children carries 0, on every page.
 func TestSummaryChildCount(t *testing.T) {
 	e := newSrvEnv(t)
 	epic := w286CreateWI(t, e, map[string]any{"goal": "registration parent"})
@@ -218,7 +218,7 @@ func TestSummaryChildCount(t *testing.T) {
 			break
 		}
 	}
-	// the canceled child still counts; the detached one no longer does
+	// the canceled child still counts; the detached one does not
 	if counts[epic] != 2 || counts[bound] != 1 || counts[plain] != 0 || counts[children[2]] != 0 || len(counts) != 7 {
 		t.Fatalf("child counts = %v (epic %s, bound %s, plain %s)", counts, epic, bound, plain)
 	}

@@ -341,7 +341,7 @@ func TestHeartbeatRefreshMatrix(t *testing.T) {
 	}
 }
 
-// TestHeartbeatUnsignedRefusedOverHTTP pins polyforge#300 (#11 AC3) over
+// TestHeartbeatUnsignedRefusedOverHTTP pins the rule over
 // HTTP: the operator's own unsigned beat is 401 AUTH-401 and writes
 // nothing, whatever version it claims or the row stores — there is no
 // version-gated unsigned transition. A signed beat is unchanged.
@@ -673,7 +673,7 @@ func TestHeartbeatRaceOverHTTP(t *testing.T) {
 		e.checkOneRaceWinner(t, id, e.raceHeartbeats(t, id, contenders), contenders, operators)
 	}
 
-	// Concurrent claims of a legacy NULL-operator row: one owner, losers
+	// Concurrent claims of a NULL-operator row: one owner, losers
 	// 403, no rebind of operator_id/public_key.
 	for round := 0; round < 5; round++ {
 		id := fmt.Sprintf("w82-claim-%d", round)

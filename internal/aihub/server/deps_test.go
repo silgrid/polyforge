@@ -1,6 +1,6 @@
 package server
 
-// polyforge#161: the dependency endpoints accept a slug on BOTH sides
+// The dependency endpoints accept a slug on BOTH sides
 // (path and blocking_wi_id), report the other side's slug and status on
 // every edge, surface CORE-409 DEPENDENCY_CYCLE / CORE-400 cross-project
 // refusals as typed envelopes, and the WI view carries the derived
@@ -182,7 +182,7 @@ func TestDependencyBlockerMustBeExecutionTicket(t *testing.T) {
 	if _, err := c.AddDependency(epic.Slug, child.Slug, "blocks"); !isWire(err, "CORE-400", "BLOCKER_NOT_EXECUTABLE") {
 		t.Fatalf("child after epic: %v", err)
 	}
-	// polyforge#77: a bundle-bound parent is an execution ticket, but it
+	// A bundle-bound parent is an execution ticket, but it
 	// waits for its children — ordering it before its own child is a
 	// cycle (CORE-409 DEPENDENCY_CYCLE).
 	var bound, boundChild struct {
