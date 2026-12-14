@@ -17,7 +17,7 @@
 // side calls directly (F1); the verb parses argv, calls them and renders.
 
 import { watchArtifact, watchOnce, watchTranscript } from '@polyforge/execution';
-import { renderTranscript } from '../../shared/transcript.ts';
+import { renderTranscript } from '@polyforge/execution';
 import { api, cli as cliTypes, decode, ERROR_CODES, marshal, protocol } from '../../../../../packages/contract/index.ts';
 import { PfError, WrappedError } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';

@@ -1,4 +1,4 @@
-import { workCalls } from '../../src/shared/work.ts';
+import { workCalls } from '@polyforge/execution';
 // ops.test.ts — the C5 ops and station routes over a fake EngineTransport and
 // a fake AIHub transport (polyforge#286 dev.29 C5): the request shapes the Go
 // DaemonClient tests pin (daemon_test.go TestDaemonClientSubmitFamilyRoundtrip,
@@ -12,7 +12,7 @@ import { AihubClient, type HubExchange } from '@polyforge/hub';
 import { cli as cliT, decode } from '../../../../packages/contract/index.ts';
 import { asPfError, PfError } from '@polyforge/kernel';
 import type { EngineRequest, EngineResponse, EngineTransport } from '@polyforge/contract/host';
-import type { OpContext } from '../../src/kernel/op.ts';
+import type { OpContext } from '@polyforge/execution';
 import { answer, opsStatus, override, overrideRequest, ParkError, taskList, taskShow } from '../../src/verbs/exec/index.ts';
 import * as d from '../../src/transport/daemon.ts';
 

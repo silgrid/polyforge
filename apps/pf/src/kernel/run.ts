@@ -13,7 +13,8 @@ import { CliContext, type Reader } from './context.ts';
 import { commands, helpTopicExtensions, lookupCommand, printCommandUsage, printExtensions, printUsage, ExitStatus, VerbMissingError, type Command, type Verb } from './command.ts';
 import { FlagSet, parseCommandArgs, type Writer } from './flag.ts';
 import { diagnosticString } from '@polyforge/kernel';
-import { butlerRefusal, profileFlagRefusal, stepRefusal, stepWorkItem, taskProcessID, taskRefusal } from './stepctx.ts';
+import { butlerRefusal, profileFlagRefusal, stepRefusal, taskRefusal } from './stepctx.ts';
+import { stepWorkItem, taskProcessID } from '@polyforge/execution';
 import { version, versionJSON } from './version.ts';
 
 /** The process I/O and environment a run sees (the binary: fds 0/1/2, process.env, process.cwd()). */

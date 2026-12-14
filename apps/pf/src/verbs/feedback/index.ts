@@ -7,7 +7,7 @@ import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import type { FlagSet } from '../../kernel/flag.ts';
 import { parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
-import type { OpContext } from '../../kernel/op.ts';
+import type { OpContext } from '@polyforge/execution';
 
 const usage =
   'pf feedback preview [--wi WI] [--step S] [--log FILE]... [--include chat,code] [--error-code CODE] [--kind bug|suggestion] [--client-version V]\n' +

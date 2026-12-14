@@ -11,7 +11,7 @@ import type { WorkspaceScope } from '@polyforge/workspace';
 import type { WorkContext } from '@polyforge/contract/host';
 import type { AihubClient } from '@polyforge/hub';
 import { opsStatus, override, taskList, taskShow } from '@polyforge/execution';
-import type { CwdContext, PlacementContext } from '@polyforge/workspace';
+import type { CallContext } from '@polyforge/execution';
 import { checkPlacementProject } from '@polyforge/workspace';
 import { memoryJSONWithContent, readMemory, recall } from '@polyforge/memory';
 import { watchOnce, watchTranscript } from '@polyforge/execution';
@@ -37,13 +37,7 @@ export function memorySource(pf: Pf): MemorySource {
 
 export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() => Promise<DefaultHub>) | undefined,
   { now, ...limits }: { now?: () => number; jobsShareMs?: number; listTimeoutMs?: number } = {}): PageBindings {
-  // What the station's in-process bodies use of the call context pf hands them: the placement and cwd faces plus
-  // the workflow directory and the analysis gate. The context class itself still lives in pf (polyforge#572 T2D).
-  type LocalCalls = PlacementContext & CwdContext & {
-    workflowsDir(): Promise<string | null>;
-    needsAnalysis(project: string, bundle: string): Promise<boolean>;
-  };
-  const call = <R>(op: string, { profile, cwd, timeoutMs, signal }: ReadAt, run: (ctx: WorkContext<AihubClient>, cli: LocalCalls) => Promise<R>) =>
+  const call = <R>(op: string, { profile, cwd, timeoutMs, signal }: ReadAt, run: (ctx: WorkContext<AihubClient>, cli: CallContext) => Promise<R>) =>
     settled(pf.hub(op, { profile, cwd }, run, { timeoutMs, signal }));
   const reads: WorkReads = {
     queue: (at, input) => call('queue', at, async ctx => jsonOf(await queue(ctx, input))),

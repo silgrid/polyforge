@@ -1,14 +1,11 @@
-// op.ts — the verb function shape shared by the CLI and the station
-// (polyforge#286 dev.29 C0, TS-SPLIT F5). A verb's business is an op:
-// `(ctx: OpContext, input) => Promise<Result>`. The CLI parses argv into the
-// input, builds the OpContext over the station socket and renders the
-// result; the station calls the same op with an in-process OpContext (its
-// AIHub client for the Cell, its own dispatcher as the engine), so a check
-// the op makes cannot be bypassed by calling the station directly.
+// op.ts — the verb function shape shared by the CLI and the station (moved from the pf app's kernel, polyforge#572
+// T2D; polyforge#286 dev.29 C0, TS-SPLIT F5). A verb's business is an op: `(ctx: OpContext, input) => Promise<Result>`.
+// The CLI parses argv into the input, builds the OpContext over the station socket and renders the result; the
+// station calls the same op with an in-process OpContext (its AIHub client for the Cell, its own dispatcher as the
+// engine), so a check the op makes cannot be bypassed by calling the station directly.
 //
-// Errors: an op throws; a typed refusal is a PfError (kernel:
-// code/detail/extra), anything else is a plain Error ("pf: <message>",
-// exit 1 on the CLI). Go: the verbs' `error` return.
+// Errors: an op throws; a typed refusal is a PfError (kernel: code/detail/extra), anything else a plain Error
+// ("pf: <message>", exit 1 on the CLI). Go: the verbs' `error` return.
 
 import type { EngineTransport, WorkContext } from '@polyforge/contract/host';
 import type { AihubClient } from '@polyforge/hub';
@@ -19,27 +16,6 @@ import type { AihubClient } from '@polyforge/hub';
  * through byte for byte (A0 handoff §7); the human renderer decodes it.
  */
 export type RawJSON = Buffer;
-
-/** One request to the station's pf face (its routes: STATION_ROUTES in apps/station/src/engine/station.ts). */
-export interface EngineRequest {
-  /** GET | POST | PATCH | DELETE … */
-  method: string;
-  /** the request target: the route path plus "?" and the encoded query when there is one */
-  path: string;
-  /** extra request headers; the carrier adds its own (Host, Content-Length, Authorization, X-PF-Profile) */
-  headers?: Readonly<Record<string, string>>;
-  /** the body bytes (JSON); null/undefined = none */
-  body?: Uint8Array | null;
-  /** ends the request (Go: the request's context) */
-  signal?: AbortSignal;
-}
-
-/** The station's answer: status, headers (lower-cased names, one value each), body bytes. Every status is an answer, not an error. */
-export interface EngineResponse {
-  status: number;
-  headers: Record<string, string>;
-  body: Uint8Array;
-}
 
 /** Who calls (Go: Context.Cfg.UserID, Context.Step, Context.Task). */
 export interface OpIdentity {
@@ -76,6 +52,7 @@ export type Op<I, R> = (ctx: OpContext, input: I) => Promise<R>;
 declare module '@polyforge/contract/host' {
   interface CallContexts {
     hub: OpContext;
-    local: import('./context.ts').CliContext;
+    /** The in-process local calls' context: the station's own link-backed one, or the CLI's (its subclass). */
+    local: import('./call-context.ts').CallContext;
   }
 }

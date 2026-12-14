@@ -1,4 +1,4 @@
-import { workCalls } from '../../src/shared/work.ts';
+import { workCalls } from '@polyforge/execution';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeStation, type HubReq } from './helpers.ts';

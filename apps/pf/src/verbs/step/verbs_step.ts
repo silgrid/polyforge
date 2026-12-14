@@ -11,7 +11,7 @@ import { check as stepmemCheck } from '../../../../../packages/memory/src/index.
 import { ExitStatus, type Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
-import type { RawJSON } from '../../kernel/op.ts';
+import type { RawJSON } from '@polyforge/execution';
 import type { EngineTransport } from '@polyforge/contract/host';
 import { stepDaemonIDEnv, stepMarkerEnv } from '../../kernel/stepctx.ts';
 import { finish, finishRead, memoryHits, out, renderMemories } from '../../render/index.ts';

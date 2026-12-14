@@ -4,9 +4,8 @@ import { dirname } from 'node:path';
 import { configFile, defaultConfigPath, defaultServer, indexOf, withEnv, workspacePlan, type ConfigDocument } from '@polyforge/settings';
 import { asPfError } from '@polyforge/kernel';
 import { exitCode } from '@polyforge/kernel';
-import { CliContext } from '../../pf/src/kernel/index.ts';
 import type { EngineRequest, EngineResponse, EngineTransport } from '@polyforge/contract/host';
-import { callEngine, ENGINE_TIMEOUT_MS, proxyBase, StationDownError, type StationLink } from '@polyforge/execution';
+import { callEngine, CallContext, ENGINE_TIMEOUT_MS, proxyBase, StationDownError, type StationLink } from '@polyforge/execution';
 import { ParkError } from '@polyforge/execution';
 import type { Identity } from '@polyforge/contract/host';
 import { engineDownText } from '@polyforge/execution';
@@ -127,9 +126,6 @@ declare module '@polyforge/contract/host' {
   interface Pf { configPath?: string; retry?: () => void }
 }
 
-const noInput = { readAll: () => Buffer.alloc(0) };
-const discard = { write() {} };
-
 /** The station's pf: every call in this process, through `opts.engine`. */
 export function assembleCalls(opts: CallsOptions): Pf {
   const { env } = opts;
@@ -171,10 +167,9 @@ export function assembleCalls(opts: CallsOptions): Pf {
     };
   }
 
-  function context(profile: string, cwd: string, deadline: AbortSignal, config?: ConfigDocument): CliContext {
-    return new CliContext({
-      config, json: true, stdout: discard, stderr: discard, stdin: noInput, configPath: opts.configPath ?? '',
-      flagProfile: profile, env, cwd, now, link: link(deadline),
+  function context(profile: string, cwd: string, deadline: AbortSignal, config?: ConfigDocument): CallContext {
+    return new CallContext({
+      config, configPath: opts.configPath ?? '', flagProfile: profile, env, cwd, now, link: link(deadline),
     });
   }
 

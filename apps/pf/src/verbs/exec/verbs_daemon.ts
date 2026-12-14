@@ -11,7 +11,7 @@ import type { CliContext } from '../../kernel/context.ts';
 import { parseCommandArgs, FlagSet } from '../../kernel/flag.ts';
 import { diagnosticString } from '@polyforge/kernel';
 import { trimSpace } from '@polyforge/contract/host';
-import type { Op, RawJSON } from '../../kernel/op.ts';
+import type { Op, RawJSON } from '@polyforge/execution';
 import { stepModeNote } from '../../kernel/stepctx.ts';
 import { finish, finishRead, finishLine } from '../../render/index.ts';
 import * as d from '../../transport/daemon.ts';

@@ -18,7 +18,7 @@ import { diagnosticString } from '@polyforge/kernel';
 import { trimSpace } from '@polyforge/contract/host';
 import { durationText as formatDuration } from '../../kernel/duration.ts';
 import { taskList, taskShow } from '@polyforge/execution';
-import type { Op, RawJSON } from '../../kernel/op.ts';
+import type { Op, RawJSON } from '@polyforge/execution';
 import { finish, finishRead, printTable } from '../../render/index.ts';
 import { taskAnalysisWrite as analysisWriteRoute, taskCancel, taskListRoute, taskShowRoute, taskWorkItems } from '../../transport/daemon.ts';
 import { readValueOrStdin } from '../../shared/input.ts';

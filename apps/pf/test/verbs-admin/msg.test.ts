@@ -1,4 +1,4 @@
-import { workCalls } from '../../src/shared/work.ts';
+import { workCalls } from '@polyforge/execution';
 // msg.test.ts — the msg ops and the msg face's dev.29 shape (polyforge#286
 // dev.29 C3): what the replay cannot judge (a peak of concurrent reads,
 // the op called the station's way) and the cut-list D2 change (msg analyze
@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { projectsMembersSetRole } from '@polyforge/hub';
 import { msgAck, msgContacts } from '@polyforge/messaging';
 import { newProxyClient } from '../../src/transport/index.ts';
-import type { OpContext } from '../../src/kernel/index.ts';
+import type { OpContext } from '@polyforge/execution';
 import { fakeStation, runAt, type FakeStation } from './helpers.ts';
 
 const T = { timeout: 20_000 };

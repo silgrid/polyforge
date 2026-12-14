@@ -1,7 +1,7 @@
 import { socket as routes } from '@polyforge/contract';
 import { marshal, protocol } from '@polyforge/contract/host';
 import { GoRawJSON } from '@polyforge/kernel';
-import type { RawJSON } from '../kernel/op.ts';
+import type { RawJSON } from '@polyforge/execution';
 import type { EngineTransport } from '@polyforge/contract/host';
 import { stationClient } from '@polyforge/execution';
 

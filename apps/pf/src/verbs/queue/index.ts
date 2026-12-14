@@ -19,7 +19,7 @@ import { stationClient } from '@polyforge/execution';
 import { socket } from '@polyforge/contract';
 import { errnoText } from '../../transport/uds.ts';
 import { laneResolver, type LaneMissing, missingLanesText } from '@polyforge/workflow';
-import { readHostFacts, type FactsReader } from '../../shared/lanes.ts';
+import { readHostFacts, type FactsReader } from '@polyforge/execution';
 import { missingLanes, projectLaneSets } from '@polyforge/workflow';
 import { text, workItems } from '../../shared/response.ts';
 import { memoryShowWith } from '../../shared/memory.ts';
@@ -32,7 +32,7 @@ import {
 import { markNeedsInteraction, renderMemoryPage, renderWITable, summaryRow, type WIView } from './render.ts';
 
 import { queueMissingLanes } from './lanes.ts';
-import type { OpContext } from '../../kernel/op.ts';
+import type { OpContext } from '@polyforge/execution';
 
 export { readMemory, recall } from '@polyforge/memory';
 

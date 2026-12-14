@@ -7,7 +7,7 @@
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import type { EngineResponse } from '../../pf/src/kernel/index.ts';
+import type { EngineResponse } from '@polyforge/contract/host';
 import { configFile, indexOf, normalizeServer, workspacePlan } from '@polyforge/settings';
 import { answerError, answerJSON } from '@polyforge/contract/host';
 import { Router } from '@polyforge/identity';
