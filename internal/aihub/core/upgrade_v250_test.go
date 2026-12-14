@@ -1,11 +1,13 @@
 package core
 
-// upgrade_v250_test.go — the polyforge#157 window SQL (deploy/sql/v2.5.0):
+// upgrade_v250_test.go — the repo-inventory window SQL (deploy/sql,
+// sqlVer250):
 // wi_repo_inventory is dropped and work_items.repo_inventory added. The
-// fixture is a real v2.4.x database: the pre-#149 DDL with the v2.4.0
+// fixture is a real pre-window database: the preW149DDL with the first
+// in-window
 // upgrade applied (the shape production runs). Pinned: the probe's
 // run-once answers, the current code on the upgraded file (inventory
-// create + claim), the rollback restoring the v2.4.x shape the old code
+// create + claim), the rollback restoring the pre-window shape the old code
 // writes to, and a fresh database already being in the applied shape.
 
 import (
@@ -17,7 +19,7 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// v24SchemaDB answers a populated v2.4.x database (data dir + raw handle).
+// v24SchemaDB answers a populated pre-window database (data dir + raw handle).
 func v24SchemaDB(t *testing.T) (string, *sql.DB) {
 	t.Helper()
 	dataDir, raw := oldSchemaDB(t, true)
@@ -25,7 +27,7 @@ func v24SchemaDB(t *testing.T) (string, *sql.DB) {
 	return dataDir, raw
 }
 
-// probe250 executes v2.5.0's probe.sql final statement.
+// probe250 executes this window's probe.sql final statement.
 func probe250(t *testing.T, db *sql.DB) int {
 	t.Helper()
 	stmts := upgradeStatements(loadSQLFileOf(t, sqlVer250, "probe.sql"))
@@ -90,11 +92,11 @@ func TestUpgradeV250ProbeRunOnce(t *testing.T) {
 	assertV250Applied(t, raw)
 }
 
-// TestUpgradeV250RoundTrip: v2.4.x data -> upgrade -> the current code
+// TestUpgradeV250RoundTrip: pre-window data -> upgrade -> the current code
 // files a WI with an inventory and its claim serves only that repo
 // (the current code needs the whole chain, so the fixture applies every
 // later deploy/sql version before that leg) -> the chain rolled back,
-// v2.5.0's own rollback last -> the v2.4.x code's inventory write works
+// this window's own rollback last -> the pre-window code's inventory write works
 // again (unique index included).
 func TestUpgradeV250RoundTrip(t *testing.T) {
 	dataDir, raw := v24SchemaDB(t)

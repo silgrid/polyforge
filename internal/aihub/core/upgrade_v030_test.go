@@ -1,10 +1,11 @@
 package core
 
-// carries: deploy/sql/v0.3.0/upgrade.sql, deploy/sql/v0.3.0/probe.sql, deploy/sql/v0.3.0/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/messaging.go, internal/aihub/core/upgrade_v030_test.go
+// carries: deploy/sql/<sqlVer030>/upgrade.sql, deploy/sql/<sqlVer030>/probe.sql, deploy/sql/<sqlVer030>/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/messaging.go, internal/aihub/core/upgrade_v030_test.go
 
-// upgrade_v030_test.go — the deploy/sql/v0.3.0 window SQL (group
-// conversations, polyforge#288) on a POPULATED v0.2.4-shaped database:
-// every earlier deploy/sql version applied to the pre-#149 fixture, then
+// upgrade_v030_test.go — the group
+// conversations window SQL (deploy/sql, sqlVer030) on a POPULATED database
+// of the window's preceding shape:
+// every earlier deploy/sql version applied to the preW149DDL fixture, then
 // direct conversations, member cursors and messages seeded through raw
 // SQL. Pinned: the probe's run-once answers; that the rebuild refuses as
 // one transaction (nothing applied) on a foreign_keys ON connection;
@@ -35,7 +36,8 @@ func v030Probe(t *testing.T, db *sql.DB) int {
 	return v
 }
 
-// v030Fixture answers a populated v0.2.4-shaped database: data dir plus a
+// v030Fixture answers a populated database of the window's preceding
+// shape: data dir plus a
 // raw handle (foreign_keys OFF, the deploy runner's connection).
 func v030Fixture(t *testing.T) (string, *sql.DB) {
 	t.Helper()
@@ -289,7 +291,7 @@ func TestUpgradeV025GroupConversations(t *testing.T) {
 	}
 }
 
-// TestFreshDatabaseCarriesTheGroupShape: Open's DDL installs the v0.3.0
+// TestFreshDatabaseCarriesTheGroupShape: Open's DDL installs the group
 // shape (the probe answers applied) and its CHECK keeps the two kinds
 // apart.
 func TestFreshDatabaseCarriesTheGroupShape(t *testing.T) {

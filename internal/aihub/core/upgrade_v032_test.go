@@ -1,9 +1,10 @@
 package core
 
-// carries: deploy/sql/v0.3.2/upgrade.sql, deploy/sql/v0.3.2/probe.sql, deploy/sql/v0.3.2/rollback.sql, internal/aihub/core/store.go, internal/common/api/contentfacts.go
+// carries: deploy/sql/<sqlVer032>/upgrade.sql, deploy/sql/<sqlVer032>/probe.sql, deploy/sql/<sqlVer032>/rollback.sql, internal/aihub/core/store.go, internal/common/api/contentfacts.go
 
-// upgrade_v032_test.go — the deploy/sql/v0.3.2 window SQL (the work-item
-// main states) on a populated v0.3.1-shaped database: every old status,
+// upgrade_v032_test.go — the work-item
+// main states window SQL (deploy/sql, sqlVer032) on a populated
+// pre-window-shaped database: every old status,
 // the unconfirmed-analysis split checked against AnalysisUnconfirmed on a
 // corpus of section shapes, the parked seal's move, the source column,
 // the new dependency kinds, updated_at untouched, both executors, the
@@ -53,7 +54,7 @@ var v032MarkerCorpus = []string{
 	"",
 }
 
-// v032Fixture answers a populated v0.3.1-shaped database: the old
+// v032Fixture answers a populated pre-window-shaped database: the old
 // old rows (queued, bound) plus one row of every old status, the
 // marker corpus as queued rows (bound and unbound), dependencies of the
 // three old kinds and a parked seal.

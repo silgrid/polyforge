@@ -1,10 +1,10 @@
 package core_test
 
-// carries: internal/aihub/core/store.go, internal/aihub/memory/store.go, internal/aihub/memory/browse.go, deploy/sql/v0.2.3/upgrade.sql, internal/aihub/core/upgrade_v023_store_test.go
+// carries: internal/aihub/core/store.go, internal/aihub/memory/store.go, internal/aihub/memory/browse.go, deploy/sql/<W107SQLVer>/upgrade.sql, internal/aihub/core/upgrade_v023_store_test.go
 
-// upgrade_v023_store_test.go — polyforge#107 AC4, review r1#1: the leg
+// upgrade_v023_store_test.go — the leg
 // the hand-copied SELECT could not carry. The CURRENT code — the real
-// memory.Store over core.Open — must FAIL on the un-migrated v0.2.2
+// memory.Store over core.Open — must FAIL on the un-migrated pre-window
 // shape (no startup column migration is the contract; the window SQL is
 // mandatory before the new server starts) and succeed on the migrated
 // one, where the backfilled step row reads back through the store with
@@ -30,7 +30,7 @@ func TestMemoryWriterUpgradeStore(t *testing.T) {
 	t.Cleanup(func() { db.Close() })
 	store := memory.NewStore(db, t.TempDir())
 
-	// The un-migrated v0.2.2 shape: the store's reads name the writer
+	// The un-migrated pre-window shape: the store's reads name the writer
 	// columns and its write inserts them, so every memory path fails —
 	// the migration is mandatory, never auto-run.
 	if _, err := store.Get("mem_w107_step"); err == nil {
