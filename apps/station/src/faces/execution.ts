@@ -7,6 +7,10 @@ import { owner, type StationServices } from '../services.ts';
 import type { PageBindings, PageCall } from './page.ts';
 
 export function executionPages(services: StationServices, factory: string, registered: (workspace: string) => boolean): PageBindings {
+  // The one run the read names, or the guard's own not-open refusal as the page's 404.
+  function runOf(hub: ReturnType<StationServices['hub']>, wi: string) {
+    try { return hub.guard.get(wi); } catch { throw new HttpError(404, `Run not open: ${wi}`); }
+  }
   function scope({ url }: PageCall) {
     const hub = services.hub(url.searchParams.get('hub') ?? '');
     const project = url.searchParams.get('project') ?? '';
@@ -20,7 +24,10 @@ export function executionPages(services: StationServices, factory: string, regis
     },
     'GET /api/polyforge/runs/{wi}': call => {
       const { hub, project } = scope(call);
-      const run = hub.guard.get(call.params.wi);
+      // A work item this host holds no run of answers with the guard's own sentence: the page's
+      // merged step view words that absence itself, so it must reach the page instead of the
+      // host's generic failure.
+      const run = runOf(hub, call.params.wi);
       if (run.lane.project !== project) throw new HttpError(404, 'Unknown run');
       json(call.res, 200, { run, ledger: hub.guard.ledger(run.wi) });
     },

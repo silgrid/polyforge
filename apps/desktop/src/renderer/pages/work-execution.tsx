@@ -56,16 +56,26 @@ export function WorkExecution({ transport, connectionKey, item, models, phone }:
 }) {
   const runs = useMemo(() => runClient(transport, connectionKey, item.project), [transport, connectionKey, item.project]);
   const client = useMemo(() => dispatchClient(item.id, item.profile, item.workspace), [item.id, item.profile, item.workspace]);
+  // Whether this host holds a run of the item: the per-step settings belong to the run, so they render
+  // only once the read says it exists — a work item another machine runs, or one that never started,
+  // says so instead, and there is nothing of it to edit here.
+  const [held, setHeld] = useState(false);
   // A work item this host holds no run of reads as absent, not as a failure.
   const read = useMemo(() => async (hub: string, wi: string, signal: AbortSignal) => {
-    try { return await runs.read(hub, wi, signal); }
-    catch (error) { if (error instanceof HostError && error.message.startsWith('Run not open')) return undefined; throw error; }
+    try {
+      const snapshot = await runs.read(hub, wi, signal);
+      setHeld(true);
+      return snapshot;
+    } catch (error) {
+      if (error instanceof HostError && error.message.startsWith('Run not open')) { setHeld(false); return undefined; }
+      throw error;
+    }
   }, [runs]);
   return <>
     <LiveRun hub={item.profile} wi={item.id} read={read} readHistory={runs.readHistory}
       absent="本机没有此工单的运行记录，没有可读的执行步骤。" />
-    <StepSettings client={client} models={models} current={item.currentStep} readOnly={phone} refresh={0}
-      controls={SessionModelControls} stepLabel={stepLabel} />
+    {held && <StepSettings client={client} models={models} current={item.currentStep} readOnly={phone} refresh={0}
+      controls={SessionModelControls} stepLabel={stepLabel} />}
   </>;
 }
 
