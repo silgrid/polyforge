@@ -18,6 +18,8 @@ import * as fsp from 'node:fs/promises';
 import { environ, envObject, lookPath, startErrorText } from '@polyforge/kernel';
 import { getSystemErrorMessage } from 'node:util';
 import { compareNames } from '../repo-files.ts';
+// The shared run-git wrapper lives in tools/git.ts (its use of command here is call-time only, so the cycle is safe).
+import { runGit } from '../tools/git.ts';
 
 /** readTimeout bounds one git read (ms). */
 const readTimeoutMs = 10_000;
@@ -272,14 +274,8 @@ async function resolveGit(envList: readonly string[]): Promise<string | Error> {
 
 /** Runs one hardened git read in dir and answers its stdout (rejecting with an error naming git's stderr when it fails). */
 export async function git(dir: string, ...args: string[]): Promise<string> {
-  const cmd = command(AbortSignal.timeout(readTimeoutMs), null, dir, '--no-optional-locks', '--literal-pathspecs', ...args);
-  const r = await cmd.run();
-  if (r.err) {
-    let msg = r.stderr.trim();
-    if (msg === '') msg = r.err.message;
-    throw new Error(`git ${args.join(' ')}: ${msg}`, { cause: r.err });
-  }
-  return r.stdout;
+  return runGit(dir, { timeoutMs: readTimeoutMs, flags: ['--no-optional-locks', '--literal-pathspecs'],
+    error: (r, a) => new Error(`git ${a.join(' ')}: ${r.stderr.trim() || r.err!.message}`, { cause: r.err }) }, ...args);
 }
 
 /** Answers the task repos under reposDir (sorted): every directory not starting with a dot; [] when it cannot be read. */

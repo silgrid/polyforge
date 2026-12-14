@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { command } from '../taskrepo/index.ts';
+import { gitStderr, runGit } from './git.ts';
 import { cleanupDispatch, conciseRule, type Dispatch, type Start, type StepAccess } from '@polyforge/session/service';
 import { modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
 import type { ProjectSettings as Project } from '@polyforge/settings';
@@ -63,11 +63,7 @@ function sessionAccess(access: LaneStep['access']): StepAccess | undefined {
 type Checkout = Awaited<ReturnType<Guard['checkout']>>;
 async function materialize(root: string, wi: string, claim: Claim, header: LaneHeader, checkout: Checkout, signal?: AbortSignal) {
   const repos: Repo[] = [];
-  const git = async (cwd: string, ...args: string[]) => {
-    const result = await command(signal ?? null, null, cwd, ...args).run();
-    if (result.err) throw new Error(result.stderr || result.err.message);
-    return result.stdout.trim();
-  };
+  const git = (cwd: string, ...args: string[]) => runGit(cwd, { signal, error: gitStderr, trim: true }, ...args);
   for (const repo of claim.repos) {
     const { source, name } = repo;
     const frozen = checkout?.run && frozenLane(checkout.run.lane).repos.find(r => r.name === name);

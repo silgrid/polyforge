@@ -22,10 +22,10 @@ import { GoRawJSON } from '@polyforge/kernel';
 import { ERROR_CODES, encodeDocument, type api } from '@polyforge/contract/host';
 import { PfError, asPfError, errorText, mask, writeAsync } from '@polyforge/kernel';
 import { checkEnvDecl, EnvDeclDir, envNameOf, type EnvDecl, type EnvStep } from '../../../contract/index.ts';
-import { command, env as gitEnv } from '../taskrepo/index.ts';
 import { CheckEnvAllowlist } from '@polyforge/hub/host';
 import { readHostValues } from './hostconfig.ts';
 import { extraField } from '../analysis/rounds.ts';
+import { runGit } from '../tools/git.ts';
 import {
   ResultFailed, ResultOK, ResultRunning, ResultTimeout, RunMarkerVar, envsRoot, readRecord, runDir, writeRecord, writeRecordSync,
   type DeployRecord,
@@ -78,12 +78,7 @@ interface RepoCopy {
 }
 
 async function git(dir: string, ...args: string[]): Promise<string> {
-  const r = await command(AbortSignal.timeout(EnvGitTimeoutMs), gitEnv(null), dir, ...args).run();
-  if (r.err) {
-    const msg = r.stderr.trim();
-    throw new Error(`git ${args[0] ?? ''}: ${msg !== '' ? msg : r.err.message}`, { cause: r.err });
-  }
-  return r.stdout;
+  return runGit(dir, { timeoutMs: EnvGitTimeoutMs, error: (r, a) => new Error(`git ${a[0] ?? ''}: ${r.stderr.trim() || r.err!.message}`, { cause: r.err }) }, ...args);
 }
 
 const safeRepo = (name: string): boolean => /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(name) && !name.endsWith('.git');

@@ -14,7 +14,7 @@ import { ERROR_CODES, wistatus, type api } from '../../../contract/index.ts';
 import { errorText } from '@polyforge/kernel';
 import { parsePrepReport, releasePlanOf } from '../../../contract/index.ts';
 import { StateRunning } from '@polyforge/session/service';
-import { command } from '../taskrepo/index.ts';
+import { runGit } from '../tools/git.ts';
 import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, answerJSON, type RouteRequest } from '@polyforge/contract/host';
 import type { AnalysisFace } from './face.ts';
@@ -164,7 +164,7 @@ async function localRun(face: AnalysisFace, w: api.WorkItem): Promise<{ current_
   const changed: string[] = [];
   for (const {name, dir, base: sha} of repos.sort((a,b) => a.name.localeCompare(b.name))) {
     if (sha === '') continue;
-    const r = await command(AbortSignal.timeout(gitTimeoutMs), null, dir, 'diff', '--name-only', sha).run();
+    const r = await runGit(dir, { timeoutMs: gitTimeoutMs }, 'diff', '--name-only', sha);
     if (r.err !== null) continue;
     for (const f of r.stdout.split('\n')) if (f.trim() !== '') changed.push(name + ':' + f.trim());
   }
