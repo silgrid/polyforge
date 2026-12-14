@@ -1,5 +1,5 @@
 // carries: packages/execution/src/run-view.ts
-// The run detail composed from a watch snapshot and the lane: runs, rounds, rewinds, counts and overrides.
+// The run detail composed from a watch snapshot and the lane: runs, rounds, rewinds and counts.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LedgerEntry } from '../src/guard/model.ts';
@@ -16,7 +16,6 @@ const events = (...changes: ReturnType<typeof event>[]) => [opened, ...changes].
 const snapshot = {
   known: true, work_item: 'wi_1', holder_machine: 'm1',
   execution: { workflow_status: 'running', current_step: 'build', updated_at: '2026-12-08T10:40:00Z',
-    overrides: { merge: { skip: true } },
     declared_steps: [{ id: 'build', on_fail: null, skippable: false }, { id: 'review', on_fail: 'build', skippable: false }] },
   events: events(
     event('00:00', { kind: 'step.started', step: 'build', session: 's1' }),
@@ -38,18 +37,19 @@ test('runs, rounds, rewinds and counts follow the event log; the lane comes from
   assert.deepEqual(view.runs, { build: 2, review: 1 });
   assert.deepEqual(view.rewinds, [{ from: 'review', to: 'build', count: 1 }]);
   assert.deepEqual(view.counts, { rewinds: 1, uncounted: 0, fixups: 0 });
-  assert.deepEqual(view.skipped, ['merge']);
   assert.deepEqual(view.rounds, [
     { round: 1, steps: [{ step: 'build', status: 'done', durationMs: 20 * 60_000 }, { step: 'review', status: 'failed_gate', durationMs: 9 * 60_000, reason: '缺回退测试' }] },
     { round: 2, steps: [{ step: 'build', status: 'in_progress', durationMs: 10 * 60_000 }] },
   ]);
-  const lane = view.lane as { name: string; max_rewinds: number; steps: { id: string; fixup_only?: boolean }[]; landing_lock: unknown; uncounted_rewinds: unknown };
+  const lane = view.lane as { name: string; max_rewinds: number; steps: { id: string; fixup_only?: boolean }[]; landing_lock: unknown };
   assert.equal(lane.name, 'dev');
   assert.deepEqual(lane.steps.map(step => step.id), ['build', 'review', 'fixup', 'merge']);
   assert.equal(lane.steps[2].fixup_only, true);
   assert.deepEqual(lane.landing_lock, { enter: 'sync', exit: 'merge' });
-  assert.deepEqual(lane.uncounted_rewinds, { max: 2 });
-  assert.deepEqual(view.overrides, { merge: { by: 'pf override', at: '2026-12-08T10:40:00Z' } });
+  // The snapshot writes no execution.rewinds, execution.overrides or uncounted_rewinds: the view carries none.
+  assert.equal('skipped' in view, false);
+  assert.equal('overrides' in view, false);
+  assert.equal('uncounted_rewinds' in lane, false);
   assert.match((view.logTail as string[]).at(-3)!, /\[review\] decision rework → build 缺回退测试/);
 });
 

@@ -31,7 +31,6 @@ export type Handbook = {
   general: { text: string; modified: boolean; factoryUpdated: boolean };
 };
 
-export type RunOverride = { by: string; at: string };
 const text = (value: unknown) => typeof value === 'string' && value ? value : undefined;
 const count = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 const list = (value: unknown) => Array.isArray(value) ? value : [];
@@ -96,7 +95,7 @@ export async function restoreHandbook(cell: string, project: string): Promise<Ha
   return await hostJson('/api/butler/handbook/restore', { method: 'POST', body: { cell, project } }) as Handbook;
 }
 
-export type RunSummary = { executor?: string; local?: boolean; overrides: Record<string, RunOverride> };
+export type RunSummary = { executor?: string; local?: boolean };
 
 export async function readRunSummary(wi: string, profile: string, signal: AbortSignal): Promise<RunSummary | undefined> {
   const { run } = await hostJson(`/api/polyforge/run?${new URLSearchParams({ wi, profile })}`, { signal });
