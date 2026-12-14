@@ -193,7 +193,7 @@ export function dropPlanReviewSection(content: string): string {
   return out.join('\n').replace(/\n{3,}/g, '\n\n');
 }
 
-/** A dependency edge's blocker that can no longer finish (failed or canceled): the downstream needs a person. */
+/** A dependency edge's blocker that has failed or was canceled and cannot finish: the downstream needs a person. */
 export function deadPredecessors(waiting: readonly WaitingEntry[] | null | undefined): WaitingEntry[] {
   return (waiting ?? []).filter((w) => (w.via ?? '') === '' && (w.status === 'failed' || w.status === 'canceled'));
 }

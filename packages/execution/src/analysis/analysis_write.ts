@@ -1,5 +1,4 @@
-// analysis_write.ts — the narrow write path, the ONE write a task agent may make (polyforge#286 dev.29 E7; Go:
-// internal/polyforge/daemon/analysis_write.go, polyforge#72 u8 — AC3/AC4). POST /task/analysis-write takes the
+// analysis_write.ts — the narrow write path, the ONE write a task agent may make. POST /task/analysis-write takes the
 // running analysis task's CURRENT DRAFT and replaces its ticket's `## 分析` section with it (ruling 1/10: the task
 // writes as it analyzes, a stop keeps what is written). The binding: the caller's task token names the task
 // (claims.step = the task id, kind task — Go's PF_TASK_ID process-tree read is gone with the token), the task is

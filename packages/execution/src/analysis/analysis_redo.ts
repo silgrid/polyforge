@@ -1,5 +1,4 @@
-// analysis_redo.ts — the owner's explicit re-scheduling of a ticket's pre-submit analysis (polyforge#286 dev.29 E7;
-// Go: internal/polyforge/daemon/analysis_redo.go, polyforge#233). `pf file analysis redo <id>` asks THIS station to
+// analysis_redo.ts — the owner's explicit re-scheduling of a ticket's pre-submit analysis. `pf file analysis redo <id>` asks THIS station to
 // run the same analysis prompt `pf file create` schedules. The old section is copied verbatim into the ticket's
 // `## 历次分析` area and the active section gains the pending redo marker in ONE content CAS; a persisted redo
 // request carries the round to dispatch (and across a restart). The narrow write path then replaces the section as

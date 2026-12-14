@@ -1,7 +1,5 @@
-// deps.ts — what the analysis face and the task routes are handed (polyforge#286 dev.29 E7). TS-only: Go reads these
-// off its *Daemon (d.hub, d.tasks, d.cfg.DataDir/WorkflowsDir/DrainInterval, d.taskSlots(), d.modes, d.execDisabledRefusal,
-// d.drainRefusal, d.plan(), d.laneOf, d.claimRepoNames, d.q); the station hands them in once per
-// Cell (AnalysisPorts), where Go has one Daemon per Cell. The engine assembly (E6) builds one AnalysisFace per Cell and
+// deps.ts — what the analysis face and the task routes are handed: the station hands them in once per Cell
+// (AnalysisPorts). The engine assembly builds one AnalysisFace per Cell and
 // its task manager through newTaskManager (tasks.ts), which binds the analysis hooks.
 
 import type { LaneHeader } from '@polyforge/contract';

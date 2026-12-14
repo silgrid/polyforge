@@ -1,16 +1,12 @@
-// face.ts — one Cell's analysis state (polyforge#286 dev.29 E7). Go: the *Daemon fields analysis_queue.go,
-// analysis_redo.go and tasks.go keep — analysisQ, analysisDispatch, analysisSweptAt, analysisRedoStale,
-// analysisRedoPreparing, tasksHeld — and the entry points the rest of the station calls: the dispatch tick, the
+// face.ts — one Cell's analysis state and the entry points the rest of the station calls: the dispatch tick, the
 // auto-pull wave's redo check, the drain switch's held count, the manager hooks and the shutdown.
 //
-// Shutdown (W72, GATE-3C batch3c/report.md:22): Go checked ShuttingDown once, at the walk's entry, and spawned later
-// (analysis_queue.go:395 → :477); its Spawn never refused a stopping daemon. Here no analysis spawns once the station's
-// latch (AnalysisPorts.shuttingDown) is set or close() began: the walk and both routes re-check right before the
-// spawn, and the manager's own close() refuses every later spawn (ErrClosed, retryable: the entry stays queued). A
-// request that arrives while the station stops is persisted, never spawned — the restarted station replays it, the
-// same outcome Go reached through a spawned-then-interrupted task. close() resolves after the manager's close (its
-// interrupted analyses' comments and re-queues included) and every in-flight walk and route write; no queue write
-// lands after it, and a request arriving after it is refused DAEMON-410.
+// Shutdown: no analysis spawns once the station's latch (AnalysisPorts.shuttingDown) is set or close() began: the
+// walk and both routes re-check right before the spawn, and the manager's own close() refuses every later spawn
+// (ErrClosed, retryable: the entry stays queued). A request that arrives while the station stops is persisted, never
+// spawned — the restarted station replays it. close() resolves after the manager's close (its interrupted analyses'
+// comments and re-queues included) and every in-flight walk and route write; no queue write lands after it, and a
+// request arriving after it is refused DAEMON-410.
 
 import { join } from 'node:path';
 import type { EngineResponse } from '@polyforge/contract/host';
@@ -207,7 +203,7 @@ export class AnalysisFace {
 
   /**
    * One request of a route that writes the queue (enqueue, redo): run while the face accepts work, tracked so close()
-   * waits for its write; refused DAEMON-410 once the face no longer accepts (W72).
+   * waits for its write; refused DAEMON-410 once the face stops accepting.
    */
   serve(path: string, run: () => Promise<EngineResponse>): Promise<EngineResponse> {
     if (!this.#accepting) return Promise.resolve(closedAnswer(path));

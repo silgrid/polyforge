@@ -1,5 +1,5 @@
-// watch — the work-item watch ops `pf watch` and its callers share
-// (polyforge#286 dev.29 C6): the authoritative state of one work item
+// watch — the work-item watch ops `pf watch` and its callers share:
+// the authoritative state of one work item
 // (watchOnce), a page of its transcript and one artifact file
 // (watchTranscript, watchArtifact). The CLI and the station call them with
 // their own context; the human rendering stays with the CLI.
