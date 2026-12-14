@@ -15,3 +15,7 @@ export * from './envs/index.ts';
 export * from './step/index.ts';
 export { HubVerbs } from './step/ops.ts';
 export * as gitops from './gitops/index.ts';
+
+// polyforge#572 T2B: the answer and wrap verb business moved in from apps/pf (P16).
+export * from './verbs/answer.ts';
+export * from './verbs/wrap.ts';
