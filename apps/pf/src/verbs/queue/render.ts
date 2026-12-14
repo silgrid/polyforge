@@ -4,7 +4,8 @@
 // show face, the landing-lock and waiting-for cells are src/shared.
 
 import { type api, type cli, wistatus } from '../../../../../packages/contract/index.ts';
-import { requiresAcceptance, type Lane } from '../../shared/lanes.ts';
+import { requiresAcceptance } from '@polyforge/workflow';
+import type { LaneHeader as Lane } from '@polyforge/contract';
 import { contentFactsOf } from '../../../../../packages/execution/src/index.ts';
 import { parkedPredecessors } from '../../../../../packages/contract/index.ts';
 import type { Writer } from '../../kernel/flag.ts';

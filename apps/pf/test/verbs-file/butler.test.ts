@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { checkButlerReady, readyLanesOf } from '../../src/verbs/file/butler.ts';
+import { checkButlerReady, readyLanesOf } from '@polyforge/execution';
 import { runPf, scratch, startStation } from './helpers.ts';
 import { PfError } from '@polyforge/kernel';
 
