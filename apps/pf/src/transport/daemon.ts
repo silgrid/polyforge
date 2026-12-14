@@ -1,6 +1,6 @@
 import { socket as routes } from '@polyforge/contract';
-import { cli, decode, marshal, OrderedObject, protocol } from '@polyforge/contract/host';
-import { GoRawJSON, WrappedError } from '@polyforge/kernel';
+import { marshal, protocol } from '@polyforge/contract/host';
+import { GoRawJSON } from '@polyforge/kernel';
 import type { EngineTransport, RawJSON } from '../kernel/op.ts';
 import { stationClient } from './index.ts';
 
@@ -8,14 +8,6 @@ import { stationClient } from './index.ts';
 function withOrigin(body: Record<string, unknown>, user: string): Record<string, unknown> {
   if (user !== '') body.origin = { owner: user };
   return body;
-}
-
-/** Go AnswerPayload: the POST /jobs/{id}/answer body. */
-export interface AnswerPayload {
-  answer_text: string;
-  answered_by: string;
-  /** the park whose door the caller opened ("" = none) */
-  wake?: string;
 }
 
 /** Go ClaimWithModels: the interactive claim; priority "" = normal; models null/empty = the default chain. */
@@ -45,31 +37,8 @@ export function adoptCapsule(engine: EngineTransport, wi: string, bundle: string
   return stationClient(engine)(routes.postJobsAdopt, { params: { wi }, body: { bundle } });
 }
 
-/** The station half of the §6.4 owner move on a parked work item (a claim with resume). */
-export function resumeParked(engine: EngineTransport, wi: string, user: string): Promise<RawJSON> {
-  return stationClient(engine)(routes.postJobsClaim, { params: { wi }, body: withOrigin({ resume: true }, user) });
-}
-
 export function resumeWorkItem(engine: EngineTransport, wi: string, user: string): Promise<RawJSON> {
   return stationClient(engine)(routes.postJobsResumePaused, { params: { wi }, body: withOrigin({}, user) });
-}
-
-export async function resumePaused(engine: EngineTransport, wi: string, user: string): Promise<cli.ResumePausedResponse> {
-  const raw = await resumeWorkItem(engine, wi, user);
-  try {
-    return decode(cli.ResumePausedResponse, raw.toString('utf8')) ?? ({} as cli.ResumePausedResponse);
-  } catch (e) {
-    throw new WrappedError('decode the resume-paused answer: ', e);
-  }
-}
-
-/** Go Answer: the owner's words to the current step agent; the answerer rides the body; a wake carries the origin. */
-export function answerRoute(engine: EngineTransport, wi: string, payload: AnswerPayload, user: string): Promise<RawJSON> {
-  const { answer_text, answered_by, wake } = payload;
-  return stationClient(engine)(routes.postJobsAnswer, { params: { wi }, body: new OrderedObject([
-    ['answer_text', answer_text], ['answered_by', answered_by], ['wake', wake || undefined],
-    ['origin', wake && user ? { owner: user } : undefined],
-  ]) });
 }
 
 /** Go OverrideView: one work item's per-step overlay. */
