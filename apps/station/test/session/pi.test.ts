@@ -230,13 +230,13 @@ test('a watch on the page event stream subscribes and only a POST prompt starts 
     assert.deepEqual(echo, { role: 'user', content: text, entryId: echo?.entryId });
     assert.match(String(echo?.entryId), /^[0-9a-f-]{36}$/);
     assert.equal(events.at(-1)?.type, 'prompt_done');
-    // The fixture cannot pass the Bundle extensions' self-check; once a start has run it, the Harness page's read says so
-    // at once: its line changes without a page reload.
+    // The first start is the extensions' check (S5): the fixture pi runs with their launch
+    // flags and does not die on them, so the Harness page's read says enabled at once —
+    // its line changes without a page reload.
     const harnesses = await fetch(new URL('/api/harnesses', origin), { signal, headers: { cookie } });
     assert.equal(harnesses.status, 200);
-    const { piExtensions } = (await harnesses.json()) as { piExtensions?: { state: string; reason?: string } };
-    assert.equal(piExtensions?.state, 'degraded');
-    assert.ok(piExtensions?.reason, JSON.stringify(piExtensions));
+    const { piExtensions } = (await harnesses.json()) as { piExtensions?: { state: string } };
+    assert.equal(piExtensions?.state, 'enabled');
   } finally {
     await stream.return(undefined);
   }

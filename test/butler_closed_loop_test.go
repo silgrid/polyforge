@@ -668,13 +668,13 @@ func TestButlerClosedLoopParksAtReworkLimit(t *testing.T) {
 	// Past the wake window nothing advances: no new dispatch, no new
 	// ledger entry — the parked run stays parked.
 	parked := len(ledger)
-	dispatches := len(spawnJournal(t, dir))
+	dispatches := len(w159Spawns(t, dir, "fakepi.jsonl"))
 	time.Sleep(25 * time.Second)
 	if again := butlerLoopLedger(t, dir); len(again) != parked {
 		t.Fatalf("the parked run advanced: %v", butlerLoopMoves(again))
 	} else if run := butlerLoopRunState(t, dir); run.Status != "needs_owner" || run.Awaiting != "owner" {
 		t.Fatalf("the parked run changed: %+v", run)
-	} else if got := len(spawnJournal(t, dir)); got != dispatches {
+	} else if got := len(w159Spawns(t, dir, "fakepi.jsonl")); got != dispatches {
 		t.Fatalf("the parked run dispatched again: %d → %d", dispatches, got)
 	}
 }

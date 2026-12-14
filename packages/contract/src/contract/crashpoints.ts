@@ -25,6 +25,8 @@ export type CrashpointFamily =
   | "driver.owner_message"
   | "driver.settled"
   | "driver.writes"
+  | "installed.lane-swapping"
+  | "lane.briefs-published"
   | "migrate-before-version"
   | "migrate-published"
   | "pause.persisted"
@@ -90,4 +92,6 @@ export const CRASHPOINTS: readonly CrashpointInfo[] = [
   { point: "supersede.between", family: "supersede.between", package: "packages/pf-engine/src/runtime/core", file: "packages/pf-engine/src/runtime/core/runtime.ts", ts: true },
   // TS only: an installed lane being swapped for the release's, its old directory set aside and the new one not yet in place
   { point: "installed.lane-swapping", family: "installed.lane-swapping", package: "packages/pf-core/src/workflow", file: "packages/pf-core/src/workflow/installed.ts", ts: true },
+  // TS only: a lane publish froze after its briefs, before the header and the pin — a kill -9 test of an interrupted factory sync
+  { point: "lane.briefs-published", family: "lane.briefs-published", package: "packages/workflow", file: "packages/workflow/src/service/index.ts", ts: true },
 ];

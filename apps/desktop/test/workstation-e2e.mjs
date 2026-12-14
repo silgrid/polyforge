@@ -1015,12 +1015,12 @@ async function run() {
     await workList.getByRole('button', { name: /验证工单与运行侧栏/ }).click();
     const workDetail = page.getByRole('region', { name: '工单详情', exact: true });
     await check(workDetail).toContainText('验证工单详情来自主机。');
-    // The remote ticket has no relay snapshot: watch must ask the Hub and report unknown, not invent local steps.
+    // The merged step view (ui#21) reads the run ledger alone: a work item this host holds no run of
+    // says so, and none of its per-step settings render here — the dashboard keeps the Hub-asked view.
     await check(workDetail.getByRole('region', { name: '执行步骤', exact: true })
-      .getByText('此工单由其他机器执行，本机看不到它的执行步骤。', { exact: true })).toBeVisible();
-    assert.ok(hubs.requests.includes(`default POST ${progressPath} ${JSON.stringify({ work_item: workRow.id })}`));
+      .getByText('本机没有此工单的运行记录，没有可读的执行步骤。', { exact: true })).toBeVisible();
+    await check(workDetail.getByRole('region', { name: '步骤设置', exact: true })).toHaveCount(0);
     assert.deepEqual(hubs.unexpected, []);
-    await check(page.getByRole('button', { name: '打开运行工单', exact: true })).toHaveCount(0);
     await page.getByRole('navigation', { name: '工作分类', exact: true }).getByRole('button', { name: '任务', exact: true }).click();
     // The engine's task list: no task ran on this station.
     await check(page.getByRole('region', { name: '任务列表', exact: true })).toContainText('暂无任务');

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile, readdir, rm } from 'node:fs/promises';
 import type { LaneEntry, LaneVersion } from '@polyforge/contract';
-import { writeAsync } from '@polyforge/kernel';
+import { at, writeAsync } from '@polyforge/kernel';
 import { join } from 'node:path';
 import { formatLane, splitLane, laneName, parseHeader, relativeFile, validateHeader, type LaneFiles, type LanePin } from '../model/header.ts';
 
@@ -62,8 +62,11 @@ async function load(dir: string, name: string, shared?: string): Promise<LaneFil
 
 async function save(dir: string, files: LaneFiles) {
   for (const path of Object.keys(files)) relativeFile(path);
-  // Publish the header only after all the briefs it names exist.
+  // Publish the header only after all the briefs it names exist. The point between them arms a
+  // kill -9 test of an interrupted factory sync (kernel at(), PF_CRASH_AT): the briefs are out,
+  // the header and the pin are not.
   for (const path of Object.keys(files).sort((a, b) => Number(a === 'LANE.md') - Number(b === 'LANE.md'))) {
+    if (path === 'LANE.md') at('lane.briefs-published');
     const file = join(dir, path);
     await writeAsync(file, Buffer.from(files[path]), 0o644);
   }

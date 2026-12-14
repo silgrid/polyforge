@@ -3,12 +3,13 @@
 
 package test
 
-// A refused key cannot drain a held step. After switching, the station must distinguish
-// a surviving claim from a missing work item without writing to the replacement store.
+// A same-identity key rotation applies at once (owner ruling D18), so a held step is
+// never parked on a dead key: after the rotation, kill -9 or a replaced AIHub store, the
+// station must tell a surviving claim from a work item that is gone without writing to
+// the replacement store.
 
 import (
 	"encoding/json"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -88,13 +89,12 @@ func startHeldJob(t *testing.T, alpha *v1Install, key string, limit int, before,
 	return &rotdrainRig{h: h, alpha: alpha, plans: plans, wi: wi}
 }
 
-// The held step keeps a same-identity rotation pending while both keys work.
-func (r *rotdrainRig) bind(t *testing.T, key string) {
+// bind reloads a same-user key onto alpha: the verified rotation applies at once (D18),
+// and the answer says so. It answers the reload's body.
+func (r *rotdrainRig) bind(t *testing.T, key string) string {
 	t.Helper()
 	r.h.patch(map[string]string{"hub": "alpha"}, map[string]any{"api_key": key})
-	if code, out := engineReload(r.h.sock, "alpha"); code != http.StatusOK {
-		t.Fatalf("the rotation was refused: HTTP %d (%q)", code, out)
-	}
+	return engineReloadOK(t, r.h.sock, "alpha")
 }
 
 // replaceStore restarts alpha's AIHub on its port over an empty data dir: a fresh store with the same usr_root.
@@ -108,8 +108,9 @@ func (r *rotdrainRig) replaceStore(t *testing.T) {
 	r.alpha.client = aihubclient.New(r.alpha.url, r.alpha.adminKey)
 }
 
-// waitSwitched waits until alpha's drain is over, its record names key as the effective one with no rotation
-// pending and no check due (reverify_held gone).
+// waitSwitched waits until alpha's connection record names key as the effective one
+// with no change pending and no check due (the drain chain's pending_api_key and
+// reverify_held fields are gone with it).
 func (r *rotdrainRig) waitSwitched(t *testing.T, key string, bound time.Duration) {
 	t.Helper()
 	w348WaitProfiles(t, r.h, "alpha switched", func(rows map[string]map[string]any) bool {
@@ -210,7 +211,11 @@ func TestRotDrainParkedJobSwitchesOnRejectedKey(t *testing.T) {
 	if _, err := r.alpha.client.RevokeApiKey(r.k1ID); err != nil {
 		t.Fatalf("revoke the old key: %v", err)
 	}
-	r.bind(t, k2)
+	// The rotation applies at once (D18) even with the old key already refused.
+	if applied := r.bind(t, k2); !strings.Contains(applied, `"key":"api_key","class":"connection-change","status":"applied"`) ||
+		!strings.Contains(applied, "the verified api_key (same Hub user) is the Cell's credential now") {
+		t.Fatalf("the reload did not report the key applied at once: %s", applied)
+	}
 	r.waitSwitched(t, k2, 30*time.Second)
 	w348WaitJobStatus(t, r.h, "alpha", r.wi, "running", 10*time.Second)
 	if out, code := r.h.pf("", "--profile", "alpha", "answer", r.wi, "--text", "continue", "--by", "usr_root"); code != 0 {
@@ -218,9 +223,6 @@ func TestRotDrainParkedJobSwitchesOnRejectedKey(t *testing.T) {
 	}
 	releaseHold(t, hold)
 	r.waitDone(t, r.wi, 60*time.Second)
-	if raw, _ := os.ReadFile(r.h.logPath); !strings.Contains(string(raw), "switched to its rotated api_key at once") {
-		t.Fatalf("the station log does not name the forced switch (log tail: %s)", r.h.logTail())
-	}
 }
 
 func TestRotDrainKill9RejectedKeyKeepsTheParkedJob(t *testing.T) {
@@ -228,11 +230,7 @@ func TestRotDrainKill9RejectedKeyKeepsTheParkedJob(t *testing.T) {
 	before, after := t.TempDir(), t.TempDir()
 	r := newRotdrainRig(t, before, after)
 	_, k2 := rotdrainKey(t, r.alpha, "rotdrain-k2")
-	r.bind(t, k2) // both keys good: the rotation drains
-	w348WaitProfiles(t, r.h, "alpha draining", func(rows map[string]map[string]any) bool {
-		draining, _ := rows["alpha"]["draining"].(bool)
-		return draining
-	}, 10*time.Second)
+	r.bind(t, k2) // the rotation applies and persists before the answer, so the crash lands after it
 	w348Kill9(t, r.h)
 	if _, err := r.alpha.client.RevokeApiKey(r.k1ID); err != nil {
 		t.Fatalf("revoke the old key: %v", err)
