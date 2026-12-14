@@ -1,17 +1,17 @@
 // memory.ts — the memory pieces `pf recall`/`pf memory show` and their step
 // faces (`pf step recall`, `pf step memory show`) share (polyforge#286
 // dev.29 C2 and C6, one copy since CDEDUP; Go: internal/polyforge/cli/
-// verbs_aihub.go recallTypeFilter, memoryShowWith, memoryWriterLine,
-// memoryJSONWithContent, the memory show header). `pf step` loads this on
-// every step's hot path: it imports only what the kernel already loaded.
+// verbs_aihub.go memoryShowWith, memoryWriterLine, the memory show
+// header). The ops and the --json content composition are the memory
+// package's (@polyforge/memory); `pf step` loads this on every step's
+// hot path: it imports only what the kernel already loaded.
 
-import { parseOrdered, quote } from '@polyforge/contract/host';
+import { parseOrdered } from '@polyforge/contract/host';
 import { rawMembers, replyString, replyCount } from './response.ts';
 import { WrappedError } from '@polyforge/kernel';
 import type { CliContext } from '../kernel/context.ts';
 import { FlagSet, parseCommandArgs, type Writer } from '../kernel/flag.ts';
-import { recallTypeFilter } from '@polyforge/memory';
-export { recallTypeFilter };
+import { memoryJSONWithContent } from '@polyforge/memory';
 import type { RawJSON } from '../kernel/op.ts';
 import { memoryAuthor, orDash, out } from '../render/index.ts';
 
@@ -117,21 +117,6 @@ export function renderMemoryShow(w: Writer, meta: MemoryMetaView, body: Uint8Arr
   w.write(shown);
   if (shown.length === 0 || shown[shown.length - 1] !== 0x0a) w.write('\n');
   if (truncated) w.write(`[truncated: showed ${capBytes} of ${body.length} bytes — use --max-bytes 0 for the full body]\n`);
-}
-
-/**
- * memoryJSONWithContent: the server's metadata JSON, verbatim, with one
- * CLI-added top-level "content" string (the full body) inserted before its
- * closing brace; a non-object metadata body is a loud contract failure.
- */
-export function memoryJSONWithContent(metaRaw: Uint8Array | null, content: Uint8Array): Buffer {
-  const esc = quote(content);
-  let end = metaRaw?.length ?? 0;
-  while (end > 0 && ' \t\r\n'.includes(String.fromCharCode(metaRaw![end - 1]!))) end--;
-  if (end > 0 && metaRaw![end - 1] === 0x7d) {
-    return Buffer.concat([Buffer.from(metaRaw!.subarray(0, end - 1)), Buffer.from(',"content":' + esc + '}', 'utf8')]);
-  }
-  throw new Error('memory show: metadata is not a JSON object (unexpected server response)');
 }
 
 /**

@@ -1,7 +1,7 @@
-// butler.ts — what `pf file create` does when the butler files (PF_ACTOR=butler): the source it stamps, and the
-// rules a ticket filed straight to ready keeps. AIHub admits a ready create from the butler on any lane; the lane
-// list, the idempotency key and the primary-host check live here, as a guard against the butler's own slips: a
-// batch filed twice, or filed by two hosts of one person.
+// ready.ts — the rules a ticket filed straight to ready keeps when the butler files it (PF_ACTOR=butler): the source
+// it stamps, and the lane list, the idempotency key and the primary-host check. AIHub admits a ready create from the
+// butler on any lane; the station's create route enforces these, as a guard against the butler's own slips: a batch
+// filed twice, or filed by two hosts of one person.
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

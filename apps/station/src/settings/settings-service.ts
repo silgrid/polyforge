@@ -15,7 +15,7 @@ import { configFile, ConfigConflict, defaultConfigPath, hostResources, normalize
 import { readPi } from '@polyforge/settings/service';
 import { workspaces } from '@polyforge/workspace';
 import { versionJSON } from '../../../pf/src/kernel/index.ts';
-import { inspectLanes } from '../../../pf/src/shared/lanes.ts';
+import { inspectLanes } from '@polyforge/workflow';
 import { HttpError, type Data } from '../http.ts';
 import { post, reload } from './reload.ts';
 

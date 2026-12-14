@@ -10,10 +10,10 @@ import { createDashboardService, createWork, createWorkItemsService, prepareWork
 import type { WorkspaceScope } from '@polyforge/workspace';
 import type { CliContext, OpContext } from '../../../pf/src/kernel/index.ts';
 import { opsStatus, override, taskList, taskShow } from '../../../pf/src/verbs/exec/index.ts';
-import { checkPlacementProject } from '../../../pf/src/verbs/file/index.ts';
-import { memoryJSONWithContent, readMemory, recall } from '../../../pf/src/verbs/queue/index.ts';
-import { watchOnce, watchTranscript } from '../../../pf/src/verbs/watch/index.ts';
-import { lanesAt } from '../../../pf/src/shared/lanes.ts';
+import { checkPlacementProject } from '@polyforge/workspace';
+import { memoryJSONWithContent, readMemory, recall } from '@polyforge/memory';
+import { watchOnce, watchTranscript } from '@polyforge/execution';
+import { lanesAt } from '@polyforge/workflow';
 import { cwdWorkspace } from '../../../pf/src/verbs/workflows/common.ts';
 import { HttpError, readJson, writeError } from '../http.ts';
 import { page, type PageBindings, type PageHandler } from './page.ts';

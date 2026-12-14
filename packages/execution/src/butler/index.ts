@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readyOrder } from '@polyforge/contract/host';
+export * from './ready.ts';
 import { claimJudgement, type CapabilityFacts, type ReadyItem } from '@polyforge/hub';
 import type { ProjectSettings } from '@polyforge/settings';
 import { topics, type Bus, type Cursor, type Event } from '@polyforge/events';
