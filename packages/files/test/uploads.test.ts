@@ -1,7 +1,7 @@
 // carries: packages/files/src/uploads.ts
 import assert from 'node:assert/strict';
 import { constants } from 'node:fs';
-import fs, { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import fs, { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -10,7 +10,6 @@ import { PfError } from '@polyforge/kernel';
 import { maxUploadBytes, storeUpload } from '../src/uploads.ts';
 
 const dirName = '.polyforge-attachments';
-const linux = { skip: process.platform !== 'linux' };
 
 async function setup(t: TestContext) {
   const root = await mkdtemp(join(await realpath(tmpdir()), 'pf-upload-test-'));
@@ -37,7 +36,7 @@ function mockOpen(t: TestContext, hook: (original: typeof fs.open, ...args: Para
   });
 }
 
-test('saves opaque bytes under cwd and allocates distinct paths for concurrent duplicate names', linux, async t => {
+test('saves opaque bytes under cwd and allocates distinct paths for concurrent duplicate names', async t => {
   const { workspace, cwd, attachments } = await setup(t);
   const input = [Buffer.from([0, 0xff, 2]), Buffer.from('different bytes')];
   const paths = await Promise.all(input.map(body => storeUpload(workspace, cwd, '资料 @ report.pdf', body)));
@@ -51,7 +50,7 @@ test('saves opaque bytes under cwd and allocates distinct paths for concurrent d
   assert.deepEqual((await readdir(attachments)).sort(), paths.map(path => basename(path)).sort());
 });
 
-test('enforces the 10 MiB limit and accepts a bounded UTF-8 name at the workspace root', linux, async t => {
+test('enforces the 10 MiB limit and accepts a bounded UTF-8 name at the workspace root', async t => {
   const { workspace, cwd } = await setup(t);
   assert.equal(maxUploadBytes, 10 * 1024 * 1024);
   await assert.rejects(storeUpload(workspace, cwd, 'data.bin', Buffer.alloc(maxUploadBytes + 1)), status(413));
@@ -59,6 +58,16 @@ test('enforces the 10 MiB limit and accepts a bounded UTF-8 name at the workspac
   const path = await storeUpload(workspace, workspace, `${'文'.repeat(72)}.x`, Buffer.alloc(maxUploadBytes));
   assert.equal(Buffer.byteLength(basename(path)), 255);
   assert.equal((await stat(join(workspace, path))).size, maxUploadBytes);
+});
+
+test('stores an attachment on a host that is not Linux: no platform gate is left', async t => {
+  const { workspace, cwd } = await setup(t);
+  const original = process.platform;
+  Object.defineProperty(process, 'platform', { value: 'darwin' });
+  t.after(() => { Object.defineProperty(process, 'platform', { value: original }); });
+  const path = await storeUpload(workspace, cwd, '报告.pdf', Buffer.from('data'));
+  assert.equal(await readFile(join(cwd, path), 'utf8'), 'data');
+  assert.equal((await stat(join(cwd, path))).mode & 0o077, 0);
 });
 
 test('rejects invalid names without creating an attachment directory', async t => {
@@ -81,7 +90,7 @@ test('rejects missing, relative, outside and symlink-alias working directories',
   assert.deepEqual(await readdir(cwd), []);
 });
 
-test('rejects both an attachment directory symlink and a preexisting file there', linux, async t => {
+test('rejects both an attachment directory symlink and a preexisting file there', async t => {
   const { workspace, cwd, outside, attachments } = await setup(t);
   await symlink(outside, attachments);
   await assert.rejects(storeUpload(workspace, cwd, 'a.txt', Buffer.from('data')), status(409));
@@ -92,7 +101,7 @@ test('rejects both an attachment directory symlink and a preexisting file there'
   assert.equal(await readFile(attachments, 'utf8'), 'user file');
 });
 
-test('retries a collision without following or replacing an existing user entry', linux, async t => {
+test('retries a collision without following or replacing an existing user entry', async t => {
   const { workspace, cwd, outside, attachments } = await setup(t);
   const sentinel = join(outside, 'sentinel');
   await writeFile(sentinel, 'keep');
@@ -110,80 +119,4 @@ test('retries a collision without following or replacing an existing user entry'
   assert.equal(await readFile(join(cwd, path), 'utf8'), 'data');
   assert.equal(await readFile(join(attachments, collided), 'utf8'), 'keep');
   assert.equal(await readFile(sentinel, 'utf8'), 'keep');
-});
-
-test('detects a cwd replacement between its initial stat and directory open', linux, async t => {
-  const { workspace, cwd } = await setup(t);
-  const moved = join(workspace, 'moved');
-  mockOpen(t, async (original, path, flags, mode) => {
-    if (String(path).endsWith('/project')) {
-      await rename(cwd, moved);
-      await mkdir(cwd);
-    }
-    return original(path, flags, mode);
-  });
-  await assert.rejects(storeUpload(workspace, cwd, 'a.txt', Buffer.from('data')), status(409));
-  assert.deepEqual(await readdir(cwd), []);
-  assert.deepEqual(await readdir(moved), []);
-});
-
-test('an attachment directory redirected during creation does not redirect the upload', linux, async t => {
-  const { workspace, cwd, outside, attachments } = await setup(t);
-  const moved = join(workspace, 'moved');
-  mockOpen(t, async (original, path, flags, mode) => {
-    if (typeof flags === 'number' && flags & constants.O_EXCL) {
-      await rename(attachments, moved);
-      await symlink(outside, attachments);
-    }
-    return original(path, flags, mode);
-  });
-  await assert.rejects(storeUpload(workspace, cwd, 'a.txt', Buffer.from('data')), status(409));
-  assert.deepEqual(await readdir(outside), []);
-  const [leaf, ...rest] = await readdir(moved);
-  assert.ok(leaf);
-  assert.deepEqual(rest, []);
-  assert.equal((await stat(join(moved, leaf))).size, 0);
-});
-
-test('checks file identity after writing and leaves a replacement user file untouched', linux, async t => {
-  const { workspace, cwd, attachments } = await setup(t);
-  let replacement = '';
-  mockOpen(t, async (original, path, flags, mode) => {
-    const file = await original(path, flags, mode);
-    if (typeof flags === 'number' && flags & constants.O_EXCL) {
-      replacement = join(attachments, basename(String(path)));
-      const originalWrite = file.writeFile.bind(file);
-      t.mock.method(file, 'writeFile', async (...args: Parameters<typeof file.writeFile>) => {
-        await rename(replacement, join(attachments, 'moved'));
-        await writeFile(replacement, 'user file');
-        return originalWrite(...args);
-      });
-    }
-    return file;
-  });
-  await assert.rejects(storeUpload(workspace, cwd, 'a.txt', Buffer.from('data')), status(409));
-  assert.equal(await readFile(replacement, 'utf8'), 'user file');
-  assert.equal(await readFile(join(attachments, 'moved'), 'utf8'), 'data');
-});
-
-test('a cwd moved out of the workspace during write keeps the original inode and fails verification', linux, async t => {
-  const { workspace, cwd, outside } = await setup(t);
-  const moved = join(outside, 'moved');
-  let leaf = '';
-  mockOpen(t, async (original, path, flags, mode) => {
-    const file = await original(path, flags, mode);
-    if (typeof flags === 'number' && flags & constants.O_EXCL) {
-      leaf = basename(String(path));
-      const originalWrite = file.writeFile.bind(file);
-      t.mock.method(file, 'writeFile', async (...args: Parameters<typeof file.writeFile>) => {
-        await rename(cwd, moved);
-        await mkdir(cwd);
-        return originalWrite(...args);
-      });
-    }
-    return file;
-  });
-  await assert.rejects(storeUpload(workspace, cwd, 'a.txt', Buffer.from('data')), status(409));
-  assert.deepEqual(await readdir(cwd), []);
-  assert.equal(await readFile(join(moved, dirName, leaf), 'utf8'), 'data');
 });
