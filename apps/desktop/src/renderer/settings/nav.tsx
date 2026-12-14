@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { ClaudeLogin } from './ClaudeLogin.tsx';
 import { AppearancePage, appearanceSummary, PreferencesPage, TerminalPage, terminalSummary } from './SettingsInterface.tsx';
-import { SettingsFeedback } from './SettingsFeedback.tsx';
+import { SettingsFeedback } from '@polyforge/ui/host';
 import { SettingsGitPage } from './SettingsGitHub.tsx';
 import { SettingsHealth } from './SettingsHealth.tsx';
 import { harnessSummary, SettingsModels } from '@polyforge/ui/settings/models';
