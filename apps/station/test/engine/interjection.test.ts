@@ -6,7 +6,7 @@ import test from 'node:test';
 import { Guard } from '@polyforge/execution';
 import type { Adapter } from '@polyforge/session/service';
 import { owner, stationServices } from '../../src/services.ts';
-import { transcript } from '../../src/engine/watch.ts';
+import { transcript } from '@polyforge/execution';
 
 for (const harness of ['pi', 'claude'] as const) {
   test(`a busy ${harness} step acknowledges the owner's message only at its own user echo`, async t => {

@@ -2,7 +2,6 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { sameModel } from '@polyforge/contract';
 import { topics } from '@polyforge/events';
-import { candidatePicks, contentFactsOf, projectButler, type Guard } from '@polyforge/execution';
 import { AihubError } from '@polyforge/hub';
 import type { HubEngine } from '@polyforge/hub/host';
 import type { TokenRegistry } from '@polyforge/identity';
@@ -12,10 +11,13 @@ import { createHarnesses, piCatalog } from '@polyforge/session';
 import type { ProjectSettings } from '@polyforge/settings';
 import { readPi } from '@polyforge/settings/service';
 import type { workflow } from '@polyforge/workflow';
-import { readyLanes } from '@polyforge/execution';
-import { owner, type StationServices } from '../services.ts';
+import { candidatePicks, contentFactsOf, projectButler, readyLanes, type Guard } from '../index.ts';
+import type { StationWiring } from './connect.ts';
 
-export function projectDrivers(c: HubEngine, station: StationServices, guard: Guard, tokens: TokenRegistry,
+// The owner the butler's session turns run as (the app's services keep their own).
+const owner = { kind: 'user' } as const;
+
+export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guard, tokens: TokenRegistry,
   root: string, workflowFor: (project: string) => ReturnType<typeof workflow>, settings: (project: string) => Partial<ProjectSettings>) {
   const { bus, mailbox, sessions, log } = station;
   const { profile: hub, hub: client } = c;

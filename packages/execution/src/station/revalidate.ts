@@ -1,6 +1,6 @@
 import { existsSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { draftReason, type Guard } from '@polyforge/execution';
+import { draftReason, type Guard } from '../index.ts';
 import { asPfError, at } from '@polyforge/kernel';
 import { releaseEvents } from './watch.ts';
 
