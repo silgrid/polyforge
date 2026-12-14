@@ -1,28 +1,33 @@
 import { resolve } from 'node:path';
-import { type AihubClient } from '@polyforge/hub';
 import { normalizeModels } from '@polyforge/settings';
-import { GoRawJSON } from '../../../../../packages/kernel/src/index.ts';
-import { api, cli as cliT, decode, ERROR_CODES, encodeDocument, OrderedObject, protocol, wistatus } from '../../../../../packages/contract/index.ts';
-import { asPfError, errorText, PfError, WrappedError } from '@polyforge/kernel';
-import { requiresAcceptance } from '../../shared/lanes.ts';
-import { hasAcceptance } from '@polyforge/contract/host';
-import { hasAnalysis } from '../../../../../packages/contract/index.ts';
+import { GoRawJSON } from '@polyforge/kernel';
+import { api, cli as cliT, decode, ERROR_CODES, encodeDocument, OrderedObject, wistatus } from '@polyforge/contract/host';
+import { asPfError, PfError, WrappedError } from '@polyforge/kernel';
+import { answer, hubWrapNoBundle, ownerMessageLine, ParkError, type AnswerInput, type AnswerResult } from '@polyforge/execution';
+import { submitAcceptanceCheck, submitAnalysisCheck, submitPrecheck, submitReady, submitRefusal, wiDisplayName, type LaneRequires } from '@polyforge/workitem';
+import { requiresAcceptance, laneOf } from '../../shared/lanes.ts';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { parseCommandArgs, FlagSet } from '../../kernel/flag.ts';
 import { diagnosticString } from '@polyforge/kernel';
 import { trimSpace } from '@polyforge/contract/host';
-import type { EngineTransport, Op, OpContext, RawJSON } from '../../kernel/op.ts';
+import type { Op, RawJSON } from '../../kernel/op.ts';
 import { stepModeNote } from '../../kernel/stepctx.ts';
 import { finish, finishRead, finishLine } from '../../render/index.ts';
 import * as d from '../../transport/daemon.ts';
 import { envsUsage, opsEnvs } from './envs.ts';
-import { laneOf } from '../../shared/lanes.ts';
-import { displayName, waitingSplit, waitingText } from '../../shared/wi.ts';
-import { closeName, decodeLoose, rawMembers, replyFields, replyString, objectOf, stringField, text } from '../../shared/response.ts';
+import { displayName } from '../../shared/wi.ts';
+import { closeName, objectOf, rawMembers, replyFields, replyString, stringField, text } from '../../shared/response.ts';
 
 const str = (fs: FlagSet, name: string): string => fs.lookup(name)!.value.string();
 const flagOn = (fs: FlagSet, name: string): boolean => fs.lookup(name)!.value.string() === 'true';
+
+/**
+ * The lane rule the submit checks ask with (workitem's LaneRequires): the ticket's lane requires acceptance unless
+ * its LANE.md pins `acceptance: none` (a missing lane requires). The lane set is the caller's to read.
+ */
+const submitLaneRequires = (cli: CliContext): LaneRequires =>
+  async (project, bundle, pin) => requiresAcceptance(await laneOf(cli, project, bundle, pin));
 
 // ---------------------------------------------------------------------------
 // submit — interactive submit of one WI (a plain claim).
@@ -63,8 +68,8 @@ export const submitVerb: Verb = {
     if (bundle !== '') return submitAdopt(cli, id, bundle, str(fs, 'priority'), models);
     const ctx = await cli.opContext();
     const { name, wi } = await submitPrecheck(ctx.hub, id);
-    if (wi !== null && !flagOn(fs, 'allow-no-acceptance')) await submitAcceptanceCheck(cli, wi, name);
-    if (wi !== null && !flagOn(fs, 'allow-no-analysis')) await submitAnalysisCheck(cli, ctx.hub, wi, name);
+    if (wi !== null && !flagOn(fs, 'allow-no-acceptance')) await submitAcceptanceCheck(wi, name, submitLaneRequires(cli));
+    if (wi !== null && !flagOn(fs, 'allow-no-analysis')) await submitAnalysisCheck(ctx.hub, wi, name, submitLaneRequires(cli));
     await submitReady(ctx.hub, id, name, flagOn(fs, 'approve'));
     let raw: RawJSON;
     try {
@@ -92,8 +97,8 @@ async function submitSession(cli: CliContext, id: string, noAcceptance: boolean,
   }
   const ctx = await cli.opContext();
   const { name, wi } = await submitPrecheck(ctx.hub, id);
-  if (wi !== null && !noAcceptance) await submitAcceptanceCheck(cli, wi, name);
-  if (wi !== null && !noAnalysis) await submitAnalysisCheck(cli, ctx.hub, wi, name);
+  if (wi !== null && !noAcceptance) await submitAcceptanceCheck(wi, name, submitLaneRequires(cli));
+  if (wi !== null && !noAnalysis) await submitAnalysisCheck(ctx.hub, wi, name, submitLaneRequires(cli));
   let raw: RawJSON;
   try {
     raw = await d.sessionClaim(ctx.engine, id, ctx.identity.user, approve);
@@ -208,370 +213,11 @@ function adoptLine(name: string, ad: Partial<cliT.AdoptResponse>): string {
   return line;
 }
 
-/**
- * submitReady: a submit is the owner's explicit go, so a draft or needs_owner work item is moved to ready (the claim
- * takes ready only) once the submit's own checks passed; a ready one is left as it is. Read with the caller's key.
- */
-export async function submitReady(hub: AihubClient, id: string, name: string, approve = false): Promise<void> {
-  let wi: api.WorkItem | null;
-  try {
-    wi = await hub.getWorkItem(id);
-  } catch {
-    return; // the claim answers for an unreadable work item
-  }
-  const from = wi?.status ?? '';
-  if (from !== wistatus.StatusDraft && from !== wistatus.StatusNeedsOwner) return;
-  try {
-    // a maintainer's approval of an AI-started ticket rides the move (the PATCH door carries the approve flag)
-    if (approve) await hub.patchWorkItem(id, { transition: { from, to: wistatus.StatusReady, note: 'pf submit', approve: true } });
-    else await hub.transitionWorkItem(id, { from, to: wistatus.StatusReady, note: 'pf submit' });
-  } catch (e) {
-    throw new WrappedError(`submit: ${name} is ${from} and moving it to ready failed, so it was not submitted: `, e);
-  }
-}
-
-/**
- * Go submitPrecheck: the caller's own read of the work item before the
- * station is involved — CORE-404 and a terminal status refuse; any other
- * read failure defers to the claim. Answers the display name and the work
- * item read (null when the read failed).
- */
-export async function submitPrecheck(hub: AihubClient, wiID: string): Promise<{ name: string; wi: api.WorkItem | null }> {
-  let wi: api.WorkItem;
-  try {
-    wi = await hub.getWorkItem(wiID);
-  } catch (e) {
-    if (asPfError(e)?.code === ERROR_CODES.ErrCoreNotFound) throw e;
-    return { name: wiID, wi: null };
-  }
-  wi ??= {} as api.WorkItem;
-  const name = displayName(wi.slug, wiID);
-  if (wistatus.isTerminal(wi.status ?? '')) {
-    throw new Error(`submit: ${name} is terminal (${wi.status}); no claim or resume can start`);
-  }
-  return { name, wi };
-}
-
-/**
- * Go submitRefusal: aihub's typed claim refusal (a CORE- code passed
- * through) restated — same code and extra, a detail saying nothing was
- * submitted, and for DEPENDENCY_BLOCKED the blockers and what to do. Any
- * other error as is.
- */
-async function submitRefusal(hub: AihubClient, name: string, err: unknown): Promise<unknown> {
-  const ae = asPfError(err);
-  if (ae === null || !ae.code.startsWith('CORE-')) return err;
-  let detail = `${name} was not submitted — aihub refused the claim; nothing stays queued: ${ae.detail}`;
-  if (ae.extra && stringField(objectOf(Buffer.from(ae.extra.text, 'utf8')), 'reason') === 'DEPENDENCY_BLOCKED') {
-    detail += '; ' + (await submitBlockedGuidance(hub, name));
-  }
-  return new PfError(ae.code, detail, ae.extra);
-}
-
-/** Go submitBlockedGuidance: the unmerged blockers (the caller's read of waiting_for) and how to clear each kind (polyforge#77). */
-async function submitBlockedGuidance(hub: AihubClient, name: string): Promise<string> {
-  let waiting = '';
-  let edges: string[] = [];
-  let children: string[] = [];
-  try {
-    const v = decode(cliT.WIView, text(await hub.getWorkItemRaw(name)));
-    if (v?.waiting_for && v.waiting_for.length > 0) {
-      waiting = 'waiting for ' + waitingText(v.waiting_for) + ' — ';
-      ({ edges, children } = waitingSplit(v.waiting_for));
-    }
-  } catch {
-    // the generic guidance
-  }
-  const one = (slugs: string[], placeholder: string): string => (slugs.length === 1 ? slugs[0]! : placeholder);
-  const ways: string[] = [];
-  if (edges.length > 0 || children.length === 0) ways.push(`remove the edge: pf file dep rm ${one(edges, '<blocker>')} ${name}`);
-  if (children.length > 0) ways.push(`detach the child: pf file edit ${one(children, '<child>')} --parent ""`);
-  return `${waiting}wait until the blocker is merged (wrapped), then pf submit ${name} again, or ${ways.join(', or ')}`;
-}
-
-/** An execution ticket's bundle ("" = a registration ticket: the checks leave it to the station). */
-const bundleOf = (wi: api.WorkItem): string => (wi.bundle_name === null || wi.bundle_name === undefined || trimSpace(wi.bundle_name) === '' ? '' : wi.bundle_name);
-
-/** Go submitAcceptanceCheck: an execution ticket listing no acceptance criterion on a lane that requires one is refused. */
-async function submitAcceptanceCheck(cli: CliContext, wi: api.WorkItem, name: string): Promise<void> {
-  const bundle = bundleOf(wi);
-  if (bundle === '') return;
-  if (hasAcceptance(wi.content ?? '') || !requiresAcceptance(await laneOf(cli, wi.project ?? '', bundle, wi.lane_pin ?? null))) return;
-  throw new Error(`submit: ${name} has no acceptance section (no criterion listed under \`## Acceptance\` or \`## 验收\`), ` +
-    'and its lane requires one (LANE.md `acceptance`, default required), so it was not submitted.\n' +
-    'This ticket needs interaction first: settle its acceptance in the session and write it into the ticket ' +
-    `(pf file edit ${name} --content @file), then submit.\n` +
-    `To submit it without acceptance anyway: pf submit ${name} --allow-no-acceptance`);
-}
-
-/**
- * Go submitAnalysisCheck: an execution ticket with no `## 分析` content on
- * a lane that requires acceptance is refused — unless it already made
- * release progress (polyforge#47 AC6).
- */
-async function submitAnalysisCheck(cli: CliContext, hub: AihubClient, wi: api.WorkItem, name: string): Promise<void> {
-  const bundle = bundleOf(wi);
-  if (bundle === '') return;
-  if (hasAnalysis(wi.content ?? '') || !requiresAcceptance(await laneOf(cli, wi.project ?? '', bundle, wi.lane_pin ?? null))) return;
-  if (await wiHasReleaseProgress(hub, name)) return;
-  throw new Error(`submit: ${name} has no analysis section (no content under \`## 分析\` or \`## Analysis\`), ` +
-    'and its lane requires acceptance (LANE.md `acceptance`, default required), so it was not submitted.\n' +
-    "This ticket needs interaction first: analyze it (a read-only subagent of your own session; the report format in the routing skill's submit fragment) " +
-    `and write the report into its \`## 分析\` section (pf file edit ${name} --content @file), ` +
-    'or have the owner explicitly waive it (「免分析」 with its date, written the same way).\n' +
-    `To submit it without analysis anyway: pf submit ${name} --allow-no-analysis`);
-}
-
-const PROGRESS_EVENTS = new Set(['session_claimed', 'session_attached', 'session_paused', 'session_ended', 'session_superseded', 'wi_resumed']);
-
-/** Go wiHasReleaseProgress: a session lifecycle event or a resume in the history; an unreadable history counts as progress. */
-async function wiHasReleaseProgress(hub: AihubClient, name: string): Promise<boolean> {
-  let events;
-  try {
-    events = await hub.getWorkItemEvents(name);
-  } catch {
-    return true;
-  }
-  return (events ?? []).some((e) => PROGRESS_EVENTS.has(e.type ?? ''));
-}
-
-/** Go wiDisplayName: the work item's slug read with the caller's key; the given spelling when the read fails. */
-async function wiDisplayName(hub: AihubClient, idOrSlug: string): Promise<string> {
-  try {
-    const wi = await hub.getWorkItem(idOrSlug);
-    return wi ? displayName(wi.slug, idOrSlug) : idOrSlug;
-  } catch {
-    return idOrSlug;
-  }
-}
-
 // ---------------------------------------------------------------------------
 // answer — speak to the current step's agent (workflow contract v2 §5.2); a
-// parked work item is woken by the message (workflow contract 4).
+// parked work item is woken by the message (workflow contract 4). The op is
+// @polyforge/execution's; this is the argv parsing and the rendering.
 // ---------------------------------------------------------------------------
-
-/** The answer's status for a parked work item: nothing recorded; the caller opens the park's door and asks again naming it. */
-const ackParked = 'parked';
-
-/** What `pf answer` sends. */
-export interface AnswerInput {
-  /** the work item (an id or <project>#<seq>) */
-  wi: string;
-  /** the owner's words, verbatim (required) */
-  text: string;
-  /** the answerer ("" = the caller, ctx.identity.user) */
-  by?: string;
-  /** a parked work item only: give up the work its sealing machine never pushed, so this machine continues it */
-  acceptLostWork?: boolean;
-}
-
-/**
- * The answer: the station's final acknowledgement, raw and decoded (null when the words were not recorded).
- * continued says how a work item with no scene to wake here was continued first; unrecorded why the words then
- * were not.
- */
-export interface AnswerResult {
-  raw: RawJSON | null;
-  ack: Partial<protocol.OwnerMessageAck>;
-  continued?: string;
-  unrecorded?: string;
-}
-
-/** A parked work item whose door (stage "door") or wake (stage "wake") failed; cause is the failure. */
-export class ParkError extends Error {
-  readonly wi: string;
-  readonly park: string;
-  readonly stage: 'door' | 'wake';
-  constructor(wi: string, park: string, stage: 'door' | 'wake', cause: unknown) {
-    super(stage === 'door'
-      ? `answer: ${wi} is ${park}; opening its door was refused, so nothing was recorded:`
-      : `answer: ${wi}'s ${park} door is open, but the wake did not complete:`, { cause });
-    this.name = 'ParkError';
-    this.wi = wi;
-    this.park = park;
-    this.stage = stage;
-  }
-}
-
-/** The answer's local checks (Go: before ctx.daemon(), so a refusal sends nothing): the answerer it settles on. */
-export function answerCheck(input: AnswerInput, user: string): string {
-  if (input.text === '') throw new Error('answer: --text is required');
-  const who = input.by || user;
-  if (who === '') throw new Error('answer: answered_by identity required (--by or PF_USER_ID / user_id in config)');
-  return who;
-}
-
-/**
- * The answer op: the words go to the station; a parked work item's door is
- * opened with the caller's own key (the station never reopens a park at
- * aihub on its own) and the station asked again naming the park. A failed
- * door or wake throws ParkError (its cause the refusal). A work item the
- * station holds no scene of to wake, or whose agent could not start, is
- * continued by a claim first, then the words go to its running step.
- */
-export const answer: Op<AnswerInput, AnswerResult> = async (ctx, input) => {
-  const who = answerCheck(input, ctx.identity.user);
-  const accept = input.acceptLostWork === true;
-  if (accept) {
-    const wi = (await ctx.hub.getWorkItem(input.wi)) ?? ({} as api.WorkItem);
-    if (wi.status !== wistatus.StatusParked) {
-      throw new Error(`answer: --accept-lost-work applies only to a parked work item; ${displayName(wi.slug, input.wi)} is ${wi.status ?? ''}`);
-    }
-  }
-  let raw: RawJSON;
-  try {
-    raw = await d.answerRoute(ctx.engine, input.wi, { answer_text: input.text, answered_by: who }, ctx.identity.user);
-  } catch (e) {
-    if (!ByClaim.has(typedReason(e))) throw e;
-    return continueByClaim(ctx, input, who);
-  }
-  let ack = decodeLoose(source => decode(protocol.OwnerMessageAck, source), raw);
-  if (ack.status === ackParked) {
-    const park = ack.park ?? '';
-    try {
-      await openParkDoor(ctx, input.wi, park, accept);
-    } catch (e) {
-      throw new ParkError(input.wi, park, 'door', e);
-    }
-    try {
-      raw = await d.answerRoute(ctx.engine, input.wi, { answer_text: input.text, answered_by: who, wake: park }, ctx.identity.user);
-    } catch (e) {
-      throw new ParkError(input.wi, park, 'wake', e);
-    }
-    ack = decodeLoose(source => decode(protocol.OwnerMessageAck, source), raw);
-  }
-  return { raw, ack };
-};
-
-/**
- * The station's typed refusals a claim answers (answer.ts): no scene here to wake, or a park whose agent could not
- * start when it parked — the claim composes the step again after the owner's fix, and parks again when it still
- * cannot run.
- */
-const ByClaim = new Set(['WAKE_BY_CLAIM', 'WAKE_CANNOT_START', 'WAKE_CANNOT_START_CONTRACT']);
-
-/** The extra reason of a typed refusal; "" for any other error. */
-function typedReason(e: unknown): string {
-  const extra = asPfError(e)?.extra;
-  if (!extra) return '';
-  try {
-    const r = (JSON.parse(extra.text) as { reason?: unknown }).reason;
-    return typeof r === 'string' ? r : '';
-  } catch {
-    return '';
-  }
-}
-
-/**
- * continueByClaim: a parked work item through the hub's resume-parked door and this Cell's claim; a paused one by
- * clean_pause cleared and its holder's in-place resume. Then the words go to the running step; a step not yet
- * running after a short wait leaves them unrecorded, and the result says why.
- */
-async function continueByClaim(ctx: OpContext, input: AnswerInput, who: string): Promise<AnswerResult> {
-  await submitPrecheck(ctx.hub, input.wi);
-  const wi = (await ctx.hub.getWorkItem(input.wi)) ?? ({} as api.WorkItem);
-  const name = displayName(wi.slug, input.wi);
-  let continued: string;
-  if (wi.status === wistatus.StatusParked) {
-    const r = await resumeParkedWorkItem(ctx, input.wi, name, input.acceptLostWork === true);
-    if (r.deferred) {
-      return { raw: null, ack: {}, continued: `${name} continues: the hub is unreachable right now, so its claim is queued in the daemon (retried with backoff)`,
-        unrecorded: 'the step does not run yet' };
-    }
-    continued = `${name} continues: claimed here over its parked capsule`;
-  } else if (wi.status === wistatus.StatusPaused) {
-    const why = await daemonExecutionDisabled(ctx.engine);
-    if (why !== '') {
-      throw new PfError(ERROR_CODES.ErrDaemonConflict, `execution is disabled on this Cell: ${why}; nothing was changed — clean_pause stays set at the hub and ${name} stays paused`);
-    }
-    await patchCleanPause(ctx.hub, input.wi, false);
-    const held = await resumePausedHere(ctx, input.wi, name);
-    if (held.stop) return { raw: null, ack: {}, continued: held.line, unrecorded: held.why ?? 'the step does not run on this machine' };
-    continued = held.line;
-  } else {
-    throw new Error(`answer: ${name} is ${wi.status ?? ''}: nothing to continue`);
-  }
-  let last: unknown = null;
-  for (let i = 0; i < 20; i++) {
-    try {
-      const raw = await d.answerRoute(ctx.engine, input.wi, { answer_text: input.text, answered_by: who }, ctx.identity.user);
-      return { raw, ack: decodeLoose(source => decode(protocol.OwnerMessageAck, source), raw), continued };
-    } catch (e) {
-      last = e;
-      if (asPfError(e)?.code !== ERROR_CODES.ErrDaemonConflict) break;
-      await new Promise((ok) => setTimeout(ok, 500));
-    }
-  }
-  return { raw: null, ack: {}, continued, unrecorded: errorText(last) };
-}
-
-/** A paused work item's in-place resume on this machine's holder: the line saying how it went; stop when it does not run here. */
-async function resumePausedHere(ctx: OpContext, id: string, name: string): Promise<{ line: string; stop: boolean; why?: string }> {
-  let res: cliT.ResumePausedResponse;
-  try {
-    res = await d.resumePaused(ctx.engine, id, ctx.identity.user);
-  } catch (e) {
-    const ae = asPfError(e);
-    if (ae?.code === ERROR_CODES.ErrDaemonNotFound) {
-      return { line: `${name}: clean_pause cleared; this machine's daemon does not hold the paused session (answer on the holder machine to continue it in place; a work item whose holder is gone moves with \`pf ops end-session <id> --reason ...\` then \`pf submit <id>\`)`, stop: true };
-    }
-    if (ae === null) {
-      return { line: `${name}: clean_pause cleared; the daemon socket is unreachable (${(e as Error).message}) — once the holder daemon starts, its restart reconciliation attaches the paused session`, stop: true };
-    }
-    throw new PfError(ae.code, ae.detail + "; the hub side succeeded (clean_pause is cleared) — the daemon refused the in-place resume, so the holder daemon's next start reconciles it", ae.extra);
-  }
-  switch (res.outcome) {
-    case 'already_live':
-      return { line: `${name} is already running on this daemon`, stop: false };
-    case 'parked':
-      return { line: `${name}: clean_pause cleared; the paused session is re-attached, but its recovery is parked until the previous driver Run exits (\`pf watch ${id} --once\`)`, stop: true };
-    case 'session_attached':
-      return { line: `${name}: clean_pause cleared; the session claim holds it running again — go on in your session`, stop: true, why: 'a session claim runs no step agent' };
-    case 'closed':
-      return { line: `${name}: clean_pause cleared; the re-attached session's recovery closed the work item (\`pf watch ${id} --once\`)`, stop: true };
-  }
-  return { line: `${name} continues: the holder daemon re-attached the paused session and continues the current step in place`, stop: false };
-}
-
-/** Go openParkDoor: a park's door with the caller's key — resume-parked to ready at aihub (the lost work given up when asked), or clean_pause cleared. */
-async function openParkDoor(ctx: OpContext, wi: string, park: string, acceptLostWork: boolean): Promise<void> {
-  if (park === wistatus.StatusParked) {
-    await parkedDoor(ctx, wi, wi, acceptLostWork);
-    return;
-  }
-  if (park === 'paused') {
-    await patchCleanPause(ctx.hub, wi, false);
-    return;
-  }
-  throw new Error(`answer: the daemon named an unknown park ${diagnosticString(park)} of ${wi}`);
-}
-
-/** Go ownerMessageLine: what was recorded, for which step and dispatch, and how far the delivery got. */
-export function ownerMessageLine(a: Partial<protocol.OwnerMessageAck>): string {
-  const head = `message recorded for step ${a.step ?? ''} (dispatch ${String(a.spawn_n ?? 0)}, at ${a.at ?? ''}): `;
-  if (a.disposition === 'wake') return head + 'the parked work item is woken — ' + wakeLine(a.wake ?? '');
-  if (a.delivered) return head + "delivered to the step's agent";
-  if (a.disposition === 'resume' && a.note) return head + 'the step process did not take it (' + a.note + "); the step's next dispatch carries it";
-  if (a.disposition === 'resume') return head + "no step process is alive; the step's next dispatch carries it";
-  if (a.disposition === 'queued') return head + "queued by the step process (a turn is running); delivered at the turn's next boundary";
-  return head + 'accepted by the step process; delivery confirmation pending';
-}
-
-/** Go wakeLine: how a woken park continues. */
-function wakeLine(wake: string): string {
-  switch (wake) {
-    case 'step_blocked':
-      return 'the step that stopped resumes its session with your message';
-    case 'write_failed':
-      return 'its failed hub writes are replayed, then it continues';
-    case 'cleanup_failed':
-      return "the step-end process sweep re-runs and, once it proves clean, the lane continues the way the park's reason says (a kept hand-off settles without re-running the step; a failed dispatch retries)";
-    case 'paused':
-      return 'the paused step continues in place with your message';
-    default:
-      return 'the parked step is dispatched again with your message';
-  }
-}
 
 export const answerVerb: Verb = {
   usage: 'pf answer <id> --text "..." [--by user] [--accept-lost-work]',
@@ -646,50 +292,9 @@ async function changeHostPause(cli: CliContext, paused: boolean): Promise<void> 
   finishLine(cli, raw, line + '\n');
 }
 
-/** Go patchCleanPause: PATCH the work item's clean_pause (the operator resume face). */
-async function patchCleanPause(hub: AihubClient, wi: string, value: boolean): Promise<void> {
-  await hub.patchWorkItem(wi, { clean_pause: value });
-}
-
-/** Go daemonExecutionDisabled: the routed Cell's execution_disabled reason ("" = open, or the status is unreadable). */
-async function daemonExecutionDisabled(engine: EngineTransport): Promise<string> {
-  try {
-    return decode(cliT.StatusResponse, text(await d.status(engine)))?.execution_disabled ?? '';
-  } catch {
-    return '';
-  }
-}
-
-/** The station's answer to a parked work item's resume: its raw document, and whether the claim waits for the hub. */
-interface ResumeParkedResult {
-  name: string;
-  raw: RawJSON;
-  deferred: boolean;
-}
-
-/** resumeParkedWorkItem: the parked door (parkedDoor), then the station's claim. */
-async function resumeParkedWorkItem(ctx: OpContext, id: string, name: string, acceptLostWork: boolean): Promise<ResumeParkedResult> {
-  await parkedDoor(ctx, id, name, acceptLostWork);
-  const raw = await d.resumeParked(ctx.engine, id, ctx.identity.user);
-  return { name, raw, deferred: objectOf(raw)?.deferred === true };
-}
-
-/**
- * parkedDoor: the hub's resume-parked door (to ready) with the human's own key (reporter / maintainer / admin is
- * checked against the caller). With acceptLostWork a parked seal the hub's answer still carries is an error.
- */
-async function parkedDoor(ctx: OpContext, id: string, name: string, acceptLostWork: boolean): Promise<void> {
-  const door = await ctx.hub.resumeParkedWorkItem(id, acceptLostWork ? { to: wistatus.StatusReady, accept_lost_work: true } : { to: wistatus.StatusReady });
-  if (!acceptLostWork) return;
-  const attrs = objectOf(door)?.attrs;
-  if (attrs !== null && typeof attrs === 'object' && !Array.isArray(attrs) && Object.hasOwn(attrs, 'parked_seal')) {
-    throw new Error(`answer: aihub did not clear the parked seal of ${name}; the work item is ready again but a continue on another machine is still refused (DAEMON-518) — continue on the sealing machine`);
-  }
-}
-
 // ---------------------------------------------------------------------------
 // wrap — wrap a running WI via the station; a WI with no bundle is closed
-// at aihub instead.
+// at aihub instead (the business is @polyforge/execution's).
 // ---------------------------------------------------------------------------
 
 export const wrapVerb: Verb = {
@@ -710,9 +315,12 @@ export const wrapVerb: Verb = {
       const ae = asPfError(err);
       // no station here, or no local job: the work item may be a ticket with no bundle
       if (ae === null || ae.code === ERROR_CODES.ErrDaemonNotFound) {
-        const r = await hubWrapNoBundle(cli, id, note);
+        const r = await hubWrapNoBundle(await cli.aihub(), cli.step, id, note);
         if (r.done) {
           if (r.err !== undefined) throw r.err;
+          if (r.raw !== null) {
+            finishRead(cli, r.raw, source => decode(api.WorkItem, source), (w) => cli.stdout.write(`${displayName(w.slug, id)} closed at aihub (no bundle): status ${w.status ?? ''}\n`));
+          }
           return;
         }
       }
@@ -726,37 +334,6 @@ export const wrapVerb: Verb = {
     if (note !== '') cli.stderr.write('note not recorded: --note is kept only when aihub wraps a work item with no bundle; this wrap went through the daemon\n');
   },
 };
-
-/**
- * Go hubWrapNoBundle: an open work item with no bundle never has a station
- * job, so aihub records the verdict. done=false leaves the station's error
- * standing (an execution ticket, a failed read, a step — step agents hold no
- * aihub access).
- */
-async function hubWrapNoBundle(cli: CliContext, id: string, note: string): Promise<{ done: boolean; err?: unknown }> {
-  if (cli.step !== '') return { done: false };
-  const hub = await cli.aihub();
-  let wi: api.WorkItem;
-  try {
-    wi = (await hub.getWorkItem(id)) ?? ({} as api.WorkItem);
-  } catch {
-    return { done: false };
-  }
-  if (wi.bundle_name !== null && wi.bundle_name !== undefined && wi.bundle_name !== '') return { done: false };
-  if (!wistatus.PrepStatuses.includes(wi.status ?? '') && wi.status !== wistatus.StatusParked) return { done: false };
-  let raw: Buffer | null;
-  try {
-    raw = await hub.wrapWorkItem(id, { note });
-  } catch (e) {
-    const ae = asPfError(e);
-    if (ae?.code === 'HTTP-404') {
-      return { done: true, err: new PfError(ae.code, `${displayName(wi.slug, id)} has no bundle, so aihub wraps it, but this aihub has no wrap route for it (older than this pf) — upgrade aihub first, then retry`) };
-    }
-    return { done: true, err: e };
-  }
-  finishRead(cli, raw, source => decode(api.WorkItem, source), (w) => cli.stdout.write(`${displayName(w.slug, id)} closed at aihub (no bundle): status ${w.status ?? ''}\n`));
-  return { done: true };
-}
 
 export const opsStatus: Op<void, RawJSON> = async (ctx) => d.status(ctx.engine);
 
