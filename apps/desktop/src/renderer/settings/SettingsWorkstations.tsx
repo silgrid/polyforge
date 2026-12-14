@@ -14,8 +14,7 @@ import { ErrorDetail } from '@polyforge/ui/kit/components';
 import { GroupField, GroupSecret, InlineField, InlineGroup, InlineRefusal, InlineSwitch, useInlineGroup } from '@polyforge/ui/kit/components';
 import { HostCapacity } from '@polyforge/ui/settings/capacity';
 import { HostSection } from '../pages/ConfigSections.tsx';
-import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/kit/state';
-import { Button, DangerZone, Empty, Icon, PageHead, PageTabs, Row, Section, StatusBadge, usePageTab, useSettingsAction } from '@polyforge/ui/kit/components';
+import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/settings';import { Button, DangerZone, Empty, Icon, PageHead, PageTabs, Row, Section, StatusBadge, usePageTab, useSettingsAction } from '@polyforge/ui/kit/components';
 import type { PageTab } from '@polyforge/ui/kit/components';
 
 const { settings: copy, dialog: dialogCopy, menu, err } = WORKSTATION_COPY;

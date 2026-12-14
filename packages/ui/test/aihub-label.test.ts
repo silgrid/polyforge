@@ -1,7 +1,7 @@
-// carries: packages/ui/src/settings/settings/aihub-first-use.ts
+// carries: packages/ui/src/kit/aihub-label.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { suggestedProject } from '@polyforge/ui/settings/read';
+import { suggestedProject } from '../src/kit/aihub-label.ts';
 
 test('the project name offered for a folder is a valid AIHub project name, or none', () => {
   assert.equal(suggestedProject('work'), 'work');

@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { Button, ConfirmDialog, Dialog, Field, toast, useClosed } from '../../kit/ui/index.ts';
 import { Help, Icon, LearnMore } from '../../kit/settings/ui.tsx';
 import { effortLabel } from '@polyforge/contract';
-import type { SettingsChoice } from '../../kit/settings/types.ts';
+import type { SettingsChoice } from '../../kit/settings/inline.tsx';
 import './subagent-types.css';
 import { object } from '@polyforge/contract';
 

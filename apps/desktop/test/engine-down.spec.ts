@@ -1,4 +1,4 @@
-// carries: apps/station/src/src.ts, packages/execution/src/engine-state.ts, apps/station/src/assemble.ts, packages/settings/src/settings-service.ts, apps/desktop/src/renderer/settings/SettingsPolyforge.tsx, apps/desktop/src/renderer/settings/SettingsWorkspaces.tsx
+// carries: apps/station/src/src.ts, packages/execution/src/engine-state.ts, apps/station/src/assemble.ts, packages/settings/src/settings-service.ts, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/workspace/SettingsWorkspaces.tsx
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';

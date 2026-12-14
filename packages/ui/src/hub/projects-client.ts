@@ -3,7 +3,7 @@
 import type {
   ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsHub, ProjectsIssue, ProjectsList, ProjectUser, ProjectWrite,
 } from '@polyforge/contract';
-import { hostJson } from '../../kit/host-login.ts';
+import { hostJson } from '../kit/host-login.ts';
 import { object } from '@polyforge/contract';
 
 // A refusal is a HostError in the host's words; pf's own text rides along as its `detail` for the 「详情」 fold (ui.tsx

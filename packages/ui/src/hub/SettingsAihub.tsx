@@ -2,26 +2,16 @@
 // inside the host. The page names it 「内置 AIHub」, lists it first with the state the workspace index caches, and shows
 // the default Cell's settings. Restoring, deleting and clearing its data are the host management dialog's.
 import type { ReactNode } from 'react';
-import type { BuiltinState } from '../../../../../packages/contract/src/index.ts';
+import type { BuiltinState } from '@polyforge/contract';
 import { EmptyState } from '@polyforge/ui/kit/components';
 import { Button, Help, Icon, PageHead, Row, Section, StatusBadge } from '@polyforge/ui/kit/components';
-import type { BadgeTone } from '@polyforge/ui/kit/components';
-import '@polyforge/ui/settings/models';
+import { builtinBadge } from '../kit/aihub-label.ts';
+import './settings-aihub.css';
 
 /** The list row's id: no Cell id can take it (Cell ids are [a-z0-9-]). */
 export const builtinRowId = ':builtin';
 export const builtinName = '内置 AIHub';
 const builtinAddress = '仅主机内部 · localhost:8420';
-
-const stateText: Record<BuiltinState, string> = {
-  running: '运行中', starting: '启动中', stopped: '已停止', failed: '故障', disabled: '未启用', unknown: '状态未知',
-};
-const stateTone: Partial<Record<BuiltinState, BadgeTone>> = { running: 'blue', starting: 'amber', failed: 'red' };
-
-/** The badge of the built-in AIHub, from the workspace index's cached state; none while it is unknown. */
-export function builtinBadge(state: BuiltinState | undefined): { text: string; tone?: BadgeTone } | undefined {
-  return state ? { text: stateText[state], tone: stateTone[state] } : undefined;
-}
 
 /** The row at the top of the AIHub list. */
 export function BuiltinRow({ state, current, projects, onSelect }: {

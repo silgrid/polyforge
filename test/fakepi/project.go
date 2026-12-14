@@ -12,7 +12,14 @@ import (
 	"sync"
 )
 
-type projectWake struct{ Kind, WI string }
+type projectWake struct {
+	Kind, WI string
+	// Data is the mail event's message (msg.to.butler): the owner's
+	// answer a park's question is acked with.
+	Data struct {
+		ID, From, Text string
+	} `json:"data"`
+}
 type projectRun struct {
 	Step, Status, Awaiting string
 	Round                  int
@@ -39,7 +46,73 @@ func (s projectSettings) candidates(step string) []string {
 	return s.Models
 }
 
-// Admission may wait for a slot held by a ticket whose handoff wakes this same session.
+// stepEntry is one entry of the scripted project step list (plan.
+// ProjectSteps): a step name, with the `:tool` suffix naming a tool step
+// the butler drives with `pf run <name>` — sync, publish, merge — instead
+// of a session dispatch (`pf run step`).
+type stepEntry struct {
+	name string
+	tool bool
+}
+
+func parseSteps(raw []string) []stepEntry {
+	out := make([]stepEntry, 0, len(raw))
+	for _, s := range raw {
+		entry := stepEntry{name: s}
+		if name, ok := strings.CutSuffix(s, ":tool"); ok && name != "" {
+			entry.name, entry.tool = name, true
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+func stepIndex(steps []stepEntry, name string) int {
+	for i, s := range steps {
+		if s.name == name {
+			return i
+		}
+	}
+	return -1
+}
+
+// ticketQueue serializes one ticket's plays in arrival order: one wake
+// batch can carry two events for the same ticket — an owner reply and the
+// resume its acknowledging ack already made — and the reply's dispatch
+// must not race the resume's. One queue per work item; different tickets
+// still play concurrently (admission may wait for a slot another ticket's
+// play releases).
+type ticketQueue struct {
+	mu   sync.Mutex
+	jobs []func()
+	live bool
+}
+
+func (q *ticketQueue) enqueue(job func()) {
+	q.mu.Lock()
+	q.jobs = append(q.jobs, job)
+	if q.live {
+		q.mu.Unlock()
+		return
+	}
+	q.live = true
+	q.mu.Unlock()
+	go func() {
+		for {
+			q.mu.Lock()
+			if len(q.jobs) == 0 {
+				q.live = false
+				q.mu.Unlock()
+				return
+			}
+			job := q.jobs[0]
+			q.jobs = q.jobs[1:]
+			q.mu.Unlock()
+			job()
+		}
+	}()
+}
+
 var ticketTurns sync.Map
 
 func (d *driveEnv) projectPrompt(message string) {
@@ -59,7 +132,7 @@ func (d *driveEnv) projectPrompt(message string) {
 	}
 	for _, event := range batch.Events {
 		switch event.Kind {
-		case "wi.ready", "wi.submitted", "step.handed_off", "step.ended", "step.overtime", "run.recovered", "run.resumed":
+		case "wi.ready", "wi.submitted", "step.handed_off", "step.ended", "step.overtime", "run.recovered", "run.resumed", "msg.to.butler":
 		default:
 			continue
 		}
@@ -76,15 +149,12 @@ func (d *driveEnv) projectPrompt(message string) {
 			emitAssistantTurn(d, "", "missing lane path")
 			return
 		}
-		lock, _ := ticketTurns.LoadOrStore(event.WI, &sync.Mutex{})
-		go func() {
-			m := lock.(*sync.Mutex)
-			m.Lock()
-			defer m.Unlock()
-			if err := event.play(dir); err != nil {
+		queue, _ := ticketTurns.LoadOrStore(event.WI, &ticketQueue{})
+		queue.(*ticketQueue).enqueue(func() {
+			if err := event.play(d, dir); err != nil {
 				d.journal("project_error", map[string]any{"wi": event.WI, "event": event.Kind, "detail": err.Error()})
 			}
-		}()
+		})
 	}
 	emitAssistantTurn(d, "Project wake received.", "")
 }
@@ -101,24 +171,29 @@ func (e projectWake) call(verb string, args ...string) ([]byte, error) {
 	return out, nil
 }
 
-func (r projectRun) nextStep(steps []string, start int) string {
+func (r projectRun) nextStep(steps []stepEntry, start int) stepEntry {
+	if start < 0 {
+		start = 0
+	}
 	for _, name := range steps[start:] {
-		if !r.Settings.Step[name].Skip {
+		if !r.Settings.Step[name.name].Skip {
 			return name
 		}
 	}
-	return ""
+	return stepEntry{}
 }
 
-func (r projectRun) reworkTarget(steps []string, current int) string {
+func (r projectRun) reworkTarget(steps []stepEntry, current int) string {
 	target := r.Handoff.Header["back"]
 	if target == "" && current > 0 {
-		target = steps[current-1]
+		target = steps[current-1].name
 	}
-	if !slices.Contains(steps[:current], target) || r.Settings.Step[target].Skip {
-		return ""
+	for i := 0; i < current && i < len(steps); i++ {
+		if steps[i].name == target && !r.Settings.Step[target].Skip {
+			return target
+		}
 	}
-	return target
+	return ""
 }
 
 var acceptanceHeading = regexp.MustCompile(`(?i)^##\s+(?:acceptance\b|验收)`)
@@ -193,22 +268,15 @@ func (e projectWake) replanReason(dir string, data []byte) (string, error) {
 	return "", nil
 }
 
-func (e projectWake) play(dir string) error {
-	script, path := loadPlan(e.WI)
-	if script == nil {
-		return fmt.Errorf("no project plan at %s", path)
-	}
-	steps := script.ProjectSteps
-	if len(steps) == 0 {
-		steps = []string{"fix", "review"}
-	}
-	var newClaim bool
-	if e.Kind == "wi.submitted" || e.Kind == "wi.ready" {
-		_, err := os.Stat(filepath.Join(dir, "ledger.jsonl"))
-		newClaim = os.IsNotExist(err)
-		if _, err := e.call("start"); err != nil {
-			return err
-		}
+// answer plays an owner reply (the park question's answer path): the
+// acknowledging ack already resumed the run, and the reply rides the next
+// dispatch of the parked step as its note. A run another wake of the same
+// batch has already moved past the reply — its step mid-flight, or its
+// current round already handed off — is left to that wake: the reply never
+// re-dispatches a second time.
+func (e projectWake) answer(d *driveEnv) error {
+	if e.Data.From != "owner" || e.Data.Text == "" {
+		return nil
 	}
 	raw, err := e.call("show")
 	if err != nil {
@@ -218,118 +286,249 @@ func (e projectWake) play(dir string) error {
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return err
 	}
-	if r.Status != "active" || r.Awaiting != "butler" {
+	if r.Status != "active" || r.Awaiting != "butler" || r.Step == "" || r.Handoff.Round == r.Round {
 		return nil
 	}
-	step := func(name string, flags ...string) error {
-		_, err := e.call("step", append([]string{name}, flags...)...)
+	d.journal("owner_answer", map[string]any{"wi": e.WI, "id": e.Data.ID, "text": e.Data.Text})
+	_, err = e.call("step", r.Step, "--note", e.Data.Text)
+	return err
+}
+
+// stepOwes reads the step's declared owes off the frozen run (run.json).
+func stepOwes(dir, step string) ([]any, error) {
+	var run struct {
+		Lane struct {
+			Header struct {
+				Steps []struct {
+					ID   string
+					Owes []any
+				}
+			}
+		}
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "run.json"))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if err := json.Unmarshal(raw, &run); err != nil {
+		return nil, err
+	}
+	for _, spec := range run.Lane.Header.Steps {
+		if spec.ID == step {
+			return spec.Owes, nil
+		}
+	}
+	return nil, nil
+}
+
+// checkOwes is the butler's own check of what a step owes before its done
+// hand-off advances the run: every declared owe must be ok (fresh at the
+// current heads). A step that owes nothing checks nothing.
+func (e projectWake) checkOwes(d *driveEnv, dir, step string) error {
+	owed, err := stepOwes(dir, step)
+	if err != nil || len(owed) == 0 {
 		return err
 	}
-	decide := func(why string, args ...string) error {
-		_, err := e.call("decide", append(args, "--expect", fmt.Sprintf("%s@%d", r.Step, r.Round), "--why", why)...)
-		return err
-	}
-	if r.Step == "" {
-		first := r.nextStep(steps, 0)
-		if first == "" {
-			return fmt.Errorf("no enabled step for %s", e.WI)
-		}
-		return step(first)
-	}
-	if r.Handoff.Round == r.Round && r.Handoff.Step == r.Step {
-		i := slices.Index(steps, r.Step)
-		if i < 0 {
-			return fmt.Errorf("unexpected handoff step %q", r.Step)
-		}
-		live, err := exec.Command(harnessPf(), "--json", "file", "show", e.WI).Output()
-		// An unreachable hub defers the comparison to the next handoff, not local work.
-		if err == nil {
-			why, err := e.replanReason(dir, live)
-			if err != nil {
-				return err
-			}
-			if why != "" {
-				return decide(why, "--park", "--question", "Replan the ticket for the changed goal?")
-			}
-		} else if !hubUnavailable(err) {
-			return fmt.Errorf("file show %s: %w", e.WI, err)
-		}
-		if r.Handoff.Status == "fail" {
-			if i == len(steps)-1 && r.Handoff.Header["back"] == "" {
-				terminal, err := terminalFailure(dir, r.Step)
-				if err != nil {
-					return err
-				}
-				if terminal {
-					return decide(r.Step+": "+r.Handoff.Body, "--fail")
-				}
-			}
-			target := r.reworkTarget(steps, i)
-			if target != "" {
-				if err := decide(r.Step+": "+r.Handoff.Body, "--rework", target); err != nil {
-					return err
-				}
-				// The guard may have exhausted its rework budget instead of advancing.
-				data, err := e.call("show")
-				if err != nil {
-					return err
-				}
-				var after projectRun
-				if err := json.Unmarshal(data, &after); err != nil {
-					return err
-				}
-				if after.Status == "needs_owner" {
-					return nil
-				}
-				if after.Status != "active" || after.Awaiting != "butler" || after.Step != target {
-					return fmt.Errorf("unexpected rework state for %s", e.WI)
-				}
-				return step(target)
-			}
-		}
-		if r.Handoff.Status != "done" {
-			return decide(r.parkReason(), "--park", "--question", r.Handoff.Body)
-		}
-		if next := r.nextStep(steps, i+1); next != "" {
-			if err := decide(r.Step+" handed off", "--next", next); err != nil {
-				return err
-			}
-			return step(next)
-		}
-		if r.Step == "wrap" {
-			if _, err := e.call("wrap"); err != nil {
-				return err
-			}
-		}
-		return decide(r.Step+" handed off", "--done")
-	}
-	// Only production observations can distinguish a crash from a model failure.
-	history, err := readDispatches(dir, r.Step)
+	raw, err := e.call("check", step)
 	if err != nil {
 		return err
 	}
-	if history.ownerResume && !newClaim {
-		return step(r.Step, "--resume")
+	var rows []struct{ Owe, Status string }
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		return err
 	}
-	if history.cause == "" {
-		return step(r.Step)
-	}
-	// A claim can bring another station's ledger, not its live session store.
-	// Use the accepted handoff and interrupted dispatch as references only.
-	if newClaim && history.cause == "station_restart" {
-		h := r.Handoff
-		if h.Session == "" || h.Session != history.handedOff || h.Status != "done" || h.Round >= r.Round || h.Body == "" || history.session == "" {
-			return fmt.Errorf("missing confirmed handoff or interrupted session for %s", e.WI)
+	d.journal("check", map[string]any{"wi": e.WI, "step": step, "rows": rows})
+	for _, row := range rows {
+		if row.Status != "ok" {
+			return fmt.Errorf("check of %s %s: %s is %s", e.WI, step, row.Owe, row.Status)
 		}
-		note := fmt.Sprintf("Previous attempt (read-only reference): %s\nHandoff %s@%d (%s): %s", history.session, h.Step, h.Round, h.Session, h.Body)
-		return step(r.Step, "--note", note)
 	}
-	history.exitLimit = script.ProjectExitLimit
-	flags, park := history.retry(r)
-	if park != "" {
-		return decide(park, "--park", "--question", "How should this stuck step proceed?")
+	return nil
+}
+
+func (e projectWake) play(d *driveEnv, dir string) error {
+	if e.Kind == "msg.to.butler" {
+		return e.answer(d)
 	}
-	return step(r.Step, flags...)
+	script, path := loadPlan(e.WI)
+	if script == nil {
+		return fmt.Errorf("no project plan at %s", path)
+	}
+	steps := parseSteps(script.ProjectSteps)
+	if len(steps) == 0 {
+		steps = []stepEntry{{name: "fix"}, {name: "review"}}
+	}
+	var newClaim bool
+	if e.Kind == "wi.submitted" || e.Kind == "wi.ready" {
+		_, err := os.Stat(filepath.Join(dir, "ledger.jsonl"))
+		newClaim = os.IsNotExist(err)
+		if _, err := e.call("start"); err != nil {
+			return err
+		}
+	}
+	// A tool step's call answers synchronously — no wake follows it — so
+	// one play drives past every tool step until a session step is
+	// dispatched (the next wake's business) or the run closes.
+	toolDone := ""
+	for {
+		raw, err := e.call("show")
+		if err != nil {
+			return err
+		}
+		var r projectRun
+		if err := json.Unmarshal(raw, &r); err != nil {
+			return err
+		}
+		if r.Status != "active" || r.Awaiting != "butler" {
+			return nil
+		}
+		step := func(name string, flags ...string) error {
+			_, err := e.call("step", append([]string{name}, flags...)...)
+			return err
+		}
+		decide := func(why string, args ...string) error {
+			_, err := e.call("decide", append(args, "--expect", fmt.Sprintf("%s@%d", r.Step, r.Round), "--why", why)...)
+			return err
+		}
+		var target stepEntry
+		switch {
+		case toolDone != "":
+			// The tool step finished; the script advances from it. No
+			// hand-off ever lands for a tool step, so the hand-off branch
+			// below cannot see it.
+			next := r.nextStep(steps, stepIndex(steps, r.Step)+1)
+			toolDone = ""
+			if next.name == "" {
+				if r.Step == "wrap" {
+					if _, err := e.call("wrap"); err != nil {
+						return err
+					}
+				}
+				return decide(r.Step+" landed", "--done")
+			}
+			if err := decide(r.Step+" landed", "--next", next.name); err != nil {
+				return err
+			}
+			target = next
+		case r.Step == "":
+			first := r.nextStep(steps, 0)
+			if first.name == "" {
+				return fmt.Errorf("no enabled step for %s", e.WI)
+			}
+			target = first
+		case r.Handoff.Round == r.Round && r.Handoff.Step == r.Step:
+			i := stepIndex(steps, r.Step)
+			if i < 0 {
+				return fmt.Errorf("unexpected handoff step %q", r.Step)
+			}
+			live, err := exec.Command(harnessPf(), "--json", "file", "show", e.WI).Output()
+			// An unreachable hub defers the comparison to the next hand-off, not local work.
+			if err == nil {
+				why, err := e.replanReason(dir, live)
+				if err != nil {
+					return err
+				}
+				if why != "" {
+					return decide(why, "--park", "--question", "Replan the ticket for the changed goal?")
+				}
+			} else if !hubUnavailable(err) {
+				return fmt.Errorf("file show %s: %w", e.WI, err)
+			}
+			if r.Handoff.Status == "fail" {
+				if i == len(steps)-1 && r.Handoff.Header["back"] == "" {
+					terminal, err := terminalFailure(dir, r.Step)
+					if err != nil {
+						return err
+					}
+					if terminal {
+						return decide(r.Step+": "+r.Handoff.Body, "--fail")
+					}
+				}
+				name := r.reworkTarget(steps, i)
+				if name != "" {
+					if err := decide(r.Step+": "+r.Handoff.Body, "--rework", name); err != nil {
+						return err
+					}
+					// The guard may have exhausted its rework budget instead of advancing.
+					data, err := e.call("show")
+					if err != nil {
+						return err
+					}
+					var after projectRun
+					if err := json.Unmarshal(data, &after); err != nil {
+						return err
+					}
+					if after.Status == "needs_owner" {
+						return nil
+					}
+					if after.Status != "active" || after.Awaiting != "butler" || after.Step != name {
+						return fmt.Errorf("unexpected rework state for %s", e.WI)
+					}
+					return step(name)
+				}
+			}
+			if r.Handoff.Status != "done" {
+				return decide(r.parkReason(), "--park", "--question", r.Handoff.Body)
+			}
+			// The step's declared owes are checked before its done hand-off
+			// advances the run: the check reads the evidence it cites.
+			if err := e.checkOwes(d, dir, r.Step); err != nil {
+				return err
+			}
+			next := r.nextStep(steps, i+1)
+			if next.name == "" {
+				if r.Step == "wrap" {
+					if _, err := e.call("wrap"); err != nil {
+						return err
+					}
+				}
+				return decide(r.Step+" handed off", "--done")
+			}
+			if err := decide(r.Step+" handed off", "--next", next.name); err != nil {
+				return err
+			}
+			target = next
+		default:
+			// Only production observations can distinguish a crash from a model failure.
+			history, err := readDispatches(dir, r.Step)
+			if err != nil {
+				return err
+			}
+			if history.ownerResume && !newClaim {
+				return step(r.Step, "--resume")
+			}
+			if history.cause == "" {
+				return step(r.Step)
+			}
+			// A claim can bring another station's ledger, not its live session store.
+			// Use the accepted hand-off and interrupted dispatch as references only.
+			if newClaim && history.cause == "station_restart" {
+				h := r.Handoff
+				if h.Session == "" || h.Session != history.handedOff || h.Status != "done" || h.Round >= r.Round || h.Body == "" || history.session == "" {
+					return fmt.Errorf("missing confirmed handoff or interrupted session for %s", e.WI)
+				}
+				note := fmt.Sprintf("Previous attempt (read-only reference): %s\nHandoff %s@%d (%s): %s", history.session, h.Step, h.Round, h.Session, h.Body)
+				return step(r.Step, "--note", note)
+			}
+			history.exitLimit = script.ProjectExitLimit
+			flags, park := history.retry(r)
+			if park != "" {
+				return decide(park, "--park", "--question", "How should this stuck step proceed?")
+			}
+			return step(r.Step, flags...)
+		}
+		if target.tool {
+			if _, err := e.call(target.name); err != nil {
+				return err
+			}
+			toolDone = target.name
+			continue
+		}
+		return step(target.name)
+	}
 }
 
 // A final failure without a return path must not implicitly repeat a side effect.
@@ -551,7 +750,7 @@ func (d *driveEnv) stepPrompt(act planAction) {
 		os.Exit(101)
 	}
 	if d.sessionHandoff(act) != 0 {
-		// A tool refusal ends this turn without a handoff, not with a provider error.
+		// A tool refusal ends this turn without a hand-off, not with a provider error.
 		emitAssistantTurn(d, "handoff failed", "")
 	}
 	if act.Crash == "after" {

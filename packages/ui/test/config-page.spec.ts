@@ -6,7 +6,8 @@ test('inline settings use the displayed revision and clear secret drafts on succ
     write: false, bundle: true, jsx: 'automatic',
     stdin: { loader: 'tsx', resolveDir: import.meta.dirname, contents: `
       import { createRoot } from 'react-dom/client';
-      import { HostEditor, HubEditor, WorkspaceEditor } from '../src/settings/index.ts';
+      import { HostEditor, HubEditor } from '../src/settings/config-editors.tsx';
+      import { WorkspaceEditor } from '../src/workspace/workspace-editor.tsx';
       const log = async (...args) => document.querySelector('output').textContent = JSON.stringify(args);
       const root = createRoot(document.querySelector('main'));
       const render = (cas) => root.render(<>

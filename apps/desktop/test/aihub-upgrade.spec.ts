@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/settings/AihubUpgrade.tsx, apps/desktop/src/renderer/settings/SettingsPolyforge.tsx, apps/desktop/src/shared/aihub-upgrade-copy.ts
+// carries: apps/desktop/src/renderer/settings/AihubUpgrade.tsx, packages/ui/src/hub/SettingsPolyforge.tsx, apps/desktop/src/shared/aihub-upgrade-copy.ts
 // 「版本与升级」 on a shared AIHub's details page (polyforge#302), through a fake polyforgeClient.remoteInstall with the
 // AIHub members: shown only in the Mac app and only for an AIHub whose key is an admin's; 「设置 SSH 登录…」 prefilled
 // from a host's SSH login on the same server, the server's key trusted on a first login, the login saved by AIHub

@@ -1,6 +1,22 @@
 import { effortLabel, isEffort } from '@polyforge/contract';
-import type { CatalogModel, ModelRef } from '@polyforge/contract';
-import type { SettingsHarnessCatalogs } from './settings/types.ts';
+import type { CatalogModel, ModelRef, Harness } from '@polyforge/contract';
+
+/** A model as 设置 shows it: its catalog names, prices and context (a connection's models list, the host's catalogs). */
+export type SettingsModel = {
+  id: string;
+  name: string;
+  enabled?: boolean;
+  contextTokens?: number;
+  imageInput?: boolean;
+  inputPrice?: number;
+  outputPrice?: number;
+  efforts?: readonly string[];
+  reasoning?: boolean;
+};
+
+/** providerName: what a managed connection's provider key reads as, its name in 设置 (the host sets it). */
+export type SettingsCatalogModel = Omit<SettingsModel, 'enabled'> & { provider?: string; providerName?: string };
+export type SettingsHarnessCatalogs = Partial<Record<Harness, readonly SettingsCatalogModel[]>>;
 
 const claudeFamilies: Record<string, string> = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
 
