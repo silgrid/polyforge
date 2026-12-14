@@ -1,4 +1,4 @@
-// run.ts — one pf invocation (polyforge#286 dev.29 C0; Go:
+// run.ts — one pf invocation (Go:
 // internal/polyforge/cli/cli.go Run, exitCode, renderError,
 // refuseConnectionOverride, warnInheritedConnectionEnv). Exit codes:
 // 0 success; 1 a client-class failure (local validation, a sub-action's

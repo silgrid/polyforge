@@ -1,4 +1,4 @@
-// station.ts — the C6 verb tests' fixtures (polyforge#286 dev.29 C6): a
+// station.ts — the C6 verb tests' fixtures: a
 // fake station on a unix socket that records every request and answers
 // from a handler, an in-process pf run with an isolated environment (Go's
 // runPf), and the cli-unit goldens' records.

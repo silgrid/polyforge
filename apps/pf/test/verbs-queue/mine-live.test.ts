@@ -2,14 +2,14 @@ import { contextWork } from '@polyforge/execution';
 import { checkVersionTicket, milestoneAfterCutoff } from '@polyforge/host';
 const workCalls = contextWork({ versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff });
 // mine-live.test.ts — `pf queue --mine` (the queue op the CLI and the host
-// service share) against real Go AIHubs (polyforge#286 dev.31 DASHV2): an
+// service share) against real Go AIHubs: an
 // AIHub of this tree filters by the key's user and echoes mine; an AIHub
-// before the filter (dev.30, REL30) ignores it and echoes nothing, which the
+// before the filter (without REL30) ignores it and echoes nothing, which the
 // op refuses instead of returning every work item. Each AIHub runs on its own
 // fresh temporary data directory, 127.0.0.1 only; nothing else is touched.
 //
 // Opt-in (it needs two prebuilt AIHub binaries):
-//   PF_CLI_LIVE_AIHUB=<this tree's aihub> PF_CLI_LIVE_OLD_AIHUB=<a dev.30 aihub> \
+//   PF_CLI_LIVE_AIHUB=<this tree's aihub> PF_CLI_LIVE_OLD_AIHUB=<an older aihub> \
 //   unshare -n sh -c 'ip link set lo up && exec node --conditions=source --test test/verbs-queue/mine-live.test.ts'
 
 import { test } from 'node:test';

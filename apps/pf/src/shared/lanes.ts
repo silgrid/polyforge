@@ -1,7 +1,7 @@
 // lanes.ts — the pf-side lane wiring: the routed Cell's lane of one bound
-// ticket, its lane_pin normalized the claim's way (polyforge#286 dev.29
-// C2, one copy since CDEDUP). The daemon's lane facts moved to the
-// execution package (polyforge#572 T2D); the lane reads and parsing
+// ticket, its lane_pin normalized the claim's way (one copy since
+// CDEDUP). The daemon's lane facts live in the
+// execution package; the lane reads and parsing
 // themselves are the workflow package's (@polyforge/workflow); the doctor
 // rows that judge a lane set live with the host package's ladder.
 

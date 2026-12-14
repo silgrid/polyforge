@@ -1,8 +1,8 @@
 // decision.ts — what `pf watch --once` keeps of the watcher's decision
-// table (polyforge#286 dev.29 C6; Go: internal/polyforge/watcher/
+// table (Go: internal/polyforge/watcher/
 // decision.go). The table itself (eventRules, Classify, StatusDecision,
 // ReleaseDecision, TaskDecision, Kinds) served only the daemon's decision
-// feed, which dev.29 deletes (cut-list D1; TS-SPLIT §9.1 C-1): kept are the
+// feed (cut-list D1; TS-SPLIT §9.1 C-1): kept are the
 // status classes the snapshot's state label reads and safeID.
 
 /**

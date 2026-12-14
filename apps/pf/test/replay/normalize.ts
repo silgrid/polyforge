@@ -1,4 +1,4 @@
-// normalize.ts — the two directions between a recording and a replay (polyforge#286 dev.29 CR).
+// normalize.ts — the two directions between a recording and a replay.
 //
 // fill(): a recorded value (argv, env, a config file, a fake's response) with its placeholders swapped for the
 //   replay's real values — <tmp>/<NNN> is the run's t.TempDir, <tmp> the private TMPDIR, /tmp/pf-test-home-<n>

@@ -1,8 +1,7 @@
-// verbs_override.ts — `pf override` (polyforge#286 dev.29 C5; Go:
-// internal/polyforge/cli/verbs_override.go, polyforge#25/#78/#79/#81/#270):
+// verbs_override.ts — `pf override` (Go:
+// internal/polyforge/cli/verbs_override.go):
 // view a work item's per-step overlay, or apply one change to one step — a
-// model chain, the skip switch, one param (the capability tier is gone,
-// polyforge#316). The write goes
+// model chain, the skip switch, one param (no capability tier). The write goes
 // through the station (a step agent is refused there, DAEMON-403) and governs
 // the step's next dispatch.
 //
@@ -76,7 +75,7 @@ export function renderOverrideView(w: Writer, v: protocol.OverrideView, final: R
     if (s.skip !== null && s.skip !== undefined) b += ` overlay-skip=${s.skip ? 'true' : 'false'} (by ${s.skip_by ?? ''})`;
     for (const p of s.params ?? []) b += ` param ${p.name ?? ''}=${diagnosticString(p.value ?? '')} (by ${p.by ?? ''})`;
     if (s.pending) b += ' pending';
-    // polyforge#270: a done or running step's model overlay is for its next dispatch
+    // a done or running step's model overlay is for its next dispatch
     if (s.status === 'done' || s.status === 'in_progress') {
       if (s.can_override_models) b += ' model-overlay=next-dispatch';
       else if (s.model_override_reason) b += ' model-overlay=refused';
@@ -117,7 +116,7 @@ export function renderOverrideWrite(w: Writer, res: protocol.OverrideWriteResult
   if (res.published) b += 'published: the capsule chain carries it\n';
   else if (res.note) b += `${res.note}\n`;
   else b += 'not published yet\n';
-  // polyforge#270: the models answer names when the change applies
+  // the models answer names when the change applies
   if (step.model_effect_scope === 'next_dispatch' && res.note) b += `next dispatch: ${res.note}\n`;
   else if (step.model_effect_scope === 'next_dispatch') b += "next dispatch: the change applies on the step's next dispatch only\n";
   w.write(b);

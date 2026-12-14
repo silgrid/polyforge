@@ -1,5 +1,5 @@
 // mine.test.ts — `pf queue --mine` in-process against a fake station
-// (polyforge#286 dev.31 DASHV2): the value passed to AIHub as ?mine= in
+// The value passed to AIHub as ?mine= in
 // every list form (--readable, --project, the merged mapping), the echoed
 // answer shown; an answer without the echo (an AIHub before the filter) is
 // refused with exit 1 and nothing on stdout; a bad value or --ready is

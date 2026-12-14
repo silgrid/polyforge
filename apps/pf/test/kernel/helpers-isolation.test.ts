@@ -1,5 +1,5 @@
-// helpers-isolation.test.ts — every in-process pf runner of this package's tests is isolated (polyforge#286
-// dev.29 T0FIX; the E3 incident). home.test.ts pins that the kernel's run() reads the env it is handed; this
+// helpers-isolation.test.ts — every in-process pf runner of this package's tests is isolated
+// (the E3 incident). home.test.ts pins that the kernel's run() reads the env it is handed; this
 // file pins the RUNNERS — the helpers that hand it one:
 //
 //   1. the inventory: a test file that imports the kernel's run is one of RUNNERS (or home.test.ts, which

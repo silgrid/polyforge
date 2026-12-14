@@ -1,4 +1,4 @@
-// coldstart.ts — G7 for `pf step` (polyforge#286 dev.29 C6): wall time of
+// coldstart.ts — G7 for `pf step`: wall time of
 // one `pf step handoff --status done --body -` the station refuses
 // DAEMON-403 (a step-token call), per process start, interleaved round by
 // round (C0's test/kernel/bench/coldstart.ts method). Two bundles:

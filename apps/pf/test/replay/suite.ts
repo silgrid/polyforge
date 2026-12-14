@@ -1,5 +1,5 @@
-// suite.ts — replays the whole cli-unit recording (or a selection) and builds the report (polyforge#286
-// dev.29 CR). Used by run.ts (the command line) and replay.test.ts (node --test).
+// suite.ts — replays the whole cli-unit recording (or a selection) and builds the report
+// (CR). Used by run.ts (the command line) and replay.test.ts (node --test).
 
 import { readFileSync } from 'node:fs';
 import { cpus } from 'node:os';

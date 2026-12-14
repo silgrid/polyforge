@@ -1,5 +1,5 @@
 // uds.ts — one HTTP/1.1 exchange over the station's unix socket, by hand
-// over node:net (polyforge#286 dev.29 C0, F6; A1 spike/pf/pf.ts:42-92).
+// over node:net (A1 spike/pf/pf.ts:42-92).
 // node:net is in Node's startup snapshot, node:http is not (+20 ms per cold
 // start, A1 H2). The request is written whole with `Connection: close` and
 // the socket is never half-closed (a FIN makes Node's server abort a

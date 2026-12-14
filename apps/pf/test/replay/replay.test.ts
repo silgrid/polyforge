@@ -1,4 +1,4 @@
-// replay.test.ts — the cli-unit replay under node --test (polyforge#286 dev.29 CR → G1). Runs only with
+// replay.test.ts — the cli-unit replay under node --test (CR → G1). Runs only with
 // PF_UNDER_TEST set to the pf command to replay against (run.ts --pf takes the same), e.g.
 //   PF_UNDER_TEST='node /tmp/cr-bin/pf' node --test apps/pf/test/replay/replay.test.ts
 // One test per recorded test; an unreplayable one is skipped with its reason. CR_REPLAY_GROUPS=verbs,...

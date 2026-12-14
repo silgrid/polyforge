@@ -1,4 +1,4 @@
-// cli.ts — the `pf file` verb (polyforge#286 dev.29 C1; Go:
+// cli.ts — the `pf file` verb (Go:
 // internal/polyforge/cli/verbs_aihub.go cmdFile, fileAnalysis*, fileDep,
 // fileEdit, fileComment, fileShow). argv → local checks → op (ops.ts) →
 // render (render.ts); create lives in create.ts. Each sub-action binds the
@@ -242,7 +242,7 @@ async function runEdit(cli: CliContext, args: string[]): Promise<void> {
   }
   if (id === '') throw new Error('file edit: work item id required');
   cli.bindRef(id);
-  // polyforge#77: AIHub only clears parent_id (re-parenting is IMMUTABLE); a value is refused before the wire
+  // AIHub only clears parent_id (re-parenting is IMMUTABLE); a value is refused before the wire
   if (parent.isSet && parent.val !== '') throw new Error(`file edit: --parent only detaches (--parent ""); re-parenting ${id} under ${parent.val} is not supported`);
   if (goal.isSet) body.goal = goal.val;
   if (content.isSet) body.content = readValueOrStdin(cli, content.val);
