@@ -5,6 +5,8 @@
 //
 //	go run ./tools/commentlint <base> <head>   judge the comment lines head adds or edits since base
 //	go run ./tools/commentlint -all <rev>      count every comment line of rev's tree per rule (a backlog; exit 0)
+//	go run ./tools/commentlint -all-check <rev>
+//	                                           the same count, failing when a comment line hits a fail rule
 //	go run ./tools/commentlint -ticket-ref <rev> <title>
 //	                                           require a work item number in a pull request title
 //
@@ -21,6 +23,13 @@
 // marker without a reason fails. Under GitHub Actions the findings are
 // annotations. Exit 0 when nothing fails, 1 when a rule fails, 2 when the
 // revisions or the rules cannot be read.
+//
+// The whole-tree forms judge product code and tests alike with the same
+// rules: -all reports the backlog (per rule, per directory, per file) and
+// exits 0, so the local gate can run it while the old comments are being
+// cleaned (its Q.comment-lint-all row, tools/gate/groups.tsv); -all-check
+// answers the same count and exits 1 on every comment line a fail rule
+// hits — the row the gate switches to once the cleanup is done.
 //
 // -ticket-ref turns the rules named "ticket" around: the title passes when
 // one of them matches it (after the allow= patterns are taken out), so a
@@ -73,20 +82,30 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("commentlint", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	all := fs.Bool("all", false, "count every comment line of one revision's tree")
+	allCheck := fs.Bool("all-check", false, "the same count over the whole tree, failing when a comment line breaks a fail rule")
 	ticketRef := fs.Bool("ticket-ref", false, "require a work item number in a pull request title")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	revs := fs.Args()
+	const usage = "usage: commentlint <base> <head> | commentlint -all <rev> | commentlint -all-check <rev> | commentlint -ticket-ref <rev> <title>"
+	if (*all && *allCheck) || (*all && *ticketRef) || (*allCheck && *ticketRef) {
+		fmt.Fprintln(stderr, usage)
+		return 2
+	}
 	if *ticketRef {
-		if *all || len(revs) != 2 {
+		if len(revs) != 2 {
 			fmt.Fprintln(stderr, "usage: commentlint -ticket-ref <rev> <title>")
 			return 2
 		}
 		return titleRef(revs[0], revs[1], stdout, stderr)
 	}
-	if (*all && len(revs) != 1) || (!*all && len(revs) != 2) {
-		fmt.Fprintln(stderr, "usage: commentlint <base> <head> | commentlint -all <rev> | commentlint -ticket-ref <rev> <title>")
+	if (*all || *allCheck) && len(revs) != 1 {
+		fmt.Fprintln(stderr, usage)
+		return 2
+	}
+	if !*all && !*allCheck && len(revs) != 2 {
+		fmt.Fprintln(stderr, usage)
 		return 2
 	}
 	tree := revs[len(revs)-1]
@@ -99,8 +118,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "commentlint: %s in %s declares no rule; nothing to judge\n", confPath, tree)
 		return 0
 	}
-	if *all {
-		return countAll(c, tree, stdout, stderr)
+	if *all || *allCheck {
+		s, err := scanAll(c, tree)
+		if err != nil {
+			fmt.Fprintln(stderr, "commentlint:", err)
+			return 2
+		}
+		if *all {
+			return s.count(c, tree, stdout)
+		}
+		return s.check(c, tree, stdout)
 	}
 	return judge(c, revs[0], revs[1], stdout, stderr)
 }
@@ -232,32 +259,44 @@ func (c conf) judged(p string) bool {
 	return false
 }
 
-// verdict judges one comment line: the failing rule's name, else the
-// warning rule's, else "".
-func (c conf) verdict(text string) (name string, fail bool) {
+// hits answers, in the conf's order, the rules a comment line hits, after
+// the allow patterns are taken out; a line marked "provenance-ok: <reason>"
+// hits none, the marker without a reason hits the suppression failure.
+func (c conf) hits(text string) []rule {
 	if i := strings.Index(text, suppress); i >= 0 {
 		reason := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(text[i+len(suppress):]), "*/"))
 		if reason == "" {
-			return "suppression without a reason", true
+			return []rule{{name: "suppression without a reason", fail: true}}
 		}
-		return "", false
+		return nil
 	}
 	for _, re := range c.allow {
 		text = re.ReplaceAllString(text, " ")
 	}
-	warn := ""
+	var hs []rule
 	for _, r := range c.rules {
-		if !r.re.MatchString(text) {
-			continue
+		if r.re.MatchString(text) {
+			hs = append(hs, r)
 		}
+	}
+	return hs
+}
+
+// verdict judges one comment line: the failing rule's name, else the
+// warning rule's, else "".
+func (c conf) verdict(text string) (name string, fail bool) {
+	hs := c.hits(text)
+	for _, r := range hs {
 		if r.fail {
 			return r.name, true
 		}
-		if warn == "" {
-			warn = r.name
+	}
+	for _, r := range hs {
+		if !r.fail {
+			return r.name, false
 		}
 	}
-	return warn, false
+	return "", false
 }
 
 func judge(c conf, base, head string, stdout, stderr io.Writer) int {
@@ -294,10 +333,7 @@ func judge(c conf, base, head string, stdout, stderr io.Writer) int {
 			if name == "" {
 				continue
 			}
-			text := strings.TrimSpace(cm[n])
-			if len(text) > 160 {
-				text = text[:160] + "…"
-			}
+			text := trunc(strings.TrimSpace(cm[n]))
 			switch {
 			case gh && fail:
 				fmt.Fprintf(stdout, "::error file=%s,line=%d::comment provenance (%s): %s\n", p, n, name, text)
@@ -323,75 +359,183 @@ func judge(c conf, base, head string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func countAll(c conf, rev string, stdout, stderr io.Writer) int {
+// fullHit is one comment line a fail rule hits in the whole tree: where,
+// by which rule, and the line's text.
+type fullHit struct {
+	path       string
+	line       int
+	rule, text string
+}
+
+// fullScan is one revision's whole tree judged comment line by comment
+// line, with the change mode's verdict: hits counts the lines carrying
+// provenance (per rule, per file and per directory); fails and failing
+// collect the lines a fail rule hits, the count the checking form fails
+// on. A line marked "provenance-ok: <reason>" counts nowhere, the marker
+// without a reason as a failure.
+type fullScan struct {
+	rule               map[string]int
+	file, dir          map[string]int
+	hits, fails, warns int
+	failing            []fullHit
+}
+
+// count reports the whole tree's backlog and exits 0: the local gate
+// records the numbers while the old comments are being cleaned.
+func (s *fullScan) count(c conf, rev string, stdout io.Writer) int {
+	fmt.Fprintf(stdout, "commentlint -all %s: %d comment line(s) in %d file(s) carry provenance\n", rev, s.hits, len(s.file))
+	s.report(c, stdout)
+	return 0
+}
+
+// check reports the same count and fails when any comment line hits a fail
+// rule: the form the gate switches to once the cleanup is done.
+func (s *fullScan) check(c conf, rev string, stdout io.Writer) int {
+	fmt.Fprintf(stdout, "commentlint -all-check %s: %d failing and %d warning comment line(s) among %d line(s) in %d file(s) carrying provenance (%s)\n", rev, s.fails, s.warns, s.hits, len(s.file), confPath)
+	for i, h := range s.failing {
+		if i == 40 {
+			fmt.Fprintf(stdout, "… %d more failing line(s)\n", len(s.failing)-40)
+			break
+		}
+		fmt.Fprintf(stdout, "%s:%d: comment provenance (%s): %s\n", h.path, h.line, h.rule, trunc(h.text))
+	}
+	s.report(c, stdout)
+	if s.fails == 0 {
+		return 0
+	}
+	fmt.Fprintln(stdout, "commentlint: a comment states why and the constraints; move the provenance to the work item, or mark a needed one `provenance-ok: <reason>`")
+	return 1
+}
+
+// trunc answers a finding's text capped at 160 bytes.
+func trunc(s string) string {
+	if len(s) > 160 {
+		return s[:160] + "…"
+	}
+	return s
+}
+
+// report writes the backlog's tables: rules in the conf's order (a
+// synthetic failure, the suppression marker without a reason, after them),
+// then the directories (a lane's worth of work) and the files, both by hit
+// count.
+func (s *fullScan) report(c conf, w io.Writer) {
+	fmt.Fprintf(w, "rule\tlines\n")
+	seen := map[string]bool{}
+	for _, r := range c.rules {
+		if n, ok := s.rule[r.name]; ok {
+			fmt.Fprintf(w, "%s\t%d\n", r.name, n)
+			seen[r.name] = true
+		}
+	}
+	var extra []string
+	for name := range s.rule {
+		if !seen[name] {
+			extra = append(extra, name)
+		}
+	}
+	sort.Strings(extra)
+	for _, name := range extra {
+		fmt.Fprintf(w, "%s\t%d\n", name, s.rule[name])
+	}
+	fmt.Fprintf(w, "dir\tlines\n")
+	for _, d := range sortedDirs(s.dir) {
+		fmt.Fprintf(w, "%s\t%d\n", d, s.dir[d])
+	}
+	fmt.Fprintf(w, "file\tlines\n")
+	files := sortedDirs(s.file)
+	for i, f := range files {
+		if i == 40 {
+			fmt.Fprintf(w, "… %d more file(s)\n", len(files)-40)
+			break
+		}
+		fmt.Fprintf(w, "%s\t%d\n", f, s.file[f])
+	}
+}
+
+// scanAll walks rev's whole tree, judging every comment line of the paths
+// the conf does not exclude (product code and tests).
+func scanAll(c conf, rev string) (*fullScan, error) {
 	out, err := gitOut("ls-tree", "-r", "--name-only", "-z", rev)
 	if err != nil {
-		fmt.Fprintln(stderr, "commentlint:", err)
-		return 2
+		return nil, err
 	}
 	var paths []string
 	for _, p := range strings.Split(strings.TrimRight(string(out), "\x00"), "\x00") {
-		if p != "" && c.judged(p) {
+		if p != "" && c.judged(p) && lang(p, nil) != "" {
 			paths = append(paths, p)
 		}
 	}
 	blobs, err := readBlobs(rev, paths)
 	if err != nil {
-		fmt.Fprintln(stderr, "commentlint:", err)
-		return 2
+		return nil, err
 	}
-	perRule := map[string]int{}
-	type fileCount struct {
-		path string
-		n    int
-	}
-	var files []fileCount
-	total := 0
+	s := &fullScan{rule: map[string]int{}, file: map[string]int{}, dir: map[string]int{}}
 	for _, p := range paths {
-		n := 0
-		for _, text := range comments(p, blobs[p]) {
-			hit := false
-			t := text
-			for _, re := range c.allow {
-				t = re.ReplaceAllString(t, " ")
+		cm := comments(p, blobs[p])
+		var lines []int
+		for n := range cm {
+			lines = append(lines, n)
+		}
+		sort.Ints(lines)
+		for _, n := range lines {
+			hs := c.hits(cm[n])
+			if len(hs) == 0 {
+				continue
 			}
-			for _, r := range c.rules {
-				if r.re.MatchString(t) {
-					perRule[r.name]++
-					hit = true
+			s.hits++
+			s.file[p]++
+			s.dir[dirOf(p)]++
+			var fr rule
+			for _, r := range hs {
+				s.rule[r.name]++
+				if fr.name == "" && r.fail {
+					fr = r
 				}
 			}
-			if hit {
-				n++
+			if fr.name == "" {
+				s.warns++
+				continue
 			}
-		}
-		if n > 0 {
-			files = append(files, fileCount{p, n})
-			total += n
+			s.fails++
+			s.failing = append(s.failing, fullHit{p, n, fr.name, strings.TrimSpace(cm[n])})
 		}
 	}
-	sort.SliceStable(files, func(i, j int) bool {
-		if files[i].n != files[j].n {
-			return files[i].n > files[j].n
+	sort.Slice(s.failing, func(i, j int) bool {
+		if s.failing[i].path != s.failing[j].path {
+			return s.failing[i].path < s.failing[j].path
 		}
-		return files[i].path < files[j].path
+		return s.failing[i].line < s.failing[j].line
 	})
-	fmt.Fprintf(stdout, "commentlint -all %s: %d comment line(s) in %d file(s) carry provenance\nrule\tlines\n", rev, total, len(files))
-	for _, r := range c.rules {
-		if _, done := perRule[r.name]; done {
-			fmt.Fprintf(stdout, "%s\t%d\n", r.name, perRule[r.name])
-			delete(perRule, r.name)
-		}
+	return s, nil
+}
+
+// dirOf answers the area a path's counts roll up to: the first two
+// segments of its directory, a shorter directory itself, "." at the root.
+func dirOf(p string) string {
+	d := path.Dir(p)
+	if d == "." {
+		return "."
 	}
-	fmt.Fprintln(stdout, "file\tlines")
-	for i, f := range files {
-		if i == 40 {
-			fmt.Fprintf(stdout, "… %d more file(s)\n", len(files)-40)
-			break
-		}
-		fmt.Fprintf(stdout, "%s\t%d\n", f.path, f.n)
+	if segs := strings.SplitN(d, "/", 3); len(segs) == 3 {
+		return segs[0] + "/" + segs[1]
 	}
-	return 0
+	return d
+}
+
+// sortedDirs answers the keys by count, the biggest first, then by name.
+func sortedDirs(counts map[string]int) []string {
+	keys := make([]string, 0, len(counts))
+	for k := range counts {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if counts[keys[i]] != counts[keys[j]] {
+			return counts[keys[i]] > counts[keys[j]]
+		}
+		return keys[i] < keys[j]
+	})
+	return keys
 }
 
 var hunkRe = regexp.MustCompile(`^@@ -[0-9]+(?:,[0-9]+)? \+([0-9]+)(?:,([0-9]+))? @@`)
