@@ -1,5 +1,5 @@
 // capsulefix.ts — the capsule-retention fixtures the retention and
-// rebuildables tests share (polyforge#286 dev.29 C8; Go:
+// rebuildables tests share (Go:
 // doctor_gitdirs_test.go newGitDirsFixture/liveCapsule/assertExist/
 // assertSlimmed/workItemReads, doctor_workspace_test.go touch).
 

@@ -1,5 +1,4 @@
-// disk.ts — the "disk watermark" row of `pf doctor` (polyforge#286 dev.29
-// C8; Go: internal/polyforge/cli/doctor_disk.go). For every mapped
+// disk.ts — the "disk watermark" row of `pf doctor` (Go: internal/polyforge/cli/doctor_disk.go). For every mapped
 // workspace that exists: the filesystem holding it — used, total and df's
 // used percentage — and the bytes under its capsules/ (one walk, no symlink
 // followed). A filesystem several workspaces share is reported once. Used

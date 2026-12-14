@@ -46,7 +46,7 @@ export interface DoctorSection {
 /** A row's verdict: [status, detail], and its items when it has any. */
 export type Row = [status: string, detail: string, items?: DoctorCheckItem[]];
 
-/** The station remedy every row that once named `pf daemon ensure` names instead (dev.29: the daemon verb is gone; C0's DAEMON-410 wording). */
+/** The station remedy every row that once named `pf daemon ensure` names instead (the daemon verb is cut). */
 export const startStation = 'start the station (the host\'s service manager runs it)';
 
 /** docRowCap bounds the rows one check's detail lists. */

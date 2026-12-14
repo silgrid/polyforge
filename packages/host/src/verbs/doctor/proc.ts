@@ -1,4 +1,4 @@
-// proc.ts — the doctor's child processes (polyforge#286 dev.29 C8; Go:
+// proc.ts — the doctor's child processes (Go:
 // internal/polyforge/taskrepo/taskrepo.go Command/Env/lookPath — the one
 // hardened way polyforge starts git, which doctor_repos.go probeGit and
 // capsulegc.go runGit use — and doctor_host_requires.go runBounded).

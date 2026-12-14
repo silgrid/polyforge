@@ -1,5 +1,5 @@
 // cells.test.ts — the doctor over every Cell and the per-Cell harness facts
-// (polyforge#286 dev.29 C8; ports internal/polyforge/cli/
+// (ports internal/polyforge/cli/
 // w85_doctor_harnesses_test.go, w20_doctor_cells_test.go,
 // w20_doctor_default_only_test.go, w20_doctor_mapping_test.go, same names).
 // `cells.<cell>.harnesses` is the shape the black-box suite and the
