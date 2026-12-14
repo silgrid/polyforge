@@ -7,7 +7,8 @@ import { workCalls } from '../../src/shared/work.ts';
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { msgAck, msgContacts, projectsMembersSetRole } from '@polyforge/hub';
+import { projectsMembersSetRole } from '@polyforge/hub';
+import { msgAck, msgContacts } from '@polyforge/messaging';
 import { newProxyClient } from '../../src/transport/index.ts';
 import type { OpContext } from '../../src/kernel/index.ts';
 import { fakeStation, runAt, type FakeStation } from './helpers.ts';

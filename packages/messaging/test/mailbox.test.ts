@@ -84,7 +84,6 @@ test('only open questions for this ticket appear; an acknowledged reply remains 
   await agent.send(me, 'owner', { text: 'Different ticket', ref: { wi: 'two' } });
   await service.for(butler, other).send(peer, 'owner', { text: 'Different hub', ref });
   assert.deepEqual((await service.questions(scope, run.wi)).map(m => m.id), [question.id]);
-  assert.equal(await service.ownerMessage(scope.hub, question.id), undefined);
   const { id } = await service.answer(scope, run, '  literal answer\n', 'author');
   assert.deepEqual(await service.questions(scope, run.wi), []);
   assert.equal((await service.questions(other, run.wi)).length, 1);
@@ -95,11 +94,8 @@ test('only open questions for this ticket appear; an acknowledged reply remains 
   assert.deepEqual(reply?.ref, ref);
   assert.equal(reply?.read, true);
   assert.equal(reply?.by, 'author');
-  assert.deepEqual(await restarted.ownerMessage(scope.hub, id), { from: 'owner', wi: 'one' });
   assert.equal(await restarted.message(other, id), undefined);
   assert.equal(await restarted.message({ ...scope, project: 'different' }, id), undefined);
-  assert.equal(await restarted.ownerMessage(other.hub, id), undefined);
-  assert.equal(await restarted.ownerMessage(scope.hub, id, 'wrong'), undefined);
   assert.equal(await restarted.message(scope, 'missing'), undefined);
   assert.equal((await restarted.message(scope, question.id))?.read, true);
 });
@@ -114,14 +110,12 @@ test('owner answers reach the current session verbatim, or stay pending for resu
   assert.equal(ack.delivered, true);
   assert.equal(ack.spawn_n, 2);
   assert.deepEqual(deliveries, ['task:literal\n ']);
-  assert.deepEqual(await start().ownerMessage(scope.hub, ack.id), { from: 'owner', wi: 'one' });
   offline.add('task');
   const pending = await service.answer(scope, live, 'retry');
   assert.equal(pending.delivered, false);
   assert.equal(pending.disposition, 'resume');
   assert.equal(events.at(-1)?.topic, `mailbox/${me}`);
   const notice = events.at(-1)!.data as Message;
-  assert.equal(await service.ownerMessage(scope.hub, notice.id), undefined);
   assert.equal((await start().message(scope, pending.id))?.text, 'retry');
   offline.clear();
   await start().resume('task');

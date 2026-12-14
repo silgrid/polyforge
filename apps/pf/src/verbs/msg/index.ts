@@ -3,7 +3,7 @@ import { WrappedError } from '@polyforge/kernel';
 import { parseCommandArgs, StringList, subFlags, type CliContext, type Verb } from '../../kernel/index.ts';
 
 import { finish, finishRead, finishLine, printTable } from '../../render/index.ts';
-import { msgAck, msgContacts, msgConversations, msgGroupAdd, msgGroupCreate, msgGroupDelete, msgGroupLeave, msgMembers, msgMessages, msgSend, msgShow } from '@polyforge/hub';
+import { msgAck, msgContacts, msgConversations, msgGroupAdd, msgGroupCreate, msgGroupDelete, msgGroupLeave, msgMembers, msgMessages, msgSend, msgShow } from '@polyforge/messaging';
 import { socket } from '@polyforge/contract';
 import { stationClient } from '../../transport/index.ts';
 import { diagnosticString } from '@polyforge/kernel';
