@@ -1,16 +1,14 @@
 package test
 
 // pf572_butler_closed_loop_test.go: the deterministic butler closed loop
-// (polyforge#572 T1′ ①, owner ruling 2026-12-14: the real-model scenario
-// replay leaves the release gate; this suite takes its place in G2).
-//
-// The butler is fakepi's project persona (test/fakepi/project.go): a script
-// that follows the plan's project_steps and calls the REAL `pf run …` verbs
-// against a REAL station (the dev entry) and a REAL aihub — no model
-// anywhere, every dispatch and decision observable as artifacts. Each
-// scenario judges those artifacts only: the guard ledger (ledger.jsonl),
-// run.json, handoffs.jsonl, evidence.jsonl, the work item's status and
-// comment thread, and the git state of the landing chain.
+// — the e2e suite that replaced the real-model scenario replay in the
+// release gate. No model anywhere: the butler is a script that follows the
+// plan and calls the REAL `pf run …` verbs against a REAL station (the dev
+// entry) and a REAL aihub, so every dispatch and decision is observable as
+// artifacts, and each scenario judges those artifacts only: the guard
+// ledger (ledger.jsonl), run.json, handoffs.jsonl, evidence.jsonl, the
+// work item's status and comment thread, and the git state of the landing
+// chain.
 //
 // Five scenarios, one top-level test each (e2e-parallel.sh runs one process
 // per test, so the suite's wall is the slowest scenario):
