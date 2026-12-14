@@ -1,7 +1,7 @@
 package core
 
 // backup_retention_test.go — the database snapshot retention
-// (polyforge#286 dev.30 AIHUBMAINT): after Backup's VACUUM INTO has
+// (AIHUBMAINT): after Backup's VACUUM INTO has
 // written a new backups/aihub-<time>.db, the snapshots it names that way
 // beyond the newest BackupKeep (default 3) are removed — the one just
 // written always stays; every other file under backups/ is left alone,

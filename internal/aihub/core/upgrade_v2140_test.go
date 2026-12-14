@@ -133,8 +133,9 @@ func TestUpgradeV2140RoundTrip(t *testing.T) {
 		t.Fatalf("memory row after the upgrade: %q (%v), want its document", content, err)
 	}
 	id := mustCreateExecWI(t, env, "v2.14.0 smoke ticket", nil, "")
-	// No machine_id: this fixture stops at the v2.14.0 schema, whose
-	// machines table predates operator_id (deploy/sql/v2.20.6); the
+	// No machine_id: this fixture stops at the window's own schema, whose
+	// machines table predates operator_id (the heartbeat window adds it);
+	// the
 	// claim's machine-ownership read is not what this
 	// round-trip smokes.
 	if _, err := NewSessionManager(env.DB).Claim(id, api.SessionClaimRequest{

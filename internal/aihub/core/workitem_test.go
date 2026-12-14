@@ -1,6 +1,6 @@
 package core
 
-// workitem_test.go — the w140 (polyforge#140 split a) unit tests for the
+// workitem_test.go — the w140 unit tests for the
 // bundle-reference write face: the shared create/PATCH persist path
 // (plan step shared_bundle_path_r2_window) and the R2 window gate.
 // Every refusal is typed; every acceptance re-derives the digest through
@@ -55,7 +55,7 @@ func patchBundle(t *testing.T, env *testEnv, id string, name *string) (*WIView, 
 
 // TestPatchBundleR2ThreeWay walks NULL→X / X→Y / X→NULL inside the R2
 // window: the name follows the shared persist path and the unbind
-// clears the reference. The digest chain is deleted (polyforge#149): a
+// clears the reference. No digest chain is read: a
 // PATCH body
 // carrying bundle_digest is refused as an unpatchable field.
 func TestPatchBundleR2ThreeWay(t *testing.T) {
@@ -214,8 +214,8 @@ func TestPatchBundleRepoInventoryUntouched(t *testing.T) {
 	}
 }
 
-// TestBindBundleWithChildrenAllowed (polyforge#77, AC1): the w140
-// symmetric rules are deleted — a ticket WITH children may GAIN a bundle
+// TestBindBundleWithChildrenAllowed (AC1): a
+// ticket WITH children may GAIN a bundle
 // (PATCH bind succeeds; a terminal child never gated it), and a
 // bundle-bound ticket may be a parent (create succeeds, parent_id
 // lands). The kept faces: one nesting level (PARENT_DEPTH) and the
@@ -310,10 +310,10 @@ func TestBindBundleWithChildrenAllowed(t *testing.T) {
 	}
 }
 
-// TestBindBundleAndNewChildBothLand: the w140 race pair 2 under
-// polyforge#77's deletion of the symmetric gate — the single-writer
+// TestBindBundleAndNewChildBothLand: the w140 race pair 2 — the
+// single-writer
 // connection still serializes a PATCH bundle bind and the create of a
-// child under the same ticket, but BOTH sides now succeed; the final
+// child under the same ticket, and BOTH sides succeed; the final
 // state may show children ∧ a non-empty bundle together.
 func TestBindBundleAndNewChildBothLand(t *testing.T) {
 	env := newEnv(t)
@@ -370,7 +370,7 @@ func TestBindBundleAndNewChildBothLand(t *testing.T) {
 	}
 }
 
-// TestPatchWaitingOnValueDomain (polyforge#149): the two LIVE values
+// TestPatchWaitingOnValueDomain: the two LIVE values
 // ('owner' and 'dependency:<slug>') are accepted and persist; the two
 // dead branches ('gate' and 'runtime:*') are rejected with the
 // validation error and write nothing. The empty clear stays valid.
@@ -416,7 +416,7 @@ func TestPatchWaitingOnValueDomain(t *testing.T) {
 	}
 }
 
-// TestGoalLimitCountedInRunes (polyforge#149 D3): the goal cap counts
+// TestGoalLimitCountedInRunes (D3): the goal cap counts
 // CHARACTERS, not bytes — a 500-character CJK goal (1500 bytes) is
 // accepted through create and PATCH; 501 characters is refused on both.
 func TestGoalLimitCountedInRunes(t *testing.T) {

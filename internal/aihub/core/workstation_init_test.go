@@ -1,6 +1,6 @@
 package core
 
-// workstation_init_test.go — polyforge#176 (84-components-C): the
+// workstation_init_test.go: the
 // combined identity transaction's behaviour (`pf aihub init`). One function,
 // TestWorkstationInit: the four facts land together (user, key, project,
 // membership), a retry never duplicates the user or the project, the
@@ -222,7 +222,7 @@ func TestWorkstationInit(t *testing.T) {
 			t.Fatalf("projects = %d (%v), want 1 — the transaction must not duplicate a same-named project", n, err)
 		}
 	})
-	// polyforge#286 (the host's built-in AIHub): the role and the project
+	// The role and the project
 	// are the caller's — an admin with no project creates exactly the
 	// user and its key, no project and no membership, and a retry finds
 	// the same user by its email.

@@ -1,6 +1,6 @@
 package core
 
-// list_parent_test.go (polyforge#117 u4): the list query gains a parent
+// list_parent_test.go: the list query gains a parent
 // filter — `GET /work-items?parent=<id>` answers exactly the work items
 // whose parent_id is that id, newest first, beside every other filter.
 // The epic lane's daemon lists an epic's children through it (the claim
@@ -16,7 +16,7 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// lpChild files one child under parent (polyforge#77's shape: a child
+// lpChild files one child under parent (a child
 // carries its parent's id).
 func lpChild(t *testing.T, env *testEnv, parent, goal string) string {
 	t.Helper()

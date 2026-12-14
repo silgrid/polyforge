@@ -1,7 +1,7 @@
 package core
 
-// seq_test.go: the per-project seq semantics (owner ruling). The legacy
-// library numbers WIs per project (aiterm#1 and defswitch#1 both
+// seq_test.go: the per-project seq semantics. WIs are numbered
+// per project (aiterm#1 and defswitch#1 both
 // exist), so:
 //
 //   - create numbers each project from 1;

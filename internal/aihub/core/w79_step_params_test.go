@@ -1,6 +1,6 @@
 package core
 
-// w79_step_params_test.go (u1, polyforge#79): a queued work item's
+// w79_step_params_test.go (u1): a queued work item's
 // per-ticket step params ride ONE reserved top-level attrs key,
 // `step_params` — one entry object per param, {"<step-id>": {"<param>":
 // {"value": …, "at": <write time>}}} — so any machine

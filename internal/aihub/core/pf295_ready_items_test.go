@@ -1,6 +1,6 @@
 package core
 
-// pf295_ready_items_test.go (polyforge#295 QUEUE-LOAD): the items view
+// pf295_ready_items_test.go (QUEUE-LOAD): the items view
 // reads only queued rows, yet its executable segment is the full queue's —
 // the same members in the same order — and SlimReadyItems drops content
 // and attrs, adds content_facts and echoes the view.

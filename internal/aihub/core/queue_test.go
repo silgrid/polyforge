@@ -135,7 +135,7 @@ func TestReadyQueueSegments(t *testing.T) {
 	}
 }
 
-// TestReadyQueueWaitingOnRetainedValueExclusion (polyforge#149): a
+// TestReadyQueueWaitingOnRetainedValueExclusion: a
 // queued bound ticket holding EITHER retained waiting_on value ('owner'
 // or 'dependency:<slug>') is excluded from the executable `items`
 // segment; clearing waiting_on re-includes it.
@@ -190,7 +190,7 @@ func TestReadyQueueWaitingOnRetainedValueExclusion(t *testing.T) {
 	}
 }
 
-// TestReadyQueueEmptyBundleIsRegistration: a legacy row carrying
+// TestReadyQueueEmptyBundleIsRegistration: a row carrying
 // an empty-string bundle_name is a registration ticket like NULL — the claim gate
 // refuses it NOT_CLAIMABLE, so the executable segment must not list it
 // (else every auto-pull wave offers an unclaimable head).

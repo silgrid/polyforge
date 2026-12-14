@@ -1,6 +1,6 @@
 package core
 
-// w290_projects_list_test.go — polyforge#290: ListProjects narrows to the
+// w290_projects_list_test.go — ListProjects narrows to the
 // readable-project set the server hands it (nil = every project, a set =
 // exactly those ids, an empty set = nothing); the deactivated filter
 // applies inside the set and the total counts the whole set, deactivated

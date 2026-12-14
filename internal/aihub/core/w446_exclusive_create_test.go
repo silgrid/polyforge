@@ -6,7 +6,7 @@ package core
 // so two creators racing never both commit — and writes nothing when
 // refused; a non-exclusive create, another project and another bundle
 // are unaffected, and a finished (wrapped, failed or canceled) work item
-// no longer counts.
+// does not count.
 
 import (
 	"strings"

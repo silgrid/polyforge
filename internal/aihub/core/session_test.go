@@ -437,7 +437,7 @@ func TestSessionEndFenceAndClear(t *testing.T) {
 	}
 }
 
-// TestOwnerDoorsOnBlockedWI (polyforge#116): the §6.4 owner exits on a
+// TestOwnerDoorsOnBlockedWI: the §6.4 owner exits on a
 // workflow parked blocked on an honest incomplete result. Continue
 // (resume: blocked → queued for the owner's re-claim — the claim gate
 // itself stays queued-only, so a plain claim still refuses) and abandon
@@ -866,7 +866,7 @@ func TestDependencyOnlyWrappedBlockerReleases(t *testing.T) {
 	}
 }
 
-// polyforge#161: a work item that still blocks another cannot unbind its
+// A work item that still blocks another cannot unbind its
 // bundle (it would run nothing to release them); rebinding stays allowed, and unbinding
 // works once the edge is gone.
 func TestUnbindRefusedWhileBlocking(t *testing.T) {

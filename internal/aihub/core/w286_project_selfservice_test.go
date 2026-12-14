@@ -1,6 +1,6 @@
 package core
 
-// w286_project_selfservice_test.go — polyforge#286, project management
+// w286_project_selfservice_test.go — project management
 // phase one, the core half: a project's creator becomes its maintainer
 // in the creating transaction; every membership row carries the user's
 // display name and type; a patch that would leave a project without a
@@ -131,7 +131,7 @@ func TestLastMaintainerGuard(t *testing.T) {
 	}
 	refused("remove the last maintainer again", ProjectPatchRequest{RemoveMembers: removes(env.UserIDB)})
 
-	// A project that never had a maintainer (created before #286) is not
+	// A project that never had a maintainer is not
 	// held to it: its writers come and go.
 	if err := env.Admin.AddMember(env.Project, env.UserIDB, "writer"); err != nil {
 		t.Fatal(err)

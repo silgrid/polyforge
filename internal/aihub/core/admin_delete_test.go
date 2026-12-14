@@ -344,12 +344,12 @@ func TestDeleteProjectFullCascade(t *testing.T) {
 	}
 }
 
-// TestDeleteProjectCascadesComments (polyforge#286 dev.30 S6): a work
+// TestDeleteProjectCascadesComments: a work
 // item's comment thread belongs to the work item (wi_comments references
 // work_items), so a delete that passes the checks takes it along — a
 // comment and a reply to it on a terminal ticket — instead of failing the
 // transaction on the foreign key (the CORE-500 "FOREIGN KEY constraint
-// failed" the dev.29 live comparison met after an AddComment). The
+// failed" a live comparison once met after an AddComment). The
 // sibling project's thread stays.
 func TestDeleteProjectCascadesComments(t *testing.T) {
 	env := deleteEnv(t)
