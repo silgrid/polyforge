@@ -73,7 +73,7 @@ test('only known, valid saved values are taken', () => {
   assert.deepEqual(decodeClientState({ polyforgeFolded: 'yes' }), {});
   assert.deepEqual(decodeClientState({ sessionRecentDays: 0 }), { sessionRecentDays: 0 });
   // The client's theme defaults to and may be saved as 'system' (follow the OS). The removed AIHub page's own theme
-  // (aihubTheme, polyforge#286 dev.30) is not read back.
+  // (aihubTheme) is not read back.
   assert.equal(defaultClientState.theme, 'system');
   assert.deepEqual(decodeClientState({ theme: 'system', aihubTheme: 'dark' }), { theme: 'system' });
   assert.equal('aihubTheme' in defaultClientState, false);

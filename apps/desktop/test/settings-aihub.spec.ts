@@ -255,7 +255,7 @@ test('工作空间: pf\'s placeholder default is not offered for binding', async
   await expect(only.first()).toHaveAccessibleName('AIHub public');
 });
 
-// D1 (owner 2026-12-02) and Q8 #10: a project of the built-in AIHub reads 「内置 AIHub·项目」, any other Cell's as before.
+// D1: a project of the built-in AIHub reads 「内置 AIHub·项目」; any other Cell's keeps its Cell's reading.
 test('the built-in AIHub reads 「内置 AIHub」 wherever its projects are named: the data views\' scope', async ({ page }) => {
   await open(page, { aihub: { view: running }, workspaces: {
     cells: [{ profile: 'default', state: 'serving', configHash: 'sha-d', builtin: 'running' }, { profile: 'public', state: 'serving', configHash: 'sha-p' }],

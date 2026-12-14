@@ -126,7 +126,7 @@ for (const { width, height } of [{ width: 390, height: 844 }, { width: 430, heig
       await expect(tool(page, '文件')).toBeVisible();
       await expect(tool(page, '终端')).toBeVisible();
       await expect(tool(page, '运行态')).toBeVisible();
-      // The app's saved hosts switch from the top bar's host menu (owner 12-05 「乙」, the shim's listHosts …).
+      // The app's saved hosts switch from the top bar's host menu (the shim's listHosts …).
       await expect(page.getByRole('banner').locator('.shell-station-menu')).toHaveCount(1);
       // The status bar and the home indicator stay clear: the page pads itself (the app lays the WKWebView under both).
       expect(await page.locator('.app-shell').evaluate(element => [getComputedStyle(element).paddingTop, getComputedStyle(element).paddingBottom]))

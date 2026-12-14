@@ -1,6 +1,6 @@
 // carries: apps/desktop/src/shared/aihub-upgrade.ts
 // The shared AIHub upgrade's remote scripts run for real in sh against a temp work directory, with a fake docker and a
-// fake curl on PATH and a fake deploy.sh in the package (polyforge#302); no network, no real Docker, no inherited env.
+// fake curl on PATH and a fake deploy.sh in the package; no network, no real Docker, no inherited env.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

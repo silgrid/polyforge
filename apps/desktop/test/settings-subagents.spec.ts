@@ -2,8 +2,8 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-// 设置 › Harness › Pi / Claude Code › 子代理 (SettingsSubagents.tsx; a tab of each Harness since owner 12-06,
-// polyforge#314: that harness's settings and the types it can use, read once each time the tab shows) against a scripted
+// 设置 › Harness › Pi / Claude Code › 子代理 (SettingsSubagents.tsx; a tab of each Harness,
+// that harness's settings and the types it can use, read once each time the tab shows) against a scripted
 // /api/settings/subagents in the shapes of the host's subagent-settings.ts (its own test runs them against pf's settings
 // fixture).
 
@@ -112,7 +112,7 @@ test('Pi\'s 子代理 section: 启用子代理, 子代理数量 within its bound
   await expect.poll(() => posts.at(-1)).toEqual({ harness: 'pi', field: 'enabled', value: 'false' });
   await expect(enabled).not.toBeChecked();
 
-  // 子代理模型 (polyforge#316): the host default chain names the model it resolves to; unconfigured, it says it falls back.
+  // 子代理模型: the host default chain names the model it resolves to; unconfigured, it says it falls back.
   await expect(model.locator('option')).toHaveText(['跟随父会话', '主机默认回退链']);
   await model.selectOption('default');
   await expect.poll(() => posts.at(-1)).toEqual({ harness: 'pi', field: 'model', value: 'default' });
@@ -253,6 +253,6 @@ test('openSettings(\'models\', { harness, section: \'subagents\' }) shows that H
   await expect(section(page).getByRole('textbox', { name: '子代理数量', exact: true })).toHaveValue('4');
   await expect(section(page).getByRole('switch', { name: /启用子代理/ })).not.toBeChecked();
   expect(gets).toBe(1);
-  // No first-level row of its own (owner 12-06).
+  // No first-level row of its own.
   await expect(settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '子代理', exact: true })).toHaveCount(0);
 });

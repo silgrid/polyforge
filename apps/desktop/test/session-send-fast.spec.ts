@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page, Route } from '@playwright/test';
 
-// A sent message shows at once (polyforge#324): the composer empties on 发送 and the message stands at the end of the
+// A sent message shows at once: the composer empties on 发送 and the message stands at the end of the
 // conversation with its state under it — 正在发送… until the host confirms it, gone once the Harness echoes it (never
 // twice). A refused or lost one keeps its text in place with the reason, 重试 and 改后重发.
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
@@ -184,7 +184,7 @@ test('a picture sent with the message shows in it at once and once after the ech
   await expect(sent.getByRole('list', { name: '待发送的图片' })).toHaveCount(0);
 });
 
-// The review's cases (lanes/SENDFAST/review.md): a message is never lost to an earlier one with the same text, to a
+// The review's cases: a message is never lost to an earlier one with the same text, to a
 // check that ran while the host still held it, to a queued one it would overwrite, to another live prompt, or to a
 // tab switch.
 

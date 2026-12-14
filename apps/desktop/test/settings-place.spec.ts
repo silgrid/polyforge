@@ -129,8 +129,8 @@ test('{ page: models, section } opens the Harness tab holding that section', asy
   await expect(settings(page).getByRole('heading', { name: '安装状态', level: 3, exact: true })).toBeHidden();
 });
 
-// The old pages' places (owner 12-06, polyforge#314): each opening that went to 子代理, 手机, Git 身份 or 这台 Mac 保存的主机
-// goes to where that now is; a page id the navigation no longer has (no aliases) opens the first page.
+// The old pages' places: each opening that went to 子代理, 手机, Git 身份 or 这台 Mac 保存的主机
+// goes to where that now is; a page id the navigation does not have (no aliases) opens the first page.
 test('{ page: models, harness, section: subagents | types } opens that Harness\'s 子代理 tab', async ({ page }) => {
   test.setTimeout(90_000);
   for (const [harness, section, name] of [['claude', 'subagents', 'Claude Code'], ['pi', 'types', 'Pi']] as const) {
