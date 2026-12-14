@@ -589,7 +589,7 @@ export class AihubClient {
     return this.signedDoRaw('POST', '/api/v1/work-items', new GoTypedBody(CreateWorkItemRequest, { ...req, source }));
   }
 
-  /** SignedDo with a raw out. */
+  /** SignedDo with a raw out — Go's conformance door (conformance/aihub-invoke.mts SignedDo). */
   async signedDoRaw(method: string, path: string, body?: unknown): Promise<Buffer | null> {
     const data = await this.#signed(method, path, body);
     return data.length === 0 ? null : rawJSON(data);
@@ -717,7 +717,7 @@ export class AihubClient {
     return this.#raw('POST', '/api/v1/work-items/' + wi(id) + '/wrap', new GoTypedBody(api.WrapRequest, req));
   }
 
-  /** limit 0 = the server's default cap. */
+  /** limit 0 = the server's default cap — Go's conformance door (aihub-invoke.mts ListWorkItemsRaw); production reads go through listWorkItemsFilteredRaw. */
   listWorkItemsRaw(project: string, status: string, limit: number): Promise<Buffer | null> {
     return this.listWorkItemsFilteredRaw({ project, status, limit });
   }
@@ -869,14 +869,11 @@ export class AihubClient {
   }
 
   /**
-   * The fleet's live view (polyforge#286 dev.31): the machines whose last
-   * heartbeat summary AIHub keeps, each with the jobs the caller may read
-   * (an AIHub before it answers CORE-404 — the caller's, never a fallback).
+   * The fleet's live view (polyforge#286 dev.31), its answer byte for byte
+   * (`--json`): the machines whose last heartbeat summary AIHub keeps, each with
+   * the jobs the caller may read (an AIHub before it answers CORE-404 — the
+   * caller's, never a fallback).
    */
-  fleetLive(q: FleetLiveQuery): Promise<api.FleetLive> {
-    return this.#typed(api.FleetLive, 'GET', fleetLivePath(q));
-  }
-  /** fleetLive's answer byte for byte (`--json`). */
   fleetLiveRaw(q: FleetLiveQuery): Promise<Buffer | null> {
     return this.#raw('GET', fleetLivePath(q));
   }
@@ -971,7 +968,7 @@ export class AihubClient {
   async projectContacts(project: string, opts?: CallOptions): Promise<api.ProjectMemberContact[] | null> {
     return (await this.#typed(api.ProjectMemberContacts, 'GET', '/api/v1/projects/' + p(project) + '/members', undefined, opts)).contacts ?? null;
   }
-  /** The member face with the caller's own row kept (the spawn-time reporter resolution). */
+  /** The member face with the caller's own row kept — Go's conformance door (aihub-invoke.mts ProjectContactsWithCaller). */
   async projectContactsWithCaller(project: string, opts?: CallOptions): Promise<api.ProjectMemberContact[] | null> {
     return (await this.#typed(api.ProjectMemberContacts, 'GET', '/api/v1/projects/' + p(project) + '/members?include_caller=true', undefined, opts)).contacts ?? null;
   }
@@ -1003,17 +1000,6 @@ export class AihubClient {
   /** The open alert records (all: the cleared ones kept too), newest first. */
   alertsRaw(all: boolean): Promise<Buffer | null> {
     return this.#raw('GET', '/api/v1/alerts' + (all ? '?state=all' : ''));
-  }
-  alerts(all: boolean): Promise<api.AlertsList> {
-    return this.#typed(api.AlertsList, 'GET', '/api/v1/alerts' + (all ? '?state=all' : ''));
-  }
-  /** Opens the record of req's key unless one is open (changed tells which). */
-  openAlert(req: api.AlertOpen): Promise<api.AlertChange> {
-    return this.#typed(api.AlertChange, 'POST', '/api/v1/alerts', new GoTypedBody(api.AlertOpen, req));
-  }
-  /** Clears an open record (changed false: it was cleared already). */
-  clearAlert(id: string, req: api.AlertClear): Promise<api.AlertChange> {
-    return this.#typed(api.AlertChange, 'POST', '/api/v1/alerts/' + p(id) + '/clear', new GoTypedBody(api.AlertClear, req));
   }
   alertSettings(): Promise<api.AlertSettings> {
     return this.#typed(api.AlertSettings, 'GET', '/api/v1/alerts/settings');
@@ -1051,9 +1037,6 @@ export class AihubClient {
     for (const k of Object.keys(set).sort()) if (set[k]) q.set(k, set[k]!);
     const s = q.toString();
     return this.#raw('GET', '/api/v1/notes' + (s ? '?' + s : ''));
-  }
-  note(noteID: string): Promise<api.RunNote> {
-    return this.#typed(api.RunNote, 'GET', '/api/v1/notes/' + p(noteID));
   }
 
   // ---- run summaries (api/runsummaries.go) ----------------------------------
