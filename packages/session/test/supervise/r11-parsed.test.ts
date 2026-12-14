@@ -23,7 +23,6 @@ import {
   RecSink,
   fan,
   feedSignals,
-  goTimeJSON,
   newTrackerAt,
   readFixtureLines,
   readParsed,
@@ -37,7 +36,6 @@ import {
 /** Go: factsOf — the Tracker's countable facts after a stream, in parsed.json's JSON shape. */
 function factsOf(tr: Tracker, at: Date): unknown {
   const s: Snapshot = tr.snapshot(at);
-  const taken = tr.takeWaitCalls();
   const exit = s.exit === null ? null : { code: s.exit.code, ...(s.exit.signal ? { signal: s.exit.signal } : {}), ...(s.exit.lastError ? { last_error: s.exit.lastError } : {}) };
   return {
     work_signals: s.workSignals,
@@ -45,22 +43,6 @@ function factsOf(tr: Tracker, at: Date): unknown {
     waiting: s.waiting,
     model_calls_completed: s.modelCallLatenciesMs.length,
     running_tools: s.tools.length === 0 ? null : s.tools.map((r) => r.name + ':' + r.id),
-    tool_calls: s.toolCalls,
-    recent_files: s.recentFiles.length === 0 ? null : s.recentFiles,
-    wait_calls: s.waitCalls,
-    wait_seconds: s.waitSeconds,
-    wait_call_list:
-      taken.length === 0
-        ? null
-        : taken.map((w) => ({
-            Form: w.form,
-            Seconds: w.seconds,
-            Argv: w.argv,
-            ToolCallID: w.toolCallId,
-            At: goTimeJSON(w.at),
-            WaitCalls: w.waitCalls,
-            WaitSeconds: w.waitSeconds,
-          })),
     turn_ended: s.turnEnded,
     turn_error: s.turnError,
     turn_error_text: s.turnErrText,
@@ -68,6 +50,13 @@ function factsOf(tr: Tracker, at: Date): unknown {
     exit,
     context_windows: s.contextWindows === null ? null : Object.fromEntries(s.contextWindows),
   };
+}
+
+/** The parsed.json tracker facts with the retired wait-call and live-progress counters dropped. */
+function recordedTracker(parsed: { tracker: Record<string, unknown> }): unknown {
+  const { tool_calls, recent_files, wait_calls, wait_seconds, wait_call_list, ...rest } = parsed.tracker;
+  void tool_calls; void recent_files; void wait_calls; void wait_seconds; void wait_call_list;
+  return rest;
 }
 
 const rpcStreams = readdirSync(testdata)
@@ -93,7 +82,7 @@ for (const name of rpcStreams) {
     const tr = newTrackerAt(c, { silenceMs: defaultSilence('token'), toolMs: def.toolMs, stepTimeoutMs: def.stepTimeoutMs });
     for (const l of lines) feedSignals(tr, l.signals, l.raw);
     feedSignals(tr, exitSignals);
-    assert.deepEqual(factsOf(tr, c.now), parsed.tracker);
+    assert.deepEqual(factsOf(tr, c.now), recordedTracker(parsed));
   });
 }
 

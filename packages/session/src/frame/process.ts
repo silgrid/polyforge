@@ -11,7 +11,6 @@
 //     with what the dead process left in its pipe (a descendant merely holding a pipe open costs nothing), then
 //     onExit runs, done() turns true and exited settles.
 
-import { constants } from 'node:os';
 import type { Readable, Writable } from 'node:stream';
 import { LineReader, MaxLineBytes } from './lines.ts';
 
@@ -23,16 +22,6 @@ export interface ExitInfo {
   signal: string;
   /** the tail of the process's stderr (bounded), as it stands when the ExitInfo is read */
   stderrTail: string;
-  /**
-   * When the ExitInfo was read, the copy of the process's stderr had not yet caught up with what the process left
-   * in its pipe (its drain bound passed first), so stderrTail may lack the process's last words.
-   */
-  stderrIncomplete: boolean;
-  /**
-   * When the ExitInfo was read, the stdout reader had not yet caught up with what the process left in its pipe
-   * (its drain bound passed first), so the process's last records may not have reached onRecord yet.
-   */
-  stdoutIncomplete: boolean;
 }
 
 /** Go stdoutDrainBound: how long the exit report waits, after the reap, for the stdout reader to catch up. */
@@ -106,27 +95,6 @@ export interface Stdio {
    * before the exit, code -1 and nothing else.
    */
   exitInfo(): ExitInfo;
-}
-
-// Go's syscall signal table on Linux (zerrors_linux_amd64.go): number → String().
-const goSignals = [
-  '', 'hangup', 'interrupt', 'quit', 'illegal instruction', 'trace/breakpoint trap', 'aborted', 'bus error',
-  'floating point exception', 'killed', 'user defined signal 1', 'segmentation fault', 'user defined signal 2',
-  'broken pipe', 'alarm clock', 'terminated', 'stack fault', 'child exited', 'continued', 'stopped (signal)', 'stopped',
-  'stopped (tty input)', 'stopped (tty output)', 'urgent I/O condition', 'CPU time limit exceeded',
-  'file size limit exceeded', 'virtual timer expired', 'profiling timer expired', 'window changed', 'I/O possible',
-  'power failure', 'bad system call',
-];
-
-/**
- * Go's syscall.Signal(n).String() on Linux for a node signal name ("SIGKILL" → "killed"); "" for null, "signal N"
- * for a number without a name in Go's table.
- */
-export function goSignalName(signal: NodeJS.Signals | string | null): string {
-  if (signal === null || signal === '') return '';
-  const n = (constants.signals as Record<string, number | undefined>)[signal] ?? (/^\d+$/.test(signal) ? Number(signal) : undefined);
-  if (n === undefined) return signal;
-  return goSignals[n] || `signal ${n}`;
 }
 
 // Go's unicode.IsSpace set (strings.TrimSpace; unlike String.prototype.trim it keeps U+FEFF).
@@ -323,7 +291,7 @@ export function attachStdio(proc: HarnessProcess, onLine: (line: string) => void
   const { promise: exited, resolve: resolveExited } = Promise.withResolvers<ExitInfo>();
 
   function info(): ExitInfo {
-    if (!done) return { code: -1, signal: '', stderrTail: '', stderrIncomplete: false, stdoutIncomplete: false };
+    if (!done) return { code: -1, signal: '', stderrTail: '' };
     return report();
   }
 
@@ -331,10 +299,8 @@ export function attachStdio(proc: HarnessProcess, onLine: (line: string) => void
   function report(): ExitInfo {
     return {
       code: code ?? -1,
-      signal: goSignalName(signal),
+      signal: signal ?? '',
       stderrTail: kept.toString('utf8').replace(goTrim, ''),
-      stderrIncomplete: !errPipe.caught,
-      stdoutIncomplete: !out.caught,
     };
   }
 
@@ -343,7 +309,7 @@ export function attachStdio(proc: HarnessProcess, onLine: (line: string) => void
     reaped = true;
     code = c;
     signal = s;
-    const status = c !== null ? `exit status ${c}` : `signal: ${goSignalName(s)}`;
+    const status = c !== null ? `exit status ${c}` : `signal: ${s ?? ''}`;
     const outBound = o.stdoutDrainMs ?? StdoutDrainMs;
     const errBound = o.stderrDrainMs ?? StderrDrainMs;
     void Promise.all([catchUp(out, outBound), catchUp(errPipe, errBound)]).then(([outOK, errOK]) => {

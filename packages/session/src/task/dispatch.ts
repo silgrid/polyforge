@@ -7,15 +7,15 @@ import { PfError, lookPath, startErrorText } from '@polyforge/kernel';
 import { candidateString, effortArgs, of as harnessOf, type Candidate } from '../harness/index.ts';
 import { EnvScratchDir, EnvScratchRawDir } from '../../../workspace/src/index.ts';
 import { attachOnce, type Stdio } from '../frame/index.ts';
-import { contextFoldHarness, newClaude, newContextTracker, newPi, newStreamParser, supportsUsage } from '../parse/index.ts';
+import { ClaudeTranslator, PiTranslator, StreamParser, supportsUsage } from '../parse/index.ts';
 import { launchEnvironment } from '../driver.ts';
 import { recordPage, type Row } from '../model/index.ts';
 import {
   EnvNodeCompileCache, claudeIsolationArgs, claudeToolArgs, readClaudeSettingsEnv, startHarness,
   withEnv, type Derivation, type HarnessCmd,
 } from '../runtime/spawn/index.ts';
-import { contextUsage, newContextReader } from '../sessionjsonl/index.ts';
-import { Link, fillDefaults, judgeTask, silenceFor, type Cause, type Defaults, type StepDead } from '../supervise/index.ts';
+import { contextUsage, ContextReader } from '../sessionjsonl/index.ts';
+import { Tracker, fillDefaults, judgeTask, silenceFor, type Cause, type Defaults, type StepDead } from '../supervise/index.ts';
 import { EnvTaskToken, type TokenIssuer } from '@polyforge/identity';
 
 /** Go's harness names (common/harness). */
@@ -281,12 +281,12 @@ export async function runTask(signal: AbortSignal, spec: Attempt, cmd: HarnessCm
   progress?: ((tokens: number) => void) | null, classify?: ExecRunnerOptions['classify']): Promise<RunOutcome> {
     const c = spec.candidate;
     const h = harnessOf(c.harness);
-    const parser = newStreamParser(h);
-    const contexts = newContextTracker(h, newContextReader(contextFoldHarness(h)));
+    const parser = new StreamParser(h);
+    const contexts = new ContextReader(h);
     // the stuck detection: the tracker the step lane's translator feeds, judged beside the run
     const limits = fillDefaults(spec.limits);
-    const tracker = new Link('task:' + spec.taskID).tracker(1);
-    const translator = h === harnessClaude ? newClaude(tracker) : newPi(tracker);
+    const tracker = new Tracker(1);
+    const translator = h === harnessClaude ? new ClaudeTranslator(tracker) : new PiTranslator(tracker);
     const silenceMs = silenceFor(limits, translator.granularity());
     tracker.begin({
       kind: 'step_started', step: 'task', spawnN: 1, model: c.model, harness: h, startedAt: new Date(),
@@ -303,8 +303,9 @@ export async function runTask(signal: AbortSignal, spec: Attempt, cmd: HarnessCm
     const onLine = (line: string): void => {
       parser.feed(line);
       translator.feed(line);
-      if (contexts.feed(line) !== null && spec.onContext) {
-        spec.onContext(contextUsage(contexts.context(), tracker.snapshot(new Date()).contextWindows));
+      const context = contexts.feed(line);
+      if (context !== null && spec.onContext) {
+        spec.onContext(contextUsage(context, tracker.snapshot(new Date()).contextWindows));
       }
       progress?.(parser.tokens());
       if (!capped && spec.maxTokens > 0 && parser.tokens() >= spec.maxTokens) {

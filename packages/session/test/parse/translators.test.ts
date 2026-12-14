@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { claudeCanonicalError, decodeClaude, decodePi, newClaude, newPi } from '../../src/parse/index.ts';
+import { claudeCanonicalError, ClaudeTranslator, decodeClaude, decodePi, PiTranslator } from '../../src/parse/index.ts';
 import { CauseToolHung, judge, Tracker } from '../../src/supervise/index.ts';
 import { RecSink, readFixtureLines, superviseTestdata } from './helpers.ts';
 
@@ -48,11 +48,11 @@ test('TestPiTranslatorMapsRecordsToStandardSignals', opts, () => {
   ];
   for (const [name, line, want] of cases) {
     const rs = new RecSink();
-    newPi(rs).feed(line);
+    new PiTranslator(rs).feed(line);
     assert.deepEqual(rs.log, want, name);
   }
   const rs = new RecSink();
-  const tr = newPi(rs);
+  const tr = new PiTranslator(rs);
   tr.exit({ code: 3 });
   assert.deepEqual(rs.log, ['exit:3']);
   assert.equal(tr.granularity(), 'token');
@@ -61,16 +61,16 @@ test('TestPiTranslatorMapsRecordsToStandardSignals', opts, () => {
 
 test('TestTranslatorsRouteInnerRecordsToTheirCall', opts, () => {
   const rs = new RecSink();
-  newClaude(rs).feed('{"type":"assistant","message":{"content":[{"type":"text","text":"x"}]},"parent_tool_use_id":"toolu_9"}');
-  newPi(rs).feed('{"type":"tool_execution_update","toolCallId":"call_9","toolName":"subagent","partialResult":{}}');
-  newPi(rs).feed('{"type":"tool_execution_update","toolCallId":"call_8","toolName":"bash","partialResult":{}}');
+  new ClaudeTranslator(rs).feed('{"type":"assistant","message":{"content":[{"type":"text","text":"x"}]},"parent_tool_use_id":"toolu_9"}');
+  new PiTranslator(rs).feed('{"type":"tool_execution_update","toolCallId":"call_9","toolName":"subagent","partialResult":{}}');
+  new PiTranslator(rs).feed('{"type":"tool_execution_update","toolCallId":"call_8","toolName":"bash","partialResult":{}}');
   assert.equal(rs.log.join(','), 'tool_active:toolu_9,tool_active:call_9,alive');
 });
 
 test('TestClaudeHeartbeatNeverExtendsATool (parse half: a heartbeat is life, never inner activity)', opts, () => {
   for (const tool of ['Bash', 'Agent']) {
     const rs = new RecSink();
-    const tl = newClaude(rs);
+    const tl = new ClaudeTranslator(rs);
     const id = 'toolu_01XvWXEyemL3Lgb5QXAEM1Qk';
     tl.feed(`{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"${id}","name":"${tool}","input":{"command":"sleep 3600"}}]},"parent_tool_use_id":null}`);
     for (let i = 0; i < 62; i++) {
@@ -87,7 +87,7 @@ test('Claude heartbeats do not extend a tool: 31 minutes of heartbeats are tool_
     const tr = new Tracker(1, () => now);
     tr.begin({ kind: 'step_started', step: 's', spawnN: 1, harness: '', startedAt: now,
       thresholds: { silenceMs: 10 * 60_000, toolMs: Y, stepTimeoutMs: 24 * 3600_000 } });
-    const tl = newClaude(tr);
+    const tl = new ClaudeTranslator(tr);
     const id = 'toolu_01XvWXEyemL3Lgb5QXAEM1Qk';
     tl.feed(`{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"${id}","name":"${tool}","input":{"command":"sleep 3600"}}]},"parent_tool_use_id":null}`);
     for (let i = 0; i < 62; i++) {
@@ -100,7 +100,7 @@ test('Claude heartbeats do not extend a tool: 31 minutes of heartbeats are tool_
 
 test('TestClaudeTranslatorReplay', opts, () => {
   const sink = new RecSink();
-  const tl = newClaude(sink);
+  const tl = new ClaudeTranslator(sink);
   // Go reads it with bufio.Scanner: every line, blank ones included (a blank line is no record).
   for (const line of readFileSync(`${superviseTestdata}claude-stream-replay.jsonl`, 'utf8').replace(/\n$/, '').split('\n')) {
     tl.feed(line.replace(/\r$/, ''));
@@ -139,7 +139,7 @@ test('TestClaudeTranslatorReplay', opts, () => {
 
 test('TestClaudeErrorResult', opts, () => {
   const sink = new RecSink();
-  const tl = newClaude(sink);
+  const tl = new ClaudeTranslator(sink);
   tl.feed('{"type":"assistant","error":"rate_limit","message":{"content":[{"type":"text","text":"API Error: 429"}]}}');
   tl.feed('{"type":"result","subtype":"error_during_execution","is_error":true,"result":"","api_error_status":429,"terminal_reason":"api_error"}');
   assert.equal(sink.log.at(-1), 'turn_end:false:claude-code rate limit (429) (HTTP 429, terminal_reason=api_error): API Error: 429');
@@ -193,16 +193,16 @@ test('canonical errors match every phrase class and the 400-byte message bound b
 
 test('TestClaudeResultReportsContextWindow (parse half: the windows come before the turn signal)', opts, () => {
   const sink = new RecSink();
-  newClaude(sink).feed('{"type":"result","subtype":"success","is_error":false,"result":"ok","modelUsage":{"claude-model-x":{"contextWindow":200000}}}');
+  new ClaudeTranslator(sink).feed('{"type":"result","subtype":"success","is_error":false,"result":"ok","modelUsage":{"claude-model-x":{"contextWindow":200000}}}');
   assert.deepEqual(sink.log, ['context_window:claude-model-x:200000', 'turn_end:true:']);
   const two = new RecSink();
-  newClaude(two).feed('{"type":"result","subtype":"success","is_error":false,"result":"ok","modelUsage":{"claude-model-x":{"inputTokens":10,"outputTokens":5,"contextWindow":200000},"claude-model-small":{"inputTokens":1,"contextWindow":0},"claude-model-odd":{"contextWindow":"big"}}}');
+  new ClaudeTranslator(two).feed('{"type":"result","subtype":"success","is_error":false,"result":"ok","modelUsage":{"claude-model-x":{"inputTokens":10,"outputTokens":5,"contextWindow":200000},"claude-model-small":{"inputTokens":1,"contextWindow":0},"claude-model-odd":{"contextWindow":"big"}}}');
   assert.deepEqual(two.log, ['context_window:claude-model-x:200000', 'turn_end:true:']);
 });
 
 test('TestClaudeRealAgentCallReplay (parse half: one Agent call, its 3 inner records routed to it)', opts, () => {
   const rs = new RecSink();
-  const tl = newClaude(rs);
+  const tl = new ClaudeTranslator(rs);
   for (const line of readFixtureLines('claude-real-agent-call.jsonl')) tl.feed(line);
   let starts = 0;
   let active = 0;
@@ -222,7 +222,7 @@ test('TestClaudeRealAgentCallReplay (parse half: one Agent call, its 3 inner rec
 
 test('translator: blank lines are no record; Go-rejected field types are noise; the args are the raw JSON text', opts, () => {
   const rs = new RecSink();
-  const tl = newClaude(rs);
+  const tl = new ClaudeTranslator(rs);
   for (const line of ['', '   ', '\r', ' \u0085 ']) tl.feed(line);
   assert.deepEqual(rs.log, []);
   const cases: [string, string[]][] = [
@@ -249,12 +249,12 @@ test('translator: blank lines are no record; Go-rejected field types are noise; 
   ];
   for (const [line, want] of cases) {
     const sink = new RecSink();
-    newClaude(sink).feed(line);
+    new ClaudeTranslator(sink).feed(line);
     assert.deepEqual(sink.log, want, line);
   }
   const big = `{"type":"tool_execution_start","toolCallId":"c","toolName":"write","args":{"content":"${'工'.repeat(3000)}"}}`;
   const sink = new RecSink();
-  newPi(sink).feed(big);
+  new PiTranslator(sink).feed(big);
   const args = sink.log[0]!.slice('tool_start:write:'.length);
   assert.equal(Buffer.byteLength(args.replace(/\ufffd/g, 'x')), 8192);
   assert.ok(args.startsWith('{"content":"工工'));

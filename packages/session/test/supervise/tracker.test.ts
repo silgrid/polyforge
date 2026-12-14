@@ -13,38 +13,17 @@ import { FixClock, HOUR, MIN, SEC, feedSignals, judgeAt, judgeNow, newTrackerAt,
 
 const at = (d: Date, ms: number): Date => new Date(d.getTime() + ms);
 
-test('TestTrackerLiveProgressSummaryFilesAndCount', { timeout: 5_000 }, () => {
-  const c = new FixClock(unix(1000));
-  const tr = newTrackerAt(c, {});
-  tr.toolStart('c1', 'bash', '{"command":"go test ./internal/..."}');
-  c.advance(5 * SEC);
-  tr.toolEnd('c1', 'bash');
-  for (const p of ['a.go', 'b.go', 'a.go', 'c.go', 'd.go', 'e.go', 'f.go']) {
-    tr.toolStart('w-' + p, 'edit', `{"path":"${p}","old":"x","new":"y"}`);
-    tr.toolEnd('w-' + p, 'edit');
-  }
-  tr.toolStart('r1', 'read', '{"path":"ignored.go"}'); // reads are not changes
-  tr.toolEnd('r1', 'read');
-  tr.toolStart('c2', 'grep', '{"pattern":"TODO","path":"."}');
-  c.advance(9 * SEC);
-  const s = tr.snapshot(c.now);
-  assert.equal(s.toolCalls, 10);
-  assert.deepEqual(s.recentFiles, ['a.go', 'c.go', 'd.go', 'e.go', 'f.go']); // a.go re-edited moves last, then b.go drops out
-  assert.equal(s.tools.length, 1);
-  assert.equal(s.tools[0]!.summary, 'grep .');
-});
-
 test('TestSummarizeTool', { timeout: 5_000 }, () => {
-  const cases: [string, string, string, string][] = [
-    ['bash', '{"command":"make build"}', 'make build', ''],
-    ['bash', '{"argv":["go","test","./..."]}', 'go test ./...', ''],
-    ['edit', '{"path":"x/y.go","old":"a","new":"b"}', 'edit x/y.go', 'x/y.go'],
-    ['write', '{"file_path":"z.md","content":"c"}', 'write z.md', 'z.md'],
-    ['grep', '{"pattern":"TODO"}', 'grep TODO', ''],
-    ['custom', 'not json', 'custom', ''],
+  const cases: [string, string, string][] = [
+    ['bash', '{"command":"make build"}', 'make build'],
+    ['bash', '{"argv":["go","test","./..."]}', 'go test ./...'],
+    ['edit', '{"path":"x/y.go","old":"a","new":"b"}', 'edit x/y.go'],
+    ['write', '{"file_path":"z.md","content":"c"}', 'write z.md'],
+    ['grep', '{"pattern":"TODO"}', 'grep TODO'],
+    ['custom', 'not json', 'custom'],
   ];
-  for (const [name, args, summary, path] of cases) {
-    assert.deepEqual(summarizeTool(name, args), { summary, path }, `${name} ${args}`);
+  for (const [name, args, summary] of cases) {
+    assert.equal(summarizeTool(name, args), summary, `${name} ${args}`);
   }
 });
 

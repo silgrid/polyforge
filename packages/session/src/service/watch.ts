@@ -1,4 +1,4 @@
-import { decodePi, newClaude, newPi } from '../parse/index.ts';
+import { ClaudeTranslator, decodePi, PiTranslator } from '../parse/index.ts';
 import { clockStart, fillDefaults, judge, silenceFor, stalestTool, Tracker } from '../supervise/index.ts';
 import type { Harness } from '../store.ts';
 
@@ -26,7 +26,7 @@ export function watchTurn(harness: Harness, limits: TurnLimits, notify: (event: 
       super.modelOutput(kind);
     }
   }(1);
-  const translator = harness === 'pi' ? newPi(tracker) : newClaude(tracker);
+  const translator = harness === 'pi' ? new PiTranslator(tracker) : new ClaudeTranslator(tracker);
   const silenceMs = silenceFor(defaults, translator.granularity());
   tracker.begin({ kind: 'step_started', step: '', spawnN: 1, harness, thresholds: { silenceMs, toolMs, stepTimeoutMs } });
 

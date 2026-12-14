@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import type { ExitInfo } from '../../src/frame/index.ts';
-import { attachStdio, goSignalName, StderrTailBytes } from '../../src/frame/index.ts';
+import { attachStdio, StderrTailBytes } from '../../src/frame/index.ts';
 import { tmpdir } from 'node:os';
 import { logLines, node, start, until } from './helpers.ts';
 
@@ -27,7 +27,7 @@ test('every non-blank stdout line reaches onLine in order, the last ones before 
   assert.equal(lines[1999], '{"type":"r","n":1999}');
   assert.deepEqual(lines.slice(2000), ['not json', '{"type":"agent_end"}']);
   assert.equal(atExit, 2002, 'onExit ran before every line was handed on');
-  assert.deepEqual(info, { code: 3, signal: '', stderrTail: 'boom: the provider said no', stderrIncomplete: false, stdoutIncomplete: false });
+  assert.deepEqual(info, { code: 3, signal: '', stderrTail: 'boom: the provider said no' });
   assert.equal(stdio.done(), true);
   assert.deepEqual(stdio.exitInfo(), info);
 });
@@ -47,7 +47,6 @@ test('a busy consumer still sees every record the dead process left before the e
   }, { onExit: () => { atExit = lines.length; } });
   const info = await stdio.exited;
   assert.equal(atExit, 30);
-  assert.equal(info.stdoutIncomplete, false);
 });
 
 test('onExit runs once, before done() turns true and exited settles', T, async t => {
@@ -61,23 +60,19 @@ test('onExit runs once, before done() turns true and exited settles', T, async t
       order.push(`onExit done=${stdio!.done()} code=${info.code}`);
     },
   });
-  assert.deepEqual(stdio.exitInfo(), { code: -1, signal: '', stderrTail: '', stderrIncomplete: false, stdoutIncomplete: false });
+  assert.deepEqual(stdio.exitInfo(), { code: -1, signal: '', stderrTail: '' });
   await stdio.exited.then(() => order.push(`exited done=${stdio!.done()}`));
   assert.deepEqual(order, ['onExit done=false code=0', 'exited done=true']);
   assert.equal(calls, 1);
 });
 
-test('a signal death reads as code -1 with Go\'s signal name', T, async t => {
+test('a signal death reads as code -1 with the process\'s signal name', T, async t => {
   const child = node(t, 'setInterval(() => {}, 1000); process.stdout.write("up\\n")');
   const lines: string[] = [];
   const stdio = attachStdio(child, line => lines.push(line));
   await until('the child never came up', () => lines.length === 1);
   process.kill(child.pid!, 'SIGTERM');
-  assert.deepEqual(await stdio.exited, { code: -1, signal: 'terminated', stderrTail: '', stderrIncomplete: false, stdoutIncomplete: false });
-  assert.equal(goSignalName('SIGKILL'), 'killed');
-  assert.equal(goSignalName('SIGSEGV'), 'segmentation fault');
-  assert.equal(goSignalName(null), '');
-  assert.equal(goSignalName('40'), 'signal 40');
+  assert.deepEqual(await stdio.exited, { code: -1, signal: 'SIGTERM', stderrTail: '' });
 });
 
 test('the stderr copy keeps its last bytes (or the first, head mode) and mirrors every chunk', T, async t => {
@@ -106,11 +101,9 @@ test('the exit is reported while a grandchild still holds the pipes', T, async t
   assert.ok(Date.now() - started < 3000, `the exit waited ${Date.now() - started}ms on the descendant`);
   assert.deepEqual(lines, ['{"type":"last"}']);
   assert.equal(info.code, 0);
-  assert.equal(info.stdoutIncomplete, false);
-  assert.equal(info.stderrIncomplete, false);
 });
 
-test('a descendant that keeps writing holds the report up to the bound, then the exit is marked incomplete', T, async t => {
+test('a descendant that keeps writing holds the report up to the bound, and the log says the reader never caught up', T, async t => {
   // The flood never pauses (yes blocks only on a full pipe, so every read finds more), and the harness exits only
   // once the flood has reached the reader: no quiet stretch as long as the catch-up's probe, however loaded the host.
   const child = node(t, `
@@ -123,10 +116,9 @@ test('a descendant that keeps writing holds the report up to the bound, then the
     asked = Date.now();
     void stdio.writeLine('exit');
   }, { stdoutDrainMs: 300, stderrDrainMs: 300, log });
-  const info = await stdio.exited;
+  await stdio.exited;
   const waited = Date.now() - asked;
   assert.ok(waited >= 300 && waited < 3000, `waited ${waited}ms`);
-  assert.equal(info.stdoutIncomplete, true);
   assert.match(lines.join('\n'), /stdout reader had not caught up 300ms later/);
 });
 

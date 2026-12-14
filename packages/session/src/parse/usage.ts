@@ -152,10 +152,6 @@ export class StreamParser {
   }
 }
 
-/** Go NewStreamParser. */
-export function newStreamParser(harness: string): StreamParser {
-  return new StreamParser(harness);
-}
 
 // Go piAssistantUsage: a finished assistant message's usage when it is a valid call record — an assistant message
 // whose call did not end aborted or in error.
