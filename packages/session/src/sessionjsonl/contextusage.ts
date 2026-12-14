@@ -1,14 +1,13 @@
 // Go: internal/polyforge/sessionjsonl/contextusage.go (polyforge#286 dev.29 D3a).
 //
-// The context-window usage a step session's transcript shows, counted the
-// way the chat header counts an interactive session of the same harness (pi:
-// getContextUsage; claude: the last main-chain reply), read incrementally.
+// The context-window usage a conversation shows, counted the way the chat
+// header counts an interactive session of the same harness (pi: getContextUsage;
+// claude: the last main-chain reply), folded from the records fed to it.
 
-import { open } from 'node:fs/promises';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { compact, quote, type protocol } from '@polyforge/contract/host';
-import { byteText } from '@polyforge/kernel';
 import { goTrimSpace, rawElements, rawMember } from '../parse/gojson.ts';
+import { byteText } from '@polyforge/kernel';
 import { instantNanos } from '../record-time.ts';
 import { fixDecoded, goInt, int64, int64OfFloat, rawOf } from './goio.ts';
 
@@ -365,74 +364,18 @@ class ClaudeFold implements Fold {
 }
 
 /**
- * Reads a session transcript's context usage incrementally: it remembers how
- * far it has read and the unfinished last line, so each read folds only the
- * bytes appended since — the transcript itself is never held in memory.
- * Reading another path starts over. Reads run one at a time (a later read
- * waits for the one in flight); feed and context are synchronous and fold
- * between a read's chunks if called while one is in flight.
+ * Folds the records fed to it into the context usage so far. feed and
+ * context are synchronous; a malformed or torn line is skipped, never an
+ * error.
  */
 export class ContextReader {
   readonly #harness: string;
-  #path = '';
-  #off = 0;
-  #partial: Buffer[] = [];
   #fold!: Fold;
-  #queue: Promise<unknown> = Promise.resolve();
 
   /** A reader for the given harness: "claude", or pi's session format for anything else. */
   constructor(harness: string) {
     this.#harness = harness;
-    this.#reset('');
-  }
-
-  #reset(path: string): void {
-    this.#path = path;
-    this.#off = 0;
-    this.#partial = [];
-    this.#fold = this.#harness === 'claude' ? new ClaudeFold() : new PiFold();
-  }
-
-  /**
-   * Folds the bytes appended to path since the last read and answers the
-   * session's context usage. A missing or unreadable file reads as what has
-   * been folded so far (the zero value when nothing); a malformed or torn
-   * line is skipped, never an error. A file shorter than what was read
-   * (rewritten) starts over.
-   */
-  read(path: string): Promise<Context> {
-    const run = this.#queue.then(() => this.#read(path));
-    this.#queue = run.catch(() => {});
-    return run;
-  }
-
-  async #read(path: string): Promise<Context> {
-    if (path !== this.#path) this.#reset(path);
-    let fh;
-    try {
-      fh = await open(path, 'r');
-    } catch {
-      return this.#fold.context();
-    }
-    try {
-      const st = await fh.stat().catch(() => null);
-      if (st && st.size < this.#off) this.#reset(path);
-      const buf = Buffer.allocUnsafe(64 << 10);
-      for (;;) {
-        let n: number;
-        try {
-          ({ bytesRead: n } = await fh.read(buf, 0, buf.length, this.#off));
-        } catch {
-          break;
-        }
-        if (n === 0) break;
-        this.#off += n;
-        this.#consume(buf.subarray(0, n));
-      }
-    } finally {
-      await fh.close().catch(() => {});
-    }
-    return this.#fold.context();
+    this.#fold = harness === 'claude' ? new ClaudeFold() : new PiFold();
   }
 
   feed(line: Uint8Array | string): Context {
@@ -443,25 +386,6 @@ export class ContextReader {
   /** What has been folded so far: the zero value when nothing has (polyforge#230). */
   context(): Context {
     return this.#fold.context();
-  }
-
-  /** Folds every complete line of chunk (after the unfinished line carried over) and keeps the new unfinished tail. */
-  #consume(chunk: Buffer): void {
-    let data = chunk;
-    for (;;) {
-      const i = data.indexOf(0x0a);
-      if (i < 0) {
-        this.#partial.push(Buffer.from(data));
-        return;
-      }
-      let line = data.subarray(0, i);
-      if (this.#partial.length > 0) {
-        line = Buffer.concat([...this.#partial, line]);
-        this.#partial = [];
-      }
-      this.#foldLine(line);
-      data = data.subarray(i + 1);
-    }
   }
 
   #foldLine(line: Uint8Array | string): void {
