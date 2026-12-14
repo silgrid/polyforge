@@ -12,8 +12,8 @@ import { PfError } from '@polyforge/kernel';
 // the host login only, so a step or task agent's process, which has none, cannot reach it (401).
 import { readFile, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
-import { hostDisksMax, hostResourceWindows, hostResourcesVersion } from '../../contract/src/index.ts';
-import type { HostCpu, HostDisk, HostIo, HostMemory, HostNetwork, HostResources, HostResourceWindow } from '../../contract/src/index.ts';
+import { hostDisksMax, hostResourceWindows, hostResourcesVersion } from '@polyforge/contract';
+import type { HostCpu, HostDisk, HostIo, HostMemory, HostNetwork, HostResources, HostResourceWindow } from '@polyforge/contract';
 import type { ResourceHistory } from './host-resource-history.ts';
 
 

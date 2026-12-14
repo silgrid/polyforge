@@ -5,7 +5,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseCandidate } from '../../src/harness/index.ts';
-import { TokenRegistry } from '../../../identity/src/index.ts';
+import { TokenRegistry } from '@polyforge/identity';
 import { ExecRunner } from '../../src/task/index.ts';
 
 const dir = await mkdtemp(join(tmpdir(), 'E8-ctty-'));

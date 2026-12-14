@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { parseHostVersion } from '../../../packages/contract/src/index.ts';
+import { parseHostVersion } from '@polyforge/contract';
 
 export const PTY_ENTRY = 'bin/pf-pty';
 export const requiredFiles = Object.freeze([

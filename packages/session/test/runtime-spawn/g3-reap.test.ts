@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { reapOrphans } from '../../src/runtime/proc/index.ts';
-import { TokenRegistry } from '../../../identity/src/index.ts';
+import { TokenRegistry } from '@polyforge/identity';
 import { alive, fakepiWrapper, killGroupAfter, procEnviron, tempDir, until, waitGone } from './helpers.ts';
 import { gateCapsule } from './gates.ts';
 

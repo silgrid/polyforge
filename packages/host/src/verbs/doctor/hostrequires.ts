@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { environ, errorText } from '@polyforge/kernel';
-import { GeneratedDir, isRepoClone, repoCloneDir, ReposDir } from '../../../../workspace/src/index.ts';
+import { GeneratedDir, isRepoClone, repoCloneDir, ReposDir } from '@polyforge/workspace';
 import { readDir } from './gofs.ts';
 import type { DoctorRun } from './ladder.ts';
 import { runBounded } from './proc.ts';

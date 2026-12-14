@@ -8,8 +8,8 @@ import { PfError } from '@polyforge/kernel';
 // it reads changes (README lists each guarantee and debug-snapshot.test.ts checks them). A reader that throws leaves its
 // part empty and the rest is answered; nothing is logged (a panel reads every 2 s). Reach: the host login only — a step
 // or task agent's process has none.
-import { debugSessionRowsMax, debugSnapshotVersion } from '../../contract/src/index.ts';
-import type { DebugStreams, DebugHolds, DebugSessionRow, DebugSnapshot } from '../../contract/src/index.ts';
+import { debugSessionRowsMax, debugSnapshotVersion } from '@polyforge/contract';
+import type { DebugStreams, DebugHolds, DebugSessionRow, DebugSnapshot } from '@polyforge/contract';
 
 type DebugLimits = Pick<DebugStreams, 'max' | 'heartbeatMs' | 'maxQueuedBytes'> & { maxTerminals: number };
 type StreamsDebug = Omit<DebugStreams, keyof DebugLimits> & { watched: string[] };

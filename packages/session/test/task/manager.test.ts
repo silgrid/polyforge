@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { candidateString, conciseRule, taskProhibitedActions } from '../../src/harness/index.ts';
-import { ScratchDir, ScratchRawDir, ScratchTasksDir } from '../../../workspace/src/index.ts';
+import { ScratchDir, ScratchRawDir, ScratchTasksDir } from '@polyforge/workspace';
 import {
   DefaultLimit, ErrClosed, ErrLimit, ErrNotFound, ErrNotRunning, ErrorCancelled, ErrorTransientCapped, Manager, RunFailure,
   Slots, StateCapped, StateCompleted, StateFailed, StateInterrupted, StateRunning, Store, StuckError, promptSummary, validID,

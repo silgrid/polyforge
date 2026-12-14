@@ -5,7 +5,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isRepoClone, repoCloneDir, ReposDir } from '../../../../workspace/src/index.ts';
+import { isRepoClone, repoCloneDir, ReposDir } from '@polyforge/workspace';
 import { checkEnvDecl, EnvDeclDir, EnvDeclMaxBytes, envNameOf } from '../../../../contract/index.ts';
 import { errorText } from '@polyforge/kernel';
 import { missing, readDir } from './gofs.ts';

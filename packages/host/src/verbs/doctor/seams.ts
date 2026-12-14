@@ -4,9 +4,9 @@
 // Production code reads them through this one object; a test overrides a
 // member and restores it.
 
-import { dataDir } from '../../../../settings/src/index.ts';
+import { dataDir } from '@polyforge/settings';
 import { lookPathSync } from '@polyforge/kernel';
-import { hubDir } from '../../../../workspace/src/index.ts';
+import { hubDir } from '@polyforge/workspace';
 import type { LookPath } from './host.ts';
 import type { Env } from './ladder.ts';
 

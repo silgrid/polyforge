@@ -11,7 +11,7 @@ import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { resolvePath } from '@polyforge/settings';
 import { environ } from '@polyforge/kernel';
-import { isRepoClone } from '../../../../workspace/src/index.ts';
+import { isRepoClone } from '@polyforge/workspace';
 import { readDir } from './gofs.ts';
 import { supportsHasconfig } from '../../git-identity.ts';
 import type { DoctorRun } from './ladder.ts';

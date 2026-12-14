@@ -2,11 +2,11 @@ import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync,
   truncateSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { contextUsage, readPicks, usageStats } from '../../contract/src/index.ts';
-import type { ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats } from '../../contract/src/index.ts';
+import { contextUsage, readPicks, usageStats } from '@polyforge/contract';
+import type { ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats } from '@polyforge/contract';
 import { object as record } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
-import { isProfile, isProject } from '../../workspace/src/index.ts';
+import { isProfile, isProject } from '@polyforge/workspace';
 import type { Data } from './errors.ts';
 import { completeLength, lastLineStarting, linesBackward, linesWith, withFile } from './history-tail.ts';
 import { historyImage, imageFile, imageFileName, imageSize, isImageMime, maxHistoryImageBytes, maxSessionImageBytes } from './history-images.ts';

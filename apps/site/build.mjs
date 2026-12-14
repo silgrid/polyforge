@@ -24,7 +24,7 @@ import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from '
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { DEFAULT_UPDATE_CHANNEL, parseReleasePayloadVersion, UPDATE_CHANNELS } from '../../packages/contract/src/index.ts';
+import { DEFAULT_UPDATE_CHANNEL, parseReleasePayloadVersion, UPDATE_CHANNELS } from '@polyforge/contract';
 import { EnvelopeError, keyIdFor, verifyEnvelope } from '../../tools/release/lib/envelope.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));

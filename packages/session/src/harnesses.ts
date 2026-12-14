@@ -6,7 +6,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { lookPathSync, errorText, writeAsync } from '@polyforge/kernel';
 import type { cli } from '../../contract/index.ts';
-import { compareVersions, satisfiesRange } from '../../contract/src/index.ts';
+import { compareVersions, satisfiesRange } from '@polyforge/contract';
 import { contains } from '@polyforge/settings/service';
 import { object as record } from '@polyforge/contract';
 import type { Harness } from './store.ts';

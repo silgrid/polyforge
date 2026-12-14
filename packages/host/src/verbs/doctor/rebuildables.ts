@@ -13,7 +13,7 @@
 
 import { dirname, join } from 'node:path';
 import { DirRepos } from '@polyforge/contract/host';
-import { isRepoClone, repoCloneDir } from '../../../../workspace/src/index.ts';
+import { isRepoClone, repoCloneDir } from '@polyforge/workspace';
 import { probe, readCommitted, remove, type Declaration } from './capsulegc.ts';
 import { missing, readDir } from './gofs.ts';
 import { liveJobs, scanRetainedDirs, terminalState, workItemStates, type RetainedDir } from './gitdirs.ts';

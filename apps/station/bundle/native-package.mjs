@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { parseHostVersion, parseReleasePayloadVersion } from '../../../packages/contract/src/index.ts';
+import { parseHostVersion, parseReleasePayloadVersion } from '@polyforge/contract';
 import { buildStation } from './build-station.mjs';
 import { nativeFilename, PTY_ENTRY, requiredFiles } from './native-layout.mjs';
 import { bundleInputs, stationEntries } from './package.mjs';

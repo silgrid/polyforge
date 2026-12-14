@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { debugSessionRowsMax } from '../../contract/src/index.ts';
-import type { DebugSessionRow, DebugSnapshot } from '../../contract/src/index.ts';
+import { debugSessionRowsMax } from '@polyforge/contract';
+import type { DebugSessionRow, DebugSnapshot } from '@polyforge/contract';
 import { debugSnapshot } from '../src/debug-snapshot.ts';
 import type { DebugSources } from '../src/debug-snapshot.ts';
 const canary = 'CANARY-7f3a';

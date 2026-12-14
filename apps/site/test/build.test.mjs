@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { releaseVersion } from '../../../packages/contract/src/index.ts';
+import { releaseVersion } from '@polyforge/contract';
 import { build, BuildError, DOCS, PRIMARY } from '../build.mjs';
 import { androidPayload, envelope, linuxClientPayload, macPayload, makeKey } from './fixture.mjs';
 

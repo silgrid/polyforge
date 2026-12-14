@@ -25,7 +25,7 @@ import { basename, dirname, join } from 'node:path';
 import type { AihubClient } from '@polyforge/hub';
 import { CapsuleJSON, DirArtifacts, DirRepos, CapsuleIdentity as Identity, projectOfRef } from '@polyforge/contract/host';
 import { decode, wistatus } from '../../../../contract/index.ts';
-import { isRepoClone, repoCloneDir } from '../../../../workspace/src/index.ts';
+import { isRepoClone, repoCloneDir } from '@polyforge/workspace';
 import { missing, pathError, readDir, walkDir } from './gofs.ts';
 import { ownsCapsule, proxyClient, type DoctorRun, type Env } from './ladder.ts';
 import { probeGit } from './proc.ts';
