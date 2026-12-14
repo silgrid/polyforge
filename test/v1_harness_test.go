@@ -1919,13 +1919,17 @@ func restartSameDaemon(t *testing.T, d *v1Daemon, logName string) *v1Daemon {
 	t.Helper()
 	d2 := &v1Daemon{
 		t: t, inst: d.inst, sock: d.sock, dataDir: d.dataDir, workspace: d.workspace,
-		machineID: d.machineID, extraArgs: d.extraArgs, config: d.config, serverURL: d.serverURL,
+		machineID: d.machineID, extraArgs: d.extraArgs, extraEnv: d.extraEnv, config: d.config, serverURL: d.serverURL,
 		logPath: filepath.Join(t.TempDir(), logName),
 	}
 	if d.sessionFixture {
 		d2.sessionFixture = true
 		d2.entry = d.entry
-		d2.extraEnv = sessionEnvironment(d2)
+		for _, kv := range sessionEnvironment(d2) {
+			if !slices.Contains(d2.extraEnv, kv) {
+				d2.extraEnv = append(d2.extraEnv, kv)
+			}
+		}
 	}
 	t.Cleanup(func() { d2.stop() })
 	d2.start()

@@ -14,10 +14,10 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
+	"github.com/silgrid/polyforge/conformance/go/oracle/crashpoint"
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
@@ -222,7 +222,10 @@ func TestNewHostInstallsAndRunsTheFactoryLanes(t *testing.T) {
 
 func TestKill9FactorySyncMidway(t *testing.T) {
 	inst := newV1Install(t)
-	d := newSessionDaemon(t, inst)
+	// The crash point (kernel at(), armed by PF_CRASH_AT) is the deterministic kill window the
+	// lane publish's bare tmp-and-rename once offered a FIFO: the daemon SIGKILLs itself once the
+	// real snapshot has published its briefs but not the header or pin.
+	d := newSessionDaemon(t, inst, optEnv(crashpoint.EnvVar+"=lane.briefs-published"))
 	d.start()
 	before := showFactoryLane(t, d, "develop")
 	d.stop()
@@ -233,32 +236,22 @@ func TestKill9FactorySyncMidway(t *testing.T) {
 	want := showFactoryLane(t, d, vehicleLane)
 	wi := fileLaneWork(t, d, "a work item after the interrupted upgrade", vehicleLane, envelopeMicro())
 	dir := filepath.Join(laneCapsule(d, wi), "lane")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	// Block the last write: the real snapshot has published its briefs but not the header or pin.
-	block := filepath.Join(dir, "LANE.md.tmp")
-	if err := syscall.Mkfifo(block, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	d.pf(t, "submit", wi)
 	waitUntil(t, 90*time.Second, "factory briefs to reach the capsule", func() bool {
 		_, err := os.Stat(filepath.Join(dir, "review.md"))
 		return err == nil
 	})
-	if err := d.cmd.Process.Kill(); err != nil {
-		t.Fatal(err)
-	}
 	d.waitCrashed(90 * time.Second)
-	if err := os.Remove(block); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := os.Stat(filepath.Join(dir, "LANE.md")); !os.IsNotExist(err) {
 		t.Fatalf("header published before the kill: %v", err)
 	}
 	if w, err := inst.client.GetWorkItem(wi); err != nil || w.LanePin != nil || w.Status != "ready" {
 		t.Fatalf("interrupted snapshot must leave work ready and unpinned: %v", err)
 	}
+	// The recovered start runs without the armed point.
+	d.extraEnv = slices.DeleteFunc(d.extraEnv, func(kv string) bool {
+		return strings.HasPrefix(kv, crashpoint.EnvVar+"=")
+	})
 	d = restartSameDaemon(t, d, "recovered.log")
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 	checkLaneRun(t, d, wi, want, "fix", "review")
