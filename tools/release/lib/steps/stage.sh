@@ -25,9 +25,11 @@
 #
 # stage.sh --site-only (dev-release.sh site; replaces PUBREL's site-only.sh): only the home page, nothing signed, the
 # private key never read. VERSION is the mirror's live index version (dev-release.sh reads it).
-#  1. W/source/{apps/site/, tools/release/lib/envelope.mjs, packages/contract/src/} ← the commit (HEAD of this checkout, clean, detached,
-#     = --commit, with the local gate's valid signed result, common.sh gate_result_check; git archive of those paths,
-#     W/source-commit.txt; the pipeline test gives a checkout-shaped tree in SITE_V instead) and its fingerprint
+#  1. W/source/{apps/site/, tools/release/lib/envelope.mjs, packages/contract/src, packages/contract/package.json} ← the
+#     commit (HEAD of this checkout, clean, detached, = --commit, with the local gate's valid signed result, common.sh
+#     gate_result_check; git archive of those paths, W/source-commit.txt; the pipeline test gives a checkout-shaped tree
+#     in SITE_V instead), plus node_modules/@polyforge/contract pointing at packages/contract like the checkout's own
+#     workspace link (build.mjs imports @polyforge/contract by name), and its fingerprint
 #     (W/source-files.sha256); rehearse/publish-vm verify with that envelope.mjs.
 #  2. The VM's site files (`status --json`) must equal the mirror's (an out-of-band page change stops the run).
 #  3. stage.mjs site: build.mjs builds the page from the mirror's live client envelopes (it verifies them with
@@ -63,19 +65,21 @@ if [[ ${1:-} == --site-only ]]; then
     [[ $(jq -r .version "$1/plan.json") == "$VERSION" ]] || die "只发主页：线上 index 已不是 $VERSION"
   }
   # site_snapshot DIR: DIR/{the SITE_FILES} from the commit (git archive of HEAD, those paths only) or, set by the
-  # pipeline test, from the checkout-shaped tree SITE_V; prints the commit (or SITE_V=…).
-  SITE_FILES=(apps/site tools/release/lib/envelope.mjs packages/contract/src)
+  # pipeline test, from the checkout-shaped tree SITE_V; prints the commit (or SITE_V=…). Either way DIR also gets
+  # node_modules/@polyforge/contract, the checkout's workspace-style link the builder's import resolves through.
+  SITE_FILES=(apps/site tools/release/lib/envelope.mjs packages/contract/src packages/contract/package.json)
   site_snapshot() {
     local dir=$1 f commit
     local -a excludes=()
     if [[ -n ${SITE_V:-} ]]; then
-      for f in apps/site/build.mjs tools/release/lib/envelope.mjs packages/contract/src/envelope.ts; do
+      for f in apps/site/build.mjs tools/release/lib/envelope.mjs packages/contract/src/envelope.ts packages/contract/package.json; do
         [[ -f $SITE_V/$f ]] || { echo "只发主页：没有 $SITE_V/$f" >&2; return 1; }
       done
       mkdir -p "$dir" || return 1
       for f in "${PRUNE_NAMES[@]}"; do excludes+=(--exclude "$f"); done
       tar -C "$SITE_V" -cf "$dir/.site.tar" "${excludes[@]}" "${SITE_FILES[@]}" && tar -C "$dir" -xf "$dir/.site.tar" &&
         rm "$dir/.site.tar" || return 1
+      mkdir -p "$dir/node_modules/@polyforge" && ln -sfn ../../packages/contract "$dir/node_modules/@polyforge/contract"
       echo "SITE_V=$SITE_V"
       return 0
     fi
@@ -83,6 +87,7 @@ if [[ ${1:-} == --site-only ]]; then
     mkdir -p "$dir" || return 1
     git -C "$REPO" archive --format=tar -o "$dir/.site.tar" "$commit" -- "${SITE_FILES[@]}" &&
       tar -x -C "$dir" -f "$dir/.site.tar" && rm "$dir/.site.tar" || return 1
+    mkdir -p "$dir/node_modules/@polyforge" && ln -sfn ../../packages/contract "$dir/node_modules/@polyforge/contract"
     echo "$commit"
   }
   if dry; then
