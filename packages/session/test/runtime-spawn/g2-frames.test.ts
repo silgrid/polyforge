@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { newClaude, newPi } from '../../src/parse/index.ts';
-import { Link } from '../../src/supervise/index.ts';
+import { Tracker } from '../../src/supervise/index.ts';
 import { claudeHome, cleanup, fakepiWrapper, tempDir, alive, waitGone } from './helpers.ts';
 import { gateCapsule, launchStep, principal } from './gates.ts';
 
@@ -16,8 +16,7 @@ for (const h of ['pi', 'claude'] as const) {
     const c = await gateCapsule(t, wi, { actions: [{ do: 'envelope', id: 'build', end_turn: true }] });
     const executable = binary === 'fakepi' ? await fakepiWrapper(await tempDir(t), c.plans, h) : undefined;
     const data = await tempDir(t, 'D1c-g2-data-');
-    const link = new Link(wi);
-    const tracker = link.tracker(1);
+    const tracker = new Tracker(1);
     const translator = h === 'pi' ? newPi(tracker) : newClaude(tracker);
     const types: string[] = [];
     const step = await launchStep(c.dir, wi, data, 'm-g2', h, [], undefined, line => {

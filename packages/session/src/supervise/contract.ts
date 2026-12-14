@@ -1,28 +1,13 @@
 // contract.ts — Go: internal/polyforge/supervise/contract.go (polyforge#286 dev.29 D3c).
 //
-// The driver <-> supervisor contract of the v2 converge (v2-converge 2.2-2.5).
-// The two sides live in the same engine process and talk through one Link per
-// work item:
-//
-//   - driver -> supervisor FACTS (step_started, step_ended, plus the additive exec_committed commit boundary notice and
-//     step_retry_wait backoff declaration): an unbounded per-WI queue, the
-//     sender never blocks and a fact is never dropped;
-//   - supervisor -> driver VERDICTS (step_dead, driver_stalled): the same
-//     queue shape in the other direction;
-//   - harness output rides a third, MERGED channel: the harness translator
-//     folds native records into one Tracker per dispatch (latest state only,
-//     nothing queues), which the supervisor judges.
-//
-// The fence is the spawn ordinal: the driver accepts a verdict only for its
-// current dispatch, at most one verdict and one failure record exist per
-// dispatch, and every piece of supervisor state is per dispatch (created on
-// step_started, dropped on step_ended).
+// The vocabulary the supervisor's judging rules speak: the causes a dispatch
+// is judged dead by, the per-dispatch metadata step_started carries, and the
+// verdict (StepDead) the rules answer. The harness translator folds native
+// records into one Tracker per dispatch, which the supervisor judges.
 //
 // TS shape: Go's Fact / Verdict interfaces are discriminated unions on `kind`
 // (the FactKind / VerdictKind string); durations are milliseconds; a Go zero
-// time.Time is undefined (an optional field); Go's `chan struct{}` wake-up (capacity 1) is WakeUp.
-
-import { Tracker } from './tracker.ts';
+// time.Time is undefined (an optional field).
 
 /**
  * The supervisor's judgement of why a dispatch is dead (v2-converge 2.3).
@@ -70,9 +55,6 @@ export interface Thresholds {
   slowModelP90LatencyMs?: number;
 }
 
-// ---------------------------------------------------------------------------
-// Facts (driver -> supervisor).
-
 /** Announces a dispatch. */
 export interface StepStarted {
   readonly kind: 'step_started';
@@ -93,62 +75,6 @@ export interface StepStarted {
   resumed?: boolean;
 }
 
-/** The driver holds a daemon-run verification in the heavy-run admission queue. */
-export interface StepQueued {
-  readonly kind: 'step_queued';
-  step: string;
-  reason: string;
-}
-
-/**
- * The dispatch's agent waits for a command-level heavy-run slot (`pf step heavy`) while its process stays resident;
- * waiting=true stops every rule and false resumes them.
- */
-export interface StepHeavyWait {
-  readonly kind: 'step_heavy_wait';
-  step: string;
-  spawnN: number;
-  waiting: boolean;
-}
-
-/** Closes a dispatch. */
-export interface StepEnded {
-  readonly kind: 'step_ended';
-  step: string;
-  spawnN: number;
-  outcome: Outcome;
-  exitCode: number;
-  lastError?: string;
-}
-
-/** The backoff the driver waits before its next dispatch of step; the stall clock starts at until. */
-export interface StepRetryWait {
-  readonly kind: 'step_retry_wait';
-  step: string;
-  cause: string;
-  /** Absent = Go's zero time. */
-  until?: Date;
-}
-
-/** The commit-boundary notice: the driver persisted a new execution.json version. */
-export interface ExecCommitted {
-  readonly kind: 'exec_committed';
-  version: number;
-  step?: string;
-}
-
-/** One driver -> supervisor message. */
-export type Fact =
-  | StepStarted
-  | StepHeavyWait
-  | StepQueued
-  | StepEnded
-  | StepRetryWait
-  | ExecCommitted;
-
-// ---------------------------------------------------------------------------
-// Verdicts (supervisor -> driver).
-
 /** The dispatch is judged dead. */
 export interface StepDead {
   readonly kind: 'step_dead';
@@ -159,17 +85,6 @@ export interface StepDead {
   /** The harness's own error text of the error-ended turn (model_error only). */
   turnError?: string;
 }
-
-/** The driver sat between steps (not waiting on a human) longer than the stall bound. */
-export interface DriverStalled {
-  readonly kind: 'driver_stalled';
-  durationMs: number;
-  /** The gap the driver is stuck in ("between_steps"). */
-  phase: string;
-}
-
-/** One supervisor -> driver message. */
-export type Verdict = StepDead | DriverStalled;
 
 // ---------------------------------------------------------------------------
 // WakeUp: Go's `make(chan struct{}, 1)` used as a wake-up signal.
@@ -222,150 +137,5 @@ export class WakeUp {
     const was = this.#pending;
     this.#pending = false;
     return was;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Queue: the unbounded, never-blocking, never-dropping mailbox.
-
-/**
- * An unbounded FIFO. push never blocks and never drops; the consumer is woken
- * through notified and takes everything with drain. T must not include
- * undefined (pop answers undefined for an empty queue).
- */
-export class Queue<T> {
-  #items: T[] = [];
-  #head = 0;
-  readonly #notify = new WakeUp();
-
-  /** Go: Push. */
-  push(v: T): void {
-    this.#items.push(v);
-    this.#notify.notify(); // a wake-up already pending is enough: the consumer drains everything
-  }
-
-  /** Go: `<-q.Notify()`; resolves true when items may be waiting, false when signal aborted first. */
-  notified(signal?: AbortSignal): Promise<boolean> {
-    return this.#notify.wait(signal);
-  }
-
-  /** Go: `select { case <-q.Notify(): true; default: false }`. */
-  tryNotified(): boolean {
-    return this.#notify.tryWait();
-  }
-
-  /** Go: Drain — every queued item, in order. */
-  drain(): T[] {
-    const out = this.#head === 0 ? this.#items : this.#items.slice(this.#head);
-    this.#items = [];
-    this.#head = 0;
-    return out;
-  }
-
-  /** Go: Pop — the oldest queued item; undefined = Go's ok=false. */
-  pop(): T | undefined {
-    if (this.#head >= this.#items.length) return undefined;
-    const v = this.#items[this.#head]!;
-    this.#items[this.#head] = undefined as T; // release the reference, as Go zeroes the slot
-    this.#head++;
-    if (this.#head === this.#items.length) {
-      this.#items = [];
-      this.#head = 0;
-    }
-    return v;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Link: one per work item.
-
-/** The per-WI meeting point of the driver, the supervisor and the harness translator. Go: NewLink(wi) = new Link(wi). */
-export class Link {
-  readonly wi: string;
-  /** driver -> supervisor. */
-  readonly facts: Queue<Fact>;
-  /** supervisor -> driver. */
-  readonly verdicts: Queue<Verdict>;
-  /** The clock (tests); null = the real clock. Read at every call, like Go's Link.Now. */
-  now: (() => Date) | null = null;
-
-  #trackers = new Map<number, Tracker>();
-  #endedMax = 0;
-
-  constructor(wi: string) {
-    this.wi = wi;
-    this.facts = new Queue<Fact>();
-    this.verdicts = new Queue<Verdict>();
-  }
-
-  /** Go: Clock — the link's current time (the injectable clock). */
-  clock(): Date {
-    return this.now !== null ? this.now() : new Date();
-  }
-
-  /** Go: Fact — sends one driver fact (never blocks). */
-  fact(f: Fact): void {
-    this.facts.push(f);
-  }
-
-  /** Go: Verdict — sends one supervisor verdict (never blocks). */
-  verdict(v: Verdict): void {
-    this.verdicts.push(v);
-  }
-
-  /**
-   * Go: Tracker — the per-dispatch harness state of spawnN, created on first
-   * use. A dispatch that already ended answers a detached tracker: late
-   * records of a dead spawn never resurrect it.
-   */
-  tracker(spawnN: number): Tracker {
-    const clock = (): Date => this.clock();
-    if (spawnN <= this.#endedMax) return new Tracker(spawnN, clock); // detached: nobody judges it
-    let t = this.#trackers.get(spawnN);
-    if (t === undefined) {
-      t = new Tracker(spawnN, clock);
-      this.#trackers.set(spawnN, t);
-    }
-    return t;
-  }
-
-  /**
-   * Go: Reset — a new driver epoch on the link: the dispatch fence and every
-   * tracker of the previous driver are dropped (a re-claimed capsule may
-   * restart its spawn ordinals) and stale verdicts are discarded. Facts are
-   * kept: the supervisor consumes them in order and a newer step_started
-   * replaces any dispatch an old driver left open.
-   */
-  reset(): void {
-    this.#trackers = new Map();
-    this.#endedMax = 0;
-    this.verdicts.drain();
-  }
-
-  /** Go: Release — drops the dispatch's tracker (step_ended) and fences off every older ordinal. */
-  release(spawnN: number): void {
-    for (const n of [...this.#trackers.keys()]) {
-      if (n <= spawnN) this.#trackers.delete(n);
-    }
-    if (spawnN > this.#endedMax) this.#endedMax = spawnN;
-  }
-}
-
-/** Hands out one Link per work item. Go: NewRegistry() = new Registry(). */
-export class Registry {
-  /** Seeds the clock of every link it creates (tests). */
-  now: (() => Date) | null = null;
-
-  /** Go: Link — the work item's link, created on first use. */
-  readonly #links = new Map<string, Link>();
-
-  link(wi: string): Link {
-    let l = this.#links.get(wi);
-    if (l === undefined) {
-      l = new Link(wi);
-      l.now = this.now;
-      this.#links.set(wi, l);
-    }
-    return l;
   }
 }

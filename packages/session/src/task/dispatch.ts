@@ -15,7 +15,7 @@ import {
   withEnv, type Derivation, type HarnessCmd,
 } from '../runtime/spawn/index.ts';
 import { contextUsage, newContextReader } from '../sessionjsonl/index.ts';
-import { Link, fillDefaults, judgeTask, silenceFor, type Cause, type Defaults, type StepDead } from '../supervise/index.ts';
+import { Tracker, fillDefaults, judgeTask, silenceFor, type Cause, type Defaults, type StepDead } from '../supervise/index.ts';
 import { EnvTaskToken, type TokenIssuer } from '@polyforge/identity';
 
 /** Go's harness names (common/harness). */
@@ -285,7 +285,7 @@ export async function runTask(signal: AbortSignal, spec: Attempt, cmd: HarnessCm
     const contexts = newContextTracker(h, newContextReader(contextFoldHarness(h)));
     // the stuck detection: the tracker the step lane's translator feeds, judged beside the run
     const limits = fillDefaults(spec.limits);
-    const tracker = new Link('task:' + spec.taskID).tracker(1);
+    const tracker = new Tracker(1);
     const translator = h === harnessClaude ? newClaude(tracker) : newPi(tracker);
     const silenceMs = silenceFor(limits, translator.granularity());
     tracker.begin({
