@@ -28,4 +28,3 @@ test('the Pi adapter decodes with decodePi and frames its RPC with attachPi', op
   // the RPC bookkeeping: pending commands by id and their sequence are the frames'
   assert.doesNotMatch(pi, /private readonly pending\b|private sequence\b/);
 });
-

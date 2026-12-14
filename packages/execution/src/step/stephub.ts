@@ -310,4 +310,3 @@ export function stepHubSink(hub: SinkHub | StepHub, sourceOf: ((step: string) =>
     },
   };
 }
-

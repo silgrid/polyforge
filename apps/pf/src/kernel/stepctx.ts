@@ -61,4 +61,3 @@ export function butlerRefusal(cmd: Command, args: readonly string[], env: Env): 
 export function profileFlagRefusal(profile: string): PfError {
   return new PfError(ERROR_CODES.ErrDaemonForbidden, `--profile ${profile} refused inside a workflow step or task: an agent acts only within its owning Cell, which the daemon resolves from its own records`);
 }
-

@@ -1801,4 +1801,3 @@ export function continuation(session: Session, workspace: string, removedWorkspa
     ...latest && latest !== first ? [`最新请求：${excerpt(sentAttachments(latest.text).text, 400)}`] : [],
     ...reply ? [`最近回复：${excerpt(reply.text, 800)}`] : [], ''].join('\n');
 }
-
