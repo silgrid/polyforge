@@ -1,6 +1,6 @@
 package test
 
-// v3_legacy_deletion_acceptance_test.go: the legacy-deletion acceptance
+// v3_legacy_deletion_acceptance_test.go: the deletion acceptance
 // suite — authored against the SPEC (the capsule's artifacts/e2e-scenarios.md,
 // which mirrors spec.md's Acceptance criteria and Scenario blocks), BEFORE
 // the deletion lands. It pins the post-deletion contract through the
