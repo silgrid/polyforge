@@ -1,4 +1,4 @@
-// render.ts — the work-item faces `pf file` prints 
+// render.ts — the work-item faces `pf file` prints
 // (Go: internal/polyforge/cli/render.go renderWIDetail, renderDeps,
 // renderComment, depsView; the landing-lock and waiting-for cells are
 // src/shared/wi.ts).

@@ -654,4 +654,3 @@ test('the owner\'s dead end is gone: B cannot take A\'s project, A gives it up (
   assert.deepEqual((await deregisterPath(call, a)).body, { deregistered: true, sessions: 0 });
   assert.deepEqual(f.mappings('public'), { [b]: ['alpha'] });
 });
-
