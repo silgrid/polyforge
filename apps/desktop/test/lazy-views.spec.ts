@@ -1,7 +1,7 @@
 // carries: apps/desktop/src/renderer/lazy-view.tsx, apps/desktop/src/renderer/lazy-styles.ts, apps/desktop/scripts/vite-lazy-styles.mjs, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/SettingsView.tsx, packages/ui/src/files/WorkspaceShell.tsx, apps/desktop/src/renderer/app-shell.css, apps/desktop/vite.web.config.ts, apps/desktop/test/serve-fixture.mjs, packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/workitem/WorkItemParts.tsx
 // The views the first screen does not show (BUNDLESPLIT, dev.30; lazy-view.tsx): each is a script chunk of its own that
 // the page fetches only when the view first opens. Opened, it renders; while its chunk loads, 「正在加载…」 stands in
-// its place; a chunk the host no longer has (an update replaced the page's chunks: a 404) shows a failure with
+// its place; a chunk the host does not have (an update replaced the page's chunks: a 404) shows a failure with
 // 「重新加载」, which loads the page again. The views' CSS stays in the page's one stylesheet (vite-lazy-styles.mjs).
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Request, Route } from '@playwright/test';
@@ -189,7 +189,7 @@ test('the Mac app\'s 添加远程主机 loads on first use; a chunk the host no 
   await openAdd();
   await expect(add.getByLabel('主机名称')).toBeVisible();
   expect([...loaded].filter(url => !before.has(url) && assetScript(url)).length).toBeGreaterThan(0);
-  // A new page, whose host no longer has the chunk.
+  // A new page, whose host does not have the chunk.
   await page.route(url => assetScript(url.href) && !first.has(url.href), route => route.fulfill({ status: 404, body: 'Not found.' }));
   await page.reload();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();

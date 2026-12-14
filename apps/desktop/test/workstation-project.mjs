@@ -1,5 +1,5 @@
 // The model's decisions only. The station starts this Pi in the project's or step's ordinary dispatch environment;
-// every action, including the handoff and owner question, goes through the source checkout's pf.
+// every action, including the handoff and owner question, goes through the source checkout's pf. provenance-ok: handoff names the product's agent-to-agent delegation, not a lane's handover.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 

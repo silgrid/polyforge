@@ -129,7 +129,7 @@ function showQuit(view: QuitView) {
   step.textContent = failed ? '' : text.waited(view.seconds);
   step.hidden = failed;
   $<HTMLElement>('#quitting-progress').hidden = failed;
-  // A host whose stop failed may still run: 「只停止、不删除」 no longer describes it.
+  // A host whose stop failed may still run: 「只停止、不删除」 then does not describe it.
   $<HTMLElement>('#quitting-kept').hidden = failed;
   $<HTMLElement>('#quitting-remote').hidden = !view.remote;
   $<HTMLElement>('#quitting-after').hidden = !offered;

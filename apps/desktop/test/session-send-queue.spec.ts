@@ -7,7 +7,7 @@ import type { APIRequestContext, Page, Request } from '@playwright/test';
 // its row saying nothing and offering nothing, until the runtime echoes it; a message for after the turn (Claude's own
 // turn, an 排队 of Claude's or Pi's — the page holds it) waits there saying nothing either; each goes once, in order, and
 // leaves the list when the conversation shows it. A reload keeps the list; a row not sent yet can be taken back — 撤销 —
-// or put back into the composer — 编辑; one on its way can no longer.
+// or put back into the composer — 编辑; one on its way cannot.
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
 const composer = (page: Page) => page.getByRole('textbox', { name: '消息', exact: true });
 const state = (page: Page) => page.locator('.session-state');

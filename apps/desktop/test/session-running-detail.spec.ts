@@ -293,7 +293,7 @@ async function setVisibility(page: Page, state: 'hidden' | 'visible') {
   }, state);
 }
 
-// CU10 (owner 12-04): a hidden page polls nothing, a running task's log included; shown again, the reads resume at once.
+// CU10: a hidden page polls nothing, a running task's log included; shown again, the reads resume at once.
 test('a running task\'s log is not read while the page is hidden; shown again, it is read again', async ({ page, request }) => {
   await page.clock.install();
   await openRunning(page);
@@ -608,7 +608,7 @@ test('a running steerable sub-agent takes a steer: listed at once as 正在发�
   await expect(send).toHaveAttribute('title', '当前这一步（含正在运行的命令）结束后送达，不会打断它');
   await expect(send).toBeDisabled();
   // Shift+Enter breaks the line; Enter sends. The host takes a moment: the steer is listed at once as 正在发送… and the
-  // box is free for the next one, which goes once this one is queued (polyforge#324).
+  // box is free for the next one, which goes once this one is queued.
   let release: () => void = () => {};
   const held = new Promise<void>(resolve => { release = resolve; });
   await page.route(/\/background\/[^/]+\/steer$/, async route => { await held; await route.continue(); });

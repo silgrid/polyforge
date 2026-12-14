@@ -1,4 +1,4 @@
-// The phone apps' saved hosts for the toolbar's host switcher (owner 12-05 「乙」; M-NAV draws the button and its menu):
+// The phone apps' saved hosts for the toolbar's host switcher (M-NAV draws the button and its menu):
 // the bridge's listHosts / switchHost / openHostList, present together in a phone app of dev.30 or later. A browser, a
 // Mac app (its hosts are `workstations`, client-workstations.ts) and an older phone app have none, and the page then
 // offers no phone host switcher.

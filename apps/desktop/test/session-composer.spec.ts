@@ -121,7 +121,7 @@ test('a session holds one memory reference: another replaces it, the same one de
   await expect(pills.getByRole('listitem')).toHaveText(['已附上记忆 · 首期平台评审']);
   await page.getByRole('button', { name: '引用另一条记忆' }).click();
   await expect(pills.getByRole('listitem')).toHaveText(['已附上记忆 · 连接名称和标识分开']);
-  // The first memory is no longer attached: its toggle offers to reference it again, which replaces the second.
+  // The first memory is detached: its toggle offers to reference it again, which replaces the second.
   await page.getByRole('button', { name: '引用到当前会话' }).click();
   await expect(pills.getByRole('listitem')).toHaveText(['已附上记忆 · 首期平台评审']);
   await page.getByRole('button', { name: '引用另一条记忆' }).click();

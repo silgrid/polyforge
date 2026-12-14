@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-// 设置 › Harness › Pi / Claude Code › 子代理 › 可用类型 (SA3; a section of each Harness's 子代理 tab since polyforge#314,
+// 设置 › Harness › Pi / Claude Code › 子代理 › 可用类型 (SA3; a section of each Harness's 子代理 tab,
 // listing the types that harness can use) against a scripted /api/settings/subagents(/types) in the shapes of the
 // host's subagent-types.ts (its own test, apps/station/test/settings/subagent-types.test.ts, runs them against real files).
 

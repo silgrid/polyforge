@@ -105,7 +105,7 @@ test('the work page\'s 工单/任务 tabs are 15% shorter', async ({ page }) => 
   await controlsInside(tabs, tabs.getByRole('button'), shorter(before.workTab));
 });
 
-// The drawer's rows at a finger's size (owner 2026-12-06, polyforge#313, overturning 12-05's tighter drawer): a session
+// The drawer's rows at a finger's size: a session
 // row 48 px with no gap between rows, a workspace row and the foot's 设置 and 端口 icons 44 px; the page links at the top 36 px,
 // a fifth less, below the touch floor; the workspace's name 14 px bold, a session's title 13 px in the regular weight; the
 // brand block stays 52 px. Every row stays clickable across its whole width and an icon button in it is 44 px wide.

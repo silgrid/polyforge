@@ -1,5 +1,5 @@
 // carries: packages/ui/src/session/ComposerMenus.tsx, packages/ui/src/session/composer-menu.css, packages/ui/src/session/slash-commands.ts, packages/ui/src/session/file-fuzzy.ts, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*
-// The composer's 「/」 command palette and 「@」 file menu on the desktop (polyforge#286 dev.30 SLASHCMD); the phones run
+// The composer's 「/」 command palette and 「@」 file menu on the desktop; the phones run
 // the same checks in mobile-composer-menus.spec.ts.
 import { test } from '@playwright/test';
 import {

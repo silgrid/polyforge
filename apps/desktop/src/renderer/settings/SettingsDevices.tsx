@@ -17,14 +17,14 @@ import './settings-devices.css';
 import { useReadAgain } from '@polyforge/ui/kit/browser';
 
 /*
- * 设置 › 主机 › 对外访问 › 手机 (plan-android §3, S2; a section of 对外访问 since owner 12-06, polyforge#314, its id
+ * 设置 › 主机 › 对外访问 › 手机 (plan-android §3, S2; a section of 对外访问, its id
  * 'devices'): the pairing QR code and the host's paired phones, from the device
  * routes (devices-client.ts). The same code signs in the Android app and any phone browser — an iPhone with the
  * Tailscale app scans it with its camera (PairLanding.tsx) and adds the page to its Home Screen; 对外访问's address QR
  * code only opens the page (the host key then): each QR code says so in one sentence (S15). 添加手机 asks for a
  * one-time ticket (5 minutes, one use) and shows it as `<origin>/app/pair#v1.<ticket>`; the page polls the list until the
  * phone shows up, then closes the code. Only a page logged in with the host key may add one (A4). Each phone can be
- * removed alone, asked first. A phone lists the paired phones only (owner 12-06): adding one is a desktop's.
+ * removed alone, asked first. A phone lists the paired phones only: adding one is a desktop's.
  */
 
 const pollMs = 2000;

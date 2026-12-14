@@ -1,5 +1,5 @@
 // carries: apps/desktop/src/main/aihub-source.ts
-// The shared AIHub's channel source (polyforge#302): aihub/<arch>/manifest.json, signed with the channel key, naming
+// The shared AIHub's channel source: aihub/<arch>/manifest.json, signed with the channel key, naming
 // the image archive and the deploy package the server downloads and checks.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';

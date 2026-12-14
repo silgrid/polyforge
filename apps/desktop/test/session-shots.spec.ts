@@ -1,6 +1,6 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/session-markdown.css, packages/ui/src/session/session-tools.css
-// Screenshots of the session look (lane SESS, dev.28), to set beside pi-web's of the same conversation
-// (lanes/D26-dist/SESS/shots/piweb/): desktop 1440 and phone 390, a plain turn, the tools and a table, a running turn.
+// Screenshots of the session look, to set beside pi-web's of the same conversation
+// (session-look-fixture.ts): desktop 1440 and phone 390, a plain turn, the tools and a table, a running turn.
 // Skipped unless SESS_SHOTS names the directory they go to. SESS_FONTS may name a directory with NotoSansSC.ttf and
 // IBMPlexMono-{Regular,Medium}.ttf: the machine that takes the shots has one CJK face without bold, the owner's Mac draws
 // with PingFang SC, and pi-web's shots were taken with these fonts in PingFang's place too.

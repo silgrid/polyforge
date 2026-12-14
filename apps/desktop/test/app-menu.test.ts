@@ -33,7 +33,7 @@ test('the macOS app menu names Polyforge in Chinese, with 「检查更新…」 
   (entries.find(item => item.id === 'update-mac-client')?.click as () => void)();
   (entries.find(item => item.id === 'open-settings')?.click as () => void)();
   assert.deepEqual(calls, ['checkClientUpdate', 'openSettings']);
-  // ⌘, is 设置's alone: the host list no longer takes it.
+  // ⌘, is 设置's alone: the host list does not take it.
   const host = menu[2].submenu as MenuItemConstructorOptions[];
   assert.deepEqual(host.filter(item => item.accelerator === 'CmdOrCtrl+,').map(item => item.id), []);
 });

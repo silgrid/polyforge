@@ -1,4 +1,4 @@
-// Going to a 设置 page by its name, as a person does on a desktop (owner 12-05: dev.29's layout, settings/nav.tsx
+// Going to a 设置 page by its name, as a person does on a desktop (settings/nav.tsx
 // desktopRows): 界面's and 主机's pages through their first-level row, then the page's row in that row's list; AIHub's
 // 连接, 项目 and 用户 through 「AIHub」, then its tab (详情, 项目, 用户); Harness and 工作空间 by their own
 // row. A phone lists every page at its first level (mobile-settings.spec.ts).

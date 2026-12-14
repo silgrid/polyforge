@@ -1,5 +1,5 @@
 // carries: packages/ui/src/session/slash-commands.ts
-// The composer's 「/」 palette (polyforge#286 dev.30 SLASHCMD): its query, its filter (ported from pi-web
+// The composer's 「/」 palette: its query, its filter (ported from pi-web
 // components/ChatInput.slash-filter.test.mjs) and what a draft that is a built-in runs.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';

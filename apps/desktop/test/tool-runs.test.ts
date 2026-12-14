@@ -4,8 +4,8 @@ import { test } from 'node:test';
 import { emptyToolRuns, reduceToolRuns } from '@polyforge/ui/session/model';
 import type { ToolRuns } from '@polyforge/ui/session/model';
 
-// A history read keeps the live calls it holds, and the ones still running; a call it no longer holds lies before its
-// tail (the page reads the last 50 rows), and a refreshed page would not show it (#328 「402 次工具调用」).
+// A history read keeps the live calls it holds, and the ones still running; a call past what it holds lies before its
+// tail (the page reads the last 50 rows), and a refreshed page would not show it (「402 次工具调用」).
 
 const call = (state: ToolRuns, key: string, phase: 'start' | 'end') => {
   const identity = { type: 'tool' as const, toolCallId: `call-${key}`, toolName: 'Bash', toolKey: key };

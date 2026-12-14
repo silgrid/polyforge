@@ -4,7 +4,7 @@
 // width, a double tap zooms and goes back, one finger pans, two fingers pinch around their midpoint, a tap beside it
 // and the app's back close it. The app opens no window of the image's own, so 「打开原图」 stays out; 「保存」 hands the
 // image to the app's saveFile (dev.30 M-NAV, M-BRIDGE's save-file.ts) and shows only where the app offers it. Screenshots
-// go to PF_IMGZOOM_SHOTS when it is set (lanes/D29/IMGZOOM/shots).
+// go to PF_IMGZOOM_SHOTS when it is set.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';

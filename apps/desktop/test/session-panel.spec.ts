@@ -9,7 +9,7 @@ import type { ViteDevServer } from 'vite';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
 
-// The session component embedded in another page (lanes/D26-dist/SESS/interface.md): the workflow editor's chat reuses
+// The session component embedded in another page: the workflow editor's chat reuses
 // the conversation page's code, by session id, inside the page's own landmark, backed by the same fake workstation.
 const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><div id="root"></div>' +
   '<script type="module" src="/test/session-panel-fixture.tsx"></script></html>';

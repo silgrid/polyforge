@@ -13,13 +13,13 @@ import { revealSendQueue } from '@polyforge/ui/session/model';
 const loopback = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 /**
- * The page's one connection bar (polyforge#286 CONN-BAR; lanes/D29/CONN-BAR/interface.md), the same on a phone, in the
+ * The page's one connection bar, the same on a phone, in the
  * Mac app and in a browser: at the top of the page, under the toolbar, 「网络断开，正在重连…」 with 「立即重试」 (and the
  * messages waiting to go) once some link to the host has been down for 3 s, then 「已重新连接」 for a moment. Every place
  * that talks to the host reports to shared/connection-status.ts instead of saying it itself; this bar also reports the
  * system's network and, in the Android app, the app's own recovery (window.polyforgeClient.onConnection).
  *
- * While it says nothing of the connection, the same surface carries the HTTP/1.1 hint (poolHint, polyforge#286 dev.31):
+ * While it says nothing of the connection, the same surface carries the HTTP/1.1 hint (poolHint):
  * 「本浏览器已开 N 个主机页面…」 when this page's own stream, as it opened, counted five or more of this login's streams
  * on a page loaded over HTTP/1.1. No request and no timer: the count comes with the stream's first frame. Closed once
  * (✕), it stays closed for the page's life.

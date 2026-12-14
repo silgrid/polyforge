@@ -21,11 +21,11 @@ import type { SettingsScope } from '@polyforge/ui/kit/components';
 import type { IconName, PageNotice } from '@polyforge/ui/kit/components';
 
 /*
- * 设置's navigation (owner Q4, Q7): groups of pages, the one table the desktop dialog and the phone's two-level frame
+ * 设置's navigation: groups of pages, the one table the desktop dialog and the phone's two-level frame
  * both draw. A phone lists the groups: a group with a title is a titled list (界面, 主机, AIHub), one without a list of
- * pages that stand alone (Harness; 工作空间). A desktop draws dev.29's layout (owner 12-05, desktopRows):
+ * pages that stand alone (Harness; 工作空间). A desktop's layout (desktopRows):
  * a narrow first column of categories, one line each — 界面 and 主机 (each its pages a second list beside the page),
- * Harness (its 子代理 a tab, owner 12-06), AIHub (连接, 项目 and 用户 as the tabs of one page) and 工作空间; the same names a phone's
+ * Harness (its 子代理 a tab), AIHub (连接, 项目 and 用户 as the tabs of one page) and 工作空间; the same names a phone's
  * list and every 「设置 › …」 path use. A page lane adds its page as a row of its group here and nowhere else. On a phone a row says its page's `summary` at its right, and a page that lists objects
  * shows one a level deeper (dev.31 PHONESET): `detail` says which places name an object.
  */
@@ -73,7 +73,7 @@ export type SettingsNavPage = {
   /** Listed only while it answers true (a page only the Mac app has, one only an AIHub admin sees). */
   shown?: (props: SettingsViewProps) => boolean;
   /**
-   * A desktop's page only (polyforge#318, the phone's scope table): a phone does not list it, and 设置 opened at it on a
+   * A desktop's page only (the phone's scope table): a phone does not list it, and 设置 opened at it on a
    * phone says to do this on a computer or a tablet instead (SettingsView DesktopOnly).
    */
   desktopOnly?: true;
@@ -94,14 +94,14 @@ export type SettingsNavPage = {
   /** false: never the page 设置 opens on next time (调试: going there writes nothing). */
   remember?: false;
   /**
-   * Where the page writes (owner 12-06, UI-COPY A22): said once beside its title; a section says its own only where it
+   * Where the page writes (UI-COPY A22): said once beside its title; a section says its own only where it
    * differs. None on a page that writes nothing, or whose sections each write to an AIHub of their own (项目, 用户).
    */
   scope?: SettingsScope;
 };
 
 /**
- * A desktop's first-level row a group is (owner 12-05: dev.29's layout): `list` shows its pages as a second list beside
+ * A desktop's first-level row a group is: `list` shows its pages as a second list beside
  * the page (界面, 主机), `tabs` as the tabs of one page (AIHub, SettingsPolyforge). A group without one lists each of its
  * pages as a row of its own. A phone ignores it. A page added to a group lands in its row's list or tabs by itself.
  */
@@ -123,8 +123,7 @@ export const settingsNav: readonly SettingsNavGroup[] = [
     { id: 'terminal', label: '终端', icon: 'terminal', scope: 'host', summary: terminalSummary, render: ({ props }) => <TerminalPage props={props} /> },
   ] },
   { id: 'host', title: '主机', category: { id: 'host', label: '主机', icon: 'computer', kind: 'list' }, pages: [
-    // 此主机; `target.host` naming another of the Mac app's hosts shows that host's page here (the host menu's 「管理…」,
-    // owner 12-06, polyforge#314: no page 这台 Mac 保存的主机 any more).
+    // 此主机; `target.host` naming another of the Mac app's hosts shows that host's page here (the host menu's 「管理…」).
     { id: 'workstation', label: '此主机', icon: 'computer', scope: 'host', read: props => props.polyforgeSettingsRead, summary: props => props.workstation?.name,
       render: ({ props, target, navigate }) => <SettingsWorkstations props={props} target={target} navigate={navigate} /> },
     // 健康检查 (dev.31 HEALTH): the shown host's pf doctor and its components in one list, each with its fix. The app's
@@ -138,7 +137,7 @@ export const settingsNav: readonly SettingsNavGroup[] = [
           const state = await app?.linuxSandbox?.();
           return state && { restricted: state.restricted, profile: state.profile, command: linuxSandboxCommand(state.template) };
         }} /> },
-    // Git 与 GitHub (owner 12-06, polyforge#314): sections 'identity' 提交身份, 'account' GitHub 账号, 'gh' gh 命令行.
+    // Git 与 GitHub: sections 'identity' 提交身份, 'account' GitHub 账号, 'gh' gh 命令行.
     { id: 'github', label: 'Git 与 GitHub', icon: 'link', scope: 'host', render: ({ props }) => <SettingsGitPage connected={connected(props)} /> },
     // 对外访问: section 'devices' (手机; focus 'pair' its 添加手机).
     { id: 'remote', label: '对外访问', icon: 'globe', scope: 'host', render: ({ props }) => <SettingsRemoteAccess connected={connected(props)} /> },
@@ -147,8 +146,8 @@ export const settingsNav: readonly SettingsNavGroup[] = [
   { id: 'agents', pages: [
     // Harness reads the host's settings, its session defaults and model connections (App's settingsLoading/Error).
     // Its sections open by openSettings('models', { harness, section }): 'install', 'auth', 'models', 'defaults',
-    // 'default-chain' (the host default chain, polyforge#316: where 能力档 was), and its 子代理 tab's 'subagents' and
-    // 'types' (owner 12-06, polyforge#314: 子代理 is no page of its own).
+    // 'default-chain' (the host default chain), and its 子代理 tab's 'subagents' and
+    // 'types' (子代理 is no page of its own).
     { id: 'models', label: 'Harness', icon: 'spark', scope: 'host', keep: true, summary: harnessSummary,
       // A Harness named (M-DESIGN: Harness › Pi); a section alone opens the list, and the row picked shows it there.
       detail: target => Boolean(target.harness),
@@ -183,7 +182,7 @@ export const settingsNav: readonly SettingsNavGroup[] = [
 /** A desktop's first-level row: a category's pages, or a page standing alone (its own label and icon). */
 export type SettingsNavRow = { id: string; label: string; icon: IconName; kind: 'list' | 'tabs' | 'page'; pages: readonly SettingsNavPage[] };
 
-/** The listed groups as a desktop's first level (owner 12-05: dev.29's narrow column of one-line categories). */
+/** The listed groups as a desktop's first level (a narrow column of one-line categories). */
 export function desktopRows(groups: readonly SettingsNavGroup[]): SettingsNavRow[] {
   const rows: SettingsNavRow[] = [];
   for (const group of groups) {

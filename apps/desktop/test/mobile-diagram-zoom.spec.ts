@@ -3,7 +3,7 @@
 // (playwright.config.ts phone-*), with real touches (Chromium's touch events through CDP): a tap opens the picture
 // across the width, a vector at every zoom (an edge stays one or two screen pixels wide); a double tap zooms and goes
 // back, one finger pans, two fingers pinch around their midpoint; a tap beside it, × and the app's back close it.
-// Screenshots go to PF_DIAGZOOM_SHOTS when it is set (lanes/DIAGZOOM/shots).
+// Screenshots go to PF_DIAGZOOM_SHOTS when it is set.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';

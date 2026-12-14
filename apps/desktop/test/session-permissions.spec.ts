@@ -239,7 +239,7 @@ test('resume waits to reread while a permission POST is in flight', async ({ pag
   expect(calls.slice(posted)).toEqual(['GET']);
 });
 
-// A requested point the host can no longer start says why; 全部放行 is always listed to go back to.
+// A requested point the host cannot start says why; 全部放行 is always listed to go back to.
 for (const { id, title, harness } of [
   { id: 'seed-pi', title: 'Pi 历史', harness: 'pi' },
   { id: 'seed-claude', title: 'Claude 历史', harness: 'claude' },

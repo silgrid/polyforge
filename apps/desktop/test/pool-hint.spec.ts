@@ -1,5 +1,5 @@
 // carries: apps/desktop/src/renderer/ConnectionBar.tsx, apps/desktop/src/renderer/connection-bar-state.ts, apps/desktop/src/renderer/connection-bar.css, packages/ui/src/kit/browser/page-stream.ts, apps/station/src/event-stream.ts, apps/desktop/test/conn-host-server.mjs
-// The HTTP/1.1 hint (polyforge#286 dev.31, OD-DP6) against a real host service (test/conn-host-server.mjs): each page
+// The HTTP/1.1 hint (OD-DP6) against a real host service (test/conn-host-server.mjs): each page
 // watching a session holds one event stream, whose first frame counts this login's streams open then. Over plain HTTP the
 // page that counts five shows 「本浏览器已开 5 个主机页面…」 on the connection bar's surface without the 调试 panel open;
 // the four before it counted fewer and say nothing. Over HTTP/2 (CONN_H2=1) the same five pages say nothing.

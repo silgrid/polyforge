@@ -52,7 +52,7 @@ test('sessions that are gone are skipped and the selection falls back', () => {
   assert.equal(restored.selected, 0);
 });
 
-// 网页 tabs (端口, PORTS polyforge#308): literal tabs here, so this file runs against a pane-layout.ts without them too.
+// 网页 tabs (端口): literal tabs here, so this file runs against a pane-layout.ts without them too.
 const web = (port: number, path = '/', title = `端口 ${port}`) => ({ kind: 'web' as const, id: `web:${port}`, port, path, title });
 
 test('a 网页 tab is saved as web:<port><path>, comes back where it was, and is one per port', () => {
@@ -151,7 +151,7 @@ test('the chat font size keeps whole px from 12 to 24, as pi-web\'s slider; a sa
   assert.equal(mergePreferences({ ...defaultPreferences, chatFontSize: '17' }, { chatFontSize: '25' }).chatFontSize, '17');
 });
 
-// A 高清屏 keeps the design's 12; a 普通屏 starts one px larger (owner 12-04: small text blurred on a 1x screen).
+// A 高清屏 keeps the design's 12; a 普通屏 starts one px larger (small text blurs on a 1x screen).
 test('界面字号 keeps whole px from 11 to 18 for each kind of screen, 13 on a 普通屏 and 12 on a 高清屏 by default', () => {
   for (const [key, fallback] of [['uiFontSizeStandard', '13'], ['uiFontSizeHighDpi', '12']] as const) {
     assert.equal(defaultPreferences[key], fallback);
@@ -175,7 +175,7 @@ test('every px font size in the renderer styles follows --pf-ui-scale, except th
   assert.deepEqual(fixed, []);
 });
 
-// Fonts as pi-web's (owner 12-04): the system's UI font first, and code in one stack led by the bundled Noto Sans Mono.
+// Fonts as pi-web's: the system's UI font first, and code in one stack led by the bundled Noto Sans Mono.
 test('the styles take their fonts from style.css: the system font first, code from --pf-font-mono led by Noto Sans Mono', () => {
   const root = new URL('../src/', import.meta.url);
   const sheets = styles(root);
